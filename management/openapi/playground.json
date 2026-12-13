@@ -25,54 +25,19 @@
             "description": "Ephemeral session-authorized generation result"
           },
           "401": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Authentication required"
+            "$ref": "./shared.json#/components/responses/Unauthorized"
           },
           "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "CSRF, origin, or role check failed"
+            "$ref": "./shared.json#/components/responses/Forbidden"
           },
           "422": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request or route is invalid"
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
           },
           "502": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Provider response is invalid"
+            "$ref": "./shared.json#/components/responses/BadGateway"
           },
           "503": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "No healthy eligible target"
+            "$ref": "./shared.json#/components/responses/ServiceUnavailable"
           }
         },
         "security": [
@@ -119,44 +84,16 @@
             "description": "Management SSE stream of provider frames followed by a terminal event"
           },
           "401": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Authentication required"
+            "$ref": "./shared.json#/components/responses/Unauthorized"
           },
           "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "CSRF, origin, or role check failed"
+            "$ref": "./shared.json#/components/responses/Forbidden"
           },
           "422": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request or route is invalid"
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
           },
           "503": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "No healthy eligible target"
+            "$ref": "./shared.json#/components/responses/ServiceUnavailable"
           }
         },
         "security": [

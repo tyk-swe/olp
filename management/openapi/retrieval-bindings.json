@@ -22,25 +22,10 @@
         ],
         "parameters": [
           {
-            "description": "Opaque cursor returned by the previous page.",
-            "in": "query",
-            "name": "cursor",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/PageCursor"
           },
           {
-            "description": "Page size, from 1 to 200. Defaults to 50.",
-            "in": "query",
-            "name": "limit",
-            "required": false,
-            "schema": {
-              "format": "int32",
-              "maximum": 200,
-              "minimum": 1,
-              "type": "integer"
-            }
+            "$ref": "./shared.json#/components/parameters/PageLimit"
           }
         ],
         "responses": {
@@ -55,10 +40,7 @@
             },
             "headers": {
               "ETag": {
-                "description": "Observed registration or revision identity",
-                "schema": {
-                  "type": "string"
-                }
+                "$ref": "./shared.json#/components/headers/ETag"
               }
             }
           },
@@ -107,14 +89,7 @@
         ],
         "parameters": [
           {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 200
-            }
+            "$ref": "./shared.json#/components/parameters/IdempotencyKey"
           }
         ],
         "responses": {
@@ -129,10 +104,7 @@
             },
             "headers": {
               "ETag": {
-                "description": "Observed registration or revision identity",
-                "schema": {
-                  "type": "string"
-                }
+                "$ref": "./shared.json#/components/headers/ETag"
               }
             }
           },
@@ -192,13 +164,7 @@
         ],
         "parameters": [
           {
-            "name": "binding_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
+            "$ref": "./shared.json#/components/parameters/BindingIdPath"
           }
         ],
         "responses": {
@@ -213,10 +179,7 @@
             },
             "headers": {
               "ETag": {
-                "description": "Observed registration or revision identity",
-                "schema": {
-                  "type": "string"
-                }
+                "$ref": "./shared.json#/components/headers/ETag"
               }
             }
           },
@@ -265,31 +228,13 @@
         ],
         "parameters": [
           {
-            "name": "binding_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
+            "$ref": "./shared.json#/components/parameters/BindingIdPath"
           },
           {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 200
-            }
+            "$ref": "./shared.json#/components/parameters/IdempotencyKey"
           },
           {
-            "name": "If-Match",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/IfMatch"
           }
         ],
         "responses": {
@@ -304,10 +249,7 @@
             },
             "headers": {
               "ETag": {
-                "description": "Observed registration or revision identity",
-                "schema": {
-                  "type": "string"
-                }
+                "$ref": "./shared.json#/components/headers/ETag"
               }
             }
           },
@@ -366,31 +308,13 @@
         ],
         "parameters": [
           {
-            "name": "binding_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
+            "$ref": "./shared.json#/components/parameters/BindingIdPath"
           },
           {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 200
-            }
+            "$ref": "./shared.json#/components/parameters/IdempotencyKey"
           },
           {
-            "name": "If-Match",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/IfMatch"
           }
         ],
         "responses": {
@@ -443,22 +367,10 @@
         ],
         "parameters": [
           {
-            "name": "binding_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
+            "$ref": "./shared.json#/components/parameters/BindingIdPath"
           },
           {
-            "name": "revision_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
+            "$ref": "./shared.json#/components/parameters/RevisionIdPath"
           }
         ],
         "responses": {
@@ -473,10 +385,7 @@
             },
             "headers": {
               "ETag": {
-                "description": "Observed registration or revision identity",
-                "schema": {
-                  "type": "string"
-                }
+                "$ref": "./shared.json#/components/headers/ETag"
               }
             }
           },

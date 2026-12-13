@@ -5,25 +5,10 @@
         "operationId": "list_route_drafts",
         "parameters": [
           {
-            "description": "Opaque cursor returned by the previous page.",
-            "in": "query",
-            "name": "cursor",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/PageCursor"
           },
           {
-            "description": "Page size, from 1 to 200. Defaults to 50.",
-            "in": "query",
-            "name": "limit",
-            "required": false,
-            "schema": {
-              "format": "int32",
-              "maximum": 200,
-              "minimum": 1,
-              "type": "integer"
-            }
+            "$ref": "./shared.json#/components/parameters/PageLimit"
           }
         ],
         "responses": {
@@ -38,14 +23,7 @@
             "description": ""
           },
           "400": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Malformed query parameters, or an invalid cursor or page size"
+            "$ref": "./shared.json#/components/responses/BadRequest"
           }
         },
         "security": [
@@ -68,13 +46,7 @@
         "operationId": "create_route_draft",
         "parameters": [
           {
-            "description": "Unique route-draft creation key",
-            "in": "header",
-            "name": "Idempotency-Key",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/IdempotencyKey"
           }
         ],
         "requestBody": {
@@ -99,52 +71,21 @@
             "description": "Route draft created",
             "headers": {
               "Location": {
-                "description": "Path of the created resource",
-                "schema": {
-                  "type": "string"
-                }
+                "$ref": "./shared.json#/components/headers/Location"
               }
             }
           },
           "400": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Idempotency-Key is missing or invalid"
+            "$ref": "./shared.json#/components/responses/BadRequest"
           },
           "409": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Idempotency-Key was already used or is in progress"
+            "$ref": "./shared.json#/components/responses/Conflict"
           },
           "422": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Route draft is invalid"
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
           },
           "503": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Master key or database unavailable"
+            "$ref": "./shared.json#/components/responses/ServiceUnavailable"
           }
         },
         "security": [
@@ -170,21 +111,10 @@
         "operationId": "delete_route_draft",
         "parameters": [
           {
-            "in": "path",
-            "name": "draft_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/DraftIdPath"
           },
           {
-            "in": "header",
-            "name": "If-Match",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/IfMatch"
           }
         ],
         "responses": {
@@ -192,24 +122,10 @@
             "description": ""
           },
           "409": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": ""
+            "$ref": "./shared.json#/components/responses/Conflict"
           },
           "412": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": ""
+            "$ref": "./shared.json#/components/responses/PreconditionFailed"
           }
         },
         "security": [
@@ -233,13 +149,7 @@
         "operationId": "get_route_draft",
         "parameters": [
           {
-            "in": "path",
-            "name": "draft_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/DraftIdPath"
           }
         ],
         "responses": {
@@ -254,14 +164,7 @@
             "description": ""
           },
           "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": ""
+            "$ref": "./shared.json#/components/responses/NotFound"
           }
         },
         "security": [
@@ -284,21 +187,10 @@
         "operationId": "replace_route_draft",
         "parameters": [
           {
-            "in": "path",
-            "name": "draft_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/DraftIdPath"
           },
           {
-            "in": "header",
-            "name": "If-Match",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/IfMatch"
           }
         ],
         "requestBody": {
@@ -323,24 +215,10 @@
             "description": ""
           },
           "412": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": ""
+            "$ref": "./shared.json#/components/responses/PreconditionFailed"
           },
           "422": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": ""
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
           }
         },
         "security": [
@@ -366,32 +244,13 @@
         "operationId": "activate_route_draft",
         "parameters": [
           {
-            "description": "Route draft ID",
-            "in": "path",
-            "name": "draft_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/DraftIdPath"
           },
           {
-            "description": "Validated route-draft ETag",
-            "in": "header",
-            "name": "If-Match",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/IfMatch"
           },
           {
-            "description": "Unique activation key",
-            "in": "header",
-            "name": "Idempotency-Key",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/IdempotencyKey"
           }
         ],
         "responses": {
@@ -406,34 +265,13 @@
             "description": "Route activated, runtime published, and the draft returned to `draft` under a new ETag"
           },
           "400": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Idempotency-Key is missing or invalid"
+            "$ref": "./shared.json#/components/responses/BadRequest"
           },
           "409": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "The Idempotency-Key was already used for a different request"
+            "$ref": "./shared.json#/components/responses/Conflict"
           },
           "412": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "ETag mismatch"
+            "$ref": "./shared.json#/components/responses/PreconditionFailed"
           }
         },
         "security": [
@@ -461,13 +299,7 @@
         "x-olp-read-only": true,
         "parameters": [
           {
-            "in": "path",
-            "name": "draft_id",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
+            "$ref": "./shared.json#/components/parameters/DraftIdPath"
           }
         ],
         "requestBody": {
@@ -492,54 +324,19 @@
             "description": "Comparison completed, including any failed assertions"
           },
           "400": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Invalid or oversized JSON file"
+            "$ref": "./shared.json#/components/responses/BadRequest"
           },
           "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "The caller cannot view the draft"
+            "$ref": "./shared.json#/components/responses/Forbidden"
           },
           "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Draft not found"
+            "$ref": "./shared.json#/components/responses/NotFound"
           },
           "409": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "No published baseline in the draft's project"
+            "$ref": "./shared.json#/components/responses/Conflict"
           },
           "422": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Invalid or unsupported fixture"
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
           }
         },
         "security": [
@@ -566,13 +363,7 @@
         "x-olp-read-only": true,
         "parameters": [
           {
-            "in": "path",
-            "name": "draft_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/DraftIdPath"
           }
         ],
         "requestBody": {
@@ -597,14 +388,7 @@
             "description": "Decisions for the named draft in targets, followed by any delegated or fallback routes in legs. Standby fallbacks have no decisions."
           },
           "422": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": ""
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
           }
         },
         "security": [
@@ -630,23 +414,10 @@
         "operationId": "validate_route_draft",
         "parameters": [
           {
-            "description": "Route draft ID",
-            "in": "path",
-            "name": "draft_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/DraftIdPath"
           },
           {
-            "description": "Current route-draft ETag",
-            "in": "header",
-            "name": "If-Match",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/IfMatch"
           }
         ],
         "responses": {
@@ -661,24 +432,10 @@
             "description": "Route draft validated"
           },
           "412": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "ETag mismatch"
+            "$ref": "./shared.json#/components/responses/PreconditionFailed"
           },
           "422": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Eligibility validation failed"
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
           }
         },
         "security": [
@@ -704,25 +461,10 @@
         "operationId": "list_routes",
         "parameters": [
           {
-            "description": "Opaque cursor returned by the previous page.",
-            "in": "query",
-            "name": "cursor",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/PageCursor"
           },
           {
-            "description": "Page size, from 1 to 200. Defaults to 50.",
-            "in": "query",
-            "name": "limit",
-            "required": false,
-            "schema": {
-              "format": "int32",
-              "maximum": 200,
-              "minimum": 1,
-              "type": "integer"
-            }
+            "$ref": "./shared.json#/components/parameters/PageLimit"
           }
         ],
         "responses": {
@@ -737,34 +479,13 @@
             "description": ""
           },
           "400": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Malformed query parameters, or an invalid cursor or page size"
+            "$ref": "./shared.json#/components/responses/BadRequest"
           },
           "401": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": ""
+            "$ref": "./shared.json#/components/responses/Unauthorized"
           },
           "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": ""
+            "$ref": "./shared.json#/components/responses/Forbidden"
           }
         },
         "security": [
@@ -805,12 +526,7 @@
         ],
         "parameters": [
           {
-            "in": "header",
-            "name": "Idempotency-Key",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/IdempotencyKey"
           }
         ],
         "requestBody": {
@@ -835,9 +551,7 @@
             },
             "headers": {
               "ETag": {
-                "schema": {
-                  "type": "string"
-                }
+                "$ref": "./shared.json#/components/headers/ETag"
               }
             }
           },
@@ -855,13 +569,7 @@
         "operationId": "get_route",
         "parameters": [
           {
-            "in": "path",
-            "name": "route_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/RouteIdPath"
           }
         ],
         "responses": {
@@ -876,21 +584,12 @@
             "description": "",
             "headers": {
               "ETag": {
-                "schema": {
-                  "type": "string"
-                }
+                "$ref": "./shared.json#/components/headers/ETag"
               }
             }
           },
           "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": ""
+            "$ref": "./shared.json#/components/responses/NotFound"
           }
         },
         "security": [
@@ -931,29 +630,13 @@
         ],
         "parameters": [
           {
-            "in": "path",
-            "name": "route_id",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
+            "$ref": "./shared.json#/components/parameters/RouteIdPath"
           },
           {
-            "in": "header",
-            "name": "If-Match",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/IfMatch"
           },
           {
-            "in": "header",
-            "name": "Idempotency-Key",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/IdempotencyKey"
           }
         ],
         "requestBody": {
@@ -978,9 +661,7 @@
             },
             "headers": {
               "ETag": {
-                "schema": {
-                  "type": "string"
-                }
+                "$ref": "./shared.json#/components/headers/ETag"
               }
             }
           },
@@ -1004,29 +685,13 @@
         "operationId": "retire_route",
         "parameters": [
           {
-            "in": "path",
-            "name": "route_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/RouteIdPath"
           },
           {
-            "in": "header",
-            "name": "If-Match",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/IfMatch"
           },
           {
-            "in": "header",
-            "name": "Idempotency-Key",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/IdempotencyKey"
           }
         ],
         "responses": {
@@ -1041,44 +706,16 @@
             "description": ""
           },
           "400": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Idempotency-Key is missing or invalid"
+            "$ref": "./shared.json#/components/responses/BadRequest"
           },
           "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": ""
+            "$ref": "./shared.json#/components/responses/NotFound"
           },
           "409": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Route is already retired, or the Idempotency-Key was already used for a different request"
+            "$ref": "./shared.json#/components/responses/Conflict"
           },
           "412": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "ETag mismatch"
+            "$ref": "./shared.json#/components/responses/PreconditionFailed"
           }
         },
         "security": [
@@ -1104,34 +741,13 @@
         "operationId": "list_route_revisions",
         "parameters": [
           {
-            "in": "path",
-            "name": "route_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/RouteIdPath"
           },
           {
-            "description": "Opaque cursor returned by the previous page.",
-            "in": "query",
-            "name": "cursor",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/PageCursor"
           },
           {
-            "description": "Page size, from 1 to 200. Defaults to 50.",
-            "in": "query",
-            "name": "limit",
-            "required": false,
-            "schema": {
-              "format": "int32",
-              "maximum": 200,
-              "minimum": 1,
-              "type": "integer"
-            }
+            "$ref": "./shared.json#/components/parameters/PageLimit"
           }
         ],
         "responses": {
@@ -1146,24 +762,10 @@
             "description": ""
           },
           "400": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Malformed query parameters, or an invalid cursor or page size"
+            "$ref": "./shared.json#/components/responses/BadRequest"
           },
           "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": ""
+            "$ref": "./shared.json#/components/responses/NotFound"
           }
         },
         "security": [
@@ -1188,13 +790,7 @@
         "operationId": "diff_route_revisions",
         "parameters": [
           {
-            "in": "path",
-            "name": "route_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/RouteIdPath"
           },
           {
             "in": "query",
@@ -1227,14 +823,7 @@
             "description": ""
           },
           "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": ""
+            "$ref": "./shared.json#/components/responses/NotFound"
           }
         },
         "security": [
@@ -1259,22 +848,10 @@
         "operationId": "get_route_revision",
         "parameters": [
           {
-            "in": "path",
-            "name": "route_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/RouteIdPath"
           },
           {
-            "in": "path",
-            "name": "revision_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/RevisionIdPath"
           }
         ],
         "responses": {
@@ -1289,14 +866,7 @@
             "description": ""
           },
           "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": ""
+            "$ref": "./shared.json#/components/responses/NotFound"
           }
         },
         "security": [
@@ -1321,30 +891,13 @@
         "operationId": "restore_route_revision",
         "parameters": [
           {
-            "in": "path",
-            "name": "route_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/RouteIdPath"
           },
           {
-            "in": "path",
-            "name": "revision_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/RevisionIdPath"
           },
           {
-            "in": "header",
-            "name": "Idempotency-Key",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/IdempotencyKey"
           }
         ],
         "responses": {
@@ -1359,32 +912,15 @@
             "description": "",
             "headers": {
               "Location": {
-                "description": "Path of the created resource",
-                "schema": {
-                  "type": "string"
-                }
+                "$ref": "./shared.json#/components/headers/Location"
               }
             }
           },
           "400": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Idempotency-Key is missing or invalid"
+            "$ref": "./shared.json#/components/responses/BadRequest"
           },
           "409": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Idempotency-Key was already used or is in progress"
+            "$ref": "./shared.json#/components/responses/Conflict"
           }
         },
         "security": [
@@ -1410,21 +946,10 @@
         "operationId": "get_routing_policy",
         "parameters": [
           {
-            "in": "path",
-            "name": "scope",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/ScopePath"
           },
           {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/IdPath"
           }
         ],
         "responses": {
@@ -1459,39 +984,16 @@
         "operationId": "put_routing_policy",
         "parameters": [
           {
-            "in": "path",
-            "name": "scope",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/ScopePath"
           },
           {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/IdPath"
           },
           {
-            "description": "Current policy ETag",
-            "in": "header",
-            "name": "If-Match",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/IfMatch"
           },
           {
-            "description": "Unique write key",
-            "in": "header",
-            "name": "Idempotency-Key",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/IdempotencyKey"
           }
         ],
         "requestBody": {
@@ -1516,58 +1018,24 @@
             "description": "",
             "headers": {
               "OLP-Previous-Parent-ETag": {
-                "description": "Locked parent ETag before a scoped mutation; omitted for installation scope.",
-                "schema": {
-                  "type": "string"
-                }
+                "$ref": "./shared.json#/components/headers/OLPPreviousParentETag"
               },
               "OLP-Parent-ETag": {
-                "description": "Parent ETag committed by this mutation; omitted for installation scope.",
-                "schema": {
-                  "type": "string"
-                }
+                "$ref": "./shared.json#/components/headers/OLPParentETag"
               }
             }
           },
           "400": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Idempotency-Key is missing or invalid"
+            "$ref": "./shared.json#/components/responses/BadRequest"
           },
           "409": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Idempotency-Key was already used or is in progress"
+            "$ref": "./shared.json#/components/responses/Conflict"
           },
           "412": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "If-Match does not name the stored ETag"
+            "$ref": "./shared.json#/components/responses/PreconditionFailed"
           },
           "428": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "If-Match is required"
+            "$ref": "./shared.json#/components/responses/PreconditionRequired"
           }
         },
         "security": [
@@ -1657,39 +1125,16 @@
         ],
         "parameters": [
           {
-            "in": "path",
-            "name": "scope",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/ScopePath"
           },
           {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/IdPath"
           },
           {
-            "description": "Current policy ETag",
-            "in": "header",
-            "name": "If-Match",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/IfMatch"
           },
           {
-            "description": "Unique write key",
-            "in": "header",
-            "name": "Idempotency-Key",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/IdempotencyKey"
           }
         ],
         "responses": {
@@ -1697,16 +1142,10 @@
             "description": "Explicit policy removed; parent authority updated",
             "headers": {
               "OLP-Previous-Parent-ETag": {
-                "description": "Locked parent ETag before a scoped mutation; omitted for installation scope.",
-                "schema": {
-                  "type": "string"
-                }
+                "$ref": "./shared.json#/components/headers/OLPPreviousParentETag"
               },
               "OLP-Parent-ETag": {
-                "description": "Parent ETag committed by this mutation; omitted for installation scope.",
-                "schema": {
-                  "type": "string"
-                }
+                "$ref": "./shared.json#/components/headers/OLPParentETag"
               }
             }
           },
@@ -1774,25 +1213,10 @@
         "operationId": "list_route_templates",
         "parameters": [
           {
-            "description": "Opaque cursor returned by the previous page.",
-            "in": "query",
-            "name": "cursor",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/PageCursor"
           },
           {
-            "description": "Page size, from 1 to 200. Defaults to 50.",
-            "in": "query",
-            "name": "limit",
-            "required": false,
-            "schema": {
-              "format": "int32",
-              "maximum": 200,
-              "minimum": 1,
-              "type": "integer"
-            }
+            "$ref": "./shared.json#/components/parameters/PageLimit"
           }
         ],
         "responses": {
@@ -1807,14 +1231,7 @@
             "description": ""
           },
           "400": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Malformed query parameters, or an invalid cursor or page size"
+            "$ref": "./shared.json#/components/responses/BadRequest"
           }
         },
         "security": [
@@ -1837,13 +1254,7 @@
         "operationId": "create_route_template",
         "parameters": [
           {
-            "description": "Unique route-template creation key",
-            "in": "header",
-            "name": "Idempotency-Key",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/IdempotencyKey"
           }
         ],
         "requestBody": {
@@ -1868,42 +1279,18 @@
             "description": "Route template created",
             "headers": {
               "Location": {
-                "description": "Path of the created resource",
-                "schema": {
-                  "type": "string"
-                }
+                "$ref": "./shared.json#/components/headers/Location"
               }
             }
           },
           "400": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Idempotency-Key is missing or invalid"
+            "$ref": "./shared.json#/components/responses/BadRequest"
           },
           "409": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Idempotency-Key was already used, or another template has the name"
+            "$ref": "./shared.json#/components/responses/Conflict"
           },
           "422": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Route template is invalid"
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
           }
         },
         "security": [
@@ -1929,13 +1316,7 @@
         "operationId": "get_route_template",
         "parameters": [
           {
-            "in": "path",
-            "name": "template_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/TemplateIdPath"
           }
         ],
         "responses": {
@@ -1950,14 +1331,7 @@
             "description": ""
           },
           "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": ""
+            "$ref": "./shared.json#/components/responses/NotFound"
           }
         },
         "security": [
@@ -1980,21 +1354,10 @@
         "operationId": "replace_route_template",
         "parameters": [
           {
-            "in": "path",
-            "name": "template_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/TemplateIdPath"
           },
           {
-            "in": "header",
-            "name": "If-Match",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/IfMatch"
           }
         ],
         "requestBody": {
@@ -2019,34 +1382,13 @@
             "description": ""
           },
           "409": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Another template has the name"
+            "$ref": "./shared.json#/components/responses/Conflict"
           },
           "412": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": ""
+            "$ref": "./shared.json#/components/responses/PreconditionFailed"
           },
           "422": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": ""
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
           }
         },
         "security": [
@@ -2070,21 +1412,10 @@
         "operationId": "delete_route_template",
         "parameters": [
           {
-            "in": "path",
-            "name": "template_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/TemplateIdPath"
           },
           {
-            "in": "header",
-            "name": "If-Match",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/IfMatch"
           }
         ],
         "responses": {
@@ -2092,14 +1423,7 @@
             "description": "Template deleted; the routes it generated stay"
           },
           "412": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": ""
+            "$ref": "./shared.json#/components/responses/PreconditionFailed"
           }
         },
         "security": [
@@ -2126,30 +1450,13 @@
         "description": "Applies the template to the certified models of every active connection it selects, catching up models certified before it existed. Supply the reviewed template's ETag to apply only that version. Provider activation applies every template automatically.",
         "parameters": [
           {
-            "in": "path",
-            "name": "template_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/TemplateIdPath"
           },
           {
-            "description": "Unique template application key",
-            "in": "header",
-            "name": "Idempotency-Key",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/IdempotencyKey"
           },
           {
-            "description": "ETag of the reviewed template",
-            "in": "header",
-            "name": "If-Match",
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/OptionalIfMatch"
           }
         ],
         "responses": {
@@ -2164,54 +1471,19 @@
             "description": "Template applied; a release is published when a generated route was"
           },
           "400": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Idempotency-Key is missing or invalid"
+            "$ref": "./shared.json#/components/responses/BadRequest"
           },
           "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": ""
+            "$ref": "./shared.json#/components/responses/NotFound"
           },
           "409": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Idempotency-Key was already used or is in progress"
+            "$ref": "./shared.json#/components/responses/Conflict"
           },
           "412": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "The template no longer matches the supplied ETag"
+            "$ref": "./shared.json#/components/responses/PreconditionFailed"
           },
           "422": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "A generated route was refused by the release"
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
           }
         },
         "security": [

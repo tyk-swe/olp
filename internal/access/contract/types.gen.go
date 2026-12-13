@@ -1820,201 +1820,6 @@ func (e ConfigurationGuardrailOnError) Valid() bool {
 	}
 }
 
-// Defines values for ConfigurationGuardrailType.
-const (
-	ConfigurationGuardrailTypeAim                   ConfigurationGuardrailType = "aim"
-	ConfigurationGuardrailTypeAkto                  ConfigurationGuardrailType = "akto"
-	ConfigurationGuardrailTypeAlice                 ConfigurationGuardrailType = "alice"
-	ConfigurationGuardrailTypeAporia                ConfigurationGuardrailType = "aporia"
-	ConfigurationGuardrailTypeAzureContentSafety    ConfigurationGuardrailType = "azure.content_safety"
-	ConfigurationGuardrailTypeAzurePromptShields    ConfigurationGuardrailType = "azure.prompt_shields"
-	ConfigurationGuardrailTypeBedrock               ConfigurationGuardrailType = "bedrock"
-	ConfigurationGuardrailTypeBuiltinCodeExecution  ConfigurationGuardrailType = "builtin.code_execution"
-	ConfigurationGuardrailTypeBuiltinKeywords       ConfigurationGuardrailType = "builtin.keywords"
-	ConfigurationGuardrailTypeBuiltinPii            ConfigurationGuardrailType = "builtin.pii"
-	ConfigurationGuardrailTypeBuiltinRegex          ConfigurationGuardrailType = "builtin.regex"
-	ConfigurationGuardrailTypeBuiltinSchema         ConfigurationGuardrailType = "builtin.schema"
-	ConfigurationGuardrailTypeBuiltinSecrets        ConfigurationGuardrailType = "builtin.secrets"
-	ConfigurationGuardrailTypeBuiltinToolPermission ConfigurationGuardrailType = "builtin.tool_permission"
-	ConfigurationGuardrailTypeBuiltinTools          ConfigurationGuardrailType = "builtin.tools"
-	ConfigurationGuardrailTypeCatoNetworks          ConfigurationGuardrailType = "cato_networks"
-	ConfigurationGuardrailTypeCiscoAiDefense        ConfigurationGuardrailType = "cisco_ai_defense"
-	ConfigurationGuardrailTypeCompresr              ConfigurationGuardrailType = "compresr"
-	ConfigurationGuardrailTypeConduct               ConfigurationGuardrailType = "conduct"
-	ConfigurationGuardrailTypeCrowdstrikeAidr       ConfigurationGuardrailType = "crowdstrike_aidr"
-	ConfigurationGuardrailTypeDecisionModel         ConfigurationGuardrailType = "decision_model"
-	ConfigurationGuardrailTypeDeepkeep              ConfigurationGuardrailType = "deepkeep"
-	ConfigurationGuardrailTypeDynamoai              ConfigurationGuardrailType = "dynamoai"
-	ConfigurationGuardrailTypeEnkryptai             ConfigurationGuardrailType = "enkryptai"
-	ConfigurationGuardrailTypeGenericGuardrailApi   ConfigurationGuardrailType = "generic_guardrail_api"
-	ConfigurationGuardrailTypeGrayswan              ConfigurationGuardrailType = "grayswan"
-	ConfigurationGuardrailTypeGuardrailsAi          ConfigurationGuardrailType = "guardrails_ai"
-	ConfigurationGuardrailTypeHeadroom              ConfigurationGuardrailType = "headroom"
-	ConfigurationGuardrailTypeHiddenlayer           ConfigurationGuardrailType = "hiddenlayer"
-	ConfigurationGuardrailTypeIbmGuardrails         ConfigurationGuardrailType = "ibm_guardrails"
-	ConfigurationGuardrailTypeJavelin               ConfigurationGuardrailType = "javelin"
-	ConfigurationGuardrailTypeLakera                ConfigurationGuardrailType = "lakera"
-	ConfigurationGuardrailTypeLakeraV1              ConfigurationGuardrailType = "lakera_v1"
-	ConfigurationGuardrailTypeLasso                 ConfigurationGuardrailType = "lasso"
-	ConfigurationGuardrailTypeMicrosoftPurview      ConfigurationGuardrailType = "microsoft_purview"
-	ConfigurationGuardrailTypeModel                 ConfigurationGuardrailType = "model"
-	ConfigurationGuardrailTypeModelArmor            ConfigurationGuardrailType = "model_armor"
-	ConfigurationGuardrailTypeNoma                  ConfigurationGuardrailType = "noma"
-	ConfigurationGuardrailTypeNomaV2                ConfigurationGuardrailType = "noma_v2"
-	ConfigurationGuardrailTypeOnyx                  ConfigurationGuardrailType = "onyx"
-	ConfigurationGuardrailTypeOpenaiModeration      ConfigurationGuardrailType = "openai_moderation"
-	ConfigurationGuardrailTypeOvalix                ConfigurationGuardrailType = "ovalix"
-	ConfigurationGuardrailTypePangea                ConfigurationGuardrailType = "pangea"
-	ConfigurationGuardrailTypePanwPrismaAirs        ConfigurationGuardrailType = "panw_prisma_airs"
-	ConfigurationGuardrailTypePillar                ConfigurationGuardrailType = "pillar"
-	ConfigurationGuardrailTypePlugin                ConfigurationGuardrailType = "plugin"
-	ConfigurationGuardrailTypePresidio              ConfigurationGuardrailType = "presidio"
-	ConfigurationGuardrailTypePromptSecurity        ConfigurationGuardrailType = "prompt_security"
-	ConfigurationGuardrailTypePromptguard           ConfigurationGuardrailType = "promptguard"
-	ConfigurationGuardrailTypeQostodianNexus        ConfigurationGuardrailType = "qostodian_nexus"
-	ConfigurationGuardrailTypeQualifire             ConfigurationGuardrailType = "qualifire"
-	ConfigurationGuardrailTypeRepelloai             ConfigurationGuardrailType = "repelloai"
-	ConfigurationGuardrailTypeRubrik                ConfigurationGuardrailType = "rubrik"
-	ConfigurationGuardrailTypeSemanticGuard         ConfigurationGuardrailType = "semantic_guard"
-	ConfigurationGuardrailTypeSingulr               ConfigurationGuardrailType = "singulr"
-	ConfigurationGuardrailTypeStraiker              ConfigurationGuardrailType = "straiker"
-	ConfigurationGuardrailTypeTypesafe              ConfigurationGuardrailType = "typesafe"
-	ConfigurationGuardrailTypeVigilGuard            ConfigurationGuardrailType = "vigil_guard"
-	ConfigurationGuardrailTypeWebhook               ConfigurationGuardrailType = "webhook"
-	ConfigurationGuardrailTypeXecguard              ConfigurationGuardrailType = "xecguard"
-	ConfigurationGuardrailTypeZscalerAiGuard        ConfigurationGuardrailType = "zscaler_ai_guard"
-)
-
-// Valid indicates whether the value is a known member of the ConfigurationGuardrailType enum.
-func (e ConfigurationGuardrailType) Valid() bool {
-	switch e {
-	case ConfigurationGuardrailTypeAim:
-		return true
-	case ConfigurationGuardrailTypeAkto:
-		return true
-	case ConfigurationGuardrailTypeAlice:
-		return true
-	case ConfigurationGuardrailTypeAporia:
-		return true
-	case ConfigurationGuardrailTypeAzureContentSafety:
-		return true
-	case ConfigurationGuardrailTypeAzurePromptShields:
-		return true
-	case ConfigurationGuardrailTypeBedrock:
-		return true
-	case ConfigurationGuardrailTypeBuiltinCodeExecution:
-		return true
-	case ConfigurationGuardrailTypeBuiltinKeywords:
-		return true
-	case ConfigurationGuardrailTypeBuiltinPii:
-		return true
-	case ConfigurationGuardrailTypeBuiltinRegex:
-		return true
-	case ConfigurationGuardrailTypeBuiltinSchema:
-		return true
-	case ConfigurationGuardrailTypeBuiltinSecrets:
-		return true
-	case ConfigurationGuardrailTypeBuiltinToolPermission:
-		return true
-	case ConfigurationGuardrailTypeBuiltinTools:
-		return true
-	case ConfigurationGuardrailTypeCatoNetworks:
-		return true
-	case ConfigurationGuardrailTypeCiscoAiDefense:
-		return true
-	case ConfigurationGuardrailTypeCompresr:
-		return true
-	case ConfigurationGuardrailTypeConduct:
-		return true
-	case ConfigurationGuardrailTypeCrowdstrikeAidr:
-		return true
-	case ConfigurationGuardrailTypeDecisionModel:
-		return true
-	case ConfigurationGuardrailTypeDeepkeep:
-		return true
-	case ConfigurationGuardrailTypeDynamoai:
-		return true
-	case ConfigurationGuardrailTypeEnkryptai:
-		return true
-	case ConfigurationGuardrailTypeGenericGuardrailApi:
-		return true
-	case ConfigurationGuardrailTypeGrayswan:
-		return true
-	case ConfigurationGuardrailTypeGuardrailsAi:
-		return true
-	case ConfigurationGuardrailTypeHeadroom:
-		return true
-	case ConfigurationGuardrailTypeHiddenlayer:
-		return true
-	case ConfigurationGuardrailTypeIbmGuardrails:
-		return true
-	case ConfigurationGuardrailTypeJavelin:
-		return true
-	case ConfigurationGuardrailTypeLakera:
-		return true
-	case ConfigurationGuardrailTypeLakeraV1:
-		return true
-	case ConfigurationGuardrailTypeLasso:
-		return true
-	case ConfigurationGuardrailTypeMicrosoftPurview:
-		return true
-	case ConfigurationGuardrailTypeModel:
-		return true
-	case ConfigurationGuardrailTypeModelArmor:
-		return true
-	case ConfigurationGuardrailTypeNoma:
-		return true
-	case ConfigurationGuardrailTypeNomaV2:
-		return true
-	case ConfigurationGuardrailTypeOnyx:
-		return true
-	case ConfigurationGuardrailTypeOpenaiModeration:
-		return true
-	case ConfigurationGuardrailTypeOvalix:
-		return true
-	case ConfigurationGuardrailTypePangea:
-		return true
-	case ConfigurationGuardrailTypePanwPrismaAirs:
-		return true
-	case ConfigurationGuardrailTypePillar:
-		return true
-	case ConfigurationGuardrailTypePlugin:
-		return true
-	case ConfigurationGuardrailTypePresidio:
-		return true
-	case ConfigurationGuardrailTypePromptSecurity:
-		return true
-	case ConfigurationGuardrailTypePromptguard:
-		return true
-	case ConfigurationGuardrailTypeQostodianNexus:
-		return true
-	case ConfigurationGuardrailTypeQualifire:
-		return true
-	case ConfigurationGuardrailTypeRepelloai:
-		return true
-	case ConfigurationGuardrailTypeRubrik:
-		return true
-	case ConfigurationGuardrailTypeSemanticGuard:
-		return true
-	case ConfigurationGuardrailTypeSingulr:
-		return true
-	case ConfigurationGuardrailTypeStraiker:
-		return true
-	case ConfigurationGuardrailTypeTypesafe:
-		return true
-	case ConfigurationGuardrailTypeVigilGuard:
-		return true
-	case ConfigurationGuardrailTypeWebhook:
-		return true
-	case ConfigurationGuardrailTypeXecguard:
-		return true
-	case ConfigurationGuardrailTypeZscalerAiGuard:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for ConfigurationGuardrailAttachmentScope.
 const (
 	ConfigurationGuardrailAttachmentScopeApiKey       ConfigurationGuardrailAttachmentScope = "api-key"
@@ -2741,201 +2546,6 @@ func (e CreateGuardrailRequestOnError) Valid() bool {
 	case CreateGuardrailRequestOnErrorFailClosed:
 		return true
 	case CreateGuardrailRequestOnErrorFailOpen:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for CreateGuardrailRequestType.
-const (
-	CreateGuardrailRequestTypeAim                   CreateGuardrailRequestType = "aim"
-	CreateGuardrailRequestTypeAkto                  CreateGuardrailRequestType = "akto"
-	CreateGuardrailRequestTypeAlice                 CreateGuardrailRequestType = "alice"
-	CreateGuardrailRequestTypeAporia                CreateGuardrailRequestType = "aporia"
-	CreateGuardrailRequestTypeAzureContentSafety    CreateGuardrailRequestType = "azure.content_safety"
-	CreateGuardrailRequestTypeAzurePromptShields    CreateGuardrailRequestType = "azure.prompt_shields"
-	CreateGuardrailRequestTypeBedrock               CreateGuardrailRequestType = "bedrock"
-	CreateGuardrailRequestTypeBuiltinCodeExecution  CreateGuardrailRequestType = "builtin.code_execution"
-	CreateGuardrailRequestTypeBuiltinKeywords       CreateGuardrailRequestType = "builtin.keywords"
-	CreateGuardrailRequestTypeBuiltinPii            CreateGuardrailRequestType = "builtin.pii"
-	CreateGuardrailRequestTypeBuiltinRegex          CreateGuardrailRequestType = "builtin.regex"
-	CreateGuardrailRequestTypeBuiltinSchema         CreateGuardrailRequestType = "builtin.schema"
-	CreateGuardrailRequestTypeBuiltinSecrets        CreateGuardrailRequestType = "builtin.secrets"
-	CreateGuardrailRequestTypeBuiltinToolPermission CreateGuardrailRequestType = "builtin.tool_permission"
-	CreateGuardrailRequestTypeBuiltinTools          CreateGuardrailRequestType = "builtin.tools"
-	CreateGuardrailRequestTypeCatoNetworks          CreateGuardrailRequestType = "cato_networks"
-	CreateGuardrailRequestTypeCiscoAiDefense        CreateGuardrailRequestType = "cisco_ai_defense"
-	CreateGuardrailRequestTypeCompresr              CreateGuardrailRequestType = "compresr"
-	CreateGuardrailRequestTypeConduct               CreateGuardrailRequestType = "conduct"
-	CreateGuardrailRequestTypeCrowdstrikeAidr       CreateGuardrailRequestType = "crowdstrike_aidr"
-	CreateGuardrailRequestTypeDecisionModel         CreateGuardrailRequestType = "decision_model"
-	CreateGuardrailRequestTypeDeepkeep              CreateGuardrailRequestType = "deepkeep"
-	CreateGuardrailRequestTypeDynamoai              CreateGuardrailRequestType = "dynamoai"
-	CreateGuardrailRequestTypeEnkryptai             CreateGuardrailRequestType = "enkryptai"
-	CreateGuardrailRequestTypeGenericGuardrailApi   CreateGuardrailRequestType = "generic_guardrail_api"
-	CreateGuardrailRequestTypeGrayswan              CreateGuardrailRequestType = "grayswan"
-	CreateGuardrailRequestTypeGuardrailsAi          CreateGuardrailRequestType = "guardrails_ai"
-	CreateGuardrailRequestTypeHeadroom              CreateGuardrailRequestType = "headroom"
-	CreateGuardrailRequestTypeHiddenlayer           CreateGuardrailRequestType = "hiddenlayer"
-	CreateGuardrailRequestTypeIbmGuardrails         CreateGuardrailRequestType = "ibm_guardrails"
-	CreateGuardrailRequestTypeJavelin               CreateGuardrailRequestType = "javelin"
-	CreateGuardrailRequestTypeLakera                CreateGuardrailRequestType = "lakera"
-	CreateGuardrailRequestTypeLakeraV1              CreateGuardrailRequestType = "lakera_v1"
-	CreateGuardrailRequestTypeLasso                 CreateGuardrailRequestType = "lasso"
-	CreateGuardrailRequestTypeMicrosoftPurview      CreateGuardrailRequestType = "microsoft_purview"
-	CreateGuardrailRequestTypeModel                 CreateGuardrailRequestType = "model"
-	CreateGuardrailRequestTypeModelArmor            CreateGuardrailRequestType = "model_armor"
-	CreateGuardrailRequestTypeNoma                  CreateGuardrailRequestType = "noma"
-	CreateGuardrailRequestTypeNomaV2                CreateGuardrailRequestType = "noma_v2"
-	CreateGuardrailRequestTypeOnyx                  CreateGuardrailRequestType = "onyx"
-	CreateGuardrailRequestTypeOpenaiModeration      CreateGuardrailRequestType = "openai_moderation"
-	CreateGuardrailRequestTypeOvalix                CreateGuardrailRequestType = "ovalix"
-	CreateGuardrailRequestTypePangea                CreateGuardrailRequestType = "pangea"
-	CreateGuardrailRequestTypePanwPrismaAirs        CreateGuardrailRequestType = "panw_prisma_airs"
-	CreateGuardrailRequestTypePillar                CreateGuardrailRequestType = "pillar"
-	CreateGuardrailRequestTypePlugin                CreateGuardrailRequestType = "plugin"
-	CreateGuardrailRequestTypePresidio              CreateGuardrailRequestType = "presidio"
-	CreateGuardrailRequestTypePromptSecurity        CreateGuardrailRequestType = "prompt_security"
-	CreateGuardrailRequestTypePromptguard           CreateGuardrailRequestType = "promptguard"
-	CreateGuardrailRequestTypeQostodianNexus        CreateGuardrailRequestType = "qostodian_nexus"
-	CreateGuardrailRequestTypeQualifire             CreateGuardrailRequestType = "qualifire"
-	CreateGuardrailRequestTypeRepelloai             CreateGuardrailRequestType = "repelloai"
-	CreateGuardrailRequestTypeRubrik                CreateGuardrailRequestType = "rubrik"
-	CreateGuardrailRequestTypeSemanticGuard         CreateGuardrailRequestType = "semantic_guard"
-	CreateGuardrailRequestTypeSingulr               CreateGuardrailRequestType = "singulr"
-	CreateGuardrailRequestTypeStraiker              CreateGuardrailRequestType = "straiker"
-	CreateGuardrailRequestTypeTypesafe              CreateGuardrailRequestType = "typesafe"
-	CreateGuardrailRequestTypeVigilGuard            CreateGuardrailRequestType = "vigil_guard"
-	CreateGuardrailRequestTypeWebhook               CreateGuardrailRequestType = "webhook"
-	CreateGuardrailRequestTypeXecguard              CreateGuardrailRequestType = "xecguard"
-	CreateGuardrailRequestTypeZscalerAiGuard        CreateGuardrailRequestType = "zscaler_ai_guard"
-)
-
-// Valid indicates whether the value is a known member of the CreateGuardrailRequestType enum.
-func (e CreateGuardrailRequestType) Valid() bool {
-	switch e {
-	case CreateGuardrailRequestTypeAim:
-		return true
-	case CreateGuardrailRequestTypeAkto:
-		return true
-	case CreateGuardrailRequestTypeAlice:
-		return true
-	case CreateGuardrailRequestTypeAporia:
-		return true
-	case CreateGuardrailRequestTypeAzureContentSafety:
-		return true
-	case CreateGuardrailRequestTypeAzurePromptShields:
-		return true
-	case CreateGuardrailRequestTypeBedrock:
-		return true
-	case CreateGuardrailRequestTypeBuiltinCodeExecution:
-		return true
-	case CreateGuardrailRequestTypeBuiltinKeywords:
-		return true
-	case CreateGuardrailRequestTypeBuiltinPii:
-		return true
-	case CreateGuardrailRequestTypeBuiltinRegex:
-		return true
-	case CreateGuardrailRequestTypeBuiltinSchema:
-		return true
-	case CreateGuardrailRequestTypeBuiltinSecrets:
-		return true
-	case CreateGuardrailRequestTypeBuiltinToolPermission:
-		return true
-	case CreateGuardrailRequestTypeBuiltinTools:
-		return true
-	case CreateGuardrailRequestTypeCatoNetworks:
-		return true
-	case CreateGuardrailRequestTypeCiscoAiDefense:
-		return true
-	case CreateGuardrailRequestTypeCompresr:
-		return true
-	case CreateGuardrailRequestTypeConduct:
-		return true
-	case CreateGuardrailRequestTypeCrowdstrikeAidr:
-		return true
-	case CreateGuardrailRequestTypeDecisionModel:
-		return true
-	case CreateGuardrailRequestTypeDeepkeep:
-		return true
-	case CreateGuardrailRequestTypeDynamoai:
-		return true
-	case CreateGuardrailRequestTypeEnkryptai:
-		return true
-	case CreateGuardrailRequestTypeGenericGuardrailApi:
-		return true
-	case CreateGuardrailRequestTypeGrayswan:
-		return true
-	case CreateGuardrailRequestTypeGuardrailsAi:
-		return true
-	case CreateGuardrailRequestTypeHeadroom:
-		return true
-	case CreateGuardrailRequestTypeHiddenlayer:
-		return true
-	case CreateGuardrailRequestTypeIbmGuardrails:
-		return true
-	case CreateGuardrailRequestTypeJavelin:
-		return true
-	case CreateGuardrailRequestTypeLakera:
-		return true
-	case CreateGuardrailRequestTypeLakeraV1:
-		return true
-	case CreateGuardrailRequestTypeLasso:
-		return true
-	case CreateGuardrailRequestTypeMicrosoftPurview:
-		return true
-	case CreateGuardrailRequestTypeModel:
-		return true
-	case CreateGuardrailRequestTypeModelArmor:
-		return true
-	case CreateGuardrailRequestTypeNoma:
-		return true
-	case CreateGuardrailRequestTypeNomaV2:
-		return true
-	case CreateGuardrailRequestTypeOnyx:
-		return true
-	case CreateGuardrailRequestTypeOpenaiModeration:
-		return true
-	case CreateGuardrailRequestTypeOvalix:
-		return true
-	case CreateGuardrailRequestTypePangea:
-		return true
-	case CreateGuardrailRequestTypePanwPrismaAirs:
-		return true
-	case CreateGuardrailRequestTypePillar:
-		return true
-	case CreateGuardrailRequestTypePlugin:
-		return true
-	case CreateGuardrailRequestTypePresidio:
-		return true
-	case CreateGuardrailRequestTypePromptSecurity:
-		return true
-	case CreateGuardrailRequestTypePromptguard:
-		return true
-	case CreateGuardrailRequestTypeQostodianNexus:
-		return true
-	case CreateGuardrailRequestTypeQualifire:
-		return true
-	case CreateGuardrailRequestTypeRepelloai:
-		return true
-	case CreateGuardrailRequestTypeRubrik:
-		return true
-	case CreateGuardrailRequestTypeSemanticGuard:
-		return true
-	case CreateGuardrailRequestTypeSingulr:
-		return true
-	case CreateGuardrailRequestTypeStraiker:
-		return true
-	case CreateGuardrailRequestTypeTypesafe:
-		return true
-	case CreateGuardrailRequestTypeVigilGuard:
-		return true
-	case CreateGuardrailRequestTypeWebhook:
-		return true
-	case CreateGuardrailRequestTypeXecguard:
-		return true
-	case CreateGuardrailRequestTypeZscalerAiGuard:
 		return true
 	default:
 		return false
@@ -3860,201 +3470,6 @@ func (e GuardrailResponseOnError) Valid() bool {
 	}
 }
 
-// Defines values for GuardrailResponseType.
-const (
-	GuardrailResponseTypeAim                   GuardrailResponseType = "aim"
-	GuardrailResponseTypeAkto                  GuardrailResponseType = "akto"
-	GuardrailResponseTypeAlice                 GuardrailResponseType = "alice"
-	GuardrailResponseTypeAporia                GuardrailResponseType = "aporia"
-	GuardrailResponseTypeAzureContentSafety    GuardrailResponseType = "azure.content_safety"
-	GuardrailResponseTypeAzurePromptShields    GuardrailResponseType = "azure.prompt_shields"
-	GuardrailResponseTypeBedrock               GuardrailResponseType = "bedrock"
-	GuardrailResponseTypeBuiltinCodeExecution  GuardrailResponseType = "builtin.code_execution"
-	GuardrailResponseTypeBuiltinKeywords       GuardrailResponseType = "builtin.keywords"
-	GuardrailResponseTypeBuiltinPii            GuardrailResponseType = "builtin.pii"
-	GuardrailResponseTypeBuiltinRegex          GuardrailResponseType = "builtin.regex"
-	GuardrailResponseTypeBuiltinSchema         GuardrailResponseType = "builtin.schema"
-	GuardrailResponseTypeBuiltinSecrets        GuardrailResponseType = "builtin.secrets"
-	GuardrailResponseTypeBuiltinToolPermission GuardrailResponseType = "builtin.tool_permission"
-	GuardrailResponseTypeBuiltinTools          GuardrailResponseType = "builtin.tools"
-	GuardrailResponseTypeCatoNetworks          GuardrailResponseType = "cato_networks"
-	GuardrailResponseTypeCiscoAiDefense        GuardrailResponseType = "cisco_ai_defense"
-	GuardrailResponseTypeCompresr              GuardrailResponseType = "compresr"
-	GuardrailResponseTypeConduct               GuardrailResponseType = "conduct"
-	GuardrailResponseTypeCrowdstrikeAidr       GuardrailResponseType = "crowdstrike_aidr"
-	GuardrailResponseTypeDecisionModel         GuardrailResponseType = "decision_model"
-	GuardrailResponseTypeDeepkeep              GuardrailResponseType = "deepkeep"
-	GuardrailResponseTypeDynamoai              GuardrailResponseType = "dynamoai"
-	GuardrailResponseTypeEnkryptai             GuardrailResponseType = "enkryptai"
-	GuardrailResponseTypeGenericGuardrailApi   GuardrailResponseType = "generic_guardrail_api"
-	GuardrailResponseTypeGrayswan              GuardrailResponseType = "grayswan"
-	GuardrailResponseTypeGuardrailsAi          GuardrailResponseType = "guardrails_ai"
-	GuardrailResponseTypeHeadroom              GuardrailResponseType = "headroom"
-	GuardrailResponseTypeHiddenlayer           GuardrailResponseType = "hiddenlayer"
-	GuardrailResponseTypeIbmGuardrails         GuardrailResponseType = "ibm_guardrails"
-	GuardrailResponseTypeJavelin               GuardrailResponseType = "javelin"
-	GuardrailResponseTypeLakera                GuardrailResponseType = "lakera"
-	GuardrailResponseTypeLakeraV1              GuardrailResponseType = "lakera_v1"
-	GuardrailResponseTypeLasso                 GuardrailResponseType = "lasso"
-	GuardrailResponseTypeMicrosoftPurview      GuardrailResponseType = "microsoft_purview"
-	GuardrailResponseTypeModel                 GuardrailResponseType = "model"
-	GuardrailResponseTypeModelArmor            GuardrailResponseType = "model_armor"
-	GuardrailResponseTypeNoma                  GuardrailResponseType = "noma"
-	GuardrailResponseTypeNomaV2                GuardrailResponseType = "noma_v2"
-	GuardrailResponseTypeOnyx                  GuardrailResponseType = "onyx"
-	GuardrailResponseTypeOpenaiModeration      GuardrailResponseType = "openai_moderation"
-	GuardrailResponseTypeOvalix                GuardrailResponseType = "ovalix"
-	GuardrailResponseTypePangea                GuardrailResponseType = "pangea"
-	GuardrailResponseTypePanwPrismaAirs        GuardrailResponseType = "panw_prisma_airs"
-	GuardrailResponseTypePillar                GuardrailResponseType = "pillar"
-	GuardrailResponseTypePlugin                GuardrailResponseType = "plugin"
-	GuardrailResponseTypePresidio              GuardrailResponseType = "presidio"
-	GuardrailResponseTypePromptSecurity        GuardrailResponseType = "prompt_security"
-	GuardrailResponseTypePromptguard           GuardrailResponseType = "promptguard"
-	GuardrailResponseTypeQostodianNexus        GuardrailResponseType = "qostodian_nexus"
-	GuardrailResponseTypeQualifire             GuardrailResponseType = "qualifire"
-	GuardrailResponseTypeRepelloai             GuardrailResponseType = "repelloai"
-	GuardrailResponseTypeRubrik                GuardrailResponseType = "rubrik"
-	GuardrailResponseTypeSemanticGuard         GuardrailResponseType = "semantic_guard"
-	GuardrailResponseTypeSingulr               GuardrailResponseType = "singulr"
-	GuardrailResponseTypeStraiker              GuardrailResponseType = "straiker"
-	GuardrailResponseTypeTypesafe              GuardrailResponseType = "typesafe"
-	GuardrailResponseTypeVigilGuard            GuardrailResponseType = "vigil_guard"
-	GuardrailResponseTypeWebhook               GuardrailResponseType = "webhook"
-	GuardrailResponseTypeXecguard              GuardrailResponseType = "xecguard"
-	GuardrailResponseTypeZscalerAiGuard        GuardrailResponseType = "zscaler_ai_guard"
-)
-
-// Valid indicates whether the value is a known member of the GuardrailResponseType enum.
-func (e GuardrailResponseType) Valid() bool {
-	switch e {
-	case GuardrailResponseTypeAim:
-		return true
-	case GuardrailResponseTypeAkto:
-		return true
-	case GuardrailResponseTypeAlice:
-		return true
-	case GuardrailResponseTypeAporia:
-		return true
-	case GuardrailResponseTypeAzureContentSafety:
-		return true
-	case GuardrailResponseTypeAzurePromptShields:
-		return true
-	case GuardrailResponseTypeBedrock:
-		return true
-	case GuardrailResponseTypeBuiltinCodeExecution:
-		return true
-	case GuardrailResponseTypeBuiltinKeywords:
-		return true
-	case GuardrailResponseTypeBuiltinPii:
-		return true
-	case GuardrailResponseTypeBuiltinRegex:
-		return true
-	case GuardrailResponseTypeBuiltinSchema:
-		return true
-	case GuardrailResponseTypeBuiltinSecrets:
-		return true
-	case GuardrailResponseTypeBuiltinToolPermission:
-		return true
-	case GuardrailResponseTypeBuiltinTools:
-		return true
-	case GuardrailResponseTypeCatoNetworks:
-		return true
-	case GuardrailResponseTypeCiscoAiDefense:
-		return true
-	case GuardrailResponseTypeCompresr:
-		return true
-	case GuardrailResponseTypeConduct:
-		return true
-	case GuardrailResponseTypeCrowdstrikeAidr:
-		return true
-	case GuardrailResponseTypeDecisionModel:
-		return true
-	case GuardrailResponseTypeDeepkeep:
-		return true
-	case GuardrailResponseTypeDynamoai:
-		return true
-	case GuardrailResponseTypeEnkryptai:
-		return true
-	case GuardrailResponseTypeGenericGuardrailApi:
-		return true
-	case GuardrailResponseTypeGrayswan:
-		return true
-	case GuardrailResponseTypeGuardrailsAi:
-		return true
-	case GuardrailResponseTypeHeadroom:
-		return true
-	case GuardrailResponseTypeHiddenlayer:
-		return true
-	case GuardrailResponseTypeIbmGuardrails:
-		return true
-	case GuardrailResponseTypeJavelin:
-		return true
-	case GuardrailResponseTypeLakera:
-		return true
-	case GuardrailResponseTypeLakeraV1:
-		return true
-	case GuardrailResponseTypeLasso:
-		return true
-	case GuardrailResponseTypeMicrosoftPurview:
-		return true
-	case GuardrailResponseTypeModel:
-		return true
-	case GuardrailResponseTypeModelArmor:
-		return true
-	case GuardrailResponseTypeNoma:
-		return true
-	case GuardrailResponseTypeNomaV2:
-		return true
-	case GuardrailResponseTypeOnyx:
-		return true
-	case GuardrailResponseTypeOpenaiModeration:
-		return true
-	case GuardrailResponseTypeOvalix:
-		return true
-	case GuardrailResponseTypePangea:
-		return true
-	case GuardrailResponseTypePanwPrismaAirs:
-		return true
-	case GuardrailResponseTypePillar:
-		return true
-	case GuardrailResponseTypePlugin:
-		return true
-	case GuardrailResponseTypePresidio:
-		return true
-	case GuardrailResponseTypePromptSecurity:
-		return true
-	case GuardrailResponseTypePromptguard:
-		return true
-	case GuardrailResponseTypeQostodianNexus:
-		return true
-	case GuardrailResponseTypeQualifire:
-		return true
-	case GuardrailResponseTypeRepelloai:
-		return true
-	case GuardrailResponseTypeRubrik:
-		return true
-	case GuardrailResponseTypeSemanticGuard:
-		return true
-	case GuardrailResponseTypeSingulr:
-		return true
-	case GuardrailResponseTypeStraiker:
-		return true
-	case GuardrailResponseTypeTypesafe:
-		return true
-	case GuardrailResponseTypeVigilGuard:
-		return true
-	case GuardrailResponseTypeWebhook:
-		return true
-	case GuardrailResponseTypeXecguard:
-		return true
-	case GuardrailResponseTypeZscalerAiGuard:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for GuardrailRevisionResponseOnError.
 const (
 	GuardrailRevisionResponseOnErrorFailClosed GuardrailRevisionResponseOnError = "fail_closed"
@@ -4067,6 +3482,201 @@ func (e GuardrailRevisionResponseOnError) Valid() bool {
 	case GuardrailRevisionResponseOnErrorFailClosed:
 		return true
 	case GuardrailRevisionResponseOnErrorFailOpen:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GuardrailType.
+const (
+	GuardrailTypeAim                   GuardrailType = "aim"
+	GuardrailTypeAkto                  GuardrailType = "akto"
+	GuardrailTypeAlice                 GuardrailType = "alice"
+	GuardrailTypeAporia                GuardrailType = "aporia"
+	GuardrailTypeAzureContentSafety    GuardrailType = "azure.content_safety"
+	GuardrailTypeAzurePromptShields    GuardrailType = "azure.prompt_shields"
+	GuardrailTypeBedrock               GuardrailType = "bedrock"
+	GuardrailTypeBuiltinCodeExecution  GuardrailType = "builtin.code_execution"
+	GuardrailTypeBuiltinKeywords       GuardrailType = "builtin.keywords"
+	GuardrailTypeBuiltinPii            GuardrailType = "builtin.pii"
+	GuardrailTypeBuiltinRegex          GuardrailType = "builtin.regex"
+	GuardrailTypeBuiltinSchema         GuardrailType = "builtin.schema"
+	GuardrailTypeBuiltinSecrets        GuardrailType = "builtin.secrets"
+	GuardrailTypeBuiltinToolPermission GuardrailType = "builtin.tool_permission"
+	GuardrailTypeBuiltinTools          GuardrailType = "builtin.tools"
+	GuardrailTypeCatoNetworks          GuardrailType = "cato_networks"
+	GuardrailTypeCiscoAiDefense        GuardrailType = "cisco_ai_defense"
+	GuardrailTypeCompresr              GuardrailType = "compresr"
+	GuardrailTypeConduct               GuardrailType = "conduct"
+	GuardrailTypeCrowdstrikeAidr       GuardrailType = "crowdstrike_aidr"
+	GuardrailTypeDecisionModel         GuardrailType = "decision_model"
+	GuardrailTypeDeepkeep              GuardrailType = "deepkeep"
+	GuardrailTypeDynamoai              GuardrailType = "dynamoai"
+	GuardrailTypeEnkryptai             GuardrailType = "enkryptai"
+	GuardrailTypeGenericGuardrailApi   GuardrailType = "generic_guardrail_api"
+	GuardrailTypeGrayswan              GuardrailType = "grayswan"
+	GuardrailTypeGuardrailsAi          GuardrailType = "guardrails_ai"
+	GuardrailTypeHeadroom              GuardrailType = "headroom"
+	GuardrailTypeHiddenlayer           GuardrailType = "hiddenlayer"
+	GuardrailTypeIbmGuardrails         GuardrailType = "ibm_guardrails"
+	GuardrailTypeJavelin               GuardrailType = "javelin"
+	GuardrailTypeLakera                GuardrailType = "lakera"
+	GuardrailTypeLakeraV1              GuardrailType = "lakera_v1"
+	GuardrailTypeLasso                 GuardrailType = "lasso"
+	GuardrailTypeMicrosoftPurview      GuardrailType = "microsoft_purview"
+	GuardrailTypeModel                 GuardrailType = "model"
+	GuardrailTypeModelArmor            GuardrailType = "model_armor"
+	GuardrailTypeNoma                  GuardrailType = "noma"
+	GuardrailTypeNomaV2                GuardrailType = "noma_v2"
+	GuardrailTypeOnyx                  GuardrailType = "onyx"
+	GuardrailTypeOpenaiModeration      GuardrailType = "openai_moderation"
+	GuardrailTypeOvalix                GuardrailType = "ovalix"
+	GuardrailTypePangea                GuardrailType = "pangea"
+	GuardrailTypePanwPrismaAirs        GuardrailType = "panw_prisma_airs"
+	GuardrailTypePillar                GuardrailType = "pillar"
+	GuardrailTypePlugin                GuardrailType = "plugin"
+	GuardrailTypePresidio              GuardrailType = "presidio"
+	GuardrailTypePromptSecurity        GuardrailType = "prompt_security"
+	GuardrailTypePromptguard           GuardrailType = "promptguard"
+	GuardrailTypeQostodianNexus        GuardrailType = "qostodian_nexus"
+	GuardrailTypeQualifire             GuardrailType = "qualifire"
+	GuardrailTypeRepelloai             GuardrailType = "repelloai"
+	GuardrailTypeRubrik                GuardrailType = "rubrik"
+	GuardrailTypeSemanticGuard         GuardrailType = "semantic_guard"
+	GuardrailTypeSingulr               GuardrailType = "singulr"
+	GuardrailTypeStraiker              GuardrailType = "straiker"
+	GuardrailTypeTypesafe              GuardrailType = "typesafe"
+	GuardrailTypeVigilGuard            GuardrailType = "vigil_guard"
+	GuardrailTypeWebhook               GuardrailType = "webhook"
+	GuardrailTypeXecguard              GuardrailType = "xecguard"
+	GuardrailTypeZscalerAiGuard        GuardrailType = "zscaler_ai_guard"
+)
+
+// Valid indicates whether the value is a known member of the GuardrailType enum.
+func (e GuardrailType) Valid() bool {
+	switch e {
+	case GuardrailTypeAim:
+		return true
+	case GuardrailTypeAkto:
+		return true
+	case GuardrailTypeAlice:
+		return true
+	case GuardrailTypeAporia:
+		return true
+	case GuardrailTypeAzureContentSafety:
+		return true
+	case GuardrailTypeAzurePromptShields:
+		return true
+	case GuardrailTypeBedrock:
+		return true
+	case GuardrailTypeBuiltinCodeExecution:
+		return true
+	case GuardrailTypeBuiltinKeywords:
+		return true
+	case GuardrailTypeBuiltinPii:
+		return true
+	case GuardrailTypeBuiltinRegex:
+		return true
+	case GuardrailTypeBuiltinSchema:
+		return true
+	case GuardrailTypeBuiltinSecrets:
+		return true
+	case GuardrailTypeBuiltinToolPermission:
+		return true
+	case GuardrailTypeBuiltinTools:
+		return true
+	case GuardrailTypeCatoNetworks:
+		return true
+	case GuardrailTypeCiscoAiDefense:
+		return true
+	case GuardrailTypeCompresr:
+		return true
+	case GuardrailTypeConduct:
+		return true
+	case GuardrailTypeCrowdstrikeAidr:
+		return true
+	case GuardrailTypeDecisionModel:
+		return true
+	case GuardrailTypeDeepkeep:
+		return true
+	case GuardrailTypeDynamoai:
+		return true
+	case GuardrailTypeEnkryptai:
+		return true
+	case GuardrailTypeGenericGuardrailApi:
+		return true
+	case GuardrailTypeGrayswan:
+		return true
+	case GuardrailTypeGuardrailsAi:
+		return true
+	case GuardrailTypeHeadroom:
+		return true
+	case GuardrailTypeHiddenlayer:
+		return true
+	case GuardrailTypeIbmGuardrails:
+		return true
+	case GuardrailTypeJavelin:
+		return true
+	case GuardrailTypeLakera:
+		return true
+	case GuardrailTypeLakeraV1:
+		return true
+	case GuardrailTypeLasso:
+		return true
+	case GuardrailTypeMicrosoftPurview:
+		return true
+	case GuardrailTypeModel:
+		return true
+	case GuardrailTypeModelArmor:
+		return true
+	case GuardrailTypeNoma:
+		return true
+	case GuardrailTypeNomaV2:
+		return true
+	case GuardrailTypeOnyx:
+		return true
+	case GuardrailTypeOpenaiModeration:
+		return true
+	case GuardrailTypeOvalix:
+		return true
+	case GuardrailTypePangea:
+		return true
+	case GuardrailTypePanwPrismaAirs:
+		return true
+	case GuardrailTypePillar:
+		return true
+	case GuardrailTypePlugin:
+		return true
+	case GuardrailTypePresidio:
+		return true
+	case GuardrailTypePromptSecurity:
+		return true
+	case GuardrailTypePromptguard:
+		return true
+	case GuardrailTypeQostodianNexus:
+		return true
+	case GuardrailTypeQualifire:
+		return true
+	case GuardrailTypeRepelloai:
+		return true
+	case GuardrailTypeRubrik:
+		return true
+	case GuardrailTypeSemanticGuard:
+		return true
+	case GuardrailTypeSingulr:
+		return true
+	case GuardrailTypeStraiker:
+		return true
+	case GuardrailTypeTypesafe:
+		return true
+	case GuardrailTypeVigilGuard:
+		return true
+	case GuardrailTypeWebhook:
+		return true
+	case GuardrailTypeXecguard:
+		return true
+	case GuardrailTypeZscalerAiGuard:
 		return true
 	default:
 		return false
@@ -6194,108 +5804,108 @@ func (e ProviderProbeResultStatus) Valid() bool {
 	}
 }
 
-// Defines values for ProviderResourceItemKind.
+// Defines values for ProviderResourceKind.
 const (
-	ProviderResourceItemKindAgentResource        ProviderResourceItemKind = "agent_resource"
-	ProviderResourceItemKindAnthropicBatch       ProviderResourceItemKind = "anthropic_batch"
-	ProviderResourceItemKindAnthropicFile        ProviderResourceItemKind = "anthropic_file"
-	ProviderResourceItemKindBatch                ProviderResourceItemKind = "batch"
-	ProviderResourceItemKindCloudBatch           ProviderResourceItemKind = "cloud_batch"
-	ProviderResourceItemKindContainer            ProviderResourceItemKind = "container"
-	ProviderResourceItemKindContainerFile        ProviderResourceItemKind = "container_file"
-	ProviderResourceItemKindContextCache         ProviderResourceItemKind = "context_cache"
-	ProviderResourceItemKindContinuation         ProviderResourceItemKind = "continuation"
-	ProviderResourceItemKindConversation         ProviderResourceItemKind = "conversation"
-	ProviderResourceItemKindConversationItem     ProviderResourceItemKind = "conversation_item"
-	ProviderResourceItemKindEval                 ProviderResourceItemKind = "eval"
-	ProviderResourceItemKindEvalOutputItem       ProviderResourceItemKind = "eval_output_item"
-	ProviderResourceItemKindEvalRun              ProviderResourceItemKind = "eval_run"
-	ProviderResourceItemKindFile                 ProviderResourceItemKind = "file"
-	ProviderResourceItemKindFineTuningCheckpoint ProviderResourceItemKind = "fine_tuning_checkpoint"
-	ProviderResourceItemKindFineTuningEvent      ProviderResourceItemKind = "fine_tuning_event"
-	ProviderResourceItemKindFineTuningJob        ProviderResourceItemKind = "fine_tuning_job"
-	ProviderResourceItemKindGeminiBatch          ProviderResourceItemKind = "gemini_batch"
-	ProviderResourceItemKindGeminiFile           ProviderResourceItemKind = "gemini_file"
-	ProviderResourceItemKindGeminiUpload         ProviderResourceItemKind = "gemini_upload"
-	ProviderResourceItemKindInteraction          ProviderResourceItemKind = "interaction"
-	ProviderResourceItemKindResponse             ProviderResourceItemKind = "response"
-	ProviderResourceItemKindSkill                ProviderResourceItemKind = "skill"
-	ProviderResourceItemKindSkillVersion         ProviderResourceItemKind = "skill_version"
-	ProviderResourceItemKindStrictBatch          ProviderResourceItemKind = "strict_batch"
-	ProviderResourceItemKindStrictFile           ProviderResourceItemKind = "strict_file"
-	ProviderResourceItemKindStrictResponse       ProviderResourceItemKind = "strict_response"
-	ProviderResourceItemKindVectorStore          ProviderResourceItemKind = "vector_store"
-	ProviderResourceItemKindVectorStoreBatch     ProviderResourceItemKind = "vector_store_batch"
-	ProviderResourceItemKindVectorStoreFile      ProviderResourceItemKind = "vector_store_file"
-	ProviderResourceItemKindVertexTuningJob      ProviderResourceItemKind = "vertex_tuning_job"
+	ProviderResourceKindAgentResource        ProviderResourceKind = "agent_resource"
+	ProviderResourceKindAnthropicBatch       ProviderResourceKind = "anthropic_batch"
+	ProviderResourceKindAnthropicFile        ProviderResourceKind = "anthropic_file"
+	ProviderResourceKindBatch                ProviderResourceKind = "batch"
+	ProviderResourceKindCloudBatch           ProviderResourceKind = "cloud_batch"
+	ProviderResourceKindContainer            ProviderResourceKind = "container"
+	ProviderResourceKindContainerFile        ProviderResourceKind = "container_file"
+	ProviderResourceKindContextCache         ProviderResourceKind = "context_cache"
+	ProviderResourceKindContinuation         ProviderResourceKind = "continuation"
+	ProviderResourceKindConversation         ProviderResourceKind = "conversation"
+	ProviderResourceKindConversationItem     ProviderResourceKind = "conversation_item"
+	ProviderResourceKindEval                 ProviderResourceKind = "eval"
+	ProviderResourceKindEvalOutputItem       ProviderResourceKind = "eval_output_item"
+	ProviderResourceKindEvalRun              ProviderResourceKind = "eval_run"
+	ProviderResourceKindFile                 ProviderResourceKind = "file"
+	ProviderResourceKindFineTuningCheckpoint ProviderResourceKind = "fine_tuning_checkpoint"
+	ProviderResourceKindFineTuningEvent      ProviderResourceKind = "fine_tuning_event"
+	ProviderResourceKindFineTuningJob        ProviderResourceKind = "fine_tuning_job"
+	ProviderResourceKindGeminiBatch          ProviderResourceKind = "gemini_batch"
+	ProviderResourceKindGeminiFile           ProviderResourceKind = "gemini_file"
+	ProviderResourceKindGeminiUpload         ProviderResourceKind = "gemini_upload"
+	ProviderResourceKindInteraction          ProviderResourceKind = "interaction"
+	ProviderResourceKindResponse             ProviderResourceKind = "response"
+	ProviderResourceKindSkill                ProviderResourceKind = "skill"
+	ProviderResourceKindSkillVersion         ProviderResourceKind = "skill_version"
+	ProviderResourceKindStrictBatch          ProviderResourceKind = "strict_batch"
+	ProviderResourceKindStrictFile           ProviderResourceKind = "strict_file"
+	ProviderResourceKindStrictResponse       ProviderResourceKind = "strict_response"
+	ProviderResourceKindVectorStore          ProviderResourceKind = "vector_store"
+	ProviderResourceKindVectorStoreBatch     ProviderResourceKind = "vector_store_batch"
+	ProviderResourceKindVectorStoreFile      ProviderResourceKind = "vector_store_file"
+	ProviderResourceKindVertexTuningJob      ProviderResourceKind = "vertex_tuning_job"
 )
 
-// Valid indicates whether the value is a known member of the ProviderResourceItemKind enum.
-func (e ProviderResourceItemKind) Valid() bool {
+// Valid indicates whether the value is a known member of the ProviderResourceKind enum.
+func (e ProviderResourceKind) Valid() bool {
 	switch e {
-	case ProviderResourceItemKindAgentResource:
+	case ProviderResourceKindAgentResource:
 		return true
-	case ProviderResourceItemKindAnthropicBatch:
+	case ProviderResourceKindAnthropicBatch:
 		return true
-	case ProviderResourceItemKindAnthropicFile:
+	case ProviderResourceKindAnthropicFile:
 		return true
-	case ProviderResourceItemKindBatch:
+	case ProviderResourceKindBatch:
 		return true
-	case ProviderResourceItemKindCloudBatch:
+	case ProviderResourceKindCloudBatch:
 		return true
-	case ProviderResourceItemKindContainer:
+	case ProviderResourceKindContainer:
 		return true
-	case ProviderResourceItemKindContainerFile:
+	case ProviderResourceKindContainerFile:
 		return true
-	case ProviderResourceItemKindContextCache:
+	case ProviderResourceKindContextCache:
 		return true
-	case ProviderResourceItemKindContinuation:
+	case ProviderResourceKindContinuation:
 		return true
-	case ProviderResourceItemKindConversation:
+	case ProviderResourceKindConversation:
 		return true
-	case ProviderResourceItemKindConversationItem:
+	case ProviderResourceKindConversationItem:
 		return true
-	case ProviderResourceItemKindEval:
+	case ProviderResourceKindEval:
 		return true
-	case ProviderResourceItemKindEvalOutputItem:
+	case ProviderResourceKindEvalOutputItem:
 		return true
-	case ProviderResourceItemKindEvalRun:
+	case ProviderResourceKindEvalRun:
 		return true
-	case ProviderResourceItemKindFile:
+	case ProviderResourceKindFile:
 		return true
-	case ProviderResourceItemKindFineTuningCheckpoint:
+	case ProviderResourceKindFineTuningCheckpoint:
 		return true
-	case ProviderResourceItemKindFineTuningEvent:
+	case ProviderResourceKindFineTuningEvent:
 		return true
-	case ProviderResourceItemKindFineTuningJob:
+	case ProviderResourceKindFineTuningJob:
 		return true
-	case ProviderResourceItemKindGeminiBatch:
+	case ProviderResourceKindGeminiBatch:
 		return true
-	case ProviderResourceItemKindGeminiFile:
+	case ProviderResourceKindGeminiFile:
 		return true
-	case ProviderResourceItemKindGeminiUpload:
+	case ProviderResourceKindGeminiUpload:
 		return true
-	case ProviderResourceItemKindInteraction:
+	case ProviderResourceKindInteraction:
 		return true
-	case ProviderResourceItemKindResponse:
+	case ProviderResourceKindResponse:
 		return true
-	case ProviderResourceItemKindSkill:
+	case ProviderResourceKindSkill:
 		return true
-	case ProviderResourceItemKindSkillVersion:
+	case ProviderResourceKindSkillVersion:
 		return true
-	case ProviderResourceItemKindStrictBatch:
+	case ProviderResourceKindStrictBatch:
 		return true
-	case ProviderResourceItemKindStrictFile:
+	case ProviderResourceKindStrictFile:
 		return true
-	case ProviderResourceItemKindStrictResponse:
+	case ProviderResourceKindStrictResponse:
 		return true
-	case ProviderResourceItemKindVectorStore:
+	case ProviderResourceKindVectorStore:
 		return true
-	case ProviderResourceItemKindVectorStoreBatch:
+	case ProviderResourceKindVectorStoreBatch:
 		return true
-	case ProviderResourceItemKindVectorStoreFile:
+	case ProviderResourceKindVectorStoreFile:
 		return true
-	case ProviderResourceItemKindVertexTuningJob:
+	case ProviderResourceKindVertexTuningJob:
 		return true
 	default:
 		return false
@@ -7862,6 +7472,51 @@ func (e UpdateUserRoleRequestAccessScope) Valid() bool {
 	}
 }
 
+// Defines values for UsageBreakdownDimension.
+const (
+	UsageBreakdownDimensionApiKey             UsageBreakdownDimension = "api_key"
+	UsageBreakdownDimensionAttribution        UsageBreakdownDimension = "attribution"
+	UsageBreakdownDimensionEndUser            UsageBreakdownDimension = "end_user"
+	UsageBreakdownDimensionEstimateProvenance UsageBreakdownDimension = "estimate_provenance"
+	UsageBreakdownDimensionModel              UsageBreakdownDimension = "model"
+	UsageBreakdownDimensionModelFamily        UsageBreakdownDimension = "model_family"
+	UsageBreakdownDimensionOperation          UsageBreakdownDimension = "operation"
+	UsageBreakdownDimensionProject            UsageBreakdownDimension = "project"
+	UsageBreakdownDimensionProvider           UsageBreakdownDimension = "provider"
+	UsageBreakdownDimensionRoute              UsageBreakdownDimension = "route"
+	UsageBreakdownDimensionSession            UsageBreakdownDimension = "session"
+)
+
+// Valid indicates whether the value is a known member of the UsageBreakdownDimension enum.
+func (e UsageBreakdownDimension) Valid() bool {
+	switch e {
+	case UsageBreakdownDimensionApiKey:
+		return true
+	case UsageBreakdownDimensionAttribution:
+		return true
+	case UsageBreakdownDimensionEndUser:
+		return true
+	case UsageBreakdownDimensionEstimateProvenance:
+		return true
+	case UsageBreakdownDimensionModel:
+		return true
+	case UsageBreakdownDimensionModelFamily:
+		return true
+	case UsageBreakdownDimensionOperation:
+		return true
+	case UsageBreakdownDimensionProject:
+		return true
+	case UsageBreakdownDimensionProvider:
+		return true
+	case UsageBreakdownDimensionRoute:
+		return true
+	case UsageBreakdownDimensionSession:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for UsageComparisonResponseStatus.
 const (
 	UsageComparisonResponseStatusAvailable            UsageComparisonResponseStatus = "available"
@@ -8105,114 +7760,6 @@ func (e SetPromptLabelParamsLabel) Valid() bool {
 	case SetPromptLabelParamsLabelProduction:
 		return true
 	case SetPromptLabelParamsLabelStaging:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for ListProviderResourcesParamsKind.
-const (
-	ListProviderResourcesParamsKindAgentResource        ListProviderResourcesParamsKind = "agent_resource"
-	ListProviderResourcesParamsKindAnthropicBatch       ListProviderResourcesParamsKind = "anthropic_batch"
-	ListProviderResourcesParamsKindAnthropicFile        ListProviderResourcesParamsKind = "anthropic_file"
-	ListProviderResourcesParamsKindBatch                ListProviderResourcesParamsKind = "batch"
-	ListProviderResourcesParamsKindCloudBatch           ListProviderResourcesParamsKind = "cloud_batch"
-	ListProviderResourcesParamsKindContainer            ListProviderResourcesParamsKind = "container"
-	ListProviderResourcesParamsKindContainerFile        ListProviderResourcesParamsKind = "container_file"
-	ListProviderResourcesParamsKindContextCache         ListProviderResourcesParamsKind = "context_cache"
-	ListProviderResourcesParamsKindContinuation         ListProviderResourcesParamsKind = "continuation"
-	ListProviderResourcesParamsKindConversation         ListProviderResourcesParamsKind = "conversation"
-	ListProviderResourcesParamsKindConversationItem     ListProviderResourcesParamsKind = "conversation_item"
-	ListProviderResourcesParamsKindEval                 ListProviderResourcesParamsKind = "eval"
-	ListProviderResourcesParamsKindEvalOutputItem       ListProviderResourcesParamsKind = "eval_output_item"
-	ListProviderResourcesParamsKindEvalRun              ListProviderResourcesParamsKind = "eval_run"
-	ListProviderResourcesParamsKindFile                 ListProviderResourcesParamsKind = "file"
-	ListProviderResourcesParamsKindFineTuningCheckpoint ListProviderResourcesParamsKind = "fine_tuning_checkpoint"
-	ListProviderResourcesParamsKindFineTuningEvent      ListProviderResourcesParamsKind = "fine_tuning_event"
-	ListProviderResourcesParamsKindFineTuningJob        ListProviderResourcesParamsKind = "fine_tuning_job"
-	ListProviderResourcesParamsKindGeminiBatch          ListProviderResourcesParamsKind = "gemini_batch"
-	ListProviderResourcesParamsKindGeminiFile           ListProviderResourcesParamsKind = "gemini_file"
-	ListProviderResourcesParamsKindGeminiUpload         ListProviderResourcesParamsKind = "gemini_upload"
-	ListProviderResourcesParamsKindInteraction          ListProviderResourcesParamsKind = "interaction"
-	ListProviderResourcesParamsKindResponse             ListProviderResourcesParamsKind = "response"
-	ListProviderResourcesParamsKindSkill                ListProviderResourcesParamsKind = "skill"
-	ListProviderResourcesParamsKindSkillVersion         ListProviderResourcesParamsKind = "skill_version"
-	ListProviderResourcesParamsKindStrictBatch          ListProviderResourcesParamsKind = "strict_batch"
-	ListProviderResourcesParamsKindStrictFile           ListProviderResourcesParamsKind = "strict_file"
-	ListProviderResourcesParamsKindStrictResponse       ListProviderResourcesParamsKind = "strict_response"
-	ListProviderResourcesParamsKindVectorStore          ListProviderResourcesParamsKind = "vector_store"
-	ListProviderResourcesParamsKindVectorStoreBatch     ListProviderResourcesParamsKind = "vector_store_batch"
-	ListProviderResourcesParamsKindVectorStoreFile      ListProviderResourcesParamsKind = "vector_store_file"
-	ListProviderResourcesParamsKindVertexTuningJob      ListProviderResourcesParamsKind = "vertex_tuning_job"
-)
-
-// Valid indicates whether the value is a known member of the ListProviderResourcesParamsKind enum.
-func (e ListProviderResourcesParamsKind) Valid() bool {
-	switch e {
-	case ListProviderResourcesParamsKindAgentResource:
-		return true
-	case ListProviderResourcesParamsKindAnthropicBatch:
-		return true
-	case ListProviderResourcesParamsKindAnthropicFile:
-		return true
-	case ListProviderResourcesParamsKindBatch:
-		return true
-	case ListProviderResourcesParamsKindCloudBatch:
-		return true
-	case ListProviderResourcesParamsKindContainer:
-		return true
-	case ListProviderResourcesParamsKindContainerFile:
-		return true
-	case ListProviderResourcesParamsKindContextCache:
-		return true
-	case ListProviderResourcesParamsKindContinuation:
-		return true
-	case ListProviderResourcesParamsKindConversation:
-		return true
-	case ListProviderResourcesParamsKindConversationItem:
-		return true
-	case ListProviderResourcesParamsKindEval:
-		return true
-	case ListProviderResourcesParamsKindEvalOutputItem:
-		return true
-	case ListProviderResourcesParamsKindEvalRun:
-		return true
-	case ListProviderResourcesParamsKindFile:
-		return true
-	case ListProviderResourcesParamsKindFineTuningCheckpoint:
-		return true
-	case ListProviderResourcesParamsKindFineTuningEvent:
-		return true
-	case ListProviderResourcesParamsKindFineTuningJob:
-		return true
-	case ListProviderResourcesParamsKindGeminiBatch:
-		return true
-	case ListProviderResourcesParamsKindGeminiFile:
-		return true
-	case ListProviderResourcesParamsKindGeminiUpload:
-		return true
-	case ListProviderResourcesParamsKindInteraction:
-		return true
-	case ListProviderResourcesParamsKindResponse:
-		return true
-	case ListProviderResourcesParamsKindSkill:
-		return true
-	case ListProviderResourcesParamsKindSkillVersion:
-		return true
-	case ListProviderResourcesParamsKindStrictBatch:
-		return true
-	case ListProviderResourcesParamsKindStrictFile:
-		return true
-	case ListProviderResourcesParamsKindStrictResponse:
-		return true
-	case ListProviderResourcesParamsKindVectorStore:
-		return true
-	case ListProviderResourcesParamsKindVectorStoreBatch:
-		return true
-	case ListProviderResourcesParamsKindVectorStoreFile:
-		return true
-	case ListProviderResourcesParamsKindVertexTuningJob:
 		return true
 	default:
 		return false
@@ -10655,14 +10202,11 @@ type ConfigurationGuardrail struct {
 	OnError       *ConfigurationGuardrailOnError `json:"on_error,omitempty"`
 	Project       string                         `json:"project"`
 	TimeoutMs     *int64                         `json:"timeout_ms,omitempty"`
-	Type          ConfigurationGuardrailType     `json:"type"`
+	Type          GuardrailType                  `json:"type"`
 }
 
 // ConfigurationGuardrailOnError defines model for ConfigurationGuardrail.OnError.
 type ConfigurationGuardrailOnError string
-
-// ConfigurationGuardrailType defines model for ConfigurationGuardrail.Type.
-type ConfigurationGuardrailType string
 
 // ConfigurationGuardrailAttachment defines model for ConfigurationGuardrailAttachment.
 type ConfigurationGuardrailAttachment struct {
@@ -11436,14 +10980,11 @@ type CreateGuardrailRequest struct {
 	OnError       *CreateGuardrailRequestOnError `json:"on_error,omitempty"`
 	ProjectId     openapi_types.UUID             `json:"project_id"`
 	TimeoutMs     *int64                         `json:"timeout_ms,omitempty"`
-	Type          CreateGuardrailRequestType     `json:"type"`
+	Type          GuardrailType                  `json:"type"`
 }
 
 // CreateGuardrailRequestOnError defines model for CreateGuardrailRequest.OnError.
 type CreateGuardrailRequestOnError string
-
-// CreateGuardrailRequestType defines model for CreateGuardrailRequest.Type.
-type CreateGuardrailRequestType string
 
 // CreateInvitationRequest defines model for CreateInvitationRequest.
 type CreateInvitationRequest struct {
@@ -12463,14 +12004,11 @@ type GuardrailResponse struct {
 	Revision         int64                                 `json:"revision"`
 	RevisionId       openapi_types.UUID                    `json:"revision_id"`
 	TimeoutMs        *int64                                `json:"timeout_ms,omitempty"`
-	Type             GuardrailResponseType                 `json:"type"`
+	Type             GuardrailType                         `json:"type"`
 }
 
 // GuardrailResponseOnError defines model for GuardrailResponse.OnError.
 type GuardrailResponseOnError string
-
-// GuardrailResponseType defines model for GuardrailResponse.Type.
-type GuardrailResponseType string
 
 // GuardrailRevisionResponse defines model for GuardrailRevisionResponse.
 type GuardrailRevisionResponse struct {
@@ -12495,6 +12033,9 @@ type GuardrailSegment struct {
 	ToolName  *string `json:"tool_name,omitempty"`
 	Untrusted *bool   `json:"untrusted,omitempty"`
 }
+
+// GuardrailType defines model for GuardrailType.
+type GuardrailType string
 
 // HealthProbe Opts the connection into active health probes: bounded synthetic requests accounted to the installation.
 type HealthProbe struct {
@@ -15489,7 +15030,7 @@ type ProviderResourceItem struct {
 
 	// Id Gateway-issued local identifier (kind_ plus a dash-free UUID).
 	Id                 string                    `json:"id"`
-	Kind               ProviderResourceItemKind  `json:"kind"`
+	Kind               ProviderResourceKind      `json:"kind"`
 	ProviderId         openapi_types.UUID        `json:"provider_id"`
 	ProviderName       string                    `json:"provider_name"`
 	RetainedSettlement *RetainedSettlementStatus `json:"retained_settlement,omitempty"`
@@ -15511,8 +15052,8 @@ type ProviderResourceItem struct {
 	UpstreamModel string    `json:"upstream_model"`
 }
 
-// ProviderResourceItemKind defines model for ProviderResourceItem.Kind.
-type ProviderResourceItemKind string
+// ProviderResourceKind defines model for ProviderResourceKind.
+type ProviderResourceKind string
 
 // ProviderResourceListResponse defines model for ProviderResourceListResponse.
 type ProviderResourceListResponse struct {
@@ -18410,6 +17951,9 @@ type UpdateUserRoleRequest struct {
 // UpdateUserRoleRequestAccessScope defines model for UpdateUserRoleRequest.AccessScope.
 type UpdateUserRoleRequestAccessScope string
 
+// UsageBreakdownDimension defines model for UsageBreakdownDimension.
+type UsageBreakdownDimension string
+
 // UsageBreakdownItem defines model for UsageBreakdownItem.
 type UsageBreakdownItem struct {
 	// AllocatedCommitment This row's share of the commitment amounts its committed attempts divide by list-cost weight, an exact decimal string.
@@ -18779,35 +18323,242 @@ type WorkloadMapping struct {
 // WorkloadMappingScopes defines model for WorkloadMapping.Scopes.
 type WorkloadMappingScopes string
 
+// AccountIdQuery defines model for AccountIdQuery.
+type AccountIdQuery = openapi_types.UUID
+
+// ApiKeyIdPath defines model for ApiKeyIdPath.
+type ApiKeyIdPath = openapi_types.UUID
+
+// ApiKeyIdQuery defines model for ApiKeyIdQuery.
+type ApiKeyIdQuery = openapi_types.UUID
+
+// AttributesQuery defines model for AttributesQuery.
+type AttributesQuery = string
+
+// AttributionKeyQuery defines model for AttributionKeyQuery.
+type AttributionKeyQuery = string
+
+// AttributionValueQuery defines model for AttributionValueQuery.
+type AttributionValueQuery = string
+
+// BindingIdPath defines model for BindingIdPath.
+type BindingIdPath = openapi_types.UUID
+
+// BudgetGroupIdPath defines model for BudgetGroupIdPath.
+type BudgetGroupIdPath = openapi_types.UUID
+
+// CapturePolicyIdPath defines model for CapturePolicyIdPath.
+type CapturePolicyIdPath = openapi_types.UUID
+
+// CredentialIdPath defines model for CredentialIdPath.
+type CredentialIdPath = openapi_types.UUID
+
+// DraftIdPath defines model for DraftIdPath.
+type DraftIdPath = openapi_types.UUID
+
+// EnrollmentIdPath defines model for EnrollmentIdPath.
+type EnrollmentIdPath = openapi_types.UUID
+
+// ExcludedAttributesQuery defines model for ExcludedAttributesQuery.
+type ExcludedAttributesQuery = string
+
+// ExecutablePath defines model for ExecutablePath.
+type ExecutablePath = string
+
+// ExportSinkIdPath defines model for ExportSinkIdPath.
+type ExportSinkIdPath = openapi_types.UUID
+
+// GuardrailIdPath defines model for GuardrailIdPath.
+type GuardrailIdPath = openapi_types.UUID
+
+// IdPath defines model for IdPath.
+type IdPath = openapi_types.UUID
+
+// IdempotencyKey defines model for IdempotencyKey.
+type IdempotencyKey = string
+
+// IfMatch defines model for IfMatch.
+type IfMatch = string
+
+// JobIdPath defines model for JobIdPath.
+type JobIdPath = openapi_types.UUID
+
+// ModelQuery defines model for ModelQuery.
+type ModelQuery = string
+
+// NotificationDestinationIdPath defines model for NotificationDestinationIdPath.
+type NotificationDestinationIdPath = openapi_types.UUID
+
+// NotificationRuleIdPath defines model for NotificationRuleIdPath.
+type NotificationRuleIdPath = openapi_types.UUID
+
+// OperationQuery defines model for OperationQuery.
+type OperationQuery = string
+
+// OptionalIfMatch defines model for OptionalIfMatch.
+type OptionalIfMatch = string
+
+// OrganizationIdPath defines model for OrganizationIdPath.
+type OrganizationIdPath = openapi_types.UUID
+
+// PageCursor defines model for PageCursor.
+type PageCursor = string
+
+// PageLimit defines model for PageLimit.
+type PageLimit = int32
+
+// PluginDigestPath defines model for PluginDigestPath.
+type PluginDigestPath = string
+
+// PolicyIdPath defines model for PolicyIdPath.
+type PolicyIdPath = openapi_types.UUID
+
+// PricingSourceIdPath defines model for PricingSourceIdPath.
+type PricingSourceIdPath = openapi_types.UUID
+
+// ProjectIdPath defines model for ProjectIdPath.
+type ProjectIdPath = openapi_types.UUID
+
+// ProjectIdQuery defines model for ProjectIdQuery.
+type ProjectIdQuery = openapi_types.UUID
+
+// ProviderIdPath defines model for ProviderIdPath.
+type ProviderIdPath = openapi_types.UUID
+
+// ProviderIdQuery defines model for ProviderIdQuery.
+type ProviderIdQuery = openapi_types.UUID
+
+// PublicationIdPath defines model for PublicationIdPath.
+type PublicationIdPath = openapi_types.UUID
+
+// RateCardIdPath defines model for RateCardIdPath.
+type RateCardIdPath = openapi_types.UUID
+
+// RequestIdPath defines model for RequestIdPath.
+type RequestIdPath = openapi_types.UUID
+
+// RequiredEndQuery defines model for RequiredEndQuery.
+type RequiredEndQuery = time.Time
+
+// RequiredStartQuery defines model for RequiredStartQuery.
+type RequiredStartQuery = time.Time
+
+// RevisionIdPath defines model for RevisionIdPath.
+type RevisionIdPath = openapi_types.UUID
+
+// RouteIdPath defines model for RouteIdPath.
+type RouteIdPath = openapi_types.UUID
+
+// RouteIdQuery defines model for RouteIdQuery.
+type RouteIdQuery = openapi_types.UUID
+
+// RouteQuery defines model for RouteQuery.
+type RouteQuery = string
+
+// ScimIdPath defines model for ScimIdPath.
+type ScimIdPath = openapi_types.UUID
+
+// ScopePath defines model for ScopePath.
+type ScopePath = string
+
+// ServerIdPath defines model for ServerIdPath.
+type ServerIdPath = openapi_types.UUID
+
+// SessionIdQuery defines model for SessionIdQuery.
+type SessionIdQuery = string
+
+// SinkIdPath defines model for SinkIdPath.
+type SinkIdPath = openapi_types.UUID
+
+// SlotIdPath defines model for SlotIdPath.
+type SlotIdPath = openapi_types.UUID
+
+// StateQuery defines model for StateQuery.
+type StateQuery = string
+
+// TaskIdPath defines model for TaskIdPath.
+type TaskIdPath = openapi_types.UUID
+
+// TemplateIdPath defines model for TemplateIdPath.
+type TemplateIdPath = openapi_types.UUID
+
+// UserIdPath defines model for UserIdPath.
+type UserIdPath = openapi_types.UUID
+
+// BadGateway defines model for BadGateway.
+type BadGateway = Problem
+
+// BadRequest defines model for BadRequest.
+type BadRequest = Problem
+
+// Conflict defines model for Conflict.
+type Conflict = Problem
+
+// Forbidden defines model for Forbidden.
+type Forbidden = Problem
+
+// Gone defines model for Gone.
+type Gone = Problem
+
+// NotFound defines model for NotFound.
+type NotFound = Problem
+
+// PayloadTooLarge defines model for PayloadTooLarge.
+type PayloadTooLarge = Problem
+
+// PreconditionFailed defines model for PreconditionFailed.
+type PreconditionFailed = Problem
+
+// PreconditionRequired defines model for PreconditionRequired.
+type PreconditionRequired = Problem
+
+// ProblemResponse defines model for ProblemResponse.
+type ProblemResponse = Problem
+
+// ServiceUnavailable defines model for ServiceUnavailable.
+type ServiceUnavailable = Problem
+
+// TooManyRequests defines model for TooManyRequests.
+type TooManyRequests = Problem
+
+// Unauthorized defines model for Unauthorized.
+type Unauthorized = Problem
+
+// UnprocessableEntity defines model for UnprocessableEntity.
+type UnprocessableEntity = Problem
+
+// UnsupportedMediaType defines model for UnsupportedMediaType.
+type UnsupportedMediaType = Problem
+
 // ListA2aTasksParams defines parameters for ListA2aTasks.
 type ListA2aTasksParams struct {
 	// Cursor Opaque cursor returned by the previous page.
-	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Cursor *PageCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// Limit Page size, from 1 to 200. Defaults to 50.
-	Limit     *int32              `form:"limit,omitempty" json:"limit,omitempty"`
-	ProjectId *openapi_types.UUID `form:"project_id,omitempty" json:"project_id,omitempty"`
+	Limit     *PageLimit      `form:"limit,omitempty" json:"limit,omitempty"`
+	ProjectId *ProjectIdQuery `form:"project_id,omitempty" json:"project_id,omitempty"`
 }
 
 // ListAgentDelegationsParams defines parameters for ListAgentDelegations.
 type ListAgentDelegationsParams struct {
 	// Cursor Opaque cursor returned by the previous page.
-	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Cursor *PageCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// Limit Page size, from 1 to 200. Defaults to 50.
-	Limit        *int32              `form:"limit,omitempty" json:"limit,omitempty"`
-	ProjectId    *openapi_types.UUID `form:"project_id,omitempty" json:"project_id,omitempty"`
+	Limit        *PageLimit          `form:"limit,omitempty" json:"limit,omitempty"`
+	ProjectId    *ProjectIdQuery     `form:"project_id,omitempty" json:"project_id,omitempty"`
 	DelegationId *openapi_types.UUID `form:"delegation_id,omitempty" json:"delegation_id,omitempty"`
 }
 
 // ListAgentRunsParams defines parameters for ListAgentRuns.
 type ListAgentRunsParams struct {
 	// Cursor Opaque cursor returned by the previous page.
-	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Cursor *PageCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// Limit Page size, from 1 to 200. Defaults to 50.
-	Limit     *int32              `form:"limit,omitempty" json:"limit,omitempty"`
-	ProjectId *openapi_types.UUID `form:"project_id,omitempty" json:"project_id,omitempty"`
+	Limit     *PageLimit      `form:"limit,omitempty" json:"limit,omitempty"`
+	ProjectId *ProjectIdQuery `form:"project_id,omitempty" json:"project_id,omitempty"`
 }
 
 // ListAgentRunSpansParams defines parameters for ListAgentRunSpans.
@@ -18816,61 +18567,74 @@ type ListAgentRunSpansParams struct {
 	SpanId *openapi_types.UUID `form:"span_id,omitempty" json:"span_id,omitempty"`
 
 	// Cursor Opaque cursor returned by the previous page.
-	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Cursor *PageCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// Limit Page size, from 1 to 200. Defaults to 50.
-	Limit *int32 `form:"limit,omitempty" json:"limit,omitempty"`
+	Limit *PageLimit `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
 // ListAgentsParams defines parameters for ListAgents.
 type ListAgentsParams struct {
 	// Cursor Opaque cursor returned by the previous page.
-	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Cursor *PageCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// Limit Page size, from 1 to 200. Defaults to 50.
-	Limit *int32 `form:"limit,omitempty" json:"limit,omitempty"`
+	Limit *PageLimit `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
 // CreateAgentParams defines parameters for CreateAgent.
 type CreateAgentParams struct {
-	IdempotencyKey string `json:"Idempotency-Key"`
+	// IdempotencyKey Unique mutation key
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
 }
 
 // RetireAgentParams defines parameters for RetireAgent.
 type RetireAgentParams struct {
-	IdempotencyKey string `json:"Idempotency-Key"`
-	IfMatch        string `json:"If-Match"`
+	// IdempotencyKey Unique mutation key
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
+
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // UpdateAgentParams defines parameters for UpdateAgent.
 type UpdateAgentParams struct {
-	IdempotencyKey string `json:"Idempotency-Key"`
-	IfMatch        string `json:"If-Match"`
+	// IdempotencyKey Unique mutation key
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
+
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // PublishAgentParams defines parameters for PublishAgent.
 type PublishAgentParams struct {
-	IdempotencyKey string `json:"Idempotency-Key"`
-	IfMatch        string `json:"If-Match"`
+	// IdempotencyKey Unique mutation key
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
+
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // ListApiKeysParams defines parameters for ListApiKeys.
 type ListApiKeysParams struct {
-	Cursor    *string             `form:"cursor,omitempty" json:"cursor,omitempty"`
-	Limit     *int32              `form:"limit,omitempty" json:"limit,omitempty"`
+	// Cursor Opaque cursor returned by the previous page.
+	Cursor *PageCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// Limit Page size, from 1 to 200. Defaults to 50.
+	Limit     *PageLimit          `form:"limit,omitempty" json:"limit,omitempty"`
 	CreatedBy *openapi_types.UUID `form:"created_by,omitempty" json:"created_by,omitempty"`
 }
 
 // CreateApiKeyParams defines parameters for CreateApiKey.
 type CreateApiKeyParams struct {
-	// IdempotencyKey Unique creation key
-	IdempotencyKey string `json:"Idempotency-Key"`
+	// IdempotencyKey Unique mutation key
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
 }
 
 // UpdateApiKeyParams defines parameters for UpdateApiKey.
 type UpdateApiKeyParams struct {
-	// IfMatch Current API-key ETag
-	IfMatch string `json:"If-Match"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // LookupEndUserJSONBody defines body for LookupEndUser for application/json ContentType.
@@ -18880,29 +18644,29 @@ type LookupEndUserJSONBody struct {
 
 // PauseApiKeyParams defines parameters for PauseApiKey.
 type PauseApiKeyParams struct {
-	// IfMatch Current API-key ETag
-	IfMatch string `json:"If-Match"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 
-	// IdempotencyKey Unique pause key
-	IdempotencyKey string `json:"Idempotency-Key"`
+	// IdempotencyKey Unique mutation key
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
 }
 
 // ResumeApiKeyParams defines parameters for ResumeApiKey.
 type ResumeApiKeyParams struct {
-	// IfMatch Current API-key ETag
-	IfMatch string `json:"If-Match"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 
-	// IdempotencyKey Unique resume key
-	IdempotencyKey string `json:"Idempotency-Key"`
+	// IdempotencyKey Unique mutation key
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
 }
 
 // RevokeApiKeyParams defines parameters for RevokeApiKey.
 type RevokeApiKeyParams struct {
-	// IfMatch Current API-key ETag
-	IfMatch string `json:"If-Match"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 
-	// IdempotencyKey Unique revocation key
-	IdempotencyKey string `json:"Idempotency-Key"`
+	// IdempotencyKey Unique mutation key
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
 }
 
 // RotateApiKeyJSONBody defines body for RotateApiKey for application/json ContentType.
@@ -18910,17 +18674,20 @@ type RotateApiKeyJSONBody = RotateApiKeyRequest
 
 // RotateApiKeyParams defines parameters for RotateApiKey.
 type RotateApiKeyParams struct {
-	IfMatch        string `json:"If-Match"`
-	IdempotencyKey string `json:"Idempotency-Key"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
+
+	// IdempotencyKey Unique mutation key
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
 }
 
 // ListAuditEventsParams defines parameters for ListAuditEvents.
 type ListAuditEventsParams struct {
 	// Cursor Opaque cursor returned by the previous page.
-	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Cursor *PageCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// Limit Page size, from 1 to 200. Defaults to 50.
-	Limit *int32 `form:"limit,omitempty" json:"limit,omitempty"`
+	Limit *PageLimit `form:"limit,omitempty" json:"limit,omitempty"`
 
 	// Action Exact audit action, such as `provider.update`.
 	Action *string `form:"action,omitempty" json:"action,omitempty"`
@@ -18951,74 +18718,86 @@ type MfaVerify201JSONResponseBody struct {
 
 // UpdateInstallationBrandingParams defines parameters for UpdateInstallationBranding.
 type UpdateInstallationBrandingParams struct {
-	IfMatch string `json:"If-Match"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // ListBudgetGroupsParams defines parameters for ListBudgetGroups.
 type ListBudgetGroupsParams struct {
-	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
-	Limit  *int32  `form:"limit,omitempty" json:"limit,omitempty"`
+	// Cursor Opaque cursor returned by the previous page.
+	Cursor *PageCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// Limit Page size, from 1 to 200. Defaults to 50.
+	Limit *PageLimit `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
 // CreateBudgetGroupParams defines parameters for CreateBudgetGroup.
 type CreateBudgetGroupParams struct {
 	// IdempotencyKey Unique mutation key
-	IdempotencyKey string `json:"Idempotency-Key"`
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
 }
 
 // DeleteBudgetGroupParams defines parameters for DeleteBudgetGroup.
 type DeleteBudgetGroupParams struct {
-	// IfMatch Current budget group ETag
-	IfMatch        string `json:"If-Match"`
-	IdempotencyKey string `json:"Idempotency-Key"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
+
+	// IdempotencyKey Unique mutation key
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
 }
 
 // UpdateBudgetGroupParams defines parameters for UpdateBudgetGroup.
 type UpdateBudgetGroupParams struct {
-	// IfMatch Current budget group ETag
-	IfMatch string `json:"If-Match"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // ListBudgetIncreaseRequestsParams defines parameters for ListBudgetIncreaseRequests.
 type ListBudgetIncreaseRequestsParams struct {
-	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
-	Limit  *int32  `form:"limit,omitempty" json:"limit,omitempty"`
+	// Cursor Opaque cursor returned by the previous page.
+	Cursor *PageCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// Limit Page size, from 1 to 200. Defaults to 50.
+	Limit *PageLimit `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
 // CreateBudgetIncreaseRequestParams defines parameters for CreateBudgetIncreaseRequest.
 type CreateBudgetIncreaseRequestParams struct {
 	// IdempotencyKey Unique mutation key
-	IdempotencyKey string `json:"Idempotency-Key"`
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
 }
 
 // ApproveBudgetIncreaseRequestParams defines parameters for ApproveBudgetIncreaseRequest.
 type ApproveBudgetIncreaseRequestParams struct {
 	// IdempotencyKey Unique mutation key
-	IdempotencyKey string `json:"Idempotency-Key"`
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
 }
 
 // DeclineBudgetIncreaseRequestParams defines parameters for DeclineBudgetIncreaseRequest.
 type DeclineBudgetIncreaseRequestParams struct {
 	// IdempotencyKey Unique mutation key
-	IdempotencyKey string `json:"Idempotency-Key"`
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
 }
 
 // ListBudgetIncreasesParams defines parameters for ListBudgetIncreases.
 type ListBudgetIncreasesParams struct {
-	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
-	Limit  *int32  `form:"limit,omitempty" json:"limit,omitempty"`
+	// Cursor Opaque cursor returned by the previous page.
+	Cursor *PageCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// Limit Page size, from 1 to 200. Defaults to 50.
+	Limit *PageLimit `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
 // CreateBudgetIncreaseParams defines parameters for CreateBudgetIncrease.
 type CreateBudgetIncreaseParams struct {
 	// IdempotencyKey Unique mutation key
-	IdempotencyKey string `json:"Idempotency-Key"`
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
 }
 
 // RevokeBudgetIncreaseParams defines parameters for RevokeBudgetIncrease.
 type RevokeBudgetIncreaseParams struct {
-	// IfMatch Quoted project etag from GET.
-	IfMatch string `json:"If-Match"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // PutInstallationBudgetJSONBody defines body for PutInstallationBudget for application/json ContentType.
@@ -19028,50 +18807,60 @@ type PutInstallationBudgetJSONBody struct {
 
 // PutInstallationBudgetParams defines parameters for PutInstallationBudget.
 type PutInstallationBudgetParams struct {
-	// IfMatch Quoted project etag from GET.
-	IfMatch string `json:"If-Match"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // GetResponseCacheStatisticsParams defines parameters for GetResponseCacheStatistics.
 type GetResponseCacheStatisticsParams struct {
-	Route *string `form:"route,omitempty" json:"route,omitempty"`
+	Route *RouteQuery `form:"route,omitempty" json:"route,omitempty"`
 }
 
 // ListCodeAccountsParams defines parameters for ListCodeAccounts.
 type ListCodeAccountsParams struct {
-	Cursor    *string             `form:"cursor,omitempty" json:"cursor,omitempty"`
-	Limit     *int32              `form:"limit,omitempty" json:"limit,omitempty"`
-	ProjectId *openapi_types.UUID `form:"project_id,omitempty" json:"project_id,omitempty"`
+	// Cursor Opaque cursor returned by the previous page.
+	Cursor *PageCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// Limit Page size, from 1 to 200. Defaults to 50.
+	Limit     *PageLimit      `form:"limit,omitempty" json:"limit,omitempty"`
+	ProjectId *ProjectIdQuery `form:"project_id,omitempty" json:"project_id,omitempty"`
 }
 
 // CreateCodeAccountParams defines parameters for CreateCodeAccount.
 type CreateCodeAccountParams struct {
-	IdempotencyKey string `json:"Idempotency-Key"`
+	// IdempotencyKey Unique mutation key
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
 }
 
 // ReplaceCodeAccountParams defines parameters for ReplaceCodeAccount.
 type ReplaceCodeAccountParams struct {
-	IfMatch string `json:"If-Match"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // RequestCodeAccountAllowanceReadParams defines parameters for RequestCodeAccountAllowanceRead.
 type RequestCodeAccountAllowanceReadParams struct {
-	IdempotencyKey string `json:"Idempotency-Key"`
+	// IdempotencyKey Unique mutation key
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
 }
 
 // SetCodeAccountDrainParams defines parameters for SetCodeAccountDrain.
 type SetCodeAccountDrainParams struct {
-	IfMatch string `json:"If-Match"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // ListCodeAttemptsParams defines parameters for ListCodeAttempts.
 type ListCodeAttemptsParams struct {
-	Cursor    *string             `form:"cursor,omitempty" json:"cursor,omitempty"`
-	Limit     *int32              `form:"limit,omitempty" json:"limit,omitempty"`
-	ProjectId *openapi_types.UUID `form:"project_id,omitempty" json:"project_id,omitempty"`
-	RouteId   *openapi_types.UUID `form:"route_id,omitempty" json:"route_id,omitempty"`
-	ApiKeyId  *openapi_types.UUID `form:"api_key_id,omitempty" json:"api_key_id,omitempty"`
-	AccountId *openapi_types.UUID `form:"account_id,omitempty" json:"account_id,omitempty"`
+	// Cursor Opaque cursor returned by the previous page.
+	Cursor *PageCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// Limit Page size, from 1 to 200. Defaults to 50.
+	Limit     *PageLimit          `form:"limit,omitempty" json:"limit,omitempty"`
+	ProjectId *ProjectIdQuery     `form:"project_id,omitempty" json:"project_id,omitempty"`
+	RouteId   *RouteIdQuery       `form:"route_id,omitempty" json:"route_id,omitempty"`
+	ApiKeyId  *ApiKeyIdQuery      `form:"api_key_id,omitempty" json:"api_key_id,omitempty"`
+	AccountId *AccountIdQuery     `form:"account_id,omitempty" json:"account_id,omitempty"`
 	BindingId *openapi_types.UUID `form:"binding_id,omitempty" json:"binding_id,omitempty"`
 
 	// EndUserDigest Filter by a project-scoped digest, or unidentified for requests without one.
@@ -19083,46 +18872,56 @@ type ListCodeAttemptsParams struct {
 
 // ListCodeBindingsParams defines parameters for ListCodeBindings.
 type ListCodeBindingsParams struct {
-	Cursor    *string             `form:"cursor,omitempty" json:"cursor,omitempty"`
-	Limit     *int32              `form:"limit,omitempty" json:"limit,omitempty"`
-	ProjectId *openapi_types.UUID `form:"project_id,omitempty" json:"project_id,omitempty"`
-	RouteId   *openapi_types.UUID `form:"route_id,omitempty" json:"route_id,omitempty"`
-	ApiKeyId  *openapi_types.UUID `form:"api_key_id,omitempty" json:"api_key_id,omitempty"`
-	AccountId *openapi_types.UUID `form:"account_id,omitempty" json:"account_id,omitempty"`
+	// Cursor Opaque cursor returned by the previous page.
+	Cursor *PageCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// Limit Page size, from 1 to 200. Defaults to 50.
+	Limit     *PageLimit      `form:"limit,omitempty" json:"limit,omitempty"`
+	ProjectId *ProjectIdQuery `form:"project_id,omitempty" json:"project_id,omitempty"`
+	RouteId   *RouteIdQuery   `form:"route_id,omitempty" json:"route_id,omitempty"`
+	ApiKeyId  *ApiKeyIdQuery  `form:"api_key_id,omitempty" json:"api_key_id,omitempty"`
+	AccountId *AccountIdQuery `form:"account_id,omitempty" json:"account_id,omitempty"`
 }
 
 // RetireCodeBindingParams defines parameters for RetireCodeBinding.
 type RetireCodeBindingParams struct {
-	IdempotencyKey string `json:"Idempotency-Key"`
+	// IdempotencyKey Unique mutation key
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
 }
 
 // ListCodeBudgetsParams defines parameters for ListCodeBudgets.
 type ListCodeBudgetsParams struct {
-	Cursor    *string             `form:"cursor,omitempty" json:"cursor,omitempty"`
-	Limit     *int32              `form:"limit,omitempty" json:"limit,omitempty"`
-	ProjectId *openapi_types.UUID `form:"project_id,omitempty" json:"project_id,omitempty"`
+	// Cursor Opaque cursor returned by the previous page.
+	Cursor *PageCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// Limit Page size, from 1 to 200. Defaults to 50.
+	Limit     *PageLimit      `form:"limit,omitempty" json:"limit,omitempty"`
+	ProjectId *ProjectIdQuery `form:"project_id,omitempty" json:"project_id,omitempty"`
 }
 
 // CreateCodeBudgetParams defines parameters for CreateCodeBudget.
 type CreateCodeBudgetParams struct {
-	IdempotencyKey string `json:"Idempotency-Key"`
+	// IdempotencyKey Unique mutation key
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
 }
 
 // ReplaceCodeBudgetParams defines parameters for ReplaceCodeBudget.
 type ReplaceCodeBudgetParams struct {
-	IfMatch string `json:"If-Match"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // ListCodeDecisionsParams defines parameters for ListCodeDecisions.
 type ListCodeDecisionsParams struct {
-	Cursor    *string             `form:"cursor,omitempty" json:"cursor,omitempty"`
-	Limit     *int32              `form:"limit,omitempty" json:"limit,omitempty"`
-	ProjectId *openapi_types.UUID `form:"project_id,omitempty" json:"project_id,omitempty"`
-	RouteId   *openapi_types.UUID `form:"route_id,omitempty" json:"route_id,omitempty"`
-	ApiKeyId  *openapi_types.UUID `form:"api_key_id,omitempty" json:"api_key_id,omitempty"`
+	// Cursor Opaque cursor returned by the previous page.
+	Cursor *PageCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 
-	// AccountId Select decisions that chose this account.
-	AccountId *openapi_types.UUID `form:"account_id,omitempty" json:"account_id,omitempty"`
+	// Limit Page size, from 1 to 200. Defaults to 50.
+	Limit     *PageLimit          `form:"limit,omitempty" json:"limit,omitempty"`
+	ProjectId *ProjectIdQuery     `form:"project_id,omitempty" json:"project_id,omitempty"`
+	RouteId   *RouteIdQuery       `form:"route_id,omitempty" json:"route_id,omitempty"`
+	ApiKeyId  *ApiKeyIdQuery      `form:"api_key_id,omitempty" json:"api_key_id,omitempty"`
+	AccountId *AccountIdQuery     `form:"account_id,omitempty" json:"account_id,omitempty"`
 	BindingId *openapi_types.UUID `form:"binding_id,omitempty" json:"binding_id,omitempty"`
 
 	// AttemptId Select the decision recorded for a single attempt within current project visibility. Other filters still apply.
@@ -19134,28 +18933,36 @@ type ListCodeDecisionsParams struct {
 
 // ListCodePoolsParams defines parameters for ListCodePools.
 type ListCodePoolsParams struct {
-	Cursor    *string             `form:"cursor,omitempty" json:"cursor,omitempty"`
-	Limit     *int32              `form:"limit,omitempty" json:"limit,omitempty"`
-	ProjectId *openapi_types.UUID `form:"project_id,omitempty" json:"project_id,omitempty"`
+	// Cursor Opaque cursor returned by the previous page.
+	Cursor *PageCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// Limit Page size, from 1 to 200. Defaults to 50.
+	Limit     *PageLimit      `form:"limit,omitempty" json:"limit,omitempty"`
+	ProjectId *ProjectIdQuery `form:"project_id,omitempty" json:"project_id,omitempty"`
 }
 
 // CreateCodePoolParams defines parameters for CreateCodePool.
 type CreateCodePoolParams struct {
-	IdempotencyKey string `json:"Idempotency-Key"`
+	// IdempotencyKey Unique mutation key
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
 }
 
 // ReplaceCodePoolParams defines parameters for ReplaceCodePool.
 type ReplaceCodePoolParams struct {
-	IfMatch string `json:"If-Match"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // ListCodeRefusalsParams defines parameters for ListCodeRefusals.
 type ListCodeRefusalsParams struct {
-	Cursor    *string             `form:"cursor,omitempty" json:"cursor,omitempty"`
-	Limit     *int32              `form:"limit,omitempty" json:"limit,omitempty"`
-	ProjectId *openapi_types.UUID `form:"project_id,omitempty" json:"project_id,omitempty"`
-	RouteId   *openapi_types.UUID `form:"route_id,omitempty" json:"route_id,omitempty"`
-	ApiKeyId  *openapi_types.UUID `form:"api_key_id,omitempty" json:"api_key_id,omitempty"`
+	// Cursor Opaque cursor returned by the previous page.
+	Cursor *PageCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// Limit Page size, from 1 to 200. Defaults to 50.
+	Limit     *PageLimit      `form:"limit,omitempty" json:"limit,omitempty"`
+	ProjectId *ProjectIdQuery `form:"project_id,omitempty" json:"project_id,omitempty"`
+	RouteId   *RouteIdQuery   `form:"route_id,omitempty" json:"route_id,omitempty"`
+	ApiKeyId  *ApiKeyIdQuery  `form:"api_key_id,omitempty" json:"api_key_id,omitempty"`
 
 	// EndUserDigest Filter by a project-scoped digest, or unidentified for requests without one.
 	EndUserDigest *string `form:"end_user_digest,omitempty" json:"end_user_digest,omitempty"`
@@ -19163,27 +18970,30 @@ type ListCodeRefusalsParams struct {
 
 // ListCodeRoutesParams defines parameters for ListCodeRoutes.
 type ListCodeRoutesParams struct {
-	Cursor    *string             `form:"cursor,omitempty" json:"cursor,omitempty"`
-	Limit     *int32              `form:"limit,omitempty" json:"limit,omitempty"`
-	ProjectId *openapi_types.UUID `form:"project_id,omitempty" json:"project_id,omitempty"`
+	// Cursor Opaque cursor returned by the previous page.
+	Cursor *PageCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// Limit Page size, from 1 to 200. Defaults to 50.
+	Limit     *PageLimit      `form:"limit,omitempty" json:"limit,omitempty"`
+	ProjectId *ProjectIdQuery `form:"project_id,omitempty" json:"project_id,omitempty"`
 }
 
 // CreateCodeRouteParams defines parameters for CreateCodeRoute.
 type CreateCodeRouteParams struct {
-	IdempotencyKey string `json:"Idempotency-Key"`
+	// IdempotencyKey Unique mutation key
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
 }
 
 // ReplaceCodeRouteParams defines parameters for ReplaceCodeRoute.
 type ReplaceCodeRouteParams struct {
-	IfMatch string `json:"If-Match"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // GetCodeClientConfigurationParams defines parameters for GetCodeClientConfiguration.
 type GetCodeClientConfigurationParams struct {
-	GatewayUrl string `form:"gateway_url" json:"gateway_url"`
-
-	// Model The native model for the main conversation; defaults to the first route model the client can use.
-	Model *string `form:"model,omitempty" json:"model,omitempty"`
+	GatewayUrl string      `form:"gateway_url" json:"gateway_url"`
+	Model      *ModelQuery `form:"model,omitempty" json:"model,omitempty"`
 
 	// Client The client to configure; defaults to the first of the route's supported clients.
 	Client *GetCodeClientConfigurationParamsClient `form:"client,omitempty" json:"client,omitempty"`
@@ -19203,27 +19013,36 @@ type GetCodeClientConfigurationParamsClient string
 
 // PublishCodeRouteParams defines parameters for PublishCodeRoute.
 type PublishCodeRouteParams struct {
-	IfMatch        string `json:"If-Match"`
-	IdempotencyKey string `json:"Idempotency-Key"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
+
+	// IdempotencyKey Unique mutation key
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
 }
 
 // ListCodeRevisionsParams defines parameters for ListCodeRevisions.
 type ListCodeRevisionsParams struct {
-	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
-	Limit  *int32  `form:"limit,omitempty" json:"limit,omitempty"`
+	// Cursor Opaque cursor returned by the previous page.
+	Cursor *PageCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// Limit Page size, from 1 to 200. Defaults to 50.
+	Limit *PageLimit `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
 // ListCodeTokenWindowsParams defines parameters for ListCodeTokenWindows.
 type ListCodeTokenWindowsParams struct {
-	Cursor    *string             `form:"cursor,omitempty" json:"cursor,omitempty"`
-	Limit     *int32              `form:"limit,omitempty" json:"limit,omitempty"`
-	ProjectId *openapi_types.UUID `form:"project_id,omitempty" json:"project_id,omitempty"`
+	// Cursor Opaque cursor returned by the previous page.
+	Cursor *PageCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// Limit Page size, from 1 to 200. Defaults to 50.
+	Limit     *PageLimit      `form:"limit,omitempty" json:"limit,omitempty"`
+	ProjectId *ProjectIdQuery `form:"project_id,omitempty" json:"project_id,omitempty"`
 }
 
 // ApplyConfigurationParams defines parameters for ApplyConfiguration.
 type ApplyConfigurationParams struct {
 	// IdempotencyKey Unique mutation key
-	IdempotencyKey string `json:"Idempotency-Key"`
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
 }
 
 // GetDelegationOptionsParams defines parameters for GetDelegationOptions.
@@ -19234,22 +19053,26 @@ type GetDelegationOptionsParams struct {
 // ListExecutionDebitsParams defines parameters for ListExecutionDebits.
 type ListExecutionDebitsParams struct {
 	// Cursor Opaque cursor returned by the previous page.
-	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Cursor *PageCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// Limit Page size, from 1 to 200. Defaults to 50.
-	Limit    *int32              `form:"limit,omitempty" json:"limit,omitempty"`
-	ApiKeyId *openapi_types.UUID `form:"api_key_id,omitempty" json:"api_key_id,omitempty"`
+	Limit    *PageLimit     `form:"limit,omitempty" json:"limit,omitempty"`
+	ApiKeyId *ApiKeyIdQuery `form:"api_key_id,omitempty" json:"api_key_id,omitempty"`
 }
 
 // CreateGuardrailAttachmentParams defines parameters for CreateGuardrailAttachment.
 type CreateGuardrailAttachmentParams struct {
-	IdempotencyKey string `json:"Idempotency-Key"`
+	// IdempotencyKey Unique mutation key
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
 }
 
 // DeleteGuardrailAttachmentParams defines parameters for DeleteGuardrailAttachment.
 type DeleteGuardrailAttachmentParams struct {
-	IdempotencyKey string `json:"Idempotency-Key"`
-	IfMatch        string `json:"If-Match"`
+	// IdempotencyKey Unique mutation key
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
+
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // ReplaceGuardrailAttachmentJSONBody defines body for ReplaceGuardrailAttachment for application/json ContentType.
@@ -19259,66 +19082,93 @@ type ReplaceGuardrailAttachmentJSONBody struct {
 
 // ReplaceGuardrailAttachmentParams defines parameters for ReplaceGuardrailAttachment.
 type ReplaceGuardrailAttachmentParams struct {
-	IdempotencyKey string `json:"Idempotency-Key"`
-	IfMatch        string `json:"If-Match"`
+	// IdempotencyKey Unique mutation key
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
+
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // ListGuardrailCredentialsParams defines parameters for ListGuardrailCredentials.
 type ListGuardrailCredentialsParams struct {
-	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
-	Limit  *int32  `form:"limit,omitempty" json:"limit,omitempty"`
+	// Cursor Opaque cursor returned by the previous page.
+	Cursor *PageCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// Limit Page size, from 1 to 200. Defaults to 50.
+	Limit *PageLimit `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
 // CreateGuardrailCredentialParams defines parameters for CreateGuardrailCredential.
 type CreateGuardrailCredentialParams struct {
-	IdempotencyKey string `json:"Idempotency-Key"`
+	// IdempotencyKey Unique mutation key
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
 }
 
 // DeleteGuardrailCredentialParams defines parameters for DeleteGuardrailCredential.
 type DeleteGuardrailCredentialParams struct {
-	IdempotencyKey string `json:"Idempotency-Key"`
-	IfMatch        string `json:"If-Match"`
+	// IdempotencyKey Unique mutation key
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
+
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // ListGuardrailPoliciesParams defines parameters for ListGuardrailPolicies.
 type ListGuardrailPoliciesParams struct {
-	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
-	Limit  *int32  `form:"limit,omitempty" json:"limit,omitempty"`
+	// Cursor Opaque cursor returned by the previous page.
+	Cursor *PageCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// Limit Page size, from 1 to 200. Defaults to 50.
+	Limit *PageLimit `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
 // CreateGuardrailPolicyParams defines parameters for CreateGuardrailPolicy.
 type CreateGuardrailPolicyParams struct {
-	IdempotencyKey string `json:"Idempotency-Key"`
+	// IdempotencyKey Unique mutation key
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
 }
 
 // DeleteGuardrailPolicyParams defines parameters for DeleteGuardrailPolicy.
 type DeleteGuardrailPolicyParams struct {
-	IdempotencyKey string `json:"Idempotency-Key"`
-	IfMatch        string `json:"If-Match"`
+	// IdempotencyKey Unique mutation key
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
+
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // UpdateGuardrailPolicyParams defines parameters for UpdateGuardrailPolicy.
 type UpdateGuardrailPolicyParams struct {
-	IdempotencyKey string `json:"Idempotency-Key"`
-	IfMatch        string `json:"If-Match"`
+	// IdempotencyKey Unique mutation key
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
+
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // ActivateGuardrailPolicyParams defines parameters for ActivateGuardrailPolicy.
 type ActivateGuardrailPolicyParams struct {
-	IdempotencyKey string `json:"Idempotency-Key"`
-	IfMatch        string `json:"If-Match"`
+	// IdempotencyKey Unique mutation key
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
+
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // ListGuardrailsParams defines parameters for ListGuardrails.
 type ListGuardrailsParams struct {
-	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
-	Limit  *int32  `form:"limit,omitempty" json:"limit,omitempty"`
-	Search *string `form:"search,omitempty" json:"search,omitempty"`
+	// Cursor Opaque cursor returned by the previous page.
+	Cursor *PageCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// Limit Page size, from 1 to 200. Defaults to 50.
+	Limit  *PageLimit `form:"limit,omitempty" json:"limit,omitempty"`
+	Search *string    `form:"search,omitempty" json:"search,omitempty"`
 }
 
 // CreateGuardrailParams defines parameters for CreateGuardrail.
 type CreateGuardrailParams struct {
-	IdempotencyKey string `json:"Idempotency-Key"`
+	// IdempotencyKey Unique mutation key
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
 }
 
 // PreviewGuardrailsParams defines parameters for PreviewGuardrails.
@@ -19347,77 +19197,90 @@ type PreviewGuardrailsParamsMode string
 
 // DeleteGuardrailParams defines parameters for DeleteGuardrail.
 type DeleteGuardrailParams struct {
-	IfMatch        string `json:"If-Match"`
-	IdempotencyKey string `json:"Idempotency-Key"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
+
+	// IdempotencyKey Unique mutation key
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
 }
 
 // UpdateGuardrailParams defines parameters for UpdateGuardrail.
 type UpdateGuardrailParams struct {
-	IfMatch        string `json:"If-Match"`
-	IdempotencyKey string `json:"Idempotency-Key"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
+
+	// IdempotencyKey Unique mutation key
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
 }
 
 // ActivateGuardrailParams defines parameters for ActivateGuardrail.
 type ActivateGuardrailParams struct {
-	IdempotencyKey string `json:"Idempotency-Key"`
-	IfMatch        string `json:"If-Match"`
+	// IdempotencyKey Unique mutation key
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
+
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // ListInvestigationsParams defines parameters for ListInvestigations.
 type ListInvestigationsParams struct {
 	// Cursor Opaque cursor returned by the previous page.
-	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Cursor *PageCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// Limit Page size, from 1 to 200. Defaults to 50.
-	Limit     *int32              `form:"limit,omitempty" json:"limit,omitempty"`
-	ProjectId *openapi_types.UUID `form:"project_id,omitempty" json:"project_id,omitempty"`
+	Limit     *PageLimit      `form:"limit,omitempty" json:"limit,omitempty"`
+	ProjectId *ProjectIdQuery `form:"project_id,omitempty" json:"project_id,omitempty"`
 }
 
 // CreateInvestigationParams defines parameters for CreateInvestigation.
 type CreateInvestigationParams struct {
-	IdempotencyKey string `json:"Idempotency-Key"`
+	// IdempotencyKey Unique mutation key
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
 }
 
 // ListInvitationsParams defines parameters for ListInvitations.
 type ListInvitationsParams struct {
 	// Cursor Opaque cursor returned by the previous page.
-	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Cursor *PageCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// Limit Page size, from 1 to 200. Defaults to 50.
-	Limit *int32 `form:"limit,omitempty" json:"limit,omitempty"`
+	Limit *PageLimit `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
 // CreateInvitationParams defines parameters for CreateInvitation.
 type CreateInvitationParams struct {
-	// IdempotencyKey Unique invitation creation key
-	IdempotencyKey string `json:"Idempotency-Key"`
+	// IdempotencyKey Unique mutation key
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
 }
 
 // RevokeInvitationParams defines parameters for RevokeInvitation.
 type RevokeInvitationParams struct {
-	// IdempotencyKey Unique invitation revocation key
-	IdempotencyKey string `json:"Idempotency-Key"`
+	// IdempotencyKey Unique mutation key
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
 }
 
 // ListManagementTokensParams defines parameters for ListManagementTokens.
 type ListManagementTokensParams struct {
-	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
-	Limit  *int32  `form:"limit,omitempty" json:"limit,omitempty"`
+	// Cursor Opaque cursor returned by the previous page.
+	Cursor *PageCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// Limit Page size, from 1 to 200. Defaults to 50.
+	Limit *PageLimit `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
 // CreateManagementTokenParams defines parameters for CreateManagementToken.
 type CreateManagementTokenParams struct {
 	// IdempotencyKey Unique mutation key
-	IdempotencyKey string `json:"Idempotency-Key"`
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
 }
 
 // RevokeManagementTokenParams defines parameters for RevokeManagementToken.
 type RevokeManagementTokenParams struct {
-	// IfMatch Current management-token ETag
-	IfMatch string `json:"If-Match"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 
 	// IdempotencyKey Unique mutation key
-	IdempotencyKey string `json:"Idempotency-Key"`
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
 }
 
 // ManagementMcpJSONBody defines body for ManagementMcp for application/json ContentType.
@@ -19445,81 +19308,92 @@ type ManagementMcpJSONBodyJsonrpc string
 // ListMcpServersParams defines parameters for ListMcpServers.
 type ListMcpServersParams struct {
 	// Cursor Opaque cursor returned by the previous page.
-	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Cursor *PageCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// Limit Page size, from 1 to 200. Defaults to 50.
-	Limit *int32 `form:"limit,omitempty" json:"limit,omitempty"`
+	Limit *PageLimit `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
 // CreateMcpServerParams defines parameters for CreateMcpServer.
 type CreateMcpServerParams struct {
-	IdempotencyKey string `json:"Idempotency-Key"`
+	// IdempotencyKey Unique mutation key
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
 }
 
 // DeleteMcpServerParams defines parameters for DeleteMcpServer.
 type DeleteMcpServerParams struct {
-	IdempotencyKey string `json:"Idempotency-Key"`
-	IfMatch        string `json:"If-Match"`
+	// IdempotencyKey Unique mutation key
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
+
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // UpdateMcpServerParams defines parameters for UpdateMcpServer.
 type UpdateMcpServerParams struct {
-	IdempotencyKey string `json:"Idempotency-Key"`
-	IfMatch        string `json:"If-Match"`
+	// IdempotencyKey Unique mutation key
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
+
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // ApproveMcpServerCatalogParams defines parameters for ApproveMcpServerCatalog.
 type ApproveMcpServerCatalogParams struct {
-	IdempotencyKey string `json:"Idempotency-Key"`
-	IfMatch        string `json:"If-Match"`
+	// IdempotencyKey Unique mutation key
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
+
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // ListMcpToolCallsParams defines parameters for ListMcpToolCalls.
 type ListMcpToolCallsParams struct {
 	// Cursor Opaque cursor returned by the previous page.
-	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Cursor *PageCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// Limit Page size, from 1 to 200. Defaults to 50.
-	Limit     *int32              `form:"limit,omitempty" json:"limit,omitempty"`
-	ApiKeyId  *openapi_types.UUID `form:"api_key_id,omitempty" json:"api_key_id,omitempty"`
+	Limit     *PageLimit          `form:"limit,omitempty" json:"limit,omitempty"`
+	ApiKeyId  *ApiKeyIdQuery      `form:"api_key_id,omitempty" json:"api_key_id,omitempty"`
 	ToolsetId *openapi_types.UUID `form:"toolset_id,omitempty" json:"toolset_id,omitempty"`
-	ProjectId *openapi_types.UUID `form:"project_id,omitempty" json:"project_id,omitempty"`
+	ProjectId *ProjectIdQuery     `form:"project_id,omitempty" json:"project_id,omitempty"`
 }
 
 // ResolveMcpToolCallParams defines parameters for ResolveMcpToolCall.
 type ResolveMcpToolCallParams struct {
-	IdempotencyKey string `json:"Idempotency-Key"`
+	// IdempotencyKey Unique mutation key
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
 }
 
 // ListMcpUserGrantsParams defines parameters for ListMcpUserGrants.
 type ListMcpUserGrantsParams struct {
 	// Cursor Opaque cursor returned by the previous page.
-	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Cursor *PageCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// Limit Page size, from 1 to 200. Defaults to 50.
-	Limit *int32 `form:"limit,omitempty" json:"limit,omitempty"`
+	Limit *PageLimit `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
 // ListMediaJobsParams defines parameters for ListMediaJobs.
 type ListMediaJobsParams struct {
 	// Cursor Opaque cursor returned by the previous page.
-	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Cursor *PageCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// Limit Page size, from 1 to 200. Defaults to 50.
-	Limit         *int32              `form:"limit,omitempty" json:"limit,omitempty"`
-	ApiKeyId      *openapi_types.UUID `form:"api_key_id,omitempty" json:"api_key_id,omitempty"`
-	ProviderId    *openapi_types.UUID `form:"provider_id,omitempty" json:"provider_id,omitempty"`
-	Route         *string             `form:"route,omitempty" json:"route,omitempty"`
-	State         *string             `form:"state,omitempty" json:"state,omitempty"`
-	Lifecycle     *string             `form:"lifecycle,omitempty" json:"lifecycle,omitempty"`
-	CreatedAfter  *time.Time          `form:"created_after,omitempty" json:"created_after,omitempty"`
-	CreatedBefore *time.Time          `form:"created_before,omitempty" json:"created_before,omitempty"`
+	Limit         *PageLimit       `form:"limit,omitempty" json:"limit,omitempty"`
+	ApiKeyId      *ApiKeyIdQuery   `form:"api_key_id,omitempty" json:"api_key_id,omitempty"`
+	ProviderId    *ProviderIdQuery `form:"provider_id,omitempty" json:"provider_id,omitempty"`
+	Route         *RouteQuery      `form:"route,omitempty" json:"route,omitempty"`
+	State         *StateQuery      `form:"state,omitempty" json:"state,omitempty"`
+	Lifecycle     *string          `form:"lifecycle,omitempty" json:"lifecycle,omitempty"`
+	CreatedAfter  *time.Time       `form:"created_after,omitempty" json:"created_after,omitempty"`
+	CreatedBefore *time.Time       `form:"created_before,omitempty" json:"created_before,omitempty"`
 }
 
 // DeleteMediaJobParams defines parameters for DeleteMediaJob.
 type DeleteMediaJobParams struct {
-	// IfMatch Current media-job ETag
-	IfMatch string `json:"If-Match"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // DownloadMediaJobContentParams defines parameters for DownloadMediaJobContent.
@@ -19534,10 +19408,10 @@ type DownloadMediaJobContentParamsVariant string
 // ListNotificationDeliveriesParams defines parameters for ListNotificationDeliveries.
 type ListNotificationDeliveriesParams struct {
 	// Cursor Opaque cursor returned by the previous page.
-	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Cursor *PageCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// Limit Page size, from 1 to 200. Defaults to 50.
-	Limit *int32 `form:"limit,omitempty" json:"limit,omitempty"`
+	Limit *PageLimit `form:"limit,omitempty" json:"limit,omitempty"`
 
 	// RuleId Only deliveries of this rule.
 	RuleId *openapi_types.UUID `form:"rule_id,omitempty" json:"rule_id,omitempty"`
@@ -19552,57 +19426,61 @@ type ListNotificationDeliveriesParamsStatus string
 // ListNotificationDestinationsParams defines parameters for ListNotificationDestinations.
 type ListNotificationDestinationsParams struct {
 	// Cursor Opaque cursor returned by the previous page.
-	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Cursor *PageCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// Limit Page size, from 1 to 200. Defaults to 50.
-	Limit *int32 `form:"limit,omitempty" json:"limit,omitempty"`
+	Limit *PageLimit `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
 // CreateNotificationDestinationParams defines parameters for CreateNotificationDestination.
 type CreateNotificationDestinationParams struct {
 	// IdempotencyKey Unique mutation key
-	IdempotencyKey string `json:"Idempotency-Key"`
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
 }
 
 // DeleteNotificationDestinationParams defines parameters for DeleteNotificationDestination.
 type DeleteNotificationDestinationParams struct {
-	// IfMatch Concurrency token returned with the resource
-	IfMatch        string `json:"If-Match"`
-	IdempotencyKey string `json:"Idempotency-Key"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
+
+	// IdempotencyKey Unique mutation key
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
 }
 
 // UpdateNotificationDestinationParams defines parameters for UpdateNotificationDestination.
 type UpdateNotificationDestinationParams struct {
-	// IfMatch Concurrency token returned with the resource
-	IfMatch string `json:"If-Match"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // ListNotificationRulesParams defines parameters for ListNotificationRules.
 type ListNotificationRulesParams struct {
 	// Cursor Opaque cursor returned by the previous page.
-	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Cursor *PageCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// Limit Page size, from 1 to 200. Defaults to 50.
-	Limit *int32 `form:"limit,omitempty" json:"limit,omitempty"`
+	Limit *PageLimit `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
 // CreateNotificationRuleParams defines parameters for CreateNotificationRule.
 type CreateNotificationRuleParams struct {
 	// IdempotencyKey Unique mutation key
-	IdempotencyKey string `json:"Idempotency-Key"`
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
 }
 
 // DeleteNotificationRuleParams defines parameters for DeleteNotificationRule.
 type DeleteNotificationRuleParams struct {
-	// IfMatch Concurrency token returned with the resource
-	IfMatch        string `json:"If-Match"`
-	IdempotencyKey string `json:"Idempotency-Key"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
+
+	// IdempotencyKey Unique mutation key
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
 }
 
 // UpdateNotificationRuleParams defines parameters for UpdateNotificationRule.
 type UpdateNotificationRuleParams struct {
-	// IfMatch Concurrency token returned with the resource
-	IfMatch string `json:"If-Match"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 
 	// IdempotencyKey Required when setting or canceling a silence
 	IdempotencyKey *string `json:"Idempotency-Key,omitempty"`
@@ -19610,89 +19488,87 @@ type UpdateNotificationRuleParams struct {
 
 // UpdateCaptureConfigurationParams defines parameters for UpdateCaptureConfiguration.
 type UpdateCaptureConfigurationParams struct {
-	// IfMatch Concurrency token returned with the resource
-	IfMatch string `json:"If-Match"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // ListCapturePoliciesParams defines parameters for ListCapturePolicies.
 type ListCapturePoliciesParams struct {
 	// Cursor Opaque cursor returned by the previous page.
-	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Cursor *PageCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// Limit Page size, from 1 to 200. Defaults to 50.
-	Limit *int32 `form:"limit,omitempty" json:"limit,omitempty"`
+	Limit *PageLimit `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
 // CreateCapturePolicyParams defines parameters for CreateCapturePolicy.
 type CreateCapturePolicyParams struct {
 	// IdempotencyKey Unique mutation key
-	IdempotencyKey string `json:"Idempotency-Key"`
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
 }
 
 // DeleteCapturePolicyParams defines parameters for DeleteCapturePolicy.
 type DeleteCapturePolicyParams struct {
-	// IfMatch Concurrency token returned with the resource
-	IfMatch string `json:"If-Match"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // UpdateCapturePolicyParams defines parameters for UpdateCapturePolicy.
 type UpdateCapturePolicyParams struct {
-	// IfMatch Concurrency token returned with the resource
-	IfMatch string `json:"If-Match"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // ListExportSinksParams defines parameters for ListExportSinks.
 type ListExportSinksParams struct {
 	// Cursor Opaque cursor returned by the previous page.
-	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Cursor *PageCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// Limit Page size, from 1 to 200. Defaults to 50.
-	Limit *int32 `form:"limit,omitempty" json:"limit,omitempty"`
+	Limit *PageLimit `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
 // CreateExportSinkParams defines parameters for CreateExportSink.
 type CreateExportSinkParams struct {
 	// IdempotencyKey Unique mutation key
-	IdempotencyKey string `json:"Idempotency-Key"`
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
 }
 
 // DeleteExportSinkParams defines parameters for DeleteExportSink.
 type DeleteExportSinkParams struct {
-	// IfMatch Concurrency token returned with the resource
-	IfMatch string `json:"If-Match"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // UpdateExportSinkParams defines parameters for UpdateExportSink.
 type UpdateExportSinkParams struct {
-	// IfMatch Concurrency token returned with the resource
-	IfMatch string `json:"If-Match"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // ListExportSinkFocusDatasetsParams defines parameters for ListExportSinkFocusDatasets.
 type ListExportSinkFocusDatasetsParams struct {
 	// Cursor Opaque cursor returned by the previous page.
-	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Cursor *PageCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// Limit Page size, from 1 to 200. Defaults to 50.
-	Limit *int32 `form:"limit,omitempty" json:"limit,omitempty"`
+	Limit *PageLimit `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
 // ListExportSinkGapsParams defines parameters for ListExportSinkGaps.
 type ListExportSinkGapsParams struct {
 	// Cursor Opaque cursor returned by the previous page.
-	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Cursor *PageCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// Limit Page size, from 1 to 200. Defaults to 50.
-	Limit *int32 `form:"limit,omitempty" json:"limit,omitempty"`
+	Limit *PageLimit `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
 // CallbackParams defines parameters for Callback.
 type CallbackParams struct {
 	// Code Authorization code
-	Code *string `form:"code,omitempty" json:"code,omitempty"`
-
-	// State One-time flow identifier and state
-	State *string `form:"state,omitempty" json:"state,omitempty"`
+	Code  *string     `form:"code,omitempty" json:"code,omitempty"`
+	State *StateQuery `form:"state,omitempty" json:"state,omitempty"`
 
 	// Error Provider error code
 	Error *string `form:"error,omitempty" json:"error,omitempty"`
@@ -19712,20 +19588,23 @@ type BeginLoginParams struct {
 
 // ListOrganizationsParams defines parameters for ListOrganizations.
 type ListOrganizationsParams struct {
-	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
-	Limit  *int32  `form:"limit,omitempty" json:"limit,omitempty"`
+	// Cursor Opaque cursor returned by the previous page.
+	Cursor *PageCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// Limit Page size, from 1 to 200. Defaults to 50.
+	Limit *PageLimit `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
 // CreateOrganizationParams defines parameters for CreateOrganization.
 type CreateOrganizationParams struct {
 	// IdempotencyKey Unique mutation key
-	IdempotencyKey string `json:"Idempotency-Key"`
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
 }
 
 // UpdateOrganizationParams defines parameters for UpdateOrganization.
 type UpdateOrganizationParams struct {
-	// IfMatch Current project ETag
-	IfMatch string `json:"If-Match"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // PutOrganizationBudgetJSONBody defines body for PutOrganizationBudget for application/json ContentType.
@@ -19735,194 +19614,209 @@ type PutOrganizationBudgetJSONBody struct {
 
 // PutOrganizationBudgetParams defines parameters for PutOrganizationBudget.
 type PutOrganizationBudgetParams struct {
-	// IfMatch Quoted project etag from GET.
-	IfMatch string `json:"If-Match"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // ListOrganizationMembersParams defines parameters for ListOrganizationMembers.
 type ListOrganizationMembersParams struct {
-	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
-	Limit  *int32  `form:"limit,omitempty" json:"limit,omitempty"`
+	// Cursor Opaque cursor returned by the previous page.
+	Cursor *PageCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// Limit Page size, from 1 to 200. Defaults to 50.
+	Limit *PageLimit `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
 // DeleteOrganizationMemberParams defines parameters for DeleteOrganizationMember.
 type DeleteOrganizationMemberParams struct {
-	// IfMatch Current project ETag
-	IfMatch string `json:"If-Match"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // PutOrganizationMemberParams defines parameters for PutOrganizationMember.
 type PutOrganizationMemberParams struct {
-	// IfMatch Current project ETag
-	IfMatch string `json:"If-Match"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // OrganizationListProjectsParams defines parameters for OrganizationListProjects.
 type OrganizationListProjectsParams struct {
-	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
-	Limit  *int32  `form:"limit,omitempty" json:"limit,omitempty"`
+	// Cursor Opaque cursor returned by the previous page.
+	Cursor *PageCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// Limit Page size, from 1 to 200. Defaults to 50.
+	Limit *PageLimit `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
 // OrganizationCreateProjectParams defines parameters for OrganizationCreateProject.
 type OrganizationCreateProjectParams struct {
 	// IdempotencyKey Unique mutation key
-	IdempotencyKey string `json:"Idempotency-Key"`
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
 }
 
 // OrganizationUpdateProjectParams defines parameters for OrganizationUpdateProject.
 type OrganizationUpdateProjectParams struct {
-	// IfMatch Current project ETag
-	IfMatch string `json:"If-Match"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // OrganizationListProjectMembersParams defines parameters for OrganizationListProjectMembers.
 type OrganizationListProjectMembersParams struct {
-	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
-	Limit  *int32  `form:"limit,omitempty" json:"limit,omitempty"`
+	// Cursor Opaque cursor returned by the previous page.
+	Cursor *PageCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// Limit Page size, from 1 to 200. Defaults to 50.
+	Limit *PageLimit `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
 // OrganizationDeleteProjectMemberParams defines parameters for OrganizationDeleteProjectMember.
 type OrganizationDeleteProjectMemberParams struct {
-	// IfMatch Current project ETag
-	IfMatch string `json:"If-Match"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // OrganizationPutProjectMemberParams defines parameters for OrganizationPutProjectMember.
 type OrganizationPutProjectMemberParams struct {
-	// IfMatch Current project ETag
-	IfMatch string `json:"If-Match"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // UninstallPluginParams defines parameters for UninstallPlugin.
 type UninstallPluginParams struct {
-	// IfMatch Current plugin ETag
-	IfMatch string `json:"If-Match"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // ApprovePluginParams defines parameters for ApprovePlugin.
 type ApprovePluginParams struct {
-	// IfMatch Current plugin ETag
-	IfMatch string `json:"If-Match"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // ListPricingDiscountsParams defines parameters for ListPricingDiscounts.
 type ListPricingDiscountsParams struct {
 	// Cursor Opaque cursor returned by the previous page.
-	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Cursor *PageCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// Limit Page size, from 1 to 200. Defaults to 50.
-	Limit *int32 `form:"limit,omitempty" json:"limit,omitempty"`
+	Limit *PageLimit `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
 // CreatePricingDiscountParams defines parameters for CreatePricingDiscount.
 type CreatePricingDiscountParams struct {
-	// IdempotencyKey Unique creation key
-	IdempotencyKey string `json:"Idempotency-Key"`
+	// IdempotencyKey Unique mutation key
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
 }
 
 // ListPricingRevisionsParams defines parameters for ListPricingRevisions.
 type ListPricingRevisionsParams struct {
 	// Cursor Opaque cursor returned by the previous page.
-	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Cursor *PageCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// Limit Page size, from 1 to 200. Defaults to 50.
-	Limit *int32 `form:"limit,omitempty" json:"limit,omitempty"`
+	Limit *PageLimit `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
 // CreatePricingRevisionParams defines parameters for CreatePricingRevision.
 type CreatePricingRevisionParams struct {
-	// IdempotencyKey Unique creation key
-	IdempotencyKey string `json:"Idempotency-Key"`
+	// IdempotencyKey Unique mutation key
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
 }
 
 // PublishPricingSourceSnapshotParams defines parameters for PublishPricingSourceSnapshot.
 type PublishPricingSourceSnapshotParams struct {
 	// IdempotencyKey Unique mutation key
-	IdempotencyKey string `json:"Idempotency-Key"`
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
 }
 
 // ListPricingSourcesParams defines parameters for ListPricingSources.
 type ListPricingSourcesParams struct {
 	// Cursor Opaque cursor returned by the previous page.
-	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Cursor *PageCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// Limit Page size, from 1 to 200. Defaults to 50.
-	Limit *int32 `form:"limit,omitempty" json:"limit,omitempty"`
+	Limit *PageLimit `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
 // CreatePricingSourceParams defines parameters for CreatePricingSource.
 type CreatePricingSourceParams struct {
 	// IdempotencyKey Unique mutation key
-	IdempotencyKey string `json:"Idempotency-Key"`
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
 }
 
 // UpdatePricingSourceParams defines parameters for UpdatePricingSource.
 type UpdatePricingSourceParams struct {
-	// IfMatch Concurrency token returned with the resource
-	IfMatch string `json:"If-Match"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // ListPricingSourceSnapshotsParams defines parameters for ListPricingSourceSnapshots.
 type ListPricingSourceSnapshotsParams struct {
 	// Cursor Opaque cursor returned by the previous page.
-	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Cursor *PageCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// Limit Page size, from 1 to 200. Defaults to 50.
-	Limit *int32 `form:"limit,omitempty" json:"limit,omitempty"`
+	Limit *PageLimit `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
 // UpdateProfileParams defines parameters for UpdateProfile.
 type UpdateProfileParams struct {
-	// IfMatch Current profile ETag
-	IfMatch string `json:"If-Match"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // MfaRemoveParams defines parameters for MfaRemove.
 type MfaRemoveParams struct {
-	// IfMatch Quoted MFA status ETag.
-	IfMatch string `json:"If-Match"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // MfaRecoveryCodesParams defines parameters for MfaRecoveryCodes.
 type MfaRecoveryCodesParams struct {
-	// IfMatch Quoted MFA status ETag.
-	IfMatch string `json:"If-Match"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // ChangePasswordParams defines parameters for ChangePassword.
 type ChangePasswordParams struct {
-	// IfMatch Current profile ETag
-	IfMatch string `json:"If-Match"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // EnrollPasswordParams defines parameters for EnrollPassword.
 type EnrollPasswordParams struct {
-	// IfMatch Current profile ETag
-	IfMatch string `json:"If-Match"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // ListProjectsParams defines parameters for ListProjects.
 type ListProjectsParams struct {
-	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
-	Limit  *int32  `form:"limit,omitempty" json:"limit,omitempty"`
+	// Cursor Opaque cursor returned by the previous page.
+	Cursor *PageCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// Limit Page size, from 1 to 200. Defaults to 50.
+	Limit *PageLimit `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
 // CreateProjectParams defines parameters for CreateProject.
 type CreateProjectParams struct {
 	// IdempotencyKey Unique mutation key
-	IdempotencyKey string `json:"Idempotency-Key"`
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
 }
 
 // DeleteProjectParams defines parameters for DeleteProject.
 type DeleteProjectParams struct {
-	IfMatch        string `json:"If-Match"`
-	IdempotencyKey string `json:"Idempotency-Key"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
+
+	// IdempotencyKey Unique mutation key
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
 }
 
 // UpdateProjectParams defines parameters for UpdateProject.
 type UpdateProjectParams struct {
-	// IfMatch Current project ETag
-	IfMatch string `json:"If-Match"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // PutProjectAttributionBudgetsJSONBody defines body for PutProjectAttributionBudgets for application/json ContentType.
@@ -19933,8 +19827,8 @@ type PutProjectAttributionBudgetsJSONBody struct {
 
 // PutProjectAttributionBudgetsParams defines parameters for PutProjectAttributionBudgets.
 type PutProjectAttributionBudgetsParams struct {
-	// IfMatch Quoted project etag from GET.
-	IfMatch string `json:"If-Match"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // PutProjectAttributionPolicyJSONBody defines body for PutProjectAttributionPolicy for application/json ContentType.
@@ -19944,8 +19838,8 @@ type PutProjectAttributionPolicyJSONBody struct {
 
 // PutProjectAttributionPolicyParams defines parameters for PutProjectAttributionPolicy.
 type PutProjectAttributionPolicyParams struct {
-	// IfMatch Quoted project etag from GET.
-	IfMatch string `json:"If-Match"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // PutProjectBudgetJSONBody defines body for PutProjectBudget for application/json ContentType.
@@ -19955,13 +19849,14 @@ type PutProjectBudgetJSONBody struct {
 
 // PutProjectBudgetParams defines parameters for PutProjectBudget.
 type PutProjectBudgetParams struct {
-	// IfMatch Quoted project etag from GET.
-	IfMatch string `json:"If-Match"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // PutCatalogPublicationParams defines parameters for PutCatalogPublication.
 type PutCatalogPublicationParams struct {
-	IfMatch string `json:"If-Match"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // PutProjectEndUserPolicyJSONBody defines body for PutProjectEndUserPolicy for application/json ContentType.
@@ -19971,8 +19866,8 @@ type PutProjectEndUserPolicyJSONBody struct {
 
 // PutProjectEndUserPolicyParams defines parameters for PutProjectEndUserPolicy.
 type PutProjectEndUserPolicyParams struct {
-	// IfMatch Quoted project etag from GET.
-	IfMatch string `json:"If-Match"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // PutProjectLimitTemplatesJSONBody defines body for PutProjectLimitTemplates for application/json ContentType.
@@ -19983,26 +19878,29 @@ type PutProjectLimitTemplatesJSONBody struct {
 
 // PutProjectLimitTemplatesParams defines parameters for PutProjectLimitTemplates.
 type PutProjectLimitTemplatesParams struct {
-	// IfMatch Quoted project etag from GET.
-	IfMatch string `json:"If-Match"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // ListProjectMembersParams defines parameters for ListProjectMembers.
 type ListProjectMembersParams struct {
-	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
-	Limit  *int32  `form:"limit,omitempty" json:"limit,omitempty"`
+	// Cursor Opaque cursor returned by the previous page.
+	Cursor *PageCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// Limit Page size, from 1 to 200. Defaults to 50.
+	Limit *PageLimit `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
 // DeleteProjectMemberParams defines parameters for DeleteProjectMember.
 type DeleteProjectMemberParams struct {
-	// IfMatch Current project ETag
-	IfMatch string `json:"If-Match"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // PutProjectMemberParams defines parameters for PutProjectMember.
 type PutProjectMemberParams struct {
-	// IfMatch Current project ETag
-	IfMatch string `json:"If-Match"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // PutProjectRouteGroupsJSONBody defines body for PutProjectRouteGroups for application/json ContentType.
@@ -20013,40 +19911,50 @@ type PutProjectRouteGroupsJSONBody struct {
 
 // PutProjectRouteGroupsParams defines parameters for PutProjectRouteGroups.
 type PutProjectRouteGroupsParams struct {
-	// IfMatch Quoted project etag from GET.
-	IfMatch string `json:"If-Match"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // ListPromptsParams defines parameters for ListPrompts.
 type ListPromptsParams struct {
 	// Cursor Opaque cursor returned by the previous page.
-	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Cursor *PageCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// Limit Page size, from 1 to 200. Defaults to 50.
-	Limit *int32 `form:"limit,omitempty" json:"limit,omitempty"`
+	Limit *PageLimit `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
 // CreatePromptParams defines parameters for CreatePrompt.
 type CreatePromptParams struct {
-	IdempotencyKey string `json:"Idempotency-Key"`
+	// IdempotencyKey Unique mutation key
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
 }
 
 // RetirePromptParams defines parameters for RetirePrompt.
 type RetirePromptParams struct {
-	IdempotencyKey string `json:"Idempotency-Key"`
-	IfMatch        string `json:"If-Match"`
+	// IdempotencyKey Unique mutation key
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
+
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // UpdatePromptParams defines parameters for UpdatePrompt.
 type UpdatePromptParams struct {
-	IdempotencyKey string `json:"Idempotency-Key"`
-	IfMatch        string `json:"If-Match"`
+	// IdempotencyKey Unique mutation key
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
+
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // SetPromptLabelParams defines parameters for SetPromptLabel.
 type SetPromptLabelParams struct {
-	IdempotencyKey string `json:"Idempotency-Key"`
-	IfMatch        string `json:"If-Match"`
+	// IdempotencyKey Unique mutation key
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
+
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // SetPromptLabelParamsLabel defines parameters for SetPromptLabel.
@@ -20054,8 +19962,11 @@ type SetPromptLabelParamsLabel string
 
 // PublishPromptParams defines parameters for PublishPrompt.
 type PublishPromptParams struct {
-	IdempotencyKey string `json:"Idempotency-Key"`
-	IfMatch        string `json:"If-Match"`
+	// IdempotencyKey Unique mutation key
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
+
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // ProviderHealthParams defines parameters for ProviderHealth.
@@ -20071,10 +19982,10 @@ type ListProviderModelInventoryParams struct {
 	Surface *Surface `form:"surface,omitempty" json:"surface,omitempty"`
 
 	// Cursor Opaque cursor returned by the previous page.
-	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Cursor *PageCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// Limit Page size, from 1 to 200. Defaults to 50.
-	Limit *int32 `form:"limit,omitempty" json:"limit,omitempty"`
+	Limit *PageLimit `form:"limit,omitempty" json:"limit,omitempty"`
 
 	// Enabled Optional enabled-state filter.
 	Enabled *bool `form:"enabled,omitempty" json:"enabled,omitempty"`
@@ -20083,150 +19994,169 @@ type ListProviderModelInventoryParams struct {
 // ListProviderResourcesParams defines parameters for ListProviderResources.
 type ListProviderResourcesParams struct {
 	// Cursor Opaque cursor returned by the previous page.
-	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Cursor *PageCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// Limit Page size, from 1 to 200. Defaults to 50.
-	Limit      *int32                           `form:"limit,omitempty" json:"limit,omitempty"`
-	Kind       *ListProviderResourcesParamsKind `form:"kind,omitempty" json:"kind,omitempty"`
-	ApiKeyId   *openapi_types.UUID              `form:"api_key_id,omitempty" json:"api_key_id,omitempty"`
-	ProviderId *openapi_types.UUID              `form:"provider_id,omitempty" json:"provider_id,omitempty"`
-	Route      *string                          `form:"route,omitempty" json:"route,omitempty"`
-	State      *string                          `form:"state,omitempty" json:"state,omitempty"`
+	Limit      *PageLimit            `form:"limit,omitempty" json:"limit,omitempty"`
+	Kind       *ProviderResourceKind `form:"kind,omitempty" json:"kind,omitempty"`
+	ApiKeyId   *ApiKeyIdQuery        `form:"api_key_id,omitempty" json:"api_key_id,omitempty"`
+	ProviderId *ProviderIdQuery      `form:"provider_id,omitempty" json:"provider_id,omitempty"`
+	Route      *RouteQuery           `form:"route,omitempty" json:"route,omitempty"`
+	State      *StateQuery           `form:"state,omitempty" json:"state,omitempty"`
 }
-
-// ListProviderResourcesParamsKind defines parameters for ListProviderResources.
-type ListProviderResourcesParamsKind string
 
 // ListProvidersParams defines parameters for ListProviders.
 type ListProvidersParams struct {
-	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
-	Limit  *int32  `form:"limit,omitempty" json:"limit,omitempty"`
-	Search *string `form:"search,omitempty" json:"search,omitempty"`
+	// Cursor Opaque cursor returned by the previous page.
+	Cursor *PageCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// Limit Page size, from 1 to 200. Defaults to 50.
+	Limit  *PageLimit `form:"limit,omitempty" json:"limit,omitempty"`
+	Search *string    `form:"search,omitempty" json:"search,omitempty"`
 }
 
 // CreateProviderParams defines parameters for CreateProvider.
 type CreateProviderParams struct {
-	// IdempotencyKey Unique provider-draft creation key
-	IdempotencyKey string `json:"Idempotency-Key"`
+	// IdempotencyKey Unique mutation key
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
 }
 
 // DeleteProviderParams defines parameters for DeleteProvider.
 type DeleteProviderParams struct {
-	IfMatch        string `json:"If-Match"`
-	IdempotencyKey string `json:"Idempotency-Key"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
+
+	// IdempotencyKey Unique mutation key
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
 }
 
 // UpdateProviderParams defines parameters for UpdateProvider.
 type UpdateProviderParams struct {
-	IfMatch string `json:"If-Match"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // ActivateProviderParams defines parameters for ActivateProvider.
 type ActivateProviderParams struct {
-	// IfMatch Current provider ETag
-	IfMatch string `json:"If-Match"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 
-	// IdempotencyKey Unique activation key
-	IdempotencyKey string `json:"Idempotency-Key"`
+	// IdempotencyKey Unique mutation key
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
 }
 
 // ImportAntigravityCredentialsParams defines parameters for ImportAntigravityCredentials.
 type ImportAntigravityCredentialsParams struct {
-	// IfMatch Current provider draft ETag
-	IfMatch string `json:"If-Match"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // DeleteProviderBillingImportParams defines parameters for DeleteProviderBillingImport.
 type DeleteProviderBillingImportParams struct {
-	IfMatch string `json:"If-Match"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // PutProviderBillingImportParams defines parameters for PutProviderBillingImport.
 type PutProviderBillingImportParams struct {
-	IfMatch        string `json:"If-Match"`
-	IdempotencyKey string `json:"Idempotency-Key"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
+
+	// IdempotencyKey Unique mutation key
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
 }
 
 // RunProviderBillingImportParams defines parameters for RunProviderBillingImport.
 type RunProviderBillingImportParams struct {
-	IdempotencyKey string `json:"Idempotency-Key"`
+	// IdempotencyKey Unique mutation key
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
 }
 
 // AcceptProviderCatalogSuggestionsParams defines parameters for AcceptProviderCatalogSuggestions.
 type AcceptProviderCatalogSuggestionsParams struct {
-	// IfMatch Current provider ETag
-	IfMatch string `json:"If-Match"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 
-	// IdempotencyKey Unique acceptance key
-	IdempotencyKey string `json:"Idempotency-Key"`
+	// IdempotencyKey Unique mutation key
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
 }
 
 // ImportClaudeCredentialsParams defines parameters for ImportClaudeCredentials.
 type ImportClaudeCredentialsParams struct {
-	// IfMatch Current provider draft ETag
-	IfMatch string `json:"If-Match"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // ImportCodexCredentialsParams defines parameters for ImportCodexCredentials.
 type ImportCodexCredentialsParams struct {
-	// IfMatch Current provider draft ETag
-	IfMatch string `json:"If-Match"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // DeleteCredentialSlotParams defines parameters for DeleteCredentialSlot.
 type DeleteCredentialSlotParams struct {
-	// IfMatch Observed individual credential-slot or collection ETag
-	IfMatch string `json:"If-Match"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 
-	// IdempotencyKey Unique write key
-	IdempotencyKey string `json:"Idempotency-Key"`
+	// IdempotencyKey Unique mutation key
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
 }
 
 // PutCredentialSlotParams defines parameters for PutCredentialSlot.
 type PutCredentialSlotParams struct {
-	// IfMatch Observed individual credential-slot or collection ETag
-	IfMatch string `json:"If-Match"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 
-	// IdempotencyKey Unique write key
-	IdempotencyKey string `json:"Idempotency-Key"`
+	// IdempotencyKey Unique mutation key
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
 }
 
 // ListProviderCredentialsParams defines parameters for ListProviderCredentials.
 type ListProviderCredentialsParams struct {
 	// Cursor Opaque cursor returned by the previous page.
-	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Cursor *PageCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// Limit Page size, from 1 to 200. Defaults to 50.
-	Limit *int32 `form:"limit,omitempty" json:"limit,omitempty"`
+	Limit *PageLimit `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
 // RotateProviderCredentialParams defines parameters for RotateProviderCredential.
 type RotateProviderCredentialParams struct {
-	IfMatch        string `json:"If-Match"`
-	IdempotencyKey string `json:"Idempotency-Key"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
+
+	// IdempotencyKey Unique mutation key
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
 }
 
 // RevokeProviderCredentialParams defines parameters for RevokeProviderCredential.
 type RevokeProviderCredentialParams struct {
-	IfMatch        string `json:"If-Match"`
-	IdempotencyKey string `json:"Idempotency-Key"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
+
+	// IdempotencyKey Unique mutation key
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
 }
 
 // DisableProviderParams defines parameters for DisableProvider.
 type DisableProviderParams struct {
-	IfMatch        string `json:"If-Match"`
-	IdempotencyKey string `json:"Idempotency-Key"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
+
+	// IdempotencyKey Unique mutation key
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
 }
 
 // DiscoverProviderModelsParams defines parameters for DiscoverProviderModels.
 type DiscoverProviderModelsParams struct {
-	IfMatch string `json:"If-Match"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // StartGrantEnrollmentParams defines parameters for StartGrantEnrollment.
 type StartGrantEnrollmentParams struct {
-	// IfMatch Current provider draft ETag
-	IfMatch string `json:"If-Match"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // ListProviderInvoicedCostsParams defines parameters for ListProviderInvoicedCosts.
@@ -20238,63 +20168,73 @@ type ListProviderInvoicedCostsParams struct {
 // ListProviderModelsParams defines parameters for ListProviderModels.
 type ListProviderModelsParams struct {
 	// Cursor Opaque cursor returned by the previous page.
-	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Cursor *PageCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// Limit Page size, from 1 to 200. Defaults to 50.
-	Limit *int32 `form:"limit,omitempty" json:"limit,omitempty"`
+	Limit *PageLimit `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
 // SetProviderModelParams defines parameters for SetProviderModel.
 type SetProviderModelParams struct {
-	IfMatch string `json:"If-Match"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // CertifyProviderModelParams defines parameters for CertifyProviderModel.
 type CertifyProviderModelParams struct {
-	// IfMatch Current provider ETag
-	IfMatch string `json:"If-Match"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // ListProviderNetworkCredentialsParams defines parameters for ListProviderNetworkCredentials.
 type ListProviderNetworkCredentialsParams struct {
 	// Cursor Opaque cursor returned by the previous page.
-	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Cursor *PageCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// Limit Page size, from 1 to 200. Defaults to 50.
-	Limit *int32 `form:"limit,omitempty" json:"limit,omitempty"`
+	Limit *PageLimit `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
 // CreateProviderNetworkCredentialParams defines parameters for CreateProviderNetworkCredential.
 type CreateProviderNetworkCredentialParams struct {
-	IfMatch        string `json:"If-Match"`
-	IdempotencyKey string `json:"Idempotency-Key"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
+
+	// IdempotencyKey Unique mutation key
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
 }
 
 // RevokeProviderNetworkCredentialParams defines parameters for RevokeProviderNetworkCredential.
 type RevokeProviderNetworkCredentialParams struct {
-	IfMatch        string `json:"If-Match"`
-	IdempotencyKey string `json:"Idempotency-Key"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
+
+	// IdempotencyKey Unique mutation key
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
 }
 
 // ProbeProviderParams defines parameters for ProbeProvider.
 type ProbeProviderParams struct {
-	// IfMatch Exact provider draft ETag being probed
-	IfMatch string `json:"If-Match"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // RestoreProviderAsDraftParams defines parameters for RestoreProviderAsDraft.
 type RestoreProviderAsDraftParams struct {
-	IfMatch        string `json:"If-Match"`
-	IdempotencyKey string `json:"Idempotency-Key"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
+
+	// IdempotencyKey Unique mutation key
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
 }
 
 // ListProviderRevisionsParams defines parameters for ListProviderRevisions.
 type ListProviderRevisionsParams struct {
 	// Cursor Opaque cursor returned by the previous page.
-	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Cursor *PageCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// Limit Page size, from 1 to 200. Defaults to 50.
-	Limit *int32 `form:"limit,omitempty" json:"limit,omitempty"`
+	Limit *PageLimit `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
 // DiffProviderRevisionsParams defines parameters for DiffProviderRevisions.
@@ -20306,251 +20246,257 @@ type DiffProviderRevisionsParams struct {
 // ListProviderRevisionModelsParams defines parameters for ListProviderRevisionModels.
 type ListProviderRevisionModelsParams struct {
 	// Cursor Opaque cursor returned by the previous page.
-	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Cursor *PageCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// Limit Page size, from 1 to 200. Defaults to 50.
-	Limit *int32 `form:"limit,omitempty" json:"limit,omitempty"`
+	Limit *PageLimit `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
 // RestoreProviderRevisionParams defines parameters for RestoreProviderRevision.
 type RestoreProviderRevisionParams struct {
-	// IfMatch Current provider draft ETag
-	IfMatch        string `json:"If-Match"`
-	IdempotencyKey string `json:"Idempotency-Key"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
+
+	// IdempotencyKey Unique mutation key
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
 }
 
 // ListRateCardsParams defines parameters for ListRateCards.
 type ListRateCardsParams struct {
 	// Cursor Opaque cursor returned by the previous page.
-	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Cursor *PageCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// Limit Page size, from 1 to 200. Defaults to 50.
-	Limit *int32 `form:"limit,omitempty" json:"limit,omitempty"`
+	Limit *PageLimit `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
 // CreateRateCardParams defines parameters for CreateRateCard.
 type CreateRateCardParams struct {
-	// IdempotencyKey Unique creation key
-	IdempotencyKey string `json:"Idempotency-Key"`
+	// IdempotencyKey Unique mutation key
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
 }
 
 // ListRateCardRevisionsParams defines parameters for ListRateCardRevisions.
 type ListRateCardRevisionsParams struct {
 	// Cursor Opaque cursor returned by the previous page.
-	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Cursor *PageCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// Limit Page size, from 1 to 200. Defaults to 50.
-	Limit *int32 `form:"limit,omitempty" json:"limit,omitempty"`
+	Limit *PageLimit `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
 // CreateRateCardRevisionParams defines parameters for CreateRateCardRevision.
 type CreateRateCardRevisionParams struct {
-	// IdempotencyKey Unique creation key
-	IdempotencyKey string `json:"Idempotency-Key"`
+	// IdempotencyKey Unique mutation key
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
 }
 
 // ListRequestMetadataGatewayEpochsParams defines parameters for ListRequestMetadataGatewayEpochs.
 type ListRequestMetadataGatewayEpochsParams struct {
-	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
-	Limit  *int32  `form:"limit,omitempty" json:"limit,omitempty"`
+	// Cursor Opaque cursor returned by the previous page.
+	Cursor *PageCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 
-	// State Filter by open, gracefully_closed, unresolved, or acknowledged.
-	State *string `form:"state,omitempty" json:"state,omitempty"`
+	// Limit Page size, from 1 to 200. Defaults to 50.
+	Limit *PageLimit  `form:"limit,omitempty" json:"limit,omitempty"`
+	State *StateQuery `form:"state,omitempty" json:"state,omitempty"`
 }
 
 // ListRequestsParams defines parameters for ListRequests.
 type ListRequestsParams struct {
 	// Cursor Opaque cursor returned by the previous page.
-	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Cursor *PageCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// Limit Page size, from 1 to 200. Defaults to 50.
-	Limit         *int32              `form:"limit,omitempty" json:"limit,omitempty"`
-	Route         *string             `form:"route,omitempty" json:"route,omitempty"`
-	ProviderId    *openapi_types.UUID `form:"provider_id,omitempty" json:"provider_id,omitempty"`
-	Model         *string             `form:"model,omitempty" json:"model,omitempty"`
-	ApiKeyId      *openapi_types.UUID `form:"api_key_id,omitempty" json:"api_key_id,omitempty"`
-	Operation     *string             `form:"operation,omitempty" json:"operation,omitempty"`
-	StatusCode    *int32              `form:"status_code,omitempty" json:"status_code,omitempty"`
-	ErrorClass    *string             `form:"error_class,omitempty" json:"error_class,omitempty"`
-	StartedAfter  *time.Time          `form:"started_after,omitempty" json:"started_after,omitempty"`
-	StartedBefore *time.Time          `form:"started_before,omitempty" json:"started_before,omitempty"`
-
-	// AttributionKey Only usage carrying this attribution key. Requires attribution_value outside breakdowns.
-	AttributionKey *string `form:"attribution_key,omitempty" json:"attribution_key,omitempty"`
-
-	// AttributionValue Only usage whose attribution_key carries this value. Requires attribution_key.
-	AttributionValue *string `form:"attribution_value,omitempty" json:"attribution_value,omitempty"`
-
-	// ProjectId Restrict to requests or usage owned by one project; the caller must already have access to it.
-	ProjectId *openapi_types.UUID `form:"project_id,omitempty" json:"project_id,omitempty"`
-
-	// SessionId Restrict to records carrying attribution key 'session' with this value; conflicts with explicit attribution_key/attribution_value filters.
-	SessionId *string `form:"session_id,omitempty" json:"session_id,omitempty"`
+	Limit            *PageLimit             `form:"limit,omitempty" json:"limit,omitempty"`
+	Route            *RouteQuery            `form:"route,omitempty" json:"route,omitempty"`
+	ProviderId       *ProviderIdQuery       `form:"provider_id,omitempty" json:"provider_id,omitempty"`
+	Model            *ModelQuery            `form:"model,omitempty" json:"model,omitempty"`
+	ApiKeyId         *ApiKeyIdQuery         `form:"api_key_id,omitempty" json:"api_key_id,omitempty"`
+	Operation        *OperationQuery        `form:"operation,omitempty" json:"operation,omitempty"`
+	StatusCode       *int32                 `form:"status_code,omitempty" json:"status_code,omitempty"`
+	ErrorClass       *string                `form:"error_class,omitempty" json:"error_class,omitempty"`
+	StartedAfter     *time.Time             `form:"started_after,omitempty" json:"started_after,omitempty"`
+	StartedBefore    *time.Time             `form:"started_before,omitempty" json:"started_before,omitempty"`
+	AttributionKey   *AttributionKeyQuery   `form:"attribution_key,omitempty" json:"attribution_key,omitempty"`
+	AttributionValue *AttributionValueQuery `form:"attribution_value,omitempty" json:"attribution_value,omitempty"`
+	ProjectId        *ProjectIdQuery        `form:"project_id,omitempty" json:"project_id,omitempty"`
+	SessionId        *SessionIdQuery        `form:"session_id,omitempty" json:"session_id,omitempty"`
 }
 
 // ExportRequestsCsvParams defines parameters for ExportRequestsCsv.
 type ExportRequestsCsvParams struct {
-	Route         *string             `form:"route,omitempty" json:"route,omitempty"`
-	ProviderId    *openapi_types.UUID `form:"provider_id,omitempty" json:"provider_id,omitempty"`
-	Model         *string             `form:"model,omitempty" json:"model,omitempty"`
-	ApiKeyId      *openapi_types.UUID `form:"api_key_id,omitempty" json:"api_key_id,omitempty"`
-	Operation     *string             `form:"operation,omitempty" json:"operation,omitempty"`
-	StatusCode    *int32              `form:"status_code,omitempty" json:"status_code,omitempty"`
-	ErrorClass    *string             `form:"error_class,omitempty" json:"error_class,omitempty"`
-	StartedAfter  *time.Time          `form:"started_after,omitempty" json:"started_after,omitempty"`
-	StartedBefore *time.Time          `form:"started_before,omitempty" json:"started_before,omitempty"`
-
-	// AttributionKey Only usage carrying this attribution key. Requires attribution_value outside breakdowns.
-	AttributionKey *string `form:"attribution_key,omitempty" json:"attribution_key,omitempty"`
-
-	// AttributionValue Only usage whose attribution_key carries this value. Requires attribution_key.
-	AttributionValue *string `form:"attribution_value,omitempty" json:"attribution_value,omitempty"`
-
-	// ProjectId Restrict to requests or usage owned by one project; the caller must already have access to it.
-	ProjectId *openapi_types.UUID `form:"project_id,omitempty" json:"project_id,omitempty"`
-
-	// SessionId Restrict to records carrying attribution key 'session' with this value; conflicts with explicit attribution_key/attribution_value filters.
-	SessionId *string `form:"session_id,omitempty" json:"session_id,omitempty"`
+	Route            *RouteQuery            `form:"route,omitempty" json:"route,omitempty"`
+	ProviderId       *ProviderIdQuery       `form:"provider_id,omitempty" json:"provider_id,omitempty"`
+	Model            *ModelQuery            `form:"model,omitempty" json:"model,omitempty"`
+	ApiKeyId         *ApiKeyIdQuery         `form:"api_key_id,omitempty" json:"api_key_id,omitempty"`
+	Operation        *OperationQuery        `form:"operation,omitempty" json:"operation,omitempty"`
+	StatusCode       *int32                 `form:"status_code,omitempty" json:"status_code,omitempty"`
+	ErrorClass       *string                `form:"error_class,omitempty" json:"error_class,omitempty"`
+	StartedAfter     *time.Time             `form:"started_after,omitempty" json:"started_after,omitempty"`
+	StartedBefore    *time.Time             `form:"started_before,omitempty" json:"started_before,omitempty"`
+	AttributionKey   *AttributionKeyQuery   `form:"attribution_key,omitempty" json:"attribution_key,omitempty"`
+	AttributionValue *AttributionValueQuery `form:"attribution_value,omitempty" json:"attribution_value,omitempty"`
+	ProjectId        *ProjectIdQuery        `form:"project_id,omitempty" json:"project_id,omitempty"`
+	SessionId        *SessionIdQuery        `form:"session_id,omitempty" json:"session_id,omitempty"`
 }
 
 // ListRetrievalBindingsParams defines parameters for ListRetrievalBindings.
 type ListRetrievalBindingsParams struct {
 	// Cursor Opaque cursor returned by the previous page.
-	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Cursor *PageCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// Limit Page size, from 1 to 200. Defaults to 50.
-	Limit *int32 `form:"limit,omitempty" json:"limit,omitempty"`
+	Limit *PageLimit `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
 // CreateRetrievalBindingParams defines parameters for CreateRetrievalBinding.
 type CreateRetrievalBindingParams struct {
-	IdempotencyKey string `json:"Idempotency-Key"`
+	// IdempotencyKey Unique mutation key
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
 }
 
 // DeleteRetrievalBindingParams defines parameters for DeleteRetrievalBinding.
 type DeleteRetrievalBindingParams struct {
-	IdempotencyKey string `json:"Idempotency-Key"`
-	IfMatch        string `json:"If-Match"`
+	// IdempotencyKey Unique mutation key
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
+
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // UpdateRetrievalBindingParams defines parameters for UpdateRetrievalBinding.
 type UpdateRetrievalBindingParams struct {
-	IdempotencyKey string `json:"Idempotency-Key"`
-	IfMatch        string `json:"If-Match"`
+	// IdempotencyKey Unique mutation key
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
+
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // ListRouteDraftsParams defines parameters for ListRouteDrafts.
 type ListRouteDraftsParams struct {
 	// Cursor Opaque cursor returned by the previous page.
-	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Cursor *PageCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// Limit Page size, from 1 to 200. Defaults to 50.
-	Limit *int32 `form:"limit,omitempty" json:"limit,omitempty"`
+	Limit *PageLimit `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
 // CreateRouteDraftParams defines parameters for CreateRouteDraft.
 type CreateRouteDraftParams struct {
-	// IdempotencyKey Unique route-draft creation key
-	IdempotencyKey string `json:"Idempotency-Key"`
+	// IdempotencyKey Unique mutation key
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
 }
 
 // DeleteRouteDraftParams defines parameters for DeleteRouteDraft.
 type DeleteRouteDraftParams struct {
-	IfMatch string `json:"If-Match"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // ReplaceRouteDraftParams defines parameters for ReplaceRouteDraft.
 type ReplaceRouteDraftParams struct {
-	IfMatch string `json:"If-Match"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // ActivateRouteDraftParams defines parameters for ActivateRouteDraft.
 type ActivateRouteDraftParams struct {
-	// IfMatch Validated route-draft ETag
-	IfMatch string `json:"If-Match"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 
-	// IdempotencyKey Unique activation key
-	IdempotencyKey string `json:"Idempotency-Key"`
+	// IdempotencyKey Unique mutation key
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
 }
 
 // ValidateRouteDraftParams defines parameters for ValidateRouteDraft.
 type ValidateRouteDraftParams struct {
-	// IfMatch Current route-draft ETag
-	IfMatch string `json:"If-Match"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // ListRouteTemplatesParams defines parameters for ListRouteTemplates.
 type ListRouteTemplatesParams struct {
 	// Cursor Opaque cursor returned by the previous page.
-	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Cursor *PageCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// Limit Page size, from 1 to 200. Defaults to 50.
-	Limit *int32 `form:"limit,omitempty" json:"limit,omitempty"`
+	Limit *PageLimit `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
 // CreateRouteTemplateParams defines parameters for CreateRouteTemplate.
 type CreateRouteTemplateParams struct {
-	// IdempotencyKey Unique route-template creation key
-	IdempotencyKey string `json:"Idempotency-Key"`
+	// IdempotencyKey Unique mutation key
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
 }
 
 // DeleteRouteTemplateParams defines parameters for DeleteRouteTemplate.
 type DeleteRouteTemplateParams struct {
-	IfMatch string `json:"If-Match"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // ReplaceRouteTemplateParams defines parameters for ReplaceRouteTemplate.
 type ReplaceRouteTemplateParams struct {
-	IfMatch string `json:"If-Match"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // ApplyRouteTemplateParams defines parameters for ApplyRouteTemplate.
 type ApplyRouteTemplateParams struct {
-	// IdempotencyKey Unique template application key
-	IdempotencyKey string `json:"Idempotency-Key"`
+	// IdempotencyKey Unique mutation key
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
 
-	// IfMatch ETag of the reviewed template
-	IfMatch *string `json:"If-Match,omitempty"`
+	// IfMatch Observed resource ETag
+	IfMatch *OptionalIfMatch `json:"If-Match,omitempty"`
 }
 
 // ListRoutesParams defines parameters for ListRoutes.
 type ListRoutesParams struct {
 	// Cursor Opaque cursor returned by the previous page.
-	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Cursor *PageCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// Limit Page size, from 1 to 200. Defaults to 50.
-	Limit *int32 `form:"limit,omitempty" json:"limit,omitempty"`
+	Limit *PageLimit `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
 // CreateRouteParams defines parameters for CreateRoute.
 type CreateRouteParams struct {
-	IdempotencyKey string `json:"Idempotency-Key"`
+	// IdempotencyKey Unique mutation key
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
 }
 
 // UpdateRouteParams defines parameters for UpdateRoute.
 type UpdateRouteParams struct {
-	IfMatch        string `json:"If-Match"`
-	IdempotencyKey string `json:"Idempotency-Key"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
+
+	// IdempotencyKey Unique mutation key
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
 }
 
 // PutRouteCatalogExposureParams defines parameters for PutRouteCatalogExposure.
 type PutRouteCatalogExposureParams struct {
-	IfMatch string `json:"If-Match"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // RetireRouteParams defines parameters for RetireRoute.
 type RetireRouteParams struct {
-	IfMatch        string `json:"If-Match"`
-	IdempotencyKey string `json:"Idempotency-Key"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
+
+	// IdempotencyKey Unique mutation key
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
 }
 
 // ListRouteRevisionsParams defines parameters for ListRouteRevisions.
 type ListRouteRevisionsParams struct {
 	// Cursor Opaque cursor returned by the previous page.
-	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Cursor *PageCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// Limit Page size, from 1 to 200. Defaults to 50.
-	Limit *int32 `form:"limit,omitempty" json:"limit,omitempty"`
+	Limit *PageLimit `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
 // DiffRouteRevisionsParams defines parameters for DiffRouteRevisions.
@@ -20561,34 +20507,35 @@ type DiffRouteRevisionsParams struct {
 
 // RestoreRouteRevisionParams defines parameters for RestoreRouteRevision.
 type RestoreRouteRevisionParams struct {
-	IdempotencyKey string `json:"Idempotency-Key"`
+	// IdempotencyKey Unique mutation key
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
 }
 
 // DeleteRoutingPolicyParams defines parameters for DeleteRoutingPolicy.
 type DeleteRoutingPolicyParams struct {
-	// IfMatch Current policy ETag
-	IfMatch string `json:"If-Match"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 
-	// IdempotencyKey Unique write key
-	IdempotencyKey string `json:"Idempotency-Key"`
+	// IdempotencyKey Unique mutation key
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
 }
 
 // PutRoutingPolicyParams defines parameters for PutRoutingPolicy.
 type PutRoutingPolicyParams struct {
-	// IfMatch Current policy ETag
-	IfMatch string `json:"If-Match"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 
-	// IdempotencyKey Unique write key
-	IdempotencyKey string `json:"Idempotency-Key"`
+	// IdempotencyKey Unique mutation key
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
 }
 
 // ListRuntimeGenerationsParams defines parameters for ListRuntimeGenerations.
 type ListRuntimeGenerationsParams struct {
 	// Cursor Opaque cursor returned by the previous page.
-	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Cursor *PageCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// Limit Page size, from 1 to 200. Defaults to 50.
-	Limit *int32 `form:"limit,omitempty" json:"limit,omitempty"`
+	Limit *PageLimit `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
 // ReceiveSamlResponseFormdataBody defines body for ReceiveSamlResponse for application/x-www-form-urlencoded ContentType.
@@ -20610,8 +20557,11 @@ type PutSamlConfigurationParams struct {
 
 // ListScimGroupsParams defines parameters for ListScimGroups.
 type ListScimGroupsParams struct {
-	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
-	Limit  *int32  `form:"limit,omitempty" json:"limit,omitempty"`
+	// Cursor Opaque cursor returned by the previous page.
+	Cursor *PageCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// Limit Page size, from 1 to 200. Defaults to 50.
+	Limit *PageLimit `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
 // UpdateScimGroupMappingJSONBody defines body for UpdateScimGroupMapping for application/json ContentType.
@@ -20621,17 +20571,17 @@ type UpdateScimGroupMappingJSONBody struct {
 
 // UpdateScimGroupMappingParams defines parameters for UpdateScimGroupMapping.
 type UpdateScimGroupMappingParams struct {
-	// IfMatch Current budget group ETag
-	IfMatch string `json:"If-Match"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // ListSessionsParams defines parameters for ListSessions.
 type ListSessionsParams struct {
-	// Cursor Opaque cursor returned by the previous page
-	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+	// Cursor Opaque cursor returned by the previous page.
+	Cursor *PageCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 
-	// Limit Page size from 1 to 200; defaults to 50
-	Limit *int32 `form:"limit,omitempty" json:"limit,omitempty"`
+	// Limit Page size, from 1 to 200. Defaults to 50.
+	Limit *PageLimit `form:"limit,omitempty" json:"limit,omitempty"`
 
 	// UserId Owner-only user filter; defaults to the current user
 	UserId *openapi_types.UUID `form:"user_id,omitempty" json:"user_id,omitempty"`
@@ -20639,8 +20589,8 @@ type ListSessionsParams struct {
 
 // UpdateSettingParams defines parameters for UpdateSetting.
 type UpdateSettingParams struct {
-	// IfMatch Quoted setting ETag
-	IfMatch string `json:"If-Match"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // SetupParams defines parameters for Setup.
@@ -20652,88 +20602,97 @@ type SetupParams struct {
 // ListSinksParams defines parameters for ListSinks.
 type ListSinksParams struct {
 	// Cursor Opaque cursor returned by the previous page.
-	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Cursor *PageCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// Limit Page size, from 1 to 200. Defaults to 50.
-	Limit *int32 `form:"limit,omitempty" json:"limit,omitempty"`
+	Limit *PageLimit `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
 // CreateSinkParams defines parameters for CreateSink.
 type CreateSinkParams struct {
-	IdempotencyKey string `json:"Idempotency-Key"`
+	// IdempotencyKey Unique mutation key
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
 }
 
 // DeleteSinkParams defines parameters for DeleteSink.
 type DeleteSinkParams struct {
-	IdempotencyKey string `json:"Idempotency-Key"`
-	IfMatch        string `json:"If-Match"`
+	// IdempotencyKey Unique mutation key
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
+
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // UpdateSinkParams defines parameters for UpdateSink.
 type UpdateSinkParams struct {
-	IdempotencyKey string `json:"Idempotency-Key"`
-	IfMatch        string `json:"If-Match"`
+	// IdempotencyKey Unique mutation key
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
+
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // ListToolsetsParams defines parameters for ListToolsets.
 type ListToolsetsParams struct {
 	// Cursor Opaque cursor returned by the previous page.
-	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Cursor *PageCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// Limit Page size, from 1 to 200. Defaults to 50.
-	Limit *int32 `form:"limit,omitempty" json:"limit,omitempty"`
+	Limit *PageLimit `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
 // CreateToolsetParams defines parameters for CreateToolset.
 type CreateToolsetParams struct {
-	IdempotencyKey string `json:"Idempotency-Key"`
+	// IdempotencyKey Unique mutation key
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
 }
 
 // RetireToolsetParams defines parameters for RetireToolset.
 type RetireToolsetParams struct {
-	IdempotencyKey string `json:"Idempotency-Key"`
-	IfMatch        string `json:"If-Match"`
+	// IdempotencyKey Unique mutation key
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
+
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // UpdateToolsetParams defines parameters for UpdateToolset.
 type UpdateToolsetParams struct {
-	IdempotencyKey string `json:"Idempotency-Key"`
-	IfMatch        string `json:"If-Match"`
+	// IdempotencyKey Unique mutation key
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
+
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // PublishToolsetParams defines parameters for PublishToolset.
 type PublishToolsetParams struct {
-	IdempotencyKey string `json:"Idempotency-Key"`
-	IfMatch        string `json:"If-Match"`
+	// IdempotencyKey Unique mutation key
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
+
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // UsageBreakdownParams defines parameters for UsageBreakdown.
 type UsageBreakdownParams struct {
-	Start      time.Time           `form:"start" json:"start"`
-	End        time.Time           `form:"end" json:"end"`
-	Route      *string             `form:"route,omitempty" json:"route,omitempty"`
-	ProviderId *openapi_types.UUID `form:"provider_id,omitempty" json:"provider_id,omitempty"`
-	Model      *string             `form:"model,omitempty" json:"model,omitempty"`
-	ApiKeyId   *openapi_types.UUID `form:"api_key_id,omitempty" json:"api_key_id,omitempty"`
-	Operation  *string             `form:"operation,omitempty" json:"operation,omitempty"`
+	Start      RequiredStartQuery `form:"start" json:"start"`
+	End        RequiredEndQuery   `form:"end" json:"end"`
+	Route      *RouteQuery        `form:"route,omitempty" json:"route,omitempty"`
+	ProviderId *ProviderIdQuery   `form:"provider_id,omitempty" json:"provider_id,omitempty"`
+	Model      *ModelQuery        `form:"model,omitempty" json:"model,omitempty"`
+	ApiKeyId   *ApiKeyIdQuery     `form:"api_key_id,omitempty" json:"api_key_id,omitempty"`
+	Operation  *OperationQuery    `form:"operation,omitempty" json:"operation,omitempty"`
 
 	// Dimension Break down by route, provider, model, model_family, estimate_provenance, api_key, end_user, operation, or attribution (requires attribution_key). model_family and estimate_provenance group by the tokenizer family of each attempt's model and the method behind its input estimate. An attempt that was never estimated, such as a stored-response call, a realtime session or a job poll, still has its model's family and appears as none under estimate_provenance. A request counts once, under its first attempt, while token totals follow each attempt. end_user groups by a project-scoped HMAC digest; unidentified requests appear as unidentified.
 	Dimension *UsageBreakdownParamsDimension `form:"dimension,omitempty" json:"dimension,omitempty"`
 
-	// Limit Maximum number of breakdown rows
-	Limit *int32 `form:"limit,omitempty" json:"limit,omitempty"`
-
-	// AttributionKey Only usage carrying this attribution key. Requires attribution_value outside breakdowns.
-	AttributionKey *string `form:"attribution_key,omitempty" json:"attribution_key,omitempty"`
-
-	// AttributionValue Only usage whose attribution_key carries this value. Requires attribution_key.
-	AttributionValue *string `form:"attribution_value,omitempty" json:"attribution_value,omitempty"`
-
-	// ProjectId Restrict to requests or usage owned by one project; the caller must already have access to it.
-	ProjectId *openapi_types.UUID `form:"project_id,omitempty" json:"project_id,omitempty"`
-
-	// SessionId Restrict to records carrying attribution key 'session' with this value; conflicts with explicit attribution_key/attribution_value filters.
-	SessionId *string `form:"session_id,omitempty" json:"session_id,omitempty"`
+	// Limit Page size, from 1 to 200. Defaults to 50.
+	Limit            *PageLimit             `form:"limit,omitempty" json:"limit,omitempty"`
+	AttributionKey   *AttributionKeyQuery   `form:"attribution_key,omitempty" json:"attribution_key,omitempty"`
+	AttributionValue *AttributionValueQuery `form:"attribution_value,omitempty" json:"attribution_value,omitempty"`
+	ProjectId        *ProjectIdQuery        `form:"project_id,omitempty" json:"project_id,omitempty"`
+	SessionId        *SessionIdQuery        `form:"session_id,omitempty" json:"session_id,omitempty"`
 }
 
 // UsageBreakdownParamsDimension defines parameters for UsageBreakdown.
@@ -20741,74 +20700,52 @@ type UsageBreakdownParamsDimension string
 
 // UsageComparisonParams defines parameters for UsageComparison.
 type UsageComparisonParams struct {
-	Start      time.Time           `form:"start" json:"start"`
-	End        time.Time           `form:"end" json:"end"`
-	Route      *string             `form:"route,omitempty" json:"route,omitempty"`
-	ProviderId *openapi_types.UUID `form:"provider_id,omitempty" json:"provider_id,omitempty"`
-	Model      *string             `form:"model,omitempty" json:"model,omitempty"`
-	ApiKeyId   *openapi_types.UUID `form:"api_key_id,omitempty" json:"api_key_id,omitempty"`
-	Operation  *string             `form:"operation,omitempty" json:"operation,omitempty"`
+	Start      RequiredStartQuery `form:"start" json:"start"`
+	End        RequiredEndQuery   `form:"end" json:"end"`
+	Route      *RouteQuery        `form:"route,omitempty" json:"route,omitempty"`
+	ProviderId *ProviderIdQuery   `form:"provider_id,omitempty" json:"provider_id,omitempty"`
+	Model      *ModelQuery        `form:"model,omitempty" json:"model,omitempty"`
+	ApiKeyId   *ApiKeyIdQuery     `form:"api_key_id,omitempty" json:"api_key_id,omitempty"`
+	Operation  *OperationQuery    `form:"operation,omitempty" json:"operation,omitempty"`
 
 	// ProjectId Restrict to requests or usage owned by one project; the caller must already have access to it.
-	ProjectId openapi_types.UUID `form:"project_id" json:"project_id"`
-
-	// SessionId Restrict to records carrying attribution key 'session' with this value; conflicts with explicit attribution_key/attribution_value filters.
-	SessionId *string `form:"session_id,omitempty" json:"session_id,omitempty"`
-
-	// AttributionKey Restrict to records carrying this attribution key.
-	AttributionKey *string `form:"attribution_key,omitempty" json:"attribution_key,omitempty"`
-
-	// AttributionValue Restrict to records whose attribution key carries this exact value; requires attribution_key.
-	AttributionValue *string `form:"attribution_value,omitempty" json:"attribution_value,omitempty"`
+	ProjectId        openapi_types.UUID     `form:"project_id" json:"project_id"`
+	SessionId        *SessionIdQuery        `form:"session_id,omitempty" json:"session_id,omitempty"`
+	AttributionKey   *AttributionKeyQuery   `form:"attribution_key,omitempty" json:"attribution_key,omitempty"`
+	AttributionValue *AttributionValueQuery `form:"attribution_value,omitempty" json:"attribution_value,omitempty"`
 }
 
 // UsageCompletenessParams defines parameters for UsageCompleteness.
 type UsageCompletenessParams struct {
-	Start      time.Time           `form:"start" json:"start"`
-	End        time.Time           `form:"end" json:"end"`
-	Route      *string             `form:"route,omitempty" json:"route,omitempty"`
-	ProviderId *openapi_types.UUID `form:"provider_id,omitempty" json:"provider_id,omitempty"`
-	Model      *string             `form:"model,omitempty" json:"model,omitempty"`
-	ApiKeyId   *openapi_types.UUID `form:"api_key_id,omitempty" json:"api_key_id,omitempty"`
-	Operation  *string             `form:"operation,omitempty" json:"operation,omitempty"`
-
-	// ProjectId Restrict to requests or usage owned by one project; the caller must already have access to it.
-	ProjectId *openapi_types.UUID `form:"project_id,omitempty" json:"project_id,omitempty"`
-
-	// SessionId Restrict to records carrying attribution key 'session' with this value; conflicts with explicit attribution_key/attribution_value filters.
-	SessionId *string `form:"session_id,omitempty" json:"session_id,omitempty"`
-
-	// AttributionKey Restrict to records carrying this attribution key.
-	AttributionKey *string `form:"attribution_key,omitempty" json:"attribution_key,omitempty"`
-
-	// AttributionValue Restrict to records whose attribution key carries this exact value; requires attribution_key.
-	AttributionValue *string `form:"attribution_value,omitempty" json:"attribution_value,omitempty"`
+	Start            RequiredStartQuery     `form:"start" json:"start"`
+	End              RequiredEndQuery       `form:"end" json:"end"`
+	Route            *RouteQuery            `form:"route,omitempty" json:"route,omitempty"`
+	ProviderId       *ProviderIdQuery       `form:"provider_id,omitempty" json:"provider_id,omitempty"`
+	Model            *ModelQuery            `form:"model,omitempty" json:"model,omitempty"`
+	ApiKeyId         *ApiKeyIdQuery         `form:"api_key_id,omitempty" json:"api_key_id,omitempty"`
+	Operation        *OperationQuery        `form:"operation,omitempty" json:"operation,omitempty"`
+	ProjectId        *ProjectIdQuery        `form:"project_id,omitempty" json:"project_id,omitempty"`
+	SessionId        *SessionIdQuery        `form:"session_id,omitempty" json:"session_id,omitempty"`
+	AttributionKey   *AttributionKeyQuery   `form:"attribution_key,omitempty" json:"attribution_key,omitempty"`
+	AttributionValue *AttributionValueQuery `form:"attribution_value,omitempty" json:"attribution_value,omitempty"`
 }
 
 // ExportUsageCsvParams defines parameters for ExportUsageCsv.
 type ExportUsageCsvParams struct {
-	Start      time.Time           `form:"start" json:"start"`
-	End        time.Time           `form:"end" json:"end"`
-	Route      *string             `form:"route,omitempty" json:"route,omitempty"`
-	ProviderId *openapi_types.UUID `form:"provider_id,omitempty" json:"provider_id,omitempty"`
-	Model      *string             `form:"model,omitempty" json:"model,omitempty"`
-	ApiKeyId   *openapi_types.UUID `form:"api_key_id,omitempty" json:"api_key_id,omitempty"`
-	Operation  *string             `form:"operation,omitempty" json:"operation,omitempty"`
+	Start      RequiredStartQuery `form:"start" json:"start"`
+	End        RequiredEndQuery   `form:"end" json:"end"`
+	Route      *RouteQuery        `form:"route,omitempty" json:"route,omitempty"`
+	ProviderId *ProviderIdQuery   `form:"provider_id,omitempty" json:"provider_id,omitempty"`
+	Model      *ModelQuery        `form:"model,omitempty" json:"model,omitempty"`
+	ApiKeyId   *ApiKeyIdQuery     `form:"api_key_id,omitempty" json:"api_key_id,omitempty"`
+	Operation  *OperationQuery    `form:"operation,omitempty" json:"operation,omitempty"`
 
 	// Dimension Break down by route, provider, model, model_family, estimate_provenance, api_key, end_user, operation, or attribution (requires attribution_key). model_family and estimate_provenance group by the tokenizer family of each attempt's model and the method behind its input estimate. An attempt that was never estimated, such as a stored-response call, a realtime session or a job poll, still has its model's family and appears as none under estimate_provenance. A request counts once, under its first attempt, while token totals follow each attempt. end_user groups by a project-scoped HMAC digest; unidentified requests appear as unidentified.
-	Dimension *ExportUsageCsvParamsDimension `form:"dimension,omitempty" json:"dimension,omitempty"`
-
-	// ProjectId Restrict to requests or usage owned by one project; the caller must already have access to it.
-	ProjectId *openapi_types.UUID `form:"project_id,omitempty" json:"project_id,omitempty"`
-
-	// SessionId Restrict to records carrying attribution key 'session' with this value; conflicts with explicit attribution_key/attribution_value filters.
-	SessionId *string `form:"session_id,omitempty" json:"session_id,omitempty"`
-
-	// AttributionKey Restrict to records carrying this attribution key.
-	AttributionKey *string `form:"attribution_key,omitempty" json:"attribution_key,omitempty"`
-
-	// AttributionValue Restrict to records whose attribution key carries this exact value; requires attribution_key.
-	AttributionValue *string `form:"attribution_value,omitempty" json:"attribution_value,omitempty"`
+	Dimension        *ExportUsageCsvParamsDimension `form:"dimension,omitempty" json:"dimension,omitempty"`
+	ProjectId        *ProjectIdQuery                `form:"project_id,omitempty" json:"project_id,omitempty"`
+	SessionId        *SessionIdQuery                `form:"session_id,omitempty" json:"session_id,omitempty"`
+	AttributionKey   *AttributionKeyQuery           `form:"attribution_key,omitempty" json:"attribution_key,omitempty"`
+	AttributionValue *AttributionValueQuery         `form:"attribution_value,omitempty" json:"attribution_value,omitempty"`
 }
 
 // ExportUsageCsvParamsDimension defines parameters for ExportUsageCsv.
@@ -20816,225 +20753,188 @@ type ExportUsageCsvParamsDimension string
 
 // GetUsageReconciliationParams defines parameters for GetUsageReconciliation.
 type GetUsageReconciliationParams struct {
-	Start      openapi_types.Date  `form:"start" json:"start"`
-	End        openapi_types.Date  `form:"end" json:"end"`
-	ProviderId *openapi_types.UUID `form:"provider_id,omitempty" json:"provider_id,omitempty"`
+	Start      openapi_types.Date `form:"start" json:"start"`
+	End        openapi_types.Date `form:"end" json:"end"`
+	ProviderId *ProviderIdQuery   `form:"provider_id,omitempty" json:"provider_id,omitempty"`
 }
 
 // UsageSelectorSavingsParams defines parameters for UsageSelectorSavings.
 type UsageSelectorSavingsParams struct {
-	Start time.Time `form:"start" json:"start"`
-	End   time.Time `form:"end" json:"end"`
-	Route *string   `form:"route,omitempty" json:"route,omitempty"`
-
-	// ProjectId Restrict to records owned by one project; the caller must already have access to it.
-	ProjectId *openapi_types.UUID `form:"project_id,omitempty" json:"project_id,omitempty"`
-
-	// SessionId Restrict to records carrying attribution key 'session' with this value; conflicts with explicit attribution_key/attribution_value filters.
-	SessionId *string `form:"session_id,omitempty" json:"session_id,omitempty"`
-
-	// AttributionKey Restrict to records carrying this attribution key.
-	AttributionKey *string `form:"attribution_key,omitempty" json:"attribution_key,omitempty"`
-
-	// AttributionValue Restrict to records whose attribution key carries this exact value; requires attribution_key.
-	AttributionValue *string `form:"attribution_value,omitempty" json:"attribution_value,omitempty"`
+	Start            RequiredStartQuery     `form:"start" json:"start"`
+	End              RequiredEndQuery       `form:"end" json:"end"`
+	Route            *RouteQuery            `form:"route,omitempty" json:"route,omitempty"`
+	ProjectId        *ProjectIdQuery        `form:"project_id,omitempty" json:"project_id,omitempty"`
+	SessionId        *SessionIdQuery        `form:"session_id,omitempty" json:"session_id,omitempty"`
+	AttributionKey   *AttributionKeyQuery   `form:"attribution_key,omitempty" json:"attribution_key,omitempty"`
+	AttributionValue *AttributionValueQuery `form:"attribution_value,omitempty" json:"attribution_value,omitempty"`
 }
 
 // UsageShadowExperimentsParams defines parameters for UsageShadowExperiments.
 type UsageShadowExperimentsParams struct {
-	Start time.Time `form:"start" json:"start"`
-	End   time.Time `form:"end" json:"end"`
-	Route *string   `form:"route,omitempty" json:"route,omitempty"`
-
-	// ProjectId Restrict to records owned by one project; the caller must already have access to it.
-	ProjectId *openapi_types.UUID `form:"project_id,omitempty" json:"project_id,omitempty"`
-
-	// SessionId Restrict to records carrying attribution key 'session' with this value; conflicts with explicit attribution_key/attribution_value filters.
-	SessionId *string `form:"session_id,omitempty" json:"session_id,omitempty"`
-
-	// AttributionKey Restrict to records carrying this attribution key.
-	AttributionKey *string `form:"attribution_key,omitempty" json:"attribution_key,omitempty"`
-
-	// AttributionValue Restrict to records whose attribution key carries this exact value; requires attribution_key.
-	AttributionValue *string `form:"attribution_value,omitempty" json:"attribution_value,omitempty"`
+	Start            RequiredStartQuery     `form:"start" json:"start"`
+	End              RequiredEndQuery       `form:"end" json:"end"`
+	Route            *RouteQuery            `form:"route,omitempty" json:"route,omitempty"`
+	ProjectId        *ProjectIdQuery        `form:"project_id,omitempty" json:"project_id,omitempty"`
+	SessionId        *SessionIdQuery        `form:"session_id,omitempty" json:"session_id,omitempty"`
+	AttributionKey   *AttributionKeyQuery   `form:"attribution_key,omitempty" json:"attribution_key,omitempty"`
+	AttributionValue *AttributionValueQuery `form:"attribution_value,omitempty" json:"attribution_value,omitempty"`
 }
 
 // UsageSummaryParams defines parameters for UsageSummary.
 type UsageSummaryParams struct {
-	Start      time.Time           `form:"start" json:"start"`
-	End        time.Time           `form:"end" json:"end"`
-	Route      *string             `form:"route,omitempty" json:"route,omitempty"`
-	ProviderId *openapi_types.UUID `form:"provider_id,omitempty" json:"provider_id,omitempty"`
-	Model      *string             `form:"model,omitempty" json:"model,omitempty"`
-	ApiKeyId   *openapi_types.UUID `form:"api_key_id,omitempty" json:"api_key_id,omitempty"`
-	Operation  *string             `form:"operation,omitempty" json:"operation,omitempty"`
-
-	// AttributionKey Only usage carrying this attribution key. Requires attribution_value outside breakdowns.
-	AttributionKey *string `form:"attribution_key,omitempty" json:"attribution_key,omitempty"`
-
-	// AttributionValue Only usage whose attribution_key carries this value. Requires attribution_key.
-	AttributionValue *string `form:"attribution_value,omitempty" json:"attribution_value,omitempty"`
-
-	// ProjectId Restrict to requests or usage owned by one project; the caller must already have access to it.
-	ProjectId *openapi_types.UUID `form:"project_id,omitempty" json:"project_id,omitempty"`
-
-	// SessionId Restrict to records carrying attribution key 'session' with this value; conflicts with explicit attribution_key/attribution_value filters.
-	SessionId *string `form:"session_id,omitempty" json:"session_id,omitempty"`
+	Start            RequiredStartQuery     `form:"start" json:"start"`
+	End              RequiredEndQuery       `form:"end" json:"end"`
+	Route            *RouteQuery            `form:"route,omitempty" json:"route,omitempty"`
+	ProviderId       *ProviderIdQuery       `form:"provider_id,omitempty" json:"provider_id,omitempty"`
+	Model            *ModelQuery            `form:"model,omitempty" json:"model,omitempty"`
+	ApiKeyId         *ApiKeyIdQuery         `form:"api_key_id,omitempty" json:"api_key_id,omitempty"`
+	Operation        *OperationQuery        `form:"operation,omitempty" json:"operation,omitempty"`
+	AttributionKey   *AttributionKeyQuery   `form:"attribution_key,omitempty" json:"attribution_key,omitempty"`
+	AttributionValue *AttributionValueQuery `form:"attribution_value,omitempty" json:"attribution_value,omitempty"`
+	ProjectId        *ProjectIdQuery        `form:"project_id,omitempty" json:"project_id,omitempty"`
+	SessionId        *SessionIdQuery        `form:"session_id,omitempty" json:"session_id,omitempty"`
 }
 
 // UsageTimeSeriesParams defines parameters for UsageTimeSeries.
 type UsageTimeSeriesParams struct {
-	Start      time.Time           `form:"start" json:"start"`
-	End        time.Time           `form:"end" json:"end"`
-	Route      *string             `form:"route,omitempty" json:"route,omitempty"`
-	ProviderId *openapi_types.UUID `form:"provider_id,omitempty" json:"provider_id,omitempty"`
-	Model      *string             `form:"model,omitempty" json:"model,omitempty"`
-	ApiKeyId   *openapi_types.UUID `form:"api_key_id,omitempty" json:"api_key_id,omitempty"`
-	Operation  *string             `form:"operation,omitempty" json:"operation,omitempty"`
+	Start      RequiredStartQuery `form:"start" json:"start"`
+	End        RequiredEndQuery   `form:"end" json:"end"`
+	Route      *RouteQuery        `form:"route,omitempty" json:"route,omitempty"`
+	ProviderId *ProviderIdQuery   `form:"provider_id,omitempty" json:"provider_id,omitempty"`
+	Model      *ModelQuery        `form:"model,omitempty" json:"model,omitempty"`
+	ApiKeyId   *ApiKeyIdQuery     `form:"api_key_id,omitempty" json:"api_key_id,omitempty"`
+	Operation  *OperationQuery    `form:"operation,omitempty" json:"operation,omitempty"`
 
 	// Granularity Bucket size: hour or day
-	Granularity *string `form:"granularity,omitempty" json:"granularity,omitempty"`
-
-	// AttributionKey Only usage carrying this attribution key. Requires attribution_value outside breakdowns.
-	AttributionKey *string `form:"attribution_key,omitempty" json:"attribution_key,omitempty"`
-
-	// AttributionValue Only usage whose attribution_key carries this value. Requires attribution_key.
-	AttributionValue *string `form:"attribution_value,omitempty" json:"attribution_value,omitempty"`
-
-	// ProjectId Restrict to requests or usage owned by one project; the caller must already have access to it.
-	ProjectId *openapi_types.UUID `form:"project_id,omitempty" json:"project_id,omitempty"`
-
-	// SessionId Restrict to records carrying attribution key 'session' with this value; conflicts with explicit attribution_key/attribution_value filters.
-	SessionId *string `form:"session_id,omitempty" json:"session_id,omitempty"`
+	Granularity      *string                `form:"granularity,omitempty" json:"granularity,omitempty"`
+	AttributionKey   *AttributionKeyQuery   `form:"attribution_key,omitempty" json:"attribution_key,omitempty"`
+	AttributionValue *AttributionValueQuery `form:"attribution_value,omitempty" json:"attribution_value,omitempty"`
+	ProjectId        *ProjectIdQuery        `form:"project_id,omitempty" json:"project_id,omitempty"`
+	SessionId        *SessionIdQuery        `form:"session_id,omitempty" json:"session_id,omitempty"`
 }
 
 // UsageUnpricedBreakdownParams defines parameters for UsageUnpricedBreakdown.
 type UsageUnpricedBreakdownParams struct {
-	Start      time.Time           `form:"start" json:"start"`
-	End        time.Time           `form:"end" json:"end"`
-	Route      *string             `form:"route,omitempty" json:"route,omitempty"`
-	ProviderId *openapi_types.UUID `form:"provider_id,omitempty" json:"provider_id,omitempty"`
-	Model      *string             `form:"model,omitempty" json:"model,omitempty"`
-	ApiKeyId   *openapi_types.UUID `form:"api_key_id,omitempty" json:"api_key_id,omitempty"`
-	Operation  *string             `form:"operation,omitempty" json:"operation,omitempty"`
+	Start      RequiredStartQuery `form:"start" json:"start"`
+	End        RequiredEndQuery   `form:"end" json:"end"`
+	Route      *RouteQuery        `form:"route,omitempty" json:"route,omitempty"`
+	ProviderId *ProviderIdQuery   `form:"provider_id,omitempty" json:"provider_id,omitempty"`
+	Model      *ModelQuery        `form:"model,omitempty" json:"model,omitempty"`
+	ApiKeyId   *ApiKeyIdQuery     `form:"api_key_id,omitempty" json:"api_key_id,omitempty"`
+	Operation  *OperationQuery    `form:"operation,omitempty" json:"operation,omitempty"`
 
-	// Limit Maximum number of groups (defaults to 50)
-	Limit *int32 `form:"limit,omitempty" json:"limit,omitempty"`
-
-	// AttributionKey Only usage carrying this attribution key. Requires attribution_value outside breakdowns.
-	AttributionKey *string `form:"attribution_key,omitempty" json:"attribution_key,omitempty"`
-
-	// AttributionValue Only usage whose attribution_key carries this value. Requires attribution_key.
-	AttributionValue *string `form:"attribution_value,omitempty" json:"attribution_value,omitempty"`
-
-	// ProjectId Restrict to requests or usage owned by one project; the caller must already have access to it.
-	ProjectId *openapi_types.UUID `form:"project_id,omitempty" json:"project_id,omitempty"`
-
-	// SessionId Restrict to records carrying attribution key 'session' with this value; conflicts with explicit attribution_key/attribution_value filters.
-	SessionId *string `form:"session_id,omitempty" json:"session_id,omitempty"`
+	// Limit Page size, from 1 to 200. Defaults to 50.
+	Limit            *PageLimit             `form:"limit,omitempty" json:"limit,omitempty"`
+	AttributionKey   *AttributionKeyQuery   `form:"attribution_key,omitempty" json:"attribution_key,omitempty"`
+	AttributionValue *AttributionValueQuery `form:"attribution_value,omitempty" json:"attribution_value,omitempty"`
+	ProjectId        *ProjectIdQuery        `form:"project_id,omitempty" json:"project_id,omitempty"`
+	SessionId        *SessionIdQuery        `form:"session_id,omitempty" json:"session_id,omitempty"`
 }
 
 // ListUsersParams defines parameters for ListUsers.
 type ListUsersParams struct {
 	// Cursor Opaque cursor returned by the previous page.
-	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Cursor *PageCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 
 	// Limit Page size, from 1 to 200. Defaults to 50.
-	Limit *int32 `form:"limit,omitempty" json:"limit,omitempty"`
+	Limit *PageLimit `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
 // UpdateUserRoleParams defines parameters for UpdateUserRole.
 type UpdateUserRoleParams struct {
-	// IfMatch Current user ETag
-	IfMatch string `json:"If-Match"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // GetWorkloadIssuersParams defines parameters for GetWorkloadIssuers.
 type GetWorkloadIssuersParams struct {
-	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
-	Limit  *int32  `form:"limit,omitempty" json:"limit,omitempty"`
+	// Cursor Opaque cursor returned by the previous page.
+	Cursor *PageCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// Limit Page size, from 1 to 200. Defaults to 50.
+	Limit *PageLimit `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
 // PostWorkloadIssuersParams defines parameters for PostWorkloadIssuers.
 type PostWorkloadIssuersParams struct {
 	// IdempotencyKey Unique mutation key
-	IdempotencyKey string `json:"Idempotency-Key"`
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
 }
 
 // PutWorkloadIssuerParams defines parameters for PutWorkloadIssuer.
 type PutWorkloadIssuerParams struct {
-	// IfMatch Current budget group ETag
-	IfMatch string `json:"If-Match"`
+	// IfMatch Observed resource ETag
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // ScimGroupsListParams defines parameters for ScimGroupsList.
 type ScimGroupsListParams struct {
-	Filter             *string `form:"filter,omitempty" json:"filter,omitempty"`
-	StartIndex         *int    `form:"startIndex,omitempty" json:"startIndex,omitempty"`
-	Count              *int    `form:"count,omitempty" json:"count,omitempty"`
-	Attributes         *string `form:"attributes,omitempty" json:"attributes,omitempty"`
-	ExcludedAttributes *string `form:"excludedAttributes,omitempty" json:"excludedAttributes,omitempty"`
-	SortBy             *string `form:"sortBy,omitempty" json:"sortBy,omitempty"`
-	SortOrder          *string `form:"sortOrder,omitempty" json:"sortOrder,omitempty"`
+	Filter             *string                  `form:"filter,omitempty" json:"filter,omitempty"`
+	StartIndex         *int                     `form:"startIndex,omitempty" json:"startIndex,omitempty"`
+	Count              *int                     `form:"count,omitempty" json:"count,omitempty"`
+	Attributes         *AttributesQuery         `form:"attributes,omitempty" json:"attributes,omitempty"`
+	ExcludedAttributes *ExcludedAttributesQuery `form:"excludedAttributes,omitempty" json:"excludedAttributes,omitempty"`
+	SortBy             *string                  `form:"sortBy,omitempty" json:"sortBy,omitempty"`
+	SortOrder          *string                  `form:"sortOrder,omitempty" json:"sortOrder,omitempty"`
 }
 
 // ScimGroupsDeleteParams defines parameters for ScimGroupsDelete.
 type ScimGroupsDeleteParams struct {
-	// IfMatch Optional strong or weak resource ETag; stale versions fail atomically.
-	IfMatch *string `json:"If-Match,omitempty"`
+	// IfMatch Observed resource ETag
+	IfMatch *OptionalIfMatch `json:"If-Match,omitempty"`
 }
 
 // ScimGroupsGetParams defines parameters for ScimGroupsGet.
 type ScimGroupsGetParams struct {
-	Attributes         *string `form:"attributes,omitempty" json:"attributes,omitempty"`
-	ExcludedAttributes *string `form:"excludedAttributes,omitempty" json:"excludedAttributes,omitempty"`
+	Attributes         *AttributesQuery         `form:"attributes,omitempty" json:"attributes,omitempty"`
+	ExcludedAttributes *ExcludedAttributesQuery `form:"excludedAttributes,omitempty" json:"excludedAttributes,omitempty"`
 }
 
 // ScimGroupsPatchParams defines parameters for ScimGroupsPatch.
 type ScimGroupsPatchParams struct {
-	// IfMatch Optional strong or weak resource ETag; stale versions fail atomically.
-	IfMatch *string `json:"If-Match,omitempty"`
+	// IfMatch Observed resource ETag
+	IfMatch *OptionalIfMatch `json:"If-Match,omitempty"`
 }
 
 // ScimGroupsReplaceParams defines parameters for ScimGroupsReplace.
 type ScimGroupsReplaceParams struct {
-	// IfMatch Optional strong or weak resource ETag; stale versions fail atomically.
-	IfMatch *string `json:"If-Match,omitempty"`
+	// IfMatch Observed resource ETag
+	IfMatch *OptionalIfMatch `json:"If-Match,omitempty"`
 }
 
 // ScimUsersListParams defines parameters for ScimUsersList.
 type ScimUsersListParams struct {
-	Filter             *string `form:"filter,omitempty" json:"filter,omitempty"`
-	StartIndex         *int    `form:"startIndex,omitempty" json:"startIndex,omitempty"`
-	Count              *int    `form:"count,omitempty" json:"count,omitempty"`
-	Attributes         *string `form:"attributes,omitempty" json:"attributes,omitempty"`
-	ExcludedAttributes *string `form:"excludedAttributes,omitempty" json:"excludedAttributes,omitempty"`
-	SortBy             *string `form:"sortBy,omitempty" json:"sortBy,omitempty"`
-	SortOrder          *string `form:"sortOrder,omitempty" json:"sortOrder,omitempty"`
+	Filter             *string                  `form:"filter,omitempty" json:"filter,omitempty"`
+	StartIndex         *int                     `form:"startIndex,omitempty" json:"startIndex,omitempty"`
+	Count              *int                     `form:"count,omitempty" json:"count,omitempty"`
+	Attributes         *AttributesQuery         `form:"attributes,omitempty" json:"attributes,omitempty"`
+	ExcludedAttributes *ExcludedAttributesQuery `form:"excludedAttributes,omitempty" json:"excludedAttributes,omitempty"`
+	SortBy             *string                  `form:"sortBy,omitempty" json:"sortBy,omitempty"`
+	SortOrder          *string                  `form:"sortOrder,omitempty" json:"sortOrder,omitempty"`
 }
 
 // ScimUsersDeleteParams defines parameters for ScimUsersDelete.
 type ScimUsersDeleteParams struct {
-	// IfMatch Optional strong or weak resource ETag; stale versions fail atomically.
-	IfMatch *string `json:"If-Match,omitempty"`
+	// IfMatch Observed resource ETag
+	IfMatch *OptionalIfMatch `json:"If-Match,omitempty"`
 }
 
 // ScimUsersGetParams defines parameters for ScimUsersGet.
 type ScimUsersGetParams struct {
-	Attributes         *string `form:"attributes,omitempty" json:"attributes,omitempty"`
-	ExcludedAttributes *string `form:"excludedAttributes,omitempty" json:"excludedAttributes,omitempty"`
+	Attributes         *AttributesQuery         `form:"attributes,omitempty" json:"attributes,omitempty"`
+	ExcludedAttributes *ExcludedAttributesQuery `form:"excludedAttributes,omitempty" json:"excludedAttributes,omitempty"`
 }
 
 // ScimUsersPatchParams defines parameters for ScimUsersPatch.
 type ScimUsersPatchParams struct {
-	// IfMatch Optional strong or weak resource ETag; stale versions fail atomically.
-	IfMatch *string `json:"If-Match,omitempty"`
+	// IfMatch Observed resource ETag
+	IfMatch *OptionalIfMatch `json:"If-Match,omitempty"`
 }
 
 // ScimUsersReplaceParams defines parameters for ScimUsersReplace.
 type ScimUsersReplaceParams struct {
-	// IfMatch Optional strong or weak resource ETag; stale versions fail atomically.
-	IfMatch *string `json:"If-Match,omitempty"`
+	// IfMatch Observed resource ETag
+	IfMatch *OptionalIfMatch `json:"If-Match,omitempty"`
 }
 
 // BudgetThresholdWebhookParams defines parameters for BudgetThresholdWebhook.

@@ -15,14 +15,7 @@
             "description": "Projects the caller can reach, with the caller's role in each"
           },
           "401": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "No authenticated principal"
+            "$ref": "./shared.json#/components/responses/Unauthorized"
           }
         },
         "security": [
@@ -47,23 +40,10 @@
         "operationId": "list_projects",
         "parameters": [
           {
-            "in": "query",
-            "name": "cursor",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/PageCursor"
           },
           {
-            "in": "query",
-            "name": "limit",
-            "required": false,
-            "schema": {
-              "format": "int32",
-              "maximum": 200,
-              "minimum": 1,
-              "type": "integer"
-            }
+            "$ref": "./shared.json#/components/parameters/PageLimit"
           }
         ],
         "responses": {
@@ -78,24 +58,10 @@
             "description": "Projects"
           },
           "400": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Malformed query parameters, or an invalid cursor or page size"
+            "$ref": "./shared.json#/components/responses/BadRequest"
           },
           "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Caller is not a session-authenticated owner"
+            "$ref": "./shared.json#/components/responses/Forbidden"
           }
         },
         "security": [
@@ -120,13 +86,7 @@
         "operationId": "create_project",
         "parameters": [
           {
-            "description": "Unique mutation key",
-            "in": "header",
-            "name": "Idempotency-Key",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/IdempotencyKey"
           }
         ],
         "requestBody": {
@@ -151,52 +111,21 @@
             "description": "Project created; the creator is its first manager",
             "headers": {
               "Location": {
-                "description": "Path of the created resource",
-                "schema": {
-                  "type": "string"
-                }
+                "$ref": "./shared.json#/components/headers/Location"
               }
             }
           },
           "400": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Idempotency-Key is missing or invalid"
+            "$ref": "./shared.json#/components/responses/BadRequest"
           },
           "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Caller is not a session-authenticated owner"
+            "$ref": "./shared.json#/components/responses/Forbidden"
           },
           "409": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Project name is already taken, or an idempotency conflict"
+            "$ref": "./shared.json#/components/responses/Conflict"
           },
           "422": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Validation failed"
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
           }
         },
         "security": [
@@ -224,13 +153,7 @@
         "operationId": "get_project",
         "parameters": [
           {
-            "in": "path",
-            "name": "project_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/ProjectIdPath"
           }
         ],
         "responses": {
@@ -245,24 +168,10 @@
             "description": "Project"
           },
           "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Caller is not a session-authenticated owner"
+            "$ref": "./shared.json#/components/responses/Forbidden"
           },
           "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Project not found"
+            "$ref": "./shared.json#/components/responses/NotFound"
           }
         },
         "security": [
@@ -287,22 +196,10 @@
         "operationId": "update_project",
         "parameters": [
           {
-            "in": "path",
-            "name": "project_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/ProjectIdPath"
           },
           {
-            "description": "Current project ETag",
-            "in": "header",
-            "name": "If-Match",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/IfMatch"
           }
         ],
         "requestBody": {
@@ -327,64 +224,22 @@
             "description": "Project renamed"
           },
           "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Caller is not a session-authenticated owner"
+            "$ref": "./shared.json#/components/responses/Forbidden"
           },
           "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Project not found"
+            "$ref": "./shared.json#/components/responses/NotFound"
           },
           "409": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Project name is already taken"
+            "$ref": "./shared.json#/components/responses/Conflict"
           },
           "412": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "ETag mismatch"
+            "$ref": "./shared.json#/components/responses/PreconditionFailed"
           },
           "422": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Validation failed"
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
           },
           "428": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "If-Match header is required"
+            "$ref": "./shared.json#/components/responses/PreconditionRequired"
           }
         },
         "security": [
@@ -429,29 +284,13 @@
         ],
         "parameters": [
           {
-            "in": "path",
-            "name": "project_id",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
+            "$ref": "./shared.json#/components/parameters/ProjectIdPath"
           },
           {
-            "in": "header",
-            "name": "If-Match",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/IfMatch"
           },
           {
-            "in": "header",
-            "name": "Idempotency-Key",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/IdempotencyKey"
           }
         ],
         "responses": {
@@ -459,34 +298,13 @@
             "description": "Project deleted"
           },
           "409": {
-            "description": "Project retains resources or history",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/Conflict"
           },
           "412": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "ETag mismatch"
+            "$ref": "./shared.json#/components/responses/PreconditionFailed"
           },
           "428": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "If-Match header is required"
+            "$ref": "./shared.json#/components/responses/PreconditionRequired"
           }
         }
       }
@@ -496,32 +314,13 @@
         "operationId": "list_project_members",
         "parameters": [
           {
-            "in": "path",
-            "name": "project_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/ProjectIdPath"
           },
           {
-            "in": "query",
-            "name": "cursor",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/PageCursor"
           },
           {
-            "in": "query",
-            "name": "limit",
-            "required": false,
-            "schema": {
-              "format": "int32",
-              "maximum": 200,
-              "minimum": 1,
-              "type": "integer"
-            }
+            "$ref": "./shared.json#/components/parameters/PageLimit"
           }
         ],
         "responses": {
@@ -536,34 +335,13 @@
             "description": "Project members"
           },
           "400": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Malformed query parameters, or an invalid cursor or page size"
+            "$ref": "./shared.json#/components/responses/BadRequest"
           },
           "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Caller is not a session-authenticated owner"
+            "$ref": "./shared.json#/components/responses/Forbidden"
           },
           "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Project not found"
+            "$ref": "./shared.json#/components/responses/NotFound"
           }
         },
         "security": [
@@ -590,31 +368,13 @@
         "operationId": "delete_project_member",
         "parameters": [
           {
-            "in": "path",
-            "name": "project_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/ProjectIdPath"
           },
           {
-            "in": "path",
-            "name": "user_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/UserIdPath"
           },
           {
-            "description": "Current project ETag",
-            "in": "header",
-            "name": "If-Match",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/IfMatch"
           }
         ],
         "responses": {
@@ -622,54 +382,19 @@
             "description": "Membership removed"
           },
           "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Caller is not a session-authenticated owner"
+            "$ref": "./shared.json#/components/responses/Forbidden"
           },
           "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Project, user, or membership not found"
+            "$ref": "./shared.json#/components/responses/NotFound"
           },
           "409": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Removal would drop the last project manager or last usable owner"
+            "$ref": "./shared.json#/components/responses/Conflict"
           },
           "412": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "ETag mismatch"
+            "$ref": "./shared.json#/components/responses/PreconditionFailed"
           },
           "428": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "If-Match header is required"
+            "$ref": "./shared.json#/components/responses/PreconditionRequired"
           }
         },
         "security": [
@@ -695,31 +420,13 @@
         "operationId": "put_project_member",
         "parameters": [
           {
-            "in": "path",
-            "name": "project_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/ProjectIdPath"
           },
           {
-            "in": "path",
-            "name": "user_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/UserIdPath"
           },
           {
-            "description": "Current project ETag",
-            "in": "header",
-            "name": "If-Match",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/IfMatch"
           }
         ],
         "requestBody": {
@@ -744,64 +451,22 @@
             "description": "Membership assigned or updated"
           },
           "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Caller is not a session-authenticated owner"
+            "$ref": "./shared.json#/components/responses/Forbidden"
           },
           "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Project or user not found"
+            "$ref": "./shared.json#/components/responses/NotFound"
           },
           "409": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Change would remove the last project manager or last usable owner"
+            "$ref": "./shared.json#/components/responses/Conflict"
           },
           "412": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "ETag mismatch"
+            "$ref": "./shared.json#/components/responses/PreconditionFailed"
           },
           "422": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Validation failed"
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
           },
           "428": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "If-Match header is required"
+            "$ref": "./shared.json#/components/responses/PreconditionRequired"
           }
         },
         "security": [
@@ -833,13 +498,7 @@
         "summary": "Read project-wide end-user enforcement",
         "parameters": [
           {
-            "in": "path",
-            "name": "project_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/ProjectIdPath"
           }
         ],
         "security": [
@@ -866,64 +525,22 @@
             }
           },
           "400": {
-            "description": "Invalid request",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/BadRequest"
           },
           "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/Unauthorized"
           },
           "403": {
-            "description": "Insufficient permissions",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/Forbidden"
           },
           "404": {
-            "description": "Project not found",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/NotFound"
           },
           "412": {
-            "description": "Project changed",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/PreconditionFailed"
           },
           "422": {
-            "description": "Invalid policy",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
           }
         }
       },
@@ -935,22 +552,10 @@
         "summary": "Replace project-wide end-user enforcement",
         "parameters": [
           {
-            "in": "path",
-            "name": "project_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/ProjectIdPath"
           },
           {
-            "name": "If-Match",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            },
-            "description": "Quoted project etag from GET."
+            "$ref": "./shared.json#/components/parameters/IfMatch"
           }
         ],
         "security": [
@@ -978,64 +583,22 @@
             }
           },
           "400": {
-            "description": "Invalid request",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/BadRequest"
           },
           "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/Unauthorized"
           },
           "403": {
-            "description": "Insufficient permissions",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/Forbidden"
           },
           "404": {
-            "description": "Project not found",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/NotFound"
           },
           "412": {
-            "description": "Project changed",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/PreconditionFailed"
           },
           "422": {
-            "description": "Invalid policy",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
           }
         },
         "requestBody": {
@@ -1075,13 +638,7 @@
         "summary": "Read project-wide attribution enforcement",
         "parameters": [
           {
-            "in": "path",
-            "name": "project_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/ProjectIdPath"
           }
         ],
         "security": [
@@ -1108,64 +665,22 @@
             }
           },
           "400": {
-            "description": "Invalid request",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/BadRequest"
           },
           "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/Unauthorized"
           },
           "403": {
-            "description": "Insufficient permissions",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/Forbidden"
           },
           "404": {
-            "description": "Project not found",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/NotFound"
           },
           "412": {
-            "description": "Project changed",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/PreconditionFailed"
           },
           "422": {
-            "description": "Invalid policy",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
           }
         }
       },
@@ -1177,22 +692,10 @@
         "summary": "Replace project-wide attribution enforcement",
         "parameters": [
           {
-            "in": "path",
-            "name": "project_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/ProjectIdPath"
           },
           {
-            "name": "If-Match",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            },
-            "description": "Quoted project etag from GET."
+            "$ref": "./shared.json#/components/parameters/IfMatch"
           }
         ],
         "security": [
@@ -1220,64 +723,22 @@
             }
           },
           "400": {
-            "description": "Invalid request",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/BadRequest"
           },
           "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/Unauthorized"
           },
           "403": {
-            "description": "Insufficient permissions",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/Forbidden"
           },
           "404": {
-            "description": "Project not found",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/NotFound"
           },
           "412": {
-            "description": "Project changed",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/PreconditionFailed"
           },
           "422": {
-            "description": "Invalid policy",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
           }
         },
         "requestBody": {
@@ -1317,13 +778,7 @@
         "summary": "Read project route groups",
         "parameters": [
           {
-            "in": "path",
-            "name": "project_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/ProjectIdPath"
           }
         ],
         "security": [
@@ -1350,64 +805,22 @@
             }
           },
           "400": {
-            "description": "Invalid request",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/BadRequest"
           },
           "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/Unauthorized"
           },
           "403": {
-            "description": "Insufficient permissions",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/Forbidden"
           },
           "404": {
-            "description": "Project not found",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/NotFound"
           },
           "412": {
-            "description": "Project changed",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/PreconditionFailed"
           },
           "422": {
-            "description": "Invalid policy",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
           }
         }
       },
@@ -1419,22 +832,10 @@
         "summary": "Replace project route groups",
         "parameters": [
           {
-            "in": "path",
-            "name": "project_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/ProjectIdPath"
           },
           {
-            "name": "If-Match",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            },
-            "description": "Quoted project etag from GET."
+            "$ref": "./shared.json#/components/parameters/IfMatch"
           }
         ],
         "security": [
@@ -1462,64 +863,22 @@
             }
           },
           "400": {
-            "description": "Invalid request",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/BadRequest"
           },
           "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/Unauthorized"
           },
           "403": {
-            "description": "Insufficient permissions",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/Forbidden"
           },
           "404": {
-            "description": "Project not found",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/NotFound"
           },
           "412": {
-            "description": "Project changed",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/PreconditionFailed"
           },
           "422": {
-            "description": "Invalid policy",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
           }
         },
         "requestBody": {
@@ -1552,13 +911,7 @@
         "summary": "Read project cost budget",
         "parameters": [
           {
-            "in": "path",
-            "name": "project_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/ProjectIdPath"
           }
         ],
         "security": [
@@ -1585,64 +938,22 @@
             }
           },
           "400": {
-            "description": "Invalid request",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/BadRequest"
           },
           "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/Unauthorized"
           },
           "403": {
-            "description": "Insufficient permissions",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/Forbidden"
           },
           "404": {
-            "description": "Project not found",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/NotFound"
           },
           "412": {
-            "description": "Project changed",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/PreconditionFailed"
           },
           "422": {
-            "description": "Invalid policy",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
           }
         },
         "description": "Aggregate caller, classifier, shadow and probe inference cost. Subscription allowances remain separate. Costs are exact decimals; unknown admission balances fail closed. Changes take effect at authority refresh. Clearing a policy never resets spend."
@@ -1655,22 +966,10 @@
         "summary": "Replace project cost budget",
         "parameters": [
           {
-            "in": "path",
-            "name": "project_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/ProjectIdPath"
           },
           {
-            "name": "If-Match",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            },
-            "description": "Quoted project etag from GET."
+            "$ref": "./shared.json#/components/parameters/IfMatch"
           }
         ],
         "security": [
@@ -1698,64 +997,22 @@
             }
           },
           "400": {
-            "description": "Invalid request",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/BadRequest"
           },
           "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/Unauthorized"
           },
           "403": {
-            "description": "Insufficient permissions",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/Forbidden"
           },
           "404": {
-            "description": "Project not found",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/NotFound"
           },
           "412": {
-            "description": "Project changed",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/PreconditionFailed"
           },
           "422": {
-            "description": "Invalid policy",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
           }
         },
         "requestBody": {
@@ -1821,64 +1078,22 @@
             }
           },
           "400": {
-            "description": "Invalid request",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/BadRequest"
           },
           "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/Unauthorized"
           },
           "403": {
-            "description": "Insufficient permissions",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/Forbidden"
           },
           "404": {
-            "description": "Project not found",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/NotFound"
           },
           "412": {
-            "description": "Project changed",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/PreconditionFailed"
           },
           "422": {
-            "description": "Invalid policy",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
           }
         },
         "description": "Aggregate caller, classifier, shadow and probe inference cost. Subscription allowances remain separate. Costs are exact decimals; unknown admission balances fail closed. Changes take effect at authority refresh. Clearing a policy never resets spend."
@@ -1891,13 +1106,7 @@
         "summary": "Replace installation cost budget",
         "parameters": [
           {
-            "name": "If-Match",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            },
-            "description": "Quoted project etag from GET."
+            "$ref": "./shared.json#/components/parameters/IfMatch"
           }
         ],
         "security": [
@@ -1927,64 +1136,22 @@
             }
           },
           "400": {
-            "description": "Invalid request",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/BadRequest"
           },
           "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/Unauthorized"
           },
           "403": {
-            "description": "Insufficient permissions",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/Forbidden"
           },
           "404": {
-            "description": "Project not found",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/NotFound"
           },
           "412": {
-            "description": "Project changed",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/PreconditionFailed"
           },
           "422": {
-            "description": "Invalid policy",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
           }
         },
         "requestBody": {
@@ -2025,13 +1192,7 @@
         "summary": "Read project limit templates",
         "parameters": [
           {
-            "in": "path",
-            "name": "project_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/ProjectIdPath"
           }
         ],
         "security": [
@@ -2058,64 +1219,22 @@
             }
           },
           "400": {
-            "description": "Invalid request",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/BadRequest"
           },
           "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/Unauthorized"
           },
           "403": {
-            "description": "Insufficient permissions",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/Forbidden"
           },
           "404": {
-            "description": "Project not found",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/NotFound"
           },
           "412": {
-            "description": "Project changed",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/PreconditionFailed"
           },
           "422": {
-            "description": "Invalid policy",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
           }
         },
         "description": "Read or replace the complete project template map. Changes need keys permission, project management and a matching project ETag. Keys, end-user policies and budget groups inherit stricter limits at authority refresh; counters and historical spending persist. Detach references before removing a template."
@@ -2128,22 +1247,10 @@
         "summary": "Replace project limit templates",
         "parameters": [
           {
-            "in": "path",
-            "name": "project_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/ProjectIdPath"
           },
           {
-            "name": "If-Match",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            },
-            "description": "Quoted project etag from GET."
+            "$ref": "./shared.json#/components/parameters/IfMatch"
           }
         ],
         "security": [
@@ -2171,74 +1278,25 @@
             }
           },
           "400": {
-            "description": "Invalid request",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/BadRequest"
           },
           "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/Unauthorized"
           },
           "403": {
-            "description": "Insufficient permissions",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/Forbidden"
           },
           "404": {
-            "description": "Project not found",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/NotFound"
           },
           "409": {
-            "description": "Invalid policy",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/Conflict"
           },
           "412": {
-            "description": "Project changed",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/PreconditionFailed"
           },
           "422": {
-            "description": "Invalid policy",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
           }
         },
         "requestBody": {
@@ -2272,13 +1330,7 @@
         "summary": "Get project attribution budgets",
         "parameters": [
           {
-            "in": "path",
-            "name": "project_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/ProjectIdPath"
           }
         ],
         "security": [
@@ -2305,64 +1357,22 @@
             }
           },
           "400": {
-            "description": "Invalid request",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/BadRequest"
           },
           "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/Unauthorized"
           },
           "403": {
-            "description": "Insufficient permissions",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/Forbidden"
           },
           "404": {
-            "description": "Project not found",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/NotFound"
           },
           "412": {
-            "description": "Project changed",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/PreconditionFailed"
           },
           "422": {
-            "description": "Invalid policy",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
           }
         },
         "description": "Project allocation budgets with independent exact-decimal day/week/month ceilings. Unknown balances fail closed until current history is reconstructed. All applicable caps remain enforced. Changes require keys permission and project-manager access; clearing does not erase accounting."
@@ -2375,22 +1385,10 @@
         "summary": "Replace project attribution budgets",
         "parameters": [
           {
-            "in": "path",
-            "name": "project_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/ProjectIdPath"
           },
           {
-            "name": "If-Match",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            },
-            "description": "Quoted project etag from GET."
+            "$ref": "./shared.json#/components/parameters/IfMatch"
           }
         ],
         "security": [
@@ -2418,74 +1416,25 @@
             }
           },
           "400": {
-            "description": "Invalid request",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/BadRequest"
           },
           "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/Unauthorized"
           },
           "403": {
-            "description": "Insufficient permissions",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/Forbidden"
           },
           "404": {
-            "description": "Project not found",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/NotFound"
           },
           "409": {
-            "description": "Invalid policy",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/Conflict"
           },
           "412": {
-            "description": "Project changed",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/PreconditionFailed"
           },
           "422": {
-            "description": "Invalid policy",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
           }
         },
         "requestBody": {

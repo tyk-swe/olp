@@ -58,13 +58,7 @@
         "security": [],
         "parameters": [
           {
-            "name": "project_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
+            "$ref": "./shared.json#/components/parameters/ProjectIdPath"
           }
         ],
         "responses": {
@@ -111,13 +105,7 @@
         ],
         "parameters": [
           {
-            "name": "project_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
+            "$ref": "./shared.json#/components/parameters/ProjectIdPath"
           }
         ],
         "responses": {
@@ -165,21 +153,10 @@
         ],
         "parameters": [
           {
-            "name": "project_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
+            "$ref": "./shared.json#/components/parameters/ProjectIdPath"
           },
           {
-            "name": "If-Match",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/IfMatch"
           }
         ],
         "requestBody": {
@@ -242,13 +219,7 @@
         ],
         "parameters": [
           {
-            "name": "route_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
+            "$ref": "./shared.json#/components/parameters/RouteIdPath"
           }
         ],
         "responses": {
@@ -294,21 +265,10 @@
         ],
         "parameters": [
           {
-            "name": "route_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
+            "$ref": "./shared.json#/components/parameters/RouteIdPath"
           },
           {
-            "name": "If-Match",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/IfMatch"
           }
         ],
         "requestBody": {

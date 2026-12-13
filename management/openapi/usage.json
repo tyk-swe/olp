@@ -5,64 +5,25 @@
         "operationId": "usage_breakdown",
         "parameters": [
           {
-            "in": "query",
-            "name": "start",
-            "required": true,
-            "schema": {
-              "format": "date-time",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/RequiredStartQuery"
           },
           {
-            "in": "query",
-            "name": "end",
-            "required": true,
-            "schema": {
-              "format": "date-time",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/RequiredEndQuery"
           },
           {
-            "in": "query",
-            "name": "route",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/RouteQuery"
           },
           {
-            "in": "query",
-            "name": "provider_id",
-            "required": false,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/ProviderIdQuery"
           },
           {
-            "in": "query",
-            "name": "model",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/ModelQuery"
           },
           {
-            "in": "query",
-            "name": "api_key_id",
-            "required": false,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/ApiKeyIdQuery"
           },
           {
-            "in": "query",
-            "name": "operation",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/OperationQuery"
           },
           {
             "description": "Break down by route, provider, model, model_family, estimate_provenance, api_key, end_user, operation, or attribution (requires attribution_key). model_family and estimate_provenance group by the tokenizer family of each attempt's model and the method behind its input estimate. An attempt that was never estimated, such as a stored-response call, a realtime session or a job poll, still has its model's family and appears as none under estimate_provenance. A request counts once, under its first attempt, while token totals follow each attempt. end_user groups by a project-scoped HMAC digest; unidentified requests appear as unidentified.",
@@ -88,51 +49,19 @@
             }
           },
           {
-            "description": "Maximum number of breakdown rows",
-            "in": "query",
-            "name": "limit",
-            "required": false,
-            "schema": {
-              "format": "int32",
-              "maximum": 200,
-              "minimum": 1,
-              "type": "integer"
-            }
+            "$ref": "./shared.json#/components/parameters/PageLimit"
           },
           {
-            "description": "Only usage carrying this attribution key. Requires attribution_value outside breakdowns.",
-            "in": "query",
-            "name": "attribution_key",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/AttributionKeyQuery"
           },
           {
-            "description": "Only usage whose attribution_key carries this value. Requires attribution_key.",
-            "in": "query",
-            "name": "attribution_value",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/AttributionValueQuery"
           },
           {
-            "name": "project_id",
-            "in": "query",
-            "description": "Restrict to requests or usage owned by one project; the caller must already have access to it.",
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
+            "$ref": "./shared.json#/components/parameters/ProjectIdQuery"
           },
           {
-            "name": "session_id",
-            "in": "query",
-            "description": "Restrict to records carrying attribution key 'session' with this value; conflicts with explicit attribution_key/attribution_value filters.",
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/SessionIdQuery"
           }
         ],
         "responses": {
@@ -147,14 +76,7 @@
             "description": "Usage breakdown"
           },
           "400": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Malformed query parameters, or an invalid cursor or page size"
+            "$ref": "./shared.json#/components/responses/BadRequest"
           }
         },
         "security": [
@@ -179,64 +101,25 @@
         "operationId": "usage_comparison",
         "parameters": [
           {
-            "in": "query",
-            "name": "start",
-            "required": true,
-            "schema": {
-              "format": "date-time",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/RequiredStartQuery"
           },
           {
-            "in": "query",
-            "name": "end",
-            "required": true,
-            "schema": {
-              "format": "date-time",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/RequiredEndQuery"
           },
           {
-            "in": "query",
-            "name": "route",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/RouteQuery"
           },
           {
-            "in": "query",
-            "name": "provider_id",
-            "required": false,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/ProviderIdQuery"
           },
           {
-            "in": "query",
-            "name": "model",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/ModelQuery"
           },
           {
-            "in": "query",
-            "name": "api_key_id",
-            "required": false,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/ApiKeyIdQuery"
           },
           {
-            "in": "query",
-            "name": "operation",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/OperationQuery"
           },
           {
             "name": "project_id",
@@ -249,28 +132,13 @@
             "required": true
           },
           {
-            "name": "session_id",
-            "in": "query",
-            "description": "Restrict to records carrying attribution key 'session' with this value; conflicts with explicit attribution_key/attribution_value filters.",
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/SessionIdQuery"
           },
           {
-            "name": "attribution_key",
-            "in": "query",
-            "description": "Restrict to records carrying this attribution key.",
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/AttributionKeyQuery"
           },
           {
-            "name": "attribution_value",
-            "in": "query",
-            "description": "Restrict to records whose attribution key carries this exact value; requires attribution_key.",
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/AttributionValueQuery"
           }
         ],
         "responses": {
@@ -308,97 +176,37 @@
         "operationId": "usage_completeness",
         "parameters": [
           {
-            "in": "query",
-            "name": "start",
-            "required": true,
-            "schema": {
-              "format": "date-time",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/RequiredStartQuery"
           },
           {
-            "in": "query",
-            "name": "end",
-            "required": true,
-            "schema": {
-              "format": "date-time",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/RequiredEndQuery"
           },
           {
-            "in": "query",
-            "name": "route",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/RouteQuery"
           },
           {
-            "in": "query",
-            "name": "provider_id",
-            "required": false,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/ProviderIdQuery"
           },
           {
-            "in": "query",
-            "name": "model",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/ModelQuery"
           },
           {
-            "in": "query",
-            "name": "api_key_id",
-            "required": false,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/ApiKeyIdQuery"
           },
           {
-            "in": "query",
-            "name": "operation",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/OperationQuery"
           },
           {
-            "name": "project_id",
-            "in": "query",
-            "description": "Restrict to requests or usage owned by one project; the caller must already have access to it.",
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
+            "$ref": "./shared.json#/components/parameters/ProjectIdQuery"
           },
           {
-            "name": "session_id",
-            "in": "query",
-            "description": "Restrict to records carrying attribution key 'session' with this value; conflicts with explicit attribution_key/attribution_value filters.",
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/SessionIdQuery"
           },
           {
-            "name": "attribution_key",
-            "in": "query",
-            "description": "Restrict to records carrying this attribution key.",
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/AttributionKeyQuery"
           },
           {
-            "name": "attribution_value",
-            "in": "query",
-            "description": "Restrict to records whose attribution key carries this exact value; requires attribution_key.",
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/AttributionValueQuery"
           }
         ],
         "responses": {
@@ -436,63 +244,25 @@
         "operationId": "usage_selector_savings",
         "parameters": [
           {
-            "in": "query",
-            "name": "start",
-            "required": true,
-            "schema": {
-              "format": "date-time",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/RequiredStartQuery"
           },
           {
-            "in": "query",
-            "name": "end",
-            "required": true,
-            "schema": {
-              "format": "date-time",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/RequiredEndQuery"
           },
           {
-            "in": "query",
-            "name": "route",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/RouteQuery"
           },
           {
-            "name": "project_id",
-            "in": "query",
-            "description": "Restrict to records owned by one project; the caller must already have access to it.",
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
+            "$ref": "./shared.json#/components/parameters/ProjectIdQuery"
           },
           {
-            "name": "session_id",
-            "in": "query",
-            "description": "Restrict to records carrying attribution key 'session' with this value; conflicts with explicit attribution_key/attribution_value filters.",
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/SessionIdQuery"
           },
           {
-            "name": "attribution_key",
-            "in": "query",
-            "description": "Restrict to records carrying this attribution key.",
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/AttributionKeyQuery"
           },
           {
-            "name": "attribution_value",
-            "in": "query",
-            "description": "Restrict to records whose attribution key carries this exact value; requires attribution_key.",
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/AttributionValueQuery"
           }
         ],
         "responses": {
@@ -530,63 +300,25 @@
         "operationId": "usage_shadow_experiments",
         "parameters": [
           {
-            "in": "query",
-            "name": "start",
-            "required": true,
-            "schema": {
-              "format": "date-time",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/RequiredStartQuery"
           },
           {
-            "in": "query",
-            "name": "end",
-            "required": true,
-            "schema": {
-              "format": "date-time",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/RequiredEndQuery"
           },
           {
-            "in": "query",
-            "name": "route",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/RouteQuery"
           },
           {
-            "name": "project_id",
-            "in": "query",
-            "description": "Restrict to records owned by one project; the caller must already have access to it.",
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
+            "$ref": "./shared.json#/components/parameters/ProjectIdQuery"
           },
           {
-            "name": "session_id",
-            "in": "query",
-            "description": "Restrict to records carrying attribution key 'session' with this value; conflicts with explicit attribution_key/attribution_value filters.",
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/SessionIdQuery"
           },
           {
-            "name": "attribution_key",
-            "in": "query",
-            "description": "Restrict to records carrying this attribution key.",
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/AttributionKeyQuery"
           },
           {
-            "name": "attribution_value",
-            "in": "query",
-            "description": "Restrict to records whose attribution key carries this exact value; requires attribution_key.",
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/AttributionValueQuery"
           }
         ],
         "responses": {
@@ -623,111 +355,40 @@
         "operationId": "usage_unpriced_breakdown",
         "parameters": [
           {
-            "in": "query",
-            "name": "start",
-            "required": true,
-            "schema": {
-              "format": "date-time",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/RequiredStartQuery"
           },
           {
-            "in": "query",
-            "name": "end",
-            "required": true,
-            "schema": {
-              "format": "date-time",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/RequiredEndQuery"
           },
           {
-            "in": "query",
-            "name": "route",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/RouteQuery"
           },
           {
-            "in": "query",
-            "name": "provider_id",
-            "required": false,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/ProviderIdQuery"
           },
           {
-            "in": "query",
-            "name": "model",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/ModelQuery"
           },
           {
-            "in": "query",
-            "name": "api_key_id",
-            "required": false,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/ApiKeyIdQuery"
           },
           {
-            "in": "query",
-            "name": "operation",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/OperationQuery"
           },
           {
-            "description": "Maximum number of groups (defaults to 50)",
-            "in": "query",
-            "name": "limit",
-            "required": false,
-            "schema": {
-              "format": "int32",
-              "maximum": 200,
-              "minimum": 1,
-              "type": "integer"
-            }
+            "$ref": "./shared.json#/components/parameters/PageLimit"
           },
           {
-            "description": "Only usage carrying this attribution key. Requires attribution_value outside breakdowns.",
-            "in": "query",
-            "name": "attribution_key",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/AttributionKeyQuery"
           },
           {
-            "description": "Only usage whose attribution_key carries this value. Requires attribution_key.",
-            "in": "query",
-            "name": "attribution_value",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/AttributionValueQuery"
           },
           {
-            "name": "project_id",
-            "in": "query",
-            "description": "Restrict to requests or usage owned by one project; the caller must already have access to it.",
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
+            "$ref": "./shared.json#/components/parameters/ProjectIdQuery"
           },
           {
-            "name": "session_id",
-            "in": "query",
-            "description": "Restrict to records carrying attribution key 'session' with this value; conflicts with explicit attribution_key/attribution_value filters.",
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/SessionIdQuery"
           }
         ],
         "responses": {
@@ -742,14 +403,7 @@
             "description": "Unpriced attempt breakdown"
           },
           "400": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Malformed query parameters, or an invalid cursor or page size"
+            "$ref": "./shared.json#/components/responses/BadRequest"
           }
         },
         "security": [
@@ -775,99 +429,37 @@
         "operationId": "usage_summary",
         "parameters": [
           {
-            "in": "query",
-            "name": "start",
-            "required": true,
-            "schema": {
-              "format": "date-time",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/RequiredStartQuery"
           },
           {
-            "in": "query",
-            "name": "end",
-            "required": true,
-            "schema": {
-              "format": "date-time",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/RequiredEndQuery"
           },
           {
-            "in": "query",
-            "name": "route",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/RouteQuery"
           },
           {
-            "in": "query",
-            "name": "provider_id",
-            "required": false,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/ProviderIdQuery"
           },
           {
-            "in": "query",
-            "name": "model",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/ModelQuery"
           },
           {
-            "in": "query",
-            "name": "api_key_id",
-            "required": false,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/ApiKeyIdQuery"
           },
           {
-            "in": "query",
-            "name": "operation",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/OperationQuery"
           },
           {
-            "description": "Only usage carrying this attribution key. Requires attribution_value outside breakdowns.",
-            "in": "query",
-            "name": "attribution_key",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/AttributionKeyQuery"
           },
           {
-            "description": "Only usage whose attribution_key carries this value. Requires attribution_key.",
-            "in": "query",
-            "name": "attribution_value",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/AttributionValueQuery"
           },
           {
-            "name": "project_id",
-            "in": "query",
-            "description": "Restrict to requests or usage owned by one project; the caller must already have access to it.",
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
+            "$ref": "./shared.json#/components/parameters/ProjectIdQuery"
           },
           {
-            "name": "session_id",
-            "in": "query",
-            "description": "Restrict to records carrying attribution key 'session' with this value; conflicts with explicit attribution_key/attribution_value filters.",
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/SessionIdQuery"
           }
         ],
         "responses": {
@@ -904,64 +496,25 @@
         "operationId": "usage_time_series",
         "parameters": [
           {
-            "in": "query",
-            "name": "start",
-            "required": true,
-            "schema": {
-              "format": "date-time",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/RequiredStartQuery"
           },
           {
-            "in": "query",
-            "name": "end",
-            "required": true,
-            "schema": {
-              "format": "date-time",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/RequiredEndQuery"
           },
           {
-            "in": "query",
-            "name": "route",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/RouteQuery"
           },
           {
-            "in": "query",
-            "name": "provider_id",
-            "required": false,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/ProviderIdQuery"
           },
           {
-            "in": "query",
-            "name": "model",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/ModelQuery"
           },
           {
-            "in": "query",
-            "name": "api_key_id",
-            "required": false,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/ApiKeyIdQuery"
           },
           {
-            "in": "query",
-            "name": "operation",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/OperationQuery"
           },
           {
             "description": "Bucket size: hour or day",
@@ -973,39 +526,16 @@
             }
           },
           {
-            "description": "Only usage carrying this attribution key. Requires attribution_value outside breakdowns.",
-            "in": "query",
-            "name": "attribution_key",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/AttributionKeyQuery"
           },
           {
-            "description": "Only usage whose attribution_key carries this value. Requires attribution_key.",
-            "in": "query",
-            "name": "attribution_value",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/AttributionValueQuery"
           },
           {
-            "name": "project_id",
-            "in": "query",
-            "description": "Restrict to requests or usage owned by one project; the caller must already have access to it.",
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
+            "$ref": "./shared.json#/components/parameters/ProjectIdQuery"
           },
           {
-            "name": "session_id",
-            "in": "query",
-            "description": "Restrict to records carrying attribution key 'session' with this value; conflicts with explicit attribution_key/attribution_value filters.",
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/SessionIdQuery"
           }
         ],
         "responses": {
@@ -1059,64 +589,25 @@
         ],
         "parameters": [
           {
-            "in": "query",
-            "name": "start",
-            "required": true,
-            "schema": {
-              "format": "date-time",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/RequiredStartQuery"
           },
           {
-            "in": "query",
-            "name": "end",
-            "required": true,
-            "schema": {
-              "format": "date-time",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/RequiredEndQuery"
           },
           {
-            "in": "query",
-            "name": "route",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/RouteQuery"
           },
           {
-            "in": "query",
-            "name": "provider_id",
-            "required": false,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/ProviderIdQuery"
           },
           {
-            "in": "query",
-            "name": "model",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/ModelQuery"
           },
           {
-            "in": "query",
-            "name": "api_key_id",
-            "required": false,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/ApiKeyIdQuery"
           },
           {
-            "in": "query",
-            "name": "operation",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/OperationQuery"
           },
           {
             "description": "Break down by route, provider, model, model_family, estimate_provenance, api_key, end_user, operation, or attribution (requires attribution_key). model_family and estimate_provenance group by the tokenizer family of each attempt's model and the method behind its input estimate. An attempt that was never estimated, such as a stored-response call, a realtime session or a job poll, still has its model's family and appears as none under estimate_provenance. A request counts once, under its first attempt, while token totals follow each attempt. end_user groups by a project-scoped HMAC digest; unidentified requests appear as unidentified.",
@@ -1142,37 +633,16 @@
             }
           },
           {
-            "name": "project_id",
-            "in": "query",
-            "description": "Restrict to requests or usage owned by one project; the caller must already have access to it.",
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
+            "$ref": "./shared.json#/components/parameters/ProjectIdQuery"
           },
           {
-            "name": "session_id",
-            "in": "query",
-            "description": "Restrict to records carrying attribution key 'session' with this value; conflicts with explicit attribution_key/attribution_value filters.",
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/SessionIdQuery"
           },
           {
-            "name": "attribution_key",
-            "in": "query",
-            "description": "Restrict to records carrying this attribution key.",
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/AttributionKeyQuery"
           },
           {
-            "name": "attribution_value",
-            "in": "query",
-            "description": "Restrict to records whose attribution key carries this exact value; requires attribution_key.",
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/AttributionValueQuery"
           }
         ],
         "responses": {
@@ -1219,24 +689,10 @@
             "description": "The priced quote."
           },
           "400": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Invalid quote request"
+            "$ref": "./shared.json#/components/responses/BadRequest"
           },
           "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Unknown provider"
+            "$ref": "./shared.json#/components/responses/NotFound"
           }
         },
         "security": [
@@ -1282,13 +738,7 @@
             }
           },
           {
-            "in": "query",
-            "name": "provider_id",
-            "required": false,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/ProviderIdQuery"
           }
         ],
         "responses": {

@@ -5,32 +5,13 @@
         "operationId": "list_code_accounts",
         "parameters": [
           {
-            "in": "query",
-            "name": "cursor",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/PageCursor"
           },
           {
-            "in": "query",
-            "name": "limit",
-            "required": false,
-            "schema": {
-              "format": "int32",
-              "maximum": 200,
-              "minimum": 1,
-              "type": "integer"
-            }
+            "$ref": "./shared.json#/components/parameters/PageLimit"
           },
           {
-            "in": "query",
-            "name": "project_id",
-            "required": false,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/ProjectIdQuery"
           }
         ],
         "responses": {
@@ -45,94 +26,31 @@
             "description": "Code-mode management result"
           },
           "400": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/BadRequest"
           },
           "401": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/Unauthorized"
           },
           "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/Forbidden"
           },
           "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/NotFound"
           },
           "409": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/Conflict"
           },
           "412": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/PreconditionFailed"
           },
           "422": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
           },
           "428": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/PreconditionRequired"
           },
           "503": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/ServiceUnavailable"
           }
         },
         "security": [
@@ -155,12 +73,7 @@
         "operationId": "create_code_account",
         "parameters": [
           {
-            "in": "header",
-            "name": "Idempotency-Key",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/IdempotencyKey"
           }
         ],
         "requestBody": {
@@ -185,94 +98,31 @@
             "description": "Code-mode management result"
           },
           "400": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/BadRequest"
           },
           "401": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/Unauthorized"
           },
           "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/Forbidden"
           },
           "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/NotFound"
           },
           "409": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/Conflict"
           },
           "412": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/PreconditionFailed"
           },
           "422": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
           },
           "428": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/PreconditionRequired"
           },
           "503": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/ServiceUnavailable"
           }
         },
         "security": [
@@ -298,21 +148,10 @@
         "operationId": "replace_code_account",
         "parameters": [
           {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/IdPath"
           },
           {
-            "in": "header",
-            "name": "If-Match",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/IfMatch"
           }
         ],
         "requestBody": {
@@ -337,94 +176,31 @@
             "description": "Code-mode management result"
           },
           "400": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/BadRequest"
           },
           "401": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/Unauthorized"
           },
           "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/Forbidden"
           },
           "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/NotFound"
           },
           "409": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/Conflict"
           },
           "412": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/PreconditionFailed"
           },
           "422": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
           },
           "428": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/PreconditionRequired"
           },
           "503": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/ServiceUnavailable"
           }
         },
         "security": [
@@ -451,21 +227,10 @@
         "summary": "Start or stop draining a Code Mode subscription account",
         "parameters": [
           {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
+            "$ref": "./shared.json#/components/parameters/IdPath"
           },
           {
-            "in": "header",
-            "name": "If-Match",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/IfMatch"
           }
         ],
         "requestBody": {
@@ -490,14 +255,7 @@
             }
           },
           "default": {
-            "description": "Drain update refused",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/ProblemResponse"
           }
         },
         "security": [
@@ -523,21 +281,10 @@
         "operationId": "request_code_account_allowance_read",
         "parameters": [
           {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/IdPath"
           },
           {
-            "in": "header",
-            "name": "Idempotency-Key",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/IdempotencyKey"
           }
         ],
         "responses": {
@@ -552,94 +299,31 @@
             "description": "Code-mode management result"
           },
           "400": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/BadRequest"
           },
           "401": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/Unauthorized"
           },
           "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/Forbidden"
           },
           "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/NotFound"
           },
           "409": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/Conflict"
           },
           "412": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/PreconditionFailed"
           },
           "422": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
           },
           "428": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/PreconditionRequired"
           },
           "503": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/ServiceUnavailable"
           }
         },
         "security": [
@@ -665,59 +349,22 @@
         "operationId": "list_code_attempts",
         "parameters": [
           {
-            "in": "query",
-            "name": "cursor",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/PageCursor"
           },
           {
-            "in": "query",
-            "name": "limit",
-            "required": false,
-            "schema": {
-              "format": "int32",
-              "maximum": 200,
-              "minimum": 1,
-              "type": "integer"
-            }
+            "$ref": "./shared.json#/components/parameters/PageLimit"
           },
           {
-            "in": "query",
-            "name": "project_id",
-            "required": false,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/ProjectIdQuery"
           },
           {
-            "name": "route_id",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
+            "$ref": "./shared.json#/components/parameters/RouteIdQuery"
           },
           {
-            "name": "api_key_id",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
+            "$ref": "./shared.json#/components/parameters/ApiKeyIdQuery"
           },
           {
-            "name": "account_id",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
+            "$ref": "./shared.json#/components/parameters/AccountIdQuery"
           },
           {
             "name": "binding_id",
@@ -761,94 +408,31 @@
             "description": "Code-mode management result"
           },
           "400": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/BadRequest"
           },
           "401": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/Unauthorized"
           },
           "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/Forbidden"
           },
           "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/NotFound"
           },
           "409": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/Conflict"
           },
           "412": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/PreconditionFailed"
           },
           "422": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
           },
           "428": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/PreconditionRequired"
           },
           "503": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/ServiceUnavailable"
           }
         },
         "security": [
@@ -873,60 +457,22 @@
         "operationId": "list_code_decisions",
         "parameters": [
           {
-            "in": "query",
-            "name": "cursor",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/PageCursor"
           },
           {
-            "in": "query",
-            "name": "limit",
-            "required": false,
-            "schema": {
-              "format": "int32",
-              "maximum": 200,
-              "minimum": 1,
-              "type": "integer"
-            }
+            "$ref": "./shared.json#/components/parameters/PageLimit"
           },
           {
-            "in": "query",
-            "name": "project_id",
-            "required": false,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/ProjectIdQuery"
           },
           {
-            "name": "route_id",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
+            "$ref": "./shared.json#/components/parameters/RouteIdQuery"
           },
           {
-            "name": "api_key_id",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
+            "$ref": "./shared.json#/components/parameters/ApiKeyIdQuery"
           },
           {
-            "name": "account_id",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            },
-            "description": "Select decisions that chose this account."
+            "$ref": "./shared.json#/components/parameters/AccountIdQuery"
           },
           {
             "name": "binding_id",
@@ -969,94 +515,31 @@
             "description": "Code-mode management result"
           },
           "400": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/BadRequest"
           },
           "401": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/Unauthorized"
           },
           "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/Forbidden"
           },
           "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/NotFound"
           },
           "409": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/Conflict"
           },
           "412": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/PreconditionFailed"
           },
           "422": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
           },
           "428": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/PreconditionRequired"
           },
           "503": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/ServiceUnavailable"
           }
         },
         "security": [
@@ -1081,59 +564,22 @@
         "operationId": "list_code_bindings",
         "parameters": [
           {
-            "in": "query",
-            "name": "cursor",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/PageCursor"
           },
           {
-            "in": "query",
-            "name": "limit",
-            "required": false,
-            "schema": {
-              "format": "int32",
-              "maximum": 200,
-              "minimum": 1,
-              "type": "integer"
-            }
+            "$ref": "./shared.json#/components/parameters/PageLimit"
           },
           {
-            "in": "query",
-            "name": "project_id",
-            "required": false,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/ProjectIdQuery"
           },
           {
-            "name": "route_id",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
+            "$ref": "./shared.json#/components/parameters/RouteIdQuery"
           },
           {
-            "name": "api_key_id",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
+            "$ref": "./shared.json#/components/parameters/ApiKeyIdQuery"
           },
           {
-            "name": "account_id",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
+            "$ref": "./shared.json#/components/parameters/AccountIdQuery"
           }
         ],
         "responses": {
@@ -1148,94 +594,31 @@
             "description": "Code-mode management result"
           },
           "400": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/BadRequest"
           },
           "401": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/Unauthorized"
           },
           "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/Forbidden"
           },
           "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/NotFound"
           },
           "409": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/Conflict"
           },
           "412": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/PreconditionFailed"
           },
           "422": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
           },
           "428": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/PreconditionRequired"
           },
           "503": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/ServiceUnavailable"
           }
         },
         "security": [
@@ -1260,21 +643,10 @@
         "operationId": "retire_code_binding",
         "parameters": [
           {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/IdPath"
           },
           {
-            "in": "header",
-            "name": "Idempotency-Key",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/IdempotencyKey"
           }
         ],
         "responses": {
@@ -1289,94 +661,31 @@
             "description": "Code-mode management result"
           },
           "400": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/BadRequest"
           },
           "401": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/Unauthorized"
           },
           "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/Forbidden"
           },
           "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/NotFound"
           },
           "409": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/Conflict"
           },
           "412": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/PreconditionFailed"
           },
           "422": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
           },
           "428": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/PreconditionRequired"
           },
           "503": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/ServiceUnavailable"
           }
         },
         "security": [
@@ -1402,32 +711,13 @@
         "operationId": "list_code_budgets",
         "parameters": [
           {
-            "in": "query",
-            "name": "cursor",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/PageCursor"
           },
           {
-            "in": "query",
-            "name": "limit",
-            "required": false,
-            "schema": {
-              "format": "int32",
-              "maximum": 200,
-              "minimum": 1,
-              "type": "integer"
-            }
+            "$ref": "./shared.json#/components/parameters/PageLimit"
           },
           {
-            "in": "query",
-            "name": "project_id",
-            "required": false,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/ProjectIdQuery"
           }
         ],
         "responses": {
@@ -1442,94 +732,31 @@
             "description": "Code-mode management result"
           },
           "400": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/BadRequest"
           },
           "401": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/Unauthorized"
           },
           "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/Forbidden"
           },
           "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/NotFound"
           },
           "409": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/Conflict"
           },
           "412": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/PreconditionFailed"
           },
           "422": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
           },
           "428": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/PreconditionRequired"
           },
           "503": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/ServiceUnavailable"
           }
         },
         "security": [
@@ -1552,12 +779,7 @@
         "operationId": "create_code_budget",
         "parameters": [
           {
-            "in": "header",
-            "name": "Idempotency-Key",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/IdempotencyKey"
           }
         ],
         "requestBody": {
@@ -1582,94 +804,31 @@
             "description": "Code-mode management result"
           },
           "400": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/BadRequest"
           },
           "401": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/Unauthorized"
           },
           "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/Forbidden"
           },
           "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/NotFound"
           },
           "409": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/Conflict"
           },
           "412": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/PreconditionFailed"
           },
           "422": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
           },
           "428": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/PreconditionRequired"
           },
           "503": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/ServiceUnavailable"
           }
         },
         "security": [
@@ -1695,21 +854,10 @@
         "operationId": "replace_code_budget",
         "parameters": [
           {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/IdPath"
           },
           {
-            "in": "header",
-            "name": "If-Match",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/IfMatch"
           }
         ],
         "requestBody": {
@@ -1734,94 +882,31 @@
             "description": "Code-mode management result"
           },
           "400": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/BadRequest"
           },
           "401": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/Unauthorized"
           },
           "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/Forbidden"
           },
           "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/NotFound"
           },
           "409": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/Conflict"
           },
           "412": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/PreconditionFailed"
           },
           "422": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
           },
           "428": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/PreconditionRequired"
           },
           "503": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/ServiceUnavailable"
           }
         },
         "security": [
@@ -1847,32 +932,13 @@
         "operationId": "list_code_pools",
         "parameters": [
           {
-            "in": "query",
-            "name": "cursor",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/PageCursor"
           },
           {
-            "in": "query",
-            "name": "limit",
-            "required": false,
-            "schema": {
-              "format": "int32",
-              "maximum": 200,
-              "minimum": 1,
-              "type": "integer"
-            }
+            "$ref": "./shared.json#/components/parameters/PageLimit"
           },
           {
-            "in": "query",
-            "name": "project_id",
-            "required": false,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/ProjectIdQuery"
           }
         ],
         "responses": {
@@ -1887,94 +953,31 @@
             "description": "Code-mode management result"
           },
           "400": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/BadRequest"
           },
           "401": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/Unauthorized"
           },
           "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/Forbidden"
           },
           "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/NotFound"
           },
           "409": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/Conflict"
           },
           "412": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/PreconditionFailed"
           },
           "422": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
           },
           "428": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/PreconditionRequired"
           },
           "503": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/ServiceUnavailable"
           }
         },
         "security": [
@@ -1997,12 +1000,7 @@
         "operationId": "create_code_pool",
         "parameters": [
           {
-            "in": "header",
-            "name": "Idempotency-Key",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/IdempotencyKey"
           }
         ],
         "requestBody": {
@@ -2027,94 +1025,31 @@
             "description": "Code-mode management result"
           },
           "400": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/BadRequest"
           },
           "401": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/Unauthorized"
           },
           "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/Forbidden"
           },
           "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/NotFound"
           },
           "409": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/Conflict"
           },
           "412": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/PreconditionFailed"
           },
           "422": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
           },
           "428": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/PreconditionRequired"
           },
           "503": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/ServiceUnavailable"
           }
         },
         "security": [
@@ -2140,21 +1075,10 @@
         "operationId": "replace_code_pool",
         "parameters": [
           {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/IdPath"
           },
           {
-            "in": "header",
-            "name": "If-Match",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/IfMatch"
           }
         ],
         "requestBody": {
@@ -2179,94 +1103,31 @@
             "description": "Code-mode management result"
           },
           "400": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/BadRequest"
           },
           "401": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/Unauthorized"
           },
           "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/Forbidden"
           },
           "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/NotFound"
           },
           "409": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/Conflict"
           },
           "412": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/PreconditionFailed"
           },
           "422": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
           },
           "428": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/PreconditionRequired"
           },
           "503": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/ServiceUnavailable"
           }
         },
         "security": [
@@ -2292,50 +1153,19 @@
         "operationId": "list_code_refusals",
         "parameters": [
           {
-            "in": "query",
-            "name": "cursor",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/PageCursor"
           },
           {
-            "in": "query",
-            "name": "limit",
-            "required": false,
-            "schema": {
-              "format": "int32",
-              "maximum": 200,
-              "minimum": 1,
-              "type": "integer"
-            }
+            "$ref": "./shared.json#/components/parameters/PageLimit"
           },
           {
-            "in": "query",
-            "name": "project_id",
-            "required": false,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/ProjectIdQuery"
           },
           {
-            "name": "route_id",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
+            "$ref": "./shared.json#/components/parameters/RouteIdQuery"
           },
           {
-            "name": "api_key_id",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
+            "$ref": "./shared.json#/components/parameters/ApiKeyIdQuery"
           },
           {
             "name": "end_user_digest",
@@ -2360,94 +1190,31 @@
             "description": "Code-mode management result"
           },
           "400": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/BadRequest"
           },
           "401": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/Unauthorized"
           },
           "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/Forbidden"
           },
           "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/NotFound"
           },
           "409": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/Conflict"
           },
           "412": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/PreconditionFailed"
           },
           "422": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
           },
           "428": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/PreconditionRequired"
           },
           "503": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/ServiceUnavailable"
           }
         },
         "security": [
@@ -2472,32 +1239,13 @@
         "operationId": "list_code_routes",
         "parameters": [
           {
-            "in": "query",
-            "name": "cursor",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/PageCursor"
           },
           {
-            "in": "query",
-            "name": "limit",
-            "required": false,
-            "schema": {
-              "format": "int32",
-              "maximum": 200,
-              "minimum": 1,
-              "type": "integer"
-            }
+            "$ref": "./shared.json#/components/parameters/PageLimit"
           },
           {
-            "in": "query",
-            "name": "project_id",
-            "required": false,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/ProjectIdQuery"
           }
         ],
         "responses": {
@@ -2512,94 +1260,31 @@
             "description": "Code-mode management result"
           },
           "400": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/BadRequest"
           },
           "401": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/Unauthorized"
           },
           "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/Forbidden"
           },
           "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/NotFound"
           },
           "409": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/Conflict"
           },
           "412": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/PreconditionFailed"
           },
           "422": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
           },
           "428": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/PreconditionRequired"
           },
           "503": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/ServiceUnavailable"
           }
         },
         "security": [
@@ -2622,12 +1307,7 @@
         "operationId": "create_code_route",
         "parameters": [
           {
-            "in": "header",
-            "name": "Idempotency-Key",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/IdempotencyKey"
           }
         ],
         "requestBody": {
@@ -2652,94 +1332,31 @@
             "description": "Code-mode management result"
           },
           "400": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/BadRequest"
           },
           "401": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/Unauthorized"
           },
           "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/Forbidden"
           },
           "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/NotFound"
           },
           "409": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/Conflict"
           },
           "412": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/PreconditionFailed"
           },
           "422": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
           },
           "428": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/PreconditionRequired"
           },
           "503": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/ServiceUnavailable"
           }
         },
         "security": [
@@ -2765,21 +1382,10 @@
         "operationId": "replace_code_route",
         "parameters": [
           {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/IdPath"
           },
           {
-            "in": "header",
-            "name": "If-Match",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/IfMatch"
           }
         ],
         "requestBody": {
@@ -2804,94 +1410,31 @@
             "description": "Code-mode management result"
           },
           "400": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/BadRequest"
           },
           "401": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/Unauthorized"
           },
           "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/Forbidden"
           },
           "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/NotFound"
           },
           "409": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/Conflict"
           },
           "412": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/PreconditionFailed"
           },
           "422": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
           },
           "428": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/PreconditionRequired"
           },
           "503": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/ServiceUnavailable"
           }
         },
         "security": [
@@ -2917,29 +1460,13 @@
         "operationId": "publish_code_route",
         "parameters": [
           {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/IdPath"
           },
           {
-            "in": "header",
-            "name": "If-Match",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/IfMatch"
           },
           {
-            "in": "header",
-            "name": "Idempotency-Key",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/IdempotencyKey"
           }
         ],
         "responses": {
@@ -2954,94 +1481,31 @@
             "description": "Code-mode management result"
           },
           "400": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/BadRequest"
           },
           "401": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/Unauthorized"
           },
           "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/Forbidden"
           },
           "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/NotFound"
           },
           "409": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/Conflict"
           },
           "412": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/PreconditionFailed"
           },
           "422": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
           },
           "428": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/PreconditionRequired"
           },
           "503": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/ServiceUnavailable"
           }
         },
         "security": [
@@ -3067,13 +1531,7 @@
         "operationId": "get_code_client_configuration",
         "parameters": [
           {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/IdPath"
           },
           {
             "in": "query",
@@ -3085,13 +1543,7 @@
             }
           },
           {
-            "in": "query",
-            "name": "model",
-            "required": false,
-            "schema": {
-              "type": "string"
-            },
-            "description": "The native model for the main conversation; defaults to the first route model the client can use."
+            "$ref": "./shared.json#/components/parameters/ModelQuery"
           },
           {
             "description": "The client to configure; defaults to the first of the route's supported clients.",
@@ -3147,64 +1599,22 @@
             }
           },
           "400": {
-            "description": "Malformed route identifier",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/BadRequest"
           },
           "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/Unauthorized"
           },
           "403": {
-            "description": "Read permission required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/Forbidden"
           },
           "404": {
-            "description": "Route unavailable",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/NotFound"
           },
           "409": {
-            "description": "Publish an enabled route first",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/Conflict"
           },
           "422": {
-            "description": "Invalid gateway URL, or a client or model the route does not support",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
           }
         },
         "security": [
@@ -3229,32 +1639,13 @@
         "operationId": "list_code_revisions",
         "parameters": [
           {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/IdPath"
           },
           {
-            "in": "query",
-            "name": "cursor",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/PageCursor"
           },
           {
-            "in": "query",
-            "name": "limit",
-            "required": false,
-            "schema": {
-              "format": "int32",
-              "maximum": 200,
-              "minimum": 1,
-              "type": "integer"
-            }
+            "$ref": "./shared.json#/components/parameters/PageLimit"
           }
         ],
         "responses": {
@@ -3269,94 +1660,31 @@
             "description": "Code-mode management result"
           },
           "400": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/BadRequest"
           },
           "401": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/Unauthorized"
           },
           "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/Forbidden"
           },
           "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/NotFound"
           },
           "409": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/Conflict"
           },
           "412": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/PreconditionFailed"
           },
           "422": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
           },
           "428": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/PreconditionRequired"
           },
           "503": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/ServiceUnavailable"
           }
         },
         "security": [
@@ -3381,32 +1709,13 @@
         "operationId": "list_code_token_windows",
         "parameters": [
           {
-            "in": "query",
-            "name": "cursor",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/PageCursor"
           },
           {
-            "in": "query",
-            "name": "limit",
-            "required": false,
-            "schema": {
-              "format": "int32",
-              "maximum": 200,
-              "minimum": 1,
-              "type": "integer"
-            }
+            "$ref": "./shared.json#/components/parameters/PageLimit"
           },
           {
-            "in": "query",
-            "name": "project_id",
-            "required": false,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/ProjectIdQuery"
           }
         ],
         "responses": {
@@ -3421,94 +1730,31 @@
             "description": "Code-mode management result"
           },
           "400": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/BadRequest"
           },
           "401": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/Unauthorized"
           },
           "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/Forbidden"
           },
           "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/NotFound"
           },
           "409": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/Conflict"
           },
           "412": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/PreconditionFailed"
           },
           "422": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
           },
           "428": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/PreconditionRequired"
           },
           "503": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Request refused without inference"
+            "$ref": "./shared.json#/components/responses/ServiceUnavailable"
           }
         },
         "security": [

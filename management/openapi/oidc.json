@@ -14,13 +14,7 @@
             }
           },
           {
-            "description": "One-time flow identifier and state",
-            "in": "query",
-            "name": "state",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/StateQuery"
           },
           {
             "description": "Provider error code",
@@ -37,44 +31,16 @@
             "description": "OIDC login, identity link, or recent authentication completed"
           },
           "400": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Invalid or rejected callback"
+            "$ref": "./shared.json#/components/responses/BadRequest"
           },
           "401": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "ID token validation or initiating session failed"
+            "$ref": "./shared.json#/components/responses/Unauthorized"
           },
           "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Fresh identity did not match the initiating local account"
+            "$ref": "./shared.json#/components/responses/Forbidden"
           },
           "409": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Explicit link required or identity already linked"
+            "$ref": "./shared.json#/components/responses/Conflict"
           }
         },
         "security": [],
@@ -98,34 +64,13 @@
             "description": "Redacted single-provider OIDC configuration"
           },
           "401": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "No active session"
+            "$ref": "./shared.json#/components/responses/Unauthorized"
           },
           "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Only owners can manage OIDC"
+            "$ref": "./shared.json#/components/responses/Forbidden"
           },
           "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "OIDC is not configured"
+            "$ref": "./shared.json#/components/responses/NotFound"
           }
         },
         "security": [
@@ -194,24 +139,10 @@
             "description": "OIDC configuration created"
           },
           "412": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "ETag mismatch"
+            "$ref": "./shared.json#/components/responses/PreconditionFailed"
           },
           "422": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Discovery or configuration validation failed"
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
           }
         },
         "security": [
@@ -249,14 +180,7 @@
             "description": "OIDC identities and authentication methods for the current account"
           },
           "401": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "No active session"
+            "$ref": "./shared.json#/components/responses/Unauthorized"
           }
         },
         "security": [
@@ -291,54 +215,19 @@
             "description": "Identity unlinked and session rotated"
           },
           "401": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "No active session"
+            "$ref": "./shared.json#/components/responses/Unauthorized"
           },
           "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "CSRF or origin check failed"
+            "$ref": "./shared.json#/components/responses/Forbidden"
           },
           "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Identity not linked to this account"
+            "$ref": "./shared.json#/components/responses/NotFound"
           },
           "409": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Unlink would remove the final authentication method"
+            "$ref": "./shared.json#/components/responses/Conflict"
           },
           "428": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Recent authentication is required"
+            "$ref": "./shared.json#/components/responses/PreconditionRequired"
           }
         },
         "security": [
@@ -369,44 +258,16 @@
             "description": "Authorization URL for explicit identity linking"
           },
           "401": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "No active local session"
+            "$ref": "./shared.json#/components/responses/Unauthorized"
           },
           "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "CSRF or origin check failed"
+            "$ref": "./shared.json#/components/responses/Forbidden"
           },
           "428": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Recent authentication is required"
+            "$ref": "./shared.json#/components/responses/PreconditionRequired"
           },
           "429": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "OIDC authorization flow creation is rate limited"
+            "$ref": "./shared.json#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -441,34 +302,13 @@
             "description": "Redirect to the configured identity provider"
           },
           "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "OIDC is not configured or enabled"
+            "$ref": "./shared.json#/components/responses/NotFound"
           },
           "429": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "OIDC login flow creation is rate limited"
+            "$ref": "./shared.json#/components/responses/TooManyRequests"
           },
           "503": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "OIDC dependency unavailable"
+            "$ref": "./shared.json#/components/responses/ServiceUnavailable"
           }
         },
         "security": [],
@@ -500,44 +340,16 @@
             "description": "Authorization URL for OIDC login"
           },
           "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Origin check failed"
+            "$ref": "./shared.json#/components/responses/Forbidden"
           },
           "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "OIDC is not configured or enabled"
+            "$ref": "./shared.json#/components/responses/NotFound"
           },
           "429": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "OIDC login flow creation is rate limited"
+            "$ref": "./shared.json#/components/responses/TooManyRequests"
           },
           "503": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "OIDC dependency unavailable"
+            "$ref": "./shared.json#/components/responses/ServiceUnavailable"
           }
         },
         "security": [],
@@ -572,44 +384,16 @@
             "description": "Authorization URL for fresh IdP authentication"
           },
           "400": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Invalid operation scope"
+            "$ref": "./shared.json#/components/responses/BadRequest"
           },
           "401": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "No active local session"
+            "$ref": "./shared.json#/components/responses/Unauthorized"
           },
           "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "CSRF or origin check failed"
+            "$ref": "./shared.json#/components/responses/Forbidden"
           },
           "429": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "OIDC authorization flow creation is rate limited"
+            "$ref": "./shared.json#/components/responses/TooManyRequests"
           }
         },
         "security": [

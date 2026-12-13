@@ -20,9 +20,7 @@
             },
             "headers": {
               "ETag": {
-                "schema": {
-                  "type": "string"
-                }
+                "$ref": "./shared.json#/components/headers/ETag"
               }
             }
           }
@@ -51,12 +49,7 @@
         ],
         "parameters": [
           {
-            "in": "header",
-            "name": "If-Match",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/IfMatch"
           }
         ],
         "requestBody": {
@@ -81,9 +74,7 @@
             },
             "headers": {
               "ETag": {
-                "schema": {
-                  "type": "string"
-                }
+                "$ref": "./shared.json#/components/headers/ETag"
               }
             }
           }

@@ -16,24 +16,10 @@
             "description": "Installed plugins, by name and newest install first"
           },
           "401": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Authentication required"
+            "$ref": "./shared.json#/components/responses/Unauthorized"
           },
           "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Insufficient role or token scope"
+            "$ref": "./shared.json#/components/responses/Forbidden"
           }
         },
         "security": [
@@ -79,10 +65,7 @@
             "description": "The digest was already installed; nothing changed",
             "headers": {
               "ETag": {
-                "description": "Current plugin ETag",
-                "schema": {
-                  "type": "string"
-                }
+                "$ref": "./shared.json#/components/headers/ETag"
               }
             }
           },
@@ -97,68 +80,27 @@
             "description": "Plugin installed; it awaits approval of its declared origins",
             "headers": {
               "ETag": {
-                "description": "Current plugin ETag",
-                "schema": {
-                  "type": "string"
-                }
+                "$ref": "./shared.json#/components/headers/ETag"
               },
               "Location": {
-                "description": "Path of the installed plugin",
-                "schema": {
-                  "type": "string"
-                }
+                "$ref": "./shared.json#/components/headers/Location"
               }
             }
           },
           "401": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Authentication required"
+            "$ref": "./shared.json#/components/responses/Unauthorized"
           },
           "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Caller is not a session-authenticated owner"
+            "$ref": "./shared.json#/components/responses/Forbidden"
           },
           "413": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "The module exceeds 32 MiB"
+            "$ref": "./shared.json#/components/responses/PayloadTooLarge"
           },
           "415": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "The body is not application/wasm"
+            "$ref": "./shared.json#/components/responses/UnsupportedMediaType"
           },
           "422": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Plugin refused: plugin_module_invalid (not a plugin OLP can run), plugin_abi_unsupported (built for another ABI version), plugin_manifest_invalid, plugin_dialect_unknown (a profile names a dialect OLP doesn't have), plugin_timed_out or plugin_failed (the module exceeded its limits), or plugin_limit (64 digests are installed)"
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
           }
         },
         "security": [
@@ -181,23 +123,10 @@
         "operationId": "uninstall_plugin",
         "parameters": [
           {
-            "description": "Lowercase hexadecimal SHA-256 digest of the plugin module",
-            "in": "path",
-            "name": "plugin_digest",
-            "required": true,
-            "schema": {
-              "pattern": "^[0-9a-f]{64}$",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/PluginDigestPath"
           },
           {
-            "description": "Current plugin ETag",
-            "in": "header",
-            "name": "If-Match",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/IfMatch"
           }
         ],
         "responses": {
@@ -205,74 +134,25 @@
             "description": "Plugin uninstalled"
           },
           "400": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Malformed digest"
+            "$ref": "./shared.json#/components/responses/BadRequest"
           },
           "401": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Authentication required"
+            "$ref": "./shared.json#/components/responses/Unauthorized"
           },
           "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Caller is not a session-authenticated owner"
+            "$ref": "./shared.json#/components/responses/Forbidden"
           },
           "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Plugin not installed"
+            "$ref": "./shared.json#/components/responses/NotFound"
           },
           "409": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Provider revisions pin the plugin (plugin_pinned); the problem names the providers"
+            "$ref": "./shared.json#/components/responses/Conflict"
           },
           "412": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "ETag mismatch"
+            "$ref": "./shared.json#/components/responses/PreconditionFailed"
           },
           "428": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "If-Match header is required"
+            "$ref": "./shared.json#/components/responses/PreconditionRequired"
           }
         },
         "security": [
@@ -292,14 +172,7 @@
         "operationId": "get_plugin",
         "parameters": [
           {
-            "description": "Lowercase hexadecimal SHA-256 digest of the plugin module",
-            "in": "path",
-            "name": "plugin_digest",
-            "required": true,
-            "schema": {
-              "pattern": "^[0-9a-f]{64}$",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/PluginDigestPath"
           }
         ],
         "responses": {
@@ -314,52 +187,21 @@
             "description": "Installed plugin",
             "headers": {
               "ETag": {
-                "description": "Current plugin ETag",
-                "schema": {
-                  "type": "string"
-                }
+                "$ref": "./shared.json#/components/headers/ETag"
               }
             }
           },
           "400": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Malformed digest"
+            "$ref": "./shared.json#/components/responses/BadRequest"
           },
           "401": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Authentication required"
+            "$ref": "./shared.json#/components/responses/Unauthorized"
           },
           "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Insufficient role or token scope"
+            "$ref": "./shared.json#/components/responses/Forbidden"
           },
           "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Plugin not installed"
+            "$ref": "./shared.json#/components/responses/NotFound"
           }
         },
         "security": [
@@ -385,23 +227,10 @@
         "operationId": "approve_plugin",
         "parameters": [
           {
-            "description": "Lowercase hexadecimal SHA-256 digest of the plugin module",
-            "in": "path",
-            "name": "plugin_digest",
-            "required": true,
-            "schema": {
-              "pattern": "^[0-9a-f]{64}$",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/PluginDigestPath"
           },
           {
-            "description": "Current plugin ETag",
-            "in": "header",
-            "name": "If-Match",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/IfMatch"
           }
         ],
         "requestBody": {
@@ -426,92 +255,33 @@
             "description": "Plugin approved",
             "headers": {
               "ETag": {
-                "description": "Current plugin ETag",
-                "schema": {
-                  "type": "string"
-                }
+                "$ref": "./shared.json#/components/headers/ETag"
               }
             }
           },
           "400": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Malformed digest or request"
+            "$ref": "./shared.json#/components/responses/BadRequest"
           },
           "401": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Authentication required"
+            "$ref": "./shared.json#/components/responses/Unauthorized"
           },
           "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Caller is not a session-authenticated owner"
+            "$ref": "./shared.json#/components/responses/Forbidden"
           },
           "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Plugin not installed"
+            "$ref": "./shared.json#/components/responses/NotFound"
           },
           "409": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Plugin already approved"
+            "$ref": "./shared.json#/components/responses/Conflict"
           },
           "412": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "ETag mismatch"
+            "$ref": "./shared.json#/components/responses/PreconditionFailed"
           },
           "422": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "The origins differ from those the plugin declares (plugin_origins_mismatch)"
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
           },
           "428": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "If-Match header is required"
+            "$ref": "./shared.json#/components/responses/PreconditionRequired"
           }
         },
         "security": [
@@ -544,14 +314,7 @@
             "description": "Plugin index"
           },
           "503": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "This process holds no verified plugin index"
+            "$ref": "./shared.json#/components/responses/ServiceUnavailable"
           }
         },
         "security": [

@@ -5,25 +5,10 @@
         "operationId": "list_notification_deliveries",
         "parameters": [
           {
-            "description": "Opaque cursor returned by the previous page.",
-            "in": "query",
-            "name": "cursor",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/PageCursor"
           },
           {
-            "description": "Page size, from 1 to 200. Defaults to 50.",
-            "in": "query",
-            "name": "limit",
-            "required": false,
-            "schema": {
-              "format": "int32",
-              "maximum": 200,
-              "minimum": 1,
-              "type": "integer"
-            }
+            "$ref": "./shared.json#/components/parameters/PageLimit"
           },
           {
             "description": "Only deliveries of this rule.",
@@ -62,34 +47,13 @@
             "description": "Delivery metadata visible to the caller"
           },
           "400": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Malformed query parameters, or an invalid cursor or page size"
+            "$ref": "./shared.json#/components/responses/BadRequest"
           },
           "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Caller lacks management read access"
+            "$ref": "./shared.json#/components/responses/Forbidden"
           },
           "422": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Invalid filter values"
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
           }
         },
         "security": [
@@ -114,25 +78,10 @@
         "operationId": "list_notification_destinations",
         "parameters": [
           {
-            "description": "Opaque cursor returned by the previous page.",
-            "in": "query",
-            "name": "cursor",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/PageCursor"
           },
           {
-            "description": "Page size, from 1 to 200. Defaults to 50.",
-            "in": "query",
-            "name": "limit",
-            "required": false,
-            "schema": {
-              "format": "int32",
-              "maximum": 200,
-              "minimum": 1,
-              "type": "integer"
-            }
+            "$ref": "./shared.json#/components/parameters/PageLimit"
           }
         ],
         "responses": {
@@ -147,24 +96,10 @@
             "description": "Notification destinations visible to the caller"
           },
           "400": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Malformed query parameters, or an invalid cursor or page size"
+            "$ref": "./shared.json#/components/responses/BadRequest"
           },
           "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Caller lacks management read access"
+            "$ref": "./shared.json#/components/responses/Forbidden"
           }
         },
         "security": [
@@ -187,13 +122,7 @@
         "operationId": "create_notification_destination",
         "parameters": [
           {
-            "description": "Unique mutation key",
-            "in": "header",
-            "name": "Idempotency-Key",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/IdempotencyKey"
           }
         ],
         "requestBody": {
@@ -218,64 +147,22 @@
             "description": "Notification destination created"
           },
           "400": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Idempotency-Key is missing or invalid"
+            "$ref": "./shared.json#/components/responses/BadRequest"
           },
           "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Caller lacks the settings permission or project manager write access"
+            "$ref": "./shared.json#/components/responses/Forbidden"
           },
           "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Project is not visible to the caller"
+            "$ref": "./shared.json#/components/responses/NotFound"
           },
           "409": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Destination name is already taken in this scope, or an idempotency conflict"
+            "$ref": "./shared.json#/components/responses/Conflict"
           },
           "422": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Invalid destination fields or a URL the egress policy refuses"
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
           },
           "503": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Egress policy or database unavailable"
+            "$ref": "./shared.json#/components/responses/ServiceUnavailable"
           }
         },
         "security": [
@@ -315,14 +202,7 @@
         "description": "Read the current test result without sending.",
         "parameters": [
           {
-            "description": "Saved destination ID.",
-            "in": "path",
-            "name": "notification_destination_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/NotificationDestinationIdPath"
           },
           {
             "description": "Client-generated UUID. Use the same ID to replay or check one test. A new ID starts a separate test.",
@@ -347,34 +227,13 @@
             "description": "Current test result"
           },
           "400": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Invalid destination or action UUID"
+            "$ref": "./shared.json#/components/responses/BadRequest"
           },
           "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Caller lacks destination write access"
+            "$ref": "./shared.json#/components/responses/Forbidden"
           },
           "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Destination or test not found, or destination outside the caller’s scope"
+            "$ref": "./shared.json#/components/responses/NotFound"
           }
         },
         "security": [
@@ -410,14 +269,7 @@
         "description": "Send one test from a saved, enabled webhook or email destination. Reusing an action ID returns the existing result without sending or consuming the rate limit.",
         "parameters": [
           {
-            "description": "Saved destination ID.",
-            "in": "path",
-            "name": "notification_destination_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/NotificationDestinationIdPath"
           },
           {
             "description": "Client-generated UUID. Use the same ID to replay or check one test. A new ID starts a separate test.",
@@ -442,44 +294,16 @@
             "description": "Current test result"
           },
           "400": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Invalid destination or action UUID"
+            "$ref": "./shared.json#/components/responses/BadRequest"
           },
           "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Caller lacks destination write access"
+            "$ref": "./shared.json#/components/responses/Forbidden"
           },
           "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Destination or test not found, or destination outside the caller’s scope"
+            "$ref": "./shared.json#/components/responses/NotFound"
           },
           "422": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Disabled destination or unsupported destination type"
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
           },
           "429": {
             "content": {
@@ -535,14 +359,7 @@
         "operationId": "get_notification_destination",
         "parameters": [
           {
-            "description": "",
-            "in": "path",
-            "name": "notification_destination_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/NotificationDestinationIdPath"
           }
         ],
         "responses": {
@@ -557,24 +374,10 @@
             "description": "Notification destination"
           },
           "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Caller lacks management read access"
+            "$ref": "./shared.json#/components/responses/Forbidden"
           },
           "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Destination not found or outside the caller's scope"
+            "$ref": "./shared.json#/components/responses/NotFound"
           }
         },
         "security": [
@@ -597,23 +400,10 @@
         "operationId": "update_notification_destination",
         "parameters": [
           {
-            "description": "",
-            "in": "path",
-            "name": "notification_destination_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/NotificationDestinationIdPath"
           },
           {
-            "description": "Concurrency token returned with the resource",
-            "in": "header",
-            "name": "If-Match",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/IfMatch"
           }
         ],
         "requestBody": {
@@ -638,54 +428,19 @@
             "description": "Notification destination updated"
           },
           "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Caller lacks the settings permission or project manager write access"
+            "$ref": "./shared.json#/components/responses/Forbidden"
           },
           "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Destination not found or outside the caller's scope"
+            "$ref": "./shared.json#/components/responses/NotFound"
           },
           "409": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Name is already taken in this scope"
+            "$ref": "./shared.json#/components/responses/Conflict"
           },
           "412": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "If-Match does not match the current etag"
+            "$ref": "./shared.json#/components/responses/PreconditionFailed"
           },
           "422": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Invalid destination fields or a URL the egress policy refuses"
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
           }
         },
         "security": [
@@ -723,31 +478,13 @@
         "description": "Conditionally delete an unused resource; dependencies and retained history produce a conflict. Completed deletion is replayable with the original idempotency key.",
         "parameters": [
           {
-            "description": "",
-            "in": "path",
-            "name": "notification_destination_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/NotificationDestinationIdPath"
           },
           {
-            "description": "Concurrency token returned with the resource",
-            "in": "header",
-            "name": "If-Match",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/IfMatch"
           },
           {
-            "in": "header",
-            "name": "Idempotency-Key",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/IdempotencyKey"
           }
         ],
         "responses": {
@@ -755,24 +492,10 @@
             "description": "Deleted"
           },
           "409": {
-            "description": "Resource has dependencies or retained history",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/Conflict"
           },
           "412": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "If-Match does not match the current etag"
+            "$ref": "./shared.json#/components/responses/PreconditionFailed"
           }
         },
         "security": [
@@ -811,25 +534,10 @@
         "operationId": "list_notification_rules",
         "parameters": [
           {
-            "description": "Opaque cursor returned by the previous page.",
-            "in": "query",
-            "name": "cursor",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/PageCursor"
           },
           {
-            "description": "Page size, from 1 to 200. Defaults to 50.",
-            "in": "query",
-            "name": "limit",
-            "required": false,
-            "schema": {
-              "format": "int32",
-              "maximum": 200,
-              "minimum": 1,
-              "type": "integer"
-            }
+            "$ref": "./shared.json#/components/parameters/PageLimit"
           }
         ],
         "responses": {
@@ -844,24 +552,10 @@
             "description": "Notification rules visible to the caller"
           },
           "400": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Malformed query parameters, or an invalid cursor or page size"
+            "$ref": "./shared.json#/components/responses/BadRequest"
           },
           "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Caller lacks management read access"
+            "$ref": "./shared.json#/components/responses/Forbidden"
           }
         },
         "security": [
@@ -884,13 +578,7 @@
         "operationId": "create_notification_rule",
         "parameters": [
           {
-            "description": "Unique mutation key",
-            "in": "header",
-            "name": "Idempotency-Key",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/IdempotencyKey"
           }
         ],
         "requestBody": {
@@ -915,54 +603,19 @@
             "description": "Notification rule created"
           },
           "400": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Idempotency-Key is missing or invalid"
+            "$ref": "./shared.json#/components/responses/BadRequest"
           },
           "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Caller lacks the settings permission or project manager write access"
+            "$ref": "./shared.json#/components/responses/Forbidden"
           },
           "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Project is not visible to the caller"
+            "$ref": "./shared.json#/components/responses/NotFound"
           },
           "409": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "An identical rule already exists, or an idempotency conflict"
+            "$ref": "./shared.json#/components/responses/Conflict"
           },
           "422": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Invalid rule fields for its event, a subject or destination outside the rule's project, or a provider event rule in a project"
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
           }
         },
         "security": [
@@ -1001,14 +654,7 @@
         "operationId": "get_notification_rule",
         "parameters": [
           {
-            "description": "",
-            "in": "path",
-            "name": "notification_rule_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/NotificationRuleIdPath"
           }
         ],
         "responses": {
@@ -1023,24 +669,10 @@
             "description": "Notification rule"
           },
           "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Caller lacks management read access"
+            "$ref": "./shared.json#/components/responses/Forbidden"
           },
           "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Rule not found or outside the caller's scope"
+            "$ref": "./shared.json#/components/responses/NotFound"
           }
         },
         "security": [
@@ -1063,23 +695,10 @@
         "operationId": "update_notification_rule",
         "parameters": [
           {
-            "description": "",
-            "in": "path",
-            "name": "notification_rule_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/NotificationRuleIdPath"
           },
           {
-            "description": "Concurrency token returned with the resource",
-            "in": "header",
-            "name": "If-Match",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/IfMatch"
           },
           {
             "description": "Required when setting or canceling a silence",
@@ -1113,64 +732,22 @@
             "description": "Notification rule updated"
           },
           "400": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Invalid request or missing Idempotency-Key for a silence change"
+            "$ref": "./shared.json#/components/responses/BadRequest"
           },
           "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Caller lacks the settings permission or project manager write access"
+            "$ref": "./shared.json#/components/responses/Forbidden"
           },
           "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Rule not found or outside the caller's scope"
+            "$ref": "./shared.json#/components/responses/NotFound"
           },
           "409": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "An identical rule already exists or the Idempotency-Key belongs to another request"
+            "$ref": "./shared.json#/components/responses/Conflict"
           },
           "412": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "If-Match does not match the current etag"
+            "$ref": "./shared.json#/components/responses/PreconditionFailed"
           },
           "422": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Invalid rule fields for its event, a subject or destination outside the rule's project, or a provider event rule in a project"
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
           }
         },
         "security": [
@@ -1208,31 +785,13 @@
         "description": "Conditionally delete an unused resource; dependencies and retained history produce a conflict. Completed deletion is replayable with the original idempotency key.",
         "parameters": [
           {
-            "description": "",
-            "in": "path",
-            "name": "notification_rule_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/NotificationRuleIdPath"
           },
           {
-            "description": "Concurrency token returned with the resource",
-            "in": "header",
-            "name": "If-Match",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/IfMatch"
           },
           {
-            "in": "header",
-            "name": "Idempotency-Key",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/IdempotencyKey"
           }
         ],
         "responses": {
@@ -1240,24 +799,10 @@
             "description": "Deleted"
           },
           "409": {
-            "description": "Resource has dependencies or retained history",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "./shared.json#/components/responses/Conflict"
           },
           "412": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "If-Match does not match the current etag"
+            "$ref": "./shared.json#/components/responses/PreconditionFailed"
           }
         },
         "security": [

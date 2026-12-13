@@ -5,59 +5,22 @@
         "operationId": "list_media_jobs",
         "parameters": [
           {
-            "description": "Opaque cursor returned by the previous page.",
-            "in": "query",
-            "name": "cursor",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/PageCursor"
           },
           {
-            "description": "Page size, from 1 to 200. Defaults to 50.",
-            "in": "query",
-            "name": "limit",
-            "required": false,
-            "schema": {
-              "format": "int32",
-              "maximum": 200,
-              "minimum": 1,
-              "type": "integer"
-            }
+            "$ref": "./shared.json#/components/parameters/PageLimit"
           },
           {
-            "in": "query",
-            "name": "api_key_id",
-            "required": false,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/ApiKeyIdQuery"
           },
           {
-            "in": "query",
-            "name": "provider_id",
-            "required": false,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/ProviderIdQuery"
           },
           {
-            "in": "query",
-            "name": "route",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/RouteQuery"
           },
           {
-            "in": "query",
-            "name": "state",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/StateQuery"
           },
           {
             "in": "query",
@@ -98,44 +61,16 @@
             "description": "Metadata-only asynchronous media job page"
           },
           "400": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Malformed query parameters, or an invalid cursor or page size"
+            "$ref": "./shared.json#/components/responses/BadRequest"
           },
           "401": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Authentication required"
+            "$ref": "./shared.json#/components/responses/Unauthorized"
           },
           "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Insufficient role"
+            "$ref": "./shared.json#/components/responses/Forbidden"
           },
           "422": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Invalid filter value or time range"
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
           }
         },
         "security": [
@@ -160,14 +95,7 @@
         "operationId": "get_media_job",
         "parameters": [
           {
-            "description": "UUIDv7 OLP media job ID",
-            "in": "path",
-            "name": "job_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/JobIdPath"
           }
         ],
         "responses": {
@@ -182,14 +110,7 @@
             "description": "Metadata-only asynchronous media job"
           },
           "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Media job not found"
+            "$ref": "./shared.json#/components/responses/NotFound"
           }
         },
         "security": [
@@ -212,23 +133,10 @@
         "operationId": "delete_media_job",
         "parameters": [
           {
-            "description": "UUIDv7 OLP media job ID",
-            "in": "path",
-            "name": "job_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/JobIdPath"
           },
           {
-            "description": "Current media-job ETag",
-            "in": "header",
-            "name": "If-Match",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/IfMatch"
           }
         ],
         "responses": {
@@ -236,44 +144,16 @@
             "description": "Provider delete confirmed and tombstone finalized"
           },
           "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Media job not found or outside the caller's project scope"
+            "$ref": "./shared.json#/components/responses/NotFound"
           },
           "409": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Another worker holds the job or the provider delete is still pending"
+            "$ref": "./shared.json#/components/responses/Conflict"
           },
           "412": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "ETag precondition failed"
+            "$ref": "./shared.json#/components/responses/PreconditionFailed"
           },
           "428": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "If-Match is required"
+            "$ref": "./shared.json#/components/responses/PreconditionRequired"
           }
         },
         "security": [
@@ -300,14 +180,7 @@
         "operationId": "refresh_media_job",
         "parameters": [
           {
-            "description": "UUIDv7 OLP media job ID",
-            "in": "path",
-            "name": "job_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/JobIdPath"
           }
         ],
         "responses": {
@@ -322,24 +195,10 @@
             "description": "Job after a synchronous reconciliation"
           },
           "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Media job not found or outside the caller's project scope"
+            "$ref": "./shared.json#/components/responses/NotFound"
           },
           "409": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Another worker holds a live claim on the job"
+            "$ref": "./shared.json#/components/responses/Conflict"
           }
         },
         "security": [
@@ -365,14 +224,7 @@
         "operationId": "download_media_job_content",
         "parameters": [
           {
-            "description": "UUIDv7 OLP media job ID",
-            "in": "path",
-            "name": "job_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/JobIdPath"
           },
           {
             "description": "Content variant to download",
@@ -402,34 +254,13 @@
             "description": "Transient artifact stream; content is never persisted by this surface"
           },
           "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Media job not found or outside the caller's project scope"
+            "$ref": "./shared.json#/components/responses/NotFound"
           },
           "409": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "No downloadable content is available for this job or variant"
+            "$ref": "./shared.json#/components/responses/Conflict"
           },
           "422": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Invalid content variant"
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
           }
         },
         "security": [

@@ -5,32 +5,13 @@
         "operationId": "list_request_metadata_gateway_epochs",
         "parameters": [
           {
-            "in": "query",
-            "name": "cursor",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/PageCursor"
           },
           {
-            "in": "query",
-            "name": "limit",
-            "required": false,
-            "schema": {
-              "format": "int32",
-              "maximum": 200,
-              "minimum": 1,
-              "type": "integer"
-            }
+            "$ref": "./shared.json#/components/parameters/PageLimit"
           },
           {
-            "description": "Filter by open, gracefully_closed, unresolved, or acknowledged.",
-            "in": "query",
-            "name": "state",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "./shared.json#/components/parameters/StateQuery"
           }
         ],
         "responses": {
@@ -45,14 +26,7 @@
             "description": "Request metadata gateway process epoch page"
           },
           "400": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Invalid cursor or state filter"
+            "$ref": "./shared.json#/components/responses/BadRequest"
           }
         },
         "security": [
@@ -100,14 +74,7 @@
             "description": "Unclean gateway epoch acknowledged; retained completeness evidence is unchanged"
           },
           "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "./shared.json#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Unclean gateway epoch not found"
+            "$ref": "./shared.json#/components/responses/NotFound"
           }
         },
         "security": [

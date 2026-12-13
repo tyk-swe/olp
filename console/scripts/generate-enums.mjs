@@ -4,13 +4,23 @@ import { consoleRoot, contract, generatedHeader } from './contract.mjs';
 
 const { schemas } = contract.components;
 
+const deref = (node) => {
+  if (!node?.$ref?.startsWith('#/components/')) return node;
+  const [kind, name] = node.$ref.slice('#/components/'.length).split('/');
+  return deref(contract.components[kind]?.[name]);
+};
+
 const billingAuthMode = (credentialProperty) =>
   schemas.PutBillingImportRequest.properties.credential.oneOf.find(
     (variant) => variant.properties?.[credentialProperty]
   )?.properties.auth_mode;
 
 const queryParameter = (path, name) =>
-  contract.paths[path].get.parameters.find((parameter) => parameter.in === 'query' && parameter.name === name)?.schema;
+  deref(
+    contract.paths[path].get.parameters
+      .map(deref)
+      .find((parameter) => parameter.in === 'query' && parameter.name === name)?.schema
+  );
 
 const enums = {
   ADMISSION_PRIORITIES: schemas.AdmissionPriority,
@@ -45,7 +55,7 @@ const enums = {
 };
 
 function declaration([name, schema]) {
-  const values = schema?.enum;
+  const values = deref(schema)?.enum;
   if (!values?.every((value) => typeof value === 'string')) {
     throw new Error(`${name} is not a string enum in the management contract`);
   }
