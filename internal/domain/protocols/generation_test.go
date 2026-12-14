@@ -131,6 +131,9 @@ func TestTranslatedGenerationAcceptsExplicitClientDefaults(t *testing.T) {
 		base, extra    string
 	}{
 		{wire.Chat, wire.Responses, `"model":"route",` + messages, `"store":false,"metadata":{ },"n":1,"frequency_penalty":0.0,"presence_penalty":-0,"logit_bias":{},"logprobs":false,"top_logprobs":0,"service_tier":"auto","modalities":[ "text" ]`},
+		{wire.Chat, wire.Responses, `"model":"route",` + messages, `"n":1.0`},
+		{wire.Chat, wire.Anthropic, `"model":"route",` + messages, `"n":1e0`},
+		{wire.Chat, wire.Bedrock, `"model":"route",` + messages, `"n":10e-1`},
 		{wire.Responses, wire.Chat, `"model":"route","input":"hello","store":false`, `"metadata":{},"truncation":"disabled","service_tier":"auto","top_logprobs":0`},
 		{wire.Anthropic, wire.Chat, `"model":"route","max_tokens":32,` + messages, `"metadata":{}`},
 		{wire.Gemini, wire.Chat, geminiRequestContents, `"generationConfig":{"responseModalities":["TEXT"],"responseLogprobs":false,"presencePenalty":0,"frequencyPenalty":0e-2}`},

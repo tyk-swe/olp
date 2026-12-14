@@ -16,7 +16,7 @@ func bedrockToolName(name string) string {
 }
 
 func encodeBedrock(c *Generation, model, operation string) (Object, error) {
-	if n := c.Parameters["n"]; present(n) && string(n) != "1" {
+	if n := c.Parameters["n"]; present(n) && !wire.IsOne(string(n)) {
 		return nil, unsupported("n")
 	}
 	var schemaFormat Object

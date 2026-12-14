@@ -182,6 +182,11 @@ func ParseCount(raw string) (int64, bool) {
 	return n, ok && n >= 0
 }
 
+func IsOne(raw string) bool {
+	n, ok := ParseCount(raw)
+	return ok && n == 1
+}
+
 func Count(v oif.Value) (int64, bool) {
 	if v.Kind() != oif.Number {
 		return 0, false

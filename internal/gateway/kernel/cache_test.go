@@ -387,7 +387,9 @@ func TestExactCacheUsesEffectiveChatChoiceCount(t *testing.T) {
 	}{
 		{"effective multiple choices", "2", "", 2, 2, [2]string{"bypass", "bypass"}, usage.CacheLookupMultipleChoices},
 		{"requested multiple choices", "1", `,"n":2`, 2, 2, [2]string{"bypass", "bypass"}, usage.CacheLookupMultipleChoices},
+		{"multiple choices in exponent form", "1", `,"n":2e0`, 2, 2, [2]string{"bypass", "bypass"}, usage.CacheLookupMultipleChoices},
 		{"one choice", "1", "", 1, 1, [2]string{"miss", "hit"}, ""},
+		{"one choice in decimal form", "2", `,"n":1.0`, 1, 1, [2]string{"miss", "hit"}, ""},
 		{"caller overrides default", "2", `,"n":1`, 1, 1, [2]string{"miss", "hit"}, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -405,15 +407,15 @@ func TestExactCacheUsesEffectiveChatChoiceCount(t *testing.T) {
 			}
 			h.mock.set("a", func(w http.ResponseWriter, r *http.Request) {
 				var request struct {
-					N int `json:"n"`
+					N float64 `json:"n"`
 				}
-				if err := json.NewDecoder(r.Body).Decode(&request); err != nil || request.N != tc.choices {
-					t.Errorf("provider request n = %d, want %d (decode error: %v)", request.N, tc.choices, err)
+				if err := json.NewDecoder(r.Body).Decode(&request); err != nil || request.N != float64(tc.choices) {
+					t.Errorf("provider request n = %g, want %d (decode error: %v)", request.N, tc.choices, err)
 					w.WriteHeader(http.StatusBadRequest)
 					return
 				}
 				w.Header().Set("Content-Type", "application/json")
-				_, _ = fmt.Fprintf(w, `{"id":"chatcmpl-1","object":"chat.completion","created":1,"model":%q,"choices":[%s],"usage":{"prompt_tokens":2,"completion_tokens":3,"total_tokens":5}}`, modelA, strings.Join(choices[:request.N], ","))
+				_, _ = fmt.Fprintf(w, `{"id":"chatcmpl-1","object":"chat.completion","created":1,"model":%q,"choices":[%s],"usage":{"prompt_tokens":2,"completion_tokens":3,"total_tokens":5}}`, modelA, strings.Join(choices[:tc.choices], ","))
 			})
 			body := []byte(`{"model":"` + routeSlug + `","messages":[{"role":"user","content":"hello"}]` + tc.callerFields + `}`)
 			for i, want := range tc.results {
@@ -452,7 +454,7 @@ func TestResponseCacheClientSurfaces(t *testing.T) {
 		{"chat", "openai", "openai-chat", "openai", "/v1/chat/completions", `{"model":"team-chat","messages":[{"role":"user","content":"hello"}]}`, benchChat, "openai-chat"},
 		{"responses", "openai", "openai-responses", "openai", "/v1/responses", `{"model":"team-chat","input":"hello","store":false}`, `{"id":"resp_1","object":"response","model":"model-a","status":"completed","output":[],"usage":{"input_tokens":2,"output_tokens":3,"total_tokens":5}}`, "responses"},
 		{"anthropic", "anthropic", "anthropic-messages", "anthropic", "/anthropic/v1/messages", `{"model":"team-chat","max_tokens":16,"messages":[{"role":"user","content":"hello"}]}`, `{"id":"msg_1","type":"message","role":"assistant","model":"model-a","content":[{"type":"text","text":"hello"}],"stop_reason":"end_turn","usage":{"input_tokens":2,"output_tokens":3}}`, "anthropic-messages"},
-		{"gemini", "gemini", "gemini-generation", "gemini", "/gemini/v1beta/models/team-chat:generateContent", `{"contents":[{"role":"user","parts":[{"text":"hello"}]}]}`, `{"candidates":[{"index":0,"content":{"role":"model","parts":[{"text":"hello"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":2,"candidatesTokenCount":3,"totalTokenCount":5}}`, "gemini-generate-content"},
+		{"gemini", "gemini", "gemini-generation", "gemini", "/gemini/v1beta/models/team-chat:generateContent", `{"contents":[{"role":"user","parts":[{"text":"hello"}]}],"generationConfig":{"candidateCount":1e0}}`, `{"candidates":[{"index":0,"content":{"role":"model","parts":[{"text":"hello"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":2,"candidatesTokenCount":3,"totalTokenCount":5}}`, "gemini-generate-content"},
 		{"bedrock", "bedrock", "bedrock-converse", "bedrock", "/bedrock/model/team-chat/converse", `{"messages":[{"role":"user","content":[{"text":"hello"}]}],"inferenceConfig":{"maxTokens":16}}`, `{"output":{"message":{"role":"assistant","content":[{"text":"hello"}]}},"stopReason":"end_turn","usage":{"inputTokens":2,"outputTokens":3,"totalTokens":5},"metrics":{"latencyMs":1}}`, "bedrock"},
 		{"bedrock-transformed", "bedrock", "bedrock-converse", "bedrock", "/bedrock/model/team-chat/converse", `{"messages":[{"role":"user","content":[{"text":"hello"}]}],"inferenceConfig":{"maxTokens":16}}`, `{"output":{"message":{"role":"assistant","content":[{"text":"hello"}]}},"stopReason":"end_turn","usage":{"inputTokens":2,"outputTokens":3,"totalTokens":5},"metrics":{"latencyMs":1}}`, "bedrock"},
 	} {
