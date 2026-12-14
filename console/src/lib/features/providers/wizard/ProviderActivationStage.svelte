@@ -30,7 +30,7 @@
   <section class="card stage stack" aria-labelledby="activated-heading">
     <h2 id="activated-heading">Now build a stable route slug.</h2>
     <p class="muted">
-      {provider?.name} is eligible for new route drafts. Activation published an immutable runtime generation.
+      {provider?.name} is live.
     </p>
     <div class="form-actions">
       <a class="button button-primary" href={resolve('routes/new')}> Build default route </a>
@@ -41,7 +41,7 @@
 {:else}
   <section class="card stage stack" aria-labelledby="activation-heading">
     <h2 id="activation-heading">Activate the provider</h2>
-    <p class="muted">Enable at least one model to activate this provider. Testing the connection is optional.</p>
+    <p class="muted">Enable at least one model to activate.</p>
     {#if provider && !provider.connector_ready}<p>This build has no connector for this provider.</p>{/if}
     <div class="form-actions is-sticky">
       {#if onBack}<Button variant="quiet" onclick={onBack} {disabled}>Back</Button>

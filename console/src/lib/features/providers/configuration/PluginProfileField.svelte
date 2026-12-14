@@ -85,9 +85,7 @@
             </option>{/each}
         </optgroup>{/each}
     </select>
-    <small id={`${idPrefix}-plugin-profile-help`}>
-      The provider pins the plugin build by its digest. Moving to another build of the plugin is a new revision.
-    </small>
+    <small id={`${idPrefix}-plugin-profile-help`}> Pinned by plugin digest. </small>
   {/snippet}
 </FormField>
 {#if profiles.isError}<div class="inline-problem full" role="alert">
@@ -124,10 +122,7 @@
   </section>{/if}
 {#if options.length}<fieldset class="plugin-options full" disabled={disabled || !values.document.fieldsAvailable}>
     <legend>Profile options</legend>
-    <p class="plugin-note">
-      The profile places these settings in the upstream address, headers and query parameters it declares, and hands
-      them to the plugin. They are not secret.
-    </p>
+    <p class="plugin-note">Profile options are not secret. Do not enter credentials.</p>
     <div class="form-grid">
       {#each options as option (option.name)}<NativeValueField
           draft={values.document}

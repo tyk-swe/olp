@@ -95,10 +95,6 @@
 
 <section class="section" aria-labelledby="usage-comparison-title">
   <h2 id="usage-comparison-title">Compare estimated cost by route</h2>
-  <p class="section-help">
-    The previous period is the same length and ends when the current period starts. Dates are UTC, with an inclusive
-    start and an exclusive end.
-  </p>
   <form class="filter-bar" onsubmit={compare}>
     <SelectField
       label="Project"
@@ -119,7 +115,7 @@
     <p class="section-help">No projects are available to compare.</p>
   {/if}
   {#if carriedFilters.length}
-    <p class="section-help">Filters from Usage apply to both periods. Turn comparison off to edit them.</p>
+    <p class="section-help">Uses active Usage filters.</p>
     <dl class="detail-list">
       {#each carriedFilters as [key, value] (key)}
         <dt>{filterLabels[key]}</dt>

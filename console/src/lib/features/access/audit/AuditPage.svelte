@@ -66,10 +66,7 @@
 
 <PageTitle title="Audit" />
 
-<PageHeader
-  title="Audit log"
-  description="Security-sensitive actions and outcomes. Credentials, prompts, outputs, raw headers, and tool data are never recorded."
->
+<PageHeader title="Audit log">
   {#snippet actions()}
     <Button onclick={() => audit.refetch()} disabled={audit.isFetching || Boolean(urlProblem)}>Refresh</Button>
   {/snippet}
@@ -145,7 +142,6 @@
     busy={audit.isPlaceholderData}
     emptyWhen={auditEmpty}
     emptyTitle="No audit events"
-    emptyText="Security and configuration changes matching these filters show up here."
     caption="Audit events, newest first"
     columns={['Occurred', 'Actor', 'Action', 'Resource', 'Outcome', 'Source IP', 'User agent']}
     pages={auditEmpty ? undefined : { state: listState, next: audit.data?.nextCursor, label: 'Audit pages' }}

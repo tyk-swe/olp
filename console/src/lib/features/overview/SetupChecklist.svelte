@@ -44,7 +44,7 @@
               {step.label}
               {#if step === progress.nextStep}<NavIcon name="arrow" size={14} />{/if}
             </a>
-            {#if step.current}<p>{step.permissionNote || step.description}</p>{/if}
+            {#if step.current && step.permissionNote}<p>{step.permissionNote}</p>{/if}
           </div>
         </li>
       {/each}

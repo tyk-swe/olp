@@ -29,7 +29,6 @@
   errorTitle="Guardrails didn’t load"
   keepOnRefreshError
   emptyTitle="No checks yet"
-  emptyText="Create a check, then add it to a policy."
   columns={['Name', 'Type', 'Revision', { label: 'Actions', hidden: true }]}
 >
   {#snippet row(value)}

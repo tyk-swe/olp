@@ -136,10 +136,6 @@
 
 <section class="section" aria-labelledby="preview-heading">
   <h2 id="preview-heading">Preview guardrails before dispatch</h2>
-  <p class="section-help">
-    See which guardrails apply to a route and API key on the serving release, without sending a request or evaluating
-    content.
-  </p>
   <QueryView
     query={inputs}
     loading="Loading routes, keys and surfaces…"
@@ -147,7 +143,7 @@
     keepOnRefreshError
   >
     {#snippet empty()}
-      <EmptyState title="No active routes">Publish a route before previewing its guardrails.</EmptyState>
+      <EmptyState title="No active routes" />
     {/snippet}
     <form
       class="card form-card"
@@ -254,11 +250,6 @@
         <td>{entry.notes.map((note) => notes[note]).join(' ') || 'None'}</td>
       {/snippet}
     </QueryTable>
-    {#if preview.data && !preview.isError}
-      <p class="section-help">
-        Static checks do not verify key permissions, provider support, fallback routes or request-specific content.
-      </p>
-    {/if}
   </section>
 {/if}
 

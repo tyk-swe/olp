@@ -8,12 +8,7 @@
   import { formatDate, formatInteger, stateTitle } from '#lib/format.js';
   import { healthTone } from '#lib/features/health/presentation.js';
   import { spoolUsage } from '#lib/features/health/spool.js';
-  import {
-    CHECKPOINT_STALE_SECONDS,
-    ageStatus,
-    oldestPendingStatus,
-    reportedAgeStatus
-  } from '#lib/features/health/staleness.js';
+  import { ageStatus, oldestPendingStatus, reportedAgeStatus } from '#lib/features/health/staleness.js';
 
   function count(value: number | null | undefined): string {
     return value == null ? 'Unknown' : formatInteger(value);
@@ -84,12 +79,9 @@
   </article>
 {/snippet}
 
-{#snippet heading(id: string, title: string, help: string, state: string | undefined)}
+{#snippet heading(id: string, title: string, state: string | undefined)}
   <div class="section-heading">
-    <div>
-      <h2 {id}>{title}</h2>
-      <p class="section-help">{help}</p>
-    </div>
+    <h2 {id}>{title}</h2>
     {@render statusBadge(state)}
   </div>
 {/snippet}
@@ -107,12 +99,7 @@
 </section>
 
 <section class="section" aria-labelledby="plane-title">
-  {@render heading(
-    'plane-title',
-    'Background workers',
-    `Healthy means every fixed worker task, on any replica, has a current checkpoint and the request metadata queue is drained. Metadata and gateway epoch checkpoints go stale after ${CHECKPOINT_STALE_SECONDS} seconds, maintenance has a longer budget, and the stale task count covers every fixed task.`,
-    readiness.asynchronous_plane
-  )}
+  {@render heading('plane-title', 'Background workers', readiness.asynchronous_plane)}
   <dl class="card facts">
     {@render fact(
       'Checkpoints',
@@ -148,9 +135,7 @@
     <div class="section-heading">
       <div>
         <h2 id="persistence-title">Usage accounting</h2>
-        <p class="section-help">
-          Last 24 hours. Missing or uncertain metadata is reported, never silently counted as zero cost.
-        </p>
+        <p class="section-help">Last 24 hours</p>
       </div>
       {#if persistence.data && !persistence.isError}
         <span class="badge" class:success={persistence.data.complete} class:warning={!persistence.data.complete}>
@@ -186,12 +171,7 @@
 {/if}
 
 <section class="section" aria-labelledby="metadata-title">
-  {@render heading(
-    'metadata-title',
-    'Request metadata',
-    'Counters that carry no request content. Reclaimed and duplicate events show recovery in progress, not necessarily an incident.',
-    readiness.request_metadata_consumer
-  )}
+  {@render heading('metadata-title', 'Request metadata', readiness.request_metadata_consumer)}
   <dl class="card facts">
     {@render fact(
       'Metadata completeness',
@@ -230,12 +210,7 @@
 </section>
 
 <section class="section" aria-labelledby="media-title">
-  {@render heading(
-    'media-title',
-    'Media reconciliation',
-    'Tracks asynchronous media jobs. A gap is a job whose upstream outcome could not be established.',
-    readiness.media_reconciliation
-  )}
+  {@render heading('media-title', 'Media reconciliation', readiness.media_reconciliation)}
   <dl class="card facts">
     {@render fact('Pending', count(readiness.media_reconciliation_pending))}
     {@render fact(

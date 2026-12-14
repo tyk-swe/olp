@@ -65,7 +65,7 @@
   </fieldset>
   <fieldset class="checks routes">
     <legend>Routes</legend>
-    <p class="section-help">Leave every route unchecked to allow all current and future routes.</p>
+    <p class="section-help">None checked = all routes.</p>
     {#if routes.isPending}<Skeleton label="Loading routes…" rows={2} />{:else if routes.isError}<QueryError
         query={routes}
         message="Routes are unavailable, so route restrictions cannot be reviewed."
@@ -88,13 +88,13 @@
         label="Allowed published toolset UUIDs"
         bind:value={form.allowedToolsets}
         disabled={!canManage}
-        hint="Comma-separated; an empty list denies all toolsets. Route groups grant no tool access."
+        hint="Comma-separated; blank denies all."
       />
       <InputField
         label="Allowed published agent UUIDs"
         bind:value={form.allowedAgents}
         disabled={!canManage}
-        hint="Comma-separated; an empty list denies all agents."
+        hint="Comma-separated; blank denies all."
       />
       <fieldset class="checks">
         <legend>Provider state</legend>
@@ -103,10 +103,7 @@
           disabled={!canManage}
           label="Allow provider-retained state"
         />
-        <p class="section-help">
-          Permits stored Responses, previous_response_id chains, and lifecycle access. Provider state may retain user
-          content at the upstream provider.
-        </p>
+        <p class="section-help">May retain user content at the upstream provider.</p>
       </fieldset>
       <fieldset class="checks">
         <legend>Response metadata</legend>
@@ -116,10 +113,7 @@
           label="Forbid response caching for this key"
         />
         <CheckField bind:checked={form.responseMetadata} disabled={!canManage} label="Add gateway metadata headers" />
-        <p class="section-help">
-          Adds X-OLP-Attempts, X-OLP-Route-Revision, X-OLP-Provider and X-OLP-Cost to inference responses. The gateway
-          names the serving provider only with this opt-in; an upstream's own error message is relayed as it is.
-        </p>
+        <p class="section-help">Adds X-OLP-* routing headers to responses.</p>
       </fieldset>
       <fieldset class="checks">
         <legend>End-user identity</legend>
@@ -130,7 +124,7 @@
           disabled={!canManage}
           placeholder="Not required"
           options={Object.entries(endUserSourceLabels).map(([value, label]) => ({ value, label }))}
-          hint="Requires a machine token of up to 128 characters. Native fields are OpenAI safety_identifier (preferred) or user, and Anthropic metadata.user_id. Other surfaces require the header. Reports retain only a project-scoped digest; the header is never sent upstream."
+          hint="Machine token (max 128 chars). Only a digest is retained."
         />
       </fieldset>
       <PolicyFields
@@ -151,10 +145,7 @@
             : 'key-allowed-cidrs-help'}
           placeholder="192.0.2.0/24
     2001:db8::/32"></textarea>
-        <small id="key-allowed-cidrs-help">
-          One IPv4 or IPv6 CIDR range per line. Leave empty to allow any client address. Forwarded addresses are
-          accepted only through configured trusted proxies.
-        </small>
+        <small id="key-allowed-cidrs-help">One IPv4/IPv6 CIDR per line. Blank allows all.</small>
         {#if errors.allowedCIDRs}<p id="key-allowed-cidrs-error" class="field-error" role="alert">
             {errors.allowedCIDRs}
           </p>{/if}
@@ -164,7 +155,7 @@
         full
         bind:value={form.allowedRouteGroups}
         disabled={!canManage || Boolean(busy)}
-        hint="Existing group names in the selected project, separated by commas. Explicit routes and group members are combined. Both lists empty allow every route in the project; an empty or missing referenced group grants nothing."
+        hint="Comma-separated group names. Empty routes and groups allow all project routes."
       />
       <InputField
         label="Rotation reminder interval (days)"
@@ -173,7 +164,7 @@
         bind:value={form.rotationIntervalDays}
         placeholder="No scheduled reminder"
         disabled={!canManage || Boolean(busy)}
-        hint="Declare 1–3650 days from creation or the last rotation. Subscribe to key.expiring in Notifications to receive reminders. Secrets rotate only when explicitly requested."
+        hint="1–3650 days."
       />
       <InputField
         label="Limit template"
@@ -181,7 +172,7 @@
         bind:value={form.limitTemplate}
         maxlength={100}
         disabled={!canManage || Boolean(busy)}
-        hint="Optional template in this key’s project. The stricter template or inline limit applies. Manage templates in Project policies."
+        hint="Stricter of template or inline limit applies."
       />
       <NamedLimitFields
         kind="route"
@@ -191,10 +182,7 @@
       <AttributionFields bind:form={form.attributionPolicy} disabled={!canManage || Boolean(busy)} />
       <fieldset class="checks">
         <legend>Allowed attribution keys</legend>
-        <p>
-          Callers may attach short machine-token labels under these keys in the X-OLP-Attribution header. Leave blank to
-          reject every label.
-        </p>
+        <p>Caller labels in X-OLP-Attribution. Blank rejects all.</p>
         <label for="allowed-attribution-keys"> Attribution keys (comma separated) </label>
         <input
           id="allowed-attribution-keys"

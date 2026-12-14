@@ -107,10 +107,6 @@
 
 <section class="card stack-card" aria-labelledby="cache-heading">
   <h2 id="cache-heading">Response caching</h2>
-  <p class="section-help">
-    Cache entries are encrypted and expire automatically. Requests still pass authorization, admission and input
-    guardrails.
-  </p>
   <fieldset disabled={locked}>
     <legend>Cache policy</legend>
     <SelectField
@@ -154,7 +150,7 @@
         />
       </div>
       {#if editor.behavior.cache.scope !== 'key'}<p class="section-help">
-          This scope explicitly permits responses to be reused by other authorized API keys in the same project.
+          Other keys in this project can reuse cached responses.
         </p>{/if}
       <p>Hits count against request limits.</p>
       <CheckField
@@ -168,10 +164,7 @@
         onchange={(event) => toggleCount('budgets', event.currentTarget.checked)}
       />
       {#if editor.behavior.cache.mode === 'semantic'}
-        <p class="section-help">
-          Semantic matching may reuse a response to a similar question. A transformed route is required. Embedding calls
-          are billed normally.
-        </p>
+        <p class="section-help">Embedding calls are billed separately.</p>
         <div class="form-grid">
           <InputField
             label="Embedding route"
@@ -228,7 +221,6 @@
       }}
     />
     {#if editor.behavior.prompt_cache}
-      <p class="section-help">Available on transformed routes. Existing caller controls are preserved.</p>
       <div class="form-grid">
         <SelectField
           label="Anthropic cache lifetime"

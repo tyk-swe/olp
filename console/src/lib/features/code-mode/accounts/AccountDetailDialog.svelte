@@ -155,11 +155,6 @@
         </dd>
       {/if}
     </dl>
-
-    <p class="section-help">
-      Account selection uses pool weights and cooldowns. Provider-reported allowance is informational and separate from
-      local token budgets.
-    </p>
   </div>
 </Dialog>
 

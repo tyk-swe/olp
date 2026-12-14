@@ -46,7 +46,7 @@
 
 <PageTitle title="Projects" />
 
-<PageHeader title="Projects" description="Projects group API keys, routes and limits for a team or app">
+<PageHeader title="Projects">
   {#snippet actions()}{#if canCreate}<Button variant="primary" onclick={startCreate}>New project</Button>{/if}{/snippet}
 </PageHeader>
 
@@ -64,9 +64,6 @@
   retryLabel="Try again"
   busy={false}
   emptyTitle="No projects yet"
-  emptyText={canCreate
-    ? 'Create a project to give a team its own keys, routes and limits.'
-    : 'Ask an owner to add you to a project.'}
   {emptyAction}
   columns={['Name', 'Your role']}
 >

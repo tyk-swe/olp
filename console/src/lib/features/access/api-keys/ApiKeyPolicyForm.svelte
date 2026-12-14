@@ -11,7 +11,6 @@
   import { createQuery } from '@tanstack/svelte-query';
   import type { ApiKey } from '#lib/domain/api-keys/api.js';
   import ApiKeyOverlaps from './ApiKeyOverlaps.svelte';
-  import ReadOnlyNote from '#lib/components/ReadOnlyNote.svelte';
   import { guardUnsavedChanges } from '#lib/editing/unsavedChanges.js';
 
   import {
@@ -119,11 +118,7 @@
 
 <PageHeader
   title={editing ? (canManage ? 'Edit key' : 'Key details') : 'New API key'}
-  description={!services.limitsEnforced
-    ? 'Limits and budgets you set here are saved but not enforced on this installation.'
-    : editing
-      ? 'Changes apply to the existing secret. Apps using it don’t need updating.'
-      : 'You’ll see the secret once, right after you create the key.'}
+  description={!services.limitsEnforced ? 'Limits are saved but not enforced on this installation.' : undefined}
 />
 {#if submitError || formError}<div
     class="inline-problem"
@@ -134,13 +129,6 @@
   >
     {submitError || formError}
   </div>{/if}
-{#if !canManage}
-  <ReadOnlyNote>
-    {editing
-      ? 'This API key policy can be viewed but not changed.'
-      : 'Your role can view API key policies but not create or change them.'}
-  </ReadOnlyNote>
-{/if}
 
 <p class="sr-only" role="status">{busy ? 'Saving key policy…' : ''}</p>
 <form class="card key-form" aria-busy={Boolean(busy)} onsubmit={submit} oninput={touch} onchange={touch} novalidate>

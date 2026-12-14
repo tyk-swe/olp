@@ -88,7 +88,7 @@ test('installation branding restyles the sign-in page for signed-out visitors', 
     const visitor = await browser.newPage({ storageState: { cookies: [], origins: [] } });
     try {
       await visitor.goto('/login');
-      await expect(visitor.getByText('Sign in to manage Harbor Proxy.')).toBeVisible();
+      await expect(visitor.getByText('Harbor Proxy')).toBeVisible();
       await expect(visitor).toHaveTitle(/· Harbor Proxy$/);
       const signInButton = visitor.getByRole('button', { name: 'Sign in', exact: true });
       await expect(signInButton).toHaveCSS('background-color', 'rgb(15, 118, 110)');

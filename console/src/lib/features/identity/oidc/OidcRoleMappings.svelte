@@ -1,7 +1,6 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
   import TextareaField from '#lib/components/TextareaField.svelte';
-  import ReadOnlyNote from '#lib/components/ReadOnlyNote.svelte';
   import type { FieldErrors } from '#lib/editing/validation.js';
   import type { OidcField } from './oidcDraft';
 
@@ -28,10 +27,7 @@
 
 <section class="card stack-card" aria-labelledby="mapping-heading">
   <h2 id="mapping-heading">Roles from your identity provider</h2>
-  <p class="section-help">
-    One mapping per line in <code>claim-value=role</code> form. Email mappings take precedence over group mappings and the
-    default.
-  </p>
+  <p class="section-help">One <code>claim-value=role</code> per line. Email mappings take precedence.</p>
   <TextareaField
     label="Email mappings"
     error={errors.emailMappings}
@@ -49,7 +45,7 @@
     placeholder="platform-team=operator"
   />
   {#if !oidcEnabled}
-    <ReadOnlyNote role={undefined}>Save with OIDC enabled before linking your identity.</ReadOnlyNote>
+    <p class="section-help">Save with OIDC enabled before linking your identity.</p>
   {/if}
   <Button onclick={onLinkIdentity} disabled={!oidcEnabled || busy}>
     {busyKey === 'oidc-link' ? 'Redirecting…' : 'Link my identity'}

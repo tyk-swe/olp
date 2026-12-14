@@ -50,10 +50,6 @@
   }
 </script>
 
-<p class="muted">
-  Bindings belong to configured upstream model names. Principal, snapshot, region and resource scope are declarations
-  until independently observed.
-</p>
 {#if entries.length}<SelectField
     label="Edit model binding"
     value={active}

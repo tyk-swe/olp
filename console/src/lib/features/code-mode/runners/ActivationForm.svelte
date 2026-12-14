@@ -92,8 +92,8 @@
       bind:value={draft.billing}
       error={action.fieldErrors.billing}
       hint={draft.protocol === 'gemini'
-        ? 'Choose included only if your plan covers every selected model. Publishing Google Gemini requires protocol translation.'
-        : 'Choose included only if your plan covers every selected model. Metered usage requires an explicit paid target with a matching published price and credential slot.'}
+        ? 'Choose Included only if all models are covered. Enable translation to publish Gemini.'
+        : 'Choose Included only if all models are covered. Metered needs a paid target with a published price and matching slot.'}
     />
   </fieldset>
   <FormErrorSummary message={action.error} />

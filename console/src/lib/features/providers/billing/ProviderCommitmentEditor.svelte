@@ -36,7 +36,7 @@
   placeholder="300.00"
   disabled={fieldsDisabled}
   oninput={(event) => update(event.currentTarget.value, period)}
-  hint="For provisioned capacity, priced attempts cost zero, this amount is spread across the period's priced usage, and first activation charges the full current period. Disabling traffic keeps the commitment, while published changes and removal (leave empty) apply after the current UTC period, with period changes waiting for a boundary both periods share."
+  hint="First activation charges the full current period; disabling traffic keeps the commitment. Blank removes after the current UTC period."
 />
 <SelectField
   label="Commitment period"

@@ -125,7 +125,7 @@
     onChange?.();
   }}
   options={credentialSourceOptions}
-  hint="Caller mode requires X-OLP-Provider-Credential and keeps the endpoint and profile fixed. Keep an operator credential for probes and certification. Caller secrets are never saved or shared between targets."
+  hint="Caller mode requires X-OLP-Provider-Credential. Keep an operator credential for probes."
 />
 <!-- A plugin provider's endpoint is its profile's address, which the server sets. -->
 {#if showsEndpoint(values, spec)}
@@ -180,7 +180,7 @@
     oninput={(event) => setBatchStorageValue('input_uri_prefix', event.currentTarget.value)}
     disabled={fieldsDisabled}
     placeholder={batchStoragePlaceholder('input')}
-    hint="Allowed object storage prefix for batch input files."
+    hint="Allowed batch input storage prefix."
   />
   <InputField
     label="Batch output URI prefix"
@@ -189,7 +189,7 @@
     oninput={(event) => setBatchStorageValue('output_uri_prefix', event.currentTarget.value)}
     disabled={fieldsDisabled}
     placeholder={batchStoragePlaceholder('output')}
-    hint="Prefix must be owned by the operator and ends with a slash."
+    hint="Must be operator-owned and end with /."
   />
   {#if values.profileId === 'bedrock-batch-inference'}
     <InputField
@@ -211,7 +211,7 @@
     disabled={fieldsDisabled}
     placeholder="gs://bucket/documents/"
     rows={3}
-    hint="One GCS prefix per line. Native document locations outside these prefixes are refused, and an empty list grants no document locations. Inline documents need no prefix. The cloud region is the Document AI location, such as us or eu, and each model names a processor ID."
+    hint="One GCS prefix per line; empty allows none."
   />
 {/if}
 {#if hasDeployment(spec)}

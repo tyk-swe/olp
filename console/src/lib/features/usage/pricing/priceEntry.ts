@@ -19,7 +19,7 @@ const priceFields = [
       id: 'cached-input-price',
       label: 'Cached input / million',
       placeholder: '0.25',
-      help: 'Leave empty to bill cached tokens at the full input rate.'
+      help: 'Blank bills at full input rate.'
     },
     decimal: 'cached_input_per_million',
     rate: true
@@ -30,7 +30,7 @@ const priceFields = [
       id: 'cache-write-price',
       label: 'Cache write / million',
       placeholder: '3.00',
-      help: 'Leave empty to bill cache writes at the full input rate.'
+      help: 'Blank bills at full input rate.'
     },
     decimal: 'cache_write_input_per_million',
     rate: true
@@ -41,7 +41,7 @@ const priceFields = [
       id: 'cache-write-5m-price',
       label: 'Cache write 5m / million',
       placeholder: '3.00',
-      help: 'Defaults to the cache write rate, then input.'
+      help: 'Defaults to cache write, then input.'
     },
     decimal: 'cache_write_5m_input_per_million',
     rate: true
@@ -52,7 +52,7 @@ const priceFields = [
       id: 'cache-write-1h-price',
       label: 'Cache write 1h / million',
       placeholder: '6.00',
-      help: 'Defaults to the cache write rate, then input.'
+      help: 'Defaults to cache write, then input.'
     },
     decimal: 'cache_write_1h_input_per_million',
     rate: true
@@ -89,7 +89,7 @@ const priceFields = [
       id: 'audio-output-price',
       label: 'Audio output / million',
       placeholder: '16.00',
-      help: 'Defaults to the output rate.'
+      help: 'Defaults to output rate.'
     },
     decimal: 'audio_output_per_million',
     rate: true
@@ -100,7 +100,7 @@ const priceFields = [
       id: 'image-input-price',
       label: 'Image input / million',
       placeholder: '6.00',
-      help: 'Defaults to the input rate.'
+      help: 'Defaults to input rate.'
     },
     decimal: 'image_input_per_million',
     rate: true
@@ -122,7 +122,7 @@ const priceFields = [
       id: 'image-output-price',
       label: 'Image output / million',
       placeholder: '24.00',
-      help: 'Defaults to the output rate.'
+      help: 'Defaults to output rate.'
     },
     decimal: 'image_output_per_million',
     rate: true
@@ -133,7 +133,7 @@ const priceFields = [
       id: 'per-request-price',
       label: 'Per-request fee',
       placeholder: '0.01',
-      help: 'Charged once per successful attempt.'
+      help: 'Per successful attempt.'
     },
     decimal: 'per_request',
     rate: false
@@ -149,7 +149,7 @@ const priceFields = [
       id: 'storage-price',
       label: 'Storage / GiB-day',
       placeholder: '0.10',
-      help: 'One GiB is 1,073,741,824 bytes.'
+      help: '1 GiB = 1,073,741,824 bytes.'
     },
     decimal: 'storage_per_gib_day',
     rate: false
@@ -170,7 +170,7 @@ const priceFields = [
       id: 'batch-multiplier',
       label: 'Batch multiplier',
       placeholder: '0.50',
-      help: 'Applies to usage marked batch; batch usage without a multiplier is unpriced.'
+      help: 'Multiplier for batch usage.'
     },
     decimal: 'batch_multiplier',
     rate: false

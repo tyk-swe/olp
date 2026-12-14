@@ -35,7 +35,6 @@
   import { listApiKeyPage, type ApiKey } from '#lib/domain/api-keys/api.js';
   import SecretDialog from '#lib/components/SecretDialog.svelte';
   import CursorPagination from '#lib/components/CursorPagination.svelte';
-  import ReadOnlyNote from '#lib/components/ReadOnlyNote.svelte';
   import type { ApiKeyListState } from '#lib/features/access/api-keys/apiKeyListState.js';
 
   const rotateMutation = useMutation();
@@ -181,10 +180,7 @@
   }
 </script>
 
-<PageHeader
-  title="API keys"
-  description="Manage client access with scoped API keys, route permissions, and usage limits."
->
+<PageHeader title="API keys">
   {#snippet actions()}
     {#if canManage}<a class="button button-primary" href={resolve('keys/new')}> New API key </a>
     {/if}
@@ -193,9 +189,6 @@
 {#if !services.limitsEnforced}<div class="key-notice">
     <Callout tone="info">Limit and budget policies are saved but not enforced yet.</Callout>
   </div>{/if}
-{#if !canManage}
-  <ReadOnlyNote>Your role can view API keys but not create, edit, rotate, or revoke them.</ReadOnlyNote>
-{/if}
 {#if tableError}<div class="key-notice">
     <Callout tone="danger">{tableError}</Callout>
   </div>{/if}
@@ -228,7 +221,6 @@
 >
   {#snippet empty()}
     <EmptyState title={createdBy ? 'No API keys created by this person' : 'No API keys'}>
-      {createdBy ? 'Pick someone else or show every key.' : 'Create a scoped key for your clients.'}
       {#snippet action()}
         {#if createdBy}<Button onclick={() => filterIssuer('')}>Show all keys</Button>{/if}
         {#if canManage && !createdBy}<a class="button button-primary" href={resolve('keys/new')}> Create first key </a>
@@ -276,7 +268,7 @@
           inputmode="numeric"
           bind:value={overlapSeconds}
           disabled={busy || rotationAttempted}
-          hint="0 ends all previous overlaps when gateways refresh. A positive value allows up to 24 hours, bounded by key expiry. Existing overlap deadlines stay unchanged."
+          hint="0 ends previous overlaps on gateway refresh. Up to 24 hours."
         />
         {#if rotateMutation.error}<Callout tone="danger">
             {rotateMutation.error} Retry uses the same request and overlap to recover its result. Close this dialog to start

@@ -11,7 +11,6 @@
 <ProjectPolicyEditor
   name="attribution policy"
   savedMessage="Attribution policy saved."
-  help="Labels apply to every inference key in this project. Pinned values cannot be overridden by keys or callers. Clear all fields to remove the project policy."
   queryKey={projectKeys.attributionPolicy(projectId)}
   fetch={(signal) => getProjectAttributionPolicy(projectId, signal)}
   save={(etag, input) => putProjectAttributionPolicy(projectId, etag, input)}

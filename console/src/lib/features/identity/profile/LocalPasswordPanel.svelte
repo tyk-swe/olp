@@ -52,7 +52,7 @@
       {#snippet actions()}<Button small onclick={onRetryIdentities}>Try again</Button>{/snippet}
     </Callout>
   {:else if enrollmentNeeded && !enrollmentVerified}
-    <p class="section-help">A fresh identity-provider sign-in is required before adding a durable local credential.</p>
+    <p class="section-help">Requires a fresh IdP sign-in.</p>
     {#if passwordError}<p id="password-error" class="field-error" role="alert">
         {passwordError}
       </p>{/if}
@@ -103,6 +103,6 @@
     <Button variant="primary" busy={saving} type="submit">
       {saving ? 'Saving…' : enrollmentNeeded ? 'Add local password' : 'Change password'}
     </Button>
-    <p class="section-help">This change revokes every previous session and rotates this browser to a new session.</p>
+    <p class="section-help">Revokes all other sessions.</p>
   {/if}
 </form>

@@ -11,10 +11,7 @@
 
 <div class="form-field">
   <CheckField id="code-translation" label="Translate between client protocols" bind:checked={translation} />
-  <small>
-    Lets Claude Code, Codex CLI and OpenCode use models whose subscription speaks another protocol. Requests and replies
-    are translated over HTTP. Codex CLI falls back from WebSockets to HTTP for those models.
-  </small>
+  <small>Translates requests over HTTP when the subscription uses another protocol.</small>
 </div>
 
 {#if hasCodex || codexCLIIdentity}
@@ -24,9 +21,7 @@
       label="Enable Codex CLI identity compatibility"
       bind:checked={codexCLIIdentity}
     />
-    <small>
-      Normalizes Codex CLI identity headers and request structure on native Codex HTTP and WebSocket traffic.
-    </small>
+    <small>Normalizes Codex CLI headers and request structure.</small>
     {#if codexCLIIdentity}
       <Callout tone="warning">
         Using subscription accounts with Codex CLI identity compatibility may violate provider terms and risk account

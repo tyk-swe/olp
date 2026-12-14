@@ -17,7 +17,6 @@
   import { providerKeys } from '#lib/domain/providers/api.js';
   import { guardUnsavedChanges } from '#lib/editing/unsavedChanges.js';
   import ConflictNotice from '#lib/components/ConflictNotice.svelte';
-  import ReadOnlyNote from '#lib/components/ReadOnlyNote.svelte';
   import { errorMessage as providerDetailError } from '#lib/management/http.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import ProviderConfigurationSection from '#lib/features/providers/configuration/ProviderConfigurationSection.svelte';
@@ -116,9 +115,6 @@
   </Callout>
 {:else}
   {#key editorView.explicitReloadEpoch}
-    {#if !canManage}<ReadOnlyNote>
-        Your role can view this provider but not change, test, or activate it.
-      </ReadOnlyNote>{/if}
     {#if current.pending_activation && current.active_revision != null}
       <div class="pending">
         <Callout tone="warning" title={`Revision ${current.active_revision} remains live`}>

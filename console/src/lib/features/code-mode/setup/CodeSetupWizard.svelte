@@ -198,7 +198,6 @@
 
 <Dialog
   title="Quick setup"
-  description="Connect a subscription, publish a route, and get ready-to-paste client configuration."
   placement="side"
   size="wide"
   busy={publishAction.busy || enrolling}

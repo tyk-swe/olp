@@ -8,10 +8,6 @@
 
 <fieldset {disabled}>
   <legend>Attribution budgets</legend>
-  <p class="section-help">
-    Cap project spend by label and value across keys. Caller-selected labels are allocation controls. Require or pin
-    labels in attribution policy to prevent callers from omitting or changing them.
-  </p>
   {#each form as row (row.id)}
     <div class="budget-pair">
       <InputField label="Attribution label" bind:value={row.label} maxlength={64} />

@@ -82,7 +82,6 @@
         onchange={chooseCompatibleProvider}
         placeholder="Custom endpoint"
         options={selectedSpec.presets.map((preset) => ({ value: preset.id, label: preset.label }))}
-        hint="Presets fill reviewed connector values. Custom endpoint keeps every field manual."
       />{/if}
     {#if selectedVendor}<div class="vendor-note full" aria-live="polite">
         <strong>{selectedVendor.name}</strong>
@@ -147,11 +146,7 @@
       </FormField>{/if}
     {#if grantRequired}<div class="full">
         <Callout title="Grant enrollment">
-          This profile signs in with a grant instead of a pasted credential.
-          {signInNext
-            ? 'After saving, follow the plugin to sign in upstream by pasting back what its page returns or approving its device code.'
-            : 'The draft holds a grant from an earlier sign-in.'}
-          OLP keeps the grant encrypted and the console never sees it.
+          {signInNext ? 'After saving, sign in upstream.' : 'This draft uses an existing grant.'}
         </Callout>
       </div>{:else if credentialRequired}<div class="form-field full">
         <CheckField label="Use an external credential version" bind:checked={draft.useExternalCredential} />
@@ -170,15 +165,10 @@
                 required
               />
             {/snippet}
-          </FormField>{/if}<small id="credential-help">
-          Sent once to this installation; never saved by the console or returned by the API.{#if plugin}
-            The plugin's hosting adaptation places it in the headers and query parameters the profile declares.{/if}
-        </small>
+          </FormField>{/if}<small id="credential-help"> Write-only; never returned. </small>
       </div>{:else}<div class="full">
         <Callout title="No stored credential">
-          {draft.authMode === 'none'
-            ? 'No authentication will be sent to this endpoint.'
-            : 'This provider uses the workload identity available to the OLP process.'}
+          {draft.authMode === 'none' ? 'No authentication is sent.' : 'Uses the deployment’s workload identity.'}
         </Callout>
       </div>{/if}
   </div>

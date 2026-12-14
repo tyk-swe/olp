@@ -14,7 +14,6 @@
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import { isEtagMismatch } from '#lib/management/http.js';
 
-  import ReadOnlyNote from '#lib/components/ReadOnlyNote.svelte';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { pluginKeys } from '#lib/features/plugins/api.js';
   import PluginIndexSection from '#lib/features/plugins/PluginIndex.svelte';
@@ -106,16 +105,10 @@
 
 <PageTitle title="Plugins" />
 
-<PageHeader
-  title="Plugins"
-  description="Add provider profiles, guardrails and route predicates. Uploaded WebAssembly modules run confined, and an owner approves their declared origins before use."
-/>
+<PageHeader title="Plugins" />
 {#if access.allows('GET /api/v1/code/plugin-builds')}
   <section class="card stack-card" aria-labelledby="provider-build-heading">
     <h2 id="provider-build-heading">Code Mode providers</h2>
-    <p class="section-help">
-      Review immutable runner builds and their permissions separately from the reviewed WebAssembly plugin index.
-    </p>
     {#key access.user?.id}
       <ProviderBuilds />
     {/key}
@@ -127,10 +120,6 @@
 {#if canManage}
   <section class="card stack-card" aria-labelledby="plugin-install-heading">
     <h2 id="plugin-install-heading">Upload a plugin module</h2>
-    <p class="section-help">
-      OpenLLMProxy reads the manifest the module declares and holds the plugin until you approve its origins. Upstream
-      terms of use are the operator's responsibility.
-    </p>
     <form onsubmit={install} novalidate>
       <label class="form-field">
         <span>Plugin module (.wasm)</span><input
@@ -144,15 +133,11 @@
       </Button>
     </form>
   </section>
-{:else}
-  <ReadOnlyNote>Only owners can install, approve or uninstall plugins.</ReadOnlyNote>
 {/if}
 
 <QueryView query={plugins} loading="Loading plugins…" emptyWhen={!plugins.data?.items.length}>
   {#snippet empty()}
-    <EmptyState title="No plugins installed">
-      Installed plugins and the profiles and origins they declare appear here.
-    </EmptyState>
+    <EmptyState title="No plugins installed" />
   {/snippet}
   <div class="plugin-list stack">
     {#each plugins.data?.items ?? [] as plugin (plugin.digest)}

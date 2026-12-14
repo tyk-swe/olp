@@ -100,11 +100,7 @@
 </script>
 
 <PageTitle title="New investigation" />
-<PageHeader
-  title="New investigation"
-  description="Save filters, references and your summary. Source payloads are not saved."
-  back={{ href: resolve('investigations'), label: 'All investigations' }}
-/>
+<PageHeader title="New investigation" back={{ href: resolve('investigations'), label: 'All investigations' }} />
 <QueryError query={projects} title="Project memberships didn’t load" retryLabel="Retry memberships" />
 <form novalidate onsubmit={save}>
   <SelectField
@@ -161,7 +157,6 @@
   </fieldset>
   <fieldset>
     <legend>Evidence references ({evidence.length} of 100)</legend>
-    <p class="section-help">References must belong to the chosen project. Source evidence may expire independently.</p>
     {#if evidence.length}
       <ul>
         {#each evidence as item, index (index)}

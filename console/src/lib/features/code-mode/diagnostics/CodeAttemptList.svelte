@@ -141,9 +141,7 @@
     </dl>
 
     {#if attempt.state === 'uncertain'}
-      <p class="section-help">
-        Consumption is uncertain. The reservation stays charged durably and OLP will not replay this request.
-      </p>
+      <p class="section-help">Consumption uncertain; reservation remains charged and is not replayed.</p>
     {/if}
 
     <Advanced label="Technical details">

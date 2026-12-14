@@ -11,7 +11,6 @@
 <ProjectPolicyEditor
   name="end-user policy"
   savedMessage="End-user policy saved."
-  help="Project limits are shared across its keys for the same end-user digest. Every inference key must select an identifier source while this policy is enabled."
   queryKey={projectKeys.endUserPolicy(projectId)}
   fetch={(signal) => getProjectEndUserPolicy(projectId, signal)}
   save={(etag, input) => putProjectEndUserPolicy(projectId, etag, input)}

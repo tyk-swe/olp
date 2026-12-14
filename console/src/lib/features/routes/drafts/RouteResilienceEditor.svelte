@@ -66,10 +66,6 @@
         editor.touch();
       }}
     />
-    <p class="section-help">
-      All foreground targets must use caller credentials. Usage and prices remain visible, and request, token and
-      concurrency limits still apply. Fallback and selector routes must use the same policy.
-    </p>
   </fieldset>
   <fieldset disabled={locked}>
     <legend>Provider-fetched documents</legend>
@@ -81,16 +77,12 @@
         editor.touch();
       }}
     />
-    <p class="section-help">
-      The gateway never fetches document bytes itself. Leave this off unless this route is meant to send caller-named
-      document URLs to the provider.
-    </p>
   </fieldset>
   <fieldset disabled={locked}>
     <legend>Request size</legend>
     <InputField
       label="Maximum request body (bytes)"
-      hint="Lowers the installation limit for JSON, uploads and client WebSocket messages. Empty inherits the installation limit."
+      hint="Empty inherits installation limit."
       type="number"
       min="1"
       max="1073741824"
@@ -110,10 +102,6 @@
 
   <fieldset>
     <legend>Fallback routes</legend>
-    <p class="section-help">
-      When this route cannot serve a request for a named reason, OLP tries these routes in order, within this route's
-      deadline and attempt budget. A committed stream never falls back.
-    </p>
     {#each editor.behavior.fallbacks as fallback, index (index)}
       <div class="fallback">
         <InputField label="Route slug" bind:value={fallback.route} oninput={editor.touch} disabled={locked} />
@@ -145,10 +133,6 @@
 
   <fieldset>
     <legend>Retries on the same target</legend>
-    <p class="section-help">
-      Retries wait with full jitter, count against the attempt budget and the deadline, and never follow a committed
-      response or an ambiguous creation.
-    </p>
     {#each retryClasses as [kind, label] (kind)}
       {@const rule = editor.behavior.retry[kind]}
       <div class="retry">
@@ -200,7 +184,7 @@
   <div class="form-grid">
     <SelectField
       label="Session affinity"
-      hint="Keeps one session on the same target and slot while it stays eligible, raising provider prompt-cache hits."
+      hint="Keeps a session on the same target for prompt caching."
       value={editor.behavior.affinity?.source ?? ''}
       onchange={(event) => setAffinity(event.currentTarget.value)}
       disabled={locked}
@@ -245,11 +229,10 @@
       disabled={locked}
     />
     <small>
-      The first selector whose predicate matches narrows the route to targets carrying its tags, or delegates to another
-      route. For example
+      Example
       <code>
         [{'{'}"id": "short", "when": {'{'}"max_input_tokens": 2000}, "tags": ["small"]}]
-      </code>. Simulation explains which selector matched.
+      </code>
     </small>
   </div>
 </section>

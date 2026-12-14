@@ -20,16 +20,11 @@
       label="End-user limit template"
       bind:value={form.limitTemplate}
       {disabled}
-      hint="The template caps defaults and digest overrides independently. Empty detaches the template."
+      hint="Blank detaches template."
     />
-    <p class="section-help">
-      Each identified user gets these limits. Blank limits are unlimited. Policies on other boundaries still apply.
-    </p>
+    <p class="section-help">Blank = unlimited.</p>
     <LimitFields allowInheritedBasis bind:form={form.defaults} {prefix} />
     <Advanced label="Digest overrides and blocking">
-      <p class="section-help">
-        An override replaces all defaults here for one digest. A blocked digest is refused regardless of its limits.
-      </p>
       {#each form.overrides as override, index (override.id)}
         <fieldset class="override">
           <legend>Override {index + 1}</legend>
@@ -60,9 +55,7 @@
           rows={3}
           spellcheck="false"
           aria-describedby={`${prefix}-blocked-help`}></textarea>
-        <small id={`${prefix}-blocked-help`}>
-          One lowercase SHA-256 digest per line, up to 256. Use the key’s end-user lookup to derive a digest.
-        </small>
+        <small id={`${prefix}-blocked-help`}>One lowercase SHA-256 digest per line (max 256).</small>
       </div>
     </Advanced>
   {/if}

@@ -72,7 +72,7 @@
       {#if draft.kind === 'key_end_user' || draft.kind === 'project_end_user'}<InputField
           label="End-user digest"
           error={errors.digest}
-          hint="Use the digest from end-user lookup, never a raw identifier."
+          hint="Use digest from end-user lookup."
           required
           bind:value={draft.digest}
         />{/if}
@@ -88,16 +88,13 @@
       <InputField
         label="Earlier expiry (optional)"
         error={errors.expires}
-        hint="Your local time. Blank uses the budget-window end."
+        hint="Local time. Blank = window end."
         type="datetime-local"
         bind:value={draft.expires}
       />
       <InputField label="Reason" error={errors.reason} bind:value={draft.reason} required />
     </div>
   </fieldset>
-  {#if submitted}<p class="section-help">
-      Retry preserves the original request to recover a lost response without adding another increase.
-    </p>{/if}
   <div class="form-actions">
     <Button disabled={busy} onclick={onCancel}>Cancel</Button>
     {#if submitted}<Button disabled={busy} onclick={onReset}>Start another request</Button>{/if}

@@ -71,10 +71,7 @@
   onDestroy(() => authLifecycle.abortAuthenticationWork());
 </script>
 
-<PageHeader
-  title="Create your account"
-  description="This first account owns the installation. You can invite operators and developers next."
-/>
+<PageHeader title="Create owner account" />
 
 <form novalidate onsubmit={submit}>
   {#if action.error}
@@ -102,7 +99,6 @@
     autocomplete="organization"
     bind:value={values.installationName}
     disabled={action.busy}
-    hint="Names this deployment in the console. Leave blank to keep the default."
     error={errors.installationName}
   />
 
@@ -128,7 +124,7 @@
     minlength={PASSWORD_MIN_LENGTH}
     bind:value={values.password}
     disabled={action.busy}
-    hint="At least {PASSWORD_MIN_LENGTH} characters. A password manager is recommended."
+    hint="At least {PASSWORD_MIN_LENGTH} characters."
     error={errors.password}
   />
 
@@ -168,8 +164,6 @@
   </Button>
 </form>
 
-<p class="privacy-note">Credentials are sent only to this installation and are never written to console storage.</p>
-
 <style>
   form {
     display: grid;
@@ -179,12 +173,5 @@
 
   .summary {
     border-radius: var(--radius-card);
-  }
-
-  .privacy-note {
-    margin: var(--space) 0 0;
-    color: var(--foreground-muted);
-    font-size: var(--text-caption);
-    text-align: center;
   }
 </style>

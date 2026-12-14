@@ -39,7 +39,6 @@
     class="mono"
     required
     placeholder="Attempt ID, also the CloudEvents event ID"
-    hint="Accepted means this sink answered 2xx and OLP recorded it. It says nothing about downstream ledger posting."
     bind:value={attemptInput}
   />
   <div class="form-actions">

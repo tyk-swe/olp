@@ -62,9 +62,7 @@
   referenceError={keys.error}
 >
   {#snippet children({ fieldErrors })}
-    <p class="section-help">
-      Optional hard UTC token caps. All matching enabled budgets apply together, and scope cannot change after creation.
-    </p>
+    <p class="section-help">UTC token caps. Scope cannot change after creation.</p>
     <SelectField
       label="Route scope"
       full

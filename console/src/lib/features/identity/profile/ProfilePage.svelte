@@ -186,7 +186,7 @@
 
 <PageTitle title="Your profile" />
 
-<PageHeader title="Your profile" description="Your name, password, linked sign-ins, and where you’re signed in." />
+<PageHeader title="Your profile" />
 {#if identity.reauthenticationRequest}
   <ReauthenticateDialog
     title={identity.reauthenticationRequest.purpose === 'oidc_link'

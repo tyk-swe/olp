@@ -45,9 +45,7 @@
 
 <form class="card form-card" onsubmit={evaluate}>
   <h2>Try a policy</h2>
-  <p class="section-help">
-    Test a policy without saving the content you enter. External guardrails send it to their configured endpoints.
-  </p>
+  <p class="section-help">External guardrails send input to their configured endpoints.</p>
   <SelectField
     label="Policy revision"
     required

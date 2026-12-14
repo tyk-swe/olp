@@ -20,7 +20,6 @@
   columns={['Name', 'Backend', 'Route', 'Access', 'Actions']}
   caption="Cloud retrieval bindings"
   emptyTitle="No retrieval bindings"
-  emptyText="No cloud retrieval bindings are configured."
   busy={false}
 >
   {#snippet row(item)}

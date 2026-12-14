@@ -31,10 +31,7 @@
 <section aria-labelledby="budget-heading">
   <h2 id="budget-heading">Spending limits</h2>
   <p class="section-help">
-    {#if services.limitsEnforced}Amounts use the installation currency and time zone. Requests are refused once the
-      spend so far plus requests still running would pass the limit. These are estimates, so treat them as guard rails
-      rather than invoice caps.{:else}Save daily and monthly budget amounts for future enforcement. Spending is not
-      measured or restricted yet.{/if}
+    {services.limitsEnforced ? 'Estimates in installation currency and time zone.' : 'Saved only; not enforced yet.'}
   </p>
   <div class="form-grid budget-inputs">
     <div class="form-field">
@@ -46,7 +43,7 @@
           {#each matchingGroups as group (group.id)}<option value={group.id}>
               {group.name}
             </option>{/each}
-        </select><small> All keys in the group share its cost budget and keep their own limits. </small>{/if}
+        </select>{/if}
     </div>
     <InputField
       label="Daily cost budget (optional)"

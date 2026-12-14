@@ -119,7 +119,7 @@
           />
           <InputField
             label="Shadow sample"
-            hint="Mirror this share of requests here; leave empty to serve."
+            hint="Mirror share; blank serves normally."
             type="number"
             min="0"
             max="1"

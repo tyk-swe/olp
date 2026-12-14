@@ -141,10 +141,8 @@
 
 <div class="warning">
   <Callout tone="warning">
-    Capture is opt-in and sends content from memory to an installation sink. Policies without redactors capture <strong>
-      unredacted
-    </strong> content. Local detectors check selected fields first and drop the whole capture if inspection fails or is incomplete,
-    but they can't guarantee that every secret or personal detail is removed.
+    Policies without redactors capture <strong>unredacted</strong> content. Local detectors cannot guarantee all secrets or
+    PII are removed.
   </Callout>
 </div>
 <QueryView query={captureConfig} loading="Loading capture…" errorTitle="Capture settings are unavailable." compact>
@@ -178,7 +176,6 @@
 
 {#if canManageProjects || canManageInstallation}
   <div class="toolbar">
-    <p class="section-help">Choose which prompts and responses are kept, for which projects, and where they go.</p>
     <div class="page-actions"><Button variant="primary" onclick={() => openEditor(null)}>New policy</Button></div>
   </div>
 {/if}
@@ -191,7 +188,6 @@
   loading="Loading capture policies…"
   errorTitle="Capture policies are unavailable."
   emptyTitle="No capture policies yet"
-  emptyText="Prompts and responses are not stored unless a policy turns capture on."
   columns={[
     'Scope',
     'Sink',

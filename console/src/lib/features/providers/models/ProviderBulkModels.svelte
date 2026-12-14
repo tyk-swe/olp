@@ -35,9 +35,6 @@
 
 <section class="card bulk stack" aria-labelledby="bulk-heading">
   <h2 id="bulk-heading">Validate models in bulk</h2>
-  <p class="description muted">
-    Select the models to enable. Validation uses bounded upstream requests and records a result for each capability.
-  </p>
   <QueryError query={models} message="Models could not be loaded." />
   <BulkModelInputs
     items={models.data?.items ?? []}
@@ -64,9 +61,5 @@
 <style>
   .bulk {
     padding: var(--pad-card);
-  }
-
-  .description {
-    margin-top: -0.5rem;
   }
 </style>

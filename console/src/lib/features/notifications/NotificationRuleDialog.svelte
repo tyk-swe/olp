@@ -63,12 +63,7 @@
   );
 </script>
 
-<Dialog
-  title="New alert rule"
-  description="Send an alert to a destination when something happens, such as a budget threshold."
-  placement="side"
-  {onClose}
->
+<Dialog title="New alert rule" placement="side" {onClose}>
   {#snippet children(close)}
     <form onsubmit={onSubmit}>
       <fieldset disabled={busy}>

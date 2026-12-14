@@ -16,11 +16,6 @@
 
 <section class="card stack-card" aria-labelledby="realtime-trace-heading">
   <h2 id="realtime-trace-heading">Realtime event timeline</h2>
-  <p class="section-help">
-    Paste a native event array to inspect turn order, voice activity detection, interruption and timing. This local view
-    runs no inference, opens no realtime session and sends no event content to the gateway. Browsers cannot send the
-    bearer header the public realtime endpoint requires, so capture the trace with a supported SDK.
-  </p>
   <TextareaField label="Native event JSON" class="mono" bind:value={source} rows={9} spellcheck="false" />
   <Button class="self-start" onclick={inspect}>Inspect event order locally</Button>
   {#if trace && !trace.ok}
@@ -35,10 +30,6 @@
         </li>
       {/each}
     </ol>
-    <p class="section-help">
-      Text, audio bytes, event IDs, tool arguments and opaque state are hidden from this timeline. Unknown event types
-      remain unknown.
-    </p>
   {/if}
 </section>
 

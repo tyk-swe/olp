@@ -116,24 +116,15 @@
 
 <QueryError query={projects} title="Projects didn’t load" />
 
-{#if tab === 'checks'}
+{#if canEdit && (tab === 'checks' || tab === 'policies')}
   <div class="toolbar">
-    <p class="lede">
-      A check inspects prompts or responses, for example for blocked words or personal data. Group checks into a policy
-      to use them.
-    </p>
-    {#if canEdit}<div class="page-actions">
+    <div class="page-actions">
+      {#if tab === 'checks'}
         <Button variant="primary" onclick={() => openDefinition(null)}>New check</Button>
-      </div>{/if}
-  </div>
-{:else if tab === 'policies'}
-  <div class="toolbar">
-    <p class="lede">
-      A policy runs its checks in order. Attach a policy to apply it to an installation, project, route or key.
-    </p>
-    {#if canEdit}<div class="page-actions">
+      {:else}
         <Button variant="primary" disabled={!definitions.data} onclick={() => openPolicy(null)}>New policy</Button>
-      </div>{/if}
+      {/if}
+    </div>
   </div>
 {/if}
 

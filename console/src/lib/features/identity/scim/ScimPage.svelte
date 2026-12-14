@@ -64,23 +64,9 @@
 
 <section class="card stack-card" aria-labelledby="scim-setup">
   <h2 id="scim-setup">Connect a directory</h2>
+  <p class="section-help">Base URL <code>/scim/v2</code> · Discovery <code>/ServiceProviderConfig</code></p>
   <p class="section-help">
-    Use this installation’s public origin with <code>/scim/v2</code> as the base URL. Create an installation-wide
-    management token with the
-    <code>access</code>
-    scope in
-    <a href={resolve('identity/tokens')}>Management tokens</a>, and supply it as the Bearer credential in your
-    directory.
-  </p>
-  <p class="section-help">
-    Discovery is available at <code>/ServiceProviderConfig</code>,
-    <code>/ResourceTypes</code>, and <code>/Schemas</code>. Users start with the viewer role and assigned project
-    access. Passwords are managed separately, and SCIM does not create sign-in credentials.
-  </p>
-  <p class="section-help">
-    Group grants below combine with base user grants. Removing a group removes its inherited access, while direct
-    memberships remain. Disabling a user revokes their sessions. An owner’s local takeover prevents further SCIM edits
-    to that identity.
+    Use an installation-wide <a href={resolve('identity/tokens')}>management token</a> with the <code>access</code> scope.
   </p>
 </section>
 <QueryView
@@ -90,9 +76,7 @@
   emptyWhen={!groups.data?.length}
 >
   {#snippet empty()}
-    <EmptyState title="No SCIM groups have been provisioned yet">
-      Synchronize a group from your directory to configure its access here.
-    </EmptyState>
+    <EmptyState title="No SCIM groups provisioned" />
   {/snippet}
   <section class="section" aria-labelledby="scim-groups">
     <h2 id="scim-groups">Provisioned groups</h2>
@@ -117,10 +101,6 @@
 </QueryView>
 {#if current}<form class="card stack-card" onsubmit={submit} aria-label="SCIM group mapping">
     <h2>{current.display_name}</h2>
-    <p class="section-help">
-      Edits revoke affected managed-user sessions. A directory update preserves an omitted OLP extension, and explicitly
-      supplied mappings replace these values.
-    </p>
     <fieldset class="stack" disabled={!editable || write.busy}>
       <SelectField
         label="Additional installation role"
@@ -128,12 +108,7 @@
         placeholder="No additional role"
         options={Object.entries(roleLabels).map(([value, label]) => ({ value, label }))}
       />
-      <SelectField
-        label="Access scope"
-        bind:value={scope}
-        hint="Installation operations still require their existing role. Global scope broadens access to all projects."
-        options={scopeLabels}
-      />
+      <SelectField label="Access scope" bind:value={scope} options={scopeLabels} />
       <h3>Inherited project memberships</h3>
       {#each memberships as member (member.id)}<div class="membership">
           <SelectField

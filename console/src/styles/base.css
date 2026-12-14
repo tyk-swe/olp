@@ -175,12 +175,6 @@ summary,
   overflow-wrap: anywhere;
 }
 
-.lede {
-  max-width: 60ch;
-  margin: 0;
-  color: var(--foreground-muted);
-}
-
 .muted {
   color: var(--foreground-muted);
 }

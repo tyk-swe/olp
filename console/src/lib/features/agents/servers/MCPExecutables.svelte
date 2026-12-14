@@ -12,7 +12,6 @@
   import { useAction } from '#lib/editing/action.svelte.js';
   import { errorMessage } from '#lib/management/http.js';
   import { formatBytes, shortDigest } from '#lib/format.js';
-  import ReadOnlyNote from '#lib/components/ReadOnlyNote.svelte';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { listOidcIdentities } from '#lib/domain/profile/api.js';
   import { beginIdentityReauthentication } from '#lib/features/identity/profile/api.js';
@@ -153,14 +152,12 @@
   }
 </script>
 
-<section class="card stack-card" aria-labelledby="mcp-executables-heading">
-  <header>
-    <h2 id="mcp-executables-heading">Native MCP executables</h2>
-    <span class="badge warning">Experimental</span>
-  </header>
-  {#if !canManage}
-    <ReadOnlyNote>Only an owner can review, permit or revoke native MCP executable digests</ReadOnlyNote>
-  {:else}
+{#if canManage}
+  <section class="card stack-card" aria-labelledby="mcp-executables-heading">
+    <header>
+      <h2 id="mcp-executables-heading">Native MCP executables</h2>
+      <span class="badge warning">Experimental</span>
+    </header>
     {#if mcpAction.error}<Callout tone="danger">{mcpAction.error}</Callout>{/if}
     {#if refreshAction.error}<Callout tone="danger">
         Status refresh failed. {refreshAction.error}
@@ -175,17 +172,14 @@
       emptyWhen={files.data?.enabled === true && !files.data.items.length}
     >
       {#snippet empty()}
-        <EmptyState title="No executables">No executables are installed in the deployment directory</EmptyState>
+        <EmptyState title="No executables" />
       {/snippet}
       {#if files.data && !files.data.enabled}
         <p class="section-help">
           The deployment must set <code>OLP_MCP_EXECUTABLE_DIR</code> before installed native MCP executables are available
         </p>
       {:else if files.data}
-        <p class="section-help">
-          These processes run with the gateway's operating system privileges and can access its files and network.
-          Review and permit only a build you trust. Registration alone does not permit execution
-        </p>
+        <p class="section-help">Runs with gateway OS privileges. Permit only trusted builds.</p>
         <ScrollTable label="MCP executables">
           <table class="data-table">
             <thead>
@@ -208,7 +202,6 @@
     {#if review}
       <section class="review">
         <h3>Review {review.name}</h3>
-        <p>Metadata review does not start the executable</p>
         <p><code>{review.digest}</code></p>
         {#if review.permitted}<p role="status">This digest is permitted for MCP execution</p>
           <div class="form-actions">
@@ -222,18 +215,15 @@
               onchange={(event) => (acknowledged = event.currentTarget.checked)}
             /> I understand this executable runs natively with the gateway's privileges
           </label>
-          <p class="section-help">
-            Permission requires recent authentication. After single sign-on, review this executable again and choose
-            Permit
-          </p>
+          <p class="section-help">Requires recent authentication.</p>
           <div class="form-actions">
             <Button variant="primary" disabled={busy || !acknowledged} onclick={permit}>Permit MCP executable</Button>
           </div>
         {/if}
       </section>
     {/if}
-  {/if}
-</section>
+  </section>
+{/if}
 
 {#if reauthenticating}<ReauthenticateDialog
     title="Permit native MCP execution"

@@ -8,10 +8,6 @@
 
 <fieldset {disabled}>
   <legend>Route groups</legend>
-  <p class="section-help">
-    Keys can reference these named sets alongside explicit routes. Empty or removed groups grant no routes. Route slugs
-    must belong to this project; future slugs may be declared before creation.
-  </p>
   {#each form as row (row.id)}
     <div class="group-row">
       <InputField label="Group name" bind:value={row.name} maxlength={100} />

@@ -1,7 +1,6 @@
 <script lang="ts">
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import { resolve } from '$app/paths';
-  import Advanced from '#lib/components/Advanced.svelte';
   import Button from '#lib/components/Button.svelte';
   import CheckField from '#lib/components/CheckField.svelte';
   import InputField from '#lib/components/InputField.svelte';
@@ -23,7 +22,6 @@
   import RouteFixtureChecks from './RouteFixtureChecks.svelte';
   import { errorMessage } from '#lib/management/http.js';
   import ConflictNotice from '#lib/components/ConflictNotice.svelte';
-  import ReadOnlyNote from '#lib/components/ReadOnlyNote.svelte';
   import { formatDate } from '#lib/format.js';
   import { RouteDraftEditorState } from './routeDraftEditor.svelte.js';
   import ProjectScopeField from '#lib/domain/projects/ProjectScopeField.svelte';
@@ -37,7 +35,7 @@
   title={editor.isNew ? 'New route' : (editor.draft.data?.slug ?? 'Route draft')}
   description={editor.draft.data
     ? `Draft started ${formatDate(editor.draft.data.created_at)} by ${editor.draft.data.created_by_email ?? 'a removed account'}${editor.draft.data.based_on_revision_id ? `, based on revision ${editor.draft.data.based_on_revision_id}` : ''}`
-    : 'Pick which models can serve this route and what happens when one fails.'}
+    : undefined}
   back={{ href: resolve('routes'), label: 'All routes' }}
 >
   {#snippet actions()}
@@ -52,9 +50,6 @@
 {#if editor.draft.data?.route_id}
   <Tabs label="Route" tabs={routeTabs(editor.draft.data.id, editor.draft.data.route_id)} />
 {/if}
-{#if !editor.canManage}<ReadOnlyNote>
-    Your role can view this route draft but not change or activate it.
-  </ReadOnlyNote>{/if}
 {#if editor.errorMessage}<div
     class="inline-problem"
     role="alert"
@@ -101,7 +96,7 @@
             <div class="form-grid">
               <InputField
                 label="Public model slug"
-                hint="Clients send this value as their model. Direct provider/model addressing is unavailable."
+                hint="Sent by clients as the model name."
                 full
                 autocomplete="off"
                 error={editor.fieldErrors.slug}
@@ -158,14 +153,6 @@
                 disabled={!editor.canManage}
               />
             </div>
-            <Advanced label="When OLP tries another target">
-              <p class="section-help">
-                OLP tries another target only before any response bytes are sent, after a connection or transport
-                failure, a configured timeout, or an HTTP 401, 429 or 5xx response. It uses only the retries and
-                fallback routes in this draft, with no hidden SDK retries, hedges or retries after bytes reach the
-                client, and weighted rendezvous ordering is deterministic inside each priority group.
-              </p>
-            </Advanced>
           </section>
           <RouteResilienceEditor {editor} />
         </fieldset>

@@ -2,7 +2,6 @@
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import Button from '#lib/components/Button.svelte';
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
-  import { useBranding } from '#lib/shell/branding/api.js';
   import { beginSAMLLogin } from '../saml/api';
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
@@ -103,8 +102,6 @@
     void loadCapabilities();
   });
 
-  const branding = useBranding();
-
   onDestroy(() => {
     publicAuthController.abort();
     authLifecycle.abortAuthenticationWork();
@@ -114,7 +111,7 @@
 <PageTitle title="Sign in" />
 
 <SetupFrame>
-  <PageHeader title="Sign in" description="Sign in to manage {branding.data?.name ?? 'this installation'}." />
+  <PageHeader title="Sign in" />
 
   <div class="sign-in">
     {#if sessionExpired}

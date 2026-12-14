@@ -73,7 +73,6 @@
         {@const { input_breakdown, remaining_tokens, retained_context_unknown } = row.contextWindow}
         <section class="context-window" aria-label="Context window">
           <h4>Context window</h4>
-          <p>Planning estimates only. No billed usage.</p>
           <dl class="detail-list">
             <dt>Model limit</dt>
             <dd>
@@ -155,9 +154,6 @@
   }
   h5 {
     margin-top: 0.75rem;
-  }
-  .context-window p {
-    font-size: var(--text-control-sm);
   }
   .context-breakdown {
     font-variant-numeric: tabular-nums;

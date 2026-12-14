@@ -47,9 +47,8 @@
   });
 </script>
 
-<div class="toolbar">
-  <p class="lede">Browsers and devices that are signed in right now.</p>
-  {#if canManage}
+{#if canManage}
+  <div class="toolbar">
     <SelectField
       label="Member"
       value={selectedUser}
@@ -57,8 +56,8 @@
       placeholder="My sessions"
       options={(users.data ?? []).map((user) => ({ value: user.id, label: user.display_name }))}
     />
-  {/if}
-</div>
+  </div>
+{/if}
 
 {#if ending.error}<div class="problem">
     <Callout tone="danger">{ending.error}</Callout>
@@ -73,7 +72,6 @@
   busy={sessions.isPlaceholderData}
   emptyWhen={sessionsEmpty}
   emptyTitle="No active sessions"
-  emptyText="No one matching this view is signed in."
   columns={['Browser or device', 'Status', 'Created', 'Last verified', 'Expires', { label: 'Actions', hidden: true }]}
   pages={sessionsEmpty ? undefined : { state: pagination, next: sessions.data?.nextCursor, label: 'Session pages' }}
 >

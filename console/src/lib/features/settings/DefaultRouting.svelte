@@ -6,7 +6,6 @@
   const access = useRole();
 </script>
 
-<p class="lede">Applies to every route unless an organization, project or route sets its own.</p>
 <RoutingPolicyEditor
   scope="installation"
   id={INSTALLATION_ID}

@@ -61,7 +61,7 @@
   {#if device}
     <ol class="stack">
       <li>
-        <p>Open the verification page on any device and sign in to the upstream account this provider should use.</p>
+        <p>Sign in to the upstream account on the verification page.</p>
         <div class="authorization">
           <code>{device.verification_url}</code>
           <a
@@ -76,7 +76,7 @@
         </div>
       </li>
       <li>
-        <p>Enter this code there and approve the device.</p>
+        <p>Enter this code and approve the device.</p>
         <div class="authorization">
           <code class="user-code">{device.user_code}</code>
           <CopyButton value={device.user_code} ariaLabel="Copy user code" />
@@ -84,7 +84,7 @@
       </li>
     </ol>
     <p class="section-help" role="status">
-      Waiting for upstream approval until {formatDate(enrollment.expires_at)}. OLP continues on its own.
+      Waiting for upstream approval until {formatDate(enrollment.expires_at)}.
     </p>
     <div class="form-actions">
       <Button disabled={Boolean(busy)} onclick={() => onCancel()}>Cancel sign-in</Button>
@@ -94,10 +94,9 @@
       <li>
         <p>
           {#if secret && !oauthSecret}
-            Open the vendor's API key page, sign in to the upstream account this provider should use, and create an API
-            key.
+            Sign in upstream and create an API key.
           {:else}
-            Open the plugin's authorization page and sign in to the upstream account this provider should use.
+            Sign in upstream on the authorization page.
           {/if}
         </p>
         <div class="authorization">
@@ -128,17 +127,8 @@
                 bind:value={input}
                 required
               /><small id="grant-input-help">
-                {#if oauthSecret}
-                  Paste JSON with <code>callback_url</code> and
-                  <code>client_secret</code> fields, using the desktop OAuth secret from your operator. The callback
-                  page may fail to load because OLP opens no local listener. OLP encrypts the secret and refresh
-                  authorization, so keep the secret out of provider options. Continue before {formatDate(
-                    enrollment.expires_at
-                  )}.
-                {:else}
-                  OLP encrypts the key and never shows it again, and developers receive only OLP keys. A different key
-                  is a different account. Continue before {formatDate(enrollment.expires_at)}.
-                {/if}
+                {#if oauthSecret}Include <code>callback_url</code> and <code>client_secret</code>.{/if}
+                Expires {formatDate(enrollment.expires_at)}.
               </small>
             {:else}
               <label for="grant-input"> Paste back the callback URL or code the upstream returned </label><input
@@ -149,8 +139,7 @@
                 bind:value={input}
                 required
               /><small id="grant-input-help">
-                If the callback page does not load, copy its URL from the address bar, or copy the code the upstream
-                shows. Each sign-in works once and expires {formatDate(enrollment.expires_at)}.
+                If the callback fails, copy the URL from the address bar. Expires {formatDate(enrollment.expires_at)}.
               </small>
             {/if}
           </div>

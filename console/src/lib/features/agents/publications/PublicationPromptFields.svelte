@@ -49,7 +49,4 @@
     <InputField label="Maximum output tokens" inputmode="numeric" bind:value={form.maxOutputTokens} />
   </div>
 </fieldset>
-<p class="section-help">
-  Use simple {'{{name}}'} variables only. Rendered prompts and variable values are not stored here. Defaults apply only when
-  the request does not set a value.
-</p>
+<p class="section-help">Use {'{{name}}'} variables. Defaults apply when omitted.</p>

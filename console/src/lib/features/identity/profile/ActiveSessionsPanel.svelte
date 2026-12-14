@@ -31,10 +31,7 @@
 
 <section class="section" aria-labelledby="sessions-title">
   <div class="section-heading">
-    <div>
-      <h2 id="sessions-title">Active sessions</h2>
-      <p class="section-help">Review signed-in browsers and revoke anything you do not recognize.</p>
-    </div>
+    <h2 id="sessions-title">Active sessions</h2>
     <Button small onclick={() => sessions.refetch()} disabled={sessions.isFetching}>Refresh</Button>
   </div>
 

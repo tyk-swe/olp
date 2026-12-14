@@ -169,15 +169,7 @@
 <section bind:this={section} class="card pool stack" aria-labelledby="credential-pool-heading">
   <div class="intro">
     <h2 id="credential-pool-heading">Credential pool</h2>
-    <p class="section-help">
-      {#if grant}
-        All slots use one upstream account, and re-enrolling with it rotates the credential while another account
-        changes the provider's serving identity. Pool other accounts through other providers on a route.
-      {:else}
-        Use several accounts or keys on this connection.
-      {/if}
-      Lower priorities are tried first, and weights split requests within a priority.
-    </p>
+    <p class="section-help">Lower priority tried first; weights split within priority.</p>
   </div>
   <FormErrorSummary message={saveMutation.error || validateAction.error || grantAction.error} />
   <QueryError query={pool} message="Credentials could not be loaded." />

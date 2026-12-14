@@ -56,7 +56,7 @@
 
 <section class="card stack-card" aria-labelledby="invite-heading">
   <h2 id="invite-heading">Invite by email</h2>
-  <p class="section-help">The invitation link is shown once. No email service is required.</p>
+  <p class="section-help">Link is shown once.</p>
   {#if pending}
     <Skeleton label="Checking invitation availability…" rows={1} />
   {:else if failed}

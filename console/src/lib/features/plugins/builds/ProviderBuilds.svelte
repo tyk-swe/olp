@@ -112,7 +112,6 @@
         <h3>Review {staged.name}</h3>
         {#if !previous}<p>No active approval for this package.</p>{/if}
         <ManifestTable manifest={staged} previous={previous?.manifest} staged />
-        <p>Approval allows this exact build and its grants. Existing builds and runners stay in place.</p>
       {:else}
         <fieldset disabled={busy}>
           <TextareaField
@@ -120,7 +119,7 @@
             rows={5}
             required
             spellcheck={false}
-            hint="Paste only the JSON printed by olp-runner stage. Keep credentials and account settings out."
+            hint="Paste JSON from olp-runner stage."
             bind:value={draft}
             error={approval.fieldErrors.manifest}
           />
@@ -160,7 +159,7 @@
         {/if}
       </Advanced>
     {:else}
-      <EmptyState title="No provider builds yet">Review a staged manifest to approve the first build.</EmptyState>
+      <EmptyState title="No provider builds yet" />
     {/each}
   </QueryView>
 

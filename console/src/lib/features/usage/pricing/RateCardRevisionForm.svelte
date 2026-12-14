@@ -52,7 +52,7 @@
       <InputField
         label="Effective at"
         error={fieldErrors.effectiveAt}
-        hint="Leave blank to apply immediately."
+        hint="Blank applies immediately."
         type="datetime-local"
         disabled={!canEdit}
         bind:value={draft.effectiveAt}

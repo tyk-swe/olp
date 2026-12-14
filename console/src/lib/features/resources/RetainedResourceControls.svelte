@@ -105,7 +105,6 @@
       maxlength={512}
       disabled={busy}
     />
-    <p class="section-help">A hint is verified against the original submission before a resource can be adopted.</p>
     <Button onclick={reconcile} disabled={busy}>Reconcile</Button>
   {/if}
   {#if canEvidence}
@@ -121,10 +120,7 @@
         disabled={busy}
         required
       />
-      <p class="section-help">
-        Use UTC interval boundaries and an evidence SHA-256 digest. Enter verified quantities only; omitted quantities
-        remain unknown. Terminal evidence closes liability only after verified remote termination and complete coverage.
-      </p>
+      <p class="section-help">UTC interval and SHA-256 evidence digest. Omit unknown quantities.</p>
       <Button variant="primary" type="submit" disabled={busy || !evidence.trim()}>Record evidence</Button>
     </form>
   {/if}

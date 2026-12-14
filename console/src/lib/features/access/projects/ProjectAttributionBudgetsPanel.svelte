@@ -12,7 +12,6 @@
 <ProjectPolicyEditor
   name="attribution budgets"
   savedMessage="Attribution budgets saved."
-  help="All matching pairs are enforced alongside other budgets. Clearing a cap preserves current spending. Calendar windows follow the installation time zone."
   queryKey={projectKeys.attributionBudgets(projectId)}
   fetch={(signal) => getProjectAttributionBudgets(projectId, signal)}
   save={(etag, input) => putProjectAttributionBudgets(projectId, etag, input)}

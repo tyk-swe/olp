@@ -25,7 +25,7 @@
 
 <fieldset {disabled}>
   <legend>Workflow run limits</legend>
-  <small>Leave a field empty to use the applicable default or another configured limit.</small>
+  <small>Blank uses default.</small>
   <div class="form-grid">
     {#each integerFields as field (field.key)}
       <InputField
@@ -40,7 +40,7 @@
     {/each}
     <InputField
       label="Maximum run cost"
-      hint="Uses the installation pricing currency."
+      hint="Installation currency."
       type="text"
       inputmode="decimal"
       value={value?.max_run_cost ?? ''}

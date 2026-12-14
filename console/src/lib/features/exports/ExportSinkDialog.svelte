@@ -111,13 +111,7 @@
   }
 </script>
 
-<Dialog
-  title={editingSink ? 'Edit sink' : 'New telemetry sink'}
-  description="Streams logs, traces and usage to a collector you run."
-  placement="side"
-  canClose={closeRequested}
-  {onClose}
->
+<Dialog title={editingSink ? 'Edit sink' : 'New telemetry sink'} placement="side" canClose={closeRequested} {onClose}>
   {#snippet children(close)}
     <form novalidate onsubmit={submit}>
       <fieldset disabled={action.busy}>
@@ -232,7 +226,7 @@
             <InputField
               label="FOCUS start date"
               type="date"
-              hint="Optional, new dates must be within the retained usage window."
+              hint="Optional; must be within retained window."
               bind:value={draft.delivery.focusStartDate}
             />
           {:else if draft.delivery.format === 'cloudevents'}

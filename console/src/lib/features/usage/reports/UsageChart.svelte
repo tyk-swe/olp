@@ -63,14 +63,13 @@
   }
 </script>
 
-<figure class="card usage-chart" aria-labelledby="usage-chart-title" aria-describedby="usage-chart-description">
+<figure class="card usage-chart" aria-labelledby="usage-chart-title">
   <figcaption>
     <h2 id="usage-chart-title">{title}</h2>
-    <p id="usage-chart-description">Request count by time bucket. Exact values follow the chart.</p>
   </figcaption>
   {#if points.length === 0}
     <div class="chart-empty">
-      <EmptyState title="No usage recorded">No usage was recorded in this time range.</EmptyState>
+      <EmptyState title="No usage recorded" />
     </div>
   {:else}
     <div class="readout" aria-live="polite">
@@ -157,11 +156,6 @@
   .usage-chart {
     margin: 1rem 0 0;
     padding: var(--pad-card);
-  }
-  figcaption p {
-    margin-top: 0.25rem;
-    color: var(--foreground-muted);
-    font-size: var(--text-caption);
   }
   .chart-empty {
     margin-top: 1rem;

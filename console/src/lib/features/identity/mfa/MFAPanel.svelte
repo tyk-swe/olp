@@ -160,10 +160,6 @@
 
 <section class="card stack-card" aria-labelledby="mfa-heading">
   <h2 id="mfa-heading">Multi-factor authentication</h2>
-  <p class="section-help">
-    Protect password sign-in with an authenticator app or a security key. Linked identity sign-in follows your identity
-    provider’s policy.
-  </p>
   <FormErrorSummary message={mfa.error} flush />
   <QueryView
     query={status}
@@ -173,8 +169,7 @@
   >
     {#if status.data}
       {#if status.data.webauthn_available === false}<p class="section-help">
-          Security keys need an HTTPS DNS public origin, or localhost for development. Authenticator apps remain
-          available.
+          Security keys require HTTPS (or localhost).
         </p>{/if}
       {#if status.data.required}<Callout>
           This installation requires a second factor for local sign-in. Enroll a replacement before removing the last
@@ -200,7 +195,7 @@
             </li>{/each}
         </ul>
         <p class="section-help">
-          {status.data.recovery_codes_remaining} recovery codes remain. Each works once.
+          {status.data.recovery_codes_remaining} recovery codes left (single-use).
         </p>
         <Button type="submit" disabled={mfa.busy} onclick={regenerate}>Replace recovery codes</Button>{/if}
       {#if codes}<TextareaField

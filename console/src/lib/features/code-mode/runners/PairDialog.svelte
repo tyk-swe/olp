@@ -53,9 +53,9 @@
       <fieldset class="stack" disabled={action.busy}>
         <legend>Stage the provider</legend>
         <p>
-          On the runner host, replace PACKAGE with the community package name and BUILD with a new directory. For a
-          local plugin, replace <code>community:PACKAGE</code> with its path. Add <code>--pi</code> for Pi support. Ask an
-          administrator to approve the printed manifest under Plugins.
+          On the runner host, set PACKAGE to the community package name and BUILD to a new directory. For local plugins,
+          replace <code>community:PACKAGE</code> with the path. Add <code>--pi</code> for Pi. Have an admin approve the manifest
+          under Plugins.
         </p>
         <CommandSnippet
           ariaLabel="Copy stage command"
@@ -66,9 +66,9 @@
         {/if}
         <h3>Create the account directory</h3>
         <p>
-          Use the approved provider ID and a new private directory for DIR. {draft.placement === 'paired'
-            ? 'After pairing, use the terminal to sign in.'
-            : 'After connecting, sign in here.'}
+          Use the approved provider ID and a new private DIR. {draft.placement === 'paired'
+            ? 'Sign in from the terminal after pairing.'
+            : 'Sign in here after connecting.'}
         </p>
         <CommandSnippet
           ariaLabel="Copy pair command"
@@ -87,7 +87,7 @@
           rows={6}
           spellcheck={false}
           autocomplete="off"
-          hint="Paste the output of pair. Keep account files and credentials on the host."
+          hint="Paste the pair output. Keep credentials and account files on the host."
           bind:value={draft.pairing}
           error={action.fieldErrors.pairing}
         />

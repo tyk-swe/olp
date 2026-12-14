@@ -52,7 +52,7 @@
 </script>
 
 <PageTitle title="MCP servers" />
-<PageHeader title="MCP servers" description="Register and certify MCP servers, then add their tools to toolsets.">
+<PageHeader title="MCP servers">
   {#snippet actions()}
     {#if access.allows('POST /api/v1/mcp-servers')}
       <Button variant="primary" disabled={!projects.data} onclick={() => select('')}>New server</Button>
@@ -71,7 +71,6 @@
   loading="Loading servers…"
   caption="Registered MCP servers"
   emptyTitle="No MCP servers yet"
-  emptyText="Register a server to make its tools available to agents."
   columns={['Server', 'Transport', 'State', 'Certified revision', { label: 'Actions', hidden: true }]}
 >
   {#snippet row(server)}

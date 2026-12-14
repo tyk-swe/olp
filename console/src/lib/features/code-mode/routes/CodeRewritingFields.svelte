@@ -110,7 +110,7 @@
 <div class="rewriting">
   <SelectField
     label="Automatic recovery attempts"
-    hint="Retries another eligible account (or fallback model if configured) only when upstream confirms a request did not execute."
+    hint="Retries another account only if upstream confirms non-execution."
     bind:value={recoveryAttempts}
     options={[
       { value: 0, label: 'Disabled (0)' },
@@ -130,9 +130,7 @@
     {#if poolError}<p class="field-error">{poolError}</p>{/if}
     {#if aliases.length || modelPools.length}
       <div class="clear-row">
-        <small class="muted">
-          Saving these mappings enables model rewriting. Clear them to keep rewriting disabled.
-        </small>
+        <small class="muted">Save mappings to enable rewriting. Clear them to disable it.</small>
         <Button
           small
           onclick={() => {
@@ -177,7 +175,7 @@
           <Button variant="quiet" small aria-label="Remove alias" onclick={() => removeAlias(row.id)}>Remove</Button>
         </div>
       {:else}
-        <small class="muted"> No aliases yet. Map a stable public name to one of this route’s native models. </small>
+        <small class="muted">No aliases yet.</small>
       {/each}
     </div>
 
@@ -234,8 +232,8 @@
       {:else}
         <small class="muted">
           {models.length < 2
-            ? 'Add at least two native models on this route to configure fallback pools.'
-            : 'No fallback model pools configured. Recovery keeps the exact model by default.'}
+            ? 'Fallback pools require two or more native models.'
+            : 'Without a fallback pool, retries use the same model.'}
         </small>
       {/each}
     </div>

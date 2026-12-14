@@ -110,12 +110,9 @@
   }
 </script>
 
-<div class="toolbar">
-  <p class="lede">
-    A temporary increase raises a budget cap until it expires or the budget window ends. Every other budget still
-    applies.
-  </p>
-  {#if canCreate}<div class="page-actions">
+{#if canCreate}
+  <div class="toolbar">
+    <div class="page-actions">
       <Button
         variant="primary"
         onclick={() => {
@@ -125,8 +122,9 @@
       >
         New increase
       </Button>
-    </div>{/if}
-</div>
+    </div>
+  </div>
+{/if}
 {#if problem && !creating}<FormErrorSummary message={problem} />{/if}
 {#if canCreate && creating}
   <Dialog title="New budget increase" placement="side" onClose={() => (creating = false)}>
@@ -158,7 +156,6 @@
   loading="Loading increases…"
   columns={['Applies to', 'Amount', 'Reason', 'Status', 'Granted', { label: 'Actions', hidden: true }]}
   emptyTitle="No budget increases"
-  emptyText="Increases you grant show up here until they expire."
   emptyWhen={empty}
   errorTitle="Increases could not be loaded"
   busy={query.isPlaceholderData}

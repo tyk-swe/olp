@@ -24,9 +24,6 @@
   <h2 id="session-heading">
     Session timeline <small class="mono">{sessionId}</small>
   </h2>
-  <p class="section-help">
-    Shows this page of requests, oldest first. Use the page controls to see earlier or later requests.
-  </p>
   {#if sessionItems.length}
     <ol class="session-list">
       {#each sessionItems as request (request.id)}

@@ -50,27 +50,16 @@
   <h2 id="native-client-heading">
     Run a registered {stateLabel(operation)} operation
   </h2>
-  <p class="section-help">
-    Sends the Advanced request JSON above to a trusted registered dialect on this strict route. This action can bill
-    provider work. The no-inference inspector stays separate.
-  </p>
   <div class="form-grid">
     <SelectField
       label="Registered native dialect"
       bind:value={dialect}
       options={options.map((option) => ({ value: option, label: option }))}
     />
-    <PublicKeyField
-      help="Held only in this tab and sent to the same-origin public API. The key must allow this route and inference operation."
-      bind:value={key}
-    />
+    <PublicKeyField help="Held only in this tab." bind:value={key} />
   </div>
   {#if operation === 'embeddings'}
-    <p class="section-help">
-      This browser client explicitly requests <code>raw-vector-storage/1</code>
-      and retains the native response bytes. Packed, integer, binary, sparse and multivector output is not converted to float
-      arrays.
-    </p>
+    <p class="section-help">Keeps native vector bytes with <code>raw-vector-storage/1</code>.</p>
   {/if}
   <div class="form-actions">
     <Button variant="primary" onclick={run} busy={client.busy} disabled={!key || !route || !dialect}>

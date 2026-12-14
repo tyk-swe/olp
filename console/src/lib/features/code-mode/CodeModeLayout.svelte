@@ -90,7 +90,7 @@
 
   <div class="code-mode">
     {#if !readable}
-      <EmptyState title="Nothing here for your role">Ask an operator for access to code mode.</EmptyState>
+      <EmptyState title="Nothing here for your role" />
     {:else if projects.isPending}
       <Skeleton label="Loading projects…" rows={3} />
     {:else if projects.isLoadingError}
@@ -101,9 +101,7 @@
         retryLabel="Try again"
       />
     {:else if !projects.data?.length}
-      <EmptyState title="No projects yet">
-        Code mode accounts, pools and routes belong to a project. Create a project first.
-      </EmptyState>
+      <EmptyState title="No projects yet">Create a project first.</EmptyState>
     {:else}
       {#if projects.data.length > 1}
         <div class="project-bar">

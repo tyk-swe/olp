@@ -13,7 +13,6 @@
   let {
     name,
     savedMessage,
-    help,
     queryKey,
     fetch,
     save,
@@ -27,7 +26,6 @@
   }: {
     name: string;
     savedMessage: string;
-    help: string;
     queryKey: readonly unknown[];
     fetch: (signal: AbortSignal) => Promise<Doc>;
     save: (etag: string, input: Input) => Promise<Doc>;
@@ -103,7 +101,6 @@
   >
     {#if etag}
       <form onsubmit={submit}>
-        <p class="section-help">{help}</p>
         <Fields bind:form prefix={prefix ?? ''} disabled={action.busy || !editable} />
         {#if policy.data && extra}{@render extra(policy.data)}{/if}
         <FormErrorSummary message={action.error} />

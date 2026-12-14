@@ -14,7 +14,6 @@
   import { emptyPriceFields } from './priceEntry.js';
   import { preparePricingRevision, pricingFormResets, type PricingRevisionFormValues } from './pricingRevisionDraft.js';
   import { extraComponents } from './pricingRevisionPresentation.js';
-  import ReadOnlyNote from '#lib/components/ReadOnlyNote.svelte';
   import { cursorPaginationProps, emptyCursorHistory, resetCursor } from '#lib/listing/pagination.js';
   import { dateTimeLocalValue, formatDate, stateTitle } from '#lib/format.js';
   import { useServiceCapabilities } from '#lib/session/serviceCapabilities.svelte.js';
@@ -84,11 +83,6 @@
 
 <section aria-labelledby="pricing-title">
   <h2 class="sr-only" id="pricing-title">Pricing revisions</h2>
-  <p class="section-help">
-    Prices are exact decimals, and a missing price stays visibly unpriced instead of counting as zero. An empty cached
-    input rate bills cached tokens at the full input rate.
-  </p>
-  {#if !canEditPricing}<ReadOnlyNote>Your role can view pricing revisions but not create them.</ReadOnlyNote>{/if}
   <FormErrorSummary message={create.error} />
   <PricingRevisionForm
     bind:form
@@ -109,7 +103,7 @@
       {#snippet actions()}<Button onclick={() => services.retry()}>Try again</Button>{/snippet}
     </Callout>
   {:else if !services.limitsEnforced}<EmptyState title="Pricing revisions unavailable">
-      Pricing revisions become available once limits and accounting are enforced by this installation.
+      Requires limits and accounting enforcement.
     </EmptyState>
   {:else}
     <QueryView
@@ -122,7 +116,7 @@
         pricingPagination.history.length === 0}
     >
       {#snippet empty()}
-        <EmptyState title="No pricing revisions">Usage cost will be marked unpriced.</EmptyState>
+        <EmptyState title="No pricing revisions" />
       {/snippet}
       <div class="revision-list" aria-busy={pricing.isPlaceholderData}>
         {#each pricing.data?.items ?? [] as revision (revision.id)}

@@ -45,9 +45,7 @@
 <section id="route-fixtures" class="card stack-card fixture-checks" aria-labelledby="fixture-heading">
   <h2 id="fixture-heading">Check saved request fixtures</h2>
   <p class="section-help" id="fixture-file-help">
-    Compare the saved draft with the active published revision. Use a local JSON file with up to 16 synthetic fixtures
-    (256 KiB total). Do not include real prompts, secrets or personal data. The check sends no upstream requests and
-    does not store the file or request bodies.
+    Local JSON, max 16 synthetic fixtures (256 KiB). No upstream requests.
   </p>
   <div class="controls">
     <div class="form-field">
@@ -79,9 +77,7 @@
         {report.passed ? 'No failed assertions' : 'Fixture assertions failed'}
       </strong>
       <p>
-        Compared with published revision {report.published_revision} at {formatDate(report.planning_time)}. Results can
-        change when planning data changes. Live capacity, spend and circuit state are not simulated. Configured spend
-        caps without a reading are treated as unknown.
+        Compared with published revision {report.published_revision} at {formatDate(report.planning_time)}.
       </p>
     </div>
     {#each report.results as result (result.name)}

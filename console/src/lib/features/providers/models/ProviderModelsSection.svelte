@@ -104,11 +104,6 @@
         </Button>{/snippet}
     </Callout>{/if}
   <div class="discovery-row">
-    <p class="section-help">
-      {#if declared}This plugin profile has no upstream model list. Rechecking probes every declared model, and you can
-        declare more below.{:else}Refresh the model list from the upstream API. The server reconciles existing
-        certifications.{/if}
-    </p>
     <Button onclick={discover} busy={busy === 'detail-discover'} disabled={!canManage || Boolean(busy)}>
       {busy === 'detail-discover' ? 'Discovering…' : declared ? 'Recheck declared models' : 'Run upstream discovery'}
     </Button>
@@ -120,11 +115,6 @@
       label="Manual model identifiers"
       open={declared}
     >
-      <p class="section-help">
-        {declared
-          ? 'Declare the upstream models this plugin provider serves.'
-          : 'Use only if this compatible endpoint has no list API.'} Models remain disabled until capability review.
-      </p>
       <TextareaField
         label="Upstream model identifiers"
         class="mono"
@@ -147,7 +137,7 @@ model-b"
   />
 
   {#if current.model_count === 0}
-    <EmptyState title="No models yet">Run discovery or declare model identifiers to add them.</EmptyState>
+    <EmptyState title="No models yet" />
   {:else if loading && !visibleModelPage}
     <Skeleton label="Loading models…" />
   {:else if visibleModelPage}
@@ -212,9 +202,6 @@ model-b"
     align-items: center;
     justify-content: space-between;
     gap: var(--space);
-  }
-  .discovery-row p {
-    flex: 1 1 18rem;
   }
   td {
     vertical-align: top;

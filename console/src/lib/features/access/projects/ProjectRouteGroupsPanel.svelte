@@ -12,7 +12,6 @@
 <ProjectPolicyEditor
   name="route groups"
   savedMessage="Route groups saved."
-  help="Manage named route sets for keys in this project. Membership changes update every key that references a group."
   queryKey={projectKeys.routeGroups(projectId)}
   fetch={(signal) => getProjectRouteGroups(projectId, signal)}
   save={(etag, input) => putProjectRouteGroups(projectId, etag, input)}

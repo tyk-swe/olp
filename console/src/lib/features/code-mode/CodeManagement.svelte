@@ -3,7 +3,6 @@
   import Button from '#lib/components/Button.svelte';
   import { confirmAction } from '#lib/components/confirm.js';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
-  import ReadOnlyNote from '#lib/components/ReadOnlyNote.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { apiKeyQueries } from '#lib/domain/api-keys/queries.js';
   import { projectQueries } from '#lib/domain/projects/queries.js';
@@ -192,12 +191,6 @@
     </div>
   </div>
 
-  {#if !allowed}
-    <ReadOnlyNote>
-      {kind === 'accounts' ? 'Editing account settings requires' : 'Read only. Changes require'} configure permission and
-      project manager or global authority.
-    </ReadOnlyNote>
-  {/if}
   <FormErrorSummary message={error} />
 
   {#if kind === 'accounts'}

@@ -22,10 +22,6 @@
     <div class="listing-heading">
       <div>
         <h3>Published listing comparison</h3>
-        <p class="section-help">
-          Compares the full upstream model listing, read with the credential published in revision {current.active_revision},
-          with the published models. It changes nothing.
-        </p>
       </div>
       <Button small onclick={compare} busy={comparing} disabled={!editor.canManage || Boolean(busy)}>
         {comparing ? 'Comparing…' : 'Compare upstream listing'}
@@ -70,10 +66,7 @@
           {/if}
           {#if result.not_listed.length}
             <h4>Not listed</h4>
-            <p class="muted">
-              These models were listed for this published credential before and are absent from the complete listing
-              now. Not listed does not mean the model is retired.
-            </p>
+            <p class="muted">Previously listed for this credential. Absence does not confirm retirement.</p>
             <ul>
               {#each result.not_listed as model (model.upstream_model)}
                 <li>
@@ -95,10 +88,7 @@
           {/if}
           {#if result.unverified.length}
             <h4>Unverified omissions</h4>
-            <p class="muted">
-              These published models are absent, but they have no record of appearing in a complete listing for this
-              endpoint, API version and credential version, so they are not marked missing.
-            </p>
+            <p class="muted">No prior listing recorded for this endpoint, API version and credential.</p>
             <ul>
               {#each result.unverified as model (model.upstream_model)}
                 <li>

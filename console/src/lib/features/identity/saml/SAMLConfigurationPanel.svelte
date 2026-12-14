@@ -83,10 +83,6 @@
 
 <section class="card stack-card" aria-label="SAML configuration">
   <h2>SAML</h2>
-  <p class="section-help">
-    Import one trusted identity provider, then register this service provider's metadata with it. Every browser sign-in
-    needs a separately signed assertion. Unsolicited or encrypted assertions and logout protocols are not accepted.
-  </p>
   <QueryView
     {query}
     loading="Loading SAML configuration…"
@@ -99,7 +95,7 @@
         <FormField label="Metadata URL" error={saml.fieldErrors.url}>
           {#snippet control(attributes)}
             <input {...attributes} type="url" bind:value={url} />
-            <small> Fetched through identity egress. Review the imported XML before saving. </small>
+            <small>Review the imported XML before saving.</small>
           {/snippet}
         </FormField>
         <Button disabled={!url.trim()} onclick={importMetadata}>Import metadata</Button>
@@ -150,17 +146,11 @@
         <FormField label="Group role mappings (JSON)" error={saml.fieldErrors.groupMappings}>
           {#snippet control(attributes)}
             <textarea {...attributes} class="mono" bind:value={draft.groupMappings} rows={4}></textarea>
-            <small>
-              Use arrays of objects with claim_value and role. Exact email mappings take precedence and the highest
-              matching group role wins. Existing emails require explicit account linking.
-            </small>
+            <small>Use an array of objects with claim_value and role.</small>
           {/snippet}
         </FormField>
         {#if query.data}<CheckField bind:checked={draft.rotate} label="Replace service-provider signing key" />
-          <p class="section-help">
-            Coordinate the new public certificate with your identity provider. Previous pending flows and saved sign-in
-            evidence become unusable.
-          </p>{/if}
+          <p class="section-help">Update your IdP with the new certificate. Pending sign-ins will fail.</p>{/if}
       </fieldset>
       <FormActions sticky submit={editable ? 'Save SAML configuration' : undefined} busy={saml.busy}>
         <Button disabled={saml.busy} onclick={reload}>Reload saved configuration</Button>

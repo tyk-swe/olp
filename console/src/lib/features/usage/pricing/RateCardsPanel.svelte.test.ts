@@ -240,7 +240,7 @@ it('loads project memberships for non-owners and skips editor queries for read-o
     ['usage', 'read']
   );
   const readOnly = mountWithState(RateCardsPanel, {}, { attach: true });
-  await eventually(() => expect(readOnly.target.textContent).toContain('Your role can view rate cards'));
+  await eventually(() => expect(readOnly.target.querySelector('tbody')?.textContent).toContain('Installation'));
   expect(paths).not.toHaveBeenCalledWith('/api/v1/project-memberships');
   expect(paths).not.toHaveBeenCalledWith('/api/v1/organizations');
   expect(paths).not.toHaveBeenCalledWith('/api/v1/projects');

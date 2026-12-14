@@ -72,10 +72,7 @@
 
 <section class="silence-editor" aria-labelledby="rule-silence-title">
   <h3 id="rule-silence-title">Notification silence</h3>
-  <p class="section-help">
-    Pauses new triggers and repeats for this alert only. Evaluation and delivery history continue, and previously queued
-    deliveries and their recoveries still send.
-  </p>
+  <p class="section-help">Pauses new triggers for this rule; queued deliveries still send.</p>
   <p class="silence-status" aria-live="polite">
     <strong>{status}</strong>
     {#if silence}

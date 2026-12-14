@@ -89,19 +89,13 @@
         </select>
         {#if !playground.operationKnown}<small class="field-error" role="alert">
             The selected route does not offer this operation.
-          </small>{:else if playground.routeOperations == null}<small class="policy-note" role="status">
-            Route capabilities are unknown until you enter an active route. The route makes the final decision.
           </small>{/if}
       </div>
-      {#if playground.operation === 'realtime'}
-        <p class="policy-note">
-          The local trace viewer below does not use a route or request template and starts no session.
-        </p>
-      {:else}
+      {#if playground.operation !== 'realtime'}
         <SelectField
           label="Template"
           value={playground.templateKey}
-          hint="Loads a request document; tools are never executed."
+          hint="Loads template; tools are not executed."
           options={playgroundTemplates.map((template) => ({ value: template.key, label: template.label }))}
           onchange={(event) => playground.applyTemplate(event.currentTarget.value)}
         />
@@ -126,14 +120,13 @@
         list="playground-routes"
         autocomplete="off"
         placeholder="support-chat"
-        aria-describedby="model-help route-status"
+        aria-describedby="route-status"
       />
       <datalist id="playground-routes">
         {#each playground.routes.data ?? [] as route (route.id)}
           <option value={route.slug}></option>
         {/each}
       </datalist>
-      <small id="model-help"> Choose an active route suggestion or enter its public slug. </small>
       <div id="route-status">
         <QueryView
           query={playground.routes}
@@ -157,7 +150,6 @@
         }
       }
       disabled={surfaceLocked}
-      hint={surfaceLocked ? undefined : 'Capability filtering uses this originating protocol.'}
       options={Object.entries(surfaceLabels).map(([value, label]) => ({ value, label }))}
     >
       {#if clientSurface === 'native'}<option value="native">Native</option>{/if}
@@ -171,7 +163,7 @@
         inputmode="decimal"
         autocomplete="off"
         placeholder="Provider default"
-        hint="0 through 2."
+        hint="0–2"
       />
       <InputField
         label="Max output tokens"
@@ -179,7 +171,7 @@
         inputmode="numeric"
         autocomplete="off"
         placeholder="Provider default"
-        hint="1 through 1048576."
+        hint="1–1048576"
       />
     </div>
     <TextareaField
@@ -213,7 +205,7 @@
       class="mono"
       onkeydown={submitShortcut}
       spellcheck="false"
-      hint="Raw public request body. The route slug above replaces its model field, and provider addresses cannot be set here."
+      hint="Route slug overrides model on standard runs."
     />
   {/if}
   {#if playground.activeOperation === 'generation'}
@@ -237,8 +229,7 @@
       {playground.validationError}
     </p>{/if}
   {#if playground.strictSelected && playground.activeOperation !== 'realtime'}<p class="policy-note" role="status">
-      This route requires a client that retains its native observation and continuation contract. Use the public strict
-      client below with an authorized inference key.
+      Use the strict client below with an authorized inference key.
     </p>{/if}
   <RoutingPreferencesForm bind:value={playground.routing} id="playground-routing" disabled={running} />
   <PlaygroundDryRun {playground} />

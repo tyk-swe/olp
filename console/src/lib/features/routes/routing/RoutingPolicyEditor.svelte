@@ -175,9 +175,6 @@
 
 <section class="card stack-card">
   <h2>Provider routing policy</h2>
-  <p class="section-help">
-    Restrictions apply together with installation, route, and API-key policies. Requests can narrow provider access.
-  </p>
   <QueryError query={policy} message="Policy could not be loaded." />
   <FormErrorSummary message={saveMutation.error} />
   {#if invalidSections}<p class="inline-problem" role="alert">
@@ -222,16 +219,6 @@
             }}
             bind:value={text}
           />
-          <p class="section-help">
-            Use <code>constraints.only</code> or
-            <code>constraints.ignore</code> with <code>vendor:deepseek</code> or
-            <code>provider:UUID</code>. Privacy controls are
-            <code>deny_data_collection</code> and
-            <code>require_zero_data_retention</code>,
-            <code>require_parameters</code> requires declared parameter support, and defaults support
-            <code>order</code>, <code>strategy</code> and
-            <code>allow_fallbacks</code>.
-          </p>
         </Advanced>
       </fieldset>
       {#if canManage}<div class="form-actions is-sticky">

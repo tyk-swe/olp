@@ -117,7 +117,7 @@
         <SelectField
           label="Enrolled credential"
           error={fieldErrors.credentialId}
-          hint="Replacing a credential must keep the same upstream account principal."
+          hint="Must keep the same upstream account."
           full
           bind:value={credentialId}
           disabled={enrolling}
@@ -173,7 +173,7 @@
     <Advanced label="Limits & plan options" open={hasAdvancedValues}>
       <InputField
         label="Maximum simultaneous generations"
-        hint="Optional concurrency cap shared across all routes and keys."
+        hint="Optional shared concurrency cap."
         error={fieldErrors.maxConcurrency}
         full
         type="number"
@@ -186,7 +186,7 @@
       {#if qwenTokenPlan}
         <InputField
           label="Subscription cycle anchor"
-          hint="Optional. Monthly quota reset is reported on the monthly anniversary of this date."
+          hint="Optional monthly quota reset anchor."
           full
           type="date"
           bind:value={cycleAnchor}
@@ -195,7 +195,7 @@
       {#if showsExtraUsage(extraUsageAdapter)}
         <SelectField
           label="Extra Usage (Kimi)"
-          hint="Record whether paid fallback beyond plan quota is enabled on this Kimi account."
+          hint="Whether paid overage fallback is enabled on this account."
           full
           bind:value={extraUsage}
           placeholder="Not recorded"

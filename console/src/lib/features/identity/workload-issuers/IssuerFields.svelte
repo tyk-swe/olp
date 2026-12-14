@@ -25,22 +25,16 @@
     bind:value={draft.issuer}
     required
     readonly={existing}
-    hint="Must exactly match the token’s issuer. This identity cannot be renamed."
+    hint="Must match token issuer. Cannot be renamed."
   />
-  <InputField
-    label="JWKS URL"
-    type="url"
-    bind:value={draft.jwks}
-    required
-    hint="Fetched through the separate identity egress policy. Redirects and unsafe destinations are refused."
-  />
+  <InputField label="JWKS URL" type="url" bind:value={draft.jwks} required hint="Fetched via identity egress policy." />
   <CheckField bind:checked={draft.enabled} label="Enabled" />
   <TextareaField
     label="Accepted audiences"
     bind:value={draft.audiences}
     required
     rows={2}
-    hint="Enter one exact audience per line."
+    hint="One exact audience per line."
   />
   <fieldset class="algorithms">
     <legend> Signature algorithms </legend>{#each SIGNATURE_ALGORITHMS as alg (alg)}<label class="check-field">
@@ -69,9 +63,7 @@
   <FormField label="Claim mappings (JSON)" error={errors.mappings}>
     {#snippet control(attributes)}
       <textarea {...attributes} bind:value={draft.mappings} rows={17} spellcheck="false"></textarea><small>
-        Ordered mappings use exact string matches at JSON pointers. Create the project template and route groups first.
-        The first matching mapping wins. An optional end_user_claim must contain a bounded machine identifier; the
-        gateway retains only its digest.
+        Ordered exact matches at JSON pointers; first match wins.
       </small>
     {/snippet}
   </FormField>

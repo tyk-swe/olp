@@ -11,7 +11,6 @@
   import { providerOptions } from '#lib/domain/providers/queries.js';
   import { createQuery, keepPreviousData, useQueryClient } from '@tanstack/svelte-query';
   import { notify } from '#lib/components/toasts.svelte.js';
-  import ReadOnlyNote from '#lib/components/ReadOnlyNote.svelte';
   import { emptyCursorHistory } from '#lib/listing/pagination.js';
   import { formatDate } from '#lib/format.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
@@ -77,11 +76,6 @@
 
 <section aria-labelledby="discounts-title">
   <h2 class="sr-only" id="discounts-title">Provider cost discounts</h2>
-  <p class="section-help">
-    Discounts multiply provider cost, cannot be edited once published, and the newest one for a scope wins. Publish a
-    multiplier of 1 to end a scope.
-  </p>
-  {#if !canEdit}<ReadOnlyNote>Your role can view discounts but not publish them.</ReadOnlyNote>{/if}
   <form class="card stack-card" novalidate onsubmit={addDiscount}>
     <fieldset class="form-grid" disabled={create.busy}>
       <SelectField
@@ -116,7 +110,7 @@
       <InputField
         label="Multiplier"
         error={create.fieldErrors.multiplier}
-        hint="Provider cost is multiplied by this; 1 ends the scope."
+        hint="Multiplies provider cost; 1 ends scope."
         inputmode="decimal"
         placeholder="0.90"
         required
@@ -126,7 +120,7 @@
       <InputField
         label="Effective at"
         error={create.fieldErrors.effectiveAt}
-        hint="Leave blank to apply immediately."
+        hint="Blank applies immediately."
         type="datetime-local"
         disabled={!canEdit}
         bind:value={draft.effectiveAt}
@@ -146,7 +140,6 @@
     columns={['Scope', 'Multiplier', 'Effective at', 'Created']}
     caption="Discounts, newest first"
     emptyTitle="No discounts yet"
-    emptyText="Add a discount to reflect negotiated provider pricing in cost reports."
     emptyWhen={empty}
     retryLabel="Try again"
     busy={discounts.isPlaceholderData}

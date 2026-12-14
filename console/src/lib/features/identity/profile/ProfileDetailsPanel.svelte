@@ -26,7 +26,6 @@
     oninput={(event) => onDisplayName(event.currentTarget.value)}
     autocomplete="name"
     error={displayNameError}
-    hint="Your email and fixed role are managed by an owner."
   />
   <dl class="detail-list">
     <dt>Email</dt>

@@ -63,7 +63,6 @@
     </section>
     <section class="section" aria-labelledby="evidence-heading">
       <h2 id="evidence-heading">Evidence references</h2>
-      <p class="section-help">Evidence is accessed separately and may expire under its own retention policy.</p>
       {#if !item.evidence.length}
         <EmptyState title="No references saved" />
       {:else}
@@ -101,7 +100,6 @@
             </li>
           {/each}
         </ul>
-        <p class="section-help">Links to steps, approvals and spans open their associated run.</p>
       {/if}
     </section>
   {/if}

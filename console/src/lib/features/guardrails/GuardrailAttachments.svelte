@@ -60,13 +60,7 @@
 
 <section class="section" aria-labelledby="attachments-heading">
   <h2 id="attachments-heading">Attached policies</h2>
-  <p class="section-help">
-    Policies run for the installation, then the organization, project, route or toolset, and key. Each attachment adds
-    safeguards, and a narrower scope cannot remove an inherited policy.
-  </p>
-  {#if !items.length}<EmptyState title="No policies attached">
-      Attach a policy to apply its checks to traffic.
-    </EmptyState>{:else}<ul>
+  {#if !items.length}<EmptyState title="No policies attached" />{:else}<ul>
       {#each items as value (value.id)}<li class="card stack-card">
           <h3>{scopeLabels[value.scope]} · <code>{value.scope_id}</code></h3>
           <p class="muted">

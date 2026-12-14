@@ -15,7 +15,6 @@
   import { FIXED_ROLES } from '#lib/management/enums.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import CursorPagination from '#lib/components/CursorPagination.svelte';
-  import ReadOnlyNote from '#lib/components/ReadOnlyNote.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import Menu from '#lib/components/Menu.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
@@ -132,10 +131,6 @@
   }
 </script>
 
-{#if !canManage}
-  <ReadOnlyNote>Your role can see who has access but can’t change it.</ReadOnlyNote>
-{/if}
-
 <FormErrorSummary message={write.error} />
 
 <QueryView
@@ -148,7 +143,7 @@
   updating={users.isPlaceholderData}
 >
   {#snippet empty()}
-    <EmptyState title="No one here yet">Invite people from the Invitations tab.</EmptyState>
+    <EmptyState title="No one here yet" />
   {/snippet}
   {#if canManage && selected.length}<div class="bulk-actions" role="region" aria-label="Selected people">
       <strong>{selected.length} selected</strong>

@@ -50,7 +50,7 @@
 
 <PageTitle title="Health" />
 
-<PageHeader title="Health" description="Gateway dependencies, background workers, providers, and usage accounting.">
+<PageHeader title="Health">
   {#snippet actions()}
     <Button onclick={refresh} disabled={fetching}>Refresh</Button>
   {/snippet}

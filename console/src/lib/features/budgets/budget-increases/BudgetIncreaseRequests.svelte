@@ -97,13 +97,7 @@
 
 <section class="section">
   <div class="section-heading">
-    <div>
-      <h2>Increase requests</h2>
-      <p class="section-help">
-        Members ask to raise a project budget by an exact amount for its current window. Someone other than the
-        requester approves or declines it, and asking never changes the cap.
-      </p>
-    </div>
+    <h2>Increase requests</h2>
     {#if canRequest}<div class="page-actions">
         <Button variant={canCreate ? 'secondary' : 'primary'} onclick={() => (creating = true)}>
           Request increase
@@ -145,7 +139,6 @@
               <InputField
                 label="Reason"
                 error={create.fieldErrors.reason}
-                hint="The request binds to the current window and cap, so a changed cap or a new window needs a new request."
                 required
                 maxlength={256}
                 bind:value={draft.reason}
@@ -168,7 +161,6 @@
     loading="Loading requests…"
     columns={['Project', 'Amount', 'Reason', 'Status', 'Requested', { label: 'Actions', hidden: true }]}
     emptyTitle="No budget increase requests"
-    emptyText="Requests from project members show up here for review."
     emptyWhen={empty}
     errorTitle="Requests could not be loaded"
     busy={query.isPlaceholderData}

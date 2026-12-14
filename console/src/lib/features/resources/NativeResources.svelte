@@ -181,10 +181,6 @@
 <section class="card stack-card" aria-labelledby="native-resources-title">
   <div>
     <h2 id="native-resources-title">Native resources</h2>
-    <p class="section-help">
-      Create, inspect and manage retained resources using an inference API key. The key, request content and results
-      stay in this page until you leave.
-    </p>
   </div>
   <QueryView
     query={contracts}
@@ -193,9 +189,7 @@
     emptyWhen={!contracts.data?.length}
   >
     {#snippet empty()}
-      <EmptyState title="No resource actions">
-        The server has not published selectable resource lifecycle actions.
-      </EmptyState>
+      <EmptyState title="No resource actions" />
     {/snippet}
     <form class="stack" onsubmit={run}>
       <fieldset class="stack" disabled={action.busy}>

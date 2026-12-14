@@ -1,6 +1,5 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
-  import Callout from '#lib/components/Callout.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
@@ -14,7 +13,6 @@
   import type { Component } from 'svelte';
   import { createQuery, keepPreviousData, useQueryClient } from '@tanstack/svelte-query';
   import CursorPagination from '#lib/components/CursorPagination.svelte';
-  import ReadOnlyNote from '#lib/components/ReadOnlyNote.svelte';
   import { cursorPaginationProps, emptyCursorHistory, resetCursor } from '#lib/listing/pagination.js';
   import { debouncedSearch } from '#lib/listing/search.svelte.js';
   import { getProvider, type ProviderModelInventory } from '#lib/domain/providers/api.js';
@@ -119,10 +117,6 @@
   }
 </script>
 
-{#if !canManage}<ReadOnlyNote>
-    Your role can view the model inventory but not change route eligibility.
-  </ReadOnlyNote>{/if}
-
 <div class="metric-grid">
   <article class="card metric-card">
     <p>Models on page</p>
@@ -179,12 +173,10 @@
   {#snippet empty()}
     {#if !filtering}
       <EmptyState title="No models discovered">
-        Run a provider probe and capability review first.
         {#snippet action()}<a class="button button-secondary" href={resolve('providers')}> Open providers </a>{/snippet}
       </EmptyState>
     {:else}
       <EmptyState title="No matching models">
-        Clear the filters, or use the pagination below to search another page.
         {#snippet action()}<Button onclick={clearFilters}>Clear filters</Button>{/snippet}
       </EmptyState>
     {/if}
@@ -204,13 +196,6 @@
     label="Model pages"
   />{/if}
 
-<div class="policy">
-  <Callout title="Unsupported operations are rejected">
-    Cross-protocol routes reject what a target cannot represent faithfully, and unknown source fields do not count as
-    certified support.
-  </Callout>
-</div>
-
 <style>
   .search {
     flex: 1 1 16rem;
@@ -218,8 +203,5 @@
   }
   .filter-bar > .button {
     margin-left: auto;
-  }
-  .policy {
-    margin-top: var(--space);
   }
 </style>
