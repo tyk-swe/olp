@@ -173,7 +173,7 @@ func validateTarget(prefix string, j int, t Target, project *string, providers m
 	if !slices.Contains(declared.models, t.ProviderModel) {
 		return problem.Invalid(field+".provider_model", "Target "+index+" names a model the provider does not declare.")
 	}
-	if !strings.EqualFold(ptr.Value(project), ptr.Value(declared.project)) {
+	if declared.project != nil && !strings.EqualFold(ptr.Value(project), *declared.project) {
 		return problem.Fail(422, "target_project_mismatch", "Target "+index+" belongs to a different project than the route.")
 	}
 	return nil

@@ -42,6 +42,7 @@ func (t MCPTransport) OrDefault() MCPTransport {
 }
 
 const (
+	MaxMCPServers             = 1024
 	DefaultToolCallsPerMinute = int64(60)
 	DefaultToolMaxConcurrency = int64(8)
 	MaxToolCallsPerMinute     = int64(60000)
@@ -228,7 +229,7 @@ func (t MCPToolsetTool) ValidateArguments(raw json.RawMessage) error {
 }
 
 func (s *Snapshot) validateMCPServers() error {
-	if len(s.MCPServers) > 128 {
+	if len(s.MCPServers) > MaxMCPServers {
 		return errors.New("too many MCP servers in snapshot")
 	}
 	seen := map[string]bool{}
@@ -270,7 +271,7 @@ func (s *Snapshot) validateMCPServers() error {
 			return fmt.Errorf("MCP server %q has too many tool prices", server.ID)
 		}
 		for name, price := range server.ToolPrices {
-			if !names[name] || !ValidToolPrice(price) {
+			if name == "" || len(name) > 128 || !ValidToolPrice(price) || len(server.Tools) > 0 && !names[name] {
 				return fmt.Errorf("MCP server %q tool price is malformed", server.ID)
 			}
 		}

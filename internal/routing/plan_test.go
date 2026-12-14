@@ -79,6 +79,17 @@ func TestPoliciesIntersectUnknownFactsAndPublishedLimits(t *testing.T) {
 	}
 }
 
+func TestProviderSelectorsMatchEquivalentUUIDs(t *testing.T) {
+	t.Parallel()
+	s, slug, ids := planningFixture()
+	selector := "provider:" + strings.ToUpper(strings.ReplaceAll(ids[1], "-", ""))
+	preferences := &Preferences{Only: []string{selector}}
+	plan, err := Select(&s, slug, "generation", "openai", "unary", nil, Options{Preferences: preferences})
+	if err != nil || !slices.Equal(attemptProviders(plan), ids[1:2]) {
+		t.Fatalf("selector %s chose %v, want %s, error %v", selector, attemptProviders(plan), ids[1], err)
+	}
+}
+
 func TestModelFactsFollowSnapshotRecompilation(t *testing.T) {
 	snapshot, slug, ids := planningFixture()
 	provider := snapshot.Providers[ids[0]]
@@ -140,6 +151,24 @@ func TestModelFactsFollowSnapshotRecompilation(t *testing.T) {
 		if err != nil || !reflect.DeepEqual(plan, before) {
 			t.Fatalf("model facts leaked between snapshots or remained stale: %+v, error %v", plan, err)
 		}
+	}
+}
+
+func TestSnapshotRecompilationDropsRemovedCapabilities(t *testing.T) {
+	t.Parallel()
+	snapshot, slug, ids := planningFixture()
+	if err := snapshot.Compile(); err != nil {
+		t.Fatal(err)
+	}
+	provider := snapshot.Providers[ids[0]]
+	provider.Capabilities = nil
+	snapshot.Providers[provider.ID] = provider
+	if err := snapshot.Compile(); err != nil {
+		t.Fatal(err)
+	}
+	plan, err := Select(snapshot.ReadOnly(), slug, "generation", "openai", "unary", nil, Options{})
+	if err != nil || len(plan.Attempts) != 2 || slices.Contains(attemptProviders(plan), provider.ID) {
+		t.Fatalf("after removing capabilities for %s, attempts were %v, error %v", provider.ID, attemptProviders(plan), err)
 	}
 }
 
@@ -353,6 +382,45 @@ func decisionFor(plan Plan, provider string) Decision {
 		}
 	}
 	return Decision{}
+}
+
+func TestSelectorSavingsCompareOnlyAvailableAlternatives(t *testing.T) {
+	t.Parallel()
+	s, slug, ids := planningFixture()
+	route := s.Routes[slug]
+	route.Targets[0].Tags = []string{"small"}
+	route.Selectors = []Selector{{ID: "choose", Tags: []string{"small"}}}
+	s.Routes[slug] = route
+	for _, id := range ids {
+		provider := s.Providers[id]
+		provider.Slots = []Slot{{ID: uuid.NewString(), Enabled: true, Weight: 1, CredentialID: new(uuid.NewString())}}
+		s.Providers[id] = provider
+	}
+	prices := map[string][2]string{ids[0]: {"1", "1"}, ids[1]: {"2", "2"}, ids[2]: {"3", "3"}}
+	for _, tc := range []struct {
+		name    string
+		slot    Slot
+		maxCost *string
+	}{
+		{"different route", Slot{AllowedRoutes: []string{"other"}}, nil},
+		{"exhausted budget", Slot{Limits: Limits{Supply: Supply{DailyCostLimit: new("10")}}}, nil},
+		{"cost ceiling", Slot{}, new("0.00002")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			options := boundedCostOptions(time.Now(), prices, TokenDemand{MaxOutputTokens: new(int64(10))}, Preferences{MaxCost: tc.maxCost})
+			options.CheckSlots, options.Features = true, &Features{}
+			slot := tc.slot
+			slot.ID, slot.Enabled, slot.Weight, slot.CredentialID = uuid.NewString(), true, 1, new(uuid.NewString())
+			s.Providers[ids[2]].Slots[0] = slot
+			options.Supply = supplyFunc(func(SupplyQuery) *SupplyState {
+				return &SupplyState{Spend: map[string]Spend{slot.ID: SpendExhausted}}
+			})
+			plan, err := Select(&s, slug, "generation", "openai", "unary", nil, options)
+			if err != nil || !slices.Equal(attemptProviders(plan), ids[:1]) || plan.Baseline == nil || plan.Baseline.ProviderID != ids[1] {
+				t.Fatalf("attempts %v, baseline %+v, want alternative %s, error %v", attemptProviders(plan), plan.Baseline, ids[1], err)
+			}
+		})
+	}
 }
 
 func TestBoundedCostOrdersByUpperEstimateWithinTier(t *testing.T) {

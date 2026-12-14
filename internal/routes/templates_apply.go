@@ -204,6 +204,9 @@ func (s *Server) join(ctx context.Context, tx pgx.Tx, draftID string, m certifie
 	if err != nil {
 		return result, err
 	}
+	if d.Slug != result.RouteSlug || slices.ContainsFunc(d.Targets, func(t routing.PublishedTarget) bool { return t.ProviderModelID == m.id }) {
+		return result.skip("draft_modified"), nil
+	}
 	if slices.ContainsFunc(d.operations, func(op string) bool { return !slices.Contains(m.operations, op) }) {
 		return result.skip("operations_not_certified"), nil
 	}

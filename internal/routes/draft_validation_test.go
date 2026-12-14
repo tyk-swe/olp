@@ -3,6 +3,7 @@ package routes
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
@@ -57,5 +58,20 @@ func TestDraftCanReferenceFutureRoutes(t *testing.T) {
 	d := &draft{DraftPlan: DraftPlan{behavior: []byte(`{"fallbacks":[{"route":"backup","on":["timeout"]}],"selectors":[{"id":"choose","route":"future"}]}`)}}
 	if err := checkReferences(t.Context(), draftLookup{}, d); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestTemplateNormalizesProviderForDestinationLookup(t *testing.T) {
+	t.Parallel()
+	id := ids.New()
+	input := TemplateInput{
+		Name: "chat", ProviderSelector: "provider:" + strings.ToUpper(strings.ReplaceAll(id, "-", "")),
+		ModelFilter: "*", SlugPattern: "{model}", OverallTimeoutMS: 1000, MaxAttempts: 1,
+	}
+	if err := ValidateTemplateInput(&input); err != nil {
+		t.Fatal(err)
+	}
+	if input.ProviderSelector != "provider:"+id {
+		t.Fatalf("template selector %q does not name destination provider %q", input.ProviderSelector, id)
 	}
 }

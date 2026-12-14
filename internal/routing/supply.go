@@ -198,7 +198,7 @@ func supplyQuery(route Route, rows []rankedCandidate, capacity bool) SupplyQuery
 	var seen map[string]bool
 	for i := range rows {
 		row := &rows[i]
-		if !row.decision.Eligible {
+		if !row.decision.Eligible && !row.allowed {
 			continue
 		}
 		provider := row.provider
@@ -225,7 +225,7 @@ func supplyQuery(route Route, rows []rankedCandidate, capacity bool) SupplyQuery
 					}
 				}
 			}
-			if capacity {
+			if capacity && row.decision.Eligible {
 				p := cloneProvider(provider)
 				query.Slots = append(query.Slots, SupplySlot{Provider: &p, Slot: cloneSlot(slot), Model: row.attempt.UpstreamModel})
 			}
@@ -251,7 +251,7 @@ func applySupply(route Route, rows []rankedCandidate, state *SupplyState) {
 	}
 	for i := range rows {
 		row := &rows[i]
-		if !row.decision.Eligible {
+		if !row.decision.Eligible && !row.allowed {
 			continue
 		}
 		reason := routeReason
@@ -274,6 +274,10 @@ func applySupply(route Route, rows []rankedCandidate, state *SupplyState) {
 			if len(row.slots) == 0 {
 				reason = row.skipped[skippedBeforeSpend].reason
 			}
+		}
+		if row.allowed {
+			row.allowed = reason == ""
+			continue
 		}
 		if reason != "" {
 			row.decision.Eligible, row.decision.Reason = false, &reason

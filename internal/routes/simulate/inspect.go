@@ -202,38 +202,28 @@ func inspectorRequest(raw json.RawMessage, operation, surface, mode, dialect, sl
 	return parsed, nil
 }
 
-func inspectionAccept(route routing.Route, parsed *wire.Request, context interaction.Context, demand *simulatedDemand, workflow bool) (routing.PrepareCandidate, map[string]*interactionInspection, map[string]*wire.Request) {
+func (p legPlan) inspectionAccept() (routing.PrepareCandidate, map[string]*interactionInspection, map[string]*wire.Request) {
 	inspections := map[string]*interactionInspection{}
-	if parsed == nil {
+	if p.inspectionRequest == nil {
 		return nil, inspections, nil
 	}
 	effectiveRequests := map[string]*wire.Request{}
 	prepare := func(provider routing.Provider, target routing.Target) (*routing.CandidatePreparation, error) {
-		if !workflow {
-			defer delete(effectiveRequests, target.ID)
-		}
-		result := &interactionInspection{Status: "incompatible", Fidelity: route.Fidelity.Mode, Evidence: []string{}}
+		result := &interactionInspection{Status: "incompatible", Fidelity: p.route.Fidelity.Mode, Evidence: []string{}}
 		inspections[target.ID] = result
-		if !route.Fidelity.Strict() {
-			if err := inspectTransformedCandidate(route, parsed, context, provider, target, workflow, result, effectiveRequests); err != nil {
-				return nil, err
-			}
-			return inspectionEffectivePrep(route, parsed, demand, effectiveRequests[target.ID], target), nil
-		}
-		effectiveRequest, err := inspectStrictCandidate(parsed, context, provider, target, result)
+		effectiveRequest, err := p.inspectCandidate(provider, target, result)
 		if err != nil {
 			return nil, err
 		}
-		effectiveRequests[target.ID] = effectiveRequest
-		return inspectionEffectivePrep(route, parsed, demand, effectiveRequest, target), nil
+		if p.workflow {
+			effectiveRequests[target.ID] = effectiveRequest
+		}
+		return inspectionEffectivePrep(p.counted, effectiveRequest, target), nil
 	}
 	return prepare, inspections, effectiveRequests
 }
 
-func inspectionEffectivePrep(route routing.Route, parsed *wire.Request, demand *simulatedDemand, request *wire.Request, target routing.Target) *routing.CandidatePreparation {
-	if !route.Fidelity.Strict() && parsed.Family != wire.Completions {
-		return nil
-	}
+func inspectionEffectivePrep(demand *simulatedDemand, request *wire.Request, target routing.Target) *routing.CandidatePreparation {
 	if request == nil {
 		return &routing.CandidatePreparation{Demand: demand.source(target)}
 	}
@@ -252,26 +242,35 @@ func inspectionEffectivePrep(route routing.Route, parsed *wire.Request, demand *
 	return &routing.CandidatePreparation{Parameters: sync.OnceValue(func() []string { return protocols.ParameterNames(request) }), Demand: resolved}
 }
 
-func inspectTransformedCandidate(route routing.Route, parsed *wire.Request, context interaction.Context, provider routing.Provider, target routing.Target, workflow bool, result *interactionInspection, effectiveRequests map[string]*wire.Request) error {
+func (p legPlan) previewPromptKey() string {
+	policy := p.route.PromptCache
+	if policy.KeySource == "session" && p.key.Attribution[policy.SessionLabel] == "" {
+		return ""
+	}
+	return "olp-preview-key"
+}
+
+func (p legPlan) inspectCandidate(provider routing.Provider, target routing.Target, result *interactionInspection) (*wire.Request, error) {
+	route, parsed, context := p.route, p.inspectionRequest, p.semantic
+	if route.Fidelity.Strict() {
+		return inspectStrictCandidate(parsed, context, provider, target, result)
+	}
 	// Transformed previews show the translated invocation and never
 	// acquire a strict qualification class from a successful encode.
 	if len(context.Headers) > 0 || len(context.Query) > 0 || context.ContinuationVersion != "" {
-		return &inspectionDiagnostic{"target_capability", "/", "semantic_context", "Inspect caller semantic context on an explicit strict route."}
+		return nil, &inspectionDiagnostic{"target_capability", "/", "semantic_context", "Inspect caller semantic context on an explicit strict route."}
 	}
 	config := provider.Connector()
 	invocation, err := invoke.Prepare(parsed, config, target.ProviderModel, route.ProviderFetchedDocuments)
 	if err == nil && route.PromptCache != nil {
-		invocation, err = invoke.ApplyPromptCache(invocation, config, route.PromptCache, "olp-preview-key")
+		invocation, err = invoke.ApplyPromptCache(invocation, config, route.PromptCache, p.previewPromptKey())
 	}
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if parsed.Family == wire.Completions || workflow {
-		request, err := wire.NewRequest(invocation.Wire, parsed.Route, parsed.Stream, invocation.Prepared.Document())
-		if err != nil {
-			return err
-		}
-		effectiveRequests[target.ID] = request
+	request, err := wire.NewRequest(invocation.Wire, parsed.Route, parsed.Stream, invocation.Prepared.Document())
+	if err != nil {
+		return nil, err
 	}
 	result.Status, result.Class = routing.FidelityTransformed, route.Fidelity.Mode
 	result.Operation = parsed.Family.Operation()
@@ -281,7 +280,7 @@ func inspectTransformedCandidate(route routing.Route, parsed *wire.Request, cont
 	result.Representation = "oif"
 	summary := inspectRequest(invocation.Prepared.Document(), invocation.Prepared.Provenance())
 	result.EffectiveRequest = &summary
-	return nil
+	return request, nil
 }
 
 func inspectStrictCandidate(parsed *wire.Request, context interaction.Context, provider routing.Provider, target routing.Target, result *interactionInspection) (*wire.Request, error) {

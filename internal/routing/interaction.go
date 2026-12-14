@@ -25,7 +25,7 @@ type compiledContracts struct {
 	duplex       map[string]map[string]*duplex.Template
 }
 
-func (s *Snapshot) compileContracts() (compiledContracts, error) {
+func (s *Snapshot) compileContracts(retained bool) (compiledContracts, error) {
 	compiled := compiledContracts{
 		interactions: make(map[string]map[string]*interaction.Template, len(s.Routes)),
 		operations:   make(map[string]map[string]*unary.Template, len(s.Routes)),
@@ -36,7 +36,7 @@ func (s *Snapshot) compileContracts() (compiledContracts, error) {
 		duplex:       make(map[string]map[string]*duplex.Template, len(s.Routes)),
 	}
 	for slug, r := range s.Routes {
-		templates, err := s.compileRouteExecution(r)
+		templates, err := s.compileRouteExecution(r, retained)
 		if err != nil {
 			return compiledContracts{}, fmt.Errorf("route %q interaction: %w", slug, err)
 		}
@@ -101,7 +101,7 @@ func (s *Snapshot) ValidateRouteContracts(route Route) error {
 			return err
 		}
 	}
-	_, err := s.compileRouteExecution(route)
+	_, err := s.compileRouteExecution(route, false)
 	if err == nil {
 		_, err = s.compileOperations(route)
 	}
@@ -123,8 +123,8 @@ func (s *Snapshot) ValidateRouteContracts(route Route) error {
 	return err
 }
 
-func (s *Snapshot) compileRouteExecution(route Route) (map[string]*interaction.Template, error) {
-	if route.Cache != nil && route.Cache.Mode == "semantic" {
+func (s *Snapshot) compileRouteExecution(route Route, retained bool) (map[string]*interaction.Template, error) {
+	if !retained && route.Cache != nil && route.Cache.Mode == "semantic" {
 		embedding, ok := s.Routes[route.Cache.EmbeddingRoute]
 		if !ok || !slices.Contains(embedding.Operations, "embeddings") {
 			return nil, fmt.Errorf("semantic cache requires a published embeddings route")

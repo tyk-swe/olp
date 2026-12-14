@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/connectors/config"
+	"github.com/tyk-swe/olp/internal/domain/cache"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/routing"
@@ -103,6 +104,32 @@ func TestExplainFollowsOnlyAuthorizedContextFallbacks(t *testing.T) {
 		}
 		if tc.outcome == routing.FallbackPlanned && (decisions[1].TargetID != backup.Targets[0].ID || ptr.Value(decisions[1].Attempt) != 1) {
 			t.Fatalf("expected the backup to serve the named request, got %+v", decisions[1])
+		}
+	}
+}
+
+func TestExplainAppliesSessionPromptKeyOnlyWithAttribution(t *testing.T) {
+	t.Parallel()
+	snapshot, route := contextPreviewFixture()
+	route.PromptCache = &cache.PromptPolicy{KeySource: "session", SessionLabel: "conversation"}
+	snapshot.Routes[route.Slug] = route
+	provider := snapshot.Providers[route.Targets[0].ProviderID]
+	provider.Slots = []routing.Slot{{ID: uuid.NewString(), Enabled: true, Weight: 1, CredentialID: new(uuid.NewString())}}
+	provider.Models["fixture-model"] = json.RawMessage(`{"context_length":2048,"supported_parameters":[]}`)
+	snapshot.Providers[provider.ID] = provider
+	s := NewAPI(&access.Server{}, Config{})
+	for _, labels := range []map[string]string{nil, {"conversation": "session-1"}} {
+		input := simulationInput{
+			Operation: "generation", Request: []byte(`{"model":"review","messages":[{"role":"user","content":"Hello"}]}`),
+			simulationOptions: simulationOptions{Surface: "openai", Mode: "unary", Attribution: labels, Preferences: &routing.Preferences{RequireParameters: new(true)}},
+		}
+		result, err := s.explain(testSimulationState(t), snapshot, route, input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		decision := decisionWithContextLimit(t, result.Legs[0])
+		if decision.Eligible != (labels == nil) || labels != nil && ptr.Value(decision.Reason) != "parameter_not_supported" {
+			t.Errorf("attribution %v gave eligibility %t, reason %s", labels, decision.Eligible, ptr.Value(decision.Reason))
 		}
 	}
 }

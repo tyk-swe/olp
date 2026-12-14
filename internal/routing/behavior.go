@@ -275,15 +275,23 @@ func (b Behavior) IsZero() bool {
 // Static reports whether the predicate can be decided from features alone.
 func (p Predicate) Static() bool { return p.Classifier == nil && p.Plugin == nil }
 
+func (p Predicate) MatchesMode(operation string, streaming bool) bool {
+	return (len(p.Operations) == 0 || slices.Contains(p.Operations, operation)) && (p.Streaming == nil || *p.Streaming == streaming)
+}
+
+func (p Predicate) MatchesEveryInput() bool {
+	return p.Static() && p.MinInputTokens == nil && p.MaxInputTokens == nil && p.MinOutputTokens == nil && p.MaxOutputTokens == nil &&
+		p.Tools == nil && len(p.Modalities) == 0 && p.StructuredOutput == nil && len(p.ReasoningEffort) == 0
+}
+
 // Matches decides the predicate's feature tests. Classifier and plugin tests
 // are decided by the caller.
 func (p Predicate) Matches(f Features) bool {
 	within := func(v int64, lo, hi *int64) bool { return (lo == nil || v >= *lo) && (hi == nil || v <= *hi) }
 	switch {
-	case len(p.Operations) > 0 && !slices.Contains(p.Operations, f.Operation):
+	case !p.MatchesMode(f.Operation, f.Streaming):
 	case !within(f.InputTokens, p.MinInputTokens, p.MaxInputTokens):
 	case (p.MinOutputTokens != nil || p.MaxOutputTokens != nil) && (f.OutputTokens == nil || !within(*f.OutputTokens, p.MinOutputTokens, p.MaxOutputTokens)):
-	case p.Streaming != nil && *p.Streaming != f.Streaming:
 	case p.Tools != nil && *p.Tools != f.Tools:
 	case p.StructuredOutput != nil && *p.StructuredOutput != f.StructuredOutput:
 	case len(p.ReasoningEffort) > 0 && !slices.Contains(p.ReasoningEffort, f.ReasoningEffort):

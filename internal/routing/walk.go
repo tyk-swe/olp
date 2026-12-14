@@ -71,7 +71,14 @@ func (w RouteWalk) Pending() []FallbackStep {
 		for i := len(pending.frames) - 1; i >= 0; i-- {
 			frame := pending.frames[i]
 			for _, fallback := range frame.route.Fallbacks[frame.next:] {
-				if !yield(FallbackStep{From: frame.route.Slug, Route: fallback.Route, Conditions: slices.Clone(fallback.On)}) {
+				conditions := fallback.On
+				if len(frame.conditions) > 0 {
+					conditions = fallback.Met(frame.conditions)
+					if len(conditions) == 0 {
+						continue
+					}
+				}
+				if !yield(FallbackStep{From: frame.route.Slug, Route: fallback.Route, Conditions: slices.Clone(conditions)}) {
 					return
 				}
 			}

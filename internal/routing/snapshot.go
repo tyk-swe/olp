@@ -327,12 +327,17 @@ func (s *Snapshot) validate() error {
 // Compile installs all derived contracts atomically. A failed compilation leaves
 // the previous compiled snapshot untouched.
 func (s *Snapshot) Compile() error {
+	return s.compile(false)
+}
+
+func (s *Snapshot) compile(retained bool) error {
 	if err := s.validate(); err != nil {
 		return err
 	}
 	next := *s
 	next.Providers = compileProviderMetadata(s.Providers)
 	next.CodePaidConnections = compileProviderMetadata(s.CodePaidConnections)
+	next.compileRoutingCache()
 	next.Guardrails = s.Guardrails.Clone()
 	next.artifacts = compiledArtifacts{}
 	if err := next.compileGuardrails(); err != nil {
@@ -348,12 +353,11 @@ func (s *Snapshot) Compile() error {
 			break
 		}
 	}
-	contracts, err := next.compileContracts()
+	contracts, err := next.compileContracts(retained)
 	if err != nil {
 		return err
 	}
 	next.contracts = contracts
-	next.compileRoutingCache()
 	*s = next
 	return nil
 }

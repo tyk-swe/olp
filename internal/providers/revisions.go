@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"slices"
 	"strconv"
@@ -221,13 +222,13 @@ type revisionModelDiff struct {
 	capsRemoved []string
 }
 
-func diffRevisionModels(fromList, toList []routing.RevisionModel) (revisionModelDiff, error) {
-	fromModels := make(map[string]routing.RevisionModel, len(fromList))
-	for _, m := range fromList {
+func diffRevisionModels(from, to *revisionRow) (revisionModelDiff, error) {
+	fromModels := make(map[string]routing.RevisionModel, len(from.Models))
+	for _, m := range from.Models {
 		fromModels[m.UpstreamModel] = m
 	}
-	toModels := make(map[string]routing.RevisionModel, len(toList))
-	for _, m := range toList {
+	toModels := make(map[string]routing.RevisionModel, len(to.Models))
+	for _, m := range to.Models {
 		toModels[m.UpstreamModel] = m
 	}
 	diff := revisionModelDiff{
@@ -259,7 +260,11 @@ func diffRevisionModels(fromList, toList []routing.RevisionModel) (revisionModel
 		if err != nil {
 			return revisionModelDiff{}, err
 		}
-		if !same {
+		factsMatch, err := sameModelFacts(from.Configuration.Options.Models[name], to.Configuration.Options.Models[name])
+		if err != nil {
+			return revisionModelDiff{}, err
+		}
+		if !same || !factsMatch {
 			diff.changed = append(diff.changed, name)
 		}
 	}
@@ -279,8 +284,33 @@ func diffRevisionModels(fromList, toList []routing.RevisionModel) (revisionModel
 	return diff, nil
 }
 
+func sameModelFacts(before, after json.RawMessage) (bool, error) {
+	if bytes.Equal(before, after) {
+		return true, nil
+	}
+	left, err := connection.ModelFacts(before)
+	if err != nil {
+		return false, err
+	}
+	right, err := connection.ModelFacts(after)
+	if err != nil {
+		return false, err
+	}
+	return sameJSON(left, right)
+}
+
+func (v *revisionRow) slotVersions() map[string]int {
+	return maps.Collect(func(yield func(string, int) bool) {
+		for _, slot := range v.Slots {
+			if slot.CredentialVersion != nil && !yield(slot.ID, *slot.CredentialVersion) {
+				return
+			}
+		}
+	})
+}
+
 func diffRevisions(from, to *revisionRow) (revisionDiffReply, error) {
-	models, err := diffRevisionModels(from.Models, to.Models)
+	models, err := diffRevisionModels(from, to)
 	if err != nil {
 		return revisionDiffReply{}, err
 	}
@@ -328,7 +358,7 @@ func diffRevisions(from, to *revisionRow) (revisionDiffReply, error) {
 		DeploymentChanged:            ptr.Value(a.Deployment) != ptr.Value(b.Deployment),
 		APIVersionChanged:            ptr.Value(a.APIVersion) != ptr.Value(b.APIVersion),
 		ConnectorChanged:             a.Kind != b.Kind || a.AuthMode != b.AuthMode || !slices.Equal(a.Options.CredentialHeaders, b.Options.CredentialHeaders),
-		CredentialChanged:            ptr.Value(from.CredentialVersion) != ptr.Value(to.CredentialVersion),
+		CredentialChanged:            ptr.Value(from.CredentialVersion) != ptr.Value(to.CredentialVersion) || !maps.Equal(from.slotVersions(), to.slotVersions()),
 		ModelsAdded:                  models.added,
 		ModelsRemoved:                models.removed,
 		ModelsChanged:                models.changed,
