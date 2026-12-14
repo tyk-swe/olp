@@ -1,6 +1,7 @@
 package telemetry
 
 import (
+	"cmp"
 	"context"
 	"net/http"
 	"time"
@@ -42,6 +43,8 @@ type RequestTrace struct {
 	owned             bool
 	terminalStatus    int
 	terminalError     string
+	firstByte         time.Duration
+	total             time.Duration
 	propagateUpstream bool
 	operation         attribute.KeyValue
 	requestModel      string
@@ -126,11 +129,12 @@ func (t *RequestTrace) RecordTerminal(status int, errorClass string, attemptCoun
 	if status > 0 {
 		t.record(attrStatus.Int(status))
 	}
+	t.total = total
 	if firstByte > 0 {
-		t.record(attrFirstByteMS.Int64(firstByte.Milliseconds()))
+		t.firstByte = firstByte
 	}
 	t.record(errorClassAttributes(errorClass)...)
-	t.record(attribute.Int("olp.attempt_count", attemptCount), attrTotalMS.Int64(total.Milliseconds()))
+	t.record(attribute.Int("olp.attempt_count", attemptCount))
 }
 
 func recordStatus(span trace.Span, status int, errorClass string) {
@@ -191,19 +195,16 @@ func extractRemoteParent(r *http.Request) context.Context {
 
 type tracedWriter struct {
 	http.ResponseWriter
-	request   *RequestTrace
-	span      trace.Span
-	started   time.Time
-	status    int
-	firstByte bool
+	request *RequestTrace
+	span    trace.Span
+	started time.Time
+	status  int
 }
 
 func (w *tracedWriter) recordFirstByte() {
-	if w.firstByte {
-		return
+	if w.request.firstByte == 0 {
+		w.request.firstByte = time.Since(w.started)
 	}
-	w.firstByte = true
-	w.span.SetAttributes(attrFirstByteMS.Int64(time.Since(w.started).Milliseconds()))
 }
 
 func (w *tracedWriter) WriteHeader(status int) {
@@ -223,7 +224,11 @@ func (w *tracedWriter) Write(p []byte) (int, error) {
 	return w.ResponseWriter.Write(p)
 }
 
-func (w *tracedWriter) Flush() { _ = http.NewResponseController(w.ResponseWriter).Flush() }
+func (w *tracedWriter) Flush() { _ = w.FlushError() }
+
+func (w *tracedWriter) FlushError() error {
+	return http.NewResponseController(w.ResponseWriter).Flush()
+}
 
 func (w *tracedWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
@@ -231,7 +236,11 @@ func (w *tracedWriter) finish(cancelled, panicked bool) {
 	if w.status != 0 {
 		w.recordFirstByte()
 	}
-	w.span.SetAttributes(attrTotalMS.Int64(time.Since(w.started).Milliseconds()))
+	if w.request.firstByte > 0 {
+		w.span.SetAttributes(attrFirstByteMS.Int64(w.request.firstByte.Milliseconds()))
+	}
+	total := cmp.Or(w.request.total, time.Since(w.started))
+	w.span.SetAttributes(attrTotalMS.Int64(total.Milliseconds()))
 	status := w.request.terminalStatus
 	if status == 0 {
 		status = w.status

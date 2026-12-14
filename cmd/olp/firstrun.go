@@ -30,8 +30,12 @@ func initSecrets(args []string, out io.Writer) error {
 	f.SetOutput(io.Discard)
 	dir := f.String("dir", "", "directory for OLP secret files")
 	databaseDir := f.String("database-dir", "", "directory for the PostgreSQL password file, mounted only by PostgreSQL")
-	if err := f.Parse(args); err != nil || f.NArg() != 0 || *dir == "" {
-		return errors.New("usage: olp init-secrets --dir DIR [--database-dir DIR]")
+	const usage = "usage: olp init-secrets --dir DIR [--database-dir DIR]"
+	if err := f.Parse(args); errors.Is(err, flag.ErrHelp) {
+		_, err := fmt.Fprintln(out, usage)
+		return err
+	} else if err != nil || f.NArg() != 0 || *dir == "" {
+		return errors.New(usage)
 	}
 	masterKey, err := randomBase64()
 	if err != nil {

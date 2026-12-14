@@ -8,6 +8,7 @@ import (
 	"io"
 	"mime"
 	"mime/multipart"
+	"net"
 	"net/http"
 	"strings"
 	"sync"
@@ -47,10 +48,11 @@ var (
 
 func spoolFailure(err error) *Error {
 	_, tooLarge := errors.AsType[*TooLargeError](err)
-	_, bodyLimit := errors.AsType[*http.MaxBytesError](err)
 	switch {
-	case tooLarge, bodyLimit:
+	case tooLarge:
 		return errTooLarge
+	case errors.Is(err, ErrSourceRead):
+		return readFailure(err)
 	case errors.Is(err, ErrInvalidFilename), errors.Is(err, ErrInvalidHandle), errors.Is(err, ErrZeroLimit):
 		return invalid(err.Error())
 	default:
@@ -165,6 +167,12 @@ func multipartBoundary(contentType string) (string, bool) {
 func readFailure(err error) *Error {
 	if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
 		return errTooLarge
+	}
+	if timeout, ok := errors.AsType[net.Error](err); ok && timeout.Timeout() {
+		return errTimeout
+	}
+	if errors.Is(err, ErrSourceRead) {
+		return invalid("The multipart file could not be read.")
 	}
 	return invalid(fmt.Sprintf("The multipart request is invalid: %v", err))
 }

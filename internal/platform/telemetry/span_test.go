@@ -2,6 +2,8 @@ package telemetry
 
 import (
 	"context"
+	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -16,6 +18,39 @@ import (
 
 	"github.com/tyk-swe/olp/internal/domain/guardrail"
 )
+
+type failedFlushWriter struct{ http.ResponseWriter }
+
+func (failedFlushWriter) FlushError() error { return io.ErrClosedPipe }
+
+func TestTracedRequestReturnsFlushError(t *testing.T) {
+	t.Parallel()
+	provider := sdktrace.NewTracerProvider()
+	handler := admittedRequest(tracerFrom(provider), "local", Propagation{}, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if err := http.NewResponseController(w).Flush(); !errors.Is(err, io.ErrClosedPipe) {
+			t.Errorf("flush returned %v, want the client write error", err)
+		}
+	}))
+	handler.ServeHTTP(failedFlushWriter{httptest.NewRecorder()}, httptest.NewRequest(http.MethodGet, "/", nil))
+}
+
+func TestRequestSpanKeepsTerminalTiming(t *testing.T) {
+	t.Parallel()
+	recorder := tracetest.NewSpanRecorder()
+	provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
+	const first, total = 123 * time.Millisecond, 456 * time.Millisecond
+	handler := admittedRequest(tracerFrom(provider), "local", Propagation{}, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+		RequestFromContext(r.Context()).RecordTerminal(http.StatusNoContent, "", 1, first, total)
+	}))
+	handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil))
+	attrs := attribute.NewSet(recorder.Ended()[0].Attributes()...)
+	for key, want := range map[attribute.Key]time.Duration{attrFirstByteMS: first, attrTotalMS: total} {
+		if got, ok := attrs.Value(key); !ok || got.AsInt64() != want.Milliseconds() {
+			t.Errorf("%s = %v, want %d", key, got.AsInt64(), want.Milliseconds())
+		}
+	}
+}
 
 func TestNonRecordingRequestsSkipStageSpans(t *testing.T) {
 	exporter := tracetest.NewInMemoryExporter()

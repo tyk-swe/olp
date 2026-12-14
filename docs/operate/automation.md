@@ -86,12 +86,13 @@ olp providers list --query search=staging --query limit=25 --all-pages=true
 olp keys list --all-pages=true --output keys.json
 ```
 
-Only `list_providers` and `list_api_keys` accept `--all-pages=true`. The CLI
-keeps the filters and page size on every request. Use `--query cursor=CURSOR`
-to start from a specific page. The result is one JSON envelope with all
-`items` in API order and no `next_cursor`. This is a live walk rather than a
-point-in-time snapshot. Without the option, the command returns one page as
-usual.
+GET operations with a `cursor` query parameter accept `--all-pages` or
+`--all-pages=true`. The CLI keeps the filters and page size on every request.
+Use `--query cursor=CURSOR` to start from a specific page. The result combines
+all `items` in API order, omits `next_cursor`, and keeps every other top-level
+field from the first page requested, even if later pages report different
+values. Data can change during the walk. Without the option, the command
+returns one page.
 
 The walk is limited to 100 pages and 16 MiB of JSON response bodies in total.
 If a page fails, a cursor repeats, or fetching the full result would exceed

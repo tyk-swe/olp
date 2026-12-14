@@ -101,15 +101,21 @@ func (l listing) models(ctx context.Context, client *http.Client, key string) ([
 	if response.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("listing answered %s", response.Status)
 	}
-	var document map[string][]map[string]any
+	var document map[string]json.RawMessage
 	if err := json.Unmarshal(body, &document); err != nil {
 		return nil, fmt.Errorf("listing is not a model list: %w", err)
 	}
-	var models []string
-	for _, entry := range document[l.array] {
-		if id, ok := entry[l.id].(string); ok {
-			models = append(models, strings.TrimPrefix(id, l.trimPrefix))
+	var entries []map[string]json.RawMessage
+	if json.Unmarshal(document[l.array], &entries) != nil || entries == nil {
+		return nil, fmt.Errorf("listing must contain a %s array", l.array)
+	}
+	models := make([]string, len(entries))
+	for i, entry := range entries {
+		var id string
+		if json.Unmarshal(entry[l.id], &id) != nil || id == "" || id == l.trimPrefix {
+			return nil, fmt.Errorf("listing entry %d has no valid %s", i, l.id)
 		}
+		models[i] = strings.TrimPrefix(id, l.trimPrefix)
 	}
 	return models, nil
 }

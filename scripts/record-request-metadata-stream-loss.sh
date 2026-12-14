@@ -34,7 +34,7 @@ last_at=$5
   echo "EVENT_COUNT must be a positive integer" >&2
   exit 2
 }
-[[ -z $region || $region =~ ^[a-z0-9][a-z0-9._-]{0,99}$ ]] || {
+[[ -z $region || $region =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$ ]] || {
   echo "OLP_REGION must be a valid region name" >&2
   exit 2
 }
