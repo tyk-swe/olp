@@ -101,6 +101,9 @@ func projectChatCompletion(body []byte, streaming bool) ([]byte, error) {
 			"logprobs":      raw(nil),
 			"finish_reason": c["finish_reason"],
 		}
+		if _, hasIndex := c["index"]; streaming && !hasIndex {
+			outChoice["index"] = raw(0)
+		}
 		if _, hasFinish := c["finish_reason"]; !hasFinish {
 			outChoice["finish_reason"] = raw(nil)
 		}

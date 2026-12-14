@@ -62,13 +62,14 @@ func TestLegacyCompletionsNativeAndStream(t *testing.T) {
 		t.Fatalf("native result: %+v %v", c, err)
 	}
 	native := `data: {"object":"text_completion","model":"upstream","choices":[{"index":0,"text":"hello","finish_reason":"stop"}]}` + "\n\n" + `data: {"object":"text_completion","choices":[],"usage":{"prompt_tokens":2,"completion_tokens":1,"total_tokens":3}}` + "\n\ndata: [DONE]\n\n"
+	chat := strings.ReplaceAll(strings.ReplaceAll(native, `"object":"text_completion"`, `"object":"chat.completion.chunk"`), `"text":"hello"`, `"delta":{"content":"hello"}`)
 	for _, tc := range []struct {
 		source wire.Format
 		input  string
-	}{{wire.Completions, native}, {wire.Chat, strings.ReplaceAll(strings.ReplaceAll(native, `"object":"text_completion"`, `"object":"chat.completion.chunk"`), `"text":"hello"`, `"delta":{"content":"hello"}`)}} {
+	}{{wire.Completions, native}, {wire.Chat, chat}, {wire.Chat, strings.Replace(chat, `"index":0,`, "", 1)}} {
 		var out strings.Builder
 		c, err = Stream(tc.source, wire.Completions, strings.NewReader(tc.input), 4096, "route", func(b []byte) error { out.Write(b); return nil })
-		if err != nil || c.Usage == nil || c.Usage.TotalTokens != 3 || !strings.Contains(out.String(), `"text":"hello"`) || !strings.Contains(out.String(), "[DONE]") {
+		if err != nil || c.Usage == nil || c.Usage.TotalTokens != 3 || !strings.Contains(out.String(), `"index":0`) || !strings.Contains(out.String(), `"text":"hello"`) || !strings.Contains(out.String(), "[DONE]") {
 			t.Fatalf("stream %s: %s %+v %v", tc.source, out.String(), c, err)
 		}
 		noDone := strings.ReplaceAll(tc.input, "data: [DONE]\n\n", "")
