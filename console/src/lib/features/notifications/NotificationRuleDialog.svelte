@@ -8,10 +8,10 @@
   import type { FieldErrors } from '#lib/editing/validation.js';
   import type { ApiKey } from '#lib/domain/api-keys/api.js';
   import ProjectScopeField from '#lib/domain/projects/ProjectScopeField.svelte';
-  import { notificationEvents, newRuleDraft } from './ruleDraft';
+  import { ruleEvents, newRuleDraft } from './ruleDraft';
   import type { RuleDraft, RuleField } from './ruleDraft';
   import type { BudgetGroup } from '#lib/domain/budget-groups/api.js';
-  import type { NotificationDestination } from './api';
+  import type { Destination } from './api';
   import { ruleSubjectLabels, ruleWindowLabels } from './presentation';
 
   let {
@@ -31,7 +31,7 @@
     errors: FieldErrors<RuleField>;
     installationWide: boolean;
     subjectOptions: (ApiKey | BudgetGroup)[];
-    destinationOptions: NotificationDestination[];
+    destinationOptions: Destination[];
     onClose: () => void;
     onSubmit: (event: SubmitEvent & { currentTarget: HTMLFormElement }) => void;
   } = $props();
@@ -40,7 +40,7 @@
   const watchesBudget = $derived(ruleEvent === 'budget.threshold');
   const watchesKey = $derived(ruleEvent === 'key.expiring');
   const genericRule = $derived(!watchesBudget && ruleEvent !== 'provider.grant.lapsed');
-  const ruleProjectScoped = $derived(notificationEvents[ruleEvent].scope === 'project');
+  const ruleProjectScoped = $derived(ruleEvents[ruleEvent].scope === 'project');
   const eventHelp = $derived(
     watchesBudget
       ? "Sends when a subject's accrued spend crosses the threshold within the window."
@@ -55,7 +55,7 @@
               : 'A grant lapses when its provider plugin can no longer refresh it.'
   );
   const eventOptions = $derived(
-    Object.values(notificationEvents).map((definition) => ({
+    Object.values(ruleEvents).map((definition) => ({
       value: definition.event,
       label: definition.label,
       disabled: !installationWide && definition.scope !== 'project'
@@ -80,7 +80,7 @@
             options={eventOptions}
             hint={eventHelp}
             onchange={(event) => {
-              const selected = Object.values(notificationEvents).find(
+              const selected = Object.values(ruleEvents).find(
                 (definition) => definition.event === event.currentTarget.value
               );
               if (selected) draft = newRuleDraft(selected.event, draft);
@@ -123,7 +123,7 @@
               />
             {/if}
           {/if}
-          {#each notificationEvents[ruleEvent].fields as field (field.key)}
+          {#each ruleEvents[ruleEvent].fields as field (field.key)}
             <FormField label={field.label} error={errors[field.key]}>
               {#snippet control(attributes)}
                 <input

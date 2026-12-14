@@ -5,11 +5,7 @@
   import QueryTable from '#lib/components/QueryTable.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import type { CreateQueryResult } from '@tanstack/svelte-query';
-  import {
-    acknowledgeRequestMetadataGatewayEpoch,
-    type Readiness,
-    type RequestMetadataGatewayEpoch
-  } from '#lib/features/health/api.js';
+  import { acknowledgeGatewayEpoch, type Readiness, type GatewayEpoch } from '#lib/features/health/api.js';
   import { errorMessage } from '#lib/management/http.js';
   import type { CursorHistory } from '#lib/listing/pagination.js';
   import { type CursorPage } from '#lib/management/http.js';
@@ -20,7 +16,7 @@
     pagination,
     readiness
   }: {
-    epochs: CreateQueryResult<CursorPage<RequestMetadataGatewayEpoch>>;
+    epochs: CreateQueryResult<CursorPage<GatewayEpoch>>;
     pagination: CursorHistory;
     readiness: CreateQueryResult<Readiness>;
   } = $props();
@@ -31,7 +27,7 @@
 
   async function acknowledgeEpoch(processEpoch: string) {
     await epochAction.run(
-      () => acknowledgeRequestMetadataGatewayEpoch(processEpoch),
+      () => acknowledgeGatewayEpoch(processEpoch),
       async () => {
         notify(`Epoch ${processEpoch} acknowledged. Historical completeness evidence remains retained.`);
         await Promise.all([epochs.refetch(), readiness.refetch()]);

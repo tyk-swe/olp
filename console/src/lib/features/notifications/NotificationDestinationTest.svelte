@@ -3,14 +3,9 @@
   import Callout from '#lib/components/Callout.svelte';
   import Dialog from '#lib/components/Dialog.svelte';
   import { useAction } from '#lib/editing/action.svelte.js';
-  import {
-    readDestinationTest,
-    sendDestinationTest,
-    type DestinationTestView,
-    type NotificationDestination
-  } from './api';
+  import { readDestinationTest, sendDestinationTest, type DestinationTestView, type Destination } from './api';
 
-  let { destination }: { destination: NotificationDestination } = $props();
+  let { destination }: { destination: Destination } = $props();
   const action = useAction();
   let open = $state(false);
   let confirming = $state(false);

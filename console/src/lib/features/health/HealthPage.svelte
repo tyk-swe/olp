@@ -5,18 +5,10 @@
   import QueryTable from '#lib/components/QueryTable.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
-  import { healthKeys } from '#lib/features/health/api.js';
-
-  import { createQuery, keepPreviousData } from '@tanstack/svelte-query';
+  import { healthQueries } from '#lib/features/health/api.js';
+  import { createQuery } from '@tanstack/svelte-query';
   import { emptyCursorHistory } from '#lib/listing/pagination.js';
-  import {
-    getReadiness,
-    listProviderHealth,
-    listRequestMetadataGatewayEpochs,
-    listRuntimeGenerations
-  } from '#lib/features/health/api.js';
   import { errorMessage } from '#lib/management/http.js';
-  import { usageCompleteness } from '#lib/features/usage/usage.js';
   import { formatDate, formatTime } from '#lib/format.js';
   import GatewayEpochsPanel from '#lib/features/health/GatewayEpochsPanel.svelte';
   import ProviderHealthPanel from '#lib/features/health/ProviderHealthPanel.svelte';
@@ -30,44 +22,13 @@
   const epochsAllowed = $derived(access.allows('GET /api/v1/request-metadata/gateway-epochs'));
   const generationPagination = $state(emptyCursorHistory());
   const epochPagination = $state(emptyCursorHistory());
-  const refetchInterval = 15_000;
   let windowMinutes = $state(15);
 
-  const readiness = createQuery(() => ({
-    queryKey: healthKeys.readiness(),
-    queryFn: ({ signal }) => getReadiness(signal),
-    refetchInterval
-  }));
-  const providers = createQuery(() => ({
-    queryKey: healthKeys.providers(windowMinutes),
-    queryFn: ({ signal }) => listProviderHealth(windowMinutes, signal),
-    placeholderData: keepPreviousData,
-    refetchInterval
-  }));
-  const persistence = createQuery(() => ({
-    queryKey: healthKeys.persistence(),
-    queryFn: ({ signal }) => {
-      const end = new Date();
-      const start = new Date(end.valueOf() - 24 * 60 * 60 * 1000);
-      return usageCompleteness({ start: start.toISOString(), end: end.toISOString() }, signal);
-    },
-    enabled: persistenceAllowed,
-    refetchInterval
-  }));
-  const generations = createQuery(() => ({
-    queryKey: healthKeys.generations(generationPagination.cursor),
-    queryFn: ({ signal }) => listRuntimeGenerations(generationPagination.cursor, signal),
-    placeholderData: keepPreviousData,
-    enabled: access.globalScope,
-    refetchInterval
-  }));
-  const epochs = createQuery(() => ({
-    queryKey: healthKeys.epochs(epochPagination.cursor),
-    queryFn: ({ signal }) => listRequestMetadataGatewayEpochs('unresolved', epochPagination.cursor, signal),
-    placeholderData: keepPreviousData,
-    enabled: epochsAllowed,
-    refetchInterval
-  }));
+  const readiness = createQuery(healthQueries.readiness);
+  const providers = createQuery(() => healthQueries.providers(windowMinutes));
+  const persistence = createQuery(() => healthQueries.persistence(persistenceAllowed));
+  const generations = createQuery(() => healthQueries.generations(generationPagination.cursor, access.globalScope));
+  const epochs = createQuery(() => healthQueries.epochs(epochPagination.cursor, epochsAllowed));
 
   const panels = $derived([
     readiness,

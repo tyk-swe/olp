@@ -1,79 +1,61 @@
-import { describe, expect, it } from 'vitest';
+import { assert, describe, expect, it, vi } from 'vitest';
 import { json, route, serve } from '#lib/session/test/transport.js';
 import {
   createDestinationInput,
   editDestinationDraft,
   newDestinationDraft,
-  parseDestinationSecret,
-  updateDestinationInput
+  validateDestinationChange
 } from './destinationDraft';
-import { createRuleInput, newRuleConfiguration, newRuleDraft, parseRuleConfiguration } from './ruleDraft';
-import {
-  createNotificationDestination,
-  createNotificationRule,
-  updateNotificationDestination,
-  updateNotificationRule
-} from './api';
-import { notificationDestination, notificationRule } from './test/fixtures';
+import { createRuleInput, newRuleDraft, validateRuleChange } from './ruleDraft';
+import { createDestination, createRule, updateDestination, updateRule } from './api';
+import { makeDestination, makeRule } from './test/fixtures';
 
-const destination = notificationDestination();
-const rule = notificationRule();
+const destination = makeDestination();
+const rule = makeRule();
 
-describe('notification API', () => {
-  const destinationInput = { name: destination.name, url: destination.url };
-  const ruleInput = { name: rule.name, event: rule.event, destination_id: destination.id };
+const destinationInput = { name: destination.name, url: destination.url };
+const ruleInput = { name: rule.name, event: rule.event, destination_id: destination.id };
 
-  it.each([
-    [
-      'destination creation',
-      'POST',
-      '/api/v1/notifications/destinations',
-      'destination-request',
-      null,
-      destinationInput,
-      destination,
-      () => createNotificationDestination(destinationInput, 'destination-request')
-    ],
-    [
-      'rule creation',
-      'POST',
-      '/api/v1/notifications/rules',
-      'rule-request',
-      null,
-      ruleInput,
-      rule,
-      () => createNotificationRule(ruleInput, 'rule-request')
-    ],
-    [
-      'destination update',
-      'PATCH',
-      `/api/v1/notifications/destinations/${destination.id}`,
-      null,
-      destination.etag,
-      { enabled: false },
-      { ...destination, enabled: false },
-      () => updateNotificationDestination(destination, { enabled: false })
-    ],
-    [
-      'rule update',
-      'PATCH',
-      `/api/v1/notifications/rules/${rule.id}`,
-      null,
-      rule.etag,
-      { enabled: false },
-      { ...rule, enabled: false },
-      () => updateNotificationRule(rule, { enabled: false })
-    ]
-  ] as const)('sends %s with its write identity', async (_name, method, path, idempotency, etag, body, reply, run) => {
+describe.each([
+  {
+    resource: 'destinations',
+    record: destination,
+    input: destinationInput,
+    create: (requestId: string) => createDestination(destinationInput, requestId),
+    disable: () => updateDestination(destination, { enabled: false })
+  },
+  {
+    resource: 'rules',
+    record: rule,
+    input: ruleInput,
+    create: (requestId: string) => createRule(ruleInput, requestId),
+    disable: () => updateRule(rule, { enabled: false })
+  }
+])('notification $resource', ({ resource, record, input, create, disable }) => {
+  const path = `/api/v1/notifications/${resource}`;
+
+  it('creates with a request ID', async () => {
+    const requestId = `${resource}-request`;
     serve(async (request) => {
-      route(request, method, path);
-      expect(request.headers.get('Idempotency-Key')).toBe(idempotency);
-      expect(request.headers.get('If-Match')).toBe(etag === null ? null : `"${etag}"`);
-      expect(await request.json()).toEqual(body);
+      route(request, 'POST', path);
+      expect(request.headers.get('Idempotency-Key')).toBe(requestId);
+      expect(request.headers.get('If-Match')).toBeNull();
+      expect(await request.json()).toEqual(input);
+      return json(record);
+    });
+    expect(await create(requestId)).toEqual(record);
+  });
+
+  it('updates with the saved etag', async () => {
+    const reply = { ...record, enabled: false };
+    serve(async (request) => {
+      route(request, 'PATCH', `${path}/${record.id}`);
+      expect(request.headers.get('Idempotency-Key')).toBeNull();
+      expect(request.headers.get('If-Match')).toBe(`"${record.etag}"`);
+      expect(await request.json()).toEqual({ enabled: false });
       return json(reply);
     });
-
-    expect(await run()).toEqual(reply);
+    expect(await disable()).toEqual(reply);
   });
 });
 
@@ -89,40 +71,35 @@ describe('notification draft requests', () => {
       }
     };
     const draft = editDestinationDraft(email);
-    const kept = parseDestinationSecret(email.type, '', false);
-    expect(kept.kind).toBe('valid');
-    if (kept.kind !== 'valid') return;
-    const requests: unknown[] = [];
-    serve(async (request) => {
-      requests.push(await request.json());
-      return json(email);
-    });
-    await updateNotificationDestination(email, updateDestinationInput(draft, kept.change));
-    const replacement = parseDestinationSecret(email.type, '{"username":"mail-user","password":"secret"}', false);
-    expect(replacement.kind).toBe('valid');
-    if (replacement.kind !== 'valid') return;
-    await updateNotificationDestination(email, updateDestinationInput(draft, replacement.change));
-    const configuration = {
-      from: 'sender@example.test',
-      to: ['"Alerts, On Call" <first@example.test>', 'second@example.test'],
-      subject_prefix: 'alerts'
-    };
-    expect(requests).toEqual([
-      { name: destination.name, url: destination.url, configuration },
-      {
-        name: destination.name,
-        url: destination.url,
-        configuration,
-        secret: { username: 'mail-user', password: 'secret' }
+    const base = {
+      name: destination.name,
+      url: destination.url,
+      configuration: {
+        from: 'sender@example.test',
+        to: ['"Alerts, On Call" <first@example.test>', 'second@example.test'],
+        subject_prefix: 'alerts'
       }
-    ]);
-    for (const raw of ['{}', 'null']) {
-      const change = parseDestinationSecret(email.type, raw, false);
-      expect(change.kind).toBe('valid');
-      if (change.kind !== 'valid') continue;
-      expect(updateDestinationInput(draft, change.change).secret).toEqual(JSON.parse(raw));
+    };
+    const credentials = { username: 'mail-user', password: 'secret' };
+    for (const { raw, clear, body } of [
+      { raw: '', clear: false, body: base },
+      { raw: JSON.stringify(credentials), clear: false, body: { ...base, secret: credentials } },
+      { raw: '{}', clear: false, body: { ...base, secret: {} } },
+      { raw: 'null', clear: false, body: { ...base, secret: null } },
+      { raw: '', clear: true, body: { ...base, secret: null } }
+    ]) {
+      const checked = validateDestinationChange(draft, raw, clear);
+      assert(checked.ok);
+      serve(async (request) => {
+        expect(await request.json()).toEqual(body);
+        return json(email);
+      });
+      await updateDestination(email, checked.value);
     }
-    expect(parseDestinationSecret(email.type, '{"username":7}', false).kind).toBe('invalid');
+    expect(validateDestinationChange(draft, '{"username":7}', false)).toEqual({
+      ok: false,
+      fieldErrors: { secret: 'SMTP credentials must contain a username and password.' }
+    });
   });
 
   it('keeps transport-specific credentials out of unrelated destination fields', async () => {
@@ -143,32 +120,29 @@ describe('notification draft requests', () => {
       });
       return json({ ...destination, type: 'slack' });
     });
-    await createNotificationDestination(input, 'chat-create');
+    await createDestination(input, 'chat-create');
   });
 
   it('preserves decimal rule thresholds and sends integer sampling windows', async () => {
-    const parsed = parseRuleConfiguration({
-      ...newRuleConfiguration('provider.error_rate'),
+    const draft = {
+      ...newRuleDraft('provider.error_rate', { name: ' Error rate ', destinationId: destination.id, projectId: '' }),
       values: { threshold: '0.0500', recovery_threshold: '0.0100', window_seconds: '120', minimum_samples: '5' }
-    });
-    expect(parsed.ok).toBe(true);
-    if (!parsed.ok) return;
+    };
+    const body = {
+      name: 'Error rate',
+      destination_id: destination.id,
+      configuration: { threshold: '0.0500', recovery_threshold: '0.0100', window_seconds: 120, minimum_samples: 5 }
+    };
+    const checked = createRuleInput(draft);
+    assert(checked.ok);
     serve(async (request) => {
-      const body = await request.json();
-      expect(body.configuration).toEqual({
-        threshold: '0.0500',
-        recovery_threshold: '0.0100',
-        window_seconds: 120,
-        minimum_samples: 5
-      });
+      expect(await request.json()).toEqual({ ...body, event: 'provider.error_rate' });
       return json(rule);
     });
-    await createNotificationRule(
-      { name: 'Error rate', event: 'provider.error_rate', destination_id: destination.id, configuration: parsed.value },
-      'rate-create'
-    );
+    await createRule(checked.value, 'rate-create');
+    expect(validateRuleChange(draft.name, draft.destinationId, draft)).toEqual({ ok: true, value: body });
     expect(
-      parseRuleConfiguration({ ...newRuleConfiguration('provider.error_rate'), values: { window_seconds: '1.5' } })
+      validateRuleChange(draft.name, draft.destinationId, { ...draft, values: { window_seconds: '1.5' } })
     ).toEqual({ ok: false, fieldErrors: { window_seconds: 'Window seconds must be a whole number.' } });
   });
 });
@@ -179,22 +153,16 @@ it('writes only the subject and scope supported by the selected rule event', asy
     destinationId: destination.id,
     projectId: 'project-id'
   });
-  expect(key.event).toBe('key.expiring');
-  if (key.event !== 'key.expiring') return;
+  assert(key.event === 'key.expiring');
   const selected = createRuleInput({ ...key, subjectId: 'key-id' });
-  expect(selected.ok).toBe(true);
-  if (!selected.ok) return;
-  const requests: unknown[] = [];
-  serve(async (request) => {
-    requests.push(await request.json());
-    return json(rule);
-  });
-  await createNotificationRule(selected.value, 'key-expiry');
+  assert(selected.ok);
+  const writes = vi.fn<(request: Request) => Response>(() => json(rule));
+  serve(writes);
+  await createRule(selected.value, 'key-expiry');
   const installation = createRuleInput(newRuleDraft('provider.grant.lapsed', key));
-  expect(installation.ok).toBe(true);
-  if (!installation.ok) return;
-  await createNotificationRule(installation.value, 'provider-grant');
-  expect(requests).toEqual([
+  assert(installation.ok);
+  await createRule(installation.value, 'provider-grant');
+  expect(await Promise.all(writes.mock.calls.map(([request]) => request.json()))).toEqual([
     {
       name: 'Key expiry',
       event: 'key.expiring',
@@ -215,14 +183,20 @@ it('requires a project and preserves spike thresholds', () => {
     projectId: 'project-id',
     values: { baseline_days: '21', minimum_history_days: '10', increase_percent: '75.50', minimum_increase: '25.00' }
   });
-  expect(scoped.ok).toBe(true);
-  if (!scoped.ok) return;
-  expect(scoped.value).toEqual({
-    name: 'Spend spike',
-    event: 'spend.spike',
-    destination_id: destination.id,
-    project_id: 'project-id',
-    configuration: { baseline_days: 21, minimum_history_days: 10, increase_percent: '75.50', minimum_increase: '25.00' }
+  expect(scoped).toEqual({
+    ok: true,
+    value: {
+      name: 'Spend spike',
+      event: 'spend.spike',
+      destination_id: destination.id,
+      project_id: 'project-id',
+      configuration: {
+        baseline_days: 21,
+        minimum_history_days: 10,
+        increase_percent: '75.50',
+        minimum_increase: '25.00'
+      }
+    }
   });
 });
 

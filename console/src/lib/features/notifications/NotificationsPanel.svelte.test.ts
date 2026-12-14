@@ -17,11 +17,11 @@ import NotificationDestinationTest from './NotificationDestinationTest.svelte';
 import NotificationRules from './NotificationRules.svelte';
 import NotificationsPanel from './NotificationsPanel.svelte';
 import RuleSilenceEditor from './RuleSilenceEditor.svelte';
-import { notificationDelivery, notificationDestination, notificationRule } from './test/fixtures';
+import { makeDelivery, makeDestination, makeRule } from './test/fixtures';
 
-const destination = notificationDestination();
-const rule = notificationRule();
-const delivery = notificationDelivery();
+const destination = makeDestination();
+const rule = makeRule();
+const delivery = makeDelivery();
 
 const validationProblem = (field: string, message: string) => fieldProblem({ [field]: message }, message);
 
@@ -166,9 +166,9 @@ describe('saved row edits', () => {
   });
 
   it('disables silence edits until the saved webhook is selected again', async () => {
-    const webhook = notificationDestination({ project_id: 'project-id' });
+    const webhook = makeDestination({ project_id: 'project-id' });
     const backup = { ...webhook, id: 'backup', name: 'Backup' };
-    const latency = notificationRule({ event: 'route.latency', project_id: webhook.project_id });
+    const latency = makeRule({ event: 'route.latency', project_id: webhook.project_id });
     serve(
       routes({
         'GET /api/v1/notifications/rules': { items: [latency] },
@@ -361,13 +361,13 @@ describe.each([
 ] as const)('notification $view actions', ({ view, deletion }) => {
   it.each(['assigned', 'global'] as const)('honors %s access', async (scope) => {
     const installation = scope === 'global';
-    const projectDestination = notificationDestination({
+    const projectDestination = makeDestination({
       id: 'project-destination',
       name: 'Project alerts',
       project_id: 'project-id',
       project_name: 'Project'
     });
-    const projectRule = notificationRule({
+    const projectRule = makeRule({
       id: 'project-rule',
       name: 'Project monitor',
       event: 'key.expiring',

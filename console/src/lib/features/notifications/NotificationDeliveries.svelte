@@ -3,24 +3,16 @@
   import CursorPagination from '#lib/components/CursorPagination.svelte';
   import StatusBadge, { type StatusTone } from '#lib/components/StatusBadge.svelte';
   import { cursorPaginationProps, emptyCursorHistory } from '#lib/listing/pagination.js';
-  import { notificationEvents } from './ruleDraft';
-  import { createQuery, keepPreviousData } from '@tanstack/svelte-query';
-  import { listNotificationDeliveryPage, type NotificationDelivery } from './api';
-  import { notificationKeys } from './api';
+  import { ruleEvents } from './ruleDraft';
+  import { createQuery } from '@tanstack/svelte-query';
+  import { notificationQueries, type Delivery } from './api';
   import { formatDate, stateTitle } from '#lib/format.js';
   const pagination = $state(emptyCursorHistory());
-  const deliveries = createQuery(() => {
-    const cursor = pagination.cursor;
-    return {
-      queryKey: notificationKeys.deliveries(cursor),
-      queryFn: ({ signal }) => listNotificationDeliveryPage(cursor, signal),
-      placeholderData: keepPreviousData
-    };
-  });
+  const deliveries = createQuery(() => notificationQueries.deliveries(pagination.cursor));
   const nextCursor = $derived(
     deliveries.isSuccess && !deliveries.isPlaceholderData ? deliveries.data.nextCursor : null
   );
-  const statusTones: Record<NotificationDelivery['status'], StatusTone> = {
+  const statusTones: Record<Delivery['status'], StatusTone> = {
     pending: 'neutral',
     delivered: 'success',
     failed: 'danger',
@@ -57,7 +49,7 @@
   {#snippet row(delivery)}
     <td>{delivery.rule_name}</td>
     <td>
-      {notificationEvents[delivery.event].label}{#if delivery.event === 'key.expiring'}<small>
+      {ruleEvents[delivery.event].label}{#if delivery.event === 'key.expiring'}<small>
           {delivery.api_key_name} · {delivery.reason ? stateTitle(delivery.reason) : ''}
           {delivery.due_at ? formatDate(delivery.due_at) : ''}
         </small>{/if}
