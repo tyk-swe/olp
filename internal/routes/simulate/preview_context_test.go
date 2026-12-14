@@ -66,13 +66,15 @@ func TestPreviewKeepsRequestOutputBoundWithFixedInput(t *testing.T) {
 	provider := snapshot.Providers[id]
 	provider.Slots = []routing.Slot{{ID: uuid.NewString(), Enabled: true, Weight: 1, CredentialID: new(uuid.NewString())}}
 	snapshot.Providers[id] = provider
-	request := json.RawMessage(`{"model":"review","messages":[{"role":"user","content":"Hello"}],"max_completion_tokens":64}`)
-	decision := decisionWithContextLimit(t, explainContextFixture(t, snapshot, route, wire.Chat, request, new(int64(2000))))
-	window := decision.ContextWindow
-	if decision.RequestedOutputTokens == nil || *decision.RequestedOutputTokens != 64 || window == nil ||
-		window.RemainingTokens == nil || *window.RemainingTokens != -16 || window.InputBreakdown != nil || decision.EstimateProvenance != nil ||
-		decision.Eligible || decision.Reason == nil || *decision.Reason != "context_length_exceeded" {
-		t.Fatalf("expected the request output to exceed the context limit by 16 tokens: %+v", decision)
+	for _, limit := range []string{"64", "64.0", "6.4e1"} {
+		request := json.RawMessage(fmt.Sprintf(`{"model":"review","messages":[{"role":"user","content":"Hello"}],"max_completion_tokens":%s}`, limit))
+		decision := decisionWithContextLimit(t, explainContextFixture(t, snapshot, route, wire.Chat, request, new(int64(2000))))
+		window := decision.ContextWindow
+		if decision.RequestedOutputTokens == nil || *decision.RequestedOutputTokens != 64 || window == nil ||
+			window.RemainingTokens == nil || *window.RemainingTokens != -16 || window.InputBreakdown != nil || decision.EstimateProvenance != nil ||
+			decision.Eligible || decision.Reason == nil || *decision.Reason != "context_length_exceeded" {
+			t.Errorf("max_completion_tokens=%s should exceed the context limit by 16 tokens: %+v", limit, decision)
+		}
 	}
 }
 
