@@ -195,11 +195,10 @@ with `scripts/qualification-clients.sh` before `make qualify-code`. The native
 Codex CLI journey uses HTTP `responses`. Translated journeys also run Claude
 Code and OpenCode against a scripted Codex upstream, and Codex CLI against
 a scripted GLM Coding Plan upstream. The client configuration reports
-`"client_version": "latest"`. The run record identifies the executed binary. Live Codex qualification uses `make qualify-code-live`
-with `OLP_LIVE_CODEX_AUTH_JSON` and `OLP_LIVE_CODEX_MODEL`.
+`"client_version": "latest"`. The run record identifies the executed binary.
 
 Fixture checks do not prove live subscription inference. The current
-qualification lanes, live-lane requirements and remaining gaps are recorded in
+qualification lanes and remaining gaps are recorded in
 [the qualification guide](../../../../../docs/develop/qualification.md), and the
 full operator and client setup is in
 [code mode](../../../../../docs/use/code-mode.md). ChatGPT cloud tasks,

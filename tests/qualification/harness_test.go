@@ -13,20 +13,18 @@ import (
 
 type service struct{ *harness.Service }
 
-func startService(t *testing.T, adjust func(*harness.Environment)) *service {
+func startService(t *testing.T) *service {
 	t.Helper()
 	pool, databaseURL := harness.Database(t)
 	env := harness.NewEnvironment(t, databaseURL, "Qualification")
-	if adjust != nil {
-		adjust(&env)
-	}
 	return &service{harness.StartProcess(t, pool, env)}
 }
 
 func uniqueName(prefix string) string { return prefix + "-" + uuid.NewString()[:8] }
 
-func openReportWriter(t *testing.T, path string) *reportWriter {
+func newReportWriter(t *testing.T) *reportWriter {
 	t.Helper()
+	path := os.Getenv("OLP_QUALIFY_REPORT")
 	if path == "" {
 		return &reportWriter{out: os.Stdout}
 	}

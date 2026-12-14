@@ -26,7 +26,6 @@ qualification also needs [the sandbox and pinned clients](docs/develop/qualifica
 | `make test-integration` | Tests against PostgreSQL and Valkey in disposable Docker containers, in [tests/README.md](tests/README.md#integration-tier) |
 | `make test-e2e` | API journeys against the real binary and browser journeys against the built console, in [tests/README.md](tests/README.md#end-to-end-tier) |
 | `make qualify-code` | Code mode fixture qualification lanes (release gate) in disposable Docker containers, in [tests/README.md](tests/README.md#qualification-lanes) |
-| `make qualify-code-live` | Code mode live qualification lanes against real vendor accounts (release gate when `OLP_LIVE_QUALIFICATION=required`) in disposable Docker containers, in [tests/README.md](tests/README.md#qualification-lanes) |
 | `make api` | Generate Go and TypeScript types without building the gateway |
 | `make build` | Versioned `.local/bin/olp` plus separate `console/build` assets |
 | `make build-go` | Build the native Go binary from generated contracts |

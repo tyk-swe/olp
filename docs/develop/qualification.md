@@ -260,103 +260,15 @@ PATH="$PWD/.local/qualification-clients:$PATH" make qualify-code
 ```
 
 The fixture journeys exercise the combinations above. Unit tests also cover
-generated configuration and translation without launching the clients. Behavior against real
-subscription services is covered only by the live lanes below, and only where a
-lane has actually run green.
-
-### Live lanes
-
-Live lanes run the same real binary against real vendor accounts and real vendor
-upstreams. Run them with `make qualify-code-live`, which runs
-`scripts/qualification-live.sh` and the live tests in `tests/qualification`
-behind the `qualification` and `qualificationlive` build tags. Run
-`make qualify-code` separately for the fixture lanes. There are ten required
-live lanes, one per adapter and profile in stage one. Each lane reads its
-account key and its native model from the environment variables in the table
-below. Only the variable names appear in the repository and in workflow files.
-Values are never printed, logged or committed, and run records and check details
-name variables and status codes only.
-
-| Adapter | Profile | Key variable | Model variable |
-| --- | --- | --- | --- |
-| Codex | `codex-subscription` | `OLP_LIVE_CODEX_AUTH_JSON` | `OLP_LIVE_CODEX_MODEL` |
-| GLM Coding Plan | `zai-coding-plan` | `OLP_LIVE_GLM_GLOBAL_KEY` | `OLP_LIVE_GLM_GLOBAL_MODEL` |
-| GLM Coding Plan | `bigmodel-coding-plan` | `OLP_LIVE_GLM_CN_KEY` | `OLP_LIVE_GLM_CN_MODEL` |
-| MiniMax M Plan | `minimax-plan` | `OLP_LIVE_MINIMAX_GLOBAL_KEY` | `OLP_LIVE_MINIMAX_GLOBAL_MODEL` |
-| MiniMax M Plan | `minimax-plan-cn` | `OLP_LIVE_MINIMAX_CN_KEY` | `OLP_LIVE_MINIMAX_CN_MODEL` |
-| Kimi Code | `kimi-code` | `OLP_LIVE_KIMI_GLOBAL_KEY` | `OLP_LIVE_KIMI_GLOBAL_MODEL` |
-| Kimi Code | `kimi-code-cn` | `OLP_LIVE_KIMI_CN_KEY` | `OLP_LIVE_KIMI_CN_MODEL` |
-| Qwen Token Plan | `qwen-token-plan` | `OLP_LIVE_QWEN_GLOBAL_KEY` | `OLP_LIVE_QWEN_GLOBAL_MODEL` |
-| Qwen Token Plan | `qwen-token-plan-cn` | `OLP_LIVE_QWEN_CN_KEY` | `OLP_LIVE_QWEN_CN_MODEL` |
-| OpenCode Go | `opencode-go` | `OLP_LIVE_OPENCODE_GO_KEY` | `OLP_LIVE_OPENCODE_GO_MODEL` |
-
-The Codex key variable holds the contents of the account `auth.json` document
-described in the code mode guide. Every other key variable holds the coding plan
-key for its profile. The optional `OLP_LIVE_CODEX_AUTH_JSON_2` variable holds a
-second Codex account, which gives the route a recovery target for the failover
-check. A model variable names one native model the account serves because vendor
-model catalogues change outside this repository and no lane pins one.
-
-Each lane creates its code account, pool and route through the management API
-and publishes the route, then sends one real inference request through the
-gateway to the adapter vendor address. There is no scripted vendor and no proxy
-in the live path. The provider and grant rows are inserted in the database in
-the form grant enrollment stores because headless plugin enrollment is outside
-this harness, and the credential is encrypted under the test master key like any
-enrolled grant. Dispatch, observation, the ledger and diagnostics all run in the
-real binary against the real upstream. A missing client binary, a missing
-variable or a failed setup reports `no_signal` for that lane, and a lane never
-reports a pass it did not earn.
-
-Every live record carries client, client version, platform, adapter, profile,
-model, protocol, transport, result and evidence (where evidence is always
-`live`), plus a checks list. The inference check passes only when the journey
-returns success and attempt diagnostics show the settled attempt. The Codex
-allowance check passes only when account diagnostics carry passive allowance
-windows after inference, while active reads remain disabled pending live
-qualification. Other adapters record `no_signal` for allowance in stage one. The
-cooldown and failover checks pass only on evidence the lane actually observed in
-diagnostics. The lane induces neither exhaustion nor rejection, so both normally
-record `no_signal`, withholding the matching claim instead of passing it. A lane
-result is `pass` only when inference passes and, for Codex, the allowance check
-passes.
-
-The last report line is a claims summary. It names the adapter and profile pairs
-allowed to claim live inference, cooldown evidence and failover evidence from
-this run. When lanes are missing or red, the matching lists are empty, and an
-empty list means no claim. The full reliability gate requires every live lane to
-execute its client, record its scope and pass inference, cooldown and failover
-checks, and the Codex lane also needs its allowance check. The current live
-lanes send protocol requests without executing the clients, so the full gate
-cannot pass yet, while the report still preserves the scoped partial
-observations. The script exits non-zero whenever this evidence is missing or a
-required lane is red. The live report goes to `OLP_QUALIFY_LIVE_REPORT`, the
-harness refuses a live report path that matches the fixture report path, and the
-script fails if fixture evidence appears in the live report. Fixture evidence is
-never substituted for a live record.
-
-The `qualify-code-live` workflow runs on manual dispatch because push and pull
-request runs have no account secrets. It maps repository secrets of the same
-names to the variables above and runs `make qualify-code-live` with no step
-allowed to continue on error. Dispatch it before making any reliability claim
-for a release, and scope the claim to exactly the pairs the green run summary
-names. A release with no green live run makes no such claim. The workflow is
-also reusable through `workflow_call`. When the repository variable
-`OLP_LIVE_QUALIFICATION` is set to `required`, the release workflow calls it and
-forwards the live-lane secrets explicitly, and promotion needs it, so a red or
-missing live run blocks the release. When the variable is unset, that release
-job is skipped and claims remain fixture-scoped until a green live run is
-recorded.
+generated configuration and translation without launching the clients.
+Behavior against real subscription services has no automated coverage. Validate
+it directly with a live account.
 
 ### Client versions and evidence
 
 The fixture lanes execute each installed official client and record its version
-against scripted upstreams. The live lanes record client versions through the
-same sandboxed version probe, so the live gate has the same Bubblewrap and
-native executable prerequisites, and no client process can read the live account
-secrets. The live lanes send the live requests through protocol fixtures, so
-they do not qualify the client program itself against a real account. Client
-versions in the [fixture manifest](../../tests/qualification/clients/package.json)
+against scripted upstreams. Client versions in the
+[fixture manifest](../../tests/qualification/clients/package.json)
 identify the pinned packages. The generated configuration reports
 `client_version` as `latest`. Use the run record for the version that actually
 executed. Requalifying a client against a real account means running it by hand

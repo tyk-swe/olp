@@ -1,7 +1,7 @@
 version: "2"
 run:
   allow-parallel-runners: true
-  build-tags: [integration, e2e, qualification, qualificationlive]
+  build-tags: [integration, e2e, qualification]
 linters:
   default: none
   enable: [bodyclose, errcheck, errorlint, forcetypeassert, ineffassign, rowserrcheck, sqlclosecheck, staticcheck, unconvert, unused, wastedassign]

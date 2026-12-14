@@ -34,36 +34,24 @@ import (
 	"github.com/tyk-swe/olp/plugin/abi"
 )
 
-type runCheck struct {
-	Name   string `json:"name"`
-	Result string `json:"result"`
-	Detail string `json:"detail,omitempty"`
-}
-
 type runRecord struct {
-	Client         string     `json:"client"`
-	ClientVersion  string     `json:"client_version"`
-	ClientExecuted bool       `json:"client_executed"`
-	Platform       string     `json:"platform"`
-	Adapter        string     `json:"adapter"`
-	Profile        string     `json:"profile"`
-	Model          string     `json:"model"`
-	Protocol       string     `json:"protocol"`
-	Transport      string     `json:"transport"`
-	Result         string     `json:"result"`
-	Evidence       string     `json:"evidence"`
-	Driver         string     `json:"driver"`
-	Detail         string     `json:"detail,omitempty"`
-	Checks         []runCheck `json:"checks,omitempty"`
+	Client         string `json:"client"`
+	ClientVersion  string `json:"client_version"`
+	ClientExecuted bool   `json:"client_executed"`
+	Platform       string `json:"platform"`
+	Adapter        string `json:"adapter"`
+	Profile        string `json:"profile"`
+	Model          string `json:"model"`
+	Protocol       string `json:"protocol"`
+	Transport      string `json:"transport"`
+	Result         string `json:"result"`
+	Evidence       string `json:"evidence"`
+	Driver         string `json:"driver"`
+	Detail         string `json:"detail,omitempty"`
 }
 
 type reportWriter struct {
 	out io.Writer
-}
-
-func newReportWriter(t *testing.T) *reportWriter {
-	t.Helper()
-	return openReportWriter(t, os.Getenv("OLP_QUALIFY_REPORT"))
 }
 
 func (w *reportWriter) emit(t *testing.T, record runRecord) {
@@ -107,26 +95,8 @@ func (r *laneReport) flush(t *testing.T) {
 	}
 }
 
-func clientVersion(t *testing.T, binary string) (string, bool) {
-	t.Helper()
-	path, err := exec.LookPath(binary)
-	if err != nil {
-		return "", false
-	}
-	resolved, err := filepath.EvalSymlinks(path)
-	if err != nil {
-		return "", false
-	}
-	out, err := sandbox(t, resolved, "/client", "--version")
-	if err != nil {
-		return "", false
-	}
-	version := strings.TrimSpace(strings.SplitN(out, "\n", 2)[0])
-	return version, version != ""
-}
-
 type laneClient struct {
-	name, binary, userAgent string
+	name, binary string
 }
 
 type laneSeed struct {
@@ -253,35 +223,27 @@ func lanes(t *testing.T) []lane {
 
 func (s *service) seedSubscription(project, ownerID string, spec laneSeed, proxy vendorProxy) (providerID, credentialID string) {
 	s.T.Helper()
-	providerID, credentialID, err := s.seedSubscriptionE(project, ownerID, spec, &egress.ConnectionOptions{ProxyURL: proxy.url, TrustRootsPEM: proxy.roots})
-	if err != nil {
-		s.T.Fatal(err)
-	}
-	return providerID, credentialID
-}
-
-func (s *service) seedSubscriptionE(project, ownerID string, spec laneSeed, network *egress.ConnectionOptions) (providerID, credentialID string, err error) {
 	vendor, ok := adapter.ForConnection("plugin", "grant", spec.profile)
 	if !ok {
-		return "", "", fmt.Errorf("no adapter for profile %s", spec.profile)
+		s.T.Fatalf("no adapter for profile %s", spec.profile)
 	}
 	if string(vendor.Adapter) != spec.adapter {
-		return "", "", fmt.Errorf("profile %s serves adapter %s, lane expects %s", spec.profile, vendor.Adapter, spec.adapter)
+		s.T.Fatalf("profile %s serves adapter %s, lane expects %s", spec.profile, vendor.Adapter, spec.adapter)
 	}
 	address, ok := vendor.Address(spec.profile)
 	if !ok {
-		return "", "", fmt.Errorf("adapter %s has no address for profile %s", spec.adapter, spec.profile)
+		s.T.Fatalf("adapter %s has no address for profile %s", spec.adapter, spec.profile)
 	}
 	digestSum := sha256.Sum256([]byte("olp-qualification-plugin\x00" + spec.profile))
 	digest := hex.EncodeToString(digestSum[:])
 	manifest, err := json.Marshal(spec.manifest())
 	if err != nil {
-		return "", "", err
+		s.T.Fatal(err)
 	}
 	configuration, err := json.Marshal(connection.Configuration{
 		Options: connection.Options{
 			Options: config.Options[*string]{
-				Network:           network,
+				Network:           &egress.ConnectionOptions{ProxyURL: proxy.url, TrustRootsPEM: proxy.roots},
 				CredentialHeaders: []string{},
 				Models:            map[string]json.RawMessage{},
 			},
@@ -289,29 +251,29 @@ func (s *service) seedSubscriptionE(project, ownerID string, spec laneSeed, netw
 		Identity: config.Identity[*string]{Kind: "plugin", AuthMode: "grant", ProfileID: spec.profile, ProfileRevision: digest, Endpoint: &address},
 	})
 	if err != nil {
-		return "", "", err
+		s.T.Fatal(err)
 	}
 	facts, err := json.Marshal(spec.facts)
 	if err != nil {
-		return "", "", err
+		s.T.Fatal(err)
 	}
 	served, err := json.Marshal(connectors.GrantCredential{PluginDigest: digest, ProfileID: spec.profile, AccessToken: spec.token, Facts: spec.facts})
 	if err != nil {
-		return "", "", err
+		s.T.Fatal(err)
 	}
 	ring, err := secrets.ParseRingWithUnwrapper(s.T.Context(), []byte(s.Env.Master), nil)
 	if err != nil {
-		return "", "", err
+		s.T.Fatal(err)
 	}
 	providerID, credentialID = uuid.NewString(), uuid.NewString()
 	tx, err := s.Pool.Begin(s.T.Context())
 	if err != nil {
-		return "", "", err
+		s.T.Fatal(err)
 	}
 	defer func() { _ = tx.Rollback(s.T.Context()) }()
 	var installation string
 	if err := tx.QueryRow(s.T.Context(), `SELECT id::text FROM olp.installation WHERE singleton`).Scan(&installation); err != nil {
-		return "", "", err
+		s.T.Fatal(err)
 	}
 	steps := []func() error{
 		func() error {
@@ -336,13 +298,13 @@ func (s *service) seedSubscriptionE(project, ownerID string, spec laneSeed, netw
 	}
 	for _, step := range steps {
 		if err := step(); err != nil {
-			return "", "", err
+			s.T.Fatal(err)
 		}
 	}
 	if err := tx.Commit(s.T.Context()); err != nil {
-		return "", "", err
+		s.T.Fatal(err)
 	}
-	return providerID, credentialID, nil
+	return providerID, credentialID
 }
 
 const sandboxBridge = `
@@ -503,37 +465,12 @@ func TestMissingClientReportsNoSignal(t *testing.T) {
 	}
 }
 
-func TestClientVersionProbeCannotReadHarnessSecrets(t *testing.T) {
-	sentinel := "olp-qualification-sentinel-secret"
-	if os.Getenv("OLP_LIVE_SENTINEL_KEY") != sentinel {
-		executable, err := os.Executable()
-		if err != nil {
-			t.Fatal(err)
-		}
-		command := exec.CommandContext(t.Context(), executable, "-test.run=^TestClientVersionProbeCannotReadHarnessSecrets$", "-test.count=1")
-		command.Env = slices.Concat(os.Environ(), []string{"OLP_LIVE_SENTINEL_KEY=" + sentinel})
-		if output, err := command.CombinedOutput(); err != nil {
-			t.Fatalf("%v\n%s", err, output)
-		}
-		return
-	}
-	dir := t.TempDir()
-	probe := "#!/bin/sh\nif env | grep -q " + sentinel + " || cat /proc/*/environ 2>/dev/null | grep -aq " + sentinel + "; then echo leaked; else echo 1.2.3; fi\n"
-	if err := os.WriteFile(filepath.Join(dir, "olp-qualification-probe"), []byte(probe), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
-	if version, ok := clientVersion(t, "olp-qualification-probe"); !ok || version != "1.2.3" {
-		t.Fatalf("client version probe = %q, %v, want 1.2.3 without harness secrets", version, ok)
-	}
-}
-
 func TestCodeModeQualificationLanes(t *testing.T) {
 	specs := lanes(t)
 	report := newLaneReport(newReportWriter(t), specs)
 	defer report.flush(t)
 
-	s := startService(t, nil)
+	s := startService(t)
 	owner := s.Owner()
 	var ownerID string
 	if err := s.Pool.QueryRow(t.Context(), `SELECT id::text FROM olp.users LIMIT 1`).Scan(&ownerID); err != nil {
