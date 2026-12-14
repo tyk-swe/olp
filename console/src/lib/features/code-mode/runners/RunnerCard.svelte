@@ -1,4 +1,5 @@
 <script lang="ts">
+  import CommandSnippet from '#lib/components/CommandSnippet.svelte';
   import { useQueryClient } from '@tanstack/svelte-query';
   import ConfirmAction from '#lib/components/ConfirmAction.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
@@ -8,7 +9,6 @@
   import { codeKeys } from '../api.js';
   import { revoke, type Runner } from './api.js';
   import PersonalPools from './PersonalPools.svelte';
-  import RunnerCommand from './RunnerCommand.svelte';
   import RunnerControls from './RunnerControls.svelte';
 
   let { runner, refresh, canActivate }: { runner: Runner; refresh: () => Promise<unknown>; canActivate: boolean } =
@@ -62,11 +62,11 @@
   {#if !runner.revoked_at}
     {#if paired && !runner.signed_in}
       <p>Stop the runner if it’s running, then sign in on the paired machine.</p>
-      <RunnerCommand command="login --account DIR" />
+      <CommandSnippet ariaLabel="Copy login command" value="olp-runner login --account DIR" />
     {/if}
     {#if !runner.online || (paired && !runner.signed_in)}
       <p>Use the account directory and your OLP server URL. Leave the process running and refresh status.</p>
-      <RunnerCommand command="serve --account DIR --server URL" />
+      <CommandSnippet ariaLabel="Copy serve command" value="olp-runner serve --account DIR --server URL" />
     {:else}
       {#key runner.signed_in}
         <RunnerControls {runner} {refresh} {canActivate} />

@@ -253,3 +253,7 @@ summary,
     --backdrop: Canvas;
   }
 }
+
+.pre-wrap {
+  white-space: pre-wrap;
+}

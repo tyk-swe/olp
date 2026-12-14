@@ -5,24 +5,25 @@ import (
 	"encoding/hex"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/tyk-swe/olp/internal/code/runner/link"
 	"github.com/tyk-swe/olp/internal/code/runner/protocol"
-	"github.com/tyk-swe/olp/internal/code/runner/relay"
-	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/platform/concurrency"
 	"github.com/tyk-swe/olp/internal/platform/coordination"
+	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 )
 
 var errOffline = errors.New("provider runner unavailable")
 
 type Service struct {
-	relay    *relay.Relay
+	relay    *Relay
 	pool     *pgxpool.Pool
 	secrets  secrets.SecretStore
 	mu       sync.Mutex
@@ -42,7 +43,7 @@ type session struct {
 }
 
 func New(pool *pgxpool.Pool, vault secrets.SecretStore, shared *coordination.Client) *Service {
-	return &Service{draining: make(chan struct{}), relay: relay.New(shared, vault), pool: pool, secrets: vault, clients: make(map[string]*session)}
+	return &Service{draining: make(chan struct{}), relay: NewRelay(shared, vault), pool: pool, secrets: vault, clients: make(map[string]*session)}
 }
 
 func (s *Service) Register(mux *http.ServeMux) {
@@ -51,7 +52,7 @@ func (s *Service) Register(mux *http.ServeMux) {
 
 func (s *Service) connect(w http.ResponseWriter, r *http.Request) {
 	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-	if !ok || len(token) != 64 || len(r.Header.Values("Authorization")) != 1 || r.URL.RawQuery != "" || r.Header.Get("Origin") != "" {
+	if !ok || len(token) != 64 || len(r.Header.Values("Authorization")) != 1 || r.URL.RawQuery != "" {
 		http.Error(w, "Invalid pairing", http.StatusUnauthorized)
 		return
 	}
@@ -60,12 +61,8 @@ func (s *Service) connect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	c := &session{id: ids.New(), gate: make(chan struct{}, 1)}
-	initial, err := s.claim(ctx, c, protocol.Digest([]byte(token)))
+	c, initial, err := s.claim(ctx, protocol.Digest([]byte(token)))
 	if err != nil {
-		if c.runnerID != "" {
-			s.release(ctx, c)
-		}
 		http.Error(w, "Pairing unavailable", http.StatusUnauthorized)
 		return
 	}
@@ -168,7 +165,14 @@ func (s *Service) release(ctx context.Context, c *session) {
 func (s *Service) Revoke(runnerID, poolID string) {
 	c := s.session(runnerID)
 	if c == nil {
-		s.remoteRevoke(runnerID, poolID)
+		if s.relay == nil {
+			return
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		if node, err := s.remoteSession(ctx, runnerID); err == nil {
+			s.remoteRevoke(ctx, node, poolID)
+		}
 		return
 	}
 	c.revoke(poolID)
@@ -187,7 +191,24 @@ func (c *session) revoke(poolID string) {
 }
 
 func (s *Service) RevokeBuild(id string) {
-	s.closeMatching(id, false)
+	local := s.closeMatching(id, false)
+	if s.relay == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	sessions, err := database.QueryRowsFunc(ctx, s.pool, pgx.RowTo[string], `SELECT session_id::text FROM olp.code_plugin_runners
+ WHERE build_id=$1 AND session_id IS NOT NULL AND online_until>now()`, id)
+	if err != nil {
+		return
+	}
+	var calls sync.WaitGroup
+	for _, node := range sessions {
+		if !slices.Contains(local, node) {
+			calls.Go(func() { s.remoteRevoke(ctx, node, "") })
+		}
+	}
+	calls.Wait()
 }
 
 func (s *Service) Drain() {

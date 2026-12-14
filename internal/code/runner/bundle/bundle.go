@@ -24,6 +24,10 @@ func StageReason(err error) string {
 	if errors.As(err, &r) {
 		return string(r)
 	}
+	var pathErr *os.PathError
+	if errors.As(err, &pathErr) {
+		return pathErr.Error()
+	}
 	return "check package source and destination"
 }
 
@@ -97,7 +101,7 @@ func safeEntry(entry string) bool {
 	return entry == "" || (filepath.IsLocal(entry) && !strings.ContainsAny(entry, "\\:\x00"))
 }
 
-func writeJSON[T manifest | Build](name string, value T) error {
+func writeJSON(name string, value any) error {
 	data, err := json.Marshal(value)
 	if err != nil {
 		return err
@@ -105,7 +109,7 @@ func writeJSON[T manifest | Build](name string, value T) error {
 	return os.WriteFile(name, data, 0600)
 }
 
-func Verify(dir string) (Build, error) {
+func Verify(ctx context.Context, dir string) (Build, error) {
 	for _, name := range []string{dir, filepath.Join(dir, "plugin"), filepath.Join(dir, "build.json")} {
 		info, err := os.Lstat(name)
 		if err != nil {
@@ -123,7 +127,7 @@ func Verify(dir string) (Build, error) {
 	if err := json.Unmarshal(data, &build); err != nil {
 		return Build{}, err
 	}
-	actual, err := snapshot(context.Background(), filepath.Join(dir, "plugin"), build)
+	actual, err := snapshot(ctx, filepath.Join(dir, "plugin"), build)
 	if err != nil {
 		return Build{}, err
 	}

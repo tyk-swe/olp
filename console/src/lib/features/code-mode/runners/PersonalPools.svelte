@@ -5,6 +5,7 @@
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
+  import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
   import { useMutation } from '#lib/editing/action.svelte.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { codeKeys, type CodePool } from '../api.js';
@@ -13,6 +14,7 @@
 
   let { runner }: { runner: Runner } = $props();
   const access = useRole();
+  const capture = usePrincipalLifetime(() => {});
   const client = useQueryClient();
   const action = useMutation();
   const pools = createQuery(() => codeQueries.allPools(runner.project_id));
@@ -25,13 +27,14 @@
 
   async function update(pool: CodePool, attached: boolean) {
     if (!attached) {
+      const current = capture();
       const confirmed = await confirmAction({
         title: `Detach ${runner.name} from ${pool.name}?`,
         body: 'This removes the account from this pool. The runner stays paired.',
         confirmLabel: 'Detach account',
         danger: true
       });
-      if (!confirmed) return;
+      if (!confirmed || !current()) return;
     }
     await action.submit(
       { pool_id: pool.id, attached },

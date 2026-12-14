@@ -1,13 +1,11 @@
 package code
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"io"
 	"net/http"
 	"strconv"
-	"strings"
 
 	"github.com/tyk-swe/olp/internal/code"
 	"github.com/tyk-swe/olp/internal/code/adapter"
@@ -68,11 +66,11 @@ func (a *codeAttempt) translateResponse(ctx context.Context, w http.ResponseWrit
 	}
 	if source == wire.Gemini {
 		if unsupported, ok := errors.AsType[*antigravityStateError](err); ok {
-			a.observe(ctx, antigravityObservation(unsupported.completion, true))
+			a.observe(ctx, geminiObservation(unsupported.completion, true))
 		}
 		refusal, refused := errors.AsType[*code.Refusal](err)
 		usableUnary := !stream && refused && refusal.Code == "code_upstream_unsupported_state"
-		a.observe(ctx, antigravityObservation(completion, err == nil || usableUnary))
+		a.observe(ctx, geminiObservation(completion, err == nil || usableUnary))
 	}
 	if err != nil {
 		if source != wire.Gemini && !a.end.terminal {
@@ -107,7 +105,7 @@ func (a *codeAttempt) observeTranslatedRejection(ctx context.Context, response *
 
 func (a *codeAttempt) translatedCompletion(ctx context.Context, response *http.Response, model string, stream bool, source wire.Format, emit wire.Emit, uncloaker cloak.ResponseUncloaker, codec protocols.ResponseCodec) (*wire.Completion, error) {
 	invalid := code.Refuse(502, "code_upstream_invalid")
-	if strings.HasPrefix(strings.ToLower(response.Header.Get("Content-Type")), "text/event-stream") {
+	if isEventStream(response.Header) {
 		return a.translatedStream(ctx, source, response.Body, model, stream, emit, uncloaker, codec)
 	}
 	if stream && source == wire.Gemini {
@@ -179,7 +177,7 @@ func uncloakTranslationStream(body io.Reader, uncloaker cloak.ResponseUncloaker)
 	if uncloaker == nil {
 		return body
 	}
-	return &uncloakedStream{source: sse.NewRawDecoder(body, codewire.MaxBody), uncloaker: uncloaker}
+	return &sseFrameReader{decoder: sse.NewRawDecoder(body, codewire.MaxBody), transform: uncloaker.UncloakSSEFrame}
 }
 
 func translateCodeStream(codec protocols.ResponseCodec, reader io.Reader, stream bool, emit wire.Emit, observe func(oif.Event) error) (*wire.Completion, error) {
@@ -187,25 +185,4 @@ func translateCodeStream(codec protocols.ResponseCodec, reader io.Reader, stream
 		return codec.Stream(reader, codewire.MaxBody, emit, observe)
 	}
 	return codec.Aggregate(reader, codewire.MaxBody, observe)
-}
-
-type uncloakedStream struct {
-	source    *sse.RawDecoder
-	uncloaker cloak.ResponseUncloaker
-	frame     bytes.Reader
-}
-
-func (r *uncloakedStream) Read(p []byte) (int, error) {
-	if r.frame.Len() == 0 {
-		frame, err := r.source.Next()
-		if err != nil {
-			return 0, err
-		}
-		plain, uncloakErr := r.uncloaker.UncloakSSEFrame(frame)
-		if uncloakErr != nil {
-			return 0, uncloakErr
-		}
-		r.frame.Reset(plain)
-	}
-	return r.frame.Read(p)
 }

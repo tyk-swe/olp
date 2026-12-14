@@ -1,3 +1,4 @@
+import { isRunnerAccount } from './inventory.js';
 import type { components } from '#lib/management/schema.js';
 import type { CredentialSlot } from '#lib/domain/providers/api.js';
 import type {
@@ -37,11 +38,11 @@ const adapterLabels: Record<string, string> = {
   qwen_token_plan: 'Qwen Token Plan'
 } satisfies Partial<Record<CodeRoute['adapters'][number], string>>;
 
-const runnerLabels: Record<string, string> = {
-  gemini: 'Plugin runner · Google Gemini',
-  chat: 'Plugin runner · Chat Completions',
-  messages: 'Plugin runner · Messages',
-  responses: 'Plugin runner · Responses'
+export const protocolLabels: Readonly<Record<string, string>> = {
+  gemini: 'Google Gemini',
+  chat: 'Chat Completions',
+  messages: 'Messages',
+  responses: 'Responses'
 } satisfies Record<components['schemas']['CodePluginProtocol'], string>;
 
 export function runnerProtocol(adapter: string | null | undefined) {
@@ -51,8 +52,8 @@ export function runnerProtocol(adapter: string | null | undefined) {
 export function adapterLabel(adapter: string | null | undefined): string {
   if (!adapter) return 'No adapter';
   const protocol = runnerProtocol(adapter);
-  return protocol && Object.hasOwn(runnerLabels, protocol)
-    ? runnerLabels[protocol]
+  return protocol && Object.hasOwn(protocolLabels, protocol)
+    ? `Plugin runner · ${protocolLabels[protocol]}`
     : (adapterLabels[adapter] ?? adapter);
 }
 
@@ -183,7 +184,7 @@ export function hasActiveUnavailability(value: string | null | undefined, now = 
 export function accountStatusBadge(account: CodeAccount, now = Date.now()): StatusBadgeSummary {
   if (!account.enabled) return { label: 'Disabled', tone: 'neutral' };
   if (account.grant_state === 'lapsed') {
-    return { label: account.credential_id === null ? 'Runner signed out' : 'Grant lapsed', tone: 'danger' };
+    return { label: isRunnerAccount(account) ? 'Runner signed out' : 'Grant lapsed', tone: 'danger' };
   }
   if (account.draining) return { label: 'Draining', tone: 'warning' };
   if (

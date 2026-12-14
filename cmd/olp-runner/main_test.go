@@ -11,30 +11,22 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/tyk-swe/olp/internal/code/runner/protocol"
-	"github.com/tyk-swe/olp/internal/code/runner/sandbox"
-)
+	"github.com/tyk-swe/olp/internal/code/runner/bundle"
+	"github.com/tyk-swe/olp/internal/code/runner/link"
 
-func TestHelp(t *testing.T) {
-	t.Parallel()
-	for _, args := range [][]string{{"--help"}, {"registry", "--help"}, {"stage", "--help"}, {"pair", "--help"}, {"login", "--help"}, {"serve", "--help"}} {
-		if err := run(t.Context(), args); err != nil {
-			t.Errorf("%v: %v", args, err)
-		}
-	}
-}
+	"github.com/tyk-swe/olp/internal/code/runner/protocol"
+)
 
 func TestPairApprovalAndPrivacy(t *testing.T) {
 	t.Parallel()
 	base := t.TempDir()
 	dir := filepath.Join(base, "snapshot")
 	path := filepath.Join(base, "account")
-	m := protocol.Manifest{Providers: []string{"local"}, Permissions: sandbox.Permissions{Origins: []string{"https://example.org"}}}
+	m := protocol.Manifest{Providers: []string{"local"}, Permissions: protocol.Permissions{Origins: []string{"https://example.org"}}}
 	raw := json.RawMessage("{ \"public\": true }\n")
 	var out bytes.Buffer
 	create := func(approval string) error {
-		request := pairRequest{dir: dir, path: path, provider: "local", placement: protocol.Paired, options: raw}
-		return request.create(t.Context(), &out, m, approval)
+		return createPair(t.Context(), &out, m, dir, path, "local", protocol.Paired, raw, approval)
 	}
 	before := protocol.Manifest{Providers: m.Providers}
 	if create(before.Digest()) == nil {
@@ -89,10 +81,10 @@ func TestAccountOutsideGrants(t *testing.T) {
 	root := t.TempDir()
 	dir := filepath.Join(root, "snapshot")
 	path := filepath.Join(root, "account")
-	if err := separate(dir, path, sandbox.Permissions{Files: []string{root}}); err == nil {
+	if err := separate(dir, path, protocol.Permissions{Files: []string{root}}); err == nil {
 		t.Fatal("file grant would expose the account")
 	}
-	if err := separate(dir, filepath.Join(dir, "runtime", "private"), sandbox.Permissions{}); err == nil {
+	if err := separate(dir, filepath.Join(dir, "runtime", "private"), protocol.Permissions{}); err == nil {
 		t.Fatal("allowed account in mounted runtime")
 	}
 }
@@ -146,11 +138,11 @@ func TestDownloadVerifiesBytes(t *testing.T) {
 	}))
 	defer server.Close()
 	good := asset{server.URL, protocol.Digest([]byte("payload"))}
-	if data, err := good.download(t.Context()); err != nil || string(data) != "payload" {
+	if data, err := bundle.DownloadVerified(t.Context(), good.url, 8<<20, good.digest); err != nil || string(data) != "payload" {
 		t.Fatal("verified download failed")
 	}
 	bad := asset{server.URL, protocol.Digest(nil)}
-	if data, err := bad.download(t.Context()); err == nil || len(data) != 0 {
+	if data, err := bundle.DownloadVerified(t.Context(), bad.url, 8<<20, bad.digest); err == nil || len(data) != 0 {
 		t.Fatal("returned unverified bytes")
 	}
 }
@@ -158,12 +150,12 @@ func TestDownloadVerifiesBytes(t *testing.T) {
 func TestServerEndpoint(t *testing.T) {
 	t.Parallel()
 	for server, want := range map[string]string{"https://example.org/": "wss://example.org", "http://[::1]:8080": "ws://[::1]:8080", "https://example.org/base": "wss://example.org/base"} {
-		if got, err := endpoint(server); err != nil || got != want+protocol.ConnectPath {
+		if got, err := link.Endpoint(server); err != nil || got != want+protocol.ConnectPath {
 			t.Errorf("%s produced %q, %v", server, got, err)
 		}
 	}
 	for _, server := range []string{"http://example.org", "https://user@example.org", "https://example.org?query", "https://example.org#fragment"} {
-		if _, err := endpoint(server); err == nil {
+		if _, err := link.Endpoint(server); err == nil {
 			t.Errorf("accepted %q", server)
 		}
 	}

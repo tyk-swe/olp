@@ -7,7 +7,7 @@
   import type { CursorHistory } from '#lib/listing/pagination.js';
   import type { CodeAccount } from '#lib/features/code-mode/api.js';
   import AccountDrainControl from './AccountDrainControl.svelte';
-  import { shortId, type CodeDirectory } from '#lib/features/code-mode/inventory.js';
+  import { isRunnerAccount, shortId, type CodeDirectory } from '#lib/features/code-mode/inventory.js';
   import {
     accountStatusBadge,
     adapterLabel,
@@ -60,7 +60,7 @@
       {#if account.runner}
         <br />
         <small class="muted">{runnerSummary(account.runner)}</small>
-      {:else if account.credential_id !== null}
+      {:else if !isRunnerAccount(account)}
         <br />
         <small class="muted">{directory.providers.get(account.provider_id) ?? shortId(account.provider_id)}</small>
       {/if}
@@ -90,7 +90,7 @@
     <td>
       <div class="row-actions">
         {#if allowed}
-          {#if account.credential_id !== null}
+          {#if !isRunnerAccount(account)}
             <Button small disabled={busy} onclick={() => onEdit(account)}>Edit</Button>
           {/if}
           {#if account.runner?.placement !== 'paired' || account.runner.owned}

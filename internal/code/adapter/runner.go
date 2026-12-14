@@ -70,3 +70,8 @@ func runnerEndpoint(native code.Protocol) (code.Protocol, Target) {
 	}
 	return native, ""
 }
+
+func ServesPaidProtocol(profileID string, protocol code.Protocol, model string) bool {
+	vendor, ok := ForConnection(RunnerKind, RunnerAuth, profileID)
+	return ok && RunnerProtocol(vendor.Adapter) == protocol && vendor.ServesModel(protocol, model)
+}

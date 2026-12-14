@@ -136,7 +136,7 @@ const remainingPins = `SELECT count(*) FROM olp.code_pins pin
 
 var accountSelect = `SELECT CASE WHEN r.id IS NOT NULL THEN jsonb_build_object(
  'owned',visible.owned,'billing',r.billing,'placement',r.placement,'provider',r.provider,'build_digest',authority.digest,
- 'online',authority.authorized AND coalesce(r.online_until>now(),false) AND r.session_id IS NOT NULL) END AS runner,
+ 'online',authority.authorized AND authority.online) END AS runner,
  coalesce(r.profile_id,` + adapter.SQLAdapter("p.configuration") + `) AS adapter,
 	CASE WHEN visible.owned THEN x.allowance END AS allowance,
 	to_json(x.allowance_read_at)#>>'{}' AS allowance_read_at,
@@ -155,7 +155,7 @@ var accountSelect = `SELECT CASE WHEN r.id IS NOT NULL THEN jsonb_build_object(
 	x.etag::text AS etag,
 	x.extra_usage_enabled AS extra_usage_enabled,
 	CASE WHEN c.revoked_at IS NOT NULL OR (x.runner_id IS NOT NULL AND authority.authorized IS NOT TRUE) THEN 'revoked'
-		WHEN g.lapsed_at IS NOT NULL OR NOT r.signed_in THEN 'lapsed'
+		WHEN g.lapsed_at IS NOT NULL OR r.signed_in IS FALSE THEN 'lapsed'
 		WHEN g.expires_at<=now() THEN 'expired' ELSE 'current' END AS grant_state,
 	x.health AS health,
 	to_json(x.health_observed_at)#>>'{}' AS health_observed_at,
@@ -188,15 +188,15 @@ var accountSelect = `SELECT CASE WHEN r.id IS NOT NULL THEN jsonb_build_object(
 	) source`
 
 var AccountListQuery = accountSelect + `
- CROSS JOIN LATERAL (SELECT r.placement IS DISTINCT FROM 'paired' OR r.owner_id::text=$6 AS owned) scope
+ CROSS JOIN LATERAL (SELECT r.placement IS DISTINCT FROM 'paired' OR r.owner_id::text=@viewer AS owned) scope
  JOIN LATERAL (
-  SELECT scope.owned, CASE WHEN x.runner_id IS NULL OR (scope.owned AND $7='') THEN x.models ELSE (
+  SELECT scope.owned, CASE WHEN x.runner_id IS NULL OR (scope.owned AND @pool='') THEN x.models ELSE (
    SELECT jsonb_agg(m.model ORDER BY m.ordinal) FROM jsonb_array_elements_text(x.models) WITH ORDINALITY m(model,ordinal)
-   WHERE EXISTS(SELECT 1 FROM olp.code_plugin_pool_access grant_scope JOIN olp.code_pools pool ON pool.id=grant_scope.pool_id AND (($7='' AND pool.kind='shared') OR pool.id::text=$7)
+   WHERE EXISTS(SELECT 1 FROM olp.code_plugin_pool_access grant_scope JOIN olp.code_pools pool ON pool.id=grant_scope.pool_id AND ((@pool='' AND pool.kind='shared') OR pool.id::text=@pool)
     WHERE grant_scope.account_id=x.id AND grant_scope.models ? m.model)
   ) END AS models
  ) visible ON visible.models IS NOT NULL
- AND ($7='' OR EXISTS(SELECT 1 FROM olp.code_pool_accounts pa WHERE pa.account_id=x.id AND pa.pool_id=nullif($7,'')::uuid))`
+ AND (@pool='' OR EXISTS(SELECT 1 FROM olp.code_pool_accounts pa WHERE pa.account_id=x.id AND pa.pool_id=nullif(@pool,'')::uuid))`
 
 var accountDocumentQuery = `SELECT to_jsonb(account) FROM (` + accountSelect + ` CROSS JOIN LATERAL (SELECT true AS owned,x.models) visible WHERE x.id=$1) account`
 

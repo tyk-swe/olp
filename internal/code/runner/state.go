@@ -9,38 +9,44 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/code"
+	"github.com/tyk-swe/olp/internal/code/adapter"
 	"github.com/tyk-swe/olp/internal/code/runner/protocol"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 )
 
-func (s *Service) claim(ctx context.Context, c *session, fingerprint string) (protocol.Initialize, error) {
+func (s *Service) claim(ctx context.Context, fingerprint string) (*session, protocol.Initialize, error) {
+	c := &session{id: ids.New(), gate: make(chan struct{}, 1)}
 	var identity string
-	var stored bool
-	err := s.pool.QueryRow(ctx, `UPDATE olp.code_plugin_runners r
+	var state []byte
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		var stored bool
+		err := tx.QueryRow(ctx, `UPDATE olp.code_plugin_runners r
 		SET session_id=$2,online_until=now()+interval '75 seconds',signed_in=false
 		FROM olp.code_plugin_authority a WHERE r.fingerprint=$1 AND a.id=r.id AND a.authorized
- AND (r.identity_id IS NULL OR r.discovery->>'signed_in'='true')
+		AND (r.identity_id IS NULL OR r.discovery->>'signed_in'='true')
 		AND (r.online_until IS NULL OR r.online_until<=now())
 		RETURNING r.id::text,r.build_id::text,a.digest,r.provider,r.placement,r.settings_digest,r.fingerprint,
 		coalesce(r.identity_id::text,''),r.state_id IS NOT NULL`, fingerprint, c.id).
-		Scan(&c.runnerID, &c.buildID, &c.pairing.BuildDigest, &c.pairing.Provider, &c.pairing.Placement, &c.pairing.SettingsDigest, &c.pairing.Fingerprint, &identity, &stored)
+			Scan(&c.runnerID, &c.buildID, &c.pairing.BuildDigest, &c.pairing.Provider, &c.pairing.Placement, &c.pairing.SettingsDigest, &c.pairing.Fingerprint, &identity, &stored)
+		if err != nil || !stored {
+			return err
+		}
+		if c.pairing.Placement != protocol.Managed || s.secrets.Keys == nil {
+			return errOffline
+		}
+		data, err := s.secrets.Keys.Read(ctx, tx, s.secrets.Installation, c.runnerID, secrets.ProviderCredential)
+		if err != nil {
+			return err
+		}
+		state = data
+		c.digest = protocol.Digest(data)
+		return nil
+	})
 	if err != nil {
-		return protocol.Initialize{}, err
+		return nil, protocol.Initialize{}, err
 	}
-	initial := protocol.Initialize{Pairing: c.pairing, Identity: identity}
-	if !stored {
-		return initial, nil
-	}
-	if c.pairing.Placement != protocol.Managed || s.secrets.Keys == nil {
-		return protocol.Initialize{}, errOffline
-	}
-	state, err := s.secrets.Keys.Read(ctx, s.pool, s.secrets.Installation, c.runnerID, secrets.ProviderCredential)
-	if err != nil {
-		return protocol.Initialize{}, err
-	}
-	c.digest = protocol.Digest(state)
-	return protocol.Initialize{Pairing: c.pairing, Identity: identity, State: state}, nil
+	return c, protocol.Initialize{Pairing: c.pairing, Identity: identity, State: state}, nil
 }
 
 func (s *Service) heartbeat(parent context.Context, c *session) bool {
@@ -66,15 +72,16 @@ func validSnapshot(snap protocol.Snapshot, placement string) bool {
 	if placement == protocol.Managed && status.SignedIn && len(snap.State) == 0 {
 		return false
 	}
+	supported := []code.Protocol{code.ProtocolResponses, code.ProtocolChat, code.ProtocolMessages, code.ProtocolGemini}
 	for _, m := range status.Models {
-		if m.ID == "" || len(m.ID) > 200 || !slices.Contains([]code.Protocol{code.ProtocolResponses, code.ProtocolChat, code.ProtocolMessages, code.ProtocolGemini}, m.Protocol) {
+		if m.ID == "" || len(m.ID) > 200 || !slices.Contains(supported, m.Protocol) {
 			return false
 		}
 	}
 	return true
 }
 
-func (s *Service) checkpoint(ctx context.Context, c *session, snap protocol.Snapshot, operation string) error {
+func (s *Service) checkpoint(ctx context.Context, c *session, snap protocol.Snapshot, operation protocol.CommandKind) error {
 	if !validSnapshot(snap, c.pairing.Placement) {
 		return errors.New("invalid provider status")
 	}
@@ -92,11 +99,11 @@ func (s *Service) checkpoint(ctx context.Context, c *session, snap protocol.Snap
 				return err
 			}
 		}
-		discover := operation == "initialize" || operation == "refresh" || operation == "answer" || operation == "start"
+		discover := operation == "initialize" || operation == protocol.KindRefresh || operation == protocol.KindAnswer || operation == protocol.KindStart
 		if err := updateStatus(ctx, tx, c, snap, changed, discover); err != nil {
 			return err
 		}
-		if operation == "usage" {
+		if operation == protocol.KindUsage {
 			return recordUsage(ctx, tx, c.runnerID, snap.Result.Status.Quota)
 		}
 		return nil
@@ -120,7 +127,7 @@ func updateStatus(ctx context.Context, tx pgx.Tx, c *session, snap protocol.Snap
 		discovery=$6::jsonb,discovered_at=CASE WHEN $7 AND $3 AND NOT $8 THEN now() ELSE r.discovered_at END,
 		available_models=CASE WHEN $7 AND NOT $8 THEN coalesce((
 			SELECT jsonb_agg(m->>'id') FROM jsonb_array_elements($6::jsonb->'models') m
-			WHERE r.profile_id IS NULL OR split_part(r.profile_id,'-',2)=m->>'protocol'
+			WHERE r.profile_id IS NULL OR `+adapter.SQLRunnerProtocol("r.profile_id")+`=m->>'protocol'
 		), '[]'::jsonb) WHEN r.profile_id IS NULL THEN NULL ELSE r.available_models END
 		FROM olp.code_plugin_authority a WHERE a.id=r.id AND a.authorized AND r.id=$1 AND r.session_id=$2
 		AND (r.identity_id IS NULL OR r.identity_id::text=$4)`, c.runnerID, c.id, status.SignedIn, snap.Identity, changed, data, discover, status.Fallback)

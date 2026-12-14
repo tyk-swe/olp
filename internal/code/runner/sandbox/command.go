@@ -11,22 +11,36 @@ import (
 	"runtime"
 	"strings"
 	"syscall"
+
+	"github.com/tyk-swe/olp/internal/code/runner/protocol"
 )
 
 type Config struct {
 	Bun, Runtime, Plugin, State string
-	Permissions                 Permissions
+	Permissions                 protocol.Permissions
 }
 
 const sandboxHome = "/sandbox-home"
 
 const ca = "/etc/ssl/certs/ca-certificates.crt"
 
-func (c Config) Command(ctx context.Context) (*exec.Cmd, func(), error) {
+func (c Config) Check() error {
 	if runtime.GOOS != "linux" {
-		return nil, nil, errors.New("provider sandbox requires Linux")
+		return errors.New("provider sandbox requires Linux")
 	}
 	if err := c.Permissions.Validate(); err != nil {
+		return err
+	}
+	for _, file := range append([]string{"/usr/bin/bwrap", c.Bun}, c.Permissions.Executables...) {
+		if err := regular(file, true); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (c Config) Command(ctx context.Context) (*exec.Cmd, func(), error) {
+	if err := c.Check(); err != nil {
 		return nil, nil, err
 	}
 	runner, err := os.Executable()
@@ -75,11 +89,6 @@ func (c Config) mounts(runner string) ([]string, error) {
 		return nil, err
 	}
 	programs := append([]string{runner, c.Bun}, c.Permissions.Executables...)
-	for _, file := range append(programs, "/usr/bin/bwrap") {
-		if err := regular(file, true); err != nil {
-			return nil, err
-		}
-	}
 	libs, err := libraries(programs)
 	if err != nil {
 		return nil, err
@@ -101,7 +110,7 @@ func (c Config) mounts(runner string) ([]string, error) {
 			return nil, errors.New("file grant overlaps state")
 		}
 		args = append(args, "--ro-bind", file, file)
-		if includes(home, file) {
+		if ContainsPath(home, file) {
 			args = append(args, "--ro-bind", file, sandboxHome+strings.TrimPrefix(file, home))
 		}
 	}
@@ -116,8 +125,8 @@ func (c Config) executableMounts() ([]string, error) {
 			return nil, err
 		}
 		system := filepath.Dir(exe) == "/usr/bin" || filepath.Dir(exe) == "/bin"
-		if overlaps(real, c.State) || shell(filepath.Base(real)) || real != exe && !system ||
-			!safeGrant(real, false) && !(system && strings.HasPrefix(real, "/usr/lib/")) {
+		if overlaps(real, c.State) || protocol.Shell(filepath.Base(real)) || real != exe && !system ||
+			!protocol.SafeGrant(real, false) && !(system && strings.HasPrefix(real, "/usr/lib/")) {
 			return nil, fmt.Errorf("unsafe executable target %q", real)
 		}
 		args = append(args, "--ro-bind", real, exe)
@@ -129,11 +138,12 @@ func (c Config) executableMounts() ([]string, error) {
 }
 
 func overlaps(a, b string) bool {
-	return includes(a, b) || includes(b, a)
+	return ContainsPath(a, b) || ContainsPath(b, a)
 }
 
-func includes(root, file string) bool {
-	return root == file || strings.HasPrefix(file, root+"/")
+func ContainsPath(root, file string) bool {
+	rel, err := filepath.Rel(root, file)
+	return err == nil && filepath.IsLocal(rel)
 }
 
 func regular(file string, executable bool) error {
@@ -161,7 +171,7 @@ func checkTree(root string, kind treeKind) error {
 		return err
 	}
 	privateState := kind == stateTree && filepath.Dir(root) == "/dev/shm" && strings.HasPrefix(filepath.Base(root), "olp-state-")
-	if root != real || !privateState && !safePath(root) {
+	if root != real || !privateState && !protocol.SafePath(root) {
 		return fmt.Errorf("unsafe sandbox path %q", root)
 	}
 	home, err := os.UserHomeDir()
@@ -172,7 +182,7 @@ func checkTree(root string, kind treeKind) error {
 	if err != nil {
 		return err
 	}
-	if includes(root, home) || includes(root, cwd) {
+	if ContainsPath(root, home) || ContainsPath(root, cwd) {
 		return fmt.Errorf("sandbox grant includes home or workspace %q", root)
 	}
 	info, err := os.Stat(root)
@@ -205,16 +215,16 @@ func checkTree(root string, kind treeKind) error {
 }
 
 func checkDataPath(home, root string, info fs.FileInfo) error {
-	if !safeGrant(root, true) {
+	if !protocol.SafeGrant(root, true) {
 		return fmt.Errorf("unsafe file grant %q", root)
 	}
 	if strings.Contains(root, "/.config/") {
 		config := filepath.Join(home, ".config")
-		if !includes(config, root) || filepath.Dir(root) == config && !info.IsDir() {
+		if !ContainsPath(config, root) || filepath.Dir(root) == config && !info.IsDir() {
 			return fmt.Errorf("expected a local application configuration directory or a file inside one %q", root)
 		}
 	}
-	if !includes(home, root) {
+	if !ContainsPath(home, root) {
 		return nil
 	}
 	parent, err := os.Stat(home)
@@ -234,7 +244,7 @@ func sameDevice(a, b fs.FileInfo) bool {
 }
 
 func checkGrantEntry(root fs.FileInfo, file string, d fs.DirEntry) error {
-	if sensitive(d.Name()) || strings.HasSuffix(d.Name(), ".sock") || !d.IsDir() && !d.Type().IsRegular() {
+	if protocol.Sensitive(d.Name()) || strings.HasSuffix(d.Name(), ".sock") || !d.IsDir() && !d.Type().IsRegular() {
 		return fmt.Errorf("unsupported file grant entry %q", file)
 	}
 	info, err := d.Info()
@@ -247,3 +257,5 @@ func checkGrantEntry(root fs.FileInfo, file string, d fs.DirEntry) error {
 	}
 	return nil
 }
+
+func ManagedStateDir() (string, error) { return os.MkdirTemp("/dev/shm", "olp-state-") }

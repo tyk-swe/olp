@@ -4,6 +4,7 @@ package integration_test
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -12,8 +13,10 @@ import (
 	"testing/iotest"
 	"time"
 
+	"github.com/tyk-swe/olp/internal/domain/problem"
+
 	"github.com/google/uuid"
-	"github.com/tyk-swe/olp/internal/code/runner/relay"
+	"github.com/tyk-swe/olp/internal/code/runner"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/tests/harness"
 )
@@ -21,8 +24,8 @@ import (
 func TestCodeRunnerRelay(t *testing.T) {
 	t.Parallel()
 	vault := secrets.SecretStore{Installation: uuid.NewString(), Keys: keyRing(t, "01")}
-	owner := relay.New(harness.Valkey(t), vault)
-	caller := relay.New(harness.Valkey(t), vault)
+	owner := runner.NewRelay(harness.Valkey(t), vault)
+	caller := runner.NewRelay(harness.Valkey(t), vault)
 	session := uuid.NewString()
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
@@ -40,6 +43,8 @@ func TestCodeRunnerRelay(t *testing.T) {
 			attempts.Add(1)
 			context.AfterFunc(run, func() { close(canceled) })
 			return &http.Response{StatusCode: 201, Header: http.Header{"Content-Type": {"text/event-stream; charset=utf-8"}, "Set-Cookie": {"private"}}, Body: reader}, nil
+		case "invalid":
+			return nil, problem.Fail(http.StatusBadRequest, "invalid_command", "Invalid command")
 		case "command":
 			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader("done"))}, nil
 		default:
@@ -70,6 +75,13 @@ func TestCodeRunnerRelay(t *testing.T) {
 	buf := make([]byte, 4)
 	if _, err := io.ReadFull(res.Body, buf); err != nil || string(buf) != "firs" {
 		t.Fatalf("missing first chunk, %v", err)
+	}
+	bad, refusal := caller.Call(ctx, session, []byte("invalid"))
+	if bad != nil {
+		_ = bad.Body.Close()
+	}
+	if p, ok := errors.AsType[*problem.Problem](refusal); !ok || p.Status != http.StatusBadRequest || p.Code != "invalid_command" || p.Detail != "Invalid command" {
+		t.Fatalf("lost command refusal: %v", refusal)
 	}
 	command, err := caller.Call(ctx, session, []byte("command"))
 	if err != nil {
@@ -115,8 +127,8 @@ func TestCodeRunnerRelay(t *testing.T) {
 func TestCodeRunnerRelayTruncatedStream(t *testing.T) {
 	t.Parallel()
 	vault := secrets.SecretStore{Installation: uuid.NewString(), Keys: keyRing(t, "02")}
-	owner := relay.New(harness.Valkey(t), vault)
-	caller := relay.New(harness.Valkey(t), vault)
+	owner := runner.NewRelay(harness.Valkey(t), vault)
+	caller := runner.NewRelay(harness.Valkey(t), vault)
 	session := uuid.NewString()
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()

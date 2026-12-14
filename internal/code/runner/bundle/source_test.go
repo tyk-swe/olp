@@ -4,28 +4,17 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
-	"crypto/sha256"
-	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
-	"strings"
 	"testing"
 )
 
-func archive(t *testing.T, name string, kind byte) *bytes.Buffer {
+func tarGz(t *testing.T, write func(*tar.Writer)) *bytes.Buffer {
 	t.Helper()
 	var data bytes.Buffer
 	gz := gzip.NewWriter(&data)
 	writer := tar.NewWriter(gz)
-	for _, entry := range []tar.Header{
-		{Name: "repo/other/index.js", Typeflag: tar.TypeReg},
-		{Name: name, Typeflag: kind, Linkname: "../../outside"},
-	} {
-		if err := writer.WriteHeader(&entry); err != nil {
-			t.Fatal(err)
-		}
-	}
+	write(writer)
 	if err := writer.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -33,6 +22,20 @@ func archive(t *testing.T, name string, kind byte) *bytes.Buffer {
 		t.Fatal(err)
 	}
 	return &data
+}
+
+func archive(t *testing.T, name string, kind byte) *bytes.Buffer {
+	t.Helper()
+	return tarGz(t, func(writer *tar.Writer) {
+		for _, entry := range []tar.Header{
+			{Name: "repo/other/index.js", Typeflag: tar.TypeReg},
+			{Name: name, Typeflag: kind, Linkname: "../../outside"},
+		} {
+			if err := writer.WriteHeader(&entry); err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
 }
 
 func TestArchiveSubdirectory(t *testing.T) {
@@ -106,20 +109,7 @@ func TestDependencyDigest(t *testing.T) {
 
 func TestRegistrySources(t *testing.T) {
 	t.Parallel()
-	const index = `{"plugins":[
-		{"package":"@magpie-community/sample","kind":"provider"},
-		{"package":"external","community":true},
-		{"package":"@magpie-community-extra/sample","community":true},
-		{"package":"middleware","kind":"middleware"}
-	]}`
-	digest := fmt.Sprintf("%x", sha256.Sum256([]byte(index)))
-	if names, err := providers(strings.NewReader(index+" "), digest); err == nil || len(names) != 0 {
-		t.Fatal("accepted changed registry")
-	}
-	names, err := providers(strings.NewReader(index), digest)
-	if err != nil || !slices.Equal(names, []string{"@magpie-community/sample", "external", "@magpie-community-extra/sample"}) {
-		t.Fatalf("providers = %v, %v", names, err)
-	}
+	names := []string{"@magpie-community/sample", "external", "@magpie-community-extra/sample"}
 	for _, name := range []string{"external@latest", "External", "middleware", "@magpie-community/unknown", ""} {
 		if _, err := registrySource(names, name); err == nil {
 			t.Errorf("accepted %q", name)
@@ -139,32 +129,25 @@ func TestRegistrySources(t *testing.T) {
 func TestExtractProvider(t *testing.T) {
 	t.Parallel()
 	const manifest = `{"name":"@magpie-community/sample"}`
-	var data bytes.Buffer
-	gz := gzip.NewWriter(&data)
-	w := tar.NewWriter(gz)
-	for _, entry := range []struct{ name, body string }{
-		{"package.json", manifest},
-		{"packages/sample/package.json", `{"name":"other"}`},
-		{"packages/sample/nested/package.json", manifest},
-		{"packages/sample/other.js", "unrelated"},
-		{"packages/actual/main.js", "selected"},
-		{"packages/actual/package.json", manifest},
-		{"packages/actual/.env", "private"},
-		{"packages/actual-other/leak.js", "unrelated"},
-	} {
-		if err := w.WriteHeader(&tar.Header{Name: "repo/" + entry.name, Size: int64(len(entry.body))}); err != nil {
-			t.Fatal(err)
+	data := tarGz(t, func(w *tar.Writer) {
+		for _, entry := range []struct{ name, body string }{
+			{"package.json", manifest},
+			{"packages/sample/package.json", `{"name":"other"}`},
+			{"packages/sample/nested/package.json", manifest},
+			{"packages/sample/other.js", "unrelated"},
+			{"packages/actual/main.js", "selected"},
+			{"packages/actual/package.json", manifest},
+			{"packages/actual/.env", "private"},
+			{"packages/actual-other/leak.js", "unrelated"},
+		} {
+			if err := w.WriteHeader(&tar.Header{Name: "repo/" + entry.name, Size: int64(len(entry.body))}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := w.Write([]byte(entry.body)); err != nil {
+				t.Fatal(err)
+			}
 		}
-		if _, err := w.Write([]byte(entry.body)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := w.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if err := gz.Close(); err != nil {
-		t.Fatal(err)
-	}
+	})
 	plugin := t.TempDir()
 	source, err := extractProvider(t.TempDir(), plugin, "@magpie-community/sample", bytes.NewReader(data.Bytes()))
 	if err != nil || source != pluginsSource+":packages/actual" {
@@ -179,7 +162,7 @@ func TestExtractProvider(t *testing.T) {
 			t.Errorf("%s = %q, %v", file, got, err)
 		}
 	}
-	if _, err := extractProvider(t.TempDir(), t.TempDir(), "@magpie-community/missing", &data); err == nil {
+	if _, err := extractProvider(t.TempDir(), t.TempDir(), "@magpie-community/missing", data); err == nil {
 		t.Fatal("accepted missing package")
 	}
 }

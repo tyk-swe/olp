@@ -3,7 +3,8 @@ import { confirmAction } from '#lib/components/confirm.js';
 import { problem, routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
 import { clickButton, findButton, findControl, mountWithState, setFieldValue } from '#test/mount.js';
-import { codePool } from '../test/fixtures.js';
+import { createHeaders } from '#lib/management/http.js';
+import { codePool, codeRunner } from '../test/fixtures.js';
 import RunnerPanel from './RunnerPanel.svelte';
 import type { Runner, Result } from './api.js';
 
@@ -20,24 +21,52 @@ const status: Result['status'] = {
   renews: false
 };
 
-const runner: Runner = {
-  id: 'runner',
-  project_id: 'project',
-  owner_id: 'owner',
-  name: 'Local',
-  package_name: 'package',
-  version: '1',
-  provider: 'sample',
-  placement: 'managed',
-  build_id: 'build',
-  build_digest: 'a'.repeat(64),
-  online: true,
-  signed_in: false,
-  status,
-  discovered_at: null,
-  profile_id: null,
-  revoked_at: null
-};
+const runner = codeRunner({ status });
+
+it('shows an empty list when all runners belong to other users or projects', async () => {
+  serve(
+    routes({
+      'GET /api/v1/code/plugin-runners': {
+        items: [codeRunner({ owner_id: 'another' }), codeRunner({ project_id: 'outside' })]
+      }
+    }),
+    ['self', 'keys']
+  );
+  const { target } = mountWithState(RunnerPanel, { projectId: runner.project_id, canConfigure: false });
+  clickButton(target, 'Runner providers');
+  await eventually(() => expect(target.textContent).toContain('No runners paired'));
+});
+
+it('keeps the selected sign-in method and request identity on retry', async () => {
+  const start = vi
+    .fn<(request: Request) => Response | Result>()
+    .mockReturnValueOnce(problem(503, 'Try again'))
+    .mockReturnValue({ status, message: 'Started' });
+  serve(
+    routes({
+      'GET /api/v1/code/plugin-runners': { items: [runner] },
+      'POST /api/v1/code/plugin-runners/runner/commands': start
+    }),
+    ['self', 'keys']
+  );
+  const { target } = mountWithState(
+    RunnerPanel,
+    { projectId: runner.project_id, canConfigure: true },
+    { attach: true }
+  );
+  clickButton(target, 'Runner providers');
+  const method = () => findControl(target, 'Sign-in method', HTMLSelectElement);
+  setFieldValue(await eventually(method), '0');
+  clickButton(target, 'Sign in');
+  await eventually(() => expect(target.textContent).toContain('Try again'));
+  expect(method().value).toBe('0');
+  clickButton(target, 'Sign in');
+  await eventually(() => expect(target.textContent).toContain('Started'));
+  const [requestIdHeader] = Object.keys(createHeaders(''));
+  const [first, second] = start.mock.calls.map(([request]) => request.headers.get(requestIdHeader));
+  expect(first).toBeTruthy();
+  expect(second).toBe(first);
+});
 
 it('loads only on demand for a Keys user and keeps paired sign-in in the terminal', async () => {
   const list = vi.fn((request: Request) => ({

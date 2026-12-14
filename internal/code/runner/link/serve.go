@@ -12,18 +12,33 @@ import (
 	"sync/atomic"
 
 	"github.com/coder/websocket"
+	"github.com/tyk-swe/olp/internal/code/runner/protocol"
 )
 
-func validEndpoint(raw string) bool {
+func parseEndpoint(raw, secure, local string) (*url.URL, error) {
 	u, err := url.Parse(raw)
-	if err != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || strings.Contains(raw, "#") {
-		return false
+	invalid := errors.New("expected an HTTPS server URL or loopback HTTP URL")
+	if err != nil || u.Hostname() == "" || u.User != nil || strings.ContainsAny(raw, "?#") {
+		return nil, invalid
 	}
-	return u.Scheme == "wss" || u.Scheme == "ws" && (strings.EqualFold(u.Hostname(), "localhost") || net.ParseIP(u.Hostname()).IsLoopback())
+	loopback := strings.EqualFold(u.Hostname(), "localhost") || net.ParseIP(u.Hostname()).IsLoopback()
+	if u.Scheme != secure && !(u.Scheme == local && loopback) {
+		return nil, invalid
+	}
+	return u, nil
+}
+
+func Endpoint(server string) (string, error) {
+	u, err := parseEndpoint(server, "https", "http")
+	if err != nil {
+		return "", err
+	}
+	u.Scheme = "ws" + strings.TrimPrefix(u.Scheme, "http")
+	return u.JoinPath(protocol.ConnectPath).String(), nil
 }
 
 func Serve(ctx context.Context, endpoint string, token string, handler http.Handler) error {
-	if !validEndpoint(endpoint) || token == "" || handler == nil {
+	if _, err := parseEndpoint(endpoint, "wss", "ws"); err != nil || token == "" || handler == nil {
 		return errors.New("invalid runner link configuration")
 	}
 	client := &http.Client{
@@ -33,12 +48,12 @@ func Serve(ctx context.Context, endpoint string, token string, handler http.Hand
 	ws, _, err := websocket.Dial(ctx, endpoint, &websocket.DialOptions{
 		HTTPClient:   client,
 		HTTPHeader:   http.Header{"Authorization": {"Bearer " + token}},
-		Subprotocols: []string{protocol},
+		Subprotocols: []string{subprotocol},
 	})
 	if err != nil {
 		return failure(ctx, "runner dial failed")
 	}
-	if ws.Subprotocol() != protocol {
+	if ws.Subprotocol() != subprotocol {
 		_ = ws.CloseNow()
 		return errors.New("runner protocol required")
 	}

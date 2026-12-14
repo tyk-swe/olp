@@ -1815,12 +1815,6 @@
           "403": {
             "$ref": "./shared.json#/components/responses/Forbidden"
           },
-          "404": {
-            "$ref": "./shared.json#/components/responses/NotFound"
-          },
-          "409": {
-            "$ref": "./shared.json#/components/responses/Conflict"
-          },
           "422": {
             "$ref": "./shared.json#/components/responses/UnprocessableEntity"
           },
@@ -2001,9 +1995,6 @@
           },
           "404": {
             "$ref": "./shared.json#/components/responses/NotFound"
-          },
-          "409": {
-            "$ref": "./shared.json#/components/responses/Conflict"
           },
           "422": {
             "$ref": "./shared.json#/components/responses/UnprocessableEntity"
@@ -2319,9 +2310,6 @@
           "404": {
             "$ref": "./shared.json#/components/responses/NotFound"
           },
-          "409": {
-            "$ref": "./shared.json#/components/responses/Conflict"
-          },
           "422": {
             "$ref": "./shared.json#/components/responses/UnprocessableEntity"
           },
@@ -2535,23 +2523,11 @@
             },
             "description": "Code-mode management result"
           },
-          "400": {
-            "$ref": "./shared.json#/components/responses/BadRequest"
-          },
           "401": {
             "$ref": "./shared.json#/components/responses/Unauthorized"
           },
           "403": {
             "$ref": "./shared.json#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "./shared.json#/components/responses/NotFound"
-          },
-          "409": {
-            "$ref": "./shared.json#/components/responses/Conflict"
-          },
-          "422": {
-            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
           },
           "503": {
             "$ref": "./shared.json#/components/responses/ServiceUnavailable"
@@ -2744,15 +2720,7 @@
             "type": "string"
           },
           "models": {
-            "items": {
-              "maxLength": 200,
-              "minLength": 1,
-              "type": "string"
-            },
-            "maxItems": 100,
-            "minItems": 1,
-            "type": "array",
-            "uniqueItems": true
+            "$ref": "#/components/schemas/CodeModelList"
           },
           "name": {
             "maxLength": 100,
@@ -2993,15 +2961,7 @@
             ]
           },
           "models": {
-            "items": {
-              "maxLength": 200,
-              "minLength": 1,
-              "type": "string"
-            },
-            "maxItems": 100,
-            "minItems": 1,
-            "type": "array",
-            "uniqueItems": true
+            "$ref": "#/components/schemas/CodeModelList"
           },
           "name": {
             "maxLength": 100,
@@ -4289,15 +4249,7 @@
             "type": "string"
           },
           "models": {
-            "items": {
-              "maxLength": 200,
-              "minLength": 1,
-              "type": "string"
-            },
-            "maxItems": 100,
-            "minItems": 1,
-            "type": "array",
-            "uniqueItems": true
+            "$ref": "#/components/schemas/CodeModelList"
           },
           "pool_id": {
             "format": "uuid",
@@ -4456,15 +4408,7 @@
             "type": "boolean"
           },
           "models": {
-            "items": {
-              "maxLength": 200,
-              "minLength": 1,
-              "type": "string"
-            },
-            "maxItems": 100,
-            "minItems": 1,
-            "type": "array",
-            "uniqueItems": true
+            "$ref": "#/components/schemas/CodeModelList"
           },
           "pool_id": {
             "format": "uuid",
@@ -5022,6 +4966,25 @@
           "gemini"
         ]
       },
+      "CodeModelList": {
+        "items": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "maxItems": 100,
+        "minItems": 1,
+        "type": "array",
+        "uniqueItems": true
+      },
+      "CodePluginBilling": {
+        "type": "string",
+        "enum": [
+          "included",
+          "metered"
+        ],
+        "description": "Included usage requires a plan that covers the selected models. Metered accounts require an explicit paid target and a matching published price and slot."
+      },
       "CodePluginPermissions": {
         "additionalProperties": false,
         "properties": {
@@ -5548,12 +5511,7 @@
             "format": "date-time"
           },
           "billing": {
-            "type": "string",
-            "enum": [
-              "included",
-              "metered"
-            ],
-            "description": "Included usage requires a plan that covers the selected models. Metered accounts require an explicit paid target and a matching published price and slot."
+            "$ref": "#/components/schemas/CodePluginBilling"
           }
         },
         "required": [
@@ -5692,23 +5650,10 @@
             "$ref": "#/components/schemas/CodePluginProtocol"
           },
           "models": {
-            "items": {
-              "maxLength": 200,
-              "minLength": 1,
-              "type": "string"
-            },
-            "maxItems": 100,
-            "minItems": 1,
-            "type": "array",
-            "uniqueItems": true
+            "$ref": "#/components/schemas/CodeModelList"
           },
           "billing": {
-            "type": "string",
-            "enum": [
-              "included",
-              "metered"
-            ],
-            "description": "Included usage requires a plan that covers the selected models. Metered accounts require an explicit paid target and a matching published price and slot."
+            "$ref": "#/components/schemas/CodePluginBilling"
           }
         },
         "required": [
@@ -5730,15 +5675,7 @@
             "format": "uuid"
           },
           "models": {
-            "items": {
-              "maxLength": 200,
-              "minLength": 1,
-              "type": "string"
-            },
-            "maxItems": 100,
-            "minItems": 1,
-            "type": "array",
-            "uniqueItems": true
+            "$ref": "#/components/schemas/CodeModelList"
           }
         },
         "required": [
@@ -5812,12 +5749,7 @@
             "format": "date-time"
           },
           "billing": {
-            "type": "string",
-            "enum": [
-              "included",
-              "metered"
-            ],
-            "description": "Included usage requires a plan that covers the selected models. Metered accounts require an explicit paid target and a matching published price and slot."
+            "$ref": "#/components/schemas/CodePluginBilling"
           }
         },
         "required": [

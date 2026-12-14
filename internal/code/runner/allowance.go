@@ -8,10 +8,10 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/code"
-	"github.com/tyk-swe/olp/internal/code/runner/provider"
+	"github.com/tyk-swe/olp/internal/code/runner/protocol"
 )
 
-func recordUsage(ctx context.Context, tx pgx.Tx, id string, quota *provider.UsageResult) error {
+func recordUsage(ctx context.Context, tx pgx.Tx, id string, quota *protocol.UsageResult) error {
 	if quota == nil || quota.NotRead {
 		return nil
 	}
@@ -27,7 +27,7 @@ func recordUsage(ctx context.Context, tx pgx.Tx, id string, quota *provider.Usag
 	return err
 }
 
-func allowance(readings []provider.UsageWindow, at time.Time) code.Allowance {
+func allowance(readings []protocol.UsageWindow, at time.Time) code.Allowance {
 	windows := make([]code.AllowanceWindow, 0, min(len(readings), code.MaxAllowanceWindows))
 	for i, w := range readings {
 		if len(windows) >= code.MaxAllowanceWindows {

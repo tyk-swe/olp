@@ -1,7 +1,9 @@
+import { queryOptions } from '@tanstack/svelte-query';
 import { createHeaders, unwrap } from '#lib/management/http.js';
 import { collectAll } from '#lib/management/pagination.js';
 import type { components } from '#lib/management/schema.js';
 import { apiClient } from '#lib/session/client.js';
+import { pluginKeys } from '../api.js';
 
 export type Build = components['schemas']['CodePluginBuild'];
 export type Manifest = components['schemas']['CodePluginManifest'];
@@ -27,3 +29,16 @@ export async function revokeBuild(id: string, requestId: string) {
     })
   );
 }
+
+export const buildQuery = queryOptions({
+  queryKey: [...pluginKeys.root, 'builds'],
+  queryFn: ({ signal }) => listBuilds(signal),
+  staleTime: 0
+});
+
+export const registryQuery = queryOptions({
+  queryKey: [...pluginKeys.root, 'registry'],
+  queryFn: ({ signal }) => listCommunityPackages(signal),
+  networkMode: 'always',
+  retry: false
+});

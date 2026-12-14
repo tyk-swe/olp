@@ -1,4 +1,4 @@
-package sandbox
+package protocol
 
 import (
 	"errors"
@@ -22,19 +22,19 @@ type Permissions struct {
 
 func (p Permissions) Validate() error {
 	for _, raw := range p.Origins {
-		if _, err := parseOrigin(raw); err != nil {
+		if _, err := ParseOrigin(raw); err != nil {
 			return err
 		}
 	}
 	for _, file := range p.Files {
-		if !safeGrant(file, true) || strings.HasPrefix(file, "/usr/") || strings.HasPrefix(file, "/bin/") {
+		if !SafeGrant(file, true) || strings.HasPrefix(file, "/usr/") || strings.HasPrefix(file, "/bin/") {
 			return fmt.Errorf("invalid file grant %q", file)
 		}
 	}
 	names := make(map[string]bool)
 	for _, exe := range p.Executables {
 		name := path.Base(exe)
-		if names[name] || !safeGrant(exe, false) || shell(name) || name == "bun" || name == "olp-runner" {
+		if names[name] || !SafeGrant(exe, false) || Shell(name) || name == "bun" || name == "olp-runner" {
 			return fmt.Errorf("invalid executable grant %q", exe)
 		}
 		names[name] = true
@@ -42,7 +42,7 @@ func (p Permissions) Validate() error {
 	return nil
 }
 
-func shell(name string) bool {
+func Shell(name string) bool {
 	switch name {
 	case "sh", "bash", "dash", "zsh", "fish", "ksh", "ash", "csh", "tcsh", "busybox", "toybox":
 		return true
@@ -50,8 +50,8 @@ func shell(name string) bool {
 	return false
 }
 
-func safeGrant(file string, data bool) bool {
-	if !safePath(file) || strings.HasSuffix(file, ".sock") || strings.HasPrefix(file, "/var/") {
+func SafeGrant(file string, data bool) bool {
+	if !SafePath(file) || strings.HasSuffix(file, ".sock") || strings.HasPrefix(file, "/var/") {
 		return false
 	}
 	parent, app, config := strings.Cut(file, "/.config/")
@@ -63,14 +63,14 @@ func safeGrant(file string, data bool) bool {
 
 func sensitivePath(file string) bool {
 	for part := range strings.SplitSeq(file, "/") {
-		if sensitive(part) {
+		if Sensitive(part) {
 			return true
 		}
 	}
 	return false
 }
 
-func sensitive(part string) bool {
+func Sensitive(part string) bool {
 	switch strings.ToLower(part) {
 	case ".azure", ".pki", ".password-store", ".git-credentials", ".kubeconfig", ".xauthority", ".iceauthority",
 		".codex", ".claude", ".gemini", ".pi", ".olp", "gcloud", "gh", "glab", "keyrings",
@@ -83,7 +83,7 @@ func sensitive(part string) bool {
 	return strings.HasPrefix(part, ".env.")
 }
 
-func safePath(file string) bool {
+func SafePath(file string) bool {
 	if !path.IsAbs(file) || path.Clean(file) != file || strings.Contains(file, ":") || strings.IndexFunc(file, unicode.IsControl) >= 0 {
 		return false
 	}
@@ -112,25 +112,25 @@ func safePath(file string) bool {
 	return true
 }
 
-type origin struct {
-	scheme, address string
-	policy          egress.Policy
+type Origin struct {
+	Scheme, Address string
+	Policy          egress.Policy
 }
 
-func parseOrigin(raw string) (origin, error) {
+func ParseOrigin(raw string) (Origin, error) {
 	invalid := errors.New("expected an exact HTTPS origin or loopback HTTP origin with an explicit port")
 	u, err := url.Parse(raw)
 	if err != nil || u.Host == "" || raw != u.Scheme+"://"+u.Host || strings.ContainsAny(raw, "%?#") || strings.HasSuffix(raw, ":") {
-		return origin{}, invalid
+		return Origin{}, invalid
 	}
 	host := strings.ToLower(u.Hostname())
 	ip, _ := netip.ParseAddr(host)
 	loop := ip.IsLoopback() || host == "localhost"
 	if u.Scheme != "https" && !(u.Scheme == "http" && loop && u.Port() != "") {
-		return origin{}, invalid
+		return Origin{}, invalid
 	}
 	if strings.HasPrefix(u.Host, "[") != ip.Is6() || strings.HasSuffix(host, ".") {
-		return origin{}, invalid
+		return Origin{}, invalid
 	}
 	port := u.Port()
 	if port == "" {
@@ -138,14 +138,14 @@ func parseOrigin(raw string) (origin, error) {
 	}
 	n, err := strconv.ParseUint(port, 10, 16)
 	if err != nil || n == 0 || strconv.FormatUint(n, 10) != port {
-		return origin{}, invalid
+		return Origin{}, invalid
 	}
 	policy := egress.Policy{}
 	if loop {
 		policy = egress.Policy{AllowedNetworks: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8"), netip.MustParsePrefix("::1/128")}}
 	}
 	if err := policy.ValidateHost(u.Host); err != nil {
-		return origin{}, invalid
+		return Origin{}, invalid
 	}
-	return origin{u.Scheme, net.JoinHostPort(host, port), policy}, nil
+	return Origin{u.Scheme, net.JoinHostPort(host, port), policy}, nil
 }

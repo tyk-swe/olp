@@ -16,7 +16,7 @@ GOFMT_PATHS = \
 	qualify-code \
 	api build build-go build-runner catalog catalog-sign fmt trim-go-cache
 
-setup api check-go check-contracts vet lint build-go catalog \
+setup api check-go check-contracts vet lint build-go build-runner catalog \
 	test-unit-go test-integration test-e2e test-e2e-api test-e2e-browser \
 	qualify-code: | trim-go-cache
 

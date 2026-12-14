@@ -103,6 +103,11 @@ func (s *stream) Close() error {
 
 func (s *Service) finish(parent context.Context, c *session) {
 	defer c.done()
+	select {
+	case <-c.peer.Done():
+		return
+	default:
+	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(parent), 5*time.Second)
 	defer cancel()
 	snap, err := c.request(ctx, "snapshot", nil)

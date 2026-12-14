@@ -65,7 +65,7 @@ func (a *API) listAccounts(r *http.Request, p authz.Principal) (httpkit.Reply, e
 			return httpkit.Reply{}, problem.NotFound
 		}
 	}
-	return list(a.server, r, p, func(item codeAccountListItem) string { return item.ID }, accounts.AccountListQuery, false, nil, viewer(p), pool)
+	return list(a.server, r, p, func(item codeAccountListItem) string { return item.ID }, accounts.AccountListQuery, false, nil, listParam{"@viewer", viewer(p)}, listParam{"@pool", pool})
 }
 
 func (a *API) writeAccount(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {

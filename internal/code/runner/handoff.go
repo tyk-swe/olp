@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
-	"time"
 
 	"github.com/tyk-swe/olp/internal/code"
 	"github.com/tyk-swe/olp/internal/code/runner/protocol"
@@ -62,13 +61,18 @@ func controlResponse(result any) (*http.Response, error) {
 	return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(bytes.NewReader(data))}, nil
 }
 
+func (s *Service) remoteSession(ctx context.Context, id string) (string, error) {
+	var node string
+	err := s.pool.QueryRow(ctx, `SELECT session_id::text FROM olp.code_plugin_runners
+		WHERE id=$1 AND online_until>now() AND session_id IS NOT NULL`, id).Scan(&node)
+	return node, err
+}
+
 func (s *Service) remote(ctx context.Context, id string, in remoteRequest) (*http.Response, error) {
 	if s.relay == nil {
 		return nil, errOffline
 	}
-	var node string
-	err := s.pool.QueryRow(ctx, `SELECT session_id::text FROM olp.code_plugin_runners
-		WHERE id=$1 AND online_until>now() AND session_id IS NOT NULL`, id).Scan(&node)
+	node, err := s.remoteSession(ctx, id)
 	if err != nil {
 		return nil, errOffline
 	}
@@ -82,7 +86,7 @@ func (s *Service) remote(ctx context.Context, id string, in remoteRequest) (*htt
 func (s *Service) remoteCommand(ctx context.Context, id string, cmd protocol.Command) (protocol.Result, error) {
 	res, err := s.remote(ctx, id, remoteRequest{Command: &cmd})
 	if err != nil {
-		return protocol.Result{}, errOffline
+		return protocol.Result{}, err
 	}
 	defer func() { _ = res.Body.Close() }()
 	var out protocol.Result
@@ -92,10 +96,12 @@ func (s *Service) remoteCommand(ctx context.Context, id string, cmd protocol.Com
 	return out, nil
 }
 
-func (s *Service) remoteRevoke(id, pool string) {
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-	res, err := s.remote(ctx, id, remoteRequest{RevokePool: &pool})
+func (s *Service) remoteRevoke(ctx context.Context, node, pool string) {
+	data, err := json.Marshal(remoteRequest{RevokePool: &pool})
+	if err != nil {
+		return
+	}
+	res, err := s.relay.Call(ctx, node, data)
 	if err == nil {
 		_ = res.Body.Close()
 	}

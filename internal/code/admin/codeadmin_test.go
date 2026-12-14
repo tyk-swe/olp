@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/tyk-swe/olp/internal/access/authz"
+	"github.com/tyk-swe/olp/internal/code"
 	"github.com/tyk-swe/olp/internal/code/admin"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 )
@@ -153,5 +154,18 @@ func TestListRefusesAMalformedOrOversizedIDList(t *testing.T) {
 				t.Fatalf("got error %v, want a refusal of %s", err, match.Field)
 			}
 		})
+	}
+}
+
+func TestCodeRouteNormalizesPaidRunnerID(t *testing.T) {
+	const runner = "0192cf87-d4ab-7f2e-a8b1-c2d3e4f50601"
+	route, err := (admin.CodeRouteInput{
+		ProjectID: runner, PoolID: runner, Slug: "paid", Models: []string{"model"}, PaidParticipation: true,
+		PaidTargets: map[string]code.PaidTarget{"model": {
+			ProviderID: "0192cf87-d4ab-7f2e-a8b1-c2d3e4f50602", SlotID: "0192cf87-d4ab-7f2e-a8b1-c2d3e4f50603", RunnerID: strings.ToUpper(runner),
+		}},
+	}).Validated()
+	if err != nil || route.PaidTargets["model"].RunnerID != runner {
+		t.Fatalf("paid targets %v, error %v", route.PaidTargets, err)
 	}
 }

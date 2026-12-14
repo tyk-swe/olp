@@ -123,7 +123,7 @@ export function poolAccounts(pool: CodePool | undefined, accounts: readonly Code
   const assigned = new Set(pool.account_ids);
   return accounts.flatMap((account) => {
     if (!assigned.has(account.id)) return [];
-    if (!account.runner || !pool.runner_models) return [account];
+    if (!isRunnerAccount(account) || !pool.runner_models) return [account];
     const approved = new Set(pool.runner_models[account.id]);
     const models = account.models.filter((model) => approved.has(model));
     return models.length ? [{ ...account, models }] : [];
@@ -135,7 +135,31 @@ export function poolModels(pool: CodePool | undefined, accounts: readonly CodeAc
   return [...new Set(included.flatMap((account) => account.models))];
 }
 
-export function hasRunnerAccount(accountIds: readonly string[], accounts: readonly CodeAccount[]): boolean {
+export function isRunnerAccount(account: CodeAccount): account is CodeAccount & { credential_id: null } {
+  return account.credential_id === null;
+}
+
+export function usesPairedRunner(
+  accounts: readonly CodeAccount[],
+  models: readonly string[],
+  direct: CodeRoute['paid_targets'] = {},
+  fallback: CodeRoute['paid_fallback_targets'] = {}
+) {
+  return accounts.some(
+    ({ id, enabled, runner, models: available }) =>
+      enabled &&
+      runner?.placement === 'paired' &&
+      models.some(
+        (model) =>
+          available.includes(model) &&
+          (runner.billing === 'included'
+            ? !direct[model]?.provider_id
+            : direct[model]?.runner_id === id || fallback[model]?.runner_id === id)
+      )
+  );
+}
+
+export function hasPairedRunnerAccount(accountIds: readonly string[], accounts: readonly CodeAccount[]): boolean {
   return accounts.some((account) => account.runner?.placement === 'paired' && accountIds.includes(account.id));
 }
 

@@ -28,13 +28,14 @@
     submittingLabel = 'Saving…',
     secondarySubmitLabel,
     persistSecondary,
+    serverFields,
     confirmSubmit,
     children
   }: {
     title: string;
     creating: boolean;
     allowed: boolean;
-    validate: () => Validation<Input, Field>;
+    validate: (mode: 'primary' | 'secondary') => Validation<Input, Field>;
     persist: (input: Input, requestId: string) => Promise<unknown>;
     onDraftChange: (dirty: boolean) => void;
     onBusyChange?: (busy: boolean) => void;
@@ -48,6 +49,7 @@
     submittingLabel?: string;
     secondarySubmitLabel?: string;
     persistSecondary?: (input: Input, requestId: string) => Promise<unknown>;
+    serverFields?: Readonly<Record<string, Field>>;
     confirmSubmit?: (input: Input, mode: 'primary' | 'secondary') => Promise<boolean>;
     children: Snippet<[{ fieldErrors: FieldErrors<Field>; locked: boolean; markDirty: () => void }]>;
   } = $props();
@@ -95,9 +97,9 @@
     mutation.reset();
   }
 
-  function resolveInput(): Input | undefined {
+  function resolveInput(mode: 'primary' | 'secondary'): Input | undefined {
     if (locked !== undefined) return locked;
-    const checked = validate();
+    const checked = validate(mode);
     if (mutation.check(checked)) return checked.value;
     if (formElement) void focusFormError(formElement);
     return undefined;
@@ -105,7 +107,7 @@
 
   async function runSave(mode: 'primary' | 'secondary') {
     if (mutation.busy || blocked || !allowed) return;
-    const input = resolveInput();
+    const input = resolveInput(mode);
     if (input === undefined) return;
     const activeMode = submitted ? lockedMode : mode;
     if (confirmSubmit && !(await confirmSubmit(input, activeMode))) return;
@@ -119,6 +121,7 @@
         await onSaved(result);
       },
       {
+        serverFields,
         failure: (cause, stage) => {
           if (stage === 'accept') {
             return `Changes saved, but the page could not update. ${errorMessage(cause)}`;

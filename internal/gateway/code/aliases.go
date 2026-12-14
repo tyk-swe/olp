@@ -18,6 +18,10 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 )
 
+func isEventStream(h http.Header) bool {
+	return strings.HasPrefix(strings.ToLower(h.Get("Content-Type")), "text/event-stream")
+}
+
 type nativeResponseObserver interface {
 	observe(context.Context, code.Observation)
 	observeUnary(context.Context, []byte)
@@ -46,7 +50,7 @@ func (a *codeAttempt) deliverNativeResponse(ctx context.Context, w http.Response
 }
 
 func (a nativeResponse) deliver(ctx context.Context, w http.ResponseWriter, response *http.Response, acceptEncoding string, uncloaker cloak.ResponseUncloaker) {
-	streaming := strings.HasPrefix(strings.ToLower(response.Header.Get("Content-Type")), "text/event-stream")
+	streaming := isEventStream(response.Header)
 	needsDecode := !callerAcceptsEncoding(acceptEncoding, response.Header.Get("Content-Encoding"))
 	needsTransform := a.model != a.publicModel || uncloaker != nil || needsDecode
 	if needsTransform && !streaming {

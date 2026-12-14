@@ -12,12 +12,13 @@
   import ClientConfiguration from '#lib/features/code-mode/clients/ClientConfiguration.svelte';
   import { codeKeys } from '#lib/features/code-mode/api.js';
   import { codeQueries } from '#lib/features/code-mode/queries.svelte.js';
-  import { validateAccount } from '#lib/features/code-mode/drafts.js';
-  import { ownedPairedQuery } from '../runners/runnerKeys.js';
-  import { poolAccounts } from '#lib/features/code-mode/inventory.js';
+  import { validateAccount, type AccountField } from '#lib/features/code-mode/drafts.js';
+  import { ownedPairedQuery } from '../runners/api.js';
+  import { poolAccounts, isRunnerAccount, usesPairedRunner } from '#lib/features/code-mode/inventory.js';
   import { mutationError, runnerProtocol, suggestRouteSlug } from '#lib/features/code-mode/presentation.js';
   import {
     runWizardProvision,
+    validateExistingAccount,
     validateWizardStep2,
     type WizardProgress,
     type WizardSubmission
@@ -35,7 +36,7 @@
 
   const access = useRole();
   const client = useQueryClient();
-  const publishAction = useMutation();
+  const publishAction = useMutation<AccountField>();
 
   let step = $state<1 | 2 | 3>(1);
   let accountMode = $state<'new' | 'existing'>('new');
@@ -53,8 +54,6 @@
   let keyIds = $state<string[]>([]);
   let routeSlug = $state('team-coding');
   let translation = $state(false);
-  let step1Error = $state('');
-  let step2Error = $state('');
 
   let progress = $state<WizardProgress>({ account: null, pool: null, route: null });
   let publishedRoute = $state<CodeRoute | null>(null);
@@ -111,34 +110,20 @@
         ? (assigned.find((account) => account.id === selectedAccountId)?.models ?? [])
         : (selectedAccount?.models ?? [])
   );
-  const usesRunner = $derived(
-    poolMode === 'new'
-      ? paired
-      : assigned.some(
-          (account) =>
-            account.runner?.placement === 'paired' && account.models.some((model) => activeModels.includes(model))
-        )
-  );
+  const usesRunner = $derived(poolMode === 'new' ? paired : usesPairedRunner(assigned, activeModels));
 
   function goToStep2() {
-    step1Error = '';
+    publishAction.dismiss();
     if (accountMode === 'existing') {
-      const chosen = selectedAccount;
-      if (!chosen) {
-        step1Error = 'Choose an account to continue.';
-        return;
-      }
-      if (progress.pool && !progress.pool.account_ids.includes(chosen.id) && paired) {
-        step1Error = 'A paired account can only be added to a new personal pool.';
-        return;
-      }
-      if (!canCreatePool && !progress.pool && !reusablePools.length) {
-        step1Error =
-          owned.isFetching || existingPools.isFetching
-            ? 'Your pools and paired accounts are loading. Try again in a moment.'
-            : 'No approved models are available in an existing pool. Only the runner owner can create a personal pool. Use Sharing for a shared pool.';
-        return;
-      }
+      const checked = validateExistingAccount(
+        selectedAccount,
+        progress.pool,
+        canCreatePool,
+        reusablePools,
+        owned.isFetching || existingPools.isFetching
+      );
+      if (!publishAction.check(checked)) return;
+      const chosen = checked.value;
       if (paired && poolKind !== 'personal' && !progress.pool) {
         poolKind = 'personal';
         keyIds = [];
@@ -148,7 +133,7 @@
         selectedPoolId = reusablePools[0]?.id ?? '';
         if (!selectedPoolId) poolMode = 'new';
       }
-      const seed = chosen.credential_id === null ? chosen.name : (chosen.adapter ?? chosen.name);
+      const seed = isRunnerAccount(chosen) ? chosen.name : (chosen.adapter ?? chosen.name);
       routeSlug = suggestRouteSlug(`${seed}-coding`);
       step = 2;
       return;
@@ -167,24 +152,13 @@
       extraUsage: '',
       recordedExtraUsage: null
     });
-    if (!check.ok) {
-      step1Error =
-        Object.values(check.fieldErrors).find(Boolean) ??
-        check.formError ??
-        'Complete the subscription account details first.';
-      return;
-    }
+    if (!publishAction.check(check)) return;
     poolMode = 'new';
     routeSlug = suggestRouteSlug(`${accountName}-coding`);
     step = 2;
   }
 
   async function createAndPublish() {
-    step2Error = '';
-    if (poolMode === 'new' && paired && !progress.pool && (!canCreatePool || poolKind !== 'personal')) {
-      step2Error = 'Only the runner owner can add this account to a new personal pool.';
-      return;
-    }
     const submission: WizardSubmission = {
       projectId,
       userId: access.user?.id ?? '',
@@ -203,13 +177,10 @@
       translationProvider,
       translation
     };
-    const issue = validateWizardStep2(submission);
-    if (issue) {
-      step2Error = issue;
-      return;
-    }
+    const checked = validateWizardStep2(submission, paired && !progress.pool, canCreatePool);
+    if (!publishAction.check(checked)) return;
     await publishAction.submit(
-      submission,
+      checked.value,
       (input, requestId) =>
         runWizardProvision(input, requestId, progress, (next) => {
           progress = next;
@@ -222,7 +193,6 @@
       },
       { failure: (cause) => mutationError(cause) }
     );
-    if (publishAction.error) step2Error = publishAction.error;
   }
 </script>
 
@@ -259,7 +229,7 @@
         providerLocked={!!progress.account}
         {eligibleAccounts}
         {enrolledCredentials}
-        error={step1Error}
+        error={publishAction.error || Object.values(publishAction.fieldErrors).find(Boolean) || ''}
         onContinue={goToStep2}
         onCancel={close}
       />
@@ -282,9 +252,12 @@
         canReusePool={accountMode === 'existing' && !progress.pool && reusablePools.length > 0}
         {projectKeys}
         busy={publishAction.busy}
-        error={step2Error}
+        error={publishAction.error}
         onSubmit={() => void createAndPublish()}
-        onBack={() => (step = 1)}
+        onBack={() => {
+          publishAction.dismiss();
+          step = 1;
+        }}
       />
     {:else if publishedRoute}
       <div class="wizard-body">

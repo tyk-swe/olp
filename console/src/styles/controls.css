@@ -396,3 +396,16 @@ dialog .form-actions.is-sticky {
     background-image: none;
   }
 }
+
+.scroll-choices {
+  display: grid;
+  gap: var(--space-tight);
+  max-height: min(16rem, 35vh);
+  overflow: auto;
+  padding-inline: var(--space-tight);
+}
+.scroll-choices .check-field {
+  min-height: var(--control-height-touch);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}

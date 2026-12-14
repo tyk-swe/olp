@@ -1,3 +1,4 @@
+import { formProblem, type Validation } from '#lib/editing/validation.js';
 import {
   publishCodeRouteWithRecovery,
   saveCodeAccount,
@@ -36,10 +37,36 @@ export type WizardProgress = {
   pendingPublishRequestId?: string | null;
 };
 
-export function validateWizardStep2(input: WizardSubmission): string | null {
-  if (!input.models.length) return 'No supported text models are available for this account in the selected pool.';
+export function validateExistingAccount(
+  account: CodeAccount | undefined,
+  pool: CodePool | null,
+  canCreatePool: boolean,
+  reusablePools: readonly CodePool[],
+  loading: boolean
+): Validation<CodeAccount, never> {
+  if (!account) return formProblem('Choose an account to continue.');
+  if (pool && !pool.account_ids.includes(account.id) && account.runner?.placement === 'paired')
+    return formProblem('A paired account can only be added to a new personal pool.');
+  if (!canCreatePool && !pool && !reusablePools.length)
+    return formProblem(
+      loading
+        ? 'Your pools and paired accounts are loading. Try again in a moment.'
+        : 'No approved models are available in an existing pool. Only the runner owner can create a personal pool. Use Sharing for a shared pool.'
+    );
+  return { ok: true, value: account };
+}
+
+export function validateWizardStep2(
+  input: WizardSubmission,
+  paired = false,
+  canCreatePool = true
+): Validation<WizardSubmission, never> {
+  if (input.poolMode === 'new' && paired && (!canCreatePool || input.poolKind !== 'personal'))
+    return formProblem('Only the runner owner can add this account to a new personal pool.');
+  if (!input.models.length)
+    return formProblem('No supported text models are available for this account in the selected pool.');
   if (input.translationProvider && !input.translation) {
-    return `Enable protocol translation so clients can use this ${input.translationProvider} route.`;
+    return formProblem(`Enable protocol translation so clients can use this ${input.translationProvider} route.`);
   }
   const routeCheck = validateRoute({
     projectId: input.projectId,
@@ -63,7 +90,9 @@ export function validateWizardStep2(input: WizardSubmission): string | null {
     researchServices: []
   });
   if (!routeCheck.ok) {
-    return Object.values(routeCheck.fieldErrors).find(Boolean) ?? routeCheck.formError ?? 'Check route settings.';
+    return formProblem(
+      Object.values(routeCheck.fieldErrors).find(Boolean) ?? routeCheck.formError ?? 'Check route settings.'
+    );
   }
   if (input.poolMode === 'new') {
     const poolCheck = validatePool({
@@ -76,10 +105,12 @@ export function validateWizardStep2(input: WizardSubmission): string | null {
       keyIds: input.keyIds
     });
     if (!poolCheck.ok) {
-      return Object.values(poolCheck.fieldErrors).find(Boolean) ?? poolCheck.formError ?? 'Check pool settings.';
+      return formProblem(
+        Object.values(poolCheck.fieldErrors).find(Boolean) ?? poolCheck.formError ?? 'Check pool settings.'
+      );
     }
   }
-  return null;
+  return { ok: true, value: input };
 }
 
 async function ensureWizardAccount(

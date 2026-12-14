@@ -4,7 +4,7 @@
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
-  import type { useAction } from '#lib/editing/action.svelte.js';
+  import type { useMutation } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
   import type { Command, Result } from './api.js';
   import { approvalURL, signInMethods, validateLogin, type LoginField } from './drafts.js';
@@ -17,7 +17,7 @@
   }: {
     status: Result['status'];
     pending: Result | undefined;
-    action: ReturnType<typeof useAction<LoginField>>;
+    action: ReturnType<typeof useMutation<LoginField>>;
     send: (body: Command) => Promise<boolean>;
   } = $props();
   let input = $state('');
@@ -29,7 +29,7 @@
     if (action.busy) return;
     const checked = validateLogin(status, pending, input);
     if (!action.check(checked)) return focusFormError(form);
-    input = '';
+    if (pending?.prompt && pending.prompt.type !== 'select') input = '';
     if (!(await send(checked.value))) await focusFormError(form);
   }
 </script>

@@ -26,7 +26,7 @@ func (c *session) post(ctx context.Context, path string, input any, h http.Heade
 	if err != nil {
 		return nil, err
 	}
-	for _, name := range []string{"Accept", "Anthropic-Version", "Anthropic-Beta", "OpenAI-Beta"} {
+	for _, name := range protocol.ForwardHeaders {
 		if value := h.Get(name); value != "" {
 			req.Header.Set(name, value)
 		}
@@ -42,7 +42,11 @@ func (c *session) request(ctx context.Context, path string, input any) (protocol
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
-		return protocol.Snapshot{}, problem.Invalid("runner", "The provider could not complete this step. Check the selected sign-in method and the runner's local requirements.")
+		const detail = "The provider could not complete this step. Check the selected sign-in method and the runner's local requirements."
+		if resp.StatusCode == http.StatusBadRequest {
+			return protocol.Snapshot{}, &problem.Problem{Status: http.StatusBadRequest, Code: "validation_failed", Field: "runner", Detail: detail}
+		}
+		return protocol.Snapshot{}, problem.Invalid("runner", detail)
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, protocol.MaxResponse+1))
 	if err != nil || len(data) > protocol.MaxResponse {
@@ -77,7 +81,7 @@ func (s *Service) command(ctx context.Context, c *session, cmd protocol.Command)
 	if err := c.acquire(ctx); err != nil {
 		return protocol.Result{}, err
 	}
-	if c.pairing.Placement == protocol.Paired && (cmd.Kind == "start" || cmd.Kind == "answer") {
+	if c.pairing.Placement == protocol.Paired && (cmd.Kind == protocol.KindStart || cmd.Kind == protocol.KindAnswer || cmd.Kind == protocol.KindCancel) {
 		c.done()
 		return protocol.Result{}, problem.Invalid("kind", "Sign in on the paired computer.")
 	}

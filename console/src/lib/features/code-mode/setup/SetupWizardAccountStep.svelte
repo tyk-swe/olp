@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import Button from '#lib/components/Button.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import InputField from '#lib/components/InputField.svelte';
@@ -46,95 +47,94 @@
 </script>
 
 <div class="wizard-body stack">
-  {#if eligibleAccounts.length > 0}
-    <div class="mode-switch">
-      <Button
-        small
-        variant={accountMode === 'new' ? 'primary' : 'secondary'}
+  <fieldset class="stack" disabled={enrolling}>
+    {#if eligibleAccounts.length > 0}
+      <div class="mode-switch">
+        <Button
+          small
+          variant={accountMode === 'new' ? 'primary' : 'secondary'}
+          disabled={enrolling || providerLocked}
+          onclick={() => (accountMode = 'new')}
+        >
+          Connect new subscription
+        </Button>
+        <Button
+          small
+          variant={accountMode === 'existing' ? 'primary' : 'secondary'}
+          disabled={enrolling || providerLocked}
+          onclick={() => {
+            accountMode = 'existing';
+            if (!selectedAccountId && eligibleAccounts.length === 1) selectedAccountId = eligibleAccounts[0].id;
+          }}
+        >
+          Use existing account ({eligibleAccounts.length})
+        </Button>
+      </div>
+    {/if}
+
+    {#if accountMode === 'existing'}
+      <SelectField
+        label="Subscription account"
+        placeholder="Choose an account"
+        full
+        bind:value={selectedAccountId}
+        options={eligibleAccounts.map((account) => ({
+          value: account.id,
+          label: `${account.name} · ${adapterLabel(account.adapter)} (${account.models.length} models)`
+        }))}
+      />
+    {:else}
+      <SubscriptionProviderPicker
+        {projectId}
+        bind:providerId
         disabled={enrolling || providerLocked}
-        onclick={() => (accountMode = 'new')}
-      >
-        Connect new subscription
-      </Button>
-      <Button
-        small
-        variant={accountMode === 'existing' ? 'primary' : 'secondary'}
-        disabled={enrolling || providerLocked}
-        onclick={() => {
-          accountMode = 'existing';
-          if (!selectedAccountId && eligibleAccounts.length === 1) selectedAccountId = eligibleAccounts[0].id;
+        onSelected={({ profileId, suggestedName }) => {
+          credentialId = '';
+          if (suggestedName && !accountName) accountName = suggestedName;
+          profileHint = subscriptionProfileMeta(profileId)?.modelHint;
         }}
-      >
-        Use existing account ({eligibleAccounts.length})
-      </Button>
-    </div>
-  {/if}
+      />
 
-  {#if accountMode === 'existing'}
-    <SelectField
-      label="Subscription account"
-      placeholder="Choose an account"
-      full
-      bind:value={selectedAccountId}
-      options={eligibleAccounts.map((account) => ({
-        value: account.id,
-        label: `${account.name} · ${adapterLabel(account.adapter)} (${account.models.length} models)`
-      }))}
-    />
-  {:else}
-    <SubscriptionProviderPicker
-      {projectId}
-      bind:providerId
-      disabled={enrolling || providerLocked}
-      onSelected={({ profileId, suggestedName }) => {
-        credentialId = '';
-        if (suggestedName && !accountName) accountName = suggestedName;
-        profileHint = subscriptionProfileMeta(profileId)?.modelHint;
-      }}
-    />
+      {#if providerId}
+        {#if enrolledCredentials.length > 0}
+          <SelectField
+            label="Enrolled credential"
+            full
+            bind:value={credentialId}
+            options={enrolledCredentials.map((cred) => ({
+              value: cred.id,
+              label: `Version ${cred.version} · ${cred.grant?.principal ?? ''}`
+            }))}
+          />
+        {/if}
+        {#key providerId}
+          <AccountEnrollment
+            {providerId}
+            allowed={true}
+            compact={enrolledCredentials.length > 0}
+            onComplete={(id) => (credentialId = id)}
+            onBusyChange={(busy) => (enrolling = busy)}
+          />
+        {/key}
 
-    {#if providerId}
-      {#if enrolledCredentials.length > 0}
-        <SelectField
-          label="Enrolled credential"
+        <InputField
+          label="Account name"
           full
-          bind:value={credentialId}
-          options={enrolledCredentials.map((cred) => ({
-            value: cred.id,
-            label: `Version ${cred.version} · ${cred.grant?.principal ?? ''}`
-          }))}
+          type="text"
+          bind:value={accountName}
+          maxlength={100}
+          placeholder="e.g. Team Codex Pro"
+        />
+
+        <ModelTagInput
+          label="Native models"
+          bind:models={accountModels}
+          hint={profileHint ?? 'Add the exact model IDs your subscription provides. Press Enter or comma to add.'}
         />
       {/if}
-      {#key providerId}
-        <AccountEnrollment
-          {providerId}
-          allowed={true}
-          compact={enrolledCredentials.length > 0}
-          onComplete={(id) => (credentialId = id)}
-          onBusyChange={(busy) => (enrolling = busy)}
-        />
-      {/key}
-
-      <InputField
-        label="Account name"
-        full
-        type="text"
-        bind:value={accountName}
-        maxlength={100}
-        placeholder="e.g. Team Codex Pro"
-      />
-
-      <ModelTagInput
-        label="Native models"
-        bind:models={accountModels}
-        hint={profileHint ?? 'Add the exact model IDs your subscription provides. Press Enter or comma to add.'}
-      />
     {/if}
-  {/if}
-
-  {#if error}
-    <p class="field-error" role="alert">{error}</p>
-  {/if}
+  </fieldset>
+  <FormErrorSummary message={error} />
 
   <div class="form-actions is-sticky">
     <Button variant="primary" disabled={enrolling} onclick={onContinue}>Continue</Button>

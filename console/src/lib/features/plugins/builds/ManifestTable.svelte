@@ -1,6 +1,6 @@
 <script lang="ts">
   import ScrollTable from '#lib/components/ScrollTable.svelte';
-  import type { Manifest } from './api';
+  import type { Manifest } from './api.js';
 
   let { manifest, previous, staged = false }: { manifest: Manifest; previous?: Manifest; staged?: boolean } = $props();
 
@@ -24,7 +24,7 @@
 
 {#snippet values(items: readonly string[])}
   {#each items as item, i (i)}
-    <div><code class="mono">{item}</code></div>
+    <div><code>{item}</code></div>
   {:else}
     None
   {/each}
@@ -47,8 +47,8 @@
             {label}
             {#if before && JSON.stringify(before) !== JSON.stringify(items)}<div>Changed</div>{/if}
           </th>
-          {#if before}<td>{@render values(before)}</td>{/if}
-          <td>{@render values(items)}</td>
+          {#if before}<td class="pre-wrap">{@render values(before)}</td>{/if}
+          <td class="pre-wrap">{@render values(items)}</td>
         </tr>
       {/each}
     </tbody>
@@ -62,9 +62,5 @@
   }
   th:first-child {
     width: 10rem;
-  }
-  td {
-    overflow-wrap: anywhere;
-    white-space: pre-wrap;
   }
 </style>

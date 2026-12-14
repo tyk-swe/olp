@@ -1,7 +1,6 @@
 package code
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -16,23 +15,7 @@ import (
 	"github.com/tyk-swe/olp/internal/platform/concurrency"
 	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/internal/routing"
-	"github.com/tyk-swe/olp/internal/usage/signals"
 )
-
-type threadStatusRuntime struct{ current *release.Release }
-
-func (r threadStatusRuntime) Release() *release.Release { return r.current }
-func (r threadStatusRuntime) RoutingInputs() *signals.Inputs {
-	return nil
-}
-func (r threadStatusRuntime) Eligibility(string) routing.Eligibility { return routing.Eligible }
-func (r threadStatusRuntime) Secret(context.Context, *release.Release, string) ([]byte, int64, error) {
-	return nil, 0, release.ErrCredentialUnavailable
-}
-func (r threadStatusRuntime) NetworkSecret(context.Context, *release.Release, string, string) ([]byte, error) {
-	return nil, release.ErrCredentialUnavailable
-}
-func (r threadStatusRuntime) CredentialRefused(string, int64) {}
 
 func threadStatusForwarder(t *testing.T, ledger *fakeCodeLedger, now time.Time, capability *authority.TaskCapability) (*Forwarder, code.Route) {
 	t.Helper()
@@ -45,7 +28,7 @@ func threadStatusForwarder(t *testing.T, ledger *fakeCodeLedger, now time.Time, 
 	return New(Dependencies{
 		Services: Services{Ledger: ledger},
 		Gate:     ingress.NewGate(key, concurrency.NewPool(4), nil, 0, func() time.Time { return now }),
-		Runtime:  threadStatusRuntime{current: snapshot},
+		Runtime:  &fakeRuntime{rel: snapshot},
 		Now:      func() time.Time { return now },
 	}), route
 }

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"io"
 	"net/http"
-	"strings"
 
 	"github.com/tyk-swe/olp/internal/code"
 	codewire "github.com/tyk-swe/olp/internal/code/wire"
@@ -31,7 +30,7 @@ func (w paidUsageWriter) Write(data []byte) (int, error) {
 func (a *paidAttempt) meterPaidResponse(response *http.Response) (io.Reader, func()) {
 	reader, writer := io.Pipe()
 	observed := make(chan paidUsageObservation, 1)
-	streaming := strings.HasPrefix(strings.ToLower(response.Header.Get("Content-Type")), "text/event-stream")
+	streaming := isEventStream(response.Header)
 	encoding := response.Header.Get("Content-Encoding")
 	go func() {
 		defer func() { _ = reader.Close() }()
@@ -73,7 +72,7 @@ func readPaidUsage(reader io.Reader, family wire.Format, streaming bool, encodin
 }
 
 func (a *paidAttempt) safePaidResponse(response *http.Response) (*http.Response, error) {
-	streaming := strings.HasPrefix(strings.ToLower(response.Header.Get("Content-Type")), "text/event-stream")
+	streaming := isEventStream(response.Header)
 	encoding := response.Header.Get("Content-Encoding")
 	if a.runner != nil || response.StatusCode < 400 && (!streaming || encoding != "" && encoding != "identity") {
 		return response, nil
@@ -123,10 +122,7 @@ func (a *paidAttempt) scrubPaidError(data []byte, failed bool) ([]byte, error) {
 		}
 		return []byte(a.sensitive.Redact(string(data))), nil
 	}
-	_, hasError := doc.Root().Lookup("error")
-	kind, _ := doc.Root().Lookup("type")
-	text, _ := kind.Text()
-	if !failed && !hasError && text != "error" && text != "response.failed" && text != "response.incomplete" {
+	if !failed && !isFailureDocument(doc.Root(), true) {
 		return data, nil
 	}
 	scrubbed, err := fault.RedactNativeFailureDocument(doc, a.sensitive)

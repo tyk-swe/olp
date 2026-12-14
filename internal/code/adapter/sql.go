@@ -53,3 +53,11 @@ func SQLAllowanceSignalReason(config string) string {
 	}
 	return "CASE WHEN " + config + "->>'kind'='" + string(connectors.KindPlugin) + "' AND " + config + "->>'auth_mode'='" + string(connectors.AuthGrant) + "' THEN CASE " + config + "->>'profile_id' " + strings.Join(clauses, " ") + " END END"
 }
+
+func SQLRunnerNotGemini(col string) string {
+	return col + " NOT LIKE 'magpie-gemini-%'"
+}
+
+func SQLRunnerProtocol(col string) string {
+	return "split_part(" + col + ",'-',2)"
+}

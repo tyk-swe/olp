@@ -1,6 +1,6 @@
 import { isJsonObject, parseJsonObject } from '#lib/editing/json.js';
-import type { Validation } from '#lib/editing/validation.js';
-import type { Manifest } from './api';
+import { isSha256Hex, type Validation } from '#lib/editing/validation.js';
+import type { Manifest } from './api.js';
 
 export const serverFields = {
   manifest: 'manifest',
@@ -16,10 +16,6 @@ export const serverFields = {
 
 function strings(value: unknown): value is string[] {
   return Array.isArray(value) && value.every((item: unknown) => typeof item === 'string' && item.trim() !== '');
-}
-
-function digest(value: unknown): value is string {
-  return typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 }
 
 function invalid(manifest: string): Validation<Manifest, 'manifest'> {
@@ -40,7 +36,7 @@ export function validateManifest(text: string): Validation<Manifest, 'manifest'>
   ) {
     return invalid('Check the package name, source, version and Pi flag.');
   }
-  if (!digest(package_digest) || !digest(runtime_digest))
+  if (!isSha256Hex(package_digest) || !isSha256Hex(runtime_digest))
     return invalid('Both SHA-256 digests must have 64 lowercase hexadecimal characters.');
   if (!strings(providers) || !providers.length || providers.length > 128)
     return invalid('Include between 1 and 128 provider IDs.');

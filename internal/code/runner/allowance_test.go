@@ -5,12 +5,13 @@ import (
 	"time"
 
 	"github.com/tyk-swe/olp/internal/code"
-	"github.com/tyk-swe/olp/internal/code/runner/provider"
+	"github.com/tyk-swe/olp/internal/code/runner/protocol"
 )
 
 func TestPluginUsageSeparatesQuotaFromBilling(t *testing.T) {
+	t.Parallel()
 	at := time.Unix(100000, 0).UTC()
-	reading := allowance([]provider.UsageWindow{
+	reading := allowance([]protocol.UsageWindow{
 		{Name: "unknown"},
 		{Name: "model", Model: "one", Used: new(100.0)},
 		{Name: "Key budget (weekly)", Span: (7 * 24 * time.Hour).Seconds(), Used: new(65.0), ResetSecs: 300},

@@ -12,7 +12,7 @@ import (
 	"github.com/coder/websocket"
 )
 
-const protocol = "olp.code.runner.v1"
+const subprotocol = "olp.code.runner.v1"
 
 func protocols() *http.Protocols {
 	p := new(http.Protocols)
@@ -52,7 +52,7 @@ type Peer struct {
 func offersProtocol(header http.Header) bool {
 	for _, value := range header.Values("Sec-WebSocket-Protocol") {
 		for name := range strings.SplitSeq(value, ",") {
-			if strings.TrimSpace(name) == protocol {
+			if strings.TrimSpace(name) == subprotocol {
 				return true
 			}
 		}
@@ -69,7 +69,7 @@ func Accept(ctx context.Context, w http.ResponseWriter, r *http.Request) (*Peer,
 		http.Error(w, "runner protocol required", http.StatusBadRequest)
 		return nil, errors.New("runner protocol required")
 	}
-	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{protocol}})
+	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{subprotocol}})
 	if err != nil {
 		return nil, errors.New("runner upgrade failed")
 	}

@@ -1,4 +1,6 @@
-import type { CodeAccount, CodeClientConfiguration, CodePool, CodeRoute } from '../api';
+import type { Runner } from '../runners/api.js';
+import type { Share } from '../sharing/api.js';
+import type { CodeAccount, CodeClientConfiguration, CodePool, CodeRoute } from '../api.js';
 
 export function codeAccount(overrides: Partial<CodeAccount> = {}): CodeAccount {
   return {
@@ -84,6 +86,70 @@ export function codeClientConfiguration(overrides: Partial<CodeClientConfigurati
     format: 'toml',
     configuration: 'model = "gpt-5.4"',
     qualification_gaps: [],
+    ...overrides
+  };
+}
+
+type RunnerDetails = NonNullable<CodeAccount['runner']>;
+
+export function codeRunnerAccount({
+  runner,
+  ...account
+}: Omit<Partial<CodeAccount>, 'runner'> & { runner?: Partial<RunnerDetails> } = {}): CodeAccount {
+  return codeAccount({
+    name: 'Laptop',
+    adapter: 'magpie-chat-' + 'a'.repeat(32),
+    ...account,
+    credential_id: null,
+    runner: {
+      billing: 'included',
+      placement: 'paired',
+      provider: 'sample',
+      online: true,
+      build_digest: 'a'.repeat(64),
+      ...runner
+    }
+  });
+}
+
+export function codeRunner(overrides: Partial<Runner> = {}): Runner {
+  return {
+    id: 'runner',
+    project_id: 'project',
+    owner_id: 'owner',
+    name: 'Local',
+    package_name: 'package',
+    version: '1',
+    provider: 'sample',
+    placement: 'managed',
+    build_id: 'build',
+    build_digest: 'a'.repeat(64),
+    online: true,
+    signed_in: false,
+    status: null,
+    discovered_at: null,
+    profile_id: null,
+    revoked_at: null,
+    ...overrides
+  };
+}
+
+export function codeShare(overrides: Partial<Share> = {}): Share {
+  return {
+    id: 'offer',
+    project_id: 'atlas',
+    pool_id: 'pool-1',
+    runner_id: 'paired',
+    account_name: 'Laptop',
+    billing: 'metered',
+    provider: 'Provider',
+    build_digest: 'a'.repeat(64),
+    models: ['small'],
+    offered_by: 'owner',
+    offered_at: '2026-01-01T00:00:00Z',
+    approved_at: null,
+    approved_by: null,
+    revoked_at: null,
     ...overrides
   };
 }

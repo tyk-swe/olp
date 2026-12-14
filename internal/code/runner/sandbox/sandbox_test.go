@@ -12,21 +12,23 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/tyk-swe/olp/internal/code/runner/protocol"
 )
 
 func TestPermissions(t *testing.T) {
 	t.Parallel()
-	valid := Permissions{Origins: []string{"https://example.org", "https://example.org:8443", "http://127.0.0.1:80", "http://[::1]:8000", "http://localhost:9000"}, Files: []string{"/home/test/data"}, Executables: []string{"/usr/bin/echo"}}
+	valid := protocol.Permissions{Origins: []string{"https://example.org", "https://example.org:8443", "http://127.0.0.1:80", "http://[::1]:8000", "http://localhost:9000"}, Files: []string{"/home/test/data"}, Executables: []string{"/usr/bin/echo"}}
 	if err := valid.Validate(); err != nil {
 		t.Fatal(err)
 	}
 	for _, raw := range []string{"https://*.example.org", "https://example.org/", "https://example.org:", "https://example.org:0", "https://example.org:65536", "https://example.org#", "https://example.org?x", "https://user@example.org", "http://example.org:80", "http://localhost", "http://[::1]", "https://10.0.0.1", "https://169.254.169.254", "https://[fc00::1]"} {
-		if (Permissions{Origins: []string{raw}}).Validate() == nil {
+		if (protocol.Permissions{Origins: []string{raw}}).Validate() == nil {
 			t.Errorf("accepted %q", raw)
 		}
 	}
 	for _, file := range []string{"relative", "/", "/home", "/home/test", "/home/test/.ssh/id_rsa", "/tmp", "/usr/bin", "/etc/passwd", "/root", "/dev/null", "/proc/self/environ", "/var/run/docker.sock", "/tmp/x/../y", "/tmp/path:/bin", "/tmp/x\nLD_PRELOAD=bad"} {
-		if (Permissions{Files: []string{file}}).Validate() == nil || (Permissions{Executables: []string{file}}).Validate() == nil {
+		if (protocol.Permissions{Files: []string{file}}).Validate() == nil || (protocol.Permissions{Executables: []string{file}}).Validate() == nil {
 			t.Errorf("accepted %q", file)
 		}
 	}
@@ -37,7 +39,7 @@ func TestApplicationGrants(t *testing.T) {
 	const home = "/home/test"
 	const config = home + "/.config"
 	for _, file := range []string{config + "/App", config + "/App/settings.json", home + "/.demo/data"} {
-		if err := (Permissions{Files: []string{file}}).Validate(); err != nil {
+		if err := (protocol.Permissions{Files: []string{file}}).Validate(); err != nil {
 			t.Error(err)
 		}
 	}
@@ -47,12 +49,12 @@ func TestApplicationGrants(t *testing.T) {
 		config + "/App/socket.sock", config + "/App/.config/Other", home + "/.aws/credentials",
 		"/state/auth.json", "/sandbox-home/data", "/dev/shm/olp-state-123",
 	} {
-		if (Permissions{Files: []string{file}}).Validate() == nil {
+		if (protocol.Permissions{Files: []string{file}}).Validate() == nil {
 			t.Errorf("accepted file %q", file)
 		}
 	}
 	for _, exe := range []string{config + "/App/tool", "/usr/bin/sh", "/bin/bash"} {
-		if (Permissions{Executables: []string{exe}}).Validate() == nil {
+		if (protocol.Permissions{Executables: []string{exe}}).Validate() == nil {
 			t.Errorf("accepted executable %q", exe)
 		}
 	}
@@ -138,7 +140,12 @@ func TestGrantRejectsSocketAndSymlink(t *testing.T) {
 
 func exchange(t *testing.T, dir, request string) *http.Response {
 	t.Helper()
-	conn, err := net.Dial("unix", dir+"/http.sock")
+	return send(t, dir, request, false)
+}
+
+func send(t *testing.T, dir, request string, halfClose bool) *http.Response {
+	t.Helper()
+	conn, err := net.DialUnix("unix", nil, &net.UnixAddr{Name: dir + "/http.sock", Net: "unix"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,6 +153,11 @@ func exchange(t *testing.T, dir, request string) *http.Response {
 	_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
 	if _, err := io.WriteString(conn, request); err != nil {
 		t.Fatal(err)
+	}
+	if halfClose {
+		if err := conn.CloseWrite(); err != nil {
+			t.Fatal(err)
+		}
 	}
 	response, err := http.ReadResponse(bufio.NewReader(conn), nil)
 	if err != nil {
@@ -225,5 +237,32 @@ func TestCONNECTProxy(t *testing.T) {
 	}
 	if _, err := resp.Body.Read(data); !errors.Is(err, io.EOF) {
 		t.Fatalf("tunnel still open: %v", err)
+	}
+}
+
+func TestCONNECTHalfClose(t *testing.T) {
+	t.Parallel()
+	server, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = server.Close() }()
+	go serve(server, func(conn net.Conn) {
+		data, err := io.ReadAll(conn)
+		if err == nil {
+			_, _ = conn.Write(data)
+		}
+	})
+	host := server.Addr().String()
+	dir, cleanup, err := startProxy(t.Context(), []string{"https://" + host})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup()
+	resp := send(t, dir, fmt.Sprintf("CONNECT %s HTTP/1.1\r\nHost: %s\r\n\r\nping", host, host), true)
+	defer func() { _ = resp.Body.Close() }()
+	data, err := io.ReadAll(resp.Body)
+	if err != nil || string(data) != "ping" {
+		t.Fatalf("response after write EOF = %q, %v", data, err)
 	}
 }

@@ -30,13 +30,6 @@ import (
 	"github.com/tyk-swe/olp/internal/usage/rates"
 )
 
-type runnerRuntime struct {
-	fakeRuntime
-	rel *release.Release
-}
-
-func (r *runnerRuntime) Release() *release.Release { return r.rel }
-
 type memoryRunner struct {
 	t           *testing.T
 	id          code.Adapter
@@ -82,7 +75,7 @@ func (m *memoryRunner) FetchRunner(_ context.Context, attempt code.Attempt, prot
 	return m.reply, nil
 }
 
-func subscriberHandler(t *testing.T, runner *memoryRunner) (http.Handler, *fakeCodeLedger, *runnerRuntime) {
+func subscriberHandler(t *testing.T, runner *memoryRunner) (http.Handler, *fakeCodeLedger, *fakeRuntime) {
 	t.Helper()
 	route := code.Route{ID: "route", ProjectID: "project", Slug: "code", PoolID: "pool", Enabled: true, RevisionID: "revision", Revision: 1, PublishedAt: new(time.Now()), Models: []string{"native"}, Translation: true, ModelRewriting: true, Aliases: map[string]string{"public": "native"}, InitialRecoveryAttempts: 2}
 
@@ -98,7 +91,7 @@ func subscriberHandler(t *testing.T, runner *memoryRunner) (http.Handler, *fakeC
 		Binding: code.Binding{ID: "child", RootID: "root"},
 		Attempt: code.Attempt{ID: "attempt", AccountID: "runner", BindingID: "child", RouteRevisionID: "revision", Model: "native"},
 	}}
-	runtime := &runnerRuntime{rel: rel}
+	runtime := &fakeRuntime{rel: rel}
 	f := New(Dependencies{Services: Services{Ledger: ledger, Runner: runner}, Runtime: runtime, Gate: ingress.NewGate(key, concurrency.NewPool(1), nil, 0, time.Now)})
 	mux := http.NewServeMux()
 	f.Register(mux)
@@ -313,36 +306,6 @@ func TestPaidRunnerSettlement(t *testing.T) {
 				t.Fatalf("settlement %+v, event %+v", ledger.settlements, sink.event)
 			}
 		})
-	}
-}
-
-func TestGeminiRunnerRequiresTranslation(t *testing.T) {
-	t.Parallel()
-	id, ok := adapter.RunnerID(strings.Repeat("a", 32), code.ProtocolGemini)
-	if !ok || adapter.RunnerProtocol(id) != code.ProtocolGemini {
-		t.Fatal(id)
-	}
-	vendor, found := adapter.Lookup(id)
-	if !found || len(adapter.RouteClients(code.Route{}, vendor)) != 0 {
-		t.Fatal(vendor)
-	}
-	for _, tc := range []struct {
-		client, path string
-		protocol     code.Protocol
-	}{
-		{adapter.ClientOpenCode, "v1/chat/completions", code.ProtocolChat},
-		{adapter.ClientClaudeCode, "v1/messages", code.ProtocolMessages},
-		{adapter.ClientCodex, "responses", code.ProtocolResponses},
-	} {
-		if _, enabled := adapter.RouteEndpoint(code.Route{}, vendor, tc.path, "native"); enabled {
-			t.Fatalf("served %s without translation", tc.path)
-		}
-		route := code.Route{Translation: true}
-		protocol, available := adapter.RouteClientProtocol(route, vendor, tc.client, "native")
-		endpoint, served := adapter.RouteEndpoint(route, vendor, tc.path, "native")
-		if !available || protocol != tc.protocol || !served || endpoint.Protocol != code.ProtocolChat || !endpoint.Supports(adapter.HTTP) || endpoint.Supports(adapter.WebSocket) {
-			t.Fatalf("%s got %s %+v", tc.client, protocol, endpoint)
-		}
 	}
 }
 

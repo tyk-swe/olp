@@ -2,17 +2,13 @@ package main
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/tyk-swe/olp/internal/code/runner/bundle"
 	"github.com/tyk-swe/olp/internal/code/runner/protocol"
@@ -30,23 +26,6 @@ func assets() []asset {
 	}
 }
 
-func (a asset) download(ctx context.Context) ([]byte, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, a.url, nil)
-	if err != nil {
-		return nil, err
-	}
-	client := http.Client{Timeout: 30 * time.Second}
-	res, err := client.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("cannot download %s", a.url)
-	}
-	data, err := io.ReadAll(io.LimitReader(res.Body, 8<<20))
-	if closeErr := res.Body.Close(); err != nil || closeErr != nil || res.StatusCode != http.StatusOK || protocol.Digest(data) != a.digest {
-		return nil, fmt.Errorf("cannot verify %s", a.url)
-	}
-	return data, nil
-}
-
 func registry(ctx context.Context) error {
 	packages, err := bundle.Registry(ctx)
 	if err != nil {
@@ -60,7 +39,7 @@ func installRuntime(ctx context.Context, dir string, models []byte) error {
 		return err
 	}
 	for _, a := range assets() {
-		data, err := a.download(ctx)
+		data, err := bundle.DownloadVerified(ctx, a.url, 8<<20, a.digest)
 		if err != nil {
 			return err
 		}
@@ -83,28 +62,21 @@ func bunPath(ctx context.Context) (string, error) {
 		return "", err
 	}
 	version, err := exec.CommandContext(ctx, real, "--version").Output()
-	if err != nil || strings.TrimSpace(string(version)) != bunVersion {
+	if err != nil {
+		return "", fmt.Errorf("cannot check Bun version: %w", err)
+	}
+	if strings.TrimSpace(string(version)) != bunVersion {
 		return "", errors.New("Bun " + bunVersion + " required on PATH")
 	}
 	return real, nil
 }
 
-func fileDigest(path string) (string, error) {
-	f, err := os.Open(path)
+func runtimeDigest(dir, bun string, pins []asset) (string, error) {
+	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return "", err
 	}
-	h := sha256.New()
-	_, copyErr := io.Copy(h, f)
-	if err := errors.Join(copyErr, f.Close()); err != nil {
-		return "", err
-	}
-	return fmt.Sprintf("%x", h.Sum(nil)), nil
-}
-
-func runtimeDigest(dir, bun string, pins []asset) (string, error) {
-	entries, err := os.ReadDir(dir)
-	if err != nil || len(entries) != len(pins)+1 {
+	if len(entries) != len(pins)+1 {
 		return "", errors.New("invalid runtime directory")
 	}
 	for _, entry := range entries {
@@ -112,20 +84,22 @@ func runtimeDigest(dir, bun string, pins []asset) (string, error) {
 			return "", errors.New("expected regular runtime files")
 		}
 	}
-	binary, err := fileDigest(bun)
-	if err != nil {
-		return "", err
-	}
-	models, err := fileDigest(filepath.Join(dir, "models.json"))
-	if err != nil {
-		return "", err
-	}
-	parts := []string{binary, models}
+	files := []asset{{url: bun}, {url: filepath.Join(dir, "models.json")}}
 	for _, a := range pins {
-		name := filepath.Base(a.url)
-		sum, err := fileDigest(filepath.Join(dir, name))
-		if err != nil || sum != a.digest {
-			return "", fmt.Errorf("invalid runtime file %s", name)
+		files = append(files, asset{filepath.Join(dir, filepath.Base(a.url)), a.digest})
+	}
+	parts := make([]string, 0, len(files))
+	for _, file := range files {
+		f, err := os.Open(file.url)
+		if err != nil {
+			return "", err
+		}
+		sum, readErr := protocol.DigestReader(f)
+		if err := errors.Join(readErr, f.Close()); err != nil {
+			return "", err
+		}
+		if file.digest != "" && sum != file.digest {
+			return "", fmt.Errorf("invalid runtime file %s", file.url)
 		}
 		parts = append(parts, sum)
 	}

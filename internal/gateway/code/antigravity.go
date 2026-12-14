@@ -60,7 +60,7 @@ func antigravityResult(body []byte) ([]byte, error) {
 	return result.Bytes(), nil
 }
 
-func antigravityObservation(completion *wire.Completion, complete bool) codemode.Observation {
+func geminiObservation(completion *wire.Completion, complete bool) codemode.Observation {
 	if completion == nil || !complete && !completion.UsageComplete {
 		return codemode.Observation{}
 	}
