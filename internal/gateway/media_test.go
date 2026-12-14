@@ -942,3 +942,63 @@ func TestTransformedMediaPreservesUsage(t *testing.T) {
 		})
 	}
 }
+
+func TestStreamedImageUsageIncludesProviderDefaultCount(t *testing.T) {
+	t.Parallel()
+	got := runMediaCase(t, mediaCase{
+		operation: media.OpImageGeneration, mode: "streaming", path: "/v1/images/generations",
+		json: `{"model":"{route}","prompt":"a red fox","stream":true}`,
+		provider: func(p *routing.Provider) {
+			p.OperationDefaults = map[string]connectors.DefaultSet{
+				"image_generation": {Dialect: "direct-compatible/image_generation", Values: map[string]json.RawMessage{"n": json.RawMessage("2")}},
+			}
+		},
+		replies: mediaReplyOK("text/event-stream", "data: "+`{"type":"image_generation.completed","b64_json":"`+onePixelPNGBase64+`"}`+"\n\n"),
+	})
+	usage, ok := got.Usage.(*wire.Usage)
+	if got.Status != http.StatusOK || len(got.Upstream) != 1 || !ok || usage.MediaUnits == nil {
+		t.Fatalf("HTTP %d, usage = %+v", got.Status, usage)
+	}
+	var sent struct {
+		N int
+	}
+	if err := json.Unmarshal(got.Upstream[0].JSON, &sent); err != nil || sent.N != 2 || *usage.MediaUnits != strconv.Itoa(sent.N) {
+		t.Fatalf("requested %d images, recorded %s (%v)", sent.N, *usage.MediaUnits, err)
+	}
+}
+
+func TestTranscriptUsageAcrossDeliveryModes(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, fields string
+		want         *wire.Usage
+	}{
+		{"duration", `"usage":{"type":"duration","seconds":1.5}`, &wire.Usage{MediaUnits: new("1.500000")}},
+		{"top level duration", `"duration":2,"usage":{"type":"duration","seconds":1.5}`, &wire.Usage{MediaUnits: new("2.000000")}},
+		{"duration without usage", `"duration":1.5`, &wire.Usage{MediaUnits: new("1.500000")}},
+		{"no counters", `"usage":{}`, nil},
+		{"explicit zero", `"usage":{"input_tokens":0,"output_tokens":0}`, &wire.Usage{}},
+		{"audio tokens", `"usage":{"type":"tokens","input_tokens":4,"output_tokens":2,"total_tokens":6,"input_tokens_details":{"audio_tokens":3}}`, &wire.Usage{InputTokens: 4, OutputTokens: 2, TotalTokens: 6, AudioInputTokens: new(int64(3))}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			for _, mode := range []string{"unary", "streaming"} {
+				response := `"text":"hello",` + tc.fields + "}"
+				replies := mediaReplyOK("application/json", "{"+response)
+				var fields [][2]string
+				if mode == "streaming" {
+					fields = [][2]string{{"stream", "true"}}
+					replies = mediaReplyOK("text/event-stream", `data: {"type":"transcript.text.done",`+response+"\n\n")
+				}
+				got := runMediaCase(t, mediaCase{
+					operation: media.OpTranscription, mode: mode, path: "/v1/audio/transcriptions",
+					fields: fields, files: []mediaFile{{"file", "silence.wav", "audio/wav", media.SilentWAV(10)}}, replies: replies,
+				})
+				usage, _ := got.Usage.(*wire.Usage)
+				if got.Status != http.StatusOK || !reflect.DeepEqual(usage, tc.want) {
+					t.Errorf("%s HTTP %d, usage = %+v, want %+v", mode, got.Status, usage, tc.want)
+				}
+			}
+		})
+	}
+}

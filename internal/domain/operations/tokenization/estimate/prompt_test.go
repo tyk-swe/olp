@@ -59,6 +59,19 @@ func mustParse(t testing.TB, family wire.Format, body string) *wire.Request {
 	return request
 }
 
+func TestRepeatedPromptEstimatesHonorCalibration(t *testing.T) {
+	t.Parallel()
+	request := mustParse(t, wire.Chat, `{"model":"fixture","messages":[{"role":"user","content":"some text"}]}`)
+	prompt := Walk(request)
+	plain := ForModel("fixture", nil)
+	scaled := ForModel("fixture", map[Family]float64{FamilyOther: 2})
+	first := prompt.Input(plain)
+	got := prompt.Input(scaled)
+	if want := Walk(request).Input(scaled); got != want || got == first {
+		t.Fatalf("plain %+v, calibrated %+v, want %+v", first, got, want)
+	}
+}
+
 func TestSchemaTextCompactFastPath(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {

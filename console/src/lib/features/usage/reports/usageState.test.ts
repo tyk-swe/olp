@@ -98,6 +98,11 @@ describe('usage report filters', () => {
     expect(usageProblem({ ...defaultState, filters: { ...defaultState.filters, ...fields } })).toBe(error);
   });
 
+  it('accepts a session ID as the implicit key for a matching attribution value', () => {
+    const filters = { ...defaultState.filters, session_id: 'report', attribution_value: 'report' };
+    expect(usageProblem({ ...defaultState, filters })).toBeNull();
+  });
+
   it('requires an attribution key for an attribution breakdown', () => {
     expect(usageProblem({ ...defaultState, dimension: 'attribution' })).toBe(
       'The attribution breakdown needs an attribution key.'

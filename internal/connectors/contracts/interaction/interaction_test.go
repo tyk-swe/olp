@@ -151,16 +151,19 @@ func TestStatelessChatToAnthropicMappingAndResultGuard(t *testing.T) {
 		t.Fatal("Bind accepted trailing assistant prefill message in stateless text mapping")
 	}
 
-	goodDoc, err := oif.ParseJSON([]byte(`{"id":"msg_1","type":"message","role":"assistant","model":"claude-sonnet-4-6","content":[{"type":"text","text":"hi"}],"stop_reason":"end_turn","stop_sequence":null,"usage":{"input_tokens":5,"output_tokens":2}}`), oif.Limits{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	goodRes, err := oif.NewResult(wire.Descriptor(wire.Anthropic, false), goodDoc, oif.Complete)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := plan.ValidateResult(goodRes); err != nil {
-		t.Fatalf("ValidateResult rejected valid Anthropic text result: %v", err)
+	for _, usage := range []string{
+		`{"input_tokens":5,"output_tokens":2}`,
+		`{"input_tokens":5,"output_tokens":2,"cache_read_input_tokens":null,"cache_creation_input_tokens":null,"cache_creation":null,"server_tool_use":null}`,
+		`{"input_tokens":5,"output_tokens":2.0}`,
+	} {
+		body := `{"id":"msg_1","type":"message","role":"assistant","model":"fixture","content":[{"type":"text","text":"hi"}],"stop_reason":"end_turn","stop_sequence":null,"usage":` + usage + `}`
+		completion, err := protocols.Decode(wire.Anthropic, wire.Anthropic, []byte(body), "claude-route", "")
+		if err != nil || completion.Usage == nil {
+			t.Fatalf("native decode for %s: %v", usage, err)
+		}
+		if err := plan.ValidateResult(completion.Native); err != nil {
+			t.Errorf("ValidateResult rejected valid Anthropic text usage %s: %v", usage, err)
+		}
 	}
 
 	toolLeakDoc, err := oif.ParseJSON([]byte(`{"id":"msg_1","type":"message","role":"assistant","model":"claude-sonnet-4-6","content":[{"type":"tool_use","id":"t1","name":"fn","input":{}}],"stop_reason":"tool_use","stop_sequence":null,"usage":{"input_tokens":5,"output_tokens":2}}`), oif.Limits{})
@@ -216,7 +219,7 @@ func TestToolProjectionWithholdsActionableToolFramesUntilTerminalCompletion(t *t
 		t.Fatal(err)
 	}
 
-	if frames, err := proj.Observe(makeEvent(t, wire.Anthropic, "message_start", `{"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","model":"claude-sonnet-4-6","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":12,"output_tokens":0}}}`, 0)); err != nil || len(frames) != 0 {
+	if frames, err := proj.Observe(makeEvent(t, wire.Anthropic, "message_start", `{"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","model":"claude-sonnet-4-6","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":12,"output_tokens":0,"cache_read_input_tokens":3}}}`, 0)); err != nil || len(frames) != 0 {
 		t.Fatalf("message_start = (%d frames, %v)", len(frames), err)
 	}
 	textFrames, err := proj.Observe(makeEvent(t, wire.Anthropic, "content_block_start", `{"type":"content_block_start","index":0,"content_block":{"type":"text","text":"Checking"}}`, 1))
@@ -238,7 +241,7 @@ func TestToolProjectionWithholdsActionableToolFramesUntilTerminalCompletion(t *t
 	if err != nil || len(heldStopFrames) != 0 {
 		t.Fatalf("tool_use stop must remain withheld until Complete: (%d, %v)", len(heldStopFrames), err)
 	}
-	if _, err := proj.Observe(makeEvent(t, wire.Anthropic, "message_delta", `{"type":"message_delta","delta":{"stop_reason":"tool_use","stop_sequence":null},"usage":{"output_tokens":20}}`, 6)); err != nil {
+	if _, err := proj.Observe(makeEvent(t, wire.Anthropic, "message_delta", `{"type":"message_delta","delta":{"stop_reason":"tool_use","stop_sequence":null},"usage":{"input_tokens":null,"cache_read_input_tokens":null,"cache_creation_input_tokens":null,"output_tokens":20}}`, 6)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := proj.Observe(makeEvent(t, wire.Anthropic, "message_stop", `{"type":"message_stop"}`, 7)); err != nil {
@@ -247,13 +250,28 @@ func TestToolProjectionWithholdsActionableToolFramesUntilTerminalCompletion(t *t
 
 	state, delivery, err := proj.Complete(&wire.Completion{
 		FinishReason: "tool_calls",
-		Usage:        &wire.Usage{InputTokens: 12, OutputTokens: 20, TotalTokens: 32},
+		Usage:        &wire.Usage{InputTokens: 15, OutputTokens: 20, TotalTokens: 35, CachedInputTokens: new(int64(3))},
 	}, "cont_handle_1")
 	if err != nil {
 		t.Fatalf("Complete failed: %v", err)
 	}
 	if state.Version != ContinuationV1 || !delivery.Stream || len(delivery.Frames) < 4 {
 		t.Fatalf("Complete delivery = %+v", delivery)
+	}
+	var terminal struct {
+		OLP struct {
+			Usage struct {
+				Input  int `json:"input_tokens"`
+				Cache  int `json:"cache_read_input_tokens"`
+				Output int `json:"output_tokens"`
+			} `json:"native_usage"`
+		}
+	}
+	if err := json.Unmarshal(delivery.Frames[len(delivery.Frames)-1], &terminal); err != nil {
+		t.Fatal(err)
+	}
+	if usage := terminal.OLP.Usage; usage.Input != 12 || usage.Cache != 3 || usage.Output != 20 {
+		t.Fatalf("native usage lost start counts after null deltas: %+v", usage)
 	}
 	actionableCount := 0
 	for _, f := range delivery.Frames {

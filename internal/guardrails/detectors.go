@@ -92,6 +92,9 @@ func compileEntities(available map[string]entityTemplate) func(json.RawMessage) 
 		replacement := cmp.Or(config.Replacement, "[REDACTED]")
 		builtins := make([]entityPattern, 0, len(categories))
 		for _, name := range categories {
+			if name == "pii.custom" && len(config.Patterns) > 0 {
+				continue
+			}
 			t, ok := available[name]
 			if !ok {
 				return nil, errors.New("unknown detector category")

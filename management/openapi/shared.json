@@ -350,11 +350,11 @@
       },
       "AttributionPolicy": {
         "type": "object",
-        "description": "Required labels accumulate across key and project boundaries. Pinned defaults fill omitted labels and cannot be overridden. Conflicting pins fail closed. At most four distinct required or pinned keys.",
+        "description": "Required labels accumulate across key and project boundaries. Pinned defaults fill omitted labels and cannot be overridden. Conflicting pins fail closed. Use at most 32 distinct required or pinned keys.",
         "properties": {
           "required_attribution_keys": {
             "type": "array",
-            "maxItems": 4,
+            "maxItems": 32,
             "uniqueItems": true,
             "items": {
               "type": "string",
@@ -363,7 +363,7 @@
           },
           "attribution_defaults": {
             "type": "object",
-            "maxProperties": 4,
+            "maxProperties": 32,
             "propertyNames": {
               "type": "string",
               "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:/-]{0,63}$"

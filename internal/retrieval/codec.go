@@ -64,7 +64,12 @@ func ValidateFields(backend string, fields Fields) error {
 	if len(fields.Metadata) > 64 || len(fields.Search) > 32 {
 		return errors.New("too many field mappings")
 	}
-	for _, name := range append([]string{fields.Text, fields.ID, fields.Title, fields.URL}, fields.Search...) {
+	for _, name := range fields.Search {
+		if !fieldName.MatchString(name) {
+			return errors.New("invalid search field mapping")
+		}
+	}
+	for _, name := range []string{fields.Text, fields.ID, fields.Title, fields.URL} {
 		if name != "" && !fieldName.MatchString(name) {
 			return errors.New("invalid backend field mapping")
 		}
@@ -85,7 +90,8 @@ func ValidateFields(backend string, fields Fields) error {
 
 // Encode refuses every control that the chosen backend cannot represent.
 func Encode(backend, resource string, fields Fields, raw []byte) ([]byte, error) {
-	if doc, err := oif.ParseJSON(raw, oif.Limits{MaxBytes: 1 << 20}); err != nil || doc.Root().Kind() != oif.Object {
+	doc, err := oif.ParseJSON(raw, oif.Limits{MaxBytes: 1 << 20})
+	if err != nil || doc.Root().Kind() != oif.Object {
 		return nil, errors.New("one unambiguous JSON query object required")
 	}
 	if !ids.ValidRetrievalResource(backend, resource) {
@@ -111,13 +117,9 @@ func Encode(backend, resource string, fields Fields, raw []byte) ([]byte, error)
 		return nil, errors.New("max_num_results must be between 1 and 100")
 	}
 	thresholds := q.VectorDistanceThreshold != nil || q.VectorSimilarityThreshold != nil
-	if thresholds {
-		var native map[string]json.RawMessage
-		_ = json.Unmarshal(raw, &native)
-		for _, field := range []string{"vector_distance_threshold", "vector_similarity_threshold"} {
-			if value := bytes.TrimSpace(native[field]); len(value) > 0 && (value[0] == '"' || bytes.Equal(value, []byte("null"))) {
-				return nil, errors.New("vector thresholds must be JSON numbers")
-			}
+	for _, field := range []string{"vector_distance_threshold", "vector_similarity_threshold"} {
+		if value, ok := doc.Root().Lookup(field); ok && value.Kind() != oif.Number {
+			return nil, errors.New("vector thresholds must be JSON numbers")
 		}
 	}
 	if thresholds && (backend != ids.RetrievalVertex || q.VectorDistanceThreshold != nil && q.VectorSimilarityThreshold != nil) {

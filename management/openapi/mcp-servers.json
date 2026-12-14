@@ -7,7 +7,7 @@
           "mcp-servers"
         ],
         "summary": "list mcp servers",
-        "description": "Project-scoped upstream MCP registration. Writes certify bounded initialize/tools-list protocols without invoking tools or holding database locks. Catalogs and credentials never change during reads; update explicitly approves a new immutable revision.",
+        "description": "Project-scoped upstream MCP registration. New registrations start with an empty catalog. Updates keep the saved catalog. Preview and approve the live catalog separately to adopt tools.",
         "security": [
           {
             "sessionCookie": [
@@ -73,7 +73,7 @@
           "mcp-servers"
         ],
         "summary": "create mcp server",
-        "description": "Project-scoped upstream MCP registration. Writes certify bounded initialize/tools-list protocols without invoking tools or holding database locks. Catalogs and credentials never change during reads; update explicitly approves a new immutable revision.",
+        "description": "Project-scoped upstream MCP registration. New registrations start with an empty catalog. Updates keep the saved catalog. Preview and approve the live catalog separately to adopt tools.",
         "security": [
           {
             "sessionCookie": [
@@ -149,7 +149,7 @@
           "mcp-servers"
         ],
         "summary": "get mcp server",
-        "description": "Project-scoped upstream MCP registration. Writes certify bounded initialize/tools-list protocols without invoking tools or holding database locks. Catalogs and credentials never change during reads; update explicitly approves a new immutable revision.",
+        "description": "Project-scoped upstream MCP registration. New registrations start with an empty catalog. Updates keep the saved catalog. Preview and approve the live catalog separately to adopt tools.",
         "security": [
           {
             "sessionCookie": [
@@ -212,7 +212,7 @@
           "mcp-servers"
         ],
         "summary": "update mcp server",
-        "description": "Project-scoped upstream MCP registration. Writes certify bounded initialize/tools-list protocols without invoking tools or holding database locks. Catalogs and credentials never change during reads; update explicitly approves a new immutable revision.",
+        "description": "Project-scoped upstream MCP registration. New registrations start with an empty catalog. Updates keep the saved catalog. Preview and approve the live catalog separately to adopt tools.",
         "security": [
           {
             "sessionCookie": [
@@ -292,7 +292,7 @@
           "mcp-servers"
         ],
         "summary": "delete mcp server",
-        "description": "Project-scoped upstream MCP registration. Writes certify bounded initialize/tools-list protocols without invoking tools or holding database locks. Catalogs and credentials never change during reads; update explicitly approves a new immutable revision.",
+        "description": "Project-scoped upstream MCP registration. New registrations start with an empty catalog. Updates keep the saved catalog. Preview and approve the live catalog separately to adopt tools.",
         "security": [
           {
             "sessionCookie": [
@@ -352,7 +352,7 @@
           "mcp-servers"
         ],
         "summary": "get mcp server revision",
-        "description": "Project-scoped upstream MCP registration. Writes certify bounded initialize/tools-list protocols without invoking tools or holding database locks. Catalogs and credentials never change during reads; update explicitly approves a new immutable revision.",
+        "description": "Project-scoped upstream MCP registration. New registrations start with an empty catalog. Updates keep the saved catalog. Preview and approve the live catalog separately to adopt tools.",
         "security": [
           {
             "sessionCookie": [

@@ -207,7 +207,7 @@ func (t *Transport) do(ctx context.Context, target Target, sensitive *egress.Sen
 	}
 	firstByte := t.now().Sub(started)
 	reading := poller{transport: t, ctx: ctx, client: client, target: signed}
-	payload, source, failure := t.decode(ctx, resp, call.Response, options.Strict, reading)
+	payload, source, failure := t.decode(ctx, resp, call, options.Strict, reading)
 	if _, events := payload.(Events); !events {
 		drainAndClose(resp)
 	}

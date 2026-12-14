@@ -288,7 +288,15 @@ func ValidSelector(selector string) bool { return selectorProblem(selector) == "
 // SelectorMatches reports whether selector names the provider with id and
 // vendor.
 func SelectorMatches(selector, id, vendor string) bool {
-	return selector == "provider:"+id || selector == "vendor:"+vendor
+	value, provider := strings.CutPrefix(selector, "provider:")
+	if !provider {
+		return selector == "vendor:"+vendor
+	}
+	if len(value) == len(id) {
+		return strings.EqualFold(value, id)
+	}
+	parsed, err := uuid.Parse(value)
+	return err == nil && parsed.String() == id
 }
 
 func selectorMatches(selector string, p Provider) bool {

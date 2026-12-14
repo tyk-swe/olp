@@ -80,6 +80,7 @@ func TestSCIMSortOrdersResourcesInPostgreSQL(t *testing.T) {
 	for attribute, want := range map[string][]string{
 		"emails.value": {"ada", "grace", "linus"},
 		"displayName":  {"ada", "linus", "grace"},
+		"externalId":   {"linus", "ada", "grace"},
 	} {
 		compiled := scim.SQLFilter{Schema: scim.UserSchema, Args: []any{[]byte(scimDirectory)}}
 		order, err := compiled.Sort(attribute, "item.value")
@@ -88,7 +89,7 @@ func TestSCIMSortOrdersResourcesInPostgreSQL(t *testing.T) {
 			continue
 		}
 		var raw []byte
-		if err = pool.QueryRow(t.Context(), "SELECT jsonb_agg(item.value->>'id' ORDER BY "+order+" ASC NULLS LAST) FROM jsonb_array_elements($1::jsonb) item(value)", compiled.Args...).Scan(&raw); err != nil {
+		if err = pool.QueryRow(t.Context(), `SELECT jsonb_agg(item.value->>'id' ORDER BY `+order+` COLLATE "C" ASC NULLS LAST, item.value->>'id' DESC) FROM jsonb_array_elements($1::jsonb) item(value)`, compiled.Args...).Scan(&raw); err != nil {
 			t.Errorf("%s: %v", attribute, err)
 			continue
 		}

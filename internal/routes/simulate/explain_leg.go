@@ -97,7 +97,7 @@ func (p legPlan) prepare(keyReason string) (routing.PrepareCandidate, map[string
 	if p.unary != nil {
 		prepare, inspections = inspectionUnaryAccept(p.route, p.named.Slug, *p.unary, p.semantic, p.input.ClientContract, p.demand)
 	} else {
-		inspected, found, effectiveRequests := inspectionAccept(p.route, p.inspectionRequest, p.semantic, p.counted, p.workflow)
+		inspected, found, effectiveRequests := p.inspectionAccept()
 		prepare, inspections = workflowInspectionAccept(p.workflow, inspected, effectiveRequests, p.simulation, p.workflowCapability), found
 	}
 	if !registry.PolicyFor(p.input.Operation).BoundedWork {

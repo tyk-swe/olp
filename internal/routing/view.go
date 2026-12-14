@@ -177,7 +177,7 @@ func (v *View) Historical(provider Provider, route Route) (*View, error) {
 		KeyPolicies:        v.snapshot.KeyPolicies,
 		Guardrails:         v.snapshot.Guardrails,
 	}
-	if err := snapshot.Compile(); err != nil {
+	if err := snapshot.compile(true); err != nil {
 		return nil, err
 	}
 	return &View{snapshot: snapshot}, nil

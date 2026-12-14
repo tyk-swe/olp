@@ -268,6 +268,7 @@ func TestRouteWalkKeepsDelegatedFallbacksBehindNestedServingFallbacks(t *testing
 	serving := Route{Slug: "serving", Behavior: Behavior{Fallbacks: []Fallback{
 		{Route: "ignored", On: []string{FallbackBudget}},
 		{Route: "nested", On: []string{FallbackRateLimit}},
+		{Route: "budget-only", On: []string{FallbackBudget}},
 		{Route: "serving-backup", On: []string{FallbackRateLimit}},
 	}}}
 	nested := Route{Slug: "nested", Behavior: Behavior{Fallbacks: []Fallback{{Route: "nested-backup", On: []string{FallbackExhausted}}}}}

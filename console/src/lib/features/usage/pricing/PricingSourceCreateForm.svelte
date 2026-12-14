@@ -29,7 +29,7 @@
 </script>
 
 <form class="card stack-card" onsubmit={onSubmit}>
-  <div class="form-grid">
+  <fieldset class="form-grid" disabled={busy}>
     <InputField label="Source name" required bind:value={name} />
     <SelectField label="Format" options={formatLabels} bind:value={format} />
     <InputField
@@ -45,7 +45,7 @@
       full
       bind:value={url}
     />
-  </div>
+  </fieldset>
   <Button type="submit" variant="primary" disabled={!ready} {busy}>
     {busy ? 'Creating…' : 'Create pricing source'}
   </Button>

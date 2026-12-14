@@ -351,6 +351,20 @@ func TestPatchNestedAndFilteredEdgeCases(t *testing.T) {
 		}
 	})
 
+	t.Run("replace subattribute on extension array preserves both project IDs", func(t *testing.T) {
+		group := decode(t, `{"schemas":["`+GroupSchema+`","`+GroupExtension+`"],"displayName":"Eng",
+			"`+GroupExtension+`":{"projects":[{"value":"p1","role":"manager"},{"value":"p2","role":"manager"}]}}`)
+		body := decode(t, patch(`{"op":"replace","path":"`+GroupExtension+`:projects.role","value":"viewer"}`))
+		patched, err := Patch(group, body, true, unfiltered)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := `{"projects":[{"role":"viewer","value":"p1"},{"role":"viewer","value":"p2"}]}`
+		if got := encodeJSON(t, patched[GroupExtension]); got != want {
+			t.Fatalf("group extension = %s, want %s", got, want)
+		}
+	})
+
 	t.Run("group patch rejects cross-schema filter", func(t *testing.T) {
 		groupDoc := decode(t, `{"schemas":["`+GroupSchema+`"],"displayName":"Eng","members":[{"value":"u1"}]}`)
 		body := decode(t, patch(`{"op":"remove","path":"members[`+UserSchema+`:value eq \"u1\"]"}`))

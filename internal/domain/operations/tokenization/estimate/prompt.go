@@ -42,7 +42,7 @@ type tally struct {
 }
 
 type counted struct {
-	family  Family
+	counter Counter
 	count   Count
 	context int64
 	detail  *Breakdown
@@ -88,12 +88,11 @@ func (p *Prompt) Input(c Counter) Count {
 }
 
 func (p *Prompt) input(c Counter) (Count, int64, *Breakdown) {
-	family := c.Family()
 	t := p.tally
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	for _, entry := range t.counted {
-		if entry.family == family {
+		if entry.counter == c {
 			count, context := p.retainedCount(entry.count, entry.context)
 			return count, context, entry.detail
 		}
@@ -132,9 +131,9 @@ func (p *Prompt) input(c Counter) (Count, int64, *Breakdown) {
 		count, detail = c.countWithBudget(&p.in, false, nil)
 		context = count.Tokens
 	}
-	t.counted = append(t.counted, counted{family, count, context, detail})
+	t.counted = append(t.counted, counted{c, count, context, detail})
 	if t.observe != nil {
-		t.observe(family)
+		t.observe(c.Family())
 	}
 	total, withRetained := p.retainedCount(count, context)
 	return total, withRetained, detail

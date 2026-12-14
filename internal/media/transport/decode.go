@@ -48,8 +48,8 @@ func stageFailure(err error) *Failure {
 	return &Failure{Class: upstream.Connect, Dispatched: true, Detail: "The media staging area is unavailable."}
 }
 
-func (t *Transport) decode(ctx context.Context, resp *http.Response, response media.Response, strict bool, poll poller) (Payload, oif.Document, *Failure) {
-	switch reply := response.(type) {
+func (t *Transport) decode(ctx context.Context, resp *http.Response, call *media.UpstreamCall, strict bool, poll poller) (Payload, oif.Document, *Failure) {
+	switch reply := call.Response.(type) {
 	case media.EventReply:
 		if !hasType(resp, "text/event-stream") {
 			return nil, oif.Document{}, protocol("streamed media response is not text/event-stream")
@@ -77,6 +77,9 @@ func (t *Transport) decode(ctx context.Context, resp *http.Response, response me
 		if err != nil {
 			return nil, oif.Document{}, protocol(err.Message)
 		}
+		if call.Method == http.MethodGet && video.NativeModel != "" && video.NativeModel != poll.target.Model {
+			return nil, oif.Document{}, protocol("the provider returned an unexpected video model")
+		}
 		return Video{video}, source, nil
 	case media.VideoDeletedReply:
 		if reply.NoContent && resp.StatusCode == http.StatusNoContent {
@@ -89,6 +92,9 @@ func (t *Transport) decode(ctx context.Context, resp *http.Response, response me
 		deleted, err := media.DecodeVideoDeleteResponse(body)
 		if err != nil {
 			return nil, oif.Document{}, protocol(err.Message)
+		}
+		if reply.ID != "" && deleted.ID != reply.ID {
+			return nil, oif.Document{}, protocol("the provider returned an unexpected video deletion identity")
 		}
 		return Deleted{deleted}, source, nil
 	}

@@ -67,7 +67,7 @@ func validInitialStreamEvent(event protocol.Event, continuation bool) bool {
 	case *protocol.Task:
 		return value != nil && value.ID != "" && value.ContextID != ""
 	case *protocol.Message:
-		return value != nil && value.ID != "" && (value.TaskID == "") == (value.ContextID == "")
+		return value != nil && value.ID != "" && (value.TaskID == "" || value.ContextID != "")
 	case *protocol.TaskStatusUpdateEvent:
 		return continuation && value != nil && value.TaskID != "" && value.ContextID != ""
 	case *protocol.TaskArtifactUpdateEvent:

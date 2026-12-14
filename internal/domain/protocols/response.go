@@ -114,13 +114,13 @@ func decodeWireCompletion(encodedWire, target wire.Format, doc oif.Document, bod
 	case wire.Embeddings:
 		return decodeEmbeddings(body, route, encoding, request)
 	case wire.GeminiEmbeddings:
-		return decodeGeminiEmbedding(body, route, encoding)
+		return decodeGeminiEmbedding(body, route, encoding, request)
 	case wire.GeminiEmbeddingsBatch:
 		return decodeGeminiEmbeddingBatch(body, route, encoding, request)
 	case wire.VertexEmbeddings:
 		return decodeVertexEmbeddings(body, route, encoding, request)
 	case wire.BedrockEmbeddings:
-		return decodeBedrockEmbedding(body, route, encoding)
+		return decodeBedrockEmbedding(body, route, encoding, request)
 	case wire.Rerank:
 		return decodeRerank(body, route, request)
 	case wire.BedrockRerank:

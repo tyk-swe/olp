@@ -32,7 +32,6 @@ type mediaRun struct {
 	surface  surface
 	w        http.ResponseWriter
 	x        *kernel.Run
-	request  *media.Request
 	target   routing.Attempt
 	provider *routing.Provider
 	slot     routing.Slot
@@ -65,7 +64,7 @@ func mediaAttemptContext(ctx context.Context, streaming bool, target time.Durati
 
 func (s surface) mediaAttempt(ctx context.Context, w http.ResponseWriter, x *kernel.Run, request *media.Request, a routing.Attempt, provider *routing.Provider, slot routing.Slot, fact events.AttemptFact) (events.AttemptFact, *transport.Result, *kernel.AttemptFailure) {
 	traced, trace := x.Identity.StartAttemptTrace(ctx, string(provider.Kind), a.ProviderRevisionID, a.UpstreamModel)
-	run := mediaRun{surface: s, w: w, x: x, request: request, target: a, provider: provider, slot: slot, trace: trace}
+	run := mediaRun{surface: s, w: w, x: x, target: a, provider: provider, slot: slot, trace: trace}
 	encoded, err := encodeMedia(x, request, x.Snapshot(), *provider, a.TargetID, a.UpstreamModel)
 	if err != nil {
 		return run.fail(fact, mediaEnded(kernel.ClassProtocol, nil))
@@ -160,7 +159,7 @@ func (run mediaRun) relay(ctx context.Context, sent mediaSent, idle mediaIdleTim
 	if !ok {
 		return relayed, nil
 	}
-	streamed, committed, failure := run.surface.streamMediaEvents(ctx, run.w, run.x, run.request, stream.Body, sent.encoded, idle)
+	streamed, committed, failure := run.surface.streamMediaEvents(ctx, run.w, run.x, sent.encoded.effective, stream.Body, sent.encoded, idle)
 	relayed.Usage, relayed.Committed = streamed, committed
 	if failure == nil {
 		if relayed.Interaction != nil {

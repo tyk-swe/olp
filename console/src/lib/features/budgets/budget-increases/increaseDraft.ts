@@ -1,4 +1,6 @@
 import { INCOMPLETE_DATE_TIME } from '#lib/editing/dateInput.js';
+import { validAttributionKey, validAttributionValue } from '#lib/features/access/attribution/policy.js';
+import { validRouteSlug } from '#lib/routeIdentity.js';
 import { normalizeDecimal, isSha256Hex, validated, type Validation } from '#lib/editing/validation.js';
 import type { components } from '#lib/management/schema.js';
 import { limitForm, limitsError } from '../limitForm';
@@ -23,7 +25,7 @@ export type IncreaseDraft = {
   expires: string;
 };
 
-export type IncreaseField = Exclude<keyof IncreaseDraft, 'label' | 'value'>;
+export type IncreaseField = keyof IncreaseDraft;
 
 export const increaseServerFields: Readonly<Record<string, IncreaseField>> = {
   'target.kind': 'kind',
@@ -77,9 +79,14 @@ export function validateIncrease(
   const reason = draft.reason.trim();
   const digest = draft.digest.trim().toLowerCase();
   const needsDigest = draft.kind === 'key_end_user' || draft.kind === 'project_end_user';
+  const attribution = draft.kind === 'attribution';
   const expires = draft.expires ? new Date(draft.expires) : null;
   return validated(
     {
+      resourceId: draft.kind !== 'installation' && !draft.resourceId.trim() ? 'Choose a budget target.' : undefined,
+      route: draft.kind === 'key_route' && !validRouteSlug(draft.route) ? 'Enter a valid route slug.' : undefined,
+      label: attribution && !validAttributionKey(draft.label.trim()) ? 'Enter a valid attribution label.' : undefined,
+      value: attribution && !validAttributionValue(draft.value.trim()) ? 'Enter a valid attribution value.' : undefined,
       digest: needsDigest && !isSha256Hex(digest) ? 'Enter a 64-character hex end-user digest.' : undefined,
       amount: amountError(amount),
       reason: reason ? undefined : 'Supply a reason.',

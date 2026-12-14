@@ -3,6 +3,7 @@
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import Button from '#lib/components/Button.svelte';
   import { useAction } from '#lib/editing/action.svelte.js';
+  import { projectKeys } from '#lib/domain/projects/api.js';
   import { formProblem, type Validation } from '#lib/editing/validation.js';
   import { untrack, type Component, type Snippet } from 'svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
@@ -51,8 +52,10 @@
     loaded = JSON.stringify(toInput(form));
   }
   $effect(() => {
-    if (policy.data && (!etag || (policy.data.etag !== etag && JSON.stringify(toInput(form)) === loaded)))
-      load(policy.data);
+    const latest = policy.data;
+    if (!latest || latest.etag === etag) return;
+    if (!etag || JSON.stringify(toInput(form)) === loaded) load(latest);
+    else if (JSON.stringify(toInput(toForm(latest))) === loaded) etag = latest.etag;
   });
 
   async function reload() {
@@ -77,6 +80,7 @@
       async (saved) => {
         client.setQueryData(queryKey, saved);
         load(saved);
+        await client.invalidateQueries({ queryKey: projectKeys.root });
         notify(savedMessage);
       }
     );

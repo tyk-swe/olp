@@ -1,4 +1,4 @@
-import { validated, type Validation } from '#lib/editing/validation.js';
+import { normalizeDecimal, validated, type Validation } from '#lib/editing/validation.js';
 import { amountError } from './increaseDraft';
 import type { IncreaseRequestInput } from './api';
 
@@ -21,7 +21,7 @@ export function validateIncreaseRequest(
   const body = {
     project_id: draft.project_id.trim(),
     window: draft.window,
-    amount: draft.amount.trim(),
+    amount: normalizeDecimal(draft.amount),
     reason: draft.reason.trim()
   };
   return validated(

@@ -138,12 +138,12 @@ func (s *API) quotePricing(r *http.Request, _ authz.Principal) (httpkit.Reply, e
 		return httpkit.Reply{}, problem.Invalid("operation", "Use an operation name.")
 	}
 	var quantities usage.AttemptUsage
-	if len(input.Usage) == 0 || json.Unmarshal(input.Usage, &quantities) != nil {
+	if string(input.Usage) == "null" || json.Unmarshal(input.Usage, &quantities) != nil {
 		return httpkit.Reply{}, problem.Invalid("usage", "Use an attempt usage object.")
 	}
 	quantities.Evidence = usage.EvidenceObservedComplete
-	if _, err := usage.ValidateUsage(&quantities, 0); err != nil {
-		return httpkit.Reply{}, problem.Invalid("usage", errors.Unwrap(err).Error())
+	if _, err := usage.ValidateUsage(&quantities, 1); err != nil {
+		return httpkit.Reply{}, problem.Invalid("usage", err.Error())
 	}
 	startedAt := time.Now().UTC()
 	if input.StartedAt != nil {

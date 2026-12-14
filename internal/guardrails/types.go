@@ -9,6 +9,7 @@ import (
 
 	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"github.com/tyk-swe/olp/internal/domain/oif"
+	"github.com/tyk-swe/olp/internal/domain/ptr"
 )
 
 const (
@@ -238,7 +239,7 @@ type AppliedResult struct {
 }
 
 func Applied(result Result, err error) AppliedResult {
-	return AppliedResult{Segments: result.Segments, Decisions: result.Decisions, Blocked: errors.Is(err, ErrBlocked)}
+	return AppliedResult{Segments: ptr.NonNil(result.Segments), Decisions: ptr.NonNil(result.Decisions), Blocked: errors.Is(err, ErrBlocked)}
 }
 
 type Failure string

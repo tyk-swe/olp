@@ -137,13 +137,11 @@ func compileProvidersFast(providers map[string]Provider) map[string]Provider {
 		return nil
 	}
 	for id, provider := range providers {
-		if len(provider.Capabilities) > 0 {
-			caps := make(map[capabilityKey]struct{}, len(provider.Capabilities))
-			for _, c := range provider.Capabilities {
-				caps[capabilityKey{model: c.Model, operation: c.Operation, surface: c.Surface, mode: c.Mode}] = struct{}{}
-			}
-			provider.capabilitySet = caps
+		caps := make(map[capabilityKey]struct{}, len(provider.Capabilities))
+		for _, c := range provider.Capabilities {
+			caps[capabilityKey{model: c.Model, operation: c.Operation, surface: c.Surface, mode: c.Mode}] = struct{}{}
 		}
+		provider.capabilitySet = caps
 		if len(provider.Slots) > 0 {
 			slots := make([]Slot, len(provider.Slots))
 			copy(slots, provider.Slots)

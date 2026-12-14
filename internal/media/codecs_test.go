@@ -403,6 +403,9 @@ func TestRunwayVideoCodec(t *testing.T) {
 	if failure != nil || step.(Fetch).URL != "https://cdn.runway.ml/out.mp4" {
 		t.Fatalf("unexpected runway content step: %#v (%v)", step, failure)
 	}
+	if _, err := contentCall.Response.(VideoContentReply).Poll.Next([]byte(`{"id":"other","status":"SUCCEEDED","output":["https://cdn.runway.ml/out.mp4"]}`)); err == nil || err.Code != "provider_protocol_error" {
+		t.Fatalf("content for a different video returned %v", err)
+	}
 	if _, err := contentCall.Response.(VideoContentReply).Poll.Next([]byte(`{"status":"RUNNING"}`)); err == nil || err.Status != http.StatusConflict {
 		t.Fatalf("expected 409 video_not_ready, got %v", err)
 	}

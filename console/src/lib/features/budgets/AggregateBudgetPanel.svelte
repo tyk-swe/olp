@@ -6,6 +6,7 @@
   import SelectField from '#lib/components/SelectField.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import { useAction } from '#lib/editing/action.svelte.js';
+  import { projectKeys } from '#lib/domain/projects/api.js';
   import { focusFormError } from '#lib/editing/focusError.js';
   import { hasChanges } from '#lib/editing/unsavedChanges.js';
   import { notify } from '#lib/components/toasts.svelte.js';
@@ -43,8 +44,10 @@
     saved = aggregateBudgetPolicy(draft);
   }
   $effect(() => {
-    if (query.data && (!etag || (query.data.etag !== etag && !hasChanges(saved, aggregateBudgetPolicy(draft)))))
-      load(query.data);
+    const latest = query.data;
+    if (!latest || latest.etag === etag) return;
+    if (!etag || !hasChanges(saved, aggregateBudgetPolicy(draft))) load(latest);
+    else if (!hasChanges(saved, aggregateBudgetPolicy(aggregateBudgetDraft(latest.policy)))) etag = latest.etag;
   });
   async function reload() {
     const result = await query.refetch();
@@ -63,6 +66,7 @@
       async (value) => {
         client.setQueryData(budgetKey, value);
         load(value);
+        if (projectId || organizationId) await client.invalidateQueries({ queryKey: projectKeys.root });
         notify(`${title} saved.`);
       },
       { serverFields: aggregateBudgetServerFields }

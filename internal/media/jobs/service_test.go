@@ -696,6 +696,8 @@ func TestServiceRefreshVideoModelBinding(t *testing.T) {
 		{"strict logical model", "video-tier", "video-tier", true, Running, "provider_protocol_error"},
 		{"strict unbound model", "sora-2", "sora-2", true, Succeeded, ""},
 		{"transformed bound model", "video-tier", "video-native", false, Succeeded, ""},
+		{"transformed logical model", "video-tier", "video-tier", false, Running, "provider_protocol_error"},
+		{"strict different model with same prefix", "video-tier", "video-native-pro", true, Running, "provider_protocol_error"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -737,6 +739,8 @@ func TestServiceReconcileStateMachine(t *testing.T) {
 		case r.Method == http.MethodDelete && r.URL.Path == "/videos/vid_gone":
 			w.WriteHeader(http.StatusNotFound)
 			_, _ = io.WriteString(w, `{"error":{"message":"gone"}}`)
+		case r.Method == http.MethodDelete && r.URL.Path == "/videos/vid_mismatch":
+			_, _ = io.WriteString(w, `{"id":"vid_other","object":"video.deleted","deleted":true}`)
 		case r.Method == http.MethodDelete && r.URL.Path == "/videos/vid_declined":
 			_, _ = io.WriteString(w, `{"id":"vid_declined","object":"video.deleted","deleted":false}`)
 		case r.Method == http.MethodDelete && r.URL.Path == "/videos/vid_500":
@@ -799,6 +803,13 @@ func TestServiceReconcileStateMachine(t *testing.T) {
 			return claimed.Record, err
 		}
 		return env.service.ReconcileClaimed(ctx, claimed)
+	}
+
+	mismatch := env.record(Succeeded, Active, "vid_mismatch")
+	env.db.put(mismatch)
+	afterMismatch, mismatchErr := deleteManaged(mismatch)
+	if mismatchErr != nil || afterMismatch.Lifecycle != DeletePending || afterMismatch.ReconciliationError == nil || *afterMismatch.ReconciliationError != "provider_protocol_error" {
+		t.Errorf("deletion receipt for another video left lifecycle %q (%v)", afterMismatch.Lifecycle, mismatchErr)
 	}
 
 	declined := env.record(Succeeded, Active, "vid_declined")

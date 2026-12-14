@@ -210,7 +210,7 @@ func liftResult(source oif.Request, native oif.Result, id string) (Result, error
 		}
 		document := operations.Member(item, documentName)
 		original := request.documents.Elements()[index]
-		if request.returnDocuments && document.Kind() == oif.Absent {
+		if request.returnDocuments && operations.Optional(document) {
 			return out, operations.Violation("/results/document", "required_document_observation")
 		}
 		if document.Kind() != oif.Absent && document.Kind() != oif.Null {

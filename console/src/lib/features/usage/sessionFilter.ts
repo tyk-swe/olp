@@ -7,5 +7,6 @@ export function sessionFilterProblem(
     return 'The session filter conflicts with the attribution key.';
   if (session_id && attribution_value && attribution_value !== session_id)
     return 'The session filter conflicts with the attribution value.';
+  if (attribution_value && !attribution_key && !session_id) return 'An attribution value needs its attribution key.';
   return null;
 }

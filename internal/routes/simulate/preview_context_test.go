@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/tyk-swe/olp/internal/access"
+	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/connectors/config"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/routing"
@@ -75,6 +76,23 @@ func TestPreviewKeepsRequestOutputBoundWithFixedInput(t *testing.T) {
 			decision.Eligible || decision.Reason == nil || *decision.Reason != "context_length_exceeded" {
 			t.Errorf("max_completion_tokens=%s should exceed the context limit by 16 tokens: %+v", limit, decision)
 		}
+	}
+}
+
+func TestTransformedPreviewChecksProviderDefaultAgainstContext(t *testing.T) {
+	t.Parallel()
+	snapshot, route := contextPreviewFixture()
+	provider := snapshot.Providers[route.Targets[0].ProviderID]
+	provider.Slots = []routing.Slot{{ID: uuid.NewString(), Enabled: true, Weight: 1, CredentialID: new(uuid.NewString())}}
+	provider.OperationDefaults = map[string]connectors.DefaultSet{
+		"generation": {Dialect: "openai-chat", Values: map[string]json.RawMessage{"max_completion_tokens": json.RawMessage("64")}},
+	}
+	snapshot.Providers[provider.ID] = provider
+	request := json.RawMessage(`{"model":"review","messages":[{"role":"user","content":"Hello"}]}`)
+	decision := decisionWithContextLimit(t, explainContextFixture(t, snapshot, route, wire.Chat, request, new(int64(2000))))
+	if decision.Eligible || decision.Reason == nil || *decision.Reason != "context_length_exceeded" ||
+		decision.RequestedOutputTokens == nil || *decision.RequestedOutputTokens != 64 {
+		t.Fatalf("provider default should exceed the context limit by 16 tokens, got %+v", decision.Decision)
 	}
 }
 

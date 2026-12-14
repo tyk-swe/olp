@@ -67,7 +67,7 @@ func (s *turnStream) event(source wire.Format, root oif.Value, event string) {
 		case "response.output_item.done":
 			index, _ := wire.Position(wire.Field(root, "output_index"))
 			s.responseItem(index, wire.Field(root, "item"))
-		case "response.completed", "response.incomplete":
+		case "response.completed", "response.incomplete", "response.cancelled":
 			for index, item := range wire.Field(response, "output").Elements() {
 				s.responseItem(index, item)
 			}

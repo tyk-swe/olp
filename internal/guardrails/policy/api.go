@@ -168,7 +168,7 @@ func (a *API) apply(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
 	if !in.Phase.Valid() {
 		return httpkit.Reply{}, problem.Invalid("phase", "Choose a supported evaluation phase.")
 	}
-	if err := guardrails.ValidateSegments(in.Segments); err != nil {
+	if in.Segments == nil || guardrails.ValidateSegments(in.Segments) != nil {
 		return httpkit.Reply{}, problem.Invalid("segments", "Supply bounded UTF-8 segments with unique identifiers.")
 	}
 	if uuid.Validate(in.PolicyRevisionID) != nil {

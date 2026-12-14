@@ -181,6 +181,12 @@ func TestParseMultipartReportsWhenItChangedWhatTheCallerSent(t *testing.T) {
 
 func TestParseMultipartRefusesAndCleansUpRequestsOutsideItsLimits(t *testing.T) {
 	staged := file("file", "clip.wav", "staged before the refusal")
+	interrupt := func(err error) func(*http.Request) {
+		return func(r *http.Request) {
+			body, _ := io.ReadAll(r.Body)
+			r.Body = io.NopCloser(io.MultiReader(bytes.NewReader(body[:len(body)-8]), iotest.ErrReader(err)))
+		}
+	}
 	fields := func(count int) []member {
 		members := make([]member, count)
 		for i := range members {
@@ -234,11 +240,24 @@ func TestParseMultipartRefusesAndCleansUpRequestsOutsideItsLimits(t *testing.T) 
 		},
 		"a truncated body": {
 			members: []member{staged, text("prompt", "cut short")},
+			mutate:  interrupt(io.EOF),
+			kind:    Invalid,
+		},
+		"a truncated file": {
+			members: []member{staged, file("extra", "second.wav", "cut short")},
+			mutate:  interrupt(io.EOF),
+			kind:    Invalid,
+		},
+		"a read deadline during a file": {
+			members: []member{staged, file("extra", "second.wav", "cut short")},
+			mutate:  interrupt(os.ErrDeadlineExceeded),
+			kind:    Timeout,
+		},
+		"a read deadline before the first field": {
 			mutate: func(r *http.Request) {
-				body, _ := io.ReadAll(r.Body)
-				r.Body = io.NopCloser(bytes.NewReader(body[:len(body)-8]))
+				r.Body = io.NopCloser(iotest.ErrReader(os.ErrDeadlineExceeded))
 			},
-			kind: Invalid,
+			kind: Timeout,
 		},
 		"EOF before any multipart data": {
 			mutate: func(r *http.Request) {

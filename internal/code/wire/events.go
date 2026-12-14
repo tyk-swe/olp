@@ -10,11 +10,14 @@ type Events struct {
 	data           []byte
 	overflow       bool
 	carriageReturn bool
+	firstLine      bool
 	limit          int
 	Emit           func([]byte)
 }
 
-func NewEvents(limit int, emit func([]byte)) *Events { return &Events{limit: limit, Emit: emit} }
+func NewEvents(limit int, emit func([]byte)) *Events {
+	return &Events{limit: limit, Emit: emit, firstLine: true}
+}
 
 func (s *Events) Write(data []byte) {
 	for _, b := range data {
@@ -31,7 +34,11 @@ func (s *Events) Write(data []byte) {
 			}
 			continue
 		}
-		line := bytes.TrimSuffix(s.line, []byte{'\r'})
+		line := s.line
+		if s.firstLine {
+			line = bytes.TrimPrefix(line, []byte("\ufeff"))
+			s.firstLine = false
+		}
 		if len(line) == 0 {
 			if !s.overflow && len(s.data) > 0 {
 				s.Emit(bytes.TrimSuffix(s.data, []byte{'\n'}))

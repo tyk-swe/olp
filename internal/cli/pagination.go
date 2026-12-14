@@ -51,31 +51,38 @@ type pageWalk struct {
 }
 
 func collectPages(ctx context.Context, client *management.Client, op management.Operation, input management.Arguments) (management.Response, *commandError) {
+	first, callErr := client.CallClassified(ctx, op, input)
+	if callErr != nil {
+		return management.Response{}, callFailure(callErr)
+	}
 	start, _ := input.Query["cursor"].(string)
-	items, failure := pageWalk{client: client, op: op, input: input}.collect(ctx, input, []string{start}, nil, 0)
+	items, failure := pageWalk{client: client, op: op, input: input}.collect(ctx, first.Body, []string{start}, nil, 0)
 	if failure != nil {
 		return management.Response{}, failure
 	}
-	body, err := json.Marshal(listPage{Items: items})
+	var envelope map[string]json.RawMessage
+	if err := json.Unmarshal(first.Body, &envelope); err != nil {
+		return management.Response{}, commandFailure(management.InvalidResponse, err)
+	}
+	delete(envelope, "next_cursor")
+	combined, err := json.Marshal(items)
+	if err != nil {
+		return management.Response{}, commandFailure(management.InvalidResponse, err)
+	}
+	envelope["items"] = combined
+	body, err := json.Marshal(envelope)
 	if err != nil {
 		return management.Response{}, commandFailure(management.InvalidResponse, err)
 	}
 	return management.Response{Body: body}, nil
 }
 
-func (w pageWalk) collect(ctx context.Context, args management.Arguments, seen []string, items []json.RawMessage, size int) ([]json.RawMessage, *commandError) {
-	if len(seen) > maxListPages {
-		return nil, commandFailure(management.InvalidResponse, errors.New("management pagination exceeds 100 pages"))
-	}
-	result, failure := w.client.CallClassified(ctx, w.op, args)
-	if failure != nil {
-		return nil, callFailure(failure)
-	}
-	total := size + len(result.Body)
+func (w pageWalk) collect(ctx context.Context, body json.RawMessage, seen []string, items []json.RawMessage, size int) ([]json.RawMessage, *commandError) {
+	total := size + len(body)
 	if total > maxListBytes {
 		return nil, commandFailure(management.InvalidResponse, errors.New("management pagination exceeds 16 MiB"))
 	}
-	page, err := decodeListPage(result.Body)
+	page, err := decodeListPage(body)
 	if err != nil {
 		return nil, commandFailure(management.InvalidResponse, err)
 	}
@@ -90,7 +97,14 @@ func (w pageWalk) collect(ctx context.Context, args management.Arguments, seen [
 	if slices.Contains(seen, cursor) {
 		return nil, commandFailure(management.InvalidResponse, errors.New("management pagination cursor repeated"))
 	}
-	return w.collect(ctx, w.at(cursor), slices.Concat(seen, []string{cursor}), all, total)
+	if len(seen) >= maxListPages {
+		return nil, commandFailure(management.InvalidResponse, errors.New("management pagination exceeds 100 pages"))
+	}
+	next, failure := w.client.CallClassified(ctx, w.op, w.at(cursor))
+	if failure != nil {
+		return nil, callFailure(failure)
+	}
+	return w.collect(ctx, next.Body, slices.Concat(seen, []string{cursor}), all, total)
 }
 
 func (w pageWalk) at(cursor string) management.Arguments {

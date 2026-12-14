@@ -552,3 +552,16 @@ func TestSessionAuthorityRechecksSharedQuotaOnPinnedModel(t *testing.T) {
 		t.Fatalf("session renewal = %v, want unbounded_work_budget", failure)
 	}
 }
+
+func TestRealtimeMissingTurnUsageKeepsEarlierCountersPartial(t *testing.T) {
+	t.Parallel()
+	surface := sessionSurfaces()[0]
+	surface.upstream = append(surface.upstream, sessionStep{write: `{"type":"response.done","response":{"id":"r2"}}`})
+	record := runSessionCase(t, surface, sessionCondition{upstreamCloses: true})
+	usage := settledSessionUsage(t, record)
+	envelope := record.Envelopes[0]
+	attempt := envelope.Attempts[0]
+	if len(record.Received) != 2 || envelope.Outcome != "success" || usage.InputTokens != 11 || usage.OutputTokens != 7 || attempt.UsageComplete || !attempt.BillingUncertain {
+		t.Fatalf("received %d frames, outcome = %s, tokens = %d/%d, complete = %t, uncertain = %t", len(record.Received), envelope.Outcome, usage.InputTokens, usage.OutputTokens, attempt.UsageComplete, attempt.BillingUncertain)
+	}
+}

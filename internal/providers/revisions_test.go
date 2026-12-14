@@ -52,6 +52,42 @@ func TestSameJSONComparesValuesAndPropagatesMarshalErrors(t *testing.T) {
 func TestDiffRevisionsReportsChangesAndPropagatesErrors(t *testing.T) {
 	t.Parallel()
 
+	t.Run("rotating a standby slot changes the credential version", func(t *testing.T) {
+		t.Parallel()
+		revision := func(version int) *revisionRow {
+			return &revisionRow{CredentialVersion: new(1), Slots: []routing.RevisionSlot{
+				{Default: true, Slot: routing.Slot{ID: "primary", CredentialVersion: new(1)}},
+				{Slot: routing.Slot{ID: "standby", CredentialVersion: &version}},
+			}}
+		}
+		diff, err := diffRevisions(revision(2), revision(3))
+		if err != nil || !diff.CredentialChanged {
+			t.Fatalf("standby rotation reported credential_changed=%t, error %v", diff.CredentialChanged, err)
+		}
+	})
+
+	t.Run("model facts change independently of capability tuples", func(t *testing.T) {
+		t.Parallel()
+		revision := func(facts string) *revisionRow {
+			return &revisionRow{
+				Models: []routing.RevisionModel{{UpstreamModel: "chat"}, {UpstreamModel: "embed"}},
+				Configuration: connection.Configuration{Options: connection.Options{Options: config.Options[*string]{
+					Models: map[string]json.RawMessage{"chat": json.RawMessage(facts)},
+				}}},
+			}
+		}
+		from := revision(`{"region":"west","context_length":1024}`)
+		to := revision(`{"context_length":2048,"region":"west"}`)
+		diff, err := diffRevisions(from, to)
+		if err != nil || !reflect.DeepEqual(diff.ModelsChanged, []string{"chat"}) {
+			t.Fatalf("context change reported models %v, error %v", diff.ModelsChanged, err)
+		}
+		reordered, err := diffRevisions(from, revision(`{"context_length":1024,"region":"west"}`))
+		if err != nil || len(reordered.ModelsChanged) != 0 {
+			t.Fatalf("reordered facts reported models %v, error %v", reordered.ModelsChanged, err)
+		}
+	})
+
 	t.Run("identical revisions serialize non-nil empty arrays", func(t *testing.T) {
 		t.Parallel()
 		rev := &revisionRow{

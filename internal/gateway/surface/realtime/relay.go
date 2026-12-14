@@ -17,6 +17,12 @@ import (
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
+type relayResult struct {
+	usage     *wire.Usage
+	complete  bool
+	delivered bool
+}
+
 type relayState struct {
 	surface
 	x         *kernel.Run
@@ -30,7 +36,7 @@ type relayState struct {
 	responses Tracker
 }
 
-func (s surface) relayRealtime(ctx context.Context, x *kernel.Run, p *kernel.Pin, client, conn kernel.DuplexPeer, token, keyID string) (*wire.Usage, bool, error) {
+func (s surface) relayRealtime(ctx context.Context, x *kernel.Run, p *kernel.Pin, client, conn kernel.DuplexPeer, token, keyID string) (relayResult, error) {
 	st := &relayState{surface: s, x: x, p: p, token: token, keyID: keyID, usage: &wire.Usage{}}
 	res := duplex.Run(ctx, duplex.Config{
 		Name:                    "realtime relay",
@@ -104,30 +110,27 @@ func (st *relayState) resolveClose(first duplex.Result) (websocket.StatusCode, e
 	return code, first.FirstErr
 }
 
-func (st *relayState) finalize(res duplex.Result) (*wire.Usage, bool, error) {
+func (st *relayState) finalize(res duplex.Result) (relayResult, error) {
 	st.usageMu.Lock()
 	defer st.usageMu.Unlock()
-	var observedUsage *wire.Usage
+	result := relayResult{delivered: st.observed, complete: !st.responses.Pending()}
 	if st.have {
-		observedUsage = st.usage
+		result.usage = st.usage
 	}
-	pendingResponse := st.x.Plan.Strict() && st.responses.Pending()
+	pendingResponse := st.x.Plan.Strict() && !result.complete
 	if res.ClientFailed && (pendingResponse || res.DeliveryFailed) {
-		return observedUsage, st.observed, fmt.Errorf("%w: %v", errRealtimeClientClosed, res.FirstErr)
+		return result, fmt.Errorf("%w: %v", errRealtimeClientClosed, res.FirstErr)
 	}
 	if !res.ClientFailed && pendingResponse && (websocket.CloseStatus(res.FirstErr) == websocket.StatusNormalClosure || websocket.CloseStatus(res.FirstErr) == websocket.StatusGoingAway) {
-		return observedUsage, st.observed, fmt.Errorf("%w: %v", errRealtimeResponseIncomplete, res.FirstErr)
+		return result, fmt.Errorf("%w: %v", errRealtimeResponseIncomplete, res.FirstErr)
 	}
 	if res.CloseCode == websocket.StatusNormalClosure || res.CloseCode == websocket.StatusGoingAway {
-		return observedUsage, st.observed, nil
+		return result, nil
 	}
 	if res.ClientFailed {
-		return observedUsage, st.observed, fmt.Errorf("%w: %v", errRealtimeClientClosed, res.FirstErr)
+		return result, fmt.Errorf("%w: %v", errRealtimeClientClosed, res.FirstErr)
 	}
-	if !st.have {
-		return nil, st.observed, res.FirstErr
-	}
-	return st.usage, st.observed, res.FirstErr
+	return result, res.FirstErr
 }
 
 func (st *relayState) observeProviderFrame(typ websocket.MessageType, data []byte) {

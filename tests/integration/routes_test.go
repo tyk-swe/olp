@@ -71,7 +71,7 @@ func TestRouteListNamesTheCurrentProviderOfEveryRoute(t *testing.T) {
 func TestRoutePromotionComparesNormalizedDraft(t *testing.T) {
 	t.Parallel()
 	pool, _ := harness.Database(t)
-	owner, _ := keyOwner(t, pool)
+	owner, projectID := keyOwner(t, pool)
 	client := managementHTTPAs(t, pool, owner, func(mux *http.ServeMux, server *access.Server, security managementSecurity) {
 		(&routes.Server{Access: server}).Register(mux)
 		policy := &egress.Policy{}
@@ -92,6 +92,9 @@ func TestRoutePromotionComparesNormalizedDraft(t *testing.T) {
 		Targets: []routes.TargetInput{{ProviderID: &primary, ProviderModel: new("Model"), Weight: 1, TimeoutMS: 1000}},
 	}
 	expectStatus(t, "create draft", client.call(t, "POST", "/api/v1/route-drafts", "", string(encoded(t, draft))), http.StatusCreated)
+	projectDraft := draft
+	projectDraft.Slug, projectDraft.ProjectID = "project-chat", &projectID
+	expectStatus(t, "project draft with shared provider", client.call(t, "POST", "/api/v1/route-drafts", "", string(encoded(t, projectDraft))), http.StatusCreated)
 	exported := expectStatus(t, "export providers", client.call(t, "GET", "/api/v1/configuration/export", "", ""), http.StatusOK)
 	var artifact contract.ConfigurationExportResponse
 	if err := json.Unmarshal(exported.body, &artifact); err != nil {
@@ -116,12 +119,21 @@ func TestRoutePromotionComparesNormalizedDraft(t *testing.T) {
 				Slug: draft.Slug, Project: nullable.NewNullNullable[string](), Operations: tc.operations, OverallTimeoutMs: 1000, MaxAttempts: 1,
 				RoutingPolicy: nullable.NewNullNullable[contract.RoutingPolicy](),
 				Targets:       []contract.ConfigurationRouteTarget{{Provider: tc.provider, ProviderModel: tc.model, Weight: 1, TimeoutMs: 1000}},
+			}, {
+				Slug: projectDraft.Slug, Project: nullable.NewNullableWithValue(artifact.Document.Projects[0].Name), Operations: projectDraft.Operations, OverallTimeoutMs: 1000, MaxAttempts: 1,
+				RoutingPolicy: nullable.NewNullNullable[contract.RoutingPolicy](),
+				Targets:       []contract.ConfigurationRouteTarget{{Provider: "Primary", ProviderModel: "Model", Weight: 1, TimeoutMs: 1000}},
 			}},
 		}}
 		result := expectStatus(t, "plan", client.call(t, "POST", "/api/v1/configuration/plan", "", string(encoded(t, request))), http.StatusOK)
 		var plan contract.ConfigurationPlanResponse
 		if err := json.Unmarshal(result.body, &plan); err != nil {
 			t.Fatal(err)
+		}
+		if !slices.ContainsFunc(plan.Actions, func(item contract.ConfigurationPlanItem) bool {
+			return item.Kind == "route" && item.Key == projectDraft.Slug && item.Action == "noop"
+		}) {
+			t.Errorf("project draft with shared provider should be unchanged, got %s", result.body)
 		}
 		if len(plan.Conflicts) != 0 || len(plan.Blockers) != 0 || !slices.ContainsFunc(plan.Actions, func(item contract.ConfigurationPlanItem) bool {
 			return item.Kind == "route" && item.Key == draft.Slug && item.Action == tc.want
@@ -219,6 +231,61 @@ func TestRejectedPublicationRollsBackTheEntireWrite(t *testing.T) {
 	expectStatus(t, "retry", change(), http.StatusOK)
 	expectStatus(t, "replay", change(), http.StatusOK)
 	check(1)
+}
+
+func TestTemplateReapplicationRespectsEditedDraftTargets(t *testing.T) {
+	t.Parallel()
+	for _, edit := range []string{"target already added", "draft renamed"} {
+		t.Run(edit, func(t *testing.T) {
+			t.Parallel()
+			pool, _ := harness.Database(t)
+			f := newUsageFixture(t, pool)
+			client := managementHTTPAs(t, pool, f.ownerID, func(mux *http.ServeMux, server *access.Server, _ managementSecurity) {
+				(&routes.Server{Access: server}).Register(mux)
+			})
+			models := []routing.RevisionModel{}
+			for _, name := range []string{"first", "second"} {
+				model := routing.RevisionModel{ID: uuid.NewString(), UpstreamModel: name, DisplayName: name,
+					Capabilities: []routing.RevisionCapability{{Operation: "generation", Surface: "openai", Mode: "unary", Source: "certified"}}}
+				mustExec(t, pool, `INSERT INTO olp.provider_models(id,provider_id,upstream_model,display_name,enabled,capabilities)
+					VALUES($1,$2,$3,$3,true,$4)`, model.ID, f.providerID, name, encoded(t, model.Capabilities))
+				models = append(models, model)
+			}
+			activate := func(count int) {
+				id := uuid.NewString()
+				mustExec(t, pool, `INSERT INTO olp.provider_revisions(id,provider_id,revision,name,configuration,models,slots,source_etag,activated_by)
+					SELECT $2,id,$3,name,'{"options":{"models":{"first":{"canonical_model":"chat"},"second":{"canonical_model":"chat"}}}}',$4,'[]',etag,created_by FROM olp.providers WHERE id=$1`, f.providerID, id, count, encoded(t, models[:count]))
+				mustExec(t, pool, `UPDATE olp.providers SET state='active',active_revision=$2,active_revision_id=$3 WHERE id=$1`, f.providerID, count, id)
+			}
+			activate(1)
+			input := routes.TemplateInput{Name: "chat", ProjectID: &f.projectID, ProviderSelector: "provider:" + f.providerID,
+				ModelFilter: "*", SlugPattern: "{model}", OverallTimeoutMS: 1000, MaxAttempts: 1}
+			template := expectStatus(t, "create template", client.call(t, "POST", "/api/v1/route-templates", "", string(encoded(t, input))), http.StatusCreated)
+			apply := func() apiResult {
+				return expectStatus(t, "apply template", client.call(t, "POST", template.location+"/apply", "", ""), http.StatusOK)
+			}
+			var placed struct{ Results []routes.TemplateResult }
+			if err := json.Unmarshal(apply().body, &placed); err != nil || len(placed.Results) != 1 || placed.Results[0].DraftID == nil {
+				t.Fatalf("initial placement %+v, error %v", placed, err)
+			}
+			path := "/api/v1/route-drafts/" + *placed.Results[0].DraftID
+			created := expectStatus(t, "get draft", client.call(t, "GET", path, "", ""), http.StatusOK)
+			draft := routes.DraftInput{Slug: "chat", Targets: []routes.TargetInput{{ProviderModelID: &models[0].ID}}}
+			if edit == "draft renamed" {
+				draft.Slug = "renamed"
+			} else {
+				draft.Targets = append(draft.Targets, routes.TargetInput{ProviderModelID: &models[1].ID})
+			}
+			edited := expectStatus(t, "edit draft", client.call(t, "PUT", path, created.etag, string(encoded(t, draft))), http.StatusOK)
+			activate(2)
+			apply()
+			after := expectStatus(t, "get edited draft", client.call(t, "GET", path, "", ""), http.StatusOK)
+			var result struct{ Targets []routes.TargetInput }
+			if err := json.Unmarshal(after.body, &result); err != nil || len(result.Targets) != len(draft.Targets) || after.etag != edited.etag {
+				t.Fatalf("reapplying the template changed the edited draft to %d targets, want %d, error %v", len(result.Targets), len(draft.Targets), err)
+			}
+		})
+	}
 }
 
 func TestConcurrentTemplateNamesConflictAcrossProjects(t *testing.T) {

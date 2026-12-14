@@ -100,8 +100,12 @@ func (s *draftService) createProvider(r *http.Request, _ authz.Principal) (httpk
 	})
 }
 
+const resetCapabilities = `capabilities=(SELECT coalesce(jsonb_agg(
+	(c - 'tool_calls' - 'credential_fingerprint') || '{"source":"declared","certified_at":null}'::jsonb
+	),'[]'::jsonb) FROM jsonb_array_elements(capabilities) c)`
+
 func invalidateEvidence(ctx context.Context, tx pgx.Tx, providerID string) error {
-	_, err := tx.Exec(ctx, "UPDATE olp.provider_models SET capabilities=(SELECT coalesce(jsonb_agg(c||'{\"source\":\"declared\",\"certified_at\":null}'::jsonb),'[]'::jsonb) FROM jsonb_array_elements(capabilities) c) WHERE provider_id=$1", providerID)
+	_, err := tx.Exec(ctx, "UPDATE olp.provider_models SET "+resetCapabilities+" WHERE provider_id=$1", providerID)
 	return err
 }
 
@@ -152,9 +156,7 @@ func (s *draftService) restoreDraft(ctx context.Context, tx pgx.Tx, current *rec
 	)`, current.ID); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `UPDATE olp.provider_models SET enabled=false,
-		capabilities=(SELECT coalesce(jsonb_agg(c||'{"source":"declared","certified_at":null}'::jsonb),'[]'::jsonb) FROM jsonb_array_elements(capabilities) c)
-		WHERE provider_id=$1`, current.ID); err != nil {
+	if _, err := tx.Exec(ctx, "UPDATE olp.provider_models SET enabled=false,"+resetCapabilities+" WHERE provider_id=$1", current.ID); err != nil {
 		return err
 	}
 	for _, m := range v.Models {

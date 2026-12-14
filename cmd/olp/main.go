@@ -64,8 +64,9 @@ func runWithIO(ctx context.Context, args []string, getenv func(string) string, s
 		return errors.New(cliUsage)
 	}
 	command, options := args[0], args[1:]
+	runner := cli.Runner{Getenv: getenv, Out: stdout, Err: stderr}
 	if cli.Handles(command) {
-		return (cli.Runner{Getenv: getenv, Out: stdout, Err: stderr}).Run(ctx, args)
+		return runner.Run(ctx, args)
 	}
 	switch command {
 	case "version", "--version":
@@ -75,11 +76,11 @@ func runWithIO(ctx context.Context, args []string, getenv func(string) string, s
 		_, err := fmt.Fprintln(stdout, cliUsage)
 		return err
 	case "account":
-		return runAccountRecovery(ctx, options)
+		return runAccountRecovery(ctx, runner, options)
 	case "migrate", "doctor":
-		return runMaintenanceCommand(ctx, command, options, MaintenanceOptions{})
+		return runMaintenanceCommand(ctx, runner, command, options, MaintenanceOptions{})
 	case "master-key":
-		return runMasterKey(ctx, options)
+		return runMasterKey(ctx, runner, options)
 	case "init-secrets":
 		return initSecrets(options, stdout)
 	case "setup-token", "health-probe":
@@ -120,7 +121,7 @@ func runWithIO(ctx context.Context, args []string, getenv func(string) string, s
 	return Run(ctx, c, log)
 }
 
-func runAccountRecovery(ctx context.Context, options []string) error {
+func runAccountRecovery(ctx context.Context, runner cli.Runner, options []string) error {
 	if len(options) < 2 || options[0] != "reset-password" || strings.HasPrefix(options[1], "-") {
 		return errors.New("usage: olp account reset-password EMAIL [PASSWORD_FILE] [--reset-mfa] [flags]")
 	}
@@ -128,12 +129,11 @@ func runAccountRecovery(ctx context.Context, options []string) error {
 	if len(remaining) > 0 && (remaining[0] == "-" || !strings.HasPrefix(remaining[0], "-")) {
 		path, remaining = remaining[0], remaining[1:]
 	}
-	flags, reset := resetMFA(remaining)
-	maintenance := MaintenanceOptions{AccountEmail: options[1], PasswordFile: path, ResetMFA: reset}
-	return runMaintenanceCommand(ctx, "reset-password", flags, maintenance)
+	maintenance := MaintenanceOptions{AccountEmail: options[1], PasswordFile: path}
+	return runMaintenanceCommand(ctx, runner, "reset-password", remaining, maintenance)
 }
 
-func runMasterKey(ctx context.Context, options []string) error {
+func runMasterKey(ctx context.Context, runner cli.Runner, options []string) error {
 	const usage = "usage: olp master-key <status|reencrypt|verify-retirement> [flags]"
 	if len(options) == 0 {
 		return errors.New(usage)
@@ -141,7 +141,7 @@ func runMasterKey(ctx context.Context, options []string) error {
 	command, flags := options[0], options[1:]
 	switch command {
 	case "status", "reencrypt":
-		return runMaintenanceCommand(ctx, command, flags, MaintenanceOptions{})
+		return runMaintenanceCommand(ctx, runner, command, flags, MaintenanceOptions{})
 	case "verify-retirement":
 		if len(flags) == 0 {
 			return errors.New("usage: olp master-key verify-retirement VERSION [flags]")
@@ -150,26 +150,40 @@ func runMasterKey(ctx context.Context, options []string) error {
 		if err != nil || version < 1 {
 			return errors.New("retirement version must be a positive integer")
 		}
-		return runMaintenanceCommand(ctx, command, flags[1:], MaintenanceOptions{RetirementVersion: version})
+		return runMaintenanceCommand(ctx, runner, command, flags[1:], MaintenanceOptions{RetirementVersion: version})
 	default:
 		return errors.New(usage)
 	}
 }
 
-func runMaintenanceCommand(ctx context.Context, command string, args []string, options MaintenanceOptions) error {
+func maintenanceInvocation(command string) string {
+	switch command {
+	case "status", "reencrypt", "verify-retirement":
+		return "olp master-key " + command
+	case "reset-password":
+		return "olp account reset-password"
+	default:
+		return "olp " + command
+	}
+}
+
+func runMaintenanceCommand(ctx context.Context, runner cli.Runner, command string, args []string, options MaintenanceOptions) error {
 	maintenance := options
-	c, err := parseWithFlags(append([]string{"all"}, args...), os.Getenv, os.Stderr, func(f *flag.FlagSet) {
+	c, err := parseWithFlags(append([]string{"all"}, args...), runner.Getenv, runner.Err, func(f *flag.FlagSet) {
+		f.Init(maintenanceInvocation(command), flag.ContinueOnError)
 		switch command {
 		case "doctor":
 			f.BoolVar(&maintenance.SkipConsole, "skip-console", false, "skip static console asset verification")
 		case "reencrypt":
 			f.BoolVar(&maintenance.DryRun, "dry-run", false, "authenticate records without changing them")
+		case "reset-password":
+			f.BoolVar(&maintenance.ResetMFA, "reset-mfa", false, "reset enrolled factors during account recovery")
 		}
 	})
 	if err != nil {
 		return err
 	}
-	return Maintenance(ctx, c, command, maintenance, os.Stdout)
+	return Maintenance(ctx, c, command, maintenance, runner.Out)
 }
 
 func preStop(ctx context.Context, options []string) error {
@@ -189,25 +203,6 @@ func preStop(ctx context.Context, options []string) error {
 	case <-timer.C:
 		return nil
 	}
-}
-
-// resetMFA removes the recovery's --reset-mfa option from among the
-// configuration flags that may surround it, up to a "--" terminator.
-func resetMFA(options []string) ([]string, bool) {
-	kept := make([]string, 0, len(options))
-	reset := false
-	for i, option := range options {
-		if option == "--" {
-			kept = append(kept, options[i:]...)
-			break
-		}
-		if option == "--reset-mfa" || option == "-reset-mfa" {
-			reset = true
-			continue
-		}
-		kept = append(kept, option)
-	}
-	return kept, reset
 }
 
 func healthProbeWithEnv(ctx context.Context, getenv func(string) string) error {

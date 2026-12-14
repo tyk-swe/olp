@@ -17,6 +17,7 @@ import (
 	mediacontract "github.com/tyk-swe/olp/internal/connectors/contracts/media"
 	"github.com/tyk-swe/olp/internal/domain/protocols/sse"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
+	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
@@ -82,7 +83,10 @@ func transcriptUsage(transcript *media.TranscriptionResult) *wire.Usage {
 	if transcript.Tokens != nil {
 		return tokenUsage(transcript.Tokens)
 	}
-	seconds := cmp.Or(transcript.DurationSeconds, transcript.UsageSeconds)
+	return durationUsage(cmp.Or(transcript.DurationSeconds, transcript.UsageSeconds))
+}
+
+func durationUsage(seconds *float64) *wire.Usage {
 	if seconds == nil {
 		return nil
 	}
@@ -440,27 +444,29 @@ func applyObservedUsage(current *wire.Usage, observed *media.MediaUsage) *wire.U
 	if observed == nil {
 		return current
 	}
-	u := wire.Usage{}
-	if current != nil {
-		u = *current
+	if observed.DurationSeconds != nil {
+		if current != nil && current.MediaUnits == nil {
+			return current
+		}
+		return cmp.Or(durationUsage(observed.DurationSeconds), current)
 	}
-	if observed.Input != nil {
-		u.InputTokens = *observed.Input
+	prior := ptr.Value(current)
+	if !observed.HasTokenCounts() && (current == nil || prior.MediaUnits != nil) {
+		return current
 	}
-	if observed.Output != nil {
-		u.OutputTokens = *observed.Output
+	input, output := ptr.Or(observed.Input, prior.InputTokens), ptr.Or(observed.Output, prior.OutputTokens)
+	total := prior.TotalTokens
+	if observed.HasTokenCounts() {
+		total = ptr.Or(observed.Total, input+output)
 	}
-	if observed.Input != nil && observed.Output != nil {
-		u.TotalTokens = *observed.Input + *observed.Output
+	return &wire.Usage{
+		InputTokens: input, OutputTokens: output, TotalTokens: total,
+		CachedInputTokens: cmp.Or(observed.Cached, prior.CachedInputTokens),
+		AudioInputTokens:  cmp.Or(observed.AudioInput, prior.AudioInputTokens),
+		AudioOutputTokens: cmp.Or(observed.AudioOutput, prior.AudioOutputTokens),
+		ImageInputTokens:  cmp.Or(observed.ImageInput, prior.ImageInputTokens),
+		ImageOutputTokens: cmp.Or(observed.ImageOutput, prior.ImageOutputTokens),
 	}
-	if observed.Cached != nil {
-		u.CachedInputTokens = observed.Cached
-	}
-	u.AudioInputTokens = observed.AudioInput
-	u.AudioOutputTokens = observed.AudioOutput
-	u.ImageInputTokens = observed.ImageInput
-	u.ImageOutputTokens = observed.ImageOutput
-	return &u
 }
 
 func applyTerminalUnits(current *wire.Usage, units *string) *wire.Usage {

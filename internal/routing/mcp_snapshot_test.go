@@ -279,6 +279,21 @@ func TestSnapshotResolvesPinnedToolPricesAndLimits(t *testing.T) {
 	}
 }
 
+func TestSnapshotKeepsPricesUntilCatalogDiscovery(t *testing.T) {
+	t.Parallel()
+	digest := sha256.Sum256([]byte("[]"))
+	snapshot := mcpSnapshot(t, hex.EncodeToString(digest[:]))
+	snapshot.MCPServers[0].Tools = []MCPTool{}
+	snapshot.MCPServers[0].ToolPrices = map[string]string{"lookup": "0.25"}
+	if err := snapshot.Compile(); err != nil {
+		t.Fatal(err)
+	}
+	resolved, ok := snapshot.MCPToolset(mcpRevision)
+	if !ok || len(resolved.Tools) != 0 || snapshot.MCPServers[0].ToolPrices["lookup"] != "0.25" {
+		t.Fatal("deferred catalog lost its price or exposed an undiscovered tool")
+	}
+}
+
 func TestSnapshotRefusesMalformedToolPricesAndLimits(t *testing.T) {
 	digest := strings.Repeat("a", 64)
 	negative := "-1"
@@ -287,6 +302,14 @@ func TestSnapshotRefusesMalformedToolPricesAndLimits(t *testing.T) {
 		"malformed tool price":  func(s *Snapshot) { s.MCPServers[0].ToolPrices = map[string]string{"lookup": "1e3"} },
 		"price for unknown tool": func(s *Snapshot) {
 			s.MCPServers[0].ToolPrices = map[string]string{"absent": "1"}
+		},
+		"unnamed price before discovery": func(s *Snapshot) {
+			s.MCPServers[0].Tools = []MCPTool{}
+			s.MCPServers[0].ToolPrices = map[string]string{"": "1"}
+		},
+		"malformed price before discovery": func(s *Snapshot) {
+			s.MCPServers[0].Tools = []MCPTool{}
+			s.MCPServers[0].ToolPrices = map[string]string{"lookup": "-1"}
 		},
 		"rate above installation ceiling": func(s *Snapshot) { s.MCPServers[0].CallsPerMinute = MaxToolCallsPerMinute + 1 },
 		"negative concurrency":            func(s *Snapshot) { s.MCPServers[0].MaxConcurrency = -1 },
@@ -368,7 +391,7 @@ func TestSnapshotCompilesToolGuardrailEnginesPerToolsetAndKey(t *testing.T) {
 	}
 }
 
-func TestSnapshotRefusesMoreThan128MCPServers(t *testing.T) {
+func TestSnapshotEnforcesMCPServerLimit(t *testing.T) {
 	digest := strings.Repeat("a", 64)
 	servers := func(count int) []MCPServer {
 		out := make([]MCPServer, count)
@@ -383,14 +406,14 @@ func TestSnapshotRefusesMoreThan128MCPServers(t *testing.T) {
 		return out
 	}
 	snapshot := fidelitySnapshot(t)
-	snapshot.MCPServers = servers(128)
+	snapshot.MCPServers = servers(MaxMCPServers)
 	if err := snapshot.Compile(); err != nil {
-		t.Fatalf("128 MCP servers refused: %v", err)
+		t.Fatalf("%d MCP servers refused: %v", MaxMCPServers, err)
 	}
-	snapshot = fidelitySnapshot(t)
-	snapshot.MCPServers = servers(129)
-	if err := snapshot.Compile(); err == nil {
-		t.Fatal("snapshot accepted more than 128 MCP servers")
+	overflow := fidelitySnapshot(t)
+	overflow.MCPServers = servers(MaxMCPServers + 1)
+	if err := overflow.Compile(); err == nil {
+		t.Fatalf("snapshot accepted more than %d MCP servers", MaxMCPServers)
 	}
 }
 

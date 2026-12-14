@@ -57,12 +57,14 @@ func parseLine(line []byte, endpoint string, errorFile bool) (batches.Result, er
 	}
 	succeeded := status >= 200 && status < 300 && code == "" && !errorFile
 	observed, complete, usageErr := decodeLineUsage(object.Response.Body, endpoint)
+	operation, _ := wire.BatchLineOperation(endpoint)
 	switch {
 	case usageErr != nil && succeeded:
 		return batches.Result{}, usageErr
 	case usageErr == nil && observed != nil:
-		operation, _ := wire.BatchLineOperation(endpoint)
 		result.Usage = usage.ObservedAttemptUsage(observed, complete, string(operation))
+	case succeeded && operation == wire.LineModeration:
+		result.Usage.Evidence = usage.EvidenceUnobservedComplete
 	}
 	if succeeded {
 		result.Kind = batches.ResultSucceeded

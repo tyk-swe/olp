@@ -57,7 +57,7 @@
   let createFormat = $state<PricingSourceFormat>('prices');
   let createUrl = $state('');
 
-  let editId = $state('');
+  let editing = $state.raw<PricingSource | null>(null);
   let editName = $state('');
   let editUrl = $state('');
   let editEnabled = $state(true);
@@ -85,7 +85,7 @@
   }
 
   function startEdit(source: PricingSource) {
-    editId = source.id;
+    editing = source;
     editName = source.name;
     editUrl = source.url ?? '';
     editEnabled = source.enabled;
@@ -117,18 +117,19 @@
       : errorMessage(cause, 'The pricing source could not be updated.');
   }
 
-  async function saveEdit(source: PricingSource) {
-    if (!canEdit || busy || !editName.trim() || (source.format === 'prices' && !editUrl.trim())) return;
+  async function saveEdit() {
+    const source = editing;
+    if (!source || !canEdit || busy || !editName.trim() || (source.format === 'prices' && !editUrl.trim())) return;
     await editAction.run(
       () => updatePricingSource(source, { name: editName.trim(), url: editUrl.trim() || null, enabled: editEnabled }),
       () => {
-        editId = '';
+        editing = null;
         notify('Pricing source updated.');
       },
       {
         key: source.id,
         failure: (cause) => {
-          if (isEtagMismatch(cause)) editId = '';
+          if (isEtagMismatch(cause)) editing = null;
           return updateError(cause);
         }
       }
@@ -234,15 +235,15 @@
       {#each sources.data ?? [] as source (source.id)}
         {@const fetched = refreshed[source.id]}
         <article class="card source-row">
-          {#if editId === source.id}
+          {#if editing?.id === source.id}
             <PricingSourceEditForm
               {source}
               bind:name={editName}
               bind:url={editUrl}
               bind:enabled={editEnabled}
               {busy}
-              onSave={() => saveEdit(source)}
-              onCancel={() => (editId = '')}
+              onSave={saveEdit}
+              onCancel={() => (editing = null)}
             />
           {:else}
             <div class="source-head">

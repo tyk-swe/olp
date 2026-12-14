@@ -64,6 +64,34 @@ func TestReencryptDryRunAcceptsConfigurationFlagsBeforeIt(t *testing.T) {
 	}
 }
 
+func TestRecoveryParsesResetMFAWithConfigurationFlags(t *testing.T) {
+	t.Parallel()
+	for _, options := range [][]string{
+		{"--console-dir", "--reset-mfa"},
+		{"--reset-mfa=false", "--console-dir", "assets"},
+	} {
+		args := append([]string{"account", "reset-password", "operator@example.test", "-", "--database-url", "invalid"}, options...)
+		if err := run(t.Context(), append(args, "--help")); !errors.Is(err, flag.ErrHelp) {
+			t.Errorf("reset-password %v: %v, want help after accepted flags", options, err)
+		}
+	}
+}
+
+func TestMaintenanceHelpNamesTheInvokedCommand(t *testing.T) {
+	t.Parallel()
+	for _, command := range []string{"migrate", "doctor", "master-key reencrypt", "account reset-password"} {
+		args := strings.Fields(command)
+		if command == "account reset-password" {
+			args = append(args, "operator@example.test")
+		}
+		var out, stderr bytes.Buffer
+		exit := runCLI(t.Context(), append(args, "--help"), func(string) string { return "" }, &out, &stderr)
+		if exit != 0 || !strings.Contains(stderr.String(), "olp "+command) {
+			t.Errorf("%s --help exited %d, missing command name in help", command, exit)
+		}
+	}
+}
+
 type syncBuffer struct {
 	mu  sync.Mutex
 	buf bytes.Buffer

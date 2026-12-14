@@ -2723,7 +2723,7 @@ type AgentToolPinClassification string
 // AttributionBudgets At most 64 project label/value pairs in total, each with at least one positive day/week/month cap. Caps apply to resolved labels across all keys and system work carrying those labels. Unpinned caller-selected labels are allocation controls; pin or require labels to prevent omission or reassignment. Removing/readding caps preserves current-window spend.
 type AttributionBudgets map[string]map[string]BudgetPolicy
 
-// AttributionPolicy Required labels accumulate across key and project boundaries. Pinned defaults fill omitted labels and cannot be overridden. Conflicting pins fail closed. At most four distinct required or pinned keys.
+// AttributionPolicy Required labels accumulate across key and project boundaries. Pinned defaults fill omitted labels and cannot be overridden. Conflicting pins fail closed. Use at most 32 distinct required or pinned keys.
 type AttributionPolicy struct {
 	AttributionDefaults     *map[string]string `json:"attribution_defaults,omitempty"`
 	RequiredAttributionKeys *[]string          `json:"required_attribution_keys,omitempty"`

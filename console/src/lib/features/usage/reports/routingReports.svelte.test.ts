@@ -93,6 +93,11 @@ it('shows effective key allowances and the state and reset of a weekly cap', () 
 });
 
 it('applies the same supported filters to both reports and distinguishes missing prices from zero savings', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  vi.setSystemTime(new Date('2026-11-01T06:30:42.117Z'));
   const queries = vi.fn<(path: string, query: URLSearchParams) => void>();
   serve(
     (request) => {
@@ -114,7 +119,10 @@ it('applies the same supported filters to both reports and distinguishes missing
     expect(new Set(applied.map(([path]) => path))).toEqual(
       new Set(['/api/v1/usage/selector-savings', '/api/v1/usage/shadow-experiments'])
     );
-    for (const [, query] of applied) {
+    for (const [path, query] of applied) {
+      const initial = queries.mock.calls.find(([request]) => request === path)?.[1];
+      expect(query.get('start')).toBe(initial?.get('start'));
+      expect(query.get('end')).toBe(initial?.get('end'));
       expect(query.get('project_id')).toBe('chosen-project');
       expect(new Date(query.get('start') ?? '').getTime()).toBeLessThan(new Date(query.get('end') ?? '').getTime());
     }
@@ -230,6 +238,30 @@ it('names providers on reconciliation and unpriced attempts from the list the ca
     expect(reconciliation.textContent).toContain('Primary connection');
     expect(unpriced.textContent).toContain('Primary connection');
   });
+});
+
+it.each([
+  ['Input tokens', '12.5'],
+  ['Output tokens', '-1'],
+  ['Tool calls', '0']
+])('does not silently change %s when quoting usage', async (field, value) => {
+  const quoted = vi.fn();
+  serve(routes(quoteTable(quoted)), ['read', 'usage']);
+  const { target } = mountWithState(CostCalculator, {}, { attach: true });
+  await eventually(() => findControl(target, 'Usage').click());
+  await eventually(() => expect(target.textContent).toContain('Primary connection'));
+  setFieldValue(findControl(target, 'Model'), 'model');
+  if (field === 'Tool calls') {
+    target.querySelector('summary')!.click();
+    clickButton(target, 'Add tool call');
+    setFieldValue(target.querySelector<HTMLInputElement>('input[aria-label="Tool name"]')!, 'search');
+    setFieldValue(target.querySelector<HTMLInputElement>('input[aria-label="Calls"]')!, value);
+  } else {
+    setFieldValue(findControl(target, field), value);
+  }
+  submitForm(target);
+  await eventually(() => expect(target.querySelector('[role="alert"]')?.textContent).toContain(field));
+  expect(quoted).not.toHaveBeenCalled();
 });
 
 it('quotes the total calls across rows with the same tool name', async () => {

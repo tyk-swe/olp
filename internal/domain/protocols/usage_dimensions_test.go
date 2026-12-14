@@ -71,6 +71,31 @@ func assertUsageJSON(t *testing.T, usage *wire.Usage, want string) {
 	}
 }
 
+func TestTranslatedUsageRetainsSharedDimensions(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		from, to wire.Format
+		body     string
+	}{
+		{wire.Bedrock, wire.Anthropic, `{"output":{"message":{"role":"assistant","content":[{"text":"reply"}]}},"stopReason":"end_turn","usage":{"inputTokens":10,"outputTokens":5,"cacheReadInputTokens":3,"cacheWriteInputTokens":6,"cacheDetails":[{"ttl":"5m","inputTokens":4},{"ttl":"1h","inputTokens":2}]}}`},
+		{wire.Chat, wire.Gemini, `{"choices":[{"message":{"role":"assistant","content":"reply"},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":5,"prompt_tokens_details":{"audio_tokens":4},"completion_tokens_details":{"audio_tokens":2,"reasoning_tokens":1}}}`},
+	} {
+		t.Run(string(tc.from), func(t *testing.T) {
+			reply, err := Decode(tc.from, tc.to, []byte(tc.body), "route", "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			projected, err := Decode(tc.to, tc.to, reply.Body, "route", "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if reply.Usage == nil || !reflect.DeepEqual(projected.Usage, reply.Usage) {
+				t.Fatalf("translated %s lost usage from %s", reply.Body, tc.body)
+			}
+		})
+	}
+}
+
 func TestAnthropicUsageAccounting(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ name, usage, want string }{

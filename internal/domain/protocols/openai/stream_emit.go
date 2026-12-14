@@ -103,7 +103,7 @@ func chatUsageValue(usageVal oif.Value) (*wire.Usage, error) {
 			u.AudioOutputTokens = &n
 		}
 		if n, ok := wire.FieldCount(details, "reasoning_tokens"); ok {
-			u.ReasoningTokens = &n
+			u.ReasoningTokens = new(min(n, u.OutputTokens))
 		}
 	}
 	return u, nil

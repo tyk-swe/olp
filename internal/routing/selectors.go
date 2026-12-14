@@ -97,10 +97,11 @@ func evaluateSelector(s selectionSource, selector *Selector, features Features, 
 // admits reports whether a selector keeps a target: one carrying any of the
 // selector's tags. Without a matching selector every target stays.
 func (sel selection) admits(target Target) bool {
-	if sel.selector == nil || len(sel.selector.Tags) == 0 {
-		return true
-	}
-	return slices.ContainsFunc(sel.selector.Tags, func(tag string) bool { return slices.Contains(target.Tags, tag) })
+	return sel.selector == nil || target.MatchesTags(sel.selector.Tags)
+}
+
+func (t Target) MatchesTags(tags []string) bool {
+	return len(tags) == 0 || slices.ContainsFunc(tags, func(tag string) bool { return slices.Contains(t.Tags, tag) })
 }
 
 // DescribeRequest gives the features selectors test: the operation, the

@@ -21,11 +21,15 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/tyk-swe/olp/internal/access"
+	"github.com/tyk-swe/olp/internal/access/contract"
+	"github.com/tyk-swe/olp/internal/domain/vendors"
 	"github.com/tyk-swe/olp/internal/limits/fleet"
 	"github.com/tyk-swe/olp/internal/notifications"
 	notificationsadmin "github.com/tyk-swe/olp/internal/notifications/admin"
+	"github.com/tyk-swe/olp/internal/observability"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
+	"github.com/tyk-swe/olp/internal/providers/catalog"
 	"github.com/tyk-swe/olp/management"
 	"github.com/tyk-swe/olp/tests/harness"
 	"github.com/tyk-swe/olp/tests/harness/vendor"
@@ -113,6 +117,33 @@ func TestBudgetThresholdNotificationsUseBudgetBasis(t *testing.T) {
 		if amount != want.amount || deliveries != min(want.amount, 1) || delivered != (want.amount != 0) {
 			t.Errorf("%s amount=%d deliveries=%d delivered in current window with limit %d=%t, want amount=%d", want.name, amount, deliveries, want.limit, delivered, want.amount)
 		}
+	}
+}
+
+func TestAttributionAccountCannotResolveExhaustedProjectBudget(t *testing.T) {
+	t.Parallel()
+	pool, _ := harness.Database(t)
+	f := newUsageFixture(t, pool)
+	receiver, bodies := notificationReceiver(t)
+	destination, account := uuid.NewString(), uuid.NewString()
+	mustExec(t, pool, `INSERT INTO olp.notification_destinations(id,name,url,project_id,etag,created_by)
+		VALUES($1,'budget',$2,$3,$1,$4)`, destination, receiver.URL, f.projectID, f.ownerID)
+	mustExec(t, pool, `INSERT INTO olp.notification_rules(id,name,event,project_id,destination_id,etag,created_by)
+		VALUES($1,'budget','budget.exhausted',$2,$3,$1,$4)`, uuid.NewString(), f.projectID, destination, f.ownerID)
+	mustExec(t, pool, `UPDATE olp.projects SET budget_policy='{"daily_cost_limit":"10"}' WHERE id=$1`, f.projectID)
+	mustExec(t, pool, `INSERT INTO olp.aggregate_budget_accounts(id,project_id) VALUES($1,$2)`, account, f.projectID)
+	mustExec(t, pool, `INSERT INTO olp.aggregate_cost_windows(account_id,window_kind,window_id,accrued)
+		SELECT $1,'day',window_id,10 FROM olp.budget_window('day',now())`, account)
+	deliverNotifications(t, pool, nil)
+	if got := received(bodies); !slices.Equal(got, []string{"budget.exhausted resolved=false"}) {
+		t.Fatalf("expected project budget alert, got %v", got)
+	}
+
+	mustExec(t, pool, `INSERT INTO olp.aggregate_budget_accounts(id,project_id,attribution_key,attribution_value)
+		VALUES($1,$2,'team','support')`, uuid.NewString(), f.projectID)
+	deliverNotifications(t, pool, nil)
+	if got := received(bodies); len(got) != 0 {
+		t.Errorf("project still exhausted, got %v", got)
 	}
 }
 
@@ -372,6 +403,10 @@ func deliverNotifications(t *testing.T, pool *pgxpool.Pool, circuits *fleet.Stat
 
 func deliverNotificationsAt(t *testing.T, pool *pgxpool.Pool, circuits *fleet.State, now func() time.Time) {
 	t.Helper()
+	reference, err := catalog.Embedded()
+	if err != nil {
+		t.Fatal(err)
+	}
 	const progressSQL = `SELECT COALESCE(max(successes_total),0),COALESCE(max(failures_total),0) FROM olp.worker_task_health WHERE task='notification_delivery'`
 	var before, failures int64
 	if err := pool.QueryRow(t.Context(), progressSQL).Scan(&before, &failures); err != nil {
@@ -382,7 +417,7 @@ func deliverNotificationsAt(t *testing.T, pool *pgxpool.Pool, circuits *fleet.St
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		notifications.RunDelivery(ctx, notifications.DeliveryConfig{Pool: pool, NewID: uuid.NewString, Now: now, Fleet: circuits, Keys: keys, Installation: installation,
+		notifications.RunDelivery(ctx, notifications.DeliveryConfig{Pool: pool, NewID: uuid.NewString, Now: now, Fleet: circuits, Keys: keys, Installation: installation, Catalog: reference,
 			Log:    slog.New(slog.NewTextHandler(t.Output(), &slog.HandlerOptions{Level: slog.LevelWarn})),
 			Sender: notifications.NewSender(egress.Policy{AllowedNetworks: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}, PlainHTTPHosts: []string{"127.0.0.1"}})})
 	}()
@@ -573,6 +608,96 @@ func TestInterruptedFinalNotificationRecordsUnknownOutcome(t *testing.T) {
 		Scan(&status, &lastError, &attempts); err != nil || status != "failed" || lastError != "outcome_unknown" || attempts != 5 {
 		t.Fatalf("interrupted attempt left status=%s error=%s attempts=%d, query error=%v", status, lastError, attempts, err)
 	}
+}
+
+func TestProviderHealthAndAlertsCountOnlyDispatchedAttempts(t *testing.T) {
+	t.Parallel()
+	pool, _ := harness.Database(t)
+	f := newUsageFixture(t, pool)
+	receiver, bodies := notificationReceiver(t)
+	destination := uuid.NewString()
+	mustExec(t, pool, `UPDATE olp.providers SET state='active' WHERE id=$1`, f.providerID)
+	mustExec(t, pool, `INSERT INTO olp.notification_destinations(id,name,url,etag,created_by)
+		VALUES($1,'errors',$2,$1,$3)`, destination, receiver.URL, f.ownerID)
+	mustExec(t, pool, `INSERT INTO olp.notification_rules(id,name,event,configuration,destination_id,etag,created_by)
+		VALUES($1,'errors','provider.error_rate','{"minimum_samples":1,"threshold":"1"}',$2,$1,$3)`, uuid.NewString(), destination, f.ownerID)
+	for _, attempt := range []struct {
+		status         int
+		class, routing string
+	}{
+		{429, "rate_limit", "{}"},
+		{0, "rate_limit", "{}"},
+		{200, "", `{"cache":{"result":"hit"}}`},
+	} {
+		mustExec(t, pool, `WITH request AS (
+			INSERT INTO olp.requests(id,runtime_generation_id,api_key_id,route_slug,operation,surface,started_at,completed_at,status_code,attempt_count)
+			VALUES(uuidv7(),$1,$2,'health','generation','openai',now(),now(),COALESCE(NULLIF($3::int,0),429),1) RETURNING id,started_at)
+			INSERT INTO olp.attempts(id,request_id,request_started_at,ordinal,provider_id,upstream_model,started_at,completed_at,status_code,error_class,routing,committed)
+			SELECT uuidv7(),id,started_at,1,$4,'test',started_at,started_at,NULLIF($3,0),NULLIF($5,''),$6,$3=200 FROM request`,
+			f.generationID, f.keyID, attempt.status, f.providerID, attempt.class, attempt.routing)
+	}
+	client := managementHTTPAs(t, pool, f.ownerID, func(mux *http.ServeMux, server *access.Server, _ managementSecurity) {
+		(&observability.Management{Access: server, Pool: pool}).Register(mux)
+	})
+	reply := expectStatus(t, "provider health", client.call(t, http.MethodGet, "/api/v1/provider-health", "", ""), http.StatusOK)
+	var health contract.ProviderHealthResponse
+	if err := json.Unmarshal(reply.body, &health); err != nil {
+		t.Fatal(err)
+	}
+	if len(health.Items) != 1 || health.Items[0].AttemptCount != 1 || health.Items[0].RateLimitCount != 1 || health.Items[0].SuccessCount != 0 {
+		t.Errorf("expected only the upstream 429, got %s", reply.body)
+	}
+	deliverNotifications(t, pool, nil)
+	if got := received(bodies); !slices.Equal(got, []string{"provider.error_rate resolved=false"}) {
+		t.Errorf("expected an alert for 100%% upstream failure, got %v", got)
+	}
+}
+
+func TestModelRetirementUsesConfiguredVendor(t *testing.T) {
+	t.Parallel()
+	reference, err := catalog.Embedded()
+	if err != nil {
+		t.Fatal(err)
+	}
+	vendorID, model := retiringCompatibleModel(t, reference)
+	pool, _ := harness.Database(t)
+	f := newUsageFixture(t, pool)
+	receiver, bodies := notificationReceiver(t)
+	revision, route, target, destination := uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString()
+	mustExec(t, pool, `INSERT INTO olp.provider_revisions(id,provider_id,revision,name,configuration,models,slots,source_etag,activated_by)
+		VALUES($1,$2,1,'retiring',jsonb_build_object('options',jsonb_build_object('vendor_id',$3::text)),'[]','[]',$1,$4)`,
+		revision, f.providerID, vendorID, f.ownerID)
+	mustExec(t, pool, `UPDATE olp.providers SET state='active',active_revision=1,active_revision_id=$2 WHERE id=$1`, f.providerID, revision)
+	mustExec(t, pool, `INSERT INTO olp.routes(id,slug,created_by,latest_revision,latest_revision_id,state,etag,project_id)
+		VALUES($1,'retiring',$2,1,$3,'active',$1,$4)`, route, f.ownerID, target, f.projectID)
+	mustExec(t, pool, `INSERT INTO olp.route_revisions(id,route_id,revision,slug,operations,overall_timeout_ms,max_attempts,targets,source_draft_id,activated_by,routing_policy,fidelity)
+		VALUES($1,$2,1,'retiring','[]',1000,1,jsonb_build_array(jsonb_build_object('provider_id',$3::uuid,'provider_model',$4::text)),uuidv7(),$5,'{}','{"mode":"strict"}')`,
+		target, route, f.providerID, model, f.ownerID)
+	mustExec(t, pool, `INSERT INTO olp.notification_destinations(id,name,url,etag,created_by)
+		VALUES($1,'retirement',$2,$1,$3)`, destination, receiver.URL, f.ownerID)
+	mustExec(t, pool, `INSERT INTO olp.notification_rules(id,name,event,configuration,destination_id,etag,created_by)
+		VALUES($1,'retirement','model.retirement','{"lead_days":366}',$2,$1,$3)`, uuid.NewString(), destination, f.ownerID)
+	deliverNotifications(t, pool, nil)
+	if got := received(bodies); !slices.Equal(got, []string{"model.retirement resolved=false"}) {
+		t.Fatalf("received %v, want one retirement alert for the configured vendor", got)
+	}
+}
+
+func retiringCompatibleModel(t *testing.T, reference *catalog.Signed) (string, string) {
+	t.Helper()
+	through := time.Now().UTC().AddDate(0, 0, 366)
+	for _, v := range reference.Catalog.Vendors {
+		if kind, ok := vendors.Kind(v.ID); !ok || kind != "openai_compatible" || v.ID == vendors.DefaultFor(kind) {
+			continue
+		}
+		for _, m := range v.Models {
+			if m.Lifecycle != nil && m.Lifecycle.RetiresAt != nil && !m.Lifecycle.RetiresAt.Time().After(through) {
+				return v.ID, m.ID
+			}
+		}
+	}
+	t.Skip("no compatible vendor retirement in the bundled catalog within the alert window")
+	return "", ""
 }
 
 func TestSignalNotificationsAnnounceTriggersAndRecoveries(t *testing.T) {

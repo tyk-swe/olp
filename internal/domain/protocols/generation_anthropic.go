@@ -226,7 +226,7 @@ func encodeAnthropicGeneration(c *Generation, model string, count bool) (Object,
 			f["output_config"] = raw(Object{"format": raw(Object{"type": raw("json_schema"), "schema": spec["schema"]})})
 		}
 	}
-	if n := c.Parameters["n"]; present(n) && string(n) != "1" {
+	if n := c.Parameters["n"]; present(n) && !wire.IsOne(string(n)) {
 		return nil, unsupported("n")
 	}
 	if !count && !present(c.Parameters["max_output_tokens"]) {

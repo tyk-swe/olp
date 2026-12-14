@@ -206,12 +206,12 @@ func (t sessionTurn) connectAndRelay(ctx context.Context, route *routing.Route, 
 	client.SetReadLimit(domainsurface.LowerBodyLimit(limit, route.MaxBodyBytes))
 	conn.SetReadLimit(limit)
 	t.x.Accounting.MarkDispatched()
-	usage, observed, relayErr := t.surface.relayRealtime(ctx, t.x, p, client, conn, t.token, t.authority.ID)
+	result, relayErr := t.surface.relayRealtime(ctx, t.x, p, client, conn, t.token, t.authority.ID)
 	t.kernel.Sessions.EndRelay(t.x)
-	t.finishRelay(terminalStatus, usage, observed, relayErr)
+	t.finishRelay(terminalStatus, result, relayErr)
 }
 
-func (t sessionTurn) finishRelay(terminalStatus int, observedUsage *wire.Usage, observed bool, relayErr error) {
+func (t sessionTurn) finishRelay(terminalStatus int, result relayResult, relayErr error) {
 	x := t.x
 	class := kernel.ClassProtocol
 	cancelled := false
@@ -230,7 +230,7 @@ func (t sessionTurn) finishRelay(terminalStatus int, observedUsage *wire.Usage, 
 	}
 	if fact := x.Accounting.LastAttemptFact(); fact != nil {
 		if fact.Interaction != nil {
-			if observed {
+			if result.delivered {
 				fact.Interaction.ClientState = usage.ClientPartial
 			}
 			if relayErr == nil {
@@ -240,13 +240,8 @@ func (t sessionTurn) finishRelay(terminalStatus int, observedUsage *wire.Usage, 
 				fact.Interaction.UpstreamState = upstream.Unknown
 			}
 		}
-		if observedUsage != nil {
-			fact.Usage = observedUsage
-			fact.UsageObserved, fact.UsageComplete, fact.BillingUncertain = true, relayErr == nil, relayErr != nil
-		} else {
-			fact.UsageComplete = false
-			fact.BillingUncertain = true
-		}
+		fact.ObserveUsage(result.usage, result.complete && relayErr == nil)
+		fact.RecordEvidence(true)
 		if relayErr != nil {
 			fact.Class = class
 		}

@@ -2,6 +2,7 @@ package registration
 
 import (
 	"context"
+	"fmt"
 	"reflect"
 	"slices"
 	"time"
@@ -110,7 +111,7 @@ func Save(ctx context.Context, tx pgx.Tx, actor string, current *Definition, can
 	return next, nil
 }
 
-const MaxServers = 1024
+const MaxServers = routing.MaxMCPServers
 
 func persistServer(ctx context.Context, tx pgx.Tx, actor string, current *Definition, next Definition) error {
 	if current != nil {
@@ -122,7 +123,7 @@ func persistServer(ctx context.Context, tx pgx.Tx, actor string, current *Defini
 		return err
 	}
 	if active >= MaxServers {
-		return problem.Fail(409, "mcp_server_limit", "This installation already has 1024 active MCP servers.")
+		return problem.Fail(409, "mcp_server_limit", fmt.Sprintf("This installation already has %d active MCP servers.", MaxServers))
 	}
 	_, err := tx.Exec(ctx, "INSERT INTO olp.mcp_servers(id,project_id,name,transport,endpoint,enabled,credential_id,latest_revision_id,etag,created_by,calls_per_minute,max_concurrency,per_key_calls_per_minute,per_key_max_concurrency,delegation_key_id,entra_client_secret_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)", next.ID, next.ProjectID, next.Name, next.Transport, next.Endpoint, next.Enabled, next.CredentialID, next.RevisionID, next.ETag, actor, next.CallsPerMinute, next.MaxConcurrency, next.PerKeyCallsPerMinute, next.PerKeyMaxConcurrency, next.DelegationKeyID, next.EntraClientSecretID)
 	return err

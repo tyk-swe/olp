@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+cd "$(dirname "$0")/.."
 
 image=${1:?usage: OLP_IMAGE_PLATFORM=linux/amd64 $0 IMAGE}
 platform=${OLP_IMAGE_PLATFORM:?set the image platform}
@@ -33,6 +34,12 @@ cleanup() {
   rm -rf "$work"
 }
 trap cleanup EXIT
+docker buildx build --output "type=local,dest=$work/routes" -f - . <<'DOCKERFILE'
+FROM scratch
+COPY console/src/routes/ /
+DOCKERFILE
+diff -qr console/src/routes "$work/routes"
+
 container=$(docker create "${platform_args[@]}" "$image" all --help)
 docker cp "$container:/opt/olp/console/index.html" "$work/index.html"
 grep -qi '<html\|<!doctype html' "$work/index.html" || {

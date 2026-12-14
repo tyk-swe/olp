@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strconv"
 
+	"github.com/tyk-swe/olp/internal/domain/protocols/gemini"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 )
 
@@ -105,11 +106,16 @@ type (
 		Status            string                `json:"status"`
 		Usage             *renderRespUsage      `json:"usage,omitempty"`
 	}
+	renderAnthCache struct {
+		FiveMinutes *int64 `json:"ephemeral_5m_input_tokens,omitempty"`
+		OneHour     *int64 `json:"ephemeral_1h_input_tokens,omitempty"`
+	}
 	renderAnthUsage struct {
-		CacheReadInputTokens     *int64 `json:"cache_read_input_tokens,omitempty"`
-		CacheCreationInputTokens *int64 `json:"cache_creation_input_tokens,omitempty"`
-		InputTokens              int64  `json:"input_tokens"`
-		OutputTokens             int64  `json:"output_tokens"`
+		CacheCreation            *renderAnthCache `json:"cache_creation,omitempty"`
+		CacheReadInputTokens     *int64           `json:"cache_read_input_tokens,omitempty"`
+		CacheCreationInputTokens *int64           `json:"cache_creation_input_tokens,omitempty"`
+		InputTokens              int64            `json:"input_tokens"`
+		OutputTokens             int64            `json:"output_tokens"`
 	}
 	renderAnthOut struct {
 		Content      []any            `json:"content"`
@@ -136,11 +142,13 @@ type (
 		Index        int              `json:"index"`
 	}
 	renderGemUsage struct {
-		CachedContentTokenCount *int64 `json:"cachedContentTokenCount,omitempty"`
-		CandidatesTokenCount    int64  `json:"candidatesTokenCount"`
-		PromptTokenCount        int64  `json:"promptTokenCount"`
-		ThoughtsTokenCount      *int64 `json:"thoughtsTokenCount,omitempty"`
-		TotalTokenCount         int64  `json:"totalTokenCount"`
+		CachedContentTokenCount *int64                   `json:"cachedContentTokenCount,omitempty"`
+		CandidatesTokenCount    int64                    `json:"candidatesTokenCount"`
+		PromptTokenCount        int64                    `json:"promptTokenCount"`
+		ThoughtsTokenCount      *int64                   `json:"thoughtsTokenCount,omitempty"`
+		TotalTokenCount         int64                    `json:"totalTokenCount"`
+		PromptDetails           []gemini.LiveUsageDetail `json:"promptTokensDetails,omitempty"`
+		CandidatesDetails       []gemini.LiveUsageDetail `json:"candidatesTokensDetails,omitempty"`
 	}
 	renderGemOut struct {
 		Candidates    []renderGemCand `json:"candidates"`
@@ -387,16 +395,16 @@ func renderGeminiCandidate(c *wire.Completion, index int, showReasoning bool) re
 	}
 	return renderGemCand{
 		Content:      renderGemContent{Parts: parts, Role: "model"},
-		FinishReason: toGeminiFinish(c.FinishReason),
+		FinishReason: toGeminiFinish(c.FinishReason, c.Refusal),
 		Index:        index,
 	}
 }
 
-func toGeminiFinish(finishReason string) string {
-	switch finishReason {
-	case "length":
+func toGeminiFinish(finishReason, refusal string) string {
+	switch {
+	case finishReason == "length":
 		return "MAX_TOKENS"
-	case "content_filter":
+	case finishReason == "content_filter" || finishReason == "stop" && refusal != "":
 		return "SAFETY"
 	default:
 		return "STOP"
@@ -415,12 +423,16 @@ func buildRenderAnthUsage(u *wire.Usage) *renderAnthUsage {
 		input -= *u.CacheWriteInputTokens
 	}
 	input = max(0, input)
-	return &renderAnthUsage{
+	out := &renderAnthUsage{
 		CacheCreationInputTokens: u.CacheWriteInputTokens,
 		CacheReadInputTokens:     u.CachedInputTokens,
 		InputTokens:              input,
 		OutputTokens:             u.OutputTokens,
 	}
+	if u.CacheWrite5MInputTokens != nil || u.CacheWrite1HInputTokens != nil {
+		out.CacheCreation = &renderAnthCache{FiveMinutes: u.CacheWrite5MInputTokens, OneHour: u.CacheWrite1HInputTokens}
+	}
+	return out
 }
 
 func buildRenderChatUsage(u *wire.Usage) *renderChatUsage {
@@ -467,11 +479,18 @@ func buildRenderGemUsage(u *wire.Usage) *renderGemUsage {
 	if u.ReasoningTokens != nil {
 		cand = max(0, u.OutputTokens-*u.ReasoningTokens)
 	}
-	return &renderGemUsage{
+	out := &renderGemUsage{
 		CachedContentTokenCount: u.CachedInputTokens,
 		CandidatesTokenCount:    cand,
 		PromptTokenCount:        u.InputTokens,
 		ThoughtsTokenCount:      u.ReasoningTokens,
 		TotalTokenCount:         u.TotalTokens,
 	}
+	if u.AudioInputTokens != nil {
+		out.PromptDetails = []gemini.LiveUsageDetail{{Modality: "AUDIO", TokenCount: *u.AudioInputTokens}}
+	}
+	if u.AudioOutputTokens != nil {
+		out.CandidatesDetails = []gemini.LiveUsageDetail{{Modality: "AUDIO", TokenCount: *u.AudioOutputTokens}}
+	}
+	return out
 }

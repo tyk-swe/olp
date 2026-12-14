@@ -100,9 +100,9 @@ func decodeChatCandidateValue(choice oif.Value, position int) (*wire.Completion,
 	}
 	c := &wire.Completion{FinishReason: finish}
 	if content := wire.Field(message, "content"); wire.Present(content) {
-		text, valid := content.Text()
+		text, valid := wire.ChatContentText(content)
 		if !valid {
-			return nil, 0, protocolError("message content is not a string or null")
+			return nil, 0, protocolError("message content is not a string, array, or null")
 		}
 		c.OutputText = text
 	}

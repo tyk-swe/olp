@@ -85,20 +85,24 @@ func (p *ToolProjection) recordNativeUsage(usage oif.Value) error {
 		p.nativeUsage = map[string]json.RawMessage{}
 	}
 	for _, field := range usage.Members() {
+		if field.Value.Kind() == oif.Null && field.Name != "output_tokens" && field.Name != "service_tier" {
+			if _, recorded := p.nativeUsage[field.Name]; !recorded {
+				p.nativeUsage[field.Name] = field.Value.Bytes()
+			}
+			continue
+		}
 		switch field.Name {
 		case "service_tier":
 			if kind := field.Value.Kind(); kind != oif.String && kind != oif.Null {
 				return guardFailure("/usage/service_tier", "native_service_tier")
 			}
 		case "server_tool_use":
-			if field.Value.Kind() != oif.Null {
-				if field.Value.Kind() != oif.Object {
-					return guardFailure("/usage/server_tool_use", "native_server_tool_usage")
-				}
-				for _, detail := range field.Value.Members() {
-					if !nonnegativeInteger(detail.Value) {
-						return guardFailure("/usage/server_tool_use", "native_server_tool_count")
-					}
+			if field.Value.Kind() != oif.Object {
+				return guardFailure("/usage/server_tool_use", "native_server_tool_usage")
+			}
+			for _, detail := range field.Value.Members() {
+				if _, ok := wire.Count(detail.Value); !ok {
+					return guardFailure("/usage/server_tool_use", "native_server_tool_count")
 				}
 			}
 		case "cache_creation":
@@ -106,12 +110,12 @@ func (p *ToolProjection) recordNativeUsage(usage oif.Value) error {
 				return guardFailure("/usage/cache_creation", "qualified_native_cache_ttls")
 			}
 			for _, detail := range field.Value.Members() {
-				if !nonnegativeInteger(detail.Value) {
+				if _, ok := wire.Count(detail.Value); !ok {
 					return guardFailure("/usage/cache_creation", "native_cache_token_count")
 				}
 			}
 		default:
-			if !nonnegativeInteger(field.Value) {
+			if _, ok := wire.Count(field.Value); !ok {
 				return guardFailure("/usage/"+field.Name, "native_token_count")
 			}
 		}

@@ -406,7 +406,7 @@ func encodeOpenAIResponses(c *Generation, model string, count bool) (Object, err
 			switch key {
 			case "max_output_tokens", "temperature", "top_p", "tool_choice", "parallel_tool_calls", "response_format":
 			case "n":
-				if string(value) != "1" {
+				if !wire.IsOne(string(value)) {
 					return nil, unsupported(key)
 				}
 			default:

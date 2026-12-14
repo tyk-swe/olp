@@ -250,3 +250,15 @@ func TestFormatSSEFrameAndApplyObservedUsage(t *testing.T) {
 		t.Fatalf("applyTerminalUnits did not preserve immutability: got %+v, original %+v", withUnits, u)
 	}
 }
+
+func TestStreamUsageKeepsTokenDetailsAcrossFrames(t *testing.T) {
+	t.Parallel()
+	input := media.ObserveMediaUsage(`{"usage":{"input_tokens":5}}`, media.OpTranscription)
+	details := media.ObserveMediaUsage(`{"usage":{"input_token_details":{"audio_tokens":4,"cached_tokens":1}}}`, media.OpTranscription)
+	output := media.ObserveMediaUsage(`{"usage":{"output_tokens":2}}`, media.OpTranscription)
+	withDetails := applyObservedUsage(applyObservedUsage(nil, input), details)
+	got := applyObservedUsage(withDetails, output)
+	if got == nil || got.TotalTokens != 7 || got.AudioInputTokens == nil || *got.AudioInputTokens != 4 || got.CachedInputTokens == nil || *got.CachedInputTokens != 1 {
+		t.Fatalf("split usage = %+v, want seven tokens including four audio inputs and one cached input", got)
+	}
+}

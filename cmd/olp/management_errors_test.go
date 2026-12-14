@@ -49,6 +49,7 @@ func TestManagementCLIStructuredErrors(t *testing.T) {
 	t.Parallel()
 	const problemPrefix = "https://openllmproxy.dev/problems/"
 	token := cliInputFile(t, "olp_test_only_management_token\n")
+	usageCSV := []string{"usage", "breakdown", "--query", "start=2026-01-01T00:00:00Z", "--query", "end=2026-01-02T00:00:00Z", "--format", "csv"}
 	malformed := cliInputFile(t, `{"private-input":`)
 	missing := filepath.Join(t.TempDir(), "private-missing-file")
 	for _, test := range []struct {
@@ -73,6 +74,9 @@ func TestManagementCLIStructuredErrors(t *testing.T) {
 		{name: "unreadable success", status: 200, body: `{}`, truncate: true, want: `{"kind":"invalid_response"}`},
 		{name: "invalid CSV shape", args: []string{"usage", "summary", "--query", "start=2026-01-01T00:00:00Z", "--query", "end=2026-01-02T00:00:00Z", "--format", "csv"},
 			status: 200, body: `{"items":"private-response-marker"}`, want: `{"kind":"invalid_response"}`},
+		{name: "null CSV response", args: usageCSV, status: 200, body: `null`, want: `{"kind":"invalid_response"}`},
+		{name: "null CSV items", args: usageCSV, status: 200, body: `{"items":null}`, want: `{"kind":"invalid_response"}`},
+		{name: "null CSV row", args: usageCSV, status: 200, body: `{"items":[{"count":2},null]}`, want: `{"kind":"invalid_response"}`},
 		{name: "output file error", args: []string{"keys", "list", "--output", filepath.Join(missing, "output")}, status: 200, body: `{}`, want: `{"kind":"local"}`},
 		{name: "SDK argument validation", args: []string{"api", "activate_provider", "provider-id", "--if-match", "invalid\nheader"}, want: `{"kind":"invalid_input"}`},
 		{name: "invalid option", args: []string{"keys", "list", "--private-option", "private-value"}, want: `{"kind":"invalid_input"}`},

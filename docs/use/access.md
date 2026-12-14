@@ -28,7 +28,7 @@ During A2A agent task execution, OLP mints short-lived task capability tokens (`
 
 Keys use `required_attribution_keys`, `attribution_defaults` and `allowed_attribution_keys`. Project policies use `GET` and `PUT /api/v1/projects/{project_id}/attribution-policy`. Writes require `keys`, project-manager authority, the project ETag and an explicit `policy` field (or `null` to clear).
 
-Requirements accumulate across project and key policies. Pinned defaults fill omitted labels, and callers may repeat them but cannot replace them (`400 pinned_attribution_override`). Unpinned labels still need key allowlist permission. Missing requirements return `missing_attribution`, while conflicting pins or more than four resolved labels return `invalid_attribution`. Use bounded machine tokens rather than secrets or request content.
+Requirements accumulate across project and key policies. Pinned defaults fill omitted labels, and callers may repeat them but cannot replace them (`400 pinned_attribution_override`). Unpinned labels still need key allowlist permission. Missing requirements return `missing_attribution`, while conflicting pins or more than 32 resolved labels return `invalid_attribution`. Use bounded machine tokens rather than secrets or request content.
 
 These controls cover inference, guardrail Apply, media, retained resources, Bedrock, realtime and code mode, while model discovery is exempt. Realtime sessions recheck their original labels. Code refusals use the `code_` namespace, and a concurrent admission-policy change returns `409 code_attribution_changed`.
 

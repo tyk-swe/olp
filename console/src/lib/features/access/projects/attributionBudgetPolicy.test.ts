@@ -50,6 +50,22 @@ describe('attribution budgets', () => {
     expect(budgetError([{ ...first, value: '' }])).toContain('valid, unique');
   });
 
+  it('accepts namespaced labels and multiword values within the attribution limits', () => {
+    const label = 'dept/cost:center'.padEnd(64, 'a');
+    const value = 'Research and development'.padEnd(256, 'b');
+    const rows = budgetForm({ [label]: { [value]: configured.team.alpha } });
+    expect(budgetError(rows)).toBe('');
+    expect(budgetInput(rows)).toMatchObject({ [label]: { [value]: configured.team.alpha } });
+    expect(budgetError([{ ...rows[0], label: label + 'a' }])).toContain('valid, unique');
+    expect(budgetError([{ ...rows[0], value: value + 'b' }])).toContain('valid, unique');
+  });
+
+  it('sends a validated fractional cap with a leading zero', () => {
+    const rows = budgetForm({ team: { alpha: { daily_cost_limit: '.5' } } });
+    expect(budgetError(rows)).toBe('');
+    expect(budgetInput(rows).team.alpha.daily_cost_limit).toBe('0.5');
+  });
+
   it('requires a positive cost cap within supported precision', () => {
     const [first] = budgetForm(configured);
     const noCap = { ...first, limits: { ...first.limits, daily_cost_limit: '' } };

@@ -116,11 +116,10 @@ func (e candidateEvaluator) qualify(row *rankedCandidate, provider Provider, exi
 		reason = "capability_not_certified"
 	case row.shadow && (e.options.Mirror == nil || !sampled(target.ID, e.options.Mirror, target.Shadow.SampleRate)):
 		reason = "shadow_not_sampled"
-	case !row.shadow && !e.chosen.admits(target):
-		reason = "selector_excluded"
 	}
-	if reason == "selector_excluded" {
-		row.allowed = capacityReason(metadata, demand) == "" && constraintReason(e.policy, provider, metadata, row.decision.Price, e.options.Parameters) == ""
+	excluded := reason == "" && !row.shadow && !e.chosen.admits(target)
+	if excluded && row.decision.Price == nil {
+		return "selector_excluded"
 	}
 	if reason == "" {
 		reason = capacityReason(metadata, demand)
@@ -150,7 +149,7 @@ func (e candidateEvaluator) qualify(row *rankedCandidate, provider Provider, exi
 			reason = noSlotReason(row.skipped)
 		}
 	}
-	if reason == "" && e.options.Prepare != nil && !e.lazyPrepare {
+	if reason == "" && !excluded && e.options.Prepare != nil && !e.lazyPrepare {
 		reason = e.applyPrepared(row, provider, target, metadata)
 	}
 	if reason == "" && e.options.WorstCost != nil && (e.policy.MaxCost != nil || e.policy.Strategy == strategyBoundedCost && e.operation == "generation") {
@@ -171,6 +170,10 @@ func (e candidateEvaluator) qualify(row *rankedCandidate, provider Provider, exi
 				reason = "cost_limit_exceeded"
 			}
 		}
+	}
+	if excluded {
+		row.allowed = reason == ""
+		return "selector_excluded"
 	}
 	return reason
 }

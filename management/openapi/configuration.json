@@ -323,7 +323,7 @@
           },
           "mcp_servers": {
             "type": "array",
-            "maxItems": 128,
+            "maxItems": 1024,
             "items": {
               "$ref": "#/components/schemas/ConfigurationMCPServer"
             }

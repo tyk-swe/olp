@@ -203,7 +203,7 @@ func (f providerFixture) certifiedDraft(t *testing.T) storedProvider {
 		if err := f.server.StageDraftInventory(t.Context(), tx, p.id, fixtureModels, []providers.DraftSlot{p.defaultSlot()}); err != nil {
 			return err
 		}
-		_, err = tx.Exec(t.Context(), `UPDATE olp.provider_models SET capabilities=(SELECT jsonb_agg(c || jsonb_build_object('source','certified','certified_at',now(),'credential_fingerprint','fixture'))
+		_, err = tx.Exec(t.Context(), `UPDATE olp.provider_models SET capabilities=(SELECT jsonb_agg(c || jsonb_build_object('source','certified','certified_at',now(),'credential_fingerprint','fixture','tool_calls',true))
 			FROM jsonb_array_elements(capabilities) c) WHERE provider_id=$1`, p.id)
 		return err
 	}); err != nil {
@@ -309,6 +309,7 @@ func (p storedProvider) wantEvidence(t *testing.T, source string) {
 		Mode        string  `json:"mode"`
 		Source      string  `json:"source"`
 		CertifiedAt *string `json:"certified_at"`
+		ToolCalls   bool    `json:"tool_calls"`
 	}
 	if err := json.Unmarshal(encoded, &capabilities); err != nil {
 		t.Fatal(err)
@@ -317,6 +318,9 @@ func (p storedProvider) wantEvidence(t *testing.T, source string) {
 		t.Fatalf("capabilities %s, want both declared modes kept", encoded)
 	}
 	for _, capability := range capabilities {
+		if capability.ToolCalls != (source == "certified") {
+			t.Fatalf("%s mode reports tool call support %t after evidence became %s", capability.Mode, capability.ToolCalls, source)
+		}
 		if capability.Source != source || (capability.CertifiedAt != nil) != (source == "certified") {
 			t.Fatalf("capabilities %s, want every one %s", encoded, source)
 		}

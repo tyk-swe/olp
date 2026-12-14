@@ -270,6 +270,8 @@ func TestBillingImportClearsOnlyDaysOmittedByAnEmptyGoogleRestatement(t *testing
 	t.Parallel()
 	today := billingImportDate()
 	watermark := today.AddDate(0, 0, -1)
+	var mu sync.Mutex
+	var starts []string
 	proxy, roots, key := googleBillingProxy(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch {
@@ -281,6 +283,13 @@ func TestBillingImportClearsOnlyDaysOmittedByAnEmptyGoogleRestatement(t *testing
 				t.Error(err)
 				w.WriteHeader(http.StatusBadRequest)
 				return
+			}
+			for _, param := range job.Configuration.Query.QueryParameters {
+				if param.Name == "start" {
+					mu.Lock()
+					starts = append(starts, param.ParameterValue.Value)
+					mu.Unlock()
+				}
 			}
 			_ = json.NewEncoder(w).Encode(bigqueryapi.Job{JobReference: job.JobReference, Configuration: job.Configuration, Status: &bigqueryapi.JobStatus{State: "DONE"}})
 		case r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/queries/"):
@@ -304,6 +313,7 @@ func TestBillingImportClearsOnlyDaysOmittedByAnEmptyGoogleRestatement(t *testing
 	const scope = `{"billing_account_id":"123456-ABCDEF-123456","bigquery_project_id":"fixture-project","dataset_id":"billing_export","table_id":"export"}`
 	credential := fmt.Sprintf(`{"source":"google_bigquery","credential":{"auth_mode":"service_account","service_account":{"type":"service_account","client_email":"billing@fixture-project.iam.gserviceaccount.com","private_key":%q,"token_uri":"https://oauth2.googleapis.com/token"}}}`, key)
 	f.enable(t, "google_bigquery", scope, credential)
+	f.retainUsage(t, 100)
 	for _, at := range []time.Time{today.AddDate(0, 0, -4), watermark} {
 		if _, err := f.pool.Exec(t.Context(), `INSERT INTO olp.provider_billing_days(provider_id,day,source,scope,last_success_at)
 			VALUES ($1,$2,'google_bigquery',$3::jsonb,now())`, f.providerID, at, scope); err != nil {
@@ -316,6 +326,8 @@ func TestBillingImportClearsOnlyDaysOmittedByAnEmptyGoogleRestatement(t *testing
 	}
 
 	f.importDue(t, today, "")
+	wantBillingStatus(t, f.status(t), "", 0, 0, 2*time.Minute)
+	f.importDue(t, today.Add(time.Minute), "")
 	wantBillingStatus(t, f.status(t), "", 0, 55*time.Minute, 65*time.Minute)
 	want := []string{day(watermark) + " / fixture / USD / 1"}
 	if got := f.invoiced(t); !slices.Equal(got, want) {
@@ -328,6 +340,21 @@ func TestBillingImportClearsOnlyDaysOmittedByAnEmptyGoogleRestatement(t *testing
 	covered, err := pgx.CollectRows(rows, pgx.RowTo[time.Time])
 	if err != nil || !slices.Equal(covered, []time.Time{watermark}) {
 		t.Fatalf("covered days after an empty restatement %v (%v), want only the watermark day", covered, err)
+	}
+	mu.Lock()
+	backfill := slices.Clone(starts)
+	mu.Unlock()
+	for _, delay := range []time.Duration{time.Hour, 2 * time.Hour} {
+		f.importDue(t, today.Add(delay), "")
+		wantBillingStatus(t, f.status(t), "", 0, 55*time.Minute, 65*time.Minute)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	refreshed := starts[len(backfill):]
+	for _, start := range backfill {
+		if !slices.Contains(refreshed, start) {
+			t.Errorf("hourly refreshes %v skipped retained period starting %s", refreshed, start)
+		}
 	}
 }
 

@@ -322,7 +322,7 @@ func mergeAbsentPricingAndLimits(in Input, previous *Definition) Input {
 		Name:                 inheritedInputField(in, "name", in.Name, previous.Name),
 		Transport:            inheritedInputField(in, "transport", in.Transport, previous.Transport),
 		Endpoint:             inheritedInputField(in, "endpoint", in.Endpoint, previous.Endpoint),
-		Enabled:              in.Enabled,
+		Enabled:              inheritedInputField(in, "enabled", in.Enabled, new(previous.Enabled)),
 		Credential:           in.Credential,
 	}
 }

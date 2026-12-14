@@ -1,4 +1,4 @@
-import { formProblem, type Validation } from '#lib/editing/validation.js';
+import { formProblem, wholeNumber, type Validation } from '#lib/editing/validation.js';
 import type { PricingQuoteRequest } from './quote.js';
 
 export const primaryTokenFields = [
@@ -49,11 +49,13 @@ export function emptyCalculatorForm(): CalculatorForm {
   };
 }
 
+const tokenFields = [...primaryTokenFields, ...additionalTokenFields];
+
 function tokenCounts(tokens: CalculatorForm['tokens']): Partial<Record<TokenKey, number>> {
   return Object.fromEntries(
-    [...primaryTokenFields, ...additionalTokenFields].flatMap(([key]) => {
+    tokenFields.flatMap(([key]) => {
       const raw = tokens[key]?.trim();
-      return raw ? [[key, Math.max(0, Math.trunc(Number(raw)))]] : [];
+      return raw ? [[key, Number(raw)]] : [];
     })
   );
 }
@@ -86,10 +88,7 @@ function toolCallCounts(rows: CalculatorForm['toolCalls']): Pick<PricingQuoteReq
   if (!named.size) return {};
   return {
     tool_calls: Object.fromEntries(
-      Array.from(named, ([name, calls]) => [
-        name,
-        calls.reduce((sum, row) => sum + Math.max(1, Math.trunc(Number(row.count || '1'))), 0)
-      ])
+      Array.from(named, ([name, calls]) => [name, calls.reduce((sum, row) => sum + Number(row.count.trim() || '1'), 0)])
     )
   };
 }
@@ -97,6 +96,16 @@ function toolCallCounts(rows: CalculatorForm['toolCalls']): Pick<PricingQuoteReq
 export function quoteRequest(form: CalculatorForm): Validation<PricingQuoteRequest, never> {
   const model = form.model.trim();
   if (!form.providerId || !model) return formProblem('Choose a provider and name the model.');
+  for (const [key, label] of tokenFields) {
+    const value = form.tokens[key]?.trim();
+    const error = value && wholeNumber(value, {}, `${label} must be a non-negative whole number.`);
+    if (error) return formProblem(error);
+  }
+  for (const { name, count } of form.toolCalls) {
+    if (!name.trim() || !count.trim()) continue;
+    const error = wholeNumber(count, { min: 1 }, 'Tool calls must be a positive whole number.');
+    if (error) return formProblem(error);
+  }
   const counts = tokenCounts(form.tokens);
   if (!sharesFit(counts)) return formProblem('Token shares must fit inside the input and output totals.');
   const mediaUnits = form.mediaUnits.trim();

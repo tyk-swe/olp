@@ -5,12 +5,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/tyk-swe/olp/internal/mcp/messages"
 	"github.com/tyk-swe/olp/internal/platform/egress"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"os"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -83,6 +87,28 @@ func TestObserveNotificationOnlyMarksToolListChanges(t *testing.T) {
 	transport.observeNotification([]byte(`{"jsonrpc":"2.0","method":"notifications/tools/list_changed"}`))
 	if !transport.changed() {
 		t.Fatal("list_changed notification was ignored")
+	}
+}
+
+func TestStdioToolCallReadsPastNotifications(t *testing.T) {
+	t.Parallel()
+	const replies = `{"jsonrpc":"2.0","method":"notifications/message","params":{"level":"info","data":"working"}}
+{"jsonrpc":"2.0","method":"notifications/tools/list_changed"}
+{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"done"}]}}
+`
+	requests, err := os.CreateTemp(t.TempDir(), "requests")
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, err := (&mcpsdk.IOTransport{Reader: io.NopCloser(strings.NewReader(replies)), Writer: requests}).Connect(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := transport{wire: &streamTransport{connection: conn, gate: make(chan struct{}, 1)}}
+	defer client.Close(t.Context())
+	result, err := client.CallTool(t.Context(), "lookup", json.RawMessage(`{}`))
+	if err != nil || len(result.Content) != 1 || result.Content[0].Text != "done" || !client.ListChanged() {
+		t.Fatalf("stdio reply or notification lost: result=%+v changed=%t error=%v", result, client.ListChanged(), err)
 	}
 }
 
@@ -234,6 +260,40 @@ func TestStreamableSessionLifecycle(t *testing.T) {
 				t.Fatalf("session requests were retried or reordered: %v", observed)
 			}
 		})
+	}
+}
+
+func TestCertifyCatalogFollowsLargeStreamedToolPages(t *testing.T) {
+	t.Parallel()
+	tools := make([]ListedTool, 64)
+	for i := range tools {
+		tools[i] = listedTool(fmt.Sprintf("tool-%d", i))
+		tools[i].Description = strings.Repeat("Tool description. ", 120)
+	}
+	pages := map[string]ToolList{
+		"":     {Tools: tools, NextCursor: "next"},
+		"next": {Tools: []ListedTool{listedTool("last")}},
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var request messages.Request
+		var params toolListParams
+		if json.NewDecoder(r.Body).Decode(&request) != nil || request.Method != "tools/list" || json.Unmarshal(request.Params, &params) != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		page, err := json.Marshal(pages[params.Cursor])
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = fmt.Fprintf(w, "data: {\"jsonrpc\":\"2.0\",\"id\":%s,\"result\":%s}\n\n", request.ID, page)
+	}))
+	defer server.Close()
+	client := transport{wire: &httpConnection{client: server.Client(), endpoint: server.URL}}
+	catalog, err := CertifyCatalog(t.Context(), &client, nil)
+	if err != nil || len(catalog.Tools) != len(tools)+1 || catalog.Tools[0].Name != "last" {
+		t.Fatalf("streamed catalog did not include both pages: %v", err)
 	}
 }
 

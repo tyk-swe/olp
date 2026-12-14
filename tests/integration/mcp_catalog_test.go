@@ -31,6 +31,7 @@ import (
 	"github.com/tyk-swe/olp/internal/mcp/upstream"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
+	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/tests/harness"
 )
@@ -109,6 +110,43 @@ type savedRegistration struct {
 	digest     string
 	certified  time.Time
 	revisions  int
+}
+
+func TestMCPReleaseServesAllRegisteredServers(t *testing.T) {
+	t.Parallel()
+	pool, _ := harness.Database(t)
+	owner, project := keyOwner(t, pool)
+	catalog := registration.SavedCatalog(nil)
+	mustExec(t, pool, `WITH servers AS (
+		INSERT INTO olp.mcp_servers(id,project_id,name,transport,endpoint,enabled,latest_revision_id,etag,created_by)
+		SELECT gen_random_uuid(),$1,'tools-'||i,'streamable_http','https://tools.invalid',true,gen_random_uuid(),gen_random_uuid(),$2
+		FROM generate_series(1,$3::int) i RETURNING id,latest_revision_id,endpoint
+	)
+	INSERT INTO olp.mcp_server_revisions(id,server_id,revision,endpoint,protocol_version,tools,digest,created_by)
+	SELECT latest_revision_id,id,1,endpoint,$4,'[]',$5,$2 FROM servers`, project, owner, registration.MaxServers-1, catalog.Protocol, catalog.Digest)
+	ctx := t.Context()
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := registration.Save(ctx, tx, owner, nil, registration.Definition{
+		ProjectID: project, Name: "priced", Endpoint: "https://tools.invalid", Transport: string(routing.MCPStreamableHTTP),
+		Enabled: true, Catalog: catalog, ToolPrices: map[string]string{"lookup": "0.25"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := release.ReadSnapshot(ctx, tx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(snapshot.MCPServers) != registration.MaxServers {
+		t.Fatalf("release included %d of %d servers", len(snapshot.MCPServers), registration.MaxServers)
+	}
+	snapshot.Generation = routing.Generation{ID: uuid.NewString()}
+	if err := snapshot.Compile(); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestMCPCatalogReviewApproval(t *testing.T) {

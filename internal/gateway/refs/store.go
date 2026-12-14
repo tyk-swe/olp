@@ -30,6 +30,7 @@ type Response struct {
 	spec                ResponseSpec
 	upstreamID, localID string
 	deferred            *events.Deferred
+	streamUsage         openai.ResponseStreamUsage
 }
 
 func (s *Service) Response(request *wire.Request, spec ResponseSpec) *Response {

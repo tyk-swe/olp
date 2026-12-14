@@ -36,6 +36,11 @@ func TestManagementCLIListPages(t *testing.T) {
 			flag: "--all-pages=true", cursors: []string{"", cursor}, pages: []string{first, last}, want: combined},
 		{name: "empty providers", path: "/api/v1/providers", filter: "search", value: "no matches", args: []string{"providers", "list"},
 			flag: "--all-pages=true", cursors: []string{""}, pages: []string{`{"items":[],"next_cursor":null}`}, want: `{"items":[]}`},
+		{name: "provider health keeps first page metadata", path: "/api/v1/provider-health", filter: "window_minutes", value: "15", args: []string{"api", "provider_health"},
+			flag: "--all-pages", start: start, cursors: []string{start, cursor}, pages: []string{
+				`{"items":[{"provider_name":"east"}],"window_minutes":15,"shared_state":"current","totals":{"attempts":9007199254740993},"next_cursor":"` + cursor + `"}`,
+				`{"items":[{"provider_name":"west"}],"window_minutes":15,"shared_state":"unavailable","next_cursor":null}`,
+			}, want: `{"items":[{"provider_name":"east"},{"provider_name":"west"}],"shared_state":"current","totals":{"attempts":9007199254740993},"window_minutes":15}`},
 		{name: "keys from explicit cursor", path: "/api/v1/api-keys", filter: "created_by", value: "b6e5d9a9-f090-4a97-bdb6-6ade78caede2", args: []string{"api", "list_api_keys"},
 			flag: "--all-pages=true", start: start, cursors: []string{start, cursor}, pages: []string{first, last}, want: combined},
 	} {

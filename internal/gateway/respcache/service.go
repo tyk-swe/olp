@@ -163,12 +163,18 @@ func cacheRetentionRequested(doc oif.Document) bool {
 
 func (c *State) bypassNonSingleCacheCandidate(x Request, doc oif.Document) bool {
 	for _, field := range []string{"/n", "/candidate_count", "/candidateCount", "/generationConfig/candidateCount"} {
-		if v, ok := doc.Lookup(field); ok && v.Raw() != "1" {
-			if count, err := strconv.Atoi(v.Raw()); err == nil && count > 1 {
-				c.noteLookupReason(x, usage.CacheLookupMultipleChoices)
-			}
-			return true
+		v, present := doc.Lookup(field)
+		if !present {
+			continue
 		}
+		count, valid := wire.Count(v)
+		if valid && count == 1 {
+			continue
+		}
+		if valid && count > 1 {
+			c.noteLookupReason(x, usage.CacheLookupMultipleChoices)
+		}
+		return true
 	}
 	return false
 }
@@ -177,7 +183,7 @@ func containsCacheReference(v oif.Value) bool {
 	switch v.Kind() {
 	case oif.Object:
 		for _, m := range v.Members() {
-			if (m.Name == "candidateCount" || m.Name == "candidate_count") && m.Value.Raw() != "1" {
+			if (m.Name == "candidateCount" || m.Name == "candidate_count") && !wire.IsOne(m.Value.Raw()) {
 				return true
 			}
 			if m.Name == "type" && slices.Contains([]string{`"image"`, `"image_url"`, `"input_image"`, `"audio"`, `"input_audio"`, `"video"`, `"document"`, `"file"`, `"input_file"`, `"item_reference"`}, m.Value.Raw()) {

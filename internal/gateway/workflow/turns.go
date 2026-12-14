@@ -31,7 +31,7 @@ func (e *Engine) Execute(ctx context.Context, host Host, x *Request) Outcome {
 		if x.Family == wire.Chat {
 			chatUsage = protocols.AddChatWorkflowUsage(chatUsage, out.Completion.Usage)
 		}
-		if len(out.Completion.ToolCalls) == 0 {
+		if len(out.Completion.ToolCalls) == 0 || out.Completion.FinishReason == "cancelled" {
 			answer, err := e.finalAnswer(x, out.Completion.Body, frames, iteration > first, chatUsage)
 			if err != nil {
 				return Outcome{Err: fault.ServerError(http.StatusBadGateway, "invalid_tool_response", "The workflow response could not be prepared.")}

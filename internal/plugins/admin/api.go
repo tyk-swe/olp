@@ -21,6 +21,7 @@ import (
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
+	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/plugins"
 	"github.com/tyk-swe/olp/internal/plugins/index"
 	"github.com/tyk-swe/olp/internal/release"
@@ -241,7 +242,11 @@ func toContract(rec record) (contract.Plugin, error) {
 		out.ApprovedByEmail.Set(*rec.ApprovedByEmail)
 		out.ApprovedAt.Set(*rec.ApprovedAt)
 	}
-	return out, json.Unmarshal(rec.RawManifest, &out.Manifest)
+	if err := json.Unmarshal(rec.RawManifest, &out.Manifest); err != nil {
+		return contract.Plugin{}, err
+	}
+	out.Manifest.Origins = ptr.NonNil(out.Manifest.Origins)
+	return out, nil
 }
 
 func digestParam(r *http.Request) (string, error) {

@@ -183,13 +183,14 @@ func (in importInputs) Cloud(ctx context.Context) (source.Cloud, error) {
 		return source.Cloud{}, &source.Failure{Code: source.CodeEndpoint, Err: err}
 	}
 	context.AfterFunc(ctx, authClient.CloseIdleConnections)
-	today := in.worker.today()
+	now := in.worker.deps.Now().UTC()
+	today := now.Truncate(24 * time.Hour)
 	retention, err := retention.RetentionDays(ctx, in.worker.deps.Pool)
 	if err != nil {
 		return source.Cloud{}, err
 	}
 	earliest := today.AddDate(0, 0, -retention)
-	completed, err := completedMonths(ctx, in.worker.deps.Pool, in.record, in.scope, earliest, today)
+	completed, err := completedMonths(ctx, in.worker.deps.Pool, in.record, in.scope, earliest, now)
 	if err != nil {
 		return source.Cloud{}, err
 	}

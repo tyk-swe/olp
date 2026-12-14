@@ -3,12 +3,45 @@ package main
 import (
 	"flag"
 	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/santhosh-tekuri/jsonschema/v6"
 	"github.com/tyk-swe/olp/internal/usage/completeness"
 	"github.com/tyk-swe/olp/internal/usage/ingest"
 )
+
+func TestDeploymentAndStreamRecoveryAcceptTheConfiguredRegion(t *testing.T) {
+	t.Parallel()
+	env := map[string]string{"OLP_DATABASE_URL": "postgres://localhost/test", "OLP_REGION": "US-East-1"}
+	cfg, err := Parse([]string{"control"}, func(name string) string { return env[name] }, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Region != env["OLP_REGION"] {
+		t.Fatalf("configured region changed to %q", cfg.Region)
+	}
+	region, err := jsonschema.NewCompiler().Compile("../../deploy/helm/values.schema.json#/properties/config/properties/region")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := region.Validate(cfg.Region); err != nil {
+		t.Errorf("Helm refused region %q: %v", cfg.Region, err)
+	}
+	psql := filepath.Join(t.TempDir(), "psql")
+	if err := os.WriteFile(psql, []byte("#!/bin/sh\ncat >/dev/null\nprintf 't\\n'\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	const at = "2026-01-01T00:00:00Z"
+	cmd := exec.CommandContext(t.Context(), "bash", "../../scripts/record-request-metadata-stream-loss.sh", "test", "1", "exact", at, at)
+	cmd.Env = []string{"OLP_CONFIRM_REQUEST_METADATA_STREAM_LOSS=record-explicit-gap", "OLP_DATABASE_URL=" + cfg.Database.URL, "OLP_PSQL=" + psql, "OLP_REGION=" + cfg.Region}
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("stream recovery refused region %q: %v\n%s", cfg.Region, err, output)
+	}
+}
 
 func TestProcessIdentitiesUseProvidedHost(t *testing.T) {
 	t.Setenv("HOSTNAME", "ambient-host")

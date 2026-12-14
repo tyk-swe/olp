@@ -58,6 +58,10 @@ func ValidateTemplateInput(in *TemplateInput) error {
 	if !routing.ValidSelector(in.ProviderSelector) {
 		return problem.Invalid("provider_selector", "Use vendor:<catalog-id> or provider:<uuid>.")
 	}
+	if raw, ok := strings.CutPrefix(in.ProviderSelector, "provider:"); ok {
+		id, _ := ids.Parse(raw)
+		in.ProviderSelector = "provider:" + id
+	}
 	if in.ModelFilter == "" || len(in.ModelFilter) > 200 || strings.ContainsFunc(in.ModelFilter, func(r rune) bool { return r < ' ' }) {
 		return problem.Invalid("model_filter", "Use 1–200 printable characters; * matches any run and ? one character.")
 	}

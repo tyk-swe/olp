@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/tyk-swe/olp/internal/access/contract"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/providers/connection"
 	"github.com/tyk-swe/olp/internal/usage/billing/reconcile"
@@ -107,18 +108,26 @@ func lockProvider(ctx context.Context, tx pgx.Tx, providerID string) (provider, 
 	return collectOne[provider](tx.Query(ctx, selectProvider+` FOR UPDATE`, providerID))
 }
 
-func completedMonths(ctx context.Context, q database.Queryer, r record, scope source.Scope, earliest, today time.Time) ([]time.Time, error) {
+func completedMonths(ctx context.Context, q database.Queryer, r record, scope source.Scope, earliest, now time.Time) ([]time.Time, error) {
 	digest := scope.Digest()
 	rows, err := q.Query(ctx, `SELECT period_start FROM olp.provider_billing_revisions
 		WHERE provider_id=$1 AND source=$2 AND scope_digest=$3
+		AND period_start >= date_trunc('month', $4::date)
 		AND period_start < date_trunc('month', $5::date) - interval '1 month'
 		AND covered_from <= GREATEST(period_start, $4::date)
-		AND covered_through >= (period_start + interval '1 month' - interval '1 day')::date`,
-		r.ProviderID, r.Source, digest[:], earliest, today)
+		AND covered_through >= (period_start + interval '1 month' - interval '1 day')::date
+		ORDER BY period_start`,
+		r.ProviderID, r.Source, digest[:], earliest, now)
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, pgx.RowTo[time.Time])
+	months, err := pgx.CollectRows(rows, pgx.RowTo[time.Time])
+	historical := (now.Year()-earliest.Year())*12 + int(now.Month()-earliest.Month()) - 1
+	if err != nil || r.Source != contract.BillingImportSourceGoogleBigquery || historical < 1 || len(months) != historical {
+		return months, err
+	}
+	refresh := int(now.Unix()/3600) % len(months)
+	return slices.Concat(months[:refresh], months[refresh+1:]), nil
 }
 
 func storePeriod(ctx context.Context, pool *pgxpool.Pool, r record, scope source.Scope, period source.Period) error {

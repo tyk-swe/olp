@@ -57,13 +57,59 @@ func observeResponseValueUsage(root oif.Value) (ResponseUsageObservation, error)
 }
 
 func ObserveResponseEventUsage(event oif.Event) (ResponseUsageObservation, bool, error) {
+	var stream ResponseStreamUsage
+	return stream.Observe(event)
+}
+
+type ResponseStreamUsage struct {
+	searches map[int64]string
+	overflow bool
+}
+
+func (s *ResponseStreamUsage) Observe(event oif.Event) (ResponseUsageObservation, bool, error) {
 	root := event.Source().Root()
 	kind, _ := wire.FieldString(root, "type")
-	observed, err := observeResponseEventValue(root, kind)
+	observed, err := s.observeValue(root, kind)
 	if err != nil {
 		return ResponseUsageObservation{}, observed.lifecycle, err
 	}
 	return observed.usage, observed.lifecycle, nil
+}
+
+func (s *ResponseStreamUsage) observeValue(root oif.Value, kind string) (responseEventValue, error) {
+	if kind == "response.output_item.done" {
+		index, ok := wire.FieldCount(root, "output_index")
+		name := completedSearch(wire.Field(root, "item"))
+		if !ok || name == "" || s.searches[index] != "" {
+			return responseEventValue{}, nil
+		}
+		if len(s.searches) >= maxAggregateItems {
+			s.overflow = true
+			return responseEventValue{}, nil
+		}
+		if s.searches == nil {
+			s.searches = make(map[int64]string)
+		}
+		s.searches[index] = name
+		return responseEventValue{}, nil
+	}
+	observed, err := observeResponseEventValue(root, kind)
+	if err != nil || !observed.usage.Complete || len(s.searches) == 0 {
+		return observed, err
+	}
+	output := wire.Field(observed.response, "output")
+	if output.Kind() != oif.Array || output.Len() != 0 {
+		return observed, nil
+	}
+	if s.overflow {
+		return observed, wire.ErrAggregateTooLarge
+	}
+	calls := make(map[string]int64)
+	for _, name := range s.searches {
+		calls[name]++
+	}
+	observed.usage.Usage.ToolCalls = calls
+	return observed, nil
 }
 
 type responseEventValue struct {

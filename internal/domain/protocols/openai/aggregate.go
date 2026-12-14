@@ -6,6 +6,7 @@ import (
 	"io"
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 
@@ -39,6 +40,7 @@ func Aggregate(family wire.Format, r io.Reader, maxEventBytes, maxBytes int) (*w
 // becomes the items the stream completed, in output order.
 func aggregateResponses(r io.Reader, maxEventBytes, maxBytes int) (*wire.Completion, error) {
 	var terminal json.RawMessage
+	var status string
 	items := map[int64]json.RawMessage{}
 	retained := 0
 	c, err := StreamMetadataEvents(wire.Responses, wire.Responses, r, maxEventBytes, "", true, func([]byte) error { return nil }, func(event oif.Event) error {
@@ -60,8 +62,9 @@ func aggregateResponses(r io.Reader, maxEventBytes, maxBytes int) (*wire.Complet
 			}
 			retained += len(fields["item"])
 			items[index] = fields["item"]
-		case "response.completed", "response.incomplete":
+		case "response.completed", "response.incomplete", "response.cancelled":
 			terminal = event.Source().Fields()["response"]
+			status = strings.TrimPrefix(text, "response.")
 		}
 		return nil
 	})
@@ -73,12 +76,20 @@ func aggregateResponses(r io.Reader, maxEventBytes, maxBytes int) (*wire.Complet
 		return c, &wire.ProtocolError{Detail: "response is not an object"}
 	}
 	c.Body = terminal
-	if output, _ := arrayField(response, "output"); len(output) == 0 && len(items) > 0 {
+	output, _ := arrayField(response, "output")
+	fillItems := len(output) == 0 && len(items) > 0
+	if fillItems {
 		completed := make([]json.RawMessage, 0, len(items))
 		for _, index := range slices.Sorted(maps.Keys(items)) {
 			completed = append(completed, items[index])
 		}
 		response["output"], _ = json.Marshal(completed)
+	}
+	_, hasStatus := response["status"]
+	if !hasStatus {
+		response["status"], _ = json.Marshal(status)
+	}
+	if fillItems || !hasStatus {
 		if c.Body, err = json.Marshal(response); err != nil {
 			return c, err
 		}

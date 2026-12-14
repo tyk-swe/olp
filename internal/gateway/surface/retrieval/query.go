@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"slices"
-	"strings"
 
 	"github.com/google/uuid"
 	"github.com/tyk-swe/olp/internal/domain/oif"
@@ -56,6 +55,9 @@ func (s surface) query(w http.ResponseWriter, r *http.Request) {
 func (t turn) binding() (*retrieval.Binding, *fault.Error) {
 	if !t.authority.Policy.AllowProviderState {
 		return nil, refs.ProviderStateForbidden()
+	}
+	if t.r.URL.RawQuery != "" {
+		return nil, fault.InvalidRequest("invalid_parameter", "This operation does not support query parameters.", nil)
 	}
 	id, err := uuid.Parse(t.r.PathValue("binding_id"))
 	if err != nil {
@@ -141,13 +143,6 @@ func (t turn) answer(binding *retrieval.Binding, route *routing.Route, encoded [
 	if e := t.kernel.Retained.AdmitRetainedRequest(ctx, t.x, t.authority, pin, route, false); e != nil {
 		t.refuse(e)
 		return
-	}
-	if query := t.r.URL.Query().Encode(); query != "" {
-		separator := "?"
-		if strings.Contains(endpoint, "?") {
-			separator = "&"
-		}
-		endpoint += separator + query
 	}
 	native, failure := t.kernel.Retained.PinnedDo(ctx, t.x, pin, http.MethodPost, endpoint, encoded, "application/json")
 	if failure != nil {

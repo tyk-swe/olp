@@ -193,3 +193,22 @@ func TestRegistrationUpdateDistinguishesOmittedAndNullFields(t *testing.T) {
 		})
 	}
 }
+
+func TestLimitsUpdateKeepsDisabledRegistration(t *testing.T) {
+	t.Parallel()
+	previous := &Definition{
+		Name: "tools", Endpoint: "https://tools.invalid", Transport: string(routing.MCPStreamableHTTP), Enabled: false,
+		CallsPerMinute: 42, MaxConcurrency: 4, PerKeyCallsPerMinute: 21, PerKeyMaxConcurrency: 2,
+	}
+	var input Input
+	if err := json.Unmarshal([]byte(`{"max_concurrency":2}`), &input); err != nil {
+		t.Fatal(err)
+	}
+	prepared, err := Prepare(mergeAbsentPricingAndLimits(input, previous), &egress.Policy{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if *prepared.Enabled || !limitsOnlyUpdate(prepared, previous) {
+		t.Fatalf("limits update changed registration, enabled = %t", *prepared.Enabled)
+	}
+}

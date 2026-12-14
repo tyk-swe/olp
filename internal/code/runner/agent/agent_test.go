@@ -412,6 +412,17 @@ func TestFetchAliasedRejection(t *testing.T) {
 	post(t, a, "/fetch", protocol.Inference{Identity: id, Model: "chat", Protocol: code.ProtocolChat, Body: []byte(`{"model":"chat"}`)}, 429)
 }
 
+func TestFetchPreservesPlainTextRejectionStatus(t *testing.T) {
+	t.Parallel()
+	a, rpc := setup(t, protocol.Managed, signed, call{"load", "", `{"fetch":true}`})
+	id := ids.New()
+	post(t, a, "/initialize", protocol.Initialize{Pairing: a.cfg.Pairing, Identity: id}, 200)
+	rpc.fetch = func(context.Context, FetchRequest) (*http.Response, error) {
+		return &http.Response{StatusCode: 429, Header: http.Header{"Content-Type": {"text/plain"}}, Body: io.NopCloser(strings.NewReader("private"))}, nil
+	}
+	post(t, a, "/fetch", protocol.Inference{Identity: id, Model: "m", Protocol: code.ProtocolResponses, Body: []byte(`{"model":"m"}`)}, 429)
+}
+
 func TestFetchSignIn(t *testing.T) {
 	t.Parallel()
 	for _, signIn := range []string{"", "kept", "renewed", "expired"} {

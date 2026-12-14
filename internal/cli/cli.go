@@ -434,12 +434,12 @@ func (runner Runner) output(path string, data []byte) error {
 
 func usageCSV(raw json.RawMessage) ([]byte, error) {
 	var body map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &body); err != nil {
+	if err := json.Unmarshal(raw, &body); err != nil || body == nil {
 		return nil, errors.New("usage response must be an object")
 	}
 	rows := []map[string]json.RawMessage{}
 	if items, ok := body["items"]; ok {
-		if err := json.Unmarshal(items, &rows); err != nil {
+		if err := json.Unmarshal(items, &rows); err != nil || rows == nil {
 			return nil, errors.New("usage items must be objects")
 		}
 	} else {
@@ -447,6 +447,9 @@ func usageCSV(raw json.RawMessage) ([]byte, error) {
 	}
 	columns := []string{}
 	for _, row := range rows {
+		if row == nil {
+			return nil, errors.New("usage items must be objects")
+		}
 		for name := range row {
 			if !slices.Contains(columns, name) {
 				columns = append(columns, name)
