@@ -46,10 +46,33 @@ func TestChatGeminiMultipleCandidatesSurviveUnaryAndStreaming(t *testing.T) {
 	}
 }
 
+func TestChatArrayContentSurvivesEveryGeminiCandidate(t *testing.T) {
+	t.Parallel()
+	body := []byte(`{"choices":[{"index":0,"message":{"role":"assistant","content":"first"},"finish_reason":"stop"},{"index":1,"message":{"role":"assistant","content":[{"type":"text","text":"sec"},{"type":"text","text":"ond"}]},"finish_reason":"length"}]}`)
+	reply, err := Decode(wire.Chat, wire.Gemini, body, "route", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var result struct {
+		Candidates []struct {
+			Index        int
+			Content      struct{ Parts []struct{ Text string } }
+			FinishReason string
+		}
+	}
+	if err := json.Unmarshal(reply.Body, &result); err != nil || len(result.Candidates) != 2 {
+		t.Fatalf("candidates %s, %v", reply.Body, err)
+	}
+	second := result.Candidates[1]
+	if second.Index != 1 || len(second.Content.Parts) != 1 || second.Content.Parts[0].Text != "second" || second.FinishReason != "MAX_TOKENS" {
+		t.Fatalf("second candidate changed: %s", reply.Body)
+	}
+}
+
 func TestGeminiStreamKeepsResponseIdentityAndPrimaryFinishAcrossCandidates(t *testing.T) {
 	t.Parallel()
 	const withID = `data: {"responseId":"r1",`
-	const withoutID = `data: {`
+	const withoutID = `data: {"modelVersion":"model",`
 	const first = `"candidates":[{"index":0,"content":{"parts":[{"text":"one"}]},"finishReason":"STOP"}]}` + "\n\n"
 	const second = `"candidates":[{"index":1,"content":{"parts":[{"text":"two"}]},"finishReason":"MAX_TOKENS"}],"usageMetadata":{"promptTokenCount":1,"candidatesTokenCount":2,"totalTokenCount":3}}` + "\n\n"
 	both := map[int]string{0: "stop", 1: "length"}
@@ -73,6 +96,9 @@ func TestGeminiStreamKeepsResponseIdentityAndPrimaryFinishAcrossCandidates(t *te
 				}
 				if summary.UpstreamID != "r1" || summary.FinishReason != tc.finish || !summary.UsageComplete {
 					t.Errorf("%s summary = %+v", target, summary)
+				}
+				if len(tc.choices) == 2 && summary.ProviderModel != "model" {
+					t.Errorf("%s lost the model reported separately from the response ID", target)
 				}
 				if target != wire.Chat {
 					continue
@@ -361,6 +387,16 @@ func TestResponsesCompletedMessagesSurviveStreamingAndAggregation(t *testing.T) 
 	}
 }
 
+func TestResponsesCancelledSnapshotPreservesPartialOutput(t *testing.T) {
+	t.Parallel()
+	const response = `{"id":"r","status":"cancelled","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"partial answer"}]}]}`
+	events := "data: " + `{"type":"response.cancelled","response":` + response + "}\n\n"
+	got, err := AggregateTranslatedResponses(wire.Chat, strings.NewReader(events), 8192, "route", nil)
+	if err != nil || got.OutputText != "partial answer" || got.FinishReason != "cancelled" {
+		t.Fatalf("cancelled snapshot = %+v, err = %v", got, err)
+	}
+}
+
 func TestResponsesRefusalSnapshotsKeepClassification(t *testing.T) {
 	const response = `{"id":"refusal","status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"refusal","refusal":"Cannot help"}]}],"usage":{"input_tokens":3,"output_tokens":2,"total_tokens":5}}`
 	for _, target := range []wire.Format{wire.Chat, wire.Anthropic} {
@@ -448,6 +484,33 @@ func TestResponsesRefusalSnapshotsKeepClassification(t *testing.T) {
 				})
 			}
 		}
+	}
+}
+
+func TestResponsesRefusalPartsAgreeAcrossUnaryAndStream(t *testing.T) {
+	t.Parallel()
+	const response = `{"id":"r","status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"refusal","refusal":"Cannot "},{"type":"refusal","refusal":"help"}]}]}`
+	events := "data: " + `{"type":"response.completed","response":` + response + "}\n\n"
+	for _, target := range []wire.Format{wire.Chat, wire.Gemini} {
+		t.Run(string(target), func(t *testing.T) {
+			unary, err := Decode(wire.Responses, target, []byte(response), "route", "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			aggregate, err := AggregateTranslatedResponses(target, strings.NewReader(events), 8192, "route", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, reply := range []*wire.Completion{unary, aggregate} {
+				got, err := Decode(target, target, reply.Body, "route", "")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if target == wire.Chat && got.Refusal != "Cannot help" || target == wire.Gemini && (got.OutputText != "Cannot help" || got.FinishReason != "content_filter") {
+					t.Errorf("lost refusal in %s", reply.Body)
+				}
+			}
+		})
 	}
 }
 

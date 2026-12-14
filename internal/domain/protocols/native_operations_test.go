@@ -106,6 +106,9 @@ func parseRerank(t *testing.T, body string) *wire.Request {
 }
 
 func TestRerankDecodeRejects(t *testing.T) {
+	if _, err := Parse(wire.Rerank, []byte(`{"model":"route","query":"q","documents":["a",null]}`), "route"); err == nil {
+		t.Fatal("accepted a null document as an empty string")
+	}
 	r := parseRerank(t, `{"model":"route","query":"q","documents":["a","b"],"return_documents":true}`)
 	for _, body := range []string{
 		`{"results":[{"index":0,"relevance_score":0.5},{"index":0,"relevance_score":0.6}]}`,
@@ -126,6 +129,33 @@ func TestRerankDecodeRejects(t *testing.T) {
 		if _, err := DecodeRequest(wire.Rerank, wire.Rerank, []byte(body), "route", "", r); err != nil {
 			t.Fatalf("raw logit rerank score rejected: %s (%v)", body, err)
 		}
+	}
+}
+
+func TestRerankHonorsDispatchedResultLimit(t *testing.T) {
+	t.Parallel()
+	caller := parseRerank(t, `{"model":"route","query":"q","documents":["a","b"],"top_n":1}`)
+	for _, tc := range []struct {
+		family       wire.Format
+		vendor, body string
+	}{
+		{wire.Rerank, "cohere", `{"results":[{"index":1,"relevance_score":1},{"index":0,"relevance_score":0}]}`},
+		{wire.Rerank, "voyage", `{"data":[{"index":1,"relevance_score":1},{"index":0,"relevance_score":0}]}`},
+		{wire.BedrockRerank, "bedrock", `{"results":[{"index":1,"relevanceScore":1},{"index":0,"relevanceScore":0}]}`},
+	} {
+		t.Run(tc.vendor, func(t *testing.T) {
+			prepared, family, err := PrepareTarget(caller, tc.family, "openai_compatible", tc.vendor, "upstream", nil, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			native, err := wire.NewRequest(family, "route", false, prepared.Document())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := PrepareResponse(native, caller, "route", "").Project([]byte(tc.body)); err == nil {
+				t.Fatalf("accepted two results for %s", prepared.Document().Raw())
+			}
+		})
 	}
 }
 
@@ -218,6 +248,40 @@ func TestPreparedResponseUsesDispatchedInputsAndCallerProjection(t *testing.T) {
 	}
 }
 
+func TestEmbeddingDimensionsFollowDispatchedRequest(t *testing.T) {
+	t.Parallel()
+	caller := parseEmbeddings(t, `{"model":"route","input":"a","dimensions":2}`)
+	for _, tc := range []struct {
+		family                  wire.Format
+		request, valid, invalid string
+	}{
+		{wire.Embeddings, `{"input":"a","dimensions":2}`, `{"data":[{"index":0,"embedding":"AAAAPwAAAAA="}]}`, `{"data":[{"index":0,"embedding":"AAAAPw=="}]}`},
+		{wire.Embeddings, `{"input":"a","output_dimension":2}`, `{"data":[{"index":0,"embedding":[1,2]}]}`, `{"data":[{"index":0,"embedding":[1]}]}`},
+		{wire.GeminiEmbeddings, `{"outputDimensionality":2}`, `{"embedding":{"values":[1,2]}}`, `{"embedding":{"values":[1]}}`},
+		{wire.GeminiEmbeddingsBatch, `{"requests":[{"outputDimensionality":1},{"outputDimensionality":2}]}`, `{"embeddings":[{"values":[1]},{"values":[1,2]}]}`, `{"embeddings":[{"values":[1]},{"values":[1]}]}`},
+		{wire.VertexEmbeddings, `{"instances":[{"content":"a"}],"parameters":{"outputDimensionality":2}}`, `{"predictions":[{"embeddings":{"values":[1,2]}}]}`, `{"predictions":[{"embeddings":{"values":[1]}}]}`},
+		{wire.BedrockEmbeddings, `{"inputText":"a","dimensions":2}`, `{"embedding":[1,2],"inputTextTokenCount":1}`, `{"embedding":[1],"inputTextTokenCount":1}`},
+	} {
+		t.Run(string(tc.family), func(t *testing.T) {
+			doc, err := oif.ParseJSONString(tc.request, oif.Limits{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			native, err := wire.NewRequest(tc.family, "route", false, doc)
+			if err != nil {
+				t.Fatal(err)
+			}
+			codec := PrepareResponse(native, caller, "route", "float")
+			if _, err := codec.Project([]byte(tc.valid)); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := codec.Project([]byte(tc.invalid)); err == nil {
+				t.Fatalf("accepted %s for %s", tc.invalid, tc.request)
+			}
+		})
+	}
+}
+
 func TestPreparedRerankInheritsReturnDocuments(t *testing.T) {
 	t.Parallel()
 	caller := parseRerank(t, `{"model":"route","query":"q","documents":["first",{"text":"second"}],"top_n":1}`)
@@ -250,6 +314,8 @@ func TestEmbeddingAndRerankUsageAccounting(t *testing.T) {
 		body, want string
 	}{
 		{"OpenAI prompt tokens", wire.Embeddings, wire.Embeddings, embeddings, openaiData + `,"usage":{"prompt_tokens":4,"total_tokens":4}}`, `{"input_tokens":4,"output_tokens":0,"total_tokens":4}`},
+		{"OpenAI reported total", wire.Embeddings, wire.Embeddings, embeddings, openaiData + `,"usage":{"prompt_tokens":4,"total_tokens":6}}`, `{"input_tokens":4,"output_tokens":0,"total_tokens":6}`},
+		{"OpenAI total below prompt", wire.Embeddings, wire.Embeddings, embeddings, openaiData + `,"usage":{"prompt_tokens":4,"total_tokens":3}}`, ""},
 		{"OpenAI total only", wire.Embeddings, wire.Embeddings, embeddings, openaiData + `,"usage":{"total_tokens":6}}`, `{"input_tokens":6,"output_tokens":0,"total_tokens":6}`},
 		{"OpenAI usage absent", wire.Embeddings, wire.Embeddings, embeddings, openaiData + `}`, `null`},
 		{"OpenAI usage without counts", wire.Embeddings, wire.Embeddings, embeddings, openaiData + `,"usage":{}}`, ""},
@@ -258,6 +324,7 @@ func TestEmbeddingAndRerankUsageAccounting(t *testing.T) {
 		// https://docs.cloud.google.com/gemini-enterprise-agent-platform/reference/models/text-embeddings-api, accessed 2026-11-28.
 		{"Vertex partial counts are unobserved", wire.VertexEmbeddings, wire.Embeddings, embeddings, `{"predictions":[{"embeddings":{"values":[0.5],"statistics":{"token_count":3}}},{"embeddings":{"values":[0.25]}}]}`, `null`},
 		{"Vertex negative count", wire.VertexEmbeddings, wire.Embeddings, embeddings, `{"predictions":[{"embeddings":{"values":[0.5],"statistics":{"token_count":-1}}},{"embeddings":{"values":[0.25],"statistics":{"token_count":4}}}]}`, ""},
+		{"Vertex count overflow", wire.VertexEmbeddings, wire.Embeddings, embeddings, `{"predictions":[{"embeddings":{"values":[0.5],"statistics":{"token_count":9223372036854775807}}},{"embeddings":{"values":[0.25],"statistics":{"token_count":1}}}]}`, ""},
 		{"Bedrock Titan", wire.BedrockEmbeddings, wire.Embeddings, single, `{"embedding":[0.5],"inputTextTokenCount":5}`, `{"input_tokens":5,"output_tokens":0,"total_tokens":5}`},
 		{"Bedrock Titan without count", wire.BedrockEmbeddings, wire.Embeddings, single, `{"embedding":[0.5]}`, ""},
 		{"rerank tokens", wire.Rerank, wire.Rerank, rerank, results + `,"usage":{"total_tokens":42}}`, `{"input_tokens":42,"output_tokens":0,"total_tokens":42}`},

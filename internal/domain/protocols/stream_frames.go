@@ -124,7 +124,7 @@ func (d *responsesStreamDecoder) responsesFrameVal(t *streamTranslator, root oif
 		}
 		index, _ := wire.Position(wire.Field(root, "output_index"))
 		return d.responseItemSnapshotVal(t, index, item)
-	case "response.completed", "response.incomplete":
+	case "response.completed", "response.incomplete", "response.cancelled":
 		response := wire.Field(root, "response")
 		if t.target != wire.Responses {
 			if err := validateResponsesOutputValue(response); err != nil {

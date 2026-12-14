@@ -124,6 +124,83 @@ func TestWalkDialectsAndMediaCharges(t *testing.T) {
 	}
 }
 
+func TestWalkCountsNativeMediaByKind(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		family wire.Format
+		body   string
+	}{
+		{wire.Gemini, `{"contents":[{"role":"user","parts":[{"inlineData":{"mimeType":"image/png","data":"eA=="}},{"inlineData":{"mimeType":"audio/wav","data":"eA=="}},{"fileData":{"mimeType":"application/pdf","fileUri":"https://example.test/doc.pdf"}}]}]}`},
+		{wire.Bedrock, `{"messages":[{"role":"user","content":[{"text":"describe"},{"image":{"format":"png","source":{"bytes":"eA=="}}},{"audio":{"format":"wav","source":{"bytes":"eA=="}}},{"document":{"format":"pdf","name":"sample","source":{"bytes":"eA=="}}}]}]}`},
+	} {
+		t.Run(string(tc.family), func(t *testing.T) {
+			prompt := WalkWithBreakdown(mustWalkRequest(t, tc.family, tc.body))
+			got := prompt.Estimate(ForModel("fixture", nil), nil)
+			if want := int64(ImageTokens + 2*MediaTokens); got.Breakdown.Media != want || got.Input < want {
+				t.Fatalf("media = %d, input = %d, want %d media tokens", got.Breakdown.Media, got.Input, want)
+			}
+		})
+	}
+}
+
+func TestWalkCountsNativeToolArgumentsAndResults(t *testing.T) {
+	t.Parallel()
+	const data = "a tool payload"
+	for _, tc := range []struct {
+		family wire.Format
+		body   string
+	}{
+		{wire.Anthropic, `{"messages":[{"role":"assistant","content":[{"type":"tool_use","id":"c","name":"f","input":{"query":"a tool payload"}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"c","content":"a tool payload"}]}]}`},
+		{wire.Gemini, `{"contents":[{"role":"model","parts":[{"functionCall":{"name":"f","args":{"query":"a tool payload"}}}]},{"role":"user","parts":[{"functionResponse":{"name":"f","response":{"output":"a tool payload"}}}]}]}`},
+		{wire.Bedrock, `{"messages":[{"role":"assistant","content":[{"toolUse":{"toolUseId":"c","name":"f","input":{"query":"a tool payload"}}}]},{"role":"user","content":[{"toolResult":{"toolUseId":"c","content":[{"text":"a tool payload"}]}}]}]}`},
+		{wire.Bedrock, `{"messages":[{"role":"assistant","content":[{"toolUse":{"toolUseId":"c","name":"f","input":{"query":"a tool payload"}}}]},{"role":"user","content":[{"toolResult":{"toolUseId":"c","content":[{"json":{"answer":"a tool payload"}}]}}]}]}`},
+	} {
+		t.Run(string(tc.family), func(t *testing.T) {
+			count := func(body string) int64 {
+				prompt := WalkWithBreakdown(mustWalkRequest(t, tc.family, body))
+				return prompt.Estimate(ForModel("fixture", nil), nil).Breakdown.ToolCallsResults
+			}
+			extra := strings.Repeat("more", 20)
+			larger := strings.ReplaceAll(tc.body, data, data+extra)
+			if delta := count(larger) - count(tc.body); delta != 2*HeuristicTokens(extra) {
+				t.Fatalf("lengthening the tool argument and result added %d tokens", delta)
+			}
+		})
+	}
+}
+
+func TestWalkCountsTextAcrossOperationFormats(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		family wire.Format
+		body   string
+	}{
+		{wire.Moderation, `{"input":["first","second"]}`},
+		{wire.Moderation, `{"input":[{"type":"text","text":"first"},{"type":"text","text":"second"}]}`},
+		{wire.Rerank, `{"query":"first","documents":["second"]}`},
+		{wire.BedrockRerank, `{"queries":[{"textQuery":{"text":"first"}}],"sources":[{"inlineDocumentSource":{"textDocument":{"text":"second"}}}]}`},
+		{wire.GeminiEmbeddings, `{"content":{"parts":[{"text":"first"},{"text":"second"}]}}`},
+		{wire.GeminiEmbeddingsBatch, `{"requests":[{"content":{"parts":[{"text":"first"}]}},{"content":{"parts":[{"text":"second"}]}}]}`},
+		{wire.VertexEmbeddings, `{"instances":[{"content":"first"},{"content":"second"}]}`},
+		{wire.BedrockEmbeddings, `{"inputText":"first second"}`},
+		{wire.BedrockCount, `{"input":{"converse":{"system":[{"text":"first"}],"messages":[{"role":"user","content":[{"text":"second"}]}]}}}`},
+		{wire.Chat, `{"messages":[{"role":"assistant","reasoning_content":"first","content":"second"}]}`},
+		{wire.Bedrock, `{"messages":[{"role":"assistant","content":[{"reasoningContent":{"reasoningText":{"text":"first","signature":"opaque"}}},{"text":"second"}]}]}`},
+	} {
+		t.Run(string(tc.family), func(t *testing.T) {
+			measure := func(body string) int64 {
+				return Walk(mustWalkRequest(t, tc.family, body)).Estimate(ForModel("fixture", nil), nil).Input
+			}
+			for _, word := range []string{"first", "second"} {
+				longer := strings.Replace(tc.body, word, word+strings.Repeat(" more", 20), 1)
+				if measure(longer) <= measure(tc.body) {
+					t.Errorf("lengthening %q did not increase the input estimate", word)
+				}
+			}
+		})
+	}
+}
+
 func TestWalkDefaultsAndOutputBounds(t *testing.T) {
 	t.Parallel()
 	geminiReq := mustWalkRequest(t, wire.Gemini, `{"contents":[{"role":"user","parts":[{"text":"hello"}]}],"generationConfig":{"temperature":0.2}}`)
@@ -141,6 +218,9 @@ func TestWalkDefaultsAndOutputBounds(t *testing.T) {
 	fromDefaults := Walk(geminiOmitted).Estimate(counter, defaults)
 	if fromDefaults.Output == nil || *fromDefaults.Output != 256 || fromDefaults.Candidates != 2 {
 		t.Fatalf("unexpected Gemini output bounds from defaults: output=%v candidates=%d", fromDefaults.Output, fromDefaults.Candidates)
+	}
+	if withDefaults.Output == nil || *withDefaults.Output != *fromDefaults.Output || withDefaults.Candidates != fromDefaults.Candidates {
+		t.Fatalf("setting temperature changed Gemini output bounds: output=%v candidates=%d", withDefaults.Output, withDefaults.Candidates)
 	}
 
 	chatReq := mustWalkRequest(t, wire.Chat, `{"model":"gpt-5","messages":[{"role":"user","content":"hi"}],"max_completion_tokens":128}`)

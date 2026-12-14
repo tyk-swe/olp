@@ -4,11 +4,13 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"io"
+	"math"
 	"strconv"
 	"strings"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/operations"
+	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 )
 
@@ -86,12 +88,16 @@ func extractEmbeddingResult(source oif.Request, root oif.Value, request Request,
 		for _, prediction := range operations.Member(root, "predictions").Elements() {
 			embedding := operations.Member(prediction, "embeddings")
 			values = append(values, operations.Member(embedding, "values"))
-			n, ok := operations.Int(operations.Member(operations.Member(embedding, "statistics"), "token_count"))
-			if !ok || n < 0 {
+			value := operations.Member(operations.Member(embedding, "statistics"), "token_count")
+			if operations.Optional(value) {
 				observed = false
-			} else {
-				tokens += n
+				continue
 			}
+			n, ok := wire.Count(value)
+			if !ok || n > math.MaxInt64-tokens {
+				return nil, false, nil, operations.Violation("/predictions/embeddings/statistics/token_count", "native_usage")
+			}
+			tokens += n
 		}
 		var usage *operations.Usage
 		if observed {

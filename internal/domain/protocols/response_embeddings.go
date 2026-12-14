@@ -10,7 +10,27 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 )
 
-func embeddingItems(data []json.RawMessage, encoding string) ([]json.RawMessage, error) {
+func embeddingDimensions(request *wire.Request, index int) (int64, bool) {
+	if request == nil {
+		return 0, false
+	}
+	root := request.OIF().Document().Root()
+	switch request.Family {
+	case wire.GeminiEmbeddings:
+		return wire.FieldCount(root, "outputDimensionality")
+	case wire.GeminiEmbeddingsBatch:
+		return wire.FieldCount(wire.Field(root, "requests").Elem(index), "outputDimensionality")
+	case wire.VertexEmbeddings:
+		return wire.FieldCount(wire.Field(root, "parameters"), "outputDimensionality")
+	case wire.Embeddings:
+		if n, ok := wire.FieldCount(root, "output_dimension"); ok {
+			return n, true
+		}
+	}
+	return wire.FieldCount(root, "dimensions")
+}
+
+func embeddingItems(data []json.RawMessage, encoding string, request *wire.Request) ([]json.RawMessage, error) {
 	seen := map[int64]bool{}
 	for i, v := range data {
 		item, e := object(v)
@@ -43,6 +63,9 @@ func embeddingItems(data []json.RawMessage, encoding string) ([]json.RawMessage,
 				return nil, err
 			}
 		}
+		if want, known := embeddingDimensions(request, int(index)); known && int64(len(values)) != want {
+			return nil, protocolError("embedding dimensions do not match request")
+		}
 		for _, value := range values {
 			if math.IsInf(value, 0) || math.IsNaN(value) {
 				return nil, protocolError("non-finite embedding")
@@ -68,12 +91,12 @@ func embeddingItems(data []json.RawMessage, encoding string) ([]json.RawMessage,
 	return data, nil
 }
 
-func nativeEmbeddingsCompletion(values [][]float64, route, encoding string, usage *wire.Usage) (*wire.Completion, error) {
+func nativeEmbeddingsCompletion(values [][]float64, route, encoding string, usage *wire.Usage, request *wire.Request) (*wire.Completion, error) {
 	data := make([]json.RawMessage, len(values))
 	for i, vector := range values {
 		data[i] = raw(Object{"index": raw(i), "embedding": raw(vector)})
 	}
-	checked, err := embeddingItems(data, encoding)
+	checked, err := embeddingItems(data, encoding, request)
 	if err != nil {
 		return nil, err
 	}
@@ -146,7 +169,7 @@ func geminiEmbeddingsObject(body []byte) (Object, error) {
 	return nil, protocolError("invalid native error envelope")
 }
 
-func decodeGeminiEmbedding(body []byte, route, encoding string) (*wire.Completion, error) {
+func decodeGeminiEmbedding(body []byte, route, encoding string, request *wire.Request) (*wire.Completion, error) {
 	f, e := geminiEmbeddingsObject(body)
 	if e != nil {
 		return nil, e
@@ -163,7 +186,7 @@ func decodeGeminiEmbedding(body []byte, route, encoding string) (*wire.Completio
 	if err != nil {
 		return nil, err
 	}
-	return nativeEmbeddingsCompletion([][]float64{values}, route, encoding, usage)
+	return nativeEmbeddingsCompletion([][]float64{values}, route, encoding, usage, request)
 }
 
 // geminiEmbeddingUsage is the usage a Gemini embedding response reports in its
@@ -212,7 +235,7 @@ func decodeGeminiEmbeddingBatch(body []byte, route, encoding string, request *wi
 	if err != nil {
 		return nil, err
 	}
-	return nativeEmbeddingsCompletion(values, route, encoding, usage)
+	return nativeEmbeddingsCompletion(values, route, encoding, usage, request)
 }
 
 func decodeVertexEmbeddings(body []byte, route, encoding string, request *wire.Request) (*wire.Completion, error) {
@@ -248,7 +271,7 @@ func decodeVertexEmbeddings(body []byte, route, encoding string, request *wire.R
 			return nil, e
 		} else if present(statistics["token_count"]) {
 			n, ok := count(statistics["token_count"])
-			if !ok {
+			if !ok || n > math.MaxInt64-tokens {
 				return nil, protocolError("invalid embeddings usage")
 			}
 			tokens += n
@@ -259,10 +282,10 @@ func decodeVertexEmbeddings(body []byte, route, encoding string, request *wire.R
 	if counted == len(predictions) {
 		usage = &wire.Usage{InputTokens: tokens, TotalTokens: tokens}
 	}
-	return nativeEmbeddingsCompletion(values, route, encoding, usage)
+	return nativeEmbeddingsCompletion(values, route, encoding, usage, request)
 }
 
-func decodeBedrockEmbedding(body []byte, route, encoding string) (*wire.Completion, error) {
+func decodeBedrockEmbedding(body []byte, route, encoding string, request *wire.Request) (*wire.Completion, error) {
 	f, e := object(body)
 	if e != nil {
 		return nil, protocolError("invalid embeddings result")
@@ -282,7 +305,7 @@ func decodeBedrockEmbedding(body []byte, route, encoding string) (*wire.Completi
 		return nil, protocolError("invalid embeddings usage")
 	}
 	usage := &wire.Usage{InputTokens: n, TotalTokens: n}
-	return nativeEmbeddingsCompletion([][]float64{values}, route, encoding, usage)
+	return nativeEmbeddingsCompletion([][]float64{values}, route, encoding, usage, request)
 }
 
 func decodeEmbeddings(body []byte, route, encoding string, request *wire.Request) (*wire.Completion, error) {
@@ -297,7 +320,7 @@ func decodeEmbeddings(body []byte, route, encoding string, request *wire.Request
 	if err := validateEmbeddingCount(request, len(data)); err != nil {
 		return nil, err
 	}
-	data, err := embeddingItems(data, encoding)
+	data, err := embeddingItems(data, encoding, request)
 	if err != nil {
 		return nil, err
 	}
@@ -310,14 +333,15 @@ func decodeEmbeddings(body []byte, route, encoding string, request *wire.Request
 		return nil, e
 	}
 	if usage != nil {
-		n, ok := count(usage["prompt_tokens"])
-		if !ok {
-			n, ok = count(usage["total_tokens"])
-		}
-		if !ok {
+		prompt, hasPrompt := count(usage["prompt_tokens"])
+		total, hasTotal := count(usage["total_tokens"])
+		if !hasPrompt && !hasTotal || hasPrompt && hasTotal && total < prompt {
 			return nil, protocolError("invalid embeddings usage")
 		}
-		c.Usage = &wire.Usage{InputTokens: n, TotalTokens: n}
+		if !hasPrompt {
+			prompt = total
+		}
+		c.Usage = &wire.Usage{InputTokens: prompt, TotalTokens: max(prompt, total)}
 	}
 	return c, nil
 }

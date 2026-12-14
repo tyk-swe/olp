@@ -41,6 +41,8 @@ func (st *geminiStreamState) apply(root oif.Value) error {
 	}
 	if st.c.UpstreamID == "" {
 		st.c.UpstreamID = strings.Clone(wire.StringValue(wire.Field(root, "responseId")))
+	}
+	if st.c.ProviderModel == "" {
 		st.c.ProviderModel = strings.Clone(wire.StringValue(wire.Field(root, "modelVersion")))
 	}
 	chunkFinish, err := st.applyCandidates(candidates)

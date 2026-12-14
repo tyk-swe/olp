@@ -139,6 +139,11 @@ func TestLiftResultEnforcesCandidateIdentityEchoAndUsage(t *testing.T) {
 			`{"model":"m","query":"q","documents":["a"],"return_documents":true}`,
 			`{"results":[{"index":0,"relevance_score":0.9}]}`,
 		},
+		"null echoed document when return_documents is true": {
+			"rerank",
+			`{"model":"m","query":"q","documents":["a"],"return_documents":true}`,
+			`{"results":[{"index":0,"relevance_score":0.9,"document":null}]}`,
+		},
 		"negative total_tokens": {
 			"rerank",
 			`{"model":"m","query":"q","documents":["a"]}`,

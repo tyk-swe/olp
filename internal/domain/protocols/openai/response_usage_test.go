@@ -192,6 +192,31 @@ func TestIncompleteToolResponsesPreserveFinishReasonAndUsage(t *testing.T) {
 	}
 }
 
+func TestResponsesStreamUsesTerminalEventWhenStatusIsOmitted(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ kind, detail, finish string }{
+		{"response.incomplete", "max_output_tokens", "length"},
+		{"response.incomplete", "content_filter", "content_filter"},
+		{"response.cancelled", "", "cancelled"},
+	} {
+		t.Run(tc.finish, func(t *testing.T) {
+			events := `data: {"type":"` + tc.kind + `","response":{"id":"r","output":[{"type":"function_call","call_id":"c","name":"lookup","arguments":"{}"}],"incomplete_details":{"reason":"` + tc.detail + `"}}}` + "\n\n"
+			stream, err := Stream(wire.Responses, strings.NewReader(events), 4096, "route")
+			if err != nil || stream.FinishReason != tc.finish {
+				t.Errorf("stream = %+v, err = %v, want %s", stream, err, tc.finish)
+			}
+			aggregate, err := Aggregate(wire.Responses, strings.NewReader(events), 4096, 4096)
+			if err != nil {
+				t.Fatal(err)
+			}
+			reply, err := DecodeResponse(aggregate.Body, "route")
+			if err != nil || reply.FinishReason != tc.finish {
+				t.Fatalf("aggregate = %s, err = %v, want %s", aggregate.Body, err, tc.finish)
+			}
+		})
+	}
+}
+
 func TestChatUsageAccounting(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ name, usage, want string }{
@@ -203,6 +228,7 @@ func TestChatUsageAccounting(t *testing.T) {
 		{"null total is computed", `{"prompt_tokens":11,"completion_tokens":7,"total_tokens":null}`, `{"input_tokens":11,"output_tokens":7,"total_tokens":18}`},
 		{"unusable total is computed", `{"prompt_tokens":11,"completion_tokens":7,"total_tokens":-1}`, `{"input_tokens":11,"output_tokens":7,"total_tokens":18}`},
 		{"unusable optional counts are ignored", `{"prompt_tokens":11,"completion_tokens":7,"prompt_tokens_details":{"cached_tokens":-1,"audio_tokens":"5"},"completion_tokens_details":{"reasoning_tokens":1.5}}`, `{"input_tokens":11,"output_tokens":7,"total_tokens":18}`},
+		{"reasoning is part of output", `{"prompt_tokens":11,"completion_tokens":7,"completion_tokens_details":{"reasoning_tokens":9}}`, `{"input_tokens":11,"output_tokens":7,"total_tokens":18,"reasoning_tokens":7}`},
 		{"null usage", `null`, `null`},
 		{"output not reported", `{"prompt_tokens":11,"total_tokens":11}`, `null`},
 		{"negative input", `{"prompt_tokens":-1,"completion_tokens":7}`, ""},

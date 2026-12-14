@@ -26,12 +26,19 @@ func encodeRerank(vendor string, f Object) ([]byte, error) {
 	return json.Marshal(f)
 }
 
-func rerankDocuments(r *wire.Request) (int, []string) {
+func rerankLimit(r *wire.Request) (int64, bool) {
 	if r == nil {
-		return -1, nil
+		return 0, false
 	}
-	texts := rerankDocumentTexts(r)
-	return len(texts), texts
+	doc := r.OIF().Document()
+	if r.Family == wire.BedrockRerank {
+		limit, _ := doc.Lookup("/rerankingConfiguration/bedrockRerankingConfiguration/numberOfResults")
+		return wire.Count(limit)
+	}
+	if n, ok := wire.FieldCount(doc.Root(), "top_n"); ok {
+		return n, true
+	}
+	return wire.FieldCount(doc.Root(), "top_k")
 }
 
 func rerankDocumentTexts(r *wire.Request) []string {
@@ -76,12 +83,11 @@ func decodeRerank(body []byte, route string, request *wire.Request) (*wire.Compl
 	if e != nil {
 		return nil, protocolError("invalid rerank result")
 	}
-	documents, texts := rerankDocuments(request)
-	wantDocuments := rerankReturnDocuments(request)
+	texts := rerankDocumentTexts(request)
 	c := &wire.Completion{FinishReason: "stop"}
 	out := Object{"object": raw("list"), "model": raw(route)}
 	if present(f["results"]) {
-		results, err := rerankResults(arr(f["results"]), "relevance_score", true, documents, texts, wantDocuments)
+		results, err := rerankResults(arr(f["results"]), "relevance_score", true, request, texts)
 		if err != nil {
 			return nil, err
 		}
@@ -119,7 +125,7 @@ func decodeRerank(body []byte, route string, request *wire.Request) (*wire.Compl
 			}
 		}
 	} else if present(f["data"]) {
-		results, err := rerankResults(arr(f["data"]), "relevance_score", true, documents, texts, wantDocuments)
+		results, err := rerankResults(arr(f["data"]), "relevance_score", true, request, texts)
 		if err != nil {
 			return nil, err
 		}
@@ -157,10 +163,14 @@ func rerankTokenUsage(raw json.RawMessage) (*wire.Usage, error) {
 	return &wire.Usage{InputTokens: n, TotalTokens: n}, nil
 }
 
-func rerankResults(items []json.RawMessage, scoreField string, verifyEcho bool, documents int, texts []string, wantDocuments bool) ([]Object, error) {
+func rerankResults(items []json.RawMessage, scoreField string, verifyEcho bool, request *wire.Request, texts []string) ([]Object, error) {
 	if len(items) == 0 {
 		return nil, protocolError("missing rerank results")
 	}
+	if limit, ok := rerankLimit(request); ok && int64(len(items)) > limit {
+		return nil, protocolError("rerank results exceed requested count")
+	}
+	wantDocuments := rerankReturnDocuments(request)
 	seen := map[int64]bool{}
 	results := make([]Object, 0, len(items))
 	for _, v := range items {
@@ -169,7 +179,7 @@ func rerankResults(items []json.RawMessage, scoreField string, verifyEcho bool, 
 			return nil, protocolError("invalid rerank result")
 		}
 		index, ok := count(item["index"])
-		if !ok || seen[index] || documents >= 0 && index >= int64(documents) {
+		if !ok || seen[index] || request != nil && index >= int64(len(texts)) {
 			return nil, protocolError("invalid rerank index")
 		}
 		seen[index] = true

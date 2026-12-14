@@ -2,6 +2,7 @@ package estimate
 
 import (
 	"encoding/json"
+	"strings"
 
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 )
@@ -59,11 +60,28 @@ func (w walker) dialect(n node) {
 	if !f.exists() {
 		return
 	}
-	if f.get("inlineData").present() || f.get("fileData").present() || f.get("type").source() == `"image"` {
-		w.in.addMedia(ImageTokens)
+	if tokens := dialectMediaTokens(f); tokens > 0 {
+		w.in.addMedia(tokens)
+		return
+	}
+	if reasoning := f.get("reasoningContent"); reasoning.present() {
+		w.with(unclassified).toolText(reasoning.object().get("reasoningText").object().get("text"))
+		w.in.approx = true
+		return
+	}
+	if payload := f.get("json"); w.category == toolCallsResults && payload.present() {
+		w.schema(payload)
 		return
 	}
 	switch f.get("type").source() {
+	case `"image"`:
+		w.in.addMedia(ImageTokens)
+		return
+	case `"tool_use"`:
+		tool := w.with(toolCallsResults)
+		tool.toolText(f.get("name"))
+		tool.schema(f.get("input"))
+		return
 	case `"thinking"`:
 		w.with(unclassified).toolText(f.get("thinking"))
 		w.in.approx = true
@@ -79,10 +97,18 @@ func (w walker) dialect(n node) {
 	if isNativeToolBlock(f) {
 		w.in.approx = true
 	}
-	for _, key := range [...]string{"text", "content", "parts", "contents", "systemInstruction", "functionResponse", "functionCall", "input", "output"} {
+	for _, key := range [...]string{"text", "content", "parts", "contents", "systemInstruction", "functionResponse", "functionCall", "toolUse", "toolResult", "input", "output"} {
 		if value := f.get(key); value.present() {
 			switch key {
-			case "functionResponse", "functionCall", "input", "output":
+			case "functionCall", "toolUse":
+				w.with(toolCallsResults).schema(value)
+			case "functionResponse":
+				tool := w.with(toolCallsResults)
+				response := value.object()
+				tool.toolText(response.get("name"))
+				tool.schema(response.get("response"))
+				tool.dialect(response.get("parts"))
+			case "toolResult", "input", "output":
 				w.in.approx = true
 				w.with(toolCallsResults).dialect(value)
 			case "systemInstruction":
@@ -92,6 +118,29 @@ func (w walker) dialect(n node) {
 			}
 		}
 	}
+}
+
+func dialectMediaTokens(part object) int64 {
+	if part.get("image").present() {
+		return ImageTokens
+	}
+	if part.get("audio").present() || part.get("video").present() || part.get("document").present() {
+		return MediaTokens
+	}
+	for _, key := range [...]string{"inlineData", "inline_data", "fileData", "file_data"} {
+		if data := part.get(key); data.present() {
+			source := data.object()
+			mime, _, ok := source.get("mimeType").text()
+			if !ok {
+				mime, _, _ = source.get("mime_type").text()
+			}
+			if mime == "" || strings.HasPrefix(strings.ToLower(mime), "image/") {
+				return ImageTokens
+			}
+			return MediaTokens
+		}
+	}
+	return 0
 }
 
 func (w walker) document(block object) {
@@ -131,6 +180,13 @@ func OutputBounds(request *wire.Request, defaults map[string]json.RawMessage) (o
 	}
 	if request != nil && request.Family.Surface() == "gemini" {
 		config := jsonObject(field("generationConfig"))
+		if config != nil && len(defaults["generationConfig"]) != 0 {
+			for name, value := range jsonObject(defaults["generationConfig"]) {
+				if _, present := config[name]; !present {
+					config[name] = value
+				}
+			}
+		}
 		if v, ok := integerValue(config["maxOutputTokens"]); ok {
 			output = &v
 		}

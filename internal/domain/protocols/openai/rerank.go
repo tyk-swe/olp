@@ -19,7 +19,7 @@ func validateRerank(fields map[string]json.RawMessage) error {
 	}
 	for i, item := range items {
 		var document string
-		if err := json.Unmarshal(item, &document); err == nil {
+		if err := json.Unmarshal(item, &document); err == nil && !isNull(item) {
 			if len(document) > 1<<20 {
 				return invalid(fmt.Sprintf("documents[%d]", i), "Each document must be at most 1 MiB.")
 			}

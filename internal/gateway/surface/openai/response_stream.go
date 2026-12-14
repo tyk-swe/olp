@@ -34,6 +34,7 @@ type storedStream struct {
 	projection refs.ResponseProjection
 	exchange   *kernel.PinnedExchange
 	limit      int
+	usage      openai.ResponseStreamUsage
 }
 
 type storedStreamStatus struct {
@@ -123,8 +124,8 @@ func (t storedStream) strict() bool {
 	return t.resource.Kind == resources.KindStrictResponse
 }
 
-func (t storedStream) observe(ctx context.Context, event oif.Event, seen storedStreamStatus) (storedStreamStatus, error) {
-	observation, lifecycle, err := openai.ObserveResponseEventUsage(event)
+func (t *storedStream) observe(ctx context.Context, event oif.Event, seen storedStreamStatus) (storedStreamStatus, error) {
+	observation, lifecycle, err := t.usage.Observe(event)
 	if err != nil {
 		return seen, err
 	}

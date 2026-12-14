@@ -185,7 +185,37 @@ func walkInput(in *input, family wire.Format, field func(string) node) {
 		dialogue.items(field("messages"))
 	case wire.Embeddings:
 		w.embedding(field("input"))
-	case wire.Responses, wire.InputTokens, wire.Moderation:
+	case wire.GeminiEmbeddings:
+		w.dialect(field("content"))
+	case wire.GeminiEmbeddingsBatch:
+		w.dialect(field("requests"))
+	case wire.VertexEmbeddings:
+		w.dialect(field("instances"))
+	case wire.BedrockEmbeddings:
+		w.text(field("inputText"))
+	case wire.Rerank:
+		w.text(field("query"))
+		for _, document := range field("documents").elements() {
+			if !w.text(document) {
+				w.schema(document)
+			}
+		}
+	case wire.BedrockRerank:
+		for _, query := range field("queries").elements() {
+			w.text(query.object().get("textQuery").object().get("text"))
+		}
+		for _, source := range field("sources").elements() {
+			inline := source.object().get("inlineDocumentSource").object()
+			w.text(inline.get("textDocument").object().get("text"))
+		}
+	case wire.BedrockCount:
+		converse := field("input").object().get("converse").object()
+		dialogue.dialectMessages(converse.get("messages"))
+		w.with(instructions).dialectSystem(converse.get("system"))
+		definitions.schema(converse.get("toolConfig"))
+	case wire.Moderation:
+		dialogue.content(field("input"))
+	case wire.Responses, wire.InputTokens:
 		dialogue.items(field("input"))
 		w.with(instructions).instructions(field("instructions"))
 	}
@@ -273,6 +303,10 @@ func (w walker) items(n node) {
 		calls := w.with(toolCallsResults)
 		if item.get("type").source() == `"reasoning"` {
 			w.with(unclassified).reasoning(item)
+		}
+		if text := wire.ChatReasoningText(item.value); text != "" {
+			w.in.addText(text, true, unclassified)
+			w.in.approx = true
 		}
 		parts.content(item.get("content"))
 		calls.content(item.get("output"))

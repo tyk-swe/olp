@@ -53,13 +53,12 @@ func decodeBedrockRerank(body []byte, route string, request *wire.Request) (*wir
 	if len(items) == 0 {
 		return nil, protocolError("missing rerank results")
 	}
-	documents, texts := rerankDocuments(request)
-	wantDocuments := rerankReturnDocuments(request)
-	results, err := rerankResults(items, "relevanceScore", false, documents, texts, wantDocuments)
+	texts := rerankDocumentTexts(request)
+	results, err := rerankResults(items, "relevanceScore", false, request, texts)
 	if err != nil {
 		return nil, err
 	}
-	queries := strconv.Itoa((max(documents, 1) + bedrockRerankSourcesPerQuery - 1) / bedrockRerankSourcesPerQuery)
+	queries := strconv.Itoa((max(len(texts), 1) + bedrockRerankSourcesPerQuery - 1) / bedrockRerankSourcesPerQuery)
 	return &wire.Completion{FinishReason: "stop", Usage: &wire.Usage{MediaUnits: &queries},
 		Body: raw(Object{"object": raw("list"), "model": raw(route), "results": raw(results)})}, nil
 }

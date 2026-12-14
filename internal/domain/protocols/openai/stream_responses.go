@@ -19,6 +19,7 @@ type responsesStream struct {
 	terminalErr error
 	c           *wire.Completion
 	upstreamID  string
+	usage       ResponseStreamUsage
 }
 
 func (s *responsesStream) frame(f sse.Frame, source oif.Document) error {
@@ -38,7 +39,7 @@ func (s *responsesStream) frame(f sse.Frame, source oif.Document) error {
 		}
 		s.terminalErr, s.done = upstream, true
 	}
-	observed, err := observeResponseEventValue(root, kind)
+	observed, err := s.usage.observeValue(root, kind)
 	if err != nil {
 		return err
 	}
@@ -75,7 +76,7 @@ func (s *responsesStream) applyLifecycle(source oif.Document, kind string, obser
 		s.upstreamID = strings.Clone(upstreamID)
 	}
 	if wire.IsTerminalResponseEvent(kind) {
-		completion, err := responseSummaryValue(response, observed.usage.Usage, s.collect)
+		completion, err := responseSummaryValue(response, observed.usage.Status, observed.usage.Usage, s.collect)
 		if err != nil {
 			return source.Raw(), err
 		}

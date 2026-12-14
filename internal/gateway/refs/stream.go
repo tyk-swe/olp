@@ -17,7 +17,7 @@ func (r *Response) Observe(ctx context.Context, fact *events.AttemptFact, event 
 	if r == nil {
 		return nil
 	}
-	observation, lifecycle, err := openai.ObserveResponseEventUsage(event)
+	observation, lifecycle, err := r.streamUsage.Observe(event)
 	if err != nil {
 		return errResponseMapping
 	}
@@ -76,7 +76,11 @@ func (r *Response) Frame(ctx context.Context, fact *events.AttemptFact, frame []
 	if err != nil {
 		return nil, errResponseMapping
 	}
-	observation, lifecycle, err := openai.ObserveResponseEventUsage(nativeEvent)
+	readUsage := openai.ObserveResponseEventUsage
+	if observe {
+		readUsage = r.streamUsage.Observe
+	}
+	observation, lifecycle, err := readUsage(nativeEvent)
 	if err != nil {
 		return nil, errResponseMapping
 	}

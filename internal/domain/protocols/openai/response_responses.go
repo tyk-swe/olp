@@ -39,9 +39,12 @@ func decodeResponse(body []byte, route string, background bool) (*wire.Completio
 	if err != nil {
 		return nil, err
 	}
-	c, err := responseSummaryValue(root, usage, true)
+	c, err := responseSummaryValue(root, status, usage, true)
 	if err != nil {
 		return nil, err
+	}
+	if usage != nil {
+		usage.ToolCalls = responseToolCallsDocument(wire.Field(root, "output"))
 	}
 	c.UsageComplete = !pending && c.Usage != nil
 	c.Native = source
@@ -73,7 +76,7 @@ func terminalResponseErrorValue(root oif.Value) error {
 	}
 }
 
-func responseSummaryValue(root oif.Value, usage *wire.Usage, collect bool) (*wire.Completion, error) {
+func responseSummaryValue(root oif.Value, status string, usage *wire.Usage, collect bool) (*wire.Completion, error) {
 	output, present := root.Lookup("output")
 	if !present || output.Kind() != oif.Array {
 		return nil, &wire.ProtocolError{Detail: "response has no output array"}
@@ -89,15 +92,12 @@ func responseSummaryValue(root oif.Value, usage *wire.Usage, collect bool) (*wir
 	if err != nil {
 		return nil, err
 	}
-	if usage != nil {
-		usage.ToolCalls = responseToolCallsDocument(output)
-	}
-	c.FinishReason = responseFinishReason(root, hasToolCalls)
+	c.FinishReason = responseFinishReason(root, status, hasToolCalls)
 	return c, nil
 }
 
 func collectResponseOutput(output oif.Value, c *wire.Completion, collect bool) (bool, error) {
-	var text, reasoning strings.Builder
+	var text, reasoning, refusal strings.Builder
 	hasToolCalls := false
 	for i := range output.Len() {
 		item := output.Elem(i)
@@ -108,7 +108,7 @@ func collectResponseOutput(output oif.Value, c *wire.Completion, collect bool) (
 		switch kind {
 		case "message":
 			if collect {
-				collectResponseMessage(item, c, &text)
+				collectResponseMessage(item, &text, &refusal)
 			}
 		case "reasoning":
 			if collect {
@@ -124,11 +124,12 @@ func collectResponseOutput(output oif.Value, c *wire.Completion, collect bool) (
 	if collect {
 		c.OutputText = text.String()
 		c.ReasoningText = reasoning.String()
+		c.Refusal = refusal.String()
 	}
 	return hasToolCalls, nil
 }
 
-func collectResponseMessage(item oif.Value, c *wire.Completion, text *strings.Builder) {
+func collectResponseMessage(item oif.Value, text, refusal *strings.Builder) {
 	parts, _ := item.Lookup("content")
 	for j := range parts.Len() {
 		part := parts.Elem(j)
@@ -140,9 +141,7 @@ func collectResponseMessage(item oif.Value, c *wire.Completion, text *strings.Bu
 			value, _ := wire.FieldString(part, "text")
 			text.WriteString(value)
 		case "refusal":
-			if refusal, ok := wire.FieldString(part, "refusal"); ok {
-				c.Refusal = strings.Clone(refusal)
-			}
+			refusal.WriteString(wire.StringValue(wire.Field(part, "refusal")))
 		}
 	}
 }
@@ -178,9 +177,10 @@ func decodeResponseToolCall(item oif.Value) wire.ToolCall {
 	return tc
 }
 
-func responseFinishReason(root oif.Value, hasToolCalls bool) string {
-	status, _ := wire.FieldString(root, "status")
+func responseFinishReason(root oif.Value, status string, hasToolCalls bool) string {
 	switch {
+	case status == "cancelled":
+		return "cancelled"
 	case status == "incomplete":
 		if details, present := root.Lookup("incomplete_details"); present && details.Kind() == oif.Object {
 			if reason, ok := wire.FieldString(details, "reason"); ok && reason == "content_filter" {
@@ -200,32 +200,25 @@ func responseFinishReason(root oif.Value, hasToolCalls bool) string {
 func responseToolCallsDocument(output oif.Value) map[string]int64 {
 	var calls map[string]int64
 	for i := range output.Len() {
-		item := output.Elem(i)
-		kind, ok := item.Lookup("type")
-		if !ok || kind.Kind() != oif.String {
-			continue
-		}
-		name, ok := kind.Chars()
-		if !ok || name != "web_search_call" && name != "file_search_call" {
-			continue
-		}
-		status, ok := item.Lookup("status")
-		if !ok || status.Kind() != oif.String {
-			continue
-		}
-		done, ok := status.Chars()
-		if !ok || done != "completed" {
-			continue
-		}
-		if calls == nil {
-			calls = map[string]int64{}
-		}
-		switch name {
-		case "web_search_call":
-			calls["web_search"]++
-		case "file_search_call":
-			calls["file_search"]++
+		if name := completedSearch(output.Elem(i)); name != "" {
+			if calls == nil {
+				calls = make(map[string]int64)
+			}
+			calls[name]++
 		}
 	}
 	return calls
+}
+
+func completedSearch(item oif.Value) string {
+	if status, _ := wire.FieldString(item, "status"); status != "completed" {
+		return ""
+	}
+	switch kind, _ := wire.FieldString(item, "type"); kind {
+	case "web_search_call":
+		return "web_search"
+	case "file_search_call":
+		return "file_search"
+	}
+	return ""
 }
