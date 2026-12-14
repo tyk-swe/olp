@@ -24,8 +24,12 @@ func encodeCompletionChat(r *wire.Request, target wire.Format, kind, vendor, mod
 	if json.Unmarshal(f["prompt"], &prompt) != nil {
 		return "", target, unsupported("prompt")
 	}
+	isOne := func(value string) bool {
+		n, ok := wire.ParseCount(value)
+		return ok && n == 1
+	}
 	n := cmp.Or(string(f["n"]), strings.TrimSpace(string(defaults["n"])), "1")
-	if string(f["best_of"]) == "1" && (n == "1" || n == "null") {
+	if isOne(string(f["best_of"])) && (n == "null" || isOne(n)) {
 		delete(f, "best_of")
 	}
 	if string(f["echo"]) == "false" {
