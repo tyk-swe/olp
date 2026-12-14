@@ -474,11 +474,24 @@ func (g *storedGateway) send(t *testing.T, method, path string, headers map[stri
 	return response.Header, raw
 }
 
-func (g *storedGateway) call(t *testing.T, key, method, path, contentType, body string, want int) retainedObject {
+func (g *storedGateway) call(t *testing.T, key, method, path string, want int) retainedObject {
 	t.Helper()
-	_, raw := g.send(t, method, path, map[string]string{"Authorization": "Bearer " + key, "Content-Type": contentType}, body, want)
+	_, raw := g.send(t, method, path, map[string]string{"Authorization": "Bearer " + key}, "", want)
+	return decodeRetained(t, raw)
+}
+
+func (g *storedGateway) post(t *testing.T, key, path, contentType, body string, want int) retainedObject {
+	t.Helper()
+	_, raw := g.send(t, http.MethodPost, path, map[string]string{"Authorization": "Bearer " + key, "Content-Type": contentType}, body, want)
+	return decodeRetained(t, raw)
+}
+
+func decodeRetained(t *testing.T, raw []byte) retainedObject {
+	t.Helper()
 	var decoded retainedObject
-	_ = json.Unmarshal(raw, &decoded)
+	if err := json.Unmarshal(raw, &decoded); err != nil {
+		t.Fatalf("invalid resource response %q: %v", raw, err)
+	}
 	return decoded
 }
 
@@ -497,6 +510,21 @@ func (s *terminals) all() []events.Envelope {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return slices.Clone(s.seen)
+}
+
+func (s *terminals) checkAttempts(t *testing.T, name string, before int, want ...string) {
+	t.Helper()
+	seen := s.all()
+	if len(seen) != before+1 {
+		t.Fatalf("%s produced %d terminal records, want one", name, len(seen)-before)
+	}
+	got := make([]string, len(seen[before].Attempts))
+	for i, attempt := range seen[before].Attempts {
+		got[i] = attempt.Class
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("%s recorded attempt classes %q, want %q", name, got, want)
+	}
 }
 
 type storeProvider struct {

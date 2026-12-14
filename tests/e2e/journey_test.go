@@ -258,7 +258,7 @@ func TestManagementTransportDeniesForeignOriginsExceptOnProtocolEndpoints(t *tes
 	}
 }
 
-func TestPlaygroundRunsARouteForItsProjectMembersStreamsItAndAccountsItToTheInstallation(t *testing.T) {
+func TestPlaygroundMemberAccessStreamingAndUsage(t *testing.T) {
 	t.Parallel()
 	s := startService(t)
 	owner := s.Owner()

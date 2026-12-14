@@ -30,7 +30,7 @@ func agentObjects(issues string) map[string]string {
 	return replies
 }
 
-func TestAgentResourcesBindTheirBaseAgentPageNewestFirstAndKeepOrForgetWhatEachProviderAnswerDecides(t *testing.T) {
+func TestAgentBaseBindingPaginationAndRetention(t *testing.T) {
 	t.Parallel()
 	pool, _ := harness.Database(t)
 	provider := &storeProvider{issues: "1", objects: agentObjects, scripted: map[string]string{}, statuses: map[string]int{}}
@@ -74,17 +74,7 @@ func TestAgentResourcesBindTheirBaseAgentPageNewestFirstAndKeepOrForgetWhatEachP
 		if got != reason {
 			t.Fatalf("%s %s answered %s, want reason %q", method, path, raw, reason)
 		}
-		seen := sink.all()
-		if len(seen) != before+1 {
-			t.Fatalf("%s %s recorded %d requests, want one", method, path, len(seen)-before)
-		}
-		recorded := make([]string, 0, len(seen[before].Attempts))
-		for _, attempt := range seen[before].Attempts {
-			recorded = append(recorded, attempt.Class)
-		}
-		if !slices.Equal(recorded, classes) {
-			t.Fatalf("%s %s recorded attempts %v, want %v", method, path, recorded, classes)
-		}
+		sink.checkAttempts(t, method+" "+path, before, classes...)
 		return header, reply.agentReply
 	}
 	kept := func(id string) string {

@@ -63,10 +63,20 @@ func openAIReplies(_ string, nth int) map[string]string {
 	return replies
 }
 
-func TestABatchUploadToAVendorThatRefusesBatchesAnswersWithTheVendorsOwnReason(t *testing.T) {
+const assistantsUpload = "--b\r\nContent-Disposition: form-data; name=\"purpose\"\r\n\r\nassistants\r\n--b\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.txt\"\r\nContent-Type: text/plain\r\n\r\nhello\r\n--b--\r\n"
+
+func batchLine(model string) string {
+	return `{"custom_id":"one","method":"POST","url":"/v1/chat/completions","body":{"model":"` + model + `","messages":[{"role":"user","content":"hi"}]}}` + "\n"
+}
+
+func batchFileForm(line string) string {
+	return "--b\r\nContent-Disposition: form-data; name=\"purpose\"\r\n\r\nbatch\r\n--b\r\nContent-Disposition: form-data; name=\"file\"; filename=\"batch.jsonl\"\r\nContent-Type: application/jsonl\r\n\r\n" + line + "\r\n--b--\r\n"
+}
+
+func TestBatchUploadReturnsVendorRefusalReason(t *testing.T) {
 	t.Parallel()
 	pool, _ := harness.Database(t)
-	const form = "--b\r\nContent-Disposition: form-data; name=\"purpose\"\r\n\r\nbatch\r\n--b\r\nContent-Disposition: form-data; name=\"file\"; filename=\"batch.jsonl\"\r\nContent-Type: application/jsonl\r\n\r\n{}\n\r\n--b--\r\n"
+	form := batchFileForm("{}\n")
 	for _, vendor := range vendors.All() {
 		if vendor.BatchRefusal == "" {
 			continue
@@ -89,7 +99,7 @@ func TestABatchUploadToAVendorThatRefusesBatchesAnswersWithTheVendorsOwnReason(t
 	}
 }
 
-func TestFilesAndBatchesHideProviderIdentifiersIsolateKeysAndSpendTheProviderCredential(t *testing.T) {
+func TestOpenAIFilesAndBatchesIsolateKeysAndProviderIDs(t *testing.T) {
 	t.Parallel()
 	pool, _ := harness.Database(t)
 	const slug, model = "stored-batch", "batch-model"
@@ -111,9 +121,8 @@ func TestFilesAndBatchesHideProviderIdentifiersIsolateKeysAndSpendTheProviderCre
 	})
 	g.key(t, "owner")
 	g.key(t, "stranger")
-	line := `{"custom_id":"one","method":"POST","url":"/v1/chat/completions","body":{"model":"` + slug + `","messages":[{"role":"user","content":"hi"}]}}`
-	form := "--b\r\nContent-Disposition: form-data; name=\"purpose\"\r\n\r\nbatch\r\n--b\r\nContent-Disposition: form-data; name=\"file\"; filename=\"batch.jsonl\"\r\nContent-Type: application/jsonl\r\n\r\n" + line + "\n\r\n--b--\r\n"
-	file := g.call(t, "owner", "POST", "/v1/files", "multipart/form-data; boundary=b", form, 200)
+	form := batchFileForm(batchLine(slug))
+	file := g.post(t, "owner", "/v1/files", "multipart/form-data; boundary=b", form, 200)
 	if file.ID == "" {
 		t.Fatal("upload returned no file identifier")
 	}
@@ -124,25 +133,25 @@ func TestFilesAndBatchesHideProviderIdentifiersIsolateKeysAndSpendTheProviderCre
 	if !strings.Contains(uploads[0].body, `"model":"`+model+`"`) || strings.Contains(uploads[0].body, slug) {
 		t.Fatalf("uploaded lines must name the provider model instead of the route: %s", uploads[0].body)
 	}
-	if got := g.call(t, "owner", "GET", "/v1/files/"+file.ID, "", "", 200); got.ID != file.ID {
+	if got := g.call(t, "owner", "GET", "/v1/files/"+file.ID, 200); got.ID != file.ID {
 		t.Fatalf("file read returned %q, want %q", got.ID, file.ID)
 	}
-	if got := g.call(t, "owner", "GET", "/v1/files", "", "", 200).identifiers(); !slices.Equal(got, []string{file.ID}) {
+	if got := g.call(t, "owner", "GET", "/v1/files", 200).identifiers(); !slices.Equal(got, []string{file.ID}) {
 		t.Fatalf("owner lists files %v, want only %s", got, file.ID)
 	}
-	g.call(t, "owner", "GET", "/v1/files/"+file.ID+"/content", "", "", 200)
+	g.send(t, "GET", "/v1/files/"+file.ID+"/content", map[string]string{"Authorization": "Bearer owner"}, "", 200)
 
-	g.call(t, "stranger", "GET", "/v1/files/"+file.ID, "", "", 404)
-	if got := g.call(t, "stranger", "GET", "/v1/files", "", "", 200).identifiers(); len(got) != 0 {
+	g.call(t, "stranger", "GET", "/v1/files/"+file.ID, 404)
+	if got := g.call(t, "stranger", "GET", "/v1/files", 200).identifiers(); len(got) != 0 {
 		t.Fatalf("another key lists files %v", got)
 	}
 	submission := `{"input_file_id":"` + file.ID + `","endpoint":"/v1/chat/completions","completion_window":"24h"}`
-	g.call(t, "stranger", "POST", "/v1/batches", "application/json", submission, 404)
+	g.post(t, "stranger", "/v1/batches", "application/json", submission, 404)
 	if sent := upstream.sent("POST /batches"); len(sent) != 0 {
 		t.Fatalf("a batch over another key's file reached the provider: %+v", sent)
 	}
 
-	batch := g.call(t, "owner", "POST", "/v1/batches", "application/json", submission, 200)
+	batch := g.post(t, "owner", "/v1/batches", "application/json", submission, 200)
 	if batch.ID == "" || batch.InputFileID != file.ID || batch.Status != "validating" {
 		t.Fatalf("batch = %+v, want a gateway identifier over file %s", batch, file.ID)
 	}
@@ -150,54 +159,54 @@ func TestFilesAndBatchesHideProviderIdentifiersIsolateKeysAndSpendTheProviderCre
 	if len(submissions) != 1 || !strings.Contains(submissions[0].body, `"input_file_id":"file-provider-owned"`) || submissions[0].key != "listed-secret" {
 		t.Fatalf("batch reached the provider as %+v, want the provider's file identifier and credential", submissions)
 	}
-	if got := g.call(t, "owner", "GET", "/v1/batches/"+batch.ID, "", "", 200); got.ID != batch.ID || got.InputFileID != file.ID || got.Status != "in_progress" {
+	if got := g.call(t, "owner", "GET", "/v1/batches/"+batch.ID, 200); got.ID != batch.ID || got.InputFileID != file.ID || got.Status != "in_progress" {
 		t.Fatalf("batch read = %+v", got)
 	}
-	if got := g.call(t, "owner", "GET", "/v1/batches", "", "", 200).identifiers(); !slices.Equal(got, []string{batch.ID}) {
+	if got := g.call(t, "owner", "GET", "/v1/batches", 200).identifiers(); !slices.Equal(got, []string{batch.ID}) {
 		t.Fatalf("owner lists batches %v, want only %s", got, batch.ID)
 	}
-	g.call(t, "stranger", "GET", "/v1/batches/"+batch.ID, "", "", 404)
-	g.call(t, "stranger", "POST", "/v1/batches/"+batch.ID+"/cancel", "", "", 404)
-	if got := g.call(t, "owner", "POST", "/v1/batches/"+batch.ID+"/cancel", "", "", 200); got.ID != batch.ID || got.Status != "cancelling" {
+	g.call(t, "stranger", "GET", "/v1/batches/"+batch.ID, 404)
+	g.call(t, "stranger", "POST", "/v1/batches/"+batch.ID+"/cancel", 404)
+	if got := g.call(t, "owner", "POST", "/v1/batches/"+batch.ID+"/cancel", 200); got.ID != batch.ID || got.Status != "cancelling" {
 		t.Fatalf("batch cancel = %+v", got)
 	}
 	if sent := upstream.sent("POST /batches/batch_provider-owned/cancel"); len(sent) != 1 {
 		t.Fatalf("the provider saw %d cancels, want only the owner's", len(sent))
 	}
 
-	g.call(t, "stranger", "DELETE", "/v1/files/"+file.ID, "", "", 404)
-	if got := g.call(t, "owner", "DELETE", "/v1/files/"+file.ID, "", "", 200); !got.Deleted || got.ID != file.ID {
+	g.call(t, "stranger", "DELETE", "/v1/files/"+file.ID, 404)
+	if got := g.call(t, "owner", "DELETE", "/v1/files/"+file.ID, 200); !got.Deleted || got.ID != file.ID {
 		t.Fatalf("file delete = %+v", got)
 	}
 	if sent := upstream.sent("DELETE /files/file-provider-owned"); len(sent) != 1 {
 		t.Fatalf("the provider saw %d deletes, want only the owner's", len(sent))
 	}
-	replacement := g.call(t, "owner", "POST", "/v1/files", "multipart/form-data; boundary=b", form, 200)
+	replacement := g.post(t, "owner", "/v1/files", "multipart/form-data; boundary=b", form, 200)
 	if replacement.ID == "" || replacement.ID == file.ID {
 		t.Fatalf("upload with a reused provider ID returned %q, want a new gateway ID", replacement.ID)
 	}
-	g.call(t, "owner", "GET", "/v1/files/"+file.ID, "", "", 404)
-	if got := g.call(t, "owner", "GET", "/v1/files", "", "", 200).identifiers(); !slices.Equal(got, []string{replacement.ID}) {
+	g.call(t, "owner", "GET", "/v1/files/"+file.ID, 404)
+	if got := g.call(t, "owner", "GET", "/v1/files", 200).identifiers(); !slices.Equal(got, []string{replacement.ID}) {
 		t.Fatalf("owner lists files %v, want only %s", got, replacement.ID)
 	}
 
 	batchPath := "/v1/batches/" + batch.ID
-	finished := g.call(t, "owner", "GET", batchPath, "", "", 200)
+	finished := g.call(t, "owner", "GET", batchPath, 200)
 	if finished.OutputFileID == "" {
 		t.Fatal("completed batch returned no output file identifier")
 	}
 	if err := g.store.Tombstone(t.Context(), finished.OutputFileID); err != nil {
 		t.Fatal(err)
 	}
-	g.call(t, "owner", "GET", "/v1/batches", "", "", 200)
-	if got := g.call(t, "owner", "GET", "/v1/files", "", "", 200).identifiers(); !slices.Equal(got, []string{replacement.ID}) {
+	g.call(t, "owner", "GET", "/v1/batches", 200)
+	if got := g.call(t, "owner", "GET", "/v1/files", 200).identifiers(); !slices.Equal(got, []string{replacement.ID}) {
 		t.Fatalf("reading batch history recreated its deleted output, listed files %v", got)
 	}
-	newUpload := g.call(t, "owner", "POST", "/v1/files", "multipart/form-data; boundary=b", form, 200)
+	newUpload := g.post(t, "owner", "/v1/files", "multipart/form-data; boundary=b", form, 200)
 	if newUpload.ID == "" || newUpload.ID == finished.OutputFileID {
 		t.Fatalf("upload with the batch output's old provider ID returned %q, want a new gateway ID", newUpload.ID)
 	}
-	if got := g.call(t, "owner", "GET", batchPath, "", "", 200); got.OutputFileID != finished.OutputFileID {
+	if got := g.call(t, "owner", "GET", batchPath, 200); got.OutputFileID != finished.OutputFileID {
 		t.Fatalf("batch output changed to %q, want the original gateway ID %q", got.OutputFileID, finished.OutputFileID)
 	}
 }
@@ -223,11 +232,10 @@ func TestDelayedBatchReadKeepsTheAcceptedCancellation(t *testing.T) {
 		slug: slug, model: "batch-model", kind: "azure_openai", operations: []string{"generation", "batch"}, upstream: upstream,
 	})
 	g.key(t, "owner")
-	line := `{"custom_id":"one","method":"POST","url":"/v1/chat/completions","body":{"model":"` + slug + `","messages":[{"role":"user","content":"hi"}]}}`
-	form := "--b\r\nContent-Disposition: form-data; name=\"purpose\"\r\n\r\nbatch\r\n--b\r\nContent-Disposition: form-data; name=\"file\"; filename=\"batch.jsonl\"\r\nContent-Type: application/jsonl\r\n\r\n" + line + "\n\r\n--b--\r\n"
-	file := g.call(t, "owner", "POST", "/v1/files", "multipart/form-data; boundary=b", form, 200)
+	form := batchFileForm(batchLine(slug))
+	file := g.post(t, "owner", "/v1/files", "multipart/form-data; boundary=b", form, 200)
 	submission := `{"input_file_id":"` + file.ID + `","endpoint":"/v1/chat/completions","completion_window":"24h"}`
-	batch := g.call(t, "owner", "POST", "/v1/batches", "application/json", submission, 200)
+	batch := g.post(t, "owner", "/v1/batches", "application/json", submission, 200)
 	path := "/v1/batches/" + batch.ID
 	service := harness.Service{Origin: g.server.URL}
 	done := make(chan apiResult, 1)
@@ -246,7 +254,7 @@ func TestDelayedBatchReadKeepsTheAcceptedCancellation(t *testing.T) {
 	case got := <-done:
 		t.Fatalf("batch read returned before reaching the provider: %d %s", got.status, got.body)
 	}
-	cancel := g.call(t, "owner", "POST", path+"/cancel", "", "", 200)
+	cancel := g.call(t, "owner", "POST", path+"/cancel", 200)
 	resume()
 	read := expectStatus(t, "delayed batch read", <-done, 200)
 	_, raw := g.send(t, "GET", "/v1/batches", map[string]string{"Authorization": "Bearer owner"}, "", 200)
@@ -260,12 +268,12 @@ func TestDelayedBatchReadKeepsTheAcceptedCancellation(t *testing.T) {
 			t.Fatalf("cancel = %+v, delayed read = %s, list = %s", cancel, read.body, raw)
 		}
 	}
-	if got := g.call(t, "owner", "GET", path, "", "", 200); got.Status != "cancelled" {
+	if got := g.call(t, "owner", "GET", path, 200); got.Status != "cancelled" {
 		t.Fatalf("batch after cancellation = %+v", got)
 	}
 }
 
-func TestAStoredResponseKeepsItsCitedFileWhenTheProviderReusesTheFileID(t *testing.T) {
+func TestStoredResponseKeepsCitationOnFileIDReuse(t *testing.T) {
 	t.Parallel()
 	pool, _ := harness.Database(t)
 	const slug = "cited-files"
@@ -303,17 +311,16 @@ func TestAStoredResponseKeepsItsCitedFileWhenTheProviderReusesTheFileID(t *testi
 		}
 		return response.ID, response.Output[0].Content[0].Annotations[0].FileID
 	}
-	form := "--b\r\nContent-Disposition: form-data; name=\"purpose\"\r\n\r\nbatch\r\n--b\r\nContent-Disposition: form-data; name=\"file\"; filename=\"batch.jsonl\"\r\nContent-Type: application/jsonl\r\n\r\n" +
-		`{"custom_id":"one","method":"POST","url":"/v1/chat/completions","body":{"model":"` + slug + `","messages":[{"role":"user","content":"hi"}]}}` + "\n\r\n--b--\r\n"
+	form := batchFileForm(batchLine(slug))
 	create := `{"model":"` + slug + `","input":"hi","store":true}`
 
-	file := g.call(t, "owner", "POST", "/v1/files", "multipart/form-data; boundary=b", form, 200)
+	file := g.post(t, "owner", "/v1/files", "multipart/form-data; boundary=b", form, 200)
 	first, cited := ask("POST", "/v1/responses", create)
 	if file.ID == "" || cited != file.ID {
 		t.Fatalf("the first response cites %q, want the uploaded file %q", cited, file.ID)
 	}
-	g.call(t, "owner", "DELETE", "/v1/files/"+file.ID, "", "", 200)
-	replacement := g.call(t, "owner", "POST", "/v1/files", "multipart/form-data; boundary=b", form, 200)
+	g.call(t, "owner", "DELETE", "/v1/files/"+file.ID, 200)
+	replacement := g.post(t, "owner", "/v1/files", "multipart/form-data; boundary=b", form, 200)
 	if replacement.ID == "" || replacement.ID == file.ID {
 		t.Fatalf("upload with a reused provider ID returned %q, want a new gateway ID", replacement.ID)
 	}
@@ -330,7 +337,7 @@ func TestAStoredResponseKeepsItsCitedFileWhenTheProviderReusesTheFileID(t *testi
 	}
 }
 
-func TestAFineTuningJobKeepsItsFilesWhenTheProviderReusesTheFileID(t *testing.T) {
+func TestFineTuningJobKeepsFilesOnProviderIDReuse(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct {
 		field      string
@@ -355,14 +362,13 @@ func TestAFineTuningJobKeepsItsFilesWhenTheProviderReusesTheFileID(t *testing.T)
 				slug: slug, model: model, kind: "azure_openai", operations: []string{"batch", "fine_tuning"}, upstream: upstream,
 			})
 			keyID := g.key(t, "owner")
-			form := "--b\r\nContent-Disposition: form-data; name=\"purpose\"\r\n\r\nbatch\r\n--b\r\nContent-Disposition: form-data; name=\"file\"; filename=\"batch.jsonl\"\r\nContent-Type: application/jsonl\r\n\r\n" +
-				`{"custom_id":"one","method":"POST","url":"/v1/chat/completions","body":{"model":"` + slug + `","messages":[{"role":"user","content":"hi"}]}}` + "\n\r\n--b--\r\n"
+			form := batchFileForm(batchLine(slug))
 
 			uploaded := func() string {
 				if !tc.uploadedBy {
 					return ""
 				}
-				return g.call(t, "owner", "POST", "/v1/files", "multipart/form-data; boundary=b", form, 200).ID
+				return g.post(t, "owner", "/v1/files", "multipart/form-data; boundary=b", form, 200).ID
 			}()
 			seeded := g.fixture.resource("fine_tuning_job", keyID, "ftjob-reused")
 			seeded.RouteSlug, seeded.ProviderRevisionID, seeded.RouteRevisionID = slug, g.providerRevisionID, g.routeRevisionID
@@ -389,8 +395,8 @@ func TestAFineTuningJobKeepsItsFilesWhenTheProviderReusesTheFileID(t *testing.T)
 			if original == "" || uploaded != "" && original != uploaded {
 				t.Fatalf("the job names file %q, want the uploaded file %q", original, uploaded)
 			}
-			g.call(t, "owner", "DELETE", "/v1/files/"+original, "", "", 200)
-			replacement := g.call(t, "owner", "POST", "/v1/files", "multipart/form-data; boundary=b", form, 200)
+			g.call(t, "owner", "DELETE", "/v1/files/"+original, 200)
+			replacement := g.post(t, "owner", "/v1/files", "multipart/form-data; boundary=b", form, 200)
 			if replacement.ID == "" || replacement.ID == original {
 				t.Fatalf("upload with a reused provider ID returned %q, want a new gateway ID", replacement.ID)
 			}
@@ -401,7 +407,7 @@ func TestAFineTuningJobKeepsItsFilesWhenTheProviderReusesTheFileID(t *testing.T)
 	}
 }
 
-func TestStrictBatchKeepsItsOriginalInputWhenTheProviderReusesAFileID(t *testing.T) {
+func TestStrictBatchKeepsInputOnFileIDReuse(t *testing.T) {
 	t.Parallel()
 	pool, _ := harness.Database(t)
 	const slug, model = "strict-batch", "batch-model"
@@ -410,22 +416,21 @@ func TestStrictBatchKeepsItsOriginalInputWhenTheProviderReusesAFileID(t *testing
 		operations: []string{"generation", "batch"}, upstream: http.StripPrefix("/openai", &retainedUpstream{replies: openAIReplies}),
 	})
 	g.key(t, "owner")
-	line := `{"custom_id":"one","method":"POST","url":"/v1/chat/completions","body":{"model":"` + model + `","messages":[{"role":"user","content":"hi"}]}}`
-	form := "--b\r\nContent-Disposition: form-data; name=\"purpose\"\r\n\r\nbatch\r\n--b\r\nContent-Disposition: form-data; name=\"file\"; filename=\"batch.jsonl\"\r\nContent-Type: application/jsonl\r\n\r\n" + line + "\n\r\n--b--\r\n"
-	file := g.call(t, "owner", "POST", "/v1/files", "multipart/form-data; boundary=b", form, 200)
+	form := batchFileForm(batchLine(model))
+	file := g.post(t, "owner", "/v1/files", "multipart/form-data; boundary=b", form, 200)
 	submission := `{"input_file_id":"` + file.ID + `","endpoint":"/v1/chat/completions","completion_window":"24h"}`
-	batch := g.call(t, "owner", "POST", "/v1/batches", "application/json", submission, 200)
-	g.call(t, "owner", "DELETE", "/v1/files/"+file.ID, "", "", 200)
-	replacement := g.call(t, "owner", "POST", "/v1/files", "multipart/form-data; boundary=b", form, 200)
+	batch := g.post(t, "owner", "/v1/batches", "application/json", submission, 200)
+	g.call(t, "owner", "DELETE", "/v1/files/"+file.ID, 200)
+	replacement := g.post(t, "owner", "/v1/files", "multipart/form-data; boundary=b", form, 200)
 	if replacement.ID == "" || replacement.ID == file.ID {
 		t.Fatalf("replacement ID = %q, want a new gateway ID", replacement.ID)
 	}
-	if got := g.call(t, "owner", "GET", "/v1/batches/"+batch.ID, "", "", 200); got.InputFileID != file.ID {
+	if got := g.call(t, "owner", "GET", "/v1/batches/"+batch.ID, 200); got.InputFileID != file.ID {
 		t.Fatalf("batch input changed to %q, want the original gateway ID %q", got.InputFileID, file.ID)
 	}
 }
 
-func TestStrictBatchContractsAreKeptOnlyWhileABatchCanStillUseThem(t *testing.T) {
+func TestStrictBatchContractRetention(t *testing.T) {
 	t.Parallel()
 	pool, _ := harness.Database(t)
 	const slug, model = "strict-batch-contracts", "batch-model"
@@ -442,9 +447,8 @@ func TestStrictBatchContractsAreKeptOnlyWhileABatchCanStillUseThem(t *testing.T)
 		operations: []string{"generation", "batch"}, upstream: http.StripPrefix("/openai", upstream),
 	})
 	g.key(t, "owner")
-	line := `{"custom_id":"one","method":"POST","url":"/v1/chat/completions","body":{"model":"` + model + `","messages":[{"role":"user","content":"hi"}]}}`
-	form := "--b\r\nContent-Disposition: form-data; name=\"purpose\"\r\n\r\nbatch\r\n--b\r\nContent-Disposition: form-data; name=\"file\"; filename=\"batch.jsonl\"\r\nContent-Type: application/jsonl\r\n\r\n" + line + "\n\r\n--b--\r\n"
-	file := g.call(t, "owner", "POST", "/v1/files", "multipart/form-data; boundary=b", form, 200)
+	form := batchFileForm(batchLine(model))
+	file := g.post(t, "owner", "/v1/files", "multipart/form-data; boundary=b", form, 200)
 	submit := func(providerStatus, want int) int {
 		t.Helper()
 		before := len(storedSecrets(t, pool, secrets.ProviderContinuation))
@@ -484,7 +488,7 @@ func TestStrictBatchContractsAreKeptOnlyWhileABatchCanStillUseThem(t *testing.T)
 	}
 }
 
-func TestStoredResponsesHideProviderIdentifiersContinueOnTheirProviderAndIsolateKeys(t *testing.T) {
+func TestStoredResponsesPinProviderAndIsolateKeys(t *testing.T) {
 	t.Parallel()
 	pool, _ := harness.Database(t)
 	const slug, model = "stored-responses", "responses-model"
@@ -496,7 +500,7 @@ func TestStoredResponsesHideProviderIdentifiersContinueOnTheirProviderAndIsolate
 	g.key(t, "stranger")
 	const json = "application/json"
 
-	first := g.call(t, "owner", "POST", "/v1/responses", json, `{"model":"`+slug+`","input":"hi","store":true}`, 200)
+	first := g.post(t, "owner", "/v1/responses", json, `{"model":"`+slug+`","input":"hi","store":true}`, 200)
 	if first.ID == "" {
 		t.Fatal("stored response returned no identifier")
 	}
@@ -511,23 +515,23 @@ func TestStoredResponsesHideProviderIdentifiersContinueOnTheirProviderAndIsolate
 	if len(created) != 1 || created[0].key != "listed-secret" || created[0].authorization != "" || !strings.Contains(created[0].body, `"model":"`+model+`"`) {
 		t.Fatalf("response reached the provider as %+v, want the provider model and credential only", created)
 	}
-	if got := g.call(t, "owner", "GET", "/v1/responses/"+first.ID, "", "", 200); got.ID != first.ID || got.Model != first.Model {
+	if got := g.call(t, "owner", "GET", "/v1/responses/"+first.ID, 200); got.ID != first.ID || got.Model != first.Model {
 		t.Fatalf("response read returned %q of model %q, want %q of model %q", got.ID, got.Model, first.ID, first.Model)
 	}
-	if got := g.call(t, "owner", "GET", "/v1/responses/"+first.ID+"/input_items", "", "", 200); len(got.Data) != 1 {
+	if got := g.call(t, "owner", "GET", "/v1/responses/"+first.ID+"/input_items", 200); len(got.Data) != 1 {
 		t.Fatalf("input items = %+v, want the provider's one item", got)
 	}
 
 	continuation := `{"model":"` + slug + `","input":"again","previous_response_id":"` + first.ID + `","store":true}`
-	g.call(t, "stranger", "GET", "/v1/responses/"+first.ID, "", "", 404)
-	g.call(t, "stranger", "GET", "/v1/responses/"+first.ID+"/input_items", "", "", 404)
-	g.call(t, "stranger", "POST", "/v1/responses", json, continuation, 400)
-	g.call(t, "stranger", "DELETE", "/v1/responses/"+first.ID, "", "", 404)
+	g.call(t, "stranger", "GET", "/v1/responses/"+first.ID, 404)
+	g.call(t, "stranger", "GET", "/v1/responses/"+first.ID+"/input_items", 404)
+	g.post(t, "stranger", "/v1/responses", json, continuation, 400)
+	g.call(t, "stranger", "DELETE", "/v1/responses/"+first.ID, 404)
 	if sent := upstream.sent("POST /responses"); len(sent) != 1 {
 		t.Fatalf("another key's continuation reached the provider: %+v", sent)
 	}
 
-	second := g.call(t, "owner", "POST", "/v1/responses", json, continuation, 200)
+	second := g.post(t, "owner", "/v1/responses", json, continuation, 200)
 	if second.ID == "" || second.ID == first.ID || second.PreviousResponseID != first.ID {
 		t.Fatalf("continuation returned %q after %q naming %q, want a new identifier that names the first by its gateway identifier", second.ID, first.ID, second.PreviousResponseID)
 	}
@@ -560,13 +564,13 @@ func TestStoredResponsesHideProviderIdentifiersContinueOnTheirProviderAndIsolate
 	}
 	t.Logf("POST /v1/responses with previous_response_id and a shared token quota: HTTP 400 %s", refused)
 
-	if got := g.call(t, "owner", "DELETE", "/v1/responses/"+first.ID, "", "", 200); !got.Deleted || got.ID != first.ID {
+	if got := g.call(t, "owner", "DELETE", "/v1/responses/"+first.ID, 200); !got.Deleted || got.ID != first.ID {
 		t.Fatalf("response delete = %+v", got)
 	}
 	if sent := upstream.sent("DELETE /responses/resp_provider-owned-1"); len(sent) != 1 {
 		t.Fatalf("the provider saw %d deletes, want only the owner's", len(sent))
 	}
-	g.call(t, "owner", "GET", "/v1/responses/"+first.ID, "", "", 404)
+	g.call(t, "owner", "GET", "/v1/responses/"+first.ID, 404)
 
 	native := &retainedUpstream{replies: openAIReplies}
 	strict := newStoredGateway(t, newUsageFixture(t, pool), storedPlan{
@@ -576,7 +580,7 @@ func TestStoredResponsesHideProviderIdentifiersContinueOnTheirProviderAndIsolate
 	strict.key(t, "strict-owner")
 	strict.key(t, "strict-stranger")
 	asked := time.Now()
-	bound := strict.call(t, "strict-owner", "POST", "/v1/responses", json, `{"model":"strict-responses","input":"hi","store":true}`, 200)
+	bound := strict.post(t, "strict-owner", "/v1/responses", json, `{"model":"strict-responses","input":"hi","store":true}`, 200)
 	kept := storedResponses(t, pool, strict, "strict-owner")
 	if !strings.HasPrefix(bound.ID, "strict_response_") || len(kept) != 1 || kept[0].kind != "strict_response" || kept[0].state != "completed" || kept[0].model != model {
 		t.Fatalf("a strict route answered %q and kept %+v, want a strict response with the provider's state and model", bound.ID, kept)
@@ -584,32 +588,32 @@ func TestStoredResponsesHideProviderIdentifiersContinueOnTheirProviderAndIsolate
 	if expiry := kept[0].expires; !expiry.After(asked) || expiry.After(asked.Add(resources.ContinuationLifetime)) {
 		t.Fatalf("a strict response expires at %s, want within the gateway's continuation lifetime rather than the provider's %s", expiry, providerExpiry)
 	}
-	if got := strict.call(t, "strict-owner", "GET", "/v1/responses/"+bound.ID, "", "", 200); got.ID != bound.ID || got.Model != "strict-responses" {
+	if got := strict.call(t, "strict-owner", "GET", "/v1/responses/"+bound.ID, 200); got.ID != bound.ID || got.Model != "strict-responses" {
 		t.Fatalf("a strict response read returned %q of model %q, want %q of the route", got.ID, got.Model, bound.ID)
 	}
 	_, unstreamed := strict.send(t, "GET", "/v1/responses/"+bound.ID+"?stream=true", map[string]string{"Authorization": "Bearer strict-owner"}, "", 400)
 	if !strings.Contains(string(unstreamed), `"target_capability"`) || len(native.sent("GET /v1/responses/resp_provider-owned-1")) != 1 {
 		t.Fatalf("a strict response whose provider has no stream contract answered a streamed read with %s, want a capability refusal before the provider", unstreamed)
 	}
-	if got := strict.call(t, "strict-owner", "GET", "/v1/responses/"+bound.ID+"/input_items", "", "", 200); len(got.Data) != 1 {
+	if got := strict.call(t, "strict-owner", "GET", "/v1/responses/"+bound.ID+"/input_items", 200); len(got.Data) != 1 {
 		t.Fatalf("a strict response's input items = %+v, want the provider's one item", got)
 	}
 	following := `{"model":"strict-responses","input":"again","previous_response_id":"` + bound.ID + `","store":true}`
-	strict.call(t, "strict-stranger", "GET", "/v1/responses/"+bound.ID, "", "", 404)
-	strict.call(t, "strict-stranger", "POST", "/v1/responses", json, following, 400)
-	strict.call(t, "strict-stranger", "DELETE", "/v1/responses/"+bound.ID, "", "", 404)
-	next := strict.call(t, "strict-owner", "POST", "/v1/responses", json, following, 200)
+	strict.call(t, "strict-stranger", "GET", "/v1/responses/"+bound.ID, 404)
+	strict.post(t, "strict-stranger", "/v1/responses", json, following, 400)
+	strict.call(t, "strict-stranger", "DELETE", "/v1/responses/"+bound.ID, 404)
+	next := strict.post(t, "strict-owner", "/v1/responses", json, following, 200)
 	sent := native.sent("POST /v1/responses")
 	if !strings.HasPrefix(next.ID, "strict_response_") || next.ID == bound.ID || next.PreviousResponseID != bound.ID || len(sent) != 2 || !strings.Contains(sent[1].body, `"previous_response_id":"resp_provider-owned-1"`) {
 		t.Fatalf("a strict continuation returned %q after %q and reached the provider as %+v, want a new strict response that names the first by its gateway identifier and one provider request naming the provider's", next.ID, next.PreviousResponseID, sent)
 	}
-	if got := strict.call(t, "strict-owner", "DELETE", "/v1/responses/"+bound.ID, "", "", 200); !got.Deleted || got.ID != bound.ID {
+	if got := strict.call(t, "strict-owner", "DELETE", "/v1/responses/"+bound.ID, 200); !got.Deleted || got.ID != bound.ID {
 		t.Fatalf("a strict response delete = %+v", got)
 	}
 	if sent := native.sent("DELETE /v1/responses/resp_provider-owned-1"); len(sent) != 1 {
 		t.Fatalf("the provider saw %d deletes of the strict response, want only the owner's", len(sent))
 	}
-	strict.call(t, "strict-owner", "GET", "/v1/responses/"+bound.ID, "", "", 404)
+	strict.call(t, "strict-owner", "GET", "/v1/responses/"+bound.ID, 404)
 }
 
 func TestBackgroundResponseKeepsOwnerAfterCallerDisconnects(t *testing.T) {
@@ -756,8 +760,7 @@ func TestFreeFileControlsPassAnExhaustedSharedTokenQuota(t *testing.T) {
 		upstream: &retainedUpstream{replies: openAIReplies},
 	})
 	g.key(t, "owner")
-	upload := "--b\r\nContent-Disposition: form-data; name=\"purpose\"\r\n\r\nassistants\r\n--b\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.txt\"\r\nContent-Type: text/plain\r\n\r\nhello\r\n--b--\r\n"
-	_, raw := g.send(t, "POST", "/v1/files", map[string]string{"Authorization": "Bearer owner", "Content-Type": "multipart/form-data; boundary=b", "Idempotency-Key": uuid.NewString()}, upload, 200)
+	_, raw := g.send(t, "POST", "/v1/files", map[string]string{"Authorization": "Bearer owner", "Content-Type": "multipart/form-data; boundary=b", "Idempotency-Key": uuid.NewString()}, assistantsUpload, 200)
 	var file retainedObject
 	if err := json.Unmarshal(raw, &file); err != nil {
 		t.Fatal(err)
@@ -777,11 +780,11 @@ func TestFreeFileControlsPassAnExhaustedSharedTokenQuota(t *testing.T) {
 	}
 	g.send(t, "POST", "/v1/chat/completions", map[string]string{"Authorization": "Bearer owner", "Content-Type": "application/json"},
 		`{"model":"`+slug+`","messages":[{"role":"user","content":"hi"}]}`, 429)
-	g.call(t, "owner", "GET", "/v1/files/"+file.ID, "", "", 200)
-	g.call(t, "owner", "DELETE", "/v1/files/"+file.ID, "", "", 200)
+	g.call(t, "owner", "GET", "/v1/files/"+file.ID, 200)
+	g.call(t, "owner", "DELETE", "/v1/files/"+file.ID, 200)
 }
 
-func TestABatchFileUploadIsCheckedBeforeTheProviderKeptOnlyWhenTheProviderNamesItAndRefusedOffABatchRoute(t *testing.T) {
+func TestBatchUploadValidationAndRetention(t *testing.T) {
 	t.Parallel()
 	pool, _ := harness.Database(t)
 	const slug, model = "upload-route", "batch-model"
@@ -804,9 +807,6 @@ func TestABatchFileUploadIsCheckedBeforeTheProviderKeptOnlyWhenTheProviderNamesI
 			disposition += `; filename="` + filename + "\"\r\nContent-Type: application/jsonl"
 		}
 		return "--b\r\nContent-Disposition: " + disposition + "\r\n\r\n" + content + "\r\n"
-	}
-	line := func(model string) string {
-		return `{"custom_id":"one","method":"POST","url":"/v1/chat/completions","body":{"model":"` + model + `","messages":[{"role":"user","content":"hi"}]}}` + "\n"
 	}
 	kept := func() []string {
 		t.Helper()
@@ -848,17 +848,7 @@ func TestABatchFileUploadIsCheckedBeforeTheProviderKeptOnlyWhenTheProviderNamesI
 		if strings.Contains(string(raw)+fmt.Sprint(response.Header), providerOwned) {
 			t.Fatalf("%s exposed a provider identifier: %v %s", name, response.Header, raw)
 		}
-		seen := sink.all()
-		if len(seen) != recorded+1 {
-			t.Fatalf("%s recorded %d requests, want one", name, len(seen)-recorded)
-		}
-		attempted := make([]string, len(seen[recorded].Attempts))
-		for i, attempt := range seen[recorded].Attempts {
-			attempted[i] = attempt.Class
-		}
-		if !slices.Equal(attempted, classes) {
-			t.Fatalf("%s recorded attempts %v, want %v", name, attempted, classes)
-		}
+		sink.checkAttempts(t, name, recorded, classes...)
 		if asked := len(upstream.sent("POST /files")) - sent; asked != len(classes) {
 			t.Fatalf("%s reached the provider %d times, want %d", name, asked, len(classes))
 		}
@@ -867,7 +857,7 @@ func TestABatchFileUploadIsCheckedBeforeTheProviderKeptOnlyWhenTheProviderNamesI
 		}
 		return reply.retainedObject
 	}
-	batch := part("purpose", "", "batch") + part("file", "batch.jsonl", line(slug))
+	batch := part("purpose", "", "batch") + part("file", "batch.jsonl", batchLine(slug))
 	for _, refused := range []struct {
 		name, key, route, form string
 		status                 int
@@ -877,10 +867,10 @@ func TestABatchFileUploadIsCheckedBeforeTheProviderKeptOnlyWhenTheProviderNamesI
 		{"an upload naming an unknown route", "owner", "nowhere", batch, http.StatusNotFound, "route_not_found"},
 		{"an upload by a key without the route", "elsewhere", slug, batch, http.StatusForbidden, "route_forbidden"},
 		{"an upload without a file", "owner", slug, part("purpose", "", "batch"), http.StatusBadRequest, "missing_required_parameter"},
-		{"an upload without a purpose", "owner", slug, part("file", "batch.jsonl", line(slug)), http.StatusBadRequest, "invalid_request"},
-		{"an upload of two files", "owner", slug, batch + part("file", "more.jsonl", line(slug)), http.StatusBadRequest, "invalid_request"},
+		{"an upload without a purpose", "owner", slug, part("file", "batch.jsonl", batchLine(slug)), http.StatusBadRequest, "invalid_request"},
+		{"an upload of two files", "owner", slug, batch + part("file", "more.jsonl", batchLine(slug)), http.StatusBadRequest, "invalid_request"},
 		{"a batch file that is not JSON lines", "owner", slug, part("purpose", "", "batch") + part("file", "batch.jsonl", "not json\n"), http.StatusBadRequest, "unsupported_parameter"},
-		{"a batch line for another model", "owner", slug, part("purpose", "", "batch") + part("file", "batch.jsonl", line("another")), http.StatusBadRequest, "unsupported_parameter"},
+		{"a batch line for another model", "owner", slug, part("purpose", "", "batch") + part("file", "batch.jsonl", batchLine("another")), http.StatusBadRequest, "unsupported_parameter"},
 	} {
 		upload(refused.name, refused.key, refused.route, refused.form, refused.status, refused.code)
 	}
@@ -981,7 +971,7 @@ func readResponseStream(t *testing.T, raw []byte) (kinds []string, events []resp
 	return kinds, events
 }
 
-func TestAStoredResponseStreamCarriesGatewayIdentifiersForwardsTheCursorSettlesTheStoredStateAndEndsWhereTheProviderBreaks(t *testing.T) {
+func TestStoredResponseStreamResumeAndSettlement(t *testing.T) {
 	t.Parallel()
 	pool, _ := harness.Database(t)
 	const slug, model, stream, sse = "stored-streams", "responses-model", "?stream=true", "text/event-stream"
@@ -999,7 +989,7 @@ func TestAStoredResponseStreamCarriesGatewayIdentifiersForwardsTheCursorSettlesT
 	g.key(t, "owner")
 	g.key(t, "stranger")
 	create := func(previous string) string {
-		return g.call(t, "owner", "POST", "/v1/responses", "application/json", `{"model":"`+slug+`","input":"hi",`+previous+`"store":true}`, 200).ID
+		return g.post(t, "owner", "/v1/responses", "application/json", `{"model":"`+slug+`","input":"hi",`+previous+`"store":true}`, 200).ID
 	}
 	first := create("")
 	second := create(`"previous_response_id":"` + first + `",`)
@@ -1124,7 +1114,7 @@ func TestAStoredResponseStreamCarriesGatewayIdentifiersForwardsTheCursorSettlesT
 		operations: []string{"generation"}, upstream: native, sink: sink,
 	})
 	g.key(t, "owner")
-	bound := g.call(t, "owner", "POST", "/v1/responses", "application/json", `{"model":"strict-streams","input":"hi","store":true}`, 200).ID
+	bound := g.post(t, "owner", "/v1/responses", "application/json", `{"model":"strict-streams","input":"hi","store":true}`, 200).ID
 	for _, tc := range []struct {
 		name, query, kinds, asked, outcome, class, attempt string
 		events                                             []string

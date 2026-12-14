@@ -83,29 +83,19 @@ func newVideoFixture(t *testing.T) videoFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	statements := []struct {
-		sql  string
-		args []any
-	}{
-		{`INSERT INTO olp.users (id,email,display_name,role,etag) VALUES ($1::uuid,$1::text || '@example.com','Video','owner',$1::uuid)`, []any{f.ownerID}},
-		{`INSERT INTO olp.projects (id,name,etag,created_by) VALUES ($1::uuid,$1::text,$1::uuid,$2), ($3::uuid,$3::text,$3::uuid,$2)`, []any{f.projectID, f.ownerID, f.otherProjectID}},
-		{`INSERT INTO olp.api_keys (id,lookup_id,digest,name,created_by,policy,etag,project_id)
-			VALUES ($1::uuid,$1::text,decode(repeat('00',32),'hex'),'Video',$3,'{}',$1::uuid,$4),
-			       ($2::uuid,$2::text,decode(repeat('00',32),'hex'),'Other',$3,'{}',$2::uuid,$5)`, []any{f.keyID, f.otherKeyID, f.ownerID, f.projectID, f.otherProjectID}},
-		{`INSERT INTO olp.providers (id,name,kind,state,configuration,etag,slots_etag,created_by,project_id,active_revision,active_revision_id)
-			VALUES ($1::uuid,'video','openai','active','{}',$1::uuid,$1::uuid,$2,$3,1,$4)`, []any{f.providerID, f.ownerID, f.projectID, f.revisionID}},
-		{`INSERT INTO olp.provider_credentials (id,provider_id,version) VALUES ($1,$2,1)`, []any{f.credentialID, f.providerID}},
-		{`INSERT INTO olp.provider_revisions (id,provider_id,revision,name,configuration,models,slots,credential_version,source_etag,activated_by)
-			VALUES ($1,$3,1,'video','{}',$5,'[]',1,$1,$4),
-			       ($2,$3,2,'video','{"credential_source":"caller"}',$5,'[]',NULL,$2,$4)`,
-			[]any{f.revisionID, f.callerRevisionID, f.providerID, f.ownerID, certified("video_get", "video_content", "video_delete")}},
-		{insertFixtureRelease, []any{f.generationID, snapshot, f.ownerID}},
-	}
-	for _, statement := range statements {
-		if _, err := pool.Exec(t.Context(), statement.sql, statement.args...); err != nil {
-			t.Fatal(err)
-		}
-	}
+	mustExec(t, pool, `INSERT INTO olp.users (id,email,display_name,role,etag) VALUES ($1::uuid,$1::text || '@example.com','Video','owner',$1::uuid)`, f.ownerID)
+	mustExec(t, pool, `INSERT INTO olp.projects (id,name,etag,created_by) VALUES ($1::uuid,$1::text,$1::uuid,$2), ($3::uuid,$3::text,$3::uuid,$2)`, f.projectID, f.ownerID, f.otherProjectID)
+	mustExec(t, pool, `INSERT INTO olp.api_keys (id,lookup_id,digest,name,created_by,policy,etag,project_id)
+		VALUES ($1::uuid,$1::text,decode(repeat('00',32),'hex'),'Video',$3,'{}',$1::uuid,$4),
+		       ($2::uuid,$2::text,decode(repeat('00',32),'hex'),'Other',$3,'{}',$2::uuid,$5)`, f.keyID, f.otherKeyID, f.ownerID, f.projectID, f.otherProjectID)
+	mustExec(t, pool, `INSERT INTO olp.providers (id,name,kind,state,configuration,etag,slots_etag,created_by,project_id,active_revision,active_revision_id)
+		VALUES ($1::uuid,'video','openai','active','{}',$1::uuid,$1::uuid,$2,$3,1,$4)`, f.providerID, f.ownerID, f.projectID, f.revisionID)
+	mustExec(t, pool, `INSERT INTO olp.provider_credentials (id,provider_id,version) VALUES ($1,$2,1)`, f.credentialID, f.providerID)
+	mustExec(t, pool, `INSERT INTO olp.provider_revisions (id,provider_id,revision,name,configuration,models,slots,credential_version,source_etag,activated_by)
+		VALUES ($1,$3,1,'video','{}',$5,'[]',1,$1,$4),
+		       ($2,$3,2,'video','{"credential_source":"caller"}',$5,'[]',NULL,$2,$4)`,
+		f.revisionID, f.callerRevisionID, f.providerID, f.ownerID, certified("video_get", "video_content", "video_delete"))
+	mustExec(t, pool, insertFixtureRelease, f.generationID, snapshot, f.ownerID)
 	return f
 }
 
@@ -532,7 +522,7 @@ func videoForm(fields ...string) (string, string) {
 	return form.FormDataContentType(), body.String()
 }
 
-func TestVideoJobsHideProviderIdentifiersPageNewestFirstIsolateKeysAndKeepOrForgetWhatEachProviderAnswerDecides(t *testing.T) {
+func TestVideoJobKeyIsolationPaginationAndRetention(t *testing.T) {
 	t.Parallel()
 	pool, _ := harness.Database(t)
 	const slug, model = "studio", "video-model"
@@ -767,7 +757,7 @@ func TestVideoGetKeepsAcceptedStatusAndProgress(t *testing.T) {
 	})
 	g.key(t, "owner")
 	contentType, form := videoForm("model", "studio", "prompt", "a cat")
-	job := g.call(t, "owner", http.MethodPost, "/v1/videos", contentType, form, 201)
+	job := g.post(t, "owner", "/v1/videos", contentType, form, 201)
 	type snapshot struct {
 		ID, Model, Status, Prompt, Seconds, Size, Label string
 		Progress                                        float32

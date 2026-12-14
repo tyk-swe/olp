@@ -19,7 +19,7 @@ import (
 	"github.com/tyk-swe/olp/tests/harness"
 )
 
-func TestSkillUploadRetryRecoversTheOriginalSubmissionAcrossMetadataOrder(t *testing.T) {
+func TestAnthropicSkillUploadRetryIgnoresMetadataOrder(t *testing.T) {
 	t.Parallel()
 	pool, _ := harness.Database(t)
 	const slug, model = "skills", "claude-model"
@@ -96,7 +96,7 @@ func anthropicReplies(string, int) map[string]string {
 	}
 }
 
-func TestAnthropicBatchDeletionTombstonesWhenProviderReceiptIsTruncated(t *testing.T) {
+func TestAnthropicBatchDeleteTombstonesOnTruncatedReceipt(t *testing.T) {
 	t.Parallel()
 	pool, _ := harness.Database(t)
 	const slug, model = "batch-delete-receipt", "claude-model"
@@ -120,7 +120,7 @@ func TestAnthropicBatchDeletionTombstonesWhenProviderReceiptIsTruncated(t *testi
 	g.key(t, "owner")
 	const batches = "/anthropic/v1/messages/batches"
 	submission := `{"requests":[{"custom_id":"one","params":{"model":"` + slug + `","max_tokens":16,"messages":[{"role":"user","content":"hi"}]}}]}`
-	batch := g.call(t, "owner", "POST", batches, "application/json", submission, http.StatusOK)
+	batch := g.post(t, "owner", batches, "application/json", submission, http.StatusOK)
 	mustExec(t, pool, "UPDATE olp.batch_settlements SET state='settled',closed_at=now()")
 
 	_, raw := g.send(t, http.MethodDelete, batches+"/"+batch.ID, map[string]string{"Authorization": "Bearer owner"}, "", http.StatusOK)
@@ -131,7 +131,7 @@ func TestAnthropicBatchDeletionTombstonesWhenProviderReceiptIsTruncated(t *testi
 	if err := json.Unmarshal(raw, &receipt); err != nil || receipt.ID != batch.ID || receipt.Type != "message_batch_deleted" {
 		t.Fatalf("delete receipt = %s (%v), want the local batch deletion receipt", raw, err)
 	}
-	if listed := g.call(t, "owner", "GET", batches, "", "", http.StatusOK).identifiers(); slices.Contains(listed, batch.ID) {
+	if listed := g.call(t, "owner", "GET", batches, http.StatusOK).identifiers(); slices.Contains(listed, batch.ID) {
 		t.Fatalf("deleted batch remains listed as %v", listed)
 	}
 	if sent := upstream.sent(deletePath); len(sent) != 1 {
@@ -139,7 +139,7 @@ func TestAnthropicBatchDeletionTombstonesWhenProviderReceiptIsTruncated(t *testi
 	}
 }
 
-func TestAnthropicFilesAndBatchesHideProviderIdentifiersIsolateKeysAndKeepUnsettledBatches(t *testing.T) {
+func TestAnthropicFileIsolationAndUnsettledBatchRetention(t *testing.T) {
 	t.Parallel()
 	pool, _ := harness.Database(t)
 	const slug, model = "claude-route", "claude-model"
@@ -152,7 +152,7 @@ func TestAnthropicFilesAndBatchesHideProviderIdentifiersIsolateKeysAndKeepUnsett
 	const files, batches = "/anthropic/v1/files", "/anthropic/v1/messages/batches"
 
 	upload := "--b\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.txt\"\r\nContent-Type: text/plain\r\n\r\nhello\r\n--b--\r\n"
-	file := g.call(t, "owner", "POST", files, "multipart/form-data; boundary=b", upload, 200)
+	file := g.post(t, "owner", files, "multipart/form-data; boundary=b", upload, 200)
 	if file.ID == "" {
 		t.Fatal("upload returned no file identifier")
 	}
@@ -160,16 +160,16 @@ func TestAnthropicFilesAndBatchesHideProviderIdentifiersIsolateKeysAndKeepUnsett
 	if len(uploaded) != 1 || uploaded[0].key != "listed-secret" || uploaded[0].authorization != "" || !strings.Contains(uploaded[0].body, "hello") {
 		t.Fatalf("upload reached the provider as %+v, want the file under the provider credential only", uploaded)
 	}
-	if got := g.call(t, "owner", "GET", files+"/"+file.ID, "", "", 200); got.ID != file.ID {
+	if got := g.call(t, "owner", "GET", files+"/"+file.ID, 200); got.ID != file.ID {
 		t.Fatalf("file read returned %q, want %q", got.ID, file.ID)
 	}
-	if got := g.call(t, "owner", "GET", files, "", "", 200).identifiers(); !slices.Equal(got, []string{file.ID}) {
+	if got := g.call(t, "owner", "GET", files, 200).identifiers(); !slices.Equal(got, []string{file.ID}) {
 		t.Fatalf("owner lists files %v, want %v", got, []string{file.ID})
 	}
-	g.call(t, "owner", "GET", files+"/"+file.ID+"/content", "", "", 200)
+	g.send(t, "GET", files+"/"+file.ID+"/content", map[string]string{"Authorization": "Bearer owner"}, "", 200)
 
 	submission := `{"requests":[{"custom_id":"one","params":{"model":"` + slug + `","max_tokens":16,"messages":[{"role":"user","content":"hi"}]}}]}`
-	batch := g.call(t, "owner", "POST", batches, "application/json", submission, 200)
+	batch := g.post(t, "owner", batches, "application/json", submission, 200)
 	if batch.ID == "" {
 		t.Fatal("batch creation returned no identifier")
 	}
@@ -177,39 +177,39 @@ func TestAnthropicFilesAndBatchesHideProviderIdentifiersIsolateKeysAndKeepUnsett
 	if len(submitted) != 1 || !strings.Contains(submitted[0].body, `"model":"`+model+`"`) || strings.Contains(submitted[0].body, slug) {
 		t.Fatalf("batch reached the provider as %+v, want the provider model in place of the route", submitted)
 	}
-	if got := g.call(t, "owner", "GET", batches+"/"+batch.ID, "", "", 200); got.ID != batch.ID {
+	if got := g.call(t, "owner", "GET", batches+"/"+batch.ID, 200); got.ID != batch.ID {
 		t.Fatalf("batch read returned %q, want %q", got.ID, batch.ID)
 	}
-	if got := g.call(t, "owner", "GET", batches, "", "", 200).identifiers(); !slices.Equal(got, []string{batch.ID}) {
+	if got := g.call(t, "owner", "GET", batches, 200).identifiers(); !slices.Equal(got, []string{batch.ID}) {
 		t.Fatalf("owner lists batches %v, want %v", got, []string{batch.ID})
 	}
 
-	if got := g.call(t, "stranger", "GET", files, "", "", 200).identifiers(); len(got) != 0 {
+	if got := g.call(t, "stranger", "GET", files, 200).identifiers(); len(got) != 0 {
 		t.Fatalf("another key lists files %v", got)
 	}
-	if got := g.call(t, "stranger", "GET", batches, "", "", 200).identifiers(); len(got) != 0 {
+	if got := g.call(t, "stranger", "GET", batches, 200).identifiers(); len(got) != 0 {
 		t.Fatalf("another key lists batches %v", got)
 	}
-	g.call(t, "stranger", "GET", files+"/"+file.ID, "", "", 404)
-	g.call(t, "stranger", "GET", files+"/"+file.ID+"/content", "", "", 404)
-	g.call(t, "stranger", "DELETE", files+"/"+file.ID, "", "", 404)
-	g.call(t, "stranger", "GET", batches+"/"+batch.ID, "", "", 404)
-	g.call(t, "stranger", "GET", batches+"/"+batch.ID+"/results", "", "", 404)
-	g.call(t, "stranger", "POST", batches+"/"+batch.ID+"/cancel", "", "", 404)
-	g.call(t, "stranger", "DELETE", batches+"/"+batch.ID, "", "", 404)
+	g.call(t, "stranger", "GET", files+"/"+file.ID, 404)
+	g.call(t, "stranger", "GET", files+"/"+file.ID+"/content", 404)
+	g.call(t, "stranger", "DELETE", files+"/"+file.ID, 404)
+	g.call(t, "stranger", "GET", batches+"/"+batch.ID, 404)
+	g.call(t, "stranger", "GET", batches+"/"+batch.ID+"/results", 404)
+	g.call(t, "stranger", "POST", batches+"/"+batch.ID+"/cancel", 404)
+	g.call(t, "stranger", "DELETE", batches+"/"+batch.ID, 404)
 
-	if got := g.call(t, "owner", "POST", batches+"/"+batch.ID+"/cancel", "", "", 200); got.ID != batch.ID || got.ProcessingStatus != "canceling" {
+	if got := g.call(t, "owner", "POST", batches+"/"+batch.ID+"/cancel", 200); got.ID != batch.ID || got.ProcessingStatus != "canceling" {
 		t.Fatalf("batch cancel = %+v", got)
 	}
-	g.call(t, "owner", "GET", batches+"/"+batch.ID+"/results", "", "", 200)
-	g.call(t, "owner", "DELETE", batches+"/"+batch.ID, "", "", 409)
-	if got := g.call(t, "owner", "GET", batches+"/"+batch.ID, "", "", 200); got.ID != batch.ID {
+	g.send(t, "GET", batches+"/"+batch.ID+"/results", map[string]string{"Authorization": "Bearer owner"}, "", 200)
+	g.call(t, "owner", "DELETE", batches+"/"+batch.ID, 409)
+	if got := g.call(t, "owner", "GET", batches+"/"+batch.ID, 200); got.ID != batch.ID {
 		t.Fatalf("an unsettled batch disappeared after a refused delete: %+v", got)
 	}
-	if got := g.call(t, "owner", "DELETE", files+"/"+file.ID, "", "", 200); got.ID != file.ID {
+	if got := g.call(t, "owner", "DELETE", files+"/"+file.ID, 200); got.ID != file.ID {
 		t.Fatalf("file delete = %+v", got)
 	}
-	g.call(t, "owner", "GET", files+"/"+file.ID, "", "", 404)
+	g.call(t, "owner", "GET", files+"/"+file.ID, 404)
 	for request, want := range map[string]int{
 		"POST /messages/batches/msgbatch_provider-owned/cancel": 1,
 		"GET /messages/batches/msgbatch_provider-owned/results": 1,
@@ -279,7 +279,7 @@ type geminiFile struct {
 	Name, URI string
 }
 
-func TestGeminiFilesUploadThroughAGatewaySessionHideProviderIdentifiersAndIsolateKeys(t *testing.T) {
+func TestGeminiFileUploadSessionsIsolateKeysAndProviderIDs(t *testing.T) {
 	t.Parallel()
 	pool, _ := harness.Database(t)
 	upstream := &retainedUpstream{replies: geminiReplies, headers: geminiUploadHeaders}
@@ -357,7 +357,7 @@ func TestGeminiFilesUploadThroughAGatewaySessionHideProviderIdentifiersAndIsolat
 	}
 }
 
-func TestGeminiUploadsResumeInChunksFromTheStoredOffsetAndFailTheSessionOnAProviderMismatch(t *testing.T) {
+func TestGeminiUploadResumeAndOffsetMismatch(t *testing.T) {
 	t.Parallel()
 	pool, _ := harness.Database(t)
 	upstream := &retainedUpstream{replies: geminiReplies, headers: func(r *http.Request) map[string]string {
@@ -419,7 +419,7 @@ func TestGeminiUploadsResumeInChunksFromTheStoredOffsetAndFailTheSessionOnAProvi
 	command(broken, "upload", "0", "hello", 409)
 }
 
-func TestGeminiInteractionsHideProviderIdentifiersContinueOnTheirProviderAndIsolateKeys(t *testing.T) {
+func TestGeminiInteractionsPinProviderAndIsolateKeys(t *testing.T) {
 	t.Parallel()
 	pool, _ := harness.Database(t)
 	const slug, model = "gemini-interactions", "gemini-model"
@@ -431,13 +431,10 @@ func TestGeminiInteractionsHideProviderIdentifiersContinueOnTheirProviderAndIsol
 	g.key(t, "owner")
 	g.key(t, "stranger")
 	const interactions = "/gemini/v1beta/interactions"
-	type interaction struct{ ID, Model, Status string }
-	create := func(key, body string, want int) interaction {
+	create := func(key, body string, want int) retainedObject {
 		t.Helper()
 		_, raw := g.send(t, "POST", interactions, geminiKey(key, map[string]string{"Content-Type": "application/json"}), body, want)
-		var decoded interaction
-		_ = json.Unmarshal(raw, &decoded)
-		return decoded
+		return decodeRetained(t, raw)
 	}
 
 	first := create("owner", `{"model":"`+slug+`","input":"hi"}`, 200)
@@ -449,8 +446,7 @@ func TestGeminiInteractionsHideProviderIdentifiersContinueOnTheirProviderAndIsol
 		t.Fatalf("interaction reached the provider as %+v, want the provider model under the provider credential", created)
 	}
 	_, raw := g.send(t, "GET", interactions+"/"+first.ID, geminiKey("owner", nil), "", 200)
-	var read interaction
-	if err := json.Unmarshal(raw, &read); err != nil || read.ID != first.ID || read.Model != slug {
+	if read := decodeRetained(t, raw); read.ID != first.ID || read.Model != slug {
 		t.Fatalf("interaction read = %s, want %q under the route name", raw, first.ID)
 	}
 
@@ -515,7 +511,7 @@ func interactionStreamReplies(request string, nth int) map[string]string {
 	}
 }
 
-func TestNewGeminiInteractionsHoldTheirReplyBoundAgainstOutputTokenLimits(t *testing.T) {
+func TestGeminiInteractionsReserveOutputTokens(t *testing.T) {
 	t.Parallel()
 	pool, _ := harness.Database(t)
 	const slug, model = "gemini-interactions", "gemini-model"
@@ -571,7 +567,7 @@ func readInteractionStream(t *testing.T, header http.Header, raw []byte) streame
 	return stream
 }
 
-func TestGeminiInteractionStreamsBindTheirResourceResumeFromACursorCancelAndRefuseBrokenStreams(t *testing.T) {
+func TestGeminiInteractionStreamResumeCancelAndFailure(t *testing.T) {
 	t.Parallel()
 	pool, _ := harness.Database(t)
 	const slug, native = "gemini-streams", "interaction-" + providerOwned + "-1"
@@ -646,7 +642,7 @@ func TestGeminiInteractionStreamsBindTheirResourceResumeFromACursorCancelAndRefu
 	}
 }
 
-func TestFailedGeminiInteractionsReachTheCallerWithoutTheProviderCredentialOrARetryHint(t *testing.T) {
+func TestGeminiInteractionErrorsOmitCredentialsAndRetryHints(t *testing.T) {
 	t.Parallel()
 	pool, _ := harness.Database(t)
 	const slug, native = "gemini-failures", "interaction-" + providerOwned + "-1"
@@ -741,7 +737,7 @@ func (g *storedGateway) uploadGeminiFile(t *testing.T, key, contentType, content
 	return uploaded.File
 }
 
-func TestGeminiBatchesBindTheirInputAndOutputFilesHideProviderIdentifiersAndIsolateKeys(t *testing.T) {
+func TestGeminiBatchesBindFilesAndIsolateKeys(t *testing.T) {
 	t.Parallel()
 	pool, _ := harness.Database(t)
 	const slug = "gemini-batches"
