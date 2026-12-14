@@ -236,6 +236,11 @@ func TestExplicitControlsOverrideTranslatedDefaults(t *testing.T) {
 		omit, keep     string
 	}{
 		{
+			wire.Chat, wire.Chat, chat + `"max_completion_tokens":null}`,
+			Object{"max_tokens": raw(64), "seed": raw(32)},
+			"/max_tokens", "/seed",
+		},
+		{
 			wire.Chat, wire.Gemini, chat + `"temperature":null,"frequency_penalty":0,"presence_penalty":0.0,"logprobs":false,"modalities":["text"]}`,
 			Object{"generationConfig": json.RawMessage(`{"temperature":0.75,"frequencyPenalty":0.7,"presencePenalty":0.4,
 				"responseLogprobs":true,"logprobs":3,"responseModalities":["IMAGE"],"maxOutputTokens":32}`)},
