@@ -267,9 +267,9 @@ func encodeFields(r *wire.Request, upstreamModel string, defaults map[string]jso
 		_, hasMax := fields["max_tokens"]
 		maxCompletion, hasMaxCompletion := fields["max_completion_tokens"]
 		switch {
-		case hasMaxCompletion && !isNull(maxCompletion):
+		case hasMaxCompletion && (!hasMax || !isNull(maxCompletion)):
 			delete(out, "max_tokens")
-		case hasMax && (!hasMaxCompletion || isNull(maxCompletion)):
+		case hasMax:
 			delete(out, "max_completion_tokens")
 		}
 	}
