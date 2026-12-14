@@ -2,6 +2,7 @@ package simulate
 
 import (
 	"cmp"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -192,8 +193,7 @@ func TestExplainKeepsWeightedOrderWhenCallerCostExempt(t *testing.T) {
 	}
 }
 
-func TestExplainPricesEveryCompletionWithFixedInput(t *testing.T) {
-	t.Parallel()
+func pricedPreviewFixture(t *testing.T) func(request string, fixed, output *int64) inspectedDecision {
 	snapshot, route := contextPreviewFixture()
 	id := route.Targets[0].ProviderID
 	provider := snapshot.Providers[id]
@@ -204,14 +204,14 @@ func TestExplainPricesEveryCompletionWithFixedInput(t *testing.T) {
 		TokenRates: rates.TokenRates{InputPerMillion: new("1"), OutputPerMillion: new("10")}, Currency: "USD"}, RevisionID: uuid.NewString(), Revision: 1, EffectiveAt: now.Add(-time.Hour)})
 	inputs := signals.New(signals.Data{RefreshedAt: now, Prices: []rates.RoutingPrice{*price}})
 	s := NewAPI(&access.Server{}, Config{})
-	explain := func(n int64, fixed *int64) inspectedDecision {
+	return func(request string, fixed, output *int64) inspectedDecision {
 		t.Helper()
 		input := simulationInput{
 			Operation: "generation",
-			Request:   []byte(fmt.Sprintf(`{"model":"review","messages":[{"role":"user","content":"Hello"}],"n":%d}`, n)),
+			Request:   []byte(request),
 			simulationOptions: simulationOptions{
 				Surface: "openai", Mode: "unary", Dialect: "openai-chat", EstimatedInputTokens: fixed,
-				MaxOutputTokens: new(int64(64)), Preferences: &routing.Preferences{MaxCost: new("0.001")},
+				MaxOutputTokens: output, Preferences: &routing.Preferences{MaxCost: new("0.001")},
 			},
 		}
 		state := testSimulationState(t)
@@ -222,15 +222,69 @@ func TestExplainPricesEveryCompletionWithFixedInput(t *testing.T) {
 		}
 		return decisionWithContextLimit(t, result.Legs[0])
 	}
+}
+
+func TestExplainPricesEveryCompletionWithFixedInput(t *testing.T) {
+	t.Parallel()
+	explain := pricedPreviewFixture(t)
 	for _, n := range []int64{1, 3} {
-		measured := explain(n, nil)
-		fixed := explain(n, measured.EstimatedInputTokens)
+		request := fmt.Sprintf(`{"model":"review","messages":[{"role":"user","content":"Hello"}],"n":%d}`, n)
+		measured := explain(request, nil, new(int64(64)))
+		fixed := explain(request, measured.EstimatedInputTokens, new(int64(64)))
 		if measured.EstimatedCost == nil || fixed.EstimatedCost == nil || ptr.Value(fixed.EstimatedCost.ReservedOutputTokens) != n*64 ||
 			ptr.Value(fixed.RequestedOutputTokens) != 64 || fixed.EstimatedCost.Maximum != measured.EstimatedCost.Maximum ||
 			fixed.Eligible != measured.Eligible || ptr.Value(fixed.Reason) != ptr.Value(measured.Reason) {
 			t.Errorf("n=%d changed the cost decision with fixed input: measured %+v, fixed %+v", n, measured.EstimatedCost, fixed.EstimatedCost)
 		}
 	}
+}
+
+func FuzzPreviewOutputBounds(f *testing.F) {
+	f.Add("Hello", uint8(1), uint8(1))
+	f.Add("", uint8(64), uint8(1))
+	f.Add("two\nlines", uint8(32), uint8(3))
+	f.Add("雪", uint8(64), uint8(3))
+	f.Add("a longer prompt", uint8(128), uint8(4))
+	f.Fuzz(func(t *testing.T, prompt string, rawLimit, rawN uint8) {
+		if len(prompt) > 256 {
+			return
+		}
+		content, err := json.Marshal(prompt)
+		if err != nil {
+			t.Fatal(err)
+		}
+		limit := max(int64(rawLimit), 1)
+		n := max(int64(rawN%9), 1)
+		explain := pricedPreviewFixture(t)
+		for _, fields := range []string{
+			`"max_tokens":%d,"n":%d`,
+			`"max_completion_tokens":%d.0,"n":%d.0`,
+			`"max_completion_tokens":null,"max_tokens":%d0e-1,"n":%d0e-1`,
+		} {
+			request := fmt.Sprintf(`{"model":"review","messages":[{"role":"user","content":%s}],%s}`, content, fmt.Sprintf(fields, limit, n))
+			measured := explain(request, nil, nil)
+			if measured.EstimatedInputTokens == nil {
+				t.Fatalf("%s: missing measured input", request)
+			}
+			input := *measured.EstimatedInputTokens
+			fixed := explain(request, measured.EstimatedInputTokens, nil)
+			remaining := *measured.ContextLength - input - limit
+			eligible := input+10*n*limit <= 1000
+			for _, d := range []inspectedDecision{measured, fixed} {
+				if ptr.Value(d.RequestedOutputTokens) != limit || d.ContextWindow == nil || d.ContextWindow.RemainingTokens == nil ||
+					*d.ContextWindow.RemainingTokens != remaining || d.EstimatedCost == nil || ptr.Value(d.EstimatedCost.ReservedOutputTokens) != n*limit {
+					t.Fatalf("%s: expected %d remaining and %d reserved, got %+v, cost %+v", request, remaining, n*limit, d.ContextWindow, d.EstimatedCost)
+				}
+				if d.Eligible != eligible || !eligible && ptr.Value(d.Reason) != "cost_limit_exceeded" {
+					t.Fatalf("%s: expected eligible=%t, got eligible=%t reason=%q", request, eligible, d.Eligible, ptr.Value(d.Reason))
+				}
+			}
+			if measured.EstimatedCost.Maximum != fixed.EstimatedCost.Maximum || measured.EstimatedCost.Minimum != fixed.EstimatedCost.Minimum ||
+				ptr.Value(measured.Reason) != ptr.Value(fixed.Reason) {
+				t.Fatalf("%s: fixed input changed decision, measured %+v, fixed %+v", request, measured.EstimatedCost, fixed.EstimatedCost)
+			}
+		}
+	})
 }
 
 func TestExplainStreamingSelectorWithoutSampleRequest(t *testing.T) {

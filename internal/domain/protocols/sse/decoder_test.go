@@ -213,3 +213,46 @@ func TestDecodersSanitizeInvalidUTF8(t *testing.T) {
 		t.Fatalf("ReplaceData after sanitization = %q err=%v", replaced, err)
 	}
 }
+
+func FuzzStreamFragmentation(f *testing.F) {
+	f.Add([]byte("\ufeff: ping\r\nid: one\r\nretry: 10\r\n\r\nevent: delta\r\ndata: héllo\r\ndata:\r\n\r\n"), 64, 1)
+	f.Add([]byte("data: a\xffb\n\ndata: incomplete\n"), 32, 2)
+	f.Add([]byte("id: 2\r\rdata\r\r"), 8, 3)
+	const event = "data: x\r\n\r\n"
+	f.Add([]byte(event+event), len(event), 1)
+	f.Add([]byte(event), len(event)-1, 1)
+	f.Fuzz(func(t *testing.T, wire []byte, limit, width int) {
+		if len(wire) > 8<<10 || limit < 1 || width < 1 {
+			return
+		}
+		whole := NewDecoder(bytes.NewReader(wire), limit)
+		split := NewDecoder(fragmented(wire, width), limit)
+		raw := NewRawDecoder(fragmented(wire, width), limit)
+		for {
+			want, wantErr := whole.NextFrame()
+			got, err := split.NextFrame()
+			if err != wantErr || !reflect.DeepEqual(got, want) {
+				t.Fatalf("fragmented frame = (%+v, %v), whole = (%+v, %v)", got, err, want, wantErr)
+			}
+			if want.Control {
+				continue
+			}
+			data, rawErr := nextRawData(raw)
+			if rawErr != wantErr || data != want.Data {
+				t.Fatalf("raw data = (%q, %v), decoded = (%q, %v)", data, rawErr, want.Data, wantErr)
+			}
+			if wantErr != nil {
+				return
+			}
+		}
+	})
+}
+
+func nextRawData(decoder *RawDecoder) (string, error) {
+	for {
+		frame, err := decoder.Next()
+		if err != nil || frame.HasData {
+			return string(frame.Data), err
+		}
+	}
+}

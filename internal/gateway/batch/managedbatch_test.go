@@ -1,8 +1,10 @@
 package batch
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"io"
 	"strings"
 	"testing"
@@ -38,24 +40,108 @@ func testTarget(adapter connectors.BatchAdapter) LineTarget {
 	}
 }
 
+func translateBatch(t *testing.T, input string, target LineTarget) (Manifest, []byte, error) {
+	t.Helper()
+	reader, writer := io.Pipe()
+	type result struct {
+		output []byte
+		err    error
+	}
+	done := make(chan result)
+	go func() {
+		output, err := io.ReadAll(reader)
+		done <- result{output, err}
+	}()
+	manifest, err := TranslateLines(writer, strings.NewReader(input), testDigest, target)
+	read := <-done
+	if err == nil && read.err != nil {
+		t.Fatal(read.err)
+	}
+	return manifest, read.output, err
+}
+
+func FuzzBatchTranslation(f *testing.F) {
+	f.Add("雪\"\\", "hello\n世界", byte(0), byte(0), false, false)
+	f.Add("a\tb", "x\r\n\"\\", byte(0), byte(1), true, true)
+	f.Add("dup", "one", byte(1), byte(1), false, true)
+	f.Add("mix", "two", byte(2), byte(0), true, false)
+
+	f.Fuzz(func(t *testing.T, id, text string, mode, size byte, crlf, finalNewline bool) {
+		const endpoint = "/v1/chat/completions"
+		target := testTarget(connectors.BatchOpenAI)
+		prefix := strings.ToValidUTF8(id[:min(len(id), 32)], "\uFFFD")
+		message := strings.ToValidUTF8(text[:min(len(text), 256)], "\uFFFD")
+		count := 2 + int(size%2)
+		customID := func(i int) string { return fmt.Sprintf("%s-%d", prefix, i) }
+		content := func(i int) string { return fmt.Sprintf("%d %s", i, message) }
+		route := mustJSON(target.Route.Slug)
+		chat := func(id string, value string) string {
+			body := fmt.Sprintf(`{"model":%s,"messages":[{"role":"user","content":%s}]}`, route, mustJSON(value))
+			return string(mustJSON(batchLine{id, "POST", endpoint, json.RawMessage(body)}))
+		}
+		rows := make([]string, count)
+		for i := range count {
+			switch {
+			case i == count-1 && mode%3 == 1:
+				rows[i] = chat(customID(0), content(i))
+			case i == count-1 && mode%3 == 2:
+				body := fmt.Sprintf(`{"model":%s,"input":%s}`, route, mustJSON(content(i)))
+				rows[i] = string(mustJSON(batchLine{customID(i), "POST", "/v1/embeddings", json.RawMessage(body)}))
+			default:
+				rows[i] = chat(customID(i), content(i))
+			}
+		}
+
+		newline := "\n"
+		if crlf {
+			newline = "\r\n"
+		}
+		padding := " \t" + newline
+		input := padding + strings.Join(rows, newline+padding)
+		if finalNewline {
+			input += newline
+		}
+		manifest, output, err := translateBatch(t, input, target)
+		baseline, _, baseErr := translateBatch(t, strings.Join(rows, "\n"), target)
+		if mode%3 != 0 {
+			if err == nil || baseErr == nil {
+				t.Fatalf("accepted invalid mode %d, padded error %v, baseline error %v", mode%3, err, baseErr)
+			}
+			return
+		}
+		if err != nil || baseErr != nil || manifest != baseline || manifest.Endpoint != endpoint || manifest.LineCount != count || manifest.ManifestDigest == "" {
+			t.Fatalf("padded (%+v, %v), baseline (%+v, %v)", manifest, err, baseline, baseErr)
+		}
+		lines := bytes.Split(bytes.TrimSuffix(output, []byte("\n")), []byte("\n"))
+		if len(lines) != count {
+			t.Fatalf("got %d output lines, want %d", len(lines), count)
+		}
+		model := target.Provider.Connector().Model(target.Model)
+		for i, line := range lines {
+			var row struct {
+				CustomID string `json:"custom_id"`
+				URL      string
+				Body     struct {
+					Model    string
+					Messages []struct{ Content string }
+				}
+			}
+			if err := json.Unmarshal(line, &row); err != nil {
+				t.Fatal(err)
+			}
+			if row.CustomID != customID(i) || row.URL != endpoint || row.Body.Model != model || len(row.Body.Messages) != 1 || row.Body.Messages[0].Content != content(i) {
+				t.Fatalf("unexpected row %d: %s", i, line)
+			}
+		}
+	})
+}
+
 func TestTranslateLinesOpenAIBindsModelAndCountsManifest(t *testing.T) {
 	t.Parallel()
 	input := `{"custom_id":"req-1","method":"POST","url":"/v1/chat/completions","body":{"model":"chat-route","messages":[{"role":"user","content":"hi"}]}}` + "\n" +
 		`{"custom_id":"req-2","method":"POST","url":"/v1/chat/completions","body":{"model":"gpt-4o","messages":[{"role":"user","content":"bye"}]}}` + "\n"
 
-	reader, writer := io.Pipe()
-	done := make(chan struct{})
-	var manifest Manifest
-	var translateErr error
-	go func() {
-		defer close(done)
-		manifest, translateErr = TranslateLines(writer, strings.NewReader(input), testDigest, testTarget(connectors.BatchOpenAI))
-	}()
-	output, readErr := io.ReadAll(reader)
-	<-done
-	if readErr != nil {
-		t.Fatalf("read translated lines: %v", readErr)
-	}
+	manifest, output, translateErr := translateBatch(t, input, testTarget(connectors.BatchOpenAI))
 	if translateErr != nil {
 		t.Fatalf("TranslateLines failed: %v", translateErr)
 	}
@@ -80,15 +166,7 @@ func TestTranslateLinesRejectsDuplicateIDsMixedEndpointsAndBadModels(t *testing.
 	for name, input := range cases {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			reader, writer := io.Pipe()
-			done := make(chan struct{})
-			var translateErr error
-			go func() {
-				defer close(done)
-				_, translateErr = TranslateLines(writer, strings.NewReader(input), testDigest, testTarget(connectors.BatchOpenAI))
-			}()
-			_, _ = io.ReadAll(reader)
-			<-done
+			_, _, translateErr := translateBatch(t, input, testTarget(connectors.BatchOpenAI))
 			if translateErr == nil {
 				t.Fatalf("TranslateLines accepted invalid input: %s", name)
 			}
@@ -98,16 +176,7 @@ func TestTranslateLinesRejectsDuplicateIDsMixedEndpointsAndBadModels(t *testing.
 	t.Run("blank lines extra fields and moderation endpoint accepted", func(t *testing.T) {
 		t.Parallel()
 		input := strings.Repeat("\n", MaxLines) + `{"custom_id":"m1","method":"POST","url":"/v1/moderations","body":{"model":"chat-route","input":"hi"},"extra":1}` + "\n\n"
-		reader, writer := io.Pipe()
-		done := make(chan struct{})
-		var manifest Manifest
-		var translateErr error
-		go func() {
-			defer close(done)
-			manifest, translateErr = TranslateLines(writer, strings.NewReader(input), testDigest, testTarget(connectors.BatchOpenAI))
-		}()
-		_, _ = io.ReadAll(reader)
-		<-done
+		manifest, _, translateErr := translateBatch(t, input, testTarget(connectors.BatchOpenAI))
 		if translateErr != nil || manifest.LineCount != 1 || manifest.Endpoint != "/v1/moderations" {
 			t.Fatalf("TranslateLines = (%+v, %v), want 1 moderation line", manifest, translateErr)
 		}

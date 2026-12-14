@@ -73,6 +73,30 @@ test('a new API key serves the published route and its usage is reported', async
     return url.searchParams.get('granularity') === 'day' && Math.round(days) === 7;
   });
 
+  await page.goto('/requests');
+  const filters = page.getByRole('form', { name: 'Request filters' });
+  await filters.getByLabel('Status code').fill('200');
+  await filters.getByText('More filters', { exact: true }).click();
+  const keyFilter = filters.getByRole('textbox', { name: 'API key ID' });
+  await keyFilter.fill(keyID);
+  await filters.getByRole('button', { name: 'Apply' }).click();
+  const filtered = (url: URL) =>
+    url.searchParams.get('api_key_id') === keyID && url.searchParams.get('status_code') === '200';
+  await expect(page).toHaveURL(filtered);
+  const request = page.getByRole('link', { name: /^View request / });
+  await expect(request).toHaveCount(1);
+  await request.click();
+  await expect(page.getByRole('region', { name: 'Request summary' }).getByText('200', { exact: true })).toBeVisible();
+  const decision = page.getByRole('region', { name: 'Route decision' });
+  await expect(decision.getByText(route, { exact: true })).toBeVisible();
+  await expect(decision.getByText(keyID, { exact: true })).toBeVisible();
+  await expect(decision).toContainText(new RegExp(`Input tokens\\s*${vendor.inputTokens}(?!\\d)`));
+  await expect(decision).toContainText(new RegExp(`Output tokens\\s*${vendor.outputTokens}(?!\\d)`));
+  await page.getByRole('link', { name: 'All requests' }).click();
+  await expect(page).toHaveURL(filtered);
+  await expect(keyFilter).toHaveValue(keyID);
+  await expect(request).toHaveCount(1);
+
   await page.goto(`/keys/${keyID}`);
   await page.getByRole('textbox', { name: 'Key name' }).fill(`${name}-saved`);
   const confirmations: string[] = [];
