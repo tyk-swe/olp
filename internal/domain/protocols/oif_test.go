@@ -69,12 +69,13 @@ func TestMessagesStreamAppliesSuccessiveDeltas(t *testing.T) {
 		name, forwarded, rejected string
 		finishReason              string
 		outputTokens              int64
-		truncated                 bool
+		truncated, provisional    bool
 	}{
 		{name: "latest counts and reason", forwarded: closed + delta + final + stop, finishReason: "length", outputTokens: 6},
 		{name: "reason deferred", forwarded: closed + partial + final + stop, finishReason: "length", outputTokens: 6},
 		{name: "usage omitted later", forwarded: closed + partial + reasonOnly + stop, finishReason: "stop", outputTokens: 4},
 		{name: "reason omitted later", forwarded: closed + delta + usageOnly + stop, finishReason: "stop", outputTokens: 6},
+		{name: "stop without message delta", forwarded: closed + stop, finishReason: "stop", outputTokens: 1, provisional: true},
 		{name: "initial output alone is not final usage", forwarded: closed + reasonOnly + stop, finishReason: "stop"},
 		{name: "reason never supplied", forwarded: closed + partial + stop, finishReason: "stop", outputTokens: 4},
 		{name: "malformed reason", forwarded: closed, rejected: frame("message_delta", `,"delta":{"stop_reason":42}`) + stop, outputTokens: 1},
@@ -100,7 +101,7 @@ func TestMessagesStreamAppliesSuccessiveDeltas(t *testing.T) {
 			if err := fidelity.CompareEvents([]byte(tc.forwarded), output.Bytes()); err != nil {
 				t.Fatal(err)
 			}
-			if result.FinishReason != tc.finishReason || result.UsageComplete != (err == nil && tc.outputTokens > 0) {
+			if result.FinishReason != tc.finishReason || result.UsageComplete != (err == nil && tc.outputTokens > 0 && !tc.provisional) {
 				t.Fatalf("finish reason = %q, complete usage = %t", result.FinishReason, result.UsageComplete)
 			}
 			if tc.outputTokens == 0 {
