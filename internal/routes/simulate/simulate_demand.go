@@ -30,6 +30,8 @@ func tokenDemand(estimated, output *int64) (*routing.TokenDemand, error) {
 type simulatedDemand struct {
 	fixed                  *routing.TokenDemand
 	fixedMultiReply        *int64
+	uncappedCompletions    int64
+	preparedReplies        map[string]*int64
 	prompt                 *estimate.Prompt
 	output                 *int64
 	sampleGeneration       bool
@@ -54,6 +56,9 @@ func newSimulatedDemand(parsed *wire.Request, input simulationInput, fixed *rout
 		d.prompt = d.walk(parsed)
 	} else if d.sampleGeneration {
 		output, candidates := estimate.OutputBounds(parsed, nil)
+		if parsed.Family == wire.Completions && d.fixed.MaxOutputTokens == nil {
+			d.uncappedCompletions = candidates
+		}
 		if candidates > 1 {
 			d.fixedMultiReply = new(estimate.ReplyTokens(cmp.Or(d.output, output), candidates))
 		}
@@ -62,11 +67,15 @@ func newSimulatedDemand(parsed *wire.Request, input simulationInput, fixed *rout
 }
 
 func (d *simulatedDemand) forLeg() *simulatedDemand {
-	if d.prompt == nil {
+	leg := *d
+	switch {
+	case d.prompt != nil:
+		leg.estimates = make(map[string]simulatedEstimate)
+	case d.uncappedCompletions > 0:
+		leg.preparedReplies = make(map[string]*int64)
+	default:
 		return d
 	}
-	leg := *d
-	leg.estimates = make(map[string]simulatedEstimate)
 	return &leg
 }
 
@@ -111,6 +120,10 @@ func (d *simulatedDemand) source(target routing.Target) *routing.TokenDemand {
 }
 
 func (d *simulatedDemand) prepared(target routing.Target, request *wire.Request) *routing.TokenDemand {
+	if d.preparedReplies != nil && request.Family == wire.Chat {
+		output, candidates := estimate.OutputBounds(request, nil)
+		d.preparedReplies[target.ID] = new(estimate.ReplyTokens(output, max(d.uncappedCompletions, candidates)))
+	}
 	if d.prompt == nil {
 		return d.fixed
 	}
