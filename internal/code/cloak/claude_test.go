@@ -221,6 +221,16 @@ func TestClaudeMCPToolAliasingUnaryAndSSERoundTrip(t *testing.T) {
 	if !bytes.Contains(restoredStream.Bytes(), []byte(`"record_id":9007199254740993`)) {
 		t.Fatalf("large 64-bit integer corrupted during SSE un-aliasing: %s", restoredStream.String())
 	}
+
+	multiline := "data: {\"type\":\"content_block_start\",\r\ndata: \"content_block\":{\"type\":\"tool_use\",\"name\":\"" + alias + "\",\"input\":{}}}\r\n\r\n"
+	frame, err := sse.NewRawDecoder(strings.NewReader(multiline), 64<<10).Next()
+	if err != nil {
+		t.Fatal(err)
+	}
+	restored, err := table.UncloakSSEFrame(frame)
+	if err != nil || string(restored) != strings.Replace(multiline, alias, "custom_deploy_tool", 1) {
+		t.Fatalf("multiline tool name not restored: %s, %v", restored, err)
+	}
 }
 
 func TestClaudeFullCloakHeadersBetasMetadataPromptAndDatePinning(t *testing.T) {

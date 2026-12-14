@@ -317,7 +317,7 @@ func response(res *http.Response, m Model) (*http.Response, error) {
 	}
 	media := protocol.MediaType(res.Header)
 	stream := media == "text/event-stream"
-	if res.StatusCode < 200 || res.StatusCode >= 600 || res.StatusCode/100 == 3 || media == "" {
+	if res.StatusCode < 200 || res.StatusCode >= 600 || res.StatusCode/100 == 3 || res.StatusCode < 300 && media == "" {
 		_ = res.Body.Close()
 		return nil, errResponse
 	}

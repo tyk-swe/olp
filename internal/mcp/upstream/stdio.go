@@ -57,11 +57,12 @@ func (c *streamTransport) exchange(ctx context.Context, _ string, id int, method
 		}
 		switch reply := message.(type) {
 		case *jsonrpc.Request:
-			if reply.Method == "notifications/tools/list_changed" && !reply.ID.IsValid() {
-				c.listChanged.Store(true)
-				continue
+			if reply.ID.IsValid() {
+				return nil, ErrTransport
 			}
-			return nil, ErrTransport
+			if reply.Method == "notifications/tools/list_changed" {
+				c.listChanged.Store(true)
+			}
 		case *jsonrpc.Response:
 			if reply.ID != requestID {
 				return nil, ErrTransport

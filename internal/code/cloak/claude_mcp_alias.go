@@ -8,8 +8,10 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"io"
+	"slices"
 	"strings"
 
+	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols/sse"
 )
 
@@ -240,42 +242,48 @@ func (t *toolAliasTable) UncloakUnary(status int, body []byte) (int, []byte, err
 	return status, out, nil
 }
 
-func (t *toolAliasTable) UncloakSSEData(data []byte) ([]byte, error) {
+func (t *toolAliasTable) sseToolName(data []byte) (oif.Value, []byte) {
 	if t == nil || len(t.toOriginal) == 0 || len(data) == 0 {
-		return data, nil
+		return oif.Value{}, nil
 	}
-	var event map[string]any
-	if decodeJSONUseNumber(data, &event) != nil {
-		return data, nil
+	event, err := oif.ParseJSON(data, oif.Limits{MaxBytes: len(data)})
+	if err != nil {
+		return oif.Value{}, nil
 	}
-	if typ, _ := event["type"].(string); typ != "content_block_start" {
-		return data, nil
+	kind, _ := event.Lookup("/type")
+	block, _ := event.Lookup("/content_block/type")
+	if typ, _ := kind.Text(); typ != "content_block_start" {
+		return oif.Value{}, nil
 	}
-	cb, ok := event["content_block"].(map[string]any)
-	if !ok {
-		return data, nil
+	if typ, _ := block.Text(); typ != "tool_use" {
+		return oif.Value{}, nil
 	}
-	if blkType, _ := cb["type"].(string); blkType != "tool_use" {
-		return data, nil
-	}
-	name, _ := cb["name"].(string)
-	orig, found := t.toOriginal[name]
+	name, _ := event.Lookup("/content_block/name")
+	alias, _ := name.Text()
+	original, found := t.toOriginal[alias]
 	if !found {
+		return oif.Value{}, nil
+	}
+	replacement, _ := json.Marshal(original)
+	return name, replacement
+}
+
+func (t *toolAliasTable) UncloakSSEData(data []byte) ([]byte, error) {
+	name, replacement := t.sseToolName(data)
+	if replacement == nil {
 		return data, nil
 	}
-	cb["name"] = orig
-	return marshalNoEscape(event)
+	start, end := name.Bounds()
+	return slices.Concat(data[:start], replacement, data[end:]), nil
 }
 
 func (t *toolAliasTable) UncloakSSEFrame(frame sse.RawFrame) ([]byte, error) {
-	if !frame.HasData || t == nil || len(t.toOriginal) == 0 {
+	name, replacement := t.sseToolName(frame.Data)
+	if replacement == nil {
 		return frame.Bytes, nil
 	}
-	rewritten, err := t.UncloakSSEData(frame.Data)
-	if err != nil || string(rewritten) == string(frame.Data) {
-		return frame.Bytes, err
-	}
-	return frame.ReplaceData(0, len(frame.Data), rewritten)
+	start, end := name.Bounds()
+	return frame.ReplaceData(start, end, replacement)
 }
 
 func allocateMCPAlias(secret, original string, reserved map[string]bool) (string, bool) {

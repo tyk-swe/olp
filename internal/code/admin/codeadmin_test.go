@@ -48,6 +48,21 @@ func TestCodeConfigurationPoolNormalizesAssignments(t *testing.T) {
 	}
 }
 
+func TestCodeConfigurationAliasesUseRequestModelNames(t *testing.T) {
+	t.Parallel()
+	const id = "0192cf87-d4ab-7f2e-a8b1-c2d3e4f50601"
+	for _, alias := range []string{"team/fast", "team+fast", "team=fast"} {
+		input := admin.CodeRouteInput{
+			ProjectID: id, PoolID: id, Slug: "coding", Models: []string{"native"},
+			ModelRewriting: true, Aliases: map[string]string{alias: "native"},
+		}
+		err := input.Validate()
+		if (err == nil) != (code.ValidateModels([]string{alias}) == nil) {
+			t.Errorf("alias %q has different validity in a route and a request, route error = %v", alias, err)
+		}
+	}
+}
+
 func TestCodeConfigurationPoolValidatesOwnershipAndWeights(t *testing.T) {
 	const id = "0192cf87-d4ab-7f2e-a8b1-c2d3e4f50601"
 	for _, test := range []struct {

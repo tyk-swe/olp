@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
+	"github.com/tyk-swe/olp/internal/domain/protocols"
+	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/mcp/accounting"
 	"github.com/tyk-swe/olp/internal/mcp/messages"
@@ -16,6 +18,28 @@ import (
 	"github.com/tyk-swe/olp/internal/mcp/upstream"
 	"github.com/tyk-swe/olp/internal/routing"
 )
+
+func TestWorkflowAcceptsOnlySingleChoiceRequests(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		family wire.Format
+		body   string
+		want   string
+	}{
+		{wire.Chat, `{"model":"route","messages":[{"role":"user","content":"hi"}],"n":1.0}`, ""},
+		{wire.Gemini, `{"contents":[{"parts":[{"text":"hi"}]}],"generationConfig":{"candidateCount":1e0}}`, ""},
+		{wire.Chat, `{"model":"route","messages":[{"role":"user","content":"hi"}],"n":2}`, "tool_execution_choices_unsupported"},
+		{wire.Gemini, `{"contents":[{"parts":[{"text":"hi"}]}],"generation_config":{"candidate_count":2}}`, "tool_execution_choices_unsupported"},
+	} {
+		request, err := protocols.Parse(tc.family, []byte(tc.body), "route")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := WorkflowRequestRefusal(request); got != tc.want {
+			t.Errorf("workflow refusal for %s = %q, want %q", tc.body, got, tc.want)
+		}
+	}
+}
 
 func TestPricingStateFor(t *testing.T) {
 	str := func(v string) *string { return &v }

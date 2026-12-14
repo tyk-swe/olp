@@ -57,3 +57,17 @@ func TestMessagesStreamUsageNeedsTheFinalOutputCount(t *testing.T) {
 		})
 	}
 }
+
+func TestMessagesStreamUsageWithLeadingBOM(t *testing.T) {
+	t.Parallel()
+	messages := wire.NewMessages()
+	events := wire.NewEvents(1024, func(data []byte) { messages.Event(data) })
+	events.Write([]byte("\xef"))
+	events.Write([]byte("\xbb\xbfdata: " + `{"type":"message_start","message":{"usage":{"input_tokens":10}}}` + "\n\n"))
+	events.Write([]byte("data: " + `{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":9}}` + "\n\n"))
+	got, ok := messages.Finish()
+	if !ok {
+		t.Fatal("stream did not finish")
+	}
+	assertUsage(t, got.Usage, `{"Total":19,"Input":10,"Output":9,"Cached":null,"Reasoning":null}`)
+}

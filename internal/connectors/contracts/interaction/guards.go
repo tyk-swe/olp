@@ -53,25 +53,26 @@ func validateAnthropicTextResult(document oif.Document) error {
 		return guardFailure("/stop_sequence", "unmapped_stop_sequence")
 	}
 	usage := member(root, "usage")
-	if !onlyMembers(usage, "input_tokens output_tokens cache_read_input_tokens cache_creation_input_tokens cache_creation service_tier") {
+	if !onlyMembers(usage, "input_tokens output_tokens cache_read_input_tokens cache_creation_input_tokens cache_creation service_tier server_tool_use") || wire.Present(member(usage, "server_tool_use")) {
 		return guardFailure("/usage", "unmapped_usage")
 	}
 	for _, name := range []string{"input_tokens", "output_tokens"} {
-		if !nonnegativeInteger(member(usage, name)) {
+		if _, ok := wire.FieldCount(usage, name); !ok {
 			return guardFailure("/usage/"+name, "token_usage")
 		}
 	}
 	for _, name := range []string{"cache_read_input_tokens", "cache_creation_input_tokens"} {
-		if count, present := usage.Lookup(name); present && !nonnegativeInteger(count) {
+		count := member(usage, name)
+		if _, ok := wire.Count(count); wire.Present(count) && !ok {
 			return guardFailure("/usage/"+name, "token_usage")
 		}
 	}
-	if creation, present := usage.Lookup("cache_creation"); present {
+	if creation := member(usage, "cache_creation"); wire.Present(creation) {
 		if !onlyMembers(creation, "ephemeral_5m_input_tokens ephemeral_1h_input_tokens") {
 			return guardFailure("/usage/cache_creation", "unmapped_usage")
 		}
 		for _, detail := range creation.Members() {
-			if !nonnegativeInteger(detail.Value) {
+			if _, ok := wire.Count(detail.Value); !ok {
 				return guardFailure("/usage/cache_creation", "token_usage")
 			}
 		}

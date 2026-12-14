@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/limits"
@@ -21,26 +22,26 @@ func WorkflowRequestRefusal(request *wire.Request) string {
 	if request.Family != wire.Chat && request.Family != wire.Responses && request.Family != wire.Anthropic && request.Family.Surface() != "gemini" {
 		return "tool_execution_unsupported"
 	}
-	if raw := request.Field("n"); request.Family == wire.Chat && len(raw) != 0 {
-		var choices int
-		if json.Unmarshal(raw, &choices) != nil || choices != 1 {
-			return "tool_execution_choices_unsupported"
-		}
+	root := request.OIF().Document().Root()
+	if n, present := root.Lookup("n"); request.Family == wire.Chat && present && !wire.IsOne(n.Raw()) {
+		return "tool_execution_choices_unsupported"
 	}
 	if request.Family.Surface() != "gemini" {
 		return ""
 	}
 	for _, field := range []string{"generationConfig", "generation_config"} {
-		raw := request.Field(field)
-		if len(raw) == 0 {
+		config := wire.Field(root, field)
+		if !wire.Present(config) {
 			continue
 		}
-		var config struct {
-			CandidateCount      *int `json:"candidateCount"`
-			CandidateCountSnake *int `json:"candidate_count"`
-		}
-		if json.Unmarshal(raw, &config) != nil || config.CandidateCount != nil && *config.CandidateCount != 1 || config.CandidateCountSnake != nil && *config.CandidateCountSnake != 1 {
+		if config.Kind() != oif.Object {
 			return "tool_execution_choices_unsupported"
+		}
+		for _, name := range []string{"candidateCount", "candidate_count"} {
+			value := wire.Field(config, name)
+			if wire.Present(value) && !wire.IsOne(value.Raw()) {
+				return "tool_execution_choices_unsupported"
+			}
 		}
 	}
 	return ""
@@ -147,7 +148,7 @@ func workflowTargetSupports(snapshot *routing.View, route routing.Route, surface
 }
 
 func workflowTargetMatches(target routing.Target, tags []string) bool {
-	return target.Shadow == nil && (len(tags) == 0 || slices.ContainsFunc(tags, func(tag string) bool { return slices.Contains(target.Tags, tag) }))
+	return target.Shadow == nil && target.MatchesTags(tags)
 }
 
 func workflowTargetCanExceedContext(snapshot *routing.View, route routing.Route, surface, mode string, tags []string) bool {
@@ -189,7 +190,7 @@ func workflowSelectorsSupport(snapshot *routing.View, authority keyauthority.Aut
 		return workflowTargetSupports(snapshot, route, surface, mode, nil), workflowTargetCanExceedContext(snapshot, route, surface, mode, nil)
 	}
 	selector := selectors[0]
-	if !workflowPredicateCanMatch(selector.When, mode) {
+	if !selector.When.MatchesMode("generation", mode == "streaming") {
 		return workflowSelectorsSupport(snapshot, authority, route, selectors[1:], surface, mode, path, now)
 	}
 	if selector.Route != "" {
@@ -198,7 +199,7 @@ func workflowSelectorsSupport(snapshot *routing.View, authority keyauthority.Aut
 			return workflowSelectorsSupport(snapshot, authority, route, selectors[1:], surface, mode, path, now)
 		}
 		supported, canFallback := workflowReachableMode(snapshot, authority, next, surface, mode, path, now)
-		if supported || workflowPredicateAlwaysMatches(selector.When) {
+		if supported || selector.When.MatchesEveryInput() {
 			return supported, canFallback
 		}
 		laterSupported, laterCanFallback := workflowSelectorsSupport(snapshot, authority, route, selectors[1:], surface, mode, path, now)
@@ -206,19 +207,11 @@ func workflowSelectorsSupport(snapshot *routing.View, authority keyauthority.Aut
 	} else if workflowTargetSupports(snapshot, route, surface, mode, selector.Tags) {
 		return true, false
 	}
-	if workflowPredicateAlwaysMatches(selector.When) {
+	if selector.When.MatchesEveryInput() {
 		return false, workflowTargetCanExceedContext(snapshot, route, surface, mode, selector.Tags)
 	}
 	supported, canFallback := workflowSelectorsSupport(snapshot, authority, route, selectors[1:], surface, mode, path, now)
 	return supported, canFallback || workflowTargetCanExceedContext(snapshot, route, surface, mode, selector.Tags)
-}
-
-func workflowPredicateCanMatch(predicate routing.Predicate, mode string) bool {
-	return (len(predicate.Operations) == 0 || slices.Contains(predicate.Operations, "generation")) && (predicate.Streaming == nil || *predicate.Streaming == (mode == "streaming"))
-}
-
-func workflowPredicateAlwaysMatches(predicate routing.Predicate) bool {
-	return predicate.MinInputTokens == nil && predicate.MaxInputTokens == nil && predicate.MinOutputTokens == nil && predicate.MaxOutputTokens == nil && predicate.Tools == nil && len(predicate.Modalities) == 0 && predicate.StructuredOutput == nil && len(predicate.ReasoningEffort) == 0 && predicate.Classifier == nil && predicate.Plugin == nil
 }
 
 func defaultToolsetsAllowed(ctx context.Context, resolver WorkflowResolver, authority keyauthority.Authority, release *release.Release, selected []string, sets []discoveredToolset) bool {

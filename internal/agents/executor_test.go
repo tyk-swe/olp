@@ -31,6 +31,9 @@ func (d *dispatchFixture) MarkDispatched(context.Context) error {
 }
 func (d *dispatchFixture) Settle(_ context.Context, outcome tasks.Outcome) (string, error) {
 	d.settled <- outcome
+	if outcome.UpstreamID == "" {
+		return "", d.settleErr
+	}
 	return "public-task", d.settleErr
 }
 func (d *dispatchFixture) Abort(context.Context)   { d.aborted <- struct{}{} }
@@ -166,6 +169,26 @@ func TestSendDispatchOutcomes(t *testing.T) {
 		}
 	}
 }
+func TestSendStreamAcceptsStandaloneMessageWithContext(t *testing.T) {
+	t.Parallel()
+	dispatch := newDispatch()
+	store := taskFixture{dispatch: dispatch, intents: make(chan tasks.SendIntent, 1)}
+	message := protocol.NewMessage(protocol.MessageRoleAgent, protocol.NewTextPart("hello"))
+	message.ContextID = "remote-context"
+	peer := peerFixture{result: message, sends: make(chan protocol.SendMessageRequest, 1)}
+	executor := agents.New(agents.Options{Tasks: store, Peers: peerFactory{peer: peer, opened: make(chan agent.Definition, 1)}})
+	next, stop := iter.Pull2(executor.SendStream(t.Context(), fixtureCall(), fixtureMessage()))
+	defer stop()
+	event, err, ok := next()
+	reply, isMessage := event.(*protocol.Message)
+	if !ok || err != nil || !isMessage || reply.ID != message.ID || reply.TaskID != "" || reply.ContextID != "" {
+		t.Fatalf("standalone stream reply = %+v, error = %v", event, err)
+	}
+	if len(dispatch.unknown) != 0 || len(dispatch.settled) != 1 || (<-dispatch.settled).UpstreamID != "" {
+		t.Fatal("standalone message did not settle without a task")
+	}
+}
+
 func TestContinuationUsesOwnedPinnedRevision(t *testing.T) {
 	call := fixtureCall()
 	dispatch := newDispatch()

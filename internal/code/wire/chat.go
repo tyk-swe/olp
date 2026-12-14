@@ -7,6 +7,7 @@ import (
 
 	"github.com/tyk-swe/olp/internal/code"
 	"github.com/tyk-swe/olp/internal/domain/oif"
+	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 )
 
 // Chat observes a Chat Completions response. A stream reports usage only in
@@ -77,8 +78,8 @@ func (c *Chat) read(root oif.Value) {
 			if value.Kind() == oif.Absent && c.expected == 1 && len(choices) == 1 {
 				return 0, true
 			}
-			if reported := count(value); reported != nil && *reported < c.expected {
-				return *reported, true
+			if reported, ok := wire.Count(value); ok && reported < c.expected {
+				return reported, true
 			}
 			return 0, false
 		}()

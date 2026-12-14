@@ -110,7 +110,7 @@ func (c *httpConnection) exchange(ctx context.Context, protocol string, id int, 
 	}
 }
 func sseEventLimit(method string) int {
-	if method == "tools/call" {
+	if method == "tools/call" || method == "tools/list" {
 		return 1 << 20
 	}
 	return 128 << 10

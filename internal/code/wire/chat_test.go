@@ -49,3 +49,18 @@ func TestChatStreamKeepsTheLastReportedUsage(t *testing.T) {
 	chat.Event([]byte(`{"choices":[],"usage":null}`))
 	assertUsage(t, chat.Event([]byte(`[DONE]`)).Usage, `{"Total":18,"Input":11,"Output":7,"Cached":null,"Reasoning":null}`)
 }
+
+func TestChatIntegralChoiceCountsAndIndices(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ count, last string }{{"2.0", "1"}, {"2", "1e0"}} {
+		request, err := wire.ClassifyChat([]byte(`{"model":"fixture","n":`+tc.count+`,"messages":[{"role":"user","content":"hi"}]}`), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		chat := wire.NewChat(request.ChatChoices)
+		got := chat.Unary([]byte(`{"choices":[{"index":0,"finish_reason":"stop"},{"index":` + tc.last + `,"finish_reason":"stop"}]}`))
+		if !got.Successful {
+			t.Errorf("two completed choices marked incomplete for n=%s, last index=%s, expected choices=%d", tc.count, tc.last, request.ChatChoices)
+		}
+	}
+}

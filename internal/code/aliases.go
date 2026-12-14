@@ -11,7 +11,7 @@ func (r Route) ValidateAliases() error {
 		return fmt.Errorf("use at most 100 aliases and explicitly enable model rewriting")
 	}
 	for alias, target := range r.Aliases {
-		if !identifier.MatchString(alias) || len(alias) > 200 || slices.Contains(r.Models, alias) || !slices.Contains(r.Models, target) {
+		if !modelIdentifier.MatchString(alias) || slices.Contains(r.Models, alias) || !slices.Contains(r.Models, target) {
 			return fmt.Errorf("use distinct model aliases targeting one published native model")
 		}
 	}
