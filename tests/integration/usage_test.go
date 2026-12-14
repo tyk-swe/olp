@@ -9,15 +9,18 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/limits/debits"
 	"github.com/tyk-swe/olp/internal/mcp/accounting"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
@@ -25,9 +28,11 @@ import (
 	"github.com/tyk-swe/olp/internal/usage/completeness"
 	"github.com/tyk-swe/olp/internal/usage/ingest"
 	"github.com/tyk-swe/olp/internal/usage/measurements"
+	"github.com/tyk-swe/olp/internal/usage/reports"
 	"github.com/tyk-swe/olp/internal/usage/retention"
 	"github.com/tyk-swe/olp/internal/usage/signals"
 	"github.com/tyk-swe/olp/tests/harness"
+	"github.com/tyk-swe/olp/tests/harness/vendor"
 )
 
 func TestRegionalMetadataCompleteness(t *testing.T) {
@@ -76,11 +81,94 @@ func TestRegionalMetadataCompleteness(t *testing.T) {
 	}
 }
 
+func TestConcurrentUsageRedelivery(t *testing.T) {
+	t.Parallel()
+	pool, _ := harness.Database(t)
+	fixture := newUsageFixture(t, pool)
+	for _, tc := range []struct {
+		name   string
+		finish func(pgx.Tx, context.Context) error
+		want   ingest.PersistOutcome
+	}{
+		{"commit", pgx.Tx.Commit, ingest.PersistOutcomeDuplicate},
+		{"rollback", pgx.Tx.Rollback, ingest.PersistOutcomePersisted},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			event := fixture.event(fixture.attempt(1))
+			event.APIKeyID = uuid.NewString()
+			fixture.addKey(t, event.APIKeyID)
+			record, err := usage.NewAccountingEvent(event)
+			if err != nil {
+				t.Fatal(err)
+			}
+			tx, err := pool.Begin(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = tx.Rollback(context.Background()) }()
+			if result, err := ingest.PersistEventTx(ctx, tx, record); err != nil || result.Outcome != ingest.PersistOutcomePersisted {
+				t.Fatalf("initial delivery outcome=%v error=%v", result.Outcome, err)
+			}
+			type delivery struct {
+				outcome ingest.PersistOutcome
+				err     error
+			}
+			done := make(chan delivery, 1)
+			go func() {
+				defer close(done)
+				result, err := ingest.PersistEvent(ctx, pool, record)
+				done <- delivery{result.Outcome, err}
+			}()
+			t.Cleanup(func() { <-done })
+			waitForWriters(t, pool, tx, 1)
+			if err := tc.finish(tx, ctx); err != nil {
+				t.Fatal(err)
+			}
+			if got := <-done; got.err != nil || got.outcome != tc.want {
+				t.Fatalf("redelivery outcome=%v error=%v, want %v", got.outcome, got.err, tc.want)
+			}
+			requireUsageTotals(t, fixture, event.APIKeyID, 1, 1)
+		})
+	}
+}
+
+func requireUsageTotals(t *testing.T, fixture usageFixture, key string, wantRequests, wantAttempts int) {
+	t.Helper()
+	summary, err := reports.ReadSummary(t.Context(), fixture.pool, reports.Filters{
+		Start: fixture.observedAt.Add(-time.Minute), End: fixture.observedAt.Add(time.Minute),
+		APIKey: &key, Projects: reports.AllProjects(),
+	}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if summary.RequestCount != int64(wantRequests) || summary.InputTokens != strconv.Itoa(wantRequests*vendor.InputTokens) ||
+		summary.OutputTokens != strconv.Itoa(wantRequests*vendor.OutputTokens) {
+		t.Fatalf("usage for %d successful calls: %+v", wantRequests, summary.Totals)
+	}
+	var requests, attempts, facts int
+	var balanced bool
+	err = fixture.pool.QueryRow(t.Context(), `SELECT
+		(SELECT count(*) FROM olp.requests WHERE api_key_id=$1),
+		(SELECT count(*) FROM olp.attempts a JOIN olp.requests r ON r.id=a.request_id WHERE r.api_key_id=$1),
+		count(*), sum(estimated_cost)>0 AND sum(estimated_cost)=$2::numeric AND sum(estimated_cost)=
+			(SELECT accrued FROM olp.api_key_cost_windows WHERE api_key_id=$1 AND window_kind='day')
+		FROM olp.attempt_usage_facts WHERE api_key_id=$1`, key, summary.EstimatedCost).
+		Scan(&requests, &attempts, &facts, &balanced)
+	if err != nil || requests != wantRequests || attempts != wantAttempts || facts != wantAttempts || !balanced {
+		t.Fatalf("requests=%d attempts=%d facts=%d balanced=%v error=%v", requests, attempts, facts, balanced, err)
+	}
+}
+
 func TestConsumerCommitsBeforeLaterEventIsBlocked(t *testing.T) {
 	t.Parallel()
 	pool, _ := harness.Database(t)
 	fixture := newUsageFixture(t, pool)
-	first := fixture.event(fixture.attempt(1))
+	failed, succeeded := fixture.attempt(1), fixture.attempt(2)
+	failureStatus := http.StatusServiceUnavailable
+	failed.StatusCode, failed.Committed = &failureStatus, false
+	failed.Usage = &usage.AttemptUsage{Evidence: usage.EvidenceUnobservedComplete}
+	first := fixture.event(failed, succeeded)
 	second := fixture.event(fixture.attempt(1))
 	firstPayload, err := usage.Encode(first)
 	if err != nil {
@@ -142,9 +230,10 @@ func TestConsumerCommitsBeforeLaterEventIsBlocked(t *testing.T) {
 	var settled bool
 	if err := pool.QueryRow(t.Context(), `SELECT EXISTS(SELECT 1 FROM olp.request_metadata_event_receipts r
 		WHERE r.event_id=$1 AND r.status='fact_persisted'
-		AND (SELECT count(*) FROM olp.attempt_usage_facts WHERE event_id=r.event_id)=1
+		AND (SELECT count(*) FROM olp.attempt_usage_facts WHERE event_id=r.event_id)=2
+		AND EXISTS(SELECT 1 FROM olp.attempt_usage_facts WHERE event_id=r.event_id AND attempt_id=$3 AND charge_status='not_billable')
 		AND EXISTS(SELECT 1 FROM olp.api_key_cost_windows w WHERE w.api_key_id=$2 AND w.window_kind='day'
-		AND w.accrued=(SELECT coalesce(sum(estimated_cost),0) FROM olp.attempt_usage_facts WHERE event_id=r.event_id)))`, first.EventID, first.APIKeyID).Scan(&settled); err != nil || !settled {
+		AND w.accrued=(SELECT coalesce(sum(estimated_cost),0) FROM olp.attempt_usage_facts WHERE event_id=r.event_id)))`, first.EventID, first.APIKeyID, failed.ID).Scan(&settled); err != nil || !settled {
 		t.Fatalf("earlier event did not commit before the later event blocked: settled=%v error=%v", settled, err)
 	}
 	if length, err := client.Do(t.Context(), "XLEN", stream); err != nil || length != int64(1) {
@@ -164,13 +253,7 @@ func TestConsumerCommitsBeforeLaterEventIsBlocked(t *testing.T) {
 		length, err := client.Do(t.Context(), "XLEN", stream)
 		return err == nil && length == int64(0), fmt.Sprintf("length=%v error=%v", length, err)
 	})
-	var facts int64
-	var balanced bool
-	if err := pool.QueryRow(t.Context(), `SELECT count(*),
-		(SELECT accrued FROM olp.api_key_cost_windows WHERE api_key_id=$1 AND window_kind='day')=coalesce(sum(estimated_cost),0)
-		FROM olp.attempt_usage_facts WHERE api_key_id=$1`, first.APIKeyID).Scan(&facts, &balanced); err != nil || facts != 2 || !balanced {
-		t.Fatalf("replay changed accounting: facts=%d balanced=%v error=%v", facts, balanced, err)
-	}
+	requireUsageTotals(t, fixture, first.APIKeyID, 2, 3)
 }
 
 func TestCleanupPreservesRetainedAndActiveEvidence(t *testing.T) {

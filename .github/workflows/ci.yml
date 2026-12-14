@@ -103,6 +103,26 @@ jobs:
         with:
           node-modules: false
       - run: make test-unit-go
+  test-fuzz:
+    needs: changes
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: $/.github/actions/setup
+        with:
+          node-modules: false
+      - run: make test-fuzz
+      - if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-reproducers
+          path: '**/testdata/fuzz/**'
+          if-no-files-found: ignore
+          retention-days: 7
   test-unit-console:
     needs: changes
     if: needs.changes.outputs.code == 'true'
@@ -247,6 +267,7 @@ jobs:
       - check-go
       - check-console
       - test-unit-go
+      - test-fuzz
       - test-unit-console
       - test-integration
       - test-e2e-api

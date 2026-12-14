@@ -13,12 +13,12 @@ GOFMT_PATHS = \
 .PHONY: \
 	help setup dev dev-stop dev-reset check check-go check-console check-contracts lint fmt-check vet \
 	test test-unit test-unit-go test-unit-console test-integration test-e2e test-e2e-api test-e2e-browser \
-	qualify-code \
+	test-fuzz qualify-code \
 	api build build-go build-runner catalog catalog-sign fmt trim-go-cache
 
 setup api check-go check-contracts vet lint build-go build-runner catalog \
 	test-unit-go test-integration test-e2e test-e2e-api test-e2e-browser \
-	qualify-code: | trim-go-cache
+	test-fuzz qualify-code: | trim-go-cache
 
 help:
 	@awk 'BEGIN {FS = ":.*## "} /^##@ / {printf "\n%s\n", substr($$0, 5)} /^[a-z0-9-]+:.*## / {printf "  %-18s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -102,6 +102,9 @@ test-e2e-api: ## Drive the olp binary over HTTP
 
 test-e2e-browser: ## Drive the built console in Chromium
 	./scripts/test-e2e.sh browser
+
+test-fuzz: ## Fuzz each Go target for FUZZTIME (default 10s)
+	./scripts/test-fuzz.sh
 
 qualify-code: ## Run the code mode fixture qualification lanes in disposable containers
 	./scripts/qualification.sh

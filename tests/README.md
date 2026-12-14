@@ -63,6 +63,25 @@ project, and a reactive Svelte component test is `*.svelte.test.ts` and runs in
 the jsdom `svelte` project. Both sit beside their code under `console/src`, and
 shared helpers in `console/tests/unit/support/` are imported via `#test/*`.
 
+### Go fuzzing
+
+`make test-unit-go` replays seed inputs and saved failures. Active fuzzing runs
+separately with `make test-fuzz` and in CI only on pushes to `main`. Each target
+gets 10 seconds by default. Use `FUZZTIME=1m make test-fuzz` to change that
+budget. The runner discovers untagged fuzz targets in each package listed in
+[`scripts/test-fuzz.sh`](../scripts/test-fuzz.sh). Add new packages there.
+
+To fuzz one target, run
+
+```sh
+go test -run '^$' -fuzz '^FuzzObjectReadsWhatTheDecoderReads$' -fuzztime=10s ./internal/domain/protocols
+```
+
+Go saves a failing input under the package's `testdata/fuzz/<target>/<hash>`.
+For a CI failure, extract the `fuzz-reproducers` artifact at the repository
+root. Replay the input with `go test -run '<target>/<hash>' ./path/to/package`
+using the target and hash from the failure log.
+
 ## Integration tier
 
 `make test-integration` runs `tests/integration` behind the `integration` build

@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/tests/harness"
@@ -35,8 +36,11 @@ func TestPublishedRouteServesAndSettlesUsage(t *testing.T) {
 	consumer := &harness.Caller{Name: "journey key", Token: key["secret"].(string)}
 	request := map[string]any{"model": slug, "messages": []any{map[string]any{"role": "user", "content": "hello"}}}
 
-	s.Eventually("the published route serving a request", 20*time.Second, func() (bool, string) {
-		status, raw := s.Do(consumer, "POST", "/v1/chat/completions", request, nil)
+	keyID := text(key, "id")
+	callerID := uuid.NewString()
+	start := time.Now().UTC().Add(-time.Minute).Format(time.RFC3339)
+	chat := func() (bool, string) {
+		status, raw := s.Do(consumer, "POST", "/v1/chat/completions", request, map[string]string{"X-Request-Id": callerID})
 		if status != http.StatusOK {
 			return false, describe(status, raw)
 		}
@@ -54,17 +58,54 @@ func TestPublishedRouteServesAndSettlesUsage(t *testing.T) {
 			t.Fatalf("unexpected completion: %s", raw)
 		}
 		return true, ""
+	}
+	s.Eventually("the published route serving a request", 20*time.Second, chat)
+	if ok, detail := chat(); !ok {
+		t.Fatalf("second chat: %s", detail)
+	}
+
+	s.Eventually("both successful requests in history", 20*time.Second, func() (bool, string) {
+		status, raw := s.Do(owner, "GET", "/api/v1/requests?api_key_id="+keyID+"&status_code=200", nil, nil)
+		var history struct {
+			Items []struct {
+				ID       string `json:"id"`
+				KeyID    string `json:"api_key_id"`
+				Route    string `json:"route"`
+				Status   int    `json:"status_code"`
+				Attempts int    `json:"attempt_count"`
+				Input    int64  `json:"input_tokens"`
+				Output   int64  `json:"output_tokens"`
+			} `json:"items"`
+		}
+		if status != http.StatusOK || json.Unmarshal(raw, &history) != nil {
+			t.Fatalf("request history: %s", describe(status, raw))
+		}
+		for _, row := range history.Items {
+			if row.ID == "" || row.ID == callerID || row.KeyID != keyID || row.Route != slug || row.Status != http.StatusOK ||
+				row.Attempts != 1 || row.Input != vendor.InputTokens || row.Output != vendor.OutputTokens {
+				t.Fatalf("unexpected stored request: %+v", row)
+			}
+		}
+		if len(history.Items) != 2 {
+			return false, fmt.Sprintf("got %d completed requests, want 2", len(history.Items))
+		}
+		if history.Items[0].ID == history.Items[1].ID {
+			t.Fatalf("both requests stored as %s", history.Items[0].ID)
+		}
+		return true, ""
 	})
 
-	s.Eventually("usage reaching durable storage", 20*time.Second, func() (bool, string) {
-		var attempts, input, output int64
-		err := s.Pool.QueryRow(t.Context(), `SELECT count(*),coalesce(sum(input_tokens),0),coalesce(sum(output_tokens),0) FROM olp.attempt_usage_facts`).Scan(&attempts, &input, &output)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return attempts == 1 && input == vendor.InputTokens && output == vendor.OutputTokens,
-			fmt.Sprintf("attempts=%d input=%d output=%d", attempts, input, output)
-	})
+	end := time.Now().UTC().Add(time.Minute).Format(time.RFC3339)
+	status, raw := s.Do(owner, "GET", "/api/v1/usage/summary?api_key_id="+keyID+"&start="+start+"&end="+end, nil, nil)
+	var summary struct {
+		Requests int64 `json:"request_count"`
+		Input    int64 `json:"input_tokens,string"`
+		Output   int64 `json:"output_tokens,string"`
+	}
+	if status != http.StatusOK || json.Unmarshal(raw, &summary) != nil || summary.Requests != 2 ||
+		summary.Input != 2*vendor.InputTokens || summary.Output != 2*vendor.OutputTokens {
+		t.Fatalf("usage summary: %s", describe(status, raw))
+	}
 
 	t.Run("simulation_requires_all_predicates", func(t *testing.T) {
 		sub := s.withT(t)
