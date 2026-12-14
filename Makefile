@@ -14,7 +14,7 @@ GOFMT_PATHS = \
 	help setup dev dev-stop dev-reset check check-go check-console check-contracts lint fmt-check vet \
 	test test-unit test-unit-go test-unit-console test-integration test-e2e test-e2e-api test-e2e-browser \
 	qualify-code qualify-code-live \
-	api build build-go catalog catalog-sign fmt trim-go-cache
+	api build build-go build-runner catalog catalog-sign fmt trim-go-cache
 
 setup api check-go check-contracts vet lint build-go catalog \
 	test-unit-go test-integration test-e2e test-e2e-api test-e2e-browser \
@@ -49,8 +49,8 @@ fmt: ## Format Go and console source
 	gofmt -w $(GOFMT_PATHS)
 	pnpm --dir console format
 
-build: ## Build the native Go binary and static console from prepared contracts
-	$(MAKE) build-go
+build: ## Build the native Go binary, provider runner and static console from prepared contracts
+	$(MAKE) build-go build-runner
 	pnpm --dir console api:generate
 	pnpm --dir console build
 
@@ -122,6 +122,10 @@ dev-reset: ## Delete this checkout's development containers and data after stopp
 build-go: ## Build the native Go binary from generated contracts
 	mkdir -p .local/bin
 	CGO_ENABLED=1 go build -mod=readonly -trimpath -ldflags='$(LDFLAGS)' -o .local/bin/olp ./cmd/olp
+
+build-runner: ## Build the optional Linux provider runner
+	mkdir -p .local/bin
+	CGO_ENABLED=0 go build -mod=readonly -trimpath -o .local/bin/olp-runner ./cmd/olp-runner
 
 catalog: ## Rewrite the reference catalog and plugin index in canonical form
 	go run ./cmd/olpsign fmt $(SIGNED_DOCUMENTS)

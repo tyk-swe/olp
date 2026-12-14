@@ -5,9 +5,10 @@
   import CheckField from '#lib/components/CheckField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import InputField from '#lib/components/InputField.svelte';
+  import type { WizardSubmission } from './setupWizard.js';
   import type { ApiKey } from '#lib/domain/api-keys/api.js';
   import type { CodePool } from '#lib/features/code-mode/api.js';
-  import { poolKindLabels } from '#lib/features/code-mode/presentation.js';
+  import { pairedRunnerWarning, poolKindLabels } from '#lib/features/code-mode/presentation.js';
 
   let {
     routeSlug = $bindable(),
@@ -17,7 +18,9 @@
     poolKind = $bindable<CodePool['kind']>(),
     keyIds = $bindable<string[]>(),
     translation = $bindable(false),
-    requiresAntigravityOptIn = false,
+    usesRunner,
+    translationProvider,
+    canCreatePool,
     poolKindLocked = false,
     slugLocked = false,
     publishPending = false,
@@ -36,7 +39,9 @@
     poolKind: CodePool['kind'];
     keyIds: string[];
     translation?: boolean;
-    requiresAntigravityOptIn?: boolean;
+    usesRunner: boolean;
+    translationProvider: WizardSubmission['translationProvider'];
+    canCreatePool: boolean;
     poolKindLocked?: boolean;
     slugLocked?: boolean;
     publishPending?: boolean;
@@ -61,7 +66,7 @@
     disabled={busy || slugLocked}
   />
 
-  {#if existingPools.length > 0 && canReusePool}
+  {#if canCreatePool && canReusePool}
     <div class="mode-switch">
       <Button
         small
@@ -85,7 +90,7 @@
     </div>
   {/if}
 
-  {#if poolMode === 'existing' && canReusePool}
+  {#if poolMode === 'existing'}
     <SelectField
       label="Account pool"
       full
@@ -114,6 +119,11 @@
       />
     </div>
 
+    {#if usesRunner}
+      <p>
+        To share a paired account, offer it under Sharing. Both approvals attach it to the shared pool automatically.
+      </p>
+    {/if}
     <fieldset class="keys-fieldset">
       <legend>Authorized OLP API keys</legend>
       {#if projectKeys.length}
@@ -136,6 +146,10 @@
     </fieldset>
   {/if}
 
+  {#if usesRunner}
+    <Callout tone="warning">{pairedRunnerWarning}</Callout>
+  {/if}
+
   <div class="form-field">
     <CheckField
       label="Translate between client protocols"
@@ -143,8 +157,8 @@
       disabled={busy || publishPending}
     />
     <small>
-      {requiresAntigravityOptIn
-        ? 'Required for clients to use this Antigravity route. Requests and replies are translated over HTTP.'
+      {translationProvider
+        ? `Required for clients to use this ${translationProvider} route. Requests and replies are translated over HTTP.`
         : 'Lets every coding client use this route when the subscription speaks another protocol. Requests and replies are translated over HTTP.'}
     </small>
   </div>

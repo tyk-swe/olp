@@ -1,5 +1,5 @@
 import { createQuery, queryOptions } from '@tanstack/svelte-query';
-import { listAllCodeAccounts, listAllCodePools, listAllCodeRoutes } from './api.js';
+import { listAllCodeAccounts, listAllCodePools, listAllCodeRoutes, listPoolAccounts } from './api.js';
 import { codeKeys } from './api.js';
 import type { CodeManagementKind } from './sections.js';
 
@@ -8,6 +8,12 @@ export const codeQueries = {
     queryOptions({
       queryKey: codeKeys.allAccounts(projectId),
       queryFn: ({ signal }) => listAllCodeAccounts(projectId, signal)
+    }),
+  poolAccounts: (projectId: string, poolId: string) =>
+    queryOptions({
+      queryKey: codeKeys.poolAccounts(projectId, poolId),
+      queryFn: ({ signal }) => listPoolAccounts(projectId, poolId, signal),
+      enabled: !!projectId && !!poolId
     }),
   allPools: (projectId: string) =>
     queryOptions({

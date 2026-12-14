@@ -42,6 +42,7 @@ func (a *API) Register(mux *http.ServeMux) {
 }
 
 type codePoolListItem struct {
+	RunnerModels   json.RawMessage `json:"runner_models,omitempty"`
 	AccountIDs     []string        `json:"account_ids"`
 	AccountWeights json.RawMessage `json:"account_weights"`
 	APIKeyIDs      []string        `json:"api_key_ids"`
@@ -54,9 +55,9 @@ type codePoolListItem struct {
 }
 
 func (a *API) pools(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
-	return List(a.server, r, p, func(item codePoolListItem) string { return item.ID }, `SELECT `+poolAccountIDs+`,`+poolAccountWeights+`,`+poolKeyIDs+`,
+	return list(a.server, r, p, func(item codePoolListItem) string { return item.ID }, `SELECT CASE WHEN x.kind='personal' AND x.owner_user_id::text<>$6 THEN '{}'::jsonb ELSE `+poolRunnerModels+` END,`+poolAccountIDs+`,`+poolAccountWeights+`,`+poolKeyIDs+`,
 	x.etag::text,x.id::text,x.kind,
-	x.name,x.owner_user_id::text,x.project_id::text FROM olp.code_pools x`)
+	x.name,x.owner_user_id::text,x.project_id::text FROM olp.code_pools x`, false, nil, viewer(p))
 }
 
 type codeBudgetListItem struct {

@@ -110,6 +110,7 @@ func newServing(f foundation) (serving, error) {
 		}, assembly.traces)
 		if stores.pool != nil {
 			gateway.RegisterCode(gw.Entry, gw.Services, f.public, &code.Services{
+				Runner:     f.core.runners,
 				Ledger:     codesessions.New(stores.pool),
 				Authorizer: &accounts.Authorizer{Pool: stores.pool, Credentials: f.core.rt, Plugins: f.core.pluginHost},
 			})

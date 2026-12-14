@@ -29,6 +29,7 @@ type PaidPermit struct {
 	Authority keyauthority.Authority
 	Attempt   code.Attempt
 	BindingID string
+	RootID    string
 }
 
 type paidCodeBinding struct {
@@ -39,8 +40,18 @@ type paidCodeBinding struct {
 	PublicModel        string
 	ProviderID         string
 	SlotID             string
+	RunnerID           string
 	CredentialID       string
 	SubscriptionRootID *string
+}
+
+func (in PaidAdmission) runnerID() string {
+	return in.Route.PaidTarget(in.Operation.Model, in.Fallback).RunnerID
+}
+
+func (b paidCodeBinding) matches(in PaidAdmission) bool {
+	return b.Model == in.Operation.Model && b.ProviderID == in.Provider.ID && b.SlotID == in.Slot.ID &&
+		b.CredentialID == *in.Slot.CredentialID && b.RunnerID == in.runnerID()
 }
 
 func (s *Store) AdmitPaid(ctx context.Context, in PaidAdmission) (PaidPermit, error) {
@@ -92,7 +103,7 @@ func (s *Store) AdmitPaid(ctx context.Context, in PaidAdmission) (PaidPermit, er
 	if err := tx.Commit(ctx); err != nil {
 		return PaidPermit{}, err
 	}
-	return PaidPermit{Authority: authority, Attempt: attempt, BindingID: binding.ID}, nil
+	return PaidPermit{Authority: authority, Attempt: attempt, BindingID: binding.ID, RootID: binding.RootID}, nil
 }
 
 func paidCodeOwners(authority keyauthority.Authority, in PaidAdmission) []string {
@@ -141,7 +152,7 @@ func paidCodeBind(ctx context.Context, tx pgx.Tx, in PaidAdmission, current code
 	modelBound := bindingErr == nil && binding.PublicModel == in.Operation.PublicModel()
 	var referenceConversation, referenceRoot string
 	if in.PreviousResponse != "" {
-		err := tx.QueryRow(ctx, `SELECT b.conversation,b.root_id::text FROM olp.code_paid_references r JOIN olp.code_paid_bindings b ON b.id=r.binding_id JOIN olp.code_paid_bindings root ON root.id=b.root_id WHERE r.route_id=$1 AND r.api_key_id=$2 AND r.external_id=$3 AND NOT r.ambiguous AND b.model=$4 AND b.provider_id=$5 AND b.slot_id=$6 AND b.credential_id=$7 AND root.retired_at IS NULL`, in.Route.ID, in.APIKeyID, in.PreviousResponse, in.Operation.PublicModel(), in.Provider.ID, in.Slot.ID, *in.Slot.CredentialID).Scan(&referenceConversation, &referenceRoot)
+		err := tx.QueryRow(ctx, `SELECT b.conversation,b.root_id::text FROM olp.code_paid_references r JOIN olp.code_paid_bindings b ON b.id=r.binding_id JOIN olp.code_paid_bindings root ON root.id=b.root_id WHERE r.route_id=$1 AND r.api_key_id=$2 AND r.external_id=$3 AND NOT r.ambiguous AND b.model=$4 AND b.provider_id=$5 AND b.slot_id=$6 AND b.credential_id=$7 AND b.runner_id IS NOT DISTINCT FROM nullif($8,'')::uuid AND root.retired_at IS NULL`, in.Route.ID, in.APIKeyID, in.PreviousResponse, in.Operation.PublicModel(), in.Provider.ID, in.Slot.ID, *in.Slot.CredentialID, in.runnerID()).Scan(&referenceConversation, &referenceRoot)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return binding, code.Refuse(409, "code_response_account_conflict")
 		}
@@ -202,7 +213,7 @@ func paidCodeBind(ctx context.Context, tx pgx.Tx, in PaidAdmission, current code
 		return paidCodeBinding{}, code.Refuse(409, "code_recovery_unsafe")
 	}
 	if bindingErr == nil {
-		if modelBound && (binding.Model != in.Operation.Model || binding.ProviderID != in.Provider.ID || binding.SlotID != in.Slot.ID || binding.CredentialID != *in.Slot.CredentialID) {
+		if modelBound && !binding.matches(in) {
 			return binding, code.Refuse(409, "code_paid_target_conflict")
 		}
 		if identity.Parent != "" {
@@ -221,7 +232,7 @@ func paidCodeBind(ctx context.Context, tx pgx.Tx, in PaidAdmission, current code
 func paidCodeConversation(ctx context.Context, tx pgx.Tx, in PaidAdmission, conversation string) (paidCodeBinding, error) {
 	var binding paidCodeBinding
 	var retired bool
-	err := tx.QueryRow(ctx, `SELECT b.id::text,b.parent_id::text,b.root_id::text,b.selected_model,b.provider_id::text,b.slot_id::text,b.credential_id::text,root.subscription_root_id::text,root.retired_at IS NOT NULL,b.model FROM olp.code_paid_bindings b JOIN olp.code_paid_bindings root ON root.id=b.root_id WHERE b.route_id=$1 AND b.api_key_id=$2 AND b.conversation=$3 ORDER BY (b.model=$4) DESC,b.id LIMIT 1 FOR SHARE OF root`, in.Route.ID, in.APIKeyID, conversation, in.Operation.PublicModel()).Scan(&binding.ID, &binding.ParentID, &binding.RootID, &binding.Model, &binding.ProviderID, &binding.SlotID, &binding.CredentialID, &binding.SubscriptionRootID, &retired, &binding.PublicModel)
+	err := tx.QueryRow(ctx, `SELECT b.id::text,b.parent_id::text,b.root_id::text,b.selected_model,b.provider_id::text,b.slot_id::text,b.credential_id::text,coalesce(b.runner_id::text,''),root.subscription_root_id::text,root.retired_at IS NOT NULL,b.model FROM olp.code_paid_bindings b JOIN olp.code_paid_bindings root ON root.id=b.root_id WHERE b.route_id=$1 AND b.api_key_id=$2 AND b.conversation=$3 ORDER BY (b.model=$4) DESC,b.id LIMIT 1 FOR SHARE OF root`, in.Route.ID, in.APIKeyID, conversation, in.Operation.PublicModel()).Scan(&binding.ID, &binding.ParentID, &binding.RootID, &binding.Model, &binding.ProviderID, &binding.SlotID, &binding.CredentialID, &binding.RunnerID, &binding.SubscriptionRootID, &retired, &binding.PublicModel)
 	if err == nil && retired {
 		return binding, code.Refuse(410, "code_binding_retired")
 	}
@@ -231,7 +242,7 @@ func paidCodeConversation(ctx context.Context, tx pgx.Tx, in PaidAdmission, conv
 	return binding, err
 }
 
-func paidCodeTarget(ctx context.Context, db database.Queryer, in PaidAdmission, lock bool) error {
+func paidBillingTarget(ctx context.Context, db database.Queryer, in PaidAdmission, lock bool) error {
 	locking := func() string {
 		if lock {
 			return " FOR SHARE OF p,s,c"
@@ -413,11 +424,11 @@ func insertPaidCodeBinding(ctx context.Context, tx pgx.Tx, in PaidAdmission, bin
 	}
 	if parent.ID != "" {
 		var pinned paidCodeBinding
-		err := tx.QueryRow(ctx, `SELECT selected_model,provider_id::text,slot_id::text,credential_id::text FROM olp.code_paid_bindings WHERE root_id=$1 AND model=$2 ORDER BY id LIMIT 1`, parent.RootID, in.Operation.PublicModel()).Scan(&pinned.Model, &pinned.ProviderID, &pinned.SlotID, &pinned.CredentialID)
+		err := tx.QueryRow(ctx, `SELECT selected_model,provider_id::text,slot_id::text,credential_id::text,coalesce(runner_id::text,'') FROM olp.code_paid_bindings WHERE root_id=$1 AND model=$2 ORDER BY id LIMIT 1`, parent.RootID, in.Operation.PublicModel()).Scan(&pinned.Model, &pinned.ProviderID, &pinned.SlotID, &pinned.CredentialID, &pinned.RunnerID)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return binding, err
 		}
-		if err == nil && (pinned.Model != in.Operation.Model || pinned.ProviderID != in.Provider.ID || pinned.SlotID != in.Slot.ID || pinned.CredentialID != *in.Slot.CredentialID) {
+		if err == nil && !pinned.matches(in) {
 			return binding, code.Refuse(409, "code_paid_target_conflict")
 		}
 	}
@@ -437,8 +448,8 @@ func insertPaidCodeBinding(ctx context.Context, tx pgx.Tx, in PaidAdmission, bin
 		}
 		return nil
 	}()
-	if _, err := tx.Exec(ctx, `INSERT INTO olp.code_paid_bindings(id,project_id,route_id,api_key_id,conversation,parent_id,root_id,model,selected_model,provider_id,slot_id,credential_id,subscription_root_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`, id, in.Route.ProjectID, in.Route.ID, in.APIKeyID, identity.Conversation, parentID, root, in.Operation.PublicModel(), in.Operation.Model, in.Provider.ID, in.Slot.ID, *in.Slot.CredentialID, source); err != nil {
+	if _, err := tx.Exec(ctx, `INSERT INTO olp.code_paid_bindings(id,project_id,route_id,api_key_id,conversation,parent_id,root_id,model,selected_model,provider_id,slot_id,credential_id,subscription_root_id,runner_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,nullif($14,'')::uuid)`, id, in.Route.ProjectID, in.Route.ID, in.APIKeyID, identity.Conversation, parentID, root, in.Operation.PublicModel(), in.Operation.Model, in.Provider.ID, in.Slot.ID, *in.Slot.CredentialID, source, in.runnerID()); err != nil {
 		return binding, err
 	}
-	return paidCodeBinding{ID: id, ParentID: parentID, RootID: root, Model: in.Operation.Model, PublicModel: in.Operation.PublicModel(), ProviderID: in.Provider.ID, SlotID: in.Slot.ID, CredentialID: *in.Slot.CredentialID}, nil
+	return paidCodeBinding{ID: id, ParentID: parentID, RootID: root, Model: in.Operation.Model, PublicModel: in.Operation.PublicModel(), ProviderID: in.Provider.ID, SlotID: in.Slot.ID, CredentialID: *in.Slot.CredentialID, RunnerID: in.runnerID()}, nil
 }

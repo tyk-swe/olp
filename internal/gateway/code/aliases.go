@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/tyk-swe/olp/internal/code"
+	codeadapter "github.com/tyk-swe/olp/internal/code/adapter"
 	"github.com/tyk-swe/olp/internal/code/cloak"
 	"github.com/tyk-swe/olp/internal/code/wire"
 	"github.com/tyk-swe/olp/internal/domain/protocols/sse"
@@ -32,10 +33,15 @@ type nativeResponse struct {
 	observer           wire.Observer
 	protocol           code.Protocol
 	model, publicModel string
+	requireTerminal    bool
 }
 
 func (a *codeAttempt) deliverNativeResponse(ctx context.Context, w http.ResponseWriter, response *http.Response, acceptEncoding string, uncloaker cloak.ResponseUncloaker) {
-	delivery := nativeResponse{nativeResponseObserver: a, body: response.Body, result: &a.end.attemptResult, observer: a.observer, protocol: a.endpoint.Protocol, model: a.model, publicModel: a.publicModel}
+	delivery := nativeResponse{
+		nativeResponseObserver: a, body: response.Body, result: &a.end.attemptResult, observer: a.observer,
+		protocol: a.endpoint.Protocol, model: a.model, publicModel: a.publicModel,
+		requireTerminal: codeadapter.IsRunner(a.adapter),
+	}
 	delivery.deliver(ctx, w, response, acceptEncoding, uncloaker)
 }
 
@@ -274,7 +280,7 @@ func (a nativeResponse) copyRawResponse(ctx context.Context, w http.ResponseWrit
 }
 
 func (a nativeResponse) finishCodeStream(ctx context.Context) {
-	if !a.result.terminal {
+	if !a.result.terminal && !a.requireTerminal {
 		if observation, ok := a.observer.Finish(); ok {
 			a.observe(ctx, observation)
 		}

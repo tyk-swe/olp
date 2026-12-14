@@ -3088,6 +3088,15 @@
           },
           {
             "$ref": "#/components/parameters/ProjectIdQuery"
+          },
+          {
+            "name": "pool_id",
+            "in": "query",
+            "description": "Select only the models assigned to this pool. Requires project_id and a signed-in project approver with configure permission. This lets the approver publish personal routes without access to private runner discovery.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         ],
         "responses": {
@@ -3995,6 +4004,861 @@
           {
             "managementToken": [
               "read"
+            ]
+          }
+        ],
+        "tags": [
+          "code-mode"
+        ]
+      }
+    },
+    "/api/v1/code/plugin-builds": {
+      "get": {
+        "operationId": "list_code_plugin_builds",
+        "description": "List approved plugin builds, newest first, including revoked builds.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/PageCursor"
+          },
+          {
+            "$ref": "#/components/parameters/PageLimit"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodePluginBuildList"
+                }
+              }
+            },
+            "description": "Code-mode management result"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [
+              "manage_plugins",
+              "installation"
+            ]
+          }
+        ],
+        "tags": [
+          "code-mode"
+        ]
+      },
+      "post": {
+        "operationId": "approve_code_plugin_build",
+        "description": "Approve an immutable manifest by its derived digest. Duplicate builds are rejected. Existing runners keep their current build.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CodePluginManifest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodePluginBuild"
+                }
+              }
+            },
+            "description": "Code-mode management result"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "csrfToken": [],
+            "sessionCookie": [
+              "manage_plugins",
+              "installation"
+            ]
+          }
+        ],
+        "tags": [
+          "code-mode"
+        ]
+      }
+    },
+    "/api/v1/code/plugin-builds/{id}/revoke": {
+      "post": {
+        "operationId": "revoke_code_plugin_build",
+        "description": "Permanently revoke the build and stop its active work.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdPath"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodePluginChange"
+                }
+              }
+            },
+            "description": "Code-mode management result"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "csrfToken": [],
+            "sessionCookie": [
+              "manage_plugins",
+              "installation"
+            ]
+          }
+        ],
+        "tags": [
+          "code-mode"
+        ]
+      }
+    },
+    "/api/v1/code/plugin-registry": {
+      "get": {
+        "operationId": "list_code_plugin_registry",
+        "description": "Fetch the pinned community provider catalog and verify its digest. A listing does not grant approval.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodePluginRegistry"
+                }
+              }
+            },
+            "description": "Code-mode management result"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [
+              "manage_plugins",
+              "installation"
+            ]
+          }
+        ],
+        "tags": [
+          "code-mode"
+        ]
+      }
+    },
+    "/api/v1/code/plugin-runners": {
+      "get": {
+        "operationId": "list_code_plugin_runners",
+        "description": "List your own runners and their public discovery status.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/PageCursor"
+          },
+          {
+            "$ref": "#/components/parameters/PageLimit"
+          },
+          {
+            "$ref": "#/components/parameters/ProjectIdQuery"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodePluginRunnerList"
+                }
+              }
+            },
+            "description": "Code-mode management result"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [
+              "self"
+            ]
+          }
+        ],
+        "tags": [
+          "code-mode"
+        ]
+      },
+      "post": {
+        "operationId": "pair_code_plugin_runner",
+        "description": "Pair a runner using its public pairing details. Paired placement requires project view and key access. Managed placement requires plugin management and project change access.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CodePluginPair"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodePluginChange"
+                }
+              }
+            },
+            "description": "Code-mode management result"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "csrfToken": [],
+            "sessionCookie": [
+              "self"
+            ]
+          }
+        ],
+        "tags": [
+          "code-mode"
+        ]
+      }
+    },
+    "/api/v1/code/plugin-runners/{id}/activate": {
+      "post": {
+        "operationId": "activate_code_plugin_runner",
+        "description": "Activate your signed-in online runner once with discovered models for the selected protocol. Serving requires pool membership and route publication.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdPath"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CodePluginActivation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodePluginChange"
+                }
+              }
+            },
+            "description": "Code-mode management result"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "csrfToken": [],
+            "sessionCookie": [
+              "self"
+            ]
+          }
+        ],
+        "tags": [
+          "code-mode"
+        ]
+      }
+    },
+    "/api/v1/code/plugin-runners/{id}/commands": {
+      "post": {
+        "operationId": "command_code_plugin_runner",
+        "description": "Run a command on your own runner. Start sign-in and answer prompts for paired runners in the local terminal.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdPath"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CodePluginCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodePluginResult"
+                }
+              }
+            },
+            "description": "Code-mode management result"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "csrfToken": [],
+            "sessionCookie": [
+              "self"
+            ]
+          }
+        ],
+        "tags": [
+          "code-mode"
+        ]
+      }
+    },
+    "/api/v1/code/plugin-runners/{id}/personal-pools": {
+      "post": {
+        "operationId": "assign_code_plugin_personal_pool",
+        "description": "Attach or remove your own paired account in an existing personal pool you own. All other assignments and pool settings are preserved.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdPath"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CodePluginPersonalPool"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodePluginChange"
+                }
+              }
+            },
+            "description": "Code-mode management result"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "csrfToken": [],
+            "sessionCookie": [
+              "self"
+            ]
+          }
+        ],
+        "tags": [
+          "code-mode"
+        ]
+      }
+    },
+    "/api/v1/code/plugin-runners/{id}/revoke": {
+      "post": {
+        "operationId": "revoke_code_plugin_runner",
+        "description": "Disconnect a runner and withdraw its authority. Only the device owner can revoke a paired runner.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdPath"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodePluginChange"
+                }
+              }
+            },
+            "description": "Code-mode management result"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "csrfToken": [],
+            "sessionCookie": [
+              "self"
+            ]
+          }
+        ],
+        "tags": [
+          "code-mode"
+        ]
+      }
+    },
+    "/api/v1/code/plugin-shares": {
+      "get": {
+        "operationId": "list_code_plugin_shares",
+        "description": "List your offers and offers in projects where you can configure and change the project.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/PageCursor"
+          },
+          {
+            "$ref": "#/components/parameters/PageLimit"
+          },
+          {
+            "$ref": "#/components/parameters/ProjectIdQuery"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodePluginShareList"
+                }
+              }
+            },
+            "description": "Code-mode management result"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [
+              "self"
+            ]
+          }
+        ],
+        "tags": [
+          "code-mode"
+        ]
+      },
+      "post": {
+        "operationId": "offer_code_plugin_share",
+        "description": "Offer selected models from your paired account to a shared pool in the same project. Only one live offer per account and pool is allowed.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CodePluginOffer"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodePluginChange"
+                }
+              }
+            },
+            "description": "Code-mode management result"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "csrfToken": [],
+            "sessionCookie": [
+              "self"
+            ]
+          }
+        ],
+        "tags": [
+          "code-mode"
+        ]
+      }
+    },
+    "/api/v1/code/plugin-shares/{id}/approve": {
+      "post": {
+        "operationId": "approve_code_plugin_share",
+        "description": "Approve the offer and attach the account to the pool with weight one. Requires configuration and project change access.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdPath"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodePluginChange"
+                }
+              }
+            },
+            "description": "Code-mode management result"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "csrfToken": [],
+            "sessionCookie": [
+              "self"
+            ]
+          }
+        ],
+        "tags": [
+          "code-mode"
+        ]
+      }
+    },
+    "/api/v1/code/plugin-shares/{id}/revoke": {
+      "post": {
+        "operationId": "revoke_code_plugin_share",
+        "description": "Withdraw your offer or revoke it with configuration and project change access. Removes the assignment and stops active work for this pool.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdPath"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodePluginChange"
+                }
+              }
+            },
+            "description": "Code-mode management result"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "csrfToken": [],
+            "sessionCookie": [
+              "self"
             ]
           }
         ],
@@ -33583,7 +34447,10 @@
           },
           "credential_id": {
             "format": "uuid",
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "eligible": {
             "type": "boolean"
@@ -33710,18 +34577,7 @@
             "description": "When the worker last completed an active allowance read for this account, whether or not the provider response was usable."
           },
           "adapter": {
-            "description": "The subscription family of the account's provider profile: Codex, Claude, OpenCode Go, GLM Coding Plan, MiniMax M Plan, Kimi Code or Qwen Token Plan. Null for a profile no code-mode adapter serves. A pool may mix families; each request reaches an account whose family serves its path and model.",
-            "enum": [
-              "codex",
-              "claude",
-              "antigravity",
-              "opencode_go",
-              "zai_coding",
-              "minimax_plan",
-              "kimi_code",
-              "qwen_token_plan",
-              null
-            ],
+            "description": "Native subscription family or plugin runner adapter ID. Null if no adapter serves the profile.",
             "type": [
               "string",
               "null"
@@ -33759,6 +34615,50 @@
               ]
             },
             "description": "Research services supported by the enrolled profile; also requires research eligibility and route pool membership."
+          },
+          "runner": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "billing": {
+                "type": "string",
+                "enum": [
+                  "included",
+                  "metered"
+                ],
+                "description": "Included usage requires a plan that covers the selected models. Metered accounts require an explicit paid target and a matching published price and slot."
+              },
+              "placement": {
+                "enum": [
+                  "managed",
+                  "paired"
+                ],
+                "type": "string"
+              },
+              "provider": {
+                "type": "string"
+              },
+              "online": {
+                "type": "boolean"
+              },
+              "build_digest": {
+                "$ref": "#/components/schemas/CodePluginDigest"
+              },
+              "owned": {
+                "type": "boolean",
+                "description": "Whether the caller may see the full account scope. Other members see only models shared with the project."
+              }
+            },
+            "required": [
+              "billing",
+              "placement",
+              "provider",
+              "online",
+              "build_digest"
+            ]
           }
         },
         "required": [
@@ -34673,18 +35573,8 @@
         "additionalProperties": false,
         "properties": {
           "adapters": {
-            "description": "The subscription families whose accounts serve the client's published models and exact aliases, in display order. A mixed route's configuration draws each model from its own family. Empty for paid-only setup.",
+            "description": "The native families and plugin runner adapter IDs whose accounts serve the client's published models and exact aliases, in display order. A mixed route's configuration draws each model from its own family. Empty for paid-only setup.",
             "items": {
-              "enum": [
-                "codex",
-                "claude",
-                "antigravity",
-                "opencode_go",
-                "zai_coding",
-                "minimax_plan",
-                "kimi_code",
-                "qwen_token_plan"
-              ],
               "type": "string"
             },
             "type": "array",
@@ -35172,6 +36062,11 @@
           "slot_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "runner_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Optional account in this pool that executes the request. Select the matching published provider and slot for pricing and restrictions. The runner uses its own sign-in."
           }
         }
       },
@@ -35226,6 +36121,940 @@
           "principal",
           "created_at",
           "target_model"
+        ],
+        "type": "object"
+      },
+      "CodePluginActivation": {
+        "additionalProperties": false,
+        "properties": {
+          "protocol": {
+            "$ref": "#/components/schemas/CodePluginProtocol"
+          },
+          "models": {
+            "items": {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "type": "array",
+            "uniqueItems": true
+          },
+          "billing": {
+            "type": "string",
+            "enum": [
+              "included",
+              "metered"
+            ],
+            "description": "Included usage requires a plan that covers the selected models. Metered accounts require an explicit paid target and a matching published price and slot."
+          }
+        },
+        "required": [
+          "protocol",
+          "models",
+          "billing"
+        ],
+        "type": "object"
+      },
+      "CodePluginBuild": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "digest": {
+            "$ref": "#/components/schemas/CodePluginDigest"
+          },
+          "manifest": {
+            "$ref": "#/components/schemas/CodePluginManifest"
+          },
+          "approved_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "approved_by": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "revoked_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "digest",
+          "manifest",
+          "approved_at",
+          "approved_by",
+          "revoked_at"
+        ],
+        "type": "object"
+      },
+      "CodePluginBuildList": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CodePluginBuild"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "type": "object"
+      },
+      "CodePluginChange": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "CodePluginChoice": {
+        "additionalProperties": false,
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          },
+          "hint": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "value"
+        ],
+        "type": "object"
+      },
+      "CodePluginCommand": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "inspect",
+              "start",
+              "answer",
+              "cancel",
+              "refresh",
+              "usage",
+              "checkin",
+              "action",
+              "renew"
+            ]
+          },
+          "method": {
+            "type": "integer"
+          },
+          "step": {
+            "type": "string"
+          },
+          "answer": {
+            "type": "string",
+            "format": "password",
+            "writeOnly": true
+          },
+          "action_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "type": "object"
+      },
+      "CodePluginDigest": {
+        "type": "string",
+        "pattern": "^[a-f0-9]{64}$"
+      },
+      "CodePluginManifest": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 214
+          },
+          "version": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "source": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "package_digest": {
+            "$ref": "#/components/schemas/CodePluginDigest"
+          },
+          "runtime_digest": {
+            "$ref": "#/components/schemas/CodePluginDigest"
+          },
+          "pi": {
+            "type": "boolean"
+          },
+          "providers": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 128,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          },
+          "permissions": {
+            "$ref": "#/components/schemas/CodePluginPermissions"
+          }
+        },
+        "required": [
+          "name",
+          "version",
+          "source",
+          "package_digest",
+          "runtime_digest",
+          "pi",
+          "providers",
+          "permissions"
+        ],
+        "type": "object"
+      },
+      "CodePluginMethod": {
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "placeholder": {
+            "type": "string"
+          },
+          "keyless": {
+            "type": "boolean"
+          },
+          "keyAsked": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "type",
+          "label"
+        ],
+        "type": "object"
+      },
+      "CodePluginModel": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "protocol": {
+            "$ref": "#/components/schemas/CodePluginProtocol"
+          },
+          "context": {
+            "type": "integer"
+          },
+          "output": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "protocol"
+        ],
+        "type": "object"
+      },
+      "CodePluginOffer": {
+        "additionalProperties": false,
+        "properties": {
+          "runner_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "pool_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "models": {
+            "items": {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "type": "array",
+            "uniqueItems": true
+          }
+        },
+        "required": [
+          "runner_id",
+          "pool_id",
+          "models"
+        ],
+        "type": "object"
+      },
+      "CodePluginOption": {
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "default": {
+            "type": "boolean"
+          },
+          "description": {
+            "type": "string"
+          },
+          "confirm": {
+            "type": "string"
+          },
+          "filtersModels": {
+            "type": "boolean"
+          },
+          "placement": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "default"
+        ],
+        "type": "object"
+      },
+      "CodePluginPair": {
+        "additionalProperties": false,
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          },
+          "pairing": {
+            "$ref": "#/components/schemas/CodePluginPairing"
+          }
+        },
+        "required": [
+          "project_id",
+          "name",
+          "pairing"
+        ],
+        "type": "object"
+      },
+      "CodePluginPairing": {
+        "additionalProperties": false,
+        "properties": {
+          "build_digest": {
+            "$ref": "#/components/schemas/CodePluginDigest"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "placement": {
+            "$ref": "#/components/schemas/CodePluginPlacement"
+          },
+          "fingerprint": {
+            "$ref": "#/components/schemas/CodePluginDigest"
+          },
+          "settings_digest": {
+            "$ref": "#/components/schemas/CodePluginDigest"
+          }
+        },
+        "required": [
+          "build_digest",
+          "provider",
+          "placement",
+          "fingerprint",
+          "settings_digest"
+        ],
+        "type": "object"
+      },
+      "CodePluginPermissions": {
+        "additionalProperties": false,
+        "properties": {
+          "origins": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "executables": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "origins",
+          "files",
+          "executables"
+        ],
+        "type": "object"
+      },
+      "CodePluginPersonalPool": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "pool_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "attached": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "pool_id",
+          "attached"
+        ]
+      },
+      "CodePluginPlacement": {
+        "type": "string",
+        "enum": [
+          "managed",
+          "paired"
+        ]
+      },
+      "CodePluginPrompt": {
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "placeholder": {
+            "type": "string"
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CodePluginChoice"
+            }
+          }
+        },
+        "required": [
+          "type",
+          "key",
+          "message"
+        ],
+        "type": "object"
+      },
+      "CodePluginProtocol": {
+        "type": "string",
+        "enum": [
+          "chat",
+          "messages",
+          "responses",
+          "gemini"
+        ]
+      },
+      "CodePluginRegistry": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "packages"
+        ],
+        "properties": {
+          "packages": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "CodePluginResult": {
+        "additionalProperties": false,
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/CodePluginStatus"
+          },
+          "step": {
+            "type": "string"
+          },
+          "prompt": {
+            "$ref": "#/components/schemas/CodePluginPrompt"
+          },
+          "message": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "type": "object"
+      },
+      "CodePluginRunner": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "owner_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "build_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "build_digest": {
+            "$ref": "#/components/schemas/CodePluginDigest"
+          },
+          "package_name": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "placement": {
+            "$ref": "#/components/schemas/CodePluginPlacement"
+          },
+          "online": {
+            "type": "boolean"
+          },
+          "signed_in": {
+            "type": "boolean"
+          },
+          "discovered_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "status": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CodePluginStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "profile_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "revoked_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "billing": {
+            "type": "string",
+            "enum": [
+              "included",
+              "metered"
+            ],
+            "description": "Included usage requires a plan that covers the selected models. Metered accounts require an explicit paid target and a matching published price and slot."
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "project_id",
+          "owner_id",
+          "build_id",
+          "build_digest",
+          "package_name",
+          "version",
+          "provider",
+          "placement",
+          "online",
+          "signed_in",
+          "discovered_at",
+          "status",
+          "profile_id",
+          "revoked_at"
+        ],
+        "type": "object"
+      },
+      "CodePluginRunnerList": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CodePluginRunner"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "type": "object"
+      },
+      "CodePluginShare": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "project_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "runner_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "pool_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "account_name": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "build_digest": {
+            "$ref": "#/components/schemas/CodePluginDigest"
+          },
+          "models": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "offered_by": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "offered_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "approved_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "approved_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "revoked_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "billing": {
+            "type": "string",
+            "enum": [
+              "included",
+              "metered"
+            ],
+            "description": "Included usage requires a plan that covers the selected models. Metered accounts require an explicit paid target and a matching published price and slot."
+          }
+        },
+        "required": [
+          "id",
+          "project_id",
+          "runner_id",
+          "pool_id",
+          "account_name",
+          "provider",
+          "build_digest",
+          "models",
+          "offered_by",
+          "offered_at",
+          "approved_by",
+          "approved_at",
+          "revoked_at",
+          "billing"
+        ],
+        "type": "object"
+      },
+      "CodePluginShareList": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CodePluginShare"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "type": "object"
+      },
+      "CodePluginStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "signed_in": {
+            "type": "boolean"
+          },
+          "methods": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CodePluginMethod"
+            }
+          },
+          "models": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CodePluginModel"
+            }
+          },
+          "fallback": {
+            "type": "boolean"
+          },
+          "usage": {
+            "type": "boolean"
+          },
+          "checkin": {
+            "type": "boolean"
+          },
+          "actions": {
+            "type": "boolean"
+          },
+          "renews": {
+            "type": "boolean"
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CodePluginOption"
+            }
+          },
+          "quota": {
+            "$ref": "#/components/schemas/CodePluginUsageResult"
+          }
+        },
+        "required": [
+          "signed_in",
+          "methods",
+          "models",
+          "fallback",
+          "usage",
+          "checkin",
+          "actions",
+          "renews"
+        ],
+        "type": "object"
+      },
+      "CodePluginUsageAction": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "confirm": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "label"
+        ],
+        "type": "object"
+      },
+      "CodePluginUsageResult": {
+        "additionalProperties": false,
+        "properties": {
+          "plan": {
+            "type": "string"
+          },
+          "until": {
+            "type": "string"
+          },
+          "renew": {
+            "type": "string"
+          },
+          "balance": {
+            "type": "string"
+          },
+          "signIn": {
+            "type": "string"
+          },
+          "windows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CodePluginUsageWindow"
+            }
+          },
+          "actions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CodePluginUsageAction"
+            }
+          },
+          "notRead": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "plan",
+          "until",
+          "renew",
+          "balance",
+          "signIn",
+          "windows"
+        ],
+        "type": "object"
+      },
+      "CodePluginUsageWindow": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "used": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "resetsAt": {
+            "type": "string"
+          },
+          "resetSecs": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "display": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "number",
+            "format": "double"
+          },
+          "limit": {
+            "type": "number",
+            "format": "double"
+          },
+          "unit": {
+            "type": "string"
+          },
+          "span": {
+            "type": "number",
+            "format": "double"
+          },
+          "model": {
+            "type": "string"
+          },
+          "models": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "notModels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "balance": {
+            "type": "number",
+            "format": "double"
+          }
+        },
+        "required": [
+          "name",
+          "used",
+          "resetsAt",
+          "resetSecs",
+          "display",
+          "amount",
+          "limit",
+          "unit",
+          "span"
         ],
         "type": "object"
       },
@@ -35291,6 +37120,16 @@
             },
             "maxProperties": 100,
             "description": "Relative weights keyed by assigned account ID. Omitted accounts use weight 1."
+          },
+          "runner_models": {
+            "type": "object",
+            "description": "Allowed models per plugin account in this pool. A paired account can share a different subset with each pool.",
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
           }
         },
         "required": [
@@ -35536,18 +37375,8 @@
         "description": "Dedicated coding contract. Base path is /code/{slug}. Native model identifiers remain unchanged by default. Exact aliases require explicit model rewriting. Draft writes do not change the immutable runtime release. Publication does no inference. Enabled is independent of ordinary provider activation.",
         "properties": {
           "adapters": {
-            "description": "The adapters the latest published revision serves, in display order, derived from the provider connections it froze. Together they select the route's ingress paths and supported clients: Codex serves `responses`; OpenCode Go serves `v1/chat/completions`, `v1/messages` and `v1/responses`; GLM Coding Plan, MiniMax M Plan, Kimi Code and Qwen Token Plan serve `v1/messages` and `v1/chat/completions`. Each request reaches an account whose adapter serves its path and that lists its model. Empty before publication or when the revision's accounts name no adapter.",
+            "description": "The native families and plugin runner adapter IDs the latest published revision serves, in display order, derived from the provider connections it froze. Together they select the route's ingress paths and supported clients: Codex serves `responses`; OpenCode Go serves `v1/chat/completions`, `v1/messages` and `v1/responses`; GLM Coding Plan, MiniMax M Plan, Kimi Code and Qwen Token Plan serve `v1/messages` and `v1/chat/completions`. Each request reaches an account whose adapter serves its path and that lists its model. Empty before publication or when the revision's accounts name no adapter.",
             "items": {
-              "enum": [
-                "codex",
-                "claude",
-                "antigravity",
-                "opencode_go",
-                "zai_coding",
-                "minimax_plan",
-                "kimi_code",
-                "qwen_token_plan"
-              ],
               "type": "string"
             },
             "type": "array",

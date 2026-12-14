@@ -19,8 +19,15 @@ func (a *API) codeClientConfiguration(r *http.Request, p authz.Principal) (httpk
 	}
 	var project, revision string
 	var document []byte
-	err = a.server.Pool.QueryRow(r.Context(), `SELECT r.project_id::text,coalesce(v.id::text,''),v.document
-		FROM olp.code_routes r LEFT JOIN olp.code_route_revisions v ON v.id=r.latest_revision_id WHERE r.id=$1`, id).Scan(&project, &revision, &document)
+	var paired bool
+	err = a.server.Pool.QueryRow(r.Context(), `SELECT r.project_id::text,coalesce(v.id::text,''),v.document,
+ EXISTS(SELECT 1 FROM jsonb_each(v.connections) c JOIN olp.code_plugin_runners runner ON runner.id::text=c.key
+  CROSS JOIN jsonb_array_elements_text(v.document->'models') m(model)
+  WHERE c.value->>'runner_placement'='paired' AND c.value->'runner_models' ? m.model
+  AND ((runner.billing='included' AND (v.document->'paid_targets'->m.model) IS NULL)
+    OR c.key=v.document->'paid_targets'->m.model->>'runner_id'
+    OR c.key=v.document->'paid_fallback_targets'->m.model->>'runner_id'))
+		FROM olp.code_routes r LEFT JOIN olp.code_route_revisions v ON v.id=r.latest_revision_id WHERE r.id=$1`, id).Scan(&project, &revision, &document, &paired)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
@@ -42,7 +49,7 @@ func (a *API) codeClientConfiguration(r *http.Request, p authz.Principal) (httpk
 		return httpkit.Reply{}, problem.Fail(409, "code_route_unserved", "No eligible target serves this published code route.")
 	}
 	query := r.URL.Query()
-	config, err := client.Generate(route, offers, client.Request{GatewayURL: query.Get("gateway_url"), Client: query.Get("client"), Platform: query.Get("platform"), Model: query.Get("model"), PlanModel: query.Get("plan_model"), SmallModel: query.Get("small_model")})
+	config, err := client.Generate(route, offers, client.Request{Paired: paired, GatewayURL: query.Get("gateway_url"), Client: query.Get("client"), Platform: query.Get("platform"), Model: query.Get("model"), PlanModel: query.Get("plan_model"), SmallModel: query.Get("small_model")})
 	if err != nil {
 		return httpkit.Reply{}, err
 	}

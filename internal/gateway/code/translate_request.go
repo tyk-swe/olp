@@ -16,7 +16,7 @@ import (
 )
 
 func upstreamFormat(endpoint adapter.Endpoint) wire.Format {
-	if endpoint.Target == adapter.TargetAntigravity {
+	if endpoint.Target.Gemini() {
 		return wire.Gemini
 	}
 	return codeFamily(endpoint.Protocol)

@@ -8,9 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/code"
-	"github.com/tyk-swe/olp/internal/code/adapter"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
-	"github.com/tyk-swe/olp/internal/providers/grants"
 )
 
 func threadNotFound() error {
@@ -106,16 +104,11 @@ func threadAccountEvidence(ctx context.Context, tx pgx.Tx, route code.Route, acc
 	var eligible bool
 	var cooldownRetryAt, cooldownObservedAt *time.Time
 	err := tx.QueryRow(ctx, `SELECT a.principal,a.models,a.health,a.health_observed_at,a.unavailable_until,a.allowance,
-		(a.enabled AND p.state<>'disabled' AND p.project_id=a.project_id AND a.project_id=$2
-			AND EXISTS(SELECT 1 FROM olp.code_pool_accounts pa WHERE pa.pool_id=$3 AND pa.account_id=a.id)
-			AND EXISTS(SELECT 1 FROM olp.code_route_revisions v WHERE v.id=$5 AND `+adapter.SQLPublishedCredentialMatch("v.connections->(a.provider_id::text)")+`)
-			AND c.provider_id=a.provider_id AND c.principal=a.principal AND c.revoked_at IS NULL AND `+grants.LiveCondition+`),
+		EXISTS(SELECT 1 FROM olp.code_plan_accounts live WHERE live.account_id=a.id AND live.revision_id=$5
+			AND live.pool_id=$3 AND a.project_id=$2 AND live.models ?& $4::text[]),
 		(SELECT max(cd.retry_at) FROM olp.code_account_cooldowns cd WHERE cd.account_id=a.id AND (cd.model IS NULL OR cd.model=ANY($4::text[]))),
 		(SELECT max(cd.observed_at) FROM olp.code_account_cooldowns cd WHERE cd.account_id=a.id AND (cd.model IS NULL OR cd.model=ANY($4::text[])))
 		FROM olp.code_accounts a
-		JOIN olp.providers p ON p.id=a.provider_id
-		JOIN olp.provider_credentials c ON c.id=a.credential_id
-		JOIN olp.provider_grants g ON g.credential_id=c.id
 		WHERE a.id=$1`, accountID, route.ProjectID, route.PoolID, models, route.RevisionID).Scan(
 		&account.Principal, &account.Models, &account.Health, &account.HealthObservedAt, &account.UnavailableUntil, &account.Allowance,
 		&eligible, &cooldownRetryAt, &cooldownObservedAt)

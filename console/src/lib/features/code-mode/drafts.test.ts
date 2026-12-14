@@ -145,6 +145,49 @@ describe('code-mode draft validation', () => {
     if (!overlappingPaid.ok) expect(overlappingPaid.fieldErrors.paidTargets).toContain('direct paid selection');
   });
 
+  it('limits runner suggestions to current models approved for the selected pool', () => {
+    const runner = codeAccount({
+      credential_id: null,
+      adapter: 'magpie-chat-' + 'a'.repeat(32),
+      models: ['private', 'shared'],
+      runner: {
+        billing: 'included',
+        placement: 'paired',
+        provider: 'sample',
+        online: true,
+        build_digest: 'a'.repeat(64)
+      }
+    });
+    const native = codeAccount({ id: 'native', models: ['native'] });
+    const accounts = [runner, native];
+    const pool = codePool({ account_ids: accounts.map((account) => account.id) });
+    expect(poolModels(pool, accounts)).toEqual(['private', 'shared', 'native']);
+    expect(poolModels({ ...pool, runner_models: { [runner.id]: ['shared', 'removed'] } }, accounts)).toEqual([
+      'shared',
+      'native'
+    ]);
+    const disconnected = { ...pool, runner_models: {} };
+    expect(poolModels(disconnected, accounts)).toEqual(['native']);
+    expect(poolAdapters(disconnected, accounts)).toEqual([native.adapter]);
+  });
+
+  it('keeps metered models out of the included pool suggestions', () => {
+    const metered = codeAccount({
+      credential_id: null,
+      models: ['paid'],
+      runner: {
+        billing: 'metered',
+        placement: 'managed',
+        provider: 'sample',
+        online: true,
+        build_digest: 'a'.repeat(64)
+      }
+    });
+    const included = codeAccount({ id: 'plan', models: ['covered'] });
+    const pool = codePool({ account_ids: [metered.id, included.id] });
+    expect(poolModels(pool, [metered, included])).toEqual(included.models);
+  });
+
   it('derives pool models, adapters, status badges, and directory names', () => {
     expect(parseModelTokens('gpt-5.4, gpt-5.4-mini\ngpt-5.4')).toEqual(['gpt-5.4', 'gpt-5.4-mini']);
     expect(suggestRouteSlug('Team Codex Pro!')).toBe('team-codex-pro');

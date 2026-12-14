@@ -42,7 +42,7 @@ function wizardSubmission(overrides: Partial<WizardSubmission> = {}): WizardSubm
     poolKind: 'personal',
     keyIds: [],
     routeSlug: 'codex-coding',
-    requiresAntigravityOptIn: false,
+    translationProvider: null,
     translation: false,
     ...overrides
   };
@@ -66,7 +66,7 @@ function managementProps(kind: ManagementProps['kind'], overrides: Partial<Manag
 function editorProps(overrides: Partial<EditorProps> = {}): EditorProps {
   return {
     projectId: 'atlas',
-    pools: [codePool()],
+    pools: [codePool({ kind: 'shared' })],
     accounts: [codeAccount()],
     allowed: true,
     onDraftChange: vi.fn(),
@@ -218,6 +218,7 @@ it('auto-fills pool models in RouteEditor and only shows Codex opt-ins for Codex
     research_eligible: false
   });
   const glmPool = codePool({ id: 'pool-glm', name: 'GLM Pool', kind: 'shared', account_ids: ['acc-glm'] });
+  serve(routes({ 'GET /api/v1/code/accounts': { items: [codexAccount] } }));
   const codexPool = codePool({ id: 'pool-codex', name: 'Codex Pool', kind: 'personal', account_ids: ['acc-codex'] });
 
   const { target } = mountWithState(
@@ -235,6 +236,9 @@ it('auto-fills pool models in RouteEditor and only shows Codex opt-ins for Codex
 
   setFieldValue(poolSelect, 'pool-codex', 'change');
   await eventually(() => expect(target.querySelector('#code-codex-cli-identity')).not.toBeNull());
+  expect(target.querySelector('[aria-label="Exposed models"] [role="listitem"]')?.textContent).toContain(
+    codexAccount.models[0]
+  );
 });
 
 it('renders the olp code-setup CLI command with the route slug for Codex', async () => {
@@ -338,7 +342,7 @@ it('reconciles pool edits on wizard retry and requires Antigravity opt-in', asyn
     poolName: 'My Pool',
     keyIds: ['key-1'],
     routeSlug: 'ag-coding',
-    requiresAntigravityOptIn: true
+    translationProvider: 'Antigravity'
   });
   expect(validateWizardStep2(baseSubmission)).toContain('Antigravity');
   expect(validateWizardStep2({ ...baseSubmission, translation: true })).toBeNull();
@@ -388,6 +392,96 @@ it('reconciles pool edits on wizard retry and requires Antigravity opt-in', asyn
   );
   expect(poolBodies).toHaveLength(2);
   expect((poolBodies[1] as { api_key_ids: string[] }).api_key_ids).toEqual(['key-1', 'key-2']);
+});
+
+it('keeps a Gemini draft editable without publishing until translation is enabled', async () => {
+  const current = codeRoute({ models: ['shared'] });
+  const account = codeAccount({
+    credential_id: null,
+    adapter: 'magpie-gemini-' + 'a'.repeat(32),
+    models: current.models,
+    runner: {
+      billing: 'included',
+      placement: 'managed',
+      provider: 'sample',
+      online: true,
+      build_digest: 'a'.repeat(64)
+    }
+  });
+  const save = vi.fn<(request: Request) => CodeRoute>(() => current);
+  const publish = vi.fn(() => current);
+  serve(routes({ 'PUT /api/v1/code/routes/route-1': save, 'POST /api/v1/code/routes/route-1/publish': publish }));
+  const onSaved = vi.fn(async () => undefined);
+  const { target } = mountWithState(RouteEditor, editorProps({ current, accounts: [account], onSaved }), {
+    attach: true
+  });
+  expect(target.textContent).toContain('Enable protocol translation to publish this Google Gemini route');
+  expect(target.textContent).not.toContain('owner of a paired computer');
+  clickButton(target, 'Save & publish');
+  await Promise.resolve();
+  expect(save).not.toHaveBeenCalled();
+  clickButton(target, 'Save draft');
+  await eventually(() => expect(onSaved).toHaveBeenCalledOnce());
+  expect(await save.mock.calls[0][0].json()).toMatchObject({ translation: false });
+  expect(publish).not.toHaveBeenCalled();
+  findControl(target, 'Translate between client protocols').click();
+  clickButton(target, 'Save & publish');
+  await eventually(() => expect(publish).toHaveBeenCalledOnce());
+  expect(await save.mock.calls[1][0].json()).toMatchObject({ translation: true });
+});
+
+it('publishes only approved Gemini models through an existing share after explicit translation opt-in', async () => {
+  const account = codeAccount({
+    name: 'Laptop',
+    credential_id: null,
+    adapter: 'magpie-gemini-' + 'a'.repeat(32),
+    models: ['private', 'shared'],
+    runner: { billing: 'included', placement: 'paired', provider: 'sample', online: true, build_digest: 'a'.repeat(64) }
+  });
+  const published = codeRoute({ models: ['shared'], translation: true });
+  const save = vi.fn<(request: Request) => CodeRoute>(() => published);
+  const publish = vi.fn(() => published);
+  serve(
+    routes({
+      'GET /api/v1/code/accounts': { items: [account] },
+      'GET /api/v1/code/plugin-runners': { items: [] },
+      'GET /api/v1/code/pools': {
+        items: [
+          codePool({ id: 'offline', name: 'Disconnected', runner_models: {} }),
+          codePool({ kind: 'shared', name: 'Approved', runner_models: { [account.id]: ['shared'] } })
+        ]
+      },
+      'POST /api/v1/code/routes': save,
+      'POST /api/v1/code/routes/route-1/publish': publish,
+      'GET /api/v1/code/routes/route-1/client-config': codeClientConfiguration()
+    }),
+    ['read', 'configure']
+  );
+  const { target } = mountWithState(
+    CodeSetupWizard,
+    { projectId: 'atlas', gatewayURL: '', onGatewayURLChange: vi.fn(), onClose: vi.fn() },
+    { attach: true }
+  );
+  await eventually(() => expect(findButton(target, 'Use existing account (1)')).toBeDefined());
+  clickButton(target, 'Use existing account (1)');
+  clickButton(target, 'Continue');
+  await eventually(() => expect(target.textContent).toContain('Approved'));
+  expect(target.textContent).not.toContain('Disconnected');
+  expect(target.textContent).not.toContain('Create new pool');
+  clickButton(target, 'Create & publish route');
+  await eventually(() =>
+    expect(target.textContent).toContain('Enable protocol translation so clients can use this Google Gemini route')
+  );
+  expect(save).not.toHaveBeenCalled();
+  findControl(target, 'Translate between client protocols', HTMLInputElement).click();
+  clickButton(target, 'Create & publish route');
+  await eventually(() => expect(save).toHaveBeenCalledOnce());
+  await eventually(() => expect(publish).toHaveBeenCalledOnce());
+  expect(await save.mock.calls[0][0].json()).toMatchObject({
+    pool_id: 'pool-1',
+    models: ['shared'],
+    translation: true
+  });
 });
 
 it('filters reusable pools by selected account, offers translation and prevents dismissal while provisioning', async () => {
@@ -668,6 +762,7 @@ it('blocks resource editor dialog dismissal while a write is in flight', async (
     { attach: true }
   );
 
+  await eventually(() => expect(findButton(target, 'Save & publish')?.disabled).toBe(false));
   clickButton(target, 'Save & publish');
   await eventually(() => expect(findButton(target, 'Publishing…')?.disabled).toBe(true));
 

@@ -73,6 +73,9 @@ func readSlotNames(ctx context.Context, q database.Queryer) (map[string]PaidTarg
 
 func portableTargets(targets map[string]code.PaidTarget, names map[string]PaidTarget) (map[string]PaidTarget, error) {
 	return promotion.TryMapValues(targets, func(_ string, t code.PaidTarget) (PaidTarget, error) {
+		if t.RunnerID != "" {
+			return PaidTarget{}, problem.Invalid("code.paid_targets", "Pair and approve the runner on the destination installation.")
+		}
 		target, ok := names[slotKey(t.ProviderID, t.SlotID)]
 		if !ok {
 			return PaidTarget{}, problem.Invalid("code.paid_targets", "A paid target no longer has a portable provider and slot reference.")

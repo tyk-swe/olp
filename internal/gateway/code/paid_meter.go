@@ -75,7 +75,7 @@ func readPaidUsage(reader io.Reader, family wire.Format, streaming bool, encodin
 func (a *paidAttempt) safePaidResponse(response *http.Response) (*http.Response, error) {
 	streaming := strings.HasPrefix(strings.ToLower(response.Header.Get("Content-Type")), "text/event-stream")
 	encoding := response.Header.Get("Content-Encoding")
-	if response.StatusCode < 400 && (!streaming || encoding != "" && encoding != "identity") {
+	if a.runner != nil || response.StatusCode < 400 && (!streaming || encoding != "" && encoding != "identity") {
 		return response, nil
 	}
 	if streaming && response.StatusCode < 400 {
@@ -152,16 +152,7 @@ func (a *paidAttempt) scrubPaidStream(reader io.Reader, writer io.Writer) error 
 			return copyErr
 		}
 		pending.Next(len(frame.Bytes))
-		data, err := a.scrubPaidError(frame.Data, false)
-		if err != nil {
-			return err
-		}
-		raw, err := func() ([]byte, error) {
-			if bytes.Equal(data, frame.Data) {
-				return frame.Bytes, nil
-			}
-			return frame.ReplaceData(0, len(frame.Data), data)
-		}()
+		raw, err := a.scrubPaidFrame(frame)
 		if err != nil {
 			return err
 		}
@@ -169,4 +160,15 @@ func (a *paidAttempt) scrubPaidStream(reader io.Reader, writer io.Writer) error 
 			return err
 		}
 	}
+}
+
+func (a *paidAttempt) scrubPaidFrame(frame sse.RawFrame) ([]byte, error) {
+	data, err := a.scrubPaidError(frame.Data, false)
+	if err != nil {
+		return nil, err
+	}
+	if bytes.Equal(data, frame.Data) {
+		return frame.Bytes, nil
+	}
+	return frame.ReplaceData(0, len(frame.Data), data)
 }

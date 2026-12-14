@@ -5,9 +5,11 @@ Code mode lets authorized coding clients (Codex CLI, Claude Code, OpenCode, or g
 > [!NOTE]
 > **Qualification status**: Code mode fixture lanes in [qualification](../develop/qualification.md#code-mode-qualification) test lockfile-pinned official clients (`tests/qualification/clients/package.json`) against scripted upstreams. Fixture passes do not establish live vendor acceptance, entitlement, cooldown, or failover claims. A mechanism counts as live-proven for an adapter and profile only when the matching [live lane](../develop/qualification.md#live-lanes) has run green and its claims summary names that pair. Active Codex and MiniMax allowance reads remain disabled pending live qualification, and no native Codex hard token bound is proven yet.
 
+Use [Code Mode provider plugins](code-provider-plugins.md) to install Magpie, OpenCode or pi providers, including accounts that require a local browser, CLI or desktop app. These accounts can share a pool with the native adapters below.
+
 ## Adapters, compatibility shaping, and mixed routes
 
-Each code account belongs to a subscription adapter derived from its provider's plugin profile. A published route freezes its connections and serves the paths of every adapter in its revision; unqualified paths refuse before dispatch.
+Each native account belongs to a subscription adapter derived from its provider's plugin profile. A published route freezes its connections and serves the paths of every adapter in its revision; unqualified paths refuse before dispatch.
 
 | Adapter | Plugin & profiles | Client paths under `/code/{slug}/` | Upstream base and paths | Clients (default first) |
 | --- | --- | --- | --- | --- |
@@ -118,6 +120,8 @@ Enable `paid_participation: true` to bind specific native models to active same-
 - **Direct paid targets** (`paid_targets`): Always route the mapped native model to the paid provider/slot (takes precedence over subscriptions).
 - **Subscription-first paid fallback** (`paid_fallback_targets`, requires `initial_recovery_attempts` 1 or 2 and mutually exclusive with `paid_targets`): Routes to subscriptions first and falls back to the paid target only on a portable root when no eligible subscription exists or after a proven nonexecution auth/quota rejection.
 - Paid targets enforce known pricing, rate cards, and every monetary budget (tracked with `paid_binding_id`, `paid_provider_id`, `paid_slot_id`, and `paid_monetary_state`). Unsettled paid attempts with missing usage hold durable monetary exposure until resolved. Generated companion models must be all-subscription or all-paid.
+
+A paid target can also set `runner_id` for an explicitly activated metered plugin account in the pool. The provider and slot remain the billing and limits authority. Only the runner sends the inference request. See [billing and activation](code-provider-plugins.md#pair-and-activate).
 
 ### Research tools
 

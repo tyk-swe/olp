@@ -22,6 +22,7 @@
     type CodeRoute
   } from '#lib/features/code-mode/api.js';
   import CodeAccountList from '#lib/features/code-mode/accounts/CodeAccountList.svelte';
+  import SharePanel from './sharing/SharePanel.svelte';
   import CodeBudgetList from './CodeBudgetList.svelte';
   import { codeKeys } from './api';
   import { useCodeManagementInventory } from './queries.svelte';
@@ -51,6 +52,7 @@
   } = $props();
 
   const access = useRole();
+  let sharingOpen = $state(false);
   const section = $derived(managementSections[kind]);
   let editing = $state<CodeEditing | null>(null);
   let editorDirty = $state(false);
@@ -193,12 +195,21 @@
 
   {#if !allowed}
     <ReadOnlyNote>
-      Read only. Changes require configure permission and project manager or global authority.
+      {kind === 'accounts' ? 'Editing account settings requires' : 'Read only. Changes require'} configure permission and
+      project manager or global authority.
     </ReadOnlyNote>
   {/if}
   <FormErrorSummary message={error} />
 
   {#if kind === 'accounts'}
+    {#if access.allows('GET /api/v1/code/plugin-shares')}
+      <details class="card stack-card" bind:open={sharingOpen}>
+        <summary>Paired account sharing</summary>
+        {#if sharingOpen}
+          <SharePanel />
+        {/if}
+      </details>
+    {/if}
     <CodeAccountList
       query={accounts}
       {paging}

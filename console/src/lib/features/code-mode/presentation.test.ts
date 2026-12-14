@@ -160,6 +160,23 @@ describe('code diagnostics', () => {
     );
   });
 
+  it('distinguishes a signed-out runner from a lapsed subscription grant', () => {
+    const native = codeAccount({ grant_state: 'lapsed' });
+    const runner = codeAccount({ grant_state: 'lapsed', credential_id: null });
+    expect(accountStatusBadge(native).label).toBe('Grant lapsed');
+    expect(accountStatusBadge(runner).label).toBe('Runner signed out');
+  });
+
+  it.each([
+    ['gemini', 'Google Gemini'],
+    ['chat', 'Chat Completions'],
+    ['messages', 'Messages'],
+    ['responses', 'Responses']
+  ])('shows the runner protocol without exposing the family ID for %s', (protocol, label) => {
+    const family = '0123456789abcdef'.repeat(2);
+    expect(adapterLabel(`magpie-${protocol}-${family}`)).toBe(`Plugin runner · ${label}`);
+  });
+
   it('retains unfamiliar adapter and client identifiers', () => {
     expect(adapterLabel(null)).toBe('No adapter');
     expect(adapterLabel(undefined)).toBe('No adapter');

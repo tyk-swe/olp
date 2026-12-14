@@ -13,8 +13,15 @@
   import { codeKeys } from '#lib/features/code-mode/api.js';
   import { codeQueries } from '#lib/features/code-mode/queries.svelte.js';
   import { validateAccount } from '#lib/features/code-mode/drafts.js';
-  import { mutationError, suggestRouteSlug } from '#lib/features/code-mode/presentation.js';
-  import { runWizardProvision, validateWizardStep2, type WizardProgress } from './setupWizard.js';
+  import { ownedPairedQuery } from '../runners/runnerKeys.js';
+  import { poolAccounts } from '#lib/features/code-mode/inventory.js';
+  import { mutationError, runnerProtocol, suggestRouteSlug } from '#lib/features/code-mode/presentation.js';
+  import {
+    runWizardProvision,
+    validateWizardStep2,
+    type WizardProgress,
+    type WizardSubmission
+  } from './setupWizard.js';
   import SetupWizardAccountStep from './SetupWizardAccountStep.svelte';
   import SetupWizardRouteStep from './SetupWizardRouteStep.svelte';
 
@@ -61,16 +68,26 @@
     enabled: accountMode === 'new' && !!providerId
   }));
 
-  const eligibleAccounts = $derived((existingAccounts.data ?? []).filter((account) => account.enabled));
-  const reusablePools = $derived(
-    accountMode === 'existing' && selectedAccountId
-      ? (existingPools.data ?? []).filter((pool) => pool.account_ids.includes(selectedAccountId))
-      : []
+  const eligibleAccounts = $derived(
+    (existingAccounts.data ?? []).filter((account) => account.enabled && account.runner?.billing !== 'metered')
   );
-  const requiresAntigravityOptIn = $derived(
-    accountMode === 'existing'
-      ? eligibleAccounts.find((item) => item.id === selectedAccountId)?.adapter === 'antigravity'
-      : selectedProvider.data?.configuration.profile_id === 'antigravity-subscription'
+  const selectedAccount = $derived(
+    accountMode === 'existing' ? eligibleAccounts.find((item) => item.id === selectedAccountId) : undefined
+  );
+  const paired = $derived(selectedAccount?.runner?.placement === 'paired');
+  const owned = createQuery(() => ownedPairedQuery(projectId, access.user?.id ?? '', paired));
+  const canCreatePool = $derived(!paired || (!!selectedAccount && !!owned.data?.has(selectedAccount.id)));
+  const reusablePools = $derived(
+    selectedAccount ? (existingPools.data ?? []).filter((pool) => poolAccounts(pool, [selectedAccount]).length) : []
+  );
+  const selectedPool = $derived(reusablePools.find((pool) => pool.id === selectedPoolId));
+  const translationProvider = $derived(
+    selectedAccount?.adapter === 'antigravity' ||
+      (accountMode === 'new' && selectedProvider.data?.configuration.profile_id === 'antigravity-subscription')
+      ? 'Antigravity'
+      : runnerProtocol(selectedAccount?.adapter) === 'gemini'
+        ? 'Google Gemini'
+        : null
   );
   const projectKeys = $derived(
     (keys.data ?? []).filter(
@@ -86,31 +103,53 @@
     }
   });
 
-  $effect(() => {
-    if (poolMode !== 'existing') return;
-    if (reusablePools.length === 0) {
-      poolMode = 'new';
-      selectedPoolId = '';
-    } else if (!reusablePools.some((pool) => pool.id === selectedPoolId)) {
-      selectedPoolId = reusablePools[0].id;
-    }
-  });
-
+  const assigned = $derived(poolAccounts(selectedPool, eligibleAccounts));
   const activeModels = $derived(
-    accountMode === 'existing'
-      ? (eligibleAccounts.find((item) => item.id === selectedAccountId)?.models ?? [])
-      : accountModels
+    accountMode === 'new'
+      ? accountModels
+      : poolMode === 'existing'
+        ? (assigned.find((account) => account.id === selectedAccountId)?.models ?? [])
+        : (selectedAccount?.models ?? [])
+  );
+  const usesRunner = $derived(
+    poolMode === 'new'
+      ? paired
+      : assigned.some(
+          (account) =>
+            account.runner?.placement === 'paired' && account.models.some((model) => activeModels.includes(model))
+        )
   );
 
   function goToStep2() {
     step1Error = '';
     if (accountMode === 'existing') {
-      const chosen = eligibleAccounts.find((item) => item.id === selectedAccountId);
+      const chosen = selectedAccount;
       if (!chosen) {
         step1Error = 'Choose an account to continue.';
         return;
       }
-      routeSlug = suggestRouteSlug(`${chosen.adapter ?? chosen.name}-coding`);
+      if (progress.pool && !progress.pool.account_ids.includes(chosen.id) && paired) {
+        step1Error = 'A paired account can only be added to a new personal pool.';
+        return;
+      }
+      if (!canCreatePool && !progress.pool && !reusablePools.length) {
+        step1Error =
+          owned.isFetching || existingPools.isFetching
+            ? 'Your pools and paired accounts are loading. Try again in a moment.'
+            : 'No approved models are available in an existing pool. Only the runner owner can create a personal pool. Use Sharing for a shared pool.';
+        return;
+      }
+      if (paired && poolKind !== 'personal' && !progress.pool) {
+        poolKind = 'personal';
+        keyIds = [];
+      }
+      if (!canCreatePool && !progress.pool) poolMode = 'existing';
+      if (!selectedPool) {
+        selectedPoolId = reusablePools[0]?.id ?? '';
+        if (!selectedPoolId) poolMode = 'new';
+      }
+      const seed = chosen.credential_id === null ? chosen.name : (chosen.adapter ?? chosen.name);
+      routeSlug = suggestRouteSlug(`${seed}-coding`);
       step = 2;
       return;
     }
@@ -135,13 +174,18 @@
         'Complete the subscription account details first.';
       return;
     }
+    poolMode = 'new';
     routeSlug = suggestRouteSlug(`${accountName}-coding`);
     step = 2;
   }
 
   async function createAndPublish() {
     step2Error = '';
-    const submission = {
+    if (poolMode === 'new' && paired && !progress.pool && (!canCreatePool || poolKind !== 'personal')) {
+      step2Error = 'Only the runner owner can add this account to a new personal pool.';
+      return;
+    }
+    const submission: WizardSubmission = {
       projectId,
       userId: access.user?.id ?? '',
       accountMode,
@@ -156,7 +200,7 @@
       poolKind,
       keyIds: [...keyIds],
       routeSlug: routeSlug.trim(),
-      requiresAntigravityOptIn,
+      translationProvider,
       translation
     };
     const issue = validateWizardStep2(submission);
@@ -228,8 +272,10 @@
         bind:poolKind
         bind:keyIds
         bind:translation
-        {requiresAntigravityOptIn}
-        poolKindLocked={!!progress.pool}
+        {translationProvider}
+        {usesRunner}
+        {canCreatePool}
+        poolKindLocked={!!progress.pool || paired}
         slugLocked={!!progress.route}
         publishPending={!!progress.pendingPublishRequestId}
         existingPools={reusablePools}

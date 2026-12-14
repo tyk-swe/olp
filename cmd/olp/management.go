@@ -21,6 +21,7 @@ import (
 	"github.com/tyk-swe/olp/internal/audit"
 	cacheadmin "github.com/tyk-swe/olp/internal/cache/admin"
 	codeadmin "github.com/tyk-swe/olp/internal/code/admin"
+	runneradmin "github.com/tyk-swe/olp/internal/code/runner/admin"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/vendors"
 	captureadmin "github.com/tyk-swe/olp/internal/export/capture/admin"
@@ -107,6 +108,8 @@ func (m Management) Register(mux *http.ServeMux) {
 	routeServer := m.registerRouting(mux)
 	providerServer := m.registerProviders(mux, routeServer.Activated)
 	codeadmin.NewAPI(m.Access).Register(mux)
+	runneradmin.NewAPI(m.Access, m.core.runners).Register(mux)
+	m.core.runners.Register(mux)
 	m.registerInference(mux)
 	m.registerAccounting(mux)
 	m.registerPromotion(mux, providerServer)

@@ -7,6 +7,7 @@ import (
 	"strconv"
 
 	"github.com/tyk-swe/olp/internal/code"
+	"github.com/tyk-swe/olp/internal/code/adapter"
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
@@ -35,6 +36,9 @@ func targetDefaults(a *codeAttempt, request *wire.Request, target wire.Format) p
 func upstreamEnvelope(a *codeAttempt, request *wire.Request, target wire.Format, encoded []byte) ([]byte, string, error) {
 	switch target {
 	case wire.Responses:
+		if adapter.IsRunner(a.adapter) {
+			return encoded, "", nil
+		}
 		doc, err := oif.ParseJSON(encoded, oif.Limits{})
 		if err != nil {
 			return nil, "", err
@@ -52,6 +56,9 @@ func upstreamEnvelope(a *codeAttempt, request *wire.Request, target wire.Format,
 		result, applyErr := oif.Apply(doc, changes)
 		return result.Bytes(), "", applyErr
 	case wire.Gemini:
+		if a.endpoint.Target == adapter.TargetGemini {
+			return encoded, "", nil
+		}
 		if a.auth.ProjectID == "" {
 			return nil, "", code.Refuse(422, "code_translation_unsupported_semantics")
 		}

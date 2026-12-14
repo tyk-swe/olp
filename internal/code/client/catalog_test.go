@@ -204,3 +204,85 @@ func TestRouteInstructionsDescribeEveryPublishedPolicy(t *testing.T) {
 		}
 	}
 }
+
+func TestRunnerConfigurations(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct {
+		protocol code.Protocol
+		paths    []string
+		client   string
+	}{
+		{code.ProtocolChat, []string{"v1/chat/completions"}, ""},
+		{code.ProtocolMessages, []string{"v1/messages"}, adapter.ClientClaudeCode},
+		{code.ProtocolResponses, []string{"responses", "v1/responses"}, adapter.ClientCodex},
+	} {
+		t.Run(string(test.protocol), func(t *testing.T) {
+			id, _ := adapter.RunnerID(strings.Repeat("a", 32), test.protocol)
+			route := code.Route{Enabled: true, RevisionID: "revision", Slug: "route", Models: []string{"native"}}
+			offers := Offers{{Adapter: id, Models: route.Models}}
+			generate := func(client string) code.ClientConfiguration {
+				t.Helper()
+				config, err := Generate(route, offers, Request{GatewayURL: "https://gateway.example.test", Client: client})
+				if err != nil {
+					t.Fatal(err)
+				}
+				return config
+			}
+			config := generate(adapter.ClientOpenCode)
+			if len(config.Models) != 1 || len(config.Models[0].Capabilities) != len(test.paths) || strings.Contains(config.Instructions, "paired computer") {
+				t.Fatalf("unexpected setup %+v", config)
+			}
+			for _, path := range test.paths {
+				if !slices.ContainsFunc(config.Models[0].Capabilities, func(c code.ModelCapability) bool {
+					return c.Path == path && c.Protocol == test.protocol && slices.Equal(c.Transports, []string{"http"})
+				}) {
+					t.Fatalf("missing HTTP endpoint %s in %+v", path, config.Models)
+				}
+			}
+			var document openCodeDocument
+			if err := json.Unmarshal([]byte(config.Configuration), &document); err != nil {
+				t.Fatal(err)
+			}
+			provider, model, _ := strings.Cut(document.Model, "/")
+			settings := document.Provider[provider]
+			if model != "native" || settings.Options.BaseURL != config.BaseURL+"/v1" || settings.Models[model].Provider.NPM != openCodeSDK(test.protocol) {
+				t.Fatalf("OpenCode setup = %s", config.Configuration)
+			}
+			for _, client := range []string{adapter.ClientCodex, adapter.ClientClaudeCode} {
+				if slices.Contains(config.SupportedClients, client) != (client == test.client) {
+					t.Fatalf("clients = %v", config.SupportedClients)
+				}
+			}
+			switch test.client {
+			case adapter.ClientCodex:
+				if !strings.Contains(generate(test.client).Configuration, "supports_websockets = false") {
+					t.Fatal("runner must use HTTP")
+				}
+			case adapter.ClientClaudeCode:
+				if !strings.Contains(generate(test.client).Configuration, "ANTHROPIC_BASE_URL='"+config.BaseURL+"'") {
+					t.Fatal("incorrect Messages base URL")
+				}
+			}
+		})
+	}
+}
+
+func TestPairedRunnerTranslation(t *testing.T) {
+	t.Parallel()
+	id, _ := adapter.RunnerID(strings.Repeat("b", 32), code.ProtocolChat)
+	route := code.Route{Enabled: true, RevisionID: "revision", Slug: "route", Models: []string{"native"}, Translation: true}
+	offers := Offers{{Adapter: id, Models: route.Models}}
+	config, err := Generate(route, offers, Request{Paired: true, GatewayURL: "https://gateway.example.test", Client: adapter.ClientCodex})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(config.Configuration, "supports_websockets = false") || !slices.Contains(config.SupportedClients, adapter.ClientClaudeCode) {
+		t.Fatalf("translated setup = %+v", config)
+	}
+	warning, _, _ := strings.Cut(config.Instructions, "\n")
+	for _, detail := range []string{"paired computer", "owner", "prompts", "code", "tool results", "replies", "translates"} {
+		if !strings.Contains(warning, detail) {
+			t.Fatalf("missing %q in %q", detail, warning)
+		}
+	}
+}

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ProviderBuilds from './builds/ProviderBuilds.svelte';
   import PluginCard from './PluginCard.svelte';
   import { useAction } from '#lib/editing/action.svelte.js';
   import { formProblem } from '#lib/editing/validation.js';
@@ -109,6 +110,18 @@
   title="Plugins"
   description="Add provider profiles, guardrails and route predicates. Uploaded WebAssembly modules run confined, and an owner approves their declared origins before use."
 />
+{#if access.allows('GET /api/v1/code/plugin-builds')}
+  <section class="card stack-card" aria-labelledby="provider-build-heading">
+    <h2 id="provider-build-heading">Code Mode providers</h2>
+    <p class="section-help">
+      Review immutable runner builds and their permissions separately from the reviewed WebAssembly plugin index.
+    </p>
+    {#key access.user?.id}
+      <ProviderBuilds />
+    {/key}
+  </section>
+{/if}
+
 <FormErrorSummary message={pluginAction.error} />
 
 {#if canManage}

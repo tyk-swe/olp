@@ -173,12 +173,14 @@ func (a *API) codeRevisions(r *http.Request, p authz.Principal) (httpkit.Reply, 
 	return httpkit.ListReplyBy(items, page, func(item codeRevisionListItem) string { return item.ID }), nil
 }
 
-// codePublication reads the configurations of the providers behind a pool's
-// accounts, which a revision freezes as its connections, and the adapters
-// they serve in table order. A pool may mix adapters.
 func codePublication(ctx context.Context, tx pgx.Tx, poolID string) ([]byte, []code.Adapter, error) {
 	rows, err := tx.Query(ctx, `SELECT p.id::text,p.configuration FROM olp.providers p
-		WHERE EXISTS(SELECT 1 FROM olp.code_accounts a JOIN olp.code_pool_accounts pa ON pa.account_id=a.id WHERE pa.pool_id=$1 AND a.provider_id=p.id)`, poolID)
+		WHERE EXISTS(SELECT 1 FROM olp.code_accounts a JOIN olp.code_pool_accounts pa ON pa.account_id=a.id WHERE pa.pool_id=$1 AND a.provider_id=p.id)
+		UNION ALL
+		SELECT x.account_id::text,jsonb_build_object(
+			'kind','code_plugin','auth_mode','runner','profile_id',x.profile_id,'profile_revision',x.digest,
+			'runner_settings',x.settings_digest,'runner_export',x.provider,'runner_models',x.models,'runner_placement',x.placement)::json
+		FROM olp.code_plugin_pool_access x WHERE x.pool_id=$1`, poolID)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -198,6 +200,9 @@ func codePublication(ctx context.Context, tx pgx.Tx, poolID string) ([]byte, []c
 		}
 		if err = json.Unmarshal(configuration, &c); err != nil {
 			return nil, nil, err
+		}
+		if c.Kind == adapter.RunnerKind && !adapter.IsRunner(code.Adapter(c.ProfileID)) {
+			return nil, nil, problem.Invalid("connections", "The runner needs a valid coding profile.")
 		}
 		connections[id] = configuration
 		if v, ok := adapter.ForConnection(c.Kind, c.AuthMode, c.ProfileID); ok && !slices.Contains(adapters, v.Adapter) {
@@ -441,7 +446,7 @@ func validatedCodeRouteTargets(input map[string]code.PaidTarget) (map[string]cod
 		}
 		return maps.Collect(func(yield func(string, code.PaidTarget) bool) {
 			for index, model := range models {
-				if !yield(model, code.PaidTarget{ProviderID: targets[2*index], SlotID: targets[2*index+1]}) {
+				if !yield(model, code.PaidTarget{ProviderID: targets[2*index], SlotID: targets[2*index+1], RunnerID: input[model].RunnerID}) {
 					return
 				}
 			}

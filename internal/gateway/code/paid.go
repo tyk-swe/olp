@@ -39,6 +39,7 @@ import (
 
 type paidAttempt struct {
 	forwarder            *Forwarder
+	runner               *paidRunner
 	end                  attemptResult
 	attemptID            string
 	lease                *admission.Lease
@@ -163,7 +164,8 @@ func (f *Forwarder) preparePaidCode(req codeRequest, operation code.Operation, v
 		return nil, err
 	}
 	a := &paidAttempt{
-		forwarder: f, attemptID: permit.Attempt.ID, model: operation.Model, publicModel: operation.PublicModel(),
+		forwarder: f, runner: newPaidRunner(req.route.PaidTarget(operation.Model, fallback), permit),
+		attemptID: permit.Attempt.ID, model: operation.Model, publicModel: operation.PublicModel(),
 		observer: codeObserver(adapter.Endpoint{Protocol: req.inbound.protocol}, req.observation.ChatChoices),
 		provider: priced.provider, slot: priced.slot, connector: priced.provider.Connector(), family: priced.family,
 		route: req.route, release: req.release, authority: permit.Authority, price: priced.price,
@@ -269,6 +271,9 @@ func (a *paidAttempt) execute(w http.ResponseWriter, req codeRequest) error {
 	if err != nil {
 		return err
 	}
+	if a.runner != nil {
+		return a.executeRunner(w, req, body)
+	}
 	cfg := paidCodeConfiguration(a.provider)
 	fp := fingerprintConfig(cloak.ProfileNone, nil, !rewritten)
 	client, pooled, err := a.forwarder.pooledClient(ctx, req.release, cfg, a.provider.ID, "paid:"+a.slot.ID, fp)
@@ -292,6 +297,10 @@ func (a *paidAttempt) execute(w http.ResponseWriter, req codeRequest) error {
 	}
 	defer func() { _ = upstream.Body.Close() }()
 	a.response(ctx, upstream.StatusCode, upstream.Header)
+	return a.deliverPaid(w, req, upstream)
+}
+
+func (a *paidAttempt) deliverPaid(w http.ResponseWriter, req codeRequest, upstream *http.Response) error {
 	response, err := a.safePaidResponse(upstream)
 	if err != nil {
 		return err
@@ -299,8 +308,8 @@ func (a *paidAttempt) execute(w http.ResponseWriter, req codeRequest) error {
 	defer func() { _ = response.Body.Close() }()
 	metered, finishUsage := a.meterPaidResponse(response)
 	defer finishUsage()
-	delivery := nativeResponse{nativeResponseObserver: a, body: metered, result: &a.end, observer: a.observer, protocol: req.inbound.protocol, model: a.model, publicModel: a.publicModel}
-	delivery.deliver(ctx, w, response, strings.Join(req.r.Header.Values("Accept-Encoding"), ","), nil)
+	delivery := nativeResponse{nativeResponseObserver: a, body: metered, result: &a.end, observer: a.observer, protocol: req.inbound.protocol, model: a.model, publicModel: a.publicModel, requireTerminal: a.runner != nil}
+	delivery.deliver(req.r.Context(), w, response, strings.Join(req.r.Header.Values("Accept-Encoding"), ","), nil)
 	return nil
 }
 
@@ -312,8 +321,8 @@ func (a *paidAttempt) requestBody(req codeRequest) ([]byte, bool, error) {
 	case a.model != a.publicModel:
 		body, rewriteErr := codewire.RewriteRequestModel(source, a.publicModel, a.model)
 		return body, stripped, rewriteErr
-	case stripped:
-		return source, true, nil
+	case stripped || a.runner != nil:
+		return source, stripped, nil
 	default:
 		return req.raw, false, nil
 	}
@@ -389,6 +398,9 @@ func (a *paidAttempt) observe(ctx context.Context, observation code.Observation)
 	if observation.Outcome != nil {
 		a.outcome(ctx, *observation.Outcome)
 	}
+	if a.runner != nil && observation.Terminal {
+		a.runner.completed = observation.Successful
+	}
 	a.end.recordTerminal(observation)
 }
 
@@ -399,7 +411,7 @@ func (a *paidAttempt) observeUnary(ctx context.Context, body []byte) {
 func (a *paidAttempt) response(ctx context.Context, status int, _ http.Header) {
 	a.end.status = status
 	a.outcome(ctx, codeResponseOutcome(status))
-	if status == http.StatusUnauthorized {
+	if a.runner == nil && status == http.StatusUnauthorized {
 		a.forwarder.runtime.CredentialRefused(*a.slot.CredentialID, a.credentialGeneration)
 	}
 }
@@ -429,19 +441,20 @@ func (a *paidAttempt) finish(ctx context.Context) {
 
 func (a *paidAttempt) settlePaidUsage(ctx context.Context) {
 	observed := a.usage != nil && a.usageComplete && a.end.terminal && !a.end.conflicting
+	success := a.end.status >= 200 && a.end.status < 300 && (a.runner == nil || a.runner.completed && !a.end.conflicting)
 	measured := a.usage
 	money := func() (string, string) {
 		if !a.end.dispatched || measured == nil {
 			return "", ""
 		}
-		cost, known := a.price.Cost(usage.ObservedAttemptUsage(measured, observed, "generation"), a.started, a.end.status >= 200 && a.end.status < 300, a.discount)
+		cost, known := a.price.Cost(usage.ObservedAttemptUsage(measured, observed, "generation"), a.started, success, a.discount)
 		if !known {
 			return "", ""
 		}
 		if a.card == nil {
 			return cost.String(), cost.String()
 		}
-		charge, chargeKnown := a.card.Charge(usage.ObservedAttemptUsage(measured, observed, "generation"), a.started, a.end.status >= 200 && a.end.status < 300, &cost, string(a.provider.Kind), a.provider.VendorID, a.model, "generation")
+		charge, chargeKnown := a.card.Charge(usage.ObservedAttemptUsage(measured, observed, "generation"), a.started, success, &cost, string(a.provider.Kind), a.provider.VendorID, a.model, "generation")
 		if !chargeKnown {
 			return cost.String(), ""
 		}
@@ -459,7 +472,7 @@ func (a *paidAttempt) settlePaidUsage(ctx context.Context) {
 		return "unary"
 	}()
 	outcome := func() string {
-		if a.end.status >= 200 && a.end.status < 300 {
+		if success {
 			return "success"
 		}
 		return "failure"

@@ -22,6 +22,7 @@ import (
 // fields take the route's default client, the first native model the route
 // serves it, and that model for planning and background work.
 type Request struct {
+	Paired                                                     bool
 	GatewayURL, Client, Platform, Model, PlanModel, SmallModel string
 }
 
@@ -97,7 +98,7 @@ func Generate(route code.Route, offers Offers, in Request) (code.ClientConfigura
 		return "", "", "", nil
 	}()
 	file, nativeInstructions := platformInstructions(client, platform)
-	instructions := nativeInstructions + routeInstructions(route, adapters)
+	instructions := pairedWarning(in.Paired) + nativeInstructions + routeInstructions(route, adapters)
 	out := code.ClientConfiguration{
 		Models: catalog,
 		PaidModels: slices.Collect(func(yield func(string) bool) {
@@ -186,6 +187,13 @@ func platformInstructions(client, platform string) (*string, string) {
 		return new("opencode.json"), posixKey + merge
 	}
 	return nil, ""
+}
+
+func pairedWarning(paired bool) string {
+	if !paired {
+		return ""
+	}
+	return "Warning! This route can send requests to a paired computer. Its owner can see your prompts, code, tool results, and replies, even when OLP translates between protocols. Only continue if you trust the owner.\n\n"
 }
 
 func routeInstructions(route code.Route, adapters []code.Adapter) string {

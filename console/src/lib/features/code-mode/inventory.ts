@@ -118,38 +118,32 @@ export function shortId(id: string): string {
   return id.length > 12 ? `${id.slice(0, 8)}…` : id;
 }
 
-export function poolModels(pool: CodePool | undefined, accounts: readonly CodeAccount[]): string[] {
+export function poolAccounts(pool: CodePool | undefined, accounts: readonly CodeAccount[]): CodeAccount[] {
   if (!pool) return [];
   const assigned = new Set(pool.account_ids);
-  const seen = new Set<string>();
-  const ordered: string[] = [];
-  for (const account of accounts) {
-    if (!assigned.has(account.id)) continue;
-    for (const model of account.models) {
-      if (seen.has(model)) continue;
-      seen.add(model);
-      ordered.push(model);
-    }
-  }
-  return ordered;
+  return accounts.flatMap((account) => {
+    if (!assigned.has(account.id)) return [];
+    if (!account.runner || !pool.runner_models) return [account];
+    const approved = new Set(pool.runner_models[account.id]);
+    const models = account.models.filter((model) => approved.has(model));
+    return models.length ? [{ ...account, models }] : [];
+  });
 }
 
-export function poolAdapters(
-  pool: CodePool | undefined,
-  accounts: readonly CodeAccount[]
-): CodeRoute['adapters'][number][] {
-  if (!pool) return [];
-  const assigned = new Set(pool.account_ids);
-  const seen = new Set<CodeRoute['adapters'][number]>();
-  const ordered: CodeRoute['adapters'][number][] = [];
-  for (const account of accounts) {
-    if (!assigned.has(account.id) || !account.adapter) continue;
-    const adapter = account.adapter as CodeRoute['adapters'][number];
-    if (seen.has(adapter)) continue;
-    seen.add(adapter);
-    ordered.push(adapter);
-  }
-  return ordered;
+export function poolModels(pool: CodePool | undefined, accounts: readonly CodeAccount[]): string[] {
+  const included = poolAccounts(pool, accounts).filter((account) => account.runner?.billing !== 'metered');
+  return [...new Set(included.flatMap((account) => account.models))];
+}
+
+export function hasRunnerAccount(accountIds: readonly string[], accounts: readonly CodeAccount[]): boolean {
+  return accounts.some((account) => account.runner?.placement === 'paired' && accountIds.includes(account.id));
+}
+
+export function poolAdapters(pool: CodePool | undefined, accounts: readonly CodeAccount[]): string[] {
+  const adapters = poolAccounts(pool, accounts).flatMap((account) =>
+    account.adapter && account.runner?.billing !== 'metered' ? [account.adapter] : []
+  );
+  return [...new Set(adapters)];
 }
 
 export function siblingAdapterModels(
@@ -161,7 +155,8 @@ export function siblingAdapterModels(
   const seen = new Set<string>();
   const ordered: string[] = [];
   for (const account of accounts) {
-    if (account.id === excludeAccountId || account.adapter !== adapter) continue;
+    if (account.runner?.billing === 'metered' || account.id === excludeAccountId || account.adapter !== adapter)
+      continue;
     for (const model of account.models) {
       if (seen.has(model)) continue;
       seen.add(model);

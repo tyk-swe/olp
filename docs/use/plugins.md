@@ -1,8 +1,10 @@
 # Plugins
 
-Plugins are operator-installed WebAssembly extensions that supply provider authentication and hosting around built-in dialects, custom guardrail evaluators, or route selector predicates. A provider plugin never defines a dialect of its own because codecs and interaction contracts remain first-party OLP code.
+For Magpie, OpenCode and pi provider packages, see [Code Mode provider plugins](code-provider-plugins.md). The optional runner has its own build approval and account lifecycle.
 
-Every plugin runs confined on [wazero](https://wazero.io) with SHA-256 digest identity and explicit capability grants per call. This guide covers installation, review and approval, provider profiles, guardrail and route selector plugins, grant enrollment and refresh, configuration promotion and removal. The [plugin authoring guide](../develop/plugin-authoring.md) covers how to build a plugin.
+The WebAssembly plugins described here are operator-installed extensions that supply provider authentication and hosting around built-in dialects, custom guardrail evaluators, or route selector predicates. A provider plugin never defines a dialect of its own because codecs and interaction contracts remain first-party OLP code.
+
+Each WebAssembly plugin runs confined on [wazero](https://wazero.io) with SHA-256 digest identity and explicit capability grants per call. This guide covers installation, review and approval, provider profiles, guardrail and route selector plugins, grant enrollment and refresh, configuration promotion and removal. The [plugin authoring guide](../develop/plugin-authoring.md) covers how to build a plugin.
 
 ## Upstream terms of use
 
