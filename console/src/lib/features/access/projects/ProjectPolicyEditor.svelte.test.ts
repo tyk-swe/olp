@@ -10,6 +10,7 @@ import {
   setFieldValue,
   submitForm
 } from '#test/mount.js';
+import ProjectAttributionPolicyPanel from './ProjectAttributionPolicyPanel.svelte';
 import ProjectLimitTemplatesPanel from './ProjectLimitTemplatesPanel.svelte';
 import ProjectRouteGroupsPanel from './ProjectRouteGroupsPanel.svelte';
 
@@ -18,6 +19,38 @@ const projectId = '00000000-0000-4000-8000-000000000010';
 function mountPanel(Panel: typeof ProjectRouteGroupsPanel | typeof ProjectLimitTemplatesPanel) {
   return mountWithState(Panel, { projectId }, { attach: true }).target;
 }
+
+it('lets a project pin a 32nd label and stops offering another row at the limit', async () => {
+  const defaults = Object.fromEntries(Array.from({ length: 31 }, (_, index) => [`key${index}`, 'value']));
+  const policy = { required_attribution_keys: ['team'], attribution_defaults: defaults };
+  const save = vi.fn<(request: Request) => void>();
+  serve(
+    routes({
+      'GET /api/v1/projects/*/attribution-policy': { etag: 'loaded', policy },
+      'PUT /api/v1/projects/*/attribution-policy': (request) => {
+        save(request);
+        return { etag: 'saved', policy: { ...policy, attribution_defaults: { ...defaults, team: 'billing' } } };
+      }
+    })
+  );
+  const { target } = mountWithState(ProjectAttributionPolicyPanel, { projectId }, { attach: true });
+  const add = await eventually(() => {
+    const button = findTargetButton(target, 'Add pinned label');
+    expect(button).toBeDefined();
+    return button!;
+  });
+  expect(add.disabled).toBe(false);
+  clickTargetButton(target, 'Add pinned label');
+  expect(add.disabled).toBe(true);
+  const last = [...target.querySelectorAll('input')].slice(-2);
+  setFieldValue(last[0], 'team');
+  setFieldValue(last[1], 'billing');
+  clickTargetButton(target, 'Save attribution policy');
+  await eventually(() => expect(save).toHaveBeenCalledOnce());
+  expect(await save.mock.calls[0][0].json()).toEqual({
+    policy: { ...policy, attribution_defaults: { ...defaults, team: 'billing' } }
+  });
+});
 
 it('keeps a conflicting edit until reload and saves with the refreshed etag', async () => {
   const initial = { groups: { chat: ['alpha'] }, etag: 'loaded' };

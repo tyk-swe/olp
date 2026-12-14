@@ -83,13 +83,14 @@
   </p>
   {#if !canEdit}<ReadOnlyNote>Your role can view discounts but not publish them.</ReadOnlyNote>{/if}
   <form class="card stack-card" novalidate onsubmit={addDiscount}>
-    <div class="form-grid">
+    <fieldset class="form-grid" disabled={create.busy}>
       <SelectField
         label="Provider kind"
         error={create.fieldErrors.providerKind}
         options={(providerKinds.data ?? []).map((option) => ({ value: option.kind, label: option.label }))}
         disabled={!canEdit || providerKinds.isPending || providerKinds.isError}
         bind:value={draft.providerKind}
+        onchange={() => (draft.vendorId = '')}
       />
       <SelectField
         label="Vendor scope"
@@ -130,7 +131,7 @@
         disabled={!canEdit}
         bind:value={draft.effectiveAt}
       />
-    </div>
+    </fieldset>
     <FormErrorSummary message={create.error} />
     <Button type="submit" variant="primary" busy={create.busy} disabled={!canEdit || !draft.providerKind}>
       {create.busy ? 'Publishing…' : 'Publish discount'}

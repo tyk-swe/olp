@@ -85,7 +85,6 @@ export function usageProblem(state: UsageState): string | null {
   if (conflict) return conflict;
   if (!timeValid(start, true) || !timeValid(end, true)) return 'Enter valid start and end times.';
   if (timeOrder(start) >= timeOrder(end)) return 'End must be after start.';
-  if (attribution_value && !attribution_key) return 'An attribution value needs its attribution key.';
   if (state.dimension === 'attribution' && !attribution_key)
     return 'The attribution breakdown needs an attribution key.';
   return null;

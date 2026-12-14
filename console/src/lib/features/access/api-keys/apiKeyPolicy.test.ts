@@ -10,6 +10,48 @@ it('checks the default priority against the highest permitted priority', () => {
   expect(validateApiKey({ name: 'key', priority: 'high', maxPriority: 'high' })).not.toHaveProperty('priority');
 });
 
+it('keeps supported attribution keys and pinned values when editing an existing policy', () => {
+  const label = 'dept/cost:center';
+  const defaults = { [label]: 'Research and development' };
+  const key = apiKey({ required_attribution_keys: [label], attribution_defaults: defaults });
+  const result = compileApiKeyPolicy(createApiKeyFormState(key), { kind: 'update', key });
+  expect(result).toMatchObject({
+    ok: true,
+    command: { input: { required_attribution_keys: [label], attribution_defaults: defaults } }
+  });
+});
+
+it('counts overlapping required and pinned keys once toward the 32-key limit', () => {
+  const required = Array.from({ length: 31 }, (_, index) => `key${index}`);
+  const defaults = { key0: 'shared', team: 'Research and development' };
+  const key = apiKey({ required_attribution_keys: required, attribution_defaults: defaults });
+  const form = createApiKeyFormState(key);
+  const context = { kind: 'update', key } as const;
+  expect(compileApiKeyPolicy(form, context)).toMatchObject({
+    ok: true,
+    command: { input: { required_attribution_keys: required, attribution_defaults: defaults } }
+  });
+  const attributionPolicy = { ...form.attributionPolicy, required: required.concat('region').join(', ') };
+  expect(compileApiKeyPolicy({ ...form, attributionPolicy }, context)).toMatchObject({
+    ok: false,
+    formError: expect.stringContaining('32')
+  });
+});
+
+it.each([
+  ['delegation_pair', [], 'delegation_pair'],
+  ['', [' delegation_pair '], 'delegation_pair'],
+  ['team, team', [], 'unique'],
+  ['', ['team', ' team '], 'unique']
+] as const)('rejects invalid attribution requirements %j and pins %j', (required, pins, error) => {
+  const defaults = pins.map((key, index) => ({ id: String(index), key, value: 'billing' }));
+  const form = { ...createApiKeyFormState(), name: 'Example', attributionPolicy: { required, defaults } };
+  expect(compileApiKeyPolicy(form, { kind: 'create' })).toMatchObject({
+    ok: false,
+    formError: expect.stringContaining(error)
+  });
+});
+
 it('includes workflow run limits in a key policy', () => {
   const form = {
     ...createApiKeyFormState(null),

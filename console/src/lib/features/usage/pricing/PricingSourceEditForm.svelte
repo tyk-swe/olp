@@ -23,7 +23,7 @@
   } = $props();
 </script>
 
-<div class="form-grid">
+<fieldset class="form-grid" disabled={busy === source.id}>
   <InputField label="Name" required bind:value={name} />
   <InputField
     label={`Document URL${source.format === 'catalog' ? ' (empty for the bundled catalog)' : ''}`}
@@ -32,7 +32,7 @@
     bind:value={url}
   />
   <CheckField label="Enabled" bind:checked={enabled} />
-</div>
+</fieldset>
 <div class="form-actions">
   <Button variant="primary" small busy={busy === source.id} onclick={onSave}>
     {busy === source.id ? 'Saving…' : 'Save'}

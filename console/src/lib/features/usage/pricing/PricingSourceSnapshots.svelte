@@ -94,7 +94,7 @@
           </small>{/if}
         {#if canEdit}
           {#if publishId === snapshot.id}
-            <div class="publish-form">
+            <fieldset class="publish-form" disabled={busy === snapshot.id}>
               <InputField
                 label="Effective at"
                 error={errors.effective_at}
@@ -114,7 +114,7 @@
                 </Button>
                 <Button variant="quiet" small disabled={Boolean(busy)} onclick={onCancelPublish}>Cancel</Button>
               </div>
-            </div>
+            </fieldset>
           {:else}
             <Button small disabled={Boolean(busy)} onclick={() => onStartPublish(snapshot)}>Publish…</Button>
           {/if}

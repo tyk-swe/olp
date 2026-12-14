@@ -4,6 +4,7 @@ import { eventually } from '#test/eventually.js';
 import { findButton, findControl, mountWithState, reportedError, setFieldValue, submitForm } from '#test/mount.js';
 import BudgetIncreasesPage from './BudgetIncreasesPage.svelte';
 import { increaseDraft, validateIncrease } from './increaseDraft';
+import { validateIncreaseRequest } from './increaseRequestDraft';
 
 function mountPage(written: (request: Request) => Response) {
   serve((request) => (request.method === 'GET' ? json({ items: [] }) : written(request)), ['read', 'keys']);
@@ -21,6 +22,57 @@ async function openDialog(button: string) {
     select: (label: string) => findControl(dialog, label, HTMLSelectElement)
   };
 }
+
+it('keeps an incomplete increase target editable and reports the missing selectors', async () => {
+  const written = vi.fn(() => json({}));
+  mountPage(written);
+  const { dialog, input, select } = await openDialog('New increase');
+  setFieldValue(select('Budget boundary'), 'key_route');
+  setFieldValue(input('Additional USD'), '5');
+  setFieldValue(input('Reason'), 'Launch week');
+  submitForm(dialog);
+  expect(reportedError(input('API key ID'))).toBeTruthy();
+  expect(reportedError(input('Route slug'))).toBeTruthy();
+  expect(input('API key ID').matches(':disabled')).toBe(false);
+  setFieldValue(select('Budget boundary'), 'attribution');
+  submitForm(dialog);
+  expect(reportedError(input('Attribution label'))).toBeTruthy();
+  expect(reportedError(input('Attribution value'))).toBeTruthy();
+  expect(written).not.toHaveBeenCalled();
+});
+
+it('includes the end-user digest when identifying which increase to revoke', async () => {
+  const digest = 'a'.repeat(64);
+  serve(
+    (request) =>
+      json({
+        items:
+          new URL(request.url).pathname === '/api/v1/budget-increases'
+            ? [
+                {
+                  id: 'increase',
+                  target: { kind: 'project_end_user', id: 'project', end_user_digest: digest },
+                  amount: '5',
+                  window_kind: 'day'
+                }
+              ]
+            : []
+      }),
+    ['read', 'keys']
+  );
+  const { target } = mountWithState(BudgetIncreasesPage);
+  await eventually(() => expect(target.querySelector('tbody td')?.textContent).toContain(digest));
+});
+
+it('sends a leading zero for fractional increases requested by project members', () => {
+  const request = validateIncreaseRequest({
+    project_id: 'project',
+    window: 'day',
+    amount: '.5',
+    reason: 'Launch week'
+  });
+  expect(request).toMatchObject({ ok: true, value: { amount: '0.5' } });
+});
 
 it('reports a refused increase at the input that holds the mistake', async () => {
   const written = vi.fn(() =>

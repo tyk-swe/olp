@@ -6,6 +6,7 @@
   import QueryView from '#lib/components/QueryView.svelte';
   import ScrollTable from '#lib/components/ScrollTable.svelte';
   import { dateTimeLocalValue, formatInteger } from '#lib/format.js';
+  import { preservedTime, timeOrder } from '#lib/listing/filters.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { defaultUsageState } from './usageState.js';
   import { selectorSavings, shadowExperiments, type RoutingReportFilters } from '#lib/features/usage/usage.js';
@@ -43,19 +44,14 @@
   }));
   function apply(event: SubmitEvent) {
     event.preventDefault();
-    const first = new Date(start);
-    const last = new Date(end);
-    if (!Number.isFinite(first.getTime()) || !Number.isFinite(last.getTime()) || first >= last) {
+    const first = preservedTime(start, applied.start);
+    const last = preservedTime(end, applied.end);
+    if (!first || !last || timeOrder(first) >= timeOrder(last)) {
       error = 'Choose an end time after the start';
       return;
     }
     error = '';
-    applied = {
-      start: first.toISOString(),
-      end: last.toISOString(),
-      route: route || undefined,
-      project_id: project || undefined
-    };
+    applied = { start: first, end: last, route: route || undefined, project_id: project || undefined };
   }
 </script>
 

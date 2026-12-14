@@ -26,8 +26,15 @@ function mountPanel(refuse: () => Response | Promise<Response>, ...extraCards: R
       }
       if (path === '/api/v1/rate-cards') return json({ items: [card, ...extraCards], next_cursor: null });
       if (path === '/api/v1/organizations') return json({ items: [{ id: 'org-1', name: 'Example organization' }] });
-      if (path === '/api/v1/provider-kinds') return json({ items: [{ kind: 'openai', label: 'OpenAI' }] });
-      if (path === '/api/v1/provider-vendors') return json([]);
+      if (path === '/api/v1/provider-kinds')
+        return json({
+          items: [
+            { kind: 'openai', label: 'OpenAI' },
+            { kind: 'anthropic', label: 'Anthropic' }
+          ]
+        });
+      if (path === '/api/v1/provider-vendors')
+        return json([{ id: 'vendor', connector: 'openai', name: 'First vendor' }]);
       return json({ items: [], next_cursor: null });
     },
     ['usage', 'settings', 'read', 'access_read']
@@ -183,6 +190,10 @@ it('publishes each explicit price with only what was typed into it', async () =>
   setFieldValue(findControl(price(2), 'Model'), 'second-model');
   setFieldValue(findControl(price(1), 'Input / million'), '1.00');
   setFieldValue(findControl(price(2), 'Output / million'), '2.00');
+  await eventually(() => expect(price(1).querySelector('option[value="vendor"]')).not.toBeNull());
+  setFieldValue(findControl(price(1), 'Vendor scope', HTMLSelectElement), 'vendor');
+  setFieldValue(findControl(price(2), 'Vendor scope', HTMLSelectElement), 'vendor');
+  setFieldValue(findControl(price(2), 'Provider kind', HTMLSelectElement), 'anthropic');
   clickButton(price(2), 'Add tool fee');
   setFieldValue(findControl(price(2), 'Tool name'), 'web_search');
   setFieldValue(findControl(price(2), 'Fee'), '0.01');
@@ -195,12 +206,15 @@ it('publishes each explicit price with only what was typed into it', async () =>
         prices: [
           expect.objectContaining({
             model: 'first-model',
+            vendor_id: 'vendor',
             input_per_million: '1.00',
             output_per_million: null,
             tool_calls: null
           }),
           expect.objectContaining({
             model: 'second-model',
+            provider_kind: 'anthropic',
+            vendor_id: null,
             input_per_million: null,
             output_per_million: '2.00',
             tool_calls: { web_search: '0.01' }

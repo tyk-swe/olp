@@ -14,8 +14,8 @@
   </p>
   {#each form as row (row.id)}
     <div class="budget-pair">
-      <InputField label="Attribution label" bind:value={row.label} maxlength={32} />
-      <InputField label="Attribution value" bind:value={row.value} maxlength={64} />
+      <InputField label="Attribution label" bind:value={row.label} maxlength={64} />
+      <InputField label="Attribution value" bind:value={row.value} />
       {#each costFields as field (field.key)}
         <InputField
           label={field.label}

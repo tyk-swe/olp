@@ -76,8 +76,13 @@
           required
           bind:value={draft.digest}
         />{/if}
-      {#if draft.kind === 'attribution'}<InputField label="Attribution label" required bind:value={draft.label} />
-        <InputField label="Attribution value" required bind:value={draft.value} />{/if}
+      {#if draft.kind === 'attribution'}<InputField
+          label="Attribution label"
+          error={errors.label}
+          required
+          bind:value={draft.label}
+        />
+        <InputField label="Attribution value" error={errors.value} required bind:value={draft.value} />{/if}
       <SelectField label="Budget window" error={errors.window} options={budgetWindowLabels} bind:value={draft.window} />
       <InputField label="Additional USD" error={errors.amount} bind:value={draft.amount} inputmode="decimal" required />
       <InputField

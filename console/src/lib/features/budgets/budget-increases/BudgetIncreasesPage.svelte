@@ -176,6 +176,8 @@
           {item.target.id}
         </code>{/if}{#if item.target.route}<code class="mono">
           {item.target.route}
+        </code>{/if}{#if item.target.end_user_digest}<code class="mono">
+          {item.target.end_user_digest}
         </code>{/if}{#if item.target.label}<code class="mono">
           {item.target.label}={item.target.value}
         </code>{/if}

@@ -60,6 +60,7 @@ describe('request history filters', () => {
   });
 
   it.each([
+    [{ attributionValue: 'billing' }, 'An attribution value needs its attribution key.'],
     [{ sessionId: 'one', attributionKey: 'team' }, 'The session filter conflicts with the attribution key.'],
     [{ sessionId: 'one', attributionValue: 'two' }, 'The session filter conflicts with the attribution value.'],
     [{ operation: 'unknown' }, 'Unknown operation: unknown'],

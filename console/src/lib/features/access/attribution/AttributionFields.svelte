@@ -1,7 +1,7 @@
 <script lang="ts">
   import InputField from '#lib/components/InputField.svelte';
   import Button from '#lib/components/Button.svelte';
-  import type { AttributionForm } from './policy';
+  import { MAX_ATTRIBUTION_KEYS, type AttributionForm } from './policy';
   let { form = $bindable(), disabled = false }: { form: AttributionForm; disabled?: boolean } = $props();
 </script>
 
@@ -32,7 +32,7 @@
   {/each}
   <Button
     small
-    disabled={form.defaults.length >= 4}
+    disabled={form.defaults.length >= MAX_ATTRIBUTION_KEYS}
     onclick={() => form.defaults.push({ id: crypto.randomUUID(), key: '', value: '' })}
   >
     Add pinned label

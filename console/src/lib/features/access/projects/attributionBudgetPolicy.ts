@@ -1,4 +1,6 @@
 import type { components } from '#lib/management/schema.js';
+import { normalizeDecimal } from '#lib/editing/validation.js';
+import { validAttributionKey, validAttributionValue } from '../attribution/policy';
 import { limitFields, limitForm, limitsError, type LimitForm } from '#lib/features/budgets/limitForm.js';
 type Budgets = components['schemas']['AttributionBudgets'];
 export const costFields = limitFields.filter((field) => !field.numeric);
@@ -21,7 +23,7 @@ export function budgetInput(form: BudgetForm): Budgets {
     entries.push([
       row.value.trim(),
       {
-        ...Object.fromEntries(costFields.map(({ key }) => [key, row.limits[key].trim() || null])),
+        ...Object.fromEntries(costFields.map(({ key }) => [key, normalizeDecimal(row.limits[key]) || null])),
         cost_basis: row.limits.cost_basis === 'charge' ? 'charge' : 'cost'
       }
     ]);
@@ -36,12 +38,8 @@ export function budgetError(form: BudgetForm): string {
     const label = row.label.trim();
     const value = row.value.trim();
     const pair = JSON.stringify([label, value]);
-    if (
-      !/^[A-Za-z][A-Za-z0-9_.-]{0,31}$/.test(label) ||
-      !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/.test(value) ||
-      pairs.has(pair)
-    )
-      return 'Enter a valid, unique machine-token label/value pair for each budget.';
+    if (!validAttributionKey(label) || !validAttributionValue(value) || pairs.has(pair))
+      return 'Enter a valid, unique label and value pair for each budget.';
     pairs.add(pair);
     const error = limitsError(row.limits);
     if (error) return error;
