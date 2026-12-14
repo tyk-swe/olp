@@ -3,7 +3,6 @@ package routing
 import (
 	"fmt"
 	"slices"
-	"strconv"
 
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/domain/vendors"
@@ -186,7 +185,7 @@ func EffectiveOutputLimit(request *wire.Request) *int64 {
 	}
 	for _, path := range paths {
 		if value, ok := request.OIF().Document().Lookup(path); ok {
-			if number, err := strconv.ParseInt(value.Raw(), 10, 64); err == nil && number >= 0 {
+			if number, ok := wire.Count(value); ok {
 				return &number
 			}
 		}
