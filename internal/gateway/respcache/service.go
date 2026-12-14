@@ -23,7 +23,6 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/ingress"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
-	"github.com/tyk-swe/olp/internal/guardrails"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/limits/admission"
 	"github.com/tyk-swe/olp/internal/routing"
@@ -49,10 +48,8 @@ type State struct {
 	size                     int
 	storedBytes              int
 	target                   string
-	metadata                 cacheMetadata
+	metadata                 entryMetadata
 	budgetCost, budgetCharge string
-	parallelEngine           *guardrails.Engine
-	parallelInput            []guardrails.Segment
 }
 
 func (c *State) lookupResult() string {
@@ -65,7 +62,7 @@ func (c *State) lookupResult() string {
 	return "hit"
 }
 
-type cacheMetadata struct {
+type entryMetadata struct {
 	Usage              *wire.Usage `json:"usage"`
 	ProviderID         string      `json:"provider_id"`
 	ProviderRevisionID string      `json:"provider_revision_id"`
@@ -84,13 +81,13 @@ func (c *State) Headers(h http.Header) {
 	}
 }
 
-func (c *State) noteLookupReason(x Request, reason usage.CacheLookupReason) {
+func (c *State) noteLookupReason(x *Request, reason usage.CacheLookupReason) {
 	if x.Family == wire.Chat && x.Mode == "unary" && c.policy.Mode == "exact" {
 		c.lookupReason = reason
 	}
 }
 
-func (s *Service) Initialize(x Request) (*State, *fault.Error) {
+func (s *Service) Initialize(x *Request) (*State, *fault.Error) {
 	if x.Skip {
 		return nil, nil
 	}
@@ -134,7 +131,7 @@ func (s *Service) Initialize(x Request) (*State, *fault.Error) {
 			return c, nil
 		}
 	}
-	if protocols.HasReasoningHistory(doc, x.Family) || cacheRetentionRequested(doc) || c.bypassNonSingleCacheCandidate(x, doc) {
+	if protocols.HasReasoningHistory(doc, x.Family) || retentionRequested(doc) || c.bypassCandidateCount(x, doc) {
 		return c, nil
 	}
 	// Retained Responses defaults to store=true. Require explicit stateless
@@ -145,14 +142,14 @@ func (s *Service) Initialize(x Request) (*State, *fault.Error) {
 			return c, nil
 		}
 	}
-	if containsCacheReference(doc.Root()) {
+	if containsReference(doc.Root()) {
 		return c, nil
 	}
 	c.result = "miss"
 	return c, nil
 }
 
-func cacheRetentionRequested(doc oif.Document) bool {
+func retentionRequested(doc oif.Document) bool {
 	for _, field := range []string{"store", "background"} {
 		if v, ok := doc.Root().Lookup(field); ok && v.Raw() != "false" && v.Kind() != oif.Null {
 			return true
@@ -161,7 +158,7 @@ func cacheRetentionRequested(doc oif.Document) bool {
 	return false
 }
 
-func (c *State) bypassNonSingleCacheCandidate(x Request, doc oif.Document) bool {
+func (c *State) bypassCandidateCount(x *Request, doc oif.Document) bool {
 	for _, field := range []string{"/n", "/candidate_count", "/candidateCount", "/generationConfig/candidateCount"} {
 		v, present := doc.Lookup(field)
 		if !present {
@@ -179,7 +176,7 @@ func (c *State) bypassNonSingleCacheCandidate(x Request, doc oif.Document) bool 
 	return false
 }
 
-func containsCacheReference(v oif.Value) bool {
+func containsReference(v oif.Value) bool {
 	switch v.Kind() {
 	case oif.Object:
 		for _, m := range v.Members() {
@@ -192,13 +189,13 @@ func containsCacheReference(v oif.Value) bool {
 			if m.Name == "file_id" || m.Name == "vector_store_ids" || m.Name == "cachedContent" || m.Name == "file_uri" || m.Name == "file_data" || m.Name == "image_url" || m.Name == "input_audio" || m.Name == "inlineData" || m.Name == "fileData" || m.Name == "image" || m.Name == "audio" || m.Name == "video" || m.Name == "document" {
 				return true
 			}
-			if containsCacheReference(m.Value) {
+			if containsReference(m.Value) {
 				return true
 			}
 		}
 	case oif.Array:
 		for _, e := range v.Elements() {
-			if containsCacheReference(e) {
+			if containsReference(e) {
 				return true
 			}
 		}
@@ -208,41 +205,49 @@ func containsCacheReference(v oif.Value) bool {
 
 // admitCacheAware takes only request/concurrency reservations before lookup.
 // Misses then reserve the remaining dimensions; both leases settle once.
-func (s *Service) Admit(ctx context.Context, c *State, x Request, authority *keyauthority.Authority, estimate int64, ttl time.Duration, hold quota.CostReservation, admit *quota.Admission) (*admission.Lease, *fault.Error) {
+func (s *Service) Admit(ctx context.Context, c *State, x *Request, authority *keyauthority.Authority, req quota.KeyRequest, admit *quota.Admission) (*admission.Lease, *fault.Error) {
 	if c == nil || c.result == "bypass" {
-		return admit.ReserveKeyCosted(ctx, authority, x.ClientSurface, estimate, ttl, hold, x.LimitRoute)
+		return admit.ReserveKey(ctx, authority, req)
 	}
 	rates := quota.FilterAuthorityLimits(*authority, quota.LimitFilter{Requests: true, Concurrency: true})
-	lease, e := admit.ReserveKeyCosted(ctx, &rates, x.ClientSurface, 0, ttl, quota.CostReservation{}, x.LimitRoute)
+	rateRequest := quota.KeyRequest{Surface: req.Surface, Route: req.Route, TTL: req.TTL}
+	lease, e := admit.ReserveKey(ctx, &rates, rateRequest)
 	c.rateLease = lease
 	if e != nil {
 		return nil, e
 	}
-	if e := s.Lookup(ctx, c, x); e != nil {
+	if e := s.lookup(ctx, c, x); e != nil {
 		return nil, e
 	}
-	tokens, budgets := true, true
-	if c.entry != nil {
-		tokens = c.CountsTokens()
-		budgets = slices.Contains(c.policy.CountHitsAgainst, "budgets")
-		estimate = 0
-		if tokens {
-			if actual := quota.TotalTokens(c.metadata.Usage); actual != nil {
-				estimate = *actual
-			}
-			// Final zero-token usage needs no token reservation. The limiter
-			// requires a positive allowance and cannot reconcile it downward.
-			tokens = estimate > 0
-		}
-		hold = quota.CostReservation{Amount: c.budgetCost, Charge: c.budgetCharge, RequestID: x.AccountingID()}
-	}
-	remainder := quota.FilterAuthorityLimits(*authority, quota.LimitFilter{Tokens: tokens, Budgets: budgets})
-	remaining, e := admit.ReserveKeyCosted(ctx, &remainder, x.ClientSurface, estimate, ttl, hold, x.LimitRoute)
+	remainingRequest, filter := c.remainingReservation(req, x.AccountingID)
+	remainder := quota.FilterAuthorityLimits(*authority, filter)
+	remaining, e := admit.ReserveKey(ctx, &remainder, remainingRequest)
 	if e == nil && c.entry != nil {
 		c.admitted = true
 		c.result = c.lookupResult()
 	}
 	return remaining, e
+}
+
+func (c *State) remainingReservation(req quota.KeyRequest, accountingID string) (quota.KeyRequest, quota.LimitFilter) {
+	if c.entry == nil {
+		return req, quota.LimitFilter{Tokens: true, Budgets: true}
+	}
+	tokens := c.hitTokens()
+	return quota.KeyRequest{
+		Surface: req.Surface, Route: req.Route, TTL: req.TTL, Tokens: tokens,
+		Cost: quota.CostReservation{Amount: c.budgetCost, Charge: c.budgetCharge, RequestID: accountingID},
+	}, quota.LimitFilter{Tokens: tokens > 0, Budgets: slices.Contains(c.policy.CountHitsAgainst, "budgets")}
+}
+
+func (c *State) hitTokens() int64 {
+	if !c.CountsTokens() {
+		return 0
+	}
+	if actual := quota.TotalTokens(c.metadata.Usage); actual != nil {
+		return *actual
+	}
+	return 0
 }
 
 func hexDigest(b []byte) string { sum := sha256.Sum256(b); return hex.EncodeToString(sum[:]) }
@@ -281,7 +286,7 @@ func (s *Service) Store(c *State, operation string, facts []events.AttemptFact, 
 	if len(c.body) == 0 && len(c.frames) == 0 {
 		return
 	}
-	metadata, _ := json.Marshal(cacheMetadata{Usage: f.Usage, ProviderID: f.ProviderID, ProviderRevisionID: f.ProviderRevisionID, UpstreamModel: f.UpstreamModel, UsageComplete: f.UsageComplete})
+	metadata, _ := json.Marshal(entryMetadata{Usage: f.Usage, ProviderID: f.ProviderID, ProviderRevisionID: f.ProviderRevisionID, UpstreamModel: f.UpstreamModel, UsageComplete: f.UsageComplete})
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel()
 	if err := s.backend.Put(ctx, c.ticket, cache.Entry{Body: c.body, Frames: c.frames, Metadata: metadata}, c.policy, c.controls, c.vector); err != nil {

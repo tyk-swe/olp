@@ -1,9 +1,5 @@
 import type { Validation } from '#lib/editing/validation.js';
-import type {
-  CreateNotificationDestinationInput,
-  NotificationDestination,
-  UpdateNotificationDestinationInput
-} from './api';
+import type { CreateDestinationInput, Destination, UpdateDestinationInput } from './api';
 import type { DestinationType } from './presentation';
 
 type DestinationFields = { name: string; url: string; projectId: string };
@@ -15,10 +11,6 @@ export type DestinationDraft = DestinationFields &
     | { type: 'pagerduty'; routingKey: string }
     | ({ type: 'email'; username: string; password: string } & EmailDraft)
   );
-type DestinationSecret = NonNullable<CreateNotificationDestinationInput['secret']>;
-export type DestinationSecretChange =
-  { kind: 'keep' } | { kind: 'clear' } | { kind: 'replace'; value: DestinationSecret };
-type ParsedSecret = { kind: 'valid'; change: DestinationSecretChange } | { kind: 'invalid'; message: string };
 export type DestinationField = 'name' | 'url' | 'secret';
 export const destinationRowServerFields: Readonly<Record<string, DestinationField>> = {
   name: 'name',
@@ -45,7 +37,7 @@ export function newDestinationDraft(
   }
 }
 
-export function editDestinationDraft(destination: NotificationDestination): DestinationDraft {
+export function editDestinationDraft(destination: Destination): DestinationDraft {
   const draft = newDestinationDraft(destination.type ?? 'webhook', {
     name: destination.name,
     url: destination.url,
@@ -78,7 +70,7 @@ function emailConfiguration(draft: EmailDraft) {
   };
 }
 
-export function createDestinationInput(draft: DestinationDraft): CreateNotificationDestinationInput {
+export function createDestinationInput(draft: DestinationDraft): CreateDestinationInput {
   const common = { name: draft.name.trim(), url: draft.url.trim(), project_id: draft.projectId || null };
   switch (draft.type) {
     case 'webhook':
@@ -100,27 +92,35 @@ export function createDestinationInput(draft: DestinationDraft): CreateNotificat
   }
 }
 
-export function parseDestinationSecret(type: DestinationType, raw: string, clear: boolean): ParsedSecret {
-  if (clear) return { kind: 'valid', change: { kind: 'clear' } };
-  const value = raw.trim();
-  if (!value) return { kind: 'valid', change: { kind: 'keep' } };
-  switch (type) {
+export function validateDestinationChange(
+  draft: DestinationDraft,
+  secret: string,
+  clear: boolean
+): Validation<UpdateDestinationInput, DestinationField> {
+  const base = {
+    name: draft.name.trim(),
+    url: draft.url.trim(),
+    ...(draft.type === 'email' ? { configuration: emailConfiguration(draft) } : {})
+  };
+  if (clear) return { ok: true, value: { ...base, secret: null } };
+  const value = secret.trim();
+  if (!value) return { ok: true, value: base };
+  switch (draft.type) {
     case 'webhook':
-      return { kind: 'valid', change: { kind: 'replace', value } };
+      return { ok: true, value: { ...base, secret: value } };
     case 'slack':
     case 'msteams':
     case 'discord':
-      return { kind: 'valid', change: { kind: 'replace', value: { webhook_url: value } } };
+      return { ok: true, value: { ...base, secret: { webhook_url: value } } };
     case 'pagerduty':
-      return { kind: 'valid', change: { kind: 'replace', value: { routing_key: value } } };
+      return { ok: true, value: { ...base, secret: { routing_key: value } } };
     case 'email': {
       try {
         const parsed: unknown = JSON.parse(value);
-        if (parsed === null) return { kind: 'valid', change: { kind: 'clear' } };
+        if (parsed === null) return { ok: true, value: { ...base, secret: null } };
         if (typeof parsed === 'object' && !Array.isArray(parsed) && Object.keys(parsed).length === 0)
-          return { kind: 'valid', change: { kind: 'replace', value: {} } };
+          return { ok: true, value: { ...base, secret: {} } };
         if (
-          !parsed ||
           typeof parsed !== 'object' ||
           Array.isArray(parsed) ||
           Object.keys(parsed).length !== 2 ||
@@ -129,37 +129,11 @@ export function parseDestinationSecret(type: DestinationType, raw: string, clear
           typeof parsed.username !== 'string' ||
           typeof parsed.password !== 'string'
         )
-          return { kind: 'invalid', message: 'SMTP credentials must contain a username and password.' };
-        return {
-          kind: 'valid',
-          change: { kind: 'replace', value: { username: parsed.username, password: parsed.password } }
-        };
+          return { ok: false, fieldErrors: { secret: 'SMTP credentials must contain a username and password.' } };
+        return { ok: true, value: { ...base, secret: { username: parsed.username, password: parsed.password } } };
       } catch {
-        return { kind: 'invalid', message: 'SMTP credentials must be a JSON object.' };
+        return { ok: false, fieldErrors: { secret: 'SMTP credentials must be a JSON object.' } };
       }
     }
   }
-}
-
-export function updateDestinationInput(
-  draft: DestinationDraft,
-  change: DestinationSecretChange
-): UpdateNotificationDestinationInput {
-  return {
-    name: draft.name.trim(),
-    url: draft.url.trim(),
-    ...(draft.type === 'email' ? { configuration: emailConfiguration(draft) } : {}),
-    ...(change.kind === 'clear' ? { secret: null } : change.kind === 'replace' ? { secret: change.value } : {})
-  };
-}
-
-export function validateDestinationChange(
-  draft: DestinationDraft,
-  secret: string,
-  clear: boolean
-): Validation<UpdateNotificationDestinationInput, DestinationField> {
-  const parsed = parseDestinationSecret(draft.type, secret, clear);
-  return parsed.kind === 'invalid'
-    ? { ok: false, fieldErrors: { secret: parsed.message } }
-    : { ok: true, value: updateDestinationInput(draft, parsed.change) };
 }

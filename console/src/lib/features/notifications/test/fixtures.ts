@@ -1,6 +1,6 @@
-import type { NotificationDelivery, NotificationDestination, NotificationRule } from '../api';
+import type { Delivery, Destination, Rule } from '../api';
 
-export function notificationDestination(overrides: Partial<NotificationDestination> = {}): NotificationDestination {
+export function makeDestination(overrides: Partial<Destination> = {}): Destination {
   return {
     id: 'destination-id',
     name: 'Alerts',
@@ -20,8 +20,8 @@ export function notificationDestination(overrides: Partial<NotificationDestinati
   };
 }
 
-export function notificationRule(overrides: Partial<NotificationRule> = {}): NotificationRule {
-  const destination = notificationDestination();
+export function makeRule(overrides: Partial<Rule> = {}): Rule {
+  const destination = makeDestination();
   return {
     id: 'rule-id',
     name: 'Monitor',
@@ -47,8 +47,8 @@ export function notificationRule(overrides: Partial<NotificationRule> = {}): Not
   };
 }
 
-export function notificationDelivery(overrides: Partial<NotificationDelivery> = {}): NotificationDelivery {
-  const rule = notificationRule();
+export function makeDelivery(overrides: Partial<Delivery> = {}): Delivery {
+  const rule = makeRule();
   return {
     id: 'delivery-id',
     rule_id: rule.id,

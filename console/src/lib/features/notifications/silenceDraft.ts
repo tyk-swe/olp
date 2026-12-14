@@ -1,7 +1,7 @@
 import { validated, type Validation } from '#lib/editing/validation.js';
-import type { NotificationRule } from './api';
+import type { Rule } from './api';
 
-type Silence = NonNullable<NotificationRule['silence']>;
+type Silence = NonNullable<Rule['silence']>;
 
 export type SilenceField = 'startsAt' | 'endsAt';
 

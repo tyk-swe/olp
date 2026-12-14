@@ -3,13 +3,11 @@ package provider
 import (
 	"cmp"
 	"context"
-	"fmt"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/domain/ids"
-	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/promotion"
 	"github.com/tyk-swe/olp/internal/providers"
 	"github.com/tyk-swe/olp/internal/providers/connection"
@@ -39,7 +37,7 @@ func Applier(entries []Entry, bindings promotion.Bindings, deps Deps, directory 
 }
 
 func (a applying) apply(ctx context.Context, tx pgx.Tx, entry Entry, existing destination, found bool, directory promotion.Directory) error {
-	prepared, err := connection.Prepare(ctx, a.deps.Drafts.ConnectionPolicy(tx), entry.Configuration)
+	prepared, err := a.deps.Drafts.Prepare(ctx, tx, entry.Configuration)
 	if err != nil {
 		return err
 	}
@@ -62,7 +60,7 @@ func (a applying) create(ctx context.Context, tx pgx.Tx, entry Entry, prepared c
 	if err != nil {
 		return err
 	}
-	created, err := a.deps.Drafts.CreateDraft(ctx, tx, providers.Draft{Name: entry.Name, ProjectID: projectID, Configuration: prepared, CreatedBy: a.createdBy})
+	created, err := a.deps.Drafts.Create(ctx, tx, providers.Draft{Name: entry.Name, ProjectID: projectID, Configuration: prepared, CreatedBy: a.createdBy})
 	if err != nil {
 		return err
 	}
@@ -101,7 +99,7 @@ func (a applying) rebindSlot(ctx context.Context, tx pgx.Tx, entry Entry, slot S
 	if err != nil || fresh == nil {
 		return err
 	}
-	return a.deps.Drafts.BindDraftCredential(ctx, tx, target.id, current.id, *fresh)
+	return a.deps.Drafts.BindCredential(ctx, tx, target.id, current.id, *fresh)
 }
 
 func (a applying) replace(ctx context.Context, tx pgx.Tx, entry Entry, prepared connection.Prepared, target destination) error {
@@ -117,7 +115,7 @@ func (a applying) replace(ctx context.Context, tx pgx.Tx, entry Entry, prepared 
 	if err != nil {
 		return err
 	}
-	return a.deps.Drafts.StageDraftInventory(ctx, tx, target.id, entry.Models, slots)
+	return a.deps.Drafts.StageInventory(ctx, tx, target.id, entry.Models, slots)
 }
 
 func (a applying) resolveSlot(ctx context.Context, tx pgx.Tx, entry Entry, slot Slot, target destination) (providers.DraftSlot, error) {
@@ -153,38 +151,13 @@ func (a applying) replacement(ctx context.Context, tx pgx.Tx, entry Entry, slot 
 	if !supplied || !referenced(slot) {
 		return nil, nil
 	}
-	same, err := a.deps.matches(ctx, tx, current, credential)
+	same, err := a.deps.Drafts.Matches(ctx, tx, current, credential)
 	if err != nil || same {
 		return nil, err
 	}
-	id, err := a.deps.store(ctx, tx, providerID, credential)
+	id, _, err := a.deps.Drafts.StoreCredential(ctx, tx, providerID, credential)
 	if err != nil {
 		return nil, err
 	}
 	return &id, nil
-}
-
-func (d Deps) matches(ctx context.Context, q database.Queryer, credentialID *string, credential promotion.Credential) (bool, error) {
-	if credentialID == nil {
-		return false, nil
-	}
-	switch bound := credential.(type) {
-	case promotion.Sealed:
-		return d.Drafts.CredentialEquals(ctx, q, *credentialID, bound.Secret)
-	case promotion.External:
-		return d.Drafts.ExternalCredentialEquals(ctx, q, *credentialID, bound.Reference)
-	}
-	return false, fmt.Errorf("unsupported credential binding %T", credential)
-}
-
-func (d Deps) store(ctx context.Context, tx pgx.Tx, providerID string, credential promotion.Credential) (string, error) {
-	switch bound := credential.(type) {
-	case promotion.Sealed:
-		id, _, err := d.Drafts.StoreCredential(ctx, tx, providerID, bound.Secret)
-		return id, err
-	case promotion.External:
-		id, _, err := d.Drafts.StoreExternalCredential(ctx, tx, providerID, bound.Reference)
-		return id, err
-	}
-	return "", fmt.Errorf("unsupported credential binding %T", credential)
 }

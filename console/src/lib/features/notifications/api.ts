@@ -1,3 +1,4 @@
+import { keepPreviousData, queryOptions } from '@tanstack/svelte-query';
 import type { components } from '#lib/management/schema.js';
 import { apiClient } from '#lib/session/client.js';
 import {
@@ -16,14 +17,14 @@ import { collectAll } from '#lib/management/pagination.js';
 
 type Schemas = components['schemas'];
 
-export type NotificationDestination = Schemas['NotificationDestination'];
-export type CreateNotificationDestinationInput = Schemas['CreateNotificationDestinationRequest'];
-export type UpdateNotificationDestinationInput = Schemas['UpdateNotificationDestinationRequest'];
-export type NotificationEvent = Schemas['NotificationEvent'];
-export type NotificationRule = Schemas['NotificationRule'];
-export type CreateNotificationRuleInput = Schemas['CreateNotificationRuleRequest'];
-export type UpdateNotificationRuleInput = Schemas['UpdateNotificationRuleRequest'];
-export type NotificationDelivery = Schemas['NotificationDelivery'];
+export type Destination = Schemas['NotificationDestination'];
+export type CreateDestinationInput = Schemas['CreateNotificationDestinationRequest'];
+export type UpdateDestinationInput = Schemas['UpdateNotificationDestinationRequest'];
+export type RuleEvent = Schemas['NotificationEvent'];
+export type Rule = Schemas['NotificationRule'];
+export type CreateRuleInput = Schemas['CreateNotificationRuleRequest'];
+export type UpdateRuleInput = Schemas['UpdateNotificationRuleRequest'];
+export type Delivery = Schemas['NotificationDelivery'];
 export type DestinationTestView =
   Schemas['NotificationDestinationTest'] | { status: 'pending' | 'missing'; failure?: never };
 
@@ -55,13 +56,7 @@ export async function readDestinationTest(destinationId: string, actionId: strin
   return response.response.status === 404 ? { status: 'missing' } : unwrap(response);
 }
 
-export const listNotificationDestinations = (signal?: AbortSignal): Promise<NotificationDestination[]> =>
-  collectAll((query) => apiClient.GET('/api/v1/notifications/destinations', { params: { query }, signal }));
-
-export async function createNotificationDestination(
-  input: CreateNotificationDestinationInput,
-  requestId: string
-): Promise<NotificationDestination> {
+export async function createDestination(input: CreateDestinationInput, requestId: string): Promise<Destination> {
   return unwrap(
     await apiClient.POST('/api/v1/notifications/destinations', {
       params: { header: createHeaders(requestId) },
@@ -70,10 +65,7 @@ export async function createNotificationDestination(
   );
 }
 
-export async function updateNotificationDestination(
-  destination: NotificationDestination,
-  input: UpdateNotificationDestinationInput
-): Promise<NotificationDestination> {
+export async function updateDestination(destination: Destination, input: UpdateDestinationInput): Promise<Destination> {
   return unwrap(
     await apiClient.PATCH('/api/v1/notifications/destinations/{notification_destination_id}', {
       params: { path: { notification_destination_id: destination.id }, header: ifMatch(destination.etag) },
@@ -82,23 +74,13 @@ export async function updateNotificationDestination(
   );
 }
 
-export const listNotificationRules = (signal?: AbortSignal): Promise<NotificationRule[]> =>
-  collectAll((query) => apiClient.GET('/api/v1/notifications/rules', { params: { query }, signal }));
-
-export async function createNotificationRule(
-  input: CreateNotificationRuleInput,
-  requestId: string
-): Promise<NotificationRule> {
+export async function createRule(input: CreateRuleInput, requestId: string): Promise<Rule> {
   return unwrap(
     await apiClient.POST('/api/v1/notifications/rules', { params: { header: createHeaders(requestId) }, body: input })
   );
 }
 
-export async function updateNotificationRule(
-  rule: NotificationRule,
-  input: UpdateNotificationRuleInput,
-  requestId?: string
-): Promise<NotificationRule> {
+export async function updateRule(rule: Rule, input: UpdateRuleInput, requestId?: string): Promise<Rule> {
   return unwrap(
     await apiClient.PATCH('/api/v1/notifications/rules/{notification_rule_id}', {
       params: {
@@ -110,26 +92,14 @@ export async function updateNotificationRule(
   );
 }
 
-export async function listNotificationDeliveryPage(
-  cursor?: string,
-  signal?: AbortSignal
-): Promise<CursorPage<NotificationDelivery>> {
-  return unwrapPage(
-    await apiClient.GET('/api/v1/notifications/deliveries', {
-      params: { query: { limit: DEFAULT_PAGE_SIZE, cursor } },
-      signal
-    })
-  );
-}
-
-export const deleteNotificationDestination = async (value: { id: string; etag: string }, requestId: string) =>
+export const deleteDestination = async (value: { id: string; etag: string }, requestId: string) =>
   ensureOk(
     await apiClient.DELETE('/api/v1/notifications/destinations/{notification_destination_id}', {
       params: { path: { notification_destination_id: value.id }, header: mutationHeaders(value.etag, requestId) }
     })
   );
 
-export const deleteNotificationRule = async (value: { id: string; etag: string }, requestId: string) =>
+export const deleteRule = async (value: { id: string; etag: string }, requestId: string) =>
   ensureOk(
     await apiClient.DELETE('/api/v1/notifications/rules/{notification_rule_id}', {
       params: { path: { notification_rule_id: value.id }, header: mutationHeaders(value.etag, requestId) }
@@ -138,9 +108,32 @@ export const deleteNotificationRule = async (value: { id: string; etag: string }
 
 const root = ['notifications'] as const;
 
-export const notificationKeys = {
+export const notificationQueries = {
   root,
-  destinations: () => [...root, 'destinations'] as const,
-  rules: () => [...root, 'rules'] as const,
-  deliveries: (cursor?: string) => [...root, 'deliveries', cursor] as const
+  destinations: () =>
+    queryOptions({
+      queryKey: [...root, 'destinations'] as const,
+      queryFn: ({ signal }) =>
+        collectAll<Destination>((query) =>
+          apiClient.GET('/api/v1/notifications/destinations', { params: { query }, signal })
+        )
+    }),
+  rules: () =>
+    queryOptions({
+      queryKey: [...root, 'rules'] as const,
+      queryFn: ({ signal }) =>
+        collectAll<Rule>((query) => apiClient.GET('/api/v1/notifications/rules', { params: { query }, signal }))
+    }),
+  deliveries: (cursor?: string) =>
+    queryOptions({
+      queryKey: [...root, 'deliveries', cursor] as const,
+      queryFn: async ({ signal }): Promise<CursorPage<Delivery>> =>
+        unwrapPage(
+          await apiClient.GET('/api/v1/notifications/deliveries', {
+            params: { query: { limit: DEFAULT_PAGE_SIZE, cursor } },
+            signal
+          })
+        ),
+      placeholderData: keepPreviousData
+    })
 };

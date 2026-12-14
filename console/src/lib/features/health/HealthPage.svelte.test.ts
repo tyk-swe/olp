@@ -2,9 +2,11 @@ import { expect, it, vi } from 'vitest';
 import { formatDate } from '#lib/format.js';
 import { json, routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
-import { findButton, mountWithState } from '#test/mount.js';
+import { clickButton, findButton, mountWithState } from '#test/mount.js';
 import type { ProviderHealth } from './api.js';
 import HealthPage from './HealthPage.svelte';
+
+const ready = { '/api/v1/health/ready': { status: 'ready', generation: 1 } };
 
 function readFacts(target: ParentNode) {
   return (label: string) =>
@@ -38,10 +40,7 @@ it('shows a failed active health check separately from an earlier successful con
     }
   } satisfies ProviderHealth;
   serve(
-    routes({
-      '/api/v1/health/ready': { status: 'ready', generation: 1 },
-      '/api/v1/provider-health': { window_minutes: 15, items: [provider], shared_state: 'current' }
-    }),
+    routes({ ...ready, '/api/v1/provider-health': { window_minutes: 15, items: [provider], shared_state: 'current' } }),
     ['read']
   );
   const { target } = mountWithState(HealthPage);
@@ -58,60 +57,48 @@ it('shows a failed active health check separately from an earlier successful con
 });
 
 it('keeps previous gateway epochs read only while the next page loads', async () => {
+  const nextPage = Promise.withResolvers<Response>();
+  const epoch = {
+    process_epoch: 'epoch',
+    gateway_instance: 'gateway-1',
+    started_at: '2026-01-01T00:00:00Z',
+    updated_at: '2026-01-01T00:00:00Z',
+    accepted: 1,
+    persisted: 0,
+    dropped: 0,
+    abandoned: 0,
+    uncertain_event_lower_bound: 1,
+    retrying: false,
+    writer_closed: true
+  };
   serve(
-    (request) => {
-      const url = new URL(request.url);
-      if (url.pathname === '/api/v1/health/ready') return json({ status: 'ready', generation: 1 });
-      if (url.pathname !== '/api/v1/request-metadata/gateway-epochs') return new Promise<Response>(() => {});
-      return url.searchParams.has('cursor')
-        ? new Promise<Response>(() => {})
-        : json({
-            items: [
-              {
-                process_epoch: 'epoch',
-                gateway_instance: 'gateway-1',
-                started_at: '2026-01-01T00:00:00Z',
-                updated_at: '2026-01-01T00:00:00Z',
-                accepted: 1,
-                persisted: 0,
-                dropped: 0,
-                abandoned: 0,
-                uncertain_event_lower_bound: 1,
-                retrying: false,
-                writer_closed: true
-              }
-            ],
-            next_cursor: 'older'
-          });
-    },
+    routes({
+      ...ready,
+      '/api/v1/request-metadata/gateway-epochs': (request) =>
+        new URL(request.url).searchParams.get('cursor') === 'older'
+          ? nextPage.promise
+          : { items: [epoch], next_cursor: 'older' }
+    }),
     ['read', 'settings', 'usage']
   );
   const { target } = mountWithState(HealthPage, undefined, { attach: true });
   await eventually(() => expect(findButton(target, 'Acknowledge epoch')?.disabled).toBe(false));
 
   const pages = target.querySelector('nav[aria-label="Unresolved gateway epoch pages"]')!;
-  [...pages.querySelectorAll('button')].find((button) => button.textContent?.trim() === 'Next')!.click();
+  clickButton(pages, 'Next');
 
   await eventually(() => expect(findButton(target, 'Acknowledge epoch')?.disabled).toBe(true));
+  nextPage.resolve(json({ items: [] }));
+  await eventually(() => expect(target.textContent).not.toContain(epoch.gateway_instance));
 });
 
 it('skips usage completeness polling when the user lacks usage permission', async () => {
-  const requested = vi.fn<(path: string) => void>();
-  serve(
-    (request) => {
-      const path = new URL(request.url).pathname;
-      requested(path);
-      if (path === '/api/v1/health/ready') return json({ status: 'ready', generation: 1 });
-      if (path === '/api/v1/provider-health') return json({ window_minutes: 15, items: [] });
-      if (path === '/api/v1/runtime-generations') return json({ items: [] });
-      return json({ title: 'Forbidden', status: 403 }, 403);
-    },
-    ['read']
-  );
+  const completeness = vi.fn();
+  serve(routes({ ...ready, '/api/v1/usage/completeness': completeness }), ['read']);
   const { target } = mountWithState(HealthPage, undefined, { attach: true });
 
   await eventually(() => expect(target.textContent).toContain('Background workers'));
-  expect(requested).not.toHaveBeenCalledWith('/api/v1/usage/completeness');
+  expect(completeness).not.toHaveBeenCalled();
   expect(target.textContent).not.toContain('Usage accounting');
 });
 
@@ -122,22 +109,19 @@ it.each([
 ])('reports missing diagnostics with $stale stale tasks', async (scenario) => {
   const { stale, reported, checkpoints, progress } = scenario;
   serve(
-    (request) => {
-      if (new URL(request.url).pathname === '/api/v1/health/ready') {
-        return json({
-          status: 'degraded',
-          asynchronous_plane: 'unknown',
-          asynchronous_plane_current: false,
-          asynchronous_plane_drained: false,
-          worker_tasks_stale: stale,
-          worker_tasks_unknown: stale == null ? null : 0,
-          media_reconciliation_pending: 0,
-          request_metadata_gateway_unresolved_epochs: null,
-          request_metadata_consumer_pending_events: null
-        });
+    routes({
+      '/api/v1/health/ready': {
+        status: 'degraded',
+        asynchronous_plane: 'unknown',
+        asynchronous_plane_current: false,
+        asynchronous_plane_drained: false,
+        worker_tasks_stale: stale,
+        worker_tasks_unknown: stale == null ? null : 0,
+        media_reconciliation_pending: 0,
+        request_metadata_gateway_unresolved_epochs: null,
+        request_metadata_consumer_pending_events: null
       }
-      return json({ items: [] });
-    },
+    }),
     ['read']
   );
   const { target } = mountWithState(HealthPage, undefined, { attach: true });

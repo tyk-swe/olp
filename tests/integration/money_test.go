@@ -235,7 +235,7 @@ func moneyLine(t *testing.T, step moneyStep) string {
 	return string(raw)
 }
 
-func TestANativeDuplexSessionHoldsItsBoundsInTheDebitLedgerAndAFailedOneStaysUnresolved(t *testing.T) {
+func TestDuplexDebitBoundsAndUnresolvedFailures(t *testing.T) {
 	t.Parallel()
 	const done = `{"type":"response.done","response":{"id":"r1","usage":{"input_tokens":11,"output_tokens":7,"total_tokens":18}}}`
 	for _, session := range []struct {

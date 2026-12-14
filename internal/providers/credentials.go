@@ -190,7 +190,7 @@ type credentialRotation struct {
 	ETag    string
 }
 
-func (s *credentialService) rotateCredential(ctx context.Context, tx pgx.Tx, id string, source credentialSource) (credentialRotation, error) {
+func (s *credentialService) rotateCredential(ctx context.Context, tx pgx.Tx, id string, source secrets.Credential) (credentialRotation, error) {
 	slots, err := loadSlots(ctx, tx, id)
 	if err != nil {
 		return credentialRotation{}, err
@@ -199,7 +199,7 @@ func (s *credentialService) rotateCredential(ctx context.Context, tx pgx.Tx, id 
 	if err != nil {
 		return credentialRotation{}, err
 	}
-	credentialID, version, err := s.storeCredential(ctx, tx, id, source)
+	credentialID, version, err := s.StoreCredential(ctx, tx, id, source)
 	if err != nil {
 		return credentialRotation{}, err
 	}
@@ -273,12 +273,12 @@ func (s *credentialService) resolveReference(ctx context.Context, reference stor
 	return bytes.TrimRight(value, "\r\n"), nil
 }
 
-func (s *credentialService) storeCredential(ctx context.Context, tx pgx.Tx, providerID string, source credentialSource) (string, int, error) {
+func (s *credentialService) StoreCredential(ctx context.Context, tx pgx.Tx, providerID string, source secrets.Credential) (string, int, error) {
 	switch src := source.(type) {
-	case externalCredential:
-		return s.storeExternalCredential(ctx, tx, providerID, store.Reference(src))
-	case pastedCredential:
-		return s.storePlainCredential(ctx, tx, providerID, string(src))
+	case secrets.External:
+		return s.storeExternalCredential(ctx, tx, providerID, src.Reference)
+	case secrets.Sealed:
+		return s.storePlainCredential(ctx, tx, providerID, src.Secret)
 	default:
 		return "", 0, fmt.Errorf("unsupported credential source %T", source)
 	}
@@ -316,7 +316,7 @@ func (s *credentialService) readLocalOrRef(ctx context.Context, q database.Query
 }
 
 // The caller owns authorization and the transaction.
-func (s *credentialService) bindDraftCredential(ctx context.Context, tx pgx.Tx, providerID, slotID, credentialID string) error {
+func (s *Drafts) BindCredential(ctx context.Context, tx pgx.Tx, providerID, slotID, credentialID string) error {
 	tag, err := tx.Exec(ctx, `UPDATE olp.provider_slots SET credential_id=$3,validated_at=NULL,validated_fingerprint=NULL
   WHERE provider_id=$1 AND id=$2 AND credential_id IS DISTINCT FROM $3::uuid`, providerID, slotID, credentialID)
 	if err != nil || tag.RowsAffected() == 0 {
@@ -324,6 +324,19 @@ func (s *credentialService) bindDraftCredential(ctx context.Context, tx pgx.Tx, 
 	}
 	_, err = touchSlots(ctx, tx, providerID)
 	return err
+}
+
+func (s *Drafts) Matches(ctx context.Context, q database.Queryer, current *string, credential secrets.Credential) (bool, error) {
+	if current == nil {
+		return false, nil
+	}
+	switch bound := credential.(type) {
+	case secrets.Sealed:
+		return s.credentialEquals(ctx, q, *current, bound.Secret)
+	case secrets.External:
+		return s.externalCredentialEquals(ctx, q, *current, bound.Reference)
+	}
+	return false, fmt.Errorf("unsupported credential binding %T", credential)
 }
 
 func (s *credentialService) credentialEquals(ctx context.Context, q database.Queryer, credentialID, secret string) (bool, error) {

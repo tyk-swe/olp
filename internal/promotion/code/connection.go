@@ -54,7 +54,7 @@ func portableConnection(configuration connection.Configuration) Connection {
 }
 
 func (c Connection) resolve(ctx context.Context, q database.Queryer, name, project, pool string, in scope) (pin, error) {
-	prepared, err := connection.Prepare(ctx, in.deps.Drafts.ConnectionPolicy(q), c.Configuration)
+	prepared, err := in.deps.Drafts.Prepare(ctx, q, c.Configuration)
 	if _, refused := provider.Refusal(err); refused {
 		return pin{}, problem.Invalid("code.connections", "Install and approve the pinned frozen provider profile before promotion.")
 	}

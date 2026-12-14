@@ -16,6 +16,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/platform/database"
+	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/platform/secrets/store"
 	"github.com/tyk-swe/olp/internal/providers/connection"
 	"github.com/tyk-swe/olp/internal/providers/grants"
@@ -61,7 +62,7 @@ func draftConfigurationPlan(name string, cfg connection.Configuration) access.Wr
 	return plan
 }
 
-func (s *draftService) createProvider(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
+func (s *Drafts) createProvider(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	a := s.access
 	var input createRequest
 	if err := httpkit.DecodeUnique(r, &input); err != nil {
@@ -109,7 +110,7 @@ func invalidateEvidence(ctx context.Context, tx pgx.Tx, providerID string) error
 	return err
 }
 
-func (s *draftService) updateProvider(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
+func (s *Drafts) updateProvider(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	id, err := httpkit.IDParam(r, "provider_id")
 	if err != nil {
 		return httpkit.Reply{}, err
@@ -125,11 +126,11 @@ func (s *draftService) updateProvider(r *http.Request, _ authz.Principal) (httpk
 		if err := httpkit.Match(r, current.ETag); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		prepared, err := connection.Prepare(r.Context(), s.connectionPolicy(tx), input.Configuration)
+		prepared, err := s.Prepare(r.Context(), tx, input.Configuration)
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		if _, err = s.storeDraftConfiguration(r.Context(), tx, id, input.Name, prepared); err != nil {
+		if _, err = s.Configure(r.Context(), tx, id, input.Name, prepared); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		reply, err := s.detailReply(r.Context(), tx, id)
@@ -137,7 +138,7 @@ func (s *draftService) updateProvider(r *http.Request, _ authz.Principal) (httpk
 	})
 }
 
-func (s *draftService) restoreDraft(ctx context.Context, tx pgx.Tx, current *record, v *revisionRow) error {
+func (s *Drafts) restoreDraft(ctx context.Context, tx pgx.Tx, current *record, v *revisionRow) error {
 	change, err := connection.Diff(current.Connection.Document(), v.Configuration)
 	if err != nil {
 		return err
@@ -198,7 +199,7 @@ func (s *draftService) restoreDraft(ctx context.Context, tx pgx.Tx, current *rec
 	return err
 }
 
-func (s *draftService) restoreActiveAsDraft(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
+func (s *Drafts) restoreActiveAsDraft(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	return providerMutation(s.access, r, providerPlan, "provider.restore", nil, func(ctx context.Context, tx pgx.Tx, p authz.Principal, current *record) (httpkit.Reply, error) {
 		if current.ActiveRevisionID == nil {
 			return httpkit.Reply{}, problem.Fail(409, "invalid_state", "This connection has no activated revision to restore.")
@@ -214,7 +215,7 @@ func (s *draftService) restoreActiveAsDraft(r *http.Request, _ authz.Principal) 
 	})
 }
 
-func (s *draftService) restoreRevisionAsDraft(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
+func (s *Drafts) restoreRevisionAsDraft(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	ref := r.PathValue("revision_id")
 	return providerMutation(s.access, r, providerPlan, "provider.restore", nil, func(ctx context.Context, tx pgx.Tx, p authz.Principal, current *record) (httpkit.Reply, error) {
 		v, err := loadRevision(ctx, tx, current.ID, ref)
@@ -259,11 +260,11 @@ func normalizeSlotRestrictions(restrictions SlotRestrictions) SlotRestrictions {
 	}
 }
 
-func (s *draftService) createDraft(ctx context.Context, tx pgx.Tx, p authz.Principal, input createRequest, credential credentialSource) (createdProvider, error) {
+func (s *Drafts) createDraft(ctx context.Context, tx pgx.Tx, p authz.Principal, input createRequest, credential secrets.Credential) (createdProvider, error) {
 	if err := problem.ValidateText("name", input.Name, 100); err != nil {
 		return createdProvider{}, err
 	}
-	prepared, err := connection.Prepare(ctx, s.connectionPolicy(tx), input.Configuration)
+	prepared, err := s.Prepare(ctx, tx, input.Configuration)
 	if err != nil {
 		return createdProvider{}, err
 	}
@@ -285,14 +286,14 @@ func (s *draftService) createDraft(ctx context.Context, tx pgx.Tx, p authz.Princ
 			return createdProvider{}, err
 		}
 	}
-	created, err := s.createDraftRecord(ctx, tx, Draft{Name: input.Name, ProjectID: input.ProjectID, Configuration: prepared, CreatedBy: p.UserID()})
+	created, err := s.Create(ctx, tx, Draft{Name: input.Name, ProjectID: input.ProjectID, Configuration: prepared, CreatedBy: p.UserID()})
 	if err != nil {
 		return createdProvider{}, err
 	}
 	id := created.ID
 	var credentialID *string
 	if credential != nil {
-		stored, _, err := s.credentials.storeCredential(ctx, tx, id, credential)
+		stored, _, err := s.StoreCredential(ctx, tx, id, credential)
 		if err != nil {
 			return createdProvider{}, err
 		}
@@ -313,7 +314,7 @@ func (s *draftService) createDraft(ctx context.Context, tx pgx.Tx, p authz.Princ
 	return createdProvider{CreatedDraft: created, Kind: configuration.Kind}, nil
 }
 
-func (s *draftService) storeDraftConfiguration(ctx context.Context, tx pgx.Tx, id, name string, prepared connection.Prepared) (bool, error) {
+func (s *Drafts) Configure(ctx context.Context, tx pgx.Tx, id, name string, prepared connection.Prepared) (bool, error) {
 	next := prepared.Document()
 	var encoded []byte
 	var previousName string
@@ -364,7 +365,7 @@ type CreatedDraft struct {
 	ETag string
 }
 
-func (s *draftService) createDraftRecord(ctx context.Context, tx pgx.Tx, draft Draft) (CreatedDraft, error) {
+func (s *Drafts) Create(ctx context.Context, tx pgx.Tx, draft Draft) (CreatedDraft, error) {
 	created := CreatedDraft{ID: ids.New(), ETag: ids.New()}
 	configuration := draft.Configuration.Document()
 	if err := validateNetworkReference(ctx, tx, created.ID, configuration.Options.Network); err != nil {
@@ -400,7 +401,7 @@ type DraftSlot struct {
 	Limits       routing.Limits
 }
 
-func (s *draftService) stageDraftInventory(ctx context.Context, tx pgx.Tx, providerID string, models []DraftModel, slots []DraftSlot) error {
+func (s *Drafts) StageInventory(ctx context.Context, tx pgx.Tx, providerID string, models []DraftModel, slots []DraftSlot) error {
 	desired := make([]string, 0, len(models))
 	for _, model := range models {
 		desired = append(desired, model.UpstreamModel)
@@ -462,6 +463,6 @@ func (s *draftService) stageDraftInventory(ctx context.Context, tx pgx.Tx, provi
 	return err
 }
 
-func (s *draftService) connectionPolicy(q database.Queryer) connection.Policy {
-	return connectionPolicyFor(s.egress, q)
+func (s *Drafts) Prepare(ctx context.Context, q database.Queryer, config connection.Configuration) (connection.Prepared, error) {
+	return connection.Prepare(ctx, connection.Policy{Egress: s.egress, Plugins: installedPlugins{q: q}}, config)
 }

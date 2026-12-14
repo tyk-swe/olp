@@ -35,7 +35,7 @@ func vectorStoreReplies(string, int) map[string]string {
 	}
 }
 
-func TestVectorStoresHideProviderIdentifiersBindFilesReplayCreationAndIsolateKeys(t *testing.T) {
+func TestVectorStoreFileBindingReplayAndKeyIsolation(t *testing.T) {
 	t.Parallel()
 	pool, _ := harness.Database(t)
 	fixture := newUsageFixture(t, pool)
@@ -55,13 +55,10 @@ func TestVectorStoresHideProviderIdentifiersBindFilesReplayCreationAndIsolateKey
 	submit := func(key, path, contentType, body, submission string, want int) retainedObject {
 		t.Helper()
 		_, raw := g.send(t, "POST", path, map[string]string{"Authorization": "Bearer " + key, "Content-Type": contentType, "Idempotency-Key": submission}, body, want)
-		var decoded retainedObject
-		_ = json.Unmarshal(raw, &decoded)
-		return decoded
+		return decodeRetained(t, raw)
 	}
 
-	upload := "--b\r\nContent-Disposition: form-data; name=\"purpose\"\r\n\r\nassistants\r\n--b\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.txt\"\r\nContent-Type: text/plain\r\n\r\nhello\r\n--b--\r\n"
-	file := submit("owner", "/v1/files", "multipart/form-data; boundary=b", upload, uuid.NewString(), 200)
+	file := submit("owner", "/v1/files", "multipart/form-data; boundary=b", assistantsUpload, uuid.NewString(), 200)
 	creation := uuid.NewString()
 	store := submit("owner", stores, "application/json", `{"name":"notes"}`, creation, 200)
 	if file.ID == "" || store.ID == "" {
@@ -75,10 +72,10 @@ func TestVectorStoresHideProviderIdentifiersBindFilesReplayCreationAndIsolateKey
 		t.Fatalf("the provider saw creations %+v, want one under the provider credential", created)
 	}
 	own := stores + "/" + store.ID
-	if got := g.call(t, "owner", "GET", own, "", "", 200); got.ID != store.ID {
+	if got := g.call(t, "owner", "GET", own, 200); got.ID != store.ID {
 		t.Fatalf("store read returned %q, want %q", got.ID, store.ID)
 	}
-	if got := g.call(t, "owner", "GET", stores, "", "", 200).identifiers(); !slices.Equal(got, []string{store.ID}) {
+	if got := g.call(t, "owner", "GET", stores, 200).identifiers(); !slices.Equal(got, []string{store.ID}) {
 		t.Fatalf("owner lists stores %v, want %v", got, []string{store.ID})
 	}
 	if got := submit("owner", own, "application/json", `{"name":"renamed"}`, "", 200); got.ID != store.ID {
@@ -93,28 +90,28 @@ func TestVectorStoresHideProviderIdentifiersBindFilesReplayCreationAndIsolateKey
 	if len(bound) != 1 || !strings.Contains(bound[0].body, `"file_id":"file-`+providerOwned+`"`) || strings.Contains(bound[0].body, file.ID) {
 		t.Fatalf("attachment reached the provider as %+v, want the provider's file identifier", bound)
 	}
-	if got := g.call(t, "owner", "GET", own+"/files/"+attached.ID, "", "", 200); got.ID != attached.ID || got.VectorStoreID != store.ID {
+	if got := g.call(t, "owner", "GET", own+"/files/"+attached.ID, 200); got.ID != attached.ID || got.VectorStoreID != store.ID {
 		t.Fatalf("attachment read = %+v, want %q inside %q", got, attached.ID, store.ID)
 	}
-	if got := g.call(t, "owner", "GET", own+"/files", "", "", 200).identifiers(); !slices.Equal(got, []string{attached.ID}) {
+	if got := g.call(t, "owner", "GET", own+"/files", 200).identifiers(); !slices.Equal(got, []string{attached.ID}) {
 		t.Fatalf("owner lists attachments %v, want %v", got, []string{attached.ID})
 	}
 
 	seen := len(upstream.sent("GET /vector_stores/vs_"+providerOwned)) + len(upstream.sent("POST /vector_stores/vs_"+providerOwned+"/files"))
-	if got := g.call(t, "stranger", "GET", stores, "", "", 200).identifiers(); len(got) != 0 {
+	if got := g.call(t, "stranger", "GET", stores, 200).identifiers(); len(got) != 0 {
 		t.Fatalf("another key lists stores %v", got)
 	}
-	g.call(t, "stranger", "GET", own, "", "", 404)
-	g.call(t, "stranger", "GET", own+"/files", "", "", 404)
-	g.call(t, "stranger", "GET", own+"/files/"+attached.ID, "", "", 404)
-	g.call(t, "stranger", "DELETE", own, "", "", 404)
+	g.call(t, "stranger", "GET", own, 404)
+	g.call(t, "stranger", "GET", own+"/files", 404)
+	g.call(t, "stranger", "GET", own+"/files/"+attached.ID, 404)
+	g.call(t, "stranger", "DELETE", own, 404)
 	submit("stranger", own, "application/json", `{"name":"taken"}`, "", 404)
 	submit("stranger", own+"/files", "application/json", `{"file_id":"`+file.ID+`"}`, uuid.NewString(), 404)
 	if after := len(upstream.sent("GET /vector_stores/vs_"+providerOwned)) + len(upstream.sent("POST /vector_stores/vs_"+providerOwned+"/files")); after != seen {
 		t.Fatalf("another key's requests reached the provider %d times", after-seen)
 	}
 
-	if got := g.call(t, "owner", "DELETE", own, "", "", 200); got.ID != store.ID || !got.Deleted {
+	if got := g.call(t, "owner", "DELETE", own, 200); got.ID != store.ID || !got.Deleted {
 		t.Fatalf("store delete = %+v", got)
 	}
 	if sent := upstream.sent("DELETE /vector_stores/vs_" + providerOwned); len(sent) != 1 {
@@ -124,9 +121,9 @@ func TestVectorStoresHideProviderIdentifiersBindFilesReplayCreationAndIsolateKey
 	if replacement.ID == "" || replacement.ID == store.ID {
 		t.Fatalf("creation with a reused provider ID returned %q, want a new gateway ID", replacement.ID)
 	}
-	g.call(t, "owner", "GET", own, "", "", 404)
-	g.call(t, "owner", "GET", own+"/files/"+attached.ID, "", "", 404)
-	if got := g.call(t, "owner", "GET", stores, "", "", 200).identifiers(); !slices.Equal(got, []string{replacement.ID}) {
+	g.call(t, "owner", "GET", own, 404)
+	g.call(t, "owner", "GET", own+"/files/"+attached.ID, 404)
+	if got := g.call(t, "owner", "GET", stores, 200).identifiers(); !slices.Equal(got, []string{replacement.ID}) {
 		t.Fatalf("owner lists stores %v, want only %s", got, replacement.ID)
 	}
 	replayedAfterDelete, _ := g.send(t, "POST", stores, map[string]string{"Authorization": "Bearer owner", "Content-Type": "application/json", "Idempotency-Key": creation}, `{"name":"notes"}`, 409)
@@ -150,7 +147,19 @@ func twoStoreReplies(request string, nth int) map[string]string {
 	return replies
 }
 
-func TestVectorStoreRequestsNeedASubmissionKeyStayInsideTheirStoreAndLoseOnlyNewWorkWhenTheRouteDropsTheOperation(t *testing.T) {
+func decodeStoreReply(t *testing.T, raw []byte) (retainedObject, string) {
+	t.Helper()
+	var reply struct {
+		retainedObject
+		Error struct{ Code string }
+	}
+	if err := json.Unmarshal(raw, &reply); err != nil {
+		t.Fatalf("invalid vector store response %q: %v", raw, err)
+	}
+	return reply.retainedObject, reply.Error.Code
+}
+
+func TestVectorStoreSubmissionScopeAndRouteRemoval(t *testing.T) {
 	t.Parallel()
 	pool, _ := harness.Database(t)
 	fixture := newUsageFixture(t, pool)
@@ -177,11 +186,8 @@ func TestVectorStoreRequestsNeedASubmissionKeyStayInsideTheirStoreAndLoseOnlyNew
 		sent := map[string]string{"Authorization": "Bearer " + key, "Content-Type": "application/json"}
 		maps.Copy(sent, headers)
 		header, raw := g.send(t, method, path, sent, body, want)
-		var decoded retainedObject
-		var refusal struct{ Error struct{ Code string } }
-		_ = json.Unmarshal(raw, &decoded)
-		_ = json.Unmarshal(raw, &refusal)
-		return header, decoded, refusal.Error.Code
+		object, code := decodeStoreReply(t, raw)
+		return header, object, code
 	}
 	submitted := func() map[string]string { return map[string]string{"Idempotency-Key": uuid.NewString()} }
 	refused := func(situation, key, method, path, body string, headers map[string]string, status int, code string) http.Header {
@@ -211,8 +217,7 @@ func TestVectorStoreRequestsNeedASubmissionKeyStayInsideTheirStoreAndLoseOnlyNew
 		t.Fatalf("refused creations reached the provider %d times", len(created))
 	}
 
-	upload := "--b\r\nContent-Disposition: form-data; name=\"purpose\"\r\n\r\nassistants\r\n--b\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.txt\"\r\nContent-Type: text/plain\r\n\r\nhello\r\n--b--\r\n"
-	_, file, _ := ask("owner", "POST", "/v1/files", upload, map[string]string{"Content-Type": "multipart/form-data; boundary=b", "Idempotency-Key": uuid.NewString()}, 200)
+	_, file, _ := ask("owner", "POST", "/v1/files", assistantsUpload, map[string]string{"Content-Type": "multipart/form-data; boundary=b", "Idempotency-Key": uuid.NewString()}, 200)
 	_, first, _ := ask("owner", "POST", stores, named, submitted(), 200)
 	_, second, _ := ask("owner", "POST", stores, named, submitted(), 200)
 	if created := upstream.sent("POST /vector_stores"); len(created) != 2 || !strings.Contains(created[0].body, `"olp_submission_id":"`) {
@@ -272,7 +277,7 @@ func storeObjects(issues string) map[string]string {
 	return replies
 }
 
-func TestAVectorStoreProviderAnswerDecidesWhatIsKeptWhatIsForgottenAndWhatTheCallerMayRepeat(t *testing.T) {
+func TestVectorStoreRetentionAndReplayAfterProviderErrors(t *testing.T) {
 	t.Parallel()
 	pool, _ := harness.Database(t)
 	fixture := newUsageFixture(t, pool)
@@ -289,26 +294,16 @@ func TestAVectorStoreProviderAnswerDecidesWhatIsKeptWhatIsForgottenAndWhatTheCal
 		prices: []rates.RoutingPrice{*price}, upstream: upstream, sink: sink,
 	})
 	g.key(t, "owner")
-	ask := func(method, path, body, submission string, status int, code, class string) (http.Header, retainedObject) {
+	ask := func(method, path, body, submission string, status int, code string, classes ...string) (http.Header, retainedObject) {
 		t.Helper()
 		before := len(sink.all())
 		header, raw := g.send(t, method, path, map[string]string{"Authorization": "Bearer owner", "Content-Type": "application/json", "Idempotency-Key": submission}, body, status)
-		var reply struct {
-			retainedObject
-			Error struct{ Code string }
+		object, got := decodeStoreReply(t, raw)
+		if got != code {
+			t.Fatalf("%s %s answered %s, want code %q", method, path, raw, code)
 		}
-		if err := json.Unmarshal(raw, &reply); err != nil || reply.Error.Code != code {
-			t.Fatalf("%s %s answered %s (%v), want code %q", method, path, raw, err, code)
-		}
-		seen := sink.all()
-		if len(seen) != before+1 {
-			t.Fatalf("%s %s recorded %d requests, want one", method, path, len(seen)-before)
-		}
-		attempts := seen[before].Attempts
-		if class == "" && len(attempts) != 0 || class != "" && (len(attempts) != 1 || attempts[0].Class != class) {
-			t.Fatalf("%s %s recorded attempts %+v, want class %q", method, path, attempts, class)
-		}
-		return header, reply.retainedObject
+		sink.checkAttempts(t, method+" "+path, before, classes...)
+		return header, object
 	}
 	kept := func(id string) string {
 		t.Helper()
@@ -340,7 +335,7 @@ func TestAVectorStoreProviderAnswerDecidesWhatIsKeptWhatIsForgottenAndWhatTheCal
 		t.Fatalf("a refused creation answered with mutation status %q", got)
 	}
 	provider.recovers("POST /vector_stores")
-	header, _ = ask("POST", stores, named, "refused", http.StatusConflict, "submission_exists", "")
+	header, _ = ask("POST", stores, named, "refused", http.StatusConflict, "submission_exists")
 	if header.Get("X-OLP-Resource-ID") != refused || len(upstream.sent("POST /vector_stores")) != 1 {
 		t.Fatalf("repeating a refused creation named %q and reached the provider %d times", header.Get("X-OLP-Resource-ID"), len(upstream.sent("POST /vector_stores")))
 	}
@@ -352,7 +347,7 @@ func TestAVectorStoreProviderAnswerDecidesWhatIsKeptWhatIsForgottenAndWhatTheCal
 		t.Fatalf("a creation the provider may have run is kept as %q", kept(unknown))
 	}
 	provider.recovers("POST /vector_stores")
-	ask("GET", stores+"/"+unknown, "", "", http.StatusConflict, "submission_unknown", "")
+	ask("GET", stores+"/"+unknown, "", "", http.StatusConflict, "submission_unknown")
 
 	_, store := ask("POST", stores, named, "first", http.StatusOK, "", "success")
 	for _, broken := range []struct {
@@ -385,12 +380,12 @@ func TestAVectorStoreProviderAnswerDecidesWhatIsKeptWhatIsForgottenAndWhatTheCal
 		t.Fatalf("a rejected display-only change answered with mutation status %q", got)
 	}
 	provider.recovers(update)
-	header, _ = ask("POST", storePath, paid, "rejected", http.StatusConflict, "idempotency_conflict", "")
+	header, _ = ask("POST", storePath, paid, "rejected", http.StatusConflict, "idempotency_conflict")
 	if got := header.Get(mutationStatus); got != "" {
 		t.Fatalf("a rejected mutation's replay answered with mutation status %q", got)
 	}
 	ask("POST", storePath, paid, "accepted", http.StatusOK, "", "success")
-	ask("POST", storePath, paid, "accepted", http.StatusConflict, "idempotency_conflict", "")
+	ask("POST", storePath, paid, "accepted", http.StatusConflict, "idempotency_conflict")
 	provider.answers(update, http.StatusRequestTimeout, rejection)
 	header, _ = ask("POST", storePath, paid, "timeout", http.StatusRequestTimeout, "provider_resource_error", "upstream_client")
 	if got := header.Get(mutationStatus); got != "" {
@@ -402,7 +397,7 @@ func TestAVectorStoreProviderAnswerDecidesWhatIsKeptWhatIsForgottenAndWhatTheCal
 		t.Fatalf("an uncertain provider failure answered with mutation status %q", got)
 	}
 	provider.recovers(update)
-	ask("POST", storePath, paid, "uncertain", http.StatusConflict, "idempotency_conflict", "")
+	ask("POST", storePath, paid, "uncertain", http.StatusConflict, "idempotency_conflict")
 	for submission, want := range map[string]string{"accepted": "accepted", "rejected": "not_accepted", "timeout": "submission_unknown", "uncertain": "submission_unknown"} {
 		if got := change(store.ID, submission); got != want {
 			t.Fatalf("paid change %q is kept as %q, want %q", submission, got, want)
@@ -430,7 +425,7 @@ func TestAVectorStoreProviderAnswerDecidesWhatIsKeptWhatIsForgottenAndWhatTheCal
 	provider.answers("GET "+providerStorePath("3"), http.StatusNotFound, rejection)
 	ask("GET", stores+"/"+gone.ID, "", "", http.StatusNotFound, "not_found", "upstream_client")
 	provider.recovers("GET " + providerStorePath("3"))
-	ask("GET", stores+"/"+gone.ID, "", "", http.StatusNotFound, "not_found", "")
+	ask("GET", stores+"/"+gone.ID, "", "", http.StatusNotFound, "not_found")
 	if kept(gone.ID) != "deleted" || len(upstream.sent("GET "+providerStorePath("3"))) != 1 {
 		t.Fatalf("a store the provider no longer has is kept as %q after %d provider reads", kept(gone.ID), len(upstream.sent("GET "+providerStorePath("3"))))
 	}
@@ -446,7 +441,7 @@ type storePage struct {
 	attempts    string
 }
 
-func TestAVectorStoreListPagesNewestFirstRefillsPastLostStoresAndRefusesWhatItCannotPage(t *testing.T) {
+func TestVectorStorePaginationSkipsLostStores(t *testing.T) {
 	t.Parallel()
 	pool, _ := harness.Database(t)
 	fixture := newUsageFixture(t, pool)
@@ -568,7 +563,7 @@ func TestAVectorStoreListPagesNewestFirstRefillsPastLostStoresAndRefusesWhatItCa
 	}
 }
 
-func TestStoreSearchAndCompactionTranslateFileIdentifiersBothWaysAccountTheirWorkAndRefuseWhatTheyCannotBind(t *testing.T) {
+func TestVectorStoreSearchAndCompactionFileBindingAndUsage(t *testing.T) {
 	t.Parallel()
 	pool, _ := harness.Database(t)
 	fixture := newUsageFixture(t, pool)
@@ -603,8 +598,7 @@ func TestStoreSearchAndCompactionTranslateFileIdentifiersBothWaysAccountTheirWor
 		}
 		return object.ID
 	}
-	const form = "--b\r\nContent-Disposition: form-data; name=\"purpose\"\r\n\r\nassistants\r\n--b\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.txt\"\r\nContent-Type: text/plain\r\n\r\nhello\r\n--b--\r\n"
-	file := created("/v1/files", "multipart/form-data; boundary=b", form, "file")
+	file := created("/v1/files", "multipart/form-data; boundary=b", assistantsUpload, "file")
 	store := created("/v1/vector_stores", "application/json", `{"name":"notes"}`, "store")
 	created("/v1/vector_stores/"+store+"/files", "application/json", `{"file_id":"`+file+`"}`, "attachment")
 
@@ -702,8 +696,8 @@ func TestStoreSearchAndCompactionTranslateFileIdentifiersBothWaysAccountTheirWor
 
 	t.Run("a fresh search uses the live mapping after provider ID reuse", func(t *testing.T) {
 		provider.answers("DELETE /files/"+providerFile, 200, `{"id":"`+providerFile+`","deleted":true}`)
-		g.call(t, "owner", "DELETE", "/v1/files/"+file, "", "", 200)
-		replacement := created("/v1/files", "multipart/form-data; boundary=b", form, "replacement-file")
+		g.call(t, "owner", "DELETE", "/v1/files/"+file, 200)
+		replacement := created("/v1/files", "multipart/form-data; boundary=b", assistantsUpload, "replacement-file")
 		if replacement == file {
 			t.Fatalf("replacement reused deleted gateway file ID %q", file)
 		}

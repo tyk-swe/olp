@@ -75,7 +75,7 @@ func TestRoutePromotionComparesNormalizedDraft(t *testing.T) {
 	client := managementHTTPAs(t, pool, owner, func(mux *http.ServeMux, server *access.Server, security managementSecurity) {
 		(&routes.Server{Access: server}).Register(mux)
 		policy := &egress.Policy{}
-		drafts := providers.New(providers.Deps{Access: server, Egress: policy, Secrets: security.store, Getenv: func(string) string { return "" }})
+		drafts := providers.New(providers.Deps{Access: server, Egress: policy, Secrets: security.store, Getenv: func(string) string { return "" }}).Drafts()
 		admin.NewAPI(admin.Deps{Access: server, Egress: policy, Secrets: security.store, Drafts: drafts}).Register(mux)
 	})
 	primary := uuid.NewString()

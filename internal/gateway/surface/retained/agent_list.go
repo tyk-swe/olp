@@ -13,7 +13,6 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/pinned"
-	"github.com/tyk-swe/olp/internal/gateway/quota"
 	"github.com/tyk-swe/olp/internal/gateway/refs"
 	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/resources"
@@ -169,7 +168,7 @@ func (l agentListing) reserve(ctx context.Context, ready []agentListed, overall 
 		if admitted[entry.route.Slug] {
 			continue
 		}
-		lease, err := s.admission.ReserveRouteLimits(ctx, &authority, entry.route.Slug, quota.ResourceEstimate, overall, quota.CostReservation{}, &costChecked)
+		lease, err := s.admission.ReserveRouteRead(ctx, &authority, entry.route.Slug, overall, &costChecked)
 		if err != nil {
 			return err
 		}

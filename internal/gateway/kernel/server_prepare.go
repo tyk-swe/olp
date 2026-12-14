@@ -106,27 +106,19 @@ func (s *Planner) prepare(ctx context.Context, x *Run, authorize func(*routing.R
 		return e
 	}
 	if route.ToolExecution != "gateway" && len(x.model.generation.approval) > 0 {
-		return fault.PermissionError("tool_approval_invalid", "The workflow approval is invalid or expired.")
+		return workflow.InvalidApproval()
 	}
 	if route.ToolExecution == "gateway" && x.Plan.Strict() {
 		return fault.InvalidRequest("tool_execution_strict_route", "Gateway tool execution requires a transformed route.", nil)
 	}
-	if route.ToolExecution == "gateway" && !x.model.generation.toolsetsSelected {
+	if route.ToolExecution == "gateway" && x.model.generation.controls == nil {
 		x.Plan.Budget.mirrors = false
-		bounds, callerBounds, bounded, boundErr := workflow.Bounds(route.RunLimits, x.Caller.authority.Policy.RunLimits, x.model.generation.parsed)
-		if boundErr != nil {
-			return boundErr
-		}
-		x.model.generation.runLimits = bounds
-		x.model.generation.callerRunLimits = callerBounds
-		x.model.generation.parsed = bounded
-		selected, parsed, e := workflow.SelectToolsets(route.Toolsets, x.model.generation.parsed)
+		controls, parsed, e := workflow.ParseControls(&route, x.Caller.authority.Policy.RunLimits, x.model.generation.parsed)
+		x.model.generation.parsed = parsed
 		if e != nil {
 			return e
 		}
-		x.model.generation.toolsets = selected
-		x.model.generation.parsed = parsed
-		x.model.generation.toolsetsSelected = true
+		x.model.generation.controls = controls
 	}
 	if route.ToolExecution == "gateway" && !s.flow.Ready() {
 		return fault.ServerError(http.StatusServiceUnavailable, "tool_execution_unavailable", "Gateway tool execution requires durable accounting and tool services.")
@@ -262,13 +254,6 @@ func (s *Admission) observeAdmittedGeneration(x *Run, authority keyauthority.Aut
 	if s.observeOverlap != nil && authority.SecretOverlap != nil {
 		s.observeOverlap(authority.ID, *authority.SecretOverlap, x.Identity.startedAt)
 	}
-}
-
-func (s *Inference) WorkflowResolver() workflow.ToolRunner {
-	if s == nil || !s.flow.Ready() {
-		return nil
-	}
-	return s.flow.Tools
 }
 
 func (s *Inference) InlineMediaLimits() protocols.InlineMediaLimits {

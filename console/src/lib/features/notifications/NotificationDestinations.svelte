@@ -8,17 +8,16 @@
   import ConfirmAction from '#lib/components/ConfirmAction.svelte';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import { errorMessage } from '#lib/management/http.js';
-  import { notificationKeys } from './api';
   import { useAction, useMutation } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
   import QueryView from '#lib/components/QueryView.svelte';
   import NotificationDestinationDialog from './NotificationDestinationDialog.svelte';
   import {
-    createNotificationDestination,
-    deleteNotificationDestination,
-    listNotificationDestinations,
-    updateNotificationDestination,
-    type NotificationDestination
+    notificationQueries,
+    createDestination,
+    deleteDestination,
+    updateDestination,
+    type Destination
   } from './api';
   import { canChangeNotification, destinationLabels, isChat, secretRequired } from './presentation';
   import {
@@ -36,34 +35,30 @@
     installationWide,
     canDelete
   }: { canManage: boolean; installationWide: boolean; canDelete: boolean } = $props();
-  const canChange = (destination: NotificationDestination) =>
+  const canChange = (destination: Destination) =>
     canChangeNotification(destination.project_id, { project: canManage, installation: installationWide });
   let creating = $state(false);
   const create = useMutation();
   const edit = useAction<DestinationField>();
   const toggle = useAction();
   const problem = $derived(create.error || edit.error || toggle.error);
-  const destinations = createQuery(() => ({
-    queryKey: notificationKeys.destinations(),
-    queryFn: ({ signal }) => listNotificationDestinations(signal)
-  }));
+  const destinations = createQuery(notificationQueries.destinations);
   function submitDestination(draft: DestinationDraft) {
     if (!canManage) return Promise.resolve(false);
     return create.submit(
       createDestinationInput(draft),
-      (input, requestId) => createNotificationDestination(input, requestId),
+      createDestination,
       async () => {
         creating = false;
         notify('Destination created');
-        await queryClient.invalidateQueries({ queryKey: notificationKeys.root }, { throwOnError: true });
+        await queryClient.invalidateQueries({ queryKey: notificationQueries.root }, { throwOnError: true });
       },
       { acceptPrefix: 'Destination created, but refreshing failed.', fallback: 'The destination could not be created.' }
     );
   }
 
-  let editDestId = $state('');
   let editDraft = $state<DestinationDraft>(newDestinationDraft('webhook'));
-  let editDestination = $state.raw<NotificationDestination | null>(null);
+  let editDestination = $state.raw<Destination | null>(null);
   let editDestSecret = $state('');
   let editDestClear = $state(false);
   let table = $state<HTMLTableElement>();
@@ -72,30 +67,28 @@
     return edit.fieldErrors[field] ? { 'aria-invalid': 'true' as const, 'aria-describedby': `${id}-${field}` } : {};
   }
 
-  function startDestEdit(destination: NotificationDestination) {
+  function startDestEdit(destination: Destination) {
     if (edit.busy || !canChange(destination)) return;
     editDestination = destination;
-    editDestId = destination.id;
     editDraft = editDestinationDraft(destination);
     editDestSecret = '';
     editDestClear = false;
     edit.reset();
   }
 
-  async function saveDestination(destination: NotificationDestination) {
+  async function saveDestination(destination: Destination) {
     if (!canChange(destination) || edit.busy || !editDraft.name.trim() || !editDraft.url.trim()) return;
     const current = editDestination;
     if (!current || current.id !== destination.id) return;
     const checked = validateDestinationChange(editDraft, editDestSecret, editDestClear);
     if (!edit.check(checked)) return focusTable();
     const saved = await edit.run(
-      () => updateNotificationDestination(current, checked.value),
+      () => updateDestination(current, checked.value),
       async () => {
-        editDestId = '';
         editDestination = null;
         editDestSecret = '';
         notify('Destination updated.');
-        await queryClient.invalidateQueries({ queryKey: notificationKeys.root }, { throwOnError: true });
+        await queryClient.invalidateQueries({ queryKey: notificationQueries.root }, { throwOnError: true });
       },
       {
         acceptPrefix: 'Destination updated, but refreshing failed.',
@@ -110,11 +103,11 @@
     if (table) await focusFormError(table);
   }
 
-  async function toggleDestination(destination: NotificationDestination) {
+  async function toggleDestination(destination: Destination) {
     if (!canChange(destination)) return;
     await toggle.run(
-      () => updateNotificationDestination(destination, { enabled: !destination.enabled }),
-      () => queryClient.invalidateQueries({ queryKey: notificationKeys.root }),
+      () => updateDestination(destination, { enabled: !destination.enabled }),
+      () => queryClient.invalidateQueries({ queryKey: notificationQueries.root }),
       { failure: (cause) => errorMessage(cause, 'The destination could not be updated.') }
     );
   }
@@ -178,7 +171,7 @@
       </thead>
       <tbody>
         {#each destinations.data ?? [] as destination (destination.id)}
-          {#if editDestId === destination.id}
+          {#if editDestination?.id === destination.id}
             <tr>
               <td>
                 <input
@@ -259,7 +252,6 @@
                     small
                     disabled={edit.busy}
                     onclick={() => {
-                      editDestId = '';
                       editDestination = null;
                       editDestSecret = '';
                     }}
@@ -300,9 +292,9 @@
                           label="Delete destination"
                           description={`Delete ${destination.name}. Referenced resources cannot be deleted.`}
                           identity={`${destination.id}:${destination.etag}`}
-                          run={(requestId) => deleteNotificationDestination(destination, requestId)}
+                          run={(requestId) => deleteDestination(destination, requestId)}
                           done={async () => {
-                            await queryClient.invalidateQueries({ queryKey: notificationKeys.root });
+                            await queryClient.invalidateQueries({ queryKey: notificationQueries.root });
                           }}
                         />{/if}
                     </div>{/if}

@@ -16,7 +16,7 @@ import (
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
-func TestARetainedRequestKeepsOnlyModelAndBillingFactsAndRefusesControlsThatSpendOutsideItsContract(t *testing.T) {
+func TestRetainedMetadataAndBillingConstraints(t *testing.T) {
 	const judge, sampler, owner = "judge-model", "candidate-model", "key-1"
 	capable := func(models ...string) []routing.Capability {
 		var out []routing.Capability

@@ -27,6 +27,7 @@ import (
 	"github.com/tyk-swe/olp/internal/promotion/mcp"
 	"github.com/tyk-swe/olp/internal/promotion/project"
 	"github.com/tyk-swe/olp/internal/promotion/provider"
+	"github.com/tyk-swe/olp/internal/providers"
 	"github.com/tyk-swe/olp/internal/usage/pricebook"
 )
 
@@ -40,7 +41,7 @@ type Deps struct {
 	MCPExecutables *stdio.Directory
 	Identity       *http.Client
 	Normalizer     pricebook.Normalizer
-	Drafts         provider.Drafts
+	Drafts         *providers.Drafts
 	Secrets        secrets.SecretStore
 }
 

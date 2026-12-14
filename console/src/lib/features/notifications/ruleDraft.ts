@@ -1,6 +1,6 @@
 import { required, validated, wholeNumber, type FieldErrors, type Validation } from '#lib/editing/validation.js';
 import type { components } from '#lib/management/schema.js';
-import type { CreateNotificationRuleInput, NotificationEvent } from './api';
+import type { CreateRuleInput, RuleEvent, UpdateRuleInput } from './api';
 
 type FieldKey =
   | 'threshold'
@@ -26,7 +26,7 @@ export const ruleServerFields: Readonly<Record<string, RuleField>> = {
 };
 type ConfigurationField = { key: FieldKey; label: string; inputmode: 'numeric' | 'decimal' };
 type EventDefinition = {
-  event: NotificationEvent;
+  event: RuleEvent;
   label: string;
   scope: 'project' | 'installation';
   fields: readonly ConfigurationField[];
@@ -45,14 +45,12 @@ function thresholdFields(threshold: string, recovery: string): readonly Configur
   ];
 }
 type EventRow = readonly [label: string, scope: EventDefinition['scope'], fields?: readonly ConfigurationField[]];
-function eventDefinitions(
-  rows: Readonly<Record<NotificationEvent, EventRow>>
-): Record<NotificationEvent, EventDefinition> {
+function eventDefinitions(rows: Readonly<Record<RuleEvent, EventRow>>): Record<RuleEvent, EventDefinition> {
   return Object.fromEntries(
     Object.entries(rows).map(([event, [label, scope, fields = []]]) => [event, { event, label, scope, fields }])
-  ) as Record<NotificationEvent, EventDefinition>;
+  ) as Record<RuleEvent, EventDefinition>;
 }
-export const notificationEvents = eventDefinitions({
+export const ruleEvents = eventDefinitions({
   'budget.threshold': ['Budget threshold', 'project'],
   'budget.exhausted': ['Budget exhausted', 'project', [cooldown]],
   'provider.grant.lapsed': ['Grant lapsed', 'installation'],
@@ -96,16 +94,16 @@ export const notificationEvents = eventDefinitions({
 
 type Values = Partial<Record<FieldKey, string>>;
 export type RuleConfigurationDraft = {
-  [Event in NotificationEvent]: { event: Event; values: Values } & (Event extends 'route.latency'
+  [Event in RuleEvent]: { event: Event; values: Values } & (Event extends 'route.latency'
     ? { metric: 'ttft' | 'latency' }
     : Event extends 'report.spend'
       ? { period: 'daily' | 'weekly' | 'monthly' }
       : object);
-}[NotificationEvent];
+}[RuleEvent];
 
 type RuleIdentity = { name: string; destinationId: string; projectId: string };
 export type RuleDraft = {
-  [Event in NotificationEvent]: Extract<RuleConfigurationDraft, { event: Event }> &
+  [Event in RuleEvent]: Extract<RuleConfigurationDraft, { event: Event }> &
     RuleIdentity &
     (Event extends 'budget.threshold'
       ? {
@@ -117,10 +115,10 @@ export type RuleDraft = {
       : Event extends 'key.expiring'
         ? { subjectKind: 'api_key'; subjectId: string }
         : object);
-}[NotificationEvent];
+}[RuleEvent];
 
 export function newRuleDraft(
-  event: NotificationEvent,
+  event: RuleEvent,
   identity: RuleIdentity = { name: '', destinationId: '', projectId: '' }
 ): RuleDraft {
   const configuration = newRuleConfiguration(event);
@@ -156,7 +154,7 @@ function subjectErrors(draft: RuleDraft): FieldErrors<RuleField> {
   };
 }
 
-function ruleInput(draft: RuleDraft): CreateNotificationRuleInput {
+function ruleInput(draft: RuleDraft): CreateRuleInput {
   const base = { name: draft.name.trim(), event: draft.event, destination_id: draft.destinationId };
   if (draft.event === 'budget.threshold')
     return {
@@ -180,12 +178,12 @@ function ruleInput(draft: RuleDraft): CreateNotificationRuleInput {
   return {
     ...base,
     ...configuration,
-    ...(notificationEvents[draft.event].scope === 'project' ? { project_id: draft.projectId || null } : {})
+    ...(ruleEvents[draft.event].scope === 'project' ? { project_id: draft.projectId || null } : {})
   };
 }
 
-export function createRuleInput(draft: RuleDraft): Validation<CreateNotificationRuleInput, RuleField> {
-  const checked = validated<CreateNotificationRuleInput, RuleField>(
+export function createRuleInput(draft: RuleDraft): Validation<CreateRuleInput, RuleField> {
+  const checked = validated<CreateRuleInput, RuleField>(
     { ...identityErrors(draft), ...subjectErrors(draft), ...configurationErrors(draft) },
     () => ruleInput(draft)
   );
@@ -196,11 +194,11 @@ export function createRuleInput(draft: RuleDraft): Validation<CreateNotification
 type ParsedConfiguration = Record<string, string | number>;
 
 export function newRuleConfiguration(
-  event: NotificationEvent,
+  event: RuleEvent,
   configuration: Readonly<Record<string, unknown>> = {}
 ): RuleConfigurationDraft {
   const values = Object.fromEntries(
-    notificationEvents[event].fields.flatMap(({ key }) => {
+    ruleEvents[event].fields.flatMap(({ key }) => {
       const value = configuration[key];
       return typeof value === 'string' || typeof value === 'number' ? [[key, String(value)]] : [];
     })
@@ -218,7 +216,7 @@ export function newRuleConfiguration(
 
 function configurationErrors(draft: RuleConfigurationDraft): FieldErrors<FieldKey> {
   return Object.fromEntries(
-    notificationEvents[draft.event].fields.flatMap((field) => {
+    ruleEvents[draft.event].fields.flatMap((field) => {
       const value = (draft.values[field.key] ?? '').trim();
       const error =
         value && field.inputmode === 'numeric'
@@ -232,7 +230,7 @@ function configurationErrors(draft: RuleConfigurationDraft): FieldErrors<FieldKe
 function configurationValues(draft: RuleConfigurationDraft): ParsedConfiguration {
   return {
     ...Object.fromEntries(
-      notificationEvents[draft.event].fields.flatMap((field) => {
+      ruleEvents[draft.event].fields.flatMap((field) => {
         const value = (draft.values[field.key] ?? '').trim();
         return value ? [[field.key, field.inputmode === 'decimal' ? value : Number(value)]] : [];
       })
@@ -242,6 +240,14 @@ function configurationValues(draft: RuleConfigurationDraft): ParsedConfiguration
   };
 }
 
-export function parseRuleConfiguration(draft: RuleConfigurationDraft) {
-  return validated(configurationErrors(draft), () => configurationValues(draft));
+export function validateRuleChange(
+  name: string,
+  destinationId: string,
+  draft: RuleConfigurationDraft
+): Validation<UpdateRuleInput, RuleField> {
+  return validated(configurationErrors(draft), () => ({
+    name: name.trim(),
+    destination_id: destinationId,
+    configuration: configurationValues(draft)
+  }));
 }

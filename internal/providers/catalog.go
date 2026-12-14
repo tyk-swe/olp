@@ -234,10 +234,10 @@ func (s *modelService) acceptCatalogFacts(ctx context.Context, tx pgx.Tx, curren
 		}
 		next.Options.Models[name] = merged
 	}
-	prepared, err := connection.Prepare(ctx, s.drafts.connectionPolicy(tx), next)
+	prepared, err := s.drafts.Prepare(ctx, tx, next)
 	if err != nil {
 		return err
 	}
-	_, err = s.drafts.storeDraftConfiguration(ctx, tx, current.ID, current.Name, prepared)
+	_, err = s.drafts.Configure(ctx, tx, current.ID, current.Name, prepared)
 	return err
 }

@@ -1,8 +1,8 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
   import RuleSilenceEditor from './RuleSilenceEditor.svelte';
-  import { notificationEvents } from './ruleDraft';
-  import type { NotificationDestination, NotificationRule } from './api';
+  import { ruleEvents } from './ruleDraft';
+  import type { Destination, Rule } from './api';
   import type { RuleConfigurationDraft, RuleField } from './ruleDraft';
   import type { FieldErrors } from '#lib/editing/validation.js';
   import { budgetThresholdLabel, subjectLabel, windowLabel } from './presentation';
@@ -20,17 +20,17 @@
     onCancel,
     onSilenceSaved
   }: {
-    rule: NotificationRule;
+    rule: Rule;
     name: string;
     destinationId: string;
     configuration: RuleConfigurationDraft;
-    destinations: NotificationDestination[];
+    destinations: Destination[];
     busy: boolean;
     errors: FieldErrors<RuleField>;
-    editingRule: NotificationRule | null;
+    editingRule: Rule | null;
     onSave: () => void;
     onCancel: () => void;
-    onSilenceSaved: (value: NotificationRule) => Promise<void>;
+    onSilenceSaved: (value: Rule) => Promise<void>;
   } = $props();
 
   const id = $props.id();
@@ -52,12 +52,12 @@
     )}<small>
       {rule.project_name ?? 'Installation-wide'}
     </small>
-  </td><td>{notificationEvents[rule.event].label}</td><td>
+  </td><td>{ruleEvents[rule.event].label}</td><td>
     {subjectLabel(rule)}
   </td><td>{windowLabel(rule.window_kind)}</td><td>
     <div class="form-grid">
       {budgetThresholdLabel(rule) ?? ''}
-      {#each notificationEvents[rule.event].fields as field (field.key)}
+      {#each ruleEvents[rule.event].fields as field (field.key)}
         <label class="form-field">
           <small>{field.label}</small>
           <input
@@ -88,7 +88,7 @@
           </option>
         </select>{/if}
     </div>
-    {#each notificationEvents[rule.event].fields as field (field.key)}
+    {#each ruleEvents[rule.event].fields as field (field.key)}
       {@render problemAt(field.key)}
     {/each}
   </td><td>

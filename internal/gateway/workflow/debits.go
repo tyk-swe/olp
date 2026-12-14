@@ -64,23 +64,17 @@ type DebitRequest struct {
 	Boundaries      keyauthority.CostBoundaries
 	Supply          []quota.CappedOwner
 	Bound, Charge   rates.Cost
-	Workflow        *State
+	Workflow        *Run
 }
 
-type Reservation struct {
-	Debit    *Debit
-	Prepared bool
-	Err      *fault.Error
-}
-
-func (e *Engine) ReserveDebit(ctx context.Context, req DebitRequest) Reservation {
+func (e *Engine) ReserveDebit(ctx context.Context, req DebitRequest) (*Debit, *fault.Error) {
 	releaseID := validSessionID(req.ReleaseID)
 	routeRevisionID := validSessionID(req.RouteRevisionID)
 	if releaseID == "" {
-		return Reservation{Err: fault.ServerError(http.StatusInternalServerError, "debit_ledger_unavailable", "The session cannot be reserved without a pinned release.")}
+		return nil, fault.ServerError(http.StatusInternalServerError, "debit_ledger_unavailable", "The session cannot be reserved without a pinned release.")
 	}
 	if !req.Boundaries.Resolved {
-		return Reservation{Err: quota.LimitsUnavailable()}
+		return nil, quota.LimitsUnavailable()
 	}
 	attempt, authority := req.Attempt, req.Authority
 	currency := ""
@@ -90,17 +84,17 @@ func (e *Engine) ReserveDebit(ctx context.Context, req DebitRequest) Reservation
 	if currency == "" {
 		resolved, err := e.Ledger.Currency(ctx)
 		if err != nil || resolved == "" {
-			return Reservation{Err: quota.LimitsUnavailable()}
+			return nil, quota.LimitsUnavailable()
 		}
 		currency = resolved
 	}
 	dispatchID, err := newDebitID()
 	if err != nil {
-		return Reservation{Err: quota.LimitsUnavailable()}
+		return nil, quota.LimitsUnavailable()
 	}
 	claimID, err := newDebitID()
 	if err != nil {
-		return Reservation{Err: quota.LimitsUnavailable()}
+		return nil, quota.LimitsUnavailable()
 	}
 	projectID := ""
 	if authority.ProjectID != nil {
@@ -120,9 +114,9 @@ func (e *Engine) ReserveDebit(ctx context.Context, req DebitRequest) Reservation
 	if req.Workflow != nil {
 		stepID, err := newDebitID()
 		if err != nil {
-			return Reservation{Err: quota.LimitsUnavailable()}
+			return nil, quota.LimitsUnavailable()
 		}
-		debit.runID, debit.stepID = req.Workflow.RunID, stepID
+		debit.runID, debit.stepID = req.Workflow.id, stepID
 		intent.Kind, intent.RunID, intent.StepID = debits.KindModel, debit.runID, debit.stepID
 	}
 	owners, admissions := req.Boundaries.Owners(), req.Boundaries.Admissions()
@@ -136,12 +130,15 @@ func (e *Engine) ReserveDebit(ctx context.Context, req DebitRequest) Reservation
 	}
 	var state debits.State
 	if req.Workflow != nil {
-		state, err = e.Runs.Prepare(ctx, authority, intent, req.Workflow.Ordinal, owners)
+		state, err = e.Runs.Prepare(ctx, authority, intent, req.Workflow.ordinal, owners)
 	} else {
 		state, err = e.Ledger.Prepare(ctx, intent, owners)
 	}
 	if err != nil || state != debits.Prepared {
-		return Reservation{Err: quota.LimitsUnavailable()}
+		return nil, quota.LimitsUnavailable()
+	}
+	if req.Workflow != nil {
+		req.Workflow.ordinal++
 	}
 	if err := e.Ledger.Admit(ctx, dispatchID, claimID, admissions); err != nil {
 		e.ReleaseUndispatched(ctx, debit)
@@ -149,11 +146,11 @@ func (e *Engine) ReserveDebit(ctx context.Context, req DebitRequest) Reservation
 			if e.Admission != nil {
 				e.Admission.RecordRejection(exceeded.Dimension)
 			}
-			return Reservation{Prepared: true, Err: quota.RateLimitedBasis(exceeded.Dimension, exceeded.RetryAfter, exceeded.Estimate, exceeded.Basis)}
+			return nil, quota.RateLimitedBasis(exceeded.Dimension, exceeded.RetryAfter, exceeded.Estimate, exceeded.Basis)
 		}
-		return Reservation{Prepared: true, Err: quota.LimitsUnavailable()}
+		return nil, quota.LimitsUnavailable()
 	}
-	return Reservation{Prepared: true, Debit: debit}
+	return debit, nil
 }
 
 func (e *Engine) MarkDispatched(ctx context.Context, debit *Debit) *fault.Error {

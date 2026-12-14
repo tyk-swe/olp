@@ -38,15 +38,16 @@ type pruningResponse struct {
 	} `json:"answers"`
 }
 
-func (e *Engine) pruneWorkflow(ctx context.Context, host Host, x *Request, request *wire.Request) (*wire.Request, *fault.Error) {
-	engine := host.Guardrails()
-	if engine == nil || x.State == nil {
+func (run *Run) prune(ctx context.Context) (*wire.Request, *fault.Error) {
+	request := run.Parsed
+	engine := run.host.Inspection().Engine
+	if engine == nil {
 		return request, nil
 	}
-	return e.pruneWorkflowPolicies(ctx, host, x, request, engine.TypeSafePolicies())
+	return run.pruneWithPolicies(ctx, request, engine.TypeSafePolicies())
 }
 
-func (e *Engine) pruneWorkflowPolicies(ctx context.Context, host Host, x *Request, request *wire.Request, policies []guardrails.TypeSafePolicy) (*wire.Request, *fault.Error) {
+func (run *Run) pruneWithPolicies(ctx context.Context, request *wire.Request, policies []guardrails.TypeSafePolicy) (*wire.Request, *fault.Error) {
 	if len(policies) == 0 {
 		return request, nil
 	}
@@ -58,7 +59,7 @@ func (e *Engine) pruneWorkflowPolicies(ctx context.Context, host Host, x *Reques
 	if len(candidates) == 0 {
 		return request, nil
 	}
-	processed, system, problem := pruningInput(ctx, host, x, request)
+	processed, system, problem := run.pruningInput(ctx, request)
 	if problem != nil {
 		return nil, problem
 	}
@@ -77,7 +78,7 @@ func (e *Engine) pruneWorkflowPolicies(ctx context.Context, host Host, x *Reques
 	if err != nil {
 		return nil, fault.Guardrail(err)
 	}
-	recoveryCalls := x.Recovery.Calls
+	recoveryCalls := run.recoveryCalls
 	indexes := slices.Collect(func(yield func(int) bool) {
 		for index, candidate := range candidates {
 			if !candidate.ContainsCallID(recoveryCalls) && !yield(index) {
@@ -104,7 +105,7 @@ func (e *Engine) pruneWorkflowPolicies(ctx context.Context, host Host, x *Reques
 	defer cancel()
 	var selected []int
 	for start := 0; start < len(eligible); start += 256 {
-		batch, problem := e.typeSafeRelevance(pruneCtx, host, x, policies[0], processed, system, eligible[start:min(start+256, len(eligible))])
+		batch, problem := run.typeSafeRelevance(pruneCtx, policies[0], processed, system, eligible[start:min(start+256, len(eligible))])
 		if problem != nil {
 			return nil, problem
 		}
@@ -116,24 +117,25 @@ func (e *Engine) pruneWorkflowPolicies(ctx context.Context, host Host, x *Reques
 	if err != nil {
 		return nil, fault.Guardrail(err)
 	}
-	return e.pruneWorkflowPolicies(ctx, host, x, pruned, policies[1:])
+	return run.pruneWithPolicies(ctx, pruned, policies[1:])
 }
 
-func pruningInput(ctx context.Context, host Host, x *Request, request *wire.Request) (*wire.Request, []string, *fault.Error) {
+func (run *Run) pruningInput(ctx context.Context, request *wire.Request) (*wire.Request, []string, *fault.Error) {
 	document := request.OIF().Document()
-	engine := host.Guardrails()
+	inspection := run.host.Inspection()
+	engine := inspection.Engine
 	if interaction.CheckGuardrailCoverage(request.Family, document) != nil && !engine.OnlyTypeSafe() {
 		result, err := engine.Unavailable()
-		host.RecordGuardrails(result.Decisions)
+		inspection.Record(result.Decisions)
 		return nil, nil, fault.Guardrail(err)
 	}
 	surface, err := guardrails.NativeSurface(document, false)
 	if err != nil {
 		result, failure := engine.Unavailable()
-		host.RecordGuardrails(result.Decisions)
+		inspection.Record(result.Decisions)
 		return nil, nil, fault.Guardrail(failure)
 	}
-	recoveryCalls := x.Recovery.Calls
+	recoveryCalls := run.recoveryCalls
 	segments := slices.Clone(surface.Segments)
 	for index, segment := range segments {
 		if segment.Kind == guardrails.ToolResult && slices.Contains(recoveryCalls, segment.ToolCallID) {
@@ -144,16 +146,16 @@ func pruningInput(ctx context.Context, host Host, x *Request, request *wire.Requ
 	if err != nil {
 		return nil, nil, fault.Guardrail(err)
 	}
-	document, segments, err = host.InspectInput(ctx, document, false)
+	input, err := inspection.InspectInput(ctx, document, false, recoveryCalls)
 	if err != nil {
 		return nil, nil, fault.Guardrail(err)
 	}
-	processed, err := wire.NewRequest(request.Family, request.Route, request.Stream, document)
+	processed, err := wire.NewRequest(request.Family, request.Route, request.Stream, input.Document)
 	if err != nil {
 		return nil, nil, fault.Guardrail(err)
 	}
 	system := slices.Collect(func(yield func(string) bool) {
-		for _, segment := range segments {
+		for _, segment := range input.Segments {
 			if segment.Role == "system" && !yield(segment.Text) {
 				return
 			}
@@ -162,12 +164,12 @@ func pruningInput(ctx context.Context, host Host, x *Request, request *wire.Requ
 	return processed, system, nil
 }
 
-func (e *Engine) typeSafeRelevance(ctx context.Context, host Host, x *Request, policy guardrails.TypeSafePolicy, request *wire.Request, system []string, candidates []relevanceExchange) ([]int, *fault.Error) {
-	route, ok := x.Release.Snapshot().FindRoute(policy.Config.Route)
+func (run *Run) typeSafeRelevance(ctx context.Context, policy guardrails.TypeSafePolicy, request *wire.Request, system []string, candidates []relevanceExchange) ([]int, *fault.Error) {
+	route, ok := run.request.Release.Snapshot().FindRoute(policy.Config.Route)
 	if !ok || !slices.Contains(route.Operations, "decision") {
 		return pruningSurfaceError(policy, guardrails.ErrSurface)
 	}
-	current, problem := host.CheckAuthority(ctx, &route, "")
+	current, problem := run.host.CheckAuthority(ctx, &route, "")
 	if problem != nil {
 		return nil, problem
 	}
@@ -175,13 +177,13 @@ func (e *Engine) typeSafeRelevance(ctx context.Context, host Host, x *Request, p
 	if err != nil {
 		return nil, fault.Guardrail(err)
 	}
-	if len(body) > int(e.MaxBodyBytes) && len(candidates) > 1 {
+	if len(body) > int(run.engine.MaxBodyBytes) && len(candidates) > 1 {
 		middle := len(candidates) / 2
-		first, problem := e.typeSafeRelevance(ctx, host, x, policy, request, system, candidates[:middle])
+		first, problem := run.typeSafeRelevance(ctx, policy, request, system, candidates[:middle])
 		if problem != nil {
 			return nil, problem
 		}
-		second, problem := e.typeSafeRelevance(ctx, host, x, policy, request, system, candidates[middle:])
+		second, problem := run.typeSafeRelevance(ctx, policy, request, system, candidates[middle:])
 		if problem != nil {
 			return nil, problem
 		}
@@ -190,7 +192,7 @@ func (e *Engine) typeSafeRelevance(ctx context.Context, host Host, x *Request, p
 		}
 		return first, nil
 	}
-	raw, problem := host.RunDecision(ctx, &route, *current, policy, body)
+	raw, problem := run.host.RunDecision(ctx, &route, *current, policy, body)
 	if problem != nil || raw == nil {
 		return nil, problem
 	}

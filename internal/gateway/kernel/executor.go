@@ -74,13 +74,7 @@ func (x *Run) Delivered(at time.Time) {
 }
 
 // outcome is the terminal result of the attempt loop.
-type Outcome struct {
-	Completion *wire.Completion
-	approval   *workflow.Pause
-	Err        *fault.Error
-	Committed  bool
-	Cancelled  bool
-}
+type Outcome = workflow.Outcome
 
 // dispatchableAttempts returns the most attempts this request can hand to a
 // provider, capped by its requested budget. Each target may be tried through
@@ -359,9 +353,7 @@ func (s *Inference) executeModelStep(ctx context.Context, x *Run, source *wire.R
 		return &Outcome{Err: e}
 	}
 	x.Input.estimate = requestEstimate(x)
-	authority := quota.FilterAuthorityLimits(x.AdmissionAuthority(current), quota.LimitFilter{Tokens: true})
-	reservation := quota.KeyReservationEstimate(x.Input.estimate, s.plan.dispatchableAttempts(x))
-	lease, e := s.Admission.ReserveKeyCosted(stepCtx, &authority, x.Identity.clientSurface(), reservation, time.Duration(x.Plan.named().OverallTimeout)*time.Millisecond, quota.CostReservation{}, x.limitRoute())
+	lease, e := s.reserveWorkflowTokens(stepCtx, x, current)
 	if e != nil {
 		return &Outcome{Err: e}
 	}

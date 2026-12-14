@@ -50,8 +50,8 @@ commit together. A failed install leaves the last successful generation in
 service and the gateway retries the desired generation.
 
 `providers.Server` owns provider draft, slot, credential, certification,
-activation and provider grant enrollment changes. Promotion writes drafts
-through the `provider.Drafts` interface in `internal/promotion/provider`.
+activation and provider grant enrollment changes. Management and promotion
+use the same `providers.Drafts` service to prepare and write drafts.
 The stored configuration document, kind registry and mounted provider loader
 live in `internal/providers/connection`. Upstream probes live in
 `internal/providers/probe`. Subscription credential import endpoints live in

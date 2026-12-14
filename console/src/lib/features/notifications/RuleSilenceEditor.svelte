@@ -5,14 +5,10 @@
   import { useMutation, type ActionFeedback } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
   import { notify } from '#lib/components/toasts.svelte.js';
-  import { updateNotificationRule, type NotificationRule } from './api';
+  import { updateRule, type Rule } from './api';
   import { silenceServerFields, validateSilence, type SilenceField } from './silenceDraft';
 
-  let {
-    rule,
-    disabled,
-    saved
-  }: { rule: NotificationRule; disabled: boolean; saved: (rule: NotificationRule) => Promise<void> } = $props();
+  let { rule, disabled, saved }: { rule: Rule; disabled: boolean; saved: (rule: Rule) => Promise<void> } = $props();
 
   const action = useMutation<SilenceField>();
   let startsAt = $state('');
@@ -50,10 +46,10 @@
 
   const utcLabel = (date: string) => date.replace('T', ' ').replace(/(?:\.0+)?Z$/, ' UTC');
 
-  function setSilence(window: NotificationRule['silence'], feedback?: ActionFeedback<SilenceField>) {
+  function setSilence(window: Rule['silence'], feedback?: ActionFeedback<SilenceField>) {
     return action.submit(
       { current: rule, patch: { silence: window } },
-      ({ current, patch }, key) => updateNotificationRule(current, patch, key),
+      ({ current, patch }, key) => updateRule(current, patch, key),
       async (value) => {
         now = Date.now();
         startsAt = endsAt = '';

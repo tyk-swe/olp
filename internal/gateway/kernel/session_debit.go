@@ -54,16 +54,13 @@ func (s *Sessions) reserveSessionDebit(ctx context.Context, x *Run, authority ke
 		return fault.ServerError(http.StatusInternalServerError, "debit_ledger_unavailable", "The session cannot be reserved without a pinned release.")
 	}
 	bounds := x.attemptBounds(attempt)
-	reservation := s.flow.ReserveDebit(ctx, workflow.DebitRequest{
+	debit, failure := s.flow.ReserveDebit(ctx, workflow.DebitRequest{
 		ReleaseID: snapshot.Generation().ID, RouteRevisionID: x.Plan.Leg.Route.RevisionID, Authority: authority,
 		Attempt: attempt, Boundaries: x.AdmissionAuthority(authority).CostBoundaries(x.limitRoute()), Supply: supply,
 		Bound: bounds.Cost, Charge: bounds.Charge, Workflow: x.model.workflow,
 	})
-	if reservation.Prepared && x.model.workflow != nil {
-		x.model.workflow.Ordinal++
-	}
-	x.Accounting.sessionDebit = reservation.Debit
-	return reservation.Err
+	x.Accounting.sessionDebit = debit
+	return failure
 }
 
 func (s *Sessions) MarkSessionDispatched(ctx context.Context, x *Run) *fault.Error {

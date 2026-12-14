@@ -73,7 +73,7 @@ func failingProvider(w http.ResponseWriter, _ *http.Request) {
 
 const entryChat = `{"model":"` + routeSlug + `","messages":[{"role":"user","content":"hi"}]}`
 
-func TestAProviderFailureFallsBackOnATransformedRouteAndIsFinalWithNoRetryHintOnAStrictOne(t *testing.T) {
+func TestProviderFallbackByFidelity(t *testing.T) {
 	for name, tc := range map[string]struct {
 		harness *harness
 		want    entryReply
@@ -226,7 +226,7 @@ func TestNativeMessagesProviderRequestIDsStayWithTheirAttempts(t *testing.T) {
 	}
 }
 
-func TestRequestsTheGatewayCannotUnderstandAreRefusedBeforeAnyProviderAndRecorded(t *testing.T) {
+func TestInvalidRequestsRecordedBeforeDispatch(t *testing.T) {
 	image := `{"model":"` + routeSlug + `","messages":[{"role":"user","content":[{"type":"image_url","image_url":{"url":"data:image/png;base64,AAAAAAAA"}}]}]}`
 	approval := `{"model":"` + routeSlug + `","messages":[{"role":"user","content":"hi"}],"olp_approval":{"approved":true}}`
 	for name, tc := range map[string]struct {
@@ -272,7 +272,7 @@ func (lostCaller) SetReadDeadline(time.Time) error  { return nil }
 func (lostCaller) SetWriteDeadline(time.Time) error { return nil }
 func (c lostCaller) FlushError() error              { return c.flush }
 
-func TestAWholeReplyCountsAsDeliveredOnlyWhenTheCallerReceivesIt(t *testing.T) {
+func TestUnaryDeliveryRequiresSuccessfulWrite(t *testing.T) {
 	gone := errors.New("caller is gone")
 	lost := func(caller lostCaller) func(*harness) {
 		return func(h *harness) {
@@ -343,7 +343,7 @@ func providerReply(status int, headers map[string]string, body string) http.Hand
 
 var replyErrorCode = regexp.MustCompile(`"error":\{"code":"([a-z_]+)"`)
 
-func TestEachKindOfProviderFailureIsClassifiedAndFallsBackOnlyWhileTheReplyIsUncommitted(t *testing.T) {
+func TestProviderFailureClassificationAndFallbackBeforeCommit(t *testing.T) {
 	const (
 		delta     = `{"choices":[{"index":0,"delta":{"content":"partial"}}]}`
 		inBand    = `{"error":{"message":"boom","type":"server_error"}}`
@@ -388,10 +388,6 @@ func TestEachKindOfProviderFailureIsClassifiedAndFallsBackOnlyWhileTheReplyIsUnc
 			provider: providerStream(`{"choices":[{"index":0,"delta":{"content":"` + strings.Repeat("a", oversized) + `"}}]}`), streamed: true,
 			status: http.StatusBadGateway, code: "provider_protocol_error", attempts: []attemptSeen{{"protocol", http.StatusOK, false}},
 		},
-		"stream stalling after its first frame": {
-			provider: providerStream(delta, stalled), streamed: true, timeout: 80,
-			status: http.StatusOK, code: "gateway_timeout", attempts: []attemptSeen{{"timeout", http.StatusOK, true}},
-		},
 		"stream ending without a final frame": {
 			provider: providerStream(delta), streamed: true,
 			status: http.StatusOK, code: "provider_protocol_error", attempts: []attemptSeen{{"protocol", http.StatusOK, true}},
@@ -406,11 +402,7 @@ func TestEachKindOfProviderFailureIsClassifiedAndFallsBackOnlyWhileTheReplyIsUnc
 			h := newHarness(t, Config{})
 			if tc.timeout > 0 {
 				h.republish(func(s *routing.Snapshot, _, _ routing.Provider) {
-					route := s.Routes[routeSlug]
-					for i := range route.Targets {
-						route.Targets[i].Timeout = tc.timeout
-					}
-					s.Routes[routeSlug] = route
+					s.Routes[routeSlug].Targets[0].Timeout = tc.timeout
 				})
 			}
 			h.mock.set("a", tc.provider)
@@ -449,19 +441,14 @@ func TestEachKindOfProviderFailureIsClassifiedAndFallsBackOnlyWhileTheReplyIsUnc
 			for i, attempt := range env.Attempts {
 				seen[i] = attemptSeen{attempt.Class, attempt.Status, attempt.Committed}
 			}
-			if len(seen) != len(tc.attempts) {
+			if !slices.Equal(seen, tc.attempts) {
 				t.Fatalf("attempts = %+v, want %+v", seen, tc.attempts)
 			}
-			for i, want := range tc.attempts {
-				if seen[i] != want {
-					t.Fatalf("attempt %d = %+v, want %+v", i, seen[i], want)
-				}
-			}
 			first := env.Attempts[0]
-			if name == "rate limited" && (first.RetryAfter == nil || *first.RetryAfter != 7*time.Second) {
+			if tc.attempts[0].class == "rate_limit" && (first.RetryAfter == nil || *first.RetryAfter != 7*time.Second) {
 				t.Fatalf("retry after = %v, want the provider's 7s", first.RetryAfter)
 			}
-			if name == "silent provider" && first.FirstByte != nil {
+			if tc.timeout > 0 && first.FirstByte != nil {
 				t.Fatal("a provider that never answered has a first byte time")
 			}
 			if succeeded := env.Outcome == "success"; succeeded != (tc.code == "") {
@@ -476,41 +463,92 @@ type streamRecorder struct{ *httptest.ResponseRecorder }
 func (streamRecorder) SetReadDeadline(time.Time) error  { return nil }
 func (streamRecorder) SetWriteDeadline(time.Time) error { return nil }
 
-func TestStreamIdleTimeoutStartsFromTheLatestFrame(t *testing.T) {
-	t.Parallel()
-	h := newHarness(t, Config{})
-	h.republish(func(s *routing.Snapshot, _, _ routing.Provider) {
-		s.Routes[routeSlug].Targets[0].Timeout = 4000
-	})
-	h.gateway.Services.connections = nil
-	h.gateway.Services.client.Transport = messagesTransport(func(r *http.Request) (*http.Response, error) {
+type timedFrame struct {
+	gap  time.Duration
+	text string
+}
+
+func timedStream(frames []timedFrame) messagesTransport {
+	return func(r *http.Request) (*http.Response, error) {
 		body, provider := io.Pipe()
 		go func() {
-			for i, gap := range []time.Duration{0, 800 * time.Millisecond, 3600 * time.Millisecond} {
+			for _, frame := range frames {
 				select {
 				case <-r.Context().Done():
 					_ = provider.CloseWithError(r.Context().Err())
 					return
-				case <-time.After(gap):
-					_, _ = fmt.Fprintf(provider, `data: {"choices":[{"index":0,"delta":{"content":"%d"}}]}`+"\n\n", i+1)
+				case <-time.After(frame.gap):
+					_, _ = fmt.Fprintf(provider, `data: {"choices":[{"index":0,"delta":{"content":%q}}]}`+"\n\n", frame.text)
 				}
 			}
 			_, _ = io.WriteString(provider, `data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}`+"\n\ndata: [DONE]\n\n")
 			_ = provider.Close()
 		}()
 		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"text/event-stream"}}, Body: body, Request: r}, nil
-	})
-	synctest.Test(t, func(t *testing.T) {
-		body := strings.TrimSuffix(entryChat, "}") + `,"stream":true}`
-		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/chat/completions", strings.NewReader(body))
-		req.Header.Set("Authorization", "Bearer "+fullKey)
-		req.Header.Set("Content-Type", "application/json")
-		reply := streamRecorder{httptest.NewRecorder()}
-		h.server.Config.Handler.ServeHTTP(reply, req)
-		if streamedText(t, reply.Body.Bytes()) != "123" || !strings.Contains(reply.Body.String(), "data: [DONE]") {
-			t.Fatalf("stream interrupted despite every gap being under 4s: %s", reply.Body)
-		}
-	})
+	}
+}
+
+func TestStreamIdleTimeoutStartsFromTheLatestFrame(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		timeout  time.Duration
+		frames   []timedFrame
+		wantText string
+		wantCode string
+	}{
+		"each gap under the timeout": {
+			timeout:  4 * time.Second,
+			frames:   []timedFrame{{0, "1"}, {800 * time.Millisecond, "2"}, {3600 * time.Millisecond, "3"}},
+			wantText: "123",
+		},
+		"stream stalling after its first frame": {
+			timeout:  80 * time.Millisecond,
+			frames:   []timedFrame{{40 * time.Millisecond, "partial"}, {160 * time.Millisecond, "late"}},
+			wantText: "partial", wantCode: "gateway_timeout",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t, Config{})
+			h.republish(func(s *routing.Snapshot, _, _ routing.Provider) {
+				s.Routes[routeSlug].Targets[0].Timeout = tc.timeout.Milliseconds()
+			})
+			h.gateway.Services.connections = nil
+			h.gateway.Services.client.Transport = timedStream(tc.frames)
+			synctest.Test(t, func(t *testing.T) {
+				body := strings.TrimSuffix(entryChat, "}") + `,"stream":true}`
+				req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/chat/completions", strings.NewReader(body))
+				req.Header.Set("Authorization", "Bearer "+fullKey)
+				req.Header.Set("Content-Type", "application/json")
+				reply := streamRecorder{httptest.NewRecorder()}
+				started := time.Now()
+				h.server.Config.Handler.ServeHTTP(reply, req)
+				elapsed := time.Since(started)
+				raw := reply.Body.Bytes()
+				if reply.Code != http.StatusOK || streamedText(t, raw) != tc.wantText {
+					t.Fatalf("reply = %d %s, want 200 with text %q", reply.Code, raw, tc.wantText)
+				}
+				if tc.wantCode == "" {
+					if elapsed <= tc.timeout || !strings.Contains(reply.Body.String(), "data: [DONE]") {
+						t.Fatalf("expected a complete stream lasting longer than %v, got %v: %s", tc.timeout, elapsed, raw)
+					}
+					return
+				}
+				if found := replyErrorCode.FindSubmatch(raw); found == nil || string(found[1]) != tc.wantCode {
+					t.Fatalf("expected in-band %q: %s", tc.wantCode, raw)
+				}
+				if want := tc.frames[0].gap + tc.timeout; elapsed != want {
+					t.Fatalf("stream timed out after %v, want %v", elapsed, want)
+				}
+				env := h.sink.last(t)
+				if len(env.Attempts) != 1 || env.Outcome == "success" {
+					t.Fatalf("expected a failed stream without fallback, got %s with attempts %+v", env.Outcome, env.Attempts)
+				}
+				if first := env.Attempts[0]; first.Class != "timeout" || first.Status != http.StatusOK || !first.Committed {
+					t.Fatalf("expected a committed HTTP 200 timeout, got %+v", first)
+				}
+			})
+		})
+	}
 }
 
 type providerCalls struct{ a, b atomic.Int64 }
@@ -654,7 +692,7 @@ func TestRouteBudgetExhaustionBeforeDispatch(t *testing.T) {
 	}
 }
 
-func TestARouteRetriesAProviderOnlyUnderItsRetryRuleThenMovesOnAndSaysWhyNoProviderServed(t *testing.T) {
+func TestRouteRetryRulesAndFallbackErrors(t *testing.T) {
 	const always = 1 << 20
 	brief := routing.Retry{classRateLimit: {MaxRetries: 2, BaseBackoffMS: 1, MaxBackoffMS: 1}}
 	patient := routing.Retry{classRateLimit: {MaxRetries: 2, BaseBackoffMS: 1, MaxBackoffMS: 1, RespectRetryAfter: true}}
@@ -764,7 +802,7 @@ func TestARouteRetriesAProviderOnlyUnderItsRetryRuleThenMovesOnAndSaysWhyNoProvi
 	}
 }
 
-func TestARetryStopsAtTheRoutesAttemptBudgetAndReportsTheProvidersRefusal(t *testing.T) {
+func TestRetryBudgetPreservesProviderRefusal(t *testing.T) {
 	h := newHarness(t, Config{})
 	budget := 0
 	h.republish(func(s *routing.Snapshot, _, _ routing.Provider) {
@@ -787,7 +825,7 @@ func TestARetryStopsAtTheRoutesAttemptBudgetAndReportsTheProvidersRefusal(t *tes
 	}
 }
 
-func TestACallerLeavingDuringARetryWaitEndsTheRequestAsCancelledWithoutAnotherAttempt(t *testing.T) {
+func TestCancelDuringRetryBackoff(t *testing.T) {
 	h := newHarness(t, Config{})
 	h.republish(func(s *routing.Snapshot, _, _ routing.Provider) {
 		route := s.Routes[routeSlug]
@@ -824,7 +862,7 @@ type unaryAttemptSeen struct {
 	uncertain bool
 }
 
-func TestAWholeOperationFallsBackOnlyWhenTheProviderRefusedItAndIsNeverRepeatedOnceItMayHaveRun(t *testing.T) {
+func TestOperationFallbackRequiresRefusal(t *testing.T) {
 	const routeDeadline = 5 * time.Second
 	const found = `{"type":"search","web":{"results":[{"title":"Found","url":"https://example.com/found","description":"result"}]}}`
 	served := unaryAttemptSeen{"success", http.StatusOK, false}
@@ -925,7 +963,7 @@ func TestAWholeOperationFallsBackOnlyWhenTheProviderRefusedItAndIsNeverRepeatedO
 	}
 }
 
-func TestStagedBodyFailureBlamesTheProviderOnlyWhenItsBodyBreaks(t *testing.T) {
+func TestStagedBodyFailureAttribution(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name   string

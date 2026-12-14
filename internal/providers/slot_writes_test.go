@@ -8,6 +8,7 @@ import (
 
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
+	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/platform/secrets/store"
 )
 
@@ -59,17 +60,17 @@ func TestWriteSlotRejectsAmbiguousCredentialAndVersion(t *testing.T) {
 	}
 }
 
-func TestValidateSlotCredentialSourceAllowsUnambiguousInputs(t *testing.T) {
+func TestSlotAcceptsAtMostOneCredentialSource(t *testing.T) {
 	t.Parallel()
 
 	versionID := "018f1f77-9823-7b8a-b847-3658e91e4d03"
-	ref := externalCredential(store.Reference{Store: "gcp", SecretID: "projects/demo/secrets/api-key", Version: "1"})
+	ref := secrets.External{Reference: store.Reference{Store: "gcp", SecretID: "projects/demo/secrets/api-key", Version: "1"}}
 	cases := map[string]struct {
 		slot   slotInput
-		source credentialSource
+		source secrets.Credential
 	}{
 		"existing version only":    {slot: slotInput{CredentialVersionID: &versionID}},
-		"pasted credential only":   {source: pastedCredential("sk-secret")},
+		"pasted credential only":   {source: secrets.Sealed{Secret: "sk-secret"}},
 		"external reference only":  {source: ref},
 		"no credential adjustment": {},
 	}

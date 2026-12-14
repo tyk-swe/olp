@@ -25,8 +25,32 @@ type guardrailResult struct {
 	err    error
 }
 
+type parallelPrecheck struct {
+	engine *guardrails.Engine
+	input  []guardrails.Segment
+}
+
+func (g Inspection) CheckParallel(ctx context.Context, log *slog.Logger) error {
+	p := g.StartParallel(ctx, log, func() {})
+	if p == nil {
+		return nil
+	}
+	defer p.Cancel()
+	if err := p.Join(true); err != nil {
+		return err
+	}
+	g.precheck = &parallelPrecheck{engine: g.Engine, input: slices.Clone(g.Input)}
+	return nil
+}
+
 func (g Inspection) StartParallel(ctx context.Context, log *slog.Logger, cancelUpstream context.CancelFunc) *Parallel {
 	engine := g.Engine
+	if !engine.HasPhase(guardrail.InputParallel) {
+		return nil
+	}
+	if checked := g.precheck; checked != nil && checked.engine == engine && slices.Equal(checked.input, g.Input) {
+		return nil
+	}
 	evalctx, cancel := context.WithCancel(ctx)
 	p := &Parallel{state: g.State, result: make(chan guardrailResult, 1), cancel: cancel}
 	request := guardrails.Evaluation{RequestID: g.RequestID, Route: g.Route, Phase: guardrail.InputParallel, Segments: slices.Clone(g.Input), InternalModel: g.InternalModel}

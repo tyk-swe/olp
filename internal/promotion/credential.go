@@ -21,16 +21,9 @@ type Vault struct {
 
 type Ref string
 
-type Credential interface{ credential() }
-
-type Sealed struct{ Secret string }
-
-type External struct{ Reference store.Reference }
-
-func (Sealed) credential()   {}
-func (External) credential() {}
-
-func (Sealed) String() string { return "Sealed([REDACTED])" }
+type Credential = secrets.Credential
+type Sealed = secrets.Sealed
+type External = secrets.External
 
 type Bindings map[Ref]Credential
 

@@ -3,10 +3,7 @@ package respcache
 import (
 	"cmp"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
-	"slices"
 	"sync"
 	"time"
 
@@ -24,21 +21,21 @@ import (
 	"github.com/tyk-swe/olp/internal/usage/rates"
 )
 
-const cacheReadTimeout = 100 * time.Millisecond
+const readTimeout = 100 * time.Millisecond
 
-type cacheSubject struct {
+type subject struct {
 	attempt  routing.Attempt
 	provider routing.Provider
 	document oif.Document
 }
 
-type cacheAddress struct {
+type address struct {
 	space   cache.Space
 	encoded []byte
 	query   string
 }
 
-type cacheSearch struct {
+type searchResult struct {
 	ticket     cache.Ticket
 	entry      *cache.Entry
 	vector     []float32
@@ -47,35 +44,30 @@ type cacheSearch struct {
 	reason     usage.CacheLookupReason
 }
 
-func (s *Service) Lookup(ctx context.Context, c *State, x Request) *fault.Error {
+func (s *Service) lookup(ctx context.Context, c *State, x *Request) *fault.Error {
 	attempt := x.Attempts[0]
 	provider, _ := x.Snapshot.FindProvider(attempt.ProviderID)
 	document, refusal := x.Prepare(&provider, attempt)
 	if refusal != nil {
 		return refusal
 	}
-	subject := cacheSubject{attempt: attempt, provider: provider, document: document}
-	if cacheRetentionRequested(subject.document) || c.bypassNonSingleCacheCandidate(x, subject.document) {
+	candidate := subject{attempt: attempt, provider: provider, document: document}
+	if retentionRequested(candidate.document) || c.bypassCandidateCount(x, candidate.document) {
 		c.result = "bypass"
 		return nil
 	}
-	c.target = subject.attempt.TargetID
-	address, ok := s.cacheAddress(c, x, subject)
+	c.target = candidate.attempt.TargetID
+	addr, ok := s.address(c, x, candidate)
 	if !ok {
 		c.result = "bypass"
 		return nil
 	}
-	inspected, err := x.CheckParallel(ctx)
-	if err != nil {
+	if err := x.CheckParallel(ctx); err != nil {
 		return fault.Guardrail(err)
-	}
-	if inspected != nil {
-		c.parallelEngine = inspected.Engine
-		c.parallelInput = slices.Clone(inspected.Input)
 	}
 	span := telemetry.CacheLookup.Start(ctx)
 	defer func() { span.EndLookup(c.lookupResult(), string(c.lookupReason)) }()
-	found := s.searchCache(ctx, c, x, address)
+	found := s.search(ctx, c, x, addr)
 	c.ticket, c.vector, c.similarity = found.ticket, found.vector, found.similarity
 	if found.reason != "" {
 		c.noteLookupReason(x, found.reason)
@@ -87,7 +79,7 @@ func (s *Service) Lookup(ctx context.Context, c *State, x Request) *fault.Error 
 	if found.entry == nil {
 		return nil
 	}
-	metadata, replayable := subject.replays(found.entry, x.Operation)
+	metadata, replayable := candidate.replays(found.entry, x.Operation)
 	c.metadata = metadata
 	if !replayable {
 		c.result = "bypass"
@@ -95,27 +87,27 @@ func (s *Service) Lookup(ctx context.Context, c *State, x Request) *fault.Error 
 	}
 	c.entry = found.entry
 	c.age = int64(max(x.Now().Sub(found.entry.CreatedAt)/time.Second, 0))
-	c.budgetCost, c.budgetCharge = s.cacheHitSpend(x, subject, metadata)
+	c.budgetCost, c.budgetCharge = s.hitSpend(x, candidate, metadata)
 	return nil
 }
 
-type snapshotFingerprintCache struct {
+type snapshotFingerprints struct {
 	snapshot   *routing.View
 	routes     sync.Map
 	guardrails sync.Map
 	embeddings sync.Map
 }
 
-func (s *Service) fingerprintCache(snapshot *routing.View) *snapshotFingerprintCache {
+func (s *Service) fingerprintsFor(snapshot *routing.View) *snapshotFingerprints {
 	if c := s.fingerprints.Load(); c != nil && c.snapshot == snapshot {
 		return c
 	}
-	c := &snapshotFingerprintCache{snapshot: snapshot}
+	c := &snapshotFingerprints{snapshot: snapshot}
 	s.fingerprints.Store(c)
 	return c
 }
 
-func (c *snapshotFingerprintCache) routeJSON(route *routing.Route) json.RawMessage {
+func (c *snapshotFingerprints) routeJSON(route *routing.Route) json.RawMessage {
 	if raw, ok := c.routes.Load(route.Slug); ok {
 		if cached, valid := raw.(json.RawMessage); valid {
 			return cached
@@ -127,7 +119,7 @@ func (c *snapshotFingerprintCache) routeJSON(route *routing.Route) json.RawMessa
 	return raw
 }
 
-func (c *snapshotFingerprintCache) guardrailJSON(boundary guardrails.Boundary) (json.RawMessage, error) {
+func (c *snapshotFingerprints) guardrailJSON(boundary guardrails.Boundary) (json.RawMessage, error) {
 	if raw, ok := c.guardrails.Load(boundary); ok {
 		if cached, valid := raw.(json.RawMessage); valid {
 			return cached, nil
@@ -143,7 +135,7 @@ func (c *snapshotFingerprintCache) guardrailJSON(boundary guardrails.Boundary) (
 	return raw, nil
 }
 
-func (c *snapshotFingerprintCache) embeddingBytes(slug string) ([]byte, bool) {
+func (c *snapshotFingerprints) embeddingBytes(slug string) ([]byte, bool) {
 	if raw, ok := c.embeddings.Load(slug); ok {
 		if cached, valid := raw.([]byte); valid {
 			return cached, true
@@ -162,27 +154,26 @@ func (c *snapshotFingerprintCache) embeddingBytes(slug string) ([]byte, bool) {
 	return revision, true
 }
 
-func (s *Service) cacheAddress(c *State, x Request, subject cacheSubject) (cacheAddress, bool) {
+func (s *Service) address(c *State, x *Request, candidate subject) (address, bool) {
 	project := x.Project
-	fingerprint, ok := s.cacheFingerprint(c, x, subject, project)
+	fingerprint, ok := s.fingerprint(c, x, candidate, project)
 	if !ok {
-		return cacheAddress{}, false
+		return address{}, false
 	}
-	sum := sha256.Sum256(fingerprint)
-	space := cache.Space{Project: project, Route: x.Route.ID, NamedRoute: x.Named.ID, Scope: c.scope(x, project), Fingerprint: hex.EncodeToString(sum[:])}
+	space := cache.Space{Project: project, Route: x.Route.ID, NamedRoute: x.Named.ID, Scope: c.scope(x, project), Fingerprint: hexDigest(fingerprint)}
 	if c.policy.Mode != "semantic" {
-		return cacheAddress{space: space, encoded: canonical.Encode(subject.document.Root())}, true
+		return address{space: space, encoded: canonical.Encode(candidate.document.Root())}, true
 	}
-	settings, query, ok := semanticInput(subject.document, c.policy.AllowMultiturn)
+	settings, query, ok := semanticInput(candidate.document, c.policy.AllowMultiturn)
 	if !ok {
-		return cacheAddress{}, false
+		return address{}, false
 	}
 	// Match every non-query setting exactly, including prior conversation.
 	space.Fingerprint = space.Fingerprint + ":" + hexDigest(settings)
-	return cacheAddress{space: space, encoded: append(settings, []byte(query)...), query: query}, true
+	return address{space: space, encoded: append(settings, []byte(query)...), query: query}, true
 }
 
-func (c *State) scope(x Request, project string) string {
+func (c *State) scope(x *Request, project string) string {
 	switch c.policy.Scope {
 	case "project":
 		return project
@@ -192,8 +183,8 @@ func (c *State) scope(x Request, project string) string {
 	return x.KeyID
 }
 
-func (s *Service) cacheFingerprint(c *State, x Request, subject cacheSubject, project string) ([]byte, bool) {
-	fc := s.fingerprintCache(x.Snapshot)
+func (s *Service) fingerprint(c *State, x *Request, candidate subject, project string) ([]byte, bool) {
+	fc := s.fingerprintsFor(x.Snapshot)
 	entries, err := fc.guardrailJSON(guardrails.Boundary{ProjectID: cmp.Or(project, guardrails.InstallationProject), RouteID: x.Route.ID, KeyID: x.KeyID})
 	if err != nil {
 		return nil, false
@@ -202,7 +193,7 @@ func (s *Service) cacheFingerprint(c *State, x Request, subject cacheSubject, pr
 	includeUsage := x.Mode == "streaming" && x.Family == wire.Chat && x.Parsed.IncludeUsage
 	reasoningVisibility := protocols.ReasoningVisibility(x.Family, x.Parsed)
 	routeRaw := fc.routeJSON(x.Route)
-	fingerprint, _ := json.Marshal([]any{x.Route.RevisionID, routeRaw, entries, subject.provider.RevisionID, subject.attempt.TargetID, x.Surface, x.Family, dialect, x.Named.ID, x.Named.RevisionID, x.Named.Slug, x.Mode, x.cachedProviderHeaders(), x.Query, x.cachedEncoding(), includeUsage, reasoningVisibility, protocols.ReplayPrefix})
+	fingerprint, _ := json.Marshal([]any{x.Route.RevisionID, routeRaw, entries, candidate.provider.RevisionID, candidate.attempt.TargetID, x.Surface, x.Family, dialect, x.Named.ID, x.Named.RevisionID, x.Named.Slug, x.Mode, x.providerHeaders(), x.Query, x.embeddingEncoding(), includeUsage, reasoningVisibility, protocols.ReplayPrefix})
 	if c.policy.Mode != "semantic" {
 		return fingerprint, true
 	}
@@ -214,7 +205,7 @@ func (s *Service) cacheFingerprint(c *State, x Request, subject cacheSubject, pr
 	return fingerprint, true
 }
 
-func (x Request) cachedProviderHeaders() map[string][]string {
+func (x *Request) providerHeaders() map[string][]string {
 	headers := map[string][]string{}
 	for _, name := range []string{"Anthropic-Version", "Anthropic-Beta", "OpenAI-Organization", "OpenAI-Project", "OpenAI-Beta", "X-OLP-Client-Contract"} {
 		if v := x.Headers.Values(name); len(v) > 0 {
@@ -224,72 +215,72 @@ func (x Request) cachedProviderHeaders() map[string][]string {
 	return headers
 }
 
-func (x Request) cachedEncoding() string {
+func (x *Request) embeddingEncoding() string {
 	if x.Unary || x.Family != wire.Embeddings {
 		return ""
 	}
 	return cmp.Or(protocols.EmbeddingEncoding(x.Parsed, nil), "float")
 }
 
-func (s *Service) searchCache(ctx context.Context, c *State, x Request, address cacheAddress) cacheSearch {
-	exact, err := s.exactCache(ctx, c, address)
+func (s *Service) search(ctx context.Context, c *State, x *Request, addr address) searchResult {
+	exact, err := s.exact(ctx, c, addr)
 	if err != nil {
-		return cacheSearch{bypass: true, reason: usage.CacheLookupUnavailable}
+		return searchResult{bypass: true, reason: usage.CacheLookupUnavailable}
 	}
 	if c.policy.Mode != "semantic" || exact.entry != nil {
 		return exact
 	}
-	vector, vectorSpace, err := s.embedding(ctx, x, c.policy.EmbeddingRoute, address.query)
+	vector, vectorSpace, err := s.embedding(ctx, x, c.policy.EmbeddingRoute, addr.query)
 	ticket := exact.ticket
 	ticket.VectorSpace = vectorSpace
 	if err != nil {
-		return cacheSearch{ticket: ticket, vector: vector, bypass: true}
+		return searchResult{ticket: ticket, vector: vector, bypass: true}
 	}
 	if c.controls.NoCache {
-		return cacheSearch{ticket: ticket, vector: vector}
+		return searchResult{ticket: ticket, vector: vector}
 	}
-	lookup, cancel := context.WithTimeout(ctx, cacheReadTimeout)
+	lookup, cancel := context.WithTimeout(ctx, readTimeout)
 	defer cancel()
 	entry, similarity, err := s.backend.Nearest(lookup, ticket, vector, c.policy, c.controls)
 	if err != nil {
-		return cacheSearch{ticket: ticket, vector: vector, bypass: true}
+		return searchResult{ticket: ticket, vector: vector, bypass: true}
 	}
 	if entry == nil {
-		return cacheSearch{ticket: ticket, vector: vector}
+		return searchResult{ticket: ticket, vector: vector}
 	}
-	return cacheSearch{ticket: ticket, vector: vector, entry: entry, similarity: &similarity}
+	return searchResult{ticket: ticket, vector: vector, entry: entry, similarity: &similarity}
 }
 
-func (s *Service) exactCache(ctx context.Context, c *State, address cacheAddress) (cacheSearch, error) {
-	lookup, cancel := context.WithTimeout(ctx, cacheReadTimeout)
+func (s *Service) exact(ctx context.Context, c *State, addr address) (searchResult, error) {
+	lookup, cancel := context.WithTimeout(ctx, readTimeout)
 	defer cancel()
 	if c.controls.NoCache {
-		ticket, err := s.backend.Begin(lookup, address.space, address.encoded)
+		ticket, err := s.backend.Begin(lookup, addr.space, addr.encoded)
 		if err != nil {
-			return cacheSearch{}, err
+			return searchResult{}, err
 		}
-		return cacheSearch{ticket: ticket, reason: usage.CacheLookupRefresh}, nil
+		return searchResult{ticket: ticket, reason: usage.CacheLookupRefresh}, nil
 	}
-	ticket, entry, err := s.backend.Lookup(lookup, address.space, address.encoded, c.controls)
-	return cacheSearch{ticket: ticket, entry: entry}, err
+	ticket, entry, err := s.backend.Lookup(lookup, addr.space, addr.encoded, c.controls)
+	return searchResult{ticket: ticket, entry: entry}, err
 }
 
-func (subject cacheSubject) replays(entry *cache.Entry, operation string) (cacheMetadata, bool) {
-	var metadata cacheMetadata
+func (candidate subject) replays(entry *cache.Entry, operation string) (entryMetadata, bool) {
+	var metadata entryMetadata
 	if json.Unmarshal(entry.Metadata, &metadata) != nil {
 		return metadata, false
 	}
-	produced := metadata.ProviderID == subject.attempt.ProviderID && metadata.ProviderRevisionID == subject.provider.RevisionID && metadata.UpstreamModel == subject.attempt.UpstreamModel
+	produced := metadata.ProviderID == candidate.attempt.ProviderID && metadata.ProviderRevisionID == candidate.provider.RevisionID && metadata.UpstreamModel == candidate.attempt.UpstreamModel
 	metered := metadata.UsageComplete && (metadata.Usage != nil || operation == "moderation")
 	return metadata, produced && metered
 }
 
-func (s *Service) cacheHitSpend(x Request, subject cacheSubject, metadata cacheMetadata) (string, string) {
-	attempt, provider := subject.attempt, subject.provider
+func (s *Service) hitSpend(x *Request, candidate subject, metadata entryMetadata) (string, string) {
+	attempt, provider := candidate.attempt, candidate.provider
 	fact := events.AttemptFact{Class: events.ClassSuccess, Status: 200, Usage: metadata.Usage, UsageObserved: metadata.Usage != nil, UsageComplete: metadata.UsageComplete}
 	used := events.AttemptUsage(&fact, x.Operation)
 	at := x.Now()
-	cost, priced := cacheHitCost(x, attempt, used, at)
+	cost, priced := hitCost(x, attempt, used, at)
 	spend := "0"
 	var costed *rates.Cost
 	if priced {
@@ -306,7 +297,7 @@ func (s *Service) cacheHitSpend(x Request, subject cacheSubject, metadata cacheM
 	return spend, charge.String()
 }
 
-func cacheHitCost(x Request, attempt routing.Attempt, used usage.AttemptUsage, at time.Time) (rates.Cost, bool) {
+func hitCost(x *Request, attempt routing.Attempt, used usage.AttemptUsage, at time.Time) (rates.Cost, bool) {
 	if attempt.Price == nil {
 		return rates.Cost{}, false
 	}

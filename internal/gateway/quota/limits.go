@@ -138,19 +138,18 @@ func retryHint(dimension limits.Dimension, retryAfter time.Duration) time.Durati
 	return max(retryAfter, time.Second)
 }
 
-func (a *Admission) ReserveKey(ctx context.Context, authority keyauthority.Authority, surface string, estimate int64, ttl time.Duration, route ...string) (*admission.Lease, *fault.Error) {
-	return a.ReserveKeyCosted(ctx, &authority, surface, estimate, ttl, CostReservation{}, route...)
+type KeyRequest struct {
+	Surface, Route string
+	Tokens         int64
+	TTL            time.Duration
+	Cost           CostReservation
 }
 
-func (a *Admission) ReserveKeyCosted(ctx context.Context, authority *keyauthority.Authority, surface string, estimate int64, ttl time.Duration, hold CostReservation, route ...string) (*admission.Lease, *fault.Error) {
+func (a *Admission) ReserveKey(ctx context.Context, authority *keyauthority.Authority, req KeyRequest) (*admission.Lease, *fault.Error) {
 	if authority.DelegationAgentLimits == nil && keyBoundariesOnly(authority) && authority.BudgetGroup.ID == nil && !keyHasHardLimits(&authority.Policy) {
 		return nil, nil
 	}
-	var named string
-	if len(route) > 0 {
-		named = route[0]
-	}
-	boundaries := buildCallerBoundaries(authority, surface, estimate, ttl, hold, named)
+	boundaries := req.callerBoundaries(authority)
 	tracker := &pendingTracker{}
 	if a.Ready() {
 		if failure := a.precheckCallerOwners(ctx, boundaries, tracker); failure != nil {

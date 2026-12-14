@@ -40,7 +40,7 @@ func (s *Admission) reserveSystemBudgets(ctx context.Context, x *Run) *fault.Err
 		}
 	}
 	var failure *fault.Error
-	x.Accounting.lease, failure = s.Quota.ReserveAggregateBudgets(ctx, &authority, time.Duration(x.Plan.Leg.Route.OverallTimeout)*time.Millisecond, s.plan.costReservation(x, authority), &costChecked)
+	x.Accounting.lease, failure = s.Quota.ReserveAggregateBudgets(ctx, &authority, time.Duration(x.Plan.Leg.Route.OverallTimeout)*time.Millisecond, s.plan.costReservation(x, authority), costChecked)
 	return failure
 }
 
@@ -65,6 +65,10 @@ func (x *Run) limitRoute() string {
 		return route.Slug
 	}
 	return ""
+}
+
+func (x *Run) keyRequest(tokens int64, ttl time.Duration, cost quota.CostReservation) quota.KeyRequest {
+	return quota.KeyRequest{Surface: x.Identity.clientSurface(), Route: x.limitRoute(), Tokens: tokens, TTL: ttl, Cost: cost}
 }
 
 // requestEstimate covers any provider the pinned route may select. Connection
@@ -93,7 +97,8 @@ func (x *Accounting) settledTokensFor(facts []events.AttemptFact, estimate int64
 func (s *Admission) ReserveRouteKey(ctx context.Context, x *Run, authority keyauthority.Authority) *fault.Error {
 	overall := time.Duration(x.Plan.primary.OverallTimeout) * time.Millisecond
 	var e *fault.Error
-	x.Accounting.lease, e = s.Quota.ReserveKey(ctx, x.AdmissionAuthority(authority), x.Identity.clientSurface(), x.Input.estimate, overall, x.limitRoute())
+	admitted := x.AdmissionAuthority(authority)
+	x.Accounting.lease, e = s.Quota.ReserveKey(ctx, &admitted, x.keyRequest(x.Input.estimate, overall, quota.CostReservation{}))
 	return e
 }
 
@@ -101,7 +106,7 @@ func (s *Admission) ReserveAttemptKeyCosted(ctx context.Context, x *Run, authori
 	overall := time.Duration(x.Plan.Leg.Route.OverallTimeout) * time.Millisecond
 	admitted := x.AdmissionAuthority(authority)
 	var e *fault.Error
-	x.Accounting.lease, e = s.Quota.ReserveKeyCosted(ctx, &admitted, x.Identity.clientSurface(), x.Input.estimate, overall, x.attemptCostReservation(authority, attempt), x.limitRoute())
+	x.Accounting.lease, e = s.Quota.ReserveKey(ctx, &admitted, x.keyRequest(x.Input.estimate, overall, x.attemptCostReservation(authority, attempt)))
 	return e
 }
 
@@ -109,7 +114,8 @@ func (s *Admission) AdmitKeyRequest(parent context.Context, x *Run, authority ke
 	x.Caller.budgetGroupID = authority.BudgetGroup.ID
 	ctx, cancel := context.WithTimeout(parent, ttl)
 	var e *fault.Error
-	x.Accounting.lease, e = s.Quota.ReserveKey(ctx, x.AdmissionAuthority(authority), x.Identity.clientSurface(), quota.ResourceEstimate, ttl, x.limitRoute())
+	admitted := x.AdmissionAuthority(authority)
+	x.Accounting.lease, e = s.Quota.ReserveKey(ctx, &admitted, x.keyRequest(quota.ResourceEstimate, ttl, quota.CostReservation{}))
 	if e != nil {
 		cancel()
 		return nil, nil, e

@@ -181,7 +181,7 @@ func paidRoute(policy admin.CodeRouteInput) code.Route {
 }
 
 func preparedPaid(ctx context.Context, q database.Queryer, configuration connection.Configuration, deps provider.Deps) (connection.Configuration, error) {
-	prepared, err := connection.Prepare(ctx, deps.Drafts.ConnectionPolicy(q), configuration)
+	prepared, err := deps.Drafts.Prepare(ctx, q, configuration)
 	if _, refused := provider.Refusal(err); refused {
 		return configuration, nil
 	}

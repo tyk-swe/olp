@@ -20,7 +20,7 @@ import (
 )
 
 // A table of its own keeps API credential slots from selecting TLS keys.
-func (s *credentialService) storeNetworkCredential(ctx context.Context, tx pgx.Tx, providerID, secret string) (string, error) {
+func (s *credentialService) StoreNetworkCredential(ctx context.Context, tx pgx.Tx, providerID, secret string) (string, error) {
 	if len(secret) > connection.MaxCredentialBytes {
 		return "", problem.Invalid("credential", "Network credentials must fit within 64 KiB.")
 	}
@@ -159,7 +159,7 @@ type createdNetworkCredential struct {
 }
 
 func (s *credentialService) createNetworkCredentialVersion(ctx context.Context, tx pgx.Tx, providerID, credential string) (createdNetworkCredential, error) {
-	id, err := s.storeNetworkCredential(ctx, tx, providerID, credential)
+	id, err := s.StoreNetworkCredential(ctx, tx, providerID, credential)
 	if err != nil {
 		return createdNetworkCredential{}, err
 	}
@@ -168,10 +168,6 @@ func (s *credentialService) createNetworkCredentialVersion(ctx context.Context, 
 		return createdNetworkCredential{}, err
 	}
 	return createdNetworkCredential{ID: id, ETag: etag}, nil
-}
-
-func connectionPolicyFor(policy *egress.Policy, q database.Queryer) connection.Policy {
-	return connection.Policy{Egress: policy, Plugins: installedPlugins{q: q}}
 }
 
 func validateNetworkReference(ctx context.Context, q database.Queryer, providerID string, network *egress.ConnectionOptions) error {

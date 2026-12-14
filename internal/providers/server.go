@@ -12,10 +12,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/limits/fleet"
-	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
-	"github.com/tyk-swe/olp/internal/platform/secrets/store"
 	"github.com/tyk-swe/olp/internal/plugins"
 	"github.com/tyk-swe/olp/internal/providers/catalog"
 	"github.com/tyk-swe/olp/internal/providers/connection"
@@ -46,7 +44,7 @@ type Deps struct {
 
 type Server struct {
 	access      *access.Server
-	drafts      *draftService
+	drafts      *Drafts
 	credentials *credentialService
 	slots       *slotService
 	models      *modelService
@@ -55,11 +53,10 @@ type Server struct {
 	revisions   *revisionService
 }
 
-type draftService struct {
-	access      *access.Server
-	egress      *egress.Policy
-	activated   func(context.Context, pgx.Tx, string, string) error
-	credentials *credentialService
+type Drafts struct {
+	*credentialService
+	egress    *egress.Policy
+	activated func(context.Context, pgx.Tx, string, string) error
 }
 
 type credentialService struct {
@@ -83,7 +80,7 @@ type modelService struct {
 	quota       QuotaSource
 	log         *slog.Logger
 	credentials *credentialService
-	drafts      *draftService
+	drafts      *Drafts
 }
 
 type inventoryService struct {
@@ -105,7 +102,7 @@ type revisionService struct {
 func New(deps Deps) *Server {
 	prober := probe.New(deps.Egress, deps.Getenv, deps.Plugins, networkSecrets{server: deps.Access, secrets: deps.Secrets})
 	credentials := &credentialService{access: deps.Access, secrets: deps.Secrets, external: deps.ExternalSecrets}
-	drafts := &draftService{access: deps.Access, egress: deps.Egress, activated: deps.Activated, credentials: credentials}
+	drafts := &Drafts{credentialService: credentials, egress: deps.Egress, activated: deps.Activated}
 	return &Server{
 		access:      deps.Access,
 		drafts:      drafts,
@@ -167,43 +164,6 @@ func (s *Server) Register(mux *http.ServeMux) {
 	s.access.Route(mux, "POST /api/v1/providers/{provider_id}/revisions/{revision_id}/restore-as-draft", s.drafts.restoreRevisionAsDraft)
 }
 
-func (s *Server) ConnectionPolicy(q database.Queryer) connection.Policy {
-	return s.drafts.connectionPolicy(q)
-}
-
-func (s *Server) CreateDraft(ctx context.Context, tx pgx.Tx, draft Draft) (CreatedDraft, error) {
-	return s.drafts.createDraftRecord(ctx, tx, draft)
-}
-
-func (s *Server) StoreDraftConfiguration(ctx context.Context, tx pgx.Tx, id, name string, prepared connection.Prepared) error {
-	_, err := s.drafts.storeDraftConfiguration(ctx, tx, id, name, prepared)
-	return err
-}
-
-func (s *Server) StageDraftInventory(ctx context.Context, tx pgx.Tx, providerID string, models []DraftModel, slots []DraftSlot) error {
-	return s.drafts.stageDraftInventory(ctx, tx, providerID, models, slots)
-}
-
-func (s *Server) BindDraftCredential(ctx context.Context, tx pgx.Tx, providerID, slotID, credentialID string) error {
-	return s.credentials.bindDraftCredential(ctx, tx, providerID, slotID, credentialID)
-}
-
-func (s *Server) CredentialEquals(ctx context.Context, q database.Queryer, credentialID, secret string) (bool, error) {
-	return s.credentials.credentialEquals(ctx, q, credentialID, secret)
-}
-
-func (s *Server) ExternalCredentialEquals(ctx context.Context, q database.Queryer, credentialID string, reference store.Reference) (bool, error) {
-	return s.credentials.externalCredentialEquals(ctx, q, credentialID, reference)
-}
-
-func (s *Server) StoreCredential(ctx context.Context, tx pgx.Tx, providerID, secret string) (string, int, error) {
-	return s.credentials.storePlainCredential(ctx, tx, providerID, secret)
-}
-
-func (s *Server) StoreExternalCredential(ctx context.Context, tx pgx.Tx, providerID string, reference store.Reference) (string, int, error) {
-	return s.credentials.storeExternalCredential(ctx, tx, providerID, reference)
-}
-
-func (s *Server) StoreNetworkCredential(ctx context.Context, tx pgx.Tx, providerID, secret string) (string, error) {
-	return s.credentials.storeNetworkCredential(ctx, tx, providerID, secret)
+func (s *Server) Drafts() *Drafts {
+	return s.drafts
 }

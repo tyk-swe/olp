@@ -13,7 +13,7 @@ import (
 	"github.com/tyk-swe/olp/internal/resources/batches/upstream"
 )
 
-func TestBatchRepliesNamingAnotherBatchOrInputAreRefusedAndAcceptedOnesShowOnlyCallerFiles(t *testing.T) {
+func TestBatchReplyIdentityAndFileMapping(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name, nestedName, rootInput string

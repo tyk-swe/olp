@@ -14,6 +14,7 @@ type State struct {
 	Context       context.Context
 	masks         *guardrails.Masking
 	Input         []guardrails.Segment
+	precheck      *parallelPrecheck
 	models        map[[32]byte]guardrails.Verdict
 	mu            sync.Mutex
 	all           []guardrail.Evidence

@@ -22,6 +22,7 @@ import (
 	"github.com/tyk-swe/olp/internal/limits/fleet"
 	"github.com/tyk-swe/olp/internal/limits/scripts"
 	"github.com/tyk-swe/olp/internal/platform/egress"
+	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/providers"
 	"github.com/tyk-swe/olp/internal/providers/connection"
 	"github.com/tyk-swe/olp/internal/routing"
@@ -30,7 +31,7 @@ import (
 
 const providerEndpoint = `{"kind":"openai_compatible","auth_mode":"api_key","profile_id":"compatible-chat","profile_revision":"1","endpoint":"http://127.0.0.1:9/v1"}`
 
-func TestProviderCredentialSlotsShowSharedQuotaFromActiveRevision(t *testing.T) {
+func TestProviderSlotsShowActiveSharedQuota(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	pool, _ := harness.Database(t)
@@ -88,7 +89,7 @@ func TestProviderCredentialSlotsShowSharedQuotaFromActiveRevision(t *testing.T) 
 
 type providerFixture struct {
 	pool   *pgxpool.Pool
-	server *providers.Server
+	drafts *providers.Drafts
 	owner  string
 }
 
@@ -99,11 +100,11 @@ type storedProvider struct {
 	slot string
 }
 
-func TestProviderDraftConfigurationWritesKeepEvidenceOnlyWhileItStillApplies(t *testing.T) {
+func TestProviderDraftChangesInvalidateStaleEvidence(t *testing.T) {
 	t.Parallel()
 	pool, _ := harness.Database(t)
 	f := providerFixture{pool: pool, owner: uuid.NewString(),
-		server: providers.New(providers.Deps{Egress: &egress.Policy{AllowedNetworks: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}, PlainHTTPHosts: []string{"127.0.0.1"}}, Getenv: func(string) string { return "" }})}
+		drafts: providers.New(providers.Deps{Egress: &egress.Policy{AllowedNetworks: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}, PlainHTTPHosts: []string{"127.0.0.1"}}, Getenv: func(string) string { return "" }}).Drafts()}
 	if _, err := pool.Exec(t.Context(), `INSERT INTO olp.users (id,email,display_name,role,etag) VALUES ($1::uuid,$1::text || '@example.com','Provider fixture','owner',$1::uuid)`, f.owner); err != nil {
 		t.Fatal(err)
 	}
@@ -191,16 +192,16 @@ func (f providerFixture) certifiedDraft(t *testing.T) storedProvider {
 	t.Helper()
 	p := storedProvider{providerFixture: f, name: "provider-" + uuid.NewString(), slot: uuid.NewString()}
 	if err := p.transact(t, func(tx pgx.Tx) error {
-		prepared, err := connection.Prepare(t.Context(), f.server.ConnectionPolicy(tx), providerConfiguration(t, providerEndpoint))
+		prepared, err := f.drafts.Prepare(t.Context(), tx, providerConfiguration(t, providerEndpoint))
 		if err != nil {
 			return err
 		}
-		created, err := f.server.CreateDraft(t.Context(), tx, providers.Draft{Name: p.name, Configuration: prepared, CreatedBy: f.owner})
+		created, err := f.drafts.Create(t.Context(), tx, providers.Draft{Name: p.name, Configuration: prepared, CreatedBy: f.owner})
 		if err != nil {
 			return err
 		}
 		p.id = created.ID
-		if err := f.server.StageDraftInventory(t.Context(), tx, p.id, fixtureModels, []providers.DraftSlot{p.defaultSlot()}); err != nil {
+		if err := f.drafts.StageInventory(t.Context(), tx, p.id, fixtureModels, []providers.DraftSlot{p.defaultSlot()}); err != nil {
 			return err
 		}
 		_, err = tx.Exec(t.Context(), `UPDATE olp.provider_models SET capabilities=(SELECT jsonb_agg(c || jsonb_build_object('source','certified','certified_at',now(),'credential_fingerprint','fixture','tool_calls',true))
@@ -223,7 +224,7 @@ func (p storedProvider) defaultSlot() providers.DraftSlot {
 func (p storedProvider) stage(t *testing.T, slots ...providers.DraftSlot) {
 	t.Helper()
 	if err := p.transact(t, func(tx pgx.Tx) error {
-		return p.server.StageDraftInventory(t.Context(), tx, p.id, fixtureModels, slots)
+		return p.drafts.StageInventory(t.Context(), tx, p.id, fixtureModels, slots)
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -254,11 +255,12 @@ func (p storedProvider) transact(t *testing.T, fn func(pgx.Tx) error) error {
 func (p storedProvider) store(t *testing.T, name, configuration string) error {
 	t.Helper()
 	return p.transact(t, func(tx pgx.Tx) error {
-		prepared, err := connection.Prepare(t.Context(), p.server.ConnectionPolicy(tx), providerConfiguration(t, configuration))
+		prepared, err := p.drafts.Prepare(t.Context(), tx, providerConfiguration(t, configuration))
 		if err != nil {
 			return err
 		}
-		return p.server.StoreDraftConfiguration(t.Context(), tx, p.id, name, prepared)
+		_, err = p.drafts.Configure(t.Context(), tx, p.id, name, prepared)
+		return err
 	})
 }
 
@@ -327,7 +329,7 @@ func (p storedProvider) wantEvidence(t *testing.T, source string) {
 	}
 }
 
-func TestProviderListingComparisonUsesThePublishedRevisionAndWritesNothing(t *testing.T) {
+func TestProviderListingComparesPublishedRevision(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	pool, _ := harness.Database(t)
@@ -387,7 +389,7 @@ func TestProviderListingComparisonUsesThePublishedRevisionAndWritesNothing(t *te
 			t.Fatal(err)
 		}
 		defer func() { _ = tx.Rollback(ctx) }()
-		id, version, err := server.StoreCredential(ctx, tx, providerID, secret)
+		id, version, err := server.Drafts().StoreCredential(ctx, tx, providerID, secrets.Sealed{Secret: secret})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -517,7 +519,7 @@ func TestProviderListingComparisonUsesThePublishedRevisionAndWritesNothing(t *te
 	}
 }
 
-func TestProviderSlotWriteRejectsAmbiguousPastedCredentialAndVersion(t *testing.T) {
+func TestProviderSlotRejectsPastedCredentialWithVersion(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	env := newProviderAPITestEnv(t, nil)
@@ -532,7 +534,7 @@ func TestProviderSlotWriteRejectsAmbiguousPastedCredentialAndVersion(t *testing.
 		t.Fatal(err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	credID, _, err := env.server.StoreCredential(ctx, tx, providerID, "sk-existing")
+	credID, _, err := env.server.Drafts().StoreCredential(ctx, tx, providerID, secrets.Sealed{Secret: "sk-existing"})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -94,7 +94,7 @@ func (h *promptHarness) provider() []map[string]any {
 	return h.sent
 }
 
-func TestAPublishedPromptIsRenderedForTheProviderWithItsDefaultsAndRecordedOnTheAttempt(t *testing.T) {
+func TestPromptDefaultsAndAttemptMetadata(t *testing.T) {
 	rendered := []any{
 		map[string]any{"role": "system", "content": "Be kind to Ada."},
 		map[string]any{"role": "user", "content": "Greet Ada."},
@@ -129,7 +129,7 @@ func TestAPublishedPromptIsRenderedForTheProviderWithItsDefaultsAndRecordedOnThe
 	}
 }
 
-func TestACallerSettingKeepsItsValueOverThePromptDefault(t *testing.T) {
+func TestCallerOverridesPromptDefaults(t *testing.T) {
 	h := newPromptHarness(t)
 	h.post("/v1/chat/completions", `{"model":"team-chat","temperature":0.9,"olp_prompt":{"id":"`+promptPublication+`","label":"production","variables":{"name":"Ada"},"extra_hint":"ignored"}}`)
 	if sent := h.provider(); len(sent) != 1 || sent[0]["temperature"] != 0.9 {
@@ -137,7 +137,7 @@ func TestACallerSettingKeepsItsValueOverThePromptDefault(t *testing.T) {
 	}
 }
 
-func TestPublishedPromptRequestsThatCannotBeRenderedAreRefusedBeforeTheProvider(t *testing.T) {
+func TestInvalidPromptsFailBeforeDispatch(t *testing.T) {
 	reference := func(fields string) string {
 		return `{"model":"team-chat","olp_prompt":{"id":"` + promptPublication + `",` + fields + `}}`
 	}
@@ -167,7 +167,7 @@ func TestPublishedPromptRequestsThatCannotBeRenderedAreRefusedBeforeTheProvider(
 	}
 }
 
-func TestAPublishedPromptIsRefusedOnAStrictRouteAndForAnotherProject(t *testing.T) {
+func TestPromptProjectAndFidelityRestrictions(t *testing.T) {
 	body := `{"model":"team-chat","olp_prompt":{"id":"` + promptPublication + `","label":"production","variables":{"name":"Ada"}}}`
 	for _, test := range []struct {
 		name    string
@@ -198,7 +198,7 @@ func TestAPublishedPromptIsRefusedOnAStrictRouteAndForAnotherProject(t *testing.
 	}
 }
 
-func TestAKeyWithoutTheRouteLearnsNothingAboutItsPublishedPrompts(t *testing.T) {
+func TestForbiddenRouteHidesPublishedPrompts(t *testing.T) {
 	h := newPromptHarness(t)
 	for _, id := range []string{promptPublication, "44444444-4444-4444-8444-444444444444"} {
 		body := `{"model":"team-chat","olp_prompt":{"id":"` + id + `","label":"production","variables":{"name":"Ada"}}}`

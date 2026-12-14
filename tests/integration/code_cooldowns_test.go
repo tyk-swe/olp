@@ -31,26 +31,53 @@ import (
 	"github.com/tyk-swe/olp/tests/harness"
 )
 
-func TestCodeCooldownJourneys(t *testing.T) {
-	t.Parallel()
-	pool, _ := harness.Database(t)
-	t.Run("classes and recovery", func(t *testing.T) { codeCooldownClassesScopeSelectionNeverShortenAndNameRefusalRecovery(t, pool) })
-	t.Run("model-less cooldowns", func(t *testing.T) { codeModelLessConnectionChecksEveryModelCooldown(t, pool) })
-	t.Run("model hints", func(t *testing.T) { codeModelLessConnectionRequiresUsefulModelHint(t, pool) })
-	t.Run("alias targets", func(t *testing.T) { codeModelCooldownFollowsAliasTarget(t, pool) })
-	t.Run("recovery selection", func(t *testing.T) { codeRecoveryRecordsActualDestinationSelection(t, pool) })
-	t.Run("tree recovery", func(t *testing.T) { codeTreeRefusalUsesPreferredAccountRecovery(t, pool) })
+func (j cooldownJourney) bind(t *testing.T, model, conversation string) (sessions.Permit, error) {
+	t.Helper()
+	return j.store.BindConnection(t.Context(), j.route, j.key, code.Identity{Conversation: conversation}, model, []string{j.provider})
 }
 
-func codeCooldownClassesScopeSelectionNeverShortenAndNameRefusalRecovery(t *testing.T, pool *pgxpool.Pool) {
+func (j cooldownJourney) requireBinding(t *testing.T, model, conversation, account string) sessions.Permit {
+	t.Helper()
+	bound, err := j.bind(t, model, conversation)
+	if err != nil || bound.Account.ID != account {
+		t.Fatalf("binding %q with model %q = %+v, %v, want account %s", conversation, model, bound, err, account)
+	}
+	return bound
+}
+
+func (j cooldownJourney) admit(t *testing.T, model, conversation string) (sessions.Permit, error) {
+	t.Helper()
+	return j.store.Admit(t.Context(), j.admission(model, conversation))
+}
+
+func (j cooldownJourney) observe(t *testing.T, account, model string, classification adapter.Classification, at time.Time) {
+	t.Helper()
+	if err := j.store.ObserveCooldownClass(t.Context(), account, model, classification, at); err != nil {
+		t.Fatalf("cooldown for account %s model %q: %v", account, model, err)
+	}
+}
+
+func (j cooldownJourney) setSecondEnabled(t *testing.T, pool *pgxpool.Pool, enabled bool) {
+	t.Helper()
+	mustExec(t, pool, `UPDATE olp.code_accounts SET enabled=$2 WHERE id=$1`, j.second, enabled)
+}
+
+func requireCodeCooldown(t *testing.T, step string, err error, retry time.Time) {
+	t.Helper()
+	if refusal, ok := errors.AsType[*code.Refusal](err); !ok || refusal.Code != "code_account_unavailable" || refusal.RetryAt == nil || !refusal.RetryAt.Equal(retry) {
+		t.Fatalf("%s = %v (%+v), want code_account_unavailable until %s", step, err, refusal, retry)
+	}
+}
+
+func TestCodeCooldownScope(t *testing.T) {
+	t.Parallel()
+	pool, _ := harness.Database(t)
 	journey := seedCooldownJourney(t, pool)
 	base := time.Now().UTC().Truncate(time.Second)
 	modelRetry := base.Add(30 * time.Minute)
 	credentialRetry := base.Add(3 * time.Hour)
-	if err := journey.store.ObserveCooldownClass(t.Context(), journey.first, "model", adapter.Classification{Class: code.CooldownCapacity, Scope: adapter.ScopeModel, RetryAt: modelRetry, Envelope: "codex_model_at_capacity"}, base); err != nil {
-		t.Fatal(err)
-	}
-	permit, err := journey.store.Admit(t.Context(), journey.admission("model", "cooldown-model-conversation"))
+	journey.observe(t, journey.first, "model", adapter.Classification{Class: code.CooldownCapacity, Scope: adapter.ScopeModel, RetryAt: modelRetry, Envelope: "codex_model_at_capacity"}, base)
+	permit, err := journey.admit(t, "model", "cooldown-model-conversation")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,27 +88,18 @@ func codeCooldownClassesScopeSelectionNeverShortenAndNameRefusalRecovery(t *test
 	if len(decision.Skipped) != 1 || decision.Skipped[0].AccountID != journey.first || decision.Skipped[0].Class != code.SkipCooldown {
 		t.Fatalf("model cooldown decision = %+v", decision)
 	}
-	if err := journey.store.ObserveCooldownClass(t.Context(), journey.second, "", adapter.Classification{Class: code.CooldownQuota, Scope: adapter.ScopeCredential, RetryAt: credentialRetry, Envelope: "codex_usage_limit_reached"}, base.Add(time.Second)); err != nil {
-		t.Fatal(err)
-	}
-	other, err := journey.store.Admit(t.Context(), journey.admission("other", "cooldown-other-conversation"))
+	journey.observe(t, journey.second, "", adapter.Classification{Class: code.CooldownQuota, Scope: adapter.ScopeCredential, RetryAt: credentialRetry, Envelope: "codex_usage_limit_reached"}, base.Add(time.Second))
+	other, err := journey.admit(t, "other", "cooldown-other-conversation")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if other.Account.ID != journey.first {
 		t.Fatalf("other model admission chose %s, want the model cooled account %s", other.Account.ID, journey.first)
 	}
-	_, err = journey.store.Admit(t.Context(), journey.admission("model", "cooldown-refused-conversation"))
-	var refusal *code.Refusal
-	if !errors.As(err, &refusal) || refusal.Code != "code_account_unavailable" || refusal.RetryAt == nil || !refusal.RetryAt.Equal(modelRetry) {
-		t.Fatalf("refusal = %v (%+v), want recovery at %s", err, refusal, modelRetry)
-	}
-	if err := journey.store.ObserveCooldownClass(t.Context(), journey.first, "model", adapter.Classification{Class: code.CooldownCapacity, Scope: adapter.ScopeModel, RetryAt: base.Add(10 * time.Minute)}, base.Add(2*time.Second)); err != nil {
-		t.Fatal(err)
-	}
-	if err := journey.store.ObserveCooldownClass(t.Context(), journey.second, "", adapter.Classification{Class: code.CooldownQuota, Scope: adapter.ScopeCredential, RetryAt: base.Add(time.Hour)}, base.Add(3*time.Second)); err != nil {
-		t.Fatal(err)
-	}
+	_, err = journey.admit(t, "model", "cooldown-refused-conversation")
+	requireCodeCooldown(t, "refusal", err, modelRetry)
+	journey.observe(t, journey.first, "model", adapter.Classification{Class: code.CooldownCapacity, Scope: adapter.ScopeModel, RetryAt: base.Add(10 * time.Minute)}, base.Add(2*time.Second))
+	journey.observe(t, journey.second, "", adapter.Classification{Class: code.CooldownQuota, Scope: adapter.ScopeCredential, RetryAt: base.Add(time.Hour)}, base.Add(3*time.Second))
 	var modelStored, credentialStored, unavailable time.Time
 	if err := pool.QueryRow(t.Context(), `SELECT retry_at FROM olp.code_account_cooldowns WHERE account_id=$1 AND model='model'`, journey.first).Scan(&modelStored); err != nil {
 		t.Fatal(err)
@@ -105,78 +123,45 @@ func codeCooldownClassesScopeSelectionNeverShortenAndNameRefusalRecovery(t *test
 	}
 }
 
-func codeModelLessConnectionChecksEveryModelCooldown(t *testing.T, pool *pgxpool.Pool) {
+func TestCodeModelLessCooldowns(t *testing.T) {
+	t.Parallel()
+	pool, _ := harness.Database(t)
 	journey := seedCooldownJourney(t, pool)
-	providers := []string{journey.provider}
-	if _, err := pool.Exec(t.Context(), `UPDATE olp.code_accounts SET enabled=false WHERE id=$1`, journey.second); err != nil {
-		t.Fatal(err)
-	}
-	pinned, err := journey.store.BindConnection(t.Context(), journey.route, journey.key, code.Identity{Conversation: "pinned-model-less"}, "", providers)
-	if err != nil || pinned.Account.ID != journey.first {
-		t.Fatalf("initial pinned connection = %+v, %v", pinned, err)
-	}
-	if _, err := pool.Exec(t.Context(), `UPDATE olp.code_accounts SET enabled=true WHERE id=$1`, journey.second); err != nil {
-		t.Fatal(err)
-	}
+	journey.setSecondEnabled(t, pool, false)
+	journey.requireBinding(t, "", "pinned-model-less", journey.first)
+	journey.setSecondEnabled(t, pool, true)
 	now := time.Now().UTC().Truncate(time.Second)
 	late := now.Add(20 * time.Minute)
-	if err := journey.store.ObserveCooldownClass(t.Context(), journey.first, "other", adapter.Classification{Class: code.CooldownCapacity, Scope: adapter.ScopeModel, RetryAt: late}, now); err != nil {
-		t.Fatal(err)
-	}
-	reconnected, err := journey.store.BindConnection(t.Context(), journey.route, journey.key, code.Identity{Conversation: "pinned-model-less"}, "", providers)
-	if err != nil || reconnected.Account.ID != journey.first {
-		t.Fatalf("model-less reconnect = %+v, %v, want account %s", reconnected, err, journey.first)
-	}
-	healthy, err := journey.store.Admit(t.Context(), sessions.Admission{Route: journey.route, APIKeyID: journey.key, Operation: code.Operation{Name: "responses", Model: "model", Identity: code.Identity{Conversation: "pinned-model-less"}}, Providers: providers})
+	journey.observe(t, journey.first, "other", adapter.Classification{Class: code.CooldownCapacity, Scope: adapter.ScopeModel, RetryAt: late}, now)
+	journey.requireBinding(t, "", "pinned-model-less", journey.first)
+	healthy, err := journey.admit(t, "model", "pinned-model-less")
 	if err != nil || healthy.Account.ID != journey.first {
 		t.Fatalf("healthy generation = %+v, %v, want account %s", healthy, err, journey.first)
 	}
-	_, err = journey.store.Admit(t.Context(), sessions.Admission{Route: journey.route, APIKeyID: journey.key, Operation: code.Operation{Name: "responses", Model: "other", Identity: code.Identity{Conversation: "pinned-model-less"}}, Providers: providers})
-	var refusal *code.Refusal
-	if !errors.As(err, &refusal) || refusal.Code != "code_account_unavailable" || refusal.RetryAt == nil || !refusal.RetryAt.Equal(late) {
-		t.Fatalf("cooled generation = %v (%+v), want retry at %s", err, refusal, late)
-	}
-	bound, err := journey.store.BindConnection(t.Context(), journey.route, journey.key, code.Identity{Conversation: "new-model-less"}, "", providers)
-	if err != nil || bound.Account.ID != journey.second {
-		t.Fatalf("model-less connection = %+v, %v, want account %s", bound, err, journey.second)
-	}
+	_, err = journey.admit(t, "other", "pinned-model-less")
+	requireCodeCooldown(t, "cooled generation", err, late)
+	bound := journey.requireBinding(t, "", "new-model-less", journey.second)
 	decisions := codeConnectionDecisions(t, pool, bound.Binding.RootID)
 	if len(decisions) != 1 || len(decisions[0].Skipped) != 1 || decisions[0].Skipped[0].AccountID != journey.first || decisions[0].Skipped[0].Class != code.SkipCooldown {
 		t.Fatalf("model-less selection = %+v", decisions)
 	}
-	if _, err := pool.Exec(t.Context(), `UPDATE olp.code_accounts SET enabled=false WHERE id=$1`, journey.second); err != nil {
-		t.Fatal(err)
-	}
-	hinted, err := journey.store.BindConnection(t.Context(), journey.route, journey.key, code.Identity{Conversation: "hinted-model"}, "model", providers)
-	if err != nil || hinted.Account.ID != journey.first {
-		t.Fatalf("hinted connection = %+v, %v", hinted, err)
-	}
-	if err := journey.store.ObserveCooldownClass(t.Context(), journey.first, "model", adapter.Classification{Class: code.CooldownCapacity, Scope: adapter.ScopeModel, RetryAt: now.Add(10 * time.Minute)}, now); err != nil {
-		t.Fatal(err)
-	}
-	reconnectedAll, err := journey.store.BindConnection(t.Context(), journey.route, journey.key, code.Identity{Conversation: "pinned-model-less"}, "", providers)
-	if err != nil || reconnectedAll.Account.ID != journey.first {
-		t.Fatalf("model-less reconnect with both models cooling = %+v, %v", reconnectedAll, err)
-	}
-	_, err = journey.store.BindConnection(t.Context(), journey.route, journey.key, code.Identity{Conversation: "pinned-model-less"}, "model", providers)
-	if !errors.As(err, &refusal) || refusal.Code != "code_account_unavailable" || refusal.RetryAt == nil || !refusal.RetryAt.Equal(now.Add(10*time.Minute)) {
-		t.Fatalf("hinted reconnect = %v (%+v), want model cooldown", err, refusal)
-	}
-	_, err = journey.store.BindConnection(t.Context(), journey.route, journey.key, code.Identity{Conversation: "new-model-less-both"}, "", providers)
-	if !errors.As(err, &refusal) || refusal.Code != "code_account_unavailable" || refusal.RetryAt == nil || !refusal.RetryAt.Equal(late) {
-		t.Fatalf("new model-less connection = %v (%+v), want retry at %s", err, refusal, late)
-	}
+	journey.setSecondEnabled(t, pool, false)
+	journey.requireBinding(t, "model", "hinted-model", journey.first)
+	journey.observe(t, journey.first, "model", adapter.Classification{Class: code.CooldownCapacity, Scope: adapter.ScopeModel, RetryAt: now.Add(10 * time.Minute)}, now)
+	journey.requireBinding(t, "", "pinned-model-less", journey.first)
+	_, err = journey.bind(t, "model", "pinned-model-less")
+	requireCodeCooldown(t, "hinted reconnect", err, now.Add(10*time.Minute))
+	_, err = journey.bind(t, "", "new-model-less-both")
+	requireCodeCooldown(t, "new model-less connection", err, late)
 	credentialReset := now.Add(30 * time.Minute)
-	if err := journey.store.ObserveCooldownClass(t.Context(), journey.first, "", adapter.Classification{Class: code.CooldownQuota, Scope: adapter.ScopeCredential, RetryAt: credentialReset}, now); err != nil {
-		t.Fatal(err)
-	}
-	_, err = journey.store.BindConnection(t.Context(), journey.route, journey.key, code.Identity{Conversation: "pinned-model-less"}, "", providers)
-	if !errors.As(err, &refusal) || refusal.Code != "code_account_unavailable" || refusal.RetryAt == nil || !refusal.RetryAt.Equal(credentialReset) {
-		t.Fatalf("credential-cooled reconnect = %v (%+v), want retry at %s", err, refusal, credentialReset)
-	}
+	journey.observe(t, journey.first, "", adapter.Classification{Class: code.CooldownQuota, Scope: adapter.ScopeCredential, RetryAt: credentialReset}, now)
+	_, err = journey.bind(t, "", "pinned-model-less")
+	requireCodeCooldown(t, "credential-cooled reconnect", err, credentialReset)
 }
 
-func codeModelLessConnectionRequiresUsefulModelHint(t *testing.T, pool *pgxpool.Pool) {
+func TestCodeConnectionModelHints(t *testing.T) {
+	t.Parallel()
+	pool, _ := harness.Database(t)
 	for _, tc := range []struct {
 		name        string
 		credential  bool
@@ -196,32 +181,23 @@ func codeModelLessConnectionRequiresUsefulModelHint(t *testing.T, pool *pgxpool.
 			accounts := []string{journey.first, journey.second}
 			now := time.Now().UTC().Truncate(time.Second)
 			if tc.credential {
-				for i, account := range []string{journey.first, journey.second} {
-					if err := journey.store.ObserveCooldownClass(t.Context(), account, "", adapter.Classification{Class: code.CooldownQuota, Scope: adapter.ScopeCredential, RetryAt: now.Add(time.Duration(i+1) * 10 * time.Minute)}, now); err != nil {
-						t.Fatal(err)
-					}
+				for i, account := range accounts {
+					journey.observe(t, account, "", adapter.Classification{Class: code.CooldownQuota, Scope: adapter.ScopeCredential, RetryAt: now.Add(time.Duration(i+1) * 10 * time.Minute)}, now)
 				}
 			}
 			if tc.splitModels {
-				for i, account := range []string{journey.first, journey.second} {
-					if err := journey.store.ObserveCooldownClass(t.Context(), account, journey.route.Models[i], adapter.Classification{Class: code.CooldownCapacity, Scope: adapter.ScopeModel, RetryAt: now.Add(10 * time.Minute)}, now); err != nil {
-						t.Fatal(err)
-					}
+				for i, account := range accounts {
+					journey.observe(t, account, journey.route.Models[i], adapter.Classification{Class: code.CooldownCapacity, Scope: adapter.ScopeModel, RetryAt: now.Add(10 * time.Minute)}, now)
 				}
 			}
 			if tc.disjoint {
-				if _, err := pool.Exec(t.Context(), `UPDATE olp.code_accounts SET models=CASE WHEN id=$1 THEN '["model"]'::jsonb ELSE '["other"]'::jsonb END WHERE id=ANY($2::uuid[])`, journey.first, accounts); err != nil {
-					t.Fatal(err)
-				}
+				mustExec(t, pool, `UPDATE olp.code_accounts SET models=CASE WHEN id=$1 THEN '["model"]'::jsonb ELSE '["other"]'::jsonb END WHERE id=ANY($2::uuid[])`, journey.first, accounts)
 			}
 			if tc.disabled {
-				if _, err := pool.Exec(t.Context(), `UPDATE olp.code_accounts SET enabled=false WHERE id=ANY($1::uuid[])`, accounts); err != nil {
-					t.Fatal(err)
-				}
+				mustExec(t, pool, `UPDATE olp.code_accounts SET enabled=false WHERE id=ANY($1::uuid[])`, accounts)
 			}
-			providers := []string{journey.provider}
 			conversation := uuid.NewString()
-			_, err := journey.store.BindConnection(t.Context(), journey.route, journey.key, code.Identity{Conversation: "model-less-" + conversation}, "", providers)
+			_, err := journey.bind(t, "", "model-less-"+conversation)
 			var refusal *code.Refusal
 			if !errors.As(err, &refusal) || refusal.Code != tc.wantCode {
 				t.Fatalf("model-less refusal = %v (%+v), want %s", err, refusal, tc.wantCode)
@@ -230,8 +206,8 @@ func codeModelLessConnectionRequiresUsefulModelHint(t *testing.T, pool *pgxpool.
 				t.Fatalf("credential retry = %+v, want %s", refusal.RetryAt, now.Add(10*time.Minute))
 			}
 			for _, model := range journey.route.Models {
-				_, err := journey.store.BindConnection(t.Context(), journey.route, journey.key, code.Identity{Conversation: "hinted-" + model + "-" + conversation}, model, providers)
-				if (tc.credential || tc.disabled) && err == nil || !tc.credential && !tc.disabled && err != nil {
+				_, err := journey.bind(t, model, "hinted-"+model+"-"+conversation)
+				if (err != nil) != (tc.credential || tc.disabled) {
 					t.Errorf("hinted connection for %s = %v", model, err)
 				}
 			}
@@ -239,32 +215,25 @@ func codeModelLessConnectionRequiresUsefulModelHint(t *testing.T, pool *pgxpool.
 	}
 }
 
-func codeModelCooldownFollowsAliasTarget(t *testing.T, pool *pgxpool.Pool) {
+func TestCodeAliasCooldown(t *testing.T) {
+	t.Parallel()
+	pool, _ := harness.Database(t)
 	journey := seedCooldownJourney(t, pool)
-	if _, err := pool.Exec(t.Context(), `UPDATE olp.code_accounts SET enabled=false WHERE id=$1`, journey.second); err != nil {
-		t.Fatal(err)
-	}
+	journey.setSecondEnabled(t, pool, false)
 	observed := time.Now().UTC().Truncate(time.Second)
 	reset := observed.Add(time.Hour)
-	if err := journey.store.ObserveCooldownClass(t.Context(), journey.first, "model", adapter.Classification{Class: code.CooldownCapacity, Scope: adapter.ScopeModel, RetryAt: reset}, observed); err != nil {
-		t.Fatal(err)
-	}
+	journey.observe(t, journey.first, "model", adapter.Classification{Class: code.CooldownCapacity, Scope: adapter.ScopeModel, RetryAt: reset}, observed)
+	journey.route.ModelRewriting = true
+	journey.route.Aliases = map[string]string{"first-alias": "model", "second-alias": "model"}
 	route := journey.route
-	route.ModelRewriting = true
-	route.Aliases = map[string]string{"first-alias": "model", "second-alias": "model"}
 	document, err := json.Marshal(route)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pool.Exec(t.Context(), `UPDATE olp.code_route_revisions SET document=$2 WHERE id=$1`, route.RevisionID, document); err != nil {
-		t.Fatal(err)
-	}
+	mustExec(t, pool, `UPDATE olp.code_route_revisions SET document=$2 WHERE id=$1`, route.RevisionID, document)
 	for _, alias := range []string{"first-alias", "second-alias"} {
-		_, err := journey.store.Admit(t.Context(), sessions.Admission{Route: route, APIKeyID: journey.key, Operation: code.Operation{Name: "responses", Model: alias, Identity: code.Identity{Conversation: uuid.NewString()}}, Providers: []string{journey.provider}})
-		var refusal *code.Refusal
-		if !errors.As(err, &refusal) || refusal.Code != "code_account_unavailable" || refusal.RetryAt == nil || !refusal.RetryAt.Equal(reset) {
-			t.Fatalf("cooled target via %s = %v (%+v), want refusal until %s", alias, err, refusal, reset)
-		}
+		_, err := journey.admit(t, alias, uuid.NewString())
+		requireCodeCooldown(t, alias, err, reset)
 	}
 	checkCatalog := func(want []string) {
 		t.Helper()
@@ -284,13 +253,9 @@ func codeModelCooldownFollowsAliasTarget(t *testing.T, pool *pgxpool.Pool) {
 		}
 	}
 	checkCatalog([]string{"other"})
-	if _, err := pool.Exec(t.Context(), `UPDATE olp.code_accounts SET enabled=true WHERE id=$1`, journey.second); err != nil {
-		t.Fatal(err)
-	}
+	journey.setSecondEnabled(t, pool, true)
 	checkCatalog([]string{"first-alias", "model", "other", "second-alias"})
-	if _, err := pool.Exec(t.Context(), `UPDATE olp.code_accounts SET enabled=false WHERE id=$1`, journey.second); err != nil {
-		t.Fatal(err)
-	}
+	journey.setSecondEnabled(t, pool, false)
 	republished := route
 	republished.RevisionID = uuid.NewString()
 	republished.Revision = 2
@@ -299,36 +264,25 @@ func codeModelCooldownFollowsAliasTarget(t *testing.T, pool *pgxpool.Pool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pool.Exec(t.Context(), `INSERT INTO olp.code_route_revisions(id,route_id,revision,document,connections,created_by) SELECT $1,route_id,2,$2,connections,created_by FROM olp.code_route_revisions WHERE id=$3`, republished.RevisionID, republishedDocument, route.RevisionID); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := pool.Exec(t.Context(), `UPDATE olp.code_routes SET latest_revision_id=$2 WHERE id=$1`, route.ID, republished.RevisionID); err != nil {
-		t.Fatal(err)
-	}
-	permit, err := journey.store.Admit(t.Context(), sessions.Admission{Route: republished, APIKeyID: journey.key, Operation: code.Operation{Name: "responses", Model: "first-alias", Identity: code.Identity{Conversation: uuid.NewString()}}, Providers: []string{journey.provider}})
+	mustExec(t, pool, `INSERT INTO olp.code_route_revisions(id,route_id,revision,document,connections,created_by) SELECT $1,route_id,2,$2,connections,created_by FROM olp.code_route_revisions WHERE id=$3`, republished.RevisionID, republishedDocument, route.RevisionID)
+	mustExec(t, pool, `UPDATE olp.code_routes SET latest_revision_id=$2 WHERE id=$1`, route.ID, republished.RevisionID)
+	journey.route = republished
+	permit, err := journey.admit(t, "first-alias", uuid.NewString())
 	if err != nil || permit.Account.ID != journey.first || permit.Attempt.Model != "other" {
 		t.Fatalf("same alias with a different target = %+v, %v", permit, err)
 	}
 }
 
-func codeRecoveryRecordsActualDestinationSelection(t *testing.T, pool *pgxpool.Pool) {
+func TestCodeRecoverySelection(t *testing.T) {
+	t.Parallel()
+	pool, _ := harness.Database(t)
 	journey := seedCooldownJourney(t, pool)
 	third, credential := uuid.NewString(), uuid.NewString()
-	statements := []struct {
-		sql  string
-		args []any
-	}{
-		{`INSERT INTO olp.provider_credentials(id,provider_id,version,principal,plugin_digest,grant_facts,profile_id) VALUES($1,$2,3,'third-principal',repeat('0',64),'{}','codex-subscription')`, []any{credential, journey.provider}},
-		{`INSERT INTO olp.provider_grants(credential_id) VALUES($1)`, []any{credential}},
-		{`INSERT INTO olp.code_accounts(id,project_id,provider_id,credential_id,principal,name,models,etag,created_by,enabled) SELECT $1,project_id,provider_id,$2,'third-principal','third',models,$3,created_by,false FROM olp.code_accounts WHERE id=$4`, []any{third, credential, uuid.NewString(), journey.first}},
-		{`INSERT INTO olp.code_pool_accounts(pool_id,account_id,weight) VALUES($1,$2,1)`, []any{journey.route.PoolID, third}},
-		{`UPDATE olp.code_accounts SET enabled=false WHERE id=$1`, []any{journey.second}},
-	}
-	for _, statement := range statements {
-		if _, err := pool.Exec(t.Context(), statement.sql, statement.args...); err != nil {
-			t.Fatal(err)
-		}
-	}
+	mustExec(t, pool, `INSERT INTO olp.provider_credentials(id,provider_id,version,principal,plugin_digest,grant_facts,profile_id) VALUES($1,$2,3,'third-principal',repeat('0',64),'{}','codex-subscription')`, credential, journey.provider)
+	mustExec(t, pool, `INSERT INTO olp.provider_grants(credential_id) VALUES($1)`, credential)
+	mustExec(t, pool, `INSERT INTO olp.code_accounts(id,project_id,provider_id,credential_id,principal,name,models,etag,created_by,enabled) SELECT $1,project_id,provider_id,$2,'third-principal','third',models,$3,created_by,false FROM olp.code_accounts WHERE id=$4`, third, credential, uuid.NewString(), journey.first)
+	mustExec(t, pool, `INSERT INTO olp.code_pool_accounts(pool_id,account_id,weight) VALUES($1,$2,1)`, journey.route.PoolID, third)
+	mustExec(t, pool, `UPDATE olp.code_accounts SET enabled=false WHERE id=$1`, journey.second)
 	journey.route.InitialRecoveryAttempts = 1
 	journey.route.ModelRewriting = true
 	journey.route.ModelPools = map[string][]string{"model": {"model", "other"}}
@@ -336,9 +290,7 @@ func codeRecoveryRecordsActualDestinationSelection(t *testing.T, pool *pgxpool.P
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pool.Exec(t.Context(), `UPDATE olp.code_route_revisions SET document=$2 WHERE id=$1`, journey.route.RevisionID, document); err != nil {
-		t.Fatal(err)
-	}
+	mustExec(t, pool, `UPDATE olp.code_route_revisions SET document=$2 WHERE id=$1`, journey.route.RevisionID, document)
 	admission := journey.admission("model", "recovery-decision")
 	admission.InitialRecovery = true
 	first, err := journey.store.Admit(t.Context(), admission)
@@ -347,16 +299,10 @@ func codeRecoveryRecordsActualDestinationSelection(t *testing.T, pool *pgxpool.P
 	}
 	settleRejectedCodeAttempt(t, journey.store, first.Attempt.ID, 429)
 	now := time.Now().UTC()
-	if err := journey.store.ObserveCooldownClass(t.Context(), journey.first, "", adapter.Classification{Class: code.CooldownQuota, Scope: adapter.ScopeCredential, RetryAt: now.Add(time.Hour)}, now); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := pool.Exec(t.Context(), `UPDATE olp.code_accounts SET enabled=true WHERE id=ANY($1::uuid[])`, []string{journey.second, third}); err != nil {
-		t.Fatal(err)
-	}
+	journey.observe(t, journey.first, "", adapter.Classification{Class: code.CooldownQuota, Scope: adapter.ScopeCredential, RetryAt: now.Add(time.Hour)}, now)
+	mustExec(t, pool, `UPDATE olp.code_accounts SET enabled=true WHERE id=ANY($1::uuid[])`, []string{journey.second, third})
 	for _, account := range []string{journey.second, third} {
-		if err := journey.store.ObserveCooldownClass(t.Context(), account, "model", adapter.Classification{Class: code.CooldownCapacity, Scope: adapter.ScopeModel, RetryAt: now.Add(time.Hour)}, now); err != nil {
-			t.Fatal(err)
-		}
+		journey.observe(t, account, "model", adapter.Classification{Class: code.CooldownCapacity, Scope: adapter.ScopeModel, RetryAt: now.Add(time.Hour)}, now)
 	}
 	admission.Recovery = &sessions.Recovery{From: first.Attempt.ID, Envelope: "codex_usage_limit_reached", Number: 1}
 	recovered, err := journey.store.Admit(t.Context(), admission)
@@ -385,115 +331,87 @@ func settleRejectedCodeAttempt(t *testing.T, store *sessions.Store, id string, s
 	}
 }
 
-func codeTreeRefusalUsesPreferredAccountRecovery(t *testing.T, pool *pgxpool.Pool) {
+func TestCodeTreeRecovery(t *testing.T) {
+	t.Parallel()
+	pool, _ := harness.Database(t)
 	journey := seedCooldownJourney(t, pool)
-	if _, err := pool.Exec(t.Context(), `UPDATE olp.code_accounts SET enabled=false WHERE id=$1`, journey.second); err != nil {
-		t.Fatal(err)
-	}
-	root, err := journey.store.Admit(t.Context(), journey.admission("model", "tree-recovery"))
+	journey.setSecondEnabled(t, pool, false)
+	root, err := journey.admit(t, "model", "tree-recovery")
 	if err != nil || root.Account.ID != journey.first {
 		t.Fatalf("root admission = %+v, %v", root, err)
 	}
 	provider, credential, alternative := uuid.NewString(), uuid.NewString(), uuid.NewString()
-	statements := []struct {
-		sql  string
-		args []any
-	}{
-		{`INSERT INTO olp.providers(id,project_id,name,kind,state,configuration,etag,slots_etag,created_by) SELECT $1,project_id,'tree-alternative','plugin','active','{}',$2,$3,created_by FROM olp.code_accounts WHERE id=$4`, []any{provider, uuid.NewString(), uuid.NewString(), journey.first}},
-		{`INSERT INTO olp.provider_credentials(id,provider_id,version,principal,plugin_digest,grant_facts,profile_id) VALUES($1,$2,1,'alternative',repeat('0',64),'{}','zai-coding-plan')`, []any{credential, provider}},
-		{`INSERT INTO olp.provider_grants(credential_id) VALUES($1)`, []any{credential}},
-		{`INSERT INTO olp.code_accounts(id,project_id,provider_id,credential_id,principal,name,models,etag,created_by) SELECT $1,project_id,$2,$3,'alternative','alternative','["other"]',$4,created_by FROM olp.code_accounts WHERE id=$5`, []any{alternative, provider, credential, uuid.NewString(), journey.first}},
-		{`INSERT INTO olp.code_pool_accounts(pool_id,account_id,weight) VALUES($1,$2,1)`, []any{journey.route.PoolID, alternative}},
-		{`UPDATE olp.code_route_revisions SET connections=jsonb_set(connections,ARRAY[$2::text],$3::jsonb,true) WHERE id=$1`, []any{journey.route.RevisionID, provider, `{"kind":"plugin","auth_mode":"grant","profile_id":"zai-coding-plan","profile_revision":"` + strings.Repeat("0", 64) + `"}`}},
-	}
-	for _, statement := range statements {
-		if _, err := pool.Exec(t.Context(), statement.sql, statement.args...); err != nil {
-			t.Fatal(err)
-		}
-	}
+	mustExec(t, pool, `INSERT INTO olp.providers(id,project_id,name,kind,state,configuration,etag,slots_etag,created_by) SELECT $1,project_id,'tree-alternative','plugin','active','{}',$2,$3,created_by FROM olp.code_accounts WHERE id=$4`, provider, uuid.NewString(), uuid.NewString(), journey.first)
+	mustExec(t, pool, `INSERT INTO olp.provider_credentials(id,provider_id,version,principal,plugin_digest,grant_facts,profile_id) VALUES($1,$2,1,'alternative',repeat('0',64),'{}','zai-coding-plan')`, credential, provider)
+	mustExec(t, pool, `INSERT INTO olp.provider_grants(credential_id) VALUES($1)`, credential)
+	mustExec(t, pool, `INSERT INTO olp.code_accounts(id,project_id,provider_id,credential_id,principal,name,models,etag,created_by) SELECT $1,project_id,$2,$3,'alternative','alternative','["other"]',$4,created_by FROM olp.code_accounts WHERE id=$5`, alternative, provider, credential, uuid.NewString(), journey.first)
+	mustExec(t, pool, `INSERT INTO olp.code_pool_accounts(pool_id,account_id,weight) VALUES($1,$2,1)`, journey.route.PoolID, alternative)
+	mustExec(t, pool, `UPDATE olp.code_route_revisions SET connections=jsonb_set(connections,ARRAY[$2::text],$3::jsonb,true) WHERE id=$1`, journey.route.RevisionID, provider, `{"kind":"plugin","auth_mode":"grant","profile_id":"zai-coding-plan","profile_revision":"`+strings.Repeat("0", 64)+`"}`)
 	base := time.Now().UTC().Truncate(time.Second)
 	preferredRetry := base.Add(30 * time.Minute)
 	for _, observation := range []struct {
 		account string
 		retryAt time.Time
 	}{{journey.first, preferredRetry}, {alternative, base.Add(5 * time.Minute)}} {
-		if err := journey.store.ObserveCooldownClass(t.Context(), observation.account, "other", adapter.Classification{Class: code.CooldownRate, Scope: adapter.ScopeModel, RetryAt: observation.retryAt}, base); err != nil {
-			t.Fatal(err)
-		}
+		journey.observe(t, observation.account, "other", adapter.Classification{Class: code.CooldownRate, Scope: adapter.ScopeModel, RetryAt: observation.retryAt}, base)
 	}
-	_, err = journey.store.Admit(t.Context(), sessions.Admission{Route: journey.route, APIKeyID: journey.key, Operation: code.Operation{Name: "responses", Model: "other", Identity: code.Identity{Conversation: "tree-recovery"}}, Providers: []string{journey.provider, provider}})
+	admission := journey.admission("other", "tree-recovery")
+	admission.Providers = []string{journey.provider, provider}
+	_, err = journey.store.Admit(t.Context(), admission)
 	var refusal *code.Refusal
 	if !errors.As(err, &refusal) || refusal.RetryAt == nil || !refusal.RetryAt.Equal(preferredRetry) {
 		t.Fatalf("tree refusal = %v (%+v), want preferred account recovery at %s", err, refusal, preferredRetry)
 	}
 }
 
-func TestCodeActiveAllowanceJourneys(t *testing.T) {
-	t.Parallel()
-	pool, _ := harness.Database(t)
-	t.Run("Codex", func(t *testing.T) { codeActiveAllowanceDoesNotAffectBands(t, pool) })
-	t.Run("MiniMax", func(t *testing.T) { codeMiniMaxActiveRemainsDoesNotAffectBands(t, pool) })
-}
-
-func codeActiveAllowanceDoesNotAffectBands(t *testing.T, pool *pgxpool.Pool) {
+func seedActiveAllowance(t *testing.T, pool *pgxpool.Pool, profile, model string) cooldownJourney {
+	t.Helper()
 	user, project, provider := uuid.NewString(), uuid.NewString(), uuid.NewString()
 	active, unknown := uuid.NewString(), uuid.NewString()
 	key, poolID, routeID, revisionID := uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString()
-	route := code.Route{ID: routeID, ProjectID: project, Slug: "active-allowance", PoolID: poolID, Models: []string{"model"}, Enabled: true, RevisionID: revisionID, Revision: 1, ETag: uuid.NewString()}
-	document, err := json.Marshal(route)
-	if err != nil {
-		t.Fatal(err)
-	}
-	configuration := `{"kind":"plugin","auth_mode":"grant","profile_id":"codex-subscription","profile_revision":"` + strings.Repeat("0", 64) + `"}`
+	route := code.Route{ID: routeID, ProjectID: project, Slug: "active-allowance", PoolID: poolID, Models: []string{model}, Enabled: true, RevisionID: revisionID, Revision: 1, ETag: uuid.NewString()}
+	configuration := `{"kind":"plugin","auth_mode":"grant","profile_id":"` + profile + `","profile_revision":"` + strings.Repeat("0", 64) + `"}`
 	connections := `{"` + provider + `":` + configuration + `}`
-	statements := []struct {
-		sql  string
-		args []any
-	}{
-		{`INSERT INTO olp.users(id, email, display_name, role, etag) VALUES($1, 'active@example.invalid', 'Journey', 'owner', $2)`, []any{user, uuid.NewString()}},
-		{`INSERT INTO olp.projects(id, name, etag, created_by) VALUES($1, 'active-band', $2, $3)`, []any{project, uuid.NewString(), user}},
-		{`INSERT INTO olp.providers(id, project_id, name, kind, state, configuration, etag, slots_etag, created_by) VALUES($1, $2, 'active-band', 'plugin', 'active', $3, $4, $5, $6)`, []any{provider, project, configuration, uuid.NewString(), uuid.NewString(), user}},
-		{`INSERT INTO olp.api_keys(id, lookup_id, digest, name, created_by, policy, etag, project_id) VALUES($1, 'active-lookup', '\x00', 'journey', $2, '{"scopes":["inference"]}', $3, $4)`, []any{key, user, uuid.NewString(), project}},
-		{`INSERT INTO olp.code_pools(id, project_id, name, kind, etag, created_by) VALUES($1, $2, 'active-band', 'shared', $3, $4)`, []any{poolID, project, uuid.NewString(), user}},
-		{`INSERT INTO olp.code_pool_keys(pool_id, api_key_id) VALUES($1, $2)`, []any{poolID, key}},
-		{`INSERT INTO olp.code_routes(id, project_id, slug, draft, etag, created_by) VALUES($1, $2, 'active-band', '{}', $3, $4)`, []any{routeID, project, uuid.NewString(), user}},
-		{`INSERT INTO olp.code_route_revisions(id, route_id, revision, document, connections, created_by) VALUES($1, $2, 1, $3, $4, $5)`, []any{revisionID, routeID, document, connections, user}},
-		{`UPDATE olp.code_routes SET latest_revision_id=$2 WHERE id=$1`, []any{routeID, revisionID}},
-	}
+	mustExec(t, pool, `INSERT INTO olp.users(id, email, display_name, role, etag) VALUES($1, $2, 'Journey', 'owner', $3)`, user, "active@example.invalid", uuid.NewString())
+	mustExec(t, pool, `INSERT INTO olp.projects(id, name, etag, created_by) VALUES($1, $2, $3, $4)`, project, "active-band", uuid.NewString(), user)
+	mustExec(t, pool, `INSERT INTO olp.providers(id, project_id, name, kind, state, configuration, etag, slots_etag, created_by) VALUES($1, $2, $3, 'plugin', 'active', $4, $5, $6, $7)`, provider, project, "active-band", configuration, uuid.NewString(), uuid.NewString(), user)
+	mustExec(t, pool, `INSERT INTO olp.api_keys(id, lookup_id, digest, name, created_by, policy, etag, project_id) VALUES($1, $2, '\x00', 'journey', $3, '{"scopes":["inference"]}', $4, $5)`, key, "active-lookup", user, uuid.NewString(), project)
+	mustExec(t, pool, `INSERT INTO olp.code_pools(id, project_id, name, kind, etag, created_by) VALUES($1, $2, $3, 'shared', $4, $5)`, poolID, project, "active-band", uuid.NewString(), user)
+	mustExec(t, pool, `INSERT INTO olp.code_pool_keys(pool_id, api_key_id) VALUES($1, $2)`, poolID, key)
+	seedCodeRoute(t, pool, route, user, connections)
 	for index, account := range []struct {
 		id        string
 		principal string
 	}{{active, "active-principal"}, {unknown, "unknown-principal"}} {
 		credential := uuid.NewString()
-		statements = append(statements,
-			struct {
-				sql  string
-				args []any
-			}{`INSERT INTO olp.provider_credentials(id, provider_id, version, principal, plugin_digest, grant_facts, profile_id) VALUES($1, $2, $3, $4, repeat('0',64), '{}', 'codex-subscription')`, []any{credential, provider, index + 1, account.principal}},
-			struct {
-				sql  string
-				args []any
-			}{`INSERT INTO olp.provider_grants(credential_id) VALUES($1)`, []any{credential}},
-			struct {
-				sql  string
-				args []any
-			}{`INSERT INTO olp.code_accounts(id, project_id, provider_id, credential_id, principal, name, models, etag, created_by) VALUES($1, $2, $3, $4, $5, $6, '["model"]', $7, $8)`, []any{account.id, project, provider, credential, account.principal, account.principal, uuid.NewString(), user}},
-			struct {
-				sql  string
-				args []any
-			}{`INSERT INTO olp.code_pool_accounts(pool_id, account_id, weight) VALUES($1, $2, 1)`, []any{poolID, account.id}},
-		)
+		mustExec(t, pool, `INSERT INTO olp.provider_credentials(id, provider_id, version, principal, plugin_digest, grant_facts, profile_id) VALUES($1, $2, $3, $4, repeat('0',64), '{}', $5)`, credential, provider, index+1, account.principal, profile)
+		mustExec(t, pool, `INSERT INTO olp.provider_grants(credential_id) VALUES($1)`, credential)
+		mustExec(t, pool, `INSERT INTO olp.code_accounts(id, project_id, provider_id, credential_id, principal, name, models, etag, created_by) VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9)`, account.id, project, provider, credential, account.principal, account.principal, route.Models, uuid.NewString(), user)
+		mustExec(t, pool, `INSERT INTO olp.code_pool_accounts(pool_id, account_id, weight) VALUES($1, $2, 1)`, poolID, account.id)
 	}
-	for _, statement := range statements {
-		if _, err := pool.Exec(t.Context(), statement.sql, statement.args...); err != nil {
-			t.Fatal(err)
-		}
+
+	return cooldownJourney{store: sessions.New(pool), route: route, key: key, provider: provider, first: active, second: unknown}
+}
+
+func (j cooldownJourney) requireActiveAccount(t *testing.T, pool *pgxpool.Pool, operation, conversation string) {
+	t.Helper()
+	j.setSecondEnabled(t, pool, false)
+	admission := j.admission(j.route.Models[0], conversation)
+	admission.Operation.Name = operation
+	permit, err := j.store.Admit(t.Context(), admission)
+	if err != nil || permit.Account.ID != j.first {
+		t.Fatalf("%s chose account %s with error %v, want %s", operation, permit.Account.ID, err, j.first)
 	}
+}
+
+func TestCodeCodexActiveAllowance(t *testing.T) {
+	t.Parallel()
+	pool, _ := harness.Database(t)
+	journey := seedActiveAllowance(t, pool, "codex-subscription", "model")
+	active, unknown := journey.first, journey.second
 	base := time.Now().UTC().Truncate(time.Second)
-	if _, err := pool.Exec(t.Context(), `UPDATE olp.code_accounts SET allowance_read_requested_at=$2 WHERE id=$1`, active, base.Add(-time.Minute)); err != nil {
-		t.Fatal(err)
-	}
-	store := sessions.New(pool)
+	mustExec(t, pool, `UPDATE olp.code_accounts SET allowance_read_requested_at=$2 WHERE id=$1`, active, base.Add(-time.Minute))
+	store := journey.store
 	due, err := store.DueAllowanceReads(t.Context(), base, 50, []string{"codex-subscription"})
 	if err != nil {
 		t.Fatal(err)
@@ -527,16 +445,7 @@ func codeActiveAllowanceDoesNotAffectBands(t *testing.T, pool *pgxpool.Pool) {
 	if len(due) != 1 || due[0].Account.ID != unknown {
 		t.Fatalf("fresh active evidence must not be due again, got %+v", due)
 	}
-	if _, err := pool.Exec(t.Context(), `UPDATE olp.code_accounts SET enabled=false WHERE id=$1`, unknown); err != nil {
-		t.Fatal(err)
-	}
-	permit, err := store.Admit(t.Context(), sessions.Admission{Route: route, APIKeyID: key, Operation: code.Operation{Name: "responses", Model: "model", Identity: code.Identity{Conversation: "active-conv-0"}}, Providers: []string{provider}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if permit.Account.ID != active {
-		t.Fatalf("chosen account = %s", permit.Account.ID)
-	}
+	journey.requireActiveAccount(t, pool, "responses", "active-conv-0")
 	passive := code.Allowance{Windows: []code.AllowanceWindow{{LimitID: "codex", Window: "primary", Unit: code.AllowanceUnitPercent, Evidence: code.AllowanceEvidencePassive, UsedPercent: 40, RemainingPercent: 60, ResetsAt: &reset, ObservedAt: base}}, ObservedAt: base}
 	if err := store.ObserveAllowance(t.Context(), active, passive); err != nil {
 		t.Fatal(err)
@@ -551,68 +460,16 @@ func codeActiveAllowanceDoesNotAffectBands(t *testing.T, pool *pgxpool.Pool) {
 	if len(stored.Windows) != 1 || stored.Windows[0].Evidence != code.AllowanceEvidencePassive || stored.Windows[0].RemainingPercent != 60 || stored.Credits == nil {
 		t.Fatalf("allowance after failed read = %+v, want passive window and credits preserved", stored)
 	}
-
 }
 
-func codeMiniMaxActiveRemainsDoesNotAffectBands(t *testing.T, pool *pgxpool.Pool) {
-	user, project, provider := uuid.NewString(), uuid.NewString(), uuid.NewString()
-	active, unknown := uuid.NewString(), uuid.NewString()
-	key, poolID, routeID, revisionID := uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString()
-	route := code.Route{ID: routeID, ProjectID: project, Slug: "minimax-active-allowance", PoolID: poolID, Models: []string{"MiniMax-M3"}, Enabled: true, RevisionID: revisionID, Revision: 1, ETag: uuid.NewString()}
-	document, err := json.Marshal(route)
-	if err != nil {
-		t.Fatal(err)
-	}
-	configuration := `{"kind":"plugin","auth_mode":"grant","profile_id":"minimax-plan","profile_revision":"` + strings.Repeat("0", 64) + `"}`
-	connections := `{"` + provider + `":` + configuration + `}`
-	statements := []struct {
-		sql  string
-		args []any
-	}{
-		{`INSERT INTO olp.users(id, email, display_name, role, etag) VALUES($1, 'minimax-active@example.invalid', 'Journey', 'owner', $2)`, []any{user, uuid.NewString()}},
-		{`INSERT INTO olp.projects(id, name, etag, created_by) VALUES($1, 'minimax-active-band', $2, $3)`, []any{project, uuid.NewString(), user}},
-		{`INSERT INTO olp.providers(id, project_id, name, kind, state, configuration, etag, slots_etag, created_by) VALUES($1, $2, 'minimax-active-band', 'plugin', 'active', $3, $4, $5, $6)`, []any{provider, project, configuration, uuid.NewString(), uuid.NewString(), user}},
-		{`INSERT INTO olp.api_keys(id, lookup_id, digest, name, created_by, policy, etag, project_id) VALUES($1, 'minimax-active-lookup', '\x00', 'journey', $2, '{"scopes":["inference"]}', $3, $4)`, []any{key, user, uuid.NewString(), project}},
-		{`INSERT INTO olp.code_pools(id, project_id, name, kind, etag, created_by) VALUES($1, $2, 'minimax-active-band', 'shared', $3, $4)`, []any{poolID, project, uuid.NewString(), user}},
-		{`INSERT INTO olp.code_pool_keys(pool_id, api_key_id) VALUES($1, $2)`, []any{poolID, key}},
-		{`INSERT INTO olp.code_routes(id, project_id, slug, draft, etag, created_by) VALUES($1, $2, 'minimax-active-band', '{}', $3, $4)`, []any{routeID, project, uuid.NewString(), user}},
-		{`INSERT INTO olp.code_route_revisions(id, route_id, revision, document, connections, created_by) VALUES($1, $2, 1, $3, $4, $5)`, []any{revisionID, routeID, document, connections, user}},
-		{`UPDATE olp.code_routes SET latest_revision_id=$2 WHERE id=$1`, []any{routeID, revisionID}},
-	}
-	for index, account := range []struct {
-		id        string
-		principal string
-	}{{active, "minimax-active-principal"}, {unknown, "minimax-unknown-principal"}} {
-		credential := uuid.NewString()
-		statements = append(statements,
-			struct {
-				sql  string
-				args []any
-			}{`INSERT INTO olp.provider_credentials(id, provider_id, version, principal, plugin_digest, grant_facts, profile_id) VALUES($1, $2, $3, $4, repeat('0',64), '{}', 'minimax-plan')`, []any{credential, provider, index + 1, account.principal}},
-			struct {
-				sql  string
-				args []any
-			}{`INSERT INTO olp.provider_grants(credential_id) VALUES($1)`, []any{credential}},
-			struct {
-				sql  string
-				args []any
-			}{`INSERT INTO olp.code_accounts(id, project_id, provider_id, credential_id, principal, name, models, etag, created_by) VALUES($1, $2, $3, $4, $5, $6, '["MiniMax-M3"]', $7, $8)`, []any{account.id, project, provider, credential, account.principal, account.principal, uuid.NewString(), user}},
-			struct {
-				sql  string
-				args []any
-			}{`INSERT INTO olp.code_pool_accounts(pool_id, account_id, weight) VALUES($1, $2, 1)`, []any{poolID, account.id}},
-		)
-	}
-	for _, statement := range statements {
-		if _, err := pool.Exec(t.Context(), statement.sql, statement.args...); err != nil {
-			t.Fatal(err)
-		}
-	}
+func TestCodeMiniMaxActiveAllowance(t *testing.T) {
+	t.Parallel()
+	pool, _ := harness.Database(t)
+	journey := seedActiveAllowance(t, pool, "minimax-plan", "MiniMax-M3")
+	active, unknown := journey.first, journey.second
 	base := time.Now().UTC().Truncate(time.Second)
-	if _, err := pool.Exec(t.Context(), `UPDATE olp.code_accounts SET allowance_read_requested_at=$2 WHERE id=$1`, active, base.Add(-time.Minute)); err != nil {
-		t.Fatal(err)
-	}
-	store := sessions.New(pool)
+	mustExec(t, pool, `UPDATE olp.code_accounts SET allowance_read_requested_at=$2 WHERE id=$1`, active, base.Add(-time.Minute))
+	store := journey.store
 	due, err := store.DueAllowanceReads(t.Context(), base, 50, []string{"minimax-plan"})
 	if err != nil {
 		t.Fatal(err)
@@ -641,43 +498,24 @@ func codeMiniMaxActiveRemainsDoesNotAffectBands(t *testing.T, pool *pgxpool.Pool
 	if len(due) != 1 || due[0].Account.ID != unknown {
 		t.Fatalf("fresh MiniMax active evidence must not be due again, got %+v", due)
 	}
-	if _, err := pool.Exec(t.Context(), `UPDATE olp.code_accounts SET enabled=false WHERE id=$1`, unknown); err != nil {
-		t.Fatal(err)
-	}
-	permit, err := store.Admit(t.Context(), sessions.Admission{Route: route, APIKeyID: key, Operation: code.Operation{Name: "messages", Model: "MiniMax-M3", Identity: code.Identity{Conversation: "minimax-active-conv-0"}}, Providers: []string{provider}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if permit.Account.ID != active {
-		t.Fatalf("chosen account = %s", permit.Account.ID)
-	}
+	journey.requireActiveAccount(t, pool, "messages", "minimax-active-conv-0")
 }
 
-func TestCodeAccountExtraUsageRoundTripsAndRefusesNonKimiAccounts(t *testing.T) {
+func TestCodeAccountExtraUsageIsKimiOnly(t *testing.T) {
 	t.Parallel()
 	pool, _ := harness.Database(t)
 	user, project := uuid.NewString(), uuid.NewString()
 	kimiProvider, codexProvider := uuid.NewString(), uuid.NewString()
 	kimiCredential, codexCredential := uuid.NewString(), uuid.NewString()
 	kimiAccount, codexAccount := uuid.NewString(), uuid.NewString()
-	statements := []struct {
-		sql  string
-		args []any
-	}{
-		{`INSERT INTO olp.users(id, email, display_name, role, etag) VALUES($1, 'extra-usage@example.invalid', 'Journey', 'owner', $2)`, []any{user, uuid.NewString()}},
-		{`INSERT INTO olp.projects(id, name, etag, created_by) VALUES($1, 'extra-usage-journey', $2, $3)`, []any{project, uuid.NewString(), user}},
-		{`INSERT INTO olp.providers(id, project_id, name, kind, state, configuration, etag, slots_etag, created_by) VALUES($1, $2, 'extra-usage-kimi', 'plugin', 'active', '{"kind":"plugin","auth_mode":"grant","profile_id":"kimi-code"}', $3, $4, $5)`, []any{kimiProvider, project, uuid.NewString(), uuid.NewString(), user}},
-		{`INSERT INTO olp.providers(id, project_id, name, kind, state, configuration, etag, slots_etag, created_by) VALUES($1, $2, 'extra-usage-codex', 'plugin', 'active', '{"kind":"plugin","auth_mode":"grant","profile_id":"codex-subscription"}', $3, $4, $5)`, []any{codexProvider, project, uuid.NewString(), uuid.NewString(), user}},
-		{`INSERT INTO olp.provider_credentials(id, provider_id, version, principal, plugin_digest, grant_facts) VALUES($1, $2, 1, 'kimi-principal', repeat('0',64), '{}')`, []any{kimiCredential, kimiProvider}},
-		{`INSERT INTO olp.provider_credentials(id, provider_id, version, principal, plugin_digest, grant_facts) VALUES($1, $2, 1, 'codex-principal', repeat('0',64), '{}')`, []any{codexCredential, codexProvider}},
-		{`INSERT INTO olp.provider_grants(credential_id) VALUES($1)`, []any{kimiCredential}},
-		{`INSERT INTO olp.provider_grants(credential_id) VALUES($1)`, []any{codexCredential}},
-	}
-	for _, statement := range statements {
-		if _, err := pool.Exec(t.Context(), statement.sql, statement.args...); err != nil {
-			t.Fatal(err)
-		}
-	}
+	mustExec(t, pool, `INSERT INTO olp.users(id, email, display_name, role, etag) VALUES($1, 'extra-usage@example.invalid', 'Journey', 'owner', $2)`, user, uuid.NewString())
+	mustExec(t, pool, `INSERT INTO olp.projects(id, name, etag, created_by) VALUES($1, 'extra-usage-journey', $2, $3)`, project, uuid.NewString(), user)
+	mustExec(t, pool, `INSERT INTO olp.providers(id, project_id, name, kind, state, configuration, etag, slots_etag, created_by) VALUES($1, $2, 'extra-usage-kimi', 'plugin', 'active', '{"kind":"plugin","auth_mode":"grant","profile_id":"kimi-code"}', $3, $4, $5)`, kimiProvider, project, uuid.NewString(), uuid.NewString(), user)
+	mustExec(t, pool, `INSERT INTO olp.providers(id, project_id, name, kind, state, configuration, etag, slots_etag, created_by) VALUES($1, $2, 'extra-usage-codex', 'plugin', 'active', '{"kind":"plugin","auth_mode":"grant","profile_id":"codex-subscription"}', $3, $4, $5)`, codexProvider, project, uuid.NewString(), uuid.NewString(), user)
+	mustExec(t, pool, `INSERT INTO olp.provider_credentials(id, provider_id, version, principal, plugin_digest, grant_facts) VALUES($1, $2, 1, 'kimi-principal', repeat('0',64), '{}')`, kimiCredential, kimiProvider)
+	mustExec(t, pool, `INSERT INTO olp.provider_credentials(id, provider_id, version, principal, plugin_digest, grant_facts) VALUES($1, $2, 1, 'codex-principal', repeat('0',64), '{}')`, codexCredential, codexProvider)
+	mustExec(t, pool, `INSERT INTO olp.provider_grants(credential_id) VALUES($1)`, kimiCredential)
+	mustExec(t, pool, `INSERT INTO olp.provider_grants(credential_id) VALUES($1)`, codexCredential)
 	operator := authz.Principal{User: authz.User{ID: user}, AllProjects: true}
 	enabled, disabled := true, false
 	save := func(id string, input accounts.Input, existing bool) (map[string]any, error) {
@@ -754,21 +592,12 @@ func TestCodeAccountPromotionCycleAnchor(t *testing.T) {
 	pool, _ := harness.Database(t)
 	user, project, provider, credential, account := uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString()
 	anchor, changedAnchor, etag := "2026-10-04", "2026-10-12", uuid.NewString()
-	for _, statement := range []struct {
-		sql  string
-		args []any
-	}{
-		{`INSERT INTO olp.users(id, email, display_name, role, etag) VALUES($1, 'cycle-anchor@example.invalid', 'Journey', 'owner', $2)`, []any{user, uuid.NewString()}},
-		{`INSERT INTO olp.projects(id, name, etag, created_by) VALUES($1, 'cycle-anchor-journey', $2, $3)`, []any{project, uuid.NewString(), user}},
-		{`INSERT INTO olp.providers(id, project_id, name, kind, state, configuration, etag, slots_etag, created_by) VALUES($1, $2, 'cycle-anchor-provider', 'plugin', 'active', '{"kind":"plugin","auth_mode":"grant","profile_id":"qwen-token-plan"}', $3, $4, $5)`, []any{provider, project, uuid.NewString(), uuid.NewString(), user}},
-		{`INSERT INTO olp.provider_credentials(id, provider_id, version, principal, plugin_digest, grant_facts) VALUES($1, $2, 1, 'cycle-anchor-principal', repeat('0',64), '{}')`, []any{credential, provider}},
-		{`INSERT INTO olp.provider_grants(credential_id) VALUES($1)`, []any{credential}},
-		{`INSERT INTO olp.code_accounts(id, project_id, provider_id, credential_id, principal, name, models, cycle_anchor, etag, created_by) VALUES($1, $2, $3, $4, 'cycle-anchor-principal', 'cycle-anchor-account', '["model"]', $5, $6, $7)`, []any{account, project, provider, credential, anchor, etag, user}},
-	} {
-		if _, err := pool.Exec(t.Context(), statement.sql, statement.args...); err != nil {
-			t.Fatal(err)
-		}
-	}
+	mustExec(t, pool, `INSERT INTO olp.users(id, email, display_name, role, etag) VALUES($1, 'cycle-anchor@example.invalid', 'Journey', 'owner', $2)`, user, uuid.NewString())
+	mustExec(t, pool, `INSERT INTO olp.projects(id, name, etag, created_by) VALUES($1, 'cycle-anchor-journey', $2, $3)`, project, uuid.NewString(), user)
+	mustExec(t, pool, `INSERT INTO olp.providers(id, project_id, name, kind, state, configuration, etag, slots_etag, created_by) VALUES($1, $2, 'cycle-anchor-provider', 'plugin', 'active', '{"kind":"plugin","auth_mode":"grant","profile_id":"qwen-token-plan"}', $3, $4, $5)`, provider, project, uuid.NewString(), uuid.NewString(), user)
+	mustExec(t, pool, `INSERT INTO olp.provider_credentials(id, provider_id, version, principal, plugin_digest, grant_facts) VALUES($1, $2, 1, 'cycle-anchor-principal', repeat('0',64), '{}')`, credential, provider)
+	mustExec(t, pool, `INSERT INTO olp.provider_grants(credential_id) VALUES($1)`, credential)
+	mustExec(t, pool, `INSERT INTO olp.code_accounts(id, project_id, provider_id, credential_id, principal, name, models, cycle_anchor, etag, created_by) VALUES($1, $2, $3, $4, 'cycle-anchor-principal', 'cycle-anchor-account', '["model"]', $5, $6, $7)`, account, project, provider, credential, anchor, etag, user)
 	date := func(value string) nullable.Nullable[openapi_types.Date] {
 		parsed, err := time.Parse(time.DateOnly, value)
 		if err != nil {

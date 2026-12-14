@@ -98,7 +98,7 @@ func (run unaryRun) send(fact events.AttemptFact) (unarySent, *attemptEnd) {
 	if err != nil {
 		return unarySent{fact: fact, plan: plan, cancel: cancel, timer: timer}, ended(ClassCredential, nil)
 	}
-	parallel := s.startParallel(sending, x, cancel)
+	parallel := x.inspection().StartParallel(sending, s.Log, cancel)
 	observed := fact
 	exchange := &unaryExchange{now: s.Now, dispatched: s.sessions.MarkSessionDispatched, ctx: sending, x: x, state: state, plan: plan, client: client, bound: bound, fact: &observed, bodyCap: run.replyLimit(plan), inject: run.trace.InjectUpstream}
 	raw, failure := exchange.run(plan.Method(), submit, plan.WireBody())

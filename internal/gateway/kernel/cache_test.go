@@ -709,7 +709,7 @@ func (c cacheCallers) publish(policy cachepolicy.Policy, edit func(*routing.Rout
 	})
 }
 
-func TestACachedReplyAnswersOnlyTheScopeHeadersAndReleaseThatStoredIt(t *testing.T) {
+func TestCacheIsolationByScopeHeadersAndRelease(t *testing.T) {
 	h, _ := cacheHarness(t)
 	project := uuid.NewString()
 	inference := authority.KeyPolicy{Scopes: []string{"inference"}}
@@ -782,7 +782,7 @@ func TestACachedReplyAnswersOnlyTheScopeHeadersAndReleaseThatStoredIt(t *testing
 	callers.replays("the same stream asking for usage", "member", chat(`"stream":true,"stream_options":{"include_usage":true},`, "hello"), nil, metered)
 }
 
-func TestACacheHitReportsTheSpendItAvoidedAndCountsAgainstBudgetsOnlyWhenTheRouteSaysSo(t *testing.T) {
+func TestCacheHitAvoidedCostAndBudgetCharges(t *testing.T) {
 	h, _ := cacheHarness(t)
 	callers := cacheCallers{t: t, h: h}
 	var kind string
@@ -824,42 +824,51 @@ func TestRequestSpansForCacheLookupAndGuardrailBlock(t *testing.T) {
 			ended <- struct{}{}
 		})
 	}))
-	for _, result := range []string{"miss", "hit"} {
-		resp, _ := h.chat(fullKey, nil, `,"messages":[{"role":"user","content":"hello"}]`)
-		<-ended
-		if resp.StatusCode != http.StatusOK {
-			t.Fatalf("response status %d", resp.StatusCode)
-		}
-		spans := exporter.GetSpans()
-		root := spans[len(spans)-1]
-		var lookups int
-		for _, s := range spans {
-			if s.Name != "cache.lookup" {
-				continue
-			}
-			lookups++
-			attrs := attribute.NewSet(s.Attributes...)
-			got, _ := attrs.Value("olp.cache_result")
-			if root.Name != "request" || s.Parent.SpanID() != root.SpanContext.SpanID() || got.AsString() != result {
-				t.Fatalf("lookup %q, parent %v, root %v", got.AsString(), s.Parent, root.SpanContext)
-			}
-		}
-		if lookups != 1 {
-			t.Fatalf("found %d cache lookups for %s", lookups, result)
-		}
+	chat := func(content string) (int, tracetest.SpanStubs) {
 		exporter.Reset()
+		resp, _ := h.chat(fullKey, nil, `,"messages":[{"role":"user","content":"`+content+`"}]`)
+		<-ended
+		return resp.StatusCode, exporter.GetSpans()
+	}
+	const keywords = `{"words":["forbidden"]}`
+	installTestGuardrail(t, h, guardrail.InputParallel, guardrail.Block, "builtin.keywords", keywords)
+	for _, result := range []string{"miss", "hit"} {
+		status, spans := chat("hello")
+		if status != http.StatusOK {
+			t.Fatalf("response status %d", status)
+		}
+		root := spans[len(spans)-1]
+		var lookups, checks int
+		for _, s := range spans {
+			switch s.Name {
+			case "guardrail":
+				attrs := attribute.NewSet(s.Attributes...)
+				phase, _ := attrs.Value("olp.guardrail_phase")
+				if phase.AsString() == string(guardrail.InputParallel) {
+					checks++
+				}
+			case "cache.lookup":
+				lookups++
+				attrs := attribute.NewSet(s.Attributes...)
+				got, _ := attrs.Value("olp.cache_result")
+				if root.Name != "request" || s.Parent.SpanID() != root.SpanContext.SpanID() || got.AsString() != result {
+					t.Fatalf("lookup %q, parent %v, root %v", got.AsString(), s.Parent, root.SpanContext)
+				}
+			}
+		}
+		if lookups != 1 || checks != 1 {
+			t.Fatalf("cache %s had %d lookups and %d parallel input checks, want one each", result, lookups, checks)
+		}
 	}
 	h.republish(func(s *routing.Snapshot, _, _ routing.Provider) {
 		route := s.Routes[routeSlug]
 		route.Targets = route.Targets[:1]
 		s.Routes[routeSlug] = route
 	})
-	installTestGuardrail(t, h, guardrail.Input, guardrail.Block, "builtin.keywords", `{"words":["forbidden"]}`)
-	resp, _ := h.chat(fullKey, nil, `,"messages":[{"role":"user","content":"forbidden"}]`)
-	<-ended
-	spans := exporter.GetSpans()
-	if resp.StatusCode < 400 || len(spans) != 2 || spans[0].Name != "guardrail" || spans[1].Name != "request" || spans[0].Parent.SpanID() != spans[1].SpanContext.SpanID() {
-		t.Fatalf("blocked response %d, spans %+v", resp.StatusCode, spans)
+	installTestGuardrail(t, h, guardrail.Input, guardrail.Block, "builtin.keywords", keywords)
+	status, spans := chat("forbidden")
+	if status < 400 || len(spans) != 2 || spans[0].Name != "guardrail" || spans[1].Name != "request" || spans[0].Parent.SpanID() != spans[1].SpanContext.SpanID() {
+		t.Fatalf("blocked response %d, spans %+v", status, spans)
 	}
 	want := attribute.NewSet(attribute.String("olp.guardrail_id", "guard"), attribute.String("olp.guardrail_phase", "input"), attribute.String("olp.guardrail_action", "block"), attribute.String("olp.guardrail_outcome", "blocked"), attribute.Int64("olp.guardrail_revision", 7))
 	got := attribute.NewSet(spans[0].Attributes...)

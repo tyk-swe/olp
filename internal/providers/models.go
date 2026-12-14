@@ -273,11 +273,11 @@ func (s *modelService) storeDiscoveredModels(ctx context.Context, tx pgx.Tx, cur
 		}
 	}
 	document.Options.Models = metadata
-	prepared, err := connection.Prepare(ctx, s.drafts.connectionPolicy(tx), document)
+	prepared, err := s.drafts.Prepare(ctx, tx, document)
 	if err != nil {
 		return err
 	}
-	changed, err := s.drafts.storeDraftConfiguration(ctx, tx, current.ID, current.Name, prepared)
+	changed, err := s.drafts.Configure(ctx, tx, current.ID, current.Name, prepared)
 	if err != nil {
 		return err
 	}
