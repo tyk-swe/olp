@@ -205,6 +205,9 @@ func TranslateLines(writer *io.PipeWriter, input io.Reader, digest func(string) 
 		if len(raw) == 0 {
 			continue
 		}
+		if count >= MaxLines || len(raw) > LineLimit {
+			return fail(batchFileError("Batch file line %d exceeds the supported bounds.", lineNumber))
+		}
 		line, encoded, err := target.translate(raw, lineNumber)
 		if err != nil {
 			return fail(err)
@@ -240,9 +243,6 @@ func TranslateLines(writer *io.PipeWriter, input io.Reader, digest func(string) 
 }
 
 func (t LineTarget) translate(raw []byte, lineNumber int) (batchLine, []byte, error) {
-	if lineNumber > MaxLines || len(raw) > LineLimit {
-		return batchLine{}, nil, batchFileError("Batch file line %d exceeds the supported bounds.", lineNumber)
-	}
 	document, err := oif.ParseJSON(raw, oif.Limits{MaxBytes: LineLimit})
 	if err != nil || document.Root().Kind() != oif.Object {
 		return batchLine{}, nil, batchFileError("Batch file line %d is not a JSON object.", lineNumber)
