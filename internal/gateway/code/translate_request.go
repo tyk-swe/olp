@@ -168,7 +168,9 @@ func clientFieldChanges(doc oif.Document, client, target wire.Format) ([]oif.Cha
 		}
 	}
 	if candidates, present := doc.Lookup("/n"); present && candidates.Kind() != oif.Null && candidates.Raw() != "1" {
-		return nil, false
+		if n, ok := wire.Count(candidates); client != wire.Chat || !ok || n != 1 {
+			return nil, false
+		}
 	}
 	tools, _ := doc.Lookup("/tools")
 	elements := tools.Elements()
