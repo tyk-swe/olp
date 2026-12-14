@@ -238,7 +238,7 @@ func (st *anthropicStreamState) apply(kind string, root oif.Value) error {
 			st.c.FinishReason = "stop"
 		}
 		st.done = true
-		st.c.UsageComplete = st.c.Usage != nil
+		st.c.UsageComplete = st.sawMessageDelta && st.c.Usage != nil
 	default:
 		if !st.started {
 			return protocolError("event before message start")
