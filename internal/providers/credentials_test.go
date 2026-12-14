@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/tyk-swe/olp/internal/domain/problem"
+	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/release"
 )
 
@@ -30,36 +31,25 @@ func assertJSONEqual(t *testing.T, got []byte, want string) {
 	}
 }
 
-type unknownCredentialSource struct{}
-
-func (unknownCredentialSource) credentialSource() {}
-
-func TestDefaultSlotRequiresDefault(t *testing.T) {
+func TestDefaultSlotSelection(t *testing.T) {
 	t.Parallel()
 
-	t.Run("empty slots fails with 422 credential_required", func(t *testing.T) {
-		t.Parallel()
-		slot, err := defaultSlot(nil)
-		if slot != nil {
-			t.Fatalf("slot = %+v, want nil", slot)
-		}
-		problem, ok := errors.AsType[*problem.Problem](err)
-		if !ok || problem.Status != 422 || problem.Code != "credential_required" {
-			t.Fatalf("err = %#v, want 422 credential_required", err)
-		}
-	})
-
-	t.Run("slots without default fails with 422 credential_required", func(t *testing.T) {
-		t.Parallel()
-		slot, err := defaultSlot([]slotRow{{ID: "slot-1", Default: false}, {ID: "slot-2", Default: false}})
-		if slot != nil {
-			t.Fatalf("slot = %+v, want nil", slot)
-		}
-		problem, ok := errors.AsType[*problem.Problem](err)
-		if !ok || problem.Status != 422 || problem.Code != "credential_required" {
-			t.Fatalf("err = %#v, want 422 credential_required", err)
-		}
-	})
+	for name, slots := range map[string][]slotRow{
+		"no slots":   nil,
+		"no default": {{ID: "slot-1"}, {ID: "slot-2"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			slot, err := defaultSlot(slots)
+			if slot != nil {
+				t.Fatalf("slot = %+v, want nil", slot)
+			}
+			problem, ok := errors.AsType[*problem.Problem](err)
+			if !ok || problem.Status != 422 || problem.Code != "credential_required" {
+				t.Fatalf("err = %#v, want 422 credential_required", err)
+			}
+		})
+	}
 
 	t.Run("returns default slot when present", func(t *testing.T) {
 		t.Parallel()
@@ -74,24 +64,24 @@ func TestDefaultSlotRequiresDefault(t *testing.T) {
 	})
 }
 
-func TestCredentialSourceRejectsNilAndUnknown(t *testing.T) {
+func TestCredentialNormalizationAndSourceValidation(t *testing.T) {
 	t.Parallel()
-	var svc credentialService
+	drafts := Drafts{credentialService: &credentialService{}}
 
 	for _, value := range []string{"token", "-----BEGIN CERTIFICATE-----\nYWJj\n-----END CERTIFICATE-----", "{\n \"key\": \"value\"\n}"} {
 		source, err := decodeCredential(new(value+"\r\n"), nil)
-		if err != nil || source != pastedCredential(value) {
-			t.Fatalf("decoded credential = %v, err = %v", source, err)
+		if err != nil || source != (secrets.Sealed{Secret: value}) {
+			t.Fatalf("credential normalization failed, err = %v", err)
 		}
 	}
 
-	for name, source := range map[string]credentialSource{
+	for name, source := range map[string]secrets.Credential{
 		"nil":     nil,
-		"unknown": unknownCredentialSource{},
+		"unknown": struct{ secrets.Credential }{},
 	} {
-		t.Run("storeCredential rejects "+name, func(t *testing.T) {
+		t.Run("StoreCredential rejects "+name, func(t *testing.T) {
 			t.Parallel()
-			id, version, err := svc.storeCredential(t.Context(), nil, "provider-1", source)
+			id, version, err := drafts.StoreCredential(t.Context(), nil, "provider-1", source)
 			if err == nil {
 				t.Fatalf("expected error for %s source, got id=%q version=%d", name, id, version)
 			}

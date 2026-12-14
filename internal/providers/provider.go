@@ -65,7 +65,7 @@ var detailQuery = "SELECT " + recordColumns + ",pr.name,u.email," +
 	" LEFT JOIN olp.provider_revisions r ON r.id=p.active_revision_id" +
 	" LEFT JOIN olp.provider_credentials rc ON rc.provider_id=p.id AND rc.version=r.credential_version"
 
-func (s *draftService) scanDetail(row pgx.Row) (*detail, error) {
+func (s *Drafts) scanDetail(row pgx.Row) (*detail, error) {
 	var p record
 	var configuration, plugin []byte
 	var d detail
@@ -93,11 +93,11 @@ func (s *draftService) scanDetail(row pgx.Row) (*detail, error) {
 	return &d, nil
 }
 
-func (s *draftService) detail(ctx context.Context, q database.Queryer, id string) (*detail, error) {
+func (s *Drafts) detail(ctx context.Context, q database.Queryer, id string) (*detail, error) {
 	return s.scanDetail(q.QueryRow(ctx, detailQuery+" WHERE p.id=$1", id))
 }
 
-func (s *draftService) visibleDetail(ctx context.Context, q database.Queryer, p authz.Principal, id string) (*detail, error) {
+func (s *Drafts) visibleDetail(ctx context.Context, q database.Queryer, p authz.Principal, id string) (*detail, error) {
 	d, err := s.detail(ctx, q, id)
 	if err != nil {
 		return nil, err
@@ -108,7 +108,7 @@ func (s *draftService) visibleDetail(ctx context.Context, q database.Queryer, p 
 	return d, nil
 }
 
-func (s *draftService) detailReply(ctx context.Context, q database.Queryer, id string) (httpkit.Reply, error) {
+func (s *Drafts) detailReply(ctx context.Context, q database.Queryer, id string) (httpkit.Reply, error) {
 	d, err := s.detail(ctx, q, id)
 	if err != nil {
 		return httpkit.Reply{}, err
@@ -116,7 +116,7 @@ func (s *draftService) detailReply(ctx context.Context, q database.Queryer, id s
 	return httpkit.Detail(d, d.ETag), nil
 }
 
-func (s *draftService) providers(r *http.Request, principal authz.Principal) (httpkit.Reply, error) {
+func (s *Drafts) providers(r *http.Request, principal authz.Principal) (httpkit.Reply, error) {
 	page, err := httpkit.Page(r)
 	if err != nil {
 		return httpkit.Reply{}, err
@@ -144,7 +144,7 @@ func (s *draftService) providers(r *http.Request, principal authz.Principal) (ht
 	return httpkit.ListReplyBy(items, page, func(item providerSummary) string { return item.ID }), nil
 }
 
-func (s *draftService) provider(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
+func (s *Drafts) provider(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
 	id, err := httpkit.IDParam(r, "provider_id")
 	if err != nil {
 		return httpkit.Reply{}, err
@@ -199,7 +199,7 @@ func ReadProviderProjects(ctx context.Context, q database.Queryer) (map[string]*
 
 // Deletion is deliberately separate from disable: it removes an unused draft,
 // while published revisions and retained evidence remain addressable.
-func (s *draftService) deleteProvider(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
+func (s *Drafts) deleteProvider(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	id, err := httpkit.IDParam(r, "provider_id")
 	if err != nil {
 		return httpkit.Reply{}, err

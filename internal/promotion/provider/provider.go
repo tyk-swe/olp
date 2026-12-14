@@ -2,20 +2,16 @@ package provider
 
 import (
 	"cmp"
-	"context"
 	"slices"
 	"strconv"
 	"strings"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 
 	"github.com/tyk-swe/olp/internal/access/contract"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
-	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/egress"
-	"github.com/tyk-swe/olp/internal/platform/secrets/store"
 	"github.com/tyk-swe/olp/internal/promotion"
 	"github.com/tyk-swe/olp/internal/providers"
 	"github.com/tyk-swe/olp/internal/providers/connection"
@@ -27,23 +23,10 @@ const (
 	maxModels    = 10000
 )
 
-type Drafts interface {
-	ConnectionPolicy(q database.Queryer) connection.Policy
-	CreateDraft(ctx context.Context, tx pgx.Tx, draft providers.Draft) (providers.CreatedDraft, error)
-	StoreDraftConfiguration(ctx context.Context, tx pgx.Tx, id, name string, prepared connection.Prepared) error
-	StageDraftInventory(ctx context.Context, tx pgx.Tx, providerID string, models []providers.DraftModel, slots []providers.DraftSlot) error
-	BindDraftCredential(ctx context.Context, tx pgx.Tx, providerID, slotID, credentialID string) error
-	CredentialEquals(ctx context.Context, q database.Queryer, credentialID, secret string) (bool, error)
-	ExternalCredentialEquals(ctx context.Context, q database.Queryer, credentialID string, reference store.Reference) (bool, error)
-	StoreCredential(ctx context.Context, tx pgx.Tx, providerID, secret string) (string, int, error)
-	StoreExternalCredential(ctx context.Context, tx pgx.Tx, providerID string, reference store.Reference) (string, int, error)
-	StoreNetworkCredential(ctx context.Context, tx pgx.Tx, providerID, secret string) (string, error)
-}
-
 type Deps struct {
 	Egress *egress.Policy
 	promotion.Vault
-	Drafts Drafts
+	Drafts *providers.Drafts
 }
 
 type Entry struct {

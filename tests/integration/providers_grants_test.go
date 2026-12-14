@@ -122,7 +122,7 @@ func assertInstallationLockFree(ctx context.Context, pool *pgxpool.Pool) error {
 	return nil
 }
 
-func TestProviderExternalSecretActivationRunsWithoutInstallationLock(t *testing.T) {
+func TestExternalSecretActivationSkipsInstallationLock(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	upstream := httptest.NewServer(vendor.Handler())
@@ -143,7 +143,7 @@ func TestProviderExternalSecretActivationRunsWithoutInstallationLock(t *testing.
 		t.Fatal(err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	credID, _, err := env.server.StoreExternalCredential(ctx, tx, providerID, ref)
+	credID, _, err := env.server.Drafts().StoreCredential(ctx, tx, providerID, secrets.External{Reference: ref})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -251,7 +251,7 @@ func TestProviderExternalSecretActivationRunsWithoutInstallationLock(t *testing.
 	}
 }
 
-func TestProviderExpiredEnrollmentPollSettlesAtomicallyAndRejectsRevokedSession(t *testing.T) {
+func TestExpiredEnrollmentPollRequiresLiveSession(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	env := newProviderAPITestEnv(t, nil)
@@ -850,7 +850,7 @@ func TestPluginUninstallRetiresOnlyItsUnrevokedGrants(t *testing.T) {
 	}
 }
 
-func TestActivePolicyKeepsItsGuardrailPluginAfterDefinitionUpgrade(t *testing.T) {
+func TestActivePolicyPinsGuardrailPluginAcrossUpgrades(t *testing.T) {
 	t.Parallel()
 	pool, _ := harness.Database(t)
 	owner, project := keyOwner(t, pool)

@@ -156,7 +156,7 @@ func (p planning) slotItem(ctx context.Context, q database.Queryer, entry Entry,
 	kind := contract.ConfigurationPlanItemKindCredential
 	ref := SlotRef(entry.Name, slot.Name)
 	if credential, supplied := p.bindings[ref]; supplied {
-		same, err := p.deps.matches(ctx, q, current.credentialID, credential)
+		same, err := p.deps.Drafts.Matches(ctx, q, current.credentialID, credential)
 		if err != nil {
 			return promotion.Item{}, err
 		}
@@ -198,7 +198,7 @@ func Refusal(err error) (string, bool) {
 }
 
 func (p planning) prepare(ctx context.Context, q database.Queryer, entry Entry) (connection.Configuration, []promotion.Item, error) {
-	prepared, err := connection.Prepare(ctx, p.deps.Drafts.ConnectionPolicy(q), entry.Configuration)
+	prepared, err := p.deps.Drafts.Prepare(ctx, q, entry.Configuration)
 	if code, refused := Refusal(err); refused {
 		return entry.Configuration, []promotion.Item{promotion.Blocker(contract.ConfigurationPlanItemKindPlugin, entry.Configuration.ProfileRevision, code)}, nil
 	}

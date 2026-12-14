@@ -82,7 +82,8 @@ func (a applying) bindNetwork(ctx context.Context, tx pgx.Tx, entry Entry, prepa
 	if err != nil || (same && !rotated) {
 		return err
 	}
-	return a.deps.Drafts.StoreDraftConfiguration(ctx, tx, target.id, entry.Name, configured)
+	_, err = a.deps.Drafts.Configure(ctx, tx, target.id, entry.Name, configured)
+	return err
 }
 
 func (a applying) networkConfiguration(ctx context.Context, tx pgx.Tx, entry Entry, prepared connection.Prepared, target destination) (connection.Prepared, bool, error) {
@@ -104,7 +105,7 @@ func (a applying) networkCredential(ctx context.Context, tx pgx.Tx, entry Entry,
 	if !supplied {
 		return target.network, false, nil
 	}
-	same, err := a.deps.matches(ctx, tx, target.network, sealed)
+	same, err := a.deps.Drafts.Matches(ctx, tx, target.network, sealed)
 	if err != nil || same {
 		return target.network, false, err
 	}

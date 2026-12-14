@@ -359,7 +359,7 @@ func (m Management) registerPromotion(mux *http.ServeMux, providerServer *provid
 		MCPExecutables: m.core.mcpExecutables,
 		Identity:       m.IdentityClient,
 		Normalizer:     pricebook.NewNormalizer(vendors.Kind),
-		Drafts:         providerServer,
+		Drafts:         providerServer.Drafts(),
 		Secrets:        m.installationSecrets(),
 	}).Register(mux)
 }

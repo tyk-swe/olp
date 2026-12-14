@@ -13,6 +13,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
+	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/providers/connection"
 	"github.com/tyk-swe/olp/internal/providers/grants"
 )
@@ -97,18 +98,14 @@ func credentialVersionID(given *string) (*string, error) {
 	return &id, nil
 }
 
-func validateSlotCredentialSource(slot slotInput, source credentialSource) error {
+func validateSlotCredentialSource(slot slotInput, source secrets.Credential) error {
 	if slot.CredentialVersionID == nil || source == nil {
 		return nil
 	}
-	switch source.(type) {
-	case externalCredential:
+	if _, external := source.(secrets.External); external {
 		return problem.Invalid("credential_reference", "Choose a new reference or an existing credential version.")
-	case pastedCredential:
-		return problem.Invalid("credential", "Choose a new credential or an existing credential version.")
-	default:
-		return problem.Invalid("credential", "Choose a new credential or an existing credential version.")
 	}
+	return problem.Invalid("credential", "Choose a new credential or an existing credential version.")
 }
 
 func (s *slotService) writeSlot(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
@@ -162,7 +159,7 @@ func (s *slotService) writeSlot(r *http.Request, _ authz.Principal) (httpkit.Rep
 	})
 }
 
-func (s *slotService) saveDraftSlot(ctx context.Context, tx pgx.Tx, current *record, slotID string, slot slotInput, source credentialSource, existing *slotRow, slotCount int) error {
+func (s *slotService) saveDraftSlot(ctx context.Context, tx pgx.Tx, current *record, slotID string, slot slotInput, source secrets.Credential, existing *slotRow, slotCount int) error {
 	id := current.ID
 	if existing == nil && slotCount >= maxSlots {
 		return problem.Fail(422, "slot_limit", "A connection can hold at most 64 credential slots.")
@@ -194,7 +191,7 @@ func (s *slotService) saveDraftSlot(ctx context.Context, tx pgx.Tx, current *rec
 	return err
 }
 
-func (s *slotService) slotCredential(ctx context.Context, tx pgx.Tx, current *record, slot slotInput, source credentialSource, existing *slotRow) (*string, error) {
+func (s *slotService) slotCredential(ctx context.Context, tx pgx.Tx, current *record, slot slotInput, source secrets.Credential, existing *slotRow) (*string, error) {
 	switch {
 	case source != nil:
 		if !current.Connection.Document().CredentialRequired() {
@@ -203,7 +200,7 @@ func (s *slotService) slotCredential(ctx context.Context, tx pgx.Tx, current *re
 		if current.Connection.Document().Grant() {
 			return nil, problem.Fail(422, "credential_forbidden", grantEnrollmentOnly)
 		}
-		stored, _, err := s.credentials.storeCredential(ctx, tx, current.ID, source)
+		stored, _, err := s.credentials.StoreCredential(ctx, tx, current.ID, source)
 		return &stored, err
 	case slot.CredentialVersionID != nil:
 		var revoked, lapsed bool

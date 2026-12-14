@@ -11,7 +11,19 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/tyk-swe/olp/internal/platform/audit"
 	"github.com/tyk-swe/olp/internal/platform/database"
+	"github.com/tyk-swe/olp/internal/platform/secrets/store"
 )
+
+type Credential interface{ credential() }
+
+type Sealed struct{ Secret string }
+
+type External struct{ Reference store.Reference }
+
+func (Sealed) credential()   {}
+func (External) credential() {}
+
+func (Sealed) String() string { return "Sealed([REDACTED])" }
 
 type RowQuerier = database.Queryer
 

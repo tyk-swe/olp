@@ -57,7 +57,7 @@ func checkActivationSlot(cfg connection.Configuration, slots []slotRow) (*slotRo
 	return slot, nil
 }
 
-func (s *draftService) activateProvider(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
+func (s *Drafts) activateProvider(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	return providerMutation(s.access, r, publishPlan, "provider.activate", nil, func(ctx context.Context, tx pgx.Tx, p authz.Principal, locked *record) (httpkit.Reply, error) {
 		activated, err := s.activateDraft(ctx, tx, p, locked)
 		if err != nil {
@@ -73,7 +73,7 @@ func (s *draftService) activateProvider(r *http.Request, _ authz.Principal) (htt
 	})
 }
 
-func (s *draftService) disableProvider(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
+func (s *Drafts) disableProvider(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	return providerMutation(s.access, r, publishPlan, "provider.disable", nil, func(ctx context.Context, tx pgx.Tx, p authz.Principal, current *record) (httpkit.Reply, error) {
 		disabled, err := s.disable(ctx, tx, p, current)
 		if err != nil {
@@ -88,7 +88,7 @@ type activatedProvider struct {
 	Generation release.Published
 }
 
-func (s *draftService) verifyActivationCredential(ctx context.Context, tx pgx.Tx, cfg connection.Configuration, slots []slotRow) error {
+func (s *Drafts) verifyActivationCredential(ctx context.Context, tx pgx.Tx, cfg connection.Configuration, slots []slotRow) error {
 	slot, err := checkActivationSlot(cfg, slots)
 	if err != nil {
 		return err
@@ -96,7 +96,7 @@ func (s *draftService) verifyActivationCredential(ctx context.Context, tx pgx.Tx
 	if !cfg.CredentialRequired() {
 		return nil
 	}
-	local, _, err := s.credentials.readLocalOrRef(ctx, tx, *slot.CredentialID)
+	local, _, err := s.readLocalOrRef(ctx, tx, *slot.CredentialID)
 	defer clear(local)
 	return err
 }
@@ -138,8 +138,8 @@ func buildRevisionSlots(configuration connection.Configuration, slots []slotRow)
 	return revisionSlots, credentialVersion, nil
 }
 
-func (s *draftService) activateDraft(ctx context.Context, tx pgx.Tx, p authz.Principal, current *record) (activatedProvider, error) {
-	prepared, err := connection.Prepare(ctx, s.connectionPolicy(tx), current.Connection.Document())
+func (s *Drafts) activateDraft(ctx context.Context, tx pgx.Tx, p authz.Principal, current *record) (activatedProvider, error) {
+	prepared, err := s.Prepare(ctx, tx, current.Connection.Document())
 	if err != nil {
 		return activatedProvider{}, err
 	}
@@ -196,7 +196,7 @@ func (s *draftService) activateDraft(ctx context.Context, tx pgx.Tx, p authz.Pri
 	return activatedProvider{ETag: etag, Generation: generation}, nil
 }
 
-func (s *draftService) disable(ctx context.Context, tx pgx.Tx, p authz.Principal, current *record) (activatedProvider, error) {
+func (s *Drafts) disable(ctx context.Context, tx pgx.Tx, p authz.Principal, current *record) (activatedProvider, error) {
 	if current.State != stateActive {
 		return activatedProvider{}, problem.Fail(409, "invalid_state", "Only active connections can be disabled.")
 	}
