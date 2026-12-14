@@ -49,8 +49,7 @@
       {#if providers.data}
         <p class="section-help">
           Last {providers.data.window_minutes}
-          {providers.data.window_minutes === 1 ? 'minute' : 'minutes'}. Probe failures are counted apart from gateway
-          admission failures.
+          {providers.data.window_minutes === 1 ? 'minute' : 'minutes'}
         </p>
       {/if}
     </div>
@@ -72,7 +71,7 @@
     emptyWhen={providers.data?.items.length === 0}
   >
     {#snippet empty()}
-      <EmptyState title="No providers yet">Health appears here once a provider is connected.</EmptyState>
+      <EmptyState title="No providers yet" />
     {/snippet}
     <div class="provider-grid stack" aria-busy={providers.isPlaceholderData || undefined}>
       {#each providers.data?.items ?? [] as provider (provider.provider_id)}

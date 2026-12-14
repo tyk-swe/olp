@@ -21,10 +21,6 @@
 
 <fieldset class="extra-components stack" disabled={!canEdit}>
   <legend>Additional components</legend>
-  <p class="section-help">
-    Tool fees bill each call. Tiers replace the per-million rates above an input threshold. Time windows multiply the
-    charge by time of day.
-  </p>
   <div class="component-rows" role="group" aria-label="Container session fees">
     <p>Container session fees by memory tier</p>
     {#each values.containerFees as row, index (index)}

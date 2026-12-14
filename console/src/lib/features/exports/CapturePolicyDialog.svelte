@@ -117,7 +117,6 @@
 
 <Dialog
   title={editingPolicy ? 'Edit capture policy' : 'New capture policy'}
-  description="Choose which prompts and responses are captured and how they are redacted."
   placement="side"
   canClose={closeRequested}
   {onClose}
@@ -205,15 +204,8 @@
                 </li>
               {/each}
             </ol>
-            <p class="section-help">
-              Names resolve in the policy project, or the route's project when no project is selected. Empty means
-              unredacted capture.
-            </p>
+            <p class="section-help">Blank captures unredacted. Changes adopt active detector revisions.</p>
             {#if editingPolicy}
-              <p class="section-help">
-                Other edits preserve pinned revisions. Changing this list adopts active revisions for every selected
-                detector.
-              </p>
               <div class="add">
                 <Button
                   small

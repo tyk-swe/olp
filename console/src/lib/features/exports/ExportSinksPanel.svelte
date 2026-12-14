@@ -139,7 +139,6 @@
 
 {#if canManageInstallation || canManageProjects}
   <div class="toolbar">
-    <p class="section-help">Send logs, traces and metrics to an OpenTelemetry collector or another endpoint.</p>
     <div class="page-actions"><Button variant="primary" onclick={() => openEditor(null)}>New sink</Button></div>
   </div>
 {/if}
@@ -153,7 +152,7 @@
   emptyWhen={!sinks.data?.length}
 >
   {#snippet empty()}
-    <EmptyState title="No telemetry sinks yet">Add a sink to send logs and traces to your own collector.</EmptyState>
+    <EmptyState title="No telemetry sinks yet" />
   {/snippet}
   <ScrollTable label="Export sinks" busy={sinks.isFetching}>
     <table class="data-table">

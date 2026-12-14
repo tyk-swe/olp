@@ -17,16 +17,7 @@
 
 <PageTitle title="Playground" />
 
-<PageHeader
-  title="Playground"
-  description="Test an active route from the console. Basic runs use your signed-in session."
-/>
-
-<Callout tone="info" title="Request retention">
-  Standard runs keep prompts and outputs out of request history, though Requests can show route, timing and usage when
-  metadata retention is on. Negotiated tool recovery can keep the source request and original response, encrypted, for
-  up to 24 hours.
-</Callout>
+<PageHeader title="Playground" />
 
 <div class="playground-grid">
   <PlaygroundComposer {playground} />
@@ -50,8 +41,7 @@
 {:else if playground.plan.kind === 'unavailable'}
   <div class="strict-client-unavailable">
     <Callout tone="info">
-      This route needs a native or negotiated public client. For the qualified tool workflow, choose Advanced,
-      Generation, OpenAI and the negotiated tool template.
+      Use a native client or select Advanced, Generation, OpenAI and the negotiated tool template.
     </Callout>
   </div>
 {:else if playground.plan.kind === 'audio'}
@@ -63,9 +53,7 @@
 {#if playground.explanation}<section class="card stack-card">
     <h2>Routing explanation</h2>
     <p class="section-help">
-      {playground.explanation.dryRun
-        ? 'Dry run against the published runtime. No provider request was sent.'
-        : 'From the request that just ran.'}
+      {playground.explanation.dryRun ? 'Dry run, no provider request sent.' : 'From the request that just ran.'}
     </p>
     <RoutingDecisions rows={decisionRows(playground.explanation.decisions)} />
   </section>{/if}

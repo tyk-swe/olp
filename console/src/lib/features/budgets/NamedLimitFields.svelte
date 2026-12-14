@@ -13,7 +13,6 @@
 
 <fieldset {disabled}>
   <legend>{editor.legend}</legend>
-  <p class="muted">{editor.help}</p>
   {#each form as row (row.id)}
     <div class="limit-row">
       <InputField label={editor.label} maxlength={100} bind:value={row.name} />

@@ -13,7 +13,6 @@
   import { resolve } from '$app/paths';
   import { createQuery, keepPreviousData, useQueryClient } from '@tanstack/svelte-query';
   import { errorMessage } from '#lib/management/http.js';
-  import ReadOnlyNote from '#lib/components/ReadOnlyNote.svelte';
   import { listRouteDraftPage, retireRoute } from '#lib/features/routes/api.js';
   import { listRoutePage, type ActiveRoute } from '#lib/domain/routes/api.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
@@ -77,12 +76,10 @@
     <div class="page-actions"><a class="button button-primary" href={resolve('routes/new')}>New route draft</a></div>
   </div>
 {/if}
-{#if !canManage}<ReadOnlyNote>Your role can view routes but not create, edit, or activate them.</ReadOnlyNote>{/if}
 {#if drafts.isPending && activeRoutes.isPending}
   <Skeleton label="Loading routes and drafts…" />
 {:else if nothingYet}
   <EmptyState title="No routes yet">
-    Enable a provider model, then build and simulate a public route slug.
     {#snippet action()}
       {#if canManage}<a class="button button-primary" href={resolve('routes/new')}>Build first route</a>{/if}
     {/snippet}

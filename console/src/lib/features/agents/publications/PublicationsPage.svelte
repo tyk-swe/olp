@@ -41,13 +41,10 @@
   const client = useQueryClient();
   let { kind }: { kind: PublicationKind } = $props();
 
-  const EMPTY: Record<PublicationKind, { title: string; body: string }> = {
-    toolsets: {
-      title: 'No toolsets yet',
-      body: 'A toolset bundles MCP tools so routes and agents can use them together.'
-    },
-    agents: { title: 'No agents yet', body: 'Publish an agent so other agents and API keys can delegate work to it.' },
-    prompts: { title: 'No prompts yet', body: 'Publish a prompt so it can be reused by name.' }
+  const EMPTY: Record<PublicationKind, string> = {
+    toolsets: 'No toolsets yet',
+    agents: 'No agents yet',
+    prompts: 'No prompts yet'
   };
   let current = $state<Publication | null>(null);
   let draft = $state(publicationDraft());
@@ -273,7 +270,7 @@
   canCreate={canManage && (kind !== 'agents' || !!canTrust)}
   list={items}
   projects={projects.data ?? []}
-  emptyCopy={EMPTY[kind]}
+  emptyTitle={EMPTY[kind]}
   onCreate={() => edit()}
   onOpen={edit}
 />

@@ -194,7 +194,6 @@
         >
           {grant.busy ? 'Starting…' : 'Sign in / enroll subscription'}
         </Button>
-        <small class="muted"> Upstream credentials stay encrypted in OLP. Developers only receive an OLP key. </small>
       </div>
       {#if supported && importProfile}
         <Advanced label={`Or import ${importProfile.file} once`}>
@@ -218,7 +217,7 @@
             <TextareaField
               label={`${importProfile.file} contents`}
               aria-label={`${importProfile.name} ${importProfile.file}`}
-              hint="One-time migration: OLP encrypts the tokens and owns refresh afterward. Stop using the local file after import."
+              hint="One-time import; stop using the local file afterward."
               autocomplete="off"
               spellcheck="false"
               rows={4}

@@ -99,21 +99,12 @@
 
 <section class="card stack-card" aria-labelledby="strict-client-heading">
   <h2 id="strict-client-heading">Complete a strict tool interaction</h2>
-  <p class="section-help">
-    Uses the versioned OpenAI Chat to Anthropic tool continuation contract through the public inference API. It keeps
-    the request and ordered observations in this tab, waits for encrypted state to be ready, and sends one result for
-    each tool call. It never runs tools for you.
-  </p>
   <PublicKeyField
     label="Inference API key with provider-state permission"
-    help="Use a key allowed for this route with inference and provider-state permission. It stays in this tab and is sent only to the same-origin public API."
+    help="Held only in this tab."
     bind:value={key}
   />
-  <p class="section-help">
-    The Advanced request JSON above is the complete native Chat request. Its model must be empty or name <code>
-      {route}
-    </code>. The first turn streams, and later tool results use the exact retained history and prior handle.
-  </p>
+  <p class="section-help">Model in request JSON must be empty or match <code>{route}</code>.</p>
   <div class="form-actions">
     <Button variant="primary" onclick={begin} busy={client.key === 'first'} disabled={client.busy || !key || !route}>
       {client.key === 'first' ? 'Waiting for ready continuation…' : 'Run strict first turn'}
@@ -181,10 +172,6 @@
     {#if calls.length}
       <div class="group">
         <h3>Ready tool calls</h3>
-        <p class="section-help">
-          Results are paired with these calls in order. Changing a result creates a new continuation branch from this
-          ready turn.
-        </p>
         {#each calls as call, index (call.id)}
           <div class="tool-call">
             <strong>Call {index + 1} · {call.function.name}</strong>

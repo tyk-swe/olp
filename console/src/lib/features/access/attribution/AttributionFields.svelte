@@ -7,15 +7,11 @@
 
 <fieldset {disabled}>
   <legend>Attribution policy</legend>
-  <p class="section-help">
-    Required labels must be supplied by the caller or a pinned default. Project requirements also apply. Callers cannot
-    change pinned values.
-  </p>
   <InputField
     label="Required attribution keys"
     bind:value={form.required}
     placeholder="team, environment"
-    hint="Separate keys with commas. Caller-supplied keys must also be in the key's allowed attribution keys."
+    hint="Comma-separated; must also be in key's allowed keys."
   />
   {#each form.defaults as row (row.id)}
     <div class="pin">

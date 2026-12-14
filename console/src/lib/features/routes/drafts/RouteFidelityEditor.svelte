@@ -17,7 +17,6 @@
   <h2 id="route-fidelity-heading">Route fidelity</h2>
   <SelectField
     label="Fidelity mode"
-    hint="Routes are strict unless you declare them transformed. Native identity and qualified translation describe individual plans."
     value={mode}
     disabled={!editor.canManage || Boolean(editor.busy)}
     onchange={(event) => change(event.currentTarget.value)}
@@ -28,10 +27,4 @@
         Draft fidelity changes from {saved} to {mode}. Activation publishes the change as a new revision of this route.
       </Callout>
     </div>{/if}
-  {#if mode === 'strict'}<p class="section-help">
-      Strict targets require versioned provider profiles and qualified operations and clients. Redaction is incompatible
-      with this contract.
-    </p>{:else}<p class="section-help">
-      Transformed routes may translate between dialects, redact content and use providers without a profile.
-    </p>{/if}
 </section>

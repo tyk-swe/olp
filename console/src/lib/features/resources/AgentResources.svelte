@@ -101,9 +101,6 @@
 <section bind:this={section} class="card stack-card" aria-labelledby="agent-resources-title">
   <div>
     <h2 id="agent-resources-title">Managed agents</h2>
-    <p class="section-help">
-      Create and manage Gemini agent definitions with an inference API key. The key stays in this page until you leave.
-    </p>
   </div>
   <div class="resource-fields">
     <InputField

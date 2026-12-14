@@ -110,7 +110,7 @@
           </table>
         </ScrollTable>
       {:else}
-        <p class="muted">None. This plugin declares no provider profiles.</p>
+        <p class="muted">None</p>
       {/if}
     </section>
     <section aria-labelledby={`${headingId}-origins`}>
@@ -118,7 +118,7 @@
       {#if plugin.manifest.origins.length}
         {@render originList()}
       {:else}
-        <p class="muted">None. This plugin reaches no upstream origin.</p>
+        <p class="muted">None</p>
       {/if}
     </section>
   </div>
@@ -126,11 +126,7 @@
     {#if reviewing === plugin.digest && !approved}
       <section class="approval" aria-labelledby={`${headingId}-approval`}>
         <h3 id={`${headingId}-approval`}>Approve these origins?</h3>
-        <p>
-          Once approved, {pluginTitle(plugin)} may reach exactly
-          {plugin.manifest.origins.length === 1 ? 'this origin' : `these ${plugin.manifest.origins.length} origins`}.
-          Its origins never change for this digest.
-        </p>
+        <p>Approving allows only these origins for this digest.</p>
         {#if plugin.manifest.origins.length}{@render originList()}{/if}
         <div class="form-actions">
           <Button variant="primary" busy={approving} disabled={Boolean(actionKey)} onclick={() => approve(plugin)}>

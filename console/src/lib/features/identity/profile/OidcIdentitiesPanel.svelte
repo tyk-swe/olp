@@ -81,7 +81,7 @@
       </Button>{/if}
   {/if}
   {#if error}<p class="field-error" role="alert">{error}</p>{/if}
-  <p class="section-help">The final sign-in method cannot be removed, so OIDC-only accounts stay recoverable.</p>
+  <p class="section-help">Cannot remove your only sign-in method.</p>
 </section>
 
 <style>

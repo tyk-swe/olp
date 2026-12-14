@@ -19,7 +19,6 @@
   import SelectField from '#lib/components/SelectField.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import { focusFormError } from '#lib/editing/focusError.js';
-  import ReadOnlyNote from '#lib/components/ReadOnlyNote.svelte';
   import ReauthenticateDialog from '#lib/features/identity/profile/ReauthenticateDialog.svelte';
   import { useAction } from '#lib/editing/action.svelte.js';
   import QueryView from '#lib/components/QueryView.svelte';
@@ -163,9 +162,6 @@
 {/if}
 
 <QueryView query={oidc} loading="Loading OIDC configuration…" failure={errorMessage(oidc.error)}>
-  {#if !canManage}
-    <ReadOnlyNote>Your role can view the OIDC configuration but not change it.</ReadOnlyNote>
-  {/if}
   <ConflictNotice notice={concurrentNotice} onReload={reload} disabled={write.busy} />
   <form class="oidc-grid" onsubmit={save} oninput={touch} onchange={touch} novalidate>
     <FormErrorSummary message={write.error} flush full />
@@ -174,10 +170,6 @@
         <h2 id="oidc-heading">OpenID Connect</h2>
         <CheckField bind:checked={draft.enabled} disabled={!canManage} label="Enabled" />
       </div>
-      <p class="section-help">
-        The discovery document must match the issuer from your identity provider. Every sign-in uses PKCE, state and
-        nonce, and people link identities explicitly.
-      </p>
       {#if oidc.data}<p class="section-help">
           Updated by {oidc.data.updated_by_email ?? 'a removed account'}
         </p>{/if}

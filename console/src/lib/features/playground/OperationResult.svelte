@@ -26,10 +26,6 @@
 <div class="operation-result">
   <h3>Operation result · {stateLabel(operation)}</h3>
   {#if operation === 'embeddings'}
-    <p class="section-help">
-      Native vector storage is retained. A declared dtype and logical dimension are shown separately from observed
-      storage; unknown dimensions stay unknown. No vector is converted to float for display.
-    </p>
     <ScrollTable label="Vector shapes">
       <table class="data-table">
         <thead>
@@ -51,10 +47,6 @@
       </table>
     </ScrollTable>
   {:else if operation === 'rerank'}
-    <p class="section-help">
-      Native rank order, input identity, scores, and ties are shown unchanged. Scores are not normalized or compared
-      across models.
-    </p>
     <ScrollTable label="Native ranked results">
       <table class="data-table">
         <thead>
@@ -75,7 +67,6 @@
       </table>
     </ScrollTable>
   {:else if operation === 'token_count'}
-    <p class="section-help">These are native counting-operation fields, separate from estimates and billed usage.</p>
     <dl class="detail-list">
       {#each counts as count (count.name)}
         <dt>{count.name}</dt>
@@ -85,11 +76,6 @@
   {/if}
   <details>
     <summary>Native result JSON</summary>
-    <p class="section-help">
-      {responseRaw !== undefined
-        ? 'Original provider JSON bytes, including numeric spelling and member order.'
-        : 'Decoded JSON value; numeric spelling is retained when supplied by the current server.'}
-    </p>
     <pre class="code-block" data-testid="native-operation-result">{raw}</pre>
     <Button small onclick={download}>Download native result JSON</Button>
   </details>

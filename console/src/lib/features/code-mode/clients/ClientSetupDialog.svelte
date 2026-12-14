@@ -14,7 +14,7 @@
 
 <Dialog
   title={`Connect to /code/${route.slug}`}
-  description={`Revision ${route.revision} · Copy configuration into your coding assistant.`}
+  description={`Revision ${route.revision}`}
   placement="side"
   size="wide"
   {onClose}

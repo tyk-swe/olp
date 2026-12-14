@@ -77,10 +77,6 @@
 
 <section class="section" aria-label={title}>
   <h2>{title}</h2>
-  <p class="section-help">
-    Caps total inference spend, including shadow traffic and probes. Every applicable budget must allow a request.
-    Subscription token allowances remain separate.
-  </p>
   <QueryView
     query={{
       isPending: query.isPending,
@@ -129,8 +125,7 @@
         />
       </fieldset>
       <p class="section-help">
-        Blank limits remove the cap without resetting spend. Windows currently follow the installation budget time zone;
-        weeks begin on Monday. Unpriced attempts accrue no USD; {query.data?.usage.unpriced_attempts ?? 0} this month.
+        Blank removes cap without resetting spend. Unpriced this month: {query.data?.usage.unpriced_attempts ?? 0}.
       </p>
       <FormErrorSummary message={action.error} />
 

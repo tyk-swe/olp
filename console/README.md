@@ -305,9 +305,9 @@ validator.
 Pages are built from the shared components in `src/lib/components/` rather than
 hand-rolled markup. A standalone page starts with `PageHeader`, whose `back` link
 names the page it returns to. A page with several views is a route folder whose
-`+layout.svelte` renders `SectionLayout`, which reads the title, description and
-tabs from the navigation tree in `src/lib/shell/navigation-tree/`, so each tab is
-its own URL. A query-backed region goes through `QueryView`, which renders a
+`+layout.svelte` renders `SectionLayout`, which reads the title and tabs from
+`src/lib/shell/navigationTree.ts`, so each tab is its own URL.
+A query-backed region goes through `QueryView`, which renders a
 `Skeleton` while loading, `QueryError` (a danger `Callout` with the failure
 message and a retry button), an optional empty state, or its children. A refetch
 keeps the current content on screen and a `ScrollTable` marks itself busy. A

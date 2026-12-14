@@ -8,7 +8,6 @@
   import Callout from '#lib/components/Callout.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
-  import ReadOnlyNote from '#lib/components/ReadOnlyNote.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { useServiceCapabilities } from '#lib/session/serviceCapabilities.svelte.js';
   import { sessionKeys } from '#lib/session/api.js';
@@ -123,10 +122,7 @@
 
 {#if view === 'security' && services.managementNetworkRestricted}
   <div class="notice">
-    <Callout tone="info">
-      This console only accepts connections from networks set in the deployment configuration. Change that list in the
-      deployment, not here.
-    </Callout>
+    <Callout tone="info">Console access is restricted to networks set in deployment config.</Callout>
   </div>
 {/if}
 
@@ -257,9 +253,6 @@
       </form>
     {/each}
   </div>
-  {#if shown.some((setting) => !editable(setting))}
-    <ReadOnlyNote>Your role can see these settings but not change them.</ReadOnlyNote>
-  {/if}
 </QueryView>
 
 <style>

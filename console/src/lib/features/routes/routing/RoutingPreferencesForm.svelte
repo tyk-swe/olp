@@ -122,10 +122,6 @@
         oninput={(e) => set('max_cost', e.currentTarget.value.trim() || undefined)}
       />
     </div>
-    <p class="section-help">
-      Decimal amounts in the model's own currency. A target priced above any ceiling you set is excluded, and the
-      maximum cost compares each target's worst-case request cost.
-    </p>
   </div>
   {#if !constraintsOnly}
     <div class="group" role="group" aria-labelledby="{id}-performance-heading">
@@ -150,16 +146,11 @@
           oninput={(e) => setCount('preferred_min_throughput', e.currentTarget.value)}
         />
       </div>
-      <p class="section-help">
-        Latency in milliseconds and throughput in output tokens per second, measured from recent traffic. These order
-        the attempts and never exclude a target on their own.
-      </p>
     </div>
   {/if}
   <Advanced label="Edit as JSON">
     <TextareaField
       label="Preferences JSON"
-      hint="Every control above writes into this document. Edit it directly to set fields the form does not render."
       class="mono"
       bind:value
       oninput={() => onChange(value)}

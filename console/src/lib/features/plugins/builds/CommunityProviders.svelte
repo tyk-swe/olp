@@ -19,9 +19,6 @@
   {open ? 'Hide community providers' : 'Browse community providers'}
 </Button>
 {#if open}
-  <p class="section-help">
-    The community registry is separate from the reviewed WebAssembly index. Choosing a package only prepares a command.
-  </p>
   <QueryView
     query={registry}
     loading="Loading community providers…"

@@ -6,7 +6,6 @@
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
   import Callout from '#lib/components/Callout.svelte';
-  import ReadOnlyNote from '#lib/components/ReadOnlyNote.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import EmptyState from '#lib/components/EmptyState.svelte';
@@ -109,10 +108,7 @@
 </script>
 
 <PageTitle title="Organizations" />
-<PageHeader
-  title="Organizations"
-  description="Group projects under shared management and budgets. Installation roles still determine which operations each person can perform."
-/>
+<PageHeader title="Organizations" />
 <FormErrorSummary message={write.error} />
 
 {#if canCreate}
@@ -144,7 +140,7 @@
   emptyWhen={!organization}
 >
   {#snippet empty()}
-    <EmptyState title="No organizations yet">Organizations group projects and people under one owner.</EmptyState>
+    <EmptyState title="No organizations yet" />
   {/snippet}
   {#if organization}
     <div class="filter-bar">
@@ -157,9 +153,6 @@
         ]}
       />
     </div>
-    {#if !editable && !members.isPending}<ReadOnlyNote>
-        You have read-only access to this organization.
-      </ReadOnlyNote>{/if}
     {#if editable}<form
         class="filter-bar"
         onsubmit={(e) => {
@@ -185,10 +178,6 @@
       <AggregateBudgetPanel organizationId={selected} {editable} />
       <section class="card stack-card" aria-labelledby="organization-members">
         <h2 id="organization-members">Organization members</h2>
-        <p class="section-help">
-          Managers inherit management of every contained project. Direct project memberships remain independent. Only
-          people who already have an account can be added.
-        </p>
         <MemberList
           {members}
           rows={memberRows}
@@ -253,7 +242,6 @@
             options={(projects.data ?? []).map((p) => ({ value: p.id, label: p.name }))}
           />
         </div>
-        <p class="section-help">Use Project policies, API keys and Notifications to manage this project's controls.</p>
         {#if editable}<form
             class="filter-bar"
             onsubmit={(e) => {
@@ -277,7 +265,6 @@
           </form>{/if}
         {#key project.id}
           <h3>Direct project members</h3>
-          <p class="section-help">Organization memberships above apply in addition to this list.</p>
           <MemberList
             members={directMembers}
             rows={directMemberRows}

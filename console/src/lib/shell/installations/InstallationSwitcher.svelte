@@ -103,10 +103,6 @@
       options={choices}
       onchange={(event) => switchTo(event.currentTarget.value)}
     />
-    <p class="muted">
-      Switching opens that installation with its own session. Bookmarks contain names and origins, while keys and data
-      stay separate.
-    </p>
     <form onsubmit={add}>
       <InputField label="Bookmark name" bind:value={bookmarkName} maxlength={100} required />
       <InputField

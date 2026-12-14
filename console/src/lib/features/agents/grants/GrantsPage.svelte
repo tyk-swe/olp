@@ -203,10 +203,7 @@
 <svelte:window onhashchange={() => consumeLocation(new URL(window.location.href))} />
 
 <PageTitle title="Personal tool grants" />
-<PageHeader
-  title="My connections"
-  description="Each connection is tied to one person and to the resource's authorization settings."
-/>
+<PageHeader title="My connections" />
 <DelegationConsent />
 {#if pageError}<p class="inline-problem" role="alert">
     {pageError}

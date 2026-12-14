@@ -28,7 +28,6 @@
   import { errorMessage } from '#lib/management/http.js';
   import { emptyCursorHistory } from '#lib/listing/pagination.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
-  import ReadOnlyNote from '#lib/components/ReadOnlyNote.svelte';
   import SecretDialog from '#lib/components/SecretDialog.svelte';
   import { formatDate, stateTitle } from '#lib/format.js';
 
@@ -127,9 +126,6 @@
 
 <FormErrorSummary message={write.error} />
 
-{#if !canManage}
-  <ReadOnlyNote>Your role can view invitations but not create or revoke them.</ReadOnlyNote>
-{/if}
 <InvitationForm
   {canManage}
   pending={capabilities.pending}
@@ -150,7 +146,6 @@
   busy={invitations.isPlaceholderData}
   emptyWhen={invitationsEmpty}
   emptyTitle="No invitations yet"
-  emptyText="Invite someone by email and choose their role."
   columns={['Email / invited by', 'Role', 'Status', 'Expires / created', { label: 'Actions', hidden: true }]}
   pages={invitationsEmpty
     ? undefined

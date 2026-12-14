@@ -7,7 +7,6 @@
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import { errorMessage, isEtagMismatch } from '#lib/management/http.js';
   import { resolve } from '$app/paths';
-  import ReadOnlyNote from '#lib/components/ReadOnlyNote.svelte';
   import ConflictNotice from '#lib/components/ConflictNotice.svelte';
   import { formatDate } from '#lib/format.js';
   import { useAction, useMutation } from '#lib/editing/action.svelte.js';
@@ -169,13 +168,7 @@
 
 {#if supported}
   <section bind:this={section} class="card billing-import stack" aria-labelledby="billing-import-heading">
-    <div class="intro">
-      <h2 id="billing-import-heading">Billing import</h2>
-      <p class="section-help">
-        Pull invoiced costs to reconcile attributed usage against billed amounts. Billing credentials are separate from
-        inference credentials.
-      </p>
-    </div>
+    <h2 id="billing-import-heading">Billing import</h2>
     <FormErrorSummary message={error} />
 
     {#if conflicted}
@@ -231,13 +224,10 @@
           onRunNow={runNow}
           onRemove={remove}
         />
-      {:else}
-        <ReadOnlyNote>Billing imports are managed by connection managers.</ReadOnlyNote>
       {/if}
 
       <p class="section-help">
         <a href={resolve('usage')}>Reconcile billed costs</a>
-        against attributed usage on the Usage page.
       </p>
     {/if}
   </section>
@@ -247,12 +237,6 @@
   .billing-import {
     align-content: start;
     padding: var(--pad-card);
-  }
-
-  .intro {
-    display: grid;
-    align-content: start;
-    gap: var(--space-tight);
   }
 
   .detail-list {

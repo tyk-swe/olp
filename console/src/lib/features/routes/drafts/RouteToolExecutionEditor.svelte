@@ -48,7 +48,7 @@
   <h2 id="route-workflow-heading">Tool execution</h2>
   <SelectField
     label="Who executes tools?"
-    hint="Gateway execution uses published read-only tools on transformed inference routes. Callers can choose a subset of the allowed toolsets."
+    hint="Uses published read-only tools on transformed routes."
     value={editor.behavior.tool_execution ?? ''}
     onchange={(event) => setExecution(event.currentTarget.value)}
     disabled={!editor.canManage || Boolean(editor.busy)}

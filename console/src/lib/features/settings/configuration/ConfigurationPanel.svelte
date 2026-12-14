@@ -203,11 +203,6 @@
 
 <section class="promotion" aria-labelledby="promotion-title">
   <h2 id="promotion-title">Configuration promotion</h2>
-  <p class="section-help">
-    Export a copy of the configuration without secrets, then plan and apply it on another installation or project.
-    Providers and ordinary routes arrive as drafts. Coding routes keep their draft and latest publication, which goes
-    live when you apply, so enroll destination credentials and bind them first.
-  </p>
 
   <div class="card stack-card">
     <h3>Export</h3>
@@ -241,7 +236,7 @@
     {#if artifactDocument}
       <TextareaField
         label="External credential bindings"
-        hint="Optionally bind artifact references to immutable secret-store versions. A reference must use either an external binding or a plaintext binding."
+        hint="External secret references only."
         class="mono"
         rows={4}
         spellcheck="false"
@@ -256,7 +251,7 @@
       {#if artifactDocument.code}
         <TextareaField
           label="Code destination bindings"
-          hint="Enroll destination credentials first, then bind every credential, personal owner and API key reference to its destination ID. Rename route slugs when copying into another project on this installation."
+          hint="Bind credential, owner, and API key IDs to destination IDs. Published coding routes go live on Apply."
           class="mono"
           rows={4}
           spellcheck="false"
@@ -302,9 +297,5 @@
 <style>
   .promotion {
     margin-top: 1.5rem;
-  }
-
-  .promotion > .section-help {
-    margin-top: var(--space-tight);
   }
 </style>

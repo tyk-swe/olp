@@ -54,7 +54,7 @@ const points: UsagePoint[] = [
 
 it('renders an empty state when there are no usage points', () => {
   const { target } = mountWithState(UsageChart, { points: [] });
-  expect(target.textContent).toContain('No usage was recorded in this time range.');
+  expect(target.textContent).toContain('No usage recorded');
   expect(target.querySelector('svg')).toBeNull();
 });
 

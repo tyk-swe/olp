@@ -68,9 +68,7 @@
     </dl>
     <section class="section" aria-labelledby="remote-fees">
       <h2 id="remote-fees">Remote message fees</h2>
-      <p class="section-help">
-        Observed amounts are accounted usage. Unresolved exposure remains reserved and is not a charge
-      </p>
+      <p class="section-help">Unresolved exposure is reserved, not charged.</p>
       {#if !task.data.remote_fees.length}
         <EmptyState title="No remote message fees recorded" />
       {:else}

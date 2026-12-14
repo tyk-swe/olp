@@ -43,7 +43,7 @@ it('shows list query failures with retry and renders the empty state after recov
 
   failList = false;
   button('Retry')?.click();
-  await eventually(() => expect(target.textContent).toContain('No cloud retrieval bindings are configured.'));
+  await eventually(() => expect(target.textContent).toContain('No retrieval bindings'));
 });
 
 it('validates field mappings and deduplicates repeated key grants before calling the API', async () => {
@@ -58,7 +58,7 @@ it('validates field mappings and deduplicates repeated key grants before calling
     })
   );
 
-  await eventually(() => expect(target.textContent).toContain('No cloud retrieval bindings are configured.'));
+  await eventually(() => expect(target.textContent).toContain('No retrieval bindings'));
   button('Add binding')?.click();
   flushSync();
 
@@ -99,7 +99,7 @@ it('reports a refused value at the input the server names', async () => {
         )
   );
 
-  await eventually(() => expect(target.textContent).toContain('No cloud retrieval bindings are configured.'));
+  await eventually(() => expect(target.textContent).toContain('No retrieval bindings'));
   button('Add binding')?.click();
   flushSync();
   submitForm(target);

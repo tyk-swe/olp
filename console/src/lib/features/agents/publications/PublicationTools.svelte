@@ -100,10 +100,6 @@
     {/each}
   </ul>
 {/if}
-<p class="section-help">
-  Each tool is pinned to its certified server revision, and a catalog change revokes its live access. Only tools marked
-  read-only can run automatically in a gateway workflow.
-</p>
 {#if server && pricing}
   <fieldset class="stack">
     <legend>Tool pricing and limits</legend>
@@ -121,10 +117,7 @@
       <InputField label="Per-key calls per minute" inputmode="numeric" bind:value={pricing.perKeyCallsPerMinute} />
       <InputField label="Per-key max concurrency" inputmode="numeric" bind:value={pricing.perKeyMaxConcurrency} />
     </div>
-    <p class="section-help">
-      Prices use the installation pricing currency and are pinned to the certified server revision. Saving recertifies
-      the server, so republish toolsets to use the new revision.
-    </p>
+    <p class="section-help">Saving recertifies the server; republish toolsets to adopt changes.</p>
     <div class="page-actions">
       <Button disabled={busy || !canPrice} onclick={() => void onSavePricing()}>Save pricing</Button>
     </div>

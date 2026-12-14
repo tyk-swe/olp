@@ -32,10 +32,9 @@
 
 <section class="section" aria-labelledby="unpriced-breakdown-title">
   <h2 id="unpriced-breakdown-title">Unpriced attempts</h2>
-  <p class="section-help">Top groups by affected attempt count. Retained totals cover whole hours only.</p>
   <QueryView query={report} loading="Loading unpriced attempts…" emptyWhen={!report.data?.items.length} compact>
     {#snippet empty()}
-      <EmptyState title="No unpriced attempts">No unpriced attempts in this time range.</EmptyState>
+      <EmptyState title="No unpriced attempts" />
     {/snippet}
     <ScrollTable label="Unpriced attempts by provider, model, operation and cause">
       <table class="data-table">

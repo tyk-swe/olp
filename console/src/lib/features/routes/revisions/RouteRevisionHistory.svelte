@@ -94,18 +94,14 @@
 
 <PageTitle title="Routes" />
 
-<PageHeader
-  title={revisions.data?.[0]?.slug ?? 'Route'}
-  description="Restoring an old revision opens it as a new draft. Keys and provider credentials are not rolled back."
-  back={{ href: resolve('routes'), label: 'All routes' }}
-/>
+<PageHeader title={revisions.data?.[0]?.slug ?? 'Route'} back={{ href: resolve('routes'), label: 'All routes' }} />
 {#if route.data?.draft_id}
   <Tabs label="Route" tabs={routeTabs(route.data.draft_id, routeId)} />
 {/if}
 <FormErrorSummary message={errorMessage} />
 <QueryView query={revisions} loading="Loading revision history…" emptyWhen={!revisions.data?.length}>
   {#snippet empty()}
-    <EmptyState title="No activated revisions">Activate a validated route draft to create revision 1.</EmptyState>
+    <EmptyState title="No activated revisions" />
   {/snippet}
   <section class="card stack-card" aria-labelledby="compare-heading">
     <h2 id="compare-heading">Compare revisions</h2>

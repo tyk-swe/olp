@@ -149,7 +149,7 @@
       </div>
     </div>
   {:else}
-    <PageHeader title="Finish creating your account" description="The installation owner chose your email and role." />
+    <PageHeader title="Finish creating your account" />
 
     <form class="stack" novalidate onsubmit={submit}>
       <FormErrorSummary message={message || accept.error} />

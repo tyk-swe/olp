@@ -20,16 +20,12 @@
 
 <details class="dry-run" bind:open={playground.dryRunOpen}>
   <summary>Inspect effective plan without running</summary>
-  <p class="section-help">
-    Shows current target eligibility and, in Advanced mode, the native request the interaction planner would prepare.
-    Basic mode checks target eligibility only. No provider inference, job, or tool is started, and nothing is billed.
-  </p>
   {#if playground.composer === 'advanced'}
     <SelectField
       label="Native request dialect"
       value={playground.plan.inspection.dialect ?? ''}
       placeholder="Default for operation and surface"
-      hint="The request JSON above must name this route when its native dialect carries a model field."
+      hint="Request JSON must name this route."
       options={playground.plan.inspection.dialects.map((dialect) => ({ value: dialect, label: dialect }))}
       onchange={(event) => chooseDialect(event.currentTarget.value)}
     />
@@ -39,7 +35,7 @@
       label="Evaluate as API key"
       bind:value={playground.simulateKeyId}
       placeholder="No API key authority"
-      hint="Applies that key's route allowlist and scopes to the explanation."
+      hint="Applies key's route allowlist and scopes."
       options={(playground.apiKeys.data ?? [])
         .filter((key) => !key.revoked_at)
         .map((key) => ({ value: key.id, label: key.name }))}
@@ -50,7 +46,7 @@
       autocomplete="off"
       maxlength={256}
       placeholder="Any stable value"
-      hint="Fixes weighted tie-breaks so the order is reproducible."
+      hint="Fixes weighted tie-breaks."
       onkeydown={handleSeedKeydown}
     />
   </div>

@@ -16,7 +16,6 @@ const decision = routingDecision({
 
 it('shows the dominant input category, estimate source and how far the request is over the window', () => {
   const panel = preview(decision);
-  expect(panel.textContent).toContain('No billed usage.');
   expect(panel.textContent).toContain('1,200 input tokens · calibrated count');
   expect(panel.textContent).toContain('1,400 tokens');
   expect(panel.textContent).toContain('256 tokens');

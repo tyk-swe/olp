@@ -98,7 +98,7 @@
 {/if}
 <TextareaField
   label="Query parameters (JSON string values)"
-  hint="Use native pagination controls and gateway cursors returned by the selected endpoint. Cache TTL updates can include updateMask."
+  hint="Use native pagination and gateway cursors. Cache TTL updates accept updateMask."
   class="mono"
   bind:value={query}
   rows={3}
@@ -112,7 +112,7 @@
     />{/if}
   <TextareaField
     label={multipart ? 'Multipart text fields (JSON string values)' : 'Request body (native JSON)'}
-    hint="Use gateway IDs for resource references. Match the native request fields of the selected provider."
+    hint="Use native provider fields and gateway resource IDs."
     class="mono"
     bind:value={body}
     rows={7}
@@ -122,7 +122,7 @@
   {#if multipart}
     {#key filePickerKey}<FormField
         label={requiresMultipart ? 'Skill files' : 'Container file'}
-        hint="Uploads are limited to 4 MiB total. Container uploads require an empty JSON object above."
+        hint="4 MiB total. Container uploads require an empty JSON object above."
       >
         {#snippet control(attributes)}
           <input
@@ -139,8 +139,7 @@
   {/if}
 {/if}
 {#if endpoint.metered && endpoint.action === 'create'}<p class="section-help">
-    This action can start paid provider work or retained storage. Applicable prices and budget restrictions are checked
-    before dispatch.
+    May incur provider charges or storage.
   </p>{/if}
 <FormActions
   submit={submitLabel(endpoint.action)}

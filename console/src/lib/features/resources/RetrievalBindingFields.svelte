@@ -29,9 +29,7 @@
   <SelectField label="Backend" options={retrievalBackendLabels} bind:value={draft.backend} />
   <InputField label="Backend resource" error={errors.resource} class="mono" bind:value={draft.resource} required />
 </div>
-<p class="section-help">
-  Use the native Knowledge Base ID, full RAG corpus name or search index name configured as the route target's model.
-</p>
+<p class="section-help">Native Knowledge Base ID, RAG corpus name, or search index.</p>
 <TextareaField
   label="Field mappings (JSON)"
   error={errors.fields}
@@ -40,10 +38,7 @@
   rows={5}
   spellcheck="false"
 />
-<p class="section-help">
-  Map logical filter keys under metadata. Azure also requires text and id fields; title, url and search fields are
-  optional.
-</p>
+<p class="section-help">Map filter keys under metadata. Azure requires text and id.</p>
 <TextareaField
   label="API-key grants (UUIDs, one per line)"
   error={errors.grants}
@@ -52,5 +47,5 @@
   rows={3}
   spellcheck="false"
 />
-<p class="section-help">Only active keys in the owning project can receive access. An empty list grants no access.</p>
+<p class="section-help">Active project keys only; empty grants no access.</p>
 <CheckField label="Enable queries" bind:checked={draft.enabled} />

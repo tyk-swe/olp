@@ -42,12 +42,7 @@
   }
 </script>
 
-<Dialog
-  title="New budget group"
-  description="Set at least one limit, or reference a project limit template."
-  placement="side"
-  {onClose}
->
+<Dialog title="New budget group" placement="side" {onClose}>
   {#snippet children(close)}
     <form onsubmit={submit}>
       <fieldset class="stack" disabled={action.busy}>

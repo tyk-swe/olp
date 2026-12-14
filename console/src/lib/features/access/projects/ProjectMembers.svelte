@@ -84,7 +84,6 @@
   busy={members.isPlaceholderData}
   emptyWhen={membersEmpty}
   emptyTitle="No members yet"
-  emptyText="Add someone below to give them access to this project."
   columns={['Name', 'Email', 'Role', { label: 'Actions', hidden: true }]}
   pages={membersEmpty ? undefined : { state: pagination, next: members.data?.nextCursor, label: 'Member pages' }}
 >

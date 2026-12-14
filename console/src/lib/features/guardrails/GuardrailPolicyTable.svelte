@@ -30,7 +30,6 @@
   errorTitle="Guardrails didn’t load"
   keepOnRefreshError
   emptyTitle="No policies yet"
-  emptyText="Create a policy from one or more checks."
   columns={['Name', 'Revision', { label: 'Actions', hidden: true }]}
 >
   {#snippet row(value)}

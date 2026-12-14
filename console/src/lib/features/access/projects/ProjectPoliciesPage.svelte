@@ -7,7 +7,6 @@
   import Callout from '#lib/components/Callout.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
-  import ReadOnlyNote from '#lib/components/ReadOnlyNote.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
   import PublicationPanel from './PublicationPanel.svelte';
   import AggregateBudgetPanel from '#lib/features/budgets/AggregateBudgetPanel.svelte';
@@ -113,7 +112,6 @@
 >
   {#snippet empty()}
     <EmptyState title="Project not found">
-      It may have been removed, or you may not be a member.
       {#snippet action()}<a class="button button-secondary" href={resolve('projects')}> All projects </a>{/snippet}
     </EmptyState>
   {/snippet}
@@ -144,11 +142,6 @@
           tone="neutral"
         />{/snippet}
     </PageHeader>
-    {#if !editable}
-      <ReadOnlyNote>
-        You can see these settings. Changing them needs a project manager who can manage keys.
-      </ReadOnlyNote>
-    {/if}
     {#if (rename.error || removal.error) && !renaming}<Callout tone="danger">
         {rename.error || removal.error}
       </Callout>{/if}

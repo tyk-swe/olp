@@ -7,22 +7,8 @@ type NamedLimits = Record<string, AdmissionLimits>;
 export type NamedLimitRow = { id: string; name: string; limits: LimitForm };
 
 export const namedLimitEditors = {
-  route: {
-    legend: 'Limits by route',
-    help: 'Additional limits for this key on individual routes. Overall limits also apply. Subscription routes use rate and concurrency limits without USD budgets.',
-    label: 'Route slug',
-    item: 'route limit',
-    plural: 'routes',
-    maxEntries: 100
-  },
-  template: {
-    legend: 'Limit templates',
-    help: 'Every referencing key, end-user policy and budget group inherits these ceilings. Inline limits may be stricter. Each boundary keeps its own counters.',
-    label: 'Template name',
-    item: 'template',
-    plural: 'templates',
-    maxEntries: 64
-  }
+  route: { legend: 'Limits by route', label: 'Route slug', item: 'route limit', plural: 'routes', maxEntries: 100 },
+  template: { legend: 'Limit templates', label: 'Template name', item: 'template', plural: 'templates', maxEntries: 64 }
 } as const;
 
 export type NamedLimitKind = keyof typeof namedLimitEditors;

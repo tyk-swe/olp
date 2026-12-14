@@ -162,7 +162,6 @@
 {#if problem && !creating}<Callout tone="danger">{problem}</Callout>{/if}
 
 {#if canManage}<div class="toolbar">
-    <p class="section-help">When a budget is close to its limit, a key expires, or deliveries fail.</p>
     <div class="page-actions">
       <Button
         variant="primary"
@@ -198,9 +197,7 @@
   emptyWhen={!(rules.data ?? []).length}
 >
   {#snippet empty()}
-    <EmptyState title="No alert rules yet">
-      Rules decide which events send an alert, and to which destination.
-    </EmptyState>
+    <EmptyState title="No alert rules yet" />
   {/snippet}
   <ScrollTable label="Notification rules" busy={rules.isFetching}>
     <table class="data-table" bind:this={table}>

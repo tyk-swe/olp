@@ -41,12 +41,7 @@
   }
 </script>
 
-<Dialog
-  title="New destination"
-  description="Where alerts are sent, such as a webhook or chat channel."
-  placement="side"
-  {onClose}
->
+<Dialog title="New destination" placement="side" {onClose}>
   {#snippet children(close)}
     <form novalidate onsubmit={submit}>
       <fieldset disabled={busy}>
@@ -92,7 +87,7 @@
               autocomplete="off"
               required
               placeholder="Full tokenized webhook URL, sealed"
-              hint="Stored sealed and never shown again. It must use the same origin as the URL above."
+              hint="Stored sealed; must match URL origin."
               bind:value={draft.webhookUrl}
             />
           {:else if draft.type === 'pagerduty'}

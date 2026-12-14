@@ -110,8 +110,8 @@
     <SelectField
       label="Pool access"
       hint={kind === 'personal'
-        ? 'Personal pools only accept API keys issued by their owner. Pool access cannot change after creation.'
-        : 'Shared pools serve any explicitly authorized project API key below.'}
+        ? 'Owner API keys only. Cannot change after creation.'
+        : 'Serves authorized project API keys below.'}
       full
       bind:value={kind}
       disabled={!!current}
@@ -159,8 +159,7 @@
       {/each}
       {#if paired}
         <p class="section-help">
-          You can add your paired accounts to a new personal pool. For a shared pool, offer the account under Sharing.
-          It joins automatically after both approvals.
+          Add paired accounts to new personal pools here. For shared pools, use Sharing for both approvals.
         </p>
         {#if owned.error && !current}<p class="field-error">Could not load your paired accounts.</p>{/if}
       {/if}

@@ -212,8 +212,8 @@
 
     <p class="section-help">
       {config.file
-        ? `Merge into ${config.file} to preserve existing tools and settings.`
-        : 'Source these variables in your shell before starting the client.'}
+        ? `Merge into ${config.file} to keep existing settings.`
+        : 'Source these variables before starting the client.'}
     </p>
 
     {#if config.qualification_gaps.length}
@@ -231,7 +231,7 @@
     <Advanced label="Gateway address" open={configuration.isError}>
       <InputField
         label="Public gateway URL"
-        hint="Override when clients reach the gateway at a different origin than this console."
+        hint="Override if clients use a different origin."
         type="url"
         value={gatewayURL}
         onchange={(event) => onGatewayURLChange(event.currentTarget.value)}

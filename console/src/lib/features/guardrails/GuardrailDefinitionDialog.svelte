@@ -119,7 +119,7 @@
 
 <Dialog
   title={selected ? selected.name : 'New check'}
-  description={selected ? `Revision ${selected.revision}. Saving creates a new draft revision.` : undefined}
+  description={selected ? `Revision ${selected.revision}` : undefined}
   placement="side"
   size="wide"
   {onClose}

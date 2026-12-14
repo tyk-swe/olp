@@ -26,10 +26,7 @@
       {providerStatus(current)}
     </span>
   </div>
-  <p class="muted">
-    Renaming keeps probe evidence and certification. Changing the endpoint, region, project, deployment, or API version
-    clears the probe and resets capabilities to declared.
-  </p>
+  <p class="muted">Changing endpoint, region, project, deployment, or API version clears probe evidence.</p>
   <div class="form-grid">
     {#if providerSpec && editValues}
       <ProviderConnectionFields values={editValues} spec={providerSpec} disabled={!canManage} onChange={editor.touch} />

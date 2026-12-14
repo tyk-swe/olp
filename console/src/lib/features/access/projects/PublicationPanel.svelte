@@ -5,7 +5,6 @@
   import Button from '#lib/components/Button.svelte';
   import { useAction } from '#lib/editing/action.svelte.js';
   import Callout from '#lib/components/Callout.svelte';
-  import ReadOnlyNote from '#lib/components/ReadOnlyNote.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
@@ -55,15 +54,10 @@
 
 <section class="card stack-card" aria-label="Public model catalog">
   <h2>Public model catalog</h2>
-  <p class="section-help">
-    Share this project's published routes, capabilities, privacy declarations and SDK examples without requiring a
-    login. Prices need a separate opt-in.
-  </p>
   {#if publication.isError}<Callout tone="danger">
       {errorMessage(publication.error)}
     </Callout>{/if}
   <FormErrorSummary message={action.error} />
-  {#if !allowed}<ReadOnlyNote>An installation owner can change public catalog publication.</ReadOnlyNote>{/if}
   {#if publication.isPending}
     <Skeleton label="Loading catalog publication…" rows={2} />
   {:else}

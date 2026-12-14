@@ -77,10 +77,6 @@
     {#if call.data.status === 'outcome_unknown' && access.allows('POST /api/v1/mcp-tool-calls/{call_id}/resolve')}
       <form novalidate class="card form-card" onsubmit={submit}>
         <h2>Resolve reserved amounts</h2>
-        <p class="inline-status">
-          Review upstream evidence before resolving this call. Resolution settles the held amounts or records proof that
-          the upstream never accepted the call.
-        </p>
         <fieldset disabled={action.busy}>
           <label class="form-field">
             Outcome<select bind:value={outcome}>

@@ -41,12 +41,9 @@
 
 <form class="card stack-card" onsubmit={run}>
   <h2>Translate audio into English</h2>
-  <p class="section-help">
-    The original file is uploaded to the selected route, and the request is billed when it runs. Empty optional controls
-    use the provider's defaults.
-  </p>
+  <p class="section-help">Billed when run. Blank fields use provider defaults.</p>
   <div class="form-grid">
-    <PublicKeyField help="Held only in this tab and sent to the same-origin public API." bind:value={key} />
+    <PublicKeyField help="Held only in this tab." bind:value={key} />
     <div class="form-field">
       <label for="translation-file">Audio file</label>
       <input id="translation-file" type="file" accept="audio/*,.mp4,.webm" bind:files />

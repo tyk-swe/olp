@@ -3,7 +3,6 @@
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
-  import ReadOnlyNote from '#lib/components/ReadOnlyNote.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import { errorMessage, isEtagMismatch } from '#lib/management/http.js';
@@ -201,13 +200,6 @@
 
 <section aria-labelledby="pricing-sources-title" bind:this={panel}>
   <h2 class="sr-only" id="pricing-sources-title">Pricing sources</h2>
-  <p class="section-help">
-    Refreshing a source never publishes on its own, and its prices are advisory, so add overrides for negotiated rates
-    when you publish an immutable revision. A signed reference catalog is verified against the keys this release trusts
-    before any price is read.
-  </p>
-
-  {#if !canEdit}<ReadOnlyNote>Your role can view pricing sources but not change them.</ReadOnlyNote>{/if}
   <FormErrorSummary message={error} />
 
   {#if canEdit}
@@ -229,7 +221,7 @@
     emptyWhen={!(sources.data ?? []).length}
   >
     {#snippet empty()}
-      <EmptyState title="No pricing sources">You can still add prices by hand under Price changes.</EmptyState>
+      <EmptyState title="No pricing sources" />
     {/snippet}
     <div class="source-list">
       {#each sources.data ?? [] as source (source.id)}

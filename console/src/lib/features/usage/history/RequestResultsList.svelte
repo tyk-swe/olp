@@ -72,7 +72,6 @@
       ]}
       caption="Request metadata, newest first"
       emptyTitle="No matching requests"
-      emptyText="Adjust the filters or send traffic through an active route."
       emptyWhen={empty}
       failure={errorMessage(requests.error, 'Request metadata is unavailable.')}
       retryLabel="Try again"

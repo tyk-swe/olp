@@ -109,7 +109,6 @@
       {#if example && sdk}
         <div class="snippet-heading">
           <h3>Test with a vendor SDK</h3>
-          <p class="section-help">Route slugs are sent as the model.</p>
         </div>
         {#if sdkItems.length > 1}
           <SegmentedRadioGroup

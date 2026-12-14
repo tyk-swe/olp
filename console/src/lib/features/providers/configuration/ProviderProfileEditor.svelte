@@ -99,10 +99,6 @@
       {#if error}<p id={`${idPrefix}-profile-error`} class="inline-problem" role="alert">
           {error}
         </p>{/if}
-      <small>
-        Profiles select the API dialect, hosting and supported configuration. They do not establish model quality or
-        complete interaction compatibility.
-      </small>
     </div>{/if}
   {#if profiles.isError || schemas.isError}
     <Callout tone="danger">
@@ -168,10 +164,6 @@
     </Advanced>
   {/if}
   <Advanced label="Network connection">
-    <p class="muted">
-      Proxy destinations use the configured egress policy and local DNS validation. Trust roots contain public
-      certificates only.
-    </p>
     <div class="form-grid">
       {#each networkFields as [name, definition] (name)}<NativeValueField
           {draft}
@@ -197,10 +189,6 @@
       </Button>{/if}
   </Advanced>
   <Advanced label="Advanced configuration JSON">
-    <p class="muted">
-      This is the same draft as the fields above. Unknown native values, exact numbers, member order and arrays are
-      retained. Remove a member to reset it; native JSON null remains a value.
-    </p>
     <TextareaField
       label="Native configuration JSON"
       class="mono"

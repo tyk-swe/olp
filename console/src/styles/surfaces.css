@@ -290,11 +290,6 @@
   color: var(--warning);
 }
 
-.read-only-note {
-  margin: 1rem 0;
-  color: var(--foreground-muted);
-}
-
 .detail-list {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);

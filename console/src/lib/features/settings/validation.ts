@@ -37,22 +37,22 @@ export function settingLabel(key: string): string {
 export function settingHelp(key: string, capabilities: { limitsEnforced: boolean }): string {
   switch (key) {
     case 'trace_url_template':
-      return 'Use {trace_id} in the HTTP or HTTPS link to your trace viewer. Leave this empty to show the ID as text.';
+      return 'Use {trace_id} in an HTTP/HTTPS URL. Blank shows ID as text.';
     case 'auth.local_login_enabled':
-      return 'Members can sign in with a password set in this console. Keep at least one owner able to sign in before turning this off. Only owners can change it.';
+      return 'Keep at least one owner sign-in method active. Owners only.';
     case 'auth.mfa_required':
-      return 'Password sign-ins must also use an authenticator app or security key. Single sign-on follows your identity provider instead. Only owners can change it.';
+      return 'Applies to password sign-in only. Owners only.';
     case 'budgets.time_zone':
-      return 'Daily, weekly and monthly budgets reset at midnight in this zone, for example America/New_York. Changing it never resets current spend.';
+      return 'Resets budgets at midnight (e.g. America/New_York). Does not reset current spend.';
     case LIMITS_OUTAGE_KEY:
       return capabilities.limitsEnforced
-        ? 'Applies to keys with rate or concurrency limits only. Keys with a budget are always rejected. Gateways pick up a change within 15 seconds.'
-        : 'Saved for later. Request limits aren’t enforced on this installation yet.';
+        ? 'Rate and concurrency limits only. Budgeted keys always fail closed. Applies within 15s.'
+        : 'Saved only. Limits not enforced yet.';
   }
   if (isRetentionKey(key))
     return capabilities.limitsEnforced
-      ? `Older records are deleted. Hourly totals are always kept. Between ${RETENTION_MIN_DAYS} and ${RETENTION_MAX_DAYS} days.`
-      : 'Saved for later. Automatic cleanup isn’t enabled on this installation yet.';
+      ? `Deletes older records and keeps hourly totals (${RETENTION_MIN_DAYS}–${RETENTION_MAX_DAYS} days).`
+      : 'Saved only. Cleanup not enabled yet.';
   return '';
 }
 

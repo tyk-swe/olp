@@ -69,13 +69,7 @@
 </script>
 
 <section class="card stack-card" aria-labelledby="provider-revisions-heading">
-  <div>
-    <h2 id="provider-revisions-heading">Provider revisions</h2>
-    <p class="section-help">
-      Restoring copies non-secret settings into a new draft and keeps the current credential. Old secrets and credential
-      IDs are never shown.
-    </p>
-  </div>
+  <h2 id="provider-revisions-heading">Provider revisions</h2>
   {#if refreshPending}<Callout tone="warning">
       The draft was restored. The view may be out of date.
       {#snippet actions()}<Button small disabled={Boolean(busy)} onclick={editor.retryRefresh}>
@@ -88,9 +82,7 @@
     updating={revisions.isPlaceholderData}
     emptyWhen={!revisions.data?.items.length && pagination.history.length === 0}
   >
-    {#snippet empty()}<EmptyState title="No activated revision yet">
-        Activating this provider creates its first revision.
-      </EmptyState>{/snippet}
+    {#snippet empty()}<EmptyState title="No activated revision yet" />{/snippet}
     {#if (revisions.data?.items.length ?? 0) > 1}<div
         class="revision-compare"
         role="group"

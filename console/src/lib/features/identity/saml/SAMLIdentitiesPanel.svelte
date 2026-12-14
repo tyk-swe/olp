@@ -60,10 +60,6 @@
 
 <section class="card stack-card" aria-label="SAML identities">
   <h2>Linked SAML identities</h2>
-  <p class="section-help">
-    Linking requires fresh authentication and a new signed identity-provider response. An email match alone never links
-    an account. Unlinking must leave another usable sign-in method.
-  </p>
   <FormErrorSummary message={saml.error} flush />
   <QueryView
     query={identities}

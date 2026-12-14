@@ -69,10 +69,7 @@
 
 <PageTitle title="Provider resources" />
 
-<PageHeader
-  title="Provider resources"
-  description="Inspect resource ownership and settlement, or manage resources with an inference API key."
->
+<PageHeader title="Provider resources">
   {#snippet actions()}
     <Button busy={resources.isFetching} onclick={() => resources.refetch()}>Refresh</Button>
   {/snippet}
@@ -113,7 +110,6 @@
   columns={['ID', 'Kind', 'Route', 'Provider', 'API key', 'State', 'Expires', 'Updated']}
   caption="Provider resource mappings"
   emptyTitle="No provider resources found"
-  emptyText="No provider resources match these filters."
   emptyWhen={empty}
   failure={errorMessage(resources.error, 'Provider resources are unavailable.')}
   busy={resources.isPlaceholderData}

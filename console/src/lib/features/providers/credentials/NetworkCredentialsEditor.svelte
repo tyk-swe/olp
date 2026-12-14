@@ -78,19 +78,15 @@
     }}
     placeholder="No proxy or client-certificate credential"
     options={credentialOptions}
-    hint="Only unrevoked credentials owned by this connection can be selected. Values are encrypted and never returned."
+    hint="Write-only."
   />
   {#if credentials.isError}<p class="inline-problem" role="alert">
       Network credentials could not be loaded. <Button onclick={() => credentials.refetch()}>Retry</Button>
     </p>{/if}
   <Advanced label="Add or revoke network credentials">
-    <p class="muted">
-      Store proxy authentication or a matching client certificate and key as a new encrypted version. Public trust roots
-      belong in the connection fields.
-    </p>
     <TextareaField
       label="Network credential JSON (write only)"
-      hint="Encrypted on save and never returned. Supports multiline PEM certificates and keys."
+      hint="Write-only; supports multiline PEM."
       class="mono"
       rows={6}
       bind:value={secret}

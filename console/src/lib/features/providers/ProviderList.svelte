@@ -11,7 +11,6 @@
   import { resolve } from '$app/paths';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import CursorPagination from '#lib/components/CursorPagination.svelte';
-  import ReadOnlyNote from '#lib/components/ReadOnlyNote.svelte';
   import { listProviderPage } from '#lib/domain/providers/api.js';
   import { cursorPaginationProps, resetCursor } from '#lib/listing/pagination.js';
   import { debouncedSearch } from '#lib/listing/search.svelte.js';
@@ -62,9 +61,6 @@
     {/if}
   {/snippet}
 </PageHeader>
-{#if !canManage}
-  <ReadOnlyNote>Your role can view providers but not connect, edit, or activate them.</ReadOnlyNote>
-{/if}
 
 <div class="toolbar" role="search">
   <label class="search">
@@ -98,7 +94,7 @@
   emptyWhen={providers.data?.items.length === 0 && listState.history.length === 0}
 >
   {#snippet empty()}
-    <EmptyState title="No providers configured">Connect an upstream and test it before building a route.</EmptyState>
+    <EmptyState title="No providers configured" />
   {/snippet}
   <div class="provider-table stacked-table">
     <ScrollTable label="Providers" busy={providers.isPlaceholderData}>

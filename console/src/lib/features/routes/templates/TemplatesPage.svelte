@@ -69,7 +69,6 @@
   columns={['Template', 'Provider selector', 'Model filter', 'Actions']}
   caption="Route templates"
   emptyTitle="No route templates yet"
-  emptyText="Save a route as a template to reuse its targets and settings."
 >
   {#snippet row(value)}
     <td><strong>{value.name}</strong></td>

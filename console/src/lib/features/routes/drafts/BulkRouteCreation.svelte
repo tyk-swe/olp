@@ -161,10 +161,6 @@
   <details class="card bulk-routes">
     <summary>Compare models and create routes</summary>
     <div class="body stack">
-      <p class="section-help">
-        Select activated models, then review route names. Assign the same route name to multiple models to create a
-        route with multiple provider targets.
-      </p>
       <div class="choices">
         {#each models as entry (entry.model.id)}<CheckField
             checked={chosen.some((item) => item.entry.model.id === entry.model.id)}
@@ -195,7 +191,7 @@
             </label>{/each}
           <SelectField
             label="Route fidelity"
-            hint="Applies to every draft created here. Choose Transformed to translate between API dialects. Both modes require a versioned provider profile."
+            hint="Transformed translates between API dialects."
             bind:value={fidelity}
             disabled={busy}
             options={fidelityOptions}
@@ -217,9 +213,7 @@
       {#if errors.length}<ul class="inline-problem" role="alert">
           {#each errors as error (error)}<li>{error}</li>{/each}
         </ul>{/if}
-      {#if created.length}<p>
-          Review the created drafts, then publish them. Each draft is validated during publication.
-        </p>
+      {#if created.length}
         <ul>
           {#each created as route (route.id)}
             <li>

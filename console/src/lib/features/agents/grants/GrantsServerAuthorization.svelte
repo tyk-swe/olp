@@ -87,11 +87,7 @@
       />
       <fieldset>
         <legend>Entra on-behalf-of authorization</legend>
-        <p class="section-help">
-          Use a registered workload issuer and the middle-tier client ID, with target scopes that start with the
-          audience. This mode needs a verified delegated user request and cannot be combined with local delegated
-          signing.
-        </p>
+        <p class="section-help">Needs a registered workload issuer and middle-tier client ID.</p>
         <InputField
           label="Trusted Entra issuer"
           type="url"
@@ -105,15 +101,11 @@
           value={pageState.fields.entraClientSecret}
           oninput={(event) => setField('entraClientSecret', event.currentTarget.value)}
         />
-        <p class="section-help">
-          Leave the secret empty to keep the installed value. Clear the issuer to use browser authorization.
-        </p>
+        <p class="section-help">Blank keeps existing secret. Blank issuer uses browser auth.</p>
       </fieldset>
       <fieldset>
         <legend>Delegated identity</legend>
-        <p class="section-help">
-          Leave the issuer empty to disable signing. The private key stays in this installation.
-        </p>
+        <p class="section-help">Blank issuer disables signing.</p>
         <InputField
           label="Delegated issuer"
           type="url"

@@ -122,7 +122,6 @@
 {#if problem && !creating}<Callout tone="danger">{problem}</Callout>{/if}
 
 {#if canManage}<div class="toolbar">
-    <p class="section-help">Where alerts are sent, such as a webhook or an email address.</p>
     <div class="page-actions">
       <Button
         variant="primary"
@@ -154,7 +153,7 @@
   emptyWhen={!(destinations.data ?? []).length}
 >
   {#snippet empty()}
-    <EmptyState title="No destinations yet">Add a webhook or email destination, then point rules at it.</EmptyState>
+    <EmptyState title="No destinations yet" />
   {/snippet}
   <ScrollTable label="Notification destinations" busy={destinations.isFetching}>
     <table class="data-table" bind:this={table}>

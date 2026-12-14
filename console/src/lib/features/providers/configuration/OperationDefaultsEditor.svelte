@@ -36,10 +36,6 @@
 </script>
 
 <div class="defaults-editor stack">
-  <p class="muted">
-    Defaults fill omitted client fields. A client value, including native null, wins. Arrays and schema definitions
-    replace as whole values.
-  </p>
   {#if value !== undefined && !nativeObject(value)}<p class="inline-problem" role="alert">
       Operation defaults must be a JSON object. Correct the advanced JSON.
     </p>{/if}

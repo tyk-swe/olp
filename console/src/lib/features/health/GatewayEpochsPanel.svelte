@@ -39,13 +39,7 @@
 
 <section class="section" aria-labelledby="epochs-title">
   <div class="section-heading">
-    <div>
-      <h2 id="epochs-title">Unresolved gateway epochs</h2>
-      <p class="section-help">
-        An unclean shutdown keeps readiness degraded until an operator investigates and acknowledges it. Acknowledgement
-        is audited and never deletes the retained loss or uncertainty evidence.
-      </p>
-    </div>
+    <h2 id="epochs-title">Unresolved gateway epochs</h2>
   </div>
   {#if epochAction.error}<div class="epoch-problem"><FormErrorSummary message={epochAction.error} /></div>{/if}
   <QueryTable
@@ -66,7 +60,6 @@
     ]}
     caption="Unclean request metadata gateway process epochs awaiting operator acknowledgement"
     emptyTitle="No unclean gateway epochs"
-    emptyText="Nothing is waiting for acknowledgement."
     emptyWhen={empty}
     failure={errorMessage(epochs.error, 'Gateway epochs are unavailable.')}
     compact
@@ -122,9 +115,6 @@
 <style>
   .epoch-problem {
     margin-bottom: 0.75rem;
-  }
-  .section-help {
-    max-width: 48rem;
   }
   td small,
   td code {

@@ -9,7 +9,7 @@
     canCreate,
     list,
     projects,
-    emptyCopy,
+    emptyTitle,
     onCreate,
     onOpen
   }: {
@@ -25,7 +25,7 @@
       refetch: () => Promise<unknown>;
     };
     projects: readonly { id: string; name: string }[];
-    emptyCopy: { title: string; body: string };
+    emptyTitle: string;
     onCreate: () => void;
     onOpen: (id: string) => void;
   } = $props();
@@ -42,8 +42,7 @@
     label="Publications"
     loading="Loading publications…"
     keepOnRefreshError
-    emptyTitle={emptyCopy.title}
-    emptyText={emptyCopy.body}
+    {emptyTitle}
     columns={['Name', 'Project', 'Published revision', 'Inspect']}
   >
     {#snippet row(item)}

@@ -123,7 +123,7 @@
       <dd>
         {#if data.payload_captured}<span class="badge" title="Queued for capture, so delivery is not guaranteed">
             Capture queued
-          </span><small> Queued does not mean delivered. Check the audit records. </small>{:else}Not captured{/if}
+          </span><small> Queued; check audit log for delivery. </small>{:else}Not captured{/if}
       </dd>
     </div>
     <div>

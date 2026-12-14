@@ -26,15 +26,8 @@
 {#snippet refresh()}<Button busy={catalog.isFetching} onclick={() => catalog.refetch()}>
     Refresh catalog
   </Button>{/snippet}
-{#if publicProjectId}<PageHeader
-    title="Model catalog"
-    description="Published routes shared by this project’s owner, with capabilities and SDK examples."
-    actions={refresh}
-  />
+{#if publicProjectId}<PageHeader title="Model catalog" actions={refresh} />
 {:else}<div class="toolbar">
-    <p class="section-help">
-      Published routes available to your account, with common capabilities and current declared prices.
-    </p>
     {@render refresh()}
   </div>
 {/if}
@@ -49,13 +42,7 @@
   emptyWhen={models.length === 0}
 >
   {#snippet empty()}
-    <EmptyState title="No published routes">
-      {search.trim()
-        ? 'No published route matches this search.'
-        : publicProjectId
-          ? 'This project has not shared any routes yet.'
-          : 'Publish a route to list it here.'}
-    </EmptyState>
+    <EmptyState title={search.trim() ? 'No matching routes' : 'No published routes'} />
   {/snippet}
   <div class="catalog-grid">
     {#each models as model (model.id)}

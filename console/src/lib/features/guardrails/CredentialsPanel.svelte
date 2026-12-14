@@ -58,10 +58,6 @@
 
 <section class="section" aria-labelledby="{id}-heading">
   <h2 id="{id}-heading">Guardrail credentials</h2>
-  <p class="section-help">
-    A replacement is a new named credential. Save and activate new definition and policy revisions, then replace their
-    attachments. Existing revisions keep their credentials.
-  </p>
   <QueryTable
     query={credentials}
     rows={visibleCredentials}

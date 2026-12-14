@@ -19,10 +19,7 @@
 </script>
 
 <PageTitle title="Investigations" />
-<PageHeader
-  title="Investigations"
-  description="Saved filters, evidence references and operator summaries for your projects."
->
+<PageHeader title="Investigations">
   {#snippet actions()}
     {#if access.allows('POST /api/v1/investigations')}
       <a class="button button-primary" href={resolve('investigations/new')}> New investigation </a>

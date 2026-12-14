@@ -57,9 +57,7 @@
 <details class="saved-views">
   <summary class="button button-secondary">Saved views</summary>
   <div class="card panel stack">
-    <p class="section-help">
-      Save the current filters for this sign-in session and browser tab. A new session starts with no saved views.
-    </p>
+    <p class="section-help">Saved for this tab session only.</p>
     <div class="filter-bar">
       <SelectField
         label="Saved view"

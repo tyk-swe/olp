@@ -31,27 +31,27 @@
   <InputField
     label="Price per message"
     inputmode="decimal"
-    hint="Leave blank to disable sending, or enter 0 for free messages."
+    hint="Blank disables sending; 0 = free."
     bind:value={form.messagePrice}
   />
   <InputField
     label="Declared maximum remote work duration in seconds"
     inputmode="numeric"
-    hint="The agent must enforce this bound itself. Budgeted calls require it."
+    hint="Required for budgeted calls. The agent must enforce this limit."
     bind:value={form.remoteWorkBoundSeconds}
   />
   <InputField
     label="Maximum task continuations"
     inputmode="numeric"
     placeholder="32"
-    hint="Limited to 128."
+    hint="Max 128."
     bind:value={form.maxTaskContinuations}
   />
   <InputField
     label="Task deadline in seconds"
     inputmode="numeric"
     placeholder="600"
-    hint="Limited to 3600 seconds."
+    hint="Max 3600s."
     bind:value={form.taskDeadlineSeconds}
   />
   <TextareaField label="Pinned toolset revision UUIDs" full bind:value={form.toolsetRevisions} />
@@ -70,10 +70,7 @@
   <legend>Personal OAuth authorization</legend>
   <CheckField label="Use OAuth grants" bind:checked={form.oauthEnabled} />
   {#if form.oauthEnabled}
-    <p class="section-help">
-      OAuth replaces any saved bearer credential. Publishing needs a publicly readable agent card for publication and
-      discovery. Task requests use the caller's grant.
-    </p>
+    <p class="section-help">OAuth replaces any saved bearer credential.</p>
     <CheckField label="Use Entra on-behalf-of" bind:checked={form.oauthEntra} />
     <div class="form-grid">
       {#if form.oauthEntra}
@@ -83,7 +80,7 @@
           full
           type="password"
           autocomplete="new-password"
-          hint="Supply it when enabling Entra or changing its issuer, client ID, or token endpoint."
+          hint="Required when enabling or changing Entra."
           bind:value={entraClientSecret}
         />
       {/if}
@@ -98,12 +95,6 @@
         <InputField label="Device authorization endpoint" type="url" bind:value={form.oauthDeviceEndpoint} />
       {/if}
     </div>
-    <p class="section-help">
-      To change the agent endpoint, remove OAuth and publish the new endpoint and card first. Then configure OAuth
-      again.
-    </p>
+    <p class="section-help">Remove OAuth before changing the agent endpoint.</p>
   {/if}
 </fieldset>
-<p class="section-help">
-  Destination, card, and credential trust changes require installation access. Existing credentials are never displayed.
-</p>

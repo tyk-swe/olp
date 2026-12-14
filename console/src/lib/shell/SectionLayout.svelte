@@ -30,15 +30,15 @@
 
 {#if item}
   <PageTitle title={current && current.label !== item.label ? `${current.label} · ${item.label}` : item.label} />
-  <PageHeader title={item.label} description={item.description} {actions} />
+  <PageHeader title={item.label} {actions} />
 {/if}
 {#if !visible}
-  <EmptyState title="Nothing here for your role">Ask an owner for access if you need this page.</EmptyState>
+  <EmptyState title="Nothing here for your role" />
 {:else}
   <Tabs tabs={visible.tabs} label={item?.label ?? ''} />
   {#if current}
     {@render children()}
   {:else if !isIndex}
-    <EmptyState title="Nothing here for your role">Ask an owner for access if you need this page.</EmptyState>
+    <EmptyState title="Nothing here for your role" />
   {/if}
 {/if}

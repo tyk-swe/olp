@@ -34,12 +34,7 @@
   }));
 </script>
 
-<Dialog
-  title={`Revision ${viewed.revision}`}
-  description="Configuration and model inventory captured when this revision was activated. Credential material is never returned."
-  size="wide"
-  {onClose}
->
+<Dialog title={`Revision ${viewed.revision}`} size="wide" {onClose}>
   <QueryView query={revisionDetail} loading="Loading revision…">
     {#if revisionDetail.data}
       {@const detail = revisionDetail.data}

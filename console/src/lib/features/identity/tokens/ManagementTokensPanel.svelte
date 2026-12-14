@@ -21,7 +21,6 @@
   import { projectQueries } from '#lib/domain/projects/queries.js';
   import { emptyCursorHistory } from '#lib/listing/pagination.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
-  import ReadOnlyNote from '#lib/components/ReadOnlyNote.svelte';
   import SecretDialog from '#lib/components/SecretDialog.svelte';
   import { formatDate, stateTitle } from '#lib/format.js';
 
@@ -140,13 +139,8 @@
     {pageError}
   </Callout>{/if}
 
-{#if !isOwner}
-  <ReadOnlyNote>Only owners can manage management tokens.</ReadOnlyNote>
-{:else}
+{#if isOwner}
   <div class="toolbar">
-    <p class="lede">
-      Tokens let scripts and CI call the management API with only the permissions you pick. Each secret is shown once.
-    </p>
     <div class="page-actions">
       <Button
         variant="primary"
@@ -183,7 +177,6 @@
     busy={tokens.isPlaceholderData}
     emptyWhen={tokensEmpty}
     emptyTitle="No management tokens yet"
-    emptyText="Create one when a script or pipeline needs to manage this installation."
     columns={[
       'Name / created by',
       'Scopes',

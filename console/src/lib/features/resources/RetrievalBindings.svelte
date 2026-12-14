@@ -142,7 +142,6 @@
   <div class="binding-header">
     <div>
       <h2 id="retrieval-bindings-title">Cloud retrieval bindings</h2>
-      <p class="section-help">Grant selected keys query access to a Knowledge Base, RAG corpus or search index.</p>
     </div>
     <Button onclick={() => void edit()} disabled={busy || !canManage}>Add binding</Button>
   </div>

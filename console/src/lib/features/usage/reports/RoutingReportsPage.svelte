@@ -79,8 +79,7 @@
         <EmptyState title="No selector comparisons in this interval" />
       {/snippet}
       <p class="section-help">
-        Currency {savings.data?.currency ?? 'Unavailable'}. Compared attempts have prices for both the selected and
-        avoided targets.
+        Currency {savings.data?.currency ?? 'Unavailable'}
       </p>
       <ScrollTable label="Selector savings" busy={savings.isPlaceholderData}>
         <table class="data-table">

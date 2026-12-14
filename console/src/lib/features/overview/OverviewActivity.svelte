@@ -48,7 +48,6 @@
       keepOnRefreshError
       compact
       emptyTitle="No requests yet"
-      emptyText="Send a request to an active route to see its timeline here."
       columns={['Route', 'Operation', 'Status', { label: 'Latency', num: true }, 'Started']}
     >
       {#snippet row(request)}

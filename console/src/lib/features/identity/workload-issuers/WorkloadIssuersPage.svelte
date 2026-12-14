@@ -99,15 +99,13 @@
   }
 </script>
 
-<div class="toolbar">
-  <p class="lede">
-    Let workloads sign in with short-lived tokens from an issuer you trust, such as a cloud or CI identity provider. No
-    shared secret is handed out.
-  </p>
-  {#if editable}<div class="page-actions">
+{#if editable}
+  <div class="toolbar">
+    <div class="page-actions">
       <Button variant="primary" type="submit" disabled={busy} onclick={() => open()}>New issuer</Button>
-    </div>{/if}
-</div>
+    </div>
+  </div>
+{/if}
 {#if pageError && !opened}<div class="problem">
     <Callout tone="danger">{pageError}</Callout>
   </div>{/if}
@@ -121,7 +119,6 @@
   failure="Check your connection and try again."
   busy={false}
   emptyTitle="No workload issuers yet"
-  emptyText="Add an issuer to let workloads authenticate without an API key."
   columns={['Name', 'Issuer URL', 'Status', { label: 'Actions', hidden: true }]}
 >
   {#snippet row(value)}

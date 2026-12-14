@@ -90,7 +90,7 @@
     />
     <TextareaField
       label="Forwarded headers, one per line"
-      hint="Hop-by-hop and caller credential headers are always stripped. Only the bound credential is injected."
+      hint="Hop-by-hop and caller auth headers are stripped."
       rows={3}
       value={(config.headers ?? []).join('\n')}
       disabled={!editor.canManage}

@@ -58,7 +58,7 @@
 {#if open}
   <Dialog
     title="Test notification"
-    description={`Send a labeled test message to ${destination.name} using its saved settings.`}
+    description={`Sends a test message to ${destination.name}.`}
     onClose={() => (open = false)}
   >
     {#snippet children(close)}

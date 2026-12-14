@@ -60,7 +60,7 @@
 
 <h2 id="capability-heading">Review model capabilities</h2>
 <p class="muted">
-  Your review is recorded as <code>declared</code>. Server certification is optional.
+  Reviewed capabilities count as <code>declared</code>.
 </p>
 <QueryTable
   query={modelsQuery}
@@ -73,7 +73,6 @@
   busy={false}
   emptyWhen={modelsEmpty}
   emptyTitle="No models to review"
-  emptyText="Run discovery again, or declare upstream model identifiers."
   columns={['Model', 'Explicit capability review']}
   pages={modelsEmpty ? undefined : { state: pagination, next: nextCursor, label: 'Provider wizard model pages' }}
 >

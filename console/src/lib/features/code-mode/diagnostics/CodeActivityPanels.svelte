@@ -60,9 +60,6 @@
     </ResourceCard>
   {/each}
 {:else}
-  <p class="section-help">
-    Reserved totals include in-flight and uncertain reservations. Check Attempts to inspect individual requests.
-  </p>
   {#each windows as budget (budget.id)}
     <ResourceCard title={`Budget ${shortId(budget.id)}`}>
       {#each budget.windows as window (`${window.period}:${window.starts_at}`)}

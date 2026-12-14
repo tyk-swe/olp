@@ -111,10 +111,6 @@
 
 <section class="card stack-card" aria-labelledby="branding-title">
   <h2 id="branding-title">Installation identity</h2>
-  <p class="section-help">
-    The name, logo and brand color appear on the sign-in page, in browser tabs and across the console. Images stay in
-    this installation.
-  </p>
   {#if identity.isError}<Callout tone="danger">
       {errorMessage(identity.error)}
     </Callout>{/if}
@@ -135,9 +131,7 @@
           onchange={(event) => chooseLogo(event.currentTarget.files?.[0])}
           disabled={!editable}
         />
-        <small id="branding-logo-help">
-          PNG or JPEG, at most 64 KiB and 512 × 512 pixels. Leave the logo empty to use the default brand mark.
-        </small>
+        <small id="branding-logo-help">PNG or JPEG, max 64 KiB, 512 × 512 px.</small>
       </div>
       {#if logo}<img class="logo-preview" src={logo} alt="Installation logo preview" />{/if}
       <fieldset class="accent">
@@ -161,10 +155,7 @@
           Use default color
         </Button>
       </fieldset>
-      <p class="section-help" id="branding-color-help">
-        Primary buttons, focus rings and charts use this color. White text sits on it, so it needs 4.5:1 contrast
-        against white.
-      </p>
+      <p class="section-help" id="branding-color-help">Needs 4.5:1 contrast with white.</p>
       <FormActions submit={canUpdateBranding ? 'Save identity' : undefined} busyLabel="Saving…" {busy} disabled={!etag}>
         <Button variant="quiet" onclick={() => (logo = '')} disabled={!logo || !canUpdateBranding || busy}>
           Use default logo

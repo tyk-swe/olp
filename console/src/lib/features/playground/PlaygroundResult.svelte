@@ -92,9 +92,7 @@
       </div>
     {/if}
     {#if !hasResultContent}
-      <EmptyState title="No content returned">
-        The route answered without text, a tool call, or structured output. The finish reason below says why.
-      </EmptyState>
+      <EmptyState title="No content returned" />
     {/if}
     {#if response.response !== undefined}
       <OperationResult
@@ -125,9 +123,7 @@
       usageFacts('Total tokens', response.usage?.total_tokens)
     ])}
   {:else}
-    <EmptyState title="Ready to test">
-      Choose a mode, enter an active route slug, and run an ephemeral request.
-    </EmptyState>
+    <EmptyState title="Ready to test" />
   {/if}
 </section>
 

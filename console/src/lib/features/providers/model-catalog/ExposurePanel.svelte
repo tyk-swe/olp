@@ -53,9 +53,6 @@
 
 <section class="card stack-card" aria-label="Catalog disclosure">
   <h2>Catalog disclosure</h2>
-  <p class="section-help">
-    Catalogs show the public route name by default. Provider identities and endpoints remain private.
-  </p>
   {#if exposure.isError}<Callout tone="danger">
       {errorMessage(exposure.error)}
     </Callout>{/if}

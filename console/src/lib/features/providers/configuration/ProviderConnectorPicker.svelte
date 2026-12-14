@@ -60,7 +60,6 @@
     onchange={chooseVendor}
     placeholder="Custom connection"
     options={(vendors.data ?? []).map((vendor) => ({ value: vendor.id, label: vendor.name }))}
-    hint="Each connection can have its own account, endpoint, region, and credential pool."
   />
   <QueryError query={vendors} message="Vendor catalog unavailable." />
   <fieldset class="connectors">
@@ -81,10 +80,7 @@
     </div>
   </fieldset>
   {#if lockKind}
-    <p class="connector-locked">
-      The connector kind is fixed once the provider draft exists. Delete this draft and start again to use a different
-      connector.
-    </p>
+    <p class="connector-locked">Connector kind cannot change after creation.</p>
   {/if}
 </fieldset>
 

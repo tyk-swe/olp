@@ -118,10 +118,9 @@
 <section aria-labelledby="budget-groups-heading">
   <div class="toolbar">
     <h2 id="budget-groups-heading" class="sr-only">Budget groups</h2>
-    <p class="lede">
-      Keys in a group share one spending limit and keep their own rate limits.
-      {#if !services.limitsEnforced}Limits are saved but not enforced yet.{/if}
-    </p>
+    {#if !services.limitsEnforced}
+      <p class="section-help">Limits are saved but not enforced on this installation.</p>
+    {/if}
     {#if canManage}<div class="page-actions">
         <Button
           variant="primary"
@@ -148,9 +147,7 @@
     emptyWhen={!items.length}
   >
     {#snippet empty()}
-      <EmptyState title="No budget groups yet">
-        Create a group, then add API keys to it from each key's settings.
-      </EmptyState>
+      <EmptyState title="No budget groups yet" />
     {/snippet}
     <ScrollTable label="Budget groups">
       <table class="data-table" bind:this={table}>

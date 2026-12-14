@@ -34,7 +34,6 @@
         {fidelityLabel(revisionDiff.fidelity_before)} to
         {fidelityLabel(revisionDiff.fidelity_after)}
       </strong>
-      <p>Review client, continuation, mutation-policy, and state obligations before using the changed route.</p>
     </article>
   {/if}
   <article class="card">

@@ -71,22 +71,16 @@
   {@render probed()}
   {#if declared}
     <h2 id="discovery-heading">Declare upstream models</h2>
-    <p>This plugin profile has no model list. Add any other model identifiers here.</p>
+    <p>This plugin profile has no model list.</p>
     <div class="declaration">{@render declaration()}</div>
   {:else}
     <h2 id="discovery-heading">Discover upstream models</h2>
-    <p>The connector calls the upstream model-list API with the stored identity. Enable the models you want to use.</p>
-    {#if needsInventoryRefresh}<p>
-        Discovery finished. Retry the model inventory below before discovering or adding models.
-      </p>{/if}
+    {#if needsInventoryRefresh}<p>Discovery finished. Retry loading the model inventory.</p>{/if}
     <Button variant="primary" onclick={onDiscover} busy={busy === 'discover'} {disabled}>
       {busy === 'discover' ? 'Discovering…' : 'Discover upstream models'}
     </Button>
     {#if provider?.configuration.kind === 'openai_compatible'}
       <Advanced label="Endpoint has no model-list API?">
-        <p>
-          Declare identifiers manually. They stay disabled, with no capabilities, until you complete the same review.
-        </p>
         <div class="declaration">{@render declaration()}</div>
       </Advanced>
     {/if}

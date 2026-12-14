@@ -76,21 +76,12 @@
         </Button>{/snippet}
     </Callout>
   {/if}
-  <div class="intro">
-    <h2 id="credential-heading">Credential versions</h2>
-    <p class="section-help">
-      Secrets are never returned. A rotation selects a draft version and keeps certified capabilities, and the live
-      credential stays in use until you activate.
-    </p>
-  </div>
+  <h2 id="credential-heading">Credential versions</h2>
   {#if providerSpec && requiresGrant(providerSpec, current.configuration.auth_mode)}
-    <Callout title="Grant">
-      There is no credential to paste. An operator signs in to the upstream account through the provider plugin and
-      re-enrolls a slot from the credential pool.
-    </Callout>
+    <Callout title="Grant">Sign in upstream to re-enroll a credential pool slot.</Callout>
   {:else if providerSpec && !requiresCredential(providerSpec, current.configuration.auth_mode)}
     <Callout title={providerSpec.auth_modes.find((auth) => auth.mode === current.configuration.auth_mode)?.label}>
-      Identity is supplied by this deployment, so there is no encrypted credential version.
+      Uses the deployment’s workload identity.
     </Callout>
   {:else}
     <form class="credential-form stack" onsubmit={rotate}>
@@ -177,12 +168,6 @@
   .editor {
     align-content: start;
     padding: var(--pad-card);
-  }
-
-  .intro {
-    display: grid;
-    align-content: start;
-    gap: var(--space-tight);
   }
 
   .credential-form {

@@ -72,7 +72,6 @@
 
 <PageHeader
   title={requestId ? 'Request' : 'Requests'}
-  description={requestId ? 'Routing and timing for each upstream attempt.' : undefined}
   back={requestId ? { href: resolve(`requests${page.url.search}`), label: 'All requests' } : undefined}
 >
   {#snippet actions()}
@@ -98,9 +97,7 @@
     </Callout>
   </div>
 {:else if !services.limitsEnforced}<div class="service-state">
-    <EmptyState title="Request history is not retained">
-      Request history is not retained by this installation yet, so request metadata cannot be explored here.
-    </EmptyState>
+    <EmptyState title="Request history is not retained" />
   </div>
 {:else if requestId}
   <RequestTimeline {detail} />

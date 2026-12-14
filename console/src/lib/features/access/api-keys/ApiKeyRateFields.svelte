@@ -23,9 +23,7 @@
 <section aria-labelledby="limits-heading">
   <h2 id="limits-heading">Rate limits</h2>
   <p class="section-help">
-    {services.limitsEnforced
-      ? 'Leave a field blank for no limit.'
-      : 'These values are saved for future enforcement. They do not restrict requests yet. Leave blank for no limit.'}
+    {services.limitsEnforced ? 'Blank = no limit.' : 'Saved only; not enforced yet. Blank = no limit.'}
   </p>
   <div class="form-grid limits">
     <InputField
@@ -66,7 +64,7 @@
           label="Admission priority"
           bind:value={form.priority}
           disabled={!canManage}
-          hint="The class a saturated gateway queues this key's requests in."
+          hint="Queue class under saturation."
           error={errors.priority}
           placeholder="Normal"
           options={ADMISSION_PRIORITIES.map((value) => ({ value, label: value }))}
@@ -75,7 +73,7 @@
           label="Highest requestable priority"
           bind:value={form.maxPriority}
           disabled={!canManage}
-          hint="Callers may ask for up to this class in the X-OLP-Routing header."
+          hint="Max class allowed via X-OLP-Routing."
           placeholder="Its default"
           options={ADMISSION_PRIORITIES.map((value) => ({ value, label: value }))}
         />

@@ -65,14 +65,12 @@
     <strong>
       {formatCost(report.summary.allocated_commitment, report.summary.currency)}
     </strong>
-    <small> Share of provisioned capacity, priced at zero above and spread across the period's committed usage. </small>
   </article>
   <article class="card metric-card">
     <p>Charge</p>
     <strong class:unpriced={report.summary.charge == null}>
       {formatCost(report.summary.charge, report.summary.currency)}
     </strong>
-    <small> What consumers pay under the rate card. Same as cost when no card applies. </small>
     {#if report.summary.uncharged_attempt_count > 0}<span class="badge warning">
         {report.summary.uncharged_attempt_count} uncharged
       </span>{/if}
@@ -82,7 +80,6 @@
     <strong class:unpriced={report.summary.estimated_cost == null}>
       {formatCost(report.summary.estimated_cost, report.summary.currency)}
     </strong>
-    <small> Estimate from recorded, priced usage, not an upstream invoice. Check delivery and coverage above. </small>
   </article>
   <article class="card metric-card">
     <p>Input estimate error</p>
@@ -113,7 +110,7 @@
     <span class="badge">Top {report.breakdown.length}</span>
   </div>
   {#if report.breakdown.length === 0}
-    <EmptyState title="No usage in this time range">Try a wider date range or fewer filters.</EmptyState>
+    <EmptyState title="No usage in this time range" />
   {:else}
     <ScrollTable label="Usage breakdown">
       <table class="data-table">

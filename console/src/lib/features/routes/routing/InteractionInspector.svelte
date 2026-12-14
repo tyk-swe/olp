@@ -35,18 +35,6 @@
         {incompatibility.message}
       </p>
     {/if}
-    {#if status === 'not_inspected'}
-      <p class="scope-note">
-        Tuple eligibility only. Supply a native request to inspect the effective invocation and return contract.
-      </p>
-    {:else if status === 'transformed'}
-      <p class="scope-note">Transformed route behavior is shown without a strict interaction qualification.</p>
-    {:else}
-      <p class="scope-note">
-        Planner result only. Inspection does not send provider inference, create jobs, or run tools. Admission is not a
-        quality test.
-      </p>
-    {/if}
     {#if hasDetails}
       <details>
         <summary>Inspect request, return path, and obligations</summary>
@@ -111,10 +99,6 @@
           {#if effective.omitted_turns}<p class="scope-note">
               {effective.omitted_turns} further input entries hidden.
             </p>{/if}
-          <p class="scope-note">
-            Tool numbers link results to earlier calls when the native request carries an explicit ID. Content, tool
-            names, arguments, schemas, IDs, and opaque state stay hidden.
-          </p>
         {/if}
         {#if effective?.fields?.length}
           <h4>Effective native fields</h4>
@@ -198,8 +182,7 @@
       </details>
     {/if}
     <p class="scope-note">
-      Evidence scope: {evidence.length ? evidence.map(label).join(' · ') : 'Unknown'}. Provider connectivity, declared
-      capability, deterministic plan admission, and empirical quality are separate evidence.
+      Evidence: {evidence.length ? evidence.map(label).join(' · ') : 'Unknown'}
     </p>
   </div>
 {/if}

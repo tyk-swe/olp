@@ -97,8 +97,7 @@
   <section class="section" aria-labelledby="reconciliation-heading">
     <h2 class="sr-only" id="reconciliation-heading">Billing reconciliation</h2>
     <p class="section-help">
-      Compares attributed cost with provider invoices for each UTC day from
-      {range.first} to {range.last}, not including the end date.
+      UTC days {range.first} to {range.last} (end excluded).
       {#if range.clamped}
         The report covers at most {MAX_DAYS} days, so only the most recent
         {MAX_DAYS} are shown.
@@ -113,9 +112,7 @@
       compact
     >
       {#snippet empty()}
-        <EmptyState title="No billing data">
-          Configure a billing import on an OpenAI, Anthropic, Bedrock, Vertex AI or Azure OpenAI connection.
-        </EmptyState>
+        <EmptyState title="No billing data">Configure a billing import on a provider connection.</EmptyState>
       {/snippet}
       <ScrollTable label="Billing reconciliation">
         <table class="data-table">

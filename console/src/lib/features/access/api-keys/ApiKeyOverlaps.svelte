@@ -9,10 +9,7 @@
 {#if overlaps.length}
   <section aria-labelledby="overlap-heading">
     <h2 id="overlap-heading">Overlapping secrets</h2>
-    <p class="muted">
-      Observations cover admitted HTTP generation requests, including cache hits. They can lag or be incomplete. A
-      missing timestamp does not mean all clients have switched.
-    </p>
+    <p class="muted">Observations can lag or be incomplete.</p>
     <ScrollTable label="Overlapping secrets">
       <table class="data-table">
         <thead>

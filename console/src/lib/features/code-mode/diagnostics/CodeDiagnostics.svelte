@@ -219,8 +219,6 @@
     </Button>
   </div>
 
-  <p class="section-help">Shows routing and accounting metadata only, never prompts, outputs, or credentials.</p>
-
   <CodeDiagnosticFilters
     bind:filterForm
     {section}

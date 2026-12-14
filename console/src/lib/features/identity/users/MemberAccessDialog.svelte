@@ -23,7 +23,7 @@
 
 <Dialog
   title="Change access for {user.display_name}"
-  description="They’ll be signed out everywhere and pick up the new access when they sign in again. Their API keys keep working."
+  description="Signs them out everywhere. API keys keep working."
   {onClose}
 >
   {#snippet children(close)}

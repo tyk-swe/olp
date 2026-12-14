@@ -31,6 +31,9 @@
   const value = $derived(draft.at(path));
   const present = $derived(value !== undefined);
   const issue = $derived(actionIssue || (value instanceof IncompleteJSON ? value.issue : '') || problem);
+  const helpId = $derived(
+    issue || schema.description || native || schema.minimum !== undefined || required ? `${id}-help` : undefined
+  );
   const stringField = $derived(schema.type === 'string' && !native);
   const choices = $derived(
     stringField && Array.isArray(schema.enum) ? schema.enum.filter((choice) => typeof choice === 'string') : []
@@ -71,7 +74,7 @@
       {disabled}
       {required}
       aria-invalid={Boolean(issue)}
-      aria-describedby={`${id}-help`}
+      aria-describedby={helpId}
     >
       <option value="" disabled>Choose a value</option>
       {#if source && !choices.includes(source)}<option value={source}>
@@ -90,7 +93,7 @@
       rows="4"
       spellcheck="false"
       {disabled}
-      aria-describedby={`${id}-help`}></textarea>
+      aria-describedby={helpId}></textarea>
   {:else if native}
     <textarea
       {id}
@@ -101,7 +104,7 @@
       spellcheck="false"
       {disabled}
       aria-invalid={Boolean(issue)}
-      aria-describedby={`${id}-help`}></textarea>
+      aria-describedby={helpId}></textarea>
   {:else}
     <input
       {id}
@@ -111,18 +114,17 @@
       {disabled}
       {required}
       aria-invalid={Boolean(issue)}
-      aria-describedby={`${id}-help`}
+      aria-describedby={helpId}
       inputmode={schema.type === 'integer' ? 'numeric' : undefined}
     />
   {/if}
-  <small id={`${id}-help`}>
-    {#if issue}<span role="alert">{issue}</span>
-    {:else if schema.description}{schema.description}
-    {:else if native}Enter a JSON value. Null, zero, false, empty strings and arrays remain distinct.
-    {:else if schema.minimum !== undefined}Allowed range: {schema.minimum}–{schema.maximum}.
-    {:else if required}Set a value; it is required.
-    {:else}Leave unconfigured to use the profile's ordinary behavior.{/if}
-  </small>
+  {#if helpId}<small id={helpId}>
+      {#if issue}<span role="alert">{issue}</span>
+      {:else if schema.description}{schema.description}
+      {:else if native}JSON value.
+      {:else if schema.minimum !== undefined}Range: {schema.minimum}–{schema.maximum}.
+      {:else if required}Required.{/if}
+    </small>{/if}
   <div class="field-actions">
     {#if native}<Button variant="quiet" small onclick={setNull} {disabled}>Use native null</Button>{/if}
     <Button variant="quiet" small onclick={remove} disabled={disabled || !present}>Remove value</Button>

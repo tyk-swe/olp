@@ -86,9 +86,6 @@
 
 <section class="card calculator stack" aria-labelledby="calculator-title">
   <h2 class="sr-only" id="calculator-title">Cost calculator</h2>
-  <p class="section-help">
-    Estimate the cost range of a route's attempts, or price usage numbers the same way accounting records them.
-  </p>
   <SegmentedRadioGroup
     label="Calculator mode"
     name="calculator-mode"

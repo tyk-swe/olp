@@ -134,12 +134,7 @@
     <p class="section-help">To enroll a paired or managed runner, open Runner providers on Accounts.</p>
   {/if}
   {#if !creating}
-    <FormField
-      label="Subscription connection"
-      {error}
-      hint="Choose an existing subscription plugin connection, or create a new one inline."
-      full
-    >
+    <FormField label="Subscription connection" {error} full>
       {#snippet control(attributes)}
         <div class="select-row">
           <select

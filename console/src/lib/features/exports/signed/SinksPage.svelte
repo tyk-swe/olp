@@ -57,9 +57,6 @@
 </script>
 
 <div class="toolbar">
-  <p class="section-help">
-    Sends signed usage and audit records to an HTTP or HTTPS endpoint so another system can verify them.
-  </p>
   <div class="page-actions">
     <Button busy={sinks.isFetching} onclick={refresh}>Refresh delivery counts</Button>
     {#if access.allows('POST /api/v1/sinks')}
@@ -76,7 +73,6 @@
   loading="Loading exports…"
   caption="Signed fact exports and delivery counts"
   emptyTitle="No signed exports yet"
-  emptyText="Create one to deliver signed records to your own endpoint."
   columns={[
     'Export',
     'State',

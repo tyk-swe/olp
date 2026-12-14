@@ -323,7 +323,7 @@
       bind:models
       suggestions={poolModelSuggestions}
       suggestionLabel="Available from selected pool"
-      hint="Models served on this route. Pick from your pool or add custom IDs for paid API targets."
+      hint="Pick from pool or add custom IDs for paid targets."
       error={fieldErrors.models}
       onchange={markDirty}
     />
@@ -385,7 +385,7 @@
     <Advanced label="Request limits" open={!!maxBodyBytes || !!fieldErrors.maxBodyBytes}>
       <InputField
         label="Maximum request body (bytes)"
-        hint="Optional override that can only lower the installation limit."
+        hint="Can only lower the installation limit."
         error={fieldErrors.maxBodyBytes}
         full
         inputmode="numeric"

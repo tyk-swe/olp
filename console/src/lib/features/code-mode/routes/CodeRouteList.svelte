@@ -70,7 +70,6 @@
   loading="Loading routes…"
   columns={['Route', 'Status', 'Targets', 'Pool', 'Models', { label: 'Actions', hidden: true }]}
   emptyTitle="No code routes yet"
-  emptyText="Connect a subscription account, assign an API key, and generate setup for Codex CLI, Claude Code, or OpenCode in one guided flow."
   {emptyAction}
   {busy}
   updating={query.isPlaceholderData}

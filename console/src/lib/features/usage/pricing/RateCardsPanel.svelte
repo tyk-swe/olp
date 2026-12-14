@@ -10,7 +10,6 @@
   import { createQuery, keepPreviousData, useQueryClient } from '@tanstack/svelte-query';
   import { notify } from '#lib/components/toasts.svelte.js';
   import CursorPagination from '#lib/components/CursorPagination.svelte';
-  import ReadOnlyNote from '#lib/components/ReadOnlyNote.svelte';
   import { cursorPaginationProps, emptyCursorHistory } from '#lib/listing/pagination.js';
   import { formatDate } from '#lib/format.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
@@ -131,11 +130,6 @@
 
 <section aria-labelledby="rate-cards-title">
   <h2 class="sr-only" id="rate-cards-title">Consumer charge terms</h2>
-  <p class="section-help">
-    Each card charges its owner's consumers a markup on provider cost, or explicit rates. A project card wins over its
-    organization's card, which wins over the installation's card.
-  </p>
-  {#if !canEdit}<ReadOnlyNote>Your role can view rate cards but not publish them.</ReadOnlyNote>{/if}
   <FormErrorSummary message={unseenPublishError} />
   <form class="card stack-card" novalidate onsubmit={addCard}>
     <div class="form-grid">
@@ -179,9 +173,7 @@
     emptyWhen={!cards.isPlaceholderData && !cards.data?.items.length && pagination.history.length === 0}
   >
     {#snippet empty()}
-      <EmptyState title="No rate cards yet">
-        A rate card sets what consumers are charged, separate from what the provider costs you.
-      </EmptyState>
+      <EmptyState title="No rate cards yet" />
     {/snippet}
     <ScrollTable label="Rate cards" busy={cards.isPlaceholderData}>
       <table class="data-table">

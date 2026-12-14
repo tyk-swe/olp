@@ -100,9 +100,7 @@
     {/if}
     <section class="section" aria-labelledby="steps">
       <h2 id="steps">Steps and attempts</h2>
-      <p class="section-help">
-        Observed amounts are accounted usage. Unresolved exposure remains reserved and is not a charge.
-      </p>
+      <p class="section-help">Unresolved exposure is reserved, not charged.</p>
       {#if !run.data.steps.length}
         <EmptyState title="No steps recorded" />
       {:else}

@@ -8,7 +8,6 @@
   import { focusErrorSummary, focusFormError } from '#lib/editing/focusError.js';
   import { resolve } from '$app/paths';
   import ConflictNotice from '#lib/components/ConflictNotice.svelte';
-  import ReadOnlyNote from '#lib/components/ReadOnlyNote.svelte';
   import { untrack } from 'svelte';
   import ProviderActivationStage from './ProviderActivationStage.svelte';
   import ProviderCapabilityReviewStage from './ProviderCapabilityReviewStage.svelte';
@@ -25,10 +24,7 @@
   const stepLabels = ['Connection', 'Models and capabilities', 'Activation'] as const;
 </script>
 
-<PageHeader
-  title="Add a provider"
-  description="Credentials are write-only. Enable a model, then activate. Connection tests and certification are optional."
->
+<PageHeader title="Add a provider">
   {#snippet actions()}
     <a class="button button-secondary" href={resolve('providers')}>
       {saved.provider ? 'Save and exit' : 'Cancel'}
@@ -56,9 +52,6 @@
 </ol>
 
 <div class="wizard-body stack">
-  {#if !wizard.canManage}
-    <ReadOnlyNote>Your role can view providers but not connect or activate them.</ReadOnlyNote>
-  {/if}
   {#if operation.error}<div class="inline-problem" role="alert" tabindex="-1" data-error-summary use:focusErrorSummary>
       {operation.error}
       <ProviderValidationIssues issues={operation.issues} />

@@ -398,7 +398,7 @@ it('retries failed reconciliation and unpriced reports and says when they are em
   clickButton(unpriced, 'Retry');
   await eventually(() => {
     expect(reconciliation.textContent).toContain('Configure a billing import');
-    expect(unpriced.textContent).toContain('No unpriced attempts in this time range.');
+    expect(unpriced.textContent).toContain('No unpriced attempts');
   });
   expect(reconciliation.querySelector('[role="alert"], table')).toBeNull();
   expect(unpriced.querySelector('[role="alert"], table')).toBeNull();

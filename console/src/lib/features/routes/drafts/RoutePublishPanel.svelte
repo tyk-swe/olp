@@ -24,7 +24,6 @@
 
 <aside class="card publish-panel" aria-labelledby="publish-heading">
   <h2 id="publish-heading">Preview and activate</h2>
-  <p>Changes are saved automatically before validation, simulation or activation.</p>
   {#if editor.isNew}
     <Button
       variant="primary"
@@ -139,7 +138,7 @@
     {/if}
     <TextareaField
       label="Native request for inspection"
-      hint="Leave empty to check target eligibility only, or paste a native request naming this route to inspect the prepared plan and check each target's context window against its token count. Simulation sends the request to the management server and redacts request content from the result. It runs no inference, jobs or tools."
+      hint="Optional native request JSON. Sent to the management server; no inference runs."
       class="mono"
       bind:value={editor.simulationRequestJson}
       rows={7}
@@ -169,9 +168,6 @@
     max-height: calc(100dvh - 10rem);
     overflow-y: auto;
     padding: var(--pad-card);
-  }
-  .publish-panel > p {
-    color: var(--foreground-muted);
   }
   hr {
     width: 100%;

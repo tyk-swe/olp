@@ -20,9 +20,6 @@
 </script>
 
 <section class="revisions" aria-label="Published route revisions">
-  <p class="section-help">
-    Provider connections are frozen at each publication. Account and API key permissions remain live.
-  </p>
   <QueryView query={revisions} loading="Loading revisions…" updating={revisions.isPlaceholderData}>
     <ul>
       {#each revisions.data?.items ?? [] as revision (revision.id)}

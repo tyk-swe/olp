@@ -63,7 +63,7 @@
         <TextareaField
           label="Linked account IDs"
           error={errors.linkedAccounts}
-          hint="One 12-digit ID per line, leave empty for all linked accounts"
+          hint="One 12-digit ID per line; blank = all."
           rows={3}
           bind:value={form.linkedAccounts}
         />
@@ -105,7 +105,7 @@
         <TextareaField
           label="Subscription IDs"
           error={errors.scopeText}
-          hint="One ID per line. Empty includes all subscriptions in the export."
+          hint="One ID per line; blank = all."
           rows={3}
           bind:value={form.scopeText}
         />
@@ -165,7 +165,7 @@
         <TextareaField
           label={scopeLabel}
           error={errors.scopeText}
-          hint="One ID per line. Leave empty to include all projects or workspaces."
+          hint="One ID per line; blank = all."
           rows={3}
           bind:value={form.scopeText}
           placeholder={kind === 'vertex_ai' ? 'workload-project' : kind === 'openai' ? 'proj_…' : 'wrkspc_… or default'}

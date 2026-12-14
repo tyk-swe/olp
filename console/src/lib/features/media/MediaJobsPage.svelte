@@ -145,11 +145,7 @@
 <PageTitle title="Media jobs" />
 
 {#if jobId}
-  <PageHeader
-    title="Media job"
-    description="Lifecycle and reconciliation metadata only. Uploaded and generated media never appears in the console."
-    back={{ href: resolve(`media-jobs${page.url.search}`), label: 'All media jobs' }}
-  >
+  <PageHeader title="Media job" back={{ href: resolve(`media-jobs${page.url.search}`), label: 'All media jobs' }}>
     {#snippet actions()}
       <Button onclick={() => detail.refetch()} disabled={detail.isFetching}>Refresh</Button>
     {/snippet}
@@ -173,10 +169,7 @@
     {/if}
   </QueryView>
 {:else}
-  <PageHeader
-    title="Media jobs"
-    description="Video and other long-running media requests. Uploaded and generated files are never shown here."
-  >
+  <PageHeader title="Media jobs">
     {#snippet actions()}
       <Button onclick={() => jobs.refetch()} disabled={jobs.isFetching || Boolean(urlProblem)}>Refresh</Button>
     {/snippet}
