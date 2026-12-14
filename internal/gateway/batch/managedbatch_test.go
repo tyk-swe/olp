@@ -97,7 +97,7 @@ func TestTranslateLinesRejectsDuplicateIDsMixedEndpointsAndBadModels(t *testing.
 
 	t.Run("blank lines extra fields and moderation endpoint accepted", func(t *testing.T) {
 		t.Parallel()
-		input := "\n" + `{"custom_id":"m1","method":"POST","url":"/v1/moderations","body":{"model":"chat-route","input":"hi"},"extra":1}` + "\n\n"
+		input := strings.Repeat("\n", MaxLines) + `{"custom_id":"m1","method":"POST","url":"/v1/moderations","body":{"model":"chat-route","input":"hi"},"extra":1}` + "\n\n"
 		reader, writer := io.Pipe()
 		done := make(chan struct{})
 		var manifest Manifest
