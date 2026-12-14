@@ -6,6 +6,7 @@ import (
 
 	"github.com/tyk-swe/olp/internal/code"
 	"github.com/tyk-swe/olp/internal/domain/oif"
+	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 )
 
 // Observer reads one generation's upstream response from copies of its
@@ -55,13 +56,21 @@ func classify(body []byte, headers http.Header, operation string, caps ...string
 	// This is a rate estimate only; prompt tokens have no proven bound.
 	request.Estimate = max(1, int64(len(body))/4)
 	for _, name := range caps {
-		if cap, err := strconv.ParseInt(field(root, name).Raw(), 10, 64); err == nil && cap > 0 && cap <= 1<<32 {
+		if cap, ok := capCount(operation, field(root, name)); ok && cap > 0 && cap <= 1<<32 {
 			request.OutputCap = cap
 			request.Estimate += cap
 			break
 		}
 	}
 	return request, nil
+}
+
+func capCount(operation string, value oif.Value) (int64, bool) {
+	if operation == string(code.ProtocolChat) {
+		return wire.Count(value)
+	}
+	n, err := strconv.ParseInt(value.Raw(), 10, 64)
+	return n, err == nil
 }
 
 func count(value oif.Value) *int64 {

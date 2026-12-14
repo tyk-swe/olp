@@ -2,7 +2,6 @@ package wire
 
 import (
 	"net/http"
-	"strconv"
 
 	"github.com/tyk-swe/olp/internal/code"
 	"github.com/tyk-swe/olp/internal/domain/oif"
@@ -69,7 +68,7 @@ func ClassifyResponsesWith(body []byte, path string, websocket bool, identity fu
 		return request, err
 	}
 	request.Estimate = max(1, int64(len(body))/4)
-	if capValue, err := strconv.ParseInt(field(root, "max_output_tokens").Raw(), 10, 64); err == nil && capValue > 0 && capValue <= 1<<32 {
+	if capValue, ok := wire.FieldCount(root, "max_output_tokens"); ok && capValue > 0 && capValue <= 1<<32 {
 		request.OutputCap = capValue
 		request.Estimate += capValue
 	}
