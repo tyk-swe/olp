@@ -50,6 +50,8 @@ func RequestFeatures(r *wire.Request) Features {
 				}
 			}
 		}
+	} else if nativeGenerationHasText(r) {
+		seen[slices.Index(modalities, "text")] = true
 	}
 	// Native audio and file parts are valid even when the generation codec
 	// retains them only as extensions.

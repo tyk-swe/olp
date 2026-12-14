@@ -14,6 +14,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/attribution"
 	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"github.com/tyk-swe/olp/internal/domain/oif"
+	"github.com/tyk-swe/olp/internal/domain/protocols"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/guardrails"
 	"github.com/tyk-swe/olp/internal/platform/upstream"
@@ -260,6 +261,30 @@ func TestModalitySelectorsAcceptAndMatchRequestFeatures(t *testing.T) {
 				t.Fatalf("selector did not match request features %+v", features)
 			}
 		})
+	}
+}
+
+func TestNativeGenerationTextSelector(t *testing.T) {
+	text := Predicate{Modalities: []string{"text"}}
+	for _, tc := range []struct {
+		family wire.Format
+		body   string
+		match  bool
+	}{
+		{wire.MistralFIM, `{"prompt":"def f():"}`, true},
+		{wire.CohereChat, `{"messages":[{"role":"user","content":"hi"}]}`, true},
+		{wire.CohereChat, `{"messages":[{"role":"user","content":[{"type":"text","text":"hi"}]}]}`, true},
+		{wire.CohereChat, `{"messages":[{"role":"user","content":[{"type":"image_url","image_url":{"url":"https://example.com/a.png"}}]}]}`, false},
+		{wire.CohereChat, `{"messages":[{"role":"assistant","tool_calls":[{"type":"function","function":{"name":"lookup","arguments":"{}"}}]}]}`, false},
+	} {
+		request, err := protocols.Parse(tc.family, []byte(tc.body), "code")
+		if err != nil {
+			t.Fatal(err)
+		}
+		features := DescribeRequest("generation", "unary", request, nil)
+		if text.Matches(*features) != tc.match {
+			t.Errorf("%s %s: modalities %v, want text match %t", tc.family, tc.body, features.Modalities, tc.match)
+		}
 	}
 }
 

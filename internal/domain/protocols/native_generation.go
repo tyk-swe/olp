@@ -95,6 +95,27 @@ func parseNativeGeneration(family wire.Format, doc oif.Document, route string) (
 	return wire.NewRequest(family, route, stream, doc)
 }
 
+func nativeGenerationHasText(r *wire.Request) bool {
+	root := r.OIF().Document().Root()
+	switch r.Family {
+	case wire.MistralFIM:
+		return member(root, "prompt").Kind() == oif.String
+	case wire.CohereChat:
+		for _, message := range member(root, "messages").Elements() {
+			content := member(message, "content")
+			if content.Kind() == oif.String {
+				return true
+			}
+			for _, part := range content.Elements() {
+				if chars(member(part, "type")) == "text" && member(part, "text").Kind() == oif.String {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
 // decodeCohereChat meters a Cohere Chat v2 result. Cohere bills the
 // billed_units it reports, which leave out the tokens of its own preamble.
 func decodeCohereChat(body []byte) (*wire.Completion, error) {
