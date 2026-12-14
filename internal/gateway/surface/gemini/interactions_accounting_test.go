@@ -8,6 +8,20 @@ import (
 	"github.com/tyk-swe/olp/internal/usage"
 )
 
+func TestInteractionStorageDefaultReachesProvider(t *testing.T) {
+	for _, body := range []string{`{"model":"route","input":"hi"}`, `{"model":"route","input":"hi","store":null}`} {
+		input, err := parseInteraction([]byte(body), 1024, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sent, err := input.Bind("upstream", "")
+		var request struct{ Store *bool }
+		if err != nil || input.Store || json.Unmarshal(sent, &request) != nil || request.Store == nil || *request.Store {
+			t.Fatalf("bound request = %s, %v", sent, err)
+		}
+	}
+}
+
 func TestInteractionUsageSettlesWhenTheTurnFinishes(t *testing.T) {
 	t.Parallel()
 	const reported = `{"usage":{"total_input_tokens":10,"total_output_tokens":5}}`

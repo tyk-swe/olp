@@ -57,9 +57,9 @@ export function validateOidc(draft: OidcDraft): Validation<OidcConfigurationInpu
   const email = parseRoleMappings(draft.emailMappings);
   const groups = parseRoleMappings(draft.groupMappings);
   const fieldErrors = {
-    issuer: URL.canParse(issuer) ? undefined : 'Enter the issuer URL.',
-    discoveryUrl: URL.canParse(discoveryUrl) ? undefined : 'Enter the discovery URL.',
-    clientId: clientId ? undefined : 'Enter the client ID.',
+    issuer: !draft.enabled || URL.canParse(issuer) ? undefined : 'Enter the issuer URL.',
+    discoveryUrl: !draft.enabled || URL.canParse(discoveryUrl) ? undefined : 'Enter the discovery URL.',
+    clientId: !draft.enabled || clientId ? undefined : 'Enter the client ID.',
     emailMappings: email.ok ? undefined : email.formError,
     groupMappings: groups.ok ? undefined : groups.formError
   };

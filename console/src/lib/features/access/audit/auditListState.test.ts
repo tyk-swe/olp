@@ -44,7 +44,6 @@ describe('audit filters', () => {
   });
 
   it.each([
-    [{ actorUserId: 'bad' }, 'Actor user ID must be a UUID: bad'],
     [{ outcome: 'unknown' }, 'Unknown audit outcome: unknown'],
     [
       { occurredAfter: '2025-04-02T00:00', occurredBefore: '2025-04-01T00:00' },

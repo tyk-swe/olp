@@ -159,17 +159,10 @@ function stripeSettingsError(
 ): string {
   if (!credential.editing && !credential.stripeKey.trim())
     return 'A restricted API key is required for a new Stripe meter sink.';
-  if (!/^[A-Za-z0-9_.:-]{1,100}$/.test(draft.stripeEvent.trim()))
-    return 'Enter a valid Stripe event name (1–100 letters, digits, _, ., :, or -).';
+  if (!draft.stripeEvent.trim()) return 'Enter a Stripe event name.';
   const rows = draft.customers.filter((row) => row.project || row.customer.trim());
-  if (!rows.length) return 'Map at least one project to a Stripe customer.';
   if (rows.some((row) => !row.project)) return 'Every customer mapping needs a project.';
-  if (rows.some((row) => !/^cus_[A-Za-z0-9]{1,250}$/.test(row.customer.trim())))
-    return 'Stripe customer IDs must start with cus_ and contain letters and digits.';
-  if (draft.stripeCustomerKey.trim() && !/^[A-Za-z0-9_]{1,64}$/.test(draft.stripeCustomerKey.trim()))
-    return 'Enter a valid customer key (1–64 letters, digits, or _).';
-  if (draft.stripeValueKey.trim() && !/^[A-Za-z0-9_]{1,64}$/.test(draft.stripeValueKey.trim()))
-    return 'Enter a valid value key (1–64 letters, digits, or _).';
+  if (rows.some((row) => !row.customer.trim())) return 'Every customer mapping needs a customer ID.';
   return '';
 }
 

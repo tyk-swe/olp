@@ -1,6 +1,5 @@
-import type { Validation } from '#lib/editing/validation.js';
 import type { RetrievalBinding, RetrievalBindingInput } from './api';
-import { buildRetrievalBindingInput, type RetrievalBindingForm } from './lifecycle';
+import type { RetrievalBindingForm } from './lifecycle';
 
 export const retrievalBackendLabels: Readonly<Record<RetrievalBindingInput['backend'], string>> = {
   bedrock_knowledge_base: 'Bedrock Knowledge Bases',
@@ -18,22 +17,6 @@ export const retrievalBindingServerFields: Readonly<Record<string, RetrievalBind
   fields: 'fields',
   key_grants: 'grants'
 };
-
-export function validateRetrievalBinding(
-  form: RetrievalBindingForm
-): Validation<RetrievalBindingInput, RetrievalBindingField> {
-  const built = buildRetrievalBindingInput(form);
-  if (built.ok) return built;
-  const mappings = buildRetrievalBindingInput({ ...form, grants: '' });
-  const grants = buildRetrievalBindingInput({ ...form, fields: '{}' });
-  return {
-    ok: false,
-    fieldErrors: {
-      fields: mappings.ok ? undefined : mappings.formError,
-      grants: grants.ok ? undefined : grants.formError
-    }
-  };
-}
 
 export function retrievalBindingForm(binding: RetrievalBinding | null): RetrievalBindingForm {
   return {

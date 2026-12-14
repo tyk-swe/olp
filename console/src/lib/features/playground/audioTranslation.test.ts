@@ -11,7 +11,7 @@ afterEach(() => vi.clearAllMocks());
 describe('translateAudio', () => {
   it.each([
     { name: 'an invalid route slug', route: '../other', reason: 'active published route slug' },
-    { name: 'a route longer than 128 characters', route: 'a'.repeat(129), reason: 'active published route slug' },
+    { name: 'a route longer than 256 characters', route: 'a'.repeat(257), reason: 'active published route slug' },
     { name: 'a blank key', key: '   ', reason: 'inference API key' },
     { name: 'a key containing a newline', key: 'sk_test\ninjected', reason: 'inference API key' },
     { name: 'a key longer than 4096 characters', key: 'a'.repeat(4097), reason: 'inference API key' },

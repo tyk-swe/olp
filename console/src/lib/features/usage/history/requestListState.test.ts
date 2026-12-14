@@ -60,9 +60,6 @@ describe('request history filters', () => {
   });
 
   it.each([
-    [{ providerId: 'bad' }, 'Provider ID must be a UUID: bad'],
-    [{ apiKeyId: 'bad' }, 'API key ID must be a UUID: bad'],
-    [{ projectId: 'bad' }, 'Project ID must be a UUID: bad'],
     [{ sessionId: 'one', attributionKey: 'team' }, 'The session filter conflicts with the attribution key.'],
     [{ sessionId: 'one', attributionValue: 'two' }, 'The session filter conflicts with the attribution value.'],
     [{ operation: 'unknown' }, 'Unknown operation: unknown'],

@@ -138,9 +138,6 @@ func (s *API) updateNotificationDestination(r *http.Request, _ authz.Principal) 
 		if err != nil {
 			return err
 		}
-		if _, replaced := target.secret.(newSecret); !replaced && current.SecretConfigured && target.URL != current.URL {
-			return problem.Invalid("secret", "Changing the destination URL requires a replacement secret or null.")
-		}
 		secret, err := s.effectiveSecret(r.Context(), tx, row.id, current, target.secret)
 		if err != nil {
 			return err

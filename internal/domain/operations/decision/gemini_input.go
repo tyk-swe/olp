@@ -24,14 +24,14 @@ func validateGeminiContent(value oif.Value, field string, allowMedia bool) error
 	blocks := geminiBlocks(value)
 	for _, block := range blocks {
 		kind := text(member(block, "type"))
-		if kind == "text" && known(block, "type text") == nil && text(member(block, "text")) != "" {
+		if kind == "text" && text(member(block, "text")) != "" {
 			continue
 		}
 		if allowMedia && validGeminiMedia(block, kind) {
 			continue
 		}
 		if allowMedia {
-			return operations.Invalid(field, "Use text or image, audio, video, or PDF blocks with inline data or an HTTPS URI.")
+			return operations.Invalid(field, "Use text or image, audio, video, or document blocks with inline data or an HTTP or HTTPS URI.")
 		}
 		return operations.Invalid(field, "Use text or text blocks for question instructions.")
 	}
@@ -42,19 +42,11 @@ func validateGeminiContent(value oif.Value, field string, allowMedia bool) error
 }
 
 func validGeminiMedia(block oif.Value, kind string) bool {
-	const fields = "type mime_type data uri"
-	mediaFields := map[string]string{
-		"audio":    fields + " channels sample_rate processing",
-		"document": fields + " resolution processing",
-		"image":    fields + " resolution",
-		"video":    fields + " resolution processing name",
-	}
-	names, ok := mediaFields[kind]
-	if !ok || known(block, names) != nil {
+	if !slices.Contains([]string{"audio", "document", "image", "video"}, kind) {
 		return false
 	}
 	mediaType, _, err := mime.ParseMediaType(text(member(block, "mime_type")))
-	if err != nil || (kind == "document" && mediaType != "application/pdf") ||
+	if err != nil || !strings.Contains(mediaType, "/") ||
 		(kind != "document" && !strings.HasPrefix(mediaType, kind+"/")) {
 		return false
 	}
@@ -66,7 +58,7 @@ func validGeminiMedia(block oif.Value, kind string) bool {
 		return false
 	}
 	parsed, err := url.ParseRequestURI(text(uri))
-	return err == nil && parsed.Scheme == "https" && parsed.Hostname() != "" && parsed.User == nil
+	return err == nil && (parsed.Scheme == "http" || parsed.Scheme == "https") && parsed.Hostname() != "" && parsed.User == nil
 }
 
 func geminiFetchesInput(request oif.Request) bool {

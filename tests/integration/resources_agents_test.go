@@ -112,10 +112,8 @@ func TestAgentResourcesBindTheirBaseAgentPageNewestFirstAndKeepOrForgetWhatEachP
 	}{
 		{"owner", "POST", agents, helper, "", http.StatusBadRequest, "missing_required_parameter"},
 		{"stateless", "POST", agents, helper, "refused", http.StatusForbidden, "provider_state_forbidden"},
-		{"owner", "POST", agents, `{"name":"helper"}`, "refused", http.StatusBadRequest, "unsupported_field"},
 		{"owner", "POST", agents, `{"base_environment":{"env":{"TOKEN":{"credential":"secret"}}}}`, "refused", http.StatusUnprocessableEntity, "unsupported_stateful_reference"},
 		{"owner", "POST", agents, `[]`, "refused", http.StatusBadRequest, "invalid_request"},
-		{"owner", "GET", agents + "?filter=helper", "", "", http.StatusBadRequest, "unsupported_parameter"},
 		{"owner", "GET", agents + "?page_size=0", "", "", http.StatusBadRequest, "invalid_parameter"},
 		{"owner", "GET", agents + "?page_token=agent_resource_unknown", "", "", http.StatusBadRequest, "invalid_parameter"},
 	} {

@@ -97,7 +97,7 @@ func (t turn) streamed(committed bool, err error, incomplete string) {
 // values as well as member names before exposing an owner-scoped projection:
 // a raw byte search misses IDs such as "int\\u005ffoo".
 func containsNativeResourceID(body []byte, ids ...string) bool {
-	doc, err := oif.ParseJSON(body, oif.Limits{MaxBytes: len(body)})
+	doc, err := oif.ParseJSON(body, oif.Limits{AllowDuplicateKeys: true, MaxBytes: len(body)})
 	if err != nil {
 		return true
 	}

@@ -40,7 +40,8 @@ func Decode(raw []byte) (Configuration, error) {
 
 func (c Configuration) Normalized() Configuration {
 	normalized := c
-	normalized.Endpoint = c.defaultedEndpoint()
+	normalized.ProfileID, normalized.ProfileRevision = connectors.ProfileDefaults(c.Kind, c.ProfileID, c.ProfileRevision)
+	normalized.Endpoint = normalized.defaultedEndpoint()
 	normalized.Options = c.Options.normalized(c.Kind)
 	return normalized
 }

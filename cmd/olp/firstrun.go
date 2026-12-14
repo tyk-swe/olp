@@ -30,22 +30,8 @@ func initSecrets(args []string, out io.Writer) error {
 	f.SetOutput(io.Discard)
 	dir := f.String("dir", "", "directory for OLP secret files")
 	databaseDir := f.String("database-dir", "", "directory for the PostgreSQL password file, mounted only by PostgreSQL")
-	if err := f.Parse(args); err != nil || f.NArg() != 0 || *dir == "" || *databaseDir == "" {
-		return errors.New("usage: olp init-secrets --dir DIR --database-dir DIR")
-	}
-	databasePassword, err := randomHex()
-	if err != nil {
-		return err
-	}
-	if err := writeMissing(*databaseDir, generatedFile{databasePasswordFile, databasePassword, 0444}, out); err != nil {
-		return err
-	}
-	if err := syncSecretDirectory(*databaseDir); err != nil {
-		return err
-	}
-	password, err := os.ReadFile(filepath.Join(*databaseDir, databasePasswordFile))
-	if err != nil {
-		return errors.New("cannot read the database password file")
+	if err := f.Parse(args); err != nil || f.NArg() != 0 || *dir == "" {
+		return errors.New("usage: olp init-secrets --dir DIR [--database-dir DIR]")
 	}
 	masterKey, err := randomBase64()
 	if err != nil {
@@ -59,13 +45,18 @@ func initSecrets(args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	passwordValue := strings.TrimRight(string(password), "\n")
+
 	files := []generatedFile{
 		{"olp_master_key", fmt.Sprintf(`{"active_version":1,"keys":[{"version":1,"key":%q}]}`, masterKey), 0400},
 		{"olp_auth_hmac_key", hmacKey, 0400},
 		{"olp_bootstrap_token", bootstrapToken, 0400},
-		{databasePasswordFile, passwordValue, 0400},
-		{"pgpass", "*:*:*:*:" + pgpassEscape(passwordValue), 0400},
+	}
+	if *databaseDir != "" {
+		password, err := initDatabasePassword(*databaseDir, out)
+		if err != nil {
+			return err
+		}
+		files = append(files, generatedFile{databasePasswordFile, password, 0400}, generatedFile{"pgpass", "*:*:*:*:" + pgpassEscape(password), 0400})
 	}
 	for _, file := range files {
 		if err := writeMissing(*dir, file, out); err != nil {
@@ -75,10 +66,39 @@ func initSecrets(args []string, out io.Writer) error {
 	return syncSecretDirectory(*dir)
 }
 
+func initDatabasePassword(dir string, out io.Writer) (string, error) {
+	value, err := randomHex()
+	if err != nil {
+		return "", err
+	}
+	if err := writeMissing(dir, generatedFile{databasePasswordFile, value, 0444}, out); err != nil {
+		return "", err
+	}
+	if err := syncSecretDirectory(dir); err != nil {
+		return "", err
+	}
+	password, err := secrets.ReadRawFile(filepath.Join(dir, databasePasswordFile))
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimRight(string(password), "\n"), nil
+}
+
+func (c SecretsConfig) bootstrapToken() (string, bool) {
+	if c.BootstrapTokenFile != "" {
+		return secrets.ReadBootstrapToken(c.BootstrapTokenFile)
+	}
+	token := strings.TrimSpace(c.BootstrapToken)
+	if len(token) < 32 || len(token) > 256 {
+		return "", false
+	}
+	return token, true
+}
+
 func setupToken(getenv func(string) string, out io.Writer) error {
-	token, ok := secrets.ReadBootstrapToken(getenv("OLP_BOOTSTRAP_TOKEN_FILE"))
+	token, ok := (SecretsConfig{BootstrapToken: getenv("OLP_BOOTSTRAP_TOKEN"), BootstrapTokenFile: getenv("OLP_BOOTSTRAP_TOKEN_FILE")}).bootstrapToken()
 	if !ok {
-		return errors.New("no bootstrap token is configured: OLP_BOOTSTRAP_TOKEN_FILE must name a readable 32-256 byte secret file")
+		return errors.New("no bootstrap token is configured: set OLP_BOOTSTRAP_TOKEN or OLP_BOOTSTRAP_TOKEN_FILE to supply a 32-256 byte token")
 	}
 	origin := strings.TrimSuffix(cmp.Or(getenv("OLP_PUBLIC_ORIGIN"), "http://127.0.0.1:8080"), "/")
 	_, err := fmt.Fprintf(out, "Open %s/setup and paste this one-time setup token:\n%s\n", origin, token)

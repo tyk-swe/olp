@@ -69,10 +69,6 @@ export function useProviderWizard(copyFrom: string | null) {
     },
     goBack() {
       if (busy || step === 1) return;
-      if (activation.unresolved)
-        return operation.report(
-          'Activation may already have committed. Retry activation before changing this connection, or leave the wizard.'
-        );
       step = step === 3 ? 2 : 1;
       if (step === 1 && saved.provider) form.restore(saved.provider);
     }

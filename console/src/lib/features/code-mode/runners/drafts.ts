@@ -12,7 +12,7 @@ export type ActivationDraft = {
 
 function pairing(text: string): Pair['pairing'] | null {
   const parsed = parseJsonObject(text);
-  if (!parsed || Object.keys(parsed).length !== 5) return null;
+  if (!parsed) return null;
   const { build_digest, provider, placement, fingerprint, settings_digest } = parsed;
   if (!isSha256Hex(build_digest) || !isSha256Hex(fingerprint) || !isSha256Hex(settings_digest)) return null;
   if (typeof provider !== 'string' || !provider.trim() || (placement !== 'paired' && placement !== 'managed'))

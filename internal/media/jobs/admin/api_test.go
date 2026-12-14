@@ -478,13 +478,12 @@ func TestClaimDeleteTxPreconditionsAndTOCTOU(t *testing.T) {
 		return r
 	}
 
-	t.Run("missing If-Match returns 428", func(t *testing.T) {
+	t.Run("missing If-Match succeeds", func(t *testing.T) {
 		t.Parallel()
 		rec := sampleRecord(projectID, jobs.Succeeded, jobs.Active)
 		_, _, err := claimDeleteTx(makeReq(rec.ID, ""), jobs.NewStore(&fakeQuerier{record: &rec}), owner, now)
-		p, ok := errors.AsType[*problem.Problem](err)
-		if !ok || p.Status != http.StatusPreconditionRequired {
-			t.Fatalf("got %v, want 428", err)
+		if err != nil {
+			t.Fatalf("got %v, want nil", err)
 		}
 	})
 

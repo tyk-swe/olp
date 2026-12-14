@@ -28,7 +28,7 @@ func codeTranslate(a *codeAttempt, r *http.Request, client wire.Format, body []b
 	if !portableTranslationRequest(r, client) {
 		return codePayload{}, refused
 	}
-	parsed, parseErr := oif.ParseJSON(body, oif.Limits{MaxBytes: max(codewire.MaxBody, len(body))})
+	parsed, parseErr := oif.ParseJSON(body, oif.Limits{AllowDuplicateKeys: true, MaxBytes: max(codewire.MaxBody, len(body))})
 	if parseErr != nil {
 		return codePayload{}, refused
 	}

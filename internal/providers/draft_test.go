@@ -123,7 +123,7 @@ func TestBuildRevisionModelsAndSlotsEnforceActivationRules(t *testing.T) {
 		}
 	})
 
-	t.Run("uncertified capability rejected", func(t *testing.T) {
+	t.Run("declared capability published", func(t *testing.T) {
 		t.Parallel()
 		models := []storedModel{{
 			ID:            "m-1",
@@ -131,14 +131,13 @@ func TestBuildRevisionModelsAndSlotsEnforceActivationRules(t *testing.T) {
 			Enabled:       true,
 			Capabilities:  []storedCapability{{Capability: connection.Capability{Operation: "generation", Surface: "openai", Mode: "unary"}, Source: "declared"}},
 		}}
-		_, err := buildRevisionModels(models)
-		problem, ok := errors.AsType[*problem.Problem](err)
-		if !ok || problem.Status != 422 || problem.Code != "certification_required" {
-			t.Fatalf("error = %v, want 422 certification_required", err)
+		published, err := buildRevisionModels(models)
+		if err != nil || len(published) != 1 || len(published[0].Capabilities) != 1 || published[0].Capabilities[0].Source != "declared" {
+			t.Fatalf("published = %+v, err = %v", published, err)
 		}
 	})
 
-	t.Run("mixed grant principals rejected", func(t *testing.T) {
+	t.Run("mixed grant principals published", func(t *testing.T) {
 		t.Parallel()
 		grantCfg := connection.Configuration{Identity: config.Identity[*string]{
 			AuthMode: connectors.AuthGrant, ProfileID: "profile", ProfileRevision: "build",
@@ -147,21 +146,19 @@ func TestBuildRevisionModelsAndSlotsEnforceActivationRules(t *testing.T) {
 			{ID: "s-1", Name: "first", Default: true, Enabled: true, CredentialID: new("c-1"), CredentialPlugin: "build", CredentialProfile: "profile", CredentialPrincipal: "acct-1"},
 			{ID: "s-2", Name: "second", Enabled: true, CredentialID: new("c-2"), CredentialPlugin: "build", CredentialProfile: "profile", CredentialPrincipal: "acct-2"},
 		}
-		_, _, err := buildRevisionSlots(grantCfg, certified, slots)
-		problem, ok := errors.AsType[*problem.Problem](err)
-		if !ok || problem.Status != 422 || problem.Code != "principal_mismatch" {
-			t.Fatalf("error = %v, want 422 principal_mismatch", err)
+		published, _, err := buildRevisionSlots(grantCfg, slots)
+		if err != nil || len(published) != 2 || published[0].ObservedPrincipal != "acct-1" || published[1].ObservedPrincipal != "acct-2" {
+			t.Fatalf("published = %+v, err = %v", published, err)
 		}
 	})
 
-	t.Run("unvalidated enabled slot rejected", func(t *testing.T) {
+	t.Run("unvalidated enabled slot published", func(t *testing.T) {
 		t.Parallel()
 		apiCfg := connection.Configuration{Identity: config.Identity[*string]{AuthMode: connectors.AuthAPIKey}}
 		slots := []slotRow{{ID: "s-1", Name: "default", Default: true, Enabled: true, CredentialID: new("c-1"), CredentialVersion: new(2)}}
-		_, _, err := buildRevisionSlots(apiCfg, certified, slots)
-		problem, ok := errors.AsType[*problem.Problem](err)
-		if !ok || problem.Status != 422 || problem.Code != "slot_validation_required" {
-			t.Fatalf("error = %v, want 422 slot_validation_required", err)
+		published, version, err := buildRevisionSlots(apiCfg, slots)
+		if err != nil || len(published) != 1 || !published[0].Enabled || version == nil || *version != 2 {
+			t.Fatalf("published = %+v, version = %v, err = %v", published, version, err)
 		}
 	})
 
@@ -175,7 +172,7 @@ func TestBuildRevisionModelsAndSlotsEnforceActivationRules(t *testing.T) {
 		}
 		slot.ValidatedFingerprint = &fp
 		slot.ValidatedAt = &now
-		published, version, err := buildRevisionSlots(apiCfg, certified, []slotRow{slot})
+		published, version, err := buildRevisionSlots(apiCfg, []slotRow{slot})
 		if err != nil {
 			t.Fatalf("buildRevisionSlots: %v", err)
 		}

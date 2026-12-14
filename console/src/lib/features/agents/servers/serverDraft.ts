@@ -1,4 +1,4 @@
-import { validated, type Validation } from '#lib/editing/validation.js';
+import { isSha256Hex, validated, type Validation } from '#lib/editing/validation.js';
 import type { components } from '#lib/management/schema.js';
 import type { MCPServer, MCPServerUpdate } from './serverApi.js';
 import {
@@ -118,7 +118,7 @@ function optionalUrlError(value: string) {
 function executableErrors({ executable, digest }: ServerDraft) {
   return {
     executable: blankError(executable, 'Enter the approved executable.'),
-    digest: /^[a-f0-9]{64}$/.test(digest.trim().toLowerCase()) ? undefined : 'Enter 64 hexadecimal characters.'
+    digest: isSha256Hex(digest.trim().toLowerCase()) ? undefined : 'Enter 64 hexadecimal characters.'
   };
 }
 

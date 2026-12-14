@@ -85,9 +85,6 @@ describe('usage report filters', () => {
   it.each([
     { fields: { start: 'invalid' }, error: 'Enter valid start and end times.' },
     { fields: { start: defaultState.filters.end }, error: 'End must be after start.' },
-    { fields: { provider_id: 'bad' }, error: 'Provider ID must be a UUID.' },
-    { fields: { api_key_id: 'bad' }, error: 'API key ID must be a UUID.' },
-    { fields: { project_id: 'bad' }, error: 'Project ID must be a UUID.' },
     { fields: { attribution_value: 'team' }, error: 'An attribution value needs its attribution key.' },
     {
       fields: { session_id: 'one', attribution_key: 'team' },

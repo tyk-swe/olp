@@ -113,7 +113,7 @@ func TestRetainedDeletionSettlesProviderBeforeLocalWrite(t *testing.T) {
 		family            retained.Family
 	}{
 		{"accepted deletion", `{"id":"resource-native","deleted":true}`, ClassSuccess, true, "0.25", store},
-		{"malformed provider result", `{"id":"resource-native","deleted":true,"unknown_id":"unexpected"}`, ClassProtocol, false, "0", store},
+		{"accepted deletion with extra identifier", `{"id":"resource-native","deleted":true,"unknown_id":"unexpected"}`, ClassSuccess, true, "0.25", store},
 		{"unrelated native identity", `{"id":"unrelated","deleted":true}`, ClassProtocol, false, "0", store},
 		{"conversation item returns parent identity", `{"id":"conversation-native"}`, ClassSuccess, true, "0.25", item},
 		{"conversation item returns child identity", `{"id":"resource-native"}`, ClassProtocol, false, "0", item},

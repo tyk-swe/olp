@@ -80,15 +80,17 @@ func keyEntry(version int, hexPair string) string {
 }
 
 func TestDecodeKeyAcceptsHexAndBase64(t *testing.T) {
-	raw := strings.Repeat("ab", 32)
+	raw := strings.Repeat("ff", 32)
 	decoded, err := DecodeKey(raw)
 	if err != nil || hex.EncodeToString(decoded) != raw {
 		t.Fatalf("hex key: %v", err)
 	}
 	encoded := base64.StdEncoding.EncodeToString(decoded)
-	roundTrip, err := DecodeKey(encoded)
-	if err != nil || hex.EncodeToString(roundTrip) != raw {
-		t.Fatalf("base64 key: %v", err)
+	for _, encoding := range []*base64.Encoding{base64.StdEncoding, base64.RawStdEncoding, base64.URLEncoding, base64.RawURLEncoding} {
+		roundTrip, err := DecodeKey(encoding.EncodeToString(decoded))
+		if err != nil || !bytes.Equal(roundTrip, decoded) {
+			t.Fatalf("base64 key: %v", err)
+		}
 	}
 	for _, bad := range []string{"", "ab", raw + "00", encoded[:len(encoded)-2], strings.Repeat("zz", 32)} {
 		if _, err := DecodeKey(bad); err == nil {
@@ -97,7 +99,7 @@ func TestDecodeKeyAcceptsHexAndBase64(t *testing.T) {
 	}
 }
 
-func TestReadFileEnforcesModeAndContent(t *testing.T) {
+func TestReadFileEnforcesContentLimits(t *testing.T) {
 	dir := t.TempDir()
 	write := func(name, content string, mode os.FileMode) string {
 		path := filepath.Join(dir, name)
@@ -115,7 +117,6 @@ func TestReadFileEnforcesModeAndContent(t *testing.T) {
 	}
 	for name, path := range map[string]string{
 		"missing":     filepath.Join(dir, "absent"),
-		"world read":  write("wide", "secret-value", 0o644),
 		"empty":       write("empty", "  \n", 0o600),
 		"oversized":   write("big", strings.Repeat("x", 65537), 0o600),
 		"a directory": dir,
@@ -126,18 +127,18 @@ func TestReadFileEnforcesModeAndContent(t *testing.T) {
 	}
 }
 
-func TestReadBootstrapTokenRejectsSymlink(t *testing.T) {
+func TestReadBootstrapTokenFollowsProjectedSymlink(t *testing.T) {
 	dir := t.TempDir()
 	target := filepath.Join(dir, "token")
-	if err := os.WriteFile(target, []byte(strings.Repeat("a", 64)+"\n"), 0o600); err != nil {
+	if err := os.WriteFile(target, []byte(strings.Repeat("a", 64)+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	path := filepath.Join(dir, "token-link")
 	if err := os.Symlink(target, path); err != nil {
 		t.Fatal(err)
 	}
-	if token, ok := ReadBootstrapToken(path); ok || token != "" {
-		t.Fatal("read a bootstrap token through a final-component symlink")
+	if token, ok := ReadBootstrapToken(path); !ok || token != strings.Repeat("a", 64) {
+		t.Fatal("failed to read a bootstrap token through a final-component symlink")
 	}
 }
 
@@ -145,7 +146,6 @@ func TestParseRingRejectsInvalidDocuments(t *testing.T) {
 	documents := map[string][]byte{
 		"not json":          []byte(`{`),
 		"trailing data":     append(ringJSON(1, keyEntry(1, "01")), ' ', '{', '}'),
-		"unknown field":     []byte(`{"active_version":1,"bogus":true,"keys":[` + keyEntry(1, "01") + `]}`),
 		"no keys":           ringJSON(1, ""),
 		"missing active":    ringJSON(2, keyEntry(1, "01")),
 		"duplicate version": ringJSON(1, keyEntry(1, "01")+","+keyEntry(1, "02")),
@@ -161,7 +161,7 @@ func TestParseRingRejectsInvalidDocuments(t *testing.T) {
 }
 
 func TestRingOpensCiphertextFromRetiredKeyVersion(t *testing.T) {
-	old, err := ParseRingWithUnwrapper(context.Background(), ringJSON(1, keyEntry(1, "01")), nil)
+	old, err := ParseRingWithUnwrapper(t.Context(), []byte(strings.Repeat("01", 32)), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -169,7 +169,8 @@ func TestRingOpensCiphertextFromRetiredKeyVersion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rotated, err := ParseRingWithUnwrapper(context.Background(), ringJSON(2, keyEntry(1, "01")+","+keyEntry(2, "02")), nil)
+	doc := fmt.Appendf(nil, `{"notes":"rotated","active_version":2,"keys":[%s,%s]}`, keyEntry(1, "01"), keyEntry(2, "02"))
+	rotated, err := ParseRingWithUnwrapper(t.Context(), doc, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

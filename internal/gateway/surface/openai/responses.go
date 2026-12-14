@@ -71,7 +71,7 @@ func (s surface) responseUpstream(ctx context.Context, x *kernel.Run, res *resou
 	if err != nil {
 		return fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider response could not be read.")
 	}
-	doc, parseErr := oif.ParseJSON(result, oif.Limits{MaxBytes: int(s.kernel.Entry.Config.MaxResponseBytes)})
+	doc, parseErr := oif.ParseJSON(result, oif.Limits{AllowDuplicateKeys: true, MaxBytes: int(s.kernel.Entry.Config.MaxResponseBytes)})
 	if parseErr != nil {
 		if res.Kind == resources.KindStrictResponse {
 			return fault.ServerError(http.StatusBadGateway, "fidelity_protocol_violation", "The retained provider returned an invalid native response.")
@@ -139,7 +139,7 @@ func (s surface) responseUpstream(ctx context.Context, x *kernel.Run, res *resou
 	if err != nil {
 		return fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider returned a malformed response object.")
 	}
-	out, err = genrefs.ProjectBody(out, oif.Limits{MaxBytes: int(s.kernel.Entry.Config.MaxResponseBytes)}, s.storedResultResolver(commitCtx, res))
+	out, err = genrefs.ProjectBody(out, oif.Limits{MaxBytes: int(s.kernel.Entry.Config.MaxResponseBytes)}, s.storedResultResolver(commitCtx, res), true)
 	if err != nil {
 		return fault.ServerError(http.StatusBadGateway, "resource_affinity", "The retained provider returned an unowned result reference.")
 	}
@@ -215,12 +215,7 @@ func (s surface) deleteResponse(w http.ResponseWriter, r *http.Request) {
 
 func (s surface) responseInputItems(w http.ResponseWriter, r *http.Request) {
 	s.responseCall(w, r, pinned.RetainedRetrieval, func(ctx context.Context, x *kernel.Run, res *resources.Resource, _ *genrefs.StoredResponseContract, p *kernel.Pin) *fault.Error {
-		query := url.Values{}
-		for _, name := range []string{"limit", "after", "order"} {
-			if value := r.URL.Query().Get(name); value != "" {
-				query.Set(name, value)
-			}
-		}
+		query := r.URL.Query()
 		endpoint, err := kernel.ResourceURL(p.Provider.Connector(), p.Model, p.Provider.Connector().ResponsesPath("/"+url.PathEscape(res.UpstreamID)+"/input_items"), query)
 		if err != nil {
 			return fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider address could not be resolved.")
@@ -235,7 +230,7 @@ func (s surface) responseInputItems(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider response could not be read.")
 		}
-		document, err := oif.ParseJSON(result, oif.Limits{MaxBytes: int(s.kernel.Entry.Config.MaxResponseBytes)})
+		document, err := oif.ParseJSON(result, oif.Limits{AllowDuplicateKeys: true, MaxBytes: int(s.kernel.Entry.Config.MaxResponseBytes)})
 		if err != nil {
 			return fault.ServerError(http.StatusBadGateway, "fidelity_protocol_violation", "The provider returned invalid input items.")
 		}
@@ -260,9 +255,6 @@ func responseRetrievalQuery(raw string) (url.Values, bool, *fault.Error) {
 	}
 	stream := false
 	for name, values := range query {
-		if len(values) == 0 || len(values) > 16 || name != "include" && name != "include[]" && len(values) != 1 {
-			return nil, false, fault.InvalidRequest("invalid_request", "Response retrieval query controls must occur once.", nil)
-		}
 		switch name {
 		case "stream":
 			if values[0] != "true" && values[0] != "false" {
@@ -283,23 +275,12 @@ func responseRetrievalQuery(raw string) (url.Values, bool, *fault.Error) {
 					return nil, false, fault.InvalidRequest("invalid_request", "The response include selector is invalid.", nil)
 				}
 			}
-		default:
-			if name == "" || len(name) > 128 || len(values[0]) > 512 || strings.ContainsAny(name+values[0], "\r\n\x00") {
-				return nil, false, fault.InvalidRequest("invalid_request", "The response retrieval query control is invalid.", nil)
-			}
 		}
-	}
-	if query.Has("include") && query.Has("include[]") {
-		return nil, false, fault.InvalidRequest("invalid_request", "Use one include selector spelling for response retrieval.", nil)
 	}
 	if !stream && query.Has("starting_after") {
 		return nil, false, fault.InvalidRequest("invalid_request", "starting_after requires stream=true.", nil)
 	}
-	if !stream {
-		return query, false, nil
-	}
-	query.Set("stream", "true")
-	return query, true, nil
+	return query, stream, nil
 }
 
 func responseParentProjection(res *resources.Resource, contract *genrefs.StoredResponseContract) (string, string, error) {

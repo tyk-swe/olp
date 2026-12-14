@@ -188,18 +188,26 @@ describe('authentication lifecycle', () => {
     expect(mutation.headers.get('x-csrf-token')).toBe('rotated');
   });
 
-  it('refreshes an invalid CSRF token and asks the user to retry the write', async () => {
+  it.each([200, 403])('retries an invalid CSRF token once and returns status %i', async (status) => {
     const { lifecycle, service } = registered({ ...alice, csrf_token: 'refreshed' });
     lifecycle.establishSession(alice);
-    const mutation = await lifecycle.prepareRequest(request('/api/v1/providers', 'POST'));
+    const mutation = await lifecycle.prepareRequest(
+      new Request('https://console.example.test/api/v1/providers', { method: 'POST', body: 'draft' })
+    );
+    await mutation.text();
     const response = new Response(JSON.stringify({ type: 'https://openllmproxy.dev/problems/csrf_invalid' }), {
       status: 403,
       headers: { 'content-type': 'application/problem+json' }
     });
 
-    await expect(lifecycle.handleResponse(mutation, response)).rejects.toMatchObject({
-      problem: { status: 403, title: 'Session verification required' }
-    });
+    const retry = vi
+      .fn<(request: Request) => Promise<Response>>()
+      .mockResolvedValue(status === 403 ? response.clone() : new Response());
+    const result = await lifecycle.handleResponse(mutation, response, retry);
+    expect(result.status).toBe(status);
+    expect(retry).toHaveBeenCalledOnce();
+    expect(retry.mock.calls[0][0].headers.get('x-csrf-token')).toBe('refreshed');
+    expect(await retry.mock.calls[0][0].text()).toBe('draft');
     expect(service.loadSession).toHaveBeenCalledOnce();
     expect(getCsrfToken()).toBe('refreshed');
   });

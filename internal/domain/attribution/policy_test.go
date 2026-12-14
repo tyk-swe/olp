@@ -3,6 +3,7 @@ package attribution
 import (
 	"errors"
 	"maps"
+	"strconv"
 	"testing"
 
 	"github.com/tyk-swe/olp/internal/domain/problem"
@@ -39,6 +40,10 @@ func TestResolveCombinesAuthorityPolicies(t *testing.T) {
 		t.Fatal("Resolve added a default to the caller's labels")
 	}
 
+	full := maps.Clone(labels)
+	for i := 0; len(full) < MaxKeys; i++ {
+		full["_scope/"+strconv.Itoa(i)] = "a + b@example.org/team"
+	}
 	for _, tc := range []struct {
 		name, reason string
 		labels       map[string]string
@@ -71,7 +76,7 @@ func TestResolveCombinesAuthorityPolicies(t *testing.T) {
 		{
 			name:   "combined labels exceed the limit",
 			reason: "too_many_keys",
-			labels: map[string]string{"env": "prod", "region": "west", "service": "worker", "tenant": "test"},
+			labels: full,
 			key:    key,
 		},
 	} {

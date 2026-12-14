@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"net/url"
 	"slices"
 	"time"
 
@@ -35,10 +34,6 @@ func (a *API) checkTarget(k destination.Kind, target string, filter destination.
 	if target == "" || len(target) > 2048 {
 		return problem.Invalid("destination", "destination must be from 1 to 2048 characters")
 	}
-	u, err := url.Parse(target)
-	if err != nil || !a.allowsScheme(u) || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-		return problem.Invalid("destination", "destination must be an HTTPS URL without credentials, query or fragment")
-	}
 	if _, err := a.egress.ValidateEndpoint(target); err != nil {
 		return problem.Invalid("destination", "the egress policy refuses this destination")
 	}
@@ -46,10 +41,6 @@ func (a *API) checkTarget(k destination.Kind, target string, filter destination.
 		return problem.Invalid("filter", "filter must be an object of at most 4096 bytes")
 	}
 	return nil
-}
-
-func (a *API) allowsScheme(u *url.URL) bool {
-	return u.Scheme == "https" || u.Scheme == "http" && slices.Contains(a.egress.PlainHTTPHosts, u.Hostname())
 }
 
 func (a *API) filter(ctx context.Context, q database.Queryer, raw json.RawMessage, sinkProject *string) (destination.Filter, error) {

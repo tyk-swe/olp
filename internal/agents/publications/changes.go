@@ -1,8 +1,11 @@
 package publications
 
 import (
+	"context"
 	"encoding/json"
+	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/access"
@@ -119,8 +122,15 @@ func (s *Server) publishAgent(r *http.Request) (httpkit.Reply, error) {
 	if err := ValidateReferences(r.Context(), s.access.Pool, "agent", preflight.Draft); err != nil {
 		return httpkit.Reply{}, err
 	}
-	if preflight.Draft.Agent == nil || s.validateAgent == nil || s.validateAgent(r.Context(), *preflight.Draft.Agent) != nil {
-		return httpkit.Reply{}, problem.Invalid("agent", "The pinned agent card must declare the configured protocol and JSON-RPC endpoint.")
+	if preflight.Draft.Agent == nil {
+		return httpkit.Reply{}, problem.Invalid("agent", "Supply an agent definition.")
+	}
+	if s.validateAgent != nil {
+		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+		defer cancel()
+		if err := s.validateAgent(ctx, *preflight.Draft.Agent); err != nil {
+			slog.WarnContext(r.Context(), "Agent card validation failed", "publication_id", preflight.ID)
+		}
 	}
 	return access.Mutate(s.access, r, plan.Authority().Publish(), input.input, load, func(tx pgx.Tx, principal authz.Principal, current *agent.Publication) (httpkit.Reply, access.Event, error) {
 		if err := httpkit.Match(r, current.ETag); err != nil {

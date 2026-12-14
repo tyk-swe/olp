@@ -30,6 +30,15 @@ it('reports each refused setting at the input that holds it', async () => {
   const discovery = findControl(target, 'Discovery URL');
   const clientId = findControl(target, 'Client ID');
   const mappings = target.querySelector('textarea')!;
+  submitForm(target);
+  await eventually(() =>
+    expect(saves).toHaveBeenCalledWith(
+      expect.objectContaining({ enabled: false, issuer: '', discovery_url: '', client_id: '' })
+    )
+  );
+  await eventually(() => expect(reportedError(discovery)).toBe('Invalid OIDC discovery document.'));
+  saves.mockClear();
+  findControl(target, 'Enabled').click();
   setFieldValue(issuer, 'https://id.example.test');
   setFieldValue(discovery, 'id.example.test');
   setFieldValue(mappings, 'owner@example.test');

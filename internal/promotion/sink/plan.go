@@ -115,7 +115,7 @@ func planSink(ctx context.Context, q database.Queryer, s Sink, at destination, a
 	}
 	return slices.Concat(
 		promotion.When(s.Signed && !credential.bound && (!found || current.credential == nil), promotion.Blocker(kind, s.Name, "Supply the destination signing-credential binding.")),
-		promotion.When(!found && active > maxSinks, promotion.Blocker(kind, s.Name, "The destination would exceed 64 active sinks.")),
+		promotion.When(!found && active > maxSinks, promotion.Blocker(kind, s.Name, "The destination would exceed 1024 active sinks.")),
 		[]promotion.Item{{Kind: kind, Key: s.Name, Action: action, Detail: detail}},
 	), nil
 }

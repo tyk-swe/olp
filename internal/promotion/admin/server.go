@@ -51,7 +51,6 @@ type API struct {
 	identity     identity.Deps
 	providers    provider.Deps
 	vault        promotion.Vault
-	servers      mcp.Deps
 	publications agents.Deps
 }
 
@@ -80,10 +79,9 @@ func NewAPI(deps Deps) *API {
 		access:       deps.Access,
 		egress:       deps.Egress,
 		normalizer:   deps.Normalizer,
-		identity:     identity.Deps{Access: deps.Access, SAML: deps.SAML, SCIM: deps.SCIM, Identity: deps.Identity},
+		identity:     identity.Deps{Access: deps.Access, SAML: deps.SAML, SCIM: deps.SCIM},
 		providers:    provider.Deps{Egress: deps.Egress, Vault: vault, Drafts: deps.Drafts},
 		vault:        vault,
-		servers:      mcp.Deps{Vault: vault, Egress: deps.Egress, MCPExecutables: deps.MCPExecutables},
 		publications: agents.Deps{Vault: vault, Egress: deps.Egress},
 	}
 }
@@ -252,7 +250,7 @@ func (s *API) prepare(ctx context.Context, current admission, d desired) (prepar
 	if err != nil {
 		return prepared{}, err
 	}
-	servers, err := mcp.Prepare(ctx, s.access.Pool, current.principal, current.directory, d.servers, d.bindings, s.servers)
+	servers, err := mcp.Prepare(ctx, s.access.Pool, current.principal, current.directory, d.servers, d.bindings, s.vault)
 	if err != nil {
 		return prepared{}, err
 	}

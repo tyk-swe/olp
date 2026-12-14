@@ -414,9 +414,8 @@
           },
           "provider_request_id": {
             "description": "Request ID returned by the provider for this attempt. Omitted when no supported provider ID was captured.",
-            "maxLength": 128,
-            "pattern": "^req_[A-Za-z0-9]+$",
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "routing": {
             "oneOf": [
@@ -1134,7 +1133,6 @@
       },
       "AttemptInteractionMetadata": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "client_state": {
             "type": "string",
@@ -1217,7 +1215,6 @@
       },
       "ResponseCacheEvidence": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "result": {
             "type": "string",

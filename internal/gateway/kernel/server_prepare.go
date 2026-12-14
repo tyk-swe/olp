@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
+	"strings"
 
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/domain/guardrail"
@@ -51,10 +52,7 @@ func routingPreferences(r *http.Request) (*routing.Preferences, *fault.Error) {
 		return nil, nil
 	}
 	param := "X-OLP-Routing"
-	if len(values) != 1 {
-		return nil, fault.InvalidRequest("invalid_request", "Provide exactly one X-OLP-Routing header.", &param)
-	}
-	p, err := routing.ParsePreferences([]byte(values[0]))
+	p, err := routing.ParsePreferences([]byte(strings.TrimSpace(values[0])))
 	if err != nil {
 		return nil, fault.InvalidRequest("invalid_request", err.Error(), &param)
 	}

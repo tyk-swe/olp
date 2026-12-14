@@ -1,6 +1,7 @@
 package connectors
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 )
@@ -28,9 +29,29 @@ type Profile struct {
 	vendor            string
 }
 
+var defaultProfiles = map[Kind]string{
+	KindOpenAI:           "openai-chat",
+	KindOpenAICompatible: "compatible-chat",
+	KindAnthropic:        "anthropic-messages",
+	KindGemini:           "gemini-generation",
+	KindAzureOpenAI:      "azure-legacy-chat",
+	KindAzureAISearch:    "azure-ai-search",
+	KindVertexAI:         "vertex-gemini",
+	KindBedrock:          "bedrock-converse",
+	KindSageMaker:        "sagemaker-openai-chat",
+	KindWatsonx:          "watsonx-chat",
+}
+
+func ProfileDefaults(kind Kind, id, revision string) (string, string) {
+	if fallback, ok := defaultProfiles[kind]; ok {
+		return cmp.Or(id, fallback), cmp.Or(revision, ProfileRevision)
+	}
+	return id, revision
+}
+
 func (c Config) profile() (Profile, error) {
 	if c.Plugin == nil {
-		return builtInProfile(c.ProfileID, c.ProfileRevision)
+		return builtInProfile(ProfileDefaults(c.Kind, c.ProfileID, c.ProfileRevision))
 	}
 	if p := c.Plugin.profile; p.ID == c.ProfileID && p.Revision == c.ProfileRevision {
 		return p, nil

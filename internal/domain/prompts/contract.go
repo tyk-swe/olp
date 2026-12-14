@@ -70,24 +70,6 @@ func cloneParameters(parameters *Parameters) *Parameters {
 	return &Parameters{Temperature: ptr.Clone(parameters.Temperature), TopP: ptr.Clone(parameters.TopP), MaxOutputTokens: ptr.Clone(parameters.MaxOutputTokens)}
 }
 
-func (d Definition) variableNames() ([]string, error) {
-	schema := d.VariableSchema
-	if schema == nil {
-		return nil, ErrTemplate
-	}
-	encoded, err := json.Marshal(schema)
-	if err != nil || len(encoded) > MaxTemplateBytes || schema.Type != "object" || schema.AdditionalProperties || len(schema.Properties) > 256 || len(schema.Required) != len(schema.Properties) {
-		return nil, ErrTemplate
-	}
-	for i, name := range schema.Required {
-		property, ok := schema.Properties[name]
-		if !ok || property.Type != "string" || slices.Contains(schema.Required[:i], name) {
-			return nil, ErrTemplate
-		}
-	}
-	return schema.Required, nil
-}
-
 func validParameters(p *Parameters) bool {
 	if p == nil {
 		return true
@@ -97,68 +79,37 @@ func validParameters(p *Parameters) bool {
 		(p.MaxOutputTokens == nil || *p.MaxOutputTokens > 0 && *p.MaxOutputTokens <= 2147483647)
 }
 
-func validMessages(messages []Message, remaining int, first bool) bool {
+func validMessages(messages []Message, remaining int) bool {
 	if len(messages) == 0 {
 		return true
 	}
 	message := messages[0]
-	isSystem := message.Role == "system" || message.Role == "developer"
-	if !slices.Contains([]string{"system", "developer", "user", "assistant"}, message.Role) || isSystem && !first || !utf8.ValidString(message.Content) || len(message.Content) > remaining {
+	if !slices.Contains([]string{"system", "developer", "user", "assistant"}, message.Role) || !utf8.ValidString(message.Content) || len(message.Content) > remaining {
 		return false
 	}
-	return validMessages(messages[1:], remaining-len(message.Content), false)
-}
-
-func containsVariable(template, target string) bool {
-	for i := 0; i < len(template); {
-		rel := strings.Index(template[i:], "{{")
-		if rel < 0 {
-			return false
-		}
-		start := i + rel
-		if start+2 < len(template) && template[start+2] == '{' {
-			i = start + 1
-			continue
-		}
-		closeRel := strings.Index(template[start+2:], "}}")
-		if closeRel < 0 {
-			return false
-		}
-		if strings.TrimSpace(template[start+2:start+2+closeRel]) == target {
-			return true
-		}
-		i = start + 2
-	}
-	return false
+	return validMessages(messages[1:], remaining-len(message.Content))
 }
 
 func (d Definition) Validate() error {
-	names, err := d.variableNames()
-	if err != nil {
+	schema := d.VariableSchema
+	if schema == nil || schema.Type != "object" || len(schema.Properties) > 256 || len(schema.Required) > len(schema.Properties) {
 		return ErrTemplate
 	}
-	return d.validate(names)
-}
-
-func (d Definition) validate(names []string) error {
-	if len(names) > 256 || !validParameters(d.DefaultParameters) {
+	if encoded, err := json.Marshal(schema); err != nil || len(encoded) > MaxTemplateBytes {
 		return ErrTemplate
 	}
-	for i, name := range names {
-		if !namePattern.MatchString(name) || slices.Contains(names[:i], name) {
+	for name, property := range schema.Properties {
+		if !namePattern.MatchString(name) || property.Type == "" {
 			return ErrTemplate
 		}
 	}
-	if len(d.Messages) == 0 || len(d.Messages) > 256 {
-		return ErrTemplate
-	}
-	if !validMessages(d.Messages, MaxTemplateBytes, true) {
-		return ErrTemplate
-	}
-	for _, name := range names {
-		if !slices.ContainsFunc(d.Messages, func(message Message) bool { return containsVariable(message.Content, name) }) {
+	for i, name := range schema.Required {
+		if _, ok := schema.Properties[name]; !ok || slices.Contains(schema.Required[:i], name) {
 			return ErrTemplate
 		}
+	}
+	if !validParameters(d.DefaultParameters) || len(d.Messages) == 0 || len(d.Messages) > 256 || !validMessages(d.Messages, MaxTemplateBytes) {
+		return ErrTemplate
 	}
 	return nil
 }
@@ -233,16 +184,49 @@ func renderMessages(messages []Message, vars map[string]string, remaining int64)
 }
 
 func (d Definition) RenderMessages(vars map[string]string, limit int64) ([]Message, error) {
-	names, err := d.variableNames()
-	if err != nil || d.validate(names) != nil || len(vars) != len(names) {
+	if d.Validate() != nil {
 		return nil, ErrTemplate
 	}
-	for name, value := range vars {
-		if !slices.Contains(names, name) || !utf8.ValidString(value) {
+	for _, name := range d.VariableSchema.Required {
+		if _, ok := vars[name]; !ok {
 			return nil, ErrTemplate
 		}
 	}
-	return collectMessages(d.Messages, vars, limit)
+	values := make(map[string]string, len(d.VariableSchema.Properties))
+	for name := range d.VariableSchema.Properties {
+		if !utf8.ValidString(vars[name]) {
+			return nil, ErrTemplate
+		}
+		values[name] = vars[name]
+	}
+	return collectMessages(d.Messages, values, limit)
+}
+
+func (d Definition) RenderJSONMessages(vars map[string]json.RawMessage, limit int64) ([]Message, error) {
+	if d.VariableSchema == nil {
+		return nil, ErrTemplate
+	}
+	values := make(map[string]string)
+	for name := range d.VariableSchema.Properties {
+		raw, ok := vars[name]
+		if !ok {
+			continue
+		}
+		value := strings.TrimSpace(string(raw))
+		if !json.Valid(raw) || value[0] == '{' || value[0] == '[' {
+			return nil, ErrTemplate
+		}
+		if value[0] == '"' {
+			var decoded string
+			if json.Unmarshal(raw, &decoded) != nil {
+				return nil, ErrTemplate
+			}
+			values[name] = decoded
+		} else {
+			values[name] = value
+		}
+	}
+	return d.RenderMessages(values, limit)
 }
 
 func collectMessages(messages []Message, vars map[string]string, limit int64) ([]Message, error) {

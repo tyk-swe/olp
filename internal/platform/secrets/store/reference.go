@@ -1,6 +1,3 @@
-// Package secretstore resolves version-pinned external secrets and unwraps data
-// keys. Every outbound request, including workload identity exchanges, uses the
-// installation's provider egress policy. Errors contain no service response.
 package store
 
 import (
@@ -12,8 +9,6 @@ import (
 
 var ErrUnavailable = errors.New("external secret service is unavailable")
 
-// Reference is immutable credential metadata. Version aliases such as latest
-// are deliberately unsupported: activation pins the exact store version.
 type Reference struct {
 	Store    string `json:"store"`
 	SecretID string `json:"secret_id"`
@@ -52,27 +47,31 @@ func ParseReference(data []byte) (Reference, error) {
 	return reference, reference.Validate()
 }
 
+func (r Reference) current() bool {
+	return r.Version == "" || r.Version == "latest" || r.Version == "AWSCURRENT"
+}
+
 func (r Reference) Validate() error {
-	if !clean(r.SecretID, 2048) || !clean(r.Version, 128) || len(r.Field) > 128 || strings.ContainsAny(r.Field, "\x00\r\n") {
+	if !clean(r.SecretID, 2048) || r.Field != "" && !clean(r.Field, 128) {
 		return errors.New("invalid external credential reference")
 	}
 	switch r.Store {
 	case "aws":
-		if !awsRegion.MatchString(r.Region) || !versionID.MatchString(r.Version) || r.Field != "" {
-			return errors.New("AWS references require a region and immutable version ID")
+		if !awsRegion.MatchString(r.Region) || !r.current() && !versionID.MatchString(r.Version) {
+			return errors.New("AWS references require a region and a valid version")
 		}
 	case "gcp":
 		parts := strings.Split(r.SecretID, "/")
-		if len(parts) != 4 || parts[0] != "projects" || parts[2] != "secrets" || !component.MatchString(parts[1]) || !component.MatchString(parts[3]) || !numericVersion.MatchString(r.Version) || r.Region != "" || r.Field != "" {
-			return errors.New("Google references require a project secret and numeric version")
+		if len(parts) != 4 || parts[0] != "projects" || parts[2] != "secrets" || !component.MatchString(parts[1]) || !component.MatchString(parts[3]) || !r.current() && !numericVersion.MatchString(r.Version) || r.Region != "" {
+			return errors.New("Google references require a project secret and a valid version")
 		}
 	case "azure":
-		if _, err := azureResource(r.SecretID, "secrets", false); err != nil || !component.MatchString(r.Version) || len(r.Version) != 32 || r.Region != "" || r.Field != "" {
-			return errors.New("Azure references require a versioned vault secret")
+		if _, err := azureResource(r.SecretID, "secrets", false); err != nil || !r.current() && (!component.MatchString(r.Version) || len(r.Version) != 32) || r.Region != "" {
+			return errors.New("Azure references require a vault secret and a valid version")
 		}
 	case "vault":
-		if _, err := vaultResource(r.SecretID); err != nil || !numericVersion.MatchString(r.Version) || !clean(r.Field, 128) || r.Region != "" {
-			return errors.New("Vault KV v2 references require a version and field")
+		if _, err := vaultResource(r.SecretID); err != nil || !r.current() && !numericVersion.MatchString(r.Version) || !clean(r.Field, 128) || r.Region != "" {
+			return errors.New("Vault KV v2 references require a valid path, version and field")
 		}
 	default:
 		return errors.New("unsupported external credential store")

@@ -9,7 +9,7 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"net/netip"
+
 	"sync/atomic"
 	"time"
 
@@ -92,10 +92,7 @@ func (p Policy) prepareConnection(options *ConnectionOptions, secret []byte, def
 	}
 	connectTimeout := milliseconds(options.ConnectTimeoutMS, 5*time.Second)
 	tlsTimeout := milliseconds(options.TLSHandshakeTimeoutMS, 5*time.Second)
-	policy := Policy{
-		AllowedNetworks: append([]netip.Prefix(nil), p.AllowedNetworks...),
-		PlainHTTPHosts:  append([]string(nil), p.PlainHTTPHosts...),
-	}
+	policy := p.clone()
 	dial := connectionDialer{
 		policy:         policy,
 		targetPolicy:   policy,
@@ -110,7 +107,7 @@ func (p Policy) prepareConnection(options *ConnectionOptions, secret []byte, def
 		if err != nil {
 			return preparedConnection{}, err
 		}
-		if dial.proxy.Scheme == "socks5" && credentials.ProxyUsername != "" && (len(credentials.ProxyUsername) > 255 || len(credentials.ProxyPassword) < 1 || len(credentials.ProxyPassword) > 255) {
+		if (dial.proxy.Scheme == "socks5" || dial.proxy.Scheme == "socks5h") && credentials.ProxyUsername != "" && (len(credentials.ProxyUsername) > 255 || len(credentials.ProxyPassword) < 1 || len(credentials.ProxyPassword) > 255) {
 			return preparedConnection{}, errors.New("SOCKS5 username and password must each contain 1 to 255 bytes")
 		}
 	}
@@ -228,8 +225,7 @@ func buildChromeAutoTransport(prep preparedConnection, cfg FingerprintConfig, se
 }
 
 func baseHTTPTransport(prep preparedConnection, cfg FingerprintConfig, attemptH2 bool) *http.Transport {
-	return &http.Transport{
-		Proxy:                  nil,
+	tr := &http.Transport{
 		TLSClientConfig:        prep.dialer.targetTLS,
 		TLSHandshakeTimeout:    prep.tlsTimeout,
 		ResponseHeaderTimeout:  prep.responseHeaderTimeout,
@@ -242,6 +238,10 @@ func baseHTTPTransport(prep preparedConnection, cfg FingerprintConfig, attemptH2
 		DisableCompression:     cfg.DisableCompression,
 		ForceAttemptHTTP2:      attemptH2,
 	}
+	if prep.dialer.useEnvironmentProxy() {
+		tr.Proxy = http.ProxyFromEnvironment
+	}
+	return tr
 }
 
 func wrapOrderedDial(dial func(context.Context, string, string) (net.Conn, error), order httpwire.RequestHeaderOrder) func(context.Context, string, string) (net.Conn, error) {
@@ -261,11 +261,11 @@ func (t *fingerprintTransport) client() *http.Client {
 	return &http.Client{Transport: t, CheckRedirect: t.checkRedirect}
 }
 
-func (t *fingerprintTransport) checkRedirect(*http.Request, []*http.Request) error {
+func (t *fingerprintTransport) checkRedirect(req *http.Request, via []*http.Request) error {
 	if t.rawRedirects {
 		return http.ErrUseLastResponse
 	}
-	return ErrRedirect
+	return t.policy.checkRedirect(req, via)
 }
 
 func (t *fingerprintTransport) RoundTrip(request *http.Request) (*http.Response, error) {

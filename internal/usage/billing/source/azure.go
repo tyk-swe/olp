@@ -123,7 +123,10 @@ func (t azureTransport) Do(req *http.Request) (*http.Response, error) {
 }
 
 func readAzure(ctx context.Context, req Cloud, scope azureScope, credential azureCredential, emit func(Period) error) (*Resume, error) {
-	endpoint := "https://" + scope.StorageAccount + ".blob.core.windows.net"
+	endpoint := "https://" + scope.StorageAccount
+	if !strings.Contains(scope.StorageAccount, ".") {
+		endpoint += ".blob.core.windows.net"
+	}
 	client, err := req.Client(endpoint)
 	if err != nil {
 		return nil, fail(CodeEndpoint, err)
@@ -275,7 +278,8 @@ func (e azureExport) manifest(ctx context.Context, name string) (azureRun, error
 		manifest.BlobCount > azureMaxFiles || manifest.ByteCount < 0 || manifest.ByteCount > azureMaxCompressed || manifest.DataRowCount < 0 || manifest.DataRowCount > azureMaxRows {
 		return azureRun{}, fail(CodeResponse, errors.New("invalid or unsupported Azure export manifest"))
 	}
-	if uri := manifest.DeliveryConfig.ContainerURI; uri != "" && (!strings.EqualFold(path.Base(uri), e.scope.StorageAccount) || !strings.EqualFold(path.Base(path.Dir(uri)), "storageAccounts")) {
+	account, _, _ := strings.Cut(e.scope.StorageAccount, ".")
+	if uri := manifest.DeliveryConfig.ContainerURI; uri != "" && (!strings.EqualFold(path.Base(uri), account) || !strings.EqualFold(path.Base(path.Dir(uri)), "storageAccounts")) {
 		return azureRun{}, fail(CodeResponse, errors.New("export storage account does not match"))
 	}
 	if slices.ContainsFunc(manifest.Blobs, func(blob azureBlob) bool {

@@ -61,7 +61,7 @@ it('rebases a draft edited during a save onto the returned etag', async () => {
   await eventually(() => expect(saveButton()).toBeUndefined());
 });
 
-it('requires an HTTPS trace URL with the trace ID placeholder before saving', async () => {
+it('requires an HTTP or HTTPS trace URL with the trace ID placeholder before saving', async () => {
   const writes = vi.fn<(value: string) => void>();
   const traceSetting = { ...setting, key: 'trace_url_template', value: '' };
   serve(
@@ -80,13 +80,13 @@ it('requires an HTTPS trace URL with the trace ID placeholder before saving', as
   const input = () => target.querySelector<HTMLInputElement>('input[id="setting-trace_url_template"]');
   await eventually(() => expect(input()).toBeTruthy());
   const field = input()!;
-  for (const invalid of ['http://traces.example.test/{trace_id}', 'https://traces.example.test/']) {
+  for (const invalid of ['ftp://traces.example.test/{trace_id}', 'https://traces.example.test/']) {
     setFieldValue(field, invalid);
     field.form?.requestSubmit();
     await eventually(() => expect(field.getAttribute('aria-invalid')).toBe('true'));
     expect(writes).not.toHaveBeenCalled();
   }
-  const valid = 'https://traces.example.test/{trace_id}';
+  const valid = 'http://localhost:3000/explore?left={"trace":"{trace_id}"}';
   setFieldValue(field, valid);
   field.form?.requestSubmit();
   await eventually(() => expect(writes).toHaveBeenCalledWith(valid));

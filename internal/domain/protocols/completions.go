@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"encoding/json"
 	"io"
-	"slices"
 	"strings"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
@@ -13,8 +12,6 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 )
 
-var completionChatFields = strings.Fields("model prompt max_tokens temperature top_p n stop stream stream_options presence_penalty frequency_penalty logit_bias user seed")
-
 func encodeCompletionChat(r *wire.Request, target wire.Format, kind, vendor, model string, defaults Object, applied *[]oif.Provenance) (string, wire.Format, error) {
 	if target != wire.Chat {
 		return "", target, unsupported("completions_mapping")
@@ -22,7 +19,11 @@ func encodeCompletionChat(r *wire.Request, target wire.Format, kind, vendor, mod
 	f := r.Document()
 	var prompt string
 	if json.Unmarshal(f["prompt"], &prompt) != nil {
-		return "", target, unsupported("prompt")
+		var prompts []string
+		if json.Unmarshal(f["prompt"], &prompts) != nil || len(prompts) != 1 {
+			return "", target, unsupported("prompt")
+		}
+		prompt = prompts[0]
 	}
 	isOne := func(value string) bool {
 		n, ok := wire.ParseCount(value)
@@ -36,27 +37,14 @@ func encodeCompletionChat(r *wire.Request, target wire.Format, kind, vendor, mod
 		delete(f, "echo")
 	}
 	for _, key := range []string{"echo", "best_of", "suffix", "logprobs"} {
-		if !present(f[key]) {
-			delete(f, key)
-		}
-	}
-	for key := range f {
-		if !slices.Contains(completionChatFields, key) {
+		if present(f[key]) {
 			return "", target, unsupported(key)
 		}
+		delete(f, key)
 	}
 	for key := range defaults {
-		if !slices.Contains(completionChatFields, key) || key == "model" || key == "prompt" || key == "stream" {
+		if key == "model" || key == "prompt" || key == "stream" {
 			return "", target, unsupported("defaults/" + key)
-		}
-	}
-	if options, err := optionalObject(f["stream_options"]); err != nil {
-		return "", target, unsupported("stream_options")
-	} else {
-		for name := range options {
-			if name != "include_usage" && name != "include_obfuscation" {
-				return "", target, unsupported("stream_options/" + name)
-			}
 		}
 	}
 	delete(f, "prompt")

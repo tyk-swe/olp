@@ -293,7 +293,7 @@ func TestReadinessWithUnavailableDiagnostics(t *testing.T) {
 		{"serving", RuntimeProbe{Generation: &generation, AllTransports: true}, http.StatusOK, "1"},
 		{"missing release", RuntimeProbe{AllTransports: true}, http.StatusServiceUnavailable, "0"},
 		{"stale authority", RuntimeProbe{Generation: &generation, AuthorityStale: true, AllTransports: true}, http.StatusServiceUnavailable, "0"},
-		{"unusable transport", RuntimeProbe{Generation: &generation}, http.StatusServiceUnavailable, "0"},
+		{"unusable transport", RuntimeProbe{Generation: &generation}, http.StatusOK, "1"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cache := NewCache()
@@ -317,6 +317,9 @@ func TestReadinessWithUnavailableDiagnostics(t *testing.T) {
 			}
 			if w.Code != http.StatusOK {
 				return
+			}
+			if !tc.runtime.AllTransports && !strings.Contains(w.Body.String(), `"provider_transports":"degraded"`) {
+				t.Errorf("missing transport degradation: %s", w.Body)
 			}
 			management, err := json.Marshal(healthResponse(cache.readinessSnapshot().Value))
 			if err != nil {

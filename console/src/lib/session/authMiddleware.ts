@@ -12,9 +12,8 @@ export function createAuthMiddleware(lifecycle: AuthenticationLifecycle): Middle
     async onRequest({ request }) {
       return lifecycle.prepareRequest(request);
     },
-    async onResponse({ request, response }) {
-      await lifecycle.handleResponse(request, response);
-      return response;
+    onResponse({ request, response, options }) {
+      return lifecycle.handleResponse(request, response, options.fetch);
     }
   };
 }

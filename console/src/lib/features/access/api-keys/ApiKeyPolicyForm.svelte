@@ -98,7 +98,6 @@
     const result = compileApiKeyPolicy(
       form,
       editing ? { kind: 'update', key: editing } : { kind: 'create' },
-      new Date(),
       holdsIncompleteDateTime(formElement)
     );
     if (!result.ok) {

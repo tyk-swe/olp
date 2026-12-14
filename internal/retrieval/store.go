@@ -56,7 +56,7 @@ func NormalizeInput(in Input) (Input, error) {
 	if _, err := uuid.Parse(in.TargetID); err != nil {
 		return Input{}, problem.Invalid("target_id", "Choose one route target.")
 	}
-	if route == "" || len(route) > 128 || !ids.ValidRetrievalResource(in.Backend, in.Resource) {
+	if !ids.ValidRouteSlug(route) || !ids.ValidRetrievalResource(in.Backend, in.Resource) {
 		return Input{}, problem.Invalid("backend_resource", "Choose a supported backend, route and native resource.")
 	}
 	if err := ValidateFields(in.Backend, in.Fields); err != nil {

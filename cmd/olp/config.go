@@ -8,18 +8,21 @@ import (
 	"io"
 	"log/slog"
 	"math"
+	"net"
 	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/tyk-swe/olp/internal/domain/surface"
+	"github.com/tyk-swe/olp/internal/platform/coordination"
+	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
-	"github.com/tyk-swe/olp/internal/platform/staging"
 )
 
 type Mode string
@@ -97,7 +100,12 @@ type MediaConfig struct {
 	MaxBodyBytes        int64
 }
 
+func (c EgressConfig) policy() egress.Policy {
+	return egress.Policy{Strict: c.Strict, AllowedNetworks: c.AllowCIDRs, PlainHTTPHosts: c.AllowHTTPHosts}
+}
+
 type EgressConfig struct {
+	Strict              bool
 	ConnectorConfigFile string
 	AllowCIDRs          []netip.Prefix
 	AllowHTTPHosts      []string
@@ -119,6 +127,9 @@ type TelemetryConfig struct {
 }
 
 type SecretsConfig struct {
+	AuthHMACKey        string
+	BootstrapToken     string
+	MasterKey          string
 	AuthHMACKeyFile    string
 	BootstrapTokenFile string
 	MasterKeyFile      string
@@ -130,8 +141,6 @@ type TimeoutsConfig struct {
 	Shutdown time.Duration
 }
 
-// Parse gives flags precedence over environment variables. File-backed URLs are
-// mutually exclusive with inline URLs; their contents never appear in errors.
 func Parse(args []string, getenv func(string) string, output io.Writer) (Config, error) {
 	return parseWithFlags(args, getenv, output, nil)
 }
@@ -234,11 +243,20 @@ func parseCIDRs(name, raw string) ([]netip.Prefix, error) {
 	var prefixes []netip.Prefix
 	for item := range strings.SplitSeq(raw, ",") {
 		if item = strings.TrimSpace(item); item != "" {
+			if addr, err := netip.ParseAddr(item); err == nil {
+				ip := addr.Unmap()
+				prefixes = append(prefixes, netip.PrefixFrom(ip, ip.BitLen()))
+				continue
+			}
 			prefix, err := netip.ParsePrefix(item)
 			if err != nil {
 				return nil, fmt.Errorf("%s must list CIDR prefixes", name)
 			}
-			prefixes = append(prefixes, prefix.Masked())
+			if prefix.Addr().Is4In6() && prefix.Bits() >= 96 {
+				prefixes = append(prefixes, netip.PrefixFrom(prefix.Addr().Unmap(), prefix.Bits()-96).Masked())
+			} else {
+				prefixes = append(prefixes, prefix.Masked())
+			}
 		}
 	}
 	return prefixes, nil
@@ -247,9 +265,6 @@ func parseCIDRs(name, raw string) ([]netip.Prefix, error) {
 func secretURL(value, path, name string) (string, error) {
 	if path == "" {
 		return value, nil
-	}
-	if value != "" {
-		return "", fmt.Errorf("set only one of %s and %s_FILE", name, name)
 	}
 	data, err := secrets.ReadFile(path)
 	if err != nil {
@@ -318,22 +333,8 @@ func (c ValkeyConfig) validateCache() error {
 		return errors.New("OLP_CACHE_VALKEY_TLS_CA_FILE requires OLP_CACHE_VALKEY_URL")
 	}
 	if c.CacheURL != "" {
-		cacheURL, err := url.Parse(c.CacheURL)
-		if err != nil || cacheURL.Hostname() == "" || (cacheURL.Scheme != "redis" && cacheURL.Scheme != "rediss") || cacheURL.RawQuery != "" || cacheURL.Fragment != "" {
-			return errors.New("invalid OLP_CACHE_VALKEY_URL")
-		}
-		if c.CacheCAFile != "" && cacheURL.Scheme != "rediss" {
-			return errors.New("cache TLS trust requires rediss")
-		}
-		mainURL, _ := url.Parse(c.URL)
-		port := func(u *url.URL) string {
-			if u.Port() != "" {
-				return u.Port()
-			}
-			return "6379"
-		}
-		if mainURL != nil && strings.EqualFold(cacheURL.Hostname(), mainURL.Hostname()) && port(cacheURL) == port(mainURL) {
-			return errors.New("response cache requires a separate Valkey instance, not a logical database")
+		if _, err := coordination.Configuration(c.CacheURL, c.CacheCAFile, 0); err != nil {
+			return errors.New("invalid OLP_CACHE_VALKEY_URL or cache TLS configuration")
 		}
 	}
 	return nil
@@ -345,7 +346,7 @@ func validateRegion(region string) error {
 			return errors.New("OLP_REGION must be a valid region name")
 		}
 		for i, char := range region {
-			if char >= 'a' && char <= 'z' || char >= '0' && char <= '9' || i > 0 && (char == '.' || char == '_' || char == '-') {
+			if char >= 'a' && char <= 'z' || char >= 'A' && char <= 'Z' || char >= '0' && char <= '9' || i > 0 && (char == '.' || char == '_' || char == '-') {
 				continue
 			}
 			return errors.New("OLP_REGION must be a valid region name")
@@ -381,17 +382,35 @@ func (c ValkeyConfig) Validate(mode Mode) error {
 	return nil
 }
 
-func (c HTTPConfig) Validate(mode Mode) error {
-	private, err := netip.ParseAddrPort(c.ObservabilityListenAddr)
+func listenerAddress(address string) (string, int, error) {
+	host, port, err := net.SplitHostPort(address)
+	if err != nil || strings.ContainsAny(host, " /?#@\t\r\n") {
+		return "", 0, errors.New("invalid listener address")
+	}
+	number, err := strconv.ParseUint(port, 10, 16)
 	if err != nil {
-		return errors.New("OLP_OBSERVABILITY_LISTEN_ADDR must be an IP:port")
+		return "", 0, err
+	}
+	if ip, err := netip.ParseAddr(host); err == nil {
+		if ip.IsUnspecified() {
+			return "", int(number), nil
+		}
+		return ip.Unmap().String(), int(number), nil
+	}
+	return strings.ToLower(host), int(number), nil
+}
+
+func (c HTTPConfig) Validate(mode Mode) error {
+	private, privatePort, err := listenerAddress(c.ObservabilityListenAddr)
+	if err != nil {
+		return errors.New("OLP_OBSERVABILITY_LISTEN_ADDR must be a host:port")
 	}
 	if mode.Public() {
-		public, err := netip.ParseAddrPort(c.ListenAddr)
+		public, publicPort, err := listenerAddress(c.ListenAddr)
 		if err != nil {
-			return errors.New("OLP_LISTEN_ADDR must be an IP:port")
+			return errors.New("OLP_LISTEN_ADDR must be a host:port")
 		}
-		if public.Port() != 0 && public.Port() == private.Port() && (public.Addr() == private.Addr() || public.Addr().IsUnspecified() || private.Addr().IsUnspecified()) {
+		if publicPort != 0 && publicPort == privatePort && (public == private || public == "" || private == "") {
 			return errors.New("public and private listeners must not overlap")
 		}
 	}
@@ -399,7 +418,7 @@ func (c HTTPConfig) Validate(mode Mode) error {
 	if err != nil || u == nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") {
 		return errors.New("OLP_PUBLIC_ORIGIN must be an HTTP(S) origin")
 	}
-	if c.MaxConnections < 1 || c.MaxConnections > 100000 || c.ConnectionMaxAgeSeconds < 1 || c.ConnectionMaxAgeSeconds > 86400 || c.ConnectionDrainTimeoutSeconds < 1 || c.ConnectionDrainTimeoutSeconds > 600 {
+	if c.MaxConnections < 1 || c.MaxConnections > 100000 || c.ConnectionMaxAgeSeconds < 0 || c.ConnectionMaxAgeSeconds > 86400 || c.ConnectionDrainTimeoutSeconds < 1 || c.ConnectionDrainTimeoutSeconds > 600 {
 		return errors.New("invalid HTTP connection capacity, maximum age, or drain timeout")
 	}
 	return nil
@@ -427,9 +446,12 @@ func (c AdmissionConfig) validateQueueTimeout() error {
 
 func (c HTTPConfig) validateCORS() error {
 	for _, origin := range c.GatewayCORSAllowedOrigins {
+		if origin == "*" {
+			continue
+		}
 		u, err := url.Parse(origin)
-		if err != nil || u.Hostname() == "" || (u.Scheme != "https" && u.Scheme != "http") || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Path != "" || strings.Contains(origin, "*") {
-			return errors.New("OLP_GATEWAY_CORS_ALLOWED_ORIGINS must contain exact HTTP(S) origins without paths or wildcards")
+		if err != nil || u.Hostname() == "" || (u.Scheme != "https" && u.Scheme != "http") || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") || strings.Contains(origin, "*") && (!strings.HasPrefix(u.Hostname(), "*.") || len(u.Hostname()) <= 2 || strings.Count(origin, "*") != 1) {
+			return errors.New("OLP_GATEWAY_CORS_ALLOWED_ORIGINS must contain HTTP(S) origins, wildcard subdomains or *")
 		}
 	}
 	return nil
@@ -450,8 +472,8 @@ func (c HTTPConfig) validateJSONBody() error {
 }
 
 func (c MediaConfig) Validate() error {
-	if c.SpoolCapacityBytes < staging.MinCapacityBytes {
-		return errors.New("OLP_MEDIA_SPOOL_CAPACITY_BYTES must be at least 256 MiB")
+	if c.SpoolCapacityBytes < 16<<20 {
+		return errors.New("OLP_MEDIA_SPOOL_CAPACITY_BYTES must be at least 16 MiB")
 	}
 	if c.MaxBodyBytes < 1<<20 || c.MaxBodyBytes > surface.MaxBodyBytes {
 		return errors.New("OLP_HTTP_MAX_MEDIA_BODY_BYTES must be between 1 MiB and 1 GiB")
@@ -490,8 +512,8 @@ func (c TimeoutsConfig) Validate() error {
 		name       string
 		value, max time.Duration
 	}{
-		{"OLP_DEPENDENCY_REQUEST_TIMEOUT", c.Request, time.Minute},
-		{"OLP_STARTUP_TIMEOUT", c.Startup, time.Minute},
+		{"OLP_DEPENDENCY_REQUEST_TIMEOUT", c.Request, 10 * time.Minute},
+		{"OLP_STARTUP_TIMEOUT", c.Startup, 10 * time.Minute},
 		{"OLP_SHUTDOWN_TIMEOUT", c.Shutdown, 10 * time.Minute},
 	} {
 		if err := validateTimeout(setting.name, setting.value, setting.max); err != nil {

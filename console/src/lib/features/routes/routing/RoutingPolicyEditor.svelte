@@ -133,9 +133,9 @@
       saveMutation.check(formProblem('Correct the policy JSON before changing fields.'));
     }
   }
-  async function save(event: SubmitEvent) {
-    event.preventDefault();
-    if (!policy.data || conflict || busy || policy.isFetching || invalidSections) return;
+  export async function save(event?: SubmitEvent) {
+    event?.preventDefault();
+    if (!canManage || !policy.data || conflict || busy || policy.isFetching || invalidSections) return;
     const parsed = parseJsonObject(text);
     if (!parsed) {
       saveMutation.check(formProblem('Enter a valid routing policy.'));
@@ -152,7 +152,7 @@
     busy = true;
     staged = false;
     const previousEtag = policy.data.etag;
-    await saveMutation.submit(
+    const accepted = await saveMutation.submit(
       [actionScope, actionId, previousEtag, body] as const,
       (input, requestId) => replaceRoutingPolicy(...input, requestId),
       async (saved, current) => {
@@ -169,6 +169,7 @@
       { failure: (e) => errorMessage(e, 'Enter a valid routing policy.') }
     );
     if (isCurrent()) busy = false;
+    return accepted && isCurrent() && !dirty;
   }
 </script>
 

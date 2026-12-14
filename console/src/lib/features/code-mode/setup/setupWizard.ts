@@ -34,6 +34,7 @@ export type WizardProgress = {
   account: CodeAccount | null;
   pool: CodePool | null;
   route: CodeRoute | null;
+  pendingInput?: WizardSubmission;
   pendingPublishRequestId?: string | null;
 };
 
@@ -65,9 +66,6 @@ export function validateWizardStep2(
     return formProblem('Only the runner owner can add this account to a new personal pool.');
   if (!input.models.length)
     return formProblem('No supported text models are available for this account in the selected pool.');
-  if (input.translationProvider && !input.translation) {
-    return formProblem(`Enable protocol translation so clients can use this ${input.translationProvider} route.`);
-  }
   const routeCheck = validateRoute({
     projectId: input.projectId,
     slug: input.routeSlug.trim(),
@@ -83,7 +81,7 @@ export function validateWizardStep2(
     modelPools: [],
     recoveryAttempts: 0,
     codexCLIIdentity: false,
-    translation: input.translation,
+    translation: Boolean(input.translationProvider) || input.translation,
     research: false,
     researchAccount: '',
     researchAccounts: [],
@@ -149,7 +147,7 @@ async function ensureWizardPool(
   if (input.poolMode === 'existing') {
     return { poolId: input.selectedPoolId, pool: progress.pool };
   }
-  const kind = progress.pool?.kind ?? input.poolKind;
+  const kind = input.poolKind;
   const body = {
     project_id: input.projectId,
     name: input.poolName,
@@ -186,21 +184,25 @@ export async function runWizardProvision(
   progress: WizardProgress,
   onProgress: (next: WizardProgress) => void
 ): Promise<CodeRoute> {
-  if (progress.route && progress.pendingPublishRequestId) {
+  if (
+    progress.route &&
+    progress.pendingPublishRequestId &&
+    JSON.stringify(progress.pendingInput) === JSON.stringify(input)
+  ) {
     return finishWizardPublish(progress, progress.route, progress.pendingPublishRequestId, onProgress);
   }
-  let state = progress;
+  const state: WizardProgress = { ...progress, pendingPublishRequestId: null, pendingInput: undefined };
   const acct = await ensureWizardAccount(input, requestId, state);
-  state = { ...state, account: acct.account };
-  onProgress(state);
+  const withAccount = { ...state, account: acct.account };
+  onProgress(withAccount);
 
-  const pool = await ensureWizardPool(input, acct.accountId, requestId, state);
-  state = { ...state, pool: pool.pool };
-  onProgress(state);
+  const pool = await ensureWizardPool(input, acct.accountId, requestId, withAccount);
+  const withPool = { ...withAccount, pool: pool.pool };
+  onProgress(withPool);
 
   const routeBody = {
     project_id: input.projectId,
-    slug: state.route?.slug ?? input.routeSlug,
+    slug: input.routeSlug,
     pool_id: pool.poolId,
     models: input.models,
     enabled: true,
@@ -211,7 +213,7 @@ export async function runWizardProvision(
     model_rewriting: false,
     model_pools: {},
     codex_cli_identity: false,
-    translation: input.translation,
+    translation: Boolean(input.translationProvider) || input.translation,
     initial_recovery_attempts: 0,
     tools: null,
     max_body_bytes: null
@@ -221,6 +223,5 @@ export async function runWizardProvision(
       ? { kind: 'update', current: state.route, body: routeBody }
       : { kind: 'create', requestId: `${requestId}-route`, body: routeBody }
   );
-  state = { ...state, route: savedRoute };
-  return finishWizardPublish(state, savedRoute, `${requestId}-publish`, onProgress);
+  return finishWizardPublish({ ...withPool, pendingInput: input }, savedRoute, `${requestId}-publish`, onProgress);
 }

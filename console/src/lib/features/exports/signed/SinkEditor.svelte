@@ -72,7 +72,7 @@
       options={projects.map((item) => ({ value: item.id, label: item.name }))}
     />
     <InputField
-      label="HTTPS destination"
+      label="HTTP or HTTPS destination"
       error={action.fieldErrors.destination}
       type="url"
       required

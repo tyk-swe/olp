@@ -30,7 +30,6 @@
   import QueryTable from '#lib/components/QueryTable.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
-  import { confirmAction } from '#lib/components/confirm.js';
   const access = useRole();
   const client = useQueryClient();
   let before = $state<string | undefined>();
@@ -73,14 +72,6 @@
     if (!accepted) await focusFormError(form);
   }
   async function approve(item: BudgetIncreaseRequest) {
-    if (
-      !(await confirmAction({
-        title: 'Approve this increase?',
-        body: `The project budget cap rises by $${item.amount} until the ${item.window_kind} window ends.`,
-        confirmLabel: 'Approve increase'
-      }))
-    )
-      return;
     await decide.submit(
       { item, decision: 'approve' as const },
       (input, requestId) => approveIncreaseRequest(input.item, requestId),
@@ -91,15 +82,6 @@
     );
   }
   async function decline(item: BudgetIncreaseRequest) {
-    if (
-      !(await confirmAction({
-        title: 'Decline this request?',
-        body: 'The budget cap stays as it is, and the requester can ask again.',
-        confirmLabel: 'Decline request',
-        danger: true
-      }))
-    )
-      return;
     await decide.submit(
       { item, decision: 'decline' as const },
       (input, requestId) => declineIncreaseRequest(input.item, requestId),

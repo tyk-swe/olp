@@ -83,9 +83,8 @@
             <ConfirmAction
               small
               label="Apply template"
-              description={value.auto_publish
-                ? 'Apply to matching certified models and publish generated routes immediately.'
-                : 'Apply to matching certified models and create route drafts.'}
+              requireConfirmation={value.auto_publish}
+              description="Apply to matching certified models and publish generated routes immediately."
               identity={`${value.id}:${value.etag}`}
               run={(requestId) => applyTemplate(value, requestId)}
               refreshOnConflict={refresh}

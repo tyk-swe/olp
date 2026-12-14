@@ -204,14 +204,16 @@ func (s *listenerServer) Serve(socket net.Listener) error {
 		s.mu.Unlock()
 		go func() {
 			defer close(entry.finished)
-			timer := time.AfterFunc(s.age, func() {
-				ctx, cancel := context.WithTimeout(context.Background(), s.drain)
-				defer cancel()
-				if server.Shutdown(ctx) != nil {
-					_ = server.Close()
-				}
-			})
-			defer timer.Stop()
+			if s.age > 0 {
+				timer := time.AfterFunc(s.age, func() {
+					ctx, cancel := context.WithTimeout(context.Background(), s.drain)
+					defer cancel()
+					if server.Shutdown(ctx) != nil {
+						_ = server.Close()
+					}
+				})
+				defer timer.Stop()
+			}
 			_ = server.Serve(one)
 			// Serve returns when the connection closes or Shutdown closes its
 			// listener. Keep admission charged until all streams have drained.

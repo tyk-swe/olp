@@ -30,10 +30,11 @@ func decodeAnthropicDoc(doc oif.Document, route string, target wire.Format) (*wi
 	if typ != "message" || wire.StringValue(wire.Field(root, "role")) != "assistant" {
 		return nil, protocolError("invalid Anthropic message")
 	}
-	reason := wire.StringValue(wire.Field(root, "stop_reason"))
-	if reason == "" {
-		return nil, protocolError("message has no stop reason")
+	stop := wire.Field(root, "stop_reason")
+	if wire.Present(stop) && stop.Kind() != oif.String {
+		return nil, protocolError("invalid stop reason")
 	}
+	reason := wire.StringValue(stop)
 	c := &wire.Completion{
 		UpstreamID:    wire.StringValue(wire.Field(root, "id")),
 		ProviderModel: wire.StringValue(wire.Field(root, "model")),
@@ -150,10 +151,11 @@ func decodeGeminiCandidateValue(candidate oif.Value, i int, partial bool, seen m
 		}
 		seen[idx] = true
 	}
-	reason := wire.StringValue(wire.Field(candidate, "finishReason"))
-	if !partial && reason == "" {
-		return protocolError("candidate has no finish reason")
+	finish := wire.Field(candidate, "finishReason")
+	if wire.Present(finish) && finish.Kind() != oif.String {
+		return protocolError("invalid finish reason")
 	}
+	reason := wire.StringValue(finish)
 	content := wire.Field(candidate, "content")
 	if wire.Present(content) {
 		if content.Kind() != oif.Object {
@@ -166,7 +168,7 @@ func decodeGeminiCandidateValue(candidate oif.Value, i int, partial bool, seen m
 			}
 		}
 	}
-	if reason != "" {
+	if !partial || reason != "" {
 		c.FinishReason = geminiFinish(reason)
 		if c.FinishReason == "stop" && len(c.ToolCalls) > 0 {
 			c.FinishReason = "tool_calls"

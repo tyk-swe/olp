@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -20,6 +21,7 @@ import (
 )
 
 type retainedListQuery struct {
+	upstream  url.Values
 	limit     int
 	cursor    string
 	ascending bool
@@ -111,17 +113,6 @@ func retainedListParameters(e retained.Endpoint) (size, cursor string) {
 func readRetainedListQuery(r *http.Request, e retained.Endpoint) (retainedListQuery, *fault.Error) {
 	sizeParam, cursorParam := retainedListParameters(e)
 	asked := r.URL.Query()
-	for name, values := range asked {
-		if name == "beta" && e.Operation == "skill" && len(values) == 1 && values[0] == "true" {
-			continue
-		}
-		if name == "key" && e.Surface == "gemini" && len(values) == 1 && values[0] != "" {
-			continue
-		}
-		if (name != sizeParam && name != cursorParam && !(name == "order" && e.Surface == "openai")) || len(values) != 1 {
-			return retainedListQuery{}, fault.InvalidRequest("invalid_parameter", "Unsupported or repeated list parameter.", &name)
-		}
-	}
 	order := asked.Get("order")
 	if order != "" && order != "asc" && order != "desc" {
 		return retainedListQuery{}, fault.InvalidRequest("invalid_parameter", "order must be asc or desc.", nil)
@@ -130,7 +121,14 @@ func readRetainedListQuery(r *http.Request, e retained.Endpoint) (retainedListQu
 	if refusal != nil {
 		return retainedListQuery{}, refusal
 	}
-	return retainedListQuery{limit: limit, cursor: asked.Get(cursorParam), ascending: order == "asc", route: strings.TrimSpace(r.Header.Get(kernel.StateRouteHeader))}, nil
+	cursor := asked.Get(cursorParam)
+	asked.Del(sizeParam)
+	asked.Del(cursorParam)
+	asked.Del("order")
+	if e.Surface == "gemini" {
+		asked.Del("key")
+	}
+	return retainedListQuery{upstream: asked, limit: limit, cursor: cursor, ascending: order == "asc", route: strings.TrimSpace(r.Header.Get(kernel.StateRouteHeader))}, nil
 }
 
 func retainedPageSize(raw string) (int, *fault.Error) {
@@ -138,8 +136,8 @@ func retainedPageSize(raw string) (int, *fault.Error) {
 		return 20, nil
 	}
 	parsed, err := strconv.Atoi(raw)
-	if err != nil || parsed < 1 || parsed > 100 {
-		return 0, fault.InvalidRequest("invalid_parameter", "Page size must be between 1 and 100.", nil)
+	if err != nil || parsed < 1 || parsed > 1000 {
+		return 0, fault.InvalidRequest("invalid_parameter", "Page size must be between 1 and 1000.", nil)
 	}
 	return parsed, nil
 }
@@ -301,7 +299,7 @@ func (l retainedListing) read(ctx context.Context, ledger *kernel.RetainedPage, 
 func (l retainedListing) ask(ctx context.Context, entry kernel.RetainedListEntry) (*kernel.PinnedResponse, bool, *fault.Error) {
 	e, p := l.endpoint, entry.Pin
 	object := retained.Endpoint{Family: e.Family, Action: "get", Method: "GET", Pattern: e.Path + "/{id}"}
-	endpoint, urlErr := p.Provider.Connector().ResourceURL(p.Model, retainedUpstreamPath(object, map[string]string{"id": entry.Resource.UpstreamID}), nil)
+	endpoint, urlErr := p.Provider.Connector().ResourceURL(p.Model, retainedUpstreamPath(object, map[string]string{"id": entry.Resource.UpstreamID}), l.query.upstream)
 	if urlErr != nil {
 		return nil, false, pinned.PinUnavailable()
 	}
@@ -329,7 +327,7 @@ func (l retainedListing) accept(ctx context.Context, resource *resources.Resourc
 		return retainedAccepted{}, invalid
 	}
 	object := retained.Endpoint{Family: e.Family, Action: "get"}
-	source, parseErr := oif.ParseJSON(body, oif.Limits{MaxBytes: pinned.RetainedBodyLimit})
+	source, parseErr := oif.ParseJSON(body, oif.Limits{AllowDuplicateKeys: true, MaxBytes: pinned.RetainedBodyLimit})
 	if parseErr != nil {
 		return retainedAccepted{}, invalid
 	}
@@ -402,7 +400,7 @@ func (p retainedPage) document(e retained.Endpoint) map[string]any {
 }
 
 func retainedItemIdentity(item json.RawMessage, field string) string {
-	parsed, _ := oif.ParseJSON(item, oif.Limits{MaxBytes: pinned.RetainedBodyLimit})
+	parsed, _ := oif.ParseJSON(item, oif.Limits{AllowDuplicateKeys: true, MaxBytes: pinned.RetainedBodyLimit})
 	identity, _ := parsed.Root().Lookup(field)
 	text, _ := identity.Text()
 	return text

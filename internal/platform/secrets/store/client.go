@@ -4,10 +4,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -34,20 +38,22 @@ type credentialResult struct {
 // trusted origin, mounted JWT, role and auth mount; no access token belongs in
 // a reference.
 type Resolver struct {
-	client *http.Client
-	policy egress.Policy
-	mu     sync.Mutex
-	google chan credentialResult
-	azure  azcore.TokenCredential
-	aws    map[string]aws.Config
-	getenv func(string) string
+	client      *http.Client
+	vaultClient *http.Client
+	policy      egress.Policy
+	mu          sync.Mutex
+	google      chan credentialResult
+	azure       azcore.TokenCredential
+	aws         map[string]aws.Config
+	getenv      func(string) string
 }
 
 func New(p egress.Policy, getenv func(string) string) *Resolver {
-	client := p.Client(timeout)
-	client.Transport = boundedTransport{client.Transport}
-	client.Timeout = timeout
-	return &Resolver{client: client, policy: p, getenv: getenv, aws: map[string]aws.Config{}}
+	client := &http.Client{Transport: boundedTransport{http.DefaultTransport}, Timeout: timeout}
+	vault := p.Client(timeout)
+	vault.Timeout = timeout
+	vault.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	return &Resolver{client: client, vaultClient: vault, policy: p, getenv: getenv, aws: map[string]aws.Config{}}
 }
 
 // Limit SDK responses as well as the REST adapters. Cloud SDK unmarshalling
@@ -70,7 +76,7 @@ func (r *Resolver) awsConfig(ctx context.Context, region string) (aws.Config, er
 	}
 	value, err := config.LoadDefaultConfig(ctx, config.WithRegion(region), config.WithHTTPClient(r.client), config.WithRetryMaxAttempts(1))
 	if err != nil {
-		return aws.Config{}, ErrUnavailable
+		return aws.Config{}, fmt.Errorf("%w: AWS configuration failed", ErrUnavailable)
 	}
 	if len(r.aws) >= 16 {
 		clear(r.aws)
@@ -96,19 +102,19 @@ func (r *Resolver) googleToken(ctx context.Context) (string, error) {
 	case value := <-result:
 		result <- value
 		if value.err != nil || value.credential == nil {
-			return "", ErrUnavailable
+			return "", fmt.Errorf("%w: Google credential discovery failed", ErrUnavailable)
 		}
 		token, err := value.credential.Token(ctx)
 		if err != nil || token.Value == "" {
-			return "", ErrUnavailable
+			return "", fmt.Errorf("%w: Google token request failed", ErrUnavailable)
 		}
 		return token.Value, nil
 	case <-ctx.Done():
-		return "", ErrUnavailable
+		return "", fmt.Errorf("%w: Google credential discovery: %w", ErrUnavailable, ctx.Err())
 	}
 }
 
-func (r *Resolver) azureToken(ctx context.Context) (string, error) {
+func (r *Resolver) azureToken(ctx context.Context, host string) (string, error) {
 	r.mu.Lock()
 	credential := r.azure
 	if credential == nil {
@@ -125,21 +131,28 @@ func (r *Resolver) azureToken(ctx context.Context) (string, error) {
 		}
 		if err != nil {
 			r.mu.Unlock()
-			return "", ErrUnavailable
+			return "", fmt.Errorf("%w: Azure credential initialization failed", ErrUnavailable)
 		}
 		r.azure = credential
 	}
 	r.mu.Unlock()
-	token, err := credential.GetToken(ctx, policy.TokenRequestOptions{Scopes: []string{"https://vault.azure.net/.default"}})
+	scope := "https://vault.azure.net/.default"
+	switch {
+	case strings.HasSuffix(host, ".vault.usgovcloudapi.net"):
+		scope = "https://vault.usgovcloudapi.net/.default"
+	case strings.HasSuffix(host, ".vault.azure.cn"):
+		scope = "https://vault.azure.cn/.default"
+	}
+	token, err := credential.GetToken(ctx, policy.TokenRequestOptions{Scopes: []string{scope}})
 	if err != nil || token.Token == "" {
-		return "", ErrUnavailable
+		return "", fmt.Errorf("%w: Azure vault token request failed", ErrUnavailable)
 	}
 	return token.Token, nil
 }
 
 func azureResource(raw, kind string, versioned bool) (*url.URL, error) {
 	u, err := url.Parse(raw)
-	if err != nil || u.Scheme != "https" || u.User != nil || u.Port() != "" || u.RawQuery != "" || u.Fragment != "" || !strings.HasSuffix(u.Hostname(), ".vault.azure.net") || u.RawPath != "" {
+	if err != nil || u.Scheme != "https" || u.User != nil || u.Hostname() == "" || u.RawQuery != "" || u.Fragment != "" || u.RawPath != "" {
 		return nil, ErrUnavailable
 	}
 	parts := strings.Split(strings.TrimPrefix(u.Path, "/"), "/")
@@ -161,24 +174,27 @@ func azureResource(raw, kind string, versioned bool) (*url.URL, error) {
 	return u, nil
 }
 
+var vaultPart = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
+
 func vaultResource(raw string) (*url.URL, error) {
 	u, err := url.Parse(raw)
 	if err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.RawPath != "" || !strings.HasPrefix(u.Path, "/v1/") {
 		return nil, ErrUnavailable
 	}
 	for _, part := range strings.Split(strings.TrimPrefix(u.Path, "/v1/"), "/") {
-		if !component.MatchString(part) {
+		if part == "." || part == ".." || !vaultPart.MatchString(part) {
 			return nil, ErrUnavailable
 		}
 	}
 	return u, nil
 }
 
-func (r *Resolver) json(ctx context.Context, method, endpoint string, headers map[string]string, body any, out any) error {
+func requestJSON[T any](ctx context.Context, client *http.Client, method, endpoint string, headers map[string]string, body map[string]string, out *T) error {
 	var encoded []byte
 	var err error
 	if body != nil {
 		encoded, err = json.Marshal(body)
+		defer clear(encoded)
 		if err != nil {
 			return ErrUnavailable
 		}
@@ -191,17 +207,28 @@ func (r *Resolver) json(ctx context.Context, method, endpoint string, headers ma
 	for name, value := range headers {
 		request.Header.Set(name, value)
 	}
-	response, err := r.client.Do(request)
+	response, err := client.Do(request)
 	if err != nil {
-		return ErrUnavailable
+		var network *net.OpError
+		if errors.As(err, &network) {
+			return fmt.Errorf("%w: %s %s: %w", ErrUnavailable, method, request.URL.Host, network)
+		}
+		if ctx.Err() != nil {
+			return fmt.Errorf("%w: %w", ErrUnavailable, ctx.Err())
+		}
+		return fmt.Errorf("%w: %s request to %s failed", ErrUnavailable, method, request.URL.Host)
 	}
 	defer func() { _ = response.Body.Close() }()
 	if response.StatusCode != http.StatusOK {
-		return ErrUnavailable
+		return fmt.Errorf("%w: %s %s returned HTTP %d", ErrUnavailable, method, request.URL.Host, response.StatusCode)
 	}
 	data, err := io.ReadAll(io.LimitReader(response.Body, 256<<10+1))
-	if err != nil || len(data) > 256<<10 || json.Unmarshal(data, out) != nil {
-		return ErrUnavailable
+	defer clear(data)
+	if err != nil || len(data) > 256<<10 {
+		return fmt.Errorf("%w: cannot read bounded response from %s", ErrUnavailable, request.URL.Host)
+	}
+	if json.Unmarshal(data, out) != nil {
+		return fmt.Errorf("%w: invalid JSON response from %s", ErrUnavailable, request.URL.Host)
 	}
 	return nil
 }

@@ -80,7 +80,7 @@ func responseMCPListings(toolsets []string, tools []Tool) []workflowResponseMCPI
 }
 
 func projectResponseMCPItems(body []byte, items []workflowResponseMCPItem, maxBytes int64) ([]byte, error) {
-	source, err := oif.ParseJSON(body, oif.Limits{MaxBytes: int(maxBytes)})
+	source, err := oif.ParseJSON(body, oif.Limits{AllowDuplicateKeys: true, MaxBytes: int(maxBytes)})
 	if err != nil {
 		return nil, err
 	}
@@ -181,7 +181,7 @@ func projectResponseMCPFrames(raw []byte, items []workflowResponseMCPItem, maxEv
 		if frame.Control {
 			return write(frame)
 		}
-		source, err := oif.ParseJSON([]byte(frame.Data), oif.Limits{MaxBytes: maxEvent})
+		source, err := oif.ParseJSON([]byte(frame.Data), oif.Limits{AllowDuplicateKeys: true, MaxBytes: maxEvent})
 		if err != nil {
 			return err
 		}

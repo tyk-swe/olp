@@ -8,14 +8,14 @@ import (
 const (
 	Header            = "X-OLP-Attribution"
 	HeaderBytes       = 4096
-	MaxKeys           = 4
-	MaxBytes          = 1024
+	MaxKeys           = 32
+	MaxBytes          = 4096
 	DelegationPairKey = "delegation_pair"
 )
 
 var (
-	keyPattern    = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_.-]{0,31}$`)
-	valuePattern  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$`)
+	keyPattern    = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.:/-]{0,63}$`)
+	valuePattern  = regexp.MustCompile(`^[^\x00-\x1f\x7f]{1,256}$`)
 	endUserDigest = regexp.MustCompile(`^[0-9a-f]{64}$`)
 )
 

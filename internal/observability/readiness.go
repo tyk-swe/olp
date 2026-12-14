@@ -120,10 +120,11 @@ const (
 )
 
 type health struct {
-	Status     status `json:"status"`
-	Generation *int64 `json:"generation"`
-	Database   status `json:"database"`
-	Limits     status `json:"limits"`
+	Status             status `json:"status"`
+	Generation         *int64 `json:"generation"`
+	ProviderTransports status `json:"provider_transports,omitempty"`
+	Database           status `json:"database"`
+	Limits             status `json:"limits"`
 	asynchronousPlaneHealth
 	requestMetadataHealth
 	mediaHealthSnapshot
@@ -204,11 +205,18 @@ func (s *Sources) health(runtime RuntimeProbe, db status, configured, healthy bo
 	degradedLimits := s.ServesGateway && s.Runtime.HasHardLimits() && !healthy
 	degradedMedia := mediaDegraded(evidence.media, gaps)
 	state := statusOK
-	if degradedLimits || degradedMedia || !metadata.RequestMetadataComplete || plane.AsynchronousPlane != statusHealthy || !evidence.complete() {
+	transports := statusNotConfigured
+	if s.ServesGateway {
+		transports = statusOK
+		if !runtime.AllTransports {
+			transports = statusDegraded
+		}
+	}
+	if transports == statusDegraded || degradedLimits || degradedMedia || !metadata.RequestMetadataComplete || plane.AsynchronousPlane != statusHealthy || !evidence.complete() {
 		state = statusDegraded
 	}
 	return &health{
-		Status: state, Generation: runtime.Generation, Database: db, Limits: limitsStatus(configured, healthy),
+		ProviderTransports: transports, Status: state, Generation: runtime.Generation, Database: db, Limits: limitsStatus(configured, healthy),
 		asynchronousPlaneHealth: plane, requestMetadataHealth: metadata,
 		mediaHealthSnapshot: mediaHealth(evidence.media, gaps, degradedMedia, s.Spool),
 	}
@@ -222,8 +230,6 @@ func gatewayReady(servesGateway bool, runtime RuntimeProbe) error {
 		return errors.New("runtime_generation_unavailable")
 	case runtime.AuthorityStale:
 		return errors.New("api_key_authority_stale")
-	case !runtime.AllTransports:
-		return errors.New("provider_transport_unavailable")
 	default:
 		return nil
 	}

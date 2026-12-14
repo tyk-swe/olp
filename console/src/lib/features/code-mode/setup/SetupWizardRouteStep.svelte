@@ -22,8 +22,7 @@
     usesRunner,
     translationProvider,
     canCreatePool,
-    poolKindLocked = false,
-    slugLocked = false,
+    paired = false,
     publishPending = false,
     existingPools,
     canReusePool,
@@ -43,8 +42,7 @@
     usesRunner: boolean;
     translationProvider: WizardSubmission['translationProvider'];
     canCreatePool: boolean;
-    poolKindLocked?: boolean;
-    slugLocked?: boolean;
+    paired?: boolean;
     publishPending?: boolean;
     existingPools: readonly CodePool[];
     canReusePool: boolean;
@@ -65,23 +63,16 @@
       type="text"
       bind:value={routeSlug}
       maxlength={100}
-      disabled={slugLocked}
     />
 
     {#if canCreatePool && canReusePool}
       <div class="mode-switch">
-        <Button
-          small
-          variant={poolMode === 'new' ? 'primary' : 'secondary'}
-          disabled={publishPending}
-          onclick={() => (poolMode = 'new')}
-        >
+        <Button small variant={poolMode === 'new' ? 'primary' : 'secondary'} onclick={() => (poolMode = 'new')}>
           Create new pool
         </Button>
         <Button
           small
           variant={poolMode === 'existing' ? 'primary' : 'secondary'}
-          disabled={publishPending}
           onclick={() => {
             poolMode = 'existing';
             if (!selectedPoolId && existingPools[0]) selectedPoolId = existingPools[0].id;
@@ -97,7 +88,6 @@
         label="Account pool"
         full
         bind:value={selectedPoolId}
-        disabled={publishPending}
         options={existingPools.map((pool) => ({
           value: pool.id,
           label: `${pool.name} · ${poolKindLabels[pool.kind]}`
@@ -105,11 +95,11 @@
       />
     {:else}
       <div class="pool-row">
-        <InputField label="Pool name" type="text" bind:value={poolName} maxlength={100} disabled={publishPending} />
+        <InputField label="Pool name" type="text" bind:value={poolName} maxlength={100} />
         <SelectField
           label="Pool access"
           bind:value={poolKind}
-          disabled={poolKindLocked || publishPending}
+          disabled={paired}
           onchange={() => (keyIds = [])}
           options={[
             { value: 'personal', label: 'Personal (your keys)' },
@@ -128,7 +118,7 @@
         {#if projectKeys.length}
           {#each projectKeys as key (key.id)}
             <label class="check-field">
-              <input type="checkbox" bind:group={keyIds} value={key.id} disabled={publishPending} />
+              <input type="checkbox" bind:group={keyIds} value={key.id} />
               <span>{key.name}</span>
               <small class="muted">{key.created_by_email}</small>
             </label>
@@ -150,7 +140,11 @@
     {/if}
 
     <div class="form-field">
-      <CheckField label="Translate between client protocols" bind:checked={translation} disabled={publishPending} />
+      <CheckField
+        label="Translate between client protocols"
+        bind:checked={translation}
+        disabled={Boolean(translationProvider)}
+      />
       <small>
         {translationProvider
           ? `Required for clients to use this ${translationProvider} route. Requests and replies are translated over HTTP.`
@@ -164,7 +158,7 @@
     <Button variant="primary" {busy} onclick={onSubmit}>
       {busy ? 'Publishing…' : publishPending ? 'Retry publish' : 'Create & publish route'}
     </Button>
-    <Button disabled={busy || publishPending} onclick={onBack}>Back</Button>
+    <Button disabled={busy} onclick={onBack}>Back</Button>
   </div>
 </div>
 

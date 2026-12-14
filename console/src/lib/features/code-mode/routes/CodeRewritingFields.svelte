@@ -130,7 +130,9 @@
     {#if poolError}<p class="field-error">{poolError}</p>{/if}
     {#if aliases.length || modelPools.length}
       <div class="clear-row">
-        <small class="muted"> Existing aliases or fallback pools must be cleared while rewriting is disabled. </small>
+        <small class="muted">
+          Saving these mappings enables model rewriting. Clear them to keep rewriting disabled.
+        </small>
         <Button
           small
           onclick={() => {

@@ -70,4 +70,4 @@ func unchangedSince(ctx context.Context, read *record, during string) func(pgx.T
 
 func providerPlan(id string) access.WritePlan { return access.ProjectRow("providers", id) }
 func revokePlan(id string) access.WritePlan   { return providerPlan(id).Authority() }
-func disablePlan(id string) access.WritePlan  { return providerPlan(id).Publish() }
+func publishPlan(id string) access.WritePlan  { return providerPlan(id).Publish() }

@@ -64,8 +64,8 @@ func execute[T any](s *Server, r *http.Request, plan WritePlan, kind command, st
 		_ = tx.Rollback(context.WithoutCancel(ctx))
 		duration.WithLabelValues(string(kind), outcome).Observe(time.Since(start).Seconds())
 	}()
-	if _, err := tx.Exec(ctx, `SELECT set_config('lock_timeout','2s',true)
-		WHERE current_setting('lock_timeout')::interval NOT BETWEEN interval '1 ms' AND interval '2 seconds'`); err != nil {
+	if _, err := tx.Exec(ctx, `SELECT set_config('lock_timeout','5s',true)
+		WHERE current_setting('lock_timeout')::interval NOT BETWEEN interval '1 ms' AND interval '5 seconds'`); err != nil {
 		return zero, err
 	}
 	if err := scoped.acquire(ctx, tx, owners); err != nil {

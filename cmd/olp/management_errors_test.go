@@ -74,7 +74,7 @@ func TestManagementCLIStructuredErrors(t *testing.T) {
 		{name: "invalid CSV shape", args: []string{"usage", "summary", "--query", "start=2026-01-01T00:00:00Z", "--query", "end=2026-01-02T00:00:00Z", "--format", "csv"},
 			status: 200, body: `{"items":"private-response-marker"}`, want: `{"kind":"invalid_response"}`},
 		{name: "output file error", args: []string{"keys", "list", "--output", filepath.Join(missing, "output")}, status: 200, body: `{}`, want: `{"kind":"local"}`},
-		{name: "SDK argument validation", args: []string{"api", "activate_provider", "provider-id", "--if-match", "stale"}, want: `{"kind":"invalid_input"}`},
+		{name: "SDK argument validation", args: []string{"api", "activate_provider", "provider-id", "--if-match", "invalid\nheader"}, want: `{"kind":"invalid_input"}`},
 		{name: "invalid option", args: []string{"keys", "list", "--private-option", "private-value"}, want: `{"kind":"invalid_input"}`},
 		{name: "invalid local JSON", args: []string{"keys", "create", "--body-file", malformed}, want: `{"kind":"invalid_input"}`},
 		{name: "missing body file", args: []string{"keys", "create", "--body-file", missing}, want: `{"kind":"local"}`},

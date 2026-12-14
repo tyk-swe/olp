@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"slices"
 
-	"github.com/tyk-swe/olp/internal/domain/ids"
+	"github.com/google/uuid"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 )
 
@@ -41,13 +41,15 @@ func (p Principal) Project(projectID *string, need Need) error {
 }
 
 func (p Principal) ProjectFilter(r *http.Request) (string, error) {
-	project := r.URL.Query().Get("project_id")
-	if project == "" {
+	raw := r.URL.Query().Get("project_id")
+	if raw == "" {
 		return "", nil
 	}
-	if !ids.Valid(project) {
-		return "", problem.Invalid("project_id", "Use a canonical project UUID.")
+	id, err := uuid.Parse(raw)
+	if err != nil || id == uuid.Nil {
+		return "", problem.Invalid("project_id", "Use a valid project UUID.")
 	}
+	project := id.String()
 	if err := p.Project(&project, View); err != nil {
 		return "", err
 	}

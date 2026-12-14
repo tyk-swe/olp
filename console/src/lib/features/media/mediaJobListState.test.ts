@@ -53,8 +53,6 @@ describe('media job filters', () => {
   });
 
   it.each([
-    [{ providerId: 'bad' }, 'Provider ID must be a UUID: bad'],
-    [{ apiKeyId: 'bad' }, 'API key ID must be a UUID: bad'],
     [{ jobState: 'unknown' }, 'Unknown media-job state: unknown'],
     [{ lifecycle: 'unknown' }, 'Unknown media-job lifecycle: unknown'],
     [

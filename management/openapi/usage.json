@@ -1632,7 +1632,6 @@
         "type": "object"
       },
       "SelectorSavings": {
-        "additionalProperties": false,
         "type": "object",
         "description": "One selector's attempts, compared with their own usage priced on the most expensive target the selector avoided. Only attempts with both prices are compared.",
         "properties": {
@@ -1674,7 +1673,6 @@
         ]
       },
       "SelectorSavingsResponse": {
-        "additionalProperties": false,
         "type": "object",
         "properties": {
           "start": {
@@ -1706,7 +1704,6 @@
         ]
       },
       "ExperimentSide": {
-        "additionalProperties": false,
         "type": "object",
         "properties": {
           "successes": {
@@ -1782,7 +1779,6 @@
         ]
       },
       "ShadowExperiment": {
-        "additionalProperties": false,
         "type": "object",
         "description": "A route's primary path compared with one shadow target over the requests the shadow mirrored, from metadata only.",
         "properties": {
@@ -1817,7 +1813,6 @@
         ]
       },
       "ShadowExperimentResponse": {
-        "additionalProperties": false,
         "type": "object",
         "properties": {
           "start": {
@@ -1849,7 +1844,6 @@
         ]
       },
       "PricingQuoteRequest": {
-        "additionalProperties": false,
         "type": "object",
         "required": [
           "provider_id",
@@ -1870,7 +1864,6 @@
           },
           "usage": {
             "type": "object",
-            "additionalProperties": false,
             "description": "Attempt usage dimensions, the same members accounting records.",
             "properties": {
               "input_tokens": {
@@ -1974,7 +1967,6 @@
         }
       },
       "PricingQuoteResponse": {
-        "additionalProperties": false,
         "type": "object",
         "required": [
           "currency",
@@ -2049,7 +2041,6 @@
               "object",
               "null"
             ],
-            "additionalProperties": false,
             "properties": {
               "amount": {
                 "type": "string"

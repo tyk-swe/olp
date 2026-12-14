@@ -13,7 +13,6 @@
   import type { ProviderEditor } from '#lib/features/providers/providerEditor.svelte.js';
   import { formatDate } from '#lib/format.js';
   import { requiresCredential, requiresGrant } from '#lib/features/providers/configuration/providerKindSpec.js';
-  import { DISABLED_EDIT_NOTE, providerDisabled } from '#lib/features/providers/providerReadiness.js';
   import { providerQueries } from '#lib/domain/providers/queries.js';
   let {
     current,
@@ -24,7 +23,6 @@
   const busy = $derived(editorView.busy);
   const canManage = $derived(editor.canManage);
   const refreshPending = $derived(editorView.refreshPending);
-  const editingLocked = $derived(providerDisabled(current));
   const credentials = createQuery(() => providerQueries.credentials(current.id));
   let credentialValue = $state('');
   let useExternal = $state(false);
@@ -32,7 +30,7 @@
   const rotateAction = useAction();
   async function rotate(event: SubmitEvent) {
     event.preventDefault();
-    if (!(useExternal ? externalValue : credentialValue) || !canManage || editingLocked || refreshPending) return;
+    if (!(useExternal ? externalValue : credentialValue) || !canManage) return;
     const submitted = credentialValue;
     const external = externalValue;
     const parsed = useExternal ? parseExternalReference(external) : null;
@@ -56,7 +54,6 @@
     );
   }
   async function revoke(credential: ProviderCredential) {
-    if (refreshPending) return;
     if (
       !(await confirmAction({
         title: `Revoke credential version ${credential.version}?`,
@@ -73,7 +70,7 @@
 <section class="card editor stack" aria-labelledby="credential-heading">
   {#if refreshPending}
     <Callout tone="warning">
-      The credential change succeeded. Refresh the view before another change.
+      The credential change succeeded. The view may be out of date.
       {#snippet actions()}<Button small disabled={Boolean(busy)} onclick={editor.retryRefresh}>
           Retry refresh
         </Button>{/snippet}
@@ -83,7 +80,7 @@
     <h2 id="credential-heading">Credential versions</h2>
     <p class="section-help">
       Secrets are never returned. A rotation selects a draft version and keeps certified capabilities, and the live
-      credential stays in use until you test and activate.
+      credential stays in use until you activate.
     </p>
   </div>
   {#if providerSpec && requiresGrant(providerSpec, current.configuration.auth_mode)}
@@ -100,13 +97,10 @@
       <CheckField
         label="Use an external credential version"
         bind:checked={useExternal}
-        disabled={!canManage || editingLocked || refreshPending || Boolean(busy)}
+        disabled={!canManage || Boolean(busy)}
       />
       {#if useExternal}
-        <ExternalReferenceEditor
-          bind:value={externalValue}
-          disabled={!canManage || editingLocked || refreshPending || Boolean(busy)}
-        />
+        <ExternalReferenceEditor bind:value={externalValue} disabled={!canManage || Boolean(busy)} />
       {:else}
         <div class="form-field">
           <label class="sr-only" for="rotation-secret">New credential</label>
@@ -116,24 +110,18 @@
             autocomplete="new-password"
             bind:value={credentialValue}
             placeholder="New credential"
-            disabled={!canManage || editingLocked || refreshPending || Boolean(busy)}
+            disabled={!canManage || Boolean(busy)}
           />
         </div>
       {/if}
       <Button
         type="submit"
         busy={busy === 'rotate-credential'}
-        disabled={!canManage ||
-          !(useExternal ? externalValue : credentialValue) ||
-          Boolean(busy) ||
-          !providerSpec ||
-          editingLocked ||
-          refreshPending}
+        disabled={!canManage || !(useExternal ? externalValue : credentialValue) || Boolean(busy) || !providerSpec}
       >
         {busy === 'rotate-credential' ? 'Staging…' : 'Stage rotation'}
       </Button>
     </form>
-    {#if editingLocked}<p class="section-help">{DISABLED_EDIT_NOTE}</p>{/if}
   {/if}
   <QueryView query={credentials} loading="Loading versions…" compact>
     <ul>
@@ -176,7 +164,7 @@
             </a>{/if}{#if canManage && !credential.active && !credential.draft_selected && !credential.revoked_at}<Button
               small
               onclick={() => revoke(credential)}
-              disabled={Boolean(busy) || refreshPending}
+              disabled={Boolean(busy)}
             >
               Revoke
             </Button>{/if}

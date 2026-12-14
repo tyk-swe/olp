@@ -449,7 +449,6 @@
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "additionalProperties": false,
                   "properties": {
                     "next_cursor": {
                       "type": [
@@ -850,7 +849,6 @@
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "additionalProperties": false,
                   "properties": {
                     "items": {
                       "type": "array",
@@ -1172,7 +1170,6 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "additionalProperties": false,
                 "properties": {
                   "policy_revision_id": {
                     "type": "string",
@@ -1432,7 +1429,6 @@
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "additionalProperties": false,
                   "properties": {
                     "id": {
                       "type": "string",
@@ -1533,8 +1529,7 @@
                   "required": [
                     "items",
                     "next_cursor"
-                  ],
-                  "additionalProperties": false
+                  ]
                 }
               }
             }
@@ -1663,7 +1658,6 @@
     "schemas": {
       "CreateGuardrailRequest": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "name": {
             "type": "string",
@@ -1703,7 +1697,6 @@
       },
       "UpdateGuardrailRequest": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "name": {
             "type": "string",
@@ -1734,7 +1727,6 @@
       },
       "GuardrailResponse": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "id": {
             "type": "string",
@@ -1809,7 +1801,6 @@
       },
       "GuardrailRevisionResponse": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "id": {
             "type": "string",
@@ -1855,7 +1846,6 @@
       },
       "GuardrailListResponse": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "items": {
             "type": "array",
@@ -1876,7 +1866,6 @@
       },
       "GuardrailPolicyEntry": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "guardrail_id": {
             "type": "string",
@@ -1920,7 +1909,6 @@
       },
       "GuardrailPolicyInput": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "name": {
             "type": "string"
@@ -1944,7 +1932,6 @@
       },
       "GuardrailPolicy": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "id": {
             "type": "string",
@@ -2005,7 +1992,6 @@
       },
       "GuardrailAttachment": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "id": {
             "type": "string",
@@ -2059,7 +2045,6 @@
       },
       "GuardrailSegment": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "id": {
             "type": "string",
@@ -2090,7 +2075,6 @@
       },
       "GuardrailPreviewResponse": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "release_id": {
             "type": "string",
@@ -2130,7 +2114,6 @@
       },
       "GuardrailPreviewEntry": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "policy_id": {
             "type": "string"
@@ -2196,7 +2179,6 @@
       },
       "GuardrailApplyInput": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "policy_revision_id": {
             "type": "string",
@@ -2227,7 +2209,6 @@
       },
       "GuardrailApplyResult": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "segments": {
             "type": "array",
@@ -2255,7 +2236,6 @@
       },
       "GuardrailFixture": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "id": {
             "type": "string",
@@ -2294,7 +2274,6 @@
       },
       "GuardrailFixtureRunInput": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "baseline_policy_revision_id": {
             "type": "string",
@@ -2328,7 +2307,6 @@
       },
       "GuardrailFixtureOutcome": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "outcome": {
             "type": "string",
@@ -2349,7 +2327,6 @@
       },
       "GuardrailFixtureResult": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "id": {
             "type": "string"
@@ -2390,7 +2367,6 @@
       },
       "GuardrailFixtureReport": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "baseline_policy_revision_id": {
             "type": "string",
@@ -2419,7 +2395,6 @@
       },
       "GuardrailActivation": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "revision_id": {
             "type": "string",
@@ -2432,7 +2407,6 @@
       },
       "GuardrailCredentialInput": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "project_id": {
             "type": "string",
@@ -2454,7 +2428,6 @@
       },
       "GuardrailCredential": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "id": {
             "type": "string",

@@ -37,7 +37,7 @@ func validateProfile(vendor string, family wire.Format, f Object) error {
 }
 
 func textInput(v json.RawMessage) bool {
-	document, err := oif.ParseJSON(v, oif.Limits{})
+	document, err := oif.ParseJSON(v, oif.Limits{AllowDuplicateKeys: true})
 	return err == nil && textInputValue(document.Root())
 }
 

@@ -147,7 +147,7 @@ func ConfigurableHeader(name string) bool {
 		return false
 	}
 	switch h {
-	case "host", "content-length", "transfer-encoding", "connection", "cookie", "proxy-authorization", "proxy-connection", "upgrade", "te", "trailer", "content-type", "content-encoding", "accept", "traceparent", "tracestate", "x-request-id":
+	case "host", "keep-alive", "proxy-authenticate", "content-length", "transfer-encoding", "connection", "cookie", "proxy-authorization", "proxy-connection", "upgrade", "te", "trailer", "content-type", "content-encoding", "accept", "traceparent", "tracestate", "x-request-id":
 		return false
 	}
 	return true

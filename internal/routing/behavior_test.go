@@ -27,7 +27,7 @@ func TestAffinityLabelsAgreeWithRequestAttribution(t *testing.T) {
 		valid bool
 	}{
 		{"team", true}, {"Team_2.name", true}, {strings.Repeat("a", 32), true},
-		{"", false}, {"2team", false}, {"team/name", false}, {strings.Repeat("a", 33), false},
+		{"", false}, {"2team", true}, {"team/name", true}, {strings.Repeat("a", 65), false},
 	} {
 		t.Run(tc.key, func(t *testing.T) {
 			behavior := Behavior{Affinity: &Affinity{Source: AffinityLabel, Label: tc.key}}
@@ -115,7 +115,7 @@ func TestSelectorIdentifiersAgreeWithAccounting(t *testing.T) {
 		id    string
 		valid bool
 	}{
-		{"selector", true}, {"selector-1", true}, {"UPPER", false}, {"with_underscore", false},
+		{"selector", true}, {"selector-1", true}, {"UPPER", true}, {"with_underscore", true},
 		{"", false}, {strings.Repeat("a", 63), true}, {strings.Repeat("a", 64), false},
 	} {
 		t.Run(tc.id, func(t *testing.T) {

@@ -236,7 +236,7 @@ func TestCodexSetupMissingAndUnterminatedConfigs(t *testing.T) {
 	}
 }
 
-func TestCodexSetupRefusesSymlink(t *testing.T) {
+func TestCodexSetupPreservesSymlink(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("creating symlinks requires privileges on Windows")
@@ -245,11 +245,20 @@ func TestCodexSetupRefusesSymlink(t *testing.T) {
 	target := filepath.Join(filepath.Dir(path), "real.toml")
 	const existing = "model = \"previous\"\n"
 	writeConfig(t, target, existing)
-	if err := os.Symlink(target, path); err != nil {
+	if err := os.Symlink(filepath.Base(target), path); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := run("apply"); err == nil || readConfig(t, target) != existing {
-		t.Fatalf("apply followed the symlink or changed the target: %v", err)
+	if _, err := run("apply"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(readConfig(t, target), testModel) {
+		t.Fatal("apply did not update the symlink target")
+	}
+	if _, err := run("detach"); err != nil {
+		t.Fatal(err)
+	}
+	if link, err := os.Readlink(path); err != nil || link != filepath.Base(target) || readConfig(t, target) != existing {
+		t.Fatalf("detach did not restore the linked config, link = %q, error = %v", link, err)
 	}
 }
 

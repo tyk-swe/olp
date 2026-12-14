@@ -1,6 +1,7 @@
 package prompts
 
 import (
+	"encoding/json"
 	"errors"
 	"math"
 	"strings"
@@ -42,7 +43,6 @@ func TestDefinitionValidationEnforcesSchemaMessageRolesAndVariableCoverage(t *te
 	tooHighTemp := 2.1
 	zeroTokens := int64(0)
 	emptySchema := &VariableSchema{Type: "object", Properties: map[string]VariableProperty{}, Required: []string{}}
-	nameSchema := &VariableSchema{Type: "object", Properties: map[string]VariableProperty{"name": {Type: "string"}}, Required: []string{"name"}}
 	invalidDefs := map[string]Definition{
 		"empty messages": {
 			VariableSchema: emptySchema,
@@ -50,36 +50,12 @@ func TestDefinitionValidationEnforcesSchemaMessageRolesAndVariableCoverage(t *te
 		"messages without variable_schema": {
 			Messages: []Message{{Role: "user", Content: "hi"}},
 		},
-		"system message after first turn": {
-			Messages: []Message{
-				{Role: "user", Content: "hi"},
-				{Role: "system", Content: "late system"},
-			},
-			VariableSchema: emptySchema,
-		},
-		"declared variable never referenced": {
-			Messages:       []Message{{Role: "user", Content: "Static prompt"}},
-			VariableSchema: nameSchema,
-		},
-		"unclosed opening braces misses declared variable": {
-			Messages:       []Message{{Role: "user", Content: "Hello {{name"}},
-			VariableSchema: nameSchema,
-		},
 		"duplicate variable names": {
 			Messages: []Message{{Role: "user", Content: "Hello {{name}}"}},
 			VariableSchema: &VariableSchema{
 				Type:       "object",
 				Properties: map[string]VariableProperty{"name": {Type: "string"}},
 				Required:   []string{"name", "name"},
-			},
-		},
-		"additionalProperties allowed in schema": {
-			Messages: []Message{{Role: "user", Content: "Hello {{name}}"}},
-			VariableSchema: &VariableSchema{
-				Type:                 "object",
-				Properties:           map[string]VariableProperty{"name": {Type: "string"}},
-				Required:             []string{"name"},
-				AdditionalProperties: true,
 			},
 		},
 		"NaN temperature": {
@@ -140,7 +116,7 @@ func TestRenderMessagesPreventsSecondPassInjectionAndEnforcesCumulativeLimit(t *
 		t.Fatalf("missing variable error = %v, want ErrTemplate", err)
 	}
 	if _, err := def.RenderMessages(map[string]string{"a": "x", "extra": "y"}, 1024); !errors.Is(err, ErrTemplate) {
-		t.Fatalf("extra variable error = %v, want ErrTemplate", err)
+		t.Fatalf("missing variable with extra input error = %v, want ErrTemplate", err)
 	}
 
 	if _, err := def.RenderMessages(map[string]string{"a": strings.Repeat("x", 20), "b": strings.Repeat("y", 20)}, 30); !errors.Is(err, ErrRenderTooLarge) {
@@ -172,5 +148,19 @@ func TestPromptTemplatesPreserveLiteralBracesAndDeveloperRole(t *testing.T) {
 	wantUser := `Also handle triple {Ada} and stray }} braces.`
 	if rendered[0].Role != "developer" || rendered[0].Content != wantDev || rendered[1].Content != wantUser {
 		t.Fatalf("rendered = %+v", rendered)
+	}
+}
+
+func TestRenderOptionalAndPrimitiveVariables(t *testing.T) {
+	t.Parallel()
+	def := Definition{
+		Messages: []Message{{Role: "user", Content: "{{count}} {{optional}}"}, {Role: "developer", Content: "{{active}} {{extra}}"}},
+		VariableSchema: &VariableSchema{Type: "object", AdditionalProperties: true, Properties: map[string]VariableProperty{
+			"count": {Type: "integer"}, "optional": {Type: "string"}, "active": {Type: "boolean"}, "unused": {Type: "number"},
+		}, Required: []string{"count"}},
+	}
+	got, err := def.RenderJSONMessages(map[string]json.RawMessage{"count": []byte("42"), "active": []byte("true"), "extra": []byte("1")}, 1024)
+	if err != nil || len(got) != 2 || got[0].Content != "42 " || got[1].Content != "true {{extra}}" {
+		t.Fatalf("rendered = %+v, err=%v", got, err)
 	}
 }

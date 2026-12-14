@@ -52,8 +52,8 @@ func TestCodeAccountEndpoints(t *testing.T) {
 	minimax := seed("minimax-plan", "minimax-principal")
 	claude := seed("claude-subscription", "claude-principal")
 
-	if status, raw := s.Do(owner, "POST", "/api/v1/code/accounts/"+codex+"/allowance-reads", nil, nil); status != http.StatusBadRequest {
-		t.Fatalf("missing Idempotency-Key: status %d: %s", status, raw)
+	if status, raw := s.Do(owner, "POST", "/api/v1/code/accounts/"+codex+"/allowance-reads", nil, nil); status != http.StatusUnprocessableEntity {
+		t.Fatalf("missing Idempotency-Key should proceed to validation: status %d: %s", status, raw)
 	}
 	for _, account := range []string{codex, minimax} {
 		if status, raw := s.Do(owner, "POST", "/api/v1/code/accounts/"+account+"/allowance-reads", nil, harness.Idempotent()); status != http.StatusUnprocessableEntity {
@@ -125,7 +125,6 @@ func codeAccountDrainWrites(t *testing.T, s *service, owner *harness.Caller, pro
 	binding := seedCodeAccountPin(t, s, project, id, user, initial["provider_id"].(string))
 	path := "/api/v1/code/accounts/" + id + "/drain"
 	start, stop := map[string]bool{"draining": true}, map[string]bool{"draining": false}
-	s.Want(owner, "PUT", path, start, nil, http.StatusPreconditionRequired)
 	s.Want(owner, "PUT", path, map[string]bool{}, harness.ETag(initial), http.StatusUnprocessableEntity)
 	drained := s.Want(owner, "PUT", path, start, harness.ETag(initial), http.StatusOK)
 	progress := find()

@@ -18,6 +18,7 @@
     error,
     busy,
     needsInventoryRefresh,
+    onTest,
     onDiscover,
     onDeclareModels
   }: {
@@ -27,6 +28,7 @@
     error?: string;
     busy: string;
     needsInventoryRefresh: boolean;
+    onTest: () => void | Promise<void>;
     onDiscover: () => void | Promise<void>;
     onDeclareModels: () => void | Promise<void>;
   } = $props();
@@ -34,8 +36,6 @@
   let stage = $state<HTMLElement>();
   const disabled = $derived(Boolean(busy) || needsInventoryRefresh);
   const profiles = createQuery(providerQueries.profiles);
-  // A plugin profile without model discovery has no upstream model list: the
-  // operator declares models and each is certified.
   const declared = $derived(provider ? declaresModels(provider.configuration, profiles.data) : false);
   async function declare() {
     await onDeclareModels();
@@ -57,7 +57,7 @@
 {/snippet}
 
 {#snippet probed()}
-  {#if probe}<p class="success-line">
+  {#if probe?.succeeded}<p class="success-line">
       <NavIcon name="check" size={16} />
       <span>
         <span class="sr-only">Probe passed.</span>
@@ -67,21 +67,15 @@
 {/snippet}
 
 <section class="card stage stack" aria-labelledby="discovery-heading" bind:this={stage}>
+  <div><Button onclick={onTest} busy={busy === 'final-probe'} disabled={Boolean(busy)}>Test connection</Button></div>
+  {@render probed()}
   {#if declared}
     <h2 id="discovery-heading">Declare upstream models</h2>
-    {@render probed()}
-    <p>
-      This plugin profile declares no upstream model list. The probe model is already declared, so add any other model
-      identifiers here. Each model is certified individually before it can serve.
-    </p>
+    <p>This plugin profile has no model list. Add any other model identifiers here.</p>
     <div class="declaration">{@render declaration()}</div>
   {:else}
     <h2 id="discovery-heading">Discover upstream models</h2>
-    {@render probed()}
-    <p>
-      The connector calls the upstream model-list API with the stored identity. Discovered models stay disabled until
-      their capabilities are certified and reviewed.
-    </p>
+    <p>The connector calls the upstream model-list API with the stored identity. Enable the models you want to use.</p>
     {#if needsInventoryRefresh}<p>
         Discovery finished. Retry the model inventory below before discovering or adding models.
       </p>{/if}

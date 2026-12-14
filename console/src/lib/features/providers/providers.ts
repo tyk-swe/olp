@@ -22,12 +22,16 @@ export async function createProvider(input: CreateProviderInput, requestId: stri
   return unwrap(response).id;
 }
 
-export async function updateProvider(id: string, etag: string, input: UpdateProviderInput): Promise<Provider> {
+export async function updateProvider(
+  id: string,
+  etag: string | undefined,
+  input: UpdateProviderInput
+): Promise<Provider> {
   return requestNative(
     apiClient,
     'patch',
     '/api/v1/providers/{provider_id}',
-    { params: { path: { provider_id: id }, header: ifMatch(etag) }, body: input },
+    { params: { path: { provider_id: id }, header: etag ? ifMatch(etag) : {} }, body: input },
     [['configuration']]
   );
 }

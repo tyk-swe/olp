@@ -38,7 +38,7 @@ func TestCompileDurableSkipsNonOpenAIBatchSurfaces(t *testing.T) {
 	if templates, err := s.compileDurable(route); err != nil || len(templates) != 0 {
 		t.Fatalf("gemini OpenAI-surface batch: templates=%v err=%v", templates, err)
 	}
-	provider.Kind, provider.VendorID, provider.ProfileID = "openai", "openai", ""
+	provider.Kind, provider.VendorID, provider.ProfileID = "openai", "openai", "unknown-profile"
 	s.Providers["provider-1"] = provider
 	if _, err := s.compileDurable(route); err == nil {
 		t.Fatal("unqualified OpenAI batch hosting compiled a durable template")

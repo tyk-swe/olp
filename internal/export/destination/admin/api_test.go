@@ -12,6 +12,8 @@ import (
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/export/destination"
+	"github.com/tyk-swe/olp/internal/export/sinks"
+	"github.com/tyk-swe/olp/internal/platform/egress"
 )
 
 func TestInvalidExportSinkIDReturnsBadRequestBeforeDB(t *testing.T) {
@@ -58,6 +60,16 @@ func TestCreateRejectsInvalidProjectIDBeforeDB(t *testing.T) {
 }
 
 func TestSinkValidation(t *testing.T) {
+	api := &API{egress: &egress.Policy{}}
+	target := "http://logs.invalid/events?tenant=one"
+	if err := api.checkTarget(destination.Kind{}, target, destination.Filter{}); err != nil {
+		t.Fatal(err)
+	}
+	streams := []string{"requests", "attempts", "guardrail_decisions", "audit", "runs", "trace_spans"}
+	if _, err := sinks.NormalizeSpec(sinks.Spec{Name: "all", Type: "https", Destination: target, Streams: streams}, api.egress); err != nil {
+		t.Fatal(err)
+	}
+
 	for _, raw := range []string{`{"typo":null}`, `{"typo":1}`} {
 		if _, err := destination.ParseSpec("https", "json", json.RawMessage(raw)); err == nil {
 			t.Errorf("accepted unknown setting %s", raw)

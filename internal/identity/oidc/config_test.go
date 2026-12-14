@@ -1,8 +1,6 @@
 package oidc
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -14,7 +12,6 @@ import (
 
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/identity"
-	"golang.org/x/oauth2"
 )
 
 func strPtr(v string) *string { return &v }
@@ -54,6 +51,21 @@ func TestDecodeOIDCVerifiedClaimsRejectsMalformedTypes(t *testing.T) {
 		if _, err := decodeOIDCVerifiedClaims(claims, "sub-1", kind, cfg, now); err == nil {
 			t.Errorf("%s: accepted malformed claim type", name)
 		}
+	}
+}
+
+func TestOIDCExplicitEndpointsWithoutDiscovery(t *testing.T) {
+	var input oidcConfigInput
+	if err := json.Unmarshal([]byte(`{"issuer":"https://offline.invalid","client_id":"client","authorization_endpoint":"https://offline.invalid/auth","token_endpoint":"https://offline.invalid/token","jwks_uri":"https://offline.invalid/keys"}`), &input); err != nil {
+		t.Fatal(err)
+	}
+	config, err := normalizeOIDCConfigInput(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	metadata, err := (&API{}).metadata(t.Context(), config)
+	if err != nil || metadata.IssuerURL != input.Issuer || metadata.AuthURL != input.AuthURL || metadata.TokenURL != input.TokenURL || metadata.JWKSURL != input.JWKSURL {
+		t.Fatalf("metadata = %+v, %v", metadata, err)
 	}
 }
 
@@ -257,47 +269,5 @@ func TestOIDCFailureRedirect(t *testing.T) {
 		if loc.Path != "/settings/profile" || loc.Query().Get("oidc_error") != "link" || loc.Query().Has("return_to") {
 			t.Errorf("%s: location = %q, want /settings/profile?oidc_error=link", kind, reply.Location)
 		}
-	}
-}
-
-func TestOIDCDiscoveryBindingCanonicalHash(t *testing.T) {
-	issuer := "https://idp.example"
-	authURL := "https://idp.example/oauth2/authorize?a=1&b=<tag>"
-	tokenURL := "https://idp.example/oauth2/token"
-	jwksURL := "https://idp.example/.well-known/jwks.json"
-
-	for _, style := range []oauth2.AuthStyle{oauth2.AuthStyleInHeader, oauth2.AuthStyleInParams} {
-		got, err := oidcDiscoveryBinding(issuer, authURL, tokenURL, jwksURL, style)
-		if err != nil {
-			t.Fatalf("style %d: unexpected error: %v", style, err)
-		}
-		legacyBytes, err := json.Marshal([]any{issuer, authURL, tokenURL, jwksURL, style})
-		if err != nil {
-			t.Fatal(err)
-		}
-		wantSum := sha256.Sum256(legacyBytes)
-		want := hex.EncodeToString(wantSum[:])
-		if got != want {
-			t.Fatalf("style %d: binding = %s, want canonical array digest %s", style, got, want)
-		}
-	}
-
-	inHeader, err := oidcDiscoveryBinding(issuer, "https://idp.example/authorize", tokenURL, jwksURL, oauth2.AuthStyleInHeader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	inParams, err := oidcDiscoveryBinding(issuer, "https://idp.example/authorize", tokenURL, jwksURL, oauth2.AuthStyleInParams)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if inHeader == inParams {
-		t.Fatal("binding did not change when authStyle changed")
-	}
-	otherToken, err := oidcDiscoveryBinding(issuer, "https://idp.example/authorize", "https://idp.example/other-token", jwksURL, oauth2.AuthStyleInHeader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if inHeader == otherToken {
-		t.Fatal("binding did not change when tokenURL changed")
 	}
 }

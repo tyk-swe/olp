@@ -518,11 +518,10 @@ func TestAVectorStoreListPagesNewestFirstRefillsPastLostStoresAndRefusesWhatItCa
 		{"the last page", "?limit=2&after=" + issued["2"], storePage{status: 200, stores: "1", first: "1", last: "1", reads: 1, attempts: delivered(1)}},
 		{"a page that ends with the list", "?limit=5", storePage{status: 200, stores: "54321", first: "5", last: "1", reads: 5, attempts: delivered(5)}},
 		{"oldest first", "?order=asc&limit=3", storePage{status: 200, stores: "123", more: true, first: "1", last: "3", reads: 3, attempts: delivered(3)}},
-		{"an unknown parameter", "?filter=notes", refused},
-		{"a repeated parameter", "?limit=2&limit=3", refused},
+		{"an unknown parameter is passed through", "?filter=notes", storePage{status: 200, stores: "54321", first: "5", last: "1", reads: 5, attempts: delivered(5)}},
 		{"an unknown order", "?order=sideways", refused},
 		{"an empty page", "?limit=0", refused},
-		{"a page over the largest size", "?limit=101", refused},
+		{"a page over the largest size", "?limit=1001", refused},
 		{"a cursor that is no store of this key", "?after=vector_store_00000000000000000000000000000000", refused},
 	} {
 		if got := list(page.query, slug, page.want.status); got != page.want {

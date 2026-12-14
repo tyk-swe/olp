@@ -213,7 +213,7 @@ func ParseKeys(data []byte) (map[string]jose.JSONWebKey, error) {
 				return nil, ErrKeys
 			}
 		case *ecdsa.PublicKey:
-			if k.Curve != elliptic.P256() {
+			if k.Curve != elliptic.P256() && k.Curve != elliptic.P384() {
 				return nil, ErrKeys
 			}
 		case ed25519.PublicKey:

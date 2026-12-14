@@ -58,7 +58,7 @@ func prepareRevision(current *Definition, candidate Definition) (Definition, err
 		return Definition{}, problem.Invalid("catalog", "Certify a bounded tool catalog first.")
 	}
 	for name, price := range candidate.ToolPrices {
-		if !slices.ContainsFunc(candidate.Catalog.Tools, func(tool routing.MCPTool) bool { return tool.Name == name }) || !routing.ValidToolPrice(price) {
+		if len(candidate.Catalog.Tools) > 0 && !slices.ContainsFunc(candidate.Catalog.Tools, func(tool routing.MCPTool) bool { return tool.Name == name }) || !routing.ValidToolPrice(price) {
 			return Definition{}, problem.Invalid("tool_prices", "Use certified tool names with non-negative decimal prices.")
 		}
 	}
@@ -110,6 +110,8 @@ func Save(ctx context.Context, tx pgx.Tx, actor string, current *Definition, can
 	return next, nil
 }
 
+const MaxServers = 1024
+
 func persistServer(ctx context.Context, tx pgx.Tx, actor string, current *Definition, next Definition) error {
 	if current != nil {
 		_, err := tx.Exec(ctx, "UPDATE olp.mcp_servers SET name=$2,endpoint=$3,enabled=$4,credential_id=$5,latest_revision_id=$6,etag=$7,calls_per_minute=$8,max_concurrency=$9,per_key_calls_per_minute=$10,per_key_max_concurrency=$11,delegation_key_id=$12,entra_client_secret_id=$13 WHERE id=$1", next.ID, next.Name, next.Endpoint, next.Enabled, next.CredentialID, next.RevisionID, next.ETag, next.CallsPerMinute, next.MaxConcurrency, next.PerKeyCallsPerMinute, next.PerKeyMaxConcurrency, next.DelegationKeyID, next.EntraClientSecretID)
@@ -119,8 +121,8 @@ func persistServer(ctx context.Context, tx pgx.Tx, actor string, current *Defini
 	if err := tx.QueryRow(ctx, "SELECT count(*) FROM olp.mcp_servers WHERE retired_at IS NULL").Scan(&active); err != nil {
 		return err
 	}
-	if active >= 128 {
-		return problem.Fail(409, "mcp_server_limit", "This installation already has 128 active MCP servers.")
+	if active >= MaxServers {
+		return problem.Fail(409, "mcp_server_limit", "This installation already has 1024 active MCP servers.")
 	}
 	_, err := tx.Exec(ctx, "INSERT INTO olp.mcp_servers(id,project_id,name,transport,endpoint,enabled,credential_id,latest_revision_id,etag,created_by,calls_per_minute,max_concurrency,per_key_calls_per_minute,per_key_max_concurrency,delegation_key_id,entra_client_secret_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)", next.ID, next.ProjectID, next.Name, next.Transport, next.Endpoint, next.Enabled, next.CredentialID, next.RevisionID, next.ETag, actor, next.CallsPerMinute, next.MaxConcurrency, next.PerKeyCallsPerMinute, next.PerKeyMaxConcurrency, next.DelegationKeyID, next.EntraClientSecretID)
 	return err

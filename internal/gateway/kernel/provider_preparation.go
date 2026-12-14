@@ -2,6 +2,7 @@ package kernel
 
 import (
 	"encoding/json"
+	"maps"
 	"sync"
 
 	"github.com/tyk-swe/olp/internal/connectors"
@@ -14,6 +15,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/guardeval"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
+	"github.com/tyk-swe/olp/internal/gateway/refs"
 	"github.com/tyk-swe/olp/internal/gateway/respcache"
 	"github.com/tyk-swe/olp/internal/guardrails"
 	"github.com/tyk-swe/olp/internal/limits"
@@ -125,12 +127,12 @@ func (x *requestPreparation) preparedGuardrailInput(format wire.Format, document
 
 func (x *requestPreparation) buildProvider(provider *routing.Provider, targetID, model string) (preparedProvider, error) {
 	if x.route != nil && x.route.Fidelity.Strict() {
-		return x.buildStrict(targetID, model)
+		return x.buildStrict(provider, targetID, model)
 	}
 	return x.buildTransformed(provider, model)
 }
 
-func (x *requestPreparation) buildStrict(targetID, model string) (preparedProvider, error) {
+func (x *requestPreparation) buildStrict(provider *routing.Provider, targetID, model string) (preparedProvider, error) {
 	request := x.model.generation.parsed
 	if _, changed, err := protocols.StripReplay(request.OIF().Document(), request.Family); err != nil || changed {
 		return preparedProvider{}, &oif.Incompatibility{Code: "state_carrier", Requirement: "native_history", Message: "Remove translated reasoning state before using a strict route."}
@@ -140,6 +142,16 @@ func (x *requestPreparation) buildStrict(targetID, model string) (preparedProvid
 		return preparedProvider{}, &oif.Incompatibility{Code: "target_capability", Requirement: "compiled_interaction", Message: "The selected target has no compiled strict interaction contract."}
 	}
 	binding := interaction.Context{Headers: x.semantics.semanticHeaders, Query: x.semantics.semanticQuery, AllowProviderState: x.caller.authority.Policy.AllowProviderState, RequiredServing: x.bindings.serving, RetainedResponses: x.bindings.providerState, ResolvedResources: x.model.generation.resources.Resolved()}
+	if binding.AllowProviderState && (request.Family == wire.Gemini || request.Family == wire.GeminiStream) {
+		if files := refs.GeminiFileURIs(request.OIF().Document().Root()); len(files) > 0 {
+			maps.Copy(files, binding.ResolvedResources)
+			binding.ResolvedResources = files
+			if binding.RequiredServing == nil {
+				serving := provider.Connector().ServingIdentity(provider.ID, provider.RevisionID, model)
+				binding.RequiredServing = &serving
+			}
+		}
+	}
 	if x.model.generation.continuation != nil {
 		binding.ContinuationVersion = x.model.generation.continuation.Version
 		binding.DurableContinuation = true
@@ -329,7 +341,7 @@ func (x *Run) recordEstimate(fact *events.AttemptFact, a routing.Attempt) {
 func (x *requestPreparation) prepareTransformed(provider *routing.Provider, cfg connectors.Config, model string) (invoke.Invocation, error) {
 	invocation, err := invoke.Prepare(x.model.generation.parsed, cfg, model, x.route != nil && x.route.ProviderFetchedDocuments)
 	if err == nil {
-		err = x.model.generation.resources.CheckDestination(provider, model, invocation.Wire, invocation.Prepared.Document())
+		err = x.model.generation.resources.CheckDestination(provider, model, invocation.Wire, invocation.Prepared.Document(), x.caller.authority.Policy.AllowProviderState)
 	}
 	if err == nil && x.route != nil && x.route.PromptCache != nil {
 		invocation, err = invoke.ApplyPromptCache(invocation, cfg, x.route.PromptCache, respcache.PromptKey(x.route, x.project, x.caller.keyID, x.caller.attribution))

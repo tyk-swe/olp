@@ -3,6 +3,8 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -10,6 +12,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/tyk-swe/olp/management"
 )
 
 func TestClientEnvReadsCRLFTokenWhenSourced(t *testing.T) {
@@ -21,7 +25,7 @@ func TestClientEnvReadsCRLFTokenWhenSourced(t *testing.T) {
 	}
 	var out bytes.Buffer
 	runner := Runner{Out: &out}
-	if err := runner.Run(t.Context(), []string{"client-env", "openai", "--url", "http://127.0.0.1:8080", "--key-file", key}); err != nil {
+	if err := runner.Run(t.Context(), []string{"client-env", "openai", "--url", "http://olp:8080", "--key-file", key}); err != nil {
 		t.Fatal(err)
 	}
 	command := exec.CommandContext(t.Context(), "sh")
@@ -159,5 +163,83 @@ func TestClientEnvRejectsRemovedLegacyAliases(t *testing.T) {
 		if err := runner.Run(t.Context(), []string{"client-env", alias, "--url", "http://127.0.0.1:8080", "--key-file", key}); err == nil {
 			t.Errorf("legacy alias %q unexpectedly succeeded", alias)
 		}
+	}
+}
+
+func TestManagementBodyAndCredentials(t *testing.T) {
+	t.Parallel()
+	const body = `{"name":"test"}`
+	path := filepath.Join(t.TempDir(), "token")
+	if err := os.WriteFile(path, []byte("file"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := management.NewClient("http://olp:8080", path); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		want string
+		file string
+		args []string
+	}{
+		{"inline", "", []string{"--body", body}},
+		{"file", path, []string{"--body-file", "-"}},
+		{"--flag", path, []string{"--token=--flag", "--body=" + body}},
+	} {
+		t.Run(tc.want, func(t *testing.T) {
+			t.Parallel()
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				data, err := io.ReadAll(r.Body)
+				if err != nil || string(data) != body || r.Header.Get("Authorization") != "Bearer "+tc.want {
+					t.Error("unexpected body or credential")
+				}
+				_, _ = io.WriteString(w, "{}")
+			}))
+			defer server.Close()
+			env := map[string]string{"OLP_MANAGEMENT_TOKEN": "inline", "OLP_MANAGEMENT_TOKEN_FILE": tc.file}
+			runner := Runner{Getenv: func(k string) string { return env[k] }, In: strings.NewReader(body), Out: io.Discard}
+			args := []string{"projects", "create", "--url", server.URL, "--idempotency-key", "test"}
+			if err := runner.Run(t.Context(), append(args, tc.args...)); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestAllPagesWithPipedToken(t *testing.T) {
+	t.Parallel()
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = reader.Close() }()
+	if _, err := io.WriteString(writer, "piped\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	path := fmt.Sprintf("/dev/fd/%d", reader.Fd())
+	if _, err := os.Stat(path); err != nil {
+		t.Skip("file descriptor paths unavailable")
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer piped" {
+			t.Error("missing piped credential")
+		}
+		if r.URL.Query().Get("cursor") == "next" {
+			_, _ = io.WriteString(w, `{"items":[{"id":2}]}`)
+			return
+		}
+		_, _ = io.WriteString(w, `{"items":[{"id":1}],"next_cursor":"next"}`)
+	}))
+	defer server.Close()
+	env := map[string]string{"OLP_MANAGEMENT_URL": server.URL, "OLP_MANAGEMENT_TOKEN_FILE": path}
+	var out bytes.Buffer
+	runner := Runner{Getenv: func(k string) string { return env[k] }, Out: &out}
+	if err := runner.Run(t.Context(), []string{"projects", "list", "--all-pages"}); err != nil {
+		t.Fatal(err)
+	}
+	if strings.TrimSpace(out.String()) != `{"items":[{"id":1},{"id":2}]}` {
+		t.Fatalf("unexpected pages %s", out.String())
 	}
 }

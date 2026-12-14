@@ -100,7 +100,7 @@ func (s surface) validateBatchInput(part *staging.Part, model string, provider *
 }
 
 func strictResult(body []byte, expectedID string) (oif.Document, string, error) {
-	doc, err := oif.ParseJSON(body, oif.Limits{MaxBytes: resources.MaxContinuationBytes})
+	doc, err := oif.ParseJSON(body, oif.Limits{AllowDuplicateKeys: true, MaxBytes: resources.MaxContinuationBytes})
 	if err != nil || doc.Root().Kind() != oif.Object {
 		return oif.Document{}, "", resources.ErrContract
 	}
@@ -153,7 +153,7 @@ func strictBatchResult(body []byte, expectedID string) (oif.Document, string, er
 }
 
 func strictBatchInputMatches(result oif.Document, effective []byte) bool {
-	bound, err := oif.ParseJSON(effective, oif.Limits{MaxBytes: resources.MaxContinuationBytes})
+	bound, err := oif.ParseJSON(effective, oif.Limits{AllowDuplicateKeys: true, MaxBytes: resources.MaxContinuationBytes})
 	if err != nil || bound.Root().Kind() != oif.Object {
 		return false
 	}

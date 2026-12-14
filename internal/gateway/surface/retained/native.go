@@ -213,7 +213,7 @@ func validateEvalSource(root oif.Value, e retained.Endpoint) error {
 // dictionary. Its value is a gateway-generated identity, never a caller hint.
 func retainedCorrelationBody(e retained.Endpoint, r *resources.Resource, body []byte) ([]byte, error) {
 	if r != nil && e.Kind == "vertex_tuning_job" && e.Action == "create" {
-		source, err := oif.ParseJSON(body, oif.Limits{MaxBytes: pinned.RetainedBodyLimit})
+		source, err := oif.ParseJSON(body, oif.Limits{AllowDuplicateKeys: true, MaxBytes: pinned.RetainedBodyLimit})
 		if err != nil {
 			return nil, err
 		}
@@ -235,7 +235,7 @@ func retainedCorrelationBody(e retained.Endpoint, r *resources.Resource, body []
 	if r == nil || e.Action != "create" && e.Action != "update" || !slices.Contains([]string{"fine_tuning_job", "vector_store", "eval", "eval_run"}, e.Kind) {
 		return body, nil
 	}
-	source, err := oif.ParseJSON(body, oif.Limits{MaxBytes: pinned.RetainedBodyLimit})
+	source, err := oif.ParseJSON(body, oif.Limits{AllowDuplicateKeys: true, MaxBytes: pinned.RetainedBodyLimit})
 	if err != nil {
 		return nil, err
 	}

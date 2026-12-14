@@ -215,10 +215,10 @@ func frozenModel(model providers.DraftModel, current []routing.RevisionModel) (r
 	destination := current[at]
 	capabilities, err := promotion.TryMap(model.Capabilities, func(capability connection.Capability) (routing.RevisionCapability, error) {
 		found := slices.IndexFunc(destination.Capabilities, func(c routing.RevisionCapability) bool {
-			return c.Operation == capability.Operation && c.Surface == capability.Surface && c.Mode == capability.Mode && c.Source == "certified"
+			return c.Operation == capability.Operation && c.Surface == capability.Surface && c.Mode == capability.Mode
 		})
 		if found < 0 {
-			return routing.RevisionCapability{}, problem.Invalid("code.paid_connections.models", "Certify each frozen model capability on the destination provider first.")
+			return routing.RevisionCapability{}, problem.Invalid("code.paid_connections.models", "Publish each frozen model capability on the destination provider first.")
 		}
 		return destination.Capabilities[found], nil
 	})

@@ -338,7 +338,6 @@
   "components": {
     "schemas": {
       "PluginGrantAuthentication": {
-        "additionalProperties": false,
         "description": "Declares that providers using the profile authenticate with a grant the plugin enrolls. In the profile's hosting templates, {credential} stands for the grant's current access token.",
         "properties": {
           "facts": {
@@ -360,7 +359,6 @@
         "type": "object"
       },
       "PluginHosting": {
-        "additionalProperties": false,
         "description": "A profile's hosting adaptation, which OLP runs: the address the dialect's paths extend, the declared headers and query parameters, the upstream's model listing, the classification of its failures, any envelope and rewrites of the dialect's bodies, and whether the upstream serves only streaming requests. The address and header and query values are templates in which {credential} stands for the provider's static credential or its grant's current access token and {options.<name>} for its value of one of the profile's required options; header and query values may also use {grant.<name>} for a grant fact the profile declares, and the address may begin with one that holds the upstream's base URL. A profile with an envelope or rewrites, or that forces streaming, serves transformed routes only.",
         "properties": {
           "address": {
@@ -418,7 +416,6 @@
         "type": "object"
       },
       "PluginEnvelope": {
-        "additionalProperties": false,
         "description": "The upstream's own JSON object around the dialect's bodies. OLP wraps each request body in it and unwraps each successful response and stream event; a response or event without the response member, such as an upstream error, reaches the dialect as it is.",
         "properties": {
           "fields": {
@@ -442,7 +439,6 @@
         "type": "object"
       },
       "PluginRewrite": {
-        "additionalProperties": false,
         "description": "A declared change to one member of the dialect's request body.",
         "properties": {
           "op": {
@@ -471,7 +467,6 @@
         "type": "object"
       },
       "PluginDiscovery": {
-        "additionalProperties": false,
         "description": "The upstream's model listing, which discovery reads with the provider's credential placed as for every request. Without it, operators declare a plugin provider's models.",
         "properties": {
           "id": {
@@ -504,7 +499,6 @@
         "type": "object"
       },
       "PluginFailureRule": {
-        "additionalProperties": false,
         "description": "Classifies the upstream failures it matches: unsuccessful responses by status and the error their body states, and errors stated in-band, such as a stream's error event, by code and type. It matches when every value it declares matches exactly, and declares at least one.",
         "properties": {
           "class": {
@@ -540,7 +534,6 @@
         "type": "object"
       },
       "PluginPagination": {
-        "additionalProperties": false,
         "description": "How a model listing continues: a page's cursor field holds the next page's cursor, which discovery sends back in the parameter query parameter. A page without a cursor, or whose more field is not true when one is declared, is the last.",
         "properties": {
           "cursor": {
@@ -568,7 +561,6 @@
         "type": "object"
       },
       "Plugin": {
-        "additionalProperties": false,
         "description": "An installed confined WebAssembly plugin: its digest and the manifest it declared.",
         "properties": {
           "abi_version": {
@@ -644,7 +636,6 @@
         "type": "object"
       },
       "PluginApprovalRequest": {
-        "additionalProperties": false,
         "properties": {
           "origins": {
             "description": "Exactly the origins the plugin declares, in any order.",
@@ -661,7 +652,6 @@
         "type": "object"
       },
       "PluginCapabilities": {
-        "additionalProperties": false,
         "description": "Optional non-provider capabilities a plugin implements.",
         "properties": {
           "guardrail": {
@@ -674,7 +664,6 @@
         "type": "object"
       },
       "PluginListResponse": {
-        "additionalProperties": false,
         "properties": {
           "items": {
             "items": {
@@ -689,7 +678,6 @@
         "type": "object"
       },
       "PluginManifest": {
-        "additionalProperties": false,
         "description": "What a plugin declared at install. It never changes for a digest.",
         "properties": {
           "capabilities": {
@@ -728,7 +716,6 @@
         "type": "object"
       },
       "PluginProfile": {
-        "additionalProperties": false,
         "description": "A provider profile the plugin supplies around a built-in dialect.",
         "properties": {
           "dialect": {
@@ -769,7 +756,6 @@
         "type": "object"
       },
       "PluginOption": {
-        "additionalProperties": false,
         "description": "A non-secret setting a plugin profile declares, such as an account ID, a region or a project, whose value the operator sets on each provider using the profile. Values are text of 1-256 characters without control characters.",
         "properties": {
           "description": {
@@ -807,7 +793,6 @@
         "type": "object"
       },
       "PluginIndexRelease": {
-        "additionalProperties": false,
         "description": "A reviewed build of a plugin: an owner installs exactly this module digest and approves exactly these origins.",
         "properties": {
           "abi_version": {
@@ -869,7 +854,6 @@
         "type": "object"
       },
       "PluginIndexEntry": {
-        "additionalProperties": false,
         "description": "A reviewed plugin and its source.",
         "properties": {
           "description": {
@@ -911,7 +895,6 @@
         "type": "object"
       },
       "PluginIndexResponse": {
-        "additionalProperties": false,
         "description": "The signed index of reviewed plugins this release ships.",
         "properties": {
           "items": {

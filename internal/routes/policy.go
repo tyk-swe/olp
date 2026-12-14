@@ -20,8 +20,6 @@ import (
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
-const policyETag = "00000000-0000-0000-0000-000000000000"
-
 type policyView struct {
 	Policy     *routing.Policy `json:"policy"`
 	ETag       string          `json:"etag"`
@@ -78,7 +76,7 @@ func policyProject(ctx context.Context, q database.Queryer, scope, id string) (*
 	return project, err
 }
 func loadPolicy(ctx context.Context, q database.Queryer, scope, id string, lock bool) (*routing.Policy, string, error) {
-	etag := policyETag
+	etag := uuid.Nil.String()
 	if scope != "installation" {
 		table := "route_drafts"
 		if scope == "api-key" {

@@ -143,7 +143,7 @@ func (st *relayState) observeProviderFrame(typ websocket.MessageType, data []byt
 }
 
 func redactRealtimeError(data []byte, credentials egress.Sensitive) ([]byte, error) {
-	doc, err := oif.ParseJSON(data, oif.Limits{MaxBytes: len(data) + 2048})
+	doc, err := oif.ParseJSON(data, oif.Limits{AllowDuplicateKeys: true, MaxBytes: len(data) + 2048})
 	if err != nil || doc.Root().Kind() != oif.Object {
 		return []byte(credentials.Redact(string(data))), nil
 	}

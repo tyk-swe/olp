@@ -10,7 +10,7 @@
   import { formatDate, stateLabel } from '#lib/format.js';
   import type { ProviderEditor } from '#lib/features/providers/providerEditor.svelte.js';
 
-  let { current, editor, locked }: { current: Provider; editor: ProviderEditor; locked: boolean } = $props();
+  let { current, editor }: { current: Provider; editor: ProviderEditor } = $props();
   const editorView = $derived(editor.view);
   const canManage = $derived(editor.canManage);
   const busy = $derived(editorView.busy);
@@ -23,7 +23,7 @@
 
   async function accept() {
     const catalog = suggestions.data?.catalog;
-    if (!canManage || locked || !catalog || !selected.length) return;
+    if (!canManage || !catalog || !selected.length) return;
     if (await editor.acceptCatalog(catalog.sha256, selected)) selected = [];
   }
 </script>
@@ -36,8 +36,7 @@
       The signed reference catalog from {formatDate(catalog.published_at)}
       documents {suggestions.data.items.length} of these models under
       <code>{suggestions.data.vendor_id}</code>. Accepting saves its facts, tagged with the catalog digest, and changes
-      the provider configuration. Certified capabilities return to declared and must be certified again. The catalog
-      certifies nothing.
+      the provider configuration. Certified capabilities return to declared. The catalog certifies nothing.
     </p>
     <ul>
       {#each suggestions.data.items as item (item.model_id)}
@@ -48,7 +47,7 @@
               type="checkbox"
               value={item.upstream_model}
               bind:group={selected}
-              disabled={!canManage || locked || !acceptable.includes(item) || Boolean(busy)}
+              disabled={!canManage || !acceptable.includes(item) || Boolean(busy)}
             />
             <span>
               <code>{item.upstream_model}</code>
@@ -94,7 +93,7 @@
     {#if canManage}<Button
         class="self-start"
         busy={busy === 'catalog-accept'}
-        disabled={locked || editorView.refreshPending || !selected.length || Boolean(busy)}
+        disabled={!selected.length || Boolean(busy)}
         onclick={accept}
       >
         {busy === 'catalog-accept'

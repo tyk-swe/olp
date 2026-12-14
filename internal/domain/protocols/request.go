@@ -91,9 +91,9 @@ func ParseSource(family wire.Format, data []byte) (oif.Document, error) {
 	if trimmed := bytes.TrimSpace(data); len(trimmed) == 0 || trimmed[0] != '{' {
 		return oif.Document{}, &wire.RequestError{Code: "invalid_json", Message: "The request body must be one JSON object."}
 	}
-	doc, err := oif.ParseJSON(data, oif.Limits{})
+	doc, err := oif.ParseJSON(data, oif.Limits{AllowDuplicateKeys: true})
 	if err != nil {
-		return oif.Document{}, &wire.RequestError{Code: "invalid_json", Message: "The request body must be unambiguous valid JSON."}
+		return oif.Document{}, &wire.RequestError{Code: "invalid_json", Message: "The request body must be one valid JSON object."}
 	}
 	return doc, nil
 }
@@ -150,12 +150,6 @@ func parseDocument(family wire.Format, doc oif.Document, model, expectedModel st
 			}
 		}
 	} else {
-		if _, ok := f["model"]; ok {
-			return nil, requestError("model", "Gemini model belongs in the request path")
-		}
-		if _, ok := f["stream"]; ok {
-			return nil, requestError("stream", "Gemini streaming is selected by the request path")
-		}
 		content := root
 		if wrapped := member(root, "generateContentRequest"); wire.Present(wrapped) {
 			if family != wire.GeminiCount || wire.Present(member(root, "contents")) {
@@ -196,7 +190,10 @@ func parseDocument(family wire.Format, doc oif.Document, model, expectedModel st
 	if family.Operation() != "generation" && stream {
 		return nil, requestError("stream", "token counting supports unary requests only")
 	}
-	return wire.NewRequest(family, model, stream, doc)
+	if family.Surface() == "anthropic" {
+		return wire.NewRequest(family, model, stream, doc)
+	}
+	return pathRequest(family, model, stream, doc)
 }
 
 // WireFamily selects the provider protocol while retaining the OpenAI endpoint
@@ -458,4 +455,18 @@ func EmbeddingEncoding(r *wire.Request, defaults Object) string {
 		value = defaults["encoding_format"]
 	}
 	return str(value)
+}
+
+func pathRequest(family wire.Format, model string, stream bool, doc oif.Document) (*wire.Request, error) {
+	var changes []oif.Change
+	for _, name := range []string{"model", "stream"} {
+		if _, ok := doc.Root().Lookup(name); ok {
+			changes = append(changes, oif.Change{Pointer: "/" + name, Remove: true, Origin: oif.IdentityBinding, Reason: "request path determines model and delivery"})
+		}
+	}
+	clean, err := oif.Apply(doc, changes)
+	if err != nil {
+		return nil, err
+	}
+	return wire.NewRequest(family, model, stream, clean)
 }

@@ -5,6 +5,13 @@ import type { RouteEditorValues } from './routeEditor.js';
 import { canonicalHeaderName } from './routePassthrough.js';
 import { providerModel, type EditableTarget, type RouteModelOption } from './routeTargetModel.js';
 
+function attemptSettings(values: RouteEditorValues) {
+  return {
+    overall_timeout_ms: values.overallTimeoutMs ?? 0,
+    max_attempts: values.maxAttempts ?? (values.behavior?.passthrough ? 1 : 0)
+  };
+}
+
 function normalizeBudget(budget: RouteBehavior['budget']): RouteBehavior['budget'] {
   if (!budget) return budget;
   return {
@@ -41,8 +48,11 @@ function behaviorFields(behavior: RouteBehavior | undefined) {
   };
 }
 
-function roleFields(target: EditableTarget) {
+function targetFields(target: EditableTarget) {
   return {
+    priority: target.priority,
+    weight: target.weight ?? 0,
+    timeout_ms: target.timeoutMs ?? 0,
     tags: target.tags ?? [],
     shadow: target.shadowSampleRate == null ? null : { sample_rate: target.shadowSampleRate }
   };
@@ -56,21 +66,13 @@ export function buildCreateRouteDraftInput(
     slug: values.slug.trim(),
     project_id: values.projectId || null,
     operations: values.operations,
-    overall_timeout_ms: values.overallTimeoutMs,
-    max_attempts: values.maxAttempts,
+    ...attemptSettings(values),
     fidelity: values.fidelity,
     ...behaviorFields(values.behavior),
     targets: values.targets.map((target) => {
       const model = providerModel(target, modelOptions);
       if (!model) throw new Error(`Route target ${target.providerModelId} is not in the provider model inventory.`);
-      return {
-        provider_id: model.providerId,
-        provider_model: model.upstreamModel,
-        priority: target.priority,
-        weight: target.weight,
-        timeout_ms: target.timeoutMs,
-        ...roleFields(target)
-      };
+      return { provider_id: model.providerId, provider_model: model.upstreamModel, ...targetFields(target) };
     })
   };
 }
@@ -79,16 +81,9 @@ export function buildReplaceRouteDraftInput(values: RouteEditorValues): ReplaceR
   return {
     slug: values.slug.trim(),
     operations: values.operations,
-    overall_timeout_ms: values.overallTimeoutMs,
-    max_attempts: values.maxAttempts,
+    ...attemptSettings(values),
     fidelity: values.fidelity,
     ...behaviorFields(values.behavior),
-    targets: values.targets.map((target) => ({
-      provider_model_id: target.providerModelId,
-      priority: target.priority,
-      weight: target.weight,
-      timeout_ms: target.timeoutMs,
-      ...roleFields(target)
-    }))
+    targets: values.targets.map((target) => ({ provider_model_id: target.providerModelId, ...targetFields(target) }))
   };
 }

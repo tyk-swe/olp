@@ -88,7 +88,6 @@
 
 <ResourceEditorForm
   title="account"
-  creating={!current}
   {allowed}
   {validate}
   {persist}
@@ -100,11 +99,11 @@
   {enrolling}
   saveBlocked={profilePending}
 >
-  {#snippet children({ fieldErrors, locked, markDirty })}
+  {#snippet children({ fieldErrors, busy, markDirty })}
     <SubscriptionProviderPicker
       {projectId}
       bind:providerId
-      disabled={!!current || enrolling || locked}
+      disabled={!!current || enrolling || busy}
       error={fieldErrors.providerId}
       onSelected={({ suggestedName }) => {
         credentialId = '';
@@ -139,7 +138,7 @@
       {#key providerId}
         <AccountEnrollment
           {providerId}
-          allowed={allowed && !locked}
+          allowed={allowed && !busy}
           compact={!!credentialId}
           onComplete={(id) => {
             credentialId = id;

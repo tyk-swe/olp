@@ -25,7 +25,7 @@ func TestParseNativeRequestEnvelope(t *testing.T) {
 		{
 			"Anthropic messages stream with a system message between turns",
 			wire.Anthropic,
-			`{"model":"body-model","stream":true,"max_tokens":16,"messages":[
+			`{"model":"ignored","model":"body-model","stream":true,"max_tokens":16,"messages":[
 				{"role":"user","content":"hello"},
 				{"role":"assistant","content":"hi"},
 				{"role":"system","content":"change the topic"},
@@ -106,8 +106,6 @@ func TestParseNativeRequestRejectsInvalidEnvelopes(t *testing.T) {
 			"route",
 			"generationConfig.maxOutputTokens",
 		},
-		{"Gemini body cannot set the model", wire.Gemini, `{"model":"other",` + geminiRequestContents + `}`, "route", "model"},
-		{"Gemini body cannot select streaming", wire.Gemini, `{"stream":true,` + geminiRequestContents + `}`, "route", "stream"},
 		{"Gemini path model must be a route slug", wire.Gemini, `{` + geminiRequestContents + `}`, "Not A Slug", "model"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -282,5 +280,13 @@ func TestExplicitControlsOverrideTranslatedDefaults(t *testing.T) {
 				t.Errorf("default at %s overrode caller in %s", path, doc.Raw())
 			}
 		}
+	}
+}
+
+func TestGeminiPathOverridesBody(t *testing.T) {
+	t.Parallel()
+	req, err := Parse(wire.Gemini, []byte(`{"model":"ignored","stream":true,`+geminiRequestContents+`}`), "team/route")
+	if err != nil || req.Route != "team/route" || req.Stream || req.Field("model") != nil || req.Field("stream") != nil {
+		t.Fatalf("request=%v err=%v", req, err)
 	}
 }

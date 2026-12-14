@@ -66,7 +66,7 @@ func decodeAnthropicOutputConfig(v json.RawMessage, c *Generation) error {
 	if err != nil {
 		return err
 	}
-	level, err := decodeReasoningLevel(config.take("effort"), "output_config.effort", wire.Anthropic)
+	level, err := decodeReasoningLevel(config.take("effort"), "output_config.effort")
 	if err != nil {
 		return err
 	}

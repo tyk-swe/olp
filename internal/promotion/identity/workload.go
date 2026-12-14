@@ -35,9 +35,6 @@ type catalog struct{ templates, groups []string }
 
 func parseWorkload(fragment nullable.Nullable[[]contract.ConfigurationWorkloadIssuer]) ([]contract.ConfigurationWorkloadIssuer, error) {
 	entries := fragment.GetOrEmpty()
-	if len(entries) > 64 {
-		return nil, problem.Invalid("workload_issuers", "Use at most 64 issuers.")
-	}
 	if _, repeated := promotion.FirstRepeat(entries, func(issuer contract.ConfigurationWorkloadIssuer) string { return issuer.Issuer }); repeated {
 		return nil, problem.Invalid("workload_issuers", "Issuer URLs must be unique.")
 	}
@@ -144,7 +141,7 @@ func mappingProblem(enabled bool, mapping contract.ConfigurationWorkloadMapping,
 		return "", false
 	}
 	available := effective(catalogs[id], entry, isDeclared)
-	if !slices.Contains(available.templates, mapping.LimitTemplate) {
+	if mapping.LimitTemplate != "" && !slices.Contains(available.templates, mapping.LimitTemplate) {
 		return "A mapping template is absent from its project.", true
 	}
 	if slices.ContainsFunc(mapping.RouteGroups, func(group string) bool { return !slices.Contains(available.groups, group) }) {
@@ -194,18 +191,11 @@ func Prepare(ctx context.Context, desired Desired, principal authz.Principal, de
 }
 
 func prepareIssuer(ctx context.Context, deps Deps, issuer contract.ConfigurationWorkloadIssuer) (preparedIssuer, error) {
-	current, exists, err := keys.FindWorkloadIssuer(ctx, deps.Access.Pool, issuer.Issuer)
+	current, _, err := keys.FindWorkloadIssuer(ctx, deps.Access.Pool, issuer.Issuer)
 	if err != nil {
 		return preparedIssuer{}, err
 	}
-	prepared := preparedIssuer{issuer: issuer.Issuer, etag: current.ETag}
-	if !issuer.Enabled || exists && current.Config.Enabled && current.Config.JWKSURL == issuer.JwksUrl {
-		return prepared, nil
-	}
-	if _, err := workload.Fetch(ctx, deps.Identity, issuer.JwksUrl); err != nil {
-		return preparedIssuer{}, problem.Fail(422, "workload_keys_unavailable", "The declared public signing keys could not be verified through identity egress.")
-	}
-	return prepared, nil
+	return preparedIssuer{issuer: issuer.Issuer, etag: current.ETag}, nil
 }
 
 func WorkloadApplier(desired Desired, prepared Prepared, deps Deps, directory promotion.Directory) promotion.Applier {

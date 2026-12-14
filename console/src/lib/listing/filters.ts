@@ -45,13 +45,6 @@ export function timeInputType(value: string): 'text' | 'datetime-local' {
   return value && (!timeValid(value) || timeValid(value, true)) ? 'text' : 'datetime-local';
 }
 
-export function uuidProblem(fields: ReadonlyArray<readonly [value: string, label: string]>): string | null {
-  for (const [value, label] of fields) {
-    if (value.trim() && !UUID.test(value.trim())) return `${label} must be a UUID: ${value}`;
-  }
-  return null;
-}
-
 export function timeProblem(
   fields: ReadonlyArray<readonly [value: string, label: string]>,
   fromUrl: boolean

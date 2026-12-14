@@ -12,6 +12,7 @@ import (
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
+	"github.com/tyk-swe/olp/internal/gateway/ingress"
 	"github.com/tyk-swe/olp/internal/resources"
 )
 
@@ -31,11 +32,11 @@ func InInputItems(source oif.Document) ([]Reference, error) {
 		return nil, resources.ErrContract
 	}
 	payload := []byte(`{"input":` + items.Raw() + `}`)
-	request, err := oif.ParseJSON(payload, oif.Limits{MaxBytes: len(payload)})
+	request, err := oif.ParseJSON(payload, oif.Limits{AllowDuplicateKeys: true, MaxBytes: len(payload)})
 	if err != nil {
 		return nil, err
 	}
-	return InRequest(request, wire.Responses)
+	return InRequest(request, wire.Responses, true)
 }
 
 func ProjectInputItems(source oif.Document, refs []Reference, resolve Resolve) (oif.Document, error) {
@@ -78,12 +79,17 @@ func FrameHasReferenceCandidate(frame []byte) bool {
 	return len(payload) > 0 && payload[0] == '{' && hasResultReferenceCandidate(payload)
 }
 
-func ProjectBody(body []byte, limits oif.Limits, resolve Resolve) ([]byte, error) {
-	doc, err := oif.ParseJSON(body, limits)
+type projection struct {
+	Resolve
+	allowProviderState bool
+}
+
+func ProjectBody(body []byte, limits oif.Limits, resolve Resolve, allowProviderState bool) ([]byte, error) {
+	doc, err := ingress.ParseJSON(body, limits)
 	if err != nil {
 		return nil, err
 	}
-	changes, err := resolve.result(doc.Root())
+	changes, err := (projection{resolve, allowProviderState}).result(doc.Root())
 	if err != nil {
 		return nil, err
 	}
@@ -97,7 +103,7 @@ func ProjectBody(body []byte, limits oif.Limits, resolve Resolve) ([]byte, error
 	return projected.Bytes(), nil
 }
 
-func ProjectFrame(frame []byte, limits oif.Limits, resolve Resolve) ([]byte, error) {
+func ProjectFrame(frame []byte, limits oif.Limits, resolve Resolve, allowProviderState bool) ([]byte, error) {
 	i := bytes.Index(frame, sseDataMarker)
 	if i < 0 {
 		return frame, nil
@@ -106,11 +112,11 @@ func ProjectFrame(frame []byte, limits oif.Limits, resolve Resolve) ([]byte, err
 	if len(payload) == 0 || payload[0] != '{' || !hasResultReferenceCandidate(payload) {
 		return frame, nil
 	}
-	doc, err := oif.ParseJSON(payload, limits)
+	doc, err := ingress.ParseJSON(payload, limits)
 	if err != nil {
 		return nil, err
 	}
-	changes, err := resolve.result(doc.Root())
+	changes, err := (projection{resolve, allowProviderState}).result(doc.Root())
 	if err != nil {
 		return nil, err
 	}
@@ -124,7 +130,7 @@ func ProjectFrame(frame []byte, limits oif.Limits, resolve Resolve) ([]byte, err
 	return slices.Concat(frame[:i+len(sseDataMarker)], projected.Bytes(), []byte("\n\n")), nil
 }
 
-func (resolve Resolve) result(root oif.Value) ([]oif.Change, error) {
+func (resolve projection) result(root oif.Value) ([]oif.Change, error) {
 	response, pointer := wholeResponse(root)
 	whole, err := resolve.response(response, pointer)
 	if err != nil {
@@ -155,7 +161,7 @@ func wholeResponse(root oif.Value) (oif.Value, string) {
 	return root, ""
 }
 
-func (resolve Resolve) response(value oif.Value, pointer string) ([]oif.Change, error) {
+func (resolve projection) response(value oif.Value, pointer string) ([]oif.Change, error) {
 	conversation, err := resolve.conversation(value, pointer+"/conversation")
 	if err != nil {
 		return nil, err
@@ -173,7 +179,7 @@ func (resolve Resolve) response(value oif.Value, pointer string) ([]oif.Change, 
 	return slices.Concat(conversation, stores, items), nil
 }
 
-func (resolve Resolve) conversation(response oif.Value, pointer string) ([]oif.Change, error) {
+func (resolve projection) conversation(response oif.Value, pointer string) ([]oif.Change, error) {
 	conversation, present := response.Lookup("conversation")
 	if !present || conversation.Kind() == oif.Null {
 		return nil, nil
@@ -185,7 +191,7 @@ func (resolve Resolve) conversation(response oif.Value, pointer string) ([]oif.C
 	return resolve.bind(id, pointer+"/id", "conversation")
 }
 
-func (resolve Resolve) searchedStores(tool oif.Value, pointer string) ([]oif.Change, error) {
+func (resolve projection) searchedStores(tool oif.Value, pointer string) ([]oif.Change, error) {
 	kind, _ := tool.Lookup("type")
 	if name, _ := kind.Text(); name != "file_search" {
 		return nil, nil
@@ -196,10 +202,10 @@ func (resolve Resolve) searchedStores(tool oif.Value, pointer string) ([]oif.Cha
 	})
 }
 
-func (resolve Resolve) item(value oif.Value, pointer string) ([]oif.Change, error) {
+func (resolve projection) item(value oif.Value, pointer string) ([]oif.Change, error) {
 	kind, _ := value.Lookup("type")
 	name, _ := kind.Text()
-	if name == "code_interpreter_call" {
+	if !resolve.allowProviderState && name == "code_interpreter_call" {
 		return nil, resources.ErrContract
 	}
 	found, err := resolve.searched(name, value, pointer)
@@ -214,7 +220,7 @@ func (resolve Resolve) item(value oif.Value, pointer string) ([]oif.Change, erro
 	return slices.Concat(found, cited), nil
 }
 
-func (resolve Resolve) searched(name string, item oif.Value, pointer string) ([]oif.Change, error) {
+func (resolve projection) searched(name string, item oif.Value, pointer string) ([]oif.Change, error) {
 	if name != "file_search_call" {
 		return nil, nil
 	}
@@ -222,7 +228,7 @@ func (resolve Resolve) searched(name string, item oif.Value, pointer string) ([]
 	return resolve.each(results, pointer+"/results", resolve.searchResult)
 }
 
-func (resolve Resolve) searchResult(result oif.Value, pointer string) ([]oif.Change, error) {
+func (resolve projection) searchResult(result oif.Value, pointer string) ([]oif.Change, error) {
 	file, _ := result.Lookup("file_id")
 	files, err := resolve.bind(file, pointer+"/file_id", resources.KindFile)
 	if err != nil {
@@ -236,15 +242,18 @@ func (resolve Resolve) searchResult(result oif.Value, pointer string) ([]oif.Cha
 	return slices.Concat(files, stores), nil
 }
 
-func (resolve Resolve) content(value oif.Value, pointer string) ([]oif.Change, error) {
+func (resolve projection) content(value oif.Value, pointer string) ([]oif.Change, error) {
 	annotations, _ := value.Lookup("annotations")
 	return resolve.each(annotations, pointer+"/annotations", resolve.annotation)
 }
 
-func (resolve Resolve) annotation(value oif.Value, pointer string) ([]oif.Change, error) {
+func (resolve projection) annotation(value oif.Value, pointer string) ([]oif.Change, error) {
 	kind, _ := value.Lookup("type")
 	switch name, _ := kind.Text(); name {
 	case "container_file_citation":
+		if resolve.allowProviderState {
+			return nil, nil
+		}
 		return nil, resources.ErrContract
 	case "file_citation":
 		id, _ := value.Lookup("file_id")
@@ -253,7 +262,7 @@ func (resolve Resolve) annotation(value oif.Value, pointer string) ([]oif.Change
 	return nil, nil
 }
 
-func (resolve Resolve) each(list oif.Value, pointer string, one func(oif.Value, string) ([]oif.Change, error)) ([]oif.Change, error) {
+func (resolve projection) each(list oif.Value, pointer string, one func(oif.Value, string) ([]oif.Change, error)) ([]oif.Change, error) {
 	var out []oif.Change
 	for i, value := range list.Elements() {
 		changes, err := one(value, pointer+"/"+strconv.Itoa(i))
@@ -265,7 +274,7 @@ func (resolve Resolve) each(list oif.Value, pointer string, one func(oif.Value, 
 	return out, nil
 }
 
-func (resolve Resolve) bind(value oif.Value, pointer, kind string) ([]oif.Change, error) {
+func (resolve projection) bind(value oif.Value, pointer, kind string) ([]oif.Change, error) {
 	if value.Kind() == oif.Absent || value.Kind() == oif.Null {
 		return nil, nil
 	}
@@ -273,7 +282,7 @@ func (resolve Resolve) bind(value oif.Value, pointer, kind string) ([]oif.Change
 	if !valid || id == "" {
 		return nil, resources.ErrContract
 	}
-	local, err := resolve(kind, id)
+	local, err := resolve.Resolve(kind, id)
 	if err != nil || local == "" {
 		return nil, resources.ErrNotFound
 	}

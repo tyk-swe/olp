@@ -27,8 +27,11 @@ type replayClaim struct {
 // bind a replay; its encrypted response lives for at most 24 hours.
 func (s *Server) replay(r *http.Request, tx pgx.Tx, p authz.Principal, input any) (replayClaim, *httpkit.Reply, error) {
 	c := replayClaim{Key: r.Header.Get("Idempotency-Key"), Actor: p.ID}
-	if len(c.Key) < 1 || len(c.Key) > 200 {
-		return c, nil, problem.Fail(400, "idempotency_key_required", "Send an Idempotency-Key of 1–200 characters.")
+	if c.Key == "" {
+		return replayClaim{}, nil, nil
+	}
+	if len(c.Key) > 200 {
+		return c, nil, problem.Fail(400, "idempotency_key_invalid", "Use an Idempotency-Key of at most 200 bytes.")
 	}
 	data, err := json.Marshal([]any{r.Method, r.URL.Path, r.Header.Get("If-Match"), input})
 	if err != nil {
@@ -74,6 +77,9 @@ func (s *Server) replay(r *http.Request, tx pgx.Tx, p authz.Principal, input any
 	return c, &result, nil
 }
 func (s *Server) completeReplay(r *http.Request, tx pgx.Tx, c replayClaim, result httpkit.Reply) error {
+	if c.Key == "" {
+		return nil
+	}
 	data, err := json.Marshal(result)
 	if err != nil {
 		return err

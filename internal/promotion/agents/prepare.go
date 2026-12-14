@@ -5,12 +5,9 @@ import (
 	"slices"
 
 	"github.com/tyk-swe/olp/internal/access/authz"
-	"github.com/tyk-swe/olp/internal/agents/a2a"
 	"github.com/tyk-swe/olp/internal/agents/publications"
 	agentcontract "github.com/tyk-swe/olp/internal/domain/agent"
-	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/platform/database"
-	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/promotion"
 )
 
@@ -35,7 +32,7 @@ func Prepare(ctx context.Context, q database.Queryer, p authz.Principal, directo
 			return "", err
 		}
 		b := binder{query: q, deps: deps, project: id, bindings: bindings}
-		return agentETag(current), b.verifyCard(ctx, p, publication, current)
+		return agentETag(current), b.authorizePublication(ctx, p, publication, current)
 	})
 	if err != nil {
 		return nil, err
@@ -45,7 +42,7 @@ func Prepare(ctx context.Context, q database.Queryer, p authz.Principal, directo
 	}), nil
 }
 
-func (b binder) verifyCard(ctx context.Context, p authz.Principal, publication Publication, current *agentcontract.Publication) error {
+func (b binder) authorizePublication(ctx context.Context, p authz.Principal, publication Publication, current *agentcontract.Publication) error {
 	prior, err := publishedDefinition(ctx, b.query, current)
 	if err != nil {
 		return err
@@ -67,36 +64,7 @@ func (b binder) verifyCard(ctx context.Context, p authz.Principal, publication P
 			return err
 		}
 	}
-	if err := publications.AuthorizeTrustChange(p, priorOf(current, prior), next); err != nil {
-		return err
-	}
-	if choice.replacement == "" && prior != nil &&
-		agentcontract.DraftDigest(agentcontract.NormalizeDraft(next)) == agentcontract.DraftDigest(*prior) {
-		return nil
-	}
-	bearer, err := b.cardBearer(ctx, next.Agent, choice)
-	defer clear(bearer)
-	if err != nil || a2a.ValidateCard(ctx, b.deps.Egress, *next.Agent, bearer) != nil {
-		return problem.Invalid("agent", "The pinned agent card must declare the configured protocol and JSON-RPC endpoint.")
-	}
-	return nil
-}
-
-func (b binder) cardBearer(ctx context.Context, agent *agentcontract.Definition, choice credentialChoice) ([]byte, error) {
-	if agent.OAuth != nil {
-		return nil, nil
-	}
-	if choice.replacement != "" {
-		return []byte(choice.replacement), nil
-	}
-	if choice.id == nil {
-		return nil, nil
-	}
-	var id string
-	if err := b.query.QueryRow(ctx, `SELECT id::text FROM olp.agent_credentials WHERE id=$1 AND project_id=$2 AND NOT entra_client`, *choice.id, b.project).Scan(&id); err != nil {
-		return nil, err
-	}
-	return b.deps.Keys.Read(ctx, b.query, b.deps.Installation, id, secrets.AgentCredential)
+	return publications.AuthorizeTrustChange(p, priorOf(current, prior), next)
 }
 
 func agentETag(current *agentcontract.Publication) string {

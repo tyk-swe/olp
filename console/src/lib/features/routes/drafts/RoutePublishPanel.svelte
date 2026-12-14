@@ -23,15 +23,17 @@
 </script>
 
 <aside class="card publish-panel" aria-labelledby="publish-heading">
-  <h2 id="publish-heading">Test before activation</h2>
-  <p>
-    Save before you simulate or validate. Saving clears earlier validation, and activation validates the saved draft.
-  </p>
-  {#if editor.policyDirty}<p role="status">
-      Save or reload the routing policy before previewing or activating this route.
-    </p>{/if}
-
-  {#if !editor.isNew && editor.draft.data}
+  <h2 id="publish-heading">Preview and activate</h2>
+  <p>Changes are saved automatically before validation, simulation or activation.</p>
+  {#if editor.isNew}
+    <Button
+      variant="primary"
+      disabled={!editor.canManage || editor.publicationBlocked}
+      onclick={() => editor.create(true)}
+    >
+      Save &amp; Activate
+    </Button>
+  {:else if editor.draft.data}
     {@const draft = editor.draft.data}
     <div class="form-actions">
       <Button
@@ -47,7 +49,7 @@
         disabled={!editor.canManage || editor.publicationBlocked}
         onclick={() => editor.activate(draft)}
       >
-        {editor.busy === 'activate' ? 'Activating…' : 'Activate route'}
+        {editor.busy === 'activate' ? 'Activating…' : editor.hasUnsavedChanges ? 'Save & Activate' : 'Activate route'}
       </Button>
     </div>
     {#if editor.activation}

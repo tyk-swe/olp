@@ -8,7 +8,7 @@ import (
 )
 
 func TestBedrockImageFormatsAndRefusals(t *testing.T) {
-	for _, format := range []string{"png", "jpeg", "gif", "webp"} {
+	for _, format := range []string{"png", "jpeg", "gif", "webp", "svg+xml"} {
 		t.Run(format, func(t *testing.T) {
 			part := Part{Kind: PartImage, MIME: "image/" + format, Data: "aW1hZ2U="}
 			body, err := encodeBedrock(&Generation{Messages: []Message{{Role: "user", Parts: []Part{part}}}}, "model", "generation")
@@ -21,7 +21,7 @@ func TestBedrockImageFormatsAndRefusals(t *testing.T) {
 		name, role, mime, url, data, detail string
 	}{
 		{"remote URL", "user", "image/png", "https://example.com/image.png", "", ""},
-		{"unsupported MIME", "user", "image/svg+xml", "", "aW1hZ2U=", ""},
+		{"invalid MIME", "user", "image/", "", "aW1hZ2U=", ""},
 		{"invalid base64", "user", "image/png", "", "invalid!", ""},
 		{"system image", "system", "image/png", "", "aW1hZ2U=", ""},
 	} {

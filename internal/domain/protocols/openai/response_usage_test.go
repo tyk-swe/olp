@@ -270,16 +270,25 @@ func TestChatStreamCollectsReasoningContent(t *testing.T) {
 	}
 }
 
-func TestChatStreamRejectsReasoningContentAfterFinish(t *testing.T) {
+func TestChatStreamCollectsReasoningContentAfterFinish(t *testing.T) {
 	t.Parallel()
 	events := strings.NewReader(
 		`data: {"id":"chatcmpl-1","object":"chat.completion.chunk","model":"upstream","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}` + "\n\n" +
-			`data: {"id":"chatcmpl-1","object":"chat.completion.chunk","model":"upstream","choices":[{"index":0,"delta":{"reasoning_content":"late"}}]}` + "\n\n" +
+			`data: {"id":"chatcmpl-1","object":"chat.completion.chunk","model":"upstream","choices":[{"index":0,"delta":{"reasoning_content":"late"},"finish_reason":"stop"}]}` + "\n\n" +
 			"data: [DONE]\n\n",
 	)
-	_, err := Stream(wire.Chat, events, 4096, "route")
-	if err == nil || !strings.Contains(err.Error(), "received data after its finish") {
-		t.Fatalf("late reasoning error=%v", err)
+	got, err := Stream(wire.Chat, events, 4096, "route")
+	if err != nil || got.ReasoningText != "late" {
+		t.Fatalf("completion=%+v err=%v", got, err)
+	}
+}
+
+func TestChatStreamDoneWithoutFinishReason(t *testing.T) {
+	t.Parallel()
+	events := strings.NewReader(`data: {"choices":[{"index":0,"delta":{"content":"ok"}}]}` + "\n\ndata: [DONE]\n\n")
+	got, err := Stream(wire.Chat, events, 4096, "route")
+	if err != nil || got.OutputText != "ok" {
+		t.Fatalf("completion=%+v err=%v", got, err)
 	}
 }
 
@@ -297,9 +306,9 @@ func TestDecodeResponseCollectsReasoningContent(t *testing.T) {
 
 func TestTolerantUpstreamResponseAndStreamQuirks(t *testing.T) {
 	t.Parallel()
-	chatBody := []byte(`{"id":"c1","object":"chat.completion.v2","model":"m","choices":[{"index":0,"message":{"role":"assistant","content":[{"type":"text","text":"hel"},{"type":"text","text":"lo"}]}}]}`)
+	chatBody := []byte(`{"id":"c1","object":"chat.completion.v2","model":"m","choices":[{"message":{"role":"model","content":[{"type":"text","text":"hel"},{"type":"text","text":"lo"}]}}]}`)
 	chatComp, err := DecodeChat(chatBody, "route", wire.Chat)
-	if err != nil || chatComp.OutputText != "hello" || chatComp.FinishReason != "stop" {
+	if err != nil || !strings.Contains(string(chatComp.Body), `"index":0`) || chatComp.OutputText != "hello" || chatComp.FinishReason != "stop" {
 		t.Fatalf("array content / omitted finish_reason: %+v %v", chatComp, err)
 	}
 

@@ -139,7 +139,7 @@ export function useWizardModels(dependencies: Dependencies) {
         if (!isCurrent()) return;
         saved.forgetProbe();
         operation.announce(
-          `${result.certified_count} of ${result.attempted_count} reviewed tuples passed server certification. Test the completed draft before activation.`
+          `${result.certified_count} of ${result.attempted_count} reviewed tuples passed server certification.`
         );
       });
     }

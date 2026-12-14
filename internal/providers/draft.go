@@ -134,9 +134,6 @@ func (s *draftService) updateProvider(r *http.Request, _ authz.Principal) (httpk
 }
 
 func (s *draftService) restoreDraft(ctx context.Context, tx pgx.Tx, current *record, v *revisionRow) error {
-	if err := preserveCredentialBoundary(ctx, tx, current.ID, current.Connection.Document(), v.Configuration); err != nil {
-		return err
-	}
 	change, err := connection.Diff(current.Connection.Document(), v.Configuration)
 	if err != nil {
 		return err
@@ -325,9 +322,6 @@ func (s *draftService) storeDraftConfiguration(ctx context.Context, tx pgx.Tx, i
 	if err != nil {
 		return false, err
 	}
-	if err := preserveCredentialBoundary(ctx, tx, id, previous, next); err != nil {
-		return false, err
-	}
 	if err := validateNetworkReference(ctx, tx, id, next.Options.Network); err != nil {
 		return false, err
 	}
@@ -354,32 +348,6 @@ func (s *draftService) storeDraftConfiguration(ctx context.Context, tx pgx.Tx, i
 	}
 	_, err = tx.Exec(ctx, "UPDATE olp.providers SET name=$2,kind=$3,configuration=$4,etag=$5,draft_dirty=true,updated_at=now() WHERE id=$1", id, name, next.Kind, after, ids.New())
 	return err == nil, err
-}
-
-func preserveCredentialBoundary(ctx context.Context, q database.Queryer, providerID string, current, next connection.Configuration) error {
-	move := connection.MoveCredentials(current, next)
-	if !move.Destination {
-		return nil
-	}
-	grantMigration := move.GrantIdentity
-	if grantMigration {
-		if err := q.QueryRow(ctx, `SELECT COALESCE((SELECT a.manifest::jsonb->'origins' FROM olp.plugins a WHERE a.digest=$1)
-			= (SELECT b.manifest::jsonb->'origins' FROM olp.plugins b WHERE b.digest=$2), false)`,
-			current.ProfileRevision, next.ProfileRevision).Scan(&grantMigration); err != nil {
-			return err
-		}
-	}
-	var stored bool
-	if err := q.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM olp.provider_credentials
-		WHERE provider_id=$1 AND revoked_at IS NULL AND (NOT $2 OR plugin_digest IS NULL))
-		OR ($3 AND EXISTS(SELECT 1 FROM olp.provider_network_credentials WHERE provider_id=$1 AND revoked_at IS NULL))`,
-		providerID, grantMigration, move.Network).Scan(&stored); err != nil {
-		return err
-	}
-	if stored {
-		return problem.Fail(422, "credential_destination_changed", "This provider owns unrevoked credential versions bound to its authentication, endpoint, network and profile. Create a new provider or revoke every old credential before supplying credentials for a different destination.")
-	}
-	return nil
 }
 
 type Draft struct {

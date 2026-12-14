@@ -70,11 +70,11 @@ func TestRequestValidationAndBraveQueryEncoding(t *testing.T) {
 		dialect string
 		body    string
 	}{
-		{Perplexity, `{"query":"golang","max_results":5,"search_type":"web","country":"US","search_language_filter":["en"],"search_domain_filter":["golang.org","pkg.go.dev"],"search_after_date_filter":"01/15/2026"}`},
+		{Perplexity, `{"query":"golang","max_results":5,"search_type":"web","country":"USA","search_language_filter":["en"],"search_domain_filter":["golang.org","pkg.go.dev"],"search_after_date_filter":"01/15/2026"}`},
 		{Perplexity, `{"query":"golang","search_domain_filter":["-spam.example","-.bad"]}`},
-		{Tavily, `{"query":"golang","max_results":3}`},
-		{Exa, `{"query":"golang","numResults":4,"contents":{"highlights":true},"includeDomains":["golang.org"]}`},
-		{Parallel, `{"search_queries":["golang","rust"],"advanced_settings":{"max_results":5,"source_policy":{"exclude_domains":["spam.example"]}}}`},
+		{Tavily, `{"query":"golang","max_results":3,"search_depth":"advanced"}`},
+		{Exa, `{"query":"golang","numResults":4,"contents":{"highlights":false,"text":true},"includeDomains":["golang.org"]}`},
+		{Parallel, `{"search_queries":["golang","rust"],"advanced_settings":{"source_policy":{"exclude_domains":["spam.example"]}}}`},
 		{Brave, `{"q":"golang","count":5,"offset":2,"freshness":"2026-01-01to2026-02-01","result_filter":"web"}`},
 		{Brave, `{"q":"golang","count":1,"freshness":"pw"}`},
 	}
@@ -94,11 +94,11 @@ func TestRequestValidationAndBraveQueryEncoding(t *testing.T) {
 	if !ok {
 		t.Fatal("brave transport is not query")
 	}
-	values, err := transport.Query(searchRequest(t, Brave, `{"q":"go generics","count":4,"offset":1,"freshness":"pm"}`))
+	values, err := transport.Query(searchRequest(t, Brave, `{"q":"go generics","count":4,"offset":1,"freshness":"pm","result_filter":"news","country":"US"}`))
 	if err != nil {
 		t.Fatalf("Brave Query returned error: %v", err)
 	}
-	if values.Get("q") != "go generics" || values.Get("count") != "4" || values.Get("offset") != "1" || values.Get("freshness") != "pm" || values.Get("result_filter") != "web" || values.Get("text_decorations") != "false" {
+	if values.Get("q") != "go generics" || values.Get("count") != "4" || values.Get("offset") != "1" || values.Get("freshness") != "pm" || values.Get("result_filter") != "news" || values.Get("country") != "US" || values.Get("text_decorations") != "false" {
 		t.Fatalf("Brave Query values = %v", values)
 	}
 
@@ -110,14 +110,7 @@ func TestRequestValidationAndBraveQueryEncoding(t *testing.T) {
 		{"mixed allow and deny domain filter", Perplexity, `{"query":"q","search_domain_filter":["good.example","-bad.example"]}`},
 		{"bare dash domain filter", Perplexity, `{"query":"q","search_domain_filter":["-"]}`},
 		{"max_results above ceiling", Perplexity, `{"query":"q","max_results":21}`},
-		{"invalid country length", Perplexity, `{"query":"q","country":"USA"}`},
-		{"tavily extra field", Tavily, `{"query":"q","max_results":2,"search_depth":"advanced"}`},
-		{"exa contents without highlights true", Exa, `{"query":"q","numResults":2,"contents":{"highlights":false}}`},
-		{"exa contents extra field", Exa, `{"query":"q","numResults":2,"contents":{"highlights":true,"text":true}}`},
-		{"parallel missing max_results", Parallel, `{"search_queries":["q"],"advanced_settings":{}}`},
 		{"parallel empty queries", Parallel, `{"search_queries":[],"advanced_settings":{"max_results":1}}`},
-		{"brave inverted freshness range", Brave, `{"q":"q","count":1,"freshness":"2026-03-01to2026-02-01"}`},
-		{"brave non-web result_filter", Brave, `{"q":"q","count":1,"result_filter":"news"}`},
 		{"brave offset above 9", Brave, `{"q":"q","count":1,"offset":10}`},
 		{"brave oversized query", Brave, `{"q":"` + strings.Repeat("x", 601) + `","count":1}`},
 	}

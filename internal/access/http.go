@@ -129,8 +129,13 @@ func (s *Server) checkBrowser(r *http.Request, policy browserPolicy) error {
 	if err := checkCookies(r); err != nil {
 		return err
 	}
-	if r.Method != "GET" && r.Method != "HEAD" && r.Header.Get("Origin") != s.Origin {
-		return problem.Fail(403, "origin_denied", "Use the configured console origin.")
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		origins := r.Header.Values("Origin")
+		session, _ := r.Cookie(SessionCookie)
+		requiresOrigin := session != nil || len(origins) > 0
+		if requiresOrigin && (len(origins) != 1 || origins[0] != s.Origin) {
+			return problem.Fail(403, "origin_denied", "Use the configured console origin.")
+		}
 	}
 	if r.Header.Get("Sec-Fetch-Site") == "cross-site" && policy != crossSiteNavigation {
 		return problem.Fail(403, "origin_denied", "Cross-site access is not allowed.")

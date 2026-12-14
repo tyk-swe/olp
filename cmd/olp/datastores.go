@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -46,7 +47,7 @@ func openDatastores(startup context.Context, c Config, pgConfig *pgxpool.Config,
 		}
 		readPool, err := database.Open(startup, readConfig)
 		if err != nil {
-			return datastores{}, errors.New("runtime read database connection failed")
+			return datastores{}, fmt.Errorf("runtime read database: %w", err)
 		}
 		stores.readPool = readPool
 		life.addResource("runtime read PostgreSQL", func(context.Context) error { readPool.Close(); return nil })

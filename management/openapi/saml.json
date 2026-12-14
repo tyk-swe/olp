@@ -400,7 +400,6 @@
             "application/x-www-form-urlencoded": {
               "schema": {
                 "type": "object",
-                "additionalProperties": false,
                 "properties": {
                   "SAMLResponse": {
                     "type": "string"
@@ -675,7 +674,6 @@
     "schemas": {
       "SAMLConfigurationWrite": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "default_role": {
             "type": [
@@ -734,7 +732,6 @@
       },
       "SAMLConfiguration": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "default_role": {
             "type": [
@@ -811,7 +808,6 @@
       },
       "SAMLMetadataImport": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "url": {
             "type": "string",
@@ -825,7 +821,6 @@
       },
       "SAMLImportedMetadata": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "metadata_xml": {
             "type": "string"
@@ -841,7 +836,6 @@
       },
       "SAMLIdentity": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "id": {
             "type": "string",
@@ -880,7 +874,6 @@
       },
       "SAMLIdentities": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "items": {
             "type": "array",

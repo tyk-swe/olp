@@ -2,6 +2,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"encoding/csv"
 	"encoding/json"
@@ -21,6 +22,7 @@ import (
 
 type Runner struct {
 	Getenv func(string) string
+	In     io.Reader
 	Out    io.Writer
 	Err    io.Writer
 }
@@ -30,7 +32,7 @@ var groups = map[string]string{"keys": "api-keys", "config": "configuration"}
 const maxJSONInputBytes = 4 << 20
 
 var (
-	errInvalidJSONInput = errors.New("input file must contain JSON")
+	errInvalidJSONInput = errors.New("input must contain JSON")
 	errLargeJSONInput   = errors.New("JSON input exceeds 4 MiB or cannot be read")
 )
 
@@ -94,8 +96,11 @@ func (runner Runner) generated(ctx context.Context, args []string, jsonErrors bo
 	if err != nil {
 		return commandFailure(management.InvalidInput, err)
 	}
-	if err := checkOptions(options, "body-file", "if-match", "idempotency-key", "output", "format", "path", "query", "all-pages"); err != nil {
+	if err := checkOptions(options, "url", "token", "body", "body-file", "if-match", "idempotency-key", "output", "format", "path", "query", "all-pages"); err != nil {
 		return commandFailure(management.InvalidInput, err)
+	}
+	if len(options["body"]) != 0 && len(options["body-file"]) != 0 {
+		return commandFailure(management.InvalidInput, errors.New("use either --body or --body-file"))
 	}
 	op := found[0]
 	allPages, err := allPagesOption(op, options)
@@ -110,17 +115,15 @@ func (runner Runner) generated(ctx context.Context, args []string, jsonErrors bo
 	if err != nil {
 		return commandFailure(management.InvalidInput, err)
 	}
-	if path := options.one("body-file"); path != "" {
-		body, err := readJSON(path)
-		if errors.Is(err, errInvalidJSONInput) || errors.Is(err, errLargeJSONInput) {
-			return commandFailure(management.InvalidInput, err)
-		}
-		if err != nil {
-			return commandFailure(management.Local, err)
-		}
-		input.Body = body
+	body, err := runner.requestBody(options)
+	if errors.Is(err, errInvalidJSONInput) || errors.Is(err, errLargeJSONInput) {
+		return commandFailure(management.InvalidInput, err)
 	}
-	client, err := runner.client()
+	if err != nil {
+		return commandFailure(management.Local, err)
+	}
+	input.Body = body
+	client, err := runner.client(options)
 	if err != nil {
 		return commandFailure(management.Local, err)
 	}
@@ -231,8 +234,30 @@ func formatResponse(body json.RawMessage, format string) ([]byte, error) {
 	return body, nil
 }
 
-func (runner Runner) client() (*management.Client, error) {
-	return management.NewClient(runner.Getenv("OLP_MANAGEMENT_URL"), runner.Getenv("OLP_MANAGEMENT_TOKEN_FILE"))
+func (runner Runner) managementURL(opts options) string {
+	if _, ok := opts["url"]; ok {
+		return opts.one("url")
+	}
+	return runner.Getenv("OLP_MANAGEMENT_URL")
+}
+
+func (runner Runner) client(opts options) (*management.Client, error) {
+	endpoint := runner.managementURL(opts)
+	if _, ok := opts["token"]; ok {
+		return management.NewClientWithToken(endpoint, opts.one("token"))
+	}
+	if path := runner.Getenv("OLP_MANAGEMENT_TOKEN_FILE"); path != "" {
+		token, err := management.ReadTokenFile(path)
+		if err != nil {
+			return nil, err
+		}
+		return management.NewClientWithToken(endpoint, token)
+	}
+	token := runner.Getenv("OLP_MANAGEMENT_TOKEN")
+	if token == "" {
+		return nil, errors.New("provide --token, OLP_MANAGEMENT_TOKEN_FILE or OLP_MANAGEMENT_TOKEN")
+	}
+	return management.NewClientWithToken(endpoint, token)
 }
 
 func commandName(operation management.Operation) string {
@@ -267,7 +292,8 @@ func (runner Runner) help(group string) error {
 		group = alias
 	}
 	if _, err := fmt.Fprintln(runner.Out, "usage: olp GROUP COMMAND [PATH_VALUES...] [--path NAME=VALUE] [--query NAME=VALUE]\n"+
-		"       [--body-file FILE] [--if-match ETAG] [--idempotency-key KEY] [--output FILE]\n"+
+		"       [--url ORIGIN] [--token TOKEN] [--body JSON | --body-file FILE|-]\n"+
+		"       [--if-match ETAG] [--idempotency-key KEY] [--output FILE]\n"+
 		"Contract-required mutation keys must be explicit; retry an uncertain write with the same key and payload."); err != nil {
 		return err
 	}
@@ -286,7 +312,7 @@ func (runner Runner) help(group string) error {
 			continue
 		}
 		if supportsAllPages(op) {
-			if _, err := fmt.Fprintf(runner.Out, "%s\t%s\t%s %s [--all-pages=true]\n", commandName(op), op.Name, op.Method, op.Path); err != nil {
+			if _, err := fmt.Fprintf(runner.Out, "%s\t%s\t%s %s [--all-pages]\n", commandName(op), op.Name, op.Method, op.Path); err != nil {
 				return err
 			}
 			continue
@@ -320,7 +346,9 @@ func parseOptions(args []string) (options, []string, error) {
 			continue
 		}
 		name, value, hasValue := strings.Cut(strings.TrimPrefix(argument, "--"), "=")
-		if !hasValue {
+		if !hasValue && name == "all-pages" && (i+1 == len(args) || args[i+1] != "true" && args[i+1] != "false") {
+			value = "true"
+		} else if !hasValue {
 			i++
 			if i >= len(args) || strings.HasPrefix(args[i], "--") {
 				return nil, nil, fmt.Errorf("--%s needs a value", name)
@@ -344,6 +372,19 @@ func checkOptions(opts options, names ...string) error {
 	return nil
 }
 
+func (runner Runner) requestBody(opts options) (json.RawMessage, error) {
+	if _, ok := opts["body"]; ok {
+		return readJSONFrom(strings.NewReader(opts.one("body")), maxJSONInputBytes, errLargeJSONInput)
+	}
+	if _, ok := opts["body-file"]; !ok {
+		return nil, nil
+	}
+	if opts.one("body-file") != "-" {
+		return readJSON(opts.one("body-file"))
+	}
+	return readJSONFrom(cmp.Or[io.Reader](runner.In, os.Stdin), maxJSONInputBytes, errLargeJSONInput)
+}
+
 func readJSON(path string) (json.RawMessage, error) {
 	return readBoundedJSON(path, maxJSONInputBytes, errLargeJSONInput)
 }
@@ -354,7 +395,11 @@ func readBoundedJSON(path string, limit int, sizeError error) (json.RawMessage, 
 		return nil, errors.New("cannot open JSON input file")
 	}
 	defer func() { _ = file.Close() }()
-	data, err := io.ReadAll(io.LimitReader(file, int64(limit)+1))
+	return readJSONFrom(file, limit, sizeError)
+}
+
+func readJSONFrom(input io.Reader, limit int, sizeError error) (json.RawMessage, error) {
+	data, err := io.ReadAll(io.LimitReader(input, int64(limit)+1))
 	if err != nil {
 		return nil, sizeError
 	}

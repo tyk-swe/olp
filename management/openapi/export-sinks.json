@@ -439,7 +439,6 @@
     "schemas": {
       "CreateSinkRequest": {
         "type": "object",
-        "additionalProperties": false,
         "required": [
           "name",
           "type",
@@ -460,7 +459,7 @@
           "streams": {
             "type": "array",
             "minItems": 1,
-            "maxItems": 4,
+            "maxItems": 6,
             "uniqueItems": true,
             "items": {
               "type": "string",
@@ -512,7 +511,6 @@
       },
       "UpdateSinkRequest": {
         "type": "object",
-        "additionalProperties": false,
         "required": [
           "name",
           "destination",
@@ -532,7 +530,7 @@
           "streams": {
             "type": "array",
             "minItems": 1,
-            "maxItems": 4,
+            "maxItems": 6,
             "uniqueItems": true,
             "items": {
               "type": "string",
@@ -567,7 +565,6 @@
       },
       "SinkResponse": {
         "type": "object",
-        "additionalProperties": false,
         "required": [
           "id",
           "project_id",
@@ -594,7 +591,7 @@
           "streams": {
             "type": "array",
             "minItems": 1,
-            "maxItems": 4,
+            "maxItems": 6,
             "uniqueItems": true,
             "items": {
               "type": "string",
@@ -651,7 +648,6 @@
           },
           "delivery": {
             "type": "object",
-            "additionalProperties": false,
             "required": [
               "delivered",
               "failed",
@@ -688,7 +684,6 @@
       },
       "SinkListResponse": {
         "type": "object",
-        "additionalProperties": false,
         "required": [
           "items",
           "next_cursor"
@@ -715,7 +710,6 @@
       "ManagedRunEvidence": {
         "type": "object",
         "description": "Gateway-observed run metadata exported by a managed sink.",
-        "additionalProperties": false,
         "properties": {
           "id": {
             "type": "string",
@@ -751,7 +745,6 @@
       "ManagedTraceSpanEvidence": {
         "type": "object",
         "description": "Client-asserted trace span metadata exported by a managed sink. Nanosecond timestamps are decimal strings.",
-        "additionalProperties": false,
         "properties": {
           "id": {
             "type": "string",
@@ -817,7 +810,6 @@
           },
           "attributes": {
             "type": "object",
-            "additionalProperties": false,
             "properties": {
               "gen_ai.usage.input_tokens": {
                 "type": "integer",
@@ -870,7 +862,6 @@
       "ManagedRunEvidenceEvent": {
         "type": "object",
         "description": "Managed sink evidence envelope.",
-        "additionalProperties": false,
         "properties": {
           "version": {
             "type": "integer",
@@ -907,7 +898,6 @@
       "ManagedTraceSpanEvidenceEvent": {
         "type": "object",
         "description": "Managed sink evidence envelope.",
-        "additionalProperties": false,
         "properties": {
           "version": {
             "type": "integer",

@@ -126,14 +126,6 @@
 
   async function pause(key: ApiKey) {
     if (busy) return;
-    if (
-      !(await confirmAction({
-        title: `Pause ${key.name}?`,
-        body: 'New requests using this key are refused once serving replicas pick up the change. Already admitted work is not canceled. Rotate or revoke a key you suspect is compromised instead.',
-        confirmLabel: 'Pause key'
-      }))
-    )
-      return;
     resumeMutation.dismiss();
     revokeMutation.dismiss();
     await pauseMutation.submit(

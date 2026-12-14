@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"slices"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/tyk-swe/olp/internal/domain/oif"
@@ -60,9 +61,6 @@ func (t turn) binding() (*retrieval.Binding, *fault.Error) {
 	if err != nil {
 		return nil, fault.NotFoundError("not_found", "No retrieval binding exists for this key.")
 	}
-	if len(t.r.URL.Query()) > 0 {
-		return nil, fault.InvalidRequest("invalid_parameter", "Retrieval does not accept query parameters.", nil)
-	}
 	if t.store == nil {
 		return nil, fault.ServerError(503, "provider_state_unavailable", "Retrieval bindings are unavailable.")
 	}
@@ -105,9 +103,9 @@ func (t turn) encoded(binding *retrieval.Binding, route *routing.Route) ([]byte,
 	if e != nil {
 		return nil, route, e
 	}
-	doc, parseErr := oif.ParseJSON(body, oif.Limits{MaxBytes: int(t.kernel.Entry.Config.MaxBodyBytes)})
+	doc, parseErr := oif.ParseJSON(body, oif.Limits{AllowDuplicateKeys: true, MaxBytes: int(t.kernel.Entry.Config.MaxBodyBytes)})
 	if parseErr != nil || doc.Root().Kind() != oif.Object {
-		return nil, route, fault.InvalidRequest("invalid_request", "A valid unambiguous JSON query is required.", nil)
+		return nil, route, fault.InvalidRequest("invalid_request", "A valid JSON query is required.", nil)
 	}
 	encoded, encodeErr := retrieval.Encode(binding.Backend, binding.Resource, binding.Fields, body)
 	if encodeErr != nil {
@@ -143,6 +141,13 @@ func (t turn) answer(binding *retrieval.Binding, route *routing.Route, encoded [
 	if e := t.kernel.Retained.AdmitRetainedRequest(ctx, t.x, t.authority, pin, route, false); e != nil {
 		t.refuse(e)
 		return
+	}
+	if query := t.r.URL.Query().Encode(); query != "" {
+		separator := "?"
+		if strings.Contains(endpoint, "?") {
+			separator = "&"
+		}
+		endpoint += separator + query
 	}
 	native, failure := t.kernel.Retained.PinnedDo(ctx, t.x, pin, http.MethodPost, endpoint, encoded, "application/json")
 	if failure != nil {

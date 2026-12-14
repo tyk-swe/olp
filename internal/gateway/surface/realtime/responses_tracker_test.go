@@ -15,7 +15,7 @@ const create = `{"type":"response.create"}`
 
 const fullUsage = `{"input_tokens":40,"output_tokens":9,` +
 	`"input_token_details":{"cached_tokens":12,"audio_tokens":30,"image_tokens":4,"cached_tokens_details":{"audio_tokens":8,"image_tokens":2}},` +
-	`"output_token_details":{"audio_tokens":7}}`
+	`"output_token_details":{"audio_tokens":2,"audio_tokens":7.0}}`
 
 func done(id, usage string) string {
 	return `{"type":"response.done","response":{"id":"` + id + `","usage":` + usage + `}}`
@@ -122,15 +122,12 @@ func TestATerminalEventWithoutTrustworthyUsageLeavesTheSessionIncomplete(t *test
 
 func TestAStrictSessionRefusesFramesItCannotReadUnambiguously(t *testing.T) {
 	cases := map[string]string{
-		"duplicate type":             `{"type":"response.created","type":"response.done","response":{"id":"resp_1"}}`,
-		"type alias":                 `{"Type":"session.updated","type":"response.done","response":{"id":"resp_1","usage":{"input_tokens":1,"output_tokens":1}}}`,
-		"duplicate usage counter":    done("resp_1", `{"input_tokens":1,"input_tokens":9,"output_tokens":1}`),
-		"duplicate unobserved field": `{"type":"session.updated","note":"a","note":"b"}`,
-		"type is not text":           `{"type":7}`,
-		"response is not an object":  `{"type":"response.done","response":"resp_1"}`,
-		"not an object":              `["response.done"]`,
-		"truncated":                  `{"type":"response.done"`,
-		"trailing data":              `{"type":"session.updated"} {}`,
+		"type alias":                `{"Type":"session.updated","type":"response.done","response":{"id":"resp_1","usage":{"input_tokens":1,"output_tokens":1}}}`,
+		"type is not text":          `{"type":7}`,
+		"response is not an object": `{"type":"response.done","response":"resp_1"}`,
+		"not an object":             `["response.done"]`,
+		"truncated":                 `{"type":"response.done"`,
+		"trailing data":             `{"type":"session.updated"} {}`,
 	}
 	for name, frame := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -163,6 +160,7 @@ func TestATransformedSessionReadsOnlyTerminalFrames(t *testing.T) {
 
 func TestFramesAreReadTheSameThroughTheFastAndTheFullDecoder(t *testing.T) {
 	cases := map[string]string{
+		"duplicate type":     `{"type":"session.update","type":"response.create"}`,
 		"flat":               `{"type":"response.create"}`,
 		"flat with spacing":  " {\n\t\"event_id\" : \"evt_1\" , \"type\" : \"response.create\" }\r\n",
 		"flat with scalars":  `{"type":"response.create","sequence":4,"final":true,"note":null}`,
@@ -208,12 +206,11 @@ func TestClientFramesThatAskForNoResponseOweNothing(t *testing.T) {
 
 func TestClientFramesTheTrackerCannotReadLeaveTheSessionIncomplete(t *testing.T) {
 	cases := map[string]func(*realtime.Tracker){
-		"binary":         func(tr *realtime.Tracker) { tr.ClientFrame(websocket.MessageBinary, []byte(create)) },
-		"oversized":      func(tr *realtime.Tracker) { client(tr, `{"type":"x","pad":"`+strings.Repeat("a", 1<<20)+`"}`) },
-		"malformed":      func(tr *realtime.Tracker) { client(tr, `{"type":`) },
-		"duplicate type": func(tr *realtime.Tracker) { client(tr, `{"type":"session.update","type":"response.create"}`) },
-		"type alias":     func(tr *realtime.Tracker) { client(tr, `{"TYPE":"session.update","type":"response.create"}`) },
-		"type not text":  func(tr *realtime.Tracker) { client(tr, `{"type":{"name":"response.create"}}`) },
+		"binary":        func(tr *realtime.Tracker) { tr.ClientFrame(websocket.MessageBinary, []byte(create)) },
+		"oversized":     func(tr *realtime.Tracker) { client(tr, `{"type":"x","pad":"`+strings.Repeat("a", 1<<20)+`"}`) },
+		"malformed":     func(tr *realtime.Tracker) { client(tr, `{"type":`) },
+		"type alias":    func(tr *realtime.Tracker) { client(tr, `{"TYPE":"session.update","type":"response.create"}`) },
+		"type not text": func(tr *realtime.Tracker) { client(tr, `{"type":{"name":"response.create"}}`) },
 		"marked by the caller": func(tr *realtime.Tracker) {
 			tr.Untrackable()
 		},

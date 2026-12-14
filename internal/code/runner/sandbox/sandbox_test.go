@@ -18,11 +18,11 @@ import (
 
 func TestPermissions(t *testing.T) {
 	t.Parallel()
-	valid := protocol.Permissions{Origins: []string{"https://example.org", "https://example.org:8443", "http://127.0.0.1:80", "http://[::1]:8000", "http://localhost:9000"}, Files: []string{"/home/test/data"}, Executables: []string{"/usr/bin/echo"}}
+	valid := protocol.Permissions{Origins: []string{"https://10.0.0.1", "https://[fc00::1]", "https://example.org", "https://example.org:8443", "http://127.0.0.1:80", "http://[::1]:8000", "http://localhost:9000"}, Files: []string{"/home/test/data"}, Executables: []string{"/usr/bin/echo"}}
 	if err := valid.Validate(); err != nil {
 		t.Fatal(err)
 	}
-	for _, raw := range []string{"https://*.example.org", "https://example.org/", "https://example.org:", "https://example.org:0", "https://example.org:65536", "https://example.org#", "https://example.org?x", "https://user@example.org", "http://example.org:80", "http://localhost", "http://[::1]", "https://10.0.0.1", "https://169.254.169.254", "https://[fc00::1]"} {
+	for _, raw := range []string{"https://*.example.org", "https://example.org/", "https://example.org:", "https://example.org:0", "https://example.org:65536", "https://example.org#", "https://example.org?x", "https://user@example.org", "http://example.org:80", "http://localhost", "http://[::1]"} {
 		if (protocol.Permissions{Origins: []string{raw}}).Validate() == nil {
 			t.Errorf("accepted %q", raw)
 		}

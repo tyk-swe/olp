@@ -3,7 +3,7 @@ package cache
 import (
 	"context"
 	"errors"
-	"strings"
+
 	"sync"
 	"sync/atomic"
 	"time"
@@ -22,44 +22,20 @@ const (
 type Remote struct {
 	mu            sync.Mutex
 	configuration coordination.Config
-	control       Commander
-	clients       []*coordination.Client
-	fastPool      atomic.Pointer[[]*coordination.Client]
-	next          atomic.Uint64
-	retry         time.Time
-	closed        bool
+
+	clients  []*coordination.Client
+	fastPool atomic.Pointer[[]*coordination.Client]
+	next     atomic.Uint64
+	retry    time.Time
+	closed   bool
 }
 
-func NewRemote(url, ca string, control Commander) (*Remote, error) {
-	c, err := coordination.Configuration(url, ca, 250*time.Millisecond)
+func NewRemote(url, ca string) (*Remote, error) {
+	c, err := coordination.Configuration(url, ca, 2*time.Second)
 	if err != nil {
 		return nil, errors.New("invalid response cache connection configuration")
 	}
-	return &Remote{configuration: c, control: control}, nil
-}
-
-func serverID(v any) string {
-	s, ok := v.(string)
-	if !ok {
-		return ""
-	}
-	for _, line := range strings.Split(s, "\n") {
-		if id, ok := strings.CutPrefix(strings.TrimSpace(line), "run_id:"); ok {
-			return id
-		}
-	}
-	return ""
-}
-
-// sharesServer reports whether the connected cache is the coordination store
-// itself. Sharing a server would mix cached responses into control-plane data.
-func (r *Remote) sharesServer(ctx context.Context, c *coordination.Client) bool {
-	if r.control == nil {
-		return false
-	}
-	own, e1 := c.Do(ctx, "INFO", "server")
-	other, e2 := r.control.Do(ctx, "INFO", "server")
-	return e1 != nil || e2 != nil || serverID(own) == "" || serverID(other) == "" || serverID(own) == serverID(other)
+	return &Remote{configuration: c}, nil
 }
 
 func (r *Remote) Do(ctx context.Context, args ...string) (any, error) {
@@ -94,13 +70,7 @@ func (r *Remote) connection(ctx context.Context) (*coordination.Client, error) {
 			return nil, ErrUnavailable
 		}
 		first, err := coordination.Open(ctx, r.configuration)
-		if err == nil && r.sharesServer(ctx, first) {
-			err = ErrUnavailable
-		}
 		if err != nil {
-			if first != nil {
-				first.Close()
-			}
 			r.retry = time.Now().Add(reconnectDelay)
 			return nil, ErrUnavailable
 		}

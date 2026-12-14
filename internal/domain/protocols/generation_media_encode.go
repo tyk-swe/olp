@@ -105,10 +105,10 @@ func encodeCallBlock(call wire.ToolCall, target wire.Format, sign bool) (any, er
 		}
 		return gemFnCallPart{FunctionCall: fn}, nil
 	}
-	if !toolName.MatchString(call.Name) || call.ID == "" {
+	if call.Name == "" || call.ID == "" {
 		return nil, unsupported("tool call")
 	}
-	return bedrockToolUsePart{ToolUse: bedrockToolUse{Input: input, Name: call.Name, ToolUseID: call.ID}}, nil
+	return bedrockToolUsePart{ToolUse: bedrockToolUse{Input: input, Name: bedrockToolName(call.Name), ToolUseID: call.ID}}, nil
 }
 
 func (p Part) refusal(reason string) error {
@@ -182,23 +182,17 @@ func encodeImagePart(p Part, target wire.Format) (any, error) {
 		if p.URL != "" {
 			return anthImgPart{Source: anthImgURLSource{Type: "url", URL: p.URL}, Type: "image"}, nil
 		}
-		switch p.MIME {
-		case "image/png", "image/jpeg", "image/gif", "image/webp":
-			return anthImgPart{Source: anthImgB64Source{Data: p.Data, MediaType: p.MIME, Type: "base64"}, Type: "image"}, nil
-		}
+		return anthImgPart{Source: anthImgB64Source{Data: p.Data, MediaType: p.MIME, Type: "base64"}, Type: "image"}, nil
 	case wire.Gemini:
 		return encodeGeminiMedia(p)
 	case wire.Bedrock:
 		if p.URL != "" {
 			return nil, p.refusal("Bedrock requires inline image bytes")
 		}
-		switch p.MIME {
-		case "image/png", "image/jpeg", "image/gif", "image/webp":
-			if _, err := base64.StdEncoding.DecodeString(p.Data); err != nil {
-				return nil, p.refusal("invalid base64 image data")
-			}
-			return bedrockImgPart{Image: bedrockMedia{Format: strings.TrimPrefix(p.MIME, "image/"), Source: bedrockByteSource{Bytes: p.Data}}}, nil
+		if _, err := base64.StdEncoding.DecodeString(p.Data); err != nil {
+			return nil, p.refusal("invalid base64 image data")
 		}
+		return bedrockImgPart{Image: bedrockMedia{Format: mediaSubtype(p.MIME), Source: bedrockByteSource{Bytes: p.Data}}}, nil
 	}
 	return nil, p.refusal(fmt.Sprintf("%s cannot represent format %s", target, p.MIME))
 }
@@ -233,9 +227,6 @@ type bedrockDocument struct {
 func encodeDocumentPart(p Part, target wire.Format, name string) (any, error) {
 	switch target {
 	case wire.Chat, wire.Responses:
-		if (target == wire.Chat && p.MIME != "application/pdf") || (target == wire.Responses && !responsesDocumentFormat(p.MIME)) {
-			return nil, p.refusal(fmt.Sprintf("%s cannot represent document format %s", target, p.MIME))
-		}
 		file := openAIFile{URL: p.URL, Filename: p.Filename}
 		if p.URL == "" {
 			file.Data = p.mediaURL()
@@ -268,7 +259,7 @@ func encodeDocumentPart(p Part, target wire.Format, name string) (any, error) {
 		if p.URL != "" {
 			return nil, p.refusal("Bedrock requires inline document bytes")
 		}
-		format := bedrockDocumentFormat(p.MIME)
+		format := documentExtension(p.MIME)
 		if format == "" {
 			return nil, p.refusal("Bedrock cannot represent format " + p.MIME)
 		}
@@ -283,18 +274,16 @@ func encodeDocumentPart(p Part, target wire.Format, name string) (any, error) {
 func encodeAnthropicDocument(p Part) (any, error) {
 	var source any
 	switch {
-	case p.MIME == "application/pdf" && p.URL != "":
+	case p.URL != "":
 		source = anthImgURLSource{Type: "url", URL: p.URL}
-	case p.MIME == "application/pdf":
-		source = anthImgB64Source{Type: "base64", MediaType: p.MIME, Data: p.Data}
-	case p.MIME == "text/plain" && p.URL == "":
+	case p.MIME == "text/plain":
 		data, err := base64.StdEncoding.DecodeString(p.Data)
 		if err != nil || !utf8.Valid(data) {
 			return nil, p.refusal("the text document requires UTF-8 bytes")
 		}
 		source = anthImgB64Source{Type: "text", MediaType: p.MIME, Data: string(data)}
 	default:
-		return nil, p.refusal("Anthropic cannot represent this source for format " + p.MIME)
+		source = anthImgB64Source{Type: "base64", MediaType: p.MIME, Data: p.Data}
 	}
 	return struct {
 		Type   string `json:"type"`
@@ -335,7 +324,7 @@ func documentExtension(mimeType string) string {
 	if len(extensions) > 0 {
 		return strings.TrimPrefix(extensions[0], ".")
 	}
-	return ""
+	return mediaSubtype(mimeType)
 }
 
 // https://docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_Message.html (2026-12-02)
@@ -360,15 +349,7 @@ func validateBedrockDocumentTurn(parts []any) error {
 func encodeAudioVideoPart(p Part, role string, target wire.Format) (any, error) {
 	switch target {
 	case wire.Gemini:
-		// https://aistudio.google.com/docs/audio#supported-formats and
-		// https://aistudio.google.com/docs/video-understanding#supported-formats (2026-12-02).
-		switch p.MIME {
-		case "audio/wav", "audio/mp3", "audio/aiff", "audio/aac", "audio/ogg", "audio/flac",
-			"audio/mpeg", "audio/m4a", "audio/l16", "audio/opus", "audio/alaw", "audio/mulaw", "audio/webm",
-			"video/mp4", "video/mpeg", "video/mov", "video/avi", "video/x-flv", "video/mpg", "video/webm", "video/wmv", "video/3gpp":
-			return encodeGeminiMedia(p)
-		}
-		return nil, p.refusal("Gemini cannot represent format " + p.MIME)
+		return encodeGeminiMedia(p)
 	case wire.Chat:
 		if p.Kind != PartAudio {
 			break
@@ -420,7 +401,7 @@ func chatAudioFormat(mimeType string) string {
 	case "audio/mpeg", "audio/mp3":
 		return "mp3"
 	}
-	return ""
+	return mediaSubtype(mimeType)
 }
 
 func bedrockMediaFormat(mimeType string) string {
@@ -443,10 +424,6 @@ func bedrockMediaFormat(mimeType string) string {
 		return "wmv"
 	case "video/3gpp":
 		return "three_gp"
-	case "audio/mp3", "audio/opus", "audio/aac", "audio/flac", "audio/mp4", "audio/ogg", "audio/mkv", "audio/mka", "audio/x-aac", "audio/m4a", "audio/mpeg", "audio/mpga", "audio/pcm", "audio/webm",
-		"video/mkv", "video/mov", "video/mp4", "video/webm", "video/flv", "video/mpeg", "video/mpg", "video/wmv":
-		_, format, _ := strings.Cut(mimeType, "/")
-		return format
 	}
-	return ""
+	return mediaSubtype(mimeType)
 }

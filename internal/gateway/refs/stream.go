@@ -68,7 +68,7 @@ func (r *Response) Frame(ctx context.Context, fact *events.AttemptFact, frame []
 	if len(payload) == 0 || payload[0] != '{' {
 		return frame, nil
 	}
-	doc, err := oif.ParseJSON(payload, oif.Limits{MaxBytes: int(r.service.maxEventBytes)})
+	doc, err := oif.ParseJSON(payload, oif.Limits{AllowDuplicateKeys: true, MaxBytes: int(r.service.maxEventBytes)})
 	if err != nil || doc.Root().Kind() != oif.Object {
 		return nil, errResponseMapping
 	}

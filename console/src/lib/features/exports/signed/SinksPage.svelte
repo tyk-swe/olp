@@ -58,7 +58,7 @@
 
 <div class="toolbar">
   <p class="section-help">
-    Sends signed usage and audit records to an HTTPS endpoint so another system can verify them.
+    Sends signed usage and audit records to an HTTP or HTTPS endpoint so another system can verify them.
   </p>
   <div class="page-actions">
     <Button busy={sinks.isFetching} onclick={refresh}>Refresh delivery counts</Button>

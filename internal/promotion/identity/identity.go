@@ -2,7 +2,6 @@ package identity
 
 import (
 	"context"
-	"net/http"
 	"slices"
 
 	"github.com/oapi-codegen/nullable"
@@ -29,10 +28,9 @@ type Fragment struct {
 }
 
 type Deps struct {
-	Access   *access.Server
-	SAML     *saml.API
-	SCIM     *scim.API
-	Identity *http.Client
+	Access *access.Server
+	SAML   *saml.API
+	SCIM   *scim.API
 }
 
 func Parse(document contract.ConfigurationDocument) (Desired, error) {

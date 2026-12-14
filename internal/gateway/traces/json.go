@@ -29,17 +29,6 @@ type traceJSON struct {
 	copied     int64
 }
 
-func (j *traceJSON) optionalObject(kind string) error {
-	start, err := j.Token()
-	if err != nil || start == nil {
-		return err
-	}
-	if start != json.Delim('{') {
-		return errors.New("expected OTLP object")
-	}
-	return j.objectFields(kind)
-}
-
 func (j *traceJSON) object(kind string) error {
 	start, err := j.Token()
 	if err != nil {
@@ -71,42 +60,28 @@ func (j *traceJSON) objectFields(kind string) error {
 
 func (j *traceJSON) field(kind, key string) error {
 	switch {
-	case kind == "request" && key == "resourceSpans":
+	case kind == "request" && (key == "resourceSpans" || key == "resource_spans"):
 		return j.objects("resource")
-	case kind == "request" && key == "resource_spans":
-		return errors.New("expected OTLP camelCase field name")
-	case kind == "resource" && key == "scopeSpans":
+	case kind == "resource" && (key == "scopeSpans" || key == "scope_spans"):
 		return j.objects("scope")
-	case kind == "resource" && key == "scope_spans":
-		return errors.New("expected OTLP camelCase field name")
 	case kind == "scope" && key == "spans":
 		return j.objects("span")
 	case kind == "span" && key == "links":
 		return j.objects("link")
-	case kind == "span" && key == "status":
-		return j.optionalObject("status")
 	}
 	var raw json.RawMessage
 	if err := j.Decode(&raw); err != nil {
 		return err
 	}
-	if kind == "status" && key == "code" {
-		if len(raw) == 0 || (raw[0] < '0' || raw[0] > '9') && raw[0] != '-' {
-			return errors.New("expected numeric OTLP status code")
-		}
-		return nil
-	}
 	if kind != "span" && kind != "link" {
 		return nil
 	}
 	switch key {
-	case "trace_id", "span_id", "parent_span_id":
-		return errors.New("expected OTLP camelCase identifier")
-	case "traceId":
+	case "traceId", "trace_id":
 		return j.id(raw, 16, false)
-	case "spanId":
+	case "spanId", "span_id":
 		return j.id(raw, 8, false)
-	case "parentSpanId":
+	case "parentSpanId", "parent_span_id":
 		if kind == "span" {
 			return j.id(raw, 8, true)
 		}

@@ -2,6 +2,7 @@ package openai
 
 import (
 	"encoding/json"
+	"strconv"
 	"strings"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
@@ -208,6 +209,20 @@ func DecodeChat(body []byte, route string, target wire.Format) (*wire.Completion
 	if model, ok := wire.FieldString(root, "model"); ok {
 		c.ProviderModel = strings.Clone(model)
 	}
+	var changes []oif.Change
+	for i := range choices.Len() {
+		if choice := choices.Elem(i); choice.Kind() == oif.Object && wire.Field(choice, "index").Kind() == oif.Absent {
+			changes = append(changes, oif.Change{Pointer: "/choices/" + strconv.Itoa(i) + "/index", Value: strconv.Itoa(i), Origin: oif.OperationDefault, Reason: "missing choice index defaults to position"})
+		}
+	}
+	if len(changes) > 0 {
+		doc, err = oif.Apply(doc, changes)
+		if err != nil {
+			return nil, err
+		}
+		root = doc.Root()
+		choices = wire.Field(root, "choices")
+	}
 	if err := decodeChatChoices(c, choices); err != nil {
 		return nil, err
 	}
@@ -222,28 +237,19 @@ func DecodeChat(body []byte, route string, target wire.Format) (*wire.Completion
 func decodeChatChoices(c *wire.Completion, choices oif.Value) error {
 	count := choices.Len()
 	var seen map[int64]bool
-	firstIndex := int64(-1)
+	if count > 1 {
+		seen = make(map[int64]bool, count)
+	}
 	for i := range count {
 		choice := choices.Elem(i)
 		if choice.Kind() != oif.Object {
 			return &wire.ProtocolError{Detail: "choice is not an object"}
 		}
 		index, ok := wire.FieldCount(choice, "index")
-		if !ok {
+		if !ok || seen[index] {
 			return &wire.ProtocolError{Detail: "choice index must be a unique non-negative integer"}
 		}
-		if count == 1 {
-			firstIndex = index
-		} else {
-			if seen == nil {
-				seen = make(map[int64]bool, count)
-				if firstIndex >= 0 {
-					seen[firstIndex] = true
-				}
-			}
-			if seen[index] {
-				return &wire.ProtocolError{Detail: "choice index must be a unique non-negative integer"}
-			}
+		if seen != nil {
 			seen[index] = true
 		}
 		finish := ""
@@ -257,8 +263,8 @@ func decodeChatChoices(c *wire.Completion, choices oif.Value) error {
 		if !ok || message.Kind() != oif.Object {
 			return &wire.ProtocolError{Detail: "choice message is not an object"}
 		}
-		if role, ok := wire.FieldString(message, "role"); ok && role != "" && role != "assistant" {
-			return &wire.ProtocolError{Detail: "choice message role is not assistant"}
+		if role := wire.Field(message, "role"); wire.Present(role) && role.Kind() != oif.String {
+			return &wire.ProtocolError{Detail: "choice message role is not a string"}
 		}
 		contentVal, hasContent := message.Lookup("content")
 		var content string

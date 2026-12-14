@@ -29,6 +29,7 @@ import (
 
 func loopbackPolicy() *egress.Policy {
 	return &egress.Policy{
+		Strict:          true,
 		AllowedNetworks: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")},
 		PlainHTTPHosts:  []string{"127.0.0.1"},
 	}
@@ -102,9 +103,9 @@ func newTestTransport(t *testing.T, server *httptest.Server, spool *staging.Spoo
 func TestNewDefaultsAndNilGuards(t *testing.T) {
 	t.Parallel()
 
-	t.Run("nil egress rejects plain http", func(t *testing.T) {
+	t.Run("strict egress rejects plain http", func(t *testing.T) {
 		t.Parallel()
-		tr := New(Deps{})
+		tr := New(Deps{Egress: &egress.Policy{Strict: true}})
 		call := &media.UpstreamCall{
 			Method:   http.MethodGet,
 			Endpoint: media.Path{Path: "v1/videos/vid_1"},

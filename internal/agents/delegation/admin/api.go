@@ -114,9 +114,6 @@ func (a *API) createConsent(r *http.Request, _ authz.Principal) (httpkit.Reply, 
 	}
 	ctx := r.Context()
 	return access.Transact(a.server, r, access.Create("delegation_consents", nil, keyID+":"+agentID).With(database.Authority(database.Shared)), access.Unlocked, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
-		if err := a.server.ConsumeRecent(r, tx, p, "agent_delegation", keyID); err != nil {
-			return httpkit.Reply{}, access.Event{}, err
-		}
 		bounds := release.DelegationBounds{Scopes: consentScopes(input.Scopes), AllowedRoutes: input.AllowedRoutes, AllowedToolsets: input.AllowedToolsets, AllowedAgents: input.AllowedAgents, TTLSeconds: input.TTLSeconds}
 		if !bounds.Valid() {
 			return httpkit.Reply{}, access.Event{}, problem.Invalid("scopes", "Choose valid scopes and resources and a duration of at most 15 minutes.")
@@ -135,12 +132,13 @@ func (a *API) createConsent(r *http.Request, _ authz.Principal) (httpkit.Reply, 
 		if target.Key.ProjectID == nil || target.Agent.ProjectID == nil || *target.Key.ProjectID != *target.Agent.ProjectID || !slices.Contains(target.Key.Policy.Scopes, "delegate") || !bounds.Allowed(target.Agent, target.Key, time.Now()) {
 			return httpkit.Reply{}, access.Event{}, problem.Forbidden()
 		}
+		member := p.UserID()
 		code := "olpc_" + secrets.Token()
 		expires := bounds.Expiry(time.Now(), target.Key.ExpiresAt)
 		if err := insertConsent(ctx, tx, pendingConsent{
 			tokenDigest:    a.auth.Digest(secrets.DelegationTokenDigest, "unissued:"+code),
 			consentDigest:  a.auth.Digest(secrets.DelegationConsentDigest, code),
-			memberID:       p.ID,
+			memberID:       member,
 			projectID:      *target.Key.ProjectID,
 			keyID:          keyID,
 			agentID:        agentID,
@@ -150,7 +148,7 @@ func (a *API) createConsent(r *http.Request, _ authz.Principal) (httpkit.Reply, 
 		}); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		pair := secrets.DelegationPair(a.auth, *target.Key.ProjectID, keyID, agentID, &p.ID)
+		pair := secrets.DelegationPair(a.auth, *target.Key.ProjectID, keyID, agentID, &member)
 		return httpkit.Reply{Status: http.StatusCreated, Body: map[string]any{"consent": code, "expires_at": expires, "delegation_pair_digest": pair}}, access.Event{Action: "agent_delegation.consent", Resource: "api_key", ID: keyID}, nil
 	})
 }

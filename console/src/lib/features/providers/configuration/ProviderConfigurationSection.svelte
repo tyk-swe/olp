@@ -38,7 +38,7 @@
     {#if current.configuration.kind === 'plugin' && editValues}<PluginProfileField
         values={editValues}
         idPrefix="detail"
-        disabled={!canManage || Boolean(busy) || current.state === 'disabled'}
+        disabled={!canManage || Boolean(busy)}
         issues={editorView.validationIssues}
         onChange={editor.touch}
       />{/if}
@@ -48,7 +48,7 @@
       values={editValues}
       idPrefix="detail"
       {editor}
-      disabled={!canManage || Boolean(busy) || current.state === 'disabled'}
+      disabled={!canManage || Boolean(busy)}
       onChange={editor.touch}
     />
   {/if}

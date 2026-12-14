@@ -23,7 +23,7 @@ import (
 const (
 	readChunkBytes             = 64 * 1024
 	DefaultCapacityBytes int64 = 1024 * 1024 * 1024
-	MinCapacityBytes     int64 = 256 * 1024 * 1024
+	MinCapacityBytes     int64 = 16 << 20
 	handleBytes                = 32
 	maxSpoolFiles              = 4096
 

@@ -141,7 +141,7 @@ func (a *API) update(r *http.Request, _ authz.Principal) (httpkit.Reply, error) 
 		if err := changeable(r, current); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		if in.ProjectID != nil || in.Type != "" {
+		if in.ProjectID != nil && *in.ProjectID != current.ProjectID || in.Type != "" && in.Type != current.Type {
 			return httpkit.Reply{}, access.Event{}, problem.Invalid("project_id", "A guardrail's project and type are immutable.")
 		}
 		value, err := a.save(r, tx, p, &current, change, current.ProjectID, current.Type, in.Configuration)

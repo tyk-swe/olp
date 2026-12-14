@@ -220,7 +220,7 @@ func TestPreparedResponseUsesDispatchedInputsAndCallerProjection(t *testing.T) {
 
 func TestPreparedRerankInheritsReturnDocuments(t *testing.T) {
 	t.Parallel()
-	caller := parseRerank(t, `{"model":"route","query":"q","documents":["first","second"],"top_n":1}`)
+	caller := parseRerank(t, `{"model":"route","query":"q","documents":["first",{"text":"second"}],"top_n":1}`)
 	dispatched, err := caller.WithField("return_documents", raw(true))
 	if err != nil {
 		t.Fatal(err)

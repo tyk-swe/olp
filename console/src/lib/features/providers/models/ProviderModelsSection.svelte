@@ -27,7 +27,6 @@
   import CapabilityReview from './CapabilityReview.svelte';
   import CatalogSuggestions from './CatalogSuggestions.svelte';
   import ProviderListingComparison from './ProviderListingComparison.svelte';
-  import { activationReady, DISABLED_EDIT_NOTE, providerDisabled } from '#lib/features/providers/providerReadiness.js';
   import type { ProviderEditor } from '#lib/features/providers/providerEditor.svelte.js';
 
   let { current, editor }: { current: Provider; editor: ProviderEditor } = $props();
@@ -42,9 +41,6 @@
   let manualModelNames = $state('');
   let certificationResults = $state<Record<string, CapabilityCertification>>({});
   let previousProviderEtag = $state('');
-  // Discovery, manual declaration and capability review all fail with the same
-  // 409 on a disabled provider, so they stay locked until it is a draft again.
-  const editingLocked = $derived(providerDisabled(current));
   const profiles = createQuery(providerQueries.profiles);
   // A plugin profile without model discovery has no upstream model list; the
   // operator declares models.
@@ -66,12 +62,12 @@
   });
 
   async function discover() {
-    if (!canManage || editingLocked || refreshPending) return;
+    if (!canManage) return;
     if (await editor.discoverModels()) certificationResults = {};
   }
 
   async function declareModels() {
-    if (!canManage || editingLocked || refreshPending) return;
+    if (!canManage) return;
     const submitted = manualModelNames;
     if (await editor.declareModels(submitted)) {
       if (manualModelNames === submitted) manualModelNames = '';
@@ -102,7 +98,7 @@
     <a class="button button-secondary button-sm" href={resolve('models')}> Inventory view </a>
   </div>
   {#if refreshPending}<Callout tone="warning">
-      The model change succeeded. Refresh the view before another change.
+      The model change succeeded. The view may be out of date.
       {#snippet actions()}<Button small disabled={Boolean(busy)} onclick={editor.retryRefresh}>
           Retry refresh
         </Button>{/snippet}
@@ -113,18 +109,14 @@
         declare more below.{:else}Refresh the model list from the upstream API. The server reconciles existing
         certifications.{/if}
     </p>
-    <Button
-      onclick={discover}
-      busy={busy === 'detail-discover'}
-      disabled={!canManage || Boolean(busy) || refreshPending || editingLocked}
-    >
+    <Button onclick={discover} busy={busy === 'detail-discover'} disabled={!canManage || Boolean(busy)}>
       {busy === 'detail-discover' ? 'Discovering…' : declared ? 'Recheck declared models' : 'Run upstream discovery'}
     </Button>
   </div>
-  {#if editingLocked}<p class="read-only-note">{DISABLED_EDIT_NOTE}</p>{/if}
+
   <ProviderListingComparison {current} {editor} />
-  <CatalogSuggestions {current} {editor} locked={editingLocked} />
-  {#if canManage && !editingLocked && (declared || current.configuration.kind === 'openai_compatible')}<Advanced
+  <CatalogSuggestions {current} {editor} />
+  {#if canManage && (declared || current.configuration.kind === 'openai_compatible')}<Advanced
       label="Manual model identifiers"
       open={declared}
     >
@@ -179,7 +171,7 @@ model-b"
                   options={capabilityOptions.data?.capabilities ?? []}
                   optionsPending={capabilityOptions.isPending}
                   optionsError={capabilityOptions.isError}
-                  disabled={!canManage || Boolean(busy) || refreshPending || editingLocked}
+                  disabled={!canManage || Boolean(busy)}
                   drafts={editor.capabilityDrafts}
                   certification={certificationResults[model.id]}
                   onSave={(enabled, capabilities, providerEtag) =>
@@ -190,11 +182,7 @@ model-b"
                     small
                     onclick={() => certifyModel(modelPage.provider, model.id)}
                     busy={busy === `certify-${model.id}`}
-                    disabled={!canManage ||
-                      Boolean(busy) ||
-                      refreshPending ||
-                      editingLocked ||
-                      !model.capabilities.length}
+                    disabled={!canManage || Boolean(busy) || !model.capabilities.length}
                   >
                     {busy === `certify-${model.id}` ? 'Server-certifying…' : 'Server-certify capabilities'}
                   </Button>
@@ -214,10 +202,6 @@ model-b"
       label="Provider model pages"
     />
   {/if}
-  {#if !editingLocked && !activationReady(current)}<p class="section-help">
-      Each capability needs a fresh certification run by the server. After your last change or certification, test the
-      completed draft before activating it.
-    </p>{/if}
 </section>
 
 <style>

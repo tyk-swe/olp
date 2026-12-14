@@ -1,3 +1,4 @@
+import { isAmount } from '#lib/editing/formats.js';
 import type { MCPServer, MCPServerUpdate } from './serverApi.js';
 import { validated, wholeNumber, type Validation } from '#lib/editing/validation.js';
 
@@ -9,7 +10,6 @@ export type ServerPricingForm = {
   perKeyCallsPerMinute: string;
   perKeyMaxConcurrency: string;
 };
-const pricePattern = /^[0-9]{1,12}(\.[0-9]{1,12})?$/;
 export function serverPricingForm(server: MCPServer): ServerPricingForm {
   return {
     unitPrice: server.unit_price ?? '',
@@ -32,14 +32,14 @@ type ServerPricing = Pick<
   | 'per_key_max_concurrency'
 >;
 function unitPriceError(price: string) {
-  return !price || pricePattern.test(price)
+  return !price || isAmount(price)
     ? undefined
     : 'Use a non-negative decimal unit price, 0 for free, or blank for unpriced.';
 }
 function toolPriceError(name: string, price: string, tools: CatalogTools) {
   if (!price) return undefined;
   if (!tools.some((tool) => tool.name === name)) return `Price only certified tools. ${name} is not in the catalog.`;
-  return pricePattern.test(price) ? undefined : `Use a non-negative decimal price for ${name}.`;
+  return isAmount(price) ? undefined : `Use a non-negative decimal price for ${name}.`;
 }
 function limitError(raw: string, ceiling: number, label: string) {
   return wholeNumber(raw.trim(), { min: 1, max: ceiling }, `${label} must be a whole number from 1 to ${ceiling}.`);

@@ -5,8 +5,8 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"net/url"
 	"regexp"
-	"slices"
 	"strings"
 	"time"
 
@@ -109,12 +109,31 @@ func (s *Admission) BrowserOriginAllowed(r *http.Request) bool {
 	if len(values) != 1 {
 		return false
 	}
-	return slices.Contains(s.Config.CORSAllowedOrigins, values[0]) || ingress.SameOrigin(r, values[0]) && values[0] == s.GatewayOrigin(r)
+	return s.allowedOrigin(values[0]) || ingress.SameOrigin(r, values[0]) && values[0] == s.GatewayOrigin(r)
 }
 
-// cors permits browser SDK clients only from explicitly configured origins.
+func (s *Admission) allowedOrigin(origin string) bool {
+	if origin == "" {
+		return false
+	}
+	for _, pattern := range s.Config.CORSAllowedOrigins {
+		if pattern == "*" || pattern == origin {
+			return true
+		}
+		scheme, domain, wildcard := strings.Cut(pattern, "://*.")
+		if !wildcard {
+			continue
+		}
+		u, err := url.Parse(origin)
+		if err == nil && u.Scheme == scheme && u.User == nil && u.Path == "" && u.RawQuery == "" && u.Fragment == "" && len(u.Host) > len(domain)+1 && strings.HasSuffix(strings.ToLower(u.Host), "."+strings.ToLower(domain)) {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *Admission) cors(w http.ResponseWriter, r *http.Request) {
-	if !slices.Contains(s.Config.CORSAllowedOrigins, r.Header.Get("Origin")) {
+	if !s.allowedOrigin(r.Header.Get("Origin")) {
 		return
 	}
 	h := w.Header()
@@ -127,7 +146,13 @@ func (s *Admission) Preflight(w http.ResponseWriter, r *http.Request) {
 	s.cors(w, r)
 	h := w.Header()
 	h.Set("Access-Control-Allow-Methods", "GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS")
-	h.Set("Access-Control-Allow-Headers", "Authorization, Idempotency-Key, X-Api-Key, X-Goog-Api-Key, X-Goog-Api-Client, X-Goog-Upload-Protocol, X-Goog-Upload-Command, X-Goog-Upload-Header-Content-Length, X-Goog-Upload-Header-Content-Type, X-Goog-Upload-Offset, Anthropic-Version, Anthropic-Beta, Anthropic-Dangerous-Direct-Browser-Access, Content-Type, X-Request-Id, X-OLP-Routing, X-OLP-Cache, OpenAI-Organization, OpenAI-Project, OpenAI-Beta, X-OLP-API-Key, X-OLP-Client-Contract, X-OLP-Route, X-OLP-Attribution, X-OLP-Guardrails, X-OLP-End-User, X-OLP-Provider-Credential, X-OLP-Continuation, X-OLP-Continuation-Handle, X-OLP-Submission-ID, X-OLP-Delegating-Key, X-OLP-Delegation-Consent, X-OLP-Agent-Identity, X-Stainless-Lang, X-Stainless-Package-Version, X-Stainless-OS, X-Stainless-Arch, X-Stainless-Runtime, X-Stainless-Runtime-Version, X-Stainless-Retry-Count, X-Stainless-Timeout, X-Stainless-Helper-Method")
+	h.Add("Vary", "Access-Control-Request-Headers")
+	requested := strings.TrimSpace(strings.Join(r.Header.Values("Access-Control-Request-Headers"), ", "))
+	if requested != "" && h.Get("Access-Control-Allow-Origin") != "" {
+		h.Set("Access-Control-Allow-Headers", requested)
+	} else {
+		h.Set("Access-Control-Allow-Headers", "Authorization, Idempotency-Key, X-Api-Key, X-Goog-Api-Key, X-Goog-Api-Client, X-Goog-Upload-Protocol, X-Goog-Upload-Command, X-Goog-Upload-Header-Content-Length, X-Goog-Upload-Header-Content-Type, X-Goog-Upload-Offset, Anthropic-Version, Anthropic-Beta, Anthropic-Dangerous-Direct-Browser-Access, Content-Type, X-Request-Id, X-OLP-Routing, X-OLP-Cache, OpenAI-Organization, OpenAI-Project, OpenAI-Beta, X-OLP-API-Key, X-OLP-Client-Contract, X-OLP-Route, X-OLP-Attribution, X-OLP-Guardrails, X-OLP-End-User, X-OLP-Provider-Credential, X-OLP-Continuation, X-OLP-Continuation-Handle, X-OLP-Submission-ID, X-OLP-Delegating-Key, X-OLP-Delegation-Consent, X-OLP-Agent-Identity, X-Stainless-Lang, X-Stainless-Package-Version, X-Stainless-OS, X-Stainless-Arch, X-Stainless-Runtime, X-Stainless-Runtime-Version, X-Stainless-Retry-Count, X-Stainless-Timeout, X-Stainless-Helper-Method")
+	}
 	h.Set("Access-Control-Max-Age", "600")
 	w.WriteHeader(http.StatusNoContent)
 }

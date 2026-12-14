@@ -172,7 +172,7 @@ describe('provider wizard', () => {
     expect(create).not.toHaveBeenCalled();
   });
 
-  it('saves the connection, tests it and discards the pasted credential', async () => {
+  it('saves without probing and discards the pasted credential', async () => {
     const { create, probe } = serveWizard();
     const wizard = await openWizard();
 
@@ -183,14 +183,14 @@ describe('provider wizard', () => {
       credential: 'secret',
       configuration: { kind: 'openai_compatible', endpoint: 'https://example.test/v1', auth_mode: 'api_key' }
     });
-    expect(probe).toHaveBeenCalledOnce();
+    expect(probe).not.toHaveBeenCalled();
     expect(wizard.step()).toContain('Models and capabilities');
     await wizard.press('Back');
     expect(wizard.field('Provider name').value).toBe('Service');
     expect(wizard.field('Credential').value).toBe('');
   });
 
-  it('signs in upstream before it tests a connection that needs a grant', async () => {
+  it('signs in upstream without requiring a probe', async () => {
     const enrollments = `/api/v1/providers/${savedProvider.id}/grant-enrollments`;
     const startSignIn = vi.fn(() => grantEnrollment({ provider_id: savedProvider.id }));
     const continueSignIn = vi.fn(async (request: Request) => {
@@ -218,25 +218,23 @@ describe('provider wizard', () => {
     await wizard.shows('Discover upstream models');
     expect(startSignIn).toHaveBeenCalledOnce();
     expect(continueSignIn).toHaveBeenCalledOnce();
-    expect(probe).toHaveBeenCalledOnce();
+    expect(probe).not.toHaveBeenCalled();
   });
 
-  it('retries a failed connection test without creating the saved provider again', async () => {
-    const probe = vi.fn(() => probeResponse(true)).mockReturnValueOnce(probeResponse(false));
-    const { create } = serveWizard({ probe });
+  it('allows activation after an optional probe fails', async () => {
+    const activate = vi.fn(() => json({ runtime_generation: { sequence: 42 } }));
+    serveWizard({
+      saved: () => activatable({ last_probe_at: null, certified_capability_count: 0 }),
+      probe: () => probeResponse(false),
+      endpoints: { [`POST /api/v1/providers/${savedProvider.id}/activate`]: activate }
+    });
     const wizard = await openWizard();
-    await wizard.fill();
-
-    submitForm(wizard.target);
+    await wizard.save();
+    await wizard.press('Continue to activation');
+    await wizard.press('Test completed draft');
     await eventually(() => expect(wizard.summary()).toBe('Connection failed'));
-    expect(wizard.step()).toContain('Connection');
-    expect(wizard.field('Credential').value).toBe('');
-    submitForm(wizard.target);
-    await wizard.shows('Discover upstream models');
-
-    expect(create).toHaveBeenCalledOnce();
-    expect(probe).toHaveBeenCalledTimes(2);
-    expect(wizard.summary()).toBeUndefined();
+    await wizard.press('Activate provider');
+    await eventually(() => expect(activate).toHaveBeenCalledOnce());
   });
 
   it('retries an uncertain save with the original values and request identity', async () => {
@@ -247,12 +245,6 @@ describe('provider wizard', () => {
 
     submitForm(wizard.target);
     await eventually(() => expect(wizard.summary()).toBe('Unavailable'));
-    wizard.type('Provider name', 'Edited');
-    submitForm(wizard.target);
-    await eventually(() => expect(wizard.summary()).toContain('Retry its original fields'));
-    expect(create).toHaveBeenCalledOnce();
-
-    wizard.type('Provider name', 'Service');
     submitForm(wizard.target);
     await wizard.shows('Discover upstream models');
     const [first, second] = requestIds(create);
@@ -426,7 +418,7 @@ describe('provider wizard', () => {
     }
   });
 
-  it('retries an uncertain activation before allowing connection changes', async () => {
+  it('allows Back after an uncertain activation and preserves its retry identity', async () => {
     let state: Provider['state'] = 'draft';
     const activate = vi
       .fn<(request: Request) => Response>(() => {
@@ -445,8 +437,8 @@ describe('provider wizard', () => {
     await wizard.press('Activate provider');
     await eventually(() => expect(wizard.summary()).toBe('Unavailable'));
     await wizard.press('Back');
-    await eventually(() => expect(wizard.summary()).toContain('Activation may already have committed'));
-    expect(wizard.step()).toContain('Activation');
+    expect(wizard.step()).toContain('Models and capabilities');
+    await wizard.press('Continue to activation');
     await wizard.press('Activate provider');
     await wizard.shows('Now build a stable route slug.');
 

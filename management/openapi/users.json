@@ -872,7 +872,6 @@
         "type": "object"
       },
       "EnrollPasswordRequest": {
-        "additionalProperties": false,
         "properties": {
           "new_password": {
             "type": "string",
@@ -885,7 +884,6 @@
         "type": "object"
       },
       "RecentAuthenticationRequest": {
-        "additionalProperties": false,
         "properties": {
           "current_password": {
             "type": "string",
@@ -969,7 +967,6 @@
       },
       "MFAEnrollmentRequest": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "kind": {
             "type": "string",
@@ -995,7 +992,6 @@
       },
       "MFAEnrollment": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "kind": {
             "type": "string",
@@ -1033,7 +1029,6 @@
       },
       "MFAVerificationRequest": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "challenge": {
             "type": "string",
@@ -1063,7 +1058,6 @@
       },
       "MFARecoveryCodes": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "recovery_codes": {
             "type": [
@@ -1081,7 +1075,6 @@
       },
       "MFAEnrollmentComplete": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "enrolled": {
             "type": "boolean"
@@ -1103,7 +1096,6 @@
       },
       "MFABootstrapSession": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "session": {
             "$ref": "./shared.json#/components/schemas/SessionResponse"
@@ -1122,7 +1114,6 @@
       },
       "MFAStatus": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "etag": {
             "type": "string",
@@ -1139,7 +1130,6 @@
             "type": "array",
             "items": {
               "type": "object",
-              "additionalProperties": false,
               "properties": {
                 "id": {
                   "type": "string",

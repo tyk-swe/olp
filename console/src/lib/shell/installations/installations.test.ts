@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   addBookmark,
-  bookmarkOrigin,
   installationOrigin,
   readInstallations,
   removeBookmark,
@@ -9,7 +8,6 @@ import {
   storedBookmarks
 } from './installations';
 
-const current = 'https://current.example.test';
 const gateway = { name: 'Gateway', origin: 'https://gateway.example.test' };
 const other = { name: 'Other', origin: 'https://other.example.test' };
 const saved = (entries: unknown) => ({ getItem: () => JSON.stringify(entries) });
@@ -40,18 +38,13 @@ describe('installation bookmarks', () => {
     expect(installationOrigin(value).ok).toBe(false);
   });
 
-  it('rejects another installation on the same hostname because cookies are shared across ports', () => {
-    const bookmarks = [{ ...other, origin: 'https://other.example.test:8443' }];
-    expect(bookmarkOrigin(current, current, bookmarks)).toEqual({ ok: true, value: current });
-    expect(bookmarkOrigin('https://new.example.test', current, bookmarks)).toEqual({
+  it('keeps different localhost ports as distinct installations', () => {
+    const { storage } = writer();
+    const first = { name: 'First', origin: 'http://localhost:8080' };
+    expect(addBookmark(storage, [first], 'Second', 'http://localhost:8081')).toEqual({
       ok: true,
-      value: 'https://new.example.test'
+      value: [first, { name: 'Second', origin: 'http://localhost:8081' }]
     });
-    for (const value of ['https://current.example.test:8443', 'https://other.example.test:9443']) {
-      const result = bookmarkOrigin(value, current, bookmarks);
-      expect(result.ok).toBe(false);
-      if (!result.ok) expect(result.formError).toMatch(/distinct hostname/i);
-    }
   });
 
   it('restores valid bookmarks with normalized names, origins and duplicate removal', () => {
@@ -102,27 +95,27 @@ describe('installation bookmark helpers', () => {
   it('reads bookmarks through the accessor only inside the result capture', () => {
     const getItem = vi.fn().mockReturnValue(JSON.stringify([other]));
 
-    expect(storedBookmarks(() => ({ getItem }), current)).toEqual({ ok: true, value: [other] });
+    expect(storedBookmarks(() => ({ getItem }))).toEqual({ ok: true, value: [other] });
     expect(getItem).toHaveBeenCalledOnce();
   });
 
   it('reports a storage failure as a result instead of throwing', () => {
     const result = storedBookmarks(() => {
       throw new Error('storage blocked');
-    }, current);
+    });
 
     expect(result.ok).toBe(false);
   });
 
-  it('drops stored bookmarks that would share a hostname with the current installation', () => {
+  it('keeps stored bookmarks that would share a hostname with the current installation', () => {
     const entries = [{ name: 'Same host', origin: 'https://current.example.test:8443' }, other];
 
-    expect(storedBookmarks(() => saved(entries), current)).toEqual({ ok: true, value: [other] });
+    expect(storedBookmarks(() => saved(entries))).toEqual({ ok: true, value: entries });
   });
 
   it('adds and persists a validated bookmark, returning the saved list', () => {
     const { setItem, storage } = writer();
-    const result = addBookmark(storage, current, [other], ' New ', 'https://NEW.example.test:443/');
+    const result = addBookmark(storage, [other], ' New ', 'https://NEW.example.test:443/');
 
     expect(result).toEqual({ ok: true, value: [other, { name: 'New', origin: 'https://new.example.test' }] });
     expect(setItem).toHaveBeenCalledOnce();
@@ -130,7 +123,7 @@ describe('installation bookmark helpers', () => {
 
   it('rejects an invalid bookmark without touching storage', () => {
     const { setItem, storage } = writer();
-    const result = addBookmark(storage, current, [], '   ', 'https://new.example.test');
+    const result = addBookmark(storage, [], '   ', 'https://new.example.test');
 
     expect(result.ok).toBe(false);
     expect(setItem).not.toHaveBeenCalled();

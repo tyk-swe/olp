@@ -16,13 +16,12 @@
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
-  import { errorMessage, isEtagMismatch } from '#lib/management/http.js';
+  import { errorMessage } from '#lib/management/http.js';
   import ConflictNotice from '#lib/components/ConflictNotice.svelte';
   import ReauthenticateDialog from '#lib/features/identity/profile/ReauthenticateDialog.svelte';
   import {
     acceptRemote,
     beginReload,
-    conflictNotice,
     initialConcurrentEdit,
     markConflict,
     markDirty,
@@ -49,7 +48,7 @@
   let message = $state('');
   let profileEditVersion = 0;
   let profileSync = $state(initialConcurrentEdit());
-  const profileConcurrentNotice = $derived(conflictNotice(profileSync));
+  const profileConcurrentNotice = $derived(profileSync.conflict ? 'conflict' : null);
   const queryClient = useQueryClient();
 
   const profile = createQuery(profileQueries.current);
@@ -132,14 +131,9 @@
     }
     displayNameError = '';
     message = '';
-    const snapshotEtag = profileSync.snapshotEtag;
-    if (!snapshotEtag) {
-      profileSave.check(formProblem('Reload your profile before saving.'));
-      return;
-    }
     const submittedVersion = profileEditVersion;
     await profileSave.run(
-      () => updateProfile({ ...profile.data, etag: snapshotEtag }, { display_name: checked.value }),
+      () => updateProfile({ display_name: checked.value }),
       async (updated) => {
         const hasInterveningEdits = profileEditVersion !== submittedVersion;
         profileSync = markSaved(updated.etag, hasInterveningEdits);
@@ -151,10 +145,6 @@
       },
       {
         failure: (cause) => {
-          if (isEtagMismatch(cause)) {
-            profileSync = markConflict(profileSync);
-            return '';
-          }
           return errorMessage(cause, 'The profile could not be updated.');
         }
       }

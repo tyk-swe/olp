@@ -81,7 +81,7 @@ func (a *API) update(r *http.Request, _ authz.Principal) (httpkit.Reply, error) 
 	switch key {
 	case "trace_url_template":
 		if !validTraceURLTemplate(input.Value) {
-			return httpkit.Reply{}, problem.Invalid("value", "Use an HTTPS URL with {trace_id}, or leave it empty.")
+			return httpkit.Reply{}, problem.Invalid("value", "Use an HTTP or HTTPS URL with {trace_id}, or leave it empty.")
 		}
 	case "retention.requests_days", "retention.usage_days", "retention.audit_days":
 		n, err := strconv.Atoi(input.Value)
@@ -165,7 +165,7 @@ func validTraceURLTemplate(value string) bool {
 	}
 	resolved := strings.ReplaceAll(value, placeholder, "0123456789abcdef0123456789abcdef")
 	parsed, err := url.Parse(resolved)
-	if err != nil || parsed.Scheme != "https" || parsed.Hostname() == "" || parsed.User != nil || strings.ContainsAny(resolved, "{}\\ \t\r\n") {
+	if err != nil || (parsed.Scheme != "https" && parsed.Scheme != "http") || parsed.Hostname() == "" || parsed.User != nil || strings.ContainsAny(parsed.Path+parsed.Fragment, "{}") || strings.ContainsAny(resolved, "\\ \t\r\n") {
 		return false
 	}
 	if parsed.Port() == "" {

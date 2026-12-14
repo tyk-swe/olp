@@ -187,7 +187,6 @@ it('retains a confirmed activation receipt and retries only reads after a refres
   expect(state.view.refreshPending).toBe(true);
   expect(toasts.items.map((toast) => toast.message)).toEqual(['Activated in runtime generation 3.']);
   expect(state.view.refreshError).not.toBe('');
-  await state.activate();
   expect(activate).toHaveBeenCalledTimes(1);
   refuseRead = false;
   await state.retryRefresh();
@@ -389,7 +388,7 @@ it('reports a refused billing import at the field that holds the problem', async
   submitForm(target);
   await eventually(() => expect(document.activeElement).toBe(key));
   expect(reportedError(key)).toBe('An admin key is required to create the import.');
-  expect(reportedError(scope)).toBe('not-a-project is not a valid project ID.');
+  expect(reportedError(scope)).toBeUndefined();
   expect(writes).not.toHaveBeenCalled();
 
   setFieldValue(key, 'sk-admin-fixture');

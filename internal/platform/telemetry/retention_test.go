@@ -152,6 +152,9 @@ func TestKeepHTTPRefusalAtZeroSampleRatio(t *testing.T) {
 	t.Parallel()
 	exported := make(chan trace.TraceID, 1)
 	receiver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer fixture" || r.Header.Get("X-Source") != "test" {
+			t.Error("missing OTLP environment headers")
+		}
 		data, err := io.ReadAll(r.Body)
 		if err != nil {
 			t.Error(err)
@@ -178,7 +181,12 @@ func TestKeepHTTPRefusalAtZeroSampleRatio(t *testing.T) {
 		w.Header().Set("Content-Type", "application/x-protobuf")
 	}))
 	defer receiver.Close()
-	h, err := Install(Config{Endpoint: receiver.URL + "/v1/traces", SampleRatio: 0, Retention: Retention{KeepErrors: true}}, func(string) (string, bool) { return "", false })
+	h, err := Install(Config{Endpoint: receiver.URL + "/v1/traces", SampleRatio: 0, Retention: Retention{KeepErrors: true}}, func(name string) (string, bool) {
+		if name == "OTEL_EXPORTER_OTLP_TRACES_HEADERS" {
+			return "", true
+		}
+		return "Authorization=Bearer%20fixture,X-Source=test", true
+	})
 	if err != nil {
 		t.Fatal(err)
 	}

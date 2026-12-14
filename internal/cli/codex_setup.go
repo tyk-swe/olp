@@ -74,9 +74,9 @@ func checkCodeSetupOptions(action string, opts options) error {
 			return errors.New("--route and --gateway-url are required")
 		}
 		if action == "apply" {
-			return checkOptions(opts, "route", "gateway-url", "project", "model", "revision")
+			return checkOptions(opts, "url", "token", "route", "gateway-url", "project", "model", "revision")
 		}
-		return checkOptions(opts, "route", "gateway-url", "project", "model")
+		return checkOptions(opts, "url", "token", "route", "gateway-url", "project", "model")
 	default:
 		return errors.New("unknown code-setup command; use olp code-setup help")
 	}
@@ -121,7 +121,7 @@ func (runner Runner) showCodeSetup(action, path string, p codexPublication) erro
 }
 
 func (runner Runner) codexFragment(ctx context.Context, opts options) (codexPublication, codexDocument, error) {
-	client, err := runner.client()
+	client, err := runner.client(opts)
 	if err != nil {
 		return codexPublication{}, codexDocument{}, err
 	}

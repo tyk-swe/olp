@@ -3,7 +3,9 @@ package egress
 import (
 	"cmp"
 	"encoding/json"
+	"fmt"
 	"net/textproto"
+	"net/url"
 	"slices"
 	"strings"
 )
@@ -66,3 +68,21 @@ func (s Sensitive) Redact(text string) string {
 
 // Contains reports whether text holds any recorded value.
 func (s Sensitive) Contains(text string) bool { return s.Redact(text) != text }
+
+type connectionError struct {
+	service string
+	cause   error
+	detail  string
+}
+
+func (e connectionError) Error() string {
+	return fmt.Sprintf("%s connection failed: %s", e.service, e.detail)
+}
+func (e connectionError) Unwrap() error { return e.cause }
+
+func ConnectionError(service string, cause error, password string) error {
+	var sensitive Sensitive
+	encoded := strings.TrimPrefix(url.UserPassword("", password).String(), ":")
+	sensitive.Add(password, encoded, url.QueryEscape(password), url.PathEscape(password))
+	return connectionError{service, cause, sensitive.Redact(cause.Error())}
+}

@@ -8,6 +8,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/attribution"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
+	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/identity/workload"
 )
 
@@ -16,8 +17,7 @@ func invalid(field, detail string) error {
 }
 
 func WorkloadPolicy(m workload.Mapping) KeyPolicy {
-	template := m.LimitTemplate
-	return KeyPolicy{Scopes: m.Scopes, AllowedToolsets: m.AllowedToolsets, AllowedAgents: m.AllowedAgents, AllowedRoutes: []string{}, AllowedAttributionKeys: []string{}, AllowedRouteGroups: m.RouteGroups, LimitTemplate: &template, AllowProviderState: m.AllowProviderState}
+	return KeyPolicy{Scopes: m.Scopes, AllowedToolsets: m.AllowedToolsets, AllowedAgents: m.AllowedAgents, AllowedRoutes: []string{}, AllowedAttributionKeys: []string{}, AllowedRouteGroups: m.RouteGroups, LimitTemplate: ptr.NonZero(m.LimitTemplate), AllowProviderState: m.AllowProviderState}
 }
 
 func (p KeyPolicy) AttributionPolicy() attribution.Policy {

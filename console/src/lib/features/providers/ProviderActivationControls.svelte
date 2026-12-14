@@ -2,10 +2,9 @@
   import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import { confirmAction } from '#lib/components/confirm.js';
-  import ActivationChecklist from './ActivationChecklist.svelte';
   import type { Provider } from '#lib/domain/providers/api.js';
   import type { ProviderEditor } from './providerEditor.svelte';
-  import { activationReady, capabilitiesCertified, probeReady, providerDisabled } from './providerReadiness';
+  import { activationReady, providerDisabled } from './providerReadiness';
   import { formatDate, stateLabel } from '#lib/format.js';
   let { current, editor, canSave }: { current: Provider; editor: ProviderEditor; canSave: boolean } = $props();
   const editorView = $derived(editor.view);
@@ -13,7 +12,7 @@
   const canManage = $derived(editor.canManage);
   const dirty = $derived(editorView.dirty);
   const pendingRefresh = $derived(editorView.refreshPending);
-  const editingLocked = $derived(providerDisabled(current));
+  const disabledProvider = $derived(providerDisabled(current));
   const hasDraft = $derived(current.state === 'draft' || (current.state === 'active' && current.pending_activation));
   async function disable() {
     if (
@@ -30,23 +29,13 @@
 </script>
 
 {#if hasDraft}
-  <div class="requirements">
-    <ActivationChecklist
-      items={[
-        { label: 'Capabilities certified', done: capabilitiesCertified(current) },
-        { label: 'Completed draft tested', done: probeReady(current) }
-      ]}
-    />
-  </div>
+  {#if !current.enabled_model_count}<p class="live-note">Enable at least one model to activate this provider.</p>{/if}
   {#if !current.connector_ready}<p class="live-note">
       This build carries no connector for {stateLabel(current.configuration.kind)}
       providers, so the draft cannot be activated.
     </p>{/if}
-{:else if editingLocked}
-  <p class="live-note">
-    This provider is disabled. No revision is serving traffic. Restore it as a draft to edit, re-certify, and activate
-    it again.
-  </p>
+{:else if disabledProvider}
+  <p class="live-note">This provider is disabled. No revision is serving traffic. You can edit it while disabled.</p>
 {:else if current.active_revision != null}
   <p class="live-note">
     Revision {current.active_revision} is live. No changes are pending.
@@ -58,7 +47,7 @@
     variant={dirty ? 'primary' : 'secondary'}
     busy={busy === 'save' || undefined}
     onclick={editor.saveDraft}
-    disabled={!canManage || Boolean(busy) || Boolean(pendingRefresh) || !canSave || editingLocked}
+    disabled={!canManage || Boolean(busy) || !canSave}
   >
     Save draft
   </Button>
@@ -66,45 +55,30 @@
     <Button
       busy={busy === 'detail-probe' || undefined}
       onclick={editor.probe}
-      disabled={!canManage ||
-        Boolean(busy) ||
-        Boolean(pendingRefresh) ||
-        dirty ||
-        !canSave ||
-        !capabilitiesCertified(current)}
+      disabled={!canManage || Boolean(busy) || dirty || !canSave}
     >
       {busy === 'detail-probe' ? 'Testing completed draft…' : 'Test completed draft'}
     </Button>
     <Button
-      variant={dirty || editingLocked ? 'secondary' : 'primary'}
+      variant={dirty ? 'secondary' : 'primary'}
       busy={busy === 'detail-activate' || undefined}
       onclick={editor.activate}
-      disabled={!canManage ||
-        Boolean(busy) ||
-        Boolean(pendingRefresh) ||
-        dirty ||
-        !canSave ||
-        !activationReady(current)}
+      disabled={!canManage || Boolean(busy) || dirty || !canSave || !activationReady(current)}
     >
       Activate changes
     </Button>
   {/if}
-  {#if canManage && editingLocked}
+  {#if canManage && disabledProvider}
     <Button
       variant="primary"
       busy={busy === 'detail-restore-draft' || undefined}
       onclick={editor.restoreDraft}
-      disabled={Boolean(busy) || Boolean(pendingRefresh)}
+      disabled={Boolean(busy)}
     >
       {busy === 'detail-restore-draft' ? 'Restoring provider…' : 'Restore provider as draft'}
     </Button>
   {:else if canManage && current.active_revision != null}
-    <Button
-      variant="danger"
-      busy={busy === 'detail-disable' || undefined}
-      onclick={disable}
-      disabled={Boolean(busy) || Boolean(pendingRefresh)}
-    >
+    <Button variant="danger" busy={busy === 'detail-disable' || undefined} onclick={disable} disabled={Boolean(busy)}>
       {busy === 'detail-disable' ? 'Disabling…' : 'Disable provider'}
     </Button>
   {/if}
@@ -112,7 +86,7 @@
 {#if pendingRefresh}
   <div class="notice">
     <Callout tone="warning">
-      <p role="status">The provider change succeeded. Retry refreshing the view before another change.</p>
+      <p role="status">The provider change succeeded. The view may be out of date.</p>
       {#snippet actions()}<Button small disabled={Boolean(busy)} onclick={editor.retryRefresh}>
           Retry refresh
         </Button>{/snippet}
@@ -128,7 +102,6 @@
   </p>{/if}
 
 <style>
-  .requirements,
   .live-note,
   .notice {
     margin-top: 1rem;

@@ -41,7 +41,7 @@
     /** Field issues the server reported for the last submission. */
     issues?: FieldIssue[];
     /** Set while a live grant of the plugin build the form pins backs the
-     * draft, so saving tests the connection rather than signing in upstream. */
+     * draft, so saving skips upstream sign-in. */
     grantEnrolled?: boolean;
     onSubmit: (event: SubmitEvent) => void | Promise<void>;
   } = $props();
@@ -103,7 +103,7 @@
         </span>
         <span>
           {selectedVendor.discovery
-            ? 'Upstream model discovery is available once the connection is tested.'
+            ? 'Upstream model discovery is available after saving.'
             : 'This vendor publishes no model list, so models are declared by hand and a probe model is required.'}
         </span>
         <span>
@@ -191,8 +191,8 @@
   />
   <FormActions
     sticky
-    submit={signInNext ? 'Save and sign in upstream' : 'Save and test connection'}
-    busyLabel={signInNext ? 'Saving…' : 'Saving and testing…'}
+    submit={signInNext ? 'Save and sign in upstream' : 'Save and continue'}
+    busyLabel={signInNext ? 'Saving…' : 'Saving…'}
     busy={busy === 'create'}
     disabled={Boolean(busy)}
   />

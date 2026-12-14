@@ -40,7 +40,7 @@ func customCallInput(item oif.Value, opening bool) (string, error) {
 	if opening {
 		return `""`, nil
 	}
-	args, err := oif.ParseJSONString(wire.StringValue(wire.Field(item, "arguments")), oif.Limits{})
+	args, err := oif.ParseJSONString(wire.StringValue(wire.Field(item, "arguments")), oif.Limits{AllowDuplicateKeys: true})
 	if err != nil {
 		return "", err
 	}
@@ -75,7 +75,7 @@ func (names customToolNames) replyBody(completion *wire.Completion, stream bool,
 	if len(names) == 0 {
 		return completion.Body, nil
 	}
-	doc, err := oif.ParseJSON(completion.Body, oif.Limits{})
+	doc, err := oif.ParseJSON(completion.Body, oif.Limits{AllowDuplicateKeys: true})
 	if err != nil {
 		return nil, err
 	}
@@ -118,7 +118,7 @@ func (names customToolNames) emitter(emit wire.Emit) wire.Emit {
 				return emit(frame)
 			}
 		}
-		doc, parseErr := oif.ParseJSON(data, oif.Limits{})
+		doc, parseErr := oif.ParseJSON(data, oif.Limits{AllowDuplicateKeys: true})
 		if parseErr != nil {
 			return parseErr
 		}

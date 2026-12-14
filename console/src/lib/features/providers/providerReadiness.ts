@@ -7,8 +7,6 @@ export type ProviderReadiness = {
   pending_activation?: boolean;
   connector_ready: boolean;
   enabled_model_count: number;
-  capability_count: number;
-  certified_capability_count: number;
   last_probe_at?: string | null;
   last_probe_status?: string | null;
   updated_at: string;
@@ -42,27 +40,11 @@ export function certificationPrerequisiteReady(
   return current?.configuration.kind === 'openai_compatible' || probeReady(current);
 }
 
-export function capabilitiesCertified(current: ProviderReadiness | null | undefined): boolean {
-  if (!current) return false;
-  return (
-    current.enabled_model_count > 0 &&
-    current.capability_count > 0 &&
-    current.capability_count === current.certified_capability_count
-  );
-}
-
-/**
- * Mirrors the server's activation precondition. `connector_ready` reports
- * whether this build carries a usable connector for the provider kind; it is
- * not a capability signal, so it gates activation alongside the certification
- * counts rather than replacing them.
- */
 export function activationReady(current: ProviderReadiness | null | undefined): boolean {
   return Boolean(
     (current?.state === 'draft' || (current?.state === 'active' && current.pending_activation)) &&
     current.connector_ready &&
-    capabilitiesCertified(current) &&
-    probeReady(current)
+    current.enabled_model_count > 0
   );
 }
 
@@ -74,9 +56,6 @@ export function activationReady(current: ProviderReadiness | null | undefined): 
 export function providerDisabled(current: Pick<ProviderStatusValue, 'state'>): boolean {
   return current.state === 'disabled';
 }
-
-export const DISABLED_EDIT_NOTE =
-  'This provider is disabled. Restore it as a draft to change configuration, rotate credentials, or review models again.';
 
 export function disableNotice(generation: number | null): string {
   return generation == null

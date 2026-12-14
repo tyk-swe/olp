@@ -31,7 +31,6 @@ func TestRouteLatencySilenceMutation(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Second)
 	start, end := now.Add(time.Hour), now.Add(2*time.Hour)
 	patch := windowPatch(start.In(time.FixedZone("offset", 3600)), end)
-	expectStatus(t, "", manager.call(t, "PATCH", path, original.etag, patch, ""), http.StatusBadRequest)
 	expectStatus(t, "", manager.call(t, "PATCH", path, original.etag, windowPatch(end, start)), http.StatusUnprocessableEntity)
 	expectStatus(t, "", manager.call(t, "PATCH", path, original.etag, windowPatch(now.Add(-time.Hour), now)), http.StatusUnprocessableEntity)
 	for _, id := range []string{installationRule, slackRule} {

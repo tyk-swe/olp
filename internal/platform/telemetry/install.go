@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -76,10 +77,7 @@ func Install(cfg Config, lookupEnv func(string) (string, bool)) (*Handle, error)
 	if err := validateEndpoint(cfg.Endpoint); err != nil {
 		return nil, err
 	}
-	if err := rejectAmbientHeaders(lookupEnv); err != nil {
-		return nil, err
-	}
-	headers, err := loadHeaders(cfg.HeadersFile)
+	headers, err := exportHeaders(cfg.HeadersFile, lookupEnv)
 	if err != nil {
 		return nil, err
 	}
@@ -183,15 +181,28 @@ func validateEndpoint(endpoint string) error {
 	return nil
 }
 
-// Exporter credentials belong only in OLP_OTLP_HEADERS_FILE, never in the
-// process environment where every child and crash dump can see them.
-func rejectAmbientHeaders(lookupEnv func(string) (string, bool)) error {
-	for _, name := range ambientOTLPHeaderVariables {
-		if _, set := lookupEnv(name); set {
-			return fmt.Errorf("%s is not supported; use OLP_OTLP_HEADERS_FILE", name)
-		}
+func exportHeaders(path string, lookupEnv func(string) (string, bool)) (map[string]string, error) {
+	if path != "" {
+		return loadHeaders(path)
 	}
-	return nil
+	for _, variable := range ambientOTLPHeaderVariables {
+		raw, _ := lookupEnv(variable)
+		if strings.TrimSpace(raw) == "" {
+			continue
+		}
+		headers := make(map[string]string)
+		for pair := range strings.SplitSeq(raw, ",") {
+			key, encoded, ok := strings.Cut(pair, "=")
+			name := strings.TrimSpace(key)
+			value, err := url.PathUnescape(strings.TrimSpace(encoded))
+			if !ok || err != nil || !httpguts.ValidHeaderFieldName(name) || !httpguts.ValidHeaderFieldValue(value) {
+				return nil, fmt.Errorf("%s contains an invalid header", variable)
+			}
+			headers[name] = value
+		}
+		return headers, nil
+	}
+	return nil, nil
 }
 
 func loadHeaders(path string) (map[string]string, error) {

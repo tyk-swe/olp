@@ -418,7 +418,6 @@
     "schemas": {
       "RetrievalBindingInput": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "project_id": {
             "type": "string",
@@ -482,7 +481,6 @@
       },
       "RetrievalBindingResponse": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "project_id": {
             "type": "string",
@@ -582,7 +580,6 @@
       },
       "RetrievalBindingListResponse": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "items": {
             "type": "array",
@@ -604,7 +601,6 @@
       },
       "RetrievalBindingRevisionResponse": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "id": {
             "type": "string",

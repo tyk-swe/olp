@@ -11,7 +11,7 @@ func TestValidateInlineMediaEnforcesDecodedLimits(t *testing.T) {
 	const responsesBody = `{
 		"model":"route",
 		"input":[{"type":"message","role":"user","content":[
-			{"type":"input_file","filename":"sample.pdf","file_data":"data:application/pdf;base64,YWI="},
+			{"type":"input_file","filename":"sample.txt","file_data":"data:text/plain,a%62"},
 			{"type":"input_image","image_url":"data:image/png;base64,YWJj"}
 		]}]
 	}`
@@ -34,7 +34,7 @@ func TestValidateInlineMediaEnforcesDecodedLimits(t *testing.T) {
 			]
 		}`},
 		{"Responses files and images", wire.Responses, responsesBody},
-		{"Responses tool output with files and images", wire.Responses, `{"model":"route","input":[{"type":"function_call_output","call_id":"call","output":[{"type":"input_file","file_data":"data:application/pdf;base64,YWI="},{"type":"input_image","image_url":"data:image/png;base64,YWJj"}]}]}`},
+		{"Responses tool output with files and images", wire.Responses, `{"model":"route","input":[{"type":"function_call_output","call_id":"call","output":[{"type":"input_file","file_data":"data:text/plain,a%62"},{"type":"input_image","image_url":"data:image/png;base64,YWJj"}]}]}`},
 		{"Anthropic text document and PDF", wire.Anthropic, `{"model":"route","max_tokens":16,"messages":[{"role":"user","content":[{"type":"document","source":{"type":"text","media_type":"text/plain","data":"é"}},{"type":"document","source":{"type":"base64","media_type":"application/pdf","data":"YWJj"}}]}]}`},
 		{"Responses input tokens with files and images", wire.InputTokens, responsesBody},
 		{"Anthropic nested tool results", wire.Anthropic, `{
@@ -91,7 +91,7 @@ func TestValidateInlineMediaRejectsMalformedMedia(t *testing.T) {
 		part string
 	}{
 		{"invalid base64", `{"type":"input_audio","input_audio":{"format":"wav","data":"!!!!"}}`},
-		{"non-base64 data URL", `{"type":"image_url","image_url":{"url":"data:image/png,YWI="}}`},
+		{"invalid percent escape", `{"type":"image_url","image_url":{"url":"data:image/png,%zz"}}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			request, err := Parse(wire.Chat, []byte(`{"model":"route","messages":[{"role":"user","content":[`+tc.part+`]}]}`), "")

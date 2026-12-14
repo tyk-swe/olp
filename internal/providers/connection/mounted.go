@@ -78,7 +78,7 @@ func LoadMounted(path string, policy *egress.Policy) (map[string]release.Mounted
 				return nil, err
 			}
 			if err = ValidCredential(string(secret)); err != nil {
-				return nil, errors.New("mounted credential file must not contain NUL bytes, and a multiline credential must be JSON")
+				return nil, err
 			}
 		}
 		config, err := cfg.Serving()

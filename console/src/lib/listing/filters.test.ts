@@ -8,8 +8,7 @@ import {
   timeInputType,
   timeOrder,
   timeProblem,
-  timeValid,
-  uuidProblem
+  timeValid
 } from './filters';
 
 describe('time filters', () => {
@@ -82,23 +81,6 @@ describe('time filters', () => {
 });
 
 describe('filter query values', () => {
-  it('reports the first invalid nonempty identifier', () => {
-    const id = '123e4567-e89b-12d3-a456-426614174000';
-
-    expect(
-      uuidProblem([
-        [' ', 'Project'],
-        [id.toUpperCase(), 'Provider']
-      ])
-    ).toBeNull();
-    expect(
-      uuidProblem([
-        ['bad-id', 'Project'],
-        ['also-bad', 'Provider']
-      ])
-    ).toBe('Project must be a UUID: bad-id');
-  });
-
   it('reads trimmed fields and writes only selected, nonempty query values', () => {
     const search = new URLSearchParams('route=%20demo%20&other=ignored&count=0');
     const form = readForm(search, { route: 'route', missing: 'missing' });

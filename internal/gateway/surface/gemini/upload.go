@@ -196,25 +196,29 @@ func (s stateSurface) continueUpload(w http.ResponseWriter, r *http.Request) {
 		s.kernel.Entry.Refuse(x, w, err)
 		return
 	}
-	staged, err := u.stage(ctx)
+	staged, err := u.stage(ctx, r.Body)
 	defer s.unstage(staged)
 	if err != nil {
 		s.kernel.Entry.Refuse(x, w, err)
 		return
 	}
+	u.transfer(ctx, staged)
+}
+
+func (u upload) transfer(ctx context.Context, staged chunk) {
 	resp, err := u.send(ctx, staged)
 	if err != nil {
-		s.kernel.Entry.Refuse(x, w, err)
+		u.kernel.Entry.Refuse(u.x, u.w, err)
 		return
 	}
 	defer func() { _ = resp.Body.Close() }()
-	offset, consistent := receivedOffset(resp.Header, state, staged.length)
+	offset, consistent := receivedOffset(resp.Header, u.state, staged.length)
 	if !consistent {
 		u.fail()
-		s.kernel.Entry.Refuse(x, w, fault.ServerError(http.StatusBadGateway, "provider_protocol_error", "The Gemini upload offset response is invalid."))
+		u.kernel.Entry.Refuse(u.x, u.w, fault.ServerError(http.StatusBadGateway, "provider_protocol_error", "The Gemini upload offset response is invalid."))
 		return
 	}
-	if command.finalize {
+	if u.command.finalize {
 		u.finalize(ctx, resp, offset, staged.manifest)
 		return
 	}
@@ -292,7 +296,7 @@ func chunkDeadline(ctx context.Context) time.Time {
 	return deadline
 }
 
-func (u upload) stage(ctx context.Context) (chunk, *fault.Error) {
+func (u upload) stage(ctx context.Context, body io.Reader) (chunk, *fault.Error) {
 	if u.r.ContentLength == 0 {
 		return chunk{body: bytes.NewReader(nil)}, nil
 	}
@@ -300,9 +304,13 @@ func (u upload) stage(ctx context.Context) (chunk, *fault.Error) {
 	if err := controller.SetReadDeadline(chunkDeadline(ctx)); err != nil {
 		return chunk{}, fault.ServerError(http.StatusInternalServerError, "internal_error", "The Gemini chunk read could not be bounded.")
 	}
+	maximum := u.kernel.Entry.Config.MaxMediaBodyBytes
+	if u.state.expected > 0 {
+		maximum = min(maximum, u.state.expected-u.state.offset)
+	}
 	artifact, err := u.spool.Put(ctx, staging.Upload{
-		Filename: "gemini-upload-chunk", ContentType: u.state.contentType, Body: u.r.Body,
-		MaximumLength: min(u.state.expected-u.state.offset, u.kernel.Entry.Config.MaxMediaBodyBytes),
+		Filename: "gemini-upload-chunk", ContentType: u.state.contentType, Body: body,
+		MaximumLength: maximum,
 	})
 	if err != nil {
 		return chunk{}, fault.ServerError(http.StatusBadRequest, "invalid_request", "The Gemini upload chunk could not be staged.")
@@ -314,7 +322,7 @@ func (u upload) stage(ctx context.Context) (chunk, *fault.Error) {
 		return chunk{handle: artifact.Handle}, fault.ServerError(http.StatusBadGateway, "media_content_unavailable", "The staged Gemini chunk could not be read.")
 	}
 	staged := chunk{body: kernel.PinnedUploadSource{Reader: opened.File}, length: artifact.ContentLength, handle: artifact.Handle, file: opened.File}
-	if u.state.offset != 0 || !u.command.finalize || artifact.ContentLength != u.state.expected {
+	if u.state.offset != 0 || !u.command.finalize || u.state.expected != 0 && artifact.ContentLength != u.state.expected {
 		return staged, nil
 	}
 	manifest, qualifyErr := qualifyJSONL(opened.File, u.route.Slug, u.lineDigest)

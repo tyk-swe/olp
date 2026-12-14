@@ -133,12 +133,12 @@ func ParseMetricsTenantLabels(raw string) ([]string, error) {
 	labels := strings.Split(raw, ",")
 	requested := make([]string, 0, len(labels))
 	for _, label := range labels {
-		name := strings.TrimSpace(label)
+		name := strings.ToLower(strings.TrimSpace(label))
+		if name == "" || slices.Contains(requested, name) {
+			continue
+		}
 		if !slices.Contains(tenantLabelNames, name) {
 			return nil, errors.New("accepts project, key and end_user")
-		}
-		if slices.Contains(requested, name) {
-			return nil, errors.New("must not repeat labels")
 		}
 		requested = append(requested, name)
 	}

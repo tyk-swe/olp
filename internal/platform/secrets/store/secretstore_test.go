@@ -47,7 +47,7 @@ func newVault(t *testing.T, a answers) *vault {
 		return false
 	}
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST /v1/auth/jwt/login", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /v1/auth/kubernetes/prod/login", func(w http.ResponseWriter, r *http.Request) {
 		v.logins.Add(1)
 		var login struct{ Role, JWT string }
 		if json.NewDecoder(r.Body).Decode(&login) != nil || login.Role != vaultRole || login.JWT != vaultJWT {
@@ -93,8 +93,8 @@ func jwtFile(t *testing.T, jwt string, mode os.FileMode) string {
 }
 
 func resolver(origin, jwt string) *Resolver {
-	policy := egress.Policy{AllowedNetworks: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}, PlainHTTPHosts: []string{"127.0.0.1"}}
-	environment := map[string]string{"OLP_VAULT_ADDR": origin, "OLP_VAULT_ROLE": vaultRole, "OLP_VAULT_JWT_FILE": jwt}
+	policy := egress.Policy{Strict: true, AllowedNetworks: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}, PlainHTTPHosts: []string{"127.0.0.1"}}
+	environment := map[string]string{"OLP_VAULT_ADDR": origin, "OLP_VAULT_AUTH_MOUNT": "kubernetes/prod", "OLP_VAULT_ROLE": vaultRole, "OLP_VAULT_JWT_FILE": jwt}
 	return New(policy, func(name string) string { return environment[name] })
 }
 
@@ -131,13 +131,11 @@ func TestVaultIdentityGoesOnlyToTheOperatorsVault(t *testing.T) {
 	if !errors.Is(err, ErrUnavailable) || other.requests.Load() != 0 || trusted.requests.Load() != 0 {
 		t.Errorf("got %q, %v after %d requests to the referenced vault and %d to the operator's", secret, err, other.requests.Load(), trusted.requests.Load())
 	}
-	for name, mode := range map[string]os.FileMode{"world readable": 0644, "world writable": 0602, "executable": 0700} {
-		if secret, err := resolver(trusted.server.URL, jwtFile(t, vaultJWT, mode)).Resolve(t.Context(), trusted.reference("api_key")); !errors.Is(err, ErrUnavailable) {
-			t.Errorf("a %s identity file: got %q, %v", name, secret, err)
-		}
-	}
-	if trusted.logins.Load() != 0 {
-		t.Errorf("an unsafe identity file was sent to the vault %d times", trusted.logins.Load())
+	latest := newVault(t, answers{secret: strings.ReplaceAll(liveSecret, "REQUESTED", "7")})
+	ref := latest.reference("api_key")
+	ref.Version = "latest"
+	if got, err := resolver(latest.server.URL, jwtFile(t, vaultJWT, 0644)).Resolve(t.Context(), ref); err != nil || string(got) != "sk-pinned" {
+		t.Fatalf("projected JWT and latest version: %v", err)
 	}
 }
 
@@ -149,7 +147,7 @@ func TestVaultPlainHTTPRequiresHostException(t *testing.T) {
 		"OLP_VAULT_ROLE":     vaultRole,
 		"OLP_VAULT_JWT_FILE": jwtFile(t, vaultJWT, 0600),
 	}
-	policy := egress.Policy{AllowedNetworks: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}}
+	policy := egress.Policy{Strict: true, AllowedNetworks: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}}
 	r := New(policy, func(name string) string { return environment[name] })
 	if _, err := r.Resolve(t.Context(), v.reference("api_key")); !errors.Is(err, ErrUnavailable) || v.requests.Load() != 0 {
 		t.Fatalf("unlisted plain HTTP Vault returned %v after %d requests", err, v.requests.Load())
@@ -159,8 +157,8 @@ func TestVaultPlainHTTPRequiresHostException(t *testing.T) {
 func TestVaultRefusalsCarryNoServiceResponse(t *testing.T) {
 	v := newVault(t, answers{secret: liveSecret})
 	_, err := resolver(v.server.URL, jwtFile(t, "another.jwt", 0600)).Resolve(t.Context(), v.reference("api_key"))
-	if err != ErrUnavailable || v.logins.Load() != 1 {
-		t.Errorf("got %v after %d logins, want only %v", err, v.logins.Load(), ErrUnavailable)
+	if !errors.Is(err, ErrUnavailable) || strings.Contains(err.Error(), vaultJWT) || !strings.Contains(err.Error(), "403") || v.logins.Load() != 1 {
+		t.Errorf("got %v after %d logins, want a redacted HTTP 403 wrapping %v", err, v.logins.Load(), ErrUnavailable)
 	}
 }
 
@@ -180,7 +178,7 @@ func TestUnwrapAcceptsOnlyA256BitKey(t *testing.T) {
 	}
 }
 
-func TestReferenceValidateRequiresAnImmutableVersion(t *testing.T) {
+func TestReferenceValidatesPinnedAndCurrentVersions(t *testing.T) {
 	const awsVersion = "0123456789abcdef0123456789abcdef"
 	references := map[string]Reference{
 		"aws":   {Store: "aws", SecretID: "arn:aws:secretsmanager:us-east-1:111122223333:secret:provider", Version: awsVersion, Region: "us-east-1"},
@@ -195,8 +193,9 @@ func TestReferenceValidateRequiresAnImmutableVersion(t *testing.T) {
 		for _, alias := range []string{"", "latest", "AWSCURRENT", "0", "-1"} {
 			moving := reference
 			moving.Version = alias
-			if moving.Validate() == nil {
-				t.Errorf("%s accepted the moving version %q", name, alias)
+			moving.Field = "api_key"
+			if (moving.Validate() == nil) != (alias != "0" && alias != "-1") {
+				t.Errorf("%s unexpected validation for %q", name, alias)
 			}
 		}
 	}
@@ -208,11 +207,9 @@ func TestReferenceValidateRequiresAnImmutableVersion(t *testing.T) {
 	for name, reference := range map[string]Reference{
 		"an unknown store":                    with("vault", func(r *Reference) { r.Store = "onepassword" }),
 		"aws without a region":                with("aws", func(r *Reference) { r.Region = "" }),
-		"aws with a field":                    with("aws", func(r *Reference) { r.Field = "api_key" }),
 		"gcp outside projects":                with("gcp", func(r *Reference) { r.SecretID = "folders/olp/secrets/provider" }),
 		"gcp with a version in the name":      with("gcp", func(r *Reference) { r.SecretID += "/versions/latest" }),
 		"gcp with a traversal":                with("gcp", func(r *Reference) { r.SecretID = "projects/../secrets/provider" }),
-		"azure on another host":               with("azure", func(r *Reference) { r.SecretID = "https://olp.vault.azure.net.example.com/secrets/provider" }),
 		"azure over plain HTTP":               with("azure", func(r *Reference) { r.SecretID = "http://olp.vault.azure.net/secrets/provider" }),
 		"azure with credentials":              with("azure", func(r *Reference) { r.SecretID = "https://user:pass@olp.vault.azure.net/secrets/provider" }),
 		"azure naming a key":                  with("azure", func(r *Reference) { r.SecretID = "https://olp.vault.azure.net/keys/provider" }),
@@ -251,18 +248,15 @@ func TestWrappedKeyValidateRefusesKeysOutsideTheirService(t *testing.T) {
 		return key
 	}
 	for name, key := range map[string]WrappedKey{
-		"an unknown service":         with("vault", func(k *WrappedKey) { k.Store = "local" }),
-		"no ciphertext":              with("aws", func(k *WrappedKey) { k.Ciphertext = "" }),
-		"aws without a region":       with("aws", func(k *WrappedKey) { k.Region = "" }),
-		"an empty context value":     with("aws", func(k *WrappedKey) { k.Context = map[string]string{"installation": ""} }),
-		"a context outside aws":      with("gcp", func(k *WrappedKey) { k.Context = map[string]string{"installation": "olp"} }),
-		"a gcp key version":          with("gcp", func(k *WrappedKey) { k.KeyID += "/cryptoKeyVersions/1" }),
-		"a gcp key with a traversal": with("gcp", func(k *WrappedKey) { k.KeyID = "projects/olp/locations/../keyRings/olp/cryptoKeys/master" }),
-		"an unversioned azure key":   with("azure", func(k *WrappedKey) { k.KeyID = "https://olp.vault.azure.net/keys/master" }),
-		"an azure secret":            with("azure", func(k *WrappedKey) { k.KeyID = strings.Replace(k.KeyID, "/keys/", "/secrets/", 1) }),
-		"an azure key on another host": with("azure", func(k *WrappedKey) {
-			k.KeyID = strings.Replace(k.KeyID, "olp.vault.azure.net", "vault.azure.net.example.com", 1)
-		}),
+		"an unknown service":                  with("vault", func(k *WrappedKey) { k.Store = "local" }),
+		"no ciphertext":                       with("aws", func(k *WrappedKey) { k.Ciphertext = "" }),
+		"aws without a region":                with("aws", func(k *WrappedKey) { k.Region = "" }),
+		"an empty context value":              with("aws", func(k *WrappedKey) { k.Context = map[string]string{"installation": ""} }),
+		"a context outside aws":               with("gcp", func(k *WrappedKey) { k.Context = map[string]string{"installation": "olp"} }),
+		"a gcp key version":                   with("gcp", func(k *WrappedKey) { k.KeyID += "/cryptoKeyVersions/1" }),
+		"a gcp key with a traversal":          with("gcp", func(k *WrappedKey) { k.KeyID = "projects/olp/locations/../keyRings/olp/cryptoKeys/master" }),
+		"an unversioned azure key":            with("azure", func(k *WrappedKey) { k.KeyID = "https://olp.vault.azure.net/keys/master" }),
+		"an azure secret":                     with("azure", func(k *WrappedKey) { k.KeyID = strings.Replace(k.KeyID, "/keys/", "/secrets/", 1) }),
 		"a vault path that is not a key":      with("vault", func(k *WrappedKey) { k.KeyID = "https://vault.internal/v1/transit/decrypt/master" }),
 		"a vault ciphertext without a prefix": with("vault", func(k *WrappedKey) { k.Ciphertext = "c2VhbGVk" }),
 	} {

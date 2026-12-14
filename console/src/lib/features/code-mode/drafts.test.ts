@@ -118,18 +118,15 @@ describe('code-mode draft validation', () => {
     expect(badBody.ok).toBe(false);
     if (!badBody.ok) expect(badBody.fieldErrors.maxBodyBytes).toBeDefined();
 
-    const aliasesDisabled = validateRoute({ ...base, aliases: aliasesToRows({ fast: 'model-a' }) });
-    expect(aliasesDisabled.ok).toBe(false);
-    if (!aliasesDisabled.ok) expect(aliasesDisabled.fieldErrors.aliases).toContain('rewriting');
-
     const withRewriting = validateRoute({
       ...base,
-      modelRewriting: true,
       aliases: aliasesToRows({ fast: 'model-a' }),
       modelPools: modelPoolsToRows({ fast: ['model-a', 'model-b'] })
     });
     expect(withRewriting.ok).toBe(true);
     if (withRewriting.ok) {
+      expect(withRewriting.value.model_rewriting).toBe(true);
+      expect(withRewriting.value.initial_recovery_attempts).toBe(1);
       expect(withRewriting.value.aliases).toEqual({ fast: 'model-a' });
       expect(withRewriting.value.model_pools).toEqual({ fast: ['model-a', 'model-b'] });
     }

@@ -40,33 +40,19 @@ export function resolveConnectionProgress(
   input: ConnectionInput,
   previous: ConnectionProgress | undefined,
   existing: Pick<Provider, 'id' | 'etag'> | null
-): { progress?: ConnectionProgress; error?: string } {
-  const changed = previous && stringifyNativeJSON(previous.input) !== stringifyNativeJSON(input);
-  const credentialCorrection =
-    previous?.phase === 'credential' &&
-    previous.status === 'refused' &&
-    stringifyNativeJSON({ ...previous.input, credential: undefined, credential_reference: undefined }) ===
-      stringifyNativeJSON({ ...input, credential: undefined, credential_reference: undefined });
-  if (changed && !credentialCorrection) {
-    return {
-      error:
-        previous.phase === 'saved'
-          ? 'Connection saved. Retry the original fields to refresh and test it before editing, or leave this wizard.'
-          : 'The previous submission may already have saved. Retry its original fields before editing, or leave this wizard.'
-    };
+): ConnectionProgress {
+  if (previous && stringifyNativeJSON(previous.input) === stringifyNativeJSON(input)) return previous;
+  const snapshot = snapshotNativeJSON(input);
+  if (previous?.phase === 'credential') {
+    const sameConfiguration =
+      previous.input.name === input.name &&
+      stringifyNativeJSON(previous.input.configuration) === stringifyNativeJSON(input.configuration);
+    if (sameConfiguration) return { ...previous, input: snapshot, status: 'ready' };
+    return { phase: 'update', input: snapshot, provider: previous.provider, uncertain: false };
   }
-  const progress: ConnectionProgress = credentialCorrection
-    ? { ...previous, input: snapshotNativeJSON(input), status: 'ready' }
-    : (previous ??
-      (existing
-        ? {
-            phase: 'update',
-            input: snapshotNativeJSON(input),
-            provider: { id: existing.id, etag: existing.etag },
-            uncertain: false
-          }
-        : { phase: 'create', input: snapshotNativeJSON(input), uncertain: false }));
-  return { progress };
+  return existing
+    ? { phase: 'update', input: snapshot, provider: { id: existing.id, etag: existing.etag }, uncertain: false }
+    : { phase: 'create', input: snapshot, uncertain: false };
 }
 
 function connectionSaved(input: ConnectionInput, id: string): Extract<ConnectionProgress, { phase: 'saved' }> {

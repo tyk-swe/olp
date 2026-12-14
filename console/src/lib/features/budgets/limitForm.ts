@@ -1,3 +1,4 @@
+import { isPositiveAmount } from '#lib/editing/formats.js';
 import { normalizeDecimal, wholeNumber, type FieldErrors } from '#lib/editing/validation.js';
 import type { components } from '#lib/management/schema.js';
 type AdmissionLimits = components['schemas']['EndUserLimits'];
@@ -38,7 +39,7 @@ function limitError({ key, numeric }: (typeof limitFields)[number], value: strin
   if (!value) return undefined;
   if (!numeric) {
     const normalized = normalizeDecimal(value);
-    return /^\d{1,12}(?:\.\d{1,12})?$/.test(normalized) && /[1-9]/.test(normalized)
+    return isPositiveAmount(normalized)
       ? undefined
       : 'Budgets must be positive decimals with at most 12 digits before and after the decimal point.';
   }

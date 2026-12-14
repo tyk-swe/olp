@@ -1,4 +1,3 @@
-import { validated, type Validation } from '#lib/editing/validation.js';
 import type { components } from '#lib/management/schema.js';
 import type { Policy } from './api';
 
@@ -14,10 +13,4 @@ export function policyDraft(value: Policy | null, fallbackProject = ''): PolicyD
     project: value?.project_id ?? fallbackProject,
     entries: value?.entries.map((entry) => ({ ...entry })) ?? []
   };
-}
-
-export function validatePolicy(
-  draft: PolicyDraft
-): Validation<components['schemas']['GuardrailPolicyInput'], PolicyField> {
-  return validated({}, () => ({ name: draft.name, entries: draft.entries.map((entry) => ({ ...entry })) }));
 }

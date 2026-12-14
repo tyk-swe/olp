@@ -16,7 +16,7 @@ func TestAllowedAttributionKeysAgreeWithRequestLabels(t *testing.T) {
 		valid bool
 	}{
 		{"team", true}, {"Team_2.name", true}, {strings.Repeat("a", 32), true},
-		{attribution.DelegationPairKey, false}, {"", false}, {"2team", false}, {"team/name", false}, {strings.Repeat("a", 33), false},
+		{attribution.DelegationPairKey, false}, {"", false}, {"2team", true}, {"team/name", true}, {strings.Repeat("a", 65), false},
 	} {
 		t.Run(tc.key, func(t *testing.T) {
 			key := keyInput{Name: "key", KeyPolicy: authority.KeyPolicy{Scopes: []string{"inference"}, AllowedRoutes: []string{}, AllowedAttributionKeys: []string{tc.key}}}
@@ -40,13 +40,25 @@ func TestWorkloadReferencesAgreeWithProjectNames(t *testing.T) {
 				RouteGroups: []string{group}, Scopes: []string{"inference"}}},
 		}
 	}
+	offline := issuer("", "group")
+	offline.Algorithms = []string{"RS256", "RS384", "RS512", "ES256", "ES384", "PS256", "EdDSA"}
+	offline.DisabledKeyIDs = nil
+	offline.Mappings[0].Name = "CI:build@" + strings.Repeat("x", 119)
+	offline.Mappings[0].Match = nil
+	config := offline.Normalized()
+	if err := ValidateWorkloadConfig(config); err != nil {
+		t.Fatal(err)
+	}
+	if config.DisabledKeyIDs == nil || config.Mappings[0].Match == nil || authority.WorkloadPolicy(config.Mappings[0]).LimitTemplate != nil {
+		t.Fatal("omitted workload settings did not default correctly")
+	}
 	for _, name := range []string{"name", "name-a.b_c", "UPPER", "gpt-4o:latest", "claude@20250514", "name/path", "", strings.Repeat("a", 128), strings.Repeat("a", 129)} {
 		t.Run(name, func(t *testing.T) {
 			groupErr := (authority.RouteGroups{name: []string{"route"}}).Validate()
 			_, templateErr := (authority.LimitTemplates{name: authority.AdmissionLimits{}}).Normalized()
 			workloadGroupErr := issuer("template", name).Validate()
 			workloadTemplateErr := issuer(name, "group").Validate()
-			if (groupErr == nil) != (workloadGroupErr == nil) || (templateErr == nil) != (workloadTemplateErr == nil) {
+			if (groupErr == nil) != (workloadGroupErr == nil) || (name == "" || templateErr == nil) != (workloadTemplateErr == nil) {
 				t.Fatalf("group error = %v, workload group error = %v, template error = %v, workload template error = %v", groupErr, workloadGroupErr, templateErr, workloadTemplateErr)
 			}
 		})

@@ -20,7 +20,6 @@
     accountName = $bindable(),
     accountModels = $bindable<string[]>(),
     enrolling = $bindable(),
-    providerLocked = false,
     eligibleAccounts,
     enrolledCredentials,
     error,
@@ -35,7 +34,6 @@
     accountName: string;
     accountModels: string[];
     enrolling: boolean;
-    providerLocked?: boolean;
     eligibleAccounts: readonly CodeAccount[];
     enrolledCredentials: readonly ProviderCredential[];
     error: string;
@@ -53,7 +51,7 @@
         <Button
           small
           variant={accountMode === 'new' ? 'primary' : 'secondary'}
-          disabled={enrolling || providerLocked}
+          disabled={enrolling}
           onclick={() => (accountMode = 'new')}
         >
           Connect new subscription
@@ -61,7 +59,7 @@
         <Button
           small
           variant={accountMode === 'existing' ? 'primary' : 'secondary'}
-          disabled={enrolling || providerLocked}
+          disabled={enrolling}
           onclick={() => {
             accountMode = 'existing';
             if (!selectedAccountId && eligibleAccounts.length === 1) selectedAccountId = eligibleAccounts[0].id;
@@ -87,7 +85,7 @@
       <SubscriptionProviderPicker
         {projectId}
         bind:providerId
-        disabled={enrolling || providerLocked}
+        disabled={enrolling}
         onSelected={({ profileId, suggestedName }) => {
           credentialId = '';
           if (suggestedName && !accountName) accountName = suggestedName;

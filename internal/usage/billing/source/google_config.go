@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"net/url"
 	"regexp"
 	"slices"
 
@@ -133,11 +134,16 @@ func parseGoogleCredential(text string) (googleCredential, error) {
 	}
 }
 
+func validTokenURI(raw string) bool {
+	u, err := url.Parse(raw)
+	return err == nil && u.Scheme == "https" && u.Hostname() != "" && u.User == nil && u.Fragment == ""
+}
+
 func normalizeServiceAccount(raw json.RawMessage) (json.RawMessage, bool) {
 	var key googleServiceAccountKey
 	var fields map[string]json.RawMessage
 	if json.Unmarshal(raw, &key) != nil || key.Type != "service_account" || !validGooglePrivateKey(key.PrivateKey) ||
-		key.ClientEmail == "" || key.TokenURI != "https://oauth2.googleapis.com/token" || json.Unmarshal(raw, &fields) != nil {
+		key.ClientEmail == "" || !validTokenURI(key.TokenURI) || json.Unmarshal(raw, &fields) != nil {
 		return nil, false
 	}
 	encoded, err := json.Marshal(fields)

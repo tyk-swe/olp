@@ -43,8 +43,7 @@
                   },
                   "required": [
                     "purged"
-                  ],
-                  "additionalProperties": false
+                  ]
                 }
               }
             }
@@ -124,7 +123,6 @@
     "schemas": {
       "CachePurgeRequest": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "route_id": {
             "type": "string",
@@ -139,7 +137,6 @@
       },
       "CacheStatistics": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "configured": {
             "type": "boolean"
@@ -164,7 +161,6 @@
             "type": "array",
             "items": {
               "type": "object",
-              "additionalProperties": false,
               "properties": {
                 "currency": {
                   "type": "string"

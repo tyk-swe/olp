@@ -319,9 +319,9 @@ func TestRouteSlugsAgreeAcrossRequestsAccessAccountingAndCache(t *testing.T) {
 		slug  string
 		valid bool
 	}{
-		{"route", true}, {"route-a.b_c", true}, {"0route", true}, {"UPPER", true}, {"gpt-4o:latest", true}, {"claude@20250514", true}, {"route/path", false},
+		{"route", true}, {"route-a.b_c", true}, {"0route", true}, {"UPPER", true}, {"gpt-4o:latest", true}, {"claude@20250514", true}, {"route/path", true},
 		{"-route", false}, {"route\n", false}, {"røute", false}, {"", false},
-		{strings.Repeat("a", 128), true}, {strings.Repeat("a", 129), false},
+		{strings.Repeat("a", 256), true}, {strings.Repeat("a", 257), false},
 	} {
 		t.Run(tc.slug, func(t *testing.T) {
 			event := metadataEvent()

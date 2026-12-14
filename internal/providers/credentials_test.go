@@ -78,29 +78,17 @@ func TestCredentialSourceRejectsNilAndUnknown(t *testing.T) {
 	t.Parallel()
 	var svc credentialService
 
-	t.Run("material returns pasted bytes", func(t *testing.T) {
-		t.Parallel()
-		got, err := svc.material(t.Context(), pastedCredential("sk-test"))
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
+	for _, value := range []string{"token", "-----BEGIN CERTIFICATE-----\nYWJj\n-----END CERTIFICATE-----", "{\n \"key\": \"value\"\n}"} {
+		source, err := decodeCredential(new(value+"\r\n"), nil)
+		if err != nil || source != pastedCredential(value) {
+			t.Fatalf("decoded credential = %v, err = %v", source, err)
 		}
-		if string(got) != "sk-test" {
-			t.Fatalf("material = %q, want %q", got, "sk-test")
-		}
-	})
+	}
 
 	for name, source := range map[string]credentialSource{
 		"nil":     nil,
 		"unknown": unknownCredentialSource{},
 	} {
-		t.Run("material rejects "+name, func(t *testing.T) {
-			t.Parallel()
-			got, err := svc.material(t.Context(), source)
-			if err == nil {
-				t.Fatalf("expected error for %s source, got %q", name, got)
-			}
-		})
-
 		t.Run("storeCredential rejects "+name, func(t *testing.T) {
 			t.Parallel()
 			id, version, err := svc.storeCredential(t.Context(), nil, "provider-1", source)

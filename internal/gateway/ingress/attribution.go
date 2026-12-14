@@ -1,12 +1,11 @@
 package ingress
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"slices"
+	"strings"
 
 	"github.com/tyk-swe/olp/internal/domain/attribution"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
@@ -40,18 +39,12 @@ func parseCallerAttribution(values []string, authority keyauthority.Authority) (
 	if len(values) == 0 {
 		return nil, nil
 	}
-	if len(values) != 1 {
-		return nil, fault.InvalidRequest("invalid_attribution", "Provide at most one "+attribution.Header+" header.", nil)
-	}
-	raw := values[0]
+	raw := strings.TrimSpace(values[0])
 	if len(raw) > attribution.HeaderBytes {
 		return nil, fault.InvalidRequest("invalid_attribution", "The attribution header exceeds 4096 bytes.", nil)
 	}
 	var entries map[string]json.RawMessage
-	decoder := json.NewDecoder(bytes.NewReader([]byte(raw)))
-	var trailing any
-	if err := decoder.Decode(&entries); err != nil || entries == nil ||
-		decoder.Decode(&trailing) != io.EOF {
+	if json.Unmarshal([]byte(raw), &entries) != nil || entries == nil {
 		return nil, fault.InvalidRequest("invalid_attribution", "The attribution header must be a single JSON object.", nil)
 	}
 	if len(entries) > attribution.MaxKeys {

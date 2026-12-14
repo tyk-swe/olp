@@ -174,34 +174,34 @@ async function mountEditor(
 it('reports a rejected draft on its inputs without writing, then saves the corrected one', async () => {
   const { target, writes } = await mountEditor(() => json(sink));
   const name = findControl(target, 'Name');
-  const destination = findControl(target, 'HTTPS destination');
+  const destination = findControl(target, 'HTTP or HTTPS destination');
   const requests = findControl(target, 'requests');
   setFieldValue(name, '   ');
-  setFieldValue(destination, 'http://export.example.test/facts');
+  setFieldValue(destination, 'ftp://export.example.test/facts');
   requests.click();
   submitForm(target);
 
   expect(reportedError(name)).toBe('Enter a name.');
-  expect(reportedError(destination)).toBe('Enter an HTTPS URL.');
+  expect(reportedError(destination)).toBe('Enter an HTTP or HTTPS URL.');
   expect(reportedError(requests)).toBe('Choose between one and 6 streams.');
   await eventually(() => expect(document.activeElement).toBe(name));
   expect(writes).not.toHaveBeenCalled();
 
   setFieldValue(name, ' Corrected ');
-  setFieldValue(destination, 'https://export.example.test/corrected');
+  setFieldValue(destination, 'http://export.example.test/corrected');
   requests.click();
   submitForm(target);
 
   await eventually(() => expect(target.querySelector('form')).toBeNull());
   expect(writes.mock.calls).toMatchObject([
-    [{ name: 'Corrected', destination: 'https://export.example.test/corrected', streams: ['requests'] }]
+    [{ name: 'Corrected', destination: 'http://export.example.test/corrected', streams: ['requests'] }]
   ]);
 });
 
 it('lets the operator remove audit events from a project export', async () => {
   const { target, writes } = await mountEditor(() => json(sink), 'New export');
   setFieldValue(findControl(target, 'Name'), 'Search facts');
-  setFieldValue(findControl(target, 'HTTPS destination'), 'https://export.example.test/search');
+  setFieldValue(findControl(target, 'HTTP or HTTPS destination'), 'https://export.example.test/search');
   const audit = findControl(target, 'audit');
   audit.click();
   await eventually(() => expect(target.querySelector('option[value="search"]')).not.toBeNull());
@@ -228,7 +228,7 @@ it('shows a refused field on its input and any other refusal above the form', as
     .mockReturnValueOnce(refuse('destination', 'The endpoint is refused.'))
     .mockReturnValueOnce(refuse('sinks', 'Too many exports.'));
   const { target } = await mountEditor(respond);
-  const destination = findControl(target, 'HTTPS destination');
+  const destination = findControl(target, 'HTTP or HTTPS destination');
   setFieldValue(destination, 'https://export.example.test/facts?team=a');
   submitForm(target);
 
@@ -366,7 +366,7 @@ it.each(['New export', 'Edit'] as const)('locks the %s draft until the write set
   const { target, writes } = await mountEditor(respond, open);
   const name = findControl(target, 'Name');
   setFieldValue(name, 'Pending export');
-  setFieldValue(findControl(target, 'HTTPS destination'), 'https://export.example.test/new');
+  setFieldValue(findControl(target, 'HTTP or HTTPS destination'), 'https://export.example.test/new');
   submitForm(target);
   await eventually(() => expect(writes).toHaveBeenCalledOnce());
   expect(target.querySelectorAll('form input:enabled, form select:enabled')).toHaveLength(0);

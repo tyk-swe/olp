@@ -135,3 +135,19 @@ func TestCloneKeepsSplitTokenLimitsApart(t *testing.T) {
 		t.Fatalf("editing a clone changed the source limits: %+v, slot %+v", original.Limits, original.Slots[0])
 	}
 }
+
+func TestDeclaredCapabilityServesRequestsWithPooledSlots(t *testing.T) {
+	t.Parallel()
+	provider, err := DecodeProviderRevision(ProviderRevision{
+		State:         "active",
+		Configuration: []byte(`{"kind":"openai","profile_id":"openai-chat","profile_revision":"1"}`),
+		Models:        []byte(`[{"upstream_model":"chat","capabilities":[{"operation":"generation","surface":"openai","mode":"unary","source":"declared"}]}]`),
+		Slots:         []byte(`[{"enabled":true,"observed_principal":"first"},{"enabled":true,"observed_principal":"second"}]`),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !provider.Supports("chat", "generation", "openai", "unary") || provider.ObservedPrincipal != "" {
+		t.Fatalf("unexpected serving provider %+v", provider)
+	}
+}

@@ -75,13 +75,6 @@ func parseAzureRequest(source oif.Request) (oif.View, error) {
 	if root.Kind() != oif.Object {
 		return r, azureInvalid("request")
 	}
-	for _, m := range root.Members() {
-		switch m.Name {
-		case "model", "urlSource", "base64Source", "pages":
-		default:
-			return r, azureInvalid(m.Name)
-		}
-	}
 	if member(root, "model").Kind() != oif.String || operations.String(member(root, "model")) == "" {
 		return r, azureInvalid("model")
 	}
@@ -90,7 +83,7 @@ func parseAzureRequest(source oif.Request) (oif.View, error) {
 	if hasURL == hasB64 {
 		return r, azureInvalid("urlSource")
 	}
-	if hasURL && (urlValue.Kind() != oif.String || !strings.HasPrefix(operations.String(urlValue), "https://")) {
+	if hasURL && (urlValue.Kind() != oif.String || !httpURL(operations.String(urlValue))) {
 		return r, azureInvalid("urlSource")
 	}
 	if hasB64 && (b64Value.Kind() != oif.String || !validBase64(operations.String(b64Value))) {
@@ -226,21 +219,8 @@ func azureWire(view oif.View) (operations.WireRequest, error) {
 	if v := member(root, "pages"); v.Kind() == oif.String {
 		query.Set("pages", operations.String(v))
 	}
-	body, err := azureWireBody(root)
-	if err != nil {
-		return operations.WireRequest{}, err
-	}
+	body := request.source.Document().FieldsWithout("model", "pages")
 	return operations.WireRequest{Query: query, Body: operations.Raw(body)}, nil
-}
-
-func azureWireBody(root oif.Value) (map[string]any, error) {
-	if v, ok := root.Lookup("urlSource"); ok {
-		return map[string]any{"urlSource": operations.String(v)}, nil
-	}
-	if v, ok := root.Lookup("base64Source"); ok {
-		return map[string]any{"base64Source": operations.String(v)}, nil
-	}
-	return nil, azureInvalid("urlSource")
 }
 
 func azureBindResultModel(doc oif.Document, model string) ([]oif.Change, error) {

@@ -7,6 +7,7 @@ import (
 
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 
+	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/vendors"
 )
 
@@ -33,8 +34,6 @@ func rerankDocuments(r *wire.Request) (int, []string) {
 	return len(texts), texts
 }
 
-// rerankDocumentTexts returns the request's documents, which the OpenAI rerank
-// parser guarantees are strings, so results can name documents upstream omits.
 func rerankDocumentTexts(r *wire.Request) []string {
 	if r == nil {
 		return nil
@@ -51,9 +50,14 @@ func rerankDocumentTexts(r *wire.Request) []string {
 		}
 		return documents
 	}
-	var texts []string
-	if json.Unmarshal(r.Field("documents"), &texts) != nil {
-		return nil
+	documents, _ := r.OIF().Document().Lookup("/documents")
+	texts := make([]string, documents.Len())
+	for i, document := range documents.Elements() {
+		if document.Kind() == oif.Object {
+			texts[i] = chars(member(document, "text"))
+		} else {
+			texts[i] = chars(document)
+		}
 	}
 	return texts
 }

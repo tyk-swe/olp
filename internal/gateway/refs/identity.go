@@ -32,7 +32,7 @@ func upstreamString(body json.RawMessage, name string) (string, bool) {
 // result may create or update its retained mapping. The source parser refuses
 // duplicate (including escaped) keys and invalid Unicode spellings.
 func NativeResourceID(body []byte, maxBytes int64) (string, bool) {
-	source, err := oif.ParseJSON(body, oif.Limits{MaxBytes: int(maxBytes)})
+	source, err := oif.ParseJSON(body, oif.Limits{AllowDuplicateKeys: true, MaxBytes: int(maxBytes)})
 	if err != nil {
 		return "", false
 	}

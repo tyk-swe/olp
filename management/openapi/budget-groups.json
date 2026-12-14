@@ -937,7 +937,7 @@
               "string",
               "null"
             ],
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$",
             "description": "Project limit-template name. Every non-null template dimension is a ceiling; inline limits may only tighten it. Updates propagate at authority refresh. Null detaches the reference."
           },
           "requests_per_minute": {
@@ -1061,7 +1061,7 @@
               "string",
               "null"
             ],
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$",
             "description": "Project limit-template name. Every non-null template dimension is a ceiling; inline limits may only tighten it. Updates propagate at authority refresh. Null detaches the reference."
           },
           "requests_per_minute": {
@@ -1149,7 +1149,7 @@
               "string",
               "null"
             ],
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$",
             "description": "Project limit-template name. Every non-null template dimension is a ceiling; inline limits may only tighten it. Updates propagate at authority refresh. Null detaches the reference."
           },
           "requests_per_minute": {
@@ -1196,7 +1196,6 @@
       },
       "BudgetIncreaseTarget": {
         "type": "object",
-        "additionalProperties": false,
         "required": [
           "kind"
         ],
@@ -1224,7 +1223,7 @@
           },
           "route": {
             "type": "string",
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$"
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$"
           },
           "end_user_digest": {
             "type": "string",
@@ -1232,18 +1231,17 @@
           },
           "label": {
             "type": "string",
-            "pattern": "^[A-Za-z][A-Za-z0-9_.-]{0,31}$"
+            "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:/-]{0,63}$"
           },
           "value": {
             "type": "string",
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$"
+            "pattern": "^[^\\x00-\\x1f\\x7f]{1,256}$"
           }
         },
         "description": "Identifies one caller/aggregate cost owner. id is the key, group or project UUID; installation has no id. key_route requires route; end-user targets require an existing project-scoped digest; attribution requires label and value. Extra target selectors are rejected. Supply connection/slot/route policies are not caller budget targets."
       },
       "CreateBudgetIncreaseRequest": {
         "type": "object",
-        "additionalProperties": false,
         "required": [
           "target",
           "window",
@@ -1287,7 +1285,6 @@
       },
       "BudgetIncrease": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "id": {
             "type": "string",
@@ -1426,7 +1423,6 @@
       },
       "CreateBudgetIncreaseRequestRequest": {
         "type": "object",
-        "additionalProperties": false,
         "required": [
           "project_id",
           "window",
@@ -1460,7 +1456,6 @@
       },
       "BudgetIncreaseRequest": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "id": {
             "type": "string",

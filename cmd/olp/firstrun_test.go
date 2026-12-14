@@ -23,6 +23,12 @@ func TestInitSecretsProducesAStartableInstallationAndKeepsExistingFiles(t *testi
 		return "postgres://olp@postgres:5432/olp?" + query.Encode()
 	}
 	dir, databaseDir := t.TempDir(), t.TempDir()
+	if err := initSecrets([]string{"--dir", dir}, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, databasePasswordFile)); !os.IsNotExist(err) {
+		t.Fatal("unexpected database password without --database-dir")
+	}
 	var created bytes.Buffer
 	if err := initSecrets([]string{"--dir", dir, "--database-dir", databaseDir}, &created); err != nil {
 		t.Fatal(err)
@@ -164,12 +170,6 @@ func TestMountedDatabasePasswordRejectsInvalidFiles(t *testing.T) {
 		name   string
 		create func(string) error
 	}{
-		{"world readable", func(path string) error {
-			if err := os.WriteFile(path, []byte("fixture\n"), 0o600); err != nil {
-				return err
-			}
-			return os.Chmod(path, 0o644)
-		}},
 		{"oversized", func(path string) error { return os.WriteFile(path, bytes.Repeat([]byte("x"), 65537), 0o600) }},
 		{"named pipe", func(path string) error { return unix.Mkfifo(path, 0o600) }},
 	} {

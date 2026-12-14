@@ -2,7 +2,7 @@ import type { MediaJobFilters } from '#lib/features/media/api.js';
 import { MEDIA_JOB_LIFECYCLES, MEDIA_JOB_STATES } from '#lib/management/enums.js';
 import { MEDIA_JOB_PAGE_SIZE } from '#lib/management/pageSizes.js';
 import { filteredUrlList } from '#lib/listing/filteredUrlList.js';
-import { preservedTime, rangeProblem, timeProblem, uuidProblem } from '#lib/listing/filters.js';
+import { preservedTime, rangeProblem, timeProblem } from '#lib/listing/filters.js';
 import type { FilteredListState } from '#lib/listing/pagination.js';
 
 export type MediaJobForm = {
@@ -61,11 +61,6 @@ export function mediaJobPollInterval(pending: boolean): number | false {
 }
 
 export function mediaJobProblem(form: MediaJobForm, fromUrl = false, applied?: MediaJobQuery): string | null {
-  const ids = uuidProblem([
-    [form.providerId, 'Provider ID'],
-    [form.apiKeyId, 'API key ID']
-  ]);
-  if (ids) return ids;
   if (form.jobState && !(MEDIA_JOB_STATES as readonly string[]).includes(form.jobState))
     return `Unknown media-job state: ${form.jobState}`;
   if (form.lifecycle && !(MEDIA_JOB_LIFECYCLES as readonly string[]).includes(form.lifecycle))

@@ -43,8 +43,6 @@ type RevisionSlot struct {
 	Default bool `json:"default"`
 	// ObservedPrincipal is the upstream principal grant enrollment observed
 	// for the slot's unrevoked credential version, if a grant backs it.
-	// Activation publishes a revision only when its slots observe one
-	// principal, which becomes the provider's.
 	ObservedPrincipal string `json:"observed_principal,omitempty"`
 }
 
@@ -127,7 +125,7 @@ func DecodeProviderRevision(revision ProviderRevision) (Provider, error) {
 	}
 	for _, model := range models {
 		for _, capability := range model.Capabilities {
-			if capability.Source == "certified" {
+			if capability.Source == "declared" || capability.Source == "certified" {
 				provider.Capabilities = append(provider.Capabilities, Capability{Model: model.UpstreamModel, Operation: capability.Operation, Surface: capability.Surface, Mode: capability.Mode, ToolCalls: capability.ToolCalls})
 			}
 		}
@@ -143,15 +141,18 @@ func DecodeProviderRevision(revision ProviderRevision) (Provider, error) {
 	return provider, nil
 }
 
-// ObservedPrincipal is the principal a provider revision's slots observe, or
-// "" when no grant backs them.
 func ObservedPrincipal(slots []RevisionSlot) string {
+	var principal string
 	for _, slot := range slots {
-		if slot.ObservedPrincipal != "" {
-			return slot.ObservedPrincipal
+		if slot.ObservedPrincipal == "" {
+			continue
 		}
+		if principal != "" && principal != slot.ObservedPrincipal {
+			return ""
+		}
+		principal = slot.ObservedPrincipal
 	}
-	return ""
+	return principal
 }
 
 // RouteRevision contains scanned metadata and the stored documents of one

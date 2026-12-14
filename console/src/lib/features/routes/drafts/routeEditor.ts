@@ -1,3 +1,4 @@
+import { isAmount } from '#lib/editing/formats.js';
 import { normalizeDecimal } from '#lib/editing/validation.js';
 import { validRouteSlug } from '#lib/routeIdentity.js';
 import type { components } from '#lib/management/schema.js';
@@ -8,8 +9,8 @@ import type { EditableTarget } from './routeTargetModel.js';
 export type RouteEditorValues = {
   slug: string;
   operations: string[];
-  overallTimeoutMs: number;
-  maxAttempts: number;
+  overallTimeoutMs?: number;
+  maxAttempts?: number;
   targets: EditableTarget[];
   projectId?: string;
   fidelity: components['schemas']['RouteFidelity'];
@@ -19,41 +20,38 @@ export type RouteEditorValues = {
 
 export function validateRouteEditor(values: RouteEditorValues): string | null {
   if (!validRouteSlug(values.slug)) {
-    return 'Use 1–128 letters, digits, dots, underscores, colons, @, or hyphens, starting with a letter or digit.';
+    return 'Use 1–256 letters, digits, slashes, dots, underscores, colons, @, or hyphens, starting with a letter or digit.';
   }
   if (!values.operations.length) return 'Select at least one supported operation.';
   if (!values.targets.length) return 'Add at least one eligible provider model target.';
-  if (values.maxAttempts < 1 || values.maxAttempts > 32767) {
-    return 'Maximum attempts must be between 1 and 32767; each credential attempt counts.';
-  }
-  if (!Number.isInteger(values.overallTimeoutMs) || values.overallTimeoutMs < 1 || values.overallTimeoutMs > 3600000) {
-    return 'Overall deadline must be from 1 to 3600000 ms.';
-  }
   if (
-    values.targets.some(
-      (target) =>
-        target.priority < 0 ||
-        target.priority > 32767 ||
-        target.weight < 1 ||
-        target.weight > 1000000 ||
+    values.maxAttempts != null &&
+    (!Number.isInteger(values.maxAttempts) || values.maxAttempts < 1 || values.maxAttempts > 32767)
+  )
+    return 'Maximum attempts must be between 1 and 32767.';
+  if (
+    values.overallTimeoutMs != null &&
+    (!Number.isInteger(values.overallTimeoutMs) || values.overallTimeoutMs < 1 || values.overallTimeoutMs > 3600000)
+  )
+    return 'Overall deadline must be between 1 and 3600000 ms.';
+  for (const [index, target] of values.targets.entries()) {
+    if (!Number.isInteger(target.priority) || target.priority < 0 || target.priority > 32767)
+      return 'Enter a priority between 0 and 32767 for target ' + (index + 1) + '.';
+    if (target.weight != null && (!Number.isInteger(target.weight) || target.weight < 1 || target.weight > 1000000))
+      return 'Enter a weight between 1 and 1000000 for target ' + (index + 1) + '.';
+    if (
+      target.timeoutMs != null &&
+      (!Number.isInteger(target.timeoutMs) ||
         target.timeoutMs < 1 ||
-        target.timeoutMs > values.overallTimeoutMs
+        (values.overallTimeoutMs != null && target.timeoutMs > values.overallTimeoutMs))
     )
-  ) {
-    return 'Every target needs a priority from 0 to 32767, a weight from 1 to 1000000, and a timeout from 1 ms up to the overall deadline.';
+      return 'Enter a positive timeout within the overall deadline for target ' + (index + 1) + '.';
   }
   return validateTargetRoles(values.targets) ?? validateRouteBehavior(values);
 }
 
-const targetTag = /^[a-z0-9][a-z0-9_-]{0,31}$/;
-const attributionLabel = /^[A-Za-z][A-Za-z0-9_.-]{0,31}$/;
-const costLimit = /^(0|[1-9][0-9]{0,11})(\.[0-9]{1,12})?$/;
-
 export function validateTargetRoles(targets: EditableTarget[]): string | null {
   for (const target of targets) {
-    const tags = target.tags ?? [];
-    if (tags.length > 8 || new Set(tags).size !== tags.length || tags.some((tag) => !targetTag.test(tag)))
-      return 'Use up to 8 distinct tags of lowercase letters, digits, underscores or hyphens.';
     const rate = target.shadowSampleRate;
     if (rate != null && !(rate > 0 && rate <= 1))
       return 'A shadow target mirrors a share of requests greater than 0 and at most 1.';
@@ -97,7 +95,7 @@ function validatePassthroughRoute(values: RouteEditorValues, behavior: RouteBeha
     return 'A pass-through route serves only the passthrough operation.';
   if (values.targets.length !== 1 || values.targets[0]?.shadowSampleRate != null)
     return 'A pass-through route binds exactly one serving connection without mirroring.';
-  if (values.maxAttempts !== 1) return 'A pass-through route makes exactly one attempt.';
+  if (values.maxAttempts != null && values.maxAttempts !== 1) return 'A pass-through route makes exactly one attempt.';
   if (values.fidelity.mode === 'transformed') return 'A pass-through route cannot declare translation.';
   if (
     behavior.fallbacks.length ||
@@ -151,7 +149,7 @@ function validateRetry(retry: RouteBehavior['retry']): string | null {
 }
 
 function validateAffinity(affinity: RouteBehavior['affinity']): string | null {
-  if (affinity?.source === 'label' && !attributionLabel.test(affinity.label ?? ''))
+  if (affinity?.source === 'label' && !affinity.label?.trim())
     return 'Session affinity by label names an attribution label.';
   return null;
 }
@@ -179,7 +177,7 @@ function validateSpendCap(budget: RouteBehavior['budget']): string | null {
     limit ? normalizeDecimal(limit) : ''
   );
   if (limits.every((limit) => !limit)) return 'A route spend cap declares a daily or monthly limit.';
-  if (limits.some((limit) => limit && !costLimit.test(limit)))
+  if (limits.some((limit) => limit && !isAmount(limit)))
     return 'Spend caps are decimal amounts with up to 12 decimal places.';
   return null;
 }

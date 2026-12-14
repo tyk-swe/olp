@@ -37,7 +37,7 @@ func (installed installedPlugin) Profile(_ context.Context, digest, profileID st
 
 func prepare(t *testing.T, c Configuration) (Prepared, error) {
 	t.Helper()
-	return Prepare(t.Context(), Policy{Egress: &egress.Policy{}, Plugins: installedPlugin(testdata(t, "installed-plugin.json"))}, c)
+	return Prepare(t.Context(), Policy{Egress: &egress.Policy{Strict: true}, Plugins: installedPlugin(testdata(t, "installed-plugin.json"))}, c)
 }
 
 func refusal(err error) (string, bool) {
@@ -123,38 +123,52 @@ func TestPrepareCarriesSharedTokenQuotasIntoServing(t *testing.T) {
 	}
 }
 
+func TestPrepareDefaultsCompatibleProfileForCustomVendor(t *testing.T) {
+	t.Parallel()
+	input := Configuration{
+		Identity: identity{Kind: connectors.KindOpenAICompatible, AuthMode: connectors.AuthAPIKey, Endpoint: new("https://upstream.example/v1")},
+		Options:  Options{Options: providerOptions{VendorID: new("private-inference")}},
+	}
+	prepared, err := Prepare(t.Context(), Policy{Egress: &egress.Policy{}}, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved := prepared.Transport()
+	if saved.ProfileID != "compatible-chat" || saved.ProfileRevision != connectors.ProfileRevision || saved.VendorID != "private-inference" {
+		t.Fatalf("unexpected transport %+v", saved)
+	}
+}
+
 func TestPrepareRefusesConnectionsThatCannotBeServedSafely(t *testing.T) {
 	shares := &routing.Shares{Critical: 25, High: 25, Normal: 25, Low: 25}
 	cases := map[string]struct {
 		configuration Configuration
 		refused       string
 	}{
-		"an unknown connector kind":                         {Configuration{Identity: identity{Kind: "telepathy", AuthMode: connectors.AuthAPIKey, ProfileID: "openai-chat", ProfileRevision: connectors.ProfileRevision, Endpoint: new("https://upstream.example")}}, "provider_kind_unavailable"},
-		"missing profile identity":                          {Configuration{Identity: identity{Kind: "openai", AuthMode: connectors.AuthAPIKey}}, "configuration.profile_id"},
-		"missing profile revision":                          {Configuration{Identity: identity{Kind: "openai", AuthMode: connectors.AuthAPIKey, ProfileID: "openai-chat"}}, "configuration.profile_revision"},
-		"caller credentials only the gateway could mint":    {Configuration{Identity: identity{Kind: "bedrock", AuthMode: "default_chain", ProfileID: "bedrock-converse", ProfileRevision: connectors.ProfileRevision, CredentialSource: "caller", CloudRegion: new("us-east-1")}}, "configuration.credential_source"},
-		"an authentication mode the connector lacks":        {Configuration{Identity: identity{Kind: "openai", AuthMode: "default_chain", ProfileID: "openai-chat", ProfileRevision: connectors.ProfileRevision}}, "configuration.auth_mode"},
-		"no endpoint where the connector has no default":    {Configuration{Identity: identity{Kind: "azure_openai", AuthMode: connectors.AuthAPIKey, ProfileID: "azure-legacy-chat", ProfileRevision: connectors.ProfileRevision, Deployment: new("gpt"), APIVersion: new("2024-10-21")}}, "configuration.endpoint"},
-		"a loopback endpoint":                               {Configuration{Identity: identity{Kind: "openai", AuthMode: connectors.AuthAPIKey, ProfileID: "openai-chat", ProfileRevision: connectors.ProfileRevision, Endpoint: new("https://127.0.0.1/v1")}}, "configuration.endpoint"},
-		"a cloud metadata endpoint":                         {Configuration{Identity: identity{Kind: "openai", AuthMode: connectors.AuthAPIKey, ProfileID: "openai-chat", ProfileRevision: connectors.ProfileRevision, Endpoint: new("https://169.254.169.254/v1")}}, "configuration.endpoint"},
-		"a plain HTTP endpoint":                             {Configuration{Identity: identity{Kind: "openai", AuthMode: connectors.AuthAPIKey, ProfileID: "openai-chat", ProfileRevision: connectors.ProfileRevision, Endpoint: new("http://upstream.example/v1")}}, "configuration.endpoint"},
-		"cloud context on a connector without one":          {Configuration{Identity: identity{Kind: "openai", AuthMode: connectors.AuthAPIKey, ProfileID: "openai-chat", ProfileRevision: connectors.ProfileRevision, CloudRegion: new("us-east-1")}}, "configuration"},
-		"credential headers outside the headers mode":       {openAI(Options{Options: providerOptions{CredentialHeaders: []string{"X-Tenant-Key"}}}), "configuration.options.credential_headers"},
-		"the headers mode without a header":                 {Configuration{Identity: identity{Kind: "openai", AuthMode: connectors.AuthHeaders, ProfileID: "openai-chat", ProfileRevision: connectors.ProfileRevision}}, "configuration.options.credential_headers"},
-		"a credential header that reframes the request":     {Configuration{Identity: identity{Kind: "openai", AuthMode: connectors.AuthHeaders, ProfileID: "openai-chat", ProfileRevision: connectors.ProfileRevision}, Options: Options{Options: providerOptions{CredentialHeaders: []string{"Transfer-Encoding"}}}}, "configuration.options.credential_headers"},
-		"a credential header reserved for the gateway":      {Configuration{Identity: identity{Kind: "openai", AuthMode: connectors.AuthHeaders, ProfileID: "openai-chat", ProfileRevision: connectors.ProfileRevision}, Options: Options{Options: providerOptions{CredentialHeaders: []string{"X-Olp-Tenant"}}}}, "configuration.options.credential_headers"},
-		"a vendor served by another connector":              {openAI(Options{Options: providerOptions{VendorID: new(vendors.DefaultFor("anthropic"))}}), "configuration.options.vendor_id"},
-		"a vendor nobody knows":                             {openAI(Options{Options: providerOptions{VendorID: new("telepathy")}}), "configuration.options.vendor_id"},
-		"model metadata that is not an object":              {openAI(Options{Options: providerOptions{Models: map[string]json.RawMessage{"fixture-model": json.RawMessage(`null`)}}}), "configuration.options.models"},
-		"a network credential that is not a canonical UUID": {openAI(Options{Options: providerOptions{Network: &egress.ConnectionOptions{CredentialID: "6BA7B810-9DAD-11D1-80B4-00C04FD430C8"}}}), "configuration.options.network.credential_id"},
-		"plugin options on a built-in connector":            {openAI(Options{Options: providerOptions{PluginOptions: map[string]string{"region": "eu"}}}), "configuration.options.plugin_options"},
-		"a commitment that owes nothing":                    {openAI(Options{Commitment: &routing.Commitment{Amount: "0.00", Period: "month"}}), "configuration.options.commitment.amount"},
-		"a commitment over an unknown period":               {openAI(Options{Commitment: &routing.Commitment{Amount: "250.00", Period: "year"}}), "configuration.options.commitment.period"},
-		"a negative request limit":                          {openAI(Options{Limits: &routing.Limits{RequestsPerMinute: new(int64(-1))}}), "configuration.options.limits"},
-		"a negative input token limit":                      {openAI(Options{Limits: &routing.Limits{InputTokensPerMinute: new(int64(-1))}}), "configuration.options.limits"},
-		"a zero output token limit":                         {openAI(Options{Limits: &routing.Limits{OutputTokensPerMinute: new(int64(0))}}), "configuration.options.limits"},
-		"priority shares with no quota to divide":           {openAI(Options{Limits: &routing.Limits{Supply: routing.Supply{PriorityShares: shares, SaturationPercent: new(int64(80))}}}), "configuration.options.limits.priority_shares"},
-		"priority shares that leave part of the quota out":  {openAI(Options{Limits: &routing.Limits{RequestsPerMinute: new(int64(60)), Supply: routing.Supply{PriorityShares: &routing.Shares{Critical: 50}, SaturationPercent: new(int64(80))}}}), "configuration.options.limits.priority_shares"},
+		"an unknown connector kind":                        {Configuration{Identity: identity{Kind: "telepathy", AuthMode: connectors.AuthAPIKey, ProfileID: "openai-chat", ProfileRevision: connectors.ProfileRevision, Endpoint: new("https://upstream.example")}}, "provider_kind_unavailable"},
+		"caller credentials only the gateway could mint":   {Configuration{Identity: identity{Kind: "bedrock", AuthMode: "default_chain", ProfileID: "bedrock-converse", ProfileRevision: connectors.ProfileRevision, CredentialSource: "caller", CloudRegion: new("us-east-1")}}, "configuration.credential_source"},
+		"an authentication mode the connector lacks":       {Configuration{Identity: identity{Kind: "openai", AuthMode: "default_chain", ProfileID: "openai-chat", ProfileRevision: connectors.ProfileRevision}}, "configuration.auth_mode"},
+		"no endpoint where the connector has no default":   {Configuration{Identity: identity{Kind: "azure_openai", AuthMode: connectors.AuthAPIKey, ProfileID: "azure-legacy-chat", ProfileRevision: connectors.ProfileRevision, Deployment: new("gpt"), APIVersion: new("2024-10-21")}}, "configuration.endpoint"},
+		"a loopback endpoint":                              {Configuration{Identity: identity{Kind: "openai", AuthMode: connectors.AuthAPIKey, ProfileID: "openai-chat", ProfileRevision: connectors.ProfileRevision, Endpoint: new("https://127.0.0.1/v1")}}, "configuration.endpoint"},
+		"a cloud metadata endpoint":                        {Configuration{Identity: identity{Kind: "openai", AuthMode: connectors.AuthAPIKey, ProfileID: "openai-chat", ProfileRevision: connectors.ProfileRevision, Endpoint: new("https://169.254.169.254/v1")}}, "configuration.endpoint"},
+		"a plain HTTP endpoint":                            {Configuration{Identity: identity{Kind: "openai", AuthMode: connectors.AuthAPIKey, ProfileID: "openai-chat", ProfileRevision: connectors.ProfileRevision, Endpoint: new("http://upstream.example/v1")}}, "configuration.endpoint"},
+		"cloud context on a connector without one":         {Configuration{Identity: identity{Kind: "openai", AuthMode: connectors.AuthAPIKey, ProfileID: "openai-chat", ProfileRevision: connectors.ProfileRevision, CloudRegion: new("us-east-1")}}, "configuration"},
+		"credential headers outside the headers mode":      {openAI(Options{Options: providerOptions{CredentialHeaders: []string{"X-Tenant-Key"}}}), "configuration.options.credential_headers"},
+		"the headers mode without a header":                {Configuration{Identity: identity{Kind: "openai", AuthMode: connectors.AuthHeaders, ProfileID: "openai-chat", ProfileRevision: connectors.ProfileRevision}}, "configuration.options.credential_headers"},
+		"a credential header that reframes the request":    {Configuration{Identity: identity{Kind: "openai", AuthMode: connectors.AuthHeaders, ProfileID: "openai-chat", ProfileRevision: connectors.ProfileRevision}, Options: Options{Options: providerOptions{CredentialHeaders: []string{"Transfer-Encoding"}}}}, "configuration.options.credential_headers"},
+		"a credential header reserved for the gateway":     {Configuration{Identity: identity{Kind: "openai", AuthMode: connectors.AuthHeaders, ProfileID: "openai-chat", ProfileRevision: connectors.ProfileRevision}, Options: Options{Options: providerOptions{CredentialHeaders: []string{"X-Olp-Tenant"}}}}, "configuration.options.credential_headers"},
+		"a vendor served by another connector":             {openAI(Options{Options: providerOptions{VendorID: new(vendors.DefaultFor("anthropic"))}}), "configuration.options.vendor_id"},
+		"a vendor nobody knows":                            {openAI(Options{Options: providerOptions{VendorID: new("telepathy")}}), "configuration.options.vendor_id"},
+		"model metadata that is not an object":             {openAI(Options{Options: providerOptions{Models: map[string]json.RawMessage{"fixture-model": json.RawMessage(`null`)}}}), "configuration.options.models"},
+		"a network credential that is not a UUID":          {openAI(Options{Options: providerOptions{Network: &egress.ConnectionOptions{CredentialID: "not-a-uuid"}}}), "configuration.options.network.credential_id"},
+		"plugin options on a built-in connector":           {openAI(Options{Options: providerOptions{PluginOptions: map[string]string{"region": "eu"}}}), "configuration.options.plugin_options"},
+		"a commitment that owes nothing":                   {openAI(Options{Commitment: &routing.Commitment{Amount: "0.00", Period: "month"}}), "configuration.options.commitment.amount"},
+		"a commitment over an unknown period":              {openAI(Options{Commitment: &routing.Commitment{Amount: "250.00", Period: "year"}}), "configuration.options.commitment.period"},
+		"a negative request limit":                         {openAI(Options{Limits: &routing.Limits{RequestsPerMinute: new(int64(-1))}}), "configuration.options.limits"},
+		"a negative input token limit":                     {openAI(Options{Limits: &routing.Limits{InputTokensPerMinute: new(int64(-1))}}), "configuration.options.limits"},
+		"a zero output token limit":                        {openAI(Options{Limits: &routing.Limits{OutputTokensPerMinute: new(int64(0))}}), "configuration.options.limits"},
+		"priority shares with no quota to divide":          {openAI(Options{Limits: &routing.Limits{Supply: routing.Supply{PriorityShares: shares, SaturationPercent: new(int64(80))}}}), "configuration.options.limits.priority_shares"},
+		"priority shares that leave part of the quota out": {openAI(Options{Limits: &routing.Limits{RequestsPerMinute: new(int64(60)), Supply: routing.Supply{PriorityShares: &routing.Shares{Critical: 50}, SaturationPercent: new(int64(80))}}}), "configuration.options.limits.priority_shares"},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {

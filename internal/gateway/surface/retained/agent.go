@@ -88,7 +88,7 @@ func (s surface) readAgent(r *http.Request, method string) ([]byte, oif.Document
 	if err != nil {
 		return nil, oif.Document{}, err
 	}
-	source, parseErr := oif.ParseJSON(body, oif.Limits{MaxBytes: int(s.kernel.Entry.Config.MaxBodyBytes)})
+	source, parseErr := oif.ParseJSON(body, oif.Limits{AllowDuplicateKeys: true, MaxBytes: int(s.kernel.Entry.Config.MaxBodyBytes)})
 	if parseErr != nil || source.Root().Kind() != oif.Object {
 		return nil, oif.Document{}, fault.InvalidRequest("invalid_request", "A valid JSON object is required.", nil)
 	}

@@ -17,7 +17,7 @@ import (
 	"github.com/tyk-swe/olp/internal/promotion"
 )
 
-const maxSinks = 64
+const maxSinks = sinks.MaxSinks
 
 type Owner interface{ owner() }
 
@@ -66,7 +66,7 @@ type entry struct {
 func Parse(document contract.ConfigurationDocument, policy *egress.Policy) ([]Sink, error) {
 	raw := ptr.Value(document.Sinks)
 	if len(raw) > maxSinks {
-		return nil, problem.Invalid("sinks", "Declare at most 64 export sinks.")
+		return nil, problem.Invalid("sinks", "Declare at most 1024 export sinks.")
 	}
 	entries := promotion.Map(raw, trim)
 	first := promotion.FirstIndex(entries, func(e entry) key { return e.sink.key() })

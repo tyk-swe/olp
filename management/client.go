@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"math"
-	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -168,31 +167,34 @@ func queryScalar(kind string, value any) (string, error) {
 	return "", errors.New("must match the declared scalar type")
 }
 
-// Client reads the token file for each call, so operator token rotation takes
-// effect without restarting a long-lived client.
 type Client struct {
-	endpoint  *url.URL
-	tokenFile string
-	http      *http.Client
+	endpoint *url.URL
+	token    func() (string, error)
+	http     *http.Client
 }
 
-// NewClient accepts HTTPS, or HTTP on a loopback address for local operation.
-// Redirects are refused so a management token never moves to another endpoint.
 func NewClient(endpoint, tokenFile string) (*Client, error) {
+	if tokenFile == "" {
+		return nil, errors.New("OLP_MANAGEMENT_TOKEN_FILE is required")
+	}
+	return newClient(endpoint, func() (string, error) { return ReadTokenFile(tokenFile) })
+}
+
+func NewClientWithToken(endpoint, token string) (*Client, error) {
+	secret, err := validateToken(token)
+	if err != nil {
+		return nil, err
+	}
+	return newClient(endpoint, func() (string, error) { return secret, nil })
+}
+
+func newClient(endpoint string, token func() (string, error)) (*Client, error) {
 	u, err := url.Parse(endpoint)
 	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Scheme != "https" && u.Scheme != "http") || (u.Path != "" && u.Path != "/") {
 		return nil, errors.New("OLP_MANAGEMENT_URL must be an absolute HTTP(S) origin")
 	}
-	if u.Scheme == "http" {
-		ip := net.ParseIP(u.Hostname())
-		if u.Hostname() != "localhost" && (ip == nil || !ip.IsLoopback()) {
-			return nil, errors.New("OLP_MANAGEMENT_URL requires HTTPS outside loopback")
-		}
-	}
-	if tokenFile == "" {
-		return nil, errors.New("OLP_MANAGEMENT_TOKEN_FILE is required")
-	}
-	return &Client{endpoint: u, tokenFile: tokenFile, http: &http.Client{Timeout: 60 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, nil
+
+	return &Client{endpoint: u, token: token, http: &http.Client{Timeout: 60 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, nil
 }
 
 // Response preserves ETags for subsequent writes and the declared JSON body.
@@ -231,7 +233,7 @@ func (client *Client) CallClassified(ctx context.Context, operation Operation, a
 	if err != nil {
 		return Response{}, &CallError{Kind: InvalidInput, cause: err}
 	}
-	secret, err := ReadTokenFile(client.tokenFile)
+	secret, err := client.token()
 	if err != nil {
 		return Response{}, &CallError{Kind: Local, cause: err}
 	}
@@ -268,17 +270,20 @@ func ReadTokenFile(path string) (string, error) {
 		return "", errors.New("cannot open token file")
 	}
 	defer func() { _ = file.Close() }()
-	stat, err := file.Stat()
-	if err != nil || !stat.Mode().IsRegular() {
-		return "", errors.New("token file must be a regular file")
-	}
 	data, err := io.ReadAll(io.LimitReader(file, 4097))
-	if err != nil || len(data) > 4096 {
-		return "", errors.New("token file exceeds 4096 bytes or cannot be read")
+	if err != nil {
+		return "", errors.New("cannot read token file")
 	}
-	secret := strings.TrimSpace(string(data))
+	return validateToken(string(data))
+}
+
+func validateToken(token string) (string, error) {
+	if len(token) > 4096 {
+		return "", errors.New("management token exceeds 4096 bytes")
+	}
+	secret := strings.TrimSpace(token)
 	if secret == "" || strings.ContainsAny(secret, " \t\r\n\x00") {
-		return "", errors.New("token file must contain one non-empty token")
+		return "", errors.New("expected one non-empty token")
 	}
 	return secret, nil
 }

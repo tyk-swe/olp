@@ -11,6 +11,7 @@ import { json, problem, routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
 import { clickButton, findButton, findControl, mountState, mountWithState, setFieldValue } from '#test/mount.js';
 import type { RouteActivation, RouteDraft, RouteSimulation } from '#lib/features/routes/api.js';
+import { ifMatch, createHeaders } from '#lib/management/http.js';
 import { routeKeys } from '#lib/domain/routes/api.js';
 import { toasts } from '#lib/components/toasts.svelte.js';
 import { emptyBehavior } from './routeBehavior.js';
@@ -18,6 +19,8 @@ import { RouteDraftEditorState } from './routeDraftEditor.svelte.js';
 
 vi.mock('$app/navigation', () => ({ beforeNavigate: vi.fn(), goto: vi.fn() }));
 afterEach(() => toasts.clear());
+const [versionHeader] = Object.keys(ifMatch('version'));
+const [requestHeader] = Object.keys(createHeaders('request'));
 const lastToast = () => toasts.items.at(-1)?.message;
 
 const draft: RouteDraft = {
@@ -82,7 +85,7 @@ const activation: RouteActivation = {
 function serveEditor(dialects: OperationDialect[] = [], inventoryUnavailable = false) {
   const load = vi.fn(() => json(draft));
   const replace = vi.fn(async (request: Request) => {
-    expect(request.headers.get('If-Match')).toBe(`"${draft.etag}"`);
+    expect(request.headers.get(versionHeader)).toBe(`"${draft.etag}"`);
     expect(await request.json()).toMatchObject({
       slug: 'updated',
       operations: ['generation'],
@@ -91,8 +94,8 @@ function serveEditor(dialects: OperationDialect[] = [], inventoryUnavailable = f
     return json({ ...draft, slug: 'updated', etag: 'version-2' });
   });
   const activate = vi.fn((request: Request) => {
-    expect(request.headers.get('If-Match')).toBe(`"${draft.etag}"`);
-    expect(request.headers.get('Idempotency-Key')).toBeTruthy();
+    expect(request.headers.get(versionHeader)).toBe(`"${draft.etag}"`);
+    expect(request.headers.get(requestHeader)).toBeTruthy();
     load.mockReturnValue(json({ ...draft, etag: activation.draft_etag }));
     return json(activation);
   });
@@ -211,6 +214,26 @@ async function editor(): Promise<RouteDraftEditorState> {
 }
 
 describe('route draft editor', () => {
+  it('creates and activates a new route in one click', async () => {
+    const activate = vi.fn<(request: Request) => Response>(() => json(activation));
+    serve(
+      routes({
+        'GET /api/v1/provider-models': {
+          items: [{ provider_id: 'provider', provider_name: 'Provider', model: providerModel({ enabled: true }) }]
+        },
+        'POST /api/v1/route-drafts': draft,
+        [`POST /api/v1/route-drafts/${draft.id}/activate`]: activate
+      }),
+      ['read', 'configure']
+    );
+    const { target } = mountWithState(RouteDraftEditor, {}, { attach: true });
+    await eventually(() => expect(findButton(target, 'Add target')?.disabled).toBe(false));
+    clickButton(target, 'Add target');
+    clickButton(target, 'Save & Activate');
+    await eventually(() => expect(activate).toHaveBeenCalledOnce());
+    expect(activate.mock.calls[0][0].headers.get(versionHeader)).toBe('"version-1"');
+  });
+
   it('locks a new draft while creating it and restores editing on failure', async () => {
     const pending = Promise.withResolvers<Response>();
     const create = vi.fn(() => pending.promise);
@@ -331,9 +354,14 @@ describe('route draft editor', () => {
     expect(state.slug).toBe('local');
     expect(state.hasUnsavedChanges).toBe(true);
     expect(state.concurrentNotice).toBe('conflict');
+    replace.mockResolvedValueOnce(json({ ...draft, slug: 'local', etag: 'new' }));
+    await state.overwrite();
+    expect(replace.mock.calls[1][0].headers.has(versionHeader)).toBe(false);
+    expect(await replace.mock.calls[1][0].json()).toMatchObject({ slug: 'local' });
+    expect(state.concurrentNotice).toBeNull();
   });
 
-  it('activates only a saved draft and reports its published revision', async () => {
+  it('activates a saved draft and reports its published revision', async () => {
     const { activate } = serveEditor();
     const state = await editor();
     await state.activate(draft);
@@ -341,11 +369,57 @@ describe('route draft editor', () => {
     expect(activate).toHaveBeenCalledOnce();
     expect(state.activation).toEqual(activation);
     expect(lastToast()).toBe('Route activated as revision 3 in runtime generation 4.');
+  });
 
+  it('saves edits before activation and stops when saving fails', async () => {
+    const { replace, activate } = serveEditor();
+    const state = await editor();
+    state.slug = 'updated';
     state.touch();
-    flushSync();
-    await state.activate({ ...draft, etag: activation.draft_etag });
+    replace.mockResolvedValueOnce(problem(422, 'Invalid draft'));
+    await state.activate(draft);
+    expect(activate).not.toHaveBeenCalled();
+    activate.mockReturnValueOnce(json(activation));
+    await state.activate(draft);
     expect(activate).toHaveBeenCalledOnce();
+    expect(activate.mock.calls[0][0].headers.get(versionHeader)).toBe('"version-2"');
+    expect(state.activation).toEqual(activation);
+  });
+
+  it('saves policy and draft edits before simulation', async () => {
+    const policyPath = '/api/v1/routing-policies/route-draft/' + draft.id;
+    const policy = { etag: 'policy', policy: { defaults: { allow_fallbacks: false } } };
+    const savePolicy = vi.fn(() => policy);
+    const replace = vi.fn<(request: Request) => Response>(() => json({ ...draft, slug: 'changed', etag: 'edited' }));
+    const simulate = vi.fn(() => preview);
+    serve(
+      routes({
+        ['GET ' + policyPath]: () => (savePolicy.mock.calls.length ? policy : { etag: draft.etag, policy: {} }),
+        ['PUT ' + policyPath]: savePolicy,
+        ['GET /api/v1/route-drafts/' + draft.id]: () => ({
+          ...draft,
+          etag: savePolicy.mock.calls.length ? 'policy' : draft.etag
+        }),
+        ['PUT /api/v1/route-drafts/' + draft.id]: replace,
+        ['POST /api/v1/route-drafts/' + draft.id + '/simulate']: simulate,
+        'GET /api/v1/provider-models': { items: [] },
+        'GET /api/v1/operation-dialects': { items: [] }
+      }),
+      ['read', 'configure']
+    );
+    const { target } = mountWithState(RouteDraftEditor, { draftId: draft.id }, { attach: true });
+    await eventually(() => expect(findButton(target, 'Save routing policy')?.disabled).toBe(false));
+    setFieldValue(findControl(target, 'Public model slug'), 'changed');
+    setFieldValue(
+      findControl(target, 'Policy configuration', HTMLTextAreaElement),
+      '{"defaults":{"allow_fallbacks":false}}'
+    );
+    clickButton(target, 'Simulate order');
+    await eventually(() => expect(simulate).toHaveBeenCalledOnce());
+    expect(savePolicy).toHaveBeenCalledBefore(replace);
+    expect(replace).toHaveBeenCalledBefore(simulate);
+    expect(replace.mock.calls[0][0].headers.get(versionHeader)).toBe('"policy"');
+    expect(await replace.mock.calls[0][0].json()).toMatchObject({ slug: 'changed' });
   });
 
   it('rejects a non-object simulation request before sending it', async () => {

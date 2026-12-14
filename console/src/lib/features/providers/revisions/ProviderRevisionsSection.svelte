@@ -1,6 +1,5 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
-  import { confirmAction } from '#lib/components/confirm.js';
   import { providerKeys } from '#lib/domain/providers/api.js';
 
   import { createQuery, keepPreviousData } from '@tanstack/svelte-query';
@@ -55,15 +54,7 @@
   }
 
   async function restore(revisionId: string, revision: number) {
-    if (!canManage || refreshPending) return;
-    if (
-      !(await confirmAction({
-        title: `Restore revision ${revision}?`,
-        body: 'It becomes a new draft. The current credential stays selected and nothing changes until you activate it.',
-        confirmLabel: 'Restore as draft'
-      }))
-    )
-      return;
+    if (!canManage) return;
     if (await editor.restoreRevision(revisionId, revision)) revisionDiff = null;
   }
 
@@ -86,7 +77,7 @@
     </p>
   </div>
   {#if refreshPending}<Callout tone="warning">
-      The draft was restored. Refresh the view before another restore.
+      The draft was restored. The view may be out of date.
       {#snippet actions()}<Button small disabled={Boolean(busy)} onclick={editor.retryRefresh}>
           Retry refresh
         </Button>{/snippet}
@@ -139,7 +130,7 @@
             {#if canManage}<Button
                 small
                 onclick={() => restore(item.id, item.revision)}
-                disabled={Boolean(busy) || refreshPending || revisions.isPlaceholderData}
+                disabled={Boolean(busy) || revisions.isPlaceholderData}
               >
                 {busy === 'revision-restore' ? 'Restoring…' : 'Restore as draft'}
               </Button>{/if}

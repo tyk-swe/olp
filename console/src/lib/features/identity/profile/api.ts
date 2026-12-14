@@ -18,8 +18,8 @@ export type RecentAuthenticationPurpose =
   | 'saml_link'
   | 'saml_unlink';
 
-export async function updateProfile(profile: UserProfile, input: ProfileUpdate): Promise<UserProfile> {
-  return unwrap(await apiClient.PATCH('/api/v1/profile', { params: { header: ifMatch(profile.etag) }, body: input }));
+export async function updateProfile(input: ProfileUpdate): Promise<UserProfile> {
+  return unwrap(await apiClient.PATCH('/api/v1/profile', { body: input }));
 }
 
 export type ReauthenticationStep =

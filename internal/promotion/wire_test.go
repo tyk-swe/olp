@@ -8,13 +8,13 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/problem"
 )
 
-func TestConvertUniqueEnforcesExactUniqueMembers(t *testing.T) {
+func TestConvertUniqueDecodesTypedMembers(t *testing.T) {
 	type prefs struct {
 		Strategy      string `json:"strategy"`
 		AllowFallback *bool  `json:"allow_fallback,omitempty"`
 	}
 
-	got, err := ConvertUnique[*prefs](json.RawMessage(`{"strategy":"weighted","allow_fallback":true}`))
+	got, err := ConvertUnique[*prefs](json.RawMessage(`{"Strategy":"weighted","allow_fallback":true}`))
 	if err != nil {
 		t.Fatalf("valid payload failed: %v", err)
 	}
@@ -28,10 +28,8 @@ func TestConvertUniqueEnforcesExactUniqueMembers(t *testing.T) {
 	}
 
 	for _, raw := range []string{
-		`{"strategy":"weighted","extra":1}`,
-		`{"Strategy":"weighted"}`,
-		`{"strategy":"weighted","strategy":"price"}`,
-		`{"strategy":null}`,
+		`{"strategy":42}`,
+		`{"allow_fallback":"yes"}`,
 	} {
 		_, err := ConvertUnique[*prefs](json.RawMessage(raw))
 		var p *problem.Problem

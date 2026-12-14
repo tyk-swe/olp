@@ -56,19 +56,13 @@
     );
   }
 
-  function activationConfirmation(target: string, active: boolean) {
-    return active
-      ? {
-          title: `Reactivate ${target}?`,
-          body: 'They’ll be able to sign in again with their current role.',
-          confirmLabel: 'Reactivate'
-        }
-      : {
-          title: `Deactivate ${target}?`,
-          body: 'They’re signed out right away and can’t sign in. API keys they created keep working until you revoke them.',
-          confirmLabel: 'Deactivate',
-          danger: true
-        };
+  function deactivationConfirmation(target: string) {
+    return {
+      title: `Deactivate ${target}?`,
+      body: 'They’re signed out right away and can’t sign in. API keys they created keep working until you revoke them.',
+      confirmLabel: 'Deactivate',
+      danger: true
+    };
   }
 
   let editing = $state<User | null>(null);
@@ -91,18 +85,17 @@
     const members = (users.data?.items ?? []).filter((user) => selected.includes(user.id) && user.id !== viewer?.id);
     if (!members.length || !canManage || locked) return;
     const role = bulkAction.startsWith('role:') ? (bulkAction.slice(5) as User['role']) : null;
-    const confirmed = await confirmAction(
-      role
-        ? {
-            title: `Make ${members.length} ${members.length === 1 ? 'person' : 'people'} ${ROLE_DETAILS[role].label.toLowerCase()}s?`,
-            body: 'They’ll be signed out everywhere and pick up the new role when they sign in again.',
-            confirmLabel: 'Change role'
-          }
-        : activationConfirmation(
-            `${members.length} ${members.length === 1 ? 'person' : 'people'}`,
-            bulkAction === 'reactivate'
-          )
-    );
+    const confirmed =
+      bulkAction === 'reactivate' ||
+      (await confirmAction(
+        role
+          ? {
+              title: `Make ${members.length} ${members.length === 1 ? 'person' : 'people'} ${ROLE_DETAILS[role].label.toLowerCase()}s?`,
+              body: 'They’ll be signed out everywhere and pick up the new role when they sign in again.',
+              confirmLabel: 'Change role'
+            }
+          : deactivationConfirmation(`${members.length} ${members.length === 1 ? 'person' : 'people'}`)
+      ));
     if (!confirmed) return;
     const patch = role ? { role } : { active: bulkAction === 'reactivate' };
     await write.run(
@@ -124,7 +117,7 @@
   async function changeActive(user: User) {
     if (locked) return;
     const active = !user.active;
-    const confirmed = await confirmAction(activationConfirmation(user.display_name, active));
+    const confirmed = active || (await confirmAction(deactivationConfirmation(user.display_name)));
     if (!confirmed) return;
 
     await write.run(

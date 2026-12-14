@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 )
@@ -19,21 +20,21 @@ import (
 // unless an operator exception covers them.
 var ErrUnsafeDestination = errors.New("destination address is not allowed for provider egress")
 
-// ErrRedirect is returned when an upstream answers with a redirect; the
-// gateway never follows one because the target was validated ahead of time.
-var ErrRedirect = errors.New("upstream redirects are refused")
+var ErrRedirect = errors.New("stopped after 10 redirects")
 
 var pinnedDialer = &net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}
 
 // Policy holds the operator exceptions applied to every provider destination.
 type Policy struct {
+	Strict          bool
 	AllowedNetworks []netip.Prefix
 	PlainHTTPHosts  []string
 }
 
-// ValidateEndpoint checks and normalizes a provider base URL before storage or dispatch:
-// HTTPS unless the host is an explicit plain-HTTP exception, no credentials,
-// no query or fragment, and IP literals must be permitted by the policy.
+func (p Policy) clone() Policy {
+	return Policy{Strict: p.Strict, AllowedNetworks: slices.Clone(p.AllowedNetworks), PlainHTTPHosts: slices.Clone(p.PlainHTTPHosts)}
+}
+
 func (p Policy) ValidateEndpoint(raw string) (*url.URL, error) {
 	if len(raw) > 2048 || strings.TrimSpace(raw) != raw || raw == "" {
 		return nil, errors.New("endpoint must be an absolute URL of at most 2048 characters without surrounding whitespace")
@@ -50,13 +51,13 @@ func (p Policy) ValidateEndpoint(raw string) (*url.URL, error) {
 			return nil, errors.New("endpoint must use https unless the host is listed in OLP_PROVIDER_EGRESS_ALLOW_HTTP_HOSTS")
 		}
 	default:
-		return nil, errors.New("endpoint must use https")
+		return nil, errors.New("endpoint must use http or https")
 	}
 	if u.User != nil {
 		return nil, errors.New("endpoint must not embed credentials")
 	}
-	if u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.RawFragment != "" {
-		return nil, errors.New("endpoint must not carry a query or fragment")
+	if u.Fragment != "" || u.RawFragment != "" {
+		return nil, errors.New("endpoint must not carry a fragment")
 	}
 	if strings.Contains(u.Path, "..") {
 		return nil, errors.New("endpoint host or path is malformed")
@@ -102,7 +103,7 @@ func validHostname(host string) bool {
 			return false
 		}
 		for _, c := range label {
-			if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-') {
+			if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-' || c == '_') {
 				return false
 			}
 		}
@@ -110,8 +111,10 @@ func validHostname(host string) bool {
 	return true
 }
 
-// PermitsPlainHTTP reports whether an operator listed the host for plain HTTP.
 func (p Policy) PermitsPlainHTTP(host string) bool {
+	if !p.Strict {
+		return true
+	}
 	host = strings.ToLower(strings.Trim(host, "[]"))
 	for _, allowed := range p.PlainHTTPHosts {
 		if strings.EqualFold(allowed, host) {
@@ -121,9 +124,10 @@ func (p Policy) PermitsPlainHTTP(host string) bool {
 	return false
 }
 
-// Permits reports whether egress may reach the address: public unicast, or
-// covered by an operator exception.
 func (p Policy) Permits(addr netip.Addr) bool {
+	if !p.Strict {
+		return addr.IsValid()
+	}
 	addr = addr.Unmap()
 	for _, prefix := range p.AllowedNetworks {
 		if prefix.Addr().Is4() == addr.Is4() && prefix.Contains(addr) {
@@ -190,9 +194,6 @@ var blockedV6 = []netip.Prefix{
 
 var globalUnicastV6 = netip.MustParsePrefix("2000::/3")
 
-// Resolve answers the addresses the dialer may use for host. Every DNS answer
-// must be permitted; one unsafe answer rejects the whole destination so a
-// rebinding resolver cannot smuggle a private address into a public name.
 func (p Policy) Resolve(ctx context.Context, host string) ([]netip.Addr, error) {
 	host = strings.Trim(strings.ToLower(host), "[]")
 	if addr, err := netip.ParseAddr(host); err == nil {
@@ -207,14 +208,12 @@ func (p Policy) Resolve(ctx context.Context, host string) ([]netip.Addr, error) 
 	}
 	addrs := make([]netip.Addr, 0, len(answers))
 	for _, addr := range answers {
-		addr = addr.Unmap()
-		if !p.Permits(addr) {
-			return nil, ErrUnsafeDestination
+		if p.Permits(addr) {
+			addrs = append(addrs, addr.Unmap())
 		}
-		addrs = append(addrs, addr)
 	}
 	if len(addrs) == 0 {
-		return nil, fmt.Errorf("resolve %s: no addresses", host)
+		return nil, ErrUnsafeDestination
 	}
 	return addrs, nil
 }
@@ -247,8 +246,7 @@ func (p Policy) DialContext(ctx context.Context, _ string, address string) (net.
 // addresses and whose per-phase limits are explicit. Response body limits are
 // applied by callers because unary and streaming reads differ.
 func (p Policy) Transport(responseHeaderTimeout time.Duration) *http.Transport {
-	return &http.Transport{
-		Proxy:                  nil,
+	transport := &http.Transport{
 		DialContext:            p.DialContext,
 		TLSClientConfig:        &tls.Config{MinVersion: tls.VersionTLS12},
 		TLSHandshakeTimeout:    5 * time.Second,
@@ -259,14 +257,23 @@ func (p Policy) Transport(responseHeaderTimeout time.Duration) *http.Transport {
 		IdleConnTimeout:        90 * time.Second,
 		ForceAttemptHTTP2:      true,
 	}
+	if !p.Strict {
+		transport.Proxy = http.ProxyFromEnvironment
+	}
+	return transport
 }
 
-// Client wraps Transport with redirect refusal.
 func (p Policy) Client(responseHeaderTimeout time.Duration) *http.Client {
-	return &http.Client{
-		Transport: p.Transport(responseHeaderTimeout),
-		CheckRedirect: func(*http.Request, []*http.Request) error {
-			return ErrRedirect
-		},
+	return &http.Client{Transport: p.Transport(responseHeaderTimeout), CheckRedirect: p.checkRedirect}
+}
+
+func (p Policy) checkRedirect(req *http.Request, via []*http.Request) error {
+	if len(via) >= 10 {
+		return ErrRedirect
 	}
+	if !p.Strict {
+		return nil
+	}
+	_, err := p.ValidateEndpoint(req.URL.String())
+	return err
 }

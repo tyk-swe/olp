@@ -1,6 +1,7 @@
 package providers
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -21,7 +22,7 @@ import (
 	"github.com/tyk-swe/olp/internal/platform/secrets/store"
 	"github.com/tyk-swe/olp/internal/providers/connection"
 	"github.com/tyk-swe/olp/internal/providers/grants"
-	"github.com/tyk-swe/olp/internal/providers/probe"
+
 	"github.com/tyk-swe/olp/internal/release"
 )
 
@@ -140,88 +141,23 @@ func (s *credentialService) rotate(r *http.Request, _ authz.Principal) (httpkit.
 	if source == nil {
 		return httpkit.Reply{}, problem.Invalid("credential", "Supply a credential or external reference.")
 	}
-	draft, replayed, err := access.Preflight(a, r, access.ProjectRow("providers", id), input, rotationDraftFor(r.Context(), id, source))
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	if replayed != nil {
-		return *replayed, nil
-	}
-	current, models := draft.provider, draft.models
-	if err = httpkit.Match(r, current.ETag); err != nil {
-		return httpkit.Reply{}, err
-	}
-	if !current.Connection.Document().CredentialRequired() {
-		return httpkit.Reply{}, problem.Fail(422, "credential_forbidden", "This authentication mode takes no stored credential.")
-	}
-	if current.Connection.Document().Grant() {
-		return httpkit.Reply{}, problem.Fail(422, "credential_forbidden", grantEnrollmentOnly)
-	}
-	slot, err := defaultSlot(draft.slots)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	declared := make([]string, len(models))
-	for i, model := range models {
-		declared[i] = model.UpstreamModel
-	}
-	credential, err := s.material(r.Context(), source)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	defer clear(credential)
-	target := current.target(credential, declared...)
-	if _, err = s.prober.ListModels(r.Context(), target); err != nil {
-		return httpkit.Reply{}, problem.Fail(422, "credential_invalid", "The new credential was not accepted by the upstream: "+probe.Classify(err).Detail)
-	}
-	var validatedAt *time.Time
-	fingerprint, err := slot.validationFingerprint(current.Connection.Document(), models)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	if fingerprint != "" {
-		if err = validateModelAccess(r.Context(), s.prober, target, *slot, models); err != nil {
-			return httpkit.Reply{}, problem.Fail(422, "credential_invalid", "The new credential cannot access the enabled models: "+probe.Classify(err).Detail)
+	return access.Mutate(a, r, access.ProjectRow("providers", id), input, referencing(r.Context(), id, source), func(tx pgx.Tx, _ authz.Principal, current *record) (httpkit.Reply, access.Event, error) {
+		if err := httpkit.Match(r, current.ETag); err != nil {
+			return httpkit.Reply{}, access.Event{}, err
 		}
-		validatedAt = new(time.Now().UTC())
-	}
-	return access.Mutate(a, r, access.ProjectRow("providers", id), input, referencing(r.Context(), id, source), func(tx pgx.Tx, p authz.Principal, locked *record) (httpkit.Reply, access.Event, error) {
-		if locked.ETag != current.ETag {
-			return httpkit.Reply{}, access.Event{}, problem.Fail(412, "etag_mismatch", "The connection changed during validation; reload and retry.")
+		cfg := current.Connection.Document()
+		if !cfg.CredentialRequired() {
+			return httpkit.Reply{}, access.Event{}, problem.Fail(422, "credential_forbidden", "This authentication mode takes no stored credential.")
 		}
-		rotated, err := s.rotateCredential(r.Context(), tx, current, models, *slot, validatedAt, source)
+		if cfg.Grant() {
+			return httpkit.Reply{}, access.Event{}, problem.Fail(422, "credential_forbidden", grantEnrollmentOnly)
+		}
+		rotated, err := s.rotateCredential(r.Context(), tx, id, source)
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		return httpkit.Reply{Status: 201, ETag: rotated.ETag, Body: credentialChange{ProviderID: id, ETag: rotated.ETag, CredentialID: &rotated.ID, CredentialVersion: &rotated.Version}}, access.Event{Action: "provider.credential.rotate", Resource: "provider_credential", ID: rotated.ID}, nil
 	})
-}
-
-type rotationDraft struct {
-	provider *record
-	models   []storedModel
-	slots    []slotRow
-}
-
-func rotationDraftFor(ctx context.Context, id string, source credentialSource) func(pgx.Tx, authz.Principal) (rotationDraft, error) {
-	return func(tx pgx.Tx, p authz.Principal) (rotationDraft, error) {
-		if err := authorizeCredential(p, source); err != nil {
-			return rotationDraft{}, err
-		}
-		current, err := readProvider(ctx, tx, id)
-		if err != nil {
-			return rotationDraft{}, err
-		}
-		if err := p.Project(current.ProjectID, authz.Change); err != nil {
-			return rotationDraft{}, err
-		}
-		models, err := enabledModels(ctx, tx, id)
-		if err != nil {
-			return rotationDraft{}, err
-		}
-		slots, err := loadSlots(ctx, tx, id)
-		return rotationDraft{provider: current, models: models, slots: slots}, err
-	}
 }
 
 type credentialChange struct {
@@ -254,17 +190,20 @@ type credentialRotation struct {
 	ETag    string
 }
 
-func (s *credentialService) rotateCredential(ctx context.Context, tx pgx.Tx, current *record, models []storedModel, slot slotRow, validatedAt *time.Time, source credentialSource) (credentialRotation, error) {
-	id := current.ID
+func (s *credentialService) rotateCredential(ctx context.Context, tx pgx.Tx, id string, source credentialSource) (credentialRotation, error) {
+	slots, err := loadSlots(ctx, tx, id)
+	if err != nil {
+		return credentialRotation{}, err
+	}
+	slot, err := defaultSlot(slots)
+	if err != nil {
+		return credentialRotation{}, err
+	}
 	credentialID, version, err := s.storeCredential(ctx, tx, id, source)
 	if err != nil {
 		return credentialRotation{}, err
 	}
-	fingerprint, err := slot.withCredential(credentialID).validationFingerprint(current.Connection.Document(), models)
-	if err != nil {
-		return credentialRotation{}, err
-	}
-	if _, err = tx.Exec(ctx, "UPDATE olp.provider_slots SET credential_id=$2,validated_at=$4,validated_fingerprint=$3 WHERE provider_id=$1 AND is_default", id, credentialID, fingerprint, validatedAt); err != nil {
+	if _, err = tx.Exec(ctx, "UPDATE olp.provider_slots SET credential_id=$2,validated_at=NULL,validated_fingerprint=NULL WHERE id=$1", slot.ID, credentialID); err != nil {
 		return credentialRotation{}, err
 	}
 	etag, err := touchSlots(ctx, tx, id)
@@ -331,18 +270,7 @@ func (s *credentialService) resolveReference(ctx context.Context, reference stor
 		clear(value)
 		return nil, err
 	}
-	return value, nil
-}
-
-func (s *credentialService) material(ctx context.Context, source credentialSource) ([]byte, error) {
-	switch src := source.(type) {
-	case externalCredential:
-		return s.resolveReference(ctx, store.Reference(src))
-	case pastedCredential:
-		return []byte(src), nil
-	default:
-		return nil, fmt.Errorf("unsupported credential source %T", source)
-	}
+	return bytes.TrimRight(value, "\r\n"), nil
 }
 
 func (s *credentialService) storeCredential(ctx context.Context, tx pgx.Tx, providerID string, source credentialSource) (string, int, error) {

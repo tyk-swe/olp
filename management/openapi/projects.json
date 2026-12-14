@@ -607,7 +607,6 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "additionalProperties": false,
                 "required": [
                   "policy"
                 ],
@@ -747,7 +746,6 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "additionalProperties": false,
                 "required": [
                   "policy"
                 ],
@@ -887,7 +885,6 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "additionalProperties": false,
                 "required": [
                   "groups"
                 ],
@@ -1021,7 +1018,6 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "additionalProperties": false,
                 "required": [
                   "policy"
                 ],
@@ -1160,7 +1156,6 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "additionalProperties": false,
                 "required": [
                   "policy"
                 ],
@@ -1308,7 +1303,6 @@
                 "required": [
                   "templates"
                 ],
-                "additionalProperties": false,
                 "properties": {
                   "templates": {
                     "$ref": "./shared.json#/components/schemas/LimitTemplates"
@@ -1443,7 +1437,6 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "additionalProperties": false,
                 "required": [
                   "budgets"
                 ],
@@ -1544,7 +1537,6 @@
           "templates",
           "etag"
         ],
-        "additionalProperties": false,
         "properties": {
           "templates": {
             "$ref": "./shared.json#/components/schemas/LimitTemplates"

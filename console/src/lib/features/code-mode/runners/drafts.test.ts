@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import { approvalURL, validateActivation, validatePair } from './drafts.js';
 import type { Pair, Result } from './api.js';
 
-it('accepts public pairing data and refuses a private file or a different placement', () => {
+it('submits only required public pairing fields and checks placement', () => {
   const pairing: Pair['pairing'] = {
     placement: 'paired',
     provider: 'sample',
@@ -10,14 +10,18 @@ it('accepts public pairing data and refuses a private file or a different placem
     settings_digest: 'b'.repeat(64),
     fingerprint: 'c'.repeat(64)
   };
-  const draft = { name: 'Local', placement: pairing.placement, pairing: JSON.stringify(pairing) };
+  const draft = {
+    name: 'Local',
+    placement: pairing.placement,
+    pairing: JSON.stringify({ ...pairing, extra: 'ignored' })
+  };
   expect(validatePair('project', draft)).toEqual({
     ok: true,
     value: { project_id: 'project', name: 'Local', pairing }
   });
-  expect(validatePair('project', { ...draft, pairing: JSON.stringify({ ...pairing, secret: 'private' }) }).ok).toBe(
-    false
-  );
+  expect(
+    validatePair('project', { ...draft, pairing: JSON.stringify({ ...pairing, fingerprint: undefined }) }).ok
+  ).toBe(false);
   expect(validatePair('project', { ...draft, placement: 'managed' }).ok).toBe(false);
 });
 

@@ -13,8 +13,13 @@
   import { selectActiveRoutes } from '#lib/domain/routes/api.js';
   import { routeQueries } from '#lib/domain/routes/queries.js';
   import { errorMessage } from '#lib/management/http.js';
-  import { validateAgentDefinition } from './agentDraft';
-  import { ResourceRequestError, prepareAgentRequest, runAgentRequest, type AgentAction } from './lifecycle';
+  import {
+    agentSubmissionFingerprint,
+    ResourceRequestError,
+    prepareAgentRequest,
+    runAgentRequest,
+    type AgentAction
+  } from './lifecycle';
 
   const mutation = useMutation<'definition'>();
   let section = $state<HTMLElement>();
@@ -45,7 +50,7 @@
 
   async function run(action: AgentAction, pageToken?: string) {
     if (mutation.busy || (action === 'create' && !canCreate)) return;
-    const fingerprint = action === 'create' ? validateAgentDefinition(route, definition) : null;
+    const fingerprint = action === 'create' ? agentSubmissionFingerprint(route, definition) : null;
     if (fingerprint && !mutation.check(fingerprint)) {
       if (section) await focusFormError(section);
       return;

@@ -47,6 +47,7 @@ func Run(ctx context.Context, c Config, log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	egress.SetIdentityPolicy(c.Egress.policy())
 	warnEgressExceptions(log, c)
 	traces, err := installTracing(c)
 	if err != nil {
@@ -194,20 +195,25 @@ func reservePublicPaths(public *http.ServeMux, mode Mode) {
 }
 
 func loadSecrets(ctx context.Context, c Config, installation string) (*secrets.AuthKey, *secrets.KeyRing, error) {
-	if c.Secrets.AuthHMACKeyFile == "" || c.Secrets.MasterKeyFile == "" && (c.Mode.Management() || c.Mode == Worker || c.Egress.ConnectorConfigFile == "") {
-		return nil, nil, errors.New("this mode requires OLP_AUTH_HMAC_KEY_FILE and OLP_MASTER_KEY_FILE")
-	}
-	raw, err := secrets.ReadFile(c.Secrets.AuthHMACKeyFile)
+	raw, err := secretURL(c.Secrets.AuthHMACKey, c.Secrets.AuthHMACKeyFile, "OLP_AUTH_HMAC_KEY")
 	if err != nil {
 		return nil, nil, err
 	}
-	key, err := secrets.DecodeKey(string(raw))
+	master, err := secretURL(c.Secrets.MasterKey, c.Secrets.MasterKeyFile, "OLP_MASTER_KEY")
 	if err != nil {
 		return nil, nil, err
 	}
+	if raw == "" || master == "" && (c.Mode.Management() || c.Mode == Worker || c.Egress.ConnectorConfigFile == "") {
+		return nil, nil, errors.New("this mode requires OLP_AUTH_HMAC_KEY and OLP_MASTER_KEY or their _FILE variants")
+	}
+	key, err := secrets.DecodeKey(strings.TrimSpace(raw))
+	if err != nil {
+		return nil, nil, err
+	}
+	defer clear(key)
 	var keys *secrets.KeyRing
-	if c.Secrets.MasterKeyFile != "" {
-		keys, err = secrets.LoadRingWithUnwrapper(ctx, c.Secrets.MasterKeyFile, store.New(egress.Policy{AllowedNetworks: c.Egress.AllowCIDRs, PlainHTTPHosts: c.Egress.AllowHTTPHosts}, os.Getenv))
+	if master != "" {
+		keys, err = secrets.ParseRingWithUnwrapper(ctx, []byte(master), store.New(c.Egress.policy(), os.Getenv))
 		if err != nil {
 			return nil, nil, err
 		}
@@ -219,7 +225,7 @@ func loadSecrets(ctx context.Context, c Config, installation string) (*secrets.A
 // denylist. They are installation-wide trust decisions that let every
 // provider reach the listed networks, so each process says so at startup.
 func warnEgressExceptions(log *slog.Logger, c Config) {
-	if len(c.Egress.AllowCIDRs) == 0 && len(c.Egress.AllowHTTPHosts) == 0 {
+	if !c.Egress.Strict || len(c.Egress.AllowCIDRs) == 0 && len(c.Egress.AllowHTTPHosts) == 0 {
 		return
 	}
 	cidrs := make([]string, len(c.Egress.AllowCIDRs))

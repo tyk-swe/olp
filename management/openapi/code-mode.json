@@ -2618,7 +2618,6 @@
   "components": {
     "schemas": {
       "CodeAccount": {
-        "additionalProperties": false,
         "properties": {
           "draining": {
             "type": "boolean",
@@ -2809,7 +2808,6 @@
               "object",
               "null"
             ],
-            "additionalProperties": false,
             "properties": {
               "billing": {
                 "type": "string",
@@ -2875,7 +2873,6 @@
         "type": "object"
       },
       "CodeAccountCooldown": {
-        "additionalProperties": false,
         "properties": {
           "class": {
             "enum": [
@@ -2908,7 +2905,6 @@
       },
       "CodeAccountDrainWrite": {
         "type": "object",
-        "additionalProperties": false,
         "required": [
           "draining"
         ],
@@ -2919,7 +2915,6 @@
         }
       },
       "CodeAccountList": {
-        "additionalProperties": false,
         "properties": {
           "items": {
             "items": {
@@ -2941,7 +2936,6 @@
         "type": "object"
       },
       "CodeAccountWrite": {
-        "additionalProperties": false,
         "properties": {
           "max_concurrency": {
             "$ref": "./shared.json#/components/schemas/CodeAccountMaxConcurrency"
@@ -2996,7 +2990,6 @@
         "type": "object"
       },
       "CodeAttempt": {
-        "additionalProperties": false,
         "description": "Metadata only. No request or response body, tools, headers or secrets are retained. Reserved tokens are conservative bounds, not reported usage; unreported consumption remains uncertain indefinitely. Cached and reasoning tokens are subsets.",
         "properties": {
           "upstream_status": {
@@ -3191,11 +3184,11 @@
             "maxProperties": 4,
             "propertyNames": {
               "type": "string",
-              "pattern": "^[A-Za-z][A-Za-z0-9_.-]{0,31}$"
+              "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:/-]{0,63}$"
             },
             "additionalProperties": {
               "type": "string",
-              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$"
+              "pattern": "^[^\\x00-\\x1f\\x7f]{1,256}$"
             }
           },
           "requested_model": {
@@ -3307,7 +3300,6 @@
         "type": "object"
       },
       "CodeAttemptList": {
-        "additionalProperties": false,
         "properties": {
           "items": {
             "items": {
@@ -3329,7 +3321,6 @@
         "type": "object"
       },
       "CodeDecision": {
-        "additionalProperties": false,
         "description": "Content-free account selection record for one admitted attempt or one WebSocket connection bind. Names the chosen account, why it served, the freshest allowance evidence kind behind it, and the class reason each other candidate was skipped. No prompt, response, header or credential content is retained.",
         "properties": {
           "id": {
@@ -3384,7 +3375,6 @@
           "skipped": {
             "type": "array",
             "items": {
-              "additionalProperties": false,
               "properties": {
                 "account_id": {
                   "format": "uuid",
@@ -3450,7 +3440,6 @@
         "type": "object"
       },
       "CodeDecisionList": {
-        "additionalProperties": false,
         "properties": {
           "items": {
             "items": {
@@ -3472,7 +3461,6 @@
         "type": "object"
       },
       "CodeBinding": {
-        "additionalProperties": false,
         "description": "Persistent per-key conversation tree identity. Retiring any member retires the whole tree; retirement never permits re-binding to another account. Account and principal are the tree's first account, which later models prefer; pins name the account each model is served from.",
         "properties": {
           "account_id": {
@@ -3569,7 +3557,6 @@
         "type": "object"
       },
       "CodeBindingList": {
-        "additionalProperties": false,
         "properties": {
           "items": {
             "items": {
@@ -3591,7 +3578,6 @@
         "type": "object"
       },
       "CodeBudget": {
-        "additionalProperties": false,
         "description": "Optional hard token caps. Both periods use UTC. All matching attempts in the period count, including earlier usage and uncertainty. Disabling does not release reservations. Route/key scope cannot change.",
         "properties": {
           "api_key_id": {
@@ -3655,7 +3641,6 @@
         "type": "object"
       },
       "CodeBudgetList": {
-        "additionalProperties": false,
         "properties": {
           "items": {
             "items": {
@@ -3677,7 +3662,6 @@
         "type": "object"
       },
       "CodeBudgetWrite": {
-        "additionalProperties": false,
         "properties": {
           "api_key_id": {
             "format": "uuid",
@@ -3730,7 +3714,6 @@
         "type": "object"
       },
       "CodeClientConfiguration": {
-        "additionalProperties": false,
         "properties": {
           "adapters": {
             "description": "The native families and plugin runner adapter IDs whose accounts serve the client's published models and exact aliases, in display order. A mixed route's configuration draws each model from its own family. Empty for paid-only setup.",
@@ -3892,7 +3875,6 @@
         "type": "object"
       },
       "CodePin": {
-        "additionalProperties": false,
         "description": "The account a conversation tree serves one model from.",
         "properties": {
           "account_id": {
@@ -3946,7 +3928,6 @@
         "type": "object"
       },
       "CodePool": {
-        "additionalProperties": false,
         "properties": {
           "account_ids": {
             "items": {
@@ -4033,7 +4014,6 @@
         "type": "object"
       },
       "CodePoolList": {
-        "additionalProperties": false,
         "properties": {
           "items": {
             "items": {
@@ -4055,7 +4035,6 @@
         "type": "object"
       },
       "CodePoolWrite": {
-        "additionalProperties": false,
         "properties": {
           "account_ids": {
             "items": {
@@ -4121,7 +4100,6 @@
         "type": "object"
       },
       "CodeRefusal": {
-        "additionalProperties": false,
         "properties": {
           "api_key_id": {
             "format": "uuid",
@@ -4165,7 +4143,6 @@
         "type": "object"
       },
       "CodeRefusalList": {
-        "additionalProperties": false,
         "properties": {
           "items": {
             "items": {
@@ -4187,7 +4164,6 @@
         "type": "object"
       },
       "CodeRevision": {
-        "additionalProperties": false,
         "properties": {
           "id": {
             "format": "uuid",
@@ -4204,7 +4180,6 @@
         "type": "object"
       },
       "CodeRevisionList": {
-        "additionalProperties": false,
         "properties": {
           "items": {
             "items": {
@@ -4226,7 +4201,6 @@
         "type": "object"
       },
       "CodeRoute": {
-        "additionalProperties": false,
         "description": "Dedicated coding contract. Base path is /code/{slug}. Native model identifiers remain unchanged by default. Exact aliases require explicit model rewriting. Draft writes do not change the immutable runtime release. Publication does no inference. Enabled is independent of ordinary provider activation.",
         "properties": {
           "adapters": {
@@ -4275,7 +4249,7 @@
             "type": "string"
           },
           "slug": {
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$",
             "type": "string"
           },
           "max_body_bytes": {
@@ -4380,7 +4354,6 @@
         "type": "object"
       },
       "CodeRouteList": {
-        "additionalProperties": false,
         "properties": {
           "items": {
             "items": {
@@ -4402,7 +4375,6 @@
         "type": "object"
       },
       "CodeRouteWrite": {
-        "additionalProperties": false,
         "properties": {
           "enabled": {
             "type": "boolean"
@@ -4419,7 +4391,7 @@
             "type": "string"
           },
           "slug": {
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$",
             "type": "string"
           },
           "max_body_bytes": {
@@ -4514,7 +4486,6 @@
         "type": "object"
       },
       "CodeTokenWindow": {
-        "additionalProperties": false,
         "properties": {
           "measured": {
             "format": "int64",
@@ -4550,7 +4521,6 @@
         "type": "object"
       },
       "CodeTokenWindows": {
-        "additionalProperties": false,
         "description": "Persistent reservations charged to this budget. Admission also includes matching attempts made before the budget was enabled; these window counters do not represent subscription allowance or currency.",
         "properties": {
           "id": {
@@ -4576,7 +4546,6 @@
         "type": "object"
       },
       "CodeTokenWindowsList": {
-        "additionalProperties": false,
         "properties": {
           "items": {
             "items": {
@@ -4599,7 +4568,6 @@
       },
       "CodeAllowance": {
         "type": "object",
-        "additionalProperties": false,
         "description": "Provider-reported subscription metadata. Unknown values remain null and never become local hard budgets or billed spend.",
         "properties": {
           "windows": {
@@ -4650,7 +4618,6 @@
       },
       "CodeCountObservation": {
         "type": "object",
-        "additionalProperties": false,
         "description": "Observation and reset of one provider count limit, independent of other counts and percentage windows.",
         "properties": {
           "resets_at": {
@@ -4672,7 +4639,6 @@
       },
       "CodeAllowanceWindow": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "limit_id": {
             "type": "string",
@@ -4774,7 +4740,6 @@
       },
       "CodeCredits": {
         "type": "object",
-        "additionalProperties": false,
         "description": "Provider-reported credits. Informational: absence of add-on credits does not imply exhaustion of subscription windows, and credits do not override an exhausted window. Balance is a bounded decimal string, not inferred spend.",
         "properties": {
           "has_credits": {
@@ -4805,7 +4770,6 @@
       },
       "CodeConfigurationFile": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "file": {
             "type": "string"
@@ -4839,7 +4803,6 @@
       },
       "CodeModel": {
         "type": "object",
-        "additionalProperties": false,
         "description": "A published model currently reachable through eligible accounts in the route pool.",
         "required": [
           "id",
@@ -4891,7 +4854,6 @@
       },
       "CodeModelCapability": {
         "type": "object",
-        "additionalProperties": false,
         "required": [
           "protocol",
           "path",
@@ -4925,7 +4887,6 @@
       },
       "CodePaidTarget": {
         "type": "object",
-        "additionalProperties": false,
         "required": [
           "provider_id",
           "slot_id"
@@ -4986,7 +4947,6 @@
         "description": "Included usage requires a plan that covers the selected models. Metered accounts require an explicit paid target and a matching published price and slot."
       },
       "CodePluginPermissions": {
-        "additionalProperties": false,
         "properties": {
           "origins": {
             "type": "array",
@@ -5015,7 +4975,6 @@
         "type": "object"
       },
       "CodePluginManifest": {
-        "additionalProperties": false,
         "properties": {
           "name": {
             "type": "string",
@@ -5067,7 +5026,6 @@
         "type": "object"
       },
       "CodePluginBuild": {
-        "additionalProperties": false,
         "properties": {
           "id": {
             "type": "string",
@@ -5106,7 +5064,6 @@
         "type": "object"
       },
       "CodePluginChange": {
-        "additionalProperties": false,
         "properties": {
           "id": {
             "type": "string",
@@ -5119,7 +5076,6 @@
         "type": "object"
       },
       "CodePluginPairing": {
-        "additionalProperties": false,
         "properties": {
           "build_digest": {
             "$ref": "#/components/schemas/CodePluginDigest"
@@ -5147,7 +5103,6 @@
         "type": "object"
       },
       "CodePluginPair": {
-        "additionalProperties": false,
         "properties": {
           "project_id": {
             "type": "string",
@@ -5170,7 +5125,6 @@
         "type": "object"
       },
       "CodePluginMethod": {
-        "additionalProperties": false,
         "properties": {
           "type": {
             "type": "string"
@@ -5195,7 +5149,6 @@
         "type": "object"
       },
       "CodePluginModel": {
-        "additionalProperties": false,
         "properties": {
           "id": {
             "type": "string"
@@ -5217,7 +5170,6 @@
         "type": "object"
       },
       "CodePluginOption": {
-        "additionalProperties": false,
         "properties": {
           "key": {
             "type": "string"
@@ -5249,7 +5201,6 @@
         "type": "object"
       },
       "CodePluginUsageWindow": {
-        "additionalProperties": false,
         "properties": {
           "name": {
             "type": "string"
@@ -5320,7 +5271,6 @@
         "type": "object"
       },
       "CodePluginUsageAction": {
-        "additionalProperties": false,
         "properties": {
           "id": {
             "type": "string"
@@ -5339,7 +5289,6 @@
         "type": "object"
       },
       "CodePluginUsageResult": {
-        "additionalProperties": false,
         "properties": {
           "plan": {
             "type": "string"
@@ -5383,7 +5332,6 @@
         "type": "object"
       },
       "CodePluginStatus": {
-        "additionalProperties": false,
         "properties": {
           "signed_in": {
             "type": "boolean"
@@ -5438,7 +5386,6 @@
         "type": "object"
       },
       "CodePluginRunner": {
-        "additionalProperties": false,
         "properties": {
           "id": {
             "type": "string",
@@ -5535,7 +5482,6 @@
         "type": "object"
       },
       "CodePluginCommand": {
-        "additionalProperties": false,
         "properties": {
           "kind": {
             "type": "string",
@@ -5572,7 +5518,6 @@
         "type": "object"
       },
       "CodePluginChoice": {
-        "additionalProperties": false,
         "properties": {
           "label": {
             "type": "string"
@@ -5591,7 +5536,6 @@
         "type": "object"
       },
       "CodePluginPrompt": {
-        "additionalProperties": false,
         "properties": {
           "type": {
             "type": "string"
@@ -5620,7 +5564,6 @@
         "type": "object"
       },
       "CodePluginResult": {
-        "additionalProperties": false,
         "properties": {
           "status": {
             "$ref": "#/components/schemas/CodePluginStatus"
@@ -5644,7 +5587,6 @@
         "type": "object"
       },
       "CodePluginActivation": {
-        "additionalProperties": false,
         "properties": {
           "protocol": {
             "$ref": "#/components/schemas/CodePluginProtocol"
@@ -5664,7 +5606,6 @@
         "type": "object"
       },
       "CodePluginOffer": {
-        "additionalProperties": false,
         "properties": {
           "runner_id": {
             "type": "string",
@@ -5686,7 +5627,6 @@
         "type": "object"
       },
       "CodePluginShare": {
-        "additionalProperties": false,
         "properties": {
           "id": {
             "type": "string",
@@ -5771,7 +5711,6 @@
         "type": "object"
       },
       "CodePluginBuildList": {
-        "additionalProperties": false,
         "properties": {
           "items": {
             "type": "array",
@@ -5793,7 +5732,6 @@
         "type": "object"
       },
       "CodePluginRunnerList": {
-        "additionalProperties": false,
         "properties": {
           "items": {
             "type": "array",
@@ -5815,7 +5753,6 @@
         "type": "object"
       },
       "CodePluginShareList": {
-        "additionalProperties": false,
         "properties": {
           "items": {
             "type": "array",
@@ -5838,7 +5775,6 @@
       },
       "CodePluginRegistry": {
         "type": "object",
-        "additionalProperties": false,
         "required": [
           "packages"
         ],
@@ -5853,7 +5789,6 @@
       },
       "CodePluginPersonalPool": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "pool_id": {
             "type": "string",

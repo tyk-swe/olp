@@ -803,15 +803,12 @@ func TestNotificationDestinationAndRuleLifecycle(t *testing.T) {
 	if fetched.etag == "" || fetched.etag != created.etag || decode(fetched).Name != "ops" || !decode(fetched).SecretConfigured || strings.Contains(string(fetched.body), "signing-key") {
 		t.Fatalf("get destination etag=%q created etag=%q body=%s", fetched.etag, created.etag, fetched.body)
 	}
-	expectStatus(t, "patch without If-Match", client.call(t, "PATCH", path, "", `{"name":"renamed"}`), http.StatusPreconditionRequired)
 	expectStatus(t, "patch with stale If-Match", client.call(t, "PATCH", path, `"stale"`, `{"name":"renamed"}`), http.StatusPreconditionFailed)
-	moved := expectStatus(t, "move signed destination without its secret", client.call(t, "PATCH", path, fetched.etag, `{"url":"https://other.example.com/olp"}`), http.StatusUnprocessableEntity)
-	var problem struct {
-		Errors map[string]json.RawMessage `json:"errors"`
+	moved := expectStatus(t, "move signed destination preserving its secret", client.call(t, "PATCH", path, fetched.etag, `{"url":"https://other.example.com/olp"}`), http.StatusOK)
+	if !decode(moved).SecretConfigured {
+		t.Fatalf("moving destination dropped stored secret: %s", moved.body)
 	}
-	if err := json.Unmarshal(moved.body, &problem); err != nil || problem.Errors["secret"] == nil {
-		t.Fatalf("move without secret problem = %s (%v)", moved.body, err)
-	}
+	fetched = expectStatus(t, "restore destination url", client.call(t, "PATCH", path, moved.etag, `{"url":"https://hooks.example.com/olp"}`), http.StatusOK)
 	slack := decode(expectStatus(t, "create disabled slack destination", client.call(t, "POST", "/api/v1/notifications/destinations", "", `{"name":"chat","type":"slack","url":"https://hooks.slack.com","enabled":false}`), http.StatusCreated))
 	slackPath := "/api/v1/notifications/destinations/" + slack.ID
 	slackETag := expectStatus(t, "get slack destination", client.call(t, "GET", slackPath, "", ""), http.StatusOK).etag

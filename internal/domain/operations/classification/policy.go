@@ -11,14 +11,6 @@ import (
 func policyConflict(path string) error {
 	return operations.Error("policy_conflict", path, "native_text_coverage", "The policy cannot inspect this native input scope.")
 }
-func known(root oif.Value, names ...string) error {
-	for _, member := range root.Members() {
-		if !slices.Contains(names, member.Name) {
-			return policyConflict(operations.Pointer("", member.Name))
-		}
-	}
-	return nil
-}
 func collect(value oif.Value, path string, keys bool) ([]operations.Text, error) {
 	var texts []operations.Text
 	switch value.Kind() {
@@ -56,16 +48,10 @@ func moderationText(request oif.Request) ([]operations.Text, error) {
 		return nil, err
 	}
 	root := request.Document().Root()
-	if err := known(root, "model", "input"); err != nil {
-		return nil, err
-	}
 	if view.scope.Kind == "joint-multimodal" {
 		for _, item := range operations.Member(root, "input").Elements() {
 			if operations.String(operations.Member(item, "type")) != "text" {
 				return nil, policyConflict("/input")
-			}
-			if err := known(item, "type", "text"); err != nil {
-				return nil, err
 			}
 		}
 	}
@@ -76,9 +62,6 @@ func predictText(request oif.Request) ([]operations.Text, error) {
 		return nil, err
 	}
 	root := request.Document().Root()
-	if err := known(root, "inputs", "truncate", "truncation_direction", "raw_scores"); err != nil {
-		return nil, err
-	}
 	return collect(operations.Member(root, "inputs"), "/inputs", false)
 }
 func scoringText(request oif.Request) ([]operations.Text, error) {
@@ -86,15 +69,6 @@ func scoringText(request oif.Request) ([]operations.Text, error) {
 		return nil, err
 	}
 	root := request.Document().Root()
-	if err := known(root, "inputs", "parameters"); err != nil {
-		return nil, err
-	}
-	if err := known(operations.Member(root, "inputs"), "source_sentence", "sentences"); err != nil {
-		return nil, err
-	}
-	if err := known(operations.Member(root, "parameters"), "truncate", "truncation_direction", "prompt_name"); err != nil {
-		return nil, err
-	}
 	if prompt, present := operations.Member(root, "parameters").Lookup("prompt_name"); present && prompt.Kind() != oif.Null {
 		return nil, policyConflict("/parameters/prompt_name")
 	}

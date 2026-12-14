@@ -43,13 +43,6 @@
   const scopeLabel = $derived(
     kind === 'vertex_ai' ? 'Google project IDs' : kind === 'openai' ? 'OpenAI project IDs' : 'Anthropic workspace IDs'
   );
-  const scopePattern = $derived(
-    kind === 'vertex_ai'
-      ? /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+:)?[a-z][a-z0-9-]{4,28}[a-z0-9]$/
-      : kind === 'openai'
-        ? /^proj_[A-Za-z0-9]{1,64}$/
-        : /^wrkspc_[A-Za-z0-9]{1,64}$/
-  );
 
   const saveMutation = useMutation<BillingField>();
   const runMutation = useMutation();
@@ -90,7 +83,7 @@
 
   async function save() {
     if (!canManage || busy) return;
-    const checked = validateBillingImport(form, kind, editing, scopePattern);
+    const checked = validateBillingImport(form, kind, editing);
     if (!saveMutation.check(checked)) return focusProblem();
     const accepted = await saveMutation.submit(
       { etag: baseline?.etag ?? provider.etag, body: checked.value },

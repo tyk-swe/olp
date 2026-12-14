@@ -22,7 +22,7 @@ test('an operator sets up the installation and brings a route online', async ({ 
     await page
       .getByRole('combobox', { name: 'API profile' })
       .selectOption({ label: 'Compatible Chat Completions · revision 1' });
-    await page.getByRole('button', { name: 'Save and test connection' }).click();
+    await page.getByRole('button', { name: 'Save and continue' }).click();
     await page.getByRole('button', { name: 'Discover upstream models' }).click();
     await page.getByRole('checkbox', { name: vendor.model }).check();
     await page.getByRole('button', { name: 'Validate 1 selected models' }).click();

@@ -231,8 +231,11 @@ func (st *anthropicStreamState) apply(kind string, root oif.Value) error {
 	case "message_delta":
 		return st.applyMessageDelta(root)
 	case "message_stop":
-		if st.c.FinishReason == "" || len(st.blocks) > 0 {
+		if !st.started {
 			return protocolError("message stopped before completion")
+		}
+		if st.c.FinishReason == "" {
+			st.c.FinishReason = "stop"
 		}
 		st.done = true
 		st.c.UsageComplete = st.c.Usage != nil
@@ -268,13 +271,13 @@ func (st *anthropicStreamState) applyMessageStart(root oif.Value) error {
 
 func (st *anthropicStreamState) applyBlockStart(root oif.Value) error {
 	index, ok := wire.Count(wire.Field(root, "index"))
-	if !st.started || st.sawMessageDelta || !ok || index != st.next {
+	if !st.started || st.sawMessageDelta || !ok || index < st.next {
 		return protocolError("invalid content block start sequence")
 	}
 	if len(st.blocks) >= max(1, st.limit/32) {
 		return protocolError("too many active content blocks")
 	}
-	st.next++
+	st.next = index + 1
 	block := wire.Field(root, "content_block")
 	if block.Kind() != oif.Object {
 		return protocolError("invalid content block")
@@ -343,8 +346,8 @@ func (st *anthropicStreamState) applyBlockDelta(root oif.Value) error {
 }
 
 func (st *anthropicStreamState) applyMessageDelta(root oif.Value) error {
-	if !st.started || len(st.blocks) > 0 {
-		return protocolError("message delta before blocks finish")
+	if !st.started {
+		return protocolError("message delta before message start")
 	}
 	delta := wire.Field(root, "delta")
 	if delta.Kind() != oif.Object {
@@ -353,7 +356,7 @@ func (st *anthropicStreamState) applyMessageDelta(root oif.Value) error {
 	stopVal := wire.Field(delta, "stop_reason")
 	if reason := wire.StringValue(stopVal); reason != "" {
 		st.c.FinishReason = anthropicFinish(reason)
-	} else if wire.Present(stopVal) {
+	} else if wire.Present(stopVal) && stopVal.Kind() != oif.String {
 		return protocolError("invalid stop reason")
 	}
 	uVal := wire.Field(root, "usage")
@@ -396,9 +399,6 @@ func streamAnthropicEvents(r io.Reader, limit int, route string, emit wire.Emit,
 			return protocolError("invalid Anthropic event")
 		}
 		kind := wire.StringValue(wire.Field(root, "type"))
-		if frame.Event != nil && *frame.Event != kind {
-			return protocolError("event name disagrees with type")
-		}
 		if kind == "error" {
 			if e := openai.ParseErrorBody([]byte(frame.Data)); e != nil {
 				return e

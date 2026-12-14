@@ -1,15 +1,15 @@
 package realtime
 
 import (
-	"strconv"
 	"strings"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
+	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/ingress"
 )
 
 func parseObject(data []byte) (oif.Value, bool) {
-	doc, err := ingress.ParseObjectRequest(data, oif.Limits{MaxBytes: maxFrameBytes})
+	doc, err := ingress.ParseObjectRequest(data, oif.Limits{MaxBytes: maxFrameBytes, AllowDuplicateKeys: true})
 	if err != nil || doc.Root().Kind() != oif.Object {
 		return oif.Value{}, false
 	}
@@ -51,11 +51,8 @@ func optionalCount(parent oif.Value, name string) (*int64, bool) {
 	if !present || value.Kind() == oif.Null {
 		return nil, true
 	}
-	if value.Kind() != oif.Number {
-		return nil, false
-	}
-	count, err := strconv.ParseInt(value.Raw(), 10, 64)
-	if err != nil {
+	count, ok := wire.Count(value)
+	if !ok {
 		return nil, false
 	}
 	return &count, true

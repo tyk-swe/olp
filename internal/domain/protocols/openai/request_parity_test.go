@@ -25,7 +25,7 @@ func TestParseSourceAndDocumentValidateOpenAIRequests(t *testing.T) {
 		family wire.Format
 		body   string
 	}{
-		{"chat", wire.Chat, `{"model":"assistant","messages":[{"role":"user","content":"hi"}],"stream":true}`},
+		{"chat", wire.Chat, `{"model":"ignored","model":"assistant","messages":[{"role":"user","content":"hi"}],"stream":true}`},
 		{"responses", wire.Responses, `{"model":"assistant","input":"hello"}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

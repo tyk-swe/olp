@@ -152,9 +152,6 @@ func (s *Server) storedCredential(ctx context.Context, saved *Definition) ([]byt
 }
 
 func (s *Server) discoverSaved(ctx context.Context, saved *Definition) (*upstream.Catalog, error) {
-	if routing.MCPTransport(saved.Transport) == routing.MCPStdio {
-		return nil, problem.Invalid("transport", "Catalog review is available for remote MCP registrations.")
-	}
 	if s.egress == nil {
 		return nil, problem.Fail(503, "egress_policy_unavailable", "Certification requires provider egress policy.")
 	}
@@ -303,7 +300,7 @@ func (s *Server) approveCatalog(r *http.Request, _ authz.Principal) (httpkit.Rep
 		return httpkit.Reply{}, problem.Fail(409, "mcp_catalog_changed", "The live MCP catalog changed since it was reviewed. Preview it again before approving.")
 	}
 	if catalog.Protocol == previous.Catalog.Protocol && catalog.Digest == previous.Catalog.Digest {
-		return httpkit.Reply{}, problem.Fail(409, "mcp_catalog_current", "The live MCP catalog already matches the certified catalog.")
+		return httpkit.Detail(previous, previous.ETag), nil
 	}
 	return access.Mutate(s.access, r, access.ProjectRow("mcp_servers", id).Authority().Publish(), in, func(tx pgx.Tx, principal authz.Principal) (*Definition, error) {
 		return s.loadForWrite(r.Context(), tx, principal, Input{}, id)

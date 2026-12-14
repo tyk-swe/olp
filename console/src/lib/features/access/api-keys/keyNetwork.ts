@@ -2,7 +2,8 @@ export function keyCIDRs(value: string): string[] {
   return value
     .trim()
     .split(/[\s,]+/)
-    .filter(Boolean);
+    .filter(Boolean)
+    .map((range) => (range.includes('/') ? range : range + (range.includes(':') ? '/128' : '/32')));
 }
 
 export function keyNetworkError(value: string): string | null {

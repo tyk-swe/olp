@@ -11,7 +11,7 @@ import (
 // Legacy completions have their own prompt and result grammar. Sharing the
 // generation operation never makes a chat-only profile a native text endpoint.
 func validateCompletions(r *wire.Request, fields map[string]json.RawMessage) error {
-	for _, name := range []string{"store", "background", "conversation", "previous_response_id", "input_file_id", "file_id"} {
+	for _, name := range []string{"background", "conversation", "previous_response_id", "input_file_id", "file_id"} {
 		if _, present := fields[name]; present {
 			return invalid(name, "Legacy completions do not accept retained state or resource references.")
 		}

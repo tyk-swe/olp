@@ -209,7 +209,7 @@ func (t storedStream) project(ctx context.Context, frame []byte) ([]byte, error)
 	}
 	mapped := projected
 	if refs.FrameHasReferenceCandidate(projected) {
-		mapped, err = refs.ProjectFrame(projected, oif.Limits{MaxBytes: int(t.surface.kernel.Entry.Config.MaxEventBytes)}, t.surface.storedResultResolver(ctx, t.resource))
+		mapped, err = refs.ProjectFrame(projected, oif.Limits{MaxBytes: int(t.surface.kernel.Entry.Config.MaxEventBytes)}, t.surface.storedResultResolver(ctx, t.resource), true)
 		if err != nil {
 			return nil, &localStreamRefusal{cause: err}
 		}
@@ -284,7 +284,7 @@ func projectStoredResponseFrame(frame []byte, projection refs.ResponseProjection
 		return nil, errors.New("response stream frame has no data")
 	}
 	payload := bytes.TrimSpace(frame[i+7:])
-	doc, err := oif.ParseJSON(payload, oif.Limits{MaxBytes: len(frame) + 2048})
+	doc, err := oif.ParseJSON(payload, oif.Limits{AllowDuplicateKeys: true, MaxBytes: len(frame) + 2048})
 	if err != nil || doc.Root().Kind() != oif.Object {
 		return nil, errors.New("response stream frame is malformed")
 	}

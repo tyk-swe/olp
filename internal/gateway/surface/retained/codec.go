@@ -88,7 +88,7 @@ func (s surface) readRetainedBody(r *http.Request, e retained.Endpoint) ([]byte,
 				return nil, source, "", fault.InvalidRequest("invalid_request", "Container uploads require exactly one file or file_id.", nil)
 			}
 			if fileID != "" {
-				source, _ = oif.ParseJSON([]byte(`{"file_id":`+strconv.Quote(fileID)+`}`), oif.Limits{})
+				source, _ = oif.ParseJSON([]byte(`{"file_id":`+strconv.Quote(fileID)+`}`), oif.Limits{AllowDuplicateKeys: true})
 			}
 		}
 		return body, source, r.Header.Get("Content-Type"), nil
@@ -98,7 +98,7 @@ func (s surface) readRetainedBody(r *http.Request, e retained.Endpoint) ([]byte,
 		return nil, source, "", failure
 	}
 	var err error
-	source, err = oif.ParseJSON(body, oif.Limits{MaxBytes: int(s.kernel.Entry.Config.MaxBodyBytes)})
+	source, err = oif.ParseJSON(body, oif.Limits{AllowDuplicateKeys: true, MaxBytes: int(s.kernel.Entry.Config.MaxBodyBytes)})
 	if err != nil || source.Root().Kind() != oif.Object {
 		return nil, source, "", fault.InvalidRequest("invalid_request", "A valid JSON object is required.", nil)
 	}
@@ -316,69 +316,63 @@ func (s surface) rewriteRetainedRequest(ctx context.Context, x *kernel.Run, a au
 	return bindRetainedModel(rewritten, e, p)
 }
 
-// Only declared pagination/filter fields reach the provider. ID cursors have
-// exactly the same owner, parent and serving affinity checks as path IDs.
 func (s surface) retainedQuery(ctx context.Context, x *kernel.Run, e retained.Endpoint, resource *resources.Resource, raw url.Values) (url.Values, *fault.Error) {
 	out := url.Values{}
 	for name, values := range raw {
-		if len(values) != 1 {
-			return nil, fault.InvalidRequest("invalid_parameter", "Repeated query parameters are not supported.", &name)
-		}
-		v := values[0]
-		switch name {
-		case "key":
-			if e.Surface != "gemini" || v == "" {
-				return nil, fault.InvalidRequest("invalid_parameter", "Unsupported query parameter.", &name)
-			}
-			continue
-		case "limit", "page_size", "pageSize":
-			n, err := strconv.Atoi(v)
-			if e.Action != "list" || err != nil || n < 1 || n > 100 {
-				return nil, fault.InvalidRequest("invalid_parameter", "Page size must be between 1 and 100.", &name)
-			}
-		case "order":
-			if e.Action != "list" || (v != "asc" && v != "desc") {
-				return nil, fault.InvalidRequest("invalid_parameter", "order must be asc or desc.", &name)
-			}
-		case "filter":
-			if e.Action != "list" || e.Kind != "vector_store_file" || !strings.Contains("|in_progress|completed|failed|cancelled|", "|"+v+"|") {
-				return nil, fault.InvalidRequest("invalid_parameter", "Unsupported list filter.", &name)
-			}
-		case "after", "before", "after_id", "before_id":
-			if e.Action != "list" {
-				return nil, fault.InvalidRequest("invalid_parameter", "Cursor is only valid on a collection.", &name)
-			}
-			bound, err := s.store.Get(ctx, e.Kind, x.Caller.KeyID(), v)
-			if err != nil || resource == nil || bound.ParentID == nil || *bound.ParentID != resource.UUID || bound.RouteRevisionID != resource.RouteRevisionID || !refs.SamePin(bound, resource) {
-				return nil, fault.InvalidRequest("invalid_resource_reference", "The cursor is unavailable under this parent.", &name)
-			}
-			v = bound.UpstreamID
-		case "beta":
-			// The pinned Anthropic SDK appends ?beta=true to every
-			// Skills and Skill Versions request; forward it unchanged.
-			if e.Operation != "skill" || v != "true" {
-				return nil, fault.InvalidRequest("invalid_parameter", "Unsupported query parameter.", &name)
-			}
-		case "page":
-			// Skills lists paginate with the provider's opaque page
-			// token (the previous response's next_page), not a gateway
-			// resource ID, so it passes through without a binding lookup.
-			if e.Operation != "skill" || e.Action != "list" || v == "" {
-				return nil, fault.InvalidRequest("invalid_parameter", "Unsupported query parameter.", &name)
-			}
-		case "updateMask":
-			if e.Kind != "context_cache" || e.Action != "patch" {
-				return nil, fault.InvalidRequest("invalid_parameter", "Unsupported query parameter.", &name)
-			}
-			for _, field := range strings.Split(v, ",") {
-				if field != "ttl" && field != "expire_time" && field != "expireTime" {
-					return nil, fault.InvalidRequest("invalid_parameter", "Only cache expiration can be updated.", &name)
+		for _, v := range values {
+			switch name {
+			case "key":
+				if e.Surface != "gemini" || v == "" {
+					return nil, fault.InvalidRequest("invalid_parameter", "Unsupported query parameter.", &name)
+				}
+				continue
+			case "limit", "page_size", "pageSize":
+				n, err := strconv.Atoi(v)
+				if e.Action != "list" || err != nil || n < 1 || n > 1000 {
+					return nil, fault.InvalidRequest("invalid_parameter", "Page size must be between 1 and 1000.", &name)
+				}
+			case "order":
+				if e.Action != "list" || (v != "asc" && v != "desc") {
+					return nil, fault.InvalidRequest("invalid_parameter", "order must be asc or desc.", &name)
+				}
+			case "filter":
+				if e.Action != "list" || e.Kind != "vector_store_file" || !strings.Contains("|in_progress|completed|failed|cancelled|", "|"+v+"|") {
+					return nil, fault.InvalidRequest("invalid_parameter", "Unsupported list filter.", &name)
+				}
+			case "after", "before", "after_id", "before_id":
+				if e.Action != "list" {
+					return nil, fault.InvalidRequest("invalid_parameter", "Cursor is only valid on a collection.", &name)
+				}
+				bound, err := s.store.Get(ctx, e.Kind, x.Caller.KeyID(), v)
+				if err != nil || resource == nil || bound.ParentID == nil || *bound.ParentID != resource.UUID || bound.RouteRevisionID != resource.RouteRevisionID || !refs.SamePin(bound, resource) {
+					return nil, fault.InvalidRequest("invalid_resource_reference", "The cursor is unavailable under this parent.", &name)
+				}
+				v = bound.UpstreamID
+			case "beta":
+				// The pinned Anthropic SDK appends ?beta=true to every
+				// Skills and Skill Versions request; forward it unchanged.
+				if e.Operation != "skill" || v != "true" {
+					return nil, fault.InvalidRequest("invalid_parameter", "Unsupported query parameter.", &name)
+				}
+			case "page":
+				// Skills lists paginate with the provider's opaque page
+				// token (the previous response's next_page), not a gateway
+				// resource ID, so it passes through without a binding lookup.
+				if e.Operation != "skill" || e.Action != "list" || v == "" {
+					return nil, fault.InvalidRequest("invalid_parameter", "Unsupported query parameter.", &name)
+				}
+			case "updateMask":
+				if e.Kind != "context_cache" || e.Action != "patch" {
+					return nil, fault.InvalidRequest("invalid_parameter", "Unsupported query parameter.", &name)
+				}
+				for _, field := range strings.Split(v, ",") {
+					if field != "ttl" && field != "expire_time" && field != "expireTime" {
+						return nil, fault.InvalidRequest("invalid_parameter", "Only cache expiration can be updated.", &name)
+					}
 				}
 			}
-		default:
-			return nil, fault.InvalidRequest("invalid_parameter", "Unsupported query parameter.", &name)
+			out.Add(name, v)
 		}
-		out.Set(name, v)
 	}
 	return out, nil
 }

@@ -51,15 +51,14 @@ export function validateCapturePolicy(
   current: CapturePolicy | null,
   projectRequired: boolean
 ): Validation<CapturePolicyRequests, CapturePolicyField> {
+  const maxBytes = Number(draft.maxBytes);
   const fieldErrors = {
+    maxBytes: Number.isInteger(maxBytes) && maxBytes > 0 ? undefined : 'Max bytes must be a positive integer.',
     project: projectRequired && !draft.project ? 'Choose a project.' : undefined,
     sink: draft.sink ? undefined : 'Choose an installation sink.',
     ratio: draft.ratio.trim() ? undefined : 'Enter a sample ratio.',
     include: draft.include.length ? undefined : 'Choose at least one capture part.'
   };
-  const maxBytes = Number(draft.maxBytes);
-  if (!Number.isInteger(maxBytes) || maxBytes < 1)
-    return { ok: false, fieldErrors, formError: 'Max bytes must be a positive integer.' };
   return validated<CapturePolicyRequests, CapturePolicyField>(fieldErrors, () => {
     const shared = {
       sink: draft.sink,

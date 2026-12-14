@@ -95,11 +95,6 @@ func upstreamPath(r *http.Request, route *routing.Route) (string, url.Values, *f
 	if err != nil {
 		return "", nil, fault.InvalidRequest("passthrough_query_refused", "The pass-through query is malformed.", nil)
 	}
-	for name := range query {
-		if !slices.Contains(route.Passthrough.Query, name) {
-			return "", nil, fault.InvalidRequest("passthrough_query_refused", "Query name `"+name+"` is not allowed on this pass-through route.", nil)
-		}
-	}
 	normalized, _ := routing.NormalizePassthroughPath(escaped)
 	return normalized, query, nil
 }

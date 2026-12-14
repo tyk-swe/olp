@@ -7,10 +7,8 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 )
 
-var captureLimits = oif.Limits{MaxBytes: 8 << 20, MaxDepth: 64, MaxNodes: 65536}
+var captureLimits = oif.Limits{AllowDuplicateKeys: true, MaxBytes: 8 << 20, MaxDepth: 64, MaxNodes: 65536}
 
-// Capture parsing refuses duplicate keys, invalid Unicode and malformed native
-// field types instead of silently omitting an uninspectable selected field.
 func validCaptureJSON(raw []byte) bool {
 	_, err := captureDocument(raw)
 	return err == nil

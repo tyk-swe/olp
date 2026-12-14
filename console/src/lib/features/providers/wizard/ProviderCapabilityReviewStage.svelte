@@ -60,8 +60,7 @@
 
 <h2 id="capability-heading">Review model capabilities</h2>
 <p class="muted">
-  Your review is recorded as <code>declared</code>. Every native and compatible capability tuple also needs server
-  certification for this exact draft.
+  Your review is recorded as <code>declared</code>. Server certification is optional.
 </p>
 <QueryTable
   query={modelsQuery}

@@ -12,7 +12,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptrace"
-	"net/netip"
+
 	"net/url"
 	"strings"
 	"sync/atomic"
@@ -176,14 +176,14 @@ func (p Policy) connectionProxy(raw string) (*url.URL, error) {
 	if err != nil {
 		return nil, errors.New("proxy_url must be an absolute HTTP, HTTPS or SOCKS5 URL")
 	}
-	if proxy.Scheme != "http" && proxy.Scheme != "https" && proxy.Scheme != "socks5" {
-		return nil, errors.New("proxy_url must use http, https or socks5 with local DNS; remote proxy DNS is unsupported")
+	if proxy.Scheme != "http" && proxy.Scheme != "https" && proxy.Scheme != "socks5" && proxy.Scheme != "socks5h" {
+		return nil, errors.New("proxy_url must use http, https, socks5 or socks5h")
 	}
 	if proxy.Path != "" && proxy.Path != "/" || proxy.Opaque != "" {
 		return nil, errors.New("proxy_url must not contain a path")
 	}
 	validated := *proxy
-	if validated.Scheme == "socks5" {
+	if validated.Scheme == "socks5" || validated.Scheme == "socks5h" {
 		validated.Scheme = "https"
 	}
 	if _, err := p.ValidateEndpoint(validated.String()); err != nil {
@@ -204,9 +204,6 @@ func connectionRoots(certificates string) (*x509.CertPool, error) {
 	count := 0
 	for len(bytes.TrimSpace(remaining)) > 0 {
 		remaining = bytes.TrimSpace(remaining)
-		if !bytes.HasPrefix(remaining, []byte("-----BEGIN CERTIFICATE-----")) {
-			return nil, errors.New("trust_roots_pem must contain only PEM certificates")
-		}
 		block, rest := pem.Decode(remaining)
 		if block == nil || block.Type != "CERTIFICATE" || len(block.Headers) > 0 {
 			return nil, errors.New("trust_roots_pem must contain only PEM certificates")
@@ -247,7 +244,7 @@ func (p Policy) RawConnectionClient(options *ConnectionOptions, secret []byte, t
 }
 
 func (p Policy) PublicDestinationClient(options *ConnectionOptions, secret []byte, timeout time.Duration) (*http.Client, error) {
-	return p.connectionClient(options, secret, timeout, false, Policy{})
+	return p.connectionClient(options, secret, timeout, false, Policy{Strict: p.Strict})
 }
 
 func (p Policy) connectionClient(options *ConnectionOptions, secret []byte, defaultResponseHeaderTimeout time.Duration, raw bool, destination Policy) (*http.Client, error) {
@@ -293,15 +290,14 @@ func (p Policy) newConnectionTransport(options *ConnectionOptions, secret []byte
 	}
 	connectTimeout := milliseconds(options.ConnectTimeoutMS, 5*time.Second)
 	tlsTimeout := milliseconds(options.TLSHandshakeTimeoutMS, 5*time.Second)
-	policy := Policy{AllowedNetworks: append([]netip.Prefix(nil), p.AllowedNetworks...), PlainHTTPHosts: append([]string(nil), p.PlainHTTPHosts...)}
-	target := Policy{AllowedNetworks: append([]netip.Prefix(nil), destination.AllowedNetworks...), PlainHTTPHosts: append([]string(nil), destination.PlainHTTPHosts...)}
+	policy, target := p.clone(), destination.clone()
 	dial := connectionDialer{policy: policy, targetPolicy: target, connectTimeout: connectTimeout, tlsTimeout: tlsTimeout, roots: roots, credentials: credentials, targetTLS: tlsConfig}
 	if options.ProxyURL != "" {
 		dial.proxy, err = policy.connectionProxy(options.ProxyURL)
 		if err != nil {
 			return nil, err
 		}
-		if dial.proxy.Scheme == "socks5" && credentials.ProxyUsername != "" && (len(credentials.ProxyUsername) > 255 || len(credentials.ProxyPassword) < 1 || len(credentials.ProxyPassword) > 255) {
+		if (dial.proxy.Scheme == "socks5" || dial.proxy.Scheme == "socks5h") && credentials.ProxyUsername != "" && (len(credentials.ProxyUsername) > 255 || len(credentials.ProxyPassword) < 1 || len(credentials.ProxyPassword) > 255) {
 			return nil, errors.New("SOCKS5 username and password must each contain 1 to 255 bytes")
 		}
 	}
@@ -309,6 +305,9 @@ func (p Policy) newConnectionTransport(options *ConnectionOptions, secret []byte
 		Proxy: nil, DialContext: dial.DialContext, DialTLSContext: dial.DialTLSContext, TLSClientConfig: tlsConfig, TLSHandshakeTimeout: tlsTimeout,
 		ResponseHeaderTimeout: milliseconds(options.ResponseHeaderTimeoutMS, defaultResponseHeaderTimeout), ExpectContinueTimeout: time.Second, MaxResponseHeaderBytes: 32 << 10,
 		IdleConnTimeout: milliseconds(options.IdleConnTimeoutMS, 90*time.Second), MaxIdleConns: ptr.Or(options.MaxIdleConns, 256), MaxIdleConnsPerHost: ptr.Or(options.MaxIdleConnsPerHost, 128), MaxConnsPerHost: ptr.Or(options.MaxConnsPerHost, 512), ForceAttemptHTTP2: true,
+	}
+	if dial.useEnvironmentProxy() && !raw {
+		transport.Proxy = http.ProxyFromEnvironment
 	}
 	if raw {
 		transport.DialContext = captureConnectionHeaders(dial.DialContext)
@@ -334,11 +333,11 @@ func (t *connectionTransport) client() *http.Client {
 	return &http.Client{Transport: t, CheckRedirect: t.checkRedirect}
 }
 
-func (t *connectionTransport) checkRedirect(*http.Request, []*http.Request) error {
+func (t *connectionTransport) checkRedirect(req *http.Request, via []*http.Request) error {
 	if t.raw {
 		return http.ErrUseLastResponse
 	}
-	return ErrRedirect
+	return t.policy.checkRedirect(req, via)
 }
 
 func prepareProviderRequest(policy Policy, request *http.Request) (*http.Request, error) {

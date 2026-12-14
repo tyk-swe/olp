@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/tyk-swe/olp/internal/domain/problem"
+	"github.com/tyk-swe/olp/internal/domain/ptr"
 
 	"github.com/tyk-swe/olp/internal/platform/egress"
 )
@@ -29,9 +30,6 @@ func normalize(in input, policy *egress.Policy) (input, error) {
 	if err := problem.ValidateText("name", name, 100); err != nil {
 		return input{}, err
 	}
-	if in.Enabled == nil {
-		return input{}, problem.Invalid("enabled", "Supply an explicit enabled flag.")
-	}
 	if policy == nil {
 		return input{}, problem.Fail(503, "egress_policy_unavailable", "Export delivery requires provider egress policy.")
 	}
@@ -39,15 +37,16 @@ func normalize(in input, policy *egress.Policy) (input, error) {
 	if err != nil {
 		return input{}, problem.Invalid("destination", "The endpoint is not permitted by egress policy.")
 	}
-	if len(in.Streams) < 1 || len(in.Streams) > 4 {
+	allowedStreams := []string{"requests", "attempts", "guardrail_decisions", "audit", "runs", "trace_spans"}
+	if len(in.Streams) < 1 || len(in.Streams) > len(allowedStreams) {
 		return input{}, problem.Invalid("streams", "Choose supported content-free fact streams.")
 	}
 	for index, stream := range in.Streams {
-		if !slices.Contains([]string{"requests", "attempts", "guardrail_decisions", "audit", "runs", "trace_spans"}, stream) || slices.Contains(in.Streams[:index], stream) {
+		if !slices.Contains(allowedStreams, stream) || slices.Contains(in.Streams[:index], stream) {
 			return input{}, unusableStreams()
 		}
 	}
-	return input{ProjectID: in.ProjectID, Name: name, Type: in.Type, Destination: target.String(), Streams: in.Streams, Enabled: in.Enabled, Credential: in.Credential}, nil
+	return input{ProjectID: in.ProjectID, Name: name, Type: in.Type, Destination: target.String(), Streams: in.Streams, Enabled: new(ptr.Or(in.Enabled, true)), Credential: in.Credential}, nil
 }
 
 func checkScope(streams []string, project *string) error {

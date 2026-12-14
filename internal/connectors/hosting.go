@@ -17,19 +17,17 @@ type hostingTraits struct {
 	model             *regexp.Regexp
 	googleService     string
 	vertexPath        string
-	misplaced         string
 	messages          upstreamPath
 }
 
 const (
 	cognitiveServicesScope = "https://cognitiveservices.azure.com/.default"
-	vertexMisplaced        = "Vertex endpoint path must match the profile's publisher or endpoint, project and location"
 )
 
 var hostings = map[string]hostingTraits{
 	"azure-ai-search":          {azureScope: "https://search.azure.com/.default"},
-	"vertex-rag-engine":        {googleService: vertexAI, misplaced: "Vertex RAG endpoint must match its configured project and location"},
-	"google-document-ai":       {googleService: documentAI, misplaced: "Document AI endpoint must match its configured project and location"},
+	"vertex-rag-engine":        {googleService: vertexAI},
+	"google-document-ai":       {googleService: documentAI},
 	"bedrock-knowledge-bases":  {awsService: "bedrock"},
 	"azure-deployment":         {deployment: true, apiVersion: true, azureScope: cognitiveServicesScope},
 	"azure-responses-legacy":   {deployment: true, apiVersion: true, resourceResponses: true, azureScope: cognitiveServicesScope},
@@ -40,10 +38,10 @@ var hostings = map[string]hostingTraits{
 	"bedrock-batch-inference":  {awsService: "bedrock"},
 	"bedrock-nova-sonic":       {awsService: "bedrock", eventStream: true},
 	"sagemaker-openai":         {awsService: "sagemaker", awsBearer: true},
-	"vertex-google":            {googleService: vertexAI, vertexPath: "/publishers/google", misplaced: vertexMisplaced},
-	"vertex-anthropic": {googleService: vertexAI, vertexPath: "/publishers/anthropic", misplaced: vertexMisplaced,
+	"vertex-google":            {googleService: vertexAI, vertexPath: "/publishers/google"},
+	"vertex-anthropic": {googleService: vertexAI, vertexPath: "/publishers/anthropic",
 		messages: upstreamPath{unary: "/models/{model}:rawPredict", streaming: "/models/{model}:streamRawPredict"}},
-	"vertex-openai": {googleService: vertexAI, vertexPath: "/endpoints/openapi", misplaced: vertexMisplaced,
+	"vertex-openai": {googleService: vertexAI, vertexPath: "/endpoints/openapi",
 		model: regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}/[A-Za-z0-9][A-Za-z0-9._@:-]{0,127}$`)},
 }
 

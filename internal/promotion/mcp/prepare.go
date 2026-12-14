@@ -6,40 +6,27 @@ import (
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/mcp/registration"
-	"github.com/tyk-swe/olp/internal/mcp/stdio"
-	"github.com/tyk-swe/olp/internal/mcp/upstream"
 	"github.com/tyk-swe/olp/internal/platform/database"
-	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/promotion"
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
-type Deps struct {
-	promotion.Vault
-	Egress         *egress.Policy
-	MCPExecutables *stdio.Directory
-}
+type Prepared map[key]change
 
-type Prepared struct{ certifications map[key]certification }
-
-type certification struct {
+type change struct {
 	observed string
-	outcome  outcome
+	action   action
 }
 
-type outcome interface{ outcome() }
+type action uint8
 
-type reused struct{}
+const (
+	reuse action = iota
+	updateLimits
+	saveRevision
+)
 
-type limited struct{}
-
-type recertified struct{ catalog *upstream.Catalog }
-
-func (reused) outcome()      {}
-func (limited) outcome()     {}
-func (recertified) outcome() {}
-
-func Prepare(ctx context.Context, pool database.Queryer, p authz.Principal, directory promotion.Directory, servers []Server, bindings promotion.Bindings, deps Deps) (Prepared, error) {
+func Prepare(ctx context.Context, pool database.Queryer, p authz.Principal, directory promotion.Directory, servers []Server, bindings promotion.Bindings, vault promotion.Vault) (Prepared, error) {
 	if len(servers) == 0 {
 		return Prepared{}, nil
 	}
@@ -47,76 +34,42 @@ func Prepare(ctx context.Context, pool database.Queryer, p authz.Principal, dire
 	if err != nil {
 		return Prepared{}, err
 	}
-	certifications, err := promotion.TryMap(servers, func(server Server) (certification, error) {
-		return prepare(ctx, pool, p, bindings, deps, current(active, directory, server), server)
+	changes, err := promotion.TryMap(servers, func(server Server) (change, error) {
+		return prepare(ctx, pool, p, bindings, vault, current(active, directory, server), server)
 	})
 	if err != nil {
 		return Prepared{}, err
 	}
-	return Prepared{certifications: promotion.AssociateIndex(certifications, func(index int, certification certification) (key, certification) {
-		return servers[index].key(), certification
-	})}, nil
+	return promotion.AssociateIndex(changes, func(index int, item change) (key, change) {
+		return servers[index].key(), item
+	}), nil
 }
 
-func prepare(ctx context.Context, pool database.Queryer, p authz.Principal, bindings promotion.Bindings, deps Deps, existing *registration.Definition, server Server) (certification, error) {
+func prepare(ctx context.Context, pool database.Queryer, p authz.Principal, bindings promotion.Bindings, vault promotion.Vault, existing *registration.Definition, server Server) (change, error) {
 	if existing != nil {
 		projectID := existing.ProjectID
 		if err := p.Project(&projectID, authz.Change); err != nil {
-			return certification{}, err
+			return change{}, err
 		}
 	}
 	if unretainedEntra(flatten(server.Transport), existing) {
-		return certification{}, problem.Invalid("mcp_servers", entraDetail)
+		return change{}, problem.Invalid("mcp_servers", entraDetail)
 	}
 	if existing == nil {
-		catalog, err := certify(ctx, pool, bindings, deps, existing, server)
-		return certification{outcome: recertified{catalog: catalog}}, err
+		return change{action: saveRevision}, nil
 	}
-	same, err := matches(ctx, pool, bindings, deps.Vault, *existing, server)
+	same, err := matches(ctx, pool, bindings, vault, *existing, server)
 	if err != nil || same {
-		return certification{observed: existing.ETag, outcome: reused{}}, err
+		return change{observed: existing.ETag, action: reuse}, err
 	}
-	limitsOnly, err := matches(ctx, pool, bindings, deps.Vault, *existing, withLimits(server, routing.ToolLimits{
+	limitsOnly, err := matches(ctx, pool, bindings, vault, *existing, withLimits(server, routing.ToolLimits{
 		CallsPerMinute: existing.CallsPerMinute, MaxConcurrency: existing.MaxConcurrency,
 		PerKeyCallsPerMinute: existing.PerKeyCallsPerMinute, PerKeyMaxConcurrency: existing.PerKeyMaxConcurrency,
 	}))
 	if err != nil || limitsOnly {
-		return certification{observed: existing.ETag, outcome: limited{}}, err
+		return change{observed: existing.ETag, action: updateLimits}, err
 	}
-	catalog, err := certify(ctx, pool, bindings, deps, existing, server)
-	return certification{observed: existing.ETag, outcome: recertified{catalog: catalog}}, err
-}
-
-func certify(ctx context.Context, pool database.Queryer, bindings promotion.Bindings, deps Deps, existing *registration.Definition, server Server) (*upstream.Catalog, error) {
-	flat := flatten(server.Transport)
-	material, err := materialOf(ctx, pool, bindings, deps.Vault, flat, existing)
-	if err != nil {
-		return nil, err
-	}
-	defer clear(material)
-	catalog, err := upstream.CertifyOptions(ctx, deps.Egress, flat.endpoint, material, upstream.TransportOptions{
-		Transport: flat.transport, Stdio: flat.stdio, Executables: registration.NewExecutables(deps.MCPExecutables, pool),
-	})
-	if err != nil || catalog.Digest != server.CatalogDigest {
-		return nil, problem.Fail(422, "mcp_catalog_changed", "Certification must match the artifact's reviewed tool catalog digest.")
-	}
-	return catalog, nil
-}
-
-func materialOf(ctx context.Context, pool database.Queryer, bindings promotion.Bindings, vault promotion.Vault, flat wire, existing *registration.Definition) ([]byte, error) {
-	if flat.bearer == nil {
-		return nil, nil
-	}
-	if sealed, bound := bindings[*flat.bearer].(promotion.Sealed); bound {
-		return []byte(sealed.Secret), nil
-	}
-	if existing == nil || existing.CredentialID == nil {
-		return nil, problem.Invalid("secret_bindings", "Supply the destination MCP bearer binding.")
-	}
-	if flat.endpoint != existing.Endpoint {
-		return nil, problem.Invalid("secret_bindings", "Supply a new MCP bearer binding or remove credential_ref when changing the endpoint.")
-	}
-	return readCredential(ctx, pool, vault, *existing.CredentialID)
+	return change{observed: existing.ETag, action: saveRevision}, nil
 }
 
 func withLimits(server Server, limits routing.ToolLimits) Server {

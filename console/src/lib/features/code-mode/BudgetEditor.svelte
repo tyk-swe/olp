@@ -52,7 +52,6 @@
 
 <ResourceEditorForm
   title="token budget"
-  creating={!current}
   {allowed}
   {validate}
   {persist}

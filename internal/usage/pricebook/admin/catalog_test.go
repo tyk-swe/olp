@@ -117,7 +117,7 @@ func TestMeteredToolNamesAgreeAcrossCatalogPricingAndUsage(t *testing.T) {
 		valid bool
 	}{
 		{"tool", true}, {"tool_2", true}, {strings.Repeat("a", 64), true},
-		{"", false}, {"Tool", false}, {"2tool", false}, {"tool-name", false}, {strings.Repeat("a", 65), false},
+		{"", false}, {"Tool", true}, {"2tool", true}, {"tool-name", true}, {"tool name", false}, {strings.Repeat("a", 128), true}, {strings.Repeat("a", 129), false},
 	} {
 		fixture, err := catalog.Decode(document)
 		if err != nil {
@@ -400,6 +400,21 @@ func TestFetchedCatalogPreservesEscapedSourcePath(t *testing.T) {
 				t.Fatalf("refresh escaped source path %s failed: %v", path, err)
 			}
 		})
+	}
+}
+
+func TestPricingSourceAcceptsJSONWithMetadata(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", strings.TrimPrefix(r.URL.Path, "/"))
+		_, _ = w.Write([]byte(`{"notes":"fixture","currency":"USD","prices":[{"provider_kind":"openai","model":"m","operation":"generation","per_request":"1","currency":"USD"}]}`))
+	}))
+	defer server.Close()
+	api := API{Egress: &egress.Policy{}, Normalizer: pricebook.NewNormalizer(vendors.Kind)}
+	for _, kind := range []string{"text/plain", "application/octet-stream"} {
+		fetched, err := api.fetchPriceDocument(t.Context(), server.URL+"/"+kind)
+		if err != nil || len(fetched.Document.Prices) != 1 {
+			t.Errorf("fetch %s: %v", kind, err)
+		}
 	}
 }
 

@@ -94,7 +94,7 @@ func validRunnerFrame(frame sse.RawFrame) bool {
 }
 
 func validRunnerPayload(data []byte) bool {
-	doc, err := oif.ParseJSON(data, oif.Limits{MaxBytes: wire.MaxBody})
+	doc, err := oif.ParseJSON(data, oif.Limits{AllowDuplicateKeys: true, MaxBytes: wire.MaxBody})
 	if err != nil {
 		return false
 	}

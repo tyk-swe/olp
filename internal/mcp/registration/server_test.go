@@ -20,6 +20,10 @@ func validInput() Input {
 }
 
 func TestPrepareTrimsName(t *testing.T) {
+	defaults, err := Prepare(Input{Name: "tools"}, &egress.Policy{})
+	if err != nil || defaults.Enabled == nil || !*defaults.Enabled {
+		t.Fatalf("enabled default = %v, %v", defaults.Enabled, err)
+	}
 	in := validInput()
 	in.Name = "  tools  "
 	prepared, err := Prepare(in, &egress.Policy{})
@@ -40,7 +44,6 @@ func TestPrepareRejections(t *testing.T) {
 		mutate func(*Input)
 		policy *egress.Policy
 	}{
-		{"missing enabled", func(in *Input) { in.Enabled = nil }, &egress.Policy{}},
 		{"blank name", func(in *Input) { in.Name = "   " }, &egress.Policy{}},
 		{"missing egress policy", func(*Input) {}, nil},
 		{"unknown transport", func(in *Input) { in.Transport = "carrier_pigeon" }, &egress.Policy{}},
@@ -154,7 +157,7 @@ func TestServerSummaryPreservesMetadata(t *testing.T) {
 func TestRegistrationUpdateDistinguishesOmittedAndNullFields(t *testing.T) {
 	price := "1.25"
 	previous := &Definition{
-		UnitPrice: &price, ToolPrices: map[string]string{"lookup": "2"}, OAuth: &routing.MCPOAuth{ClientID: "client"},
+		Name: "tools", Endpoint: "https://tools.invalid", Transport: string(routing.MCPStreamableHTTP), UnitPrice: &price, ToolPrices: map[string]string{"lookup": "2"}, OAuth: &routing.MCPOAuth{ClientID: "client"},
 		CallsPerMinute: 42, MaxConcurrency: 4, PerKeyCallsPerMinute: 21, PerKeyMaxConcurrency: 2,
 	}
 	for _, tc := range []struct {
@@ -175,6 +178,9 @@ func TestRegistrationUpdateDistinguishesOmittedAndNullFields(t *testing.T) {
 				t.Fatal(err)
 			}
 			merged := mergeAbsentPricingAndLimits(input, previous)
+			if merged.Name != previous.Name || merged.Endpoint != previous.Endpoint || merged.Transport != previous.Transport {
+				t.Fatal("omitted registration fields were lost")
+			}
 			if !reflect.DeepEqual(merged.UnitPrice, tc.wantPrice) || !reflect.DeepEqual(merged.ToolPrices, tc.wantTools) ||
 				!reflect.DeepEqual(merged.OAuth, tc.wantOAuth) || merged.CallsPerMinute == nil || *merged.CallsPerMinute != tc.wantCalls {
 				t.Fatalf("unexpected merged registration: %+v", merged)

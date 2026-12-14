@@ -35,7 +35,7 @@ func ParseSource(data []byte) (oif.Document, error) {
 	if trimmed := bytes.TrimSpace(data); len(trimmed) == 0 || trimmed[0] != '{' {
 		return oif.Document{}, &wire.RequestError{Code: "invalid_json", Message: "The request body must be one JSON object."}
 	}
-	doc, err := oif.ParseJSON(data, oif.Limits{})
+	doc, err := oif.ParseJSON(data, oif.Limits{AllowDuplicateKeys: true})
 	if err != nil {
 		return oif.Document{}, &wire.RequestError{Code: "invalid_json", Message: "The request body must be one JSON object."}
 	}
@@ -223,7 +223,7 @@ func lookupValue(fields map[string]json.RawMessage, doc oif.Value, name string) 
 	if !present {
 		return oif.Value{}, true
 	}
-	parsed, err := oif.ParseJSON(raw, oif.Limits{})
+	parsed, err := oif.ParseJSON(raw, oif.Limits{AllowDuplicateKeys: true})
 	if err != nil {
 		return oif.Value{}, false
 	}

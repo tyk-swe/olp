@@ -9,7 +9,6 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/mcp/registration"
-	"github.com/tyk-swe/olp/internal/mcp/upstream"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/promotion"
 	"github.com/tyk-swe/olp/internal/release"
@@ -44,23 +43,23 @@ func apply(ctx context.Context, tx pgx.Tx, p authz.Principal, directory promotio
 	if err != nil {
 		return false, err
 	}
-	certified, ok := prepared.certifications[server.key()]
+	next, ok := prepared[server.key()]
 	if !ok {
-		return false, problem.Invalid("mcp_servers", "Prepare certified registrations before applying.")
+		return false, problem.Invalid("mcp_servers", "Prepare registrations before applying.")
 	}
-	if etagOf(existing) != certified.observed {
-		return false, problem.Fail(412, "mcp_registration_changed", "The destination MCP registration changed during certification.")
+	if etagOf(existing) != next.observed {
+		return false, problem.Fail(412, "mcp_registration_changed", "The destination MCP registration changed during preparation.")
 	}
-	switch outcome := certified.outcome.(type) {
-	case limited:
+	switch next.action {
+	case updateLimits:
 		return true, registration.UpdateLimits(ctx, tx, existing.ID, server.Limits, ids.New())
-	case recertified:
-		return true, save(ctx, tx, p, bindings, vault, projectID, existing, server, outcome.catalog)
+	case saveRevision:
+		return true, save(ctx, tx, p, bindings, vault, projectID, existing, server)
 	}
 	return false, nil
 }
 
-func save(ctx context.Context, tx pgx.Tx, p authz.Principal, bindings promotion.Bindings, vault promotion.Vault, projectID string, existing *registration.Definition, server Server, catalog *upstream.Catalog) error {
+func save(ctx context.Context, tx pgx.Tx, p authz.Principal, bindings promotion.Bindings, vault promotion.Vault, projectID string, existing *registration.Definition, server Server) error {
 	flat := flatten(server.Transport)
 	bearer, err := credentialOf(ctx, tx, bindings, vault, flat, existing)
 	if err != nil {
@@ -72,7 +71,7 @@ func save(ctx context.Context, tx pgx.Tx, p authz.Principal, bindings promotion.
 		DelegationKeyID:     retained(existing, flat.delegation != nil, func(d registration.Definition) *string { return d.DelegationKeyID }),
 		Delegation:          flat.delegation, OAuth: flat.oauth, Stdio: flat.stdio,
 		ProjectID: projectID, Name: server.Name, Transport: string(flat.transport), Endpoint: flat.endpoint, Enabled: server.Enabled,
-		Catalog: catalog, UnitPrice: server.UnitPrice, ToolPrices: server.ToolPrices, CredentialID: bearer.id,
+		Catalog: registration.SavedCatalog(existing), UnitPrice: server.UnitPrice, ToolPrices: server.ToolPrices, CredentialID: bearer.id,
 		CallsPerMinute: server.Limits.CallsPerMinute, MaxConcurrency: server.Limits.MaxConcurrency,
 		PerKeyCallsPerMinute: server.Limits.PerKeyCallsPerMinute, PerKeyMaxConcurrency: server.Limits.PerKeyMaxConcurrency,
 	}

@@ -36,6 +36,9 @@ func PresentedKey(r *http.Request) (string, *fault.Error) {
 		}
 	default:
 		key = r.Header.Get("Api-Key")
+		if strings.TrimSpace(key) == "" && r.Header.Get("Authorization") == "" && strings.HasPrefix(r.URL.Path, "/v1/") {
+			key = r.Header.Get("X-Api-Key")
+		}
 	}
 	if strings.TrimSpace(key) == "" {
 		return "", missing
@@ -48,21 +51,11 @@ func GeminiClientKey(r *http.Request, _ ...string) (string, *fault.Error) {
 	if err != nil {
 		return "", fault.InvalidRequest("invalid_request", "The Gemini query is malformed.", nil)
 	}
-	if authValues := r.Header.Values("Authorization"); len(authValues) > 0 {
-		if len(authValues) > 1 {
-			return "", fault.InvalidRequest("invalid_request", "Provide one Gemini API key.", nil)
-		}
-		if token := BearerToken(r); token != "" {
-			return token, nil
-		}
+	if token := BearerToken(r); token != "" {
+		return token, nil
 	}
-	if googValues := r.Header.Values("X-Goog-Api-Key"); len(googValues) > 0 {
-		if len(googValues) > 1 {
-			return "", fault.InvalidRequest("invalid_request", "Provide one Gemini API key.", nil)
-		}
-		if token := strings.TrimSpace(googValues[0]); token != "" {
-			return token, nil
-		}
+	if token := strings.TrimSpace(r.Header.Get("X-Goog-Api-Key")); token != "" {
+		return token, nil
 	}
 	if keyValues := query["key"]; len(keyValues) > 0 {
 		if len(keyValues) > 1 {

@@ -4,14 +4,11 @@ import (
 	"cmp"
 	"context"
 	"crypto/hmac"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"net/url"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/coreos/go-oidc/v3/oidc"
@@ -39,22 +36,32 @@ type oidcRoleClaims struct {
 	Groups      []string `json:"groups"`
 }
 
+type oidcEndpoints struct {
+	AuthURL  string `json:"authorization_endpoint,omitempty"`
+	TokenURL string `json:"token_endpoint,omitempty"`
+	JWKSURL  string `json:"jwks_uri,omitempty"`
+}
+
+func (e oidcEndpoints) complete() bool {
+	return e.AuthURL != "" && e.TokenURL != "" && e.JWKSURL != ""
+}
+
 type oidcConfiguration struct {
-	DiscoveryBinding string                 `json:"discovery_binding,omitempty"`
-	ID               string                 `json:"id"`
-	DiscoveryURL     string                 `json:"discovery_url"`
-	Issuer           string                 `json:"issuer"`
-	ClientID         string                 `json:"client_id"`
-	Enabled          bool                   `json:"enabled"`
-	Scopes           []string               `json:"scopes"`
-	EmailClaim       string                 `json:"email_claim"`
-	GroupsClaim      string                 `json:"groups_claim"`
-	DefaultRole      *string                `json:"default_role"`
-	EmailMappings    []identity.RoleMapping `json:"email_role_mappings"`
-	GroupMappings    []identity.RoleMapping `json:"group_role_mappings"`
-	HasClientSecret  bool                   `json:"has_client_secret"`
-	ETag             string                 `json:"etag"`
-	UpdatedByEmail   string                 `json:"updated_by_email"`
+	oidcEndpoints
+	ID              string                 `json:"id"`
+	DiscoveryURL    string                 `json:"discovery_url"`
+	Issuer          string                 `json:"issuer"`
+	ClientID        string                 `json:"client_id"`
+	Enabled         bool                   `json:"enabled"`
+	Scopes          []string               `json:"scopes"`
+	EmailClaim      string                 `json:"email_claim"`
+	GroupsClaim     string                 `json:"groups_claim"`
+	DefaultRole     *string                `json:"default_role"`
+	EmailMappings   []identity.RoleMapping `json:"email_role_mappings"`
+	GroupMappings   []identity.RoleMapping `json:"group_role_mappings"`
+	HasClientSecret bool                   `json:"has_client_secret"`
+	ETag            string                 `json:"etag"`
+	UpdatedByEmail  string                 `json:"updated_by_email"`
 }
 
 type oidcDiscoveryMetadata struct {
@@ -116,7 +123,6 @@ func (s *API) Register(mux *http.ServeMux) {
 
 func (s *API) oidcConfiguration(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	c, err := loadOIDC(r.Context(), s.access.Pool)
-	c.DiscoveryBinding = ""
 	return httpkit.Detail(c, c.ETag), err
 }
 
@@ -168,47 +174,27 @@ func selectOIDCAuthStyle(authMethods []string) (oauth2.AuthStyle, error) {
 	}
 }
 
-// Bind validated destinations and the selected authentication method using a
-// canonical JSON array [issuer, auth, token, jwks, authStyle] SHA-256 digest.
-func oidcDiscoveryBinding(issuerURL, authURL, tokenURL, jwksURL string, authStyle oauth2.AuthStyle) (string, error) {
-	fields := [4]string{issuerURL, authURL, tokenURL, jwksURL}
-	buf := make([]byte, 0, 256)
-	buf = append(buf, '[')
-	for _, field := range fields {
-		encoded, err := json.Marshal(field)
-		if err != nil {
-			return "", err
-		}
-		buf = append(buf, encoded...)
-		buf = append(buf, ',')
+func (s *API) metadata(ctx context.Context, c oidcConfiguration) (oidcDiscoveryMetadata, error) {
+	if !c.complete() {
+		return s.fetchOIDCMetadata(ctx, c.DiscoveryURL)
 	}
-	buf = strconv.AppendInt(buf, int64(authStyle), 10)
-	buf = append(buf, ']')
-	digest := sha256.Sum256(buf)
-	return hex.EncodeToString(digest[:]), nil
+	return oidcDiscoveryMetadata{ProviderConfig: oidc.ProviderConfig{IssuerURL: c.Issuer, AuthURL: c.AuthURL, TokenURL: c.TokenURL, JWKSURL: c.JWKSURL}}, nil
 }
 
-func (s *API) discover(ctx context.Context, c oidcConfiguration) (*oidc.Provider, *oauth2.Config, string, error) {
-	metadata, err := s.fetchOIDCMetadata(ctx, c.DiscoveryURL)
+func (s *API) discover(ctx context.Context, c oidcConfiguration) (*oidc.Provider, *oauth2.Config, error) {
+	metadata, err := s.metadata(ctx, c)
 	if err != nil {
-		return nil, nil, "", err
+		return nil, nil, err
 	}
 	if metadata.IssuerURL != c.Issuer {
-		return nil, nil, "", problem.Invalid("issuer", "The issuer must exactly match discovery.")
+		return nil, nil, problem.Invalid("issuer", "The issuer must exactly match discovery.")
 	}
 	if err := validateOIDCEndpoints(ctx, metadata); err != nil {
-		return nil, nil, "", err
+		return nil, nil, err
 	}
 	authStyle, err := selectOIDCAuthStyle(metadata.AuthMethods)
 	if err != nil {
-		return nil, nil, "", err
-	}
-	binding, err := oidcDiscoveryBinding(metadata.IssuerURL, metadata.AuthURL, metadata.TokenURL, metadata.JWKSURL, authStyle)
-	if err != nil {
-		return nil, nil, "", err
-	}
-	if c.ID != "" && c.DiscoveryBinding != binding {
-		return nil, nil, "", problem.Fail(422, "oidc_discovery_changed", "OIDC discovery changed or is not bound. An owner must review and save the configuration again.")
+		return nil, nil, err
 	}
 	// Keep the verifier's refresh context independent of this request's
 	// cancellation; every fetch still uses the bounded identity HTTP client.
@@ -221,10 +207,11 @@ func (s *API) discover(ctx context.Context, c oidcConfiguration) (*oidc.Provider
 		RedirectURL: s.access.Origin + "/api/v1/oidc/callback",
 		Scopes:      c.Scopes,
 	}
-	return provider, oauth, binding, nil
+	return provider, oauth, nil
 }
 
 type oidcConfigInput struct {
+	oidcEndpoints
 	DiscoveryURL  string                 `json:"discovery_url"`
 	Issuer        string                 `json:"issuer"`
 	ClientID      string                 `json:"client_id"`
@@ -254,7 +241,34 @@ func normalizeOIDCScopes(raw []string) ([]string, error) {
 	return scopes, nil
 }
 
+func (c oidcConfiguration) validateURLs() error {
+	if err := egress.CheckIdentityURL(c.Issuer); err != nil {
+		return problem.Invalid("issuer", err.Error())
+	}
+	if !c.complete() {
+		if err := egress.CheckIdentityURL(c.DiscoveryURL); err != nil {
+			return problem.Invalid("discovery_url", err.Error())
+		}
+		return nil
+	}
+	for _, endpoint := range []struct{ field, value string }{
+		{"authorization_endpoint", c.AuthURL},
+		{"token_endpoint", c.TokenURL},
+		{"jwks_uri", c.JWKSURL},
+	} {
+		if err := egress.CheckIdentityURL(endpoint.value); err != nil {
+			return problem.Invalid(endpoint.field, err.Error())
+		}
+	}
+	return nil
+}
+
 func validateOIDCConfigFields(c oidcConfiguration, clientSecret *string) error {
+	if c.Enabled {
+		if err := c.validateURLs(); err != nil {
+			return err
+		}
+	}
 	textFields := []struct{ field, value string }{
 		{"client_id", c.ClientID},
 		{"email_claim", c.EmailClaim},
@@ -287,6 +301,7 @@ func normalizeOIDCConfigInput(input oidcConfigInput) (oidcConfiguration, error) 
 		enabled = *input.Enabled
 	}
 	c := oidcConfiguration{
+		oidcEndpoints: input.oidcEndpoints,
 		DiscoveryURL:  input.DiscoveryURL,
 		Issuer:        input.Issuer,
 		ClientID:      input.ClientID,
@@ -338,13 +353,6 @@ func (s *API) putOIDCConfiguration(r *http.Request, _ authz.Principal) (httpkit.
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	if c.Enabled {
-		_, _, binding, err := s.discover(r.Context(), c)
-		if err != nil {
-			return httpkit.Reply{}, err
-		}
-		c.DiscoveryBinding = binding
-	}
 	return access.Transact(s.access, r, access.Change("oidc_configuration", "").Directory().Owners().Authority(), func(tx pgx.Tx, _ authz.Principal) (oidcConfiguration, error) {
 		old, err := loadOIDC(r.Context(), tx)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
@@ -360,9 +368,6 @@ func (s *API) putOIDCConfiguration(r *http.Request, _ authz.Principal) (httpkit.
 			next.ID = old.ID
 			next.HasClientSecret = old.HasClientSecret
 		} else {
-			if r.Header.Get("If-Match") != "" {
-				return httpkit.Reply{}, access.Event{}, problem.Fail(412, "etag_mismatch", "The OIDC configuration does not exist.")
-			}
 			next.ID = ids.New()
 		}
 		next.ETag = ids.New()
@@ -387,7 +392,6 @@ func (s *API) putOIDCConfiguration(r *http.Request, _ authz.Principal) (httpkit.
 		if err = secrets.DeletePurpose(r.Context(), tx, secrets.OIDCFlow); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		next.DiscoveryBinding = ""
 		return httpkit.Detail(next, next.ETag), access.Event{Action: "oidc.configuration.update", Resource: "oidc_configuration", ID: next.ID}, nil
 	})
 }

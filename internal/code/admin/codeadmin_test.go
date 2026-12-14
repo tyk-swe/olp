@@ -123,7 +123,7 @@ func TestListUsesPrincipalProjectFilter(t *testing.T) {
 		field     string
 	}{
 		{"invalid uuid", "not-a-uuid", http.StatusUnprocessableEntity, "project_id"},
-		{"non-canonical uppercase uuid", strings.ToUpper(allowed), http.StatusUnprocessableEntity, "project_id"},
+		{"uppercase out-of-scope project", strings.ToUpper(other), http.StatusNotFound, ""},
 		{"out-of-scope project", other, http.StatusNotFound, ""},
 	}
 	for _, tc := range cases {

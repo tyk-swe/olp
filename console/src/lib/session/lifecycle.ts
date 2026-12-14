@@ -239,8 +239,12 @@ export class AuthenticationLifecycle {
     return this.requests.prepare(request);
   }
 
-  handleResponse(request: Request, response: Response): Promise<void> {
-    return this.requests.handleResponse(request, response);
+  handleResponse(
+    request: Request,
+    response: Response,
+    send: (request: Request) => Promise<Response> = fetch
+  ): Promise<Response> {
+    return this.requests.handleResponse(request, response, send);
   }
 
   private supersedeSessionResponses(): void {

@@ -67,7 +67,12 @@
 <p class="sr-only" role="status">
   {editor.busy ? 'Operation in progress. Please wait.' : ''}
 </p>
-<ConflictNotice notice={editor.concurrentNotice} onReload={editor.reload} disabled={Boolean(editor.busy)} />
+<ConflictNotice
+  notice={editor.concurrentNotice}
+  onReload={editor.reload}
+  onOverwrite={editor.canOverwrite ? editor.overwrite : undefined}
+  disabled={Boolean(editor.busy)}
+/>
 {#if !editor.isNew && editor.draft.isError && !editor.draft.data}
   <div class="load-error">
     <QueryError query={editor.draft} message={errorMessage(editor.draft.error)} />
@@ -83,7 +88,7 @@
     onsubmit={async (event) => {
       event.preventDefault();
       const root = event.currentTarget.closest('main');
-      if (editor.isNew) await editor.create(event);
+      if (editor.isNew) await editor.create();
       else if (editor.draft.data) await editor.save(editor.draft.data);
       if (root) await focusFormError(root);
     }}
@@ -99,6 +104,7 @@
                 hint="Clients send this value as their model. Direct provider/model addressing is unavailable."
                 full
                 autocomplete="off"
+                error={editor.fieldErrors.slug}
                 bind:value={editor.slug}
                 oninput={editor.touch}
                 disabled={!editor.canManage}
@@ -136,6 +142,7 @@
                 type="number"
                 min="1"
                 max="3600000"
+                error={editor.fieldErrors.overallTimeoutMs}
                 bind:value={editor.overallTimeoutMs}
                 oninput={editor.touch}
                 disabled={!editor.canManage}
@@ -145,6 +152,7 @@
                 type="number"
                 min="1"
                 max="32767"
+                error={editor.fieldErrors.maxAttempts}
                 bind:value={editor.maxAttempts}
                 oninput={editor.touch}
                 disabled={!editor.canManage}
@@ -184,13 +192,14 @@
       <RouteFixtureChecks
         draftId={editor.draft.data.id}
         draftEtag={editor.draft.data.etag}
-        disabled={editor.publicationBlocked}
+        disabled={editor.publicationBlocked || editor.hasUnsavedChanges}
       />
     {/key}
   {/if}
 {/if}
 
 {#if editor.draft.data}<RoutingPolicyEditor
+    bind:this={editor.policyEditor}
     scope="route-draft"
     id={editor.draft.data.id}
     resourceEtag={editor.draft.data.etag}

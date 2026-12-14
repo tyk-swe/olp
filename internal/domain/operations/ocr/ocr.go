@@ -73,13 +73,6 @@ func parseRequest(source oif.Request) (oif.View, error) {
 	if root.Kind() != oif.Object {
 		return r, invalid("request")
 	}
-	for _, m := range root.Members() {
-		switch m.Name {
-		case "model", "document", "id", "pages", "include_image_base64", "image_limit", "image_min_size", "table_format", "extract_header", "extract_footer":
-		default:
-			return r, invalid(m.Name)
-		}
-	}
 	if member(root, "model").Kind() != oif.String {
 		return r, invalid("model")
 	}
@@ -125,13 +118,6 @@ func document(v oif.Value) error {
 	if v.Kind() != oif.Object {
 		return invalid("document")
 	}
-	for _, m := range v.Members() {
-		switch m.Name {
-		case "type", "document_url", "document_name", "image_url":
-		default:
-			return invalid("document." + m.Name)
-		}
-	}
 	switch operations.String(member(v, "type")) {
 	case "document_url":
 		if v := member(v, "document_name"); !operations.Optional(v) && v.Kind() != oif.String {
@@ -143,11 +129,6 @@ func document(v oif.Value) error {
 	case "image_url":
 		u := member(v, "image_url")
 		if u.Kind() == oif.Object {
-			for _, m := range u.Members() {
-				if m.Name != "url" {
-					return invalid("document.image_url." + m.Name)
-				}
-			}
 			u = member(u, "url")
 		}
 		if !remoteURL(u) {
@@ -159,12 +140,16 @@ func document(v oif.Value) error {
 	return nil
 }
 
+func httpURL(s string) bool {
+	return strings.HasPrefix(s, "http://") || strings.HasPrefix(s, "https://")
+}
+
 func remoteURL(v oif.Value) bool {
 	if v.Kind() != oif.String {
 		return false
 	}
 	s := operations.String(v)
-	return strings.HasPrefix(s, "https://") || strings.HasPrefix(s, "data:")
+	return httpURL(s) || strings.HasPrefix(s, "data:")
 }
 
 func parseResult(request oif.Request, source oif.Result) (oif.View, error) {

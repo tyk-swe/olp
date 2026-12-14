@@ -3,19 +3,14 @@ package providers
 import (
 	"context"
 	"encoding/json"
-	"errors"
-	"maps"
 	"net/http"
-	"strings"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
-	"github.com/tyk-swe/olp/internal/platform/secrets/store"
 	"github.com/tyk-swe/olp/internal/providers/connection"
 	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/internal/routing"
@@ -26,42 +21,6 @@ func (row slotRow) observedPrincipal() string {
 		return ""
 	}
 	return row.CredentialPrincipal
-}
-
-func (row slotRow) observedFacts() map[string]string {
-	if row.CredentialRevoked || row.CredentialLapsed {
-		return nil
-	}
-	return row.CredentialFacts
-}
-
-// Every slot of a provider revision serves as one upstream account and
-// environment, so re-enrolling that account is a credential rotation and
-// several accounts are pooled through several providers.
-func onePrincipal(slots []slotRow, cfg connection.Configuration) error {
-	if !cfg.Grant() {
-		return nil
-	}
-	var first string
-	var firstFacts map[string]string
-	var observed []string
-	mixed := false
-	for i := range slots {
-		principal := slots[i].observedPrincipal()
-		if principal == "" {
-			continue
-		}
-		facts := slots[i].observedFacts()
-		if first == "" {
-			first, firstFacts = principal, facts
-		}
-		mixed = mixed || principal != first || !maps.Equal(facts, firstFacts)
-		observed = append(observed, "slot "+slots[i].Name+" observes "+principal)
-	}
-	if !mixed {
-		return nil
-	}
-	return problem.Fail(422, "principal_mismatch", "The credential slots observe different upstream principals or serving environments: "+strings.Join(observed, "; ")+". Every slot of a provider serves one account and environment: re-enroll these slots alike, and pool other accounts through other providers.")
 }
 
 func (row slotRow) published(authMode connectors.AuthMode) routing.RevisionSlot {
@@ -87,16 +46,10 @@ type activationReply struct {
 	RuntimeGeneration release.Published `json:"runtime_generation"`
 }
 
-type activationPreflight struct {
-	provider    *record
-	slots       []slotRow
-	externalRef *store.Reference
-}
-
 func checkActivationSlot(cfg connection.Configuration, slots []slotRow) (*slotRow, error) {
 	slot := selectProbeSlot(slots, cfg, nil)
 	if slot == nil {
-		return nil, problem.Fail(422, "credential_required", "Enable a credential slot before probing this connection.")
+		return nil, problem.Fail(422, "credential_required", "Enable a credential slot before activating this connection.")
 	}
 	if err := checkSlotCredential(cfg, *slot); err != nil {
 		return nil, err
@@ -104,69 +57,11 @@ func checkActivationSlot(cfg connection.Configuration, slots []slotRow) (*slotRo
 	return slot, nil
 }
 
-func (s *draftService) activationDraftFor(ctx context.Context, id string) func(pgx.Tx, authz.Principal) (activationPreflight, error) {
-	lock := changeable(ctx, id)
-	return func(tx pgx.Tx, p authz.Principal) (activationPreflight, error) {
-		current, err := lock(tx, p)
-		if err != nil {
-			return activationPreflight{}, err
-		}
-		slots, err := loadSlots(ctx, tx, id)
-		if err != nil {
-			return activationPreflight{}, err
-		}
-		preflight := activationPreflight{provider: current, slots: slots}
-		cfg := current.Connection.Document()
-		slot, err := checkActivationSlot(cfg, slots)
-		if err != nil || !cfg.CredentialRequired() {
-			return preflight, nil
-		}
-		local, extRef, err := s.credentials.readLocalOrRef(ctx, tx, *slot.CredentialID)
-		clear(local)
-		if err != nil {
-			if errors.Is(err, release.ErrCredentialUnavailable) || errors.Is(err, pgx.ErrNoRows) {
-				return preflight, nil
-			}
-			return activationPreflight{}, err
-		}
-		preflight.externalRef = extRef
-		return preflight, nil
-	}
-}
-
 func (s *draftService) activateProvider(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
-	id, err := httpkit.IDParam(r, "provider_id")
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	preflight, replayed, err := access.Preflight(s.access, r, access.ProjectRow("providers", id), nil, s.activationDraftFor(r.Context(), id))
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	if replayed != nil {
-		return *replayed, nil
-	}
-	current := preflight.provider
-	if err := httpkit.Match(r, current.ETag); err != nil {
-		return httpkit.Reply{}, err
-	}
-	if _, err := checkActivationSlot(current.Connection.Document(), preflight.slots); err != nil {
-		return httpkit.Reply{}, err
-	}
-	if preflight.externalRef != nil {
-		secret, err := s.credentials.resolveReference(r.Context(), *preflight.externalRef)
+	return providerMutation(s.access, r, publishPlan, "provider.activate", nil, func(ctx context.Context, tx pgx.Tx, p authz.Principal, locked *record) (httpkit.Reply, error) {
+		activated, err := s.activateDraft(ctx, tx, p, locked)
 		if err != nil {
 			return httpkit.Reply{}, err
-		}
-		defer clear(secret)
-	}
-	return access.Mutate(s.access, r, access.ProjectRow("providers", id).Publish(), nil, changeable(r.Context(), id), func(tx pgx.Tx, p authz.Principal, locked *record) (httpkit.Reply, access.Event, error) {
-		if locked.ETag != current.ETag {
-			return httpkit.Reply{}, access.Event{}, problem.Fail(412, "etag_mismatch", "The connection changed during activation; reload and retry.")
-		}
-		activated, err := s.activateDraft(r.Context(), tx, p, locked, preflight.externalRef)
-		if err != nil {
-			return httpkit.Reply{}, access.Event{}, err
 		}
 		reply := httpkit.Detail(activationReply{
 			ID:                locked.ID,
@@ -174,12 +69,12 @@ func (s *draftService) activateProvider(r *http.Request, _ authz.Principal) (htt
 			ETag:              activated.ETag,
 			RuntimeGeneration: activated.Generation,
 		}, activated.ETag)
-		return reply, access.Event{Action: "provider.activate", Resource: "provider", ID: id}, nil
+		return reply, nil
 	})
 }
 
 func (s *draftService) disableProvider(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
-	return providerMutation(s.access, r, disablePlan, "provider.disable", nil, func(ctx context.Context, tx pgx.Tx, p authz.Principal, current *record) (httpkit.Reply, error) {
+	return providerMutation(s.access, r, publishPlan, "provider.disable", nil, func(ctx context.Context, tx pgx.Tx, p authz.Principal, current *record) (httpkit.Reply, error) {
 		disabled, err := s.disable(ctx, tx, p, current)
 		if err != nil {
 			return httpkit.Reply{}, err
@@ -193,7 +88,7 @@ type activatedProvider struct {
 	Generation release.Published
 }
 
-func (s *draftService) verifyActivationCredential(ctx context.Context, tx pgx.Tx, cfg connection.Configuration, slots []slotRow, resolvedRef *store.Reference) error {
+func (s *draftService) verifyActivationCredential(ctx context.Context, tx pgx.Tx, cfg connection.Configuration, slots []slotRow) error {
 	slot, err := checkActivationSlot(cfg, slots)
 	if err != nil {
 		return err
@@ -201,20 +96,14 @@ func (s *draftService) verifyActivationCredential(ctx context.Context, tx pgx.Tx
 	if !cfg.CredentialRequired() {
 		return nil
 	}
-	local, extRef, err := s.credentials.readLocalOrRef(ctx, tx, *slot.CredentialID)
+	local, _, err := s.credentials.readLocalOrRef(ctx, tx, *slot.CredentialID)
 	defer clear(local)
-	if err != nil {
-		return err
-	}
-	if extRef != nil && (resolvedRef == nil || *extRef != *resolvedRef) {
-		return problem.Fail(412, "etag_mismatch", "The connection changed during activation; reload and retry.")
-	}
-	return nil
+	return err
 }
 
 func buildRevisionModels(models []storedModel) ([]routing.RevisionModel, error) {
 	if len(models) == 0 {
-		return nil, problem.Fail(422, "no_enabled_models", "Enable and certify at least one model before activating.")
+		return nil, problem.Fail(422, "no_enabled_models", "Enable at least one model before activating.")
 	}
 	published := make([]routing.RevisionModel, 0, len(models))
 	for _, m := range models {
@@ -223,9 +112,6 @@ func buildRevisionModels(models []storedModel) ([]routing.RevisionModel, error) 
 		}
 		rm := routing.RevisionModel{ID: m.ID, UpstreamModel: m.UpstreamModel, DisplayName: m.DisplayName, Listing: m.Listing}
 		for _, c := range m.Capabilities {
-			if c.Source != "certified" {
-				return nil, problem.Fail(422, "certification_required", "Model "+m.UpstreamModel+" has an uncertified "+c.Operation+"/"+c.Surface+"/"+c.Mode+" capability.")
-			}
 			rm.Capabilities = append(rm.Capabilities, routing.RevisionCapability{Operation: c.Operation, Surface: c.Surface, Mode: c.Mode, Source: c.Source, CertifiedAt: c.CertifiedAt, ToolCalls: c.ToolCalls})
 		}
 		published = append(published, rm)
@@ -233,10 +119,7 @@ func buildRevisionModels(models []storedModel) ([]routing.RevisionModel, error) 
 	return published, nil
 }
 
-func buildRevisionSlots(configuration connection.Configuration, models []storedModel, slots []slotRow) ([]routing.RevisionSlot, *int, error) {
-	if err := onePrincipal(slots, configuration); err != nil {
-		return nil, nil, err
-	}
+func buildRevisionSlots(configuration connection.Configuration, slots []slotRow) ([]routing.RevisionSlot, *int, error) {
 	var credentialVersion *int
 	revisionSlots := make([]routing.RevisionSlot, 0, len(slots))
 	for i := range slots {
@@ -244,23 +127,8 @@ func buildRevisionSlots(configuration connection.Configuration, models []storedM
 		if err := slots[i].credentialFits(configuration); err != nil {
 			return nil, nil, err
 		}
-		if slot.Enabled && configuration.CredentialRequired() {
-			fingerprint, err := slots[i].validationFingerprint(configuration, models)
-			if err != nil {
-				return nil, nil, err
-			}
-			if fingerprint != "" {
-				if slot.CredentialID == nil {
-					return nil, nil, problem.Fail(422, "credential_required", "Slot "+slot.Name+" has no credential.")
-				}
-				validatedAt, err := slots[i].validationTime(configuration, models)
-				if err != nil {
-					return nil, nil, err
-				}
-				if validatedAt == nil {
-					return nil, nil, problem.Fail(422, "slot_validation_required", "Validate slot "+slot.Name+" for its enabled models before activating.")
-				}
-			}
+		if slot.Enabled && configuration.CredentialRequired() && slot.CredentialID == nil {
+			return nil, nil, problem.Fail(422, "credential_required", "Slot "+slot.Name+" has no credential.")
 		}
 		if slot.Default {
 			credentialVersion = slot.CredentialVersion
@@ -270,7 +138,7 @@ func buildRevisionSlots(configuration connection.Configuration, models []storedM
 	return revisionSlots, credentialVersion, nil
 }
 
-func (s *draftService) activateDraft(ctx context.Context, tx pgx.Tx, p authz.Principal, current *record, resolvedRef *store.Reference) (activatedProvider, error) {
+func (s *draftService) activateDraft(ctx context.Context, tx pgx.Tx, p authz.Principal, current *record) (activatedProvider, error) {
 	prepared, err := connection.Prepare(ctx, s.connectionPolicy(tx), current.Connection.Document())
 	if err != nil {
 		return activatedProvider{}, err
@@ -283,7 +151,7 @@ func (s *draftService) activateDraft(ctx context.Context, tx pgx.Tx, p authz.Pri
 	if err != nil {
 		return activatedProvider{}, err
 	}
-	if err := s.verifyActivationCredential(ctx, tx, configuration, slots, resolvedRef); err != nil {
+	if err := s.verifyActivationCredential(ctx, tx, configuration, slots); err != nil {
 		return activatedProvider{}, err
 	}
 	models, err := enabledModels(ctx, tx, current.ID)
@@ -294,7 +162,7 @@ func (s *draftService) activateDraft(ctx context.Context, tx pgx.Tx, p authz.Pri
 	if err != nil {
 		return activatedProvider{}, err
 	}
-	revisionSlots, credentialVersion, err := buildRevisionSlots(configuration, models, slots)
+	revisionSlots, credentialVersion, err := buildRevisionSlots(configuration, slots)
 	if err != nil {
 		return activatedProvider{}, err
 	}

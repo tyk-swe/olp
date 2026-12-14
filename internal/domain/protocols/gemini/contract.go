@@ -23,12 +23,12 @@ func ParseInteractionRequest(body []byte, maxBytes int) (InteractionRequest, err
 	if maxBytes < 1 || len(body) > maxBytes {
 		return InteractionRequest{}, errors.New("interaction request exceeds byte limit")
 	}
-	doc, err := oif.ParseJSON(body, oif.Limits{MaxBytes: maxBytes + 2048})
+	doc, err := oif.ParseJSON(body, oif.Limits{AllowDuplicateKeys: true, MaxBytes: maxBytes + 2048})
 	if err != nil || doc.Root().Kind() != oif.Object {
 		return InteractionRequest{}, errors.New("interaction request must be a bounded JSON object")
 	}
 	model, ok := stringField(doc.Root(), "model")
-	if !ok || model == "" || len(model) > 128 {
+	if !ok || model == "" || len(model) > 256 {
 		return InteractionRequest{}, errors.New("interaction model must name a route")
 	}
 	input, ok := doc.Root().Lookup("input")
@@ -84,7 +84,7 @@ func ParseInteractionResponse(body []byte, maxBytes int) (InteractionResponse, e
 	if maxBytes < 1 || len(body) > maxBytes {
 		return InteractionResponse{}, errors.New("interaction result exceeds byte limit")
 	}
-	doc, err := oif.ParseJSON(body, oif.Limits{MaxBytes: maxBytes + 2048})
+	doc, err := oif.ParseJSON(body, oif.Limits{AllowDuplicateKeys: true, MaxBytes: maxBytes + 2048})
 	if err != nil || doc.Root().Kind() != oif.Object {
 		return InteractionResponse{}, errors.New("interaction result must be a bounded JSON object")
 	}
@@ -98,8 +98,8 @@ func ParseInteractionResponse(body []byte, maxBytes int) (InteractionResponse, e
 	}
 	if status == "completed" {
 		steps, present := doc.Root().Lookup("steps")
-		if !present || steps.Kind() != oif.Array {
-			return InteractionResponse{}, errors.New("completed interaction has no steps")
+		if present && steps.Kind() != oif.Array {
+			return InteractionResponse{}, errors.New("interaction steps must be an array")
 		}
 	}
 	return InteractionResponse{Source: doc, ID: id, Status: status}, nil
@@ -156,18 +156,13 @@ func ParseInteractionEvent(data []byte, maxBytes int) (InteractionEvent, error) 
 	if maxBytes < 1 || len(data) > maxBytes {
 		return InteractionEvent{}, errors.New("interaction event exceeds byte limit")
 	}
-	doc, err := oif.ParseJSON(data, oif.Limits{MaxBytes: maxBytes + 2048})
+	doc, err := oif.ParseJSON(data, oif.Limits{AllowDuplicateKeys: true, MaxBytes: maxBytes + 2048})
 	if err != nil || doc.Root().Kind() != oif.Object {
 		return InteractionEvent{}, errors.New("interaction event must be a bounded JSON object")
 	}
 	kind, ok := stringField(doc.Root(), "event_type")
 	if !ok {
 		return InteractionEvent{}, errors.New("interaction event has no event_type")
-	}
-	switch kind {
-	case "interaction.created", "interaction.status_update", "interaction.completed", "step.start", "step.delta", "step.stop", "error":
-	default:
-		return InteractionEvent{}, fmt.Errorf("unsupported Gemini interaction event type %q", kind)
 	}
 	event := InteractionEvent{Source: doc, Type: kind}
 	if object, present := doc.Root().Lookup("interaction"); present && object.Kind() == oif.Object {

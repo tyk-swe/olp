@@ -146,13 +146,12 @@
     if (
       publishMutation.busy ||
       !allowed ||
-      !(await confirmAction({
-        title: `Publish /code/${route.slug}?`,
-        body: route.codex_cli_identity
-          ? 'Codex CLI identity compatibility is enabled and normalizes client identity headers and request structure on native Codex traffic. This may violate provider terms and risk account suspension.'
-          : 'This makes the current route draft live and freezes its provider connections.',
-        confirmLabel: 'Publish'
-      }))
+      (route.codex_cli_identity &&
+        !(await confirmAction({
+          title: `Publish /code/${route.slug}?`,
+          body: 'Codex CLI identity compatibility is enabled and normalizes client identity headers and request structure on native Codex traffic. This may violate provider terms and risk account suspension.',
+          confirmLabel: 'Publish'
+        })))
     )
       return;
     refreshAction.dismiss();

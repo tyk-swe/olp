@@ -11,13 +11,8 @@
   import { errorMessage } from '#lib/management/http.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { requestRetainedReconciliation, submitRetainedEvidence, type ProviderResource } from './api';
-  import { draftRetainedEvidence } from './lifecycle';
-  import {
-    evidenceServerFields,
-    reconciliationServerFields,
-    validateEvidence,
-    type RetainedField
-  } from './retainedDraft';
+  import { parseRetainedEvidence, draftRetainedEvidence } from './lifecycle';
+  import { evidenceServerFields, reconciliationServerFields, type RetainedField } from './retainedDraft';
 
   let {
     resource,
@@ -65,7 +60,7 @@
   async function submitEvidence(event: SubmitEvent) {
     event.preventDefault();
     if (busy || !canEvidence) return;
-    const checked = validateEvidence(evidence);
+    const checked = parseRetainedEvidence(evidence);
     if (!controlAction.check(checked)) return focusProblem();
     const selectedId = resource.id;
     const recorded = await controlAction.run(

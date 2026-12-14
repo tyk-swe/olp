@@ -12,6 +12,7 @@ import {
   isLiveGrant,
   resolveConnectionProgress,
   saveProviderConnection,
+  type ConnectionInput,
   type ConnectionProgress
 } from './connectionProgress';
 import type { ConnectionDraft } from './connectionDraft.svelte';
@@ -47,9 +48,7 @@ function validateSubmission(
   });
 }
 
-type TestSaved = (provider: Provider, isCurrent: () => boolean) => Promise<void>;
-
-function useWizardGrant({ operation, saved, form, canManage }: Dependencies, test: TestSaved) {
+function useWizardGrant({ operation, saved, form, canManage, showStep }: Dependencies) {
   const queryClient = useQueryClient();
   const access = useRole();
   const principal = access.user?.id;
@@ -60,8 +59,8 @@ function useWizardGrant({ operation, saved, form, canManage }: Dependencies, tes
       operation.announce('Grant enrolled. Testing the connection remains a separate step.');
       await queryClient.invalidateQueries({ queryKey: providerKeys.credentials(saved.id) }, { throwOnError: true });
       if (!isCurrent()) return;
-      const { provider } = await saved.refetch();
-      if (isCurrent()) await test(provider, isCurrent);
+      await saved.refetch();
+      if (isCurrent()) showStep(2);
     }
   });
   const draftCredentials = createQuery(() => ({
@@ -82,16 +81,12 @@ export function useWizardConnection(dependencies: Dependencies) {
   const createIntent = useMutationIntent();
   const rotateIntent = useMutationIntent();
   let progress = $state.raw<ConnectionProgress | undefined>();
-  const grant = useWizardGrant(dependencies, test);
+  const grant = useWizardGrant(dependencies);
   usePrincipalLifetime(() => {
     progress = undefined;
     grant.enrollment.input = '';
   });
-  async function test(provider: Provider, isCurrent: () => boolean) {
-    await saved.test(provider, isCurrent);
-    if (isCurrent()) showStep(2);
-  }
-  async function signInOrTest(isCurrent: () => boolean) {
+  async function continueSetup(isCurrent: () => boolean) {
     const notice = 'Provider saved. Connection testing remains a separate step.';
     operation.announce(notice);
     const refreshed = await refreshProviderReceipt(
@@ -105,19 +100,20 @@ export function useWizardConnection(dependencies: Dependencies) {
     const { provider } = refreshed.value;
     const enrolled = !form.grantRequired || (await holdsLiveGrant(queryClient, provider));
     if (!isCurrent()) return;
-    if (enrolled) await test(provider, isCurrent);
+    if (enrolled) showStep(2);
     else await grant.enrollment.start(provider);
     if (isCurrent() && (enrolled || grant.enrollment.enrollment)) progress = undefined;
   }
-  function save(
-    next: ConnectionProgress,
-    draft: ProviderDraft,
-    serverFields: Readonly<Record<string, ConnectionField>>
-  ) {
+  function save(input: ConnectionInput, draft: ProviderDraft, serverFields: Readonly<Record<string, ConnectionField>>) {
     return operation.run(
       'create',
-      (isCurrent) =>
-        saveProviderConnection(next, {
+      async (isCurrent) => {
+        const previous =
+          progress?.phase === 'saved' && !saved.provider ? (await saved.refetch()).provider : saved.provider;
+        if (!isCurrent()) return;
+        if (!progress) retireActivation();
+        progress = resolveConnectionProgress(input, progress, previous);
+        return saveProviderConnection(progress, {
           createIntent,
           rotateIntent,
           isCurrent,
@@ -125,14 +121,16 @@ export function useWizardConnection(dependencies: Dependencies) {
             progress = value;
           },
           setNotice: operation.announce
-        }),
+        });
+      },
       {
         serverFields,
         accept: async (submission, isCurrent) => {
           if (!submission) return;
           draft.credential = '';
+          saved.forgetProbe();
           saved.adopt(submission.id);
-          await signInOrTest(isCurrent);
+          await continueSetup(isCurrent);
         }
       }
     );
@@ -156,11 +154,7 @@ export function useWizardConnection(dependencies: Dependencies) {
         Boolean(saved.provider || progress?.phase === 'saved')
       );
       if (!operation.check(checked)) return;
-      const resolved = resolveConnectionProgress(checked.value, progress, saved.provider);
-      if (!resolved.progress) return operation.report(resolved.error ?? '');
-      if (!progress) retireActivation();
-      progress = resolved.progress;
-      await save(resolved.progress, draft, connectionServerFields(draft, spec));
+      await save(checked.value, draft, connectionServerFields(draft, spec));
     }
   };
 }

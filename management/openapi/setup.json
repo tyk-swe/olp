@@ -127,7 +127,6 @@
   "components": {
     "schemas": {
       "OverviewResponse": {
-        "additionalProperties": false,
         "description": "Aggregate counts the console overview needs; one round-trip instead of paginating every collection.",
         "properties": {
           "active_providers": {

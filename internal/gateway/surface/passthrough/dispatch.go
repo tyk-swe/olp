@@ -53,7 +53,9 @@ func (s surface) dispatch(ctx context.Context, attempt *kernel.BoundAttempt, met
 	if e != nil {
 		return nil, e
 	}
-	resp, err := client.Do(req)
+	direct := *client
+	direct.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	resp, err := direct.Do(req)
 	if err != nil {
 		return nil, s.transportFailure(ctx, fact, resp, err)
 	}

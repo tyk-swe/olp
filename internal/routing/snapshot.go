@@ -28,7 +28,7 @@ type Generation struct {
 	ActivatedAt time.Time `json:"activated_at"`
 }
 
-// Capability is one certified (model, operation, surface, mode) tuple.
+// Capability is one published (model, operation, surface, mode) tuple.
 type Capability struct {
 	Model     string `json:"model"`
 	Operation string `json:"operation"`

@@ -53,6 +53,7 @@
       {/snippet}
     </EmptyState>
   {/if}
+  {#if editor.fieldErrors.targets}<p class="field-error" role="alert">{editor.fieldErrors.targets}</p>{/if}
   <ol class="targets">
     {#each editor.targets as target, index (index)}
       {@const unavailable = targetUnavailable(target)}

@@ -2,6 +2,7 @@ package admin
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -9,7 +10,6 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/pricing"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/platform/signing"
@@ -27,9 +27,6 @@ func (s *API) fetchSource(ctx context.Context, source Source) (fetchedSource, er
 	return s.fetchPriceDocument(ctx, *source.URL)
 }
 
-// fetchBounded GETs a source document through the egress policy. A price
-// list must declare JSON; a signed catalog may come as anything, because its
-// signature, not its media type, establishes what it is.
 func (s *API) fetchBounded(ctx context.Context, rawURL string, limit int64, requireJSON bool) ([]byte, error) {
 	if s.Egress == nil {
 		return nil, problem.Fail(503, "egress_policy_unavailable",
@@ -51,7 +48,7 @@ func (s *API) fetchBounded(ctx context.Context, rawURL string, limit int64, requ
 	}
 	if requireJSON {
 		mediaType, _, err := mime.ParseMediaType(response.Header.Get("Content-Type"))
-		if err != nil || mediaType != "application/json" {
+		if err != nil || mediaType != "application/json" && mediaType != "text/plain" && mediaType != "application/octet-stream" {
 			_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 64<<10))
 			return nil, problem.Fail(415, "invalid_source_document",
 				"The pricing source did not return a JSON document.")
@@ -74,7 +71,7 @@ func (s *API) fetchPriceDocument(ctx context.Context, rawURL string) (fetchedSou
 		return fetchedSource{}, err
 	}
 	var doc sourceDocument
-	if err := oif.DecodeStrict(body, &doc); err != nil || doc.Prices == nil {
+	if err := json.Unmarshal(body, &doc); err != nil || doc.Prices == nil {
 		return fetchedSource{}, problem.Fail(422, "invalid_source_document",
 			"The pricing source document is not a valid pricing catalogue.")
 	}
