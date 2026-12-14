@@ -97,9 +97,9 @@ func (c *State) Completion() *wire.Completion {
 }
 
 func (c *State) Replay(ctx context.Context, emit func([]byte) error) (bool, error) {
-	for _, frame := range c.entry.Frames {
+	for i, frame := range c.entry.Frames {
 		if err := ctx.Err(); err != nil {
-			return false, err
+			return i > 0, err
 		}
 		if err := emit(frame); err != nil {
 			return true, err

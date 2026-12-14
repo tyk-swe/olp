@@ -27,6 +27,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
 	"github.com/tyk-swe/olp/internal/gateway/surface/media"
+	"github.com/tyk-swe/olp/internal/gateway/surface/retrieval"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	limitadmission "github.com/tyk-swe/olp/internal/limits/admission"
 	"github.com/tyk-swe/olp/internal/limits/fleet"
@@ -762,6 +763,66 @@ func TestGeminiBatchGenerateContentDisabledWithoutStoreOrSpool(t *testing.T) {
 			if resp.StatusCode != http.StatusNotFound {
 				raw, _ := io.ReadAll(resp.Body)
 				t.Fatalf("status = %d body = %s, want 404", resp.StatusCode, raw)
+			}
+		})
+	}
+}
+
+func TestRetrievalRejectsQueryParameters(t *testing.T) {
+	t.Parallel()
+	h := newSurfaceHarness(t, false)
+	handler := retrieval.Handler(retrieval.Dependencies{Entry: h.gateway.Entry, Settle: h.gateway.Settle, Retained: h.gateway.Retained}, nil, nil)
+	id := uuid.NewString()
+	r := httptest.NewRequest(http.MethodPost, "/v1/retrieval/"+id+"/query?max_num_results=3", strings.NewReader(`{"query":"hello"}`))
+	r.SetPathValue("binding_id", id)
+	r.Header.Set("Authorization", "Bearer "+fullKey)
+	w := httptest.NewRecorder()
+	handler(w, r)
+	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), `"invalid_parameter"`) {
+		t.Fatalf("query parameters returned HTTP %d %s", w.Code, w.Body)
+	}
+}
+
+func TestGeminiModelMethodsMatchCertifiedDeliveryModes(t *testing.T) {
+	t.Parallel()
+	for _, scenario := range []string{"shadow", "stream selector"} {
+		t.Run(scenario, func(t *testing.T) {
+			h := newSurfaceHarness(t, false)
+			h.republish(func(s *routing.Snapshot, a, b routing.Provider) {
+				a.Capabilities = []routing.Capability{{Model: modelA, Operation: "generation", Surface: "gemini", Mode: "unary"}}
+				b.Capabilities = []routing.Capability{{Model: modelB, Operation: "generation", Surface: "gemini", Mode: "streaming"}}
+				s.Providers[a.ID], s.Providers[b.ID] = a, b
+				route := s.Routes[routeSlug]
+				if scenario == "shadow" {
+					route.Targets[1].Shadow = &routing.Shadow{SampleRate: 1}
+				} else {
+					route.Targets[0].Tags = []string{"primary"}
+					route.Selectors = []routing.Selector{{ID: "unary-only", When: routing.Predicate{Streaming: new(true)}, Tags: []string{"primary"}}}
+				}
+				s.Routes[routeSlug] = route
+			})
+			path := "/gemini/v1beta/models/" + routeSlug
+			body := []byte(`{"contents":[{"role":"user","parts":[{"text":"hi"}]}]}`)
+			status := func(method string) int {
+				response := h.do(t.Context(), http.MethodPost, path+":"+method, fullKey, body, nil)
+				_ = response.Body.Close()
+				<-h.returned
+				return response.StatusCode
+			}
+			unary, stream := status("generateContent"), status("streamGenerateContent?alt=sse")
+			if unary != http.StatusOK || stream == http.StatusOK {
+				t.Fatalf("expected only unary serving, got HTTP %d and %d", unary, stream)
+			}
+			response := h.do(t.Context(), http.MethodGet, path, readKey, nil, nil)
+			defer func() { _ = response.Body.Close() }()
+			var model struct {
+				Methods []string `json:"supportedGenerationMethods"`
+			}
+			if err := json.NewDecoder(response.Body).Decode(&model); err != nil {
+				t.Fatal(err)
+			}
+			if len(model.Methods) != 1 || model.Methods[0] != "generateContent" {
+				t.Fatalf("methods = %v, want only generateContent", model.Methods)
 			}
 		})
 	}

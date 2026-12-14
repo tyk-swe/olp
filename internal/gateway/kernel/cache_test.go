@@ -965,3 +965,45 @@ func TestStreamedChatReasoningRequiresOptInAndBypassesCache(t *testing.T) {
 		t.Fatal("cached a stream containing replay state")
 	}
 }
+
+type cancelOnFlush struct {
+	streamRecorder
+	cancel context.CancelFunc
+}
+
+func (w cancelOnFlush) Flush() {
+	w.streamRecorder.Flush()
+	w.cancel()
+}
+
+func TestCancelledCacheReplayKeepsDeliveredFramesCommitted(t *testing.T) {
+	t.Parallel()
+	h, _ := cacheHarness(t)
+	frames, err := fixtures.Files.ReadFile("streams/openai-chat.sse")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.mock.set("a", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write(frames)
+	})
+	request := func(ctx context.Context) *http.Request {
+		r := httptest.NewRequestWithContext(ctx, http.MethodPost, "/v1/chat/completions", strings.NewReader(`{"model":"team-chat","messages":[{"role":"user","content":"hello"}],"stream":true}`))
+		r.Header.Set("Authorization", "Bearer "+fullKey)
+		r.Header.Set("Content-Type", "application/json")
+		return r
+	}
+	first := streamRecorder{httptest.NewRecorder()}
+	h.server.Config.Handler.ServeHTTP(first, request(t.Context()))
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	replay := cancelOnFlush{streamRecorder{httptest.NewRecorder()}, cancel}
+	h.server.Config.Handler.ServeHTTP(replay, request(ctx))
+	if replay.Header().Get("X-OLP-Cache") != "hit" || replay.Body.Len() == 0 || replay.Body.Len() >= first.Body.Len() {
+		t.Fatalf("expected a partial cache hit, got %v %s", replay.Header(), replay.Body)
+	}
+	env := h.sink.last(t)
+	if env.Outcome != "cancelled" || !env.Committed || len(env.Attempts) != 1 || !env.Attempts[0].Committed || env.Attempts[0].Class != events.ClassCacheHit {
+		t.Fatalf("replay outcome = %s, committed = %t, attempts = %+v", env.Outcome, env.Committed, env.Attempts)
+	}
+}

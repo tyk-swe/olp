@@ -53,6 +53,7 @@ type runwayTaskResponse struct {
 }
 
 type runwayContentResponse struct {
+	ID     string   `json:"id"`
 	Status string   `json:"status"`
 	Output []string `json:"output"`
 }
@@ -194,13 +195,15 @@ func encodeRunwayContent(job VideoContent) (*UpstreamCall, *Error) {
 		Method:   http.MethodGet,
 		Endpoint: Path{Path: path},
 		Accept:   "application/json",
-		Response: VideoContentReply{Poll: &Poll{Next: nextRunwayContentStep}},
+		Response: VideoContentReply{Poll: &Poll{Next: func(body []byte) (Step, *Error) {
+			return nextRunwayContentStep(body, job.ID)
+		}}},
 	}, nil
 }
 
-func nextRunwayContentStep(body []byte) (Step, *Error) {
+func nextRunwayContentStep(body []byte, id string) (Step, *Error) {
 	var resp runwayContentResponse
-	if json.Unmarshal(body, &resp) != nil {
+	if json.Unmarshal(body, &resp) != nil || resp.ID != "" && resp.ID != id {
 		return nil, ProtocolError("The provider video task is malformed.")
 	}
 	if resp.Status != "SUCCEEDED" || len(resp.Output) == 0 {
@@ -214,5 +217,5 @@ func encodeRunwayDelete(job VideoDelete) (*UpstreamCall, *Error) {
 	if failure != nil {
 		return nil, failure
 	}
-	return &UpstreamCall{Method: http.MethodDelete, Endpoint: Path{Path: path}, Response: VideoDeletedReply{NoContent: true}}, nil
+	return &UpstreamCall{Method: http.MethodDelete, Endpoint: Path{Path: path}, Response: VideoDeletedReply{ID: job.ID, NoContent: true}}, nil
 }

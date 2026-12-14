@@ -33,7 +33,10 @@ type VideoJobReply struct {
 	Decode func(body []byte) (*VideoJobResult, *Error)
 }
 
-type VideoDeletedReply struct{ NoContent bool }
+type VideoDeletedReply struct {
+	ID        string
+	NoContent bool
+}
 
 type VideoContentReply struct{ Poll *Poll }
 

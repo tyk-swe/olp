@@ -140,6 +140,44 @@ func (h *Handler) anthropic(ctx context.Context, rel *release.Release, authority
 	}
 }
 
+func geminiSupports(view *routing.View, route routing.Route, operation, mode string) bool {
+	if !slices.Contains(route.Operations, operation) {
+		return false
+	}
+	supports := func(tags []string) bool {
+		for _, target := range route.Targets {
+			if target.Shadow != nil || !target.MatchesTags(tags) {
+				continue
+			}
+			provider := view.Provider(target.ProviderID)
+			if provider.Enabled && provider.Supports(target.ProviderModel, operation, "gemini", mode) {
+				return true
+			}
+		}
+		return false
+	}
+	for _, selector := range route.Selectors {
+		if !selector.When.MatchesMode(operation, mode == "streaming") {
+			continue
+		}
+		if selector.Route != "" {
+			next, ok := view.FindRoute(selector.Route)
+			if !ok || !slices.Contains(next.Operations, operation) {
+				continue
+			}
+			if geminiSupports(view, next, operation, mode) {
+				return true
+			}
+		} else if supports(selector.Tags) {
+			return true
+		}
+		if selector.When.MatchesEveryInput() {
+			return false
+		}
+	}
+	return supports(nil)
+}
+
 func geminiEmbeddingSupport(view *routing.View, route routing.Route) (single, batch bool) {
 	if !route.Fidelity.Strict() || !slices.Contains(route.Operations, "embeddings") {
 		return false, false
@@ -159,10 +197,13 @@ func geminiEmbeddingSupport(view *routing.View, route routing.Route) (single, ba
 
 func (h *Handler) gemini(ctx context.Context, rel *release.Release, authority keyauthority.Authority, route routing.Route, surface string) geminiModel {
 	methods := []string{}
-	if slices.Contains(route.Operations, "generation") {
-		methods = append(methods, "generateContent", "streamGenerateContent")
+	if geminiSupports(rel.Snapshot(), route, "generation", "unary") {
+		methods = append(methods, "generateContent")
 	}
-	if slices.Contains(route.Operations, "token_count") {
+	if geminiSupports(rel.Snapshot(), route, "generation", "streaming") {
+		methods = append(methods, "streamGenerateContent")
+	}
+	if geminiSupports(rel.Snapshot(), route, "token_count", "unary") {
 		methods = append(methods, "countTokens")
 	}
 	single, batch := geminiEmbeddingSupport(rel.Snapshot(), route)

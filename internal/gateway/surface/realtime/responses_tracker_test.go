@@ -144,7 +144,8 @@ func TestAStrictSessionRefusesFramesItCannotReadUnambiguously(t *testing.T) {
 
 func TestATransformedSessionReadsOnlyTerminalFrames(t *testing.T) {
 	var tracker realtime.Tracker
-	if usage := provider(&tracker, false, `not json`, `{"type":"session.updated","note":"a","note":"b"}`, created("resp_1")); usage != nil {
+	delta := `{"type":"response.output_text.delta","response_id":"resp_1","delta":"hello\n"}`
+	if usage := provider(&tracker, false, `not json`, `{"type":"session.updated","note":"a","note":"b"}`, created("resp_1"), delta); usage != nil {
 		t.Fatalf("reported usage %+v", usage)
 	}
 	if tracker.Pending() {

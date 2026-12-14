@@ -4,6 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
+	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -30,6 +33,31 @@ import (
 func costText(value string) *string { return &value }
 
 func costCount(value int64) *int64 { return &value }
+
+func TestSelectorExclusionCannotMaskTheSelectedTargetCostLimit(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, Config{})
+	h.republish(func(s *routing.Snapshot, _, b routing.Provider) {
+		b.ProfileID = "compatible-responses"
+		s.Providers[b.ID] = b
+		route := s.Routes[routeSlug]
+		route.Targets[0].Tags = []string{"chat"}
+		route.Selectors = []routing.Selector{{ID: "only-chat", Tags: []string{"chat"}}}
+		s.Routes[routeSlug] = route
+	})
+	price := rates.NewRoutingPrice(rates.RoutingPrice{Price: rates.Price{
+		ProviderKind: "openai_compatible", Model: modelB, Operation: "generation", Currency: "USD",
+		TokenRates: rates.TokenRates{InputPerMillion: new("1"), OutputPerMillion: new("1")},
+	}})
+	h.rt.inputs = signals.New(signals.Data{RefreshedAt: time.Now(), Prices: []rates.RoutingPrice{*price}})
+	body := []byte(`{"model":"team-chat","n":2,"messages":[{"role":"user","content":"hello"}]}`)
+	response := h.do(t.Context(), http.MethodPost, "/v1/chat/completions", fullKey, body, map[string]string{"X-OLP-Routing": `{"max_cost":"0.01"}`})
+	defer func() { _ = response.Body.Close() }()
+	reply, err := io.ReadAll(response.Body)
+	if err != nil || response.StatusCode != http.StatusBadRequest || !strings.Contains(string(reply), `"cost_limit_exceeded"`) {
+		t.Fatalf("cost refusal = %d %s, %v", response.StatusCode, reply, err)
+	}
+}
 
 func loadedCardRevision(t *testing.T, loaded rates.RoutingCardRevision) *rates.RoutingCardRevision {
 	t.Helper()

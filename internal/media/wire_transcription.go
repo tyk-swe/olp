@@ -1,6 +1,10 @@
 package media
 
-import "encoding/json"
+import (
+	"encoding/json"
+
+	"github.com/tyk-swe/olp/internal/domain/ptr"
+)
 
 type TranscriptionResult struct {
 	TextOnly        bool
@@ -20,19 +24,6 @@ type TranscriptionSegment struct {
 	Text    string
 	Speaker *string
 	Extra   map[string]json.RawMessage
-}
-
-type transcriptionAudioDetailWire struct {
-	AudioTokens *int64 `json:"audio_tokens"`
-}
-
-type transcriptionUsageWire struct {
-	Type         string                        `json:"type"`
-	Seconds      json.RawMessage               `json:"seconds"`
-	InputTokens  int64                         `json:"input_tokens"`
-	OutputTokens int64                         `json:"output_tokens"`
-	TotalTokens  int64                         `json:"total_tokens"`
-	InputDetail  *transcriptionAudioDetailWire `json:"input_token_details"`
 }
 
 type transcriptionTextOnlyWire struct {
@@ -66,7 +57,7 @@ func DecodeTranscriptionJSON(body []byte) (*TranscriptionResult, *Error) {
 	var text, language *string
 	var duration *float64
 	var rawSegments []json.RawMessage
-	var usage *transcriptionUsageWire
+	var usage *mediaUsageWire
 	if firstErr(
 		decodeField(raw, "text", &text),
 		decodeField(raw, "language", &language),
@@ -154,7 +145,7 @@ func validateSegmentID(id json.RawMessage) *Error {
 	return ProtocolError("The provider transcription segment ID must be a string or integer.")
 }
 
-func transcriptionSeconds(usage *transcriptionUsageWire) *float64 {
+func transcriptionSeconds(usage *mediaUsageWire) *float64 {
 	var seconds *float64
 	if usage == nil || usage.Type != "duration" || json.Unmarshal(usage.Seconds, &seconds) != nil {
 		return nil
@@ -162,19 +153,19 @@ func transcriptionSeconds(usage *transcriptionUsageWire) *float64 {
 	return seconds
 }
 
-func transcriptionTokens(usage *transcriptionUsageWire) *ImageUsage {
-	if usage == nil || (usage.Type != "" && usage.Type != "tokens") {
+func transcriptionTokens(usage *mediaUsageWire) *ImageUsage {
+	counts := usage.tokens(OpTranscription)
+	if !counts.HasTokenCounts() {
 		return nil
 	}
-	tokens := &ImageUsage{
-		InputTokens:  usage.InputTokens,
-		OutputTokens: usage.OutputTokens,
-		TotalTokens:  usage.TotalTokens,
+	input, output := ptr.Value(counts.Input), ptr.Value(counts.Output)
+	return &ImageUsage{
+		InputTokens:       input,
+		OutputTokens:      output,
+		TotalTokens:       ptr.Or(counts.Total, input+output),
+		AudioInputTokens:  counts.AudioInput,
+		CachedInputTokens: counts.Cached,
 	}
-	if usage.InputDetail != nil {
-		tokens.AudioInputTokens = usage.InputDetail.AudioTokens
-	}
-	return tokens
 }
 
 func EncodeTranscriptionJSON(result *TranscriptionResult) ([]byte, *Error) {

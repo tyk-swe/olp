@@ -95,6 +95,9 @@ func (s *Tracker) ProviderFrame(typ websocket.MessageType, data []byte, strict b
 		s.unknown = true
 		return nil
 	}
+	if !strict && event.Type != "response.done" {
+		return nil
+	}
 	id := event.ResponseID
 	if event.Response != nil && event.Response.ID != "" {
 		id = event.Response.ID

@@ -1,6 +1,7 @@
 package media
 
 import (
+	"cmp"
 	"crypto/rand"
 	"encoding/json"
 	"net/http"
@@ -298,9 +299,14 @@ func EncodeImageResponse(result *ImageResult) ([]byte, []string, *Error) {
 }
 
 type MediaUsage struct {
-	Input, Output, Cached   *int64
-	AudioInput, AudioOutput *int64
-	ImageInput, ImageOutput *int64
+	Input, Output, Total, Cached *int64
+	DurationSeconds              *float64
+	AudioInput, AudioOutput      *int64
+	ImageInput, ImageOutput      *int64
+}
+
+func (m *MediaUsage) HasTokenCounts() bool {
+	return m != nil && (m.Input != nil || m.Output != nil || m.Total != nil)
 }
 
 type mediaInputDetailsWire struct {
@@ -318,6 +324,9 @@ type mediaPromptDetailsWire struct {
 }
 
 type mediaUsageWire struct {
+	Type               string                  `json:"type"`
+	Seconds            json.RawMessage         `json:"seconds"`
+	TotalTokens        *int64                  `json:"total_tokens"`
 	InputTokens        *int64                  `json:"input_tokens"`
 	PromptTokens       *int64                  `json:"prompt_tokens"`
 	OutputTokens       *int64                  `json:"output_tokens"`
@@ -329,16 +338,31 @@ type mediaUsageWire struct {
 }
 
 type mediaUsageFrameWire struct {
-	Usage *mediaUsageWire `json:"usage"`
+	Duration *float64        `json:"duration"`
+	Usage    *mediaUsageWire `json:"usage"`
 }
 
 func ObserveMediaUsage(data string, op Operation) *MediaUsage {
 	var frame mediaUsageFrameWire
-	if err := json.Unmarshal([]byte(data), &frame); err != nil || frame.Usage == nil {
+	if err := json.Unmarshal([]byte(data), &frame); err != nil {
 		return nil
 	}
-	usage := frame.Usage
+	tokens := frame.Usage.tokens(op)
+	if tokens != nil || op != OpTranscription {
+		return tokens
+	}
+	if seconds := cmp.Or(frame.Duration, transcriptionSeconds(frame.Usage)); seconds != nil {
+		return &MediaUsage{DurationSeconds: seconds}
+	}
+	return nil
+}
+
+func (usage *mediaUsageWire) tokens(op Operation) *MediaUsage {
+	if usage == nil || op == OpTranscription && usage.Type != "" && usage.Type != "tokens" {
+		return nil
+	}
 	m := &MediaUsage{
+		Total:  usage.TotalTokens,
 		Input:  firstInt(usage.InputTokens, usage.PromptTokens),
 		Output: firstInt(usage.OutputTokens, usage.CompletionTokens),
 		Cached: usageCachedTokens(usage),
@@ -352,12 +376,18 @@ func ObserveMediaUsage(data string, op Operation) *MediaUsage {
 		m.ImageInput = usageImageInputTokens(usage)
 		m.ImageOutput = usageImageOutputTokens(usage, m.Output)
 	}
+	if !m.HasTokenCounts() && m.Cached == nil && m.AudioInput == nil && m.ImageInput == nil && m.ImageOutput == nil {
+		return nil
+	}
 	return m
 }
 
 func usageCachedTokens(usage *mediaUsageWire) *int64 {
 	if usage.InputTokenDetails != nil && usage.InputTokenDetails.CachedTokens != nil {
 		return usage.InputTokenDetails.CachedTokens
+	}
+	if usage.InputTokenDetail != nil && usage.InputTokenDetail.CachedTokens != nil {
+		return usage.InputTokenDetail.CachedTokens
 	}
 	if usage.PromptTokenDetails != nil {
 		return usage.PromptTokenDetails.CachedTokens

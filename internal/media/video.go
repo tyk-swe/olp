@@ -116,7 +116,7 @@ func encodeVideoDelete(job VideoDelete) (*UpstreamCall, *Error) {
 	if failure != nil {
 		return nil, failure
 	}
-	return &UpstreamCall{Method: http.MethodDelete, Endpoint: Path{Path: path}, Accept: "application/json", Response: VideoDeletedReply{}, Ambiguous: true}, nil
+	return &UpstreamCall{Method: http.MethodDelete, Endpoint: Path{Path: path}, Accept: "application/json", Response: VideoDeletedReply{ID: job.ID}, Ambiguous: true}, nil
 }
 
 func encodeVideoContent(job VideoContent) (*UpstreamCall, *Error) {
