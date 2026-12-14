@@ -32,6 +32,9 @@ type Classification struct {
 }
 
 func (v Vendor) Classify(endpoint Endpoint, status int, body []byte, headers http.Header, now time.Time) (Classification, bool) {
+	if IsRunner(v.Adapter) {
+		return Classification{}, false
+	}
 	if edge, ok := classifyEdge(status, body, headers, now); ok {
 		return edge, true
 	}

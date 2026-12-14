@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/tyk-swe/olp/internal/code"
+	"github.com/tyk-swe/olp/internal/code/adapter"
 	"github.com/tyk-swe/olp/internal/code/cloak"
 	codewire "github.com/tyk-swe/olp/internal/code/wire"
 	"github.com/tyk-swe/olp/internal/domain/oif"
@@ -116,7 +117,10 @@ func (a *codeAttempt) translatedCompletion(ctx context.Context, response *http.R
 	if err != nil || len(body) > codewire.MaxBody {
 		return nil, invalid
 	}
-	if source == wire.Gemini {
+	if a.endpoint.Target == adapter.TargetGemini {
+		return codec.Project(body)
+	}
+	if a.endpoint.Target == adapter.TargetAntigravity {
 		unwrapped, stateErr := antigravityResult(body)
 		completion, err := codec.Project(unwrapped)
 		if err != nil {
@@ -148,6 +152,9 @@ func uncloakTranslationBody(uncloaker cloak.ResponseUncloaker, status int, body 
 }
 
 func (a *codeAttempt) translatedStream(ctx context.Context, source wire.Format, body io.Reader, model string, stream bool, emit wire.Emit, uncloaker cloak.ResponseUncloaker, codec protocols.ResponseCodec) (*wire.Completion, error) {
+	if a.endpoint.Target == adapter.TargetGemini {
+		return translateCodeStream(codec, body, stream, emit, nil)
+	}
 	if source == wire.Gemini {
 		reader := antigravityStream(a.forwarder.log, body, model)
 		defer func() { _ = reader.Close() }()

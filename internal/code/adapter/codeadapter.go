@@ -46,10 +46,17 @@ const (
 
 type Target string
 
-const TargetAntigravity Target = "antigravity"
+const (
+	TargetAntigravity Target = "antigravity"
+	TargetGemini      Target = "gemini"
+)
+
+func (t Target) Gemini() bool {
+	return t == TargetAntigravity || t == TargetGemini
+}
 
 func (t Target) Enabled(route code.Route) bool {
-	return t == "" || t == TargetAntigravity && route.Translates()
+	return t == "" || t.Gemini() && route.Translates()
 }
 
 type Endpoint struct {
@@ -145,7 +152,7 @@ func validate(registry []Vendor) error {
 }
 
 func (e Endpoint) valid() bool {
-	if e.Target != "" && (e.Target != TargetAntigravity || e.Protocol != code.ProtocolChat || e.transports != HTTP) {
+	if e.Target != "" && (!e.Target.Gemini() || e.Protocol != code.ProtocolChat || e.transports != HTTP) {
 		return false
 	}
 	if e.ClientPath == "" || e.UpstreamPath == "" || e.CredentialHeader == "" || e.transports == 0 || e.transports & ^(HTTP|WebSocket) != 0 {
@@ -180,7 +187,12 @@ func ForPath(path string) (Endpoint, bool) {
 	return Endpoint{}, false
 }
 
-func (v Vendor) Manifest() abi.Manifest { return v.manifest() }
+func (v Vendor) Manifest() abi.Manifest {
+	if v.manifest == nil {
+		return abi.Manifest{}
+	}
+	return v.manifest()
+}
 
 func (v Vendor) CompatibilityOriginator(route code.Route) string {
 	if v.compatibilityOriginator == nil {
@@ -233,10 +245,13 @@ func Lookup(adapter code.Adapter) (Vendor, bool) {
 			return v, true
 		}
 	}
-	return Vendor{}, false
+	return runnerVendor(adapter)
 }
 
 func ForConnection(kind connectors.Kind, authMode connectors.AuthMode, profileID string) (Vendor, bool) {
+	if kind == RunnerKind && authMode == RunnerAuth {
+		return runnerVendor(code.Adapter(profileID))
+	}
 	if kind != connectors.KindPlugin || authMode != connectors.AuthGrant {
 		return Vendor{}, false
 	}
@@ -249,7 +264,7 @@ func ForConnection(kind connectors.Kind, authMode connectors.AuthMode, profileID
 }
 
 func Compare(a, b code.Adapter) int {
-	return cmp.Compare(rank(a), rank(b))
+	return cmp.Or(cmp.Compare(rank(a), rank(b)), cmp.Compare(a, b))
 }
 
 func rank(adapter code.Adapter) int {

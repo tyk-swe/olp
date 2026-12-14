@@ -130,6 +130,9 @@
 </script>
 
 <div class="picker">
+  {#if !disabled}
+    <p class="section-help">To enroll a paired or managed runner, open Runner providers on Accounts.</p>
+  {/if}
   {#if !creating}
     <FormField
       label="Subscription connection"
@@ -181,8 +184,8 @@
       {:else if profiles.isError}
         <Callout tone="danger">Could not load installed subscription plugins.</Callout>
       {:else if !subscriptionProfiles.length}
-        <Callout tone="warning" title="No subscription plugins installed">
-          Install and approve a code-mode plugin such as Codex, Claude, OpenCode Go, or GLM Coding Plan first.
+        <Callout tone="warning" title="No native subscription plugins installed">
+          For native subscriptions, install and approve a code-mode plugin first.
           {#snippet actions()}
             <a class="button button-secondary button-sm" href={resolve('plugins')}> Open Plugins </a>
           {/snippet}

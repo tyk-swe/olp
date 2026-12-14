@@ -126,48 +126,79 @@ const remainingPins = `SELECT count(*) FROM olp.code_pins pin
 		OR k.policy->'allowed_routes' ? r.slug
 		OR EXISTS(SELECT 1 FROM jsonb_array_elements_text(nullif(k.policy->'allowed_route_groups','null'::jsonb)) g(name)
 			WHERE project.route_groups->g.name ? r.slug))
-	AND v.document->>'enabled'='true' AND v.connections ? x.provider_id::text
+	AND v.document->>'enabled'='true' AND (v.connections ? x.provider_id::text
+		OR (x.runner_id IS NOT NULL AND EXISTS(SELECT 1 FROM olp.code_published_accounts live
+			WHERE live.revision_id=v.id AND live.account_id=x.id AND live.models ? pin.target_model)))
 	AND (v.document->'models' ? pin.model OR (v.document->>'model_rewriting'='true'
 		AND v.document->'models' ? (v.document->'aliases'->>pin.model)))
 	AND v.document->'models' ? pin.target_model
 	AND x.models ? pin.target_model`
 
-var AccountListQuery = `SELECT ` + adapter.SQLAdapter("p.configuration") + ` AS adapter,
-	x.allowance AS allowance,
+var accountSelect = `SELECT CASE WHEN r.id IS NOT NULL THEN jsonb_build_object(
+ 'owned',visible.owned,'billing',r.billing,'placement',r.placement,'provider',r.provider,'build_digest',authority.digest,
+ 'online',authority.authorized AND coalesce(r.online_until>now(),false) AND r.session_id IS NOT NULL) END AS runner,
+ coalesce(r.profile_id,` + adapter.SQLAdapter("p.configuration") + `) AS adapter,
+	CASE WHEN visible.owned THEN x.allowance END AS allowance,
 	to_json(x.allowance_read_at)#>>'{}' AS allowance_read_at,
 	to_json(x.allowance_read_requested_at)#>>'{}' AS allowance_read_requested_at,
 	` + adapter.SQLAllowanceSignal("p.configuration") + ` AS allowance_signal,
 	` + adapter.SQLAllowanceSignalReason("p.configuration") + ` AS allowance_signal_reason,
-	coalesce((SELECT jsonb_agg(jsonb_build_object('class',cd.class,'model',cd.model,'retry_at',cd.retry_at) ORDER BY cd.retry_at,cd.class,cd.model) FROM olp.code_account_cooldowns cd WHERE cd.account_id=x.id AND cd.retry_at>now()),'[]'::jsonb) AS cooldowns,
+	coalesce((SELECT jsonb_agg(jsonb_build_object('class',cd.class,'model',cd.model,'retry_at',cd.retry_at) ORDER BY cd.retry_at,cd.class,cd.model) FROM olp.code_account_cooldowns cd WHERE cd.account_id=x.id AND cd.retry_at>now() AND (cd.model IS NULL OR visible.models ? cd.model)),'[]'::jsonb) AS cooldowns,
 	x.credential_id::text AS credential_id,
 	to_json(x.cycle_anchor)#>>'{}' AS cycle_anchor,
 	x.draining AS draining,
-	coalesce(x.enabled AND NOT x.draining AND p.state<>'disabled' AND olp.code_account_available(x) AND c.revoked_at IS NULL AND ` + grants.LiveCondition + `
-		AND EXISTS(SELECT 1 FROM jsonb_array_elements_text(x.models) m(model) WHERE NOT EXISTS(SELECT 1 FROM olp.code_account_cooldowns cd WHERE cd.account_id=x.id AND cd.retry_at>now() AND (cd.model IS NULL OR cd.model=m.model))),false) AS eligible,
+	coalesce(source.live AND NOT x.draining AND olp.code_account_available(x)
+		AND EXISTS(SELECT 1 FROM jsonb_array_elements_text(visible.models) m(model)
+			WHERE (authority.available_models IS NULL OR authority.available_models ? m.model)
+			AND NOT EXISTS(SELECT 1 FROM olp.code_account_cooldowns cd WHERE cd.account_id=x.id AND cd.retry_at>now() AND (cd.model IS NULL OR cd.model=m.model))),false) AS eligible,
 	x.enabled AS enabled,
 	x.etag::text AS etag,
 	x.extra_usage_enabled AS extra_usage_enabled,
-	CASE WHEN c.revoked_at IS NOT NULL THEN 'revoked' WHEN g.lapsed_at IS NOT NULL THEN 'lapsed' WHEN g.expires_at<=now() THEN 'expired' ELSE 'current' END AS grant_state,
+	CASE WHEN c.revoked_at IS NOT NULL OR (x.runner_id IS NOT NULL AND authority.authorized IS NOT TRUE) THEN 'revoked'
+		WHEN g.lapsed_at IS NOT NULL OR NOT r.signed_in THEN 'lapsed'
+		WHEN g.expires_at<=now() THEN 'expired' ELSE 'current' END AS grant_state,
 	x.health AS health,
 	to_json(x.health_observed_at)#>>'{}' AS health_observed_at,
 	x.id::text AS id,
 	to_json((SELECT d.created_at FROM olp.code_decisions d WHERE d.chosen_account_id=x.id ORDER BY d.created_at DESC LIMIT 1))#>>'{}' AS last_activity_at,
 	x.max_concurrency AS max_concurrency,
-	x.models AS models,
+	visible.models AS models,
 	x.name AS name,
 	x.principal AS principal,
 	x.project_id::text AS project_id,
-	x.provider_id::text AS provider_id,
-	CASE WHEN x.enabled AND p.state<>'disabled' AND c.revoked_at IS NULL AND ` + grants.LiveCondition + ` THEN (` + remainingPins + `) ELSE 0 END AS remaining_pins,
+	coalesce(x.provider_id,x.runner_id)::text AS provider_id,
+	CASE WHEN visible.owned AND source.live THEN (` + remainingPins + `) ELSE 0 END AS remaining_pins,
 	coalesce(x.enabled AND p.state<>'disabled' AND p.project_id=x.project_id
 		AND c.provider_id=x.provider_id AND c.principal=x.principal AND c.profile_id='` + plans.ZAIProfile + `'
 		AND c.revoked_at IS NULL AND g.lapsed_at IS NULL AND g.expires_at IS NULL AND g.refresh_token_id IS NULL
 		AND p.configuration->>'kind'='plugin' AND p.configuration->>'auth_mode'='grant' AND p.configuration->>'profile_id'=c.profile_id,false) AS research_eligible,
 	CASE WHEN c.profile_id='` + plans.ZAIProfile + `' AND p.configuration->>'profile_id'=c.profile_id THEN '["search","reader","zread"]'::jsonb ELSE '[]'::jsonb END AS research_services,
 	to_json(x.unavailable_until)#>>'{}' AS unavailable_until
-	FROM olp.code_accounts x JOIN olp.providers p ON p.id=x.provider_id JOIN olp.provider_credentials c ON c.id=x.credential_id JOIN olp.provider_grants g ON g.credential_id=c.id`
+	FROM olp.code_accounts x
+	LEFT JOIN olp.providers p ON p.id=x.provider_id
+	LEFT JOIN olp.provider_credentials c ON c.id=x.credential_id
+	LEFT JOIN olp.provider_grants g ON g.credential_id=c.id
+	LEFT JOIN olp.code_plugin_runners r ON r.id=x.runner_id
+	LEFT JOIN olp.code_plugin_authority authority ON authority.id=x.runner_id AND authority.project_id=x.project_id
+	CROSS JOIN LATERAL (
+		SELECT x.enabled AND CASE WHEN x.runner_id IS NOT NULL
+			THEN authority.authorized AND authority.ready AND authority.identity_id::text=x.principal
+			ELSE p.state<>'disabled' AND c.revoked_at IS NULL AND ` + grants.LiveCondition + ` END AS live
+		WHERE x.runner_id IS NOT NULL OR g.credential_id IS NOT NULL
+	) source`
 
-var accountDocumentQuery = `SELECT to_jsonb(account) FROM (` + AccountListQuery + ` WHERE x.id=$1) account`
+var AccountListQuery = accountSelect + `
+ CROSS JOIN LATERAL (SELECT r.placement IS DISTINCT FROM 'paired' OR r.owner_id::text=$6 AS owned) scope
+ JOIN LATERAL (
+  SELECT scope.owned, CASE WHEN x.runner_id IS NULL OR (scope.owned AND $7='') THEN x.models ELSE (
+   SELECT jsonb_agg(m.model ORDER BY m.ordinal) FROM jsonb_array_elements_text(x.models) WITH ORDINALITY m(model,ordinal)
+   WHERE EXISTS(SELECT 1 FROM olp.code_plugin_pool_access grant_scope JOIN olp.code_pools pool ON pool.id=grant_scope.pool_id AND (($7='' AND pool.kind='shared') OR pool.id::text=$7)
+    WHERE grant_scope.account_id=x.id AND grant_scope.models ? m.model)
+  ) END AS models
+ ) visible ON visible.models IS NOT NULL
+ AND ($7='' OR EXISTS(SELECT 1 FROM olp.code_pool_accounts pa WHERE pa.account_id=x.id AND pa.pool_id=nullif($7,'')::uuid))`
+
+var accountDocumentQuery = `SELECT to_jsonb(account) FROM (` + accountSelect + ` CROSS JOIN LATERAL (SELECT true AS owned,x.models) visible WHERE x.id=$1) account`
 
 type AccountProfile struct {
 	ProjectID string
@@ -176,9 +207,11 @@ type AccountProfile struct {
 	ProfileID string
 }
 
-func ReadProjectETag(ctx context.Context, tx pgx.Tx, id string) (string, string, error) {
+func ReadProjectETag(ctx context.Context, tx pgx.Tx, id, viewer string) (string, string, error) {
 	var project, etag string
-	err := tx.QueryRow(ctx, `SELECT project_id::text,etag::text FROM olp.code_accounts WHERE id=$1`, id).Scan(&project, &etag)
+	err := tx.QueryRow(ctx, `SELECT a.project_id::text,a.etag::text FROM olp.code_accounts a
+ LEFT JOIN olp.code_plugin_runners r ON r.id=a.runner_id
+ WHERE a.id=$1 AND (r.placement IS DISTINCT FROM 'paired' OR r.owner_id::text=$2)`, id, viewer).Scan(&project, &etag)
 	return project, etag, err
 }
 
@@ -245,11 +278,12 @@ func save(ctx context.Context, tx pgx.Tx, p authz.Principal, id, etag string, in
 		return nil, problem.Invalid("cycle_anchor", "A cycle anchor applies only to Qwen Token Plan accounts.")
 	}
 	if existing {
-		var oldPrincipal, oldProvider string
+		var oldPrincipal string
+		var oldProvider *string
 		if err = tx.QueryRow(ctx, `SELECT principal,provider_id::text FROM olp.code_accounts WHERE id=$1`, id).Scan(&oldPrincipal, &oldProvider); err != nil {
 			return nil, err
 		}
-		if oldPrincipal != principal || oldProvider != in.ProviderID {
+		if oldProvider == nil || oldPrincipal != principal || *oldProvider != in.ProviderID {
 			return nil, problem.Invalid("credential_id", "Account identity cannot change during credential rotation.")
 		}
 	}

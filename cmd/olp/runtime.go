@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/tyk-swe/olp/internal/agents/tasks"
 	"github.com/tyk-swe/olp/internal/cache"
+	"github.com/tyk-swe/olp/internal/code/runner"
 	"github.com/tyk-swe/olp/internal/export/capture"
 	"github.com/tyk-swe/olp/internal/export/destination"
 	"github.com/tyk-swe/olp/internal/export/focus"
@@ -30,6 +31,7 @@ import (
 )
 
 type runtimeCore struct {
+	runners        *runner.Service
 	auth           *secrets.AuthKey
 	keys           *secrets.KeyRing
 	policy         *egress.Policy
@@ -51,11 +53,13 @@ func newRuntimeCore(startup context.Context, c Config, pool, readPool *pgxpool.P
 	}
 	policy := &egress.Policy{AllowedNetworks: c.Egress.AllowCIDRs, PlainHTTPHosts: c.Egress.AllowHTTPHosts}
 	core := runtimeCore{
+		runners:  runner.New(pool, secrets.SecretStore{Installation: installation, Keys: keys}, vk),
 		auth:     auth,
 		keys:     keys,
 		policy:   policy,
 		business: telemetry.NewBusinessMetrics(c.Telemetry.MetricsSeriesCap, c.Telemetry.MetricsTenantLabels),
 	}
+	life.addResource("provider runners", core.runners.Close)
 	if c.Valkey.CacheURL != "" {
 		var main cache.Commander
 		if vk != nil {

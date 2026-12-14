@@ -8,7 +8,12 @@
   import type { CodeAccount } from '#lib/features/code-mode/api.js';
   import AccountDrainControl from './AccountDrainControl.svelte';
   import { shortId, type CodeDirectory } from '#lib/features/code-mode/inventory.js';
-  import { accountStatusBadge, adapterLabel, allowanceShortSummary } from '#lib/features/code-mode/presentation.js';
+  import {
+    accountStatusBadge,
+    adapterLabel,
+    allowanceShortSummary,
+    runnerSummary
+  } from '#lib/features/code-mode/presentation.js';
 
   let {
     query,
@@ -41,7 +46,7 @@
   key={(account) => account.id}
   label="Subscription accounts table"
   loading="Loading accounts…"
-  columns={['Account', 'Subscription', 'Status', 'Health & allowance', 'Models', { label: 'Actions', hidden: true }]}
+  columns={['Account', 'Adapter', 'Status', 'Health & allowance', 'Models', { label: 'Actions', hidden: true }]}
   emptyTitle="No accounts in this project"
   {emptyAction}
   {busy}
@@ -50,11 +55,15 @@
 >
   {#snippet row(account)}
     {@const status = accountStatusBadge(account)}
-    {@const providerName = directory.providers.get(account.provider_id)}
     <td>
       <strong>{account.name}</strong>
-      <br />
-      <small class="muted">{providerName ?? shortId(account.provider_id)}</small>
+      {#if account.runner}
+        <br />
+        <small class="muted">{runnerSummary(account.runner)}</small>
+      {:else if account.credential_id !== null}
+        <br />
+        <small class="muted">{directory.providers.get(account.provider_id) ?? shortId(account.provider_id)}</small>
+      {/if}
     </td>
     <td><span class="badge">{adapterLabel(account.adapter)}</span></td>
     <td><StatusBadge label={status.label} tone={status.tone} /></td>
@@ -81,8 +90,12 @@
     <td>
       <div class="row-actions">
         {#if allowed}
-          <Button small disabled={busy} onclick={() => onEdit(account)}>Edit</Button>
-          <AccountDrainControl {account} disabled={busy} />
+          {#if account.credential_id !== null}
+            <Button small disabled={busy} onclick={() => onEdit(account)}>Edit</Button>
+          {/if}
+          {#if account.runner?.placement !== 'paired' || account.runner.owned}
+            <AccountDrainControl {account} disabled={busy} />
+          {/if}
         {/if}
         <Button variant="quiet" small onclick={() => onInspect(account)}>Details</Button>
       </div>

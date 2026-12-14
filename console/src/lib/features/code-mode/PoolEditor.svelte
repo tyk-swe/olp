@@ -3,6 +3,9 @@
   import { resolve } from '$app/paths';
   import { createQuery } from '@tanstack/svelte-query';
   import Advanced from '#lib/components/Advanced.svelte';
+  import Callout from '#lib/components/Callout.svelte';
+  import { ownedPairedQuery } from './runners/runnerKeys.js';
+  import { hasRunnerAccount } from './inventory';
   import FormField from '#lib/components/FormField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import InputField from '#lib/components/InputField.svelte';
@@ -12,7 +15,7 @@
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { saveCodePool, type CodeAccount, type CodePool, type CodePoolWrite } from '#lib/features/code-mode/api.js';
   import { validatePool, type ResourceEditorProps } from './drafts';
-  import { accountStatusBadge, adapterLabel, poolKindLabels } from './presentation';
+  import { accountStatusBadge, adapterLabel, pairedRunnerWarning, poolKindLabels, runnerSummary } from './presentation';
   import ResourceEditorForm from './ResourceEditorForm.svelte';
 
   let {
@@ -31,7 +34,7 @@
   let name = $state(initial?.name ?? '');
   let kind = $state<CodePool['kind']>(initial?.kind ?? 'personal');
   let owner = $state(initial?.owner_user_id ?? untrack(() => access.user?.id) ?? '');
-  let accountIds = $state([...(initial?.account_ids ?? [])]);
+  let selectedIds = $state([...(initial?.account_ids ?? [])]);
   let accountWeights = $state<Record<string, number>>(initial?.account_weights ?? {});
   let keyIds = $state([...(initial?.api_key_ids ?? [])]);
 
@@ -40,6 +43,23 @@
     ...projectQueries.allMembers(projectId),
     enabled: access.allows('GET /api/v1/projects/{project_id}/members')
   }));
+
+  const paired = $derived(accounts.some((account) => account.runner?.placement === 'paired'));
+  const owned = createQuery(() => ownedPairedQuery(projectId, access.user?.id ?? '', !current && paired));
+  const eligibleAccounts = $derived(
+    accounts.filter(
+      (account) =>
+        account.runner?.placement !== 'paired' ||
+        (current
+          ? current.account_ids.includes(account.id)
+          : kind === 'personal' && owner === access.user?.id && owned.data?.has(account.id))
+    )
+  );
+  const accountIds = $derived(
+    selectedIds.filter(
+      (id) => initial?.account_ids.includes(id) || eligibleAccounts.some((account) => account.id === id)
+    )
+  );
 
   const eligibleKeys = $derived(
     (keys.data ?? []).filter(
@@ -120,25 +140,39 @@
       {#if fieldErrors.accountIds}
         <p class="field-error">{fieldErrors.accountIds}</p>
       {/if}
-      {#each accounts as account (account.id)}
+      {#each eligibleAccounts as account (account.id)}
         {@const status = accountStatusBadge(account)}
         <label class="check-field account-option">
-          <input type="checkbox" bind:group={accountIds} value={account.id} />
-          <span class="option-name">{account.name}</span>
+          <input type="checkbox" bind:group={selectedIds} value={account.id} />
+          <span class="option-name">
+            {account.name}
+            {#if account.runner}<small>{runnerSummary(account.runner)}</small>{/if}
+          </span>
           <span class="badge">{adapterLabel(account.adapter)}</span>
           <StatusBadge label={status.label} tone={status.tone} />
         </label>
       {/each}
       {#each selectedUnavailableAccounts as id (id)}
         <label class="check-field">
-          <input type="checkbox" bind:group={accountIds} value={id} />
+          <input type="checkbox" bind:group={selectedIds} value={id} />
           {id} · unavailable
         </label>
       {/each}
+      {#if paired}
+        <p class="section-help">
+          You can add your paired accounts to a new personal pool. For a shared pool, offer the account under Sharing.
+          It joins automatically after both approvals.
+        </p>
+        {#if owned.error && !current}<p class="field-error">Could not load your paired accounts.</p>{/if}
+      {/if}
       {#if !accounts.length}
-        <p class="section-help">No subscription accounts in this project yet. Add one under Accounts first.</p>
+        <p class="section-help">No accounts in this project yet. Add one under Accounts first.</p>
       {/if}
     </fieldset>
+
+    {#if hasRunnerAccount(accountIds, accounts)}
+      <Callout tone="warning">{pairedRunnerWarning}</Callout>
+    {/if}
 
     {#if accountIds.length > 1 || hasCustomWeights}
       <Advanced label="Traffic weights (equal by default)" open={hasCustomWeights}>

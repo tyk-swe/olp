@@ -28,6 +28,7 @@ type Runtime interface {
 }
 
 type Services struct {
+	Runner       Runner
 	Ledger       Ledger
 	Authorizer   Authorizer
 	Research     ResearchLedger
@@ -51,6 +52,7 @@ type Dependencies struct {
 }
 
 type Forwarder struct {
+	runner          Runner
 	digester        reasoning.Digester
 	business        *telemetry.BusinessMetrics
 	status          StatusReader
@@ -84,6 +86,7 @@ func resolveServices(services Services) Services {
 		researchAuth, _ = services.Authorizer.(ResearchAuthorizer)
 	}
 	return Services{
+		Runner:       services.Runner,
 		Ledger:       services.Ledger,
 		Authorizer:   services.Authorizer,
 		Research:     research,
@@ -103,6 +106,7 @@ func New(deps Dependencies) *Forwarder {
 		pool = egress.NewScopedTransportPool(*deps.Egress, defaultTransportPoolCapacity)
 	}
 	return &Forwarder{
+		runner:   services.Runner,
 		digester: deps.Digester, business: deps.Business,
 		status: services.Ledger, admitter: services.Ledger, observer: services.Ledger, paidLedger: services.Ledger,
 		authorizer: services.Authorizer,

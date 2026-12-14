@@ -1,3 +1,4 @@
+import type { components } from '#lib/management/schema.js';
 import type { CredentialSlot } from '#lib/domain/providers/api.js';
 import type {
   CodeAccount,
@@ -9,9 +10,13 @@ import type {
 } from '#lib/features/code-mode/api.js';
 import { errorMessage, fieldIssues, isEtagMismatch } from '#lib/management/http.js';
 import type { StatusTone } from '#lib/components/StatusBadge.svelte';
-import { formatDate, formatInteger } from '#lib/format.js';
+import { formatDate, formatInteger, stateTitle } from '#lib/format.js';
 
-export type PaidTargetOption = { id: string; name: string; slots: CredentialSlot[] };
+export type PaidTargetOption = {
+  id: string;
+  name: string;
+  slots: Pick<CredentialSlot, 'id' | 'name' | 'allowed_models'>[];
+};
 
 export const poolKindLabels: Record<CodePool['kind'], string> = { personal: 'Personal', shared: 'Shared' };
 
@@ -32,9 +37,36 @@ const adapterLabels: Record<string, string> = {
   qwen_token_plan: 'Qwen Token Plan'
 } satisfies Partial<Record<CodeRoute['adapters'][number], string>>;
 
-export function adapterLabel(adapter: string | null | undefined): string {
-  return adapter ? (adapterLabels[adapter] ?? adapter) : 'No adapter';
+const runnerLabels: Record<string, string> = {
+  gemini: 'Plugin runner · Google Gemini',
+  chat: 'Plugin runner · Chat Completions',
+  messages: 'Plugin runner · Messages',
+  responses: 'Plugin runner · Responses'
+} satisfies Record<components['schemas']['CodePluginProtocol'], string>;
+
+export function runnerProtocol(adapter: string | null | undefined) {
+  return /^magpie-([a-z]+)-[0-9a-f]{32}$/.exec(adapter ?? '')?.[1];
 }
+
+export function adapterLabel(adapter: string | null | undefined): string {
+  if (!adapter) return 'No adapter';
+  const protocol = runnerProtocol(adapter);
+  return protocol && Object.hasOwn(runnerLabels, protocol)
+    ? runnerLabels[protocol]
+    : (adapterLabels[adapter] ?? adapter);
+}
+
+export function runnerSummary(runner: NonNullable<CodeAccount['runner']>): string {
+  return [
+    runner.provider,
+    stateTitle(runner.placement),
+    stateTitle(runner.billing),
+    runner.online ? 'Online' : 'Offline'
+  ].join(' · ');
+}
+
+export const pairedRunnerWarning =
+  'The owner of a paired computer can see prompts, code, tool results and replies, even with protocol translation. Only use paired computers whose owners you trust.';
 
 export function extraUsageLabel(value: boolean | null | undefined): string {
   if (value == null) return 'Not recorded';
@@ -150,7 +182,9 @@ export function hasActiveUnavailability(value: string | null | undefined, now = 
 
 export function accountStatusBadge(account: CodeAccount, now = Date.now()): StatusBadgeSummary {
   if (!account.enabled) return { label: 'Disabled', tone: 'neutral' };
-  if (account.grant_state === 'lapsed') return { label: 'Grant lapsed', tone: 'danger' };
+  if (account.grant_state === 'lapsed') {
+    return { label: account.credential_id === null ? 'Runner signed out' : 'Grant lapsed', tone: 'danger' };
+  }
   if (account.draining) return { label: 'Draining', tone: 'warning' };
   if (
     hasActiveUnavailability(account.unavailable_until, now) ||

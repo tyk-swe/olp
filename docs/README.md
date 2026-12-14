@@ -18,6 +18,7 @@ The guides describe this checkout. For an existing installation, check `olp vers
 | Register MCP servers and publish toolsets, prompts, A2A agents, and workflows | [Agents and MCP servers](use/agents.md) |
 | Enforce content, tool, model, and external guardrail policies | [Guardrails](use/guardrails.md) |
 | Cache responses or coordinate provider prompt caching | [Response caching](use/caching.md) |
+| Connect a Magpie, OpenCode or pi provider | [Code Mode provider plugins](use/code-provider-plugins.md) |
 | Install, approve, and manage WebAssembly plugins | [Plugins](use/plugins.md) |
 | Inspect request traffic and gateway status, try a route, or publish a model catalog | [Console](use/console.md) |
 

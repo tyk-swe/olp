@@ -12,7 +12,8 @@ func SQLAdapter(config string) string {
 	for _, mapping := range ProfileAdapters() {
 		b.WriteString(" WHEN '" + mapping.ProfileID + "' THEN '" + string(mapping.Adapter) + "'")
 	}
-	b.WriteString(" END END")
+	b.WriteString(" END WHEN " + config + "->>'kind'='" + string(RunnerKind) + "' AND " + config + "->>'auth_mode'='" + string(RunnerAuth) + "'")
+	b.WriteString(" AND (" + config + "->>'profile_id') COLLATE \"C\" ~ '" + runnerPattern + "' THEN " + config + "->>'profile_id' END")
 	return b.String()
 }
 
@@ -26,7 +27,7 @@ func SQLAdapters(connections string) string {
 			order = append(order, "'"+adapter+"'")
 		}
 	}
-	return "(SELECT coalesce(jsonb_agg(adapter ORDER BY array_position(ARRAY[" + strings.Join(order, ",") + "],adapter)),'[]'::jsonb) FROM (SELECT DISTINCT " + SQLAdapter("c.value") +
+	return "(SELECT coalesce(jsonb_agg(adapter ORDER BY array_position(ARRAY[" + strings.Join(order, ",") + "],adapter),adapter COLLATE \"C\"),'[]'::jsonb) FROM (SELECT DISTINCT " + SQLAdapter("c.value") +
 		" adapter FROM jsonb_each(" + connections + ") c) adapters WHERE adapter IS NOT NULL)"
 }
 
@@ -51,8 +52,4 @@ func SQLAllowanceSignalReason(config string) string {
 		return "NULL::text"
 	}
 	return "CASE WHEN " + config + "->>'kind'='" + string(connectors.KindPlugin) + "' AND " + config + "->>'auth_mode'='" + string(connectors.AuthGrant) + "' THEN CASE " + config + "->>'profile_id' " + strings.Join(clauses, " ") + " END END"
-}
-
-func SQLPublishedCredentialMatch(connection string) string {
-	return "c.plugin_digest=" + connection + "->>'profile_revision' AND c.profile_id=" + connection + "->>'profile_id'"
 }

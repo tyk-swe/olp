@@ -1,7 +1,7 @@
 import type { components, paths } from '#lib/management/schema.js';
 import { apiClient } from '#lib/session/client.js';
 import { DEFAULT_PAGE_SIZE } from '#lib/management/pageSizes.js';
-import { collectAll } from '#lib/management/pagination.js';
+import { collectAll, collectCursorPages } from '#lib/management/pagination.js';
 import {
   ApiProblem,
   ensureOk,
@@ -146,6 +146,9 @@ export const listCodeAccounts = (filters: CodeQuery<'/api/v1/code/accounts'> = {
 export const listAllCodeAccounts = (projectId: string, signal?: AbortSignal): Promise<CodeAccount[]> =>
   listAllCodeResources('/api/v1/code/accounts', projectId, signal);
 
+export const listPoolAccounts = (projectId: string, poolId: string, signal?: AbortSignal): Promise<CodeAccount[]> =>
+  collectCursorPages((cursor) => listCodeAccounts({ project_id: projectId, pool_id: poolId, cursor }, signal));
+
 export const saveCodeAccount = (command: CodeSave<CodeAccountWrite>) =>
   saveCodeResource('/api/v1/code/accounts', command);
 
@@ -242,6 +245,7 @@ export const codeKeys = {
   root,
   collection: (name: string, filters: CodeFilters) => [...root, name, filters] as const,
   allAccounts: (projectId: string) => [...root, 'accounts', 'all', projectId] as const,
+  poolAccounts: (projectId: string, poolId: string) => [...root, 'pool-accounts', projectId, poolId] as const,
   allPools: (projectId: string) => [...root, 'pools', 'all', projectId] as const,
   allRoutes: (projectId: string) => [...root, 'routes', 'all', projectId] as const,
   attemptDecisions: (projectId: string, attemptIds: readonly string[]) =>

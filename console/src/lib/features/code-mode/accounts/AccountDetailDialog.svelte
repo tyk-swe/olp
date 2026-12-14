@@ -15,6 +15,7 @@
     extraUsageLabel,
     hasActiveUnavailability,
     nextMonthlyReset,
+    runnerSummary,
     servingHealthLabel,
     tokenCount
   } from '#lib/features/code-mode/presentation.js';
@@ -28,12 +29,12 @@
   const activeCooldowns = $derived(
     (account.cooldowns ?? []).filter((cooldown) => hasActiveUnavailability(cooldown.retry_at))
   );
-  const providerName = $derived(directory.providers.get(account.provider_id));
+  const runner = $derived(account.credential_id === null);
 </script>
 
 <Dialog
   title={account.name}
-  description={`${adapterLabel(account.adapter)} subscription account`}
+  description={runner ? 'Plugin runner account' : `${adapterLabel(account.adapter)} subscription account`}
   placement="side"
   {onClose}
 >
@@ -45,9 +46,19 @@
 
     <dl class="detail-list">
       <AccountStatus {account} />
-      <dt>Grant state</dt>
+      {#if account.runner}
+        <dt>Runner</dt>
+        <dd>{runnerSummary(account.runner)}</dd>
+        <dt>Build</dt>
+        <dd><code>{account.runner.build_digest}</code></dd>
+      {/if}
+      <dt>{runner ? 'Runner access' : 'Grant state'}</dt>
       <dd>
-        {account.grant_state === 'lapsed' ? 'Grant lapsed, enroll again' : stateTitle(account.grant_state)}
+        {account.grant_state === 'lapsed'
+          ? runner
+            ? 'Signed out'
+            : 'Grant lapsed, enroll again'
+          : stateTitle(account.grant_state)}
       </dd>
       <dt>Serving health</dt>
       <dd>
@@ -125,20 +136,24 @@
             'Unknown'}
         </dd>
       {/if}
-      <dt>Provider</dt>
-      <dd>{providerName ?? account.provider_id}</dd>
-      <dt>Principal</dt>
-      <dd><code>{account.principal}</code></dd>
+      {#if !runner}
+        <dt>Provider</dt>
+        <dd>{directory.providers.get(account.provider_id) ?? account.provider_id}</dd>
+        <dt>Principal</dt>
+        <dd><code>{account.principal}</code></dd>
+      {/if}
       <dt>Account ID</dt>
       <dd class="id-row">
         <code>{account.id}</code>
         <CopyButton value={account.id} ariaLabel="Copy account ID" />
       </dd>
-      <dt>Credential ID</dt>
-      <dd class="id-row">
-        <code>{account.credential_id}</code>
-        <CopyButton value={account.credential_id} ariaLabel="Copy credential ID" />
-      </dd>
+      {#if account.credential_id !== null}
+        <dt>Credential ID</dt>
+        <dd class="id-row">
+          <code>{account.credential_id}</code>
+          <CopyButton value={account.credential_id} ariaLabel="Copy credential ID" />
+        </dd>
+      {/if}
     </dl>
 
     <p class="section-help">

@@ -59,6 +59,8 @@ func ReadPoolInput(ctx context.Context, q database.Queryer, id string) (PoolInpu
 	return input, err
 }
 
+const poolRunnerModels = `coalesce((SELECT jsonb_object_agg(account_id::text,models) FROM olp.code_plugin_pool_access WHERE pool_id=x.id),'{}'::jsonb)`
+
 const poolAccountWeights = `coalesce((SELECT jsonb_object_agg(account_id::text,weight) FROM olp.code_pool_accounts WHERE pool_id=x.id),'{}'::jsonb)`
 
 const poolAccountIDs = `ARRAY(SELECT account_id FROM olp.code_pool_accounts WHERE pool_id=x.id ORDER BY account_id)`
@@ -66,6 +68,7 @@ const poolAccountIDs = `ARRAY(SELECT account_id FROM olp.code_pool_accounts WHER
 const poolKeyIDs = `ARRAY(SELECT api_key_id FROM olp.code_pool_keys WHERE pool_id=x.id ORDER BY api_key_id)`
 
 const poolJSON = `SELECT jsonb_build_object('id',x.id,'project_id',x.project_id,'name',x.name,'kind',x.kind,'owner_user_id',x.owner_user_id,'etag',x.etag,
+	'runner_models',CASE WHEN x.kind='personal' AND x.owner_user_id::text<>$2 THEN '{}'::jsonb ELSE ` + poolRunnerModels + ` END,
 	'account_weights',` + poolAccountWeights + `,
 	'account_ids',ARRAY(SELECT account_id FROM olp.code_pool_accounts WHERE pool_id=x.id ORDER BY account_id),
 	'api_key_ids',ARRAY(SELECT api_key_id FROM olp.code_pool_keys WHERE pool_id=x.id ORDER BY api_key_id)) FROM olp.code_pools x`
@@ -131,7 +134,9 @@ func SavePool(ctx context.Context, tx pgx.Tx, p authz.Principal, id, etag string
 	if err != nil {
 		return nil, err
 	}
-	if _, err = tx.Exec(ctx, `DELETE FROM olp.code_pool_accounts WHERE pool_id=$1`, id); err != nil {
+	var previous []string
+	if err := tx.QueryRow(ctx, `WITH removed AS (DELETE FROM olp.code_pool_accounts WHERE pool_id=$1 RETURNING account_id)
+		SELECT ARRAY(SELECT account_id::text FROM removed)`, id).Scan(&previous); err != nil {
 		return nil, err
 	}
 	if _, err = tx.Exec(ctx, `DELETE FROM olp.code_pool_keys WHERE pool_id=$1`, id); err != nil {
@@ -142,14 +147,35 @@ func SavePool(ctx context.Context, tx pgx.Tx, p authz.Principal, id, etag string
 			return nil, err
 		}
 	}
+	if err := validateRunnerAssignments(ctx, tx, id, previous, viewer(p)); err != nil {
+		return nil, err
+	}
 	for _, key := range in.APIKeyIDs {
 		if _, err = tx.Exec(ctx, `INSERT INTO olp.code_pool_keys(pool_id,api_key_id) VALUES($1,$2) ON CONFLICT DO NOTHING`, id, key); err != nil {
 			return nil, err
 		}
 	}
 	var result json.RawMessage
-	queryErr := tx.QueryRow(ctx, poolJSON+` WHERE x.id=$1`, id).Scan(&result)
+	queryErr := tx.QueryRow(ctx, poolJSON+` WHERE x.id=$1`, id, viewer(p)).Scan(&result)
 	return result, queryErr
+}
+
+func validateRunnerAssignments(ctx context.Context, tx pgx.Tx, poolID string, previous []string, owner string) error {
+	var denied bool
+	err := tx.QueryRow(ctx, `SELECT EXISTS(
+		SELECT 1 FROM olp.code_pool_accounts pa
+		JOIN olp.code_accounts a ON a.id=pa.account_id
+		JOIN olp.code_plugin_runners r ON r.id=a.runner_id
+		WHERE pa.pool_id=$1 AND a.id<>ALL($2::uuid[])
+		AND (r.project_id<>a.project_id OR (r.placement='paired' AND (r.owner_id::text<>$3 OR NOT EXISTS(
+			SELECT 1 FROM olp.code_plugin_pool_access x WHERE x.pool_id=pa.pool_id AND x.account_id=a.id)))))`, poolID, previous, owner).Scan(&denied)
+	if err != nil {
+		return err
+	}
+	if denied {
+		return problem.Invalid("account_ids", "The runner does not have access to this pool.")
+	}
+	return nil
 }
 
 func (in PoolInput) validate() error {

@@ -2,6 +2,7 @@ import { required, validated, wholeNumber, type FieldErrors, type Validation } f
 import { validRouteSlug } from '#lib/routeIdentity.js';
 import type { CodeAccount, CodeResearchService, CodeRouteWrite } from '#lib/features/code-mode/api.js';
 
+import { runnerProtocol, type PaidTargetOption } from '../presentation.js';
 import { MODEL_PATTERN, nativeModels } from '#lib/features/code-mode/drafts.js';
 
 export type RouteField =
@@ -87,24 +88,54 @@ function resolveModelPools(
   return { value: Object.fromEntries(entries) };
 }
 
-type PaidTargets = NonNullable<CodeRouteWrite['paid_targets']>;
+export type PaidTargets = NonNullable<CodeRouteWrite['paid_targets']>;
+
+export function needsGeminiTranslation(
+  accounts: readonly CodeAccount[],
+  models: readonly string[],
+  paid: PaidTargets = {}
+) {
+  const included = accounts.filter((account) => account.enabled && account.runner?.billing !== 'metered');
+  const native = new Set(
+    included.filter((account) => runnerProtocol(account.adapter) !== 'gemini').flatMap((account) => account.models)
+  );
+  return included.some(
+    (account) =>
+      runnerProtocol(account.adapter) === 'gemini' &&
+      account.models.some((model) => models.includes(model) && !paid[model]?.provider_id && !native.has(model))
+  );
+}
+
+export function paidProvidersForModel(providers: readonly PaidTargetOption[], model: string) {
+  return providers.flatMap((provider) => {
+    const slots = provider.slots.filter((slot) => !slot.allowed_models.length || slot.allowed_models.includes(model));
+    return slots.length ? [{ ...provider, slots }] : [];
+  });
+}
+
+type PaidRouting = {
+  paidParticipation: boolean;
+  paidTargets: PaidTargets;
+  paidFallbackTargets: PaidTargets;
+  recoveryAttempts: number;
+  runners?: readonly CodeAccount[];
+  providers?: readonly PaidTargetOption[];
+};
 
 function resolvePaidTargets(
-  paidParticipation: boolean,
-  routeModels: readonly string[],
-  paidTargets: PaidTargets,
-  paidFallbackTargets: PaidTargets,
-  recoveryAttempts: number
+  { paidParticipation, paidTargets, paidFallbackTargets, recoveryAttempts, runners = [], providers = [] }: PaidRouting,
+  routeModels: readonly string[]
 ): { targets: PaidTargets; fallbackTargets: PaidTargets; error?: string } {
   const pick = (values: PaidTargets): PaidTargets =>
     paidParticipation
-      ? Object.fromEntries(routeModels.flatMap((model) => (values[model]?.provider_id ? [[model, values[model]]] : [])))
+      ? Object.fromEntries(
+          routeModels.flatMap((model) =>
+            values[model]?.provider_id || values[model]?.runner_id ? [[model, values[model]]] : []
+          )
+        )
       : {};
   const targets = pick(paidTargets);
   const fallbackTargets = pick(paidFallbackTargets);
-  if (Object.values({ ...targets, ...fallbackTargets }).some((target) => !target.slot_id)) {
-    return { targets, fallbackTargets, error: 'Choose a credential slot for every paid API target.' };
-  }
   if (Object.keys(fallbackTargets).length && !recoveryAttempts) {
     return {
       targets,
@@ -119,41 +150,49 @@ function resolvePaidTargets(
       error: 'Choose either direct paid selection or subscription-first fallback for each native model.'
     };
   }
+  for (const [model, target] of [...Object.entries(targets), ...Object.entries(fallbackTargets)]) {
+    const provider = paidProvidersForModel(providers, model).find((item) => item.id === target.provider_id);
+    if (!provider?.slots.some((slot) => slot.id === target.slot_id)) {
+      return { targets, fallbackTargets, error: `Choose an active provider and enabled credential slot for ${model}.` };
+    }
+    if (
+      target.runner_id !== undefined &&
+      !runners.some((runner) => runner.id === target.runner_id && runner.models.includes(model))
+    ) {
+      return {
+        targets,
+        fallbackTargets,
+        error: `Choose an available metered runner for ${model} or explicitly use the provider directly.`
+      };
+    }
+  }
   return { targets, fallbackTargets };
 }
 
-export function validateRoute(draft: {
-  projectId: string;
-  slug: string;
-  poolId: string;
-  maxBodyBytes: string;
-  models: readonly string[];
-  paidParticipation: boolean;
-  paidTargets: PaidTargets;
-  paidFallbackTargets: PaidTargets;
-  enabled: boolean;
-  modelRewriting: boolean;
-  aliases: readonly AliasRow[];
-  modelPools: readonly ModelPoolRow[];
-  recoveryAttempts: number;
-  codexCLIIdentity: boolean;
-  translation: boolean;
-  research: boolean;
-  researchAccount: string;
-  researchAccounts: readonly CodeAccount[];
-  researchServices: readonly CodeResearchService[];
-}): Validation<CodeRouteWrite, RouteField> {
+export function validateRoute(
+  draft: PaidRouting & {
+    projectId: string;
+    slug: string;
+    poolId: string;
+    maxBodyBytes: string;
+    models: readonly string[];
+    enabled: boolean;
+    modelRewriting: boolean;
+    aliases: readonly AliasRow[];
+    modelPools: readonly ModelPoolRow[];
+    codexCLIIdentity: boolean;
+    translation: boolean;
+    research: boolean;
+    researchAccount: string;
+    researchAccounts: readonly CodeAccount[];
+    researchServices: readonly CodeResearchService[];
+  }
+): Validation<CodeRouteWrite, RouteField> {
   const checkedModels = nativeModels(draft.models.join('\n'));
   const modelList = checkedModels.ok ? checkedModels.value : [];
   const checkedAliases = resolveAliases(draft.aliases, modelList, draft.modelRewriting);
   const checkedPools = resolveModelPools(draft.modelPools, modelList, checkedAliases.value, draft.modelRewriting);
-  const checkedPaid = resolvePaidTargets(
-    draft.paidParticipation,
-    modelList,
-    draft.paidTargets,
-    draft.paidFallbackTargets,
-    draft.recoveryAttempts
-  );
+  const checkedPaid = resolvePaidTargets(draft, modelList);
   const researchInvalid =
     draft.research &&
     (!draft.researchAccounts.some((account) => account.id === draft.researchAccount) || !draft.researchServices.length);

@@ -6,8 +6,15 @@
   import type { CursorPage } from '#lib/management/http.js';
   import type { CursorHistory } from '#lib/listing/pagination.js';
   import type { CodeRoute } from '#lib/features/code-mode/api.js';
-  import { shortId, type CodeDirectory } from '#lib/features/code-mode/inventory.js';
-  import { adapterLabel, poolKindLabels, routeStatusBadge } from '#lib/features/code-mode/presentation.js';
+  import { needsGeminiTranslation } from './routeDraft.js';
+  import { poolAccounts, shortId, type CodeDirectory } from '#lib/features/code-mode/inventory.js';
+  import {
+    accountStatusBadge,
+    adapterLabel,
+    poolKindLabels,
+    routeStatusBadge,
+    runnerSummary
+  } from '#lib/features/code-mode/presentation.js';
 
   type RouteQuery = {
     data?: CursorPage<CodeRoute>;
@@ -61,7 +68,7 @@
   key={(route) => route.id}
   label="Code routes table"
   loading="Loading routes…"
-  columns={['Route', 'Status', 'Subscriptions', 'Pool', 'Models', { label: 'Actions', hidden: true }]}
+  columns={['Route', 'Status', 'Targets', 'Pool', 'Models', { label: 'Actions', hidden: true }]}
   emptyTitle="No code routes yet"
   emptyText="Connect a subscription account, assign an API key, and generate setup for Codex CLI, Claude Code, or OpenCode in one guided flow."
   {emptyAction}
@@ -72,7 +79,16 @@
   {#snippet row(route)}
     {@const status = routeStatusBadge(route)}
     {@const pool = directory.pools.get(route.pool_id)}
+    {@const requiresTranslation =
+      route.enabled &&
+      !route.translation &&
+      needsGeminiTranslation(
+        poolAccounts(pool, [...directory.accounts.values()]),
+        route.models,
+        route.paid_participation ? route.paid_targets : {}
+      )}
     {@const paidCount = Object.keys(route.paid_targets ?? {}).length}
+    {@const fallbackCount = Object.keys(route.paid_fallback_targets ?? {}).length}
     {@const needsPublish = !route.published_at || route.has_unpublished_changes}
     <td>
       <div class="route-name">
@@ -90,10 +106,26 @@
         {#each route.adapters as adapter (adapter)}
           <span class="badge">{adapterLabel(adapter)}</span>
         {:else}
-          {#if !paidCount}<span class="muted">{route.published_at ? 'None' : 'Set on publish'}</span>{/if}
+          {#if !paidCount && !fallbackCount}<span class="muted">
+              {route.published_at ? 'None' : 'Set on publish'}
+            </span>{/if}
         {/each}
         {#if paidCount > 0}<span class="badge">Paid API ({paidCount})</span>{/if}
+        {#if fallbackCount > 0}<span class="badge">Paid fallback ({fallbackCount})</span>{/if}
       </div>
+      {#each route.models as model (model)}
+        {@const id = route.paid_targets?.[model]?.runner_id ?? route.paid_fallback_targets?.[model]?.runner_id}
+        {#if id}
+          {@const account = directory.accounts.get(id)}
+          <div>
+            <small>
+              {model} · {route.paid_targets?.[model] ? 'Direct' : 'Fallback'} · {account?.name ?? shortId(id)}
+              {#if account?.runner}
+                · {runnerSummary(account.runner)} · {accountStatusBadge(account).label}{/if}
+            </small>
+          </div>
+        {/if}
+      {/each}
     </td>
     <td>
       {#if pool}
@@ -119,13 +151,15 @@
             Connect client
           </Button>
         {/if}
-        {#if allowed && needsPublish}
+        {#if allowed && requiresTranslation}
+          <small>Edit this route to enable Google Gemini translation before publishing.</small>
+        {:else if allowed && needsPublish}
           <Button variant="primary" small disabled={busy} onclick={() => onPublish(route)}>
             {route.published_at ? 'Publish changes' : 'Publish'}
           </Button>
         {/if}
         {#if allowed}<Button small disabled={busy} onclick={() => onEdit(route)}>Edit</Button>{/if}
-        {#if allowed && !needsPublish && route.published_at}
+        {#if allowed && !requiresTranslation && !needsPublish && route.published_at}
           <Button variant="quiet" small disabled={busy} onclick={() => onPublish(route)}>Republish</Button>
         {/if}
         {#if route.published_at}

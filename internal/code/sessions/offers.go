@@ -11,7 +11,6 @@ import (
 	"github.com/tyk-swe/olp/internal/code/client"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/platform/database"
-	"github.com/tyk-swe/olp/internal/providers/grants"
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
@@ -32,13 +31,9 @@ func Offers(ctx context.Context, db database.Queryer, revision string, keys ...s
 	rows, err := db.Query(ctx, `SELECT DISTINCT (SELECT coalesce(jsonb_agg(m.model ORDER BY m.ordinal),'[]'::jsonb) FROM jsonb_array_elements_text(a.models) WITH ORDINALITY AS m(model,ordinal)
  WHERE NOT EXISTS(SELECT 1 FROM olp.code_account_cooldowns cd WHERE cd.account_id=a.id AND cd.retry_at>now() AND (cd.model IS NULL OR cd.model=m.model))),`+adapter.SQLAdapter("(v.connections->(a.provider_id::text))")+`,CASE WHEN v.document->>'paid_participation'='true' THEN jsonb_build_object('route',v.document,'connections',v.paid_connections) ELSE NULL END
  FROM olp.code_route_revisions v LEFT JOIN LATERAL(
- SELECT a.* FROM olp.code_pool_accounts pa JOIN olp.code_accounts a ON a.id=pa.account_id
- JOIN olp.provider_credentials c ON c.id=a.credential_id JOIN olp.provider_grants g ON g.credential_id=c.id JOIN olp.providers p ON p.id=a.provider_id
- WHERE pa.pool_id=(v.document->>'pool_id')::uuid AND v.connections ? a.provider_id::text
- AND a.project_id=(v.document->>'project_id')::uuid AND a.enabled AND olp.code_account_available(a)
- AND p.state<>'disabled' AND p.project_id=a.project_id
- AND `+adapter.SQLPublishedCredentialMatch("v.connections->(a.provider_id::text)")+`
- AND c.provider_id=a.provider_id AND c.principal=a.principal AND c.revoked_at IS NULL AND `+grants.LiveCondition+`
+ SELECT live.models,live.provider_id,a.id FROM olp.code_plan_accounts live
+ JOIN olp.code_accounts a ON a.id=live.account_id
+ WHERE live.revision_id=v.id AND olp.code_account_available(a) AND NOT a.draining
  )a ON true WHERE v.id=$1`, revision)
 	if err != nil {
 		return nil, err
@@ -85,7 +80,12 @@ func Offers(ctx context.Context, db database.Queryer, revision string, keys ...s
 		if key != "" && !selected.Allows(model, route.Slug, key) {
 			continue
 		}
-		if err := paidCodeTarget(ctx, db, PaidAdmission{Admission: Admission{Route: route, APIKeyID: key, Operation: code.Operation{Model: model}}, Provider: provider, Slot: selected}, false); err != nil {
+		_, fallback := route.PaidFallbackTargets[model]
+		err := paidCodeTarget(ctx, db, PaidAdmission{
+			Admission: Admission{Route: route, APIKeyID: key, Operation: code.Operation{Model: model}},
+			Provider:  provider, Slot: selected, Fallback: fallback,
+		}, false)
+		if err != nil {
 			continue
 		}
 		protocol, ok := routing.CodePaidProtocol(provider, model)

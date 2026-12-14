@@ -1,9 +1,8 @@
 <script lang="ts">
   import SelectField from '#lib/components/SelectField.svelte';
-  import type { CodeRouteWrite } from '#lib/features/code-mode/api.js';
-  import type { PaidTargetOption } from '#lib/features/code-mode/presentation.js';
-
-  type PaidTargets = NonNullable<CodeRouteWrite['paid_targets']>;
+  import type { CodeAccount } from '../api.js';
+  import { accountStatusBadge, runnerSummary, type PaidTargetOption } from '../presentation.js';
+  import { paidProvidersForModel, type PaidTargets } from './routeDraft.js';
 
   let {
     targets,
@@ -11,7 +10,8 @@
     emptyLabel,
     onchange,
     models,
-    providers
+    providers,
+    runners
   }: {
     targets: PaidTargets;
     label: string;
@@ -19,34 +19,65 @@
     onchange: (targets: PaidTargets) => void;
     models: string[];
     providers: PaidTargetOption[];
+    runners: CodeAccount[];
   } = $props();
 </script>
 
 {#each models as model (model)}
   {@const target = targets[model]}
+  {@const available = paidProvidersForModel(providers, model)}
+  {@const provider = available.find((item) => item.id === target?.provider_id)}
   <SelectField
     label={`${label} provider for ${model}`}
     value={target?.provider_id ?? ''}
-    onchange={(event) => onchange({ ...targets, [model]: { provider_id: event.currentTarget.value, slot_id: '' } })}
+    onchange={(event) => {
+      const provider_id = event.currentTarget.value;
+      onchange({ ...targets, [model]: { ...(provider_id ? target : {}), provider_id, slot_id: '' } });
+    }}
     placeholder={emptyLabel}
-    options={providers.map((provider) => ({ value: provider.id, label: provider.name }))}
+    options={available.map((item) => ({ value: item.id, label: item.name }))}
   >
-    {#if target?.provider_id && !providers.some((provider) => provider.id === target.provider_id)}
-      <option value={target.provider_id}>{target.provider_id} · current selection</option>
+    {#if target?.provider_id && !provider}
+      <option value={target.provider_id}>{target.provider_id} · unavailable</option>
     {/if}
   </SelectField>
   {#if target?.provider_id}
+    {@const choices = runners.flatMap((account) =>
+      account.runner && account.models.includes(model)
+        ? [
+            {
+              value: account.id,
+              label: `${account.name} · ${runnerSummary(account.runner)} · ${accountStatusBadge(account).label}`
+            }
+          ]
+        : []
+    )}
     <SelectField
       label={`${label} credential slot for ${model}`}
-      value={target.slot_id ?? ''}
-      onchange={(event) =>
-        onchange({ ...targets, [model]: { provider_id: target.provider_id, slot_id: event.currentTarget.value } })}
+      value={target.slot_id}
+      onchange={(event) => onchange({ ...targets, [model]: { ...target, slot_id: event.currentTarget.value } })}
       required
       placeholder="Choose a credential slot"
-      options={(providers.find((provider) => provider.id === target.provider_id)?.slots ?? []).map((slot) => ({
-        value: slot.id,
-        label: slot.name || slot.id
-      }))}
-    />
+      options={(provider?.slots ?? []).map((slot) => ({ value: slot.id, label: slot.name || slot.id }))}
+    >
+      {#if target.slot_id && !provider?.slots.some((slot) => slot.id === target.slot_id)}
+        <option value={target.slot_id}>{target.slot_id} · unavailable</option>
+      {/if}
+    </SelectField>
+    {#if choices.length || target.runner_id}
+      <SelectField
+        label={`${label} runner for ${model}`}
+        value={target.runner_id ?? ''}
+        placeholder="Use provider directly"
+        options={target.runner_id && !choices.some((choice) => choice.value === target.runner_id)
+          ? [...choices, { value: target.runner_id, label: `${target.runner_id} · unavailable` }]
+          : choices}
+        onchange={(event) => {
+          const runner_id = event.currentTarget.value;
+          const { provider_id, slot_id } = target;
+          onchange({ ...targets, [model]: runner_id ? { provider_id, slot_id, runner_id } : { provider_id, slot_id } });
+        }}
+      />
+    {/if}
   {/if}
 {/each}

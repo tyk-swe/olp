@@ -301,6 +301,11 @@ jobs:
       # index lists, so the modules published here are the reviewed ones.
       - name: Build the indexed plugins
         run: go run ./cmd/pluginindex check /tmp/catalog
+      - name: Build the optional Linux provider runner
+        run: |
+          for arch in amd64 arm64; do
+            GOOS=linux GOARCH="$arch" CGO_ENABLED=0 go build -mod=readonly -trimpath -ldflags="-s -w" -o "/tmp/catalog/olp-runner-linux-$arch" ./cmd/olp-runner
+          done
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: /tmp/catalog/*

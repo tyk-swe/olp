@@ -15,6 +15,7 @@ import (
 )
 
 type codeAccountListItem struct {
+	Runner                   json.RawMessage `json:"runner,omitempty"`
 	Adapter                  *string         `json:"adapter"`
 	Allowance                json.RawMessage `json:"allowance"`
 	AllowanceReadAt          *string         `json:"allowance_read_at"`
@@ -22,7 +23,7 @@ type codeAccountListItem struct {
 	AllowanceSignal          string          `json:"allowance_signal"`
 	AllowanceSignalReason    *string         `json:"allowance_signal_reason"`
 	Cooldowns                json.RawMessage `json:"cooldowns"`
-	CredentialID             string          `json:"credential_id"`
+	CredentialID             *string         `json:"credential_id"`
 	CycleAnchor              *string         `json:"cycle_anchor"`
 	Draining                 bool            `json:"draining"`
 	Eligible                 bool            `json:"eligible"`
@@ -46,8 +47,25 @@ type codeAccountListItem struct {
 	UnavailableUntil         *string         `json:"unavailable_until"`
 }
 
+func viewer(p authz.Principal) string {
+	if p.Kind != "user" {
+		return ""
+	}
+	return p.UserID()
+}
+
 func (a *API) listAccounts(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
-	return List(a.server, r, p, func(item codeAccountListItem) string { return item.ID }, accounts.AccountListQuery)
+	pool := r.URL.Query().Get("pool_id")
+	if pool != "" {
+		project := r.URL.Query().Get("project_id")
+		if !ids.Valid(pool) || !ids.Valid(project) {
+			return httpkit.Reply{}, problem.Invalid("pool_id", "Choose a pool and its project.")
+		}
+		if viewer(p) == "" || p.Authorize(authz.Configure) != nil || p.Project(&project, authz.Change) != nil {
+			return httpkit.Reply{}, problem.NotFound
+		}
+	}
+	return list(a.server, r, p, func(item codeAccountListItem) string { return item.ID }, accounts.AccountListQuery, false, nil, viewer(p), pool)
 }
 
 func (a *API) writeAccount(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
@@ -80,7 +98,7 @@ func (a *API) setDrain(r *http.Request, _ authz.Principal) (httpkit.Reply, error
 	}
 	ctx := r.Context()
 	return access.Transact(a.server, r, access.ProjectRow("code_accounts", id), func(tx pgx.Tx, p authz.Principal) (string, error) {
-		project, oldETag, err := accounts.ReadProjectETag(ctx, tx, id)
+		project, oldETag, err := accounts.ReadProjectETag(ctx, tx, id, viewer(p))
 		if err != nil {
 			return "", err
 		}

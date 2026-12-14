@@ -40,6 +40,7 @@ const (
 	ProtocolResponses Protocol = "responses"
 	ProtocolMessages  Protocol = "messages"
 	ProtocolChat      Protocol = "chat"
+	ProtocolGemini    Protocol = "gemini"
 )
 
 // Dispatch is what an authorizer needs to know about the request it signs.
@@ -168,6 +169,7 @@ type ModelCapability struct {
 }
 
 type PaidTarget struct {
+	RunnerID   string `json:"runner_id,omitempty"`
 	ProviderID string `json:"provider_id"`
 	SlotID     string `json:"slot_id"`
 }
@@ -187,6 +189,9 @@ func (r Route) ValidatePaidTargets() error {
 	for model, target := range r.AllPaidTargets() {
 		if !slices.Contains(r.Models, model) {
 			return Refuse(400, "code_paid_model_invalid")
+		}
+		if target.RunnerID != "" && !ids.Valid(target.RunnerID) {
+			return Refuse(400, "code_paid_target_invalid")
 		}
 		for _, id := range []string{target.ProviderID, target.SlotID} {
 			if !ids.Valid(id) {

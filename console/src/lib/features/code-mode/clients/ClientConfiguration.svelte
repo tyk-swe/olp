@@ -166,6 +166,10 @@
       <code class="base-url">{config.base_url}</code>
     </div>
 
+    {#if config.instructions}
+      <Callout><div class="instructions">{config.instructions}</div></Callout>
+    {/if}
+
     <div class="key-note">
       <span>
         Set <code>OLP_API_KEY</code> in your shell to an authorized project key (<a href={resolve('keys')}>
@@ -212,18 +216,13 @@
         : 'Source these variables in your shell before starting the client.'}
     </p>
 
-    {#if config.instructions || config.qualification_gaps.length}
+    {#if config.qualification_gaps.length}
       <Advanced label="Compatibility & qualification notes">
-        {#if config.instructions}
-          <p class="section-help">{config.instructions}</p>
-        {/if}
-        {#if config.qualification_gaps.length}
-          <ul class="notes-list">
-            {#each config.qualification_gaps as gap (gap)}
-              <li>{gap}</li>
-            {/each}
-          </ul>
-        {/if}
+        <ul class="notes-list">
+          {#each config.qualification_gaps as gap (gap)}
+            <li>{gap}</li>
+          {/each}
+        </ul>
       </Advanced>
     {/if}
   {/if}
@@ -289,6 +288,10 @@
     font-size: var(--text-caption);
     color: var(--foreground-muted);
     overflow-wrap: anywhere;
+  }
+
+  .instructions {
+    white-space: pre-line;
   }
 
   .key-note {

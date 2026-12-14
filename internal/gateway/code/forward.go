@@ -162,6 +162,12 @@ func (f *Forwarder) forwardCode(w http.ResponseWriter, req codeRequest, recovery
 		refuse(err)
 		return
 	}
+	if codeadapter.IsRunner(attempt.adapter) {
+		if err := attempt.forwardRunner(w, req, payload); err != nil {
+			refuse(err)
+		}
+		return
+	}
 	compressZstd := attempt.cloakProfile == cloak.ProfileCodexCLI && attempt.endpoint.Protocol == code.ProtocolResponses
 	cloaked, err := attempt.cloakRequest(req.r, payload, false, compressZstd)
 	if err != nil {
@@ -305,7 +311,7 @@ func buildCodePayload(attempt *codeAttempt, r *http.Request, inbound codeIngress
 		if changed {
 			return codePayload{body: stripped, query: r.URL.RawQuery, stripped: true}, nil
 		}
-		if attempt.model != attempt.publicModel || (attempt.cloakProfile != "" && attempt.cloakProfile != cloak.ProfileNone) {
+		if codeadapter.IsRunner(attempt.adapter) || attempt.model != attempt.publicModel || (attempt.cloakProfile != "" && attempt.cloakProfile != cloak.ProfileNone) {
 			return codePayload{body: requestBody, query: r.URL.RawQuery}, nil
 		}
 		return codePayload{body: raw, query: r.URL.RawQuery}, nil

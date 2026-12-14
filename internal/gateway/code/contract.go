@@ -3,6 +3,7 @@ package code
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"time"
 
 	"github.com/tyk-swe/olp/internal/code"
@@ -50,6 +51,11 @@ type Ledger interface {
 	Admitter
 	Observer
 	PaidLedger
+}
+
+type Runner interface {
+	AuthorizeRunner(context.Context, code.Account, code.Dispatch, string) error
+	FetchRunner(context.Context, code.Attempt, code.Protocol, string, http.Header, []byte) (*http.Response, error)
 }
 
 type Authorizer interface {

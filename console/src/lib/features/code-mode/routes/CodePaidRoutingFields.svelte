@@ -2,10 +2,10 @@
   import Callout from '#lib/components/Callout.svelte';
   import CheckField from '#lib/components/CheckField.svelte';
   import PaidTargetSelectors from './PaidTargetSelectors.svelte';
-  import type { CodeRouteWrite } from '#lib/features/code-mode/api.js';
+  import type { CodeAccount } from '#lib/features/code-mode/api.js';
   import type { PaidTargetOption } from '#lib/features/code-mode/presentation.js';
 
-  type PaidTargets = NonNullable<CodeRouteWrite['paid_targets']>;
+  import type { PaidTargets } from './routeDraft.js';
 
   let {
     paidParticipation = $bindable(),
@@ -13,6 +13,7 @@
     paidFallbackTargets = $bindable(),
     models,
     providers,
+    runners,
     recoveryAttempts = 0,
     error
   }: {
@@ -21,6 +22,7 @@
     paidFallbackTargets: PaidTargets;
     models: string[];
     providers: PaidTargetOption[];
+    runners: CodeAccount[];
     recoveryAttempts?: number;
     error?: string;
   } = $props();
@@ -37,11 +39,21 @@
 </div>
 {#if error}<p class="field-error">{error}</p>{/if}
 {#if paidParticipation}
+  {#if runners.length}
+    <p class="section-help">
+      A metered runner uses its own sign-in. Choose a matching published provider and credential slot to set the price
+      and limits. Add the model ID above, then select the runner for direct use or fallback.
+    </p>
+    {#each runners as runner (runner.id)}
+      <small>{runner.name} · {runner.models.join(', ')}</small>
+    {/each}
+  {/if}
   {#if !models.length}
     <p class="section-help">Add at least one model above before assigning paid API targets.</p>
-  {:else if !providers.length}
-    <p class="section-help">No active metered API providers with enabled credentials exist in this project yet.</p>
   {:else}
+    {#if !providers.some((provider) => provider.slots.length)}
+      <p class="section-help">No active metered API providers with enabled credentials exist in this project yet.</p>
+    {/if}
     <PaidTargetSelectors
       targets={paidTargets}
       label="Direct paid API"
@@ -49,6 +61,7 @@
       onchange={(targets) => (paidTargets = targets)}
       {models}
       {providers}
+      {runners}
     />
     <PaidTargetSelectors
       targets={paidFallbackTargets}
@@ -57,6 +70,7 @@
       onchange={(targets) => (paidFallbackTargets = targets)}
       {models}
       {providers}
+      {runners}
     />
     {#if hasFallbackSelected && recoveryAttempts < 1}
       <Callout tone="warning">

@@ -62,7 +62,7 @@
         disabled={enrolling || providerLocked}
         onclick={() => {
           accountMode = 'existing';
-          if (!selectedAccountId && eligibleAccounts[0]) selectedAccountId = eligibleAccounts[0].id;
+          if (!selectedAccountId && eligibleAccounts.length === 1) selectedAccountId = eligibleAccounts[0].id;
         }}
       >
         Use existing account ({eligibleAccounts.length})
@@ -73,6 +73,7 @@
   {#if accountMode === 'existing'}
     <SelectField
       label="Subscription account"
+      placeholder="Choose an account"
       full
       bind:value={selectedAccountId}
       options={eligibleAccounts.map((account) => ({

@@ -1,0 +1,194 @@
+package bundle
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+type reason string
+
+func (r reason) Error() string { return string(r) }
+
+func StageReason(err error) string {
+	var r reason
+	if errors.As(err, &r) {
+		return string(r)
+	}
+	return "check package source and destination"
+}
+
+type Build struct {
+	Name    string `json:"name"`
+	Version string `json:"version"`
+	Source  string `json:"source"`
+	Digest  string `json:"digest"`
+	Pi      bool   `json:"pi"`
+}
+
+func Stage(ctx context.Context, dir string, source string, pi bool) (Build, error) {
+	if err := ctx.Err(); err != nil {
+		return Build{}, err
+	}
+	dest, err := filepath.Abs(dir)
+	if err != nil {
+		return Build{}, err
+	}
+	if err := os.Mkdir(dest, 0700); err != nil {
+		return Build{}, err
+	}
+	build, err := stage(ctx, dest, source, pi)
+	if err != nil {
+		return Build{}, errors.Join(err, os.RemoveAll(dest))
+	}
+	return build, nil
+}
+
+func stage(ctx context.Context, dir, source string, pi bool) (Build, error) {
+	plugin := filepath.Join(dir, "plugin")
+	if err := os.Mkdir(plugin, 0700); err != nil {
+		return Build{}, err
+	}
+	work := filepath.Join(dir, "prepare")
+	if err := os.Mkdir(work, 0700); err != nil {
+		return Build{}, err
+	}
+	origin, err := populate(ctx, work, plugin, source)
+	if err != nil {
+		return Build{}, err
+	}
+	data, err := os.ReadFile(filepath.Join(plugin, "package.json"))
+	if err != nil {
+		return Build{}, err
+	}
+	var pkg manifest
+	if err := json.Unmarshal(data, &pkg); err != nil {
+		return Build{}, reason("invalid package.json")
+	}
+	if name, ok := strings.CutPrefix(source, "community:"); ok && pkg.Name != name {
+		return Build{}, reason("package name differs from community registry")
+	}
+	if pkg.Name == "" || !safeEntry(pkg.Main) || !safeEntry(pkg.Module) {
+		return Build{}, reason("invalid package name or entry point")
+	}
+	if err := install(ctx, work, plugin, pkg, pi); err != nil {
+		return Build{}, errors.Join(err, reason("check dependency requirements and npm installation"))
+	}
+	if err := os.RemoveAll(work); err != nil {
+		return Build{}, err
+	}
+	build, err := snapshot(ctx, plugin, Build{Name: pkg.Name, Version: pkg.Version, Source: origin, Pi: pi})
+	if err != nil {
+		return Build{}, err
+	}
+	return build, writeJSON(filepath.Join(dir, "build.json"), build)
+}
+
+func safeEntry(entry string) bool {
+	return entry == "" || (filepath.IsLocal(entry) && !strings.ContainsAny(entry, "\\:\x00"))
+}
+
+func writeJSON[T manifest | Build](name string, value T) error {
+	data, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(name, data, 0600)
+}
+
+func Verify(dir string) (Build, error) {
+	for _, name := range []string{dir, filepath.Join(dir, "plugin"), filepath.Join(dir, "build.json")} {
+		info, err := os.Lstat(name)
+		if err != nil {
+			return Build{}, err
+		}
+		if !info.IsDir() && !info.Mode().IsRegular() {
+			return Build{}, fmt.Errorf("unsafe snapshot path %q", name)
+		}
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "build.json"))
+	if err != nil {
+		return Build{}, err
+	}
+	var build Build
+	if err := json.Unmarshal(data, &build); err != nil {
+		return Build{}, err
+	}
+	actual, err := snapshot(context.Background(), filepath.Join(dir, "plugin"), build)
+	if err != nil {
+		return Build{}, err
+	}
+	canonical, err := json.Marshal(actual)
+	if err != nil || !bytes.Equal(canonical, data) {
+		return Build{}, errors.New("bundle digest or metadata mismatch")
+	}
+	return actual, nil
+}
+
+func snapshot(ctx context.Context, plugin string, b Build) (build Build, retErr error) {
+	root, err := os.OpenRoot(plugin)
+	if err != nil {
+		return Build{}, err
+	}
+	defer func() { retErr = errors.Join(retErr, root.Close()) }()
+	sum := sha256.New()
+	meta := Build{Name: b.Name, Version: b.Version, Source: b.Source, Pi: b.Pi}
+	if err := json.NewEncoder(sum).Encode(meta); err != nil {
+		return Build{}, err
+	}
+	err = fs.WalkDir(root.FS(), ".", func(name string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		if _, err := fmt.Fprintf(sum, "%d:%s:%d:", len(name), name, info.Mode()&(fs.ModeType|0111)); err != nil {
+			return err
+		}
+		switch {
+		case d.IsDir():
+			return nil
+		case info.Mode().IsRegular():
+			if _, err := fmt.Fprintf(sum, "%d:", info.Size()); err != nil {
+				return err
+			}
+			file, err := root.Open(filepath.FromSlash(name))
+			if err != nil {
+				return err
+			}
+			_, copyErr := io.Copy(sum, file)
+			return errors.Join(copyErr, file.Close())
+		case d.Type()&fs.ModeSymlink != 0 && strings.HasPrefix(name, "node_modules/"):
+			link := filepath.FromSlash(name)
+			target, err := root.Readlink(link)
+			if err != nil {
+				return err
+			}
+			if _, err := root.Stat(link); err != nil {
+				return err
+			}
+			_, writeErr := fmt.Fprintf(sum, "%d:%s", len(target), target)
+			return writeErr
+		default:
+			return fmt.Errorf("unsafe bundle file %q", name)
+		}
+	})
+	if err != nil {
+		return Build{}, err
+	}
+	return Build{Name: b.Name, Version: b.Version, Source: b.Source, Pi: b.Pi, Digest: hex.EncodeToString(sum.Sum(nil))}, nil
+}

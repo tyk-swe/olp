@@ -361,6 +361,7 @@ func (r *running) drainProducers(ctx context.Context) {
 	accounting := r.serving.accounting
 	r.auxiliary.stop()
 	r.overlaps.stop()
+	r.core.runners.Drain()
 	drainListeners(ctx, r.listeners, accounting)
 	r.cancelRequests()
 	if recorder := r.serving.overlaps; recorder != nil && r.overlaps.wait(ctx, r.log) {

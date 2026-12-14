@@ -443,7 +443,7 @@ func (a *codeAttempt) response(ctx context.Context, status int, headers http.Hea
 		a.end.responseHeaders = headers.Clone()
 	}
 	a.outcome(ctx, codeResponseOutcome(status))
-	if status == http.StatusUnauthorized && a.forwarder != nil && a.forwarder.runtime != nil {
+	if status == http.StatusUnauthorized && a.auth.CredentialID != "" && a.forwarder != nil && a.forwarder.runtime != nil {
 		a.forwarder.runtime.CredentialRefused(a.auth.CredentialID, a.auth.GrantGeneration)
 	}
 	if status == 429 || status == 401 || status == 403 || status >= 500 {

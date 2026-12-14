@@ -29,6 +29,9 @@ func (v Vendor) Authorize(secret []byte, profileID, principal string, dispatch c
 // ValidateAuthorization applies the same boundary to HTTP and WebSocket
 // authorization, including case-insensitive duplicate header names.
 func (v Vendor) ValidateAuthorization(endpoint Endpoint, auth code.Authorization, principal string) error {
+	if v.credential == nil {
+		return code.Refuse(503, "code_configuration_unsupported")
+	}
 	if auth.Principal == "" || auth.Principal != principal {
 		return code.Refuse(409, "code_principal_mismatch")
 	}

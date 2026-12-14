@@ -9,7 +9,8 @@ import { eventually } from '#test/eventually.js';
 import { clickButton, findButton, findControl, mountWithState, setFieldValue, submitForm } from '#test/mount.js';
 import AccountEditor from '#lib/features/code-mode/accounts/AccountEditor.svelte';
 import PoolEditor from './PoolEditor.svelte';
-import { codeAccount, codePool } from './test/fixtures';
+import RouteEditor from './routes/RouteEditor.svelte';
+import { codeAccount, codePool, codeRoute } from './test/fixtures';
 import ResourceEditorForm from './ResourceEditorForm.svelte';
 
 vi.mock('#lib/components/confirm.js', () => ({ confirmAction: vi.fn() }));
@@ -61,6 +62,265 @@ function submitButton(target: ParentNode): HTMLButtonElement | null {
 }
 
 describe('code-mode resource editor submissions', () => {
+  it('keeps explicit direct and fallback runners across billing changes and refuses stale selections', async () => {
+    const current = codeRoute({ models: ['small', 'large'], initial_recovery_attempts: 1 });
+    const account = codeAccount({
+      name: 'Laptop',
+      credential_id: null,
+      models: current.models,
+      runner: {
+        billing: 'metered',
+        provider: 'Sample',
+        placement: 'paired',
+        online: true,
+        build_digest: 'a'.repeat(64)
+      }
+    });
+    const other = codePool({
+      kind: 'shared',
+      id: 'other',
+      account_ids: [account.id],
+      runner_models: { [account.id]: ['small'] }
+    });
+    const save = vi.fn<(request: Request) => typeof current>(() => current);
+    serve(routes({ [`PUT /api/v1/code/routes/${current.id}`]: save }));
+    const { target } = mountWithState(
+      RouteEditor,
+      {
+        current,
+        projectId: current.project_id,
+        pools: [
+          codePool({
+            kind: 'shared',
+            account_ids: [account.id, 'disabled', 'different', 'included', 'unapproved', 'gemini'],
+            runner_models: {
+              [account.id]: current.models,
+              disabled: current.models,
+              different: ['other'],
+              included: current.models,
+              gemini: current.models
+            }
+          }),
+          other
+        ],
+        accounts: [
+          account,
+          codeAccount({ ...account, id: 'unapproved' }),
+          codeAccount({ ...account, id: 'gemini', adapter: 'magpie-gemini-' + 'a'.repeat(32) }),
+          codeAccount({ ...account, id: 'outside' }),
+          codeAccount({ ...account, id: 'disabled', enabled: false }),
+          codeAccount({ ...account, id: 'different', models: ['other'] }),
+          codeAccount({
+            ...account,
+            id: 'included',
+            runner: { ...account.runner!, billing: 'included', placement: 'managed' }
+          })
+        ],
+        providers: ['first', 'second'].map((id) => ({
+          id,
+          name: id,
+          slots: [{ id: 'slot', name: 'Slot', allowed_models: [] }]
+        })),
+        allowed: true,
+        onDraftChange: vi.fn(),
+        onSaved: vi.fn(),
+        onCancel: vi.fn()
+      },
+      { attach: true }
+    );
+    const select = (label: string) => findControl(target, label, HTMLSelectElement);
+    expect(target.textContent).not.toContain('owner of a paired computer');
+    findControl(target, 'Permit paid API targets').click();
+    flushSync();
+    for (const [label, model] of [
+      ['Direct paid API', 'small'],
+      ['Paid fallback', 'large']
+    ]) {
+      const provider = select(`${label} provider for ${model}`);
+      setFieldValue(provider, 'first');
+      const runner = select(`${label} runner for ${model}`);
+      expect([...runner.options].map((option) => option.value)).toEqual(['', account.id]);
+      expect(runner.value).toBe('');
+      setFieldValue(runner, account.id);
+      setFieldValue(provider, 'second');
+      setFieldValue(select(`${label} credential slot for ${model}`), 'slot');
+      expect(runner.value).toBe(account.id);
+    }
+    expect(target.textContent).toContain('owner of a paired computer');
+    setFieldValue(select('Account pool'), other.id);
+    expect(select('Direct paid API runner for small').selectedOptions[0].textContent).toContain('Laptop');
+    expect(select('Paid fallback runner for large').selectedOptions[0].textContent).toContain('unavailable');
+    clickButton(target, 'Save draft');
+    expect(target.textContent).toContain('Choose an available metered runner');
+    expect(save).not.toHaveBeenCalled();
+    setFieldValue(select('Account pool'), current.pool_id);
+    clickButton(target, 'Save draft');
+    await eventually(() => expect(save).toHaveBeenCalledOnce());
+    const paid = { provider_id: 'second', slot_id: 'slot', runner_id: account.id };
+    expect(await save.mock.calls[0][0].json()).toMatchObject({
+      paid_participation: true,
+      paid_targets: { small: paid },
+      paid_fallback_targets: { large: paid }
+    });
+  });
+
+  it('lets a manager publish with a private metered runner only in its assigned personal pool', async () => {
+    const current = codeRoute({
+      models: ['small'],
+      paid_participation: true,
+      paid_targets: { small: { provider_id: 'provider', slot_id: 'slot' } }
+    });
+    const account = codeAccount({
+      name: 'Private laptop',
+      credential_id: null,
+      models: current.models,
+      runner: {
+        billing: 'metered',
+        provider: 'Sample',
+        placement: 'paired',
+        online: true,
+        build_digest: 'a'.repeat(64)
+      }
+    });
+    const personal = codePool({ id: 'personal', owner_user_id: 'developer', runner_models: {} });
+    const other = codePool({ id: 'other', owner_user_id: 'another', account_ids: [], runner_models: {} });
+    const save = vi.fn<(request: Request) => typeof current>(() => current);
+    const list = vi.fn((request: Request) => {
+      const params = new URL(request.url).searchParams;
+      const assigned = params.get('project_id') === current.project_id && params.get('pool_id') === personal.id;
+      return { items: assigned ? [account] : [] };
+    });
+    serve(
+      routes({
+        'GET /api/v1/code/accounts': list,
+        [`PUT /api/v1/code/routes/${current.id}`]: save,
+        [`POST /api/v1/code/routes/${current.id}/publish`]: current
+      })
+    );
+    const { target } = mountWithState(
+      RouteEditor,
+      {
+        current,
+        projectId: current.project_id,
+        pools: [codePool({ kind: 'shared', account_ids: [] }), personal, other],
+        accounts: [],
+        providers: [{ id: 'provider', name: 'Provider', slots: [{ id: 'slot', name: 'Slot', allowed_models: [] }] }],
+        allowed: true,
+        onDraftChange: vi.fn(),
+        onSaved: vi.fn(),
+        onCancel: vi.fn()
+      },
+      { attach: true }
+    );
+    const pool = findControl(target, 'Account pool', HTMLSelectElement);
+    const runner = () => findControl(target, 'Direct paid API runner for small', HTMLSelectElement);
+    expect(list).not.toHaveBeenCalled();
+    setFieldValue(pool, personal.id);
+    expect(submitButton(target)?.disabled).toBe(true);
+    await eventually(() => expect(target.textContent).toContain(account.name));
+    setFieldValue(runner(), account.id);
+    expect(target.textContent).toContain('owner of a paired computer');
+    setFieldValue(pool, other.id);
+    await eventually(() => expect(submitButton(target)?.disabled).toBe(false));
+    expect(target.textContent).not.toContain(account.name);
+    expect(runner().selectedOptions[0].textContent).toContain('unavailable');
+    clickButton(target, 'Save & publish');
+    expect(target.textContent).toContain('Choose an available metered runner');
+    expect(save).not.toHaveBeenCalled();
+    setFieldValue(pool, personal.id);
+    await eventually(() => expect(runner().selectedOptions[0].textContent).toContain(account.name));
+    clickButton(target, 'Save & publish');
+    await eventually(() => expect(save).toHaveBeenCalledOnce());
+    expect(await save.mock.calls[0][0].json()).toMatchObject({
+      pool_id: personal.id,
+      paid_targets: { small: { runner_id: account.id } }
+    });
+  });
+
+  it('offers only owned paired accounts for a new personal pool and drops them when switching to shared', async () => {
+    const account = codeAccount({
+      name: 'Laptop',
+      credential_id: null,
+      runner: {
+        billing: 'included',
+        placement: 'paired',
+        provider: 'sample',
+        online: true,
+        build_digest: 'a'.repeat(64)
+      }
+    });
+    const save = vi.fn<(request: Request) => ReturnType<typeof codePool>>(() => codePool());
+    serve(
+      routes({
+        'GET /api/v1/code/plugin-runners': {
+          items: [{ id: account.id, project_id: account.project_id, owner_id: 'owner', placement: 'paired' }]
+        },
+        'POST /api/v1/code/pools': save
+      })
+    );
+    const { target } = mountWithState(
+      PoolEditor,
+      {
+        projectId: account.project_id,
+        accounts: [account, { ...account, id: 'other', name: 'Other laptop' }, codeAccount({ id: 'native' })],
+        allowed: true,
+        onDraftChange: vi.fn(),
+        onSaved: vi.fn(),
+        onCancel: vi.fn()
+      },
+      { attach: true }
+    );
+    await eventually(() => expect(target.textContent).toContain('Laptop'));
+    expect(target.textContent).not.toContain('Other laptop');
+    setFieldValue(findControl(target, 'Pool name'), 'Shared');
+    target.querySelector<HTMLInputElement>(`input[value="${account.id}"]`)!.click();
+    flushSync();
+    expect(target.textContent).toContain('owner of a paired computer');
+    setFieldValue(findControl(target, 'Pool access', HTMLSelectElement), 'shared');
+    expect(target.textContent).not.toContain('Laptop');
+    expect(target.textContent).toContain('Codex');
+    submitForm(target);
+    await eventually(() => expect(save).toHaveBeenCalledOnce());
+    expect(await save.mock.calls[0][0].json()).toMatchObject({ kind: 'shared', account_ids: [] });
+  });
+
+  it('lets a shared pool remove an assigned runner without offering new paired accounts', async () => {
+    const account = codeAccount({
+      name: 'Approved',
+      credential_id: null,
+      runner: {
+        billing: 'included',
+        placement: 'paired',
+        provider: 'sample',
+        online: true,
+        build_digest: 'a'.repeat(64)
+      }
+    });
+    const current = codePool({ kind: 'shared', account_weights: { [account.id]: 2 } });
+    const save = vi.fn<(request: Request) => typeof current>(() => current);
+    serve(routes({ [`PUT /api/v1/code/pools/${current.id}`]: save }));
+    const { target } = mountWithState(
+      PoolEditor,
+      {
+        current,
+        projectId: account.project_id,
+        accounts: [account, { ...account, id: 'other', name: 'Unapproved' }],
+        allowed: true,
+        onDraftChange: vi.fn(),
+        onSaved: vi.fn(),
+        onCancel: vi.fn()
+      },
+      { attach: true }
+    );
+    expect(target.textContent).not.toContain('Unapproved');
+    expect(findControl(target, 'Weight for Approved').value).toBe('2');
+    target.querySelector<HTMLInputElement>(`input[value="${account.id}"]`)!.click();
+    flushSync();
+    submitForm(target);
+    await eventually(() => expect(save).toHaveBeenCalledOnce());
+    expect(await save.mock.calls[0][0].json()).toMatchObject({ account_ids: [], account_weights: {} });
+  });
+
   it('marks the invalid pool weight and sends only the corrected value', async () => {
     const account = codeAccount({ name: 'Primary' });
     const current = codePool({ kind: 'shared', account_ids: [account.id], account_weights: { [account.id]: 3 } });

@@ -137,6 +137,12 @@ func (f *Forwarder) bindCodeTarget(req codeRequest, permit sessions.Permit, reco
 	if gateFailure != nil {
 		return code.Authorization{}, nil, code.Refuse(gateFailure.Status, "code_provider_rate_limited")
 	}
+	if adapter.IsRunner(target.adapter.Adapter) {
+		if recovery != nil && recovery.AccountID != "" {
+			return code.Authorization{}, providerLease, code.Refuse(409, "code_recovery_unsafe")
+		}
+		return code.Authorization{}, providerLease, f.authorizeRunner(req, permit, target)
+	}
 	auth, failure := f.authorizer.AuthorizeCode(req.r.Context(), target.config, permit.Account, target.dispatchDescriptor())
 	if failure != nil {
 		return code.Authorization{}, providerLease, code.Refuse(503, "code_account_unavailable")

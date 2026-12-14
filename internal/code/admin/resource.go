@@ -115,7 +115,7 @@ func UsageList[T any](s *access.Server, r *http.Request, p authz.Principal, id f
 	return list(s, r, p, id, selectSQL, true, matches)
 }
 
-func list[T any](s *access.Server, r *http.Request, p authz.Principal, id func(T) string, selectSQL string, endUsers bool, matches []Match) (httpkit.Reply, error) {
+func list[T any](s *access.Server, r *http.Request, p authz.Principal, id func(T) string, selectSQL string, endUsers bool, matches []Match, parameters ...string) (httpkit.Reply, error) {
 	page, err := httpkit.Page(r)
 	if err != nil {
 		return httpkit.Reply{}, err
@@ -126,6 +126,9 @@ func list[T any](s *access.Server, r *http.Request, p authz.Principal, id func(T
 	}
 	where := ` WHERE x.id<$1 AND ($2 OR x.project_id=ANY($3::uuid[])) AND ($4='' OR x.project_id::text=$4)`
 	args := []any{page.Before, p.AllProjects, p.ProjectIDs(), project, page.Limit + 1}
+	for _, id := range parameters {
+		args = append(args, id)
+	}
 	if digest := r.URL.Query().Get("end_user_digest"); endUsers && digest != "" {
 		if digest == "unidentified" {
 			digest = ""

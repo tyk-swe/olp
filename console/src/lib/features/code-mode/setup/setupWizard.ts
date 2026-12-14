@@ -25,7 +25,7 @@ export type WizardSubmission = {
   poolKind: CodePool['kind'];
   keyIds: string[];
   routeSlug: string;
-  requiresAntigravityOptIn: boolean;
+  translationProvider: 'Antigravity' | 'Google Gemini' | null;
   translation: boolean;
 };
 
@@ -37,8 +37,9 @@ export type WizardProgress = {
 };
 
 export function validateWizardStep2(input: WizardSubmission): string | null {
-  if (input.requiresAntigravityOptIn && !input.translation) {
-    return 'Enable protocol translation so clients can use this Antigravity route.';
+  if (!input.models.length) return 'No supported text models are available for this account in the selected pool.';
+  if (input.translationProvider && !input.translation) {
+    return `Enable protocol translation so clients can use this ${input.translationProvider} route.`;
   }
   const routeCheck = validateRoute({
     projectId: input.projectId,

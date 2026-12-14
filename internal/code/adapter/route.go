@@ -55,7 +55,7 @@ func RouteEndpoint(route code.Route, adapter Vendor, path, model string) (Endpoi
 
 func endpointRank(e Endpoint, client code.Protocol) int {
 	switch {
-	case e.Target == TargetAntigravity:
+	case e.Target.Gemini():
 		return 4
 	case e.Protocol == client:
 		return 0
