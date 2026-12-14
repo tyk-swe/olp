@@ -13,8 +13,14 @@ import (
 func (s *Inference) responsesStateGate(ctx context.Context, x *Run, authority keyauthority.Authority, parsed *wire.Request) *fault.Error {
 	route, found := x.Snapshot().LookupRoute(parsed.Route)
 	state, failure := s.Refs.ResponseState(ctx, &authority, parsed, found && route.Strict())
-	if failure != nil || !state.Retained {
+	if failure != nil {
 		return failure
+	}
+	if state.Request != nil {
+		x.model.generation.parsed = state.Request
+	}
+	if !state.Retained {
+		return nil
 	}
 	if state.Contract != nil {
 		if _, _, failure := s.retained.AdmitStoredResponse(ctx, x, authority, state.Previous, state.Contract, pinned.RetainedNewWork); failure != nil {
@@ -27,7 +33,6 @@ func (s *Inference) responsesStateGate(ctx context.Context, x *Run, authority ke
 	x.Bindings.providerState = true
 	if state.Previous != nil {
 		x.Bindings.pin = state.Previous
-		x.model.generation.parsed = state.Request
 	}
 	return nil
 }

@@ -5,8 +5,14 @@
   let {
     notice,
     onReload,
+    onOverwrite,
     disabled = false
-  }: { notice: ConflictNoticeKind; onReload: () => void | Promise<void>; disabled?: boolean } = $props();
+  }: {
+    notice: ConflictNoticeKind;
+    onReload: () => void | Promise<void>;
+    onOverwrite?: () => void | Promise<void>;
+    disabled?: boolean;
+  } = $props();
 </script>
 
 {#if notice}
@@ -20,12 +26,15 @@
         {notice === 'conflict' ? 'This item changed elsewhere.' : 'A newer version is available.'}
       </strong>
       <span>
-        {notice === 'conflict'
-          ? 'Reload the latest version before saving again.'
-          : 'Your unsaved changes have not been overwritten.'}
+        {onOverwrite
+          ? 'Saving anyway replaces the newer version.'
+          : notice === 'conflict'
+            ? 'Reload the latest version before saving again.'
+            : 'Your unsaved changes have not been overwritten.'}
       </span>
       <small>Reloading discards your unsaved changes.</small>
     </div>
+    {#if onOverwrite}<Button small onclick={onOverwrite} {disabled}>Save anyway</Button>{/if}
     <Button small onclick={onReload} {disabled}>Reload</Button>
   </div>
 {/if}

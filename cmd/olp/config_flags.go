@@ -5,7 +5,6 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
-	"net/netip"
 	"strings"
 	"time"
 
@@ -56,10 +55,10 @@ func (c *DatabaseConfig) registerFlags(f *flag.FlagSet, v *databaseFlagValues) {
 }
 
 func (c *ValkeyConfig) registerFlags(f *flag.FlagSet, v *valkeyFlagValues) {
-	f.StringVar(&c.CacheURL, "cache-valkey-url", "", "optional dedicated response cache Valkey URL")
-	f.StringVar(&v.cacheValkeyFile, "cache-valkey-url-file", "", "file containing dedicated response cache Valkey URL")
+	f.StringVar(&c.CacheURL, "cache-valkey-url", "", "optional response cache Valkey URL")
+	f.StringVar(&v.cacheValkeyFile, "cache-valkey-url-file", "", "file containing response cache Valkey URL")
 	f.StringVar(&c.CacheCAFile, "cache-valkey-tls-ca-file", "", "PEM trust roots for response cache Valkey")
-	f.StringVar(&c.URL, "valkey-url", "", "redis:// or rediss:// URL; required for worker")
+	f.StringVar(&c.URL, "valkey-url", "", "Redis or Valkey URL, required for worker")
 	f.StringVar(&v.valkeyFile, "valkey-url-file", "", "file containing Valkey URL")
 	f.StringVar(&c.CAFile, "valkey-tls-ca-file", "", "PEM trust roots for Valkey TLS")
 }
@@ -73,7 +72,7 @@ func (c *HTTPConfig) registerFlags(f *flag.FlagSet, v *httpFlagValues) {
 	f.StringVar(&v.trustedProxies, "trusted-proxy-cidrs", "", "comma-separated CIDRs allowed to supply X-Forwarded-For")
 	f.StringVar(&v.managementCIDRs, "management-allowed-cidrs", "", "comma-separated client CIDRs allowed to reach management and console; empty allows all")
 	f.IntVar(&c.MaxConnections, "http-max-connections", 1024, "maximum accepted connections per listener")
-	f.IntVar(&c.ConnectionMaxAgeSeconds, "http-connection-max-age-seconds", 300, "connection lifetime before graceful drain")
+	f.IntVar(&c.ConnectionMaxAgeSeconds, "http-connection-max-age-seconds", 0, "connection lifetime before graceful drain (0 disables)")
 	f.IntVar(&c.ConnectionDrainTimeoutSeconds, "http-connection-drain-timeout-seconds", 30, "maximum age drain time")
 	f.Int64Var(&c.MaxJSONBodyBytes, "http-max-json-body-bytes", 32<<20, "largest JSON request body, before and after decompression")
 }
@@ -96,6 +95,7 @@ func (c *MediaConfig) registerFlags(f *flag.FlagSet) {
 }
 
 func (c *EgressConfig) registerFlags(f *flag.FlagSet, v *egressFlagValues) {
+	f.BoolVar(&c.Strict, "egress-strict", false, "restrict outbound destinations to public HTTPS and configured exceptions")
 	f.StringVar(&c.ConnectorConfigFile, "connector-config-file", "", "mounted provider transport configuration")
 	f.StringVar(&v.egressCIDRs, "provider-egress-allow-cidrs", "", "comma-separated CIDRs exempt from the non-public provider egress denylist")
 	f.StringVar(&v.egressHosts, "provider-egress-allow-http-hosts", "", "comma-separated hosts whose provider endpoints may use plain HTTP")
@@ -117,9 +117,12 @@ func (c *TelemetryConfig) registerFlags(f *flag.FlagSet, v *telemetryFlagValues)
 }
 
 func (c *SecretsConfig) registerFlags(f *flag.FlagSet) {
+	f.StringVar(&c.AuthHMACKey, "auth-hmac-key", "", "hex/base64 authentication key")
+	f.StringVar(&c.MasterKey, "master-key", "", "master key or JSON key ring")
+	f.StringVar(&c.BootstrapToken, "bootstrap-token", "", "first-owner bootstrap token")
 	f.StringVar(&c.AuthHMACKeyFile, "auth-hmac-key-file", "", "mounted hex/base64 authentication key")
 	f.StringVar(&c.BootstrapTokenFile, "bootstrap-token-file", "", "mounted first-owner bootstrap token")
-	f.StringVar(&c.MasterKeyFile, "master-key-file", "", "mounted JSON master key ring")
+	f.StringVar(&c.MasterKeyFile, "master-key-file", "", "mounted master key or JSON key ring")
 }
 
 func (c *TimeoutsConfig) registerFlags(f *flag.FlagSet) {
@@ -129,16 +132,9 @@ func (c *TimeoutsConfig) registerFlags(f *flag.FlagSet) {
 }
 
 func (v *configFlagValues) resolve(c Config, getenv func(string) string) (Config, error) {
-	// Keys and tokens come only from mounted files, never from the
-	// environment, which process listings and diagnostics can expose.
-	for _, name := range []string{"OLP_AUTH_HMAC_KEY", "OLP_MASTER_KEY", "OLP_BOOTSTRAP_TOKEN"} {
-		if getenv(name) != "" {
-			return c, fmt.Errorf("%s is not accepted inline; mount the value and set %s_FILE", name, name)
-		}
-	}
 	for origin := range strings.SplitSeq(v.http.corsOrigins, ",") {
 		if origin = strings.TrimSpace(origin); origin != "" {
-			c.HTTP.GatewayCORSAllowedOrigins = append(c.HTTP.GatewayCORSAllowedOrigins, origin)
+			c.HTTP.GatewayCORSAllowedOrigins = append(c.HTTP.GatewayCORSAllowedOrigins, strings.TrimSuffix(origin, "/"))
 		}
 	}
 	var err error
@@ -174,15 +170,6 @@ func (v *configFlagValues) resolve(c Config, getenv func(string) string) (Config
 	}
 	if len(c.HTTP.ManagementAllowedCIDRs) == 0 && strings.TrimSpace(v.http.managementCIDRs) != "" {
 		return c, errors.New("OLP_MANAGEMENT_ALLOWED_CIDRS must list CIDR prefixes")
-	}
-	if len(c.HTTP.ManagementAllowedCIDRs) > 64 {
-		return c, errors.New("OLP_MANAGEMENT_ALLOWED_CIDRS accepts at most 64 CIDR ranges")
-	}
-	for item := range strings.SplitSeq(v.http.managementCIDRs, ",") {
-		prefix, _ := netip.ParsePrefix(strings.TrimSpace(item))
-		if prefix.Addr().Is4In6() {
-			return c, errors.New("OLP_MANAGEMENT_ALLOWED_CIDRS must express IPv4-mapped ranges as IPv4")
-		}
 	}
 	if c.Egress.AllowCIDRs, err = parseCIDRs("OLP_PROVIDER_EGRESS_ALLOW_CIDRS", v.egress.egressCIDRs); err != nil {
 		return c, err

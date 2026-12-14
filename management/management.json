@@ -1240,7 +1240,6 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "additionalProperties": false,
                 "required": [
                   "identifier"
                 ],
@@ -2850,7 +2849,6 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "additionalProperties": false,
                 "required": [
                   "policy"
                 ],
@@ -2916,8 +2914,7 @@
                   },
                   "required": [
                     "purged"
-                  ],
-                  "additionalProperties": false
+                  ]
                 }
               }
             }
@@ -5896,6 +5893,11 @@
             "sessionCookie": [
               "keys"
             ]
+          },
+          {
+            "managementToken": [
+              "keys"
+            ]
           }
         ],
         "tags": [
@@ -6053,7 +6055,6 @@
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "additionalProperties": false,
                   "properties": {
                     "items": {
                       "type": "array",
@@ -6375,7 +6376,6 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "additionalProperties": false,
                 "properties": {
                   "policy_revision_id": {
                     "type": "string",
@@ -6417,7 +6417,6 @@
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "additionalProperties": false,
                   "properties": {
                     "id": {
                       "type": "string",
@@ -6518,8 +6517,7 @@
                   "required": [
                     "items",
                     "next_cursor"
-                  ],
-                  "additionalProperties": false
+                  ]
                 }
               }
             }
@@ -6668,7 +6666,6 @@
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "additionalProperties": false,
                   "properties": {
                     "next_cursor": {
                       "type": [
@@ -8434,8 +8431,7 @@
                     "type": "object",
                     "additionalProperties": true
                   }
-                },
-                "additionalProperties": false
+                }
               }
             }
           }
@@ -8556,6 +8552,12 @@
               "manage_plugins",
               "installation"
             ]
+          },
+          {
+            "managementToken": [
+              "access",
+              "installation"
+            ]
           }
         ],
         "tags": [
@@ -8629,6 +8631,12 @@
             "csrfToken": [],
             "sessionCookie": [
               "manage_plugins",
+              "installation"
+            ]
+          },
+          {
+            "managementToken": [
+              "access",
               "installation"
             ]
           }
@@ -12620,7 +12628,6 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "additionalProperties": false,
                 "required": [
                   "policy"
                 ],
@@ -15569,7 +15576,6 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "additionalProperties": false,
                 "required": [
                   "budgets"
                 ],
@@ -15703,7 +15709,6 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "additionalProperties": false,
                 "required": [
                   "policy"
                 ],
@@ -15844,7 +15849,6 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "additionalProperties": false,
                 "required": [
                   "policy"
                 ],
@@ -16099,7 +16103,6 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "additionalProperties": false,
                 "required": [
                   "policy"
                 ],
@@ -16246,7 +16249,6 @@
                 "required": [
                   "templates"
                 ],
-                "additionalProperties": false,
                 "properties": {
                   "templates": {
                     "$ref": "#/components/schemas/LimitTemplates"
@@ -16557,7 +16559,6 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "additionalProperties": false,
                 "required": [
                   "groups"
                 ],
@@ -23248,7 +23249,6 @@
             "application/x-www-form-urlencoded": {
               "schema": {
                 "type": "object",
-                "additionalProperties": false,
                 "properties": {
                   "SAMLResponse": {
                     "type": "string"
@@ -23749,8 +23749,7 @@
                   "mapping": {
                     "$ref": "#/components/schemas/SCIMGroupAccess"
                   }
-                },
-                "additionalProperties": false
+                }
               }
             }
           }
@@ -26123,6 +26122,60 @@
       }
     },
     "/api/v1/workload-issuers/{issuer_id}": {
+      "delete": {
+        "operationId": "delete_workload_issuer",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "issuer_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Workload issuer deleted"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [
+              "access",
+              "installation"
+            ],
+            "csrfToken": []
+          },
+          {
+            "managementToken": [
+              "access",
+              "installation"
+            ]
+          }
+        ],
+        "tags": [
+          "access"
+        ],
+        "summary": "Delete workload issuer",
+        "description": "Delete an issuer with no registered principals."
+      },
       "get": {
         "operationId": "get_workload_issuer",
         "parameters": [
@@ -29184,7 +29237,7 @@
       "IdempotencyKey": {
         "name": "Idempotency-Key",
         "in": "header",
-        "required": true,
+        "required": false,
         "description": "Unique mutation key",
         "schema": {
           "maxLength": 200,
@@ -29195,7 +29248,7 @@
       "IfMatch": {
         "name": "If-Match",
         "in": "header",
-        "required": true,
+        "required": false,
         "description": "Observed resource ETag",
         "schema": {
           "type": "string"
@@ -29204,7 +29257,7 @@
       "IfMatchCredentialSlot": {
         "name": "If-Match",
         "in": "header",
-        "required": true,
+        "required": false,
         "description": "Observed individual credential-slot or collection ETag",
         "schema": {
           "type": "string"
@@ -29735,7 +29788,6 @@
       },
       "A2ATask": {
         "type": "object",
-        "additionalProperties": false,
         "description": "Content-free remote task metadata.",
         "properties": {
           "id": {
@@ -29820,7 +29872,6 @@
       },
       "A2ATaskDetail": {
         "type": "object",
-        "additionalProperties": false,
         "description": "Content-free task and associated remote message fees.",
         "properties": {
           "id": {
@@ -29926,7 +29977,6 @@
       },
       "A2ATaskList": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "items": {
             "type": "array",
@@ -29949,7 +29999,6 @@
       },
       "A2ATaskModelCallback": {
         "type": "object",
-        "additionalProperties": false,
         "description": "Content-free callback accounting; null amounts are unknown.",
         "properties": {
           "request_id": {
@@ -30019,7 +30068,6 @@
       },
       "A2ATaskRemoteFee": {
         "type": "object",
-        "additionalProperties": false,
         "description": "A remote message fee and its unresolved exposure.",
         "properties": {
           "dispatch_id": {
@@ -30067,7 +30115,6 @@
       },
       "A2ATaskToolCallback": {
         "type": "object",
-        "additionalProperties": false,
         "description": "Content-free callback accounting; null amounts are unknown.",
         "properties": {
           "dispatch_id": {
@@ -30132,7 +30179,6 @@
       },
       "AWSBillingScope": {
         "type": "object",
-        "additionalProperties": false,
         "required": [
           "payer_account_id",
           "bucket",
@@ -30172,7 +30218,6 @@
         }
       },
       "AcceptCatalogSuggestionsRequest": {
-        "additionalProperties": false,
         "properties": {
           "catalog_sha256": {
             "description": "Digest of the catalog the suggestions were reviewed against; a different catalog answers 409.",
@@ -30227,7 +30272,6 @@
       },
       "AgentDefinition": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "protocol": {
             "type": "string",
@@ -30310,7 +30354,6 @@
       },
       "AgentDelegation": {
         "type": "object",
-        "additionalProperties": false,
         "description": "Content-free delegation principals, revocation and pair budget.",
         "properties": {
           "id": {
@@ -30411,7 +30454,6 @@
       },
       "AgentDelegationList": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "items": {
             "type": "array",
@@ -30437,7 +30479,6 @@
           "object",
           "null"
         ],
-        "additionalProperties": false,
         "properties": {
           "client_id": {
             "type": "string",
@@ -30489,7 +30530,6 @@
       },
       "AgentPublication": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "id": {
             "type": "string",
@@ -30541,7 +30581,6 @@
       },
       "AgentPublicationDraft": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "project_id": {
             "type": "string",
@@ -30570,7 +30609,6 @@
       },
       "AgentPublicationList": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "items": {
             "type": "array",
@@ -30593,7 +30631,6 @@
       },
       "AgentPublicationRevision": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "id": {
             "type": "string",
@@ -30650,7 +30687,6 @@
       },
       "AgentPublicationSummary": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "id": {
             "type": "string",
@@ -30698,7 +30734,6 @@
       },
       "AgentPublicationWrite": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "project_id": {
             "type": "string",
@@ -30742,7 +30777,6 @@
       },
       "AgentRun": {
         "type": "object",
-        "additionalProperties": false,
         "description": "Content-free gateway run metadata.",
         "properties": {
           "id": {
@@ -30787,7 +30821,6 @@
       },
       "AgentRunApproval": {
         "type": "object",
-        "additionalProperties": false,
         "description": "Approval metadata without tokens or content.",
         "properties": {
           "id": {
@@ -30822,7 +30855,6 @@
       },
       "AgentRunDetail": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "id": {
             "type": "string",
@@ -30880,7 +30912,6 @@
       },
       "AgentRunList": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "items": {
             "type": "array",
@@ -30903,7 +30934,6 @@
       },
       "AgentRunSpan": {
         "type": "object",
-        "additionalProperties": false,
         "description": "Correlated span metadata without messages, arguments, results or rendered prompts.",
         "properties": {
           "id": {
@@ -30961,7 +30991,6 @@
       },
       "AgentRunSpanList": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "items": {
             "type": "array",
@@ -30985,7 +31014,6 @@
       },
       "AgentRunStep": {
         "type": "object",
-        "additionalProperties": false,
         "description": "A step and its dispatch attempt. Remaining amounts are unresolved exposure, not charges.",
         "properties": {
           "id": {
@@ -31107,7 +31135,6 @@
       },
       "AgentToolPin": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "server_id": {
             "type": "string",
@@ -31147,7 +31174,6 @@
       },
       "AggregateBudget": {
         "type": "object",
-        "additionalProperties": false,
         "required": [
           "policy",
           "etag",
@@ -31175,7 +31201,6 @@
       },
       "AggregateBudgetUsage": {
         "type": "object",
-        "additionalProperties": false,
         "required": [
           "daily",
           "monthly",
@@ -31184,7 +31209,6 @@
         "properties": {
           "daily": {
             "type": "object",
-            "additionalProperties": false,
             "required": [
               "accrued",
               "window_ends_at"
@@ -31201,7 +31225,6 @@
           },
           "monthly": {
             "type": "object",
-            "additionalProperties": false,
             "required": [
               "accrued",
               "window_ends_at"
@@ -31222,7 +31245,6 @@
           },
           "weekly": {
             "type": "object",
-            "additionalProperties": false,
             "required": [
               "accrued",
               "window_ends_at"
@@ -31255,7 +31277,6 @@
       },
       "AntigravityCredentialImportRequest": {
         "type": "object",
-        "additionalProperties": false,
         "required": [
           "credentials"
         ],
@@ -31547,7 +31568,7 @@
             "uniqueItems": true,
             "items": {
               "type": "string",
-              "pattern": "^[A-Za-z][A-Za-z0-9_.-]{0,31}$"
+              "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:/-]{0,63}$"
             },
             "description": "Required attribution labels, in addition to project requirements. Missing labels return 400 missing_attribution before dispatch."
           },
@@ -31559,11 +31580,11 @@
             "maxProperties": 4,
             "propertyNames": {
               "type": "string",
-              "pattern": "^[A-Za-z][A-Za-z0-9_.-]{0,31}$"
+              "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:/-]{0,63}$"
             },
             "additionalProperties": {
               "type": "string",
-              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$"
+              "pattern": "^[^\\x00-\\x1f\\x7f]{1,256}$"
             },
             "description": "Operator-pinned labels added to accounting. Callers may omit them or supply the same value; overriding them is refused. Project pins also apply."
           },
@@ -31574,8 +31595,8 @@
             ],
             "items": {
               "type": "string",
-              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
-              "maxLength": 128
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$",
+              "maxLength": 256
             },
             "maxItems": 64,
             "uniqueItems": true,
@@ -31657,7 +31678,7 @@
               "string",
               "null"
             ],
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$",
             "description": "Project limit-template name. Every non-null template dimension is a ceiling; inline limits may only tighten it. Updates propagate at authority refresh. Null detaches the reference."
           },
           "workload_issuer_id": {
@@ -31882,7 +31903,7 @@
         "type": "object",
         "maxProperties": 100,
         "propertyNames": {
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$"
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$"
         },
         "additionalProperties": {
           "$ref": "#/components/schemas/EndUserLimits"
@@ -31916,7 +31937,6 @@
       },
       "ApproveMCPServerCatalogRequest": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "protocol_version": {
             "type": "string",
@@ -31941,7 +31961,6 @@
       },
       "AttemptInteractionMetadata": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "client_state": {
             "type": "string",
@@ -32114,9 +32133,8 @@
           },
           "provider_request_id": {
             "description": "Request ID returned by the provider for this attempt. Omitted when no supported provider ID was captured.",
-            "maxLength": 128,
-            "pattern": "^req_[A-Za-z0-9]+$",
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "routing": {
             "oneOf": [
@@ -32458,14 +32476,14 @@
         "type": "object",
         "maxProperties": 64,
         "propertyNames": {
-          "pattern": "^[A-Za-z][A-Za-z0-9_.-]{0,31}$"
+          "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:/-]{0,63}$"
         },
         "additionalProperties": {
           "type": "object",
           "minProperties": 1,
           "maxProperties": 64,
           "propertyNames": {
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$"
+            "pattern": "^[^\\x00-\\x1f\\x7f]{1,256}$"
           },
           "additionalProperties": {
             "$ref": "#/components/schemas/BudgetPolicy"
@@ -32475,7 +32493,6 @@
       },
       "AttributionPolicy": {
         "type": "object",
-        "additionalProperties": false,
         "description": "Required labels accumulate across key and project boundaries. Pinned defaults fill omitted labels and cannot be overridden. Conflicting pins fail closed. At most four distinct required or pinned keys.",
         "properties": {
           "required_attribution_keys": {
@@ -32484,7 +32501,7 @@
             "uniqueItems": true,
             "items": {
               "type": "string",
-              "pattern": "^[A-Za-z][A-Za-z0-9_.-]{0,31}$"
+              "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:/-]{0,63}$"
             }
           },
           "attribution_defaults": {
@@ -32492,11 +32509,11 @@
             "maxProperties": 4,
             "propertyNames": {
               "type": "string",
-              "pattern": "^[A-Za-z][A-Za-z0-9_.-]{0,31}$"
+              "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:/-]{0,63}$"
             },
             "additionalProperties": {
               "type": "string",
-              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$"
+              "pattern": "^[^\\x00-\\x1f\\x7f]{1,256}$"
             }
           }
         }
@@ -32642,7 +32659,6 @@
       },
       "AzureBillingScope": {
         "type": "object",
-        "additionalProperties": false,
         "required": [
           "billing_scope",
           "export_name",
@@ -32978,7 +32994,7 @@
               "string",
               "null"
             ],
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$",
             "description": "Project limit-template name. Every non-null template dimension is a ceiling; inline limits may only tighten it. Updates propagate at authority refresh. Null detaches the reference."
           },
           "requests_per_minute": {
@@ -33074,7 +33090,6 @@
       },
       "BudgetIncrease": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "id": {
             "type": "string",
@@ -33193,7 +33208,6 @@
       },
       "BudgetIncreaseRequest": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "id": {
             "type": "string",
@@ -33331,7 +33345,6 @@
       },
       "BudgetIncreaseTarget": {
         "type": "object",
-        "additionalProperties": false,
         "required": [
           "kind"
         ],
@@ -33359,7 +33372,7 @@
           },
           "route": {
             "type": "string",
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$"
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$"
           },
           "end_user_digest": {
             "type": "string",
@@ -33367,11 +33380,11 @@
           },
           "label": {
             "type": "string",
-            "pattern": "^[A-Za-z][A-Za-z0-9_.-]{0,31}$"
+            "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:/-]{0,63}$"
           },
           "value": {
             "type": "string",
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$"
+            "pattern": "^[^\\x00-\\x1f\\x7f]{1,256}$"
           }
         },
         "description": "Identifies one caller/aggregate cost owner. id is the key, group or project UUID; installation has no id. key_route requires route; end-user targets require an existing project-scoped digest; attribution requires label and value. Extra target selectors are rejected. Supply connection/slot/route policies are not caller budget targets."
@@ -33398,7 +33411,6 @@
       },
       "BudgetPolicy": {
         "type": "object",
-        "additionalProperties": false,
         "description": "Aggregate inference cost caps. Each configured boundary applies independently. Omitted or null dimensions are unlimited.",
         "properties": {
           "daily_cost_limit": {
@@ -33513,7 +33525,6 @@
       },
       "CachePurgeRequest": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "route_id": {
             "type": "string",
@@ -33528,7 +33539,6 @@
       },
       "CacheStatistics": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "configured": {
             "type": "boolean"
@@ -33553,7 +33563,6 @@
             "type": "array",
             "items": {
               "type": "object",
-              "additionalProperties": false,
               "properties": {
                 "currency": {
                   "type": "string"
@@ -33915,8 +33924,7 @@
               "azure_blob"
             ]
           }
-        },
-        "additionalProperties": false
+        }
       },
       "CaptureSinkOptionList": {
         "type": "object",
@@ -33930,8 +33938,7 @@
               "$ref": "#/components/schemas/CaptureSinkOption"
             }
           }
-        },
-        "additionalProperties": false
+        }
       },
       "CatalogCapabilities": {
         "type": "object",
@@ -34005,11 +34012,9 @@
           "max_output_tokens",
           "supported_parameters",
           "unknown"
-        ],
-        "additionalProperties": false
+        ]
       },
       "CatalogCapabilityHints": {
-        "additionalProperties": false,
         "description": "Capabilities the vendor documents; an absent hint is unknown. Hints never certify a capability.",
         "properties": {
           "prompt_caching": {
@@ -34063,8 +34068,7 @@
           "capabilities",
           "privacy",
           "samples"
-        ],
-        "additionalProperties": false
+        ]
       },
       "CatalogPrice": {
         "type": "object",
@@ -34191,8 +34195,7 @@
           "cache_write_input_per_million",
           "cache_write_5m_input_per_million",
           "cache_write_1h_input_per_million"
-        ],
-        "additionalProperties": false
+        ]
       },
       "CatalogPrivacy": {
         "type": "object",
@@ -34227,8 +34230,7 @@
           "zero_data_retention",
           "regions",
           "unknown"
-        ],
-        "additionalProperties": false
+        ]
       },
       "CatalogPublicationResponse": {
         "type": "object",
@@ -34248,8 +34250,7 @@
           "enabled",
           "prices_public",
           "etag"
-        ],
-        "additionalProperties": false
+        ]
       },
       "CatalogRange": {
         "type": "object",
@@ -34264,8 +34265,7 @@
         "required": [
           "minimum",
           "maximum"
-        ],
-        "additionalProperties": false
+        ]
       },
       "CatalogSample": {
         "type": "object",
@@ -34296,8 +34296,7 @@
           "operation",
           "language",
           "code"
-        ],
-        "additionalProperties": false
+        ]
       },
       "ChangePasswordRequest": {
         "properties": {
@@ -34318,7 +34317,6 @@
       },
       "ClaimMCPGrantEnrollmentRequest": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "enrollment_id": {
             "type": "string",
@@ -34337,12 +34335,11 @@
         ]
       },
       "ClassifierPredicate": {
-        "additionalProperties": false,
         "description": "Sends the request text to another OLP route and tests the label it returns: a classification route's top label, or a generation route's reply. The call is an accounted request with its own deadline; a failure falls through to the next selector.",
         "properties": {
           "route": {
-            "maxLength": 128,
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
+            "maxLength": 256,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$",
             "type": "string"
           },
           "labels": {
@@ -34379,7 +34376,6 @@
       },
       "ClaudeCredentialImportRequest": {
         "type": "object",
-        "additionalProperties": false,
         "required": [
           "credentials"
         ],
@@ -34398,7 +34394,6 @@
         }
       },
       "CodeAccount": {
-        "additionalProperties": false,
         "properties": {
           "draining": {
             "type": "boolean",
@@ -34589,7 +34584,6 @@
               "object",
               "null"
             ],
-            "additionalProperties": false,
             "properties": {
               "billing": {
                 "type": "string",
@@ -34655,7 +34649,6 @@
         "type": "object"
       },
       "CodeAccountCooldown": {
-        "additionalProperties": false,
         "properties": {
           "class": {
             "enum": [
@@ -34688,7 +34681,6 @@
       },
       "CodeAccountDrainWrite": {
         "type": "object",
-        "additionalProperties": false,
         "required": [
           "draining"
         ],
@@ -34699,7 +34691,6 @@
         }
       },
       "CodeAccountList": {
-        "additionalProperties": false,
         "properties": {
           "items": {
             "items": {
@@ -34731,7 +34722,6 @@
         "maximum": 2147483647
       },
       "CodeAccountWrite": {
-        "additionalProperties": false,
         "properties": {
           "max_concurrency": {
             "$ref": "#/components/schemas/CodeAccountMaxConcurrency"
@@ -34787,7 +34777,6 @@
       },
       "CodeAllowance": {
         "type": "object",
-        "additionalProperties": false,
         "description": "Provider-reported subscription metadata. Unknown values remain null and never become local hard budgets or billed spend.",
         "properties": {
           "windows": {
@@ -34838,7 +34827,6 @@
       },
       "CodeAllowanceWindow": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "limit_id": {
             "type": "string",
@@ -34939,7 +34927,6 @@
         ]
       },
       "CodeAttempt": {
-        "additionalProperties": false,
         "description": "Metadata only. No request or response body, tools, headers or secrets are retained. Reserved tokens are conservative bounds, not reported usage; unreported consumption remains uncertain indefinitely. Cached and reasoning tokens are subsets.",
         "properties": {
           "upstream_status": {
@@ -35134,11 +35121,11 @@
             "maxProperties": 4,
             "propertyNames": {
               "type": "string",
-              "pattern": "^[A-Za-z][A-Za-z0-9_.-]{0,31}$"
+              "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:/-]{0,63}$"
             },
             "additionalProperties": {
               "type": "string",
-              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$"
+              "pattern": "^[^\\x00-\\x1f\\x7f]{1,256}$"
             }
           },
           "requested_model": {
@@ -35250,7 +35237,6 @@
         "type": "object"
       },
       "CodeAttemptList": {
-        "additionalProperties": false,
         "properties": {
           "items": {
             "items": {
@@ -35272,7 +35258,6 @@
         "type": "object"
       },
       "CodeBinding": {
-        "additionalProperties": false,
         "description": "Persistent per-key conversation tree identity. Retiring any member retires the whole tree; retirement never permits re-binding to another account. Account and principal are the tree's first account, which later models prefer; pins name the account each model is served from.",
         "properties": {
           "account_id": {
@@ -35369,7 +35354,6 @@
         "type": "object"
       },
       "CodeBindingList": {
-        "additionalProperties": false,
         "properties": {
           "items": {
             "items": {
@@ -35391,7 +35375,6 @@
         "type": "object"
       },
       "CodeBudget": {
-        "additionalProperties": false,
         "description": "Optional hard token caps. Both periods use UTC. All matching attempts in the period count, including earlier usage and uncertainty. Disabling does not release reservations. Route/key scope cannot change.",
         "properties": {
           "api_key_id": {
@@ -35455,7 +35438,6 @@
         "type": "object"
       },
       "CodeBudgetList": {
-        "additionalProperties": false,
         "properties": {
           "items": {
             "items": {
@@ -35477,7 +35459,6 @@
         "type": "object"
       },
       "CodeBudgetWrite": {
-        "additionalProperties": false,
         "properties": {
           "api_key_id": {
             "format": "uuid",
@@ -35530,7 +35511,6 @@
         "type": "object"
       },
       "CodeClientConfiguration": {
-        "additionalProperties": false,
         "properties": {
           "adapters": {
             "description": "The native families and plugin runner adapter IDs whose accounts serve the client's published models and exact aliases, in display order. A mixed route's configuration draws each model from its own family. Empty for paid-only setup.",
@@ -35702,7 +35682,6 @@
       },
       "CodeConfigurationFile": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "file": {
             "type": "string"
@@ -35727,7 +35706,6 @@
       },
       "CodeCountObservation": {
         "type": "object",
-        "additionalProperties": false,
         "description": "Observation and reset of one provider count limit, independent of other counts and percentage windows.",
         "properties": {
           "resets_at": {
@@ -35749,7 +35727,6 @@
       },
       "CodeCredits": {
         "type": "object",
-        "additionalProperties": false,
         "description": "Provider-reported credits. Informational: absence of add-on credits does not imply exhaustion of subscription windows, and credits do not override an exhausted window. Balance is a bounded decimal string, not inferred spend.",
         "properties": {
           "has_credits": {
@@ -35779,7 +35756,6 @@
         ]
       },
       "CodeDecision": {
-        "additionalProperties": false,
         "description": "Content-free account selection record for one admitted attempt or one WebSocket connection bind. Names the chosen account, why it served, the freshest allowance evidence kind behind it, and the class reason each other candidate was skipped. No prompt, response, header or credential content is retained.",
         "properties": {
           "id": {
@@ -35834,7 +35810,6 @@
           "skipped": {
             "type": "array",
             "items": {
-              "additionalProperties": false,
               "properties": {
                 "account_id": {
                   "format": "uuid",
@@ -35900,7 +35875,6 @@
         "type": "object"
       },
       "CodeDecisionList": {
-        "additionalProperties": false,
         "properties": {
           "items": {
             "items": {
@@ -35923,7 +35897,6 @@
       },
       "CodeModel": {
         "type": "object",
-        "additionalProperties": false,
         "description": "A published model currently reachable through eligible accounts in the route pool.",
         "required": [
           "id",
@@ -35975,7 +35948,6 @@
       },
       "CodeModelCapability": {
         "type": "object",
-        "additionalProperties": false,
         "required": [
           "protocol",
           "path",
@@ -36020,7 +35992,6 @@
       },
       "CodePaidTarget": {
         "type": "object",
-        "additionalProperties": false,
         "required": [
           "provider_id",
           "slot_id"
@@ -36042,7 +36013,6 @@
         }
       },
       "CodePin": {
-        "additionalProperties": false,
         "description": "The account a conversation tree serves one model from.",
         "properties": {
           "account_id": {
@@ -36096,7 +36066,6 @@
         "type": "object"
       },
       "CodePluginActivation": {
-        "additionalProperties": false,
         "properties": {
           "protocol": {
             "$ref": "#/components/schemas/CodePluginProtocol"
@@ -36124,7 +36093,6 @@
         "description": "Included usage requires a plan that covers the selected models. Metered accounts require an explicit paid target and a matching published price and slot."
       },
       "CodePluginBuild": {
-        "additionalProperties": false,
         "properties": {
           "id": {
             "type": "string",
@@ -36163,7 +36131,6 @@
         "type": "object"
       },
       "CodePluginBuildList": {
-        "additionalProperties": false,
         "properties": {
           "items": {
             "type": "array",
@@ -36185,7 +36152,6 @@
         "type": "object"
       },
       "CodePluginChange": {
-        "additionalProperties": false,
         "properties": {
           "id": {
             "type": "string",
@@ -36198,7 +36164,6 @@
         "type": "object"
       },
       "CodePluginChoice": {
-        "additionalProperties": false,
         "properties": {
           "label": {
             "type": "string"
@@ -36217,7 +36182,6 @@
         "type": "object"
       },
       "CodePluginCommand": {
-        "additionalProperties": false,
         "properties": {
           "kind": {
             "type": "string",
@@ -36258,7 +36222,6 @@
         "pattern": "^[a-f0-9]{64}$"
       },
       "CodePluginManifest": {
-        "additionalProperties": false,
         "properties": {
           "name": {
             "type": "string",
@@ -36310,7 +36273,6 @@
         "type": "object"
       },
       "CodePluginMethod": {
-        "additionalProperties": false,
         "properties": {
           "type": {
             "type": "string"
@@ -36335,7 +36297,6 @@
         "type": "object"
       },
       "CodePluginModel": {
-        "additionalProperties": false,
         "properties": {
           "id": {
             "type": "string"
@@ -36357,7 +36318,6 @@
         "type": "object"
       },
       "CodePluginOffer": {
-        "additionalProperties": false,
         "properties": {
           "runner_id": {
             "type": "string",
@@ -36379,7 +36339,6 @@
         "type": "object"
       },
       "CodePluginOption": {
-        "additionalProperties": false,
         "properties": {
           "key": {
             "type": "string"
@@ -36411,7 +36370,6 @@
         "type": "object"
       },
       "CodePluginPair": {
-        "additionalProperties": false,
         "properties": {
           "project_id": {
             "type": "string",
@@ -36434,7 +36392,6 @@
         "type": "object"
       },
       "CodePluginPairing": {
-        "additionalProperties": false,
         "properties": {
           "build_digest": {
             "$ref": "#/components/schemas/CodePluginDigest"
@@ -36462,7 +36419,6 @@
         "type": "object"
       },
       "CodePluginPermissions": {
-        "additionalProperties": false,
         "properties": {
           "origins": {
             "type": "array",
@@ -36492,7 +36448,6 @@
       },
       "CodePluginPersonalPool": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "pool_id": {
             "type": "string",
@@ -36515,7 +36470,6 @@
         ]
       },
       "CodePluginPrompt": {
-        "additionalProperties": false,
         "properties": {
           "type": {
             "type": "string"
@@ -36554,7 +36508,6 @@
       },
       "CodePluginRegistry": {
         "type": "object",
-        "additionalProperties": false,
         "required": [
           "packages"
         ],
@@ -36568,7 +36521,6 @@
         }
       },
       "CodePluginResult": {
-        "additionalProperties": false,
         "properties": {
           "status": {
             "$ref": "#/components/schemas/CodePluginStatus"
@@ -36592,7 +36544,6 @@
         "type": "object"
       },
       "CodePluginRunner": {
-        "additionalProperties": false,
         "properties": {
           "id": {
             "type": "string",
@@ -36689,7 +36640,6 @@
         "type": "object"
       },
       "CodePluginRunnerList": {
-        "additionalProperties": false,
         "properties": {
           "items": {
             "type": "array",
@@ -36711,7 +36661,6 @@
         "type": "object"
       },
       "CodePluginShare": {
-        "additionalProperties": false,
         "properties": {
           "id": {
             "type": "string",
@@ -36796,7 +36745,6 @@
         "type": "object"
       },
       "CodePluginShareList": {
-        "additionalProperties": false,
         "properties": {
           "items": {
             "type": "array",
@@ -36818,7 +36766,6 @@
         "type": "object"
       },
       "CodePluginStatus": {
-        "additionalProperties": false,
         "properties": {
           "signed_in": {
             "type": "boolean"
@@ -36873,7 +36820,6 @@
         "type": "object"
       },
       "CodePluginUsageAction": {
-        "additionalProperties": false,
         "properties": {
           "id": {
             "type": "string"
@@ -36892,7 +36838,6 @@
         "type": "object"
       },
       "CodePluginUsageResult": {
-        "additionalProperties": false,
         "properties": {
           "plan": {
             "type": "string"
@@ -36936,7 +36881,6 @@
         "type": "object"
       },
       "CodePluginUsageWindow": {
-        "additionalProperties": false,
         "properties": {
           "name": {
             "type": "string"
@@ -37007,7 +36951,6 @@
         "type": "object"
       },
       "CodePool": {
-        "additionalProperties": false,
         "properties": {
           "account_ids": {
             "items": {
@@ -37094,7 +37037,6 @@
         "type": "object"
       },
       "CodePoolList": {
-        "additionalProperties": false,
         "properties": {
           "items": {
             "items": {
@@ -37116,7 +37058,6 @@
         "type": "object"
       },
       "CodePoolWrite": {
-        "additionalProperties": false,
         "properties": {
           "account_ids": {
             "items": {
@@ -37182,7 +37123,6 @@
         "type": "object"
       },
       "CodeRefusal": {
-        "additionalProperties": false,
         "properties": {
           "api_key_id": {
             "format": "uuid",
@@ -37226,7 +37166,6 @@
         "type": "object"
       },
       "CodeRefusalList": {
-        "additionalProperties": false,
         "properties": {
           "items": {
             "items": {
@@ -37252,7 +37191,6 @@
           "object",
           "null"
         ],
-        "additionalProperties": false,
         "description": "Research subscription binding, frozen at publication. Requires an eligible Z.ai global account in the same project and pool; independent of inference models. Null disables research.",
         "properties": {
           "account_id": {
@@ -37280,7 +37218,6 @@
         ]
       },
       "CodeRevision": {
-        "additionalProperties": false,
         "properties": {
           "id": {
             "format": "uuid",
@@ -37297,7 +37234,6 @@
         "type": "object"
       },
       "CodeRevisionList": {
-        "additionalProperties": false,
         "properties": {
           "items": {
             "items": {
@@ -37319,7 +37255,6 @@
         "type": "object"
       },
       "CodeRoute": {
-        "additionalProperties": false,
         "description": "Dedicated coding contract. Base path is /code/{slug}. Native model identifiers remain unchanged by default. Exact aliases require explicit model rewriting. Draft writes do not change the immutable runtime release. Publication does no inference. Enabled is independent of ordinary provider activation.",
         "properties": {
           "adapters": {
@@ -37368,7 +37303,7 @@
             "type": "string"
           },
           "slug": {
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$",
             "type": "string"
           },
           "max_body_bytes": {
@@ -37473,7 +37408,6 @@
         "type": "object"
       },
       "CodeRouteList": {
-        "additionalProperties": false,
         "properties": {
           "items": {
             "items": {
@@ -37495,7 +37429,6 @@
         "type": "object"
       },
       "CodeRouteWrite": {
-        "additionalProperties": false,
         "properties": {
           "enabled": {
             "type": "boolean"
@@ -37512,7 +37445,7 @@
             "type": "string"
           },
           "slug": {
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$",
             "type": "string"
           },
           "max_body_bytes": {
@@ -37607,7 +37540,6 @@
         "type": "object"
       },
       "CodeTokenWindow": {
-        "additionalProperties": false,
         "properties": {
           "measured": {
             "format": "int64",
@@ -37643,7 +37575,6 @@
         "type": "object"
       },
       "CodeTokenWindows": {
-        "additionalProperties": false,
         "description": "Persistent reservations charged to this budget. Admission also includes matching attempts made before the budget was enabled; these window counters do not represent subscription allowance or currency.",
         "properties": {
           "id": {
@@ -37669,7 +37600,6 @@
         "type": "object"
       },
       "CodeTokenWindowsList": {
-        "additionalProperties": false,
         "properties": {
           "items": {
             "items": {
@@ -37692,7 +37622,6 @@
       },
       "CodexCredentialImportRequest": {
         "type": "object",
-        "additionalProperties": false,
         "required": [
           "credentials"
         ],
@@ -37711,7 +37640,6 @@
         }
       },
       "Commitment": {
-        "additionalProperties": false,
         "description": "Provisioned capacity the connection pays for: attempts bill at zero marginal cost and share the amount across each UTC calendar period by list-cost weight.",
         "properties": {
           "amount": {
@@ -37765,7 +37693,6 @@
       },
       "ConfigurationAgentDraft": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "project_id": {
             "type": "string",
@@ -37793,7 +37720,6 @@
       },
       "ConfigurationAgentPublication": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "project": {
             "type": "string"
@@ -37836,7 +37762,6 @@
       },
       "ConfigurationBillingImport": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "enabled": {
             "type": "boolean"
@@ -37880,7 +37805,6 @@
       },
       "ConfigurationCode": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "accounts": {
             "type": [
@@ -37924,7 +37848,6 @@
       },
       "ConfigurationCodeAccount": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "max_concurrency": {
             "$ref": "#/components/schemas/CodeAccountMaxConcurrency"
@@ -37986,7 +37909,6 @@
       },
       "ConfigurationCodeBindings": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "credentials": {
             "type": "object",
@@ -38014,7 +37936,6 @@
       },
       "ConfigurationCodeBudget": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "id": {
             "type": "string",
@@ -38086,7 +38007,6 @@
       },
       "ConfigurationCodeConnection": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "configuration": {
             "$ref": "#/components/schemas/ProviderConfiguration"
@@ -38101,7 +38021,6 @@
       },
       "ConfigurationCodePaidConnection": {
         "type": "object",
-        "additionalProperties": false,
         "required": [
           "provider",
           "slot_key_refs"
@@ -38123,7 +38042,6 @@
       },
       "ConfigurationCodePaidTarget": {
         "type": "object",
-        "additionalProperties": false,
         "required": [
           "provider",
           "slot",
@@ -38143,7 +38061,6 @@
       },
       "ConfigurationCodePool": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "id": {
             "type": "string",
@@ -38202,7 +38119,6 @@
       },
       "ConfigurationCodePublication": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "policy": {
             "$ref": "#/components/schemas/ConfigurationCodeRoutePolicy"
@@ -38227,7 +38143,6 @@
       },
       "ConfigurationCodeRoute": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "id": {
             "type": "string",
@@ -38237,7 +38152,7 @@
             "type": "string"
           },
           "slug": {
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$",
             "type": "string"
           },
           "draft": {
@@ -38255,7 +38170,6 @@
         ]
       },
       "ConfigurationCodeRoutePolicy": {
-        "additionalProperties": false,
         "properties": {
           "enabled": {
             "type": "boolean"
@@ -38591,7 +38505,6 @@
       },
       "ConfigurationGuardrail": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "name": {
             "type": "string",
@@ -38632,7 +38545,6 @@
       },
       "ConfigurationGuardrailAttachment": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "scope": {
             "type": "string",
@@ -38670,7 +38582,6 @@
       },
       "ConfigurationGuardrailPolicyEntry": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "name": {
             "type": "string"
@@ -38682,7 +38593,6 @@
             "type": "array",
             "items": {
               "type": "object",
-              "additionalProperties": false,
               "properties": {
                 "guardrail": {
                   "type": "string"
@@ -38728,7 +38638,6 @@
       },
       "ConfigurationMCPServer": {
         "type": "object",
-        "additionalProperties": false,
         "required": [
           "name",
           "project",
@@ -38857,7 +38766,6 @@
       },
       "ConfigurationOrganizationEntry": {
         "type": "object",
-        "additionalProperties": false,
         "required": [
           "name"
         ],
@@ -39293,7 +39201,7 @@
               "string",
               "null"
             ],
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$",
             "description": "Project limit-template name. Every non-null template dimension is a ceiling; inline limits may only tighten it. Updates propagate at authority refresh. Null detaches the reference."
           },
           "attribution_budgets": {
@@ -39457,7 +39365,6 @@
       },
       "ConfigurationRetrievalBinding": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "name": {
             "type": "string",
@@ -39766,7 +39673,6 @@
       },
       "ConfigurationSAML": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "default_role": {
             "type": [
@@ -39873,16 +39779,13 @@
                     "manager"
                   ]
                 }
-              },
-              "additionalProperties": false
+              }
             }
           }
-        },
-        "additionalProperties": false
+        }
       },
       "ConfigurationSink": {
         "type": "object",
-        "additionalProperties": false,
         "required": [
           "name",
           "type",
@@ -39903,7 +39806,7 @@
           "streams": {
             "type": "array",
             "minItems": 1,
-            "maxItems": 4,
+            "maxItems": 6,
             "uniqueItems": true,
             "items": {
               "type": "string",
@@ -40111,7 +40014,6 @@
       },
       "ConfigurationTemplateEntry": {
         "description": "A route template keyed by name. Applying stores it; provider activation and the template's apply operation generate its routes.",
-        "additionalProperties": false,
         "properties": {
           "name": {
             "type": "string"
@@ -40180,7 +40082,6 @@
       },
       "ConfigurationWorkloadIssuer": {
         "type": "object",
-        "additionalProperties": false,
         "required": [
           "name",
           "issuer",
@@ -40263,7 +40164,6 @@
       },
       "ConfigurationWorkloadMapping": {
         "type": "object",
-        "additionalProperties": false,
         "required": [
           "name",
           "match",
@@ -40275,8 +40175,8 @@
         "properties": {
           "name": {
             "type": "string",
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
-            "maxLength": 128
+            "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
+            "maxLength": 100
           },
           "match": {
             "type": "object",
@@ -40295,8 +40195,8 @@
           },
           "limit_template": {
             "type": "string",
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
-            "maxLength": 128
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$",
+            "maxLength": 256
           },
           "route_groups": {
             "type": "array",
@@ -40305,8 +40205,8 @@
             "uniqueItems": true,
             "items": {
               "type": "string",
-              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
-              "maxLength": 128
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$",
+              "maxLength": 256
             }
           },
           "scopes": {
@@ -40369,7 +40269,6 @@
         "description": "Owner-declared permissions, never project or template names chosen freely by the token. A registered subject stays bound to its first matching name/project."
       },
       "ConnectionLimits": {
-        "additionalProperties": false,
         "properties": {
           "max_concurrency": {
             "default": null,
@@ -40454,7 +40353,6 @@
         "type": "object"
       },
       "ConnectionOptions": {
-        "additionalProperties": false,
         "properties": {
           "bindings": {
             "additionalProperties": {
@@ -40581,7 +40479,6 @@
         "type": "object"
       },
       "ContinueGrantEnrollmentRequest": {
-        "additionalProperties": false,
         "properties": {
           "input": {
             "description": "What the upstream returned after the operator signed in: the whole loopback callback URL it redirected the browser to, or the code it displayed.",
@@ -40756,7 +40653,7 @@
             "uniqueItems": true,
             "items": {
               "type": "string",
-              "pattern": "^[A-Za-z][A-Za-z0-9_.-]{0,31}$"
+              "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:/-]{0,63}$"
             },
             "description": "Required attribution labels, in addition to project requirements. Missing labels return 400 missing_attribution before dispatch."
           },
@@ -40768,11 +40665,11 @@
             "maxProperties": 4,
             "propertyNames": {
               "type": "string",
-              "pattern": "^[A-Za-z][A-Za-z0-9_.-]{0,31}$"
+              "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:/-]{0,63}$"
             },
             "additionalProperties": {
               "type": "string",
-              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$"
+              "pattern": "^[^\\x00-\\x1f\\x7f]{1,256}$"
             },
             "description": "Operator-pinned labels added to accounting. Callers may omit them or supply the same value; overriding them is refused. Project pins also apply."
           },
@@ -40783,8 +40680,8 @@
             ],
             "items": {
               "type": "string",
-              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
-              "maxLength": 128
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$",
+              "maxLength": 256
             },
             "maxItems": 64,
             "uniqueItems": true,
@@ -40814,7 +40711,7 @@
               "string",
               "null"
             ],
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$",
             "description": "Project limit-template name. Every non-null template dimension is a ceiling; inline limits may only tighten it. Updates propagate at authority refresh. Null detaches the reference."
           },
           "weekly_cost_limit": {
@@ -40934,7 +40831,7 @@
               "string",
               "null"
             ],
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$",
             "description": "Project limit-template name. Every non-null template dimension is a ceiling; inline limits may only tighten it. Updates propagate at authority refresh. Null detaches the reference."
           },
           "requests_per_minute": {
@@ -41001,7 +40898,6 @@
       },
       "CreateBudgetIncreaseRequest": {
         "type": "object",
-        "additionalProperties": false,
         "required": [
           "target",
           "window",
@@ -41045,7 +40941,6 @@
       },
       "CreateBudgetIncreaseRequestRequest": {
         "type": "object",
-        "additionalProperties": false,
         "required": [
           "project_id",
           "window",
@@ -41275,7 +41170,6 @@
       },
       "CreateGuardrailRequest": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "name": {
             "type": "string",
@@ -41357,7 +41251,6 @@
       },
       "CreateMCPServerRequest": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "name": {
             "type": "string",
@@ -41581,7 +41474,6 @@
         "type": "object"
       },
       "CreateNetworkCredentialRequest": {
-        "additionalProperties": false,
         "properties": {
           "credential": {
             "description": "UTF-8 JSON containing proxy_username/proxy_password and/or client_certificate_pem/client_key_pem. Stored encrypted; both client certificate and private key must be supplied together.",
@@ -41752,7 +41644,6 @@
         "type": "object"
       },
       "CreateProviderRequest": {
-        "additionalProperties": false,
         "properties": {
           "configuration": {
             "$ref": "#/components/schemas/ProviderConfiguration"
@@ -41972,7 +41863,6 @@
       },
       "CreateSinkRequest": {
         "type": "object",
-        "additionalProperties": false,
         "required": [
           "name",
           "type",
@@ -41993,7 +41883,7 @@
           "streams": {
             "type": "array",
             "minItems": 1,
-            "maxItems": 4,
+            "maxItems": 6,
             "uniqueItems": true,
             "items": {
               "type": "string",
@@ -42044,7 +41934,6 @@
         }
       },
       "CredentialGrant": {
-        "additionalProperties": false,
         "description": "What grant enrollment recorded on a credential version, and when the current access token of the grant beneath it expires. Grant material never leaves OLP.",
         "properties": {
           "expires_at": {
@@ -42179,7 +42068,6 @@
         "type": "object"
       },
       "CredentialSlot": {
-        "additionalProperties": false,
         "properties": {
           "allowed_api_keys": {
             "default": [],
@@ -42320,7 +42208,6 @@
         "type": "object"
       },
       "CredentialSlotDetail": {
-        "additionalProperties": false,
         "properties": {
           "allowed_api_keys": {
             "default": [],
@@ -42477,7 +42364,6 @@
         ]
       },
       "DelegationConsent": {
-        "additionalProperties": false,
         "properties": {
           "consent": {
             "description": "One-use consent code, shown only once and bound to the selected agent.",
@@ -42500,7 +42386,6 @@
         "type": "object"
       },
       "DelegationConsentRequest": {
-        "additionalProperties": false,
         "properties": {
           "agent_id": {
             "format": "uuid",
@@ -42672,7 +42557,6 @@
         "type": "object"
       },
       "DiscountRequest": {
-        "additionalProperties": false,
         "properties": {
           "provider_kind": {
             "$ref": "#/components/schemas/ProviderKind"
@@ -42756,7 +42640,6 @@
       },
       "EndUserLimits": {
         "type": "object",
-        "additionalProperties": false,
         "description": "A complete limit set. Null or omitted dimensions are unlimited.",
         "properties": {
           "requests_per_minute": {
@@ -42814,7 +42697,6 @@
       },
       "EndUserPolicy": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "defaults": {
             "$ref": "#/components/schemas/EndUserLimits"
@@ -42844,13 +42726,12 @@
               "string",
               "null"
             ],
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$",
             "description": "Project limit-template name. Every non-null template dimension is a ceiling; inline limits may only tighten it. Updates propagate at authority refresh. Null detaches the reference."
           }
         }
       },
       "EnrollPasswordRequest": {
-        "additionalProperties": false,
         "properties": {
           "new_password": {
             "type": "string",
@@ -42864,7 +42745,6 @@
       },
       "ExecutionDebit": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "id": {
             "type": "string",
@@ -42959,7 +42839,6 @@
       },
       "ExecutionDebitList": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "items": {
             "type": "array",
@@ -42981,7 +42860,6 @@
         ]
       },
       "ExperimentSide": {
-        "additionalProperties": false,
         "type": "object",
         "properties": {
           "successes": {
@@ -43267,7 +43145,6 @@
       },
       "ExternalCredentialReference": {
         "type": "object",
-        "additionalProperties": false,
         "required": [
           "store",
           "secret_id",
@@ -43561,7 +43438,6 @@
       },
       "GoogleBillingScope": {
         "type": "object",
-        "additionalProperties": false,
         "required": [
           "billing_account_id",
           "bigquery_project_id",
@@ -43591,7 +43467,6 @@
         }
       },
       "GrantDeviceAuthorization": {
-        "additionalProperties": false,
         "description": "A device authorization the operator approves upstream: they open the verification URL, on any device, enter the user code and approve, while status requests poll the enrollment.",
         "properties": {
           "interval": {
@@ -43617,7 +43492,6 @@
         "type": "object"
       },
       "GrantEnrollment": {
-        "additionalProperties": false,
         "description": "A grant enrollment in progress, with either an authorization URL or a device authorization. With an authorization URL, the operator opens it, signs in upstream, and continues the enrollment with what the upstream returns before it expires; it is continued once. With a device authorization, the operator approves the device upstream while status requests poll the enrollment until it completes, is denied or expires. Any control replica serves either.",
         "properties": {
           "authorization_url": {
@@ -43662,7 +43536,6 @@
         "type": "object"
       },
       "GrantEnrollmentCompletion": {
-        "additionalProperties": false,
         "description": "The credential version grant enrollment created, with the grant beneath it, staged on the enrollment's credential slot of the provider draft like a rotated credential.",
         "properties": {
           "credential_id": {
@@ -43698,7 +43571,6 @@
         "type": "object"
       },
       "GrantEnrollmentStatus": {
-        "additionalProperties": false,
         "description": "Where a grant enrollment by device authorization stands.",
         "properties": {
           "completion": {
@@ -43729,7 +43601,6 @@
       },
       "GuardrailActivation": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "revision_id": {
             "type": "string",
@@ -43742,7 +43613,6 @@
       },
       "GuardrailApplyInput": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "policy_revision_id": {
             "type": "string",
@@ -43773,7 +43643,6 @@
       },
       "GuardrailApplyResult": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "segments": {
             "type": "array",
@@ -43801,7 +43670,6 @@
       },
       "GuardrailAttachment": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "id": {
             "type": "string",
@@ -43855,7 +43723,6 @@
       },
       "GuardrailCredential": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "id": {
             "type": "string",
@@ -43882,7 +43749,6 @@
       },
       "GuardrailCredentialInput": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "project_id": {
             "type": "string",
@@ -43904,7 +43770,6 @@
       },
       "GuardrailEvidence": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "guardrail_id": {
             "type": "string"
@@ -43968,7 +43833,6 @@
       },
       "GuardrailFixture": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "id": {
             "type": "string",
@@ -44007,7 +43871,6 @@
       },
       "GuardrailFixtureOutcome": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "outcome": {
             "type": "string",
@@ -44028,7 +43891,6 @@
       },
       "GuardrailFixtureReport": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "baseline_policy_revision_id": {
             "type": "string",
@@ -44057,7 +43919,6 @@
       },
       "GuardrailFixtureResult": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "id": {
             "type": "string"
@@ -44098,7 +43959,6 @@
       },
       "GuardrailFixtureRunInput": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "baseline_policy_revision_id": {
             "type": "string",
@@ -44132,7 +43992,6 @@
       },
       "GuardrailListResponse": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "items": {
             "type": "array",
@@ -44153,7 +44012,6 @@
       },
       "GuardrailPolicy": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "id": {
             "type": "string",
@@ -44214,7 +44072,6 @@
       },
       "GuardrailPolicyEntry": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "guardrail_id": {
             "type": "string",
@@ -44258,7 +44115,6 @@
       },
       "GuardrailPolicyInput": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "name": {
             "type": "string"
@@ -44282,7 +44138,6 @@
       },
       "GuardrailPreviewEntry": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "policy_id": {
             "type": "string"
@@ -44348,7 +44203,6 @@
       },
       "GuardrailPreviewResponse": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "release_id": {
             "type": "string",
@@ -44388,7 +44242,6 @@
       },
       "GuardrailResponse": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "id": {
             "type": "string",
@@ -44463,7 +44316,6 @@
       },
       "GuardrailRevisionResponse": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "id": {
             "type": "string",
@@ -44509,7 +44361,6 @@
       },
       "GuardrailSegment": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "id": {
             "type": "string",
@@ -44605,7 +44456,6 @@
         ]
       },
       "HealthProbe": {
-        "additionalProperties": false,
         "description": "Opts the connection into active health probes: bounded synthetic requests accounted to the installation.",
         "properties": {
           "interval_seconds": {
@@ -44858,7 +44708,6 @@
       },
       "InspectedEffectiveRequest": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "fields": {
             "type": "array",
@@ -44893,7 +44742,6 @@
       },
       "InspectedPart": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "kind": {
             "type": "string",
@@ -44925,7 +44773,6 @@
       },
       "InspectedRequestField": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "field": {
             "type": "string"
@@ -44968,7 +44815,6 @@
       },
       "InspectedServingIdentity": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "provider_revision_id": {
             "type": "string",
@@ -45008,7 +44854,6 @@
       },
       "InspectedTurn": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "scope": {
             "type": "string",
@@ -45062,7 +44907,6 @@
       },
       "InstallationBrandingResponse": {
         "type": "object",
-        "additionalProperties": false,
         "required": [
           "name",
           "logo",
@@ -45091,7 +44935,6 @@
               "object",
               "null"
             ],
-            "additionalProperties": false,
             "required": [
               "300",
               "400",
@@ -45130,7 +44973,6 @@
       },
       "InteractionDisposition": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "disposition": {
             "type": "string"
@@ -45154,7 +44996,6 @@
       },
       "InteractionIncompatibility": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "code": {
             "type": "string"
@@ -45178,7 +45019,6 @@
       },
       "InteractionInspection": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "class": {
             "type": "string"
@@ -45268,7 +45108,6 @@
       },
       "InteractionObligations": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "continuation": {
             "type": "string"
@@ -45332,7 +45171,6 @@
       },
       "Investigation": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "id": {
             "type": "string",
@@ -45373,7 +45211,6 @@
       },
       "InvestigationEvidence": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "kind": {
             "type": "string",
@@ -45399,7 +45236,6 @@
       },
       "InvestigationEvidenceView": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "kind": {
             "type": "string",
@@ -45430,7 +45266,6 @@
       },
       "InvestigationFilters": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "from": {
             "type": "string",
@@ -45468,7 +45303,6 @@
       },
       "InvestigationList": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "items": {
             "type": "array",
@@ -45491,7 +45325,6 @@
       },
       "InvestigationWrite": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "project_id": {
             "type": "string",
@@ -45661,7 +45494,6 @@
       },
       "KeyExpiringEvent": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "event": {
             "type": "string",
@@ -45716,7 +45548,7 @@
         "maxProperties": 64,
         "propertyNames": {
           "type": "string",
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$"
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$"
         },
         "additionalProperties": {
           "$ref": "#/components/schemas/EndUserLimits"
@@ -45741,7 +45573,6 @@
       },
       "MCPCatalogModifiedTool": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "name": {
             "type": "string",
@@ -45789,7 +45620,6 @@
       },
       "MCPCatalogPreviewResponse": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "server_id": {
             "type": "string",
@@ -45881,7 +45711,6 @@
       },
       "MCPCatalogToolsetReference": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "id": {
             "type": "string",
@@ -45933,12 +45762,10 @@
         "required": [
           "issuer",
           "audience"
-        ],
-        "additionalProperties": false
+        ]
       },
       "MCPEntraOBO": {
         "type": "object",
-        "additionalProperties": false,
         "required": [
           "issuer"
         ],
@@ -45952,7 +45779,6 @@
       },
       "MCPExecutableFile": {
         "type": "object",
-        "additionalProperties": false,
         "required": [
           "name",
           "digest",
@@ -45973,7 +45799,6 @@
       },
       "MCPExecutableList": {
         "type": "object",
-        "additionalProperties": false,
         "required": [
           "enabled",
           "items"
@@ -45992,7 +45817,6 @@
       },
       "MCPExecutablePermission": {
         "type": "object",
-        "additionalProperties": false,
         "required": [
           "name",
           "digest",
@@ -46016,7 +45840,6 @@
         }
       },
       "MCPExecutablePermitRequest": {
-        "additionalProperties": false,
         "properties": {
           "acknowledge_risk": {
             "description": "Must be true: the owner acknowledges that a native MCP executable runs with the operating system privileges of OLP's processes, outside confinement, and can reach anything they can.",
@@ -46036,7 +45859,6 @@
       },
       "MCPGrantAuthorization": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "state": {
             "type": "string",
@@ -46062,7 +45884,6 @@
       },
       "MCPGrantAuthorizationRequest": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "flow": {
             "type": "string",
@@ -46078,7 +45899,6 @@
       },
       "MCPGrantBinding": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "server_id": {
             "type": "string",
@@ -46116,7 +45936,6 @@
       },
       "MCPGrantClaimResponse": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "enrollment": {
             "$ref": "#/components/schemas/MCPGrantEnrollment"
@@ -46135,7 +45954,6 @@
       },
       "MCPGrantCompletionRequest": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "code": {
             "type": "string",
@@ -46157,7 +45975,6 @@
       },
       "MCPGrantDeviceChallenge": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "verification_url": {
             "type": "string",
@@ -46185,7 +46002,6 @@
       },
       "MCPGrantEnrollment": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "id": {
             "type": "string",
@@ -46215,7 +46031,6 @@
       },
       "MCPGrantHandoff": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "enrollment_id": {
             "type": "string",
@@ -46238,7 +46053,6 @@
       },
       "MCPGrantIdentity": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "kind": {
             "type": "string",
@@ -46284,15 +46098,13 @@
         "required": [
           "hook",
           "outcome"
-        ],
-        "additionalProperties": false
+        ]
       },
       "MCPOAuthConfiguration": {
         "type": [
           "object",
           "null"
         ],
-        "additionalProperties": false,
         "properties": {
           "client_id": {
             "type": "string",
@@ -46344,7 +46156,6 @@
       },
       "MCPRegisteredCatalog": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "protocol_version": {
             "type": "string",
@@ -46375,7 +46186,6 @@
       },
       "MCPRegisteredTool": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "name": {
             "type": "string",
@@ -46399,7 +46209,6 @@
       },
       "MCPServerListResponse": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "items": {
             "type": "array",
@@ -46421,7 +46230,6 @@
       },
       "MCPServerResponse": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "id": {
             "type": "string",
@@ -46561,7 +46369,6 @@
       },
       "MCPServerRevisionResponse": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "id": {
             "type": "string",
@@ -46663,7 +46470,6 @@
       },
       "MCPServerSummary": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "id": {
             "type": "string",
@@ -46799,7 +46605,6 @@
       },
       "MCPStdioBinding": {
         "type": "object",
-        "additionalProperties": false,
         "required": [
           "executable",
           "digest"
@@ -46817,7 +46622,6 @@
       },
       "MCPToolCallList": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "items": {
             "type": "array",
@@ -46840,7 +46644,6 @@
       },
       "MCPToolCallResolveRequest": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "outcome": {
             "type": "string",
@@ -46871,7 +46674,6 @@
       },
       "MCPToolCallResponse": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "id": {
             "type": "string",
@@ -47063,7 +46865,6 @@
       },
       "MCPUserGrantList": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "items": {
             "type": "array",
@@ -47086,7 +46887,6 @@
       },
       "MCPUserGrantStanding": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "id": {
             "type": "string",
@@ -47133,7 +46933,6 @@
       },
       "MFABootstrapSession": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "session": {
             "$ref": "#/components/schemas/SessionResponse"
@@ -47152,7 +46951,6 @@
       },
       "MFAChallenge": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "challenge": {
             "type": "string"
@@ -47197,7 +46995,6 @@
       },
       "MFAEnrollment": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "kind": {
             "type": "string",
@@ -47235,7 +47032,6 @@
       },
       "MFAEnrollmentComplete": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "enrolled": {
             "type": "boolean"
@@ -47257,7 +47053,6 @@
       },
       "MFAEnrollmentRequest": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "kind": {
             "type": "string",
@@ -47283,7 +47078,6 @@
       },
       "MFARecoveryCodes": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "recovery_codes": {
             "type": [
@@ -47301,7 +47095,6 @@
       },
       "MFAStatus": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "etag": {
             "type": "string",
@@ -47318,7 +47111,6 @@
             "type": "array",
             "items": {
               "type": "object",
-              "additionalProperties": false,
               "properties": {
                 "id": {
                   "type": "string",
@@ -47369,7 +47161,6 @@
       },
       "MFAVerificationRequest": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "challenge": {
             "type": "string",
@@ -47400,7 +47191,6 @@
       "ManagedRunEvidence": {
         "type": "object",
         "description": "Gateway-observed run metadata exported by a managed sink.",
-        "additionalProperties": false,
         "properties": {
           "id": {
             "type": "string",
@@ -47436,7 +47226,6 @@
       "ManagedRunEvidenceEvent": {
         "type": "object",
         "description": "Managed sink evidence envelope.",
-        "additionalProperties": false,
         "properties": {
           "version": {
             "type": "integer",
@@ -47473,7 +47262,6 @@
       "ManagedTraceSpanEvidence": {
         "type": "object",
         "description": "Client-asserted trace span metadata exported by a managed sink. Nanosecond timestamps are decimal strings.",
-        "additionalProperties": false,
         "properties": {
           "id": {
             "type": "string",
@@ -47539,7 +47327,6 @@
           },
           "attributes": {
             "type": "object",
-            "additionalProperties": false,
             "properties": {
               "gen_ai.usage.input_tokens": {
                 "type": "integer",
@@ -47592,7 +47379,6 @@
       "ManagedTraceSpanEvidenceEvent": {
         "type": "object",
         "description": "Managed sink evidence envelope.",
-        "additionalProperties": false,
         "properties": {
           "version": {
             "type": "integer",
@@ -48076,11 +47862,9 @@
         "required": [
           "items",
           "prices_visible"
-        ],
-        "additionalProperties": false
+        ]
       },
       "ModelLifecycle": {
-        "additionalProperties": false,
         "description": "A model's deprecation and retirement as its vendor documents them in the reference catalog.",
         "properties": {
           "deprecated_at": {
@@ -48117,7 +47901,6 @@
         "type": "object"
       },
       "ModelMetadata": {
-        "additionalProperties": false,
         "properties": {
           "canonical_model": {
             "default": null,
@@ -48817,7 +48600,6 @@
       "NotificationSilence": {
         "description": "One time window on a project-scoped route.latency webhook rule. The start is inclusive and the end is exclusive.",
         "type": "object",
-        "additionalProperties": false,
         "required": [
           "starts_at",
           "ends_at"
@@ -48846,7 +48628,6 @@
       "ObservabilityRunEvidence": {
         "type": "object",
         "description": "Gateway-observed run metadata exported by an observability sink.",
-        "additionalProperties": false,
         "properties": {
           "run_id": {
             "type": "string",
@@ -48893,7 +48674,6 @@
       "ObservabilityRunEvidenceEvent": {
         "type": "object",
         "description": "Observability sink evidence envelope. The same object appears as a JSONL line or an OTLP log body.",
-        "additionalProperties": false,
         "properties": {
           "version": {
             "type": "integer",
@@ -48948,7 +48728,6 @@
       "ObservabilityTraceSpanEvidence": {
         "type": "object",
         "description": "Client-asserted trace span metadata exported by an observability sink.",
-        "additionalProperties": false,
         "properties": {
           "id": {
             "type": "string",
@@ -49014,7 +48793,6 @@
           },
           "attributes": {
             "type": "object",
-            "additionalProperties": false,
             "properties": {
               "gen_ai.usage.input_tokens": {
                 "type": "integer",
@@ -49057,7 +48835,6 @@
       "ObservabilityTraceSpanEvidenceEvent": {
         "type": "object",
         "description": "Observability sink evidence envelope. The same object appears as a JSONL line or an OTLP log body.",
-        "additionalProperties": false,
         "properties": {
           "version": {
             "type": "integer",
@@ -49387,7 +49164,6 @@
       },
       "OperationDialect": {
         "type": "object",
-        "additionalProperties": false,
         "required": [
           "id",
           "revision",
@@ -49441,7 +49217,6 @@
       },
       "OperationDialectList": {
         "type": "object",
-        "additionalProperties": false,
         "required": [
           "items"
         ],
@@ -49493,7 +49268,6 @@
       },
       "Organization": {
         "type": "object",
-        "additionalProperties": false,
         "required": [
           "id",
           "name",
@@ -49593,8 +49367,7 @@
           "active": {
             "type": "boolean"
           }
-        },
-        "additionalProperties": false
+        }
       },
       "OrganizationMembers": {
         "type": "object",
@@ -49614,11 +49387,9 @@
               "null"
             ]
           }
-        },
-        "additionalProperties": false
+        }
       },
       "OverviewResponse": {
-        "additionalProperties": false,
         "description": "Aggregate counts the console overview needs; one round-trip instead of paginating every collection.",
         "properties": {
           "active_providers": {
@@ -49653,7 +49424,6 @@
         "type": "object"
       },
       "PassthroughConfig": {
-        "additionalProperties": false,
         "description": "Governed pass-through binding. Its presence makes the route a pass-through route, neither strict nor transformed, advertised as uncertified and bound to exactly one connection. Paths are anchored segment patterns where * matches one nonempty segment.",
         "properties": {
           "dialect": {
@@ -50044,7 +49814,6 @@
         "type": "object"
       },
       "Plugin": {
-        "additionalProperties": false,
         "description": "An installed confined WebAssembly plugin: its digest and the manifest it declared.",
         "properties": {
           "abi_version": {
@@ -50120,7 +49889,6 @@
         "type": "object"
       },
       "PluginApprovalRequest": {
-        "additionalProperties": false,
         "properties": {
           "origins": {
             "description": "Exactly the origins the plugin declares, in any order.",
@@ -50137,7 +49905,6 @@
         "type": "object"
       },
       "PluginCapabilities": {
-        "additionalProperties": false,
         "description": "Optional non-provider capabilities a plugin implements.",
         "properties": {
           "guardrail": {
@@ -50150,7 +49917,6 @@
         "type": "object"
       },
       "PluginDiscovery": {
-        "additionalProperties": false,
         "description": "The upstream's model listing, which discovery reads with the provider's credential placed as for every request. Without it, operators declare a plugin provider's models.",
         "properties": {
           "id": {
@@ -50183,7 +49949,6 @@
         "type": "object"
       },
       "PluginEnvelope": {
-        "additionalProperties": false,
         "description": "The upstream's own JSON object around the dialect's bodies. OLP wraps each request body in it and unwraps each successful response and stream event; a response or event without the response member, such as an upstream error, reaches the dialect as it is.",
         "properties": {
           "fields": {
@@ -50207,7 +49972,6 @@
         "type": "object"
       },
       "PluginFailureRule": {
-        "additionalProperties": false,
         "description": "Classifies the upstream failures it matches: unsuccessful responses by status and the error their body states, and errors stated in-band, such as a stream's error event, by code and type. It matches when every value it declares matches exactly, and declares at least one.",
         "properties": {
           "class": {
@@ -50243,7 +50007,6 @@
         "type": "object"
       },
       "PluginGrantAuthentication": {
-        "additionalProperties": false,
         "description": "Declares that providers using the profile authenticate with a grant the plugin enrolls. In the profile's hosting templates, {credential} stands for the grant's current access token.",
         "properties": {
           "facts": {
@@ -50265,7 +50028,6 @@
         "type": "object"
       },
       "PluginHosting": {
-        "additionalProperties": false,
         "description": "A profile's hosting adaptation, which OLP runs: the address the dialect's paths extend, the declared headers and query parameters, the upstream's model listing, the classification of its failures, any envelope and rewrites of the dialect's bodies, and whether the upstream serves only streaming requests. The address and header and query values are templates in which {credential} stands for the provider's static credential or its grant's current access token and {options.<name>} for its value of one of the profile's required options; header and query values may also use {grant.<name>} for a grant fact the profile declares, and the address may begin with one that holds the upstream's base URL. A profile with an envelope or rewrites, or that forces streaming, serves transformed routes only.",
         "properties": {
           "address": {
@@ -50323,7 +50085,6 @@
         "type": "object"
       },
       "PluginIndexEntry": {
-        "additionalProperties": false,
         "description": "A reviewed plugin and its source.",
         "properties": {
           "description": {
@@ -50365,7 +50126,6 @@
         "type": "object"
       },
       "PluginIndexRelease": {
-        "additionalProperties": false,
         "description": "A reviewed build of a plugin: an owner installs exactly this module digest and approves exactly these origins.",
         "properties": {
           "abi_version": {
@@ -50427,7 +50187,6 @@
         "type": "object"
       },
       "PluginIndexResponse": {
-        "additionalProperties": false,
         "description": "The signed index of reviewed plugins this release ships.",
         "properties": {
           "items": {
@@ -50458,7 +50217,6 @@
         "type": "object"
       },
       "PluginListResponse": {
-        "additionalProperties": false,
         "properties": {
           "items": {
             "items": {
@@ -50473,7 +50231,6 @@
         "type": "object"
       },
       "PluginManifest": {
-        "additionalProperties": false,
         "description": "What a plugin declared at install. It never changes for a digest.",
         "properties": {
           "capabilities": {
@@ -50512,7 +50269,6 @@
         "type": "object"
       },
       "PluginOption": {
-        "additionalProperties": false,
         "description": "A non-secret setting a plugin profile declares, such as an account ID, a region or a project, whose value the operator sets on each provider using the profile. Values are text of 1-256 characters without control characters.",
         "properties": {
           "description": {
@@ -50550,7 +50306,6 @@
         "type": "object"
       },
       "PluginPagination": {
-        "additionalProperties": false,
         "description": "How a model listing continues: a page's cursor field holds the next page's cursor, which discovery sends back in the parameter query parameter. A page without a cursor, or whose more field is not true when one is declared, is the last.",
         "properties": {
           "cursor": {
@@ -50578,7 +50333,6 @@
         "type": "object"
       },
       "PluginPredicate": {
-        "additionalProperties": false,
         "description": "Runs the route_predicate hook of an approved, confined plugin over the request features. It can only narrow the candidate set.",
         "properties": {
           "digest": {
@@ -50593,7 +50347,6 @@
         "type": "object"
       },
       "PluginProfile": {
-        "additionalProperties": false,
         "description": "A provider profile the plugin supplies around a built-in dialect.",
         "properties": {
           "dialect": {
@@ -50634,7 +50387,6 @@
         "type": "object"
       },
       "PluginRewrite": {
-        "additionalProperties": false,
         "description": "A declared change to one member of the dialect's request body.",
         "properties": {
           "op": {
@@ -50684,22 +50436,19 @@
       },
       "PollingBillingScope": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "project_ids": {
             "type": "array",
             "maxItems": 100,
             "items": {
-              "type": "string",
-              "pattern": "^proj_[A-Za-z0-9]{1,64}$"
+              "type": "string"
             }
           },
           "workspace_ids": {
             "type": "array",
             "maxItems": 100,
             "items": {
-              "type": "string",
-              "pattern": "^(wrkspc_[A-Za-z0-9]{1,64}|default)$"
+              "type": "string"
             }
           }
         },
@@ -50711,7 +50460,6 @@
         }
       },
       "PriceCeiling": {
-        "additionalProperties": false,
         "properties": {
           "input_per_million": {
             "default": null,
@@ -51154,7 +50902,6 @@
         "type": "object"
       },
       "PriceTier": {
-        "additionalProperties": false,
         "description": "Per-million rates that apply once an attempt's input tokens exceed above_input_tokens. A tier replaces the entry's whole per-million rate set, so it names exactly the per-million fields the entry names.",
         "properties": {
           "above_input_tokens": {
@@ -51264,7 +51011,6 @@
         "type": "object"
       },
       "PriceWindowPeriod": {
-        "additionalProperties": false,
         "properties": {
           "days": {
             "description": "ISO weekdays the period applies on: 1 is Monday, 7 is Sunday.",
@@ -51303,7 +51049,6 @@
         "type": "object"
       },
       "PriceWindows": {
-        "additionalProperties": false,
         "description": "Time-of-day and day-of-week multipliers evaluated in the named zone at the attempt's start.",
         "properties": {
           "periods": {
@@ -51326,7 +51071,6 @@
         "type": "object"
       },
       "PricingQuoteRequest": {
-        "additionalProperties": false,
         "type": "object",
         "required": [
           "provider_id",
@@ -51347,7 +51091,6 @@
           },
           "usage": {
             "type": "object",
-            "additionalProperties": false,
             "description": "Attempt usage dimensions, the same members accounting records.",
             "properties": {
               "input_tokens": {
@@ -51451,7 +51194,6 @@
         }
       },
       "PricingQuoteResponse": {
-        "additionalProperties": false,
         "type": "object",
         "required": [
           "currency",
@@ -51526,7 +51268,6 @@
               "object",
               "null"
             ],
-            "additionalProperties": false,
             "properties": {
               "amount": {
                 "type": "string"
@@ -51880,7 +51621,6 @@
         "type": "object"
       },
       "PricingSourceSnapshotCatalog": {
-        "additionalProperties": false,
         "description": "Signed reference catalog a snapshot was mapped from.",
         "properties": {
           "key_id": {
@@ -51924,7 +51664,6 @@
         "type": "object"
       },
       "PriorityShares": {
-        "additionalProperties": false,
         "description": "Percentages of the quota each admission class may hold once usage passes saturation_percent; they sum to 100.",
         "properties": {
           "critical": {
@@ -52163,7 +51902,6 @@
           "templates",
           "etag"
         ],
-        "additionalProperties": false,
         "properties": {
           "templates": {
             "$ref": "#/components/schemas/LimitTemplates"
@@ -52337,7 +52075,6 @@
       },
       "PromptCachePolicy": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "positions": {
             "type": "array",
@@ -52376,7 +52113,6 @@
       },
       "PromptDefaultParameters": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "temperature": {
             "type": "number",
@@ -52398,7 +52134,6 @@
       "PromptDefinition": {
         "type": "object",
         "description": "Structured prompt with role-tagged messages and a strict string variable schema.",
-        "additionalProperties": false,
         "properties": {
           "messages": {
             "type": "array",
@@ -52422,7 +52157,6 @@
       },
       "PromptLabelWrite": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "revision_id": {
             "type": "string",
@@ -52435,7 +52169,6 @@
       },
       "PromptMessage": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "role": {
             "type": "string",
@@ -52457,7 +52190,6 @@
       },
       "PromptVariableProperty": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "type": {
             "type": "string",
@@ -52472,7 +52204,6 @@
       },
       "PromptVariableSchema": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "type": {
             "type": "string",
@@ -52591,7 +52322,6 @@
         "type": "object"
       },
       "ProviderCatalogSuggestion": {
-        "additionalProperties": false,
         "description": "The reference catalog's facts for one of a provider's models.",
         "properties": {
           "capabilities": {
@@ -52662,7 +52392,6 @@
         "type": "object"
       },
       "ProviderCatalogSuggestionListResponse": {
-        "additionalProperties": false,
         "properties": {
           "catalog": {
             "$ref": "#/components/schemas/ReferenceCatalog"
@@ -52686,7 +52415,6 @@
         "type": "object"
       },
       "ProviderConfiguration": {
-        "additionalProperties": false,
         "properties": {
           "api_version": {
             "type": [
@@ -52714,7 +52442,6 @@
               "object",
               "null"
             ],
-            "additionalProperties": false,
             "description": "Operator-owned object-storage prefixes used by Vertex batch prediction or Bedrock batch inference. These values are nonsecret.",
             "properties": {
               "input_uri_prefix": {
@@ -53600,7 +53327,6 @@
         "type": "object"
       },
       "ProviderNetworkOptions": {
-        "additionalProperties": false,
         "description": "Public per-provider transport configuration. max_idle_conns_per_host must not exceed either explicitly configured total idle or per-host active connection limits. Redirects and environment proxies are refused.",
         "properties": {
           "connect_timeout_ms": {
@@ -53664,7 +53390,6 @@
         "type": "object"
       },
       "ProviderOperationDefaults": {
-        "additionalProperties": false,
         "description": "Typed defaults for one operation and dialect. At most 64 total values and native_options; client-supplied members always take precedence.",
         "properties": {
           "dialect": {
@@ -53917,7 +53642,6 @@
         "type": "object"
       },
       "ProviderProfilePlugin": {
-        "additionalProperties": false,
         "description": "The installed provider plugin that supplies a profile.",
         "properties": {
           "digest": {
@@ -54048,7 +53772,6 @@
       },
       "ProviderResourceEndpoint": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "operation": {
             "type": "string"
@@ -54136,7 +53859,6 @@
               "null"
             ],
             "description": "Metadata-only batch settlement progress, when the resource has a settlement record.",
-            "additionalProperties": false,
             "properties": {
               "state": {
                 "type": "string"
@@ -54634,7 +54356,6 @@
         "type": "object"
       },
       "ProviderServingBinding": {
-        "additionalProperties": false,
         "description": "Serving environment identity independent of credentials. A binding may select a model or Azure deployment, never both. Region must match the provider connection.",
         "properties": {
           "defaults": {
@@ -54840,7 +54561,6 @@
       },
       "PutBillingImportRequest": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "enabled": {
             "type": "boolean",
@@ -54859,7 +54579,6 @@
               },
               {
                 "type": "object",
-                "additionalProperties": false,
                 "required": [
                   "auth_mode"
                 ],
@@ -54884,7 +54603,6 @@
               },
               {
                 "type": "object",
-                "additionalProperties": false,
                 "required": [
                   "auth_mode"
                 ],
@@ -54904,7 +54622,6 @@
               },
               {
                 "type": "object",
-                "additionalProperties": false,
                 "required": [
                   "auth_mode"
                 ],
@@ -55016,7 +54733,6 @@
         "type": "object"
       },
       "RateCardPriceEntry": {
-        "additionalProperties": false,
         "description": "An explicit card rate: a price entry scoped by connector kind, optional vendor, model and operation, never a provider.",
         "properties": {
           "cache_write_1h_input_per_million": {
@@ -55224,10 +54940,8 @@
         "type": "object"
       },
       "RateCardRequest": {
-        "additionalProperties": false,
         "properties": {
           "owner": {
-            "additionalProperties": false,
             "properties": {
               "kind": {
                 "enum": [
@@ -55307,7 +55021,6 @@
         "type": "object"
       },
       "RateCardRevisionRequest": {
-        "additionalProperties": false,
         "properties": {
           "effective_at": {
             "format": "date-time",
@@ -55414,7 +55127,6 @@
         "type": "object"
       },
       "RecentAuthenticationRequest": {
-        "additionalProperties": false,
         "properties": {
           "current_password": {
             "type": "string",
@@ -55627,7 +55339,6 @@
         ]
       },
       "ReferenceCatalog": {
-        "additionalProperties": false,
         "description": "The signed reference catalog this release ships, verified at start-up.",
         "properties": {
           "api_version": {
@@ -55666,7 +55377,6 @@
       },
       "RegionalRateLimits": {
         "type": "object",
-        "additionalProperties": false,
         "description": "Explicit per-region key rate and concurrency values. Omitted or null fields inherit the full default; cost budgets are global.",
         "properties": {
           "requests_per_minute": {
@@ -56501,7 +56211,6 @@
       },
       "ResponseCacheEvidence": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "result": {
             "type": "string",
@@ -56539,7 +56248,6 @@
       },
       "ResponseCachePolicy": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "mode": {
             "type": "string",
@@ -56649,7 +56357,6 @@
       },
       "RetainedReconcileRequest": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "upstream_id": {
             "type": "string",
@@ -56660,7 +56367,6 @@
       },
       "RetainedSettlementStatus": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "state": {
             "type": "string",
@@ -56710,7 +56416,6 @@
       },
       "RetainedUsageEvidenceRequest": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "idempotency_key": {
             "type": "string",
@@ -56805,7 +56510,6 @@
       },
       "RetrievalBindingFields": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "text": {
             "type": "string",
@@ -56842,7 +56546,6 @@
       },
       "RetrievalBindingInput": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "project_id": {
             "type": "string",
@@ -56906,7 +56609,6 @@
       },
       "RetrievalBindingListResponse": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "items": {
             "type": "array",
@@ -56928,7 +56630,6 @@
       },
       "RetrievalBindingResponse": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "project_id": {
             "type": "string",
@@ -57028,7 +56729,6 @@
       },
       "RetrievalBindingRevisionResponse": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "id": {
             "type": "string",
@@ -57054,7 +56754,6 @@
         ]
       },
       "RetryRule": {
-        "additionalProperties": false,
         "properties": {
           "max_retries": {
             "maximum": 10,
@@ -57254,7 +56953,6 @@
         "type": "object"
       },
       "RouteAffinity": {
-        "additionalProperties": false,
         "description": "Keeps requests that carry the same session key on the same target and slot while it stays eligible, by hashing the key into the rendezvous seed.",
         "properties": {
           "source": {
@@ -57266,7 +56964,7 @@
           },
           "label": {
             "description": "Attribution label carrying the session key when source is label.",
-            "pattern": "^[A-Za-z][A-Za-z0-9_.-]{0,31}$",
+            "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:/-]{0,63}$",
             "type": "string"
           }
         },
@@ -57425,12 +57123,10 @@
         "required": [
           "expose_upstream_models",
           "etag"
-        ],
-        "additionalProperties": false
+        ]
       },
       "RouteContextWindowPreview": {
         "type": "object",
-        "additionalProperties": false,
         "description": "Context sizing for a supplied generation request. Counts are planning estimates, not billed usage. Use the decision's context_length, estimated_input_tokens, requested_output_tokens and estimate_provenance alongside this object.",
         "properties": {
           "input_breakdown": {
@@ -57855,11 +57551,10 @@
         "type": "object"
       },
       "RouteFallback": {
-        "additionalProperties": false,
         "properties": {
           "route": {
-            "maxLength": 128,
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
+            "maxLength": 256,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$",
             "type": "string"
           },
           "on": {
@@ -57878,7 +57573,6 @@
         "type": "object"
       },
       "RouteFidelity": {
-        "additionalProperties": false,
         "description": "Route fidelity declaration. An omitted or null declaration, and an object without a mode, declare a strict route; nothing is inherited from an earlier draft or revision. Every stored draft, revision and exported route states its mode.",
         "properties": {
           "mode": {
@@ -57895,7 +57589,6 @@
       },
       "RouteFixture": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "name": {
             "type": "string",
@@ -57965,7 +57658,6 @@
       },
       "RouteFixtureDecision": {
         "type": "object",
-        "additionalProperties": false,
         "description": "A redacted target decision. Multiple rows may describe a target if its credential slots differed.",
         "properties": {
           "route": {
@@ -58040,7 +57732,6 @@
       },
       "RouteFixtureFile": {
         "type": "object",
-        "additionalProperties": false,
         "description": "A local synthetic fixture set. The complete JSON file must not exceed 256 KiB.",
         "properties": {
           "synthetic": {
@@ -58066,7 +57757,6 @@
       },
       "RouteFixturePlan": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "winner": {
             "oneOf": [
@@ -58113,7 +57803,6 @@
       },
       "RouteFixtureReport": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "published_revision_id": {
             "type": "string",
@@ -58159,7 +57848,6 @@
       },
       "RouteFixtureResult": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "name": {
             "type": "string"
@@ -58203,7 +57891,6 @@
       },
       "RouteFixtureSelector": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "route": {
             "type": "string"
@@ -58228,7 +57915,6 @@
       },
       "RouteFixtureTarget": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "route": {
             "type": "string"
@@ -58256,8 +57942,8 @@
         "maxProperties": 64,
         "propertyNames": {
           "type": "string",
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
-          "maxLength": 128
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$",
+          "maxLength": 256
         },
         "additionalProperties": {
           "type": "array",
@@ -58265,15 +57951,14 @@
           "uniqueItems": true,
           "items": {
             "type": "string",
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
-            "maxLength": 128
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$",
+            "maxLength": 256
           }
         },
         "description": "Project-local named sets of ordinary or subscription route slugs. Empty groups grant no routes. Unknown slugs may be declared ahead of route creation; project isolation still applies."
       },
       "RouteInputTokenBreakdown": {
         "type": "object",
-        "additionalProperties": false,
         "description": "Counts for the prompt checked against the window. For batched completions, this is the largest prompt. Unclassified includes framing and counted material outside the named categories.",
         "properties": {
           "instructions": {
@@ -58717,11 +58402,10 @@
         "type": "object"
       },
       "RouteSelector": {
-        "additionalProperties": false,
         "description": "The first selector whose predicate matches chooses the targets carrying any of its tags, or delegates the request to another route.",
         "properties": {
           "id": {
-            "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$",
             "type": "string"
           },
           "when": {
@@ -58738,8 +58422,8 @@
           },
           "route": {
             "description": "Delegates matching requests to this route instead of choosing tags.",
-            "maxLength": 128,
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
+            "maxLength": 256,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$",
             "type": "string"
           }
         },
@@ -58818,7 +58502,6 @@
         "type": "object"
       },
       "RouteSimulationTargetResponse": {
-        "additionalProperties": false,
         "properties": {
           "decision": {
             "$ref": "#/components/schemas/RoutingDecision"
@@ -59002,7 +58685,7 @@
         "properties": {
           "name": {
             "type": "string",
-            "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$",
             "description": "Unique template name."
           },
           "provider_selector": {
@@ -59121,11 +58804,10 @@
       },
       "RouteTemplateRequest": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "name": {
             "type": "string",
-            "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$",
             "description": "Unique template name."
           },
           "provider_selector": {
@@ -59204,7 +58886,7 @@
         "properties": {
           "name": {
             "type": "string",
-            "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$",
             "description": "Unique template name."
           },
           "provider_selector": {
@@ -59353,7 +59035,6 @@
         ]
       },
       "RoutingConstraints": {
-        "additionalProperties": false,
         "properties": {
           "deny_data_collection": {
             "default": false,
@@ -59607,7 +59288,6 @@
               "object",
               "null"
             ],
-            "additionalProperties": false,
             "description": "The target's minimum and maximum attempt cost for the simulated request: the input estimate at the cheapest input-side rate plus the per-request fee, and the worst case the gateway would reserve, with the priced input estimate and reserved output allowance the maximum covers. Null when the price cannot bound the request or no demand is known.",
             "properties": {
               "minimum": {
@@ -59657,7 +59337,6 @@
         "type": "object"
       },
       "RoutingPolicy": {
-        "additionalProperties": false,
         "properties": {
           "allowed_strategies": {
             "default": null,
@@ -59713,7 +59392,6 @@
         "type": "object"
       },
       "RoutingPreferences": {
-        "additionalProperties": false,
         "properties": {
           "allow_fallbacks": {
             "default": null,
@@ -60144,7 +59822,6 @@
       },
       "SAMLConfiguration": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "default_role": {
             "type": [
@@ -60221,7 +59898,6 @@
       },
       "SAMLConfigurationWrite": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "default_role": {
             "type": [
@@ -60280,7 +59956,6 @@
       },
       "SAMLIdentities": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "items": {
             "type": "array",
@@ -60301,7 +59976,6 @@
       },
       "SAMLIdentity": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "id": {
             "type": "string",
@@ -60340,7 +60014,6 @@
       },
       "SAMLImportedMetadata": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "metadata_xml": {
             "type": "string"
@@ -60356,7 +60029,6 @@
       },
       "SAMLMetadataImport": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "url": {
             "type": "string",
@@ -60411,8 +60083,7 @@
           "detail": {
             "type": "string"
           }
-        },
-        "additionalProperties": false
+        }
       },
       "SCIMGroup": {
         "type": "object",
@@ -60463,8 +60134,7 @@
                 "$ref": {
                   "type": "string"
                 }
-              },
-              "additionalProperties": false
+              }
             }
           },
           "meta": {
@@ -60518,12 +60188,10 @@
                     "manager"
                   ]
                 }
-              },
-              "additionalProperties": false
+              }
             }
           }
-        },
-        "additionalProperties": false
+        }
       },
       "SCIMList": {
         "type": "object",
@@ -60561,8 +60229,7 @@
               "$ref": "#/components/schemas/SCIMDocument"
             }
           }
-        },
-        "additionalProperties": false
+        }
       },
       "SCIMManagedGroup": {
         "type": "object",
@@ -60599,8 +60266,7 @@
             "type": "integer",
             "minimum": 0
           }
-        },
-        "additionalProperties": false
+        }
       },
       "SCIMManagedGroupList": {
         "type": "object",
@@ -60621,8 +60287,7 @@
               "null"
             ]
           }
-        },
-        "additionalProperties": false
+        }
       },
       "SCIMMeta": {
         "type": "object",
@@ -60644,8 +60309,7 @@
           "version": {
             "type": "string"
           }
-        },
-        "additionalProperties": false
+        }
       },
       "SCIMPatch": {
         "type": "object",
@@ -60688,8 +60352,7 @@
                   "maxLength": 4096
                 },
                 "value": {}
-              },
-              "additionalProperties": false
+              }
             }
           }
         }
@@ -60806,8 +60469,7 @@
                 "type": "string",
                 "maxLength": 100
               }
-            },
-            "additionalProperties": false
+            }
           },
           "emails": {
             "type": "array",
@@ -60830,8 +60492,7 @@
                 "$ref": {
                   "type": "string"
                 }
-              },
-              "additionalProperties": false
+              }
             }
           },
           "groups": {
@@ -60855,8 +60516,7 @@
                 "$ref": {
                   "type": "string"
                 }
-              },
-              "additionalProperties": false
+              }
             }
           },
           "roles": {
@@ -60880,8 +60540,7 @@
                 "$ref": {
                   "type": "string"
                 }
-              },
-              "additionalProperties": false
+              }
             }
           },
           "meta": {
@@ -60915,8 +60574,7 @@
             ],
             "default": "assigned"
           }
-        },
-        "additionalProperties": false
+        }
       },
       "SelectorOutcome": {
         "description": "How one selector judged the request. The first matched selector wins; the ones after it are not evaluated.",
@@ -60948,7 +60606,6 @@
         "type": "object"
       },
       "SelectorPredicate": {
-        "additionalProperties": false,
         "description": "Conjunction of request features the gateway computes during admission. Every stated condition must hold; attribution labels never take part.",
         "properties": {
           "operations": {
@@ -61058,7 +60715,6 @@
         "type": "object"
       },
       "SelectorSavings": {
-        "additionalProperties": false,
         "type": "object",
         "description": "One selector's attempts, compared with their own usage priced on the most expensive target the selector avoided. Only attempts with both prices are compared.",
         "properties": {
@@ -61100,7 +60756,6 @@
         ]
       },
       "SelectorSavingsResponse": {
-        "additionalProperties": false,
         "type": "object",
         "properties": {
           "start": {
@@ -61372,7 +61027,6 @@
         "type": "object"
       },
       "ShadowExperiment": {
-        "additionalProperties": false,
         "type": "object",
         "description": "A route's primary path compared with one shadow target over the requests the shadow mirrored, from metadata only.",
         "properties": {
@@ -61407,7 +61061,6 @@
         ]
       },
       "ShadowExperimentResponse": {
-        "additionalProperties": false,
         "type": "object",
         "properties": {
           "start": {
@@ -61439,7 +61092,6 @@
         ]
       },
       "ShadowTarget": {
-        "additionalProperties": false,
         "description": "Mirrors the sampled share of requests to this target after admission. The caller's response never comes from it.",
         "properties": {
           "sample_rate": {
@@ -61454,7 +61106,6 @@
         "type": "object"
       },
       "SharedTokenQuota": {
-        "additionalProperties": false,
         "properties": {
           "group": {
             "description": "Name of the shared token quota group within the connection project. Connections in the same project using the same name share one counter.",
@@ -61482,7 +61133,6 @@
         "type": "object"
       },
       "SharedTokenQuotaUsage": {
-        "additionalProperties": false,
         "properties": {
           "tokens_per_minute": {
             "description": "Tokens per minute ceiling every member connection of the group shares.",
@@ -61598,8 +61248,7 @@
           "mode",
           "seed"
         ],
-        "type": "object",
-        "additionalProperties": false
+        "type": "object"
       },
       "SimulatedAffinity": {
         "description": "Whether the request carried the session key its route keeps sessions by. When it does, that key seeds the target and slot ranking in place of the simulation seed.",
@@ -61726,7 +61375,6 @@
       },
       "SimulationOperation": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "operation": {
             "type": "string"
@@ -61752,7 +61400,6 @@
         "description": "Profile-owned semantic query settings. This performs no provider, token, proxy or metadata request. Values are always redacted in inspection output."
       },
       "SimulationRequest": {
-        "additionalProperties": false,
         "properties": {
           "api_key_id": {
             "format": "uuid",
@@ -61855,7 +61502,6 @@
       },
       "SinkListResponse": {
         "type": "object",
-        "additionalProperties": false,
         "required": [
           "items",
           "next_cursor"
@@ -61881,7 +61527,6 @@
       },
       "SinkResponse": {
         "type": "object",
-        "additionalProperties": false,
         "required": [
           "id",
           "project_id",
@@ -61908,7 +61553,7 @@
           "streams": {
             "type": "array",
             "minItems": 1,
-            "maxItems": 4,
+            "maxItems": 6,
             "uniqueItems": true,
             "items": {
               "type": "string",
@@ -61965,7 +61610,6 @@
           },
           "delivery": {
             "type": "object",
-            "additionalProperties": false,
             "required": [
               "delivered",
               "failed",
@@ -62001,7 +61645,6 @@
         }
       },
       "SkippedPrice": {
-        "additionalProperties": false,
         "description": "A catalog price this installation cannot store, such as an unknown vendor or operation a newer catalog names.",
         "properties": {
           "model": {
@@ -62120,7 +61763,6 @@
         "type": "object"
       },
       "SlotWrite": {
-        "additionalProperties": false,
         "properties": {
           "credential": {
             "type": [
@@ -62143,7 +61785,6 @@
         "type": "object"
       },
       "SpendCap": {
-        "additionalProperties": false,
         "description": "Daily and monthly cost caps. An exhausted cap removes its owner from selection.",
         "properties": {
           "daily_cost_limit": {
@@ -62164,7 +61805,6 @@
         "type": "object"
       },
       "StartGrantEnrollmentRequest": {
-        "additionalProperties": false,
         "properties": {
           "slot_id": {
             "description": "The credential slot the grant will back; the provider's default slot when omitted. Naming a slot a grant already backs re-enrolls its grant.",
@@ -62176,7 +61816,6 @@
       },
       "StartMCPGrantEnrollmentRequest": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "api_key_id": {
             "type": "string",
@@ -62199,7 +61838,6 @@
       },
       "ToolsetDefinition": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "tools": {
             "type": "array",
@@ -62279,7 +61917,6 @@
         }
       },
       "UnrepresentablePrice": {
-        "additionalProperties": false,
         "description": "A price component the catalog lists that pricing revisions cannot yet hold, in the vendor's own terms.",
         "properties": {
           "component": {
@@ -62462,7 +62099,7 @@
             "uniqueItems": true,
             "items": {
               "type": "string",
-              "pattern": "^[A-Za-z][A-Za-z0-9_.-]{0,31}$"
+              "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:/-]{0,63}$"
             },
             "description": "Required attribution labels, in addition to project requirements. Missing labels return 400 missing_attribution before dispatch."
           },
@@ -62474,11 +62111,11 @@
             "maxProperties": 4,
             "propertyNames": {
               "type": "string",
-              "pattern": "^[A-Za-z][A-Za-z0-9_.-]{0,31}$"
+              "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:/-]{0,63}$"
             },
             "additionalProperties": {
               "type": "string",
-              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$"
+              "pattern": "^[^\\x00-\\x1f\\x7f]{1,256}$"
             },
             "description": "Operator-pinned labels added to accounting. Callers may omit them or supply the same value; overriding them is refused. Project pins also apply."
           },
@@ -62489,8 +62126,8 @@
             ],
             "items": {
               "type": "string",
-              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
-              "maxLength": 128
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$",
+              "maxLength": 256
             },
             "maxItems": 64,
             "uniqueItems": true,
@@ -62520,7 +62157,7 @@
               "string",
               "null"
             ],
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$",
             "description": "Project limit-template name. Every non-null template dimension is a ceiling; inline limits may only tighten it. Updates propagate at authority refresh. Null detaches the reference."
           },
           "weekly_cost_limit": {
@@ -62605,7 +62242,7 @@
               "string",
               "null"
             ],
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$",
             "description": "Project limit-template name. Every non-null template dimension is a ceiling; inline limits may only tighten it. Updates propagate at authority refresh. Null detaches the reference."
           },
           "requests_per_minute": {
@@ -62736,8 +62373,7 @@
         "required": [
           "enabled",
           "prices_public"
-        ],
-        "additionalProperties": false
+        ]
       },
       "UpdateExportSinkRequest": {
         "type": "object",
@@ -62802,7 +62438,6 @@
       },
       "UpdateGuardrailRequest": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "name": {
             "type": "string",
@@ -62833,7 +62468,6 @@
       },
       "UpdateInstallationBrandingRequest": {
         "type": "object",
-        "additionalProperties": false,
         "required": [
           "name",
           "logo",
@@ -62859,7 +62493,6 @@
       },
       "UpdateMCPServerRequest": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "name": {
             "type": "string",
@@ -63284,8 +62917,7 @@
         },
         "required": [
           "expose_upstream_models"
-        ],
-        "additionalProperties": false
+        ]
       },
       "UpdateSettingRequest": {
         "properties": {
@@ -63300,7 +62932,6 @@
       },
       "UpdateSinkRequest": {
         "type": "object",
-        "additionalProperties": false,
         "required": [
           "name",
           "destination",
@@ -63320,7 +62951,7 @@
           "streams": {
             "type": "array",
             "minItems": 1,
-            "maxItems": 4,
+            "maxItems": 6,
             "uniqueItems": true,
             "items": {
               "type": "string",
@@ -64296,7 +63927,6 @@
       },
       "WorkflowRunLimits": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "max_iterations": {
             "type": "integer",
@@ -64330,7 +63960,6 @@
       },
       "WorkloadIssuer": {
         "type": "object",
-        "additionalProperties": false,
         "required": [
           "name",
           "issuer",
@@ -64458,7 +64087,6 @@
       },
       "WorkloadIssuerWrite": {
         "type": "object",
-        "additionalProperties": false,
         "required": [
           "name",
           "issuer",
@@ -64541,7 +64169,6 @@
       },
       "WorkloadMapping": {
         "type": "object",
-        "additionalProperties": false,
         "required": [
           "name",
           "match",
@@ -64553,8 +64180,8 @@
         "properties": {
           "name": {
             "type": "string",
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
-            "maxLength": 128
+            "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
+            "maxLength": 100
           },
           "match": {
             "type": "object",
@@ -64577,8 +64204,8 @@
           },
           "limit_template": {
             "type": "string",
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
-            "maxLength": 128
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$",
+            "maxLength": 256
           },
           "route_groups": {
             "type": "array",
@@ -64587,8 +64214,8 @@
             "uniqueItems": true,
             "items": {
               "type": "string",
-              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
-              "maxLength": 128
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$",
+              "maxLength": 256
             }
           },
           "scopes": {

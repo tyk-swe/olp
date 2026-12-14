@@ -72,7 +72,8 @@ export function validateExportSink(
     stripeKey: draft.stripeKey,
     json: draft.credential
   });
-  if (credential.kind === 'invalid') return { ok: false, fieldErrors, formError: credential.message };
+  if (credential.kind === 'invalid')
+    return { ok: false, fieldErrors: { ...fieldErrors, credential: credential.message } };
   return validated<ExportSinkRequests, ExportSinkField>(fieldErrors, () => {
     const credentialFields =
       credential.change.kind === 'keep'

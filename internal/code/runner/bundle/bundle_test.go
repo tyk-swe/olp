@@ -128,7 +128,7 @@ func reject(t *testing.T, source string) {
 
 func TestUnsafeSources(t *testing.T) {
 	t.Parallel()
-	for _, spec := range []string{"npm:../file", "npm:pkg@file:../file", "npm:--help", "npm:pkg@foo.tgz", "git+https://github.com/org/repo#main", "git+https://github.com/org/repo#" + strings.Repeat("a", 40) + ":../plugin"} {
+	for _, spec := range []string{"npm:../file", "npm:pkg@file:../file", "npm:--help", "npm:pkg@foo.tgz", "git+https://github.com/org/repo#-main", "git+https://github.com/org/repo#" + strings.Repeat("a", 40) + ":../plugin"} {
 		reject(t, spec)
 	}
 	source := t.TempDir()

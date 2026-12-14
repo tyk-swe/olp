@@ -1,7 +1,7 @@
 import { providerQueries } from '#lib/domain/providers/queries.js';
 import { routeKeys } from '#lib/domain/routes/api.js';
 import { routeQueries } from '#lib/domain/routes/queries.js';
-import { onDestroy, untrack } from 'svelte';
+import { onDestroy, tick, untrack } from 'svelte';
 import { SvelteSet } from 'svelte/reactivity';
 import { authLifecycle } from '#lib/session/lifecycle.js';
 import { useAction } from '#lib/editing/action.svelte.js';
@@ -17,6 +17,7 @@ import {
   initialConcurrentEdit,
   markConflict,
   markDirty,
+  overwriteAllowed,
   reconcile
 } from '#lib/editing/concurrentEdit.js';
 import {
@@ -49,7 +50,17 @@ import { validateRouteEditor } from './routeEditor.js';
 export class RouteDraftEditorState {
   readonly activateRouteIntent = useMutationIntent();
   readonly createIntent = useMutationIntent();
-  private readonly action = useAction();
+  private readonly action = useAction<'slug' | 'overallTimeoutMs' | 'maxAttempts' | 'targets'>();
+  get fieldErrors() {
+    return this.action.fieldErrors;
+  }
+  policyEditor = $state.raw<{ save: () => Promise<boolean | undefined> }>();
+  get canOverwrite() {
+    return this.canManage && overwriteAllowed(this.sync);
+  }
+  overwrite = async () => {
+    if (this.canOverwrite && this.draft.data) await this.save(this.draft.data, true);
+  };
   private createdDraftId = '';
   private disposed = false;
   private readonly capturePrincipal = usePrincipalLifetime(() => {
@@ -79,8 +90,8 @@ export class RouteDraftEditorState {
   slug = $state('default');
   projectId = $state('');
   operations = $state<string[]>(['generation']);
-  overallTimeoutMs = $state(120000);
-  maxAttempts = $state(2);
+  overallTimeoutMs = $state<number | undefined>(120000);
+  maxAttempts = $state<number | undefined>(2);
   fidelity = $state<RouteDraft['fidelity']>({ mode: 'strict' });
   targets = $state<EditableTarget[]>([]);
   behavior = $state<RouteBehavior>(emptyBehavior());
@@ -95,7 +106,7 @@ export class RouteDraftEditorState {
   get busy() {
     return this.action.key;
   }
-  publicationBlocked = $derived(Boolean(this.action.key) || this.policyBusy || this.hasUnsavedChanges);
+  publicationBlocked = $derived(Boolean(this.action.key) || this.policyBusy);
   get errorMessage() {
     return this.action.error;
   }
@@ -151,6 +162,16 @@ export class RouteDraftEditorState {
     const isCurrent = () => principalCurrent() && samePrincipal() && !this.disposed;
     await this.action.run(() => fn(isCurrent, samePrincipal), undefined, {
       key: label,
+      serverFields: {
+        slug: 'slug',
+        max_attempts: 'maxAttempts',
+        overall_timeout_ms: 'overallTimeoutMs',
+        targets: 'targets',
+        'targets.priority': 'targets',
+        'targets.weight': 'targets',
+        'targets.timeout_ms': 'targets',
+        'targets.tags': 'targets'
+      },
       failure: (error) => {
         if (!isCurrent()) return '';
         if (isEtagMismatch(error)) {
@@ -228,8 +249,7 @@ export class RouteDraftEditorState {
     return Boolean(issue);
   }
 
-  create = async (event: SubmitEvent) => {
-    event.preventDefault();
+  create = async (activate = false) => {
     if (!this.canManage || this.busy) return;
     if (this.createdDraftId) {
       await openCreatedDraft(this.port, this.createdDraftId);
@@ -238,6 +258,7 @@ export class RouteDraftEditorState {
     if (this.rejectInvalidDraft()) return;
     await createDraft(this.port, {
       intent: this.createIntent,
+      activate: activate ? this.activateRouteIntent : undefined,
       values: this.editorValues,
       models: this.modelOptions,
       onCreated: (id) => {
@@ -249,7 +270,7 @@ export class RouteDraftEditorState {
     });
   };
 
-  save = async (current: RouteDraft) => {
+  save = async (current: RouteDraft, overwrite = false) => {
     if (!this.canManage || this.busy) return;
     if (!this.sync.dirty) {
       this.action.dismiss();
@@ -258,11 +279,25 @@ export class RouteDraftEditorState {
     }
     if (this.rejectInvalidDraft()) return;
     this.invalidateSimulation();
-    await saveDraft(this.port, current, this.editorValues, () => this.editVersion);
+    await saveDraft(this.port, current, this.editorValues, () => this.editVersion, overwrite);
   };
 
-  simulate = async (current: RouteDraft) => {
+  private async savedDraft(draft: RouteDraft) {
     if (!this.canManage || this.publicationBlocked) return;
+    const alive = this.capturePrincipal();
+    if (this.policyDirty && !(await this.policyEditor?.save())) return;
+    if (!alive() || this.disposed || this.resourceId !== draft.id) return;
+    if (this.sync.dirty) {
+      await this.save(draft);
+      await tick();
+    }
+    if (this.hasUnsavedChanges || !alive() || this.disposed || this.resourceId !== draft.id) return;
+    return this.queryClient.getQueryData<RouteDraft>(routeKeys.draft(draft.id));
+  }
+
+  simulate = async (draft: RouteDraft) => {
+    const current = await this.savedDraft(draft);
+    if (!current) return;
     this.invalidateSimulation();
     const version = this.simulationVersion;
     const form = {
@@ -285,13 +320,15 @@ export class RouteDraftEditorState {
     );
   };
 
-  validate = async (current: RouteDraft) => {
-    if (!this.canManage || this.publicationBlocked) return;
+  validate = async (draft: RouteDraft) => {
+    const current = await this.savedDraft(draft);
+    if (!current) return;
     await validateDraft(this.port, current);
   };
 
-  activate = async (current: RouteDraft) => {
-    if (!this.canManage || this.publicationBlocked) return;
+  activate = async (draft: RouteDraft) => {
+    const current = await this.savedDraft(draft);
+    if (!current) return;
     await activateDraft(this.port, current, this.activateRouteIntent, (activation) => {
       this.activation = activation;
     });

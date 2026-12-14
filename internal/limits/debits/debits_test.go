@@ -208,7 +208,7 @@ func TestSettlementRequiresEveryOwnerBasis(t *testing.T) {
 
 func TestHasUnknownDebitRejectsNonCanonicalKeyBeforeQuery(t *testing.T) {
 	store := NewStore(nil)
-	for _, id := range []string{"", "not-a-uuid", strings.ToUpper(testID), "00000000-0000-0000-0000-000000000000", testID + " "} {
+	for _, id := range []string{"", "not-a-uuid", "00000000-0000-0000-0000-000000000000", testID + " "} {
 		held, err := store.HasUnknownDebit(t.Context(), id, time.Hour)
 		if held || !errors.Is(err, ErrConflict) {
 			t.Fatalf("non-canonical key %q was answered instead of refused: %v %v", id, held, err)

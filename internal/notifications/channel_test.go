@@ -19,7 +19,7 @@ import (
 )
 
 func loopbackPolicy() egress.Policy {
-	return egress.Policy{
+	return egress.Policy{Strict: true,
 		AllowedNetworks: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8"), netip.MustParsePrefix("::1/128")},
 		PlainHTTPHosts:  []string{"127.0.0.1"},
 	}
@@ -60,7 +60,7 @@ func TestOpenWebhookDestination(t *testing.T) {
 		{name: "empty configuration object", url: "https://hooks.example.com/olp", configuration: `{}`, ok: true},
 		{name: "plain http on allowed host", url: "http://127.0.0.1:8080/olp", ok: true},
 		{name: "plain http elsewhere", url: "http://hooks.example.com/olp"},
-		{name: "query", url: "https://hooks.example.com/olp?token=1"},
+		{name: "query", url: "https://hooks.example.com/olp?token=1", ok: true},
 		{name: "fragment", url: "https://hooks.example.com/olp#section"},
 		{name: "userinfo", url: "https://user:pass@hooks.example.com/olp"},
 		{name: "blocked network", url: "https://10.0.0.1/olp"},
@@ -85,7 +85,7 @@ func TestOpenChatDestination(t *testing.T) {
 		{name: "hook keeps query", url: "https://hooks.example.com", secret: `{"webhook_url":"https://hooks.example.com/services/x?sig=abc"}`, ok: true},
 		{name: "plain http on allowed host", url: "http://127.0.0.1:9000", secret: `{"webhook_url":"http://127.0.0.1:9000/hook"}`, ok: true},
 		{name: "origin with path", url: "https://hooks.example.com/services", secret: hook},
-		{name: "origin with query", url: "https://hooks.example.com?team=ops", secret: hook},
+		{name: "origin with query", url: "https://hooks.example.com?team=ops", secret: hook, ok: true},
 		{name: "origin with fragment", url: "https://hooks.example.com#ops", secret: hook},
 		{name: "origin with userinfo", url: "https://user@hooks.example.com", secret: hook},
 		{name: "origin with surrounding whitespace", url: "https://hooks.example.com ", secret: hook},
@@ -134,7 +134,7 @@ func TestOpenPagerDutyDestination(t *testing.T) {
 		{name: "secret empty value", url: target, secret: `{"routing_key":""}`},
 		{name: "secret extra key", url: target, secret: `{"routing_key":"R0UT1NG","service":"ops"}`},
 		{name: "secret too long", url: target, secret: `{"routing_key":"` + strings.Repeat("r", 513) + `"}`},
-		{name: "query", url: target + "?region=eu", secret: `{"routing_key":"R0UT1NG"}`},
+		{name: "query", url: target + "?region=eu", ok: true, secret: `{"routing_key":"R0UT1NG"}`},
 		{name: "plain http elsewhere", url: "http://events.pagerduty.example/v2/enqueue", secret: `{"routing_key":"R0UT1NG"}`},
 		{name: "configuration fields", url: target, configuration: `{"severity":"critical"}`, secret: `{"routing_key":"R0UT1NG"}`},
 	} {
@@ -408,7 +408,8 @@ func TestSendMapsFailuresToCodes(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
-			server, _ := captureServer(t, test.respond)
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { test.respond(w, nil) }))
+			t.Cleanup(server.Close)
 			if code := sendDestination(t.Context(), t, DestinationTypeWebhook, server.URL+"/olp", ""); code != test.code {
 				t.Fatalf("send() failure code %q, want %q", code, test.code)
 			}
@@ -441,7 +442,7 @@ func TestSendMapsFailuresToCodes(t *testing.T) {
 	})
 	t.Run("invalid destination", func(t *testing.T) {
 		t.Parallel()
-		if code := sendDestination(t.Context(), t, DestinationTypeWebhook, "https://hooks.example.com/olp?token=1", ""); code != invalidDestinationCode {
+		if code := sendDestination(t.Context(), t, DestinationTypeWebhook, "https://hooks.example.com/olp#fragment", ""); code != invalidDestinationCode {
 			t.Fatalf("send() failure code %q, want %q", code, invalidDestinationCode)
 		}
 	})

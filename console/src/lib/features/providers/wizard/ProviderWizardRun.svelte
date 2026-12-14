@@ -27,7 +27,7 @@
 
 <PageHeader
   title="Add a provider"
-  description="Credentials are write-only. Test reachability, review model capabilities, then activate."
+  description="Credentials are write-only. Enable a model, then activate. Connection tests and certification are optional."
 >
   {#snippet actions()}
     <a class="button button-secondary" href={resolve('providers')}>
@@ -118,6 +118,7 @@
         error={operation.fieldErrors.manualModelNames}
         busy={wizard.busy}
         needsInventoryRefresh={models.needsInventoryRefresh}
+        onTest={activation.test}
         onDiscover={models.discover}
         onDeclareModels={models.declare}
       />

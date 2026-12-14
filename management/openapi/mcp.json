@@ -157,6 +157,12 @@
               "manage_plugins",
               "installation"
             ]
+          },
+          {
+            "managementToken": [
+              "access",
+              "installation"
+            ]
           }
         ],
         "tags": [
@@ -215,6 +221,12 @@
               "manage_plugins",
               "installation"
             ]
+          },
+          {
+            "managementToken": [
+              "access",
+              "installation"
+            ]
           }
         ],
         "tags": [
@@ -228,7 +240,6 @@
     "schemas": {
       "MCPExecutableFile": {
         "type": "object",
-        "additionalProperties": false,
         "required": [
           "name",
           "digest",
@@ -249,7 +260,6 @@
       },
       "MCPExecutablePermission": {
         "type": "object",
-        "additionalProperties": false,
         "required": [
           "name",
           "digest",
@@ -274,7 +284,6 @@
       },
       "MCPExecutableList": {
         "type": "object",
-        "additionalProperties": false,
         "required": [
           "enabled",
           "items"

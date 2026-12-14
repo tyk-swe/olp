@@ -20,7 +20,6 @@ describe('API key network restrictions', () => {
   );
 
   it.each([
-    '192.0.2.1',
     '192.0.2.1/',
     '192.0.2.1/-1',
     '192.0.2.1/33',

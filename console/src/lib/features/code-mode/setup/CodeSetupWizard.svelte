@@ -53,7 +53,6 @@
   let poolKind = $state<CodePool['kind']>('personal');
   let keyIds = $state<string[]>([]);
   let routeSlug = $state('team-coding');
-  let translation = $state(false);
 
   let progress = $state<WizardProgress>({ account: null, pool: null, route: null });
   let publishedRoute = $state<CodeRoute | null>(null);
@@ -88,6 +87,7 @@
         ? 'Google Gemini'
         : null
   );
+  let translation = $derived(Boolean(translationProvider));
   const projectKeys = $derived(
     (keys.data ?? []).filter(
       (key) =>
@@ -226,7 +226,6 @@
         bind:accountName
         bind:accountModels
         bind:enrolling
-        providerLocked={!!progress.account}
         {eligibleAccounts}
         {enrolledCredentials}
         error={publishAction.error || Object.values(publishAction.fieldErrors).find(Boolean) || ''}
@@ -245,8 +244,7 @@
         {translationProvider}
         {usesRunner}
         {canCreatePool}
-        poolKindLocked={!!progress.pool || paired}
-        slugLocked={!!progress.route}
+        {paired}
         publishPending={!!progress.pendingPublishRequestId}
         existingPools={reusablePools}
         canReusePool={accountMode === 'existing' && !progress.pool && reusablePools.length > 0}

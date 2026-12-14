@@ -18,7 +18,7 @@ func ValidatePolicy(p *Policy) error {
 		return nil
 	}
 	if err := p.Validate(); err != nil {
-		return problem.Invalid("attribution_policy", "Use at most four distinct machine-token keys, unique requirements, and valid pinned values.")
+		return problem.Invalid("attribution_policy", "Use at most 32 distinct attribution keys, unique requirements, and valid pinned values.")
 	}
 	return nil
 }

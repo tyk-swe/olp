@@ -57,11 +57,14 @@ func viewer(p authz.Principal) string {
 func (a *API) listAccounts(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
 	pool := r.URL.Query().Get("pool_id")
 	if pool != "" {
-		project := r.URL.Query().Get("project_id")
-		if !ids.Valid(pool) || !ids.Valid(project) {
-			return httpkit.Reply{}, problem.Invalid("pool_id", "Choose a pool and its project.")
+		if !ids.Valid(pool) {
+			return httpkit.Reply{}, problem.Invalid("pool_id", "Choose a valid pool.")
 		}
-		if viewer(p) == "" || p.Authorize(authz.Configure) != nil || p.Project(&project, authz.Change) != nil {
+		project := r.URL.Query().Get("project_id")
+		if project != "" && !ids.Valid(project) {
+			return httpkit.Reply{}, problem.Invalid("project_id", "Choose a valid project.")
+		}
+		if p.Authorize(authz.Configure) != nil || (project != "" && p.Project(&project, authz.Change) != nil) {
 			return httpkit.Reply{}, problem.NotFound
 		}
 	}

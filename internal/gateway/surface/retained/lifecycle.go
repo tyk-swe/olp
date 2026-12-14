@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
-	"slices"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/retained"
@@ -27,18 +26,19 @@ func retainedAgentInput(source oif.Document) *fault.Error {
 		return err
 	}
 	for _, field := range source.Root().Members() {
-		if !slices.Contains([]string{"agent_config", "base_agent", "base_environment", "description", "system_instruction", "tools"}, field.Name) {
-			return fault.InvalidRequest("unsupported_field", "The agent contract does not support field "+field.Name+".", nil)
-		}
 		if field.Value.Kind() == oif.Null {
 			continue
 		}
-		expected := oif.String
+		var expected oif.Kind
 		switch field.Name {
 		case "agent_config", "base_environment":
 			expected = oif.Object
 		case "tools":
 			expected = oif.Array
+		case "base_agent", "description", "system_instruction":
+			expected = oif.String
+		default:
+			continue
 		}
 		if field.Value.Kind() != expected {
 			return fault.InvalidRequest("invalid_parameter", "Invalid value type for agent field: "+field.Name, nil)
@@ -48,7 +48,7 @@ func retainedAgentInput(source oif.Document) *fault.Error {
 }
 
 func prepareRetainedAgent(body []byte) (retained.PreparedRewrite, error) {
-	source, err := oif.ParseJSON(body, oif.Limits{MaxBytes: pinned.RetainedBodyLimit})
+	source, err := oif.ParseJSON(body, oif.Limits{AllowDuplicateKeys: true, MaxBytes: pinned.RetainedBodyLimit})
 	if err != nil {
 		return retained.PreparedRewrite{}, err
 	}

@@ -1601,6 +1601,11 @@
             "sessionCookie": [
               "keys"
             ]
+          },
+          {
+            "managementToken": [
+              "keys"
+            ]
           }
         ],
         "tags": [
@@ -2256,7 +2261,6 @@
     "schemas": {
       "AgentPublicationDraft": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "project_id": {
             "type": "string",
@@ -2285,7 +2289,6 @@
       },
       "AgentPublicationWrite": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "project_id": {
             "type": "string",
@@ -2329,7 +2332,6 @@
       },
       "AgentPublicationSummary": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "id": {
             "type": "string",
@@ -2377,7 +2379,6 @@
       },
       "AgentPublication": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "id": {
             "type": "string",
@@ -2429,7 +2430,6 @@
       },
       "AgentPublicationRevision": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "id": {
             "type": "string",
@@ -2486,7 +2486,6 @@
       },
       "AgentPublicationList": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "items": {
             "type": "array",
@@ -2509,7 +2508,6 @@
       },
       "PromptLabelWrite": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "revision_id": {
             "type": "string",
@@ -2521,7 +2519,6 @@
         ]
       },
       "DelegationConsent": {
-        "additionalProperties": false,
         "properties": {
           "consent": {
             "description": "One-use consent code, shown only once and bound to the selected agent.",
@@ -2544,7 +2541,6 @@
         "type": "object"
       },
       "DelegationConsentRequest": {
-        "additionalProperties": false,
         "properties": {
           "agent_id": {
             "format": "uuid",
@@ -2658,7 +2654,6 @@
       },
       "AgentRun": {
         "type": "object",
-        "additionalProperties": false,
         "description": "Content-free gateway run metadata.",
         "properties": {
           "id": {
@@ -2703,7 +2698,6 @@
       },
       "AgentRunStep": {
         "type": "object",
-        "additionalProperties": false,
         "description": "A step and its dispatch attempt. Remaining amounts are unresolved exposure, not charges.",
         "properties": {
           "id": {
@@ -2825,7 +2819,6 @@
       },
       "AgentRunApproval": {
         "type": "object",
-        "additionalProperties": false,
         "description": "Approval metadata without tokens or content.",
         "properties": {
           "id": {
@@ -2860,7 +2853,6 @@
       },
       "AgentRunSpan": {
         "type": "object",
-        "additionalProperties": false,
         "description": "Correlated span metadata without messages, arguments, results or rendered prompts.",
         "properties": {
           "id": {
@@ -2918,7 +2910,6 @@
       },
       "AgentRunDetail": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "id": {
             "type": "string",
@@ -2976,7 +2967,6 @@
       },
       "AgentRunList": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "items": {
             "type": "array",
@@ -2999,7 +2989,6 @@
       },
       "AgentRunSpanList": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "items": {
             "type": "array",
@@ -3023,7 +3012,6 @@
       },
       "InvestigationFilters": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "from": {
             "type": "string",
@@ -3061,7 +3049,6 @@
       },
       "InvestigationEvidence": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "kind": {
             "type": "string",
@@ -3087,7 +3074,6 @@
       },
       "InvestigationWrite": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "project_id": {
             "type": "string",
@@ -3119,7 +3105,6 @@
       },
       "Investigation": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "id": {
             "type": "string",
@@ -3160,7 +3145,6 @@
       },
       "InvestigationList": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "items": {
             "type": "array",
@@ -3183,7 +3167,6 @@
       },
       "InvestigationEvidenceView": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "kind": {
             "type": "string",
@@ -3214,7 +3197,6 @@
       },
       "A2ATask": {
         "type": "object",
-        "additionalProperties": false,
         "description": "Content-free remote task metadata.",
         "properties": {
           "id": {
@@ -3299,7 +3281,6 @@
       },
       "A2ATaskRemoteFee": {
         "type": "object",
-        "additionalProperties": false,
         "description": "A remote message fee and its unresolved exposure.",
         "properties": {
           "dispatch_id": {
@@ -3347,7 +3328,6 @@
       },
       "A2ATaskDetail": {
         "type": "object",
-        "additionalProperties": false,
         "description": "Content-free task and associated remote message fees.",
         "properties": {
           "id": {
@@ -3453,7 +3433,6 @@
       },
       "A2ATaskList": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "items": {
             "type": "array",
@@ -3476,7 +3455,6 @@
       },
       "AgentDelegation": {
         "type": "object",
-        "additionalProperties": false,
         "description": "Content-free delegation principals, revocation and pair budget.",
         "properties": {
           "id": {
@@ -3577,7 +3555,6 @@
       },
       "AgentDelegationList": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "items": {
             "type": "array",
@@ -3600,7 +3577,6 @@
       },
       "A2ATaskModelCallback": {
         "type": "object",
-        "additionalProperties": false,
         "description": "Content-free callback accounting; null amounts are unknown.",
         "properties": {
           "request_id": {
@@ -3670,7 +3646,6 @@
       },
       "A2ATaskToolCallback": {
         "type": "object",
-        "additionalProperties": false,
         "description": "Content-free callback accounting; null amounts are unknown.",
         "properties": {
           "dispatch_id": {

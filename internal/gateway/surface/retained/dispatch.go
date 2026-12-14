@@ -134,7 +134,7 @@ func (c retainedExchange) answer(native *kernel.PinnedResponse, body []byte, com
 	if c.endpoint.Action == "content" {
 		return a
 	}
-	parsed, parseErr := oif.ParseJSON(c.document(native, body), oif.Limits{MaxBytes: pinned.RetainedBodyLimit})
+	parsed, parseErr := oif.ParseJSON(c.document(native, body), oif.Limits{AllowDuplicateKeys: true, MaxBytes: pinned.RetainedBodyLimit})
 	rewrite, referenceErr := c.references(parsed, parseErr)
 	return retainedAnswer{native: native, body: body, commit: commit, parsed: parsed, parseErr: parseErr, rewrite: rewrite, referenceErr: referenceErr}
 }

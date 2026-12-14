@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createRawSnippet, flushSync } from 'svelte';
-import { confirmAction } from '#lib/components/confirm.js';
 import { formProblem, type Validation } from '#lib/editing/validation.js';
 import { ApiProblem } from '#lib/management/http.js';
 import { authLifecycle } from '#lib/session/lifecycle.js';
@@ -13,12 +12,10 @@ import RouteEditor from './routes/RouteEditor.svelte';
 import { codeRunner, codeRunnerAccount, codeAccount, codePool, codeRoute } from './test/fixtures';
 import ResourceEditorForm from './ResourceEditorForm.svelte';
 
-vi.mock('#lib/components/confirm.js', () => ({ confirmAction: vi.fn() }));
 vi.mock('$app/navigation', () => ({ beforeNavigate: vi.fn() }));
 
 type Input = { name: string };
 type FormOverrides = {
-  creating?: boolean;
   allowed?: boolean;
   enrolling?: boolean;
   saveBlocked?: boolean;
@@ -39,7 +36,6 @@ function renderForm(overrides: FormOverrides = {}) {
   const onCancel = overrides.onCancel ?? vi.fn<() => void>();
   const mounted = mountWithState(ResourceEditorForm<Input>, {
     title: 'resource',
-    creating: overrides.creating ?? true,
     allowed: overrides.allowed ?? true,
     enrolling: overrides.enrolling ?? false,
     saveBlocked: overrides.saveBlocked ?? false,
@@ -401,9 +397,9 @@ describe('code-mode resource editor submissions', () => {
     const { target, onSaved } = renderForm({ persist });
 
     submitForm(target);
-    await eventually(() => expect(submitButton(target)?.textContent?.trim()).toBe('Retry save'));
+    await eventually(() => expect(alertText(target)).toBeTruthy());
     expect(alertText(target)).toBeTruthy();
-    expect(target.querySelector('fieldset')?.disabled).toBe(true);
+    expect(target.querySelector('fieldset')?.disabled).toBe(false);
     expect(onSaved).not.toHaveBeenCalled();
 
     submitForm(target);
@@ -457,23 +453,16 @@ describe('code-mode resource editor submissions', () => {
     expect(confirm).toHaveBeenCalledTimes(2);
   });
 
-  it('starts a different request only after confirming an uncertain submission', async () => {
+  it('sends edits as a new request after a lost response', async () => {
     const persist = vi.fn<(input: Input, requestId: string) => Promise<void>>(async () => undefined);
     persist.mockRejectedValueOnce(new TypeError('Network error'));
-    vi.mocked(confirmAction).mockResolvedValueOnce(false).mockResolvedValueOnce(true);
-    const { target, onSaved } = renderForm({ persist });
+    const { target, onSaved } = renderForm({
+      persist,
+      validate: () => ({ ok: true, value: { name: persist.mock.calls.length ? 'Edited' : 'Original' } })
+    });
     submitForm(target);
-    await eventually(() => expect(findButton(target, 'Edit request')).toBeDefined());
-
-    clickButton(target, 'Edit request');
-    await Promise.resolve();
-    flushSync();
-    expect(submitButton(target)?.textContent?.trim()).toBe('Retry save');
-
-    clickButton(target, 'Edit request');
-    await eventually(() => expect(submitButton(target)?.textContent?.trim()).toBe('Save'));
-    expect(alertText(target)).toBe('');
-
+    await eventually(() => expect(alertText(target)).toBeTruthy());
+    expect(target.querySelector('fieldset')?.disabled).toBe(false);
     submitForm(target);
     await eventually(() => expect(onSaved).toHaveBeenCalledOnce());
     expect(persist.mock.calls[1][1]).not.toBe(persist.mock.calls[0][1]);
@@ -491,7 +480,7 @@ describe('code-mode resource editor submissions', () => {
     expect(onDraftChange).toHaveBeenLastCalledWith(false);
   });
 
-  it('resets busy, error, draft and locked state when the principal changes and ignores late settlement', async () => {
+  it('resets busy, error and draft state when the principal changes and ignores late settlement', async () => {
     const listeners: Array<() => void> = [];
     vi.spyOn(authLifecycle, 'onPrincipalChange').mockImplementation((listener) => {
       listeners.push(listener);
@@ -525,15 +514,14 @@ describe('code-mode resource editor submissions', () => {
 
     persist.mockRejectedValueOnce(new TypeError('Network error'));
     submitForm(target);
-    await eventually(() => expect(submitButton(target)?.textContent?.trim()).toBe('Retry save'));
-    expect(target.querySelector('fieldset')?.disabled).toBe(true);
+    await eventually(() => expect(alertText(target)).toBeTruthy());
+    expect(target.querySelector('fieldset')?.disabled).toBe(false);
 
     for (const listener of listeners) listener();
     flushSync();
 
     expect(submitButton(target)?.textContent?.trim()).toBe('Save');
     expect(target.querySelector('fieldset')?.disabled).toBe(false);
-    expect(findButton(target, 'Edit request')).toBeUndefined();
     expect(alertText(target)).toBe('');
     expect(onDraftChange).toHaveBeenLastCalledWith(false);
   });

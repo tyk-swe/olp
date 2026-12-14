@@ -5,10 +5,7 @@ package search
 
 import (
 	"net/url"
-	"slices"
 	"strconv"
-	"strings"
-	"time"
 	"unicode/utf8"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
@@ -35,8 +32,6 @@ func invalid(p string) error {
 func conflict(p string) error {
 	return operations.Error("policy_conflict", p, "output_policy_coverage", "The output policy cannot inspect this native search result.")
 }
-
-var dateFilters = []string{"search_after_date_filter", "search_before_date_filter", "last_updated_after_filter", "last_updated_before_filter", "search_recency_filter"}
 
 // domains is the request's allow-or-deny domain filter, exactly one mode.
 func domains(root oif.Value) (entries []string, deny bool, err error) {
@@ -89,13 +84,13 @@ func Definitions() []operations.Dialect {
 			operations.ObjectSchema(map[string]any{"query": map[string]any{"type": "string"}, "max_results": map[string]any{"type": "integer", "minimum": 1, "maximum": maxRows}}, "query"),
 			operations.ObjectSchema(map[string]any{"id": map[string]any{"type": "string"}, "results": map[string]any{"type": "array"}}, "id", "results")),
 		searchDialect(Tavily, "native", "https://docs.tavily.com/api-reference/endpoint/search", "search", operations.JSONTransport{},
-			operations.ObjectSchema(map[string]any{"query": map[string]any{"type": "string"}, "max_results": map[string]any{"type": "integer"}}, "query", "max_results"),
+			operations.ObjectSchema(map[string]any{"query": map[string]any{"type": "string"}, "max_results": map[string]any{"type": "integer"}}, "query"),
 			operations.ObjectSchema(map[string]any{"results": map[string]any{"type": "array"}}, "results")),
 		searchDialect(Exa, "native", "https://docs.exa.ai/reference/search", "search", operations.JSONTransport{},
-			operations.ObjectSchema(map[string]any{"query": map[string]any{"type": "string"}, "numResults": map[string]any{"type": "integer"}, "contents": map[string]any{"type": "object"}}, "query", "numResults", "contents"),
+			operations.ObjectSchema(map[string]any{"query": map[string]any{"type": "string"}, "numResults": map[string]any{"type": "integer"}, "contents": map[string]any{}}, "query"),
 			operations.ObjectSchema(map[string]any{"results": map[string]any{"type": "array"}}, "results")),
 		searchDialect(Parallel, "native", "https://docs.parallel.ai/api-reference/search", "search", operations.JSONTransport{},
-			operations.ObjectSchema(map[string]any{"search_queries": map[string]any{"type": "array"}, "advanced_settings": map[string]any{"type": "object"}}, "search_queries", "advanced_settings"),
+			operations.ObjectSchema(map[string]any{"search_queries": map[string]any{"type": "array"}, "advanced_settings": map[string]any{"type": "object"}}, "search_queries"),
 			operations.ObjectSchema(map[string]any{"results": map[string]any{"type": "array"}}, "results")),
 		{
 			Identity: identity(Brave), Operation: identity("search"), Surface: "native", Label: Brave + " web search", Documentation: "https://api-dashboard.search.brave.com/api-reference/web/search/get", Address: operations.Address{RelativePath: "res/v1/web/search"}, Evidence: Brave + "-results/1",
@@ -107,7 +102,7 @@ func Definitions() []operations.Dialect {
 			InputText:     func(request oif.Request) ([]operations.Text, error) { return inputText(request, Brave) },
 			OutputText:    func(result oif.Result) ([]operations.Text, error) { return outputText(result, Brave) },
 			Probe:         probe(Brave),
-			RequestSchema: operations.ObjectSchema(map[string]any{"q": map[string]any{"type": "string"}, "count": map[string]any{"type": "integer", "minimum": 1, "maximum": maxRows}}, "q", "count"),
+			RequestSchema: operations.ObjectSchema(map[string]any{"q": map[string]any{"type": "string"}, "count": map[string]any{"type": "integer", "minimum": 1, "maximum": maxRows}}, "q"),
 			ResultSchema:  operations.ObjectSchema(map[string]any{"web": map[string]any{"type": "object"}}, "web"),
 		},
 	}
@@ -153,16 +148,11 @@ func parseRequest(source oif.Request, id string) (oif.View, error) {
 	case Perplexity:
 		return perplexityRequest(r, root)
 	case Tavily:
-		for _, m := range root.Members() {
-			if m.Name != "query" && m.Name != "max_results" {
-				return r, invalid(m.Name)
-			}
-		}
 		if err := boundedQuery(root, "max_results"); err != nil {
 			return r, err
 		}
 	case Exa:
-		if err := exaRequest(root); err != nil {
+		if err := boundedQuery(root, "numResults"); err != nil {
 			return r, err
 		}
 	case Parallel:
@@ -177,142 +167,35 @@ func parseRequest(source oif.Request, id string) (oif.View, error) {
 	return r, nil
 }
 
-func exaRequest(root oif.Value) error {
-	for _, m := range root.Members() {
-		switch m.Name {
-		case "query", "numResults", "contents", "includeDomains", "excludeDomains":
-		default:
-			return invalid(m.Name)
-		}
-	}
-	if err := boundedQuery(root, "numResults"); err != nil {
-		return err
-	}
-	c := member(root, "contents")
-	if c.Kind() != oif.Object {
-		return invalid("contents")
-	}
-	for _, m := range c.Members() {
-		if m.Name != "highlights" || m.Value.Raw() != "true" {
-			return invalid("contents." + m.Name)
-		}
-	}
-	for _, name := range []string{"includeDomains", "excludeDomains"} {
-		if v := member(root, name); !operations.Optional(v) {
-			if v.Kind() != oif.Array || len(v.Elements()) > 2*maxRows {
-				return invalid(name)
-			}
-			for _, e := range v.Elements() {
-				if e.Kind() != oif.String {
-					return invalid(name)
-				}
-			}
-		}
-	}
-	return nil
-}
-
 func parallelRequest(root oif.Value) error {
-	for _, m := range root.Members() {
-		if m.Name != "search_queries" && m.Name != "advanced_settings" {
-			return invalid(m.Name)
-		}
-	}
 	queries := member(root, "search_queries")
 	if queries.Kind() != oif.Array || len(queries.Elements()) == 0 || len(queries.Elements()) > maxRows {
 		return invalid("search_queries")
 	}
 	for _, e := range queries.Elements() {
-		if e.Kind() != oif.String {
+		if text(e) == "" {
 			return invalid("search_queries")
 		}
 	}
-	settings := member(root, "advanced_settings")
-	if settings.Kind() != oif.Object {
-		return invalid("advanced_settings")
-	}
-	for _, m := range settings.Members() {
-		switch m.Name {
-		case "max_results":
-			if n, ok := operations.Int(m.Value); !ok || n < 1 || n > maxRows {
-				return invalid("advanced_settings.max_results")
-			}
-		case "source_policy":
-			if m.Value.Kind() != oif.Object {
-				return invalid("advanced_settings.source_policy")
-			}
-			for _, p := range m.Value.Members() {
-				switch p.Name {
-				case "include_domains", "exclude_domains":
-					if p.Value.Kind() != oif.Array || len(p.Value.Elements()) > maxRows {
-						return invalid("advanced_settings.source_policy." + p.Name)
-					}
-					for _, e := range p.Value.Elements() {
-						if e.Kind() != oif.String {
-							return invalid("advanced_settings.source_policy." + p.Name)
-						}
-					}
-				default:
-					return invalid("advanced_settings.source_policy." + p.Name)
-				}
-			}
-		default:
-			return invalid("advanced_settings." + m.Name)
-		}
-	}
-	if member(settings, "max_results").Kind() != oif.Number {
-		return invalid("advanced_settings.max_results")
-	}
-	return nil
+	return resultBound(member(root, "advanced_settings"), "max_results")
 }
 
 const maxBraveQueryChars = 600
 
 func braveRequest(root oif.Value) error {
-	for _, m := range root.Members() {
-		switch m.Name {
-		case "q", "count", "offset", "freshness", "result_filter":
-		default:
-			return invalid(m.Name)
-		}
-	}
 	q := member(root, "q")
 	if q.Kind() != oif.String || text(q) == "" || utf8.RuneCountInString(text(q)) > maxBraveQueryChars {
 		return invalid("q")
 	}
-	if n, ok := operations.Int(member(root, "count")); !ok || n < 1 || n > maxRows {
-		return invalid("count")
+	if err := resultBound(root, "count"); err != nil {
+		return err
 	}
 	if v := member(root, "offset"); !operations.Optional(v) {
 		if n, ok := operations.Int(v); !ok || n < 0 || n > 9 {
 			return invalid("offset")
 		}
 	}
-	if v := member(root, "freshness"); !operations.Optional(v) {
-		if v.Kind() != oif.String || !validFreshness(text(v)) {
-			return invalid("freshness")
-		}
-	}
-	if v := member(root, "result_filter"); !operations.Optional(v) {
-		if v.Kind() != oif.String || text(v) != "web" {
-			return invalid("result_filter")
-		}
-	}
 	return nil
-}
-
-func validFreshness(value string) bool {
-	switch value {
-	case "pd", "pw", "pm", "py":
-		return true
-	}
-	start, end, ok := strings.Cut(value, "to")
-	if !ok {
-		return false
-	}
-	from, errFrom := time.Parse(time.DateOnly, start)
-	to, errTo := time.Parse(time.DateOnly, end)
-	return errFrom == nil && errTo == nil && !from.After(to)
 }
 
 func braveQuery(request oif.Request) (url.Values, error) {
@@ -320,26 +203,28 @@ func braveQuery(request oif.Request) (url.Values, error) {
 		return nil, err
 	}
 	root := request.Document().Root()
-	values := url.Values{}
-	values.Set("q", text(member(root, "q")))
-	count, _ := operations.Int(member(root, "count"))
-	values.Set("count", strconv.FormatInt(count, 10))
-	if v := member(root, "offset"); !operations.Optional(v) {
-		offset, _ := operations.Int(v)
-		values.Set("offset", strconv.FormatInt(offset, 10))
+	values := url.Values{"result_filter": {"web"}, "text_decorations": {"false"}}
+	for _, field := range root.Members() {
+		if field.Value.Kind() == oif.String {
+			values.Set(field.Name, text(field.Value))
+		} else {
+			values.Set(field.Name, field.Value.Raw())
+		}
 	}
-	if v := member(root, "freshness"); !operations.Optional(v) {
-		values.Set("freshness", text(v))
-	}
-	values.Set("result_filter", "web")
-	values.Set("text_decorations", "false")
 	return values, nil
 }
 
 // boundedQuery validates the shared query plus maximum-result fields.
 func boundedQuery(root oif.Value, maximum string) error {
-	if member(root, "query").Kind() != oif.String {
+	if text(member(root, "query")) == "" {
 		return invalid("query")
+	}
+	return resultBound(root, maximum)
+}
+
+func resultBound(root oif.Value, maximum string) error {
+	if operations.Optional(member(root, maximum)) {
+		return nil
 	}
 	if n, ok := operations.Int(member(root, maximum)); !ok || n < 1 || n > maxRows {
 		return invalid(maximum)
@@ -348,56 +233,12 @@ func boundedQuery(root oif.Value, maximum string) error {
 }
 
 func perplexityRequest(r Request, root oif.Value) (oif.View, error) {
-	for _, m := range root.Members() {
-		switch m.Name {
-		case "query", "max_results", "search_type", "max_tokens", "max_tokens_per_page", "country", "search_language_filter", "search_domain_filter":
-		default:
-			if !slices.Contains(dateFilters, m.Name) {
-				return r, invalid(m.Name)
-			}
-		}
+	if err := boundedQuery(root, "max_results"); err != nil {
+		return r, err
 	}
-	if member(root, "query").Kind() != oif.String {
-		return r, invalid("query")
-	}
-	r.max = 10
-	if v := member(root, "max_results"); !operations.Optional(v) {
-		n, ok := operations.Int(v)
-		if !ok || n < 1 || n > maxRows {
-			return r, invalid("max_results")
-		}
-		r.max = n
-	}
+	r.max = requestLimit(r.source)
 	if v := member(root, "search_type"); !operations.Optional(v) {
-		if v.Kind() != oif.String {
-			return r, invalid("search_type")
-		}
 		r.webOnly = text(v) == "web"
-	}
-	for _, name := range []string{"max_tokens", "max_tokens_per_page"} {
-		if v := member(root, name); !operations.Optional(v) {
-			if n, ok := operations.Int(v); !ok || n < 1 || n > 1000000 {
-				return r, invalid(name)
-			}
-		}
-	}
-	if v := member(root, "country"); !operations.Optional(v) && (v.Kind() != oif.String || len(text(v)) != 2) {
-		return r, invalid("country")
-	}
-	if v := member(root, "search_language_filter"); !operations.Optional(v) {
-		if v.Kind() != oif.Array || len(v.Elements()) > maxRows {
-			return r, invalid("search_language_filter")
-		}
-		for _, e := range v.Elements() {
-			if e.Kind() != oif.String || len(text(e)) != 2 {
-				return r, invalid("search_language_filter")
-			}
-		}
-	}
-	for _, name := range dateFilters {
-		if v := member(root, name); !operations.Optional(v) && v.Kind() != oif.String {
-			return r, invalid(name)
-		}
 	}
 	entries, deny, err := domains(root)
 	if err != nil {
@@ -428,7 +269,7 @@ func parseResult(request oif.Request, source oif.Result, id string) (oif.View, e
 			return fail("/web/results", "search_results")
 		}
 		count, ok := operations.Int(member(request.Document().Root(), "count"))
-		if !ok || int64(len(rows.Elements())) > count {
+		if ok && int64(len(rows.Elements())) > count {
 			return fail("/web/results", "search_result_count")
 		}
 		for i, row := range rows.Elements() {

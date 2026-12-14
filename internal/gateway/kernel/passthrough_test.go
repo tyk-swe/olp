@@ -68,7 +68,7 @@ func passthroughCases() []passthroughCase {
 		{name: "encoded slash", method: "GET", path: passthroughRoutes + routeSlug + "/v1/widgets/a%2fb", key: fullKey, upstream: served},
 		{name: "two segments", method: "GET", path: passthroughRoutes + routeSlug + "/v1/widgets/a/b", key: fullKey, upstream: served},
 		{name: "zero segments", method: "GET", path: passthroughRoutes + routeSlug + "/v1/widgets", key: fullKey, upstream: served},
-		{name: "unknown query", method: "GET", path: passthroughURL + "?evil=1", key: fullKey, upstream: served},
+		{name: "unknown query", method: "GET", path: passthroughURL + "?include[]=a&include[]=b", key: fullKey, upstream: served},
 		{name: "unpublished method", method: "DELETE", path: passthroughURL, key: fullKey, upstream: served},
 		{name: "wrong dialect", method: "GET", path: "/native/other/routes/" + routeSlug + "/v1/widgets/abc", key: fullKey, upstream: served},
 		{name: "missing route", method: "GET", path: passthroughRoutes + "nope/v1/widgets/abc", key: fullKey, upstream: served},

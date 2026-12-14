@@ -4,7 +4,6 @@
   import Button from '#lib/components/Button.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
   import { createQuery, keepPreviousData, useQueryClient } from '@tanstack/svelte-query';
-  import { confirmAction } from '#lib/components/confirm.js';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { emptyCursorHistory } from '#lib/listing/pagination.js';
   import { useAction } from '#lib/editing/action.svelte.js';
@@ -64,29 +63,10 @@
   async function changeRole(member: ProjectMember, select: HTMLSelectElement) {
     const role = select.value as ProjectRole;
     if (role === member.project_role) return;
-    const confirmed = await confirmAction({
-      title: `Make ${member.display_name || member.email} a ${ROLE_LABELS[role].toLowerCase()}?`,
-      body:
-        role === 'manager'
-          ? 'Managers can change this project’s keys, routes and limits.'
-          : 'Viewers can see this project but can’t change it.',
-      confirmLabel: `Make ${ROLE_LABELS[role].toLowerCase()}`
-    });
-    if (!confirmed) {
-      select.value = member.project_role;
-      return;
-    }
     await run(`role:${member.user_id}`, () => putProjectMember(project, member.user_id, role), 'Role updated');
   }
 
   async function remove(member: ProjectMember) {
-    const confirmed = await confirmAction({
-      title: `Remove ${member.display_name || member.email}?`,
-      body: `They lose access to ${project.name} right away.`,
-      confirmLabel: 'Remove',
-      danger: true
-    });
-    if (!confirmed) return;
     await run(`remove:${member.user_id}`, () => removeProjectMember(project, member.user_id), 'Member removed');
   }
 </script>

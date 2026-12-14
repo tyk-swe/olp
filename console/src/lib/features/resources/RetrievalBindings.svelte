@@ -19,11 +19,11 @@
     saveRetrievalBinding,
     type RetrievalBinding
   } from './api';
+  import { buildRetrievalBindingInput } from './lifecycle';
   import { resourceKeys } from './api';
   import {
     retrievalBindingForm,
     retrievalBindingServerFields,
-    validateRetrievalBinding,
     type RetrievalBindingField
   } from './retrievalBindingDraft';
 
@@ -86,7 +86,7 @@
     event.preventDefault();
     if (busy || !canManage || conflict) return;
     readAction.reset();
-    const checked = validateRetrievalBinding(draft);
+    const checked = buildRetrievalBindingInput(draft);
     if (!writeAction.check(checked)) return focusProblem();
     const observed = current;
     const accepted = await writeAction.submit(

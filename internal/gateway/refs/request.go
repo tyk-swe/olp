@@ -16,12 +16,16 @@ type Reference struct{ Pointer, Kind, ID string }
 
 var errContainer = errors.New("container execution is outside the container lifecycle and file-access contract")
 
-func InRequest(source oif.Document, family wire.Format) ([]Reference, error) {
+func InRequest(source oif.Document, family wire.Format, allowProviderState bool) ([]Reference, error) {
 	switch family {
 	case wire.Gemini, wire.GeminiStream:
-		return geminiReferences(source.Root())
+		if !allowProviderState && len(GeminiFileURIs(source.Root())) > 0 {
+			return nil, errors.New("Provider-managed Gemini files require allow_provider_state.")
+		}
+		cache, _ := source.Root().Lookup("cachedContent")
+		return named("/cachedContent", "context_cache", cache)
 	case wire.Responses:
-		return responsesReferences(source.Root())
+		return responsesReferences(source.Root(), allowProviderState)
 	}
 	return nil, nil
 }
@@ -37,32 +41,25 @@ func named(pointer, kind string, value oif.Value) ([]Reference, error) {
 	return []Reference{{pointer, kind, id}}, nil
 }
 
-func geminiReferences(root oif.Value) ([]Reference, error) {
-	contents, _ := root.Lookup("contents")
-	for _, content := range contents.Elements() {
+func GeminiFileURIs(root oif.Value) map[string]string {
+	files := make(map[string]string)
+	collect := func(content oif.Value, path string) {
 		parts, _ := content.Lookup("parts")
-		if err := callerHosted(parts); err != nil {
-			return nil, err
+		for index, part := range parts.Elements() {
+			data, _ := part.Lookup("fileData")
+			uri, ok := wire.FieldString(data, "fileUri")
+			if ok && providerManaged(uri) {
+				files[path+"/parts/"+strconv.Itoa(index)+"/fileData/fileUri"] = uri
+			}
 		}
+	}
+	contents, _ := root.Lookup("contents")
+	for index, content := range contents.Elements() {
+		collect(content, "/contents/"+strconv.Itoa(index))
 	}
 	system, _ := root.Lookup("systemInstruction")
-	parts, _ := system.Lookup("parts")
-	if err := callerHosted(parts); err != nil {
-		return nil, err
-	}
-	cache, _ := root.Lookup("cachedContent")
-	return named("/cachedContent", "context_cache", cache)
-}
-
-func callerHosted(parts oif.Value) error {
-	for _, part := range parts.Elements() {
-		fileData, _ := part.Lookup("fileData")
-		fileURI, _ := fileData.Lookup("fileUri")
-		if uri, valid := fileURI.Text(); valid && uri != "" && providerManaged(uri) {
-			return errors.New("provider-managed Gemini file references have no qualified generation ownership contract")
-		}
-	}
-	return nil
+	collect(system, "/systemInstruction")
+	return files
 }
 
 func providerManaged(uri string) bool {
@@ -77,18 +74,18 @@ func providerManaged(uri string) bool {
 		strings.EqualFold(parsed.Scheme, "gs") || strings.EqualFold(parsed.Scheme, "s3")
 }
 
-func responsesReferences(root oif.Value) ([]Reference, error) {
+func responsesReferences(root oif.Value, allowProviderState bool) ([]Reference, error) {
 	conversation, err := conversationReference(root)
 	if err != nil {
 		return nil, err
 	}
 	input, _ := root.Lookup("input")
-	files, err := inputReferences(input)
+	files, err := inputReferences(input, allowProviderState)
 	if err != nil {
 		return nil, err
 	}
 	tools, _ := root.Lookup("tools")
-	stores, err := toolReferences(tools)
+	stores, err := toolReferences(tools, allowProviderState)
 	if err != nil {
 		return nil, err
 	}
@@ -110,10 +107,10 @@ func conversationReference(root oif.Value) ([]Reference, error) {
 	return named("/conversation/id", "conversation", id)
 }
 
-func inputReferences(input oif.Value) ([]Reference, error) {
+func inputReferences(input oif.Value, allowProviderState bool) ([]Reference, error) {
 	var out []Reference
 	for i, item := range input.Elements() {
-		refs, err := itemReferences(item, "/input/"+strconv.Itoa(i))
+		refs, err := itemReferences(item, "/input/"+strconv.Itoa(i), allowProviderState)
 		if err != nil {
 			return nil, err
 		}
@@ -122,13 +119,13 @@ func inputReferences(input oif.Value) ([]Reference, error) {
 	return out, nil
 }
 
-func itemReferences(item oif.Value, path string) ([]Reference, error) {
+func itemReferences(item oif.Value, path string, allowProviderState bool) ([]Reference, error) {
 	kind, _ := item.Lookup("type")
 	name, _ := kind.Text()
 	if wire.IsResponsesItemReference(item) {
 		return nil, errors.New("item_reference is not qualified for generation")
 	}
-	if name == "code_interpreter_call" {
+	if !allowProviderState && name == "code_interpreter_call" {
 		return nil, errContainer
 	}
 	own, err := fileReference(item, path)
@@ -182,12 +179,12 @@ func fileReference(part oif.Value, path string) ([]Reference, error) {
 	return nil, nil
 }
 
-func toolReferences(tools oif.Value) ([]Reference, error) {
+func toolReferences(tools oif.Value, allowProviderState bool) ([]Reference, error) {
 	var out []Reference
 	for i, tool := range tools.Elements() {
 		kind, _ := tool.Lookup("type")
 		name, _ := kind.Text()
-		if name == "code_interpreter" {
+		if !allowProviderState && name == "code_interpreter" {
 			return nil, errContainer
 		}
 		if name != "file_search" {

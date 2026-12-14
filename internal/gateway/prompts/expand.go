@@ -50,7 +50,7 @@ func Expand(scope Scope, family wire.Format, doc oif.Document, pathModel string)
 	if !found {
 		return oif.Document{}, nil, ref.invalid("The published prompt revision was not found for this project.")
 	}
-	rendered, err := revision.Definition.Prompt.RenderMessages(chosen.Variables, inputLimit(route.MaxBodyBytes, scope.MaxBodyBytes))
+	rendered, err := revision.Definition.Prompt.RenderJSONMessages(chosen.Variables, inputLimit(route.MaxBodyBytes, scope.MaxBodyBytes))
 	if errors.Is(err, prompts.ErrRenderTooLarge) {
 		return oif.Document{}, nil, ingress.BodyTooLarge()
 	}

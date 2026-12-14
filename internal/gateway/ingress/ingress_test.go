@@ -40,6 +40,11 @@ func TestPresentedKeySupportsSurfaceSpecificLocations(t *testing.T) {
 		t.Fatalf("bearer PresentedKey = (%q, %v)", key, err)
 	}
 
+	bearer.Header.Del("Authorization")
+	bearer.Header.Set("X-Api-Key", "  fallback  ")
+	if key, err := PresentedKey(bearer); err != nil || key != "fallback" {
+		t.Fatalf("X-Api-Key fallback = %q, %v", key, err)
+	}
 	anthropic := httptest.NewRequest(http.MethodPost, "/anthropic/v1/messages", nil)
 	anthropic.Header.Set("X-Api-Key", "  ant-key  ")
 	if key, err := PresentedKey(anthropic); err != nil || key != "ant-key" {
@@ -63,7 +68,7 @@ func TestPresentedKeySupportsSurfaceSpecificLocations(t *testing.T) {
 	}
 }
 
-func TestGeminiClientKeyRejectsAmbiguousLocationsAndUnsupportedQuery(t *testing.T) {
+func TestGeminiClientKeyPrecedence(t *testing.T) {
 	t.Parallel()
 	twoForms := httptest.NewRequest(http.MethodPost, "/gemini/v1beta/models/g:generateContent?key=query-key", nil)
 	twoForms.Header.Set("X-Goog-Api-Key", "gem-key")
@@ -84,8 +89,8 @@ func TestGeminiClientKeyRejectsAmbiguousLocationsAndUnsupportedQuery(t *testing.
 	repeatedAuth := httptest.NewRequest(http.MethodPost, "/gemini/v1beta/models/g:generateContent", nil)
 	repeatedAuth.Header.Add("Authorization", "Bearer a")
 	repeatedAuth.Header.Add("Authorization", "Bearer b")
-	if _, err := GeminiClientKey(repeatedAuth); err == nil {
-		t.Fatal("GeminiClientKey accepted repeated Authorization headers")
+	if key, err := GeminiClientKey(repeatedAuth); err != nil || key != "a" {
+		t.Fatalf("first bearer key = %q, %v", key, err)
 	}
 }
 
@@ -252,7 +257,7 @@ func TestIdentifyEndUserHeaderAndNativeSources(t *testing.T) {
 	}
 }
 
-func TestParseAttributionValuesEnforcesSingleHeaderKeysAndPolicy(t *testing.T) {
+func TestParseAttributionValuesEnforcesKeysAndPolicy(t *testing.T) {
 	t.Parallel()
 	authority := keyauthority.Authority{
 		Policy: keyauthority.KeyPolicy{
@@ -267,8 +272,8 @@ func TestParseAttributionValuesEnforcesSingleHeaderKeysAndPolicy(t *testing.T) {
 		t.Fatalf("valid attribution = (%v, %v)", valid, err)
 	}
 
-	if _, err := ParseAttributionValues([]string{`{"team":"a"}`, `{"team":"b"}`}, authority); err == nil {
-		t.Fatal("multiple attribution headers accepted")
+	if labels, err := ParseAttributionValues([]string{`{"team":"a"}`, `{"team":"b"}`}, authority); err != nil || labels["team"] != "a" {
+		t.Fatalf("first attribution header = %v, %v", labels, err)
 	}
 	if _, err := ParseAttributionValues([]string{`{"unknown":"x"}`}, authority); err == nil {
 		t.Fatal("disallowed attribution key accepted")

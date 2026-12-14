@@ -12,7 +12,7 @@ func withoutCarrier(body []byte, family wire.Format) ([]byte, bool, error) {
 	if !bytes.Contains(body, []byte("olpr")) && !bytes.Contains(body, []byte(`\u`)) {
 		return body, false, nil
 	}
-	doc, err := oif.ParseJSON(body, oif.Limits{})
+	doc, err := oif.ParseJSON(body, oif.Limits{AllowDuplicateKeys: true})
 	if err != nil {
 		return nil, false, err
 	}

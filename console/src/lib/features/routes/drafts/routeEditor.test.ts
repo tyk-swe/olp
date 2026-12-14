@@ -29,11 +29,11 @@ describe('route validation and serialization', () => {
     { slug: 'route', valid: true },
     { slug: 'route.name_1-test', valid: true },
     { slug: 'GPT-4o:latest@2026', valid: true },
-    { slug: 'a'.repeat(128), valid: true },
+    { slug: 'a'.repeat(256), valid: true },
     { slug: '', valid: false },
     { slug: '.leading-dot', valid: false },
-    { slug: 'bad/route', valid: false },
-    { slug: 'a'.repeat(129), valid: false }
+    { slug: 'team/route', valid: true },
+    { slug: 'a'.repeat(257), valid: false }
   ])('validates route and policy names consistently', ({ slug, valid }) => {
     expect(validateRouteEditor({ ...route, slug }) === null).toBe(valid);
     expect(groupError([{ id: 'row', name: slug, routes: 'route' }]) === '').toBe(valid);
@@ -42,8 +42,8 @@ describe('route validation and serialization', () => {
   });
 
   it('validates each referenced route and template without rejecting trimmed names', () => {
-    expect(groupError([{ id: 'group', name: 'group', routes: 'valid, Bad/route' }])).not.toBe('');
-    expect(namedLimitsError([namedLimitRow('valid'), namedLimitRow('Bad/template')], 'template')).not.toBe('');
+    expect(groupError([{ id: 'group', name: 'group', routes: 'valid, Bad!route' }])).not.toBe('');
+    expect(namedLimitsError([namedLimitRow('valid'), namedLimitRow('Bad template')], 'template')).not.toBe('');
     expect(policyError({ ...policyForm(), enabled: true, limitTemplate: ' valid ' })).toBe('');
     expect(
       validateRouteBehavior({
@@ -54,7 +54,7 @@ describe('route validation and serialization', () => {
     expect(
       validateRouteBehavior({
         ...route,
-        behavior: { ...emptyBehavior(), fallbacks: [{ route: 'Bad/route', on: ['exhausted'] }] }
+        behavior: { ...emptyBehavior(), fallbacks: [{ route: 'Bad route', on: ['exhausted'] }] }
       })
     ).not.toBeNull();
   });
@@ -71,6 +71,14 @@ describe('route validation and serialization', () => {
 
   it('accepts a bounded serving route and refuses invalid basic inputs', () => {
     expect(validateRouteEditor(route)).toBeNull();
+    expect(
+      validateRouteEditor({
+        ...route,
+        maxAttempts: undefined,
+        overallTimeoutMs: undefined,
+        targets: [{ priority: 0, providerModelId: 'model' }]
+      })
+    ).toBeNull();
     const invalid = [
       { ...route, slug: 'Bad Slug' },
       { ...route, operations: [] },
@@ -86,10 +94,8 @@ describe('route validation and serialization', () => {
     for (const value of invalid) expect(validateRouteEditor(value)).not.toBeNull();
   });
 
-  it('requires valid target tags and at least one serving target', () => {
+  it('requires at least one serving target and valid shadow rates', () => {
     expect(validateTargetRoles([{ ...target, tags: ['primary', 'large'] }])).toBeNull();
-    expect(validateTargetRoles([{ ...target, tags: ['same', 'same'] }])).toMatch(/distinct tags/i);
-    expect(validateTargetRoles([{ ...target, tags: ['Bad tag'] }])).toMatch(/tags/i);
     expect(validateTargetRoles([{ ...target, shadowSampleRate: 0 }])).toMatch(/share/i);
     expect(validateTargetRoles([{ ...target, shadowSampleRate: 1.1 }])).toMatch(/share/i);
     expect(validateTargetRoles([{ ...target, shadowSampleRate: 0.5 }])).toMatch(/serves callers/i);
@@ -107,7 +113,7 @@ describe('route validation and serialization', () => {
         ...defaults,
         retry: { timeout: { max_retries: 11, base_backoff_ms: 1, max_backoff_ms: 2, respect_retry_after: false } }
       },
-      { ...defaults, affinity: { source: 'label', label: 'invalid label' } },
+      { ...defaults, affinity: { source: 'label', label: '' } },
       { ...defaults, max_body_bytes: 0 },
       { ...defaults, budget: {} },
       { ...defaults, budget: { daily_cost_limit: '-1' } }

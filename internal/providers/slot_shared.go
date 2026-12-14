@@ -33,7 +33,6 @@ type slotRow struct {
 	CredentialLapsed     bool
 	GrantGeneration      int64
 	CredentialPrincipal  string
-	CredentialFacts      map[string]string
 	Restrictions         SlotRestrictions
 	Limits               routing.Limits
 	ValidatedAt          *time.Time
@@ -63,7 +62,7 @@ func defaultSlot(slots []slotRow) (*slotRow, error) {
 }
 
 func loadSlots(ctx context.Context, q database.Queryer, providerID string) ([]slotRow, error) {
-	rows, err := q.Query(ctx, "SELECT s.id::text,s.is_default,s.position,s.name,s.enabled,s.priority,s.weight,s.credential_id::text,c.version,c.revoked_at IS NOT NULL,coalesce(c.plugin_digest,''),coalesce(c.profile_id,''),g.lapsed_at IS NOT NULL,coalesce(g.generation,0),coalesce(c.principal,''),coalesce(c.grant_facts,'{}'),s.restrictions,s.limits,s.validated_at,s.validated_fingerprint,s.etag::text FROM olp.provider_slots s LEFT JOIN olp.provider_credentials c ON c.id=s.credential_id LEFT JOIN olp.provider_grants g ON g.credential_id=s.credential_id WHERE s.provider_id=$1 ORDER BY s.position", providerID)
+	rows, err := q.Query(ctx, "SELECT s.id::text,s.is_default,s.position,s.name,s.enabled,s.priority,s.weight,s.credential_id::text,c.version,c.revoked_at IS NOT NULL,coalesce(c.plugin_digest,''),coalesce(c.profile_id,''),g.lapsed_at IS NOT NULL,coalesce(g.generation,0),coalesce(c.principal,''),s.restrictions,s.limits,s.validated_at,s.validated_fingerprint,s.etag::text FROM olp.provider_slots s LEFT JOIN olp.provider_credentials c ON c.id=s.credential_id LEFT JOIN olp.provider_grants g ON g.credential_id=s.credential_id WHERE s.provider_id=$1 ORDER BY s.position", providerID)
 	if err != nil {
 		return nil, err
 	}
@@ -71,16 +70,13 @@ func loadSlots(ctx context.Context, q database.Queryer, providerID string) ([]sl
 	var slots []slotRow
 	for rows.Next() {
 		var row slotRow
-		var facts, restrictions, limits []byte
+		var restrictions, limits []byte
 		var revoked *bool
-		if err = rows.Scan(&row.ID, &row.Default, &row.Position, &row.Name, &row.Enabled, &row.Priority, &row.Weight, &row.CredentialID, &row.CredentialVersion, &revoked, &row.CredentialPlugin, &row.CredentialProfile, &row.CredentialLapsed, &row.GrantGeneration, &row.CredentialPrincipal, &facts, &restrictions, &limits, &row.ValidatedAt, &row.ValidatedFingerprint, &row.ETag); err != nil {
+		if err = rows.Scan(&row.ID, &row.Default, &row.Position, &row.Name, &row.Enabled, &row.Priority, &row.Weight, &row.CredentialID, &row.CredentialVersion, &revoked, &row.CredentialPlugin, &row.CredentialProfile, &row.CredentialLapsed, &row.GrantGeneration, &row.CredentialPrincipal, &restrictions, &limits, &row.ValidatedAt, &row.ValidatedFingerprint, &row.ETag); err != nil {
 			return nil, err
 		}
 		row.CredentialRevoked = revoked != nil && *revoked
-		if err = json.Unmarshal(facts, &row.CredentialFacts); err == nil {
-			err = json.Unmarshal(restrictions, &row.Restrictions)
-		}
-		if err == nil {
+		if err = json.Unmarshal(restrictions, &row.Restrictions); err == nil {
 			err = json.Unmarshal(limits, &row.Limits)
 		}
 		if err != nil {
@@ -129,12 +125,6 @@ func (row slotRow) validationFingerprint(cfg connection.Configuration, models []
 	}
 	hash := sha256.Sum256(encoded)
 	return row.credentialFingerprint(cfg) + ":" + hex.EncodeToString(hash[:]), nil
-}
-
-func (row slotRow) withCredential(id string) slotRow {
-	updated := row
-	updated.CredentialID = &id
-	return updated
 }
 
 func (row slotRow) validationTime(cfg connection.Configuration, models []storedModel) (*time.Time, error) {

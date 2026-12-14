@@ -5,7 +5,7 @@ import { USAGE_DIMENSIONS } from '#lib/management/enums.js';
 import type { UsageFilters } from '#lib/domain/usage/api.js';
 import type { UsageDimension } from '#lib/features/usage/usage.js';
 import { dateTimeLocalValue } from '#lib/format.js';
-import { timeOrder, timeValid, UUID } from '#lib/listing/filters.js';
+import { timeOrder, timeValid } from '#lib/listing/filters.js';
 
 const resources = [
   'route',
@@ -80,15 +80,11 @@ function usageInstant(value: string, fromUrl: boolean): string | undefined {
 }
 
 export function usageProblem(state: UsageState): string | null {
-  const { start, end, provider_id, api_key_id, project_id, session_id, attribution_key, attribution_value } =
-    state.filters;
+  const { start, end, session_id, attribution_key, attribution_value } = state.filters;
   const conflict = sessionFilterProblem(session_id, attribution_key, attribution_value);
   if (conflict) return conflict;
   if (!timeValid(start, true) || !timeValid(end, true)) return 'Enter valid start and end times.';
   if (timeOrder(start) >= timeOrder(end)) return 'End must be after start.';
-  if (provider_id && !UUID.test(provider_id)) return 'Provider ID must be a UUID.';
-  if (api_key_id && !UUID.test(api_key_id)) return 'API key ID must be a UUID.';
-  if (project_id && !UUID.test(project_id)) return 'Project ID must be a UUID.';
   if (attribution_value && !attribution_key) return 'An attribution value needs its attribution key.';
   if (state.dimension === 'attribution' && !attribution_key)
     return 'The attribution breakdown needs an attribution key.';

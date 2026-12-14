@@ -6,8 +6,10 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 
 	"github.com/tyk-swe/olp/internal/domain/ids"
+	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols/gemini"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
@@ -83,7 +85,7 @@ func (t turn) readGeneration() (gemini.InteractionRequest, []byte, *fault.Error)
 	if limit <= 0 {
 		limit = len(body)
 	}
-	input, err := gemini.ParseInteractionRequest(body, limit)
+	input, err := parseInteraction(body, limit, t.authority.Policy.AllowProviderState)
 	if err != nil || !ids.ValidRouteSlug(input.Model) {
 		return gemini.InteractionRequest{}, nil, fault.InvalidRequest("invalid_interaction_request", "The Gemini Interaction request is malformed.", nil)
 	}
@@ -91,6 +93,22 @@ func (t turn) readGeneration() (gemini.InteractionRequest, []byte, *fault.Error)
 		t.x.Input.SetMode("streaming")
 	}
 	return input, body, nil
+}
+
+func parseInteraction(body []byte, limit int, allowProviderState bool) (gemini.InteractionRequest, error) {
+	doc, err := oif.ParseJSON(body, oif.Limits{MaxBytes: limit + 2048, AllowDuplicateKeys: true})
+	if err != nil || len(body) > limit || doc.Root().Kind() != oif.Object {
+		return gemini.ParseInteractionRequest(body, limit)
+	}
+	store, present := doc.Root().Lookup("store")
+	if present && store.Kind() != oif.Null || !present && allowProviderState {
+		return gemini.ParseInteractionRequest(body, limit)
+	}
+	normalized, err := oif.Apply(doc, []oif.Change{{Pointer: "/store", Value: strconv.FormatBool(allowProviderState), Origin: oif.ExplicitTransform, Reason: "Interaction storage default"}})
+	if err != nil {
+		return gemini.InteractionRequest{}, err
+	}
+	return gemini.ParseInteractionRequest(normalized.Bytes(), max(limit, normalized.Len()))
 }
 
 func (t turn) admitGeneration(input gemini.InteractionRequest) (*routing.Route, *fault.Error) {

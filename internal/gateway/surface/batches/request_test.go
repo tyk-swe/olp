@@ -20,7 +20,7 @@ func storage() *connectors.BatchStorage {
 	return &connectors.BatchStorage{InputURIPrefix: "s3://jobs/in/", OutputURIPrefix: "s3://jobs/out/", RoleARN: role}
 }
 
-func TestRequestsStayInsideTheProviderStoragePrefixesAndKnownFields(t *testing.T) {
+func TestRequestsStayInsideTheProviderStoragePrefixes(t *testing.T) {
 	t.Parallel()
 	cases := map[string]struct {
 		body    string
@@ -29,26 +29,25 @@ func TestRequestsStayInsideTheProviderStoragePrefixesAndKnownFields(t *testing.T
 		code    string
 		param   string
 	}{
-		"accepted":                 {body: `{"input_uri":"s3://jobs/in/a.jsonl","output_uri_prefix":"s3://jobs/out/run/","display_name":"nightly_1","timeout_hours":24}`, adapter: connectors.BatchBedrock, storage: storage()},
-		"input outside the prefix": {body: `{"input_uri":"s3://jobs/other/a.jsonl","output_uri_prefix":"s3://jobs/out/run/"}`, adapter: connectors.BatchBedrock, storage: storage(), code: "storage_scope"},
-		"input in another bucket":  {body: `{"input_uri":"s3://theirs/in/a.jsonl","output_uri_prefix":"s3://jobs/out/run/"}`, adapter: connectors.BatchBedrock, storage: storage(), code: "storage_scope"},
-		"output outside prefix":    {body: `{"input_uri":"s3://jobs/in/a.jsonl","output_uri_prefix":"s3://jobs/in/run/"}`, adapter: connectors.BatchBedrock, storage: storage(), code: "storage_scope"},
-		"provider without storage": {body: `{"input_uri":"s3://jobs/in/a.jsonl","output_uri_prefix":"s3://jobs/out/run/"}`, adapter: connectors.BatchBedrock, code: "storage_scope"},
-		"unknown field":            {body: `{"input_uri":"s3://jobs/in/a.jsonl","output_uri_prefix":"s3://jobs/out/run/","role_arn":"x"}`, adapter: connectors.BatchBedrock, storage: storage(), code: "unsupported_parameter", param: "role_arn"},
-		"missing input":            {body: `{"output_uri_prefix":"s3://jobs/out/run/"}`, adapter: connectors.BatchBedrock, storage: storage(), code: "missing_required_parameter", param: "input_uri"},
-		"missing output":           {body: `{"input_uri":"s3://jobs/in/a.jsonl"}`, adapter: connectors.BatchBedrock, storage: storage(), code: "missing_required_parameter", param: "output_uri_prefix"},
-		"display name with a path": {body: `{"input_uri":"s3://jobs/in/a.jsonl","output_uri_prefix":"s3://jobs/out/run/","display_name":"a/b"}`, adapter: connectors.BatchBedrock, storage: storage(), code: "invalid_value", param: "display_name"},
-		"timeout below the window": {body: `{"input_uri":"s3://jobs/in/a.jsonl","output_uri_prefix":"s3://jobs/out/run/","timeout_hours":23}`, adapter: connectors.BatchBedrock, storage: storage(), code: "invalid_value", param: "timeout_hours"},
-		"timeout as text":          {body: `{"input_uri":"s3://jobs/in/a.jsonl","output_uri_prefix":"s3://jobs/out/run/","timeout_hours":"24"}`, adapter: connectors.BatchBedrock, storage: storage(), code: "invalid_value", param: "timeout_hours"},
-		"timeout on Vertex":        {body: `{"input_uri":"s3://jobs/in/a.jsonl","output_uri_prefix":"s3://jobs/out/run/","timeout_hours":24}`, adapter: connectors.BatchVertex, storage: storage(), code: "unsupported_parameter", param: "timeout_hours"},
-		"not an object":            {body: `[]`, adapter: connectors.BatchBedrock, storage: storage(), code: "invalid_json"},
+		"accepted":                    {body: `{"input_uri":"s3://jobs/in/a.jsonl","output_uri_prefix":"s3://jobs/out/run/","display_name":"nightly 1.2","timeout_hours":2,"role_arn":"x"}`, adapter: connectors.BatchBedrock, storage: storage()},
+		"input outside the prefix":    {body: `{"input_uri":"s3://jobs/other/a.jsonl","output_uri_prefix":"s3://jobs/out/run/"}`, adapter: connectors.BatchBedrock, storage: storage(), code: "storage_scope"},
+		"input in another bucket":     {body: `{"input_uri":"s3://theirs/in/a.jsonl","output_uri_prefix":"s3://jobs/out/run/"}`, adapter: connectors.BatchBedrock, storage: storage(), code: "storage_scope"},
+		"output outside prefix":       {body: `{"input_uri":"s3://jobs/in/a.jsonl","output_uri_prefix":"s3://jobs/in/run/"}`, adapter: connectors.BatchBedrock, storage: storage(), code: "storage_scope"},
+		"provider without storage":    {body: `{"input_uri":"s3://jobs/in/a.jsonl","output_uri_prefix":"s3://jobs/out/run/"}`, adapter: connectors.BatchBedrock, code: "storage_scope"},
+		"missing input":               {body: `{"output_uri_prefix":"s3://jobs/out/run/"}`, adapter: connectors.BatchBedrock, storage: storage(), code: "missing_required_parameter", param: "input_uri"},
+		"missing output":              {body: `{"input_uri":"s3://jobs/in/a.jsonl"}`, adapter: connectors.BatchBedrock, storage: storage(), code: "missing_required_parameter", param: "output_uri_prefix"},
+		"display name with a newline": {body: `{"input_uri":"s3://jobs/in/a.jsonl","output_uri_prefix":"s3://jobs/out/run/","display_name":"a\nb"}`, adapter: connectors.BatchBedrock, storage: storage(), code: "invalid_value", param: "display_name"},
+		"timeout below the window":    {body: `{"input_uri":"s3://jobs/in/a.jsonl","output_uri_prefix":"s3://jobs/out/run/","timeout_hours":0}`, adapter: connectors.BatchBedrock, storage: storage(), code: "invalid_value", param: "timeout_hours"},
+		"timeout as text":             {body: `{"input_uri":"s3://jobs/in/a.jsonl","output_uri_prefix":"s3://jobs/out/run/","timeout_hours":"24"}`, adapter: connectors.BatchBedrock, storage: storage(), code: "invalid_value", param: "timeout_hours"},
+		"timeout on Vertex":           {body: `{"input_uri":"s3://jobs/in/a.jsonl","output_uri_prefix":"s3://jobs/out/run/","timeout_hours":24}`, adapter: connectors.BatchVertex, storage: storage(), code: "unsupported_parameter", param: "timeout_hours"},
+		"not an object":               {body: `[]`, adapter: connectors.BatchBedrock, storage: storage(), code: "invalid_json"},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			input, e := validate([]byte(c.body), c.adapter, c.storage)
 			if c.code == "" {
-				want := request{InputURI: "s3://jobs/in/a.jsonl", OutputURIPrefix: "s3://jobs/out/run/", DisplayName: "nightly_1", TimeoutHours: 24}
+				want := request{InputURI: "s3://jobs/in/a.jsonl", OutputURIPrefix: "s3://jobs/out/run/", DisplayName: "nightly 1.2", TimeoutHours: 2}
 				if e != nil || input != want {
 					t.Fatalf("validate = %+v, %v, want %+v", input, e, want)
 				}

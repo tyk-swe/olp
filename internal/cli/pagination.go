@@ -17,7 +17,9 @@ const (
 )
 
 func supportsAllPages(op management.Operation) bool {
-	return op.Method == http.MethodGet && (op.Name == "list_providers" || op.Name == "list_api_keys")
+	return op.Method == http.MethodGet && slices.ContainsFunc(op.Parameters, func(p management.Parameter) bool {
+		return p.In == "query" && p.Name == "cursor"
+	})
 }
 
 func allPagesOption(op management.Operation, opts options) (bool, error) {
@@ -25,7 +27,7 @@ func allPagesOption(op management.Operation, opts options) (bool, error) {
 		return false, nil
 	}
 	if !supportsAllPages(op) {
-		return false, errors.New("--all-pages is only supported for list_providers and list_api_keys")
+		return false, errors.New("--all-pages is only supported for paginated operations")
 	}
 	switch opts.one("all-pages") {
 	case "true":

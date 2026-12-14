@@ -1,6 +1,7 @@
 package connectors
 
 import (
+	"cmp"
 	"net/url"
 	"strings"
 )
@@ -29,11 +30,13 @@ func googleLocation(service, region, project string) string {
 }
 
 func (c Config) VertexDestination(u *url.URL) bool {
-	if u == nil {
+	if u == nil || u.Hostname() == "" || u.User != nil || u.Opaque != "" || (u.Scheme != "https" && u.Scheme != "wss") {
 		return false
 	}
-	expected, err := url.Parse((Endpoints{}).DefaultProfileEndpoint(KindVertexAI, c.ProfileID, c.CloudRegion, c.CloudProject))
-	return (c.Network == nil || c.Network.TrustRootsPEM == "") && err == nil && expected.Hostname() != "" &&
-		cloudIdentifier.MatchString(c.CloudRegion) && (u.Scheme == "https" || u.Scheme == "wss") && u.User == nil && u.Opaque == "" &&
-		strings.EqualFold(u.Hostname(), expected.Hostname()) && (u.Port() == "" || u.Port() == "443")
+	base := c.Endpoint
+	if base == "" {
+		base = (Endpoints{}).DefaultProfileEndpoint(KindVertexAI, c.ProfileID, c.CloudRegion, c.CloudProject)
+	}
+	expected, err := url.Parse(base)
+	return err == nil && strings.EqualFold(u.Hostname(), expected.Hostname()) && cmp.Or(u.Port(), "443") == cmp.Or(expected.Port(), "443")
 }

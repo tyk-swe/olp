@@ -74,7 +74,7 @@ func (s *inventoryService) inventory(r *http.Request, principal authz.Principal)
 	rows, err := s.access.Pool.Query(r.Context(), `SELECT m.id::text,m.upstream_model,m.display_name,m.enabled,m.capabilities,m.discovered_at,p.id::text,p.name,p.kind,
 		p.state='active' AND EXISTS (
 			SELECT 1 FROM jsonb_array_elements(r.models) published,jsonb_array_elements(published->'capabilities') c
-			WHERE published->>'id'=m.id::text AND c->>'source'='certified' AND ($4='' OR c->>'surface'=$4)
+			WHERE published->>'id'=m.id::text AND ($4='' OR c->>'surface'=$4)
 		),
 		coalesce(p.configuration->'options'->'models'->m.upstream_model,'{}'::json),
 		coalesce(p.configuration->'options'->>'vendor_id','')

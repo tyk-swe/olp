@@ -2,6 +2,7 @@ package providers
 
 import (
 	"context"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/access/authz"
@@ -28,7 +29,7 @@ func decodeCredential(plain *string, reference *store.Reference) (credentialSour
 		if err := connection.ValidCredential(*plain); err != nil {
 			return nil, err
 		}
-		return pastedCredential(*plain), nil
+		return pastedCredential(strings.TrimRight(*plain, "\r\n")), nil
 	case reference != nil:
 		if reference.Validate() != nil {
 			return nil, problem.Invalid("credential_reference", "Use an immutable, version-pinned external credential reference.")

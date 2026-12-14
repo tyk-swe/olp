@@ -11,6 +11,7 @@ import {
   markConflict,
   markDirty,
   markSaved,
+  overwriteAllowed,
   reconcile
 } from '#lib/editing/concurrentEdit.js';
 import { emptyCursorHistory, resetCursor } from '#lib/listing/pagination.js';
@@ -97,6 +98,7 @@ export class ProviderEditor {
       referenceConflict: this.referenceConflict,
       draft: this.editValues,
       dirty: this.sync.dirty,
+      canOverwrite: this.canManage && overwriteAllowed(this.sync),
       concurrentNotice: conflictNotice(this.sync),
       explicitReloadEpoch: this.explicitReloadEpoch,
       savedDraftEpoch: this.savedDraftEpoch
@@ -217,8 +219,8 @@ export class ProviderEditor {
   };
 
   private readonly write: ProviderWrite = {
-    writable: () => (this.canManage && !this.pending ? this.current : undefined),
-    canWrite: (provider) => this.canManage && !this.pending && provider.id === this.providerId(),
+    writable: () => (this.canManage ? this.current : undefined),
+    canWrite: (provider) => this.canManage && provider.id === this.providerId(),
     run: this.run,
     observe: this.observe,
     resetModelPage: this.resetModelPage
@@ -253,8 +255,13 @@ export class ProviderEditor {
     this.touch();
   };
 
-  readonly saveDraft = () =>
+  readonly saveDraft = () => this.saveConfiguration(false);
+  readonly overwrite = async () => {
+    if (this.view.canOverwrite) await this.saveConfiguration(true);
+  };
+  private saveConfiguration = (overwrite: boolean) =>
     lifecycleActions.saveDraft(this.write, this.queryClient, {
+      overwrite,
       snapshotEtag: this.sync.snapshotEtag,
       values: this.editValues,
       version: () => this.editVersion,

@@ -48,7 +48,7 @@ func (p Part) validateSource() error {
 	if (p.URL == "") == (p.Data == "") {
 		return p.refusal("exactly one source is required")
 	}
-	if (p.Data != "" || p.MIME != "") && mimePartKind(p.MIME) != p.Kind {
+	if (p.Data != "" || p.MIME != "") && (mediaSubtype(p.MIME) == "" || mimePartKind(p.MIME) != p.Kind) {
 		return p.refusal("incompatible MIME type " + p.MIME)
 	}
 	return nil
@@ -84,14 +84,7 @@ func decodePartReader(r *reader, family string) (Part, error) {
 		}
 		defer audio.finish()
 		part := Part{Kind: PartAudio, Path: r.path, Data: str(audio.take("data"))}
-		switch format := str(audio.take("format")); format {
-		case "wav":
-			part.MIME = "audio/wav"
-		case "mp3":
-			part.MIME = "audio/mp3"
-		default:
-			return Part{}, part.refusal("unsupported Chat audio format " + format)
-		}
+		part.MIME = "audio/" + str(audio.take("format"))
 		return part, nil
 	}
 	if family == "chat" && kind == "file" {
@@ -154,9 +147,6 @@ func decodeAnthropicSource(r *reader, kind PartKind) (Part, error) {
 	case "base64":
 		part.MIME = str(source.take("media_type"))
 		part.Data = str(source.take("data"))
-		if kind == PartDocument && part.MIME != "application/pdf" {
-			return Part{}, part.refusal("unsupported base64 document format " + part.MIME)
-		}
 	case "url":
 		part.URL = str(source.take("url"))
 		if kind == PartDocument {
@@ -164,7 +154,7 @@ func decodeAnthropicSource(r *reader, kind PartKind) (Part, error) {
 		}
 	case "text":
 		part.MIME = str(source.take("media_type"))
-		if kind != PartDocument || part.MIME != "text/plain" {
+		if kind != PartDocument {
 			return Part{}, part.refusal("unsupported text source format " + part.MIME)
 		}
 		part.Data = base64.StdEncoding.EncodeToString([]byte(str(source.take("data"))))
@@ -200,12 +190,20 @@ func decodeOpenAIFile(r *reader, pointer string, urlAllowed bool) Part {
 }
 
 func base64DataURL(value string) (string, string, bool) {
+	mimeType, data, encoded, ok := parseDataURL(value)
+	if !ok || encoded {
+		return mimeType, data, ok
+	}
+	return mimeType, base64.StdEncoding.EncodeToString([]byte(data)), true
+}
+
+func parseDataURL(value string) (string, string, bool, bool) {
 	if len(value) < 5 || !strings.EqualFold(value[:5], "data:") {
-		return "", "", false
+		return "", "", false, false
 	}
 	header, data, ok := strings.Cut(value[5:], ",")
 	if !ok {
-		return "", "", false
+		return "", "", false, false
 	}
 	parts := strings.Split(header, ";")
 	base64Flag := false
@@ -219,7 +217,14 @@ func base64DataURL(value string) (string, string, bool) {
 	if mimeType == "image/jpg" {
 		mimeType = "image/jpeg"
 	}
-	return mimeType, data, base64Flag && mimeType != ""
+	if mimeType == "" {
+		mimeType = "text/plain"
+	}
+	decoded, err := url.PathUnescape(data)
+	if err != nil || mediaSubtype(mimeType) == "" {
+		return "", "", false, false
+	}
+	return mimeType, decoded, base64Flag, true
 }
 
 func decodeImageURL(value, detail, path string) (Part, error) {

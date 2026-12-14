@@ -33,16 +33,12 @@ export function modelPoolsToRows(pools: Readonly<Record<string, readonly string[
 
 function resolveAliases(
   input: readonly AliasRow[],
-  models: readonly string[],
-  rewriting: boolean
+  models: readonly string[]
 ): { value: Record<string, string>; error?: string } {
   const pairs: [string, string][] = input
     .filter((row) => row.alias.trim() || row.target.trim())
     .map((row) => [row.alias.trim(), row.target.trim()]);
   if (!pairs.length) return { value: {} };
-  if (!rewriting) {
-    return { value: {}, error: 'Enable model rewriting to publish aliases.' };
-  }
   if (pairs.length > 100 || new Set(pairs.map(([alias]) => alias)).size !== pairs.length) {
     return { value: {}, error: 'Use up to 100 unique alias names.' };
   }
@@ -62,16 +58,12 @@ function resolveAliases(
 function resolveModelPools(
   input: readonly ModelPoolRow[],
   models: readonly string[],
-  aliases: Readonly<Record<string, string>>,
-  rewriting: boolean
+  aliases: Readonly<Record<string, string>>
 ): { value: Record<string, string[]>; error?: string } {
   const entries: [string, string[]][] = input
     .filter((row) => row.publicModel.trim() || row.targets.length > 0)
     .map((row) => [row.publicModel.trim(), row.targets.map((item) => item.trim()).filter(Boolean)]);
   if (!entries.length) return { value: {} };
-  if (!rewriting) {
-    return { value: {}, error: 'Enable model rewriting to publish recovery model pools.' };
-  }
   const valid =
     entries.length <= 100 &&
     new Set(entries.map(([name]) => name)).size === entries.length &&
@@ -132,7 +124,7 @@ type PaidRouting = {
 };
 
 function resolvePaidTargets(
-  { paidParticipation, paidTargets, paidFallbackTargets, recoveryAttempts, runners = [], providers = [] }: PaidRouting,
+  { paidParticipation, paidTargets, paidFallbackTargets, runners = [], providers = [] }: PaidRouting,
   routeModels: readonly string[]
 ): { targets: PaidTargets; fallbackTargets: PaidTargets; error?: string } {
   const pick = (values: PaidTargets): PaidTargets =>
@@ -145,13 +137,6 @@ function resolvePaidTargets(
       : {};
   const targets = pick(paidTargets);
   const fallbackTargets = pick(paidFallbackTargets);
-  if (Object.keys(fallbackTargets).length && !recoveryAttempts) {
-    return {
-      targets,
-      fallbackTargets,
-      error: 'Set recovery attempts to 1 or 2 before selecting paid fallback targets.'
-    };
-  }
   if (Object.keys(fallbackTargets).some((model) => !!targets[model])) {
     return {
       targets,
@@ -201,8 +186,8 @@ export function validateRoute(
   if (draft.requiresTranslation) return formProblem(translationError);
   const checkedModels = nativeModels(draft.models.join('\n'));
   const modelList = checkedModels.ok ? checkedModels.value : [];
-  const checkedAliases = resolveAliases(draft.aliases, modelList, draft.modelRewriting);
-  const checkedPools = resolveModelPools(draft.modelPools, modelList, checkedAliases.value, draft.modelRewriting);
+  const checkedAliases = resolveAliases(draft.aliases, modelList);
+  const checkedPools = resolveModelPools(draft.modelPools, modelList, checkedAliases.value);
   const checkedPaid = resolvePaidTargets(draft, modelList);
   const researchInvalid =
     draft.research &&
@@ -213,7 +198,7 @@ export function validateRoute(
   const errors: FieldErrors<RouteField> = {
     slug: validRouteSlug(slug)
       ? undefined
-      : 'Use 1–128 letters, digits, dots, underscores, colons, @, or hyphens, starting with a letter or number.',
+      : 'Use 1–256 letters, digits, slashes, dots, underscores, colons, @, or hyphens, starting with a letter or number.',
     poolId: required(draft.poolId, 'Choose an account pool.'),
     models: checkedModels.ok ? undefined : (checkedModels.formError ?? 'Add at least one native model identifier.'),
     maxBodyBytes: maxBodyBytes
@@ -239,11 +224,16 @@ export function validateRoute(
     max_body_bytes: maxBodyBytes ? Number(maxBodyBytes) : null,
     models: modelList,
     aliases: checkedAliases.value,
-    model_rewriting: draft.modelRewriting,
+    model_rewriting:
+      draft.modelRewriting ||
+      Object.keys(checkedAliases.value).length > 0 ||
+      Object.keys(checkedPools.value).length > 0,
     model_pools: checkedPools.value,
     codex_cli_identity: draft.codexCLIIdentity,
     translation: draft.translation,
-    initial_recovery_attempts: draft.recoveryAttempts,
+    initial_recovery_attempts:
+      draft.recoveryAttempts ||
+      (Object.keys(checkedPaid.fallbackTargets).length || Object.keys(checkedPools.value).length ? 1 : 0),
     tools: draft.research ? { account_id: draft.researchAccount, services: [...draft.researchServices] } : null,
     enabled: draft.enabled
   }));

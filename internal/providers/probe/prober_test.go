@@ -84,7 +84,7 @@ func TestModelProbeRecordsUpstreamFailuresAsProbeCodes(t *testing.T) {
 		"listing without models":        {loopback, answer(http.StatusOK, `{}`), "provider_protocol_error"},
 		"oversized body":                {loopback, answer(http.StatusOK, string(bytes.Repeat([]byte(" "), bodyLimit+1))), "upstream_response_too_large"},
 		"redirect":                      {loopback, func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, "/v2/models", http.StatusFound) }, "upstream_redirect"},
-		"plain http outside the policy": {egress.Policy{}, answer(http.StatusOK, `{"data":[]}`), "invalid_endpoint"},
+		"plain http outside the policy": {egress.Policy{Strict: true}, answer(http.StatusOK, `{"data":[]}`), "invalid_endpoint"},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -121,7 +121,7 @@ func TestModelProbeRefusesAHostThatResolvesToABlockedAddress(t *testing.T) {
 	upstream := httptest.NewServer(answer(http.StatusOK, `{"data":[]}`))
 	t.Cleanup(upstream.Close)
 	connection := upstreamConnection(t, connectors.KindOpenAI, strings.Replace(upstream.URL, "127.0.0.1", "localhost", 1))
-	_, err := prober(egress.Policy{PlainHTTPHosts: []string{"localhost"}}).ListModelFacts(t.Context(), connection)
+	_, err := prober(egress.Policy{Strict: true, PlainHTTPHosts: []string{"localhost"}}).ListModelFacts(t.Context(), connection)
 	if err == nil || Classify(err).Reason != "unsafe_destination" {
 		t.Fatalf("listing error %v, want unsafe_destination", err)
 	}

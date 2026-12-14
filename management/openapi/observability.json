@@ -1712,8 +1712,7 @@
               "azure_blob"
             ]
           }
-        },
-        "additionalProperties": false
+        }
       },
       "CaptureSinkOptionList": {
         "type": "object",
@@ -1727,8 +1726,7 @@
               "$ref": "#/components/schemas/CaptureSinkOption"
             }
           }
-        },
-        "additionalProperties": false
+        }
       },
       "FocusDataset": {
         "type": "object",
@@ -1911,7 +1909,6 @@
       "ObservabilityRunEvidence": {
         "type": "object",
         "description": "Gateway-observed run metadata exported by an observability sink.",
-        "additionalProperties": false,
         "properties": {
           "run_id": {
             "type": "string",
@@ -1958,7 +1955,6 @@
       "ObservabilityTraceSpanEvidence": {
         "type": "object",
         "description": "Client-asserted trace span metadata exported by an observability sink.",
-        "additionalProperties": false,
         "properties": {
           "id": {
             "type": "string",
@@ -2024,7 +2020,6 @@
           },
           "attributes": {
             "type": "object",
-            "additionalProperties": false,
             "properties": {
               "gen_ai.usage.input_tokens": {
                 "type": "integer",
@@ -2067,7 +2062,6 @@
       "ObservabilityRunEvidenceEvent": {
         "type": "object",
         "description": "Observability sink evidence envelope. The same object appears as a JSONL line or an OTLP log body.",
-        "additionalProperties": false,
         "properties": {
           "version": {
             "type": "integer",
@@ -2122,7 +2116,6 @@
       "ObservabilityTraceSpanEvidenceEvent": {
         "type": "object",
         "description": "Observability sink evidence envelope. The same object appears as a JSONL line or an OTLP log body.",
-        "additionalProperties": false,
         "properties": {
           "version": {
             "type": "integer",

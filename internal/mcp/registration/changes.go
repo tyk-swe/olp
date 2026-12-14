@@ -2,6 +2,8 @@ package registration
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"net/http"
 
 	"github.com/jackc/pgx/v5"
@@ -11,6 +13,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
+	"github.com/tyk-swe/olp/internal/mcp/messages"
 	"github.com/tyk-swe/olp/internal/mcp/upstream"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
@@ -35,34 +38,12 @@ func (s *Server) prepareWrite(r *http.Request, id string) (Input, error) {
 	return Prepare(merged, s.egress)
 }
 
-func (s *Server) certificationCredential(ctx context.Context, in Input, previous *Definition) ([]byte, error) {
-	if len(in.Credential) == 0 && previous != nil && previous.CredentialID != nil {
-		if in.Endpoint != previous.Endpoint {
-			return nil, problem.Invalid("credential", "Supply a replacement credential or null when changing the MCP endpoint.")
-		}
-		return s.storedCredential(ctx, previous)
+func SavedCatalog(previous *Definition) *upstream.Catalog {
+	if previous != nil {
+		return previous.Catalog
 	}
-	material, err := secrets.ParseBearer(in.Credential)
-	if err != nil {
-		return nil, problem.Invalid("credential", err.Error())
-	}
-	return material, nil
-}
-
-func (s *Server) certifyChange(ctx context.Context, in Input, previous *Definition, limitsOnly bool) ([]byte, *upstream.Catalog, error) {
-	if limitsOnly {
-		return nil, previous.Catalog, nil
-	}
-	material, err := s.certificationCredential(ctx, in, previous)
-	if err != nil {
-		return nil, nil, err
-	}
-	catalog, err := upstream.CertifyOptions(ctx, s.egress, in.Endpoint, material, upstream.TransportOptions{Transport: definitionTransport(in, previous), Stdio: definitionStdio(in, previous), Executables: s.executables})
-	if err != nil {
-		clear(material)
-		return nil, nil, problem.Fail(422, "mcp_certification_failed", "The bounded MCP handshake or tool-schema certification failed.")
-	}
-	return material, catalog, nil
+	digest := sha256.Sum256([]byte("[]"))
+	return &upstream.Catalog{Protocol: messages.SupportedProtocols()[0], Tools: []routing.MCPTool{}, Digest: hex.EncodeToString(digest[:])}
 }
 
 func (s *Server) loadForWrite(ctx context.Context, tx pgx.Tx, principal authz.Principal, in Input, id string) (*Definition, error) {

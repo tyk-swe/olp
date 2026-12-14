@@ -102,7 +102,7 @@ func TestPriceValidationComponents(t *testing.T) {
 		}},
 		{"tool fee names a malformed tool", func() rates.Price {
 			p := basePrice()
-			p.ToolCalls = map[string]string{"Web-Search": "0.01"}
+			p.ToolCalls = map[string]string{"Web Search": "0.01"}
 			return p
 		}},
 		{"too many tool fees", func() rates.Price {

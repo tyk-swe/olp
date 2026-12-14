@@ -183,7 +183,7 @@ it('preserves configured key permissions, spending limits and expiry when editin
     run_limits: key.run_limits
   });
   expect(saved).not.toHaveProperty('expires_at');
-  const compiled = compileApiKeyPolicy(state, { kind: 'update', key }, new Date('2040-01-01'));
+  const compiled = compileApiKeyPolicy(state, { kind: 'update', key });
   expect(compiled.ok).toBe(true);
   if (compiled.ok && compiled.command.kind === 'update') {
     expect(compiled.command.key).toBe(key);
@@ -271,19 +271,15 @@ it('normalizes leading-dot cost limits when serializing a key policy', () => {
   });
 });
 
-it('requires a valid future expiry relative to the supplied clock', () => {
-  const now = new Date('2030-01-02T12:00');
-  expect(validateApiKey({ name: 'key', now, expiresAt: 'invalid' })).toHaveProperty(
+it('checks expiry syntax independently of the browser clock', () => {
+  expect(validateApiKey({ name: 'key', expiresAt: 'invalid' })).toHaveProperty(
     'expiresAt',
     'Enter a valid expiry date and time.'
   );
-  for (const expiresAt of ['2030-01-01T12:00', '2030-01-02T12:00']) {
-    expect(validateApiKey({ name: 'key', now, expiresAt })).toHaveProperty(
-      'expiresAt',
-      'Choose an expiry in the future.'
-    );
-  }
-  expect(validateApiKey({ name: 'key', now, expiresAt: '2030-01-03T12:00' })).toEqual({});
+  expect(validateApiKey({ name: 'key', expiresAt: '2000-01-01T00:00' })).toEqual({});
+  expect(buildApiKeyPolicyInput({ ...createApiKeyFormState(), allowedCIDRs: '192.0.2.1, 2001:db8::1' })).toMatchObject({
+    allowed_cidrs: ['192.0.2.1/32', '2001:db8::1/128']
+  });
 });
 
 it('reports network and limit errors together so the form can correct them', () => {
@@ -296,10 +292,9 @@ it('reports network and limit errors together so the form can correct them', () 
 
 it('compiles only valid project-scoped policies into creation commands', () => {
   const form = { ...createApiKeyFormState(), name: 'Key', allowedRouteGroups: 'research' };
-  const now = new Date('2030-01-01T00:00:00Z');
-  const invalid = compileApiKeyPolicy(form, { kind: 'create' }, now);
+  const invalid = compileApiKeyPolicy(form, { kind: 'create' });
   expect(invalid).toMatchObject({ ok: false, formError: 'Route groups require a project-scoped key.' });
-  const valid = compileApiKeyPolicy({ ...form, projectId: 'project' }, { kind: 'create' }, now);
+  const valid = compileApiKeyPolicy({ ...form, projectId: 'project' }, { kind: 'create' });
   expect(valid).toMatchObject({
     ok: true,
     command: { kind: 'create', input: { project_id: 'project', allowed_route_groups: ['research'] } }
@@ -308,7 +303,7 @@ it('compiles only valid project-scoped policies into creation commands', () => {
 
 it('returns field errors for invalid expiry and numeric values before serialization', () => {
   const form = { ...createApiKeyFormState(), name: 'Key', expiresAt: 'invalid', requestsPerMinute: '9007199254740993' };
-  const invalid = compileApiKeyPolicy(form, { kind: 'create' }, new Date('2030-01-01T00:00:00Z'));
+  const invalid = compileApiKeyPolicy(form, { kind: 'create' });
   expect(invalid).toMatchObject({
     ok: false,
     errors: { expiresAt: 'Enter a valid expiry date and time.', requestsPerMinute: 'Use a positive whole number.' }
@@ -317,7 +312,7 @@ it('returns field errors for invalid expiry and numeric values before serializat
 
 it('rejects a half-typed expiry input instead of creating a non-expiring key', () => {
   const form = { ...createApiKeyFormState(), name: 'Key', expiresAt: '' };
-  const invalid = compileApiKeyPolicy(form, { kind: 'create' }, new Date('2030-01-01T00:00:00Z'), true);
+  const invalid = compileApiKeyPolicy(form, { kind: 'create' }, true);
   expect(invalid).toMatchObject({
     ok: false,
     errors: { expiresAt: 'Enter a complete date and time, or leave it blank.' }

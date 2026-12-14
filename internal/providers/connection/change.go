@@ -3,8 +3,6 @@ package connection
 import (
 	"bytes"
 	"encoding/json"
-
-	"github.com/tyk-swe/olp/internal/connectors/config"
 )
 
 type Change struct {
@@ -27,28 +25,6 @@ func Diff(before, after Configuration) (Change, error) {
 		Transport:  before.Fingerprint() != after.Fingerprint(),
 		Enrollment: before.enrollmentBoundary() != after.enrollmentBoundary(),
 	}, nil
-}
-
-type CredentialMove struct {
-	Destination   bool
-	GrantIdentity bool
-	Network       bool
-}
-
-// MoveCredentials compares where and how current and next send a secret. A
-// grant may move to another build or profile because each grant checks that
-// identity before use, so GrantIdentity reports a move of nothing else.
-func MoveCredentials(current, next Configuration) CredentialMove {
-	if current.credentialBoundary() == next.credentialBoundary() {
-		return CredentialMove{}
-	}
-	sameIdentity := next
-	sameIdentity.ProfileID, sameIdentity.ProfileRevision = current.ProfileID, current.ProfileRevision
-	return CredentialMove{
-		Destination:   true,
-		GrantIdentity: current.Grant() && next.Grant() && current.credentialBoundary() == sameIdentity.credentialBoundary(),
-		Network:       current.credentialNetwork() != next.credentialNetwork() || config.Value(current.Endpoint) != config.Value(next.Endpoint),
-	}
 }
 
 // credentialBoundary includes inputs that can change where or how a secret

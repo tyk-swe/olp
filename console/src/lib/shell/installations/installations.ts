@@ -24,24 +24,6 @@ export function installationOrigin(value: string): Validation<string, never> {
   return { ok: true, value: url.origin };
 }
 
-export function bookmarkOrigin(
-  value: string,
-  current: string,
-  bookmarks: InstallationBookmark[]
-): Validation<string, never> {
-  const target = installationOrigin(value);
-  if (!target.ok) return target;
-  const hostname = new URL(target.value).hostname;
-  for (const origin of [current, ...bookmarks.map((entry) => entry.origin)]) {
-    if (origin !== target.value && new URL(origin).hostname === hostname) {
-      return formProblem(
-        'Use a distinct hostname for each installation. Browser cookies are shared across ports on the same hostname.'
-      );
-    }
-  }
-  return target;
-}
-
 export function readInstallations(storage: Pick<Storage, 'getItem'>): InstallationBookmark[] {
   try {
     const value: unknown = JSON.parse(storage.getItem(storageKey) || '[]');
@@ -64,27 +46,19 @@ export function saveInstallations(storage: Pick<Storage, 'setItem'>, bookmarks: 
   storage.setItem(storageKey, JSON.stringify(bookmarks));
 }
 
-export function storedBookmarks(
-  storage: () => Pick<Storage, 'getItem'>,
-  current: string
-): Validation<InstallationBookmark[], never> {
+export function storedBookmarks(storage: () => Pick<Storage, 'getItem'>): Validation<InstallationBookmark[], never> {
   const loaded = captureResult(() => readInstallations(storage()));
   if (!loaded.ok) return formProblem(errorMessage(loaded.error));
-  const kept: InstallationBookmark[] = [];
-  for (const entry of loaded.value) {
-    if (bookmarkOrigin(entry.origin, current, kept).ok) kept.push(entry);
-  }
-  return { ok: true, value: kept };
+  return { ok: true, value: loaded.value };
 }
 
 export function addBookmark(
   storage: () => Pick<Storage, 'setItem'>,
-  current: string,
   bookmarks: InstallationBookmark[],
   name: string,
   url: string
 ): Validation<InstallationBookmark[], never> {
-  const target = bookmarkOrigin(url, current, bookmarks);
+  const target = installationOrigin(url);
   if (!target.ok) return target;
   const label = name.trim();
   if (!label || label.length > 100) return formProblem('Use a name of 1–100 characters.');

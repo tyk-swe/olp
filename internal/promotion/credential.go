@@ -72,7 +72,7 @@ func (b Bindings) HasExternal() bool {
 
 func Claimed(bindings Bindings, claims []Claim) error {
 	for _, ref := range slices.Sorted(maps.Keys(bindings)) {
-		if err := accept(ref, bindings[ref], acceptsFor(claims, ref)); err != nil {
+		if err := accept(bindings[ref], acceptsFor(claims, ref)); err != nil {
 			return err
 		}
 	}
@@ -84,12 +84,12 @@ func acceptsFor(claims []Claim, ref Ref) []func(Credential) error {
 	return Map(matching, func(claim Claim) func(Credential) error { return claim.Accept })
 }
 
-func accept(ref Ref, credential Credential, checks []func(Credential) error) error {
+func accept(credential Credential, checks []func(Credential) error) error {
 	if len(checks) == 0 {
 		if _, external := credential.(External); external {
 			return externalRefused()
 		}
-		return problem.Invalid("secret_bindings", "Secret binding "+string(ref)+" is not referenced by the document.")
+		return nil
 	}
 	for _, check := range checks {
 		if err := check(credential); err != nil {

@@ -19,6 +19,7 @@ export async function saveDraft(
   write: ProviderWrite,
   queryClient: QueryClient,
   draft: {
+    readonly overwrite: boolean;
     readonly snapshotEtag: string | null;
     readonly values: ProviderEditValues | undefined;
     readonly version: () => number;
@@ -31,7 +32,11 @@ export async function saveDraft(
   return write.run('save', async (isCurrent) => {
     if (!draft.snapshotEtag) throw new Error('Reload the provider before saving.');
     const submittedVersion = draft.version();
-    const updated = await updateProvider(current.id, draft.snapshotEtag, buildUpdateProviderInput(values));
+    const updated = await updateProvider(
+      current.id,
+      draft.overwrite ? undefined : draft.snapshotEtag,
+      buildUpdateProviderInput(values)
+    );
     if (!isCurrent()) return;
     const stillDirty = draft.version() !== submittedVersion;
     draft.onSaved(updated.etag, stillDirty);
@@ -103,10 +108,7 @@ export async function restoreAsDraft(write: ProviderWrite, intent: MutationInten
     if (!isCurrent()) return;
     intent.reset();
     await write.observe(
-      followUpReceipt(
-        current.id,
-        'Provider restored as a draft. Stored capabilities are declared again: re-certify and test before activation.'
-      ),
+      followUpReceipt(current.id, 'Provider restored as a draft. Stored capabilities are declared again.'),
       isCurrent
     );
   });

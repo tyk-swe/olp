@@ -131,7 +131,7 @@ func testSelectorPluginPins(t *testing.T, s *service, owner *harness.Caller, pro
 	routePath := "/api/v1/routes/" + activated["route_id"].(string)
 	route := s.Want(owner, "GET", routePath, nil, nil, http.StatusOK)
 	s.Want(owner, "POST", routePath+"/retire", nil, harness.Idempotent(harness.ETag(route)), http.StatusOK)
-	requirePinned()
+	s.Want(owner, "DELETE", pluginPath, nil, harness.Idempotent(harness.ETag(installed)), http.StatusNoContent)
 }
 
 func TestFirstOwnerSetupWaitsForAMountedBootstrapToken(t *testing.T) {

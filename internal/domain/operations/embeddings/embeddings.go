@@ -235,12 +235,6 @@ func liftOpenAIOrVoyageRequest(r *Request, root, input oif.Value, id string) ([]
 		if v, present := root.Lookup("truncation"); present && v.Kind() != oif.Boolean {
 			return nil, operations.Invalid("truncation", "Use a native boolean truncation setting.")
 		}
-	} else {
-		for _, name := range []string{"output_dtype", "output_dimension", "input_type", "truncation", "normalize"} {
-			if _, present := root.Lookup(name); present {
-				return nil, operations.Error("target_capability", "/"+name, "native_parameter_owner", "This parameter requires its registered native embedding dialect.")
-			}
-		}
 	}
 	if encoding, present := root.Lookup("encoding_format"); present {
 		value := operations.String(encoding)
@@ -250,7 +244,7 @@ func liftOpenAIOrVoyageRequest(r *Request, root, input oif.Value, id string) ([]
 				r.format.DType = "float32"
 				r.format.BitsPerDimension = 32
 			}
-		} else if !(id == "voyage-embeddings" && encoding.Kind() == oif.Null || id == "openai-embeddings" && value == "float") {
+		} else if id == "voyage-embeddings" && encoding.Kind() != oif.Null {
 			return nil, operations.Invalid("encoding_format", "This encoding format has no native representation in the selected dialect.")
 		}
 	}

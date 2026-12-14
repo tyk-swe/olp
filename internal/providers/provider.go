@@ -210,14 +210,13 @@ func (s *draftService) deleteProvider(r *http.Request, _ authz.Principal) (httpk
 		}
 		var used bool
 		if err := tx.QueryRow(r.Context(), `SELECT
- EXISTS(SELECT 1 FROM olp.provider_revisions WHERE provider_id=$1)
- OR EXISTS(SELECT 1 FROM olp.route_drafts d,jsonb_array_elements(d.targets) t WHERE t->>'provider_id'=$1::text)
- OR EXISTS(SELECT 1 FROM olp.prices WHERE provider_id=$1)
- OR EXISTS(SELECT 1 FROM olp.notification_deliveries d JOIN olp.provider_credentials c ON c.id=d.credential_id WHERE c.provider_id=$1)`, id).Scan(&used); err != nil {
+ EXISTS(SELECT 1 FROM olp.route_drafts d,jsonb_array_elements(d.targets) t WHERE t->>'provider_id'=$1)
+ OR EXISTS(SELECT 1 FROM olp.routes r JOIN olp.route_revisions v ON v.id=r.latest_revision_id,
+ jsonb_array_elements(v.targets) t WHERE r.state='active' AND t->>'provider_id'=$1)`, id).Scan(&used); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		if current.State != stateDraft || used {
-			return httpkit.Reply{}, access.Event{}, problem.Fail(409, "provider_in_use", "Disable published providers; deletion requires an unused draft without retained history.")
+		if current.State == stateActive || used {
+			return httpkit.Reply{}, access.Event{}, problem.Fail(409, "provider_in_use", "Disable the provider and remove it from active routes and route drafts before deleting it.")
 		}
 		if err := grants.DiscardProvider(r.Context(), tx, id); err != nil {
 			return httpkit.Reply{}, access.Event{}, err

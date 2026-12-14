@@ -59,37 +59,18 @@ func check(d *draft, live map[string]*resolved) error {
 			if route.IsPassthrough() && op == routing.PassthroughOperation {
 				continue
 			}
-			certified := false
-			for key := range r.Certified {
-				certified = certified || len(key) > len(op) && key[:len(op)+1] == op+"/"
-			}
-			if !certified {
-				return problem.Fail(422, "capability_not_certified", "Target "+label+" has no certified "+op+" capability.")
+			if !r.Operations[op] {
+				return problem.Fail(422, "capability_not_published", "Target "+label+" has no published "+op+" capability.")
 			}
 		}
 	}
 	return nil
 }
 
-// checkReferences verifies that every route a draft falls back to, delegates
-// to or classifies with is active, and every plugin its selectors run is an
-// approved confined plugin, so activation never dangles. A route retired
-// afterwards is skipped at request time with a recorded reason.
 func checkReferences(ctx context.Context, q database.Queryer, d *draft) error {
 	behavior, err := routing.DecodeBehavior(d.behavior)
 	if err != nil {
 		return err
-	}
-	references := behavior.References()
-
-	for _, slug := range references {
-		var active bool
-		if err := q.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM olp.routes WHERE slug=$1 AND state='active')", slug).Scan(&active); err != nil {
-			return err
-		}
-		if !active {
-			return problem.Fail(422, "route_reference_unknown", "Route "+slug+" is not an active route.")
-		}
 	}
 	for _, selector := range behavior.Selectors {
 		if p := selector.When.Plugin; p != nil {

@@ -39,7 +39,7 @@ func upstreamEnvelope(a *codeAttempt, request *wire.Request, target wire.Format,
 		if adapter.IsRunner(a.adapter) {
 			return encoded, "", nil
 		}
-		doc, err := oif.ParseJSON(encoded, oif.Limits{})
+		doc, err := oif.ParseJSON(encoded, oif.Limits{AllowDuplicateKeys: true})
 		if err != nil {
 			return nil, "", err
 		}

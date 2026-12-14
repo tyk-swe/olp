@@ -2626,8 +2626,7 @@
                   "mapping": {
                     "$ref": "#/components/schemas/SCIMGroupAccess"
                   }
-                },
-                "additionalProperties": false
+                }
               }
             }
           }
@@ -2707,8 +2706,7 @@
           "detail": {
             "type": "string"
           }
-        },
-        "additionalProperties": false
+        }
       },
       "SCIMMeta": {
         "type": "object",
@@ -2730,8 +2728,7 @@
           "version": {
             "type": "string"
           }
-        },
-        "additionalProperties": false
+        }
       },
       "SCIMUserAccess": {
         "type": "object",
@@ -2754,8 +2751,7 @@
             ],
             "default": "assigned"
           }
-        },
-        "additionalProperties": false
+        }
       },
       "SCIMGroupAccess": {
         "type": "object",
@@ -2798,12 +2794,10 @@
                     "manager"
                   ]
                 }
-              },
-              "additionalProperties": false
+              }
             }
           }
-        },
-        "additionalProperties": false
+        }
       },
       "SCIMUser": {
         "type": "object",
@@ -2869,8 +2863,7 @@
                 "type": "string",
                 "maxLength": 100
               }
-            },
-            "additionalProperties": false
+            }
           },
           "emails": {
             "type": "array",
@@ -2893,8 +2886,7 @@
                 "$ref": {
                   "type": "string"
                 }
-              },
-              "additionalProperties": false
+              }
             }
           },
           "groups": {
@@ -2918,8 +2910,7 @@
                 "$ref": {
                   "type": "string"
                 }
-              },
-              "additionalProperties": false
+              }
             }
           },
           "roles": {
@@ -2943,8 +2934,7 @@
                 "$ref": {
                   "type": "string"
                 }
-              },
-              "additionalProperties": false
+              }
             }
           },
           "meta": {
@@ -3006,8 +2996,7 @@
                 "$ref": {
                   "type": "string"
                 }
-              },
-              "additionalProperties": false
+              }
             }
           },
           "meta": {
@@ -3073,8 +3062,7 @@
               "$ref": "#/components/schemas/SCIMDocument"
             }
           }
-        },
-        "additionalProperties": false
+        }
       },
       "SCIMPatch": {
         "type": "object",
@@ -3117,8 +3105,7 @@
                   "maxLength": 4096
                 },
                 "value": {}
-              },
-              "additionalProperties": false
+              }
             }
           }
         }
@@ -3206,8 +3193,7 @@
             "type": "integer",
             "minimum": 0
           }
-        },
-        "additionalProperties": false
+        }
       },
       "SCIMManagedGroupList": {
         "type": "object",
@@ -3228,8 +3214,7 @@
               "null"
             ]
           }
-        },
-        "additionalProperties": false
+        }
       }
     }
   }

@@ -10,6 +10,7 @@ import (
 	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/identity/keys"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
+	"github.com/tyk-swe/olp/management"
 )
 
 type API struct {
@@ -37,6 +38,9 @@ func (a *API) Register(mux *http.ServeMux) {
 	a.server.Route(mux, "POST /api/v1/workload-issuers", a.createWorkloadIssuer)
 	a.server.Route(mux, "GET /api/v1/workload-issuers/{issuer_id}", a.workloadIssuer)
 	a.server.Route(mux, "PUT /api/v1/workload-issuers/{issuer_id}", a.putWorkloadIssuer)
+	if _, declared := management.Lookup("delete_workload_issuer"); declared {
+		a.server.Route(mux, "DELETE /api/v1/workload-issuers/{issuer_id}", a.deleteWorkloadIssuer)
+	}
 }
 
 func (a *API) lookupEndUser(r *http.Request, p authz.Principal) (httpkit.Reply, error) {

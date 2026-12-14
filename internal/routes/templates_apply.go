@@ -69,17 +69,13 @@ func certifiedModels(ctx context.Context, q database.Queryer, providerID string)
 	return out, rows.Err()
 }
 
-// certifiedOperations lists the operations of m in route order, or nil when
-// any capability is uncertified.
+// certifiedOperations lists the published operations of m in route order.
 func certifiedOperations(m routing.RevisionModel) []string {
 	if len(m.Capabilities) == 0 {
 		return nil
 	}
 	var operations []string
 	for _, c := range m.Capabilities {
-		if c.Source != "certified" {
-			return nil
-		}
 		operations = append(operations, c.Operation)
 	}
 	return slices.DeleteFunc(slices.Clone(supportedOperations), func(op string) bool { return !slices.Contains(operations, op) })

@@ -3,7 +3,6 @@
     "schemas": {
       "AWSBillingScope": {
         "type": "object",
-        "additionalProperties": false,
         "required": [
           "payer_account_id",
           "bucket",
@@ -54,7 +53,6 @@
       },
       "AgentDefinition": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "protocol": {
             "type": "string",
@@ -140,7 +138,6 @@
           "object",
           "null"
         ],
-        "additionalProperties": false,
         "properties": {
           "client_id": {
             "type": "string",
@@ -192,7 +189,6 @@
       },
       "AgentToolPin": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "server_id": {
             "type": "string",
@@ -232,7 +228,6 @@
       },
       "AggregateBudget": {
         "type": "object",
-        "additionalProperties": false,
         "required": [
           "policy",
           "etag",
@@ -260,7 +255,6 @@
       },
       "AggregateBudgetUsage": {
         "type": "object",
-        "additionalProperties": false,
         "required": [
           "daily",
           "monthly",
@@ -269,7 +263,6 @@
         "properties": {
           "daily": {
             "type": "object",
-            "additionalProperties": false,
             "required": [
               "accrued",
               "window_ends_at"
@@ -286,7 +279,6 @@
           },
           "monthly": {
             "type": "object",
-            "additionalProperties": false,
             "required": [
               "accrued",
               "window_ends_at"
@@ -307,7 +299,6 @@
           },
           "weekly": {
             "type": "object",
-            "additionalProperties": false,
             "required": [
               "accrued",
               "window_ends_at"
@@ -342,14 +333,14 @@
         "type": "object",
         "maxProperties": 64,
         "propertyNames": {
-          "pattern": "^[A-Za-z][A-Za-z0-9_.-]{0,31}$"
+          "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:/-]{0,63}$"
         },
         "additionalProperties": {
           "type": "object",
           "minProperties": 1,
           "maxProperties": 64,
           "propertyNames": {
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$"
+            "pattern": "^[^\\x00-\\x1f\\x7f]{1,256}$"
           },
           "additionalProperties": {
             "$ref": "#/components/schemas/BudgetPolicy"
@@ -359,7 +350,6 @@
       },
       "AttributionPolicy": {
         "type": "object",
-        "additionalProperties": false,
         "description": "Required labels accumulate across key and project boundaries. Pinned defaults fill omitted labels and cannot be overridden. Conflicting pins fail closed. At most four distinct required or pinned keys.",
         "properties": {
           "required_attribution_keys": {
@@ -368,7 +358,7 @@
             "uniqueItems": true,
             "items": {
               "type": "string",
-              "pattern": "^[A-Za-z][A-Za-z0-9_.-]{0,31}$"
+              "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:/-]{0,63}$"
             }
           },
           "attribution_defaults": {
@@ -376,18 +366,17 @@
             "maxProperties": 4,
             "propertyNames": {
               "type": "string",
-              "pattern": "^[A-Za-z][A-Za-z0-9_.-]{0,31}$"
+              "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:/-]{0,63}$"
             },
             "additionalProperties": {
               "type": "string",
-              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$"
+              "pattern": "^[^\\x00-\\x1f\\x7f]{1,256}$"
             }
           }
         }
       },
       "AzureBillingScope": {
         "type": "object",
-        "additionalProperties": false,
         "required": [
           "billing_scope",
           "export_name",
@@ -471,7 +460,6 @@
       },
       "BudgetPolicy": {
         "type": "object",
-        "additionalProperties": false,
         "description": "Aggregate inference cost caps. Each configured boundary applies independently. Omitted or null dimensions are unlimited.",
         "properties": {
           "daily_cost_limit": {
@@ -504,12 +492,11 @@
         }
       },
       "ClassifierPredicate": {
-        "additionalProperties": false,
         "description": "Sends the request text to another OLP route and tests the label it returns: a classification route's top label, or a generation route's reply. The call is an accounted request with its own deadline; a failure falls through to the next selector.",
         "properties": {
           "route": {
-            "maxLength": 128,
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
+            "maxLength": 256,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$",
             "type": "string"
           },
           "labels": {
@@ -559,7 +546,6 @@
           "object",
           "null"
         ],
-        "additionalProperties": false,
         "description": "Research subscription binding, frozen at publication. Requires an eligible Z.ai global account in the same project and pool; independent of inference models. Null disables research.",
         "properties": {
           "account_id": {
@@ -587,7 +573,6 @@
         ]
       },
       "Commitment": {
-        "additionalProperties": false,
         "description": "Provisioned capacity the connection pays for: attempts bill at zero marginal cost and share the amount across each UTC calendar period by list-cost weight.",
         "properties": {
           "amount": {
@@ -612,7 +597,6 @@
         "type": "object"
       },
       "ConnectionLimits": {
-        "additionalProperties": false,
         "properties": {
           "max_concurrency": {
             "default": null,
@@ -697,7 +681,6 @@
         "type": "object"
       },
       "ConnectionOptions": {
-        "additionalProperties": false,
         "properties": {
           "bindings": {
             "additionalProperties": {
@@ -836,7 +819,6 @@
       },
       "EndUserLimits": {
         "type": "object",
-        "additionalProperties": false,
         "description": "A complete limit set. Null or omitted dimensions are unlimited.",
         "properties": {
           "requests_per_minute": {
@@ -894,7 +876,6 @@
       },
       "EndUserPolicy": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "defaults": {
             "$ref": "#/components/schemas/EndUserLimits"
@@ -924,14 +905,13 @@
               "string",
               "null"
             ],
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$",
             "description": "Project limit-template name. Every non-null template dimension is a ceiling; inline limits may only tighten it. Updates propagate at authority refresh. Null detaches the reference."
           }
         }
       },
       "ExternalCredentialReference": {
         "type": "object",
-        "additionalProperties": false,
         "required": [
           "store",
           "secret_id",
@@ -1082,7 +1062,6 @@
       },
       "GoogleBillingScope": {
         "type": "object",
-        "additionalProperties": false,
         "required": [
           "billing_account_id",
           "bigquery_project_id",
@@ -1113,7 +1092,6 @@
       },
       "GuardrailEvidence": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "guardrail_id": {
             "type": "string"
@@ -1242,7 +1220,6 @@
         ]
       },
       "HealthProbe": {
-        "additionalProperties": false,
         "description": "Opts the connection into active health probes: bounded synthetic requests accounted to the installation.",
         "properties": {
           "interval_seconds": {
@@ -1259,7 +1236,6 @@
       },
       "InspectedEffectiveRequest": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "fields": {
             "type": "array",
@@ -1294,7 +1270,6 @@
       },
       "InspectedPart": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "kind": {
             "type": "string",
@@ -1326,7 +1301,6 @@
       },
       "InspectedRequestField": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "field": {
             "type": "string"
@@ -1369,7 +1343,6 @@
       },
       "InspectedServingIdentity": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "provider_revision_id": {
             "type": "string",
@@ -1409,7 +1382,6 @@
       },
       "InspectedTurn": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "scope": {
             "type": "string",
@@ -1463,7 +1435,6 @@
       },
       "InteractionDisposition": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "disposition": {
             "type": "string"
@@ -1487,7 +1458,6 @@
       },
       "InteractionIncompatibility": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "code": {
             "type": "string"
@@ -1511,7 +1481,6 @@
       },
       "InteractionInspection": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "class": {
             "type": "string"
@@ -1601,7 +1570,6 @@
       },
       "InteractionObligations": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "continuation": {
             "type": "string"
@@ -1668,7 +1636,7 @@
         "maxProperties": 64,
         "propertyNames": {
           "type": "string",
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$"
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$"
         },
         "additionalProperties": {
           "$ref": "#/components/schemas/EndUserLimits"
@@ -1695,12 +1663,10 @@
         "required": [
           "issuer",
           "audience"
-        ],
-        "additionalProperties": false
+        ]
       },
       "MCPEntraOBO": {
         "type": "object",
-        "additionalProperties": false,
         "required": [
           "issuer"
         ],
@@ -1713,7 +1679,6 @@
         }
       },
       "MCPExecutablePermitRequest": {
-        "additionalProperties": false,
         "properties": {
           "acknowledge_risk": {
             "description": "Must be true: the owner acknowledges that a native MCP executable runs with the operating system privileges of OLP's processes, outside confinement, and can reach anything they can.",
@@ -1733,7 +1698,6 @@
       },
       "MCPGrantHandoff": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "enrollment_id": {
             "type": "string",
@@ -1759,7 +1723,6 @@
           "object",
           "null"
         ],
-        "additionalProperties": false,
         "properties": {
           "client_id": {
             "type": "string",
@@ -1811,7 +1774,6 @@
       },
       "MCPStdioBinding": {
         "type": "object",
-        "additionalProperties": false,
         "required": [
           "executable",
           "digest"
@@ -1829,7 +1791,6 @@
       },
       "MFAChallenge": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "challenge": {
             "type": "string"
@@ -1926,7 +1887,6 @@
         "type": "object"
       },
       "ModelLifecycle": {
-        "additionalProperties": false,
         "description": "A model's deprecation and retirement as its vendor documents them in the reference catalog.",
         "properties": {
           "deprecated_at": {
@@ -1963,7 +1923,6 @@
         "type": "object"
       },
       "ModelMetadata": {
-        "additionalProperties": false,
         "properties": {
           "canonical_model": {
             "default": null,
@@ -2167,7 +2126,6 @@
         ]
       },
       "PassthroughConfig": {
-        "additionalProperties": false,
         "description": "Governed pass-through binding. Its presence makes the route a pass-through route, neither strict nor transformed, advertised as uncertified and bound to exactly one connection. Paths are anchored segment patterns where * matches one nonempty segment.",
         "properties": {
           "dialect": {
@@ -2234,7 +2192,6 @@
         "type": "object"
       },
       "PluginPredicate": {
-        "additionalProperties": false,
         "description": "Runs the route_predicate hook of an approved, confined plugin over the request features. It can only narrow the candidate set.",
         "properties": {
           "digest": {
@@ -2250,22 +2207,19 @@
       },
       "PollingBillingScope": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "project_ids": {
             "type": "array",
             "maxItems": 100,
             "items": {
-              "type": "string",
-              "pattern": "^proj_[A-Za-z0-9]{1,64}$"
+              "type": "string"
             }
           },
           "workspace_ids": {
             "type": "array",
             "maxItems": 100,
             "items": {
-              "type": "string",
-              "pattern": "^(wrkspc_[A-Za-z0-9]{1,64}|default)$"
+              "type": "string"
             }
           }
         },
@@ -2277,7 +2231,6 @@
         }
       },
       "PriceCeiling": {
-        "additionalProperties": false,
         "properties": {
           "input_per_million": {
             "default": null,
@@ -2304,7 +2257,6 @@
         "type": "object"
       },
       "PriceTier": {
-        "additionalProperties": false,
         "description": "Per-million rates that apply once an attempt's input tokens exceed above_input_tokens. A tier replaces the entry's whole per-million rate set, so it names exactly the per-million fields the entry names.",
         "properties": {
           "above_input_tokens": {
@@ -2414,7 +2366,6 @@
         "type": "object"
       },
       "PriceWindowPeriod": {
-        "additionalProperties": false,
         "properties": {
           "days": {
             "description": "ISO weekdays the period applies on: 1 is Monday, 7 is Sunday.",
@@ -2453,7 +2404,6 @@
         "type": "object"
       },
       "PriceWindows": {
-        "additionalProperties": false,
         "description": "Time-of-day and day-of-week multipliers evaluated in the named zone at the attempt's start.",
         "properties": {
           "periods": {
@@ -2476,7 +2426,6 @@
         "type": "object"
       },
       "PriorityShares": {
-        "additionalProperties": false,
         "description": "Percentages of the quota each admission class may hold once usage passes saturation_percent; they sum to 100.",
         "properties": {
           "critical": {
@@ -2717,7 +2666,6 @@
       },
       "PromptCachePolicy": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "positions": {
             "type": "array",
@@ -2756,7 +2704,6 @@
       },
       "PromptDefaultParameters": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "temperature": {
             "type": "number",
@@ -2778,7 +2725,6 @@
       "PromptDefinition": {
         "type": "object",
         "description": "Structured prompt with role-tagged messages and a strict string variable schema.",
-        "additionalProperties": false,
         "properties": {
           "messages": {
             "type": "array",
@@ -2802,7 +2748,6 @@
       },
       "PromptMessage": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "role": {
             "type": "string",
@@ -2824,7 +2769,6 @@
       },
       "PromptVariableProperty": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "type": {
             "type": "string",
@@ -2839,7 +2783,6 @@
       },
       "PromptVariableSchema": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "type": {
             "type": "string",
@@ -2895,7 +2838,6 @@
         "description": "How a provider authenticates. `ibm_iam` exchanges an IBM Cloud API key for IAM access tokens. `static_credential` is a plugin provider's static credential, which its profile's hosting adaptation places; `grant` is a plugin provider's grant, which grant enrollment obtains through the plugin."
       },
       "ProviderConfiguration": {
-        "additionalProperties": false,
         "properties": {
           "api_version": {
             "type": [
@@ -2923,7 +2865,6 @@
               "object",
               "null"
             ],
-            "additionalProperties": false,
             "description": "Operator-owned object-storage prefixes used by Vertex batch prediction or Bedrock batch inference. These values are nonsecret.",
             "properties": {
               "input_uri_prefix": {
@@ -3006,7 +2947,6 @@
         "description": "Connector kind of a provider. A `plugin` provider's profile is supplied by an installed provider plugin, so no built-in kind's endpoint, discovery, API-key header or vendor prices apply to it."
       },
       "ProviderNetworkOptions": {
-        "additionalProperties": false,
         "description": "Public per-provider transport configuration. max_idle_conns_per_host must not exceed either explicitly configured total idle or per-host active connection limits. Redirects and environment proxies are refused.",
         "properties": {
           "connect_timeout_ms": {
@@ -3070,7 +3010,6 @@
         "type": "object"
       },
       "ProviderOperationDefaults": {
-        "additionalProperties": false,
         "description": "Typed defaults for one operation and dialect. At most 64 total values and native_options; client-supplied members always take precedence.",
         "properties": {
           "dialect": {
@@ -3133,7 +3072,6 @@
         ]
       },
       "ProviderServingBinding": {
-        "additionalProperties": false,
         "description": "Serving environment identity independent of credentials. A binding may select a model or Azure deployment, never both. Region must match the provider connection.",
         "properties": {
           "defaults": {
@@ -3183,7 +3121,6 @@
         "type": "object"
       },
       "ReferenceCatalog": {
-        "additionalProperties": false,
         "description": "The signed reference catalog this release ships, verified at start-up.",
         "properties": {
           "api_version": {
@@ -3222,7 +3159,6 @@
       },
       "ResponseCachePolicy": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "mode": {
             "type": "string",
@@ -3312,7 +3248,6 @@
       },
       "RetrievalBindingFields": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "text": {
             "type": "string",
@@ -3348,7 +3283,6 @@
         }
       },
       "RetryRule": {
-        "additionalProperties": false,
         "properties": {
           "max_retries": {
             "maximum": 10,
@@ -3380,7 +3314,6 @@
         "type": "object"
       },
       "RouteAffinity": {
-        "additionalProperties": false,
         "description": "Keeps requests that carry the same session key on the same target and slot while it stays eligible, by hashing the key into the rendezvous seed.",
         "properties": {
           "source": {
@@ -3392,7 +3325,7 @@
           },
           "label": {
             "description": "Attribution label carrying the session key when source is label.",
-            "pattern": "^[A-Za-z][A-Za-z0-9_.-]{0,31}$",
+            "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:/-]{0,63}$",
             "type": "string"
           }
         },
@@ -3403,7 +3336,6 @@
       },
       "RouteContextWindowPreview": {
         "type": "object",
-        "additionalProperties": false,
         "description": "Context sizing for a supplied generation request. Counts are planning estimates, not billed usage. Use the decision's context_length, estimated_input_tokens, requested_output_tokens and estimate_provenance alongside this object.",
         "properties": {
           "input_breakdown": {
@@ -3437,11 +3369,10 @@
         ]
       },
       "RouteFallback": {
-        "additionalProperties": false,
         "properties": {
           "route": {
-            "maxLength": 128,
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
+            "maxLength": 256,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$",
             "type": "string"
           },
           "on": {
@@ -3460,7 +3391,6 @@
         "type": "object"
       },
       "RouteFidelity": {
-        "additionalProperties": false,
         "description": "Route fidelity declaration. An omitted or null declaration, and an object without a mode, declare a strict route; nothing is inherited from an earlier draft or revision. Every stored draft, revision and exported route states its mode.",
         "properties": {
           "mode": {
@@ -3480,8 +3410,8 @@
         "maxProperties": 64,
         "propertyNames": {
           "type": "string",
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
-          "maxLength": 128
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$",
+          "maxLength": 256
         },
         "additionalProperties": {
           "type": "array",
@@ -3489,15 +3419,14 @@
           "uniqueItems": true,
           "items": {
             "type": "string",
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
-            "maxLength": 128
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$",
+            "maxLength": 256
           }
         },
         "description": "Project-local named sets of ordinary or subscription route slugs. Empty groups grant no routes. Unknown slugs may be declared ahead of route creation; project isolation still applies."
       },
       "RouteInputTokenBreakdown": {
         "type": "object",
-        "additionalProperties": false,
         "description": "Counts for the prompt checked against the window. For batched completions, this is the largest prompt. Unclassified includes framing and counted material outside the named categories.",
         "properties": {
           "instructions": {
@@ -3556,11 +3485,10 @@
         "type": "object"
       },
       "RouteSelector": {
-        "additionalProperties": false,
         "description": "The first selector whose predicate matches chooses the targets carrying any of its tags, or delegates the request to another route.",
         "properties": {
           "id": {
-            "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$",
             "type": "string"
           },
           "when": {
@@ -3577,8 +3505,8 @@
           },
           "route": {
             "description": "Delegates matching requests to this route instead of choosing tags.",
-            "maxLength": 128,
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
+            "maxLength": 256,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$",
             "type": "string"
           }
         },
@@ -3589,7 +3517,6 @@
         "type": "object"
       },
       "RoutingConstraints": {
-        "additionalProperties": false,
         "properties": {
           "deny_data_collection": {
             "default": false,
@@ -3843,7 +3770,6 @@
               "object",
               "null"
             ],
-            "additionalProperties": false,
             "description": "The target's minimum and maximum attempt cost for the simulated request: the input estimate at the cheapest input-side rate plus the per-request fee, and the worst case the gateway would reserve, with the priced input estimate and reserved output allowance the maximum covers. Null when the price cannot bound the request or no demand is known.",
             "properties": {
               "minimum": {
@@ -3893,7 +3819,6 @@
         "type": "object"
       },
       "RoutingPolicy": {
-        "additionalProperties": false,
         "properties": {
           "allowed_strategies": {
             "default": null,
@@ -3949,7 +3874,6 @@
         "type": "object"
       },
       "RoutingPreferences": {
-        "additionalProperties": false,
         "properties": {
           "allow_fallbacks": {
             "default": null,
@@ -4323,7 +4247,6 @@
         "type": "object"
       },
       "SelectorPredicate": {
-        "additionalProperties": false,
         "description": "Conjunction of request features the gateway computes during admission. Every stated condition must hold; attribution labels never take part.",
         "properties": {
           "operations": {
@@ -4461,7 +4384,6 @@
         "type": "object"
       },
       "ShadowTarget": {
-        "additionalProperties": false,
         "description": "Mirrors the sampled share of requests to this target after admission. The caller's response never comes from it.",
         "properties": {
           "sample_rate": {
@@ -4476,7 +4398,6 @@
         "type": "object"
       },
       "SharedTokenQuota": {
-        "additionalProperties": false,
         "properties": {
           "group": {
             "description": "Name of the shared token quota group within the connection project. Connections in the same project using the same name share one counter.",
@@ -4504,7 +4425,6 @@
         "type": "object"
       },
       "SpendCap": {
-        "additionalProperties": false,
         "description": "Daily and monthly cost caps. An exhausted cap removes its owner from selection.",
         "properties": {
           "daily_cost_limit": {
@@ -4526,7 +4446,6 @@
       },
       "StartMCPGrantEnrollmentRequest": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "api_key_id": {
             "type": "string",
@@ -4549,7 +4468,6 @@
       },
       "ToolsetDefinition": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "tools": {
             "type": "array",
@@ -4692,7 +4610,6 @@
       },
       "WorkflowRunLimits": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "max_iterations": {
             "type": "integer",
@@ -5062,7 +4979,7 @@
       "IdempotencyKey": {
         "name": "Idempotency-Key",
         "in": "header",
-        "required": true,
+        "required": false,
         "description": "Unique mutation key",
         "schema": {
           "maxLength": 200,
@@ -5073,7 +4990,7 @@
       "IfMatch": {
         "name": "If-Match",
         "in": "header",
-        "required": true,
+        "required": false,
         "description": "Observed resource ETag",
         "schema": {
           "type": "string"
@@ -5082,7 +4999,7 @@
       "IfMatchCredentialSlot": {
         "name": "If-Match",
         "in": "header",
-        "required": true,
+        "required": false,
         "description": "Observed individual credential-slot or collection ETag",
         "schema": {
           "type": "string"

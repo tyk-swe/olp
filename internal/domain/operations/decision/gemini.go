@@ -13,7 +13,7 @@ import (
 
 const Gemini = "gemini-decisions"
 
-var geminiQuestionKey = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+var geminiQuestionKey = regexp.MustCompile(`^[^\x00-\x1f\x7f]{1,256}$`)
 
 func geminiDefinition() operations.Dialect {
 	return operations.Dialect{
@@ -45,7 +45,7 @@ func geminiDefinition() operations.Dialect {
 
 func parseGeminiRequest(source oif.Request) (oif.View, error) {
 	root := source.Document().Root()
-	if err := known(root, "model input questions"); err != nil {
+	if root.Kind() != oif.Object {
 		return nil, operations.Invalid("/request", "Use a Decisions object with model, input, and questions.")
 	}
 	if text(member(root, "model")) == "" {
@@ -60,10 +60,10 @@ func parseGeminiRequest(source oif.Request) (oif.View, error) {
 	}
 	for _, q := range questions {
 		if !geminiQuestionKey.MatchString(q.Name) {
-			return nil, operations.Invalid("/questions", "Use question IDs of up to 64 ASCII letters, digits, underscores, or hyphens.")
+			return nil, operations.Invalid("/questions", "Use 1 to 256 characters without control characters for question IDs.")
 		}
 		at := operations.Pointer("/questions", q.Name)
-		if known(q.Value, "type instructions criteria") != nil {
+		if q.Value.Kind() != oif.Object {
 			return nil, operations.Invalid(at, "Use type, instructions, and optional criteria for each question.")
 		}
 		if err := validateGeminiContent(member(q.Value, "instructions"), at+"/instructions", false); err != nil {
@@ -79,7 +79,7 @@ func parseGeminiRequest(source oif.Request) (oif.View, error) {
 func validGeminiCriteria(kind string, criteria oif.Value) bool {
 	switch kind {
 	case "noul":
-		return operations.Optional(criteria) || (known(criteria, "true_description false_description") == nil &&
+		return operations.Optional(criteria) || (criteria.Kind() == oif.Object &&
 			optionalText(member(criteria, "true_description")) && optionalText(member(criteria, "false_description")))
 	case "choice":
 		options := criteria.Members()

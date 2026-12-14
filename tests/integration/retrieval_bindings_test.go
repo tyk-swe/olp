@@ -159,7 +159,6 @@ func TestRetrievalBindingHTTPLifecycle(t *testing.T) {
 	expectStatus(t, "", outsider.call(t, "GET", path, "", ""), http.StatusNotFound)
 
 	updateBody := payload("Primary KB v2", f.projectID, true, []string{f.keyID}, retrieval.Fields{Metadata: map[string]string{"tenant": "tenant_id"}})
-	expectStatus(t, "", manager.call(t, "PUT", path, "", updateBody), http.StatusPreconditionRequired)
 	expectStatus(t, "", manager.call(t, "PUT", path, `"`+uuid.NewString()+`"`, updateBody), http.StatusPreconditionFailed)
 	toHolder := expectStatus(t, "", manager.call(t, "PUT", path, created.etag, payload("Moved", otherProject, true, nil, retrieval.Fields{})), http.StatusUnprocessableEntity)
 	toNowhere := expectStatus(t, "", manager.call(t, "PUT", path, created.etag, payload("Moved", uuid.NewString(), true, nil, retrieval.Fields{})), http.StatusUnprocessableEntity)

@@ -115,7 +115,11 @@ func parseWebRTCCallRequest(r *http.Request) (*webrtcCallRequest, *fault.Error) 
 				}
 				out.session = data
 			default:
-				return invalid("This realtime call field has no qualified binding.", new(part.FormName()))
+				data, err := io.ReadAll(part)
+				if err != nil {
+					return invalid("The realtime call form is malformed.", nil)
+				}
+				out.extra = append(out.extra, webrtcPart{header: part.Header, data: data})
 			}
 		}
 		if out.sdp == nil {
@@ -134,30 +138,6 @@ func parseWebRTCCallRequest(r *http.Request) (*webrtcCallRequest, *fault.Error) 
 	return out, nil
 }
 
-func webrtcTranscriptionConfigured(members map[string]json.RawMessage) bool {
-	configured := func(raw json.RawMessage) bool {
-		var nested map[string]json.RawMessage
-		if json.Unmarshal(raw, &nested) != nil {
-			return false
-		}
-		model, ok := nested["model"]
-		return ok && string(model) != "null"
-	}
-	if raw, ok := members["input_audio_transcription"]; ok && configured(raw) {
-		return true
-	}
-	var audio map[string]json.RawMessage
-	if raw, ok := members["audio"]; !ok || json.Unmarshal(raw, &audio) != nil {
-		return false
-	}
-	var input map[string]json.RawMessage
-	if raw, ok := audio["input"]; !ok || json.Unmarshal(raw, &input) != nil {
-		return false
-	}
-	raw, ok := input["transcription"]
-	return ok && configured(raw)
-}
-
 func bindWebRTCSession(raw json.RawMessage, slug, providerModel string) (json.RawMessage, *fault.Error) {
 	if len(raw) == 0 {
 		bound, _ := json.Marshal(map[string]string{"type": "realtime", "model": providerModel})
@@ -169,18 +149,16 @@ func bindWebRTCSession(raw json.RawMessage, slug, providerModel string) (json.Ra
 	}
 	if rawType, present := members["type"]; present {
 		var sessionType string
-		if err := json.Unmarshal(rawType, &sessionType); err != nil || sessionType != "realtime" {
-			return nil, fault.InvalidRequest("unsupported_session_type", "This surface only admits realtime sessions.", new("session"))
+		if err := json.Unmarshal(rawType, &sessionType); err != nil || sessionType != "realtime" && sessionType != "transcription" {
+			return nil, fault.InvalidRequest("unsupported_session_type", "The session type must be realtime or transcription.", new("session"))
 		}
+	} else {
+		members["type"] = json.RawMessage(`"realtime"`)
 	}
-	members["type"] = json.RawMessage(`"realtime"`)
 	for _, name := range []string{"client_secret", "client_secrets"} {
 		if _, ok := members[name]; ok {
 			return nil, fault.InvalidRequest("client_secrets_unavailable", "Raw provider client secrets are not available on this surface.", new("session"))
 		}
-	}
-	if webrtcTranscriptionConfigured(members) {
-		return nil, fault.InvalidRequest("unsupported_session_field", "Input transcription is not available on this surface.", new("session"))
 	}
 	if rawModel, ok := members["model"]; ok {
 		var model string
@@ -221,7 +199,7 @@ func webrtcSessionSlug(raw json.RawMessage, querySlug string) (string, *fault.Er
 	return slug, nil
 }
 
-func buildWebRTCCallsBody(sdp, session []byte) ([]byte, string, error) {
+func buildWebRTCCallsBody(sdp, session []byte, extra ...webrtcPart) ([]byte, string, error) {
 	var buf bytes.Buffer
 	writer := multipart.NewWriter(&buf)
 	sdpPart, err := writer.CreatePart(textproto.MIMEHeader{
@@ -243,6 +221,15 @@ func buildWebRTCCallsBody(sdp, session []byte) ([]byte, string, error) {
 	}
 	if _, err := sessionPart.Write(session); err != nil {
 		return nil, "", err
+	}
+	for _, field := range extra {
+		part, err := writer.CreatePart(field.header)
+		if err != nil {
+			return nil, "", err
+		}
+		if _, err := part.Write(field.data); err != nil {
+			return nil, "", err
+		}
 	}
 	if err := writer.Close(); err != nil {
 		return nil, "", err
@@ -433,7 +420,7 @@ func (t callTurn) boundSession(snapshot *routing.View, route *routing.Route, p *
 }
 
 func (t callTurn) launchCall(bg context.Context, cancel context.CancelFunc, sess *webrtcSession, callReq *webrtcCallRequest, boundSession json.RawMessage, controller *http.ResponseController) {
-	body, contentType, buildErr := buildWebRTCCallsBody(callReq.sdp, boundSession)
+	body, contentType, buildErr := buildWebRTCCallsBody(callReq.sdp, boundSession, callReq.extra...)
 	if buildErr != nil {
 		e := fault.ServerError(http.StatusInternalServerError, "internal_error", "The realtime call could not be encoded.")
 		t.surface.settleWebRTC(sess, e)
@@ -481,7 +468,13 @@ func (t callTurn) deliverCall(bg context.Context, cancel context.CancelFunc, ses
 	}
 }
 
+type webrtcPart struct {
+	header textproto.MIMEHeader
+	data   []byte
+}
+
 type webrtcCallRequest struct {
+	extra     []webrtcPart
 	sdp       []byte
 	session   json.RawMessage
 	slug      string

@@ -94,7 +94,7 @@ export async function certifyModel(write: ProviderWrite, provider: Provider, mod
     await write.observe(
       followUpReceipt(
         provider.id,
-        `${result.certified_count} of ${result.attempted_count} reviewed tuples passed server certification. Test the completed draft before activation.`
+        `${result.certified_count} of ${result.attempted_count} reviewed tuples passed server certification.`
       ),
       isCurrent
     );
@@ -115,10 +115,7 @@ export async function acceptCatalog(write: ProviderWrite, intent: MutationIntent
     intent.reset();
     const count = submission.input[2].length;
     await write.observe(
-      followUpReceipt(
-        current.id,
-        `Catalog facts stored for ${count} model${count === 1 ? '' : 's'}. Certify the provider's capabilities again before activation.`
-      ),
+      followUpReceipt(current.id, `Catalog facts stored for ${count} model${count === 1 ? '' : 's'}.`),
       isCurrent
     );
     return true;

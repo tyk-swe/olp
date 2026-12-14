@@ -33,16 +33,6 @@ func vertexDefinition() operations.Dialect {
 	}
 }
 
-var vertexMimeTypes = map[string]bool{
-	"application/pdf": true,
-	"image/png":       true,
-	"image/jpeg":      true,
-	"image/tiff":      true,
-	"image/gif":       true,
-	"image/bmp":       true,
-	"image/webp":      true,
-}
-
 func vertexInvalid(p string) error {
 	return operations.Invalid(p, "The field is outside the reviewed Google Cloud Document AI process contract.")
 }
@@ -52,13 +42,6 @@ func parseVertexRequest(source oif.Request) (oif.View, error) {
 	root := source.Document().Root()
 	if root.Kind() != oif.Object {
 		return r, vertexInvalid("request")
-	}
-	for _, m := range root.Members() {
-		switch m.Name {
-		case "rawDocument", "gcsDocument", "processOptions":
-		default:
-			return r, vertexInvalid(m.Name)
-		}
 	}
 	raw, gcs := member(root, "rawDocument"), member(root, "gcsDocument")
 	if operations.Optional(raw) == operations.Optional(gcs) {
@@ -86,16 +69,11 @@ func vertexDocument(v oif.Value, kind, locationName string, validLocation func(s
 	if v.Kind() != oif.Object {
 		return vertexInvalid(kind)
 	}
-	for _, m := range v.Members() {
-		if m.Name != locationName && m.Name != "mimeType" {
-			return vertexInvalid(kind + "." + m.Name)
-		}
-	}
 	location := member(v, locationName)
 	if location.Kind() != oif.String || !validLocation(operations.String(location)) {
 		return vertexInvalid(kind + "." + locationName)
 	}
-	if !vertexMimeTypes[operations.String(member(v, "mimeType"))] {
+	if operations.String(member(v, "mimeType")) == "" {
 		return vertexInvalid(kind + ".mimeType")
 	}
 	return nil
@@ -110,6 +88,9 @@ func vertexGCSDocument(v oif.Value) error {
 }
 
 func gcsURI(s string) bool {
+	if httpURL(s) {
+		return true
+	}
 	rest, ok := strings.CutPrefix(s, "gs://")
 	if !ok || len(s) > 1024 || strings.ContainsAny(s, "\\%?# \t\r\n") {
 		return false
@@ -130,19 +111,12 @@ func vertexProcessOptions(v oif.Value) error {
 	if v.Kind() != oif.Object {
 		return vertexInvalid("processOptions")
 	}
-	for _, m := range v.Members() {
-		if m.Name != "individualPageSelector" {
-			return vertexInvalid("processOptions." + m.Name)
-		}
-	}
 	selector := member(v, "individualPageSelector")
+	if operations.Optional(selector) {
+		return nil
+	}
 	if selector.Kind() != oif.Object {
 		return vertexInvalid("processOptions.individualPageSelector")
-	}
-	for _, m := range selector.Members() {
-		if m.Name != "pages" {
-			return vertexInvalid("processOptions.individualPageSelector." + m.Name)
-		}
 	}
 	pages := member(selector, "pages")
 	if pages.Kind() != oif.Array || len(pages.Elements()) == 0 {

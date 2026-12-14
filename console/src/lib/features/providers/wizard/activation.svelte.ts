@@ -23,9 +23,6 @@ export function useWizardActivation(dependencies: Dependencies) {
     progress = undefined;
   });
   return {
-    get unresolved() {
-      return intent.unresolved;
-    },
     retire() {
       progress = undefined;
       intent.reset();
@@ -38,7 +35,7 @@ export function useWizardActivation(dependencies: Dependencies) {
         if (!isCurrent() || !saved.probe) return;
         const summary = probeSummary(saved.probe);
         await saved.refetch();
-        if (isCurrent()) operation.announce(`Final draft test passed: ${summary}`);
+        if (isCurrent()) operation.announce(`Connection test passed: ${summary}`);
       });
     },
     async activate() {

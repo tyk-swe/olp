@@ -40,10 +40,14 @@ export async function createRouteDraft(input: CreateRouteDraftInput, requestId: 
   );
 }
 
-export async function replaceRouteDraft(id: string, etag: string, input: ReplaceRouteDraftInput): Promise<RouteDraft> {
+export async function replaceRouteDraft(
+  id: string,
+  etag: string | undefined,
+  input: ReplaceRouteDraftInput
+): Promise<RouteDraft> {
   return unwrap(
     await apiClient.PUT('/api/v1/route-drafts/{draft_id}', {
-      params: { path: { draft_id: id }, header: ifMatch(etag) },
+      params: { path: { draft_id: id }, header: etag ? ifMatch(etag) : {} },
       body: input
     })
   );

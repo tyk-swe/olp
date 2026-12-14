@@ -136,7 +136,7 @@ func TestApplyRefusesCredentialsItCannotSendSafely(t *testing.T) {
 	}
 }
 
-func TestApplyKeepsVertexCredentialsOnTheConfiguredGoogleEndpoint(t *testing.T) {
+func TestApplyKeepsVertexCredentialsOnTheConfiguredEndpoint(t *testing.T) {
 	auth := NewAuth(&egress.Policy{}, unset)
 	config := connectors.Config{Kind: "vertex_ai", AuthMode: "service_account", ProfileID: "vertex-gemini", ProfileRevision: connectors.ProfileRevision, CloudRegion: "us-central1", CloudProject: "fixture-project"}
 	google, err := url.Parse(Endpoints().DefaultEndpoint(config.Kind, config.CloudRegion, config.CloudProject))
@@ -144,6 +144,7 @@ func TestApplyKeepsVertexCredentialsOnTheConfiguredGoogleEndpoint(t *testing.T) 
 		t.Fatal(err)
 	}
 	pinned := config
+	pinned.Endpoint = "https://vertex.example:8443/api"
 	pinned.Network = &egress.ConnectionOptions{TrustRootsPEM: "-----BEGIN CERTIFICATE-----"}
 	elsewhere := config
 	elsewhere.CloudRegion = "europe-west4"
@@ -160,7 +161,7 @@ func TestApplyKeepsVertexCredentialsOnTheConfiguredGoogleEndpoint(t *testing.T) 
 		"plain HTTP":                       {config, "http://" + google.Host + "/v1", true},
 		"another port":                     {config, "https://" + google.Host + ":8443/v1", true},
 		"user information in the URL":      {config, "https://user@" + google.Host + "/v1", true},
-		"operator trust roots":             {pinned, "https://" + google.Host + "/v1", true},
+		"operator trust roots":             {pinned, pinned.Endpoint + "/v1", false},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {

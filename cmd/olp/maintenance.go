@@ -1,14 +1,17 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/hmac"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"time"
 	"unicode/utf8"
@@ -19,7 +22,6 @@ import (
 	"github.com/tyk-swe/olp/internal/access/console"
 	"github.com/tyk-swe/olp/internal/platform/coordination"
 	"github.com/tyk-swe/olp/internal/platform/database"
-	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/platform/signing"
 	"github.com/tyk-swe/olp/internal/platform/staging"
@@ -38,19 +40,46 @@ type MaintenanceOptions struct {
 }
 
 func readPasswordFile(path string) (string, error) {
+	if path == "-" {
+		return readPassword(os.Stdin)
+	}
+	if path == "" {
+		tty, err := os.OpenFile("/dev/tty", os.O_RDWR, 0)
+		if err != nil {
+			return "", errors.New("provide a password file or use - for stdin when no terminal is available")
+		}
+		defer func() { _ = tty.Close() }()
+		echo := func(mode string) error {
+			cmd := exec.Command("stty", mode)
+			cmd.Stdin = tty
+			return cmd.Run()
+		}
+		if err := echo("-echo"); err != nil {
+			return "", fmt.Errorf("cannot disable terminal echo: %w", err)
+		}
+		defer func() { _ = echo("echo") }()
+		_, _ = fmt.Fprint(tty, "New password: ")
+		defer func() { _, _ = fmt.Fprintln(tty) }()
+		line, err := bufio.NewReaderSize(tty, 4098).ReadSlice('\n')
+		if err != nil {
+			return "", fmt.Errorf("cannot read password: %w", err)
+		}
+		return readPassword(bytes.NewReader(line))
+	}
 	info, err := os.Stat(path)
 	if err != nil || !info.Mode().IsRegular() {
 		return "", errors.New("password file must be a regular file")
-	}
-	if info.Mode().Perm()&0o077 != 0 {
-		return "", errors.New("password file must not be accessible by group or others")
 	}
 	file, err := os.Open(path)
 	if err != nil {
 		return "", errors.New("password file is unreadable")
 	}
 	defer func() { _ = file.Close() }()
-	data, err := io.ReadAll(io.LimitReader(file, 4098))
+	return readPassword(file)
+}
+
+func readPassword(input io.Reader) (string, error) {
+	data, err := io.ReadAll(io.LimitReader(input, 4098))
 	if err != nil {
 		return "", errors.New("password file is unreadable")
 	}
@@ -201,7 +230,7 @@ func inspectDoctor(ctx context.Context, c Config, skipConsole bool, report map[s
 		}
 	}
 	if c.Egress.ConnectorConfigFile != "" {
-		policy := egress.Policy{AllowedNetworks: c.Egress.AllowCIDRs, PlainHTTPHosts: c.Egress.AllowHTTPHosts}
+		policy := c.Egress.policy()
 		if _, err = providerconnection.LoadMounted(c.Egress.ConnectorConfigFile, &policy); err != nil {
 			return err
 		}

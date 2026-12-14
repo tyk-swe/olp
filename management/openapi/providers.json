@@ -3027,7 +3027,6 @@
         "type": "object"
       },
       "ContinueGrantEnrollmentRequest": {
-        "additionalProperties": false,
         "properties": {
           "input": {
             "description": "What the upstream returned after the operator signed in: the whole loopback callback URL it redirected the browser to, or the code it displayed.",
@@ -3042,7 +3041,6 @@
         "type": "object"
       },
       "CreateNetworkCredentialRequest": {
-        "additionalProperties": false,
         "properties": {
           "credential": {
             "description": "UTF-8 JSON containing proxy_username/proxy_password and/or client_certificate_pem/client_key_pem. Stored encrypted; both client certificate and private key must be supplied together.",
@@ -3058,7 +3056,6 @@
         "type": "object"
       },
       "CreateProviderRequest": {
-        "additionalProperties": false,
         "properties": {
           "configuration": {
             "$ref": "./shared.json#/components/schemas/ProviderConfiguration"
@@ -3103,7 +3100,6 @@
         "type": "object"
       },
       "CredentialGrant": {
-        "additionalProperties": false,
         "description": "What grant enrollment recorded on a credential version, and when the current access token of the grant beneath it expires. Grant material never leaves OLP.",
         "properties": {
           "expires_at": {
@@ -3238,7 +3234,6 @@
         "type": "object"
       },
       "CredentialSlot": {
-        "additionalProperties": false,
         "properties": {
           "allowed_api_keys": {
             "default": [],
@@ -3407,7 +3402,6 @@
         "type": "object"
       },
       "GrantDeviceAuthorization": {
-        "additionalProperties": false,
         "description": "A device authorization the operator approves upstream: they open the verification URL, on any device, enter the user code and approve, while status requests poll the enrollment.",
         "properties": {
           "interval": {
@@ -3433,7 +3427,6 @@
         "type": "object"
       },
       "GrantEnrollment": {
-        "additionalProperties": false,
         "description": "A grant enrollment in progress, with either an authorization URL or a device authorization. With an authorization URL, the operator opens it, signs in upstream, and continues the enrollment with what the upstream returns before it expires; it is continued once. With a device authorization, the operator approves the device upstream while status requests poll the enrollment until it completes, is denied or expires. Any control replica serves either.",
         "properties": {
           "authorization_url": {
@@ -3478,7 +3471,6 @@
         "type": "object"
       },
       "GrantEnrollmentCompletion": {
-        "additionalProperties": false,
         "description": "The credential version grant enrollment created, with the grant beneath it, staged on the enrollment's credential slot of the provider draft like a rotated credential.",
         "properties": {
           "credential_id": {
@@ -3514,7 +3506,6 @@
         "type": "object"
       },
       "GrantEnrollmentStatus": {
-        "additionalProperties": false,
         "description": "Where a grant enrollment by device authorization stands.",
         "properties": {
           "completion": {
@@ -4486,7 +4477,6 @@
         "type": "object"
       },
       "ProviderProfilePlugin": {
-        "additionalProperties": false,
         "description": "The installed provider plugin that supplies a profile.",
         "properties": {
           "digest": {
@@ -5145,7 +5135,6 @@
         "type": "object"
       },
       "SharedTokenQuotaUsage": {
-        "additionalProperties": false,
         "properties": {
           "tokens_per_minute": {
             "description": "Tokens per minute ceiling every member connection of the group shares.",
@@ -5214,7 +5203,6 @@
         "type": "object"
       },
       "SlotWrite": {
-        "additionalProperties": false,
         "properties": {
           "credential": {
             "type": [
@@ -5237,7 +5225,6 @@
         "type": "object"
       },
       "StartGrantEnrollmentRequest": {
-        "additionalProperties": false,
         "properties": {
           "slot_id": {
             "description": "The credential slot the grant will back; the provider's default slot when omitted. Naming a slot a grant already backs re-enrolls its grant.",
@@ -5334,7 +5321,6 @@
       },
       "OperationDialect": {
         "type": "object",
-        "additionalProperties": false,
         "required": [
           "id",
           "revision",
@@ -5388,7 +5374,6 @@
       },
       "OperationDialectList": {
         "type": "object",
-        "additionalProperties": false,
         "required": [
           "items"
         ],
@@ -5402,7 +5387,6 @@
         }
       },
       "CatalogCapabilityHints": {
-        "additionalProperties": false,
         "description": "Capabilities the vendor documents; an absent hint is unknown. Hints never certify a capability.",
         "properties": {
           "prompt_caching": {
@@ -5421,7 +5405,6 @@
         "type": "object"
       },
       "ProviderCatalogSuggestion": {
-        "additionalProperties": false,
         "description": "The reference catalog's facts for one of a provider's models.",
         "properties": {
           "capabilities": {
@@ -5492,7 +5475,6 @@
         "type": "object"
       },
       "ProviderCatalogSuggestionListResponse": {
-        "additionalProperties": false,
         "properties": {
           "catalog": {
             "$ref": "./shared.json#/components/schemas/ReferenceCatalog"
@@ -5516,7 +5498,6 @@
         "type": "object"
       },
       "AcceptCatalogSuggestionsRequest": {
-        "additionalProperties": false,
         "properties": {
           "catalog_sha256": {
             "description": "Digest of the catalog the suggestions were reviewed against; a different catalog answers 409.",
@@ -5539,7 +5520,6 @@
         "type": "object"
       },
       "CredentialSlotDetail": {
-        "additionalProperties": false,
         "properties": {
           "allowed_api_keys": {
             "default": [],
@@ -5800,7 +5780,6 @@
       },
       "PutBillingImportRequest": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "enabled": {
             "type": "boolean",
@@ -5819,7 +5798,6 @@
               },
               {
                 "type": "object",
-                "additionalProperties": false,
                 "required": [
                   "auth_mode"
                 ],
@@ -5844,7 +5822,6 @@
               },
               {
                 "type": "object",
-                "additionalProperties": false,
                 "required": [
                   "auth_mode"
                 ],
@@ -5864,7 +5841,6 @@
               },
               {
                 "type": "object",
-                "additionalProperties": false,
                 "required": [
                   "auth_mode"
                 ],
@@ -5937,7 +5913,6 @@
       },
       "CodexCredentialImportRequest": {
         "type": "object",
-        "additionalProperties": false,
         "required": [
           "credentials"
         ],
@@ -5957,7 +5932,6 @@
       },
       "ClaudeCredentialImportRequest": {
         "type": "object",
-        "additionalProperties": false,
         "required": [
           "credentials"
         ],
@@ -5977,7 +5951,6 @@
       },
       "AntigravityCredentialImportRequest": {
         "type": "object",
-        "additionalProperties": false,
         "required": [
           "credentials"
         ],

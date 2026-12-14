@@ -26,7 +26,7 @@ func TestBatchRequestsAreAcceptedOnlyInTheTwoInputShapesAndTranslatedForTheProvi
 	t.Parallel()
 	file := "files/" + resources.LocalID(resources.KindGeminiFile, uuid.New())
 
-	accepted, err := validateBatch([]byte(`{"batch":{"display_name":"nightly","inputConfig":{"requests":{"requests":[`+item("a")+`,`+item("b")+`]}}}}`), "route")
+	accepted, err := validateBatch([]byte(`{"batch":{"display_name":"nightly","inputConfig":{"requests":{"requests":[{"request":`+generate+`},`+item("b")+`]}}}}`), "route")
 	if err != nil {
 		t.Fatalf("inline batch refused: %+v", err)
 	}
@@ -42,10 +42,14 @@ func TestBatchRequestsAreAcceptedOnlyInTheTwoInputShapesAndTranslatedForTheProvi
 	if json.Unmarshal(accepted.Upstream, &sent) != nil || sent.Batch.DisplayName != "nightly" || len(sent.Batch.InputConfig.Requests.Requests) != 2 {
 		t.Fatalf("provider body = %s, want the display name and both requests", accepted.Upstream)
 	}
-	if accepted.Expected == nil || *accepted.Expected != 2 || !slices.Equal(accepted.Keys, []string{"a", "b"}) || accepted.LocalFileID != "" {
+	if accepted.Expected == nil || *accepted.Expected != 2 || !slices.Equal(accepted.Keys, []string{"item-0", "b"}) || accepted.LocalFileID != "" {
 		t.Fatalf("inline batch = %+v, want two keyed requests and no file", accepted)
 	}
 
+	var first struct{ Metadata struct{ Key string } }
+	if json.Unmarshal(sent.Batch.InputConfig.Requests.Requests[0], &first) != nil || first.Metadata.Key != accepted.Keys[0] {
+		t.Fatalf("missing generated key in %s", accepted.Upstream)
+	}
 	bound, err := validateBatch([]byte(`{"batch":{"input_config":{"file_name":"`+file+`"}}}`), "route")
 	if err != nil {
 		t.Fatalf("file batch refused: %+v", err)
@@ -91,7 +95,6 @@ func TestBatchRequestsAreAcceptedOnlyInTheTwoInputShapesAndTranslatedForTheProvi
 		"file without the prefix":      `{"batch":{"input_config":{"file_name":"` + strings.TrimPrefix(file, "files/") + `"}}}`,
 		"requests is not wrapped":      `{"batch":{"input_config":{"requests":[` + item("a") + `]}}}`,
 		"no requests":                  inline(),
-		"item without metadata":        inline(`{"request":` + generate + `}`),
 		"empty key":                    inline(item("")),
 		"key is too long":              inline(item(strings.Repeat("k", 129))),
 		"repeated key":                 inline(item("a"), item("a")),

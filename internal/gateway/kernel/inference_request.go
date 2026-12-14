@@ -43,7 +43,7 @@ type Inference struct {
 	sessions  *Sessions
 }
 
-const RequestBodyTimeout = 15 * time.Second
+const RequestBodyTimeout = 2 * time.Minute
 
 type inferenceRequest struct {
 	server  *Inference
@@ -482,7 +482,7 @@ func (q inferenceRequest) referenced(body []byte) ([]byte, *fault.Error) {
 		return body, nil
 	}
 	identity := x.responseIdentity(x.Accounting.LastAttemptFact())
-	mapped, err := q.server.Refs.MapResult(q.r.Context(), x.model.generation.resources, identity, body)
+	mapped, err := q.server.Refs.MapResult(q.r.Context(), x.model.generation.resources, identity, body, x.Caller.authority.Policy.AllowProviderState)
 	if err != nil {
 		return nil, fault.ServerError(http.StatusBadGateway, "resource_affinity", "The provider returned an unowned result reference.")
 	}

@@ -50,7 +50,7 @@ func TestProjectAuthorityForInvestigations(t *testing.T) {
 	}
 }
 
-func TestProjectFilterAdmitsOnlyACanonicalProjectInScope(t *testing.T) {
+func TestProjectFilterCanonicalizesBeforeCheckingScope(t *testing.T) {
 	project := "123e4567-e89b-12d3-a456-426614174000"
 	other := "123e4567-e89b-12d3-a456-426614174001"
 	viewer := authz.Principal{Projects: map[string]string{project: "viewer"}}
@@ -67,7 +67,7 @@ func TestProjectFilterAdmitsOnlyACanonicalProjectInScope(t *testing.T) {
 		{"assigned project", viewer, "?project_id=" + project, project, 0},
 		{"any project for a global principal", global, "?project_id=" + other, other, 0},
 		{"foreign project is hidden", viewer, "?project_id=" + other, "", http.StatusNotFound},
-		{"upper case", global, "?project_id=123E4567-E89B-12D3-A456-426614174000", "", http.StatusUnprocessableEntity},
+		{"upper case assigned project", viewer, "?project_id=123E4567-E89B-12D3-A456-426614174000", project, 0},
 		{"nil UUID", global, "?project_id=00000000-0000-0000-0000-000000000000", "", http.StatusUnprocessableEntity},
 		{"not a UUID", global, "?project_id=project", "", http.StatusUnprocessableEntity},
 	} {

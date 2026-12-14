@@ -3,7 +3,6 @@
   import Button from '#lib/components/Button.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
-  import { confirmAction } from '#lib/components/confirm.js';
   import { notify } from '#lib/components/toasts.svelte.js';
   import type { CreateQueryResult } from '@tanstack/svelte-query';
   import {
@@ -30,15 +29,7 @@
   const busyEpoch = $derived(epochAction.key);
   const empty = $derived(epochs.data?.items.length === 0 && pagination.history.length === 0);
 
-  async function acknowledgeEpoch(processEpoch: string, gateway: string) {
-    if (
-      !(await confirmAction({
-        title: `Acknowledge the unclean shutdown on ${gateway}?`,
-        body: 'Use this once you’ve looked into it. The gap evidence stays on record.',
-        confirmLabel: 'Acknowledge'
-      }))
-    )
-      return;
+  async function acknowledgeEpoch(processEpoch: string) {
     await epochAction.run(
       () => acknowledgeRequestMetadataGatewayEpoch(processEpoch),
       async () => {
@@ -121,7 +112,7 @@
       <td>
         <Button
           small
-          onclick={() => acknowledgeEpoch(epoch.process_epoch, epoch.gateway_instance)}
+          onclick={() => acknowledgeEpoch(epoch.process_epoch)}
           busy={busyEpoch === epoch.process_epoch}
           disabled={(Boolean(busyEpoch) && busyEpoch !== epoch.process_epoch) || epochs.isPlaceholderData}
         >

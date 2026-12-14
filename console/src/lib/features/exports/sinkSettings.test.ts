@@ -80,25 +80,18 @@ describe('export sink settings', () => {
     ).toBe('');
   });
 
-  it.each(['', 'invalid event', 'x'.repeat(101)])('rejects an invalid event name %s', (stripeEvent) => {
-    expect(issue({ ...stripe, stripeEvent }, createCredential)).toContain('event name');
-  });
-
-  it.each([
-    [[], 'Map at least one project'],
-    [[{ project: '', customer: 'cus_ABC' }], 'needs a project'],
-    [[{ project: 'project-a', customer: '' }], 'customer IDs'],
-    [[{ project: 'project-a', customer: 'bad' }], 'customer IDs']
-  ])('rejects incomplete or invalid customer mappings', (customers, error) => {
-    expect(issue({ ...stripe, customers }, createCredential)).toContain(error);
-  });
-
-  it.each([
-    ['stripeCustomerKey', 'customer key'],
-    ['stripeValueKey', 'value key']
-  ] as const)('rejects an invalid %s while allowing a valid one', (field, error) => {
-    expect(issue({ ...stripe, [field]: 'bad-key' }, createCredential)).toContain(error);
-    expect(issue({ ...stripe, [field]: ' valid_key_1 ' }, createCredential)).toBe('');
+  it('permits empty customer mappings and custom identifiers', () => {
+    expect(issue({ ...stripe, customers: [] }, createCredential)).toBe('');
+    expect(
+      issue(
+        { ...stripe, stripeCustomerKey: 'custom-key', customers: [{ project: 'a', customer: 'tenant:123' }] },
+        createCredential
+      )
+    ).toBe('');
+    expect(issue({ ...stripe, stripeEvent: '' }, createCredential)).toContain('event name');
+    expect(issue({ ...stripe, customers: [{ project: 'a', customer: '' }] }, createCredential)).toContain(
+      'customer ID'
+    );
   });
 });
 

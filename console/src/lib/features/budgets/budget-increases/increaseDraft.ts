@@ -1,5 +1,5 @@
 import { INCOMPLETE_DATE_TIME } from '#lib/editing/dateInput.js';
-import { normalizeDecimal, validated, type Validation } from '#lib/editing/validation.js';
+import { normalizeDecimal, isSha256Hex, validated, type Validation } from '#lib/editing/validation.js';
 import type { components } from '#lib/management/schema.js';
 import { limitForm, limitsError } from '../limitForm';
 import type { IncreaseInput } from './api';
@@ -80,7 +80,7 @@ export function validateIncrease(
   const expires = draft.expires ? new Date(draft.expires) : null;
   return validated(
     {
-      digest: needsDigest && !/^[0-9a-f]{64}$/.test(digest) ? 'Enter a 64-character hex end-user digest.' : undefined,
+      digest: needsDigest && !isSha256Hex(digest) ? 'Enter a 64-character hex end-user digest.' : undefined,
       amount: amountError(amount),
       reason: reason ? undefined : 'Supply a reason.',
       expires: incompleteExpires

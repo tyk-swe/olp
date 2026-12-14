@@ -87,8 +87,8 @@ func encodeTranslatedTarget(r *wire.Request, encodedWire wire.Format, vendor, mo
 				return "", encodedWire, part.refusal("enable provider_fetched_documents on the route or send the input inline")
 			}
 			u, err := url.Parse(part.URL)
-			if err != nil || u.Scheme != "https" || u.Hostname() == "" {
-				return "", encodedWire, part.refusal("remote media requires an HTTPS URL")
+			if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" {
+				return "", encodedWire, part.refusal("remote media requires an HTTP or HTTPS URL")
 			}
 		}
 	}

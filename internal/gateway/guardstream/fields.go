@@ -36,7 +36,7 @@ func frameDocument(frame []byte) (*oif.Document, [][]byte, []int, error) {
 	if len(data) == 0 || bytes.Equal(data, []byte("[DONE]")) {
 		return nil, lines, indices, nil
 	}
-	doc, err := oif.ParseJSON(data, oif.Limits{MaxBytes: guardrails.MaxWindowBytes})
+	doc, err := oif.ParseJSON(data, oif.Limits{AllowDuplicateKeys: true, MaxBytes: guardrails.MaxWindowBytes})
 	if err != nil {
 		return nil, nil, nil, guardrails.ErrSurface
 	}
@@ -65,7 +65,7 @@ func (c Config) frameFields(frame, payload []byte) ([]field, error) {
 }
 
 func (c Config) payloadFields(payload []byte) ([]field, error) {
-	doc, err := oif.ParseJSON(payload, oif.Limits{MaxBytes: guardrails.MaxWindowBytes})
+	doc, err := oif.ParseJSON(payload, oif.Limits{AllowDuplicateKeys: true, MaxBytes: guardrails.MaxWindowBytes})
 	if err != nil {
 		return nil, guardrails.ErrSurface
 	}

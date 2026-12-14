@@ -11,28 +11,32 @@ import (
 )
 
 func TestValidateEndpointRefusesNonPublicAddresses(t *testing.T) {
-	listed := Policy{PlainHTTPHosts: []string{"127.0.0.1"}}
+	strict := Policy{Strict: true}
+	listed := Policy{Strict: true, PlainHTTPHosts: []string{"127.0.0.1"}}
 	for _, c := range []struct {
 		policy   Policy
 		endpoint string
 	}{
-		{Policy{}, "https://127.0.0.1/v1"},
-		{Policy{}, "https://10.0.0.8/v1"},
-		{Policy{}, "https://172.16.4.4"},
-		{Policy{}, "https://192.168.1.1"},
-		{Policy{}, "https://169.254.169.254/latest/meta-data"},
-		{Policy{}, "https://100.64.0.1"},
-		{Policy{}, "https://0.0.0.0"},
-		{Policy{}, "https://[::1]/v1"},
-		{Policy{}, "https://[::ffff:10.0.0.1]/v1"},
-		{Policy{}, "https://[fd00::1]"},
-		{Policy{}, "https://[fe80::1]"},
-		{Policy{}, "https://[64:ff9b::7f00:1]"},
-		{Policy{}, "https://[2002:7f00:1::]"},
-		{Policy{}, "https://[2001::1]"},
-		{Policy{}, "https://[2001:db8::1]"},
+		{strict, "https://127.0.0.1/v1"},
+		{strict, "https://10.0.0.8/v1"},
+		{strict, "https://172.16.4.4"},
+		{strict, "https://192.168.1.1"},
+		{strict, "https://169.254.169.254/latest/meta-data"},
+		{strict, "https://100.64.0.1"},
+		{strict, "https://0.0.0.0"},
+		{strict, "https://[::1]/v1"},
+		{strict, "https://[::ffff:10.0.0.1]/v1"},
+		{strict, "https://[fd00::1]"},
+		{strict, "https://[fe80::1]"},
+		{strict, "https://[64:ff9b::7f00:1]"},
+		{strict, "https://[2002:7f00:1::]"},
+		{strict, "https://[2001::1]"},
+		{strict, "https://[2001:db8::1]"},
 		{listed, "http://127.0.0.1:8080/v1"},
 	} {
+		if _, err := (Policy{}).ValidateEndpoint(c.endpoint); err != nil {
+			t.Errorf("default policy refused %s: %v", c.endpoint, err)
+		}
 		if _, err := c.policy.ValidateEndpoint(c.endpoint); !errors.Is(err, ErrUnsafeDestination) {
 			t.Errorf("%s: got %v, want %v", c.endpoint, err, ErrUnsafeDestination)
 		}
@@ -48,15 +52,12 @@ func TestValidateEndpointRefusesMalformedEndpoints(t *testing.T) {
 		"http://api.example.com/v1",
 		"ftp://api.example.com/v1",
 		"https://user:secret@api.example.com/v1",
-		"https://api.example.com/v1?key=secret",
-		"https://api.example.com/v1?",
 		"https://api.example.com/v1#section",
 		"https://api.example.com/v1/../admin",
 		"https://api.example.com:99999/v1",
-		"https://api_internal.example.com/v1",
 		"https://-api.example.com/v1",
 	} {
-		if got, err := (Policy{}).ValidateEndpoint(endpoint); err == nil {
+		if got, err := (Policy{Strict: true}).ValidateEndpoint(endpoint); err == nil {
 			t.Errorf("%q was accepted as %s", endpoint, got)
 		}
 	}
@@ -64,10 +65,12 @@ func TestValidateEndpointRefusesMalformedEndpoints(t *testing.T) {
 
 func TestValidateEndpointNormalizesAcceptedEndpoints(t *testing.T) {
 	policy := Policy{
+		Strict:          true,
 		AllowedNetworks: []netip.Prefix{netip.MustParsePrefix("10.1.0.0/16")},
 		PlainHTTPHosts:  []string{"Gateway.Internal"},
 	}
 	for _, c := range []struct{ endpoint, want string }{
+		{"https://api_internal/v1?q=1", "https://api_internal/v1?q=1"},
 		{"https://API.Example.com/v1/", "https://api.example.com/v1"},
 		{"https://api.example.com:8443", "https://api.example.com:8443"},
 		{"https://10.1.2.3/v1", "https://10.1.2.3/v1"},
@@ -88,7 +91,7 @@ func TestValidateEndpointNormalizesAcceptedEndpoints(t *testing.T) {
 }
 
 func TestPermitsAppliesExceptionsToTheirOwnAddressFamily(t *testing.T) {
-	policy := Policy{AllowedNetworks: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8"), netip.MustParsePrefix("fd12::/16")}}
+	policy := Policy{Strict: true, AllowedNetworks: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8"), netip.MustParsePrefix("fd12::/16")}}
 	for address, want := range map[string]bool{
 		"127.0.0.1":        true,
 		"::ffff:127.0.0.1": true,
@@ -106,16 +109,16 @@ func TestPermitsAppliesExceptionsToTheirOwnAddressFamily(t *testing.T) {
 	}
 }
 
-func TestClientPinsDialsToPermittedAddressesAndRefusesRedirects(t *testing.T) {
+func TestClientPinsDialsToPermittedAddressesAndChecksRedirects(t *testing.T) {
 	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = io.WriteString(w, "reached")
 	}))
 	t.Cleanup(target.Close)
 	redirecting := httptest.NewServer(http.RedirectHandler(target.URL, http.StatusFound))
 	t.Cleanup(redirecting.Close)
-	loopback := Policy{AllowedNetworks: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}}
+	loopback := Policy{Strict: true, PlainHTTPHosts: []string{"127.0.0.1"}, AllowedNetworks: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}}
 
-	response, err := loopback.Client(time.Second).Get(target.URL)
+	response, err := loopback.Client(time.Second).Get(redirecting.URL)
 	if err != nil {
 		t.Fatalf("a permitted destination was refused: %v", err)
 	}
@@ -124,19 +127,21 @@ func TestClientPinsDialsToPermittedAddressesAndRefusesRedirects(t *testing.T) {
 	if string(body) != "reached" {
 		t.Fatalf("permitted destination answered %q", body)
 	}
-	unlisted, err := (Policy{}).Client(time.Second).Get(target.URL)
+	unlisted, err := (Policy{Strict: true}).Client(time.Second).Get(target.URL)
 	if unlisted != nil {
 		defer func() { _ = unlisted.Body.Close() }()
 	}
 	if !errors.Is(err, ErrUnsafeDestination) {
 		t.Errorf("a loopback dial without an exception: got %v, want %v", err, ErrUnsafeDestination)
 	}
-	redirected, err := loopback.Client(time.Second).Get(redirecting.URL)
-	if redirected != nil {
-		defer func() { _ = redirected.Body.Close() }()
+	blocked := httptest.NewServer(http.RedirectHandler("https://10.0.0.1", http.StatusFound))
+	defer blocked.Close()
+	blockedResp, err := loopback.Client(time.Second).Get(blocked.URL)
+	if blockedResp != nil {
+		defer func() { _ = blockedResp.Body.Close() }()
 	}
-	if !errors.Is(err, ErrRedirect) {
-		t.Errorf("a redirecting upstream: got %v, want %v", err, ErrRedirect)
+	if !errors.Is(err, ErrUnsafeDestination) {
+		t.Errorf("redirect to blocked IP: %v", err)
 	}
 }
 
@@ -202,13 +207,42 @@ func TestValidateConnectionRefusesProxiesOnNonPublicAddresses(t *testing.T) {
 		"socks5://127.0.0.1:1080":         false,
 		"https://10.0.0.1:3128":           false,
 		"http://proxy.example.com:3128":   false,
-		"socks5h://proxy.example.com":     false,
+		"socks5h://proxy.example.com":     true,
 		"https://proxy.example.com/path":  false,
 	} {
-		err := (Policy{}).ValidateConnection(&ConnectionOptions{ProxyURL: proxy})
+		err := (Policy{Strict: true}).ValidateConnection(&ConnectionOptions{ProxyURL: proxy})
 		if (err == nil) != want {
 			t.Errorf("%s: accepted=%v, want %v (%v)", proxy, err == nil, want, err)
 		}
+	}
+}
+
+func TestProxyResolvesProviderHostname(t *testing.T) {
+	targets := make(chan string, 1)
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		targets <- r.Host
+		w.WriteHeader(http.StatusBadGateway)
+	}))
+	defer proxy.Close()
+	client, err := (Policy{}).ConnectionClient(&ConnectionOptions{ProxyURL: proxy.URL}, nil, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.CloseIdleConnections()
+	response, err := client.Get("https://local_ollama.invalid/v1")
+	if response != nil {
+		_ = response.Body.Close()
+	}
+	if err == nil {
+		t.Fatal("accepted failed proxy negotiation")
+	}
+	select {
+	case target := <-targets:
+		if target != "local_ollama.invalid:443" {
+			t.Errorf("unexpected CONNECT target %q", target)
+		}
+	default:
+		t.Fatalf("provider hostname never reached the proxy: %v", err)
 	}
 }
 

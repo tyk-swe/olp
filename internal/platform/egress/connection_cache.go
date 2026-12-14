@@ -275,6 +275,7 @@ func (w *cacheKeyHasher) writeOptInt(v *int) {
 }
 
 func (w *cacheKeyHasher) writePolicy(p Policy) {
+	w.writeBool(p.Strict)
 	w.writeUint64(uint64(len(p.AllowedNetworks)))
 	for _, prefix := range p.AllowedNetworks {
 		w.writeBool(prefix.IsValid())

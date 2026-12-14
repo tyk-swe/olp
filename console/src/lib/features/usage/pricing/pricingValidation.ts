@@ -1,10 +1,11 @@
+import { isDecimal } from '#lib/editing/formats.js';
 import { formProblem, normalizeDecimal, wholeNumber, type Validation } from '#lib/editing/validation.js';
 import type { components } from '#lib/management/schema.js';
 
 export function optionalDecimal(value: string): Validation<string | null, never> {
   const decimal = normalizeDecimal(value);
   if (!decimal) return { ok: true, value: null };
-  if (!/^\d+(?:\.\d+)?$/.test(decimal)) return formProblem('Enter a non-negative decimal number.');
+  if (!isDecimal(decimal)) return formProblem('Enter a non-negative decimal number.');
   return { ok: true, value: decimal };
 }
 

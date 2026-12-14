@@ -39,16 +39,16 @@ func validDurableDocument(doc DurableDocument, r *resources.Resource) bool {
 	if doc.Version != resources.DurableContractVersion || doc.Binding == "" || doc.Binding != ResourceModel(r) || doc.Serving.ProviderID != r.ProviderID || doc.Serving.RevisionID != r.ProviderRevisionID || doc.Serving.Model != doc.Binding || len(doc.Source) == 0 {
 		return false
 	}
-	if _, err := oif.ParseJSON(doc.Source, oif.Limits{MaxBytes: resources.MaxContinuationBytes}); err != nil {
+	if _, err := oif.ParseJSON(doc.Source, oif.Limits{AllowDuplicateKeys: true, MaxBytes: resources.MaxContinuationBytes}); err != nil {
 		return false
 	}
 	if len(doc.Effective) > 0 {
-		if _, err := oif.ParseJSON(doc.Effective, oif.Limits{MaxBytes: resources.MaxContinuationBytes}); err != nil {
+		if _, err := oif.ParseJSON(doc.Effective, oif.Limits{AllowDuplicateKeys: true, MaxBytes: resources.MaxContinuationBytes}); err != nil {
 			return false
 		}
 	}
 	if len(doc.Result) > 0 {
-		if _, err := oif.ParseJSON(doc.Result, oif.Limits{MaxBytes: resources.MaxContinuationBytes}); err != nil {
+		if _, err := oif.ParseJSON(doc.Result, oif.Limits{AllowDuplicateKeys: true, MaxBytes: resources.MaxContinuationBytes}); err != nil {
 			return false
 		}
 	}

@@ -11,6 +11,7 @@
     done = () => {},
     disabled = false,
     danger = false,
+    requireConfirmation = true,
     small = false,
     refreshOnConflict,
     action = useMutation(async () => refreshOnConflict?.())
@@ -21,6 +22,7 @@
     run: (requestId: string) => Promise<T>;
     done?: (result: T) => void | Promise<void>;
     disabled?: boolean;
+    requireConfirmation?: boolean;
     danger?: boolean;
     small?: boolean;
     refreshOnConflict?: () => Promise<unknown>;
@@ -28,7 +30,7 @@
   } = $props();
   let confirming = $state(false);
   function settle(confirmed: boolean) {
-    if (!confirming) return;
+    if (requireConfirmation && !confirming) return;
     if (!confirmed) {
       action.reset();
       return;
@@ -49,7 +51,8 @@
   {disabled}
   busy={action.busy}
   onclick={() => {
-    confirming = true;
+    if (requireConfirmation) confirming = true;
+    else settle(true);
   }}
 >
   {label}

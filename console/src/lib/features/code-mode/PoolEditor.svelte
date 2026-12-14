@@ -88,7 +88,6 @@
 
 <ResourceEditorForm
   title="pool"
-  creating={!current}
   {allowed}
   {validate}
   {persist}

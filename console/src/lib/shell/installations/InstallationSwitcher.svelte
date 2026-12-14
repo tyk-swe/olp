@@ -8,7 +8,7 @@
   import { OVERVIEW } from '#lib/shell/navigationTree.js';
   import {
     addBookmark,
-    bookmarkOrigin,
+    installationOrigin,
     removeBookmark,
     storedBookmarks,
     type InstallationBookmark
@@ -32,7 +32,7 @@
 
   onMount(() => {
     origin = window.location.origin;
-    const stored = storedBookmarks(() => window.localStorage, origin);
+    const stored = storedBookmarks(() => window.localStorage);
     if (!stored.ok) {
       error = 'Installation bookmarks are unavailable in this browser.';
       return;
@@ -43,7 +43,7 @@
   function add(event: SubmitEvent) {
     event.preventDefault();
     error = '';
-    const result = addBookmark(() => window.localStorage, origin, bookmarks, bookmarkName, bookmarkURL);
+    const result = addBookmark(() => window.localStorage, bookmarks, bookmarkName, bookmarkURL);
     if (!result.ok) {
       error = result.formError ?? 'The installation bookmark could not be saved.';
       return;
@@ -73,7 +73,7 @@
 
   function switchTo(target: string) {
     if (target === origin) return;
-    const next = bookmarkOrigin(target, origin, bookmarks);
+    const next = installationOrigin(target);
     if (!next.ok) {
       error = next.formError ?? 'This installation bookmark is invalid.';
       return;

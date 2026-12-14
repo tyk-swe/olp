@@ -160,7 +160,6 @@ type PreparedRewrite struct {
 
 // Rewrite walks only documented resource-bearing fields. User metadata,
 // schemas and opaque values are deliberately not interpreted as references.
-// Every other id-shaped field must be declared by the codec or is refused.
 func Rewrite(source oif.Document, refs map[string]string, resolve func(kind, id string) (string, error)) (oif.Document, error) {
 	prepared, err := PrepareRewrite(source, refs)
 	if err != nil {
@@ -231,9 +230,6 @@ func PrepareRewrite(source oif.Document, refs map[string]string) (PreparedRewrit
 						bindings = append(bindings, referenceBinding{pointer: pointer, kind: kind, id: id})
 					}
 					continue
-				}
-				if (field.Name == "id" || strings.HasSuffix(field.Name, "_id") || strings.HasSuffix(field.Name, "_ids")) && field.Value.Kind() != oif.Null {
-					return errors.New("undeclared resource reference: " + field.Name)
 				}
 				if err := walk(field.Value, p); err != nil {
 					return err

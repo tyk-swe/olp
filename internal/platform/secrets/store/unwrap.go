@@ -51,7 +51,7 @@ func (r *Resolver) unwrapAWS(ctx context.Context, key WrappedKey) ([]byte, error
 	}
 	config, err := r.awsConfig(ctx, key.Region)
 	if err != nil {
-		return nil, ErrUnavailable
+		return nil, err
 	}
 	output, err := kms.NewFromConfig(config).Decrypt(ctx, &kms.DecryptInput{KeyId: &key.KeyID, CiphertextBlob: ciphertext, EncryptionContext: key.Context})
 	if err != nil {
@@ -67,15 +67,15 @@ func (r *Resolver) unwrapGCP(ctx context.Context, key WrappedKey) ([]byte, error
 	}
 	token, err := r.googleToken(ctx)
 	if err != nil {
-		return nil, ErrUnavailable
+		return nil, err
 	}
 	var output struct {
 		Plaintext string `json:"plaintext"`
 		CRC       string `json:"plaintextCrc32c"`
 	}
 	checksum := strconv.FormatUint(uint64(crc32.Checksum(ciphertext, crc32.MakeTable(crc32.Castagnoli))), 10)
-	if r.json(ctx, http.MethodPost, "https://cloudkms.googleapis.com/v1/"+key.KeyID+":decrypt", bearer(token), map[string]string{"ciphertext": key.Ciphertext, "ciphertextCrc32c": checksum}, &output) != nil {
-		return nil, ErrUnavailable
+	if err := requestJSON(ctx, r.client, http.MethodPost, "https://cloudkms.googleapis.com/v1/"+key.KeyID+":decrypt", bearer(token), map[string]string{"ciphertext": key.Ciphertext, "ciphertextCrc32c": checksum}, &output); err != nil {
+		return nil, err
 	}
 	plaintext, err := base64.StdEncoding.Strict().DecodeString(output.Plaintext)
 	crc, crcErr := strconv.ParseUint(output.CRC, 10, 32)
@@ -95,9 +95,9 @@ func (r *Resolver) unwrapAzure(ctx context.Context, key WrappedKey) ([]byte, err
 	if err != nil {
 		return nil, ErrUnavailable
 	}
-	token, err := r.azureToken(ctx)
+	token, err := r.azureToken(ctx, u.Hostname())
 	if err != nil {
-		return nil, ErrUnavailable
+		return nil, err
 	}
 	u.Path += "/decrypt"
 	u.RawQuery = "api-version=7.4"
@@ -105,7 +105,10 @@ func (r *Resolver) unwrapAzure(ctx context.Context, key WrappedKey) ([]byte, err
 		Value string `json:"value"`
 		KeyID string `json:"kid"`
 	}
-	if r.json(ctx, http.MethodPost, u.String(), bearer(token), map[string]string{"alg": "RSA-OAEP-256", "value": base64.RawURLEncoding.EncodeToString(ciphertext)}, &output) != nil || output.KeyID != key.KeyID {
+	if err := requestJSON(ctx, r.client, http.MethodPost, u.String(), bearer(token), map[string]string{"alg": "RSA-OAEP-256", "value": base64.RawURLEncoding.EncodeToString(ciphertext)}, &output); err != nil {
+		return nil, err
+	}
+	if output.KeyID != key.KeyID {
 		return nil, ErrUnavailable
 	}
 	plaintext, err := base64.RawURLEncoding.Strict().DecodeString(output.Value)
@@ -126,7 +129,7 @@ func (r *Resolver) unwrapVault(ctx context.Context, key WrappedKey) ([]byte, err
 	}
 	token, err := r.vaultToken(ctx, u)
 	if err != nil {
-		return nil, ErrUnavailable
+		return nil, err
 	}
 	parts[len(parts)-2] = "decrypt"
 	u.Path = strings.Join(parts, "/")
@@ -135,8 +138,8 @@ func (r *Resolver) unwrapVault(ctx context.Context, key WrappedKey) ([]byte, err
 			Plaintext string `json:"plaintext"`
 		} `json:"data"`
 	}
-	if r.json(ctx, http.MethodPost, u.String(), vaultHeaders(token), map[string]string{"ciphertext": key.Ciphertext}, &output) != nil {
-		return nil, ErrUnavailable
+	if err := requestJSON(ctx, r.vaultClient, http.MethodPost, u.String(), vaultHeaders(token), map[string]string{"ciphertext": key.Ciphertext}, &output); err != nil {
+		return nil, err
 	}
 	plaintext, err := base64.StdEncoding.Strict().DecodeString(output.Data.Plaintext)
 	if err != nil {

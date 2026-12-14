@@ -55,7 +55,7 @@ func TestTraceShutdownReturnsExporterResultAfterWorkerExit(t *testing.T) {
 }
 
 func TestBusinessMetricsExposeLintCleanFamilies(t *testing.T) {
-	tenants, err := ParseMetricsTenantLabels("end_user,project,key")
+	tenants, err := ParseMetricsTenantLabels("end_user,PROJECT,key,project,")
 	if err != nil {
 		t.Fatal(err)
 	}

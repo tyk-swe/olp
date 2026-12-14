@@ -4,11 +4,14 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 )
+
+var blobHost = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$`)
 
 func storageDestination(endpoint *url.URL, kind connectors.Kind) bool {
 	if endpoint == nil {
@@ -24,16 +27,7 @@ func storageDestination(endpoint *url.URL, kind connectors.Kind) bool {
 		return host == "storage.googleapis.com" || strings.HasSuffix(host, ".storage.googleapis.com") &&
 			strings.TrimSuffix(host, ".storage.googleapis.com") != ""
 	case "azure_blob":
-		account, found := strings.CutSuffix(host, ".blob.core.windows.net")
-		if !found || len(account) < 3 || len(account) > 24 {
-			return false
-		}
-		for _, c := range account {
-			if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9') {
-				return false
-			}
-		}
-		return true
+		return len(host) <= 253 && blobHost.MatchString(host)
 	}
 	return false
 }

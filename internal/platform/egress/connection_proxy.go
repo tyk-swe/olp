@@ -16,6 +16,7 @@ import (
 	"net/netip"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -26,6 +27,10 @@ type connectionDialer struct {
 	roots                      *x509.CertPool
 	targetTLS                  *tls.Config
 	credentials                connectionSecret
+}
+
+func (d connectionDialer) useEnvironmentProxy() bool {
+	return !d.targetPolicy.Strict && d.proxy == nil && len(d.targetTLS.Certificates) == 0
 }
 
 func (d connectionDialer) DialContext(ctx context.Context, network, address string) (net.Conn, error) {
@@ -40,15 +45,22 @@ func (d connectionDialer) DialContext(ctx context.Context, network, address stri
 	if err != nil {
 		return nil, errors.New("provider connection address is invalid")
 	}
+	dialer := &net.Dialer{KeepAlive: 30 * time.Second}
+	if d.proxy != nil && d.proxy.Scheme != "socks5" {
+		if d.targetPolicy.Strict {
+			if _, err := d.targetPolicy.Resolve(ctx, host); err != nil {
+				return nil, err
+			}
+		}
+		return d.tunnel(ctx, dialer, address)
+	}
 	addresses, err := d.targetPolicy.Resolve(ctx, host)
 	if err != nil {
 		return nil, err
 	}
-	dialer := &net.Dialer{KeepAlive: 30 * time.Second}
+
 	var last error
 	for _, address := range addresses {
-		// A proxy receives an IP address only. Passing a hostname here would
-		// delegate DNS to the proxy and bypass the destination egress policy.
 		target := net.JoinHostPort(address.String(), port)
 		var connection net.Conn
 		if d.proxy == nil {
@@ -117,7 +129,7 @@ func (d connectionDialer) tunnel(ctx context.Context, dialer *net.Dialer, target
 			port = "80"
 		case "https":
 			port = "443"
-		case "socks5":
+		case "socks5", "socks5h":
 			port = "1080"
 		}
 	}
@@ -158,7 +170,7 @@ func (d connectionDialer) tunnel(ctx context.Context, dialer *net.Dialer, target
 		}
 		connection = secured
 	}
-	if d.proxy.Scheme == "socks5" {
+	if d.proxy.Scheme == "socks5" || d.proxy.Scheme == "socks5h" {
 		err = socksConnect(connection, target, d.credentials)
 	} else {
 		connection, err = httpConnect(connection, target, d.credentials)
@@ -258,22 +270,26 @@ func socksConnect(connection net.Conn, target string, credentials connectionSecr
 	if err != nil {
 		return errors.New("invalid SOCKS5 target")
 	}
-	address, err := netip.ParseAddr(host)
-	if err != nil {
-		return errors.New("SOCKS5 target must be a locally validated IP address")
-	}
 	portNumber, err := strconv.ParseUint(port, 10, 16)
 	if err != nil || portNumber == 0 {
 		return errors.New("invalid SOCKS5 target port")
 	}
 	packet := []byte{5, 1, 0}
-	address = address.Unmap()
-	if address.Is4() {
-		packet = append(packet, 1)
+	if address, err := netip.ParseAddr(host); err == nil {
+		ip := address.Unmap()
+		if ip.Is4() {
+			packet = append(packet, 1)
+		} else {
+			packet = append(packet, 4)
+		}
+		packet = append(packet, ip.AsSlice()...)
 	} else {
-		packet = append(packet, 4)
+		if !validHostname(strings.ToLower(host)) {
+			return errors.New("invalid SOCKS5 hostname")
+		}
+		packet = append(packet, 3, byte(len(host)))
+		packet = append(packet, host...)
 	}
-	packet = append(packet, address.AsSlice()...)
 	packet = binary.BigEndian.AppendUint16(packet, uint16(portNumber))
 	if _, err := connection.Write(packet); err != nil {
 		return err

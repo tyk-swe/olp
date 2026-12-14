@@ -4,8 +4,8 @@ import type { ProviderModelInventory } from '#lib/domain/providers/api.js';
 export type EditableTarget = {
   providerModelId: string;
   priority: number;
-  weight: number;
-  timeoutMs: number;
+  weight?: number;
+  timeoutMs?: number;
   tags?: string[];
   shadowSampleRate?: number | null;
   /**

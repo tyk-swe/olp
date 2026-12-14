@@ -1677,7 +1677,6 @@
       "NotificationSilence": {
         "description": "One time window on a project-scoped route.latency webhook rule. The start is inclusive and the end is exclusive.",
         "type": "object",
-        "additionalProperties": false,
         "required": [
           "starts_at",
           "ends_at"
@@ -1871,7 +1870,6 @@
       },
       "KeyExpiringEvent": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "event": {
             "type": "string",

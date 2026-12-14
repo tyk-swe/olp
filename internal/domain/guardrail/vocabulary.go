@@ -85,7 +85,7 @@ const (
 
 var (
 	identifier = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,127}$`)
-	categoryID = regexp.MustCompile(`^[a-z][a-z0-9_.]{0,63}$`)
+	categoryID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_./-]{0,127}$`)
 )
 
 func ValidIdentifier(value string) bool { return identifier.MatchString(value) }

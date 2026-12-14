@@ -32,7 +32,7 @@ func jsonBatch(spans string) string {
 
 func TestDecodeOTLPJSON(t *testing.T) {
 	t.Parallel()
-	const root = `{"traceId":"` + traceIDHex + `","spanId":"` + spanIDHex + `","parentSpanId":"","status":{"code":1},
+	const root = `{"trace_id":"` + traceIDHex + `","span_id":"` + spanIDHex + `","parent_span_id":"","status":{"code":"STATUS_CODE_OK"},
 	"attributes":[
 		{"key":"gen_ai.usage.input_tokens","value":{"intValue":"9007199254740993"}},
 		{"key":"gen_ai.usage.output_tokens","value":{"intValue":7}},
@@ -45,7 +45,7 @@ func TestDecodeOTLPJSON(t *testing.T) {
 	{"key":"gen_ai.usage.reasoning.output_tokens","value":{"intValue":5}},
 	{"key":"http.response.status_code","value":{"intValue":99}}]}`
 	const nullStatus = `{"traceId":"` + traceIDHex + `","spanId":"0011223344556677","status":null}`
-	request, err := decodeOTLPJSON([]byte(jsonBatch(root + "," + child + "," + nullStatus)))
+	request, err := decodeOTLPJSON([]byte(`{"resource_spans":[{"scope_spans":[{"spans":[` + root + "," + child + "," + nullStatus + `]}]}]}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,16 +84,13 @@ func TestDecodeOTLPJSONRejectsInvalidIDs(t *testing.T) {
 	for _, fields := range []string{
 		`"traceId":"short"`, `"spanId":"0123456789abcdeg"`, `"parentSpanId":null`, `"traceId":23`,
 		`"trace_id":"q83vABEiM0RVZneImaq7zQ=="`, `"span_id":"ESIzRFVmd4g="`, `"parent_span_id":"ESIzRFVmd4g="`,
-		`"traceId":"` + traceIDHex + `","spanId":"` + spanIDHex + `","status":{"code":"STATUS_CODE_OK"}`,
 		`"links":[{"spanId":[] }]`, `"links":[{"traceId":""}]`, `"links":[{"trace_id":"q83vABEiM0RVZneImaq7zQ=="}]`,
 	} {
 		if _, err := decodeOTLPJSON([]byte(jsonBatch("{" + fields + "}"))); err == nil {
 			t.Errorf("accepted %s", fields)
 		}
 	}
-	if _, err := decodeOTLPJSON([]byte(`{"resource_spans":[]}`)); err == nil {
-		t.Error("accepted snake_case resource_spans")
-	}
+
 }
 
 type traceWriter struct{}

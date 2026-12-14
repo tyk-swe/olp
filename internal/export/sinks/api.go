@@ -173,6 +173,8 @@ func changeable(r *http.Request, current Definition) error {
 	return nil
 }
 
+const MaxSinks = 1024
+
 func (a *API) insert(r *http.Request, tx pgx.Tx, p authz.Principal, in input) (httpkit.Reply, access.Event, error) {
 	ctx := r.Context()
 	if in.Type != "https" {
@@ -182,8 +184,8 @@ func (a *API) insert(r *http.Request, tx pgx.Tx, p authz.Principal, in input) (h
 	if err != nil {
 		return httpkit.Reply{}, access.Event{}, err
 	}
-	if count >= 64 {
-		return httpkit.Reply{}, access.Event{}, problem.Invalid("sinks", "At most 64 active sinks are supported.")
+	if count >= MaxSinks {
+		return httpkit.Reply{}, access.Event{}, problem.Invalid("sinks", "At most 1024 active sinks are supported.")
 	}
 	id, etag := ids.New(), ids.New()
 	if err := Insert(ctx, tx, id, in.spec(in.ProjectID), etag, p.UserID()); err != nil {

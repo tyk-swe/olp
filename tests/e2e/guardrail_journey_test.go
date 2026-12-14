@@ -197,14 +197,11 @@ func testGuardrailPluginPins(t *testing.T, s *service, owner *harness.Caller, pr
 		"name": "plugin-pin", "type": "plugin", "project_id": project,
 		"configuration": map[string]any{"plugin_id": "guardrail-fixture", "plugin_version": digest},
 	}, harness.Idempotent(), http.StatusCreated)
-	for _, retired := range []bool{false, true} {
-		if retired {
-			s.Want(owner, "DELETE", "/api/v1/guardrails/"+definition["id"].(string), nil, harness.Idempotent(harness.ETag(definition)), http.StatusNoContent)
-		}
-		problem := s.Want(owner, "DELETE", pluginPath, nil, harness.Idempotent(harness.ETag(installed)), http.StatusConflict)
-		if !strings.HasSuffix(problem["type"].(string), "/plugin_pinned") {
-			t.Fatalf("uninstall with retired=%t = %v", retired, problem)
-		}
-		s.Want(owner, "GET", pluginPath, nil, nil, http.StatusOK)
+	problem := s.Want(owner, "DELETE", pluginPath, nil, harness.Idempotent(harness.ETag(installed)), http.StatusConflict)
+	if !strings.HasSuffix(problem["type"].(string), "/plugin_pinned") {
+		t.Fatalf("uninstall with active guardrail = %v", problem)
 	}
+	s.Want(owner, "GET", pluginPath, nil, nil, http.StatusOK)
+	s.Want(owner, "DELETE", "/api/v1/guardrails/"+definition["id"].(string), nil, harness.Idempotent(harness.ETag(definition)), http.StatusNoContent)
+	s.Want(owner, "DELETE", pluginPath, nil, harness.Idempotent(harness.ETag(installed)), http.StatusNoContent)
 }

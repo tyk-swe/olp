@@ -15,6 +15,7 @@ import (
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
+	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 )
 
@@ -101,11 +102,8 @@ func validManagementTokenAt(input managementTokenInput, now time.Time) ([]string
 			seenProjects[parsed] = true
 		}
 	}
-	if input.ExpiresAt == nil {
-		return nil, problem.Invalid("expires_at", "Choose an expiry.")
-	}
-	if !input.ExpiresAt.After(now) || input.ExpiresAt.After(now.Add(366*24*time.Hour)) {
-		return nil, problem.Invalid("expires_at", "Choose a future expiry no more than 366 days ahead.")
+	if input.ExpiresAt != nil && (!input.ExpiresAt.After(now) || input.ExpiresAt.After(now.Add(1825*24*time.Hour))) {
+		return nil, problem.Invalid("expires_at", "Choose a future expiry no more than 1825 days ahead.")
 	}
 	return projectIDs, nil
 }
@@ -185,6 +183,7 @@ func (s *accountService) createManagementToken(r *http.Request, _ authz.Principa
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
+		expires := ptr.Or(input.ExpiresAt, time.Now().Add(90*24*time.Hour))
 		id, etag := ids.New(), ids.New()
 		secret := "olpm_" + lookup + "_" + secrets.Token()
 		name := strings.TrimSpace(input.Name)
@@ -197,7 +196,7 @@ func (s *accountService) createManagementToken(r *http.Request, _ authz.Principa
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		var createdAt time.Time
-		if err := tx.QueryRow(r.Context(), "INSERT INTO olp.management_tokens(id,lookup_id,digest,name,scopes,all_projects,project_ids,created_by,etag,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING created_at", id, lookup, s.secrets.auth.Digest(secrets.ManagementTokenDigest, secret), name, scopes, allProjects, projectData, p.ID, etag, input.ExpiresAt).Scan(&createdAt); err != nil {
+		if err := tx.QueryRow(r.Context(), "INSERT INTO olp.management_tokens(id,lookup_id,digest,name,scopes,all_projects,project_ids,created_by,etag,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING created_at", id, lookup, s.secrets.auth.Digest(secrets.ManagementTokenDigest, secret), name, scopes, allProjects, projectData, p.ID, etag, expires).Scan(&createdAt); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		body := createdManagementToken{
@@ -211,7 +210,7 @@ func (s *accountService) createManagementToken(r *http.Request, _ authz.Principa
 				CreatedBy:      p.ID,
 				CreatedByEmail: p.Email,
 				ETag:           etag,
-				ExpiresAt:      *input.ExpiresAt,
+				ExpiresAt:      expires,
 				RevokedAt:      nil,
 				CreatedAt:      createdAt,
 			},

@@ -208,7 +208,7 @@ func responseRefs(e retained.Endpoint, source oif.Document) map[string]string {
 }
 
 func createIDs(e retained.Endpoint, body []byte) ([]string, error) {
-	source, err := oif.ParseJSON(body, oif.Limits{MaxBytes: pinned.RetainedBodyLimit})
+	source, err := oif.ParseJSON(body, oif.Limits{AllowDuplicateKeys: true, MaxBytes: pinned.RetainedBodyLimit})
 	if err != nil || source.Root().Kind() != oif.Object {
 		return nil, resources.ErrContract
 	}
@@ -253,7 +253,7 @@ func discoveredChild(parent *resources.Resource, kind, id string, item oif.Value
 	}
 	child.Metadata, _ = json.Marshal(metadata)
 	if item.Kind() == oif.Object {
-		document, err := oif.ParseJSON([]byte(item.Raw()), oif.Limits{MaxBytes: pinned.RetainedBodyLimit})
+		document, err := oif.ParseJSON([]byte(item.Raw()), oif.Limits{AllowDuplicateKeys: true, MaxBytes: pinned.RetainedBodyLimit})
 		if err != nil {
 			return nil, err
 		}
@@ -347,7 +347,7 @@ func (s surface) projectGeneric(ctx context.Context, resource *resources.Resourc
 			return "", bindingStoreError(findErr)
 		}
 		if kind == "fine_tuning_checkpoint" && nativeItems[id].Kind() == oif.Object {
-			checkpoint, err := oif.ParseJSON([]byte(nativeItems[id].Raw()), oif.Limits{MaxBytes: pinned.RetainedBodyLimit})
+			checkpoint, err := oif.ParseJSON([]byte(nativeItems[id].Raw()), oif.Limits{AllowDuplicateKeys: true, MaxBytes: pinned.RetainedBodyLimit})
 			if err != nil {
 				return "", err
 			}

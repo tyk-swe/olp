@@ -27,13 +27,13 @@ func (s *Service) generationResultResolver(ctx context.Context, b *Bindings, ide
 	}
 }
 
-func (s *Service) MapResult(ctx context.Context, b *Bindings, identity resources.NativeIdentity, body []byte) ([]byte, error) {
-	return ProjectBody(body, oif.Limits{MaxBytes: int(s.maxResponseBytes)}, s.generationResultResolver(ctx, b, identity))
+func (s *Service) MapResult(ctx context.Context, b *Bindings, identity resources.NativeIdentity, body []byte, allowProviderState bool) ([]byte, error) {
+	return ProjectBody(body, oif.Limits{MaxBytes: int(s.maxResponseBytes)}, s.generationResultResolver(ctx, b, identity), allowProviderState)
 }
 
-func (s *Service) MapFrame(ctx context.Context, b *Bindings, identity resources.NativeIdentity, frame []byte) ([]byte, error) {
+func (s *Service) MapFrame(ctx context.Context, b *Bindings, identity resources.NativeIdentity, frame []byte, allowProviderState bool) ([]byte, error) {
 	if !FrameHasReferenceCandidate(frame) {
 		return frame, nil
 	}
-	return ProjectFrame(frame, oif.Limits{MaxBytes: int(s.maxEventBytes)}, s.generationResultResolver(ctx, b, identity))
+	return ProjectFrame(frame, oif.Limits{MaxBytes: int(s.maxEventBytes)}, s.generationResultResolver(ctx, b, identity), allowProviderState)
 }

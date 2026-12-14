@@ -931,7 +931,6 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "additionalProperties": false,
                 "required": [
                   "policy"
                 ],
@@ -959,7 +958,6 @@
     "schemas": {
       "Organization": {
         "type": "object",
-        "additionalProperties": false,
         "required": [
           "id",
           "name",
@@ -1059,8 +1057,7 @@
           "active": {
             "type": "boolean"
           }
-        },
-        "additionalProperties": false
+        }
       },
       "OrganizationMembers": {
         "type": "object",
@@ -1080,8 +1077,7 @@
               "null"
             ]
           }
-        },
-        "additionalProperties": false
+        }
       }
     }
   }

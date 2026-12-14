@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -10,7 +11,6 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
-	"net/netip"
 	"os"
 	"os/signal"
 	"strconv"
@@ -24,10 +24,10 @@ import (
 )
 
 const cliUsage = "usage: olp <all|gateway|control|worker|migrate|doctor|health-probe> [flags]\n" +
-	"       olp init-secrets --dir DIR --database-dir DIR\n" +
-	"       olp setup-token\n" +
+	"       olp init-secrets --dir DIR [--database-dir DIR]\n" +
+	"       olp setup-token [flags]\n" +
 	"       olp master-key <status|reencrypt|verify-retirement> [flags]\n" +
-	"       olp account reset-password EMAIL PASSWORD_FILE [--reset-mfa] [flags]\n" +
+	"       olp account reset-password EMAIL [PASSWORD_FILE] [--reset-mfa] [flags]\n" +
 	"       olp <GROUP|api> COMMAND [options]  (e.g. keys, routes, providers, usage, guardrails, config; run 'olp api help')\n" +
 	"       olp guardrails run-fixtures --file FIXTURES --baseline-revision ID --candidate-revision ID [--output REPORT]\n" +
 	"       olp client-env CLIENT --url ORIGIN --key-file FILE [--model ROUTE] [--format FORMAT] [--surface SURFACE]\n" +
@@ -82,16 +82,33 @@ func runWithIO(ctx context.Context, args []string, getenv func(string) string, s
 		return runMasterKey(ctx, options)
 	case "init-secrets":
 		return initSecrets(options, stdout)
-	case "setup-token":
-		if len(options) != 0 {
-			return errors.New("setup-token takes no arguments")
+	case "setup-token", "health-probe":
+		f := flag.NewFlagSet(command, flag.ContinueOnError)
+		f.SetOutput(stderr)
+		if command == "setup-token" {
+			f.String("public-origin", "", "public console origin")
+			f.String("bootstrap-token-file", "", "bootstrap token file")
+			f.String("bootstrap-token", "", "first-owner token")
+		} else {
+			f.String("observability-listen-addr", "", "health listener address")
 		}
-		return setupToken(getenv, stdout)
-	case "health-probe":
-		if len(options) != 0 {
-			return errors.New("health-probe takes no arguments")
+		if err := f.Parse(options); err != nil {
+			return err
 		}
-		return healthProbe(ctx)
+		if f.NArg() != 0 {
+			return fmt.Errorf("%s takes no arguments", command)
+		}
+		lookup := func(name string) string {
+			key := strings.ToLower(strings.ReplaceAll(strings.TrimPrefix(name, "OLP_"), "_", "-"))
+			if v := f.Lookup(key); v != nil && v.Value.String() != "" {
+				return v.Value.String()
+			}
+			return getenv(name)
+		}
+		if command == "setup-token" {
+			return setupToken(lookup, stdout)
+		}
+		return healthProbeWithEnv(ctx, lookup)
 	case "internal-pre-stop":
 		return preStop(ctx, options)
 	}
@@ -104,11 +121,15 @@ func runWithIO(ctx context.Context, args []string, getenv func(string) string, s
 }
 
 func runAccountRecovery(ctx context.Context, options []string) error {
-	if len(options) < 3 || options[0] != "reset-password" || strings.HasPrefix(options[1], "-") || strings.HasPrefix(options[2], "-") {
-		return errors.New("usage: olp account reset-password EMAIL PASSWORD_FILE [--reset-mfa] [flags]")
+	if len(options) < 2 || options[0] != "reset-password" || strings.HasPrefix(options[1], "-") {
+		return errors.New("usage: olp account reset-password EMAIL [PASSWORD_FILE] [--reset-mfa] [flags]")
 	}
-	flags, reset := resetMFA(options[3:])
-	maintenance := MaintenanceOptions{AccountEmail: options[1], PasswordFile: options[2], ResetMFA: reset}
+	path, remaining := "", options[2:]
+	if len(remaining) > 0 && (remaining[0] == "-" || !strings.HasPrefix(remaining[0], "-")) {
+		path, remaining = remaining[0], remaining[1:]
+	}
+	flags, reset := resetMFA(remaining)
+	maintenance := MaintenanceOptions{AccountEmail: options[1], PasswordFile: path, ResetMFA: reset}
 	return runMaintenanceCommand(ctx, "reset-password", flags, maintenance)
 }
 
@@ -189,29 +210,21 @@ func resetMFA(options []string) ([]string, bool) {
 	return kept, reset
 }
 
-func healthProbe(ctx context.Context) error {
-	return healthProbeWithEnv(ctx, os.Getenv)
-}
-
 func healthProbeWithEnv(ctx context.Context, getenv func(string) string) error {
-	address := getenv("OLP_OBSERVABILITY_LISTEN_ADDR")
-	if address == "" {
-		address = "127.0.0.1:9090"
-	}
-	parsed, err := netip.ParseAddrPort(address)
+	address := cmp.Or(getenv("OLP_OBSERVABILITY_LISTEN_ADDR"), "127.0.0.1:9090")
+	host, port, err := listenerAddress(address)
 	if err != nil {
 		return errors.New("invalid OLP_OBSERVABILITY_LISTEN_ADDR")
 	}
-	if parsed.Addr().IsUnspecified() {
-		loopback := netip.MustParseAddr("127.0.0.1")
-		if parsed.Addr().Is6() {
-			loopback = netip.IPv6Loopback()
+	if host == "" {
+		host = "127.0.0.1"
+		if strings.HasPrefix(address, "[") {
+			host = "::1"
 		}
-		parsed = netip.AddrPortFrom(loopback, parsed.Port())
 	}
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+parsed.String()+"/health/ready", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+net.JoinHostPort(host, strconv.Itoa(port))+"/health/ready", nil)
 	if err != nil {
 		return err
 	}

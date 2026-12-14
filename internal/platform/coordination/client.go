@@ -9,9 +9,9 @@ import (
 	"net/url"
 	"os"
 	"strconv"
-	"strings"
 	"time"
 
+	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/valkey-io/valkey-go"
 )
 
@@ -22,8 +22,8 @@ type Config struct {
 
 func Configuration(rawURL, caFile string, timeout time.Duration) (Config, error) {
 	u, err := url.Parse(rawURL)
-	if err != nil || (u.Scheme != "redis" && u.Scheme != "rediss") || u.Hostname() == "" || u.RawQuery != "" || u.Fragment != "" {
-		return Config{}, errors.New("OLP_VALKEY_URL must be a redis:// or rediss:// URL without query or fragment")
+	if err != nil || (u.Scheme != "redis" && u.Scheme != "rediss" && u.Scheme != "valkey" && u.Scheme != "valkeys") || u.Hostname() == "" || u.Fragment != "" {
+		return Config{}, errors.New("OLP_VALKEY_URL must be a Redis or Valkey URL without a fragment")
 	}
 	if u.Port() != "" {
 		port, err := strconv.Atoi(u.Port())
@@ -31,7 +31,10 @@ func Configuration(rawURL, caFile string, timeout time.Duration) (Config, error)
 			return Config{}, errors.New("invalid OLP_VALKEY_URL port")
 		}
 	}
-	option, err := valkey.ParseURL(databaseURL(rawURL, u))
+	if u.EscapedPath() == "/" {
+		u.Path = ""
+	}
+	option, err := valkey.ParseURL(u.String())
 	if err != nil || option.SelectDB < 0 {
 		return Config{}, errors.New("invalid OLP_VALKEY_URL database")
 	}
@@ -43,8 +46,8 @@ func Configuration(rawURL, caFile string, timeout time.Duration) (Config, error)
 	if caFile == "" {
 		return Config{option: option, timeout: timeout}, nil
 	}
-	if u.Scheme != "rediss" {
-		return Config{}, errors.New("OLP_VALKEY_TLS_CA_FILE requires rediss://")
+	if u.Scheme != "rediss" && u.Scheme != "valkeys" {
+		return Config{}, errors.New("OLP_VALKEY_TLS_CA_FILE requires rediss:// or valkeys://")
 	}
 	data, err := os.ReadFile(caFile)
 	roots := x509.NewCertPool()
@@ -53,13 +56,6 @@ func Configuration(rawURL, caFile string, timeout time.Duration) (Config, error)
 	}
 	option.TLSConfig.RootCAs = roots
 	return Config{option: option, timeout: timeout}, nil
-}
-
-func databaseURL(rawURL string, parsed *url.URL) string {
-	if parsed.EscapedPath() == "/" {
-		return strings.TrimSuffix(rawURL, "/")
-	}
-	return rawURL
 }
 
 type Client struct {
@@ -90,7 +86,7 @@ func Open(ctx context.Context, c Config) (*Client, error) {
 		return nil, ctx.Err()
 	case result := <-done:
 		if result.err != nil {
-			return nil, errors.New("Valkey connection failed")
+			return nil, egress.ConnectionError("Valkey", result.err, c.option.Password)
 		}
 		return &Client{raw: result.raw, timeout: c.timeout}, nil
 	}

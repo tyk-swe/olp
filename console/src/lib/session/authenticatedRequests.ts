@@ -1,4 +1,3 @@
-import { ApiProblem } from '#lib/management/http.js';
 import { getCsrfToken } from '#lib/session/csrf.js';
 import {
   isAuthenticationEndpoint,
@@ -21,6 +20,7 @@ export type RequestSession = {
 export class AuthenticatedRequests {
   private controller = new AbortController();
   private generation = 0;
+  private readonly retries = new WeakMap<Request, Request>();
   private generations = new WeakMap<Request, number>();
 
   constructor(private readonly session: RequestSession) {}
@@ -59,20 +59,32 @@ export class AuthenticatedRequests {
     const prepared = new Request(request, { headers, signal });
     this.generations.set(request, generation);
     this.generations.set(prepared, generation);
+    if (mutation) this.retries.set(prepared, prepared.clone());
     return prepared;
   }
 
-  async handleResponse(request: Request, response: Response): Promise<void> {
+  async handleResponse(
+    request: Request,
+    response: Response,
+    send: (request: Request) => Promise<Response>,
+    retried = false
+  ): Promise<Response> {
     const generation = this.generations.get(request);
     if (generation === this.generation) {
       const rotatedCsrf = response.headers.get('x-csrf-token');
       if (response.ok && rotatedCsrf && rotatedCsrf !== getCsrfToken()) this.session.adoptRotatedToken(rotatedCsrf);
-      if (response.status === 403) await this.rejectInvalidToken(generation, response);
+      if (response.status === 403 && !retried) return this.rejectInvalidToken(request, generation, response, send);
     }
     if (response.status === 401) await this.handleUnauthorized(request);
+    return response;
   }
 
-  private async rejectInvalidToken(generation: number, response: Response): Promise<void> {
+  private async rejectInvalidToken(
+    request: Request,
+    generation: number,
+    response: Response,
+    send: (request: Request) => Promise<Response>
+  ): Promise<Response> {
     const problem: unknown = await response
       .clone()
       .json()
@@ -84,15 +96,15 @@ export class AuthenticatedRequests {
       !('type' in problem) ||
       problem.type !== CSRF_INVALID
     ) {
-      return;
+      return response;
     }
+    const retry = this.retries.get(request);
     const validationError = await this.session.replaceRejectedToken();
-    throw new ApiProblem({
-      status: 403,
-      type: CSRF_INVALID,
-      title: 'Session verification required',
-      detail: validationError || 'Your session was refreshed. Review your changes and retry the action.'
-    });
+    const token = getCsrfToken();
+    if (!retry || validationError || !token || retry.signal.aborted || !this.session.isAuthenticated()) return response;
+    retry.headers.set('x-csrf-token', token);
+    this.generations.set(retry, this.generation);
+    return this.handleResponse(retry, await send(retry), send, true);
   }
 
   private async handleUnauthorized(request: Request): Promise<void> {

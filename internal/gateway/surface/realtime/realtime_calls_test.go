@@ -2,11 +2,13 @@ package realtime
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/textproto"
 	"testing"
 	"testing/iotest"
 	"time"
@@ -21,8 +23,19 @@ import (
 func TestParseWebRTCCallRequestRequiresCompleteMultipart(t *testing.T) {
 	t.Parallel()
 	const sdp = "v=0\r\n"
-	const session = `{"type":"realtime"}`
-	body, contentType, err := buildWebRTCCallsBody([]byte(sdp), []byte(session))
+	const session = `{"type":"transcription","audio":{"input":{"transcription":{"model":"speech"}}}}`
+	bound, failure := bindWebRTCSession([]byte(session), "route", "upstream")
+	var fields struct {
+		Type  string
+		Audio struct {
+			Input struct{ Transcription struct{ Model string } }
+		}
+	}
+	if failure != nil || json.Unmarshal(bound, &fields) != nil || fields.Type != "transcription" || fields.Audio.Input.Transcription.Model != "speech" {
+		t.Fatalf("bound session = %s, %v", bound, failure)
+	}
+	extra := webrtcPart{header: textproto.MIMEHeader{"Content-Disposition": {`form-data; name="extension"`}}, data: []byte("value")}
+	body, contentType, err := buildWebRTCCallsBody([]byte(sdp), bound, extra)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,7 +58,7 @@ func TestParseWebRTCCallRequestRequiresCompleteMultipart(t *testing.T) {
 				}
 				return
 			}
-			if failure != nil || parsed == nil || string(parsed.sdp) != sdp || string(parsed.session) != session {
+			if failure != nil || parsed == nil || string(parsed.sdp) != sdp || !bytes.Equal(parsed.session, bound) || len(parsed.extra) != 1 || string(parsed.extra[0].data) != "value" {
 				t.Fatalf("got request %+v and error %+v, want both form parts unchanged", parsed, failure)
 			}
 		})

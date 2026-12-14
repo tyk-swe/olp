@@ -38,7 +38,7 @@ func (runner Runner) guardrailFixtures(ctx context.Context, args []string) error
 	if len(positional) != 0 {
 		return errors.New("guardrail fixture commands take named options")
 	}
-	if err := checkOptions(opts, "file", "baseline-revision", "candidate-revision", "output"); err != nil {
+	if err := checkOptions(opts, "url", "token", "file", "baseline-revision", "candidate-revision", "output"); err != nil {
 		return err
 	}
 	baseline, baselineErr := uuid.Parse(opts.one("baseline-revision"))
@@ -58,7 +58,7 @@ func (runner Runner) guardrailFixtures(ctx context.Context, args []string) error
 	if !ok {
 		return errors.New("guardrail fixture operation missing from contract")
 	}
-	client, err := runner.client()
+	client, err := runner.client(opts)
 	if err != nil {
 		return err
 	}

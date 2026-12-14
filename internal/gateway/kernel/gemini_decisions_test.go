@@ -42,7 +42,7 @@ func TestGeminiDecisionRoute(t *testing.T) {
 		{name: "native safety feedback", body: request, result: `{"answers":{},"prompt_feedback":{"block_reason":"safety"},"usage":{"total_input_tokens":19,"total_output_tokens":0,"total_tokens":19}}`, want: http.StatusOK, calls: 1},
 		{name: "native safety feedback without usage", body: request, result: `{"answers":{},"prompt_feedback":{"block_reason":"safety"}}`, want: http.StatusOK, calls: 1, withoutUsage: true},
 		{name: "native safety feedback with inconsistent usage", body: request, result: `{"answers":{},"prompt_feedback":{"block_reason":"safety"},"usage":{"total_input_tokens":19,"total_output_tokens":0,"total_tokens":20}}`, want: http.StatusBadGateway, reason: "fidelity_protocol_violation", calls: 1},
-		{name: "invalid question key", body: strings.Replace(request, `"access":`, `"bad key":`, 1), want: http.StatusBadRequest},
+		{name: "question key with spaces", body: strings.Replace(request, `"access":`, `"access check":`, 1), result: strings.Replace(answer, `"access":`, `"access check":`, 1), want: http.StatusOK, calls: 1},
 		{name: "inline input", body: inline, result: answer, want: http.StatusOK, calls: 1},
 		{name: "inline input over byte limit", body: strings.Replace(inline, "AA==", "AAA=", 1), want: http.StatusBadRequest},
 		// Processing options follow https://aistudio.google.com/api-reference/decisions/create-decision (2026-11-18).

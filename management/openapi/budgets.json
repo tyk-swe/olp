@@ -76,7 +76,6 @@
     "schemas": {
       "ExecutionDebit": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "id": {
             "type": "string",
@@ -171,7 +170,6 @@
       },
       "ExecutionDebitList": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "items": {
             "type": "array",

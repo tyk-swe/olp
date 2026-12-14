@@ -85,7 +85,7 @@ func (s *API) prepareOIDCBegin(r *http.Request, kind string) (preparedOIDCBegin,
 	if !c.Enabled {
 		return preparedOIDCBegin{}, problem.Fail(403, "oidc_disabled", "OIDC sign-in is disabled.")
 	}
-	_, oauth, _, err := s.discover(r.Context(), c)
+	_, oauth, err := s.discover(r.Context(), c)
 	if err != nil {
 		return preparedOIDCBegin{}, err
 	}
@@ -261,7 +261,7 @@ func verifyOIDCAuthTime(claims map[string]json.RawMessage, now time.Time) error 
 }
 
 func (s *API) exchangeOIDCIdentity(r *http.Request, flow oidcFlow, c oidcConfiguration) (verifiedOIDCIdentity, error) {
-	provider, oauth, _, err := s.discover(r.Context(), c)
+	provider, oauth, err := s.discover(r.Context(), c)
 	if err != nil {
 		return verifiedOIDCIdentity{}, err
 	}

@@ -1,3 +1,4 @@
+import { isDecimal } from '#lib/editing/formats.js';
 import { currentBudgetLimit } from '#lib/features/budgets/budgetLimit.js';
 import type { components } from '#lib/management/schema.js';
 
@@ -8,10 +9,8 @@ export type BudgetWindowName = 'daily' | 'weekly' | 'monthly';
 
 export type BudgetState = 'policy' | 'unlimited' | 'within' | 'exhausted' | 'unknown';
 
-const DECIMAL = /^\d+(?:\.\d+)?$/;
-
 function split(value: string): [string, string] | null {
-  if (value.trim() !== value || !DECIMAL.test(value)) return null;
+  if (value.trim() !== value || !isDecimal(value)) return null;
   const [integer, fraction = ''] = value.split('.');
   return [integer.replace(/^0+(?=\d)/, ''), fraction];
 }

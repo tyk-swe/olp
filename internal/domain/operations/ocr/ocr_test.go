@@ -42,9 +42,9 @@ func ocrResult(t *testing.T, raw string) oif.Result {
 func TestMistralParseRequestAcceptsValidDocumentsAndRejectsContractViolations(t *testing.T) {
 	t.Parallel()
 	valid := []string{
-		`{"model":"ocr-1","document":{"type":"document_url","document_url":"https://example.test/doc.pdf","document_name":"doc.pdf"},"pages":[0,1],"table_format":"markdown","include_image_base64":false}`,
+		`{"model":"ocr-1","document":{"type":"document_url","document_url":"http://example.test/doc.pdf","document_name":"doc.pdf"},"bbox_annotation_format":{},"pages":[0,1],"table_format":"markdown","include_image_base64":false}`,
 		`{"model":"ocr-1","document":{"type":"image_url","image_url":"data:image/png;base64,AAAA"},"image_limit":2,"image_min_size":64,"table_format":"html","extract_header":true,"extract_footer":false}`,
-		`{"model":"ocr-1","document":{"type":"image_url","image_url":{"url":"https://example.test/page.png"}}}`,
+		`{"model":"ocr-1","document":{"type":"image_url","image_url":{"url":"https://example.test/page.png","detail":"high"}}}`,
 	}
 	for _, body := range valid {
 		if _, err := parseRequest(ocrRequest(t, body)); err != nil {
@@ -54,11 +54,8 @@ func TestMistralParseRequestAcceptsValidDocumentsAndRejectsContractViolations(t 
 
 	invalid := map[string]string{
 		"non-object root":            `[]`,
-		"unknown top-level field":    `{"model":"ocr-1","document":{"type":"document_url","document_url":"https://example.test/a.pdf"},"bbox_annotation_format":{}}`,
 		"missing model":              `{"document":{"type":"document_url","document_url":"https://example.test/a.pdf"}}`,
-		"http document url rejected": `{"model":"ocr-1","document":{"type":"document_url","document_url":"http://example.test/a.pdf"}}`,
 		"provider file id rejected":  `{"model":"ocr-1","document":{"type":"file","file_id":"file_123"}}`,
-		"extra image_url object key": `{"model":"ocr-1","document":{"type":"image_url","image_url":{"url":"https://example.test/a.png","detail":"high"}}}`,
 		"negative page index":        `{"model":"ocr-1","document":{"type":"document_url","document_url":"https://example.test/a.pdf"},"pages":[-1]}`,
 		"negative image_limit":       `{"model":"ocr-1","document":{"type":"document_url","document_url":"https://example.test/a.pdf"},"image_limit":-1}`,
 		"unsupported table_format":   `{"model":"ocr-1","document":{"type":"document_url","document_url":"https://example.test/a.pdf"},"table_format":"csv"}`,

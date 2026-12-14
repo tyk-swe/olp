@@ -13,19 +13,14 @@ import (
 // delivery mode belong to the URL, so neither is introduced into the payload.
 func ParseBedrockRequest(body []byte, model string, stream bool) (*wire.Request, error) {
 	if trimmed := bytes.TrimSpace(body); len(trimmed) == 0 || trimmed[0] != '{' {
-		return nil, &wire.RequestError{Code: "invalid_json", Message: "The request body must be unambiguous valid JSON."}
+		return nil, &wire.RequestError{Code: "invalid_json", Message: "The request body must be one valid JSON object."}
 	}
-	doc, err := oif.ParseJSON(body, oif.Limits{})
+	doc, err := oif.ParseJSON(body, oif.Limits{AllowDuplicateKeys: true})
 	if err != nil || doc.Root().Kind() != oif.Object {
-		return nil, &wire.RequestError{Code: "invalid_json", Message: "The request body must be unambiguous valid JSON."}
+		return nil, &wire.RequestError{Code: "invalid_json", Message: "The request body must be one valid JSON object."}
 	}
 	if !ids.ValidRouteSlug(model) {
 		return nil, &wire.RequestError{Code: "invalid_value", Param: "model", Message: "The model must name a published route."}
-	}
-	for _, name := range []string{"model", "stream"} {
-		if _, ok := doc.Root().Lookup(name); ok {
-			return nil, &wire.RequestError{Code: "invalid_value", Param: name, Message: "Converse model and streaming mode belong to the request path."}
-		}
 	}
 	messages, ok := doc.Root().Lookup("messages")
 	if !ok || messages.Kind() != oif.Array || len(messages.Elements()) == 0 {
@@ -39,5 +34,5 @@ func ParseBedrockRequest(body []byte, model string, stream bool) (*wire.Request,
 			return nil, &wire.RequestError{Code: "invalid_value", Param: "messages", Message: "Converse messages require user or assistant roles and non-empty content."}
 		}
 	}
-	return wire.NewRequest(wire.Bedrock, model, stream, doc)
+	return pathRequest(wire.Bedrock, model, stream, doc)
 }

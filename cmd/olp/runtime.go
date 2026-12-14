@@ -51,7 +51,7 @@ func newRuntimeCore(startup context.Context, c Config, pool, readPool *pgxpool.P
 	if err != nil {
 		return runtimeCore{}, err
 	}
-	policy := &egress.Policy{AllowedNetworks: c.Egress.AllowCIDRs, PlainHTTPHosts: c.Egress.AllowHTTPHosts}
+	policy := new(c.Egress.policy())
 	core := runtimeCore{
 		runners:  runner.New(pool, secrets.SecretStore{Installation: installation, Keys: keys}, vk),
 		auth:     auth,
@@ -61,11 +61,7 @@ func newRuntimeCore(startup context.Context, c Config, pool, readPool *pgxpool.P
 	}
 	life.addResource("provider runners", core.runners.Close)
 	if c.Valkey.CacheURL != "" {
-		var main cache.Commander
-		if vk != nil {
-			main = vk
-		}
-		remote, err := cache.NewRemote(c.Valkey.CacheURL, c.Valkey.CacheCAFile, main)
+		remote, err := cache.NewRemote(c.Valkey.CacheURL, c.Valkey.CacheCAFile)
 		if err != nil {
 			return runtimeCore{}, err
 		}

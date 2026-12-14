@@ -94,6 +94,7 @@
       await client.invalidateQueries({ queryKey: observabilityKeys.capturePolicies() }, { throwOnError: true });
     };
     const feedback = {
+      serverFields: { max_bytes: 'maxBytes' } as const,
       key: 'save',
       acceptPrefix: 'Saved, but the list could not be refreshed.',
       fallback: current ? 'The capture policy could not be updated.' : 'The capture policy could not be created.'
@@ -239,7 +240,13 @@
             placeholder="Optional comma-separated digests"
             bind:value={draft.endUsers}
           />
-          <InputField label="Max bytes" inputmode="numeric" required bind:value={draft.maxBytes} />
+          <InputField
+            label="Max bytes"
+            error={action.fieldErrors.maxBytes}
+            inputmode="numeric"
+            required
+            bind:value={draft.maxBytes}
+          />
           <CaptureExpiryField
             current={editingPolicy?.expires_at}
             onChange={(expiry) => {

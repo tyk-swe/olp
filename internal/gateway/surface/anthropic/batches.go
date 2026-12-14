@@ -87,7 +87,7 @@ func (s surface) createBatch(w http.ResponseWriter, r *http.Request) {
 	if len(fileIDs) > 0 {
 		x.Bindings.PinnedHeaders = filesHeaders()
 	}
-	source, parseErr := oif.ParseJSON(body, oif.Limits{MaxBytes: len(body)})
+	source, parseErr := oif.ParseJSON(body, oif.Limits{AllowDuplicateKeys: true, MaxBytes: len(body)})
 	if parseErr != nil {
 		s.kernel.Entry.Refuse(x, w, fault.InvalidRequest("invalid_request", "The request body is invalid.", nil))
 		return

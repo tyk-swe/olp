@@ -164,7 +164,7 @@ func (g Inspection) InspectOutput(body []byte) ([]byte, error) {
 	if !g.Engine.HasPhase(guardrail.Output) && !g.Engine.HasAction(guardrail.Input, guardrail.Mask) {
 		return body, nil
 	}
-	doc, err := oif.ParseJSON(body, oif.Limits{MaxBytes: guardrails.MaxContentBytes})
+	doc, err := oif.ParseJSON(body, oif.Limits{AllowDuplicateKeys: true, MaxBytes: guardrails.MaxContentBytes})
 	if err != nil {
 		return body, guardrails.ErrSurface
 	}

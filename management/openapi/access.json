@@ -121,6 +121,60 @@
       }
     },
     "/api/v1/workload-issuers/{issuer_id}": {
+      "delete": {
+        "operationId": "delete_workload_issuer",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "issuer_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/IfMatch"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Workload issuer deleted"
+          },
+          "403": {
+            "$ref": "./shared.json#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "./shared.json#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "./shared.json#/components/responses/Conflict"
+          },
+          "412": {
+            "$ref": "./shared.json#/components/responses/PreconditionFailed"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [
+              "access",
+              "installation"
+            ],
+            "csrfToken": []
+          },
+          {
+            "managementToken": [
+              "access",
+              "installation"
+            ]
+          }
+        ],
+        "tags": [
+          "access"
+        ],
+        "summary": "Delete workload issuer",
+        "description": "Delete an issuer with no registered principals."
+      },
       "get": {
         "operationId": "get_workload_issuer",
         "parameters": [
@@ -246,7 +300,6 @@
     "schemas": {
       "WorkloadMapping": {
         "type": "object",
-        "additionalProperties": false,
         "required": [
           "name",
           "match",
@@ -258,8 +311,8 @@
         "properties": {
           "name": {
             "type": "string",
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
-            "maxLength": 128
+            "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
+            "maxLength": 100
           },
           "match": {
             "type": "object",
@@ -282,8 +335,8 @@
           },
           "limit_template": {
             "type": "string",
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
-            "maxLength": 128
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$",
+            "maxLength": 256
           },
           "route_groups": {
             "type": "array",
@@ -292,8 +345,8 @@
             "uniqueItems": true,
             "items": {
               "type": "string",
-              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
-              "maxLength": 128
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$",
+              "maxLength": 256
             }
           },
           "scopes": {
@@ -351,7 +404,6 @@
       },
       "WorkloadIssuerWrite": {
         "type": "object",
-        "additionalProperties": false,
         "required": [
           "name",
           "issuer",
@@ -434,7 +486,6 @@
       },
       "WorkloadIssuer": {
         "type": "object",
-        "additionalProperties": false,
         "required": [
           "name",
           "issuer",

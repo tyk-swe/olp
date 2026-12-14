@@ -53,7 +53,7 @@ type Attachment struct {
 	Order  int
 }
 
-const invalidAttachment = "Choose a declared policy and a valid additive attachment."
+const invalidAttachment = "Choose a declared policy and a valid attachment."
 
 type described struct {
 	kind          contract.ConfigurationGuardrailAttachmentScope
@@ -123,7 +123,7 @@ func planAttachments(desired, current []Attachment, changed map[portable]bool) [
 		case index < 0:
 			return item(contract.ConfigurationPlanItemKindGuardrailAttachment, slot+"/"+a.Policy.Name, contract.ConfigurationPlanItemActionCreate, detail)
 		case keyOf(current[index].Policy.Project, current[index].Policy.Name) != policy:
-			return promotion.Conflict(contract.ConfigurationPlanItemKindGuardrailAttachment, slot, "An additive attachment cannot replace a different policy at this position.")
+			return item(contract.ConfigurationPlanItemKindGuardrailAttachment, slot+"/"+a.Policy.Name, contract.ConfigurationPlanItemActionRevision, "Replace the policy at this position.")
 		case changed[policy]:
 			return item(contract.ConfigurationPlanItemKindGuardrailAttachment, slot+"/"+a.Policy.Name, contract.ConfigurationPlanItemActionRevision, detail)
 		}

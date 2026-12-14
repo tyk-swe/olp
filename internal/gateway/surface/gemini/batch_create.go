@@ -99,7 +99,7 @@ func bindInputFile(input batchInput, file *resources.Resource) (batchInput, *fau
 }
 
 func (s stateSurface) submit(ctx context.Context, x *kernel.Run, authority keyauthority.Authority, p *kernel.Pin, body []byte, input batchInput, file *resources.Resource) ([]byte, *kernel.PinnedExchange, *fault.Error) {
-	source, sourceErr := oif.ParseJSON(body, oif.Limits{MaxBytes: len(body)})
+	source, sourceErr := oif.ParseJSON(body, oif.Limits{AllowDuplicateKeys: true, MaxBytes: len(body)})
 	if sourceErr != nil {
 		return nil, nil, fault.InvalidRequest("invalid_request", "The Gemini batch request is invalid.", nil)
 	}

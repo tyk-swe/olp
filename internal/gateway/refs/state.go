@@ -1,12 +1,12 @@
 package refs
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
 
+	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
@@ -21,39 +21,32 @@ type ResponseState struct {
 }
 
 func (s *Service) ResponseState(ctx context.Context, authority *keyauthority.Authority, parsed *wire.Request, strict bool) (ResponseState, *fault.Error) {
-	var previous string
-	if raw := parsed.Field("previous_response_id"); raw != nil {
-		_ = json.Unmarshal(raw, &previous)
+	root := parsed.OIF().Document().Root()
+	previous, _ := wire.FieldString(root, "previous_response_id")
+	background := wire.Field(root, "background").Raw() == "true"
+	hasConversation := wire.Present(wire.Field(root, "conversation"))
+	field := wire.Field(root, "store")
+	omitted := !wire.Present(field)
+	store := field.Raw() == "true" || omitted && strict && authority.Policy.AllowProviderState
+	if store && !authority.Policy.AllowProviderState {
+		return ResponseState{}, fault.InvalidRequest("policy_conflict", "This API key does not permit storing responses.", new("store"))
 	}
-	var background, store bool
-	if raw := parsed.Field("background"); raw != nil {
-		_ = json.Unmarshal(raw, &background)
-	}
-	if raw := parsed.Field("store"); raw != nil {
-		_ = json.Unmarshal(raw, &store)
-	}
-	conversation := parsed.Field("conversation")
-	hasConversation := conversation != nil && !bytes.Equal(bytes.TrimSpace(conversation), []byte("null"))
-	if strict {
-		if parsed.Field("store") == nil || bytes.Equal(bytes.TrimSpace(parsed.Field("store")), []byte("null")) {
-			// Native Responses omission requests provider retention. Strict admission
-			// cannot silently inject store:false to avoid the caller's state policy.
-			store = true
-		}
-		if background && !store {
-			param := "store"
-			return ResponseState{}, fault.InvalidRequest("state_carrier", "Background generation requires retained provider state.", &param)
-		}
-		if !authority.Policy.AllowProviderState && (store || previous != "" || hasConversation) {
-			param := "store"
-			if previous != "" {
-				param = "previous_response_id"
-			}
-			return ResponseState{}, fault.InvalidRequest("policy_conflict", "The native invocation retains provider state but this API key does not permit it.", &param)
-		}
+	if strict && background && !store {
+		return ResponseState{}, fault.InvalidRequest("state_carrier", "Background generation requires retained provider state.", new("store"))
 	}
 	if previous == "" && !background && !store && !hasConversation {
-		return ResponseState{}, nil
+		if !omitted || authority.Policy.AllowProviderState {
+			return ResponseState{}, nil
+		}
+		doc, err := oif.Apply(parsed.OIF().Document(), []oif.Change{{Pointer: "/store", Value: "false", Origin: oif.ExplicitTransform, Reason: "stateless Responses default"}})
+		if err != nil {
+			return ResponseState{}, fault.Request(err)
+		}
+		next, err := wire.NewRequest(parsed.Family, parsed.Route, parsed.Stream, doc)
+		if err != nil {
+			return ResponseState{}, fault.Request(err)
+		}
+		return ResponseState{Request: next}, nil
 	}
 	if !authority.Policy.AllowProviderState {
 		if previous != "" {
@@ -64,8 +57,7 @@ func (s *Service) ResponseState(ctx context.Context, authority *keyauthority.Aut
 			param := "background"
 			return ResponseState{}, fault.InvalidRequest("unsupported_parameter", "Background responses require stateful polling, which the gateway does not provide.", &param)
 		}
-		param := "store"
-		return ResponseState{}, fault.InvalidRequest("unsupported_parameter", "Storing responses at the provider requires the allow_provider_state policy.", &param)
+		return ResponseState{}, fault.InvalidRequest("unsupported_stateful_reference", "Conversations require the allow_provider_state policy.", new("conversation"))
 	}
 	if s.store == nil {
 		return ResponseState{}, fault.ServerError(http.StatusServiceUnavailable, "provider_state_unavailable", "Provider state is not configured on this installation.")

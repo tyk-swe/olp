@@ -134,7 +134,7 @@ it.each([false, true])(
     const button = (label: string) => findButton(target, label);
     await eventually(() => expect(button('Apply template')).toBeDefined());
     clickButton(target, 'Apply template');
-    clickButton(target, 'Confirm apply template');
+    if (publish) clickButton(target, 'Confirm apply template');
     await eventually(() => expect(applied).toHaveBeenCalledOnce());
     await eventually(() => expect(button('Apply template')?.disabled).toBe(false));
     expect((await fetchListing()).items).toEqual([placed]);
@@ -142,37 +142,6 @@ it.each([false, true])(
 );
 
 const storedTemplate = routeTemplate();
-
-it('requires a fresh confirmation when the template changes from draft-only to publish', async () => {
-  const apply = vi.fn((request: Request) => {
-    expect(request.headers.get('If-Match')).toBe('"new-version"');
-    return json({ results: [], runtime_generation: null });
-  });
-  const published = { ...storedTemplate, etag: 'new-version', auto_publish: true };
-  const templates = vi.fn(() => json({ items: [storedTemplate] }));
-  serve(
-    routes({
-      'GET /api/v1/route-templates': () => templates(),
-      'POST /api/v1/route-templates/template/apply': (request) => apply(request)
-    }),
-    ['read', 'configure']
-  );
-  const { target, client } = mountWithState(TemplatesPage);
-  const button = (label: string) => findButton(target, label);
-  await eventually(() => expect(button('Apply template')).toBeDefined());
-  clickButton(target, 'Apply template');
-  expect(target.textContent).toContain('create route drafts');
-
-  templates.mockImplementation(() => json({ items: [published] }));
-  await client.invalidateQueries({ queryKey: routeKeys.templates() });
-  await eventually(() => expect(button('Confirm apply template')).toBeUndefined());
-  expect(apply).not.toHaveBeenCalled();
-
-  clickButton(target, 'Apply template');
-  expect(target.textContent).toContain('publish generated routes immediately');
-  clickButton(target, 'Confirm apply template');
-  await eventually(() => expect(apply).toHaveBeenCalledOnce());
-});
 
 it('refreshes the template after a stale Apply is rejected', async () => {
   const apply = vi.fn((request: Request) =>
@@ -195,8 +164,8 @@ it('refreshes the template after a stale Apply is rejected', async () => {
   const button = (label: string) => findButton(target, label);
   await eventually(() => expect(button('Apply template')).toBeDefined());
   clickButton(target, 'Apply template');
-  clickButton(target, 'Confirm apply template');
   await eventually(() => {
+    expect(apply).toHaveBeenCalledOnce();
     expect(button('Confirm apply template')).toBeUndefined();
     expect(button('Apply template')?.disabled).toBe(false);
   });

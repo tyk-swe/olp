@@ -173,7 +173,7 @@ type chatStream struct {
 
 func (s *chatStream) frame(f sse.Frame, doc oif.Document) error {
 	if f.Data == "[DONE]" {
-		if err := s.checkFinishedChoices(); err != nil {
+		if err := s.checkChoices(true); err != nil {
 			return err
 		}
 		s.c.UsageComplete = s.c.Usage != nil
@@ -228,7 +228,7 @@ func (s *chatStream) frame(f sse.Frame, doc oif.Document) error {
 	}
 	if usage != nil {
 		s.c.Usage = usage
-		s.c.UsageComplete = s.expected <= 1 || s.checkFinishedChoices() == nil
+		s.c.UsageComplete = s.expected <= 1 || s.checkChoices(false) == nil
 	}
 	if !s.includeUsage && usage != nil && choiceCount == 0 {
 		return nil
@@ -274,12 +274,8 @@ func (s *chatStream) choice(choice oif.Value) error {
 	refusalValue, _ := delta.Lookup("refusal")
 	refusal, _ := refusalValue.Chars()
 	reasoning := wire.ChatReasoningText(delta)
-	hasReasoning := reasoning != ""
+
 	calls, _ := delta.Lookup("tool_calls")
-	hasNonEmptyData := hasFinish || content != "" || refusal != "" || hasReasoning || calls.Len() > 0
-	if s.finished[index] && hasNonEmptyData {
-		return &wire.ProtocolError{Detail: fmt.Sprintf("choice %d received data after its finish", index)}
-	}
 	if index == 0 {
 		if s.collect {
 			s.text.WriteString(content)
@@ -345,21 +341,18 @@ func (s *chatStream) collectCall(call oif.Value) {
 	current.arguments.WriteString(text)
 }
 
-func (s *chatStream) checkFinishedChoices() error {
-	if int64(len(s.finished)) < s.expected {
-		return &wire.ProtocolError{Detail: "[DONE] arrived before all requested choices", Truncated: true}
-	}
-	for index := range s.expected {
-		if !s.finished[index] {
-			return &wire.ProtocolError{Detail: fmt.Sprintf("[DONE] arrived before choice %d finished", index), Truncated: true}
+func (s *chatStream) checkChoices(done bool) error {
+	for index := range max(s.expected, 1) {
+		if _, seen := s.finished[index]; !seen {
+			return &wire.ProtocolError{Detail: fmt.Sprintf("stream omitted choice %d", index), Truncated: true}
 		}
 	}
-	if !s.finished[0] {
-		return &wire.ProtocolError{Detail: "[DONE] arrived before the first choice finished", Truncated: true}
+	if done {
+		return nil
 	}
 	for index, finished := range s.finished {
 		if !finished {
-			return &wire.ProtocolError{Detail: fmt.Sprintf("[DONE] arrived before choice %d finished", index), Truncated: true}
+			return &wire.ProtocolError{Detail: fmt.Sprintf("choice %d did not finish", index), Truncated: true}
 		}
 	}
 	return nil
@@ -374,11 +367,11 @@ func (s *chatStream) finish() (*wire.Completion, error) {
 		s.c.ToolCalls = append(s.c.ToolCalls, wire.ToolCall{ID: call.id, Name: call.name.String(), Arguments: call.arguments.String()})
 	}
 	if !s.done {
-		if s.checkFinishedChoices() == nil {
+		if s.checkChoices(false) == nil {
 			s.c.UsageComplete = s.c.Usage != nil
 			return &s.c, nil
 		}
-		if s.expected > 1 && s.c.UsageComplete && s.checkFinishedChoices() != nil {
+		if s.expected > 1 && s.c.UsageComplete && s.checkChoices(false) != nil {
 			s.c.UsageComplete = false
 		}
 		return &s.c, &wire.ProtocolError{Detail: "stream ended before [DONE]", Truncated: true}

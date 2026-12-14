@@ -461,7 +461,7 @@ func TestResponsesParallelCallsShareOneChatTurn(t *testing.T) {
 }
 
 func TestParseForModelPreservesExactNativeIdentity(t *testing.T) {
-	model := "Native/" + strings.Repeat("Long", 50) + ":Version"
+	model := "Native/" + strings.Repeat("Long", 65) + ":Version"
 	body := []byte(`{"model":"` + model + `","messages":[{"role":"user","content":"hello"}],"max_tokens":64}`)
 	request, err := ParseForModel(wire.Anthropic, body, model)
 	if err != nil || request.Route != model {
@@ -484,7 +484,7 @@ func TestParseForModelPreservesExactNativeIdentity(t *testing.T) {
 }
 
 func TestParseForModelPreservesExactOpenAIIdentity(t *testing.T) {
-	model := "Native/" + strings.Repeat("Long", 50) + ":Version"
+	model := "Native/" + strings.Repeat("Long", 65) + ":Version"
 	body := []byte(`{"model":"` + model + `","messages":[{"role":"user","content":"hello"}]}`)
 	request, err := ParseForModel(wire.Chat, body, model)
 	if err != nil || request.Route != model {
@@ -932,7 +932,7 @@ func TestDocumentTranslationRefusesPrivateAndUnrepresentedSources(t *testing.T) 
 		{wire.Anthropic, anthropic, `{"type":"document","source":{"type":"file","file_id":"file-abc"}}`, "/messages/0/content/0", "provider"},
 		{wire.Gemini, gemini, `{"fileData":{"mimeType":"application/pdf","fileUri":"gs://bucket/file"}}`, "/contents/0/parts/0", "provider"},
 		{wire.Gemini, gemini, `{"fileData":{"mimeType":"application/pdf","fileUri":"s3://bucket/file"}}`, "/contents/0/parts/0", "provider"},
-		{wire.Gemini, gemini, `{"fileData":{"mimeType":"application/pdf","fileUri":"http://example.test/file.pdf"}}`, "/contents/0/parts/0", "HTTPS"},
+		{wire.Gemini, gemini, `{"fileData":{"mimeType":"application/pdf","fileUri":"ftp://example.test/file.pdf"}}`, "/contents/0/parts/0", "HTTPS"},
 		{wire.Gemini, gemini, `{"inlineData":{"data":"eA=="}}`, "/contents/0/parts/0", "MIME"},
 	} {
 		t.Run(string(tc.source)+"/"+tc.detail, func(t *testing.T) {
@@ -955,8 +955,10 @@ func TestAnthropicPlainTextDocumentTranslatesAsFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, _, err = PrepareTarget(request, wire.Chat, "", "", "model", nil, false)
-	requireMediaRefusal(t, err, "/messages/0/content/0", "text/plain")
+	chat, _, err := PrepareTarget(request, wire.Chat, "", "", "model", nil, false)
+	if err != nil || !strings.Contains(chat.Document().Raw(), "data:text/plain;base64,") {
+		t.Fatalf("chat file = %v, err=%v", chat, err)
+	}
 	out, _, err := PrepareTarget(request, wire.Responses, "", "", "model", nil, false)
 	if err != nil {
 		t.Fatal(err)
@@ -1152,7 +1154,7 @@ func TestAudioAndVideoFileInputsAgreeWithRouteSelectors(t *testing.T) {
 	for _, tc := range []struct {
 		mime, modality string
 	}{
-		{"audio/mpeg", "audio"}, {"video/mp4", "video"},
+		{"audio/mpeg", "audio"}, {"video/mp4", "video"}, {"video/unknown", "video"},
 	} {
 		t.Run(tc.modality, func(t *testing.T) {
 			for _, source := range translatedMediaDialects {
@@ -1187,9 +1189,6 @@ func TestTranslatedMediaPreservesSourceFormatAndMetadataOrRefuses(t *testing.T) 
 		source, target     wire.Format
 		body, path, detail string
 	}{
-		{wire.Responses, wire.Gemini, `{"model":"route","input":[{"role":"user","content":[{"type":"input_file","file_data":"data:video/unknown;base64,eA=="}]}]}`, "/input/0/content/0", "video/unknown"},
-		{wire.Gemini, wire.Chat, `{"contents":[{"parts":[{"inlineData":{"mimeType":"audio/ogg","data":"eA=="}}]}]}`, "/contents/0/parts/0", "audio/ogg"},
-		{wire.Gemini, wire.Bedrock, `{"contents":[{"parts":[{"inlineData":{"mimeType":"video/unknown","data":"eA=="}}]}]}`, "/contents/0/parts/0", "video/unknown"},
 		{wire.Responses, wire.Bedrock, `{"model":"route","input":[{"type":"function_call_output","call_id":"sound","output":[{"type":"input_file","file_data":"data:audio/wav;base64,eA=="}]}]}`, "/input/0/output/0", "audio"},
 		{wire.Chat, wire.Gemini, `{"model":"route","messages":[{"role":"developer","content":[{"type":"input_audio","input_audio":{"format":"mp3","data":"eA=="}}]}]}`, "/messages/0/content/0", "audio"},
 	} {

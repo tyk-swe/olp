@@ -14,7 +14,7 @@
   import { GUARDRAIL_ACTIONS, GUARDRAIL_PHASES } from '#lib/management/enums.js';
   import type { Definition } from '#lib/domain/guardrails/api.js';
   import { activatePolicy, savePolicy as savePolicyAPI, type Policy } from './api';
-  import { policyServerFields, validatePolicy, type PolicyDraft, type PolicyField } from './policyDraft';
+  import { policyServerFields, type PolicyDraft, type PolicyField } from './policyDraft';
 
   let {
     refresh,
@@ -56,12 +56,10 @@
     if (busy) return;
     activateMutation.dismiss();
     const form = event.currentTarget;
-    const input = $state.snapshot(draft);
-    const checked = validatePolicy(input);
-    if (!saveMutation.check(checked)) return focusFormError(form);
+    const { project, ...body } = $state.snapshot(draft);
     const editor = policyEditor;
     const accepted = await saveMutation.submit(
-      { selected: selectedPolicy, project: input.project, body: checked.value },
+      { selected: selectedPolicy, project, body },
       (value, requestId) => savePolicyAPI(value.selected, value.project, value.body, requestId),
       async (saved, current) => {
         if (!current()) return;

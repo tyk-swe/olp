@@ -273,10 +273,10 @@ func (s *Server) preflight(r *http.Request, in Input, id string) (*Definition, *
 	if d.RetiredAt != nil {
 		return nil, nil, problem.Fail(409, "mcp_server_retired", "Create a new registration instead of changing retained history.")
 	}
-	if in.Present("stdio") {
+	if in.Present("stdio") && !reflect.DeepEqual(in.Stdio, d.Stdio) {
 		return nil, nil, problem.Invalid("stdio", "The executable binding is immutable.")
 	}
-	if in.ProjectID != nil || in.Transport != "" {
+	if in.Present("project_id") && ptr.Value(in.ProjectID) != d.ProjectID || in.Present("transport") && in.Transport != d.Transport {
 		return nil, nil, problem.Invalid("project_id", "Project and transport are immutable.")
 	}
 	return d, nil, nil
@@ -316,12 +316,12 @@ func mergeAbsentPricingAndLimits(in Input, previous *Definition) Input {
 		PerKeyMaxConcurrency: limit("per_key_max_concurrency", in.PerKeyMaxConcurrency, previous.PerKeyMaxConcurrency, routing.DefaultToolMaxConcurrency),
 		DelegationPrivateKey: in.DelegationPrivateKey,
 		EntraClientSecret:    in.EntraClientSecret,
-		Stdio:                in.Stdio,
+		Stdio:                inheritedInputField(in, "stdio", in.Stdio, previous.Stdio),
 		present:              in.present,
 		ProjectID:            in.ProjectID,
-		Name:                 in.Name,
-		Transport:            in.Transport,
-		Endpoint:             in.Endpoint,
+		Name:                 inheritedInputField(in, "name", in.Name, previous.Name),
+		Transport:            inheritedInputField(in, "transport", in.Transport, previous.Transport),
+		Endpoint:             inheritedInputField(in, "endpoint", in.Endpoint, previous.Endpoint),
 		Enabled:              in.Enabled,
 		Credential:           in.Credential,
 	}
@@ -376,9 +376,9 @@ func (s *Server) write(r *http.Request, _ authz.Principal, id string) (httpkit.R
 		return httpkit.Reply{}, problem.Invalid("stdio", "Use only the immutable approved executable binding for stdio.")
 	}
 	limitsOnly := limitsOnlyUpdate(in, previous)
-	material, catalog, err := s.certifyChange(r.Context(), in, previous, limitsOnly)
+	material, err := secrets.ParseBearer(in.Credential)
 	if err != nil {
-		return httpkit.Reply{}, err
+		return httpkit.Reply{}, problem.Invalid("credential", err.Error())
 	}
 	defer clear(material)
 	return access.Mutate(s.access, r, serverPlan(id, in).Authority().Publish(), in, func(tx pgx.Tx, principal authz.Principal) (*Definition, error) {
@@ -389,10 +389,10 @@ func (s *Server) write(r *http.Request, _ authz.Principal, id string) (httpkit.R
 				return httpkit.Reply{}, access.Event{}, err
 			}
 			if current.ETag != previous.ETag {
-				return httpkit.Reply{}, access.Event{}, problem.Fail(412, "etag_mismatch", "The MCP registration changed during certification.")
+				return httpkit.Reply{}, access.Event{}, problem.Fail(412, "etag_mismatch", "The MCP registration changed during the update.")
 			}
 		}
-		change, err := s.saveChange(r.Context(), tx, principal.UserID(), in, current, catalog, material, limitsOnly)
+		change, err := s.saveChange(r.Context(), tx, principal.UserID(), in, current, SavedCatalog(current), material, limitsOnly)
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}

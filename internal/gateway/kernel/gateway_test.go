@@ -39,25 +39,53 @@ import (
 
 func TestBrowserDelegationPreflightAllowsConsent(t *testing.T) {
 	const origin = "https://client.example"
-	h := newHarness(t, Config{CORSAllowedOrigins: []string{origin}})
+	h := newHarness(t, Config{CORSAllowedOrigins: []string{"https://*.example"}})
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodOptions, h.server.URL+"/v1/chat/completions", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	req.Header.Set("Origin", origin)
 	req.Header.Set("Access-Control-Request-Method", "POST")
-	req.Header.Set("Access-Control-Request-Headers", "x-olp-delegation-consent")
+	req.Header.Set("Access-Control-Request-Headers", "x-olp-delegation-consent, x-client-extension")
 	resp, err := h.server.Client().Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = resp.Body.Close() }()
-	allowed := strings.Split(resp.Header.Get("Access-Control-Allow-Headers"), ",")
 	if resp.StatusCode != http.StatusNoContent || resp.Header.Get("Access-Control-Allow-Origin") != origin ||
-		!slices.ContainsFunc(allowed, func(value string) bool {
-			return strings.EqualFold(strings.TrimSpace(value), "X-OLP-Delegation-Consent")
-		}) {
+		resp.Header.Get("Access-Control-Allow-Headers") != req.Header.Get("Access-Control-Request-Headers") {
 		t.Fatalf("delegated request cannot pass preflight: %d, %v", resp.StatusCode, resp.Header)
+	}
+}
+
+func TestStrictResponsesDefaultToStateless(t *testing.T) {
+	h := strictHarnessCfg(t, Config{}, func(snapshot *routing.Snapshot) {
+		for id, provider := range snapshot.Providers {
+			provider.ProfileID = "compatible-responses"
+			snapshot.Providers[id] = provider
+		}
+	})
+	h.mock.set("a", func(w http.ResponseWriter, r *http.Request) {
+		var request struct{ Store *bool }
+		if json.NewDecoder(r.Body).Decode(&request) != nil || request.Store == nil || *request.Store {
+			t.Error("provider did not receive store=false")
+		}
+		status(http.StatusOK, `{"id":"resp_1","object":"response","model":"model-a","status":"completed","output":[],"usage":{"input_tokens":1,"output_tokens":1,"total_tokens":2}}`)(w, r)
+	})
+	for _, suffix := range []string{"", `,"store":null`, `,"store":true`} {
+		response := h.do(t.Context(), http.MethodPost, "/v1/responses", fullKey, []byte(`{"model":"team-chat","input":"hi"`+suffix+"}"), nil)
+		body, _ := io.ReadAll(response.Body)
+		_ = response.Body.Close()
+		if suffix == `,"store":true` {
+			if response.StatusCode != 400 || !strings.Contains(string(body), "policy_conflict") {
+				t.Fatalf("explicit store = %d %s", response.StatusCode, body)
+			}
+		} else if response.StatusCode != 200 {
+			t.Fatalf("stateless request = %d %s", response.StatusCode, body)
+		}
+	}
+	if h.mock.count("a") != 2 {
+		t.Fatalf("provider received %d calls", h.mock.count("a"))
 	}
 }
 

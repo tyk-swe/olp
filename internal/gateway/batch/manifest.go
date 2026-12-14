@@ -243,7 +243,7 @@ func TranslateLines(writer *io.PipeWriter, input io.Reader, digest func(string) 
 }
 
 func (t LineTarget) translate(raw []byte, lineNumber int) (batchLine, []byte, error) {
-	document, err := oif.ParseJSON(raw, oif.Limits{MaxBytes: LineLimit})
+	document, err := oif.ParseJSON(raw, oif.Limits{AllowDuplicateKeys: true, MaxBytes: LineLimit})
 	if err != nil || document.Root().Kind() != oif.Object {
 		return batchLine{}, nil, batchFileError("Batch file line %d is not a JSON object.", lineNumber)
 	}
@@ -286,7 +286,7 @@ func (t LineTarget) bindOpenAILine(document oif.Document, line batchLine, upstre
 
 func (t LineTarget) encodeLine(line batchLine, operation wire.LineOperation, family wire.Format, upstreamModel string, lineNumber int) ([]byte, error) {
 	untranslatable := batchFileError("Batch file line %d cannot be translated.", lineNumber)
-	bodyDocument, err := oif.ParseJSON(line.Body, oif.Limits{MaxBytes: LineLimit})
+	bodyDocument, err := oif.ParseJSON(line.Body, oif.Limits{AllowDuplicateKeys: true, MaxBytes: LineLimit})
 	if err != nil {
 		return nil, err
 	}
@@ -307,7 +307,7 @@ func (t LineTarget) encodeLine(line batchLine, operation wire.LineOperation, fam
 		return nil, untranslatable
 	}
 	if t.Adapter == connectors.BatchGeminiManaged {
-		document, err := oif.ParseJSON(encoded, oif.Limits{MaxBytes: LineLimit})
+		document, err := oif.ParseJSON(encoded, oif.Limits{AllowDuplicateKeys: true, MaxBytes: LineLimit})
 		if err != nil || GeminiBatchHasFileReference(document.Root()) {
 			return nil, fault.InvalidRequest("unsupported_parameter", "Gemini batch input cannot use unbound file or cached-content references.", new("file"))
 		}

@@ -76,7 +76,7 @@
       if (!validRouteSlug(slug)) {
         errors = [
           ...errors,
-          `${slug || '(empty)'}: Use 1–128 letters, digits, dots, underscores, colons, @, or hyphens, starting with a letter or digit.`
+          `${slug || '(empty)'}: Use 1–256 letters, digits, slashes, dots, underscores, colons, @, or hyphens, starting with a letter or digit.`
         ];
         continue;
       }
@@ -84,14 +84,10 @@
       const operations = [
         ...new Set(items[0].entry.model.capabilities.map((capability) => capability.operation))
       ].filter((operation) =>
-        items.every((item) =>
-          item.entry.model.capabilities.some(
-            (capability) => capability.operation === operation && capability.source === 'certified'
-          )
-        )
+        items.every((item) => item.entry.model.capabilities.some((capability) => capability.operation === operation))
       );
       if (!operations.length) {
-        errors = [...errors, `${slug}: select models sharing a certified operation.`];
+        errors = [...errors, `${slug}: select models sharing an operation.`];
         continue;
       }
       const input: Parameters<typeof createRouteDraft>[0] = {

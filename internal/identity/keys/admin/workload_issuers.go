@@ -11,6 +11,7 @@ import (
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
+	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/identity/workload"
 	"github.com/tyk-swe/olp/internal/platform/database"
@@ -68,33 +69,13 @@ func decodeWorkloadIssuer(r *http.Request) (workload.Config, error) {
 	if err := httpkit.DecodeUnique(r, &input); err != nil {
 		return workload.Config{}, err
 	}
-	return input, ValidateWorkloadConfig(input)
-}
-
-// fetchWorkloadKeys runs outside the mutation lock, and only for first
-// enablement or a changed endpoint, so a key-ID revocation still works during
-// a JWKS outage.
-func (a *API) fetchWorkloadKeys(r *http.Request, input workload.Config) error {
-	if _, err := workload.Fetch(r.Context(), a.server.IdentityClient(), input.JWKSURL); err != nil {
-		return problem.Fail(422, "workload_keys_unavailable", "The public signing keys are unavailable or outside identity egress policy.")
-	}
-	return nil
+	return input.Normalized(), ValidateWorkloadConfig(input)
 }
 
 func (a *API) createWorkloadIssuer(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	input, err := decodeWorkloadIssuer(r)
 	if err != nil {
 		return httpkit.Reply{}, err
-	}
-	if _, replayed, err := access.Preflight(a.server, r, access.Create("workload_issuers", nil, input.Issuer), input, access.Unlocked); err != nil {
-		return httpkit.Reply{}, err
-	} else if replayed != nil {
-		return *replayed, nil
-	}
-	if input.Enabled {
-		if err := a.fetchWorkloadKeys(r, input); err != nil {
-			return httpkit.Reply{}, err
-		}
 	}
 	id := ids.New()
 	return access.Mutate(a.server, r, access.Create("workload_issuers", nil, input.Issuer).Authority(), input, access.Unlocked, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
@@ -115,32 +96,43 @@ func (a *API) putWorkloadIssuer(r *http.Request, _ authz.Principal) (httpkit.Rep
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	plan := access.Row("workload_issuers", id)
-	load := func(tx pgx.Tx, _ authz.Principal) (bool, error) {
-		var etag, issuer, keysURL string
-		var enabled bool
-		if err := tx.QueryRow(r.Context(), "SELECT etag::text,issuer,document->>'jwks_url',(document->>'enabled')::boolean FROM olp.workload_issuers WHERE id=$1", id).Scan(&etag, &issuer, &keysURL, &enabled); err != nil {
-			return false, err
-		}
+	return access.Transact(a.server, r, access.Row("workload_issuers", id).Authority(), issuerETag(r, id), func(tx pgx.Tx, p authz.Principal, etag string) (httpkit.Reply, access.Event, error) {
 		if err := httpkit.Match(r, etag); err != nil {
-			return false, err
+			return httpkit.Reply{}, access.Event{}, err
 		}
-		if issuer != input.Issuer {
-			return false, problem.Invalid("issuer", "An issuer URL is immutable; disable it and register a new issuer.")
-		}
-		return input.Enabled && (!enabled || keysURL != input.JWKSURL), nil
+		return a.writeWorkloadIssuer(r, tx, p, id, input, false)
+	})
+}
+
+func issuerETag(r *http.Request, id string) access.Load[string] {
+	return func(tx pgx.Tx, _ authz.Principal) (string, error) {
+		var etag string
+		err := tx.QueryRow(r.Context(), "SELECT etag::text FROM olp.workload_issuers WHERE id=$1 FOR UPDATE", id).Scan(&etag)
+		return etag, err
 	}
-	needsFetch, err := access.Prepare(a.server, r, plan, load)
+}
+
+func (a *API) deleteWorkloadIssuer(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
+	id, err := httpkit.IDParam(r, "issuer_id")
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	if needsFetch {
-		if err := a.fetchWorkloadKeys(r, input); err != nil {
-			return httpkit.Reply{}, err
+	ctx := r.Context()
+	return access.Remove(a.server, r, access.Row("workload_issuers", id).Authority(), id, issuerETag(r, id), func(tx pgx.Tx, _ authz.Principal, etag string) (httpkit.Reply, access.Event, error) {
+		if err := httpkit.Match(r, etag); err != nil {
+			return httpkit.Reply{}, access.Event{}, err
 		}
-	}
-	return access.Transact(a.server, r, plan.Authority(), load, func(tx pgx.Tx, p authz.Principal, _ bool) (httpkit.Reply, access.Event, error) {
-		return a.writeWorkloadIssuer(r, tx, p, id, input, false)
+		tag, err := tx.Exec(ctx, "DELETE FROM olp.workload_issuers WHERE id=$1 AND NOT EXISTS (SELECT 1 FROM olp.api_keys WHERE workload_issuer_id=$1)", id)
+		if err != nil {
+			return httpkit.Reply{}, access.Event{}, err
+		}
+		if tag.RowsAffected() == 0 {
+			return httpkit.Reply{}, access.Event{}, problem.Fail(409, "workload_issuer_in_use", "Disable this issuer while registered principals reference it.")
+		}
+		if _, err := release.AdvanceAuthority(ctx, tx); err != nil {
+			return httpkit.Reply{}, access.Event{}, err
+		}
+		return httpkit.Reply{Status: http.StatusNoContent}, access.Event{Action: "workload_issuer.delete", Resource: "workload_issuer", ID: id}, nil
 	})
 }
 
@@ -164,13 +156,14 @@ func (a *API) writeWorkloadIssuer(r *http.Request, tx pgx.Tx, p authz.Principal,
 }
 
 func ValidateWorkloadConfig(input workload.Config) error {
-	if input.Validate() != nil {
-		return problem.Invalid("issuer", "Supply a bounded issuer, audiences, signature algorithms and explicit claim mappings.")
+	if err := input.Validate(); err != nil {
+		return err
 	}
-	for _, raw := range []string{input.Issuer, input.JWKSURL} {
-		if egress.CheckIdentityURL(raw) != nil {
-			return problem.Invalid("issuer", "Use secure identity endpoint URLs.")
-		}
+	if err := egress.CheckIdentityURL(input.Issuer); err != nil {
+		return problem.Invalid("issuer", err.Error())
+	}
+	if err := egress.CheckIdentityURL(input.JWKSURL); err != nil {
+		return problem.Invalid("jwks_url", err.Error())
 	}
 
 	return nil
@@ -202,7 +195,7 @@ func StoreWorkloadIssuer(ctx context.Context, server *access.Server, tx pgx.Tx, 
 		if !input.Enabled {
 			continue
 		}
-		if e = projects.CheckLimitTemplates(ctx, tx, &project, &mapping.LimitTemplate); e != nil {
+		if e = projects.CheckLimitTemplates(ctx, tx, &project, ptr.NonZero(mapping.LimitTemplate)); e != nil {
 			return "", e
 		}
 		resources := authority.WorkloadPolicy(mapping)
@@ -238,18 +231,11 @@ func StoreWorkloadIssuer(ctx context.Context, server *access.Server, tx pgx.Tx, 
 		}
 	}
 	etag := ids.New()
-	data, err := json.Marshal(input)
+	data, err := json.Marshal(input.Normalized())
 	if err != nil {
 		return "", err
 	}
 	if create {
-		var count int
-		if e = tx.QueryRow(ctx, "SELECT count(*) FROM olp.workload_issuers").Scan(&count); e != nil {
-			return "", e
-		}
-		if count >= 64 {
-			return "", problem.Invalid("issuer", "At most 64 workload issuers can be registered.")
-		}
 		_, e = tx.Exec(ctx, "INSERT INTO olp.workload_issuers(id,issuer,document,created_by,etag) VALUES($1,$2,$3,$4,$5)", id, input.Issuer, data, p.UserID(), etag)
 	} else {
 		_, e = tx.Exec(ctx, "UPDATE olp.workload_issuers SET document=$2,etag=$3,updated_at=now() WHERE id=$1", id, data, etag)

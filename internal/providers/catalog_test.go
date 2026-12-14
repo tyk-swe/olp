@@ -14,7 +14,7 @@ import (
 	"github.com/tyk-swe/olp/internal/providers/connection"
 )
 
-func TestAcceptCatalogSuggestionsRejectsDuplicateJSONKeys(t *testing.T) {
+func TestAcceptCatalogSuggestionsValidatesJSONBeforeCatalogLookup(t *testing.T) {
 	t.Parallel()
 
 	cases := map[string]struct {
@@ -22,15 +22,20 @@ func TestAcceptCatalogSuggestionsRejectsDuplicateJSONKeys(t *testing.T) {
 		wantStatus int
 		wantCode   string
 	}{
-		"duplicate digest": {
-			body:       `{"catalog_sha256":"first","catalog_sha256":"second","upstream_models":["model-a"]}`,
+		"malformed digest": {
+			body:       `{"catalog_sha256":123,"upstream_models":["model-a"]}`,
 			wantStatus: http.StatusBadRequest,
 			wantCode:   "invalid_json",
 		},
-		"duplicate models field": {
-			body:       `{"catalog_sha256":"digest","upstream_models":["model-a"],"upstream_models":["model-b"]}`,
+		"malformed models field": {
+			body:       `{"catalog_sha256":"digest","upstream_models":"model-a"}`,
 			wantStatus: http.StatusBadRequest,
 			wantCode:   "invalid_json",
+		},
+		"duplicate keys pass decoding": {
+			body:       `{"catalog_sha256":"first","catalog_sha256":"second","upstream_models":["model-a"]}`,
+			wantStatus: http.StatusServiceUnavailable,
+			wantCode:   "reference_catalog_unavailable",
 		},
 		"unique keys pass decoding": {
 			body:       `{"catalog_sha256":"digest","upstream_models":["model-a"]}`,

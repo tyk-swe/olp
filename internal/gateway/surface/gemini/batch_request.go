@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"strings"
 
@@ -51,7 +52,7 @@ func validateBatch(body []byte, slug string) (batchInput, *fault.Error) {
 	if err != nil {
 		return batchInput{}, err
 	}
-	upstream, upstreamErr := json.Marshal(map[string]any{"batch": upstreamBatch(displayName, source, upstreamFile)})
+	upstream, upstreamErr := json.Marshal(map[string]any{"batch": upstreamBatch(displayName, source, upstreamFile, keys)})
 	if upstreamErr != nil {
 		return batchInput{}, fault.InvalidRequest("invalid_request", "The batch request could not be translated.", nil)
 	}
@@ -62,7 +63,7 @@ func validateBatch(body []byte, slug string) (batchInput, *fault.Error) {
 }
 
 func requestedBatch(body []byte) (oif.Value, *fault.Error) {
-	doc, err := oif.ParseJSON(body, oif.Limits{})
+	doc, err := oif.ParseJSON(body, oif.Limits{AllowDuplicateKeys: true})
 	if err != nil || doc.Root().Kind() != oif.Object {
 		return oif.Value{}, fault.InvalidRequest("invalid_request", "The request must contain a batch object.", nil)
 	}
@@ -90,7 +91,7 @@ func batchSource(batch oif.Value) (oif.Member, *fault.Error) {
 	if err != nil || !present {
 		return oif.Member{}, fault.InvalidRequest("invalid_request", "The batch must contain exactly one input_config.", nil)
 	}
-	doc, err := oif.ParseJSON(input, oif.Limits{})
+	doc, err := oif.ParseJSON(input, oif.Limits{AllowDuplicateKeys: true})
 	if err != nil || doc.Root().Kind() != oif.Object {
 		return oif.Member{}, fault.InvalidRequest("invalid_request", "input_config must be an object.", nil)
 	}
@@ -138,10 +139,13 @@ func sourceKeys(source oif.Member, slug string) ([]string, *int64, *fault.Error)
 	}
 	seen := map[string]struct{}{}
 	keys := make([]string, 0, len(list.Elements()))
-	for _, item := range list.Elements() {
-		key, err := itemKey(item, slug, seen)
+	for index, item := range list.Elements() {
+		key, err := itemKey(item, slug, index)
 		if err != nil {
 			return nil, nil, err
+		}
+		if _, exists := seen[key]; exists {
+			return nil, nil, fault.InvalidRequest("invalid_request", "metadata.key values must be unique.", nil)
 		}
 		seen[key] = struct{}{}
 		keys = append(keys, key)
@@ -150,41 +154,62 @@ func sourceKeys(source oif.Member, slug string) ([]string, *int64, *fault.Error)
 	return keys, &count, nil
 }
 
-func itemKey(item oif.Value, slug string, seen map[string]struct{}) (string, *fault.Error) {
+func itemKey(item oif.Value, slug string, index int) (string, *fault.Error) {
 	if item.Kind() != oif.Object {
-		return "", fault.InvalidRequest("invalid_request", "Each inline batch item must be an object containing request and metadata.", nil)
+		return "", fault.InvalidRequest("invalid_request", "Each inline batch item must be an object containing request.", nil)
 	}
 	request, requestPresent := item.Lookup("request")
 	metadata, metadataPresent := item.Lookup("metadata")
-	if !requestPresent || !metadataPresent || metadata.Kind() != oif.Object {
-		return "", fault.InvalidRequest("invalid_request", "Each inline batch item requires request and metadata.key.", nil)
-	}
-	keyValue, keyPresent := metadata.Lookup("key")
-	var key string
-	if !keyPresent || json.Unmarshal([]byte(keyValue.Raw()), &key) != nil || key == "" || len(key) > 128 {
-		return "", fault.InvalidRequest("invalid_request", "metadata.key must be a non-empty string of at most 128 bytes.", nil)
-	}
-	if _, exists := seen[key]; exists {
-		return "", fault.InvalidRequest("invalid_request", "metadata.key values must be unique.", nil)
+	if !requestPresent || metadataPresent && metadata.Kind() != oif.Object {
+		return "", fault.InvalidRequest("invalid_request", "Each inline batch item requires request and may include a metadata object.", nil)
 	}
 	if err := validateItem(request, slug); err != nil {
 		return "", err
 	}
+	keyValue, present := metadata.Lookup("key")
+	if !present {
+		return fmt.Sprintf("item-%d", index), nil
+	}
+	key, valid := keyValue.Text()
+	if !valid || key == "" || len(key) > 128 {
+		return "", fault.InvalidRequest("invalid_request", "metadata.key must be a non-empty string of at most 128 bytes.", nil)
+	}
 	return key, nil
 }
 
-func upstreamBatch(displayName *string, source oif.Member, upstreamFile string) map[string]any {
+func upstreamBatch(displayName *string, source oif.Member, upstreamFile string, keys []string) map[string]any {
+	input := upstreamInput(source, upstreamFile, keys)
 	if displayName == nil {
-		return map[string]any{"inputConfig": upstreamInput(source, upstreamFile)}
+		return map[string]any{"inputConfig": input}
 	}
-	return map[string]any{"displayName": *displayName, "inputConfig": upstreamInput(source, upstreamFile)}
+	return map[string]any{"displayName": *displayName, "inputConfig": input}
 }
 
-func upstreamInput(source oif.Member, upstreamFile string) map[string]any {
-	if inlineSource(source) {
-		return map[string]any{"requests": json.RawMessage(source.Value.Raw())}
+func upstreamInput(source oif.Member, upstreamFile string, keys []string) map[string]any {
+	if !inlineSource(source) {
+		return map[string]any{"fileName": upstreamFile}
 	}
-	return map[string]any{"fileName": upstreamFile}
+	list, _ := source.Value.Lookup("requests")
+	items := make([]json.RawMessage, len(keys))
+	for i, item := range list.Elements() {
+		metadata, _ := item.Lookup("metadata")
+		if _, ok := metadata.Lookup("key"); ok {
+			items[i] = item.Bytes()
+			continue
+		}
+		fields := make(map[string]json.RawMessage, item.Len()+1)
+		for _, member := range item.Members() {
+			fields[member.Name] = member.Value.Bytes()
+		}
+		tags := make(map[string]json.RawMessage, metadata.Len()+1)
+		for _, member := range metadata.Members() {
+			tags[member.Name] = member.Value.Bytes()
+		}
+		tags["key"] = kernel.MustJSON(keys[i])
+		fields["metadata"] = kernel.MustJSON(tags)
+		items[i] = kernel.MustJSON(fields)
+	}
+	return map[string]any{"requests": map[string][]json.RawMessage{"requests": items}}
 }
 
 func validateItem(request oif.Value, slug string) *fault.Error {
@@ -214,7 +239,7 @@ func qualifyJSONL(input io.Reader, slug string, digest func(string) ([]byte, boo
 		if manifest.LineCount >= 100000 {
 			return managedbatch.Manifest{}, errors.New("Gemini batch input exceeds its request limit")
 		}
-		document, err := oif.ParseJSON(line, oif.Limits{MaxBytes: batches.MaxLineBytes})
+		document, err := oif.ParseJSON(line, oif.Limits{AllowDuplicateKeys: true, MaxBytes: batches.MaxLineBytes})
 		if err != nil || document.Root().Kind() != oif.Object {
 			return managedbatch.Manifest{}, errors.New("invalid Gemini batch JSONL item")
 		}

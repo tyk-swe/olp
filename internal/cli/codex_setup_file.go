@@ -22,8 +22,15 @@ func readCodexFile(path string) (codexFile, error) {
 	if err != nil {
 		return codexFile{}, err
 	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		target, err := filepath.EvalSymlinks(path)
+		if err != nil {
+			return codexFile{}, err
+		}
+		return readCodexFile(target)
+	}
 	if !info.Mode().IsRegular() {
-		return codexFile{}, errors.New("Codex config must be a regular file, not a symlink")
+		return codexFile{}, errors.New("Codex config must be a regular file")
 	}
 	file, err := os.Open(path)
 	if err != nil {

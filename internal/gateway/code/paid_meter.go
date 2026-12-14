@@ -115,7 +115,7 @@ func (a *paidAttempt) safePaidResponse(response *http.Response) (*http.Response,
 }
 
 func (a *paidAttempt) scrubPaidError(data []byte, failed bool) ([]byte, error) {
-	doc, err := oif.ParseJSON(data, oif.Limits{MaxBytes: codewire.MaxBody})
+	doc, err := oif.ParseJSON(data, oif.Limits{AllowDuplicateKeys: true, MaxBytes: codewire.MaxBody})
 	if err != nil {
 		if !failed {
 			return data, nil

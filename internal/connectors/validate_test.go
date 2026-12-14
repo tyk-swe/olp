@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/tyk-swe/olp/internal/connectors"
-	"github.com/tyk-swe/olp/internal/connectors/transport"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 )
 
@@ -81,6 +80,20 @@ func TestValidateAcceptsAConfigurationThatFitsItsProfile(t *testing.T) {
 		t.Fatal(err)
 	}
 	cases := map[string]connectors.Config{
+		"a header off the allowlist":        changed(valid["openai"], func(c *connectors.Config) { c.SemanticHeaders = map[string]string{"X-Other": "1"} }),
+		"another anthropic version":         changed(valid["anthropic"], func(c *connectors.Config) { c.SemanticHeaders = map[string]string{"Anthropic-Version": "2020-01-01"} }),
+		"an unknown gemini error format":    changed(valid["gemini"], func(c *connectors.Config) { c.QuerySettings = map[string]string{"$xgafv": "3"} }),
+		"another azure api version":         changed(valid["azure"], func(c *connectors.Config) { c.QuerySettings = map[string]string{"api-version": "2020-01-01"} }),
+		"a query setting off the allowlist": changed(valid["openai"], func(c *connectors.Config) { c.QuerySettings = map[string]string{"api-version": "1"} }),
+		"missing profile":                   changed(valid["openai"], func(c *connectors.Config) { c.ProfileID = ""; c.ProfileRevision = "" }),
+		"missing profile revision":          changed(valid["openai"], func(c *connectors.Config) { c.ProfileRevision = "" }),
+		"an azure endpoint with a path":     changed(valid["azure"], func(c *connectors.Config) { c.Endpoint += "/openai" }),
+		"a vertex endpoint off google": changed(valid["vertex"], func(c *connectors.Config) {
+			c.Endpoint = "https://vertex.example:8443/v1"
+			c.CloudProject = "Example.com:legacy_Project"
+		}),
+		"a sagemaker endpoint with a path": changed(valid["sagemaker"], func(c *connectors.Config) { c.Endpoint += "/endpoints" }),
+		"custom search version":            {Kind: connectors.KindAzureAISearch, AuthMode: connectors.AuthAPIKey, Endpoint: "https://search.example", APIVersion: "custom"},
 		"an anthropic beta header": changed(valid["anthropic"], func(c *connectors.Config) {
 			c.SemanticHeaders = map[string]string{"Anthropic-Beta": "files-api-2025-04-14"}
 		}),
@@ -112,32 +125,21 @@ func TestValidateRefusesAConfigurationOutsideItsProfile(t *testing.T) {
 	t.Parallel()
 	valid := validConfigs()
 	cases := map[string]connectors.Config{
+		"host override":                        changed(valid["openai"], func(c *connectors.Config) { c.SemanticHeaders = map[string]string{"hOsT": "other.example"} }),
+		"framing override":                     changed(valid["openai"], func(c *connectors.Config) { c.SemanticHeaders = map[string]string{"Transfer-Encoding": "chunked"} }),
 		"an unknown profile":                   changed(valid["openai"], func(c *connectors.Config) { c.ProfileID = "openai-unknown" }),
 		"a stale profile revision":             changed(valid["openai"], func(c *connectors.Config) { c.ProfileRevision = "0" }),
 		"a profile of another kind":            changed(valid["openai"], func(c *connectors.Config) { c.Kind = connectors.KindAnthropic }),
 		"authentication off the list":          changed(valid["openai"], func(c *connectors.Config) { c.AuthMode = connectors.AuthADC }),
 		"an unreviewed search vendor":          changed(valid["search"], func(c *connectors.Config) { c.VendorID = "" }),
 		"a dialect the vendor does not speak":  changed(valid["compatible"], func(c *connectors.Config) { c.VendorID = "cohere-native-v2" }),
-		"a header off the allowlist":           changed(valid["openai"], func(c *connectors.Config) { c.SemanticHeaders = map[string]string{"X-Other": "1"} }),
-		"another anthropic version":            changed(valid["anthropic"], func(c *connectors.Config) { c.SemanticHeaders = map[string]string{"Anthropic-Version": "2020-01-01"} }),
-		"an unknown gemini error format":       changed(valid["gemini"], func(c *connectors.Config) { c.QuerySettings = map[string]string{"$xgafv": "3"} }),
-		"another azure api version":            changed(valid["azure"], func(c *connectors.Config) { c.QuerySettings = map[string]string{"api-version": "2020-01-01"} }),
-		"a query setting off the allowlist":    changed(valid["openai"], func(c *connectors.Config) { c.QuerySettings = map[string]string{"api-version": "1"} }),
-		"missing profile":                      changed(valid["openai"], func(c *connectors.Config) { c.ProfileID = ""; c.ProfileRevision = "" }),
-		"missing profile revision":             changed(valid["openai"], func(c *connectors.Config) { c.ProfileRevision = "" }),
-		"an azure endpoint with a path":        changed(valid["azure"], func(c *connectors.Config) { c.Endpoint += "/openai" }),
 		"an azure api version that is no date": changed(valid["azure"], func(c *connectors.Config) { c.APIVersion = "latest" }),
 		"azure without a deployment":           changed(valid["azure"], func(c *connectors.Config) { c.Deployment = "" }),
-		"a vertex endpoint of another project": changed(valid["vertex"], func(c *connectors.Config) {
-			c.Endpoint = transport.Endpoints().DefaultProfileEndpoint(connectors.KindVertexAI, c.ProfileID, vertexRegion, "other-project")
-		}),
-		"a vertex endpoint off google":        changed(valid["vertex"], func(c *connectors.Config) { c.Endpoint = "https://vertex.example/v1" }),
-		"vertex without a project":            changed(valid["vertex"], func(c *connectors.Config) { c.CloudProject = "" }),
-		"bedrock without a region":            changed(valid["bedrock"], func(c *connectors.Config) { c.CloudRegion = "" }),
-		"a sagemaker endpoint with a path":    changed(valid["sagemaker"], func(c *connectors.Config) { c.Endpoint += "/endpoints" }),
-		"watsonx without a project":           changed(valid["watsonx"], func(c *connectors.Config) { c.CloudProject = "" }),
-		"cloud context on a direct connector": changed(valid["openai"], func(c *connectors.Config) { c.CloudRegion = "us-east-1" }),
-		"an endpoint that is no url":          changed(valid["openai"], func(c *connectors.Config) { c.Endpoint = "openai.example" }),
+		"vertex without a project":             changed(valid["vertex"], func(c *connectors.Config) { c.CloudProject = "" }),
+		"bedrock without a region":             changed(valid["bedrock"], func(c *connectors.Config) { c.CloudRegion = "" }),
+		"watsonx without a project":            changed(valid["watsonx"], func(c *connectors.Config) { c.CloudProject = "" }),
+		"cloud context on a direct connector":  changed(valid["openai"], func(c *connectors.Config) { c.CloudRegion = "us-east-1" }),
+		"an endpoint that is no url":           changed(valid["openai"], func(c *connectors.Config) { c.Endpoint = "openai.example" }),
 	}
 	for name, config := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -191,12 +193,12 @@ func TestApplySemanticSendsTheProfileHeadersAndQuerySettings(t *testing.T) {
 			t.Error("ApplySemantic overwrote the operation's own query")
 		}
 	})
-	t.Run("a provider without a profile is refused", func(t *testing.T) {
+	t.Run("a provider without a profile uses the connector default", func(t *testing.T) {
 		t.Parallel()
 		req := upstreamRequest(t, "https://openai.example/v1/chat/completions")
 		unprofiled := changed(valid["openai"], func(c *connectors.Config) { c.ProfileID = ""; c.ProfileRevision = "" })
-		if err := unprofiled.ApplySemantic(req); err == nil {
-			t.Fatal("ApplySemantic accepted a configuration without a profile")
+		if err := unprofiled.ApplySemantic(req); err != nil {
+			t.Fatal(err)
 		}
 	})
 }

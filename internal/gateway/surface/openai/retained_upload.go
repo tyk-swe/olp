@@ -11,6 +11,7 @@ import (
 	"net/textproto"
 	"slices"
 
+	"github.com/google/uuid"
 	"github.com/tyk-swe/olp/internal/domain/retained"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
@@ -31,26 +32,28 @@ func retainedFilePurposeOperation(purpose string) string {
 		return "vector_store"
 	case "evals":
 		return "eval"
-	case "user_data":
+	default:
 		return "generation"
 	}
-	return ""
 }
 
-func (s surface) validateRetainedUpload(r *http.Request, a authority.Authority, route *routing.Route, file *staging.Part, purpose string, extra map[string]string) (string, string, *fault.Error) {
+func (s surface) validateRetainedUpload(r *http.Request, a authority.Authority, route *routing.Route, file *staging.Part, purpose string) (string, string, *fault.Error) {
 	operation := retainedFilePurposeOperation(purpose)
 	if !a.Policy.AllowProviderState {
 		return "", "", refs.ProviderStateForbidden()
 	}
-	if operation == "" || !slices.Contains(route.Operations, operation) {
+	if !slices.Contains(route.Operations, operation) {
 		return "", "", fault.InvalidRequest("unsupported_parameter", "This file purpose requires a route which permits the corresponding native operation.", nil)
 	}
-	if len(extra) > 0 || file.Size > s.kernel.Entry.Config.MaxBodyBytes {
+	if file.Size > s.kernel.Entry.Config.MaxBodyBytes {
 		return "", "", fault.InvalidRequest("unsupported_parameter", "Native retained uploads require one bounded file and a supported purpose.", nil)
 	}
 	idempotency := r.Header.Get("Idempotency-Key")
-	if idempotency == "" || len(idempotency) > 128 {
-		return "", "", fault.InvalidRequest("missing_required_parameter", "Idempotency-Key is required for native file uploads.", nil)
+	if len(idempotency) > 128 {
+		return "", "", fault.InvalidRequest("invalid_idempotency_key", "Idempotency-Key must be at most 128 bytes.", nil)
+	}
+	if idempotency == "" {
+		return operation, uuid.NewString(), nil
 	}
 	return operation, idempotency, nil
 }
@@ -69,7 +72,7 @@ func (s surface) uploadRetainedFile(w http.ResponseWriter, r *http.Request, x *k
 		status = err.Status
 		fault.WriteSurfaceError(w, &copy, "openai")
 	}
-	operation, idempotency, valErr := s.validateRetainedUpload(r, a, route, file, purpose, extra)
+	operation, idempotency, valErr := s.validateRetainedUpload(r, a, route, file, purpose)
 	if valErr != nil {
 		fail(valErr)
 		return
@@ -77,7 +80,7 @@ func (s surface) uploadRetainedFile(w http.ResponseWriter, r *http.Request, x *k
 	x.BeginRetainedUpload(operation)
 	ctx, cancel := s.kernel.Retained.StateDeadline(r.Context(), route)
 	defer cancel()
-	body, contentType, encodeErr := s.retainedUploadBody(file, purpose)
+	body, contentType, encodeErr := s.retainedUploadBody(file, purpose, extra)
 	if encodeErr != nil {
 		fail(fault.InvalidRequest("invalid_request", "The bounded native upload could not be read.", nil))
 		return
@@ -157,7 +160,7 @@ func (s surface) uploadRetainedFile(w http.ResponseWriter, r *http.Request, x *k
 	})
 }
 
-func (s surface) retainedUploadBody(file *staging.Part, purpose string) ([]byte, string, error) {
+func (s surface) retainedUploadBody(file *staging.Part, purpose string, extra map[string]string) ([]byte, string, error) {
 	opened, err := s.spool.Open(file.Handle)
 	if err != nil {
 		return nil, "", err
@@ -167,6 +170,11 @@ func (s surface) retainedUploadBody(file *staging.Part, purpose string) ([]byte,
 	writer := multipart.NewWriter(&body)
 	if err := writer.WriteField("purpose", purpose); err != nil {
 		return nil, "", err
+	}
+	for name, value := range extra {
+		if err := writer.WriteField(name, value); err != nil {
+			return nil, "", err
+		}
 	}
 	header := textproto.MIMEHeader{}
 	header.Set("Content-Disposition", mime.FormatMediaType("form-data", map[string]string{"name": "file", "filename": file.Filename}))

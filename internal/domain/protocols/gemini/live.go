@@ -17,8 +17,8 @@ func ParseLiveSetup(data []byte, maxBytes int) (LiveSetup, error) {
 	if maxBytes < 1 || len(data) > maxBytes {
 		return LiveSetup{}, errors.New("Gemini Live setup exceeds byte limit")
 	}
-	doc, err := oif.ParseJSON(data, oif.Limits{MaxBytes: maxBytes + 2048})
-	if err != nil || doc.Root().Kind() != oif.Object || len(doc.Root().Members()) != 1 {
+	doc, err := oif.ParseJSON(data, oif.Limits{AllowDuplicateKeys: true, MaxBytes: maxBytes + 2048})
+	if err != nil || doc.Root().Kind() != oif.Object {
 		return LiveSetup{}, errors.New("Gemini Live must begin with one setup object")
 	}
 	setup, ok := doc.Root().Lookup("setup")
@@ -27,20 +27,13 @@ func ParseLiveSetup(data []byte, maxBytes int) (LiveSetup, error) {
 	}
 	model, ok := stringField(setup, "model")
 	trimmedModel := strings.TrimPrefix(model, "models/")
-	if !ok || trimmedModel == "" || len(trimmedModel) > 128 {
+	if !ok || trimmedModel == "" || len(trimmedModel) > 256 {
 		return LiveSetup{}, errors.New("Gemini Live setup model must name a route")
 	}
 	for _, aliases := range [][]string{{"generationConfig", "generation_config"}, {"realtimeInputConfig", "realtime_input_config"}, {"sessionResumption", "session_resumption"}} {
 		if _, a := setup.Lookup(aliases[0]); a {
 			if _, b := setup.Lookup(aliases[1]); b {
 				return LiveSetup{}, errors.New("Gemini Live setup has ambiguous field aliases")
-			}
-		}
-	}
-	for _, name := range []string{"sessionResumption", "session_resumption"} {
-		if state, ok := setup.Lookup(name); ok && state.Kind() == oif.Object {
-			if _, hasHandle := state.Lookup("handle"); hasHandle {
-				return LiveSetup{}, errors.New("Gemini Live session resumption requires an authorized resource mapping")
 			}
 		}
 	}
@@ -56,18 +49,21 @@ func (s LiveSetup) BindModel(model string) ([]byte, error) {
 }
 
 func ValidateLiveClientFrame(data []byte, maxBytes int) error {
-	doc, err := oif.ParseJSON(data, oif.Limits{MaxBytes: maxBytes})
-	if err != nil || doc.Root().Kind() != oif.Object || len(doc.Root().Members()) != 1 {
-		return errors.New("Gemini Live frame must carry one client message")
+	doc, err := oif.ParseJSON(data, oif.Limits{AllowDuplicateKeys: true, MaxBytes: maxBytes})
+	if err != nil || doc.Root().Kind() != oif.Object || doc.Root().Len() == 0 {
+		return errors.New("Gemini Live frame must carry a client message")
 	}
-	for _, pair := range [][]string{{"clientContent", "client_content"}, {"realtimeInput", "realtime_input"}, {"toolResponse", "tool_response"}} {
-		for _, name := range pair {
-			if value, ok := doc.Root().Lookup(name); ok && value.Kind() == oif.Object {
-				return nil
+	for _, field := range doc.Root().Members() {
+		switch field.Name {
+		case "setup":
+			return errors.New("Gemini Live setup must be the first message")
+		case "clientContent", "client_content", "realtimeInput", "realtime_input", "toolResponse", "tool_response":
+			if field.Value.Kind() != oif.Object {
+				return errors.New("Gemini Live client message must be an object")
 			}
 		}
 	}
-	return errors.New("Gemini Live client frame has no supported message")
+	return nil
 }
 
 type LiveUsage struct {

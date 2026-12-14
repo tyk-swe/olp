@@ -23,9 +23,6 @@ func Prepare(in Input, policy *egress.Policy) (Input, error) {
 	if err := problem.ValidateText("name", name, 100); err != nil {
 		return Input{}, err
 	}
-	if in.Enabled == nil {
-		return Input{}, problem.Invalid("enabled", "Supply an explicit enabled flag.")
-	}
 	if policy == nil {
 		return Input{}, problem.Fail(503, "egress_policy_unavailable", "Certification requires provider egress policy.")
 	}
@@ -73,7 +70,7 @@ func Prepare(in Input, policy *egress.Policy) (Input, error) {
 		}
 	}
 	return Input{
-		Name: name, Endpoint: endpoint, Transport: in.Transport, ProjectID: in.ProjectID, Enabled: in.Enabled,
+		Name: name, Endpoint: endpoint, Transport: in.Transport, ProjectID: in.ProjectID, Enabled: new(ptr.Or(in.Enabled, true)),
 		Stdio: in.Stdio.Clone(), OAuth: in.OAuth.Clone(), Delegation: in.Delegation.Clone(),
 		Credential: bytes.Clone(in.Credential), EntraClientSecret: in.EntraClientSecret, DelegationPrivateKey: in.DelegationPrivateKey,
 		UnitPrice: ptr.Clone(in.UnitPrice), ToolPrices: cloneToolPrices(in.ToolPrices),

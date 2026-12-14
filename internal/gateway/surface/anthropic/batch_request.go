@@ -63,7 +63,7 @@ type batchEntry struct {
 }
 
 func validateBatchRequest(body []byte, routeSlug, targetModel, boundModel string) ([]byte, []string, []string, *fault.Error) {
-	source, err := oif.ParseJSON(body, oif.Limits{MaxBytes: len(body)})
+	source, err := oif.ParseJSON(body, oif.Limits{AllowDuplicateKeys: true, MaxBytes: len(body)})
 	if err != nil || source.Root().Kind() != oif.Object {
 		return nil, nil, nil, fault.InvalidRequest("invalid_request", "The request body must be a JSON object containing requests.", nil)
 	}
@@ -97,7 +97,7 @@ func validateBatchRequest(body []byte, routeSlug, targetModel, boundModel string
 			return nil, nil, nil, fault.InvalidRequest("invalid_request", fmt.Sprintf("requests[%d].custom_id is duplicated.", i), nil)
 		}
 		seen[request.CustomID] = struct{}{}
-		params, parseErr := oif.ParseJSON(request.Params, oif.Limits{MaxBytes: len(request.Params)})
+		params, parseErr := oif.ParseJSON(request.Params, oif.Limits{AllowDuplicateKeys: true, MaxBytes: len(request.Params)})
 		if parseErr != nil || params.Root().Kind() != oif.Object {
 			return nil, nil, nil, fault.InvalidRequest("invalid_request", fmt.Sprintf("requests[%d].params must be an object.", i), nil)
 		}

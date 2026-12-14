@@ -113,7 +113,7 @@ type resolved struct {
 	ProviderModel string
 	ProviderState string
 	Published     bool
-	Certified     map[string]bool
+	Operations    map[string]bool
 	AuthMode      string
 	Slots         []routing.Slot
 	// Lifecycle is the target model's documented deprecation and retirement.
@@ -121,7 +121,7 @@ type resolved struct {
 }
 
 func (r *resolved) available() bool {
-	return r != nil && r.ProviderState == "active" && r.Published && len(r.Certified) > 0
+	return r != nil && r.ProviderState == "active" && r.Published && len(r.Operations) > 0
 }
 
 // resolveTargets looks up every provider model referenced by the targets against the
@@ -151,7 +151,7 @@ func resolveTargets(ctx context.Context, q database.Queryer, targets []routing.P
 		var models, slots []byte
 		var credentials []string
 		var vendorID, kind, canonical string
-		r := &resolved{Certified: map[string]bool{}}
+		r := &resolved{Operations: map[string]bool{}}
 		if err = rows.Scan(&id, &r.ProviderID, &r.ProviderName, &r.ProviderModel, &r.ProviderState, &models, &r.AuthMode, &slots, &credentials, &vendorID, &kind, &canonical); err != nil {
 			return nil, err
 		}
@@ -178,9 +178,7 @@ func resolveTargets(ctx context.Context, q database.Queryer, targets []routing.P
 			}
 			r.Published = true
 			for _, c := range m.Capabilities {
-				if c.Source == "certified" {
-					r.Certified[c.Operation+"/"+c.Surface+"/"+c.Mode] = true
-				}
+				r.Operations[c.Operation] = true
 			}
 		}
 		out[id] = r

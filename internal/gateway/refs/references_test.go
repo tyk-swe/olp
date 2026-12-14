@@ -76,7 +76,7 @@ func TestARequestNamesItsProviderResourcesOnlyAtTheDocumentedPositions(t *testin
 		{"a file the caller hosts", wire.Gemini, `{"contents":[{"parts":[{"fileData":{"fileUri":"https://example.com/a.png"}}]}]}`, []string{}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			refs, err := genrefs.InRequest(document(t, tc.body), tc.family)
+			refs, err := genrefs.InRequest(document(t, tc.body), tc.family, false)
 			if err != nil {
 				t.Fatalf("refused: %v", err)
 			}
@@ -84,6 +84,17 @@ func TestARequestNamesItsProviderResourcesOnlyAtTheDocumentedPositions(t *testin
 				t.Fatalf("got %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestProviderStateAllowsNativeFilesAndContainerCalls(t *testing.T) {
+	for family, body := range map[wire.Format]string{
+		wire.Responses: `{"tools":[{"type":"code_interpreter"}],"input":[{"type":"code_interpreter_call","id":"x"}]}`,
+		wire.Gemini:    `{"contents":[{"parts":[{"fileData":{"fileUri":"gs://bucket/a"}}]}]}`,
+	} {
+		if _, err := genrefs.InRequest(document(t, body), family, true); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
@@ -113,7 +124,7 @@ func TestARequestIsRefusedForReferencesNoOwnershipContractCovers(t *testing.T) {
 		{"a context cache that is not a name", wire.Gemini, `{"cachedContent":{"name":"c1"}}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if refs, err := genrefs.InRequest(document(t, tc.body), tc.family); err == nil {
+			if refs, err := genrefs.InRequest(document(t, tc.body), tc.family, false); err == nil {
 				t.Fatalf("accepted with %q", named(refs))
 			}
 		})
@@ -134,7 +145,7 @@ func TestAResultShowsTheCallersOwnIdentifiersWhereverTheProviderNamedAResource(t
 		{"a citation without a file", `{"annotation":{"type":"file_citation","file_id":null}}`, `{"annotation":{"type":"file_citation","file_id":null}}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			projected, err := genrefs.ProjectBody([]byte(tc.body), oif.Limits{MaxBytes: 1 << 16}, owned)
+			projected, err := genrefs.ProjectBody([]byte(tc.body), oif.Limits{MaxBytes: 1 << 16}, owned, false)
 			if err != nil {
 				t.Fatalf("refused: %v", err)
 			}
@@ -159,7 +170,7 @@ func TestAResultIsRefusedWhenItNamesAResourceTheCallerDoesNotOwnOrAContainer(t *
 		{"a container call inside the response of an event", `{"response":{"output":[{"type":"code_interpreter_call"}]}}`, resources.ErrContract},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if _, err := genrefs.ProjectBody([]byte(tc.body), oif.Limits{MaxBytes: 1 << 16}, owned); !errors.Is(err, tc.want) {
+			if _, err := genrefs.ProjectBody([]byte(tc.body), oif.Limits{MaxBytes: 1 << 16}, owned, false); !errors.Is(err, tc.want) {
 				t.Fatalf("got %v, want %v", err, tc.want)
 			}
 		})
@@ -168,7 +179,7 @@ func TestAResultIsRefusedWhenItNamesAResourceTheCallerDoesNotOwnOrAContainer(t *
 
 func TestAResourceResolvedToNoIdentifierIsTreatedAsNotOwned(t *testing.T) {
 	unnamed := func(string, string) (string, error) { return "", nil }
-	if _, err := genrefs.ProjectBody([]byte(`{"conversation":"provider-c"}`), oif.Limits{MaxBytes: 1 << 16}, unnamed); !errors.Is(err, resources.ErrNotFound) {
+	if _, err := genrefs.ProjectBody([]byte(`{"conversation":"provider-c"}`), oif.Limits{MaxBytes: 1 << 16}, unnamed, false); !errors.Is(err, resources.ErrNotFound) {
 		t.Fatalf("result: got %v", err)
 	}
 	items := document(t, `{"data":[{"type":"message","content":[{"type":"input_file","file_id":"provider-f"}]}]}`)
@@ -214,17 +225,20 @@ func TestStoredInputItemsShowTheCallersOwnFileIdentifiers(t *testing.T) {
 func TestProjectFrameFastPathAndEscapedKeys(t *testing.T) {
 	limits := oif.Limits{MaxBytes: 1 << 16}
 	delta := []byte("event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"delta\":\"hello\\nworld\"}\n\n")
-	got, err := genrefs.ProjectFrame(delta, limits, owned)
+	got, err := genrefs.ProjectFrame(delta, limits, owned, false)
 	if err != nil || string(got) != string(delta) {
 		t.Fatalf("delta frame: got %q, err %v", got, err)
 	}
 	escaped := []byte("event: response.completed\ndata: {\"response\":{\"convers\\u0061tion\":\"provider-c\"}}\n\n")
-	got, err = genrefs.ProjectFrame(escaped, limits, owned)
+	got, err = genrefs.ProjectFrame(escaped, limits, owned, false)
 	if err != nil || !strings.Contains(string(got), `"conversation:c"`) {
 		t.Fatalf("escaped conversation key was not projected: got %q, err %v", got, err)
 	}
 	escapedContainer := []byte("event: response.output_item.done\ndata: {\"item\":{\"type\":\"code_interpreter_\\u0063all\"}}\n\n")
-	if _, err := genrefs.ProjectFrame(escapedContainer, limits, owned); !errors.Is(err, resources.ErrContract) {
+	if got, err := genrefs.ProjectFrame(escapedContainer, limits, owned, true); err != nil || string(got) != string(escapedContainer) {
+		t.Fatalf("authorized container frame = %s, %v", got, err)
+	}
+	if _, err := genrefs.ProjectFrame(escapedContainer, limits, owned, false); !errors.Is(err, resources.ErrContract) {
 		t.Fatalf("escaped container call was not refused: err %v", err)
 	}
 }

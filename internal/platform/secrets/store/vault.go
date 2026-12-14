@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -26,16 +27,21 @@ func (r *Resolver) vaultToken(ctx context.Context, resource *url.URL) (string, e
 	if mount == "" {
 		mount = "jwt"
 	}
-	if !clean(role, 128) || !component.MatchString(mount) {
-		return "", ErrUnavailable
+	if !clean(role, 128) {
+		return "", fmt.Errorf("%w: invalid Vault role", ErrUnavailable)
+	}
+	for part := range strings.SplitSeq(mount, "/") {
+		if !component.MatchString(part) {
+			return "", fmt.Errorf("%w: invalid Vault auth mount", ErrUnavailable)
+		}
 	}
 	file, err := os.Open(r.getenv("OLP_VAULT_JWT_FILE"))
 	if err != nil {
-		return "", ErrUnavailable
+		return "", fmt.Errorf("%w: cannot open Vault JWT file: %w", ErrUnavailable, err)
 	}
 	defer func() { _ = file.Close() }()
 	info, err := file.Stat()
-	if err != nil || !info.Mode().IsRegular() || (info.Mode().Perm() != 0400 && info.Mode().Perm() != 0440 && info.Mode().Perm() != 0600 && info.Mode().Perm() != 0640) {
+	if err != nil || !info.Mode().IsRegular() {
 		return "", ErrUnavailable
 	}
 	jwt, err := io.ReadAll(io.LimitReader(file, 32769))
@@ -54,7 +60,10 @@ func (r *Resolver) vaultToken(ctx context.Context, resource *url.URL) (string, e
 			Token string `json:"client_token"`
 		} `json:"auth"`
 	}
-	if r.json(ctx, http.MethodPost, endpoint.String(), nil, map[string]string{"role": role, "jwt": value}, &output) != nil || !clean(output.Auth.Token, 4096) {
+	if err := requestJSON(ctx, r.vaultClient, http.MethodPost, endpoint.String(), nil, map[string]string{"role": role, "jwt": value}, &output); err != nil {
+		return "", err
+	}
+	if !clean(output.Auth.Token, 4096) {
 		return "", ErrUnavailable
 	}
 	return output.Auth.Token, nil

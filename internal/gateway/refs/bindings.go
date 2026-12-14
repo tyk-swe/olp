@@ -55,7 +55,7 @@ func sameGenerationAffinity(a, b *resources.Resource) bool {
 
 func (s *Service) Bind(ctx context.Context, req GenerationRequest, authorize func(context.Context, *resources.Resource, *DurableDocument) (GenerationTarget, *fault.Error)) (*Bindings, *fault.Error) {
 	parsed := req.Parsed
-	positions, err := InRequest(parsed.OIF().Document(), parsed.Family)
+	positions, err := InRequest(parsed.OIF().Document(), parsed.Family, req.AllowProviderState)
 	if err != nil {
 		return nil, fault.InvalidRequest("invalid_resource_reference", err.Error(), nil)
 	}
@@ -162,8 +162,8 @@ func PreviousResponse(pin *resources.Resource) *resources.Resource {
 	return nil
 }
 
-func (b *Bindings) CheckDestination(provider *routing.Provider, model string, destination wire.Format, source oif.Document) error {
-	refs, err := InRequest(source, destination)
+func (b *Bindings) CheckDestination(provider *routing.Provider, model string, destination wire.Format, source oif.Document, allowProviderState bool) error {
+	refs, err := InRequest(source, destination, allowProviderState)
 	if err != nil {
 		return &oif.Incompatibility{Code: "resource_affinity", Requirement: "native_resource_destination", Message: "The destination contains an invalid resource reference."}
 	}

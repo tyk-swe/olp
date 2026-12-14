@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net"
 	"net/url"
 	"path/filepath"
 	"strings"
@@ -48,12 +47,6 @@ func (runner Runner) clientEnv(args []string) error {
 	u, err := url.Parse(opts.one("url"))
 	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") || (u.Scheme != "http" && u.Scheme != "https") {
 		return errors.New("--url must be an HTTP(S) origin")
-	}
-	if u.Scheme == "http" {
-		ip := net.ParseIP(u.Hostname())
-		if u.Hostname() != "localhost" && (ip == nil || !ip.IsLoopback()) {
-			return errors.New("--url requires HTTPS outside loopback")
-		}
 	}
 	if opts.one("key-file") == "" {
 		return errors.New("--key-file is required")

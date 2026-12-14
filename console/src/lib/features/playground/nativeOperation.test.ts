@@ -159,8 +159,8 @@ it.each([
 });
 
 it('enforces the published route length for native requests', async () => {
-  const tooLong = 'a'.repeat(129);
-  const maxValid = 'a'.repeat(128);
+  const tooLong = 'a'.repeat(257);
+  const maxValid = 'a'.repeat(256);
   await expect(
     runNative({
       operation: 'ocr',

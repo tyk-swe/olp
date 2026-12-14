@@ -1,3 +1,4 @@
+import { isSha256Hex } from '#lib/editing/validation.js';
 import { validRouteSlug } from '#lib/routeIdentity.js';
 import { limitForm, limitsInput, limitsError, type LimitForm } from '#lib/features/budgets/limitForm.js';
 import type { components } from '#lib/management/schema.js';
@@ -35,7 +36,7 @@ export function policyError(form: PolicyForm): string {
     .map((entry) => entry.toLowerCase())
     .filter(Boolean);
   if (digests.length > 256 || blocked.length > 256) return 'Use at most 256 overrides and 256 blocked digests.';
-  if ([...digests, ...blocked].some((digest) => !/^[0-9a-f]{64}$/.test(digest)))
+  if ([...digests, ...blocked].some((digest) => !isSha256Hex(digest)))
     return 'Enter SHA-256 digests from the end-user lookup.';
   if (new Set(digests).size !== digests.length || new Set(blocked).size !== blocked.length)
     return 'Each digest can appear only once in each list.';

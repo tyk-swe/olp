@@ -326,8 +326,7 @@
         "required": [
           "minimum",
           "maximum"
-        ],
-        "additionalProperties": false
+        ]
       },
       "CatalogPrice": {
         "type": "object",
@@ -454,8 +453,7 @@
           "cache_write_input_per_million",
           "cache_write_5m_input_per_million",
           "cache_write_1h_input_per_million"
-        ],
-        "additionalProperties": false
+        ]
       },
       "CatalogCapabilities": {
         "type": "object",
@@ -529,8 +527,7 @@
           "max_output_tokens",
           "supported_parameters",
           "unknown"
-        ],
-        "additionalProperties": false
+        ]
       },
       "CatalogPrivacy": {
         "type": "object",
@@ -565,8 +562,7 @@
           "zero_data_retention",
           "regions",
           "unknown"
-        ],
-        "additionalProperties": false
+        ]
       },
       "CatalogSample": {
         "type": "object",
@@ -597,8 +593,7 @@
           "operation",
           "language",
           "code"
-        ],
-        "additionalProperties": false
+        ]
       },
       "CatalogModel": {
         "type": "object",
@@ -636,8 +631,7 @@
           "capabilities",
           "privacy",
           "samples"
-        ],
-        "additionalProperties": false
+        ]
       },
       "ModelCatalogResponse": {
         "type": "object",
@@ -656,8 +650,7 @@
         "required": [
           "items",
           "prices_visible"
-        ],
-        "additionalProperties": false
+        ]
       },
       "CatalogPublicationResponse": {
         "type": "object",
@@ -677,8 +670,7 @@
           "enabled",
           "prices_public",
           "etag"
-        ],
-        "additionalProperties": false
+        ]
       },
       "UpdateCatalogPublicationRequest": {
         "type": "object",
@@ -693,8 +685,7 @@
         "required": [
           "enabled",
           "prices_public"
-        ],
-        "additionalProperties": false
+        ]
       },
       "RouteCatalogExposureResponse": {
         "type": "object",
@@ -710,8 +701,7 @@
         "required": [
           "expose_upstream_models",
           "etag"
-        ],
-        "additionalProperties": false
+        ]
       },
       "UpdateRouteCatalogExposureRequest": {
         "type": "object",
@@ -722,8 +712,7 @@
         },
         "required": [
           "expose_upstream_models"
-        ],
-        "additionalProperties": false
+        ]
       }
     }
   }

@@ -26,8 +26,6 @@ import (
 	"github.com/tyk-swe/olp/internal/release"
 )
 
-const maxInstalled = 64
-
 type API struct {
 	server       *access.Server
 	runtime      *plugins.Runtime
@@ -79,8 +77,8 @@ func (a *API) get(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 }
 
 func (a *API) install(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
-	if mediaType, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); mediaType != "application/wasm" {
-		return httpkit.Reply{}, problem.Fail(http.StatusUnsupportedMediaType, "unsupported_media_type", "Upload the plugin module as application/wasm.")
+	if mediaType, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); mediaType != "application/wasm" && mediaType != "application/octet-stream" {
+		return httpkit.Reply{}, problem.Fail(http.StatusUnsupportedMediaType, "unsupported_media_type", "Upload the plugin module as application/wasm or application/octet-stream.")
 	}
 	module, err := io.ReadAll(r.Body)
 	if _, tooLarge := errors.AsType[*http.MaxBytesError](err); tooLarge {
@@ -114,13 +112,6 @@ func (a *API) install(r *http.Request, _ authz.Principal) (httpkit.Reply, error)
 			item, err := toContract(existing)
 			return httpkit.Reply{Status: http.StatusOK, Body: item, ETag: existing.ETag, Location: "/api/v1/plugins/" + digest}, access.Event{}, err
 		}
-		count, err := countPlugins(r.Context(), tx)
-		if err != nil {
-			return httpkit.Reply{}, access.Event{}, err
-		}
-		if count >= maxInstalled {
-			return httpkit.Reply{}, access.Event{}, problem.Fail(http.StatusUnprocessableEntity, "plugin_limit", "An installation holds at most 64 plugin digests. Uninstall one first.")
-		}
 		added, err := insertModule(r.Context(), tx, newModule{digest: digest, manifest: data, module: module, installedBy: p.ID})
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
@@ -153,9 +144,10 @@ func (a *API) approve(r *http.Request, _ authz.Principal) (httpkit.Reply, error)
 	}
 	reply, err := access.Transact(a.server, r, access.Change("plugins", digest), a.matched(r, digest), func(tx pgx.Tx, p authz.Principal, rec record) (httpkit.Reply, access.Event, error) {
 		if rec.ApprovedAt != nil {
-			return httpkit.Reply{}, access.Event{}, problem.Fail(http.StatusConflict, "plugin_approved", "An owner already approved this plugin.")
+			item, err := toContract(rec)
+			return httpkit.Detail(item, rec.ETag), access.Event{Action: "plugin.approve", Resource: "plugin", ID: digest}, err
 		}
-		if !slices.Equal(slices.Sorted(slices.Values(input.Origins)), slices.Sorted(slices.Values(rec.Manifest.Origins))) {
+		if input.Origins != nil && !slices.Equal(slices.Sorted(slices.Values(input.Origins)), slices.Sorted(slices.Values(rec.Manifest.Origins))) {
 			return httpkit.Reply{}, access.Event{}, &problem.Problem{Status: http.StatusUnprocessableEntity, Code: "plugin_origins_mismatch", Field: "origins",
 				Detail: "Approve exactly the origins the plugin declares; review them again."}
 		}

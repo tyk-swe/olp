@@ -2,7 +2,11 @@ package gemini
 
 import (
 	"bytes"
+	"cmp"
 	"context"
+	"io"
+	"mime"
+	"mime/multipart"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -23,6 +27,8 @@ import (
 )
 
 type declaredUpload struct {
+	media       io.Reader
+	finalize    bool
 	length      int64
 	contentType string
 	displayName string
@@ -48,8 +54,14 @@ func (d declaredUpload) metadata(model string) map[string]any {
 }
 
 func validateStart(protocol, command, rawLength string, maximum int64) (int64, *fault.Error) {
-	if protocol != "resumable" || command != "start" {
-		return 0, fault.InvalidRequest("invalid_request", "Gemini files require a resumable start upload.", nil)
+	commands := strings.Join(strings.Fields(command), "")
+	supported := protocol == "resumable" || protocol == "multipart"
+	start := commands == "start" || commands == "start,upload" || commands == "start,upload,finalize" || protocol == "multipart" && commands == ""
+	if !supported || !start {
+		return 0, fault.InvalidRequest("invalid_request", "Invalid Gemini upload protocol or start command.", nil)
+	}
+	if rawLength == "" && (protocol == "multipart" || commands == "start,upload,finalize") {
+		return 0, nil
 	}
 	length, err := strconv.ParseInt(rawLength, 10, 64)
 	if err != nil || length <= 0 || length > maximum {
@@ -63,7 +75,7 @@ func parseStartBody(body []byte) (string, string, bool, *fault.Error) {
 	if len(strings.TrimSpace(string(body))) == 0 {
 		return "", "", false, nil
 	}
-	doc, err := oif.ParseJSON(body, oif.Limits{MaxBytes: len(body)})
+	doc, err := oif.ParseJSON(body, oif.Limits{AllowDuplicateKeys: true, MaxBytes: len(body)})
 	if err != nil || doc.Root().Kind() != oif.Object {
 		return "", "", false, fault.InvalidRequest("invalid_request", "The start body must be empty or a JSON object.", nil)
 	}
@@ -126,6 +138,21 @@ func (s stateSurface) startUpload(w http.ResponseWriter, r *http.Request) {
 		s.kernel.Entry.Refuse(x, w, err)
 		return
 	}
+	u := upload{stateSurface: s, w: w, r: r, x: x, authority: authority, route: route, pin: p, state: sessionState{expected: declared.length, contentType: declared.contentType}, command: uploadCommand{finalize: declared.finalize}}
+	var staged chunk
+	if declared.media != nil {
+		staged, err = u.stage(ctx, declared.media)
+		defer s.unstage(staged)
+		if err != nil {
+			s.kernel.Entry.Refuse(x, w, err)
+			return
+		}
+		declared.length = cmp.Or(declared.length, staged.length)
+		if err := validateChunk(declared.length, 0, 0, staged.length, declared.finalize); err != nil {
+			s.kernel.Entry.Refuse(x, w, err)
+			return
+		}
+	}
 	resp, sessionURL, err := s.openSession(ctx, x, p, declared)
 	if resp != nil {
 		defer func() { _ = resp.Body.Close() }()
@@ -139,9 +166,17 @@ func (s stateSurface) startUpload(w http.ResponseWriter, r *http.Request) {
 		s.kernel.Entry.Refuse(x, w, err)
 		return
 	}
+	if !declared.finalize || declared.media == nil {
+		w.Header().Set("X-Goog-Upload-URL", s.kernel.Entry.GatewayOrigin(r)+"/gemini/upload/"+url.PathEscape(resource.ID))
+	}
+	if declared.media != nil {
+		u.session = resource
+		u.state.expected = declared.length
+		u.transfer(ctx, staged)
+		return
+	}
 	x.ResponseHeaders(w.Header(), false)
 	w.Header().Set("X-Goog-Upload-Status", "active")
-	w.Header().Set("X-Goog-Upload-URL", s.kernel.Entry.GatewayOrigin(r)+"/gemini/upload/"+url.PathEscape(resource.ID))
 	w.WriteHeader(http.StatusOK)
 	s.finishAck(w, x, resp.Exchange)
 }
@@ -152,9 +187,33 @@ func (s stateSurface) declared(w http.ResponseWriter, r *http.Request) (declared
 	if err != nil {
 		return declaredUpload{}, err
 	}
-	body, err := s.pinned.ReadResourceBody(w, r)
-	if err != nil {
-		return declaredUpload{}, err
+	protocol := r.Header.Get("X-Goog-Upload-Protocol")
+	command := strings.Join(strings.Fields(r.Header.Get("X-Goog-Upload-Command")), "")
+	mediaType, params, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	var body []byte
+	var media io.Reader
+	var fileType string
+	switch {
+	case strings.HasPrefix(mediaType, "multipart/"):
+		controller := http.NewResponseController(w)
+		if err := controller.SetReadDeadline(chunkDeadline(r.Context())); err != nil {
+			return declaredUpload{}, fault.ServerError(500, "internal_error", "The Gemini upload read could not be bounded.")
+		}
+		metadata, file, readErr := uploadParts(r.Body, params["boundary"], s.kernel.Entry.Config.MaxBodyBytes)
+		if readErr != nil {
+			return declaredUpload{}, readErr
+		}
+		body, media, fileType = metadata, file, file.Header.Get("Content-Type")
+	case strings.Contains(command, ",upload"):
+		media, fileType = r.Body, mediaType
+	default:
+		body, err = s.pinned.ReadResourceBody(w, r)
+		if err != nil {
+			return declaredUpload{}, err
+		}
+		if length == 0 {
+			return declaredUpload{}, fault.InvalidRequest("invalid_value", "A resumable session needs a declared file length.", nil)
+		}
 	}
 	displayName, bodyMIME, named, err := parseStartBody(body)
 	if err != nil {
@@ -163,11 +222,25 @@ func (s stateSurface) declared(w http.ResponseWriter, r *http.Request) (declared
 	if !s.contracts.Encrypted() {
 		return declaredUpload{}, fault.ServerError(http.StatusServiceUnavailable, "provider_state_unavailable", "Gemini upload sessions require encrypted resource storage.")
 	}
-	contentType := r.Header.Get("X-Goog-Upload-Header-Content-Type")
-	if contentType == "" {
-		contentType = bodyMIME
+	contentType := cmp.Or(r.Header.Get("X-Goog-Upload-Header-Content-Type"), bodyMIME, fileType)
+	return declaredUpload{length: length, contentType: contentType, displayName: displayName, named: named, media: media, finalize: protocol == "multipart" || strings.HasSuffix(command, ",finalize")}, nil
+}
+
+func uploadParts(body io.Reader, boundary string, limit int64) ([]byte, *multipart.Part, *fault.Error) {
+	reader := multipart.NewReader(body, boundary)
+	first, err := reader.NextPart()
+	if err != nil {
+		return nil, nil, fault.InvalidRequest("invalid_request", "Missing Gemini upload metadata.", nil)
 	}
-	return declaredUpload{length: length, contentType: contentType, displayName: displayName, named: named}, nil
+	metadata, err := io.ReadAll(io.LimitReader(first, limit+1))
+	if err != nil || int64(len(metadata)) > limit {
+		return nil, nil, fault.InvalidRequest("invalid_request", "Invalid Gemini upload metadata.", nil)
+	}
+	file, err := reader.NextPart()
+	if err != nil {
+		return nil, nil, fault.InvalidRequest("invalid_request", "Missing Gemini upload file.", nil)
+	}
+	return metadata, file, nil
 }
 
 func (s stateSurface) openSession(ctx context.Context, x *kernel.Run, p *kernel.Pin, declared declaredUpload) (*kernel.PinnedResponse, string, *fault.Error) {

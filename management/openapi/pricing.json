@@ -1750,7 +1750,6 @@
         "type": "string"
       },
       "PricingSourceSnapshotCatalog": {
-        "additionalProperties": false,
         "description": "Signed reference catalog a snapshot was mapped from.",
         "properties": {
           "key_id": {
@@ -1774,7 +1773,6 @@
         "type": "object"
       },
       "UnrepresentablePrice": {
-        "additionalProperties": false,
         "description": "A price component the catalog lists that pricing revisions cannot yet hold, in the vendor's own terms.",
         "properties": {
           "component": {
@@ -1803,7 +1801,6 @@
         "type": "object"
       },
       "SkippedPrice": {
-        "additionalProperties": false,
         "description": "A catalog price this installation cannot store, such as an unknown vendor or operation a newer catalog names.",
         "properties": {
           "model": {
@@ -1887,7 +1884,6 @@
         "type": "object"
       },
       "DiscountRequest": {
-        "additionalProperties": false,
         "properties": {
           "provider_kind": {
             "$ref": "./shared.json#/components/schemas/ProviderKind"
@@ -2053,7 +2049,6 @@
         "type": "object"
       },
       "RateCardPriceEntry": {
-        "additionalProperties": false,
         "description": "An explicit card rate: a price entry scoped by connector kind, optional vendor, model and operation, never a provider.",
         "properties": {
           "cache_write_1h_input_per_million": {
@@ -2310,10 +2305,8 @@
         "type": "object"
       },
       "RateCardRequest": {
-        "additionalProperties": false,
         "properties": {
           "owner": {
-            "additionalProperties": false,
             "properties": {
               "kind": {
                 "enum": [
@@ -2365,7 +2358,6 @@
         "type": "object"
       },
       "RateCardRevisionRequest": {
-        "additionalProperties": false,
         "properties": {
           "effective_at": {
             "format": "date-time",

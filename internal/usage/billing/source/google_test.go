@@ -27,11 +27,17 @@ func TestGoogleADCRefusesMetadataHostOutsideEgressPolicy(t *testing.T) {
 	t.Setenv("GCE_METADATA_HOST", strings.TrimPrefix(metadata.URL, "http://"))
 	t.Setenv("GOOGLE_APPLICATION_CREDENTIALS", "")
 	t.Setenv("HOME", t.TempDir())
+	policy := egress.Policy{Strict: true}
+	client, err := policy.PublicDestinationClient(nil, nil, RequestTimeout)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.CloseIdleConnections()
 	transport := googleTransport{
 		base: roundTripFunc(func(*http.Request) (*http.Response, error) {
 			return nil, errors.New("BigQuery request sent with a metadata token")
 		}),
-		auth:       connectortransport.NewBillingAuth(&egress.Policy{}, &http.Client{Transport: http.DefaultTransport}, func(string) string { return "" }),
+		auth:       connectortransport.NewBillingAuth(&policy, client, func(string) string { return "" }),
 		credential: googleADC{},
 	}
 	request := httptest.NewRequest(http.MethodPost, googleBigQueryEndpoint+"/bigquery/v2/projects/p/queries", nil)

@@ -112,10 +112,13 @@ export function stableNativeStringify(value: NativeValue): string {
   return stringifyNativeJSON(value);
 }
 
-export function agentSubmissionFingerprint(route: string, body: string): Validation<string, never> {
+export function agentSubmissionFingerprint(route: string, body: string): Validation<string, 'definition'> {
   const parsed = captureResult(() => parseNativeJSON(body));
   if (!parsed.ok) {
-    return formProblem(errorMessage(parsed.error, 'The agent definition must be valid JSON.'));
+    return {
+      ok: false,
+      fieldErrors: { definition: errorMessage(parsed.error, 'The agent definition must be valid JSON.') }
+    };
   }
   return { ok: true, value: `${route.trim()}\n${stableNativeStringify(parsed.value)}` };
 }
@@ -220,13 +223,13 @@ export function draftRetainedEvidence(
   );
 }
 
-export function parseRetainedEvidence(raw: string): Validation<string, never> {
-  if (!raw.trim()) return formProblem('Enter one usage evidence object.');
+export function parseRetainedEvidence(raw: string): Validation<string, 'evidence'> {
+  if (!raw.trim()) return { ok: false, fieldErrors: { evidence: 'Enter one usage evidence object.' } };
   const parsed = captureResult(() => parseNativeJSON(raw));
   if (!parsed.ok) {
-    return formProblem(errorMessage(parsed.error, 'Enter valid JSON for usage evidence.'));
+    return { ok: false, fieldErrors: { evidence: errorMessage(parsed.error, 'Enter valid JSON for usage evidence.') } };
   }
-  if (!nativeObject(parsed.value)) return formProblem('Enter one usage evidence object.');
+  if (!nativeObject(parsed.value)) return { ok: false, fieldErrors: { evidence: 'Enter one usage evidence object.' } };
   return { ok: true, value: stringifyNativeJSON(parsed.value) };
 }
 
@@ -280,9 +283,9 @@ function parseRetrievalBindingFields(raw: string): Validation<RetrievalBindingFi
   };
 }
 
-export function buildRetrievalBindingInput(form: RetrievalBindingForm): Validation<RetrievalBindingInput, never> {
+export function buildRetrievalBindingInput(form: RetrievalBindingForm): Validation<RetrievalBindingInput, 'fields'> {
   const fields = parseRetrievalBindingFields(form.fields);
-  if (!fields.ok) return fields;
+  if (!fields.ok) return { ok: false, fieldErrors: { fields: fields.formError } };
   const keys = [...new Set(form.grants.split(/[\s,]+/).filter(Boolean))];
   return {
     ok: true,

@@ -64,8 +64,7 @@ func (s *Store) Reserve(ctx context.Context, input Reservation) (Record, error) 
 			          SELECT 1 FROM jsonb_array_elements(model->'capabilities') c
 			          WHERE c->>'operation' = required.operation
 			            AND c->>'surface' = $6
-			            AND c->>'mode' = 'unary'
-			            AND c->>'source' = 'certified')))
+			            AND c->>'mode' = 'unary')))
 		), changed AS (
 			INSERT INTO olp.media_jobs (
 				id, api_key_id, provider_id, provider_model, route_slug, operation, surface,

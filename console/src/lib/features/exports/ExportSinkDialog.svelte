@@ -94,6 +94,7 @@
       await client.invalidateQueries({ queryKey: observabilityKeys.root }, { throwOnError: true });
     };
     const feedback = {
+      serverFields: { credential: 'credential' } as const,
       key: 'save',
       acceptPrefix: 'Saved, but the list could not be refreshed.',
       fallback: current ? 'The sink could not be updated.' : 'The sink could not be created.'

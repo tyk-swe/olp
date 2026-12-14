@@ -1,3 +1,4 @@
+import { isPositiveAmount } from '#lib/editing/formats.js';
 import { normalizeDecimal } from '#lib/editing/validation.js';
 import { ADMISSION_PRIORITIES } from '#lib/management/enums.js';
 import { keyNetworkError } from './keyNetwork';
@@ -16,8 +17,6 @@ export type ApiKeyFormValue = {
   /** Admission classes; empty means normal, and a ceiling of the default. */
   priority?: string;
   maxPriority?: string;
-  /** Injected by tests; defaults to the current instant. */
-  now?: Date;
 };
 
 const priorityRank: readonly string[] = ADMISSION_PRIORITIES;
@@ -44,7 +43,7 @@ export function validateApiKey(value: ApiKeyFormValue): Record<string, string> {
 
   for (const field of ['dailyCostLimit', 'weeklyCostLimit', 'monthlyCostLimit'] as const) {
     const limit = value[field] ? normalizeDecimal(value[field]) : '';
-    if (limit && (!/^\d{1,12}(?:\.\d{1,12})?$/.test(limit) || !/[1-9]/.test(limit))) {
+    if (limit && !isPositiveAmount(limit)) {
       errors[field] = 'Use a positive decimal with at most 12 digits before and after the decimal point.';
     }
   }
@@ -53,10 +52,6 @@ export function validateApiKey(value: ApiKeyFormValue): Record<string, string> {
     const expiry = new Date(value.expiresAt);
     if (Number.isNaN(expiry.valueOf())) {
       errors.expiresAt = 'Enter a valid expiry date and time.';
-    } else if (expiry.valueOf() <= (value.now ?? new Date()).valueOf()) {
-      // A key created already expired authenticates nothing, so it is a typo
-      // rather than an intent worth persisting.
-      errors.expiresAt = 'Choose an expiry in the future.';
     }
   }
   if (value.maxPriority && priorityRank.indexOf(value.priority || 'normal') < priorityRank.indexOf(value.maxPriority))

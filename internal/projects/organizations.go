@@ -193,10 +193,7 @@ func (s *Server) writeOrganizationMember(r *http.Request, remove bool) (httpkit.
 		var etag string
 		err := tx.QueryRow(r.Context(), "SELECT etag::text FROM olp.organizations WHERE id=$1 FOR UPDATE", id).Scan(&etag)
 		return etag, err
-	}, func(tx pgx.Tx, p authz.Principal, etag string) (httpkit.Reply, access.Event, error) {
-		if err := httpkit.Match(r, etag); err != nil {
-			return httpkit.Reply{}, access.Event{}, err
-		}
+	}, func(tx pgx.Tx, p authz.Principal, _ string) (httpkit.Reply, access.Event, error) {
 		if remove {
 			tag, e := tx.Exec(r.Context(), "DELETE FROM olp.organization_members WHERE organization_id=$1 AND user_id=$2", id, user)
 			if e != nil {
@@ -221,7 +218,7 @@ func (s *Server) writeOrganizationMember(r *http.Request, remove bool) (httpkit.
 		if err := tx.QueryRow(r.Context(), "SELECT EXISTS(SELECT 1 FROM olp.organization_members WHERE organization_id=$1 AND role='manager')", id).Scan(&managers); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		if !managers {
+		if !managers && p.Authorize(authz.ManageProjects) != nil {
 			return httpkit.Reply{}, access.Event{}, problem.Fail(409, "last_organization_manager", "Keep at least one organization manager.")
 		}
 		nextETag := ids.New()

@@ -19,7 +19,7 @@ const (
 var ErrProtocol = errors.New("invalid research MCP message")
 
 func object(raw []byte, maxBytes int) (map[string]json.RawMessage, error) {
-	if _, err := oif.ParseJSON(raw, oif.Limits{MaxBytes: maxBytes, MaxDepth: 64, MaxNodes: 1 << 17}); err != nil {
+	if _, err := oif.ParseJSON(raw, oif.Limits{AllowDuplicateKeys: true, MaxBytes: maxBytes, MaxDepth: 64, MaxNodes: 1 << 17}); err != nil {
 		return nil, ErrProtocol
 	}
 	var message map[string]json.RawMessage

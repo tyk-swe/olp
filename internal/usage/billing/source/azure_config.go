@@ -28,6 +28,15 @@ type azureScope struct {
 	SubscriptionIDs []string `json:"subscription_ids,omitempty"`
 }
 
+func validBlobHost(host string) bool {
+	if !strings.Contains(host, ".") {
+		return azureStorageAccount.MatchString(host)
+	}
+	return len(host) <= 253 && !slices.ContainsFunc(strings.Split(host, "."), func(label string) bool { return !blobLabel.MatchString(label) })
+}
+
+var blobLabel = regexp.MustCompile(`(?i)^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$`)
+
 func validAzurePath(value string, allowSlash bool) bool {
 	return len(value) <= 1024 && !strings.ContainsAny(value, "\\?#\x00\r\n") && (allowSlash || !strings.Contains(value, "/")) &&
 		!slices.ContainsFunc(strings.Split(value, "/"), func(part string) bool { return part == "." || part == ".." })
@@ -41,7 +50,7 @@ func parseAzureScope(raw json.RawMessage) (azureScope, error) {
 	var scope azureScope
 	if len(raw) > azureMaxDocument || decodeStrict(raw, &scope) != nil || !azureResourceScope.MatchString(scope.BillingScope) ||
 		!validAzurePath(scope.BillingScope, true) || scope.ExportName == "" || !validAzurePath(scope.ExportName, false) ||
-		!azureStorageAccount.MatchString(scope.StorageAccount) || !azureContainer.MatchString(scope.Container) ||
+		!validBlobHost(scope.StorageAccount) || !azureContainer.MatchString(scope.Container) ||
 		strings.Contains(scope.Container, "--") || !validAzurePath(scope.Prefix, true) || len(scope.SubscriptionIDs) > 100 {
 		return azureScope{}, problem.Invalid("scope", "Provide a billing scope, export name, storage account, container, and optional prefix and subscription IDs.")
 	}

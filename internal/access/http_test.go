@@ -85,3 +85,69 @@ func TestConsumeRecentForwardsDigestAndRequiresConsumer(t *testing.T) {
 		t.Fatalf("forwarded (%x, %q, %q, %q), want (%x, %q, %q, %q)", gotDigest, gotSession, gotPurpose, gotResource, wantDigest, "session-1", "mfa_manage", "res-1")
 	}
 }
+
+func TestManagementWriteOrigin(t *testing.T) {
+	t.Parallel()
+	const origin = "https://console.test"
+	s := &Server{Origin: origin}
+	for _, tc := range []struct {
+		session bool
+		origin  string
+		allowed bool
+	}{
+		{false, "", true},
+		{true, "", false},
+		{true, origin, true},
+		{false, "https://other.test", false},
+		{true, "https://other.test", false},
+	} {
+		r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/", nil)
+		if tc.session {
+			r.AddCookie(&http.Cookie{Name: SessionCookie, Value: "session"})
+		}
+		if tc.origin != "" {
+			r.Header.Set("Origin", tc.origin)
+		}
+		err := s.checkBrowser(r, sameOrigin)
+		if tc.allowed && err == nil {
+			continue
+		}
+		if p, ok := httpkit.ProblemFor(err); tc.allowed || !ok || p.Status != 403 || p.Code != "origin_denied" {
+			t.Fatalf("session %t, origin %q returned %v", tc.session, tc.origin, err)
+		}
+	}
+}
+
+func TestOptionalWritePrecondition(t *testing.T) {
+	t.Parallel()
+	for _, value := range []string{"", "*", "current", `"current"`, ` W/"current" `} {
+		r := httptest.NewRequestWithContext(t.Context(), http.MethodPatch, "/", nil)
+		r.Header.Set("If-Match", value)
+		if err := httpkit.Match(r, "current"); err != nil {
+			t.Errorf("If-Match %q returned %v", value, err)
+		}
+	}
+	r := httptest.NewRequestWithContext(t.Context(), http.MethodPatch, "/", nil)
+	r.Header.Set("If-Match", `W/"stale"`)
+	if p, ok := httpkit.ProblemFor(httpkit.Match(r, "current")); !ok || p.Status != 412 || p.Code != "etag_mismatch" {
+		t.Fatalf("stale If-Match returned %+v", p)
+	}
+}
+
+func TestOptionalReplayKey(t *testing.T) {
+	t.Parallel()
+	s := &Server{}
+	r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/", nil)
+	claim, stored, err := s.replay(r, nil, authz.Principal{User: authz.User{ID: "actor"}}, nil)
+	if err != nil || stored != nil {
+		t.Fatalf("unkeyed request returned %+v, %v", stored, err)
+	}
+	if err := s.completeReplay(r, nil, claim, httpkit.OK("created")); err != nil {
+		t.Fatal(err)
+	}
+	r.Header.Set("Idempotency-Key", strings.Repeat("x", 201))
+	_, _, invalid := s.replay(r, nil, authz.Principal{}, nil)
+	if p, ok := httpkit.ProblemFor(invalid); !ok || p.Status != 400 || p.Code != "idempotency_key_invalid" {
+		t.Fatalf("oversized key returned %+v", p)
+	}
+}

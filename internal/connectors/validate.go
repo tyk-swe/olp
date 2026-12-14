@@ -17,9 +17,6 @@ func (c Config) ValidateProfile() error {
 	if c.Plugin == nil && len(c.PluginOptions) > 0 {
 		return errors.New("only plugin profiles declare options")
 	}
-	if c.ProfileID == "" || c.ProfileRevision == "" {
-		return errors.New("provider configuration requires profile_id and profile_revision")
-	}
 	p, err := c.profile()
 	if err != nil {
 		return err
@@ -90,37 +87,28 @@ func (c Config) validateProfileVendor(p Profile) error {
 	return nil
 }
 
-func (c Config) validateSemanticHeaders(p Profile) error {
+func (c Config) validateSemanticHeaders(_ Profile) error {
 	if len(c.SemanticHeaders) > 16 || len(c.QuerySettings) > 16 {
 		return errors.New("use at most 16 semantic headers and query settings")
 	}
 	seen := make(map[string]bool, len(c.SemanticHeaders))
 	for name, value := range c.SemanticHeaders {
 		key := textproto.CanonicalMIMEHeaderKey(name)
-		if seen[key] || !slices.Contains(p.SemanticHeaders, key) || len(value) > 2048 || !httpguts.ValidHeaderFieldValue(value) {
-			return errors.New("semantic header is duplicated, malformed or outside the profile allowlist")
+		if seen[key] || !ConfigurableHeader(name) || len(value) > 2048 || !httpguts.ValidHeaderFieldValue(value) {
+			return errors.New("semantic header is duplicated, malformed or reserved")
 		}
 		seen[key] = true
 		if slices.ContainsFunc(c.CredentialHeaders, func(h string) bool { return strings.EqualFold(h, key) }) {
 			return errors.New("semantic headers cannot also be credential headers")
 		}
-		if key == "Anthropic-Version" && value != p.DialectRevision {
-			return errors.New("Anthropic version must match the selected profile revision")
-		}
 	}
 	return nil
 }
 
-func (c Config) validateQuerySettings(p Profile) error {
+func (c Config) validateQuerySettings(_ Profile) error {
 	for name, value := range c.QuerySettings {
-		if name == "$xgafv" && value != "1" && value != "2" {
-			return errors.New("Google $xgafv query value must be 1 or 2")
-		}
-		if name == "api-version" && value != c.APIVersion {
-			return errors.New("api-version query must match the configured API revision")
-		}
-		if !slices.Contains(p.QuerySettings, name) || len(value) > 2048 || strings.ContainsAny(value, "\r\n\x00") {
-			return errors.New("query setting is outside the profile allowlist")
+		if name == "" || len(name) > 2048 || len(value) > 2048 || strings.ContainsAny(name, "\r\n\x00") || strings.ContainsAny(value, "\r\n\x00") {
+			return errors.New("query setting is malformed or too long")
 		}
 	}
 	return nil
@@ -136,40 +124,13 @@ func (c Config) validateCredentialHeaderConflicts(p Profile) error {
 }
 
 func validateProfileEndpoint(c Config, u *url.URL) error {
-	if c.ProfileID == "gemini-decisions" && !strings.HasSuffix(strings.TrimRight(u.Path, "/"), "/v1beta") {
-		return errors.New("Gemini Decisions endpoint must end at /v1beta")
-	}
-	if (c.ProfileID == "cohere-embed-v2" || c.ProfileID == "cohere-rerank-v2" || c.ProfileID == "cohere-v2") &&
-		strings.EqualFold(u.Hostname(), "api.cohere.ai") && strings.TrimRight(u.Path, "/") != "/v2" {
-		return errors.New("Cohere native v2 requires the /v2 endpoint; the compatibility/v1 preset is a separate API")
-	}
-	if traits := c.traits(); traits.googleService != "" {
-		if u.Path != "/v1/"+vertexResource(c.CloudProject, c.CloudRegion)+traits.vertexPath {
-			return errors.New(traits.misplaced)
-		}
-		return nil
-	}
-	return validateHostingEndpoint(c, u)
-}
-
-func validateHostingEndpoint(c Config, u *url.URL) error {
 	switch c.Hosting() {
-	case "bedrock-knowledge-bases":
-		if u.Path != "" {
-			return errors.New("Knowledge Bases endpoint must be a service origin")
-		}
 	case pluginHosting:
-		if c.Endpoint != c.Plugin.Address(c.PluginOptions) {
-			return errors.New("a plugin provider's endpoint is its profile's address, with its options in place")
-		}
-	case "direct-gemini-interactions", "direct-gemini-live":
-		if u.Path != "/v1beta" {
-			return errors.New("Gemini lifecycle endpoint must end at /v1beta")
+		address, err := url.Parse(c.Plugin.Address(c.PluginOptions))
+		if err != nil || Origin(u) != Origin(address) {
+			return errors.New("a plugin endpoint must use its profile's origin")
 		}
 	case "azure-v1":
-		if u.Path != "" && u.Path != "/openai/v1" {
-			return errors.New("Azure v1 endpoint must be the resource origin or /openai/v1")
-		}
 		if c.APIVersion != "" || c.CloudProject != "" || c.CloudRegion != "" {
 			return errors.New("Azure v1 does not use a dated api_version, project or region field")
 		}
@@ -177,8 +138,8 @@ func validateHostingEndpoint(c Config, u *url.URL) error {
 			return errors.New("Azure deployment is malformed")
 		}
 	case "azure-responses-legacy":
-		if u.Path != "" || c.CloudProject != "" || c.CloudRegion != "" {
-			return errors.New("legacy Azure Responses requires a resource origin and API version")
+		if c.CloudProject != "" || c.CloudRegion != "" {
+			return errors.New("legacy Azure Responses does not use project or region fields")
 		}
 		if _, err := time.Parse("2006-01-02", strings.TrimSuffix(c.APIVersion, "-preview")); err != nil {
 			return errors.New("legacy Azure Responses requires a dated API version")
@@ -204,7 +165,7 @@ func (c Config) Validate(policy EndpointPolicy) error {
 		return err
 	}
 	if c.Kind == KindVertexAI && !c.VertexDestination(u) {
-		return errors.New("Vertex credentials require the Google endpoint for the configured location and system trust roots")
+		return errors.New("Vertex credentials require a secure configured endpoint")
 	}
 	if err := validateProfileEndpoint(c, u); err != nil {
 		return err
@@ -228,16 +189,13 @@ var kindValidators = map[Kind]func(Config, *url.URL) error{
 }
 
 func validateAzureAISearch(c Config, u *url.URL) error {
-	if c.ProfileID != "azure-ai-search" || u.Path != "" || c.CloudRegion != "" || c.CloudProject != "" || c.Deployment != "" || c.APIVersion != "2025-09-01" {
-		return errors.New("Azure AI Search requires its dedicated profile, a service origin and api_version 2025-09-01")
+	if u.Path != "" || c.CloudRegion != "" || c.CloudProject != "" || c.Deployment != "" || strings.TrimSpace(c.APIVersion) == "" {
+		return errors.New("Azure AI Search requires its dedicated profile, a service origin and an api_version")
 	}
 	return nil
 }
 
-func validateAzureOpenAI(c Config, u *url.URL) error {
-	if u.Path != "" {
-		return errors.New("Azure endpoint must be a resource origin")
-	}
+func validateAzureOpenAI(c Config, _ *url.URL) error {
 	if !ModelValid(c.Kind, c.Deployment) {
 		return errors.New("Azure deployment must be a valid deployment identifier")
 	}
@@ -262,22 +220,22 @@ func validateVertexAI(c Config, _ *url.URL) error {
 	return nil
 }
 
-func validateSageMaker(c Config, u *url.URL) error {
+func validateSageMaker(c Config, _ *url.URL) error {
 	if !cloudIdentifier.MatchString(c.CloudRegion) {
 		return errors.New("SageMaker requires an AWS region")
 	}
-	if u.Path != "" || c.CloudProject != "" || c.Deployment != "" || c.APIVersion != "" {
-		return errors.New("SageMaker uses a runtime endpoint origin and region; models name the endpoint")
+	if c.CloudProject != "" || c.Deployment != "" || c.APIVersion != "" {
+		return errors.New("SageMaker uses a runtime endpoint and region")
 	}
 	return nil
 }
 
-func validateWatsonx(c Config, u *url.URL) error {
+func validateWatsonx(c Config, _ *url.URL) error {
 	if !cloudIdentifier.MatchString(c.CloudRegion) || !cloudIdentifier.MatchString(c.CloudProject) {
 		return errors.New("watsonx requires a region and a project ID")
 	}
-	if u.Path != "" || c.Deployment != "" {
-		return errors.New("watsonx uses a regional endpoint origin, region and project")
+	if c.Deployment != "" {
+		return errors.New("watsonx uses a regional endpoint, region and project")
 	}
 	if date, err := time.Parse(time.DateOnly, c.APIVersion); c.APIVersion != "" && (err != nil || date.Year() < 2024) {
 		return errors.New("watsonx api_version must be a YYYY-MM-DD date")

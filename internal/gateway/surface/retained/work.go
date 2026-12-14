@@ -119,7 +119,7 @@ func (s surface) readRetainedWork(r *http.Request, x *kernel.Run, authority keya
 	if err != nil {
 		return retainedWorkRequest{}, err
 	}
-	source, parseErr := oif.ParseJSON(body, oif.Limits{MaxBytes: int(s.kernel.Entry.Config.MaxBodyBytes)})
+	source, parseErr := oif.ParseJSON(body, oif.Limits{AllowDuplicateKeys: true, MaxBytes: int(s.kernel.Entry.Config.MaxBodyBytes)})
 	if parseErr != nil || source.Root().Kind() != oif.Object {
 		return retainedWorkRequest{}, fault.InvalidRequest("invalid_request", "A valid JSON object is required.", nil)
 	}
@@ -281,7 +281,7 @@ func (q retainedWorkRequest) accept(ctx context.Context, target retainedWorkTarg
 	if readErr != nil || native.StatusCode < 200 || native.StatusCode >= 300 {
 		return nil, fault.ServerError(502, "provider_protocol_error", "The provider returned an unsupported resource response.")
 	}
-	source, parseErr := oif.ParseJSON(response, oif.Limits{MaxBytes: pinned.RetainedBodyLimit})
+	source, parseErr := oif.ParseJSON(response, oif.Limits{AllowDuplicateKeys: true, MaxBytes: pinned.RetainedBodyLimit})
 	if parseErr != nil || source.Root().Kind() != oif.Object {
 		return nil, fault.ServerError(502, "provider_protocol_error", "The provider returned an invalid response.")
 	}

@@ -167,7 +167,6 @@ export type ApiKeyPolicyResult =
 export function compileApiKeyPolicy(
   form: ApiKeyFormState,
   context: ApiKeyPolicyContext,
-  now: Date,
   incompleteExpiry = false
 ): ApiKeyPolicyResult {
   const editing = context.kind === 'update' ? context.key : null;
@@ -187,8 +186,7 @@ export function compileApiKeyPolicy(
     weeklyCostLimit: form.weeklyCostLimit,
     expiresAt: expiryUnchanged(form, editing) ? undefined : form.expiresAt,
     priority: form.priority,
-    maxPriority: form.maxPriority,
-    now
+    maxPriority: form.maxPriority
   });
   const numericErrors = Object.fromEntries(
     (['requestsPerMinute', 'tokensPerMinute', 'maxConcurrency'] as const)

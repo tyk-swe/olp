@@ -3,11 +3,18 @@ import { goto } from '$app/navigation';
 import { resolve } from '$app/paths';
 import { confirmAction } from '#lib/components/confirm.js';
 import { notify } from '#lib/components/toasts.svelte.js';
+import { overviewKeys } from '#lib/features/overview/api.js';
 import { routeKeys } from '#lib/domain/routes/api.js';
 import { errorMessage } from '#lib/management/http.js';
 import type { MutationIntent } from '#lib/editing/mutationIntent.js';
 import { initialConcurrentEdit, markSaved, type ConcurrentEditState } from '#lib/editing/concurrentEdit.js';
-import { createRouteDraft, deleteRouteDraft, replaceRouteDraft, type RouteDraft } from '#lib/features/routes/api.js';
+import {
+  activateRoute,
+  createRouteDraft,
+  deleteRouteDraft,
+  replaceRouteDraft,
+  type RouteDraft
+} from '#lib/features/routes/api.js';
 import { buildCreateRouteDraftInput, buildReplaceRouteDraftInput } from './routeDraftInput.js';
 import type { RouteEditorValues } from './routeEditor.js';
 import type { RouteModelOption } from './routeTargetModel.js';
@@ -32,6 +39,7 @@ export function createDraft(
   port: RouteDraftPort,
   submission: {
     readonly intent: MutationIntent;
+    readonly activate?: MutationIntent;
     readonly values: RouteEditorValues;
     readonly models: RouteModelOption[];
     readonly onCreated: (id: string) => void;
@@ -39,7 +47,7 @@ export function createDraft(
   }
 ) {
   return port.run('save', async (isCurrent, samePrincipal) => {
-    const { id } = await submission.intent.submit(
+    const { id, etag } = await submission.intent.submit(
       buildCreateRouteDraftInput(submission.values, submission.models),
       (input, requestId) => createRouteDraft(input, requestId)
     );
@@ -47,7 +55,17 @@ export function createDraft(
     if (isCurrent()) {
       submission.onCreated(id);
       port.setSync(initialConcurrentEdit());
-      notify('Draft saved.');
+      if (submission.activate) {
+        try {
+          const activation = await submission.activate.submit({ id, etag }, activateRoute);
+          if (!samePrincipal()) return;
+          void port.queryClient.invalidateQueries({ queryKey: overviewKeys.root });
+          if (isCurrent()) notify(`Route activated as revision ${activation.revision}.`);
+        } catch (cause) {
+          if (!samePrincipal()) return;
+          if (isCurrent()) notify(`Draft saved. Activation could not be confirmed. ${errorMessage(cause)}`, 'warning');
+        }
+      } else notify('Draft saved.');
     }
     try {
       await port.queryClient.invalidateQueries({ queryKey: routeKeys.lists }, { throwOnError: true });
@@ -62,13 +80,18 @@ export function saveDraft(
   port: RouteDraftPort,
   current: RouteDraft,
   values: RouteEditorValues,
-  editVersion: () => number
+  editVersion: () => number,
+  overwrite = false
 ) {
   return port.run('save', async (isCurrent, samePrincipal) => {
     const snapshotEtag = port.sync().snapshotEtag;
     if (!snapshotEtag) throw new Error('Reload the draft before saving.');
     const submittedVersion = editVersion();
-    const updated = await replaceRouteDraft(current.id, snapshotEtag, buildReplaceRouteDraftInput(values));
+    const updated = await replaceRouteDraft(
+      current.id,
+      overwrite ? undefined : snapshotEtag,
+      buildReplaceRouteDraftInput(values)
+    );
     if (!samePrincipal()) return;
     port.queryClient.setQueryData(routeKeys.draft(current.id), updated);
     void port.queryClient.invalidateQueries({ queryKey: routeKeys.details });

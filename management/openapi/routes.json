@@ -2292,7 +2292,6 @@
       },
       "RouteFixtureFile": {
         "type": "object",
-        "additionalProperties": false,
         "description": "A local synthetic fixture set. The complete JSON file must not exceed 256 KiB.",
         "properties": {
           "synthetic": {
@@ -2318,7 +2317,6 @@
       },
       "RouteFixture": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "name": {
             "type": "string",
@@ -2388,7 +2386,6 @@
       },
       "RouteFixtureReport": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "published_revision_id": {
             "type": "string",
@@ -2434,7 +2431,6 @@
       },
       "RouteFixtureResult": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "name": {
             "type": "string"
@@ -2478,7 +2474,6 @@
       },
       "RouteFixturePlan": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "winner": {
             "oneOf": [
@@ -2525,7 +2520,6 @@
       },
       "RouteFixtureTarget": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "route": {
             "type": "string"
@@ -2550,7 +2544,6 @@
       },
       "RouteFixtureDecision": {
         "type": "object",
-        "additionalProperties": false,
         "description": "A redacted target decision. Multiple rows may describe a target if its credential slots differed.",
         "properties": {
           "route": {
@@ -2625,7 +2618,6 @@
       },
       "RouteFixtureSelector": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "route": {
             "type": "string"
@@ -3123,7 +3115,6 @@
         "type": "object"
       },
       "RouteSimulationTargetResponse": {
-        "additionalProperties": false,
         "properties": {
           "decision": {
             "$ref": "./shared.json#/components/schemas/RoutingDecision"
@@ -3372,11 +3363,9 @@
           "mode",
           "seed"
         ],
-        "type": "object",
-        "additionalProperties": false
+        "type": "object"
       },
       "SimulationRequest": {
-        "additionalProperties": false,
         "properties": {
           "api_key_id": {
             "format": "uuid",
@@ -3514,7 +3503,6 @@
       },
       "SimulationOperation": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "operation": {
             "type": "string"
@@ -3686,11 +3674,10 @@
       },
       "RouteTemplateRequest": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "name": {
             "type": "string",
-            "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$",
             "description": "Unique template name."
           },
           "provider_selector": {
@@ -3828,7 +3815,7 @@
         "properties": {
           "name": {
             "type": "string",
-            "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$",
             "description": "Unique template name."
           },
           "provider_selector": {
@@ -3922,7 +3909,7 @@
         "properties": {
           "name": {
             "type": "string",
-            "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$",
             "description": "Unique template name."
           },
           "provider_selector": {

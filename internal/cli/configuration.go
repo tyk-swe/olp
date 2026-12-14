@@ -40,10 +40,10 @@ func (runner Runner) configuration(ctx context.Context, args []string) error {
 	if len(positional) != 0 {
 		return errors.New("configuration commands take named file options")
 	}
-	if err = checkOptions(opts, "file", "plan-file", "bindings-file", "external-bindings-file", "code-bindings-file", "output", "idempotency-key"); err != nil {
+	if err = checkOptions(opts, "url", "token", "file", "plan-file", "bindings-file", "external-bindings-file", "code-bindings-file", "output", "idempotency-key"); err != nil {
 		return err
 	}
-	client, err := runner.client()
+	client, err := runner.client(opts)
 	if err != nil {
 		return err
 	}
@@ -187,7 +187,7 @@ func (runner Runner) loadSavedPlan(command string, opts options, call func(strin
 		if err = json.Unmarshal(exported.Body, &destination); err != nil || destination.Digest == "" {
 			return SavedPlan{}, errors.New("destination export has no digest")
 		}
-		saved = SavedPlan{Version: 1, Destination: strings.TrimSuffix(runner.Getenv("OLP_MANAGEMENT_URL"), "/"), DestinationDigest: destination.Digest, Document: data}
+		saved = SavedPlan{Version: 1, Destination: strings.TrimSuffix(runner.managementURL(opts), "/"), DestinationDigest: destination.Digest, Document: data}
 	case "apply":
 		if opts.one("plan-file") == "" {
 			return SavedPlan{}, errors.New("config apply requires --plan-file PLAN")
@@ -203,7 +203,7 @@ func (runner Runner) loadSavedPlan(command string, opts options, call func(strin
 		if err != nil || intentDigest != saved.IntentDigest {
 			return SavedPlan{}, errors.New("saved configuration intent changed; compute a new plan")
 		}
-		if strings.TrimSuffix(saved.Destination, "/") != strings.TrimSuffix(runner.Getenv("OLP_MANAGEMENT_URL"), "/") {
+		if strings.TrimSuffix(saved.Destination, "/") != strings.TrimSuffix(runner.managementURL(opts), "/") {
 			return SavedPlan{}, errors.New("saved plan was computed for a different destination")
 		}
 		if len(saved.Plan.Blockers) != 0 || len(saved.Plan.Conflicts) != 0 {

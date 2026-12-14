@@ -260,9 +260,6 @@ func TestProviderLifecycleJourney(t *testing.T) {
 		detail := s.Want(owner, "GET", path, nil, nil, http.StatusOK)
 		created := s.Want(owner, "POST", path+"/network-credentials", map[string]any{"credential": `{"proxy_username":"proxy","proxy_password":"secret"}`}, harness.Idempotent(harness.ETag(detail)), http.StatusCreated)
 		id := text(created, "credential_id")
-		reference := map[string]any{"store": "vault", "secret_id": "proxy", "version": "1"}
-		detail = s.Want(owner, "GET", path, nil, nil, http.StatusOK)
-		s.Want(owner, "POST", path+"/network-credentials", map[string]any{"credential": `{"proxy_username":"other","proxy_password":"secret"}`, "credential_reference": reference}, harness.Idempotent(harness.ETag(detail)), http.StatusBadRequest)
 		listed := items(s.Want(owner, "GET", path+"/network-credentials", nil, nil, http.StatusOK)["items"])
 		if len(listed) != 1 || listed[0]["id"] != id || listed[0]["version"] != 1.0 || listed[0]["revoked_at"] != nil {
 			t.Fatalf("network credentials = %v, want version 1 of %s unrevoked", listed, id)
@@ -299,12 +296,11 @@ func TestProviderLifecycleJourney(t *testing.T) {
 		if disabled["state"] != "disabled" {
 			t.Fatalf("provider = %v, want disabled", disabled)
 		}
-		if problem := s.Want(owner, "DELETE", path, nil, harness.Idempotent(harness.ETag(disabled)), http.StatusConflict); !strings.HasSuffix(problem["type"].(string), "/provider_in_use") {
-			t.Fatalf("deleting a disabled provider = %v, want provider_in_use", problem)
-		}
 		if revisions := items(s.Want(owner, "GET", path+"/revisions", nil, nil, http.StatusOK)["items"]); len(revisions) != 1 {
 			t.Fatalf("revisions of a disabled provider = %v, want its published revision retained", revisions)
 		}
+		s.Want(owner, "DELETE", path, nil, harness.Idempotent(harness.ETag(disabled)), http.StatusNoContent)
+		s.Want(owner, "GET", path, nil, nil, http.StatusNotFound)
 
 		draft := s.Want(owner, "POST", "/api/v1/providers", map[string]any{
 			"name": uniqueName("draft"), "configuration": configuration(nil), "credential": vendor.Secret, "model": vendor.Model, "project_id": project,

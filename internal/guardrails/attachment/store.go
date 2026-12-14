@@ -115,20 +115,6 @@ func Place(ctx context.Context, tx pgx.Tx, actor string, a guardrails.Attachment
 	if err != nil || current == a.PolicyRevisionID {
 		return false, err
 	}
-	if err := requireSamePolicy(ctx, tx, current, a.PolicyRevisionID, "An additive attachment cannot replace a different policy at this position."); err != nil {
-		return false, err
-	}
 	_, err = repoint(ctx, tx, id, a.PolicyRevisionID)
 	return true, err
-}
-
-func requireSamePolicy(ctx context.Context, tx pgx.Tx, current, next, refusal string) error {
-	var same bool
-	if err := tx.QueryRow(ctx, "SELECT a.policy_id=b.policy_id FROM olp.guardrail_policy_revisions a,olp.guardrail_policy_revisions b WHERE a.id=$1 AND b.id=$2", current, next).Scan(&same); err != nil {
-		return err
-	}
-	if !same {
-		return problem.Invalid("guardrail_attachments", refusal)
-	}
-	return nil
 }

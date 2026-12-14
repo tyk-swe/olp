@@ -4,7 +4,7 @@ import { wholeNumber } from '#lib/editing/validation.js';
 import { OPERATION_KINDS } from '#lib/management/enums.js';
 import { REQUEST_PAGE_SIZE } from '#lib/management/pageSizes.js';
 import { filteredUrlList } from '#lib/listing/filteredUrlList.js';
-import { preservedTime, rangeProblem, timeProblem, uuidProblem } from '#lib/listing/filters.js';
+import { preservedTime, rangeProblem, timeProblem } from '#lib/listing/filters.js';
 import type { FilteredListState } from '#lib/listing/pagination.js';
 
 export type RequestForm = {
@@ -62,12 +62,6 @@ export function requestFilters(state: RequestForm, applied?: RequestQuery): Requ
 }
 
 export function requestProblem(form: RequestForm, fromUrl = false, applied?: RequestQuery): string | null {
-  const ids = uuidProblem([
-    [form.providerId, 'Provider ID'],
-    [form.apiKeyId, 'API key ID'],
-    [form.projectId, 'Project ID']
-  ]);
-  if (ids) return ids;
   const conflict = sessionFilterProblem(
     form.sessionId.trim(),
     form.attributionKey.trim(),

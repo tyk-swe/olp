@@ -56,7 +56,7 @@ func reasoningLevelError(path, level string) error {
 	return requestError(path, fmt.Sprintf("The selected protocol cannot represent reasoning level %q", level))
 }
 
-func decodeReasoningLevel(v json.RawMessage, path string, family wire.Format) (string, error) {
+func decodeReasoningLevel(v json.RawMessage, path string) (string, error) {
 	if !present(v) {
 		return "", nil
 	}
@@ -64,15 +64,11 @@ func decodeReasoningLevel(v json.RawMessage, path string, family wire.Format) (s
 	if err := json.Unmarshal(v, &level); err != nil {
 		return "", requestError(path, "Reasoning effort must be a string")
 	}
-	level = strings.ToLower(strings.TrimSpace(level))
-	if !SupportsReasoningLevel(family, level) {
-		return "", reasoningLevelError(path, level)
-	}
-	return level, nil
+	return strings.ToLower(strings.TrimSpace(level)), nil
 }
 
 func decodeChatReasoning(v json.RawMessage, c *Generation) error {
-	level, err := decodeReasoningLevel(v, "reasoning_effort", wire.Chat)
+	level, err := decodeReasoningLevel(v, "reasoning_effort")
 	if err != nil {
 		return err
 	}
@@ -89,7 +85,7 @@ func decodeResponsesReasoning(v json.RawMessage, c *Generation) error {
 	if err != nil {
 		return err
 	}
-	level, err := decodeReasoningLevel(r.take("effort"), "reasoning.effort", wire.Responses)
+	level, err := decodeReasoningLevel(r.take("effort"), "reasoning.effort")
 	if err != nil {
 		return err
 	}
@@ -100,12 +96,7 @@ func decodeResponsesReasoning(v json.RawMessage, c *Generation) error {
 		if err := json.Unmarshal(summary, &value); err != nil {
 			return requestError("reasoning.summary", "Reasoning summary must be a string")
 		}
-		switch value {
-		case "auto", "concise", "detailed":
-			c.reasoning.visible = level != "none"
-		default:
-			return requestError("reasoning.summary", fmt.Sprintf("The selected protocol cannot represent reasoning summary %q", value))
-		}
+		c.reasoning.visible = level != "none"
 	}
 	r.finish()
 	return nil
@@ -132,26 +123,23 @@ func decodeAnthropicReasoning(r *reader, c *Generation) error {
 			if err := json.Unmarshal(budget, &value); err != nil {
 				return requestError("thinking.budget_tokens", "thinking.budget_tokens must be an integer")
 			}
-			// Anthropic requires enabled thinking budgets of at least 1024 tokens.
-			// https://platform.claude.com/docs/en/build-with-claude/extended-thinking#budget-rules-and-tuning checked 2026-12-07.
-			if value < 1024 {
-				return requestError("thinking.budget_tokens", fmt.Sprintf("thinking.budget_tokens %d is below the minimum 1024", value))
+			if value <= 0 {
+				return requestError("thinking.budget_tokens", "thinking.budget_tokens must be positive")
 			}
 			c.reasoning.budget = value
 		default:
 			return unsupported("thinking.type")
 		}
 		if display := thinking.take("display"); present(display) {
-			if kind != "adaptive" && kind != "enabled" {
-				return unsupported("thinking.display")
+			var mode string
+			if json.Unmarshal(display, &mode) != nil {
+				return requestError("thinking.display", "thinking.display must be a string")
 			}
-			switch str(display) {
+			switch mode {
 			case "summarized":
 				c.reasoning.visible = true
 			case "omitted":
 				c.reasoning.hidden = true
-			default:
-				return unsupported("thinking.display")
 			}
 		}
 		thinking.finish()
@@ -177,14 +165,7 @@ func decodeGeminiReasoning(v json.RawMessage, c *Generation) error {
 		if err := json.Unmarshal(levelValue, &level); err != nil {
 			return requestError("generationConfig.thinkingConfig.thinkingLevel", "thinkingLevel must be a string")
 		}
-		if level != strings.ToLower(level) && level != strings.ToUpper(level) {
-			return reasoningLevelError("generationConfig.thinkingConfig.thinkingLevel", level)
-		}
-		spelled := level
 		level = strings.ToLower(level)
-		if !SupportsReasoningLevel(wire.Gemini, level) {
-			return reasoningLevelError("generationConfig.thinkingConfig.thinkingLevel", spelled)
-		}
 	}
 	budget := int64(0)
 	if present(budgetValue) {

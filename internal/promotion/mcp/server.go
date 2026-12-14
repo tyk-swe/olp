@@ -19,7 +19,7 @@ import (
 
 const (
 	kind       = contract.ConfigurationPlanItemKindMcpServer
-	maxServers = 128
+	maxServers = registration.MaxServers
 )
 
 type Server struct {
@@ -52,7 +52,7 @@ type key [2]string
 func Parse(document contract.ConfigurationDocument, policy *egress.Policy) ([]Server, error) {
 	entries := ptr.Value(document.McpServers)
 	if len(entries) > maxServers {
-		return nil, problem.Invalid("mcp_servers", "Declare at most 128 MCP servers.")
+		return nil, problem.Invalid("mcp_servers", "Declare at most 1024 MCP servers.")
 	}
 	servers, err := promotion.TryMapIndex(entries, func(index int, entry contract.ConfigurationMCPServer) (Server, error) {
 		return parseEntry(entry, entries[:index], policy)

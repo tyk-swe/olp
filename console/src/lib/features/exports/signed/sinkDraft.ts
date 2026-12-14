@@ -48,7 +48,7 @@ function nameError(name: string) {
 
 function destinationError(destination: string) {
   const trimmed = destination.trim();
-  return URL.canParse(trimmed) && new URL(trimmed).protocol === 'https:' ? undefined : 'Enter an HTTPS URL.';
+  return URL.canParse(trimmed) && /^https?:\/\//i.test(trimmed) ? undefined : 'Enter an HTTP or HTTPS URL.';
 }
 
 function streamsError({ streams, project }: SinkDraft) {

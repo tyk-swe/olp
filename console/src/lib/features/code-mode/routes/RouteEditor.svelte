@@ -242,7 +242,6 @@
 
 <ResourceEditorForm
   title="route"
-  creating={!persisted}
   {allowed}
   {validate}
   {referenceError}
@@ -260,7 +259,9 @@
     paid_fallback_targets: 'paidTargets',
     tools: 'researchAccount'
   }}
-  lockFields={!!pendingPublishRequestId}
+  onEdit={() => {
+    pendingPublishRequestId = null;
+  }}
   submitLabel={pendingPublishRequestId ? 'Retry publish' : 'Save & publish'}
   submittingLabel="Publishing…"
   secondarySubmitLabel={pendingPublishRequestId ? undefined : 'Save draft'}

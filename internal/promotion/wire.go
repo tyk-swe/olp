@@ -9,9 +9,7 @@ import (
 
 	"github.com/oapi-codegen/nullable"
 	"github.com/tyk-swe/olp/internal/access/contract"
-	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/problem"
-	"github.com/tyk-swe/olp/internal/platform/httpwire"
 )
 
 func Convert[T any](from any) (T, error) {
@@ -32,10 +30,7 @@ func ConvertUnique[T any](from any) (T, error) {
 	if err != nil {
 		return to, err
 	}
-	if err := httpwire.ValidateUnique(data, &to, int64(max(len(data), 1))); err != nil {
-		return to, err
-	}
-	if err := oif.DecodeStrict(data, &to); err != nil {
+	if err := json.Unmarshal(data, &to); err != nil {
 		return to, problem.Fail(400, "invalid_json", "The request body is not valid for this operation.")
 	}
 	return to, nil

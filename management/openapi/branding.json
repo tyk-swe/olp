@@ -86,7 +86,6 @@
     "schemas": {
       "InstallationBrandingResponse": {
         "type": "object",
-        "additionalProperties": false,
         "required": [
           "name",
           "logo",
@@ -115,7 +114,6 @@
               "object",
               "null"
             ],
-            "additionalProperties": false,
             "required": [
               "300",
               "400",
@@ -154,7 +152,6 @@
       },
       "UpdateInstallationBrandingRequest": {
         "type": "object",
-        "additionalProperties": false,
         "required": [
           "name",
           "logo",

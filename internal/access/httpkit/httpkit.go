@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -90,7 +91,7 @@ func Decode(r *http.Request, v any) error {
 	return httpwire.DecodeJSON(r, v)
 }
 
-const DefaultMaxBody = 64 << 10
+const DefaultMaxBody = 1 << 20
 
 type maxBodyKey struct{}
 
@@ -107,11 +108,11 @@ func DecodeUnique(r *http.Request, dst any) error {
 }
 
 func Match(r *http.Request, etag string) error {
-	value := r.Header.Get("If-Match")
-	if value == "" {
-		return problem.Fail(428, "precondition_required", "Reload the record and send its ETag in If-Match.")
+	value := strings.TrimSpace(r.Header.Get("If-Match"))
+	if value == "" || value == "*" {
+		return nil
 	}
-	if value != `"`+etag+`"` {
+	if strings.Trim(strings.TrimPrefix(value, "W/"), `"`) != etag {
 		return problem.Fail(412, "etag_mismatch", "This record changed. Reload it before saving.")
 	}
 	return nil

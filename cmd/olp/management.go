@@ -154,7 +154,7 @@ func newManagement(startup context.Context, base foundation, served serving, doc
 	signIn := identity.New(sessions, identity.Config{
 		MFA:                         localMFA,
 		OwnerCheck:                  checks.EnsureUsableOwner,
-		Bootstrap:                   func() (string, bool) { return secrets.ReadBootstrapToken(c.Secrets.BootstrapTokenFile) },
+		Bootstrap:                   c.Secrets.bootstrapToken,
 		SeedSettings:                settings.SeedDefaults,
 		ManagementNetworkRestricted: len(c.HTTP.ManagementAllowedCIDRs) != 0,
 		ResponseCacheConfigured:     core.responseCache != nil,

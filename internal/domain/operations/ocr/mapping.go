@@ -67,7 +67,7 @@ func documentURL(v oif.Value) (string, error) {
 
 func mistralFetchedDocument(source oif.Request) bool {
 	url, err := documentURL(member(source.Document().Root(), "document"))
-	return err == nil && strings.HasPrefix(url, "https://")
+	return err == nil && httpURL(url)
 }
 
 func azureFetchedDocument(source oif.Request) bool {
@@ -194,7 +194,7 @@ func dataURL(s string) (string, string, error) {
 		return "", "", invalid("document")
 	}
 	mimeType := strings.TrimSuffix(strings.TrimPrefix(meta, "data:"), ";base64")
-	if !vertexMimeTypes[mimeType] || !validBase64(content) {
+	if mimeType == "" || !validBase64(content) {
 		return "", "", invalid("document")
 	}
 	return content, mimeType, nil
@@ -225,7 +225,7 @@ func project(source oif.Request, result oif.Result, view oif.View, route string)
 
 func azureSource(rawURL string) (string, string, error) {
 	switch {
-	case strings.HasPrefix(rawURL, "https://"):
+	case httpURL(rawURL):
 		return rawURL, "", nil
 	case strings.HasPrefix(rawURL, "data:"):
 		_, payload, found := strings.Cut(rawURL, ";base64,")

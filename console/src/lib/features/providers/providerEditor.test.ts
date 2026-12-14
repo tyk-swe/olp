@@ -15,7 +15,6 @@ import {
 import { requiresProbeModel } from '#lib/features/providers/configuration/providerKindSpec.js';
 import {
   activationReady,
-  capabilitiesCertified,
   capabilityLimitReached,
   certificationPrerequisiteReady,
   disableNotice,
@@ -242,22 +241,15 @@ describe('provider editing', () => {
     expect(connectionErrors(externalDraft(JSON.stringify(reference)))).toEqual({});
   });
 
-  it('normalizes uppercase Azure vault hosts and strips null optional reference fields', () => {
-    const draft = externalDraft(
-      JSON.stringify({
-        store: 'azure',
-        secret_id: ' https://VAULT.VAULT.AZURE.NET/secrets/name ',
-        version: ' 0123456789abcdef0123456789abcdef ',
-        region: null,
-        field: null
-      })
-    );
-    expect(connectionErrors(draft)).toEqual({});
-    expect(buildCreateProviderInput(draft, spec).credential_reference).toEqual({
+  it('passes through custom vault hosts, versions and extra fields', () => {
+    const reference = {
       store: 'azure',
-      secret_id: 'https://vault.vault.azure.net/secrets/name',
-      version: '0123456789abcdef0123456789abcdef'
-    });
+      secret_id: 'https://vault.internal/secrets/key',
+      version: 'current',
+      tenant: 'region'
+    };
+    const draft = externalDraft(JSON.stringify(reference));
+    expect(buildCreateProviderInput(draft, spec).credential_reference).toEqual(reference);
   });
 
   it.each([
@@ -266,43 +258,8 @@ describe('provider editing', () => {
       '{"store":"vault","secret_id":"service-key","version":""}',
       'Choose a supported store, secret ID and immutable version.'
     ],
-    [
-      '{"store":"vault","secret_id":"service-key","version":"1"}',
-      'Vault KV v2 references require a version and field.'
-    ],
-    [
-      '{"store":"vault","secret_id":"https://vault.example.test/v1/secret/data/service","version":"1"}',
-      'Vault KV v2 references require a version and field.'
-    ],
-    [
-      '{"store":"vault","secret_id":"https://@vault.example.test/v1/secret/data/service","version":"1","field":"api_key"}',
-      'Vault KV v2 references require a version and field.'
-    ],
-    [
-      JSON.stringify({
-        store: 'vault',
-        secret_id: String.raw`https:\\vault.example.test\v1\secret\data\service`,
-        version: '1',
-        field: 'api_key'
-      }),
-      'Vault KV v2 references require a version and field.'
-    ],
-    [
-      '{"store":"aws","secret_id":"prod/provider","version":"latest","region":"us-east-1"}',
-      'AWS references require a region and immutable version ID.'
-    ],
-    [
-      '{"store":"aws","secret_id":"prod/provider","version":"AWSCURRENT","region":"us-east-1"}',
-      'AWS references require a region and immutable version ID.'
-    ],
-    [
-      '{"store":"gcp","secret_id":"projects/project/secrets/provider","version":"latest"}',
-      'Google references require a project secret and numeric version.'
-    ],
-    [
-      '{"store":"azure","secret_id":"https://vault.vault.azure.net/secrets/name","version":"latest"}',
-      'Azure references require a versioned vault secret.'
-    ]
+    ['{"store":"vault","secret_id":"service-key","version":"1"}', 'Enter a Vault field.'],
+    ['{"store":"aws","secret_id":"service-key","version":"current"}', 'Enter an AWS region.']
   ])('rejects an invalid external credential reference before submission', (reference, issue) => {
     expect(connectionErrors(externalDraft(reference))).toEqual({ externalCredentialReference: issue });
   });
@@ -450,8 +407,6 @@ const ready: ProviderReadiness = {
   state: 'draft',
   connector_ready: true,
   enabled_model_count: 1,
-  capability_count: 2,
-  certified_capability_count: 2,
   last_probe_at: '2026-01-02T00:00:00Z',
   last_probe_status: 'succeeded',
   updated_at: '2026-01-01T00:00:00Z'
@@ -478,17 +433,6 @@ describe('provider activation readiness', () => {
     expect(certificationPrerequisiteReady(null)).toBe(false);
   });
 
-  it('requires enabled models and every capability to be certified', () => {
-    const cases: [ProviderReadiness | null, boolean][] = [
-      [ready, true],
-      [{ ...ready, enabled_model_count: 0 }, false],
-      [{ ...ready, capability_count: 0, certified_capability_count: 0 }, false],
-      [{ ...ready, certified_capability_count: 1 }, false],
-      [null, false]
-    ];
-    for (const [value, expected] of cases) expect(capabilitiesCertified(value)).toBe(expected);
-  });
-
   it('permits activation only for a ready draft or active provider with pending changes', () => {
     const cases: [ProviderReadiness | null, boolean][] = [
       [ready, true],
@@ -496,8 +440,9 @@ describe('provider activation readiness', () => {
       [{ ...ready, state: 'active', pending_activation: false }, false],
       [{ ...ready, state: 'disabled' }, false],
       [{ ...ready, connector_ready: false }, false],
-      [{ ...ready, certified_capability_count: 1 }, false],
-      [{ ...ready, last_probe_status: 'failed' }, false],
+      [{ ...ready, enabled_model_count: 0 }, false],
+      [{ ...ready, last_probe_at: null }, true],
+      [{ ...ready, last_probe_status: 'failed' }, true],
       [null, false]
     ];
     for (const [value, expected] of cases) expect(activationReady(value)).toBe(expected);

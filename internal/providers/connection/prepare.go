@@ -3,6 +3,7 @@ package connection
 import (
 	"context"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"math"
@@ -111,7 +112,7 @@ func pin(ctx context.Context, plugins PluginSource, c Configuration) (*connector
 }
 
 func (c Configuration) addressedBy(plugin *connectors.PluginProfile) Configuration {
-	if plugin == nil {
+	if plugin == nil || c.Endpoint != nil && *c.Endpoint != "" {
 		return c
 	}
 	addressed := c
@@ -295,7 +296,11 @@ func servingVendor(p Prepared) error {
 		}
 		return nil
 	}
-	if kind, ok := vendors.Kind(config.Value(p.document.Options.VendorID)); !ok || connectors.Kind(kind) != p.document.Kind {
+	kind, ok := vendors.Kind(config.Value(p.document.Options.VendorID))
+	if !ok && p.document.Kind == connectors.KindOpenAICompatible {
+		return nil
+	}
+	if !ok || connectors.Kind(kind) != p.document.Kind {
 		return invalid("configuration.options.vendor_id", "Vendor does not support this connector")
 	}
 	return nil
@@ -401,8 +406,14 @@ func ValidModelName(field, value string) error {
 const MaxCredentialBytes = 65536
 
 func ValidCredential(value string) error {
-	if len(value) == 0 || len(value) > MaxCredentialBytes || strings.ContainsRune(value, 0) || strings.ContainsAny(value, "\r\n") && !json.Valid([]byte(value)) {
-		return problem.Invalid("credential", "Use a credential of 1–65536 bytes; multiline credentials must be JSON.")
+	trimmed := strings.TrimRight(value, "\r\n")
+	if len(trimmed) == 0 || len(trimmed) > MaxCredentialBytes || strings.ContainsRune(trimmed, 0) {
+		return problem.Invalid("credential", "Use a credential of 1–65536 bytes without NUL bytes.")
+	}
+	if strings.ContainsAny(trimmed, "\r\n") && !json.Valid([]byte(trimmed)) {
+		if block, _ := pem.Decode([]byte(trimmed)); block == nil {
+			return problem.Invalid("credential", "Use JSON or PEM for multiline credentials.")
+		}
 	}
 	return nil
 }

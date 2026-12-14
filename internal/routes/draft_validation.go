@@ -61,10 +61,20 @@ func ValidateAndNormalizeDraftInput(ctx context.Context, q database.Queryer, in 
 		}
 	}
 	in.Operations = slices.Compact(slices.Sorted(slices.Values(in.Operations)))
-	if in.OverallTimeoutMS < 1 || in.OverallTimeoutMS > maxTimeoutMS {
+	if in.OverallTimeoutMS <= 0 {
+		in.OverallTimeoutMS = 60000
+	}
+	if in.OverallTimeoutMS > maxTimeoutMS {
 		return nil, problem.Invalid("overall_timeout_ms", "Use a timeout from 1 to 3600000 milliseconds.")
 	}
-	if in.MaxAttempts < 1 || in.MaxAttempts > maxAttempts {
+	if in.MaxAttempts <= 0 {
+		if slices.Contains(in.Operations, routing.PassthroughOperation) || in.Passthrough != nil {
+			in.MaxAttempts = 1
+		} else {
+			in.MaxAttempts = 2
+		}
+	}
+	if in.MaxAttempts > maxAttempts {
 		return nil, problem.Invalid("max_attempts", "Use an attempt budget from 1 to 32767.")
 	}
 	var fidelityErr error
@@ -96,10 +106,16 @@ func validateDraftTargets(ctx context.Context, q database.Queryer, in *DraftInpu
 		if t.Priority < 0 || t.Priority > maxPriority {
 			return nil, problem.Invalid("targets.priority", "Use a priority from 0 to 32767.")
 		}
-		if t.Weight < 1 || t.Weight > maxTargetWeight {
+		if t.Weight <= 0 {
+			t.Weight = 100
+		}
+		if t.Weight > maxTargetWeight {
 			return nil, problem.Invalid("targets.weight", "Use a weight from 1 to 1000000.")
 		}
-		if t.TimeoutMS < 1 || t.TimeoutMS > in.OverallTimeoutMS {
+		if t.TimeoutMS <= 0 {
+			t.TimeoutMS = in.OverallTimeoutMS
+		}
+		if t.TimeoutMS > in.OverallTimeoutMS {
 			return nil, problem.Invalid("targets.timeout_ms", "Use a target timeout from 1 millisecond up to the overall timeout.")
 		}
 		if !routing.ValidTargetTags(t.Tags) {
@@ -152,7 +168,7 @@ func lookupDraftTarget(ctx context.Context, q database.Queryer, t TargetInput, p
 	if err != nil {
 		return "", "", "", "", err
 	}
-	if !SameProject(providerProject, projectID) {
+	if providerProject != nil && !SameProject(providerProject, projectID) {
 		return "", "", "", "", problem.Fail(422, "target_project_mismatch", "Target "+strconv.Itoa(i)+" belongs to a different project than the draft.")
 	}
 	return modelID, providerID, providerName, providerModel, nil

@@ -8,7 +8,12 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 )
 
-var toolName = regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,128}$`)
+var invalidToolCharacter = regexp.MustCompile(`[^A-Za-z0-9_.:-]`)
+
+func bedrockToolName(name string) string {
+	clean := invalidToolCharacter.ReplaceAllString(name, "_")
+	return clean[:min(len(clean), 128)]
+}
 
 func encodeBedrock(c *Generation, model, operation string) (Object, error) {
 	if n := c.Parameters["n"]; present(n) && string(n) != "1" {
@@ -206,12 +211,13 @@ func encodeBedrockToolConfig(input []Tool, choice json.RawMessage) (Object, erro
 		return nil, nil
 	}
 	tools := make([]bedrockToolWrap, 0, len(input))
-	names := make(map[string]bool, len(input))
+	names := make(map[string]string, len(input))
 	for _, t := range input {
-		if !toolName.MatchString(t.Name) || names[t.Name] {
+		name := bedrockToolName(t.Name)
+		if name == "" || names[name] != "" {
 			return nil, unsupported("tool name")
 		}
-		names[t.Name] = true
+		names[name] = t.Name
 		schema := t.Schema
 		if !present(schema) {
 			schema = emptyObjectSchema
@@ -222,7 +228,7 @@ func encodeBedrockToolConfig(input []Tool, choice json.RawMessage) (Object, erro
 		tools = append(tools, bedrockToolWrap{ToolSpec: bedrockToolSpec{
 			Description: t.Description,
 			InputSchema: bedrockInputSchema{JSON: schema},
-			Name:        t.Name,
+			Name:        name,
 		}})
 	}
 	cfg := Object{"tools": raw(tools)}
@@ -241,8 +247,9 @@ func encodeBedrockToolConfig(input []Tool, choice json.RawMessage) (Object, erro
 			if e != nil {
 				return nil, e
 			}
-			name := str(fn["name"])
-			if !names[name] {
+			original := str(fn["name"])
+			name := bedrockToolName(original)
+			if original == "" || names[name] != original {
 				return nil, unsupported("unknown named tool")
 			}
 			cfg["toolChoice"] = raw(struct {

@@ -6,7 +6,6 @@
   import Button from '#lib/components/Button.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
-  import { confirmAction } from '#lib/components/confirm.js';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
@@ -76,14 +75,6 @@
 
   async function restore(revision: RouteRevision) {
     if (!canManage) return;
-    if (
-      !(await confirmAction({
-        title: `Restore revision ${revision.revision}?`,
-        body: 'It becomes a new draft. The live revision keeps serving traffic until you activate the draft.',
-        confirmLabel: 'Restore as draft'
-      }))
-    )
-      return;
     diffAction.dismiss();
     await restoreMutation.submit(
       { routeId, revisionId: revision.id },

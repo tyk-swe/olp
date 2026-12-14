@@ -1,9 +1,7 @@
 package prompts
 
 import (
-	"bytes"
 	"encoding/json"
-	"io"
 	"strings"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
@@ -12,10 +10,10 @@ import (
 )
 
 type selection struct {
-	ID         string            `json:"id"`
-	Label      string            `json:"label"`
-	RevisionID string            `json:"revision_id"`
-	Variables  map[string]string `json:"variables"`
+	ID         string                     `json:"id"`
+	Label      string                     `json:"label"`
+	RevisionID string                     `json:"revision_id"`
+	Variables  map[string]json.RawMessage `json:"variables"`
 }
 
 type reference struct {
@@ -54,23 +52,8 @@ func (ref reference) selection(doc oif.Document, family wire.Format) (selection,
 	_, hasLabel := ref.value.Lookup("label")
 	_, hasRevision := ref.value.Lookup("revision_id")
 	var chosen selection
-	dec := json.NewDecoder(bytes.NewBufferString(ref.value.Raw()))
-	if dec.Decode(&chosen) != nil || dec.Decode(new(any)) != io.EOF || chosen.ID == "" || hasLabel == hasRevision || (chosen.Label == "") == (chosen.RevisionID == "") {
-		return selection{}, ref.invalid("Specify a prompt ID, exactly one label or revision ID, and string variables.")
-	}
-	variables, ok := ref.value.Lookup("variables")
-	if !ok || variables.Kind() == oif.Null {
-		chosen.Variables = map[string]string{}
-		return chosen, nil
-	}
-	var raw map[string]json.RawMessage
-	if json.Unmarshal([]byte(variables.Raw()), &raw) != nil || raw == nil {
-		return selection{}, ref.invalid("Prompt variables must be an object of strings.")
-	}
-	for _, value := range raw {
-		if len(value) == 0 || value[0] != '"' {
-			return selection{}, ref.invalid("Prompt variables must be an object of strings.")
-		}
+	if json.Unmarshal(ref.value.Bytes(), &chosen) != nil || chosen.ID == "" || hasLabel == hasRevision || (chosen.Label == "") == (chosen.RevisionID == "") {
+		return selection{}, ref.invalid("Specify a prompt ID, exactly one label or revision ID, and optionally a variables object.")
 	}
 	return chosen, nil
 }

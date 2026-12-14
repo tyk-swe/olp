@@ -45,8 +45,6 @@ const (
 // RouteOption adjusts a route's request bounds.
 type RouteOption func(*routeOptions)
 
-// MaxBody raises the request body limit for operations whose documented
-// payloads exceed the default 64 KiB.
 func MaxBody(n int64) RouteOption { return func(o *routeOptions) { o.maxBody = n } }
 
 // Deadline extends the request deadline for operations that legitimately

@@ -92,12 +92,9 @@ func parseRequest(source oif.Request) (Request, error) {
 	r := Request{source: source}
 	root := source.Document().Root()
 	sys := source.Descriptor().Dialect.ID == SystemOne
-	allowed, input := "model input questions safety_identifier", "input"
+	input := "input"
 	if sys {
-		allowed, input = "model state questions", "state"
-	}
-	if err := known(root, allowed); err != nil {
-		return r, err
+		input = "state"
 	}
 	if member(root, "model").Kind() != oif.String {
 		return r, invalid("model")
@@ -152,9 +149,6 @@ func validateInput(v oif.Value, sys bool) error {
 			}
 			continue
 		}
-		if err := known(item, "type role content"); err != nil {
-			return err
-		}
 		if text(member(item, "role")) != "user" || !operations.Optional(member(item, "type")) && text(member(item, "type")) != "message" {
 			return invalid("input.role")
 		}
@@ -166,9 +160,6 @@ func validateInput(v oif.Value, sys bool) error {
 			return invalid("input.content")
 		}
 		for _, part := range content.Elements() {
-			if err := known(part, "type text"); err != nil {
-				return err
-			}
 			if text(member(part, "type")) != "input_text" || member(part, "text").Kind() != oif.String {
 				return invalid("input.content")
 			}
@@ -179,10 +170,6 @@ func validateInput(v oif.Value, sys bool) error {
 
 func question(v oif.Value, name string, sys bool) (Question, error) {
 	q := Question{Name: name, Kind: text(member(v, "type")), Source: v}
-	allowed := "type name instructions"
-	if sys {
-		allowed = "type instructions"
-	}
 	switch q.Kind {
 	case "predicate":
 		if sys {
@@ -192,20 +179,9 @@ func question(v oif.Value, name string, sys bool) (Question, error) {
 		if !sys {
 			return q, invalid("type")
 		}
-		allowed += " criteria"
 	case "choice", "score":
-		if sys {
-			allowed += " criteria"
-		} else if q.Kind == "choice" {
-			allowed += " choices"
-		} else {
-			allowed += " levels"
-		}
 	default:
 		return q, invalid("type")
-	}
-	if err := known(v, allowed); err != nil {
-		return q, err
 	}
 	if !optionalText(member(v, "name")) || member(v, "instructions").Kind() != oif.String {
 		return q, invalid("instructions")
@@ -219,13 +195,8 @@ func question(v oif.Value, name string, sys bool) (Question, error) {
 	if q.Kind == "noul" {
 		c := member(v, "criteria")
 		if !operations.Optional(c) {
-			if err := known(c, "true false"); err != nil {
-				return q, err
-			}
-			for _, m := range c.Members() {
-				if !optionalText(m.Value) {
-					return q, invalid("criteria")
-				}
+			if c.Kind() != oif.Object || !optionalText(member(c, "true")) || !optionalText(member(c, "false")) {
+				return q, invalid("criteria")
 			}
 		}
 		return q, nil
@@ -292,9 +263,6 @@ func parseOpenAIQuestionOptions(v oif.Value, q *Question, limit int) error {
 	}
 	for _, entry := range values {
 		if q.Kind == "choice" {
-			if err := known(entry, "value description"); err != nil {
-				return err
-			}
 			value := member(entry, "value")
 			if value.Kind() != oif.String && value.Kind() != oif.Boolean {
 				return invalid("choices.value")
@@ -306,9 +274,6 @@ func parseOpenAIQuestionOptions(v oif.Value, q *Question, limit int) error {
 			}
 			q.Values = append(q.Values, value)
 		} else {
-			if err := known(entry, "label description"); err != nil {
-				return err
-			}
 			if member(entry, "label").Kind() != oif.String {
 				return invalid("levels.label")
 			}

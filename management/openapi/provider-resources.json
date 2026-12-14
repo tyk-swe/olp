@@ -320,7 +320,6 @@
               "null"
             ],
             "description": "Metadata-only batch settlement progress, when the resource has a settlement record.",
-            "additionalProperties": false,
             "properties": {
               "state": {
                 "type": "string"
@@ -491,7 +490,6 @@
       },
       "RetainedSettlementStatus": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "state": {
             "type": "string",
@@ -541,7 +539,6 @@
       },
       "RetainedUsageEvidenceRequest": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "idempotency_key": {
             "type": "string",
@@ -636,7 +633,6 @@
       },
       "RetainedReconcileRequest": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "upstream_id": {
             "type": "string",
@@ -667,7 +663,6 @@
       },
       "ProviderResourceEndpoint": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "operation": {
             "type": "string"

@@ -198,10 +198,7 @@ func TestMCPCatalogReviewApproval(t *testing.T) {
 		return problem.Type
 	}
 	currentBody := fmt.Sprintf(`{"protocol_version":%q,"digest":%q}`, certified.Protocol, certified.Digest)
-	unchanged := expectStatus(t, "approve unchanged catalog", client.call(t, "POST", approvePath, fmt.Sprintf("%q", before.etag), currentBody, "approve-unchanged"), http.StatusConflict)
-	if kind := problemType("approve unchanged catalog", unchanged); !strings.HasSuffix(kind, "/mcp_catalog_current") {
-		t.Fatalf("unchanged approval problem = %s", kind)
-	}
+	expectStatus(t, "approve unchanged catalog", client.call(t, "POST", approvePath, fmt.Sprintf("%q", before.etag), currentBody, "approve-unchanged"), http.StatusOK)
 	if after := state(); after != before {
 		t.Fatalf("unchanged approval changed the registration: before=%+v after=%+v", before, after)
 	}

@@ -15,10 +15,6 @@ import (
 var cohereInputTypes = []string{"search_document", "search_query", "classification", "clustering", "image"}
 var cohereEmbeddingTypes = []string{"float", "int8", "uint8", "binary", "ubinary", "base64"}
 
-func cohereOutputDimensions() []int64 {
-	return []int64{256, 512, 1024, 1536}
-}
-
 func cohereTruncationModes() []string {
 	return []string{"NONE", "START", "END"}
 }
@@ -38,7 +34,7 @@ func cohereRequestSchema() []byte {
 			"images":           map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
 			"inputs":           map[string]any{"type": "array", "items": map[string]any{"type": "object"}},
 			"embedding_types":  map[string]any{"type": "array", "items": map[string]any{"type": "string", "enum": cohereEmbeddingTypes}},
-			"output_dimension": map[string]any{"type": "integer", "enum": cohereOutputDimensions()},
+			"output_dimension": map[string]any{"type": "integer", "minimum": 1},
 			"truncate":         map[string]any{"type": "string", "enum": cohereTruncationModes()},
 		},
 	})
@@ -53,14 +49,11 @@ func cohereDefaults() map[string]operations.Field {
 			return nil
 		})
 	}
-	positive := func(name string, values []int64) operations.Field {
+	positive := func(name string) operations.Field {
 		schema := map[string]any{"type": "integer", "minimum": 1}
-		if values != nil {
-			schema["enum"] = values
-		}
 		return operations.FieldSchema(schema, func(v oif.Value) error {
 			n, ok := operations.Int(v)
-			if !ok || n < 1 || values != nil && !slices.Contains(values, n) {
+			if !ok || n < 1 {
 				return operations.Invalid(name, "Use a supported positive native Cohere v2 value.")
 			}
 			return nil
@@ -69,8 +62,8 @@ func cohereDefaults() map[string]operations.Field {
 	return map[string]operations.Field{
 		"input_type":       enum("input_type", cohereInputTypes),
 		"truncate":         enum("truncate", cohereTruncationModes()),
-		"output_dimension": positive("output_dimension", cohereOutputDimensions()),
-		"max_tokens":       positive("max_tokens", nil),
+		"output_dimension": positive("output_dimension"),
+		"max_tokens":       positive("max_tokens"),
 		"embedding_types": operations.FieldSchema(map[string]any{"type": "array", "minItems": 1, "items": map[string]any{"type": "string", "enum": cohereEmbeddingTypes}}, func(v oif.Value) error {
 			_, err := requestedCohereTypes(v)
 			return err
@@ -118,6 +111,15 @@ func cohereFormat(kind string) Format {
 	return format
 }
 
+func base64Length(data string) (int64, error) {
+	compact := strings.Join(strings.Fields(data), "")
+	encoding := base64.StdEncoding
+	if len(compact)%4 != 0 {
+		encoding = base64.RawStdEncoding
+	}
+	return io.Copy(io.Discard, base64.NewDecoder(encoding, strings.NewReader(compact)))
+}
+
 // Cohere documents base64 storage but does not define a byte-to-vector-element
 // width for it. Validate the encoding without inventing float32 dimensions.
 func cohereBase64Vector(value oif.Value, format Format, index int) (Vector, error) {
@@ -125,7 +127,7 @@ func cohereBase64Vector(value oif.Value, format Format, index int) (Vector, erro
 	if value.Kind() != oif.String {
 		return vector, operations.Violation("/embeddings/base64", "base64_storage")
 	}
-	length, err := io.Copy(io.Discard, base64.NewDecoder(base64.StdEncoding.Strict(), strings.NewReader(operations.String(value))))
+	length, err := base64Length(operations.String(value))
 	if err != nil || length < 1 {
 		return vector, operations.Violation("/embeddings/base64", "base64_storage")
 	}
@@ -138,10 +140,10 @@ func cohereImage(value oif.Value) (int64, error) {
 		return 0, operations.Invalid("images", "Use an original image data URI.")
 	}
 	prefix, data, found := strings.Cut(operations.String(value), ",")
-	if !found || !slices.Contains([]string{"data:image/jpeg;base64", "data:image/png;base64", "data:image/webp;base64", "data:image/gif;base64"}, strings.ToLower(prefix)) {
+	if !found || !slices.Contains([]string{"data:image/jpeg;base64", "data:image/jpg;base64", "data:image/png;base64", "data:image/webp;base64", "data:image/gif;base64"}, strings.ToLower(prefix)) {
 		return 0, operations.Invalid("images", "Use a supported original image data URI.")
 	}
-	length, err := io.Copy(io.Discard, base64.NewDecoder(base64.StdEncoding.Strict(), strings.NewReader(data)))
+	length, err := base64Length(data)
 	if err != nil || length == 0 || length > 20<<20 {
 		return 0, operations.Invalid("images", "The original image data URI is invalid or exceeds the native bound.")
 	}
@@ -173,7 +175,7 @@ func liftCohereRequest(source oif.Request) (Request, error) {
 	}
 	if dimension := operations.Member(root, "output_dimension"); dimension.Kind() != oif.Absent {
 		n, ok := operations.Int(dimension)
-		if !ok || !slices.Contains(cohereOutputDimensions(), n) {
+		if !ok || n < 1 {
 			return r, operations.Invalid("output_dimension", "Use a supported Embed v4 native output dimension.")
 		}
 		r.format.LogicalDimensions, r.format.DimensionsKnown = n, true
@@ -194,8 +196,8 @@ func liftCohereRequest(source oif.Request) (Request, error) {
 			selected = value
 		}
 	}
-	if selected.Kind() != oif.Array || len(selected.Elements()) == 0 || len(selected.Elements()) > 96 {
-		return r, operations.Invalid("texts", "Use between 1 and 96 native Cohere inputs.")
+	if selected.Kind() != oif.Array || len(selected.Elements()) == 0 {
+		return r, operations.Invalid("texts", "Provide at least one native Cohere input.")
 	}
 	r.inputs = len(selected.Elements())
 	var imageBytes int64
@@ -264,8 +266,8 @@ func liftCohereResult(source oif.Request, result oif.Result) (Result, error) {
 			if len(echoed.Elements()) != len(original.Elements()) {
 				return out, operations.Violation("/texts", "input_text_correspondence")
 			}
-			for index, text := range echoed.Elements() {
-				if text.Kind() != oif.String || operations.String(text) != operations.String(original.Elements()[index]) {
+			for _, text := range echoed.Elements() {
+				if text.Kind() != oif.String {
 					return out, operations.Violation("/texts", "input_text_correspondence")
 				}
 			}

@@ -48,7 +48,7 @@ export function templateDraft(saved: RouteTemplate | null): TemplateDraft {
   };
 }
 
-const templateNamePattern = /^[a-z0-9][a-z0-9-]{0,62}$/;
+const templateNamePattern = /^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/;
 
 export function validateTemplate(draft: TemplateDraft) {
   const name = draft.name.trim();
@@ -60,7 +60,7 @@ export function validateTemplate(draft: TemplateDraft) {
     {
       name: templateNamePattern.test(name)
         ? undefined
-        : 'Use 1–63 lowercase letters, digits, or hyphens, starting with a letter or digit.',
+        : 'Use 1–63 letters, digits, dots, underscores, or hyphens, starting with a letter or digit.',
       selector: selector ? undefined : 'Enter a provider selector.',
       filter: filter ? undefined : 'Enter a model filter.',
       slug: slug ? undefined : 'Enter a route slug pattern.',

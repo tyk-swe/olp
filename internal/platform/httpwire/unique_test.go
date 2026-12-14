@@ -19,7 +19,7 @@ type uniqueInner struct {
 }
 
 type uniqueDocument struct {
-	Options map[string]string              `json:"options,omitempty" httpwire:"nonnull"`
+	Options map[string]string              `json:"options,omitempty"`
 	Zone    nullable.Nullable[string]      `json:"zone,omitempty"`
 	Inner   nullable.Nullable[uniqueInner] `json:"inner,omitempty"`
 	At      time.Time                      `json:"at,omitempty"`
@@ -34,9 +34,9 @@ func decodeUniqueBody(body string) (uniqueDocument, error) {
 	return document, err
 }
 
-func TestDecodeRequiresExactJSONMediaType(t *testing.T) {
+func TestDecodeJSONMediaTypes(t *testing.T) {
 	t.Parallel()
-	const body = `{"zone":"Europe/Berlin"}`
+	const body = `{"zone":"Europe/Berlin","future":true,"at":null}`
 	for _, decode := range []struct {
 		name string
 		run  func(*http.Request, *uniqueDocument) error
@@ -46,19 +46,37 @@ func TestDecodeRequiresExactJSONMediaType(t *testing.T) {
 			return DecodeUnique(request, document, 1<<10)
 		}},
 	} {
-		t.Run(decode.name+"/case-insensitive with charset", func(t *testing.T) {
-			t.Parallel()
-			request, _ := http.NewRequest(http.MethodPost, "/", strings.NewReader(body))
-			request.Header.Set("Content-Type", "Application/JSON; charset=utf-8")
-			var document uniqueDocument
-			if err := decode.run(request, &document); err != nil {
-				t.Fatalf("Application/JSON with charset: %v", err)
+		for _, mediaType := range []string{"", "Application/JSON; charset=utf-8", "application/merge-patch+json", "text/json", "text/plain"} {
+			t.Run(decode.name+"/"+mediaType, func(t *testing.T) {
+				t.Parallel()
+				request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/", strings.NewReader(body))
+				if mediaType != "" {
+					request.Header.Set("Content-Type", mediaType)
+				}
+				var document uniqueDocument
+				if err := decode.run(request, &document); err != nil {
+					t.Fatal(err)
+				}
+				if zone, _ := document.Zone.Get(); zone != "Europe/Berlin" || !document.At.IsZero() {
+					t.Fatalf("decoded %+v", document)
+				}
+			})
+		}
+		for _, tc := range []struct{ body, field, detail string }{
+			{`{"options": "secret"}`, "options", "map[string]string"},
+			{`{"options": "secret",}`, "", "byte"},
+			{`{"options": {"key":"secret"}} {}`, "", ""},
+		} {
+			request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/", strings.NewReader(tc.body))
+			err := decode.run(request, &uniqueDocument{})
+			p, ok := errors.AsType[*problem.Problem](err)
+			if !ok || p.Status != 400 || p.Code != "invalid_json" || !strings.Contains(p.Detail, tc.detail) || strings.Contains(p.Detail, "secret") {
+				t.Fatalf("%s returned %+v for %s", decode.name, p, tc.body)
 			}
-			zone, _ := document.Zone.Get()
-			if zone != "Europe/Berlin" {
-				t.Fatalf("decoded zone = %q", zone)
+			if !strings.Contains(p.Detail, tc.field) {
+				t.Fatalf("%s omitted the field name in %q", decode.name, p.Detail)
 			}
-		})
+		}
 		t.Run(decode.name+"/jsonx rejected", func(t *testing.T) {
 			t.Parallel()
 			request, _ := http.NewRequest(http.MethodPost, "/", strings.NewReader(body))
@@ -88,22 +106,16 @@ func TestDecodeUniqueGeneratedContractShapes(t *testing.T) {
 	if err != nil || !cleared.Zone.IsNull() {
 		t.Fatalf("explicit null: %v %+v", err, cleared)
 	}
-	for name, body := range map[string]string{
-		"alias inside nullable": `{"inner":{"Name":"a"}}`,
-		"null scalar":           `{"at":null}`,
-		"null uuid":             `{"id":null}`,
-		"null tagged map":       `{"options":null}`,
-	} {
-		if _, err := decodeUniqueBody(body); err == nil {
-			t.Errorf("%s accepted", name)
-		}
+	relaxed, err := decodeUniqueBody(`{"inner":{"Name":"a","name":"b"},"id":null,"options":null}`)
+	nested, _ := relaxed.Inner.Get()
+	if err != nil || nested.Name != "b" || relaxed.ID != uuid.Nil || relaxed.Options != nil {
+		t.Fatalf("decoded %+v, %v", relaxed, err)
 	}
 }
 
-func TestDecodeUniqueRejectsAmbiguousOrOversizedConfiguration(t *testing.T) {
+func TestDecodeUniqueByteLimit(t *testing.T) {
 	t.Parallel()
 	const sample = `{"zone":"west","inner":{"\u006eame":"worker"}}`
-	const duplicate = `{"zone":"west","inner":{"name":"worker","\u006eame":"second"}}`
 	for _, tc := range []struct {
 		name, body string
 		limit      int64
@@ -111,7 +123,6 @@ func TestDecodeUniqueRejectsAmbiguousOrOversizedConfiguration(t *testing.T) {
 	}{
 		{"at the byte limit", sample, int64(len(sample)), true},
 		{"over the byte limit", sample + " ", int64(len(sample)), false},
-		{"repeated nested member", duplicate, 1 << 10, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

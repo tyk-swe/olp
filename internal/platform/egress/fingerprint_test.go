@@ -114,7 +114,7 @@ func TestFingerprintProfilesRoundTripAndSSRF(t *testing.T) {
 			}
 
 			// Verify SSRF block when policy does not allow loopback.
-			blockedClient, err := (Policy{}).FingerprintClient(
+			blockedClient, err := (Policy{Strict: true}).FingerprintClient(
 				"acct-blocked-"+tc.name,
 				FingerprintConfig{Profile: tc.profile},
 				WithConnectionOptions(netOpts),

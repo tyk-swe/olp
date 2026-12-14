@@ -68,7 +68,7 @@ func ValidateResponsesInput(raw json.RawMessage) error {
 	if len(raw) == 0 || isNull(raw) {
 		return &wire.RequestError{Code: "missing_required_parameter", Message: "input is required.", Param: "input"}
 	}
-	doc, err := oif.ParseJSON(raw, oif.Limits{})
+	doc, err := oif.ParseJSON(raw, oif.Limits{AllowDuplicateKeys: true})
 	if err != nil {
 		return invalid("input", "input must be a string or a non-empty array.")
 	}

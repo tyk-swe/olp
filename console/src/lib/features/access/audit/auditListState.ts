@@ -1,7 +1,7 @@
 import type { AuditEvent, AuditFilters } from '#lib/features/access/audit/api.js';
 import { AUDIT_PAGE_SIZE } from '#lib/management/pageSizes.js';
 import { filteredUrlList } from '#lib/listing/filteredUrlList.js';
-import { preservedTime, rangeProblem, timeProblem, uuidProblem } from '#lib/listing/filters.js';
+import { preservedTime, rangeProblem, timeProblem } from '#lib/listing/filters.js';
 
 export type AuditForm = {
   action: string;
@@ -46,8 +46,6 @@ export function auditFilters(state: AuditForm, applied?: AuditQuery): AuditQuery
 }
 
 export function auditProblem(form: AuditForm, fromUrl = false, applied?: AuditQuery): string | null {
-  const actor = uuidProblem([[form.actorUserId, 'Actor user ID']]);
-  if (actor) return actor;
   if (form.outcome && !['success', 'failure'].includes(form.outcome)) return `Unknown audit outcome: ${form.outcome}`;
   return (
     timeProblem(

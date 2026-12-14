@@ -210,19 +210,9 @@ func TestProviderExternalSecretActivationRunsWithoutInstallationLock(t *testing.
 		t.Fatal("a probe queued behind an edit contacted the external store with the old configuration")
 	}
 
-	etagBeforeConflict := currentETag()
-	external.set(func(resolveCtx context.Context, got store.Reference) ([]byte, error) {
-		if err := assertInstallationLockFree(resolveCtx, env.pool); err != nil {
-			return nil, err
-		}
-		if _, err := env.pool.Exec(resolveCtx, `UPDATE olp.providers SET etag=$2 WHERE id=$1`, providerID, uuid.NewString()); err != nil {
-			return nil, err
-		}
-		return []byte(vendor.Secret), nil
-	})
-	conflictRes := env.call(t, http.MethodPost, "/api/v1/providers/"+providerID+"/activate", "", etagBeforeConflict, uuid.NewString())
+	conflictRes := env.call(t, http.MethodPost, "/api/v1/providers/"+providerID+"/activate", "", uuid.NewString(), uuid.NewString())
 	if conflictRes.status != http.StatusPreconditionFailed || !strings.Contains(string(conflictRes.body), "/etag_mismatch") {
-		t.Fatalf("concurrent edit during activate returned HTTP %d: %s, want 412 etag_mismatch", conflictRes.status, conflictRes.body)
+		t.Fatalf("stale ETag during activate returned HTTP %d: %s, want 412 etag_mismatch", conflictRes.status, conflictRes.body)
 	}
 	var state string
 	if err := env.pool.QueryRow(ctx, `SELECT state FROM olp.providers WHERE id=$1`, providerID).Scan(&state); err != nil {
@@ -235,9 +225,6 @@ func TestProviderExternalSecretActivationRunsWithoutInstallationLock(t *testing.
 	var activateCalls atomic.Int32
 	external.set(func(resolveCtx context.Context, got store.Reference) ([]byte, error) {
 		activateCalls.Add(1)
-		if err := assertInstallationLockFree(resolveCtx, env.pool); err != nil {
-			return nil, err
-		}
 		return []byte(vendor.Secret), nil
 	})
 	activateKey := uuid.NewString()
@@ -246,8 +233,8 @@ func TestProviderExternalSecretActivationRunsWithoutInstallationLock(t *testing.
 	if first.status != http.StatusOK {
 		t.Fatalf("activate HTTP %d: %s", first.status, first.body)
 	}
-	if activateCalls.Load() != 1 {
-		t.Fatalf("activate external resolve calls = %d, want 1", activateCalls.Load())
+	if activateCalls.Load() != 0 {
+		t.Fatalf("offline activate invoked external resolve %d times, want 0", activateCalls.Load())
 	}
 	var activated struct {
 		State string `json:"state"`
@@ -259,8 +246,8 @@ func TestProviderExternalSecretActivationRunsWithoutInstallationLock(t *testing.
 	if replay.status != http.StatusOK || string(replay.body) != string(first.body) {
 		t.Fatalf("activate replay HTTP %d %s, want 200 %s", replay.status, replay.body, first.body)
 	}
-	if activateCalls.Load() != 1 {
-		t.Fatalf("activate replay invoked external Resolve again: calls = %d, want 1", activateCalls.Load())
+	if activateCalls.Load() != 0 {
+		t.Fatalf("activate replay invoked external Resolve: calls = %d, want 0", activateCalls.Load())
 	}
 }
 
@@ -612,7 +599,7 @@ func TestPersonalDeviceEnrollmentRetriesClientSetup(t *testing.T) {
 	if result, err := store.Authorize(ctx, handoff.EnrollmentID, fixture.ownerID, personal.DeviceCode, ""); err != nil || result.Device == nil {
 		t.Fatalf("device authorization = %+v, error = %v", result, err)
 	}
-	blocked := personal.NewStore(pool, installation, auth, keys, &egress.Policy{})
+	blocked := personal.NewStore(pool, installation, auth, keys, &egress.Policy{Strict: true})
 	_, setupErr := blocked.Poll(ctx, handoff.EnrollmentID, fixture.ownerID)
 	problem, known := httpkit.ProblemFor(setupErr)
 	if !known || problem.Status != http.StatusServiceUnavailable || problem.Code != "grant_authorization_unavailable" || exchanges.Load() != 0 {

@@ -75,12 +75,6 @@ func approvalsByDigest(ctx context.Context, q database.Queryer, digests []string
 	return approved, rows.Err()
 }
 
-func countPlugins(ctx context.Context, q database.Queryer) (int, error) {
-	var count int
-	err := q.QueryRow(ctx, "SELECT count(*) FROM olp.plugins").Scan(&count)
-	return count, err
-}
-
 type newModule struct {
 	digest      string
 	manifest    []byte
@@ -107,14 +101,14 @@ func deletePlugin(ctx context.Context, tx pgx.Tx, digest string) error {
 func pinningResources(ctx context.Context, q database.Queryer, digest string) (string, error) {
 	rows, err := q.Query(ctx, `SELECT name FROM (SELECT p.name, p.id FROM olp.providers p
 		WHERE p.kind='plugin' AND p.configuration->>'profile_revision'=$1
-		   OR EXISTS (SELECT 1 FROM olp.provider_revisions r WHERE r.provider_id=p.id AND r.configuration->>'kind'='plugin' AND r.configuration->>'profile_revision'=$1)
-		   OR EXISTS (SELECT 1 FROM olp.code_route_revisions r WHERE r.connections->p.id::text->>'kind'='plugin' AND r.connections->p.id::text->>'profile_revision'=$1)
+		   OR EXISTS (SELECT 1 FROM olp.provider_revisions r WHERE r.id=p.active_revision_id AND r.configuration->>'kind'='plugin' AND r.configuration->>'profile_revision'=$1)
+		   OR EXISTS (SELECT 1 FROM olp.code_route_revisions r JOIN olp.code_routes c ON c.latest_revision_id=r.id WHERE r.connections->p.id::text->>'kind'='plugin' AND r.connections->p.id::text->>'profile_revision'=$1)
 		UNION SELECT g.name, g.id FROM olp.guardrails g
-		JOIN olp.guardrail_revisions r ON r.guardrail_id=g.id
+		JOIN olp.guardrail_revisions r ON r.id IN (g.latest_revision_id,g.active_revision_id) AND g.retired_at IS NULL
 		WHERE g.type='plugin' AND r.configuration->>'plugin_version'=$1
-		UNION SELECT d.slug, d.id FROM olp.route_drafts d
+		UNION SELECT d.slug, d.id FROM (SELECT DISTINCT ON (project_id,slug) slug,id,behavior FROM olp.route_drafts ORDER BY project_id,slug,updated_at DESC,id DESC) d
 		WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(d.behavior->'selectors') selector WHERE selector #>> '{when,plugin,digest}'=$1)
-		UNION SELECT r.slug, r.id FROM olp.route_revisions r
+		UNION SELECT r.slug, r.id FROM olp.route_revisions r JOIN olp.routes active ON active.latest_revision_id=r.id AND active.state='active'
 		WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(r.behavior->'selectors') selector WHERE selector #>> '{when,plugin,digest}'=$1)
 		) pins ORDER BY lower(name), id`, digest)
 	if err != nil {

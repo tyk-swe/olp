@@ -16,6 +16,7 @@ import (
 var (
 	providerMetricsComplete = metric.Gauge("olp_provider_metrics_complete", "Whether provider collection completed without truncation or query failure.")
 	providerMetricsEmitted  = metric.Gauge("olp_provider_metrics_emitted", "Number of providers in this snapshot.")
+	providerTransportsReady = metric.Gauge("olp_provider_transports_ready", "Whether all pinned providers have valid transports.")
 	runtimeGeneration       = metric.Gauge("olp_runtime_generation", "Current immutable runtime generation.")
 
 	metadataDropped           = metric.Counter("olp_request_metadata_events_dropped_total", "Metadata events dropped from the bounded buffer.")
@@ -95,11 +96,13 @@ func collectMetrics(ctx context.Context, s *Sources, d diagnostics) []prometheus
 	providers, providersComplete, providersErr := readProviderHealthMetrics(ctx, s.Store)
 	limiterConfigured, limiterHealthy := s.limiter(ctx)
 	operations, operationsErr := readOperationsSummary(ctx, s.Store)
+	probe := s.runtimeProbe()
 	metrics := [][]prometheus.Metric{
 		{
 			providerMetricsComplete.Sample(metric.Flag(providersErr == nil && providersComplete)),
 			providerMetricsEmitted.Sample(float64(len(providers))),
-			runtimeGeneration.Sample(float64(currentGeneration(s.runtimeProbe()))),
+			runtimeGeneration.Sample(float64(currentGeneration(probe))),
+			providerTransportsReady.Sample(metric.Flag(probe.Generation != nil && probe.AllTransports)),
 			limiterAvailable.Sample(metric.Flag(limiterConfigured && limiterHealthy)),
 			asyncObservability.Sample(metric.Flag(d.complete())),
 			operationsAvailable.Sample(metric.Flag(operationsErr == nil)),

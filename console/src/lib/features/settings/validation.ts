@@ -37,7 +37,7 @@ export function settingLabel(key: string): string {
 export function settingHelp(key: string, capabilities: { limitsEnforced: boolean }): string {
   switch (key) {
     case 'trace_url_template':
-      return 'Use {trace_id} in the HTTPS link to your trace viewer. Leave this empty to show the ID as text.';
+      return 'Use {trace_id} in the HTTP or HTTPS link to your trace viewer. Leave this empty to show the ID as text.';
     case 'auth.local_login_enabled':
       return 'Members can sign in with a password set in this console. Keep at least one owner able to sign in before turning this off. Only owners can change it.';
     case 'auth.mfa_required':
@@ -63,11 +63,15 @@ export function validateTraceURLTemplate(value: string): Validation<string, 'val
   const url = URL.canParse(resolved) ? new URL(resolved) : null;
   const valid =
     value.includes(placeholder) &&
-    /^https:\/\//i.test(resolved) &&
-    url?.protocol === 'https:' &&
+    /^https?:\/\//i.test(resolved) &&
+    (url?.protocol === 'https:' || url?.protocol === 'http:') &&
     url.hostname &&
     !url.username &&
     !url.password &&
-    !/[{}\\\s]/.test(resolved);
-  return validated({ value: valid ? undefined : 'Use an HTTPS URL with {trace_id}, or leave it empty.' }, () => value);
+    !/[\\\s]/.test(resolved) &&
+    !/[{}]/.test(resolved.split('?')[0]);
+  return validated(
+    { value: valid ? undefined : 'Use an HTTP or HTTPS URL with {trace_id}, or leave it empty.' },
+    () => value
+  );
 }

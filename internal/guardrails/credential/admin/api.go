@@ -113,9 +113,6 @@ func (a *API) delete(r *http.Request, _ authz.Principal) (httpkit.Reply, error) 
 		}
 		return project, p.Project(&project, authz.Change)
 	}, func(tx pgx.Tx, p authz.Principal, project string) (httpkit.Reply, access.Event, error) {
-		if err := httpkit.Match(r, id); err != nil {
-			return httpkit.Reply{}, access.Event{}, err
-		}
 		inUse, err := referenced(ctx, tx, id)
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err

@@ -74,7 +74,7 @@ type Preset struct {
 	Discovery   bool `json:"discovery"`
 	Placeholder bool `json:"placeholder"`
 	// ProfileID and ProfileRevision name the profile onboarding selects, so
-	// the provider can serve strict routes. The server never infers it.
+	// the provider can serve strict routes.
 	ProfileID       *string `json:"profile_id"`
 	ProfileRevision *string `json:"profile_revision"`
 }

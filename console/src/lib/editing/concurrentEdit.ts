@@ -45,6 +45,10 @@ export function markConflict(state: ConcurrentEditState): ConcurrentEditState {
   return state.conflict ? state : { ...state, conflict: true };
 }
 
+export function overwriteAllowed(state: ConcurrentEditState): boolean {
+  return state.dirty && conflictNotice(state) !== null;
+}
+
 export function beginReload(state: ConcurrentEditState): ConcurrentEditState {
   return state.reloadPending ? state : { ...state, reloadPending: true };
 }

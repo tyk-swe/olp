@@ -108,7 +108,13 @@ func ParseObjectRequest(body []byte, bounds oif.Limits) (oif.Document, error) {
 	if trimmed := bytes.TrimSpace(body); len(trimmed) == 0 || trimmed[0] != '{' {
 		return oif.Document{}, &oif.SourceError{Code: "expected_object"}
 	}
-	return oif.ParseJSON(body, bounds)
+	return ParseJSON(body, bounds)
+}
+
+func ParseJSON(body []byte, bounds oif.Limits) (oif.Document, error) {
+	limits := bounds
+	limits.AllowDuplicateKeys = true
+	return oif.ParseJSON(body, limits)
 }
 
 // MeasuredBody counts ingress bytes only when a pinned release has route body

@@ -22,7 +22,7 @@ export async function restoreRevision(
     await write.observe(
       followUpReceipt(
         current.id,
-        `Revision ${target.revision} restored as a new draft. No historical credential was restored; the current credential selection was preserved. Test and certify before activation.`
+        `Revision ${target.revision} restored as a new draft. No historical credential was restored. The current credential selection was preserved.`
       ),
       isCurrent
     );

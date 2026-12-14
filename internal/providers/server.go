@@ -66,7 +66,6 @@ type credentialService struct {
 	access   *access.Server
 	secrets  secrets.SecretStore
 	external release.ExternalSecrets
-	prober   *probe.Prober
 }
 
 type slotService struct {
@@ -105,7 +104,7 @@ type revisionService struct {
 
 func New(deps Deps) *Server {
 	prober := probe.New(deps.Egress, deps.Getenv, deps.Plugins, networkSecrets{server: deps.Access, secrets: deps.Secrets})
-	credentials := &credentialService{access: deps.Access, secrets: deps.Secrets, external: deps.ExternalSecrets, prober: prober}
+	credentials := &credentialService{access: deps.Access, secrets: deps.Secrets, external: deps.ExternalSecrets}
 	drafts := &draftService{access: deps.Access, egress: deps.Egress, activated: deps.Activated, credentials: credentials}
 	return &Server{
 		access:      deps.Access,

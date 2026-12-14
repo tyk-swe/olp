@@ -518,7 +518,6 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "additionalProperties": false,
                 "required": [
                   "identifier"
                 ],
@@ -862,7 +861,7 @@
             "uniqueItems": true,
             "items": {
               "type": "string",
-              "pattern": "^[A-Za-z][A-Za-z0-9_.-]{0,31}$"
+              "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:/-]{0,63}$"
             },
             "description": "Required attribution labels, in addition to project requirements. Missing labels return 400 missing_attribution before dispatch."
           },
@@ -874,11 +873,11 @@
             "maxProperties": 4,
             "propertyNames": {
               "type": "string",
-              "pattern": "^[A-Za-z][A-Za-z0-9_.-]{0,31}$"
+              "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:/-]{0,63}$"
             },
             "additionalProperties": {
               "type": "string",
-              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$"
+              "pattern": "^[^\\x00-\\x1f\\x7f]{1,256}$"
             },
             "description": "Operator-pinned labels added to accounting. Callers may omit them or supply the same value; overriding them is refused. Project pins also apply."
           },
@@ -889,8 +888,8 @@
             ],
             "items": {
               "type": "string",
-              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
-              "maxLength": 128
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$",
+              "maxLength": 256
             },
             "maxItems": 64,
             "uniqueItems": true,
@@ -972,7 +971,7 @@
               "string",
               "null"
             ],
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$",
             "description": "Project limit-template name. Every non-null template dimension is a ceiling; inline limits may only tighten it. Updates propagate at authority refresh. Null detaches the reference."
           },
           "workload_issuer_id": {
@@ -1354,7 +1353,7 @@
             "uniqueItems": true,
             "items": {
               "type": "string",
-              "pattern": "^[A-Za-z][A-Za-z0-9_.-]{0,31}$"
+              "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:/-]{0,63}$"
             },
             "description": "Required attribution labels, in addition to project requirements. Missing labels return 400 missing_attribution before dispatch."
           },
@@ -1366,11 +1365,11 @@
             "maxProperties": 4,
             "propertyNames": {
               "type": "string",
-              "pattern": "^[A-Za-z][A-Za-z0-9_.-]{0,31}$"
+              "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:/-]{0,63}$"
             },
             "additionalProperties": {
               "type": "string",
-              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$"
+              "pattern": "^[^\\x00-\\x1f\\x7f]{1,256}$"
             },
             "description": "Operator-pinned labels added to accounting. Callers may omit them or supply the same value; overriding them is refused. Project pins also apply."
           },
@@ -1381,8 +1380,8 @@
             ],
             "items": {
               "type": "string",
-              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
-              "maxLength": 128
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$",
+              "maxLength": 256
             },
             "maxItems": 64,
             "uniqueItems": true,
@@ -1412,7 +1411,7 @@
               "string",
               "null"
             ],
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$",
             "description": "Project limit-template name. Every non-null template dimension is a ceiling; inline limits may only tighten it. Updates propagate at authority refresh. Null detaches the reference."
           },
           "weekly_cost_limit": {
@@ -1741,7 +1740,7 @@
             "uniqueItems": true,
             "items": {
               "type": "string",
-              "pattern": "^[A-Za-z][A-Za-z0-9_.-]{0,31}$"
+              "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:/-]{0,63}$"
             },
             "description": "Required attribution labels, in addition to project requirements. Missing labels return 400 missing_attribution before dispatch."
           },
@@ -1753,11 +1752,11 @@
             "maxProperties": 4,
             "propertyNames": {
               "type": "string",
-              "pattern": "^[A-Za-z][A-Za-z0-9_.-]{0,31}$"
+              "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:/-]{0,63}$"
             },
             "additionalProperties": {
               "type": "string",
-              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$"
+              "pattern": "^[^\\x00-\\x1f\\x7f]{1,256}$"
             },
             "description": "Operator-pinned labels added to accounting. Callers may omit them or supply the same value; overriding them is refused. Project pins also apply."
           },
@@ -1768,8 +1767,8 @@
             ],
             "items": {
               "type": "string",
-              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
-              "maxLength": 128
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$",
+              "maxLength": 256
             },
             "maxItems": 64,
             "uniqueItems": true,
@@ -1799,7 +1798,7 @@
               "string",
               "null"
             ],
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$",
             "description": "Project limit-template name. Every non-null template dimension is a ceiling; inline limits may only tighten it. Updates propagate at authority refresh. Null detaches the reference."
           },
           "weekly_cost_limit": {
@@ -1865,7 +1864,7 @@
         "type": "object",
         "maxProperties": 100,
         "propertyNames": {
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$"
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$"
         },
         "additionalProperties": {
           "$ref": "./shared.json#/components/schemas/EndUserLimits"
@@ -1874,7 +1873,6 @@
       },
       "RegionalRateLimits": {
         "type": "object",
-        "additionalProperties": false,
         "description": "Explicit per-region key rate and concurrency values. Omitted or null fields inherit the full default; cost budgets are global.",
         "properties": {
           "requests_per_minute": {

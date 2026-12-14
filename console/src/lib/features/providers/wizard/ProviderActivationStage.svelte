@@ -2,8 +2,7 @@
   import Button from '#lib/components/Button.svelte';
   import { resolve } from '$app/paths';
   import type { Provider } from '#lib/domain/providers/api.js';
-  import ActivationChecklist from '#lib/features/providers/ActivationChecklist.svelte';
-  import { activationReady, capabilitiesCertified, probeReady } from '#lib/features/providers/providerReadiness.js';
+  import { activationReady } from '#lib/features/providers/providerReadiness.js';
 
   let {
     provider,
@@ -23,8 +22,6 @@
     onAddAnother?: () => void;
   } = $props();
 
-  const certified = $derived(capabilitiesCertified(provider));
-  const tested = $derived(probeReady(provider));
   const ready = $derived(activationReady(provider));
   const disabled = $derived(Boolean(busy));
 </script>
@@ -44,26 +41,12 @@
 {:else}
   <section class="card stage stack" aria-labelledby="activation-heading">
     <h2 id="activation-heading">Activate the provider</h2>
-    <p class="muted">
-      Activation publishes an immutable runtime generation. Both requirements must hold for this exact draft.
-    </p>
-    <ActivationChecklist
-      items={[
-        { label: 'Every enabled capability is server-certified', done: certified },
-        { label: 'Completed draft passed an ETag-bound connection test', done: tested }
-      ]}
-    />
-    {#if !ready}
-      <p class="audit-note muted">
-        Activation stays disabled until every tuple has server-owned certification and the completed draft passes a
-        fresh connection test. Any change to configuration, credentials, discovery or capabilities invalidates that
-        evidence.
-      </p>
-    {/if}
+    <p class="muted">Enable at least one model to activate this provider. Testing the connection is optional.</p>
+    {#if provider && !provider.connector_ready}<p>This build has no connector for this provider.</p>{/if}
     <div class="form-actions is-sticky">
       {#if onBack}<Button variant="quiet" onclick={onBack} {disabled}>Back</Button>
       {/if}
-      <Button onclick={onTest} busy={busy === 'final-probe'} disabled={disabled || !certified}>
+      <Button onclick={onTest} busy={busy === 'final-probe'} {disabled}>
         {busy === 'final-probe' ? 'Testing completed draft…' : 'Test completed draft'}
       </Button>
       <Button variant="primary" onclick={onActivate} busy={busy === 'activate'} disabled={disabled || !ready}>
@@ -76,9 +59,5 @@
 <style>
   .stage {
     padding: var(--pad-card);
-  }
-
-  .audit-note {
-    font-size: var(--text-body-sm);
   }
 </style>

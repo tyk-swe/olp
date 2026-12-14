@@ -64,7 +64,7 @@ func (x *Run) prepareCacheDocument(provider *routing.Provider, attempt routing.A
 		if err != nil {
 			return oif.Document{}, fault.Request(err)
 		}
-		document, err := oif.ParseJSON(plan.Body(), x.model.unary.source.Document().Limits())
+		document, err := ingress.ParseJSON(plan.Body(), x.model.unary.source.Document().Limits())
 		if err != nil {
 			return oif.Document{}, fault.Request(err)
 		}

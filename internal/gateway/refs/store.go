@@ -69,7 +69,7 @@ func (r *Response) Store(ctx context.Context, body []byte, fact *events.AttemptF
 	if r == nil {
 		return body, nil
 	}
-	doc, err := oif.ParseJSON(body, oif.Limits{MaxBytes: int(r.service.maxResponseBytes)})
+	doc, err := oif.ParseJSON(body, oif.Limits{AllowDuplicateKeys: true, MaxBytes: int(r.service.maxResponseBytes)})
 	if err != nil {
 		return nil, malformedResponse()
 	}

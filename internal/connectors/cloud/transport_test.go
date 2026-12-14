@@ -22,7 +22,7 @@ func TestIdentityRequestsReachOnlyTheEndpointsTheEnvironmentNames(t *testing.T) 
 			return azureIdentity(loopback, nil, getenv)
 		}},
 		"an AWS container credentials endpoint": {"AWS_CONTAINER_CREDENTIALS_FULL_URI", func(getenv func(string) string) http.RoundTripper {
-			return Billing(loopback, http.DefaultTransport, getenv).Metadata
+			return Billing(loopback, bounded(&egress.Policy{Strict: true}), getenv).Metadata
 		}},
 	}
 	for name, c := range transports {

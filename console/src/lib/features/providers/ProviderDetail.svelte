@@ -89,7 +89,12 @@
   {#if editorView.notice}<Callout tone="success">
       {editorView.notice}
     </Callout>{/if}
-  <ConflictNotice notice={editorView.concurrentNotice} onReload={editor.reload} disabled={Boolean(busy)} />
+  <ConflictNotice
+    notice={editorView.concurrentNotice}
+    onReload={editor.reload}
+    onOverwrite={view === 'settings' && editorView.canOverwrite ? editor.overwrite : undefined}
+    disabled={Boolean(busy)}
+  />
   <QueryError
     query={providerKinds}
     message="Provider capabilities could not be loaded. Configuration editing is unavailable until a retry succeeds."
@@ -117,8 +122,8 @@
     {#if current.pending_activation && current.active_revision != null}
       <div class="pending">
         <Callout tone="warning" title={`Revision ${current.active_revision} remains live`}>
-          The draft and its selected credential are not serving traffic. Test, certify, and activate to replace the live
-          revision in one step.
+          The draft and its selected credential are not serving traffic. Activate the draft to replace the live
+          revision.
         </Callout>
       </div>
     {/if}
@@ -136,10 +141,10 @@
         grant={Boolean(providerSpec && requiresGrant(providerSpec, current.configuration.auth_mode))}
         onChanged={editor.refresh}
       />
-      {#if current.state === 'draft' && !current.active_revision && access.allows('DELETE /api/v1/providers/{provider_id}')}<ConfirmAction
+      {#if current.state !== 'active' && access.allows('DELETE /api/v1/providers/{provider_id}')}<ConfirmAction
           danger
-          label="Delete unused provider"
-          description={`Delete ${current.name} and its draft credentials. Providers referenced by routes or history cannot be deleted`}
+          label="Delete provider"
+          description={`Delete ${current.name} and its stored credentials. Providers referenced by active routes or usage history cannot be deleted`}
           identity={`${current.id}:${current.etag}`}
           disabled={Boolean(busy)}
           run={(requestId) => deleteProvider(current, requestId)}

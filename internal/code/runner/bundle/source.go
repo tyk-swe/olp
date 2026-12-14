@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -26,8 +27,8 @@ func populate(ctx context.Context, work, plugin, source string) (string, error) 
 		return community(ctx, work, plugin, strings.TrimPrefix(source, "community:"))
 	case strings.HasPrefix(source, "npm:"):
 		return source, pack(ctx, work, plugin, strings.TrimPrefix(source, "npm:"))
-	case strings.HasPrefix(source, "git+"):
-		return source, github(ctx, plugin, source)
+	case strings.HasPrefix(source, "git+"), strings.HasPrefix(source, "https://"):
+		return source, gitPackage(ctx, work, plugin, source)
 	default:
 		return "local", local(ctx, plugin, source)
 	}
@@ -129,20 +130,33 @@ func save(name string, mode fs.FileMode, r io.Reader) error {
 	return errors.Join(copyErr, f.Close())
 }
 
-var gitSource = regexp.MustCompile(`^git\+https://github\.com/([a-zA-Z0-9_-]+)/([a-zA-Z0-9_.-]+)#([a-fA-F0-9]{40})(?::([a-zA-Z0-9_./-]+))?$`)
+var gitSource = regexp.MustCompile(`^(?:git\+)?(https://[a-zA-Z0-9.-]+(?::[0-9]+)?/([a-zA-Z0-9_./-]+))#([a-zA-Z0-9_][a-zA-Z0-9_./+-]*)(?::([a-zA-Z0-9_./-]+))?$`)
 
-func github(ctx context.Context, plugin, source string) error {
+func gitPackage(ctx context.Context, work, plugin, source string) error {
 	parts := gitSource.FindStringSubmatch(source)
-	if parts == nil {
-		return errors.New("expected a GitHub HTTPS source pinned to a full commit")
+	if parts == nil || !fs.ValidPath(parts[2]) || parts[2] == "." || !fs.ValidPath(parts[3]) || strings.Contains(parts[3], "..") {
+		return errors.New("expected an HTTPS repository with a commit, branch or tag")
 	}
-	repo := strings.TrimSuffix(parts[2], ".git")
 	sub := parts[4]
-	if repo == "" || repo == "." || repo == ".." || sub != "" && (!fs.ValidPath(sub) || sub == ".") {
-		return errors.New("invalid repository or subdirectory")
+	if sub != "" && (!fs.ValidPath(sub) || sub == ".") {
+		return errors.New("invalid repository subdirectory")
 	}
-	url := "https://codeload.github.com/" + parts[1] + "/" + repo + "/tar.gz/" + parts[3]
-	body, err := download(ctx, url)
+	repo := filepath.Join(work, "source.git")
+	archivePath := filepath.Join(work, "source.tar.gz")
+	bounded, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	for _, args := range [][]string{
+		{"init", "--bare", repo},
+		{"-C", repo, "fetch", "--depth=1", "--no-tags", "--", parts[1], parts[3]},
+		{"-C", repo, "archive", "--format=tar.gz", "--prefix=source/", "--output=" + archivePath, "FETCH_HEAD"},
+	} {
+		cmd := exec.CommandContext(bounded, "git", args...)
+		cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + work, "GIT_CONFIG_NOSYSTEM=1", "GIT_TERMINAL_PROMPT=0", "GIT_ALLOW_PROTOCOL=https"}
+		if err := cmd.Run(); err != nil {
+			return fmt.Errorf("prepare git source: %w", errors.Join(bounded.Err(), err))
+		}
+	}
+	body, err := os.Open(archivePath)
 	if err != nil {
 		return err
 	}

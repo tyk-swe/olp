@@ -4,7 +4,6 @@ package integration_test
 
 import (
 	"encoding/json"
-	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -19,7 +18,6 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/tyk-swe/olp/internal/access"
-	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/limits"
 	"github.com/tyk-swe/olp/internal/limits/fleet"
 	"github.com/tyk-swe/olp/internal/limits/scripts"
@@ -146,9 +144,8 @@ func TestProviderDraftConfigurationWritesKeepEvidenceOnlyWhileItStillApplies(t *
 		if _, err := p.pool.Exec(t.Context(), `INSERT INTO olp.provider_credentials(id,provider_id,version) VALUES($1,$2,1)`, uuid.NewString(), p.id); err != nil {
 			t.Fatal(err)
 		}
-		err := p.store(t, p.name, `{"kind":"openai_compatible","auth_mode":"api_key","profile_id":"compatible-chat","profile_revision":"1","endpoint":"http://127.0.0.1:10/v1"}`)
-		if problem := (*problem.Problem)(nil); !errors.As(err, &problem) || problem.Code != "credential_destination_changed" {
-			t.Fatalf("moving a stored credential to another endpoint = %v, want credential_destination_changed", err)
+		if err := p.store(t, p.name, `{"kind":"openai_compatible","auth_mode":"api_key","profile_id":"compatible-chat","profile_revision":"1","endpoint":"http://127.0.0.1:10/v1"}`); err != nil {
+			t.Fatalf("moving a stored credential to another endpoint = %v, want nil", err)
 		}
 	})
 	t.Run("restaged inventory", func(t *testing.T) {

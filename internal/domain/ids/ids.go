@@ -18,13 +18,13 @@ const (
 
 var (
 	sha256Hex          = regexp.MustCompile(`^[0-9a-f]{64}$`)
-	routeSlug          = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$`)
-	selectorID         = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
-	knowledgeBaseID    = regexp.MustCompile(`^[A-Za-z0-9]{10}$`)
+	routeSlug          = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$`)
+	selectorID         = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$`)
+	knowledgeBaseID    = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
 	corpusName         = regexp.MustCompile(`^projects/[A-Za-z0-9_-]+/locations/[a-z0-9-]+/ragCorpora/[A-Za-z0-9_-]+$`)
 	searchIndexName    = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,127}$`)
 	toolAliasPattern   = regexp.MustCompile(`^t_[a-f0-9]{32}_[a-f0-9]{32}$`)
-	meteredToolPattern = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
+	meteredToolPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`)
 	executableName     = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
 )
 
@@ -32,12 +32,12 @@ func New() string { return uuid.Must(uuid.NewV7()).String() }
 
 func Valid(raw string) bool {
 	id, err := uuid.Parse(raw)
-	return err == nil && id != uuid.Nil && id.String() == raw
+	return err == nil && id != uuid.Nil
 }
 
 func ValidOrNil(raw string) bool {
-	id, err := uuid.Parse(raw)
-	return err == nil && id.String() == raw
+	_, err := uuid.Parse(raw)
+	return err == nil
 }
 
 func Parse(value string) (string, error) {

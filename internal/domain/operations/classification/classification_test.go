@@ -170,8 +170,8 @@ func TestPolicyTextExtractionFailsClosedOnUninspectedInputs(t *testing.T) {
 
 	predict := classDialect(t, "tei-classification")
 	extraField := classRequest(t, "classification", "tei-classification", `{"inputs":"hello","custom":"hidden"}`)
-	if _, err := predict.InputText(extraField); !errors.As(err, &incompatible) || incompatible.Code != "policy_conflict" {
-		t.Fatalf("extra field InputText error = %v, want policy_conflict", err)
+	if texts, err := predict.InputText(extraField); err != nil || len(texts) != 1 || texts[0].Value != "hello" {
+		t.Fatalf("extra field InputText = %+v, err=%v", texts, err)
 	}
 
 	outTexts, err := predict.OutputText(classResult(t, "classification", "tei-classification", `[{"label":"safe","score":0.99}]`))

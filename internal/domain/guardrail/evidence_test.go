@@ -36,3 +36,12 @@ func TestMergeEvidenceFoldsRepeatsWithinLimits(t *testing.T) {
 		t.Fatalf("evidence escaped the byte limit: %d records, %d bytes", len(bounded), len(raw))
 	}
 }
+
+func TestModerationCategoryPaths(t *testing.T) {
+	t.Parallel()
+	for _, category := range []string{"self-harm/intent", "harassment/threatening", "sexual/minors"} {
+		if !ValidCategory(category) {
+			t.Errorf("rejected category %q", category)
+		}
+	}
+}

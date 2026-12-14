@@ -2,6 +2,7 @@ package egress
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 )
@@ -18,7 +19,7 @@ func TestCheckIdentityURL(t *testing.T) {
 	}
 	for _, invalid := range []string{
 		"",
-		"http://idp.example.com/.well-known/openid-configuration",
+		"ftp://idp.example.com",
 		"https://user:pass@idp.example.com/jwks",
 		"https://idp.example.com/jwks#frag",
 		"https:///missing-host",
@@ -30,19 +31,23 @@ func TestCheckIdentityURL(t *testing.T) {
 	}
 }
 
-func TestIdentityHTTPClientRejectsPlainHTTPAndRedirects(t *testing.T) {
-	t.Parallel()
-	client := IdentityHTTPClient()
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://idp.example.com/jwks", nil)
+func TestIdentityHTTPClientFollowsLocalRedirectUnlessStrict(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.Handle("/", http.RedirectHandler("/jwks", http.StatusFound))
+	mux.HandleFunc("/jwks", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+	server := httptest.NewServer(mux)
+	defer server.Close()
+	response, err := IdentityHTTPClient().Get(server.URL)
 	if err != nil {
 		t.Fatal(err)
 	}
-	resp, err := client.Do(req)
-	if err == nil {
-		_ = resp.Body.Close()
-		t.Fatal("IdentityHTTPClient allowed plain HTTP request")
+	defer func() { _ = response.Body.Close() }()
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("got %d", response.StatusCode)
 	}
-	if err := client.CheckRedirect(req, nil); err == nil {
-		t.Fatal("IdentityHTTPClient allowed HTTP redirect")
+	SetIdentityPolicy(Policy{Strict: true})
+	defer SetIdentityPolicy(Policy{})
+	if CheckIdentityURL(server.URL) == nil {
+		t.Fatal("strict OIDC accepted local HTTP")
 	}
 }

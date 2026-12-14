@@ -1,6 +1,5 @@
 import { parseJsonObject } from '#lib/editing/json.js';
 import { validated, type FieldErrors } from '#lib/editing/validation.js';
-import { UUID } from '#lib/listing/filters.js';
 import type {
   AWS_BILLING_AUTH_MODES,
   AZURE_BILLING_AUTH_MODES,
@@ -150,14 +149,11 @@ function bedrockProblems(form: BillingImportFormValues, editing: boolean): Field
   const linked = lines(form.linkedAccounts);
   const keys = (!editing || form.replaceCredential) && form.awsAuthMode === 'static';
   return {
-    payerAccount: unless(/^\d{12}$/.test(form.payerAccount.trim()), 'Enter the 12-digit payer account ID'),
+    payerAccount: unless(form.payerAccount.trim(), 'Enter the payer account ID'),
     bucket: unless(form.bucket.trim(), 'Enter the bucket'),
     reportPrefix: unless(form.reportPrefix.trim(), 'Enter the report prefix'),
     region: unless(form.region.trim(), 'Enter the region'),
-    linkedAccounts: unless(
-      linked.length <= 100 && linked.every((id) => /^\d{12}$/.test(id)),
-      'Enter at most 100 12-digit linked account IDs'
-    ),
+    linkedAccounts: unless(linked.length <= 100, 'Enter at most 100 linked account IDs'),
     accessKeyId: unless(!keys || form.accessKeyId.trim(), 'Enter an access key ID'),
     secretAccessKey: unless(!keys || form.secretAccessKey.trim(), 'Enter a secret access key')
   };
@@ -171,13 +167,7 @@ function azureProblems(form: BillingImportFormValues, editing: boolean): FieldEr
     exportName: unless(form.exportName.trim(), 'Enter the export name.'),
     storageAccount: unless(form.storageAccount.trim(), 'Enter the storage account.'),
     container: unless(form.container.trim(), 'Enter the container.'),
-    scopeText:
-      ids.length > 100
-        ? 'At most 100 scope IDs can be listed.'
-        : unless(
-            ids.every((id) => UUID.test(id)),
-            'Subscription IDs must be UUIDs.'
-          ),
+    scopeText: unless(ids.length <= 100, 'At most 100 scope IDs can be listed.'),
     authMode: unless(editing || form.authMode, 'Choose an Azure credential mode.'),
     tenantId: unless(!secret || form.tenantId.trim(), 'Enter the tenant ID.'),
     clientId: unless(!secret || form.clientId.trim(), 'Enter the client ID.'),
@@ -189,15 +179,10 @@ function projectProblems(
   form: BillingImportFormValues,
   kind: string,
   editing: boolean,
-  scopePattern: RegExp,
   serviceAccount: Record<string, unknown> | undefined
 ): FieldErrors<BillingField> {
   const ids = lines(form.scopeText);
-  const rejected = ids.find((id) => !(kind === 'anthropic' && id === 'default') && !scopePattern.test(id));
-  const scopeText =
-    ids.length > 100
-      ? 'At most 100 scope IDs can be listed.'
-      : rejected && `${rejected} is not a valid ${kind === 'anthropic' ? 'workspace' : 'project'} ID.`;
+  const scopeText = unless(ids.length <= 100, 'At most 100 scope IDs can be listed.');
   if (kind !== 'vertex_ai')
     return {
       scopeText,
@@ -253,19 +238,14 @@ function credentialInput(
   return form.adminKey.trim() || undefined;
 }
 
-export function validateBillingImport(
-  form: BillingImportFormValues,
-  kind: string,
-  editing: boolean,
-  scopePattern: RegExp
-) {
+export function validateBillingImport(form: BillingImportFormValues, kind: string, editing: boolean) {
   const serviceAccount = parseJsonObject(form.adminKey) ?? undefined;
   const problems =
     kind === 'bedrock'
       ? bedrockProblems(form, editing)
       : kind === 'azure_openai'
         ? azureProblems(form, editing)
-        : projectProblems(form, kind, editing, scopePattern, serviceAccount);
+        : projectProblems(form, kind, editing, serviceAccount);
   return validated<PutBillingImportInput, BillingField>(problems, () => {
     const credential = credentialInput(form, kind, editing, serviceAccount);
     return { enabled: form.enabled, scope: scopeBody(form, kind), ...(credential === undefined ? {} : { credential }) };

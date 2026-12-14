@@ -24,7 +24,6 @@
   const editorView = $derived(editor.view);
   const provider = $derived(editor.snapshot.data?.provider);
   let secret = $state('');
-  const editingDisabled = $derived(disabled || editorView.refreshPending);
   const credentials = createQuery(() => ({
     queryKey: providerKeys.networkCredentials(provider?.id ?? ''),
     queryFn: ({ signal }) => listNetworkCredentials(provider?.id ?? '', signal),
@@ -41,14 +40,14 @@
     }))
   ]);
   async function create() {
-    if (editingDisabled) return;
+    if (disabled) return;
     const submitted = secret;
     if (await editor.stageNetworkCredential(submitted)) {
       if (secret === submitted) secret = '';
     }
   }
   async function revoke(id: string) {
-    if (editingDisabled) return;
+    if (disabled) return;
     if (
       !(await confirmAction({
         title: 'Revoke this network credential?',
@@ -65,14 +64,14 @@
 <div class="network-credentials stack">
   {#if editorView.refreshPending}
     <Callout tone="warning">
-      <p role="status">The network credential change succeeded. Refresh the view before another change.</p>
+      <p role="status">The network credential change succeeded. The view may be out of date.</p>
       {#snippet actions()}<Button small {disabled} onclick={editor.retryRefresh}>Retry refresh</Button>{/snippet}
     </Callout>
   {/if}
   <SelectField
     label="Network credential"
     value={selected}
-    disabled={editingDisabled}
+    {disabled}
     onchange={(event) => {
       draft.set(networkCredentialPath, event.currentTarget.value || undefined);
       onChange();
@@ -97,9 +96,9 @@
       bind:value={secret}
       autocomplete="off"
       spellcheck="false"
-      disabled={editingDisabled}
+      {disabled}
     />
-    <Button class="self-start" onclick={create} disabled={editingDisabled || !secret}>
+    <Button class="self-start" onclick={create} disabled={disabled || !secret}>
       Store and select network credential
     </Button>
     {#each credentials.data ?? [] as credential (credential.id)}<div class="credential-row">
@@ -108,7 +107,7 @@
         </span>{#if !credential.revoked_at}<Button
             variant="danger"
             small
-            disabled={editingDisabled}
+            {disabled}
             onclick={() => revoke(credential.id)}
           >
             Revoke version {credential.version}

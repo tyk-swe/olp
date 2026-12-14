@@ -241,10 +241,7 @@ func (s *Server) writeProjectMember(r *http.Request, remove bool) (httpkit.Reply
 			return "", err
 		}
 		return loadProject(r, tx, projectID)
-	}, func(tx pgx.Tx, p authz.Principal, etag string) (httpkit.Reply, access.Event, error) {
-		if err := httpkit.Match(r, etag); err != nil {
-			return httpkit.Reply{}, access.Event{}, err
-		}
+	}, func(tx pgx.Tx, p authz.Principal, _ string) (httpkit.Reply, access.Event, error) {
 		var exists bool
 		if err := tx.QueryRow(r.Context(), "SELECT EXISTS(SELECT 1 FROM olp.users WHERE id=$1)", userID).Scan(&exists); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
@@ -269,7 +266,7 @@ func (s *Server) writeProjectMember(r *http.Request, remove bool) (httpkit.Reply
 		if err := tx.QueryRow(r.Context(), "SELECT EXISTS(SELECT 1 FROM olp.effective_project_members WHERE project_id=$1 AND role='manager')", projectID).Scan(&hasManager); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		if !hasManager {
+		if !hasManager && p.Authorize(authz.ManageProjects) != nil {
 			return httpkit.Reply{}, access.Event{}, problem.Fail(409, "last_project_manager", "Keep at least one project manager.")
 		}
 		if _, err := release.AdvanceAuthority(r.Context(), tx); err != nil {

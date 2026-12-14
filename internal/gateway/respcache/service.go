@@ -21,6 +21,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
+	"github.com/tyk-swe/olp/internal/gateway/ingress"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
 	"github.com/tyk-swe/olp/internal/guardrails"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
@@ -312,7 +313,7 @@ func semanticInput(doc oif.Document, multiturn bool) ([]byte, string, bool) {
 	if field == "input" && json.Unmarshal(root[field], &scalar) == nil && scalar != "" {
 		root[field] = json.RawMessage(`""`)
 		raw, _ := json.Marshal(root)
-		d, err := oif.ParseJSON(raw, doc.Limits())
+		d, err := ingress.ParseJSON(raw, doc.Limits())
 		if err != nil {
 			return nil, "", false
 		}
@@ -358,7 +359,7 @@ func semanticInput(doc oif.Document, multiturn bool) ([]byte, string, bool) {
 	}
 	root[field], _ = json.Marshal(messages)
 	raw, _ := json.Marshal(root)
-	context, err := oif.ParseJSON(raw, doc.Limits())
+	context, err := ingress.ParseJSON(raw, doc.Limits())
 	if err != nil {
 		return nil, "", false
 	}

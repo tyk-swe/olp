@@ -73,9 +73,7 @@
       {runners}
     />
     {#if hasFallbackSelected && recoveryAttempts < 1}
-      <Callout tone="warning">
-        Set Automatic recovery attempts to 1 or 2 under Aliases & recovery so paid fallback can activate.
-      </Callout>
+      <Callout tone="warning">Saving a paid fallback enables one automatic recovery attempt.</Callout>
     {/if}
   {/if}
 {/if}

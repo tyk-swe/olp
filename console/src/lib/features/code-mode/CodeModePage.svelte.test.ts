@@ -334,7 +334,7 @@ it('retains updated ETag after save succeeds and publish fails, and keeps dirty 
   expect(ifMatchHeaders).toEqual(['"etag-1"', '"etag-2"']);
 });
 
-it('reconciles pool edits on wizard retry and requires Antigravity opt-in', async () => {
+it('reconciles pool edits on wizard retry and enables Antigravity translation', async () => {
   const baseSubmission = wizardSubmission({
     models: ['gemini-2.5-pro'],
     poolMode: 'new',
@@ -344,10 +344,7 @@ it('reconciles pool edits on wizard retry and requires Antigravity opt-in', asyn
     routeSlug: 'ag-coding',
     translationProvider: 'Antigravity'
   });
-  expect(validateWizardStep2(baseSubmission)).toMatchObject({
-    ok: false,
-    formError: expect.stringContaining('Antigravity')
-  });
+  expect(validateWizardStep2(baseSubmission).ok).toBe(true);
   expect(validateWizardStep2({ ...baseSubmission, translation: true }).ok).toBe(true);
 
   const poolBodies: unknown[] = [];
@@ -388,7 +385,7 @@ it('reconciles pool edits on wizard retry and requires Antigravity opt-in', asyn
   ).rejects.toThrow();
 
   await runWizardProvision(
-    { ...baseSubmission, translation: true, keyIds: ['key-1', 'key-2'], routeSlug: 'ag-coding-2' },
+    { ...baseSubmission, keyIds: ['key-1', 'key-2'], routeSlug: 'ag-coding-2' },
     'req-2',
     progress,
     (next) => (progress = next as typeof progress)
@@ -428,7 +425,7 @@ it('keeps a Gemini draft editable without publishing until translation is enable
   expect(await save.mock.calls[1][0].json()).toMatchObject({ translation: true });
 });
 
-it('publishes only approved Gemini models through an existing share after explicit translation opt-in', async () => {
+it('publishes only approved Gemini models through an existing share with automatic translation', async () => {
   const account = codeRunnerAccount({
     name: 'Laptop',
     adapter: 'magpie-gemini-' + 'a'.repeat(32),
@@ -464,12 +461,7 @@ it('publishes only approved Gemini models through an existing share after explic
   await eventually(() => expect(target.textContent).toContain('Approved'));
   expect(target.textContent).not.toContain('Disconnected');
   expect(target.textContent).not.toContain('Create new pool');
-  clickButton(target, 'Create & publish route');
-  await eventually(() =>
-    expect(target.textContent).toContain('Enable protocol translation so clients can use this Google Gemini route')
-  );
-  expect(save).not.toHaveBeenCalled();
-  findControl(target, 'Translate between client protocols', HTMLInputElement).click();
+  expect(findControl(target, 'Translate between client protocols', HTMLInputElement).checked).toBe(true);
   clickButton(target, 'Create & publish route');
   await eventually(() => expect(save).toHaveBeenCalledOnce());
   await eventually(() => expect(publish).toHaveBeenCalledOnce());

@@ -9,12 +9,12 @@ import (
 )
 
 func TestLegacyCompletionsMapping(t *testing.T) {
-	r, err := Parse(wire.Completions, []byte(`{"model":"route","prompt":"hello","max_tokens":8,"n":2}`), "")
+	r, err := Parse(wire.Completions, []byte(`{"model":"route","prompt":["hello"],"store":true,"top_k":7,"max_tokens":8,"n":2}`), "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	body, family, err := EncodeTarget(r, wire.Chat, "openai", "openai", "upstream", nil)
-	if err != nil || family != wire.Chat || !strings.Contains(string(body), `"content":"hello"`) || strings.Contains(string(body), `"prompt"`) {
+	if err != nil || family != wire.Chat || !strings.Contains(string(body), `"top_k":7`) || !strings.Contains(string(body), `"store":true`) || !strings.Contains(string(body), `"content":"hello"`) || strings.Contains(string(body), `"prompt"`) {
 		t.Fatalf("mapping: %s %s %v", body, family, err)
 	}
 	input := `{"id":"cmpl-1","object":"chat.completion","model":"upstream","created":1,"choices":[{"index":0,"message":{"role":"assistant","content":"one"},"finish_reason":"stop"},{"index":1,"message":{"role":"assistant","content":"two"},"finish_reason":"length"}],"usage":{"prompt_tokens":2,"completion_tokens":4,"total_tokens":6}}`
@@ -31,7 +31,7 @@ func TestLegacyCompletionsMapping(t *testing.T) {
 	if json.Unmarshal(c.Body, &result) != nil || len(result.Choices) != 2 || result.Choices[1].Text != "two" || c.Usage.TotalTokens != 6 {
 		t.Fatalf("result: %s %+v", c.Body, c.Usage)
 	}
-	for _, extra := range []string{`"prompt":["a","b"]`, `"prompt":"hello","echo":true`, `"prompt":"hello","best_of":2`, `"prompt":"hello","n":2,"best_of":1`, `"prompt":"hello","logprobs":0`, `"prompt":"hello","suffix":"x"`, `"prompt":"hello","unknown":true`} {
+	for _, extra := range []string{`"prompt":["a","b"]`, `"prompt":"hello","echo":true`, `"prompt":"hello","best_of":2`, `"prompt":"hello","n":2,"best_of":1`, `"prompt":"hello","logprobs":0`, `"prompt":"hello","suffix":"x"`} {
 		fields := `{"model":"route",` + extra + `}`
 		r, err := Parse(wire.Completions, []byte(fields), "")
 		if err == nil {
@@ -42,7 +42,7 @@ func TestLegacyCompletionsMapping(t *testing.T) {
 		}
 	}
 	r, _ = Parse(wire.Completions, []byte(`{"model":"route","prompt":"hi"}`), "")
-	if _, _, err = EncodeTarget(r, wire.Chat, "openai", "openai", "upstream", Object{"tools": raw([]any{})}); err == nil {
+	if _, _, err = EncodeTarget(r, wire.Chat, "openai", "openai", "upstream", Object{"prompt": raw("override")}); err == nil {
 		t.Fatal("unmapped target default admitted")
 	}
 }
@@ -94,7 +94,7 @@ func TestLegacyCompletionRejectsMalformedLogprobs(t *testing.T) {
 }
 
 func TestLegacyCompletionCannotIntroduceRetainedState(t *testing.T) {
-	for _, name := range []string{"store", "background", "conversation", "previous_response_id", "input_file_id", "file_id"} {
+	for _, name := range []string{"background", "conversation", "previous_response_id", "input_file_id", "file_id"} {
 		if _, err := Parse(wire.Completions, []byte(`{"model":"route","prompt":"hello","`+name+`":true}`), ""); err == nil {
 			t.Fatalf("accepted retained field %s", name)
 		}

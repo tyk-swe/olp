@@ -15,7 +15,7 @@ import (
 
 const (
 	entraDetail = "Install this Entra issuer, client, and token endpoint with its replacement secret locally before applying the metadata."
-	planDetail  = "Recertify changed registrations against the reviewed catalog digest; history and credentials remain local."
+	planDetail  = "Apply registration changes and keep the local tool catalog until explicit certification."
 )
 
 func readCredential(ctx context.Context, q secrets.RowQuerier, vault promotion.Vault, id string) ([]byte, error) {
@@ -54,7 +54,7 @@ func plan(ctx context.Context, q database.Queryer, directory promotion.Directory
 		return promotion.When(plans[index].creates, server.Name)
 	})
 	overflow := promotion.ConcatMapIndex(creating, func(index int, name string) []promotion.Item {
-		return promotion.When(len(active)+index+1 > maxServers, promotion.Blocker(kind, name, "The destination would exceed 128 active MCP servers."))
+		return promotion.When(len(active)+index+1 > maxServers, promotion.Blocker(kind, name, "The destination would exceed 1024 active MCP servers."))
 	})
 	return slices.Concat(promotion.ConcatMap(plans, func(plan planned) []promotion.Item { return plan.items }), overflow), nil
 }
@@ -68,7 +68,7 @@ func planServer(ctx context.Context, q database.Queryer, names promotion.Names, 
 	if flat.delegation != nil && (existing == nil || existing.DelegationKeyID == nil) {
 		return planned{items: slices.Concat(entra, []promotion.Item{promotion.Conflict(kind, server.Name, "Install this server's delegation signing key locally before applying its metadata.")})}, nil
 	}
-	unbound := flat.bearer != nil && bindings[*flat.bearer] == nil && (existing == nil || !existing.HasCredential || existing.Endpoint != flat.endpoint)
+	unbound := flat.bearer != nil && bindings[*flat.bearer] == nil && (existing == nil || !existing.HasCredential)
 	action, err := actionOf(ctx, q, bindings, vault, existing, server)
 	if err != nil {
 		return planned{}, err
@@ -102,7 +102,9 @@ func actionOf(ctx context.Context, q database.Queryer, bindings promotion.Bindin
 }
 
 func matches(ctx context.Context, q database.Queryer, bindings promotion.Bindings, vault promotion.Vault, existing registration.Definition, server Server) (bool, error) {
-	if !reflect.DeepEqual(fromDefinition(existing, server.Project), server) {
+	local := fromDefinition(existing, server.Project)
+	local.CatalogDigest = server.CatalogDigest
+	if !reflect.DeepEqual(local, server) {
 		return false, nil
 	}
 	bearer := flatten(server.Transport).bearer

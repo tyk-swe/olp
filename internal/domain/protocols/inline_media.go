@@ -126,9 +126,12 @@ func inlineMediaSize(p oif.Value, family wire.Format, limit int64) (int64, error
 		if len(encoded) < 5 || !strings.EqualFold(encoded[:5], "data:") {
 			return 0, nil
 		}
-		_, data, ok := base64DataURL(encoded)
+		_, data, isBase64, ok := parseDataURL(encoded)
 		if !ok {
-			return 0, requestError("content", "Inline media must use a base64 data URL.")
+			return 0, requestError("content", "Invalid inline media data URL.")
+		}
+		if !isBase64 {
+			return int64(len(data)), nil
 		}
 		encoded = data
 	}

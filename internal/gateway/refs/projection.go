@@ -47,7 +47,7 @@ func RedactFailedResponseFrame(frame []byte, credentials egress.Sensitive) ([]by
 		return nil, errors.New("failed response event has unsafe framing")
 	}
 	payload := bytes.TrimSpace(frame[i+7:])
-	doc, err := oif.ParseJSON(payload, oif.Limits{MaxBytes: len(frame) + 2048})
+	doc, err := oif.ParseJSON(payload, oif.Limits{AllowDuplicateKeys: true, MaxBytes: len(frame) + 2048})
 	if err != nil || doc.Root().Kind() != oif.Object {
 		return nil, errors.New("failed response event is malformed")
 	}

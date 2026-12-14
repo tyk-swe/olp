@@ -3,28 +3,25 @@ package egress
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"net/netip"
-	"net/url"
 	"time"
 )
 
+var identityEgress Policy
+
+func SetIdentityPolicy(p Policy) { identityEgress = p.clone() }
+
 func CheckIdentityURL(raw string) error {
-	u, err := url.Parse(raw)
-	if err != nil || u.Host == "" || u.User != nil || u.Fragment != "" || len(raw) > 2048 {
-		return errors.New("invalid OIDC URL")
-	}
-	if u.Scheme != "https" {
-		return errors.New("OIDC endpoints must use HTTPS")
+	_, err := identityEgress.ValidateEndpoint(raw)
+	if err != nil {
+		return fmt.Errorf("invalid OIDC URL: %w", err)
 	}
 	return nil
 }
-
-// identityEgress uses the default denylist with no operator exceptions so
-// provider egress settings never widen identity-provider calls.
-var identityEgress = Policy{}
 
 func IdentityAddresses(ctx context.Context, host string) ([]netip.Addr, error) {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
@@ -34,13 +31,16 @@ func IdentityAddresses(ctx context.Context, host string) ([]netip.Addr, error) {
 		return nil, errors.New("OIDC address is outside the allowed egress policy")
 	}
 	if err != nil {
-		return nil, errors.New("OIDC host lookup failed")
+		return nil, fmt.Errorf("OIDC host lookup failed: %w", err)
 	}
 	return addresses, nil
 }
 
 func IdentityHTTPClient() *http.Client {
 	transport := &http.Transport{TLSHandshakeTimeout: 3 * time.Second, ResponseHeaderTimeout: 5 * time.Second, MaxResponseHeaderBytes: 32768, MaxIdleConns: 10, MaxConnsPerHost: 8, IdleConnTimeout: time.Minute, ForceAttemptHTTP2: true}
+	if !identityEgress.Strict {
+		transport.Proxy = http.ProxyFromEnvironment
+	}
 	transport.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
 		host, port, err := net.SplitHostPort(address)
 		if err != nil {
@@ -53,7 +53,7 @@ func IdentityHTTPClient() *http.Client {
 		dialer := net.Dialer{}
 		return oidcDialAddresses(ctx, network, port, addresses, dialer.DialContext)
 	}
-	return &http.Client{Transport: oidcTransport{transport}, Timeout: 8 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("OIDC HTTP redirects are not allowed") }}
+	return &http.Client{Transport: oidcTransport{transport}, Timeout: 8 * time.Second, CheckRedirect: identityEgress.checkRedirect}
 }
 
 func oidcDialAddresses(ctx context.Context, network, port string, addresses []netip.Addr, dial func(context.Context, string, string) (net.Conn, error)) (net.Conn, error) {
@@ -84,7 +84,7 @@ func (t oidcTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	}
 	response, err := t.base.RoundTrip(r)
 	if err != nil {
-		return nil, errors.New("OIDC endpoint request failed")
+		return nil, fmt.Errorf("OIDC endpoint request failed: %w", err)
 	}
 	if response.ContentLength > 1<<20 {
 		_ = response.Body.Close()
