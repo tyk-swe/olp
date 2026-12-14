@@ -857,7 +857,7 @@
               "array",
               "null"
             ],
-            "maxItems": 4,
+            "maxItems": 32,
             "uniqueItems": true,
             "items": {
               "type": "string",
@@ -870,7 +870,7 @@
               "object",
               "null"
             ],
-            "maxProperties": 4,
+            "maxProperties": 32,
             "propertyNames": {
               "type": "string",
               "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:/-]{0,63}$"
@@ -1349,7 +1349,7 @@
               "array",
               "null"
             ],
-            "maxItems": 4,
+            "maxItems": 32,
             "uniqueItems": true,
             "items": {
               "type": "string",
@@ -1362,7 +1362,7 @@
               "object",
               "null"
             ],
-            "maxProperties": 4,
+            "maxProperties": 32,
             "propertyNames": {
               "type": "string",
               "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:/-]{0,63}$"
@@ -1736,7 +1736,7 @@
               "array",
               "null"
             ],
-            "maxItems": 4,
+            "maxItems": 32,
             "uniqueItems": true,
             "items": {
               "type": "string",
@@ -1749,7 +1749,7 @@
               "object",
               "null"
             ],
-            "maxProperties": 4,
+            "maxProperties": 32,
             "propertyNames": {
               "type": "string",
               "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.:/-]{0,63}$"

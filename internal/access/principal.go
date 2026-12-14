@@ -13,6 +13,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/access/authz"
+	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
@@ -166,6 +167,9 @@ func (s *Server) RequireProject(ctx context.Context, q database.Queryer, p authz
 	}
 	if err := p.Project(projectID, authz.View); err != nil {
 		return err
+	}
+	if !ids.ValidOrNil(*projectID) {
+		return problem.Invalid("project_id", "Use a valid UUID.")
 	}
 	var exists bool
 	if err := q.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM olp.projects WHERE id=$1)", *projectID).Scan(&exists); err != nil {

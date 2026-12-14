@@ -272,6 +272,23 @@ func TestSCIMExtension(t *testing.T) {
 	})
 }
 
+func TestSCIMSearchParameterTypes(t *testing.T) {
+	search := func(fields string) (url.Values, error) {
+		body := strings.NewReader(`{"schemas":["` + SearchSchema + `"],` + fields + `}`)
+		return scimListValues(httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/scim/v2/Users/.search", body))
+	}
+	values, err := search(`"count":0,"attributes":["userName","displayName"],"filter":"active eq true"`)
+	if err != nil || values.Get("count") != "0" || values.Get("attributes") != "userName,displayName" || values.Get("filter") != "active eq true" {
+		t.Fatalf("search = %v, %v", values, err)
+	}
+	tooMany := `"attributes":[` + strings.Repeat(`"name",`, 64) + `"emails"]`
+	for _, fields := range []string{`"count":[]`, `"startIndex":"2"`, `"filter":["active eq true"]`, `"attributes":42`, `"excludedAttributes":"emails"`, tooMany} {
+		if _, err := search(fields); scimProblem(err) != "invalidValue" {
+			t.Errorf("search with %s returned %v, want invalidValue", fields, err)
+		}
+	}
+}
+
 func TestSCIMListWindow(t *testing.T) {
 	valid := []struct {
 		name      string

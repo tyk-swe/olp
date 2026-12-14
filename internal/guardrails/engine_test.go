@@ -338,6 +338,25 @@ func evaluateText(t testing.TB, e *Engine, text string, phase guardrail.Phase, m
 	return e.Evaluate(context.Background(), Evaluation{Phase: phase, Segments: []Segment{{ID: "text", Text: text}}}, m)
 }
 
+func TestAppliedWithoutChecksForPhaseReturnsEmptyDecisions(t *testing.T) {
+	engine := testEngine(t, "builtin.keywords", `{"words":["sample"]}`, guardrail.Input, guardrail.Block, false, nil)
+	result, err := evaluateText(t, engine, "sample", guardrail.Output, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(Applied(result, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reply AppliedResult
+	if err := json.Unmarshal(raw, &reply); err != nil {
+		t.Fatal(err)
+	}
+	if reply.Decisions == nil || len(reply.Decisions) != 0 || reply.Blocked || len(reply.Segments) != 1 || reply.Segments[0].Text != "sample" {
+		t.Fatalf("unexpected evaluation response: %s", raw)
+	}
+}
+
 func TestDetectorCorpus(t *testing.T) {
 	cases := []struct{ kind, category, positive, negative string }{
 		{"builtin.pii", "pii.email", "メール alice@example.com", "alice at example dot com"},
@@ -371,6 +390,16 @@ func TestDetectorCorpus(t *testing.T) {
 				t.Fatalf("false positive: %s %+v", tc.category, negative)
 			}
 		})
+	}
+}
+
+func TestCustomPIICategoryUsesOnlyConfiguredPatterns(t *testing.T) {
+	config := `{"categories":["pii.custom"],"patterns":[{"id":"order","pattern":"ORDER-[0-9]+"}],"replacement":"order"}`
+	engine := testEngine(t, "builtin.pii", config, guardrail.Input, guardrail.Redact, false, nil)
+	result, err := evaluateText(t, engine, "ORDER-123 for ada@example.test", guardrail.Input, nil)
+	if err != nil || len(result.Segments) != 1 || result.Segments[0].Text != "order for ada@example.test" ||
+		len(result.Decisions) != 1 || !slices.Equal(result.Decisions[0].Categories, []string{"pii.custom"}) {
+		t.Fatalf("custom category result = %+v, %v", result, err)
 	}
 }
 

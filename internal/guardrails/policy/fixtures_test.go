@@ -158,6 +158,22 @@ func TestRunFixtureSuiteRefusesUnsupportedBeforeEvaluation(t *testing.T) {
 	}
 }
 
+func TestPolicyRequiresAnEntriesArray(t *testing.T) {
+	read := func(body string) (input, error) {
+		return decode(httptest.NewRequestWithContext(t.Context(), http.MethodPut, "/", strings.NewReader(body)))
+	}
+	for _, body := range []string{`{"name":"sample"}`, `{"name":"sample","entries":null}`} {
+		_, err := read(body)
+		if p, ok := errors.AsType[*problem.Problem](err); !ok || p.Status != http.StatusUnprocessableEntity || p.Field != "entries" {
+			t.Errorf("policy %s returned %v, want an entries validation error", body, err)
+		}
+	}
+	in, err := read(`{"name":"sample","entries":[]}`)
+	if err != nil || in.Entries == nil || len(in.Entries) != 0 {
+		t.Fatalf("empty policy = %+v, %v", in, err)
+	}
+}
+
 func TestFixtureRunInputValidate(t *testing.T) {
 	redacted := "hidden"
 	valid := func() fixtureRunInput {

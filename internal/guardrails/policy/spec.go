@@ -37,6 +37,9 @@ func NewDraft(ctx context.Context, q database.Queryer, project, name string, ent
 }
 
 func shape(name string, entries []guardrails.Entry) (string, error) {
+	if entries == nil {
+		return "", problem.Invalid("entries", "Supply an array of policy entries.")
+	}
 	trimmed := strings.TrimSpace(name)
 	if trimmed == "" || len(trimmed) > 100 || len(entries) > guardrail.MaxEntries {
 		return "", problem.Invalid("policy", "Supply a name and at most 128 entries.")

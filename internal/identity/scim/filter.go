@@ -381,5 +381,9 @@ func (s *SQLFilter) Sort(raw, base string) (string, error) {
 	if multi {
 		first = "COALESCE(jsonb_path_query_first(" + base + "," + s.bind(primary) + "::jsonpath)," + first + ")"
 	}
-	return "lower((" + first + ") #>> '{}')", nil
+	text := "(" + first + ") #>> '{}'"
+	if caseSensitiveAttribute(last) {
+		return text, nil
+	}
+	return "lower(" + text + ")", nil
 }

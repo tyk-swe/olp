@@ -8,6 +8,7 @@ import (
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
+	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/guardrails"
 	"github.com/tyk-swe/olp/internal/guardrails/publication"
@@ -39,6 +40,10 @@ func Handler(server *access.Server, publish Publisher, lineage Lineage, param st
 		if err := httpkit.DecodeUnique(r, &in); err != nil {
 			return httpkit.Reply{}, err
 		}
+		revisionID, err := ids.Parse(in.RevisionID)
+		if err != nil {
+			return httpkit.Reply{}, Refused()
+		}
 		ctx := r.Context()
 		return access.Mutate(server, r, access.ProjectRow(resource, id).Publish(), in, func(tx pgx.Tx, p authz.Principal) (Head, error) {
 			head, err := lineage.Lock(ctx, tx, id)
@@ -53,7 +58,7 @@ func Handler(server *access.Server, publish Publisher, lineage Lineage, param st
 			if head.Retired {
 				return httpkit.Reply{}, access.Event{}, problem.Fail(http.StatusConflict, "guardrail_retired", "A retired resource cannot be activated.")
 			}
-			if err := lineage.Activate(ctx, tx, p.UserID(), id, in.RevisionID); err != nil {
+			if err := lineage.Activate(ctx, tx, p.UserID(), id, revisionID); err != nil {
 				return httpkit.Reply{}, access.Event{}, err
 			}
 			if err := publish(ctx, tx, p.UserID()); err != nil {

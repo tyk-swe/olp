@@ -9,6 +9,7 @@ import (
 
 	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"github.com/tyk-swe/olp/internal/domain/problem"
+	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/guardrails"
 )
 
@@ -31,7 +32,7 @@ func NewDraft(project, name string, kind guardrails.Kind, configuration json.Raw
 
 type input struct {
 	Configuration json.RawMessage   `json:"configuration,omitempty"`
-	TimeoutMS     int64             `json:"timeout_ms,omitempty"`
+	TimeoutMS     *int64            `json:"timeout_ms,omitempty"`
 	OnError       guardrail.OnError `json:"on_error,omitempty"`
 	Name          string            `json:"name"`
 	Type          guardrails.Kind   `json:"type,omitempty"`
@@ -50,11 +51,20 @@ func parseEdit(in input) (edit, error) {
 	if !utf8.ValidString(name) || utf8.RuneCountInString(name) < 1 || utf8.RuneCountInString(name) > 100 || strings.ContainsFunc(name, unicode.IsControl) {
 		return edit{}, problem.Invalid("name", "Choose a name of 1–100 characters without control characters.")
 	}
-	return edit{name: name, configuration: in.Configuration, timeout: in.TimeoutMS, onError: in.OnError}, nil
+	if in.TimeoutMS != nil && *in.TimeoutMS < 1 {
+		return edit{}, problem.Invalid("timeout_ms", "Use a positive timeout in milliseconds.")
+	}
+	return edit{name: name, configuration: in.Configuration, timeout: ptr.Value(in.TimeoutMS), onError: in.OnError}, nil
 }
 
-func (e edit) draft(project string, kind guardrails.Kind) (Draft, error) {
-	return NewDraft(project, e.name, kind, e.configuration, e.timeout, e.onError)
+func (e edit) draft(project string, kind guardrails.Kind, current *Definition) (Draft, error) {
+	base := ptr.Or(current, Definition{Configuration: json.RawMessage(`{}`)})
+	timeout := cmp.Or(e.timeout, base.TimeoutMS)
+	onError := cmp.Or(e.onError, base.OnError)
+	if e.configuration == nil {
+		return NewDraft(project, e.name, kind, base.Configuration, timeout, onError)
+	}
+	return NewDraft(project, e.name, kind, e.configuration, timeout, onError)
 }
 
 func acknowledgesEgress(configuration json.RawMessage) bool {

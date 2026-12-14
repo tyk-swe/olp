@@ -87,12 +87,18 @@ func scimListValues(r *http.Request) (url.Values, error) {
 		if !ok {
 			continue
 		}
-		switch v := value.(type) {
-		case string:
-			values.Set(key, v)
-		case json.Number:
+		switch key {
+		case "count", "startIndex":
+			v, ok := value.(json.Number)
+			if !ok {
+				return nil, Invalid(key + " must be an integer.")
+			}
 			values.Set(key, v.String())
-		case []any:
+		case "attributes", "excludedAttributes":
+			v, ok := value.([]any)
+			if !ok || len(v) > 64 {
+				return nil, Invalid(key + " must be an array of at most 64 attribute names.")
+			}
 			parts := make([]string, 0, len(v))
 			for _, x := range v {
 				str, ok := x.(string)
@@ -103,7 +109,11 @@ func scimListValues(r *http.Request) (url.Values, error) {
 			}
 			values.Set(key, strings.Join(parts, ","))
 		default:
-			return nil, Invalid("The search parameter has the wrong type.")
+			v, ok := value.(string)
+			if !ok {
+				return nil, Invalid(key + " must be a string.")
+			}
+			values.Set(key, v)
 		}
 	}
 	return values, nil

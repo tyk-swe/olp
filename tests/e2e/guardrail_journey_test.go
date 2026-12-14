@@ -16,6 +16,11 @@ import (
 func testGuardrailJourney(t *testing.T, parent *service, owner *harness.Caller) {
 	s := parent.withT(t)
 	project := s.Want(owner, "POST", "/api/v1/projects", map[string]any{"name": uniqueName("guardrails")}, harness.Idempotent(), http.StatusCreated)["id"].(string)
+	s.Want(owner, "POST", "/api/v1/guardrails", map[string]string{"name": "check", "type": "builtin.pii", "project_id": "invalid"}, harness.Idempotent(), http.StatusUnprocessableEntity)
+	defaults := s.Want(owner, "POST", "/api/v1/guardrails", map[string]string{"name": "defaults", "type": "builtin.pii", "project_id": project}, harness.Idempotent(), http.StatusCreated)
+	if got := sameJSON(t, defaults["configuration"]); got != "{}" {
+		t.Fatalf("default PII configuration = %s", got)
+	}
 
 	credential := s.Want(owner, "POST", "/api/v1/guardrail-credentials", map[string]any{
 		"project_id": project, "name": "vendor", "credential": map[string]any{"api_key": "journey-secret-value"},
@@ -41,6 +46,7 @@ func testGuardrailJourney(t *testing.T, parent *service, owner *harness.Caller) 
 		"name": "keywords", "type": "builtin.keywords", "project_id": project, "configuration": map[string]any{"words": []string{"forbidden"}},
 	}, harness.Idempotent(), http.StatusCreated)
 	guardrail := "/api/v1/guardrails/" + created["id"].(string)
+	s.Want(owner, "PUT", guardrail, json.RawMessage(`{"name":"keywords","timeout_ms":0,"configuration":{"words":["sample"]}}`), harness.Idempotent(harness.ETag(created)), http.StatusUnprocessableEntity)
 	change := map[string]any{"name": "keywords", "configuration": map[string]any{"words": []string{"forbidden", "banned"}}}
 	once := harness.Idempotent(harness.ETag(created))
 	updated := s.Want(owner, "PUT", guardrail, change, once, http.StatusOK)
@@ -51,6 +57,7 @@ func testGuardrailJourney(t *testing.T, parent *service, owner *harness.Caller) 
 	if sameJSON(t, first["configuration"]) != `{"words":["forbidden"]}` {
 		t.Fatalf("first revision = %v", first)
 	}
+	s.Want(owner, "POST", guardrail+"/activate", map[string]string{"revision_id": "invalid"}, harness.Idempotent(harness.ETag(updated)), http.StatusUnprocessableEntity)
 	s.Want(owner, "POST", guardrail+"/activate", map[string]any{"revision_id": updated["revision_id"]}, harness.Idempotent(harness.ETag(updated)), http.StatusNoContent)
 
 	entry := map[string]any{"guardrail_id": created["id"], "revision_id": updated["revision_id"], "phase": "input", "action": "block"}
@@ -84,6 +91,7 @@ func testGuardrailJourney(t *testing.T, parent *service, owner *harness.Caller) 
 	if evaluation["blocked"] != true || len(decisions) != 1 || decisions[0]["outcome"] != "blocked" || decisions[0]["guardrail_id"] != created["id"] {
 		t.Fatalf("evaluation = %v", evaluation)
 	}
+	s.Want(owner, "POST", "/api/v1/guardrails/evaluate", map[string]string{"policy_revision_id": text(revised, "revision_id"), "phase": "input"}, nil, http.StatusUnprocessableEntity)
 
 	fixtureRun := map[string]any{
 		"baseline_policy_revision_id": policy["revision_id"], "candidate_policy_revision_id": revised["revision_id"], "synthetic": true,
@@ -107,10 +115,15 @@ func testGuardrailJourney(t *testing.T, parent *service, owner *harness.Caller) 
 		t.Fatalf("fixture report = %s, %v", raw, err)
 	}
 
-	s.Want(owner, "POST", "/api/v1/guardrails/"+external["id"].(string)+"/activate", map[string]any{"revision_id": external["revision_id"]}, harness.Idempotent(harness.ETag(external)), http.StatusNoContent)
+	externalPath := "/api/v1/guardrails/" + text(external, "id")
+	renamed := s.Want(owner, "PUT", externalPath, map[string]string{"name": "renamed"}, harness.Idempotent(harness.ETag(external)), http.StatusOK)
+	if renamed["name"] != "renamed" || sameJSON(t, renamed["configuration"]) != sameJSON(t, configuration) || renamed["timeout_ms"] != external["timeout_ms"] || renamed["on_error"] != external["on_error"] {
+		t.Fatalf("renaming changed evaluator settings: %v", renamed)
+	}
+	s.Want(owner, "POST", externalPath+"/activate", map[string]string{"revision_id": text(renamed, "revision_id")}, harness.Idempotent(harness.ETag(renamed)), http.StatusNoContent)
 	vendorPolicy := s.Want(owner, "POST", "/api/v1/guardrail-policies", map[string]any{
 		"name": "vendor-policy", "project_id": project,
-		"entries": []any{map[string]any{"guardrail_id": external["id"], "revision_id": external["revision_id"], "phase": "input", "action": "block"}},
+		"entries": []any{map[string]any{"guardrail_id": external["id"], "revision_id": renamed["revision_id"], "phase": "input", "action": "block"}},
 	}, harness.Idempotent(), http.StatusCreated)
 	unsupportedRun := map[string]any{
 		"baseline_policy_revision_id": vendorPolicy["revision_id"], "candidate_policy_revision_id": vendorPolicy["revision_id"], "synthetic": true,

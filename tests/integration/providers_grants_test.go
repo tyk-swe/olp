@@ -850,6 +850,72 @@ func TestPluginUninstallRetiresOnlyItsUnrevokedGrants(t *testing.T) {
 	}
 }
 
+func TestActivePolicyKeepsItsGuardrailPluginAfterDefinitionUpgrade(t *testing.T) {
+	t.Parallel()
+	pool, _ := harness.Database(t)
+	owner, project := keyOwner(t, pool)
+	client := managementHTTPAs(t, pool, owner, func(mux *http.ServeMux, server *access.Server, _ managementSecurity) {
+		pluginsadmin.NewAPI(server, nil, plugins.NewHost(nil, pool), nil, grants.RetireByPlugin).Register(mux)
+	})
+	oldDigest, newDigest := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	for _, digest := range []string{oldDigest, newDigest} {
+		manifest := abi.Manifest{Name: "check", Version: "1", Capabilities: abi.Capabilities{Guardrail: true}}
+		mustExec(t, pool, `INSERT INTO olp.plugins(digest,abi_version,manifest,module,size_bytes,etag,installed_by,approved_by,approved_at)
+			VALUES($1,$2,$3,'\x00',1,uuidv7(),$4,$4,now())`, digest, abi.Version, encoded(t, manifest), owner)
+	}
+	path := "/api/v1/plugins/" + oldDigest
+	installed := expectStatus(t, "read plugin", client.call(t, "GET", path, "", ""), http.StatusOK)
+	var plugin struct {
+		Manifest abi.Manifest `json:"manifest"`
+	}
+	if err := json.Unmarshal(installed.body, &plugin); err != nil || plugin.Manifest.Origins == nil || len(plugin.Manifest.Origins) != 0 {
+		t.Errorf("expected an empty origins list, got %s, %v", installed.body, err)
+	}
+	id, original, upgraded := uuid.NewString(), uuid.NewString(), uuid.NewString()
+	mustExec(t, pool, `WITH definition AS (
+		INSERT INTO olp.guardrails(id,project_id,name,type,latest_revision_id,active_revision_id,etag,created_by)
+		VALUES($1,$2,'check','plugin',$3,$3,uuidv7(),$4) RETURNING id)
+		INSERT INTO olp.guardrail_revisions(id,guardrail_id,revision,created_by,configuration)
+		SELECT v.id,d.id,v.revision,$4,jsonb_build_object('plugin_id','check','plugin_version',v.digest)
+		FROM definition d CROSS JOIN (VALUES ($5::uuid,1,$6::text),($3::uuid,2,$7::text)) v(id,revision,digest)`,
+		id, project, upgraded, owner, original, oldDigest, newDigest)
+	mustExec(t, pool, `WITH policy AS (
+		INSERT INTO olp.guardrail_policies(id,project_id,name,latest_revision_id,active_revision_id,etag,created_by)
+		VALUES($1,$2,'pinned',$1,$1,uuidv7(),$3) RETURNING id)
+		INSERT INTO olp.guardrail_policy_revisions(id,policy_id,revision,created_by,entries)
+		SELECT id,id,1,$3,jsonb_build_array(jsonb_build_object('guardrail_id',$4::uuid,'revision_id',$5::uuid,'phase','input','action','block')) FROM policy`,
+		uuid.NewString(), project, owner, id, original)
+	refusal := expectStatus(t, "uninstall pinned build", client.call(t, "DELETE", path, installed.etag, ""), http.StatusConflict)
+	if !strings.Contains(string(refusal.body), "/plugin_pinned") {
+		t.Fatalf("unexpected refusal: %s", refusal.body)
+	}
+	mustExec(t, pool, "UPDATE olp.guardrails SET retired_at=now() WHERE id=$1", id)
+	currentPath := "/api/v1/plugins/" + newDigest
+	current := expectStatus(t, "read current build", client.call(t, "GET", currentPath, "", ""), http.StatusOK)
+	expectStatus(t, "retired definition still in the release", client.call(t, "DELETE", currentPath, current.etag, ""), http.StatusConflict)
+}
+
+func TestRetainedFileKeepsItsProviderPluginUntilDeletion(t *testing.T) {
+	t.Parallel()
+	pool, _ := harness.Database(t)
+	f := newUsageFixture(t, pool)
+	client := managementHTTPAs(t, pool, f.ownerID, func(mux *http.ServeMux, server *access.Server, _ managementSecurity) {
+		pluginsadmin.NewAPI(server, nil, plugins.NewHost(nil, pool), nil, grants.RetireByPlugin).Register(mux)
+	})
+	digest, etag := strings.Repeat("c", 64), uuid.NewString()
+	mustExec(t, pool, `INSERT INTO olp.plugins(digest,abi_version,manifest,module,size_bytes,etag,installed_by,approved_by,approved_at)
+		VALUES($1,$2,'{"name":"files","version":"1","origins":[]}','\x00',1,$3,$4,$4,now())`, digest, abi.Version, etag, f.ownerID)
+	rev, file := uuid.NewString(), uuid.NewString()
+	mustExec(t, pool, `INSERT INTO olp.provider_revisions(id,provider_id,revision,name,configuration,models,slots,source_etag,activated_by)
+		VALUES($1,$2,1,'files',json_build_object('kind','plugin','profile_revision',$3::text),'[]','[]',$1,$4)`, rev, f.providerID, digest, f.ownerID)
+	mustExec(t, pool, `INSERT INTO olp.provider_resources(id,kind,api_key_id,route_slug,provider_id,provider_revision_id,route_revision_id,slot_id,upstream_id,state)
+		VALUES($1,'file',$2,'files',$3,$4,uuidv7(),uuidv7(),'file-1','completed')`, file, f.keyID, f.providerID, rev)
+	path := "/api/v1/plugins/" + digest
+	expectStatus(t, "file retained", client.call(t, "DELETE", path, `"`+etag+`"`, ""), http.StatusConflict)
+	mustExec(t, pool, "UPDATE olp.provider_resources SET state='deleted' WHERE id=$1", file)
+	expectStatus(t, "file deleted", client.call(t, "DELETE", path, `"`+etag+`"`, ""), http.StatusNoContent)
+}
+
 func TestProviderDraftCannotPinAnUninstallingPlugin(t *testing.T) {
 	t.Parallel()
 	env := newProviderAPITestEnv(t, nil)

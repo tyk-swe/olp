@@ -200,7 +200,7 @@ func changeable(r *http.Request, current Definition) error {
 
 func (a *API) save(r *http.Request, tx pgx.Tx, p authz.Principal, current *Definition, change edit, project string, kind guardrails.Kind, configuration json.RawMessage) (Definition, error) {
 	ctx := r.Context()
-	draft, err := change.draft(project, kind)
+	draft, err := change.draft(project, kind, current)
 	if err != nil {
 		return Definition{}, err
 	}

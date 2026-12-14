@@ -180,6 +180,9 @@ func change(d map[string]any, parts []string, kind string, value any, group bool
 		if values, ok := d[parts[0]].([]any); ok {
 			return changeSliceSubattribute(values, parts[1:], kind, value)
 		}
+		if object, ok := d[parts[0]].(map[string]any); ok {
+			return change(object, parts[1:], kind, value, group)
+		}
 	}
 	parent, key, err := parentField(d, parts, kind != "remove")
 	if err != nil {
