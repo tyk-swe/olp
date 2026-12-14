@@ -5,13 +5,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"syscall"
 	"testing"
@@ -19,7 +18,6 @@ import (
 	"time"
 
 	"github.com/tyk-swe/olp/internal/code"
-	"github.com/tyk-swe/olp/internal/code/runner/host"
 	"github.com/tyk-swe/olp/internal/code/runner/protocol"
 	"github.com/tyk-swe/olp/internal/code/runner/sandbox"
 	"github.com/tyk-swe/olp/internal/domain/ids"
@@ -27,25 +25,52 @@ import (
 
 type call struct{ method, contains, reply string }
 type script struct {
-	t     *testing.T
-	calls []call
-	fetch func(context.Context, host.FetchRequest) (*http.Response, error)
+	done     chan struct{}
+	expired  bool
+	expireOn string
+	stopped  bool
+	state    string
+	t        *testing.T
+	calls    []call
+	fetch    func(context.Context, FetchRequest) (*http.Response, error)
 }
 
-func (s *script) Done() <-chan struct{} { return nil }
-func (s *script) TakeExpiry() bool      { return false }
+func (s *script) Done() <-chan struct{} { return s.done }
+func (s *script) TakeExpiry() bool {
+	expired := s.expired
+	s.expired = false
+	return expired
+}
 
 func (s *script) Call(_ context.Context, method string, params, result any) error {
 	s.t.Helper()
 	data, err := json.Marshal(params)
-	if err != nil || len(s.calls) == 0 || s.calls[0].method != method || !bytes.Contains(data, []byte(s.calls[0].contains)) {
+	if err != nil || len(s.calls) == 0 || s.calls[0].method != method {
 		s.t.Fatalf("unexpected provider call %s", method)
 	}
 	next := s.calls[0]
 	s.calls = s.calls[1:]
+	if strings.HasPrefix(next.contains, "{") {
+		var got, want any
+		if json.Unmarshal(data, &got) != nil || json.Unmarshal([]byte(next.contains), &want) != nil || !reflect.DeepEqual(got, want) {
+			s.t.Fatalf("%s got %s, want %s", method, data, next.contains)
+		}
+	} else if !bytes.Contains(data, []byte(next.contains)) {
+		s.t.Fatalf("unexpected params for %s", method)
+	}
+	if s.expireOn == method {
+		s.expired = true
+	}
+	if result == nil {
+		return nil
+	}
 	return json.Unmarshal([]byte(next.reply), result)
 }
-func (s *script) Fetch(ctx context.Context, in host.FetchRequest) (*http.Response, error) {
+
+func (s *script) Fetch(ctx context.Context, in FetchRequest) (*http.Response, error) {
+	if s.expired {
+		return nil, errRequest
+	}
 	if s.fetch == nil {
 		return nil, errors.New("unexpected fetch")
 	}
@@ -62,28 +87,29 @@ func setup(t *testing.T, placement, listing string, calls ...call) (*Agent, *scr
 	if err != nil {
 		t.Fatal(err)
 	}
-	rpc := &script{t: t, calls: append([]call{
+	mock := &script{t: t, done: make(chan struct{}), calls: append([]call{
 		{"init", "demo", `{"plugins":[{"spec":"demo","provides":["other","p"]}]}`},
 		{"providers", "", listing},
 	}, calls...)}
-	a.start = func(c sandbox.Config) (child, func() error, error) {
+	a.start = func(c sandbox.Config) (rpc, func() error, error) {
 		if placement == protocol.Managed && filepath.Dir(c.State) != "/dev/shm" {
 			t.Fatal("unexpected state placement")
 		}
 		if placement == protocol.Paired && c.State != filepath.Join(a.cfg.AccountDir, "state") {
 			t.Fatal("unexpected account mount")
 		}
-		return rpc, func() error { return nil }, nil
+		mock.state = c.State
+		return mock, func() error { mock.stopped = true; return nil }, nil
 	}
 	t.Cleanup(func() {
 		if err := a.Close(); err != nil {
 			t.Error(err)
 		}
-		if len(rpc.calls) > 0 {
-			t.Errorf("missing %s", rpc.calls[0].method)
+		if len(mock.calls) > 0 {
+			t.Errorf("missing %s", mock.calls[0].method)
 		}
 	})
-	return a, rpc
+	return a, mock
 }
 
 func post(t *testing.T, a *Agent, path string, in any, want int) protocol.Snapshot {
@@ -107,12 +133,13 @@ func post(t *testing.T, a *Agent, path string, in any, want int) protocol.Snapsh
 }
 
 func TestManagedCheckpoint(t *testing.T) {
+	t.Parallel()
 	a, _ := setup(t, protocol.Managed, `[{"id":"other"},{"id":"p"}]`)
 	in := protocol.Initialize{Pairing: a.cfg.Pairing, State: []byte("seed")}
 	wrong := in
 	wrong.Pairing.SettingsDigest = protocol.Digest(nil)
 	post(t, a, "/initialize", wrong, 400)
-	post(t, a, "/command", protocol.Command{Kind: "inspect"}, 400)
+	post(t, a, "/command", protocol.Command{Kind: protocol.KindInspect}, 400)
 	out := post(t, a, "/initialize", in, 200)
 	if string(out.State) != "seed" || out.Result.Status.Models == nil || out.Result.Status.Methods == nil {
 		t.Fatal("missing seed or public arrays")
@@ -156,6 +183,7 @@ func TestManagedCheckpoint(t *testing.T) {
 }
 
 func TestOAuthSteps(t *testing.T) {
+	t.Parallel()
 	for _, method := range []string{"code", "auto"} {
 		t.Run(method, func(t *testing.T) {
 			codeValue := "answer"
@@ -177,7 +205,7 @@ func TestOAuthSteps(t *testing.T) {
 			if len(post(t, a, "/snapshot", nil, 200).State) != 0 {
 				t.Fatal("paired state exported")
 			}
-			start := protocol.Command{Kind: "start"}
+			start := protocol.Command{Kind: protocol.KindStart}
 			post(t, a, "/command", start, http.StatusBadRequest)
 			localStep := func(in protocol.Command) protocol.Snapshot {
 				t.Helper()
@@ -188,7 +216,7 @@ func TestOAuthSteps(t *testing.T) {
 				return out
 			}
 			first := localStep(start).Result
-			answer := protocol.Command{Kind: "answer", Step: first.Step, Answer: "us"}
+			answer := protocol.Command{Kind: protocol.KindAnswer, Step: first.Step, Answer: "us"}
 			retry := localStep(answer).Result
 			if retry.Message == "" || retry.Step == first.Step {
 				t.Fatal("invalid answer did not rotate step")
@@ -196,11 +224,11 @@ func TestOAuthSteps(t *testing.T) {
 			if _, err := a.Command(t.Context(), answer); err == nil {
 				t.Fatal("reused a stale approval step")
 			}
-			auth := localStep(protocol.Command{Kind: "answer", Step: retry.Step, Answer: "us"}).Result
+			auth := localStep(protocol.Command{Kind: protocol.KindAnswer, Step: retry.Step, Answer: "us"}).Result
 			if auth.URL == "" || auth.Message != "Open" || auth.Prompt == nil || (auth.Prompt.Type == "confirm") != (method == "auto") {
 				t.Fatal("missing authorization instructions")
 			}
-			finish := protocol.Command{Kind: "answer", Step: auth.Step, Answer: "answer"}
+			finish := protocol.Command{Kind: protocol.KindAnswer, Step: auth.Step, Answer: "answer"}
 			out := localStep(finish)
 			if !ids.Valid(out.Identity) || !out.Result.Status.SignedIn || len(out.State) > 0 {
 				t.Fatal("invalid sign-in result")
@@ -227,40 +255,47 @@ func TestOAuthSteps(t *testing.T) {
 }
 
 func TestAccountCommands(t *testing.T) {
+	t.Parallel()
 	a, _ := setup(t, protocol.Managed, `[{"id":"p","methods":[{"type":"api"}]}]`,
-		call{"prompt", "", "{}"}, call{"prompt", "", "{}"}, call{"apiKey", `"key":"private"`, saved}, call{"providers", "refresh", signed},
+		call{"prompt", "", "{}"}, call{"prompt", "", "{}"}, call{"apiKey", "", `{"ok":true,"provider":"p","account":"p#2"}`},
+		call{"prompt", "", "{}"}, call{"apiKey", `"key":"private"`, saved}, call{"providers", "refresh", signed},
 		call{"usage", "", `{"actions":[{"id":"go"}]}`}, call{"action", `"id":"go"`, `{"message":"done"}`},
-		call{"checkin", "", `{"message":"ok"}`}, call{"providers", "refresh", signed}, call{"keepSignedIn", "", `{"gone":true}`})
+		call{"checkin", "", `{"message":"ok"}`}, call{"providers", "refresh", signed},
+		call{"keepSignedIn", accountParams, `{"error":"private"}`}, call{"keepSignedIn", accountParams, `{"gone":true,"error":"private"}`})
 	if _, err := a.Initialize(t.Context(), protocol.Initialize{Pairing: a.cfg.Pairing}); err != nil {
 		t.Fatal(err)
 	}
-	start := protocol.Command{Kind: "start"}
+	start := protocol.Command{Kind: protocol.KindStart}
 	first := post(t, a, "/command", start, 200).Result
-	post(t, a, "/command", protocol.Command{Kind: "cancel"}, 200)
+	post(t, a, "/command", protocol.Command{Kind: protocol.KindCancel}, 200)
 	second := post(t, a, "/command", start, 200).Result
-	post(t, a, "/command", protocol.Command{Kind: "answer", Step: first.Step, Answer: "private"}, 400)
-	post(t, a, "/command", protocol.Command{Kind: "answer", Step: second.Step, Answer: "private"}, 200)
-	post(t, a, "/command", protocol.Command{Kind: "inspect"}, 200)
+	post(t, a, "/command", protocol.Command{Kind: protocol.KindAnswer, Step: first.Step, Answer: "private"}, 400)
+	post(t, a, "/command", protocol.Command{Kind: protocol.KindAnswer, Step: second.Step, Answer: "private"}, 502)
+	third := post(t, a, "/command", start, 200).Result
+	post(t, a, "/command", protocol.Command{Kind: protocol.KindAnswer, Step: third.Step, Answer: "private"}, 200)
+	post(t, a, "/command", protocol.Command{Kind: protocol.KindInspect}, 200)
 	post(t, a, "/command", protocol.Command{Kind: "load"}, 400)
-	action := protocol.Command{Kind: "action", ActionID: "go"}
+	action := protocol.Command{Kind: protocol.KindAction, ActionID: "go"}
 	post(t, a, "/command", action, 400)
-	quota := post(t, a, "/command", protocol.Command{Kind: "usage"}, 200).Result.Status.Quota
+	quota := post(t, a, "/command", protocol.Command{Kind: protocol.KindUsage}, 200).Result.Status.Quota
 	if quota == nil || quota.Windows == nil {
 		t.Fatal("missing usage")
 	}
-	post(t, a, "/command", protocol.Command{Kind: "action", ActionID: "unknown"}, 400)
+	post(t, a, "/command", protocol.Command{Kind: protocol.KindAction, ActionID: "unknown"}, 400)
 	if post(t, a, "/command", action, 200).Result.Message != "done" {
 		t.Fatal("missing action result")
 	}
 	post(t, a, "/command", action, 400)
-	post(t, a, "/command", protocol.Command{Kind: "checkin"}, 200)
-	post(t, a, "/command", protocol.Command{Kind: "refresh"}, 200)
-	if post(t, a, "/command", protocol.Command{Kind: "renew"}, 200).Result.Status.SignedIn {
+	post(t, a, "/command", protocol.Command{Kind: protocol.KindCheckin}, 200)
+	post(t, a, "/command", protocol.Command{Kind: protocol.KindRefresh}, 200)
+	post(t, a, "/command", protocol.Command{Kind: protocol.KindRenew}, 502)
+	if post(t, a, "/command", protocol.Command{Kind: protocol.KindRenew}, 200).Result.Status.SignedIn {
 		t.Fatal("expired account still signed in")
 	}
 }
 
 func TestFetch(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"stream", "truncate", "error", "cancel"} {
 		t.Run(mode, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) { testFetch(t, mode) })
@@ -288,7 +323,7 @@ func testFetch(t *testing.T, mode string) {
 	}()
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	rpc.fetch = func(c context.Context, req host.FetchRequest) (*http.Response, error) {
+	rpc.fetch = func(c context.Context, req FetchRequest) (*http.Response, error) {
 		if req.Session != in.Session || req.Headers["authorization"] != "" || req.Headers["accept"] != "text/event-stream" {
 			return nil, errFailed
 		}
@@ -332,7 +367,7 @@ func testFetch(t *testing.T, mode string) {
 	queued, stop := context.WithCancel(ctx)
 	result := make(chan error, 1)
 	go func() {
-		_, err := a.Command(queued, protocol.Command{Kind: "inspect"})
+		_, err := a.Command(queued, protocol.Command{Kind: protocol.KindInspect})
 		result <- err
 	}()
 	synctest.Wait()
@@ -366,13 +401,14 @@ func (w *streamRecorder) Flush() {
 }
 
 func TestFetchSignIn(t *testing.T) {
+	t.Parallel()
 	for _, signIn := range []string{"", "kept", "renewed", "expired"} {
 		t.Run(signIn, func(t *testing.T) {
 			t.Parallel()
 			a, rpc := setup(t, protocol.Managed, signed, call{"load", "", `{"fetch":true}`})
 			id := ids.New()
 			post(t, a, "/initialize", protocol.Initialize{Pairing: a.cfg.Pairing, Identity: id}, 200)
-			rpc.fetch = func(context.Context, host.FetchRequest) (*http.Response, error) {
+			rpc.fetch = func(context.Context, FetchRequest) (*http.Response, error) {
 				headers := http.Header{"Content-Type": {"application/json"}}
 				if signIn != "" {
 					headers.Set("X-Magpie-Sign-In", signIn)
@@ -393,12 +429,13 @@ func TestFetchSignIn(t *testing.T) {
 }
 
 func TestUsageExpiry(t *testing.T) {
+	t.Parallel()
 	a, _ := setup(t, protocol.Managed, `[{"id":"p","signedIn":true,"usage":true,"methods":[{"type":"api"}]}]`,
 		call{"usage", "", `{"error":"private expired","signIn":"kept"}`},
 		call{"usage", "", `{"error":"private","signIn":"expired"}`})
 	id := ids.New()
 	post(t, a, "/initialize", protocol.Initialize{Pairing: a.cfg.Pairing, Identity: id}, 200)
-	usage := protocol.Command{Kind: "usage"}
+	usage := protocol.Command{Kind: protocol.KindUsage}
 	post(t, a, "/command", usage, 502)
 	if !post(t, a, "/snapshot", nil, 200).Result.Status.SignedIn {
 		t.Fatal("transient error signed out account")
@@ -407,93 +444,27 @@ func TestUsageExpiry(t *testing.T) {
 	if out.Result.Status.SignedIn || out.Identity != id || out.Result.Status.Quota != nil {
 		t.Fatal("usage did not report expiry")
 	}
-	for _, kind := range []string{"usage", "refresh", "start", "cancel"} {
+	for _, kind := range []protocol.CommandKind{protocol.KindUsage, protocol.KindRefresh, protocol.KindStart, protocol.KindCancel} {
 		post(t, a, "/command", protocol.Command{Kind: kind}, 400)
 	}
 }
 
-func TestExpiryChild(t *testing.T) {
-	mode := os.Getenv("OLP_TEST_EXPIRY")
-	if mode == "" {
-		return
-	}
-	decoder := json.NewDecoder(os.Stdin)
-	listed := false
-	for {
-		var req struct {
-			ID     uint64
-			Method string
-		}
-		if decoder.Decode(&req) != nil {
-			os.Exit(1)
-		}
-		switch req.Method {
-		case "init":
-			fmt.Printf(`{"id":%d,"result":{"plugins":[{"spec":"demo","provides":["p"]}]}}`+"\n", req.ID)
-		case "providers":
-			if listed {
-				fmt.Println(`{"event":"signIn","provider":"p","account":"p","said":"expired","message":"private"}`)
-				fmt.Printf(`{"id":%d,"result":%s}`+"\n", req.ID, signed)
-				os.Exit(1)
-			}
-			listed = true
-			fmt.Println(`{"event":"signIn","provider":"p","account":"p#2","said":"expired"}`)
-			fmt.Println(`{"event":"signIn","provider":"other","account":"p","said":"expired"}`)
-			fmt.Println(`{"event":"signIn","provider":"p","account":"p","said":"kept"}`)
-			fmt.Printf(`{"id":%d,"result":%s}`+"\n", req.ID, signed)
-		case "load":
-			if mode == "load" {
-				fmt.Println(`{"event":"signIn","provider":"p","account":"p","said":"expired"}`)
-			}
-			fmt.Printf(`{"id":%d,"result":{"fetch":true}}`+"\n", req.ID)
-		case "fetch":
-			if mode != "fetch" {
-				fmt.Printf(`{"id":%d,"event":"head","status":429,"headers":{"content-type":"application/json"}}`+"\n", req.ID)
-				continue
-			}
-			fmt.Println(`{"event":"signIn","provider":"p","account":"p","said":"expired"}`)
-			fmt.Printf(`{"id":%d,"error":"private"}`+"\n", req.ID)
-		default:
-			os.Exit(1)
-		}
-	}
-}
-
-func startExpiryAgent(t *testing.T, ctx context.Context, mode string) (*Agent, string) {
-	t.Helper()
-	cfg := Config{Spec: "demo", Pairing: protocol.Pairing{Provider: "p", Placement: protocol.Managed, SettingsDigest: protocol.Digest([]byte("{}"))}}
-	a, err := New(ctx, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := a.Close(); err != nil {
-			t.Error(err)
-		}
-	})
-	a.start = func(sandbox.Config) (child, func() error, error) {
-		cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestExpiryChild$")
-		cmd.Env = append(os.Environ(), "OLP_TEST_EXPIRY="+mode, "GORACE=atexit_sleep_ms=0")
-		h, err := host.StartForAccount(cmd, cfg.Pairing.Provider)
-		if err != nil {
-			return nil, nil, err
-		}
-		return h, h.Close, nil
-	}
-	out := post(t, a, "/initialize", protocol.Initialize{Pairing: cfg.Pairing, Identity: ids.New()}, 200)
-	if !out.Result.Status.SignedIn {
-		t.Fatal("unrelated event signed out account")
-	}
-	return a, out.Identity
-}
-
 func TestExpiryDuringFetch(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"load", "fetch"} {
 		t.Run(mode, func(t *testing.T) {
 			t.Parallel()
-			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-			defer cancel()
-			a, id := startExpiryAgent(t, ctx, mode)
+			a, mock := setup(t, protocol.Managed, signed, call{"load", "", `{"fetch":true}`})
+			id := ids.New()
+			post(t, a, "/initialize", protocol.Initialize{Pairing: a.cfg.Pairing, Identity: id}, 200)
+			mock.expireOn = mode
+			mock.fetch = func(context.Context, FetchRequest) (*http.Response, error) {
+				if mode == "load" {
+					t.Fatal("fetch after expiry")
+				}
+				mock.expired = true
+				return nil, errRequest
+			}
 			in := protocol.Inference{Identity: id, Model: "m", Protocol: code.ProtocolResponses, Body: []byte(`{"model":"m"}`)}
 			post(t, a, "/fetch", in, 502)
 			if post(t, a, "/snapshot", nil, 200).Result.Status.SignedIn {
@@ -508,24 +479,29 @@ func TestHostExpiryAndExit(t *testing.T) {
 	t.Parallel()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	a, _ := startExpiryAgent(t, ctx, "refresh")
-	if post(t, a, "/command", protocol.Command{Kind: "refresh"}, 200).Result.Status.SignedIn {
+	a, mock := setup(t, protocol.Managed, signed, call{"providers", "refresh", signed})
+	post(t, a, "/initialize", protocol.Initialize{Pairing: a.cfg.Pairing, Identity: ids.New()}, 200)
+	mock.expireOn = "providers"
+	if post(t, a, "/command", protocol.Command{Kind: protocol.KindRefresh}, 200).Result.Status.SignedIn {
 		t.Fatal("listing overrode expiry")
 	}
-	<-a.Context().Done()
-	if ctx.Err() != nil {
+	close(mock.done)
+	select {
+	case <-a.Context().Done():
+	case <-ctx.Done():
 		t.Fatal("host exit did not disconnect agent")
 	}
 	post(t, a, "/snapshot", nil, 503)
 }
 
 func TestDiscoveryFailureKeepsLastKnownAccess(t *testing.T) {
+	t.Parallel()
 	a, _ := setup(t, protocol.Managed, signed,
 		call{"providers", "refresh", `[{"id":"p","signedIn":true,"fellBack":true,"models":[]}]`},
 		call{"providers", "refresh", `[{"id":"p","signedIn":true,"models":[]}]`})
 	first := post(t, a, "/initialize", protocol.Initialize{Pairing: a.cfg.Pairing, Identity: ids.New()}, 200).Result.Status
 	refresh := func() protocol.Status {
-		return post(t, a, "/command", protocol.Command{Kind: "refresh"}, 200).Result.Status
+		return post(t, a, "/command", protocol.Command{Kind: protocol.KindRefresh}, 200).Result.Status
 	}
 	if current := refresh(); !current.Fallback || len(current.Models) != 1 || current.Models[0] != first.Models[0] {
 		t.Fatal("a fallback listing displaced a previously discovered model")
@@ -536,6 +512,7 @@ func TestDiscoveryFailureKeepsLastKnownAccess(t *testing.T) {
 }
 
 func TestPairedAccountBinding(t *testing.T) {
+	t.Parallel()
 	const login = `[{"id":"p","methods":[{"type":"api","keyless":true}]}]`
 	const first = `[{"id":"p","signedIn":true,"accountId":"private-one","npm":"@ai-sdk/openai","models":[{"id":"m"}]}]`
 	const same = `[{"id":"p","signedIn":true,"accounts":[{"key":"p","accountId":"private-one"}],"npm":"@ai-sdk/openai","models":[{"id":"m"}]}]`
@@ -545,11 +522,11 @@ func TestPairedAccountBinding(t *testing.T) {
 		call{"providers", "refresh", "invalid"}, call{"providers", "refresh", same}, call{"providers", "refresh", changed})
 	in := protocol.Initialize{Pairing: a.cfg.Pairing}
 	post(t, a, "/initialize", in, 200)
-	out, err := a.Command(t.Context(), protocol.Command{Kind: "start"})
+	out, err := a.Command(t.Context(), protocol.Command{Kind: protocol.KindStart})
 	if err != nil || !out.Result.Status.SignedIn || !ids.Valid(out.Identity) {
 		t.Fatal("failed to sign in", err)
 	}
-	refresh := protocol.Command{Kind: "refresh"}
+	refresh := protocol.Command{Kind: protocol.KindRefresh}
 	post(t, a, "/command", refresh, 502)
 	if got := post(t, a, "/command", refresh, 200); !got.Result.Status.SignedIn || got.Identity != out.Identity {
 		t.Fatal("lost the same account after a transient failure")
@@ -581,19 +558,21 @@ func TestPairedAccountBinding(t *testing.T) {
 }
 
 func TestManagedAccountReferenceAppears(t *testing.T) {
+	t.Parallel()
 	a, _ := setup(t, protocol.Managed, signed, call{"providers", "refresh", `[{"id":"p","signedIn":true,"accountId":"private"}]`})
 	in := protocol.Initialize{Pairing: a.cfg.Pairing, Identity: ids.New(), State: []byte("seed")}
 	post(t, a, "/initialize", in, 200)
 	if err := os.WriteFile(filepath.Join(a.state, "auth.json"), []byte("changed"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	out := post(t, a, "/command", protocol.Command{Kind: "refresh"}, 200)
+	out := post(t, a, "/command", protocol.Command{Kind: protocol.KindRefresh}, 200)
 	if out.Result.Status.SignedIn || out.Identity != in.Identity || len(out.State) != 0 || len(post(t, a, "/snapshot", nil, 200).State) != 0 {
 		t.Fatal("exported a different account under the original identity")
 	}
 }
 
 func TestLoginBeforeFailedDiscoveryNeverReusesPairedIdentity(t *testing.T) {
+	t.Parallel()
 	for _, prior := range []string{"", ids.New()} {
 		a, _ := setup(t, protocol.Paired, `[{"id":"p","methods":[{"type":"api","keyless":true}]}]`,
 			call{"prompt", "", "{}"}, call{"apiKey", "", saved}, call{"providers", "refresh", "invalid"})
@@ -605,7 +584,7 @@ func TestLoginBeforeFailedDiscoveryNeverReusesPairedIdentity(t *testing.T) {
 		}
 		in := protocol.Initialize{Pairing: a.cfg.Pairing}
 		post(t, a, "/initialize", in, 200)
-		if _, err := a.Command(t.Context(), protocol.Command{Kind: "start"}); err == nil {
+		if _, err := a.Command(t.Context(), protocol.Command{Kind: protocol.KindStart}); err == nil {
 			t.Fatal("accepted a login without discovery")
 		}
 		if err := a.Close(); err != nil {
@@ -627,5 +606,17 @@ func TestLoginBeforeFailedDiscoveryNeverReusesPairedIdentity(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
+	}
+}
+
+func TestFailedInitializeStopsHost(t *testing.T) {
+	t.Parallel()
+	a, mock := setup(t, protocol.Managed, `[{"id":"other"}]`)
+	post(t, a, "/initialize", protocol.Initialize{Pairing: a.cfg.Pairing}, 502)
+	if !mock.stopped || a.Context().Err() == nil {
+		t.Fatal("host still running after failed initialization")
+	}
+	if _, err := os.Stat(mock.state); mock.state == "" || !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("managed state retained")
 	}
 }

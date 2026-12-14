@@ -13,6 +13,7 @@ import (
 	"github.com/tyk-swe/olp/internal/code"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
+	"github.com/tyk-swe/olp/internal/platform/database"
 )
 
 func (a *API) registerShares(mux *http.ServeMux) {
@@ -50,7 +51,7 @@ func (a *API) listShares(r *http.Request, p authz.Principal) (httpkit.Reply, err
 		return httpkit.Reply{}, err
 	}
 	managed := slices.DeleteFunc(p.ProjectIDs(), func(id string) bool { return p.Project(&id, authz.Change) != nil })
-	rows, err := a.server.Pool.Query(r.Context(), `SELECT r.billing,s.id::text,s.project_id::text,s.runner_id::text,s.pool_id::text,
+	items, err := database.QueryRows[share](r.Context(), a.server.Pool, `SELECT r.billing,s.id::text,s.project_id::text,s.runner_id::text,s.pool_id::text,
 		a.name,r.provider,b.digest,s.models,s.offered_by::text,s.offered_at,s.approved_by::text,s.approved_at,s.revoked_at
 		FROM olp.code_plugin_shares s
 		JOIN olp.code_plugin_runners r ON r.id=s.runner_id AND r.project_id=s.project_id AND r.owner_id=s.offered_by
@@ -62,10 +63,7 @@ func (a *API) listShares(r *http.Request, p authz.Principal) (httpkit.Reply, err
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	items, err := pgx.CollectRows(rows, pgx.RowToStructByPos[share])
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
+
 	return httpkit.ListReplyBy(items, page, func(s share) string { return s.ID }), nil
 }
 
@@ -119,12 +117,8 @@ func (a *API) offerShare(r *http.Request, _ authz.Principal) (httpkit.Reply, err
 		id := ids.New()
 		_, err := tx.Exec(ctx, `INSERT INTO olp.code_plugin_shares(id,project_id,runner_id,pool_id,models,offered_by)
 			VALUES($1,$2,$3,$4,$5,$6)`, id, project, in.RunnerID, in.PoolID, in.Models, p.UserID())
-		return shareResult(id, project, "offer", err)
+		return changeReply("code_plugin_share", "offer", id, &project, err)
 	})
-}
-
-func shareResult(id, project, action string, err error) (httpkit.Reply, access.Event, error) {
-	return httpkit.OK(change{ID: id}), access.Event{Action: "code_plugin_share." + action, Resource: "code_plugin_share", ID: id, Project: &project}, err
 }
 
 type shareTarget struct {
@@ -147,9 +141,9 @@ func (a *API) decideShare(approve bool) access.Handler {
 			And(access.Change("code_project", target.project))
 		reply, err := access.Mutate(a.server, r, plan, id, target.authorize(ctx, approve), func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
 			if approve {
-				return shareResult(id, target.project, "approve", target.approve(ctx, tx, p.UserID()))
+				return changeReply("code_plugin_share", "approve", id, &target.project, target.approve(ctx, tx, p.UserID()))
 			}
-			return shareResult(id, target.project, "revoke", target.revoke(ctx, tx, p.UserID()))
+			return changeReply("code_plugin_share", "revoke", id, &target.project, target.revoke(ctx, tx, p.UserID()))
 		})
 		if _, applied := reply.Body.(change); err == nil && !approve && applied {
 			a.runtime.Revoke(target.runner, target.pool)
@@ -198,11 +192,18 @@ func (s shareTarget) approve(ctx context.Context, tx pgx.Tx, user string) error 
 
 func (s shareTarget) attach(ctx context.Context, tx pgx.Tx) error {
 	attached, err := tx.Exec(ctx, `INSERT INTO olp.code_pool_accounts(pool_id,account_id,weight)
-		SELECT $1,$2,1 WHERE (SELECT count(*) FROM olp.code_pool_accounts WHERE pool_id=$1)<100`, s.pool, s.runner)
+		SELECT $1,$2,1 WHERE (SELECT count(*) FROM olp.code_pool_accounts WHERE pool_id=$1)<100 ON CONFLICT DO NOTHING`, s.pool, s.runner)
 	if err != nil {
 		return err
 	}
 	if attached.RowsAffected() == 0 {
+		var exists bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM olp.code_pool_accounts WHERE pool_id=$1 AND account_id=$2)`, s.pool, s.runner).Scan(&exists); err != nil {
+			return err
+		}
+		if exists {
+			return nil
+		}
 		return problem.Invalid("pool_id", "A pool can have at most 100 accounts.")
 	}
 	return s.bumpPool(ctx, tx)
@@ -248,7 +249,11 @@ func (a *API) personalPool(r *http.Request, _ authz.Principal) (httpkit.Reply, e
 		return httpkit.Reply{}, problem.Invalid("pool_id", "Choose a personal pool and whether to attach the account.")
 	}
 	ctx := r.Context()
-	plan := access.ProjectRow("code_pools", in.PoolID).And(access.ProjectRow("code_plugin_runners", id))
+	runnerPlan, err := a.runnerChange(ctx, id)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	plan := access.ProjectRow("code_pools", in.PoolID).And(runnerPlan)
 	reply, err := access.Mutate(a.server, r, plan, in, func(tx pgx.Tx, p authz.Principal) (shareTarget, error) {
 		var project string
 		err := tx.QueryRow(ctx, `SELECT p.project_id::text FROM olp.code_pools p
@@ -264,12 +269,10 @@ func (a *API) personalPool(r *http.Request, _ authz.Principal) (httpkit.Reply, e
 		}
 		return shareTarget{project: project, pool: in.PoolID, runner: id}, p.Authorize(authz.Keys)
 	}, func(tx pgx.Tx, _ authz.Principal, target shareTarget) (httpkit.Reply, access.Event, error) {
-		event := access.Event{Action: "code_plugin_runner.attach", Resource: "code_plugin_runner", ID: id, Project: &target.project}
 		if *in.Attached {
-			return httpkit.OK(change{id}), event, target.attach(ctx, tx)
+			return changeReply("code_plugin_runner", "attach", id, &target.project, target.attach(ctx, tx))
 		}
-		event.Action = "code_plugin_runner.detach"
-		return httpkit.OK(change{id}), event, target.detach(ctx, tx)
+		return changeReply("code_plugin_runner", "detach", id, &target.project, target.detach(ctx, tx))
 	})
 	if _, applied := reply.Body.(change); err == nil && !*in.Attached && applied {
 		a.runtime.Revoke(id, in.PoolID)

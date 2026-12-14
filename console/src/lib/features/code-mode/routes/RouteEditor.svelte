@@ -26,12 +26,19 @@
     aliasesToRows,
     modelPoolsToRows,
     needsGeminiTranslation,
+    translationError,
     validateRoute,
     type AliasRow,
     type ModelPoolRow
   } from './routeDraft.js';
   import { type ResourceEditorProps } from '#lib/features/code-mode/drafts.js';
-  import { poolAccounts, poolAdapters, poolModels } from '#lib/features/code-mode/inventory.js';
+  import {
+    isRunnerAccount,
+    usesPairedRunner,
+    poolAccounts,
+    poolAdapters,
+    poolModels
+  } from '#lib/features/code-mode/inventory.js';
   import ModelTagInput from '#lib/features/code-mode/ModelTagInput.svelte';
   import {
     adapterLabel,
@@ -111,19 +118,12 @@
         runnerProtocol(account.adapter) !== 'gemini'
     )
   );
-  const usesPairedRunner = $derived(
-    assigned.some(
-      (account) =>
-        account.runner?.placement === 'paired' &&
-        account.enabled &&
-        models.some(
-          (model) =>
-            account.models.includes(model) &&
-            (account.runner?.billing === 'included'
-              ? !paidParticipation || !paidTargets[model]?.provider_id
-              : paidParticipation &&
-                (paidTargets[model]?.runner_id === account.id || paidFallbackTargets[model]?.runner_id === account.id))
-        )
+  const paired = $derived(
+    usesPairedRunner(
+      assigned,
+      models,
+      paidParticipation ? paidTargets : {},
+      paidParticipation ? paidFallbackTargets : {}
     )
   );
   const poolModelSuggestions = $derived(poolModels(assignment, inventory));
@@ -164,8 +164,9 @@
     researchAccount = '';
   }
 
-  function validate() {
+  function validate(mode: 'primary' | 'secondary') {
     return validateRoute({
+      requiresTranslation: mode === 'primary' && requiresTranslation && !pendingPublishRequestId,
       projectId,
       slug,
       poolId,
@@ -191,7 +192,6 @@
   }
 
   async function confirmPublish(input: CodeRouteWrite, mode: 'primary' | 'secondary'): Promise<boolean> {
-    if (mode === 'primary' && requiresTranslation && !pendingPublishRequestId) return false;
     if (mode !== 'primary' || !input.codex_cli_identity || pendingPublishRequestId) return true;
     return confirmAction({
       title: `Publish ${input.slug} with Codex CLI identity?`,
@@ -249,6 +249,17 @@
   saveBlocked={loading || !!referenceError}
   persist={saveAndPublish}
   confirmSubmit={confirmPublish}
+  serverFields={{
+    slug: 'slug',
+    pool_id: 'poolId',
+    models: 'models',
+    max_body_bytes: 'maxBodyBytes',
+    aliases: 'aliases',
+    model_pools: 'modelPools',
+    paid_targets: 'paidTargets',
+    paid_fallback_targets: 'paidTargets',
+    tools: 'researchAccount'
+  }}
   lockFields={!!pendingPublishRequestId}
   submitLabel={pendingPublishRequestId ? 'Retry publish' : 'Save & publish'}
   submittingLabel="Publishing…"
@@ -295,11 +306,11 @@
       <p role="status">Loading pool accounts…</p>
     {/if}
 
-    {#if usesPairedRunner}
+    {#if paired}
       <Callout tone="warning">{pairedRunnerWarning}</Callout>
     {/if}
 
-    {#if assignment && !poolModelSuggestions.length && assignment.account_ids.some( (id) => inventory.some((account) => account.id === id && account.runner) )}
+    {#if assignment && !poolModelSuggestions.length && assignment.account_ids.some( (id) => inventory.some((account) => account.id === id && isRunnerAccount(account)) )}
       <p>
         No supported text models are included in this pool. Check runner access and model approvals. Metered models
         require a paid target.
@@ -323,7 +334,7 @@
       open={translation || codexCLIIdentity || requiresTranslation}
     >
       {#if requiresTranslation}
-        <p class="field-error">Enable protocol translation to publish this Google Gemini route.</p>
+        <p class="field-error">{translationError}</p>
       {/if}
       <CodePublicationOptIns bind:translation bind:codexCLIIdentity {hasCodex} />
     </Advanced>

@@ -49,12 +49,14 @@ func paidCodeTarget(ctx context.Context, db database.Queryer, in PaidAdmission, 
 	if err != nil {
 		return err
 	}
-	vendor, valid := adapter.ForConnection(adapter.RunnerKind, adapter.RunnerAuth, profile)
 	protocol, ok := routing.CodePaidProtocol(in.Provider, in.Operation.Model)
-	if !valid || !ok || adapter.RunnerProtocol(vendor.Adapter) != protocol || !vendor.ServesModel(protocol, in.Operation.Model) {
+	if !ok || !adapter.ServesPaidProtocol(profile, protocol, in.Operation.Model) {
 		return code.Refuse(403, "code_paid_target_denied")
 	}
-	return paidRunnerCapacity(ctx, db, runner)
+	if lock {
+		return paidRunnerCapacity(ctx, db, runner)
+	}
+	return nil
 }
 
 func paidRunnerCapacity(ctx context.Context, db database.Queryer, runner string) error {

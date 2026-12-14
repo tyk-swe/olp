@@ -7,28 +7,35 @@ import (
 	"strings"
 
 	"github.com/tyk-swe/olp/internal/code/runner/protocol"
-	"github.com/tyk-swe/olp/internal/code/runner/provider"
 	"github.com/tyk-swe/olp/internal/domain/ids"
+)
+
+type loginStep uint8
+
+const (
+	loginStepMethod loginStep = iota
+	loginStepOAuth
+	loginStepPrompt
 )
 
 type login struct {
 	method int
 	inputs map[string]string
 	step   string
-	prompt provider.Prompt
-	auth   provider.Authorization
-	key    bool
+	prompt protocol.Prompt
+	auth   Authorization
+	stage  loginStep
 }
 
 func (a *Agent) signIn(ctx context.Context, in protocol.Command) (protocol.Result, error) {
-	if in.Kind == "cancel" {
+	if in.Kind == protocol.KindCancel {
 		if in.Step != "" && (a.login == nil || a.login.step != in.Step) {
 			return protocol.Result{}, errInvalid
 		}
 		a.login = nil
 		return protocol.Result{}, nil
 	}
-	if in.Kind == "start" {
+	if in.Kind == protocol.KindStart {
 		if a.login != nil || in.Method < 0 || in.Method >= len(a.current.Methods) {
 			return protocol.Result{}, errInvalid
 		}
@@ -60,15 +67,16 @@ func (a *Agent) ask(next login, message string) (protocol.Result, error) {
 
 func (a *Agent) advance(ctx context.Context, l login) (protocol.Result, error) {
 	id := a.current.ID
-	prompt, err := provider.NextPrompt(ctx, a.rpc, id, l.method, l.inputs)
-	if err != nil {
+	var result struct{ Prompt *protocol.Prompt }
+	if err := a.rpc.Call(ctx, "prompt", signIn{id, l.method, l.inputs, ""}, &result); err != nil {
 		return protocol.Result{}, errFailed
 	}
 	next := login{method: l.method, inputs: l.inputs}
-	if prompt != nil {
+	if prompt := result.Prompt; prompt != nil {
 		if _, seen := l.inputs[prompt.Key]; seen || prompt.Key == "" {
 			return protocol.Result{}, errFailed
 		}
+		next.stage = loginStepPrompt
 		next.prompt = *prompt
 		return a.ask(next, "")
 	}
@@ -77,20 +85,25 @@ func (a *Agent) advance(ctx context.Context, l login) (protocol.Result, error) {
 		if method.Keyless || method.KeyAsked {
 			return a.apiKey(ctx, l, "")
 		}
-		next.key = true
-		next.prompt = provider.Prompt{Type: "password", Key: "key", Message: "API key", Placeholder: method.Placeholder}
+		next.stage = loginStepMethod
+		next.prompt = protocol.Prompt{Type: "password", Key: "key", Message: "API key", Placeholder: method.Placeholder}
 		return a.ask(next, "")
 	}
-	auth, err := provider.Authorize(ctx, a.rpc, id, l.method, l.inputs)
-	if err != nil {
+	var auth struct {
+		OK bool
+		Authorization
+	}
+	err := a.rpc.Call(ctx, "authorize", signIn{id, l.method, l.inputs, id}, &auth)
+	if err != nil || !auth.OK || auth.Session == "" {
 		return protocol.Result{}, errFailed
 	}
-	next.auth = auth
+	next.stage = loginStepOAuth
+	next.auth = auth.Authorization
 	switch auth.Method {
 	case "code":
-		next.prompt = provider.Prompt{Type: "text", Key: "code", Message: "Authorization code"}
+		next.prompt = protocol.Prompt{Type: "text", Key: "code", Message: "Authorization code"}
 	case "auto":
-		next.prompt = provider.Prompt{Type: "confirm", Key: "confirm", Message: "Confirm after signing in"}
+		next.prompt = protocol.Prompt{Type: "confirm", Key: "confirm", Message: "Confirm after signing in"}
 	default:
 		return protocol.Result{}, errFailed
 	}
@@ -98,32 +111,46 @@ func (a *Agent) advance(ctx context.Context, l login) (protocol.Result, error) {
 }
 
 func (a *Agent) answer(ctx context.Context, l login, value string) (protocol.Result, error) {
-	if l.auth.Session != "" {
+	switch l.stage {
+	case loginStepOAuth:
 		code := value
 		if l.auth.Method == "auto" {
 			code = ""
 		} else if strings.TrimSpace(value) == "" {
 			return a.ask(l, "Enter an authorization code")
 		}
-		if provider.Callback(ctx, a.rpc, a.current.ID, l.auth.Session, code) != nil {
+		params := map[string]string{"session": l.auth.Session, "code": code}
+		if !saveAccount(ctx, a.rpc, "callback", params, a.current.ID) {
 			return protocol.Result{}, errFailed
 		}
 		return a.complete(ctx)
-	}
-	if l.key {
+	case loginStepMethod:
 		if strings.TrimSpace(value) == "" {
 			return a.ask(l, "Enter an API key")
 		}
 		return a.apiKey(ctx, l, value)
+	case loginStepPrompt:
+		return a.answerPrompt(ctx, l, value)
+	default:
+		return protocol.Result{}, errInvalid
 	}
-	if l.prompt.Type == "select" && !slices.ContainsFunc(l.prompt.Options, func(c provider.Choice) bool { return c.Value == value }) {
+}
+
+func (a *Agent) answerPrompt(ctx context.Context, l login, value string) (protocol.Result, error) {
+	if l.prompt.Type == "select" && !slices.ContainsFunc(l.prompt.Options, func(c protocol.Choice) bool { return c.Value == value }) {
 		return a.ask(l, "Choose a listed option")
 	}
-	message, err := provider.Validate(ctx, a.rpc, a.current.ID, l.method, l.prompt.Key, value)
-	if err != nil {
+	params := struct {
+		Provider string `json:"provider"`
+		Method   int    `json:"method"`
+		Key      string `json:"key"`
+		Value    string `json:"value"`
+	}{a.current.ID, l.method, l.prompt.Key, value}
+	var result struct{ Error string }
+	if err := a.rpc.Call(ctx, "validate", params, &result); err != nil {
 		return protocol.Result{}, errFailed
 	}
-	if message != "" {
+	if result.Error != "" {
 		return a.ask(l, "Invalid answer")
 	}
 	inputs := maps.Clone(l.inputs)
@@ -132,21 +159,26 @@ func (a *Agent) answer(ctx context.Context, l login, value string) (protocol.Res
 }
 
 func (a *Agent) apiKey(ctx context.Context, l login, key string) (protocol.Result, error) {
-	if provider.APIKey(ctx, a.rpc, a.current.ID, l.method, l.inputs, key) != nil {
+	id := a.current.ID
+	params := struct {
+		signIn
+		Key string `json:"key"`
+	}{signIn{id, l.method, l.inputs, id}, key}
+	if !saveAccount(ctx, a.rpc, "apiKey", params, id) {
 		return protocol.Result{}, errFailed
 	}
 	return a.complete(ctx)
 }
 
 func (a *Agent) complete(ctx context.Context) (protocol.Result, error) {
-	p, err := provider.List(ctx, a.rpc, a.current.ID)
+	p, err := listProvider(ctx, a.rpc, a.current.ID)
 	if err != nil || !p.SignedIn {
-		a.rpc = nil
+		_ = a.shutdown()
 		return protocol.Result{}, errFailed
 	}
 	id, err := a.bindIdentity(p)
 	if err != nil {
-		a.rpc = nil
+		_ = a.shutdown()
 		return protocol.Result{}, err
 	}
 	a.current, a.identity = p, id
@@ -154,7 +186,7 @@ func (a *Agent) complete(ctx context.Context) (protocol.Result, error) {
 	return protocol.Result{}, nil
 }
 
-func (a *Agent) bindIdentity(p provider.Provider) (string, error) {
+func (a *Agent) bindIdentity(p Provider) (string, error) {
 	if !p.SignedIn {
 		return "", nil
 	}
@@ -166,4 +198,26 @@ func (a *Agent) bindIdentity(p provider.Provider) (string, error) {
 		return id, saveIdentity(a.cfg.AccountDir, id)
 	}
 	return id, nil
+}
+
+type Authorization struct {
+	Session      string `json:"session"`
+	URL          string `json:"url"`
+	Instructions string `json:"instructions"`
+	Method       string `json:"method"`
+}
+
+type signIn struct {
+	Provider string            `json:"provider"`
+	Method   int               `json:"method"`
+	Inputs   map[string]string `json:"inputs"`
+	Account  string            `json:"account,omitempty"`
+}
+
+func saveAccount[T any](ctx context.Context, client rpc, method string, params T, id string) bool {
+	var result struct {
+		OK                bool
+		Provider, Account string
+	}
+	return client.Call(ctx, method, params, &result) == nil && result.OK && result.Provider == id && result.Account == id
 }

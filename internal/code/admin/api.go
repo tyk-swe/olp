@@ -55,9 +55,9 @@ type codePoolListItem struct {
 }
 
 func (a *API) pools(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
-	return list(a.server, r, p, func(item codePoolListItem) string { return item.ID }, `SELECT CASE WHEN x.kind='personal' AND x.owner_user_id::text<>$6 THEN '{}'::jsonb ELSE `+poolRunnerModels+` END,`+poolAccountIDs+`,`+poolAccountWeights+`,`+poolKeyIDs+`,
+	return list(a.server, r, p, func(item codePoolListItem) string { return item.ID }, `SELECT `+visiblePoolRunnerModels("@viewer")+`,`+poolAccountIDs+`,`+poolAccountWeights+`,`+poolKeyIDs+`,
 	x.etag::text,x.id::text,x.kind,
-	x.name,x.owner_user_id::text,x.project_id::text FROM olp.code_pools x`, false, nil, viewer(p))
+	x.name,x.owner_user_id::text,x.project_id::text FROM olp.code_pools x`, false, nil, listParam{"@viewer", viewer(p)})
 }
 
 type codeBudgetListItem struct {

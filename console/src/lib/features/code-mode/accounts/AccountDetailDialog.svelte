@@ -5,7 +5,7 @@
   import { formatDate, stateTitle } from '#lib/format.js';
   import type { CodeAccount } from '#lib/features/code-mode/api.js';
   import AccountStatus from './AccountStatus.svelte';
-  import type { CodeDirectory } from '#lib/features/code-mode/inventory.js';
+  import { isRunnerAccount, type CodeDirectory } from '#lib/features/code-mode/inventory.js';
   import {
     accountStatusBadge,
     adapterLabel,
@@ -29,7 +29,7 @@
   const activeCooldowns = $derived(
     (account.cooldowns ?? []).filter((cooldown) => hasActiveUnavailability(cooldown.retry_at))
   );
-  const runner = $derived(account.credential_id === null);
+  const runner = $derived(isRunnerAccount(account));
 </script>
 
 <Dialog

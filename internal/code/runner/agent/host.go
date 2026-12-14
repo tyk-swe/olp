@@ -1,11 +1,14 @@
-package host
+package agent
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"os/exec"
 	"sync"
@@ -17,10 +20,10 @@ const lineLimit = 32 << 20
 var (
 	errStopped = errors.New("provider host stopped")
 	errReply   = errors.New("invalid provider reply")
-	errFailed  = errors.New("provider request failed")
+	errRequest = errors.New("provider request failed")
 )
 
-type Host struct {
+type childHost struct {
 	account   string
 	expired   atomic.Bool
 	process   *os.Process
@@ -33,7 +36,7 @@ type Host struct {
 }
 
 type request struct {
-	host        *Host
+	host        *childHost
 	id          uint64
 	ctx         context.Context
 	replies     chan reply
@@ -58,28 +61,24 @@ type reply struct {
 	Error    json.RawMessage
 }
 
-func Start(cmd *exec.Cmd) (*Host, error) {
-	return StartForAccount(cmd, "")
-}
-
-func StartForAccount(cmd *exec.Cmd, account string) (*Host, error) {
+func startHost(cmd *exec.Cmd, account string) (*childHost, error) {
 	if cmd.Stdout != nil || cmd.Stdin != nil {
 		return nil, errStopped
 	}
 	cmd.Stderr = nil
 	in, err := cmd.StdinPipe()
 	if err != nil {
-		return nil, errStopped
+		return nil, err
 	}
 	out, err := cmd.StdoutPipe()
 	if err != nil {
 		_ = in.Close()
-		return nil, errStopped
+		return nil, err
 	}
 	if err := cmd.Start(); err != nil {
-		return nil, errStopped
+		return nil, err
 	}
-	h := &Host{
+	h := &childHost{
 		account:   account,
 		process:   cmd.Process,
 		linesDone: make(chan struct{}),
@@ -103,11 +102,11 @@ func StartForAccount(cmd *exec.Cmd, account string) (*Host, error) {
 	return h, nil
 }
 
-func (h *Host) TakeExpiry() bool { return h.expired.Swap(false) }
+func (h *childHost) TakeExpiry() bool { return h.expired.Swap(false) }
 
-func (h *Host) Done() <-chan struct{} { return h.done }
+func (h *childHost) Done() <-chan struct{} { return h.done }
 
-func (h *Host) Close() error {
+func (h *childHost) Close() error {
 	if err := h.process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
 		return errStopped
 	}
@@ -131,7 +130,7 @@ func control(method string, id uint64, n int64) []byte {
 	return append(data, '\n')
 }
 
-func (h *Host) write(in io.Writer) {
+func (h *childHost) write(in io.Writer) {
 	for {
 		select {
 		case <-h.linesDone:
@@ -159,23 +158,25 @@ func (h *Host) write(in io.Writer) {
 	}
 }
 
-func (h *Host) scan(out io.Reader) {
+func (h *childHost) scan(out io.Reader) {
 	scanner := bufio.NewScanner(out)
 	scanner.Buffer(make([]byte, 64<<10), lineLimit+1)
 	for scanner.Scan() {
+		line := bytes.TrimSpace(scanner.Bytes())
+		if len(line) == 0 || line[0] != '{' || !json.Valid(line) {
+			continue
+		}
 		var m reply
-		err := json.Unmarshal(scanner.Bytes(), &m)
+		if err := json.Unmarshal(line, &m); err != nil {
+			return
+		}
 		if m.ID == 0 {
-			if err == nil && m.Event == "signIn" && m.Said == "expired" && h.account != "" && m.Provider == h.account && m.Account == h.account {
+			if m.Event == "signIn" && m.Said == "expired" && h.account != "" && m.Provider == h.account && m.Account == h.account {
 				h.expired.Store(true)
 			}
 			continue
 		}
-		r := h.active.Load()
-		if r == nil || m.ID != r.id {
-			continue
-		}
-		if err != nil || !r.accept(m) {
+		if r := h.active.Load(); r != nil && m.ID == r.id && !r.accept(m) {
 			return
 		}
 	}
@@ -220,7 +221,7 @@ func (r *request) finish(abort bool) {
 				_ = r.host.process.Kill()
 			}
 		}
-		r.host.active.Store(nil)
+		r.host.active.CompareAndSwap(r, nil)
 		close(r.finished)
 	})
 }
@@ -235,7 +236,7 @@ func (r *request) watch() {
 	}
 }
 
-func begin[T any](h *Host, ctx context.Context, method string, params T, stream bool) (*request, error) {
+func begin[T any](h *childHost, ctx context.Context, method string, params T, stream bool) (*request, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -291,7 +292,7 @@ func (r *request) next(closed <-chan struct{}) (reply, error) {
 
 func (m reply) failure() error {
 	if m.Error != nil {
-		return errFailed
+		return errRequest
 	}
 	if m.Event == "" && m.Result == nil {
 		return errReply
@@ -299,7 +300,7 @@ func (m reply) failure() error {
 	return nil
 }
 
-func (h *Host) Call(ctx context.Context, method string, params any, result any) error {
+func (h *childHost) Call(ctx context.Context, method string, params any, result any) error {
 	r, err := begin(h, ctx, method, params, false)
 	if err != nil {
 		return err
@@ -313,4 +314,118 @@ func (h *Host) Call(ctx context.Context, method string, params any, result any) 
 		return errReply
 	}
 	return nil
+}
+
+const (
+	window   = 512 << 10
+	overhead = 2048
+	maxFrame = 64 << 10
+)
+
+type FetchRequest struct {
+	Provider string            `json:"provider"`
+	Account  string            `json:"account,omitempty"`
+	Model    string            `json:"model"`
+	NPM      string            `json:"npm"`
+	URL      string            `json:"url"`
+	Session  string            `json:"session,omitempty"`
+	Headers  map[string]string `json:"headers"`
+	Body     []byte            `json:"body,omitempty"`
+}
+
+func (h *childHost) Fetch(ctx context.Context, in FetchRequest) (*http.Response, error) {
+	if h.expired.Load() {
+		return nil, errRequest
+	}
+	params := struct {
+		FetchRequest
+		Method string `json:"method"`
+		Window int    `json:"window"`
+	}{in, http.MethodPost, window}
+	r, err := begin(h, ctx, "fetch", params, true)
+	if err != nil {
+		return nil, err
+	}
+	head, err := r.next(nil)
+	if err != nil {
+		r.finish(true)
+		return nil, err
+	}
+	if head.Event != "head" {
+		r.finish(true)
+		return nil, errReply
+	}
+	headers := make(http.Header, len(head.Headers))
+	for key, value := range head.Headers {
+		headers.Set(key, value)
+	}
+	headers.Del("Content-Length")
+	headers.Del("Content-Encoding")
+	return &http.Response{
+		StatusCode:    head.Status,
+		Status:        fmt.Sprintf("%d %s", head.Status, http.StatusText(head.Status)),
+		Header:        headers,
+		ContentLength: -1,
+		Proto:         "HTTP/1.1",
+		ProtoMajor:    1,
+		ProtoMinor:    1,
+		Body:          &body{r: r, closed: make(chan struct{})},
+	}, nil
+}
+
+type body struct {
+	r      *request
+	closed chan struct{}
+	once   sync.Once
+	frame  []byte
+	err    error
+}
+
+func (b *body) Close() error {
+	b.once.Do(func() {
+		close(b.closed)
+		b.r.finish(true)
+	})
+	return nil
+}
+
+func (b *body) Read(p []byte) (int, error) {
+	select {
+	case <-b.closed:
+		return 0, io.ErrClosedPipe
+	default:
+	}
+	if err := b.r.ctx.Err(); err != nil {
+		return 0, err
+	}
+	if b.err != nil || len(p) == 0 {
+		return 0, b.err
+	}
+	if len(b.frame) == 0 {
+		m, err := b.r.next(b.closed)
+		if err != nil {
+			b.err = err
+			return 0, err
+		}
+		if m.Event == "" {
+			b.err = io.EOF
+			return 0, io.EOF
+		}
+		if b.frame != nil {
+			b.r.credit(overhead)
+		}
+		b.frame = m.Data
+	}
+	n := copy(p, b.frame)
+	b.frame = b.frame[n:]
+	b.r.credit(n)
+	return n, nil
+}
+
+func (r *request) credit(n int) {
+	r.pending.Add(int64(n))
+	select {
+	case r.host.credit <- struct{}{}:
+	default:
+	}
 }

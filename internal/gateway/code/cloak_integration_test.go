@@ -35,10 +35,11 @@ import (
 )
 
 type fakeRuntime struct {
+	rel          *release.Release
 	refusedCreds []string
 }
 
-func (f *fakeRuntime) Release() *release.Release              { return nil }
+func (f *fakeRuntime) Release() *release.Release              { return f.rel }
 func (f *fakeRuntime) RoutingInputs() *signals.Inputs         { return nil }
 func (f *fakeRuntime) Eligibility(string) routing.Eligibility { return routing.Eligible }
 func (f *fakeRuntime) Secret(context.Context, *release.Release, string) ([]byte, int64, error) {

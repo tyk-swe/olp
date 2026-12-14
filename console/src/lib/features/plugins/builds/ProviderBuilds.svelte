@@ -1,8 +1,8 @@
 <script lang="ts">
+  import CommandSnippet from '#lib/components/CommandSnippet.svelte';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import Advanced from '#lib/components/Advanced.svelte';
   import Button from '#lib/components/Button.svelte';
-  import CopyButton from '#lib/components/CopyButton.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import FormActions from '#lib/components/FormActions.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
@@ -10,15 +10,17 @@
   import TextareaField from '#lib/components/TextareaField.svelte';
   import { confirmAction } from '#lib/components/confirm.js';
   import { notify } from '#lib/components/toasts.svelte.js';
+  import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
   import { useMutation } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
-  import { formatDate } from '#lib/format.js';
-  import { approveBuild, revokeBuild, type Build, type Manifest } from './api';
-  import { buildQuery } from './buildKeys';
-  import { validateManifest, serverFields } from './manifest';
+  import { resolve } from '$app/paths';
+  import { formatDate, shortDigest } from '#lib/format.js';
+  import { approveBuild, buildQuery, revokeBuild, type Build, type Manifest } from './api.js';
+  import { validateManifest, serverFields } from './manifest.js';
   import CommunityProviders from './CommunityProviders.svelte';
   import ManifestTable from './ManifestTable.svelte';
 
+  const capture = usePrincipalLifetime(() => {});
   const client = useQueryClient();
   let open = $state(false);
   const builds = createQuery(() => ({ ...buildQuery, enabled: open }));
@@ -65,15 +67,14 @@
   }
 
   async function revoke(build: Build) {
-    if (
-      !(await confirmAction({
-        title: `Revoke ${build.manifest.name} ${build.manifest.version}?`,
-        body: `This permanently revokes build ${build.digest} and stops its active work. Other builds stay approved.`,
-        confirmLabel: 'Revoke build',
-        danger: true
-      }))
-    )
-      return;
+    const current = capture();
+    const confirmed = await confirmAction({
+      title: `Revoke ${build.manifest.name} ${build.manifest.version}?`,
+      body: `This permanently revokes build ${build.digest} and stops its active work. Other builds stay approved.`,
+      confirmLabel: 'Revoke build',
+      danger: true
+    });
+    if (!confirmed || !current()) return;
     await revocation.submit(
       build.id,
       revokeBuild,
@@ -86,10 +87,6 @@
   }
 </script>
 
-{#snippet command(value: string)}
-  <div class="command"><code class="mono">{value}</code><CopyButton {value} ariaLabel={`Copy ${value}`} /></div>
-{/snippet}
-
 <Button class="self-start" aria-expanded={open} disabled={busy} onclick={() => (open = !open)}>
   {open ? 'Hide provider builds' : 'Manage provider builds'}
 </Button>
@@ -99,14 +96,14 @@
     Run the command on your runner host. Replace <code>DIR</code> with a new directory for each build. Add
     <code>--pi</code> or <code>--permissions grants.json</code> if needed.
   </p>
-  <CommunityProviders {command} />
+  <CommunityProviders />
   <Advanced label="Stage from npm, Git or a local path">
     <p>
       Replace <code>SOURCE</code> with <code>npm:package@version</code>, a Git URL pinned to a full commit SHA (<code>
         git+https://github.com/owner/repo#SHA
       </code>) or a local path.
     </p>
-    {@render command('olp-runner stage --dir DIR --source SOURCE')}
+    <CommandSnippet value="olp-runner stage --dir DIR --source SOURCE" />
   </Advanced>
 
   <QueryView query={builds} loading="Loading provider builds…" keepOnRefreshError>
@@ -144,9 +141,9 @@
     <FormErrorSummary message={revocation.error} />
     {#each builds.data ?? [] as build (build.id)}
       <Advanced
-        label={`${build.manifest.name} ${build.manifest.version} · ${build.revoked_at ? 'Revoked' : 'Approved'} · ${build.digest.slice(0, 12)}`}
+        label={`${build.manifest.name} ${build.manifest.version} · ${build.revoked_at ? 'Revoked' : 'Approved'} · ${shortDigest(build.digest)}`}
       >
-        <p>Approved {formatDate(build.approved_at)} · Build SHA-256 <code class="mono">{build.digest}</code></p>
+        <p>Approved {formatDate(build.approved_at)} · Build SHA-256 <code>{build.digest}</code></p>
         <ManifestTable manifest={build.manifest} />
         {#if build.revoked_at}
           <p>Revoked {formatDate(build.revoked_at)}</p>
@@ -172,20 +169,7 @@
     Use the staged DIR, a new account directory NEW and an exported provider ID. Choose one placement and verify the
     build digest before pairing.
   </p>
-  {@render command('olp-runner pair --dir DIR --account NEW --provider ID --placement paired')}
-  {@render command('olp-runner pair --dir DIR --account NEW --provider ID --placement managed')}
-  <p>Continue in <a href="/code-mode/accounts">Code Mode</a> with the pairing JSON.</p>
+  <CommandSnippet value="olp-runner pair --dir DIR --account NEW --provider ID --placement paired" />
+  <CommandSnippet value="olp-runner pair --dir DIR --account NEW --provider ID --placement managed" />
+  <p>Continue in <a href={resolve('code-mode/accounts')}>Code Mode</a> with the pairing JSON.</p>
 {/if}
-
-<style>
-  .command {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: var(--space);
-  }
-  code,
-  h3 {
-    overflow-wrap: anywhere;
-  }
-</style>

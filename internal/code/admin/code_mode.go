@@ -427,33 +427,30 @@ func (in CodeRouteInput) Validated() (CodeRouteInput, error) {
 func (in CodeRouteInput) Validate() error { _, err := in.Validated(); return err }
 
 func validatedCodeRouteTargets(input map[string]code.PaidTarget) (map[string]code.PaidTarget, error) {
-	models := slices.Sorted(maps.Keys(input))
-	rawTargets := slices.Collect(func(yield func(string) bool) {
-		for _, model := range models {
-			target := input[model]
-			if !yield(target.ProviderID) || !yield(target.SlotID) {
-				return
-			}
-		}
-	})
-	targets, targetError := ids.ParseAll(rawTargets)
-	if targetError != nil {
-		return nil, targetError
+	if input == nil {
+		return nil, nil
 	}
-	paidTargets := func() map[string]code.PaidTarget {
-		if input == nil {
-			return nil
+	targets := make(map[string]code.PaidTarget, len(input))
+	for model, target := range input {
+		provider, err := ids.Parse(target.ProviderID)
+		if err != nil {
+			return nil, err
 		}
-		return maps.Collect(func(yield func(string, code.PaidTarget) bool) {
-			for index, model := range models {
-				if !yield(model, code.PaidTarget{ProviderID: targets[2*index], SlotID: targets[2*index+1], RunnerID: input[model].RunnerID}) {
-					return
-				}
-			}
-		})
-	}()
-
-	return paidTargets, nil
+		slot, err := ids.Parse(target.SlotID)
+		if err != nil {
+			return nil, err
+		}
+		if target.RunnerID == "" {
+			targets[model] = code.PaidTarget{ProviderID: provider, SlotID: slot}
+			continue
+		}
+		runner, err := ids.Parse(target.RunnerID)
+		if err != nil {
+			return nil, err
+		}
+		targets[model] = code.PaidTarget{ProviderID: provider, SlotID: slot, RunnerID: runner}
+	}
+	return targets, nil
 }
 
 type codeDraft struct {

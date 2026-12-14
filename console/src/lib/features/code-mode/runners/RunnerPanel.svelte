@@ -1,12 +1,13 @@
 <script lang="ts">
   import { createQuery } from '@tanstack/svelte-query';
   import Button from '#lib/components/Button.svelte';
+  import EmptyState from '#lib/components/EmptyState.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import { holds } from '#lib/session/authorization.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import PairDialog from './PairDialog.svelte';
   import RunnerCard from './RunnerCard.svelte';
-  import { runnerQuery } from './runnerKeys.js';
+  import { runnerQuery } from './api.js';
 
   let { projectId, canConfigure }: { projectId: string; canConfigure: boolean } = $props();
   const access = useRole();
@@ -19,6 +20,9 @@
     ...runnerQuery(projectId, access.user?.id ?? ''),
     enabled: visible && open && Boolean(projectId)
   }));
+  const owned = $derived(
+    (runners.data ?? []).filter((runner) => runner.project_id === projectId && runner.owner_id === access.user?.id)
+  );
   const refresh = () => runners.refetch();
 </script>
 
@@ -37,12 +41,10 @@
     </div>
     {#if open}
       <QueryView query={runners} loading="Loading runners…" errorTitle="Could not load runners">
-        {#each runners.data ?? [] as runner (runner.id)}
-          {#if runner.project_id === projectId && runner.owner_id === access.user?.id}
-            <RunnerCard {runner} {refresh} canActivate={runner.placement === 'paired' ? paired : canConfigure} />
-          {/if}
+        {#each owned as runner (runner.id)}
+          <RunnerCard {runner} {refresh} canActivate={runner.placement === 'paired' ? paired : canConfigure} />
         {:else}
-          <p>No runners paired in this project yet.</p>
+          <EmptyState title="No runners paired in this project yet." />
         {/each}
       </QueryView>
       {#if pairing && (paired || managed)}

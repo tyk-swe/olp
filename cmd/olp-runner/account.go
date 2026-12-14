@@ -25,9 +25,9 @@ type account struct {
 }
 
 func snapshot(ctx context.Context, dir string) (protocol.Manifest, sandbox.Config, error) {
-	b, err := bundle.Verify(dir)
+	b, err := bundle.Verify(ctx, dir)
 	if err != nil {
-		return protocol.Manifest{}, sandbox.Config{}, errors.New("cannot verify bundle")
+		return protocol.Manifest{}, sandbox.Config{}, fmt.Errorf("cannot verify bundle: %w", err)
 	}
 	bun, err := bunPath(ctx)
 	if err != nil {
@@ -40,7 +40,10 @@ func snapshot(ctx context.Context, dir string) (protocol.Manifest, sandbox.Confi
 	}
 	data, err := os.ReadFile(filepath.Join(dir, "manifest.json"))
 	var m protocol.Manifest
-	if err != nil || json.Unmarshal(data, &m) != nil || m.Validate() != nil {
+	if err != nil {
+		return protocol.Manifest{}, sandbox.Config{}, err
+	}
+	if json.Unmarshal(data, &m) != nil || m.Validate() != nil {
 		return protocol.Manifest{}, sandbox.Config{}, errors.New("invalid provider manifest")
 	}
 	expected := bundle.Build{Name: m.Name, Version: m.Version, Source: m.Source, Digest: m.PackageDigest, Pi: m.Pi}
@@ -50,18 +53,16 @@ func snapshot(ctx context.Context, dir string) (protocol.Manifest, sandbox.Confi
 	return m, sandbox.Config{Bun: bun, Plugin: filepath.Join(dir, "plugin"), Runtime: runtime, Permissions: m.Permissions}, nil
 }
 
-func containsPath(dir, path string) bool {
-	rel, err := filepath.Rel(dir, path)
-	return err == nil && filepath.IsLocal(rel)
-}
-
-func separate(dir, accountDir string, p sandbox.Permissions) error {
-	if containsPath(dir, accountDir) {
+func separate(dir, accountDir string, p protocol.Permissions) error {
+	if sandbox.ContainsPath(dir, accountDir) {
 		return errors.New("keep the account outside the snapshot")
 	}
 	for _, path := range slices.Concat(p.Files, p.Executables) {
 		real, err := filepath.EvalSymlinks(path)
-		if err != nil || containsPath(real, accountDir) || containsPath(accountDir, real) {
+		if err != nil {
+			return err
+		}
+		if sandbox.ContainsPath(real, accountDir) || sandbox.ContainsPath(accountDir, real) {
 			return errors.New("grants must exist and exclude the account directory")
 		}
 	}
@@ -110,25 +111,19 @@ func pair(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	request := pairRequest{dir: dir, path: path, provider: *provider, placement: *placement, options: raw}
-	return request.create(ctx, os.Stdout, m, *approval)
+	return createPair(ctx, os.Stdout, m, dir, path, *provider, *placement, raw, *approval)
 }
 
-type pairRequest struct {
-	dir, path, provider, placement string
-	options                        json.RawMessage
-}
-
-func (r pairRequest) create(ctx context.Context, out io.Writer, m protocol.Manifest, approval string) error {
-	if err := separate(r.dir, r.path, m.Permissions); err != nil {
+func createPair(ctx context.Context, out io.Writer, m protocol.Manifest, dir, path, provider, placement string, options json.RawMessage, approval string) error {
+	if err := separate(dir, path, m.Permissions); err != nil {
 		return err
 	}
 	var random [32]byte
 	rand.Read(random[:])
 	token := hex.EncodeToString(random[:])
 	p := protocol.Pairing{
-		Provider: r.provider, Placement: r.placement, BuildDigest: m.Digest(),
-		Fingerprint: protocol.Digest([]byte(token)), SettingsDigest: protocol.Digest(r.options),
+		Provider: provider, Placement: placement, BuildDigest: m.Digest(),
+		Fingerprint: protocol.Digest([]byte(token)), SettingsDigest: protocol.Digest(options),
 	}
 	if !p.Matches(m) {
 		return errors.New("invalid provider or placement")
@@ -136,11 +131,11 @@ func (r pairRequest) create(ctx context.Context, out io.Writer, m protocol.Manif
 	if err := confirm(ctx, m, approval); err != nil {
 		return err
 	}
-	if err := os.Mkdir(r.path, 0700); err != nil {
+	if err := os.Mkdir(path, 0700); err != nil {
 		return err
 	}
-	if err := save(r.path, account{r.dir, p}, token, r.options); err != nil {
-		return errors.Join(err, os.RemoveAll(r.path))
+	if err := save(path, account{dir, p}, token, options); err != nil {
+		return errors.Join(err, os.RemoveAll(path))
 	}
 	return json.NewEncoder(out).Encode(p)
 }
@@ -180,28 +175,43 @@ func load(ctx context.Context, path string) (agent.Config, string, error) {
 	invalid := errors.New("invalid account or permissions")
 	for _, name := range []string{"account.json", "options.json", "token"} {
 		info, err := os.Lstat(filepath.Join(path, name))
-		if err != nil || !info.Mode().IsRegular() || info.Mode().Perm() != 0600 {
-			return agent.Config{}, "", invalid
+		if err != nil {
+			return agent.Config{}, "", err
+		}
+		if !info.Mode().IsRegular() || info.Mode().Perm() != 0600 {
+			return agent.Config{}, "", fmt.Errorf("expected regular file %s with mode 0600", name)
 		}
 	}
 	data, err := os.ReadFile(filepath.Join(path, "account.json"))
 	var a account
-	if err != nil || json.Unmarshal(data, &a) != nil || !filepath.IsAbs(a.Dir) {
+	if err != nil {
+		return agent.Config{}, "", err
+	}
+	if json.Unmarshal(data, &a) != nil || !filepath.IsAbs(a.Dir) {
 		return agent.Config{}, "", invalid
 	}
 	token, err := os.ReadFile(filepath.Join(path, "token"))
-	if err != nil || len(token) != 64 || protocol.Digest(token) != a.Pairing.Fingerprint {
+	if err != nil {
+		return agent.Config{}, "", err
+	}
+	if len(token) != 64 || protocol.Digest(token) != a.Pairing.Fingerprint {
 		return agent.Config{}, "", invalid
 	}
 	raw, err := object(filepath.Join(path, "options.json"))
-	if err != nil || protocol.Digest(raw) != a.Pairing.SettingsDigest {
+	if err != nil {
+		return agent.Config{}, "", err
+	}
+	if protocol.Digest(raw) != a.Pairing.SettingsDigest {
 		return agent.Config{}, "", invalid
 	}
 	m, cfg, err := snapshot(ctx, a.Dir)
 	if err != nil {
 		return agent.Config{}, "", err
 	}
-	if !a.Pairing.Matches(m) || separate(a.Dir, path, m.Permissions) != nil {
+	if err := separate(a.Dir, path, m.Permissions); err != nil {
+		return agent.Config{}, "", err
+	}
+	if !a.Pairing.Matches(m) {
 		return agent.Config{}, "", invalid
 	}
 	return agent.Config{Pairing: a.Pairing, Spec: m.Name, Options: raw, Sandbox: cfg, AccountDir: path}, string(token), nil

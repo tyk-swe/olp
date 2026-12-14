@@ -30,7 +30,7 @@ func stage(t *testing.T, source string) (string, bundle.Build) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	verified, err := bundle.Verify(dir)
+	verified, err := bundle.Verify(t.Context(), dir)
 	if err != nil || verified != build {
 		t.Fatalf("verify = %+v, %v, want %+v", verified, err, build)
 	}
@@ -75,7 +75,7 @@ func TestLocalSnapshot(t *testing.T) {
 	if err != nil || string(data) != "export default 1" {
 		t.Fatalf("snapshot = %q, %v", data, err)
 	}
-	if verified, err := bundle.Verify(dir); err != nil || verified != build {
+	if verified, err := bundle.Verify(t.Context(), dir); err != nil || verified != build {
 		t.Fatalf("original snapshot changed: %+v, %v", verified, err)
 	}
 }
@@ -108,7 +108,7 @@ func TestVerifyTampering(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if _, err := bundle.Verify(dir); err == nil {
+			if _, err := bundle.Verify(t.Context(), dir); err == nil {
 				t.Fatal("verified altered snapshot")
 			}
 		})

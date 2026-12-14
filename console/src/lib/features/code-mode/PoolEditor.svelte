@@ -4,8 +4,8 @@
   import { createQuery } from '@tanstack/svelte-query';
   import Advanced from '#lib/components/Advanced.svelte';
   import Callout from '#lib/components/Callout.svelte';
-  import { ownedPairedQuery } from './runners/runnerKeys.js';
-  import { hasRunnerAccount } from './inventory';
+  import { ownedPairedQuery } from './runners/api.js';
+  import { hasPairedRunnerAccount } from './inventory';
   import FormField from '#lib/components/FormField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import InputField from '#lib/components/InputField.svelte';
@@ -170,7 +170,7 @@
       {/if}
     </fieldset>
 
-    {#if hasRunnerAccount(accountIds, accounts)}
+    {#if hasPairedRunnerAccount(accountIds, accounts)}
       <Callout tone="warning">{pairedRunnerWarning}</Callout>
     {/if}
 

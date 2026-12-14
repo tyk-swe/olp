@@ -41,3 +41,7 @@ export function validated<Value, Field extends string>(
 ): Validation<Value, Field> {
   return Object.values(fieldErrors).some(Boolean) ? { ok: false, fieldErrors } : { ok: true, value: value() };
 }
+
+export function isSha256Hex(value: unknown): value is string {
+  return typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
+}

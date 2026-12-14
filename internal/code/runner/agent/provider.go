@@ -1,4 +1,4 @@
-package provider
+package agent
 
 import (
 	"cmp"
@@ -6,37 +6,28 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
-	"net/http"
 	"slices"
 	"strings"
 
 	"github.com/google/uuid"
 	"github.com/tyk-swe/olp/internal/code"
-	"github.com/tyk-swe/olp/internal/code/runner/host"
+	"github.com/tyk-swe/olp/internal/code/runner/protocol"
 )
 
-type RPC interface {
-	Call(ctx context.Context, method string, params any, result any) error
-	Fetch(ctx context.Context, in host.FetchRequest) (*http.Response, error)
-}
-
 type Provider struct {
-	accountRef   []byte
-	ID           string   `json:"id"`
-	Name         string   `json:"name"`
-	NPM          string   `json:"npm"`
-	API          string   `json:"api,omitempty"`
-	Methods      []Method `json:"methods"`
-	Models       []Model  `json:"models"`
-	Options      []Option `json:"options,omitempty"`
-	SignedIn     bool     `json:"signedIn"`
-	Usage        bool     `json:"usage"`
-	UsageCmdOnly bool     `json:"usageCmdOnly,omitempty"`
-	Checkin      bool     `json:"checkin"`
-	Actions      bool     `json:"actions"`
-	Renews       bool     `json:"renews"`
-	RenewLead    int64    `json:"renewLead,omitempty"`
-	FellBack     bool     `json:"fellBack,omitempty"`
+	accountRef []byte
+	ID         string            `json:"id"`
+	NPM        string            `json:"npm"`
+	API        string            `json:"api,omitempty"`
+	Methods    []protocol.Method `json:"methods"`
+	Models     []Model           `json:"models"`
+	Options    []protocol.Option `json:"options,omitempty"`
+	SignedIn   bool              `json:"signedIn"`
+	Usage      bool              `json:"usage"`
+	Checkin    bool              `json:"checkin"`
+	Actions    bool              `json:"actions"`
+	Renews     bool              `json:"renews"`
+	FellBack   bool              `json:"fellBack,omitempty"`
 }
 
 func (p Provider) AccountIdentity(fingerprint string) string {
@@ -48,55 +39,13 @@ func (p Provider) AccountIdentity(fingerprint string) string {
 }
 
 type Model struct {
-	ID        string        `json:"id"`
-	Name      string        `json:"name"`
-	Protocol  code.Protocol `json:"protocol"`
-	NPM       string        `json:"npm"`
-	URL       string        `json:"url,omitempty"`
-	APIID     string        `json:"apiId"`
-	Context   int           `json:"context"`
-	Input     int           `json:"input"`
-	Output    int           `json:"output"`
-	Reasoning bool          `json:"reasoning"`
-	Image     bool          `json:"image"`
-	Cost      *Cost         `json:"cost,omitempty"`
-	pin       modelPin
-}
-
-type modelPin struct {
-	provider, base, id, apiID, npm, url string
-	protocol                            code.Protocol
-}
-
-func pinFor(p Provider, m Model) modelPin {
-	return modelPin{p.ID, p.API, m.ID, m.APIID, m.NPM, m.URL, m.Protocol}
-}
-
-type Cost struct {
-	Input  float64 `json:"input"`
-	Output float64 `json:"output"`
-	Cache  struct {
-		Read  float64 `json:"read"`
-		Write float64 `json:"write"`
-	} `json:"cache"`
-}
-
-type Method struct {
-	Type        string `json:"type"`
-	Label       string `json:"label"`
-	Placeholder string `json:"placeholder,omitempty"`
-	Keyless     bool   `json:"keyless,omitempty"`
-	KeyAsked    bool   `json:"keyAsked,omitempty"`
-}
-
-type Option struct {
-	Key           string `json:"key"`
-	Label         string `json:"label"`
-	Description   string `json:"description,omitempty"`
-	Default       bool   `json:"default"`
-	Confirm       string `json:"confirm,omitempty"`
-	FiltersModels bool   `json:"filtersModels,omitempty"`
-	Placement     string `json:"placement,omitempty"`
+	ID       string        `json:"id"`
+	Protocol code.Protocol `json:"protocol"`
+	NPM      string        `json:"npm"`
+	URL      string        `json:"url,omitempty"`
+	APIID    string        `json:"apiId"`
+	Context  int           `json:"context"`
+	Output   int           `json:"output"`
 }
 
 type plugin struct {
@@ -105,14 +54,7 @@ type plugin struct {
 	Options json.RawMessage `json:"options"`
 }
 
-func Init(ctx context.Context, rpc RPC, spec string, options json.RawMessage) ([]Provider, error) {
-	if len(options) == 0 {
-		return initialize(ctx, rpc, spec, json.RawMessage("{}"))
-	}
-	return initialize(ctx, rpc, spec, options)
-}
-
-func initialize(ctx context.Context, rpc RPC, spec string, options json.RawMessage) ([]Provider, error) {
+func initProviders(ctx context.Context, client rpc, spec string, options json.RawMessage) ([]Provider, error) {
 	var values map[string]json.RawMessage
 	if strings.TrimSpace(spec) == "" || json.Unmarshal(options, &values) != nil || values == nil {
 		return nil, errors.New("expected a plugin spec and options object")
@@ -131,7 +73,7 @@ func initialize(ctx context.Context, rpc RPC, spec string, options json.RawMessa
 			Provides []string
 		}
 	}
-	if err := rpc.Call(ctx, "init", params, &result); err != nil {
+	if err := client.Call(ctx, "init", params, &result); err != nil {
 		return nil, err
 	}
 	if len(result.Plugins) != 1 || result.Plugins[0].Spec != spec || result.Plugins[0].Error != "" || len(result.Plugins[0].Provides) == 0 {
@@ -142,22 +84,22 @@ func initialize(ctx context.Context, rpc RPC, spec string, options json.RawMessa
 		for _, id := range result.Plugins[0].Provides {
 			chosen[id] = options
 		}
-		if err := rpc.Call(ctx, "setProviderOptions", map[string]map[string]json.RawMessage{"options": chosen}, nil); err != nil {
+		if err := client.Call(ctx, "setProviderOptions", map[string]map[string]json.RawMessage{"options": chosen}, nil); err != nil {
 			return nil, err
 		}
 	}
-	rows, err := discover(ctx, rpc, "")
+	rows, err := discover(ctx, client, "")
 	if err == nil && len(rows) == 0 {
 		return nil, errors.New("plugin returned no providers")
 	}
 	return rows, err
 }
 
-func List(ctx context.Context, rpc RPC, providerID string) (Provider, error) {
+func listProvider(ctx context.Context, client rpc, providerID string) (Provider, error) {
 	if !validID(providerID) {
 		return Provider{}, errors.New("invalid provider ID")
 	}
-	rows, err := discover(ctx, rpc, providerID)
+	rows, err := discover(ctx, client, providerID)
 	if err != nil {
 		return Provider{}, err
 	}
@@ -207,21 +149,21 @@ func textModels(p Provider, listed []listedModel) []Model {
 			}
 			seen[k] = true
 			m.Protocol = protocol
-			m.pin = pinFor(p, m)
+
 			models = append(models, m)
 		}
 	}
 	return models
 }
 
-func discover(ctx context.Context, rpc RPC, id string) ([]Provider, error) {
+func discover(ctx context.Context, client rpc, id string) ([]Provider, error) {
 	var rows []struct {
 		Provider
 		Models    []listedModel `json:"models"`
 		AccountID string        `json:"accountId"`
 		Accounts  []struct{ Key, AccountID string }
 	}
-	if err := rpc.Call(ctx, "providers", listingArgs(id), &rows); err != nil {
+	if err := client.Call(ctx, "providers", listingArgs(id), &rows); err != nil {
 		return nil, err
 	}
 	out := make([]Provider, 0, len(rows))
@@ -250,4 +192,23 @@ func discover(ctx context.Context, rpc RPC, id string) ([]Provider, error) {
 		out = append(out, p)
 	}
 	return out, nil
+}
+
+type account struct {
+	Provider string `json:"provider"`
+	Account  string `json:"account"`
+	Asked    bool   `json:"asked,omitempty"`
+	ID       string `json:"id,omitempty"`
+}
+
+func accountCall[T any](ctx context.Context, client rpc, method string, params account) (T, error) {
+	var result T
+	if !validID(params.Provider) {
+		return result, errors.New("invalid provider ID")
+	}
+	if err := client.Call(ctx, method, params, &result); err != nil {
+		var zero T
+		return zero, err
+	}
+	return result, nil
 }

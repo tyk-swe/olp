@@ -22,7 +22,7 @@ import {
   validateWizardStep2,
   type WizardSubmission
 } from '#lib/features/code-mode/setup/setupWizard.js';
-import { codeAccount, codeClientConfiguration, codePool, codeRoute } from './test/fixtures';
+import { codeRunnerAccount, codeAccount, codeClientConfiguration, codePool, codeRoute } from './test/fixtures';
 
 vi.mock('#lib/components/confirm.js', () => ({ confirmAction: vi.fn() }));
 
@@ -344,8 +344,11 @@ it('reconciles pool edits on wizard retry and requires Antigravity opt-in', asyn
     routeSlug: 'ag-coding',
     translationProvider: 'Antigravity'
   });
-  expect(validateWizardStep2(baseSubmission)).toContain('Antigravity');
-  expect(validateWizardStep2({ ...baseSubmission, translation: true })).toBeNull();
+  expect(validateWizardStep2(baseSubmission)).toMatchObject({
+    ok: false,
+    formError: expect.stringContaining('Antigravity')
+  });
+  expect(validateWizardStep2({ ...baseSubmission, translation: true }).ok).toBe(true);
 
   const poolBodies: unknown[] = [];
   let routeCreates = 0;
@@ -396,17 +399,10 @@ it('reconciles pool edits on wizard retry and requires Antigravity opt-in', asyn
 
 it('keeps a Gemini draft editable without publishing until translation is enabled', async () => {
   const current = codeRoute({ models: ['shared'] });
-  const account = codeAccount({
-    credential_id: null,
+  const account = codeRunnerAccount({
     adapter: 'magpie-gemini-' + 'a'.repeat(32),
     models: current.models,
-    runner: {
-      billing: 'included',
-      placement: 'managed',
-      provider: 'sample',
-      online: true,
-      build_digest: 'a'.repeat(64)
-    }
+    runner: { placement: 'managed' }
   });
   const save = vi.fn<(request: Request) => CodeRoute>(() => current);
   const publish = vi.fn(() => current);
@@ -418,7 +414,9 @@ it('keeps a Gemini draft editable without publishing until translation is enable
   expect(target.textContent).toContain('Enable protocol translation to publish this Google Gemini route');
   expect(target.textContent).not.toContain('owner of a paired computer');
   clickButton(target, 'Save & publish');
-  await Promise.resolve();
+  await eventually(() =>
+    expect(document.activeElement?.textContent).toBe('Enable protocol translation to publish this Google Gemini route.')
+  );
   expect(save).not.toHaveBeenCalled();
   clickButton(target, 'Save draft');
   await eventually(() => expect(onSaved).toHaveBeenCalledOnce());
@@ -431,12 +429,10 @@ it('keeps a Gemini draft editable without publishing until translation is enable
 });
 
 it('publishes only approved Gemini models through an existing share after explicit translation opt-in', async () => {
-  const account = codeAccount({
+  const account = codeRunnerAccount({
     name: 'Laptop',
-    credential_id: null,
     adapter: 'magpie-gemini-' + 'a'.repeat(32),
-    models: ['private', 'shared'],
-    runner: { billing: 'included', placement: 'paired', provider: 'sample', online: true, build_digest: 'a'.repeat(64) }
+    models: ['private', 'shared']
   });
   const published = codeRoute({ models: ['shared'], translation: true });
   const save = vi.fn<(request: Request) => CodeRoute>(() => published);

@@ -5,12 +5,8 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"net"
-	"net/url"
 	"os"
 	"os/signal"
-	"path/filepath"
-	"strings"
 	"syscall"
 	"time"
 
@@ -18,7 +14,6 @@ import (
 
 	"github.com/tyk-swe/olp/internal/code/runner/agent"
 	"github.com/tyk-swe/olp/internal/code/runner/link"
-	"github.com/tyk-swe/olp/internal/code/runner/protocol"
 	"github.com/tyk-swe/olp/internal/code/runner/sandbox"
 )
 
@@ -61,29 +56,12 @@ func run(ctx context.Context, args []string) error {
 	return errors.New(usage)
 }
 
-func endpoint(server string) (string, error) {
-	u, err := url.Parse(server)
-	invalid := errors.New("expected an HTTPS server URL or loopback HTTP URL")
-	if err != nil || u.Hostname() == "" || u.User != nil || strings.ContainsAny(server, "?#") {
-		return "", invalid
-	}
-	switch u.Scheme {
-	case "https":
-		u.Scheme = "wss"
-	case "http":
-		if !strings.EqualFold(u.Hostname(), "localhost") && !net.ParseIP(u.Hostname()).IsLoopback() {
-			return "", invalid
-		}
-		u.Scheme = "ws"
-	default:
-		return "", invalid
-	}
-	return u.JoinPath(protocol.ConnectPath).String(), nil
-}
-
 func lock(path string) (*os.File, error) {
 	info, err := os.Lstat(path)
-	if err != nil || !info.IsDir() || info.Mode().Perm() != 0700 {
+	if err != nil {
+		return nil, err
+	}
+	if !info.IsDir() || info.Mode().Perm() != 0700 {
 		return nil, errors.New("expected a private account directory with mode 0700")
 	}
 	file, err := os.Open(path)
@@ -124,7 +102,7 @@ func operate(ctx context.Context, action string, args []string) (retErr error) {
 		}
 		return login(ctx, cfg)
 	}
-	target, err := endpoint(server)
+	target, err := link.Endpoint(server)
 	if err != nil {
 		return err
 	}
@@ -138,7 +116,7 @@ func serve(ctx context.Context, path, target string) error {
 		if err != nil {
 			return err
 		}
-		if err := preflight(ctx, cfg); err != nil {
+		if err := cfg.Sandbox.Check(); err != nil {
 			return err
 		}
 		a, err := agent.New(ctx, cfg)
@@ -155,7 +133,7 @@ func serve(ctx context.Context, path, target string) error {
 		backoff = min(30*time.Second, delay*2)
 		stopped := a.Context().Err() != nil
 		if err := a.Close(); err != nil {
-			return errors.New("cannot close runner")
+			return fmt.Errorf("cannot close runner: %w", err)
 		}
 		if ctx.Err() != nil {
 			return nil
@@ -171,31 +149,5 @@ func serve(ctx context.Context, path, target string) error {
 		case <-time.After(delay):
 		}
 	}
-	return nil
-}
-
-func preflight(ctx context.Context, cfg agent.Config) error {
-	if cfg.Pairing.Placement == protocol.Paired {
-		state := filepath.Join(cfg.AccountDir, "state")
-		if err := os.MkdirAll(state, 0700); err != nil {
-			return err
-		}
-		return checkSandbox(ctx, cfg.Sandbox, state)
-	}
-	state, err := os.MkdirTemp("/dev/shm", "olp-state-")
-	if err != nil {
-		return err
-	}
-	return errors.Join(checkSandbox(ctx, cfg.Sandbox, state), os.RemoveAll(state))
-}
-
-func checkSandbox(ctx context.Context, cfg sandbox.Config, state string) error {
-	check := cfg
-	check.State = state
-	_, cleanup, err := check.Command(ctx)
-	if err != nil {
-		return err
-	}
-	cleanup()
 	return nil
 }

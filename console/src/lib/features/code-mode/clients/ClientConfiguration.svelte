@@ -167,7 +167,7 @@
     </div>
 
     {#if config.instructions}
-      <Callout><div class="instructions">{config.instructions}</div></Callout>
+      <Callout><div class="pre-wrap">{config.instructions}</div></Callout>
     {/if}
 
     <div class="key-note">
@@ -287,11 +287,6 @@
   .base-url {
     font-size: var(--text-caption);
     color: var(--foreground-muted);
-    overflow-wrap: anywhere;
-  }
-
-  .instructions {
-    white-space: pre-line;
   }
 
   .key-note {

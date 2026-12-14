@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"compress/gzip"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -12,8 +13,11 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
+
+	"github.com/tyk-swe/olp/internal/code/runner/protocol"
 )
 
 func populate(ctx context.Context, work, plugin, source string) (string, error) {
@@ -147,10 +151,6 @@ func github(ctx context.Context, plugin, source string) error {
 
 func download(ctx context.Context, url string) (io.ReadCloser, error) {
 	client := http.Client{Timeout: 2 * time.Minute, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	return downloadWith(ctx, &client, url)
-}
-
-func downloadWith(ctx context.Context, client *http.Client, url string) (io.ReadCloser, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, err
@@ -209,4 +209,99 @@ func ignoredPath(file string) bool {
 		}
 	}
 	return false
+}
+
+func DownloadVerified(ctx context.Context, url string, limit int64, digest string) ([]byte, error) {
+	body, err := download(ctx, url)
+	if err != nil {
+		return nil, err
+	}
+	data, readErr := io.ReadAll(io.LimitReader(body, limit+1))
+	if err := errors.Join(readErr, body.Close()); err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > limit || protocol.Digest(data) != digest {
+		return nil, fmt.Errorf("cannot verify %s", url)
+	}
+	return data, nil
+}
+
+const pluginsSource = "git+https://github.com/" + protocol.CommunityPluginsRepo + "#" + protocol.CommunityPluginsCommit
+
+func Registry(ctx context.Context) ([]string, error) {
+	body, err := download(ctx, protocol.CommunityRegistryURL)
+	if err != nil {
+		return nil, reason("cannot download community registry")
+	}
+	names, err := protocol.ParseCommunityRegistry(body)
+	return names, errors.Join(err, body.Close())
+}
+
+func registrySource(names []string, name string) (string, error) {
+	if !slices.Contains(names, name) {
+		return "", reason("provider not found in community registry")
+	}
+	if strings.HasPrefix(name, "@magpie-community/") {
+		return pluginsSource, nil
+	}
+	return "npm:" + name, nil
+}
+
+func community(ctx context.Context, work, plugin, name string) (string, error) {
+	names, err := Registry(ctx)
+	if err != nil {
+		return "", err
+	}
+	source, err := registrySource(names, name)
+	if err != nil {
+		return "", err
+	}
+	if spec, ok := strings.CutPrefix(source, "npm:"); ok {
+		return source, pack(ctx, work, plugin, spec)
+	}
+	body, err := download(ctx, "https://codeload.github.com/"+protocol.CommunityPluginsRepo+"/tar.gz/"+protocol.CommunityPluginsCommit)
+	if err != nil {
+		return "", reason("cannot download pinned community archive")
+	}
+	origin, err := extractProvider(work, plugin, name, body)
+	return origin, errors.Join(err, body.Close())
+}
+
+func extractProvider(work, plugin, name string, body io.Reader) (string, error) {
+	limited := &io.LimitedReader{R: body, N: (64 << 20) + 1}
+	packages := filepath.Join(work, "packages")
+	if err := unpack(packages, "packages", limited); err != nil {
+		return "", err
+	}
+	if limited.N == 0 {
+		return "", reason("oversized community archive")
+	}
+	dirs, err := os.ReadDir(packages)
+	if err != nil {
+		return "", err
+	}
+	for _, dir := range dirs {
+		if !dir.IsDir() {
+			continue
+		}
+		root := filepath.Join(packages, dir.Name())
+		data, err := os.ReadFile(filepath.Join(root, "package.json"))
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		var pkg struct{ Name string }
+		if err := json.Unmarshal(data, &pkg); err != nil {
+			return "", err
+		}
+		if pkg.Name == name {
+			if err := os.Remove(plugin); err != nil {
+				return "", err
+			}
+			return pluginsSource + ":packages/" + dir.Name(), os.Rename(root, plugin)
+		}
+	}
+	return "", reason("provider missing from pinned community archive")
 }

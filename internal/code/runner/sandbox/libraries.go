@@ -3,6 +3,7 @@ package sandbox
 import (
 	"debug/elf"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -42,9 +43,11 @@ func libraries(programs []string) ([]string, error) {
 	}
 	var args []string
 	loader := map[string]string{"amd64": "/lib64/ld-linux-x86-64.so.2", "arm64": "/lib/ld-linux-aarch64.so.1"}[runtime.GOARCH]
-	for name, source := range found {
+	pathsFound := slices.Collect(maps.Values(found))
+	slices.Sort(pathsFound)
+	for _, source := range pathsFound {
 		args = append(args, "--ro-bind", source, source)
-		if filepath.Base(loader) == name && source != loader {
+		if filepath.Base(loader) == filepath.Base(source) && source != loader {
 			args = append(args, "--symlink", source, loader)
 		}
 	}

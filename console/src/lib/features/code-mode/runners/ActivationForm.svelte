@@ -6,7 +6,7 @@
   import { notify } from '#lib/components/toasts.svelte.js';
   import { useMutation } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
-  import { stateTitle } from '#lib/format.js';
+  import { protocolLabels } from '../presentation.js';
   import { codeKeys } from '../api.js';
   import { activate, type Activation, type Result } from './api.js';
   import { modelIds, validateActivation, type ActivationDraft } from './drafts.js';
@@ -16,15 +16,17 @@
   const action = useMutation<keyof Activation>();
   const draft = $state<ActivationDraft>({ protocol: '', models: [], billing: '' });
   let activated = $state(false);
-  const billingOptions = [
-    { value: 'included', label: 'Included in my plan' },
-    { value: 'metered', label: 'Metered usage' }
-  ] as const;
+  const billingOptions: Record<Activation['billing'], string> = {
+    included: 'Included in my plan',
+    metered: 'Metered usage'
+  };
+  const billingChoices = $derived(
+    Object.entries(billingOptions)
+      .filter(([value]) => draft.protocol !== 'gemini' || value === 'included')
+      .map(([value, label]) => ({ value, label }))
+  );
   const options = $derived(
-    [...new Set(status.models.map((model) => model.protocol))].map((value) => ({
-      value,
-      label: value === 'gemini' ? 'Google Gemini' : stateTitle(value)
-    }))
+    [...new Set(status.models.map((model) => model.protocol))].map((value) => ({ value, label: protocolLabels[value] }))
   );
   const models = $derived(modelIds(status, draft.protocol));
   const errorId = $props.id();
@@ -65,7 +67,7 @@
       }}
     />
     {#if draft.protocol}
-      <fieldset class="models">
+      <fieldset class="scroll-choices">
         <legend>Models ({draft.models.length} selected, up to 100)</legend>
         {#each models as model (model)}
           <label class="check-field">
@@ -86,7 +88,7 @@
       label="Billing"
       required
       placeholder="Choose billing"
-      options={billingOptions.filter((option) => draft.protocol !== 'gemini' || option.value === 'included')}
+      options={billingChoices}
       bind:value={draft.billing}
       error={action.fieldErrors.billing}
       hint={draft.protocol === 'gemini'
@@ -97,12 +99,3 @@
   <FormErrorSummary message={action.error} />
   <FormActions submit="Activate account" busyLabel="Activating…" busy={action.busy} disabled={disabled || activated} />
 </form>
-
-<style>
-  .models {
-    display: grid;
-    gap: var(--space-tight);
-    max-height: 16rem;
-    overflow: auto;
-  }
-</style>

@@ -8,12 +8,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"time"
+
+	"github.com/tyk-swe/olp/internal/code/runner/agent"
 
 	"github.com/tyk-swe/olp/internal/code/runner/bundle"
-	"github.com/tyk-swe/olp/internal/code/runner/host"
 	"github.com/tyk-swe/olp/internal/code/runner/protocol"
-	"github.com/tyk-swe/olp/internal/code/runner/provider"
 	"github.com/tyk-swe/olp/internal/code/runner/sandbox"
 )
 
@@ -32,14 +31,14 @@ func object(path string) (json.RawMessage, error) {
 	return data, nil
 }
 
-func permissions(path string) (sandbox.Permissions, error) {
+func permissions(path string) (protocol.Permissions, error) {
 	data, err := object(path)
 	if err != nil {
-		return sandbox.Permissions{}, err
+		return protocol.Permissions{}, err
 	}
-	p := sandbox.Permissions{Origins: []string{}, Files: []string{}, Executables: []string{}}
+	p := protocol.Permissions{Origins: []string{}, Files: []string{}, Executables: []string{}}
 	if err := json.Unmarshal(data, &p); err != nil {
-		return sandbox.Permissions{}, errors.New("invalid permissions file")
+		return protocol.Permissions{}, errors.New("invalid permissions file")
 	}
 	return p, p.Validate()
 }
@@ -84,7 +83,7 @@ func stage(ctx context.Context, args []string) error {
 	return json.NewEncoder(os.Stdout).Encode(m)
 }
 
-func finishStage(ctx context.Context, dir, bun string, b bundle.Build, models []byte, p sandbox.Permissions) (protocol.Manifest, error) {
+func finishStage(ctx context.Context, dir, bun string, b bundle.Build, models []byte, p protocol.Permissions) (protocol.Manifest, error) {
 	runtime := filepath.Join(dir, "runtime")
 	if err := installRuntime(ctx, runtime, models); err != nil {
 		return protocol.Manifest{}, err
@@ -93,7 +92,7 @@ func finishStage(ctx context.Context, dir, bun string, b bundle.Build, models []
 	if err != nil {
 		return protocol.Manifest{}, err
 	}
-	ids, err := inspect(ctx, dir, bun, b.Name)
+	ids, err := agent.Inspect(ctx, sandbox.Config{Bun: bun, Runtime: runtime, Plugin: filepath.Join(dir, "plugin")}, b.Name)
 	if err != nil {
 		return protocol.Manifest{}, err
 	}
@@ -106,34 +105,4 @@ func finishStage(ctx context.Context, dir, bun string, b bundle.Build, models []
 		return protocol.Manifest{}, err
 	}
 	return m, os.WriteFile(filepath.Join(dir, "manifest.json"), data, 0600)
-}
-
-func inspect(ctx context.Context, dir, bun, spec string) (ids []string, retErr error) {
-	state, err := os.MkdirTemp("", "olp-inspect-")
-	if err != nil {
-		return nil, err
-	}
-	defer func() { retErr = errors.Join(retErr, os.RemoveAll(state)) }()
-	limited, cancel := context.WithTimeout(ctx, time.Minute)
-	defer cancel()
-	config := sandbox.Config{Bun: bun, Runtime: filepath.Join(dir, "runtime"), Plugin: filepath.Join(dir, "plugin"), State: state}
-	cmd, cleanup, err := config.Command(limited)
-	if err != nil {
-		return nil, err
-	}
-	defer cleanup()
-	h, err := host.Start(cmd)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { retErr = errors.Join(retErr, h.Close()) }()
-	rows, err := provider.Init(limited, h, spec, nil)
-	if err != nil {
-		return nil, errors.New("sandbox inspection failed, check bubblewrap and provider package")
-	}
-	ids = make([]string, 0, len(rows))
-	for _, row := range rows {
-		ids = append(ids, row.ID)
-	}
-	return ids, nil
 }

@@ -10,7 +10,7 @@ import { clickButton, findButton, findControl, mountWithState, setFieldValue, su
 import AccountEditor from '#lib/features/code-mode/accounts/AccountEditor.svelte';
 import PoolEditor from './PoolEditor.svelte';
 import RouteEditor from './routes/RouteEditor.svelte';
-import { codeAccount, codePool, codeRoute } from './test/fixtures';
+import { codeRunner, codeRunnerAccount, codeAccount, codePool, codeRoute } from './test/fixtures';
 import ResourceEditorForm from './ResourceEditorForm.svelte';
 
 vi.mock('#lib/components/confirm.js', () => ({ confirmAction: vi.fn() }));
@@ -64,18 +64,7 @@ function submitButton(target: ParentNode): HTMLButtonElement | null {
 describe('code-mode resource editor submissions', () => {
   it('keeps explicit direct and fallback runners across billing changes and refuses stale selections', async () => {
     const current = codeRoute({ models: ['small', 'large'], initial_recovery_attempts: 1 });
-    const account = codeAccount({
-      name: 'Laptop',
-      credential_id: null,
-      models: current.models,
-      runner: {
-        billing: 'metered',
-        provider: 'Sample',
-        placement: 'paired',
-        online: true,
-        build_digest: 'a'.repeat(64)
-      }
-    });
+    const account = codeRunnerAccount({ name: 'Laptop', models: current.models, runner: { billing: 'metered' } });
     const other = codePool({
       kind: 'shared',
       id: 'other',
@@ -110,11 +99,7 @@ describe('code-mode resource editor submissions', () => {
           codeAccount({ ...account, id: 'outside' }),
           codeAccount({ ...account, id: 'disabled', enabled: false }),
           codeAccount({ ...account, id: 'different', models: ['other'] }),
-          codeAccount({
-            ...account,
-            id: 'included',
-            runner: { ...account.runner!, billing: 'included', placement: 'managed' }
-          })
+          codeRunnerAccount({ id: 'included', models: current.models, runner: { placement: 'managed' } })
         ],
         providers: ['first', 'second'].map((id) => ({
           id,
@@ -170,17 +155,10 @@ describe('code-mode resource editor submissions', () => {
       paid_participation: true,
       paid_targets: { small: { provider_id: 'provider', slot_id: 'slot' } }
     });
-    const account = codeAccount({
+    const account = codeRunnerAccount({
       name: 'Private laptop',
-      credential_id: null,
       models: current.models,
-      runner: {
-        billing: 'metered',
-        provider: 'Sample',
-        placement: 'paired',
-        online: true,
-        build_digest: 'a'.repeat(64)
-      }
+      runner: { billing: 'metered' }
     });
     const personal = codePool({ id: 'personal', owner_user_id: 'developer', runner_models: {} });
     const other = codePool({ id: 'other', owner_user_id: 'another', account_ids: [], runner_models: {} });
@@ -238,22 +216,12 @@ describe('code-mode resource editor submissions', () => {
   });
 
   it('offers only owned paired accounts for a new personal pool and drops them when switching to shared', async () => {
-    const account = codeAccount({
-      name: 'Laptop',
-      credential_id: null,
-      runner: {
-        billing: 'included',
-        placement: 'paired',
-        provider: 'sample',
-        online: true,
-        build_digest: 'a'.repeat(64)
-      }
-    });
+    const account = codeRunnerAccount();
     const save = vi.fn<(request: Request) => ReturnType<typeof codePool>>(() => codePool());
     serve(
       routes({
         'GET /api/v1/code/plugin-runners': {
-          items: [{ id: account.id, project_id: account.project_id, owner_id: 'owner', placement: 'paired' }]
+          items: [codeRunner({ id: account.id, project_id: account.project_id, placement: 'paired' })]
         },
         'POST /api/v1/code/pools': save
       })
@@ -285,17 +253,7 @@ describe('code-mode resource editor submissions', () => {
   });
 
   it('lets a shared pool remove an assigned runner without offering new paired accounts', async () => {
-    const account = codeAccount({
-      name: 'Approved',
-      credential_id: null,
-      runner: {
-        billing: 'included',
-        placement: 'paired',
-        provider: 'sample',
-        online: true,
-        build_digest: 'a'.repeat(64)
-      }
-    });
+    const account = codeRunnerAccount({ name: 'Approved' });
     const current = codePool({ kind: 'shared', account_weights: { [account.id]: 2 } });
     const save = vi.fn<(request: Request) => typeof current>(() => current);
     serve(routes({ [`PUT /api/v1/code/pools/${current.id}`]: save }));

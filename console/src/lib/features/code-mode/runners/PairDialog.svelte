@@ -1,4 +1,5 @@
 <script lang="ts">
+  import CommandSnippet from '#lib/components/CommandSnippet.svelte';
   import { untrack } from 'svelte';
   import Dialog from '#lib/components/Dialog.svelte';
   import FormActions from '#lib/components/FormActions.svelte';
@@ -9,9 +10,8 @@
   import { notify } from '#lib/components/toasts.svelte.js';
   import { useMutation } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
-  import { pairRunner } from './api.js';
+  import { pairRunner, type Pair } from './api.js';
   import { validatePair, type PairDraft } from './drafts.js';
-  import RunnerCommand from './RunnerCommand.svelte';
 
   let {
     projectId,
@@ -22,6 +22,10 @@
   }: { projectId: string; paired: boolean; managed: boolean; refresh: () => Promise<unknown>; onClose: () => void } =
     $props();
   const action = useMutation<keyof PairDraft>();
+  const placementOptions: Record<Pair['pairing']['placement'], string> = {
+    paired: 'Paired · terminal',
+    managed: 'Managed · console'
+  };
   const draft = $state<PairDraft>({ name: '', pairing: '', placement: untrack(() => (paired ? 'paired' : 'managed')) });
 
   async function submit(event: SubmitEvent & { currentTarget: HTMLFormElement }) {
@@ -53,13 +57,12 @@
           local plugin, replace <code>community:PACKAGE</code> with its path. Add <code>--pi</code> for Pi support. Ask an
           administrator to approve the printed manifest under Plugins.
         </p>
-        <RunnerCommand command="stage --source community:PACKAGE --dir BUILD" />
+        <CommandSnippet
+          ariaLabel="Copy stage command"
+          value="olp-runner stage --source community:PACKAGE --dir BUILD"
+        />
         {#if paired && managed}
-          <SelectField
-            label="Sign-in location"
-            bind:value={draft.placement}
-            options={{ paired: 'Paired · terminal', managed: 'Managed · console' }}
-          />
+          <SelectField label="Sign-in location" bind:value={draft.placement} options={placementOptions} />
         {/if}
         <h3>Create the account directory</h3>
         <p>
@@ -67,7 +70,10 @@
             ? 'After pairing, use the terminal to sign in.'
             : 'After connecting, sign in here.'}
         </p>
-        <RunnerCommand command={`pair --dir BUILD --account DIR --provider ID --placement ${draft.placement}`} />
+        <CommandSnippet
+          ariaLabel="Copy pair command"
+          value={`olp-runner pair --dir BUILD --account DIR --provider ID --placement ${draft.placement}`}
+        />
         <InputField
           label="Account name"
           required

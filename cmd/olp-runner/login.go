@@ -104,12 +104,12 @@ func login(ctx context.Context, cfg agent.Config) (retErr error) {
 	}
 	defer func() {
 		if err := a.Close(); err != nil {
-			retErr = errors.Join(retErr, errors.New("cannot close runner"))
+			retErr = errors.Join(retErr, fmt.Errorf("cannot close runner: %w", err))
 		}
 	}()
 	initial, err := a.Initialize(ctx, protocol.Initialize{Pairing: cfg.Pairing})
 	if err != nil {
-		return errors.New("cannot initialize provider")
+		return fmt.Errorf("cannot initialize provider: %w", err)
 	}
 	status := initial.Result.Status
 	if status.SignedIn {
@@ -127,7 +127,7 @@ func login(ctx context.Context, cfg agent.Config) (retErr error) {
 	if err != nil {
 		return err
 	}
-	cmd := protocol.Command{Kind: "start", Method: method}
+	cmd := protocol.Command{Kind: protocol.KindStart, Method: method}
 	for {
 		next, err := a.Command(ctx, cmd)
 		if err != nil {
@@ -142,9 +142,9 @@ func login(ctx context.Context, cfg agent.Config) (retErr error) {
 		}
 		value, err := answer(ctx, next.Result)
 		if err != nil {
-			_, _ = a.Command(ctx, protocol.Command{Kind: "cancel", Step: next.Result.Step})
+			_, _ = a.Command(ctx, protocol.Command{Kind: protocol.KindCancel, Step: next.Result.Step})
 			return err
 		}
-		cmd = protocol.Command{Kind: "answer", Step: next.Result.Step, Answer: value}
+		cmd = protocol.Command{Kind: protocol.KindAnswer, Step: next.Result.Step, Answer: value}
 	}
 }

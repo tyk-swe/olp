@@ -5,13 +5,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"os"
 	"slices"
+	"time"
 
 	"github.com/google/uuid"
-	"github.com/tyk-swe/olp/internal/code/runner/host"
 	"github.com/tyk-swe/olp/internal/code/runner/protocol"
-	"github.com/tyk-swe/olp/internal/code/runner/provider"
 	"github.com/tyk-swe/olp/internal/code/runner/sandbox"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 )
@@ -24,8 +24,9 @@ type Config struct {
 	AccountDir string
 }
 
-type child interface {
-	provider.RPC
+type rpc interface {
+	Call(context.Context, string, any, any) error
+	Fetch(context.Context, FetchRequest) (*http.Response, error)
 	Done() <-chan struct{}
 	TakeExpiry() bool
 }
@@ -35,16 +36,16 @@ type Agent struct {
 	cancel   context.CancelFunc
 	gate     chan struct{}
 	cfg      Config
-	start    func(sandbox.Config) (child, func() error, error)
+	start    func(sandbox.Config) (rpc, func() error, error)
 	stop     func() error
-	rpc      child
+	rpc      rpc
 	closed   bool
 	state    string
 	identity string
 	mismatch bool
-	current  provider.Provider
+	current  Provider
 	login    *login
-	quota    *provider.UsageResult
+	quota    *protocol.UsageResult
 }
 
 var (
@@ -67,15 +68,15 @@ func New(ctx context.Context, cfg Config) (*Agent, error) {
 	config := cfg
 	config.Options = options
 	lifetime, cancel := context.WithCancel(ctx)
-	start := func(c sandbox.Config) (child, func() error, error) {
+	start := func(c sandbox.Config) (rpc, func() error, error) {
 		cmd, cleanup, err := c.Command(lifetime)
 		if err != nil {
-			return nil, nil, errFailed
+			return nil, nil, err
 		}
-		h, err := host.StartForAccount(cmd, p.Provider)
+		h, err := startHost(cmd, p.Provider)
 		if err != nil {
 			cleanup()
-			return nil, nil, errFailed
+			return nil, nil, err
 		}
 		return h, func() error { defer cleanup(); return h.Close() }, nil
 	}
@@ -89,7 +90,7 @@ func (a *Agent) expire() {
 	a.quota = nil
 }
 
-func (a *Agent) verifyIdentity(p provider.Provider) bool {
+func (a *Agent) verifyIdentity(p Provider) bool {
 	if a.identity == "" {
 		return true
 	}
@@ -99,7 +100,7 @@ func (a *Agent) verifyIdentity(p provider.Provider) bool {
 		return true
 	}
 	a.mismatch = true
-	a.current = provider.Provider{ID: p.ID, Methods: p.Methods}
+	a.current = Provider{ID: p.ID, Methods: p.Methods}
 	a.quota = nil
 	return false
 }
@@ -134,22 +135,22 @@ func (a *Agent) Close() error {
 	if a.closed {
 		return nil
 	}
+	return a.shutdown()
+}
+
+func (a *Agent) shutdown() error {
 	a.closed = true
 	a.cancel()
 	a.login = nil
+	a.rpc = nil
 	var err error
 	if a.stop != nil {
 		err = a.stop()
 	}
 	if a.cfg.Pairing.Placement == protocol.Managed && a.state != "" {
-		if cleanup := os.RemoveAll(a.state); cleanup != nil {
-			return errFailed
-		}
+		return errors.Join(err, os.RemoveAll(a.state))
 	}
-	if err != nil {
-		return errFailed
-	}
-	return nil
+	return err
 }
 
 func (a *Agent) Initialize(ctx context.Context, in protocol.Initialize) (protocol.Snapshot, error) {
@@ -160,7 +161,7 @@ func (a *Agent) Initialize(ctx context.Context, in protocol.Initialize) (protoco
 	return a.initialize(ctx, in)
 }
 
-func (a *Agent) initialize(ctx context.Context, in protocol.Initialize) (protocol.Snapshot, error) {
+func (a *Agent) initialize(ctx context.Context, in protocol.Initialize) (out protocol.Snapshot, retErr error) {
 	if a.state != "" || in.Pairing != a.cfg.Pairing || len(in.State) > protocol.MaxState {
 		return protocol.Snapshot{}, errInvalid
 	}
@@ -169,11 +170,16 @@ func (a *Agent) initialize(ctx context.Context, in protocol.Initialize) (protoco
 		return protocol.Snapshot{}, err
 	}
 	a.state = dir
+	defer func() {
+		if retErr != nil {
+			retErr = errors.Join(retErr, a.shutdown())
+		}
+	}()
 	cfg := a.cfg.Sandbox
 	cfg.State = dir
 	rpc, stop, err := a.start(cfg)
 	if err != nil {
-		return protocol.Snapshot{}, errFailed
+		return protocol.Snapshot{}, err
 	}
 	a.stop = stop
 	go func() {
@@ -183,12 +189,12 @@ func (a *Agent) initialize(ctx context.Context, in protocol.Initialize) (protoco
 		case <-a.lifetime.Done():
 		}
 	}()
-	rows, err := provider.Init(ctx, rpc, a.cfg.Spec, a.cfg.Options)
+	rows, err := initProviders(ctx, rpc, a.cfg.Spec, a.cfg.Options)
 	if err != nil {
 		return protocol.Snapshot{}, errFailed
 	}
-	index := slices.IndexFunc(rows, func(p provider.Provider) bool { return p.ID == in.Pairing.Provider })
-	if index < 0 || slices.ContainsFunc(rows, func(p provider.Provider) bool { return p.SignedIn && p.ID != in.Pairing.Provider }) {
+	index := slices.IndexFunc(rows, func(p Provider) bool { return p.ID == in.Pairing.Provider })
+	if index < 0 || slices.ContainsFunc(rows, func(p Provider) bool { return p.SignedIn && p.ID != in.Pairing.Provider }) {
 		return protocol.Snapshot{}, errFailed
 	}
 	p := rows[index]
@@ -202,7 +208,7 @@ func (a *Agent) initialize(ctx context.Context, in protocol.Initialize) (protoco
 	return a.restore(rpc, p, id, in.Identity)
 }
 
-func (a *Agent) restore(rpc child, p provider.Provider, id, expected string) (protocol.Snapshot, error) {
+func (a *Agent) restore(rpc rpc, p Provider, id, expected string) (protocol.Snapshot, error) {
 	if expected != "" && id != expected {
 		return protocol.Snapshot{}, errInvalid
 	}
@@ -213,11 +219,7 @@ func (a *Agent) restore(rpc child, p provider.Provider, id, expected string) (pr
 	if a.verifyIdentity(p) {
 		a.current = p
 	}
-	out, err := a.snapshot(protocol.Result{})
-	if err != nil {
-		a.rpc = nil
-	}
-	return out, err
+	return a.snapshot(protocol.Result{})
 }
 
 func (a *Agent) snapshot(result protocol.Result) (protocol.Snapshot, error) {
@@ -232,8 +234,8 @@ func (a *Agent) snapshot(result protocol.Result) (protocol.Snapshot, error) {
 	}
 	out := protocol.Snapshot{Result: result, Identity: a.identity}
 	out.Result.Status = protocol.Status{
-		SignedIn: p.SignedIn, Methods: append([]provider.Method{}, p.Methods...), Models: models,
-		Options: append([]provider.Option{}, p.Options...), Fallback: p.FellBack,
+		SignedIn: p.SignedIn, Methods: append([]protocol.Method{}, p.Methods...), Models: models,
+		Options: append([]protocol.Option{}, p.Options...), Fallback: p.FellBack,
 		Usage: p.Usage, Checkin: p.Checkin, Actions: p.Actions, Renews: p.Renews,
 	}
 	if a.quota != nil {
@@ -250,4 +252,35 @@ func (a *Agent) snapshot(result protocol.Result) (protocol.Snapshot, error) {
 		out.State = data
 	}
 	return out, nil
+}
+
+func Inspect(ctx context.Context, cfg sandbox.Config, spec string) (ids []string, retErr error) {
+	state, err := sandbox.ManagedStateDir()
+	if err != nil {
+		return nil, err
+	}
+	defer func() { retErr = errors.Join(retErr, os.RemoveAll(state)) }()
+	limited, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	config := cfg
+	config.State = state
+	cmd, cleanup, err := config.Command(limited)
+	if err != nil {
+		return nil, err
+	}
+	defer cleanup()
+	h, err := startHost(cmd, "")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { retErr = errors.Join(retErr, h.Close()) }()
+	rows, err := initProviders(limited, h, spec, json.RawMessage("{}"))
+	if err != nil {
+		return nil, errors.New("sandbox inspection failed, check bubblewrap and provider package")
+	}
+	ids = make([]string, 0, len(rows))
+	for _, row := range rows {
+		ids = append(ids, row.ID)
+	}
+	return ids, nil
 }

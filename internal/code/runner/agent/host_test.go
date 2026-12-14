@@ -1,4 +1,4 @@
-package host_test
+package agent
 
 import (
 	"bufio"
@@ -13,8 +13,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/tyk-swe/olp/internal/code/runner/host"
 )
 
 const secret = "sensitive-child-output"
@@ -97,7 +95,7 @@ func TestProviderChild(t *testing.T) {
 	os.Exit(0)
 }
 
-func start(t *testing.T) (*host.Host, context.Context) {
+func start(t *testing.T) (*childHost, context.Context) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	t.Cleanup(cancel)
@@ -105,7 +103,7 @@ func start(t *testing.T) (*host.Host, context.Context) {
 	cmd.Env = append(os.Environ(), "OLP_FAKE_PROVIDER=1", "GORACE=atexit_sleep_ms=0")
 	var output bytes.Buffer
 	cmd.Stderr = &output
-	h, err := host.Start(cmd)
+	h, err := startHost(cmd, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -120,9 +118,9 @@ func start(t *testing.T) (*host.Host, context.Context) {
 	return h, ctx
 }
 
-func fetch(t *testing.T, h *host.Host, ctx context.Context) io.ReadCloser {
+func fetch(t *testing.T, h *childHost, ctx context.Context) io.ReadCloser {
 	t.Helper()
-	res, err := h.Fetch(ctx, host.FetchRequest{Account: "account", Session: "session", Body: []byte{255, 0}, Headers: map[string]string{"X-Test": "test"}})
+	res, err := h.Fetch(ctx, FetchRequest{Account: "account", Session: "session", Body: []byte{255, 0}, Headers: map[string]string{"X-Test": "test"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,6 +136,7 @@ func fetch(t *testing.T, h *host.Host, ctx context.Context) io.ReadCloser {
 }
 
 func TestFetchReaderCredit(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"success", "fail"} {
 		t.Run(mode, func(t *testing.T) {
 			t.Parallel()
@@ -164,6 +163,7 @@ func TestFetchReaderCredit(t *testing.T) {
 }
 
 func TestFetchAbortAndReuse(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"close", "cancel"} {
 		t.Run(mode, func(t *testing.T) {
 			t.Parallel()
@@ -226,5 +226,20 @@ func TestUnreadStreamExceedingWindowStopsChild(t *testing.T) {
 	}
 	if _, err := io.ReadAll(body); err == nil || ctx.Err() != nil {
 		t.Fatal("lost stream failure after child stopped")
+	}
+}
+
+func TestSignInEvents(t *testing.T) {
+	t.Parallel()
+	h := &childHost{account: "p"}
+	h.scan(strings.NewReader(`{"event":"signIn","provider":"p","account":"p#2","said":"expired"}
+{"event":"signIn","provider":"other","account":"p","said":"expired"}
+{"event":"signIn","provider":"p","account":"p","said":"kept"}`))
+	if h.TakeExpiry() {
+		t.Fatal("unrelated event signed out account")
+	}
+	h.scan(strings.NewReader(`{"event":"signIn","provider":"p","account":"p","said":"expired"}`))
+	if !h.TakeExpiry() || h.TakeExpiry() {
+		t.Fatal("expected one expiry")
 	}
 }

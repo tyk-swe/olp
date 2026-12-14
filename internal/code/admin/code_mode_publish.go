@@ -43,7 +43,7 @@ func validateCodePublicationRoute(ctx context.Context, tx pgx.Tx, route code.Rou
 			WHERE pa.pool_id=$1 AND a.enabled AND a.project_id=$2 AND a.models ? $3 AND c.revoked_at IS NULL AND `+grants.LiveCondition+` AND c.principal=a.principal
 			UNION ALL
 			SELECT 1 FROM olp.code_plugin_pool_access x JOIN olp.code_accounts a ON a.id=x.account_id
-            JOIN olp.code_plugin_runners r ON r.id=x.account_id AND r.billing='included' AND ($4 OR r.profile_id NOT LIKE 'magpie-gemini-%')
+			JOIN olp.code_plugin_runners r ON r.id=x.account_id AND r.billing='included' AND ($4 OR `+adapter.SQLRunnerNotGemini("r.profile_id")+`)
 			WHERE x.pool_id=$1 AND a.enabled AND a.project_id=$2 AND x.ready AND x.models ? $3)`, route.PoolID, route.ProjectID, model, route.Translates()).Scan(&available)
 		if err != nil {
 			return err
@@ -134,9 +134,8 @@ func validatePaidRunner(ctx context.Context, tx pgx.Tx, route code.Route, model 
 	if err != nil {
 		return err
 	}
-	vendor, ok := adapter.Lookup(code.Adapter(id))
 	protocol, served := routing.CodePaidProtocol(provider, model)
-	if !ok || !served || adapter.RunnerProtocol(vendor.Adapter) != protocol || !vendor.ServesModel(protocol, model) {
+	if !served || !adapter.ServesPaidProtocol(id, protocol, model) {
 		return problem.Invalid("paid_targets", "Choose an online metered runner in this pool that supports the billing profile's model and protocol.")
 	}
 	return nil

@@ -1,18 +1,20 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
+  import { confirmAction } from '#lib/components/confirm.js';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
-  import { useAction } from '#lib/editing/action.svelte.js';
-  import { command, type Command, type Result, type Runner } from './api.js';
+  import { useMutation } from '#lib/editing/action.svelte.js';
+  import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
+  import { command, type Command, type Result, type Runner, type UsageAction } from './api.js';
   import { approvalURL, type LoginField } from './drafts.js';
   import SignInForm from './SignInForm.svelte';
   import ActivationForm from './ActivationForm.svelte';
-  import RunnerUsage from './RunnerUsage.svelte';
 
   let { runner, refresh, canActivate }: { runner: Runner; refresh: () => Promise<unknown>; canActivate: boolean } =
     $props();
-  const action = useAction<LoginField>();
+  const capture = usePrincipalLifetime(() => {});
+  const action = useMutation<LoginField>();
   let response = $state.raw<{ discovery: Runner['discovered_at']; result: Result }>();
   const result = $derived(response?.discovery === runner.discovered_at ? response?.result : undefined);
   const status = $derived(result?.status ?? runner.status);
@@ -22,8 +24,9 @@
   async function send(body: Command) {
     if (action.busy) return false;
     response = undefined;
-    const accepted = await action.run(
-      () => command(runner.id, body),
+    const accepted = await action.submit(
+      body,
+      (input, requestId) => command(runner.id, input, requestId),
       async (value, current) => {
         await refresh();
         if (!current()) return;
@@ -35,9 +38,20 @@
     if (!accepted && action.error) void refresh();
     return accepted;
   }
+
+  async function runUsageAction(item: UsageAction) {
+    const current = capture();
+    const confirmed = await confirmAction({
+      title: item.label,
+      body: item.confirm || 'Run this action on the provider account?',
+      confirmLabel: item.label
+    });
+    if (confirmed && current() && !action.busy && status?.actions && status.quota?.actions?.includes(item))
+      await send({ kind: 'action', action_id: item.id });
+  }
 </script>
 
-{#if result?.message}<p role="status" class="instructions">{result.message}</p>{/if}
+{#if result?.message}<p role="status" class="pre-wrap">{result.message}</p>{/if}
 {#if url}
   <a href={url.href} target="_blank" rel="noopener noreferrer">
     {pending ? 'Approve sign-in' : 'Open provider'} at {url.host}
@@ -47,7 +61,7 @@
 {/if}
 
 {#if status && !runner.signed_in && runner.placement === 'managed' && !runner.profile_id}
-  {#key pending?.step ?? runner.discovered_at}
+  {#key pending?.step}
     <SignInForm {status} {pending} {action} {send} />
   {/key}
 {:else}
@@ -79,7 +93,44 @@
 {/if}
 {#if runner.signed_in && status?.signed_in}
   {#if status.quota}
-    <RunnerUsage {status} quota={status.quota} disabled={action.busy} {send} />
+    {@const quota = status.quota}
+    <section class="stack">
+      <h3>Usage</h3>
+      {#if quota.notRead}<p>Usage unavailable. Load usage to try again.</p>{/if}
+      <dl class="detail-list">
+        {#if quota.plan}<dt>Plan</dt>
+          <dd>{quota.plan}</dd>{/if}
+        {#if quota.balance}<dt>Balance</dt>
+          <dd>{quota.balance}</dd>{/if}
+        {#if quota.until}<dt>Until</dt>
+          <dd>{quota.until}</dd>{/if}
+        {#if quota.renew}<dt>Renewal</dt>
+          <dd>{quota.renew}</dd>{/if}
+        {#if quota.signIn}<dt>Sign-in</dt>
+          <dd>{quota.signIn}</dd>{/if}
+        {#each quota.windows as window, index (index)}
+          <dt>{window.name || 'Window'}</dt>
+          <dd>
+            {window.display ||
+              (window.limit
+                ? `${window.amount} of ${window.limit} ${window.unit}`
+                : window.used === null
+                  ? 'Unavailable'
+                  : `${window.used} used`)}
+            {#if window.resetsAt}
+              · Resets {window.resetsAt}{:else if window.resetSecs > 0}
+              · Resets in {window.resetSecs}s{/if}
+          </dd>
+        {/each}
+      </dl>
+      {#if status.actions && quota.actions?.length}
+        <div class="page-actions">
+          {#each quota.actions as item (item.id)}
+            <Button disabled={action.busy} onclick={() => runUsageAction(item)}>{item.label}</Button>
+          {/each}
+        </div>
+      {/if}
+    </section>
   {/if}
   {#if !runner.profile_id && canActivate}
     {#if status.models.length}
@@ -94,9 +145,3 @@
     {/if}
   {/if}
 {/if}
-
-<style>
-  .instructions {
-    white-space: pre-wrap;
-  }
-</style>

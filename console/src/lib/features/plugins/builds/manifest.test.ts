@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
-import type { Manifest } from './api';
-import { validateManifest } from './manifest';
+import type { Manifest } from './api.js';
+import { validateManifest } from './manifest.js';
 
 const manifest: Manifest = {
   name: 'fixture',

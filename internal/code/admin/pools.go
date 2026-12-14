@@ -38,7 +38,7 @@ type PoolMatch struct {
 }
 
 func ReadPools(ctx context.Context, q database.Queryer) ([]Pool, error) {
-	rows, err := q.Query(ctx, `SELECT x.id::text,p.name,x.name,x.owner_user_id::text,coalesce((SELECT jsonb_object_agg(account_id::text,weight) FROM olp.code_pool_accounts WHERE pool_id=x.id),'{}'),ARRAY(SELECT api_key_id::text FROM olp.code_pool_keys WHERE pool_id=x.id ORDER BY api_key_id) FROM olp.code_pools x JOIN olp.projects p ON p.id=x.project_id`)
+	rows, err := q.Query(ctx, `SELECT x.id::text,p.name,x.name,x.owner_user_id::text,`+poolAccountWeights+`,ARRAY(SELECT api_key_id::text FROM olp.code_pool_keys WHERE pool_id=x.id ORDER BY api_key_id) FROM olp.code_pools x JOIN olp.projects p ON p.id=x.project_id`)
 	if err != nil {
 		return nil, err
 	}
@@ -55,7 +55,7 @@ func PoolCandidates(ctx context.Context, q database.Queryer, ref, derived string
 
 func ReadPoolInput(ctx context.Context, q database.Queryer, id string) (PoolInput, error) {
 	var input PoolInput
-	err := q.QueryRow(ctx, `SELECT jsonb_build_object('project_id',project_id,'name',name,'kind',kind,'owner_user_id',owner_user_id,'account_ids',`+poolAccountIDs+`,'account_weights',coalesce((SELECT jsonb_object_agg(account_id::text,weight) FROM olp.code_pool_accounts WHERE pool_id=x.id),'{}'),'api_key_ids',`+poolKeyIDs+`) FROM olp.code_pools x WHERE id=$1`, id).Scan(&input)
+	err := q.QueryRow(ctx, `SELECT jsonb_build_object('project_id',project_id,'name',name,'kind',kind,'owner_user_id',owner_user_id,'account_ids',`+poolAccountIDs+`,'account_weights',`+poolAccountWeights+`,'api_key_ids',`+poolKeyIDs+`) FROM olp.code_pools x WHERE id=$1`, id).Scan(&input)
 	return input, err
 }
 
@@ -67,11 +67,15 @@ const poolAccountIDs = `ARRAY(SELECT account_id FROM olp.code_pool_accounts WHER
 
 const poolKeyIDs = `ARRAY(SELECT api_key_id FROM olp.code_pool_keys WHERE pool_id=x.id ORDER BY api_key_id)`
 
-const poolJSON = `SELECT jsonb_build_object('id',x.id,'project_id',x.project_id,'name',x.name,'kind',x.kind,'owner_user_id',x.owner_user_id,'etag',x.etag,
-	'runner_models',CASE WHEN x.kind='personal' AND x.owner_user_id::text<>$2 THEN '{}'::jsonb ELSE ` + poolRunnerModels + ` END,
+func visiblePoolRunnerModels(viewerParam string) string {
+	return `CASE WHEN x.kind='personal' AND x.owner_user_id::text<>` + viewerParam + ` THEN '{}'::jsonb ELSE ` + poolRunnerModels + ` END`
+}
+
+var poolJSON = `SELECT jsonb_build_object('id',x.id,'project_id',x.project_id,'name',x.name,'kind',x.kind,'owner_user_id',x.owner_user_id,'etag',x.etag,
+	'runner_models',` + visiblePoolRunnerModels("$2") + `,
 	'account_weights',` + poolAccountWeights + `,
-	'account_ids',ARRAY(SELECT account_id FROM olp.code_pool_accounts WHERE pool_id=x.id ORDER BY account_id),
-	'api_key_ids',ARRAY(SELECT api_key_id FROM olp.code_pool_keys WHERE pool_id=x.id ORDER BY api_key_id)) FROM olp.code_pools x`
+	'account_ids',` + poolAccountIDs + `,
+	'api_key_ids',` + poolKeyIDs + `) FROM olp.code_pools x`
 
 type PoolInput struct {
 	ProjectID      string           `json:"project_id"`

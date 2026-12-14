@@ -39,7 +39,7 @@ func (end *attemptResult) runnerResponse(ctx context.Context, observer nativeRes
 
 func runnerBody(reader io.Reader, media string) (io.Reader, error) {
 	if media == "text/event-stream" {
-		return &runnerStream{decoder: sse.NewRawDecoder(reader, wire.MaxBody)}, nil
+		return &sseFrameReader{decoder: sse.NewRawDecoder(reader, wire.MaxBody), transform: runnerFrame}, nil
 	}
 	data, err := io.ReadAll(io.LimitReader(reader, wire.MaxBody+1))
 	if err != nil || len(data) > wire.MaxBody || !validRunnerPayload(data) {
@@ -48,13 +48,14 @@ func runnerBody(reader io.Reader, media string) (io.Reader, error) {
 	return bytes.NewReader(data), nil
 }
 
-type runnerStream struct {
-	decoder *sse.RawDecoder
-	pending bytes.Reader
-	err     error
+type sseFrameReader struct {
+	transform func(sse.RawFrame) ([]byte, error)
+	decoder   *sse.RawDecoder
+	pending   bytes.Reader
+	err       error
 }
 
-func (s *runnerStream) Read(dst []byte) (int, error) {
+func (s *sseFrameReader) Read(dst []byte) (int, error) {
 	if s.err != nil {
 		return 0, s.err
 	}
@@ -63,13 +64,21 @@ func (s *runnerStream) Read(dst []byte) (int, error) {
 		if err != nil {
 			return 0, err
 		}
-		if !validRunnerFrame(frame) {
-			s.err = code.Refuse(502, "code_upstream_invalid")
-			return 0, s.err
+		data, err := s.transform(frame)
+		if err != nil {
+			s.err = err
+			return 0, err
 		}
-		s.pending.Reset(frame.Bytes)
+		s.pending.Reset(data)
 	}
 	return s.pending.Read(dst)
+}
+
+func runnerFrame(frame sse.RawFrame) ([]byte, error) {
+	if !validRunnerFrame(frame) {
+		return nil, code.Refuse(502, "code_upstream_invalid")
+	}
+	return frame.Bytes, nil
 }
 
 func validRunnerFrame(frame sse.RawFrame) bool {
@@ -90,19 +99,20 @@ func validRunnerPayload(data []byte) bool {
 		return false
 	}
 	root := doc.Root()
-	if root.Kind() != oif.Object {
-		return false
-	}
+	return root.Kind() == oif.Object && !isFailureDocument(root, false)
+}
+
+func isFailureDocument(root oif.Value, includeIncomplete bool) bool {
 	kind, _ := root.Lookup("type")
 	name, _ := kind.Text()
-	if name == "error" || name == "response.failed" {
-		return false
+	if name == "error" || name == "response.failed" || includeIncomplete && name == "response.incomplete" {
+		return true
 	}
 	response, _ := root.Lookup("response")
 	for _, object := range []oif.Value{root, response} {
 		if failure, present := object.Lookup("error"); present && failure.Kind() != oif.Null {
-			return false
+			return true
 		}
 	}
-	return true
+	return false
 }

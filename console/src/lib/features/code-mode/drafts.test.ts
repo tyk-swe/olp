@@ -3,7 +3,7 @@ import { aliasesToRows, modelPoolsToRows, validateRoute } from '#lib/features/co
 import { parseModelTokens, validateAccount, validateBudget, validatePool } from '#lib/features/code-mode/drafts.js';
 import { buildCodeDirectory, poolAdapters, poolModels } from './inventory';
 import { accountStatusBadge, routeStatusBadge, suggestRouteSlug } from './presentation';
-import { codeAccount, codePool, codeRoute } from './test/fixtures';
+import { codeRunnerAccount, codeAccount, codePool, codeRoute } from './test/fixtures';
 
 describe('code-mode draft validation', () => {
   it('preserves assigned weights and defaults only missing values', () => {
@@ -146,18 +146,7 @@ describe('code-mode draft validation', () => {
   });
 
   it('limits runner suggestions to current models approved for the selected pool', () => {
-    const runner = codeAccount({
-      credential_id: null,
-      adapter: 'magpie-chat-' + 'a'.repeat(32),
-      models: ['private', 'shared'],
-      runner: {
-        billing: 'included',
-        placement: 'paired',
-        provider: 'sample',
-        online: true,
-        build_digest: 'a'.repeat(64)
-      }
-    });
+    const runner = codeRunnerAccount({ models: ['private', 'shared'] });
     const native = codeAccount({ id: 'native', models: ['native'] });
     const accounts = [runner, native];
     const pool = codePool({ account_ids: accounts.map((account) => account.id) });
@@ -172,17 +161,7 @@ describe('code-mode draft validation', () => {
   });
 
   it('keeps metered models out of the included pool suggestions', () => {
-    const metered = codeAccount({
-      credential_id: null,
-      models: ['paid'],
-      runner: {
-        billing: 'metered',
-        placement: 'managed',
-        provider: 'sample',
-        online: true,
-        build_digest: 'a'.repeat(64)
-      }
-    });
+    const metered = codeRunnerAccount({ models: ['paid'], runner: { billing: 'metered', placement: 'managed' } });
     const included = codeAccount({ id: 'plan', models: ['covered'] });
     const pool = codePool({ account_ids: [metered.id, included.id] });
     expect(poolModels(pool, [metered, included])).toEqual(included.models);

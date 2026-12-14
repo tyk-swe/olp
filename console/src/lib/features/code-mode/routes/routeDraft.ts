@@ -1,4 +1,11 @@
-import { required, validated, wholeNumber, type FieldErrors, type Validation } from '#lib/editing/validation.js';
+import {
+  formProblem,
+  required,
+  validated,
+  wholeNumber,
+  type FieldErrors,
+  type Validation
+} from '#lib/editing/validation.js';
 import { validRouteSlug } from '#lib/routeIdentity.js';
 import type { CodeAccount, CodeResearchService, CodeRouteWrite } from '#lib/features/code-mode/api.js';
 
@@ -90,6 +97,8 @@ function resolveModelPools(
 
 export type PaidTargets = NonNullable<CodeRouteWrite['paid_targets']>;
 
+export const translationError = 'Enable protocol translation to publish this Google Gemini route.';
+
 export function needsGeminiTranslation(
   accounts: readonly CodeAccount[],
   models: readonly string[],
@@ -171,6 +180,7 @@ function resolvePaidTargets(
 
 export function validateRoute(
   draft: PaidRouting & {
+    requiresTranslation?: boolean;
     projectId: string;
     slug: string;
     poolId: string;
@@ -188,6 +198,7 @@ export function validateRoute(
     researchServices: readonly CodeResearchService[];
   }
 ): Validation<CodeRouteWrite, RouteField> {
+  if (draft.requiresTranslation) return formProblem(translationError);
   const checkedModels = nativeModels(draft.models.join('\n'));
   const modelList = checkedModels.ok ? checkedModels.value : [];
   const checkedAliases = resolveAliases(draft.aliases, modelList, draft.modelRewriting);

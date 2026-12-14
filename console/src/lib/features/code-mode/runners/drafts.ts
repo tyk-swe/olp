@@ -1,5 +1,5 @@
 import { parseJsonObject } from '#lib/editing/json.js';
-import { formProblem, required, validated, type Validation } from '#lib/editing/validation.js';
+import { isSha256Hex, formProblem, required, validated, type Validation } from '#lib/editing/validation.js';
 import type { Activation, Command, Pair, Result } from './api.js';
 
 export type PairDraft = { name: string; pairing: string; placement: Pair['pairing']['placement'] };
@@ -10,15 +10,11 @@ export type ActivationDraft = {
   models: string[];
 };
 
-function digest(value: unknown): value is string {
-  return typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
-}
-
 function pairing(text: string): Pair['pairing'] | null {
   const parsed = parseJsonObject(text);
   if (!parsed || Object.keys(parsed).length !== 5) return null;
   const { build_digest, provider, placement, fingerprint, settings_digest } = parsed;
-  if (!digest(build_digest) || !digest(fingerprint) || !digest(settings_digest)) return null;
+  if (!isSha256Hex(build_digest) || !isSha256Hex(fingerprint) || !isSha256Hex(settings_digest)) return null;
   if (typeof provider !== 'string' || !provider.trim() || (placement !== 'paired' && placement !== 'managed'))
     return null;
   return { build_digest, provider, placement, fingerprint, settings_digest };

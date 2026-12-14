@@ -87,3 +87,33 @@ func TestRunnerHasNoNativeAuthorizationOrRecovery(t *testing.T) {
 		t.Fatal("runner classified an edge rejection")
 	}
 }
+
+func TestGeminiRunnerRequiresTranslation(t *testing.T) {
+	t.Parallel()
+	id, ok := adapter.RunnerID(strings.Repeat("a", 32), code.ProtocolGemini)
+	if !ok || adapter.RunnerProtocol(id) != code.ProtocolGemini {
+		t.Fatal(id)
+	}
+	vendor, found := adapter.Lookup(id)
+	if !found || len(adapter.RouteClients(code.Route{}, vendor)) != 0 {
+		t.Fatal(vendor)
+	}
+	for _, tc := range []struct {
+		client, path string
+		protocol     code.Protocol
+	}{
+		{adapter.ClientOpenCode, "v1/chat/completions", code.ProtocolChat},
+		{adapter.ClientClaudeCode, "v1/messages", code.ProtocolMessages},
+		{adapter.ClientCodex, "responses", code.ProtocolResponses},
+	} {
+		if _, enabled := adapter.RouteEndpoint(code.Route{}, vendor, tc.path, "native"); enabled {
+			t.Fatalf("served %s without translation", tc.path)
+		}
+		route := code.Route{Translation: true}
+		protocol, available := adapter.RouteClientProtocol(route, vendor, tc.client, "native")
+		endpoint, served := adapter.RouteEndpoint(route, vendor, tc.path, "native")
+		if !available || protocol != tc.protocol || !served || endpoint.Protocol != code.ProtocolChat || !endpoint.Supports(adapter.HTTP) || endpoint.Supports(adapter.WebSocket) {
+			t.Fatalf("%s got %s %+v", tc.client, protocol, endpoint)
+		}
+	}
+}

@@ -12,20 +12,22 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"github.com/tyk-swe/olp/internal/code/runner/protocol"
 )
 
 const socket = "/proxy/http.sock"
 
-type allowlist map[string]origin
+type allowlist map[string]protocol.Origin
 
 func startProxy(ctx context.Context, origins []string) (string, func(), error) {
 	allowed := make(allowlist, len(origins))
 	for _, raw := range origins {
-		target, err := parseOrigin(raw)
+		target, err := protocol.ParseOrigin(raw)
 		if err != nil {
 			return "", nil, err
 		}
-		allowed[target.scheme+"://"+target.address] = target
+		allowed[target.Scheme+"://"+target.Address] = target
 	}
 	dir, err := os.MkdirTemp("/tmp", "olp-proxy-")
 	if err != nil {
@@ -94,19 +96,20 @@ func (a allowlist) handle(ctx context.Context, conn net.Conn) {
 		return
 	}
 	if req.Method == http.MethodConnect {
-		upstream, err := target.policy.DialContext(ctx, "tcp", target.address)
+		upstream, err := target.Policy.DialContext(ctx, "tcp", target.Address)
 		if err != nil {
 			badGateway(conn)
 			return
 		}
 		defer func() { _ = upstream.Close() }()
+		defer context.AfterFunc(ctx, func() { _ = upstream.Close() })()
 		if _, err := io.WriteString(conn, "HTTP/1.1 200 Connection Established\r\n\r\n"); err != nil {
 			return
 		}
 		bridge(conn, reader, upstream)
 		return
 	}
-	transport := target.policy.Transport(30 * time.Second)
+	transport := target.Policy.Transport(30 * time.Second)
 	defer transport.CloseIdleConnections()
 	out := req.Clone(ctx)
 	out.RequestURI = ""
@@ -123,16 +126,16 @@ func (a allowlist) handle(ctx context.Context, conn net.Conn) {
 	_ = resp.Write(conn)
 }
 
-func (a allowlist) destination(req *http.Request) (origin, bool) {
+func (a allowlist) destination(req *http.Request) (protocol.Origin, bool) {
 	if req.Method == http.MethodConnect {
 		if req.RequestURI != req.Host {
-			return origin{}, false
+			return protocol.Origin{}, false
 		}
 		dst, ok := a["https://"+strings.ToLower(req.Host)]
 		return dst, ok
 	}
 	if req.URL.Scheme != "http" || req.URL.User != nil || req.URL.Host != req.Host {
-		return origin{}, false
+		return protocol.Origin{}, false
 	}
 	dst, ok := a["http://"+strings.ToLower(req.Host)]
 	return dst, ok
@@ -141,6 +144,16 @@ func (a allowlist) destination(req *http.Request) (origin, bool) {
 func badGateway(conn net.Conn) { _, _ = io.WriteString(conn, "HTTP/1.1 502 Bad Gateway\r\n\r\n") }
 
 func bridge(client net.Conn, reader io.Reader, upstream net.Conn) {
-	go func() { _, _ = io.Copy(upstream, reader); _ = upstream.Close() }()
-	_, _ = io.Copy(client, upstream)
+	done := make(chan struct{})
+	pump := func(dst net.Conn, src io.Reader) {
+		_, err := io.Copy(dst, src)
+		if w, ok := dst.(interface{ CloseWrite() error }); ok && err == nil {
+			_ = w.CloseWrite()
+			return
+		}
+		_ = dst.Close()
+	}
+	go func() { defer close(done); pump(upstream, reader) }()
+	pump(client, upstream)
+	<-done
 }

@@ -23,8 +23,6 @@ import (
 	"github.com/tyk-swe/olp/internal/code"
 	"github.com/tyk-swe/olp/internal/code/runner/link"
 	"github.com/tyk-swe/olp/internal/code/runner/protocol"
-	"github.com/tyk-swe/olp/internal/code/runner/provider"
-	"github.com/tyk-swe/olp/internal/code/runner/sandbox"
 	"github.com/tyk-swe/olp/tests/harness"
 	"github.com/tyk-swe/olp/tests/harness/vendor"
 )
@@ -248,7 +246,7 @@ func pairPluginRunner(t *testing.T, s *service, manager, owner *harness.Caller, 
 	manifest := protocol.Manifest{
 		Name: "journey", Version: "1.0.0", Source: "local", Providers: []string{"chat"},
 		PackageDigest: protocol.Digest([]byte("package")), RuntimeDigest: protocol.Digest([]byte("runtime")),
-		Permissions: sandbox.Permissions{Origins: []string{}, Files: []string{}, Executables: []string{}},
+		Permissions: protocol.Permissions{Origins: []string{}, Files: []string{}, Executables: []string{}},
 	}
 	build := s.Want(manager, "POST", "/api/v1/code/plugin-builds", manifest, harness.Idempotent(), http.StatusOK)
 	token := protocol.Digest([]byte(uuid.NewString()))
@@ -293,7 +291,7 @@ func activatePairedRunner(t *testing.T, s *service, manager, developer *harness.
 
 func pairedChatHandler(model string, fetches *atomic.Int32) http.Handler {
 	snapshot := protocol.Snapshot{Identity: uuid.NewString(), Result: protocol.Result{Status: protocol.Status{
-		SignedIn: true, Methods: []provider.Method{}, Models: []protocol.Model{
+		SignedIn: true, Methods: []protocol.Method{}, Models: []protocol.Model{
 			{ID: model, Protocol: code.ProtocolChat}, {ID: "private-chat", Protocol: code.ProtocolChat},
 		},
 	}}}
@@ -334,7 +332,7 @@ func TestCodePluginManagedReconnect(t *testing.T) {
 	const runners = "/api/v1/code/plugin-runners"
 	path := runners + "/" + id
 	endpoint := "ws" + strings.TrimPrefix(s.Origin, "http") + protocol.ConnectPath
-	states := map[string][]byte{"start": []byte(`"fake-initial-state"`), "refresh": []byte(`"fake-refreshed-state"`)}
+	states := map[protocol.CommandKind][]byte{protocol.KindStart: []byte(`"fake-initial-state"`), protocol.KindRefresh: []byte(`"fake-refreshed-state"`)}
 	identity := uuid.NewString()
 	checkReply := func(status int, raw []byte) {
 		t.Helper()
@@ -389,7 +387,7 @@ func TestCodePluginManagedReconnect(t *testing.T) {
 		return cancel
 	}
 	disconnect := connect(protocol.Initialize{})
-	for _, kind := range []string{"start", "refresh"} {
+	for _, kind := range []protocol.CommandKind{protocol.KindStart, protocol.KindRefresh} {
 		checkReply(s.Do(owner, "POST", path+"/commands", protocol.Command{Kind: kind}, harness.Idempotent()))
 		wait(true, true)
 	}
@@ -398,7 +396,7 @@ func TestCodePluginManagedReconnect(t *testing.T) {
 	}, harness.Idempotent(), http.StatusOK)
 	disconnect()
 	wait(false, true)
-	closeSecond := connect(protocol.Initialize{Identity: identity, State: states["refresh"]})
+	closeSecond := connect(protocol.Initialize{Identity: identity, State: states[protocol.KindRefresh]})
 	closeSecond()
 	wait(false, true)
 	s.Want(owner, "POST", path+"/revoke", nil, harness.Idempotent(), http.StatusOK)
@@ -417,11 +415,11 @@ func TestCodePluginManagedReconnect(t *testing.T) {
 	}
 }
 
-func managedRunnerHandler(received chan<- protocol.Initialize, identity string, states map[string][]byte) http.Handler {
+func managedRunnerHandler(received chan<- protocol.Initialize, identity string, states map[protocol.CommandKind][]byte) http.Handler {
 	reply := func(w http.ResponseWriter, id string, state []byte) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(protocol.Snapshot{Identity: id, State: state, Result: protocol.Result{Status: protocol.Status{
-			SignedIn: id != "", Methods: []provider.Method{}, Models: []protocol.Model{{ID: "managed-chat", Protocol: code.ProtocolChat}},
+			SignedIn: id != "", Methods: []protocol.Method{}, Models: []protocol.Model{{ID: "managed-chat", Protocol: code.ProtocolChat}},
 		}}})
 	}
 	mux := http.NewServeMux()

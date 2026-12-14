@@ -1,7 +1,9 @@
+import { queryOptions } from '@tanstack/svelte-query';
 import { createHeaders, unwrap } from '#lib/management/http.js';
 import { collectAll } from '#lib/management/pagination.js';
 import type { components } from '#lib/management/schema.js';
 import { apiClient } from '#lib/session/client.js';
+import { codeKeys } from '../api.js';
 
 type Schemas = components['schemas'];
 export type Runner = Schemas['CodePluginRunner'];
@@ -27,9 +29,9 @@ function params(id: string, requestId: string) {
   return { path: { id }, header: createHeaders(requestId) };
 }
 
-export async function command(id: string, body: Command) {
+export async function command(id: string, body: Command, requestId: string) {
   return unwrap(
-    await apiClient.POST('/api/v1/code/plugin-runners/{id}/commands', { params: params(id, crypto.randomUUID()), body })
+    await apiClient.POST('/api/v1/code/plugin-runners/{id}/commands', { params: params(id, requestId), body })
   );
 }
 
@@ -47,4 +49,30 @@ export async function setPersonalPool(id: string, body: Schemas['CodePluginPerso
   return unwrap(
     await apiClient.POST('/api/v1/code/plugin-runners/{id}/personal-pools', { params: params(id, requestId), body })
   );
+}
+
+export function runnerQuery(projectId: string, ownerId: string) {
+  return queryOptions({
+    queryKey: [...codeKeys.root, 'runners', projectId, ownerId],
+    queryFn: ({ signal }) => listRunners(projectId, signal),
+    staleTime: 0
+  });
+}
+
+export function isOwnedPairedRunner(runner: Runner, projectId: string, ownerId: string | undefined) {
+  return (
+    runner.project_id === projectId &&
+    runner.owner_id === ownerId &&
+    runner.placement === 'paired' &&
+    !runner.revoked_at
+  );
+}
+
+export function ownedPairedQuery(projectId: string, ownerId: string, enabled: boolean) {
+  return queryOptions({
+    ...runnerQuery(projectId, ownerId),
+    enabled: enabled && !!ownerId,
+    select: (runners) =>
+      new Set(runners.filter((runner) => isOwnedPairedRunner(runner, projectId, ownerId)).map((runner) => runner.id))
+  });
 }
