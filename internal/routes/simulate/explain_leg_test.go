@@ -220,7 +220,7 @@ func TestExplainKeepsWeightedOrderWhenCallerCostExempt(t *testing.T) {
 	}
 }
 
-func pricedPreviewFixture(t *testing.T) func(request string, fixed, output *int64) inspectedDecision {
+func pricedPreviewFixture(t *testing.T, dialect string) func(request string, fixed, output *int64) inspectedDecision {
 	snapshot, route := contextPreviewFixture()
 	id := route.Targets[0].ProviderID
 	provider := snapshot.Providers[id]
@@ -237,7 +237,7 @@ func pricedPreviewFixture(t *testing.T) func(request string, fixed, output *int6
 			Operation: "generation",
 			Request:   []byte(request),
 			simulationOptions: simulationOptions{
-				Surface: "openai", Mode: "unary", Dialect: "openai-chat", EstimatedInputTokens: fixed,
+				Surface: "openai", Mode: "unary", Dialect: dialect, EstimatedInputTokens: fixed,
 				MaxOutputTokens: output, Preferences: &routing.Preferences{MaxCost: new("0.001")},
 			},
 		}
@@ -253,7 +253,7 @@ func pricedPreviewFixture(t *testing.T) func(request string, fixed, output *int6
 
 func TestExplainPricesEveryCompletionWithFixedInput(t *testing.T) {
 	t.Parallel()
-	explain := pricedPreviewFixture(t)
+	explain := pricedPreviewFixture(t, "openai-chat")
 	for _, n := range []int64{1, 3} {
 		request := fmt.Sprintf(`{"model":"review","messages":[{"role":"user","content":"Hello"}],"n":%d}`, n)
 		measured := explain(request, nil, new(int64(64)))
@@ -262,6 +262,22 @@ func TestExplainPricesEveryCompletionWithFixedInput(t *testing.T) {
 			ptr.Value(fixed.RequestedOutputTokens) != 64 || fixed.EstimatedCost.Maximum != measured.EstimatedCost.Maximum ||
 			fixed.Eligible != measured.Eligible || ptr.Value(fixed.Reason) != ptr.Value(measured.Reason) {
 			t.Errorf("n=%d changed the cost decision with fixed input: measured %+v, fixed %+v", n, measured.EstimatedCost, fixed.EstimatedCost)
+		}
+	}
+}
+
+func TestExplainPricesPreparedCompletionLimitWithFixedInput(t *testing.T) {
+	t.Parallel()
+	explain := pricedPreviewFixture(t, "openai-completions")
+	for _, request := range []string{`{"model":"review","prompt":"Hi"}`, `{"model":"review","prompt":"Hi","max_tokens":null}`} {
+		measured := explain(request, nil, nil)
+		if !measured.Eligible || measured.EstimatedInputTokens == nil || measured.EstimatedCost == nil || measured.RequestedOutputTokens == nil {
+			t.Fatalf("%s: expected a bounded eligible attempt, got %+v", request, measured.Decision)
+		}
+		fixed := explain(request, measured.EstimatedInputTokens, nil)
+		if !fixed.Eligible || fixed.EstimatedCost == nil || ptr.Value(fixed.EstimatedCost.ReservedOutputTokens) != *measured.RequestedOutputTokens ||
+			fixed.EstimatedCost.Maximum != measured.EstimatedCost.Maximum {
+			t.Errorf("%s: fixed input changed the cost decision from %+v to %+v, reason %q", request, measured.EstimatedCost, fixed.EstimatedCost, ptr.Value(fixed.Reason))
 		}
 	}
 }
@@ -282,7 +298,7 @@ func FuzzPreviewOutputBounds(f *testing.F) {
 		}
 		limit := max(int64(rawLimit), 1)
 		n := max(int64(rawN%9), 1)
-		explain := pricedPreviewFixture(t)
+		explain := pricedPreviewFixture(t, "openai-chat")
 		for _, fields := range []string{
 			`"max_tokens":%d,"n":%d`,
 			`"max_completion_tokens":%d.0,"n":%d.0`,
