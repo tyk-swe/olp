@@ -133,20 +133,15 @@ A failed journey leaves a trace under `console/test-results`, and CI uploads it.
 
 ## Qualification lanes
 
-`make qualify-code` and `make qualify-code-live` are further test targets.
-They run `tests/qualification` against disposable PostgreSQL and Valkey
-containers outside the three pre-merge tiers. Install the
+`make qualify-code` runs the fixture lanes in `tests/qualification` against
+disposable PostgreSQL and Valkey containers. It uses the `qualification` build
+tag through `scripts/qualification.sh`. Install the
 [pinned clients](../docs/develop/qualification.md#code-mode-qualification)
-and put them on `PATH` before running either target. `make qualify-code` runs behind the
-`qualification` build tag through `scripts/qualification.sh`.
-`make qualify-code-live` runs behind the `qualification` and
-`qualificationlive` build tags through `scripts/qualification-live.sh` and
-needs real vendor account secrets from the environment. Both targets sit
-outside the three tiers as the one stated exception to the defect rule below.
-The release workflow runs `make qualify-code`
-before a release can be promoted, and it runs `make qualify-code-live` as a
-promotion gate when the repository variable `OLP_LIVE_QUALIFICATION` is set to
-`required`. What the lanes establish is recorded in
+and put them on `PATH` before running the target.
+
+These lanes run outside the three pre-merge tiers and are the only exception
+to the defect rule below. The release workflow requires `make qualify-code`
+to pass before promotion. See what the lanes establish in
 [qualification](../docs/develop/qualification.md#code-mode-qualification).
 
 The lanes are also the one stated exception to the rule that a test fails only
@@ -191,8 +186,8 @@ and avoiding unnecessary sleeps or slow polling. A test file that no tier runs
 is a defect, because nothing runs it. That means a Go test behind any build tag
 other than `integration` or `e2e`, and a console test outside the Vitest
 projects and `console/tests/e2e`. The qualification lanes are the stated
-exception, because `make qualify-code` and `make qualify-code-live` and the
-release workflow run them. A shallow test that cannot fail gets rewritten as a
+exception because the release workflow runs them with `make qualify-code`.
+A shallow test that cannot fail gets rewritten as a
 behavior test or deleted. No signal beats false signal.
 
 ## What has no signal

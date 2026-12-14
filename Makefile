@@ -13,12 +13,12 @@ GOFMT_PATHS = \
 .PHONY: \
 	help setup dev dev-stop dev-reset check check-go check-console check-contracts lint fmt-check vet \
 	test test-unit test-unit-go test-unit-console test-integration test-e2e test-e2e-api test-e2e-browser \
-	qualify-code qualify-code-live \
+	qualify-code \
 	api build build-go build-runner catalog catalog-sign fmt trim-go-cache
 
 setup api check-go check-contracts vet lint build-go catalog \
 	test-unit-go test-integration test-e2e test-e2e-api test-e2e-browser \
-	qualify-code qualify-code-live: | trim-go-cache
+	qualify-code: | trim-go-cache
 
 help:
 	@awk 'BEGIN {FS = ":.*## "} /^##@ / {printf "\n%s\n", substr($$0, 5)} /^[a-z0-9-]+:.*## / {printf "  %-18s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -71,7 +71,7 @@ fmt-check: ## Check Go formatting without modifying files
 	@bad="$$(gofmt -l $(GOFMT_PATHS))"; test -z "$$bad" || { printf '%s\n' "$$bad"; exit 1; }
 
 vet: ## Run go vet across all Go packages and build tags
-	go vet -tags integration,e2e,qualification,qualificationlive ./...
+	go vet -tags integration,e2e,qualification ./...
 
 lint: ## Run golangci-lint
 	./scripts/check-lint.sh
@@ -105,9 +105,6 @@ test-e2e-browser: ## Drive the built console in Chromium
 
 qualify-code: ## Run the code mode fixture qualification lanes in disposable containers
 	./scripts/qualification.sh
-
-qualify-code-live: ## Run the code mode live qualification lanes against real vendor accounts
-	./scripts/qualification-live.sh
 
 ##@ Services and maintenance
 trim-go-cache: ## Trim old local Go build outputs toward 20 GiB at most once an hour

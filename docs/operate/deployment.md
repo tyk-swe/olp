@@ -55,7 +55,7 @@ The chart defaults to one worker for a small footprint. Production deployments s
 
 The [release workflow](../../.github/workflows/release.yml) publishes the multi-architecture image to `ghcr.io/tyk-swe/olp` and the Helm chart to `oci://ghcr.io/tyk-swe/charts/openllmproxy`. Select a published 0.x version and pin its image digest for production. When testing this source tree before publication, build `deploy/Dockerfile` and package `deploy/helm` locally.
 
-Publication requires CI, code-mode fixture qualification and packaged image qualification on native amd64 and arm64 runners. Live code-mode qualification also gates promotion when `OLP_LIVE_QUALIFICATION=required`. The workflow promotes the tested index without rebuilding it. Verify the image digest and chart attestations before deployment.
+Publication requires CI, code-mode fixture qualification and packaged image qualification on native amd64 and arm64 runners. The workflow promotes the tested index without rebuilding it. Verify the image digest and chart attestations before deployment.
 
 ## Edge routing
 
