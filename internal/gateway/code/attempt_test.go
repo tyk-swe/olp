@@ -893,7 +893,7 @@ func TestCodeProviderDemandHoldsTheReplyBoundAsOutput(t *testing.T) {
 		want     int64
 	}{
 		"messages cap":     {classify: codewire.ClassifyMessages, body: `{"model":"m","max_tokens":300,` + prompt + `}`, want: 300},
-		"chat cap":         {classify: codewire.ClassifyChat, body: `{"model":"m","max_completion_tokens":200,` + prompt + `}`, want: 200},
+		"chat cap":         {classify: codewire.ClassifyChat, body: `{"model":"m","max_completion_tokens":200.0,` + prompt + `}`, want: 200},
 		"chat without cap": {classify: codewire.ClassifyChat, body: `{"model":"m",` + prompt + `}`, want: estimate.DefaultOutputTokens},
 		"chat choices":     {classify: codewire.ClassifyChat, body: `{"model":"m","n":3,"max_completion_tokens":200,` + prompt + `}`, want: 600},
 		"chat choices without cap": {
@@ -903,7 +903,7 @@ func TestCodeProviderDemandHoldsTheReplyBoundAsOutput(t *testing.T) {
 			classify: func(body []byte, headers http.Header) (code.Request, error) {
 				return codewire.ClassifyResponses(body, headers, "responses", false)
 			},
-			body: `{"model":"m","max_output_tokens":150,"input":"fixture"}`, want: 150,
+			body: `{"model":"m","max_output_tokens":1.5e2,"input":"fixture"}`, want: 150,
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
