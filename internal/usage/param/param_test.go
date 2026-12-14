@@ -10,7 +10,7 @@ import (
 
 func TestRevisionCursor(t *testing.T) {
 	t.Parallel()
-	for _, raw := range []string{"abc", "0", "-3"} {
+	for _, raw := range []string{"abc", "0", "-3", "2147483648"} {
 		_, err := RevisionCursor(url.Values{"cursor": {raw}})
 		problem, ok := errors.AsType[*problem.Problem](err)
 		if !ok || problem.Status != 400 || problem.Code != "invalid_cursor" {

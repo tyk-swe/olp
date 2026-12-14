@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/vendors"
 	"github.com/tyk-swe/olp/internal/platform/egress"
@@ -56,6 +57,22 @@ func TestEmbeddedCatalogMapsToValidPrices(t *testing.T) {
 	}
 	if len(doc.Prices) != names {
 		t.Fatalf("mapped %d prices for %d priced names", len(doc.Prices), names)
+	}
+}
+
+func TestPricingQuoteRejectsInvalidUsage(t *testing.T) {
+	t.Parallel()
+	for _, quantities := range []string{`{"input_tokens":10,"cached_input_tokens":11}`, `null`} {
+		t.Run(quantities, func(t *testing.T) {
+			body := `{"provider_id":"01990000-0000-7000-8000-000000000004","model":"test","operation":"generation","usage":` + quantities + `}`
+			req := httptest.NewRequest(http.MethodPost, "/api/v1/pricing/quote", strings.NewReader(body))
+			req.Header.Set("Content-Type", "application/json")
+			_, err := (&API{}).quotePricing(req, authz.Principal{})
+			refusal, ok := errors.AsType[*problem.Problem](err)
+			if !ok || refusal.Status != http.StatusUnprocessableEntity || refusal.Field != "usage" {
+				t.Fatalf("got %v, want a validation error for usage", err)
+			}
+		})
 	}
 }
 

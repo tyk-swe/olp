@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/platform/database"
+	"github.com/tyk-swe/olp/internal/usage/reports"
 )
 
 // operationsSummary is the bounded metadata-only rollup the metrics endpoint
@@ -90,7 +91,8 @@ const providerHealthSelect = `SELECT p.id::text, p.name, p.kind, p.state,
 		avg(a.latency_ms)::float8
 	FROM olp.providers p
 	LEFT JOIN olp.attempts a ON a.provider_id = p.id
-		AND a.started_at >= now() - make_interval(mins => $1)`
+		AND a.started_at >= now() - make_interval(mins => $1)
+		AND ` + reports.ProviderAttemptSQL
 
 // providerHealthPage is one page of the provider-health listing.
 type providerHealthPage struct {

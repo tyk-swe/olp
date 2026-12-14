@@ -7,6 +7,9 @@ import (
 	"github.com/tyk-swe/olp/internal/platform/database"
 )
 
+const ProviderAttemptSQL = `a.routing->'cache' IS NULL
+ AND NOT (a.status_code IS NULL AND COALESCE(a.error_class,'') IN ('rate_limit','budget'))`
+
 const routeLatencySQL = `SELECT rt.slug,rt.project_id::text,
  count(r.id) FILTER(WHERE CASE WHEN $3 THEN first_output.milliseconds ELSE r.total_latency_ms END IS NOT NULL),
  percentile_cont(0.95) WITHIN GROUP(ORDER BY CASE WHEN $3 THEN first_output.milliseconds ELSE r.total_latency_ms END)::text

@@ -107,9 +107,9 @@ func RevisionCursor(query url.Values) (*int, error) {
 	if raw == nil {
 		return nil, nil
 	}
-	revision, err := strconv.Atoi(*raw)
+	revision, err := strconv.ParseInt(*raw, 10, 32)
 	if err != nil || revision < 1 {
 		return nil, problem.Fail(400, "invalid_cursor", "The cursor is invalid.")
 	}
-	return &revision, nil
+	return new(int(revision)), nil
 }

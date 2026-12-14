@@ -358,7 +358,7 @@ func scanRetirement(row pgx.Row, c retirementConfig, now time.Time, reference *c
 const providerErrorSignalsSQL = `SELECT p.id::text,p.name,count(a.id),
  CASE WHEN count(a.id)>0 THEN count(a.id) FILTER(WHERE a.error_class IS NOT NULL OR a.status_code>=400)::numeric/count(a.id) END::text
  FROM olp.providers p LEFT JOIN olp.attempts a ON a.provider_id=p.id AND a.completed_at>=now()-make_interval(secs=>$2)
- AND NOT(a.status_code IS NULL AND COALESCE(a.error_class,'') IN ('rate_limit','budget'))
+ AND ` + reports.ProviderAttemptSQL + `
  WHERE p.state='active' GROUP BY p.id,p.name ORDER BY p.id LIMIT $1`
 
 const credentialFailureSignalsSQL = `WITH recent AS (
@@ -366,7 +366,7 @@ const credentialFailureSignalsSQL = `WITH recent AS (
  (a.status_code IN (401,403) OR a.error_class='credential') AS failed,
  (a.status_code BETWEEN 200 AND 399 AND a.error_class IS NULL) AS succeeded
  FROM olp.attempts a WHERE a.completed_at>=now()-make_interval(secs=>$2) AND a.routing->>'credential_version_id' IS NOT NULL
- AND NOT(a.status_code IS NULL AND COALESCE(a.error_class,'') IN ('rate_limit','budget'))
+ AND ` + reports.ProviderAttemptSQL + `
  ), successes AS (
  SELECT credential_id,max(completed_at) FILTER(WHERE succeeded) AS last_success FROM recent GROUP BY credential_id
  ) SELECT r.credential_id,r.provider_id::text,count(*) FILTER(WHERE r.failed AND (s.last_success IS NULL OR r.completed_at>s.last_success)),count(*)
@@ -384,7 +384,7 @@ const runtimeInstallSignalsSQL = `SELECT gateway_instance,desired_generation,ins
 
 const providerCircuitSubjectsSQL = `SELECT id::text,name FROM olp.providers WHERE state='active' ORDER BY id LIMIT $1`
 
-const routedRetirementModelsSQL = `SELECT DISTINCT rt.slug,rt.project_id::text,p.id::text,p.kind,COALESCE(pr.configuration->>'vendor_id',''),t->>'provider_model'
+const routedRetirementModelsSQL = `SELECT DISTINCT rt.slug,rt.project_id::text,p.id::text,p.kind,COALESCE(pr.configuration->'options'->>'vendor_id',''),t->>'provider_model'
  FROM olp.routes rt JOIN olp.route_revisions rr ON rr.id=rt.latest_revision_id
  CROSS JOIN LATERAL jsonb_array_elements(rr.targets) t JOIN olp.providers p ON p.id=(t->>'provider_id')::uuid
  JOIN olp.provider_revisions pr ON pr.id=p.active_revision_id
@@ -404,7 +404,8 @@ const exhaustedBudgetSignalsSQL = `WITH end_users AS (
  COALESCE(a.organization_id,a.project_id,a.installation_id),a.id,a.project_id,COALESCE(o.name,p.name,'Installation'),
  COALESCE(o.budget_policy,p.budget_policy,i.budget_policy)
  FROM olp.aggregate_budget_accounts a LEFT JOIN olp.organizations o ON o.id=a.organization_id
- LEFT JOIN olp.projects p ON p.id=a.project_id LEFT JOIN olp.installation i ON i.id=a.installation_id WHERE a.api_key_id IS NULL
+ LEFT JOIN olp.projects p ON p.id=a.project_id LEFT JOIN olp.installation i ON i.id=a.installation_id
+ WHERE a.api_key_id IS NULL AND a.attribution_key IS NULL
  UNION ALL SELECT 'end_user',e.id,e.id,e.project_id,e.end_user_digest,
  olp.effective_limits(COALESCE(e.policy->'overrides'->e.end_user_digest,e.policy->'defaults'),e.limit_templates->(e.policy->>'limit_template'))
  FROM end_users e
