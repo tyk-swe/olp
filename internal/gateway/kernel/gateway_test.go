@@ -363,6 +363,53 @@ func TestEmbeddingsCountTokenIDInputs(t *testing.T) {
 	}
 }
 
+func TestStrictEmbeddingSelectorsCountSourceTokens(t *testing.T) {
+	selector := func(tag string, when routing.Predicate) routing.Selector {
+		return routing.Selector{ID: tag, When: when, Tags: []string{tag}}
+	}
+	for _, tc := range []struct {
+		name         string
+		selectors    []routing.Selector
+		wantA, wantB int
+	}{
+		{"above short limit", []routing.Selector{
+			selector("short", routing.Predicate{MaxInputTokens: new(int64(1))}),
+			selector("long", routing.Predicate{MinInputTokens: new(int64(2))}),
+		}, 0, 1},
+		{"exactly three tokens", []routing.Selector{
+			selector("short", routing.Predicate{MinInputTokens: new(int64(3)), MaxInputTokens: new(int64(3))}),
+			selector("long", routing.Predicate{}),
+		}, 1, 0},
+		{"operation only", []routing.Selector{selector("long", routing.Predicate{Operations: []string{"embeddings"}})}, 0, 1},
+		{"no output bound", []routing.Selector{selector("long", routing.Predicate{MaxOutputTokens: new(int64(1))})}, 1, 0},
+		{"no selectors", nil, 1, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			h := strictHarness(t, func(s *routing.Snapshot) {
+				strictEmbeddings(s)
+				route := s.Routes[routeSlug]
+				route.Targets[0].Tags = []string{"short"}
+				route.Targets[1].Tags = []string{"long"}
+				route.Selectors = tc.selectors
+				s.Routes[routeSlug] = route
+			})
+			const reply = `{"data":[{"index":0,"embedding":[0.5,0]}]}`
+			h.mock.set("a", status(http.StatusOK, reply))
+			h.mock.set("b", status(http.StatusOK, reply))
+			resp := h.do(t.Context(), http.MethodPost, "/v1/embeddings", fullKey, []byte(`{"model":"team-chat","input":[1024,2048],"encoding_format":"float"}`), nil)
+			defer func() { _ = resp.Body.Close() }()
+			body, err := io.ReadAll(resp.Body)
+			if err != nil || resp.StatusCode != http.StatusOK || string(body) != reply {
+				t.Fatalf("embedding = %d %s, %v", resp.StatusCode, body, err)
+			}
+			if a, b := h.mock.count("a"), h.mock.count("b"); a != tc.wantA || b != tc.wantB {
+				t.Fatalf("short/long calls = %d/%d, want %d/%d", a, b, tc.wantA, tc.wantB)
+			}
+		})
+	}
+}
+
 func TestResearchStreamFollowsOutagePolicy(t *testing.T) {
 	runner, err := scripts.NewRunner(unreachableValkey{}, "test")
 	if err != nil {

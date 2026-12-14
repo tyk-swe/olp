@@ -25,6 +25,17 @@ type unaryCall struct {
 	route   string
 }
 
+func (u *unaryCall) selectorDemand() *routing.TokenDemand {
+	if u == nil || u.dialect.Operation.ID != wire.Embeddings.Operation() || u.dialect.Estimate == nil {
+		return nil
+	}
+	view, err := u.dialect.Request(u.source)
+	if err != nil {
+		return nil
+	}
+	return &routing.TokenDemand{EstimatedInputTokens: u.dialect.Estimate(view)}
+}
+
 func (s *Executor) runUnaryAttempts(ctx context.Context, x *Run) AttemptOutcome[unary.Result] {
 	return RunAttempts(ctx, s, x, AttemptAdapter[unary.Result]{Demand: x.attemptDemand, Dispatch: func(ctx context.Context, attempt routing.Attempt, provider *routing.Provider, slot routing.Slot, fact events.AttemptFact) (events.AttemptFact, unary.Result, *AttemptFailure) {
 		return s.unaryAttempt(ctx, x, attempt, provider, slot, fact)
