@@ -164,6 +164,8 @@ func TestLegacyCompletionMappingPreservesDefaultLimit(t *testing.T) {
 		{name: "omitted", want: "16"},
 		{name: "null", fields: `,"max_tokens":null`, want: "16"},
 		{name: "explicit defaults", fields: `,"echo":false,"best_of":1,"suffix":null,"logprobs":null,"max_tokens":30`, want: "30"},
+		{name: "decimal best_of", fields: `,"best_of":1.0`, want: "16"},
+		{name: "exponent n overrides provider", fields: `,"best_of":1,"n":1e0`, defaults: Object{"n": raw(2)}, want: "16"},
 		{name: "explicit", fields: `,"max_tokens":50`, want: "50"},
 		{name: "provider", defaults: Object{"max_tokens": raw(32)}, want: "32"},
 		{name: "null overrides provider", fields: `,"max_tokens":null`, defaults: Object{"max_tokens": raw(32)}, want: "16"},
