@@ -400,6 +400,18 @@ func (w *streamRecorder) Flush() {
 	w.flushed <- struct{}{}
 }
 
+func TestFetchAliasedRejection(t *testing.T) {
+	t.Parallel()
+	const aliased = `[{"id":"p","signedIn":true,"npm":"@ai-sdk/openai-compatible","api":"https://provider.invalid/v1","models":[{"id":"chat","apiId":"real"}]}]`
+	a, rpc := setup(t, protocol.Managed, aliased, call{"load", "", `{"fetch":true}`})
+	id := ids.New()
+	post(t, a, "/initialize", protocol.Initialize{Pairing: a.cfg.Pairing, Identity: id}, 200)
+	rpc.fetch = func(context.Context, FetchRequest) (*http.Response, error) {
+		return &http.Response{StatusCode: 429, Header: http.Header{"Content-Type": {"application/json"}}, Body: http.NoBody}, nil
+	}
+	post(t, a, "/fetch", protocol.Inference{Identity: id, Model: "chat", Protocol: code.ProtocolChat, Body: []byte(`{"model":"chat"}`)}, 429)
+}
+
 func TestFetchSignIn(t *testing.T) {
 	t.Parallel()
 	for _, signIn := range []string{"", "kept", "renewed", "expired"} {

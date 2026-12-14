@@ -327,7 +327,7 @@ func response(res *http.Response, m Model) (*http.Response, error) {
 	}
 	out := *res
 	out.Header, out.ContentLength = headers, -1
-	if m.Protocol == code.ProtocolGemini || m.APIID == m.ID {
+	if res.StatusCode >= 400 || m.Protocol == code.ProtocolGemini || m.APIID == m.ID {
 		return &out, nil
 	}
 	if stream {
