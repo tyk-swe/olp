@@ -24,7 +24,7 @@ import (
 
 type Service struct {
 	backend      *cache.Store
-	fingerprints atomic.Pointer[snapshotFingerprintCache]
+	fingerprints atomic.Pointer[snapshotFingerprints]
 }
 
 func New(backend *cache.Store) *Service {
@@ -32,44 +32,37 @@ func New(backend *cache.Store) *Service {
 }
 
 type Request struct {
-	Route     *routing.Route
-	Named     *routing.Route
-	Snapshot  *routing.View
-	Attempts  []routing.Attempt
-	Authority authority.Authority
-	Guards    *guardrails.Engine
-	Project   string
-	KeyID     string
-	Origin    usage.Origin
+	Route        *routing.Route
+	Named        *routing.Route
+	Snapshot     *routing.View
+	Attempts     []routing.Attempt
+	Authority    authority.Authority
+	Guards       *guardrails.Engine
+	Project      string
+	KeyID        string
+	AccountingID string
+	Origin       usage.Origin
 
-	Document      oif.Document
-	Parsed        *wire.Request
-	Family        wire.Format
-	Dialect       oif.Identity
-	Headers       http.Header
-	Query         url.Values
-	Operation     string
-	Surface       string
-	ClientSurface string
-	Mode          string
-	LimitRoute    string
-	Directives    string
-	Skip          bool
-	Stateful      bool
-	Unary         bool
+	Document   oif.Document
+	Parsed     *wire.Request
+	Family     wire.Format
+	Dialect    oif.Identity
+	Headers    http.Header
+	Query      url.Values
+	Operation  string
+	Surface    string
+	Mode       string
+	Directives string
+	Skip       bool
+	Stateful   bool
+	Unary      bool
 
 	Now           func() time.Time
-	AccountingID  func() string
 	Prepare       func(*routing.Provider, routing.Attempt) (oif.Document, *fault.Error)
-	CheckParallel func(context.Context) (*ParallelInput, error)
+	CheckParallel func(context.Context) error
 	Embed         func(context.Context, *routing.Route, authority.Authority, []byte) ([]byte, events.AttemptFact, error)
 	RateCard      func(string, time.Time) *rates.RoutingCardRevision
 	Committed     func(string, time.Time) bool
-}
-
-type ParallelInput struct {
-	Engine *guardrails.Engine
-	Input  []guardrails.Segment
 }
 
 func (c *State) Observe() events.CacheObservation {
@@ -80,10 +73,6 @@ func (c *State) Bypassed() bool { return c == nil || c.result == "bypass" }
 
 func (c *State) CountsTokens() bool {
 	return slices.Contains(c.policy.CountHitsAgainst, "tokens")
-}
-
-func (c *State) CheckedParallel(engine *guardrails.Engine, input []guardrails.Segment) bool {
-	return c != nil && c.parallelEngine == engine && slices.Equal(c.parallelInput, input)
 }
 
 func (c *State) SetBody(body []byte) {

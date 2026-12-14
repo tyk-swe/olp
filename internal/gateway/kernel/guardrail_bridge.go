@@ -8,6 +8,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/guardeval"
+	"github.com/tyk-swe/olp/internal/gateway/quota"
 	"github.com/tyk-swe/olp/internal/guardrails"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/platform/telemetry"
@@ -47,7 +48,8 @@ func (s *Inference) StartGuardrailSession(x *Run) guardeval.Session {
 		},
 		Reserve: func(ctx context.Context, estimate int64) *fault.Error {
 			x.Input.estimate = estimate
-			lease, failure := s.Admission.ReserveKey(ctx, x.Caller.authority, "openai", estimate, guardeval.Timeout, "guardrails")
+			authority := x.Caller.authority
+			lease, failure := s.Admission.ReserveKey(ctx, &authority, quota.KeyRequest{Surface: "openai", Route: "guardrails", Tokens: estimate, TTL: guardeval.Timeout})
 			if failure != nil {
 				return failure
 			}

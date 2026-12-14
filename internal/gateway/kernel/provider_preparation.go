@@ -122,7 +122,7 @@ func (x *requestPreparation) preparedGuardrailInput(format wire.Format, document
 		x.inspection.State.Record(result.Decisions)
 		return guardeval.Input{Document: document, Decisions: result.Decisions}, err
 	}
-	return x.model.evaluateGuardrailInput(x.inspection.State.Context, x.inspection, document, true)
+	return x.model.workflow.InspectInput(x.inspection.State.Context, x.inspection, document)
 }
 
 func (x *requestPreparation) buildProvider(provider *routing.Provider, targetID, model string) (preparedProvider, error) {

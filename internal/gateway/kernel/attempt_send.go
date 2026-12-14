@@ -123,7 +123,7 @@ func (run attemptRun) announce(plan attemptPlan) (*guardeval.Parallel, *attemptE
 			return nil, ended(ClassProtocol, &AttemptFailure{contractCode: "continuation_unavailable", noRetry: true})
 		}
 	}
-	parallel := s.startParallel(plan.sending, x, plan.cancel)
+	parallel := x.inspection().StartParallel(plan.sending, s.Log, plan.cancel)
 	if x.model.workflow == nil {
 		return parallel, nil
 	}

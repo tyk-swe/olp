@@ -26,7 +26,6 @@ import (
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/agents"
 	a2aadmin "github.com/tyk-swe/olp/internal/agents/a2a/admin"
-	"github.com/tyk-swe/olp/internal/agents/runs"
 	"github.com/tyk-swe/olp/internal/agents/tasks"
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/domain/agent"
@@ -44,7 +43,7 @@ import (
 	"github.com/tyk-swe/olp/tests/harness/vendor"
 )
 
-func TestA2ACancellationAuditsProjectActorBeforePeerDispatch(t *testing.T) {
+func TestA2ACancellationAuditBeforeDispatch(t *testing.T) {
 	t.Parallel()
 	pool, _ := harness.Database(t)
 	fixture := newUsageFixture(t, pool)
@@ -137,7 +136,7 @@ func seedA2ACancellation(t *testing.T, f usageFixture, actor, task1, upstream1, 
 	}
 }
 
-func TestTaskCallbacksStopAtTheContinuationLimitAndAccountOnlyForAdmittedCalls(t *testing.T) {
+func TestTaskCallbackLimitAndAccounting(t *testing.T) {
 	t.Parallel()
 	pool, _ := harness.Database(t)
 	installation, err := database.Installation(t.Context(), pool)
@@ -289,18 +288,18 @@ func (*routeTools) AuthorizeWorkflowTool(authority.Authority, workflow.Tool) err
 	return nil
 }
 
-func (r *routeTools) Call(_ context.Context, _ authority.Authority, _ *release.Release, _ workflow.Tool, run string, _ int, _ string, arguments json.RawMessage) (json.RawMessage, error) {
+func (r *routeTools) Call(_ context.Context, call mcp.WorkflowCall) (json.RawMessage, error) {
+	if call.Approval != nil {
+		return nil, errors.New("the route tool needs no approval")
+	}
+	arguments := string(call.Arguments)
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.calls = append(r.calls, toolCall{run: run, arguments: string(arguments)})
-	if strings.Contains(string(arguments), "fail") {
+	r.calls = append(r.calls, toolCall{run: call.RunID, arguments: arguments})
+	if strings.Contains(arguments, "fail") {
 		return nil, &mcp.WorkflowError{Status: http.StatusBadGateway, Code: "tool_failed", Message: "The tool failed."}
 	}
 	return json.RawMessage(`{"content":[{"type":"text","text":"forty-two"}]}`), nil
-}
-
-func (*routeTools) CallApproved(context.Context, authority.Authority, *release.Release, workflow.Tool, string, int, string, json.RawMessage, runs.WorkflowApproval) (json.RawMessage, error) {
-	return nil, errors.New("the route tool needs no approval")
 }
 
 type chatWorkflowUsage struct {
@@ -313,16 +312,32 @@ type chatWorkflowUsage struct {
 	} `json:"completion_tokens_details"`
 }
 
-func TestGatewayToolLoopRunsTheRouteToolFeedsItsResultBackAndSettlesEveryModelTurn(t *testing.T) {
-	t.Parallel()
-	pool, _ := harness.Database(t)
-	fixture := newUsageFixture(t, pool)
-	const slug, model = "tools", vendor.Model
+func newToolGateway(t *testing.T, fixture usageFixture, upstream http.Handler, streams bool) (*storedGateway, *routeTools) {
+	t.Helper()
 	var pricingID string
-	if err := pool.QueryRow(t.Context(), `SELECT pricing_revision_id::text FROM olp.prices WHERE provider_id=$1`,
+	if err := fixture.pool.QueryRow(t.Context(), `SELECT pricing_revision_id::text FROM olp.prices WHERE provider_id=$1`,
 		fixture.providerID).Scan(&pricingID); err != nil {
 		t.Fatal(err)
 	}
+	price := rates.NewRoutingPrice(rates.RoutingPrice{
+		Price: rates.Price{ProviderKind: "openai_compatible", Model: vendor.Model, Operation: "generation",
+			TokenRates: rates.TokenRates{InputPerMillion: new("1"), OutputPerMillion: new("2")}, Currency: "USD"},
+		RevisionID: pricingID, Revision: 1, EffectiveAt: fixture.observedAt.Add(-time.Hour),
+	})
+	tools := &routeTools{}
+	g := newStoredGateway(t, fixture, storedPlan{
+		slug: "tools", model: vendor.Model, streams: streams, kind: "openai_compatible", operations: []string{"generation"},
+		prices: []rates.RoutingPrice{*price}, upstream: upstream, toolsets: []string{uuid.NewString()}, tools: tools,
+	})
+	g.key(t, "owner")
+	return g, tools
+}
+
+func TestGatewayToolResultsAndSettlement(t *testing.T) {
+	t.Parallel()
+	pool, _ := harness.Database(t)
+	fixture := newUsageFixture(t, pool)
+	const model = vendor.Model
 	type turn struct {
 		Tools []struct {
 			Function struct {
@@ -353,17 +368,7 @@ func TestGatewayToolLoopRunsTheRouteToolFeedsItsResultBackAndSettlesEveryModelTu
 		}
 		_, _ = io.WriteString(w, `{"id":"chatcmpl-2","object":"chat.completion","created":1,"model":"`+model+`","choices":[{"index":0,"message":{"role":"assistant","content":"It is forty-two."},"finish_reason":"stop"}],"usage":{"prompt_tokens":9,"completion_tokens":4,"total_tokens":13,"completion_tokens_details":{"reasoning_tokens":2,"accepted_prediction_tokens":1}}}`)
 	})
-	price := rates.NewRoutingPrice(rates.RoutingPrice{
-		Price: rates.Price{ProviderKind: "openai_compatible", Model: model, Operation: "generation",
-			TokenRates: rates.TokenRates{InputPerMillion: new("1"), OutputPerMillion: new("2")}, Currency: "USD"},
-		RevisionID: pricingID, Revision: 1, EffectiveAt: fixture.observedAt.Add(-time.Hour),
-	})
-	tools := &routeTools{}
-	g := newStoredGateway(t, fixture, storedPlan{
-		slug: slug, model: model, kind: "openai_compatible", operations: []string{"generation"},
-		prices: []rates.RoutingPrice{*price}, upstream: upstream, toolsets: []string{uuid.NewString()}, tools: tools,
-	})
-	g.key(t, "owner")
+	g, tools := newToolGateway(t, fixture, upstream, false)
 	headers := map[string]string{"Authorization": "Bearer owner", "Content-Type": "application/json"}
 
 	_, refused := g.send(t, "POST", "/v1/chat/completions", headers,
@@ -387,7 +392,7 @@ func TestGatewayToolLoopRunsTheRouteToolFeedsItsResultBackAndSettlesEveryModelTu
 	if err := json.Unmarshal(raw, &reply); err != nil {
 		t.Fatal(err)
 	}
-	if reply.Model != slug || len(reply.Choices) != 1 || reply.Choices[0].Message.Content != "It is forty-two." ||
+	if reply.Model != "tools" || len(reply.Choices) != 1 || reply.Choices[0].Message.Content != "It is forty-two." ||
 		len(reply.Choices[0].Message.ToolCalls) != 0 {
 		t.Fatalf("the caller did not get only the final answer: %s", raw)
 	}
@@ -439,7 +444,7 @@ func probePass(t *testing.T, g *storedGateway) int {
 	return total
 }
 
-func TestHealthProbesAskEachOptedInProviderOncePerIntervalAndOpenItsCircuitOnlyWhenTheProviderFails(t *testing.T) {
+func TestHealthProbeSchedulingAndCircuitBreaking(t *testing.T) {
 	t.Parallel()
 	const slug, model = "probed", "probe-model"
 	interval := &routing.HealthProbe{IntervalSeconds: 60}
@@ -542,7 +547,7 @@ func TestHealthProbesAskEachOptedInProviderOncePerIntervalAndOpenItsCircuitOnlyW
 	}
 }
 
-func TestAProviderOverItsOwnLimitIsRefusedByTheGatewayWithARetryHintAndIsNotCalled(t *testing.T) {
+func TestProviderLimitRetryHint(t *testing.T) {
 	t.Parallel()
 	awayFromMinuteRollover()
 	pool, _ := harness.Database(t)
@@ -666,26 +671,12 @@ func (m *toolModel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	_, _ = io.WriteString(w, frames+"data: "+head+`"object":"chat.completion.chunk","choices":[],`+usage+"}\n\ndata: [DONE]\n\n")
 }
 
-func TestGatewayToolLoopStreamsOnlyTheFinalAnswerStopsAtItsRunLimitsAndRefusesCallsItCannotRun(t *testing.T) {
+func TestGatewayToolStreamingAndLimits(t *testing.T) {
 	t.Parallel()
 	pool, _ := harness.Database(t)
 	fixture := newUsageFixture(t, pool)
-	var pricingID string
-	if err := pool.QueryRow(t.Context(), `SELECT pricing_revision_id::text FROM olp.prices WHERE provider_id=$1`,
-		fixture.providerID).Scan(&pricingID); err != nil {
-		t.Fatal(err)
-	}
-	price := rates.NewRoutingPrice(rates.RoutingPrice{
-		Price: rates.Price{ProviderKind: "openai_compatible", Model: vendor.Model, Operation: "generation",
-			TokenRates: rates.TokenRates{InputPerMillion: new("1"), OutputPerMillion: new("2")}, Currency: "USD"},
-		RevisionID: pricingID, Revision: 1, EffectiveAt: fixture.observedAt.Add(-time.Hour),
-	})
-	model, tools := &toolModel{turns: map[string]int{}}, &routeTools{}
-	g := newStoredGateway(t, fixture, storedPlan{
-		slug: "tools", model: vendor.Model, kind: "openai_compatible", operations: []string{"generation"}, streams: true,
-		prices: []rates.RoutingPrice{*price}, upstream: model, toolsets: []string{uuid.NewString()}, tools: tools,
-	})
-	g.key(t, "owner")
+	model := &toolModel{turns: map[string]int{}}
+	g, tools := newToolGateway(t, fixture, model, true)
 	headers := map[string]string{"Authorization": "Bearer owner", "Content-Type": "application/json"}
 	turns := 0
 	for _, tc := range []struct {
@@ -824,7 +815,7 @@ type contractReply struct {
 	} `json:"error"`
 }
 
-func TestANegotiatedToolContinuationKeepsTheProvidersTurnReplaysItsDeliveryAndRefusesWhatItCannotContinue(t *testing.T) {
+func TestToolContinuationReplayAndValidation(t *testing.T) {
 	t.Parallel()
 	pool, _ := harness.Database(t)
 	provider := &contractProvider{}
@@ -879,8 +870,9 @@ func TestANegotiatedToolContinuationKeepsTheProvidersTurnReplaysItsDeliveryAndRe
 		}
 		return reply, string(raw), resp.Header
 	}
-	replayed := func(name string, header http.Header, got, want string) {
+	checkReplay := func(name, submission, handle, body, want string) {
 		t.Helper()
+		_, got, header := ask(name, "owner", submission, handle, body, 200, "")
 		if got != want || header.Get("X-OLP-Delivery-Replay") != "true" || header.Get("X-Should-Retry") != "false" {
 			t.Fatalf("%s: replay %q retry %q body %s, want the first delivery %s", name, header.Get("X-OLP-Delivery-Replay"), header.Get("X-Should-Retry"), got, want)
 		}
@@ -894,8 +886,7 @@ func TestANegotiatedToolContinuationKeepsTheProvidersTurnReplaysItsDeliveryAndRe
 	if sent := provider.asked()[0]; !strings.Contains(sent, `"max_tokens":64`) || !strings.Contains(sent, `"model":"claude-model"`) || !strings.Contains(sent, `"input_schema"`) {
 		t.Fatalf("first provider request: %s", sent)
 	}
-	_, again, header := ask("first turn again", "owner", first, "", turn("weather?"), 200, "")
-	replayed("first turn again", header, again, openingBody)
+	checkReplay("first turn again", first, "", turn("weather?"), openingBody)
 	ask("submission reused for another request", "owner", first, "", turn("other?"), 409, "continuation_mismatch")
 
 	result := `,` + string(opening.Choices[0].Message) + `,{"role":"tool","tool_call_id":"toolu_1","content":"sunny"}`
@@ -907,8 +898,7 @@ func TestANegotiatedToolContinuationKeepsTheProvidersTurnReplaysItsDeliveryAndRe
 	if sent := provider.asked()[1]; !strings.Contains(sent, `"type":"tool_use"`) || !strings.Contains(sent, `"tool_use_id":"toolu_1"`) || !strings.Contains(sent, `"content":"sunny"`) {
 		t.Fatalf("continued provider request: %s", sent)
 	}
-	_, again, header = ask("tool result again", "owner", second, opening.OLP.Handle, turn("weather?", result), 200, "")
-	replayed("tool result again", header, again, closingBody)
+	checkReplay("tool result again", second, opening.OLP.Handle, turn("weather?", result), closingBody)
 
 	for _, tc := range []struct {
 		name, key, submission, handle, body string
@@ -932,8 +922,7 @@ func TestANegotiatedToolContinuationKeepsTheProvidersTurnReplaysItsDeliveryAndRe
 	if !strings.Contains(frames, `"id":"toolu_stream"`) || !strings.Contains(frames, `"handle":"continuation_`) || !strings.HasSuffix(frames, "data: [DONE]\n\n") || strings.Contains(frames, "msg_stream\"}}\n\nevent:") {
 		t.Fatalf("streamed turn: %s", frames)
 	}
-	_, again, header = ask("streamed turn again", "owner", third, "", streamed, 200, "")
-	replayed("streamed turn again", header, again, frames)
+	checkReplay("streamed turn again", third, "", streamed, frames)
 
 	lost := submission()
 	if _, _, header := ask("provider outage", "owner", lost, "", turn("outage?"), 502, "ambiguous_upstream_result", "unary ambiguous committed=false"); header.Get("X-Should-Retry") != "false" {

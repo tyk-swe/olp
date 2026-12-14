@@ -14,11 +14,11 @@ import (
 
 // ReserveCodeRate uses the shared request/token-rate/concurrency counters.
 // Estimates here never become proven hard token bounds or subscription spend.
-func (a *Admission) ReserveCodeRate(ctx context.Context, authority keyauthority.Authority, estimate int64, ttl time.Duration, route ...string) (*admission.Lease, *fault.Error) {
-	authority = WithoutCostBudgets(authority)
+func (a *Admission) ReserveCodeRate(ctx context.Context, authority keyauthority.Authority, estimate int64, ttl time.Duration, route string) (*admission.Lease, *fault.Error) {
+	rates := WithoutCostBudgets(authority)
 	// Code forwarding preserves upstream allowance headers rather than adding
 	// the synthetic API-key allowance of the inference surfaces.
-	return a.ReserveKey(ctx, authority, "code", estimate, ttl, route...)
+	return a.ReserveKey(ctx, &rates, KeyRequest{Surface: "code", Route: route, Tokens: estimate, TTL: ttl})
 }
 
 // WithoutCostBudgets preserves rate, token, concurrency and identity controls.

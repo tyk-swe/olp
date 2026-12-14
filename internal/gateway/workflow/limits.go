@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
 	"github.com/tyk-swe/olp/internal/limits"
@@ -14,76 +15,78 @@ import (
 	"github.com/tyk-swe/olp/internal/usage/rates"
 )
 
-func ModelCostLimit(wf *State, runLimits limits.WorkflowBounds, snapshot *routing.View, attempt routing.Attempt, settledCost rates.Cost, output *int64, useMetadataOutput bool) *fault.Error {
-	if wf == nil || runLimits.MaxRunCost == nil {
+func checkToolTurn(bounds limits.WorkflowBounds, iteration, projectedCalls int) *fault.Error {
+	if int64(iteration)+1 >= *bounds.MaxIterations {
+		return fault.InvalidRequest("tool_iteration_limit", "The workflow reached its model iteration limit.", nil)
+	}
+	if int64(projectedCalls) > *bounds.MaxToolCalls {
+		return fault.InvalidRequest("tool_call_limit", "The workflow reached its tool call limit.", nil)
+	}
+	return nil
+}
+
+func (run *Run) ModelCostLimit(attempt routing.Attempt, evidence quota.Evidence, generationOutput func() *int64) *fault.Error {
+	if run == nil || run.bounds.MaxRunCost == nil {
 		return nil
 	}
-	if attempt.Price == nil || snapshot == nil {
-		return workflowUnboundedCost()
+	if attempt.Price == nil || evidence.Snapshot == nil {
+		return unboundedCost()
 	}
-	provider, ok := snapshot.FindProvider(attempt.ProviderID)
+	provider, ok := evidence.Snapshot.FindProvider(attempt.ProviderID)
 	if !ok {
-		return workflowUnboundedCost()
+		return unboundedCost()
 	}
 	metadata, valid := provider.Metadata(attempt.UpstreamModel)
 	if !valid || metadata.ContextLength == nil || *metadata.ContextLength < 1 {
-		return workflowUnboundedCost()
+		return unboundedCost()
 	}
-	resolvedOutput := output
-	if useMetadataOutput {
-		resolvedOutput = metadata.MaxOutputTokens
+	output := metadata.MaxOutputTokens
+	if generationOutput != nil {
+		output = generationOutput()
 	}
-	if resolvedOutput == nil || *resolvedOutput < 1 {
-		return workflowUnboundedCost()
+	if output == nil || *output < 1 {
+		return unboundedCost()
 	}
-	bound, priced := attempt.Price.WorkflowModelCostBound(*metadata.ContextLength, *resolvedOutput, attempt.Discount)
+	bound, priced := attempt.Price.WorkflowModelCostBound(*metadata.ContextLength, *output, attempt.Discount)
 	if !priced {
-		return workflowUnboundedCost()
+		return unboundedCost()
 	}
-	return workflowCheckCost(wf, runLimits, settledCost, bound)
+	return run.checkCost(evidence.Cost(""), bound)
 }
 
-func workflowToolCost(wf *State, runLimits limits.WorkflowBounds, tool Tool, settledCost rates.Cost) (rates.Cost, bool, *fault.Error) {
-	if tool.Definition.UnitPrice == nil {
-		if runLimits.MaxRunCost == nil {
-			return rates.Cost{}, false, nil
-		}
-		return rates.Cost{}, false, workflowUnboundedCost()
+func (run *Run) checkToolCost(tool Tool) (rates.Cost, bool, *fault.Error) {
+	bound, ok := rates.ParseCost(ptr.Value(tool.Definition.UnitPrice))
+	if run.bounds.MaxRunCost == nil {
+		return bound, ok, nil
 	}
-	bound, ok := rates.ParseCost(*tool.Definition.UnitPrice)
 	if !ok {
-		if runLimits.MaxRunCost == nil {
-			return rates.Cost{}, false, nil
-		}
-		return rates.Cost{}, false, workflowUnboundedCost()
+		return rates.Cost{}, false, unboundedCost()
 	}
-	if runLimits.MaxRunCost == nil {
-		return bound, true, nil
-	}
-	return bound, true, workflowCheckCost(wf, runLimits, settledCost, bound)
+	return bound, true, run.checkCost(run.host.Evidence().Cost(""), bound)
 }
 
-func workflowCheckCost(wf *State, runLimits limits.WorkflowBounds, settledCost, next rates.Cost) *fault.Error {
-	limit, ok := rates.ParseCost(*runLimits.MaxRunCost)
-	if !ok || wf.UnknownCost {
-		return workflowUnboundedCost()
+func (run *Run) checkCost(settledCost, next rates.Cost) *fault.Error {
+	limit, ok := rates.ParseCost(*run.bounds.MaxRunCost)
+	if !ok || run.unknownCost {
+		return unboundedCost()
 	}
-	if wf.PriorCost.Add(settledCost).Add(wf.workflowToolCost).Add(next).Cmp(limit) > 0 {
+	if run.priorCost.Add(settledCost).Add(run.toolCost).Add(next).Cmp(limit) > 0 {
 		return fault.InvalidRequest("run_cost_limit", "The next workflow step exceeds the run cost limit.", nil)
 	}
 	return nil
 }
 
-func workflowUnboundedCost() *fault.Error {
+func unboundedCost() *fault.Error {
 	return fault.InvalidRequest("run_cost_unbounded", "The workflow step cannot be bounded under the run cost limit.", nil)
 }
 
-func ReserveRun(ctx context.Context, adm *quota.Admission, wf *State, keyID string, runLimits limits.WorkflowBounds) (*admission.Lease, *fault.Error) {
-	if wf == nil {
+func (run *Run) Reserve(ctx context.Context, keyID string) (*admission.Lease, *fault.Error) {
+	if run == nil {
 		return nil, nil
 	}
+	adm := run.engine.Admission
 	if !adm.Ready() {
-		if runLimits.MaxConcurrentRuns == nil {
+		if run.bounds.MaxConcurrentRuns == nil {
 			return nil, nil
 		}
 		return nil, quota.LimitsUnavailable()
@@ -92,8 +95,8 @@ func ReserveRun(ctx context.Context, adm *quota.Admission, wf *State, keyID stri
 	defer cancel()
 	lease, err := adm.Reserve(reserveCtx, admission.Request{
 		Lookup:   "run_" + strings.ReplaceAll(keyID, "-", ""),
-		LeaseTTL: time.Duration(*runLimits.MaxDurationSeconds)*time.Second + time.Minute,
-		Rate:     admission.RateLimits{MaxConcurrency: runLimits.MaxConcurrentRuns, TrackConcurrency: true},
+		LeaseTTL: time.Duration(*run.bounds.MaxDurationSeconds)*time.Second + time.Minute,
+		Rate:     admission.RateLimits{MaxConcurrency: run.bounds.MaxConcurrentRuns, TrackConcurrency: true},
 	})
 	if err == nil {
 		return lease, nil

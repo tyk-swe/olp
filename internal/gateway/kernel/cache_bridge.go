@@ -23,25 +23,17 @@ func (s *Inference) admitCacheAware(ctx context.Context, x *Run, authority *keya
 	if x.model.unary != nil {
 		dialect = x.model.unary.dialect.Identity
 	}
-	request := respcache.Request{
+	request := &respcache.Request{
 		Route: x.Plan.Leg.Route, Named: x.Plan.named(), Snapshot: x.Snapshot(), Attempts: x.Plan.Leg.attempts,
 		Authority: x.Caller.authority, Guards: x.Accounting.guard.Engine, Document: x.model.requestDocument(),
 		Parsed: x.model.generation.parsed, Family: x.Identity.family, Dialect: dialect, Headers: x.Input.semantics.semanticHeaders, Query: x.Input.semantics.semanticQuery,
-		Origin: x.lineage.origin, Project: x.captureProject(), KeyID: x.Caller.keyID, AccountingID: x.Identity.accountingID,
-		Operation: x.OperationName(), Surface: x.Identity.surfaceName(), ClientSurface: x.Identity.clientSurface(), Mode: x.Input.mode,
-		LimitRoute: x.limitRoute(), Directives: x.Identity.cacheDirectives, Skip: x.model.workflow != nil || x.model.prompt != nil,
+		Origin: x.lineage.origin, Project: x.captureProject(), KeyID: x.Caller.keyID, AccountingID: x.Identity.accountingID(),
+		Operation: x.OperationName(), Surface: x.Identity.surfaceName(), Mode: x.Input.mode,
+		Directives: x.Identity.cacheDirectives, Skip: x.model.workflow != nil || x.model.prompt != nil,
 		Stateful: x.callerCredential != nil || x.Bindings.providerState || x.model.generation.resources != nil || x.model.generation.continuation != nil,
 		Unary:    x.model.unary != nil, Now: s.Now, Prepare: x.prepareCacheDocument,
-		CheckParallel: func(ctx context.Context) (*respcache.ParallelInput, error) {
-			parallel := s.executor.startParallel(ctx, x, func() {})
-			if parallel == nil {
-				return nil, nil
-			}
-			defer parallel.Cancel()
-			if err := parallel.Join(true); err != nil {
-				return nil, err
-			}
-			return &respcache.ParallelInput{Engine: x.Accounting.guard.Engine, Input: x.Accounting.guard.Input}, nil
+		CheckParallel: func(ctx context.Context) error {
+			return x.inspection().CheckParallel(ctx, s.executor.Log)
 		},
 		Embed: func(ctx context.Context, route *routing.Route, authority keyauthority.Authority, body []byte) ([]byte, events.AttemptFact, error) {
 			return s.runCacheEmbedding(ctx, x, route, authority, body)
@@ -53,7 +45,7 @@ func (s *Inference) admitCacheAware(ctx context.Context, x *Run, authority *keya
 		return failure
 	}
 	x.Accounting.cache = state
-	lease, failure := s.settle.cache.Admit(ctx, state, request, authority, estimate, ttl, hold, s.Admission)
+	lease, failure := s.settle.cache.Admit(ctx, state, request, authority, x.keyRequest(estimate, ttl, hold), s.Admission)
 	x.Accounting.lease = lease
 	return failure
 }

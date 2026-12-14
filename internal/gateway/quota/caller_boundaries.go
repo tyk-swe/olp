@@ -1,8 +1,6 @@
 package quota
 
 import (
-	"time"
-
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/limits"
@@ -50,7 +48,7 @@ func (b callerBoundary) validate() *fault.Error {
 	return nil
 }
 
-func buildCallerBoundaries(authority *keyauthority.Authority, surface string, estimate int64, ttl time.Duration, hold CostReservation, route string) []callerBoundary {
+func (req KeyRequest) callerBoundaries(authority *keyauthority.Authority) []callerBoundary {
 	var boundaries []callerBoundary
 	if agent := authority.DelegationAgentLimits; agent != nil {
 		principal := keyauthority.Authority{ID: agent.ID, LookupID: agent.LookupID, BudgetIncreases: authority.BudgetIncreases, Policy: keyauthority.KeyPolicy{
@@ -58,39 +56,39 @@ func buildCallerBoundaries(authority *keyauthority.Authority, surface string, es
 			DailyCostLimit: agent.Limits.DailyCostLimit, WeeklyCostLimit: agent.Limits.WeeklyCostLimit, MonthlyCostLimit: agent.Limits.MonthlyCostLimit, CostBasis: agent.Limits.CostBasis,
 		}}
 		if keyHasHardLimits(&principal.Policy) {
-			boundary := keyBoundary(principal, false, estimate, ttl, hold)
+			boundary := req.keyBoundary(principal, false)
 			boundary.outageKeyID = agent.ID
 			boundaries = append(boundaries, boundary)
 		}
 	}
-	boundaries = append(boundaries, buildAggregateBoundaries(authority, ttl, hold)...)
-	boundaries = append(boundaries, buildEndUserBoundaries(authority, estimate, ttl, hold)...)
-	if boundary, ok := routeBoundary(authority, route, estimate, ttl, hold); ok {
-		boundary.skipOwnerPrecheck = route == ""
+	boundaries = append(boundaries, buildAggregateBoundaries(authority, req.TTL, req.Cost)...)
+	boundaries = append(boundaries, req.endUserBoundaries(authority)...)
+	if boundary, ok := req.routeBoundary(authority); ok {
+		boundary.skipOwnerPrecheck = req.Route == ""
 		boundaries = append(boundaries, boundary)
 	}
-	if request := groupRequest(authority, estimate, ttl); request != nil {
-		boundary := newCallerBoundary(hold.On(*request), *authority.BudgetGroup.ID, "This request exceeds the budget group token limit.", func(ex *limits.ExceededError) *fault.Error {
+	if request := req.groupRequest(authority); request != nil {
+		boundary := newCallerBoundary(req.Cost.On(*request), *authority.BudgetGroup.ID, "This request exceeds the budget group token limit.", func(ex *limits.ExceededError) *fault.Error {
 			return budgetBoundaryError(RateLimitedBasis(ex.Dimension, ex.RetryAfter, ex.Estimate, ex.Basis), "budget group", "budget_group")
 		})
 		boundary.tokenFirst = true
 		boundaries = append(boundaries, boundary)
 	}
 	if keyHasHardLimits(&authority.Policy) {
-		boundary := keyBoundary(*authority, fault.ReportsRate(surface), estimate, ttl, hold)
+		boundary := req.keyBoundary(*authority, fault.ReportsRate(req.Surface))
 		boundary.isKey = true
 		boundaries = append(boundaries, boundary)
 	}
 	return boundaries
 }
 
-func keyBoundary(authority keyauthority.Authority, report bool, estimate int64, ttl time.Duration, hold CostReservation) callerBoundary {
+func (req KeyRequest) keyBoundary(authority keyauthority.Authority, report bool) callerBoundary {
 	policy := authority.Policy
-	request := hold.On(admission.Request{
-		Lookup: authority.LimitsLookup(), LeaseTTL: ttl,
+	request := req.Cost.On(admission.Request{
+		Lookup: authority.LimitsLookup(), LeaseTTL: req.TTL,
 		Rate: admission.RateLimits{
 			RequestsPerMinute: policy.RequestsPerMinute, TokensPerMinute: policy.TokensPerMinute, MaxConcurrency: policy.MaxConcurrency,
-			Tokens: estimate, Report: report,
+			Tokens: req.Tokens, Report: report,
 		},
 		Cost: authority.KeyCostBoundary().Budget,
 	})
@@ -103,17 +101,17 @@ func keyBoundary(authority keyauthority.Authority, report bool, estimate int64, 
 	return boundary
 }
 
-func groupRequest(authority *keyauthority.Authority, estimate int64, ttl time.Duration) *admission.Request {
+func (req KeyRequest) groupRequest(authority *keyauthority.Authority) *admission.Request {
 	group := authority.BudgetGroup
 	if group.ID == nil {
 		return nil
 	}
 	owner := limits.Owner{ID: *group.ID, Kind: limits.OwnerGroup, Basis: limits.Basis(group.Limits.CostBasis)}
 	request := admission.Request{
-		Lookup: limits.BudgetGroupLookup(owner.ID), LeaseTTL: ttl,
+		Lookup: limits.BudgetGroupLookup(owner.ID), LeaseTTL: req.TTL,
 		Rate: admission.RateLimits{
 			RequestsPerMinute: group.Limits.RequestsPerMinute, TokensPerMinute: group.Limits.TokensPerMinute, MaxConcurrency: group.Limits.MaxConcurrency,
-			Tokens: estimate,
+			Tokens: req.Tokens,
 		},
 		Cost: limits.Budget(owner, group.Limits.DailyCostLimit, group.Limits.WeeklyCostLimit, group.Limits.MonthlyCostLimit, authority.BudgetIncreases[owner.ID]),
 	}

@@ -10,7 +10,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/quota"
 )
 
-func (s *Service) embedding(ctx context.Context, x Request, slug, text string) ([]float32, string, error) {
+func (s *Service) embedding(ctx context.Context, x *Request, slug, text string) ([]float32, string, error) {
 	route, ok := x.Snapshot.FindRoute(slug)
 	if !ok || !x.Authority.Allows("inference", route.Slug, route.ProjectID, x.Now()) {
 		return nil, "", errors.New("embedding route unavailable")

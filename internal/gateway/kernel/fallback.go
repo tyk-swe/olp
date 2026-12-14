@@ -8,7 +8,6 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
-	"github.com/tyk-swe/olp/internal/limits"
 	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/internal/usage"
 )
@@ -58,8 +57,7 @@ func (x *Run) RouteContext(ctx context.Context) (context.Context, context.Cancel
 	if x.Plan.deadline.IsZero() {
 		timeout := time.Duration(x.Plan.named().OverallTimeout) * time.Millisecond
 		if x.Plan.named().ToolExecution == "gateway" {
-			seconds := limits.MinWorkflowInteger(120, x.model.generation.runLimits.MaxDurationSeconds)
-			timeout = min(timeout, time.Duration(seconds)*time.Second)
+			timeout = x.model.generation.controls.CapTimeout(timeout)
 		}
 		x.Plan.deadline = time.Now().Add(timeout)
 	}

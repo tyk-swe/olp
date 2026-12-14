@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"slices"
 
@@ -11,119 +12,112 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols/openai"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
+	"github.com/tyk-swe/olp/internal/mcp"
 	"github.com/tyk-swe/olp/internal/providers/invoke"
 )
 
-func (e *Engine) Execute(ctx context.Context, host Host, x *Request) Outcome {
-	first, failure := e.resumeToolLoop(ctx, host, x)
+func (run *Run) Execute(ctx context.Context) Outcome {
+	first, failure := run.resumeTools(ctx)
 	if failure != nil {
 		return Outcome{Err: failure}
 	}
 	chatUsage := new(wire.Usage)
-	for iteration := first; int64(iteration) < *x.RunLimits.MaxIterations; iteration++ {
-		out, frames, failure := e.modelTurn(ctx, host, x, iteration)
-		if failure != nil {
-			return Outcome{Err: failure}
-		}
+	for iteration := first; int64(iteration) < *run.bounds.MaxIterations; iteration++ {
+		out, frames := run.modelTurn(ctx, iteration)
 		if out.Err != nil || out.Completion == nil {
 			return out
 		}
-		if x.Family == wire.Chat {
+		if run.request.Family == wire.Chat {
 			chatUsage = protocols.AddChatWorkflowUsage(chatUsage, out.Completion.Usage)
 		}
 		if len(out.Completion.ToolCalls) == 0 || out.Completion.FinishReason == "cancelled" {
-			answer, err := e.finalAnswer(x, out.Completion.Body, frames, iteration > first, chatUsage)
+			answer, err := run.finalAnswer(out.Completion.Body, frames, iteration > first, chatUsage)
 			if err != nil {
 				return Outcome{Err: fault.ServerError(http.StatusBadGateway, "invalid_tool_response", "The workflow response could not be prepared.")}
 			}
-			x.State.FinalFrames = answer.frames
+			run.FinalFrames = answer.frames
 			out.Completion.Body = answer.body
 			return out
 		}
-		paused, failure := e.toolTurn(ctx, host, x, out.Completion, iteration)
-		if failure != nil {
-			return Outcome{Err: failure}
-		}
-		if paused != nil {
-			return *paused
+		if terminal := run.toolTurn(ctx, out.Completion, iteration); terminal != nil {
+			return *terminal
 		}
 	}
 	return Outcome{Err: fault.InvalidRequest("tool_iteration_limit", "The workflow reached its model iteration limit.", nil)}
 }
 
-func (e *Engine) resumeToolLoop(ctx context.Context, host Host, x *Request) (int, *fault.Error) {
-	wf := x.State
-	if wf.Resume == nil {
+func (run *Run) resumeTools(ctx context.Context) (int, *fault.Error) {
+	if run.resume == nil {
 		return 0, nil
 	}
-	state := wf.Resume
-	wf.Calls = state.Calls
-	parsed, err := x.Parsed.WithField(x.Family.WorkflowTranscriptField(), state.Transcript)
+	state := run.resume
+	run.calls = state.Calls
+	parsed, err := run.Parsed.WithField(run.request.Family.WorkflowTranscriptField(), state.Transcript)
 	if err != nil {
 		return 0, fault.InvalidRequest("tool_approval_invalid", "The approved workflow could not be resumed.", nil)
 	}
-	x.Parsed = parsed
-	if host.Guardrails().HasCompression() {
-		if _, _, err := host.InspectInput(ctx, parsed.OIF().Document(), true); err != nil {
+	run.Parsed = parsed
+	if inspection := run.host.Inspection(); inspection.Engine.HasCompression() {
+		inspection.Context = ctx
+		if _, err := run.InspectInput(ctx, inspection, parsed.OIF().Document()); err != nil {
 			return 0, fault.Guardrail(err)
 		}
 	}
-	continued, failure := e.continueToolLoop(ctx, host, x, state.Completion, wf.ResumeStart)
+	continued, failure := run.continueTools(ctx, state.Completion, run.resumeStart)
 	if failure != nil {
 		return 0, failure
 	}
-	x.Parsed = continued
+	run.Parsed = continued
 	return state.Iteration + 1, nil
 }
 
-func (e *Engine) modelTurn(ctx context.Context, host Host, x *Request, iteration int) (Outcome, []byte, *fault.Error) {
+func (run *Run) modelTurn(ctx context.Context, iteration int) (Outcome, []byte) {
 	if iteration > 0 {
-		parsed, failure := e.pruneWorkflow(ctx, host, x, x.Parsed)
+		parsed, failure := run.prune(ctx)
 		if failure != nil {
-			return Outcome{}, nil, failure
+			return Outcome{Err: failure}, nil
 		}
-		x.Parsed = parsed
+		run.Parsed = parsed
 	}
-	authority, err := host.CheckAuthority(ctx, host.CurrentRoute(), "")
+	authority, err := run.host.CheckAuthority(ctx, run.host.CurrentRoute(), "")
 	if err != nil {
-		return Outcome{}, nil, err
+		return Outcome{Err: err}, nil
 	}
-	parsed := x.Parsed
+	parsed := run.Parsed
 	var frames bytes.Buffer
 	var emit func([]byte) error
 	if parsed.Stream {
 		emit = func(frame []byte) error {
-			if int64(frames.Len()+len(frame)) > e.MaxResponseBytes {
+			if int64(frames.Len()+len(frame)) > run.engine.MaxResponseBytes {
 				return invoke.ErrResponseTooLarge
 			}
 			_, err := frames.Write(frame)
 			return err
 		}
 	}
-	out := host.RunModel(ctx, parsed, *authority, emit)
+	out := run.host.RunModel(ctx, parsed, *authority, emit)
 	if out.Err != nil || out.Completion == nil {
-		return out, frames.Bytes(), nil
+		return out, nil
 	}
-	wf := x.State
-	if wf.ResponseMCP && !host.ResponseMCPContractCertified() {
-		wf.ResponseMCP = false
-		wf.ResponseItems = nil
+	if run.responseMCP && !responseMCPCertified(run.host.Evidence()) {
+		run.responseMCP = false
+		run.responseItems = nil
 	}
 	if parsed.Stream {
-		if failure := e.readStreamedTurn(x, out.Completion, frames.Bytes()); failure != nil {
-			return Outcome{}, nil, failure
+		if failure := run.readStreamedTurn(out.Completion, frames.Bytes()); failure != nil {
+			return Outcome{Err: failure}, nil
 		}
 	}
-	if !parsed.Stream && x.Family.Surface() == "gemini" && !protocols.WorkflowSingleCandidate(out.Completion.Body) {
-		return Outcome{}, nil, fault.ServerError(http.StatusBadGateway, "invalid_tool_response", "The model returned multiple candidates.")
+	if !parsed.Stream && run.request.Family.Surface() == "gemini" && !protocols.WorkflowSingleCandidate(out.Completion.Body) {
+		return Outcome{Err: fault.ServerError(http.StatusBadGateway, "invalid_tool_response", "The model returned multiple candidates.")}, nil
 	}
-	return out, frames.Bytes(), nil
+	return out, frames.Bytes()
 }
 
-func (e *Engine) readStreamedTurn(x *Request, turn *wire.Completion, frames []byte) *fault.Error {
+func (run *Run) readStreamedTurn(turn *wire.Completion, frames []byte) *fault.Error {
 	invalid := fault.ServerError(http.StatusBadGateway, "invalid_tool_response", "The model returned an invalid streaming response.")
-	family := x.Family
-	completion, err := workflowStreamCompletion(family, bytes.NewReader(frames), int(e.MaxEventBytes), int(e.MaxResponseBytes), x.Named.Slug)
+	family := run.request.Family
+	completion, err := streamCompletion(family, bytes.NewReader(frames), int(run.engine.MaxEventBytes), int(run.engine.MaxResponseBytes), run.request.Named.Slug)
 	if err != nil {
 		return invalid
 	}
@@ -136,7 +130,7 @@ func (e *Engine) readStreamedTurn(x *Request, turn *wire.Completion, frames []by
 		turn.Body = completion.Body
 		return nil
 	}
-	body, err := protocols.WorkflowStreamBody(family, bytes.NewReader(frames), int(e.MaxEventBytes))
+	body, err := protocols.WorkflowStreamBody(family, bytes.NewReader(frames), int(run.engine.MaxEventBytes))
 	if err != nil {
 		return invalid
 	}
@@ -144,63 +138,57 @@ func (e *Engine) readStreamedTurn(x *Request, turn *wire.Completion, frames []by
 	return nil
 }
 
-type workflowAnswer struct {
+type answer struct {
 	body   []byte
 	frames []byte
 }
 
-func (e *Engine) finalAnswer(x *Request, body, frames []byte, multiTurn bool, chatUsage *wire.Usage) (workflowAnswer, error) {
-	maxBytes, maxEvent := e.MaxResponseBytes, int(e.MaxEventBytes)
-	projectUsage := multiTurn && x.Family == wire.Chat
-	parsed := x.Parsed
-	wf := x.State
+func (run *Run) finalAnswer(body, frames []byte, multiTurn bool, chatUsage *wire.Usage) (answer, error) {
+	maxBytes, maxEvent := run.engine.MaxResponseBytes, int(run.engine.MaxEventBytes)
+	projectUsage := multiTurn && run.request.Family == wire.Chat
+	parsed := run.Parsed
 	if !parsed.Stream {
 		if projectUsage {
 			projected, err := protocols.ProjectChatWorkflowUsage(body, chatUsage, int(maxBytes))
-			return workflowAnswer{body: projected}, err
+			return answer{body: projected}, err
 		}
-		if len(wf.ResponseItems) > 0 {
-			projected, err := projectResponseMCPItems(body, wf.ResponseItems, maxBytes)
-			return workflowAnswer{body: projected}, err
+		if len(run.responseItems) > 0 {
+			projected, err := projectResponseMCPItems(body, run.responseItems, maxBytes)
+			return answer{body: projected}, err
 		}
-		return workflowAnswer{body: body}, nil
+		return answer{body: body}, nil
 	}
 	if projectUsage && parsed.IncludeUsage {
 		projected, err := protocols.ProjectChatWorkflowStreamUsage(frames, chatUsage, maxEvent, int(maxBytes))
-		return workflowAnswer{body: body, frames: projected}, err
+		return answer{body: body, frames: projected}, err
 	}
-	if len(wf.ResponseItems) == 0 {
-		return workflowAnswer{body: body, frames: slices.Clone(frames)}, nil
+	if len(run.responseItems) == 0 {
+		return answer{body: body, frames: slices.Clone(frames)}, nil
 	}
-	projected, err := projectResponseMCPFrames(frames, wf.ResponseItems, maxEvent, maxBytes)
-	return workflowAnswer{body: body, frames: projected}, err
+	projected, err := projectResponseMCPFrames(frames, run.responseItems, maxEvent, maxBytes)
+	return answer{body: body, frames: projected}, err
 }
 
-func (e *Engine) toolTurn(ctx context.Context, host Host, x *Request, completion *wire.Completion, iteration int) (*Outcome, *fault.Error) {
-	runLimits := x.RunLimits
-	wf := x.State
-	if int64(iteration)+1 == *runLimits.MaxIterations {
-		return nil, fault.InvalidRequest("tool_iteration_limit", "The workflow reached its model iteration limit.", nil)
+func (run *Run) toolTurn(ctx context.Context, completion *wire.Completion, iteration int) *Outcome {
+	if failure := checkToolTurn(run.bounds, iteration, run.calls+len(completion.ToolCalls)); failure != nil {
+		return &Outcome{Err: failure}
 	}
-	if int64(len(completion.ToolCalls)+wf.Calls) > *runLimits.MaxToolCalls {
-		return nil, fault.InvalidRequest("tool_call_limit", "The workflow reached its tool call limit.", nil)
-	}
-	pause, failure := e.pauseWorkflow(ctx, host, x, completion, iteration)
+	pause, failure := run.pause(ctx, completion, iteration)
 	if failure != nil {
-		return nil, failure
+		return &Outcome{Err: failure}
 	}
 	if pause != nil {
-		return &Outcome{Completion: completion, Approval: pause}, nil
+		return &Outcome{Completion: completion, Approval: pause}
 	}
-	parsed, failure := e.continueToolLoop(ctx, host, x, completion, wf.Ordinal)
+	parsed, failure := run.continueTools(ctx, completion, run.ordinal)
 	if failure != nil {
-		return nil, failure
+		return &Outcome{Err: failure}
 	}
-	x.Parsed = parsed
-	return nil, nil
+	run.Parsed = parsed
+	return nil
 }
 
-func workflowStreamCompletion(family wire.Format, frames *bytes.Reader, maxEvent, maxResponse int, route string) (*wire.Completion, error) {
+func streamCompletion(family wire.Format, frames *bytes.Reader, maxEvent, maxResponse int, route string) (*wire.Completion, error) {
 	if family == wire.Responses {
 		completion, err := openai.Aggregate(family, frames, maxEvent, maxResponse)
 		if err != nil {
@@ -226,14 +214,14 @@ func workflowStreamCompletion(family wire.Format, frames *bytes.Reader, maxEvent
 	return openai.Stream(wire.Chat, &translated, maxEvent, route)
 }
 
-func (e *Engine) continueToolLoop(ctx context.Context, host Host, x *Request, completion *wire.Completion, identityStart int) (*wire.Request, *fault.Error) {
-	family := x.Family
-	assistant, failure := assistantTurn(family, x.Parsed.Stream, completion)
+func (run *Run) continueTools(ctx context.Context, completion *wire.Completion, identityStart int) (*wire.Request, *fault.Error) {
+	family := run.request.Family
+	assistant, failure := assistantTurn(family, run.Parsed.Stream, completion)
 	if failure != nil {
 		return nil, failure
 	}
 	field := family.WorkflowTranscriptField()
-	messages, failure := workflowTranscript(family, x.Parsed, field)
+	messages, failure := transcript(family, run.Parsed, field)
 	if failure != nil {
 		return nil, failure
 	}
@@ -242,7 +230,7 @@ func (e *Engine) continueToolLoop(ctx context.Context, host Host, x *Request, co
 	}
 	results := make([]protocols.WorkflowResult, 0, len(completion.ToolCalls))
 	for callIndex, call := range completion.ToolCalls {
-		result, failure := e.runToolCall(ctx, host, x, call, identityStart+callIndex)
+		result, failure := run.callTool(ctx, call, identityStart+callIndex)
 		if failure != nil {
 			return nil, failure
 		}
@@ -271,7 +259,7 @@ func (e *Engine) continueToolLoop(ctx context.Context, host Host, x *Request, co
 	if err != nil {
 		return nil, fault.ServerError(http.StatusServiceUnavailable, "tool_execution_unavailable", "The workflow could not be continued.")
 	}
-	parsed, err := x.Parsed.WithField(field, raw)
+	parsed, err := run.Parsed.WithField(field, raw)
 	if err != nil {
 		return nil, fault.InvalidRequest("invalid_request", "The request messages could not be continued.", nil)
 	}
@@ -301,7 +289,7 @@ func assistantTurn(family wire.Format, stream bool, completion *wire.Completion)
 	return response.Choices[0].Message, nil
 }
 
-func workflowTranscript(family wire.Format, parsed *wire.Request, field string) ([]json.RawMessage, *fault.Error) {
+func transcript(family wire.Format, parsed *wire.Request, field string) ([]json.RawMessage, *fault.Error) {
 	uncontinued := fault.InvalidRequest("invalid_request", "The request messages could not be continued.", nil)
 	input := parsed.Field(field)
 	if family == wire.Responses && len(input) > 0 && input[0] == '"' {
@@ -321,45 +309,61 @@ func workflowTranscript(family wire.Format, parsed *wire.Request, field string) 
 	return messages, nil
 }
 
-func (e *Engine) runToolCall(ctx context.Context, host Host, x *Request, call wire.ToolCall, identity int) (json.RawMessage, *fault.Error) {
-	authority, err := host.CheckAuthority(ctx, host.CurrentRoute(), "")
+func (run *Run) toolForCall(call wire.ToolCall, recoveryCalls []string) (Tool, *fault.Error) {
+	index := slices.IndexFunc(run.tools, func(tool Tool) bool { return tool.Definition.Alias == call.Name })
+	if index < 0 || call.ID == "" || slices.Contains(recoveryCalls, call.ID) || !json.Valid([]byte(call.Arguments)) {
+		return Tool{}, fault.InvalidRequest("invalid_tool_call", "The model requested an unavailable tool or invalid arguments.", nil)
+	}
+	return run.tools[index], nil
+}
+
+func (run *Run) callTool(ctx context.Context, call wire.ToolCall, identity int) (json.RawMessage, *fault.Error) {
+	authority, err := run.host.CheckAuthority(ctx, run.host.CurrentRoute(), "")
 	if err != nil {
 		return nil, err
 	}
-	wf := x.State
-	index := slices.IndexFunc(wf.Tools, func(tool Tool) bool { return tool.Definition.Alias == call.Name })
-	if index < 0 || call.ID == "" || slices.Contains(x.Recovery.Calls, call.ID) || !json.Valid([]byte(call.Arguments)) {
-		return nil, fault.InvalidRequest("invalid_tool_call", "The model requested an unavailable tool or invalid arguments.", nil)
+	tool, failure := run.toolForCall(call, run.recoveryCalls)
+	if failure != nil {
+		return nil, failure
 	}
-	toolAuthority := authority.WithRequestContext(x.Attribution, authority.EndUserDigest)
-	toolCost, costKnown, costErr := workflowToolCost(wf, x.RunLimits, wf.Tools[index], host.SettledCost())
+	toolAuthority := authority.WithRequestContext(run.request.Attribution, authority.EndUserDigest)
+	toolCost, costKnown, costErr := run.checkToolCost(tool)
 	if costErr != nil {
 		return nil, costErr
 	}
-	tool := wf.Tools[index]
-	route := host.CurrentRoute()
-	callCtx, finish := e.MonitorAuthority(ctx, func(checkCtx context.Context) *fault.Error {
-		_, checkErr := host.CheckAuthority(checkCtx, route, tool.ToolsetID)
+	route := run.host.CurrentRoute()
+	callCtx, finish := run.engine.MonitorAuthority(ctx, func(checkCtx context.Context) *fault.Error {
+		_, checkErr := run.host.CheckAuthority(checkCtx, route, tool.ToolsetID)
 		return checkErr
 	})
-	result, callErr := e.callWorkflowTool(callCtx, host, x, toolAuthority, tool, call, identity)
+	var result json.RawMessage
+	var callErr error
+	if tool.Definition.Alias == recoveryToolName {
+		result, callErr = run.recoverContent(callCtx, toolAuthority, call.ID, json.RawMessage(call.Arguments))
+	} else {
+		result, callErr = run.engine.Tools.Call(callCtx, mcp.WorkflowCall{
+			Authority: toolAuthority, Release: run.request.Release, Tool: tool,
+			RunID: run.id, Ordinal: run.ordinal, CallID: fmt.Sprintf("%s:%d:%s", run.id, identity, call.ID),
+			Arguments: json.RawMessage(call.Arguments), Approval: run.approvalFor(call.ID),
+		})
+	}
 	authorityErr := finish()
-	wf.Ordinal++
-	wf.Calls++
+	run.ordinal++
+	run.calls++
 	if authorityErr != nil {
 		return nil, authorityErr
 	}
 	if callErr != nil {
-		return nil, ToolError(callErr)
+		return nil, toolError(callErr)
 	}
-	if wf.ResponseMCP && call.Name != RecoveryToolName {
+	if run.responseMCP && call.Name != recoveryToolName {
 		item, err := responseMCPCall(tool, call, result)
 		if err != nil {
 			return nil, fault.ServerError(http.StatusBadGateway, "invalid_tool_response", "The tool returned an invalid response.")
 		}
-		wf.ResponseItems = append(wf.ResponseItems, item)
+		run.responseItems = append(run.responseItems, item)
 	}
-	wf.workflowToolCost = wf.workflowToolCost.Add(toolCost)
-	wf.UnknownCost = wf.UnknownCost || !costKnown
+	run.toolCost = run.toolCost.Add(toolCost)
+	run.unknownCost = run.unknownCost || !costKnown
 	return result, nil
 }

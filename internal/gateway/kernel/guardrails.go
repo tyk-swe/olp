@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/tyk-swe/olp/internal/domain/guardrail"
-	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/guardeval"
@@ -54,22 +53,6 @@ func (x *Run) inspection() guardeval.Inspection {
 		State: &x.Accounting.guard, RequestID: x.Identity.accountingID(), Route: slug,
 		Family: x.Identity.family, InternalModel: x.lineage.internalModel, Streaming: x.model.generation.parsed != nil && x.model.generation.parsed.Stream,
 	}
-}
-
-func (x *modelInput) evaluateGuardrailInput(ctx context.Context, inspection guardeval.Inspection, document oif.Document, recoverable bool) (guardeval.Input, error) {
-	recovery := recoverable && x.workflow != nil
-	input, err := inspection.InspectInput(ctx, document, recovery, x.workflowRecovery.Calls)
-	if recovery && len(input.Recovery) > 0 {
-		x.workflowRecovery.Segments = input.Recovery
-	}
-	return input, err
-}
-
-func (s *Executor) startParallel(ctx context.Context, x *Run, cancelUpstream context.CancelFunc) *guardeval.Parallel {
-	if !x.Accounting.guard.Engine.HasPhase(guardrail.InputParallel) || x.Accounting.cache.CheckedParallel(x.Accounting.guard.Engine, x.Accounting.guard.Input) {
-		return nil
-	}
-	return x.inspection().StartParallel(ctx, s.Log, cancelUpstream)
 }
 
 func (x *Run) guardrailHeaders(h http.Header, streamed, trailers bool) {

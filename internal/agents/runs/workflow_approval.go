@@ -82,31 +82,21 @@ func (s *WorkflowStore) Pause(ctx context.Context, authority keyauthority.Author
 		}
 		principal := hex.EncodeToString(PrincipalDigest(s.auth, authority))
 		transcript := hex.EncodeToString(s.auth.Digest(secrets.ApprovalDigest, "workflow-transcript:"+string(request.Transcript)))
-		type approvalResult struct {
-			approval WorkflowApproval
-			err      error
+		approvals := make([]WorkflowApproval, len(request.Calls))
+		for i, call := range request.Calls {
+			binding := ApprovalBinding{
+				RunID: request.RunID, RouteRevisionID: request.RouteRevisionID,
+				ToolsetID: call.ToolsetID, ToolsetRevisionID: call.ToolsetRevisionID, ToolAlias: call.ToolAlias,
+				PrincipalDigest: principal, TranscriptDigest: transcript,
+				ArgumentDigest: hex.EncodeToString(s.auth.Digest(secrets.ToolInputDigest, string(call.Arguments))),
+				Currency:       currency, MaxCost: call.MaxCost,
+			}
+			id, err := CreateApprovalTx(ctx, tx, s.auth, authority, binding, expires)
+			if err != nil {
+				return "", err
+			}
+			approvals[i] = WorkflowApproval{CallID: call.CallID, ID: id, Binding: binding}
 		}
-		results := slices.Collect(func(yield func(approvalResult) bool) {
-			for _, call := range request.Calls {
-				binding := ApprovalBinding{RunID: request.RunID, ToolsetID: call.ToolsetID, ToolsetRevisionID: call.ToolsetRevisionID, RouteRevisionID: request.RouteRevisionID, ToolAlias: call.ToolAlias, PrincipalDigest: principal, ArgumentDigest: hex.EncodeToString(s.auth.Digest(secrets.ToolInputDigest, string(call.Arguments))), TranscriptDigest: transcript, Currency: currency, MaxCost: call.MaxCost}
-				id, err := CreateApprovalTx(ctx, tx, s.auth, authority, binding, expires)
-				if !yield(approvalResult{approval: WorkflowApproval{CallID: call.CallID, ID: id, Binding: binding}, err: err}) || err != nil {
-					return
-				}
-			}
-		})
-		for _, result := range results {
-			if result.err != nil {
-				return "", result.err
-			}
-		}
-		approvals := slices.Collect(func(yield func(WorkflowApproval) bool) {
-			for _, result := range results {
-				if !yield(result.approval) {
-					return
-				}
-			}
-		})
 		continuation := WorkflowContinuation{RunID: request.RunID, RouteRevisionID: request.RouteRevisionID, StartOrdinal: request.StartOrdinal, State: request.State, Approvals: approvals, ExpiresAt: expires}
 		payload, err := json.Marshal(continuation)
 		if err != nil {

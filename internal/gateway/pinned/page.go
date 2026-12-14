@@ -37,14 +37,14 @@ func (p *Page) Reserve(ctx context.Context, paid bool, estimate int64, ttl time.
 	if !paid {
 		key = quota.RequestRateAuthority(key, false)
 	}
-	return p.admission.ReserveKey(ctx, key, p.surface, max(quota.ResourceEstimate, estimate), ttl)
+	return p.admission.ReserveKey(ctx, &key, quota.KeyRequest{Surface: p.surface, Tokens: max(quota.ResourceEstimate, estimate), TTL: ttl})
 }
 
 func (p *Page) AdmitRoute(ctx context.Context, slug string, plan AdmissionPlan, exempt bool, ttl time.Duration, join func(*admission.Lease)) *fault.Error {
 	if !plan.Free && !p.callerCosts {
 		budgets := quota.FilterAuthorityLimits(p.key, quota.LimitFilter{Budgets: true})
 		budgets.Policy.RouteLimits = nil
-		lease, err := p.admission.ReserveKey(ctx, budgets, p.surface, quota.ResourceEstimate, ttl)
+		lease, err := p.admission.ReserveKey(ctx, &budgets, quota.KeyRequest{Surface: p.surface, Tokens: quota.ResourceEstimate, TTL: ttl})
 		if err != nil {
 			return err
 		}
@@ -59,7 +59,7 @@ func (p *Page) AdmitRoute(ctx context.Context, slug string, plan AdmissionPlan, 
 	if account.admitted {
 		key = quota.FilterAuthorityLimits(key, quota.LimitFilter{Budgets: true})
 	}
-	lease, err := p.admission.ReserveRouteLimits(ctx, &key, slug, quota.ResourceEstimate, ttl, quota.CostReservation{}, &p.costChecked)
+	lease, err := p.admission.ReserveRouteRead(ctx, &key, slug, ttl, &p.costChecked)
 	if err != nil {
 		return err
 	}

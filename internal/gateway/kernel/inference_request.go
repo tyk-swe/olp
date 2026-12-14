@@ -283,14 +283,15 @@ func (q inferenceRequest) prepareWorkflow(token string) *fault.Error {
 	if x.Plan.named().ToolExecution != "gateway" {
 		return nil
 	}
-	engine := s.flow
-	request := x.workflowRequest()
-	if e := engine.Prepare(ctx, &request, x.Accounting.guard.Engine, token); e != nil {
-		return e
+	run, failure := s.flow.Prepare(ctx, workflowHost{s, x}, workflow.Request{
+		Family: x.Identity.family, Parsed: x.model.generation.parsed, Named: x.Plan.named(), Snapshot: x.Snapshot(),
+		Release: x.Identity.release, Authority: x.Caller.authority, Attribution: x.Caller.attribution,
+		AccountingID: x.Identity.accountingID(), StartedAt: x.Identity.startedAt,
+		Controls: x.model.generation.controls, Token: token, Approval: x.model.generation.approval,
+	})
+	if run != nil {
+		x.model.generation.parsed, x.model.workflow = run.Parsed, run
 	}
-	x.model.generation.parsed, x.model.workflow = request.Parsed, request.State
-	failure := engine.PrepareResume(ctx, workflowHost{s, x}, &request, x.model.generation.approval)
-	x.model.generation.runLimits = request.RunLimits
 	return failure
 }
 
@@ -315,7 +316,7 @@ func (q inferenceRequest) run(authority keyauthority.Authority, parsed *wire.Req
 		q.refuse(e)
 		return
 	}
-	lease, e := workflow.ReserveRun(ctx, s.Admission, x.model.workflow, x.Caller.keyID, x.model.generation.runLimits)
+	lease, e := x.model.workflow.Reserve(ctx, x.Caller.keyID)
 	if e != nil {
 		q.refuse(e)
 		return
@@ -325,7 +326,7 @@ func (q inferenceRequest) run(authority keyauthority.Authority, parsed *wire.Req
 			s.Admission.Logger().Error("release workflow concurrency", "error", err)
 		}
 	}()
-	if e := workflow.StartRun(ctx, s.flow.Runs, x.model.workflow, authority, x.Plan.named()); e != nil {
+	if e := x.model.workflow.Start(ctx, authority); e != nil {
 		q.refuse(e)
 		return
 	}
@@ -369,7 +370,7 @@ func (q inferenceRequest) respond(ctx context.Context, parsed *wire.Request) {
 		}
 		return
 	}
-	if out.approval != nil {
+	if out.Approval != nil {
 		q.pause(parsed.Stream)
 		return
 	}
@@ -381,11 +382,10 @@ func (q inferenceRequest) respond(ctx context.Context, parsed *wire.Request) {
 }
 
 func (q inferenceRequest) execute(ctx context.Context) *Outcome {
-	if q.x.model.workflow != nil {
-		request := q.x.workflowRequest()
-		out := q.server.flow.Execute(ctx, workflowHost{q.server, q.x}, &request)
-		q.x.model.generation.parsed = request.Parsed
-		return &Outcome{Completion: out.Completion, approval: out.Approval, Err: out.Err, Committed: out.Committed, Cancelled: out.Cancelled}
+	if run := q.x.model.workflow; run != nil {
+		out := run.Execute(ctx)
+		q.x.model.generation.parsed = run.Parsed
+		return &out
 	}
 	return q.server.executeModelStep(ctx, q.x, q.x.model.generation.parsed, q.x.Caller.authority)
 }
@@ -407,16 +407,16 @@ func (q inferenceRequest) stream(ctx context.Context) {
 }
 
 func (q inferenceRequest) pause(streams bool) {
-	s, x, end := q.server, q.x, q.end
+	x, end := q.x, q.end
 	if !streams {
 		q.w.Header().Set("Content-Type", "application/json")
 		end.status = http.StatusOK
-		if err := json.NewEncoder(q.w).Encode(end.out.approval); err != nil {
+		if err := json.NewEncoder(q.w).Encode(end.out.Approval); err != nil {
 			end.out.Cancelled = true
 		}
 		return
 	}
-	frames, err := workflow.PauseFrames(q.family, x.Plan.named().Slug, x.Identity.accountingID(), end.out.approval, int(s.Config.MaxEventBytes), int(s.Config.MaxResponseBytes), s.Now())
+	frames, err := x.model.workflow.PauseFrames(end.out.Approval)
 	if err != nil {
 		q.fail(fault.ServerError(http.StatusBadGateway, "invalid_tool_response", "The approval response could not be prepared."))
 		return

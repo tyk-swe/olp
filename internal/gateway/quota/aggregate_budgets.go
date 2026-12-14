@@ -14,10 +14,9 @@ import (
 	"github.com/tyk-swe/olp/internal/limits/admission"
 )
 
-func (a *Admission) ReserveAggregateBudgets(ctx context.Context, authority *keyauthority.Authority, ttl time.Duration, hold CostReservation, costChecked *bool) (*admission.Lease, *fault.Error) {
+func (a *Admission) ReserveAggregateBudgets(ctx context.Context, authority *keyauthority.Authority, ttl time.Duration, hold CostReservation, costChecked bool) (*admission.Lease, *fault.Error) {
 	boundaries := buildAggregateBoundaries(authority, ttl, hold)
-	tracker := &pendingTracker{costChecked: *costChecked}
-	defer func() { *costChecked = tracker.costChecked }()
+	tracker := &pendingTracker{costChecked: costChecked}
 	if a.Ready() {
 		if failure := a.precheckCallerOwners(ctx, boundaries, tracker); failure != nil {
 			return nil, failure

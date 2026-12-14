@@ -20,7 +20,6 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/refs"
 	"github.com/tyk-swe/olp/internal/gateway/workflow"
 	"github.com/tyk-swe/olp/internal/identity/authority"
-	"github.com/tyk-swe/olp/internal/limits"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/platform/telemetry"
 	"github.com/tyk-swe/olp/internal/release"
@@ -54,11 +53,10 @@ type Input struct {
 }
 
 type modelInput struct {
-	prompt           *usage.PromptReference
-	workflow         *workflow.State
-	unary            *unaryCall
-	workflowRecovery workflow.Recovery
-	generation       generationCall
+	prompt     *usage.PromptReference
+	workflow   *workflow.Run
+	unary      *unaryCall
+	generation generationCall
 }
 
 type Principal struct {
@@ -124,15 +122,12 @@ type Pricing struct {
 }
 
 type generationCall struct {
-	runLimits        limits.WorkflowBounds
-	callerRunLimits  limits.WorkflowBounds
-	parsed           *wire.Request
-	approval         json.RawMessage
-	resources        *refs.Bindings
-	toolsets         []string
-	toolsetsSelected bool
-	emit             wire.Emit
-	continuation     *refs.Continuation
+	controls     *workflow.Controls
+	parsed       *wire.Request
+	approval     json.RawMessage
+	resources    *refs.Bindings
+	emit         wire.Emit
+	continuation *refs.Continuation
 }
 
 func (x *Run) dropIngressQuery() *fault.Error {

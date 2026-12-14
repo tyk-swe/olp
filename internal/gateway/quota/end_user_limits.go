@@ -2,7 +2,6 @@ package quota
 
 import (
 	"net/http"
-	"time"
 
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
@@ -10,7 +9,7 @@ import (
 	"github.com/tyk-swe/olp/internal/limits/admission"
 )
 
-func buildEndUserBoundaries(authority *keyauthority.Authority, estimate int64, ttl time.Duration, hold CostReservation) []callerBoundary {
+func (req KeyRequest) endUserBoundaries(authority *keyauthority.Authority) []callerBoundary {
 	if authority.Policy.EndUserPolicy == nil && authority.ProjectEndUserPolicy == nil {
 		return nil
 	}
@@ -41,9 +40,9 @@ func buildEndUserBoundaries(authority *keyauthority.Authority, estimate int64, t
 		case authority.ProjectID != nil:
 			owner = limits.EndUserProjectID(*authority.ProjectID, authority.EndUserDigest)
 		}
-		request := hold.On(admission.Request{
-			Lookup: limits.EndUserLookup(owner), LeaseTTL: ttl,
-			Rate: admission.RateLimits{RequestsPerMinute: policy.RequestsPerMinute, TokensPerMinute: policy.TokensPerMinute, MaxConcurrency: policy.MaxConcurrency, Tokens: estimate},
+		request := req.Cost.On(admission.Request{
+			Lookup: limits.EndUserLookup(owner), LeaseTTL: req.TTL,
+			Rate: admission.RateLimits{RequestsPerMinute: policy.RequestsPerMinute, TokensPerMinute: policy.TokensPerMinute, MaxConcurrency: policy.MaxConcurrency, Tokens: req.Tokens},
 			Cost: limits.Budget(limits.Owner{ID: owner, Kind: limits.OwnerEndUser, Basis: limits.Basis(policy.CostBasis)},
 				policy.DailyCostLimit, policy.WeeklyCostLimit, policy.MonthlyCostLimit, authority.BudgetIncreases[owner]),
 		})

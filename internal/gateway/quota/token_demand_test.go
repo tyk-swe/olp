@@ -29,7 +29,7 @@ func TestDemandSplitsWhatAnAttemptMayConsume(t *testing.T) {
 	}
 }
 
-func TestSettledAttemptUsageChargesUncachedInputAndActualOutput(t *testing.T) {
+func TestSettledUsageCountsUncachedInputAndActualOutput(t *testing.T) {
 	t.Parallel()
 	cached := int64(800)
 	fact := &events.AttemptFact{Usage: &wire.Usage{
@@ -42,7 +42,7 @@ func TestSettledAttemptUsageChargesUncachedInputAndActualOutput(t *testing.T) {
 	}
 }
 
-func TestSettledAttemptUsageKeepsTheReservationWhenBillingIsUncertain(t *testing.T) {
+func TestUncertainBillingKeepsReservedTokens(t *testing.T) {
 	t.Parallel()
 	fact := &events.AttemptFact{BillingUncertain: true, Usage: &wire.Usage{InputTokens: 10, OutputTokens: 5, TotalTokens: 15}}
 	got := SettledAttemptUsage(fact, TokenDemand{Input: 900, Output: 100, Total: 1000})
@@ -71,7 +71,7 @@ func TestGenerationDemandAlwaysHoldsAnOutputAllowance(t *testing.T) {
 	}
 }
 
-func TestMergeUsageAccumulatesOptionalSharesAndSaturatesOnOverflow(t *testing.T) {
+func TestMergeUsageSumsAndCapsOptionalTokens(t *testing.T) {
 	t.Parallel()
 	base := wire.Usage{
 		InputTokens:       10,
@@ -186,7 +186,7 @@ func TestAdmissionBatchesPendingOwnerChecks(t *testing.T) {
 		},
 	}
 
-	lease, failure := adm.ReserveKey(t.Context(), auth, "", 50, time.Second)
+	lease, failure := adm.ReserveKey(t.Context(), &auth, KeyRequest{Tokens: 50, TTL: time.Second})
 	if failure != nil || lease == nil {
 		t.Fatalf("ReserveKey = (%v, %v), want admitted lease", lease, failure)
 	}
@@ -238,12 +238,12 @@ func TestEndUserRejectionPrecedesPendingOwnerPrecheck(t *testing.T) {
 		},
 	}
 
-	if _, failure := adm.ReserveKey(t.Context(), base, "", 50, time.Second); failure == nil || failure.Status != 400 || failure.Code != "invalid_end_user" {
+	if _, failure := adm.ReserveKey(t.Context(), &base, KeyRequest{Tokens: 50, TTL: time.Second}); failure == nil || failure.Status != 400 || failure.Code != "invalid_end_user" {
 		t.Fatalf("missing end user = %+v, want 400 invalid_end_user", failure)
 	}
 	blocked := base
 	blocked.EndUserDigest = blockedDigest
-	if _, failure := adm.ReserveKey(t.Context(), blocked, "", 50, time.Second); failure == nil || failure.Status != 403 || failure.Code != "end_user_blocked" {
+	if _, failure := adm.ReserveKey(t.Context(), &blocked, KeyRequest{Tokens: 50, TTL: time.Second}); failure == nil || failure.Status != 403 || failure.Code != "end_user_blocked" {
 		t.Fatalf("blocked end user = %+v, want 403 end_user_blocked", failure)
 	}
 	if calls != 0 {

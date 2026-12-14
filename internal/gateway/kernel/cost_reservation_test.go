@@ -24,17 +24,14 @@ import (
 	"github.com/tyk-swe/olp/internal/guardrails"
 	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/limits"
+	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/internal/usage"
 	"github.com/tyk-swe/olp/internal/usage/rates"
 	"github.com/tyk-swe/olp/internal/usage/signals"
 )
 
-func costText(value string) *string { return &value }
-
-func costCount(value int64) *int64 { return &value }
-
-func TestSelectorExclusionCannotMaskTheSelectedTargetCostLimit(t *testing.T) {
+func TestSelectorFilteringPreservesTargetCostLimit(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, Config{})
 	h.republish(func(s *routing.Snapshot, _, b routing.Provider) {
@@ -70,11 +67,30 @@ func loadedCardRevision(t *testing.T, loaded rates.RoutingCardRevision) *rates.R
 
 func costPrice() *rates.RoutingPrice {
 	return rates.NewRoutingPrice(rates.RoutingPrice{Price: rates.Price{
-		TokenRates: rates.TokenRates{InputPerMillion: costText("1"), OutputPerMillion: costText("10")},
+		TokenRates: rates.TokenRates{InputPerMillion: new("1"), OutputPerMillion: new("10")},
 	}})
 }
 
+type costTools struct{ workflow.ToolRunner }
+
+func (costTools) Resolve(context.Context, authority.Authority, *release.Release, []string) ([]workflow.Tool, error) {
+	return nil, nil
+}
+
 func TestWorkflowCostRejectsPartiallyDecodedModelFacts(t *testing.T) {
+	engine := workflow.Engine{Services: workflow.Services{Tools: costTools{}}}
+	route := &routing.Route{}
+	controls, parsed, failure := workflow.ParseControls(route, &limits.WorkflowBounds{MaxRunCost: new("1")}, &wire.Request{Family: wire.Chat})
+	if failure != nil {
+		t.Fatal(failure)
+	}
+	run, failure := engine.Prepare(t.Context(), workflowHost{call: &Run{}}, workflow.Request{
+		Family: wire.Chat, Named: route, Parsed: parsed, Controls: controls,
+	})
+	if failure != nil {
+		t.Fatal(failure)
+	}
+	attempt := routing.Attempt{ProviderID: uuid.NewString(), UpstreamModel: "model", Price: costPrice()}
 	for _, tc := range []struct {
 		name, metadata, want string
 	}{
@@ -85,7 +101,7 @@ func TestWorkflowCostRejectsPartiallyDecodedModelFacts(t *testing.T) {
 		{"over budget", `{"context_length":1000000,"max_output_tokens":1000000}`, "run_cost_limit"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			id := uuid.NewString()
+			id := attempt.ProviderID
 			snapshot := &routing.Snapshot{Generation: routing.Generation{ID: uuid.NewString()}, Providers: map[string]routing.Provider{
 				id: {
 					ID: id, Name: "provider", RevisionID: id,
@@ -93,24 +109,29 @@ func TestWorkflowCostRejectsPartiallyDecodedModelFacts(t *testing.T) {
 					Options:  config.Options[string]{Models: map[string]json.RawMessage{"model": json.RawMessage(tc.metadata)}},
 				},
 			}}
-			for _, compile := range []bool{false, true} {
-				if compile {
-					if err := snapshot.Compile(); err != nil {
-						t.Fatal(err)
-					}
+			check := func(stage string) {
+				t.Helper()
+				x := &Run{
+					Identity: Identity{}.identify(wire.Chat, "", "", ""),
+					Plan:     RoutePlan{historicalSnapshot: snapshot.ReadOnly()},
+					model:    modelInput{unary: &unaryCall{}, workflow: run},
 				}
-				x := &Run{Identity: Identity{}.identify(wire.Chat, "", "", ""), Plan: RoutePlan{historicalSnapshot: snapshot.ReadOnly()}, model: modelInput{workflow: &workflow.State{}, unary: &unaryCall{}, generation: generationCall{runLimits: limits.WorkflowBounds{MaxRunCost: new("1")}}}}
-				err := x.workflowModelCost(routing.Attempt{ProviderID: id, UpstreamModel: "model", Price: costPrice()})
+				err := x.workflowModelCost(attempt)
 				if tc.want == "" {
 					if err != nil {
-						t.Fatal(err)
+						t.Fatalf("%s workflow error: %v", stage, err)
 					}
-					continue
+					return
 				}
 				if err == nil || err.Code != tc.want {
-					t.Fatalf("workflow error %v, want %s", err, tc.want)
+					t.Fatalf("%s workflow error %v, want %q", stage, err, tc.want)
 				}
 			}
+			check("uncompiled")
+			if err := snapshot.Compile(); err != nil {
+				t.Fatal(err)
+			}
+			check("compiled")
 		})
 	}
 }
@@ -142,10 +163,10 @@ func costExecution(t *testing.T, body string, family wire.Format, budget int, at
 }
 
 func budgeted() authority.Authority {
-	return admissionAuthority(authority.KeyPolicy{DailyCostLimit: costText("5.00")})
+	return admissionAuthority(authority.KeyPolicy{DailyCostLimit: new("5.00")})
 }
 
-func TestProfiledReservationsPriceEffectiveGeminiOutputControls(t *testing.T) {
+func TestGeminiReservationUsesEffectiveOutputControls(t *testing.T) {
 	const chat = `"model":"team-chat","messages":[{"role":"user","content":"hello"}]`
 	const gemini = `"contents":[{"role":"user","parts":[{"text":"hello"}]}]`
 	for _, tc := range []struct {
@@ -231,7 +252,7 @@ func TestProfiledReservationsPriceEffectiveGeminiOutputControls(t *testing.T) {
 
 func TestSettledCostPricesWhatEachAttemptReported(t *testing.T) {
 	price := rates.NewRoutingPrice(rates.RoutingPrice{Price: rates.Price{
-		TokenRates: rates.TokenRates{InputPerMillion: costText("2"), OutputPerMillion: costText("8"), CachedInputPerMillion: costText("0.5")},
+		TokenRates: rates.TokenRates{InputPerMillion: new("2"), OutputPerMillion: new("8"), CachedInputPerMillion: new("0.5")},
 	}})
 	observed := func(input, output int64) events.AttemptFact {
 		return events.AttemptFact{
@@ -240,7 +261,7 @@ func TestSettledCostPricesWhatEachAttemptReported(t *testing.T) {
 		}
 	}
 	cached := observed(1_000_000, 0)
-	cached.Usage.CachedInputTokens = costCount(500_000)
+	cached.Usage.CachedInputTokens = new(int64(500_000))
 	for _, tc := range []struct {
 		name      string
 		operation string
@@ -279,7 +300,7 @@ func TestSettledCostPricesWhatEachAttemptReported(t *testing.T) {
 func TestReservationCoversTheTargetSelectedAfterACooldown(t *testing.T) {
 	t.Parallel()
 	expensive := rates.NewRoutingPrice(rates.RoutingPrice{Price: rates.Price{
-		TokenRates: rates.TokenRates{InputPerMillion: costText("100"), OutputPerMillion: costText("100")},
+		TokenRates: rates.TokenRates{InputPerMillion: new("100"), OutputPerMillion: new("100")},
 	}})
 	x := costExecution(t, `{"model":"team-chat","max_tokens":1000,"messages":[{"role":"user","content":"hello"}]}`, wire.Chat, 1,
 		routing.Attempt{Price: costPrice()}, routing.Attempt{Price: expensive})
@@ -304,18 +325,18 @@ func TestReservationCoversTheTargetSelectedAfterACooldown(t *testing.T) {
 func TestRouteChargeBoundSortsDearestRetriesAndVideoCard(t *testing.T) {
 	cheap := routing.Attempt{UpstreamModel: "cheap", Price: rates.NewRoutingPrice(rates.RoutingPrice{Price: rates.Price{
 		Model: "cheap", Operation: "generation",
-		TokenRates: rates.TokenRates{InputPerMillion: costText("10"), OutputPerMillion: costText("10")},
+		TokenRates: rates.TokenRates{InputPerMillion: new("10"), OutputPerMillion: new("10")},
 	}})}
 	dear := routing.Attempt{UpstreamModel: "dear", Price: rates.NewRoutingPrice(rates.RoutingPrice{Price: rates.Price{
 		Model: "dear", Operation: "generation",
-		TokenRates: rates.TokenRates{InputPerMillion: costText("1"), OutputPerMillion: costText("1")},
+		TokenRates: rates.TokenRates{InputPerMillion: new("1"), OutputPerMillion: new("1")},
 	}})}
 	x := costExecution(t, `{"model":"team-chat","max_tokens":1000,"messages":[{"role":"user","content":"hello"}]}`, wire.Chat, 2, cheap, dear)
 	x.Plan.Leg.Route.Retry = routing.Retry{classRateLimit: {MaxRetries: 1}}
 	x.Pricing.cardPinned = true
 	x.Pricing.cardRev = loadedCardRevision(t, rates.RoutingCardRevision{Markup: "1"}.WithPrices([]rates.RoutingPrice{*rates.NewRoutingPrice(rates.RoutingPrice{Price: rates.Price{
 		ProviderKind: string(x.Snapshot().Provider(x.Plan.Leg.attempts[1].ProviderID).Kind), Model: "dear", Operation: "generation",
-		TokenRates: rates.TokenRates{InputPerMillion: costText("100"), OutputPerMillion: costText("100")},
+		TokenRates: rates.TokenRates{InputPerMillion: new("100"), OutputPerMillion: new("100")},
 	}})}))
 	s := &Planner{}
 	hold := s.costReservation(x, budgeted())
@@ -332,7 +353,7 @@ func TestRouteChargeBoundSortsDearestRetriesAndVideoCard(t *testing.T) {
 
 	seconds := "4"
 	videoAttempt := routing.Attempt{ProviderID: x.Plan.Leg.attempts[0].ProviderID, UpstreamModel: "sora-2",
-		Price: rates.NewRoutingPrice(rates.RoutingPrice{Price: rates.Price{Model: "sora-2", Operation: "video_create", UnitPrice: costText("0.25")}})}
+		Price: rates.NewRoutingPrice(rates.RoutingPrice{Price: rates.Price{Model: "sora-2", Operation: "video_create", UnitPrice: new("0.25")}})}
 	videoExec := &Run{
 		Identity: Identity{id: "video-charge"}.identify(wire.VideoCreate, "", "", ""),
 		Plan:     RoutePlan{historicalSnapshot: x.Plan.historicalSnapshot},

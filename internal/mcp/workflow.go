@@ -67,37 +67,40 @@ func (s *Server) AuthorizeWorkflowTool(authority keyauthority.Authority, tool Wo
 	return nil
 }
 
-func (s *Server) Call(ctx context.Context, authority keyauthority.Authority, release *release.Release, selected WorkflowTool, runID string, ordinal int, callID string, arguments json.RawMessage) (json.RawMessage, error) {
-	return s.callWorkflow(ctx, authority, release, selected, runID, ordinal, callID, arguments, nil)
+type WorkflowCall struct {
+	Authority keyauthority.Authority
+	Release   *release.Release
+	Tool      WorkflowTool
+	RunID     string
+	Ordinal   int
+	CallID    string
+	Arguments json.RawMessage
+	Approval  *runs.WorkflowApproval
 }
 
-func (s *Server) CallApproved(ctx context.Context, authority keyauthority.Authority, release *release.Release, selected WorkflowTool, runID string, ordinal int, callID string, arguments json.RawMessage, approval runs.WorkflowApproval) (json.RawMessage, error) {
-	return s.callWorkflow(ctx, authority, release, selected, runID, ordinal, callID, arguments, &approval)
-}
-
-func (s *Server) callWorkflow(ctx context.Context, authority keyauthority.Authority, release *release.Release, selected WorkflowTool, runID string, ordinal int, callID string, arguments json.RawMessage, approval *runs.WorkflowApproval) (json.RawMessage, error) {
-	if s == nil || s.runtime == nil || !s.executor.available() || authority.ProjectID == nil || release == nil || release.Snapshot() == nil {
+func (s *Server) Call(ctx context.Context, call WorkflowCall) (json.RawMessage, error) {
+	if s == nil || s.runtime == nil || !s.executor.available() || call.Authority.ProjectID == nil || call.Release == nil || call.Release.Snapshot() == nil {
 		return nil, workflowFailure(errLedger)
 	}
-	resolved, failure := s.resolveToolset(authority, release.Snapshot(), selected.ToolsetID)
+	resolved, failure := s.resolveToolset(call.Authority, call.Release.Snapshot(), call.Tool.ToolsetID)
 	if failure != nil {
 		return nil, workflowFailure(failure)
 	}
-	index := slices.IndexFunc(resolved.tools, func(tool routing.MCPToolsetTool) bool { return tool.Alias == selected.Definition.Alias })
-	if resolved.revisionID != selected.RevisionID || index < 0 {
+	index := slices.IndexFunc(resolved.tools, func(tool routing.MCPToolsetTool) bool { return tool.Alias == call.Tool.Definition.Alias })
+	if resolved.revisionID != call.Tool.RevisionID || index < 0 {
 		return nil, workflowFailure(errToolDefinitionChanged)
 	}
 	tool := resolved.tools[index]
-	if tool.Classification != "read_only" && approval == nil {
+	if tool.Classification != "read_only" && call.Approval == nil {
 		return nil, &WorkflowError{Status: http.StatusForbidden, Code: "tool_approval_required", Message: "This tool requires approval before it can be called."}
 	}
-	if len(arguments) > maxCallBodyBytes || tool.ValidateArguments(arguments) != nil {
+	if len(call.Arguments) > maxCallBodyBytes || tool.ValidateArguments(call.Arguments) != nil {
 		return nil, &WorkflowError{Status: http.StatusBadRequest, Code: "invalid_tool_arguments", Message: "The model supplied arguments that do not match the tool schema."}
 	}
 	result := s.executor.Execute(ctx, CallRequest{
-		Authority: authority, Approval: approval, ToolsetID: resolved.id, ToolsetRevisionID: resolved.revisionID, Tool: tool, Arguments: arguments,
-		ReleaseID: releaseIDFor(release, release.Snapshot()), Release: release, Policies: release.Snapshot(),
-		RunID: runID, Ordinal: ordinal, CallID: callID,
+		Authority: call.Authority, Approval: call.Approval, ToolsetID: resolved.id, ToolsetRevisionID: resolved.revisionID, Tool: tool, Arguments: call.Arguments,
+		ReleaseID: releaseIDFor(call.Release, call.Release.Snapshot()), Release: call.Release, Policies: call.Release.Snapshot(),
+		RunID: call.RunID, Ordinal: call.Ordinal, CallID: call.CallID,
 	})
 	switch outcome := result.Outcome.(type) {
 	case Refused:

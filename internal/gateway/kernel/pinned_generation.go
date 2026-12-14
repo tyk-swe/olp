@@ -13,7 +13,8 @@ import (
 func (s *Retained) ReserveGeneration(ctx context.Context, x *Run, authority keyauthority.Authority, bodyBytes int, route *routing.Route) *fault.Error {
 	x.Input.SizedBody(bodyBytes)
 	var e *fault.Error
-	x.Accounting.lease, e = s.Admission.ReserveKey(ctx, x.AdmissionAuthority(authority), x.Identity.clientSurface(), x.Input.estimate, time.Duration(route.OverallTimeout)*time.Millisecond, x.limitRoute())
+	admitted := x.AdmissionAuthority(authority)
+	x.Accounting.lease, e = s.Admission.ReserveKey(ctx, &admitted, x.keyRequest(x.Input.estimate, time.Duration(route.OverallTimeout)*time.Millisecond, quota.CostReservation{}))
 	return e
 }
 
