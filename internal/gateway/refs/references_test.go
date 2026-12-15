@@ -1,16 +1,24 @@
 package refs_test
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"github.com/tyk-swe/olp/internal/gateway/fault"
+	"net/http"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/tyk-swe/olp/internal/connectors/contracts/interaction"
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	genrefs "github.com/tyk-swe/olp/internal/gateway/refs"
+	"github.com/tyk-swe/olp/internal/identity/authority"
+	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/resources"
+	"github.com/tyk-swe/olp/internal/routing"
 )
 
 func document(t *testing.T, raw string) oif.Document {
@@ -240,5 +248,199 @@ func TestProjectFrameFastPathAndEscapedKeys(t *testing.T) {
 	}
 	if _, err := genrefs.ProjectFrame(escapedContainer, limits, owned, false); !errors.Is(err, resources.ErrContract) {
 		t.Fatalf("escaped container call was not refused: err %v", err)
+	}
+}
+
+func TestNativeResponseValidationAndProjection(t *testing.T) {
+	t.Parallel()
+	for _, raw := range []string{
+		`{"id":"other"}`,
+		`{"id":"up","object":"file"}`,
+		`{"id":"up","status":"unknown"}`,
+		`{"id":"up","status":"completed"}`,
+		`{"id":"up","output":{}}`,
+	} {
+		if _, err := genrefs.ValidateNativeResponse(document(t, raw), "", "up"); !errors.Is(err, resources.ErrContract) {
+			t.Fatal(raw, err)
+		}
+	}
+	const raw = `{"response":{"id":"up","model":"private","previous_response_id":"parent","status":"completed","output":[{"id":"up"}]},"sequence_number":4}`
+	source := document(t, raw)
+	native, err := genrefs.ValidateNativeResponse(source, "/response", "up")
+	if err != nil {
+		t.Fatal(err)
+	}
+	projection := genrefs.ResponseProjection{UpstreamID: "up", LocalID: "local", Route: "public", PreviousUpstream: "wrong", PreviousLocal: "prior"}
+	if _, err := native.Project(projection); !errors.Is(err, resources.ErrContract) {
+		t.Fatal(err)
+	}
+	projection.PreviousUpstream = "parent"
+	projected, err := native.Project(projection)
+	if err != nil || source.Raw() != raw {
+		t.Fatal(err, source.Raw())
+	}
+	same(t, projected.Bytes(), `{"response":{"id":"local","model":"public","previous_response_id":"prior","status":"completed","output":[{"id":"up"}]},"sequence_number":4}`)
+	response, _ := source.Lookup("/response")
+	transformed, err := projection.ProjectEvent(source, response, false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	same(t, transformed.Bytes(), `{"response":{"id":"local","model":"private","previous_response_id":null,"status":"completed","output":[{"id":"up"}]},"sequence_number":4}`)
+}
+
+func TestFailedFrameRedaction(t *testing.T) {
+	t.Parallel()
+	var sensitive egress.Sensitive
+	sensitive.Add("private-value")
+	const prefix = "event: response.failed\ndata: "
+	raw := prefix + `{"error":{"items":["private\u002dvalue","safe"]}}` + "\n\n"
+	out, err := genrefs.RedactFailedResponseFrame([]byte(raw), sensitive)
+	if err != nil || !strings.HasPrefix(string(out), prefix) || !strings.HasSuffix(string(out), "\n\n") {
+		t.Fatal(string(out), err)
+	}
+	var payload struct{ Error struct{ Items []string } }
+	if err := json.Unmarshal(out[len(prefix):], &payload); err != nil ||
+		len(payload.Error.Items) != 2 ||
+		strings.Contains(payload.Error.Items[0], "private-value") ||
+		payload.Error.Items[1] != "safe" {
+		t.Fatal(payload, err)
+	}
+	for _, frame := range []string{"id: private-value\n" + raw, prefix + `{"private-value":1}`, prefix + "[]", "data: {}"} {
+		if result, err := genrefs.RedactFailedResponseFrame([]byte(frame), sensitive); err == nil || len(result) != 0 {
+			t.Fatal(string(result), err)
+		}
+	}
+}
+
+func TestResponseStateBeforeStorage(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		field         string
+		allow, strict bool
+		code          string
+	}{
+		{`"store":true`, false, false, "policy_conflict"},
+		{`"conversation":"c"`, false, false, "unsupported_stateful_reference"},
+		{`"previous_response_id":"p"`, false, false, "unsupported_stateful_reference"},
+		{`"background":true`, false, false, "unsupported_parameter"},
+		{`"background":true,"store":false`, true, true, "state_carrier"},
+		{`"input":"hi"`, true, true, "provider_state_unavailable"},
+		{`"input":"hi"`, false, false, ""},
+	} {
+		parsed, err := wire.NewRequest(wire.Responses, "route", false, document(t, "{"+tc.field+"}"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		caller := authority.Authority{Policy: authority.KeyPolicy{AllowProviderState: tc.allow}}
+		state, e := new(genrefs.Service).ResponseState(t.Context(), &caller, parsed, tc.strict)
+		if tc.code != "" {
+			if e == nil || e.Code != tc.code || state.Retained {
+				t.Fatal(tc, state, e)
+			}
+			continue
+		}
+		if e != nil ||
+			state.Request == nil ||
+			genrefs.StoreRequested(state.Request) ||
+			!genrefs.StoreRequested(parsed) ||
+			string(state.Request.Field("input")) != `"hi"` {
+			t.Fatal(state, e)
+		}
+	}
+}
+
+func TestContinuationNegotiationAndStoredIdentity(t *testing.T) {
+	t.Parallel()
+	valid := genrefs.StoredContinuation{Version: interaction.ContinuationV1, Binding: "binding", Source: json.RawMessage(`{"messages":[]}`)}
+	if _, err := genrefs.DecodeStoredContinuation([]byte(`{"version":"` + interaction.ContinuationV1 + `","binding":"binding"}`)); !errors.Is(err, resources.ErrContract) {
+		t.Fatal(err)
+	}
+	for _, state := range []genrefs.StoredContinuation{
+		valid,
+		{Version: valid.Version, Source: valid.Source},
+		{Version: "unknown", Binding: valid.Binding, Source: valid.Source},
+	} {
+		payload, err := json.Marshal(state)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := genrefs.DecodeStoredContinuation(payload)
+		if state.Binding == valid.Binding && state.Version == valid.Version && len(state.Source) > 0 {
+			if err != nil || got.Binding != valid.Binding || string(got.Source) != string(valid.Source) {
+				t.Fatal(got, err)
+			}
+		} else if !errors.Is(err, resources.ErrContract) {
+			t.Fatal(state, err)
+		}
+	}
+	req := genrefs.ContinuationRequest{
+		Request: &wire.Request{Family: wire.Chat, Route: "r"},
+		Headers: http.Header{},
+		Snapshot: (&routing.Snapshot{
+			Routes: map[string]routing.Route{"r": {Fidelity: routing.RouteFidelity{Mode: routing.FidelityTransformed}}},
+		}).ReadOnly(),
+	}
+	service := new(genrefs.Service)
+	if c, e := service.PrepareContinuation(t.Context(), req, nil); c != nil || e != nil {
+		t.Fatal(c, e)
+	}
+	req.Headers.Set(genrefs.ContinuationHeader, interaction.ContinuationV1)
+	for _, submissions := range [][]string{nil, {"submission"}, {"submission", "duplicate"}} {
+		req.Headers[http.CanonicalHeaderKey("X-OLP-Submission-ID")] = submissions
+		if c, e := service.PrepareContinuation(t.Context(), req, nil); c != nil || e == nil || e.Code != "state_carrier" {
+			t.Fatal(c, e)
+		}
+	}
+	req.Headers.Set("X-OLP-Submission-ID", "submission")
+	req.Snapshot = (&routing.Snapshot{Routes: map[string]routing.Route{"r": {Slug: "r", Fidelity: routing.RouteFidelity{Mode: routing.FidelityStrict}}}}).ReadOnly()
+	req.Authority = &authority.Authority{Policy: authority.KeyPolicy{Scopes: []string{"inference"}}}
+	installed := genrefs.New(nil, nil, nil, nil, time.Now, nil, 4096, 4096)
+	if _, e := installed.PrepareContinuation(t.Context(), req, nil); e == nil || e.Code != "policy_conflict" {
+		t.Fatal(e)
+	}
+	req.Authority.Policy.AllowProviderState = true
+	if _, e := installed.PrepareContinuation(t.Context(), req, nil); e == nil || e.Code != "provider_state_unavailable" {
+		t.Fatal(e)
+	}
+}
+
+func TestPriorResponseBindsDestinationToServingIdentity(t *testing.T) {
+	t.Parallel()
+	service := genrefs.New(&resources.Store{}, nil, nil, nil, time.Now, nil, 4096, 4096)
+	doc := document(t, `{"previous_response_id":"parent","input":"next"}`)
+	parsed, err := wire.NewRequest(wire.Responses, "route", false, doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pin := &resources.Resource{Kind: resources.KindStrictResponse, UpstreamID: "parent", SlotID: "slot"}
+	provider := routing.Provider{ID: "p", RevisionID: "rev"}
+	req := genrefs.GenerationRequest{Parsed: parsed, Pin: pin, AllowProviderState: true}
+	bindings, e := service.Bind(t.Context(), req, func(_ context.Context, r *resources.Resource, _ *genrefs.DurableDocument) (genrefs.GenerationTarget, *fault.Error) {
+		if r.UpstreamID != "parent" {
+			t.Fatal(r)
+		}
+		return genrefs.GenerationTarget{Provider: provider, Model: "model"}, nil
+	})
+	if e != nil || bindings == nil || bindings.Slot != pin.SlotID {
+		t.Fatal(bindings, e)
+	}
+	if err := bindings.CheckDestination(&provider, "model", wire.Responses, doc, true); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		model  string
+		family wire.Format
+		source oif.Document
+	}{
+		{"other", wire.Responses, doc},
+		{"model", wire.Chat, doc},
+		{"model", wire.Responses, document(t, `{"input":"next"}`)},
+		{"model", wire.Responses, document(t, `{"previous_response_id":"other"}`)},
+		{"model", wire.Responses, document(t, `{"previous_response_id":"parent","conversation":"other"}`)},
+	} {
+		var incompatible *oif.Incompatibility
+		if err := bindings.CheckDestination(&provider, tc.model, tc.family, tc.source, true); !errors.As(err, &incompatible) || incompatible.Code != "resource_affinity" {
+			t.Fatal(tc.source.Raw(), err)
+		}
 	}
 }

@@ -5,6 +5,9 @@ package plugin
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/tyk-swe/olp/plugin/abi"
@@ -81,4 +84,76 @@ func (*optionsEcho) Manifest() Manifest {
 
 func (*optionsEcho) Sign(_ context.Context, req SignRequest) (SignResult, error) {
 	return SignResult{Headers: map[string]string{"X-Region": req.Options["region"]}}, nil
+}
+
+type dispatchPlugin struct{}
+
+func (dispatchPlugin) Manifest() Manifest {
+	return Manifest{Name: "dispatch", Capabilities: Capabilities{Guardrail: true, RoutePredicate: true}}
+}
+
+func (dispatchPlugin) StartGrant(_ context.Context, p GrantStart) (GrantAuthorization, error) {
+	return GrantAuthorization{Session: p.Profile}, nil
+}
+
+func (dispatchPlugin) ExchangeGrant(_ context.Context, p GrantExchange) (Grant, error) {
+	return Grant{AccessToken: p.Input, Principal: p.Session}, nil
+}
+
+func (dispatchPlugin) PollGrant(_ context.Context, p GrantPoll) (Grant, error) {
+	return Grant{}, fmt.Errorf("poll: %w", &Error{Code: CodeAuthorizationPending, Message: p.Session})
+}
+
+func (dispatchPlugin) RefreshGrant(context.Context, GrantRefresh) (Grant, error) {
+	return Grant{}, errors.New("refresh failed")
+}
+
+func (dispatchPlugin) MatchRoute(_ context.Context, p RouteFeatures) (RouteVerdict, error) {
+	return RouteVerdict{Match: p.Streaming}, nil
+}
+
+func (dispatchPlugin) EvaluateGuardrail(_ context.Context, p GuardrailRequest) (GuardrailVerdict, error) {
+	if p.Phase == "panic" {
+		panic("sensitive")
+	}
+	return GuardrailVerdict{Action: p.Phase}, nil
+}
+
+func TestDispatch(t *testing.T) {
+	for _, tc := range []struct {
+		plugin                       Plugin
+		method, params, result, code string
+	}{
+		{nil, "manifest", "", "", CodeInternal},
+		{manifestOnly{}, "grant_start", "{}", "", CodeUnknownMethod},
+		{dispatchPlugin{}, "unknown", "{}", "", CodeUnknownMethod},
+		{dispatchPlugin{}, "manifest", "", `"name":"dispatch"`, ""},
+		{dispatchPlugin{}, "grant_start", `{"profile":"one"}`, `"session":"one"`, ""},
+		{dispatchPlugin{}, "grant_exchange", `{"input":"key","session":"user"}`, `"access_token":"key"`, ""},
+		{dispatchPlugin{}, "grant_poll", `{"session":"wait"}`, "", CodeAuthorizationPending},
+		{dispatchPlugin{}, "grant_refresh", "{}", "", CodeInternal},
+		{dispatchPlugin{}, "route_predicate", `{"streaming":true}`, `"match":true`, ""},
+		{dispatchPlugin{}, "route_predicate", `{"streaming":"yes"}`, "", CodeInvalidRequest},
+		{dispatchPlugin{}, "guardrail", `{"phase":"pass"}`, `"action":"pass"`, ""},
+		{dispatchPlugin{}, "guardrail", `{"phase":"panic"}`, "", CodeInternal},
+	} {
+		resp := callPlugin(t, tc.plugin, abi.Request{Method: tc.method, Params: json.RawMessage(tc.params)})
+		if tc.code == "" {
+			if resp.Error != nil || !strings.Contains(string(resp.Result), tc.result) {
+				t.Error(tc.method, string(resp.Result), resp.Error)
+			}
+			continue
+		}
+		if resp.Error == nil || resp.Error.Code != tc.code || len(resp.Result) != 0 || strings.Contains(resp.Error.Message, "sensitive") {
+			t.Error(tc.method, resp)
+		}
+	}
+}
+
+func TestNativeFetchReportsUnavailable(t *testing.T) {
+	t.Parallel()
+	response, err := Fetch(t.Context(), HTTPRequest{Method: "GET", URL: "https://example.test"})
+	if failure, ok := errors.AsType[*Error](err); !ok || failure.Code != "unavailable" || response.Status != 0 {
+		t.Error(response, err)
+	}
 }

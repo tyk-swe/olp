@@ -10,14 +10,21 @@ import (
 )
 
 func TestNativeMCPExecutableNamesAgreeWithDiscovery(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	executables := New(dir)
 	for _, tc := range []struct {
 		name  string
 		valid bool
 	}{
-		{"tool", true}, {"Tool-1._", true}, {strings.Repeat("a", 128), true},
-		{"", false}, {".hidden", false}, {"tool name", false}, {"dir/tool", false}, {strings.Repeat("a", 129), false},
+		{"tool", true},
+		{"Tool-1._", true},
+		{strings.Repeat("a", 128), true},
+		{"", false},
+		{".hidden", false},
+		{"tool name", false},
+		{"dir/tool", false},
+		{strings.Repeat("a", 129), false},
 	} {
 		if tc.name != "" && !strings.Contains(tc.name, "/") {
 			if err := os.WriteFile(filepath.Join(dir, tc.name), []byte("fixture"), 0o755); err != nil {
