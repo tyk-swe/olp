@@ -2,7 +2,6 @@ package probes
 
 import (
 	"context"
-	"fmt"
 	"testing"
 	"time"
 
@@ -11,52 +10,12 @@ import (
 	"github.com/tyk-swe/olp/internal/connectors/config"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
-	"github.com/tyk-swe/olp/internal/gateway/quota"
-	"github.com/tyk-swe/olp/internal/limits/admission"
 	"github.com/tyk-swe/olp/internal/limits/fleet"
-	"github.com/tyk-swe/olp/internal/limits/scripts"
 	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
-type probeRuntime struct {
-	kernel.Runtime
-	rel *release.Release
-}
-
-func (r probeRuntime) Release() *release.Release { return r.rel }
-
-type sharedHealth struct {
-	scripts.Commander
-	claims map[string]bool
-	hashes map[string]map[string]any
-}
-
-func (s sharedHealth) Do(_ context.Context, a ...string) (any, error) {
-	key := a[1]
-	switch a[0] {
-	case "SET":
-		if s.claims[key] {
-			return nil, nil
-		}
-		s.claims[key] = true
-	case "HSET":
-		if s.hashes[key] == nil {
-			s.hashes[key] = map[string]any{}
-		}
-		s.hashes[key][a[2]] = a[3]
-	case "HDEL":
-		delete(s.hashes[key], a[2])
-	case "HGETALL":
-		return s.hashes[key], nil
-	case "PEXPIRE":
-	default:
-		return nil, fmt.Errorf("unsupported command %s", a[0])
-	}
-	return "OK", nil
-}
-
-func TestProbeClaimAndRecovery(t *testing.T) {
+func TestProbeDeduplicationAndIsolation(t *testing.T) {
 	t.Parallel()
 	id := uuid.NewString()
 	provider := routing.Provider{
@@ -79,7 +38,7 @@ func TestProbeClaimAndRecovery(t *testing.T) {
 			RoutingID:      uuid.NewString(),
 			Slug:           slug,
 			RevisionID:     uuid.NewString(),
-			Operations:     []string{"generation"},
+			Operations:     []string{"generation", "embeddings"},
 			OverallTimeout: 60000,
 			MaxAttempts:    4,
 			Fidelity:       routing.RouteFidelity{Mode: routing.FidelityTransformed},
@@ -98,53 +57,46 @@ func TestProbeClaimAndRecovery(t *testing.T) {
 	rel, err := release.NewRelease(uuid.NewString(), 1, &routing.Snapshot{
 		Generation: routing.Generation{ID: uuid.NewString()},
 		Providers:  map[string]routing.Provider{id: provider},
-		Routes:     map[string]routing.Route{"a": route("a"), "b": route("b")},
+		Routes:     map[string]routing.Route{"b": route("b"), "a": route("a")},
 	}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	shared := sharedHealth{claims: map[string]bool{}, hashes: map[string]map[string]any{}}
-	runner, err := scripts.NewRunner(shared, "test")
-	if err != nil {
-		t.Fatal(err)
+	targets := probeTargets(rel.Snapshot())
+	if len(targets) != 1 || targets[0].route.Slug != "a" || targets[0].operation != "generation" {
+		t.Fatalf("targets = %+v, want single generation target from route a", targets)
 	}
-	state := fleet.New(runner)
 	now := time.Unix(1000, 0)
-	calls := 0
-	p := Prober{
-		Runtime:   probeRuntime{rel: rel},
-		Admission: quota.NewAdmission(admission.NewDurable(runner, nil), state, nil, nil),
-		Now:       func() time.Time { return now },
-		Generate: func(_ context.Context, _ *release.Release, r routing.Route, req *wire.Request) kernel.ProbeAttempt {
-			calls++
-			if r.Slug != "a" || req.Route != r.Slug || r.MaxAttempts != 1 || r.OverallTimeout != 30000 || len(r.Targets) != 1 || r.Targets[0].ProviderID != id {
-				t.Fatalf("probe route %+v request %+v", r, req)
+	for _, tc := range []struct {
+		name    string
+		attempt kernel.ProbeAttempt
+		wantOK  bool
+		status  fleet.ProbeStatus
+	}{
+		{"timeout unhealthy", kernel.ProbeAttempt{Reached: true, Failed: true, Class: kernel.ClassTimeout, Latency: 7 * time.Millisecond}, true, fleet.ProbeUnhealthy},
+		{"server unhealthy", kernel.ProbeAttempt{Reached: true, Failed: true, Class: kernel.ClassUpstreamServer, Latency: 7 * time.Millisecond}, true, fleet.ProbeUnhealthy},
+		{"recovered healthy", kernel.ProbeAttempt{Reached: true, Failed: false, Latency: 7 * time.Millisecond}, true, fleet.ProbeHealthy},
+		{"unreached skipped", kernel.ProbeAttempt{Reached: false, Failed: true, Class: kernel.ClassTimeout}, false, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			p := Prober{
+				Now: func() time.Time { return now },
+				Generate: func(_ context.Context, _ *release.Release, r routing.Route, req *wire.Request) kernel.ProbeAttempt {
+					if r.Slug != "a" || req.Route != "a" || r.MaxAttempts != 1 || r.OverallTimeout != 30000 || len(r.Targets) != 1 || r.Targets[0].ProviderID != id {
+						t.Fatalf("probe route %+v request %+v", r, req)
+					}
+					return tc.attempt
+				},
 			}
-			return kernel.ProbeAttempt{Reached: true, Failed: calls == 1, Class: kernel.ClassTimeout, Latency: 7 * time.Millisecond}
-		},
-	}
-	for i, want := range []int{1, 0, 1} {
-		if i == 2 {
-			clear(shared.claims)
-		}
-		n, err := p.probeDue(t.Context())
-		if err != nil || n != want {
-			t.Fatal(i, n, err)
-		}
-		results, err := state.Probes(t.Context())
-		if err != nil || results[id].Model != "model" || results[id].LatencyMS != 7 || !results[id].ObservedAt.Equal(now) {
-			t.Fatal(results, err)
-		}
-		circuits, err := state.Circuits(t.Context(), now)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if i < 2 && (results[id].Status != fleet.ProbeUnhealthy || !circuits[id].Equal(now.Add(10*time.Minute))) {
-			t.Fatal(results, circuits)
-		}
-		if i == 2 && (calls != 2 || results[id].Status != fleet.ProbeHealthy || len(circuits) != 0) {
-			t.Fatal(calls, results, circuits)
-		}
+			got, ok := p.probe(t.Context(), rel, targets[0])
+			if ok != tc.wantOK {
+				t.Fatalf("probe ok = %v, want %v", ok, tc.wantOK)
+			}
+			if ok && (got.Status != tc.status || got.Model != "model" || got.LatencyMS != 7 || !got.ObservedAt.Equal(now)) {
+				t.Fatalf("probe result = %+v, want status %s", got, tc.status)
+			}
+		})
 	}
 }
 

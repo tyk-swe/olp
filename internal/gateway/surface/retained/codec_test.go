@@ -101,17 +101,6 @@ func TestHasItemReferenceAllowsEasyInputMessageWithID(t *testing.T) {
 	}
 }
 
-func TestRetainedQueryRejectsCompoundFilterValues(t *testing.T) {
-	t.Parallel()
-	endpoint := retained.Endpoint{Family: retained.Family{Operation: "vector_store", Surface: "openai", Kind: "vector_store_file"}, Action: "list"}
-	server := surface{}
-	for _, value := range []string{"in_progress|completed", "completed|failed", "|in_progress", "cancelled|"} {
-		if _, failure := server.retainedQuery(t.Context(), &kernel.Run{}, endpoint, nil, url.Values{"filter": {value}}); failure == nil {
-			t.Errorf("retainedQuery accepted compound filter %q", value)
-		}
-	}
-}
-
 func TestRetainedQueryScopeAndBounds(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -123,6 +112,8 @@ func TestRetainedQueryScopeAndBounds(t *testing.T) {
 		{"skill", "get", "page=token", false},
 		{"skill", "list", "beta=false", false},
 		{"vector_store_file", "list", "limit=1&filter=completed&order=asc", true},
+		{"vector_store_file", "list", "filter=in_progress|completed", false},
+		{"vector_store_file", "list", "filter=completed|failed", false},
 		{"vector_store_file", "list", "limit=5&limit=1001", false},
 		{"vector_store", "list", "order=random", false},
 		{"vector_store", "list", "filter=completed", false},

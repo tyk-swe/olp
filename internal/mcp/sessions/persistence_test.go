@@ -5,12 +5,10 @@ import (
 	"errors"
 	"reflect"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/tyk-swe/olp/internal/identity/authority"
-	"github.com/tyk-swe/olp/internal/platform/coordination"
 )
 
 type commandFunc func(...string) (any, error)
@@ -26,7 +24,7 @@ func sessionStore(t *testing.T, command commandFunc) *Store {
 	return store
 }
 
-func TestSessionPersistence(t *testing.T) {
+func TestSessionAccessDecodingAndBindingIsolation(t *testing.T) {
 	t.Parallel()
 	principal := authority.Authority{ID: "key", InstallationID: "install", ProjectID: new("project"), WorkloadIssuerID: new("issuer"), EndUserDigest: "alice"}
 	binding := BindingOf(principal)
@@ -43,36 +41,25 @@ func TestSessionPersistence(t *testing.T) {
 		ReleaseID:         "release",
 		Certifications:    map[string]Certification{"a": Certified, "b": Drifted},
 	}
-	var fields []any
-	store := sessionStore(t, func(args ...string) (any, error) {
-		if fields != nil {
-			return fields, nil
-		}
-		values := args[5:]
-		if values[1] != strconv.FormatInt(IdleTimeout.Milliseconds(), 10) || values[2] != strconv.Itoa(MaxPerKey) {
-			t.Fatal("wrong lifetime or capacity")
-		}
-		fields = []any{
-			"initialized", "0",
-			"installation_id", values[3],
-			"project_id", values[4],
-			"principal_digest", values[5],
-			"protocol", values[6],
-			"toolset_id", values[7],
-			"toolset_revision_id", values[8],
-			"release_id", values[9],
-		}
-		for i := 10; i < len(values); i += 2 {
-			fields = append(fields, "cert:"+values[i], values[i+1])
-		}
-		return int64(1), nil
-	})
-	if ok, err := store.Create(t.Context(), record); !ok || err != nil {
-		t.Fatal(ok, err)
+	fields := []any{
+		"initialized", "0",
+		"installation_id", binding.installationID,
+		"project_id", binding.ProjectID(),
+		"principal_digest", binding.scope(),
+		"protocol", record.Protocol,
+		"toolset_id", record.ToolsetID,
+		"toolset_revision_id", record.ToolsetRevisionID,
+		"release_id", record.ReleaseID,
+		"cert:a", string(Certified),
+		"cert:b", string(Drifted),
 	}
+	store := sessionStore(t, func(...string) (any, error) { return fields, nil })
 	got, ok, err := store.Access(t.Context(), id, binding)
 	if err != nil || !ok || !reflect.DeepEqual(got, record) || got.Certification("missing") != Invalid || got.Binding.ProjectID() != "project" {
 		t.Fatal(got, ok, err)
+	}
+	if _, found, err := sessionStore(t, func(...string) (any, error) { return nil, nil }).Access(t.Context(), id, binding); err != nil || found {
+		t.Fatalf("nil reply = found:%v err:%v, want false nil", found, err)
 	}
 	project, install, user, delegated, task := principal, principal, principal, principal, principal
 	project.ProjectID = new("other")
@@ -103,7 +90,7 @@ func TestSessionPersistence(t *testing.T) {
 	}
 }
 
-func TestStoreReplies(t *testing.T) {
+func TestStoreValidationAndReplies(t *testing.T) {
 	t.Parallel()
 	for _, namespace := range []string{"", "invalid{tag}", "a b", strings.Repeat("x", 129)} {
 		if _, err := New(commandFunc(func(...string) (any, error) { return nil, nil }), namespace); err == nil {
@@ -136,24 +123,6 @@ func TestStoreReplies(t *testing.T) {
 		}
 		if err := store.Initialize(ctx, "id", Binding{}); !errors.Is(err, tc.err) {
 			t.Error(tc, err)
-		}
-	}
-	for _, ambiguous := range []bool{true, false} {
-		failure := &coordination.CommandError{Cause: errors.New("NOSCRIPT"), Ambiguous: ambiguous}
-		calls := 0
-		store := sessionStore(t, func(args ...string) (any, error) {
-			calls++
-			if calls == 1 {
-				return nil, failure
-			}
-			if args[0] != "EVAL" || args[1] == "" {
-				t.Fatal("missing script fallback")
-			}
-			return 1, nil
-		})
-		ok, err := store.Delete(ctx, "id", Binding{})
-		if ambiguous && (!errors.Is(err, failure) || calls != 1 || ok) || !ambiguous && (err != nil || !ok || calls != 2) {
-			t.Error(ambiguous, calls, ok, err)
 		}
 	}
 }

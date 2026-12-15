@@ -7,14 +7,6 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/oif"
 )
 
-func TestParseRejectsResponseWithBothResultAndError(t *testing.T) {
-	t.Parallel()
-	_, code := Parse([]byte(`{"jsonrpc":"2.0","id":1,"result":{},"error":{"code":-32000,"message":"bad"}}`), oif.Limits{})
-	if code != jsonrpc.CodeInvalidRequest {
-		t.Fatalf("Parse code = %d, want %d", code, jsonrpc.CodeInvalidRequest)
-	}
-}
-
 func TestMessageFrames(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -42,6 +34,7 @@ func TestMessageFrames(t *testing.T) {
 		`{"jsonrpc":"2.0","id":true,"result":1}`,
 		`{"jsonrpc":"2.0","result":1}`,
 		`{"jsonrpc":"2.0","id":2}`,
+		`{"jsonrpc":"2.0","id":1,"result":{},"error":{"code":-32000,"message":"bad"}}`,
 	} {
 		if _, code := Parse([]byte(raw), oif.Limits{}); code != jsonrpc.CodeInvalidRequest {
 			t.Error(raw, code)

@@ -65,6 +65,15 @@ func TestEmbeddingResultUsage(t *testing.T) {
 			if got := describeUsage(definition, view, err); got != tc.want {
 				t.Fatalf("usage = %s, want %s: %v", got, tc.want, err)
 			}
+			if err == nil {
+				if first := definition.Usage(view); first != nil && first.MediaUnits != nil {
+					original := *first.MediaUnits
+					*first.MediaUnits = "99"
+					if second := definition.Usage(view); second == nil || second.MediaUnits == nil || *second.MediaUnits != original {
+						t.Fatalf("mutating Usage.MediaUnits leaked into view: got %v, want %q", second, original)
+					}
+				}
+			}
 		})
 	}
 }
@@ -83,15 +92,4 @@ func describeUsage(definition operations.Dialect, view oif.View, err error) stri
 		return fmt.Sprintf("input %d total %d images %s", *usage.InputTokens, *usage.TotalTokens, *usage.MediaUnits)
 	}
 	return fmt.Sprintf("input %d total %d", *usage.InputTokens, *usage.TotalTokens)
-}
-
-func TestCloneUsageIsolatesMediaUnits(t *testing.T) {
-	t.Parallel()
-	units := "3"
-	original := &operations.Usage{MediaUnits: &units}
-	cloned := cloneUsage(original)
-	*cloned.MediaUnits = "99"
-	if *original.MediaUnits != "3" {
-		t.Fatalf("original.MediaUnits = %q, want 3", *original.MediaUnits)
-	}
 }

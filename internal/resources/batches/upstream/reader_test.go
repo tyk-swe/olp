@@ -446,6 +446,9 @@ func TestProviderResultConflicts(t *testing.T) {
 	if _, err := decodeAnthropicBatch([]byte(strings.Replace(batch, `"processing":1`, `"processing":9223372036854775807`, 1))); err == nil {
 		t.Error("accepted overflowing counts")
 	}
+	if _, err := parseVertexLine([]byte(`{"response":null}`), gcsObject{Name: "predictions.jsonl", Generation: "1"}, 1, "gemini-2.5-flash"); !errors.Is(err, ErrProviderConflict) {
+		t.Errorf("vertex null response = %v, want %v", err, ErrProviderConflict)
+	}
 }
 
 func TestCloudSettlementEvidence(t *testing.T) {
