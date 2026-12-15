@@ -54,6 +54,7 @@
     projectId,
     pools,
     providers = [],
+    paid = false,
     accounts,
     allowed,
     onDraftChange,
@@ -63,6 +64,7 @@
   }: ResourceEditorProps<CodeRoute> & {
     pools: CodePool[];
     providers?: PaidTargetOption[];
+    paid?: boolean;
     accounts: CodeAccount[];
   } = $props();
 
@@ -73,7 +75,7 @@
   let poolId = $state(initial?.pool_id ?? '');
   let maxBodyBytes = $state(initial?.max_body_bytes?.toString() ?? '');
   let models = $state<string[]>([...(initial?.models ?? [])]);
-  let paidParticipation = $state(initial?.paid_participation ?? false);
+  let paidParticipation = $state(initial?.paid_participation ?? untrack(() => paid));
   let paidTargets = $state(initial?.paid_targets ?? {});
   let paidFallbackTargets = $state(initial?.paid_fallback_targets ?? {});
   let enabled = $state(initial?.enabled ?? true);

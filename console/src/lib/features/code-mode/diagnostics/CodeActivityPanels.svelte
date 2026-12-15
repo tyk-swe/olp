@@ -30,8 +30,11 @@
   {#each refusals as refusal (refusal.id)}
     {@const route = directory.routes.get(refusal.route_id)}
     {@const keyName = directory.keys.get(refusal.api_key_id)}
-    <ResourceCard title={refusal.code}>
+    <ResourceCard title={stateTitle(refusal.code.replace(/^code_/, ''))}>
+      <p class="section-help">{refusalAdvice(refusal.code)}</p>
       <dl class="detail-list">
+        <dt>Error code</dt>
+        <dd><code>{refusal.code}</code></dd>
         <dt>When</dt>
         <dd>{formatDate(refusal.occurred_at)}</dd>
         <dt>Route</dt>
@@ -56,7 +59,6 @@
           </dd>
         {/if}
       </dl>
-      <p class="section-help">{refusalAdvice(refusal.code)}</p>
     </ResourceCard>
   {/each}
 {:else}

@@ -7,8 +7,10 @@ import (
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/code"
+	"github.com/tyk-swe/olp/internal/code/adapter"
 	"github.com/tyk-swe/olp/internal/code/client"
 	"github.com/tyk-swe/olp/internal/code/sessions"
+	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 )
 
@@ -54,4 +56,30 @@ func (a *API) codeClientConfiguration(r *http.Request, p authz.Principal) (httpk
 		return httpkit.Reply{}, err
 	}
 	return httpkit.Detail(config, route.ETag), nil
+}
+
+func codeClientCompatibility(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
+	var in struct {
+		ProjectID string       `json:"project_id"`
+		Adapter   code.Adapter `json:"adapter"`
+		Models    []string     `json:"models"`
+	}
+	if err := httpkit.Decode(r, &in); err != nil {
+		return httpkit.Reply{}, err
+	}
+	project, err := ids.Parse(in.ProjectID)
+	if err != nil {
+		return httpkit.Reply{}, problem.Invalid("project_id", "Use a valid project UUID.")
+	}
+	if err := p.Project(&project, authz.View); err != nil {
+		return httpkit.Reply{}, err
+	}
+	vendor, ok := adapter.Lookup(in.Adapter)
+	if !ok {
+		return httpkit.Reply{}, problem.Invalid("adapter", "Use a subscription or runner adapter ID.")
+	}
+	if err := code.ValidateModels(in.Models); err != nil {
+		return httpkit.Reply{}, problem.Invalid("models", err.Error())
+	}
+	return httpkit.OK(client.Compatibility(vendor, in.Models)), nil
 }

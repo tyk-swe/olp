@@ -8,7 +8,6 @@ export type CodeModeContext = {
   readonly gatewayURL: string;
   setGatewayURL: (value: string) => void;
   setDraftDirty: (dirty: boolean) => void;
-  openQuickSetup: () => void;
 };
 
 const CODE_MODE_CONTEXT = Symbol('code-mode-context');

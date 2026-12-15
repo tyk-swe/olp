@@ -59,6 +59,10 @@ export function recoveryReasonLabel(attempt: CodeAttempt): string {
 }
 
 export function refusalAdvice(code: string): string {
+  if (code === 'code_pool_denied')
+    return 'This key has no access to the route’s pool. Open Pools and assign the key to that pool.';
+  if (code === 'code_permission_denied')
+    return 'Check that the route is enabled and that the key allows inference on this route in the same project.';
   if (code === 'code_account_busy')
     return 'Retry the same conversation shortly. The account has reached its simultaneous generation limit.';
   if (code === 'code_ip_not_allowed')
@@ -90,4 +94,36 @@ export function refusalAdvice(code: string): string {
   if (code.includes('operation') || code.includes('unsupported') || code.includes('model'))
     return 'Check the qualified client, operation and native model permissions.';
   return 'Check current project, route, pool and key permissions. A stored pin never overrides revoked access.';
+}
+
+export function outcomeTone(attempt: CodeAttempt) {
+  if (attempt.refusal || (attempt.upstream_status ?? 0) >= 400) return 'danger';
+  switch (attempt.outcome) {
+    case 'completed':
+      return 'success';
+    case 'failed':
+    case 'rejected':
+    case 'transport_error':
+      return 'danger';
+    case 'interrupted':
+    case 'incomplete':
+    case 'canceled':
+      return 'warning';
+    default:
+      return 'neutral';
+  }
+}
+
+export function attemptAdvice(attempt: CodeAttempt): string {
+  if (attempt.refusal) return refusalAdvice(attempt.refusal);
+  if (attempt.upstream_status === 429) return 'Check the target’s rate limits and remaining allowance before retrying.';
+  if (attempt.upstream_status === 401 || attempt.upstream_status === 403)
+    return 'Check the target’s credentials and model access.';
+  if (attempt.outcome === 'transport_error' || attempt.outcome === 'interrupted')
+    return 'Check connectivity and confirm whether the request ran before retrying.';
+  if ((attempt.upstream_status ?? 0) >= 500)
+    return 'Check provider availability and whether the request ran before retrying.';
+  if (attempt.outcome === 'rejected' || attempt.outcome === 'failed')
+    return 'Check the client error and verify that the target supports this model and operation.';
+  return '';
 }

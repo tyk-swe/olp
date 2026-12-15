@@ -23,8 +23,7 @@ function mountSharing(allowed: boolean) {
         principal: 'owner',
         gatewayURL: '',
         setGatewayURL: vi.fn(),
-        setDraftDirty: vi.fn(),
-        openQuickSetup: vi.fn()
+        setDraftDirty: vi.fn()
       });
       return mount(SharePanel, { target, context: getAllContexts() });
     },

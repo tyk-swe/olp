@@ -1,88 +1,146 @@
 <script lang="ts">
-  import { resolve } from '$app/paths';
+  import { createQuery } from '@tanstack/svelte-query';
+  import Advanced from '#lib/components/Advanced.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import CheckField from '#lib/components/CheckField.svelte';
+  import SegmentedRadioGroup from '#lib/components/SegmentedRadioGroup.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import InputField from '#lib/components/InputField.svelte';
-  import type { WizardSubmission } from './setupWizard.js';
+  import { useRole } from '#lib/session/useRole.svelte.js';
   import type { ApiKey } from '#lib/domain/api-keys/api.js';
-  import type { CodePool } from '#lib/features/code-mode/api.js';
-  import { pairedRunnerWarning, poolKindLabels } from '#lib/features/code-mode/presentation.js';
+  import { checkClientCompatibility, codeKeys, type CodeClient, type CodePool } from '../api.js';
+  import { clientLabel, pairedRunnerWarning, poolKindLabels } from '../presentation.js';
+  import type { KeyChoice, WizardSubmission } from './setupWizard.js';
 
   let {
+    projectId,
+    accountName,
+    adapter,
+    models,
+    preferredClient,
     routeSlug = $bindable(),
     poolMode = $bindable<'new' | 'existing'>(),
     selectedPoolId = $bindable(),
     poolName = $bindable(),
     poolKind = $bindable<CodePool['kind']>(),
     keyIds = $bindable<string[]>(),
+    keyChoice = $bindable<KeyChoice>(),
     translation = $bindable(false),
     usesRunner,
     translationProvider,
     canCreatePool,
-    paired = false,
-    publishPending = false,
+    paired,
+    publishPending,
     existingPools,
     canReusePool,
     projectKeys,
+    keysError,
+    poolSaved,
+    routeSaved,
     busy,
     error,
     onSubmit,
     onBack
   }: {
+    projectId: string;
+    accountName: string;
+    adapter: string;
+    models: string[];
+    preferredClient?: CodeClient;
     routeSlug: string;
     poolMode: 'new' | 'existing';
     selectedPoolId: string;
     poolName: string;
     poolKind: CodePool['kind'];
     keyIds: string[];
-    translation?: boolean;
+    keyChoice: KeyChoice;
+    translation: boolean;
     usesRunner: boolean;
     translationProvider: WizardSubmission['translationProvider'];
     canCreatePool: boolean;
-    paired?: boolean;
-    publishPending?: boolean;
+    paired: boolean;
+    publishPending: boolean;
     existingPools: readonly CodePool[];
     canReusePool: boolean;
     projectKeys: readonly ApiKey[];
+    keysError: boolean;
+    poolSaved: boolean;
+    routeSaved: boolean;
     busy: boolean;
     error: string;
     onSubmit: () => void;
     onBack: () => void;
   } = $props();
+
+  const access = useRole();
+  const canCreateKey = $derived(access.allows('POST /api/v1/api-keys'));
+  const existing = $derived(existingPools.find((pool) => pool.id === selectedPoolId));
+  const check = createQuery(() => {
+    const input = { project_id: projectId, adapter, models };
+    return {
+      queryKey: codeKeys.compatibility(input),
+      queryFn: ({ signal }) => checkClientCompatibility(input, signal),
+      enabled: !!preferredClient && !!adapter && models.length > 0 && !publishPending,
+      retry: false
+    };
+  });
+  const compatibility = $derived(check.data?.models ?? []);
+  const supported = $derived.by(() => {
+    const client = preferredClient;
+    return client
+      ? compatibility.filter((item) => (translation ? item.translated_clients : item.native_clients).includes(client))
+      : [];
+  });
+  const translated = $derived.by(() => {
+    const client = preferredClient;
+    return client && compatibility.some((item) => item.translated_clients.includes(client));
+  });
+  const incompatible = $derived(!!preferredClient && !supported.length && !publishPending);
+  const showTranslation = $derived(!!translationProvider || (translated && (incompatible || translation)));
+  const needsKey = $derived(
+    poolMode === 'new' &&
+      (keyChoice === 'existing'
+        ? !projectKeys.some((key) => keyIds.includes(key.id))
+        : keyChoice === 'create' && !canCreateKey)
+  );
+  const address = $derived(`/code/${routeSlug.trim() || 'your-route'}`);
 </script>
 
-<div class="wizard-body stack">
-  <fieldset class="stack" disabled={busy}>
-    <InputField
-      label="Route slug"
-      hint={`Clients connect to /code/${routeSlug.trim() || 'your-slug'}`}
-      full
-      type="text"
-      bind:value={routeSlug}
-      maxlength={100}
-    />
+{#snippet translate()}
+  <CheckField label="Translate between client protocols" bind:checked={translation} disabled={!!translationProvider} />
+  <small class="muted">
+    {translationProvider ? `Required for ${translationProvider}. ` : ''}Translation uses HTTP. Some hosted tools and
+    reasoning options may be unavailable.
+  </small>
+{/snippet}
 
-    {#if canCreatePool && canReusePool}
-      <div class="mode-switch">
-        <Button small variant={poolMode === 'new' ? 'primary' : 'secondary'} onclick={() => (poolMode = 'new')}>
-          Create new pool
-        </Button>
-        <Button
-          small
-          variant={poolMode === 'existing' ? 'primary' : 'secondary'}
-          onclick={() => {
-            poolMode = 'existing';
-            if (!selectedPoolId && existingPools[0]) selectedPoolId = existingPools[0].id;
+<div class="stack">
+  <fieldset class="stack" disabled={busy || publishPending}>
+    <div class="summary">
+      <strong>{accountName}{preferredClient ? ` · ${clientLabel(preferredClient)}` : ''}</strong>
+      <code>{address}</code>
+    </div>
+    {#if canCreatePool}
+      <fieldset disabled={poolSaved}>
+        <SegmentedRadioGroup
+          label="Who can use this?"
+          name="setup-access"
+          value={poolMode === 'existing' ? 'existing' : poolKind}
+          items={[
+            { value: 'personal', label: 'Just me' },
+            ...(paired ? [] : [{ value: 'shared', label: 'Selected project keys' }]),
+            ...(canReusePool ? [{ value: 'existing', label: 'Use existing pool' }] : [])
+          ]}
+          onChange={(value) => {
+            poolMode = value === 'existing' ? 'existing' : 'new';
+            poolKind = value === 'shared' ? 'shared' : 'personal';
+            keyIds = [];
           }}
-        >
-          Use existing pool
-        </Button>
-      </div>
+        />
+      </fieldset>
     {/if}
-
     {#if poolMode === 'existing'}
       <SelectField
         label="Account pool"
@@ -93,95 +151,135 @@
           label: `${pool.name} · ${poolKindLabels[pool.kind]}`
         }))}
       />
-    {:else}
-      <div class="pool-row">
-        <InputField label="Pool name" type="text" bind:value={poolName} maxlength={100} />
-        <SelectField
-          label="Pool access"
-          bind:value={poolKind}
-          disabled={paired}
-          onchange={() => (keyIds = [])}
-          options={[
-            { value: 'personal', label: 'Personal (your keys)' },
-            { value: 'shared', label: 'Shared (selected project keys)' }
-          ]}
-        />
-      </div>
-
-      {#if usesRunner}
-        <p>
-          To share a paired account, offer it under Sharing. Both approvals attach it to the shared pool automatically.
+      {#if existing}
+        <p class="section-help">
+          {existing.api_key_ids.length
+            ? 'The keys already assigned to this pool keep their access.'
+            : 'No keys assigned. Add one in Pools after publishing.'}
         </p>
       {/if}
-      <fieldset class="keys-fieldset">
-        <legend>Authorized OLP API keys</legend>
+    {:else}
+      {#if paired}
+        <p class="section-help">To share this runner, request approval under Paired account sharing in Accounts.</p>
+      {:else if poolKind === 'shared'}
+        <p class="section-help">
+          Anyone with a selected key can use this subscription. Shared pools cannot be made personal later.
+        </p>
+      {/if}
+
+      <fieldset class="keys">
+        <legend>OLP API key</legend>
         {#if projectKeys.length}
-          {#each projectKeys as key (key.id)}
-            <label class="check-field">
-              <input type="checkbox" bind:group={keyIds} value={key.id} />
-              <span>{key.name}</span>
-              <small class="muted">{key.created_by_email}</small>
-            </label>
-          {/each}
+          <label class="check-field">
+            <input type="radio" name="setup-key" value="existing" bind:group={keyChoice} />Use existing keys
+          </label>
+          {#if keyChoice === 'existing'}
+            <div class="choices">
+              {#each projectKeys as key (key.id)}
+                <label class="check-field">
+                  <input type="checkbox" bind:group={keyIds} value={key.id} />
+                  <span>{key.name}</span>
+                  {#if poolKind === 'shared'}<small class="muted">{key.created_by_email}</small>{/if}
+                </label>
+              {/each}
+            </div>
+          {/if}
         {:else}
-          <Callout tone="warning">
-            No matching active API keys in this project yet. You can publish now and assign keys later under Pools, or
-            create one first.
-            {#snippet actions()}
-              <a class="button button-secondary button-sm" href={resolve('keys/new')}> Create API key </a>
-            {/snippet}
-          </Callout>
+          <p class="section-help">
+            {keysError
+              ? 'Could not load key access.'
+              : !access.allows('GET /api/v1/api-keys')
+                ? 'You do not have permission to list project keys.'
+                : 'No matching inference keys available.'}
+          </p>
         {/if}
+        {#if canCreateKey}
+          <label class="check-field">
+            <input type="radio" name="setup-key" value="create" bind:group={keyChoice} />Create a key for this route
+            after publishing
+          </label>
+        {/if}
+        <label class="check-field">
+          <input type="radio" name="setup-key" value="later" bind:group={keyChoice} />Assign keys later
+        </label>
       </fieldset>
     {/if}
 
     {#if usesRunner}
       <Callout tone="warning">{pairedRunnerWarning}</Callout>
     {/if}
+    {#if preferredClient && !publishPending}
+      {#if !adapter || !models.length}
+        <Callout tone="warning">Choose an account with supported models.</Callout>
+      {:else if check.isError}
+        <Callout tone="danger">
+          Could not check compatibility with {clientLabel(preferredClient)}.
+          {#snippet actions()}<Button small onclick={() => check.refetch()}>Retry</Button>{/snippet}
+        </Callout>
+      {:else if check.isPending}
+        <p role="status">Checking client compatibility…</p>
+      {:else if incompatible}
+        <Callout tone="warning">
+          {translated
+            ? `Enable translation to use ${clientLabel(preferredClient)} with this account.`
+            : `No selected models support ${clientLabel(preferredClient)}. Go back to change your client or account.`}
+        </Callout>
+      {:else if supported.length < models.length}
+        <p class="section-help">
+          {clientLabel(preferredClient)} can use {supported.map((item) => item.model).join(', ')} with these settings.
+        </p>
+      {/if}
+    {/if}
 
-    <div class="form-field">
-      <CheckField
-        label="Translate between client protocols"
-        bind:checked={translation}
-        disabled={Boolean(translationProvider)}
+    {#if showTranslation}
+      <div>{@render translate()}</div>
+    {/if}
+    <Advanced label="Route settings" open={!!error}>
+      <InputField
+        label="Route slug"
+        hint="The address cannot change after creation."
+        full
+        type="text"
+        bind:value={routeSlug}
+        disabled={routeSaved}
+        maxlength={100}
       />
-      <small>
-        {translationProvider
-          ? `Required for clients to use this ${translationProvider} route. Requests and replies are translated over HTTP.`
-          : 'Lets every coding client use this route when the subscription speaks another protocol. Requests and replies are translated over HTTP.'}
-      </small>
-    </div>
+      {#if poolMode === 'new'}
+        <InputField label="Pool name" type="text" bind:value={poolName} maxlength={100} />
+      {/if}
+      {#if !showTranslation}
+        <div>{@render translate()}</div>
+      {/if}
+    </Advanced>
   </fieldset>
   <FormErrorSummary message={error} />
-
   <div class="form-actions is-sticky">
-    <Button variant="primary" {busy} onclick={onSubmit}>
-      {busy ? 'Publishing…' : publishPending ? 'Retry publish' : 'Create & publish route'}
+    <Button variant="primary" {busy} disabled={incompatible || (!publishPending && needsKey)} onclick={onSubmit}>
+      {busy ? 'Publishing…' : publishPending ? 'Retry publish' : 'Create and publish'}
     </Button>
-    <Button disabled={busy} onclick={onBack}>Back</Button>
+    <Button disabled={busy || publishPending} onclick={onBack}>Back</Button>
   </div>
 </div>
 
 <style>
-  .mode-switch {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.5rem;
-  }
-
-  .pool-row {
+  .summary {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
-    gap: 0.75rem;
+    gap: 0.35rem;
+    overflow-wrap: anywhere;
   }
-
-  .keys-fieldset {
+  .summary code {
+    color: var(--foreground-muted);
+  }
+  .keys,
+  .choices {
     display: grid;
     gap: 0.5rem;
   }
-
-  .keys-fieldset legend {
-    margin-bottom: 0.35rem;
-    font-weight: 600;
+  .choices {
+    padding-left: 1.5rem;
+  }
+  .keys legend {
+    margin-bottom: 0.5rem;
+    font-weight: 500;
   }
 </style>

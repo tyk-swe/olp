@@ -7,6 +7,22 @@ Code mode lets authorized coding clients (Codex CLI, Claude Code, OpenCode, or g
 
 Use [Code Mode provider plugins](code-provider-plugins.md) to install Magpie, OpenCode or pi providers, including accounts that require a local browser, CLI or desktop app. These accounts can share a pool with the native adapters below.
 
+## Set up a client
+
+Open **Code mode**, select your project and choose **Set up a client** on **Routes**. If someone has already published a route for you, choose **Connect** on that route instead.
+
+Choose your coding client and an account. To add a subscription, choose its service, create the connection and sign in. If the service is missing, [install and approve its plugin](plugins.md) first. Select the model IDs your plan supports or enter them manually. Suggestions come from similar accounts in this project and do not confirm access on your account.
+
+Choose **Just me** for your own keys, **Selected project keys** to share access, or **Use existing pool** to keep an existing pool's assignments. Review the address before publishing. You can edit it under **Route settings** until the route is created. If the client needs [protocol translation](#adapters-compatibility-shaping-and-mixed-routes), review the limitations before continuing.
+
+![Code mode showing the account, route address and access choices before publication](../images/code-mode-access.png)
+
+Select an existing inference key, choose to create one after publication, or select **Assign keys later**. Choose **Create and publish**. If you requested a new key, choose **Create key for this route** and copy the secret before closing the dialog. The key grants inference on this route only. If assignment fails, **Retry assignment** reuses the same key. You can also assign a key later by editing the pool in **Pools**.
+
+Set `OLP_API_KEY` in the shell that starts your client and follow the [client instructions](#client-configuration). Publishing a route does not start the client or send a test request. To check a request, open **View activity** from the route's actions menu or the account row. **Connect** always uses the published revision, even when you have unpublished edits.
+
+For [runner accounts](code-provider-plugins.md), choose **Pair a runner** and activate the account before returning to setup. For paid targets, fallback or custom routing, choose **Create route manually**.
+
 ## Adapters, compatibility shaping, and mixed routes
 
 Each native account belongs to a subscription adapter derived from its provider's plugin profile. A published route freezes its connections and serves the paths of every adapter in its revision; unqualified paths refuse before dispatch.
@@ -71,6 +87,7 @@ Code accounts, pools, routes, and budgets are project-owned (`configure` + proje
 | Drain / resume account | `PUT /api/v1/code/accounts/{id}/drain` |
 | Active allowance read | `POST /api/v1/code/accounts/{id}/allowance-reads` |
 | Publish & inspect route revisions | `POST /api/v1/code/routes/{id}/publish`, `GET /api/v1/code/routes/{id}/revisions` |
+| Preview client support before publication | `POST /api/v1/code/client-compatibility` |
 | Generate client configuration | `GET /api/v1/code/routes/{id}/client-config?gateway_url=...&client=...&platform=...&model=...&plan_model=...&small_model=...` |
 | Inspect or retire a binding | `GET /api/v1/code/bindings`, `POST /api/v1/code/bindings/{id}/retire` |
 | Diagnostics | `GET /api/v1/code/attempts`, `GET /api/v1/code/decisions`, `GET /api/v1/code/refusals`, `GET /api/v1/code/token-windows` |
@@ -136,6 +153,8 @@ Enable **Research tools (Z.ai MCP)** in the route editor or bind one enabled glo
 Authorized keys (`inference` + route + pool) get generated MCP snippets for Codex (`[mcp_servers."olp_<slug>_<service>"]`), OpenCode (`mcp`), and Claude Code (companion `.mcp.json` in `additional_files`), all reading `OLP_API_KEY`. Sessions are shared across replicas (1h idle / 24h max, 32 per key, 10,000 per installation; 2m timeout, 1 MiB input, 8 MiB output, 1 MiB SSE event), authenticate SSE resume IDs, answer upstream MCP pings locally, and never replay dispatched calls or affect inference health.
 
 ## Client configuration
+
+`POST /api/v1/code/client-compatibility` takes `project_id`, a subscription or runner `adapter` and a list of `models`. Each entry in the returned `models` list contains the requested `model`, its `native_clients` and all clients supported with translation enabled in `translated_clients`. This read-only check uses the adapter's protocol rules. It does not contact the provider or check live account availability.
 
 `GET /api/v1/code/routes/{id}/client-config` generates platform-specific fragments (`platform=linux|macos|windows`, reading `OLP_API_KEY`, never embedding secrets). Use `GET /code/{slug}/models` or `GET /code/{slug}/v1/models` with an authorized `inference` key to see models, clients, paths and transports available on that code route. The ordinary `GET /v1/models` endpoint lists inference route slugs and requires `models_read`.
 

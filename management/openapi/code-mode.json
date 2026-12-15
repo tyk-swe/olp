@@ -461,6 +461,66 @@
         ]
       }
     },
+    "/api/v1/code/client-compatibility": {
+      "post": {
+        "operationId": "get_code_client_compatibility",
+        "x-olp-read-only": true,
+        "description": "Preview client support for one subscription or runner adapter without publishing a route or checking live model availability.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CodeClientCompatibilityRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Client support in the requested model order.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodeClientCompatibility"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "./shared.json#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "./shared.json#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "./shared.json#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "./shared.json#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
+          }
+        },
+        "security": [
+          {
+            "csrfToken": [],
+            "sessionCookie": [
+              "read"
+            ]
+          },
+          {
+            "managementToken": [
+              "read"
+            ]
+          }
+        ],
+        "tags": [
+          "code-mode"
+        ]
+      }
+    },
     "/api/v1/code/decisions": {
       "get": {
         "operationId": "list_code_decisions",
@@ -3713,6 +3773,76 @@
         ],
         "type": "object"
       },
+      "CodeClient": {
+        "enum": [
+          "codex",
+          "claude-code",
+          "opencode"
+        ],
+        "type": "string"
+      },
+      "CodeClientCompatibilityRequest": {
+        "type": "object",
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "adapter": {
+            "type": "string",
+            "minLength": 1
+          },
+          "models": {
+            "$ref": "#/components/schemas/CodeModelList"
+          }
+        },
+        "required": [
+          "project_id",
+          "adapter",
+          "models"
+        ]
+      },
+      "CodeClientCompatibility": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "models": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "model": {
+                  "type": "string"
+                },
+                "native_clients": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CodeClient"
+                  },
+                  "uniqueItems": true
+                },
+                "translated_clients": {
+                  "description": "All clients supported with translation enabled, including native clients.",
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CodeClient"
+                  },
+                  "uniqueItems": true
+                }
+              },
+              "required": [
+                "model",
+                "native_clients",
+                "translated_clients"
+              ]
+            }
+          }
+        },
+        "required": [
+          "models"
+        ]
+      },
       "CodeClientConfiguration": {
         "properties": {
           "adapters": {
@@ -3728,13 +3858,7 @@
             "type": "string"
           },
           "client": {
-            "description": "The client the configuration is for.",
-            "enum": [
-              "codex",
-              "claude-code",
-              "opencode"
-            ],
-            "type": "string"
+            "$ref": "#/components/schemas/CodeClient"
           },
           "client_version": {
             "type": "string"

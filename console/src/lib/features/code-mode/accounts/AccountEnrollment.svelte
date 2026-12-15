@@ -192,7 +192,7 @@
             if (provider.data) void grant.start(provider.data);
           }}
         >
-          {grant.busy ? 'Starting…' : 'Sign in / enroll subscription'}
+          {grant.busy ? 'Starting…' : 'Sign in to subscription'}
         </Button>
       </div>
       {#if supported && importProfile}
@@ -246,7 +246,7 @@
 {/snippet}
 
 {#if compact && !grant.enrollment && !error}
-  <Advanced label="Enroll or import a different credential">
+  <Advanced label="Use another sign-in">
     {@render controls()}
   </Advanced>
 {:else}
@@ -257,10 +257,6 @@
   .enrollment {
     display: grid;
     gap: 0.75rem;
-    padding: 0.875rem 1rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-card);
-    background: var(--surface);
   }
 
   .primary-enroll {

@@ -139,7 +139,7 @@ it('shares complete project inventories across code-mode views', async () => {
   expect(inventoryReads).toEqual({ accounts: 1, pools: 1, routes: 1 });
 });
 
-it('resolves pool names and exposes Connect client and Publish changes on routes', async () => {
+it('resolves pool names and exposes Connect and Publish changes on routes', async () => {
   serve(
     routes({
       'GET /api/v1/code/routes': {
@@ -151,16 +151,14 @@ it('resolves pool names and exposes Connect client and Publish changes on routes
     ['read', 'configure']
   );
 
-  const { target } = mountWithState(CodeManagement, managementProps('routes', { onQuickSetup: vi.fn() }), {
-    attach: true
-  });
+  const { target } = mountWithState(CodeManagement, managementProps('routes'), { attach: true });
 
   await eventually(() => {
     expect(target.textContent).toContain('Engineering Subscriptions');
     expect(target.textContent).toContain('Unpublished changes · Rev 2');
   });
   expect(target.textContent).not.toContain('pool-1');
-  expect(findButton(target, 'Connect client')).toBeDefined();
+  expect(findButton(target, 'Connect')).toBeDefined();
   expect(findButton(target, 'Publish changes')).toBeDefined();
 });
 
@@ -193,13 +191,139 @@ it('keeps an unsaved pool when refreshing its account choices fails', async () =
   expect(findControl(target, 'Pool name')?.value).toBe('On-call pool');
 });
 
-it('offers Quick setup in the empty routes state', async () => {
-  const onQuickSetup = vi.fn();
+it('clears the unsaved setup warning when navigating away from empty routes', async () => {
   serve(() => json({ items: [] }), ['read', 'configure']);
-  const { target } = mountWithState(CodeManagement, managementProps('routes', { onQuickSetup }), { attach: true });
-  await eventually(() => assert.isDefined(findButton(target, 'Quick setup')));
-  clickButton(target, 'Quick setup');
-  expect(onQuickSetup).toHaveBeenCalledOnce();
+  const onDraftChange = vi.fn();
+  const { target, unmount } = mountWithState(CodeManagement, managementProps('routes', { onDraftChange }), {
+    attach: true
+  });
+  await eventually(() => assert.isDefined(findButton(target, 'Set up a client')));
+  clickButton(target, 'Set up a client');
+  findControl(target, 'OpenCode').click();
+  await eventually(() => expect(onDraftChange).toHaveBeenLastCalledWith(true));
+  await unmount();
+  expect(onDraftChange).toHaveBeenLastCalledWith(false);
+});
+
+it('checks the chosen client before publishing and carries its translation choice through to setup', async () => {
+  const account = codeAccount({ models: ['coding-main'] });
+  const pool = codePool({ api_key_ids: ['permitted'] });
+  const route = codeRoute({ slug: 'codex-coding', models: account.models, translation: true });
+  const savePool = vi.fn<(request: Request) => typeof pool>(() => pool);
+  const save = vi.fn<(request: Request) => typeof route>(() => route);
+  const configure = vi.fn<(request: Request) => ReturnType<typeof codeClientConfiguration>>(() =>
+    codeClientConfiguration({
+      client: 'opencode',
+      supported_clients: ['codex', 'opencode'],
+      file: 'opencode.json',
+      format: 'json',
+      configuration: '{}'
+    })
+  );
+  const key = { project_id: 'atlas', created_by: 'owner', name: 'Laptop', scopes: ['inference'], allowed_routes: [] };
+  serve(
+    routes({
+      'GET /api/v1/code/accounts': { items: [account] },
+      'GET /api/v1/api-keys': {
+        items: [
+          { ...key, id: 'permitted', allowed_route_groups: ['tools'] },
+          { ...key, id: 'other', name: 'Build', allowed_routes: ['build'] },
+          { ...key, id: 'paused', name: 'Paused', paused_at: '2020-01-01T00:00:00Z' }
+        ]
+      },
+      'GET /api/v1/projects/atlas/route-groups': { groups: { tools: [route.slug] } },
+      'POST /api/v1/code/client-compatibility': async (request) => {
+        expect(await request.json()).toEqual({
+          project_id: account.project_id,
+          adapter: account.adapter,
+          models: account.models
+        });
+        return {
+          models: [{ model: account.models[0], native_clients: ['codex'], translated_clients: ['codex', 'opencode'] }]
+        };
+      },
+      'POST /api/v1/code/pools': savePool,
+      'POST /api/v1/code/routes': save,
+      'POST /api/v1/code/routes/route-1/publish': route,
+      'GET /api/v1/code/routes/route-1/client-config': configure
+    }),
+    ['read', 'keys', 'configure']
+  );
+  const { target } = mountWithState(
+    CodeSetupWizard,
+    { projectId: 'atlas', gatewayURL: 'https://olp.example', onGatewayURLChange: vi.fn(), onClose: vi.fn() },
+    { attach: true }
+  );
+  findControl(target, 'OpenCode').click();
+  setFieldValue(await eventually(() => findControl(target, 'Subscription account', HTMLSelectElement)), account.id);
+  clickButton(target, 'Continue');
+  await eventually(() => expect(target.textContent).toContain('Enable translation to use OpenCode'));
+  expect(target.textContent).not.toContain('Paused');
+  expect(target.textContent).not.toContain('Build');
+  (await eventually(() => findControl(target, 'Laptop'))).click();
+  flushSync();
+  expect(findButton(target, 'Create and publish')?.disabled).toBe(true);
+  expect(savePool).not.toHaveBeenCalled();
+  findControl(target, 'Translate between client protocols').click();
+  flushSync();
+  clickButton(target, 'Create and publish');
+  await eventually(() => expect(target.textContent).toContain('opencode.json'));
+  expect(await savePool.mock.calls[0][0].json()).toMatchObject({
+    api_key_ids: ['permitted'],
+    kind: 'personal',
+    owner_user_id: 'owner'
+  });
+  expect(await save.mock.calls[0][0].json()).toMatchObject({ translation: true, models: account.models });
+  expect(new URL(configure.mock.calls[0][0].url).searchParams.get('client')).toBe('opencode');
+});
+
+it('suggests related models for a signed-in subscription and only creates the account with confirmed IDs', async () => {
+  const provider = { id: 'connection', name: 'Personal', kind: 'plugin', project_id: 'atlas' };
+  const saveAccount = vi.fn<(request: Request) => ReturnType<typeof codeAccount>>(() => codeAccount());
+  serve(
+    routes({
+      'GET /api/v1/code/accounts': { items: [codeAccount({ models: ['small', 'large'] })] },
+      'GET /api/v1/providers': { items: [provider] },
+      'GET /api/v1/providers/connection': {
+        ...provider,
+        configuration: { kind: 'plugin', profile_id: 'codex-subscription', auth_mode: 'grant' }
+      },
+      'GET /api/v1/providers/connection/credentials': {
+        items: [{ id: 'credential', grant: { principal: 'alex' }, version: 1 }]
+      },
+      'POST /api/v1/code/accounts': saveAccount,
+      'POST /api/v1/code/pools': codePool(),
+      'POST /api/v1/code/routes': codeRoute(),
+      'POST /api/v1/code/routes/route-1/publish': codeRoute(),
+      'GET /api/v1/code/routes/route-1/client-config': codeClientConfiguration()
+    }),
+    ['read', 'configure']
+  );
+  const { target } = mountWithState(
+    CodeSetupWizard,
+    { projectId: 'atlas', gatewayURL: 'https://olp.example', onGatewayURLChange: vi.fn(), onClose: vi.fn() },
+    { attach: true }
+  );
+  setFieldValue(await eventually(() => findControl(target, 'Subscription account', HTMLSelectElement)), 'new');
+  const picker = await eventually(() => findControl(target, 'Subscription connection', HTMLSelectElement));
+  await eventually(() => expect(picker.textContent).toContain(provider.name));
+  setFieldValue(picker, provider.id);
+  await eventually(() => expect(target.textContent).toContain('Signed in as alex'));
+  await eventually(() => expect(findButton(target, '+ small')).toBeDefined());
+  clickButton(target, 'Continue');
+  expect(saveAccount).not.toHaveBeenCalled();
+  clickButton(target, '+ small');
+  clickButton(target, 'Continue');
+  findControl(target, 'Assign keys later').click();
+  flushSync();
+  clickButton(target, 'Create and publish');
+  await eventually(() => expect(target.textContent).toContain('Assign an API key'));
+  expect(await saveAccount.mock.calls[0][0].json()).toMatchObject({
+    credential_id: 'credential',
+    provider_id: provider.id,
+    name: provider.name,
+    models: ['small']
+  });
 });
 
 it('auto-fills pool models in RouteEditor and only shows Codex opt-ins for Codex pools', async () => {
@@ -455,14 +579,14 @@ it('publishes only approved Gemini models through an existing share with automat
     { projectId: 'atlas', gatewayURL: '', onGatewayURLChange: vi.fn(), onClose: vi.fn() },
     { attach: true }
   );
-  await eventually(() => expect(findButton(target, 'Use existing account (1)')).toBeDefined());
-  clickButton(target, 'Use existing account (1)');
+  const accountPicker = await eventually(() => findControl(target, 'Subscription account', HTMLSelectElement));
+  setFieldValue(accountPicker, 'acc-1');
   clickButton(target, 'Continue');
   await eventually(() => expect(target.textContent).toContain('Approved'));
   expect(target.textContent).not.toContain('Disconnected');
   expect(target.textContent).not.toContain('Create new pool');
   expect(findControl(target, 'Translate between client protocols', HTMLInputElement).checked).toBe(true);
-  clickButton(target, 'Create & publish route');
+  clickButton(target, 'Create and publish');
   await eventually(() => expect(save).toHaveBeenCalledOnce());
   await eventually(() => expect(publish).toHaveBeenCalledOnce());
   expect(await save.mock.calls[0][0].json()).toMatchObject({
@@ -508,20 +632,20 @@ it('filters reusable pools by selected account, offers translation and prevents 
     { attach: true }
   );
 
-  await eventually(() => expect(findButton(target, 'Use existing account (1)')).toBeDefined());
-  clickButton(target, 'Use existing account (1)');
+  const accountPicker = await eventually(() => findControl(target, 'Subscription account', HTMLSelectElement));
+  setFieldValue(accountPicker, 'acc-1');
   await eventually(() => expect(target.textContent).toContain('Codex One'));
   clickButton(target, 'Continue');
 
-  await eventually(() => expect(findButton(target, 'Use existing pool')).toBeDefined());
-  clickButton(target, 'Use existing pool');
+  await eventually(() => expect(findControl(target, 'Use existing pool')).toBeDefined());
+  findControl(target, 'Use existing pool').click();
   await eventually(() => expect(target.textContent).toContain('Matching Pool'));
   expect(target.textContent).not.toContain('Unrelated Pool');
 
   const translation = findControl(target, 'Translate between client protocols', HTMLInputElement);
   assert.instanceOf(translation, HTMLInputElement);
   translation.click();
-  clickButton(target, 'Create & publish route');
+  clickButton(target, 'Create and publish');
   await eventually(() => expect(findButton(target, 'Publishing…')?.disabled).toBe(true));
 
   const dialog = target.querySelector<HTMLDialogElement>('dialog');
@@ -533,7 +657,7 @@ it('filters reusable pools by selected account, offers translation and prevents 
   expect(onClose).not.toHaveBeenCalled();
 
   heldRoute.resolve(json({ id: 'route-1', slug: 'codex-coding', etag: 'r-1' }));
-  await eventually(() => expect(target.textContent).toContain('/code/codex-coding is ready'));
+  await eventually(() => expect(target.textContent).toContain('Assign an API key'));
   expect(routeBodies).toEqual([expect.objectContaining({ translation: true })]);
 });
 
@@ -578,8 +702,48 @@ it('disables account-mode switching while enrollment is active', () => {
     },
     { attach: true }
   );
-  expect(findButton(target, 'Connect new subscription')?.disabled).toBe(true);
-  expect(findButton(target, 'Use existing account (1)')?.disabled).toBe(true);
+  expect(findControl(target, 'Subscription account', HTMLSelectElement).disabled).toBe(true);
+  expect(findControl(target, 'Choose later').matches(':disabled')).toBe(true);
+});
+
+it('keeps the saved route address when switching accounts after a rejected publication', async () => {
+  const first = codeAccount();
+  const second = codeAccount({ id: 'acc-2', adapter: 'claude', models: ['replacement'] });
+  const draft = codeRoute({ slug: 'work', published_at: null });
+  const update = vi.fn<(request: Request) => CodeRoute>(() => draft);
+  const publish = vi
+    .fn(() => json(codeRoute({ slug: draft.slug })))
+    .mockImplementationOnce(() => problem(422, 'Change account'));
+  serve(
+    routes({
+      'GET /api/v1/code/accounts': { items: [first, second] },
+      'POST /api/v1/code/pools': codePool(),
+      'PUT /api/v1/code/pools/pool-1': codePool({ account_ids: [second.id] }),
+      'POST /api/v1/code/routes': draft,
+      'PUT /api/v1/code/routes/route-1': update,
+      'POST /api/v1/code/routes/route-1/publish': publish,
+      'GET /api/v1/code/routes/route-1/client-config': codeClientConfiguration()
+    }),
+    ['read', 'configure']
+  );
+  const { target } = mountWithState(
+    CodeSetupWizard,
+    { projectId: 'atlas', gatewayURL: 'https://olp.example', onGatewayURLChange: vi.fn(), onClose: vi.fn() },
+    { attach: true }
+  );
+  setFieldValue(await eventually(() => findControl(target, 'Subscription account', HTMLSelectElement)), first.id);
+  clickButton(target, 'Continue');
+  setFieldValue(findControl(target, 'Route slug'), draft.slug);
+  findControl(target, 'Assign keys later').click();
+  flushSync();
+  clickButton(target, 'Create and publish');
+  await eventually(() => expect(target.textContent).toContain('Change account'));
+  clickButton(target, 'Back');
+  setFieldValue(findControl(target, 'Subscription account', HTMLSelectElement), second.id);
+  clickButton(target, 'Continue');
+  clickButton(target, 'Create and publish');
+  await eventually(() => expect(publish).toHaveBeenCalledTimes(2));
+  expect(await update.mock.calls[0][0].json()).toMatchObject({ slug: draft.slug, models: second.models });
 });
 
 it('resumes pending wizard publication without rewriting the route after an uncertain failure', async () => {

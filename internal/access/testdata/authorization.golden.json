@@ -302,6 +302,7 @@
     "POST /api/v1/code/accounts/{id}/allowance-reads": "YYYY----YYYY--",
     "POST /api/v1/code/bindings/{id}/retire": "YYYY----YYYY--",
     "POST /api/v1/code/budgets": "YYYY----YYYY--",
+    "POST /api/v1/code/client-compatibility": "YYYYYYYYYYYY--",
     "POST /api/v1/code/plugin-builds": "Y-------------",
     "POST /api/v1/code/plugin-builds/{id}/revoke": "Y-------------",
     "POST /api/v1/code/plugin-runners": "YYYYYYYY------",

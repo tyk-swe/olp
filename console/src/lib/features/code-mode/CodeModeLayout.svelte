@@ -1,7 +1,9 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import { createQuery } from '@tanstack/svelte-query';
-  import Button from '#lib/components/Button.svelte';
+  import { goto } from '$app/navigation';
+  import { resolve } from '$app/paths';
+  import { page } from '$app/state';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import QueryError from '#lib/components/QueryError.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
@@ -10,7 +12,6 @@
   import { authLifecycle } from '#lib/session/lifecycle.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import SectionLayout from '#lib/shell/SectionLayout.svelte';
-  import CodeSetupWizard from '#lib/features/code-mode/setup/CodeSetupWizard.svelte';
   import { setCodeModeContext } from './codeModeState.svelte';
   import { readStoredGatewayURL, saveStoredGatewayURL } from './inventory';
 
@@ -24,11 +25,17 @@
   let projectId = $state('');
   let draftDirty = $state(false);
   let gatewayURL = $state(readStoredGatewayURL());
-  let quickSetupOpen = $state(false);
 
   guardUnsavedChanges(() => draftDirty);
 
+  const requestedProject = $derived(
+    page.url.pathname.endsWith('/activity') ? page.url.searchParams.get('project_id') : null
+  );
   $effect(() => {
+    if (requestedProject && projects.data?.some((project) => project.id === requestedProject)) {
+      projectId = requestedProject;
+      return;
+    }
     if (projects.data && !projects.data.some((project) => project.id === projectId)) {
       projectId = projects.data[0]?.id ?? '';
     }
@@ -44,7 +51,11 @@
     if (select.value === projectId) return;
     if (confirmDiscardChanges(draftDirty)) {
       draftDirty = false;
-      projectId = select.value;
+      if (requestedProject) {
+        void goto(resolve(`code-mode/activity?project_id=${select.value}`), { replace: true });
+      } else {
+        projectId = select.value;
+      }
     } else {
       select.value = projectId;
     }
@@ -74,20 +85,11 @@
     setGatewayURL,
     setDraftDirty(dirty) {
       draftDirty = dirty;
-    },
-    openQuickSetup() {
-      if (allowed && projectId) quickSetupOpen = true;
     }
   });
 </script>
 
 <SectionLayout>
-  {#snippet actions()}
-    {#if allowed && projectId}
-      <Button variant="primary" onclick={() => (quickSetupOpen = true)}>Quick setup</Button>
-    {/if}
-  {/snippet}
-
   <div class="code-mode">
     {#if !readable}
       <EmptyState title="Nothing here for your role" />
@@ -120,21 +122,12 @@
       {/if}
     {/if}
   </div>
-
-  {#if quickSetupOpen && projectId}
-    <CodeSetupWizard
-      {projectId}
-      {gatewayURL}
-      onGatewayURLChange={setGatewayURL}
-      onClose={() => (quickSetupOpen = false)}
-    />
-  {/if}
 </SectionLayout>
 
 <style>
   .code-mode {
     display: grid;
-    gap: 1.25rem;
+    gap: 0.75rem;
   }
 
   .project-bar {
