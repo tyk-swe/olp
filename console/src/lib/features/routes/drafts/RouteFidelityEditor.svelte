@@ -5,7 +5,7 @@
   import { fidelityOptions, type FidelityMode } from './routeFidelity.js';
   let { editor }: { editor: RouteDraftEditorState } = $props();
   const mode = $derived<FidelityMode>(editor.fidelity.mode ?? 'strict');
-  const saved = $derived(editor.draft.data?.fidelity?.mode);
+  const saved = $derived(editor.configuration?.fidelity?.mode);
   const changed = $derived(!editor.isNew && saved !== undefined && mode !== saved);
   function change(value: string) {
     editor.fidelity = { mode: value as FidelityMode };
@@ -24,7 +24,7 @@
   />
   {#if changed}<div role="status">
       <Callout tone="warning">
-        Draft fidelity changes from {saved} to {mode}. Activation publishes the change as a new revision of this route.
+        Publishing changes route fidelity from {saved} to {mode}.
       </Callout>
     </div>{/if}
 </section>

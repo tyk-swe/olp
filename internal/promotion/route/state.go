@@ -41,16 +41,12 @@ func Read(ctx context.Context, q database.Queryer, directory promotion.Directory
 	published := promotion.Map(stored, func(r routes.PublishedRoute) Route {
 		return routeOf(r.OpenDraft, projectName(directory, r.ProjectID), r.Retired, providerNames)
 	})
-	templates, err := readTemplates(ctx, q, directory)
-	if err != nil {
-		return State{}, err
-	}
 	drafts, err := routes.ReadOpenDrafts(ctx, q)
 	if err != nil {
 		return State{}, err
 	}
 	return State{
-		Configuration: Configuration{Routes: published, Templates: templates},
+		Configuration: Configuration{Routes: published},
 		published:     promotion.Index(stored, func(r routes.PublishedRoute) string { return r.Slug }),
 		drafts: promotion.Associate(drafts, func(d routes.OpenDraft) (string, routes.OpenDraft) {
 			return draftKey(d.Slug, projectName(directory, d.ProjectID)), d

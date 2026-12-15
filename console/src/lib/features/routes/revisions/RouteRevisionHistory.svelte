@@ -81,7 +81,7 @@
       (input, requestId) => restoreRouteRevision(input.routeId, input.revisionId, requestId),
       async (restored) => {
         await queryClient.invalidateQueries({ queryKey: routeKeys.lists }, { throwOnError: true });
-        await goto(resolve(`routes/${restored.id}`));
+        await goto(resolve(`routes/${restored.id}?draft=1`));
       },
       {
         key: `restore-${revision.id}`,

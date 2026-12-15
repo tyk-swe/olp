@@ -1,4 +1,11 @@
 <script lang="ts">
+  import { tick } from 'svelte';
+  import Advanced from '#lib/components/Advanced.svelte';
+  import QueryError from '#lib/components/QueryError.svelte';
+  import Skeleton from '#lib/components/Skeleton.svelte';
+  import CheckField from '#lib/components/CheckField.svelte';
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
+  import type { FieldErrors } from '#lib/editing/validation.js';
   import InputField from '#lib/components/InputField.svelte';
   import Button from '#lib/components/Button.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
@@ -16,7 +23,8 @@
   import {
     compileApiKeyPolicy,
     createApiKeyFormState,
-    type ApiKeyPolicyCommand
+    type ApiKeyPolicyResult,
+    type PolicyField
   } from '#lib/features/access/api-keys/apiKeyPolicy.js';
   import ApiKeyScopeFields from './ApiKeyScopeFields.svelte';
   import ApiKeyRateFields from './ApiKeyRateFields.svelte';
@@ -27,6 +35,7 @@
   let {
     editing,
     overlaps,
+    budget,
     busy,
     submitError,
     canManage: permissionToManage,
@@ -34,25 +43,24 @@
     onSubmit,
     onSaved,
     onCancel,
-    onClearError
+    errors
   }: {
     editing: ApiKey | null;
     overlaps: ApiKey['active_overlaps'];
+    budget: ApiKey['budget'] | undefined;
     busy: string;
     submitError: string;
     canManage: boolean;
     publicationBlocked?: boolean;
-    onSubmit: (command: ApiKeyPolicyCommand) => boolean | Promise<boolean>;
+    onSubmit: (result: ApiKeyPolicyResult) => boolean | Promise<boolean>;
     onSaved: () => void;
     onCancel: () => void;
-    onClearError: () => void;
+    errors: FieldErrors<PolicyField>;
   } = $props();
 
   const canManage = $derived(permissionToManage && !editing?.workload_issuer_id);
 
   let form = $state(createApiKeyFormState());
-  let errors = $state<Record<string, string>>({});
-  let formError = $state('');
   let dirty = $state(false);
   let editRevision = 0;
   let initialized = $state(false);
@@ -92,27 +100,23 @@
     const root = formElement.closest('main') ?? formElement;
 
     if (!canManage || busy || publicationBlocked) return;
-    onClearError();
 
     const result = compileApiKeyPolicy(
       form,
       editing ? { kind: 'update', key: editing } : { kind: 'create' },
       holdsIncompleteDateTime(formElement)
     );
-    if (!result.ok) {
-      errors = result.errors;
-      formError = result.formError;
-      await focusFormError(root);
-      return;
-    }
-    errors = {};
-    formError = '';
     const submittedRevision = editRevision;
-    const saved = await onSubmit(result.command);
+    const saved = await onSubmit(result);
     if (saved && editRevision === submittedRevision) {
       dirty = false;
       onSaved();
-    } else if (!saved) await focusFormError(root);
+    } else if (!saved) {
+      await tick();
+      const advancedError = formElement.querySelector('details [aria-invalid="true"], details [data-error-summary]');
+      advancedError?.closest('details')?.toggleAttribute('open', true);
+      await focusFormError(root);
+    }
   }
 </script>
 
@@ -120,42 +124,103 @@
   title={editing ? (canManage ? 'Edit key' : 'Key details') : 'New API key'}
   description={!services.limitsEnforced ? 'Limits are saved but not enforced on this installation.' : undefined}
 />
-{#if submitError || formError}<div
-    class="inline-problem"
-    role="alert"
-    tabindex="-1"
-    data-error-summary
-    use:focusErrorSummary
-  >
-    {submitError || formError}
+{#if submitError}<div class="inline-problem" role="alert" tabindex="-1" data-error-summary use:focusErrorSummary>
+    {submitError}
   </div>{/if}
 
 <p class="sr-only" role="status">{busy ? 'Saving key policy…' : ''}</p>
 <form class="card key-form" aria-busy={Boolean(busy)} onsubmit={submit} oninput={touch} onchange={touch} novalidate>
-  <section aria-labelledby="identity-heading">
-    <h2 id="identity-heading">Basics</h2>
-    <div class="form-grid">
-      <InputField label="Key name" bind:value={form.name} disabled={!canManage} error={errors.name} />
-      <InputField
-        label="Expires at (optional)"
-        type="datetime-local"
-        bind:value={form.expiresAt}
-        disabled={!canManage}
-        error={errors.expiresAt}
-      />
-      {#if !editing}<ProjectScopeField id="key-project" bind:value={form.projectId} disabled={!canManage} />{:else}<div
-          class="form-field"
-        >
-          <span class="muted">Project</span><span>
-            {editing.project_name ?? 'Installation-wide'}
-          </span>
-        </div>{/if}
-    </div>
-  </section>
+  <fieldset class="fields" disabled={Boolean(busy) || !canManage}>
+    <section aria-labelledby="identity-heading">
+      <h2 id="identity-heading">Basics</h2>
+      <div class="form-grid">
+        <InputField label="Key name" bind:value={form.name} disabled={!canManage} error={errors.name} />
+        <InputField
+          label="Expires at (optional)"
+          type="datetime-local"
+          bind:value={form.expiresAt}
+          disabled={!canManage}
+          error={errors.expiresAt}
+        />
+        {#if !editing}<ProjectScopeField
+            id="key-project"
+            bind:value={form.projectId}
+            disabled={!canManage}
+          />{:else}<div class="form-field">
+            <span class="muted">Project</span><span>
+              {editing.project_name ?? 'Installation-wide'}
+            </span>
+          </div>{/if}
+      </div>
+    </section>
+    <section aria-labelledby="routes-heading">
+      <h2 id="routes-heading">Allowed routes</h2>
+      <p class="section-help">
+        {form.allowedRouteGroups.trim() ? 'Route groups also grant access.' : 'None checked = all routes.'}
+      </p>
+      <div class="routes">
+        {#if routes.isPending}<Skeleton label="Loading routes…" rows={2} />{:else if routes.isError}<QueryError
+            query={routes}
+            message="Routes are unavailable, so route restrictions cannot be reviewed."
+          />{:else}{#each routes.data ?? [] as route (route.id)}<CheckField
+              checked={form.allowedRoutes.includes(route.slug)}
+              disabled={!canManage}
+              onchange={(event) =>
+                (form.allowedRoutes = toggle(form.allowedRoutes, route.slug, event.currentTarget.checked))}
+            >
+              <code>{route.slug}</code>
+            </CheckField>
+          {/each}{#if !routes.data?.length}
+            <span>No routes are configured yet.</span>
+          {/if}
+        {/if}
+      </div>
+    </section>
+
+    <section aria-labelledby="limits-heading">
+      <h2 id="limits-heading">Limits (optional)</h2>
+      <div class="form-grid">
+        <InputField
+          label="Requests per minute"
+          type="number"
+          min="1"
+          inputmode="numeric"
+          value={form.requestsPerMinute}
+          oninput={(event) => (form.requestsPerMinute = event.currentTarget.value)}
+          disabled={!canManage}
+          error={errors.requestsPerMinute}
+        />
+        <InputField
+          label="Tokens per minute"
+          type="number"
+          min="1"
+          inputmode="numeric"
+          value={form.tokensPerMinute}
+          oninput={(event) => (form.tokensPerMinute = event.currentTarget.value)}
+          disabled={!canManage}
+          error={errors.tokensPerMinute}
+        />
+        <InputField
+          label="Monthly cost budget"
+          error={errors.monthlyCostLimit}
+          inputmode="decimal"
+          placeholder="100.00"
+          bind:value={form.monthlyCostLimit}
+          disabled={!canManage}
+        />
+      </div>
+      <p class="section-help">Leave blank for no limit. Budgets use the installation currency and time zone.</p>
+      {#if budget && services.limitsEnforced}
+        <ApiKeySpendingFields {budget} />
+      {/if}
+    </section>
+    <Advanced label="Advanced access & limits">
+      <FormErrorSummary message={errors.advanced} />
+      <ApiKeyScopeFields bind:form {errors} {canManage} {toggle} {touch} />
+      <ApiKeyRateFields bind:form {errors} {canManage} {groups} {matchingGroups} />
+    </Advanced>
+  </fieldset>
   <ApiKeyOverlaps overlaps={overlaps ?? []} />
-  <ApiKeyScopeFields bind:form {errors} {canManage} {busy} {publicationBlocked} {routes} {toggle} {touch} />
-  <ApiKeyRateFields bind:form {errors} {canManage} {services} />
-  <ApiKeySpendingFields bind:form {errors} {canManage} {editing} {services} {groups} {matchingGroups} />
   {#if publicationBlocked}<p class="section-help" role="status">
       Save the routing policy before publishing this key.
     </p>{/if}
@@ -187,13 +252,28 @@
     padding: var(--pad-card);
   }
 
-  .key-form > :global(section) {
+  .fields {
+    display: grid;
+    gap: 1.25rem;
+  }
+
+  .form-grid {
+    grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr));
+  }
+
+  .routes {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1.25rem;
+  }
+
+  .fields > section {
     display: grid;
     gap: var(--space);
   }
 
-  .key-form > :global(section ~ section) {
-    padding-top: 1.5rem;
+  .fields > section + section {
+    padding-top: 1.25rem;
     border-top: 1px solid var(--border-hairline);
   }
 

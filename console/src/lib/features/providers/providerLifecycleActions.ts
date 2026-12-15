@@ -1,57 +1,59 @@
 import type { QueryClient } from '@tanstack/svelte-query';
 import { errorMessage } from '#lib/management/http.js';
 import type { MutationIntent } from '#lib/editing/mutationIntent.js';
-import { providerKeys } from '#lib/domain/providers/api.js';
-import {
-  activateProvider,
-  disableProvider,
-  isProviderInUse,
-  probeProvider,
-  restoreProviderAsDraft,
-  updateProvider
-} from './providers';
+import { providerKeys, type Provider } from '#lib/domain/providers/api.js';
+import { activateProvider, disableProvider, isProviderInUse, probeProvider, updateProvider } from './providers';
 import type { ProviderModelPage } from '#lib/features/providers/models/models.js';
-import { buildUpdateProviderInput, type ProviderEditValues } from './providerEditor';
-import { disableNotice, probeSummary } from './providerReadiness';
-import { activationReceipt, followUpReceipt, type ProviderWrite } from './providerWrite';
+import type { UpdateProviderInput } from './providers';
+import { activationReady, disableNotice, probeSummary } from './providerReadiness';
+import { activationReceipt, type ProviderWrite } from './providerWrite';
 
 export async function saveDraft(
   write: ProviderWrite,
   queryClient: QueryClient,
+  intent: MutationIntent,
   draft: {
     readonly overwrite: boolean;
     readonly snapshotEtag: string | null;
-    readonly values: ProviderEditValues | undefined;
+    readonly input: UpdateProviderInput;
     readonly version: () => number;
     readonly onSaved: (etag: string, stillDirty: boolean) => void;
   }
 ) {
   const current = write.writable();
-  const { values } = draft;
-  if (!current || !values) return false;
+  if (!current) return false;
   return write.run('save', async (isCurrent) => {
     if (!draft.snapshotEtag) throw new Error('Reload the provider before saving.');
     const submittedVersion = draft.version();
-    const updated = await updateProvider(
-      current.id,
-      draft.overwrite ? undefined : draft.snapshotEtag,
-      buildUpdateProviderInput(values)
-    );
+    const updated = await updateProvider(current.id, draft.overwrite ? undefined : draft.snapshotEtag, draft.input);
     if (!isCurrent()) return;
     const stillDirty = draft.version() !== submittedVersion;
     draft.onSaved(updated.etag, stillDirty);
     queryClient.setQueriesData<ProviderModelPage>({ queryKey: providerKeys.modelsOf(current.id) }, (page) =>
       page ? { ...page, provider: updated } : page
     );
-    write.resetModelPage();
-    await write.observe(
-      activationReceipt(
-        current.id,
-        stillDirty ? 'Draft saved. You have additional unsaved changes.' : 'Provider draft settings saved.'
-      ),
-      isCurrent
-    );
+    const apply = current.state === 'active' || activationReady(updated);
+    if (apply) await applySavedChange(write, intent, updated, isCurrent);
+    if (isCurrent())
+      await write.observe(
+        activationReceipt(current.id, apply ? 'Provider settings applied.' : 'Provider settings saved.'),
+        isCurrent
+      );
   });
+}
+
+export async function applySavedChange(
+  write: ProviderWrite,
+  intent: MutationIntent,
+  updated: Pick<Provider, 'id' | 'etag'>,
+  isCurrent: () => boolean
+) {
+  try {
+    await intent.submit({ id: updated.id, etag: updated.etag }, activateProvider);
+  } catch (error) {
+    if (isCurrent()) await write.refresh();
+    throw error;
+  }
 }
 
 export async function probe(write: ProviderWrite, dirty: boolean) {
@@ -96,20 +98,5 @@ export async function disable(
       if (!isProviderInUse(error)) throw error;
       onReferenceConflict(errorMessage(error));
     }
-  });
-}
-
-export async function restoreAsDraft(write: ProviderWrite, intent: MutationIntent) {
-  const current = write.writable();
-  if (!current) return false;
-  return write.run('detail-restore-draft', async (isCurrent) => {
-    const submission = intent.prepare(current.id, () => ({ id: current.id, etag: current.etag }));
-    await restoreProviderAsDraft(submission.input, submission.requestId);
-    if (!isCurrent()) return;
-    intent.reset();
-    await write.observe(
-      followUpReceipt(current.id, 'Provider restored as a draft. Stored capabilities are declared again.'),
-      isCurrent
-    );
   });
 }

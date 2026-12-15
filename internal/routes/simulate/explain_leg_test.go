@@ -55,12 +55,12 @@ func TestExplainSharesTheNamedAttemptBudget(t *testing.T) {
 			s := NewAPI(&access.Server{}, Config{})
 			input := simulationInput{Operation: "generation", simulationOptions: simulationOptions{Surface: "openai", Mode: "unary", Preferences: tc.preferences}}
 			result, err := s.explain(testSimulationState(t), snapshot, primary, input)
-			if err != nil || len(result.Legs) != 2 || len(result.Legs[1].Decisions) != 2 {
+			if err != nil || len(result) != 2 {
 				t.Fatalf("expected two delegated decisions: %+v %v", result, err)
 			}
-			first, second := result.Legs[1].Decisions[0], result.Legs[1].Decisions[1]
+			first, second := result[0], result[1]
 			if !first.Eligible || ptr.Value(first.Attempt) != 1 || second.Eligible || second.Attempt != nil || ptr.Value(second.Reason) != "attempt_budget_exhausted" {
-				t.Fatalf("expected one eligible attempt, got %+v", result.Legs[1].Decisions)
+				t.Fatalf("expected one eligible attempt, got %+v", result)
 			}
 		})
 	}
@@ -85,24 +85,22 @@ func TestExplainFollowsOnlyAuthorizedContextFallbacks(t *testing.T) {
 	}
 	s := NewAPI(&access.Server{}, Config{})
 	for _, tc := range []struct {
-		routes  []string
-		outcome string
-		count   int
+		routes []string
+		count  int
 	}{
-		{[]string{named.Slug}, routing.FallbackForbidden, 1},
-		{[]string{named.Slug, backup.Slug}, routing.FallbackPlanned, 2},
+		{[]string{named.Slug}, 1},
+		{[]string{named.Slug, backup.Slug}, 2},
 	} {
 		state := testSimulationState(t)
 		state.authority = keyauthority.Authority{ID: uuid.NewString(), Policy: keyauthority.KeyPolicy{Scopes: []string{"inference"}, AllowedRoutes: tc.routes}}
-		result, err := s.explain(state, snapshot, named, input)
-		if err != nil || len(result.Fallbacks) != 1 || result.Fallbacks[0].Outcome != tc.outcome {
-			t.Fatalf("allowed routes %v, fallback = %+v, error %v", tc.routes, result.Fallbacks, err)
+		decisions, err := s.explain(state, snapshot, named, input)
+		if err != nil {
+			t.Fatal(err)
 		}
-		decisions := result.decisions()
 		if len(decisions) != tc.count || ptr.Value(decisions[0].Reason) != "context_length_exceeded" || decisions[0].Attempt != nil {
 			t.Fatalf("expected the context refusal first for routes %v, got %+v", tc.routes, decisions)
 		}
-		if tc.outcome == routing.FallbackPlanned && (decisions[1].TargetID != backup.Targets[0].ID || ptr.Value(decisions[1].Attempt) != 1) {
+		if tc.count == 2 && (decisions[1].TargetID != backup.Targets[0].ID || ptr.Value(decisions[1].Attempt) != 1) {
 			t.Fatalf("expected the backup to serve the named request, got %+v", decisions[1])
 		}
 	}
@@ -127,7 +125,7 @@ func TestExplainAppliesSessionPromptKeyOnlyWithAttribution(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		decision := decisionWithContextLimit(t, result.Legs[0])
+		decision := decisionWithContextLimit(t, result)
 		if decision.Eligible != (labels == nil) || labels != nil && ptr.Value(decision.Reason) != "parameter_not_supported" {
 			t.Errorf("attribution %v gave eligibility %t, reason %s", labels, decision.Eligible, ptr.Value(decision.Reason))
 		}
@@ -189,15 +187,15 @@ func TestExplainKeepsWeightedOrderWhenCallerCostExempt(t *testing.T) {
 		state := testSimulationState(t)
 		state.inputs = inputs
 		result, err := s.explain(state, snapshot, route, input)
-		if err != nil || len(result.Legs) != 1 {
+		if err != nil || len(result) != len(route.Targets) {
 			t.Fatalf("simulation: %+v %v", result, err)
 		}
-		for _, decision := range result.Legs[0].Decisions {
+		for _, decision := range result {
 			if decision.Attempt == nil {
 				t.Fatalf("every target must be attempted: %+v %s", decision.Decision, *decision.Reason)
 			}
 		}
-		return slices.SortedFunc(slices.Values(result.Legs[0].Decisions), func(a, b inspectedDecision) int { return cmp.Compare(*a.Attempt, *b.Attempt) })
+		return slices.SortedFunc(slices.Values(result), func(a, b inspectedDecision) int { return cmp.Compare(*a.Attempt, *b.Attempt) })
 	}
 	providers := func(decisions []inspectedDecision) []string {
 		return []string{decisions[0].ProviderID, decisions[1].ProviderID}
@@ -247,7 +245,7 @@ func pricedPreviewFixture(t *testing.T, dialect string) func(request string, fix
 		if err != nil {
 			t.Fatal(err)
 		}
-		return decisionWithContextLimit(t, result.Legs[0])
+		return decisionWithContextLimit(t, result)
 	}
 }
 
@@ -343,9 +341,13 @@ func TestExplainStreamingSelectorWithoutSampleRequest(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		leg := result.Legs[0]
-		if len(leg.Selectors) != 1 || leg.Selectors[0].Matched != (mode == "streaming") {
-			t.Errorf("%s preview selected %+v", mode, leg.Selectors)
+		if len(result) != len(route.Targets) {
+			t.Fatalf("%s decisions = %+v", mode, result)
+		}
+		for _, decision := range result {
+			if (ptr.Value(decision.Selector) == "stream") != (mode == "streaming") {
+				t.Errorf("%s preview selected %v", mode, decision.Selector)
+			}
 		}
 	}
 }
@@ -377,11 +379,10 @@ func TestExplainMediaStreamingSelector(t *testing.T) {
 		{"unary", `{"model":"review","prompt":"a red fox"}`, route.Targets[1].ID},
 	} {
 		input := simulationInput{Operation: "image_generation", Request: []byte(tc.request), simulationOptions: simulationOptions{Surface: "openai", Mode: tc.mode}}
-		result, err := s.explain(testSimulationState(t), snapshot, route, input)
+		decisions, err := s.explain(testSimulationState(t), snapshot, route, input)
 		if err != nil {
 			t.Fatal(err)
 		}
-		decisions := result.decisions()
 		if len(decisions) != 2 || !decisions[0].Eligible || decisions[0].TargetID != tc.target || decisions[1].Eligible {
 			t.Errorf("%s preview with %q expected target %s, got %+v", tc.mode, tc.request, tc.target, decisions)
 		}

@@ -1,105 +1,104 @@
 <script lang="ts">
   import SelectField from '#lib/components/SelectField.svelte';
   import InputField from '#lib/components/InputField.svelte';
-  import Advanced from '#lib/components/Advanced.svelte';
+  import Skeleton from '#lib/components/Skeleton.svelte';
+  import { type listBudgetGroups } from '#lib/domain/budget-groups/api.js';
+
   import RunLimits from '#lib/features/budgets/RunLimits.svelte';
-  import type { ApiKeyFormState } from './apiKeyPolicy.js';
-  import type { useServiceCapabilities } from '#lib/session/serviceCapabilities.svelte.js';
+  import type { FieldErrors } from '#lib/editing/validation.js';
+  import type { PolicyField, ApiKeyFormState } from './apiKeyPolicy.js';
   import { ADMISSION_PRIORITIES } from '#lib/management/enums.js';
 
   let {
     form = $bindable(),
     errors,
     canManage,
-    services
+    groups,
+    matchingGroups
   }: {
     form: ApiKeyFormState;
-    errors: Record<string, string>;
+    errors: FieldErrors<PolicyField>;
     canManage: boolean;
-    services: ReturnType<typeof useServiceCapabilities>;
+    groups: { isPending: boolean; data?: Awaited<ReturnType<typeof listBudgetGroups>> };
+    matchingGroups: Awaited<ReturnType<typeof listBudgetGroups>>;
   } = $props();
 </script>
 
-<section aria-labelledby="limits-heading">
-  <h2 id="limits-heading">Rate limits</h2>
-  <p class="section-help">
-    {services.limitsEnforced ? 'Blank = no limit.' : 'Saved only; not enforced yet. Blank = no limit.'}
-  </p>
-  <div class="form-grid limits">
-    <InputField
-      label="Requests per minute"
-      type="number"
-      min="1"
-      inputmode="numeric"
-      value={form.requestsPerMinute}
-      oninput={(event) => (form.requestsPerMinute = event.currentTarget.value)}
-      disabled={!canManage}
-      error={errors.requestsPerMinute}
-    />
-    <InputField
-      label="Tokens per minute"
-      type="number"
-      min="1"
-      inputmode="numeric"
-      value={form.tokensPerMinute}
-      oninput={(event) => (form.tokensPerMinute = event.currentTarget.value)}
-      disabled={!canManage}
-      error={errors.tokensPerMinute}
-    />
-    <InputField
-      label="Concurrent requests"
-      type="number"
-      min="1"
-      inputmode="numeric"
-      value={form.maxConcurrency}
-      oninput={(event) => (form.maxConcurrency = event.currentTarget.value)}
-      disabled={!canManage}
-      error={errors.maxConcurrency}
-    />
+<div class="form-grid limits">
+  <InputField
+    label="Concurrent requests"
+    type="number"
+    min="1"
+    inputmode="numeric"
+    value={form.maxConcurrency}
+    oninput={(event) => (form.maxConcurrency = event.currentTarget.value)}
+    disabled={!canManage}
+    error={errors.maxConcurrency}
+  />
+  <SelectField
+    label="Admission priority"
+    bind:value={form.priority}
+    disabled={!canManage}
+    hint="Queue class under saturation."
+    error={errors.priority}
+    placeholder="Normal"
+    options={ADMISSION_PRIORITIES.map((value) => ({ value, label: value }))}
+  />
+  <SelectField
+    label="Highest requestable priority"
+    bind:value={form.maxPriority}
+    error={errors.maxPriority}
+    disabled={!canManage}
+    hint="Max class allowed via X-OLP-Routing."
+    placeholder="Its default"
+    options={ADMISSION_PRIORITIES.map((value) => ({ value, label: value }))}
+  />
+</div>
+<div class="form-grid budget-inputs">
+  <div class="form-field">
+    <label for="budget-group"> Shared budget group (optional) </label>{#if groups.isPending}<Skeleton
+        label="Loading groups…"
+        rows={1}
+      />{:else}<select id="budget-group" bind:value={form.budgetGroupId} disabled={!canManage}>
+        <option value="">No shared group</option>
+        {#each matchingGroups as group (group.id)}<option value={group.id}>
+            {group.name}
+          </option>{/each}
+      </select>{/if}
   </div>
-  <Advanced label="Priority and agent run limits" open={Boolean(errors.priority)}>
-    <div class="advanced-fields">
-      <div class="form-grid limits">
-        <SelectField
-          label="Admission priority"
-          bind:value={form.priority}
-          disabled={!canManage}
-          hint="Queue class under saturation."
-          error={errors.priority}
-          placeholder="Normal"
-          options={ADMISSION_PRIORITIES.map((value) => ({ value, label: value }))}
-        />
-        <SelectField
-          label="Highest requestable priority"
-          bind:value={form.maxPriority}
-          disabled={!canManage}
-          hint="Max class allowed via X-OLP-Routing."
-          placeholder="Its default"
-          options={ADMISSION_PRIORITIES.map((value) => ({ value, label: value }))}
-        />
-      </div>
-      <RunLimits
-        prefix="key-run"
-        value={form.runLimits}
-        disabled={!canManage}
-        onChange={(value) => (form.runLimits = value)}
-      />
-    </div>
-  </Advanced>
-</section>
+  <InputField
+    label="Daily cost budget (optional)"
+    error={errors.dailyCostLimit}
+    inputmode="decimal"
+    placeholder="10.00"
+    bind:value={form.dailyCostLimit}
+    disabled={!canManage}
+  />
+  <InputField
+    label="Weekly cost budget (optional)"
+    error={errors.weeklyCostLimit}
+    inputmode="decimal"
+    placeholder="100.00"
+    bind:value={form.weeklyCostLimit}
+    disabled={!canManage}
+  />
+</div>
+<RunLimits
+  prefix="key-run"
+  value={form.runLimits}
+  disabled={!canManage}
+  onChange={(value) => (form.runLimits = value)}
+/>
 
 <style>
-  .advanced-fields {
-    display: grid;
-    gap: 1.25rem;
-  }
-
-  .limits {
+  .limits,
+  .budget-inputs {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
   @media (max-width: 40rem) {
-    .limits {
+    .limits,
+    .budget-inputs {
       grid-template-columns: 1fr;
     }
   }

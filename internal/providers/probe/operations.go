@@ -61,6 +61,9 @@ func ConfigurationCertifiable(transport connectors.Config, tuple connection.Capa
 // embeddings or rerank dialect, is probed with the first unary tuple it can
 // certify.
 func DefaultTuple(transport connectors.Config) connection.Capability {
+	if transport.ProfileID == "gemini-live" {
+		return connection.Capability{Operation: "realtime", Surface: "gemini", Mode: "realtime"}
+	}
 	if duplex.IsProfile(transport.ProfileID) {
 		if tuple := (connection.Capability{Operation: "realtime", Surface: "native", Mode: "realtime"}); Probeable(transport, tuple) {
 			return tuple

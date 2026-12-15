@@ -1,5 +1,5 @@
 import { isPositiveAmount } from '#lib/editing/formats.js';
-import { normalizeDecimal } from '#lib/editing/validation.js';
+import { normalizeDecimal, wholeNumber, validated, type Validation } from '#lib/editing/validation.js';
 import { ADMISSION_PRIORITIES } from '#lib/management/enums.js';
 import { keyNetworkError } from './keyNetwork';
 
@@ -59,4 +59,9 @@ export function validateApiKey(value: ApiKeyFormValue): Record<string, string> {
   const networkError = keyNetworkError(value.allowedCIDRs ?? '');
   if (networkError) errors.allowedCIDRs = networkError;
   return errors;
+}
+
+export function validateOverlap(seconds: string): Validation<number, 'overlap'> {
+  const overlap = wholeNumber(seconds, { max: 86400 }, 'Use a whole number of seconds from 0 to 86400.');
+  return validated({ overlap }, () => Number(seconds));
 }

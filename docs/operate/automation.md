@@ -51,7 +51,7 @@ olp providers activate PROVIDER_ID --if-match OBSERVED_ETAG \
 olp api put_credential_slot PROVIDER_ID SLOT_ID \
   --body-file slot.json --if-match OBSERVED_ETAG \
   --idempotency-key SLOT_EDIT_KEY
-olp api simulate_route_draft DRAFT_ID --body-file request.json
+olp api simulate_routing --body-file request.json
 ```
 
 Path values are positional in contract order, or passed with `--path NAME=VALUE`.
@@ -146,7 +146,6 @@ independent drafts.
 To inspect the published route from [Getting Started](../getting-started.md)
 without sending a provider request, save this example as `preview.json`.
 The published endpoint nests the route or native request under `operation`.
-The draft endpoint takes an operation name and a separate request field.
 
 ```json
 {
@@ -249,7 +248,7 @@ Export, plan, and apply operate on nonsecret desired state (`openllmproxy.dev/co
 | `projects` | Project definitions, budgets, budget groups, catalog policies, and key limit templates. |
 | `saml`, `scim_group_mappings`, `workload_issuers` | SAML IdP/SP settings, SCIM group mappings, and workload identity issuers (requires installation `access` authority). |
 | `providers` | Connections, profile pins, options, commitments, `batch_storage`, network/TLS intent, credential slot references, and `billing_import` entries (omitting `billing_import` on a listed provider removes the destination import and deletes its sealed credential). |
-| `routes`, `templates` | Latest published route revisions (including retired routes, route groups, `cache`, and `prompt_cache` policies) and route templates. |
+| `routes` | Latest published route revisions (including retired routes, route groups, `cache`, and `prompt_cache` policies). |
 | `pricing`, `discounts`, `rate_cards` | Effective pricing entries, in-force discount multipliers, and in-force consumer rate card revisions. |
 | `sinks` | Managed HTTPS export sinks (`/api/v1/sinks`) carrying scope, name, destination, streams, enabled flag, and opaque `credential_ref`. |
 | `guardrails`, `guardrail_policies`, `guardrail_attachments` | Typed guardrail definitions and credential references, ordered policies, and additive attachments. |
@@ -260,7 +259,7 @@ Export, plan, and apply operate on nonsecret desired state (`openllmproxy.dev/co
 
 Promotion artifacts never export API keys, users, tokens, usage, audit rows, media records, certification state, runtime IDs, cached responses, or secret values. Plugin digests and options promote while plugin binaries, grant tokens, observed principals, and runtime facts remain local. Credential authority uses `provider-name/slot-name-or-default` (or `null` for credentialless modes), and slot key restrictions export empty so operators re-establish local key bindings on the destination.
 
-`GET /api/v1/configuration/export`, `POST /api/v1/configuration/plan`, and `POST /api/v1/configuration/apply` (requiring `Idempotency-Key`, with optional `expected_digest` for destination drift fencing that the saved-plan CLI supplies automatically) all require global `configure` and all-project authority, plus feature-specific scopes (`access`, `settings`, `keys`, `manage_organization`) whenever a section includes them. Validation rejects unknown fields, cross-project targets, undeclared bindings, and secrets over 64 KiB. Omitted or null route fidelity defaults to `strict` and is never inherited. Imported providers stage as dirty drafts (capabilities stay declared until certified), imported routes stage unactivated without changing the active runtime generation, and missing projects assign the applying actor as manager. Route template `provider:<uuid>` selectors must match a destination provider UUID (vendor selectors promote unchanged). Unchanged prices are no-ops while changed prices publish a new revision with past effective times rebased to apply time. In `discounts`, listing multiplier `"1"` ends that scope's discount, and in `rate_cards`, publishing `markup` `"1"` with no `prices` entries neutralizes a listed card, while omitted entries stay untouched.
+`GET /api/v1/configuration/export`, `POST /api/v1/configuration/plan`, and `POST /api/v1/configuration/apply` (requiring `Idempotency-Key`, with optional `expected_digest` for destination drift fencing that the saved-plan CLI supplies automatically) all require global `configure` and all-project authority, plus feature-specific scopes (`access`, `settings`, `keys`, `manage_organization`) whenever a section includes them. Validation rejects unknown fields, cross-project targets, undeclared bindings, and secrets over 64 KiB. Omitted or null route fidelity defaults to `strict` and is never inherited. Imported providers stage as dirty drafts with declared capabilities, imported routes stage unactivated without changing the active runtime generation, and missing projects assign the applying actor as manager. Unchanged prices are no-ops while changed prices publish a new revision with past effective times rebased to apply time. In `discounts`, listing multiplier `"1"` ends that scope's discount, and in `rate_cards`, publishing `markup` `"1"` with no `prices` entries neutralizes a listed card, while omitted entries stay untouched.
 
 For `code` sections, enroll or configure destination providers first and bind exported references to destination UUIDs through `code_bindings` (`credentials`, `users`, `api_keys`). Subscription principals come from enrolled destination credentials, paid credentials and limits must match the destination's live slot configuration, and pools and budgets match by same-project artifact reference, deterministic UUIDv5 identity, or unique natural match.
 

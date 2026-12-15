@@ -70,7 +70,7 @@ func TestCertifiableFollowsTheVendorRules(t *testing.T) {
 	}
 }
 
-func TestCapabilityOptionsForKindOfferWhatAProfileCanCertify(t *testing.T) {
+func TestCapabilityOptionsForKindOfferWhatAProfileCanProbe(t *testing.T) {
 	t.Parallel()
 	cases := map[string]struct {
 		kind  connectors.Kind
@@ -96,24 +96,24 @@ func TestCapabilityOptionsForKindOfferWhatAProfileCanCertify(t *testing.T) {
 	}
 }
 
-func TestGeminiDecisionsCertifyThePublicSurface(t *testing.T) {
+func TestGeminiDecisionsProbeThePublicSurface(t *testing.T) {
 	t.Parallel()
 	const model = "decision-model"
 	var probes atomic.Int32
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		probes.Add(1)
 		if r.Method != http.MethodPost || r.URL.Path != "/v1beta/decisions" || r.Header.Get("X-Goog-Api-Key") != "sk-test" {
-			t.Error("incorrect certification method, path, or credential")
+			t.Error("incorrect probe method, path, or credential")
 		}
 		var request struct {
 			Model     string                     `json:"model"`
 			Questions map[string]json.RawMessage `json:"questions"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
-			t.Errorf("decode certification request: %v", err)
+			t.Errorf("decode probe request: %v", err)
 		}
 		if request.Model != model || len(request.Questions) == 0 {
-			t.Errorf("invalid certification request: %+v", request)
+			t.Errorf("invalid probe request: %+v", request)
 		}
 		answers := maps.Collect(func(yield func(string, json.RawMessage) bool) {
 			for name := range request.Questions {
@@ -126,7 +126,7 @@ func TestGeminiDecisionsCertifyThePublicSurface(t *testing.T) {
 			Answers map[string]json.RawMessage `json:"answers"`
 			Usage   json.RawMessage            `json:"usage"`
 		}{Answers: answers, Usage: json.RawMessage(`{"total_input_tokens":19,"total_output_tokens":0,"total_tokens":19}`)}); err != nil {
-			t.Errorf("encode certification result: %v", err)
+			t.Errorf("encode probe result: %v", err)
 		}
 	}))
 	t.Cleanup(upstream.Close)
@@ -146,11 +146,11 @@ func TestGeminiDecisionsCertifyThePublicSurface(t *testing.T) {
 	if tuple != want {
 		t.Fatalf("default capability = %+v, want %+v", tuple, want)
 	}
-	if err := prober(loopback).Certify(t.Context(), Target{ProviderID: "provider", Connection: prepared, Credential: []byte("sk-test")}, model, tuple); err != nil {
+	if err := prober(loopback).ValidateCapability(t.Context(), Target{ProviderID: "provider", Connection: prepared, Credential: []byte("sk-test")}, model, tuple); err != nil {
 		t.Fatal(err)
 	}
 	if probes.Load() != 1 {
-		t.Fatalf("issued %d certification requests, want one", probes.Load())
+		t.Fatalf("issued %d probe requests, want one", probes.Load())
 	}
 }
 
@@ -173,6 +173,10 @@ func TestInitialCapabilitiesFollowsTransportAndProfile(t *testing.T) {
 		"anthropic default": {
 			transport: connectors.Config{Kind: connectors.KindAnthropic},
 			want:      generation("anthropic"),
+		},
+		"gemini live": {
+			transport: connectors.Config{Kind: connectors.KindGemini, ProfileID: "gemini-live", ProfileRevision: connectors.ProfileRevision},
+			want:      []connection.Capability{geminiRealtime},
 		},
 		"gemini default": {
 			transport: connectors.Config{Kind: connectors.KindGemini},

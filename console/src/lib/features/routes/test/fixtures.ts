@@ -1,25 +1,4 @@
 import type { components } from '#lib/management/schema.js';
-import type { RouteTemplate } from '#lib/features/routes/templates/templateApi.js';
-
-export function routeTemplate(overrides: Partial<RouteTemplate> = {}): RouteTemplate {
-  return {
-    id: 'template',
-    etag: 'version',
-    name: 'stored',
-    project_id: null,
-    provider_selector: 'vendor:fixture',
-    model_filter: '*',
-    slug_pattern: '{model}',
-    overall_timeout_ms: 60000,
-    max_attempts: 2,
-    fidelity: { mode: 'strict' },
-    routing_policy: null,
-    auto_publish: false,
-    created_at: '2026-01-01T00:00:00Z',
-    updated_at: '2026-01-01T00:00:00Z',
-    ...overrides
-  };
-}
 
 export function routingDecision(
   overrides: Partial<components['schemas']['RoutingDecision']> = {}

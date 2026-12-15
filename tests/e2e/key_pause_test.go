@@ -3,9 +3,12 @@
 package e2e_test
 
 import (
+	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/tyk-swe/olp/internal/routing"
 
 	"github.com/tyk-swe/olp/tests/harness"
 )
@@ -17,7 +20,7 @@ func TestPausedAPIKeyRefusesEverySecretUntilResume(t *testing.T) {
 	project := s.Want(owner, "POST", "/api/v1/projects", map[string]any{"name": "pause"}, harness.Idempotent(), http.StatusCreated)["id"].(string)
 	provider := s.activeProvider(owner, "pause-provider", newVendor(t).URL, project)
 	const route = "pause-chat"
-	draft, _ := s.publishedRoute(owner, route, provider, project)
+	s.publishedRoute(owner, route, provider, project)
 	created := s.Want(owner, "POST", "/api/v1/api-keys", map[string]any{
 		"name": "pause", "scopes": []string{"inference"}, "project_id": project,
 	}, harness.Idempotent(), http.StatusCreated)
@@ -26,16 +29,16 @@ func TestPausedAPIKeyRefusesEverySecretUntilResume(t *testing.T) {
 	detail := func() map[string]any { return s.Want(owner, "GET", path, nil, nil, http.StatusOK) }
 	checkSimulation := func(eligible bool) {
 		t.Helper()
-		sim := s.Want(owner, "POST", "/api/v1/route-drafts/"+text(draft, "id")+"/simulate", map[string]any{
-			"operation": "generation", "surface": "openai", "mode": "unary", "api_key_id": id,
-		}, nil, http.StatusOK)
-		targets := items(sim["targets"])
-		if len(targets) != 1 {
-			t.Fatalf("simulation targets = %v, want one with eligible=%t", targets, eligible)
+		status, body := s.Do(owner, "POST", "/api/v1/routing/simulate", map[string]any{
+			"operation": map[string]string{"operation": "generation", "route": route}, "surface": "openai", "mode": "unary", "api_key_id": id,
+		}, nil)
+		var decisions []routing.Decision
+		if status != http.StatusOK || json.Unmarshal(body, &decisions) != nil || len(decisions) != 1 {
+			t.Fatalf("expected one decision, got %s", describe(status, body))
 		}
-		decision, ok := targets[0]["decision"].(map[string]any)
-		if !ok || decision["eligible"] != eligible || !eligible && decision["reason"] != "api_key_not_authorized" {
-			t.Fatalf("simulation targets = %v, want one with eligible=%t", targets, eligible)
+		decision := decisions[0]
+		if decision.Eligible != eligible || !eligible && (decision.Reason == nil || *decision.Reason != "api_key_not_authorized") {
+			t.Fatalf("simulation = %s, want eligible=%t", body, eligible)
 		}
 	}
 	rotated := s.Want(owner, "POST", path+"/rotate", map[string]int{"overlap_seconds": 600}, harness.Idempotent(harness.ETag(detail())), http.StatusOK)

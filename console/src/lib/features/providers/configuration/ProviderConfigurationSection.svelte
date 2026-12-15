@@ -1,6 +1,6 @@
 <script lang="ts">
+  import Advanced from '#lib/components/Advanced.svelte';
   import ProviderProfileEditor from './ProviderProfileEditor.svelte';
-  import ProviderCommitmentEditor from '#lib/features/providers/billing/ProviderCommitmentEditor.svelte';
   import ProviderConnectionFields from './ProviderConnectionFields.svelte';
   import PluginProfileField from './PluginProfileField.svelte';
   import type { Provider, ProviderKindCapability } from '#lib/domain/providers/api.js';
@@ -26,29 +26,57 @@
       {providerStatus(current)}
     </span>
   </div>
-  <p class="muted">Changing endpoint, region, project, deployment, or API version clears probe evidence.</p>
-  <div class="form-grid">
-    {#if providerSpec && editValues}
-      <ProviderConnectionFields values={editValues} spec={providerSpec} disabled={!canManage} onChange={editor.touch} />
-      <ProviderCommitmentEditor values={editValues} disabled={!canManage} onChange={editor.touch} />
+  <fieldset class="stack" disabled={Boolean(busy) || !canManage}>
+    <div class="form-grid">
+      {#if providerSpec && editValues}
+        <ProviderConnectionFields
+          values={editValues}
+          spec={providerSpec}
+          errors={editorView.fieldErrors}
+          disabled={!canManage}
+          onChange={editor.touch}
+        />
+      {/if}
+      {#if current.configuration.kind === 'plugin' && editValues}<PluginProfileField
+          values={editValues}
+          idPrefix="detail"
+          error={editorView.fieldErrors.profileId}
+          disabled={!canManage || Boolean(busy)}
+          issues={editorView.validationIssues}
+          onChange={editor.touch}
+        />{/if}
+    </div>
+    {#if editValues}
+      <Advanced
+        label="Advanced settings"
+        open={Boolean(
+          editorView.fieldErrors.authMode ||
+          editorView.fieldErrors.profileId ||
+          editorView.fieldErrors.apiVersion ||
+          editorView.fieldErrors.deployment
+        )}
+      >
+        <div class="form-grid">
+          {#if providerSpec}<ProviderConnectionFields
+              advanced
+              values={editValues}
+              spec={providerSpec}
+              errors={editorView.fieldErrors}
+              disabled={!canManage}
+              onChange={editor.touch}
+            />{/if}
+        </div>
+        <ProviderProfileEditor
+          values={editValues}
+          idPrefix="detail"
+          error={editorView.fieldErrors.profileId}
+          {editor}
+          disabled={!canManage || Boolean(busy)}
+          onChange={editor.touch}
+        />
+      </Advanced>
     {/if}
-    {#if current.configuration.kind === 'plugin' && editValues}<PluginProfileField
-        values={editValues}
-        idPrefix="detail"
-        disabled={!canManage || Boolean(busy)}
-        issues={editorView.validationIssues}
-        onChange={editor.touch}
-      />{/if}
-  </div>
-  {#if editValues}
-    <ProviderProfileEditor
-      values={editValues}
-      idPrefix="detail"
-      {editor}
-      disabled={!canManage || Boolean(busy)}
-      onChange={editor.touch}
-    />
-  {/if}
+  </fieldset>
   <ProviderActivationControls
     {current}
     {editor}
@@ -68,9 +96,5 @@
     justify-content: space-between;
     gap: var(--space-tight) var(--space);
     margin-bottom: 0.375rem;
-  }
-
-  .muted {
-    margin-bottom: var(--space);
   }
 </style>

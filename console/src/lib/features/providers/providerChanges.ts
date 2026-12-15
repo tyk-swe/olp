@@ -39,7 +39,6 @@ export async function refreshProviderChange(client: QueryClient, change: Provide
           providerKeys.modelCatalog,
           providerKeys.credentials(change.id),
           providerKeys.networkCredentials(change.id),
-          providerKeys.revisionsOf(change.id),
           overviewKeys.root
         ]
       : change.kind === 'details'

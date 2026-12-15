@@ -26,7 +26,7 @@ func normalizedFidelity(raw json.RawMessage) (json.RawMessage, error) {
 // compileDraftExecution checks the same configured links used by release
 // installation. It is read-only and never performs provider inference or probes.
 func compileDraftExecution(ctx context.Context, tx pgx.Tx, d *draft) error {
-	route, err := d.routingRoute(d.ID)
+	route, err := d.routingRoute()
 	if err != nil {
 		return err
 	}

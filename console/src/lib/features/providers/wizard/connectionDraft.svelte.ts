@@ -7,7 +7,12 @@ import { getProvider, type Provider, type ProviderKindCapability } from '#lib/do
 import { providerQueries } from '#lib/domain/providers/queries.js';
 import { networkCredentialPath } from '#lib/features/providers/configuration/configurationDraft.svelte.js';
 import { buildCreateProviderInput, createProviderDraft, type ProviderDraft } from '../providerEditor';
-import { requiresCredential, requiresGrant } from '#lib/features/providers/configuration/providerKindSpec.js';
+import { choiceDraft, providerChoices } from '../configuration/providerChoices';
+import {
+  requiresCredential,
+  requiresGrant,
+  requiresProbeModel
+} from '#lib/features/providers/configuration/providerKindSpec.js';
 import type { WizardOperation } from './operation.svelte';
 
 export type ConnectionDraft = ReturnType<typeof useConnectionDraft>;
@@ -23,6 +28,9 @@ function copyOf(source: Provider, spec: ProviderKindCapability) {
 
 export function useConnectionDraft(operation: WizardOperation, copyFrom: string | null, nothingSaved: () => boolean) {
   const kinds = createQuery(providerQueries.kinds);
+  const vendors = createQuery(providerQueries.vendors);
+  const profiles = createQuery(providerQueries.profiles);
+  const choices = $derived(providerChoices(kinds.data ?? [], vendors.data ?? [], profiles.data ?? []));
   let draft = $state<ProviderDraft | null>(null);
   const spec = $derived(kinds.data?.find((candidate) => candidate.kind === draft?.kind));
   const grantRequired = $derived(Boolean(draft && spec && requiresGrant(spec, draft.authMode)));
@@ -65,8 +73,8 @@ export function useConnectionDraft(operation: WizardOperation, copyFrom: string 
   }
   let copyRequested = false;
   $effect(() => {
-    const first = kinds.data?.[0];
-    if (!draft && first) draft = createProviderDraft(first);
+    const first = choices.find((choice) => choice.group === 'Popular') ?? choices[0];
+    if (!draft && first && vendors.data && profiles.data) draft = choiceDraft(first);
     if (!draft || !spec) return;
     if (!requiresCredential(spec, draft.authMode)) draft.credential = '';
   });
@@ -76,7 +84,15 @@ export function useConnectionDraft(operation: WizardOperation, copyFrom: string 
     loadCopy(copyFrom, draft);
   });
   return {
-    kinds,
+    get metadata() {
+      return [kinds, vendors, profiles].find((query) => query.isError || query.isPending) ?? kinds;
+    },
+    get choices() {
+      return choices;
+    },
+    get manual() {
+      return Boolean(draft && spec && requiresProbeModel(draft, spec, profiles.data, vendors.data));
+    },
     get draft() {
       return draft;
     },
@@ -89,9 +105,6 @@ export function useConnectionDraft(operation: WizardOperation, copyFrom: string 
     get grantRequired() {
       return grantRequired;
     },
-    // Discovery records upstream model facts in the stored configuration.
-    // Saving the pre-discovery document again would erase them and reset the
-    // certification evidence, so going back edits the stored one.
     restore(provider: Provider) {
       if (!spec || !draft) return;
       const stored = createProviderDraft(spec, provider.configuration);

@@ -25,8 +25,7 @@ type Dependencies = {
   saved: SavedProvider;
   form: ConnectionDraft;
   canManage: () => boolean;
-  retireActivation: () => void;
-  showStep: (step: 2) => void;
+  startModels: (manual: boolean, seed: string, isCurrent: () => boolean) => Promise<void>;
 };
 
 async function holdsLiveGrant(client: QueryClient, provider: Provider) {
@@ -48,7 +47,7 @@ function validateSubmission(
   });
 }
 
-function useWizardGrant({ operation, saved, form, canManage, showStep }: Dependencies) {
+function useWizardGrant({ operation, saved, form, canManage, startModels }: Dependencies) {
   const queryClient = useQueryClient();
   const access = useRole();
   const principal = access.user?.id;
@@ -56,11 +55,10 @@ function useWizardGrant({ operation, saved, form, canManage, showStep }: Depende
     allowed: () => canManage() && access.user?.id === principal,
     error: (message, cause) => operation.report(message, cause),
     completed: async (_completion, { isCurrent }) => {
-      operation.announce('Grant enrolled. Testing the connection remains a separate step.');
       await queryClient.invalidateQueries({ queryKey: providerKeys.credentials(saved.id) }, { throwOnError: true });
       if (!isCurrent()) return;
       await saved.refetch();
-      if (isCurrent()) showStep(2);
+      if (isCurrent()) await startModels(form.manual, form.draft?.model.trim() ?? '', isCurrent);
     }
   });
   const draftCredentials = createQuery(() => ({
@@ -76,7 +74,7 @@ function useWizardGrant({ operation, saved, form, canManage, showStep }: Depende
 }
 
 export function useWizardConnection(dependencies: Dependencies) {
-  const { operation, saved, form, canManage, showStep, retireActivation } = dependencies;
+  const { operation, saved, form, canManage, startModels } = dependencies;
   const queryClient = useQueryClient();
   const createIntent = useMutationIntent();
   const rotateIntent = useMutationIntent();
@@ -87,8 +85,8 @@ export function useWizardConnection(dependencies: Dependencies) {
     grant.enrollment.input = '';
   });
   async function continueSetup(isCurrent: () => boolean) {
-    const notice = 'Provider saved. Connection testing remains a separate step.';
-    operation.announce(notice);
+    operation.announce('');
+    const notice = 'Provider saved.';
     const refreshed = await refreshProviderReceipt(
       queryClient,
       { change: { kind: 'connection' }, notice },
@@ -100,7 +98,7 @@ export function useWizardConnection(dependencies: Dependencies) {
     const { provider } = refreshed.value;
     const enrolled = !form.grantRequired || (await holdsLiveGrant(queryClient, provider));
     if (!isCurrent()) return;
-    if (enrolled) showStep(2);
+    if (enrolled) await startModels(form.manual, form.draft?.model.trim() ?? '', isCurrent);
     else await grant.enrollment.start(provider);
     if (isCurrent() && (enrolled || grant.enrollment.enrollment)) progress = undefined;
   }
@@ -111,7 +109,7 @@ export function useWizardConnection(dependencies: Dependencies) {
         const previous =
           progress?.phase === 'saved' && !saved.provider ? (await saved.refetch()).provider : saved.provider;
         if (!isCurrent()) return;
-        if (!progress) retireActivation();
+
         progress = resolveConnectionProgress(input, progress, previous);
         return saveProviderConnection(progress, {
           createIntent,
@@ -128,7 +126,7 @@ export function useWizardConnection(dependencies: Dependencies) {
         accept: async (submission, isCurrent) => {
           if (!submission) return;
           draft.credential = '';
-          saved.forgetProbe();
+
           saved.adopt(submission.id);
           await continueSetup(isCurrent);
         }

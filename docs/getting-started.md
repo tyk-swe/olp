@@ -76,17 +76,15 @@ sign in with the existing owner.
 2. Choose **Save and test connection**. Run **Discover upstream models** or
    enter the exact upstream model identifiers, then enable the models this
    installation should serve. Some providers require an explicit probe model.
-3. Certify the operation, protocol surface and mode that the route will serve
-   by choosing **Validate N selected models** for bulk certification or
-   **Server-certify capabilities** on an individual model. Certification can
-   make a small billable upstream request.
+3. Review the declared capabilities. Check that the operation, client surface
+   and mode you plan to use are present.
 4. Choose **Continue to activation**, review the draft, choose
    **Test completed draft**, and then choose
    **Activate provider**. Discovery and model selection alone do not publish a
    provider connection. Allow time for the gateway to load the published
    generation and for Docker to repeat its health check.
 
-For the example request below, certify unary generation with an OpenAI
+For the example request below, declare unary generation with an OpenAI
 Responses profile or use a compatible Chat Completions profile and select
 **Transformed** when publishing the route. For a self-hosted endpoint, check
 [provider egress](operate/configuration.md#provider-egress-policy) before
@@ -102,7 +100,7 @@ For the **Installation-wide** provider connected above, publish a route through
 the model comparison tool.
 
 1. In **Models**, open **Compare models and create routes**.
-2. Select the certified model and set the route name to `assistant`. Leave
+2. Select the enabled model and set the route name to `assistant`. Leave
    **Route fidelity** on **Strict** for native Responses or choose
    **Transformed** for the Chat Completions target.
 3. Choose **Create reviewed route drafts**, review the generated draft, and
@@ -114,13 +112,13 @@ connection belongs to a project. If you placed the provider connection in a
 project, or if you want to create one route right after activation via
 **Build default route**, open **Routes** and choose **New route draft**
 (`/routes/new`, titled **New route**). Select the same project as the provider
-connection, set the slug to `assistant`, add the certified model target, create
-the draft, validate it and activate it.
+connection, set the slug to `assistant`, add the enabled model target, create
+the draft and activate it.
 
 Clients use the route slug as the model name. Strict fidelity is the default
 because it preserves the target provider's native contract. Choose transformed
 fidelity only when the route must translate between dialects, redact content or
-use a non-strict profile. The certified capabilities on the
+use a non-strict profile. The declared capabilities on the
 route determine which requests it can accept.
 [Route fidelity](use/routing.md#route-fidelity) explains the choice in
 more detail.
@@ -187,13 +185,12 @@ time range. Without a matching price, the request can succeed and appear as
 An Anthropic client uses `/anthropic` under the public origin. A Gemini client
 uses `/gemini`. On a transformed Chat Completions route, changing the base URL
 alone can still leave a client with no eligible target. The model needs
-certification for the client's surface and mode.
+a capability for the client's surface and mode.
 
 Open the provider's **Models** tab. Choose **Add capability**, select
 **Generation**, the client surface and **Unary** or **Streaming**. Add both
-modes if the client needs them. Choose **Save capability review**, then
-**Server-certify capabilities**. Check the results, return to the provider's
-**Settings** tab and choose **Test completed draft** and **Activate changes**.
+modes if the client needs them. Choose **Save capability review**, then return to the
+provider’s **Settings** tab and choose **Test completed draft** and **Activate changes**.
 
 [Bedrock SDK ingress](use/providers.md#bedrock-sdk-ingress) uses `/bedrock`
 and its own authentication contract. See [Clients](use/clients.md) for other

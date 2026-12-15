@@ -4,7 +4,7 @@
   import { confirmAction } from '#lib/components/confirm.js';
   import type { Provider } from '#lib/domain/providers/api.js';
   import type { ProviderEditor } from './providerEditor.svelte';
-  import { activationReady, providerDisabled } from './providerReadiness';
+  import { providerDisabled } from './providerReadiness';
   import { formatDate, stateLabel } from '#lib/format.js';
   let { current, editor, canSave }: { current: Provider; editor: ProviderEditor; canSave: boolean } = $props();
   const editorView = $derived(editor.view);
@@ -41,45 +41,40 @@
     Revision {current.active_revision} is live. No changes are pending.
   </p>
 {/if}
-{#if dirty}<p class="live-note">Save the complete configuration draft before testing or activating it.</p>{/if}
 <div class="form-actions is-sticky">
   <Button
-    variant={dirty ? 'primary' : 'secondary'}
-    busy={busy === 'save' || undefined}
-    onclick={editor.saveDraft}
-    disabled={!canManage || Boolean(busy) || !canSave}
+    variant="primary"
+    busy={busy === 'save' || (!disabledProvider && busy === 'detail-activate')}
+    onclick={editor.saveAndApply}
+    disabled={!canManage || Boolean(busy) || !canSave || pendingRefresh}
   >
-    Save draft
+    {disabledProvider ? 'Save' : 'Save & apply'}
   </Button>
-  {#if canManage && hasDraft}
-    <Button
-      busy={busy === 'detail-probe' || undefined}
-      onclick={editor.probe}
-      disabled={!canManage || Boolean(busy) || dirty || !canSave}
-    >
-      {busy === 'detail-probe' ? 'Testing completed draft…' : 'Test completed draft'}
-    </Button>
-    <Button
-      variant={dirty ? 'secondary' : 'primary'}
-      busy={busy === 'detail-activate' || undefined}
-      onclick={editor.activate}
-      disabled={!canManage || Boolean(busy) || dirty || !canSave || !activationReady(current)}
-    >
-      Activate changes
-    </Button>
-  {/if}
+  <Button
+    variant="quiet"
+    busy={busy === 'detail-probe'}
+    onclick={editor.probe}
+    disabled={!canManage || Boolean(busy) || dirty || !canSave}
+  >
+    Test connection
+  </Button>
   {#if canManage && disabledProvider}
     <Button
       variant="primary"
-      busy={busy === 'detail-restore-draft' || undefined}
-      onclick={editor.restoreDraft}
-      disabled={Boolean(busy)}
+      busy={busy === 'detail-activate'}
+      onclick={editor.activate}
+      disabled={Boolean(busy) ||
+        pendingRefresh ||
+        dirty ||
+        !canSave ||
+        !current.enabled_model_count ||
+        !current.connector_ready}
     >
-      {busy === 'detail-restore-draft' ? 'Restoring provider…' : 'Restore provider as draft'}
+      Reactivate
     </Button>
   {:else if canManage && current.active_revision != null}
     <Button variant="danger" busy={busy === 'detail-disable' || undefined} onclick={disable} disabled={Boolean(busy)}>
-      {busy === 'detail-disable' ? 'Disabling…' : 'Disable provider'}
+      {busy === 'detail-disable' ? 'Disabling…' : 'Disable'}
     </Button>
   {/if}
 </div>

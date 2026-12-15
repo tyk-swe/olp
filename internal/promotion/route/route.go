@@ -47,8 +47,7 @@ type Route struct {
 }
 
 type Configuration struct {
-	Routes    []Route
-	Templates []Template
+	Routes []Route
 }
 
 type Desired struct {
@@ -83,11 +82,7 @@ func Parse(document contract.ConfigurationDocument) (Desired, error) {
 	if err := promotion.EveryIndex(parsed, func(i int, r Route) error { return validate(i, r, first, providers) }); err != nil {
 		return Desired{}, err
 	}
-	templates, err := parseTemplates(document.Templates)
-	if err != nil {
-		return Desired{}, err
-	}
-	return Desired{Configuration: Configuration{Routes: parsed, Templates: templates}, groups: groupsOf(document.Projects)}, nil
+	return Desired{Configuration: Configuration{Routes: parsed}, groups: groupsOf(document.Projects)}, nil
 }
 
 func trimmed(r Route) Route {
@@ -179,21 +174,13 @@ func validateTarget(prefix string, j int, t Target, project *string, providers m
 	return nil
 }
 
-func Render(c Configuration) ([]contract.ConfigurationRouteEntry, *[]contract.ConfigurationTemplateEntry, error) {
+func Render(c Configuration) ([]contract.ConfigurationRouteEntry, error) {
 	sorted := slices.SortedFunc(slices.Values(c.Routes), func(a, b Route) int { return strings.Compare(a.Slug, b.Slug) })
 	converted, err := promotion.Convert[[]contract.ConfigurationRouteEntry](sorted)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	rendered := ptr.NonNil(converted)
-	if len(c.Templates) == 0 {
-		return rendered, nil, nil
-	}
-	templates, err := promotion.Convert[[]contract.ConfigurationTemplateEntry](slices.SortedFunc(slices.Values(c.Templates), func(a, b Template) int { return strings.Compare(a.Name, b.Name) }))
-	if err != nil {
-		return nil, nil, err
-	}
-	return rendered, &templates, nil
+	return ptr.NonNil(converted), nil
 }
 
 func slugOf(r Route) string { return r.Slug }

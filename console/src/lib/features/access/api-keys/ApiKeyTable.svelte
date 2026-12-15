@@ -1,5 +1,5 @@
 <script lang="ts">
-  import Button from '#lib/components/Button.svelte';
+  import Menu from '#lib/components/Menu.svelte';
   import { resolve } from '$app/paths';
   import ScrollTable from '#lib/components/ScrollTable.svelte';
   import StatusBadge, { type StatusTone } from '#lib/components/StatusBadge.svelte';
@@ -60,7 +60,13 @@
           {@const usable = isApiKeyUsable(key)}
           <tr>
             <td>
-              <strong>{key.name}</strong><br /><code>{key.lookup_id}</code><br /><small>
+              <strong>{key.name}</strong><br /><a
+                href={resolve(`usage?api_key_id=${key.id}`)}
+                aria-label={`Usage for ${key.name}`}
+                title="View usage"
+              >
+                <code>{key.lookup_id}</code>
+              </a><br /><small>
                 {key.project_name ?? 'Installation-wide'}
               </small>
             </td>
@@ -130,33 +136,34 @@
             </td>
             <td>
               <div class="row-actions">
-                <a
-                  class="button button-secondary button-sm"
-                  href={resolve(`usage?api_key_id=${key.id}`)}
-                  aria-label={`Usage for ${key.name}`}
-                >
-                  Usage
-                </a>
-
                 <a class="button button-secondary button-sm" href={resolve(`keys/${key.id}`)}>
                   {canManage && usable && !key.workload_issuer_id ? 'Edit' : 'View'}
-                </a>{#if canManage && usable}{#if key.paused_at}<Button
-                      small
-                      onclick={() => onResume(key)}
-                      disabled={busy}
-                    >
-                      {busyKey === `resume-${key.id}` ? 'Resuming…' : 'Resume'}
-                    </Button>{:else}<Button small onclick={() => onPause(key)} disabled={busy}>
-                      {busyKey === `pause-${key.id}` ? 'Pausing…' : 'Pause'}
-                    </Button>{/if}{/if}{#if canManage && !key.revoked_at}{#if usable && !key.workload_issuer_id}<Button
-                      small
-                      onclick={() => onRotate(key)}
-                      disabled={busy}
-                    >
-                      {busyKey === `rotate-${key.id}` ? 'Rotating…' : 'Rotate'}
-                    </Button>{/if}<Button variant="danger" small onclick={() => onRevoke(key)} disabled={busy}>
-                    {busyKey === `revoke-${key.id}` ? 'Revoking…' : 'Revoke'}
-                  </Button>{/if}
+                </a>
+                <Menu label={`Actions for ${key.name}`}>
+                  <a href={resolve(`usage?api_key_id=${key.id}`)}>Usage</a>
+                  {#if canManage && usable}
+                    {#if key.paused_at}
+                      <button type="button" onclick={() => onResume(key)} disabled={busy}>
+                        {busyKey === `resume-${key.id}` ? 'Resuming…' : 'Resume'}
+                      </button>
+                    {:else}
+                      <button type="button" onclick={() => onPause(key)} disabled={busy}>
+                        {busyKey === `pause-${key.id}` ? 'Pausing…' : 'Pause'}
+                      </button>
+                    {/if}
+                    {#if !key.workload_issuer_id}
+                      <button type="button" onclick={() => onRotate(key)} disabled={busy}>
+                        {busyKey === `rotate-${key.id}` ? 'Rotating…' : 'Rotate'}
+                      </button>
+                    {/if}
+                  {/if}
+                  {#if canManage && !key.revoked_at}
+                    <hr />
+                    <button type="button" class="danger" onclick={() => onRevoke(key)} disabled={busy}>
+                      {busyKey === `revoke-${key.id}` ? 'Revoking…' : 'Revoke'}
+                    </button>
+                  {/if}
+                </Menu>
               </div>
             </td>
           </tr>

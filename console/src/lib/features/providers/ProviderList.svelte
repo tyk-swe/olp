@@ -3,34 +3,26 @@
   import EmptyState from '#lib/components/EmptyState.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import ScrollTable from '#lib/components/ScrollTable.svelte';
-  import ProviderBulkActions from './ProviderBulkActions.svelte';
   import { providerKeys } from '#lib/domain/providers/api.js';
 
-  import { overviewKeys } from '#lib/features/overview/api.js';
-
   import { resolve } from '$app/paths';
-  import { createQuery, useQueryClient } from '@tanstack/svelte-query';
+  import { createQuery } from '@tanstack/svelte-query';
   import CursorPagination from '#lib/components/CursorPagination.svelte';
   import { listProviderPage } from '#lib/domain/providers/api.js';
   import { cursorPaginationProps, resetCursor } from '#lib/listing/pagination.js';
   import { debouncedSearch } from '#lib/listing/search.svelte.js';
   import type { ProviderListState } from './providerPagination';
   import { useRole } from '#lib/session/useRole.svelte.js';
-  import { formatDate, stateLabel } from '#lib/format.js';
+  import { stateLabel } from '#lib/format.js';
   import { providerStatus, providerStatusTone } from '#lib/features/providers/providerReadiness.js';
 
   let { listState = $bindable() }: { listState: ProviderListState } = $props();
   const access = useRole();
   const canManage = $derived(access.allows('POST /api/v1/providers'));
-  const queryClient = useQueryClient();
-  let selectedIds = $state<string[]>([]);
-  const selectedSet = $derived(new Set(selectedIds));
-
   function applySearch() {
     if (listState.search === listState.applied) return;
     listState.applied = listState.search;
     resetCursor(listState);
-    selectedIds = [];
   }
   const search = debouncedSearch(applySearch);
   // A detail visit during the debounce window leaves typed text unapplied;
@@ -47,12 +39,6 @@
       placeholderData: (previous) => previous
     };
   });
-  const groups = $derived(
-    [...Map.groupBy(providers.data?.items ?? [], (provider) => provider.vendor_id ?? 'Custom').entries()].sort(
-      ([a], [b]) => a.localeCompare(b)
-    )
-  );
-  const selected = $derived((providers.data?.items ?? []).filter((provider) => selectedSet.has(provider.id)));
 </script>
 
 <PageHeader title="Providers">
@@ -77,16 +63,6 @@
   </label>
 </div>
 
-{#if canManage}
-  <ProviderBulkActions
-    {selected}
-    onChanged={async () => {
-      await providers.refetch();
-      await queryClient.invalidateQueries({ queryKey: overviewKeys.root });
-      selectedIds = [];
-    }}
-  />{/if}
-
 <QueryView
   query={providers}
   loading="Loading providers…"
@@ -101,70 +77,42 @@
       <table class="data-table">
         <thead>
           <tr>
-            <th><span class="sr-only">Select</span></th><th>Name</th><th> Vendor / connector </th><th>Status</th><th>
-              Models
-            </th><th>Last probe</th><th>
-              <span class="sr-only">Actions</span>
-            </th>
+            <th>Name</th><th>Provider</th><th>Status</th><th>Models</th><th>Manage</th>
           </tr>
         </thead><tbody>
-          {#each groups as [vendor, connections] (vendor)}{#if groups.length > 1}<tr class="vendor-group">
-                <th colspan="7" scope="rowgroup">
-                  {vendor} · {connections.length}
-                  {connections.length === 1 ? 'connection' : 'connections'} on this page
-                </th>
-              </tr>{/if}{#each connections as item (item.id)}<tr class="connection">
-                <td>
-                  {#if canManage}<input
-                      type="checkbox"
-                      aria-label="Select {item.name}"
-                      checked={selectedSet.has(item.id)}
-                      disabled={providers.isPlaceholderData}
-                      onchange={(e) => {
-                        selectedIds = e.currentTarget.checked
-                          ? [...selectedIds, item.id]
-                          : selectedIds.filter((id) => id !== item.id);
-                      }}
-                    />
-                  {/if}
-                </td>
-                <td>
-                  <a class="table-link" href={resolve(`providers/${item.id}`)}>
-                    {item.name}
-                  </a>
-                  <br />
-                  <small class="muted">{item.project_name ?? 'Installation-wide'}</small>
-                </td>
-                <td class="fact">
-                  <span class="mobile-label" aria-hidden="true">Vendor</span>
-                  <span>
-                    {item.vendor_id ?? 'Custom'}
-                    {#if item.vendor_id !== item.kind}<small class="connector-name muted">
-                        {stateLabel(item.kind)}
-                      </small>{/if}
-                  </span>
-                </td>
-                <td class="fact">
-                  <span class="mobile-label" aria-hidden="true">Status</span>
-                  <span class="badge {providerStatusTone(item)}">
-                    {providerStatus(item)}
-                  </span>
-                </td>
-                <td class="fact">
-                  <span class="mobile-label" aria-hidden="true">Models</span>
-                  {item.enabled_model_count} enabled
-                </td>
-                <td class="fact">
-                  <span class="mobile-label" aria-hidden="true">Last probe</span>
-                  {item.last_probe_at ? formatDate(item.last_probe_at) : 'Not tested'}
-                </td>
-                <td class="manage">
-                  <a class="button button-secondary button-sm" href={resolve(`providers/${item.id}`)}>
-                    {canManage ? 'Manage' : 'View'}
-                  </a>
-                </td>
-              </tr>
-            {/each}
+          {#each providers.data?.items ?? [] as item (item.id)}<tr class="connection">
+              <td>
+                <a class="table-link" href={resolve(`providers/${item.id}`)}>
+                  {item.name}
+                </a>
+                <br />
+                <small class="muted">{item.project_name ?? 'Installation-wide'}</small>
+              </td>
+              <td class="fact">
+                <span class="mobile-label" aria-hidden="true">Provider</span>
+                <span>
+                  {item.vendor_id ?? 'Custom'}
+                  {#if item.vendor_id !== item.kind}<small class="connector-name muted">
+                      {stateLabel(item.kind)}
+                    </small>{/if}
+                </span>
+              </td>
+              <td class="fact">
+                <span class="mobile-label" aria-hidden="true">Status</span>
+                <span class="badge {providerStatusTone(item)}">
+                  {providerStatus(item)}
+                </span>
+              </td>
+              <td class="fact">
+                <span class="mobile-label" aria-hidden="true">Models</span>
+                {item.enabled_model_count} enabled
+              </td>
+              <td class="manage">
+                <a class="button button-secondary button-sm" href={resolve(`providers/${item.id}`)}>
+                  {canManage ? 'Manage' : 'View'}
+                </a>
+              </td>
+            </tr>
           {/each}
         </tbody>
       </table>
@@ -172,21 +120,13 @@
   </div>
   {#if listState.history.length || providers.data?.nextCursor}
     <CursorPagination
-      {...cursorPaginationProps(
-        listState,
-        providers.isPlaceholderData ? null : providers.data?.nextCursor,
-        () => (selectedIds = [])
-      )}
+      {...cursorPaginationProps(listState, providers.isPlaceholderData ? null : providers.data?.nextCursor)}
       label="Provider pages"
     />
   {/if}
 </QueryView>
 
 <style>
-  .vendor-group th {
-    background: var(--surface-subtle);
-  }
-
   .search {
     max-width: 30rem;
     flex: 1 1 auto;
@@ -213,15 +153,12 @@
   }
 
   @media (max-width: 48rem) {
-    .vendor-group {
-      background: var(--surface-subtle);
-    }
     .connection {
-      grid-template-columns: auto minmax(0, 1fr) auto;
+      grid-template-columns: minmax(0, 1fr) auto;
       gap: 0.625rem;
     }
     .manage {
-      grid-column: 3;
+      grid-column: 2;
       grid-row: 1;
     }
     .fact {

@@ -1,6 +1,6 @@
 # Concepts
 
-OLP separates the model name a caller sends from the provider deployment that serves it so operators can certify, replace, or rebalance providers without changing clients. [Getting Started](getting-started.md) walks through the setup flow, and [Compatibility](use/compatibility.md) defines supported operations and protocol translations.
+OLP separates the model name a caller sends from the provider deployment that serves it so operators can configure, replace, or rebalance providers without changing clients. [Getting Started](getting-started.md) walks through the setup flow, and [Compatibility](use/compatibility.md) defines supported operations and protocol translations.
 
 ## Routes and slugs
 
@@ -8,9 +8,9 @@ Clients normally send the published route slug in `model` or the native request 
 
 A [route](use/routing.md#routes) defines allowed operations, provider targets, an overall deadline, an attempt budget and a fidelity policy. Strict routes preserve native contracts. Transformed routes permit protocol translation and redaction. Changing fidelity publishes a new revision. Existing retained resources keep their creation contract.
 
-## Provider drafts, revisions, and certification
+## Provider drafts, revisions, and capabilities
 
-A provider connection starts as a draft. Discovery lists candidate models, while server-side certification runs bounded probes for each exact `(provider, model, operation, surface, mode)` tuple a route will serve. Activation publishes connection settings, enabled certified models, and exact credential versions together. Semantic or transport changes invalidate certification, and rotated credentials need validation before reactivation. See [Provider lifecycle](use/routing.md#provider-lifecycle).
+A provider connection starts as a draft. Discovery lists candidate models. Enabling a model with no capabilities declares the connector defaults unless you provide an explicit list. Activation publishes connection settings, enabled models, capabilities and credential versions together. See [Provider lifecycle](use/routing.md#provider-lifecycle).
 
 ## Runtime generations and pinning
 

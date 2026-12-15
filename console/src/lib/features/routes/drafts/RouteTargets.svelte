@@ -8,33 +8,23 @@
   }
   import { resolve } from '$app/paths';
   import Button from '#lib/components/Button.svelte';
-  import Callout from '#lib/components/Callout.svelte';
+  import Advanced from '#lib/components/Advanced.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import QueryError from '#lib/components/QueryError.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import NavIcon from '#lib/components/NavIcon.svelte';
   import { errorMessage } from '#lib/management/http.js';
-  import {
-    eligibleTargetTuples,
-    missingTargetOperations,
-    storedTargetLabel,
-    targetUnavailable
-  } from './routeTargetModel.js';
+  import { providerModel, storedTargetLabel, targetUnavailable } from './routeTargetModel.js';
   import type { RouteDraftEditorState } from './routeDraftEditor.svelte.js';
   import { lifecycleNotice } from '#lib/features/providers/provider-models/lifecycle.js';
-  import type { EditableTarget } from './routeTargetModel.js';
   let { editor }: { editor: RouteDraftEditorState } = $props();
   const inventoryReady = $derived(editor.providerModels.isSuccess);
-
-  function targetNotice(target: EditableTarget) {
-    return lifecycleNotice(editor.modelOptions.find((option) => option.id === target.providerModelId)?.lifecycle);
-  }
 </script>
 
 <section class="card stack-card" aria-labelledby="targets-heading">
   <div class="section-heading">
-    <h2 id="targets-heading">Eligible targets</h2>
+    <h2 id="targets-heading">Targets</h2>
     <Button onclick={editor.addTarget} disabled={!editor.canManage || !inventoryReady || !editor.modelOptions.length}>
       Add target
     </Button>
@@ -57,20 +47,26 @@
   <ol class="targets">
     {#each editor.targets as target, index (index)}
       {@const unavailable = targetUnavailable(target)}
-      {@const notice = inventoryReady ? targetNotice(target) : null}
-      {@const tuples = inventoryReady ? eligibleTargetTuples(target, editor.modelOptions, editor.operations) : []}
-      {@const missing = inventoryReady ? missingTargetOperations(target, editor.modelOptions, editor.operations) : []}
+      {@const model = providerModel(target, editor.modelOptions)}
+      {@const notice = lifecycleNotice(model?.lifecycle)}
+      {@const missing =
+        model && !editor.behavior.passthrough
+          ? editor.operations.filter(
+              (operation) => !model.capabilities.some((capability) => capability.operation === operation)
+            )
+          : []}
       <li>
         <span class="target-number" aria-hidden="true">{index + 1}</span>
         <div class="target-fields">
           <SelectField
             label="Provider model"
+            placeholder="Choose a model"
             full
             bind:value={target.providerModelId}
             onchange={editor.touch}
             disabled={!editor.canManage || !inventoryReady}
             options={[
-              ...(!editor.modelOptions.some((option) => option.id === target.providerModelId)
+              ...(target.providerModelId && !model
                 ? [
                     {
                       value: target.providerModelId,
@@ -81,87 +77,83 @@
               ...editor.modelOptions.map((option) => ({ value: option.id, label: option.label }))
             ]}
           />
-          <InputField
-            label="Priority"
-            type="number"
-            min="0"
-            max="32767"
-            bind:value={target.priority}
-            oninput={editor.touch}
-            disabled={!editor.canManage}
-          />
-          <InputField
-            label="Weight"
-            type="number"
-            min="1"
-            max="1000000"
-            bind:value={target.weight}
-            oninput={editor.touch}
-            disabled={!editor.canManage}
-          />
-          <InputField
-            label="Attempt timeout (ms)"
-            type="number"
-            min="1"
-            bind:value={target.timeoutMs}
-            oninput={editor.touch}
-            disabled={!editor.canManage}
-          />
-          <InputField
-            label="Selector tags"
-            value={(target.tags ?? []).join(', ')}
-            placeholder="fast, tools"
-            oninput={(event) => {
-              target.tags = splitTags(event.currentTarget.value);
-              editor.touch();
-            }}
-            disabled={!editor.canManage}
-          />
-          <InputField
-            label="Shadow sample"
-            hint="Mirror share; blank serves normally."
-            type="number"
-            min="0"
-            max="1"
-            step="any"
-            placeholder="Serves callers"
-            value={target.shadowSampleRate ?? ''}
-            oninput={(event) => {
-              const value = event.currentTarget.value;
-              target.shadowSampleRate = value === '' ? null : Number(value);
-              editor.touch();
-            }}
-            disabled={!editor.canManage}
-          />
-        </div>
-        <Button
-          variant="quiet"
-          icon
-          class="remove-target"
-          aria-label={`Remove target ${index + 1}`}
-          onclick={() => editor.removeTarget(index)}
-          disabled={!editor.canManage}
-        >
-          <NavIcon name="close" size={18} />
-        </Button>
-        {#if unavailable || inventoryReady}
-          <div class:warning={unavailable || missing.length > 0} class="target-eligibility">
-            {#if unavailable}<span>
-                <strong>Unavailable:</strong> the connection was disabled, or this model left its activated revision. The
-                target stays in the route until you remove it.
-              </span>{/if}
-            {#if tuples.length}
-              <span>
-                <strong>Certified tuples:</strong>
-                {tuples.join(', ')}
-              </span>
-            {:else if inventoryReady}
-              <span> No selected operation has a certified tuple on this target. </span>
-            {/if}
-            {#if missing.length}
-              <span><strong>Missing:</strong> {missing.join(', ')}</span>
-            {/if}
+          {#if editor.targets.length > 1}
+            <InputField
+              label="Priority"
+              type="number"
+              min="0"
+              max="32767"
+              bind:value={target.priority}
+              oninput={editor.touch}
+              disabled={!editor.canManage}
+            />
+            <InputField
+              label="Weight"
+              type="number"
+              min="1"
+              max="1000000"
+              bind:value={target.weight}
+              oninput={editor.touch}
+              disabled={!editor.canManage}
+            />
+          {/if}
+          <div class="options">
+            <Advanced label="Target options">
+              <div class="form-grid">
+                <InputField
+                  label="Attempt timeout (ms)"
+                  type="number"
+                  min="1"
+                  bind:value={target.timeoutMs}
+                  oninput={editor.touch}
+                  disabled={!editor.canManage}
+                />
+                <InputField
+                  label="Selector tags"
+                  value={(target.tags ?? []).join(', ')}
+                  placeholder="fast, tools"
+                  oninput={(event) => {
+                    target.tags = splitTags(event.currentTarget.value);
+                    editor.touch();
+                  }}
+                  disabled={!editor.canManage}
+                />
+                <InputField
+                  label="Shadow sample"
+                  hint="Leave blank to serve requests normally."
+                  type="number"
+                  min="0"
+                  max="1"
+                  step="any"
+                  placeholder="Serves callers"
+                  value={target.shadowSampleRate ?? ''}
+                  oninput={(event) => {
+                    const value = event.currentTarget.value;
+                    target.shadowSampleRate = value === '' ? null : Number(value);
+                    editor.touch();
+                  }}
+                  disabled={!editor.canManage}
+                />
+              </div>
+            </Advanced>
           </div>
+        </div>
+        {#if editor.targets.length > 1}
+          <Button
+            variant="quiet"
+            icon
+            class="remove-target"
+            aria-label={`Remove target ${index + 1}`}
+            onclick={() => editor.removeTarget(index)}
+            disabled={!editor.canManage}
+          >
+            <NavIcon name="close" size={18} />
+          </Button>
+        {/if}
+        {#if unavailable}
+          <p class="target-eligibility">This model is no longer available. Choose another provider model.</p>
+        {:else if missing.length}
+          <p class="target-eligibility">This model does not support {missing.join(', ')}.</p>
         {/if}
         {#if notice}
           <p class="target-lifecycle" class:danger={notice.tone === 'danger'}>
@@ -173,17 +165,6 @@
       </li>
     {/each}
   </ol>
-  {#if inventoryReady && editor.routeLifecycleWarnings.length}<div role="status">
-      <Callout tone="warning" title="Some targets are deprecated or retiring.">
-        {editor.routeLifecycleWarnings.map((warning) => `${warning.label}: ${warning.notice.text}`).join(' ')} Add a replacement
-        target before the vendor retires them.
-      </Callout>
-    </div>{/if}
-  {#if inventoryReady && editor.routeEligibilityWarnings.length}<div role="status">
-      <Callout tone="warning" title="Route eligibility is incomplete.">
-        No selected target has a certified tuple for: {editor.routeEligibilityWarnings.join(', ')}.
-      </Callout>
-    </div>{/if}
 </section>
 
 <style>
@@ -213,9 +194,10 @@
   .target-fields {
     display: grid;
     grid-column: 2;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 0.75rem;
   }
+  .options,
   .target-fields > :global(.form-field:first-child) {
     grid-column: 1 / -1;
   }
@@ -229,12 +211,10 @@
     display: grid;
     grid-column: 2 / -1;
     gap: 0.2rem;
-    color: var(--success);
+    color: var(--warning);
     font-size: var(--text-control-sm);
   }
-  .target-eligibility.warning {
-    color: var(--warning);
-  }
+
   .target-lifecycle {
     grid-column: 1 / -1;
     color: var(--warning);

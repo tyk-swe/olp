@@ -17,7 +17,7 @@ it('keeps supported attribution keys and pinned values when editing an existing 
   const result = compileApiKeyPolicy(createApiKeyFormState(key), { kind: 'update', key });
   expect(result).toMatchObject({
     ok: true,
-    command: { input: { required_attribution_keys: [label], attribution_defaults: defaults } }
+    value: { input: { required_attribution_keys: [label], attribution_defaults: defaults } }
   });
 });
 
@@ -29,12 +29,12 @@ it('counts overlapping required and pinned keys once toward the 32-key limit', (
   const context = { kind: 'update', key } as const;
   expect(compileApiKeyPolicy(form, context)).toMatchObject({
     ok: true,
-    command: { input: { required_attribution_keys: required, attribution_defaults: defaults } }
+    value: { input: { required_attribution_keys: required, attribution_defaults: defaults } }
   });
   const attributionPolicy = { ...form.attributionPolicy, required: required.concat('region').join(', ') };
   expect(compileApiKeyPolicy({ ...form, attributionPolicy }, context)).toMatchObject({
     ok: false,
-    formError: expect.stringContaining('32')
+    fieldErrors: { advanced: expect.stringContaining('32') }
   });
 });
 
@@ -48,7 +48,7 @@ it.each([
   const form = { ...createApiKeyFormState(), name: 'Example', attributionPolicy: { required, defaults } };
   expect(compileApiKeyPolicy(form, { kind: 'create' })).toMatchObject({
     ok: false,
-    formError: expect.stringContaining(error)
+    fieldErrors: { advanced: expect.stringContaining(error) }
   });
 });
 
@@ -227,11 +227,11 @@ it('preserves configured key permissions, spending limits and expiry when editin
   expect(saved).not.toHaveProperty('expires_at');
   const compiled = compileApiKeyPolicy(state, { kind: 'update', key });
   expect(compiled.ok).toBe(true);
-  if (compiled.ok && compiled.command.kind === 'update') {
-    expect(compiled.command.key).toBe(key);
-    expect(compiled.command.input).not.toHaveProperty('project_id');
-    expect(compiled.command.input).not.toHaveProperty('expires_at');
-    expect(compiled.command.input.scopes).toEqual(key.scopes);
+  if (compiled.ok && compiled.value.kind === 'update') {
+    expect(compiled.value.key).toBe(key);
+    expect(compiled.value.input).not.toHaveProperty('project_id');
+    expect(compiled.value.input).not.toHaveProperty('expires_at');
+    expect(compiled.value.input.scopes).toEqual(key.scopes);
   }
   const changed = { ...state, expiresAt: '2031-02-04T03:30' };
   expect(buildApiKeyPolicyInput(changed, key).expires_at).toBe(new Date(changed.expiresAt).toISOString());
@@ -335,11 +335,11 @@ it('reports network and limit errors together so the form can correct them', () 
 it('compiles only valid project-scoped policies into creation commands', () => {
   const form = { ...createApiKeyFormState(), name: 'Key', allowedRouteGroups: 'research' };
   const invalid = compileApiKeyPolicy(form, { kind: 'create' });
-  expect(invalid).toMatchObject({ ok: false, formError: 'Route groups require a project-scoped key.' });
+  expect(invalid).toMatchObject({ ok: false, fieldErrors: { advanced: 'Route groups require a project-scoped key.' } });
   const valid = compileApiKeyPolicy({ ...form, projectId: 'project' }, { kind: 'create' });
   expect(valid).toMatchObject({
     ok: true,
-    command: { kind: 'create', input: { project_id: 'project', allowed_route_groups: ['research'] } }
+    value: { kind: 'create', input: { project_id: 'project', allowed_route_groups: ['research'] } }
   });
 });
 
@@ -348,7 +348,7 @@ it('returns field errors for invalid expiry and numeric values before serializat
   const invalid = compileApiKeyPolicy(form, { kind: 'create' });
   expect(invalid).toMatchObject({
     ok: false,
-    errors: { expiresAt: 'Enter a valid expiry date and time.', requestsPerMinute: 'Use a positive whole number.' }
+    fieldErrors: { expiresAt: 'Enter a valid expiry date and time.', requestsPerMinute: 'Use a positive whole number.' }
   });
 });
 
@@ -357,6 +357,6 @@ it('rejects a half-typed expiry input instead of creating a non-expiring key', (
   const invalid = compileApiKeyPolicy(form, { kind: 'create' }, true);
   expect(invalid).toMatchObject({
     ok: false,
-    errors: { expiresAt: 'Enter a complete date and time, or leave it blank.' }
+    fieldErrors: { expiresAt: 'Enter a complete date and time, or leave it blank.' }
   });
 });

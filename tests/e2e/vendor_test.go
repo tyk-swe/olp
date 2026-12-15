@@ -24,8 +24,6 @@ func newVendor(t *testing.T) *httptest.Server {
 	return server
 }
 
-// activeProvider creates a provider against the fixture vendor and takes it
-// through probe, certification and activation.
 func (s *service) activeProvider(owner *harness.Caller, name, endpoint string, projectID string) map[string]any {
 	s.T.Helper()
 	return s.activeProviderWithModelFacts(owner, name, endpoint, projectID, "openai", nil)
@@ -68,11 +66,6 @@ func (s *service) activeProviderWithModelFacts(owner *harness.Caller, name, endp
 			map[string]any{"operation": "generation", "surface": surface, "mode": "streaming"},
 		},
 	}, harness.ETag(detail), http.StatusOK)
-	certified := s.Want(owner, "POST", path+"/models/"+modelID+"/certify", nil, harness.ETag(detail), http.StatusOK)
-	if certified["status"] != "certified" {
-		s.T.Fatalf("certification failed: %v", certified)
-	}
-	detail = s.Want(owner, "GET", path, nil, nil, http.StatusOK)
 	s.Want(owner, "POST", path+"/activate", nil, harness.Idempotent(harness.ETag(detail)), http.StatusOK)
 	return provider
 }

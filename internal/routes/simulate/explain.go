@@ -1,7 +1,6 @@
 package simulate
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -19,14 +18,9 @@ import (
 	"github.com/tyk-swe/olp/internal/media"
 	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/internal/routing"
-	"github.com/tyk-swe/olp/internal/usage"
 	"github.com/tyk-swe/olp/internal/usage/rates"
 	"github.com/tyk-swe/olp/internal/usage/signals"
 )
-
-// fallbackStandby marks a fallback that only a failed attempt could start, so
-// simulation, which dispatches nothing, can name it but not take it.
-const fallbackStandby = "standby"
 
 type simulationState struct {
 	ctx             context.Context
@@ -59,43 +53,6 @@ type sample struct {
 	unary             *oif.Request
 	mediaRequest      *media.Request
 	sourceDemand      *simulatedDemand
-}
-
-// simulatedLeg is one route the request plans on.
-type simulatedLeg struct {
-	Route            string                      `json:"route"`
-	Via              *string                     `json:"via"`
-	Selectors        []routing.SelectorOutcome   `json:"selectors"`
-	Affinity         *simulatedAffinity          `json:"affinity"`
-	Decisions        []inspectedDecision         `json:"decisions"`
-	GatewayExecution *routing.WorkflowCapability `json:"gateway_execution,omitempty"`
-}
-
-// simulatedAffinity says whether the request carried the session key the route
-// keeps sessions by; when it does, that key seeds the target and slot ranking
-// in place of the simulation seed.
-type simulatedAffinity struct {
-	Source  string  `json:"source"`
-	Label   *string `json:"label"`
-	Session bool    `json:"session"`
-}
-
-// explanation is a simulated request across routes: every leg it plans on, the
-// named route first, and every fallback the gateway would consider.
-type explanation struct {
-	Legs      []simulatedLeg         `json:"legs"`
-	Fallbacks []routing.FallbackStep `json:"fallbacks"`
-}
-
-func (e explanation) decisions() []inspectedDecision {
-	if len(e.Legs) == 1 {
-		return e.Legs[0].Decisions
-	}
-	decisions := []inspectedDecision{}
-	for _, leg := range e.Legs {
-		decisions = append(decisions, leg.Decisions...)
-	}
-	return decisions
 }
 
 func (s *Server) newSimulation(state *simulationState, snapshot *routing.Snapshot, named routing.Route, input simulationInput) (*simulation, error) {
@@ -164,106 +121,80 @@ func (m *simulation) evaluate(selector routing.Selector) routing.PredicateResult
 	return routing.PredicateResult{Matched: classifier.Accepts(label, nil), Label: label}
 }
 
-func (s *Server) explain(state *simulationState, snapshot *routing.Snapshot, named routing.Route, input simulationInput) (explanation, error) {
+func (s *Server) explain(state *simulationState, snapshot *routing.Snapshot, named routing.Route, input simulationInput) ([]inspectedDecision, error) {
 	m, err := s.newSimulation(state, snapshot, named, input)
 	if err != nil {
-		return explanation{}, err
+		return nil, err
 	}
-	first, err := m.leg(named, "", 0)
+	first, err := m.leg(named, 0)
 	if err != nil {
-		return explanation{}, err
+		return nil, err
 	}
 	w := walk{
 		m: m, allowance: first.plan.Budget, traversal: routing.NewRouteWalk(&named),
-		out: explanation{Legs: []simulatedLeg{first.leg}, Fallbacks: []routing.FallbackStep{}},
+		decisions: first.decisions,
 	}
-	outcome, err := w.settle(first)
+	planned, err := w.settle(first)
 	if err != nil {
-		return explanation{}, err
+		return nil, err
 	}
-	for outcome != routing.FallbackPlanned {
+	for !planned {
 		next, step, ok := w.traversal.Next()
 		if !ok {
-			return w.out, nil
+			break
 		}
 		w.traversal = next
-		outcome, err = w.adopt(step.Route, usage.ViaFallback)
+		planned, err = w.adopt(step.Route, false)
 		if err != nil {
-			return explanation{}, err
+			return nil, err
 		}
-		step.Outcome = outcome
-		w.out.Fallbacks = append(w.out.Fallbacks, step)
 	}
-	for _, pending := range w.traversal.Pending() {
-		step := pending
-		_, reason := w.destination(step.Route)
-		step.Outcome = cmp.Or(reason, fallbackStandby)
-		w.out.Fallbacks = append(w.out.Fallbacks, step)
-	}
-	return w.out, nil
+	return w.decisions, nil
 }
 
 type walk struct {
 	m         *simulation
 	allowance int
 	traversal routing.RouteWalk
-	out       explanation
+	decisions []inspectedDecision
 }
 
-func (w *walk) settle(result legResult) (string, error) {
+func (w *walk) settle(result legResult) (bool, error) {
 	if !result.permitted {
-		return routing.NoEligibleTargets, nil
+		return false, nil
 	}
 	if result.plan.Delegate != "" {
-		outcome, err := w.adopt(result.plan.Delegate, usage.ViaSelector)
-		if err != nil || outcome == routing.FallbackPlanned {
-			return outcome, err
-		}
-		return routing.NoEligibleTargets, nil
+		return w.adopt(result.plan.Delegate, true)
 	}
 	if len(result.plan.Attempts) > 0 {
-		return routing.FallbackPlanned, nil
+		return true, nil
 	}
 	if conditions := result.plan.Conditions(); len(conditions) != 0 {
 		w.traversal = w.traversal.Failed(conditions)
 	}
-	return routing.NoEligibleTargets, nil
+	return false, nil
 }
 
-func (w *walk) destination(slug string) (routing.Route, string) {
-	if w.traversal.Visited(slug) {
-		return routing.Route{}, routing.FallbackRepeated
-	}
+func (w *walk) adopt(slug string, delegated bool) (bool, error) {
 	route, ok := w.m.snapshot.Routes[slug]
-	if !ok {
-		return routing.Route{}, routing.FallbackUnavailable
+	if !ok || w.traversal.Visited(slug) || !w.m.permitted(route) {
+		return false, nil
 	}
-	if !w.m.permitted(route) {
-		return routing.Route{}, routing.FallbackForbidden
-	}
-	return route, ""
-}
-
-func (w *walk) adopt(slug string, via usage.LegVia) (string, error) {
-	route, reason := w.destination(slug)
-	if reason != "" {
-		return reason, nil
-	}
-	w.traversal = w.traversal.Move(&route, via == usage.ViaSelector)
-	result, err := w.m.leg(route, via, w.allowance)
+	w.traversal = w.traversal.Move(&route, delegated)
+	result, err := w.m.leg(route, w.allowance)
 	if err != nil {
-		if refusal, ok := errors.AsType[*routing.SelectionError](err); ok {
-			return refusal.Code, nil
+		if _, ok := errors.AsType[*routing.SelectionError](err); ok {
+			return false, nil
 		}
 		if _, ok := errors.AsType[*routing.ValidationError](err); ok {
-			return routing.NoEligibleTargets, nil
+			return false, nil
 		}
 		if invalid, ok := errors.AsType[*problem.Problem](err); ok && invalid.Status == 422 {
-			return routing.NoEligibleTargets, nil
+			return false, nil
 		}
-		return "", err
+		return false, err
 	}
-	w.out.Legs = append(w.out.Legs, result.leg)
+	w.decisions = append(w.decisions, result.decisions...)
 	return w.settle(result)
 }
 

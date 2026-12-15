@@ -51,7 +51,7 @@
     },
     completed: async (completion, { isCurrent }) => {
       notify(
-        `${enrollmentSlot}: grant enrolled for ${completion.principal} as credential version ${completion.credential_version}, pending activation. Validate its access, then test and activate the provider.`
+        `${enrollmentSlot}: grant enrolled for ${completion.principal} as credential version ${completion.credential_version}, pending activation. Use Save & apply in Settings to publish it.`
       );
       await queryClient.invalidateQueries({ queryKey: providerKeys.credentials(provider.id) }, { throwOnError: true });
       if (!isCurrent()) return;
@@ -130,7 +130,7 @@
       (payload, requestId) => putCredentialSlot(...payload, requestId),
       async (_value, current) => {
         clearDraft();
-        notify('Credential staged. Validate its model access, then test and activate the completed provider draft.');
+        notify('Credential staged. Use Save & apply in Settings to publish it.');
         await onChanged();
         if (!current()) return;
         await pool.refetch({ throwOnError: true });

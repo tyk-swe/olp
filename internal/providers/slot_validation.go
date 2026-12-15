@@ -12,7 +12,6 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/limits/fleet"
 	"github.com/tyk-swe/olp/internal/platform/secrets/store"
-	"github.com/tyk-swe/olp/internal/providers/connection"
 )
 
 type slotValidationInput struct {
@@ -106,30 +105,6 @@ func (s *slotService) storeSlotValidation(ctx context.Context, tx pgx.Tx, curren
 	return nil
 }
 
-func (row slotRow) certificationTime(cfg connection.Configuration, models []storedModel) *time.Time {
-	var at *time.Time
-	for _, model := range models {
-		if !row.allowsModel(model) {
-			continue
-		}
-		if len(model.Capabilities) == 0 {
-			return nil
-		}
-		for _, capability := range model.Capabilities {
-			if capability.Source != "certified" || capability.CertifiedAt == nil || capability.CredentialFingerprint != row.credentialFingerprint(cfg) {
-				return nil
-			}
-			if at == nil || capability.CertifiedAt.Before(*at) {
-				at = capability.CertifiedAt
-			}
-		}
-	}
-	return at
-}
-
-// A successful live proof clears the shared rejection for the exact version
-// and logical slot. Serving processes consult this authority without a stale
-// local shadow when distributed coordination is available.
 func clearValidatedCooldowns(ctx context.Context, quota QuotaSource, log *slog.Logger, providerID string, slot slotRow) {
 	if quota == nil {
 		return

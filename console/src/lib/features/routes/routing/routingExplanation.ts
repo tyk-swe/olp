@@ -3,7 +3,6 @@ import { formatInteger } from '#lib/format.js';
 
 type Schemas = components['schemas'];
 type RoutingDecision = Schemas['RoutingDecision'];
-type SimulationTarget = Schemas['RouteSimulationResponse']['targets'][number];
 
 export type ExplanationRow = {
   key: string;
@@ -109,12 +108,6 @@ export function decisionRows(decisions: RoutingDecision[], providerNames?: Map<s
       name ?? decision.provider_id
     );
   });
-}
-
-export function simulationRows(targets: SimulationTarget[]): ExplanationRow[] {
-  return targets.map((target) =>
-    decisionRow(target.decision, `${target.provider_name} · ${target.decision.upstream_model}`, target.provider_name)
-  );
 }
 
 export function orderedRows(rows: ExplanationRow[]): ExplanationRow[] {

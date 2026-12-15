@@ -11,7 +11,7 @@
   let { editor }: { editor: RouteDraftEditorState } = $props();
 
   const selected = $derived(editor.behavior.toolsets ?? []);
-  const project = $derived(editor.isNew ? editor.projectId : (editor.draft.data?.project_id ?? ''));
+  const project = $derived(editor.projectId);
   const available = $derived(
     (editor.toolsets.data ?? []).filter(
       (toolset) => !toolset.retired && toolset.revision_id && (!project || toolset.project_id === project)

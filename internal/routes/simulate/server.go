@@ -36,8 +36,6 @@ func NewAPI(server *access.Server, config Config) *Server {
 }
 
 func (s *Server) Register(mux *http.ServeMux) {
-	s.access.Route(mux, "POST /api/v1/route-drafts/{draft_id}/simulate", s.simulateDraft, access.MaxBody(1<<20))
-	s.access.Route(mux, "POST /api/v1/route-drafts/{draft_id}/check-fixtures", s.checkFixtures, access.MaxBody(maxFixtureFileBytes))
 	s.access.Route(mux, "POST /api/v1/routing/simulate", s.simulateRouting, access.MaxBody(1<<20))
 	preview := guardrailPreviewAPI{serving: s.config.Release, query: s.access.Pool.QueryRow}
 	s.access.Route(mux, "GET /api/v1/guardrails/preview", preview.handle)

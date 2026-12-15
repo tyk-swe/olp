@@ -31,20 +31,32 @@ describe('navigation', () => {
 
   it.each([false, true])('keeps setup links aligned with navigation when completed is %s', (complete) => {
     const progress = setupProgress(
-      { active_providers: 1, enabled_models: complete ? 1 : 0, active_routes: 1, usable_api_key: complete },
+      {
+        active_providers: 1,
+        enabled_models: complete ? 1 : 0,
+        active_routes: complete ? 1 : 0,
+        usable_api_key: complete
+      },
       fullGrant
     );
     const entries = paletteEntries(fullGrant);
     const destination = (label: string) => entries.find((entry) => entry.label === label)?.href;
 
-    expect(`/${progress.steps[2].href}`).toBe(destination('Models'));
-    expect(`/${progress.steps[4].href}`).toBe(destination(complete ? 'API keys' : 'Create an API key'));
+    expect(`/${progress.steps[1].href}`).toBe(destination(complete ? 'Routes' : 'Create a route'));
+    expect(`/${progress.steps[2].href}`).toBe(destination(complete ? 'API keys' : 'Create an API key'));
   });
 
   it('gives pages nested under another item to their own owner', () => {
     expect(owningItem('/settings/profile')).toBe(PROFILE);
     expect(owningItem('/agents/grants')?.label).toBe('My connections');
     expect(owningItem('/agents/toolsets')?.label).toBe('Agents and tools');
+  });
+
+  it('opens Routes directly for readers', () => {
+    const routes = visibleSections({ operations: ['read'], access_scope: 'global' })
+      .flatMap((section) => section.items)
+      .find(({ item }) => item.label === 'Routes');
+    expect(routes).toMatchObject({ href: '/routes', tabs: [] });
   });
 
   it('opens an item on the first tab the grant can read', () => {

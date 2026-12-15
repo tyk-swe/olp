@@ -3,11 +3,7 @@ import type { ProviderKindCapability, ProviderVendor, ProviderProfile } from '#l
 import type { ExternalCredentialReference } from '#lib/features/providers/credentials/credentials.js';
 import { parseExternalReference } from '#lib/features/providers/credentials/externalReference.js';
 import { buildCreateProviderInput, type ProviderDraft } from '../providerEditor';
-import {
-  requiresCredential,
-  requiresProbeModel,
-  showsEndpoint
-} from '#lib/features/providers/configuration/providerKindSpec.js';
+import { requiresCredential, requiresProbeModel } from '#lib/features/providers/configuration/providerKindSpec.js';
 import type { CreateProviderInput } from '../providers';
 
 export type ConnectionField =
@@ -37,18 +33,23 @@ const kindFields = {
   cloud_region: { field: 'cloudRegion', missing: 'Enter the cloud region.' },
   cloud_project: { field: 'cloudProject', missing: 'Enter the cloud project.' },
   deployment: { field: 'deployment', missing: 'Enter the deployment.' },
-  model: { field: 'model', missing: 'Enter the model the connection test uses.' }
+  model: { field: 'model', missing: 'Enter an upstream model ID.' }
 } as const;
 
 function isKindField(field: string): field is keyof typeof kindFields {
   return Object.hasOwn(kindFields, field);
 }
 
-function missingKindFields(draft: ProviderDraft, spec: ProviderKindCapability): FieldErrors<ConnectionField> {
+function missingKindFields(
+  draft: ProviderDraft,
+  spec: ProviderKindCapability,
+  profiles?: readonly ProviderProfile[]
+): FieldErrors<ConnectionField> {
+  const profile = profiles?.find((item) => item.id === draft.profileId && item.revision === draft.profileRevision);
   return Object.fromEntries(
     spec.fields.flatMap(({ field, required }) => {
       if (!required || !isKindField(field)) return [];
-      if (draft.profileId && field !== 'model') return [];
+      if (profile?.hosting === 'azure-v1' && (field === 'deployment' || field === 'api_version')) return [];
       const kind = kindFields[field];
       return draft[kind.field].trim() ? [] : [[kind.field, kind.missing]];
     })
@@ -89,25 +90,34 @@ export function validateConnection(
             : 'Choose an API profile.'
           : undefined,
       ...(probeModelMissing ? { model: kindFields.model.missing } : {}),
-      ...missingKindFields(draft, spec),
+      ...missingKindFields(draft, spec, profiles),
       ...credential.errors
     },
     () => buildCreateProviderInput(draft, spec, credential.reference)
   );
 }
 
+export const settingsServerFields = {
+  name: 'name',
+  'configuration.auth_mode': 'authMode',
+  'configuration.cloud_region': 'cloudRegion',
+  'configuration.cloud_project': 'cloudProject',
+  'configuration.api_version': 'apiVersion',
+  'configuration.deployment': 'deployment',
+  'configuration.profile_id': 'profileId',
+  'configuration.profile_revision': 'profileId',
+  'configuration.endpoint': 'endpoint'
+} as const;
+
 export function connectionServerFields(
   draft: ProviderDraft,
   spec: ProviderKindCapability
 ): Readonly<Record<string, ConnectionField>> {
   return {
-    name: 'name',
+    ...settingsServerFields,
     model: 'model',
     display_name: 'name',
-    'configuration.auth_mode': 'authMode',
-    'configuration.profile_id': 'profileId',
-    'configuration.profile_revision': 'profileId',
-    ...(showsEndpoint(draft, spec) ? { 'configuration.endpoint': 'endpoint' } : {}),
+
     ...(draft.authMode === 'headers' ? { 'configuration.options.credential_headers': 'credentialHeaders' } : {}),
     ...(requiresCredential(spec, draft.authMode)
       ? draft.useExternalCredential

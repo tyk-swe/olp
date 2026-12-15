@@ -1,9 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { components } from '#lib/management/schema.js';
-import { adaptiveNotes, decisionRows, describeEstimate, orderedRows, simulationRows } from './routingExplanation.js';
+import { adaptiveNotes, decisionRows, describeEstimate, orderedRows } from './routingExplanation.js';
 import { routingDecision } from '#lib/features/routes/test/fixtures.js';
-
-type Schemas = components['schemas'];
 
 const decision = routingDecision();
 
@@ -56,54 +53,6 @@ describe('routing explanations', () => {
       title: 'provider-a · model-a',
       providerLabel: 'provider-a'
     });
-  });
-
-  it('formats simulation targets from provider_name and decision', () => {
-    const included: Schemas['RouteSimulationTargetResponse'] = {
-      provider_name: 'Provider A',
-      decision: { ...decision, eligible: false, reason: 'policy denied', priority: 5, attempt: 1 }
-    };
-    const excluded: Schemas['RouteSimulationTargetResponse'] = {
-      provider_name: 'Provider B',
-      decision: {
-        ...decision,
-        target_id: 'target-b',
-        provider_id: 'provider-b',
-        upstream_model: 'model-b',
-        credential_slot_id: null,
-        eligible: false,
-        reason: 'not selected',
-        priority: 3,
-        attempt: null,
-        estimated_input_tokens: null,
-        selector: null,
-        shadow: false,
-        unhealthy: false,
-        headroom: null,
-        bounded_cost_fallback_reason: null
-      }
-    };
-    expect(simulationRows([included, excluded])).toMatchObject([
-      {
-        key: 'target-a:slot-a',
-        title: 'Provider A · model-a',
-        attempt: 1,
-        eligible: false,
-        reason: 'policy denied',
-        priority: 5,
-        estimate: '1,200 input tokens · exact count · family-a'
-      },
-      {
-        key: 'target-b:connection',
-        title: 'Provider B · model-b',
-        attempt: null,
-        eligible: false,
-        reason: 'not selected',
-        priority: 3,
-        estimate: null,
-        notes: []
-      }
-    ]);
   });
 
   it('orders attempted targets before excluded targets without changing the input', () => {

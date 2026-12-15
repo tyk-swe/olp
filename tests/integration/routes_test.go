@@ -158,7 +158,7 @@ func TestRouteDraftRechecksDisabledProvider(t *testing.T) {
 	mustExec(t, pool, `INSERT INTO olp.provider_models(id,provider_id,upstream_model,display_name,enabled,capabilities)
 		VALUES($1,$2,$3,$4,true,$5)`, modelID, f.providerID, model.UpstreamModel, model.DisplayName, encoded(t, model.Capabilities))
 	mustExec(t, pool, `INSERT INTO olp.provider_revisions(id,provider_id,revision,name,configuration,models,slots,source_etag,activated_by)
-		SELECT $2,id,1,name,configuration,$3,'[]',etag,created_by FROM olp.providers WHERE id=$1`, f.providerID, revisionID, encoded(t, []routing.RevisionModel{model}))
+		SELECT $2,id,1,name,$4,$3,'[]',etag,created_by FROM olp.providers WHERE id=$1`, f.providerID, revisionID, encoded(t, []routing.RevisionModel{model}), providerEndpoint)
 	mustExec(t, pool, `UPDATE olp.providers SET state='active',active_revision=1,active_revision_id=$2 WHERE id=$1`, f.providerID, revisionID)
 
 	draft := routes.DraftInput{
@@ -167,29 +167,66 @@ func TestRouteDraftRechecksDisabledProvider(t *testing.T) {
 		Fidelity: json.RawMessage(`{"mode":"transformed"}`),
 	}
 	created := expectStatus(t, "create draft", client.call(t, "POST", "/api/v1/route-drafts", "", string(encoded(t, draft))), http.StatusCreated)
-	validated := expectStatus(t, "validate with active provider", client.call(t, "POST", created.location+"/validate", created.etag, ""), http.StatusOK)
 	mustExec(t, pool, `UPDATE olp.providers SET state='disabled' WHERE id=$1`, f.providerID)
 
-	for _, action := range []string{"validate", "activate"} {
-		t.Run(action, func(t *testing.T) {
-			refusal := expectStatus(t, action, client.call(t, "POST", created.location+"/"+action, validated.etag, ""), http.StatusUnprocessableEntity)
-			var problem struct{ Type string }
-			if err := json.Unmarshal(refusal.body, &problem); err != nil || problem.Type != "https://openllmproxy.dev/problems/provider_not_active" {
-				t.Errorf("expected provider_not_active, got %s (%v)", refusal.body, err)
-			}
-			current := expectStatus(t, "get draft", client.call(t, "GET", created.location, "", ""), http.StatusOK)
-			if current.etag != validated.etag {
-				t.Errorf("draft ETag = %q, want %q", current.etag, validated.etag)
-			}
-			var revisions int
-			if err := pool.QueryRow(t.Context(), `SELECT count(*) FROM olp.route_revisions WHERE slug=$1`, draft.Slug).Scan(&revisions); err != nil {
-				t.Fatal(err)
-			}
-			if revisions != 0 {
-				t.Errorf("route revisions = %d, want 0", revisions)
-			}
-		})
+	edited := draft
+	edited.Slug = "edited"
+	body := string(encoded(t, edited))
+	refusal := expectStatus(t, "activate", client.call(t, "POST", created.location+"/activate", created.etag, body), http.StatusUnprocessableEntity)
+	var problem struct{ Type string }
+	if err := json.Unmarshal(refusal.body, &problem); err != nil || problem.Type != "https://openllmproxy.dev/problems/provider_not_active" {
+		t.Errorf("expected provider_not_active, got %s (%v)", refusal.body, err)
 	}
+	current := expectStatus(t, "get draft", client.call(t, "GET", created.location, "", ""), http.StatusOK)
+	var stored struct{ Slug string }
+	if err := json.Unmarshal(current.body, &stored); err != nil || current.etag != created.etag || stored.Slug != draft.Slug {
+		t.Fatalf("failed activation changed the draft: %s (%v)", current.body, err)
+	}
+	var revisions int
+	if err := pool.QueryRow(t.Context(), `SELECT count(*) FROM olp.route_revisions WHERE slug=$1`, edited.Slug).Scan(&revisions); err != nil {
+		t.Fatal(err)
+	}
+	if revisions != 0 {
+		t.Errorf("route revisions = %d, want 0", revisions)
+	}
+	mustExec(t, pool, `UPDATE olp.providers SET state='active' WHERE id=$1`, f.providerID)
+	key := uuid.NewString()
+	activate := func(input string) apiResult {
+		return client.call(t, "POST", created.location+"/activate", created.etag, input, key)
+	}
+	expectStatus(t, "retry activation", activate(body), http.StatusOK)
+	expectStatus(t, "different input cannot replay activation", activate(""), http.StatusConflict)
+	var slug string
+	if err := pool.QueryRow(t.Context(), `SELECT d.slug FROM olp.route_drafts d
+		JOIN olp.route_revisions v ON v.id=d.based_on_revision_id AND v.slug=d.slug WHERE d.slug=$1`, edited.Slug).Scan(&slug); err != nil {
+		t.Fatalf("edited draft and published revision did not match: %v", err)
+	}
+}
+
+func TestProviderDeletionIgnoresOnlyPublishedDraftSnapshots(t *testing.T) {
+	t.Parallel()
+	env := newProviderAPITestEnv(t, nil)
+	provider, draft, routeID, revID := uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString()
+	targets := fmt.Sprintf(`[{"provider_id":%q}]`, provider)
+	mustExec(t, env.pool, `INSERT INTO olp.providers(id,name,kind,state,configuration,etag,slots_etag,created_by)
+		VALUES($1,'former','openai_compatible','disabled',$2,$1,$1,$3)`, provider, providerEndpoint, env.ownerID)
+	mustExec(t, env.pool, `INSERT INTO olp.route_drafts(id,slug,state,operations,overall_timeout_ms,max_attempts,targets,etag,created_by,fidelity)
+		VALUES($1,'chat','validated','["generation"]',1000,1,$2,$1,$3,'{"mode":"strict"}')`, draft, targets, env.ownerID)
+	remove := func() apiResult {
+		return env.call(t, "DELETE", "/api/v1/providers/"+provider, "", provider, uuid.NewString())
+	}
+	expectStatus(t, "validated but unpublished", remove(), http.StatusConflict)
+	mustExec(t, env.pool, `INSERT INTO olp.routes(id,slug,state,latest_revision,latest_revision_id,etag,created_by,retired_at,retired_by)
+		VALUES($1,'chat','retired',1,$2,$1,$3,now(),$3)`, routeID, revID, env.ownerID)
+	mustExec(t, env.pool, `INSERT INTO olp.route_revisions(id,route_id,revision,slug,operations,overall_timeout_ms,max_attempts,targets,source_draft_id,activated_by,routing_policy,fidelity,behavior)
+		VALUES($1,$2,1,'chat','["generation"]',1000,1,'[]',$3,$4,'{}','{"mode":"strict"}','{}')`, revID, routeID, draft, env.ownerID)
+	mustExec(t, env.pool, `UPDATE olp.route_drafts SET based_on_revision_id=$2,state='validated' WHERE id=$1`, draft, revID)
+	expectStatus(t, "validated draft with unpublished target edits", remove(), http.StatusConflict)
+	mustExec(t, env.pool, `UPDATE olp.route_revisions SET targets=$2 WHERE id=$1`, revID, targets)
+	mustExec(t, env.pool, `UPDATE olp.route_drafts SET state='draft' WHERE id=$1`, draft)
+	expectStatus(t, "unpublished draft state", remove(), http.StatusConflict)
+	mustExec(t, env.pool, `UPDATE olp.route_drafts SET state='validated' WHERE id=$1`, draft)
+	expectStatus(t, "only historical snapshot remains", remove(), http.StatusNoContent)
 }
 
 func TestRejectedPublicationRollsBackTheEntireWrite(t *testing.T) {
@@ -231,102 +268,6 @@ func TestRejectedPublicationRollsBackTheEntireWrite(t *testing.T) {
 	expectStatus(t, "retry", change(), http.StatusOK)
 	expectStatus(t, "replay", change(), http.StatusOK)
 	check(1)
-}
-
-func TestTemplateReapplicationRespectsEditedDraftTargets(t *testing.T) {
-	t.Parallel()
-	for _, edit := range []string{"target already added", "draft renamed"} {
-		t.Run(edit, func(t *testing.T) {
-			t.Parallel()
-			pool, _ := harness.Database(t)
-			f := newUsageFixture(t, pool)
-			client := managementHTTPAs(t, pool, f.ownerID, func(mux *http.ServeMux, server *access.Server, _ managementSecurity) {
-				(&routes.Server{Access: server}).Register(mux)
-			})
-			models := []routing.RevisionModel{}
-			for _, name := range []string{"first", "second"} {
-				model := routing.RevisionModel{ID: uuid.NewString(), UpstreamModel: name, DisplayName: name,
-					Capabilities: []routing.RevisionCapability{{Operation: "generation", Surface: "openai", Mode: "unary", Source: "certified"}}}
-				mustExec(t, pool, `INSERT INTO olp.provider_models(id,provider_id,upstream_model,display_name,enabled,capabilities)
-					VALUES($1,$2,$3,$3,true,$4)`, model.ID, f.providerID, name, encoded(t, model.Capabilities))
-				models = append(models, model)
-			}
-			activate := func(count int) {
-				id := uuid.NewString()
-				mustExec(t, pool, `INSERT INTO olp.provider_revisions(id,provider_id,revision,name,configuration,models,slots,source_etag,activated_by)
-					SELECT $2,id,$3,name,'{"options":{"models":{"first":{"canonical_model":"chat"},"second":{"canonical_model":"chat"}}}}',$4,'[]',etag,created_by FROM olp.providers WHERE id=$1`, f.providerID, id, count, encoded(t, models[:count]))
-				mustExec(t, pool, `UPDATE olp.providers SET state='active',active_revision=$2,active_revision_id=$3 WHERE id=$1`, f.providerID, count, id)
-			}
-			activate(1)
-			input := routes.TemplateInput{Name: "chat", ProjectID: &f.projectID, ProviderSelector: "provider:" + f.providerID,
-				ModelFilter: "*", SlugPattern: "{model}", OverallTimeoutMS: 1000, MaxAttempts: 1}
-			template := expectStatus(t, "create template", client.call(t, "POST", "/api/v1/route-templates", "", string(encoded(t, input))), http.StatusCreated)
-			apply := func() apiResult {
-				return expectStatus(t, "apply template", client.call(t, "POST", template.location+"/apply", "", ""), http.StatusOK)
-			}
-			var placed struct{ Results []routes.TemplateResult }
-			if err := json.Unmarshal(apply().body, &placed); err != nil || len(placed.Results) != 1 || placed.Results[0].DraftID == nil {
-				t.Fatalf("initial placement %+v, error %v", placed, err)
-			}
-			path := "/api/v1/route-drafts/" + *placed.Results[0].DraftID
-			created := expectStatus(t, "get draft", client.call(t, "GET", path, "", ""), http.StatusOK)
-			draft := routes.DraftInput{Slug: "chat", Targets: []routes.TargetInput{{ProviderModelID: &models[0].ID}}}
-			if edit == "draft renamed" {
-				draft.Slug = "renamed"
-			} else {
-				draft.Targets = append(draft.Targets, routes.TargetInput{ProviderModelID: &models[1].ID})
-			}
-			edited := expectStatus(t, "edit draft", client.call(t, "PUT", path, created.etag, string(encoded(t, draft))), http.StatusOK)
-			activate(2)
-			apply()
-			after := expectStatus(t, "get edited draft", client.call(t, "GET", path, "", ""), http.StatusOK)
-			var result struct{ Targets []routes.TargetInput }
-			if err := json.Unmarshal(after.body, &result); err != nil || len(result.Targets) != len(draft.Targets) || after.etag != edited.etag {
-				t.Fatalf("reapplying the template changed the edited draft to %d targets, want %d, error %v", len(result.Targets), len(draft.Targets), err)
-			}
-		})
-	}
-}
-
-func TestConcurrentTemplateNamesConflictAcrossProjects(t *testing.T) {
-	t.Parallel()
-	pool, _ := harness.Database(t)
-	owner, first := keyOwner(t, pool)
-	_, second := keyOwner(t, pool)
-	client := managementHTTPAs(t, pool, owner, func(mux *http.ServeMux, server *access.Server, _ managementSecurity) {
-		(&routes.Server{Access: server}).Register(mux)
-	})
-	body := func(project, name string) string {
-		return string(encoded(t, routes.TemplateInput{
-			Name: name, ProjectID: &project, ProviderSelector: "provider:" + uuid.NewString(),
-			ModelFilter: "*", SlugPattern: "template-{model}", OverallTimeoutMS: 1000, MaxAttempts: 1,
-		}))
-	}
-	const templates = "/api/v1/route-templates"
-	existing := expectStatus(t, "template", client.call(t, "POST", templates, "", body(second, "original")), http.StatusCreated)
-	gate, err := pool.Begin(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = gate.Rollback(t.Context()) }()
-	if _, err := gate.Exec(t.Context(), "LOCK TABLE olp.route_templates IN SHARE MODE"); err != nil {
-		t.Fatal(err)
-	}
-	created := asyncWrite(t.Context(), client, "POST", templates, "", body(first, "global"))
-	waitForWriters(t, pool, gate, 1)
-	competing := asyncWrite(t.Context(), client, "POST", templates, "", body(second, "global"))
-	renamed := asyncWrite(t.Context(), client, "PUT", existing.location, existing.etag, body(second, "global"))
-	waitForWriters(t, pool, gate, 3)
-	if err := gate.Rollback(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	expectStatus(t, "first create", <-created, http.StatusCreated)
-	for _, result := range []apiResult{<-competing, <-renamed} {
-		var problem struct{ Type string }
-		if result.status != http.StatusConflict || json.Unmarshal(result.body, &problem) != nil || problem.Type != "https://openllmproxy.dev/problems/route_template_name_taken" {
-			t.Fatalf("duplicate template = %d %s, want route_template_name_taken", result.status, result.body)
-		}
-	}
 }
 
 func TestRouteDraftCannotTargetAProviderBeingDeleted(t *testing.T) {

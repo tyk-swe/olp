@@ -102,7 +102,7 @@ func (s *Drafts) createProvider(r *http.Request, _ authz.Principal) (httpkit.Rep
 }
 
 const resetCapabilities = `capabilities=(SELECT coalesce(jsonb_agg(
-	(c - 'tool_calls' - 'credential_fingerprint') || '{"source":"declared","certified_at":null}'::jsonb
+	(c - 'credential_fingerprint') || '{"source":"declared","certified_at":null}'::jsonb
 	),'[]'::jsonb) FROM jsonb_array_elements(capabilities) c)`
 
 func invalidateEvidence(ctx context.Context, tx pgx.Tx, providerID string) error {
@@ -169,12 +169,8 @@ func (s *Drafts) restoreDraft(ctx context.Context, tx pgx.Tx, current *record, v
 		if err != nil {
 			return err
 		}
-		endpoint, apiVersion, credentialID, credentialVersion, listedAt := listingValues(m.Listing)
-		if _, err := tx.Exec(ctx, `INSERT INTO olp.provider_models(id,provider_id,upstream_model,display_name,enabled,capabilities,discovered_listing_endpoint,discovered_listing_api_version,discovered_listing_credential_id,discovered_listing_credential_version,discovered_listing_at) VALUES($1,$2,$3,$4,true,$5,$6,$7,$8,$9,$10)
-			ON CONFLICT(id) DO UPDATE SET display_name=excluded.display_name,enabled=true,capabilities=excluded.capabilities,
-			discovered_listing_endpoint=excluded.discovered_listing_endpoint,discovered_listing_api_version=excluded.discovered_listing_api_version,
-			discovered_listing_credential_id=excluded.discovered_listing_credential_id,discovered_listing_credential_version=excluded.discovered_listing_credential_version,
-			discovered_listing_at=excluded.discovered_listing_at`, m.ID, current.ID, m.UpstreamModel, m.DisplayName, encoded, endpoint, apiVersion, credentialID, credentialVersion, listedAt); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO olp.provider_models(id,provider_id,upstream_model,display_name,enabled,capabilities) VALUES($1,$2,$3,$4,true,$5)
+			ON CONFLICT(id) DO UPDATE SET display_name=excluded.display_name,enabled=true,capabilities=excluded.capabilities`, m.ID, current.ID, m.UpstreamModel, m.DisplayName, encoded); err != nil {
 			return err
 		}
 	}
@@ -245,8 +241,9 @@ func declaredCapabilities(capabilities []connection.Capability) []storedCapabili
 	declared := make([]storedCapability, len(capabilities))
 	for i, capability := range capabilities {
 		declared[i] = storedCapability{
-			Capability: connection.Capability{Operation: capability.Operation, Surface: capability.Surface, Mode: capability.Mode},
+			Capability: capability,
 			Source:     "declared",
+			ToolCalls:  capability.Operation == "generation" && (capability.Surface == "openai" || capability.Surface == "anthropic" || capability.Surface == "gemini"),
 		}
 	}
 	return declared

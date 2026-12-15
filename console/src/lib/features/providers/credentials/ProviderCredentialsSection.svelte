@@ -1,14 +1,13 @@
 <script lang="ts">
+  import InputField from '#lib/components/InputField.svelte';
+  import Advanced from '#lib/components/Advanced.svelte';
   import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import CheckField from '#lib/components/CheckField.svelte';
   import { confirmAction } from '#lib/components/confirm.js';
-  import { useAction } from '#lib/editing/action.svelte.js';
   import ExternalReferenceEditor from './ExternalReferenceEditor.svelte';
-  import { parseExternalReference } from './externalReference.js';
   import { createQuery } from '@tanstack/svelte-query';
-  import { errorMessage } from '#lib/management/http.js';
   import type { Provider, ProviderCredential, ProviderKindCapability } from '#lib/domain/providers/api.js';
   import type { ProviderEditor } from '#lib/features/providers/providerEditor.svelte.js';
   import { formatDate } from '#lib/format.js';
@@ -27,31 +26,14 @@
   let credentialValue = $state('');
   let useExternal = $state(false);
   let externalValue = $state('');
-  const rotateAction = useAction();
   async function rotate(event: SubmitEvent) {
     event.preventDefault();
     if (!(useExternal ? externalValue : credentialValue) || !canManage) return;
-    const submitted = credentialValue;
-    const external = externalValue;
-    const parsed = useExternal ? parseExternalReference(external) : null;
-    if (parsed && !parsed.ok) {
-      editor.reportError(parsed.formError ?? 'Enter a valid external credential reference.');
-      return;
+    const saved = await editor.stageCredential(useExternal ? externalValue : credentialValue, useExternal);
+    if (saved) {
+      credentialValue = '';
+      externalValue = '';
     }
-    await rotateAction.run(
-      () => editor.stageCredential(parsed?.ok ? parsed.value : submitted),
-      (confirmed, current) => {
-        if (!confirmed || !current()) return;
-        if (credentialValue === submitted) credentialValue = '';
-        if (externalValue === external) externalValue = '';
-      },
-      {
-        failure: (error) => {
-          editor.reportError(errorMessage(error));
-          return '';
-        }
-      }
-    );
   }
   async function revoke(credential: ProviderCredential) {
     if (
@@ -76,7 +58,7 @@
         </Button>{/snippet}
     </Callout>
   {/if}
-  <h2 id="credential-heading">Credential versions</h2>
+  <h2 id="credential-heading">Credentials</h2>
   {#if providerSpec && requiresGrant(providerSpec, current.configuration.auth_mode)}
     <Callout title="Grant">Sign in upstream to re-enroll a credential pool slot.</Callout>
   {:else if providerSpec && !requiresCredential(providerSpec, current.configuration.auth_mode)}
@@ -85,83 +67,85 @@
     </Callout>
   {:else}
     <form class="credential-form stack" onsubmit={rotate}>
-      <CheckField
-        label="Use an external credential version"
-        bind:checked={useExternal}
-        disabled={!canManage || Boolean(busy)}
-      />
-      {#if useExternal}
-        <ExternalReferenceEditor bind:value={externalValue} disabled={!canManage || Boolean(busy)} />
-      {:else}
-        <div class="form-field">
-          <label class="sr-only" for="rotation-secret">New credential</label>
-          <input
-            id="rotation-secret"
+      <fieldset class="stack" disabled={Boolean(busy) || !canManage}>
+        {#if !useExternal}
+          <InputField
+            label="Update API key"
             type="password"
-            autocomplete="new-password"
             bind:value={credentialValue}
-            placeholder="New credential"
-            disabled={!canManage || Boolean(busy)}
+            error={editorView.fieldErrors.credential}
+            autocomplete="new-password"
+            placeholder="New API key"
           />
-        </div>
-      {/if}
-      <Button
-        type="submit"
-        busy={busy === 'rotate-credential'}
-        disabled={!canManage || !(useExternal ? externalValue : credentialValue) || Boolean(busy) || !providerSpec}
-      >
-        {busy === 'rotate-credential' ? 'Staging…' : 'Stage rotation'}
-      </Button>
+        {/if}
+        <Advanced label="External secret reference" open={Boolean(editorView.fieldErrors.externalCredentialReference)}>
+          <CheckField label="Use an external secret store" bind:checked={useExternal} />
+          {#if useExternal}<ExternalReferenceEditor
+              bind:value={externalValue}
+              error={editorView.fieldErrors.externalCredentialReference}
+            />{/if}
+        </Advanced>
+        <Button
+          variant="primary"
+          type="submit"
+          busy={busy === 'rotate-credential'}
+          disabled={!canManage || !(useExternal ? externalValue : credentialValue) || Boolean(busy) || !providerSpec}
+        >
+          Update &amp; apply
+        </Button>
+      </fieldset>
     </form>
   {/if}
-  <QueryView query={credentials} loading="Loading versions…" compact>
-    <ul>
-      {#each credentials.data ?? [] as credential (credential.id)}{@const lapsed = credential.grant?.lapsed_at}
-        <li>
-          <span>
-            <strong>
-              Version {credential.version}
-            </strong>{#if credential.external_reference}<small>
-                {credential.external_reference.store} · pinned store version {credential.external_reference.version}
-              </small>{/if}<small>
-              {formatDate(credential.created_at)}
-            </small>{#if credential.grant}<small>
-                Observed principal {credential.grant.principal}
-              </small>{/if}{#if lapsed}<small>
-                Grant lapsed {formatDate(lapsed)}. It can no longer be refreshed, so it serves no more.
-              </small>{/if}
-          </span><span
-            class:success={credential.active && !lapsed}
-            class:warning={credential.draft_selected && !credential.active && !lapsed}
-            class:danger={Boolean(credential.revoked_at || lapsed)}
-            class="badge"
-          >
-            {credential.revoked_at
-              ? 'Revoked'
-              : lapsed
-                ? 'Grant lapsed'
-                : credential.active && credential.draft_selected
-                  ? 'Runtime active · draft selected'
-                  : credential.active
-                    ? 'Runtime active'
-                    : credential.draft_selected
-                      ? 'Pending activation'
-                      : 'Retired'}
-          </span>{#if canManage && lapsed && credential.draft_selected && !credential.revoked_at}<a
-              class="button button-primary button-sm"
-              href="#credential-pool-heading"
+  <Advanced label="Credential versions">
+    <QueryView query={credentials} loading="Loading versions…" compact>
+      <ul>
+        {#each credentials.data ?? [] as credential (credential.id)}{@const lapsed = credential.grant?.lapsed_at}
+          <li>
+            <span>
+              <strong>
+                Version {credential.version}
+              </strong>{#if credential.external_reference}<small>
+                  {credential.external_reference.store} · pinned store version {credential.external_reference.version}
+                </small>{/if}<small>
+                {formatDate(credential.created_at)}
+              </small>{#if credential.grant}<small>
+                  Observed principal {credential.grant.principal}
+                </small>{/if}{#if lapsed}<small>
+                  Grant lapsed {formatDate(lapsed)}. It can no longer be refreshed, so it serves no more.
+                </small>{/if}
+            </span><span
+              class:success={credential.active && !lapsed}
+              class:warning={credential.draft_selected && !credential.active && !lapsed}
+              class:danger={Boolean(credential.revoked_at || lapsed)}
+              class="badge"
             >
-              Re-enroll grant
-            </a>{/if}{#if canManage && !credential.active && !credential.draft_selected && !credential.revoked_at}<Button
-              small
-              onclick={() => revoke(credential)}
-              disabled={Boolean(busy)}
-            >
-              Revoke
-            </Button>{/if}
-        </li>{/each}
-    </ul>
-  </QueryView>
+              {credential.revoked_at
+                ? 'Revoked'
+                : lapsed
+                  ? 'Grant lapsed'
+                  : credential.active && credential.draft_selected
+                    ? 'Runtime active · draft selected'
+                    : credential.active
+                      ? 'Runtime active'
+                      : credential.draft_selected
+                        ? 'Pending activation'
+                        : 'Retired'}
+            </span>{#if canManage && lapsed && credential.draft_selected && !credential.revoked_at}<a
+                class="button button-primary button-sm"
+                href="#credential-pool-heading"
+              >
+                Re-enroll grant
+              </a>{/if}{#if canManage && !credential.active && !credential.draft_selected && !credential.revoked_at}<Button
+                small
+                onclick={() => revoke(credential)}
+                disabled={Boolean(busy)}
+              >
+                Revoke
+              </Button>{/if}
+          </li>{/each}
+      </ul>
+    </QueryView>
+  </Advanced>
 </section>
 
 <style>
@@ -174,7 +158,7 @@
     align-content: start;
   }
 
-  .credential-form > :global(.button) {
+  .credential-form :global(.button) {
     justify-self: start;
   }
 

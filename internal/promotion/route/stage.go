@@ -32,11 +32,7 @@ func Planner(desired Desired, names promotion.Names) promotion.Planner {
 		if err != nil {
 			return nil, err
 		}
-		templateItems, err := planTemplates(ctx, q, desired.Templates, state, known)
-		if err != nil {
-			return nil, err
-		}
-		return slices.Concat(slices.Concat(routeItems...), slices.Concat(templateItems...)), nil
+		return slices.Concat(routeItems...), nil
 	}}
 }
 

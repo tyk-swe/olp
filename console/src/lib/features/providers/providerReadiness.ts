@@ -1,4 +1,3 @@
-import type { ProviderKind } from '#lib/domain/providers/api.js';
 import type { ProviderProbe } from './providers';
 import { stateLabel, stateTitle } from '#lib/format.js';
 
@@ -27,17 +26,6 @@ export function probeSummary(probe: ProbeSummary): string {
     parts.push(`${probe.discovered_models} model${probe.discovered_models === 1 ? '' : 's'} seen`);
   }
   return parts.join(' · ');
-}
-
-export function probeReady(current: ProviderReadiness | null | undefined): boolean {
-  if (!current?.last_probe_at || current.last_probe_status !== 'succeeded') return false;
-  return Date.parse(current.last_probe_at) >= Date.parse(current.updated_at);
-}
-
-export function certificationPrerequisiteReady(
-  current: (ProviderReadiness & { configuration: { kind: ProviderKind } }) | null | undefined
-): boolean {
-  return current?.configuration.kind === 'openai_compatible' || probeReady(current);
 }
 
 export function activationReady(current: ProviderReadiness | null | undefined): boolean {
@@ -69,12 +57,6 @@ export function providerStatus(current: ProviderStatusValue): string {
     return `Revision ${current.active_revision} live · changes pending`;
   if (current.active_revision != null) return `Revision ${current.active_revision} active`;
   return stateTitle(current.state);
-}
-
-export const MAX_REVIEWED_CAPABILITIES = 64;
-
-export function capabilityLimitReached(reviewedCount: number): boolean {
-  return reviewedCount >= MAX_REVIEWED_CAPABILITIES;
 }
 
 export function providerStatusTone(current: ProviderStatusValue): ProviderStatusTone {

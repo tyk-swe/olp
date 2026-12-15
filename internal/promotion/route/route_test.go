@@ -8,19 +8,11 @@ import (
 	"github.com/tyk-swe/olp/internal/access/contract"
 )
 
-func TestPortableRoutesAndTemplates(t *testing.T) {
+func TestPortableRoutes(t *testing.T) {
 	t.Parallel()
 
-	template := Template{
-		Name:             "chat",
-		ProviderSelector: "provider:aaaaaaaa111141118111111111111111",
-		ModelFilter:      "*",
-		SlugPattern:      "{model}",
-		OverallTimeoutMS: 1000,
-		MaxAttempts:      1,
-	}
 	r := Route{Slug: " chat ", Project: new(" Main "), Targets: []Target{{Provider: " Source ", ProviderModel: " model "}}}
-	entries, templates, err := Render(Configuration{Routes: []Route{r}, Templates: []Template{template}})
+	entries, err := Render(Configuration{Routes: []Route{r}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -32,23 +24,15 @@ func TestPortableRoutesAndTemplates(t *testing.T) {
 	doc := contract.ConfigurationDocument{
 		Providers: []contract.ConfigurationProviderEntry{provider},
 		Routes:    entries,
-		Templates: templates,
 	}
 	got, err := Parse(doc)
-	if err != nil || len(got.Routes) != 1 || len(got.Templates) != 1 {
+	if err != nil || len(got.Routes) != 1 {
 		t.Fatalf("%+v %v", got, err)
 	}
 	route := got.Routes[0]
 	if route.Slug != "chat" || *route.Project != "Main" || route.Targets[0].Provider != "Source" ||
 		route.Targets[0].ProviderModel != "model" {
 		t.Errorf("route %+v", route)
-	}
-	if same, err := sameTemplate(got.Templates[0], template); err != nil || !same {
-		t.Errorf("normalization caused change: %v", err)
-	}
-	template.AutoPublish = true
-	if same, err := sameTemplate(got.Templates[0], template); err != nil || same {
-		t.Errorf("publication change missed: %v", err)
 	}
 	missingModel, foreign := provider, provider
 	missingModel.Models = nil
@@ -58,7 +42,6 @@ func TestPortableRoutesAndTemplates(t *testing.T) {
 		"undeclared model":    {Routes: entries, Providers: []contract.ConfigurationProviderEntry{missingModel}},
 		"foreign project":     {Routes: entries, Providers: []contract.ConfigurationProviderEntry{foreign}},
 		"duplicate route":     {Routes: []contract.ConfigurationRouteEntry{entries[0], entries[0]}, Providers: doc.Providers},
-		"duplicate template":  {Templates: &[]contract.ConfigurationTemplateEntry{(*templates)[0], (*templates)[0]}},
 	} {
 		if _, err := Parse(invalid); err == nil {
 			t.Errorf("accepted %s", name)

@@ -45,12 +45,12 @@ type legPlan struct {
 }
 
 type legResult struct {
-	leg       simulatedLeg
+	decisions []inspectedDecision
 	plan      routing.Plan
 	permitted bool
 }
 
-func (m *simulation) leg(route routing.Route, via usage.LegVia, allowance int) (legResult, error) {
+func (m *simulation) leg(route routing.Route, allowance int) (legResult, error) {
 	source, err := m.source(route)
 	if err != nil {
 		return legResult{}, err
@@ -73,14 +73,7 @@ func (m *simulation) leg(route routing.Route, via usage.LegVia, allowance int) (
 		return legResult{}, err
 	}
 	reason := m.refusal(route, source.parsed, keyReason)
-	leg := simulatedLeg{
-		Route: route.Slug, Via: ptr.NonZero(string(via)), Selectors: ptr.NonNil(plan.Selectors),
-		GatewayExecution: capability, Decisions: spec.inspectedDecisions(plan.Decisions, inspections, reason),
-	}
-	if affinity := route.Affinity; affinity != nil {
-		leg.Affinity = &simulatedAffinity{Source: affinity.Source, Label: ptr.NonZero(affinity.Label), Session: affinity.SessionKey(m.key.Attribution, source.parsed) != ""}
-	}
-	return legResult{leg: leg, plan: plan, permitted: reason == ""}, nil
+	return legResult{decisions: spec.inspectedDecisions(plan.Decisions, inspections, reason), plan: plan, permitted: reason == ""}, nil
 }
 
 func (p legPlan) prepare(keyReason string) (routing.PrepareCandidate, map[string]*interactionInspection) {

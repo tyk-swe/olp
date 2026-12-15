@@ -34,6 +34,7 @@ it('marks paused keys and offers the matching pause or resume action', () => {
     }
   });
   onTestFinished(() => unmount(component));
+  flushSync();
   const [activeRow, pausedRow] = target.querySelectorAll('tbody tr');
   expect(activeRow.querySelector('.badge')?.textContent?.trim()).toBe('Active');
   expect(pausedRow.querySelector('.badge')?.textContent?.trim()).toBe('Paused');

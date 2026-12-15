@@ -6,11 +6,13 @@ import {
   createNetworkCredential,
   revokeNetworkCredential
 } from '#lib/features/providers/configuration/providerProfiles.js';
-import { activationReceipt, followUpReceipt, type ProviderWrite } from '#lib/features/providers/providerWrite.js';
+import { applySavedChange } from '../providerLifecycleActions';
+import { activationReceipt, type ProviderWrite } from '#lib/features/providers/providerWrite.js';
 
 export async function stageCredential(
   write: ProviderWrite,
   intent: MutationIntent,
+  activation: MutationIntent,
   credential: string | ExternalCredentialReference
 ) {
   const current = write.writable();
@@ -20,17 +22,16 @@ export async function stageCredential(
       { providerId: current.id, credential },
       () => [{ id: current.id, etag: current.etag }, credential] as const
     );
-    await rotateProviderCredential(...submission.input, submission.requestId);
+    const rotated = await rotateProviderCredential(...submission.input, submission.requestId);
     if (!isCurrent()) return;
     intent.reset();
-    write.resetModelPage();
-    await write.observe(
-      followUpReceipt(
-        current.id,
-        'Credential version staged. Test and activate the provider to publish it; the current runtime credential remains live until then.'
-      ),
-      isCurrent
-    );
+    const active = current.state === 'active';
+    if (active) await applySavedChange(write, activation, { id: current.id, etag: rotated.etag }, isCurrent);
+    if (isCurrent())
+      await write.observe(
+        activationReceipt(current.id, active ? 'Credential applied.' : 'Credential saved.'),
+        isCurrent
+      );
     return true;
   });
 }

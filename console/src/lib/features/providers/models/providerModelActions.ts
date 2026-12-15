@@ -1,36 +1,20 @@
 import type { MutationIntent } from '#lib/editing/mutationIntent.js';
+import { readResult } from '#lib/editing/result.js';
 import type { Provider } from '#lib/domain/providers/api.js';
-import {
-  certifyProviderModel,
-  compareProviderListing,
-  declareProviderModels,
-  discoverProviderModels,
-  setProviderModel,
-  type CapabilityDeclaration
-} from './models.js';
-import { acceptCatalogSuggestions } from './catalog.js';
-import { probeProvider } from '#lib/features/providers/providers.js';
-import { parseManualModelNames } from './modelNames.js';
-import { certificationPrerequisiteReady } from '#lib/features/providers/providerReadiness.js';
-import { activationReceipt, followUpReceipt, type ProviderWrite } from '#lib/features/providers/providerWrite.js';
+import { declareProviderModels, discoverProviderModels, setProviderModel } from './models.js';
+import { activateProvider } from '../providers';
+import { activationReceipt, type ProviderWrite } from '../providerWrite';
 
-export async function compareListing(write: ProviderWrite) {
-  const current = write.writable();
-  if (!current) return;
-  return write.run('listing-comparison', () => compareProviderListing(current.id));
-}
-
-export async function discoverModels(write: ProviderWrite) {
+export async function discoverModels(write: ProviderWrite, names?: string[]) {
   const current = write.writable();
   if (!current) return;
   return write.run('detail-discover', async (isCurrent) => {
-    const updated = await discoverProviderModels(current);
+    const updated = names ? await declareProviderModels(current, names) : await discoverProviderModels(current);
     if (!isCurrent()) return;
-    write.resetModelPage();
     await write.observe(
-      followUpReceipt(
+      activationReceipt(
         current.id,
-        `${updated.model_count} model${updated.model_count === 1 ? '' : 's'} discovered. Review capabilities before activation.`
+        updated.model_count ? 'Models refreshed.' : 'No models found. Add models manually.'
       ),
       isCurrent
     );
@@ -38,86 +22,38 @@ export async function discoverModels(write: ProviderWrite) {
   });
 }
 
-export async function declareModels(write: ProviderWrite, input: string, onInvalid: (message: string) => void) {
-  const current = write.writable();
-  if (!current) return;
-  const names = parseManualModelNames(input);
-  if (!names.length) {
-    onInvalid('Enter at least one upstream model identifier.');
-    return;
-  }
-  return write.run('detail-declare', async (isCurrent) => {
-    const updated = await declareProviderModels(current, names);
-    if (!isCurrent()) return;
-    write.resetModelPage();
-    await write.observe(
-      followUpReceipt(
-        current.id,
-        `${updated.model_count} manually declared model${updated.model_count === 1 ? '' : 's'} ready for capability review.`
-      ),
-      isCurrent
-    );
-    return true;
-  });
-}
-
-export async function reviewModel(
-  write: ProviderWrite,
+export async function applyModelChange(
   provider: Provider,
-  review: { readonly modelId: string; readonly enabled: boolean; readonly capabilities: CapabilityDeclaration[] }
+  id: string,
+  enabled: boolean,
+  intent: MutationIntent,
+  isCurrent: () => boolean
 ) {
-  if (!write.canWrite(provider)) return false;
-  return write.run(`model-${review.modelId}`, async (isCurrent) => {
-    await setProviderModel(provider, review.modelId, review.enabled, review.capabilities);
-    if (!isCurrent()) return false;
-    await write.observe(activationReceipt(provider.id, 'Capability review saved with declared provenance.'), isCurrent);
-    return true;
-  });
-}
-
-export async function certifyModel(write: ProviderWrite, provider: Provider, modelId: string) {
-  if (!write.canWrite(provider)) return;
-  return write.run(`certify-${modelId}`, async (isCurrent) => {
-    const probe = certificationPrerequisiteReady(provider) ? undefined : (await probeProvider(provider)).result;
-    if (!isCurrent()) return;
-    if (probe && !probe.succeeded) throw new Error(probe.detail);
-    const tested = probe
-      ? {
-          ...provider,
-          last_probe_at: probe.checked_at,
-          last_probe_status: 'succeeded',
-          last_probe_detail: probe.detail
-        }
-      : provider;
-    const { result } = await certifyProviderModel(tested, modelId);
-    if (!isCurrent()) return;
-    await write.observe(
-      followUpReceipt(
+  const updated = await setProviderModel(provider, id, enabled);
+  if (!isCurrent()) return;
+  if (provider.state !== 'active') return activationReceipt(provider.id, 'Model eligibility saved.');
+  if (provider.pending_activation)
+    return {
+      ...activationReceipt(
         provider.id,
-        `${result.certified_count} of ${result.attempted_count} reviewed tuples passed server certification.`
+        'Model eligibility saved. Use Save & apply in Settings to publish pending changes.'
       ),
-      isCurrent
-    );
-    return result;
-  });
+      followUp: true
+    };
+  await intent.submit({ id: updated.id, etag: updated.etag }, activateProvider);
+  return activationReceipt(provider.id, 'Model eligibility applied.');
 }
 
-export async function acceptCatalog(write: ProviderWrite, intent: MutationIntent, digest: string, models: string[]) {
-  const current = write.writable();
-  if (!current || !models.length) return;
-  return write.run('catalog-accept', async (isCurrent) => {
-    const submission = intent.prepare(
-      { providerId: current.id, digest, models },
-      () => [{ id: current.id, etag: current.etag }, digest, models] as const
-    );
-    await acceptCatalogSuggestions(...submission.input, submission.requestId);
+export function toggleModel(write: ProviderWrite, intent: MutationIntent, id: string, enabled: boolean) {
+  const provider = write.writable();
+  if (!provider) return;
+  return write.run('toggle-model', async (isCurrent) => {
+    const result = await readResult(() => applyModelChange(provider, id, enabled, intent, isCurrent));
     if (!isCurrent()) return;
-    intent.reset();
-    const count = submission.input[2].length;
-    await write.observe(
-      followUpReceipt(current.id, `Catalog facts stored for ${count} model${count === 1 ? '' : 's'}.`),
-      isCurrent
-    );
-    return true;
+    if (!result.ok) {
+      await write.refresh();
+      throw result.error;
+    }
+    if (result.value) await write.observe(result.value, isCurrent);
   });
 }

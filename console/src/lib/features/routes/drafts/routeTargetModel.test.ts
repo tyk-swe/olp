@@ -1,10 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  certifiedCapabilities,
-  eligibleTargetTuples,
-  missingTargetOperations,
-  routeEligibilityWarnings,
+  sharedOperations,
   storedTargetLabel,
   targetUnavailable,
   type EditableTarget,
@@ -26,12 +23,11 @@ describe('target and model availability', () => {
     ]
   };
 
-  it('warns about operations with no certified target', () => {
-    expect(certifiedCapabilities(target, [model], ['generation', 'embeddings'])).toEqual([model.capabilities[0]]);
-    expect(missingTargetOperations(target, [model], ['generation', 'embeddings'])).toEqual(['embeddings']);
-    expect(eligibleTargetTuples(target, [model], ['generation'])).toEqual(['generation · openai · unary']);
-    expect(routeEligibilityWarnings([target], [model], ['generation', 'embeddings'])).toEqual(['embeddings']);
-    expect(routeEligibilityWarnings([], [model], ['generation'])).toEqual(['generation']);
+  it('derives only operations shared by all selected targets across modes', () => {
+    const second = { ...model, id: 'second', capabilities: [model.capabilities[1]] };
+    expect(sharedOperations([target, { ...target, providerModelId: second.id }], [model, second])).toEqual([
+      'embeddings'
+    ]);
   });
 
   it('retains an unavailable stored target', () => {

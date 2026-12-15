@@ -2,7 +2,6 @@ package providers
 
 import (
 	"cmp"
-	"context"
 	"fmt"
 	"net/http"
 	"time"
@@ -11,18 +10,15 @@ import (
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
-	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/secrets/store"
 	"github.com/tyk-swe/olp/internal/providers/connection"
 	"github.com/tyk-swe/olp/internal/providers/probe"
-	"github.com/tyk-swe/olp/internal/routing"
 )
 
 type preparedProbe struct {
 	provider   *record
-	slot       *slotRow
 	models     []string
 	credential []byte
 	reference  *store.Reference
@@ -30,7 +26,7 @@ type preparedProbe struct {
 
 // Project scope is checked first so a provider outside it answers 404 before
 // its precondition or credential is consulted.
-func (s *modelService) prepare(r *http.Request, id string) (*record, probe.Target, *slotRow, error) {
+func (s *modelService) prepare(r *http.Request, id string) (*record, probe.Target, error) {
 	snapshot, err := access.Prepare(s.access, r, providerPlan(id), func(tx pgx.Tx, p authz.Principal) (preparedProbe, error) {
 		current, err := readProbeProvider(r, p, tx, id)
 		if err != nil {
@@ -41,7 +37,7 @@ func (s *modelService) prepare(r *http.Request, id string) (*record, probe.Targe
 			return preparedProbe{}, err
 		}
 		cfg := current.Connection.Document()
-		slot := selectProbeSlot(slots, cfg, nil)
+		slot := selectProbeSlot(slots, cfg)
 		if slot == nil {
 			return preparedProbe{}, problem.Fail(422, "credential_required", "Enable a credential slot before probing this connection.")
 		}
@@ -64,19 +60,19 @@ func (s *modelService) prepare(r *http.Request, id string) (*record, probe.Targe
 				return preparedProbe{}, err
 			}
 		}
-		return preparedProbe{provider: current, slot: slot, models: models, credential: local, reference: ref}, nil
+		return preparedProbe{provider: current, models: models, credential: local, reference: ref}, nil
 	})
 	if err != nil {
-		return nil, probe.Target{}, nil, err
+		return nil, probe.Target{}, err
 	}
 	if snapshot.reference != nil {
 		credential, err := s.credentials.resolveReference(r.Context(), *snapshot.reference)
 		if err != nil {
-			return nil, probe.Target{}, nil, err
+			return nil, probe.Target{}, err
 		}
-		return snapshot.provider, snapshot.provider.target(credential, snapshot.models...), snapshot.slot, nil
+		return snapshot.provider, snapshot.provider.target(credential, snapshot.models...), nil
 	}
-	return snapshot.provider, snapshot.provider.target(snapshot.credential, snapshot.models...), snapshot.slot, nil
+	return snapshot.provider, snapshot.provider.target(snapshot.credential, snapshot.models...), nil
 }
 
 func readProbeProvider(r *http.Request, p authz.Principal, q database.Queryer, id string) (*record, error) {
@@ -111,7 +107,7 @@ func (s *modelService) probe(r *http.Request, _ authz.Principal) (httpkit.Reply,
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	current, target, _, err := s.prepare(r, id)
+	current, target, err := s.prepare(r, id)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
@@ -183,16 +179,15 @@ func (s *modelService) discover(r *http.Request, _ authz.Principal) (httpkit.Rep
 			models = append(models, probe.DiscoveredModel{Name: m.UpstreamModel, Display: displayName})
 		}
 	}
-	current, target, slot, err := s.prepare(r, id)
+	current, target, err := s.prepare(r, id)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
 	defer clear(target.Credential)
 	upstream := len(models) == 0
 	at := time.Now().UTC()
-	var listing *routing.RevisionListing
 	if upstream {
-		listed, provenance, err := s.listUpstreamModels(r.Context(), current.Connection.Document(), target, slot, at)
+		listed, err := s.prober.ListModelFacts(r.Context(), target)
 		if err != nil {
 			pe := probe.Classify(err)
 			if err := s.recordProbe(r, "provider.discover", current, at, false, pe.Detail); err != nil {
@@ -200,25 +195,13 @@ func (s *modelService) discover(r *http.Request, _ authz.Principal) (httpkit.Rep
 			}
 			return httpkit.Reply{}, problem.Fail(422, "discovery_failed", pe.Detail)
 		}
-		models, listing = append(models, listed...), provenance
+		models = listed
 	}
 	return access.Transact(s.access, r, access.ProjectRow("providers", id), unchangedSince(r.Context(), current, "discovery"), func(tx pgx.Tx, p authz.Principal, locked *record) (httpkit.Reply, access.Event, error) {
-		if err := s.storeDiscoveredModels(r.Context(), tx, locked, models, upstream, at, listing); err != nil {
+		if err := s.storeDiscoveredModels(r.Context(), tx, locked, models, upstream, at); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		reply, err := s.drafts.detailReply(r.Context(), tx, id)
 		return reply, access.Event{Action: "provider.discover", Resource: "provider", ID: id}, err
 	})
-}
-
-func (s *modelService) listUpstreamModels(ctx context.Context, cfg connection.Configuration, target probe.Target, slot *slotRow, at time.Time) ([]probe.DiscoveredModel, *routing.RevisionListing, error) {
-	if cfg.Kind != connectors.KindAnthropic {
-		listed, err := s.prober.ListModelFacts(ctx, target)
-		return listed, nil, err
-	}
-	listing, err := s.prober.ListCompleteModelFacts(ctx, target)
-	if err != nil || !listing.Complete {
-		return listing.Models, nil, err
-	}
-	return listing.Models, completeListingProvenance(cfg, slot, at), nil
 }

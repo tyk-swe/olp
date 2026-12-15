@@ -150,7 +150,7 @@ func (row slotRow) credentialFits(cfg connection.Configuration) error {
 	return problem.Fail(422, "credential_mismatch", "Slot "+row.Name+" holds a grant that another build or profile of the plugin enrolled. A grant serves only its enrolling build and profile; re-enroll the slot's grant through this provider's profile.")
 }
 
-func selectProbeSlot(slots []slotRow, cfg connection.Configuration, model *storedModel) *slotRow {
+func selectProbeSlot(slots []slotRow, cfg connection.Configuration) *slotRow {
 	var best *slotRow
 	usable := func(s *slotRow) bool {
 		return !cfg.CredentialRequired() || s.CredentialID != nil && !s.CredentialRevoked && !s.CredentialLapsed
@@ -158,9 +158,6 @@ func selectProbeSlot(slots []slotRow, cfg connection.Configuration, model *store
 	for i := range slots {
 		row := &slots[i]
 		if !row.Enabled {
-			continue
-		}
-		if model != nil && (!row.allowsModel(*model) || !usable(row) || row.credentialFits(cfg) != nil) {
 			continue
 		}
 		if best == nil || usable(row) && !usable(best) || usable(row) == usable(best) && (row.Default && !best.Default || row.Default == best.Default && (row.Priority < best.Priority || row.Priority == best.Priority && row.Position < best.Position)) {
@@ -201,7 +198,7 @@ func validateModelAccess(ctx context.Context, prober *probe.Prober, target probe
 			return &probe.Failure{Reason: probe.NoCapabilities, Detail: "Declare capabilities for the slot's enabled models before validating."}
 		}
 		for _, capability := range model.Capabilities {
-			if err := prober.Certify(probeCtx, target, model.UpstreamModel, capability.Capability); err != nil {
+			if err := prober.ValidateCapability(probeCtx, target, model.UpstreamModel, capability.Capability); err != nil {
 				return err
 			}
 			checked++

@@ -6,7 +6,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"reflect"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -15,7 +14,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/access/authz"
-	"github.com/tyk-swe/olp/internal/domain/vendors"
 	"github.com/tyk-swe/olp/tests/harness"
 	"github.com/tyk-swe/olp/tests/harness/vendor"
 )
@@ -65,91 +63,6 @@ func TestProviderLifecycleJourney(t *testing.T) {
 		return s, "/api/v1/providers/" + provider["id"].(string)
 	}
 
-	t.Run("template_preserves_route_retirement", func(t *testing.T) {
-		t.Parallel()
-		s := parent.withT(t)
-		project := s.Want(owner, "POST", "/api/v1/projects", map[string]any{"name": uniqueName("retired-template")}, harness.Idempotent(), http.StatusCreated)["id"].(string)
-		prefix := uniqueName("retired-template")
-		s.Want(owner, "POST", "/api/v1/route-templates", map[string]any{
-			"name": prefix, "provider_selector": "vendor:" + vendors.DefaultFor("openai_compatible"), "model_filter": vendor.Model,
-			"slug_pattern": prefix + "-{model}", "overall_timeout_ms": 5000, "max_attempts": 1,
-			"fidelity": map[string]any{"mode": "transformed"}, "auto_publish": true, "project_id": project,
-		}, harness.Idempotent(), http.StatusCreated)
-		s.activeProvider(owner, uniqueName("first-template-provider"), upstream, project)
-		routes := items(s.Want(owner, "GET", "/api/v1/routes", nil, nil, http.StatusOK)["items"])
-		index := slices.IndexFunc(routes, func(route map[string]any) bool { return route["slug"] == prefix+"-"+vendor.Model })
-		if index < 0 {
-			t.Fatal("template did not publish a route")
-		}
-		path := "/api/v1/routes/" + text(routes[index], "id")
-		s.activeProvider(owner, uniqueName("second-template-provider"), upstream, project)
-		active := s.Want(owner, "GET", path, nil, nil, http.StatusOK)
-		revisions := items(s.Want(owner, "GET", path+"/revisions", nil, nil, http.StatusOK)["items"])
-		if active["state"] != "active" || len(revisions) != 2 {
-			t.Fatalf("unretired automatic join failed: %v %v", active, revisions)
-		}
-		s.Want(owner, "POST", path+"/retire", nil, harness.Idempotent(harness.ETag(active)), http.StatusOK)
-		s.activeProvider(owner, uniqueName("third-template-provider"), upstream, project)
-		retired := s.Want(owner, "GET", path, nil, nil, http.StatusOK)
-		if retired["state"] != "retired" {
-			t.Errorf("provider activation reactivated retired route: %v", retired["state"])
-		}
-		after := items(s.Want(owner, "GET", path+"/revisions", nil, nil, http.StatusOK)["items"])
-		if len(after) != len(revisions) {
-			t.Errorf("retired route gained an automatic revision: %d -> %d", len(revisions), len(after))
-		}
-		restored := s.Want(owner, "POST", path+"/revisions/"+text(after[0], "id")+"/restore-as-draft", nil, harness.Idempotent(), http.StatusCreated)
-		if restored["route_id"] != routes[index]["id"] || restored["id"] == restored["route_id"] {
-			t.Fatalf("restored draft does not link to its distinct published route: %v", restored)
-		}
-		linked := s.Want(owner, "GET", path, nil, nil, http.StatusOK)
-		if linked["draft_id"] != restored["id"] {
-			t.Fatalf("published route links to draft %v, want restored draft %v", linked["draft_id"], restored["id"])
-		}
-		s.Want(owner, "POST", "/api/v1/route-drafts/"+text(restored, "id")+"/activate", nil, harness.Idempotent(harness.ETag(restored)), http.StatusOK)
-		if got := s.Want(owner, "GET", path, nil, nil, http.StatusOK); got["state"] != "active" {
-			t.Fatalf("explicit restoration failed: %v", got["state"])
-		}
-	})
-
-	t.Run("template_apply_checks_reviewed_version", func(t *testing.T) {
-		t.Parallel()
-		s := parent.withT(t)
-		provider := s.activeProvider(owner, uniqueName("manual-template-provider"), upstream, project)
-		prefix := uniqueName("manual-template")
-		body := func(autoPublish bool) map[string]any {
-			return map[string]any{
-				"name": prefix, "provider_selector": "provider:" + text(provider, "id"), "model_filter": vendor.Model,
-				"slug_pattern": prefix + "-{model}", "overall_timeout_ms": 5000, "max_attempts": 1,
-				"fidelity": map[string]any{"mode": "transformed"}, "auto_publish": autoPublish, "project_id": project,
-			}
-		}
-		reviewed := s.Want(owner, "POST", "/api/v1/route-templates", body(false), harness.Idempotent(), http.StatusCreated)
-		path := "/api/v1/route-templates/" + text(reviewed, "id")
-		updated := s.Want(owner, "PUT", path, body(true), harness.ETag(reviewed), http.StatusOK)
-
-		refused := s.Want(owner, "POST", path+"/apply", nil, harness.Idempotent(harness.ETag(reviewed)), http.StatusPreconditionFailed)
-		if !strings.HasSuffix(text(refused, "type"), "/etag_mismatch") {
-			t.Fatalf("stale template apply returned %v, want etag_mismatch", refused)
-		}
-		after := s.Want(owner, "GET", path, nil, nil, http.StatusOK)
-		if len(items(after["routes"])) != 0 {
-			t.Fatalf("stale template apply recorded placements: %v", after["routes"])
-		}
-
-		headers := harness.Idempotent(harness.ETag(updated))
-		applied := s.Want(owner, "POST", path+"/apply", nil, headers, http.StatusOK)
-		if applied["runtime_generation"] == nil {
-			t.Fatalf("reviewed publish did not produce a release: %v", applied)
-		}
-		s.Want(owner, "PUT", path, body(false), harness.ETag(updated), http.StatusOK)
-		replayed := s.Want(owner, "POST", path+"/apply", nil, headers, http.StatusOK)
-		if !reflect.DeepEqual(replayed["runtime_generation"], applied["runtime_generation"]) {
-			t.Fatalf("replay returned a different release: %v", replayed)
-		}
-		s.Want(owner, "POST", path+"/apply", nil, harness.Idempotent(), http.StatusOK)
-	})
-
 	t.Run("revisions_restore_and_reactivate", func(t *testing.T) {
 		s, path := journey(t)
 		original := s.Want(owner, "GET", path, nil, nil, http.StatusOK)
@@ -182,8 +95,8 @@ func TestProviderLifecycleJourney(t *testing.T) {
 			t.Fatalf("provider = %v, want revision 3 active under the original name", active)
 		}
 		latest := s.Want(owner, "GET", path+"/revisions/3", nil, nil, http.StatusOK)
-		if latest["name"] != original["name"] || latest["certified_capability_count"] != 2.0 {
-			t.Fatalf("revision 3 = %v, want the restored name with its certified evidence", latest)
+		if latest["name"] != original["name"] || latest["capability_count"] != 2.0 {
+			t.Fatalf("revision 3 = %v, want the restored name with both capabilities", latest)
 		}
 	})
 
@@ -225,7 +138,7 @@ func TestProviderLifecycleJourney(t *testing.T) {
 		}
 	})
 
-	t.Run("discovered_facts_reset_certified_evidence", func(t *testing.T) {
+	t.Run("discovery_preserves_declared_tool_calls", func(t *testing.T) {
 		t.Parallel()
 		s := parent.withT(t)
 		reportsFacts := atomic.Bool{}
@@ -239,18 +152,31 @@ func TestProviderLifecycleJourney(t *testing.T) {
 			fixture.ServeHTTP(w, r)
 		}))
 		t.Cleanup(server.Close)
-		path := "/api/v1/providers/" + s.activeProvider(owner, uniqueName("provider"), server.URL, project)["id"].(string)
+		provider := s.Want(owner, "POST", "/api/v1/providers", map[string]any{
+			"name": uniqueName("provider"), "configuration": configuration(map[string]any{"endpoint": server.URL + "/v1"}),
+			"credential": vendor.Secret, "project_id": project,
+		}, harness.Idempotent(), http.StatusCreated)
+		path := "/api/v1/providers/" + text(provider, "id")
+		discovered := s.Want(owner, "POST", path+"/discovery", map[string]any{}, harness.ETag(provider), http.StatusOK)
+		models := func() []map[string]any {
+			return items(s.Want(owner, "GET", path+"/models", nil, nil, http.StatusOK)["items"])
+		}
+		model := models()[0]
+		enabled := s.Want(owner, "PATCH", path+"/models/"+text(model, "id"), map[string]bool{"enabled": true}, harness.ETag(discovered), http.StatusOK)
+		s.Want(owner, "POST", path+"/activate", nil, harness.Idempotent(harness.ETag(enabled)), http.StatusOK)
 
 		reportsFacts.Store(true)
 		detail := s.Want(owner, "POST", path+"/discovery", map[string]any{}, harness.ETag(s.Want(owner, "GET", path, nil, nil, http.StatusOK)), http.StatusOK)
 		if detail["pending_activation"] != true {
 			t.Fatalf("provider after discovering new facts = %v, want a pending activation", detail)
 		}
-		for _, model := range items(s.Want(owner, "GET", path+"/models", nil, nil, http.StatusOK)["items"]) {
-			for _, capability := range items(model["capabilities"]) {
-				if capability["source"] != "declared" {
-					t.Fatalf("capability after discovering new facts = %v, want it declared again", capability)
-				}
+		capabilities := items(models()[0]["capabilities"])
+		if len(capabilities) == 0 {
+			t.Fatal("discovery dropped the default capabilities")
+		}
+		for _, capability := range capabilities {
+			if capability["source"] != "declared" || capability["tool_calls"] != true {
+				t.Fatalf("capability after discovering new facts = %v, want declared tool support", capability)
 			}
 		}
 	})

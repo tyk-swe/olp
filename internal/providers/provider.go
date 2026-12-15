@@ -175,28 +175,6 @@ func ReadProviderNames(ctx context.Context, q database.Queryer) (map[string]stri
 	}), nil
 }
 
-func ReadProviderProjects(ctx context.Context, q database.Queryer) (map[string]*string, error) {
-	rows, err := q.Query(ctx, "SELECT id::text,project_id::text FROM olp.providers")
-	if err != nil {
-		return nil, err
-	}
-	type scoped struct {
-		ID      string
-		Project *string
-	}
-	entries, err := pgx.CollectRows(rows, pgx.RowToStructByPos[scoped])
-	if err != nil {
-		return nil, err
-	}
-	return maps.Collect(func(yield func(string, *string) bool) {
-		for _, entry := range entries {
-			if !yield(entry.ID, entry.Project) {
-				return
-			}
-		}
-	}), nil
-}
-
 // Deletion is deliberately separate from disable: it removes an unused draft,
 // while published revisions and retained evidence remain addressable.
 func (s *Drafts) deleteProvider(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
@@ -210,7 +188,13 @@ func (s *Drafts) deleteProvider(r *http.Request, _ authz.Principal) (httpkit.Rep
 		}
 		var used bool
 		if err := tx.QueryRow(r.Context(), `SELECT
- EXISTS(SELECT 1 FROM olp.route_drafts d,jsonb_array_elements(d.targets) t WHERE t->>'provider_id'=$1)
+ EXISTS(SELECT 1 FROM olp.route_drafts d,jsonb_array_elements(d.targets) t
+ WHERE t->>'provider_id'=$1 AND NOT (
+  d.state='validated' AND EXISTS(
+   SELECT 1 FROM olp.route_revisions v
+   WHERE v.id=d.based_on_revision_id AND v.source_draft_id=d.id AND v.targets=d.targets
+  )
+ ))
  OR EXISTS(SELECT 1 FROM olp.routes r JOIN olp.route_revisions v ON v.id=r.latest_revision_id,
  jsonb_array_elements(v.targets) t WHERE r.state='active' AND t->>'provider_id'=$1)`, id).Scan(&used); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
