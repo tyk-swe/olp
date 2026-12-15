@@ -287,7 +287,7 @@ func clearResume(ctx context.Context, pool *pgxpool.Pool, r record) error {
 }
 
 func backoff(failures int) time.Duration {
-	return min(baseBackoff<<min(failures-1, 5), maxBackoff)
+	return min(baseBackoff<<max(min(failures-1, 5), 0), maxBackoff)
 }
 
 func recordFailure(ctx context.Context, pool *pgxpool.Pool, r record, code source.Code) error {

@@ -285,6 +285,10 @@ func cloneUsage(value *operations.Usage) *operations.Usage {
 	out.InputTokens = ptr.Clone(value.InputTokens)
 	out.OutputTokens = ptr.Clone(value.OutputTokens)
 	out.TotalTokens = ptr.Clone(value.TotalTokens)
+	out.CachedInputTokens = ptr.Clone(value.CachedInputTokens)
+	out.CacheWriteInputTokens = ptr.Clone(value.CacheWriteInputTokens)
+	out.ReasoningTokens = ptr.Clone(value.ReasoningTokens)
+	out.MediaUnits = ptr.Clone(value.MediaUnits)
 	return &out
 }
 

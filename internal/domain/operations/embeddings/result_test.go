@@ -84,3 +84,14 @@ func describeUsage(definition operations.Dialect, view oif.View, err error) stri
 	}
 	return fmt.Sprintf("input %d total %d", *usage.InputTokens, *usage.TotalTokens)
 }
+
+func TestCloneUsageIsolatesMediaUnits(t *testing.T) {
+	t.Parallel()
+	units := "3"
+	original := &operations.Usage{MediaUnits: &units}
+	cloned := cloneUsage(original)
+	*cloned.MediaUnits = "99"
+	if *original.MediaUnits != "3" {
+		t.Fatalf("original.MediaUnits = %q, want 3", *original.MediaUnits)
+	}
+}

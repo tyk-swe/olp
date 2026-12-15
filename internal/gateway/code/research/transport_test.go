@@ -1,6 +1,7 @@
 package research
 
 import (
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -17,5 +18,27 @@ func TestResearchUpstreamRequestReplacesGoUserAgent(t *testing.T) {
 	}
 	if ua := upResearch.Header.Get("User-Agent"); ua == "" || strings.HasPrefix(strings.ToLower(ua), "go-http-client") {
 		t.Fatalf("research MCP leaked Go User-Agent: %q", ua)
+	}
+}
+
+func TestCopyResearchUnaryResponseRefusesDroppedNotification(t *testing.T) {
+	t.Parallel()
+	req := httptest.NewRequest(http.MethodPost, "http://olp.local/code/team/mcp/search", nil)
+	rec := httptest.NewRecorder()
+	resp := &http.Response{
+		StatusCode: http.StatusOK,
+		Header:     http.Header{"Content-Type": {"application/json"}},
+		Body:       io.NopCloser(strings.NewReader(`{"jsonrpc":"2.0","method":"notifications/unknown","params":{}}`)),
+	}
+	refused := false
+	initialized := copyResearchUnaryResponse(rec, req, resp, "application/json", researchResponse{method: "tools/list", service: "web_search"}, func() {
+		refused = true
+		rec.WriteHeader(http.StatusBadGateway)
+	})
+	if initialized {
+		t.Fatal("initialized = true, want false")
+	}
+	if !refused || rec.Code != http.StatusBadGateway {
+		t.Fatalf("refused=%v status=%d, want true and %d (body=%q)", refused, rec.Code, http.StatusBadGateway, rec.Body.String())
 	}
 }

@@ -349,7 +349,7 @@ func parseVertexLine(line []byte, object gcsObject, number int64, model string) 
 	if item.Status != "" {
 		return batches.Result{CustomID: id, Kind: batches.ResultErrored, ErrorClass: "vertex_batch_errored", Evidence: evidence, Usage: usage.AttemptUsage{Evidence: usage.EvidenceUnobservedComplete}}, nil
 	}
-	if len(item.Response) == 0 {
+	if isNull(item.Response) {
 		return batches.Result{}, ErrProviderConflict
 	}
 	completion, err := protocols.Decode(wire.Gemini, wire.Chat, item.Response, model, "")

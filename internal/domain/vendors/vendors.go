@@ -126,7 +126,7 @@ func HeadersFor(vendor string) map[string]string {
 	if !ok {
 		return nil
 	}
-	return contracts[i].Headers
+	return maps.Clone(contracts[i].Headers)
 }
 
 func CredentialFor(vendor string) (Credential, bool) {
@@ -206,14 +206,32 @@ func (c Contract) clone() Contract {
 	c.Parameters = slices.Clone(c.Parameters)
 	c.Unsupported = slices.Clone(c.Unsupported)
 	c.OperationEndpoints = maps.Clone(c.OperationEndpoints)
+	c.Headers = maps.Clone(c.Headers)
+	c.MediaWires = maps.Clone(c.MediaWires)
+	c.ErrorClasses = slices.Clone(c.ErrorClasses)
 	c.BatchEndpoints = slices.Clone(c.BatchEndpoints)
 	c.BatchOperations = slices.Clone(c.BatchOperations)
+	if c.Credential != nil {
+		cred := *c.Credential
+		c.Credential = &cred
+	}
+	if c.BatchWindow != nil {
+		window := *c.BatchWindow
+		c.BatchWindow = &window
+	}
 	if c.Requests != nil {
 		requests := make(map[string]RequestShape, len(c.Requests))
 		for operation, shape := range c.Requests {
 			shape.Unsupported = slices.Clone(shape.Unsupported)
 			shape.Drop = slices.Clone(shape.Drop)
-			shape.Rewrites = slices.Clone(shape.Rewrites)
+			if shape.Rewrites != nil {
+				rewrites := make([]Rewrite, len(shape.Rewrites))
+				for i, rw := range shape.Rewrites {
+					rw.Value = slices.Clone(rw.Value)
+					rewrites[i] = rw
+				}
+				shape.Rewrites = rewrites
+			}
 			requests[operation] = shape
 		}
 		c.Requests = requests

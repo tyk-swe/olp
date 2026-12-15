@@ -126,9 +126,15 @@ func TokenScopes() []Operation {
 
 func ValidRole(role string) bool { return everyone.has(role) }
 
-func (op Operation) Delegable() bool { return policy[op].delegable }
+func (op Operation) Delegable() bool {
+	r, ok := op.rule()
+	return ok && r.delegable
+}
 
-func (op Operation) InstallationWide() bool { return policy[op].installation }
+func (op Operation) InstallationWide() bool {
+	r, ok := op.rule()
+	return ok && r.installation
+}
 
 type operationSet uint32
 
