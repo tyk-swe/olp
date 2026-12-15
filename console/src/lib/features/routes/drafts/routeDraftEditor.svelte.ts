@@ -1,17 +1,14 @@
-import { providerQueries } from '#lib/domain/providers/queries.js';
-import { routeKeys } from '#lib/domain/routes/api.js';
-import { routeQueries } from '#lib/domain/routes/queries.js';
-import { onDestroy, tick, untrack } from 'svelte';
-import { SvelteSet } from 'svelte/reactivity';
-import { authLifecycle } from '#lib/session/lifecycle.js';
-import { useAction } from '#lib/editing/action.svelte.js';
-import { formProblem } from '#lib/editing/validation.js';
-import { guardUnsavedChanges } from '#lib/editing/unsavedChanges.js';
+import { goto } from '$app/navigation';
+import { resolve } from '$app/paths';
 import { createQuery, useQueryClient } from '@tanstack/svelte-query';
+import { confirmAction } from '#lib/components/confirm.js';
 import { notify } from '#lib/components/toasts.svelte.js';
-import { errorMessage, isEtagMismatch } from '#lib/management/http.js';
+import { providerQueries } from '#lib/domain/providers/queries.js';
+import { publicationQueries } from '#lib/domain/publications/queries.js';
+import { catalogKeys, routeKeys, type ActiveRoute } from '#lib/domain/routes/api.js';
+import { routeQueries } from '#lib/domain/routes/queries.js';
+import { useMutation } from '#lib/editing/action.svelte.js';
 import {
-  acceptRemote,
   beginReload,
   conflictNotice,
   initialConcurrentEdit,
@@ -20,121 +17,80 @@ import {
   overwriteAllowed,
   reconcile
 } from '#lib/editing/concurrentEdit.js';
-import {
-  getRouteDraft,
-  type RouteActivation,
-  type RouteDraft,
-  type RouteSimulation
-} from '#lib/features/routes/api.js';
-import { publicationQueries } from '#lib/domain/publications/queries.js';
-import {
-  discoveredOperations,
-  discoveredSurfaces,
-  inspectionDialects
-} from '#lib/features/routes/routing/inspectionDialects.js';
+import { guardUnsavedChanges } from '#lib/editing/unsavedChanges.js';
+import { overviewKeys } from '#lib/features/overview/api.js';
+import { ApiProblem, errorMessage, isEtagMismatch } from '#lib/management/http.js';
+import { validRouteSlug } from '#lib/routeIdentity.js';
 import { useRole } from '#lib/session/useRole.svelte.js';
+import { activateRoute, createRoute, deleteRouteDraft, getRouteDraft, updateRoute, type RouteDraft } from '../api.js';
+import { getRoute } from '../revisions/revisionApi.js';
+import { discoveredOperations } from '../routing/inspectionDialects.js';
 import { emptyBehavior, parseSelectors, type RouteBehavior } from './routeBehavior.js';
-import { modesFor } from './routeOperations.js';
-import {
-  routeEligibilityWarnings as findRouteEligibilityWarnings,
-  routeLifecycleWarnings as findRouteLifecycleWarnings,
-  toRouteModelOptions,
-  type EditableTarget
-} from './routeTargetModel.js';
-import { useMutationIntent, usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
-import { createDraft, openCreatedDraft, removeDraft, saveDraft, type RouteDraftPort } from './routeDraftActions.js';
 import { hydrateRouteBehavior, hydrateRouteTargets } from './routeDraftHydration.js';
-import { activateDraft, simulateDraft, validateDraft } from './routePublishActions.js';
-import { validateRouteEditor } from './routeEditor.js';
+import { buildCreateRouteDraftInput, buildReplaceRouteDraftInput } from './routeDraftInput.js';
+import { routeValidation } from './routeEditor.js';
+import { newTarget, sharedOperations, toRouteModelOptions, type EditableTarget } from './routeTargetModel.js';
 
 export class RouteDraftEditorState {
-  readonly activateRouteIntent = useMutationIntent();
-  readonly createIntent = useMutationIntent();
-  private readonly action = useAction<'slug' | 'overallTimeoutMs' | 'maxAttempts' | 'targets'>();
-  get fieldErrors() {
-    return this.action.fieldErrors;
+  private readonly action = useMutation<'slug' | 'overallTimeoutMs' | 'maxAttempts' | 'targets'>();
+  private readonly queryClient = useQueryClient();
+  private readonly access = useRole();
+  readonly published;
+  readonly draft;
+  readonly isNew;
+  private readonly draftRequested;
+  get isDraft() {
+    return (
+      this.draftRequested || (this.published.error instanceof ApiProblem && this.published.error.problem.status === 404)
+    );
   }
-  policyEditor = $state.raw<{ save: () => Promise<boolean | undefined> }>();
-  get canOverwrite() {
-    return this.canManage && overwriteAllowed(this.sync);
+  get resource() {
+    return this.isDraft ? this.draft : this.published;
   }
-  overwrite = async () => {
-    if (this.canOverwrite && this.draft.data) await this.save(this.draft.data, true);
-  };
-  private createdDraftId = '';
-  private disposed = false;
-  private readonly capturePrincipal = usePrincipalLifetime(() => {
-    this.activateRouteIntent.reset();
-    this.createIntent.reset();
-  });
-
-  readDraftId: () => string | undefined;
-  get draftId() {
-    return this.readDraftId();
+  get configuration() {
+    return this.isDraft ? this.draft.data : this.published.data?.latest_revision;
   }
-  resourceId = $derived(this.draftId ?? '');
-  isNew = $derived(!this.resourceId);
-  queryClient = useQueryClient();
-  access = useRole();
-  canManage = $derived(this.access.allows('POST /api/v1/route-drafts'));
-  draft;
-  providerModels;
-  toolsets;
+  get canManage() {
+    if (this.isNew) return this.access.allows('POST /api/v1/routes');
+    if (this.isDraft) return this.access.allows('POST /api/v1/route-drafts/{draft_id}/activate');
+    return this.published.data?.state === 'active' && this.access.allows('PUT /api/v1/routes/{route_id}');
+  }
+  providerModels = createQuery(providerQueries.enabledModels);
   dialects = createQuery(() => routeQueries.dialects());
   operationOptions = $derived(discoveredOperations(this.dialects.data?.items ?? []));
-  surfaces = $derived.by(() => discoveredSurfaces(this.simulationOperation, this.dialects.data?.items ?? []));
-  inspectionDialects = $derived.by(() =>
-    inspectionDialects(this.simulationOperation, this.simulationSurface, this.dialects.data?.items ?? [])
-  );
-  modelOptions = $derived.by(() => toRouteModelOptions(this.providerModels.data ?? []));
-  slug = $state('default');
+  modelOptions = $derived(toRouteModelOptions(this.providerModels.data ?? []));
+  slug = $state('');
   projectId = $state('');
-  operations = $state<string[]>(['generation']);
+  targets = $state<EditableTarget[]>([]);
+  private chosenOperations = $state<string[]>();
+  private automaticOperations = $derived(sharedOperations(this.targets, this.modelOptions));
+  get operations() {
+    return this.chosenOperations ?? this.automaticOperations;
+  }
+  set operations(value: string[]) {
+    this.chosenOperations = value;
+  }
   overallTimeoutMs = $state<number | undefined>(120000);
   maxAttempts = $state<number | undefined>(2);
   fidelity = $state<RouteDraft['fidelity']>({ mode: 'strict' });
-  targets = $state<EditableTarget[]>([]);
   behavior = $state<RouteBehavior>(emptyBehavior());
-  /** The route's selectors as the operator types them, in JSON. */
+  toolsets = createQuery(() => ({
+    ...publicationQueries.list('toolsets'),
+    enabled: this.behavior.tool_execution === 'gateway'
+  }));
   selectorsText = $state('[]');
   selectors = $derived(parseSelectors(this.selectorsText));
   sync = $state(initialConcurrentEdit());
-  policyDirty = $state(false);
-  policyBusy = $state(false);
-  hasUnsavedChanges = $derived(this.sync.dirty || this.policyDirty);
-  private editVersion = 0;
+  concurrentNotice = $derived(conflictNotice(this.sync));
+  get fieldErrors() {
+    return this.action.fieldErrors;
+  }
   get busy() {
     return this.action.key;
   }
-  publicationBlocked = $derived(Boolean(this.action.key) || this.policyBusy);
   get errorMessage() {
     return this.action.error;
   }
-  routingPreferences = $state('{}');
-  seed = $state('setup-preview');
-  simulationOperation = $state('generation');
-  simulationSurface = $state('openai');
-  simulationMode = $state('streaming');
-  simulationDialect = $state('');
-  simulationRequestJson = $state('');
-  simulation = $state<RouteSimulation | null>(null);
-  private simulationVersion = 0;
-  simulationInputs = $derived.by(() =>
-    JSON.stringify([
-      this.resourceId,
-      this.draft.data?.id,
-      this.draft.data?.etag,
-      this.simulationOperation,
-      this.simulationSurface,
-      this.simulationMode,
-      this.simulationDialect,
-      this.simulationRequestJson,
-      this.seed,
-      this.policyDirty,
-      this.routingPreferences
-    ])
-  );
-  activation = $state<RouteActivation | null>(null);
   editorValues = $derived({
     slug: this.slug,
     operations: this.operations,
@@ -146,218 +102,39 @@ export class RouteDraftEditorState {
     behavior: { ...this.behavior, selectors: typeof this.selectors === 'string' ? [] : this.selectors },
     selectorsError: typeof this.selectors === 'string' ? this.selectors : null
   });
-  concurrentNotice = $derived(conflictNotice(this.sync));
-  routeEligibilityWarnings = $derived(findRouteEligibilityWarnings(this.targets, this.modelOptions, this.operations));
-  routeLifecycleWarnings = $derived(findRouteLifecycleWarnings(this.targets, this.modelOptions));
 
-  run = async (label: string, fn: (isCurrent: () => boolean, samePrincipal: () => boolean) => Promise<void>) => {
-    if (this.action.busy) return;
-    const principalCurrent = this.capturePrincipal();
-    const user = authLifecycle.snapshot().user;
-    const partition = user ? authLifecycle.principalPartition(user) : '';
-    const samePrincipal = () => {
-      const current = authLifecycle.snapshot().user;
-      return partition === (current ? authLifecycle.principalPartition(current) : '');
-    };
-    const isCurrent = () => principalCurrent() && samePrincipal() && !this.disposed;
-    await this.action.run(() => fn(isCurrent, samePrincipal), undefined, {
-      key: label,
-      serverFields: {
-        slug: 'slug',
-        max_attempts: 'maxAttempts',
-        overall_timeout_ms: 'overallTimeoutMs',
-        targets: 'targets',
-        'targets.priority': 'targets',
-        'targets.weight': 'targets',
-        'targets.timeout_ms': 'targets',
-        'targets.tags': 'targets'
-      },
-      failure: (error) => {
-        if (!isCurrent()) return '';
-        if (isEtagMismatch(error)) {
-          this.sync = markConflict(this.sync);
-          return '';
-        }
-        return errorMessage(error);
-      }
-    });
-  };
-
-  invalidateSimulation = () => {
-    this.simulationVersion += 1;
-    this.simulation = null;
-  };
-
-  touch = () => {
-    this.editVersion += 1;
-    this.invalidateSimulation();
-    this.sync = markDirty(this.sync);
-  };
-
-  reload = async () => {
-    await this.run('reload', async (isCurrent) => {
-      const result = await this.draft.refetch();
-      if (!isCurrent()) return;
-      if (result.error) throw result.error;
-      if (!result.data) throw new Error('The route draft is unavailable.');
-      this.sync = beginReload(this.sync);
-    });
-  };
-
-  policySaved = async (etag: string, previousEtag: string) => {
-    if (this.disposed) return;
-    if (this.sync.snapshotEtag === previousEtag) {
-      this.sync = acceptRemote(this.sync, etag);
-    }
-    this.invalidateSimulation();
-    await this.draft.refetch();
-  };
-
-  toggleOperation = (operation: string, checked: boolean) => {
-    this.operations = checked
-      ? [...new SvelteSet([...this.operations, operation])]
-      : this.operations.filter((item) => item !== operation);
-    this.touch();
-  };
-
-  addTarget = () => {
-    const firstUnused =
-      this.modelOptions.find((option) => !this.targets.some((target) => target.providerModelId === option.id)) ??
-      this.modelOptions[0];
-    if (!firstUnused) return;
-    this.targets = [...this.targets, { providerModelId: firstUnused.id, priority: 1, weight: 100, timeoutMs: 60000 }];
-    this.touch();
-  };
-
-  removeTarget = (index: number) => {
-    this.targets = this.targets.filter((_, targetIndex) => targetIndex !== index);
-    this.touch();
-  };
-
-  private readonly port: RouteDraftPort = {
-    queryClient: this.queryClient,
-    run: this.run,
-    sync: () => this.sync,
-    setSync: (next) => {
-      this.sync = next;
-    }
-  };
-
-  private rejectInvalidDraft() {
-    const issue = validateRouteEditor(this.editorValues);
-    if (issue) this.action.check(formProblem(issue));
-    return Boolean(issue);
-  }
-
-  create = async (activate = false) => {
-    if (!this.canManage || this.busy) return;
-    if (this.createdDraftId) {
-      await openCreatedDraft(this.port, this.createdDraftId);
-      return;
-    }
-    if (this.rejectInvalidDraft()) return;
-    await createDraft(this.port, {
-      intent: this.createIntent,
-      activate: activate ? this.activateRouteIntent : undefined,
-      values: this.editorValues,
-      models: this.modelOptions,
-      onCreated: (id) => {
-        this.createdDraftId = id;
-      },
-      onRefreshFailed: (message) => {
-        this.action.check(formProblem(message));
-      }
-    });
-  };
-
-  save = async (current: RouteDraft, overwrite = false) => {
-    if (!this.canManage || this.busy) return;
-    if (!this.sync.dirty) {
-      this.action.dismiss();
-      notify('No unsaved changes.', 'info');
-      return;
-    }
-    if (this.rejectInvalidDraft()) return;
-    this.invalidateSimulation();
-    await saveDraft(this.port, current, this.editorValues, () => this.editVersion, overwrite);
-  };
-
-  private async savedDraft(draft: RouteDraft) {
-    if (!this.canManage || this.publicationBlocked) return;
-    const alive = this.capturePrincipal();
-    if (this.policyDirty && !(await this.policyEditor?.save())) return;
-    if (!alive() || this.disposed || this.resourceId !== draft.id) return;
-    if (this.sync.dirty) {
-      await this.save(draft);
-      await tick();
-    }
-    if (this.hasUnsavedChanges || !alive() || this.disposed || this.resourceId !== draft.id) return;
-    return this.queryClient.getQueryData<RouteDraft>(routeKeys.draft(draft.id));
-  }
-
-  simulate = async (draft: RouteDraft) => {
-    const current = await this.savedDraft(draft);
-    if (!current) return;
-    this.invalidateSimulation();
-    const version = this.simulationVersion;
-    const form = {
-      operation: this.simulationOperation,
-      surface: this.simulationSurface,
-      mode: this.simulationMode,
-      dialect: this.simulationDialect,
-      requestJson: this.simulationRequestJson,
-      seed: this.seed,
-      preferencesJson: this.routingPreferences
-    };
-    await simulateDraft(
-      this.port,
-      current,
-      form,
-      () => version === this.simulationVersion,
-      (simulation) => {
-        this.simulation = simulation;
-      }
-    );
-  };
-
-  validate = async (draft: RouteDraft) => {
-    const current = await this.savedDraft(draft);
-    if (!current) return;
-    await validateDraft(this.port, current);
-  };
-
-  activate = async (draft: RouteDraft) => {
-    const current = await this.savedDraft(draft);
-    if (!current) return;
-    await activateDraft(this.port, current, this.activateRouteIntent, (activation) => {
-      this.activation = activation;
-    });
-  };
-
-  remove = async (current: RouteDraft) => {
-    if (!this.canManage || this.busy) return;
-    await removeDraft(this.port, current);
-  };
-
-  constructor(readDraftId: () => string | undefined) {
-    this.readDraftId = readDraftId;
+  constructor(routeId = '', draft = false, modelId = '') {
+    this.isNew = !routeId;
+    this.published = createQuery(() => ({
+      queryKey: routeKeys.detail(routeId),
+      queryFn: ({ signal }) => getRoute(routeId, signal),
+      enabled: Boolean(routeId) && !draft,
+      retry: false
+    }));
+    this.draftRequested = draft;
     this.draft = createQuery(() => ({
-      queryKey: routeKeys.draft(this.resourceId),
-      queryFn: ({ queryKey, signal }) => getRouteDraft(queryKey[2] as string, signal),
-      enabled: Boolean(this.resourceId)
+      queryKey: routeKeys.draft(routeId),
+      queryFn: ({ signal }) => getRouteDraft(routeId, signal),
+      enabled: this.isDraft
     }));
-    this.providerModels = createQuery(providerQueries.enabledModels);
-    this.toolsets = createQuery(() => ({
-      ...publicationQueries.list('toolsets'),
-      enabled: this.behavior.tool_execution === 'gateway'
-    }));
+    guardUnsavedChanges(() => this.sync.dirty);
+    if (this.isNew) {
+      this.targets = [newTarget(modelId)];
+      $effect(() => {
+        const suggestion = this.modelOptions.find((model) => model.id === modelId)?.upstreamModel;
+        if (suggestion && validRouteSlug(suggestion) && !this.slug && !this.sync.dirty) this.slug = suggestion;
+      });
+      return;
+    }
     $effect(() => {
-      const current = this.draft.data;
-      if (!current || current.id !== this.resourceId) return;
-      const next = reconcile(this.sync, current.etag);
+      const resource = this.resource.data;
+      const current = this.configuration;
+      if (!resource || !current) return;
+      const next = reconcile(this.sync, resource.etag);
       if (next.state !== this.sync) this.sync = next.state;
       if (!next.hydrate) return;
-      this.slug = current.slug;
+      this.slug = resource.slug;
+      this.projectId = resource.project_id ?? '';
       this.operations = [...current.operations];
       this.overallTimeoutMs = current.overall_timeout_ms;
       this.maxAttempts = current.max_attempts;
@@ -366,24 +143,128 @@ export class RouteDraftEditorState {
       this.selectorsText = JSON.stringify(current.selectors, null, 2);
       this.targets = hydrateRouteTargets(current);
     });
-    $effect(() => {
-      if (!this.operations.includes(this.simulationOperation)) {
-        this.simulationOperation = this.operations[0] ?? 'generation';
-      }
-      const surfaces = this.surfaces;
-      if (!surfaces.includes(this.simulationSurface)) this.simulationSurface = surfaces[0] ?? 'openai';
-      const modes: string[] = modesFor(this.simulationOperation);
-      if (!modes.includes(this.simulationMode)) this.simulationMode = modes[0] ?? 'unary';
-      if (this.simulationDialect && !(this.inspectionDialects as string[]).includes(this.simulationDialect))
-        this.simulationDialect = '';
-    });
-    $effect(() => {
-      void this.simulationInputs;
-      untrack(this.invalidateSimulation);
-    });
-    guardUnsavedChanges(() => this.sync.dirty);
-    onDestroy(() => {
-      this.disposed = true;
-    });
   }
+
+  touch = () => {
+    this.sync = markDirty(this.sync);
+  };
+
+  reload = async () => {
+    await this.action.run(
+      async () => {
+        await this.resource.refetch({ throwOnError: true });
+      },
+      () => {
+        this.sync = beginReload(this.sync);
+      },
+      { key: 'reload' }
+    );
+  };
+
+  toggleOperation = (operation: string, checked: boolean) => {
+    if (this.operations.includes(operation) === checked) return;
+    this.operations = checked ? [...this.operations, operation] : this.operations.filter((item) => item !== operation);
+    this.touch();
+  };
+
+  addTarget = () => {
+    this.targets = [...this.targets, newTarget()];
+    this.touch();
+  };
+
+  removeTarget = (index: number) => {
+    this.targets = this.targets.filter((_, targetIndex) => targetIndex !== index);
+    this.touch();
+  };
+
+  private readonly feedback = {
+    key: 'save',
+    serverFields: {
+      slug: 'slug',
+      max_attempts: 'maxAttempts',
+      overall_timeout_ms: 'overallTimeoutMs',
+      targets: 'targets',
+      'targets.priority': 'targets',
+      'targets.weight': 'targets',
+      'targets.timeout_ms': 'targets',
+      'targets.tags': 'targets'
+    },
+    failure: (error: unknown) => {
+      if (!isEtagMismatch(error)) return errorMessage(error);
+      this.sync = markConflict(this.sync);
+      return '';
+    }
+  } as const;
+
+  private finish = async (routeId: string, revision: number) => {
+    this.sync = initialConcurrentEdit();
+    for (const queryKey of [routeKeys.lists, routeKeys.revisions(routeId), catalogKeys.root, overviewKeys.root]) {
+      void this.queryClient.invalidateQueries({ queryKey });
+    }
+    notify(`Route published as revision ${revision}.`);
+    await goto(resolve('routes'));
+  };
+
+  private publishedRoute = (route: ActiveRoute) => {
+    this.queryClient.setQueryData(routeKeys.detail(route.id), route);
+    return this.finish(route.id, route.latest_revision.revision);
+  };
+
+  get canOverwrite() {
+    return this.isDraft && this.canManage && overwriteAllowed(this.sync);
+  }
+  overwrite = async () => {
+    if (this.canOverwrite) await this.save(true);
+  };
+
+  save = async (overwrite = false) => {
+    if (!this.canManage || this.busy) return;
+    const validation = routeValidation(this.editorValues, this.isNew ? this.modelOptions : undefined);
+    if (!this.action.check(validation)) return;
+    if (this.isNew) {
+      return this.action.submit(
+        buildCreateRouteDraftInput(validation.value, this.modelOptions),
+        createRoute,
+        this.publishedRoute,
+        this.feedback
+      );
+    }
+    const etag = this.sync.snapshotEtag;
+    const resource = this.resource.data;
+    if (!etag || !resource) return;
+    const id = resource.id;
+    const input = buildReplaceRouteDraftInput(validation.value);
+    if (!this.isDraft) {
+      return this.action.submit({ id, etag, input }, updateRoute, this.publishedRoute, this.feedback);
+    }
+    return this.action.submit(
+      { id, etag: overwrite ? undefined : etag, input: this.sync.dirty ? input : undefined },
+      activateRoute,
+      (activation) => {
+        void this.queryClient.invalidateQueries({ queryKey: routeKeys.draft(id) });
+        return this.finish(activation.route_id, activation.revision);
+      },
+      this.feedback
+    );
+  };
+
+  remove = async (current: RouteDraft) => {
+    if (!this.isDraft || !this.canManage || this.busy) return;
+    const confirmed = await confirmAction({
+      title: `Delete draft ${current.slug}?`,
+      body: 'The draft is removed. Live revisions are not affected.',
+      confirmLabel: 'Delete draft',
+      danger: true
+    });
+    if (!confirmed) return;
+    await this.action.run(
+      () => deleteRouteDraft(current.id, current.etag),
+      async () => {
+        void this.queryClient.invalidateQueries({ queryKey: routeKeys.lists });
+        this.sync = initialConcurrentEdit();
+        await goto(resolve('routes'));
+      },
+      { key: 'delete' }
+    );
+  };
 }

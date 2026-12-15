@@ -55,12 +55,7 @@ export const NAVIGATION_SECTIONS: readonly NavigationSection[] = [
           tab('Published catalog', 'models/catalog', 'GET /api/v1/catalog')
         ]
       }),
-      item('Routes', 'routes', 'route', {
-        tabs: [
-          tab('Routes', 'routes', 'GET /api/v1/routes'),
-          tab('Templates', 'routes/templates', 'GET /api/v1/route-templates')
-        ]
-      }),
+      item('Routes', 'routes', 'route', { route: 'GET /api/v1/routes' }),
       item('Guardrails', 'guardrails', 'guardrail', {
         tabs: [
           tab('Checks', 'guardrails/checks', 'GET /api/v1/guardrails'),

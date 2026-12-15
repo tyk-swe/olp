@@ -12,34 +12,27 @@
   import RouteFidelityEditor from './RouteFidelityEditor.svelte';
   import RouteToolExecutionEditor from './RouteToolExecutionEditor.svelte';
   import RoutePassthroughEditor from './RoutePassthroughEditor.svelte';
-  import RoutingPolicyEditor from '#lib/features/routes/routing/RoutingPolicyEditor.svelte';
   import { focusErrorSummary, focusFormError } from '#lib/editing/focusError.js';
   import RouteTargets from './RouteTargets.svelte';
   import RouteResilienceEditor from './RouteResilienceEditor.svelte';
   import RouteCacheEditor from '#lib/features/routes/cache/RouteCacheEditor.svelte';
-  import RoutePublishPanel from './RoutePublishPanel.svelte';
-  import RouteSimulation from './RouteSimulation.svelte';
-  import RouteFixtureChecks from './RouteFixtureChecks.svelte';
-  import { errorMessage } from '#lib/management/http.js';
   import ConflictNotice from '#lib/components/ConflictNotice.svelte';
-  import { formatDate } from '#lib/format.js';
   import { RouteDraftEditorState } from './routeDraftEditor.svelte.js';
   import ProjectScopeField from '#lib/domain/projects/ProjectScopeField.svelte';
-  let { draftId }: { draftId?: string } = $props();
-  const editor = new RouteDraftEditorState(() => draftId);
+  import Advanced from '#lib/components/Advanced.svelte';
+  import { untrack } from 'svelte';
+  let { routeId, draft, modelId }: { routeId?: string; draft?: boolean; modelId?: string } = $props();
+  const editor = untrack(() => new RouteDraftEditorState(routeId, draft, modelId));
 </script>
 
 <PageTitle title="Routes" />
 
 <PageHeader
-  title={editor.isNew ? 'New route' : (editor.draft.data?.slug ?? 'Route draft')}
-  description={editor.draft.data
-    ? `Draft started ${formatDate(editor.draft.data.created_at)} by ${editor.draft.data.created_by_email ?? 'a removed account'}${editor.draft.data.based_on_revision_id ? `, based on revision ${editor.draft.data.based_on_revision_id}` : ''}`
-    : undefined}
+  title={editor.isNew ? 'New route' : (editor.resource.data?.slug ?? 'Route')}
   back={{ href: resolve('routes'), label: 'All routes' }}
 >
   {#snippet actions()}
-    {#if editor.canManage && editor.resourceId && editor.draft.data}
+    {#if editor.canManage && editor.isDraft && editor.draft.data}
       {@const draft = editor.draft.data}
       <Button variant="danger" onclick={() => editor.remove(draft)} disabled={Boolean(editor.busy)}>
         Delete draft
@@ -47,8 +40,9 @@
     {/if}
   {/snippet}
 </PageHeader>
-{#if editor.draft.data?.route_id}
-  <Tabs label="Route" tabs={routeTabs(editor.draft.data.id, editor.draft.data.route_id)} />
+{#if editor.isDraft && editor.draft.data?.route_id}
+  {@const tabs = routeTabs(editor.draft.data.id, editor.draft.data.route_id)}
+  <Tabs label="Route" {tabs} active={tabs[0].href} />
 {/if}
 {#if editor.errorMessage}<div
     class="inline-problem"
@@ -68,152 +62,108 @@
   onOverwrite={editor.canOverwrite ? editor.overwrite : undefined}
   disabled={Boolean(editor.busy)}
 />
-{#if !editor.isNew && editor.draft.isError && !editor.draft.data}
-  <div class="load-error">
-    <QueryError query={editor.draft} message={errorMessage(editor.draft.error)} />
-  </div>
+{#if !editor.isNew && editor.resource.isError}
+  <QueryError query={editor.resource} />
 {/if}
-{#if !editor.isNew && editor.draft.isPending}
+{#if !editor.isNew && editor.resource.isPending}
   <Skeleton label="Loading route editor…" rows={8} />
-{:else if editor.isNew || editor.draft.data}
+{:else if editor.isNew || editor.resource.data}
   <form
     novalidate
-    class="studio-form"
+    class="stack"
     aria-busy={Boolean(editor.busy)}
     onsubmit={async (event) => {
       event.preventDefault();
       const root = event.currentTarget.closest('main');
-      if (editor.isNew) await editor.create();
-      else if (editor.draft.data) await editor.save(editor.draft.data);
+      await editor.save();
       if (root) await focusFormError(root);
     }}
   >
-    <div class="studio">
-      <div class="studio-main stack">
-        <fieldset class="stack" disabled={editor.isNew && editor.busy === 'save'}>
-          <section class="card stack-card" aria-labelledby="route-contract-heading">
-            <h2 id="route-contract-heading">Slug and operations</h2>
-            <div class="form-grid">
-              <InputField
-                label="Public model slug"
-                hint="Sent by clients as the model name."
-                full
-                autocomplete="off"
-                error={editor.fieldErrors.slug}
-                bind:value={editor.slug}
-                oninput={editor.touch}
-                disabled={!editor.canManage}
-              />
-              {#if editor.isNew}<ProjectScopeField
-                  id="route-project"
-                  bind:value={editor.projectId}
-                  disabled={!editor.canManage || Boolean(editor.busy)}
-                />{:else if editor.draft.data}<div class="form-field">
-                  <span class="muted">Project</span><span>
-                    {editor.draft.data.project_name ?? 'Installation-wide'}
-                  </span>
-                </div>{/if}
-              <fieldset class="form-field full operations">
-                <legend> Supported operations </legend>{#each editor.operationOptions as option (option[0])}<CheckField
-                    label={option[1]}
-                    checked={editor.operations.includes(option[0])}
-                    disabled={!editor.canManage}
-                    onchange={(event) => editor.toggleOperation(option[0], event.currentTarget.checked)}
-                  />{/each}
-              </fieldset>
+    <fieldset class="stack" disabled={Boolean(editor.busy) || !editor.canManage}>
+      <section class="card stack-card" aria-labelledby="route-heading">
+        <h2 id="route-heading">Route</h2>
+        <div class="form-grid">
+          <InputField
+            label="Model slug"
+            hint="Sent by clients as the model name."
+            autocomplete="off"
+            error={editor.fieldErrors.slug}
+            bind:value={editor.slug}
+            oninput={editor.touch}
+            readonly={!editor.isNew && !editor.isDraft}
+          />
+          {#if editor.isNew}
+            <ProjectScopeField id="route-project" bind:value={editor.projectId} />
+          {:else}
+            <div class="form-field">
+              <span class="muted">Project</span><span>{editor.resource.data?.project_name ?? 'Installation-wide'}</span>
             </div>
-          </section>
+          {/if}
+        </div>
+      </section>
+      <RouteTargets {editor} />
+      <div>
+        <Advanced
+          label="Failover, retries & timeouts"
+          open={Boolean(editor.fieldErrors.overallTimeoutMs || editor.fieldErrors.maxAttempts)}
+        >
+          <div class="form-grid">
+            <InputField
+              label="Overall deadline (ms)"
+              type="number"
+              min="1"
+              max="3600000"
+              error={editor.fieldErrors.overallTimeoutMs}
+              bind:value={editor.overallTimeoutMs}
+              oninput={editor.touch}
+              disabled={!editor.canManage}
+            />
+            <InputField
+              label="Max attempts"
+              type="number"
+              min="1"
+              max="32767"
+              error={editor.fieldErrors.maxAttempts}
+              bind:value={editor.maxAttempts}
+              oninput={editor.touch}
+              disabled={!editor.canManage}
+            />
+          </div>
+
+          <RouteResilienceEditor {editor} />
+        </Advanced>
+        <Advanced label="Caching">
+          <RouteCacheEditor {editor} />
+        </Advanced>
+        <Advanced label="Protocol, fidelity & tool execution">
+          <fieldset class="form-field full operations">
+            <legend> Supported operations </legend>{#each editor.operationOptions as option (option[0])}<CheckField
+                label={option[1]}
+                checked={editor.operations.includes(option[0])}
+                disabled={!editor.canManage}
+                onchange={(event) => editor.toggleOperation(option[0], event.currentTarget.checked)}
+              />{/each}
+          </fieldset>
 
           <RouteFidelityEditor {editor} />
           <RouteToolExecutionEditor {editor} />
           <RoutePassthroughEditor {editor} />
-          <RouteTargets {editor} />
-
-          <section class="card stack-card" aria-labelledby="advanced-heading">
-            <h2 id="advanced-heading">Deadline and failover</h2>
-            <div class="form-grid">
-              <InputField
-                label="Overall deadline (ms)"
-                type="number"
-                min="1"
-                max="3600000"
-                error={editor.fieldErrors.overallTimeoutMs}
-                bind:value={editor.overallTimeoutMs}
-                oninput={editor.touch}
-                disabled={!editor.canManage}
-              />
-              <InputField
-                label="Maximum attempts"
-                type="number"
-                min="1"
-                max="32767"
-                error={editor.fieldErrors.maxAttempts}
-                bind:value={editor.maxAttempts}
-                oninput={editor.touch}
-                disabled={!editor.canManage}
-              />
-            </div>
-          </section>
-          <RouteResilienceEditor {editor} />
-        </fieldset>
-        <RouteCacheEditor {editor} />
+        </Advanced>
       </div>
-      <RoutePublishPanel {editor} />
-    </div>
-    {#if editor.canManage}
-      <div class="form-actions is-sticky">
-        <Button
-          type="submit"
-          variant={editor.isNew ? 'primary' : 'secondary'}
-          busy={editor.busy === 'save'}
-          disabled={Boolean(editor.busy)}
-        >
-          {editor.busy === 'save' ? 'Saving…' : editor.isNew ? 'Create draft' : 'Save draft'}
-        </Button>
-      </div>
-    {/if}
+      {#if editor.canManage}
+        <div class="form-actions">
+          <Button type="submit" variant="primary" busy={editor.busy === 'save'}>Save &amp; publish</Button>
+        </div>
+      {/if}
+    </fieldset>
   </form>
-  <RouteSimulation {editor} />
-  {#if editor.draft.data}
-    {#key `${editor.draft.data.id}:${editor.draft.data.etag}`}
-      <RouteFixtureChecks
-        draftId={editor.draft.data.id}
-        draftEtag={editor.draft.data.etag}
-        disabled={editor.publicationBlocked || editor.hasUnsavedChanges}
-      />
-    {/key}
-  {/if}
 {/if}
 
-{#if editor.draft.data}<RoutingPolicyEditor
-    bind:this={editor.policyEditor}
-    scope="route-draft"
-    id={editor.draft.data.id}
-    resourceEtag={editor.draft.data.etag}
-    canManage={editor.canManage && !editor.busy}
-    bind:dirty={editor.policyDirty}
-    bind:busy={editor.policyBusy}
-    onSaved={editor.policySaved}
-  />{/if}
-
 <style>
-  .load-error {
-    margin-top: 1rem;
-  }
-  .studio-form {
+  form {
     margin-top: 1.5rem;
   }
-  .studio {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 19rem;
-    gap: var(--space);
-    align-items: start;
-  }
-  .studio-main {
-    min-width: 0;
-  }
-  .studio-main > :global(.stack-card),
-  .studio-main > fieldset > :global(.stack-card) {
+  fieldset.stack > :global(.stack-card) {
     margin-top: 0;
   }
   .operations {
@@ -226,10 +176,5 @@
   .operations :global(.check-field) {
     min-height: var(--control-height);
     font-weight: 400;
-  }
-  @media (max-width: 64rem) {
-    .studio {
-      grid-template-columns: minmax(0, 1fr);
-    }
   }
 </style>

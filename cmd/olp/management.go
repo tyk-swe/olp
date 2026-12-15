@@ -105,8 +105,8 @@ func (m Management) Register(mux *http.ServeMux) {
 	m.registerAccess(mux)
 	m.registerGuardrails(mux)
 	m.registerAgents(mux)
-	routeServer := m.registerRouting(mux)
-	providerServer := m.registerProviders(mux, routeServer.Activated)
+	m.registerRouting(mux)
+	providerServer := m.registerProviders(mux)
 	codeadmin.NewAPI(m.Access).Register(mux)
 	runneradmin.NewAPI(m.Access, m.core.runners).Register(mux)
 	m.core.runners.Register(mux)
@@ -250,7 +250,7 @@ func (m Management) registerAgents(mux *http.ServeMux) {
 	personaladmin.NewAPI(m.Access, mcpServers, plane.grants).Register(mux)
 }
 
-func (m Management) registerRouting(mux *http.ServeMux) *routes.Server {
+func (m Management) registerRouting(mux *http.ServeMux) {
 	releaseadmin.NewAPI(m.Access).Register(mux)
 	cacheadmin.NewAPI(m.Access, m.core.responseCache).Register(mux)
 	(&catalog.Server{Access: m.Access, Runtime: m.core.rt, AuthenticateKey: m.catalogAuthority, Origin: m.Access.Origin}).Register(mux)
@@ -262,7 +262,6 @@ func (m Management) registerRouting(mux *http.ServeMux) *routes.Server {
 		Inputs: m.core.rt.RoutingInputs, Region: m.core.rt.Region(),
 		Supply: m.routeSupply(), Fleet: m.fleetHealth(),
 	}).Register(mux)
-	return routeServer
 }
 
 func (m Management) routeSupply() routing.SupplyReader {
@@ -284,7 +283,7 @@ func (m Management) catalogAuthority(r *http.Request) (keyauthority.Authority, e
 	return authority, nil
 }
 
-func (m Management) registerProviders(mux *http.ServeMux, activated func(context.Context, pgx.Tx, string, string) error) *providers.Server {
+func (m Management) registerProviders(mux *http.ServeMux) *providers.Server {
 	var quotas providers.QuotaSource
 	if shared := m.stores.shared; shared != nil {
 		quotas = shared.Fleet
@@ -292,8 +291,7 @@ func (m Management) registerProviders(mux *http.ServeMux, activated func(context
 	providerServer := providers.New(providers.Deps{
 		Access: m.Access, Secrets: m.installationSecrets(), Egress: m.core.policy, Getenv: os.Getenv, ExternalSecrets: store.New(*m.core.policy, os.Getenv),
 		Log: m.log, Plugins: m.core.pluginHost, Catalog: m.documents.catalog,
-		Activated: activated,
-		Quotas:    quotas,
+		Quotas: quotas,
 	})
 	providerServer.Register(mux)
 	codeimport.NewAPI(m.Access, providerServer, m.core.pluginHost).Register(mux)

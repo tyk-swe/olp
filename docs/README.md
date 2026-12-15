@@ -9,7 +9,7 @@ The guides describe this checkout. For an existing installation, check `olp vers
 | Task | Guide |
 | --- | --- |
 | Choose connection profiles, cloud providers, authentication, and private networking | [Providers and profiles](use/providers.md) |
-| Certify models, manage credential pools, and configure routes and routing policies | [Provider lifecycle and routing](use/routing.md) |
+| Enable models, manage credential pools, and configure routes and routing policies | [Provider lifecycle and routing](use/routing.md) |
 | Serve vendor media codecs and manage durable media jobs | [Vendor media](use/media.md) |
 | Query cloud knowledge bases, RAG corpora, and search indexes | [Cloud retrieval bindings](use/retrieval.md) |
 | Check endpoint, protocol, retained-state, and translation support | [Provider compatibility](use/compatibility.md) and [reasoning across turns](use/compatibility.md#reasoning-across-turns) |

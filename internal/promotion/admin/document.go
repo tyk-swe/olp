@@ -206,7 +206,7 @@ func (s sections) render(exportedAt *time.Time) (contract.ConfigurationDocument,
 	if err != nil {
 		return contract.ConfigurationDocument{}, err
 	}
-	routes, templates, err := route.Render(s.routes.Configuration)
+	routes, err := route.Render(s.routes.Configuration)
 	if err != nil {
 		return contract.ConfigurationDocument{}, err
 	}
@@ -251,7 +251,6 @@ func (s sections) render(exportedAt *time.Time) (contract.ConfigurationDocument,
 		WorkloadIssuers:      identities.WorkloadIssuers,
 		Providers:            providers,
 		Routes:               routes,
-		Templates:            templates,
 		Pricing:              prices.Pricing,
 		Discounts:            prices.Discounts,
 		RateCards:            prices.RateCards,

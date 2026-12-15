@@ -37,7 +37,6 @@ func (s *Server) Register(mux *http.ServeMux) {
 	s.Access.Route(mux, "GET /api/v1/route-drafts/{draft_id}", s.draft)
 	s.Access.Route(mux, "PUT /api/v1/route-drafts/{draft_id}", s.replaceDraft)
 	s.Access.Route(mux, "DELETE /api/v1/route-drafts/{draft_id}", s.deleteDraft)
-	s.Access.Route(mux, "POST /api/v1/route-drafts/{draft_id}/validate", s.validateDraft)
 	s.Access.Route(mux, "POST /api/v1/route-drafts/{draft_id}/activate", s.activateDraft)
 	s.Access.Route(mux, "GET /api/v1/routes", s.routes)
 	s.Access.Route(mux, "POST /api/v1/routes", s.createRoute)
@@ -48,12 +47,6 @@ func (s *Server) Register(mux *http.ServeMux) {
 	s.Access.Route(mux, "GET /api/v1/routes/{route_id}/revisions/diff", s.revisionDiff)
 	s.Access.Route(mux, "GET /api/v1/routes/{route_id}/revisions/{revision_id}", s.revision)
 	s.Access.Route(mux, "POST /api/v1/routes/{route_id}/revisions/{revision_id}/restore-as-draft", s.restoreRevision)
-	s.Access.Route(mux, "GET /api/v1/route-templates", s.templates)
-	s.Access.Route(mux, "POST /api/v1/route-templates", s.createTemplate)
-	s.Access.Route(mux, "GET /api/v1/route-templates/{template_id}", s.template)
-	s.Access.Route(mux, "PUT /api/v1/route-templates/{template_id}", s.replaceTemplate)
-	s.Access.Route(mux, "DELETE /api/v1/route-templates/{template_id}", s.deleteTemplate)
-	s.Access.Route(mux, "POST /api/v1/route-templates/{template_id}/apply", s.applyTemplate)
 	s.Access.Route(mux, "GET /api/v1/routing-policies/{scope}/{id}", s.policy)
 	s.Access.Route(mux, "PUT /api/v1/routing-policies/{scope}/{id}", s.putPolicy)
 	s.Access.Route(mux, "DELETE /api/v1/routing-policies/{scope}/{id}", s.deletePolicy)
@@ -68,15 +61,24 @@ const (
 )
 
 type draft struct {
-	DraftPlan
-	State           string
-	BasedOnRevision *string
-	CreatedBy       string
-	CreatedAt       time.Time
-	UpdatedAt       time.Time
-	CreatedByEmail  *string
-	ProjectName     *string
-	RouteID         *string
+	ID               string
+	Slug             string
+	ETag             string
+	ProjectID        *string
+	operations       []string
+	overallTimeoutMS int
+	maxAttempts      int
+	Targets          []routing.PublishedTarget
+	fidelity         []byte
+	behavior         []byte
+	State            string
+	BasedOnRevision  *string
+	CreatedBy        string
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
+	CreatedByEmail   *string
+	ProjectName      *string
+	RouteID          *string
 }
 
 const draftColumns = "d.id::text,d.slug,d.state,d.operations,d.overall_timeout_ms,d.max_attempts,d.targets,d.based_on_revision_id::text,d.etag::text,d.created_by::text,d.created_at,d.updated_at,u.email,d.project_id::text,pr.name,d.fidelity,d.behavior,r.id::text"
@@ -221,16 +223,6 @@ type behaviorView struct {
 	Certification            string                     `json:"certification"`
 }
 
-type draftSummaryView struct {
-	ID          string          `json:"id"`
-	Slug        string          `json:"slug"`
-	State       string          `json:"state"`
-	ETag        string          `json:"etag"`
-	ProjectID   *string         `json:"project_id"`
-	ProjectName *string         `json:"project_name"`
-	Fidelity    json.RawMessage `json:"fidelity"`
-}
-
 type draftCreatedView struct {
 	ID        string          `json:"id"`
 	Slug      string          `json:"slug"`
@@ -302,10 +294,6 @@ func targetsJSON(targets []routing.PublishedTarget, live map[string]*resolved) [
 		out = append(out, targetJSON(t, live[t.ProviderModelID]))
 	}
 	return out
-}
-
-func (d *draft) summary() draftSummaryView {
-	return draftSummaryView{ID: d.ID, Slug: d.Slug, State: d.State, ETag: d.ETag, ProjectID: d.ProjectID, ProjectName: d.ProjectName, Fidelity: json.RawMessage(d.fidelity)}
 }
 
 func (d *draft) detail(live map[string]*resolved) draftDetailView {
@@ -421,18 +409,7 @@ func (s *Server) replaceDraft(r *http.Request, _ authz.Principal) (httpkit.Reply
 		if err = httpkit.Match(r, current.ETag); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		if input.ProjectID != nil && !SameProject(input.ProjectID, current.ProjectID) {
-			return httpkit.Reply{}, access.Event{}, problem.Invalid("project_id", "The draft's project is set at creation and cannot change.")
-		}
-		targets, err := ValidateAndNormalizeDraftInput(r.Context(), tx, &input, current.ProjectID, current.Targets)
-		if err != nil {
-			return httpkit.Reply{}, access.Event{}, err
-		}
-		etag := ids.New()
-		if err = StageDraft(r.Context(), tx, ExistingDraft{ID: id}, etag, input.Content(targets, nil)); err != nil {
-			return httpkit.Reply{}, access.Event{}, err
-		}
-		updated, err := loadDraft(r.Context(), tx, id, false)
+		updated, err := replaceLockedDraft(r.Context(), tx, current, input)
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
@@ -442,6 +419,20 @@ func (s *Server) replaceDraft(r *http.Request, _ authz.Principal) (httpkit.Reply
 		}
 		return result, access.Event{Action: "route_draft.update", Resource: "route_draft", ID: id}, nil
 	})
+}
+
+func replaceLockedDraft(ctx context.Context, tx pgx.Tx, current *draft, input DraftInput) (*draft, error) {
+	if input.ProjectID != nil && !SameProject(input.ProjectID, current.ProjectID) {
+		return nil, problem.Invalid("project_id", "The draft's project is set at creation and cannot change.")
+	}
+	targets, err := ValidateAndNormalizeDraftInput(ctx, tx, &input, current.ProjectID, current.Targets)
+	if err != nil {
+		return nil, err
+	}
+	if err := StageDraft(ctx, tx, ExistingDraft{ID: current.ID}, ids.New(), input.Content(targets, nil)); err != nil {
+		return nil, err
+	}
+	return loadDraft(ctx, tx, current.ID, false)
 }
 
 func (s *Server) deleteDraft(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {

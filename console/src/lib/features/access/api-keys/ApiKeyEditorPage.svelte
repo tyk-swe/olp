@@ -11,18 +11,23 @@
   import { createApiKey, updateApiKey, type ApiKeySecret } from '#lib/features/access/api-keys/api.js';
   import { getApiKey, type ApiKey } from '#lib/domain/api-keys/api.js';
   import ApiKeyPolicyForm from '#lib/features/access/api-keys/ApiKeyPolicyForm.svelte';
+  import Advanced from '#lib/components/Advanced.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import ApiKeySecretDialog from '#lib/features/access/api-keys/ApiKeySecretDialog.svelte';
-  import type { ApiKeyPolicyCommand } from '#lib/features/access/api-keys/apiKeyPolicy.js';
+  import {
+    serverFields,
+    type ApiKeyPolicyResult,
+    type PolicyField
+  } from '#lib/features/access/api-keys/apiKeyPolicy.js';
   import { isApiKeyUsable } from './apiKeyLifecycle';
   import type { ConnectionPolicy } from './connectionExample';
   import { useMutation } from '#lib/editing/action.svelte.js';
   import { formProblem } from '#lib/editing/validation.js';
   import type { Component } from 'svelte';
 
-  const write = useMutation();
+  const write = useMutation<PolicyField>();
 
   let {
     keyId,
@@ -48,6 +53,7 @@
   const access = useRole();
   const canManage = $derived(access.allows('POST /api/v1/api-keys'));
   let editing = $state<ApiKey | null>(null);
+  let policyOpened = $state(false);
   let policyDirty = $state(false);
   let policyBusy = $state(false);
   let issued = $state.raw<{ secret: ApiKeySecret; policy: ConnectionPolicy } | null>(null);
@@ -62,7 +68,9 @@
   const canChangeForm = $derived(canManage && (!editing || isApiKeyUsable(editing)));
 
   function edit(key: ApiKey) {
-    policyDirty = policyBusy = false;
+    policyOpened = false;
+    policyDirty = false;
+    policyBusy = false;
     editing = key;
     write.dismiss();
   }
@@ -83,8 +91,10 @@
       write.check(formProblem(`API key saved, but refreshing failed. ${errorMessage(refreshed.error)}`));
   }
 
-  function submit(command: ApiKeyPolicyCommand) {
+  function submit(result: ApiKeyPolicyResult) {
     if (!canManage || write.busy || policyDirty || policyBusy) return Promise.resolve(false);
+    if (!write.check(result)) return Promise.resolve(false);
+    const command = result.value;
     if (command.kind === 'update') {
       const keyName = command.key.name;
       return write.run(
@@ -99,7 +109,7 @@
           notify(`Saved ${keyName}. Gateways pick up the change within a few seconds.`);
           await refreshSaved(current);
         },
-        { key: 'update' }
+        { key: 'update', serverFields }
       );
     }
     return write.submit(
@@ -109,7 +119,7 @@
         issued = { secret: result, policy: command.input };
         await refreshSaved(current);
       },
-      { key: 'create' }
+      { key: 'create', serverFields }
     );
   }
 
@@ -136,6 +146,7 @@
   <ApiKeyPolicyForm
     {editing}
     overlaps={loaded.data?.active_overlaps}
+    budget={loaded.data?.budget}
     busy={write.key || (policyBusy ? 'routing' : '')}
     publicationBlocked={policyDirty || policyBusy}
     submitError={write.error}
@@ -145,20 +156,45 @@
       if (keyId && !write.error) void goto(resolve('keys'));
     }}
     onCancel={cancelEdit}
-    onClearError={() => write.dismiss()}
+    errors={write.fieldErrors}
   />
 {/if}
 
-{#if editing}<RoutingPolicyEditor
-    scope="api-key"
-    id={editing.id}
-    resourceEtag={editing.etag}
-    canManage={canManage && !write.busy}
-    bind:dirty={policyDirty}
-    bind:busy={policyBusy}
-    onSaved={(etag, previousEtag) => {
-      if (editing?.etag === previousEtag) {
-        editing = { ...editing, etag };
-      }
+{#if editing}
+  <div
+    class="card routing"
+    ontogglecapture={(event) => {
+      if (event.target instanceof HTMLDetailsElement && event.target.open) policyOpened = true;
     }}
-  />{/if}
+  >
+    <Advanced label="Routing policy override">
+      {#if policyOpened}
+        <RoutingPolicyEditor
+          scope="api-key"
+          id={editing.id}
+          resourceEtag={editing.etag}
+          canManage={canManage && !write.busy}
+          bind:dirty={policyDirty}
+          bind:busy={policyBusy}
+          onSaved={(etag, previousEtag) => {
+            if (editing?.etag === previousEtag) {
+              editing = { ...editing, etag };
+            }
+          }}
+        />
+      {/if}
+    </Advanced>
+  </div>
+{/if}
+
+<style>
+  .routing {
+    max-width: 66rem;
+    margin-top: var(--space);
+    padding-inline: var(--pad-card);
+  }
+
+  .routing > :global(details) {
+    border-top: none;
+  }
+</style>

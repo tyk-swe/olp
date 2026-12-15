@@ -161,13 +161,6 @@ func decodeJSON[T any](raw []byte) (T, error) {
 	return value, err
 }
 
-func encodePolicy(policy *routing.Policy) ([]byte, error) {
-	if policy == nil {
-		return nil, nil
-	}
-	return json.Marshal(policy)
-}
-
 func decodePolicy(raw []byte) (*routing.Policy, error) {
 	if len(raw) == 0 {
 		return nil, nil

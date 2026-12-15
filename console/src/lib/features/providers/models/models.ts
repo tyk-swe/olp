@@ -1,10 +1,10 @@
 import { requestNative } from '#lib/management/transport.js';
 import type { components, operations } from '#lib/management/schema.js';
 import { apiClient } from '#lib/session/client.js';
-import { type CursorPage, pageResult, serializeIfMatch, unwrap, unwrapPage, ifMatch } from '#lib/management/http.js';
+import { type CursorPage, pageResult, serializeIfMatch, unwrapPage, ifMatch } from '#lib/management/http.js';
 import { COLLECTION_PAGE_SIZE, PROVIDER_PAGE_SIZE } from '#lib/management/pageSizes.js';
 import { collectCursorPages } from '#lib/management/pagination.js';
-import type { Provider, ProviderKind, ProviderModelInventory } from '#lib/domain/providers/api.js';
+import type { Provider, ProviderModelInventory } from '#lib/domain/providers/api.js';
 
 type Schemas = components['schemas'];
 
@@ -12,29 +12,7 @@ export type ProviderModel = Schemas['ProviderModelResponse'];
 
 export type ProviderModelPage = CursorPage<ProviderModel> & { provider: Provider };
 
-export type CapabilityDeclaration = Schemas['CapabilityInput'];
-
-export type ProviderCapabilityOptions = Schemas['ProviderCapabilityOptionsResponse'];
-
 export type ProviderPreset = Schemas['ProviderPresetResponse'];
-
-export type CapabilityCertification = Schemas['CapabilityCertificationResponse'];
-
-export type ProviderListingComparison = Schemas['ProviderListingComparisonResponse'];
-
-export type ProviderModelCertificationReceipt = { result: CapabilityCertification; etag: string };
-
-export async function getProviderCapabilityOptions(
-  providerKind: ProviderKind,
-  signal?: AbortSignal
-): Promise<ProviderCapabilityOptions> {
-  return unwrap(
-    await apiClient.GET('/api/v1/provider-kinds/{provider_kind}/capabilities', {
-      params: { path: { provider_kind: providerKind } },
-      signal
-    })
-  );
-}
 
 export async function listProviderModelPage(
   providerId: string,
@@ -96,18 +74,6 @@ export async function discoverProviderModels(provider: Provider): Promise<Provid
   );
 }
 
-export async function compareProviderListing(
-  providerId: string,
-  signal?: AbortSignal
-): Promise<ProviderListingComparison> {
-  return unwrap(
-    await apiClient.POST('/api/v1/providers/{provider_id}/listing-comparison', {
-      params: { path: { provider_id: providerId } },
-      signal
-    })
-  );
-}
-
 export async function declareProviderModels(provider: Provider, modelNames: string[]): Promise<Provider> {
   return requestNative(
     apiClient,
@@ -125,35 +91,15 @@ export async function declareProviderModels(provider: Provider, modelNames: stri
   );
 }
 
-export async function setProviderModel(
-  provider: Provider,
-  modelId: string,
-  enabled: boolean,
-  capabilities?: CapabilityDeclaration[]
-): Promise<Provider> {
+export async function setProviderModel(provider: Provider, modelId: string, enabled: boolean): Promise<Provider> {
   return requestNative(
     apiClient,
     'patch',
     '/api/v1/providers/{provider_id}/models/{model_id}',
     {
       params: { path: { provider_id: provider.id, model_id: modelId }, header: ifMatch(provider.etag) },
-      body: { enabled, capabilities }
+      body: { enabled }
     },
     [['configuration']]
   );
-}
-
-export async function certifyProviderModel(
-  provider: Provider,
-  modelId: string,
-  signal?: AbortSignal
-): Promise<ProviderModelCertificationReceipt> {
-  const response = await apiClient.POST('/api/v1/providers/{provider_id}/models/{model_id}/certify', {
-    signal,
-    params: { path: { provider_id: provider.id, model_id: modelId }, header: ifMatch(provider.etag) }
-  });
-  const result = unwrap(response);
-  const etag = response.response.headers.get('ETag');
-  if (!etag?.trim()) throw new Error('The certification response has no provider version. Refresh before continuing.');
-  return { result, etag };
 }

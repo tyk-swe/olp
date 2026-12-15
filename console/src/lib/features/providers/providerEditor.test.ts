@@ -7,19 +7,12 @@ import {
   createProviderDraft,
   providerEditValues,
   selectPluginProfile,
-  selectProviderPreset,
-  setProviderDraftKind,
   type ProviderDraft,
   type ProviderEditValues
 } from './providerEditor';
-import { requiresProbeModel } from '#lib/features/providers/configuration/providerKindSpec.js';
 import {
   activationReady,
-  capabilityLimitReached,
-  certificationPrerequisiteReady,
   disableNotice,
-  MAX_REVIEWED_CAPABILITIES,
-  probeReady,
   probeSummary,
   providerStatus,
   providerStatusTone,
@@ -27,7 +20,8 @@ import {
 } from './providerReadiness';
 import { validateConnection } from './wizard/connectionValidation';
 import { parseManualModelNames } from '#lib/features/providers/models/modelNames.js';
-import { providerKind } from './test/fixtures';
+import { choiceDraft, providerChoices } from './configuration/providerChoices';
+import { providerKind, providerProfile } from './test/fixtures';
 
 const preset: ProviderPreset = {
   id: 'hosted',
@@ -197,7 +191,7 @@ describe('provider editing', () => {
     expect(connectionErrors(draft, search, true)).toEqual({
       profileId: 'Choose an API profile.',
       cloudRegion: 'Enter the cloud region.',
-      model: 'Enter the model the connection test uses.'
+      model: 'Enter an upstream model ID.'
     });
   });
 
@@ -264,60 +258,6 @@ describe('provider editing', () => {
     expect(connectionErrors(externalDraft(reference))).toEqual({ externalCredentialReference: issue });
   });
 
-  it('clears connection details and credentials when switching kind', () => {
-    const draft = createProviderDraft(spec);
-    draft.name = 'Service';
-    draft.endpoint = 'https://example.test/v1';
-    draft.profileId = 'profile';
-    draft.profileRevision = 'v1';
-    draft.credential = 'secret';
-    draft.useExternalCredential = true;
-    draft.externalCredentialReference = '{"store":"vault"}';
-    draft.credentialHeaders = 'X-Token';
-    draft.model = 'old-model';
-
-    setProviderDraftKind(draft, 'anthropic');
-
-    expect(draft).toMatchObject({
-      kind: 'anthropic',
-      name: 'Service',
-      endpoint: '',
-      profileId: '',
-      profileRevision: '',
-      credential: '',
-      useExternalCredential: false,
-      externalCredentialReference: '',
-      credentialHeaders: '',
-      model: ''
-    });
-  });
-
-  it('clears credentials on preset changes but preserves a manually chosen profile', () => {
-    const draft = createProviderDraft(spec);
-    expect(selectProviderPreset(draft, spec, preset.id)).toEqual(preset);
-    expect(draft).toMatchObject({
-      presetId: preset.id,
-      endpoint: preset.endpoint,
-      profileId: preset.profile_id,
-      profileRevision: preset.profile_revision
-    });
-    expect(requiresProbeModel(draft, spec)).toBe(false);
-
-    draft.profileId = 'custom-profile';
-    draft.profileRevision = 'custom-revision';
-    draft.credential = 'secret';
-    draft.credentialHeaders = 'X-Token';
-    expect(selectProviderPreset(draft, spec, '')).toBeNull();
-    expect(draft).toMatchObject({
-      presetId: '',
-      endpoint: '',
-      profileId: 'custom-profile',
-      profileRevision: 'custom-revision',
-      credential: '',
-      credentialHeaders: ''
-    });
-  });
-
   it('keeps unrelated configuration when editing a saved provider', () => {
     const values = providerEditValues({
       name: 'Service',
@@ -376,30 +316,50 @@ describe('provider editing', () => {
     expect(draft.document.configuration().options?.plugin_options).toEqual({ keep: 'value' });
   });
 
-  it('submits the selected preset configuration and clears it on a kind change', () => {
+  it('replaces preset settings and credentials but preserves custom names when switching providers', () => {
     const selected = { ...preset, auth_mode: 'none' as const };
     const presetSpec = { ...spec, presets: [selected] };
-    const draft = createProviderDraft(presetSpec);
-    draft.name = 'Service';
-
-    selectProviderPreset(draft, presetSpec, selected.id);
-    expect(buildCreateProviderInput(draft, presetSpec).configuration).toMatchObject({
-      kind: presetSpec.kind,
-      endpoint: selected.endpoint,
-      auth_mode: selected.auth_mode,
-      profile_id: selected.profile_id,
-      profile_revision: selected.profile_revision,
-      options: { vendor_id: selected.id }
+    const direct = providerKind({ kind: 'anthropic', label: 'Direct', fields: [] });
+    const profiles = [
+      providerProfile({ kind: direct.kind, id: 'other' }),
+      providerProfile({ kind: direct.kind, id: 'anthropic-messages', revision: 'custom' })
+    ];
+    const choices = providerChoices([presetSpec, direct], [], profiles);
+    const hosted = choiceDraft(choices.find((option) => option.id === selected.id)!);
+    expect(buildCreateProviderInput(hosted, presetSpec)).toMatchObject({
+      name: selected.label,
+      configuration: {
+        kind: presetSpec.kind,
+        endpoint: selected.endpoint,
+        auth_mode: selected.auth_mode,
+        profile_id: selected.profile_id,
+        profile_revision: selected.profile_revision,
+        options: { vendor_id: selected.id }
+      }
     });
-
-    setProviderDraftKind(draft, 'anthropic');
-    const nextSpec = { ...spec, kind: 'anthropic' as const, presets: [] };
-    const { name, configuration } = buildCreateProviderInput(draft, nextSpec);
-    expect(name).toBe('Service');
-    expect(configuration).toMatchObject({ kind: nextSpec.kind, endpoint: null });
-    expect(configuration.profile_id).toBeUndefined();
-    expect(configuration.profile_revision).toBeUndefined();
-    expect(configuration.options?.vendor_id).toBeUndefined();
+    hosted.name = 'Custom name';
+    hosted.credential = 'secret';
+    hosted.externalCredentialReference = 'reference';
+    hosted.useExternalCredential = true;
+    hosted.model = 'old-model';
+    hosted.credentialHeaders = 'X-Token';
+    const next = choiceDraft(
+      choices.find((option) => option.id === direct.kind)!,
+      hosted,
+      selected.label
+    );
+    expect(next).toMatchObject({
+      name: hosted.name,
+      kind: direct.kind,
+      profileId: profiles[1].id,
+      profileRevision: profiles[1].revision,
+      endpoint: '',
+      credential: '',
+      externalCredentialReference: '',
+      useExternalCredential: false,
+      credentialHeaders: '',
+      model: ''
+    });
   });
 });
 
@@ -413,26 +373,6 @@ const ready: ProviderReadiness = {
 };
 
 describe('provider activation readiness', () => {
-  it('requires a successful probe no older than the configuration', () => {
-    const cases: [ProviderReadiness | null, boolean][] = [
-      [ready, true],
-      [{ ...ready, last_probe_at: ready.updated_at }, true],
-      [{ ...ready, last_probe_at: null }, false],
-      [{ ...ready, last_probe_status: 'failed' }, false],
-      [{ ...ready, last_probe_at: '2025-12-31T00:00:00Z' }, false],
-      [null, false]
-    ];
-    for (const [value, expected] of cases) expect(probeReady(value)).toBe(expected);
-  });
-
-  it('allows compatible providers to certify without a probe but requires it for other kinds', () => {
-    const unprobed = { ...ready, last_probe_at: null };
-    expect(certificationPrerequisiteReady({ ...unprobed, configuration: { kind: 'openai_compatible' } })).toBe(true);
-    expect(certificationPrerequisiteReady({ ...unprobed, configuration: { kind: 'anthropic' } })).toBe(false);
-    expect(certificationPrerequisiteReady({ ...ready, configuration: { kind: 'anthropic' } })).toBe(true);
-    expect(certificationPrerequisiteReady(null)).toBe(false);
-  });
-
   it('permits activation only for a ready draft or active provider with pending changes', () => {
     const cases: [ProviderReadiness | null, boolean][] = [
       [ready, true],
@@ -465,7 +405,7 @@ describe('provider activation readiness', () => {
     }
   });
 
-  it('reports disable generations, probe details and the review limit', () => {
+  it('reports disable generations and probe details', () => {
     expect(disableNotice(null)).toContain('No revision is serving traffic');
     expect(disableNotice(7)).toContain('generation 7');
     expect(probeSummary({ detail: 'Connected', probe_type: 'discovery', discovered_models: 1 })).toContain(
@@ -477,8 +417,6 @@ describe('provider activation readiness', () => {
     expect(probeSummary({ detail: 'Connected', probe_type: 'discovery', discovered_models: null })).toBe(
       'Connected · discovery probe'
     );
-    expect(capabilityLimitReached(MAX_REVIEWED_CAPABILITIES - 1)).toBe(false);
-    expect(capabilityLimitReached(MAX_REVIEWED_CAPABILITIES)).toBe(true);
     expect(parseManualModelNames(' model-a, model-b\n\n model-c ')).toEqual(['model-a', 'model-b', 'model-c']);
   });
 });

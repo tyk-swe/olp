@@ -36,8 +36,6 @@ const lists = [...root, 'lists'] as const;
 const details = [...lists, 'detail'] as const;
 
 export const routeKeys = {
-  templates: () => ['route-templates'] as const,
-  template: (id: string) => ['route-templates', id] as const,
   dialects: () => ['operation-dialects'] as const,
   lists,
   all: () => [...lists, 'all'] as const,

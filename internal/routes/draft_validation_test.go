@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net/http/httptest"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -60,24 +59,9 @@ func TestDraftDefaultsAndProviderScope(t *testing.T) {
 
 func TestDraftCanReferenceFutureRoutes(t *testing.T) {
 	t.Parallel()
-	d := &draft{DraftPlan: DraftPlan{behavior: []byte(`{"fallbacks":[{"route":"backup","on":["timeout"]}],"selectors":[{"id":"choose","route":"future"}]}`)}}
+	d := &draft{behavior: []byte(`{"fallbacks":[{"route":"backup","on":["timeout"]}],"selectors":[{"id":"choose","route":"future"}]}`)}
 	if err := checkReferences(t.Context(), draftLookup{}, d); err != nil {
 		t.Fatal(err)
-	}
-}
-
-func TestTemplateNormalizesProviderForDestinationLookup(t *testing.T) {
-	t.Parallel()
-	id := ids.New()
-	input := TemplateInput{
-		Name: "chat", ProviderSelector: "provider:" + strings.ToUpper(strings.ReplaceAll(id, "-", "")),
-		ModelFilter: "*", SlugPattern: "{model}", OverallTimeoutMS: 1000, MaxAttempts: 1,
-	}
-	if err := ValidateTemplateInput(&input); err != nil {
-		t.Fatal(err)
-	}
-	if input.ProviderSelector != "provider:"+id {
-		t.Fatalf("template selector %q does not name destination provider %q", input.ProviderSelector, id)
 	}
 }
 
@@ -103,45 +87,6 @@ func TestDraftTargetEdits(t *testing.T) {
 		bad := DraftInput{Slug: "chat", OverallTimeoutMS: 100, Targets: targets}
 		if _, err := ValidateAndNormalizeDraftInput(t.Context(), draftLookup{}, &bad, nil, nil); err == nil {
 			t.Errorf("accepted %+v", targets)
-		}
-	}
-}
-
-func TestTemplateExpansion(t *testing.T) {
-	t.Parallel()
-
-	glob := modelGlob("chat.v?+*")
-	for name, want := range map[string]bool{
-		"CHAT.v1+":     true,
-		"chat.v界+test": true,
-		"chatXv1+":     false,
-		"xchat.v2+":    false,
-		"chat.v12+":    false,
-	} {
-		if glob.MatchString(name) != want {
-			t.Errorf("glob %q", name)
-		}
-	}
-	if slug, ok := expandSlug("{vendor}-{model}", "../Chat V2.1_", "_Cloud-"); !ok || slug != "cloud-chat-v2.1" {
-		t.Errorf("slug %q %v", slug, ok)
-	}
-	for _, model := range []string{"///", strings.Repeat("x", 257)} {
-		if _, ok := expandSlug("{model}", model, ""); ok {
-			t.Errorf("accepted %q", model)
-		}
-	}
-	for _, pattern := range []string{"{vendor}", "{model} {vendor}", "{other}-{model}", "{vendor}-{model}"} {
-		in := TemplateInput{
-			Name:             "test",
-			ProviderSelector: "provider:" + ids.New(),
-			ModelFilter:      "*",
-			SlugPattern:      pattern,
-			OverallTimeoutMS: 1,
-			MaxAttempts:      1,
-			RoutingPolicy:    &routing.Policy{},
-		}
-		if err := ValidateTemplateInput(&in); (err == nil) != (pattern == "{vendor}-{model}") || err == nil && in.RoutingPolicy != nil {
-			t.Errorf("%q: %v", pattern, err)
 		}
 	}
 }
@@ -177,10 +122,10 @@ func TestPolicyScopeAndDefaults(t *testing.T) {
 func TestPublicationRequiresLiveCapabilities(t *testing.T) {
 	t.Parallel()
 
-	d := &draft{DraftPlan: DraftPlan{
+	d := &draft{
 		operations: []string{"generation", "embeddings"},
 		Targets:    []routing.PublishedTarget{{ProviderModelID: "a"}},
-	}}
+	}
 	for want, target := range map[string]*resolved{
 		"target_unknown":           nil,
 		"provider_not_active":      {ProviderState: "disabled", Published: true},
@@ -202,31 +147,6 @@ func TestPublicationRequiresLiveCapabilities(t *testing.T) {
 		}
 		if p, ok := errors.AsType[*problem.Problem](err); !ok || p.Status != 422 || p.Code != want {
 			t.Errorf("want %q got %v", want, err)
-		}
-	}
-}
-
-func TestTemplateValidationBounds(t *testing.T) {
-	t.Parallel()
-
-	valid := TemplateInput{
-		Name: "chat", ProviderSelector: "provider:" + ids.New(), ModelFilter: strings.Repeat("m", 200),
-		SlugPattern: "{model}", OverallTimeoutMS: 3600000, MaxAttempts: 32767,
-	}
-	if err := ValidateTemplateInput(&valid); err != nil {
-		t.Fatal(err)
-	}
-	name, selector, control, long, timeout, attempts, fidelity := valid, valid, valid, valid, valid, valid, valid
-	name.Name = "bad name"
-	selector.ProviderSelector = "provider:invalid"
-	control.ModelFilter = "chat\n"
-	long.ModelFilter = valid.ModelFilter + "x"
-	timeout.OverallTimeoutMS++
-	attempts.MaxAttempts++
-	fidelity.Fidelity = []byte(`{"mode":"unknown"}`)
-	for _, bad := range []TemplateInput{name, selector, control, long, timeout, attempts, fidelity} {
-		if err := ValidateTemplateInput(&bad); err == nil {
-			t.Errorf("accepted invalid template %+v", bad)
 		}
 	}
 }

@@ -34,10 +34,7 @@ func PassthroughAccessError(err error) error {
 // check verifies that every target can serve the draft's operations from its
 // provider's activated revision.
 func check(d *draft, live map[string]*resolved) error {
-	if err := d.ValidateFidelity(); err != nil {
-		return err
-	}
-	route, err := d.routingRoute(d.ID)
+	route, err := d.routingRoute()
 	if err != nil {
 		return err
 	}
@@ -105,46 +102,25 @@ type retireRouteReply struct {
 	RuntimeGeneration release.Published `json:"runtime_generation"`
 }
 
-func (s *Server) validateDraft(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
-	a := s.Access
-	id, err := httpkit.IDParam(r, "draft_id")
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	return access.Transact(a, r, access.ProjectRow("route_drafts", id), func(tx pgx.Tx, p authz.Principal) (*draft, error) {
-		current, err := loadDraft(r.Context(), tx, id, true)
-		if err != nil {
-			return nil, err
-		}
-		return current, p.Project(current.ProjectID, authz.Change)
-	}, func(tx pgx.Tx, _ authz.Principal, current *draft) (httpkit.Reply, access.Event, error) {
-		if err = httpkit.Match(r, current.ETag); err != nil {
-			return httpkit.Reply{}, access.Event{}, err
-		}
-		if _, err := s.checkLockedDraft(r.Context(), tx, current); err != nil {
-			return httpkit.Reply{}, access.Event{}, err
-		}
-		etag := ids.New()
-		if _, err = tx.Exec(r.Context(), "UPDATE olp.route_drafts SET state='validated',etag=$2,updated_at=now() WHERE id=$1", id, etag); err != nil {
-			return httpkit.Reply{}, access.Event{}, err
-		}
-		current.State, current.ETag = "validated", etag
-		return httpkit.Detail(current.summary(), etag), access.Event{Action: "route_draft.validate", Resource: "route_draft", ID: id}, nil
-	})
-}
-
 func (s *Server) activateDraft(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	a := s.Access
 	id, err := httpkit.IDParam(r, "draft_id")
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
+	var input *DraftInput
 	var slug string
-	if err := a.Pool.QueryRow(r.Context(), "SELECT slug FROM olp.route_drafts WHERE id=$1", id).Scan(&slug); err != nil {
+	if r.ContentLength != 0 {
+		input = new(DraftInput)
+		if err := httpkit.DecodeUnique(r, input); err != nil {
+			return httpkit.Reply{}, err
+		}
+		slug = input.Slug
+	} else if err := a.Pool.QueryRow(r.Context(), "SELECT slug FROM olp.route_drafts WHERE id=$1", id).Scan(&slug); err != nil {
 		return httpkit.Reply{}, err
 	}
 	draftPlan := access.ProjectRow("route_drafts", id).And(access.Create("routes", nil, slug)).Publish()
-	return access.Mutate(a, r, draftPlan, nil, func(tx pgx.Tx, p authz.Principal) (*draft, error) {
+	return access.Mutate(a, r, draftPlan, input, func(tx pgx.Tx, p authz.Principal) (*draft, error) {
 		// The stored reply discloses the draft, so the caller must still reach
 		// its project before a replay is served.
 		current, err := loadDraft(r.Context(), tx, id, true)
@@ -156,13 +132,11 @@ func (s *Server) activateDraft(r *http.Request, _ authz.Principal) (httpkit.Repl
 		}
 		return current, nil
 	}, func(tx pgx.Tx, p authz.Principal, current *draft) (httpkit.Reply, access.Event, error) {
-		if err = httpkit.Match(r, current.ETag); err != nil {
+		candidate, err := activationDraft(r, tx, current, input, slug)
+		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		if current.Slug != slug {
-			return httpkit.Reply{}, access.Event{}, problem.Fail(http.StatusPreconditionFailed, "etag_mismatch", "Reload the draft and retry.")
-		}
-		promoted, err := s.promote(r.Context(), tx, current, p.UserID())
+		promoted, err := s.promote(r.Context(), tx, candidate, p.UserID())
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
@@ -170,7 +144,7 @@ func (s *Server) activateDraft(r *http.Request, _ authz.Principal) (httpkit.Repl
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		if behavior, _ := routing.DecodeBehavior(current.behavior); behavior.Cache != nil && behavior.Cache.AllowUnsealedVectors {
+		if behavior, _ := routing.DecodeBehavior(candidate.behavior); behavior.Cache != nil && behavior.Cache.AllowUnsealedVectors {
 			if err = access.Audit(r.Context(), tx, r, p.Actor(), "cache.semantic_acknowledge", "route", promoted.routeID, "success"); err != nil {
 				return httpkit.Reply{}, access.Event{}, err
 			}
@@ -178,6 +152,19 @@ func (s *Server) activateDraft(r *http.Request, _ authz.Principal) (httpkit.Repl
 		result := httpkit.Detail(activateDraftReply{RouteID: promoted.routeID, RevisionID: promoted.revisionID, Revision: promoted.revision, DraftETag: promoted.etag, RuntimeGeneration: generation}, promoted.etag)
 		return result, access.Event{Action: "route.activate", Resource: "route", ID: promoted.routeID}, nil
 	})
+}
+
+func activationDraft(r *http.Request, tx pgx.Tx, current *draft, input *DraftInput, slug string) (*draft, error) {
+	if err := httpkit.Match(r, current.ETag); err != nil {
+		return nil, err
+	}
+	if input != nil {
+		return replaceLockedDraft(r.Context(), tx, current, *input)
+	}
+	if current.Slug != slug {
+		return nil, problem.Fail(http.StatusPreconditionFailed, "etag_mismatch", "Reload the draft and retry.")
+	}
+	return current, nil
 }
 
 // promotion is the route revision a draft became.

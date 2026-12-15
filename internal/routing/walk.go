@@ -65,27 +65,6 @@ func (w RouteWalk) Next() (RouteWalk, FallbackStep, bool) {
 	return next, FallbackStep{From: top.route.Slug, Route: fallback.Route, Conditions: met}, true
 }
 
-func (w RouteWalk) Pending() []FallbackStep {
-	pending := w.Failed(nil)
-	return slices.Collect(func(yield func(FallbackStep) bool) {
-		for i := len(pending.frames) - 1; i >= 0; i-- {
-			frame := pending.frames[i]
-			for _, fallback := range frame.route.Fallbacks[frame.next:] {
-				conditions := fallback.On
-				if len(frame.conditions) > 0 {
-					conditions = fallback.Met(frame.conditions)
-					if len(conditions) == 0 {
-						continue
-					}
-				}
-				if !yield(FallbackStep{From: frame.route.Slug, Route: fallback.Route, Conditions: slices.Clone(conditions)}) {
-					return
-				}
-			}
-		}
-	})
-}
-
 func (w RouteWalk) MayLeave() bool {
 	return len(w.frames) > 0 || len(w.trail) > 1 || len(w.trail) == 1 && len(w.trail[0].Fallbacks) > 0
 }

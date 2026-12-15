@@ -103,9 +103,11 @@ func (s *inventoryService) inventory(r *http.Request, principal authz.Principal)
 		if err != nil {
 			return inventoryItem{}, err
 		}
-		canonical, err := canonicalModel(metadata)
-		if err != nil {
-			return inventoryItem{}, err
+		var canonical string
+		if raw := facts["canonical_model"]; raw != nil {
+			if err := json.Unmarshal(raw, &canonical); err != nil {
+				return inventoryItem{}, err
+			}
 		}
 		item.Metadata, item.Model = facts, m.reply()
 		item.Lifecycle = s.catalog.Lifecycle(cmp.Or(vendorID, vendors.DefaultFor(item.ProviderKind)), m.UpstreamModel, canonical)

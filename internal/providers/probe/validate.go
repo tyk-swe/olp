@@ -19,9 +19,9 @@ import (
 	"github.com/tyk-swe/olp/internal/providers/invoke"
 )
 
-func (p *Prober) Certify(ctx context.Context, t Target, model string, tuple connection.Capability) error {
-	if !ConfigurationCertifiable(t.Connection.Transport(), tuple) || !t.Connection.Transport().Supports(tuple.Operation, tuple.Surface, tuple.Mode) {
-		return &Failure{Reason: CapabilityUnavailable, Detail: "This connector cannot certify the requested tuple."}
+func (p *Prober) ValidateCapability(ctx context.Context, t Target, model string, tuple connection.Capability) error {
+	if !Probeable(t.Connection.Transport(), tuple) {
+		return &Failure{Reason: CapabilityUnavailable, Detail: "This connector cannot probe the requested tuple."}
 	}
 	if retained.Operation(tuple.Operation) {
 		return p.certifyRetained(ctx, t, model, tuple)
@@ -40,7 +40,7 @@ func (p *Prober) Certify(ctx context.Context, t Target, model string, tuple conn
 	}
 	switch {
 	case tuple.Operation == "batch":
-		return p.certifyBatch(ctx, t)
+		return p.validateBatch(ctx, t)
 	case tuple.Operation == "realtime" && tuple.Mode == "webrtc":
 		return p.certifyWebRTC(ctx, t, model)
 	case tuple.Operation == "realtime":
@@ -53,26 +53,11 @@ func (p *Prober) Certify(ctx context.Context, t Target, model string, tuple conn
 	default:
 		return p.certifyNativeMedia(ctx, t, model, tuple)
 	}
-	family, payload := certificationPayload(t, tuple)
-
-	families := []wire.Format{family}
-	if tuple.Operation == "generation" && tuple.Surface == "openai" {
-		profile, _ := t.Connection.Transport().Profile()
-		if profile.Dialect == "openai-completions" {
-			families = []wire.Format{wire.Completions}
-		} else if profile.Dialect == "openai-responses" {
-			families = []wire.Format{wire.Responses}
-		}
-	}
-	for _, family := range families {
-		if err := p.certifyFamily(ctx, t, model, tuple, family, payload); err != nil {
-			return err
-		}
-	}
-	return nil
+	family, payload := probePayload(t, tuple)
+	return p.validateFamily(ctx, t, model, tuple, family, payload)
 }
 
-func (p *Prober) certifyBatch(ctx context.Context, t Target) error {
+func (p *Prober) validateBatch(ctx context.Context, t Target) error {
 	if t.Connection.Document().ProfileID == "vertex-batch-prediction" {
 		endpoint, err := t.Connection.Transport().VertexBatchJobsURL("", "")
 		if err != nil {
@@ -185,7 +170,7 @@ func (p *Prober) certifyListedModel(ctx context.Context, t Target, model string)
 	return &Failure{Reason: ModelUnavailable, Detail: "The credential cannot discover the requested media model."}
 }
 
-func certificationPayload(t Target, tuple connection.Capability) (wire.Format, map[string]any) {
+func probePayload(t Target, tuple connection.Capability) (wire.Format, map[string]any) {
 	family := wire.Chat
 	payload := map[string]any{"model": "certification", "messages": []map[string]string{{"role": "user", "content": "Reply with OK."}}, "max_tokens": 16}
 	switch tuple.Operation {
@@ -201,6 +186,15 @@ func certificationPayload(t Target, tuple connection.Capability) (wire.Format, m
 	case "rerank":
 		family = wire.Rerank
 		payload = map[string]any{"model": "certification", "query": "rerank probe", "documents": []string{"first document", "second document"}}
+	}
+	if tuple.Operation == "generation" && tuple.Surface == "openai" {
+		profile, _ := t.Connection.Transport().Profile()
+		switch profile.Dialect {
+		case "openai-completions":
+			return wire.Completions, map[string]any{"model": "certification", "prompt": "Reply with OK.", "max_tokens": 16, "stream": tuple.Mode == "streaming"}
+		case "openai-responses":
+			return wire.Responses, map[string]any{"model": "certification", "input": "Reply with OK.", "max_output_tokens": 16, "stream": tuple.Mode == "streaming"}
+		}
 	}
 	if tuple.Surface == "anthropic" {
 		family = wire.Anthropic
@@ -235,14 +229,9 @@ func certificationPayload(t Target, tuple connection.Capability) (wire.Format, m
 	}
 	return family, payload
 }
-func (p *Prober) certifyFamily(ctx context.Context, t Target, model string, tuple connection.Capability, family wire.Format, payload map[string]any) error {
-	current := payload
-	if family == wire.Completions {
-		current = map[string]any{"model": "certification", "prompt": "Reply with OK.", "max_tokens": 16, "stream": tuple.Mode == "streaming"}
-	} else if family == wire.Responses {
-		current = map[string]any{"model": "certification", "input": "Reply with OK.", "max_output_tokens": 16, "stream": tuple.Mode == "streaming"}
-	}
-	data, _ := json.Marshal(current)
+
+func (p *Prober) validateFamily(ctx context.Context, t Target, model string, tuple connection.Capability, family wire.Format, payload map[string]any) error {
+	data, _ := json.Marshal(payload)
 	parsed, err := protocols.Parse(family, data, "certification")
 	if err != nil {
 		return err

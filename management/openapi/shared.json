@@ -2918,7 +2918,7 @@
               "operator",
               "caller"
             ],
-            "description": "Operator credentials are the default. Caller mode requires X-OLP-Provider-Credential for serving through the fixed endpoint/profile; retained operator credentials remain for probes and certification. Supported with built-in API-key, declared-header, or static AWS authentication. Caller secrets are request-local and never reused across targets."
+            "description": "Operator credentials are the default. Caller mode requires X-OLP-Provider-Credential for serving through the fixed endpoint/profile; retained operator credentials remain for probes and slot validation. Supported with built-in API-key, declared-header, or static AWS authentication. Caller secrets are request-local and never reused across targets."
           }
         },
         "required": [
@@ -3690,7 +3690,7 @@
               "string",
               "null"
             ],
-            "description": "Reason the target is ineligible, including workflow toolset authority, target certification and run cost checks when gateway execution applies. Null when no refusal applies."
+            "description": "Reason the target is ineligible, including workflow toolset authority, target tool support and run cost checks when gateway execution applies. Null when no refusal applies."
           },
           "requested_output_tokens": {
             "format": "int64",
@@ -5292,15 +5292,6 @@
       },
       "TaskIdPath": {
         "name": "task_id",
-        "in": "path",
-        "required": true,
-        "schema": {
-          "format": "uuid",
-          "type": "string"
-        }
-      },
-      "TemplateIdPath": {
-        "name": "template_id",
         "in": "path",
         "required": true,
         "schema": {

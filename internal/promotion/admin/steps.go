@@ -79,7 +79,6 @@ func (s *API) appliers(d desired, ready prepared, r *http.Request, directory pro
 		identity.SCIMApplier(d.identity, s.identity, directory),
 		provider.Applier(d.providers, d.bindings, s.providers, directory),
 		route.Applier(d.routes, directory),
-		route.TemplateApplier(d.routes, directory),
 		pricing.Applier(d.pricing, s.normalizer, directory),
 		route.GroupApplier(d.routes, directory),
 		sink.Applier(d.sinks, d.bindings, s.vault, directory),

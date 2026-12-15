@@ -63,19 +63,6 @@ export async function disableProvider(
   return unwrap(response).runtime_generation?.sequence ?? null;
 }
 
-export async function restoreProviderAsDraft(
-  provider: Pick<Provider, 'id' | 'etag'>,
-  requestId: string
-): Promise<Provider> {
-  return requestNative(
-    apiClient,
-    'post',
-    '/api/v1/providers/{provider_id}/restore-as-draft',
-    { params: { path: { provider_id: provider.id }, header: mutationHeaders(provider.etag, requestId) } },
-    [['configuration']]
-  );
-}
-
 const PROVIDER_IN_USE_TYPE = 'https://openllmproxy.dev/problems/configuration_resource_in_use';
 
 export function isProviderInUse(error: unknown): boolean {

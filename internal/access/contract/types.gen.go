@@ -529,7 +529,6 @@ const (
 	ConfigurationPlanItemKindRequireLocalMfa     ConfigurationPlanItemKind = "require_local_mfa"
 	ConfigurationPlanItemKindRetrievalBinding    ConfigurationPlanItemKind = "retrieval_binding"
 	ConfigurationPlanItemKindRoute               ConfigurationPlanItemKind = "route"
-	ConfigurationPlanItemKindRouteTemplate       ConfigurationPlanItemKind = "route_template"
 	ConfigurationPlanItemKindSaml                ConfigurationPlanItemKind = "saml"
 	ConfigurationPlanItemKindScimGroupMapping    ConfigurationPlanItemKind = "scim_group_mapping"
 	ConfigurationPlanItemKindSink                ConfigurationPlanItemKind = "sink"
@@ -590,8 +589,6 @@ func (e ConfigurationPlanItemKind) Valid() bool {
 	case ConfigurationPlanItemKindRetrievalBinding:
 		return true
 	case ConfigurationPlanItemKindRoute:
-		return true
-	case ConfigurationPlanItemKindRouteTemplate:
 		return true
 	case ConfigurationPlanItemKindSaml:
 		return true
@@ -3117,9 +3114,6 @@ type ConfigurationDocument struct {
 	ScimGroupMappings nullable.Nullable[[]ConfigurationSCIMGroupMapping] `json:"scim_group_mappings,omitempty"`
 	Sinks             *[]ConfigurationSink                               `json:"sinks,omitempty"`
 
-	// Templates Route templates; omitted when the installation declares none
-	Templates *[]ConfigurationTemplateEntry `json:"templates,omitempty"`
-
 	// WorkloadIssuers Upserts workload trust by exact issuer URL and remaps project names. Omitted or empty preserves destination issuers; disable explicitly. Subjects, digests and signing keys are not portable. Export containing issuers, plan with issuers and apply with issuers additionally require installation access, including replay and unchanged definitions.
 	WorkloadIssuers nullable.Nullable[[]ConfigurationWorkloadIssuer] `json:"workload_issuers,omitempty"`
 }
@@ -3595,22 +3589,6 @@ type ConfigurationSlotRestrictions struct {
 	AllowedApiKeys []string `json:"allowed_api_keys"`
 	AllowedModels  []string `json:"allowed_models"`
 	AllowedRoutes  []string `json:"allowed_routes"`
-}
-
-// ConfigurationTemplateEntry A route template keyed by name. Applying stores it; provider activation and the template's apply operation generate its routes.
-type ConfigurationTemplateEntry struct {
-	AutoPublish      bool                             `json:"auto_publish"`
-	Fidelity         nullable.Nullable[RouteFidelity] `json:"fidelity"`
-	MaxAttempts      int32                            `json:"max_attempts"`
-	ModelFilter      string                           `json:"model_filter"`
-	Name             string                           `json:"name"`
-	OverallTimeoutMs int32                            `json:"overall_timeout_ms"`
-
-	// Project Project name, or null for an installation-wide template
-	Project          nullable.Nullable[string]        `json:"project"`
-	ProviderSelector string                           `json:"provider_selector"`
-	RoutingPolicy    nullable.Nullable[RoutingPolicy] `json:"routing_policy"`
-	SlugPattern      string                           `json:"slug_pattern"`
 }
 
 // ConfigurationWorkloadIssuer defines model for ConfigurationWorkloadIssuer.
@@ -4795,7 +4773,7 @@ type ProviderConfiguration struct {
 	CloudProject nullable.Nullable[string] `json:"cloud_project,omitempty"`
 	CloudRegion  nullable.Nullable[string] `json:"cloud_region,omitempty"`
 
-	// CredentialSource Operator credentials are the default. Caller mode requires X-OLP-Provider-Credential for serving through the fixed endpoint/profile; retained operator credentials remain for probes and certification. Supported with built-in API-key, declared-header, or static AWS authentication. Caller secrets are request-local and never reused across targets.
+	// CredentialSource Operator credentials are the default. Caller mode requires X-OLP-Provider-Credential for serving through the fixed endpoint/profile; retained operator credentials remain for probes and slot validation. Supported with built-in API-key, declared-header, or static AWS authentication. Caller secrets are request-local and never reused across targets.
 	CredentialSource *ProviderConfigurationCredentialSource `json:"credential_source,omitempty"`
 	Deployment       nullable.Nullable[string]              `json:"deployment,omitempty"`
 
@@ -4813,7 +4791,7 @@ type ProviderConfiguration struct {
 	ProfileRevision string `json:"profile_revision"`
 }
 
-// ProviderConfigurationCredentialSource Operator credentials are the default. Caller mode requires X-OLP-Provider-Credential for serving through the fixed endpoint/profile; retained operator credentials remain for probes and certification. Supported with built-in API-key, declared-header, or static AWS authentication. Caller secrets are request-local and never reused across targets.
+// ProviderConfigurationCredentialSource Operator credentials are the default. Caller mode requires X-OLP-Provider-Credential for serving through the fixed endpoint/profile; retained operator credentials remain for probes and slot validation. Supported with built-in API-key, declared-header, or static AWS authentication. Caller secrets are request-local and never reused across targets.
 type ProviderConfigurationCredentialSource string
 
 // ProviderHealthItem defines model for ProviderHealthItem.

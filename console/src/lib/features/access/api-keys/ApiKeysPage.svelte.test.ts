@@ -3,7 +3,7 @@ import { flushSync } from 'svelte';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { emptyCursorHistory } from '#lib/listing/pagination.js';
 import { routeQueries } from '#lib/domain/routes/queries.js';
-import { json, problem, routes, serve } from '#lib/session/test/transport.js';
+import { json, problem, routes, serve, validationProblem } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
 import { clickButton, findButton, findControl, mountWithState, setFieldValue, submitForm } from '#test/mount.js';
 import type { UpdateApiKeyInput } from './api';
@@ -262,7 +262,11 @@ function renderEditor(
       },
       [`GET /api/v1/api-keys/${baseKey.id}`]: (request) =>
         handlers.onGetKey ? handlers.onGetKey(request) : currentKey,
-      [`GET /api/v1/api-keys/${baseKey.id}/routing-policy`]: () => ({ etag: currentKey.etag, policy: {} })
+      [`GET /api/v1/routing-policies/api-key/${baseKey.id}`]: () => ({ etag: currentKey.etag, policy: {} }),
+      [`PUT /api/v1/routing-policies/api-key/${baseKey.id}`]: async (request) => {
+        currentKey = { ...currentKey, etag: 'policy-etag' };
+        return { etag: currentKey.etag, policy: await request.json() };
+      }
     }),
     ['read', 'keys']
   );
@@ -278,6 +282,59 @@ function renderEditor(
 }
 
 describe('ApiKeyEditorPage editing lifecycle', () => {
+  it('reveals advanced validation errors alongside errors in the basics', async () => {
+    const editor = renderEditor();
+    await eventually(() => expect(editor.saveButton()).toBeDefined());
+    const concurrent = findControl(editor.target, 'Concurrent requests');
+    const advanced = concurrent.closest('details')!;
+    expect(advanced.open).toBe(false);
+    advanced.open = true;
+    setFieldValue(concurrent, '0');
+    setFieldValue(editor.nameInput(), '');
+    advanced.open = false;
+    editor.submit();
+    await eventually(() => expect(advanced.open).toBe(true));
+    expect(concurrent.getAttribute('aria-invalid')).toBe('true');
+    advanced.open = false;
+    editor.submit();
+    await eventually(() => expect(advanced.open).toBe(true));
+    expect(editor.patches).not.toHaveBeenCalled();
+  });
+
+  it('reveals an advanced field rejected by the server', async () => {
+    const editor = renderEditor({ onPatch: () => validationProblem({ allowed_agents: 'Unknown agent' }) });
+    await eventually(() => expect(editor.saveButton()).toBeDefined());
+    editor.submit();
+    const agents = findControl(editor.target, 'Allowed published agent UUIDs');
+    await eventually(() => expect(agents.closest('details')?.open).toBe(true));
+    expect(agents.getAttribute('aria-invalid')).toBe('true');
+    expect(editor.target.textContent).toContain('Unknown agent');
+  });
+
+  it('keeps the key draft and uses the new etag after saving a routing override', async () => {
+    const editor = renderEditor();
+    await eventually(() => expect(editor.saveButton()).toBeDefined());
+    setFieldValue(editor.nameInput(), 'Updated name');
+    const override = [...editor.target.querySelectorAll('summary')].find(
+      (summary) => summary.textContent === 'Routing policy override'
+    )!;
+    override.click();
+    await eventually(() => expect(findButton(editor.target, 'Save routing policy')?.disabled).toBe(false));
+    expect(editor.saveButton()?.disabled).toBe(false);
+    setFieldValue(findControl(editor.target, 'Policy configuration', HTMLTextAreaElement), '{"defaults":{}}');
+    expect(editor.saveButton()?.disabled).toBe(true);
+    override.click();
+    expect(editor.saveButton()?.disabled).toBe(true);
+    override.click();
+    clickButton(editor.target, 'Save routing policy');
+    await eventually(() => expect(editor.saveButton()?.disabled).toBe(false));
+    editor.submit();
+    await eventually(() => expect(editor.patches).toHaveBeenCalledOnce());
+    const [request, body] = editor.patches.mock.calls[0];
+    expect(request.headers.get('If-Match')).toBe('"policy-etag"');
+    expect(body.name).toBe('Updated name');
+  });
+
   it('shows inherited spend limits on the current budget', async () => {
     const editor = renderEditor({
       onGetKey: () =>
@@ -448,9 +505,44 @@ it('opens one key without reading the key list', async () => {
   const { target } = mountWithState(ApiKeyEditorPage, { keyId: baseKey.id, RoutingPolicyEditor }, { attach: true });
   await eventually(() => expect(findButton(target, 'Save and publish')).toBeDefined());
   expect(requested).not.toContain('/api/v1/api-keys');
+  expect(requested).not.toContain(`/api/v1/routing-policies/api-key/${baseKey.id}`);
 });
 
 describe('ApiKeysPage inventory', () => {
+  it.each([
+    ['No overlap (immediate)', 0],
+    ['1 hour', 3600],
+    ['24 hours', 86400],
+    ['Custom', 90]
+  ] as const)('rotates with %s overlap', async (label, seconds) => {
+    const rotations = vi.fn();
+    serve(
+      routes({
+        'GET /api/v1/api-keys': { items: [baseKey] },
+        'POST /api/v1/api-keys/key-1/rotate': async (request) => {
+          rotations(await request.json());
+          return problem(503, 'Try again');
+        }
+      }),
+      ['read', 'keys']
+    );
+    const { target } = mountWithState(ApiKeysPage, { listState: emptyCursorHistory() }, { attach: true });
+    await eventually(() => expect(findButton(target, 'Rotate')?.disabled).toBe(false));
+    clickButton(target, 'Rotate');
+    const preset = findControl(target, 'Previous secret overlap', HTMLSelectElement);
+    expect(preset.selectedOptions[0].textContent).toBe('No overlap (immediate)');
+    setFieldValue(preset, [...preset.options].find((option) => option.textContent === label)!.value);
+    if (label === 'Custom') {
+      const custom = findControl(target, 'Previous-secret overlap (seconds)');
+      setFieldValue(custom, '86401');
+      clickButton(target, 'Rotate key');
+      expect(custom.getAttribute('aria-invalid')).toBe('true');
+      setFieldValue(custom, String(seconds));
+    }
+    clickButton(target, 'Rotate key');
+    await eventually(() => expect(rotations).toHaveBeenCalledExactlyOnceWith({ overlap_seconds: seconds }));
+  });
+
   it('keeps the current keys and holds Next while the next page loads', async () => {
     const nextPage = Promise.withResolvers<Response>();
     onTestFinished(() => nextPage.resolve(json({ items: [] })));

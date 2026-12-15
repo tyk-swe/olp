@@ -36,12 +36,12 @@ export async function rotateProviderCredential(
   provider: Pick<Provider, 'id' | 'etag'>,
   secret: string | ExternalCredentialReference,
   requestId: string
-): Promise<void> {
+) {
   const response = await apiClient.POST('/api/v1/providers/{provider_id}/credentials', {
     params: { path: { provider_id: provider.id }, header: mutationHeaders(provider.etag, requestId) },
     body: typeof secret === 'string' ? { credential: secret } : { credential_reference: secret }
   });
-  unwrap(response);
+  return unwrap(response);
 }
 
 export async function revokeProviderCredential(

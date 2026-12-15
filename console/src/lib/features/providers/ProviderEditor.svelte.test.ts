@@ -18,7 +18,7 @@ import { networkCredentialPath } from '#lib/features/providers/configuration/con
 import { ProviderEditor } from './providerEditor.svelte';
 import ProviderDetail from './ProviderDetail.svelte';
 import { toasts } from '#lib/components/toasts.svelte.js';
-import { providerKeys } from '#lib/domain/providers/api.js';
+
 import ModelsPage from './provider-models/ModelsPage.svelte';
 import { billingImport, provider as providerFixture, providerKind, providerModel } from './test/fixtures';
 
@@ -34,7 +34,11 @@ vi.mock('$app/state', () => ({
 const provider = providerFixture({ etag: 'original' });
 const spec = providerKind({ label: 'Compatible' });
 
-it('toggles route eligibility without replacing declarations from a stale inventory', async () => {
+it.each([false, true])('toggles eligibility with pending activation set to %s', async (pending) => {
+  const activate = vi.fn((request: Request) => {
+    expect(request.headers.get('If-Match')).toBe('"saved-provider"');
+    return json({ runtime_generation: { sequence: 1 } });
+  });
   const write = vi.fn(async (request: Request) => {
     expect(request.headers.get('If-Match')).toBe('"current-provider"');
     expect(await request.json()).toEqual({ enabled: true });
@@ -43,10 +47,17 @@ it('toggles route eligibility without replacing declarations from a stale invent
   serve(
     routes({
       'PATCH /api/v1/providers/provider/models/model': write,
-      'GET /api/v1/providers/provider': { ...provider, etag: 'current-provider' },
+      'GET /api/v1/providers/provider': {
+        ...provider,
+        state: 'active',
+        pending_activation: pending,
+        etag: 'current-provider'
+      },
+      'POST /api/v1/providers/provider/activate': activate,
       'GET /api/v1/provider-models': () => ({
         items: [
           {
+            available: !pending,
             provider_id: provider.id,
             provider_name: provider.name,
             provider_kind: provider.configuration.kind,
@@ -78,13 +89,18 @@ it('toggles route eligibility without replacing declarations from a stale invent
     }),
     ['read', 'configure']
   );
-  const { target } = mountWithState(ModelsPage, { BulkRoutes: () => ({}) }, { attach: true });
+  const { target } = mountWithState(ModelsPage, {}, { attach: true });
   const checkbox = () => target.querySelector<HTMLInputElement>('tbody input[type="checkbox"]');
   await eventually(() => expect(checkbox()?.disabled).toBe(false));
+  const link = () => target.querySelector('a[href="/routes/new?model=model"]');
+  expect(link()).toBeNull();
   expect(checkbox()?.checked).toBe(false);
   checkbox()?.click();
-  await eventually(() => expect(write).toHaveBeenCalledOnce());
   await eventually(() => expect(checkbox()?.closest('label')?.textContent).toContain('Enabled'));
+  await eventually(() => expect(checkbox()?.disabled).toBe(false));
+  expect(activate).toHaveBeenCalledTimes(pending ? 0 : 1);
+  expect(Boolean(link())).toBe(!pending);
+  if (pending) expect(toasts.items.at(-1)?.message).toContain('Save & apply in Settings');
 });
 
 async function providerEditorState() {
@@ -108,66 +124,89 @@ function serveProviderEditor(
   );
 }
 
-it.each(['tabs', 'pages'])('keeps a model review on its original version when switching %s', async (navigation) => {
-  let current = { ...provider, model_count: 2 };
-  const first = providerModel();
-  const second = providerModel({ id: 'other', display_name: 'Other model', upstream_model: 'other' });
-  const unary = { operation: 'generation', surface: 'openai', mode: 'unary' };
-  const streaming = { ...unary, mode: 'streaming' };
-  const write = vi.fn();
+it('enables models across inventory pages and applies the updated provider', async () => {
+  const active = { ...provider, state: 'active', pending_activation: false };
+  const activate = vi.fn((request: Request) => {
+    expect(request.headers.get('If-Match')).toBe('"updated"');
+    return json({ runtime_generation: { sequence: 1 } });
+  });
   serveProviderEditor({
-    'GET /api/v1/provider-kinds/openai_compatible/capabilities': { capabilities: [unary, streaming] },
     'GET /api/v1/providers/provider/models': (request) =>
       new URL(request.url).searchParams.has('cursor')
-        ? { provider: current, items: [second], next_cursor: null }
-        : { provider: current, items: [first], next_cursor: 'next' },
-    'PATCH /api/v1/providers/provider/models/model': async (request) => {
-      write(request.headers.get('If-Match'), await request.json());
-      return problem(422, 'Review refused');
-    }
+        ? { provider: active, items: [providerModel({ id: 'second', upstream_model: 'second' })] }
+        : { provider: active, items: [providerModel()], next_cursor: 'more' },
+    'PATCH /api/v1/providers/provider/models/second': async (request) => {
+      expect(await request.json()).toEqual({ enabled: true });
+      return { ...active, etag: 'updated' };
+    },
+    'POST /api/v1/providers/provider/activate': activate
   });
   providerUrl.search = '?view=models';
   onTestFinished(() => {
     providerUrl.search = '';
   });
-  const { target, client } = mountWithState(ProviderDetail, { providerId: provider.id }, { attach: true });
-  const table = () => target.querySelector('[aria-label="Discovered models"]')!;
-  const pages = () => target.querySelector('[aria-label="Provider model pages"]')!;
-  const eligible = () => findControl(table(), 'Eligible for routes');
-  const mode = () => table().querySelector('option[value="streaming"]')?.closest('select');
-  await eventually(() => expect(findButton(target, 'Add capability')?.disabled).toBe(false));
-  clickButton(table(), 'Add capability');
-  setFieldValue(mode()!, 'streaming');
-  eligible().click();
-  flushSync();
-  current = { ...current, etag: 'remote' };
+  const { target } = mountWithState(ProviderDetail, { providerId: provider.id }, { attach: true });
+  await eventually(() => expect(target.textContent).toContain('second'));
+  setFieldValue(target.querySelector<HTMLInputElement>('input[type=search]')!, 'second');
+  clickButton(target, 'Enable');
+  await eventually(() => expect(activate).toHaveBeenCalledOnce());
+});
 
-  if (navigation === 'tabs') {
-    providerUrl.search = '';
-    await eventually(() => expect(findButton(target, 'Save draft')).toBeDefined());
-    await client.invalidateQueries({ queryKey: providerKeys.modelsOf(provider.id) });
-    providerUrl.search = '?view=models';
+it('saves disabled provider edits before explicit reactivation', async () => {
+  const disabled = providerFixture({ state: 'disabled', enabled_model_count: 1, connector_ready: true });
+  const updated = { ...disabled, name: 'Edited', etag: 'saved' };
+  const save = vi.fn(() => json(updated));
+  const activate = vi.fn<(request: Request) => Response>(() => json({ runtime_generation: { sequence: 2 } }));
+  serveProviderEditor(
+    { 'PATCH /api/v1/providers/provider': save, 'POST /api/v1/providers/provider/activate': activate },
+    () => (save.mock.calls.length ? updated : disabled)
+  );
+  const { target } = mountWithState(ProviderDetail, { providerId: disabled.id }, { attach: true });
+  const ready = () => eventually(() => expect(findButton(target, 'Reactivate')?.disabled).toBe(false));
+  await ready();
+  setFieldValue(findControl(target, 'Provider name'), 'Edited');
+  expect(findButton(target, 'Reactivate')?.disabled).toBe(true);
+  clickButton(target, 'Save');
+  await ready();
+  expect(activate).not.toHaveBeenCalled();
+  clickButton(target, 'Reactivate');
+  await eventually(() => expect(activate).toHaveBeenCalledOnce());
+  expect(activate.mock.calls[0][0].headers.get('If-Match')).toBe('"saved"');
+});
+
+it.each(['settings', 'credential'])('applies the version returned by an active provider %s change', async (change) => {
+  const active = providerFixture({
+    state: 'active',
+    enabled_model_count: 1,
+    pending_activation: false,
+    connector_ready: true
+  });
+  const activate = vi.fn((request: Request) =>
+    json({ runtime_generation: { sequence: 2 }, etag: request.headers.get('If-Match') })
+  );
+  serveProviderEditor(
+    {
+      'PATCH /api/v1/providers/provider': async (request) => ({
+        ...active,
+        ...(await request.json()),
+        etag: 'settings'
+      }),
+      'POST /api/v1/providers/provider/credentials': { provider_id: active.id, etag: 'credential' },
+      'POST /api/v1/providers/provider/activate': activate
+    },
+    () => active
+  );
+  const { target } = mountWithState(ProviderDetail, { providerId: active.id }, { attach: true });
+  await eventually(() => expect(findButton(target, 'Save & apply')?.disabled).toBe(false));
+  if (change === 'settings') {
+    setFieldValue(findControl(target, 'Provider name'), 'Edited');
+    clickButton(target, 'Save & apply');
   } else {
-    clickButton(pages(), 'Next');
-    await eventually(() => expect(table().textContent).toContain(second.display_name));
-    expect(eligible().checked).toBe(false);
-    expect(mode()).toBeUndefined();
-    clickButton(pages(), 'Previous');
+    setFieldValue(findControl(target, 'Update API key'), 'new-key');
+    clickButton(target, 'Update & apply');
   }
-
-  await eventually(() => expect(table().textContent).toContain(first.display_name));
-  expect(eligible().checked).toBe(true);
-  expect(mode()?.value).toBe('streaming');
-  await eventually(() => expect(table().textContent).toContain('A newer version is available.'));
-  expect(write).not.toHaveBeenCalled();
-  clickButton(table(), 'Save capability review');
-  await eventually(() => expect(target.textContent).toContain('Review refused'));
-  expect(write).toHaveBeenCalledWith(`"${provider.etag}"`, { enabled: true, capabilities: [streaming] });
-  expect(eligible().checked).toBe(true);
-  expect(mode()?.value).toBe('streaming');
-  clickButton(table(), 'Reload');
-  expect(eligible().checked).toBe(false);
-  expect(mode()).toBeUndefined();
+  await eventually(() => expect(activate).toHaveBeenCalledOnce());
+  expect(activate.mock.calls[0][0].headers.get('If-Match')).toBe(`"${change}"`);
 });
 
 it('retains a confirmed activation receipt and retries only reads after a refresh failure', async () => {
@@ -455,13 +494,13 @@ it('opens configuration editing only once provider capabilities load', async () 
   const { target } = mountWithState(ProviderDetail, { providerId: provider.id }, { attach: true });
   const endpoint = () =>
     [...target.querySelectorAll('input')].find((input) => input.value === provider.configuration.endpoint);
-  await eventually(() => assert.isDefined(findButton(target, 'Save draft')));
+  await eventually(() => assert.isDefined(findButton(target, 'Save & apply')));
   expect(target.textContent).toContain('Provider capabilities could not be loaded.');
   expect(endpoint()).toBeUndefined();
-  expect(findButton(target, 'Save draft')?.disabled).toBe(true);
+  expect(findButton(target, 'Save & apply')?.disabled).toBe(true);
 
   reachable = true;
   clickButton(target, 'Retry');
   await eventually(() => assert.isDefined(endpoint()));
-  await eventually(() => expect(findButton(target, 'Save draft')?.disabled).toBe(false));
+  await eventually(() => expect(findButton(target, 'Save & apply')?.disabled).toBe(false));
 });

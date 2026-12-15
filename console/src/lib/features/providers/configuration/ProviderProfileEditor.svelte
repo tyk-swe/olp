@@ -76,7 +76,7 @@
 </script>
 
 <div class="profile-editor stack">
-  {#if !plugin}<div class="form-field">
+  {#if !plugin && compatible.length > 1}<div class="form-field">
       <label for={`${idPrefix}-profile`}>API profile</label>
       <select
         id={`${idPrefix}-profile`}
@@ -99,7 +99,7 @@
       {#if error}<p id={`${idPrefix}-profile-error`} class="inline-problem" role="alert">
           {error}
         </p>{/if}
-    </div>{/if}
+    </div>{:else if error && !plugin}<p class="inline-problem" role="alert">{error}</p>{/if}
   {#if profiles.isError || schemas.isError}
     <Callout tone="danger">
       Configuration metadata is unavailable. Existing JSON is retained.

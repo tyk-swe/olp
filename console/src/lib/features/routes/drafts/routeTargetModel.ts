@@ -1,4 +1,4 @@
-import { lifecycleNotice, type LifecycleNotice } from '#lib/features/providers/provider-models/lifecycle.js';
+import { lifecycleNotice } from '#lib/features/providers/provider-models/lifecycle.js';
 import type { ProviderModelInventory } from '#lib/domain/providers/api.js';
 
 export type EditableTarget = {
@@ -39,71 +39,21 @@ export type RouteModelOption = {
 };
 
 export function toRouteModelOptions(inventory: ProviderModelInventory[]): RouteModelOption[] {
-  return inventory.map((entry) => ({
-    id: entry.model.id,
-    providerId: entry.provider_id,
-    providerName: entry.provider_name,
-    upstreamModel: entry.model.upstream_model,
-    label: `${entry.provider_name} · ${entry.model.display_name}`,
-    capabilities: entry.model.capabilities,
-    lifecycle: entry.lifecycle ?? null
-  }));
+  return inventory
+    .filter((entry) => entry.available)
+    .map((entry) => ({
+      id: entry.model.id,
+      providerId: entry.provider_id,
+      providerName: entry.provider_name,
+      upstreamModel: entry.model.upstream_model,
+      label: `${entry.provider_name} · ${entry.model.display_name}`,
+      capabilities: entry.model.capabilities,
+      lifecycle: entry.lifecycle ?? null
+    }));
 }
 
 export function providerModel(target: EditableTarget, modelOptions: RouteModelOption[]) {
   return modelOptions.find((option) => option.id === target.providerModelId);
-}
-
-export function certifiedCapabilities(target: EditableTarget, modelOptions: RouteModelOption[], operations: string[]) {
-  return (providerModel(target, modelOptions)?.capabilities ?? []).filter(
-    (capability) => capability.source === 'certified' && operations.includes(capability.operation)
-  );
-}
-
-export function missingTargetOperations(
-  target: EditableTarget,
-  modelOptions: RouteModelOption[],
-  operations: string[]
-): string[] {
-  const capabilities = certifiedCapabilities(target, modelOptions, operations);
-  return operations.filter((operation) => !capabilities.some((capability) => capability.operation === operation));
-}
-
-export function eligibleTargetTuples(
-  target: EditableTarget,
-  modelOptions: RouteModelOption[],
-  operations: string[]
-): string[] {
-  return certifiedCapabilities(target, modelOptions, operations).map(
-    (capability) => `${capability.operation} · ${capability.surface} · ${capability.mode}`
-  );
-}
-
-export function routeEligibilityWarnings(
-  targets: EditableTarget[],
-  modelOptions: RouteModelOption[],
-  operations: string[]
-): string[] {
-  return operations.filter(
-    (operation) =>
-      !targets.some((target) =>
-        certifiedCapabilities(target, modelOptions, operations).some((capability) => capability.operation === operation)
-      )
-  );
-}
-
-export type TargetLifecycleWarning = { label: string; notice: LifecycleNotice };
-
-export function routeLifecycleWarnings(
-  targets: EditableTarget[],
-  modelOptions: RouteModelOption[],
-  today: Date = new Date()
-): TargetLifecycleWarning[] {
-  return targets.flatMap((target) => {
-    const option = providerModel(target, modelOptions);
-    const notice = lifecycleNotice(option?.lifecycle, today);
-    return option && notice ? [{ label: option.label, notice }] : [];
-  });
 }
 
 export function retiringTargets(
@@ -111,4 +61,17 @@ export function retiringTargets(
   today: Date = new Date()
 ): number {
   return targets.filter((target) => lifecycleNotice(target.lifecycle, today)).length;
+}
+
+export function newTarget(providerModelId = ''): EditableTarget {
+  return { providerModelId, priority: 1, weight: 100, timeoutMs: 60000 };
+}
+
+export function sharedOperations(targets: EditableTarget[], options: RouteModelOption[]): string[] {
+  const models = targets.flatMap((target) => providerModel(target, options) ?? []);
+  const operations = new Set(models[0]?.capabilities.map(({ operation }) => operation));
+  const shared = [...operations].filter((operation) =>
+    models.every((model) => model.capabilities.some((capability) => capability.operation === operation))
+  );
+  return shared.length ? shared : ['generation'];
 }

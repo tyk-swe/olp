@@ -1,28 +1,26 @@
 <script lang="ts">
   import ProviderConnectorPicker from './ProviderConnectorPicker.svelte';
   import ExternalReferenceEditor from '#lib/features/providers/credentials/ExternalReferenceEditor.svelte';
-  import { createQuery } from '@tanstack/svelte-query';
+  import Advanced from '#lib/components/Advanced.svelte';
+  import { selectedChoice, type ProviderChoice } from './providerChoices';
   import ProviderProfileEditor from './ProviderProfileEditor.svelte';
   import ProviderConnectionFields from './ProviderConnectionFields.svelte';
   import PluginProfileField from './PluginProfileField.svelte';
   import ProjectScopeField from '#lib/domain/projects/ProjectScopeField.svelte';
-  import Callout from '#lib/components/Callout.svelte';
   import CheckField from '#lib/components/CheckField.svelte';
   import FormActions from '#lib/components/FormActions.svelte';
-  import SelectField from '#lib/components/SelectField.svelte';
   import FormField from '#lib/components/FormField.svelte';
   import type { FieldErrors } from '#lib/editing/validation.js';
   import type { ConnectionField } from '#lib/features/providers/wizard/connectionValidation.js';
-  import { stateLabel } from '#lib/format.js';
   import type { FieldIssue } from '#lib/management/http.js';
   import type { ProviderKindCapability } from '#lib/domain/providers/api.js';
-  import { selectProviderPreset, type ProviderDraft } from '#lib/features/providers/providerEditor.js';
-  import { probeModelPrompt, requiresCredential, requiresGrant, requiresProbeModel } from './providerKindSpec.js';
-  import { providerQueries } from '#lib/domain/providers/queries.js';
+  import { type ProviderDraft } from '#lib/features/providers/providerEditor.js';
+  import { probeModelPrompt, requiresCredential, requiresGrant } from './providerKindSpec.js';
 
   let {
     draft = $bindable(),
-    providerKinds,
+    choices,
+    manual,
     selectedSpec,
     busy,
     lockKind = false,
@@ -32,7 +30,8 @@
     onSubmit
   }: {
     draft: ProviderDraft;
-    providerKinds: ProviderKindCapability[];
+    choices: ProviderChoice[];
+    manual: boolean;
     selectedSpec: ProviderKindCapability;
     busy: string;
     /** Set once the draft provider exists; its connector kind is immutable. */
@@ -46,143 +45,122 @@
     onSubmit: (event: SubmitEvent) => void | Promise<void>;
   } = $props();
 
-  const vendors = createQuery(providerQueries.vendors);
-  const vendorId = $derived(draft.presetId || draft.options?.vendor_id || '');
-  const selectedVendor = $derived(vendors.data?.find((vendor) => vendor.id === vendorId));
-  const credentialRequired = $derived(requiresCredential(selectedSpec, draft.authMode));
-  const profiles = createQuery(providerQueries.profiles);
+  const choice = $derived(selectedChoice(choices, draft));
+  const showEndpoint = $derived(
+    Boolean(
+      choice?.placeholder ||
+      (!choice?.endpoint && selectedSpec.fields.some((field) => field.field === 'endpoint' && field.required))
+    )
+  );
+  const credentialRequired = $derived(
+    (draft.kind !== 'plugin' || Boolean(draft.profileId)) && requiresCredential(selectedSpec, draft.authMode)
+  );
   const grantRequired = $derived(requiresGrant(selectedSpec, draft.authMode));
   const signInNext = $derived(grantRequired && !grantEnrolled);
-  const seedModelRequired = $derived(requiresProbeModel(draft, selectedSpec, profiles.data, vendors.data));
   const probePrompt = $derived(probeModelPrompt(draft.kind));
   const plugin = $derived(draft.kind === 'plugin');
-  const selectedPreset = $derived(selectedSpec.presets.find((preset) => preset.id === draft.presetId));
-
-  function chooseCompatibleProvider(event: Event) {
-    selectProviderPreset(draft, selectedSpec, (event.currentTarget as HTMLSelectElement).value);
-  }
 </script>
 
 <form class="card editor stack" aria-busy={Boolean(busy)} onsubmit={onSubmit} novalidate>
-  <ProviderConnectorPicker {draft} {providerKinds} {lockKind} />
-  <div class="form-grid">
-    <ProjectScopeField id="provider-project" bind:value={draft.projectId} disabled={Boolean(busy) || lockKind} />
-    <ProviderConnectionFields bind:values={draft} spec={selectedSpec} authEditable endpointReadonly={false} {errors} />
-    {#if plugin}<PluginProfileField
+  <fieldset class="stack" disabled={Boolean(busy)}>
+    <div class="form-grid">
+      <ProviderConnectorPicker bind:draft {choices} {lockKind} />
+      <ProviderConnectionFields bind:values={draft} spec={selectedSpec} {showEndpoint} {errors} />
+      {#if choice?.placeholder && draft.endpoint === choice.endpoint}<small>
+          Replace the placeholder endpoint with your server address.
+        </small>{/if}
+      {#if plugin}<PluginProfileField
+          values={draft}
+          idPrefix="provider"
+          disabled={Boolean(busy)}
+          {issues}
+          error={errors.profileId}
+        />{/if}
+      {#if manual && (!plugin || draft.profileId)}
+        <FormField label={draft.kind === 'azure_ai_search' ? 'Index name' : probePrompt.label} error={errors.model}>
+          {#snippet control(attributes)}<input
+              {...attributes}
+              bind:value={draft.model}
+              placeholder={probePrompt.placeholder}
+              required
+            />{/snippet}
+        </FormField>
+      {/if}
+      {#if credentialRequired && !draft.useExternalCredential}
+        <FormField
+          label={draft.authMode === 'api_key'
+            ? 'API key'
+            : (selectedSpec.auth_modes.find((auth) => auth.mode === draft.authMode)?.label ?? 'Credential')}
+          error={errors.credential}
+          full
+        >
+          {#snippet control(attributes)}
+            <input
+              {...attributes}
+              type="password"
+              autocomplete="new-password"
+              bind:value={draft.credential}
+              required={!lockKind}
+            />
+          {/snippet}
+        </FormField>
+      {/if}
+    </div>
+    <Advanced
+      label="Advanced settings"
+      open={Boolean(
+        errors.authMode ||
+        errors.externalCredentialReference ||
+        errors.credentialHeaders ||
+        (!manual && errors.model) ||
+        (!showEndpoint && errors.endpoint) ||
+        (!plugin && errors.profileId)
+      )}
+    >
+      <div class="form-grid">
+        <ProjectScopeField id="provider-project" bind:value={draft.projectId} disabled={Boolean(busy) || lockKind} />
+        <ProviderConnectionFields bind:values={draft} spec={selectedSpec} advanced {showEndpoint} {errors} />
+        {#if draft.authMode === 'headers'}
+          <FormField label="Credential header names" error={errors.credentialHeaders} full>
+            {#snippet control(attributes)}<input
+                {...attributes}
+                bind:value={draft.credentialHeaders}
+                placeholder="authorization, x-account-id"
+              />{/snippet}
+          </FormField>
+        {/if}
+        {#if credentialRequired}
+          <CheckField label="Use an external secret reference" bind:checked={draft.useExternalCredential} />
+          {#if draft.useExternalCredential}
+            <ExternalReferenceEditor
+              bind:value={draft.externalCredentialReference}
+              error={errors.externalCredentialReference}
+            />
+          {/if}
+        {/if}
+        {#if !manual}
+          <FormField label="Seed model (optional)" error={errors.model}>
+            {#snippet control(attributes)}<input
+                {...attributes}
+                bind:value={draft.model}
+                placeholder={probePrompt.placeholder}
+              />{/snippet}
+          </FormField>
+        {/if}
+      </div>
+      <ProviderProfileEditor
         values={draft}
         idPrefix="provider"
         disabled={Boolean(busy)}
-        {issues}
-        error={errors.profileId}
-      />{/if}
-    {#if draft.kind === 'openai_compatible'}<SelectField
-        label="Compatible provider"
-        full
-        value={draft.presetId}
-        onchange={chooseCompatibleProvider}
-        placeholder="Custom endpoint"
-        options={selectedSpec.presets.map((preset) => ({ value: preset.id, label: preset.label }))}
-      />{/if}
-    {#if selectedVendor}<div class="vendor-note full" aria-live="polite">
-        <strong>{selectedVendor.name}</strong>
-        {#if selectedPreset}<span>{selectedPreset.description}</span>{/if}
-        {#if selectedVendor.endpoint}<code>{selectedVendor.endpoint}</code>{/if}
-        {#if selectedPreset?.placeholder}<span>
-            The endpoint is a placeholder: replace it with your server's address, and allow a private address in the
-            egress policy.
-          </span>{/if}
-        {#if selectedPreset?.profile_id}<span>
-            Serves strict routes through the {selectedPreset.profile_id} profile, which the vendor's reviewed contract matches
-            exactly.
-          </span>{/if}
-        <span>
-          Operations: {selectedVendor.operations.map(stateLabel).join(', ')}. Reviewed parameters: {selectedVendor.parameters
-            .map(stateLabel)
-            .join(', ')}.
-        </span>
-        <span>
-          {selectedVendor.discovery
-            ? 'Upstream model discovery is available after saving.'
-            : 'This vendor publishes no model list, so models are declared by hand and a probe model is required.'}
-        </span>
-        <span>
-          {#if selectedPreset}Maintained by {selectedPreset.maintainer}.
-          {/if}Verified against
-          <a
-            href={selectedPreset?.documentation_url ?? selectedVendor.documentation_url}
-            target="_blank"
-            rel="noreferrer noopener"
-          >
-            {selectedPreset?.documentation_label ?? `${selectedVendor.name} documentation`}
-          </a>.
-        </span>
-      </div>{/if}
-    <FormField label={seedModelRequired ? probePrompt.label : 'Seed model (optional)'} error={errors.model}>
-      {#snippet control(attributes)}
-        <input
-          {...attributes}
-          aria-describedby={[attributes['aria-describedby'], 'initial-model-help'].filter(Boolean).join(' ')}
-          autocomplete="off"
-          bind:value={draft.model}
-          placeholder={probePrompt.placeholder}
-          required={seedModelRequired}
-        /><small id="initial-model-help">
-          {plugin && seedModelRequired
-            ? 'This plugin profile declares no model discovery: the connection test certifies this declared model.'
-            : seedModelRequired
-              ? 'This provider needs an explicit model to test credentials.'
-              : 'Used for the initial connector probe; upstream discovery follows.'}
-        </small>
-      {/snippet}
-    </FormField>
-    {#if draft.authMode === 'headers'}<FormField label="Credential header names" error={errors.credentialHeaders} full>
-        {#snippet control(attributes)}
-          <input
-            {...attributes}
-            bind:value={draft.credentialHeaders}
-            placeholder="authorization, x-account-id"
-          /><small> Supply a JSON object with these names and their secret values in Credential. </small>
-        {/snippet}
-      </FormField>{/if}
-    {#if grantRequired}<div class="full">
-        <Callout title="Grant enrollment">
-          {signInNext ? 'After saving, sign in upstream.' : 'This draft uses an existing grant.'}
-        </Callout>
-      </div>{:else if credentialRequired}<div class="form-field full">
-        <CheckField label="Use an external credential version" bind:checked={draft.useExternalCredential} />
-        {#if draft.useExternalCredential}<ExternalReferenceEditor
-            bind:value={draft.externalCredentialReference}
-            error={errors.externalCredentialReference}
-          />{:else}
-          <FormField label="Credential" error={errors.credential}>
-            {#snippet control(attributes)}
-              <input
-                {...attributes}
-                aria-describedby={[attributes['aria-describedby'], 'credential-help'].filter(Boolean).join(' ')}
-                type="password"
-                autocomplete="new-password"
-                bind:value={draft.credential}
-                required
-              />
-            {/snippet}
-          </FormField>{/if}<small id="credential-help"> Write-only; never returned. </small>
-      </div>{:else}<div class="full">
-        <Callout title="No stored credential">
-          {draft.authMode === 'none' ? 'No authentication is sent.' : 'Uses the deployment’s workload identity.'}
-        </Callout>
-      </div>{/if}
-  </div>
-  <ProviderProfileEditor
-    values={draft}
-    idPrefix="provider"
-    disabled={Boolean(busy)}
-    error={plugin ? undefined : errors.profileId}
-    onChange={() => {}}
-  />
+        error={plugin ? undefined : errors.profileId}
+        onChange={() => {}}
+      />
+    </Advanced>
+  </fieldset>
   <FormActions
     sticky
-    submit={signInNext ? 'Save and sign in upstream' : 'Save and continue'}
-    busyLabel={signInNext ? 'Saving…' : 'Saving…'}
+    submit={signInNext ? 'Save & sign in upstream' : manual ? 'Save & continue' : 'Connect & discover models'}
+    busyLabel="Connecting…"
     busy={busy === 'create'}
     disabled={Boolean(busy)}
   />
@@ -191,35 +169,5 @@
 <style>
   .editor {
     padding: var(--pad-card);
-  }
-
-  .full {
-    grid-column: 1 / -1;
-  }
-
-  .vendor-note {
-    display: grid;
-    gap: 0.25rem;
-    padding: 0.875rem 1rem;
-    border-radius: var(--radius-card);
-    background: var(--surface-subtle);
-    color: var(--foreground-muted);
-    font-size: var(--text-body-sm);
-  }
-
-  .vendor-note strong,
-  .vendor-note code {
-    color: var(--foreground);
-  }
-
-  .vendor-note code {
-    overflow-wrap: anywhere;
-    font-size: var(--text-control-sm);
-  }
-
-  .vendor-note a {
-    color: var(--foreground);
-    text-decoration: underline;
-    text-underline-offset: 0.25rem;
   }
 </style>

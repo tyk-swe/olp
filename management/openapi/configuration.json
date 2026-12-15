@@ -194,13 +194,6 @@
             "format": "date-time",
             "type": "string"
           },
-          "templates": {
-            "description": "Route templates; omitted when the installation declares none",
-            "items": {
-              "$ref": "#/components/schemas/ConfigurationTemplateEntry"
-            },
-            "type": "array"
-          },
           "pricing": {
             "oneOf": [
               {
@@ -447,7 +440,6 @@
               "network_credential",
               "credential",
               "route",
-              "route_template",
               "pricing",
               "catalog_publication",
               "guardrail",
@@ -1334,74 +1326,6 @@
           "allowed_api_keys",
           "allowed_routes",
           "allowed_models"
-        ],
-        "type": "object"
-      },
-      "ConfigurationTemplateEntry": {
-        "description": "A route template keyed by name. Applying stores it; provider activation and the template's apply operation generate its routes.",
-        "properties": {
-          "name": {
-            "type": "string"
-          },
-          "project": {
-            "description": "Project name, or null for an installation-wide template",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "provider_selector": {
-            "type": "string"
-          },
-          "model_filter": {
-            "type": "string"
-          },
-          "slug_pattern": {
-            "type": "string"
-          },
-          "overall_timeout_ms": {
-            "format": "int32",
-            "type": "integer"
-          },
-          "max_attempts": {
-            "format": "int32",
-            "type": "integer"
-          },
-          "fidelity": {
-            "oneOf": [
-              {
-                "$ref": "./shared.json#/components/schemas/RouteFidelity"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "routing_policy": {
-            "oneOf": [
-              {
-                "$ref": "./shared.json#/components/schemas/RoutingPolicy"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "auto_publish": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "name",
-          "project",
-          "provider_selector",
-          "model_filter",
-          "slug_pattern",
-          "overall_timeout_ms",
-          "max_attempts",
-          "fidelity",
-          "routing_policy",
-          "auto_publish"
         ],
         "type": "object"
       },

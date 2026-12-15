@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"slices"
 	"time"
@@ -84,103 +83,6 @@ func validTuple(operation, surface, mode string) error {
 	return nil
 }
 
-func (s *Server) simulateDraft(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
-	id, err := httpkit.IDParam(r, "draft_id")
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	var input simulationInput
-	if err = httpkit.DecodeUnique(r, &input); err != nil {
-		return httpkit.Reply{}, err
-	}
-	if err := input.validate(); err != nil {
-		return httpkit.Reply{}, err
-	}
-	ctx := r.Context()
-	tx, err := s.access.Pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
-	d, err := routes.ReadDraftPlan(ctx, tx, id)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	if err := p.Project(d.ProjectID, authz.View); err != nil {
-		return httpkit.Reply{}, err
-	}
-	if err := d.ValidateFidelity(); err != nil {
-		return httpkit.Reply{}, err
-	}
-	names, err := routes.TargetProviderNames(ctx, tx, d.Targets)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	routingID := d.ID
-	if err = tx.QueryRow(ctx, "SELECT id::text FROM olp.routes WHERE slug=$1", d.Slug).Scan(&routingID); err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return httpkit.Reply{}, err
-	}
-	snapshot, err := release.ReadSnapshot(ctx, tx)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	route, err := d.PlanningRoute(ctx, tx, routingID)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	snapshot.Routes[d.Slug] = route
-	explained, err := s.preview(r, tx, p, snapshot, route, input)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	return httpkit.OK(explained.draftReply(input, d, names)), nil
-}
-
-func (explained explanation) draftReply(input simulationInput, d routes.DraftPlan, names map[string]string) simulatedDraftReply {
-	named := explained.Legs[0]
-	decisions := named.Decisions
-	targets := make([]simulatedDraftTarget, 0, len(decisions))
-	for _, decision := range decisions {
-		var name string
-		for _, t := range d.Targets {
-			if t.ID == decision.TargetID {
-				name = t.ProviderName
-				if current, ok := names[t.ProviderModelID]; ok {
-					name = current
-				}
-				break
-			}
-		}
-		targets = append(targets, simulatedDraftTarget{
-			ProviderName: name,
-			Decision:     decision,
-		})
-	}
-	return simulatedDraftReply{
-		Seed: input.Seed, Operation: input.Operation, Surface: input.Surface, Mode: input.Mode,
-		Targets: targets, GatewayExecution: named.GatewayExecution, Selectors: named.Selectors,
-		Affinity: named.Affinity, Legs: explained.Legs[1:], Fallbacks: explained.Fallbacks,
-	}
-}
-
-type simulatedDraftTarget struct {
-	ProviderName string            `json:"provider_name"`
-	Decision     inspectedDecision `json:"decision"`
-}
-
-type simulatedDraftReply struct {
-	Seed             string                      `json:"deterministic_seed"`
-	Operation        string                      `json:"operation"`
-	Surface          string                      `json:"surface"`
-	Mode             string                      `json:"mode"`
-	Targets          []simulatedDraftTarget      `json:"targets"`
-	GatewayExecution *routing.WorkflowCapability `json:"gateway_execution,omitempty"`
-	Selectors        []routing.SelectorOutcome   `json:"selectors"`
-	Affinity         *simulatedAffinity          `json:"affinity"`
-	Legs             []simulatedLeg              `json:"legs"`
-	Fallbacks        []routing.FallbackStep      `json:"fallbacks"`
-}
-
 type simulationRequest struct {
 	simulationOptions
 	Operation map[string]json.RawMessage `json:"operation"`
@@ -241,21 +143,21 @@ func (s *Server) simulateRouting(r *http.Request, p authz.Principal) (httpkit.Re
 	if err := p.Project(route.ProjectID, authz.View); err != nil {
 		return httpkit.Reply{}, err
 	}
-	explained, err := s.preview(r, tx, p, snapshot, route, input)
+	decisions, err := s.preview(r, tx, p, snapshot, route, input)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	return httpkit.OK(explained.decisions()), nil
+	return httpkit.OK(decisions), nil
 }
 
-func (s *Server) preview(r *http.Request, tx pgx.Tx, p authz.Principal, snapshot *routing.Snapshot, named routing.Route, input simulationInput) (explanation, error) {
+func (s *Server) preview(r *http.Request, tx pgx.Tx, p authz.Principal, snapshot *routing.Snapshot, named routing.Route, input simulationInput) ([]inspectedDecision, error) {
 	authority, err := s.inspectionKey(r, tx, p, input.APIKeyID, named)
 	if err != nil {
-		return explanation{}, err
+		return nil, err
 	}
 	inputs, err := s.routingInputs(r, tx)
 	if err != nil {
-		return explanation{}, err
+		return nil, err
 	}
 	ctx := r.Context()
 	now := time.Now()

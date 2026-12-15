@@ -10,21 +10,21 @@
   import { providerKeys } from '#lib/domain/providers/api.js';
 
   import { resolve } from '$app/paths';
-  import type { Component } from 'svelte';
+  import { useMutationIntent, usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
+  import { applyModelChange } from '../models/providerModelActions.js';
   import { createQuery, keepPreviousData, useQueryClient } from '@tanstack/svelte-query';
   import CursorPagination from '#lib/components/CursorPagination.svelte';
   import { cursorPaginationProps, emptyCursorHistory, resetCursor } from '#lib/listing/pagination.js';
   import { debouncedSearch } from '#lib/listing/search.svelte.js';
   import { getProvider, type ProviderModelInventory } from '#lib/domain/providers/api.js';
-  import { listProviderModelInventoryPage, setProviderModel } from '#lib/features/providers/models/models.js';
+  import { listProviderModelInventoryPage } from '#lib/features/providers/models/models.js';
   import { errorMessage } from '#lib/management/http.js';
   import { useAction } from '#lib/editing/action.svelte.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import type { components } from '#lib/management/schema.js';
 
-  let {
-    BulkRoutes
-  }: { BulkRoutes: Component<{ models: ProviderModelInventory[]; canManage: boolean; outdated: boolean }> } = $props();
+  const capture = usePrincipalLifetime(() => {});
+  const activation = useMutationIntent();
   const surfaceLabels = {
     all: 'All surfaces',
     openai: 'OpenAI',
@@ -82,59 +82,40 @@
 
   const inventory = $derived(models.data?.items ?? []);
   const filtering = $derived(Boolean(applied.search) || applied.surface !== 'all' || applied.eligibility !== 'all');
-  const enabledCount = $derived(inventory.filter(({ model }) => model.enabled).length);
-  const capabilityCount = $derived(inventory.reduce((count, { model }) => count + model.capabilities.length, 0));
-  const providerCount = $derived(new Set(inventory.map((entry) => entry.provider_id)).size);
-
   function message(error: unknown) {
     return errorMessage(error, 'The model inventory could not be loaded.');
   }
 
   async function toggle(entry: ProviderModelInventory, enabled: boolean) {
     if (!canManage) return;
+    const current = capture();
     await toggleAction.run(
       async () => {
         const provider = await getProvider(entry.provider_id);
-        return setProviderModel(provider, entry.model.id, enabled);
+        if (!current()) return;
+        return applyModelChange(provider, entry.model.id, enabled, activation, current);
       },
-      async () => {
+      async (receipt) => {
+        if (!receipt) return;
         await Promise.all([
           queryClient.invalidateQueries({ queryKey: providerKeys.summaries }),
           queryClient.invalidateQueries({ queryKey: providerKeys.modelCatalog }),
           queryClient.invalidateQueries({ queryKey: overviewKeys.root })
         ]);
-        notify(`Model eligibility staged. Activate ${entry.provider_name} to apply the change.`);
+        notify(receipt.notice);
       },
       {
         key: entry.model.id,
         failure: (error) => {
           eligibilityVersion += 1;
           void queryClient.invalidateQueries({ queryKey: providerKeys.modelCatalog });
+          void queryClient.invalidateQueries({ queryKey: providerKeys.summaries });
           return message(error);
         }
       }
     );
   }
 </script>
-
-<div class="metric-grid">
-  <article class="card metric-card">
-    <p>Models on page</p>
-    <strong>{inventory.length}</strong>
-  </article>
-  <article class="card metric-card">
-    <p>Route eligible on page</p>
-    <strong>{enabledCount}</strong>
-  </article>
-  <article class="card metric-card">
-    <p>Capabilities on page</p>
-    <strong>{capabilityCount}</strong>
-  </article>
-  <article class="card metric-card">
-    <p>Providers on page</p>
-    <strong>{providerCount}</strong>
-  </article>
-</div>
 
 <FormErrorSummary message={toggleAction.error} />
 
@@ -161,11 +142,9 @@
   {/if}
 </div>
 
-<BulkRoutes models={inventory} {canManage} outdated={models.isPlaceholderData} />
-
 <QueryView
   query={models}
-  loading="Loading certified models…"
+  loading="Loading models…"
   failure={message(models.error)}
   updating={models.isPlaceholderData}
   emptyWhen={!inventory.length}
@@ -181,14 +160,16 @@
       </EmptyState>
     {/if}
   {/snippet}
-  <ModelInventoryTable
-    {inventory}
-    {canManage}
-    busy={toggleAction.busy}
-    updating={models.isPlaceholderData}
-    {eligibilityVersion}
-    onToggle={toggle}
-  />
+  <fieldset disabled={toggleAction.busy}>
+    <ModelInventoryTable
+      {inventory}
+      {canManage}
+      busy={toggleAction.busy}
+      updating={models.isPlaceholderData}
+      {eligibilityVersion}
+      onToggle={toggle}
+    />
+  </fieldset>
 </QueryView>
 
 {#if !models.isPending && !models.isError}<CursorPagination

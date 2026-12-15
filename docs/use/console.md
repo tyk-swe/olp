@@ -8,7 +8,7 @@ The left sidebar groups pages into five sections (**Build**, **Agents**, **Acces
 
 | Section | Key pages | Owning guide |
 | --- | --- | --- |
-| **Build** | Providers, Models, Routes (`/routes`, `/routes/templates`), Guardrails (`/guardrails`, `/guardrails/preview`, `/guardrails/try`), Code mode, Plugins | [Providers](providers.md), [Routing](routing.md), [Guardrails](guardrails.md), [Code mode](code-mode.md), [Plugins](plugins.md) |
+| **Build** | Providers, Models, Routes (`/routes`), Guardrails (`/guardrails`, `/guardrails/preview`, `/guardrails/try`), Code mode, Plugins | [Providers](providers.md), [Routing](routing.md), [Guardrails](guardrails.md), [Code mode](code-mode.md), [Plugins](plugins.md) |
 | **Agents** | Agents and tools (`/agents/toolsets`, `/agents/definitions`, `/agents/prompts`), MCP servers (`/mcp-servers`), Activity (`/activity/*`), Investigations (`/investigations`), My connections (`/agents/grants`) | [Agents](agents.md) |
 | **Access** | API keys (`/keys`), Projects, Organizations, Members (People, Invitations, Sessions), Identity (Single sign-on, Directory sync, Workload identity, Management tokens) | [Access](access.md) |
 | **Spend** | Usage (`/usage`, `/usage/routing`, `/usage/calculator`, `/usage/reconciliation`), Budgets (`/budgets/*` including Pending agent spend), Pricing (`/pricing/*`) | [Pricing](../operate/pricing.md), [FinOps](../operate/finops.md) |
@@ -47,13 +47,13 @@ In **Settings -> General**, installation-wide settings administrators can set th
 - **Independent installations**: Clicking the installation name at the top of the sidebar opens a browser-local bookmark menu (up to 20 HTTPS origins, distinct hostnames so host-only session cookies stay isolated). Each installation remains completely independent; for shared-primary multi-region deployments, see [regional fleets](../operate/deployment.md#regional-fleets).
 - **Bulk member editing**: **Members -> People** applies confirmed role or active-state edits sequentially across selected rows under observed ETags (excluding the acting member; deactivating revokes browser sessions without revoking API keys).
 - **Saved views**: **Usage** and **Requests** store up to 20 filter views in tab session storage scoped to the current verified session. **Usage** also provides period-over-period comparisons (1 to 31 closed UTC days) and **Routing savings** (selector savings and shadow comparisons).
-- **Pause rollout and draft concurrency**: Pausing a key polls `pause-rollout` and marks **Pause enforced across serving replicas** only once every recently reporting replica installs the pause generation. Route template, MCP server, and signed export editors preserve unsaved drafts across background refreshes and prompt to reload on ETag conflicts.
+- **Pause rollout and draft concurrency**: Pausing a key polls `pause-rollout` and marks **Pause enforced across serving replicas** only once every recently reporting replica installs the pause generation. MCP server and signed export editors preserve unsaved drafts across background refreshes and prompt to reload on ETag conflicts.
 
 ## Model catalog
 
 **Models** has a **Published catalog** tab at `/models/catalog`. Its API (`GET /api/v1/catalog`) lists published routes visible to the caller with supported operations, limits, modalities, privacy declarations, current decimal price ranges, and generated Python SDK examples (reading `OLP_API_KEY`). Upstream provider names and endpoints stay private by default. Operators can disclose upstream model names for individual routes under **Catalog disclosure settings**.
 
-In the API, `capabilities.operation_support` reports `guaranteed` when every enabled target certifies an operation, `target_dependent` when only some do, and `unknown` when none do. Pass-through operations report `uncertified`. Check `capabilities.unknown` for facts the catalog could not establish.
+In the API, `capabilities.operation_support` reports `guaranteed` when every enabled target supports an operation, `target_dependent` when only some do, and `unknown` when none do. Pass-through operations report `uncertified`. Check `capabilities.unknown` for facts the catalog could not establish.
 
 Installation owners can publish an anonymous project catalog at `/catalog/public/{project_id}` (`GET /api/v1/catalog/public/{project_id}`) from the project's page under **Projects**, with price visibility controlled separately (`prices_visible`). `public_catalog`, `public_catalog_prices`, and `expose_upstream_models` round-trip through [configuration promotion](../operate/automation.md#configuration-promotion).
 

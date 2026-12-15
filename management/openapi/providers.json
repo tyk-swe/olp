@@ -453,7 +453,7 @@
       },
       "delete": {
         "operationId": "delete_provider",
-        "description": "Conditionally delete an unused draft provider and owned sealed credentials. Published revisions, draft references, prices and retained evidence produce a conflict; disable published providers instead.",
+        "description": "Conditionally delete an unused draft provider and owned sealed credentials. Active routes, unpublished route drafts, prices and retained evidence produce a conflict; disable published providers instead.",
         "parameters": [
           {
             "$ref": "./shared.json#/components/parameters/ProviderIdPath"
@@ -1301,52 +1301,6 @@
         ]
       }
     },
-    "/api/v1/providers/{provider_id}/listing-comparison": {
-      "post": {
-        "description": "Reads every page of the upstream model listing with the published credential version of the active revision and compares it with the published inventory. The comparison changes no draft, revision or certification state. Only the native anthropic adapter with one enabled, stored API-key credential slot is supported.",
-        "operationId": "compare_provider_listing",
-        "parameters": [
-          {
-            "$ref": "./shared.json#/components/parameters/ProviderIdPath"
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProviderListingComparisonResponse"
-                }
-              }
-            },
-            "description": ""
-          },
-          "404": {
-            "$ref": "./shared.json#/components/responses/NotFound"
-          },
-          "422": {
-            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
-          }
-        },
-        "security": [
-          {
-            "csrfToken": [],
-            "sessionCookie": [
-              "configure"
-            ]
-          },
-          {
-            "managementToken": [
-              "configure"
-            ]
-          }
-        ],
-        "tags": [
-          "providers"
-        ],
-        "x-olp-read-only": true
-      }
-    },
     "/api/v1/providers/{provider_id}/models": {
       "get": {
         "operationId": "list_provider_models",
@@ -1439,65 +1393,6 @@
           },
           "412": {
             "$ref": "./shared.json#/components/responses/PreconditionFailed"
-          }
-        },
-        "security": [
-          {
-            "csrfToken": [],
-            "sessionCookie": [
-              "configure"
-            ]
-          },
-          {
-            "managementToken": [
-              "configure"
-            ]
-          }
-        ],
-        "tags": [
-          "providers"
-        ]
-      }
-    },
-    "/api/v1/providers/{provider_id}/models/{model_id}/certify": {
-      "post": {
-        "operationId": "certify_provider_model",
-        "parameters": [
-          {
-            "$ref": "./shared.json#/components/parameters/ProviderIdPath"
-          },
-          {
-            "in": "path",
-            "name": "model_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          },
-          {
-            "$ref": "./shared.json#/components/parameters/IfMatch"
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CapabilityCertificationResponse"
-                }
-              }
-            },
-            "description": "Provider/model capability certification completed"
-          },
-          "409": {
-            "$ref": "./shared.json#/components/responses/Conflict"
-          },
-          "412": {
-            "$ref": "./shared.json#/components/responses/PreconditionFailed"
-          },
-          "422": {
-            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
           }
         },
         "security": [
@@ -2119,120 +2014,6 @@
           "providers"
         ],
         "summary": "List registered unary operation dialects"
-      }
-    },
-    "/api/v1/providers/{provider_id}/catalog-suggestions": {
-      "get": {
-        "description": "Lists the reference catalog's facts for the provider's models, matched under the provider's vendor by upstream model, alias or canonical model, with what accepting each would change.",
-        "operationId": "list_provider_catalog_suggestions",
-        "parameters": [
-          {
-            "$ref": "./shared.json#/components/parameters/ProviderIdPath"
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProviderCatalogSuggestionListResponse"
-                }
-              }
-            },
-            "description": "Catalog suggestions"
-          },
-          "404": {
-            "$ref": "./shared.json#/components/responses/NotFound"
-          },
-          "503": {
-            "$ref": "./shared.json#/components/responses/ServiceUnavailable"
-          }
-        },
-        "security": [
-          {
-            "sessionCookie": [
-              "read"
-            ]
-          },
-          {
-            "managementToken": [
-              "read"
-            ]
-          }
-        ],
-        "tags": [
-          "providers"
-        ]
-      }
-    },
-    "/api/v1/providers/{provider_id}/catalog-suggestions/accept": {
-      "post": {
-        "description": "Stores the catalog's facts for the named models as operator facts tagged catalog@<sha256>. It changes the provider configuration, so certified capabilities return to declared and must be certified again.",
-        "operationId": "accept_provider_catalog_suggestions",
-        "parameters": [
-          {
-            "$ref": "./shared.json#/components/parameters/ProviderIdPath"
-          },
-          {
-            "$ref": "./shared.json#/components/parameters/IfMatch"
-          },
-          {
-            "$ref": "./shared.json#/components/parameters/IdempotencyKey"
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AcceptCatalogSuggestionsRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProviderDetailResponse"
-                }
-              }
-            },
-            "description": "Provider with the accepted facts"
-          },
-          "404": {
-            "$ref": "./shared.json#/components/responses/NotFound"
-          },
-          "409": {
-            "$ref": "./shared.json#/components/responses/Conflict"
-          },
-          "412": {
-            "$ref": "./shared.json#/components/responses/PreconditionFailed"
-          },
-          "422": {
-            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
-          },
-          "503": {
-            "$ref": "./shared.json#/components/responses/ServiceUnavailable"
-          }
-        },
-        "security": [
-          {
-            "csrfToken": [],
-            "sessionCookie": [
-              "configure"
-            ]
-          },
-          {
-            "managementToken": [
-              "configure"
-            ]
-          }
-        ],
-        "tags": [
-          "providers"
-        ]
       }
     },
     "/api/v1/providers/{provider_id}/billing-import": {
@@ -2893,86 +2674,6 @@
   },
   "components": {
     "schemas": {
-      "CapabilityCertificationItemResponse": {
-        "properties": {
-          "detail": {
-            "type": "string"
-          },
-          "error_code": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "mode": {
-            "type": "string"
-          },
-          "operation": {
-            "type": "string"
-          },
-          "succeeded": {
-            "type": "boolean"
-          },
-          "surface": {
-            "type": "string"
-          },
-          "tool_calls": {
-            "type": "boolean",
-            "description": "Whether a separate emitted tool-call probe succeeded."
-          }
-        },
-        "required": [
-          "operation",
-          "surface",
-          "mode",
-          "succeeded",
-          "detail"
-        ],
-        "type": "object"
-      },
-      "CapabilityCertificationResponse": {
-        "properties": {
-          "attempted_count": {
-            "minimum": 0,
-            "type": "integer"
-          },
-          "certified_count": {
-            "minimum": 0,
-            "type": "integer"
-          },
-          "checked_at": {
-            "format": "date-time",
-            "type": "string"
-          },
-          "model_id": {
-            "format": "uuid",
-            "type": "string"
-          },
-          "provider_id": {
-            "format": "uuid",
-            "type": "string"
-          },
-          "results": {
-            "items": {
-              "$ref": "#/components/schemas/CapabilityCertificationItemResponse"
-            },
-            "type": "array"
-          },
-          "status": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "provider_id",
-          "model_id",
-          "status",
-          "checked_at",
-          "certified_count",
-          "attempted_count",
-          "results"
-        ],
-        "type": "object"
-      },
       "CapabilityInput": {
         "properties": {
           "mode": {
@@ -3015,7 +2716,7 @@
           },
           "tool_calls": {
             "type": "boolean",
-            "description": "Whether an emitted tool call was certified for this model capability."
+            "description": "Whether this capability supports tool calls."
           }
         },
         "required": [
@@ -3690,7 +3391,7 @@
       "ProviderCapabilityOptionsResponse": {
         "properties": {
           "capabilities": {
-            "description": "Capability tuples with a safe server-owned certification path for this\nprovider kind. Configuration validation may support additional future tuples.",
+            "description": "Capabilities that at least one profile of this provider kind can probe.",
             "items": {
               "$ref": "#/components/schemas/CapabilityInput"
             },
@@ -3962,160 +3663,6 @@
         },
         "required": [
           "items"
-        ],
-        "type": "object"
-      },
-      "ProviderListingRouteResponse": {
-        "properties": {
-          "id": {
-            "format": "uuid",
-            "type": "string"
-          },
-          "slug": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "slug"
-        ],
-        "type": "object"
-      },
-      "ProviderListingNewModelResponse": {
-        "properties": {
-          "display_name": {
-            "type": "string"
-          },
-          "upstream_model": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "upstream_model",
-          "display_name"
-        ],
-        "type": "object"
-      },
-      "ProviderListingDisplayNameChangeResponse": {
-        "properties": {
-          "listed_display_name": {
-            "type": "string"
-          },
-          "published_display_name": {
-            "type": "string"
-          },
-          "upstream_model": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "upstream_model",
-          "published_display_name",
-          "listed_display_name"
-        ],
-        "type": "object"
-      },
-      "ProviderListingOmissionResponse": {
-        "properties": {
-          "display_name": {
-            "type": "string"
-          },
-          "routes": {
-            "items": {
-              "$ref": "#/components/schemas/ProviderListingRouteResponse"
-            },
-            "maxItems": 2000,
-            "type": "array"
-          },
-          "upstream_model": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "upstream_model",
-          "display_name",
-          "routes"
-        ],
-        "type": "object"
-      },
-      "ProviderListingComparisonResponse": {
-        "description": "A comparison of one complete upstream model listing with the published inventory of one active provider revision. An incomplete comparison carries no new, changed or missing-model verdicts. Not listed does not mean retired.",
-        "properties": {
-          "api_version": {
-            "type": "string"
-          },
-          "changed_display_names": {
-            "items": {
-              "$ref": "#/components/schemas/ProviderListingDisplayNameChangeResponse"
-            },
-            "maxItems": 2000,
-            "type": "array"
-          },
-          "checked_at": {
-            "format": "date-time",
-            "type": "string"
-          },
-          "credential_version": {
-            "format": "int32",
-            "type": "integer"
-          },
-          "detail": {
-            "type": "string"
-          },
-          "new_models": {
-            "items": {
-              "$ref": "#/components/schemas/ProviderListingNewModelResponse"
-            },
-            "maxItems": 2000,
-            "type": "array"
-          },
-          "not_listed": {
-            "items": {
-              "$ref": "#/components/schemas/ProviderListingOmissionResponse"
-            },
-            "maxItems": 2000,
-            "type": "array"
-          },
-          "provider_id": {
-            "format": "uuid",
-            "type": "string"
-          },
-          "revision": {
-            "format": "int32",
-            "type": "integer"
-          },
-          "revision_id": {
-            "format": "uuid",
-            "type": "string"
-          },
-          "status": {
-            "enum": [
-              "complete",
-              "incomplete"
-            ],
-            "type": "string"
-          },
-          "unverified": {
-            "items": {
-              "$ref": "#/components/schemas/ProviderListingOmissionResponse"
-            },
-            "maxItems": 2000,
-            "type": "array"
-          }
-        },
-        "required": [
-          "provider_id",
-          "revision_id",
-          "revision",
-          "status",
-          "detail",
-          "checked_at",
-          "api_version",
-          "credential_version",
-          "new_models",
-          "changed_display_names",
-          "not_listed",
-          "unverified"
         ],
         "type": "object"
       },
@@ -5072,7 +4619,7 @@
       "SetModelRequest": {
         "properties": {
           "capabilities": {
-            "description": "Explicit operator-reviewed capability tuples. New tuples are recorded\nas `declared`, tuples already stored keep their provenance, and tuples\nleft out are removed. Certification/probe jobs promote provenance\nseparately and cannot be forged by the browser.",
+            "description": "When omitted, enabling a model with no capabilities declares the connector defaults. Otherwise omission preserves existing capabilities. An explicit list replaces the set and retains provenance for matching tuples.",
             "items": {
               "$ref": "#/components/schemas/CapabilityInput"
             },
@@ -5385,139 +4932,6 @@
             }
           }
         }
-      },
-      "CatalogCapabilityHints": {
-        "description": "Capabilities the vendor documents; an absent hint is unknown. Hints never certify a capability.",
-        "properties": {
-          "prompt_caching": {
-            "type": "boolean"
-          },
-          "reasoning": {
-            "type": "boolean"
-          },
-          "structured_outputs": {
-            "type": "boolean"
-          },
-          "tools": {
-            "type": "boolean"
-          }
-        },
-        "type": "object"
-      },
-      "ProviderCatalogSuggestion": {
-        "description": "The reference catalog's facts for one of a provider's models.",
-        "properties": {
-          "capabilities": {
-            "$ref": "#/components/schemas/CatalogCapabilityHints"
-          },
-          "catalog_model": {
-            "description": "Catalog model the upstream model matched.",
-            "type": "string"
-          },
-          "changes": {
-            "description": "Stored facts accepting would change.",
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "conflict": {
-            "description": "Why the suggestion cannot be accepted: privacy_evidence when the stored facts attest a privacy declaration.",
-            "enum": [
-              "privacy_evidence",
-              null
-            ],
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "facts": {
-            "$ref": "./shared.json#/components/schemas/ModelMetadata"
-          },
-          "lifecycle": {
-            "oneOf": [
-              {
-                "$ref": "./shared.json#/components/schemas/ModelLifecycle"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "matched_by": {
-            "enum": [
-              "id",
-              "alias",
-              "canonical_model"
-            ],
-            "type": "string"
-          },
-          "model_id": {
-            "format": "uuid",
-            "type": "string"
-          },
-          "upstream_model": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "model_id",
-          "upstream_model",
-          "catalog_model",
-          "matched_by",
-          "facts",
-          "changes",
-          "capabilities",
-          "lifecycle",
-          "conflict"
-        ],
-        "type": "object"
-      },
-      "ProviderCatalogSuggestionListResponse": {
-        "properties": {
-          "catalog": {
-            "$ref": "./shared.json#/components/schemas/ReferenceCatalog"
-          },
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/ProviderCatalogSuggestion"
-            },
-            "type": "array"
-          },
-          "vendor_id": {
-            "description": "Vendor the provider's models were matched under.",
-            "type": "string"
-          }
-        },
-        "required": [
-          "catalog",
-          "vendor_id",
-          "items"
-        ],
-        "type": "object"
-      },
-      "AcceptCatalogSuggestionsRequest": {
-        "properties": {
-          "catalog_sha256": {
-            "description": "Digest of the catalog the suggestions were reviewed against; a different catalog answers 409.",
-            "type": "string"
-          },
-          "upstream_models": {
-            "items": {
-              "type": "string"
-            },
-            "maxItems": 2000,
-            "minItems": 1,
-            "type": "array",
-            "uniqueItems": true
-          }
-        },
-        "required": [
-          "catalog_sha256",
-          "upstream_models"
-        ],
-        "type": "object"
       },
       "CredentialSlotDetail": {
         "properties": {

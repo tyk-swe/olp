@@ -32,12 +32,6 @@ function requiresSeedModel(spec: ProviderKindCapability): boolean {
   return requiresField(spec, 'model');
 }
 
-/**
- * Whether creating the draft needs a probe model: the connection test
- * certifies a declared model when the upstream publishes no model list, as
- * for kinds that require one, presets and vendors whose upstream lists no
- * models, and plugin profiles that declare no model discovery.
- */
 export function requiresProbeModel(
   draft: Pick<ProviderDraft, 'kind' | 'presetId' | 'profileId' | 'profileRevision' | 'options'>,
   spec: ProviderKindCapability,
@@ -58,11 +52,11 @@ export function requiresProbeModel(
 export function probeModelPrompt(kind: ProviderKind): { label: string; placeholder: string } {
   switch (kind) {
     case 'vertex_ai':
-      return { label: 'Vertex probe model', placeholder: 'publishers/google/models/MODEL_ID' };
+      return { label: 'Vertex model ID', placeholder: 'publishers/google/models/MODEL_ID' };
     case 'sagemaker':
       return { label: 'SageMaker endpoint', placeholder: 'endpoint or endpoint/inference-component' };
     default:
-      return { label: 'Probe model', placeholder: 'Exact upstream model ID' };
+      return { label: 'Model ID', placeholder: 'Exact upstream model ID' };
   }
 }
 

@@ -4,15 +4,12 @@
   import NavIcon from '#lib/components/NavIcon.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
-  import ProviderBulkModels from '#lib/features/providers/models/ProviderBulkModels.svelte';
+  import ProviderModelList from '#lib/features/providers/models/ProviderModelList.svelte';
   import { focusErrorSummary, focusFormError } from '#lib/editing/focusError.js';
   import { resolve } from '$app/paths';
   import ConflictNotice from '#lib/components/ConflictNotice.svelte';
   import { untrack } from 'svelte';
-  import ProviderActivationStage from './ProviderActivationStage.svelte';
-  import ProviderCapabilityReviewStage from './ProviderCapabilityReviewStage.svelte';
   import ProviderConnectorForm from '#lib/features/providers/configuration/ProviderConnectorForm.svelte';
-  import ProviderDiscoveryStage from './ProviderDiscoveryStage.svelte';
   import GrantEnrollmentPanel from '#lib/features/providers/credentials/GrantEnrollmentPanel.svelte';
   import ProviderValidationIssues from '#lib/features/providers/ProviderValidationIssues.svelte';
   import { useProviderWizard } from './wizard.svelte.js';
@@ -21,144 +18,154 @@
 
   const wizard = useProviderWizard(untrack(() => copyFrom));
   const { operation, saved, form, connection, models, activation } = wizard;
-  const stepLabels = ['Connection', 'Models and capabilities', 'Activation'] as const;
+  const stepLabels = ['Connect', 'Select models & activate'] as const;
 </script>
 
-<PageHeader title="Add a provider">
-  {#snippet actions()}
-    <a class="button button-secondary" href={resolve('providers')}>
-      {saved.provider ? 'Save and exit' : 'Cancel'}
-    </a>
-  {/snippet}
-</PageHeader>
-<p class="step-progress" aria-hidden="true">
-  Step {wizard.step} of {stepLabels.length}
-</p>
-<ol class="steps" aria-label="Provider setup progress">
-  {#each stepLabels as label, index (label)}
-    <li
-      class:current={wizard.step === index + 1}
-      class:complete={wizard.step > index + 1}
-      aria-current={wizard.step === index + 1 ? 'step' : undefined}
-    >
-      <span class="marker" aria-hidden="true">
-        {#if wizard.step > index + 1}<NavIcon name="check" size={14} />{:else}{index + 1}{/if}
-      </span>
-      <span>
-        {label}{#if wizard.step > index + 1}<span class="sr-only"> , completed </span>{/if}
-      </span>
-    </li>
-  {/each}
-</ol>
-
-<div class="wizard-body stack">
-  {#if operation.error}<div class="inline-problem" role="alert" tabindex="-1" data-error-summary use:focusErrorSummary>
-      {operation.error}
-      <ProviderValidationIssues issues={operation.issues} />
-    </div>{/if}
-  {#if operation.notice}<Callout tone="success">
-      {operation.notice}
-    </Callout>{/if}
-  <p class="sr-only" role="status">
-    {wizard.busy ? 'Operation in progress. Please wait.' : ''}
+{#if wizard.complete}
+  <section class="card completion stack">
+    <h1>Provider activated</h1>
+    <p>{saved.provider?.name} is ready to use.</p>
+    <div class="form-actions">
+      <a class="button button-primary" href={resolve('routes/new')}>Create a route</a>
+      <a class="button button-secondary" href={resolve(`providers/${saved.id}`)}>View provider</a>
+      <Button variant="quiet" onclick={onAddAnother}>Add another</Button>
+    </div>
+  </section>
+{:else}
+  <PageHeader title="Add a provider">
+    {#snippet actions()}
+      <a class="button button-secondary" href={resolve('providers')}>
+        {saved.provider ? 'Exit setup' : 'Cancel'}
+      </a>
+    {/snippet}
+  </PageHeader>
+  <p class="step-progress" aria-hidden="true">
+    Step {wizard.step} of {stepLabels.length}
   </p>
-  <ConflictNotice
-    notice={operation.conflict ? 'conflict' : null}
-    onReload={wizard.reload}
-    disabled={Boolean(wizard.busy)}
-  />
-
-  {#if wizard.canManage}
-    {#if wizard.step === 1}
-      <QueryView
-        query={form.kinds}
-        loading="Loading provider capabilities…"
-        failure="Provider capabilities could not be loaded. Retry before configuring a provider."
+  <ol class="steps" aria-label="Provider setup progress">
+    {#each stepLabels as label, index (label)}
+      <li
+        class:current={wizard.step === index + 1}
+        class:complete={wizard.step > index + 1}
+        aria-current={wizard.step === index + 1 ? 'step' : undefined}
       >
-        {#if form.draft && form.spec}
-          <ProviderConnectorForm
-            bind:draft={form.draft}
-            providerKinds={form.kinds.data ?? []}
-            selectedSpec={form.spec}
-            busy={wizard.busy}
-            lockKind={Boolean(saved.provider)}
-            errors={operation.fieldErrors}
-            issues={operation.issues}
-            grantEnrolled={connection.grantEnrolled}
-            onSubmit={async (event) => {
-              event.preventDefault();
-              const root = (event.currentTarget as HTMLFormElement).closest('main');
-              await connection.submit();
-              if (root) await focusFormError(root);
-            }}
-          />
-          {#if connection.grant.enrollment}<GrantEnrollmentPanel
-              profileId={saved.provider?.configuration.profile_id}
-              enrollment={connection.grant.enrollment}
-              bind:input={connection.grant.input}
+        <span class="marker" aria-hidden="true">
+          {#if wizard.step > index + 1}<NavIcon name="check" size={14} />{:else}{index + 1}{/if}
+        </span>
+        <span>
+          {label}{#if wizard.step > index + 1}<span class="sr-only"> , completed </span>{/if}
+        </span>
+      </li>
+    {/each}
+  </ol>
+
+  <div class="wizard-body stack">
+    {#if operation.error}<div
+        class="inline-problem"
+        role="alert"
+        tabindex="-1"
+        data-error-summary
+        use:focusErrorSummary
+      >
+        {operation.error}
+        <ProviderValidationIssues issues={operation.issues} />
+      </div>{/if}
+    {#if operation.notice}<Callout tone="success">
+        {operation.notice}
+      </Callout>{/if}
+    <p class="sr-only" role="status">
+      {wizard.busy ? 'Operation in progress. Please wait.' : ''}
+    </p>
+    <ConflictNotice
+      notice={operation.conflict ? 'conflict' : null}
+      onReload={wizard.reload}
+      disabled={Boolean(wizard.busy)}
+    />
+
+    {#if wizard.canManage}
+      {#if wizard.step === 1}
+        <QueryView
+          query={form.metadata}
+          loading="Loading provider capabilities…"
+          failure="Provider capabilities could not be loaded. Retry before configuring a provider."
+        >
+          {#if form.draft && form.spec}
+            <ProviderConnectorForm
+              bind:draft={form.draft}
+              choices={form.choices}
+              manual={form.manual}
+              selectedSpec={form.spec}
               busy={wizard.busy}
-              onContinue={() => connection.grant.continue()}
-              onPoll={() => connection.grant.poll()}
-              onCancel={() => connection.grant.cancel()}
-            />{/if}
-        {/if}
-      </QueryView>
-    {:else if wizard.step === 2 && saved.provider}
-      <ProviderDiscoveryStage
-        provider={saved.provider}
-        probe={saved.probe}
-        bind:manualModelNames={models.manualNames}
-        error={operation.fieldErrors.manualModelNames}
-        busy={wizard.busy}
-        needsInventoryRefresh={models.needsInventoryRefresh}
-        onTest={activation.test}
-        onDiscover={models.discover}
-        onDeclareModels={models.declare}
-      />
-      <ProviderBulkModels
-        provider={saved.provider}
-        canManage={wizard.canManage}
-        onChanged={async () => {
-          await saved.refetch();
-        }}
-      />
-      <section class="section" aria-labelledby="capability-heading">
-        <ProviderCapabilityReviewStage
-          provider={saved.provider}
-          modelsQuery={saved.models}
-          capabilityOptions={saved.capabilityOptions.data?.capabilities ?? []}
-          optionsPending={saved.capabilityOptions.isPending}
-          optionsError={saved.capabilityOptions.isError}
-          busy={wizard.busy}
-          drafts={wizard.capabilityDrafts}
-          certificationResults={models.certificationResults}
-          pagination={saved.pagination}
-          nextCursor={saved.models.data?.nextCursor}
-          onSave={models.review}
-          onCertify={models.certify}
-        />
-      </section>
-      <div class="form-actions is-sticky">
-        <Button variant="quiet" onclick={wizard.goBack} disabled={Boolean(wizard.busy)}>Back</Button>
-        <Button variant="primary" disabled={Boolean(wizard.busy)} onclick={wizard.continueToActivation}>
-          Continue to activation
-        </Button>
-      </div>
-    {:else if wizard.step === 3 && saved.provider}
-      <ProviderActivationStage
-        provider={saved.provider}
-        activated={saved.provider.state === 'active'}
-        busy={wizard.busy}
-        onBack={wizard.goBack}
-        onTest={activation.test}
-        onActivate={activation.activate}
-        {onAddAnother}
-      />
+              lockKind={Boolean(saved.id)}
+              errors={operation.fieldErrors}
+              issues={operation.issues}
+              grantEnrolled={connection.grantEnrolled}
+              onSubmit={async (event) => {
+                event.preventDefault();
+                const root = (event.currentTarget as HTMLFormElement).closest('main');
+                await connection.submit();
+                if (root) await focusFormError(root);
+              }}
+            />
+            {#if connection.grant.enrollment}<GrantEnrollmentPanel
+                profileId={saved.provider?.configuration.profile_id}
+                enrollment={connection.grant.enrollment}
+                bind:input={connection.grant.input}
+                busy={wizard.busy}
+                onContinue={() => connection.grant.continue()}
+                onPoll={() => connection.grant.poll()}
+                onCancel={() => connection.grant.cancel()}
+              />{/if}
+          {/if}
+        </QueryView>
+      {:else if wizard.step === 2 && saved.provider}
+        <section class="card completion stack">
+          {#if models.needsRefresh}
+            <Callout tone="danger">
+              The discovered models could not be loaded.
+              {#snippet actions()}<Button disabled={Boolean(wizard.busy)} onclick={models.retry}>
+                  Retry
+                </Button>{/snippet}
+            </Callout>
+          {:else}
+            <ProviderModelList
+              items={saved.items}
+              busy={Boolean(wizard.busy || activation.pending)}
+              selection={models.selection}
+              select={models.select}
+              bind:manualNames={models.manualNames}
+              error={operation.fieldErrors.manualModelNames}
+              hint={models.hint}
+              declare={models.declare}
+            />
+          {/if}
+          <div class="form-actions is-sticky">
+            <Button
+              variant="quiet"
+              onclick={wizard.goBack}
+              disabled={Boolean(wizard.busy || activation.pending || models.needsRefresh)}
+            >
+              Back
+            </Button>
+            <Button
+              variant="primary"
+              onclick={activation.activate}
+              busy={wizard.busy === 'activate'}
+              disabled={Boolean(wizard.busy || models.needsRefresh || !models.selection.size)}
+            >
+              Activate provider
+            </Button>
+          </div>
+        </section>
+      {/if}
     {/if}
-  {/if}
-</div>
+  </div>
+{/if}
 
 <style>
+  .completion {
+    padding: var(--pad-card);
+  }
   .step-progress {
     display: none;
     margin-top: 1.5rem;
@@ -169,7 +176,7 @@
   .steps {
     display: grid;
     max-width: 66rem;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 0.75rem;
     margin: 1.5rem 0 1.25rem;
   }

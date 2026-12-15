@@ -16,7 +16,6 @@
     hasApiVersion,
     hasCloudProject,
     hasCloudRegion,
-    hasCustomEndpoint,
     hasDeployment,
     showsEndpoint
   } from './providerKindSpec.js';
@@ -25,16 +24,18 @@
     values = $bindable(),
     spec,
     disabled = false,
-    authEditable = false,
-    endpointReadonly = false,
+    advanced = false,
+    showEndpoint = true,
+
     errors = {},
     onChange
   }: {
     values: Values;
     spec: ProviderKindCapability;
     disabled?: boolean;
-    authEditable?: boolean;
-    endpointReadonly?: boolean;
+    advanced?: boolean;
+    showEndpoint?: boolean;
+
     errors?: FieldErrors<ConnectionField>;
     onChange?: () => void;
   } = $props();
@@ -91,44 +92,46 @@
   }
 </script>
 
-<InputField
-  label="Provider name"
-  error={errors.name}
-  bind:value={values.name}
-  oninput={onChange}
-  disabled={fieldsDisabled}
-  required
-/>
-<FormField label="Authentication" error={errors.authMode}>
-  {#snippet control(attributes)}
-    {#if authEditable || values.profileId}
-      <select {...attributes} bind:value={values.authMode} onchange={onChange} disabled={fieldsDisabled}>
-        {#if !authOptions.some(([mode]) => mode === values.authMode)}<option value={values.authMode} disabled>
-            Current authentication is incompatible
-          </option>{/if}
-        {#each authOptions as option (option[0])}
-          <option value={option[0]}>{option[1]}</option>
-        {/each}
-      </select>
-    {:else}
-      <input {...attributes} value={values.authMode} disabled />
-    {/if}
-  {/snippet}
-</FormField>
-<SelectField
-  label="Serving credentials"
-  full
-  value={values.document.text(['credential_source']) || 'operator'}
-  disabled={fieldsDisabled}
-  onchange={(event) => {
-    values.document.set(['credential_source'], event.currentTarget.value);
-    onChange?.();
-  }}
-  options={credentialSourceOptions}
-  hint="Caller mode requires X-OLP-Provider-Credential. Keep an operator credential for probes."
-/>
-<!-- A plugin provider's endpoint is its profile's address, which the server sets. -->
-{#if showsEndpoint(values, spec)}
+{#if !advanced}
+  <InputField
+    label="Provider name"
+    error={errors.name}
+    bind:value={values.name}
+    oninput={onChange}
+    disabled={fieldsDisabled}
+    required
+  />
+{:else}
+  <FormField label="Authentication mode" error={errors.authMode}>
+    {#snippet control(attributes)}
+      {#if values.profileId || !disabled}
+        <select {...attributes} bind:value={values.authMode} onchange={onChange} disabled={fieldsDisabled}>
+          {#if !authOptions.some(([mode]) => mode === values.authMode)}<option value={values.authMode} disabled>
+              Current authentication is incompatible
+            </option>{/if}
+          {#each authOptions as option (option[0])}
+            <option value={option[0]}>{option[1]}</option>
+          {/each}
+        </select>
+      {:else}
+        <input {...attributes} value={values.authMode} disabled />
+      {/if}
+    {/snippet}
+  </FormField>
+  <SelectField
+    label="Serving credentials"
+    full
+    value={values.document.text(['credential_source']) || 'operator'}
+    disabled={fieldsDisabled}
+    onchange={(event) => {
+      values.document.set(['credential_source'], event.currentTarget.value);
+      onChange?.();
+    }}
+    options={credentialSourceOptions}
+    hint="Caller mode requires X-OLP-Provider-Credential. Keep an operator credential for probes."
+  />
+{/if}
+{#if showsEndpoint(values, spec) && advanced !== showEndpoint}
   <InputField
     label={spec.kind === 'azure_openai' ? 'Azure resource endpoint' : 'Endpoint'}
     error={errors.endpoint}
@@ -136,12 +139,11 @@
     type="url"
     bind:value={values.endpoint}
     oninput={onChange}
-    readonly={endpointReadonly}
     disabled={fieldsDisabled}
-    required={hasCustomEndpoint(spec)}
+    required={spec.fields.some((field) => field.field === 'endpoint' && field.required)}
   />
 {/if}
-{#if hasApiVersion(spec)}
+{#if hasApiVersion(spec) && advanced === (v1 || !spec.fields.some((field) => field.field === 'api_version' && field.required))}
   <InputField
     label="API version"
     error={errors.apiVersion}
@@ -149,78 +151,80 @@
     bind:value={values.apiVersion}
     oninput={onChange}
     disabled={fieldsDisabled}
-    required={!v1}
+    required={!advanced}
   />
 {/if}
-{#if hasCloudRegion(spec)}
-  <InputField
-    label="Cloud region"
-    error={errors.cloudRegion}
-    bind:value={values.cloudRegion}
-    oninput={onChange}
-    disabled={fieldsDisabled}
-    required
-  />
-{/if}
-{#if hasCloudProject(spec)}
-  <InputField
-    label="Cloud project"
-    error={errors.cloudProject}
-    bind:value={values.cloudProject}
-    oninput={onChange}
-    disabled={fieldsDisabled}
-    required
-  />
-{/if}
-{#if batchStorageProfile}
-  <InputField
-    label="Batch input URI prefix"
-    full
-    value={batchStorageValue('input_uri_prefix')}
-    oninput={(event) => setBatchStorageValue('input_uri_prefix', event.currentTarget.value)}
-    disabled={fieldsDisabled}
-    placeholder={batchStoragePlaceholder('input')}
-    hint="Allowed batch input storage prefix."
-  />
-  <InputField
-    label="Batch output URI prefix"
-    full
-    value={batchStorageValue('output_uri_prefix')}
-    oninput={(event) => setBatchStorageValue('output_uri_prefix', event.currentTarget.value)}
-    disabled={fieldsDisabled}
-    placeholder={batchStoragePlaceholder('output')}
-    hint="Must be operator-owned and end with /."
-  />
-  {#if values.profileId === 'bedrock-batch-inference'}
+{#if !advanced}
+  {#if hasCloudRegion(spec)}
     <InputField
-      label="Batch job IAM role ARN"
-      full
-      value={batchStorageValue('role_arn')}
-      oninput={(event) => setBatchStorageValue('role_arn', event.currentTarget.value)}
+      label="Cloud region"
+      error={errors.cloudRegion}
+      bind:value={values.cloudRegion}
+      oninput={onChange}
       disabled={fieldsDisabled}
-      placeholder="arn:aws:iam::123456789012:role/BedrockBatch"
+      required
+    />
+  {/if}
+  {#if hasCloudProject(spec)}
+    <InputField
+      label="Cloud project"
+      error={errors.cloudProject}
+      bind:value={values.cloudProject}
+      oninput={onChange}
+      disabled={fieldsDisabled}
+      required
+    />
+  {/if}
+  {#if batchStorageProfile}
+    <InputField
+      label="Batch input URI prefix"
+      full
+      value={batchStorageValue('input_uri_prefix')}
+      oninput={(event) => setBatchStorageValue('input_uri_prefix', event.currentTarget.value)}
+      disabled={fieldsDisabled}
+      placeholder={batchStoragePlaceholder('input')}
+      hint="Allowed batch input storage prefix."
+    />
+    <InputField
+      label="Batch output URI prefix"
+      full
+      value={batchStorageValue('output_uri_prefix')}
+      oninput={(event) => setBatchStorageValue('output_uri_prefix', event.currentTarget.value)}
+      disabled={fieldsDisabled}
+      placeholder={batchStoragePlaceholder('output')}
+      hint="Must be operator-owned and end with /."
+    />
+    {#if values.profileId === 'bedrock-batch-inference'}
+      <InputField
+        label="Batch job IAM role ARN"
+        full
+        value={batchStorageValue('role_arn')}
+        oninput={(event) => setBatchStorageValue('role_arn', event.currentTarget.value)}
+        disabled={fieldsDisabled}
+        placeholder="arn:aws:iam::123456789012:role/BedrockBatch"
+      />
+    {/if}
+  {/if}
+  {#if documentProcessingProfile}
+    <TextareaField
+      label="Document URI prefixes"
+      full
+      value={documentPrefixes()}
+      oninput={(event) => setDocumentPrefixes(event.currentTarget.value)}
+      disabled={fieldsDisabled}
+      placeholder="gs://bucket/documents/"
+      rows={3}
+      hint="One GCS prefix per line; empty allows none."
     />
   {/if}
 {/if}
-{#if documentProcessingProfile}
-  <TextareaField
-    label="Document URI prefixes"
-    full
-    value={documentPrefixes()}
-    oninput={(event) => setDocumentPrefixes(event.currentTarget.value)}
-    disabled={fieldsDisabled}
-    placeholder="gs://bucket/documents/"
-    rows={3}
-    hint="One GCS prefix per line; empty allows none."
-  />
-{/if}
-{#if hasDeployment(spec)}
+{#if hasDeployment(spec) && advanced === v1}
   <InputField
     label="Cloud deployment"
     error={errors.deployment}
     bind:value={values.deployment}
     oninput={onChange}
     disabled={fieldsDisabled}
-    required={!v1}
+    required={!advanced}
   />
 {/if}

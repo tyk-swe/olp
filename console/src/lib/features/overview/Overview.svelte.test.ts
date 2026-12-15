@@ -37,8 +37,24 @@ it('takes a new owner directly to the first unfinished setup step and skips empt
   await eventually(() =>
     expect(target.querySelector('a[aria-current="step"]')?.getAttribute('href')).toBe('/providers/new')
   );
-  expect(target.textContent).toContain('1 of 5 complete');
+  expect(target.textContent).toContain('0 of 3 complete');
   expect(report).not.toHaveBeenCalled();
+});
+
+it.each([
+  [0, '/providers/new'],
+  [1, '/routes/new']
+] as const)('chooses the next step with an active provider and %i enabled models', async (enabled_models, href) => {
+  serve(
+    routes({
+      '/api/v1/auth/capabilities': capabilities,
+      '/api/v1/overview': { ...fresh, active_providers: 1, enabled_models },
+      '/api/v1/requests': { items: [] }
+    }),
+    ['read', 'configure']
+  );
+  const { target } = mountWithState(Overview);
+  await eventually(() => expect(target.querySelector('a[aria-current="step"]')?.getAttribute('href')).toBe(href));
 });
 
 it('offers viewers the configuration they can read without fetching restricted traffic', async () => {

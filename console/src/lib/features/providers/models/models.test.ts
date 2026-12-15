@@ -3,11 +3,8 @@ import { PROVIDER_PAGE_SIZE } from '#lib/management/pageSizes.js';
 import { routes, serve } from '#lib/session/test/transport.js';
 import { listProviderKinds, listProviderModelInventory } from '#lib/domain/providers/api.js';
 import {
-  certifyProviderModel,
-  compareProviderListing,
   declareProviderModels,
   discoverProviderModels,
-  getProviderCapabilityOptions,
   listProviderModelInventoryPage,
   listProviderModelPage,
   setProviderModel
@@ -55,37 +52,7 @@ describe('provider model API', () => {
     expect(await discoverProviderModels(provider)).toEqual(provider);
   });
 
-  it('compares the upstream listing without a draft precondition', async () => {
-    const comparison = {
-      provider_id: provider.id,
-      revision_id: 'revision-fixture',
-      revision: 2,
-      status: 'incomplete',
-      detail: 'The final page was unavailable.',
-      checked_at: new Date(0).toISOString(),
-      api_version: '2023-06-01',
-      credential_version: 3,
-      new_models: [],
-      changed_display_names: [],
-      not_listed: [],
-      unverified: []
-    };
-    serve(
-      routes({
-        [`POST ${providerPath}/listing-comparison`]: (request) => {
-          expect(request.headers.get('If-Match')).toBeNull();
-          return comparison;
-        }
-      })
-    );
-    expect(await compareProviderListing(provider.id)).toEqual(comparison);
-  });
-
-  it('passes cancellation to capability options and provider kinds', async () => {
-    const options = {
-      provider_kind: provider.configuration.kind,
-      capabilities: [{ surface: 'openai', operation: 'generation', mode: 'unary' }]
-    };
+  it('passes cancellation to provider kinds', async () => {
     const kinds = [{ kind: provider.configuration.kind, label: provider.name }];
     const controller = new AbortController();
     controller.abort();
@@ -95,14 +62,9 @@ describe('provider model API', () => {
         'GET /api/v1/provider-kinds': (request) => {
           cancelled(request);
           return { items: kinds };
-        },
-        [`GET /api/v1/provider-kinds/${provider.configuration.kind}/capabilities`]: (request) => {
-          cancelled(request);
-          return options;
         }
       })
     );
-    expect(await getProviderCapabilityOptions(provider.configuration.kind, controller.signal)).toEqual(options);
     expect(await listProviderKinds(controller.signal)).toEqual(kinds);
   });
 
@@ -173,41 +135,16 @@ describe('provider model API', () => {
     expect(await listProviderModelInventory(true, controller.signal)).toEqual([first, second]);
   });
 
-  it('saves reviewed model capabilities with the provider version', async () => {
-    const capabilities = [{ surface: 'openai', operation: 'generation', mode: 'unary' }];
+  it('uses default capabilities when enabling a model', async () => {
     serve(
       routes({
         [`PATCH ${providerPath}/models/${model.id}`]: async (request) => {
           expect(request.headers.get('If-Match')).toBe(`"${provider.etag}"`);
-          expect(await request.json()).toEqual({ enabled: true, capabilities });
+          expect(await request.json()).toEqual({ enabled: true });
           return provider;
         }
       })
     );
-    expect(await setProviderModel(provider, model.id, true, capabilities)).toEqual(provider);
-  });
-
-  it('returns certification results with their committed provider version', async () => {
-    const result = { provider_id: provider.id, model_id: model.id, status: 'certified' };
-    const controller = new AbortController();
-    controller.abort();
-    serve(
-      routes({
-        [`POST ${providerPath}/models/${model.id}/certify`]: (request) => {
-          expect(request.signal.aborted).toBe(true);
-          expect(request.headers.get('If-Match')).toBe(`"${provider.etag}"`);
-          return Response.json(result, { headers: { ETag: 'certified-version' } });
-        }
-      })
-    );
-    expect(await certifyProviderModel(provider, model.id, controller.signal)).toEqual({
-      result,
-      etag: 'certified-version'
-    });
-  });
-
-  it.each([undefined, '   '])('rejects certification without a usable provider version, %j', async (etag) => {
-    serve(() => Response.json({}, { headers: etag === undefined ? {} : { ETag: etag } }));
-    await expect(certifyProviderModel(provider, model.id)).rejects.toThrow('Refresh before continuing');
+    expect(await setProviderModel(provider, model.id, true)).toEqual(provider);
   });
 });

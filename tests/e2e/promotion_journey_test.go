@@ -34,9 +34,7 @@ func releaseCount(s *service, owner *harness.Caller) int {
 
 func testPromotionRoundTrip(t *testing.T, parent *service, owner *harness.Caller, fixture canaryFixture) {
 	s := parent.withT(t)
-	operator, templateID := s.seedPromotion(owner, fixture)
-	templatePath := "/api/v1/route-templates/" + templateID
-	templateBefore := s.Want(operator, "GET", templatePath, nil, nil, http.StatusOK)
+	operator := s.seedPromotion(owner, fixture)
 
 	exported := s.Want(operator, "GET", "/api/v1/configuration/export", nil, nil, http.StatusOK)
 	document := exported["document"].(map[string]any)
@@ -51,16 +49,11 @@ func testPromotionRoundTrip(t *testing.T, parent *service, owner *harness.Caller
 	if planned["digest"] != exported["digest"] {
 		t.Errorf("plan digest %v differs from export digest %v", planned["digest"], exported["digest"])
 	}
-	testPromotionRejectsUnusableTemplateProviders(t, s, operator, document)
 
 	before := releaseCount(s, operator)
 	s.Want(operator, "POST", "/api/v1/configuration/apply", request, harness.Idempotent(), http.StatusOK)
 	if got := releaseCount(s, operator); got != before {
 		t.Errorf("unchanged export created %d releases", got-before)
-	}
-	templateAfter := s.Want(operator, "GET", templatePath, nil, nil, http.StatusOK)
-	if templateAfter["etag"].(string) != templateBefore["etag"].(string) {
-		t.Errorf("applying an unchanged template moved its ETag from %v to %v", templateBefore["etag"], templateAfter["etag"])
 	}
 
 	reexported := s.Want(operator, "GET", "/api/v1/configuration/export", nil, nil, http.StatusOK)
@@ -90,36 +83,6 @@ func testPromotionRoundTrip(t *testing.T, parent *service, owner *harness.Caller
 	testPromotionEmptyAttributionPolicyConverges(t, s, operator)
 }
 
-func testPromotionRejectsUnusableTemplateProviders(t *testing.T, s *service, operator *harness.Caller, exported map[string]any) {
-	t.Helper()
-	template := items(exported["templates"])[0]
-	stale := maps.Clone(template)
-	stale["name"] = "stale-provider"
-	stale["provider_selector"] = "provider:" + uuid.NewString()
-	wrongProject := maps.Clone(template)
-	wrongProject["name"] = "wrong-provider-project"
-	wrongProject["project"] = "Promotion-Second"
-	document := maps.Clone(exported)
-	document["templates"] = []map[string]any{stale, wrongProject}
-	request := map[string]any{"document": document}
-	want := []map[string]any{
-		{"kind": "route_template", "key": "stale-provider", "action": "blocker", "detail": "provider_unknown"},
-		{"kind": "route_template", "key": "wrong-provider-project", "action": "blocker", "detail": "provider_project_mismatch"},
-	}
-	plan := s.Want(operator, "POST", "/api/v1/configuration/plan", request, nil, http.StatusOK)
-	if got := items(plan["blockers"]); !reflect.DeepEqual(got, want) {
-		t.Errorf("template plan blockers = %v, want %v", got, want)
-	}
-	refused := s.Want(operator, "POST", "/api/v1/configuration/apply", request, harness.Idempotent(), http.StatusConflict)
-	if got := items(refused["blockers"]); !reflect.DeepEqual(got, want) {
-		t.Errorf("template apply blockers = %v, want %v", got, want)
-	}
-	after := s.Want(operator, "GET", "/api/v1/configuration/export", nil, nil, http.StatusOK)["document"].(map[string]any)
-	if !reflect.DeepEqual(after["templates"], exported["templates"]) {
-		t.Fatalf("refused promotion changed the templates: %v", after["templates"])
-	}
-}
-
 func installationPolicyDocument(exported map[string]any) map[string]any {
 	guardrails, _ := exported["guardrails"].([]any)
 	policies, _ := exported["guardrail_policies"].([]any)
@@ -145,7 +108,7 @@ func (s *service) installationToken(owner *harness.Caller, name string) *harness
 	return &harness.Caller{Name: name + " token", Token: token["secret"].(string)}
 }
 
-func (s *service) seedPromotion(owner *harness.Caller, fixture canaryFixture) (*harness.Caller, string) {
+func (s *service) seedPromotion(owner *harness.Caller, fixture canaryFixture) *harness.Caller {
 	s.T.Helper()
 	operator := s.installationToken(owner, "promotion")
 
@@ -158,10 +121,6 @@ func (s *service) seedPromotion(owner *harness.Caller, fixture canaryFixture) (*
 	s.Want(operator, "GET", missingProjects, nil, nil, http.StatusNotFound)
 	s.Want(operator, "POST", missingProjects, map[string]any{"name": "Missing parent"}, harness.Idempotent(), http.StatusNotFound)
 	second := s.Want(operator, "POST", "/api/v1/organizations/"+organization+"/projects", map[string]any{"name": "Promotion-Second"}, harness.Idempotent(), http.StatusCreated)["id"].(string)
-	template := s.Want(operator, "POST", "/api/v1/route-templates", map[string]any{
-		"name": "promotion-template", "provider_selector": "provider:" + fixture.ids["provider_id"], "model_filter": "*",
-		"slug_pattern": "templated-{model}", "overall_timeout_ms": 5000, "max_attempts": 1, "project_id": fixture.project,
-	}, harness.Idempotent(), http.StatusCreated)
 	price := func(model, input string) map[string]any {
 		return map[string]any{"provider_kind": "openai_compatible", "provider_id": fixture.ids["provider_id"], "model": model, "operation": "generation", "currency": "USD", "input_per_million": input, "output_per_million": "2.00"}
 	}
@@ -197,7 +156,7 @@ func (s *service) seedPromotion(owner *harness.Caller, fixture canaryFixture) (*
 	group("alpha", fixture.project)
 	mfa := s.Want(operator, "GET", "/api/v1/settings/auth.mfa_required", nil, nil, http.StatusOK)
 	s.Want(operator, "PUT", "/api/v1/settings/auth.mfa_required", map[string]any{"value": "true"}, harness.ETag(mfa), http.StatusOK)
-	return operator, template["id"].(string)
+	return operator
 }
 
 func assertSettledPlan(t *testing.T, plan map[string]any) {
@@ -230,7 +189,6 @@ func assertNormalizedDocument(t *testing.T, document map[string]any) {
 		assertSorted(t, list, items(document[list]), byName)
 	}
 	assertSorted(t, "routes", items(document["routes"]), func(r map[string]any) []string { return []string{text(r, "slug")} })
-	assertSorted(t, "templates", items(document["templates"]), func(r map[string]any) []string { return []string{text(r, "name")} })
 	assertSorted(t, "guardrails", items(document["guardrails"]), byProjectName)
 	assertSorted(t, "guardrail_policies", items(document["guardrail_policies"]), byProjectName)
 	mappings := items(document["scim_group_mappings"])
@@ -356,41 +314,19 @@ func testPromotionCLIReview(t *testing.T, s *service, operator *harness.Caller, 
 
 func testPromotionPolicyMembers(t *testing.T, s *service, operator *harness.Caller, document map[string]any) {
 	t.Helper()
-	for _, section := range []string{"routes", "templates"} {
-		for _, tc := range []struct {
-			policy string
-			valid  bool
-		}{
-			{`{"constraints":{"max_cost":"1.00"},"defaults":{"allow_fallbacks":false}}`, true},
-			{`{"constraints":null,"defaults":null}`, true},
-			{`{"constraints":{"max_cost":null},"defaults":{"strategy":null}}`, true},
-			{`{"constraints":{"max_costt":"1.00"}}`, true},
-			{`{"defaults":{"allow_fallbackss":false}}`, true},
-		} {
-			encoded, err := json.Marshal(document)
-			if err != nil {
-				t.Fatal(err)
-			}
-			var changed map[string]any
-			if err := json.Unmarshal(encoded, &changed); err != nil {
-				t.Fatal(err)
-			}
-			entries := items(changed[section])
-			if len(entries) == 0 {
-				t.Fatalf("no %s fixture", section)
-			}
-			entries[0]["routing_policy"] = json.RawMessage(tc.policy)
-			if tc.valid {
-				s.Want(operator, "POST", "/api/v1/configuration/plan", map[string]any{"document": changed}, nil, http.StatusOK)
-				continue
-			}
-			for _, operation := range []string{"plan", "apply"} {
-				response := s.Want(operator, "POST", "/api/v1/configuration/"+operation, map[string]any{"document": changed}, harness.Idempotent(), http.StatusBadRequest)
-				if response["type"] != "https://openllmproxy.dev/problems/invalid_json" {
-					t.Fatalf("%s %s: %v", section, operation, response)
-				}
-			}
-		}
+	for _, policy := range []string{
+		`{"constraints":{"max_cost":"1.00"},"defaults":{"allow_fallbacks":false}}`,
+		`{"constraints":null,"defaults":null}`,
+		`{"constraints":{"max_cost":null},"defaults":{"strategy":null}}`,
+		`{"constraints":{"max_costt":"1.00"}}`,
+		`{"defaults":{"allow_fallbackss":false}}`,
+	} {
+		changed := maps.Clone(document)
+		routes := slices.Clone(items(document["routes"]))
+		routes[0] = maps.Clone(routes[0])
+		routes[0]["routing_policy"] = json.RawMessage(policy)
+		changed["routes"] = routes
+		s.Want(operator, "POST", "/api/v1/configuration/plan", map[string]any{"document": changed}, nil, http.StatusOK)
 	}
 }
 

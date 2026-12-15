@@ -47,7 +47,7 @@ type activationReply struct {
 }
 
 func checkActivationSlot(cfg connection.Configuration, slots []slotRow) (*slotRow, error) {
-	slot := selectProbeSlot(slots, cfg, nil)
+	slot := selectProbeSlot(slots, cfg)
 	if slot == nil {
 		return nil, problem.Fail(422, "credential_required", "Enable a credential slot before activating this connection.")
 	}
@@ -110,7 +110,7 @@ func buildRevisionModels(models []storedModel) ([]routing.RevisionModel, error) 
 		if len(m.Capabilities) == 0 {
 			return nil, problem.Fail(422, "certification_required", "Model "+m.UpstreamModel+" declares no capabilities.")
 		}
-		rm := routing.RevisionModel{ID: m.ID, UpstreamModel: m.UpstreamModel, DisplayName: m.DisplayName, Listing: m.Listing}
+		rm := routing.RevisionModel{ID: m.ID, UpstreamModel: m.UpstreamModel, DisplayName: m.DisplayName}
 		for _, c := range m.Capabilities {
 			rm.Capabilities = append(rm.Capabilities, routing.RevisionCapability{Operation: c.Operation, Surface: c.Surface, Mode: c.Mode, Source: c.Source, CertifiedAt: c.CertifiedAt, ToolCalls: c.ToolCalls})
 		}
@@ -184,9 +184,6 @@ func (s *Drafts) activateDraft(ctx context.Context, tx pgx.Tx, p authz.Principal
 		return activatedProvider{}, err
 	}
 	if _, err = tx.Exec(ctx, "UPDATE olp.providers SET state='active',active_revision=$2,active_revision_id=$3,draft_dirty=false,etag=$4,updated_at=now() WHERE id=$1", current.ID, revision, revisionID, etag); err != nil {
-		return activatedProvider{}, err
-	}
-	if err = s.activated(ctx, tx, current.ID, p.UserID()); err != nil {
 		return activatedProvider{}, err
 	}
 	generation, err := release.Publish(ctx, tx, p.UserID())

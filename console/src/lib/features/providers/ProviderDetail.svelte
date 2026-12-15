@@ -11,7 +11,8 @@
   import { resolve } from '$app/paths';
   import { useQueryClient } from '@tanstack/svelte-query';
   import { deleteProvider } from './providers';
-  import ProviderBulkModels from '#lib/features/providers/models/ProviderBulkModels.svelte';
+  import Advanced from '#lib/components/Advanced.svelte';
+  import ProviderCommitmentEditor from './billing/ProviderCommitmentEditor.svelte';
   import ProviderCredentialPool from '#lib/features/providers/credentials/ProviderCredentialPool.svelte';
   import { focusErrorSummary } from '#lib/editing/focusError.js';
   import { providerKeys } from '#lib/domain/providers/api.js';
@@ -23,12 +24,14 @@
   import ProviderCredentialsSection from '#lib/features/providers/credentials/ProviderCredentialsSection.svelte';
   import BillingImportSection from '#lib/features/providers/billing/BillingImportSection.svelte';
   import ProviderModelsSection from '#lib/features/providers/models/ProviderModelsSection.svelte';
-  import ProviderRevisionsSection from '#lib/features/providers/revisions/ProviderRevisionsSection.svelte';
   import ProviderValidationIssues from './ProviderValidationIssues.svelte';
   import { requiresGrant } from '#lib/features/providers/configuration/providerKindSpec.js';
   import { ProviderEditor } from './providerEditor.svelte';
   let { providerId }: { providerId: string } = $props();
-  const editor = new ProviderEditor(() => providerId);
+  const editor = new ProviderEditor(
+    () => providerId,
+    () => page.url.searchParams.get('view') === 'models'
+  );
   const queryClient = useQueryClient();
   const access = useRole();
   const canManage = $derived(editor.canManage);
@@ -41,8 +44,7 @@
   const loading = $derived(providerKinds.isPending || snapshot.isPending || Boolean(snapshot.data && !current));
   const VIEWS = [
     { key: 'settings', label: 'Settings' },
-    { key: 'models', label: 'Models' },
-    { key: 'revisions', label: 'Revisions' }
+    { key: 'models', label: 'Models' }
   ] as const;
   const view = $derived(VIEWS.find((item) => item.key === page.url.searchParams.get('view'))?.key ?? 'settings');
   const tabs = $derived(
@@ -118,8 +120,7 @@
     {#if current.pending_activation && current.active_revision != null}
       <div class="pending">
         <Callout tone="warning" title={`Revision ${current.active_revision} remains live`}>
-          The draft and its selected credential are not serving traffic. Activate the draft to replace the live
-          revision.
+          Use Save &amp; apply in Settings to publish pending changes.
         </Callout>
       </div>
     {/if}
@@ -128,15 +129,26 @@
         <ProviderConfigurationSection {current} {providerSpec} {editor} />
         <div class="side stack">
           <ProviderCredentialsSection {current} {providerSpec} {editor} />
-          <BillingImportSection provider={current} {canManage} />
         </div>
       </div>
-      <ProviderCredentialPool
-        provider={current}
-        {canManage}
-        grant={Boolean(providerSpec && requiresGrant(providerSpec, current.configuration.auth_mode))}
-        onChanged={editor.refresh}
-      />
+      <Advanced label="Billing, commitments & credential pool">
+        {#if editorView.draft}
+          <fieldset disabled={!canManage || Boolean(busy)}>
+            <ProviderCommitmentEditor
+              values={editorView.draft}
+              disabled={!canManage || Boolean(busy)}
+              onChange={editor.touch}
+            />
+          </fieldset>
+        {/if}
+        <BillingImportSection provider={current} {canManage} />
+        <ProviderCredentialPool
+          provider={current}
+          {canManage}
+          grant={Boolean(providerSpec && requiresGrant(providerSpec, current.configuration.auth_mode))}
+          onChanged={editor.refresh}
+        />
+      </Advanced>
       {#if current.state !== 'active' && access.allows('DELETE /api/v1/providers/{provider_id}')}<ConfirmAction
           danger
           label="Delete provider"
@@ -150,10 +162,7 @@
           }}
         />{/if}
     {:else if view === 'models'}
-      <ProviderBulkModels provider={current} {canManage} onChanged={editor.refresh} />
-      <ProviderModelsSection {current} {editor} />
-    {:else}
-      <ProviderRevisionsSection {current} {editor} />
+      <ProviderModelsSection {editor} />
     {/if}
   {/key}
 {/if}

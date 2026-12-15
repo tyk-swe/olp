@@ -1,10 +1,10 @@
 import { isAmount } from '#lib/editing/formats.js';
-import { normalizeDecimal } from '#lib/editing/validation.js';
+import { formProblem, normalizeDecimal, type Validation } from '#lib/editing/validation.js';
 import { validRouteSlug } from '#lib/routeIdentity.js';
 import type { components } from '#lib/management/schema.js';
 import type { RouteBehavior } from './routeBehavior.js';
 import { validatePassthroughConfig } from './routePassthrough.js';
-import type { EditableTarget } from './routeTargetModel.js';
+import { providerModel, type EditableTarget, type RouteModelOption } from './routeTargetModel.js';
 
 export type RouteEditorValues = {
   slug: string;
@@ -17,6 +17,18 @@ export type RouteEditorValues = {
   behavior?: RouteBehavior;
   selectorsError?: string | null;
 };
+
+export function routeValidation(
+  values: RouteEditorValues,
+  inventory?: RouteModelOption[]
+): Validation<RouteEditorValues, 'targets'> {
+  const issue = validateRouteEditor(values);
+  if (issue) return formProblem(issue);
+  if (inventory && values.targets.some((target) => !providerModel(target, inventory))) {
+    return { ok: false, fieldErrors: { targets: 'Choose an available provider model for each target.' } };
+  }
+  return { ok: true, value: values };
+}
 
 export function validateRouteEditor(values: RouteEditorValues): string | null {
   if (!validRouteSlug(values.slug)) {
@@ -35,6 +47,7 @@ export function validateRouteEditor(values: RouteEditorValues): string | null {
   )
     return 'Overall deadline must be between 1 and 3600000 ms.';
   for (const [index, target] of values.targets.entries()) {
+    if (!target.providerModelId) return `Choose a provider model for target ${index + 1}.`;
     if (!Number.isInteger(target.priority) || target.priority < 0 || target.priority > 32767)
       return 'Enter a priority between 0 and 32767 for target ' + (index + 1) + '.';
     if (target.weight != null && (!Number.isInteger(target.weight) || target.weight < 1 || target.weight > 1000000))

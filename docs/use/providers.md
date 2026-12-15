@@ -1,6 +1,6 @@
 # Providers and connection profiles
 
-A versioned provider profile selects the API dialect, hosting wrapper, authentication mode, and operation schemas for a provider connection. Every provider connection sets an explicit `profile_id` and `profile_revision` (currently `1` for built-in profiles, or the WebAssembly module digest for [plugin providers](plugins.md)). `GET /api/v1/provider-profiles` returns available revisions, operation dialects, allowed semantic headers and query settings, JSON schemas for operation defaults, and whether each profile may serve [strict routes](routing.md#route-fidelity). Selecting a profile declares the intended contract, while server-side certification and credential-slot validation remain explicit activation gates.
+A versioned provider profile selects the API dialect, hosting wrapper, authentication mode, and operation schemas for a provider connection. Every provider connection sets an explicit `profile_id` and `profile_revision` (currently `1` for built-in profiles, or the WebAssembly module digest for [plugin providers](plugins.md)). `GET /api/v1/provider-profiles` returns available revisions, operation dialects, allowed semantic headers and query settings, JSON schemas for operation defaults, and whether each profile may serve [strict routes](routing.md#route-fidelity). Selecting a profile determines which capabilities the connector offers by default.
 
 ## Choose a profile
 
@@ -16,7 +16,7 @@ olp api list_provider_profiles |
 ```
 
 A profile can support more operations than a particular account or model.
-Use [certification](routing.md#provider-lifecycle) to verify the operation,
+Use [credential slot validation](routing.md#provider-lifecycle) to verify the operation,
 surface and mode you intend to publish.
 
 ## Built-in profiles
@@ -84,7 +84,7 @@ Retrieval profiles are non-strict and take resource and filter rules from [cloud
 | `openai-moderation` | `openai` | `moderation` | `/moderations` |
 | `openai-input-tokens` | `openai` | `token_count` | `/responses/input_tokens` |
 
-For native Gemini embeddings, certify `embeddings` on the `gemini` surface in
+For native Gemini embeddings, declare `embeddings` on the `gemini` surface in
 `unary` mode. Use `gemini-generation` for `embedContent` and
 `gemini-batch-embeddings` for `batchEmbedContents`. Check the
 [Gemini model listing](compatibility.md#gemini-surface) to see which methods
@@ -96,7 +96,7 @@ Cohere Embed v2 retains `texts`, multimodal `inputs`, task type, `truncate`, dim
 
 `vertex-batch-prediction` and `bedrock-batch-inference` are batch-only control-plane profiles on the `native` surface (profile `strict: true`) that do not enable live generation. Routes targeting them must use **`transformed` fidelity** (`strict` routes return `target_capability`). Both require nonsecret `batch_storage` with `input_uri_prefix` and `output_uri_prefix` (`gs://` on Vertex; `s3://` plus IAM `role_arn` on Bedrock). For OpenAI-compatible third-party vendors with dedicated file and batch APIs, `groq-files-batches`, `mistral-files-batches`, and `together-files-batches` serve `openai_compatible` connections with `api_key` auth.
 
-Native generation dialects have no cross-protocol counterpart and serve `POST /native/{dialect}/models/{route}` on strict routes certified for `generation`/`native`:
+Native generation dialects have no cross-protocol counterpart and serve `POST /native/{dialect}/models/{route}` on strict routes configured for `generation`/`native`:
 
 - `mistral-fim` (with the `mistral` preset) calls `/v1/fim/completions` and meters streams as chat chunks ending in `[DONE]`.
 - `cohere-chat-v2` (`cohere-v2` profile with `cohere-native-v2` preset) calls `/v2/chat`, preserving documents, citations, tools, and thinking, and meters billed units from `message-end`.
@@ -110,7 +110,7 @@ Native generation dialects have no cross-protocol counterpart and serve `POST /n
 - `azure-v1-chat` and `azure-v1-responses` accept a resource origin or `/openai/v1` base (including Azure AI Foundry Models at `https://{resource}.services.ai.azure.com` with the deployment name as model) and reject `api_version`, `cloud_project`, and `cloud_region`. Entra token scope is `https://ai.azure.com/.default`.
 - `azure-legacy-chat` and `azure-legacy-responses` require a resource origin, dated `api_version` (`YYYY-MM-DD` or `YYYY-MM-DD-preview`), and `deployment` (in the path for Chat or body for Responses). Entra token scope is `https://cognitiveservices.azure.com/.default`.
 - Authentication modes are `api_key` (`Api-Key` header), `azure_default` (ambient managed, workload, or local identity), and `azure_client_secret` (strict JSON with `tenant_id`, `client_id`, and `client_secret`). Entra tokens cache per connection fingerprint and refresh 30 seconds before expiry over a bounded identity transport.
-- Legacy deployments also serve `image_generation`, `speech` (preview `api_version` such as `2025-04-01-preview`), and `transcription` on transformed routes (billable single-call certification, no streaming media, edits, variations, translation, or video). Azure v1 profiles do not serve media.
+- Legacy deployments also serve `image_generation`, `speech` (preview `api_version` such as `2025-04-01-preview`), and `transcription` on transformed routes (billable single-call validation, no streaming media, edits, variations, translation, or video). Azure v1 profiles do not serve media.
 - Files, Batches, Realtime, opt-in provider-retained Responses, and retained resources (`fine_tuning`, `vector_store`, `retrieval`, `container`) follow the [compatibility matrix](compatibility.md). For Azure AI Search, use the `azure_ai_search` kind and [retrieval](retrieval.md).
 
 ### Amazon Bedrock

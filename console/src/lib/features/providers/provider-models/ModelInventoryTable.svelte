@@ -29,7 +29,7 @@
       <tr>
         <th>Model</th><th>Provider</th><th>Context</th><th>Max output</th><th> Capabilities and source </th><th>
           Route eligibility
-        </th>
+        </th><th>Route</th>
       </tr>
     </thead><tbody>
       {#each inventory as entry (`${entry.provider_id}-${entry.model.id}`)}
@@ -84,6 +84,13 @@
                 {entry.model.enabled ? 'Enabled' : 'Disabled'}
               </span>
             </label>
+          </td>
+          <td>
+            {#if entry.model.enabled && entry.available}
+              <a class="table-link" href={`${resolve('routes/new')}?model=${encodeURIComponent(entry.model.id)}`}>
+                Create route
+              </a>
+            {/if}
           </td>
         </tr>
       {/each}

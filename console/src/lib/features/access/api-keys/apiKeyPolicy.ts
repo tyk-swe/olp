@@ -12,7 +12,7 @@ import { validateApiKey } from './keyValidation';
 import { policyForm, policyInput, policyError, type PolicyForm } from '../end-users/policy';
 import type { CreateApiKeyInput, UpdateApiKeyInput } from '#lib/features/access/api-keys/api.js';
 import { INCOMPLETE_DATE_TIME } from '#lib/editing/dateInput.js';
-import { normalizeDecimal, wholeNumber } from '#lib/editing/validation.js';
+import { normalizeDecimal, wholeNumber, type Validation } from '#lib/editing/validation.js';
 import type { ApiKey } from '#lib/domain/api-keys/api.js';
 import { dateTimeLocalValue } from '#lib/format.js';
 import type { components } from '#lib/management/schema.js';
@@ -160,9 +160,39 @@ export type ApiKeyPolicyContext = { readonly kind: 'create' } | { readonly kind:
 export type ApiKeyPolicyCommand =
   | { readonly kind: 'create'; readonly input: CreateApiKeyInput }
   | { readonly kind: 'update'; readonly key: ApiKey; readonly input: UpdateApiKeyInput };
-export type ApiKeyPolicyResult =
-  | { readonly ok: true; readonly command: ApiKeyPolicyCommand }
-  | { readonly ok: false; readonly errors: Record<string, string>; readonly formError: string };
+export const serverFields = {
+  name: 'name',
+  expires_at: 'expiresAt',
+  requests_per_minute: 'requestsPerMinute',
+  tokens_per_minute: 'tokensPerMinute',
+  monthly_cost_limit: 'monthlyCostLimit',
+  allowed_cidrs: 'allowedCIDRs',
+  max_concurrency: 'maxConcurrency',
+  daily_cost_limit: 'dailyCostLimit',
+  weekly_cost_limit: 'weeklyCostLimit',
+  priority: 'priority',
+  max_priority: 'maxPriority',
+  rotation_interval_days: 'rotationIntervalDays',
+  allowed_toolsets: 'allowedToolsets',
+  allowed_agents: 'allowedAgents',
+  allowed_route_groups: 'allowedRouteGroups',
+  limit_template: 'limitTemplate',
+  scopes: 'advanced',
+  allow_provider_state: 'advanced',
+  forbid_response_cache: 'advanced',
+  response_metadata: 'advanced',
+  budget_group_id: 'advanced',
+  route_limits: 'advanced',
+  run_limits: 'advanced',
+  end_user_source: 'advanced',
+  end_user_policy: 'advanced',
+  allowed_attribution_keys: 'advanced',
+  required_attribution_keys: 'advanced',
+  attribution_defaults: 'advanced'
+} as const;
+
+export type PolicyField = (typeof serverFields)[keyof typeof serverFields];
+export type ApiKeyPolicyResult = Validation<ApiKeyPolicyCommand, PolicyField>;
 
 export function compileApiKeyPolicy(
   form: ApiKeyFormState,
@@ -216,10 +246,11 @@ export function compileApiKeyPolicy(
             ? 'Route groups require a project-scoped key.'
             : '') ||
           (form.scopes.length ? '' : 'Select at least one scope.');
-  if (formError || Object.keys(errors).length) return { ok: false, errors, formError };
+  if (formError || Object.keys(errors).length)
+    return { ok: false, fieldErrors: { ...errors, ...(formError ? { advanced: formError } : {}) } };
   const input = buildApiKeyPolicyInput(form, editing);
-  if (context.kind === 'create') return { ok: true, command: { kind: 'create', input } };
+  if (context.kind === 'create') return { ok: true, value: { kind: 'create', input } };
   const { project_id: _project, ...update } = input;
   void _project;
-  return { ok: true, command: { kind: 'update', key: context.key, input: update } };
+  return { ok: true, value: { kind: 'update', key: context.key, input: update } };
 }

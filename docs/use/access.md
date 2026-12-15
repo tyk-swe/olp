@@ -94,7 +94,7 @@ Keys select `end_user_source` as `"header"`, `"native"` or `null`. Header mode r
 
 Identifiers match `^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`. Invalid, ambiguous or missing values refuse before dispatch without echoing them. The header stays local, while strict native fields preserve forwarding. Accounting stores only an installation- and project-separated `end_user` HMAC. Same-project keys correlate, and different projects do not. Because the caller supplies this identifier, treat it as attribution rather than authentication.
 
-To find a known identifier, POST `{"identifier":"customer-123"}` to `/api/v1/api-keys/{api_key_id}/end-user` with read and project authority plus browser CSRF proof. Use `dimension=end_user` in reports, where absent identity appears as `unidentified`.
+Use `dimension=end_user` in reports, where absent identity appears as `unidentified`.
 
 Key `end_user_policy` and project `GET` and `PUT /api/v1/projects/{project_id}/end-user-policy` support `defaults`, digest-keyed `overrides` and `blocked`. Project writes require `keys`, project-manager access and an ETag, and `{"policy":null}` clears the policy. A project policy requires every serving key in that project to select a source (`end_user_source_required`). Each boundary enforces RPM, TPM, concurrency and daily, weekly and monthly cost independently. Overrides replace all local defaults, so omitted dimensions are unlimited while template ceilings remain. Blocks win (`403 end_user_blocked`). Override and block lists each allow up to 256 lowercase SHA-256 digests. Realtime rechecks blocks and required identification.
 

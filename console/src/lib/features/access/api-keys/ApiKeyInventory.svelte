@@ -9,7 +9,8 @@
   import { confirmAction } from '#lib/components/confirm.js';
   import PageHeader from '#lib/components/PageHeader.svelte';
   import { useMutation } from '#lib/editing/action.svelte.js';
-  import { formProblem } from '#lib/editing/validation.js';
+  import SelectField from '#lib/components/SelectField.svelte';
+  import { validateOverlap } from './keyValidation';
   import QueryView from '#lib/components/QueryView.svelte';
   import ApiKeyTable from './ApiKeyTable.svelte';
   import { useServiceCapabilities } from '#lib/session/serviceCapabilities.svelte.js';
@@ -37,7 +38,13 @@
   import CursorPagination from '#lib/components/CursorPagination.svelte';
   import type { ApiKeyListState } from '#lib/features/access/api-keys/apiKeyListState.js';
 
-  const rotateMutation = useMutation();
+  const rotateMutation = useMutation<'overlap'>();
+  const overlapOptions = [
+    { value: '0', label: 'No overlap (immediate)' },
+    { value: '3600', label: '1 hour' },
+    { value: '86400', label: '24 hours' },
+    { value: 'custom', label: 'Custom' }
+  ] as const;
   const pauseMutation = useMutation();
   const resumeMutation = useMutation();
   const revokeMutation = useMutation();
@@ -57,8 +64,8 @@
 
   const queryClient = useQueryClient();
   let rotating = $state<ApiKey | null>(null);
-  let overlapSeconds = $state('0');
-  let rotationAttempted = $state(false);
+  let preset = $state<(typeof overlapOptions)[number]['value']>('0');
+  let overlapSeconds = $state('');
   let pauseSavedFor = $state('');
   const pauseRollout = createQuery(() => ({
     queryKey: apiKeyKeys.pauseRollout(pauseSavedFor),
@@ -98,28 +105,24 @@
 
   function openRotation(key: ApiKey) {
     rotating = key;
-    overlapSeconds = '0';
-    rotationAttempted = false;
+    preset = '0';
+    overlapSeconds = '';
     rotateMutation.reset();
   }
 
   async function rotate(key: ApiKey) {
     if (busy) return;
-    const overlap = overlapSeconds.trim();
-    if (!/^\d+$/.test(overlap) || Number(overlap) > 86400) {
-      rotateMutation.check(formProblem('Overlap must be a whole number of seconds from 0 to 86400.'));
-      return;
-    }
-    rotationAttempted = true;
+    const overlap = validateOverlap(preset === 'custom' ? overlapSeconds : preset);
+    if (!rotateMutation.check(overlap)) return;
     await rotateMutation.submit(
-      { key, seconds: Number(overlap) },
+      { key, seconds: overlap.value },
       (input, requestId) => rotateApiKey(input.key, input.seconds, requestId),
       async (replacement) => {
         rotating = null;
         onSecret(replacement, key);
         await queryClient.invalidateQueries({ queryKey: apiKeyKeys.root });
       },
-      { key: `rotate-${key.id}` }
+      { key: `rotate-${key.id}`, serverFields: { overlap_seconds: 'overlap' } }
     );
   }
 
@@ -262,14 +265,26 @@
           if (rotating) void rotate(rotating);
         }}
       >
-        <InputField
-          label="Previous-secret overlap (seconds)"
-          data-autofocus
-          inputmode="numeric"
-          bind:value={overlapSeconds}
-          disabled={busy || rotationAttempted}
-          hint="0 ends previous overlaps on gateway refresh. Up to 24 hours."
-        />
+        <fieldset class="stack" disabled={busy || Boolean(rotateMutation.error)}>
+          <SelectField
+            label="Previous secret overlap"
+            data-autofocus
+            bind:value={preset}
+            options={overlapOptions}
+            onchange={rotateMutation.dismiss}
+            hint={preset === '0' ? 'All previous secrets stop working on gateway refresh.' : undefined}
+            error={preset !== 'custom' ? rotateMutation.fieldErrors.overlap : undefined}
+          />
+          {#if preset === 'custom'}
+            <InputField
+              label="Previous-secret overlap (seconds)"
+              inputmode="numeric"
+              bind:value={overlapSeconds}
+              hint="0 to 86400 seconds (24 hours)."
+              error={rotateMutation.fieldErrors.overlap}
+            />
+          {/if}
+        </fieldset>
         {#if rotateMutation.error}<Callout tone="danger">
             {rotateMutation.error} Retry uses the same request and overlap to recover its result. Close this dialog to start
             a new rotation.

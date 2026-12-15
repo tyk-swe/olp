@@ -1,114 +1,45 @@
 <script lang="ts">
-  import InputField from '#lib/components/InputField.svelte';
-  import Skeleton from '#lib/components/Skeleton.svelte';
-  import type { ApiKey } from '#lib/domain/api-keys/api.js';
-  import type { ApiKeyFormState } from './apiKeyPolicy.js';
-  import type { useServiceCapabilities } from '#lib/session/serviceCapabilities.svelte.js';
   import { currentBudgetLimit } from '#lib/features/budgets/budgetLimit.js';
-  import { type listBudgetGroups } from '#lib/domain/budget-groups/api.js';
   import { budgetStateNote, budgetWindowState, type ApiKeyBudget, type BudgetState } from './budgetPresentation.js';
   import { formatBudget, formatDate, formatInteger } from '#lib/format.js';
 
-  let {
-    form = $bindable(),
-    errors,
-    canManage,
-    editing,
-    services,
-    groups,
-    matchingGroups
-  }: {
-    form: ApiKeyFormState;
-    errors: Record<string, string>;
-    canManage: boolean;
-    editing: ApiKey | null;
-    services: ReturnType<typeof useServiceCapabilities>;
-    groups: { isPending: boolean; data?: Awaited<ReturnType<typeof listBudgetGroups>> };
-    matchingGroups: Awaited<ReturnType<typeof listBudgetGroups>>;
-  } = $props();
+  let { budget }: { budget: ApiKeyBudget } = $props();
 </script>
 
-<section aria-labelledby="budget-heading">
-  <h2 id="budget-heading">Spending limits</h2>
-  <p class="section-help">
-    {services.limitsEnforced ? 'Estimates in installation currency and time zone.' : 'Saved only; not enforced yet.'}
-  </p>
-  <div class="form-grid budget-inputs">
-    <div class="form-field">
-      <label for="budget-group"> Shared budget group (optional) </label>{#if groups.isPending}<Skeleton
-          label="Loading groups…"
-          rows={1}
-        />{:else}<select id="budget-group" bind:value={form.budgetGroupId} disabled={!canManage}>
-          <option value="">No shared group</option>
-          {#each matchingGroups as group (group.id)}<option value={group.id}>
-              {group.name}
-            </option>{/each}
-        </select>{/if}
-    </div>
-    <InputField
-      label="Daily cost budget (optional)"
-      error={errors.dailyCostLimit}
-      inputmode="decimal"
-      placeholder="10.00"
-      bind:value={form.dailyCostLimit}
-      disabled={!canManage}
-    />
-    <InputField
-      label="Weekly cost budget (optional)"
-      error={errors.weeklyCostLimit}
-      inputmode="decimal"
-      placeholder="100.00"
-      bind:value={form.weeklyCostLimit}
-      disabled={!canManage}
-    />
-    <InputField
-      label="Monthly cost budget (optional)"
-      error={errors.monthlyCostLimit}
-      inputmode="decimal"
-      placeholder="100.00"
-      bind:value={form.monthlyCostLimit}
-      disabled={!canManage}
-    />
+{#snippet budgetWindow(label: string, window: ApiKeyBudget['daily'], state: BudgetState)}
+  {@const note = budgetStateNote(state)}
+  {@const limit = currentBudgetLimit(window)}
+  <div>
+    <span>{label} accrued / limit</span>
+    <strong class:danger-text={state === 'exhausted'}>
+      {formatBudget(window.accrued)} / {limit === null ? 'No limit' : formatBudget(limit)}
+    </strong>
+    <small>
+      Window ends (local time) {formatDate(window.window_ends_at)}
+    </small>
+    {#if note}<small class:danger-text={state === 'exhausted'}>
+        {note}
+      </small>{/if}
   </div>
-  {#snippet budgetWindow(label: string, window: ApiKeyBudget['daily'], state: BudgetState)}
-    {@const note = budgetStateNote(state)}
-    {@const limit = currentBudgetLimit(window)}
-    <div>
-      <span>{label} accrued / limit</span>
-      <strong class:danger-text={state === 'exhausted'}>
-        {formatBudget(window.accrued)} / {limit === null ? 'No limit' : formatBudget(limit)}
-      </strong>
-      <small>
-        Window ends (local time) {formatDate(window.window_ends_at)}
-      </small>
-      {#if note}<small class:danger-text={state === 'exhausted'}>
-          {note}
-        </small>{/if}
-    </div>
-  {/snippet}
+{/snippet}
 
-  {#if editing && services.limitsEnforced}
-    {@const daily = budgetWindowState(editing.budget, 'daily')}
-    {@const monthly = budgetWindowState(editing.budget, 'monthly')}
-    <div class="budget-detail" role="region" aria-label="Current spend budget">
-      {@render budgetWindow('Daily', editing.budget.daily, daily)}
-      {#if editing.budget.weekly}
-        {@render budgetWindow('Weekly', editing.budget.weekly, budgetWindowState(editing.budget, 'weekly'))}
-      {/if}
-      {@render budgetWindow('Monthly', editing.budget.monthly, monthly)}
-      <div>
-        <span>Unpriced attempts this budget month</span>
-        <strong>{formatInteger(editing.budget.unpriced_attempts)}</strong>
-        <small>Unpriced attempts accrue 0 toward cost budgets.</small>
-      </div>
-    </div>
+<div class="budget-detail" role="region" aria-label="Current spend budget">
+  {@render budgetWindow('Daily', budget.daily, budgetWindowState(budget, 'daily'))}
+  {#if budget.weekly}
+    {@render budgetWindow('Weekly', budget.weekly, budgetWindowState(budget, 'weekly'))}
   {/if}
-</section>
+  {@render budgetWindow('Monthly', budget.monthly, budgetWindowState(budget, 'monthly'))}
+  <div>
+    <span>Unpriced attempts this budget month</span>
+    <strong>{formatInteger(budget.unpriced_attempts)}</strong>
+    <small>Unpriced attempts accrue 0 toward cost budgets.</small>
+  </div>
+</div>
 
 <style>
   .budget-detail {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr));
     gap: var(--space-tight);
   }
 

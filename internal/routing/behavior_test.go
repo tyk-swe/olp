@@ -316,10 +316,6 @@ func TestRouteWalkKeepsDelegatedFallbacksBehindNestedServingFallbacks(t *testing
 	if !descended.Visited(named.Slug) || !descended.Visited(serving.Slug) || !descended.Visited(nested.Slug) {
 		t.Fatal("traversal forgot a visited route")
 	}
-	pending := first.Pending()
-	if len(pending) != 2 || pending[0].Route != "serving-backup" || pending[1].Route != "named-backup" {
-		t.Fatalf("remaining fallbacks = %+v", pending)
-	}
 	if _, step, ok := walk.Next(); !ok || step.Route != nested.Slug {
 		t.Fatalf("advancing a copy changed the earlier traversal, step %+v", step)
 	}

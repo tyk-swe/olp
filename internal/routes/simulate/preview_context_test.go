@@ -27,8 +27,8 @@ func TestPreviewExplainsWhatConsumesContext(t *testing.T) {
 	}
 	large := explainContextFixture(t, snapshot, route, wire.Chat, request(strings.Repeat(private+" ", 512)), nil)
 	small := explainContextFixture(t, snapshot, route, wire.Chat, request("Search filter."), nil)
-	for _, leg := range []simulatedLeg{large, small} {
-		for _, decision := range leg.Decisions {
+	for _, leg := range [][]inspectedDecision{large, small} {
+		for _, decision := range leg {
 			window := decision.ContextWindow
 			if window == nil || window.InputBreakdown == nil || decision.EstimatedInputTokens == nil || decision.EstimateProvenance == nil ||
 				decision.RequestedOutputTokens == nil || *decision.RequestedOutputTokens != 64 {
@@ -162,7 +162,7 @@ func contextPreviewFixture() (*routing.Snapshot, routing.Route) {
 	}, route
 }
 
-func explainContextFixture(t *testing.T, snapshot *routing.Snapshot, route routing.Route, family wire.Format, request json.RawMessage, fixed *int64) simulatedLeg {
+func explainContextFixture(t *testing.T, snapshot *routing.Snapshot, route routing.Route, family wire.Format, request json.RawMessage, fixed *int64) []inspectedDecision {
 	t.Helper()
 	s := NewAPI(&access.Server{}, Config{})
 	input := simulationInput{
@@ -173,17 +173,17 @@ func explainContextFixture(t *testing.T, snapshot *routing.Snapshot, route routi
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(result.Legs) != 1 || len(result.Legs[0].Decisions) != len(route.Targets) {
+	if len(result) != len(route.Targets) {
 		t.Fatalf("unexpected simulation result: %+v", result)
 	}
-	return result.Legs[0]
+	return result
 }
 
-func decisionWithContextLimit(t *testing.T, leg simulatedLeg) inspectedDecision {
+func decisionWithContextLimit(t *testing.T, leg []inspectedDecision) inspectedDecision {
 	t.Helper()
-	index := slices.IndexFunc(leg.Decisions, func(decision inspectedDecision) bool { return decision.ContextLength != nil })
+	index := slices.IndexFunc(leg, func(decision inspectedDecision) bool { return decision.ContextLength != nil })
 	if index < 0 {
 		t.Fatal("fixture produced no decision with a context limit")
 	}
-	return leg.Decisions[index]
+	return leg[index]
 }

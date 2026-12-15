@@ -79,12 +79,11 @@ func newProviderAPITestEnv(t *testing.T, external *stubExternalSecrets) provider
 	var server *providers.Server
 	client := managementHTTPAs(t, pool, ownerID, func(mux *http.ServeMux, accessServer *access.Server, security managementSecurity) {
 		deps := providers.Deps{
-			Access:    accessServer,
-			Secrets:   security.store,
-			Egress:    &policy,
-			Getenv:    func(string) string { return "" },
-			Activated: func(context.Context, pgx.Tx, string, string) error { return nil },
-			Log:       slog.New(slog.DiscardHandler),
+			Access:  accessServer,
+			Secrets: security.store,
+			Egress:  &policy,
+			Getenv:  func(string) string { return "" },
+			Log:     slog.New(slog.DiscardHandler),
 		}
 		if external != nil {
 			deps.ExternalSecrets = external
@@ -178,16 +177,6 @@ func TestExternalSecretActivationSkipsInstallationLock(t *testing.T) {
 		t.Fatalf("probe external resolve calls = %d, want 1", probeCalls.Load())
 	}
 
-	certRes := env.call(t, http.MethodPost, "/api/v1/providers/"+providerID+"/models/"+modelID+"/certify", "", initialETag, "")
-	if certRes.status != http.StatusOK {
-		t.Fatalf("certify HTTP %d: %s", certRes.status, certRes.body)
-	}
-	var certified struct {
-		Status string `json:"status"`
-	}
-	if err := json.Unmarshal(certRes.body, &certified); err != nil || certified.Status != "certified" {
-		t.Fatalf("certify body = %s, want status certified", certRes.body)
-	}
 	currentETag := func() string {
 		t.Helper()
 		var etag string

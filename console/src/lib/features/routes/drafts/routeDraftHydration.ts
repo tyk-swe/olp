@@ -1,8 +1,9 @@
+import type { RouteRevision } from '../revisions/revisionApi.js';
 import type { RouteDraft } from '#lib/features/routes/api.js';
 import type { RouteBehavior } from './routeBehavior.js';
 import type { EditableTarget } from './routeTargetModel.js';
 
-export function hydrateRouteBehavior(current: RouteDraft): RouteBehavior {
+export function hydrateRouteBehavior(current: RouteDraft | RouteRevision): RouteBehavior {
   return {
     fallbacks: current.fallbacks,
     selectors: current.selectors,
@@ -23,7 +24,7 @@ export function hydrateRouteBehavior(current: RouteDraft): RouteBehavior {
   };
 }
 
-export function hydrateRouteTargets(current: RouteDraft): EditableTarget[] {
+export function hydrateRouteTargets(current: RouteDraft | RouteRevision): EditableTarget[] {
   return current.targets.map((target) => ({
     providerModelId: target.provider_model_id,
     priority: target.priority,
