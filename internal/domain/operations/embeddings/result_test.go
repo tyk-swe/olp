@@ -65,6 +65,15 @@ func TestEmbeddingResultUsage(t *testing.T) {
 			if got := describeUsage(definition, view, err); got != tc.want {
 				t.Fatalf("usage = %s, want %s: %v", got, tc.want, err)
 			}
+			if err == nil {
+				if first := definition.Usage(view); first != nil && first.MediaUnits != nil {
+					original := *first.MediaUnits
+					*first.MediaUnits = "99"
+					if second := definition.Usage(view); second == nil || second.MediaUnits == nil || *second.MediaUnits != original {
+						t.Fatalf("mutating Usage.MediaUnits leaked into view: got %v, want %q", second, original)
+					}
+				}
+			}
 		})
 	}
 }

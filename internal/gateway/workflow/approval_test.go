@@ -4,22 +4,29 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
+	"io"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/tyk-swe/olp/internal/agents/runs"
+	"github.com/tyk-swe/olp/internal/domain/guardrail"
+	"github.com/tyk-swe/olp/internal/domain/protocols"
 	"github.com/tyk-swe/olp/internal/domain/protocols/openai"
 	"github.com/tyk-swe/olp/internal/domain/protocols/sse"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/guardeval"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
+	"github.com/tyk-swe/olp/internal/guardrails"
 	"github.com/tyk-swe/olp/internal/identity/authority"
+	"github.com/tyk-swe/olp/internal/limits"
 	"github.com/tyk-swe/olp/internal/mcp"
 	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/internal/routing"
+	"github.com/tyk-swe/olp/internal/usage/rates"
 )
 
 const created = 1700000000
@@ -222,5 +229,224 @@ func TestMixedToolCallsResumeAfterApproval(t *testing.T) {
 	}
 	if len(messages) < len(want) || !slices.Equal(messages[len(messages)-len(want):], want) {
 		t.Fatalf("continued messages = %s", raw)
+	}
+}
+
+func TestCallerControlsStayLocal(t *testing.T) {
+	t.Parallel()
+	route := (&script{}).CurrentRoute()
+	for _, tc := range []struct{ fields, code string }{
+		{`"olp_toolsets":["tools"],"olp_run_limits":{"max_duration_seconds":30}`, ""},
+		{`"olp_toolsets":["other"]`, "toolset_not_permitted"},
+		{`"olp_toolsets":["tools","tools"]`, "toolset_not_permitted"},
+		{`"olp_run_limits":{"max_iterations":0}`, "invalid_run_limits"},
+	} {
+		parsed, err := openai.Parse(wire.Chat, []byte("{"+tc.fields+","+chatRequest[1:]))
+		if err != nil {
+			t.Fatal(err)
+		}
+		controls, clean, failure := ParseControls(route, &limits.WorkflowBounds{MaxDurationSeconds: new(int64(12))}, parsed)
+		if tc.code != "" {
+			if failure == nil || failure.Code != tc.code {
+				t.Fatal(tc, failure)
+			}
+			continue
+		}
+		if failure != nil ||
+			controls.CapTimeout(time.Minute) != 12*time.Second ||
+			controls.CapTimeout(time.Second) != time.Second ||
+			len(clean.Field("olp_toolsets"))+len(clean.Field("olp_run_limits")) != 0 ||
+			!bytes.Equal(clean.Field("messages"), parsed.Field("messages")) {
+			t.Fatal(tc, failure)
+		}
+	}
+}
+
+func TestToolLoopStopsBeforeExcessDispatch(t *testing.T) {
+	t.Parallel()
+	const reply = `{"choices":[{"finish_reason":"tool_calls","message":{"role":"assistant","tool_calls":[{"id":"a","type":"function","function":{"name":"lookup","arguments":"{}"}}]}}]}`
+	for _, tc := range []struct {
+		bounds, code string
+		calls        int
+	}{
+		{`{"max_iterations":1}`, "tool_iteration_limit", 0},
+		{`{"max_tool_calls":1}`, "tool_call_limit", 1},
+		{`{"max_run_cost":"2"}`, "run_cost_unbounded", 0},
+	} {
+		t.Run(tc.code, func(t *testing.T) {
+			t.Parallel()
+			host := &script{t: t, store: &approvalStore{}, replies: []string{reply, strings.Replace(reply, `"id":"a"`, `"id":"b"`, 1)}}
+			run := host.prepare(wire.Chat, `{"olp_run_limits":`+tc.bounds+","+chatRequest[1:], nil)
+			if e := run.Start(t.Context(), authority.Authority{}); e != nil {
+				t.Fatal(e)
+			}
+			out := run.Execute(t.Context())
+			if out.Err == nil || out.Err.Code != tc.code || len(host.calls) != tc.calls || len(host.requests) != tc.calls+1 {
+				t.Fatalf("error %v calls %d turns %d", out.Err, len(host.calls), len(host.requests))
+			}
+		})
+	}
+}
+
+func TestResumeRechecksApprovalAndCurrentLimits(t *testing.T) {
+	t.Parallel()
+	store := &approvalStore{}
+	host := &script{
+		t:     t,
+		store: store,
+		replies: []string{
+			`{"choices":[{"finish_reason":"tool_calls","message":{"role":"assistant","tool_calls":[{"id":"a","type":"function","function":{"name":"update","arguments":"{}"}}]}}]}`,
+		},
+	}
+	run := host.prepare(wire.Chat, chatRequest, nil)
+	if e := run.Start(t.Context(), authority.Authority{}); e != nil {
+		t.Fatal(e)
+	}
+	if out := run.Execute(t.Context()); out.Approval == nil {
+		t.Fatal(out.Err)
+	}
+	for _, tc := range []struct{ args, code string }{{`{"changed":true}`, "tool_approval_invalid"}, {"{}", "tool_call_limit"}} {
+		request := run.request
+		request.Approval = json.RawMessage(`{"approved":true,"continuation_token":"token","arguments":{"a":` + tc.args + "}}")
+		request.Authority.Policy.RunLimits = &limits.WorkflowBounds{MaxToolCalls: new(int64(0))}
+		_, e := run.engine.Prepare(t.Context(), host, request)
+		if e == nil || e.Code != tc.code || len(host.calls) != 0 || len(host.requests) != 1 {
+			t.Fatal(tc, e)
+		}
+	}
+}
+
+func TestCostCeilingIncludesEarlierTurns(t *testing.T) {
+	t.Parallel()
+	one, ok := rates.ParseCost("1")
+	if !ok {
+		t.Fatal("invalid price")
+	}
+	run := Run{priorCost: one, toolCost: one, bounds: limits.WorkflowBounds{MaxRunCost: new("4")}}
+	if e := run.checkCost(one, one); e != nil {
+		t.Fatal(e)
+	}
+	if e := run.checkCost(one, one.Add(one)); e == nil || e.Code != "run_cost_limit" {
+		t.Fatal(e)
+	}
+	if e := run.ModelCostLimit(routing.Attempt{}, quota.Evidence{}, nil); e == nil || e.Code != "run_cost_unbounded" {
+		t.Fatal(e)
+	}
+}
+
+func TestPruningRequiresCompleteValidScores(t *testing.T) {
+	t.Parallel()
+	answers := func(second string) []byte {
+		return fmt.Appendf(nil, `{"answers":{%q:{"type":"noul","noul":0.19},%q:{"type":"noul","noul":%s}}}`, protocols.WorkflowExchangeName(0), protocols.WorkflowExchangeName(1), second)
+	}
+	policy := guardrails.TypeSafePolicy{}
+	selected, e := parsePruningSelection(answers("0.2"), 2, policy)
+	if e != nil || !slices.Equal(selected, []int{0}) {
+		t.Fatal(selected, e)
+	}
+	for _, raw := range [][]byte{answers("1.1"), answers("null"), []byte(`{"answers":{}}`)} {
+		if got, e := parsePruningSelection(raw, 2, policy); e == nil || len(got) != 0 {
+			t.Fatal(got, e)
+		}
+		open := policy
+		open.Revision.OnError = guardrail.FailOpen
+		if got, e := parsePruningSelection(raw, 2, open); e != nil || len(got) != 0 {
+			t.Fatal(got, e)
+		}
+	}
+}
+
+func TestResponseMCPProjection(t *testing.T) {
+	t.Parallel()
+	tool := Tool{ToolsetID: "public", Definition: routing.MCPToolsetTool{Alias: "lookup", InputSchema: json.RawMessage(`{"type":"object"}`)}}
+	items := responseMCPListings([]string{"public"}, []Tool{tool, {ToolsetID: "private"}})
+	failed, err := responseMCPCall(tool, wire.ToolCall{Name: "lookup", Arguments: "{}"}, json.RawMessage(`{"isError":true,"content":["reason"]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	original := []byte(`{"id":"r","output":[{"type":"message","id":"answer"}]}`)
+	projected, err := projectResponseMCPItems(original, append(items, failed), 4096)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var response struct {
+		ID     string
+		Output []responseMCPItem
+	}
+	if err := json.Unmarshal(projected, &response); err != nil {
+		t.Fatal(err)
+	}
+	out := response.Output
+	if response.ID != "r" ||
+		len(out) != 3 ||
+		out[0].Tools == nil ||
+		len(*out[0].Tools) != 1 ||
+		(*out[0].Tools)[0].Name != "lookup" ||
+		out[1].Status != "failed" ||
+		out[1].Error == nil ||
+		string(out[1].Error.Content) != `["reason"]` ||
+		out[1].Output != "" ||
+		out[2].ID != "answer" {
+		t.Fatal(string(projected))
+	}
+	if _, err := projectResponseMCPItems(original, items, int64(len(original))); err == nil {
+		t.Fatal("oversized projection accepted")
+	}
+}
+
+func TestMCPStreamKeepsOutputIndexesAndTerminalInSync(t *testing.T) {
+	t.Parallel()
+	const raw = `data: {"type":"response.created","sequence_number":0,"response":{"id":"r","output":[]}}
+
+data: {"type":"response.output_item.added","sequence_number":1,"output_index":0,"item":{"type":"message","id":"answer"}}
+
+data: {"type":"response.completed","sequence_number":2,"response":{"id":"r","status":"completed","output":[{"type":"message","id":"answer"}]}}
+
+`
+	items := responseMCPListings([]string{"tools"}, nil)
+	projected, err := projectResponseMCPFrames([]byte(raw), items, 4096, 16384)
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoder := sse.NewDecoder(bytes.NewReader(projected), 4096)
+	for sequence, kind := range []string{
+		"response.created",
+		"response.output_item.added",
+		"response.output_item.done",
+		"response.output_item.added",
+		"response.completed",
+	} {
+		frame, err := decoder.NextFrame()
+		if err != nil {
+			t.Fatal(sequence, err)
+		}
+		var event struct {
+			Type     string
+			Sequence *int `json:"sequence_number"`
+			Index    *int `json:"output_index"`
+			Item     responseMCPItem
+			Response struct{ Output []responseMCPItem }
+		}
+		if err := json.Unmarshal([]byte(frame.Data), &event); err != nil || event.Type != kind || event.Sequence == nil || *event.Sequence != sequence {
+			t.Fatal(sequence, frame.Data, err)
+		}
+		switch sequence {
+		case 1, 2:
+			if event.Index == nil || *event.Index != 0 || event.Item.ID != items[0].ID {
+				t.Fatal(frame.Data)
+			}
+		case 3:
+			if event.Index == nil || *event.Index != 1 || event.Item.ID != "answer" {
+				t.Fatal(frame.Data)
+			}
+		case 4:
+			output := event.Response.Output
+			if len(output) != 2 || output[0].ID != items[0].ID || output[1].ID != "answer" {
+				t.Fatal(frame.Data)
+			}
+		}
+	}
+	if _, err := decoder.NextFrame(); err != io.EOF {
+		t.Fatal(err)
 	}
 }

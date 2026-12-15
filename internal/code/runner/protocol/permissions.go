@@ -71,7 +71,8 @@ func sensitivePath(file string) bool {
 }
 
 func Sensitive(part string) bool {
-	switch strings.ToLower(part) {
+	lower := strings.ToLower(part)
+	switch lower {
 	case ".azure", ".pki", ".password-store", ".git-credentials", ".kubeconfig", ".xauthority", ".iceauthority",
 		".codex", ".claude", ".gemini", ".pi", ".olp", "gcloud", "gh", "glab", "keyrings",
 		"credentials", "credentials.json", "auth.json", "account.json", "token", "tokens.json",
@@ -80,7 +81,7 @@ func Sensitive(part string) bool {
 	case ".ssh", ".aws", ".gnupg", ".config", ".docker", ".kube", ".netrc", ".git", ".npmrc", ".env":
 		return true
 	}
-	return strings.HasPrefix(part, ".env.")
+	return strings.HasPrefix(lower, ".env.")
 }
 
 func SafePath(file string) bool {

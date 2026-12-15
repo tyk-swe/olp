@@ -74,3 +74,27 @@ func TestUnmeteredCompletedTurnKeepsLiveSessionUsagePartial(t *testing.T) {
 		t.Fatalf("usage %+v, complete %v, error %v", u, complete, err)
 	}
 }
+
+func TestLiveRelayMergesSearchUsageAcrossTurns(t *testing.T) {
+	t.Parallel()
+	x := &kernel.Run{}
+	x.Plan.Leg.Route = &routing.Route{}
+	relay := liveRelay{x: x, maxBytes: 4096}
+	for _, frame := range []string{
+		`{"serverContent":{"groundingMetadata":{"webSearchQueries":["a","b"]}}}`,
+		`{"serverContent":{"turnComplete":true},"usageMetadata":{"promptTokenCount":3,"responseTokenCount":2}}`,
+		`{"serverContent":{"groundingMetadata":{"webSearchQueries":["c"]},"turnComplete":true},"usageMetadata":{"promptTokenCount":4,"responseTokenCount":1}}`,
+	} {
+		if _, _, err := relay.providerPayload([]byte(frame)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, complete, err := relay.finalize(duplex.Result{CloseCode: websocket.StatusNormalClosure})
+	if err != nil || !complete || got == nil || got.InputTokens != 7 || got.OutputTokens != 3 ||
+		got.ToolCalls["google_search_query"] != 3 || got.ToolCalls["google_search_prompt"] != 1 {
+		t.Fatalf("merged usage %+v complete %t %v", got, complete, err)
+	}
+	if _, _, err := relay.providerPayload([]byte(`{"setupComplete":{}}`)); !errors.Is(err, duplex.ErrProtocol) {
+		t.Fatalf("repeated setup %v", err)
+	}
+}

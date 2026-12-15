@@ -101,3 +101,43 @@ func TestSurfaceGuardsNilStoreAndSpoolAndWiresDigester(t *testing.T) {
 		t.Fatalf("lineDigest = %q, %v (digester=%+v), want configured digester output", got, ok, digester)
 	}
 }
+
+func TestBatchOutputProjectionRequiresAllLocalBindings(t *testing.T) {
+	t.Parallel()
+	raw := []byte(`{"name":"batches/native","metadata":{"model":"models/private","state":"BATCH_STATE_SUCCEEDED","output":{"responsesFile":"files/first"}},"response":{"responsesFile":"files/second"}}`)
+	batch, err := upstream.DecodeGeminiBatch(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name     string
+		bindings map[string]string
+		ok       bool
+	}{
+		{"partial", map[string]string{"files/first": "files/a"}, false},
+		{"complete", map[string]string{"files/first": "files/a", "files/second": "files/b"}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			object, err := prepareBatch(raw, batch, inputNames{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			body, err := object.project("local", "route", tc.bindings)
+			if !tc.ok {
+				if err == nil || len(body) != 0 {
+					t.Fatalf("exposed unbound output %s", body)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, name := range []string{"files/a", "files/b", "models/route", "batches/local"} {
+				if !bytes.Contains(body, []byte(name)) {
+					t.Errorf("missing %s in %s", name, body)
+				}
+			}
+		})
+	}
+}

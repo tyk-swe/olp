@@ -101,7 +101,7 @@ func Parse(raw []byte, limits oif.Limits) (Message, int) {
 	}
 	result, hasResult := root.Lookup("result")
 	failure, hasError := root.Lookup("error")
-	if !hasID || !hasResult && !hasError {
+	if !hasID || hasResult == hasError {
 		return Message{}, jsonrpc.CodeInvalidRequest
 	}
 	return Message{Kind: Response, ID: id.Bytes(), Result: result.Bytes(), Error: failure.Bytes()}, 0

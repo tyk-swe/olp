@@ -1,0 +1,267 @@
+package native
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+	"github.com/tyk-swe/olp/internal/connectors"
+	"github.com/tyk-swe/olp/internal/connectors/contracts/duplex"
+	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
+	relay "github.com/tyk-swe/olp/internal/gateway/duplex"
+	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/identity/authority"
+	"github.com/tyk-swe/olp/internal/platform/egress"
+	"github.com/tyk-swe/olp/internal/release"
+	"github.com/tyk-swe/olp/internal/routing"
+	"github.com/tyk-swe/olp/internal/usage/signals"
+)
+
+type offlineRuntime struct{ kernel.Runtime }
+
+func (offlineRuntime) Release() *release.Release { return nil }
+
+func TestNativeRoutes(t *testing.T) {
+	t.Parallel()
+	k := kernel.New(kernel.Options{Runtime: offlineRuntime{}, Log: slog.New(slog.DiscardHandler), Getenv: func(string) string { return "" }, Egress: &egress.Policy{}}, kernel.Config{MaxInFlight: 1})
+	mux := http.NewServeMux()
+	Register(Dependencies{Entry: k.Entry, Settle: k.Settle, Infer: func(f wire.Format, opts kernel.InferenceOptions) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			_, _ = w.Write([]byte(string(f) + "/" + opts.Dialect + "/" + r.PathValue("model")))
+		}
+	}}, mux)
+	for _, tc := range []struct {
+		dialect  string
+		family   wire.Format
+		fallback string
+	}{
+		{wire.Dialect(wire.MistralFIM), wire.MistralFIM, ""}, {wire.Dialect(wire.CohereChat), wire.CohereChat, ""}, {"custom", "", "custom"},
+	} {
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest("POST", "/native/"+tc.dialect+"/models/local", nil))
+		if w.Body.String() != string(tc.family)+"/"+tc.fallback+"/local" {
+			t.Fatalf("dialect %s routed to %s", tc.dialect, w.Body)
+		}
+	}
+	for _, tc := range []struct {
+		dialect, origin, code string
+		status                int
+	}{
+		{"unknown", "", "not_found", 404},
+		{duplex.BedrockRealtime, "https://foreign.test", "origin_forbidden", 403},
+		{duplex.BedrockRealtime, "", "websocket_upgrade_required", 400},
+	} {
+		r := httptest.NewRequest("GET", "/native/"+tc.dialect+"/sessions/local", nil)
+		if tc.origin != "" {
+			r.Header.Set("Origin", tc.origin)
+		}
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, r)
+		if w.Code != tc.status || !strings.Contains(w.Body.String(), tc.code) {
+			t.Fatalf("handshake %d %s", w.Code, w.Body)
+		}
+	}
+}
+
+func newRelay(t *testing.T) *duplexRelay {
+	t.Helper()
+	template, err := duplex.Compile(duplex.Config{Model: "fixture", Provider: connectors.Config{
+		Kind: connectors.KindBedrock, VendorID: "amazon-bedrock", ProfileID: duplex.BedrockRealtime,
+		ProfileRevision: connectors.ProfileRevision, AuthMode: connectors.AuthStatic, CloudRegion: "us-east-1",
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	x := &kernel.Run{}
+	x.Accounting.SensitiveRef().Add("provider-secret")
+	return &duplexRelay{x: x, observer: template.Observer(4096), transport: template.Transport(), maxBytes: 4096}
+}
+
+func TestDuplexFramesAndProviderFailure(t *testing.T) {
+	t.Parallel()
+	st := newRelay(t)
+	input := []byte(`{"event":{"textInput":{"content":"hello"}}}`)
+	got, err := st.onClientFrame(websocket.MessageBinary, input)
+	if err != nil || !bytes.Equal(got, input) {
+		t.Fatalf("client frame %s %v", got, err)
+	}
+	if _, err := st.onClientFrame(websocket.MessageText, []byte(`{"event":{"completionStart":{}}}`)); !errors.Is(err, relay.ErrClientProtocol) {
+		t.Fatalf("client frame error %v", err)
+	}
+	if _, err := st.onProviderFrame(websocket.MessageText, input); !errors.Is(err, relay.ErrProtocol) {
+		t.Fatalf("provider frame error %v", err)
+	}
+	action, err := st.onProviderFrame(websocket.MessageText, []byte(`{"event":{"error":{"message":"invalid provider-secret"}}}`))
+	if err != nil || !errors.Is(action.StopErr, relay.ErrProviderError) || bytes.Contains(action.Payload, []byte("provider-secret")) || !bytes.Contains(action.Payload, []byte("invalid")) {
+		t.Fatalf("provider failure %+v %v", action, err)
+	}
+	if code, _ := st.resolveClose(relay.Result{FirstErr: action.StopErr}); code != websocket.StatusInternalError {
+		t.Fatalf("close code %v", code)
+	}
+}
+
+func TestDuplexCloseDuringAndAfterTurn(t *testing.T) {
+	t.Parallel()
+	st := newRelay(t)
+	send := func(raw string) {
+		t.Helper()
+		action, err := st.onProviderFrame(websocket.MessageText, []byte(raw))
+		if err != nil || action.StopErr != nil || string(action.Payload) != raw {
+			t.Fatalf("relay %s %v", action.Payload, err)
+		}
+	}
+	send(`{"event":{"completionStart":{}}}`)
+	normal := websocket.CloseError{Code: websocket.StatusNormalClosure}
+	code, err := st.resolveClose(relay.Result{FirstErr: normal})
+	if code != websocket.StatusInternalError || !errors.Is(err, relay.ErrIncomplete) {
+		t.Fatalf("early close %v %v", code, err)
+	}
+	if _, complete, err := st.finalize(relay.Result{ClientFailed: true, FirstErr: normal, CloseCode: normal.Code}); complete || !errors.Is(err, relay.ErrClientClosed) {
+		t.Fatalf("client close %t %v", complete, err)
+	}
+	send(`{"event":{"usageEvent":{"totalInputTokens":3,"totalOutputTokens":5,"totalTokens":8}}}`)
+	send(`{"event":{"completionEnd":{}}}`)
+	code, err = st.resolveClose(relay.Result{FirstErr: normal})
+	usage, complete, err := st.finalize(relay.Result{FirstErr: err, CloseCode: code})
+	if err != nil || !complete || usage == nil || usage.InputTokens != 3 || usage.OutputTokens != 5 || usage.TotalTokens != 8 {
+		t.Fatalf("final usage %+v complete %t err %v", usage, complete, err)
+	}
+}
+
+func TestDuplexSetupBindsModelAndBodyLimit(t *testing.T) {
+	t.Parallel()
+	const setup = `{"setup":{"model":"models/local"}}`
+	for _, tc := range []struct {
+		name, frame string
+		max         int64
+		code        websocket.StatusCode
+	}{
+		{"exact limit", setup, int64(len(setup)), 0},
+		{"wrong model", `{"setup":{"model":"models/other"}}`, 128, websocket.StatusPolicyViolation},
+		{"resumption", `{"setup":{"model":"local","sessionResumption":{"handle":"foreign"}}}`, 128, websocket.StatusPolicyViolation},
+		{"oversize", setup, int64(len(setup) - 1), websocket.StatusMessageTooBig},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			profile, ok := duplex.Lookup(duplex.VertexRealtime)
+			if !ok {
+				t.Fatal("missing duplex profile")
+			}
+			k := kernel.New(kernel.Options{Getenv: func(string) string { return "" }, Egress: &egress.Policy{}, Log: slog.New(slog.DiscardHandler)}, kernel.Config{MaxEventBytes: 1024})
+			tr := turn{surface: surface{kernel: Dependencies{Entry: k.Entry}}, descriptor: profile}
+			done := make(chan struct{})
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				defer close(done)
+				conn, err := websocket.Accept(w, r, nil)
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				defer func() { _ = conn.CloseNow() }()
+				frame, _, failure := tr.readSetup(r.Context(), conn, &routing.Route{Slug: "local", Behavior: routing.Behavior{MaxBodyBytes: &tc.max}})
+				if failure != nil {
+					if tc.code == 0 || failure.Code != tc.code || len(frame) != 0 {
+						t.Errorf("refused setup %q with %+v", frame, failure)
+					}
+					return
+				}
+				if tc.code != 0 || string(frame) != tc.frame {
+					t.Errorf("unexpected accepted setup %q", frame)
+				}
+			}))
+			defer server.Close()
+			conn, _, err := websocket.Dial(t.Context(), "ws"+strings.TrimPrefix(server.URL, "http"), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = conn.CloseNow() }()
+			if err := conn.Write(t.Context(), websocket.MessageText, []byte(tc.frame)); err != nil {
+				t.Fatal(err)
+			}
+			<-done
+		})
+	}
+}
+
+func (offlineRuntime) RoutingInputs() *signals.Inputs { return nil }
+func (offlineRuntime) Authenticate(token string) (*authority.Authority, error) {
+	return &authority.Authority{ID: token, Policy: authority.KeyPolicy{Scopes: []string{"inference"}}}, nil
+}
+
+func TestDuplexCredentials(t *testing.T) {
+	t.Parallel()
+	k := kernel.New(kernel.Options{Runtime: offlineRuntime{}, Log: slog.New(slog.DiscardHandler), Getenv: func(string) string { return "" }, Egress: &egress.Policy{}}, kernel.Config{})
+	s := surface{kernel: Dependencies{Entry: k.Entry}}
+	for _, tc := range []struct {
+		headers   http.Header
+		key, code string
+	}{
+		{nil, "", "invalid_api_key"},
+		{http.Header{"Authorization": {"Bearer first", "Bearer second"}}, "", "invalid_api_key"},
+		{http.Header{"Authorization": {"Bearer first"}, "X-Api-Key": {"second"}}, "first", ""},
+		{http.Header{"X-Api-Key": {" second "}, "X-Goog-Api-Key": {"third"}}, "second", ""},
+		{http.Header{"X-Goog-Api-Key": {" third "}}, "third", ""},
+		{http.Header{"X-Api-Key": {"key"}, "X-Olp-Attribution": {"[]"}}, "", "invalid_attribution"},
+	} {
+		r := httptest.NewRequest("GET", "/native/custom/sessions/route", nil)
+		r.Header = tc.headers
+		x := k.Entry.SessionCall(httptest.NewRecorder(), r, wire.NativeDuplex, "realtime")
+		caller, key, e := s.admitDuplexCaller(x, r)
+		if tc.code != "" {
+			if e == nil || e.Code != tc.code || key != "" {
+				t.Fatalf("headers %v key %q error %v", tc.headers, key, e)
+			}
+			continue
+		}
+		if e != nil || key != tc.key || caller.ID != tc.key {
+			t.Fatalf("headers %v caller %q key %q error %v", tc.headers, caller.ID, key, e)
+		}
+	}
+}
+
+type setupPeer struct {
+	kernel.DuplexPeer
+	reply    string
+	received *bytes.Buffer
+}
+
+func (p setupPeer) Read(context.Context) (websocket.MessageType, []byte, error) {
+	return websocket.MessageBinary, []byte(p.reply), nil
+}
+func (p setupPeer) Write(_ context.Context, kind websocket.MessageType, body []byte) error {
+	if kind != websocket.MessageBinary {
+		return errors.New("changed frame type")
+	}
+	_, err := p.received.Write(body)
+	return err
+}
+
+func TestSetupAcknowledgement(t *testing.T) {
+	t.Parallel()
+	template, err := duplex.Compile(duplex.Config{Model: "fixture", Provider: connectors.Config{
+		Kind: connectors.KindVertexAI, VendorID: "google-vertex", ProfileID: duplex.VertexRealtime, ProfileRevision: connectors.ProfileRevision,
+		AuthMode: connectors.AuthServiceAccount, Endpoint: "https://us-central1-aiplatform.googleapis.com", CloudProject: "project", CloudRegion: "us-central1",
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const ack = `{"setupComplete":{}}`
+	for _, reply := range []string{`{"serverContent":{"turnComplete":true}}`, "{", ack} {
+		var received bytes.Buffer
+		err := awaitSetupAck(t.Context(), setupPeer{reply: reply}, setupPeer{received: &received}, template.Observer(4096), time.Second)
+		if reply == ack {
+			if err != nil || received.String() != reply {
+				t.Fatalf("ack %q error %v", received.String(), err)
+			}
+		} else if !errors.Is(err, relay.ErrProtocol) || received.Len() != 0 {
+			t.Fatalf("invalid ack %s forwarded %q error %v", reply, received.String(), err)
+		}
+	}
+}

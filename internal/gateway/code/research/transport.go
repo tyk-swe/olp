@@ -66,7 +66,7 @@ func copyResearchUnaryResponse(w http.ResponseWriter, r *http.Request, response 
 			return false
 		}
 		raw, err = Response(raw, forwarding.method, forwarding.service)
-		if err != nil {
+		if err != nil || len(raw) == 0 {
 			refuse()
 			return false
 		}

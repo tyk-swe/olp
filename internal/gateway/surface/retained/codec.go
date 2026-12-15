@@ -336,7 +336,7 @@ func (s surface) retainedQuery(ctx context.Context, x *kernel.Run, e retained.En
 					return nil, fault.InvalidRequest("invalid_parameter", "order must be asc or desc.", &name)
 				}
 			case "filter":
-				if e.Action != "list" || e.Kind != "vector_store_file" || !strings.Contains("|in_progress|completed|failed|cancelled|", "|"+v+"|") {
+				if e.Action != "list" || e.Kind != "vector_store_file" || (v != "in_progress" && v != "completed" && v != "failed" && v != "cancelled") {
 					return nil, fault.InvalidRequest("invalid_parameter", "Unsupported list filter.", &name)
 				}
 			case "after", "before", "after_id", "before_id":

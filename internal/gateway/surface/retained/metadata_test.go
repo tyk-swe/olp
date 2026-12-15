@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/connectors/config"
 	"github.com/tyk-swe/olp/internal/domain/oif"
@@ -14,6 +15,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/routing"
+	"github.com/tyk-swe/olp/internal/usage/rates"
 )
 
 func TestRetainedMetadataAndBillingConstraints(t *testing.T) {
@@ -138,5 +140,153 @@ func TestRetainedMetadataAndBillingConstraints(t *testing.T) {
 				t.Fatalf("kept %s beyond the provider model, want %s", got, tc.kept)
 			}
 		})
+	}
+}
+
+func retainedDoc(t *testing.T, body string) oif.Document {
+	t.Helper()
+	d, err := oif.ParseJSON([]byte(body), oif.Limits{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return d
+}
+
+func TestRetainedModelAndCorrelationBinding(t *testing.T) {
+	t.Parallel()
+	pin := &kernel.Pin{Binding: pinned.Binding{Model: "alias", Provider: routing.Provider{Options: config.Options[string]{Bindings: map[string]connectors.Binding{"alias": {Model: "served"}}}}}}
+	r := &resources.Resource{UUID: uuid.New()}
+	for _, tc := range []struct{ kind, operation, field, want, marker string }{
+		{"vertex_tuning_job", "fine_tuning", "baseModel", "served", "labels"},
+		{"fine_tuning_job", "fine_tuning", "model", "served", "metadata"},
+		{"context_cache", "context_cache", "model", "models/served", ""},
+		{"eval_run", "eval", "model", "served", "metadata"},
+	} {
+		t.Run(tc.kind, func(t *testing.T) {
+			t.Parallel()
+			e := retained.Endpoint{Family: retained.Family{Kind: tc.kind, Operation: tc.operation}, Action: "create"}
+			d := retainedDoc(t, `{"`+tc.field+`":"alias","metadata":{"model":"alias"},"labels":{"keep":"yes"}}`)
+			bound, err := bindRetainedModel(d, e, pin)
+			if err != nil {
+				t.Fatal(err)
+			}
+			body, err := retainedCorrelationBody(e, r, bound.Bytes())
+			if err != nil {
+				t.Fatal(err)
+			}
+			root := retainedDoc(t, string(body)).Root()
+			model, _ := root.Lookup(tc.field)
+			if text, _ := model.Text(); text != tc.want {
+				t.Fatalf("model in %s", body)
+			}
+			metadata, _ := root.Lookup("metadata")
+			opaque, _ := metadata.Lookup("model")
+			if text, _ := opaque.Text(); text != "alias" {
+				t.Fatalf("application metadata changed in %s", body)
+			}
+			if tc.marker == "" {
+				if strings.Contains(string(body), r.UUID.String()) {
+					t.Fatalf("unexpected correlation %s", body)
+				}
+				return
+			}
+			dict, _ := root.Lookup(tc.marker)
+			marker, _ := dict.Lookup(resources.RetainedSubmissionMarkerField)
+			if value, _ := marker.Text(); value != r.UUID.String() {
+				t.Fatalf("missing correlation %s", body)
+			}
+		})
+	}
+}
+
+func TestRetainedGeminiFileReferences(t *testing.T) {
+	t.Parallel()
+	local := "gemini_file_" + strings.Repeat("a", 32)
+	path := "/gemini/v1beta/files/" + local
+	for _, ref := range []string{local, "files/" + local, "https://gateway.invalid" + path} {
+		if got, err := retainedGeminiFileID(ref); err != nil || got != local {
+			t.Errorf("%q = %q %v", ref, got, err)
+		}
+	}
+	for _, ref := range []string{"files/provider", path + "?key=x", path + "#section", "https://user@gateway.invalid" + path, path + "/more"} {
+		if _, err := retainedGeminiFileID(ref); err == nil {
+			t.Errorf("accepted %q", ref)
+		}
+	}
+	pin := &kernel.Pin{Binding: pinned.Binding{Provider: routing.Provider{Identity: config.Identity[string]{Endpoint: "https://provider.invalid/v1beta"}}}}
+	const valid = "https://provider.invalid/v1beta/files/item"
+	for _, uri := range []string{
+		valid,
+		valid + "?key=x",
+		valid + "#x",
+		valid + "2",
+		"https://provider.invalid.evil.invalid/files/item",
+		"https://user@provider.invalid/files/item",
+		"http://provider.invalid/files/item",
+		"https://provider.invalid:444/files/item",
+	} {
+		r := &resources.Resource{UpstreamID: "item", Metadata: []byte(`{"name":"files/item","uri":"` + uri + `"}`)}
+		got, err := retainedGeminiFileURI(r, pin)
+		if uri == valid && (err != nil || got != valid) || uri != valid && err == nil {
+			t.Errorf("%q returned %q %v", uri, got, err)
+		}
+	}
+}
+
+func TestEvalRunSourcesAndCostEvidence(t *testing.T) {
+	t.Parallel()
+	e := retained.Endpoint{Family: retained.Family{Kind: "eval_run"}, Action: "create"}
+	for _, tc := range []struct {
+		fields  string
+		allowed bool
+	}{
+		{`"model":"sample","sampling_params":{"tools":[{"type":"function"}]}`, true},
+		{`"model":"sample","sampling_params":{"tool_choice":{"type":"custom"}}`, true},
+		{`"model":""`, false},
+		{`"model":"sample","input_messages":{"type":"item_reference"}`, false},
+		{`"model":"sample","sampling_params":{"tools":[{"type":"file_search"}]}`, false},
+		{`"model":"sample","sampling_params":{"tool_choice":{"type":"web_search"}}`, false},
+	} {
+		doc := retainedDoc(t, `{"data_source":{"type":"responses","source":{"type":"file_id","id":"owned"},`+tc.fields+`}}`)
+		if err := validateEvalSource(doc.Root(), e); (err == nil) != tc.allowed {
+			t.Errorf("fields %s: %v", tc.fields, err)
+		}
+	}
+	flat := rates.TokenRates{InputPerMillion: new("0"), OutputPerMillion: new("1")}
+	for _, tc := range []struct {
+		price   rates.Price
+		allowed bool
+	}{
+		{rates.Price{TokenRates: flat}, true},
+		{rates.Price{TokenRates: rates.TokenRates{InputPerMillion: new("1")}}, false},
+		{rates.Price{TokenRates: flat, Tiers: []rates.PriceTier{{}}}, false},
+	} {
+		price := &rates.RoutingPrice{Price: tc.price}
+		if got := priceCovers(price, "eval", nil) && evalPricingSupported(price, nil, "", "", "sample"); got != tc.allowed {
+			t.Errorf("price %+v allowed %t", tc.price, got)
+		}
+	}
+}
+
+func TestCorrelationMarkerOnPartialUpdate(t *testing.T) {
+	t.Parallel()
+	endpoint := retained.Endpoint{Family: retained.Family{Kind: "vector_store"}, Action: "update"}
+	resource := &resources.Resource{UUID: uuid.New()}
+	const rename = `{"name":"new"}`
+	if got, err := retainedCorrelationBody(endpoint, resource, []byte(rename)); err != nil || string(got) != rename {
+		t.Fatalf("rename replaced metadata %s %v", got, err)
+	}
+	if _, err := retainedCorrelationBody(endpoint, resource, []byte(`{"metadata":[]}`)); err == nil {
+		t.Error("accepted invalid metadata")
+	}
+	for _, body := range []string{`{"metadata":null}`, `{"metadata":{"` + resources.RetainedSubmissionMarkerField + `":"caller"}}`} {
+		got, err := retainedCorrelationBody(endpoint, resource, []byte(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		field, _ := retainedDoc(t, string(got)).Lookup("/metadata/" + resources.RetainedSubmissionMarkerField)
+		if id, _ := field.Text(); id != resource.UUID.String() {
+			t.Errorf("marker in %s", got)
+		}
 	}
 }

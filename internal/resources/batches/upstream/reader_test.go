@@ -2,6 +2,7 @@ package upstream
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
@@ -320,5 +321,205 @@ func TestBatchModerationSettlesWithoutTokenCounters(t *testing.T) {
 		if err != nil || result.Kind != batches.ResultSucceeded || result.Usage.Evidence != usage.EvidenceUnobservedComplete {
 			t.Errorf("%s returned %s with evidence %v (%v)", endpoint, result.Kind, result.Usage.Evidence, err)
 		}
+	}
+}
+
+func TestSubmissionSearch(t *testing.T) {
+	t.Parallel()
+
+	fetch := func(token string, index int) ([]Snapshot, string, error) {
+		switch {
+		case token == "" && index == 0:
+			return []Snapshot{{ID: "skip"}, {ID: "known"}, {ID: "a"}}, "next", nil
+		case token == "next" && index == 1:
+			return []Snapshot{{ID: "b"}, {ID: "extra"}}, "unused", nil
+		default:
+			t.Fatalf("unexpected page %q %d", token, index)
+			return nil, "", nil
+		}
+	}
+	matches := func(s Snapshot) bool { return s.ID != "skip" }
+	got, err := findSubmission(t.Context(), func(_ context.Context, id string) (bool, error) {
+		if id == "skip" || id == "extra" {
+			t.Errorf("unnecessary lookup %s", id)
+		}
+		return id == "known", nil
+	}, fetch, matches)
+	if err != nil || len(got) != 2 || got[0].ID != "a" || got[1].ID != "b" {
+		t.Fatalf("ambiguous matches %+v %v", got, err)
+	}
+	if _, err := findSubmission(t.Context(), func(context.Context, string) (bool, error) { return false, context.Canceled }, fetch, matches); !errors.Is(err, context.Canceled) {
+		t.Errorf("lookup failure %v", err)
+	}
+	visit := func(int) (bool, error) { return false, nil }
+	if err := walkPages(func(string, int) ([]int, string, error) { return nil, "same", nil }, visit); !errors.Is(err, errListCursor) {
+		t.Errorf("stuck pagination %v", err)
+	}
+	if err := walkPages(func(_ string, i int) ([]int, string, error) { return nil, fmt.Sprint(i), nil }, visit); !errors.Is(err, errListPageLimit) {
+		t.Errorf("unbounded pagination %v", err)
+	}
+}
+
+func TestManagedProjectionAndListing(t *testing.T) {
+	t.Parallel()
+
+	body := []byte(`{"job":{"id":"job","status":"COMPLETED","endpoint":"/v1/responses","input_files":["a","b"],"output_file":"out","error_file":"err","total_requests":"5","succeeded_requests":3,"failed_requests":2,"created_at":123}}`)
+	projected, id, err := ProjectManagedBatch(connectors.BatchTogether, body, "24h")
+	if err != nil || id != "job" {
+		t.Fatalf("projection %s %v", projected, err)
+	}
+	s, err := decodeOpenAIBatch(projected)
+	if err != nil || s.ID != id || s.InputFileID != "a" || s.OutputFileID != "out" || s.ErrorFileID != "err" ||
+		!s.Terminal || s.Status != "completed" || *s.Expected != 5 || s.CreatedAt.Unix() != 123 {
+		t.Errorf("projected %+v %v", s, err)
+	}
+	for _, bad := range []string{`{"id":"x","status":"unknown"}`, `{"id":"x","status":"completed","request_counts":{"total":-1}}`, `{"id":"x","status":"completed","created_at":"bad"}`} {
+		if _, err := decodeOpenAIBatch([]byte(bad)); err == nil {
+			t.Errorf("accepted %s", bad)
+		}
+	}
+	listing := []byte(`{"data":[{"id":"a"},{"id":"b"}],"has_more":true}`)
+	if items, next, err := openAIListing(listing, 0); err != nil || next != "b" || len(items) != 2 {
+		t.Errorf("cursor %q %v", next, err)
+	}
+	if _, next, err := mistralListing(listing, 2); err != nil || next != "3" {
+		t.Errorf("page %q %v", next, err)
+	}
+	if _, _, err := openAIListing([]byte(`{"data":[{}],"has_more":true}`), 0); !errors.Is(err, errListCursor) {
+		t.Errorf("missing cursor %v", err)
+	}
+}
+
+func TestLineOutcomeAndEvidence(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		line      string
+		errorFile bool
+		kind      batches.ResultKind
+		complete  bool
+	}{
+		{`{"custom_id":"a","error":{"code":"BATCH_CANCELED"}}`, false, batches.ResultCancelled, true},
+		{`{"custom_id":"a","response":{"status_code":400,"body":{"error":{"code":"batch_expired"}}},"error":{"code":"other"}}`, false, batches.ResultExpired, true},
+		{`{"custom_id":"a","response":{"status_code":200,"body":null}}`, false, batches.ResultErrored, false},
+		{`{"custom_id":"a","response":{"status_code":200,"body":{"usage":{"input_tokens":2,"output_tokens":3,"total_tokens":5}}}}`, true, batches.ResultErrored, false},
+	} {
+		got, err := parseLine([]byte(tc.line), "/v1/responses", tc.errorFile)
+		if err != nil || got.Kind != tc.kind || got.CustomID != "a" || got.Usage.Evidence.Complete() != tc.complete ||
+			tc.errorFile && *got.Usage.InputTokens != 2 {
+			t.Errorf("%s: %+v %v", tc.line, got, err)
+		}
+	}
+	for _, line := range []string{"{}", `{"custom_id":"a","response":{"status_code":600}}`, `{"custom_id":"a","response":{"status_code":200,"body":[]}}`} {
+		if _, err := parseLine([]byte(line), "/v1/responses", false); err == nil {
+			t.Errorf("accepted %s", line)
+		}
+	}
+}
+
+func TestProviderResultConflicts(t *testing.T) {
+	t.Parallel()
+
+	for _, line := range []string{`{"key":"a","response":null}`, `{"key":"a","response":{},"error":{}}`, `{"error":{}}`} {
+		if _, err := parseGeminiLine([]byte(line), "model"); !errors.Is(err, batches.ErrCursorConflict) {
+			t.Errorf("%s: %v", line, err)
+		}
+	}
+	if r, err := parseGeminiLine([]byte(`{"key":"a","error":{}}`), "model"); err != nil ||
+		r.Kind != batches.ResultErrored || !r.Usage.Evidence.Complete() {
+		t.Errorf("gemini %+v %v", r, err)
+	}
+	for status, kind := range map[string]batches.ResultKind{
+		"errored":  batches.ResultErrored,
+		"canceled": batches.ResultCancelled,
+		"expired":  batches.ResultExpired,
+	} {
+		r, err := parseAnthropicLine(fmt.Appendf(nil, `{"custom_id":"a","result":{"type":%q}}`, status), "model")
+		if err != nil || r.Kind != kind || !r.Usage.Evidence.Complete() || r.Usage.Evidence.Observed() {
+			t.Errorf("%s: %+v %v", status, r, err)
+		}
+	}
+	const batch = `{"id":"a","processing_status":"canceling","created_at":"2025-01-01T00:00:00Z","request_counts":{"processing":1,"succeeded":2,"errored":3,"expired":4,"canceled":5}}`
+	if s, err := decodeAnthropicBatch([]byte(batch)); err != nil || s.Terminal || *s.Expected != 15 {
+		t.Errorf("canceling %+v %v", s, err)
+	}
+	if _, err := decodeAnthropicBatch([]byte(strings.Replace(batch, `"processing":1`, `"processing":9223372036854775807`, 1))); err == nil {
+		t.Error("accepted overflowing counts")
+	}
+	if _, err := parseVertexLine([]byte(`{"response":null}`), gcsObject{Name: "predictions.jsonl", Generation: "1"}, 1, "gemini-2.5-flash"); !errors.Is(err, ErrProviderConflict) {
+		t.Errorf("vertex null response = %v, want %v", err, ErrProviderConflict)
+	}
+}
+
+func TestCloudSettlementEvidence(t *testing.T) {
+	t.Parallel()
+
+	for _, counts := range []string{`"processedRecordCount":3,"inputTokenCount":1,"outputTokenCount":1`, `"processedRecordCount":1,"inputTokenCount":9223372036854775807,"outputTokenCount":1`, `"processedRecordCount":1`} {
+		if _, err := parseBedrockManifest([]byte(`{"totalRecordCount":2,` + counts + "}")); !errors.Is(err, ErrProviderConflict) {
+			t.Errorf("%s: %v", counts, err)
+		}
+	}
+	objects := []gcsObject{{Name: "first#part", Generation: "1"}, {Name: "second", Generation: "2"}}
+	for phase, start := range map[batches.Phase]int{batches.PhaseOutput: 0, batches.PhaseVertexDone: 1} {
+		pending, err := vertexPending(objects, batches.Cursor{Phase: phase, File: "first#part#1"})
+		if err != nil || !slices.Equal(pending, objects[start:]) {
+			t.Errorf("%s: %v %v", phase, pending, err)
+		}
+	}
+	if _, err := vertexPending(objects, batches.Cursor{File: "first#part#2"}); !errors.Is(err, batches.ErrCursorConflict) {
+		t.Errorf("changed generation %v", err)
+	}
+}
+
+func TestGeminiLifecycleAndRetainedMetadata(t *testing.T) {
+	t.Parallel()
+
+	body := []byte(`{
+ "name":"batches/job","state":"JOB_STATE_RUNNING",
+ "metadata":{"state":"BATCH_STATE_SUCCEEDED","input_config":{"file_name":"files/in"},
+ "createTime":"1970-01-01T01:00:05.999+01:00","batchStats":{"requestCount":"0"}},
+ "response":{"inlinedResponses":{"inlinedResponses":[{"key":"private"}]}},
+ "error":{"code":400,"message":"private"}
+ }`)
+	s, err := decodeGeminiSnapshot(body)
+	if err != nil || !s.Terminal || s.ID != "job" || s.InputFileID != "files/in" || s.OutputFileID != "inline:job" ||
+		s.Expected == nil || *s.Expected != 0 || s.CreatedAt.Unix() != 5 {
+		t.Fatalf("snapshot %+v %v", s, err)
+	}
+	metadata, err := GeminiMetadata(body, "model", "local", "files/in")
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept, err := DecodeGeminiLifecycle(metadata)
+	if err != nil || kept.State != s.Status || kept.InputFile != s.InputFileID || bytes.Contains(metadata, []byte("private")) {
+		t.Errorf("retained metadata %s %v", metadata, err)
+	}
+	for _, raw := range []string{`{"name":"batches/a/b","state":"JOB_STATE_RUNNING"}`, `{"name":"batches/a","state":"other"}`, `{"name":"a","state":"JOB_STATE_RUNNING","batchStats":{"requestCount":1.5}}`} {
+		if _, err := decodeGeminiSnapshot([]byte(raw)); !errors.Is(err, ErrProviderConflict) {
+			t.Errorf("%s: %v", raw, err)
+		}
+	}
+}
+
+func TestFilesMetadataKeepsLocalIdentity(t *testing.T) {
+	t.Parallel()
+
+	adoption, err := FilesMetadata(connectors.BatchMistral, []byte(`{"id":"remote","local_input_file_id":"other","metadata":{"source":"provider"}}`), "model", "local", json.RawMessage(`{"source":"client"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		ID       string                  `json:"id"`
+		Local    string                  `json:"local_input_file_id"`
+		Adapter  connectors.BatchAdapter `json:"adapter"`
+		Model    string                  `json:"upstream_model"`
+		Metadata map[string]string       `json:"metadata"`
+	}
+	if err := json.Unmarshal(adoption.Metadata, &got); err != nil {
+		t.Fatal(err)
+	}
+	if adoption.State != "validating" || got.ID != "" || got.Local != "local" ||
+		got.Adapter != connectors.BatchMistral || got.Model != "model" || got.Metadata["source"] != "client" {
+		t.Errorf("adoption %q %+v", adoption.State, got)
 	}
 }

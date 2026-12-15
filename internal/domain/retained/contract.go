@@ -3,6 +3,7 @@
 package retained
 
 import (
+	"encoding/json"
 	"errors"
 	"slices"
 	"strconv"
@@ -251,7 +252,11 @@ func (p PreparedRewrite) Bind(resolve func(kind, id string) (string, error)) (oi
 		if err != nil {
 			return oif.Document{}, err
 		}
-		changes = append(changes, oif.Change{Pointer: binding.pointer, Value: strconv.Quote(bound), Origin: oif.ResourceBinding, Reason: "owner-scoped retained resource"})
+		encoded, err := json.Marshal(bound)
+		if err != nil {
+			return oif.Document{}, err
+		}
+		changes = append(changes, oif.Change{Pointer: binding.pointer, Value: string(encoded), Origin: oif.ResourceBinding, Reason: "owner-scoped retained resource"})
 	}
 	return oif.Apply(p.source, changes)
 }
