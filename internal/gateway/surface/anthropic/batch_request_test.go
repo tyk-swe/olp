@@ -343,7 +343,7 @@ func TestAnthropicResourceRefusals(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer spool.Close()
+	defer func() { _ = spool.Close() }()
 	svc := resourcehttp.New(resourcehttp.Dependencies{Entry: k.Entry, Retained: k.Retained, Settle: k.Settle}, spool, staging.NewAdmission(spool.CapacityBytes()))
 	mux := http.NewServeMux()
 	Register(Dependencies{Entry: k.Entry, Retained: k.Retained, Settle: k.Settle, Infer: k.Inference.InferenceHandler}, svc, mux, &models.Handler{}, &resources.Store{}, spool)

@@ -42,7 +42,7 @@ done
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer p.Close()
+	defer func() { _ = p.Close() }()
 	if err := os.WriteFile(path, []byte("changed"), 0700); err != nil {
 		t.Fatal(err)
 	}

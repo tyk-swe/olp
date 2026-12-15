@@ -40,7 +40,7 @@ func TestConsoleAssets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer closeRoot()
+	defer func() { _ = closeRoot() }()
 	sum := sha256.Sum256([]byte("start()\n"))
 	script := "script-src 'self' 'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "'"
 	for _, tc := range []struct{ path, accept, body, coding, cache string }{
@@ -95,7 +95,7 @@ func TestUnbuiltConsole(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer closeRoot()
+	defer func() { _ = closeRoot() }()
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, httptest.NewRequest("GET", "/", nil))
 	if w.Code != 503 {

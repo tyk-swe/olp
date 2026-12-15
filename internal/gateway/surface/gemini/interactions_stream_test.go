@@ -79,7 +79,7 @@ func TestNonStoredInteractionRelay(t *testing.T) {
 			if bad != nil {
 				t.Fatal(bad)
 			}
-			defer response.Body.Close()
+			defer func() { _ = response.Body.Close() }()
 			call := turn{interactionsSurface: interactionsSurface{kernel: Dependencies{Entry: gw.Entry}}, x: x, w: w, r: req}
 			committed, err := call.relay(t.Context(), pin, response, binding{store: false})
 			fact := response.Exchange.Fact()

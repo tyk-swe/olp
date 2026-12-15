@@ -41,7 +41,7 @@ func TestRequestParameters(t *testing.T) {
 			t.Fatal(err)
 		}
 		body, err := io.ReadAll(req.Body)
-		req.Body.Close()
+		_ = req.Body.Close()
 		if err != nil || string(body) != string(args.Body) || req.Method != "PATCH" ||
 			req.URL.EscapedPath() != "/api/v1/items/one%20%3F%23" || req.URL.Query().Get("count") != "9007199254740993" ||
 			req.URL.Query().Get("enabled") != "false" || req.URL.Query().Get("name") != "a&b" {

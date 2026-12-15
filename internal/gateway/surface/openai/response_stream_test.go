@@ -284,7 +284,7 @@ func TestStoredStreamTerminalSettlement(t *testing.T) {
 			if failure != nil {
 				t.Fatal(failure)
 			}
-			defer response.Body.Close()
+			defer func() { _ = response.Body.Close() }()
 			stream := storedStream{surface: h.surface, x: x, resource: &resources.Resource{Kind: tc.kind}, exchange: response.Exchange}
 			seen := storedStreamStatus{}.after(tc.status)
 			stream.settle(seen, tc.status)

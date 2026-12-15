@@ -164,7 +164,7 @@ func TestDuplexSetupBindsModelAndBodyLimit(t *testing.T) {
 					t.Error(err)
 					return
 				}
-				defer conn.CloseNow()
+				defer func() { _ = conn.CloseNow() }()
 				frame, _, failure := tr.readSetup(r.Context(), conn, &routing.Route{Slug: "local", Behavior: routing.Behavior{MaxBodyBytes: &tc.max}})
 				if failure != nil {
 					if tc.code == 0 || failure.Code != tc.code || len(frame) != 0 {
@@ -181,7 +181,7 @@ func TestDuplexSetupBindsModelAndBodyLimit(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer conn.CloseNow()
+			defer func() { _ = conn.CloseNow() }()
 			if err := conn.Write(t.Context(), websocket.MessageText, []byte(tc.frame)); err != nil {
 				t.Fatal(err)
 			}

@@ -87,7 +87,7 @@ func TestRetainedFilePurposeAndUploadBounds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer part.Close()
+	defer func() { _ = part.Close() }()
 	data, err := io.ReadAll(part)
 	if err != nil || string(data) != "a\x00b" || h.Filename != file.Filename ||
 		h.Header.Get("Content-Type") != file.ContentType || sent.FormValue("purpose") != "evals" ||

@@ -136,7 +136,7 @@ func TestStagedDownload(t *testing.T) {
 			if e != nil {
 				t.Fatal(e)
 			}
-			defer resp.Body.Close()
+			defer func() { _ = resp.Body.Close() }()
 			opts := StagedDownload{Spool: s.spool, Filename: "result.txt", Transform: func(ctx context.Context, raw *staging.Artifact) (*staging.Artifact, *fault.Error) {
 				if raw.ContentLength != 8 {
 					t.Fatalf("raw length %d", raw.ContentLength)
@@ -262,7 +262,7 @@ func TestMultipartRoundTripAndCleanup(t *testing.T) {
 			if failure != nil {
 				t.Fatal(failure)
 			}
-			defer resp.Body.Close()
+			defer func() { _ = resp.Body.Close() }()
 			if resp.StatusCode != tc.status || s.spool.UsedBytes() != 0 {
 				t.Fatalf("uploaded status %d used %d", resp.StatusCode, s.spool.UsedBytes())
 			}

@@ -156,7 +156,7 @@ func TestBoundExchangeRefusals(t *testing.T) {
 	mux := localProvider(t, func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/v1/objects/redirect":
-			http.Redirect(w, r, "/unexpected", 307)
+			http.Redirect(w, r, "/unexpected", http.StatusTemporaryRedirect)
 		case "/v1/objects/large":
 			_, _ = io.WriteString(w, strings.Repeat("x", 129))
 		default:
