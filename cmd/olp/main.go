@@ -24,6 +24,7 @@ import (
 )
 
 const cliUsage = "usage: olp <all|gateway|control|worker|migrate|doctor|health-probe> [flags]\n" +
+	"       olp plugin-docker-proxy\n" +
 	"       olp init-secrets --dir DIR [--database-dir DIR]\n" +
 	"       olp setup-token [flags]\n" +
 	"       olp master-key <status|reencrypt|verify-retirement> [flags]\n" +
@@ -81,6 +82,11 @@ func runWithIO(ctx context.Context, args []string, getenv func(string) string, s
 		return runMaintenanceCommand(ctx, runner, command, options, MaintenanceOptions{})
 	case "master-key":
 		return runMasterKey(ctx, runner, options)
+	case "plugin-docker-proxy":
+		if len(options) != 0 {
+			return errors.New("plugin-docker-proxy takes no arguments")
+		}
+		return runDockerProxy(ctx, getenv)
 	case "init-secrets":
 		return initSecrets(options, stdout)
 	case "setup-token", "health-probe":

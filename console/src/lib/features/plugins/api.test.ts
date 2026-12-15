@@ -1,9 +1,10 @@
+import { listPlugins, getPluginIndex, type Plugin } from '#lib/domain/plugins/api.js';
 import { describe, expect, it } from 'vitest';
 import { json, problem, route, serve } from '#lib/session/test/transport.js';
 import * as api from './api';
 import { pluginProblem, pluginTitle } from './pluginIndex';
 
-const plugin: api.Plugin = {
+const plugin: Plugin = {
   digest: 'abcdef0123456789abcdef',
   etag: 'build-tag',
   abi_version: 2,
@@ -64,14 +65,14 @@ describe('plugin HTTP contracts', () => {
         422
       )
     );
-    const error = await api.listPlugins().catch((cause: unknown) => cause);
+    const error = await listPlugins().catch((cause: unknown) => cause);
     expect(pluginProblem(error)).toBe('Manifest is invalid (origins)');
     expect(pluginProblem(new Error('offline'))).toBe('offline');
     expect(pluginProblem(null)).toBe('The control API could not complete the request.');
     expect(pluginTitle(plugin)).toBe(`${plugin.manifest.name} ${plugin.manifest.version}`);
   });
 
-  it.each([api.listPlugins, api.getPluginIndex])('passes cancellation through a read request', async (load) => {
+  it.each([listPlugins, getPluginIndex])('passes cancellation through a read request', async (load) => {
     const controller = new AbortController();
     serve((request) => {
       controller.abort();

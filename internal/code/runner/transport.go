@@ -70,9 +70,12 @@ func (s *Service) initialize(parent context.Context, c *session, in protocol.Ini
 }
 
 func (s *Service) Command(ctx context.Context, id string, cmd protocol.Command) (protocol.Result, error) {
-	c := s.session(id)
+	c, node, err := s.online(ctx, id)
+	if err != nil {
+		return protocol.Result{}, err
+	}
 	if c == nil {
-		return s.remoteCommand(ctx, id, cmd)
+		return s.remoteCommand(ctx, node, cmd)
 	}
 	return s.command(ctx, c, cmd)
 }

@@ -22,7 +22,15 @@ import {
   validateWizardStep2,
   type WizardSubmission
 } from '#lib/features/code-mode/setup/setupWizard.js';
-import { codeRunnerAccount, codeAccount, codeClientConfiguration, codePool, codeRoute } from './test/fixtures';
+import {
+  pluginBuild,
+  codeRunner,
+  codeRunnerAccount,
+  codeAccount,
+  codeClientConfiguration,
+  codePool,
+  codeRoute
+} from './test/fixtures';
 
 vi.mock('#lib/components/confirm.js', () => ({ confirmAction: vi.fn() }));
 
@@ -928,4 +936,167 @@ it('blocks resource editor dialog dismissal while a write is in flight', async (
 
   heldSave.resolve(json({ ...route, etag: 'etag-2' }));
   await eventually(() => expect(onSaved).toHaveBeenCalledOnce());
+});
+
+it('stages a community build, follows live startup and publishes the activated account without leaving setup', async () => {
+  const events = new EventTarget();
+  const close = vi.fn();
+  const connected = vi.fn();
+  vi.stubGlobal(
+    'EventSource',
+    class {
+      constructor(url: string) {
+        connected(url);
+      }
+      addEventListener = events.addEventListener.bind(events);
+      close = close;
+    }
+  );
+  const build = pluginBuild();
+  const adapter = 'magpie-chat-' + 'a'.repeat(32);
+  const account = codeRunnerAccount({
+    adapter,
+    id: 'runner',
+    name: 'Studio',
+    runner: { placement: 'managed' },
+    models: ['main', 'main-fast']
+  });
+  const status = {
+    signed_in: false,
+    methods: [{ type: 'api', label: 'Token' }],
+    models: [],
+    fallback: false,
+    usage: false,
+    actions: false,
+    checkin: false,
+    renews: false
+  };
+  const signed = { ...status, signed_in: true };
+  const discovered = {
+    ...signed,
+    models: [...account.models, 'other'].map((id) => ({ id, protocol: 'chat' as const }))
+  };
+  const commands = vi.fn();
+  const stage = vi.fn();
+  const approval = vi.fn();
+  const launch = vi.fn();
+  const activate = vi.fn();
+  const pool = vi.fn();
+  const route = vi.fn();
+  const published = codeRoute({ models: account.models, adapters: [adapter] });
+  let online = false;
+  serve(
+    routes({
+      'GET /api/v1/code/accounts': () => ({ items: activate.mock.calls.length ? [account] : [] }),
+      'GET /api/v1/code/plugin-runtime': { enabled: true },
+      'GET /api/v1/code/plugin-builds': () => ({ items: approval.mock.calls.length ? [build] : [] }),
+      'GET /api/v1/code/plugin-registry': {
+        items: [
+          {
+            name: 'Studio plugin',
+            package: 'package',
+            description: 'Community',
+            source: 'community:package',
+            auth_types: [],
+            suggested_origins: []
+          }
+        ]
+      },
+      'POST /api/v1/code/plugin-stage-jobs': async (request) => {
+        stage(await request.json());
+        return { id: 'job' };
+      },
+      'GET /api/v1/code/plugin-stage-jobs/job': {
+        status: 'ready',
+        manifest: build.manifest,
+        suggested_origins: [{ origin: 'https://api.test', confidence: 'high', reason: 'Provider API' }]
+      },
+      'POST /api/v1/code/plugin-stage-jobs/job/approve': async (request) => {
+        approval(await request.json());
+        return build;
+      },
+      'POST /api/v1/code/plugin-runners/managed': async (request) => {
+        launch(await request.json());
+        return { id: account.id };
+      },
+      'GET /api/v1/code/plugin-runners': () => ({
+        items: [
+          codeRunner({
+            project_id: 'atlas',
+            execution_mode: 'container',
+            runtime_state: online ? 'running' : 'starting',
+            online,
+            signed_in: commands.mock.calls.length > 0,
+            status: commands.mock.calls.length > 1 ? discovered : commands.mock.calls.length ? signed : status
+          })
+        ]
+      }),
+      'POST /api/v1/code/plugin-runners/runner/commands': async (request) => {
+        commands(await request.json());
+        return { status: commands.mock.calls.length === 1 ? signed : discovered };
+      },
+      'POST /api/v1/code/plugin-runners/runner/activate': async (request) => {
+        activate(await request.json());
+        return { id: account.id };
+      },
+      'POST /api/v1/code/pools': async (request) => {
+        pool(await request.json());
+        return codePool({ account_ids: [account.id] });
+      },
+      'POST /api/v1/code/routes': async (request) => {
+        route(await request.json());
+        return published;
+      },
+      'POST /api/v1/code/routes/route-1/publish': published,
+      'GET /api/v1/code/routes/route-1/client-config': codeClientConfiguration({ configuration: 'studio-snippet' })
+    }),
+    ['self', 'read', 'configure', 'manage_plugins']
+  );
+  const { target } = mountWithState(
+    CodeSetupWizard,
+    { projectId: 'atlas', gatewayURL: 'https://olp.example', onGatewayURLChange: vi.fn(), onClose: vi.fn() },
+    { attach: true }
+  );
+  async function press(label: string) {
+    await eventually(() => expect(findButton(target, label)?.disabled).toBe(false));
+    clickButton(target, label);
+  }
+  await press('Connect a Magpie / community provider');
+  await press('Browse community providers or stage a custom source');
+  setFieldValue(findControl(target, 'Search community providers'), 'studio');
+  await press('Install');
+  await press('Start staging');
+  await press('Approve build');
+  expect(stage).toHaveBeenCalledWith({ source: 'community:package', include_pi: false });
+  await eventually(() =>
+    expect(approval).toHaveBeenCalledWith({ egress_mode: 'allowlist', allowed_origins: ['https://api.test'] })
+  );
+  await eventually(() => expect(findControl(target, 'Provider', HTMLSelectElement).value).toBe('sample'));
+  setFieldValue(findControl(target, 'Account name'), account.name);
+  await press('Launch & Connect');
+  await eventually(() => expect(connected).toHaveBeenCalledWith('/api/v1/code/plugin-runners/runner/events'));
+  expect(launch).toHaveBeenCalledWith({
+    project_id: 'atlas',
+    build_id: 'build',
+    provider: 'sample',
+    name: account.name
+  });
+  expect(target.textContent).toContain('Starting');
+  online = true;
+  events.dispatchEvent(new Event('online'));
+  setFieldValue(await eventually(() => findControl(target, 'Sign-in method', HTMLSelectElement)), '0');
+  expect(close).toHaveBeenCalled();
+  await press('Sign in');
+  setFieldValue(await eventually(() => findControl(target, 'Search models')), 'main');
+  expect(close).toHaveBeenCalledOnce();
+  expect(commands.mock.calls).toEqual([[{ kind: 'start', method: 0 }], [{ kind: 'refresh' }]]);
+  await press('Select all');
+  await press('Activate account');
+  (await eventually(() => findControl(target, 'Assign keys later'))).click();
+  expect(connected).toHaveBeenCalledOnce();
+  expect(activate).toHaveBeenCalledWith({ models: account.models, protocol: 'chat', billing: 'included' });
+  await press('Create and publish');
+  await eventually(() => expect(target.textContent).toContain('studio-snippet'));
+  expect(pool).toHaveBeenCalledWith(expect.objectContaining({ account_ids: [account.id] }));
+  expect(route).toHaveBeenCalledWith(expect.objectContaining({ models: account.models }));
 });

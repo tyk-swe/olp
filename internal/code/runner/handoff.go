@@ -68,12 +68,8 @@ func (s *Service) remoteSession(ctx context.Context, id string) (string, error) 
 	return node, err
 }
 
-func (s *Service) remote(ctx context.Context, id string, in remoteRequest) (*http.Response, error) {
+func (s *Service) remote(ctx context.Context, node string, in remoteRequest) (*http.Response, error) {
 	if s.relay == nil {
-		return nil, errOffline
-	}
-	node, err := s.remoteSession(ctx, id)
-	if err != nil {
 		return nil, errOffline
 	}
 	data, err := json.Marshal(in)
@@ -83,8 +79,8 @@ func (s *Service) remote(ctx context.Context, id string, in remoteRequest) (*htt
 	return s.relay.Call(ctx, node, data)
 }
 
-func (s *Service) remoteCommand(ctx context.Context, id string, cmd protocol.Command) (protocol.Result, error) {
-	res, err := s.remote(ctx, id, remoteRequest{Command: &cmd})
+func (s *Service) remoteCommand(ctx context.Context, node string, cmd protocol.Command) (protocol.Result, error) {
+	res, err := s.remote(ctx, node, remoteRequest{Command: &cmd})
 	if err != nil {
 		return protocol.Result{}, err
 	}

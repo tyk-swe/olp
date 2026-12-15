@@ -108,7 +108,10 @@ func (m Management) Register(mux *http.ServeMux) {
 	m.registerRouting(mux)
 	providerServer := m.registerProviders(mux)
 	codeadmin.NewAPI(m.Access).Register(mux)
-	runneradmin.NewAPI(m.Access, m.core.runners).Register(mux)
+	runners := runneradmin.NewAPI(m.Access, m.core.runners)
+	runners.Orchestrator = m.core.runners.Orchestrator
+	runners.Proxy = m.core.proxy
+	runners.Register(mux)
 	m.core.runners.Register(mux)
 	m.registerInference(mux)
 	m.registerAccounting(mux)

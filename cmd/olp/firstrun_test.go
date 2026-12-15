@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/hex"
 	"io"
 	"net/url"
 	"os"
@@ -34,6 +35,14 @@ func TestInitSecretsProducesAStartableInstallationAndKeepsExistingFiles(t *testi
 	dir, databaseDir := t.TempDir(), t.TempDir()
 	if err := initSecrets([]string{"--dir", dir}, io.Discard); err != nil {
 		t.Fatal(err)
+	}
+	proxyPath := filepath.Join(dir, "olp_plugin_proxy_token")
+	proxySecret, err := hex.DecodeString(read(t, proxyPath))
+	if err != nil || len(proxySecret) != 32 {
+		t.Fatal("invalid proxy token")
+	}
+	if info, err := os.Stat(proxyPath); err != nil || info.Mode().Perm() != 0600 {
+		t.Fatal("proxy token must be private and writable by its owner")
 	}
 	if _, err := os.Stat(filepath.Join(dir, databasePasswordFile)); !os.IsNotExist(err) {
 		t.Fatal("unexpected database password without --database-dir")

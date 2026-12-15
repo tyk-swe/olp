@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import { confirmAction } from '#lib/components/confirm.js';
@@ -11,8 +12,19 @@
   import SignInForm from './SignInForm.svelte';
   import ActivationForm from './ActivationForm.svelte';
 
-  let { runner, refresh, canActivate }: { runner: Runner; refresh: () => Promise<unknown>; canActivate: boolean } =
-    $props();
+  let {
+    runner,
+    refresh,
+    canActivate,
+    onActivated,
+    busy = $bindable(false)
+  }: {
+    onActivated?: (id: string) => void;
+    busy?: boolean;
+    runner: Runner;
+    refresh: () => Promise<unknown>;
+    canActivate: boolean;
+  } = $props();
   const capture = usePrincipalLifetime(() => {});
   const action = useMutation<LoginField>();
   let response = $state.raw<{ discovery: Runner['discovered_at']; result: Result }>();
@@ -20,6 +32,15 @@
   const status = $derived(result?.status ?? runner.status);
   const pending = $derived(result?.step || result?.prompt ? result : undefined);
   const url = $derived(approvalURL(result?.url));
+
+  let activating = $state(false);
+  $effect(() => {
+    busy = action.busy || activating;
+  });
+  onMount(() => {
+    if (onActivated && runner.signed_in && !runner.profile_id && !runner.status?.models.length)
+      void send({ kind: 'refresh' });
+  });
 
   async function send(body: Command) {
     if (action.busy) return false;
@@ -33,7 +54,7 @@
         response = { discovery: runner.discovered_at, result: value };
         if (!value.prompt && !value.message) notify(body.kind === 'cancel' ? 'Sign-in cancelled' : 'Runner updated');
       },
-      { key: body.kind, serverFields: body.kind === 'start' ? { method: 'method' } : {} }
+      { key: body.kind, serverFields: body.kind === 'start' ? { method: 'method' } : { answer: 'answer' } }
     );
     if (!accepted && action.error) void refresh();
     return accepted;
@@ -135,7 +156,7 @@
   {#if !runner.profile_id && canActivate}
     {#if status.models.length}
       {#key runner.discovered_at}
-        <ActivationForm id={runner.id} {status} disabled={action.busy} />
+        <ActivationForm id={runner.id} {status} disabled={action.busy} {onActivated} bind:busy={activating} />
       {/key}
     {:else}
       <p>

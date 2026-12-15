@@ -20,23 +20,31 @@ import (
 )
 
 type runner struct {
-	Billing      *string          `json:"billing,omitempty"`
-	ID           string           `json:"id"`
-	Name         string           `json:"name"`
-	ProjectID    string           `json:"project_id"`
-	OwnerID      string           `json:"owner_id"`
-	BuildID      string           `json:"build_id"`
-	BuildDigest  string           `json:"build_digest"`
-	PackageName  string           `json:"package_name"`
-	Version      string           `json:"version"`
-	Provider     string           `json:"provider"`
-	Placement    string           `json:"placement"`
-	Online       bool             `json:"online"`
-	SignedIn     bool             `json:"signed_in"`
-	DiscoveredAt *time.Time       `json:"discovered_at"`
-	Status       *protocol.Status `json:"status"`
-	ProfileID    *string          `json:"profile_id"`
-	RevokedAt    *time.Time       `json:"revoked_at"`
+	Billing        *string                       `json:"billing,omitempty"`
+	ID             string                        `json:"id"`
+	Name           string                        `json:"name"`
+	ProjectID      string                        `json:"project_id"`
+	OwnerID        string                        `json:"owner_id"`
+	BuildID        string                        `json:"build_id"`
+	BuildDigest    string                        `json:"build_digest"`
+	PackageName    string                        `json:"package_name"`
+	Version        string                        `json:"version"`
+	Provider       string                        `json:"provider"`
+	Placement      string                        `json:"placement"`
+	Online         bool                          `json:"online"`
+	SignedIn       bool                          `json:"signed_in"`
+	DiscoveredAt   *time.Time                    `json:"discovered_at"`
+	Status         *protocol.Status              `json:"status"`
+	ProfileID      *string                       `json:"profile_id"`
+	RevokedAt      *time.Time                    `json:"revoked_at"`
+	ExecutionMode  protocol.ExecutionMode        `json:"execution_mode"`
+	RuntimeState   protocol.RuntimeState         `json:"runtime_state"`
+	DesiredState   protocol.DesiredState         `json:"desired_state"`
+	LastActiveAt   *time.Time                    `json:"last_active_at"`
+	LastError      *string                       `json:"last_error"`
+	EgressMode     protocol.EgressMode           `json:"egress_mode"`
+	AllowedOrigins []string                      `json:"allowed_origins"`
+	BlockedOrigins []protocol.BlockedOriginEvent `json:"blocked_origins" db:"-"`
 }
 
 func (a *API) listRunners(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
@@ -51,7 +59,8 @@ func (a *API) listRunners(r *http.Request, p authz.Principal) (httpkit.Reply, er
 	items, err := database.QueryRows[runner](r.Context(), a.server.Pool, `SELECT CASE WHEN r.profile_id IS NOT NULL THEN r.billing END,r.id::text,r.name,r.project_id::text,r.owner_id::text,r.build_id::text,
 		b.digest,b.manifest->>'name',b.manifest->>'version',r.provider,r.placement,
 		r.revoked_at IS NULL AND b.revoked_at IS NULL AND v.online,
-		r.signed_in,r.discovered_at,r.discovery,r.profile_id,least(r.revoked_at,b.revoked_at)
+		r.signed_in,r.discovered_at,r.discovery,r.profile_id,least(r.revoked_at,b.revoked_at),
+ r.execution_mode,r.runtime_state,r.desired_state,r.last_active_at,r.last_error,b.egress_mode,b.allowed_origins
 		FROM olp.code_plugin_runners r JOIN olp.code_plugin_builds b ON b.id=r.build_id
 		JOIN olp.code_plugin_authority v ON v.id=r.id
 		WHERE r.owner_id=$1 AND ($2 OR r.project_id=ANY($3::uuid[])) AND ($4='' OR r.project_id::text=$4)
@@ -60,6 +69,9 @@ func (a *API) listRunners(r *http.Request, p authz.Principal) (httpkit.Reply, er
 		return httpkit.Reply{}, err
 	}
 
+	for i, item := range items {
+		items[i].BlockedOrigins = a.blocked(r.Context(), item.ID)
+	}
 	return httpkit.ListReplyBy(items, page, func(item runner) string { return item.ID }), nil
 }
 
@@ -148,6 +160,9 @@ func (a *API) revokeRunner(r *http.Request, _ authz.Principal) (httpkit.Reply, e
 	})
 	if err == nil {
 		a.runtime.Revoke(id, "")
+		if a.Proxy != nil {
+			a.Proxy.InvalidateRunner(id)
+		}
 	}
 	return reply, err
 }
@@ -247,8 +262,8 @@ func commandOwner(ctx context.Context, id string) access.Load[commandTarget] {
 	return func(tx pgx.Tx, p authz.Principal) (commandTarget, error) {
 		var target commandTarget
 		err := tx.QueryRow(ctx, `SELECT r.project_id::text,r.placement,r.identity_id IS NOT NULL,
-			v.online
-			FROM olp.code_plugin_runners r JOIN olp.code_plugin_builds b ON b.id=r.build_id
+			v.online OR (r.execution_mode='container' AND r.desired_state<>'stopped')
+ FROM olp.code_plugin_runners r JOIN olp.code_plugin_builds b ON b.id=r.build_id
 			JOIN olp.code_plugin_authority v ON v.id=r.id
 			WHERE r.id=$1 AND r.owner_id=$2 AND r.revoked_at IS NULL AND b.revoked_at IS NULL FOR SHARE OF b`, id, p.UserID()).Scan(&target.project, &target.placement, &target.established, &target.online)
 		if err != nil {

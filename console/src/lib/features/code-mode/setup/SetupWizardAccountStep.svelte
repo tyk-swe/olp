@@ -1,4 +1,8 @@
 <script lang="ts">
+  import { createQuery } from '@tanstack/svelte-query';
+  import { pluginQueries } from '#lib/domain/plugins/queries.js';
+  import QueryError from '#lib/components/QueryError.svelte';
+  import InlinePluginSetup from './InlinePluginSetup.svelte';
   import { resolve } from '$app/paths';
   import Advanced from '#lib/components/Advanced.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
@@ -18,6 +22,10 @@
 
   let {
     projectId,
+    plugin = $bindable(false),
+    onActivated,
+    waiting,
+    retryAccounts,
     preferredClient = $bindable<CodeClient | undefined>(),
     accountMode = $bindable<'new' | 'existing'>(),
     selectedAccountId = $bindable(),
@@ -37,6 +45,10 @@
     onManual
   }: {
     projectId: string;
+    plugin?: boolean;
+    onActivated?: (id: string) => void;
+    waiting?: boolean;
+    retryAccounts?: () => Promise<unknown>;
     preferredClient?: CodeClient;
     accountMode: 'new' | 'existing';
     selectedAccountId: string;
@@ -57,6 +69,10 @@
   } = $props();
 
   const access = useRole();
+  const runtime = createQuery(() => ({
+    ...pluginQueries.runtime(),
+    enabled: access.allows('POST /api/v1/code/plugin-runners/managed')
+  }));
   const profile = $derived(subscriptionProfileMeta(profileId));
   const suggestions = $derived(siblingAdapterModels(eligibleAccounts, profile?.adapter));
   const clients = [
@@ -77,109 +93,124 @@
       onChange={(value) => (preferredClient = value ? (value as CodeClient) : undefined)}
     />
   </fieldset>
-  {#if eligibleAccounts.length}
-    <SelectField
-      label="Subscription account"
-      full
-      disabled={busy}
-      placeholder="Choose an account"
-      value={accountMode === 'new' ? 'new' : selectedAccountId}
-      onchange={(event) => {
-        const value = event.currentTarget.value;
-        accountMode = value === 'new' ? 'new' : 'existing';
-        selectedAccountId = value === 'new' ? '' : value;
-      }}
-      options={[
-        ...eligibleAccounts.map((account) => ({
-          value: account.id,
-          label: `${account.name} · ${adapterLabel(account.adapter)}`
-        })),
-        { value: 'new', label: 'Connect a new subscription' }
-      ]}
-    />
-  {/if}
-
-  {#if accountMode === 'existing'}
-    {#if selected}
-      <p class="section-help">Models available on this account · {selected.models.join(', ')}</p>
-    {/if}
+  {#if waiting}
+    <p role="status">Loading activated account…</p>
+    <Button onclick={retryAccounts}>Reload accounts</Button>
+  {:else if plugin && onActivated}
+    <Button class="self-start" disabled={busy} onclick={() => (plugin = false)}>Back to subscriptions</Button>
+    <InlinePluginSetup {projectId} {onActivated} bind:busy={enrolling} />
   {:else}
-    <SubscriptionProviderPicker
-      {projectId}
-      bind:providerId
-      bind:creatingConnection={creating}
-      guided
-      disabled={enrolling}
-      onSelected={({ suggestedName }) => {
-        credentialId = '';
-        accountModels = [];
-        accountName = suggestedName ?? '';
-      }}
-    />
+    {#if onActivated && runtime.isError}<QueryError query={runtime} title="Could not load the plugin runtime" />{/if}
+    {#if runtime.data?.enabled && onActivated}
+      <Button class="self-start" disabled={busy} onclick={() => (plugin = true)}>
+        Connect a Magpie / community provider
+      </Button>
+    {/if}
+    {#if eligibleAccounts.length}
+      <SelectField
+        label="Subscription account"
+        full
+        disabled={busy}
+        placeholder="Choose an account"
+        value={accountMode === 'new' ? 'new' : selectedAccountId}
+        onchange={(event) => {
+          const value = event.currentTarget.value;
+          accountMode = value === 'new' ? 'new' : 'existing';
+          selectedAccountId = value === 'new' ? '' : value;
+        }}
+        options={[
+          ...eligibleAccounts.map((account) => ({
+            value: account.id,
+            label: `${account.name} · ${adapterLabel(account.adapter)}`
+          })),
+          { value: 'new', label: 'Connect a new subscription' }
+        ]}
+      />
+    {/if}
 
-    {#if providerId}
-      {#if enrolledCredentials.length === 1 && credentialId === enrolledCredentials[0].id}
-        <p>Signed in as <strong>{enrolledCredentials[0].grant?.principal || accountName}</strong></p>
-      {:else if enrolledCredentials.length > 1}
-        <SelectField
-          label="Signed-in account"
-          placeholder="Choose a sign-in"
-          full
-          disabled={enrolling}
-          bind:value={credentialId}
-          options={enrolledCredentials.map((cred) => ({
-            value: cred.id,
-            label: `${cred.grant?.principal ?? ''} · Version ${cred.version}`
-          }))}
-        />
+    {#if accountMode === 'existing'}
+      {#if selected}
+        <p class="section-help">Models available on this account · {selected.models.join(', ')}</p>
       {/if}
-      {#key providerId}
-        <AccountEnrollment
-          {providerId}
-          allowed={true}
-          compact={!!credentialId}
-          onComplete={(id) => (credentialId = id)}
-          onBusyChange={(busy) => (enrolling = busy)}
-        />
-      {/key}
-      {#if credentialId}
-        <fieldset class="stack" disabled={busy}>
-          <ModelTagInput
-            label="Models to use"
-            bind:models={accountModels}
-            {suggestions}
-            suggestionLabel="Used by similar accounts in this project"
-            hint={profile?.modelHint ?? 'Enter the model IDs your subscription supports. Press Enter to add each one.'}
+    {:else}
+      <SubscriptionProviderPicker
+        {projectId}
+        bind:providerId
+        bind:creatingConnection={creating}
+        guided
+        disabled={enrolling}
+        onSelected={({ suggestedName }) => {
+          credentialId = '';
+          accountModels = [];
+          accountName = suggestedName ?? '';
+        }}
+      />
+
+      {#if providerId}
+        {#if enrolledCredentials.length === 1 && credentialId === enrolledCredentials[0].id}
+          <p>Signed in as <strong>{enrolledCredentials[0].grant?.principal || accountName}</strong></p>
+        {:else if enrolledCredentials.length > 1}
+          <SelectField
+            label="Signed-in account"
+            placeholder="Choose a sign-in"
+            full
+            disabled={enrolling}
+            bind:value={credentialId}
+            options={enrolledCredentials.map((cred) => ({
+              value: cred.id,
+              label: `${cred.grant?.principal ?? ''} · Version ${cred.version}`
+            }))}
           />
-          <Advanced label="Account name" open={!accountName.trim()}>
-            <InputField label="Account name" full type="text" bind:value={accountName} maxlength={100} />
-          </Advanced>
-        </fieldset>
+        {/if}
+        {#key providerId}
+          <AccountEnrollment
+            {providerId}
+            allowed={true}
+            compact={!!credentialId}
+            onComplete={(id) => (credentialId = id)}
+            onBusyChange={(busy) => (enrolling = busy)}
+          />
+        {/key}
+        {#if credentialId}
+          <fieldset class="stack" disabled={busy}>
+            <ModelTagInput
+              label="Models to use"
+              bind:models={accountModels}
+              {suggestions}
+              suggestionLabel="Used by similar accounts in this project"
+              hint={profile?.modelHint ??
+                'Enter the model IDs your subscription supports. Press Enter to add each one.'}
+            />
+            <Advanced label="Account name" open={!accountName.trim()}>
+              <InputField label="Account name" full type="text" bind:value={accountName} maxlength={100} />
+            </Advanced>
+          </fieldset>
+        {/if}
       {/if}
     {/if}
-  {/if}
 
-  {#if !busy && !providerId}
-    <div class="alternate">
-      {#if access.allows('GET /api/v1/code/plugin-runners') && (holds(access.user, 'keys') || access.allows('POST /api/v1/code/plugin-builds'))}
-        <a href={resolve('code-mode/accounts?panel=runners')}>Pair a runner</a>
-      {/if}
-      {#if onManual}<button class="text-button" type="button" onclick={onManual}>
-          Configure a paid API route
-        </button>{/if}
+    {#if !busy && !providerId}
+      <div class="alternate">
+        {#if access.allows('GET /api/v1/code/plugin-runners') && (holds(access.user, 'keys') || access.allows('POST /api/v1/code/plugin-builds'))}
+          <a href={resolve('code-mode/accounts?panel=runners')}>Pair a runner</a>
+        {/if}
+        {#if onManual}<button class="text-button" type="button" onclick={onManual}>
+            Configure a paid API route
+          </button>{/if}
+      </div>
+    {/if}
+    <FormErrorSummary message={error} />
+    <div class="form-actions is-sticky">
+      <Button
+        variant="primary"
+        disabled={busy || loading || (accountMode === 'new' && !credentialId)}
+        onclick={onContinue}
+      >
+        Continue
+      </Button>
+      <Button disabled={busy} onclick={onCancel}>Cancel</Button>
     </div>
   {/if}
-  <FormErrorSummary message={error} />
-  <div class="form-actions is-sticky">
-    <Button
-      variant="primary"
-      disabled={busy || loading || (accountMode === 'new' && !credentialId)}
-      onclick={onContinue}
-    >
-      Continue
-    </Button>
-    <Button disabled={busy} onclick={onCancel}>Cancel</Button>
-  </div>
 </div>
 
 <style>

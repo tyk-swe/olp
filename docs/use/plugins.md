@@ -1,6 +1,6 @@
 # Plugins
 
-For Magpie, OpenCode and pi provider packages, see [Code Mode provider plugins](code-provider-plugins.md). The optional runner has its own build approval and account lifecycle.
+Open **Plugins** (`/plugins`) to use the Unified Plugin Hub. Choose WebAssembly to install a module or a containerized provider to run a Magpie, OpenCode or pi package in Code Mode. For staging, network permissions, sign-in and runner logs, see [Code Mode provider plugins](code-provider-plugins.md).
 
 The WebAssembly plugins described here are operator-installed extensions that supply provider authentication and hosting around built-in dialects, custom guardrail evaluators, or route selector predicates. A provider plugin never defines a dialect of its own because codecs and interaction contracts remain first-party OLP code.
 

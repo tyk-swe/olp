@@ -1,5 +1,14 @@
 import { expect, it } from 'vitest';
-import { approvalURL, validateActivation, validatePair } from './drafts.js';
+import { pluginBuild, codeRunner } from '../test/fixtures.js';
+import {
+  upgrades,
+  validateUpgrade,
+  validateLaunch,
+  availableBuilds,
+  approvalURL,
+  validateActivation,
+  validatePair
+} from './drafts.js';
 import type { Pair, Result } from './api.js';
 
 it('submits only required public pairing fields and checks placement', () => {
@@ -57,4 +66,33 @@ it('requires an explicit subset of the current protocol’s discovered models', 
     ok: true,
     value: { protocol: 'chat', billing: 'included', models: ['one'] }
   });
+});
+
+it('limits managed launches and upgrades to compatible approved bundles and preserves omitted options', () => {
+  const build = pluginBuild();
+  const newer = pluginBuild({ id: 'newer', approved_at: '2025-02-01T00:00:00Z' });
+  const external = { ...newer, id: 'external', bundle_digest: null };
+  const choices = upgrades(
+    [
+      build,
+      newer,
+      external,
+      { ...newer, id: 'old', approved_at: '2024-12-01T00:00:00Z' },
+      { ...newer, id: 'revoked', revoked_at: newer.approved_at },
+      { ...newer, id: 'different', manifest: { ...build.manifest, providers: ['other'] } }
+    ],
+    codeRunner()
+  );
+  expect(choices).toEqual([newer]);
+  expect(validateUpgrade({ buildId: newer.id, options: '' }, choices)).toEqual({
+    ok: true,
+    value: { build_id: newer.id }
+  });
+  expect(validateUpgrade({ buildId: '', options: '{}' }, choices)).toEqual({ ok: true, value: { options: {} } });
+  expect(validateUpgrade({ buildId: '', options: '' }, choices).ok).toBe(false);
+  const draft = { buildId: external.id, provider: 'sample', name: ' Test ', options: '' };
+  const builds = [external, build];
+  expect(validateLaunch('project', draft, availableBuilds(builds, false)).ok).toBe(true);
+  expect(validateLaunch('project', draft, availableBuilds(builds, true)).ok).toBe(false);
+  expect(validateLaunch('project', { ...draft, buildId: build.id, options: '[]' }, builds).ok).toBe(false);
 });

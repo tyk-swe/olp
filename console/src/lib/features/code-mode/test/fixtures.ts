@@ -1,3 +1,4 @@
+import type { Build } from '#lib/domain/plugins/api.js';
 import type { Runner } from '../runners/api.js';
 import type { Share } from '../sharing/api.js';
 import type { CodeAccount, CodeClientConfiguration, CodePool, CodeRoute } from '../api.js';
@@ -123,6 +124,14 @@ export function codeRunner(overrides: Partial<Runner> = {}): Runner {
     provider: 'sample',
     placement: 'managed',
     build_id: 'build',
+    execution_mode: 'external',
+    runtime_state: 'offline',
+    desired_state: 'running',
+    last_active_at: null,
+    last_error: null,
+    blocked_origins: [],
+    egress_mode: 'allowlist',
+    allowed_origins: [],
     build_digest: 'a'.repeat(64),
     online: true,
     signed_in: false,
@@ -150,6 +159,31 @@ export function codeShare(overrides: Partial<Share> = {}): Share {
     approved_at: null,
     approved_by: null,
     revoked_at: null,
+    ...overrides
+  };
+}
+
+export function pluginBuild(overrides: Partial<Build> = {}): Build {
+  return {
+    id: 'build',
+    approved_by: 'owner',
+    approved_at: '2025-01-01T00:00:00Z',
+    revoked_at: null,
+    etag: 'build-etag',
+    digest: 'a'.repeat(64),
+    bundle_digest: 'b'.repeat(64),
+    egress_mode: 'allowlist',
+    allowed_origins: ['https://existing.test'],
+    manifest: {
+      name: 'package',
+      version: '1',
+      source: 'npm:package',
+      providers: ['sample'],
+      permissions: { origins: [], files: [], executables: [] },
+      pi: false,
+      package_digest: 'c'.repeat(64),
+      runtime_digest: 'd'.repeat(64)
+    },
     ...overrides
   };
 }

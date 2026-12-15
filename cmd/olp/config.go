@@ -38,7 +38,22 @@ func (m Mode) Public() bool     { return m != Worker }
 func (m Mode) Management() bool { return m == All || m == Control }
 func (m Mode) Inference() bool  { return m == All || m == Gateway }
 
+type PluginRuntimeConfig struct {
+	Driver                string
+	DockerProxyURL        string
+	DockerProxyTokenFile  string
+	K8sNamespace          string
+	RunnerImage           string
+	ControlInternalURL    string
+	EgressProxyListenAddr string
+	EgressProxyURL        string
+	IdleTimeout           time.Duration
+	WakeTimeout           time.Duration
+	MaxContainers         int
+}
+
 type Config struct {
+	PluginRuntime     PluginRuntimeConfig
 	Mode              Mode
 	Hostname          string
 	Region            string
@@ -173,6 +188,9 @@ func parseWithFlags(args []string, getenv func(string) string, output io.Writer,
 	}
 	explicit := make(map[string]bool)
 	f.Visit(func(v *flag.Flag) { explicit[v.Name] = true })
+	if !explicit["plugin-k8s-namespace"] {
+		c.PluginRuntime.K8sNamespace = cmp.Or(getenv("OLP_PLUGIN_KUBERNETES_NAMESPACE"), c.PluginRuntime.K8sNamespace)
+	}
 	var envErrs []error
 	for _, v := range configurationFlags {
 		if explicit[v.Name] {
@@ -278,6 +296,9 @@ func (c MediaConfig) spoolDirectory() string {
 }
 
 func (c Config) Validate() error {
+	if err := c.PluginRuntime.Validate(); err != nil {
+		return err
+	}
 	if err := c.Valkey.validateCache(); err != nil {
 		return err
 	}
@@ -526,6 +547,33 @@ func (c TimeoutsConfig) Validate() error {
 func validateTimeout(name string, value, max time.Duration) error {
 	if value < time.Millisecond || value > max {
 		return fmt.Errorf("%s must be between 1ms and %s", name, max)
+	}
+	return nil
+}
+
+func (c PluginRuntimeConfig) Validate() error {
+	switch c.Driver {
+	case "", "none":
+		return nil
+	case "docker":
+		if c.DockerProxyURL == "" || c.DockerProxyTokenFile == "" {
+			return errors.New("Docker requires OLP_PLUGIN_DOCKER_PROXY_URL and OLP_PLUGIN_DOCKER_PROXY_TOKEN_FILE")
+		}
+	case "kubernetes":
+	default:
+		return errors.New("OLP_PLUGIN_RUNTIME_DRIVER must be none, docker or kubernetes")
+	}
+	if c.IdleTimeout < 0 || c.WakeTimeout <= 0 || c.MaxContainers <= 0 {
+		return errors.New("invalid plugin runtime timeouts or container limit")
+	}
+	if _, _, err := listenerAddress(c.EgressProxyListenAddr); err != nil {
+		return errors.New("OLP_PLUGIN_EGRESS_PROXY_LISTEN_ADDR must be a host:port")
+	}
+	for _, raw := range []string{c.ControlInternalURL, c.EgressProxyURL} {
+		u, err := url.Parse(raw)
+		if err != nil || u.Hostname() == "" || u.User != nil || strings.ContainsAny(raw, "?#") || u.Scheme != "http" && u.Scheme != "https" {
+			return errors.New("OLP_PLUGIN_CONTROL_INTERNAL_URL and OLP_PLUGIN_EGRESS_PROXY_URL must be HTTP(S) URLs")
+		}
 	}
 	return nil
 }

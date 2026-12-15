@@ -2,18 +2,18 @@ package runner
 
 import (
 	"context"
-	"encoding/hex"
 	"errors"
 	"net/http"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/tyk-swe/olp/internal/code/runner/bundles"
 	"github.com/tyk-swe/olp/internal/code/runner/link"
 	"github.com/tyk-swe/olp/internal/code/runner/protocol"
+	"github.com/tyk-swe/olp/internal/code/runner/runtime"
 	"github.com/tyk-swe/olp/internal/platform/concurrency"
 	"github.com/tyk-swe/olp/internal/platform/coordination"
 	"github.com/tyk-swe/olp/internal/platform/database"
@@ -23,12 +23,14 @@ import (
 var errOffline = errors.New("provider runner unavailable")
 
 type Service struct {
-	relay    *Relay
-	pool     *pgxpool.Pool
-	secrets  secrets.SecretStore
-	mu       sync.Mutex
-	clients  map[string]*session
-	draining chan struct{}
+	Orchestrator *runtime.Orchestrator
+	Bundles      bundles.Store
+	relay        *Relay
+	pool         *pgxpool.Pool
+	secrets      secrets.SecretStore
+	mu           sync.Mutex
+	clients      map[string]*session
+	draining     chan struct{}
 }
 
 type session struct {
@@ -43,20 +45,20 @@ type session struct {
 }
 
 func New(pool *pgxpool.Pool, vault secrets.SecretStore, shared *coordination.Client) *Service {
-	return &Service{draining: make(chan struct{}), relay: NewRelay(shared, vault), pool: pool, secrets: vault, clients: make(map[string]*session)}
+	return &Service{Bundles: bundles.PostgresStore{Pool: pool}, draining: make(chan struct{}), relay: NewRelay(shared, vault), pool: pool, secrets: vault, clients: make(map[string]*session)}
 }
 
 func (s *Service) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+protocol.ConnectPath, s.connect)
+	mux.HandleFunc("POST /code-runners/v1/stage-jobs/{id}/complete", s.completeStage)
+	mux.HandleFunc("GET /code-runners/v1/stage-jobs/{id}/upload", s.stageUpload)
+	mux.HandleFunc("GET /code-runners/v1/bundles/{digest}", s.bundle)
+	mux.HandleFunc("POST /code-runners/v1/connect-tokens/redeem", s.redeem)
 }
 
 func (s *Service) connect(w http.ResponseWriter, r *http.Request) {
-	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-	if !ok || len(token) != 64 || len(r.Header.Values("Authorization")) != 1 || r.URL.RawQuery != "" {
-		http.Error(w, "Invalid pairing", http.StatusUnauthorized)
-		return
-	}
-	if _, err := hex.DecodeString(token); err != nil {
+	token := bearer(r)
+	if token == "" || r.URL.RawQuery != "" {
 		http.Error(w, "Invalid pairing", http.StatusUnauthorized)
 		return
 	}
@@ -159,7 +161,12 @@ func (s *Service) release(ctx context.Context, c *session) {
 	s.mu.Unlock()
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	_, _ = s.pool.Exec(cleanup, `UPDATE olp.code_plugin_runners SET online_until=NULL,session_id=NULL WHERE id=$1 AND session_id=$2`, c.runnerID, c.id)
+	tag, err := s.pool.Exec(cleanup, `UPDATE olp.code_plugin_runners SET online_until=NULL,session_id=NULL,
+ runtime_state=CASE WHEN desired_state IN ('stopped','sleeping') THEN desired_state
+ WHEN runtime_state IN ('running','starting') THEN 'offline' ELSE runtime_state END WHERE id=$1 AND session_id=$2`, c.runnerID, c.id)
+	if err == nil && tag.RowsAffected() == 1 && s.Orchestrator != nil {
+		s.Orchestrator.NotifyDisconnected(c.runnerID)
+	}
 }
 
 func (s *Service) Revoke(runnerID, poolID string) {
@@ -227,7 +234,8 @@ func (s *Service) Close(ctx context.Context) error {
 	if len(sessions) == 0 {
 		return nil
 	}
-	_, err := s.pool.Exec(ctx, `UPDATE olp.code_plugin_runners SET session_id=NULL, online_until=NULL WHERE session_id=ANY($1::uuid[])`, sessions)
+	_, err := s.pool.Exec(ctx, `UPDATE olp.code_plugin_runners SET session_id=NULL, online_until=NULL,
+ runtime_state=CASE WHEN desired_state='running' THEN 'offline' ELSE desired_state END WHERE session_id=ANY($1::uuid[])`, sessions)
 	return err
 }
 
@@ -246,4 +254,28 @@ func (s *Service) closeMatching(buildID string, shutdown bool) []string {
 		_ = p.Close()
 	}
 	return sessions
+}
+
+func (s *Service) online(ctx context.Context, id string) (*session, string, error) {
+	if c := s.session(id); c != nil {
+		return c, "", nil
+	}
+	node, err := s.remoteSession(ctx, id)
+	if err == nil {
+		return nil, node, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) || s.Orchestrator == nil {
+		return nil, "", errOffline
+	}
+	if err := s.Orchestrator.EnsureOnline(ctx, id); err != nil {
+		return nil, "", err
+	}
+	if c := s.session(id); c != nil {
+		return c, "", nil
+	}
+	remote, err := s.remoteSession(ctx, id)
+	if err != nil {
+		return nil, "", errOffline
+	}
+	return nil, remote, nil
 }

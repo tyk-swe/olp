@@ -10,6 +10,8 @@ import (
 	"github.com/tyk-swe/olp/internal/agents/tasks"
 	"github.com/tyk-swe/olp/internal/cache"
 	"github.com/tyk-swe/olp/internal/code/runner"
+	"github.com/tyk-swe/olp/internal/code/runner/egressproxy"
+	"github.com/tyk-swe/olp/internal/code/runner/runtime"
 	"github.com/tyk-swe/olp/internal/export/capture"
 	"github.com/tyk-swe/olp/internal/export/destination"
 	"github.com/tyk-swe/olp/internal/export/focus"
@@ -31,6 +33,7 @@ import (
 )
 
 type runtimeCore struct {
+	proxy          *egressproxy.Server
 	runners        *runner.Service
 	auth           *secrets.AuthKey
 	keys           *secrets.KeyRing
@@ -60,6 +63,23 @@ func newRuntimeCore(startup context.Context, c Config, pool, readPool *pgxpool.P
 		business: telemetry.NewBusinessMetrics(c.Telemetry.MetricsSeriesCap, c.Telemetry.MetricsTenantLabels),
 	}
 	life.addResource("provider runners", core.runners.Close)
+	driver, err := c.PluginRuntime.driver(installation)
+	if err != nil {
+		return runtimeCore{}, err
+	}
+	cfg := c.PluginRuntime
+	orchestrator := runtime.NewOrchestrator(driver, pool, core.runners.Bundles, vk, runtime.Config{
+		InstallationID: installation, ServerURL: cfg.ControlInternalURL, EgressProxyURL: cfg.EgressProxyURL,
+		IdleTimeout: cfg.IdleTimeout, WakeTimeout: cfg.WakeTimeout, MaxContainers: cfg.MaxContainers,
+	}, log)
+	core.runners.Orchestrator = orchestrator
+	if c.Mode.Management() && driver != nil {
+		proxy, err := egressproxy.NewServer(egressproxy.Config{Pool: pool, Shared: vk, InstallationID: installation, OnBlocked: orchestrator.NotifyBlocked})
+		if err != nil {
+			return runtimeCore{}, err
+		}
+		core.proxy = proxy
+	}
 	if c.Valkey.CacheURL != "" {
 		remote, err := cache.NewRemote(c.Valkey.CacheURL, c.Valkey.CacheCAFile)
 		if err != nil {

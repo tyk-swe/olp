@@ -216,3 +216,20 @@ func TestDialRestrictions(t *testing.T) {
 		t.Fatalf("got %d handshake attempts", calls.Load())
 	}
 }
+
+func TestInternalEndpoint(t *testing.T) {
+	t.Parallel()
+	const server = "http://control:8080"
+	endpoint, err := link.InternalEndpoint(server)
+	if err != nil || endpoint != "ws://control:8080/code-runners/v1/connect" {
+		t.Fatalf("%q %v", endpoint, err)
+	}
+	if _, err := link.Endpoint(server); err == nil {
+		t.Fatal("paired endpoint accepted plain HTTP")
+	}
+	for _, bad := range []string{"ftp://control", "http://user@control", "http://control?key=value", "http://control/#fragment"} {
+		if _, err := link.InternalEndpoint(bad); err == nil {
+			t.Fatalf("accepted %s", bad)
+		}
+	}
+}

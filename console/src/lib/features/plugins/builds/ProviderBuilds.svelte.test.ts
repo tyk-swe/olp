@@ -4,99 +4,289 @@ import { problem, routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
 import { clickButton, findButton, findControl, mountWithState, setFieldValue } from '#test/mount.js';
 import { confirmAction } from '#lib/components/confirm.js';
-import type { Build } from './api.js';
-import ProviderBuilds from './ProviderBuilds.svelte';
+import type { Build } from '#lib/domain/plugins/api.js';
+import PluginsPage from '../PluginsPage.svelte';
 
 vi.mock('#lib/components/confirm.js', () => ({ confirmAction: vi.fn() }));
 
-async function openBuilds(registry: () => { packages: string[] } | Response) {
-  serve(routes({ 'GET /api/v1/code/plugin-registry': registry }), ['manage_plugins']);
-  const { target } = mountWithState(ProviderBuilds, {}, { attach: true });
-  clickButton(target, 'Manage provider builds');
-  await eventually(() => expect(target.textContent).toContain('No provider builds yet'));
-  return target;
+const build: Build = {
+  id: 'build',
+  bundle_digest: null,
+  etag: 'original',
+  egress_mode: 'allowlist',
+  allowed_origins: ['https://example.test'],
+  digest: 'f'.repeat(64),
+  approved_at: '2026-01-01T00:00:00Z',
+  approved_by: 'owner',
+  revoked_at: null,
+  manifest: {
+    name: 'fixture',
+    version: '2',
+    source: 'npm:fixture@2',
+    pi: false,
+    package_digest: 'a'.repeat(64),
+    runtime_digest: 'b'.repeat(64),
+    providers: ['sample'],
+    permissions: { origins: ['https://example.test'], files: [], executables: [] }
+  }
+};
+
+const container: Build = { ...build, bundle_digest: 'c'.repeat(64) };
+const item = {
+  package: '@sample/provider-cloud',
+  name: 'Cloud',
+  description: 'Use hosted inference',
+  source: 'community:@sample/provider-cloud',
+  auth_types: ['oauth'],
+  suggested_origins: ['https://cloud.test']
+};
+const registry = { packages: [item.package], items: [item] };
+const runtime = { driver: 'docker', healthy: true, enabled: true, idle_timeout_seconds: 600, max_bundle_bytes: 1024 };
+
+function openPage(overrides: Parameters<typeof routes>[0] = {}) {
+  serve(
+    routes({
+      'GET /api/v1/code/plugin-runtime': runtime,
+      'GET /api/v1/code/plugin-builds': { items: [container] },
+      'GET /api/v1/code/plugin-registry': registry,
+      'GET /api/v1/plugin-index': {
+        key_id: 'signer',
+        published_at: build.approved_at,
+        items: [{ name: 'WASM sample', description: 'Inspect requests', releases: [] }]
+      },
+      ...overrides
+    }),
+    ['manage_plugins', 'read']
+  );
+  return mountWithState(PluginsPage, {}, { attach: true }).target;
+}
+function choose(target: ParentNode, label: string) {
+  findControl(target, label).click();
+  flushSync();
 }
 
-it('loads packages on demand and copies only the selected community source', async () => {
-  const registry = vi.fn(() => ({ packages: ['@sample/provider-cloud', 'local-provider'] }));
-  const writeText = vi.fn(() => Promise.resolve());
-  const target = await openBuilds(registry);
-  expect(registry).not.toHaveBeenCalled();
-
-  clickButton(target, 'Browse community providers');
-  await eventually(() => expect(target.textContent).toContain('local-provider'));
-  setFieldValue(findControl(target, 'Search by package or provider'), 'CLOUD');
-  expect(target.textContent).not.toContain('local-provider');
-  findControl(target, '@sample/provider-cloud').click();
-  flushSync();
-
-  vi.stubGlobal('navigator', { clipboard: { writeText } });
-  onTestFinished(() => {
-    vi.unstubAllGlobals();
+it('searches the signed index and community metadata together and offers CLI staging without a runtime', async () => {
+  const load = vi.fn(() => registry);
+  const target = openPage({
+    'GET /api/v1/code/plugin-runtime': { ...runtime, driver: 'none', enabled: false },
+    'GET /api/v1/code/plugin-registry': load
   });
-  const command = 'olp-runner stage --source community:@sample/provider-cloud --dir DIR';
-  findButton(target, 'Copy')?.click();
-  expect(writeText).toHaveBeenCalledWith(command);
+  await eventually(() => expect(target.textContent).toContain('CLI only'));
+  expect(load).not.toHaveBeenCalled();
+  choose(target, 'Catalog & Install');
+  await eventually(() => expect(target.textContent).toContain(item.description));
+  expect(target.textContent).toContain('WASM sample');
+  expect(target.textContent).toContain('signer');
+  expect(target.textContent).toContain(item.suggested_origins[0]);
+  expect(target.textContent).toContain('olp-runner stage --source community:@sample/provider-cloud --dir DIR');
+  expect(findButton(target, 'Install')).toBeUndefined();
+  setFieldValue(findControl(target, 'Search catalog'), 'OAUTH');
+  expect(target.textContent).toContain(item.package);
+  expect(target.textContent).not.toContain('WASM sample');
+  setFieldValue(findControl(target, 'Search catalog'), 'inspect');
+  expect(target.textContent).toContain('WASM sample');
+  expect(target.textContent).not.toContain(item.package);
 });
-
 it('keeps the manifest editable when the community registry is unavailable', async () => {
-  const target = await openBuilds(() => problem(503, 'Offline'));
+  const target = openPage({ 'GET /api/v1/code/plugin-registry': problem(503, 'Offline') });
+  choose(target, 'Catalog & Install');
+  await eventually(() => findControl(target, 'Staged manifest JSON', HTMLTextAreaElement));
   const manifest = () => findControl(target, 'Staged manifest JSON', HTMLTextAreaElement);
   setFieldValue(manifest(), 'draft');
-  clickButton(target, 'Browse community providers');
+
   await eventually(() => expect(target.textContent).toContain('community registry is unavailable'));
   expect(manifest().value).toBe('draft');
   expect(manifest().matches(':disabled')).toBe(false);
 });
 
 it('reviews grants before approval and removes the revoke action after confirmation', async () => {
-  const build: Build = {
-    id: 'build',
-    digest: 'f'.repeat(64),
-    approved_at: '2026-01-01T00:00:00Z',
-    approved_by: 'owner',
-    revoked_at: null,
-    manifest: {
-      name: 'fixture',
-      version: '2',
-      source: 'npm:fixture@2',
-      pi: false,
-      package_digest: 'a'.repeat(64),
-      runtime_digest: 'b'.repeat(64),
-      providers: ['sample'],
-      permissions: { origins: ['https://example.test'], files: [], executables: [] }
-    }
-  };
   const approve = vi.fn<(request: Request) => Build>(() => build);
   const revoke = vi.fn(() => ({ id: build.id }));
-  serve(
-    routes({
-      'GET /api/v1/code/plugin-builds': () => ({
-        items: approve.mock.calls.length
-          ? [{ ...build, revoked_at: revoke.mock.calls.length ? build.approved_at : null }]
-          : []
-      }),
-      'POST /api/v1/code/plugin-builds': approve,
-      'POST /api/v1/code/plugin-builds/build/revoke': revoke
+  const target = openPage({
+    'GET /api/v1/code/plugin-builds': () => ({
+      items: approve.mock.calls.length
+        ? [{ ...build, revoked_at: revoke.mock.calls.length ? build.approved_at : null }]
+        : []
     }),
-    ['manage_plugins']
-  );
-  const { target } = mountWithState(ProviderBuilds, {}, { attach: true });
-  clickButton(target, 'Manage provider builds');
+    'POST /api/v1/code/plugin-builds': approve,
+    'POST /api/v1/code/plugin-builds/build/revoke': revoke
+  });
+  choose(target, 'Catalog & Install');
   const manifest = await eventually(() => findControl(target, 'Staged manifest JSON', HTMLTextAreaElement));
   setFieldValue(manifest, JSON.stringify(build.manifest));
   clickButton(target, 'Review build');
   expect(target.textContent).toContain(build.manifest.permissions.origins[0]);
   expect(approve).not.toHaveBeenCalled();
   clickButton(target, 'Approve build');
-  await eventually(() => expect(target.textContent).toContain('fixture 2 · Approved'));
+  await eventually(() => expect(approve).toHaveBeenCalled());
+
+  await eventually(() => expect(target.textContent).toContain('CLI build'));
   expect(await approve.mock.calls[0][0].json()).toEqual(build.manifest);
-  [...target.querySelectorAll('summary')].find((item) => item.textContent?.includes('fixture 2'))?.click();
+
   vi.mocked(confirmAction).mockResolvedValueOnce(false).mockResolvedValueOnce(true);
-  clickButton(target, 'Revoke build');
+  clickButton(target, 'Revoke');
   await Promise.resolve();
   expect(revoke).not.toHaveBeenCalled();
-  clickButton(target, 'Revoke build');
-  await eventually(() => expect(target.textContent).toContain('fixture 2 · Revoked'));
-  expect(findButton(target, 'Revoke build')).toBeUndefined();
+  clickButton(target, 'Revoke');
+  await eventually(() => expect(target.textContent).toContain('No plugins installed'));
+  expect(findButton(target, 'Revoke')).toBeUndefined();
+});
+
+it.each(['allowlist', 'public_https'])('polls the community stage and approves reviewed %s access', async (mode) => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const stage = vi.fn<(request: Request) => { id: string }>(() => ({ id: 'job' }));
+  const approve = vi.fn<(request: Request) => Build>(() => container);
+  const poll = vi
+    .fn()
+    .mockReturnValueOnce({ status: 'staging', source: item.source, logs: 'Preparing package' })
+    .mockReturnValue({
+      status: 'ready',
+      source: item.source,
+      logs: 'Finished',
+      manifest: { ...build.manifest, version: '3', providers: ['new-export'] },
+      bundle_digest: container.bundle_digest,
+      suggested_origins: [
+        { origin: 'https://cloud.test', confidence: 'high', reason: 'Provider API' },
+        { origin: 'https://extra.test', confidence: 'low', reason: 'Found in source' }
+      ]
+    });
+  const target = openPage({
+    'POST /api/v1/code/plugin-stage-jobs': stage,
+    'GET /api/v1/code/plugin-stage-jobs/job': poll,
+    'POST /api/v1/code/plugin-stage-jobs/job/approve': approve
+  });
+  choose(target, 'Catalog & Install');
+  await eventually(() => expect(findButton(target, 'Install')).toBeDefined());
+  clickButton(target, 'Install');
+  clickButton(target, 'Start staging');
+  await eventually(() => expect(target.textContent).toContain('Preparing package'));
+  expect(await stage.mock.calls[0][0].json()).toEqual({ source: item.source, include_pi: false });
+  await vi.advanceTimersByTimeAsync(1000);
+  await eventually(() => expect(findButton(target, 'Approve build')?.disabled).toBe(false));
+  expect(target.textContent).toContain('Previous approval');
+  expect(target.textContent).toContain('new-export');
+  expect(target.textContent).toContain('Found in source');
+  expect(target.querySelector<HTMLInputElement>('input[value="https://cloud.test"]')?.checked).toBe(true);
+  expect(target.querySelector<HTMLInputElement>('input[value="https://extra.test"]')?.checked).toBe(false);
+  expect(approve).not.toHaveBeenCalled();
+  if (mode === 'public_https') {
+    choose(target, 'Allow public HTTPS');
+    expect(target.textContent).toContain('loopback');
+  } else {
+    clickButton(target, 'Add origin');
+    setFieldValue(findControl(target, 'Custom origin 1'), 'https://custom.test');
+  }
+  clickButton(target, 'Approve build');
+  await eventually(() => expect(approve).toHaveBeenCalledOnce());
+  expect(await approve.mock.calls[0][0].json()).toEqual({
+    egress_mode: mode,
+    allowed_origins: mode === 'allowlist' ? ['https://cloud.test', 'https://custom.test'] : []
+  });
+  await eventually(() => expect(target.querySelector('dialog')).toBeNull());
+});
+
+it('edits container origins against the reviewed ETag and refreshes the trust badge', async () => {
+  const patch = vi.fn<(request: Request) => Build>(() => ({ ...container, allowed_origins: [] }));
+  const target = openPage({
+    'GET /api/v1/code/plugin-builds': () => ({
+      items: [patch.mock.calls.length ? { ...container, allowed_origins: [] } : container]
+    }),
+    'PATCH /api/v1/code/plugin-builds/build/permissions': patch
+  });
+  await eventually(() => expect(target.textContent).toContain('Strict allowlist · 1 origin'));
+  clickButton(target, 'Permissions');
+  expect(findControl(target, 'Custom origin 1').value).toBe(container.allowed_origins[0]);
+  clickButton(target, 'Remove');
+  clickButton(target, 'Save permissions');
+  await eventually(() => expect(target.textContent).toContain('Strict allowlist · 0 origins'));
+  const request = patch.mock.calls[0][0];
+  expect(request.headers.get('If-Match')).toBe('"original"');
+  expect(await request.json()).toEqual({ egress_mode: 'allowlist', allowed_origins: [] });
+  expect(target.querySelector('dialog')).toBeNull();
+});
+
+it('keeps a stale permissions draft visible and prevents overwriting the newer build', async () => {
+  const patch = vi.fn(() => problem(412, 'Build changed', 'https://openllmproxy.dev/problems/etag_mismatch'));
+  const target = openPage({
+    'GET /api/v1/code/plugin-builds': () => ({
+      items: [
+        patch.mock.calls.length
+          ? { ...container, etag: 'changed', allowed_origins: ['https://changed.test'] }
+          : container
+      ]
+    }),
+    'PATCH /api/v1/code/plugin-builds/build/permissions': patch
+  });
+  await eventually(() => expect(findButton(target, 'Permissions')).toBeDefined());
+  clickButton(target, 'Permissions');
+  setFieldValue(findControl(target, 'Custom origin 1'), 'https://draft.test');
+  clickButton(target, 'Save permissions');
+  await eventually(() => expect(target.textContent).toContain('Permissions changed'));
+  expect(findControl(target, 'Custom origin 1').value).toBe('https://draft.test');
+  expect(findButton(target, 'Save permissions')?.disabled).toBe(true);
+  clickButton(target, 'Cancel');
+  await eventually(() => expect(target.querySelector('dialog')).toBeNull());
+  clickButton(target, 'Permissions');
+  expect(findControl(target, 'Custom origin 1').value).toBe('https://changed.test');
+});
+
+it('upgrades a local pi build with uploaded bytes and shows failed staging logs without approval', async () => {
+  const stage = vi.fn<(request: Request) => { id: string }>(() => ({ id: 'upload' }));
+  const target = openPage({
+    'GET /api/v1/code/plugin-builds': {
+      items: [{ ...container, manifest: { ...container.manifest, source: 'local', pi: true } }]
+    },
+    'POST /api/v1/code/plugin-stage-jobs': stage,
+    'GET /api/v1/code/plugin-stage-jobs/upload': {
+      status: 'failed',
+      source: 'upload',
+      logs: 'No exports detected',
+      error_detail: 'Missing providers'
+    }
+  });
+  await eventually(() => expect(findButton(target, 'Upgrade')).toBeDefined());
+  clickButton(target, 'Upgrade');
+  const input = findControl(target, 'Provider file');
+  Object.defineProperty(input, 'files', { value: [new File([new Uint8Array([0, 255, 7])], 'plugin.tgz')] });
+  input.dispatchEvent(new Event('change', { bubbles: true }));
+  flushSync();
+  clickButton(target, 'Start staging');
+  await eventually(() => expect(target.textContent).toContain('Missing providers'));
+  expect(await stage.mock.calls[0][0].json()).toEqual({ include_pi: true, filename: 'plugin.tgz', archive: 'AP8H' });
+  expect(target.querySelector('dialog details')?.textContent).toContain('No exports detected');
+  expect(findButton(target, 'Approve build')).toBeUndefined();
+});
+
+it('filters installed WASM and active provider builds by kind and exported provider', async () => {
+  const target = openPage({
+    'GET /api/v1/plugins': {
+      items: [
+        {
+          digest: 'a'.repeat(64),
+          manifest: { name: 'Guard', version: '1', origins: [] },
+          installed_at: build.approved_at
+        }
+      ]
+    },
+    'GET /api/v1/code/plugin-builds': {
+      items: [
+        container,
+        { ...build, id: 'old', revoked_at: build.approved_at, manifest: { ...build.manifest, name: 'retired' } }
+      ]
+    }
+  });
+  await eventually(() => expect(target.textContent).toContain('Guard 1'));
+  expect(target.textContent).toContain('fixture 2');
+  expect(target.textContent).not.toContain('retired');
+  const kind = findControl(target, 'Kind', HTMLSelectElement);
+  setFieldValue(kind, 'wasm');
+  expect(target.textContent).toContain('Guard 1');
+  expect(target.textContent).not.toContain('fixture 2');
+  setFieldValue(kind, 'all');
+  setFieldValue(findControl(target, 'Search installed plugins'), 'SAMPLE');
+  expect(target.textContent).toContain('fixture 2');
+  expect(target.textContent).not.toContain('Guard 1');
 });

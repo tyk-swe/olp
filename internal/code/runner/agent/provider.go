@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -16,6 +17,7 @@ import (
 
 type Provider struct {
 	accountRef []byte
+	modelURLs  []string
 	ID         string            `json:"id"`
 	NPM        string            `json:"npm"`
 	API        string            `json:"api,omitempty"`
@@ -55,6 +57,17 @@ type plugin struct {
 }
 
 func initProviders(ctx context.Context, client rpc, spec string, options json.RawMessage) ([]Provider, error) {
+	return initialize(ctx, client, spec, options, "/plugin", "/runtime", "/state")
+}
+
+func (c Config) initProviders(ctx context.Context, client rpc, state string) ([]Provider, error) {
+	if c.Container == nil {
+		return initProviders(ctx, client, c.Spec, c.Options)
+	}
+	return initialize(ctx, client, c.Spec, c.Options, c.Sandbox.Plugin, c.Sandbox.Runtime, state)
+}
+
+func initialize(ctx context.Context, client rpc, spec string, options json.RawMessage, target, runtime, state string) ([]Provider, error) {
 	var values map[string]json.RawMessage
 	if strings.TrimSpace(spec) == "" || json.Unmarshal(options, &values) != nil || values == nil {
 		return nil, errors.New("expected a plugin spec and options object")
@@ -65,7 +78,7 @@ func initProviders(ctx context.Context, client rpc, spec string, options json.Ra
 		Directory     string   `json:"directory"`
 		AuthPath      string   `json:"authPath"`
 		ModelsDevPath string   `json:"modelsDevPath"`
-	}{[]plugin{{spec, "/plugin", options}}, "/runtime/pi.js", "/state", "/state/auth.json", "/runtime/models.json"}
+	}{[]plugin{{spec, target, options}}, filepath.Join(runtime, "pi.js"), state, filepath.Join(state, "auth.json"), filepath.Join(runtime, "models.json")}
 	var result struct {
 		Plugins []struct {
 			Spec     string
@@ -189,6 +202,18 @@ func discover(ctx context.Context, client rpc, id string) ([]Provider, error) {
 			p.accountRef = digest[:]
 		}
 		p.Models = textModels(p, row.Models)
+		for _, m := range row.Models {
+			if m.URL != "" {
+				p.modelURLs = append(p.modelURLs, m.URL)
+			}
+		}
+		if p.API == "" {
+			for _, m := range p.Models {
+				if _, _, fallback := route(p.ID, m); m.URL == "" && fallback != "" {
+					p.modelURLs = append(p.modelURLs, fallback)
+				}
+			}
+		}
 		out = append(out, p)
 	}
 	return out, nil

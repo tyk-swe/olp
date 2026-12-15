@@ -57,6 +57,20 @@ spec:
         - port: 8080
           protocol: TCP
     {{- end }}
+    {{- if and $root.Values.pluginRuntime.enabled (eq $componentName "control") }}
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ $root.Values.pluginRuntime.namespace | quote }}
+          podSelector:
+            matchLabels:
+              olp.managed: "true"
+      ports:
+        - port: 8080
+          protocol: TCP
+        - port: {{ $root.Values.pluginRuntime.egressProxyPort }}
+          protocol: TCP
+    {{- end }}
     {{- if $prometheusPeer }}
     - from:
         {{- list $prometheusPeer | toYaml | nindent 8 }}

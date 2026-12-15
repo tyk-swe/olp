@@ -1,174 +1,215 @@
 <script lang="ts">
-  import ProviderBuilds from './builds/ProviderBuilds.svelte';
-  import PluginCard from './PluginCard.svelte';
-  import { useAction } from '#lib/editing/action.svelte.js';
-  import { formProblem } from '#lib/editing/validation.js';
-  import PageTitle from '#lib/shell/branding/PageTitle.svelte';
-  import Button from '#lib/components/Button.svelte';
-  import { confirmAction } from '#lib/components/confirm.js';
-  import EmptyState from '#lib/components/EmptyState.svelte';
-  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
-  import PageHeader from '#lib/components/PageHeader.svelte';
-  import QueryView from '#lib/components/QueryView.svelte';
-  import { notify } from '#lib/components/toasts.svelte.js';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
-  import { isEtagMismatch } from '#lib/management/http.js';
-
+  import PageTitle from '#lib/shell/branding/PageTitle.svelte';
+  import PageHeader from '#lib/components/PageHeader.svelte';
+  import Button from '#lib/components/Button.svelte';
+  import InputField from '#lib/components/InputField.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
+  import SegmentedRadioGroup from '#lib/components/SegmentedRadioGroup.svelte';
+  import StatusBadge from '#lib/components/StatusBadge.svelte';
+  import QueryView from '#lib/components/QueryView.svelte';
+  import EmptyState from '#lib/components/EmptyState.svelte';
+  import { notify } from '#lib/components/toasts.svelte.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
-  import { pluginKeys } from '#lib/features/plugins/api.js';
-  import PluginIndexSection from '#lib/features/plugins/PluginIndex.svelte';
-  import { indexEntryForDigest, pluginProblem, pluginTitle } from '#lib/features/plugins/pluginIndex.js';
-  import {
-    approvePlugin,
-    getPluginIndex,
-    installPlugin,
-    listPlugins,
-    uninstallPlugin,
-    type Plugin
-  } from '#lib/features/plugins/api.js';
+  import { activeBuilds, pluginQueries } from '#lib/domain/plugins/queries.js';
+  import { pluginKeys } from '#lib/domain/plugins/pluginKeys.js';
   import { providerKeys } from '#lib/domain/providers/api.js';
+  import { pluginTitle } from './pluginIndex.js';
+  import PluginIndex from './PluginIndex.svelte';
+  import WasmPlugins from './WasmPlugins.svelte';
+  import WasmUpload from './WasmUpload.svelte';
+  import ProviderBuilds from './builds/ProviderBuilds.svelte';
+  import CommunityProviders from './builds/CommunityProviders.svelte';
+  import CliManifest from './builds/CliManifest.svelte';
+  import StageAndApproveDrawer from './builds/StageAndApproveDrawer.svelte';
+  import type { StageSource } from './builds/stage.js';
+  import type { Build } from '#lib/domain/plugins/api.js';
 
   const access = useRole();
-  const canManage = $derived(access.allows('POST /api/v1/plugins'));
-  const queryClient = useQueryClient();
+  const manage = $derived(access.allows('POST /api/v1/plugins'));
+  const read = $derived(access.allows('GET /api/v1/plugins'));
+  const client = useQueryClient();
+  const runtime = createQuery(() => ({ ...pluginQueries.runtime(), enabled: manage }));
+  const builds = createQuery(() => ({ ...pluginQueries.builds(), select: activeBuilds, enabled: manage }));
+  const plugins = createQuery(() => ({ ...pluginQueries.list(), enabled: read }));
+  const index = createQuery(() => ({ ...pluginQueries.index(), enabled: read }));
+  let view = $state('installed');
+  let search = $state('');
+  let kind = $state('all');
+  let staging = $state<StageSource>();
+  let upload = $state(false);
+  const term = $derived(search.trim().toLowerCase());
+  const catalog = $derived(view === 'catalog');
+  const providers = $derived(manage && kind !== 'wasm');
+  const wasm = $derived(read && kind !== 'provider');
+  const active = $derived(
+    builds.data?.filter((build) =>
+      [pluginTitle(build), ...build.manifest.providers].join(' ').toLowerCase().includes(term)
+    ) ?? []
+  );
+  const modules = $derived(
+    plugins.data?.items.filter((plugin) =>
+      [
+        pluginTitle(plugin),
+        plugin.manifest.description,
+        ...(plugin.manifest.profiles ?? []).map((profile) => profile.id)
+      ]
+        .join(' ')
+        .toLowerCase()
+        .includes(term)
+    ) ?? []
+  );
+  const matches = $derived(
+    index.data?.items.filter((entry) =>
+      [entry.name, entry.description, entry.maintainer, ...entry.releases.flatMap((release) => release.profiles)]
+        .join(' ')
+        .toLowerCase()
+        .includes(term)
+    ) ?? []
+  );
+  const managed = $derived(runtime.data?.enabled && runtime.data.driver !== 'none');
+  const stage = $derived(
+    managed
+      ? (input: StageSource) => {
+          staging = input;
+        }
+      : undefined
+  );
 
-  const pluginIndex = createQuery(() => ({
-    queryKey: pluginKeys.index(),
-    queryFn: ({ signal }) => getPluginIndex(signal)
-  }));
-  const plugins = createQuery(() => ({ queryKey: pluginKeys.list(), queryFn: ({ signal }) => listPlugins(signal) }));
-
-  let module = $state<File | null>(null);
-  const pluginAction = useAction();
-  let reviewing = $state('');
-
-  async function refreshPlugins() {
-    await Promise.all([
-      queryClient.invalidateQueries({ queryKey: pluginKeys.root }),
-      queryClient.invalidateQueries({ queryKey: providerKeys.profiles() })
-    ]);
+  function onApproved(build: Build) {
+    notify(
+      build.bundle_digest
+        ? `Approved ${pluginTitle(build)}.`
+        : `Approved ${pluginTitle(build)}. Pair a runner in Code Mode.`
+    );
+    staging = undefined;
+    void refreshBuilds();
+    switchView('installed');
   }
 
-  async function run(label: string, action: () => Promise<void>) {
-    await pluginAction.run(action, undefined, {
-      key: label,
-      failure: (cause) =>
-        isEtagMismatch(cause)
-          ? 'This plugin changed meanwhile. Review it as it is now, then try again.'
-          : pluginProblem(cause)
-    });
-    await refreshPlugins();
+  function switchView(next: string) {
+    view = next;
+    search = '';
+    kind = 'all';
+    upload = false;
   }
-
-  async function install(event: SubmitEvent) {
-    event.preventDefault();
-    const form = event.currentTarget as HTMLFormElement;
-    if (!module) {
-      pluginAction.check(formProblem('Choose a plugin module to upload.'));
-      return;
-    }
-    const upload = module;
-    await run('install', async () => {
-      const { plugin, created } = await installPlugin(upload);
-      form.reset();
-      module = null;
-      if (created) notify(`Installed ${pluginTitle(plugin)}. Review its origins and approve it before it can be used.`);
-      else notify(`${pluginTitle(plugin)} is already installed; nothing changed.`, 'info');
-    });
+  function refreshBuilds() {
+    return client.invalidateQueries({ queryKey: pluginKeys.builds });
   }
-
-  async function approve(plugin: Plugin) {
-    await run(`approve-${plugin.digest}`, async () => {
-      await approvePlugin(plugin);
-      reviewing = '';
-      notify(`Approved ${pluginTitle(plugin)}. It may now reach its declared origins.`);
-    });
-  }
-
-  async function uninstall(plugin: Plugin) {
-    if (
-      !(await confirmAction({
-        title: `Uninstall ${pluginTitle(plugin)}?`,
-        body: 'Its module is deleted.',
-        confirmLabel: 'Uninstall',
-        danger: true
-      }))
-    )
-      return;
-    await run(`uninstall-${plugin.digest}`, async () => {
-      await uninstallPlugin(plugin);
-      if (reviewing === plugin.digest) reviewing = '';
-      notify(`Uninstalled ${pluginTitle(plugin)}.`);
-    });
+  async function refreshWasm() {
+    await Promise.all(
+      [pluginKeys.list, pluginKeys.index, providerKeys.profiles()].map((queryKey) =>
+        client.invalidateQueries({ queryKey })
+      )
+    );
   }
 </script>
 
 <PageTitle title="Plugins" />
-
-<PageHeader title="Plugins" />
-{#if access.allows('GET /api/v1/code/plugin-builds')}
-  <section class="card stack-card" aria-labelledby="provider-build-heading">
-    <h2 id="provider-build-heading">Code Mode providers</h2>
-    {#key access.user?.id}
-      <ProviderBuilds />
-    {/key}
-  </section>
-{/if}
-
-<FormErrorSummary message={pluginAction.error} />
-
-{#if canManage}
-  <section class="card stack-card" aria-labelledby="plugin-install-heading">
-    <h2 id="plugin-install-heading">Upload a plugin module</h2>
-    <form onsubmit={install} novalidate>
-      <label class="form-field">
-        <span>Plugin module (.wasm)</span><input
-          type="file"
-          accept=".wasm,application/wasm"
-          onchange={(event) => (module = event.currentTarget.files?.[0] ?? null)}
-        />
-      </label>
-      <Button variant="primary" type="submit" busy={pluginAction.key === 'install'}>
-        {pluginAction.key === 'install' ? 'Installing…' : 'Install plugin'}
-      </Button>
-    </form>
-  </section>
-{/if}
-
-<QueryView query={plugins} loading="Loading plugins…" emptyWhen={!plugins.data?.items.length}>
-  {#snippet empty()}
-    <EmptyState title="No plugins installed" />
+<PageHeader title="Plugins">
+  {#snippet actions()}
+    {#if manage}
+      <QueryView query={runtime} loading="Checking runtime…" compact>
+        {#if runtime.data}
+          {@const info = runtime.data}
+          <div class="page-actions" role="status">
+            {#if info.driver === 'none'}<StatusBadge label="CLI only" />
+            {:else}
+              <strong>{info.driver === 'docker' ? 'Docker' : 'Kubernetes'}</strong>
+              <StatusBadge
+                label={info.healthy ? 'Healthy' : 'Unavailable'}
+                tone={info.healthy ? 'success' : 'warning'}
+              />
+              <small>Idle timeout · {info.idle_timeout_seconds} s</small>
+            {/if}
+          </div>
+        {/if}
+      </QueryView>
+    {/if}
   {/snippet}
-  <div class="plugin-list stack">
-    {#each plugins.data?.items ?? [] as plugin (plugin.digest)}
-      <PluginCard
-        {plugin}
-        listed={indexEntryForDigest(pluginIndex.data, plugin.digest)}
-        {canManage}
-        bind:reviewing
-        actionKey={pluginAction.key}
-        {approve}
-        {uninstall}
+</PageHeader>
+{#key access.user?.id}
+  <div class="stack">
+    <div class="filters">
+      <SegmentedRadioGroup
+        label="Plugins"
+        name="plugin-view"
+        value={view}
+        items={[
+          { value: 'installed', label: 'Installed' },
+          { value: 'catalog', label: 'Catalog & Install' }
+        ]}
+        onChange={switchView}
       />
-    {/each}
+      <InputField label={catalog ? 'Search catalog' : 'Search installed plugins'} type="search" bind:value={search} />
+      {#if read && manage}<SelectField
+          label="Kind"
+          options={{ all: 'All', provider: 'Provider plugins', wasm: 'WASM extensions' }}
+          bind:value={kind}
+        />{/if}
+    </div>
+    {#if catalog}
+      {#if manage}
+        <section class="card stack-card">
+          <h2>Install custom</h2>
+          <div class="page-actions">
+            {#if stage}
+              <Button onclick={() => stage?.({ kind: 'source', source: '' })}>npm / Git URL</Button>
+              <Button onclick={() => stage?.({ kind: 'upload' })}>Upload JS/TS/tgz</Button>
+            {/if}
+            <Button aria-expanded={upload} onclick={() => (upload = !upload)}>Upload .wasm</Button>
+          </div>
+          {#if upload}<WasmUpload
+              installed={() => {
+                void refreshWasm();
+                switchView('installed');
+              }}
+            />{/if}
+          <CliManifest {onApproved} />
+        </section>
+      {/if}
+      {#if providers}<CommunityProviders {term} {stage} />{/if}
+      {#if wasm}
+        <QueryView query={index} loading="Loading signed index…">
+          {#if index.data}<PluginIndex index={{ ...index.data, items: matches }} />{/if}
+        </QueryView>
+      {/if}
+    {:else}
+      {#if providers}
+        <QueryView query={builds} loading="Loading provider builds…" keepOnRefreshError>
+          <ProviderBuilds builds={active} refresh={refreshBuilds} upgrade={stage} />
+        </QueryView>
+      {/if}
+      {#if wasm}
+        <QueryView query={plugins} loading="Loading WASM extensions…" keepOnRefreshError>
+          <WasmPlugins plugins={modules} index={index.data} canManage={manage} refresh={refreshWasm} />
+        </QueryView>
+      {/if}
+      {#if (!providers || (builds.isSuccess && !active.length)) && (!wasm || (plugins.isSuccess && !modules.length))}
+        <EmptyState title={term || kind !== 'all' ? 'No matching plugins' : 'No plugins installed'} />
+      {/if}
+    {/if}
   </div>
-</QueryView>
-
-{#if pluginIndex.data}<PluginIndexSection index={pluginIndex.data} />{/if}
+  {#if staging && runtime.data}
+    <StageAndApproveDrawer
+      input={staging}
+      maxBytes={runtime.data.max_bundle_bytes}
+      onClose={() => (staging = undefined)}
+      {onApproved}
+    />
+  {/if}
+{/key}
 
 <style>
-  form {
-    display: flex;
-    flex-wrap: wrap;
+  .filters {
+    display: grid;
     align-items: end;
+    grid-template-columns: auto minmax(12rem, 1fr) auto;
     gap: var(--space);
   }
-  form label {
-    min-width: min(100%, 20rem);
-    flex: 1 1 20rem;
-    max-width: 32rem;
-  }
-  .plugin-list {
-    margin-top: 1.5rem;
+  @media (max-width: 60rem) {
+    .filters {
+      grid-template-columns: minmax(0, 1fr);
+    }
   }
 </style>

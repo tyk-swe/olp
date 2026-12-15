@@ -2673,6 +2673,703 @@
           "code-mode"
         ]
       }
+    },
+    "/api/v1/code/plugin-runtime": {
+      "get": {
+        "operationId": "get_code_plugin_runtime",
+        "description": "Check managed container support and driver health.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodePluginRuntime"
+                }
+              }
+            },
+            "description": "Code-mode management result"
+          },
+          "400": {
+            "$ref": "./shared.json#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "./shared.json#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "./shared.json#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "./shared.json#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "./shared.json#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
+          },
+          "503": {
+            "$ref": "./shared.json#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [
+              "manage_plugins",
+              "installation"
+            ]
+          }
+        ],
+        "tags": [
+          "code-mode"
+        ]
+      }
+    },
+    "/api/v1/code/plugin-stage-jobs": {
+      "post": {
+        "operationId": "create_code_plugin_stage_job",
+        "description": "Stage a source or a base64 upload with a .tgz, .js, .mjs or .ts filename.",
+        "parameters": [
+          {
+            "$ref": "./shared.json#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CodePluginStageInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodePluginChange"
+                }
+              }
+            },
+            "description": "Code-mode management result"
+          },
+          "400": {
+            "$ref": "./shared.json#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "./shared.json#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "./shared.json#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "./shared.json#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "./shared.json#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
+          },
+          "503": {
+            "$ref": "./shared.json#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "csrfToken": [],
+            "sessionCookie": [
+              "manage_plugins",
+              "installation"
+            ]
+          }
+        ],
+        "tags": [
+          "code-mode"
+        ]
+      }
+    },
+    "/api/v1/code/plugin-stage-jobs/{id}": {
+      "get": {
+        "operationId": "get_code_plugin_stage_job",
+        "description": "Read the status and inspection results of your stage job.",
+        "parameters": [
+          {
+            "$ref": "./shared.json#/components/parameters/IdPath"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodePluginStageJob"
+                }
+              }
+            },
+            "description": "Code-mode management result"
+          },
+          "400": {
+            "$ref": "./shared.json#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "./shared.json#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "./shared.json#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "./shared.json#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "./shared.json#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
+          },
+          "503": {
+            "$ref": "./shared.json#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [
+              "manage_plugins",
+              "installation"
+            ]
+          }
+        ],
+        "tags": [
+          "code-mode"
+        ]
+      }
+    },
+    "/api/v1/code/plugin-stage-jobs/{id}/approve": {
+      "post": {
+        "operationId": "approve_code_plugin_stage_job",
+        "description": "Approve a ready bundle and its network permissions.",
+        "parameters": [
+          {
+            "$ref": "./shared.json#/components/parameters/IdPath"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CodePluginPermissionsUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodePluginBuild"
+                }
+              }
+            },
+            "description": "Code-mode management result"
+          },
+          "400": {
+            "$ref": "./shared.json#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "./shared.json#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "./shared.json#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "./shared.json#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "./shared.json#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
+          },
+          "503": {
+            "$ref": "./shared.json#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "csrfToken": [],
+            "sessionCookie": [
+              "manage_plugins",
+              "installation"
+            ]
+          }
+        ],
+        "tags": [
+          "code-mode"
+        ]
+      }
+    },
+    "/api/v1/code/plugin-builds/{id}/permissions": {
+      "patch": {
+        "operationId": "update_code_plugin_permissions",
+        "description": "Change network permissions for a build.",
+        "parameters": [
+          {
+            "$ref": "./shared.json#/components/parameters/IdPath"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/IdempotencyKey"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/IfMatch"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CodePluginPermissionsUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodePluginBuild"
+                }
+              }
+            },
+            "description": "Code-mode management result"
+          },
+          "400": {
+            "$ref": "./shared.json#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "./shared.json#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "./shared.json#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "./shared.json#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "./shared.json#/components/responses/Conflict"
+          },
+          "412": {
+            "$ref": "./shared.json#/components/responses/PreconditionFailed"
+          },
+          "422": {
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
+          },
+          "428": {
+            "$ref": "./shared.json#/components/responses/PreconditionRequired"
+          },
+          "503": {
+            "$ref": "./shared.json#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "csrfToken": [],
+            "sessionCookie": [
+              "manage_plugins",
+              "installation"
+            ]
+          }
+        ],
+        "tags": [
+          "code-mode"
+        ]
+      }
+    },
+    "/api/v1/code/plugin-runners/managed": {
+      "post": {
+        "operationId": "create_code_plugin_managed_runner",
+        "description": "Create and start a managed runner from an approved bundle.",
+        "parameters": [
+          {
+            "$ref": "./shared.json#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CodePluginManagedRunner"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodePluginChange"
+                }
+              }
+            },
+            "description": "Code-mode management result"
+          },
+          "400": {
+            "$ref": "./shared.json#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "./shared.json#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "./shared.json#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "./shared.json#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "./shared.json#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
+          },
+          "503": {
+            "$ref": "./shared.json#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "csrfToken": [],
+            "sessionCookie": [
+              "manage_plugins",
+              "installation"
+            ]
+          }
+        ],
+        "tags": [
+          "code-mode"
+        ]
+      }
+    },
+    "/api/v1/code/plugin-runners/{id}/lifecycle": {
+      "post": {
+        "operationId": "control_code_plugin_runner",
+        "description": "Start, stop or restart your managed runner.",
+        "parameters": [
+          {
+            "$ref": "./shared.json#/components/parameters/IdPath"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CodePluginLifecycle"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodePluginChange"
+                }
+              }
+            },
+            "description": "Code-mode management result"
+          },
+          "400": {
+            "$ref": "./shared.json#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "./shared.json#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "./shared.json#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "./shared.json#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "./shared.json#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
+          },
+          "503": {
+            "$ref": "./shared.json#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "csrfToken": [],
+            "sessionCookie": [
+              "manage_plugins",
+              "installation"
+            ]
+          }
+        ],
+        "tags": [
+          "code-mode"
+        ]
+      }
+    },
+    "/api/v1/code/plugin-runners/{id}/upgrade": {
+      "post": {
+        "operationId": "upgrade_code_plugin_runner",
+        "description": "Restart your runner with a newer compatible build or updated options.",
+        "parameters": [
+          {
+            "$ref": "./shared.json#/components/parameters/IdPath"
+          },
+          {
+            "$ref": "./shared.json#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CodePluginUpgrade"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodePluginUpgradeResult"
+                }
+              }
+            },
+            "description": "Code-mode management result"
+          },
+          "400": {
+            "$ref": "./shared.json#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "./shared.json#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "./shared.json#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "./shared.json#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "./shared.json#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
+          },
+          "503": {
+            "$ref": "./shared.json#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "csrfToken": [],
+            "sessionCookie": [
+              "manage_plugins",
+              "installation"
+            ]
+          }
+        ],
+        "tags": [
+          "code-mode"
+        ]
+      }
+    },
+    "/api/v1/code/plugin-runners/{id}/logs": {
+      "get": {
+        "operationId": "get_code_plugin_runner_logs",
+        "description": "Read redacted container logs and recently blocked origins.",
+        "parameters": [
+          {
+            "$ref": "./shared.json#/components/parameters/IdPath"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodePluginLogs"
+                }
+              }
+            },
+            "description": "Code-mode management result"
+          },
+          "400": {
+            "$ref": "./shared.json#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "./shared.json#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "./shared.json#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "./shared.json#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "./shared.json#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
+          },
+          "503": {
+            "$ref": "./shared.json#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [
+              "manage_plugins",
+              "installation"
+            ]
+          }
+        ],
+        "tags": [
+          "code-mode"
+        ]
+      }
+    },
+    "/api/v1/code/plugin-runners/{id}/events": {
+      "get": {
+        "operationId": "stream_code_plugin_runner_events",
+        "description": "Stream state, online, signed_in and blocked_origin events for your managed runner.",
+        "parameters": [
+          {
+            "$ref": "./shared.json#/components/parameters/IdPath"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Code-mode management result"
+          },
+          "400": {
+            "$ref": "./shared.json#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "./shared.json#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "./shared.json#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "./shared.json#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "./shared.json#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
+          },
+          "503": {
+            "$ref": "./shared.json#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [
+              "manage_plugins",
+              "installation"
+            ]
+          }
+        ],
+        "tags": [
+          "code-mode"
+        ]
+      }
+    },
+    "/api/v1/code/plugin-connect-tokens": {
+      "post": {
+        "operationId": "create_code_plugin_connect_token",
+        "description": "Create a single-use code for pairing a local runner within ten minutes.",
+        "parameters": [
+          {
+            "$ref": "./shared.json#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CodePluginConnectRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodePluginConnectToken"
+                }
+              }
+            },
+            "description": "Code-mode management result"
+          },
+          "400": {
+            "$ref": "./shared.json#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "./shared.json#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "./shared.json#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "./shared.json#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "./shared.json#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
+          },
+          "503": {
+            "$ref": "./shared.json#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "csrfToken": [],
+            "sessionCookie": [
+              "self"
+            ]
+          }
+        ],
+        "tags": [
+          "code-mode"
+        ]
+      }
     }
   },
   "components": {
@@ -5175,6 +5872,29 @@
               "null"
             ],
             "format": "date-time"
+          },
+          "bundle_digest": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "egress_mode": {
+            "type": "string",
+            "enum": [
+              "allowlist",
+              "public_https"
+            ]
+          },
+          "allowed_origins": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "etag": {
+            "type": "string",
+            "format": "uuid"
           }
         },
         "required": [
@@ -5183,7 +5903,11 @@
           "manifest",
           "approved_at",
           "approved_by",
-          "revoked_at"
+          "revoked_at",
+          "bundle_digest",
+          "egress_mode",
+          "allowed_origins",
+          "etag"
         ],
         "type": "object"
       },
@@ -5583,6 +6307,64 @@
           },
           "billing": {
             "$ref": "#/components/schemas/CodePluginBilling"
+          },
+          "execution_mode": {
+            "type": "string",
+            "enum": [
+              "container",
+              "external"
+            ]
+          },
+          "runtime_state": {
+            "type": "string",
+            "enum": [
+              "offline",
+              "starting",
+              "running",
+              "sleeping",
+              "stopped",
+              "error"
+            ]
+          },
+          "desired_state": {
+            "type": "string",
+            "enum": [
+              "running",
+              "sleeping",
+              "stopped"
+            ]
+          },
+          "last_active_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "last_error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "blocked_origins": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CodePluginBlockedOrigin"
+            }
+          },
+          "egress_mode": {
+            "type": "string",
+            "enum": [
+              "allowlist",
+              "public_https"
+            ]
+          },
+          "allowed_origins": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "required": [
@@ -5601,7 +6383,15 @@
           "discovered_at",
           "status",
           "profile_id",
-          "revoked_at"
+          "revoked_at",
+          "execution_mode",
+          "runtime_state",
+          "desired_state",
+          "last_active_at",
+          "last_error",
+          "blocked_origins",
+          "egress_mode",
+          "allowed_origins"
         ],
         "type": "object"
       },
@@ -5900,13 +6690,20 @@
       "CodePluginRegistry": {
         "type": "object",
         "required": [
-          "packages"
+          "packages",
+          "items"
         ],
         "properties": {
           "packages": {
             "type": "array",
             "items": {
               "type": "string"
+            }
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CodePluginRegistryItem"
             }
           }
         }
@@ -5926,6 +6723,398 @@
           "pool_id",
           "attached"
         ]
+      },
+      "CodePluginPermissionsUpdate": {
+        "properties": {
+          "egress_mode": {
+            "type": "string",
+            "enum": [
+              "allowlist",
+              "public_https"
+            ]
+          },
+          "allowed_origins": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "egress_mode",
+          "allowed_origins"
+        ],
+        "type": "object"
+      },
+      "CodePluginBlockedOrigin": {
+        "properties": {
+          "origin": {
+            "type": "string"
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "method": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "origin",
+          "occurred_at",
+          "method"
+        ],
+        "type": "object"
+      },
+      "CodePluginRegistryItem": {
+        "properties": {
+          "package": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "auth_types": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "suggested_origins": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "package",
+          "name",
+          "description",
+          "source",
+          "auth_types",
+          "suggested_origins"
+        ],
+        "type": "object"
+      },
+      "CodePluginRuntime": {
+        "properties": {
+          "driver": {
+            "type": "string",
+            "enum": [
+              "none",
+              "docker",
+              "kubernetes"
+            ]
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "healthy": {
+            "type": "boolean"
+          },
+          "idle_timeout_seconds": {
+            "type": "integer"
+          },
+          "max_bundle_bytes": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "driver",
+          "enabled",
+          "healthy",
+          "idle_timeout_seconds",
+          "max_bundle_bytes"
+        ],
+        "type": "object"
+      },
+      "CodePluginSuggestedOrigin": {
+        "properties": {
+          "origin": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "confidence": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "origin",
+          "reason",
+          "confidence"
+        ],
+        "type": "object"
+      },
+      "CodePluginStageInput": {
+        "properties": {
+          "source": {
+            "type": "string"
+          },
+          "include_pi": {
+            "type": "boolean"
+          },
+          "archive": {
+            "type": "string",
+            "format": "byte"
+          },
+          "filename": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "CodePluginStageJob": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "source": {
+            "type": "string"
+          },
+          "include_pi": {
+            "type": "boolean"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "staging",
+              "ready",
+              "approved",
+              "failed",
+              "expired"
+            ]
+          },
+          "manifest": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CodePluginManifest"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "suggested_origins": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CodePluginSuggestedOrigin"
+            }
+          },
+          "bundle_digest": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "error_detail": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "logs": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "source",
+          "include_pi",
+          "status",
+          "manifest",
+          "suggested_origins",
+          "bundle_digest",
+          "error_detail",
+          "logs",
+          "created_at",
+          "updated_at",
+          "expires_at"
+        ],
+        "type": "object"
+      },
+      "CodePluginManagedRunner": {
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "build_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "options": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        },
+        "required": [
+          "project_id",
+          "build_id",
+          "provider",
+          "name"
+        ],
+        "type": "object"
+      },
+      "CodePluginConnectRequest": {
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "build_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "project_id",
+          "build_id",
+          "provider",
+          "name"
+        ],
+        "type": "object"
+      },
+      "CodePluginConnectToken": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "code",
+          "expires_at"
+        ],
+        "type": "object"
+      },
+      "CodePluginLifecycle": {
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "start",
+              "stop",
+              "restart"
+            ]
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "type": "object"
+      },
+      "CodePluginUpgrade": {
+        "properties": {
+          "build_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "options": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        },
+        "type": "object"
+      },
+      "CodePluginUpgradeResult": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "republish_required": {
+            "type": "boolean"
+          },
+          "affected_routes": {
+            "type": "array",
+            "items": {
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "slug": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "slug"
+              ],
+              "type": "object"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "republish_required",
+          "affected_routes"
+        ],
+        "type": "object"
+      },
+      "CodePluginLogs": {
+        "properties": {
+          "stdout": {
+            "type": "string"
+          },
+          "stderr": {
+            "type": "string"
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "blocked_origins": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CodePluginBlockedOrigin"
+            }
+          }
+        },
+        "required": [
+          "stdout",
+          "stderr",
+          "truncated",
+          "blocked_origins"
+        ],
+        "type": "object"
       }
     }
   }

@@ -1,0 +1,162 @@
+<script lang="ts">
+  import { untrack } from 'svelte';
+  import { createQuery } from '@tanstack/svelte-query';
+  import Dialog from '#lib/components/Dialog.svelte';
+  import Advanced from '#lib/components/Advanced.svelte';
+  import Callout from '#lib/components/Callout.svelte';
+  import FormActions from '#lib/components/FormActions.svelte';
+  import FormField from '#lib/components/FormField.svelte';
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
+  import InputField from '#lib/components/InputField.svelte';
+  import CheckField from '#lib/components/CheckField.svelte';
+  import QueryView from '#lib/components/QueryView.svelte';
+  import { useMutation } from '#lib/editing/action.svelte.js';
+  import { focusFormError } from '#lib/editing/focusError.js';
+  import { formatBytes, stateTitle } from '#lib/format.js';
+  import type { Build } from '#lib/domain/plugins/api.js';
+  import { activeBuilds, pluginQueries } from '#lib/domain/plugins/queries.js';
+  import NetworkAccess from './NetworkAccess.svelte';
+  import ManifestTable from './ManifestTable.svelte';
+  import { approveStage, startStage, stageQuery } from './api.js';
+  import {
+    type StageField,
+    type StageSource,
+    readArchive,
+    stageFields,
+    validateSource,
+    validateUpload
+  } from './stage.js';
+
+  let {
+    input,
+    maxBytes,
+    onClose,
+    onApproved
+  }: { input: StageSource; maxBytes: number; onClose: () => void; onApproved: (build: Build) => void } = $props();
+  const draft = $state<{ source: string; pi: boolean; file?: File }>({
+    source: untrack(() => (input.kind === 'source' ? input.source : '')),
+    pi: untrack(() => input.pi ?? false)
+  });
+  const action = useMutation<StageField>();
+  let approving = $state(false);
+  let id = $state('');
+  const query = createQuery(() => stageQuery(id));
+  const job = $derived(query.data);
+  const builds = createQuery(() => ({
+    ...pluginQueries.builds(),
+    select: activeBuilds,
+    enabled: job?.status === 'ready'
+  }));
+  const previous = $derived(builds.data?.find((build) => build.manifest.name === job?.manifest?.name));
+  const busy = $derived(action.busy || approving);
+
+  function started(result: { id: string }) {
+    id = result.id;
+  }
+  async function stage(event: SubmitEvent & { currentTarget: HTMLFormElement }) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    if (input.kind === 'source') {
+      const checked = validateSource(draft.source, draft.pi);
+      if (!action.check(checked)) return focusFormError(form);
+      if (!(await action.submit(checked.value, startStage, started, { serverFields: stageFields })))
+        await focusFormError(form);
+      return;
+    }
+    const upload = validateUpload(draft.file, maxBytes);
+    if (!action.check(upload)) return focusFormError(form);
+    const file = upload.value;
+    const saved = await action.submit(
+      { filename: file.name, include_pi: draft.pi },
+      async (body, key) => startStage({ ...body, archive: await readArchive(file) }, key),
+      started,
+      { serverFields: stageFields }
+    );
+    if (!saved) await focusFormError(form);
+  }
+</script>
+
+<Dialog title="Stage and approve" size="wide" placement="side" {busy} canClose={() => !busy} {onClose}>
+  {#snippet children(close)}
+    {#if !id}
+      <form class="stack" onsubmit={stage} novalidate>
+        <fieldset disabled={action.busy} class="stack">
+          {#if input.kind === 'source'}
+            <InputField
+              label="Package or Git URL"
+              hint="Use npm:package@version or https://host/repo#ref."
+              bind:value={draft.source}
+              error={action.fieldErrors.source}
+              spellcheck={false}
+            />
+          {:else}
+            <FormField
+              label="Provider file"
+              hint={`Upload up to ${formatBytes(maxBytes)}.`}
+              error={action.fieldErrors.file}
+            >
+              {#snippet control(attributes)}
+                <input
+                  {...attributes}
+                  type="file"
+                  accept=".js,.mjs,.ts,.tgz"
+                  onchange={(e) => {
+                    action.reset();
+                    draft.file = e.currentTarget.files?.[0];
+                  }}
+                />
+              {/snippet}
+            </FormField>
+          {/if}
+          <CheckField label="Include the pi runtime" bind:checked={draft.pi} />
+        </fieldset>
+        <FormErrorSummary message={action.error || action.fieldErrors.pi} />
+        <FormActions submit="Start staging" busy={action.busy} busyLabel="Starting…" onCancel={close} />
+      </form>
+    {:else}
+      <QueryView {query} loading="Checking staging status…" keepOnRefreshError>
+        {#if job}
+          <div class="stack">
+            <p role="status">{stateTitle(job.status)} · <code>{job.source}</code></p>
+            {#if job.logs}<Advanced label="Stage logs (redacted)"><pre class="pre-wrap">{job.logs}</pre></Advanced>{/if}
+            {#if job.status === 'failed' || job.status === 'expired'}
+              <Callout tone="danger">{job.error_detail || 'Start a new staging job to try again.'}</Callout>
+            {:else if job.status === 'ready' && job.manifest}
+              <h3>Review and approve</h3>
+              <QueryView query={builds} loading="Checking existing builds…" keepOnRefreshError>
+                {#if job.bundle_digest}<p>Bundle SHA-256 <code>{job.bundle_digest}</code></p>{/if}
+                <ManifestTable manifest={job.manifest} previous={previous?.manifest} staged />
+                {#if previous}<p>
+                    Current access · {previous.egress_mode === 'public_https'
+                      ? 'Public HTTPS'
+                      : previous.allowed_origins.join(', ') || 'No origins'}
+                  </p>{/if}
+                <NetworkAccess
+                  suggestions={job.suggested_origins}
+                  submit="Approve build"
+                  bind:busy={approving}
+                  disabled={builds.isError || builds.isFetching}
+                  refresh={builds.refetch}
+                  onCancel={close}
+                  send={(body, key) => approveStage(id, body, key)}
+                  onSaved={onApproved}
+                />
+              </QueryView>
+            {/if}
+          </div>
+        {/if}
+      </QueryView>
+    {/if}
+  {/snippet}
+</Dialog>
+
+<style>
+  code,
+  pre {
+    overflow-wrap: anywhere;
+  }
+  pre {
+    max-height: 16rem;
+    overflow: auto;
+  }
+</style>

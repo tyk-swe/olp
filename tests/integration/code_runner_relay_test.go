@@ -17,6 +17,9 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/tyk-swe/olp/internal/code/runner"
+	"github.com/tyk-swe/olp/internal/code/runner/bundles"
+	"github.com/tyk-swe/olp/internal/code/runner/runtime"
+	"github.com/tyk-swe/olp/internal/platform/coordination"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/tests/harness"
 )
@@ -151,5 +154,55 @@ func TestCodeRunnerRelayTruncatedStream(t *testing.T) {
 	got, err := io.ReadAll(resp.Body)
 	if err == nil || string(got) != partial || ctx.Err() != nil || attempts.Load() != 1 {
 		t.Fatal("expected partial data and a stream error from one attempt")
+	}
+}
+
+type wakeDriver struct {
+	runtime.Driver
+	ready func(string)
+}
+
+func (d wakeDriver) StartRunner(_ context.Context, s runtime.RunnerSpec) (runtime.ContainerRef, error) {
+	d.ready(s.RunnerID)
+	return "awake", nil
+}
+
+func TestCodeRunnerWakeRelay(t *testing.T) {
+	t.Parallel()
+	pool, _ := harness.Database(t)
+	owner, project, build, id := uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString()
+	mustExec(t, pool, `INSERT INTO olp.users(id,email,display_name,role,etag) VALUES($1,'owner@example.test','Owner','owner',$1)`, owner)
+	mustExec(t, pool, `INSERT INTO olp.projects(id,name,etag,created_by) VALUES($1,'wake',$1,$2)`, project, owner)
+	store := bundles.PostgresStore{Pool: pool}
+	digest, err := store.Put(t.Context(), []byte("bundle"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, pool, `INSERT INTO olp.code_plugin_builds(id,digest,manifest,approved_by,bundle_digest) VALUES($1,$2,'{}',$3,$2)`, build, digest, owner)
+	mustExec(t, pool, `INSERT INTO olp.code_plugin_runners(id,project_id,owner_id,build_id,placement,name,provider,fingerprint,settings_digest,etag,execution_mode,desired_state,runtime_state)
+ VALUES($1,$2,$3,$4,'managed','demo','chat',$5,$5,$1,'container','sleeping','sleeping')`, id, project, owner, build, digest)
+	cfg := runtime.Config{InstallationID: uuid.NewString(), WakeTimeout: 5 * time.Second}
+	client := harness.Valkey(t)
+	gateway := runtime.NewOrchestrator(nil, pool, store, client, cfg, nil)
+	control := runtime.NewOrchestrator(wakeDriver{ready: gateway.NotifyReady}, pool, store, harness.Valkey(t), cfg, nil)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	go control.ListenForWakes(ctx)
+	for {
+		subscribers, err := client.Do(ctx, "PUBLISH", coordination.Namespace(cfg.InstallationID)+"runner-wake", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if subscribers == int64(1) {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if err := gateway.EnsureOnline(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	var state, ref string
+	if err := pool.QueryRow(ctx, `SELECT runtime_state,container_ref FROM olp.code_plugin_runners WHERE id=$1`, id).Scan(&state, &ref); err != nil || state != "running" || ref != "awake" {
+		t.Fatal("runner did not wake", err)
 	}
 }

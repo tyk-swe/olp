@@ -4,7 +4,7 @@
   import StatusBadge from '#lib/components/StatusBadge.svelte';
   import { formatBytes, formatDate, shortDigest } from '#lib/format.js';
   import { indexEntryForDigest, pluginTitle } from './pluginIndex.js';
-  import type { Plugin } from './api';
+  import type { Plugin } from '#lib/domain/plugins/api.js';
 
   let {
     plugin,
@@ -57,6 +57,7 @@
       </p>
     </div>
     <div class="badges">
+      <StatusBadge label="WASM" />
       {#if plugin.manifest.capabilities?.guardrail}<StatusBadge label="Guardrail" />{/if}
       {#if plugin.manifest.capabilities?.route_predicate}<StatusBadge label="Route predicate" />{/if}
       <StatusBadge label={status} tone={approved ? 'success' : 'warning'} />

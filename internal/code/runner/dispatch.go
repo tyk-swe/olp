@@ -60,9 +60,12 @@ func (s *Service) grant(ctx context.Context, id string, attempt code.Attempt, ro
 }
 
 func (s *Service) FetchRunner(ctx context.Context, attempt code.Attempt, wire code.Protocol, sessionID string, headers http.Header, body []byte) (*http.Response, error) {
-	c := s.session(attempt.AccountID)
+	c, node, err := s.online(ctx, attempt.AccountID)
+	if err != nil {
+		return nil, err
+	}
 	if c == nil {
-		return s.remote(ctx, attempt.AccountID, remoteRequest{Fetch: &remoteAttempt{ID: attempt.ID, Model: attempt.Model, RevisionID: attempt.RouteRevisionID, KeyID: attempt.APIKeyID, RootID: sessionID, Protocol: wire, Body: body, Headers: headers}})
+		return s.remote(ctx, node, remoteRequest{Fetch: &remoteAttempt{ID: attempt.ID, Model: attempt.Model, RevisionID: attempt.RouteRevisionID, KeyID: attempt.APIKeyID, RootID: sessionID, Protocol: wire, Body: body, Headers: headers}})
 	}
 	return s.fetch(ctx, c, attempt, wire, sessionID, headers, body)
 }
@@ -76,6 +79,10 @@ func (s *Service) fetch(ctx context.Context, c *session, attempt code.Attempt, w
 	if err != nil || !ok || !adapter.IsRunner(g.profile) || !vendor.ServesModel(wire, attempt.Model) {
 		c.done()
 		return nil, errOffline
+	}
+	if _, err := s.pool.Exec(ctx, `UPDATE olp.code_plugin_runners SET last_active_at=now() WHERE id=$1 AND session_id=$2`, c.runnerID, c.id); err != nil {
+		c.done()
+		return nil, err
 	}
 	run, cancel := context.WithCancel(ctx)
 	c.mu.Lock()

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash"
 	"io"
 	"io/fs"
 	"os"
@@ -144,9 +145,8 @@ func snapshot(ctx context.Context, plugin string, b Build) (build Build, retErr 
 		return Build{}, err
 	}
 	defer func() { retErr = errors.Join(retErr, root.Close()) }()
-	sum := sha256.New()
-	meta := Build{Name: b.Name, Version: b.Version, Source: b.Source, Pi: b.Pi}
-	if err := json.NewEncoder(sum).Encode(meta); err != nil {
+	sum, err := NewPackageHash(b)
+	if err != nil {
 		return Build{}, err
 	}
 	err = fs.WalkDir(root.FS(), ".", func(name string, d fs.DirEntry, err error) error {
@@ -160,39 +160,54 @@ func snapshot(ctx context.Context, plugin string, b Build) (build Build, retErr 
 		if err != nil {
 			return err
 		}
-		if _, err := fmt.Fprintf(sum, "%d:%s:%d:", len(name), name, info.Mode()&(fs.ModeType|0111)); err != nil {
-			return err
-		}
-		switch {
-		case d.IsDir():
-			return nil
-		case info.Mode().IsRegular():
-			if _, err := fmt.Fprintf(sum, "%d:", info.Size()); err != nil {
-				return err
-			}
-			file, err := root.Open(filepath.FromSlash(name))
+		if info.Mode().IsRegular() {
+			file, err := root.Open(name)
 			if err != nil {
 				return err
 			}
-			_, copyErr := io.Copy(sum, file)
-			return errors.Join(copyErr, file.Close())
-		case d.Type()&fs.ModeSymlink != 0 && strings.HasPrefix(name, "node_modules/"):
-			link := filepath.FromSlash(name)
-			target, err := root.Readlink(link)
+			return errors.Join(sum.Add(name, info.Mode(), info.Size(), "", file), file.Close())
+		}
+		if d.Type()&fs.ModeSymlink != 0 {
+			target, err := root.Readlink(name)
 			if err != nil {
 				return err
 			}
-			if _, err := root.Stat(link); err != nil {
+			if _, err := root.Stat(name); err != nil {
 				return err
 			}
-			_, writeErr := fmt.Fprintf(sum, "%d:%s", len(target), target)
-			return writeErr
-		default:
-			return fmt.Errorf("unsafe bundle file %q", name)
+			return sum.Add(name, info.Mode(), 0, target, nil)
 		}
+		return sum.Add(name, info.Mode(), 0, "", nil)
 	})
 	if err != nil {
 		return Build{}, err
 	}
-	return Build{Name: b.Name, Version: b.Version, Source: b.Source, Pi: b.Pi, Digest: hex.EncodeToString(sum.Sum(nil))}, nil
+	return Build{Name: b.Name, Version: b.Version, Source: b.Source, Pi: b.Pi, Digest: sum.Digest()}, nil
+}
+
+type PackageHash struct{ sum hash.Hash }
+
+func NewPackageHash(b Build) (PackageHash, error) {
+	sum := sha256.New()
+	meta := Build{Name: b.Name, Version: b.Version, Source: b.Source, Pi: b.Pi}
+	return PackageHash{sum}, json.NewEncoder(sum).Encode(meta)
+}
+
+func (p PackageHash) Digest() string { return hex.EncodeToString(p.sum.Sum(nil)) }
+
+func (p PackageHash) Add(name string, mode fs.FileMode, size int64, target string, data io.Reader) error {
+	_, _ = fmt.Fprintf(p.sum, "%d:%s:%d:", len(name), name, mode&(fs.ModeType|0111))
+	switch {
+	case mode.IsDir():
+		return nil
+	case mode.IsRegular():
+		_, _ = fmt.Fprintf(p.sum, "%d:", size)
+		_, err := io.Copy(p.sum, data)
+		return err
+	case mode&fs.ModeSymlink != 0 && strings.HasPrefix(name, "node_modules/"):
+		_, _ = fmt.Fprintf(p.sum, "%d:%s", len(target), target)
+		return nil
+	default:
+		return fmt.Errorf("unsafe bundle file %q", name)
+	}
 }

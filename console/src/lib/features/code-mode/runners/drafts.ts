@@ -1,6 +1,8 @@
+import type { Build } from '#lib/domain/plugins/api.js';
+import { activeBuilds } from '#lib/domain/plugins/queries.js';
 import { parseJsonObject } from '#lib/editing/json.js';
 import { isSha256Hex, formProblem, required, validated, type Validation } from '#lib/editing/validation.js';
-import type { Activation, Command, Pair, Result } from './api.js';
+import type { Activation, Command, Managed, Pair, Result, Runner, Upgrade } from './api.js';
 
 export type PairDraft = { name: string; pairing: string; placement: Pair['pairing']['placement'] };
 export type LoginField = 'method' | 'answer';
@@ -93,4 +95,73 @@ export function validateActivation(
     return { ok: false, fieldErrors: { billing: 'Google Gemini only supports included usage.' } };
   if (!billing) return { ok: false, fieldErrors: { billing: 'Choose how these models are billed.' } };
   return { ok: true, value: { protocol, models, billing } };
+}
+
+export function availableBuilds(builds: Build[], managed: boolean) {
+  return activeBuilds(builds).filter((build) =>
+    managed ? !!build.bundle_digest : build.egress_mode !== 'public_https'
+  );
+}
+
+export function upgrades(builds: Build[], runner: Runner) {
+  const current = builds.find((build) => build.id === runner.build_id);
+  return availableBuilds(builds, true).filter(
+    (build) =>
+      build.manifest.name === runner.package_name &&
+      build.manifest.providers.includes(runner.provider) &&
+      build.id !== runner.build_id &&
+      (!current || Date.parse(build.approved_at) > Date.parse(current.approved_at))
+  );
+}
+
+export function buildOptions(builds: Build[]) {
+  return builds.map(({ id, manifest, digest }) => ({
+    value: id,
+    label: `${manifest.version ? `${manifest.name}@${manifest.version}` : manifest.name} · ${digest.slice(0, 12)}`
+  }));
+}
+
+export type LaunchDraft = { buildId: string; provider: string; name: string; options: string };
+export const upgradeFields = { build_id: 'buildId', options: 'options' } as const;
+export const launchFields = { ...upgradeFields, provider: 'provider', name: 'name' } as const;
+
+export function validateUpgrade(
+  draft: Pick<LaunchDraft, 'buildId' | 'options'>,
+  choices: Build[]
+): Validation<Upgrade, 'options' | 'buildId'> {
+  const build_id = draft.buildId.trim();
+  if (build_id && !choices.some((build) => build.id === build_id))
+    return { ok: false, fieldErrors: { buildId: 'Choose an available upgrade.' } };
+  if (!build_id && !draft.options.trim()) return formProblem('Choose a newer build or enter options.');
+  return runnerSettings(build_id, draft.options);
+}
+
+function runnerSettings(build_id: string, text: string): Validation<Upgrade, 'options'> {
+  const options = text.trim() ? parseJsonObject(text) : undefined;
+  if (options === null) return { ok: false, fieldErrors: { options: 'Enter a JSON object.' } };
+  return { ok: true, value: { ...(build_id ? { build_id } : {}), ...(options ? { options } : {}) } };
+}
+
+export function validateLaunch(
+  project_id: string,
+  draft: LaunchDraft,
+  choices: Build[] | undefined
+): Validation<Managed, keyof LaunchDraft> {
+  const build_id = draft.buildId.trim();
+  const provider = draft.provider.trim();
+  const name = draft.name.trim();
+  const selected = choices?.find((build) => build.id === build_id);
+  const settings = runnerSettings(build_id, draft.options);
+  if (!settings.ok) return settings;
+  return validated(
+    {
+      buildId: !build_id || (choices && !selected) ? 'Choose an approved build.' : undefined,
+      provider:
+        !provider || (choices && !selected?.manifest.providers.includes(provider))
+          ? 'Choose an exported provider.'
+          : undefined,
+      name: required(name, 'Enter an account name.')
+    },
+    () => ({ ...settings.value, project_id, build_id, provider, name })
+  );
 }

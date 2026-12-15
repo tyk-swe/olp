@@ -20,11 +20,16 @@ import (
 )
 
 type account struct {
-	Dir     string           `json:"dir"`
-	Pairing protocol.Pairing `json:"pairing"`
+	Dir            string           `json:"dir"`
+	Pairing        protocol.Pairing `json:"pairing"`
+	AllowedOrigins []string         `json:"allowed_origins"`
 }
 
 func snapshot(ctx context.Context, dir string) (protocol.Manifest, sandbox.Config, error) {
+	return verifySnapshot(ctx, dir, assets())
+}
+
+func verifySnapshot(ctx context.Context, dir string, pins []asset) (protocol.Manifest, sandbox.Config, error) {
 	b, err := bundle.Verify(ctx, dir)
 	if err != nil {
 		return protocol.Manifest{}, sandbox.Config{}, fmt.Errorf("cannot verify bundle: %w", err)
@@ -34,7 +39,7 @@ func snapshot(ctx context.Context, dir string) (protocol.Manifest, sandbox.Confi
 		return protocol.Manifest{}, sandbox.Config{}, err
 	}
 	runtime := filepath.Join(dir, "runtime")
-	digest, err := runtimeDigest(runtime, bun, assets())
+	digest, err := runtimeDigest(runtime, bun, pins)
 	if err != nil {
 		return protocol.Manifest{}, sandbox.Config{}, err
 	}
@@ -114,6 +119,13 @@ func pair(ctx context.Context, args []string) error {
 	return createPair(ctx, os.Stdout, m, dir, path, *provider, *placement, raw, *approval)
 }
 
+func runnerPairing(m protocol.Manifest, provider, placement, token string, options json.RawMessage) protocol.Pairing {
+	return protocol.Pairing{
+		BuildDigest: m.Digest(), Provider: provider, Placement: placement,
+		Fingerprint: protocol.Digest([]byte(token)), SettingsDigest: protocol.Digest(options),
+	}
+}
+
 func createPair(ctx context.Context, out io.Writer, m protocol.Manifest, dir, path, provider, placement string, options json.RawMessage, approval string) error {
 	if err := separate(dir, path, m.Permissions); err != nil {
 		return err
@@ -121,26 +133,23 @@ func createPair(ctx context.Context, out io.Writer, m protocol.Manifest, dir, pa
 	var random [32]byte
 	rand.Read(random[:])
 	token := hex.EncodeToString(random[:])
-	p := protocol.Pairing{
-		Provider: provider, Placement: placement, BuildDigest: m.Digest(),
-		Fingerprint: protocol.Digest([]byte(token)), SettingsDigest: protocol.Digest(options),
-	}
+	p := runnerPairing(m, provider, placement, token, options)
 	if !p.Matches(m) {
 		return errors.New("invalid provider or placement")
 	}
-	if err := confirm(ctx, m, approval); err != nil {
+	if err := confirm(ctx, m, nil, approval); err != nil {
 		return err
 	}
 	if err := os.Mkdir(path, 0700); err != nil {
 		return err
 	}
-	if err := save(path, account{dir, p}, token, options); err != nil {
+	if err := save(path, account{Dir: dir, Pairing: p}, token, options); err != nil {
 		return errors.Join(err, os.RemoveAll(path))
 	}
 	return json.NewEncoder(out).Encode(p)
 }
 
-func confirm(ctx context.Context, m protocol.Manifest, approval string) error {
+func confirm(ctx context.Context, m protocol.Manifest, origins []string, approval string) error {
 	if approval != "" {
 		if approval != m.Digest() {
 			return errors.New("approval does not match the build digest")
@@ -151,6 +160,9 @@ func confirm(ctx context.Context, m protocol.Manifest, approval string) error {
 		return err
 	}
 	fmt.Fprintln(os.Stderr, "Build digest", m.Digest())
+	if origins != nil {
+		fmt.Fprintf(os.Stderr, "The local sandbox will allow only these approved origins, overriding the manifest origins %q\n", origins)
+	}
 	answer, err := readLine(ctx, "Grant exactly these permissions? Type yes to approve ", false)
 	if err != nil || answer != "yes" {
 		return errors.New("approval required, use --approve BUILD_DIGEST for noninteractive pairing")
@@ -172,6 +184,10 @@ func save(path string, a account, token string, raw json.RawMessage) error {
 }
 
 func load(ctx context.Context, path string) (agent.Config, string, error) {
+	return loadAccount(ctx, path, assets())
+}
+
+func loadAccount(ctx context.Context, path string, pins []asset) (agent.Config, string, error) {
 	invalid := errors.New("invalid account or permissions")
 	for _, name := range []string{"account.json", "options.json", "token"} {
 		info, err := os.Lstat(filepath.Join(path, name))
@@ -204,7 +220,7 @@ func load(ctx context.Context, path string) (agent.Config, string, error) {
 	if protocol.Digest(raw) != a.Pairing.SettingsDigest {
 		return agent.Config{}, "", invalid
 	}
-	m, cfg, err := snapshot(ctx, a.Dir)
+	m, cfg, err := verifySnapshot(ctx, a.Dir, pins)
 	if err != nil {
 		return agent.Config{}, "", err
 	}
@@ -213,6 +229,12 @@ func load(ctx context.Context, path string) (agent.Config, string, error) {
 	}
 	if !a.Pairing.Matches(m) {
 		return agent.Config{}, "", invalid
+	}
+	if a.AllowedOrigins != nil {
+		if protocol.ValidateOrigins(a.AllowedOrigins) != nil {
+			return agent.Config{}, "", invalid
+		}
+		cfg.Permissions.Origins = a.AllowedOrigins
 	}
 	return agent.Config{Pairing: a.Pairing, Spec: m.Name, Options: raw, Sandbox: cfg, AccountDir: path}, string(token), nil
 }

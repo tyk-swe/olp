@@ -27,7 +27,7 @@ spec:
       restartPolicy: Never
       # Hook Jobs run before ordinary chart resources, including the chart's
       # ServiceAccount. This job does not call the Kubernetes API.
-      automountServiceAccountToken: {{ .Values.serviceAccount.automountServiceAccountToken }}
+      automountServiceAccountToken: {{ and (not .Values.pluginRuntime.enabled) .Values.serviceAccount.automountServiceAccountToken }}
       securityContext:
         {{- toYaml .Values.podSecurityContext | nindent 8 }}
       {{- with .Values.imagePullSecrets }}

@@ -1,71 +1,28 @@
 <script lang="ts">
-  import CommandSnippet from '#lib/components/CommandSnippet.svelte';
-  import { createQuery, useQueryClient } from '@tanstack/svelte-query';
+  import { resolve } from '$app/paths';
   import Advanced from '#lib/components/Advanced.svelte';
   import Button from '#lib/components/Button.svelte';
-  import EmptyState from '#lib/components/EmptyState.svelte';
-  import FormActions from '#lib/components/FormActions.svelte';
+  import StatusBadge from '#lib/components/StatusBadge.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
-  import QueryView from '#lib/components/QueryView.svelte';
-  import TextareaField from '#lib/components/TextareaField.svelte';
   import { confirmAction } from '#lib/components/confirm.js';
   import { notify } from '#lib/components/toasts.svelte.js';
-  import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
   import { useMutation } from '#lib/editing/action.svelte.js';
-  import { focusFormError } from '#lib/editing/focusError.js';
-  import { resolve } from '$app/paths';
-  import { formatDate, shortDigest } from '#lib/format.js';
-  import { approveBuild, buildQuery, revokeBuild, type Build, type Manifest } from './api.js';
-  import { validateManifest, serverFields } from './manifest.js';
-  import CommunityProviders from './CommunityProviders.svelte';
+  import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
+  import type { Build } from '#lib/domain/plugins/api.js';
+  import { formatDate } from '#lib/format.js';
   import ManifestTable from './ManifestTable.svelte';
+  import PluginPermissionsDrawer from './PluginPermissionsDrawer.svelte';
+  import { revokeBuild } from './api.js';
+  import type { StageSource } from './stage.js';
 
+  let {
+    builds,
+    refresh,
+    upgrade
+  }: { builds: Build[]; refresh: () => Promise<void>; upgrade?: (source: StageSource) => void } = $props();
   const capture = usePrincipalLifetime(() => {});
-  const client = useQueryClient();
-  let open = $state(false);
-  const builds = createQuery(() => ({ ...buildQuery, enabled: open }));
-  const approval = useMutation<'manifest'>();
-  const revocation = useMutation();
-  let draft = $state('');
-  let staged = $state.raw<Manifest>();
-  const previous = $derived(builds.data?.find((build) => !build.revoked_at && build.manifest.name === staged?.name));
-  const busy = $derived(approval.busy || revocation.busy);
-
-  function edit() {
-    staged = undefined;
-    approval.dismiss();
-  }
-
-  function refresh() {
-    return client.invalidateQueries({ queryKey: buildQuery.queryKey });
-  }
-
-  async function submit(event: SubmitEvent & { currentTarget: HTMLFormElement }) {
-    event.preventDefault();
-    const form = event.currentTarget;
-    if (!staged) {
-      const checked = validateManifest(draft);
-      if (!approval.check(checked)) return focusFormError(form);
-      staged = checked.value;
-      return;
-    }
-    const saved = await approval.submit(
-      staged,
-      approveBuild,
-      (build) => {
-        draft = '';
-        edit();
-        notify(`Approved ${build.manifest.name}. Pair a runner in Code Mode.`);
-        return refresh();
-      },
-      { serverFields }
-    );
-    if (!saved) {
-      if (approval.fieldErrors.manifest) staged = undefined;
-      await focusFormError(form);
-    }
-  }
-
+  const action = useMutation();
+  let editing = $state.raw<Build>();
   async function revoke(build: Build) {
     const current = capture();
     const confirmed = await confirmAction({
@@ -75,7 +32,7 @@
       danger: true
     });
     if (!confirmed || !current()) return;
-    await revocation.submit(
+    await action.submit(
       build.id,
       revokeBuild,
       () => {
@@ -87,88 +44,51 @@
   }
 </script>
 
-<Button class="self-start" aria-expanded={open} disabled={busy} onclick={() => (open = !open)}>
-  {open ? 'Hide provider builds' : 'Manage provider builds'}
-</Button>
-{#if open}
-  <h3>Stage a provider</h3>
-  <p>
-    Run the command on your runner host. Replace <code>DIR</code> with a new directory for each build. Add
-    <code>--pi</code> or <code>--permissions grants.json</code> if needed.
-  </p>
-  <CommunityProviders />
-  <Advanced label="Stage from npm, Git or a local path">
-    <p>
-      Replace <code>SOURCE</code> with <code>npm:package@version</code>, a Git URL pinned to a full commit SHA (<code>
-        git+https://github.com/owner/repo#SHA
-      </code>) or a local path.
-    </p>
-    <CommandSnippet value="olp-runner stage --dir DIR --source SOURCE" />
-  </Advanced>
-
-  <QueryView query={builds} loading="Loading provider builds…" keepOnRefreshError>
-    <form class="stack" novalidate onsubmit={submit}>
-      {#if staged}
-        <h3>Review {staged.name}</h3>
-        {#if !previous}<p>No active approval for this package.</p>{/if}
-        <ManifestTable manifest={staged} previous={previous?.manifest} staged />
-      {:else}
-        <fieldset disabled={busy}>
-          <TextareaField
-            label="Staged manifest JSON"
-            rows={5}
-            required
-            spellcheck={false}
-            hint="Paste JSON from olp-runner stage."
-            bind:value={draft}
-            error={approval.fieldErrors.manifest}
-          />
-        </fieldset>
-      {/if}
-      <FormErrorSummary message={approval.error} />
-      <FormActions
-        submit={staged ? 'Approve build' : 'Review build'}
-        busy={approval.busy}
-        busyLabel="Approving…"
-        disabled={revocation.busy || builds.isError || builds.isFetching}
-        onCancel={staged ? edit : undefined}
-        cancelLabel="Edit manifest"
+<FormErrorSummary message={action.error} />
+{#each builds as build (build.id)}
+  {@const manifest = build.manifest}
+  {@const count = build.allowed_origins.length}
+  <article class="card stack-card">
+    <header class="page-actions">
+      <h2>{manifest.name} {manifest.version}</h2>
+      <StatusBadge label={build.bundle_digest ? 'Container' : 'CLI build'} />
+      <StatusBadge
+        label={build.egress_mode === 'public_https'
+          ? 'Public HTTPS'
+          : `Strict allowlist · ${count} ${count === 1 ? 'origin' : 'origins'}`}
+        tone={build.egress_mode === 'public_https' ? 'warning' : 'neutral'}
       />
-    </form>
+    </header>
+    <p>Providers · <code>{manifest.providers.join(', ')}</code></p>
+    <Advanced label="Build details">
+      <p>Approved {formatDate(build.approved_at)}</p>
+      <p>Build SHA-256 <code>{build.digest}</code></p>
+      {#if build.bundle_digest}<p>Bundle SHA-256 <code>{build.bundle_digest}</code></p>{/if}
+      <ManifestTable {manifest} />
+    </Advanced>
+    <div class="form-actions">
+      <Button onclick={() => (editing = build)}>Permissions</Button>
+      <a class="button button-primary" href={resolve('code-mode/accounts')}>Add account</a>
+      {#if upgrade}<Button
+          onclick={() =>
+            upgrade?.(
+              manifest.source === 'local'
+                ? { kind: 'upload', pi: manifest.pi }
+                : { kind: 'source', source: manifest.source, pi: manifest.pi }
+            )}
+        >
+          Upgrade
+        </Button>{/if}
+      <Button variant="danger" disabled={action.busy} busy={action.key === build.id} onclick={() => revoke(build)}>
+        Revoke
+      </Button>
+    </div>
+  </article>
+{/each}
+{#if editing}<PluginPermissionsDrawer build={editing} {refresh} onClose={() => (editing = undefined)} />{/if}
 
-    <h3>Provider builds</h3>
-    <FormErrorSummary message={revocation.error} />
-    {#each builds.data ?? [] as build (build.id)}
-      <Advanced
-        label={`${build.manifest.name} ${build.manifest.version} · ${build.revoked_at ? 'Revoked' : 'Approved'} · ${shortDigest(build.digest)}`}
-      >
-        <p>Approved {formatDate(build.approved_at)} · Build SHA-256 <code>{build.digest}</code></p>
-        <ManifestTable manifest={build.manifest} />
-        {#if build.revoked_at}
-          <p>Revoked {formatDate(build.revoked_at)}</p>
-        {:else}
-          <Button
-            class="self-start"
-            variant="danger"
-            disabled={busy}
-            busy={revocation.key === build.id}
-            onclick={() => revoke(build)}
-          >
-            Revoke build
-          </Button>
-        {/if}
-      </Advanced>
-    {:else}
-      <EmptyState title="No provider builds yet" />
-    {/each}
-  </QueryView>
-
-  <h3>Pair an approved build</h3>
-  <p>
-    Use the staged DIR, a new account directory NEW and an exported provider ID. Choose one placement and verify the
-    build digest before pairing.
-  </p>
-  <CommandSnippet value="olp-runner pair --dir DIR --account NEW --provider ID --placement paired" />
-  <CommandSnippet value="olp-runner pair --dir DIR --account NEW --provider ID --placement managed" />
-  <p>Continue in <a href={resolve('code-mode/accounts')}>Code Mode</a> with the pairing JSON.</p>
-{/if}
+<style>
+  article {
+    overflow-wrap: anywhere;
+  }
+</style>

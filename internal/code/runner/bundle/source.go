@@ -52,11 +52,6 @@ func local(ctx context.Context, plugin, source string) error {
 		return copyPackage(ctx, source, plugin)
 	}
 	name := info.Name()
-	switch filepath.Ext(name) {
-	case ".js", ".ts", ".mjs":
-	default:
-		return errors.New("expected a package directory or JS, MJS or TS file")
-	}
 	if !info.Mode().IsRegular() || excluded(name) {
 		return errors.New("unsafe plugin source")
 	}
@@ -64,7 +59,15 @@ func local(ctx context.Context, plugin, source string) error {
 	if err != nil {
 		return err
 	}
-	if err := errors.Join(save(filepath.Join(plugin, name), info.Mode(), f), f.Close()); err != nil {
+	defer func() { _ = f.Close() }()
+	switch filepath.Ext(name) {
+	case ".tgz":
+		return unpackFiles(plugin, f, func(name string) (string, bool) { return strings.TrimPrefix(name, "package/"), true })
+	case ".js", ".ts", ".mjs":
+	default:
+		return errors.New("expected a package directory or TGZ, JS, MJS or TS file")
+	}
+	if err := save(filepath.Join(plugin, name), info.Mode(), f); err != nil {
 		return err
 	}
 	return writeJSON(filepath.Join(plugin, "package.json"), manifest{Name: strings.TrimSuffix(name, filepath.Ext(name)), Main: "./" + name, Type: "module"})
@@ -179,13 +182,24 @@ func download(ctx context.Context, url string) (io.ReadCloser, error) {
 	return resp.Body, nil
 }
 
-func unpack(plugin, sub string, r io.Reader) (retErr error) {
+func unpack(plugin, sub string, r io.Reader) error {
+	prefix := strings.TrimPrefix(sub+"/", "/")
+	return unpackFiles(plugin, r, func(name string) (string, bool) {
+		_, rel, ok := strings.Cut(name, "/")
+		if !ok {
+			return "", false
+		}
+		return strings.CutPrefix(rel, prefix)
+	})
+}
+
+func unpackFiles(plugin string, r io.Reader, selectFile func(string) (string, bool)) (retErr error) {
 	gz, err := gzip.NewReader(r)
 	if err != nil {
 		return err
 	}
 	defer func() { retErr = errors.Join(retErr, gz.Close()) }()
-	prefix := strings.TrimPrefix(sub+"/", "/")
+
 	archive := tar.NewReader(gz)
 	for {
 		h, err := archive.Next()
@@ -195,15 +209,14 @@ func unpack(plugin, sub string, r io.Reader) (retErr error) {
 		if err != nil {
 			return err
 		}
-		name := strings.TrimSuffix(h.Name, "/")
+		name := strings.TrimPrefix(strings.TrimSuffix(h.Name, "/"), "./")
 		if !fs.ValidPath(name) || strings.ContainsAny(name, "\\:") {
 			return errors.New("unsafe archive path")
 		}
-		_, rel, ok := strings.Cut(name, "/")
-		if !ok || h.Typeflag == tar.TypeDir {
+		if h.Typeflag == tar.TypeDir {
 			continue
 		}
-		file, selected := strings.CutPrefix(rel, prefix)
+		file, selected := selectFile(name)
 		if !selected || ignoredPath(file) {
 			continue
 		}

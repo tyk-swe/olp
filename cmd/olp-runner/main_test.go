@@ -175,3 +175,25 @@ func TestStageDependencyFailure(t *testing.T) {
 		t.Fatalf("expected safe dependency error, got %v", err)
 	}
 }
+
+func TestRuntimeAssetPrefersVerifiedLocalFiles(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("OLP_RUNNER_RUNTIME_DIR", dir)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("remote"))
+	}))
+	defer server.Close()
+	pin := asset{server.URL + "/host.js", protocol.Digest([]byte("remote"))}
+	if data, err := runtimeAsset(t.Context(), pin); err != nil || string(data) != "remote" {
+		t.Fatal("missing asset did not fall back to a verified download")
+	}
+	if err := os.WriteFile(filepath.Join(dir, "host.js"), []byte("local"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := runtimeAsset(t.Context(), asset{pin.url, protocol.Digest([]byte("local"))}); err != nil || string(data) != "local" {
+		t.Fatal("did not use verified local asset")
+	}
+	if data, err := runtimeAsset(t.Context(), pin); err == nil || len(data) != 0 {
+		t.Fatal("did not reject a changed local asset")
+	}
+}

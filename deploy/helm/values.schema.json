@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "type": "object",
-  "required": ["image", "gateway", "control", "ingress", "worker", "migration", "tracing", "config", "mediaSpool", "monitoring", "networkPolicy", "preStopDelaySeconds", "terminationGracePeriodSeconds", "podSecurityContext", "containerSecurityContext", "metrics"],
+  "required": ["image", "pluginRuntime", "gateway", "control", "ingress", "worker", "migration", "tracing", "config", "mediaSpool", "monitoring", "networkPolicy", "preStopDelaySeconds", "terminationGracePeriodSeconds", "podSecurityContext", "containerSecurityContext", "metrics"],
   "additionalProperties": false,
   "properties": {
     "extraEnv": {
@@ -97,6 +97,30 @@
         "tag": { "type": "string" },
         "digest": { "type": "string", "pattern": "^$|^sha256:[a-f0-9]{64}$" },
         "pullPolicy": { "enum": ["Always", "IfNotPresent", "Never"] }
+      }
+    },
+    "pluginRuntime": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled", "namespace", "createNamespace", "runnerImage", "idleTimeout", "wakeTimeout", "maxContainers", "egressProxyPort"],
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "namespace": { "type": "string", "maxLength": 63, "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$" },
+        "createNamespace": { "type": "boolean" },
+        "runnerImage": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["repository", "tag", "digest"],
+          "properties": {
+            "repository": { "$ref": "#/properties/image/properties/repository" },
+            "tag": { "$ref": "#/properties/image/properties/tag" },
+            "digest": { "$ref": "#/properties/image/properties/digest" }
+          }
+        },
+        "idleTimeout": { "type": "string", "pattern": "^[1-9][0-9]*(ms|s|m|h)$" },
+        "wakeTimeout": { "type": "string", "pattern": "^[1-9][0-9]*(ms|s|m|h)$" },
+        "maxContainers": { "type": "integer", "minimum": 1 },
+        "egressProxyPort": { "type": "integer", "minimum": 1024, "maximum": 65535, "not": { "enum": [8080, 9090] } }
       }
     },
     "gateway": { "$ref": "#/definitions/serverComponent" },

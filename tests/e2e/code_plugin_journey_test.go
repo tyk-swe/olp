@@ -3,6 +3,7 @@
 package e2e_test
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/base64"
@@ -11,6 +12,9 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -21,8 +25,12 @@ import (
 	"github.com/google/uuid"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/code"
+	"github.com/tyk-swe/olp/internal/code/runner/bundle"
+	"github.com/tyk-swe/olp/internal/code/runner/bundles"
+	"github.com/tyk-swe/olp/internal/code/runner/dockerproxy"
 	"github.com/tyk-swe/olp/internal/code/runner/link"
 	"github.com/tyk-swe/olp/internal/code/runner/protocol"
+	"github.com/tyk-swe/olp/internal/code/runner/runtime"
 	"github.com/tyk-swe/olp/tests/harness"
 	"github.com/tyk-swe/olp/tests/harness/vendor"
 )
@@ -441,4 +449,237 @@ func managedRunnerHandler(received chan<- protocol.Initialize, identity string, 
 		reply(w, identity, states[cmd.Kind])
 	})
 	return mux
+}
+
+func TestCodePluginContainerJourney(t *testing.T) {
+	t.Parallel()
+	pool, url := harness.Database(t)
+	env := harness.NewEnvironment(t, url, "Plugin container")
+	stages := make(chan map[string]string, 2)
+	initialized := make(chan protocol.Initialize, 4)
+	launches := make(chan map[string]string, 4)
+	disconnects := make(chan context.CancelFunc, 4)
+	identity := uuid.NewString()
+	state := map[protocol.CommandKind][]byte{protocol.KindStart: []byte(`{"active":true}`), protocol.KindRefresh: []byte(`{"active":true}`)}
+	public, private := harness.FreeAddresses(t)
+	egress, _ := harness.FreeAddresses(t)
+	origin := "http://" + public
+	endpoint, err := link.InternalEndpoint(origin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case "GET":
+			if strings.HasSuffix(r.URL.Path, "/logs") {
+				_ = json.NewEncoder(w).Encode(dockerproxy.Logs{Stderr: "token=private"})
+				return
+			}
+			_, _ = io.WriteString(w, "[]")
+		case "POST":
+			var req dockerproxy.CreateRequest
+			if json.NewDecoder(r.Body).Decode(&req) != nil {
+				w.WriteHeader(400)
+				return
+			}
+			if strings.HasSuffix(r.URL.Path, "/stage") {
+				stages <- req.Env
+			} else {
+				launches <- req.Env
+				handler := managedRunnerHandler(initialized, identity, state)
+				linkCtx, disconnect := context.WithCancel(ctx)
+				disconnects <- disconnect
+				go func() { _ = link.ServeInternal(linkCtx, endpoint, req.Env["OLP_RUNNER_TOKEN"], handler) }()
+			}
+			_ = json.NewEncoder(w).Encode(dockerproxy.Container{ID: protocol.Digest([]byte(uuid.NewString()))})
+		}
+	}))
+	defer proxy.Close()
+	env.Values["OLP_PLUGIN_RUNTIME_DRIVER"] = "docker"
+	env.Values["OLP_PLUGIN_DOCKER_PROXY_URL"] = proxy.URL
+	env.Values["OLP_PLUGIN_DOCKER_PROXY_TOKEN_FILE"] = env.Values["OLP_BOOTSTRAP_TOKEN_FILE"]
+	env.Values["OLP_PLUGIN_CONTROL_INTERNAL_URL"] = origin
+	env.Values["OLP_PLUGIN_EGRESS_PROXY_URL"] = "http://" + egress
+	env.Values["OLP_PLUGIN_EGRESS_PROXY_LISTEN_ADDR"] = egress
+	env.Values["OLP_PLUGIN_WAKE_TIMEOUT"] = "5s"
+	s := &service{harness.StartProcessAttempt(t, pool, env, func(*testing.T) (string, string) { return public, private }, time.Now().Add(harness.StartupLimit), 1)}
+	owner := s.Owner()
+	project := s.Want(owner, "POST", "/api/v1/projects", map[string]string{"name": "containers"}, harness.Idempotent(), 201)
+	const base = "/api/v1/code/plugin-"
+	build, archive := approveUploadedPlugin(t, s, owner, stages)
+	input := map[string]any{"project_id": project["id"], "build_id": build["id"], "provider": "chat", "name": "demo"}
+	s.expectStatus(owner, "POST", base+"connect-tokens", input, harness.Idempotent(), 422)
+	permissions := map[string]any{"egress_mode": "allowlist", "allowed_origins": []string{"https://approved.example.org"}}
+	edit := base + "builds/" + text(build, "id") + "/permissions"
+	allowlisted := s.Want(owner, "PATCH", edit, permissions, harness.Idempotent(harness.ETag(build)), 200)
+	s.expectStatus(owner, "PATCH", edit, permissions, harness.Idempotent(harness.ETag(build)), 412)
+	staleCode := s.Want(owner, "POST", base+"connect-tokens", input, harness.Idempotent(), 200)
+	publicBuild := s.Want(owner, "PATCH", edit, map[string]any{"egress_mode": "public_https", "allowed_origins": []string{}}, harness.Idempotent(harness.ETag(allowlisted)), 200)
+	s.expectStatus(nil, "POST", "/code-runners/v1/connect-tokens/redeem", map[string]any{"code": staleCode["code"]}, nil, 403)
+	s.Want(owner, "PATCH", edit, permissions, harness.Idempotent(harness.ETag(publicBuild)), 200)
+	checkPluginCode(t, s, owner, input, archive)
+	runner := s.Want(owner, "POST", base+"runners/managed", input, harness.Idempotent(), 200)
+	target := base + "runners/" + text(runner, "id")
+	checkLaunch := func() protocol.Initialize {
+		t.Helper()
+		in := <-initialized
+		env := <-launches
+		if in.Pairing.SettingsDigest != protocol.Digest([]byte(env["OLP_OPTIONS_JSON"])) || in.Pairing.Fingerprint != protocol.Digest([]byte(env["OLP_RUNNER_TOKEN"])) {
+			t.Fatal("runner cannot verify launch settings")
+		}
+		if in.Identity == "" {
+			checkBlockedOrigin(t, s, owner, target, env["HTTP_PROXY"])
+		}
+		return in
+	}
+	before := checkLaunch()
+	s.Want(owner, "POST", target+"/commands", protocol.Command{Kind: protocol.KindStart}, harness.Idempotent(), 200)
+	(<-disconnects)()
+	s.Eventually("runner disconnect", 5*time.Second, func() (bool, string) {
+		rows := items(s.Want(owner, "GET", base+"runners", nil, nil, 200)["items"])
+		return rows[0]["runtime_state"] == "offline", "waiting for offline"
+	})
+	s.Want(owner, "POST", target+"/commands", protocol.Command{Kind: protocol.KindRefresh}, harness.Idempotent(), 200)
+	if wake := checkLaunch(); wake.Identity != identity || !bytes.Equal(wake.State, state[protocol.KindStart]) {
+		t.Fatal("wake lost account state")
+	}
+	s.Want(owner, "POST", target+"/activate", map[string]any{"billing": "included", "protocol": code.ProtocolChat, "models": []string{"managed-chat"}}, harness.Idempotent(), 200)
+	shared := s.Want(owner, "POST", "/api/v1/code/pools", map[string]any{"name": "managed", "kind": "shared", "project_id": project["id"], "account_ids": []any{runner["id"]}, "api_key_ids": []string{}}, harness.Idempotent(), 201)
+	route := s.Want(owner, "POST", "/api/v1/code/routes", map[string]any{"project_id": project["id"], "slug": "managed", "pool_id": shared["id"], "models": []string{"managed-chat"}, "enabled": true}, harness.Idempotent(), 201)
+	s.Want(owner, "POST", "/api/v1/code/routes/"+text(route, "id")+"/publish", nil, harness.Idempotent(harness.ETag(route)), 200)
+	s.Want(owner, "POST", target+"/lifecycle", map[string]string{"action": "stop"}, harness.Idempotent(), 200)
+	rows := items(s.Want(owner, "GET", base+"runners", nil, nil, 200)["items"])
+	if len(rows) != 2 || rows[0]["runtime_state"] != "stopped" || rows[0]["online"] != false {
+		t.Fatal("managed runner did not stop")
+	}
+	upgrade := s.Want(owner, "POST", target+"/upgrade", map[string]any{"options": map[string]bool{"fast": true}}, harness.Idempotent(), 200)
+	affected := items(upgrade["affected_routes"])
+	if upgrade["id"] != runner["id"] || upgrade["republish_required"] != true || len(affected) != 1 || affected[0]["id"] != route["id"] || affected[0]["slug"] != "managed" {
+		t.Fatalf("wrong upgrade impact %v", upgrade)
+	}
+	after := checkLaunch()
+	if after.Identity != identity || !bytes.Equal(after.State, state[protocol.KindStart]) {
+		t.Fatal("upgrade lost account state")
+	}
+	if after.Pairing.SettingsDigest == before.Pairing.SettingsDigest || after.Pairing.Fingerprint == before.Pairing.Fingerprint {
+		t.Fatal("upgrade reused settings or token")
+	}
+}
+
+func checkBlockedOrigin(t *testing.T, s *service, owner *harness.Caller, path, proxy string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, "GET", s.Origin+path+"/events", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, cookie := range owner.Cookies {
+		req.AddCookie(cookie)
+	}
+	req.Header.Set("Origin", s.Origin)
+	stream, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = stream.Body.Close() }()
+	if stream.StatusCode != 200 {
+		t.Fatal(stream.Status)
+	}
+	u, err := url.Parse(proxy)
+	if err != nil {
+		t.Fatal("invalid proxy URL")
+	}
+	client := http.Client{Transport: &http.Transport{Proxy: http.ProxyURL(u), DisableKeepAlives: true}, Timeout: 3 * time.Second}
+	resp, err := client.Get("http://blocked.example/test")
+	if err != nil {
+		t.Fatal("egress proxy unavailable")
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != 403 {
+		t.Fatal(resp.Status)
+	}
+	frames := bufio.NewScanner(stream.Body)
+	for frames.Scan() {
+		if frames.Text() == "event: blocked_origin" && frames.Scan() && strings.Contains(frames.Text(), "blocked.example") {
+			logs := s.Want(owner, "GET", path+"/logs", nil, nil, 200)
+			if strings.Contains(text(logs, "stderr"), "private") || len(items(logs["blocked_origins"])) != 1 {
+				t.Fatal("expected redacted logs and blocked origin")
+			}
+			return
+		}
+	}
+	t.Fatal("missed blocked origin event", frames.Err())
+}
+
+func approveUploadedPlugin(t *testing.T, s *service, owner *harness.Caller, stages <-chan map[string]string) (map[string]any, []byte) {
+	t.Helper()
+	const base = "/api/v1/code/plugin-"
+	upload := []byte("export default 1")
+	job := s.Want(owner, "POST", base+"stage-jobs", map[string]any{"archive": upload, "filename": "demo.ts"}, harness.Idempotent(), 200)
+	id := text(job, "id")
+	var spec map[string]string
+	select {
+	case spec = <-stages:
+	case <-time.After(5 * time.Second):
+		t.Fatal("stage never launched")
+	}
+	stage := &harness.Caller{Token: spec["OLP_STAGE_TOKEN"]}
+	path := "/code-runners/v1/stage-jobs/" + id
+	status, data := s.Do(stage, "GET", path+"/upload", nil, nil)
+	src := filepath.Join(t.TempDir(), "source")
+	if status != 200 || bundles.Unpack(t.Context(), src, data) != nil {
+		t.Fatal("stage upload unavailable", status)
+	}
+	file := filepath.Join(src, "demo.ts")
+	if raw, err := os.ReadFile(file); err != nil || !bytes.Equal(raw, upload) {
+		t.Fatal("upload changed")
+	}
+	dest := filepath.Join(t.TempDir(), "bundle")
+	b, err := bundle.Stage(t.Context(), dest, file, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := protocol.Manifest{Name: b.Name, Source: b.Source, PackageDigest: b.Digest, RuntimeDigest: protocol.Digest(nil), Providers: []string{"chat"}, Permissions: protocol.Permissions{Origins: []string{}, Files: []string{}, Executables: []string{}}}
+	if err := os.WriteFile(filepath.Join(dest, "manifest.json"), []byte(sameJSON(t, m)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	archive, digest, err := bundles.Pack(t.Context(), dest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.expectStatus(stage, "POST", path+"/complete", runtime.StagePayload{Manifest: &m, Bundle: archive}, nil, 204)
+	s.expectStatus(stage, "GET", path+"/upload", nil, nil, 403)
+	ready := s.Want(owner, "GET", base+"stage-jobs/"+id, nil, nil, 200)
+	if ready["status"] != "ready" || ready["bundle_digest"] != digest {
+		t.Fatal("stage not ready for approval")
+	}
+	build := s.Want(owner, "POST", base+"stage-jobs/"+id+"/approve", map[string]any{"egress_mode": "public_https", "allowed_origins": []string{}}, harness.Idempotent(), 200)
+	if build["bundle_digest"] != digest {
+		t.Fatal("approved wrong bundle")
+	}
+	return build, archive
+}
+
+func checkPluginCode(t *testing.T, s *service, owner *harness.Caller, input map[string]any, archive []byte) {
+	t.Helper()
+	const base = "/api/v1/code/plugin-"
+	digest := protocol.Digest(archive)
+	code := s.Want(owner, "POST", base+"connect-tokens", input, harness.Idempotent(), 200)
+	body := map[string]any{"code": code["code"]}
+	const redeem = "/code-runners/v1/connect-tokens/redeem"
+	pending := &harness.Caller{Token: text(code, "code")}
+	s.expectStatus(pending, "GET", "/code-runners/v1/bundles/"+digest, nil, nil, 200)
+	paired := s.Want(nil, "POST", redeem, body, nil, 200)
+	if origins, ok := paired["allowed_origins"].([]any); !ok || len(origins) != 1 || origins[0] != "https://approved.example.org" {
+		t.Fatal("missing approved origins")
+	}
+	s.expectStatus(pending, "GET", text(paired, "bundle_url"), nil, nil, 403)
+	s.expectStatus(nil, "POST", redeem, body, nil, 403)
+	status, bundleData := s.Do(&harness.Caller{Token: text(paired, "runner_token")}, "GET", text(paired, "bundle_url"), nil, nil)
+	if status != 200 || !bytes.Equal(bundleData, archive) {
+		t.Fatal("paired runner could not download its bundle")
+	}
 }

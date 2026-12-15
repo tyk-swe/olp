@@ -120,19 +120,34 @@ jobs:
           sbom: true
           # Release provenance must not bless layers supplied by mutable registry caches.
           no-cache: true
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        id: runner-build
+        with:
+          context: .
+          file: deploy/Dockerfile.runner
+          build-args: |
+            OLP_VERSION=${{ steps.version.outputs.value }}
+          platforms: ${{ matrix.platform }}
+          outputs: type=image,name=ghcr.io/${{ github.repository }}-runner,push-by-digest=true,name-canonical=true,push=true
+          provenance: mode=max
+          sbom: true
+          no-cache: true
       - name: Export platform digest
         shell: bash
         env:
           DIGEST: ${{ steps.build.outputs.digest }}
+          RUNNER_DIGEST: ${{ steps.runner-build.outputs.digest }}
           ARCH: ${{ matrix.arch }}
         run: |
           [[ $DIGEST =~ ^sha256:[0-9a-f]{64}$ ]]
+          [[ $RUNNER_DIGEST =~ ^sha256:[0-9a-f]{64}$ ]]
           mkdir -p "$RUNNER_TEMP/candidate-digests"
+          printf '%s\n' "$RUNNER_DIGEST" > "$RUNNER_TEMP/candidate-digests/runner-$ARCH"
           printf '%s\n' "$DIGEST" > "$RUNNER_TEMP/candidate-digests/$ARCH"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: candidate-digest-${{ matrix.arch }}
-          path: ${{ runner.temp }}/candidate-digests/${{ matrix.arch }}
+          path: ${{ runner.temp }}/candidate-digests/*
           if-no-files-found: error
           overwrite: true
   candidate:
@@ -144,6 +159,7 @@ jobs:
       packages: write
     outputs:
       digest: ${{ steps.merge.outputs.digest }}
+      runner_digest: ${{ steps.merge.outputs.runner_digest }}
     steps:
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
@@ -163,10 +179,14 @@ jobs:
           IMAGE: ghcr.io/${{ github.repository }}
         run: |
           sources=()
+          runner_sources=()
           for arch in amd64 arm64; do
             read -r digest < "$RUNNER_TEMP/candidate-digests/$arch"
             [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]]
             sources+=("$IMAGE@$digest")
+            read -r runner_digest < "$RUNNER_TEMP/candidate-digests/runner-$arch"
+            [[ $runner_digest =~ ^sha256:[0-9a-f]{64}$ ]]
+            runner_sources+=("$IMAGE-runner@$runner_digest")
           done
           docker buildx imagetools create --metadata-file "$RUNNER_TEMP/candidate-metadata.json" \
             --tag "$IMAGE:candidate-$GITHUB_SHA" "${sources[@]}"
@@ -175,6 +195,10 @@ jobs:
           docker buildx imagetools inspect "$IMAGE@$digest" --raw | jq -e \
             '[.manifests[] | select(.platform.os == "linux") | .platform.architecture] | sort == ["amd64", "arm64"]'
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          docker buildx imagetools create --metadata-file "$RUNNER_TEMP/runner-metadata.json" \
+            --tag "$IMAGE-runner:candidate-$GITHUB_SHA" "${runner_sources[@]}"
+          runner_digest=$(jq -er '.["containerimage.descriptor"].digest' "$RUNNER_TEMP/runner-metadata.json")
+          echo "runner_digest=$runner_digest" >> "$GITHUB_OUTPUT"
   packaged:
     needs: candidate
     permissions:
@@ -202,6 +226,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
       - env:
           OLP_CANDIDATE_IMAGE: ghcr.io/${{ github.repository }}@${{ needs.candidate.outputs.digest }}
+          OLP_PLUGIN_RUNNER_IMAGE: ghcr.io/${{ github.repository }}-runner@${{ needs.candidate.outputs.runner_digest }}
           OLP_IMAGE_PLATFORM: ${{ matrix.platform }}
         run: ./scripts/qualify-image.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -285,6 +310,7 @@ jobs:
         env:
           IMAGE: ghcr.io/${{ github.repository }}
           DIGEST: ${{ needs.candidate.outputs.digest }}
+          RUNNER_DIGEST: ${{ needs.candidate.outputs.runner_digest }}
           RELEASE_TAG: ${{ github.ref_name }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -293,12 +319,14 @@ jobs:
           version=${RELEASE_TAG#v}
           minor_alias=$(bash scripts/release-tag.sh minor-alias "$RELEASE_TAG")
           gh release create "$RELEASE_TAG" --draft --verify-tag --generate-notes /tmp/chart/*.tgz /tmp/contracts/management.json /tmp/catalog/*
+          docker buildx imagetools create --tag "$IMAGE-runner:$version" "$IMAGE-runner@$RUNNER_DIGEST"
           docker buildx imagetools create --tag "$IMAGE:$version" "$IMAGE@$DIGEST"
           published=$(docker buildx imagetools inspect "$IMAGE:$version" --format '{{json .Manifest}}' | jq -r .digest)
           test "$published" = "$DIGEST"
           printf '%s' "$GH_TOKEN" | helm registry login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           helm push /tmp/chart/*.tgz "oci://ghcr.io/${GITHUB_REPOSITORY_OWNER}/charts"
           if [[ -n $minor_alias ]]; then
+            docker buildx imagetools create --tag "$IMAGE-runner:$minor_alias" "$IMAGE-runner@$RUNNER_DIGEST"
             docker buildx imagetools create --tag "$IMAGE:$minor_alias" "$IMAGE@$DIGEST"
           fi
           gh release edit "$RELEASE_TAG" --draft=false
