@@ -1,18 +1,24 @@
 <script lang="ts">
+  import { resolve } from '$app/paths';
+  import Advanced from '#lib/components/Advanced.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import Button from '#lib/components/Button.svelte';
+  import SegmentedRadioGroup from '#lib/components/SegmentedRadioGroup.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import type { ProviderCredential } from '#lib/domain/providers/api.js';
-  import type { CodeAccount } from '#lib/features/code-mode/api.js';
-  import AccountEnrollment from '#lib/features/code-mode/accounts/AccountEnrollment.svelte';
-  import { subscriptionProfileMeta } from '#lib/features/code-mode/inventory.js';
-  import ModelTagInput from '#lib/features/code-mode/ModelTagInput.svelte';
-  import { adapterLabel } from '#lib/features/code-mode/presentation.js';
-  import SubscriptionProviderPicker from '#lib/features/code-mode/accounts/SubscriptionProviderPicker.svelte';
+  import type { CodeAccount, CodeClient } from '../api.js';
+  import AccountEnrollment from '../accounts/AccountEnrollment.svelte';
+  import { siblingAdapterModels, subscriptionProfileMeta } from '../inventory.js';
+  import ModelTagInput from '../ModelTagInput.svelte';
+  import { adapterLabel, clientLabels } from '../presentation.js';
+  import SubscriptionProviderPicker from '../accounts/SubscriptionProviderPicker.svelte';
+  import { holds } from '#lib/session/authorization.js';
+  import { useRole } from '#lib/session/useRole.svelte.js';
 
   let {
     projectId,
+    preferredClient = $bindable<CodeClient | undefined>(),
     accountMode = $bindable<'new' | 'existing'>(),
     selectedAccountId = $bindable(),
     providerId = $bindable(),
@@ -20,13 +26,18 @@
     accountName = $bindable(),
     accountModels = $bindable<string[]>(),
     enrolling = $bindable(),
+    creating = $bindable(false),
     eligibleAccounts,
     enrolledCredentials,
+    profileId,
+    loading = false,
     error,
     onContinue,
-    onCancel
+    onCancel,
+    onManual
   }: {
     projectId: string;
+    preferredClient?: CodeClient;
     accountMode: 'new' | 'existing';
     selectedAccountId: string;
     providerId: string;
@@ -34,116 +45,159 @@
     accountName: string;
     accountModels: string[];
     enrolling: boolean;
+    creating?: boolean;
     eligibleAccounts: readonly CodeAccount[];
     enrolledCredentials: readonly ProviderCredential[];
+    profileId?: string | null;
+    loading?: boolean;
     error: string;
     onContinue: () => void;
     onCancel: () => void;
+    onManual?: () => void;
   } = $props();
 
-  let profileHint = $state<string | undefined>(undefined);
+  const access = useRole();
+  const profile = $derived(subscriptionProfileMeta(profileId));
+  const suggestions = $derived(siblingAdapterModels(eligibleAccounts, profile?.adapter));
+  const clients = [
+    ...Object.entries(clientLabels).map(([value, label]) => ({ value, label })),
+    { value: '', label: 'Choose later' }
+  ];
+  const selected = $derived(eligibleAccounts.find((account) => account.id === selectedAccountId));
+  const busy = $derived(enrolling || creating);
 </script>
 
-<div class="wizard-body stack">
-  <fieldset class="stack" disabled={enrolling}>
-    {#if eligibleAccounts.length > 0}
-      <div class="mode-switch">
-        <Button
-          small
-          variant={accountMode === 'new' ? 'primary' : 'secondary'}
-          disabled={enrolling}
-          onclick={() => (accountMode = 'new')}
-        >
-          Connect new subscription
-        </Button>
-        <Button
-          small
-          variant={accountMode === 'existing' ? 'primary' : 'secondary'}
-          disabled={enrolling}
-          onclick={() => {
-            accountMode = 'existing';
-            if (!selectedAccountId && eligibleAccounts.length === 1) selectedAccountId = eligibleAccounts[0].id;
-          }}
-        >
-          Use existing account ({eligibleAccounts.length})
-        </Button>
-      </div>
-    {/if}
-
-    {#if accountMode === 'existing'}
-      <SelectField
-        label="Subscription account"
-        placeholder="Choose an account"
-        full
-        bind:value={selectedAccountId}
-        options={eligibleAccounts.map((account) => ({
+<div class="stack">
+  <fieldset class="clients" disabled={busy}>
+    <SegmentedRadioGroup
+      label="Which client are you using?"
+      name="setup-client"
+      value={preferredClient ?? ''}
+      items={clients}
+      onChange={(value) => (preferredClient = value ? (value as CodeClient) : undefined)}
+    />
+  </fieldset>
+  {#if eligibleAccounts.length}
+    <SelectField
+      label="Subscription account"
+      full
+      disabled={busy}
+      placeholder="Choose an account"
+      value={accountMode === 'new' ? 'new' : selectedAccountId}
+      onchange={(event) => {
+        const value = event.currentTarget.value;
+        accountMode = value === 'new' ? 'new' : 'existing';
+        selectedAccountId = value === 'new' ? '' : value;
+      }}
+      options={[
+        ...eligibleAccounts.map((account) => ({
           value: account.id,
-          label: `${account.name} · ${adapterLabel(account.adapter)} (${account.models.length} models)`
-        }))}
-      />
-    {:else}
-      <SubscriptionProviderPicker
-        {projectId}
-        bind:providerId
-        disabled={enrolling}
-        onSelected={({ profileId, suggestedName }) => {
-          credentialId = '';
-          if (suggestedName && !accountName) accountName = suggestedName;
-          profileHint = subscriptionProfileMeta(profileId)?.modelHint;
-        }}
-      />
+          label: `${account.name} · ${adapterLabel(account.adapter)}`
+        })),
+        { value: 'new', label: 'Connect a new subscription' }
+      ]}
+    />
+  {/if}
 
-      {#if providerId}
-        {#if enrolledCredentials.length > 0}
-          <SelectField
-            label="Enrolled credential"
-            full
-            bind:value={credentialId}
-            options={enrolledCredentials.map((cred) => ({
-              value: cred.id,
-              label: `Version ${cred.version} · ${cred.grant?.principal ?? ''}`
-            }))}
-          />
-        {/if}
-        {#key providerId}
-          <AccountEnrollment
-            {providerId}
-            allowed={true}
-            compact={enrolledCredentials.length > 0}
-            onComplete={(id) => (credentialId = id)}
-            onBusyChange={(busy) => (enrolling = busy)}
-          />
-        {/key}
+  {#if accountMode === 'existing'}
+    {#if selected}
+      <p class="section-help">Models available on this account · {selected.models.join(', ')}</p>
+    {/if}
+  {:else}
+    <SubscriptionProviderPicker
+      {projectId}
+      bind:providerId
+      bind:creatingConnection={creating}
+      guided
+      disabled={enrolling}
+      onSelected={({ suggestedName }) => {
+        credentialId = '';
+        accountModels = [];
+        accountName = suggestedName ?? '';
+      }}
+    />
 
-        <InputField
-          label="Account name"
+    {#if providerId}
+      {#if enrolledCredentials.length === 1 && credentialId === enrolledCredentials[0].id}
+        <p>Signed in as <strong>{enrolledCredentials[0].grant?.principal || accountName}</strong></p>
+      {:else if enrolledCredentials.length > 1}
+        <SelectField
+          label="Signed-in account"
+          placeholder="Choose a sign-in"
           full
-          type="text"
-          bind:value={accountName}
-          maxlength={100}
-          placeholder="e.g. Team Codex Pro"
-        />
-
-        <ModelTagInput
-          label="Native models"
-          bind:models={accountModels}
-          hint={profileHint ?? 'Add the exact model IDs your subscription provides. Press Enter or comma to add.'}
+          disabled={enrolling}
+          bind:value={credentialId}
+          options={enrolledCredentials.map((cred) => ({
+            value: cred.id,
+            label: `${cred.grant?.principal ?? ''} · Version ${cred.version}`
+          }))}
         />
       {/if}
+      {#key providerId}
+        <AccountEnrollment
+          {providerId}
+          allowed={true}
+          compact={!!credentialId}
+          onComplete={(id) => (credentialId = id)}
+          onBusyChange={(busy) => (enrolling = busy)}
+        />
+      {/key}
+      {#if credentialId}
+        <fieldset class="stack" disabled={busy}>
+          <ModelTagInput
+            label="Models to use"
+            bind:models={accountModels}
+            {suggestions}
+            suggestionLabel="Used by similar accounts in this project"
+            hint={profile?.modelHint ?? 'Enter the model IDs your subscription supports. Press Enter to add each one.'}
+          />
+          <Advanced label="Account name" open={!accountName.trim()}>
+            <InputField label="Account name" full type="text" bind:value={accountName} maxlength={100} />
+          </Advanced>
+        </fieldset>
+      {/if}
     {/if}
-  </fieldset>
-  <FormErrorSummary message={error} />
+  {/if}
 
+  {#if !busy && !providerId}
+    <div class="alternate">
+      {#if access.allows('GET /api/v1/code/plugin-runners') && (holds(access.user, 'keys') || access.allows('POST /api/v1/code/plugin-builds'))}
+        <a href={resolve('code-mode/accounts?panel=runners')}>Pair a runner</a>
+      {/if}
+      {#if onManual}<button class="text-button" type="button" onclick={onManual}>
+          Configure a paid API route
+        </button>{/if}
+    </div>
+  {/if}
+  <FormErrorSummary message={error} />
   <div class="form-actions is-sticky">
-    <Button variant="primary" disabled={enrolling} onclick={onContinue}>Continue</Button>
-    <Button disabled={enrolling} onclick={onCancel}>Cancel</Button>
+    <Button
+      variant="primary"
+      disabled={busy || loading || (accountMode === 'new' && !credentialId)}
+      onclick={onContinue}
+    >
+      Continue
+    </Button>
+    <Button disabled={busy} onclick={onCancel}>Cancel</Button>
   </div>
 </div>
 
 <style>
-  .mode-switch {
+  .alternate {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.5rem;
+    align-items: center;
+    gap: 1rem;
+    font-size: var(--text-body-sm);
+  }
+  @media (max-width: 32rem) {
+    .clients :global(.segmented-root) {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+    }
+    .clients :global(.segment) {
+      width: 100%;
+      justify-content: center;
+    }
   }
 </style>

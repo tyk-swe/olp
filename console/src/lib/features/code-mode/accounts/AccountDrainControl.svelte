@@ -21,6 +21,6 @@
 </script>
 
 <Button small busy={action.busy} {disabled} onclick={toggleDrain}>
-  {account.draining ? 'Resume' : 'Drain'}
+  {account.draining ? 'Resume' : 'Stop new conversations'}
 </Button>
 <FormErrorSummary message={action.error} />

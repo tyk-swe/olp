@@ -8,9 +8,10 @@
   import { shortId, type CodeDirectory } from '#lib/features/code-mode/inventory.js';
   import {
     allowanceChargeSummary,
+    attemptAdvice,
     decisionReasonLabel,
+    outcomeTone,
     recoveryReasonLabel,
-    refusalAdvice,
     reservationLabel,
     skipClassLabel,
     usageCertaintyLabel
@@ -67,12 +68,13 @@
   <ResourceCard title={`${attempt.operation} · ${attempt.model}`} {actions}>
     <div class="badges">
       <StatusBadge
-        label={stateLabel(attempt.state)}
-        tone={attempt.state === 'settled'
-          ? 'success'
-          : attempt.state === 'uncertain' || attempt.state === 'bound_violation'
-            ? 'warning'
-            : 'neutral'}
+        label={attempt.outcome ? stateTitle(attempt.outcome) : 'Outcome not observed'}
+        tone={outcomeTone(attempt)}
+      />
+      {#if attempt.outcome_origin}<span class="badge">{stateTitle(attempt.outcome_origin)}</span>{/if}
+      <StatusBadge
+        label={`Usage · ${stateTitle(attempt.state)}`}
+        tone={attempt.state === 'uncertain' || attempt.state === 'bound_violation' ? 'warning' : 'neutral'}
       />
       {#if attempt.upstream_status != null}
         <span class="badge">HTTP {attempt.upstream_status}</span>
@@ -82,6 +84,18 @@
       {/if}
     </div>
 
+    {@const advice = attemptAdvice(attempt)}
+    {#if advice}
+      <p class="section-help">
+        {#if attempt.refusal}<code>{attempt.refusal}</code> ·
+        {/if}{advice}
+      </p>
+    {/if}
+    {#if attempt.state === 'uncertain'}
+      <p class="section-help">
+        Consumption is uncertain. The reservation remains charged and the request is not replayed.
+      </p>
+    {/if}
     <dl class="detail-list">
       <dt>Route & key</dt>
       <dd>
@@ -97,30 +111,6 @@
         <dt>Requested -> Selected</dt>
         <dd>{attempt.requested_model} -> {attempt.model}</dd>
       {/if}
-      <dt>Account decision</dt>
-      <dd>
-        {#if attempt.paid_provider_id}
-          Paid target
-        {:else if decision}
-          {decisionReasonLabel(decision.reason)} · {accountName(decision.chosen_account_id)}
-          {#if decision.recovery_envelope}
-            · recovery {decision.recovery_envelope} #{decision.recovery_ordinal}
-          {/if}
-          {#if decision.skipped.length}
-            <p class="muted">
-              Skipped: {decision.skipped
-                .map((skipped) => `${accountName(skipped.account_id)} (${skipClassLabel(skipped.class)})`)
-                .join(', ')}
-            </p>
-          {/if}
-        {:else if decisionsError}
-          <span role="alert">
-            Could not load account decision. {errorMessage(decisionsError)}
-          </span>
-        {:else}
-          {decisionsPending ? 'Loading account decision…' : 'No decision recorded for this attempt'}
-        {/if}
-      </dd>
       <dt>Tokens</dt>
       <dd>
         Measured: {tokenCount(attempt.reported_tokens)} ({usageCertaintyLabel(attempt)}) · {reservationLabel(attempt)}: {tokenCount(
@@ -131,32 +121,41 @@
       <dd>
         {formatDate(attempt.created_at)} / {attempt.finished_at ? formatDate(attempt.finished_at) : 'In progress'}
       </dd>
-      {#if attempt.refusal}
-        <dt>Refusal</dt>
-        <dd>
-          <code>{attempt.refusal}</code>
-          <p class="section-help">{refusalAdvice(attempt.refusal)}</p>
-        </dd>
-      {/if}
     </dl>
-
-    {#if attempt.state === 'uncertain'}
-      <p class="section-help">Consumption uncertain; reservation remains charged and is not replayed.</p>
-    {/if}
-
     <Advanced label="Technical details">
       <dl class="detail-list">
+        <dt>Account decision</dt>
+        <dd>
+          {#if attempt.paid_provider_id}
+            Paid target
+          {:else if decision}
+            {decisionReasonLabel(decision.reason)} · {accountName(decision.chosen_account_id)}
+            {#if decision.recovery_envelope}
+              · recovery {decision.recovery_envelope} #{decision.recovery_ordinal}
+            {/if}
+            {#if decision.skipped.length}
+              <p class="muted">
+                Skipped: {decision.skipped
+                  .map((skipped) => `${accountName(skipped.account_id)} (${skipClassLabel(skipped.class)})`)
+                  .join(', ')}
+              </p>
+            {/if}
+          {:else if decisionsError}
+            <span role="alert">
+              Could not load account decision. {errorMessage(decisionsError)}
+            </span>
+          {:else}
+            {decisionsPending ? 'Loading account decision…' : 'No decision recorded for this attempt'}
+          {/if}
+        </dd>
         <dt>Attempt ID</dt>
         <dd><code>{attempt.id}</code></dd>
         <dt>Binding ID</dt>
         <dd><code>{attempt.paid_binding_id ?? attempt.binding_id}</code></dd>
-        <dt>Outcome</dt>
-        <dd>
-          {attempt.outcome_origin ?? 'Not observed'} / {attempt.outcome ?? 'Not observed'}
-          {#if attempt.outcome_observed_at}
-            · {formatDate(attempt.outcome_observed_at)}
-          {/if}
-        </dd>
+        {#if attempt.outcome_observed_at}
+          <dt>Outcome observed</dt>
+          <dd>{formatDate(attempt.outcome_observed_at)}</dd>
+        {/if}
         <dt>Token breakdown</dt>
         <dd>
           Input {tokenCount(attempt.input_tokens)} · Output {tokenCount(attempt.output_tokens)} · Cached {tokenCount(

@@ -15,7 +15,6 @@
     directory,
     allowed,
     busy,
-    onCreate,
     onEdit
   }: {
     query: CreateQueryResult<CursorPage<CodeBudget>>;
@@ -23,14 +22,9 @@
     directory: CodeDirectory;
     allowed: boolean;
     busy: boolean;
-    onCreate: () => void;
     onEdit: (budget: CodeBudget) => void;
   } = $props();
 </script>
-
-{#snippet emptyAction()}
-  {#if allowed}<Button variant="primary" onclick={onCreate}>Create budget</Button>{/if}
-{/snippet}
 
 <QueryTable
   {query}
@@ -38,12 +32,19 @@
   key={(budget) => budget.id}
   label="Token budgets table"
   loading="Loading budgets…"
-  columns={['Scope', 'Daily limit (UTC)', 'Monthly limit (UTC)', 'Status', { label: 'Actions', hidden: true }]}
+  columns={[
+    'Scope',
+    { label: 'Daily tokens (UTC)', num: true },
+    { label: 'Monthly tokens (UTC)', num: true },
+    'Status',
+    { label: 'Actions', hidden: true }
+  ]}
   emptyTitle="No budgets in this project"
-  {emptyAction}
   {busy}
   updating={query.isPlaceholderData}
-  pages={{ state: paging, next: query.data?.nextCursor, label: 'budgets pages', always: true }}
+  pages={paging.cursor || query.data?.nextCursor
+    ? { state: paging, next: query.data?.nextCursor, label: 'budgets pages' }
+    : undefined}
 >
   {#snippet row(budget)}
     {@const route = budget.route_id ? directory.routes.get(budget.route_id) : undefined}
@@ -52,11 +53,15 @@
       <strong>
         {budget.route_id ? (route ? `/code/${route.slug}` : shortId(budget.route_id)) : 'All project routes'}
       </strong>
-      <br />
-      <small class="muted">{budget.api_key_id ? (keyName ?? shortId(budget.api_key_id)) : 'All project keys'}</small>
+
+      <small>{budget.api_key_id ? (keyName ?? shortId(budget.api_key_id)) : 'All project keys'}</small>
     </td>
-    <td>{budget.daily_tokens == null ? 'No cap' : `${tokenCount(budget.daily_tokens)} tokens`}</td>
-    <td>{budget.monthly_tokens == null ? 'No cap' : `${tokenCount(budget.monthly_tokens)} tokens`}</td>
+    <td class="num">
+      <span>Daily tokens (UTC) </span>{budget.daily_tokens == null ? 'No cap' : tokenCount(budget.daily_tokens)}
+    </td>
+    <td class="num">
+      <span>Monthly tokens (UTC) </span>{budget.monthly_tokens == null ? 'No cap' : tokenCount(budget.monthly_tokens)}
+    </td>
     <td>
       <StatusBadge label={budget.enabled ? 'Enabled' : 'Disabled'} tone={budget.enabled ? 'success' : 'neutral'} />
     </td>
@@ -69,12 +74,17 @@
 </QueryTable>
 
 <style>
-  .row-actions {
-    display: flex;
-    justify-content: flex-end;
+  .num span {
+    display: none;
   }
-
-  .muted {
-    font-size: var(--text-caption);
+  @media (max-width: 48rem) {
+    .num {
+      display: flex;
+      justify-content: space-between;
+    }
+    .num span {
+      display: inline;
+      color: var(--foreground-muted);
+    }
   }
 </style>

@@ -33,6 +33,12 @@ export type CodeClientConfiguration = Schemas['CodeClientConfiguration'];
 export type CodeClient = CodeClientConfiguration['client'];
 export type CodeClientPlatform = CodeClientConfiguration['platform'];
 
+type CompatibilityRequest = Schemas['CodeClientCompatibilityRequest'];
+
+export async function checkClientCompatibility(body: CompatibilityRequest, signal: AbortSignal) {
+  return unwrap(await apiClient.POST('/api/v1/code/client-compatibility', { body, signal }));
+}
+
 export type CodeClientSelection = {
   client?: CodeClient;
   platform?: CodeClientPlatform;
@@ -252,6 +258,7 @@ export const codeKeys = {
     [...root, 'decisions', { project_id: projectId }, attemptIds] as const,
   inventory: (project: string, kind: string) => [...root, 'inventory', project, kind] as const,
   revisions: (id: string, cursor?: string) => [...root, 'revisions', id, cursor ?? ''] as const,
+  compatibility: (input: CompatibilityRequest) => [...root, 'compatibility', input] as const,
   configuration: (id: string, revision: string, gatewayURL: string, selection: CodeClientSelection) =>
     [...root, 'configuration', id, revision, gatewayURL, selection] as const
 };

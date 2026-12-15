@@ -173,3 +173,26 @@ func paidCapability(protocol code.Protocol, streaming bool) (code.ModelCapabilit
 		return code.ModelCapability{Protocol: protocol, Path: "v1/chat/completions", Transports: []string{"http"}}, clients(codeadapter.ClientOpenCode)
 	}
 }
+
+type ModelCompatibility struct {
+	Model             string   `json:"model"`
+	NativeClients     []string `json:"native_clients"`
+	TranslatedClients []string `json:"translated_clients"`
+}
+
+type ClientCompatibility struct {
+	Models []ModelCompatibility `json:"models"`
+}
+
+func Compatibility(vendor codeadapter.Vendor, models []string) ClientCompatibility {
+	declarations := []codeadapter.Vendor{vendor}
+	out := make([]ModelCompatibility, 0, len(models))
+	for _, model := range models {
+		out = append(out, ModelCompatibility{
+			Model:             model,
+			NativeClients:     modelClients(code.Route{}, model, declarations),
+			TranslatedClients: modelClients(code.Route{Translation: true}, model, declarations),
+		})
+	}
+	return ClientCompatibility{Models: out}
+}

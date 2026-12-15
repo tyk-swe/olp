@@ -24,7 +24,7 @@ export const poolKindLabels: Record<CodePool['kind'], string> = { personal: 'Per
 export type CodeEditing =
   | { kind: 'accounts'; current?: CodeAccount }
   | { kind: 'pools'; current?: CodePool }
-  | { kind: 'routes'; current?: CodeRoute }
+  | { kind: 'routes'; current?: CodeRoute; paid?: boolean }
   | { kind: 'budgets'; current?: CodeBudget };
 
 const adapterLabels: Record<string, string> = {
@@ -119,7 +119,7 @@ export function cooldownSummary(cooldown: CodeCooldown): string {
   return `${cooldownClassLabel(cooldown.class)} · ${cooldown.model ?? 'All models'}`;
 }
 
-const clientLabels: Record<string, string> = {
+export const clientLabels: Record<string, string> = {
   codex: 'Codex CLI',
   'claude-code': 'Claude Code',
   opencode: 'OpenCode'

@@ -24,9 +24,15 @@
 
   let {
     route,
+    preferredClient,
     gatewayURL,
     onGatewayURLChange
-  }: { route: CodeRoute; gatewayURL: string; onGatewayURLChange?: (value: string) => void } = $props();
+  }: {
+    route: CodeRoute;
+    preferredClient?: CodeClient;
+    gatewayURL: string;
+    onGatewayURLChange?: (value: string) => void;
+  } = $props();
 
   const platformLabels: Record<CodeClientPlatform, string> = {
     macos: 'macOS',
@@ -38,7 +44,9 @@
   const defaultPlatform = detectClientPlatform();
   let chosen = $state<{ revisionId: string; selection: CodeClientSelection }>();
   const selection = $derived<CodeClientSelection>(
-    chosen && chosen.revisionId === route.revision_id ? chosen.selection : { platform: defaultPlatform }
+    chosen && chosen.revisionId === route.revision_id
+      ? chosen.selection
+      : { client: preferredClient, platform: defaultPlatform }
   );
 
   let shown = $state<{ revisionId: string; config: CodeClientConfiguration }>();
@@ -101,7 +109,7 @@
         {:else}
           <div class="single-client">
             <span class="label">Coding client</span>
-            <span class="badge">{clientLabel(pickerConfig.client)}</span>
+            <strong>{clientLabel(pickerConfig.client)}</strong>
           </div>
         {/if}
 
@@ -144,39 +152,31 @@
   {/if}
 
   {#if configuration.isError}
-    <Callout tone="danger">
+    <Callout tone="danger" title="Route published. Client setup could not be generated.">
       {errorMessage(configuration.error)}
       {#snippet actions()}
         <Button small onclick={() => configuration.refetch()}>Retry</Button>
-        {#if chosen}<Button variant="quiet" small onclick={() => (chosen = undefined)}>Reset choices</Button>{/if}
+        {#if chosen || preferredClient}<Button
+            variant="quiet"
+            small
+            onclick={() => choose({ platform: defaultPlatform })}
+          >
+            Use route defaults
+          </Button>{/if}
       {/snippet}
     </Callout>
   {:else if !config}
     <Skeleton label="Generating client setup…" rows={4} />
   {:else}
     <div class="meta-bar">
-      <div class="badges">
-        {#each config.adapters as adapter (adapter)}
-          <span class="badge">{adapterLabel(adapter)}</span>
-        {/each}
-        {#if config.paid_models?.length}
-          <span class="badge">Paid API</span>
-        {/if}
-      </div>
+      <span>{config.adapters.map(adapterLabel).join(', ')}{config.paid_models?.length ? ' · Paid API' : ''}</span>
       <code class="base-url">{config.base_url}</code>
     </div>
 
-    {#if config.instructions}
-      <Callout><div class="pre-wrap">{config.instructions}</div></Callout>
-    {/if}
-
-    <div class="key-note">
-      <span>
-        Set <code>OLP_API_KEY</code> in your shell to an authorized project key (<a href={resolve('keys')}>
-          Manage API keys
-        </a>). Never use an upstream subscription token.
-      </span>
-    </div>
+    <p class="key-note">
+      Set <code>OLP_API_KEY</code> to an <a href={resolve('keys')}>authorized project key</a>. Keep your subscription
+      token private.
+    </p>
 
     {#if codexCliCommand}
       <div class="code-panel">
@@ -188,17 +188,27 @@
       </div>
     {/if}
 
-    <div class="code-panel">
-      <div class="code-header">
-        <span>
-          {config.file
-            ? `${config.file} (${config.format.toUpperCase()})`
-            : `Shell environment (${config.format.toUpperCase()})`}
-        </span>
-        <CopyButton value={config.configuration} label="Copy" copiedLabel="Copied" />
+    {#snippet manual()}
+      <div class="code-panel">
+        <div class="code-header">
+          <span>
+            {config.file
+              ? `${config.file} (${config.format.toUpperCase()})`
+              : `Shell environment (${config.format.toUpperCase()})`}
+          </span>
+          <CopyButton value={config.configuration} label="Copy" copiedLabel="Copied" />
+        </div>
+        <pre><code>{config.configuration}</code></pre>
       </div>
-      <pre><code>{config.configuration}</code></pre>
-    </div>
+    {/snippet}
+    {#if config.instructions}
+      <div class="pre-wrap">{config.instructions}</div>
+    {/if}
+    {#if codexCliCommand}
+      <Advanced label="Manual configuration">{@render manual()}</Advanced>
+    {:else}
+      {@render manual()}
+    {/if}
 
     {#each config.additional_files ?? [] as file (file.file)}
       <div class="code-panel">
@@ -209,12 +219,6 @@
         <pre><code>{file.configuration}</code></pre>
       </div>
     {/each}
-
-    <p class="section-help">
-      {config.file
-        ? `Merge into ${config.file} to keep existing settings.`
-        : 'Source these variables before starting the client.'}
-    </p>
 
     {#if config.qualification_gaps.length}
       <Advanced label="Compatibility & qualification notes">
@@ -272,16 +276,14 @@
     align-items: center;
     justify-content: space-between;
     gap: 0.5rem;
-    padding: 0.625rem 0.875rem;
-    border: 1px solid var(--border-hairline);
-    border-radius: var(--radius-field);
-    background: var(--surface);
+    color: var(--foreground-muted);
+    overflow-wrap: anywhere;
   }
 
-  .badges {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.35rem;
+  .pre-wrap {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font-size: var(--text-body-sm);
   }
 
   .base-url {

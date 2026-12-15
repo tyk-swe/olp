@@ -1,23 +1,33 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import Dialog from '#lib/components/Dialog.svelte';
-  import { notify } from '#lib/components/toasts.svelte.js';
+  import { resolve } from '$app/paths';
+  import { confirmDiscardChanges } from '#lib/editing/unsavedChanges.js';
+  import { projectQueries } from '#lib/domain/projects/queries.js';
+  import RouteKey from './RouteKey.svelte';
   import { apiKeyQueries } from '#lib/domain/api-keys/queries.js';
   import { providerQueries } from '#lib/domain/providers/queries.js';
   import { useMutation } from '#lib/editing/action.svelte.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
-  import { type CodePool, type CodeRoute } from '#lib/features/code-mode/api.js';
+  import { codeKeys, type CodeClient, type CodePool, type CodeRoute } from '#lib/features/code-mode/api.js';
   import ClientConfiguration from '#lib/features/code-mode/clients/ClientConfiguration.svelte';
-  import { codeKeys } from '#lib/features/code-mode/api.js';
   import { codeQueries } from '#lib/features/code-mode/queries.svelte.js';
   import { validateAccount, type AccountField } from '#lib/features/code-mode/drafts.js';
   import { ownedPairedQuery } from '../runners/api.js';
-  import { poolAccounts, isRunnerAccount, usesPairedRunner } from '#lib/features/code-mode/inventory.js';
+  import {
+    poolAccounts,
+    isRunnerAccount,
+    usesPairedRunner,
+    subscriptionProfileMeta
+  } from '#lib/features/code-mode/inventory.js';
   import { mutationError, runnerProtocol, suggestRouteSlug } from '#lib/features/code-mode/presentation.js';
   import {
     runWizardProvision,
+    supportsCodeRoute,
+    type KeyChoice,
     validateExistingAccount,
     validateWizardStep2,
     type WizardProgress,
@@ -30,16 +40,27 @@
     projectId,
     gatewayURL,
     onGatewayURLChange,
+    onManual,
+    onDraftChange,
     onClose
-  }: { projectId: string; gatewayURL: string; onGatewayURLChange: (value: string) => void; onClose: () => void } =
-    $props();
+  }: {
+    onManual?: () => void;
+    onDraftChange?: (dirty: boolean) => void;
+    projectId: string;
+    gatewayURL: string;
+    onGatewayURLChange: (value: string) => void;
+    onClose: () => void;
+  } = $props();
 
   const access = useRole();
   const client = useQueryClient();
   const publishAction = useMutation<AccountField>();
 
+  let preferredClient = $state<CodeClient>();
+  let creating = $state(false);
+  let keyBusy = $state(false);
+  let keyChoice = $state<KeyChoice>('existing');
   let step = $state<1 | 2 | 3>(1);
-  let accountMode = $state<'new' | 'existing'>('new');
   let selectedAccountId = $state('');
   let providerId = $state('');
   let credentialId = $state('');
@@ -49,26 +70,31 @@
 
   let poolMode = $state<'new' | 'existing'>('new');
   let selectedPoolId = $state('');
-  let poolName = $state('Personal subscriptions');
   let poolKind = $state<CodePool['kind']>('personal');
   let keyIds = $state<string[]>([]);
-  let routeSlug = $state('team-coding');
 
   let progress = $state<WizardProgress>({ account: null, pool: null, route: null });
   let publishedRoute = $state<CodeRoute | null>(null);
+
+  const busy = $derived(publishAction.busy || enrolling || creating || keyBusy);
+  const dirty = $derived(step < 3 && (step === 2 || !!providerId || !!selectedAccountId || !!preferredClient));
+  $effect(() => onDraftChange?.(dirty || busy));
+  onDestroy(() => onDraftChange?.(false));
 
   const existingAccounts = createQuery(() => codeQueries.allAccounts(projectId));
   const existingPools = createQuery(() => codeQueries.allPools(projectId));
   const keys = createQuery(() => ({ ...apiKeyQueries.all(), enabled: access.allows('GET /api/v1/api-keys') }));
   const credentials = createQuery(() => ({ ...providerQueries.credentials(providerId), enabled: !!providerId }));
+  const eligibleAccounts = $derived(
+    (existingAccounts.data ?? []).filter((account) => account.enabled && account.runner?.billing !== 'metered')
+  );
+  const hasAccounts = $derived(eligibleAccounts.length > 0);
+  let accountMode = $derived<'new' | 'existing'>(hasAccounts ? 'existing' : 'new');
   const selectedProvider = createQuery(() => ({
     ...providerQueries.detail(providerId),
     enabled: accountMode === 'new' && !!providerId
   }));
 
-  const eligibleAccounts = $derived(
-    (existingAccounts.data ?? []).filter((account) => account.enabled && account.runner?.billing !== 'metered')
-  );
   const selectedAccount = $derived(
     accountMode === 'existing' ? eligibleAccounts.find((item) => item.id === selectedAccountId) : undefined
   );
@@ -88,16 +114,36 @@
         : null
   );
   let translation = $derived(Boolean(translationProvider));
-  const projectKeys = $derived(
-    (keys.data ?? []).filter(
-      (key) =>
-        key.project_id === projectId && !key.revoked_at && (poolKind === 'shared' || key.created_by === access.user?.id)
-    )
+  const profileId = $derived(selectedProvider.data?.configuration.profile_id);
+  const adapter = $derived(selectedAccount?.adapter ?? subscriptionProfileMeta(profileId)?.adapter ?? '');
+  const accountLabel = $derived(selectedAccount?.name ?? accountName);
+  const seed = $derived(
+    selectedAccount && !isRunnerAccount(selectedAccount) ? (selectedAccount.adapter ?? accountLabel) : accountLabel
   );
+  let poolName = $derived(accountLabel.trim().slice(0, 100));
+  const savedSlug = $derived(progress.route?.slug);
+  let routeSlug = $derived(savedSlug ?? suggestRouteSlug(`${seed}-coding`));
+
+  const projectKeys = $derived((keys.data ?? []).filter((key) => key.project_id === projectId));
+  const groups = createQuery(() => ({
+    ...projectQueries.routeGroups(projectId),
+    enabled:
+      projectKeys.some((key) => key.allowed_route_groups?.length) &&
+      access.allows('GET /api/v1/projects/{project_id}/route-groups')
+  }));
+  const usableKeys = $derived(
+    projectKeys.filter((key) => supportsCodeRoute(key, routeSlug.trim(), groups.data?.groups))
+  );
+  const availableKeys = $derived(
+    usableKeys.filter((key) => poolKind === 'shared' || key.created_by === access.user?.id)
+  );
+  const publishedPool = $derived(poolMode === 'existing' ? selectedPool : progress.pool);
+  const hasKey = $derived(usableKeys.some((key) => publishedPool?.api_key_ids.includes(key.id)));
+  const createKey = $derived(poolMode === 'new' && keyChoice === 'create');
   const enrolledCredentials = $derived((credentials.data ?? []).filter((item) => item.grant && !item.revoked_at));
 
   $effect(() => {
-    if (providerId && !credentialId && enrolledCredentials.length > 0) {
+    if (providerId && !credentialId && enrolledCredentials.length === 1) {
       credentialId = enrolledCredentials[0].id;
     }
   });
@@ -123,7 +169,6 @@
         owned.isFetching || existingPools.isFetching
       );
       if (!publishAction.check(checked)) return;
-      const chosen = checked.value;
       if (paired && poolKind !== 'personal' && !progress.pool) {
         poolKind = 'personal';
         keyIds = [];
@@ -133,8 +178,6 @@
         selectedPoolId = reusablePools[0]?.id ?? '';
         if (!selectedPoolId) poolMode = 'new';
       }
-      const seed = isRunnerAccount(chosen) ? chosen.name : (chosen.adapter ?? chosen.name);
-      routeSlug = suggestRouteSlug(`${seed}-coding`);
       step = 2;
       return;
     }
@@ -154,7 +197,6 @@
     });
     if (!publishAction.check(check)) return;
     poolMode = 'new';
-    routeSlug = suggestRouteSlug(`${accountName}-coding`);
     step = 2;
   }
 
@@ -172,12 +214,19 @@
       selectedPoolId,
       poolName: poolName.trim(),
       poolKind,
-      keyIds: [...keyIds],
+      keyIds:
+        poolMode === 'new' && keyChoice === 'existing'
+          ? keyIds.filter((id) => availableKeys.some((key) => key.id === id))
+          : [],
       routeSlug: routeSlug.trim(),
       translationProvider,
       translation
     };
-    const checked = validateWizardStep2(submission, paired && !progress.pool, canCreatePool);
+    const checked = validateWizardStep2(
+      (progress.pendingPublishRequestId && progress.pendingInput) || submission,
+      paired && !progress.pool,
+      canCreatePool
+    );
     if (!publishAction.check(checked)) return;
     await publishAction.submit(
       checked.value,
@@ -188,7 +237,6 @@
       async (published) => {
         publishedRoute = published;
         step = 3;
-        notify(`Route /code/${published.slug} is live.`);
         await client.invalidateQueries({ queryKey: codeKeys.root });
       },
       { failure: (cause) => mutationError(cause) }
@@ -197,27 +245,32 @@
 </script>
 
 <Dialog
-  title="Quick setup"
+  title="Set up a client"
   placement="side"
   size="wide"
-  busy={publishAction.busy || enrolling}
-  canClose={() => !publishAction.busy && !enrolling}
+  {busy}
+  canClose={() => !busy && confirmDiscardChanges(dirty)}
   {onClose}
 >
   {#snippet children(close)}
     <ol class="steps" aria-label="Setup steps">
       <li class:active={step === 1} class:done={step > 1}>
-        <span>1</span> Subscription
+        <span>1</span> Client
       </li>
       <li class:active={step === 2} class:done={step > 2}>
-        <span>2</span> Access & route
+        <span>2</span> Access
       </li>
-      <li class:active={step === 3}><span>3</span> Connect client</li>
+      <li class:active={step === 3}><span>3</span> Connect</li>
     </ol>
 
     {#if step === 1}
       <SetupWizardAccountStep
         {projectId}
+        bind:preferredClient
+        bind:creating
+        {onManual}
+        {profileId}
+        loading={accountMode === 'new' && !!providerId && selectedProvider.isPending}
         bind:accountMode
         bind:selectedAccountId
         bind:providerId
@@ -233,6 +286,15 @@
       />
     {:else if step === 2}
       <SetupWizardRouteStep
+        {projectId}
+        accountName={accountLabel}
+        {preferredClient}
+        {adapter}
+        models={activeModels}
+        bind:keyChoice
+        keysError={keys.isError || groups.isError}
+        poolSaved={!!progress.pool}
+        routeSaved={!!progress.route}
         bind:routeSlug
         bind:poolMode
         bind:selectedPoolId
@@ -247,7 +309,7 @@
         publishPending={!!progress.pendingPublishRequestId}
         existingPools={reusablePools}
         canReusePool={accountMode === 'existing' && !progress.pool && reusablePools.length > 0}
-        {projectKeys}
+        projectKeys={availableKeys}
         busy={publishAction.busy}
         error={publishAction.error}
         onSubmit={() => void createAndPublish()}
@@ -257,13 +319,33 @@
         }}
       />
     {:else if publishedRoute}
-      <div class="wizard-body">
-        <Callout tone="success" title={`/code/${publishedRoute.slug} is ready`}>
-          Copy the client setup below and set <code>OLP_API_KEY</code> in your shell to start coding.
-        </Callout>
-        <ClientConfiguration route={publishedRoute} {gatewayURL} {onGatewayURLChange} />
+      <div class="stack">
+        {#if createKey && progress.pool && !progress.pool.api_key_ids.length}
+          <Callout title="Route published">
+            Create an inference key for <code>/code/{publishedRoute.slug}</code> to finish setting up access.
+          </Callout>
+          <RouteKey
+            route={publishedRoute}
+            pool={progress.pool}
+            onBusyChange={(value) => (keyBusy = value)}
+            onAssigned={(pool) => (progress = { ...progress, pool })}
+          />
+        {:else if hasKey || (createKey && progress.pool?.api_key_ids.length)}
+          <p role="status">Route published. Configure your client below.</p>
+        {:else}
+          <Callout tone="warning" title="Route published">
+            {#if !publishedPool?.api_key_ids.length}
+              Assign an API key in <a href={resolve('code-mode/pools')}>Pools</a> before connecting.
+            {:else}
+              Check that an assigned key allows inference on this route in <a href={resolve('code-mode/pools')}>
+                Pools
+              </a>.
+            {/if}
+          </Callout>
+        {/if}
+        <ClientConfiguration route={publishedRoute} {preferredClient} {gatewayURL} {onGatewayURLChange} />
         <div class="form-actions is-sticky">
-          <Button variant="primary" onclick={close}>Done</Button>
+          <Button variant="primary" disabled={busy} onclick={close}>Done</Button>
         </div>
       </div>
     {/if}
@@ -274,7 +356,7 @@
   .steps {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.75rem 1.25rem;
+    gap: 0.625rem 1rem;
     padding-bottom: 1rem;
     margin-bottom: 1rem;
     border-bottom: 1px solid var(--border-hairline);

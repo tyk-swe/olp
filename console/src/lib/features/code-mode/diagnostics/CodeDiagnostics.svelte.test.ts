@@ -170,3 +170,68 @@ it('exposes full end-user digest copy and filter actions on refusal cards', asyn
   findButton(target, 'Filter')?.click();
   await eventually(() => expect(requestedDigests).toContain(fullDigest));
 });
+
+it('keeps the project and supported filters across activity views and conversation drill-down', async () => {
+  const requests: URL[] = [];
+  const capture = (request: Request) => {
+    const url = new URL(request.url);
+    requests.push(url);
+    return { items: url.pathname.endsWith('/bindings') ? [binding('tree')] : [] };
+  };
+  serve(
+    routes({
+      'GET /api/v1/code/routes': { items: [{ id: 'route', slug: 'team' }] },
+      'GET /api/v1/code/accounts': { items: [{ id: 'account', name: 'Team account' }] },
+      'GET /api/v1/code/attempts': capture,
+      'GET /api/v1/code/bindings': capture,
+      'GET /api/v1/code/refusals': capture,
+      'GET /api/v1/code/token-windows': capture
+    })
+  );
+  const { target } = mountWithState(
+    CodeDiagnostics,
+    { projectId: 'team-project', initialRoute: 'route', initialAccount: 'account', allowed: false },
+    { attach: true }
+  );
+  const lastRequest = () => Object.fromEntries(requests.at(-1)!.searchParams);
+  const scope = { project_id: 'team-project', route_id: 'route', account_id: 'account' };
+  await eventually(() => {
+    expect(findControl(target, 'Route', HTMLSelectElement).value).toBe('route');
+    expect(findControl(target, 'Account', HTMLSelectElement).value).toBe('account');
+    expect(lastRequest()).toMatchObject(scope);
+  });
+  findControl(target, 'Refusals').click();
+  await eventually(() => expect(requests.at(-1)?.pathname).toBe('/api/v1/code/refusals'));
+  expect(lastRequest()).toMatchObject({ project_id: 'team-project', route_id: 'route' });
+  expect(lastRequest()).not.toHaveProperty('account_id');
+  findControl(target, 'Token windows').click();
+  await eventually(() => expect(requests.at(-1)?.pathname).toBe('/api/v1/code/token-windows'));
+  expect(lastRequest()).not.toHaveProperty('route_id');
+  expect(lastRequest()).not.toHaveProperty('account_id');
+  findControl(target, 'Conversation trees').click();
+  await eventually(() => expect(findButton(target, 'View attempts')).toBeDefined());
+  expect(lastRequest()).toMatchObject(scope);
+  findButton(target, 'View attempts')?.click();
+  await eventually(() => expect(lastRequest()).toMatchObject({ ...scope, binding_id: 'tree' }));
+  findButton(target, 'Clear')?.click();
+  await eventually(() => expect(lastRequest()).not.toHaveProperty('binding_id'));
+  expect(lastRequest()).not.toHaveProperty('route_id');
+  expect(lastRequest()).not.toHaveProperty('account_id');
+  expect(lastRequest().project_id).toBe('team-project');
+});
+
+it('explains an upstream refusal even when usage settled', async () => {
+  serve(
+    routes({
+      'GET /api/v1/code/attempts': {
+        items: [{ ...attempt('limited'), outcome: 'rejected', outcome_origin: 'upstream', upstream_status: 429 }]
+      },
+      'GET /api/v1/code/decisions': { items: [] }
+    })
+  );
+  const target = render();
+  await eventually(() => expect(target.textContent).toContain('Rejected'));
+  expect(target.textContent).toContain('Usage · Settled');
+  expect(target.textContent).toContain('HTTP 429');
+  expect(target.textContent).toContain('remaining allowance');
+});

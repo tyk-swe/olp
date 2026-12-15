@@ -1,3 +1,6 @@
+import type { ApiKey } from '#lib/domain/api-keys/api.js';
+import type { ProjectRouteGroups } from '#lib/domain/projects/api.js';
+import { isApiKeyUsable } from '#lib/features/access/api-keys/apiKeyLifecycle.js';
 import { formProblem, type Validation } from '#lib/editing/validation.js';
 import {
   publishCodeRouteWithRecovery,
@@ -10,6 +13,18 @@ import {
 } from '#lib/features/code-mode/api.js';
 import { validatePool } from '#lib/features/code-mode/drafts.js';
 import { validateRoute } from '#lib/features/code-mode/routes/routeDraft.js';
+
+export type KeyChoice = 'existing' | 'create' | 'later';
+
+export function supportsCodeRoute(key: ApiKey, slug: string, groups?: ProjectRouteGroups['groups']): boolean {
+  if (!isApiKeyUsable(key) || key.paused_at || !key.scopes.includes('inference')) return false;
+  const allowedGroups = key.allowed_route_groups ?? [];
+  return (
+    (!key.allowed_routes.length && !allowedGroups.length) ||
+    key.allowed_routes.includes(slug) ||
+    allowedGroups.some((name) => groups?.[name]?.includes(slug))
+  );
+}
 
 export type WizardSubmission = {
   projectId: string;

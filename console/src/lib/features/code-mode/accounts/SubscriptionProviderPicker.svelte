@@ -1,6 +1,8 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
+  import Advanced from '#lib/components/Advanced.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
   import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import FormField from '#lib/components/FormField.svelte';
@@ -23,12 +25,16 @@
   let {
     projectId,
     providerId = $bindable(''),
+    guided = false,
+    creatingConnection = $bindable(false),
     disabled = false,
     error,
     onSelected
   }: {
     projectId: string;
     providerId: string;
+    guided?: boolean;
+    creatingConnection?: boolean;
     disabled?: boolean;
     error?: string;
     onSelected?: (info: { providerId: string; profileId?: string; suggestedName?: string }) => void;
@@ -37,6 +43,9 @@
   const access = useRole();
   const client = useQueryClient();
   const createAction = useMutation();
+  $effect(() => {
+    creatingConnection = createAction.busy;
+  });
   const canCreateProvider = $derived(access.allows('POST /api/v1/providers'));
 
   const providers = createQuery(providerQueries.all);
@@ -72,7 +81,7 @@
     selectedProfileKey = key;
     const profile = subscriptionProfiles.find((item) => `${item.id}@${item.revision}` === key);
     const meta = subscriptionProfileMeta(profile?.id);
-    if (meta) newProviderName = meta.label;
+    newProviderName = meta?.label ?? profile?.label ?? '';
     pluginOptions = {};
   }
 
@@ -130,7 +139,7 @@
 </script>
 
 <div class="picker">
-  {#if !disabled}
+  {#if !disabled && !guided}
     <p class="section-help">To enroll a paired or managed runner, open Runner providers on Accounts.</p>
   {/if}
   {#if !creating}
@@ -148,7 +157,7 @@
               onSelected?.({ providerId: id, suggestedName: match?.name });
             }}
           >
-            <option value="">Choose a subscription connection</option>
+            <option value="">Choose a connection</option>
             {#each projectPluginProviders as provider (provider.id)}
               <option value={provider.id}>{provider.name}</option>
             {/each}
@@ -159,58 +168,62 @@
             {/if}
           </select>
           {#if canCreateProvider && !disabled}
-            <Button small onclick={() => (creating = true)}>New connection</Button>
+            <Button
+              small
+              onclick={() => {
+                providerId = '';
+                onSelected?.({ providerId: '' });
+                creating = true;
+              }}
+            >
+              New connection
+            </Button>
           {/if}
         </div>
       {/snippet}
     </FormField>
   {:else}
     <div class="create-box">
-      <div class="create-head">
-        <strong>Connect a subscription</strong>
-        {#if projectPluginProviders.length > 0}
-          <button type="button" class="text-button" disabled={createAction.busy} onclick={() => (creating = false)}>
-            Use existing connection
-          </button>
-        {/if}
-      </div>
+      {#if projectPluginProviders.length > 0}
+        <button type="button" class="text-button" disabled={createAction.busy} onclick={() => (creating = false)}>
+          Use existing connection
+        </button>
+      {/if}
       {#if profiles.isPending}
         <Skeleton label="Loading installed subscription plugins…" rows={2} />
       {:else if profiles.isError}
         <Callout tone="danger">Could not load installed subscription plugins.</Callout>
       {:else if !subscriptionProfiles.length}
-        <Callout tone="warning" title="No native subscription plugins installed">
-          For native subscriptions, install and approve a code-mode plugin first.
+        <Callout tone="warning" title="No subscription services installed">
+          Install and approve the plugin for your subscription in Plugins.
           {#snippet actions()}
             <a class="button button-secondary button-sm" href={resolve('plugins')}> Open Plugins </a>
           {/snippet}
         </Callout>
       {:else}
-        <div class="profile-grid" role="radiogroup" aria-label="Subscription service">
-          {#each subscriptionProfiles as profile (`${profile.id}@${profile.revision}`)}
-            {@const key = `${profile.id}@${profile.revision}`}
-            {@const meta = subscriptionProfileMeta(profile.id)}
-            <button
-              type="button"
-              class="profile-card"
-              class:selected={selectedProfileKey === key}
-              disabled={createAction.busy}
-              onclick={() => chooseProfile(key)}
-            >
-              <span class="profile-title">{meta?.label ?? profile.label}</span>
-              <small>{profile.id}</small>
-            </button>
-          {/each}
-        </div>
+        <SelectField
+          label="Subscription service"
+          placeholder="Choose a service"
+          full
+          value={selectedProfileKey}
+          disabled={createAction.busy}
+          onchange={(event) => chooseProfile(event.currentTarget.value)}
+          options={subscriptionProfiles.map((profile) => ({
+            value: `${profile.id}@${profile.revision}`,
+            label: subscriptionProfileMeta(profile.id)?.label ?? profile.label
+          }))}
+        />
         {#if chosenProfile}
-          <InputField
-            label="Connection name"
-            full
-            type="text"
-            bind:value={newProviderName}
-            maxlength={100}
-            disabled={createAction.busy}
-          />
+          <Advanced label="Connection name" open={!guided || !!createAction.error}>
+            <InputField
+              label="Connection name"
+              full
+              type="text"
+              bind:value={newProviderName}
+              maxlength={100}
+              disabled={createAction.busy}
+            />
+          </Advanced>
           {#each optionFields as field (field.name)}
             <InputField
               label={field.schema.title || field.name}
@@ -230,7 +243,7 @@
           {/if}
           <div class="create-actions">
             <Button variant="primary" small busy={createAction.busy} onclick={() => void createConnection()}>
-              {createAction.busy ? 'Creating…' : 'Create connection & continue'}
+              {createAction.busy ? 'Creating…' : 'Create connection'}
             </Button>
           </div>
         {/if}
@@ -259,52 +272,17 @@
   .create-box {
     display: grid;
     gap: 0.875rem;
-    padding: 0.875rem 1rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-card);
-    background: var(--surface);
   }
 
-  .create-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.75rem;
-  }
-
-  .profile-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
-    gap: 0.5rem;
-  }
-
-  .profile-card {
-    display: grid;
-    gap: 0.15rem;
-    padding: 0.625rem 0.75rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-item);
-    background: var(--surface-raised);
-    text-align: start;
-  }
-
-  .profile-card:hover:not(:disabled) {
-    background: var(--surface-hover);
-  }
-
-  .profile-card.selected {
-    border-color: var(--foreground);
-    background: var(--surface-hover);
-  }
-
-  .profile-title {
-    font-weight: 500;
-  }
-
-  .profile-card small {
-    color: var(--foreground-muted);
-    font-family: var(--font-mono);
-    font-size: var(--text-caption);
+  @media (max-width: 32rem) {
+    .select-row {
+      flex-direction: column;
+      align-items: flex-start;
+    }
+    .select-row select {
+      flex: none;
+      width: 100%;
+    }
   }
 
   .create-actions {

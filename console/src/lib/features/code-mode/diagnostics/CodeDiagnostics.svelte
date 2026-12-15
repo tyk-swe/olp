@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { createQuery, keepPreviousData, useQueryClient } from '@tanstack/svelte-query';
   import Button from '#lib/components/Button.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
@@ -20,12 +21,7 @@
     listCodeRefusals,
     listCodeTokenWindows,
     retireCodeBinding,
-    type CodeAttemptsQuery,
-    type CodeBinding,
-    type CodeBindingsQuery,
-    type CodeDecisionsQuery,
-    type CodeRefusalsQuery,
-    type CodeTokenWindowsQuery
+    type CodeBinding
   } from '#lib/features/code-mode/api.js';
   import CodeActivityPanels from './CodeActivityPanels.svelte';
   import CodeAttemptList from './CodeAttemptList.svelte';
@@ -42,9 +38,17 @@
 
   let {
     projectId,
+    initialRoute = '',
+    initialAccount = '',
     kind: initialKind = 'attempts',
     allowed
-  }: { projectId: string; kind?: CodeDiagnosticsKind; allowed: boolean } = $props();
+  }: {
+    projectId: string;
+    initialRoute?: string;
+    initialAccount?: string;
+    kind?: CodeDiagnosticsKind;
+    allowed: boolean;
+  } = $props();
 
   let kind = $derived<CodeDiagnosticsKind>(initialKind);
 
@@ -56,14 +60,21 @@
   ];
 
   const section = $derived(diagnosticSections[kind]);
-  let filterForm = $state({ ...emptyFilterForm });
-  let applied = $state<
-    CodeDecisionsQuery & CodeRefusalsQuery & CodeBindingsQuery & CodeAttemptsQuery & CodeTokenWindowsQuery
-  >({});
-  let paging = $state(emptyCursorHistory());
+  let applied = $state(untrack(() => ({ ...emptyFilterForm, route: initialRoute, account: initialAccount })));
+  let filterForm = $state(untrack(() => ({ ...applied })));
+  const paging = $state(emptyCursorHistory());
   const client = useQueryClient();
 
-  const filters = $derived({ ...applied, project_id: projectId, cursor: paging.cursor });
+  const filters = $derived({
+    project_id: projectId,
+    cursor: paging.cursor,
+    attempt_id: (kind === 'attempts' && applied.attempt) || undefined,
+    end_user_digest: (section.filters.endUser && applied.endUser) || undefined,
+    route_id: (section.filters.route && applied.route) || undefined,
+    api_key_id: (section.filters.key && applied.key) || undefined,
+    account_id: (section.filters.account && applied.account) || undefined,
+    binding_id: (section.filters.binding && applied.binding) || undefined
+  });
 
   const bindings = createQuery(() => ({
     queryKey: codeKeys.collection('bindings', filters),
@@ -123,50 +134,39 @@
   );
 
   function switchKind(value: string) {
-    const next = value as CodeDiagnosticsKind;
-    if (next === kind) return;
-    kind = next;
-    filterForm = { ...emptyFilterForm };
-    applied = {};
-    paging = emptyCursorHistory();
+    const next = viewItems.find((item) => item.value === value);
+    if (!next || next.value === kind) return;
+    kind = next.value;
+    filterForm = { ...applied };
+    resetCursor(paging);
+  }
+
+  function updateFilters(next: typeof emptyFilterForm) {
+    applied = next;
+    filterForm = { ...next };
+    resetCursor(paging);
   }
 
   function apply(event: SubmitEvent) {
     event.preventDefault();
-    applied = {
-      ...(kind === 'attempts' ? { attempt_id: filterForm.attempt.trim() || undefined } : {}),
-      ...(section.filters.endUser ? { end_user_digest: filterForm.endUser.trim() || undefined } : {}),
-      ...(section.filters.route ? { route_id: filterForm.route.trim() || undefined } : {}),
-      ...(section.filters.key ? { api_key_id: filterForm.key.trim() || undefined } : {}),
-      ...(section.filters.account ? { account_id: filterForm.account.trim() || undefined } : {}),
-      ...(section.filters.binding ? { binding_id: filterForm.binding.trim() || undefined } : {})
-    };
-    resetCursor(paging);
+    updateFilters({ ...filterForm });
   }
 
   function clearFilters() {
-    filterForm = { ...emptyFilterForm };
-    applied = {};
-    resetCursor(paging);
+    updateFilters({ ...emptyFilterForm });
   }
 
   function showConversation(bindingId: string) {
     kind = 'attempts';
-    filterForm = { ...emptyFilterForm, binding: bindingId };
-    applied = { binding_id: bindingId };
-    paging = emptyCursorHistory();
+    updateFilters({ ...applied, attempt: '', binding: bindingId });
   }
 
   function showSource(attemptId: string) {
-    filterForm = { ...emptyFilterForm, attempt: attemptId };
-    applied = { attempt_id: attemptId };
-    paging = emptyCursorHistory();
+    updateFilters({ ...applied, attempt: attemptId, account: '', binding: '' });
   }
 
   function filterEndUser(digest: string) {
-    filterForm = { ...emptyFilterForm, endUser: digest };
-    applied = { end_user_digest: digest };
-    paging = emptyCursorHistory();
+    updateFilters({ ...applied, endUser: digest });
   }
 
   async function refresh() {
@@ -240,7 +240,7 @@
   >
     {#snippet empty()}
       <EmptyState title={`No matching ${section.empty}`}>
-        {#if kind === 'attempts' && applied.attempt_id}
+        {#if kind === 'attempts' && applied.attempt}
           The source attempt may be unavailable under your current project access.
         {/if}
       </EmptyState>
@@ -280,10 +280,12 @@
     {/if}
   </QueryView>
 
-  <CursorPagination
-    {...cursorPaginationProps(paging, selected.isPlaceholderData ? undefined : selected.data?.nextCursor)}
-    label="Activity pages"
-  />
+  {#if paging.cursor || selected.data?.nextCursor}
+    <CursorPagination
+      {...cursorPaginationProps(paging, selected.isPlaceholderData ? undefined : selected.data?.nextCursor)}
+      label="Activity pages"
+    />
+  {/if}
 </section>
 
 <style>

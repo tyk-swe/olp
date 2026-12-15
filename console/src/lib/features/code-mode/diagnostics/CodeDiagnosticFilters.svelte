@@ -28,7 +28,11 @@
   } = $props();
 
   const hasIdFilters = $derived(kind === 'attempts' || section.filters.binding || section.filters.endUser);
-  const hasActiveIdFilter = $derived(!!filterForm.attempt || !!filterForm.binding || !!filterForm.endUser);
+  const hasActiveIdFilter = $derived(
+    (kind === 'attempts' && !!filterForm.attempt) ||
+      (section.filters.binding && !!filterForm.binding) ||
+      (section.filters.endUser && !!filterForm.endUser)
+  );
 </script>
 
 {#if section.filters.route || section.filters.key}

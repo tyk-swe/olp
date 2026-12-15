@@ -1,6 +1,6 @@
 <script lang="ts">
   import CodeManagement from './CodeManagement.svelte';
-  import RunnerPanel from './runners/RunnerPanel.svelte';
+  import { page } from '$app/state';
   import CodeDiagnostics from '#lib/features/code-mode/diagnostics/CodeDiagnostics.svelte';
   import { useCodeModeContext } from './codeModeState.svelte';
   import type { CodeManagementKind } from './sections';
@@ -10,11 +10,17 @@
 </script>
 
 {#if view === 'activity'}
-  <CodeDiagnostics projectId={ctx.projectId} allowed={ctx.allowed} />
+  {@const params = page.url.searchParams}
+  {@const scoped = params.get('project_id') === ctx.projectId}
+  {#key page.url.search}
+    <CodeDiagnostics
+      projectId={ctx.projectId}
+      allowed={ctx.allowed}
+      initialRoute={scoped ? (params.get('route_id') ?? '') : ''}
+      initialAccount={scoped ? (params.get('account_id') ?? '') : ''}
+    />
+  {/key}
 {:else}
-  {#if view === 'accounts'}
-    <RunnerPanel projectId={ctx.projectId} canConfigure={ctx.allowed} />
-  {/if}
   <CodeManagement
     projectId={ctx.projectId}
     kind={view}
@@ -22,6 +28,6 @@
     gatewayURL={ctx.gatewayURL}
     onGatewayURLChange={ctx.setGatewayURL}
     onDraftChange={ctx.setDraftDirty}
-    onQuickSetup={ctx.openQuickSetup}
+    openRunners={view === 'accounts' && page.url.searchParams.get('panel') === 'runners'}
   />
 {/if}

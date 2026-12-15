@@ -20,7 +20,9 @@
     type CodeAccount,
     type CodeRoute
   } from '#lib/features/code-mode/api.js';
+  import CodeSetupWizard from './setup/CodeSetupWizard.svelte';
   import CodeAccountList from '#lib/features/code-mode/accounts/CodeAccountList.svelte';
+  import RunnerPanel from './runners/RunnerPanel.svelte';
   import SharePanel from './sharing/SharePanel.svelte';
   import CodeBudgetList from './CodeBudgetList.svelte';
   import { codeKeys } from './api';
@@ -39,7 +41,7 @@
     gatewayURL,
     onGatewayURLChange,
     onDraftChange,
-    onQuickSetup
+    openRunners = false
   }: {
     projectId: string;
     kind: CodeManagementKind;
@@ -47,11 +49,21 @@
     gatewayURL: string;
     onGatewayURLChange: (value: string) => void;
     onDraftChange: (dirty: boolean) => void;
-    onQuickSetup?: () => void;
+    openRunners?: boolean;
   } = $props();
 
   const access = useRole();
+  let setupOpen = $state(false);
+  function openSetup() {
+    setupOpen = true;
+  }
+
+  function closeSetup() {
+    setupOpen = false;
+  }
+
   let sharingOpen = $state(false);
+  const canViewActivity = $derived(access.allows('GET /api/v1/code/attempts'));
   const section = $derived(managementSections[kind]);
   let editing = $state<CodeEditing | null>(null);
   let editorDirty = $state(false);
@@ -109,7 +121,7 @@
   const editorProviders = createQuery(() => ({
     queryKey: codeKeys.inventory(projectId, 'paid-providers'),
     queryFn: ({ signal }) => fetchPaidRouteProviders(projectId, signal),
-    enabled: !!editing && kind === 'routes'
+    enabled: editing?.kind === 'routes'
   }));
 
   const directory = $derived(
@@ -169,47 +181,56 @@
     );
   }
 
-  const editorTitle = $derived(editing ? `${editing.current ? 'Edit' : 'Create'} ${section.noun}` : '');
+  const editorTitle = $derived(
+    editing ? `${editing.current ? 'Edit' : 'Create'} ${managementSections[editing.kind].noun}` : ''
+  );
 </script>
 
-<div class="section management stack">
-  <div class="toolbar">
-    <div class="page-actions">
-      {#if allowed}
-        <Button
-          variant="primary"
-          small
-          disabled={!!editing || publishMutation.busy}
-          onclick={() => (editing = { kind })}
-        >
-          Create {section.noun}
-        </Button>
-      {/if}
-      <Button small busy={selected.isFetching} disabled={publishMutation.busy} onclick={() => selected.refetch()}>
-        Refresh
-      </Button>
-    </div>
-  </div>
+{#snippet actions()}
+  {#if allowed}
+    {#if kind === 'routes'}
+      <Button small variant="primary" onclick={openSetup}>Set up a client</Button>
+    {/if}
+    <Button
+      variant={kind === 'routes' ? 'secondary' : 'primary'}
+      small
+      disabled={!!editing || publishMutation.busy}
+      onclick={() => (editing = { kind })}
+    >
+      {kind === 'routes' ? 'Create route manually' : `Create ${section.noun}`}
+    </Button>
+  {/if}
+  {#if kind === 'accounts' && access.allows('GET /api/v1/code/plugin-shares')}
+    <Button small aria-expanded={sharingOpen} onclick={() => (sharingOpen = !sharingOpen)}>
+      Paired account sharing
+    </Button>
+  {/if}
+  <Button small busy={selected.isFetching} disabled={publishMutation.busy} onclick={() => selected.refetch()}>
+    Refresh
+  </Button>
+{/snippet}
+
+<div class="section management stack stacked-table">
+  {#if kind === 'accounts'}
+    <RunnerPanel {projectId} canConfigure={allowed} {actions} initiallyOpen={openRunners} />
+    {#if sharingOpen && access.allows('GET /api/v1/code/plugin-shares')}
+      <SharePanel />
+    {/if}
+  {:else if kind !== 'routes' || routes.data?.items.length || paging.cursor}
+    <div class="page-actions">{@render actions()}</div>
+  {/if}
 
   <FormErrorSummary message={error} />
 
   {#if kind === 'accounts'}
-    {#if access.allows('GET /api/v1/code/plugin-shares')}
-      <details class="card stack-card" bind:open={sharingOpen}>
-        <summary>Paired account sharing</summary>
-        {#if sharingOpen}
-          <SharePanel />
-        {/if}
-      </details>
-    {/if}
     <CodeAccountList
       query={accounts}
       {paging}
       {directory}
       {allowed}
       busy={!!editing || publishMutation.busy || accounts.isPlaceholderData}
-      onCreate={() => (editing = { kind })}
       onEdit={(account) => (editing = { kind: 'accounts', current: account })}
+      {canViewActivity}
       onInspect={(account) => (inspectedAccount = account)}
     />
   {:else if kind === 'pools'}
@@ -219,7 +240,6 @@
       {directory}
       {allowed}
       busy={!!editing || pools.isPlaceholderData}
-      onCreate={() => (editing = { kind })}
       onEdit={(pool) => (editing = { kind: 'pools', current: pool })}
     />
   {:else if kind === 'routes'}
@@ -230,7 +250,9 @@
       {allowed}
       busy={!!editing || publishMutation.busy || routes.isPlaceholderData}
       onCreate={() => (editing = { kind: 'routes' })}
-      {onQuickSetup}
+      onQuickSetup={openSetup}
+      {canViewActivity}
+      onEditPool={(pool) => (editing = { kind: 'pools', current: pool })}
       onEdit={(route) => (editing = { kind: 'routes', current: route })}
       onPublish={publish}
       onConnect={(route) => (connectRoute = route)}
@@ -243,11 +265,24 @@
       {directory}
       {allowed}
       busy={!!editing || budgets.isPlaceholderData}
-      onCreate={() => (editing = { kind })}
       onEdit={(budget) => (editing = { kind: 'budgets', current: budget })}
     />
   {/if}
 </div>
+
+{#if setupOpen && allowed}
+  <CodeSetupWizard
+    {projectId}
+    {gatewayURL}
+    {onGatewayURLChange}
+    {onDraftChange}
+    onClose={closeSetup}
+    onManual={() => {
+      closeSetup();
+      editing = { kind: 'routes', paid: true };
+    }}
+  />
+{/if}
 
 <CodeManagementDialogs
   {editing}
@@ -278,6 +313,26 @@
 
 <style>
   .management {
+    min-width: 0;
+    gap: var(--space-tight);
     margin-top: 0;
+  }
+
+  .management > :global(.scroll-table) {
+    margin-top: 0;
+  }
+
+  .management :global(td summary) {
+    cursor: pointer;
+  }
+
+  @media (max-width: 48rem) {
+    .management > :global(.scroll-table .data-table tbody tr) {
+      row-gap: 0.5rem;
+      padding-block: 1rem;
+    }
+    .management > :global(.scroll-table .row-actions) {
+      justify-content: flex-start;
+    }
   }
 </style>
