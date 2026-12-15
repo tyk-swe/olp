@@ -2,6 +2,7 @@ package openai
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -18,6 +19,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/health"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/pinned"
+	"github.com/tyk-swe/olp/internal/gateway/refs"
 	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/routing"
@@ -198,5 +200,102 @@ func storedResponseEnvelope(t *testing.T, h pinnedProvider) events.Envelope {
 	default:
 		t.Fatal("no terminal envelope")
 		return events.Envelope{}
+	}
+}
+
+func TestResponseRetrievalControls(t *testing.T) {
+	t.Parallel()
+	q, stream, failure := responseRetrievalQuery("include[]=one&include[]=two&stream=true&starting_after=0&include_obfuscation=false")
+	if failure != nil || !stream || q.Get("starting_after") != "0" || strings.Join(q["include[]"], ",") != "one,two" ||
+		q.Get("include_obfuscation") != "false" {
+		t.Fatalf("query %v %t %v", q, stream, failure)
+	}
+	for _, query := range []string{
+		"stream=1",
+		"stream=false&starting_after=1",
+		"stream=true&starting_after=-1",
+		"stream=true&starting_after=9223372036854775808",
+		"include=ok&include=%0A",
+		"include[]=",
+		"include_obfuscation=no",
+		"include=%zz",
+		"include=" + strings.Repeat("x", 129),
+	} {
+		if _, _, bad := responseRetrievalQuery(query); bad == nil || bad.Code != "invalid_request" {
+			t.Errorf("query %q returned %v", query, bad)
+		}
+	}
+}
+
+func TestStoredFrameProjectsOnlyBoundIdentities(t *testing.T) {
+	t.Parallel()
+	projection := refs.ResponseProjection{UpstreamID: "native", LocalID: "local", Route: "route", PreviousUpstream: "parent", PreviousLocal: "previous"}
+	const prefix = "event: response.completed\ndata: "
+	const frame = prefix + `{"type":"response.completed","response":{"id":"native","previous_response_id":"parent","model":"served","status":"completed","output":[]}}` + "\n\n"
+	for _, tc := range []struct {
+		name            string
+		strict          bool
+		resolve         func(string) string
+		previous, model string
+	}{
+		{"strict", true, nil, "previous", "route"},
+		{"unresolved", false, nil, "", "served"},
+		{"resolved", false, func(id string) string { return "bound-" + id }, "bound-parent", "served"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			body, err := projectStoredResponseFrame([]byte(frame), projection, tc.strict, tc.resolve)
+			var got struct {
+				Response struct {
+					ID, Model string
+					Previous  *string `json:"previous_response_id"`
+				}
+			}
+			if err != nil || !strings.HasPrefix(string(body), prefix) || json.Unmarshal(body[len(prefix):], &got) != nil ||
+				got.Response.ID != "local" || got.Response.Model != tc.model {
+				t.Fatalf("projected %s %v", body, err)
+			}
+			previous := got.Response.Previous
+			if (previous == nil) != (tc.previous == "") || previous != nil && *previous != tc.previous {
+				t.Fatalf("parent %s", body)
+			}
+		})
+	}
+	for _, bad := range []string{"missing data", prefix + "{", strings.Replace(frame, "native", "other", 1), strings.Replace(frame, "parent", "other", 1)} {
+		if _, err := projectStoredResponseFrame([]byte(bad), projection, true, nil); err == nil {
+			t.Errorf("accepted %s", bad)
+		}
+	}
+}
+
+func TestStoredStreamTerminalSettlement(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ status, kind, class string }{
+		{"failed", resources.KindResponse, kernel.ClassUpstreamServer},
+		{"incomplete", resources.KindStrictResponse, kernel.ClassProtocol},
+		{"incomplete", resources.KindResponse, kernel.ClassSuccess},
+	} {
+		t.Run(tc.kind+"/"+tc.status, func(t *testing.T) {
+			t.Parallel()
+			h := newPinnedProvider(t, nil, "")
+			w := httptest.NewRecorder()
+			x := storedResponseTestCall(t, h, w, &routing.Route{Slug: "route"})
+			response, failure := h.surface.kernel.Retained.PinnedDo(t.Context(), x, h.pin, "GET", h.pin.Provider.Endpoint, nil, "")
+			if failure != nil {
+				t.Fatal(failure)
+			}
+			defer response.Body.Close()
+			stream := storedStream{surface: h.surface, x: x, resource: &resources.Resource{Kind: tc.kind}, exchange: response.Exchange}
+			seen := storedStreamStatus{}.after(tc.status)
+			stream.settle(seen, tc.status)
+			if bad := stream.end(t.Context(), nil, true, seen); bad != nil {
+				t.Fatal(bad)
+			}
+			env := storedResponseEnvelope(t, h)
+			if len(env.Attempts) != 1 || env.Attempts[0].Class != tc.class || !env.Committed ||
+				(env.ErrorClass == "response_incomplete") != (tc.class == kernel.ClassProtocol) {
+				t.Fatalf("settlement %s %+v", env.ErrorClass, env.Attempts)
+			}
+		})
 	}
 }

@@ -1,0 +1,284 @@
+package bedrock
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream"
+	"github.com/google/uuid"
+	"github.com/tyk-swe/olp/internal/connectors"
+	"github.com/tyk-swe/olp/internal/connectors/config"
+	"github.com/tyk-swe/olp/internal/domain/protocols"
+	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
+	"github.com/tyk-swe/olp/internal/gateway/kernel"
+	"github.com/tyk-swe/olp/internal/gateway/pinned"
+	"github.com/tyk-swe/olp/internal/identity/authority"
+	"github.com/tyk-swe/olp/internal/platform/egress"
+	"github.com/tyk-swe/olp/internal/release"
+	"github.com/tyk-swe/olp/internal/resources"
+	"github.com/tyk-swe/olp/internal/routing"
+	"github.com/tyk-swe/olp/internal/usage/signals"
+)
+
+type testRuntime struct {
+	kernel.Runtime
+	installed *release.Release
+}
+
+func (rt testRuntime) Release() *release.Release { return rt.installed }
+
+func (testRuntime) Secret(context.Context, *release.Release, string) ([]byte, int64, error) {
+	return []byte("provider-secret"), 1, nil
+}
+
+func (testRuntime) GrantGeneration(string) int64           { return 0 }
+func (testRuntime) Eligibility(string) routing.Eligibility { return routing.Eligible }
+
+func (testRuntime) RoutingInputs() *signals.Inputs { return nil }
+
+func localProvider(t *testing.T, handler http.HandlerFunc) (kernel.Assembly, *kernel.Pin) {
+	t.Helper()
+	server := httptest.NewServer(handler)
+	t.Cleanup(server.Close)
+	credential := uuid.NewString()
+	slot := routing.Slot{Name: "default", ID: uuid.NewString(), Enabled: true, Weight: 1, CredentialID: &credential, CredentialVersion: new(1)}
+	provider := routing.Provider{
+		Name: "local", ID: uuid.NewString(), Enabled: true, RevisionID: uuid.NewString(),
+		ActiveCredential: &credential, Slots: []routing.Slot{slot},
+		Identity: config.Identity[string]{
+			Kind: "openai_compatible", ProfileID: "compatible-chat", ProfileRevision: connectors.ProfileRevision,
+			Endpoint: server.URL + "/v1", AuthMode: "api_key",
+		},
+	}
+	installed, err := release.NewRelease(uuid.NewString(), 1, &routing.Snapshot{
+		Generation: routing.Generation{ID: uuid.NewString(), Ordinal: 1, ActivatedAt: time.Now()},
+		Providers:  map[string]routing.Provider{provider.ID: provider},
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy := &egress.Policy{AllowedNetworks: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}, PlainHTTPHosts: []string{"127.0.0.1"}}
+	k := kernel.New(kernel.Options{
+		Runtime: testRuntime{installed: installed}, Log: slog.New(slog.DiscardHandler),
+		Getenv: func(string) string { return "" }, Egress: policy,
+	}, kernel.Config{MaxResponseBytes: 4096})
+	target := routing.Target{ID: uuid.NewString(), ProviderID: provider.ID, ProviderModel: "fixture", Weight: 1, Timeout: 5000, RoutingID: uuid.NewString()}
+	return k, &kernel.Pin{Binding: pinned.Binding{Provider: provider, Slot: slot, Model: target.ProviderModel, Target: target}}
+}
+
+type deadlineRecorder struct{ *httptest.ResponseRecorder }
+
+func (deadlineRecorder) SetReadDeadline(time.Time) error  { return nil }
+func (deadlineRecorder) SetWriteDeadline(time.Time) error { return nil }
+
+func chunk(t *testing.T, raw string) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	msg := eventstream.Message{Payload: kernel.MustJSON(map[string][]byte{"bytes": []byte(raw)})}
+	msg.Headers.Set(":message-type", eventstream.StringValue("event"))
+	msg.Headers.Set(":event-type", eventstream.StringValue("chunk"))
+	if err := eventstream.NewEncoder().Encode(&buf, msg); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+func TestInvokeStream(t *testing.T) {
+	t.Parallel()
+	start := chunk(t, `{"type":"message_start","message":{"usage":{"input_tokens":4}}}`)
+	delta := chunk(t, `{"type":"message_delta","usage":{"output_tokens":3}}`)
+	stop := chunk(t, `{"type":"message_stop"}`)
+	failure := chunk(t, `{"type":"error","error":{"message":"rejected provider-secret"}}`)
+	for _, tc := range []struct {
+		name     string
+		frames   [][]byte
+		class    string
+		complete bool
+	}{
+		{"complete", [][]byte{start, delta, stop}, kernel.ClassSuccess, true},
+		{"missing final usage", [][]byte{start, stop}, kernel.ClassSuccess, false},
+		{"missing stop", [][]byte{start, delta}, kernel.ClassProtocol, false},
+		{"truncated", [][]byte{start, delta[:8]}, kernel.ClassProtocol, false},
+		{"provider failure", [][]byte{failure, stop}, kernel.ClassUpstreamServer, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			k, pin := localProvider(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != "POST" || r.URL.Path != "/v1/model/fixture/invoke-with-response-stream" || r.Header.Get("Accept") != "application/vnd.amazon.eventstream" {
+					t.Errorf("stream request %s %s %v", r.Method, r.URL, r.Header)
+				}
+				w.Header().Set("Content-Type", "application/vnd.amazon.eventstream")
+				_, _ = w.Write(bytes.Join(tc.frames, nil))
+			})
+			w := deadlineRecorder{httptest.NewRecorder()}
+			x := k.Entry.SessionCall(w, httptest.NewRequest("POST", "/bedrock/model/local/invoke-with-response-stream", nil), wire.BedrockInvoke, "streaming")
+			tr := turn{surface: surface{kernel: Dependencies{Entry: k.Entry, Retained: k.Retained, Settle: k.Settle, Egress: k.Services.Egress}}, w: w, x: x, mode: "streaming", upstream: "invoke-with-response-stream"}
+			tr.answer(t.Context(), pin, []byte("{}"))
+			fact := x.Accounting.LastAttemptFact()
+			if w.Code != 200 || !w.Flushed || fact == nil || fact.Class != tc.class || fact.UsageComplete != tc.complete {
+				t.Fatalf("status %d attempt %+v body %q", w.Code, fact, w.Body)
+			}
+			if tc.complete && (fact.Usage == nil || fact.Usage.InputTokens != 4 || fact.Usage.OutputTokens != 3 || fact.Usage.TotalTokens != 7) {
+				t.Fatalf("usage %+v", fact.Usage)
+			}
+			if tc.class == kernel.ClassUpstreamServer {
+				msg, err := protocols.ReadBedrockEvent(w.Body, 4096)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var envelope struct{ Bytes []byte }
+				if err := json.Unmarshal(msg.Payload, &envelope); err != nil || !json.Valid(envelope.Bytes) {
+					t.Fatalf("invalid exception %s err %v", msg.Payload, err)
+				}
+				if !bytes.Contains(envelope.Bytes, []byte("rejected")) || bytes.Contains(envelope.Bytes, []byte("provider-secret")) || w.Body.Len() != 0 {
+					t.Fatalf("failure %s trailing %d", envelope.Bytes, w.Body.Len())
+				}
+				return
+			}
+			for _, frame := range tc.frames {
+				if len(frame) < 12 {
+					continue
+				}
+				msg, err := protocols.ReadBedrockEvent(w.Body, 4096)
+				want, decodeErr := protocols.ReadBedrockEvent(bytes.NewReader(frame), 4096)
+				if err != nil || decodeErr != nil || !bytes.Equal(msg.Payload, want.Payload) || msg.Headers.Get(":event-type") != eventstream.StringValue("chunk") {
+					t.Fatalf("frame %s %v %v", msg.Payload, err, decodeErr)
+				}
+			}
+			if w.Body.Len() != 0 {
+				t.Fatalf("extra bytes %q", w.Body)
+			}
+		})
+	}
+}
+
+func TestInvokeResponse(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		status int
+		body   string
+	}{
+		{200, `{"usage":{"inputTokens":2,"outputTokens":5},"value":"ok"}`},
+		{400, `{"__type":"ns#Invalid","message":"invalid provider-secret"}`},
+	} {
+		t.Run(http.StatusText(tc.status), func(t *testing.T) {
+			t.Parallel()
+			k, pin := localProvider(t, func(w http.ResponseWriter, r *http.Request) {
+				data, err := io.ReadAll(r.Body)
+				if err != nil || string(data) != `{"input":"hello"}` || r.Header.Get("Accept") != "application/json" {
+					t.Errorf("request %s %v", data, err)
+				}
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(tc.status)
+				_, _ = io.WriteString(w, tc.body)
+			})
+			w := deadlineRecorder{httptest.NewRecorder()}
+			x := k.Entry.SessionCall(w, httptest.NewRequest("POST", "/bedrock/model/local/invoke", nil), wire.BedrockInvoke, "unary")
+			tr := turn{surface: surface{kernel: Dependencies{Entry: k.Entry, Retained: k.Retained, Settle: k.Settle, Egress: k.Services.Egress}}, w: w, x: x, mode: "unary", upstream: "invoke"}
+			tr.answer(t.Context(), pin, []byte(`{"input":"hello"}`))
+			if w.Code != tc.status || strings.Contains(w.Body.String(), "provider-secret") {
+				t.Fatalf("response %d %s", w.Code, w.Body)
+			}
+			if tc.status == 200 {
+				fact := x.Accounting.LastAttemptFact()
+				if w.Body.String() != tc.body || fact == nil || fact.Usage == nil || fact.Usage.TotalTokens != 7 {
+					t.Fatalf("result %s attempt %+v", w.Body, fact)
+				}
+			} else if !strings.Contains(w.Body.String(), "Invalid") || strings.Contains(w.Body.String(), "ns#") {
+				t.Fatalf("error %s", w.Body)
+			}
+		})
+	}
+}
+
+func TestInvokeUsageAndImageValidation(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		body           string
+		in, out, total int64
+	}{
+		{`{"usage":{"prompt_tokens":0,"completion_tokens":5,"totalTokens":8}}`, 0, 5, 8},
+		{`{"usage":{"input_tokens":2,"output_tokens":5,"totalTokens":-1}}`, 2, 5, 7},
+		{`{"prompt_token_count":2,"generation_token_count":3}`, 2, 3, 5},
+		{`{"inputTextTokenCount":4}`, 4, 0, 4},
+	} {
+		u := observeGenericInvokeUsage([]byte(tc.body))
+		if u == nil || u.InputTokens != tc.in || u.OutputTokens != tc.out || u.TotalTokens != tc.total {
+			t.Fatalf("%s usage %+v", tc.body, u)
+		}
+	}
+	for _, raw := range []string{`{}`, `{"usage":{"inputTokens":2}}`, `{"usage":{"inputTokens":-1,"outputTokens":4}}`, `{"inputTextTokenCount":-2}`} {
+		if u := observeGenericInvokeUsage([]byte(raw)); u != nil {
+			t.Fatalf("%s invented usage %+v", raw, u)
+		}
+	}
+	for _, raw := range []string{`{}`, `{"images":["ok",""]}`, `{"images":["ok"],"error":"failed"}`} {
+		if e := validateInvoke(nil, "amazon.titan-image-generator-fixture", []byte(raw)); e == nil || e.Status != 502 {
+			t.Fatalf("image %s failure %v", raw, e)
+		}
+	}
+	if err := validateTitanImage([]byte(`{"images":["one","two"]}`)); err != nil {
+		t.Fatal(err)
+	}
+}
+func TestBedrockExceptionRedaction(t *testing.T) {
+	t.Parallel()
+	x := &kernel.Run{}
+	x.Accounting.SensitiveRef().Add("provider-secret")
+	for _, name := range []string{"trace", "trace-provider-secret"} {
+		msg := eventstream.Message{Payload: []byte(`{"message":"failed provider-secret","request":"keep"}`)}
+		msg.Headers.Set(":message-type", eventstream.StringValue("exception"))
+		msg.Headers.Set(name, eventstream.StringValue("trace provider-secret"))
+		observed, err := protocols.ObserveBedrockEvent(&msg, 4096)
+		if err != nil || !observed.Failed {
+			t.Fatalf("exception %v", err)
+		}
+		err = redactBedrockFailure(x, &msg, observed)
+		if name != "trace" {
+			if err == nil {
+				t.Fatal("allowed credential in header name")
+			}
+			continue
+		}
+		var payload struct{ Message, Request string }
+		if err != nil || json.Unmarshal(msg.Payload, &payload) != nil || payload.Request != "keep" || payload.Message != "failed [REDACTED]" || msg.Headers.Get(name) != eventstream.StringValue("trace [REDACTED]") {
+			t.Fatalf("exception %s %v error %v", msg.Payload, msg.Headers, err)
+		}
+	}
+}
+
+func (testRuntime) Authenticate(key string) (*authority.Authority, error) {
+	return &authority.Authority{ID: key, Policy: authority.KeyPolicy{Scopes: []string{"inference"}}}, nil
+}
+
+func TestInvokeAdmission(t *testing.T) {
+	t.Parallel()
+	k, _ := localProvider(t, func(http.ResponseWriter, *http.Request) { t.Error("unexpected dispatch") })
+	mux := http.NewServeMux()
+	Register(Dependencies{Entry: k.Entry, Settle: k.Settle, Infer: k.Inference.InferenceHandler}, mux, &resources.Store{})
+	for _, tc := range []struct {
+		path, key string
+		status    int
+	}{
+		{"local/invoke", "", 401},
+		{"bad%20slug/invoke", "caller", 400},
+		{"missing/invoke-with-response-stream", "caller", 404},
+	} {
+		r := httptest.NewRequest("POST", "/bedrock/model/"+tc.path, nil)
+		r.Header.Set("X-OLP-API-Key", tc.key)
+		w := deadlineRecorder{httptest.NewRecorder()}
+		mux.ServeHTTP(w, r)
+		if w.Code != tc.status || !json.Valid(w.Body.Bytes()) {
+			t.Fatalf("%s returned %d %s", tc.path, w.Code, w.Body)
+		}
+	}
+}
