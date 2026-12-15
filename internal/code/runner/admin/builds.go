@@ -9,7 +9,9 @@ import (
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
+	"github.com/tyk-swe/olp/internal/code/runner/egressproxy"
 	"github.com/tyk-swe/olp/internal/code/runner/protocol"
+	"github.com/tyk-swe/olp/internal/code/runner/runtime"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/platform/database"
@@ -22,8 +24,10 @@ type Runtime interface {
 }
 
 type API struct {
-	server  *access.Server
-	runtime Runtime
+	Orchestrator *runtime.Orchestrator
+	Proxy        *egressproxy.Server
+	server       *access.Server
+	runtime      Runtime
 }
 
 type change struct {
@@ -45,15 +49,20 @@ func (a *API) Register(mux *http.ServeMux) {
 	a.server.Route(mux, "POST /api/v1/code/plugin-runners/{id}/activate", a.activate)
 	a.server.Route(mux, "POST /api/v1/code/plugin-runners/{id}/revoke", a.revokeRunner)
 	a.registerShares(mux)
+	a.registerManaged(mux)
 }
 
 type build struct {
-	ID         string            `json:"id"`
-	Digest     string            `json:"digest"`
-	Manifest   protocol.Manifest `json:"manifest"`
-	ApprovedAt time.Time         `json:"approved_at"`
-	ApprovedBy string            `json:"approved_by"`
-	RevokedAt  *time.Time        `json:"revoked_at"`
+	ID             string              `json:"id"`
+	Digest         string              `json:"digest"`
+	Manifest       protocol.Manifest   `json:"manifest"`
+	ApprovedAt     time.Time           `json:"approved_at"`
+	ApprovedBy     string              `json:"approved_by"`
+	RevokedAt      *time.Time          `json:"revoked_at"`
+	BundleDigest   *string             `json:"bundle_digest"`
+	EgressMode     protocol.EgressMode `json:"egress_mode"`
+	AllowedOrigins []string            `json:"allowed_origins"`
+	ETag           string              `json:"etag"`
 }
 
 func (a *API) listBuilds(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
@@ -61,7 +70,7 @@ func (a *API) listBuilds(r *http.Request, _ authz.Principal) (httpkit.Reply, err
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	items, err := database.QueryRows[build](r.Context(), a.server.Pool, `SELECT id::text,digest,manifest,approved_at,approved_by::text,revoked_at
+	items, err := database.QueryRows[build](r.Context(), a.server.Pool, `SELECT `+buildColumns+`
 		FROM olp.code_plugin_builds WHERE id<$1 ORDER BY id DESC LIMIT $2`, page.Before, page.Limit+1)
 	if err != nil {
 		return httpkit.Reply{}, err
@@ -80,12 +89,7 @@ func (a *API) approveBuild(r *http.Request, _ authz.Principal) (httpkit.Reply, e
 	}
 	digest := manifest.Digest()
 	return access.Mutate(a.server, r, access.Create("code_plugin_builds", nil, digest), manifest, access.Unlocked, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
-		id := ids.New()
-		var approved time.Time
-		err := tx.QueryRow(r.Context(), `INSERT INTO olp.code_plugin_builds(id,digest,manifest,approved_by)
-			VALUES ($1,$2,$3,$4) RETURNING approved_at`, id, digest, manifest, p.UserID()).Scan(&approved)
-		item := build{ID: id, Digest: digest, Manifest: manifest, ApprovedBy: p.UserID(), ApprovedAt: approved}
-		return httpkit.OK(item), access.Event{Action: "code_plugin_build.approve", Resource: "code_plugin_build", ID: id}, err
+		return insertBuild(r.Context(), tx, p.UserID(), manifest, nil, permissions{protocol.EgressAllowlist, manifest.Permissions.Origins})
 	})
 }
 
@@ -101,6 +105,9 @@ func (a *API) revokeBuild(r *http.Request, _ authz.Principal) (httpkit.Reply, er
 	})
 	if err == nil {
 		a.runtime.RevokeBuild(id)
+		if a.Proxy != nil {
+			a.Proxy.InvalidateBuild(id)
+		}
 	}
 	return reply, err
 }
@@ -126,10 +133,68 @@ func (a *API) registry(r *http.Request, _ authz.Principal) (httpkit.Reply, error
 		return httpkit.Reply{}, unavailable
 	}
 	return httpkit.OK(struct {
-		Packages []string `json:"packages"`
-	}{names}), nil
+		Packages []string       `json:"packages"`
+		Items    []registryItem `json:"items"`
+	}{names, registryItems(names)}), nil
 }
 
 func changeReply(resource, action, id string, project *string, err error) (httpkit.Reply, access.Event, error) {
 	return httpkit.OK(change{ID: id}), access.Event{Action: resource + "." + action, Resource: resource, ID: id, Project: project}, err
+}
+
+const buildColumns = "id::text,digest,manifest,approved_at,approved_by::text,revoked_at,bundle_digest,egress_mode,allowed_origins,etag::text"
+
+type permissions struct {
+	Mode    protocol.EgressMode `json:"egress_mode"`
+	Origins []string            `json:"allowed_origins"`
+}
+
+func readPermissions(r *http.Request) (permissions, error) {
+	var in permissions
+	if err := httpkit.DecodeUnique(r, &in); err != nil {
+		return permissions{}, err
+	}
+	if err := in.Mode.Validate(); err != nil {
+		return permissions{}, err
+	}
+	return in, protocol.ValidateOrigins(in.Origins)
+}
+
+func buildReply(row pgx.Row, action string) (httpkit.Reply, access.Event, error) {
+	var b build
+	err := row.Scan(&b.ID, &b.Digest, &b.Manifest, &b.ApprovedAt, &b.ApprovedBy, &b.RevokedAt, &b.BundleDigest, &b.EgressMode, &b.AllowedOrigins, &b.ETag)
+	return httpkit.Detail(b, b.ETag), access.Event{Action: "code_plugin_build." + action, Resource: "code_plugin_build", ID: b.ID}, err
+}
+
+func insertBuild(ctx context.Context, tx pgx.Tx, user string, m protocol.Manifest, digest *string, in permissions) (httpkit.Reply, access.Event, error) {
+	return buildReply(tx.QueryRow(ctx, `INSERT INTO olp.code_plugin_builds(id,digest,manifest,approved_by,bundle_digest,egress_mode,allowed_origins)
+ VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING `+buildColumns, ids.New(), m.Digest(), m, user, digest, in.Mode, in.Origins), "approve")
+}
+
+func (a *API) permissions(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
+	id, err := httpkit.IDParam(r, "id")
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	in, err := readPermissions(r)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	if r.Header.Get("If-Match") == "" {
+		return httpkit.Reply{}, problem.Fail(428, "precondition_required", "Send the current build ETag.")
+	}
+	reply, err := access.Mutate(a.server, r, access.Row("code_plugin_builds", id), in, access.Unlocked, func(tx pgx.Tx, _ authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
+		var tag string
+		if err := tx.QueryRow(r.Context(), "SELECT etag::text FROM olp.code_plugin_builds WHERE id=$1 AND revoked_at IS NULL", id).Scan(&tag); err != nil {
+			return httpkit.Reply{}, access.Event{}, err
+		}
+		if err := httpkit.Match(r, tag); err != nil {
+			return httpkit.Reply{}, access.Event{}, err
+		}
+		return buildReply(tx.QueryRow(r.Context(), `UPDATE olp.code_plugin_builds SET egress_mode=$2,allowed_origins=$3,etag=$4 WHERE id=$1 RETURNING `+buildColumns, id, in.Mode, in.Origins, ids.New()), "permissions")
+	})
+	if err == nil && a.Proxy != nil {
+		a.Proxy.InvalidateBuild(id)
+	}
+	return reply, err
 }

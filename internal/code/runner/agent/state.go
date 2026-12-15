@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"cmp"
 	"errors"
 	"io"
 	"os"
@@ -19,7 +20,7 @@ func (c Config) prepare(in protocol.Initialize) (string, string, error) {
 		if in.Identity != "" && !ids.Valid(in.Identity) {
 			return "", "", errInvalid
 		}
-		dir, err := sandbox.ManagedStateDir()
+		dir, err := c.managedState()
 		if err != nil {
 			return "", "", err
 		}
@@ -97,4 +98,11 @@ func saveIdentity(dir, id string) error {
 		return errFailed
 	}
 	return nil
+}
+
+func (c Config) managedState() (string, error) {
+	if c.Container == nil {
+		return sandbox.ManagedStateDir()
+	}
+	return os.MkdirTemp(cmp.Or(c.Sandbox.State, "/state"), "olp-state-")
 }

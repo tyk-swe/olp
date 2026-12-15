@@ -1,0 +1,60 @@
+# syntax=docker/dockerfile:1
+FROM golang:1.27.5-trixie@sha256:0927a69e8e51ee2a7c8a9eebd81faf0dc9b363f3192a7e84f8c9b41635565f3c AS golang
+
+FROM golang AS go-build
+ARG TARGETARCH
+ARG BUILDKIT_SBOM_SCAN_STAGE=true
+WORKDIR /src
+ENV CGO_ENABLED=0 GOOS=linux GOTOOLCHAIN=local
+RUN test "$(go env GOARCH)" = "$TARGETARCH"
+COPY go.mod go.sum ./
+COPY cmd/olp-runner ./cmd/olp-runner
+COPY internal ./internal
+RUN go build -mod=readonly -trimpath -ldflags="-s -w" -o /out/olp-runner ./cmd/olp-runner
+
+FROM golang AS tools
+ARG TARGETARCH
+SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
+RUN apt-get update && apt-get install -y --no-install-recommends unzip
+RUN case "$TARGETARCH" in \
+      amd64) arch=x64; sha=94559b3b528995a49452f9f2404cec74f2efd7d06e0a000a8cd214b02c3666eb ;; \
+      arm64) arch=aarch64; sha=18656a3bf0ea5641f5796ae4213b75255579a70a0fded2f337933785568cdf84 ;; \
+      *) exit 1 ;; \
+    esac && \
+    curl -fsSL "https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-linux-$arch.zip" -o bun.zip && \
+    echo "$sha  bun.zip" | sha256sum -c - && \
+    unzip -p bun.zip "bun-linux-$arch/bun" > /bun
+ADD --checksum=sha256:fa0711dd513fa1386bbad3962a292cb813461cb57dedf07d6eb7efe76dffe897 https://registry.npmjs.org/npm/-/npm-12.2.3.tgz /npm.tgz
+RUN mkdir /npm && tar --no-same-owner -xzf /npm.tgz --strip-components=1 -C /npm
+
+FROM scratch AS magpie
+ARG MAGPIE=https://raw.githubusercontent.com/yetone/magpie/235802f61a5f63e30ebc08f1ba266bdc1fae8191
+ADD --checksum=sha256:be5b04b8c5a7a439c7dc38b4208bb2a78087e107499a6a165b27299813e03281 ${MAGPIE}/internal/plugin/host.js /runtime/host.js
+ADD --checksum=sha256:3054bbd86a5df506c85772953d5616199cac71c3725327b7c30ea0992103d08e ${MAGPIE}/internal/plugin/pi.js /runtime/pi.js
+ADD --checksum=sha256:79d2c8444715d4bc453ec4f8a0aaf2051a4c1ee5ac08f5bd2e5848aef87c7572 ${MAGPIE}/LICENSE /runtime/LICENSE
+
+FROM node:26.15.0-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS node
+
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+ARG OLP_VERSION=0.2.0
+LABEL org.opencontainers.image.source="https://github.com/tyk-swe/olp" \
+      org.opencontainers.image.title="OpenLLMProxy" \
+      org.opencontainers.image.licenses="AGPL-3.0-only" \
+      org.opencontainers.image.version="$OLP_VERSION"
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      bubblewrap ca-certificates git libatomic1 libstdc++6 && \
+    rm -rf /var/lib/apt/lists/* && \
+    install -d -m 0700 -o 65532 -g 65532 /work /state /tmp
+COPY --from=node /usr/local/bin/node /usr/local/bin/node
+COPY --from=tools /npm /usr/local/lib/node_modules/npm
+COPY --from=tools --chmod=0555 /bun /usr/local/bin/bun
+RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm && \
+    test "$(npm --version)" = 12.2.3 && test "$(bun --version)" = 1.4.5
+COPY --from=magpie /runtime/ /opt/olp-runner/runtime/
+RUN printf '{}' > /opt/olp-runner/runtime/models.json && \
+    chmod 0444 /opt/olp-runner/runtime/* && chmod 0555 /opt/olp-runner/runtime
+COPY LICENSE NOTICE /usr/share/doc/openllmproxy/
+COPY --from=go-build /out/olp-runner /usr/local/bin/olp-runner
+USER 65532:65532
+STOPSIGNAL SIGTERM
+ENTRYPOINT ["/usr/local/bin/olp-runner"]

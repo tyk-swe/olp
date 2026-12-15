@@ -1,4 +1,10 @@
 name: olp-dev
+
+x-container-database: &container-database
+  OLP_DATABASE_URL: postgres://olp@container-postgres:5432/olp
+  OLP_DATABASE_PASSWORD_FILE_URL: postgres://olp@container-postgres:5432/olp
+  OLP_VALKEY_URL: redis://container-valkey:6379
+
 services:
   postgres:
     image: postgres:19@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
@@ -38,6 +44,53 @@ services:
       interval: 1s
       timeout: 3s
       retries: 60
+  init-secrets:
+    extends: {file: compose.yaml, service: init-secrets}
+  container-postgres:
+    extends: {file: compose.yaml, service: postgres}
+    volumes:
+      - container-postgres-data:/var/lib/postgresql
+  container-valkey:
+    extends: {file: compose.yaml, service: valkey}
+    volumes:
+      - container-valkey-data:/data
+  migrate:
+    extends: {file: compose.yaml, service: migrate}
+    environment: *container-database
+    depends_on: !override
+      container-postgres:
+        condition: service_healthy
+      container-valkey:
+        condition: service_healthy
+  runner-image:
+    extends: {file: compose.yaml, service: runner-image}
+  plugin-docker-proxy:
+    extends: {file: compose.yaml, service: plugin-docker-proxy}
+    environment:
+      OLP_PLUGIN_DOCKER_NETWORK: ${OLP_PLUGIN_DOCKER_NETWORK:-${COMPOSE_PROJECT_NAME}_olp-plugin-isolated}
+      OLP_PLUGIN_DOCKER_SCOPE: ${OLP_PLUGIN_DOCKER_SCOPE:-${COMPOSE_PROJECT_NAME}}
+  olp:
+    extends: {file: compose.yaml, service: olp}
+    environment:
+      <<: *container-database
+      OLP_PUBLIC_ORIGIN: http://127.0.0.1:${OLP_HOST_PORT:-8080}
+    ports: !override
+      - "127.0.0.1:${OLP_HOST_PORT:-8080}:8080"
+    depends_on: !override
+      migrate:
+        condition: service_completed_successfully
+      plugin-docker-proxy:
+        condition: service_started
+
+networks:
+  olp-plugin-isolated:
+    name: ${OLP_PLUGIN_DOCKER_NETWORK:-${COMPOSE_PROJECT_NAME}_olp-plugin-isolated}
+    internal: true
+
 volumes:
+  olp-secrets:
+  olp-database-secret:
+  container-postgres-data:
+  container-valkey-data:
   postgres-data:
   valkey-data:

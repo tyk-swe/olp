@@ -166,3 +166,31 @@ func TestExtractProvider(t *testing.T) {
 		t.Fatal("accepted missing package")
 	}
 }
+
+func TestUploadedPackage(t *testing.T) {
+	t.Parallel()
+	for _, prefix := range []string{"package/", "./", ""} {
+		data := tarGz(t, func(w *tar.Writer) {
+			for name, content := range map[string]string{"package.json": `{"name":"demo","main":"src/index.js"}`, "src/index.js": "export default 1"} {
+				if err := w.WriteHeader(&tar.Header{Name: prefix + name, Mode: 0600, Size: int64(len(content))}); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := w.Write([]byte(content)); err != nil {
+					t.Fatal(err)
+				}
+			}
+		})
+		file := filepath.Join(t.TempDir(), "demo.tgz")
+		if err := os.WriteFile(file, data.Bytes(), 0600); err != nil {
+			t.Fatal(err)
+		}
+		dir := filepath.Join(t.TempDir(), "snapshot")
+		b, err := Stage(t.Context(), dir, file, false)
+		if err != nil || b.Name != "demo" {
+			t.Fatal("cannot stage package", prefix, err)
+		}
+		if js, err := os.ReadFile(filepath.Join(dir, "plugin", "src", "index.js")); err != nil || string(js) != "export default 1" {
+			t.Fatal("lost package entry", prefix, err)
+		}
+	}
+}

@@ -1,6 +1,6 @@
 <script lang="ts">
   import StatusBadge from '#lib/components/StatusBadge.svelte';
-  import type { PluginIndex } from './api';
+  import type { PluginIndex } from '#lib/domain/plugins/api.js';
   import { releaseStatus, sourceURL } from './pluginIndex';
   import { formatBytes, formatDate } from '#lib/format.js';
 
@@ -8,7 +8,7 @@
 </script>
 
 <section class="card stack-card" aria-labelledby="plugin-index-heading">
-  <h2 id="plugin-index-heading">Plugin index</h2>
+  <h2 id="plugin-index-heading">Signed WASM index</h2>
   <p class="section-help">Signed with key {index.key_id} on {formatDate(index.published_at)}.</p>
   <ul class="stack">
     {#each index.items as plugin (plugin.name)}
@@ -57,6 +57,7 @@
           </dl>
         {/each}
       </li>
+    {:else}<li>No matching WASM extensions.</li>
     {/each}
   </ul>
 </section>

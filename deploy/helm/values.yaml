@@ -11,6 +11,19 @@ image:
 
 imagePullSecrets: []
 
+pluginRuntime:
+  enabled: false
+  namespace: olp-plugins
+  createNamespace: true
+  runnerImage:
+    repository: ghcr.io/tyk-swe/olp-runner
+    tag: ""
+    digest: ""
+  idleTimeout: 15m
+  wakeTimeout: 20s
+  maxContainers: 32
+  egressProxyPort: 8081
+
 serviceAccount:
   create: true
   name: ""

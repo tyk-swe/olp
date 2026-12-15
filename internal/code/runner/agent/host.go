@@ -13,6 +13,8 @@ import (
 	"os/exec"
 	"sync"
 	"sync/atomic"
+
+	"github.com/tyk-swe/olp/internal/code/runner/protocol"
 )
 
 const lineLimit = 32 << 20
@@ -61,11 +63,43 @@ type reply struct {
 	Error    json.RawMessage
 }
 
+type diagnostics struct {
+	out  io.Writer
+	line []byte
+}
+
+func (d *diagnostics) Write(data []byte) (int, error) {
+	const limit = 16 << 10
+	for rest := data; len(rest) > 0; {
+		part, next, more := bytes.Cut(rest, []byte{'\n'})
+		d.line = append(d.line, part[:min(len(part), limit-len(d.line))]...)
+		if more {
+			d.flush()
+		}
+		rest = next
+	}
+	return len(data), nil
+}
+
+func (d *diagnostics) flush() {
+	if len(d.line) > 0 {
+		_, _ = fmt.Fprintln(d.out, protocol.RedactLog(string(d.line)))
+		d.line = d.line[:0]
+	}
+}
+
 func startHost(cmd *exec.Cmd, account string) (*childHost, error) {
+	return launchHost(cmd, account, false)
+}
+
+func launchHost(cmd *exec.Cmd, account string, offline bool) (*childHost, error) {
 	if cmd.Stdout != nil || cmd.Stdin != nil {
 		return nil, errStopped
 	}
-	cmd.Stderr = nil
+	stderr, ok := cmd.Stderr.(*diagnostics)
+	if !ok {
+		cmd.Stderr = nil
+	}
 	in, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err
@@ -75,7 +109,9 @@ func startHost(cmd *exec.Cmd, account string) (*childHost, error) {
 		_ = in.Close()
 		return nil, err
 	}
-	if err := cmd.Start(); err != nil {
+	if err := startProcess(cmd, offline); err != nil {
+		_ = in.Close()
+		_ = out.Close()
 		return nil, err
 	}
 	h := &childHost{
@@ -95,6 +131,9 @@ func startHost(cmd *exec.Cmd, account string) (*childHost, error) {
 		h.scan(out)
 		_ = h.process.Kill()
 		_ = cmd.Wait()
+		if stderr != nil {
+			stderr.flush()
+		}
 		close(h.linesDone)
 		<-writerDone
 		close(h.done)

@@ -66,6 +66,8 @@
   let credentialId = $state('');
   let accountName = $state('');
   let accountModels = $state<string[]>([]);
+  let plugin = $state(false);
+  let activatedId = $state('');
   let enrolling = $state(false);
 
   let poolMode = $state<'new' | 'existing'>('new');
@@ -77,7 +79,9 @@
   let publishedRoute = $state<CodeRoute | null>(null);
 
   const busy = $derived(publishAction.busy || enrolling || creating || keyBusy);
-  const dirty = $derived(step < 3 && (step === 2 || !!providerId || !!selectedAccountId || !!preferredClient));
+  const dirty = $derived(
+    step < 3 && (step === 2 || plugin || !!providerId || !!selectedAccountId || !!preferredClient)
+  );
   $effect(() => onDraftChange?.(dirty || busy));
   onDestroy(() => onDraftChange?.(false));
 
@@ -98,6 +102,17 @@
   const selectedAccount = $derived(
     accountMode === 'existing' ? eligibleAccounts.find((item) => item.id === selectedAccountId) : undefined
   );
+  $effect(() => {
+    if (!activatedId || !eligibleAccounts.some((account) => account.id === activatedId)) return;
+    selectedAccountId = activatedId;
+    accountMode = 'existing';
+    poolMode = 'new';
+    plugin = false;
+    enrolling = false;
+    activatedId = '';
+    publishAction.dismiss();
+    step = 2;
+  });
   const paired = $derived(selectedAccount?.runner?.placement === 'paired');
   const owned = createQuery(() => ownedPairedQuery(projectId, access.user?.id ?? '', paired));
   const canCreatePool = $derived(!paired || (!!selectedAccount && !!owned.data?.has(selectedAccount.id)));
@@ -266,6 +281,13 @@
     {#if step === 1}
       <SetupWizardAccountStep
         {projectId}
+        bind:plugin
+        onActivated={(id) => {
+          enrolling = false;
+          activatedId = id;
+        }}
+        waiting={!!activatedId}
+        retryAccounts={() => existingAccounts.refetch()}
         bind:preferredClient
         bind:creating
         {onManual}

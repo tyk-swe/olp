@@ -18,6 +18,11 @@ import (
 )
 
 func main() {
+	if os.Args[0] == "npm" || os.Args[0] == "git" {
+		if err := runStageTool(os.Args); err != nil {
+			os.Exit(1)
+		}
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	err := run(ctx, os.Args[1:])
 	stop()
@@ -27,7 +32,7 @@ func main() {
 	}
 }
 
-const usage = "usage: olp-runner registry|stage|pair|login|serve"
+const usage = "usage: olp-runner registry|stage|pair|login|serve|connect|container-stage|container-serve"
 
 func run(ctx context.Context, args []string) error {
 	if len(args) > 0 {
@@ -45,6 +50,17 @@ func run(ctx context.Context, args []string) error {
 			if len(args) == 1 {
 				return registry(ctx)
 			}
+		case "connect":
+			return connect(ctx, args[1:])
+		case "container-stage", "container-serve":
+			if len(args) != 1 {
+				return errors.New(usage)
+			}
+			c := containerRunner{work: "/work", state: "/state", pins: assets()}
+			if args[0] == "container-stage" {
+				return c.stage(ctx)
+			}
+			return c.serve(ctx)
 		case "stage":
 			return stage(ctx, args[1:])
 		case "pair":

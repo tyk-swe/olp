@@ -1,6 +1,6 @@
 import { isJsonObject, parseJsonObject } from '#lib/editing/json.js';
 import { isSha256Hex, type Validation } from '#lib/editing/validation.js';
-import type { Manifest } from './api.js';
+import type { Manifest } from '#lib/domain/plugins/api.js';
 
 export const serverFields = {
   manifest: 'manifest',

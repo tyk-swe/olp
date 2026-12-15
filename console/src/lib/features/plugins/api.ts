@@ -1,16 +1,6 @@
-import type { components } from '#lib/management/schema.js';
+import type { Plugin } from '#lib/domain/plugins/api.js';
 import { apiClient } from '#lib/session/client.js';
 import { ensureOk, unwrap, ifMatch } from '#lib/management/http.js';
-
-export type Plugin = components['schemas']['Plugin'];
-export type PluginList = components['schemas']['PluginListResponse'];
-export type PluginIndex = components['schemas']['PluginIndexResponse'];
-export type PluginIndexEntry = components['schemas']['PluginIndexEntry'];
-export type PluginIndexRelease = components['schemas']['PluginIndexRelease'];
-
-export async function listPlugins(signal?: AbortSignal): Promise<PluginList> {
-  return unwrap(await apiClient.GET('/api/v1/plugins', { signal }));
-}
 
 export async function installPlugin(module: Blob): Promise<{ plugin: Plugin; created: boolean }> {
   const { data, error, response } = await apiClient.POST('/api/v1/plugins', {
@@ -38,11 +28,3 @@ export async function uninstallPlugin(plugin: Plugin): Promise<void> {
   });
   ensureOk({ error, response });
 }
-
-export async function getPluginIndex(signal?: AbortSignal): Promise<PluginIndex> {
-  return unwrap(await apiClient.GET('/api/v1/plugin-index', { signal }));
-}
-
-const root = ['plugins'] as const;
-
-export const pluginKeys = { root, list: () => [...root, 'list'] as const, index: () => [...root, 'index'] as const };

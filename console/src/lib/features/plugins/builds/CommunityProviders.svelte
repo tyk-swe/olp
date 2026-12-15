@@ -1,48 +1,62 @@
 <script lang="ts">
-  import CommandSnippet from '#lib/components/CommandSnippet.svelte';
   import { createQuery } from '@tanstack/svelte-query';
+  import CommandSnippet from '#lib/components/CommandSnippet.svelte';
   import Button from '#lib/components/Button.svelte';
-  import EmptyState from '#lib/components/EmptyState.svelte';
-  import InputField from '#lib/components/InputField.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
-  import { registryQuery } from './api.js';
+  import StatusBadge from '#lib/components/StatusBadge.svelte';
+  import { pluginQueries } from '#lib/domain/plugins/queries.js';
+  import { stateTitle } from '#lib/format.js';
+  import type { StageSource } from './stage.js';
 
-  let open = $state(false);
-  let search = $state('');
-  let selected = $state('');
-  const registry = createQuery(() => ({ ...registryQuery, enabled: open }));
-  const term = $derived(search.trim().toLowerCase());
-  const matches = $derived(registry.data?.filter((name) => name.toLowerCase().includes(term)) ?? []);
+  let { term, stage }: { term: string; stage?: (input: StageSource) => void } = $props();
+  const registry = createQuery(pluginQueries.registry);
+  const matches = $derived(
+    registry.data?.items.filter((item) =>
+      [item.package, item.name, item.description, ...item.auth_types, ...item.suggested_origins]
+        .join(' ')
+        .toLowerCase()
+        .includes(term)
+    ) ?? []
+  );
 </script>
 
-<Button class="self-start" aria-expanded={open} onclick={() => (open = !open)}>
-  {open ? 'Hide community providers' : 'Browse community providers'}
-</Button>
-{#if open}
+<section class="stack">
+  <h2>Magpie community providers</h2>
   <QueryView
     query={registry}
     loading="Loading community providers…"
-    failure="The community registry is unavailable. You can still stage a package manually or review a manifest."
-    compact
+    failure="The community registry is unavailable. You can still install a custom plugin."
     keepOnRefreshError
-    emptyWhen={!registry.data?.length}
   >
-    {#snippet empty()}
-      <EmptyState title="No community providers available" />
-    {/snippet}
-    <InputField label="Search by package or provider" type="search" spellcheck={false} bind:value={search} />
-    <div role="radiogroup" aria-label="Community packages" class="scroll-choices">
-      {#each matches as name (name)}
-        <label class="check-field">
-          <input type="radio" name="community-provider" value={name} bind:group={selected} />
-          <code>{name}</code>
-        </label>
-      {:else}
-        <p role="status">No matching packages. Try another name.</p>
-      {/each}
+    <div class="directory">
+      {#each matches as item (item.package)}
+        <article class="card stack-card">
+          <h3>{item.name}</h3>
+          <code>{item.package}</code>
+          <p>{item.description}</p>
+          {#if item.auth_types.length}<div class="page-actions">
+              {#each item.auth_types as auth (auth)}<StatusBadge label={stateTitle(auth)} />{/each}
+            </div>{/if}
+          {#if item.suggested_origins.length}<small>Suggested origins · {item.suggested_origins.join(', ')}</small>{/if}
+          {#if stage}<Button class="self-start" onclick={() => stage?.({ kind: 'source', source: item.source })}>
+              Install
+            </Button>
+          {:else}<CommandSnippet value={`olp-runner stage --source ${item.source} --dir DIR`} />{/if}
+        </article>
+      {:else}<p class="section-help">No matching providers.</p>{/each}
     </div>
-    {#if matches.includes(selected)}
-      <CommandSnippet value={`olp-runner stage --source community:${selected} --dir DIR`} />
-    {/if}
   </QueryView>
-{/if}
+</section>
+
+<style>
+  .directory {
+    display: grid;
+    gap: var(--space);
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 21rem), 1fr));
+  }
+  article {
+    margin: 0;
+    overflow-wrap: anywhere;
+    align-content: start;
+  }
+</style>

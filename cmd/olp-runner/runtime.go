@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -34,12 +35,27 @@ func registry(ctx context.Context) error {
 	return json.NewEncoder(os.Stdout).Encode(packages)
 }
 
-func installRuntime(ctx context.Context, dir string, models []byte) error {
+func runtimeAsset(ctx context.Context, a asset) ([]byte, error) {
+	dir := cmp.Or(os.Getenv("OLP_RUNNER_RUNTIME_DIR"), "/opt/olp-runner/runtime")
+	data, err := os.ReadFile(filepath.Join(dir, filepath.Base(a.url)))
+	if errors.Is(err, os.ErrNotExist) {
+		return bundle.DownloadVerified(ctx, a.url, 8<<20, a.digest)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if protocol.Digest(data) != a.digest {
+		return nil, errors.New("invalid pre-baked runtime digest")
+	}
+	return data, nil
+}
+
+func installRuntime(ctx context.Context, dir string, models []byte, pins []asset) error {
 	if err := os.Mkdir(dir, 0700); err != nil {
 		return err
 	}
-	for _, a := range assets() {
-		data, err := bundle.DownloadVerified(ctx, a.url, 8<<20, a.digest)
+	for _, a := range pins {
+		data, err := runtimeAsset(ctx, a)
 		if err != nil {
 			return err
 		}

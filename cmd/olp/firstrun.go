@@ -50,7 +50,12 @@ func initSecrets(args []string, out io.Writer) error {
 		return err
 	}
 
+	proxyToken, err := randomHex()
+	if err != nil {
+		return err
+	}
 	files := []generatedFile{
+		{"olp_plugin_proxy_token", proxyToken, 0600},
 		{"olp_master_key", fmt.Sprintf(`{"active_version":1,"keys":[{"version":1,"key":%q}]}`, masterKey), 0400},
 		{"olp_auth_hmac_key", hmacKey, 0400},
 		{"olp_bootstrap_token", bootstrapToken, 0400},

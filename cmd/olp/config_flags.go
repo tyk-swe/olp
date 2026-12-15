@@ -30,6 +30,7 @@ func (c *Config) registerFlags(f *flag.FlagSet) *configFlagValues {
 	f.StringVar(&c.Region, "region", "", "deployment region for regional limits and local provider preference")
 	f.StringVar(&c.MCPExecutableDir, "mcp-executable-dir", "", "absolute directory of native MCP stdio executables")
 	f.BoolVar(&c.LocalLoginEnabled, "local-login-enabled", true, "allow password sign-in")
+	c.PluginRuntime.registerFlags(f)
 	c.Admission.registerFlags(f)
 	c.Media.registerFlags(f)
 	c.Secrets.registerFlags(f)
@@ -189,4 +190,18 @@ func (v *configFlagValues) resolve(c Config, getenv func(string) string) (Config
 		return c, errors.New("OLP_LOG_LEVEL must be debug, info, warn, or error")
 	}
 	return c, c.Validate()
+}
+
+func (c *PluginRuntimeConfig) registerFlags(f *flag.FlagSet) {
+	f.StringVar(&c.Driver, "plugin-runtime-driver", "none", "managed runner driver (none, docker or kubernetes)")
+	f.StringVar(&c.DockerProxyURL, "plugin-docker-proxy-url", "", "Docker proxy URL")
+	f.StringVar(&c.DockerProxyTokenFile, "plugin-docker-proxy-token-file", "", "Docker proxy token file")
+	f.StringVar(&c.K8sNamespace, "plugin-k8s-namespace", "olp-plugins", "namespace for managed runner pods")
+	f.StringVar(&c.RunnerImage, "plugin-runner-image", runnerImage(), "container image for managed runners")
+	f.StringVar(&c.ControlInternalURL, "plugin-control-internal-url", "", "control URL reachable from managed containers")
+	f.StringVar(&c.EgressProxyListenAddr, "plugin-egress-proxy-listen-addr", "0.0.0.0:8081", "internal plugin egress listener")
+	f.StringVar(&c.EgressProxyURL, "plugin-egress-proxy-url", "", "egress proxy URL reachable from managed containers")
+	f.DurationVar(&c.IdleTimeout, "plugin-idle-timeout", 15*time.Minute, "idle time before a runner sleeps")
+	f.DurationVar(&c.WakeTimeout, "plugin-wake-timeout", 20*time.Second, "maximum wait for a runner to start")
+	f.IntVar(&c.MaxContainers, "plugin-max-containers", 32, "maximum number of managed containers")
 }

@@ -5,9 +5,15 @@ x-olp-build: &olp-build
     dockerfile: deploy/Dockerfile
 
 services:
+  runner-image:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.runner
   init-secrets:
     <<: *olp-build
   migrate:
+    <<: *olp-build
+  plugin-docker-proxy:
     <<: *olp-build
   olp:
     <<: *olp-build

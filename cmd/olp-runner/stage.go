@@ -10,8 +10,8 @@ import (
 	"path/filepath"
 
 	"github.com/tyk-swe/olp/internal/code/runner/agent"
-
 	"github.com/tyk-swe/olp/internal/code/runner/bundle"
+	"github.com/tyk-swe/olp/internal/code/runner/bundles"
 	"github.com/tyk-swe/olp/internal/code/runner/protocol"
 	"github.com/tyk-swe/olp/internal/code/runner/sandbox"
 )
@@ -24,6 +24,10 @@ func object(path string) (json.RawMessage, error) {
 	if err != nil {
 		return nil, err
 	}
+	return optionsObject(data)
+}
+
+func optionsObject(data []byte) (json.RawMessage, error) {
 	var values map[string]json.RawMessage
 	if json.Unmarshal(data, &values) != nil || values == nil {
 		return nil, errors.New("expected a JSON object")
@@ -75,7 +79,7 @@ func stage(ctx context.Context, args []string) error {
 	if err != nil {
 		return fmt.Errorf("package staging failed, %s", bundle.StageReason(err))
 	}
-	m, err := finishStage(ctx, dir, bun, build, data, p)
+	m, _, err := finishStage(ctx, dir, bun, build, data, p, containerRunner{pins: assets()})
 	if err != nil {
 		return errors.Join(err, os.RemoveAll(dir))
 	}
@@ -83,26 +87,30 @@ func stage(ctx context.Context, args []string) error {
 	return json.NewEncoder(os.Stdout).Encode(m)
 }
 
-func finishStage(ctx context.Context, dir, bun string, b bundle.Build, models []byte, p protocol.Permissions) (protocol.Manifest, error) {
+func finishStage(ctx context.Context, dir, bun string, b bundle.Build, models []byte, p protocol.Permissions, runner containerRunner) (protocol.Manifest, []bundles.ProviderEndpoints, error) {
 	runtime := filepath.Join(dir, "runtime")
-	if err := installRuntime(ctx, runtime, models); err != nil {
-		return protocol.Manifest{}, err
+	if err := installRuntime(ctx, runtime, models, runner.pins); err != nil {
+		return protocol.Manifest{}, nil, err
 	}
-	digest, err := runtimeDigest(runtime, bun, assets())
+	digest, err := runtimeDigest(runtime, bun, runner.pins)
 	if err != nil {
-		return protocol.Manifest{}, err
+		return protocol.Manifest{}, nil, err
 	}
-	ids, err := agent.Inspect(ctx, sandbox.Config{Bun: bun, Runtime: runtime, Plugin: filepath.Join(dir, "plugin")}, b.Name)
+	cfg := agent.Config{Spec: b.Name, Sandbox: sandbox.Config{Bun: bun, Runtime: runtime, Plugin: filepath.Join(dir, "plugin"), State: runner.state}}
+	if runner.state != "" {
+		cfg.Container = &agent.Container{}
+	}
+	ids, endpoints, err := agent.InspectDetails(ctx, cfg)
 	if err != nil {
-		return protocol.Manifest{}, err
+		return protocol.Manifest{}, nil, err
 	}
 	m := protocol.Manifest{Name: b.Name, Version: b.Version, Source: b.Source, PackageDigest: b.Digest, RuntimeDigest: digest, Pi: b.Pi, Providers: ids, Permissions: p}
 	if err := m.Validate(); err != nil {
-		return protocol.Manifest{}, errors.New("invalid provider manifest")
+		return protocol.Manifest{}, nil, errors.New("invalid provider manifest")
 	}
 	data, err := json.Marshal(m)
 	if err != nil {
-		return protocol.Manifest{}, err
+		return protocol.Manifest{}, nil, err
 	}
-	return m, os.WriteFile(filepath.Join(dir, "manifest.json"), data, 0600)
+	return m, endpoints, os.WriteFile(filepath.Join(dir, "manifest.json"), data, 0600)
 }

@@ -186,6 +186,9 @@ func (r *running) start(startup context.Context) error {
 
 func (r *running) startTasks() {
 	core, log := r.core, r.log
+	if core.runners.Orchestrator.Enabled() {
+		r.startTask(&r.auxiliary, core.runners.Orchestrator.ListenForWakes)
+	}
 	r.startTask(&r.auxiliary, func(ctx context.Context) {
 		if err := core.pluginHost.PreparePinned(ctx); err != nil && ctx.Err() == nil {
 			log.Warn("plugins could not be prepared", "error", err)
@@ -308,6 +311,9 @@ func (r *running) listen(startup context.Context) error {
 		return err
 	}
 	configs := slices.Concat([]listenerConfig{{name: "private", address: c.HTTP.ObservabilityListenAddr, handler: private.ServeMux()}}, r.publicListener())
+	if r.core.proxy != nil {
+		configs = append(configs, listenerConfig{name: "plugin-egress", address: c.PluginRuntime.EgressProxyListenAddr, handler: r.core.proxy.Handler()})
+	}
 	listeners, err := bindListeners(startup, configs, c.HTTP, r.requests, r.log)
 	if err != nil {
 		return err

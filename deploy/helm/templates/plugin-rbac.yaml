@@ -1,0 +1,75 @@
+{{- $runtime := .Values.pluginRuntime -}}
+{{- if $runtime.enabled -}}
+{{- if eq $runtime.namespace .Release.Namespace -}}
+{{- fail "pluginRuntime.namespace must be separate from the OLP namespace" -}}
+{{- end -}}
+{{- if not (and .Values.control.enabled .Values.control.service.enabled (eq .Values.control.service.type "ClusterIP")) -}}
+{{- fail "pluginRuntime requires an enabled ClusterIP control service" -}}
+{{- end -}}
+{{- if eq (int $runtime.egressProxyPort) (int .Values.control.service.port) -}}
+{{- fail "pluginRuntime.egressProxyPort must differ from control.service.port" -}}
+{{- end -}}
+{{- $name := include "olp.componentFullname" (dict "root" . "component" "plugins") -}}
+{{- if $runtime.createNamespace }}
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ $runtime.namespace | quote }}
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+{{- end }}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $name }}
+  namespace: {{ $runtime.namespace | quote }}
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["create", "get", "list", "delete"]
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get"]
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    verbs: ["create", "get", "list", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $name }}
+  namespace: {{ $runtime.namespace | quote }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "olp.serviceAccountName" . }}
+    namespace: {{ .Release.Namespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $name }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}
+  namespace: {{ $runtime.namespace | quote }}
+spec:
+  podSelector:
+    matchLabels:
+      olp.managed: "true"
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Release.Namespace | quote }}
+          podSelector:
+            matchLabels:
+              {{- include "olp.selectorLabels" (dict "root" . "component" "control") | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: 8080
+        - protocol: TCP
+          port: {{ $runtime.egressProxyPort }}
+{{- end }}

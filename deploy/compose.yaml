@@ -46,6 +46,16 @@ x-application-environment: &application-environment
   OLP_MASTER_KEY_FILE: /run/olp/secrets/olp_master_key
   OLP_AUTH_HMAC_KEY_FILE: /run/olp/secrets/olp_auth_hmac_key
   OLP_BOOTSTRAP_TOKEN_FILE: /run/olp/secrets/olp_bootstrap_token
+  OLP_PLUGIN_RUNTIME_DRIVER: ${OLP_PLUGIN_RUNTIME_DRIVER:-docker}
+  OLP_PLUGIN_DOCKER_PROXY_URL: ${OLP_PLUGIN_DOCKER_PROXY_URL:-http://plugin-docker-proxy:2375}
+  OLP_PLUGIN_DOCKER_PROXY_TOKEN_FILE: /run/olp/secrets/olp_plugin_proxy_token
+  OLP_PLUGIN_RUNNER_IMAGE: ${OLP_PLUGIN_RUNNER_IMAGE:-ghcr.io/tyk-swe/olp-runner:0.2.0}
+  OLP_PLUGIN_CONTROL_INTERNAL_URL: ${OLP_PLUGIN_CONTROL_INTERNAL_URL:-http://olp:8080}
+  OLP_PLUGIN_EGRESS_PROXY_LISTEN_ADDR: 0.0.0.0:8081
+  OLP_PLUGIN_EGRESS_PROXY_URL: ${OLP_PLUGIN_EGRESS_PROXY_URL:-http://olp:8081}
+  OLP_PLUGIN_IDLE_TIMEOUT: ${OLP_PLUGIN_IDLE_TIMEOUT:-15m}
+  OLP_PLUGIN_WAKE_TIMEOUT: ${OLP_PLUGIN_WAKE_TIMEOUT:-20s}
+  OLP_PLUGIN_MAX_CONTAINERS: ${OLP_PLUGIN_MAX_CONTAINERS:-32}
   OLP_LOG_LEVEL: ${OLP_LOG_LEVEL:-info}
 
 x-olp-container: &olp-container
@@ -148,10 +158,42 @@ services:
         condition: service_healthy
     restart: "no"
 
+  runner-image:
+    image: ${OLP_PLUGIN_RUNNER_IMAGE:-ghcr.io/tyk-swe/olp-runner:0.2.0}
+    command: ["--help"]
+    restart: "no"
+    network_mode: none
+    read_only: true
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    pids_limit: 32
+
+  plugin-docker-proxy:
+    <<: *olp-container
+    command: ["plugin-docker-proxy"]
+    group_add: ["${OLP_DOCKER_SOCKET_GID:-998}"]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - olp-secrets:/run/olp/secrets:ro
+    environment:
+      OLP_PLUGIN_DOCKER_PROXY_LISTEN_ADDR: 0.0.0.0:2375
+      OLP_PLUGIN_DOCKER_PROXY_TOKEN_FILE: /run/olp/secrets/olp_plugin_proxy_token
+      OLP_PLUGIN_DOCKER_ENGINE_URL: unix:///var/run/docker.sock
+      OLP_PLUGIN_RUNNER_IMAGE: ${OLP_PLUGIN_RUNNER_IMAGE:-ghcr.io/tyk-swe/olp-runner:0.2.0}
+      OLP_PLUGIN_DOCKER_NETWORK: ${OLP_PLUGIN_DOCKER_NETWORK:-openllmproxy_olp-plugin-isolated}
+      OLP_PLUGIN_DOCKER_SCOPE: ${OLP_PLUGIN_DOCKER_SCOPE:-olp}
+    depends_on:
+      runner-image:
+        condition: service_completed_successfully
+      init-secrets:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
   olp:
     <<: *olp-container
     command: ["all"]
     environment: *application-environment
+    networks: [default, olp-plugin-isolated]
     ports:
       - "${OLP_HOST_PORT:-8080}:8080"
     healthcheck:
@@ -165,12 +207,19 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      plugin-docker-proxy:
+        condition: service_started
       migrate:
         condition: service_completed_successfully
       valkey:
         condition: service_healthy
     restart: unless-stopped
     stop_grace_period: 5m
+
+networks:
+  olp-plugin-isolated:
+    name: ${OLP_PLUGIN_DOCKER_NETWORK:-openllmproxy_olp-plugin-isolated}
+    internal: true
 
 volumes:
   olp-secrets:

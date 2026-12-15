@@ -42,8 +42,12 @@
 {{- if and $root.Values.ingress.enabled (empty $trustedProxyCidrs) -}}
 {{- fail "config.trustedProxyCidrs is required when ingress is enabled" -}}
 {{- end -}}
+{{- $runtime := .Values.pluginRuntime -}}
+{{- $control := include "olp.componentFullname" (dict "root" . "component" "control") -}}
+{{- $controlIP := printf "$(%s_SERVICE_HOST)" ($control | upper | replace "-" "_") -}}
 {{- range $componentName := list "gateway" "control" "worker" -}}
 {{- $component := index $root.Values $componentName -}}
+{{- $managesPlugins := and $runtime.enabled (ne $componentName "gateway") -}}
 {{- $tracingEnabled := and (ne $componentName "worker") $tracingEndpoint -}}
 {{- if $component.enabled }}
 {{ $mediaSpoolCapacity := int64 $root.Values.mediaSpool.capacityBytes -}}
@@ -82,7 +86,7 @@ spec:
       {{- end }}
     spec:
       serviceAccountName: {{ include "olp.serviceAccountName" $root }}
-      automountServiceAccountToken: {{ $root.Values.serviceAccount.automountServiceAccountToken }}
+      automountServiceAccountToken: {{ ternary $managesPlugins $root.Values.serviceAccount.automountServiceAccountToken $runtime.enabled }}
       securityContext:
         {{- toYaml $root.Values.podSecurityContext | nindent 8 }}
       terminationGracePeriodSeconds: {{ $root.Values.terminationGracePeriodSeconds }}
@@ -101,10 +105,39 @@ spec:
               containerPort: 8080
               protocol: TCP
             {{- end }}
+            {{- if and $runtime.enabled (eq $componentName "control") }}
+            - name: plugin-egress
+              containerPort: {{ $runtime.egressProxyPort }}
+              protocol: TCP
+            {{- end }}
             - name: observability
               containerPort: 9090
               protocol: TCP
           env:
+            {{- if $managesPlugins }}
+            - name: OLP_PLUGIN_RUNTIME_DRIVER
+              value: kubernetes
+            - name: OLP_PLUGIN_KUBERNETES_NAMESPACE
+              value: {{ $runtime.namespace | quote }}
+            - name: OLP_PLUGIN_RUNNER_IMAGE
+              value: {{ include "olp.image" (dict "Chart" $root.Chart "Values" (dict "image" $runtime.runnerImage)) | quote }}
+            - name: OLP_PLUGIN_CONTROL_INTERNAL_URL
+              value: "http://{{ $controlIP }}:{{ $root.Values.control.service.port }}"
+            - name: OLP_PLUGIN_EGRESS_PROXY_URL
+              value: "http://{{ $controlIP }}:{{ $runtime.egressProxyPort }}"
+            {{- if eq $componentName "control" }}
+            - name: OLP_PLUGIN_EGRESS_PROXY_LISTEN_ADDR
+              value: "0.0.0.0:{{ $runtime.egressProxyPort }}"
+            {{- end }}
+            - name: OLP_PLUGIN_IDLE_TIMEOUT
+              value: {{ $runtime.idleTimeout | quote }}
+            - name: OLP_PLUGIN_MAX_CONTAINERS
+              value: {{ $runtime.maxContainers | quote }}
+            {{- end }}
+            {{- if $runtime.enabled }}
+            - name: OLP_PLUGIN_WAKE_TIMEOUT
+              value: {{ $runtime.wakeTimeout | quote }}
+            {{- end }}
             - name: OLP_LOG_LEVEL
               value: {{ $root.Values.config.logLevel | quote }}
             - name: OLP_LISTEN_ADDR

@@ -5,12 +5,16 @@
   import FormActions from '#lib/components/FormActions.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import InputField from '#lib/components/InputField.svelte';
-  import SelectField from '#lib/components/SelectField.svelte';
+  import Advanced from '#lib/components/Advanced.svelte';
+  import SegmentedRadioGroup from '#lib/components/SegmentedRadioGroup.svelte';
+  import Button from '#lib/components/Button.svelte';
+  import LaunchForm from './LaunchForm.svelte';
+  import { formatDate } from '#lib/format.js';
   import TextareaField from '#lib/components/TextareaField.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { useMutation } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
-  import { pairRunner, type Pair } from './api.js';
+  import { pairRunner, type ConnectToken } from './api.js';
   import { validatePair, type PairDraft } from './drafts.js';
 
   let {
@@ -22,12 +26,15 @@
   }: { projectId: string; paired: boolean; managed: boolean; refresh: () => Promise<unknown>; onClose: () => void } =
     $props();
   const action = useMutation<keyof PairDraft>();
-  const placementOptions: Record<Pair['pairing']['placement'], string> = {
-    paired: 'Paired · terminal',
-    managed: 'Managed · console'
-  };
-  const draft = $state<PairDraft>({ name: '', pairing: '', placement: untrack(() => (paired ? 'paired' : 'managed')) });
-
+  let local = $state(untrack(() => !managed));
+  let token = $state.raw<ConnectToken>();
+  let launching = $state(false);
+  const busy = $derived(action.busy || launching);
+  const draft = $state<PairDraft>({ name: '', pairing: '', placement: 'paired' });
+  function finish() {
+    void refresh();
+    onClose();
+  }
   async function submit(event: SubmitEvent & { currentTarget: HTMLFormElement }) {
     event.preventDefault();
     const form = event.currentTarget;
@@ -38,8 +45,7 @@
       pairRunner,
       () => {
         notify('Runner paired. Connect it to continue.');
-        void refresh();
-        onClose();
+        finish();
       },
       { serverFields: { name: 'name', pairing: 'pairing' } }
     );
@@ -47,53 +53,82 @@
   }
 </script>
 
-<Dialog title="Pair runner" placement="side" busy={action.busy} canClose={() => !action.busy} {onClose}>
+<Dialog title="Add plugin account" placement="side" {busy} canClose={() => !busy} {onClose}>
   {#snippet children(close)}
-    <form class="stack" novalidate onsubmit={submit}>
-      <fieldset class="stack" disabled={action.busy}>
-        <legend>Stage the provider</legend>
-        <p>
-          On the runner host, set PACKAGE to the community package name and BUILD to a new directory. For local plugins,
-          replace <code>community:PACKAGE</code> with the path. Add <code>--pi</code> for Pi. Have an admin approve the manifest
-          under Plugins.
-        </p>
+    <div class="stack">
+      {#if token}
+        <h3>Connect Local Computer</h3>
+        <p>Run this once on your computer. Keep the code private. It expires {formatDate(token.expires_at)}.</p>
         <CommandSnippet
-          ariaLabel="Copy stage command"
-          value="olp-runner stage --source community:PACKAGE --dir BUILD"
+          ariaLabel="Copy connect command"
+          value={`olp-runner connect --server ${location.origin} --code ${token.code}`}
         />
-        {#if paired && managed}
-          <SelectField label="Sign-in location" bind:value={draft.placement} options={placementOptions} />
+        <Button onclick={finish}>Done</Button>
+      {:else}
+        {#if managed && paired}
+          <fieldset disabled={busy}>
+            <SegmentedRadioGroup
+              label="Run provider"
+              name="placement"
+              items={[
+                { value: 'managed', label: 'Managed in OLP' },
+                { value: 'paired', label: 'Connect Local Computer' }
+              ]}
+              value={local ? 'paired' : 'managed'}
+              onChange={(value) => (local = value === 'paired')}
+            />
+          </fieldset>
+        {:else}<h3>{local ? 'Connect Local Computer' : 'Managed in OLP'}</h3>{/if}
+        {#key local}
+          <fieldset disabled={action.busy}>
+            <LaunchForm
+              {projectId}
+              managed={!local}
+              bind:busy={launching}
+              onLaunch={finish}
+              onToken={(value) => {
+                launching = false;
+                token = value;
+              }}
+            />
+          </fieldset>
+        {/key}
+        {#if local}
+          <p>
+            Local pairing requires an explicit origin allowlist. Public HTTPS builds run only as managed containers.
+          </p>
+          <Advanced>
+            <form class="stack" novalidate onsubmit={submit}>
+              <fieldset class="stack" disabled={busy}>
+                <legend>Manual pairing</legend>
+                <CommandSnippet
+                  ariaLabel="Copy pair command"
+                  value="olp-runner pair --dir BUILD --account DIR --provider ID --placement paired"
+                />
+                <InputField
+                  label="Manual account name"
+                  required
+                  maxlength={100}
+                  bind:value={draft.name}
+                  error={action.fieldErrors.name}
+                />
+                <TextareaField
+                  label="Public pairing JSON"
+                  required
+                  rows={6}
+                  spellcheck={false}
+                  autocomplete="off"
+                  hint="Paste the pair output. Keep credentials and account files on the host."
+                  bind:value={draft.pairing}
+                  error={action.fieldErrors.pairing}
+                />
+              </fieldset>
+              <FormErrorSummary message={action.error} />
+              <FormActions submit="Pair runner" busyLabel="Pairing…" busy={action.busy} onCancel={close} />
+            </form>
+          </Advanced>
         {/if}
-        <h3>Create the account directory</h3>
-        <p>
-          Use the approved provider ID and a new private DIR. {draft.placement === 'paired'
-            ? 'Sign in from the terminal after pairing.'
-            : 'Sign in here after connecting.'}
-        </p>
-        <CommandSnippet
-          ariaLabel="Copy pair command"
-          value={`olp-runner pair --dir BUILD --account DIR --provider ID --placement ${draft.placement}`}
-        />
-        <InputField
-          label="Account name"
-          required
-          maxlength={100}
-          bind:value={draft.name}
-          error={action.fieldErrors.name}
-        />
-        <TextareaField
-          label="Public pairing JSON"
-          required
-          rows={6}
-          spellcheck={false}
-          autocomplete="off"
-          hint="Paste the pair output. Keep credentials and account files on the host."
-          bind:value={draft.pairing}
-          error={action.fieldErrors.pairing}
-        />
-      </fieldset>
-      <FormErrorSummary message={action.error} />
-      <FormActions submit="Pair runner" busyLabel="Pairing…" busy={action.busy} onCancel={close} />
-    </form>
+      {/if}
+    </div>
   {/snippet}
 </Dialog>

@@ -160,3 +160,32 @@ func TestLocalDeployment(t *testing.T) {
 		t.Fatal("unexpected HTTP settings")
 	}
 }
+
+func TestPluginRuntimeConfiguration(t *testing.T) {
+	t.Parallel()
+	env := map[string]string{"OLP_DATABASE_URL": "postgres://localhost/test", "OLP_PLUGIN_RUNTIME_DRIVER": "kubernetes",
+		"OLP_PLUGIN_K8S_NAMESPACE": "custom", "OLP_PLUGIN_KUBERNETES_NAMESPACE": "chart", "OLP_PLUGIN_CONTROL_INTERNAL_URL": "http://control:8080", "OLP_PLUGIN_EGRESS_PROXY_URL": "http://control:8081", "OLP_PLUGIN_MAX_CONTAINERS": "3"}
+	read := func(name string) string { return env[name] }
+	cfg, err := Parse([]string{"control", "--plugin-max-containers=4"}, read, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runtime := cfg.PluginRuntime
+	if runtime.Driver != "kubernetes" || runtime.K8sNamespace != "custom" || runtime.MaxContainers != 4 || runtime.RunnerImage != "ghcr.io/tyk-swe/olp-runner:"+Version {
+		t.Fatal("plugin runtime configuration ignored")
+	}
+	chart, err := Parse([]string{"control"}, func(name string) string {
+		if name == "OLP_PLUGIN_K8S_NAMESPACE" {
+			return ""
+		}
+		return read(name)
+	}, io.Discard)
+	if err != nil || chart.PluginRuntime.K8sNamespace != "chart" {
+		t.Fatal("ignored chart namespace", err)
+	}
+	for _, arg := range []string{"--plugin-runtime-driver=unknown", "--plugin-max-containers=0", "--plugin-control-internal-url=file:///control", "--plugin-wake-timeout=0"} {
+		if _, err := Parse([]string{"control", arg}, read, io.Discard); err == nil {
+			t.Errorf("accepted %s", arg)
+		}
+	}
+}

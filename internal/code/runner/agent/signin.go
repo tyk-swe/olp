@@ -190,7 +190,7 @@ func (a *Agent) bindIdentity(p Provider) (string, error) {
 	if !p.SignedIn {
 		return "", nil
 	}
-	id := p.AccountIdentity(a.cfg.Pairing.Fingerprint)
+	id := p.AccountIdentity(a.cfg.identityScope())
 	if id == "" {
 		id = ids.New()
 	}

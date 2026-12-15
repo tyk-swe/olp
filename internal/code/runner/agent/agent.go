@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/tyk-swe/olp/internal/code/runner/bundles"
 	"github.com/tyk-swe/olp/internal/code/runner/protocol"
 	"github.com/tyk-swe/olp/internal/code/runner/sandbox"
 	"github.com/tyk-swe/olp/internal/domain/ids"
@@ -21,6 +22,7 @@ type Config struct {
 	Spec       string
 	Options    json.RawMessage
 	Sandbox    sandbox.Config
+	Container  *Container
 	AccountDir string
 }
 
@@ -62,14 +64,14 @@ func New(ctx context.Context, cfg Config) (*Agent, error) {
 	if p.SettingsDigest != protocol.Digest(options) || p.Provider == "" || cfg.Spec == "" {
 		return nil, errInvalid
 	}
-	if p.Placement != protocol.Managed && (p.Placement != protocol.Paired || cfg.AccountDir == "") {
+	if p.Placement != protocol.Managed && (cfg.Container != nil || p.Placement != protocol.Paired || cfg.AccountDir == "") {
 		return nil, errInvalid
 	}
 	config := cfg
 	config.Options = options
 	lifetime, cancel := context.WithCancel(ctx)
 	start := func(c sandbox.Config) (rpc, func() error, error) {
-		cmd, cleanup, err := c.Command(lifetime)
+		cmd, cleanup, err := cfg.command(lifetime, c)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -90,11 +92,18 @@ func (a *Agent) expire() {
 	a.quota = nil
 }
 
+func (c Config) identityScope() string {
+	if c.Container != nil {
+		return c.Container.RunnerID
+	}
+	return c.Pairing.Fingerprint
+}
+
 func (a *Agent) verifyIdentity(p Provider) bool {
 	if a.identity == "" {
 		return true
 	}
-	observed := p.AccountIdentity(a.cfg.Pairing.Fingerprint)
+	observed := p.AccountIdentity(a.cfg.identityScope())
 	stored, err := uuid.Parse(a.identity)
 	if observed == a.identity || observed == "" && err == nil && stored.Version() != 8 {
 		return true
@@ -189,7 +198,7 @@ func (a *Agent) initialize(ctx context.Context, in protocol.Initialize) (out pro
 		case <-a.lifetime.Done():
 		}
 	}()
-	rows, err := initProviders(ctx, rpc, a.cfg.Spec, a.cfg.Options)
+	rows, err := a.cfg.initProviders(ctx, rpc, dir)
 	if err != nil {
 		return protocol.Snapshot{}, errFailed
 	}
@@ -254,33 +263,45 @@ func (a *Agent) snapshot(result protocol.Result) (protocol.Snapshot, error) {
 	return out, nil
 }
 
-func Inspect(ctx context.Context, cfg sandbox.Config, spec string) (ids []string, retErr error) {
-	state, err := sandbox.ManagedStateDir()
+func Inspect(ctx context.Context, cfg sandbox.Config, spec string) ([]string, error) {
+	ids, _, err := InspectDetails(ctx, Config{Sandbox: cfg, Spec: spec})
+	return ids, err
+}
+
+func InspectDetails(ctx context.Context, cfg Config) (ids []string, endpoints []bundles.ProviderEndpoints, retErr error) {
+	state, err := cfg.managedState()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer func() { retErr = errors.Join(retErr, os.RemoveAll(state)) }()
 	limited, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
-	config := cfg
-	config.State = state
-	cmd, cleanup, err := config.Command(limited)
+	inspection := Config{Sandbox: cfg.Sandbox, Spec: cfg.Spec, Options: json.RawMessage("{}")}
+	if cfg.Container != nil {
+		inspection.Container = &Container{}
+	}
+	paths := cfg.Sandbox
+	paths.State = state
+	cmd, cleanup, err := inspection.command(limited, paths)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer cleanup()
-	h, err := startHost(cmd, "")
+	h, err := launchHost(cmd, "", cfg.Container != nil)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer func() { retErr = errors.Join(retErr, h.Close()) }()
-	rows, err := initProviders(limited, h, spec, json.RawMessage("{}"))
+	rows, err := inspection.initProviders(limited, h, state)
 	if err != nil {
-		return nil, errors.New("sandbox inspection failed, check bubblewrap and provider package")
+		if cfg.Container != nil {
+			return nil, nil, errors.New("offline provider inspection failed")
+		}
+		return nil, nil, errors.New("sandbox inspection failed, check bubblewrap and provider package")
 	}
-	ids = make([]string, 0, len(rows))
 	for _, row := range rows {
 		ids = append(ids, row.ID)
+		endpoints = append(endpoints, bundles.ProviderEndpoints{API: row.API, ModelURLs: row.modelURLs})
 	}
-	return ids, nil
+	return ids, endpoints, nil
 }

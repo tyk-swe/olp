@@ -94,7 +94,7 @@ func (r *running) codeWorkers() []func(context.Context) {
 		},
 		Log: r.log,
 	}
-	return []func(context.Context){allowanceReader.Run}
+	return []func(context.Context){allowanceReader.Run, core.runners.Orchestrator.Run}
 }
 
 func (r *running) inferenceWorkers() []func(context.Context) {

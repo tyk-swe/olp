@@ -1,6 +1,6 @@
 <script lang="ts">
   import ScrollTable from '#lib/components/ScrollTable.svelte';
-  import type { Manifest } from './api.js';
+  import type { Manifest } from '#lib/domain/plugins/api.js';
 
   let { manifest, previous, staged = false }: { manifest: Manifest; previous?: Manifest; staged?: boolean } = $props();
 
@@ -13,7 +13,7 @@
       ['Runtime SHA-256', [build.runtime_digest]],
       ['Pi', [build.pi ? 'Included' : 'Excluded']],
       ['Provider exports', build.providers],
-      ['Network origins', build.permissions.origins],
+      ['Declared origins', build.permissions.origins],
       ['Executables', build.permissions.executables],
       ['Files', build.permissions.files]
     ] as const;

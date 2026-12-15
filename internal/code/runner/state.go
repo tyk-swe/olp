@@ -24,7 +24,8 @@ func (s *Service) claim(ctx context.Context, fingerprint string) (*session, prot
 		err := tx.QueryRow(ctx, `UPDATE olp.code_plugin_runners r
 		SET session_id=$2,online_until=now()+interval '75 seconds',signed_in=false
 		FROM olp.code_plugin_authority a WHERE r.fingerprint=$1 AND a.id=r.id AND a.authorized
-		AND (r.identity_id IS NULL OR r.discovery->>'signed_in'='true')
+		AND r.desired_state='running'
+ AND (r.identity_id IS NULL OR r.discovery->>'signed_in'='true')
 		AND (r.online_until IS NULL OR r.online_until<=now())
 		RETURNING r.id::text,r.build_id::text,a.digest,r.provider,r.placement,r.settings_digest,r.fingerprint,
 		coalesce(r.identity_id::text,''),r.state_id IS NOT NULL`, fingerprint, c.id).
@@ -55,8 +56,9 @@ func (s *Service) heartbeat(parent context.Context, c *session) bool {
 	if err := c.peer.Ping(ctx); err != nil {
 		return false
 	}
-	tag, err := s.pool.Exec(ctx, `UPDATE olp.code_plugin_runners r SET online_until=now()+interval '25 seconds'
-		FROM olp.code_plugin_authority a WHERE a.id=r.id AND a.authorized AND r.id=$1 AND r.session_id=$2`, c.runnerID, c.id)
+	tag, err := s.pool.Exec(ctx, `UPDATE olp.code_plugin_runners r SET online_until=now()+interval '25 seconds',
+ last_active_at=CASE WHEN $3 THEN now() ELSE last_active_at END
+		FROM olp.code_plugin_authority a WHERE a.id=r.id AND a.authorized AND r.id=$1 AND r.session_id=$2`, c.runnerID, c.id, len(c.gate) > 0)
 	return err == nil && tag.RowsAffected() == 1
 }
 
@@ -108,6 +110,13 @@ func (s *Service) checkpoint(ctx context.Context, c *session, snap protocol.Snap
 		}
 		return nil
 	})
+	if err == nil && s.Orchestrator != nil {
+		if operation == "initialize" {
+			s.Orchestrator.NotifyReady(c.runnerID)
+		} else if operation != "fetch" || !snap.Result.Status.SignedIn {
+			s.Orchestrator.NotifyEvent(c.runnerID, "signed_in")
+		}
+	}
 	if err == nil && changed {
 		c.digest = digest
 	}
@@ -121,7 +130,8 @@ func updateStatus(ctx context.Context, tx pgx.Tx, c *session, snap protocol.Snap
 		return err
 	}
 	tag, err := tx.Exec(ctx, `UPDATE olp.code_plugin_runners r SET
-		signed_in=$3,identity_id=coalesce(r.identity_id,nullif($4,'')::uuid),
+		runtime_state='running',last_active_at=now(),last_error=NULL,
+ signed_in=$3,identity_id=coalesce(r.identity_id,nullif($4,'')::uuid),
 		state_id=CASE WHEN $5 THEN r.id ELSE r.state_id END,
 		generation=r.generation+CASE WHEN $5 OR (r.identity_id IS NULL AND $3) THEN 1 ELSE 0 END,
 		discovery=$6::jsonb,discovered_at=CASE WHEN $7 AND $3 AND NOT $8 THEN now() ELSE r.discovered_at END,
@@ -130,7 +140,7 @@ func updateStatus(ctx context.Context, tx pgx.Tx, c *session, snap protocol.Snap
 			WHERE r.profile_id IS NULL OR `+adapter.SQLRunnerProtocol("r.profile_id")+`=m->>'protocol'
 		), '[]'::jsonb) WHEN r.profile_id IS NULL THEN NULL ELSE r.available_models END
 		FROM olp.code_plugin_authority a WHERE a.id=r.id AND a.authorized AND r.id=$1 AND r.session_id=$2
-		AND (r.identity_id IS NULL OR r.identity_id::text=$4)`, c.runnerID, c.id, status.SignedIn, snap.Identity, changed, data, discover, status.Fallback)
+		AND r.desired_state='running' AND (r.identity_id IS NULL OR r.identity_id::text=$4)`, c.runnerID, c.id, status.SignedIn, snap.Identity, changed, data, discover, status.Fallback)
 	if err != nil {
 		return err
 	}
