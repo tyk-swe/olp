@@ -10,9 +10,10 @@ Progress and errors that do not end the run go to stderr.
 
 --until
   green       required checks passed on the current head (every CI check when
-              the base branch requires none)
-  ready       green, Greptile, Macroscope, or Codex reviewed the current head,
-              and no review thread is unresolved (default)
+              the base branch requires none), no unresolved threads, and branch
+              not BEHIND (default; this repo has no review bots)
+  ready       green plus Greptile, Macroscope, or Codex reviewed the current
+              head
   reviewed    Greptile, Macroscope, or Codex reviewed the current head (without
               waiting for CI checks); exits 1 if unresolved threads remain
   any-change  stop after the first poll that prints an event
@@ -20,9 +21,9 @@ Progress and errors that do not end the run go to stderr.
 Exit codes
   0  the --until condition is met, or the PR merged
   1  the condition cannot be met without action: a required check failed, the
-     branch conflicts with its base, the PR closed, `ready`/`reviewed` is
-     blocked by unresolved threads or a BEHIND branch, timeout expired, or
-     GitHub stayed unreachable
+     branch conflicts with its base, the PR closed, unresolved threads block
+     `green`/`ready`/`reviewed`, a BEHIND branch blocks `green`/`ready`,
+     timeout expired, or GitHub stayed unreachable
   2  bad arguments, unknown PR, or another pr-wait already watches this PR
 
 Events
@@ -540,7 +541,7 @@ class Watcher:
             if self.required
             else "",
             ", ".join(bot_status[b] for b in GATING_BOTS + ADVISORY_BOTS if b in bot_status)
-            or "no Greptile, Macroscope, or Codex yet",
+            or ("" if self.until == "green" else "no Greptile, Macroscope, or Codex yet"),
             f"{len(unresolved)} unresolved threads",
             f"merge state {merge_state}",
         ]
@@ -560,6 +561,10 @@ class Watcher:
             if fail_lines:
                 self.finish(1, fail_lines)
             if green and self.until == "green":
+                if unresolved:
+                    self.finish(1, [f"blocked by {len(unresolved)} unresolved threads on {short}: {' '.join(unresolved)}"])
+                if merge_state == "BEHIND":
+                    self.finish(1, [behind_line])
                 self.reported.add(checks_key)
                 self.finish(0, [f"green on {short}: {summary}{self.behind(base, base_oid, head)}"])
             # ready waits for Greptile, Macroscope, or Codex, never for CodeRabbit.
@@ -607,7 +612,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(prog="pr-wait", description="Watch a GitHub PR and print one line per real event.")
     parser.add_argument("pr", nargs="?", help="PR number or URL")
     parser.add_argument("--repo", help="owner/name (default: from the URL or the current checkout)")
-    parser.add_argument("--until", choices=("green", "ready", "reviewed", "any-change"), default="ready")
+    parser.add_argument("--until", choices=("green", "ready", "reviewed", "any-change"), default="green")
     parser.add_argument("--interval", type=int, default=20, help="seconds between polls (default 20, min 5)")
     parser.add_argument("--timeout", type=int, default=0, help="stop with exit 1 after N seconds (default 0, no limit)")
     args = parser.parse_args()

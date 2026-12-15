@@ -41,18 +41,19 @@ Wait with `scripts/pr-wait` from this skill's directory (use its absolute
 path).
 
 ```bash
-pr-wait <pr> [--repo owner/name] [--until ready|green|reviewed|any-change] [--timeout <seconds>]
+pr-wait <pr> [--repo owner/name] [--until green|ready|reviewed|any-change] [--timeout <seconds>]
 ```
 
 It prints one line per real event. It exits 0 when the `--until` condition is
 met or the PR merges, 1 when it needs you (a required check failed, conflicts,
 unresolved threads, timeout expired, PR closed), and 2 on bad input.
 
-- `ready` (default): required checks green, Greptile, Macroscope, or Codex
-  (`chatgpt-codex-connector`) reviewed the head, and no unresolved threads. Use
-  this to babysit.
-- `green`: required checks only. Use it when the repo has no Greptile,
-  Macroscope, or Codex review bot.
+- `green` (default): required checks green, no unresolved threads, and branch
+  not BEHIND. Use this to babysit in this repository, which has no review bots
+  configured.
+- `ready`: `green` plus Greptile, Macroscope, or Codex
+  (`chatgpt-codex-connector`) reviewed the head. Use this only when a repo has
+  one of those review bots configured.
 - `reviewed`: Greptile, Macroscope, or Codex reviewed the head, without waiting
   for CI checks. Exits 1 if unresolved threads remain.
 - `any-change`: exit on the first event.
