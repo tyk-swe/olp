@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -223,6 +224,26 @@ func TestMCPCatalogReviewApproval(t *testing.T) {
 	}
 	before := state()
 	client := catalogManagement(t, pool, ownerID, policy)
+	listed := expectStatus(t, "list servers", client.call(t, "GET", "/api/v1/mcp-servers", "", ""), http.StatusOK)
+	got := expectStatus(t, "get server", client.call(t, "GET", "/api/v1/mcp-servers/"+saved.ID, "", ""), http.StatusOK)
+	var page struct {
+		Items []map[string]json.RawMessage `json:"items"`
+	}
+	var detail map[string]json.RawMessage
+	if err := json.Unmarshal(listed.body, &page); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(got.body, &detail); err != nil {
+		t.Fatal(err)
+	}
+	var catalog upstream.Catalog
+	if err := json.Unmarshal(detail["catalog"], &catalog); err != nil || catalog.Digest != certified.Digest || len(catalog.Tools) != len(certified.Tools) {
+		t.Fatalf("unexpected detail catalog: %s", detail["catalog"])
+	}
+	delete(detail, "catalog")
+	if len(page.Items) != 1 || !reflect.DeepEqual(page.Items[0], detail) || string(detail["has_credential"]) != "true" {
+		t.Fatalf("list = %s, detail = %s", listed.body, got.body)
+	}
 	previewPath := "/api/v1/mcp-servers/" + saved.ID + "/catalog-preview"
 	approvePath := "/api/v1/mcp-servers/" + saved.ID + "/catalog-approval"
 	problemType := func(step string, got apiResult) string {

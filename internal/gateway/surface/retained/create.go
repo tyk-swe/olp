@@ -198,8 +198,7 @@ func (q retainedRequest) beginCreation(ctx context.Context, p *kernel.Pin, route
 		return nil, nil, fault.InvalidRequest("unsupported_parameter", err.Error(), nil)
 	}
 	meta, _ := json.Marshal(fields)
-	version := retained.Revision
-	candidate := &resources.Resource{Kind: e.Kind, APIKeyID: q.x.Caller.KeyID(), RouteSlug: route.Slug, ProviderID: p.Provider.ID, ProviderRevisionID: p.Provider.RevisionID, RouteRevisionID: route.RevisionID, TargetID: p.Target.ID, SlotID: p.Slot.ID, CredentialID: p.Slot.CredentialID, Metadata: meta, ContractVersion: &version}
+	candidate := creationResource(e.Kind, q.x.Caller.KeyID(), p, route, meta)
 	if q.parent != nil {
 		candidate.ParentID = &q.parent.UUID
 		candidate.RouteRevisionID = q.parent.RouteRevisionID
@@ -207,16 +206,9 @@ func (q retainedRequest) beginCreation(ctx context.Context, p *kernel.Pin, route
 	if err := s.prepareAccounting(q.x, p, route, candidate, e); err != nil {
 		return nil, nil, err
 	}
-	lifecycle, err := s.lifecycle.BeginCreate(ctx, candidate, submission.identity)
-	if errors.Is(err, resources.ErrSubmissionConflict) {
-		return nil, nil, retainedSubmissionConflict()
-	}
-	if err != nil {
-		return nil, nil, fault.ServerError(503, "provider_state_unavailable", "The submission could not be persisted.")
-	}
-	q.reply.w.Header().Set("X-OLP-Resource-ID", lifecycle.Resource().ID)
-	if lifecycle.Existing() {
-		return nil, nil, retainedSubmissionExists()
+	lifecycle, beginErr := s.beginCreate(ctx, q.reply, candidate, submission.identity)
+	if beginErr != nil {
+		return nil, nil, beginErr
 	}
 	body, err := retainedCorrelationBody(e, lifecycle.Resource(), rewritten)
 	if err != nil {
@@ -226,4 +218,35 @@ func (q retainedRequest) beginCreation(ctx context.Context, p *kernel.Pin, route
 		return nil, nil, fault.ServerError(503, "provider_state_unavailable", "The submission could not be fenced.")
 	}
 	return lifecycle, body, nil
+}
+
+func creationResource(kind, owner string, pin *kernel.Pin, route *routing.Route, metadata json.RawMessage) *resources.Resource {
+	return &resources.Resource{
+		Kind:               kind,
+		APIKeyID:           owner,
+		RouteSlug:          route.Slug,
+		RouteRevisionID:    route.RevisionID,
+		ProviderID:         pin.Provider.ID,
+		ProviderRevisionID: pin.Provider.RevisionID,
+		TargetID:           pin.Target.ID,
+		SlotID:             pin.Slot.ID,
+		CredentialID:       pin.Slot.CredentialID,
+		Metadata:           metadata,
+		ContractVersion:    new(retained.Revision),
+	}
+}
+
+func (s surface) beginCreate(ctx context.Context, reply retainedReply, candidate *resources.Resource, submission resources.Submission) (*resources.Lifecycle, *fault.Error) {
+	lifecycle, err := s.lifecycle.BeginCreate(ctx, candidate, submission)
+	if errors.Is(err, resources.ErrSubmissionConflict) {
+		return nil, retainedSubmissionConflict()
+	}
+	if err != nil {
+		return nil, fault.ServerError(503, "provider_state_unavailable", "The submission could not be persisted.")
+	}
+	reply.w.Header().Set("X-OLP-Resource-ID", lifecycle.Resource().ID)
+	if lifecycle.Existing() {
+		return nil, retainedSubmissionExists()
+	}
+	return lifecycle, nil
 }

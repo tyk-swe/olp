@@ -251,6 +251,29 @@ func TestStreamStopsWhenAuthorizationIsRevoked(t *testing.T) {
 		t.Fatal("revoked stream changed task state or lost accepted settlement")
 	}
 }
+func TestGetTaskPreservesHistoryLimitAndPublicIdentity(t *testing.T) {
+	t.Parallel()
+	call := fixtureCall()
+	store := taskFixture{
+		owner: call.Authority.ID, states: make(chan tasks.State, 2),
+		owned: tasks.Task{ID: "public-task", UpstreamID: "remote-task", RevisionID: call.Publication.ID},
+	}
+	peer := peerFixture{get: func(request *protocol.GetTaskRequest) (*protocol.Task, error) {
+		if string(request.ID) != store.owned.UpstreamID || request.HistoryLength == nil || *request.HistoryLength != 3 {
+			t.Fatalf("unexpected upstream request: %+v", request)
+		}
+		return remoteTask(), nil
+	}}
+	executor := agents.New(agents.Options{Tasks: store, Peers: peerFactory{peer: peer, opened: make(chan agent.Definition, 1)}})
+	result, err := executor.Get(t.Context(), call, protocol.GetTaskRequest{ID: "public-task", HistoryLength: new(3)})
+	if err != nil || result.ID != "public-task" || result.ContextID != "public-task" {
+		t.Fatalf("get returned %+v, %v", result, err)
+	}
+	if len(store.states) != 1 || <-store.states != tasks.Active {
+		t.Fatal("a read should record only the state reported by the peer")
+	}
+}
+
 func TestRemoteCancellationRecordsUnknownBeforeContactingPeer(t *testing.T) {
 	states := make(chan tasks.State, 4)
 	store := taskFixture{states: states}
