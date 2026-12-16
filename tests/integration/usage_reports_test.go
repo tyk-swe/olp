@@ -254,6 +254,46 @@ func TestUsageReportsKeepWholePeriodAllocationAndCompleteness(t *testing.T) {
 	}
 }
 
+func TestCommitmentShareSurvivesSeparateDelegationRollups(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	pool, _ := harness.Database(t)
+	f := newUsageFixture(t, pool)
+	day := f.observedAt.Truncate(24 * time.Hour)
+	mustExec(t, pool, `INSERT INTO olp.commitment_schedules
+		(provider_id,provider_revision_id,provider_name,provider_kind,amount,currency,period,effective_at)
+		VALUES($1,$2,'report fixture','openai_compatible',6,'USD','day',$3)`, f.providerID, uuid.NewString(), day)
+	agent := uuid.NewString()
+	f.addKey(t, agent)
+	delegated := f.event(f.attempt(1))
+	delegated.AgentPrincipalID, delegated.DelegationPairDigest = agent, strings.Repeat("a", 64)
+	other := f.event(f.attempt(1))
+	other.APIKeyID = agent
+	for _, event := range []*usage.Event{f.event(f.attempt(1)), delegated, other} {
+		record, err := usage.NewAccountingEvent(event)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ingest.PersistEvent(ctx, pool, record); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func() {
+		t.Helper()
+		summary, err := reports.ReadSummary(ctx, pool, reports.Filters{
+			Start: day, End: day.Add(24 * time.Hour), APIKey: &f.keyID, Projects: reports.AllProjects(),
+		}, time.Now())
+		if err != nil || summary.RequestCount != 2 || summary.AllocatedCommitment != "4.000000000000" {
+			t.Fatalf("two of three equal attempts got %s across %d requests, want 4 across 2: %v", summary.AllocatedCommitment, summary.RequestCount, err)
+		}
+	}
+	check()
+	if result, err := retention.RunMaintenance(ctx, pool, day.AddDate(0, 0, 91), maintenancePurges()); err != nil || result.UsageRows != 3 {
+		t.Fatalf("roll up three attempts: %+v, %v", result, err)
+	}
+	check()
+}
+
 func TestReconciliationKeepsPricedAttemptsAlongsideIncompleteUsageAfterRollup(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {

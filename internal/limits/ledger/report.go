@@ -26,6 +26,7 @@ func budgetTotalsSQL(owner budgetOwnership, basis string) string {
  AND f.observed_at>=LEAST(w.daily_start,w.weekly_start,w.monthly_start) AND f.observed_at<GREATEST(w.daily_end,w.weekly_end,w.monthly_end)
  UNION ALL SELECT h.budget_bucket,(COALESCE(h.estimated_cost,0)+h.cache_budget_cost)::numeric,(COALESCE(h.charge,0)+h.cache_budget_charge)::numeric,h.unpriced_attempt_count,h.uncharged_attempt_count
  FROM olp.attempt_usage_hourly h WHERE NOT h.budget_exempt AND (%s)
+ AND h.bucket>=date_trunc('hour',LEAST(w.daily_start,w.weekly_start,w.monthly_start),'UTC')
  AND h.budget_bucket>=LEAST(w.daily_start,w.weekly_start,w.monthly_start) AND h.budget_bucket<GREATEST(w.daily_end,w.weekly_end,w.monthly_end)
  UNION ALL SELECT d.closed_at,d.observed_cost,d.observed_charge,0::bigint,0::bigint
  FROM olp.execution_debits d WHERE d.kind IN ('tool','agent') AND d.state='settled' AND (%s)
@@ -128,6 +129,13 @@ func usageProjectSQL(alias string) string {
 	return budgetProjectSQL(alias+".api_key_id", alias+".provider_id", alias+".route_slug")
 }
 
+func usageInProjectsSQL(alias, projects string) string {
+	return fmt.Sprintf(`(%[1]s.api_key_id = ANY(ARRAY(SELECT id FROM olp.api_keys WHERE project_id IN (%[2]s)))
+ OR ((%[1]s.api_key_id IS NULL OR %[1]s.api_key_id = ANY(ARRAY(SELECT id FROM olp.api_keys WHERE project_id IS NULL)))
+ AND COALESCE((SELECT project_id FROM olp.providers WHERE id=%[1]s.provider_id),
+              (SELECT project_id FROM olp.routes WHERE slug=%[1]s.route_slug)) IN (%[2]s)))`, alias, projects)
+}
+
 func aggregateFactLabelsSQL(alias string) string {
 	return fmt.Sprintf(`((COALESCE(%[1]s.attribution,'{}'::jsonb) - '%[2]s') || CASE WHEN NULLIF(%[1]s.delegation_pair_digest,'') IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('%[2]s',%[1]s.delegation_pair_digest) END)`, alias, attribution.DelegationPairKey)
 }
@@ -138,15 +146,15 @@ func InstallationBudgetSQL(installation string) string {
 
 func ProjectBudgetSQL(project string) string {
 	return budgetReportSQL(budgetOwnership{
-		usageProjectSQL("f") + "=" + project + ".id", usageProjectSQL("h") + "=" + project + ".id", "d.project_id=" + project + ".id",
+		usageInProjectsSQL("f", project+".id"), usageInProjectsSQL("h", project+".id"), "d.project_id=" + project + ".id",
 	}, "COALESCE("+project+".budget_policy->>'cost_basis','cost')")
 }
 
 func AttributionBudgetsSQL(project string) string {
 	return `(SELECT COALESCE(jsonb_object_agg(label,pair_usage),'{}'::jsonb) FROM (
  SELECT b.key AS label,jsonb_object_agg(v.key,` + budgetReportSQL(budgetOwnership{
-		usageProjectSQL("f") + "=" + project + ".id AND " + aggregateFactLabelsSQL("f") + "->>b.key=v.key",
-		usageProjectSQL("h") + "=" + project + ".id AND " + aggregateFactLabelsSQL("h") + "->>b.key=v.key",
+		usageInProjectsSQL("f", project+".id") + " AND " + aggregateFactLabelsSQL("f") + "->>b.key=v.key",
+		usageInProjectsSQL("h", project+".id") + " AND " + aggregateFactLabelsSQL("h") + "->>b.key=v.key",
 		"EXISTS(SELECT 1 FROM olp.execution_debit_owners o JOIN olp.aggregate_budget_accounts a ON a.id=o.owner_id WHERE o.dispatch_id=d.id AND o.owner_kind='aggregate' AND a.project_id=" + project + ".id AND a.attribution_key=b.key AND a.attribution_value=v.key)",
 	}, "COALESCE(v.value->>'cost_basis','cost')") + `) AS pair_usage
  FROM jsonb_each(` + project + `.attribution_budgets) b CROSS JOIN LATERAL jsonb_each(b.value) v GROUP BY b.key
@@ -162,9 +170,8 @@ func DelegationPairBudgetSQL(project, pair string) string {
 }
 
 func OrganizationBudgetSQL(organization string) string {
+	projects := "SELECT id FROM olp.projects WHERE organization_id=" + organization + ".id"
 	return budgetReportSQL(budgetOwnership{
-		"(SELECT organization_id FROM olp.projects WHERE id=" + usageProjectSQL("f") + ")=" + organization + ".id",
-		"(SELECT organization_id FROM olp.projects WHERE id=" + usageProjectSQL("h") + ")=" + organization + ".id",
-		"(SELECT organization_id FROM olp.projects WHERE id=d.project_id)=" + organization + ".id",
+		usageInProjectsSQL("f", projects), usageInProjectsSQL("h", projects), "d.project_id IN (" + projects + ")",
 	}, "COALESCE("+organization+".budget_policy->>'cost_basis','cost')")
 }
