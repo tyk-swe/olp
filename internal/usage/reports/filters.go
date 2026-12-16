@@ -147,35 +147,23 @@ const EstimatePaired = "usage_observed AND input_tokens IS NOT NULL AND estimate
 // filtered on the exact range; retained hourly rows are included only where a
 // whole bucket lies inside it, so no aggregate is ever cut in half.
 func (f Filters) usageRows(q *filterQuery, scope countScope) {
-	q.push("WITH live_facts AS (SELECT attempt_id, observed_at, route_slug, provider_id, upstream_model," +
+	q.push("WITH live_facts AS NOT MATERIALIZED (SELECT attempt_id, observed_at, route_slug, provider_id, upstream_model," +
 		" api_key_id, operation, surface, attribution, end_user_digest, model_family, estimate_provenance," +
 		" CASE WHEN " + scope.count + " THEN 1 ELSE 0 END::bigint AS request_count," +
-		" COALESCE(input_tokens, 0)::numeric AS input_tokens," +
-		" COALESCE(output_tokens, 0)::numeric AS output_tokens," +
-		" COALESCE(cached_input_tokens, 0)::numeric AS cached_input_tokens," +
-		" COALESCE(cache_write_input_tokens, 0)::numeric AS cache_write_input_tokens," +
-		" COALESCE(cache_write_5m_input_tokens, 0)::numeric AS cache_write_5m_input_tokens," +
-		" COALESCE(cache_write_1h_input_tokens, 0)::numeric AS cache_write_1h_input_tokens," +
-		" COALESCE(audio_input_tokens, 0)::numeric AS audio_input_tokens," +
-		" COALESCE(cached_audio_input_tokens, 0)::numeric AS cached_audio_input_tokens," +
-		" COALESCE(audio_output_tokens, 0)::numeric AS audio_output_tokens," +
-		" COALESCE(image_input_tokens, 0)::numeric AS image_input_tokens," +
-		" COALESCE(cached_image_input_tokens, 0)::numeric AS cached_image_input_tokens," +
-		" COALESCE(image_output_tokens, 0)::numeric AS image_output_tokens," +
-		" COALESCE(training_tokens,0)::numeric AS training_tokens,COALESCE(storage_byte_seconds,0)::numeric AS storage_byte_seconds,COALESCE(cache_token_seconds,0)::numeric AS cache_token_seconds,container_sessions," +
-		" COALESCE(media_units, 0)::numeric AS media_units, estimated_cost, charge," +
-		" CASE WHEN charge_status <> 'not_billable' AND charge IS NULL THEN 1 ELSE 0 END AS uncharged_attempt_count," +
+		" input_tokens::numeric, output_tokens::numeric, cached_input_tokens::numeric," +
+		" cache_write_input_tokens::numeric, cache_write_5m_input_tokens::numeric, cache_write_1h_input_tokens::numeric," +
+		" audio_input_tokens::numeric, cached_audio_input_tokens::numeric, audio_output_tokens::numeric," +
+		" image_input_tokens::numeric, cached_image_input_tokens::numeric, image_output_tokens::numeric," +
+		" training_tokens::numeric, storage_byte_seconds, cache_token_seconds, container_sessions," +
+		" media_units, estimated_cost, charge," +
+		" CASE WHEN charge_status <> 'not_billable' AND charge IS NULL THEN 1 ELSE 0 END::bigint AS uncharged_attempt_count," +
 		" CASE WHEN " + scope.unpriced + " THEN 1 ELSE 0 END::bigint AS unpriced_count," +
 		" CASE WHEN " + scope.incomplete + " THEN 1 ELSE 0 END::bigint AS incomplete_count," +
 		" currency::text AS currency," +
-		" CASE WHEN " + EstimatePaired + " THEN estimated_input_tokens ELSE 0 END::numeric AS estimated_input_tokens," +
-		" CASE WHEN " + EstimatePaired + " THEN input_tokens ELSE 0 END::numeric AS estimate_reported_input_tokens," +
-		" CASE WHEN " + EstimatePaired + " THEN 1 ELSE 0 END::bigint AS estimate_attempt_count," +
-		" commitment_weight::numeric AS commitment_weight," +
-		" commitment_amount::numeric AS commitment_amount," +
-		" commitment_period," +
-		" CASE WHEN commitment_period IS NOT NULL THEN date_trunc(commitment_period, observed_at AT TIME ZONE 'UTC')" +
-		" END AS commitment_bucket," +
+		" CASE WHEN " + EstimatePaired + " THEN estimated_input_tokens END::numeric AS estimated_input_tokens," +
+		" CASE WHEN " + EstimatePaired + " THEN input_tokens END::numeric AS estimate_reported_input_tokens," +
+		" CASE WHEN " + EstimatePaired + " THEN 1 END::bigint AS estimate_attempt_count," +
+		" commitment_weight," +
 		// Reconciliation attributes spend only to operator-cost rows: caller
 		// credentials bill the caller and budget-exempt attempts sit outside
 		// what the provider invoices for.
@@ -192,24 +180,53 @@ func (f Filters) usageRows(q *filterQuery, scope countScope) {
 	q.pushBind(" AND observed_at >= ", f.Start)
 	q.pushBind(" AND observed_at < ", f.End)
 	f.dimensions(q)
-	q.push("), live_commitments AS (" +
-		" SELECT u.attempt_id, u.period_id FROM live_facts f" +
-		" JOIN olp.commitment_usage u USING (attempt_id)" +
-		" JOIN olp.commitment_periods p ON p.id = u.period_id" +
-		"), durable_periods AS (SELECT DISTINCT period_id FROM live_commitments)," +
-		" durable_weights AS (SELECT u.attempt_id, u.weight, p.amount," +
-		" SUM(u.weight) OVER (PARTITION BY u.period_id) AS total_weight," +
-		" SUM(u.weight) OVER (PARTITION BY u.period_id ORDER BY u.observed_at, u.attempt_id ROWS UNBOUNDED PRECEDING) AS running_weight" +
-		" FROM durable_periods d JOIN olp.commitment_usage u ON u.period_id = d.period_id" +
-		" JOIN olp.commitment_periods p ON p.id = u.period_id WHERE u.eligible" +
-		"), durable_allocations AS (SELECT c.attempt_id," +
-		" CASE WHEN w.total_weight > 0 THEN" +
-		" round(w.amount * w.running_weight / w.total_weight, 12) -" +
-		" round(w.amount * (w.running_weight - w.weight) / w.total_weight, 12)" +
-		" ELSE 0 END AS allocated_cost" +
-		" FROM live_commitments c LEFT JOIN durable_weights w USING (attempt_id)" +
-		"), report_rows AS (SELECT f.*, da.allocated_cost AS allocated_commitment" +
-		" FROM live_facts f LEFT JOIN durable_allocations da USING (attempt_id)")
+	q.push("), hourly AS NOT MATERIALIZED (SELECT ctid AS hourly_id, * FROM olp.attempt_usage_hourly")
+	start, end := q.bind(ceilHour(f.Start)), q.bind(f.End)
+	q.push(" WHERE bucket >= " + start + " AND bucket <= " + end + "::timestamptz - interval '1 hour'")
+	f.dimensions(q)
+	// Delegation and budget boundaries can split one reporting group into
+	// multiple hourly rows. Attach each attempt's share to just one of them.
+	q.push(`), matches AS (
+		SELECT u.attempt_id, u.period_id, NULL::tid AS hourly_id
+		FROM live_facts JOIN olp.commitment_usage u USING (attempt_id)
+		UNION ALL
+		SELECT u.attempt_id, u.period_id, MIN(h.hourly_id) AS hourly_id
+		FROM olp.commitment_usage u JOIN hourly h
+		  ON h.bucket = date_trunc('hour', u.observed_at, 'UTC')
+		 AND h.provider_id::text = u.payload->>'provider_id'
+		 AND h.route_slug = u.payload->>'route_slug'
+		 AND h.upstream_model = u.payload->>'upstream_model'
+		 AND h.operation = u.payload->>'operation'
+		 AND h.surface = u.payload->>'surface'
+		 AND COALESCE(h.api_key_id::text, '') = COALESCE(u.payload->>'api_key_id', '')
+		 AND COALESCE(h.budget_group_id::text, '') = COALESCE(u.payload->>'budget_group_id', '')
+		 AND h.attribution = u.payload->'attribution'
+		 AND h.end_user_digest = u.payload->>'end_user_digest'
+		 AND h.model_family = u.payload->>'model_family'
+		 AND h.estimate_provenance = u.payload->>'estimate_provenance'
+		 AND h.budget_exempt = (u.payload->>'budget_exempt')::boolean
+		 AND h.caller_credential = COALESCE((u.payload->>'caller_credential')::boolean, false)
+		 AND h.commitment_amount IS NOT DISTINCT FROM (u.payload->>'commitment_amount')::numeric
+		 AND h.commitment_period IS NOT DISTINCT FROM u.payload->>'commitment_period'
+		WHERE u.observed_at >= ` + start + ` AND u.observed_at < ` + end + `
+		GROUP BY u.attempt_id
+		HAVING NOT EXISTS (SELECT 1 FROM olp.attempt_usage_facts f WHERE f.attempt_id = u.attempt_id)
+	), weights AS (
+		SELECT u.attempt_id, u.weight, p.amount,
+		       SUM(u.weight) OVER (PARTITION BY u.period_id) AS total_weight,
+		       SUM(u.weight) OVER (PARTITION BY u.period_id ORDER BY u.observed_at, u.attempt_id ROWS UNBOUNDED PRECEDING) AS running_weight
+		FROM olp.commitment_usage u JOIN olp.commitment_periods p ON p.id = u.period_id
+		WHERE u.eligible AND u.period_id IN (SELECT period_id FROM matches)
+	), allocations AS (
+		SELECT m.attempt_id, m.hourly_id,
+		       CASE WHEN w.total_weight > 0 THEN
+		         round(w.amount * w.running_weight / w.total_weight, 12) -
+		         round(w.amount * (w.running_weight - w.weight) / w.total_weight, 12)
+		       ELSE 0 END AS allocated_cost
+		FROM matches m LEFT JOIN weights w USING (attempt_id)
+	), report_rows AS (
+		SELECT f.*, a.allocated_cost AS allocated_commitment
+		FROM live_facts f LEFT JOIN allocations a ON a.hourly_id IS NULL AND a.attempt_id = f.attempt_id`)
 	q.push(" UNION ALL SELECT NULL::uuid, bucket AS observed_at, route_slug, provider_id, upstream_model," +
 		" api_key_id, operation, surface, attribution, end_user_digest, model_family, estimate_provenance, " +
 		scope.hourlyCount + ", input_tokens, output_tokens," +
@@ -219,19 +236,13 @@ func (f Filters) usageRows(q *filterQuery, scope countScope) {
 		" image_input_tokens, cached_image_input_tokens, image_output_tokens," +
 		" training_tokens,storage_byte_seconds,cache_token_seconds,container_sessions,media_units, estimated_cost, charge, uncharged_attempt_count, " + scope.hourlyUnpriced + ", " +
 		scope.hourlyIncomplete + ", currency::text AS currency, estimated_input_tokens," +
-		" estimate_reported_input_tokens, estimate_attempt_count, commitment_weight," +
-		" commitment_amount, commitment_period," +
-		" CASE WHEN commitment_period IS NOT NULL THEN date_trunc(commitment_period, bucket AT TIME ZONE 'UTC')" +
-		" END, budget_exempt, caller_credential," +
+		" estimate_reported_input_tokens, estimate_attempt_count, commitment_weight, budget_exempt, caller_credential," +
 		" GREATEST(0::bigint, provider_request_count - provider_cache_hit_count - provider_unpriced_count - provider_incomplete_count)," +
 		" unpriced_attempt_count, provider_incomplete_count," +
 		" reconcil_caller_attempts," +
-		" olp.commitment_hourly_allocation(attempt_usage_hourly)" +
-		" FROM olp.attempt_usage_hourly WHERE true")
-	q.pushBind(" AND bucket >= ", ceilHour(f.Start))
-	q.pushBind(" AND bucket + interval '1 hour' <= ", f.End)
-	f.dimensions(q)
-	q.push(")")
+		" a.allocated_cost FROM hourly LEFT JOIN (" +
+		" SELECT hourly_id, SUM(allocated_cost) AS allocated_cost FROM allocations" +
+		" WHERE hourly_id IS NOT NULL GROUP BY hourly_id) a USING (hourly_id))")
 }
 
 var (

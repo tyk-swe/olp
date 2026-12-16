@@ -174,25 +174,51 @@ var aggregateEventDeltasSQL = `WITH event_facts AS MATERIALIZED (
 var aggregateSnapshotsSQL = reconcileCostWindowsSQL(aggregateWindows, true, `accounts AS (
  SELECT a.* FROM olp.aggregate_budget_accounts a
  WHERE $1::timestamptz IS NOT NULL AND ($2::uuid IS NULL OR a.id=$2::uuid)
-), usage AS (
- SELECT a.id,f.observed_at,(COALESCE(f.estimated_cost,0)+f.cache_budget_cost)::numeric AS cost,
+), attempts AS MATERIALIZED (
+ SELECT f.api_key_id,f.provider_id,f.route_slug,f.attribution,f.delegation_pair_digest,f.observed_at,
+   (COALESCE(f.estimated_cost,0)+f.cache_budget_cost)::numeric AS cost,
    (COALESCE(f.charge,0)+f.cache_budget_charge)::numeric AS charge,
    CASE WHEN f.charge_status<>'not_billable' AND f.unpriced THEN 1 ELSE 0 END::bigint AS unpriced_attempts,
    CASE WHEN f.charge_status<>'not_billable' AND f.charge IS NULL THEN 1 ELSE 0 END::bigint AS uncharged_attempts
- FROM accounts a JOIN (SELECT * FROM olp.attempt_usage_facts WHERE NOT budget_exempt) f ON true
+ FROM olp.attempt_usage_facts f
+ WHERE NOT f.budget_exempt
+   AND f.observed_at >= LEAST((SELECT daily_start FROM budget_calendar),(SELECT monthly_start FROM budget_calendar),(SELECT weekly_start FROM budget_calendar)) AND f.observed_at < GREATEST((SELECT daily_end FROM budget_calendar),(SELECT monthly_end FROM budget_calendar),(SELECT weekly_end FROM budget_calendar))
+ UNION ALL
+ SELECT h.api_key_id,h.provider_id,h.route_slug,h.attribution,h.delegation_pair_digest,h.budget_bucket,
+   (COALESCE(h.estimated_cost,0)+h.cache_budget_cost)::numeric,(COALESCE(h.charge,0)+h.cache_budget_charge)::numeric,
+   h.unpriced_attempt_count,h.uncharged_attempt_count
+ FROM olp.attempt_usage_hourly h
+ WHERE NOT h.budget_exempt
+   AND h.bucket >= date_trunc('hour', LEAST((SELECT daily_start FROM budget_calendar),(SELECT monthly_start FROM budget_calendar),(SELECT weekly_start FROM budget_calendar)), 'UTC')
+   AND h.budget_bucket >= LEAST((SELECT daily_start FROM budget_calendar),(SELECT monthly_start FROM budget_calendar),(SELECT weekly_start FROM budget_calendar)) AND h.budget_bucket < GREATEST((SELECT daily_end FROM budget_calendar),(SELECT monthly_end FROM budget_calendar),(SELECT weekly_end FROM budget_calendar))
+), resolved AS NOT MATERIALIZED (
+ SELECT COALESCE(k.project_id,p.project_id,r.project_id) AS project_id,
+        f.attribution,f.delegation_pair_digest,
+        f.observed_at,f.cost,f.charge,f.unpriced_attempts,f.uncharged_attempts
+ FROM attempts f
  LEFT JOIN olp.api_keys k ON k.id=f.api_key_id
  LEFT JOIN olp.providers p ON p.id=f.provider_id
  LEFT JOIN olp.routes r ON r.slug=f.route_slug
- WHERE `+aggregateOwnershipSQL("a", "COALESCE(k.project_id,p.project_id,r.project_id)", "f.api_key_id", "f.route_slug", aggregateFactLabelsSQL("f"))+`
-   AND f.observed_at >= LEAST((SELECT daily_start FROM budget_calendar),(SELECT monthly_start FROM budget_calendar),(SELECT weekly_start FROM budget_calendar)) AND f.observed_at < GREATEST((SELECT daily_end FROM budget_calendar),(SELECT monthly_end FROM budget_calendar),(SELECT weekly_end FROM budget_calendar))
+), project_accounts AS (
+ SELECT id,project_id FROM accounts WHERE project_id IS NOT NULL AND attribution_key IS NULL
  UNION ALL
- SELECT a.id,h.budget_bucket,(COALESCE(h.estimated_cost,0)+h.cache_budget_cost)::numeric,(COALESCE(h.charge,0)+h.cache_budget_charge)::numeric,h.unpriced_attempt_count,h.uncharged_attempt_count
- FROM accounts a JOIN (SELECT * FROM olp.attempt_usage_hourly WHERE NOT budget_exempt) h ON true
- LEFT JOIN olp.api_keys k ON k.id=h.api_key_id
- LEFT JOIN olp.providers p ON p.id=h.provider_id
- LEFT JOIN olp.routes r ON r.slug=h.route_slug
- WHERE `+aggregateOwnershipSQL("a", "COALESCE(k.project_id,p.project_id,r.project_id)", "h.api_key_id", "h.route_slug", aggregateFactLabelsSQL("h"))+`
-   AND h.budget_bucket >= LEAST((SELECT daily_start FROM budget_calendar),(SELECT monthly_start FROM budget_calendar),(SELECT weekly_start FROM budget_calendar)) AND h.budget_bucket < GREATEST((SELECT daily_end FROM budget_calendar),(SELECT monthly_end FROM budget_calendar),(SELECT weekly_end FROM budget_calendar))
+ SELECT a.id,p.id FROM accounts a JOIN olp.projects p ON p.organization_id=a.organization_id
+), labeled AS MATERIALIZED (
+ SELECT f.project_id,label.key,label.value,f.observed_at,f.cost,f.charge,f.unpriced_attempts,f.uncharged_attempts
+ FROM resolved f CROSS JOIN LATERAL jsonb_each_text(`+aggregateFactLabelsSQL("f")+`) label
+ WHERE f.project_id IN (SELECT project_id FROM accounts WHERE attribution_key IS NOT NULL)
+), usage AS (
+ SELECT a.id,f.observed_at,f.cost,f.charge,f.unpriced_attempts,f.uncharged_attempts
+ FROM attempts f CROSS JOIN accounts a WHERE a.installation_id IS NOT NULL
+ UNION ALL
+ SELECT a.id,f.observed_at,f.cost,f.charge,f.unpriced_attempts,f.uncharged_attempts
+ FROM resolved f JOIN project_accounts a ON a.project_id=f.project_id
+ UNION ALL
+ SELECT a.id,f.observed_at,f.cost,f.charge,f.unpriced_attempts,f.uncharged_attempts
+ FROM labeled f JOIN accounts a ON a.project_id=f.project_id AND a.attribution_key=f.key AND a.attribution_value=f.value
+ UNION ALL
+ SELECT a.id,f.observed_at,f.cost,f.charge,f.unpriced_attempts,f.uncharged_attempts
+ FROM attempts f JOIN accounts a ON a.api_key_id=f.api_key_id AND a.route_slug=f.route_slug
  UNION ALL
  SELECT a.id,d.closed_at,d.observed_cost,d.observed_charge,0::bigint,0::bigint
  FROM olp.execution_debits d JOIN accounts a ON EXISTS(SELECT 1 FROM olp.execution_debit_owners o WHERE o.dispatch_id=d.id AND o.owner_kind='aggregate' AND o.owner_id=a.id)
