@@ -6,50 +6,34 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/limits"
-	"github.com/tyk-swe/olp/internal/limits/admission"
 )
 
-func (req KeyRequest) endUserBoundaries(authority *keyauthority.Authority) []callerBoundary {
-	if authority.Policy.EndUserPolicy == nil && authority.ProjectEndUserPolicy == nil {
-		return nil
-	}
-	if authority.EndUserDigest == "" {
+func (req KeyRequest) endUserBoundaries(l *keyauthority.ApplicableLimits) []callerBoundary {
+	switch l.EndUser() {
+	case keyauthority.EndUserRequired:
 		return []callerBoundary{{endUserFailure: fault.InvalidRequest("invalid_end_user", "An end-user identity is required by policy.", nil)}}
-	}
-	if authority.Policy.EndUserPolicy.Blocks(authority.EndUserDigest) || authority.ProjectEndUserPolicy.Blocks(authority.EndUserDigest) {
+	case keyauthority.EndUserBlocked:
 		return []callerBoundary{{endUserFailure: &fault.Error{Status: http.StatusForbidden, Type: "permission_error", Code: "end_user_blocked", Message: "This end user is blocked by policy."}}}
 	}
 	var boundaries []callerBoundary
 	for _, b := range [...]struct {
-		policy  *keyauthority.EndUserPolicy
+		scope   keyauthority.Scope
 		project bool
 		name    string
 		param   string
 	}{
-		{authority.ProjectEndUserPolicy, true, "project end-user", "end_user.project"},
-		{authority.Policy.EndUserPolicy, false, "key end-user", "end_user.key"},
+		{keyauthority.ProjectUser, true, "project end-user", "end_user.project"},
+		{keyauthority.KeyUser, false, "key end-user", "end_user.key"},
 	} {
-		policy := b.policy.Limits(authority.EndUserDigest)
+		policy := l.Policy(b.scope)
 		if !policy.Limited() {
 			continue
 		}
-		owner := ""
-		switch {
-		case !b.project:
-			owner = limits.EndUserKeyID(authority.ID, authority.EndUserDigest)
-		case authority.ProjectID != nil:
-			owner = limits.EndUserProjectID(*authority.ProjectID, authority.EndUserDigest)
-		}
-		request := req.Cost.On(admission.Request{
-			Lookup: limits.EndUserLookup(owner), LeaseTTL: req.TTL,
-			Rate: admission.RateLimits{RequestsPerMinute: policy.RequestsPerMinute, TokensPerMinute: policy.TokensPerMinute, MaxConcurrency: policy.MaxConcurrency, Tokens: req.Tokens},
-			Cost: limits.Budget(limits.Owner{ID: owner, Kind: limits.OwnerEndUser, Basis: limits.Basis(policy.CostBasis)},
-				policy.DailyCostLimit, policy.WeeklyCostLimit, policy.MonthlyCostLimit, authority.BudgetIncreases[owner]),
-		})
+		request, owner := req.reservation(l, b.scope, false)
 		boundary := newCallerBoundary(request, owner, "This request exceeds the end-user token limit.", func(ex *limits.ExceededError) *fault.Error {
 			return budgetBoundaryError(RateLimitedBasis(ex.Dimension, ex.RetryAfter, ex.Estimate, ex.Basis), b.name, b.param)
 		})
-		boundary.missingOwner = b.project && authority.ProjectID == nil
+		boundary.missingOwner = b.project && l.ProjectID() == nil
 		boundaries = append(boundaries, boundary)
 	}
 	return boundaries

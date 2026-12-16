@@ -1,24 +1,21 @@
 package simulate
 
 import (
+	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"sync"
 	"time"
 
 	"github.com/tyk-swe/olp/internal/connectors/contracts/interaction"
 	"github.com/tyk-swe/olp/internal/domain/oif"
-	"github.com/tyk-swe/olp/internal/domain/operations/tokenization/estimate"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
-	"github.com/tyk-swe/olp/internal/limits"
 	"github.com/tyk-swe/olp/internal/mcp"
 	"github.com/tyk-swe/olp/internal/media"
 	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/internal/routing"
-	"github.com/tyk-swe/olp/internal/usage/rates"
 	"github.com/tyk-swe/olp/internal/usage/signals"
 )
 
@@ -48,11 +45,12 @@ type simulation struct {
 }
 
 type sample struct {
-	parsed            *wire.Request
-	inspectionRequest *wire.Request
-	unary             *oif.Request
-	mediaRequest      *media.Request
-	sourceDemand      *simulatedDemand
+	parsed         *wire.Request
+	controls       *mcp.WorkflowControls
+	controlFailure *mcp.WorkflowError
+	unary          *oif.Request
+	mediaRequest   *media.Request
+	sourceDemand   *simulatedDemand
 }
 
 func (s *Server) newSimulation(state *simulationState, snapshot *routing.Snapshot, named routing.Route, input simulationInput) (*simulation, error) {
@@ -79,12 +77,16 @@ func (s *Server) newSimulation(state *simulationState, snapshot *routing.Snapsho
 		if err != nil {
 			return nil, err
 		}
-		inspectionRequest, err := workflowInspectionRequest(parsed, workflow)
-		if err != nil {
-			return nil, problem.Invalid("request", "The workflow controls could not be processed.")
+		var controls *mcp.WorkflowControls
+		var failure *mcp.WorkflowError
+		if workflow {
+			controls, parsed, failure = mcp.PrepareWorkflow(&named, key.Policy.RunLimits, parsed)
+			if failure != nil && failure.Code == "invalid_request" {
+				return nil, problem.Invalid("request", failure.Message)
+			}
 		}
 		return &sample{
-			parsed: parsed, inspectionRequest: inspectionRequest, unary: unary, mediaRequest: mediaRequest,
+			parsed: parsed, controls: controls, controlFailure: failure, unary: unary, mediaRequest: mediaRequest,
 			sourceDemand: newSimulatedDemand(parsed, input, demand),
 		}, nil
 	}
@@ -198,49 +200,7 @@ func (w *walk) adopt(slug string, delegated bool) (bool, error) {
 	return w.settle(result)
 }
 
-func workflowInspectionRequest(request *wire.Request, workflow bool) (*wire.Request, error) {
-	if !workflow || request == nil {
-		return request, nil
-	}
-	toolsets := oif.Change{Pointer: oif.Pointer("", "olp_toolsets"), Remove: true, Reason: "gateway toolset selection"}
-	limits := oif.Change{Pointer: oif.Pointer("", "olp_run_limits"), Remove: true, Reason: "gateway workflow bounds"}
-	switch {
-	case len(request.Field("olp_toolsets")) > 0 && len(request.Field("olp_run_limits")) > 0:
-		return request.WithResourceBindings(toolsets, limits)
-	case len(request.Field("olp_toolsets")) > 0:
-		return request.WithResourceBindings(toolsets)
-	case len(request.Field("olp_run_limits")) > 0:
-		return request.WithResourceBindings(limits)
-	default:
-		return request, nil
-	}
-}
-
-func workflowInspectionAccept(workflow bool, prior routing.PrepareCandidate, requests map[string]*wire.Request, m *simulation, capability *routing.WorkflowCapability) routing.PrepareCandidate {
-	if !workflow {
-		return prior
-	}
-	return func(provider routing.Provider, target routing.Target) (*routing.CandidatePreparation, error) {
-		defer delete(requests, target.ID)
-		if !provider.SupportsToolCalls(target.ProviderModel, m.input.Surface, m.input.Mode) {
-			return nil, &inspectionDiagnostic{"tool_execution_unsupported", "/tools", "certified_tool_calls", "The target is not certified for gateway tool execution."}
-		}
-		var prepared *routing.CandidatePreparation
-		if prior != nil {
-			result, err := prior(provider, target)
-			if err != nil {
-				return nil, err
-			}
-			prepared = result
-		}
-		if err := workflowModelInspectionCost(m, provider, target, requests[target.ID], capability); err != nil {
-			return nil, err
-		}
-		return prepared, nil
-	}
-}
-
-func (m *simulation) refusal(route routing.Route, request *wire.Request, keyReason string) string {
+func (m *simulation) refusal(route routing.Route, source *sample, keyReason string) string {
 	if keyReason != "" || !m.workflow {
 		return keyReason
 	}
@@ -250,74 +210,42 @@ func (m *simulation) refusal(route routing.Route, request *wire.Request, keyReas
 	if m.key.ID == "" || m.tools == nil || m.serving == nil {
 		return "tool_execution_unavailable"
 	}
-	if refusal := mcp.WorkflowRequestRefusal(request); refusal != "" {
-		return refusal
+	if failure := source.controlFailure; failure != nil {
+		if failure.Code == "invalid_toolsets" {
+			return "toolset_not_permitted"
+		}
+		return failure.Code
 	}
-	if _, valid := workflowCallerBounds(request); !valid {
-		return "invalid_run_limits"
-	}
-	var raw []byte
-	if request != nil {
-		raw = request.Field("olp_toolsets")
-	}
-	selected, err := mcp.SelectWorkflowToolsets(m.named.Toolsets, raw)
-	if err != nil {
-		return "toolset_not_permitted"
-	}
-	if _, err := m.tools.Resolve(m.ctx, m.key, m.serving, selected); err != nil {
+	if _, err := m.tools.Resolve(m.ctx, m.key, m.serving, source.controls.Toolsets); err != nil {
 		return "toolset_not_authorized"
 	}
 	return ""
 }
 
-func workflowCallerBounds(request *wire.Request) (*limits.WorkflowBounds, bool) {
-	if request == nil || len(request.Field("olp_run_limits")) == 0 {
-		return nil, true
-	}
-	bounds, valid := limits.ParseWorkflowBounds(request.Field("olp_run_limits"))
-	return &bounds, valid
-}
-
-func (m *simulation) workflowInspectionCapability(route routing.Route, request *wire.Request) *routing.WorkflowCapability {
-	if m.serving == nil {
+func (m *simulation) workflowInspectionCapability(route routing.Route, controls *mcp.WorkflowControls) *routing.WorkflowCapability {
+	if m.serving == nil || controls == nil {
 		return nil
 	}
-	caller, valid := workflowCallerBounds(request)
-	if !valid {
-		return nil
-	}
-	return mcp.DescribeWorkflow(m.ctx, m.tools, m.key, m.serving, m.named, route, m.input.Surface, caller, m.tools != nil, m.now)
+	return mcp.DescribeWorkflow(m.ctx, m.tools, m.key, m.serving, m.named, route, m.input.Surface, controls.Bounds, m.tools != nil, m.now)
 }
 
-func workflowModelInspectionCost(m *simulation, provider routing.Provider, target routing.Target, request *wire.Request, capability *routing.WorkflowCapability) error {
-	if capability == nil || capability.Limits.MaxRunCost == nil {
+func (p legPlan) workflowModelInspectionCost(provider routing.Provider, target routing.Target, prepared *routing.CandidatePreparation) error {
+	if p.controls == nil || p.controls.Bounds.MaxRunCost == nil {
 		return nil
 	}
-	limit, ok := rates.ParseCost(*capability.Limits.MaxRunCost)
-	if !ok || request == nil {
-		return workflowUnboundedInspection()
+	budget := mcp.WorkflowBudget{Limit: *p.controls.Bounds.MaxRunCost}
+	price := p.inputs.Price(string(provider.Kind), provider.ID, provider.VendorID, target.ProviderModel, "generation", p.now)
+	discount := p.inputs.Discount(string(provider.Kind), provider.ID, provider.VendorID, p.now)
+	demand := p.counted.fixed
+	if prepared != nil {
+		demand = prepared.Demand
 	}
-	var metadata routing.ModelMetadata
-	if err := json.Unmarshal(provider.Models[target.ProviderModel], &metadata); err != nil || metadata.ContextLength == nil || *metadata.ContextLength < 1 {
-		return workflowUnboundedInspection()
+	failure := budget.CheckModel(provider, target.ProviderModel, price, discount, cmp.Or(demand, &routing.TokenDemand{}))
+	if failure == nil {
+		return nil
 	}
-	output, _ := estimate.OutputBounds(request, nil)
-	if output == nil || *output < 1 {
-		return workflowUnboundedInspection()
+	if failure.Code == "run_cost_limit" {
+		return &inspectionDiagnostic{failure.Code, "/olp_run_limits/max_run_cost", "remaining_run_cost", "The model cost exceeds the run limit."}
 	}
-	now := m.now
-	price := m.inputs.Price(string(provider.Kind), provider.ID, provider.VendorID, target.ProviderModel, "generation", now)
-	discount := m.inputs.Discount(string(provider.Kind), provider.ID, provider.VendorID, now)
-	bound, priced := price.WorkflowModelCostBound(*metadata.ContextLength, *output, discount)
-	if !priced {
-		return workflowUnboundedInspection()
-	}
-	if bound.Cmp(limit) > 0 {
-		return &inspectionDiagnostic{"run_cost_limit", "/olp_run_limits/max_run_cost", "remaining_run_cost", "The model cost exceeds the run limit."}
-	}
-	return nil
-}
-
-func workflowUnboundedInspection() error {
-	return &inspectionDiagnostic{"run_cost_unbounded", "/olp_run_limits/max_run_cost", "bounded_model_cost", "The model cost cannot be bounded."}
+	return &inspectionDiagnostic{failure.Code, "/olp_run_limits/max_run_cost", "bounded_model_cost", "The model cost cannot be bounded."}
 }

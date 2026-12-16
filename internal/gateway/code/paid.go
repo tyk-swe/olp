@@ -200,8 +200,8 @@ func (a *paidAttempt) reserve(r *http.Request, verified authority.Authority, lab
 	}
 	a.authority = fresh.WithRequestContext(labels, fresh.EndUserDigest)
 	hold := quota.CostReservation{Amount: priced.cost.String(), Charge: priced.charge.String(), RequestID: a.attemptID}
-	lease, failure := f.admission.ReserveKey(r.Context(), &a.authority, quota.KeyRequest{
-		Surface: "code", Route: a.route.Slug, Tokens: priced.demand.Tokens(), TTL: codeGenerationTimeout + time.Minute, Cost: hold,
+	lease, failure := f.admission.ReserveKey(r.Context(), a.authority.LimitsFor(a.route.Slug), quota.KeyRequest{
+		Surface: "code", Tokens: priced.demand.Tokens(), TTL: codeGenerationTimeout + time.Minute, Cost: hold,
 	})
 	if failure != nil {
 		return code.Refuse(failure.Status, "code_"+failure.Code)

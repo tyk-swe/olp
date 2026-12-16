@@ -202,44 +202,39 @@ func inspectorRequest(raw json.RawMessage, operation, surface, mode, dialect, sl
 	return parsed, nil
 }
 
-func (p legPlan) inspectionAccept() (routing.PrepareCandidate, map[string]*interactionInspection, map[string]*wire.Request) {
+func (p legPlan) inspectionAccept() (routing.PrepareCandidate, map[string]*interactionInspection) {
 	inspections := map[string]*interactionInspection{}
-	if p.inspectionRequest == nil {
-		return nil, inspections, nil
+	if p.parsed == nil && !p.workflow {
+		return nil, inspections
 	}
-	effectiveRequests := map[string]*wire.Request{}
 	prepare := func(provider routing.Provider, target routing.Target) (*routing.CandidatePreparation, error) {
+		if p.workflow && !provider.SupportsToolCalls(target.ProviderModel, p.input.Surface, p.input.Mode) {
+			return nil, &inspectionDiagnostic{"tool_execution_unsupported", "/tools", "certified_tool_calls", "The target is not certified for gateway tool execution."}
+		}
+		if p.parsed == nil {
+			return nil, p.workflowModelInspectionCost(provider, target, nil)
+		}
 		result := &interactionInspection{Status: "incompatible", Fidelity: p.route.Fidelity.Mode, Evidence: []string{}}
 		inspections[target.ID] = result
-		effectiveRequest, err := p.inspectCandidate(provider, target, result)
+		effective, err := p.inspectCandidate(provider, target, result)
 		if err != nil {
 			return nil, err
 		}
-		if p.workflow {
-			effectiveRequests[target.ID] = effectiveRequest
+		prepared := inspectionEffectivePrep(p.counted, effective, target)
+		if err := p.workflowModelInspectionCost(provider, target, prepared); err != nil {
+			return nil, err
 		}
-		return inspectionEffectivePrep(p.counted, effectiveRequest, target), nil
+		return prepared, nil
 	}
-	return prepare, inspections, effectiveRequests
+	return prepare, inspections
 }
 
 func inspectionEffectivePrep(demand *simulatedDemand, request *wire.Request, target routing.Target) *routing.CandidatePreparation {
 	if request == nil {
-		return &routing.CandidatePreparation{Demand: demand.source(target)}
+		return nil
 	}
-	output := demand.outputBound(request)
-	var resolved *routing.TokenDemand
-	if prepared := demand.prepared(target, request); prepared != nil || output != nil {
-		resolved = &routing.TokenDemand{MaxOutputTokens: output}
-		if prepared != nil {
-			resolved.EstimatedInputTokens = prepared.EstimatedInputTokens
-			resolved.CostInputTokens = prepared.CostInputTokens
-			if output == nil {
-				resolved.MaxOutputTokens = prepared.MaxOutputTokens
-			}
-		}
-	}
-	return &routing.CandidatePreparation{Parameters: sync.OnceValue(func() []string { return protocols.ParameterNames(request) }), Demand: resolved}
+	resolved, pricing := demand.prepared(target, request)
+	return &routing.CandidatePreparation{Parameters: sync.OnceValue(func() []string { return protocols.ParameterNames(request) }), Demand: resolved, Pricing: pricing}
 }
 
 func (p legPlan) previewPromptKey() string {
@@ -251,7 +246,7 @@ func (p legPlan) previewPromptKey() string {
 }
 
 func (p legPlan) inspectCandidate(provider routing.Provider, target routing.Target, result *interactionInspection) (*wire.Request, error) {
-	route, parsed, context := p.route, p.inspectionRequest, p.semantic
+	route, parsed, context := p.route, p.parsed, p.semantic
 	if route.Fidelity.Strict() {
 		return inspectStrictCandidate(parsed, context, provider, target, result)
 	}
@@ -350,7 +345,9 @@ func (p legPlan) inspectedDecisions(decisions []routing.Decision, details map[st
 		inspection := details[decision.TargetID]
 		if inspection == nil {
 			status := "not_evaluated"
-			if !inspected {
+			if decision.Incompatibility != nil {
+				status = "incompatible"
+			} else if !inspected {
 				status = "not_inspected"
 			}
 			inspection = &interactionInspection{Status: status, Fidelity: p.route.Fidelity.Mode, Evidence: []string{}}

@@ -207,10 +207,10 @@ type generationRequest struct {
 func (x *requestPreparation) prepareCandidate(provider *routing.Provider, targetID, model string) (*routing.CandidatePreparation, error) {
 	if x.model.unary != nil {
 		prepared, err := x.unaryAdmission(provider, targetID, model)
-		return &routing.CandidatePreparation{Parameters: prepared.parameters}, err
+		return &routing.CandidatePreparation{Parameters: prepared.parameters, Pricing: routing.TokenExposure(prepared.estimate, 0)}, err
 	}
 	prepared, err := x.preparedProvider(provider, targetID, model)
-	return &routing.CandidatePreparation{Parameters: prepared.parameters, Demand: prepared.demand}, err
+	return &routing.CandidatePreparation{Parameters: prepared.parameters, Demand: prepared.demand, Pricing: routing.TokenExposure(prepared.admitted.Input, prepared.admitted.Reply)}, err
 }
 
 func (x *requestPreparation) generationRequest(provider *routing.Provider, targetID, model string) (generationRequest, error) {

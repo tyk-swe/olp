@@ -20,6 +20,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/refs"
 	"github.com/tyk-swe/olp/internal/gateway/workflow"
 	"github.com/tyk-swe/olp/internal/identity/authority"
+	"github.com/tyk-swe/olp/internal/mcp"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/platform/telemetry"
 	"github.com/tyk-swe/olp/internal/release"
@@ -118,11 +119,11 @@ type Pricing struct {
 	cardPinned         bool
 	cardRev            *rates.RoutingCardRevision
 	routingInputs      *signals.Inputs
-	fixedUsage         *quota.FixedUsageBound
+	fixedUsage         *routing.PricingInput
 }
 
 type generationCall struct {
-	controls     *workflow.Controls
+	controls     *mcp.WorkflowControls
 	parsed       *wire.Request
 	approval     json.RawMessage
 	resources    *refs.Bindings
@@ -157,7 +158,7 @@ func (x *Input) SetStrictServing(fn func(targetID string) (oif.ServingIdentity, 
 	x.strictServing = fn
 }
 
-func (x *Pricing) SetFixedUsage(bound quota.FixedUsageBound) { x.fixedUsage = &bound }
+func (x *Pricing) SetFixedUsage(bound routing.PricingInput) { x.fixedUsage = &bound }
 
 func (x *Input) SemanticHeaders() http.Header { return x.semantics.semanticHeaders }
 

@@ -3,17 +3,13 @@ package simulate
 import (
 	"slices"
 	"sync"
-	"time"
 
 	"github.com/tyk-swe/olp/internal/domain/operations/registry"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
-	"github.com/tyk-swe/olp/internal/media"
 	"github.com/tyk-swe/olp/internal/routing"
-	"github.com/tyk-swe/olp/internal/usage"
-	"github.com/tyk-swe/olp/internal/usage/rates"
 )
 
 func resolveSimulationAttribution(input simulationInput, key keyauthority.Authority) (keyauthority.Authority, error) {
@@ -56,7 +52,7 @@ func (m *simulation) leg(route routing.Route, allowance int) (legResult, error) 
 		return legResult{}, err
 	}
 	keyReason := m.keyReason(route)
-	capability := m.workflowInspectionCapability(route, source.parsed)
+	capability := m.workflowInspectionCapability(route, source.controls)
 	spec := legPlan{
 		simulation: m, sample: source, route: route, counted: source.sourceDemand.forLeg(),
 		eligibility: eligibility, workflowCapability: capability,
@@ -68,7 +64,7 @@ func (m *simulation) leg(route routing.Route, allowance int) (legResult, error) 
 	if err != nil {
 		return legResult{}, err
 	}
-	reason := m.refusal(route, source.parsed, keyReason)
+	reason := m.refusal(route, source, keyReason)
 	return legResult{decisions: spec.inspectedDecisions(plan.Decisions, inspections, reason), plan: plan, permitted: reason == ""}, nil
 }
 
@@ -79,38 +75,10 @@ func (p legPlan) prepare(keyReason string) (routing.PrepareCandidate, map[string
 	if p.mediaRequest != nil {
 		return inspectionMediaAccept(p.route, p.mediaRequest, p.input.Dialect, p.semantic, p.input.ClientContract, p.demand)
 	}
-	var (
-		prepare     routing.PrepareCandidate
-		inspections map[string]*interactionInspection
-	)
 	if p.unary != nil {
-		prepare, inspections = inspectionUnaryAccept(p.route, p.named.Slug, *p.unary, p.semantic, p.input.ClientContract, p.demand)
-	} else {
-		inspected, found, effectiveRequests := p.inspectionAccept()
-		prepare, inspections = workflowInspectionAccept(p.workflow, inspected, effectiveRequests, p.simulation, p.workflowCapability), found
+		return inspectionUnaryAccept(p.route, p.named.Slug, *p.unary, p.semantic, p.input.ClientContract, p.demand)
 	}
-	if !registry.PolicyFor(p.input.Operation).BoundedWork {
-		prior := prepare
-		prepare = func(provider routing.Provider, target routing.Target) (*routing.CandidatePreparation, error) {
-			costExempt := p.named.CallerCostExempt && provider.CredentialSource == "caller"
-			budgeted := p.key.UnboundedWorkBudgeted(p.named.Slug, costExempt) || routing.UnboundedWorkBudgeted(nil, nil, &p.named, costExempt) || routing.UnboundedWorkBudgeted(&provider, nil, &p.route, costExempt)
-			for _, slot := range routing.SelectSlots(provider, target.ProviderModel, p.route, p.key.ID, p.input.Operation, p.input.Surface, p.input.Mode, []byte(p.input.Seed)) {
-				if p.eligibility != nil && slot.CredentialID != nil && p.eligibility(*slot.CredentialID) != routing.Eligible {
-					continue
-				}
-				budgeted = budgeted || routing.UnboundedWorkBudgeted(&provider, &slot, &p.route, costExempt)
-			}
-			if budgeted {
-				inspections[target.ID] = &interactionInspection{Status: "incompatible", Fidelity: p.route.Fidelity.Mode, Evidence: []string{}}
-				return nil, &inspectionDiagnostic{"unbounded_work_budget", "/limits", "bounded_provider_work", "Decisions cannot enforce token or cost budgets."}
-			}
-			if prior != nil {
-				return prior(provider, target)
-			}
-			return nil, nil
-		}
-	}
-	return prepare, inspections
+	return p.inspectionAccept()
 }
 
 func (p legPlan) options(prepare routing.PrepareCandidate, allowance int) routing.Options {
@@ -126,13 +94,12 @@ func (p legPlan) options(prepare routing.PrepareCandidate, allowance int) routin
 		Context: p.ctx, KeyID: p.key.ID, Preferences: preferences, Inputs: p.inputs, TokenDemand: p.counted.fixed, Demand: p.counted.sourceDemand(),
 		CheckSlots: true, CredentialEligibility: p.eligibility,
 		Prepare: prepare, Supply: p.supply, Unhealthy: p.unhealthy, Now: now,
-		// A simulation reports what each target could cost and applies the
-		// caller's cost ceiling to the same worst case.
-		EstimateCost: true,
-		WorstCost: func(provider routing.Provider, target routing.Target, price *rates.RoutingPrice, discount *rates.RoutingDiscount) (routing.CostBound, bool) {
-			return simulatedWorstCost(p.input.Operation, p.mediaRequest, p.counted, provider, target, price, discount, now)
-		},
+		EstimateCost:     true,
 		CallerCostExempt: p.named.CallerCostExempt,
+	}
+	if !registry.PolicyFor(p.input.Operation).BoundedWork {
+		applicable := p.key.LimitsFor(p.named.Slug)
+		options.WorkLimits = routing.WorkLimits{Tokens: applicable.TokenBudgeted(), Costs: applicable.CostBudgeted(), NamedBudget: p.named.Budget}
 	}
 	if p.parsed != nil {
 		options.Parameters = sync.OnceValue(func() []string { return protocols.ParameterNames(p.parsed) })
@@ -145,31 +112,4 @@ func (p legPlan) options(prepare routing.PrepareCandidate, allowance int) routin
 		options.Mirror = []byte(p.input.Seed)
 	}
 	return options
-}
-
-func simulatedWorstCost(operation string, mediaRequest *media.Request, counted *simulatedDemand, provider routing.Provider, target routing.Target, price *rates.RoutingPrice, discount *rates.RoutingDiscount, now time.Time) (routing.CostBound, bool) {
-	if !registry.PolicyFor(operation).BoundedWork || price == nil {
-		return routing.CostBound{}, false
-	}
-	if provider.CommitmentAt(now) != nil {
-		return routing.CostBound{}, true
-	}
-	if mediaRequest != nil {
-		seconds, video := mediaRequest.VideoSeconds()
-		if !video {
-			return routing.CostBound{}, false
-		}
-		cost, ok := price.Cost(usage.AttemptUsage{Evidence: usage.EvidenceUnobservedComplete, UsageQuantities: usage.UsageQuantities{MediaUnits: &seconds}}, now, true, discount)
-		return routing.CostBound{Cost: cost}, ok
-	}
-	if operation == "search" {
-		cost, ok := price.Cost(usage.AttemptUsage{Evidence: usage.EvidenceUnobservedComplete}, now, true, discount)
-		return routing.CostBound{Cost: cost}, ok
-	}
-	input, output, known := counted.costTokens(target, operation)
-	if !known {
-		return routing.CostBound{}, false
-	}
-	cost, ok := price.CostBound(input, output, output > 0, now, discount)
-	return routing.CostBound{Cost: cost, InputTokens: &input, OutputTokens: &output}, ok
 }

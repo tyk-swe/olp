@@ -215,22 +215,34 @@ func (p *Prompt) Estimate(c Counter, defaults map[string]json.RawMessage) Estima
 	if !p.generation {
 		e.Input = max(e.Input, 1)
 		e.ContextInput = max(e.ContextInput, 1)
-	} else {
-		e.Output, e.Candidates = OutputBounds(p.request, defaults)
 	}
 	if detail != nil {
 		e.Breakdown = detail.withRemainder(e.ContextInput)
 	}
-	if p.request != nil && p.request.Family == wire.Completions {
+	return e.withOutput(p.request, defaults)
+}
+
+func FixedInput(request *wire.Request, input int64) Estimate {
+	e := Estimate{Input: input, ContextInput: input, Candidates: 1, generation: request.Family.Operation() == wire.OperationGeneration}
+	return e.withOutput(request, nil)
+}
+
+func (e Estimate) withOutput(request *wire.Request, defaults map[string]json.RawMessage) Estimate {
+	if !e.generation {
+		return e
+	}
+	resolved := e
+	resolved.Output, resolved.Candidates = OutputBounds(request, defaults)
+	if request != nil && request.Family == wire.Completions {
 		copies := int64(1)
 		for _, name := range []string{"n", "best_of"} {
-			if n, ok := integerValue(fieldOf(p.request, defaults, name)); ok {
+			if n, ok := integerValue(fieldOf(request, defaults, name)); ok {
 				copies = max(copies, n)
 			}
 		}
-		e.inputCopies = copies
+		resolved.inputCopies = copies
 	}
-	return e
+	return resolved
 }
 
 func (p *Prompt) defaulted(defaults map[string]json.RawMessage) (in input, ok bool) {

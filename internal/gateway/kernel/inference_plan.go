@@ -7,8 +7,8 @@ import (
 
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
-	"github.com/tyk-swe/olp/internal/gateway/quota"
 	"github.com/tyk-swe/olp/internal/gateway/workflow"
+	"github.com/tyk-swe/olp/internal/mcp"
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
@@ -33,11 +33,11 @@ func (s *Planner) prepareInference(ctx context.Context, call *Run, authorize fun
 	}
 	if route.ToolExecution == "gateway" && call.model.generation.controls == nil {
 		call.Plan.Budget.mirrors = false
-		controls, parsed, e := workflow.ParseControls(&route, call.Caller.authority.Policy.RunLimits, call.model.generation.parsed)
-		call.model.generation.parsed = parsed
+		controls, parsed, e := mcp.PrepareWorkflow(&route, call.Caller.authority.Policy.RunLimits, call.model.generation.parsed)
 		if e != nil {
-			return e
+			return fault.InvalidRequest(e.Code, e.Message, nil)
 		}
+		call.model.generation.parsed = parsed
 		call.model.generation.controls = controls
 	}
 	if route.ToolExecution == "gateway" && !s.flow.Ready() {
@@ -92,9 +92,9 @@ func (s *Planner) planInference(ctx context.Context, call *Run) *fault.Error {
 	}
 	options := s.selectionOptions(ctx, call)
 	options.Live = call.Caller.actor == "api_key" && call.lineage.origin == ""
-	options.LazyPrepare = options.Live && !call.costBudgeted(call.Caller.authority) && !quota.NeedsCallerTokenEstimate(&call.Caller.authority, call.limitRoute())
+	options.LazyPrepare = options.Live && !options.WorkLimits.Tokens && (!options.WorkLimits.Costs || options.CallerCostExempt)
 	options.Parameters = call.preparation().parametersFor(call.model.generation.parsed)
-	options.Demand = func(_ routing.Provider, target routing.Target) *routing.TokenDemand {
+	options.Demand = func(target routing.Target) *routing.TokenDemand {
 		preparation := call.preparation()
 		if preparation.usesPreparedInputOnly() {
 			return nil

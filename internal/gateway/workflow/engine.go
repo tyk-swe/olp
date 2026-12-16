@@ -102,46 +102,10 @@ type Outcome struct {
 	Cancelled  bool
 }
 
-type Controls struct {
-	bounds   limits.WorkflowBounds
-	caller   limits.WorkflowBounds
-	toolsets []string
-}
-
-func ParseControls(route *routing.Route, key *limits.WorkflowBounds, parsed *wire.Request) (*Controls, *wire.Request, *fault.Error) {
-	raw := parsed.Field("olp_run_limits")
-	caller, ok := limits.ParseWorkflowBounds(raw)
-	if !ok {
-		return nil, parsed, fault.InvalidRequest("invalid_run_limits", "Use valid workflow run limits.", nil)
-	}
-	bounds := limits.ResolveWorkflowBounds(nil, route.RunLimits, key, &caller)
-	bounded := parsed
-	if len(raw) != 0 {
-		stripped, err := parsed.WithResourceBindings(oif.Change{Pointer: oif.Pointer("", "olp_run_limits"), Remove: true, Reason: "gateway workflow bounds"})
-		if err != nil {
-			return nil, parsed, fault.InvalidRequest("invalid_run_limits", "The workflow limits could not be processed.", nil)
-		}
-		bounded = stripped
-	}
-	toolsets, stripped, failure := selectToolsets(route.Toolsets, bounded)
-	if failure != nil {
-		return nil, bounded, failure
-	}
-	return &Controls{bounds: bounds, caller: caller, toolsets: toolsets}, stripped, nil
-}
-
-func (c *Controls) CapTimeout(timeout time.Duration) time.Duration {
-	var duration *int64
-	if c != nil {
-		duration = c.bounds.MaxDurationSeconds
-	}
-	return min(timeout, time.Duration(limits.MinWorkflowInteger(120, duration))*time.Second)
-}
-
 func (e *Engine) Prepare(ctx context.Context, host Host, request Request) (*Run, *fault.Error) {
 	run := &Run{
 		engine: e, host: host, request: request, Token: request.Token,
-		Parsed: request.Parsed, bounds: request.Controls.bounds, startedAt: request.StartedAt,
+		Parsed: request.Parsed, bounds: request.Controls.Bounds, startedAt: request.StartedAt,
 	}
 	if failure := run.resolve(ctx); failure != nil {
 		return nil, failure
@@ -153,13 +117,7 @@ func (e *Engine) Prepare(ctx context.Context, host Host, request Request) (*Run,
 func (run *Run) resolve(ctx context.Context) *fault.Error {
 	x := &run.request
 	parsed := x.Parsed
-	switch refusal := mcp.WorkflowRequestRefusal(parsed); refusal {
-	case "tool_execution_unsupported":
-		return fault.InvalidRequest("tool_execution_unsupported", "Gateway tool execution is unavailable on this surface.", nil)
-	case "tool_execution_choices_unsupported":
-		return fault.InvalidRequest(refusal, "Gateway tool execution requires a single choice.", nil)
-	}
-	tools, err := run.engine.Tools.Resolve(ctx, x.Authority, x.Release, x.Controls.toolsets)
+	tools, err := run.engine.Tools.Resolve(ctx, x.Authority, x.Release, x.Controls.Toolsets)
 	if err != nil {
 		return toolError(err)
 	}
@@ -197,7 +155,7 @@ func (run *Run) resolve(ctx context.Context) *fault.Error {
 	run.Parsed = updated
 	run.responseMCP = x.Family == wire.Responses && x.Named.ResponsesMCPItems
 	if run.responseMCP {
-		run.responseItems = responseMCPListings(x.Controls.toolsets, tools)
+		run.responseItems = responseMCPListings(x.Controls.Toolsets, tools)
 	}
 	return nil
 }
@@ -331,25 +289,6 @@ func toolError(err error) *fault.Error {
 		return &fault.Error{Status: failure.Status, Type: "invalid_request_error", Code: failure.Code, Message: failure.Message}
 	}
 	return fault.ServerError(http.StatusServiceUnavailable, "tool_execution_unavailable", "The workflow tool service is unavailable.")
-}
-
-func selectToolsets(allowed []string, request *wire.Request) ([]string, *wire.Request, *fault.Error) {
-	raw := request.Field("olp_toolsets")
-	selected, err := mcp.SelectWorkflowToolsets(allowed, raw)
-	if errors.Is(err, mcp.ErrWorkflowToolsetsInvalid) {
-		return nil, nil, fault.InvalidRequest("invalid_toolsets", "Use an array of toolset IDs.", nil)
-	}
-	if err != nil {
-		return nil, nil, fault.InvalidRequest("toolset_not_permitted", "The request can only select distinct toolsets allowed by the route.", nil)
-	}
-	if len(raw) == 0 {
-		return selected, request, nil
-	}
-	stripped, err := request.WithResourceBindings(oif.Change{Pointer: oif.Pointer("", "olp_toolsets"), Remove: true, Reason: "gateway toolset selection"})
-	if err != nil {
-		return nil, nil, fault.InvalidRequest("invalid_toolsets", "The request toolsets could not be processed.", nil)
-	}
-	return selected, stripped, nil
 }
 
 func (run *Run) Start(ctx context.Context, authority authority.Authority) *fault.Error {

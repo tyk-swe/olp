@@ -34,10 +34,10 @@ func OperationForAction(action string) Operation {
 
 func (p AdmissionPlan) Authority(authority keyauthority.Authority, costExempt bool) keyauthority.Authority {
 	if p.Free {
-		return quota.RequestRateAuthority(authority, false)
+		return authority.WithoutLimits(keyauthority.Tokens | keyauthority.Budgets)
 	}
 	if costExempt {
-		return quota.WithoutCostBudgets(authority)
+		return authority.WithoutLimits(keyauthority.Budgets)
 	}
 	return authority
 }

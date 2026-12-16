@@ -17,7 +17,6 @@ type callerBoundary struct {
 	onExceeded             func(*limits.ExceededError) *fault.Error
 	outageKeyID            string
 	tokenFirst             bool
-	skipOwnerPrecheck      bool
 	missingOwner           bool
 	missingSequentialOwner bool
 	endUserFailure         *fault.Error
@@ -48,75 +47,48 @@ func (b callerBoundary) validate() *fault.Error {
 	return nil
 }
 
-func (req KeyRequest) callerBoundaries(authority *keyauthority.Authority) []callerBoundary {
+func (req KeyRequest) callerBoundaries(applicable *keyauthority.ApplicableLimits) []callerBoundary {
 	var boundaries []callerBoundary
-	if agent := authority.DelegationAgentLimits; agent != nil {
-		principal := keyauthority.Authority{ID: agent.ID, LookupID: agent.LookupID, BudgetIncreases: authority.BudgetIncreases, Policy: keyauthority.KeyPolicy{
-			RequestsPerMinute: agent.Limits.RequestsPerMinute, TokensPerMinute: agent.Limits.TokensPerMinute, MaxConcurrency: agent.Limits.MaxConcurrency,
-			DailyCostLimit: agent.Limits.DailyCostLimit, WeeklyCostLimit: agent.Limits.WeeklyCostLimit, MonthlyCostLimit: agent.Limits.MonthlyCostLimit, CostBasis: agent.Limits.CostBasis,
-		}}
-		if keyHasHardLimits(&principal.Policy) {
-			boundary := req.keyBoundary(principal, false)
-			boundary.outageKeyID = agent.ID
-			boundaries = append(boundaries, boundary)
-		}
+	if applicable.Policy(keyauthority.Agent).Limited() {
+		boundaries = append(boundaries, req.keyBoundary(applicable, keyauthority.Agent, false))
 	}
-	boundaries = append(boundaries, buildAggregateBoundaries(authority, req.TTL, req.Cost)...)
-	boundaries = append(boundaries, req.endUserBoundaries(authority)...)
-	if boundary, ok := req.routeBoundary(authority); ok {
-		boundary.skipOwnerPrecheck = req.Route == ""
+	boundaries = append(boundaries, buildAggregateBoundaries(applicable, req.TTL, req.Cost)...)
+	boundaries = append(boundaries, req.endUserBoundaries(applicable)...)
+	if boundary, ok := req.routeBoundary(applicable); ok {
 		boundaries = append(boundaries, boundary)
 	}
-	if request := req.groupRequest(authority); request != nil {
-		boundary := newCallerBoundary(req.Cost.On(*request), *authority.BudgetGroup.ID, "This request exceeds the budget group token limit.", func(ex *limits.ExceededError) *fault.Error {
+	if applicable.Policy(keyauthority.Group).Limited() {
+		request, owner := req.reservation(applicable, keyauthority.Group, false)
+		boundary := newCallerBoundary(request, owner, "This request exceeds the budget group token limit.", func(ex *limits.ExceededError) *fault.Error {
 			return budgetBoundaryError(RateLimitedBasis(ex.Dimension, ex.RetryAfter, ex.Estimate, ex.Basis), "budget group", "budget_group")
 		})
 		boundary.tokenFirst = true
 		boundaries = append(boundaries, boundary)
 	}
-	if keyHasHardLimits(&authority.Policy) {
-		boundary := req.keyBoundary(*authority, fault.ReportsRate(req.Surface))
+	if applicable.Policy(keyauthority.Key).Limited() {
+		boundary := req.keyBoundary(applicable, keyauthority.Key, fault.ReportsRate(req.Surface))
 		boundary.isKey = true
 		boundaries = append(boundaries, boundary)
 	}
 	return boundaries
 }
 
-func (req KeyRequest) keyBoundary(authority keyauthority.Authority, report bool) callerBoundary {
-	policy := authority.Policy
-	request := req.Cost.On(admission.Request{
-		Lookup: authority.LimitsLookup(), LeaseTTL: req.TTL,
-		Rate: admission.RateLimits{
-			RequestsPerMinute: policy.RequestsPerMinute, TokensPerMinute: policy.TokensPerMinute, MaxConcurrency: policy.MaxConcurrency,
-			Tokens: req.Tokens, Report: report,
-		},
-		Cost: authority.KeyCostBoundary().Budget,
-	})
-	boundary := newCallerBoundary(request, authority.ID, "This request needs more tokens than the API key tokens per minute limit allows.", func(ex *limits.ExceededError) *fault.Error {
+func (req KeyRequest) reservation(l *keyauthority.ApplicableLimits, scope keyauthority.Scope, report bool) (admission.Request, string) {
+	p := l.Policy(scope)
+	b := l.Boundary(scope)
+	return req.Cost.On(admission.Request{Lookup: b.Lookup, LeaseTTL: req.TTL, Cost: b.Budget, Rate: admission.RateLimits{
+		RequestsPerMinute: p.RequestsPerMinute, TokensPerMinute: p.TokensPerMinute, MaxConcurrency: p.MaxConcurrency, Tokens: req.Tokens, Report: report,
+	}}), b.Owner.ID
+}
+
+func (req KeyRequest) keyBoundary(l *keyauthority.ApplicableLimits, scope keyauthority.Scope, report bool) callerBoundary {
+	request, owner := req.reservation(l, scope, report)
+	boundary := newCallerBoundary(request, owner, "This request needs more tokens than the API key tokens per minute limit allows.", func(ex *limits.ExceededError) *fault.Error {
 		failure := RateLimitedBasis(ex.Dimension, ex.RetryAfter, ex.Estimate, ex.Basis)
 		failure.Rate = ex.Rate
 		return failure
 	})
+	boundary.outageKeyID = owner
 	boundary.tokenFirst = true
 	return boundary
-}
-
-func (req KeyRequest) groupRequest(authority *keyauthority.Authority) *admission.Request {
-	group := authority.BudgetGroup
-	if group.ID == nil {
-		return nil
-	}
-	owner := limits.Owner{ID: *group.ID, Kind: limits.OwnerGroup, Basis: limits.Basis(group.Limits.CostBasis)}
-	request := admission.Request{
-		Lookup: limits.BudgetGroupLookup(owner.ID), LeaseTTL: req.TTL,
-		Rate: admission.RateLimits{
-			RequestsPerMinute: group.Limits.RequestsPerMinute, TokensPerMinute: group.Limits.TokensPerMinute, MaxConcurrency: group.Limits.MaxConcurrency,
-			Tokens: req.Tokens,
-		},
-		Cost: limits.Budget(owner, group.Limits.DailyCostLimit, group.Limits.WeeklyCostLimit, group.Limits.MonthlyCostLimit, authority.BudgetIncreases[owner.ID]),
-	}
-	if !request.HasHardLimits() {
-		return nil
-	}
-	return &request
 }

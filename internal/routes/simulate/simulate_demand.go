@@ -29,9 +29,8 @@ func tokenDemand(estimated, output *int64) (*routing.TokenDemand, error) {
 
 type simulatedDemand struct {
 	fixed                  *routing.TokenDemand
-	fixedMultiReply        *int64
-	uncappedCompletions    int64
-	preparedReplies        map[string]*int64
+	requestSource          *wire.Request
+	fixedEstimate          estimate.Estimate
 	prompt                 *estimate.Prompt
 	output                 *int64
 	sampleGeneration       bool
@@ -45,37 +44,32 @@ type simulatedEstimate struct {
 }
 
 func newSimulatedDemand(parsed *wire.Request, input simulationInput, fixed *routing.TokenDemand) *simulatedDemand {
-	d := &simulatedDemand{fixed: fixed, output: input.MaxOutputTokens, sampleGeneration: parsed != nil && input.Operation == "generation"}
-	if d.sampleGeneration {
-		d.retainedContextUnknown = hasUnmeasuredContext(parsed)
-		if input.EstimatedInputTokens != nil {
-			d.fixed = &routing.TokenDemand{EstimatedInputTokens: *input.EstimatedInputTokens, MaxOutputTokens: d.outputBound(parsed)}
-		}
+	d := &simulatedDemand{fixed: fixed, requestSource: parsed, output: input.MaxOutputTokens, sampleGeneration: parsed != nil && input.Operation == "generation"}
+	if parsed == nil {
+		return d
 	}
-	if parsed != nil && input.EstimatedInputTokens == nil {
+	d.retainedContextUnknown = d.sampleGeneration && hasUnmeasuredContext(parsed)
+	if input.EstimatedInputTokens == nil {
 		d.prompt = d.walk(parsed)
 	} else if d.sampleGeneration {
-		output, candidates := estimate.OutputBounds(parsed, nil)
-		if parsed.Family == wire.Completions && d.fixed.MaxOutputTokens == nil {
-			d.uncappedCompletions = candidates
-		}
-		if candidates > 1 {
-			d.fixedMultiReply = new(estimate.ReplyTokens(cmp.Or(d.output, output), candidates))
-		}
+		d.fixedEstimate = d.fixedInput(parsed)
+		d.fixed = routing.DemandFromEstimate(d.fixedEstimate)
 	}
 	return d
 }
 
+func (d *simulatedDemand) fixedInput(request *wire.Request) estimate.Estimate {
+	e := estimate.FixedInput(request, d.fixed.EstimatedInputTokens)
+	e.Output = cmp.Or(d.output, e.Output)
+	return e
+}
+
 func (d *simulatedDemand) forLeg() *simulatedDemand {
-	leg := *d
-	switch {
-	case d.prompt != nil:
-		leg.estimates = make(map[string]simulatedEstimate)
-	case d.uncappedCompletions > 0:
-		leg.preparedReplies = make(map[string]*int64)
-	default:
+	if d.prompt == nil {
 		return d
 	}
+	leg := *d
+	leg.estimates = make(map[string]simulatedEstimate)
 	return &leg
 }
 
@@ -84,13 +78,6 @@ func (d *simulatedDemand) walk(request *wire.Request) *estimate.Prompt {
 		return estimate.WalkWithBreakdown(request)
 	}
 	return estimate.Walk(request)
-}
-
-func (d *simulatedDemand) outputBound(request *wire.Request) *int64 {
-	if d.output != nil {
-		return d.output
-	}
-	return routing.EffectiveOutputLimit(request)
 }
 
 func (d *simulatedDemand) request() *routing.TokenDemand {
@@ -102,62 +89,36 @@ func (d *simulatedDemand) request() *routing.TokenDemand {
 	return routing.DemandFromEstimate(e)
 }
 
-func (d *simulatedDemand) sourceDemand() func(routing.Provider, routing.Target) *routing.TokenDemand {
+func (d *simulatedDemand) sourceDemand() func(routing.Target) *routing.TokenDemand {
 	if d.prompt == nil {
 		return nil
 	}
-	return func(_ routing.Provider, target routing.Target) *routing.TokenDemand { return d.source(target) }
+	return func(target routing.Target) *routing.TokenDemand {
+		return routing.DemandFromEstimate(d.measure(target, d.prompt))
+	}
 }
 
-func (d *simulatedDemand) source(target routing.Target) *routing.TokenDemand {
+func (d *simulatedDemand) prepared(target routing.Target, request *wire.Request) (*routing.TokenDemand, routing.PricingInput) {
 	if d.prompt == nil {
-		return d.fixed
+		if !d.sampleGeneration {
+			return d.fixed, routing.PricingInput{}
+		}
+		return d.preparedDemand(d.fixedEstimate, d.fixedInput(request))
 	}
-	return d.measure(target, d.prompt)
-}
-
-func (d *simulatedDemand) prepared(target routing.Target, request *wire.Request) *routing.TokenDemand {
-	if d.preparedReplies != nil && request.Family == wire.Chat {
-		output, candidates := estimate.OutputBounds(request, nil)
-		d.preparedReplies[target.ID] = new(estimate.ReplyTokens(output, max(d.uncappedCompletions, candidates)))
-	}
-	if d.prompt == nil {
-		return d.fixed
-	}
+	source := d.estimates[target.ID].Estimate
 	prompt := d.walk(request)
 	prompt.Follow(d.prompt)
-	return d.measure(target, prompt)
+	return d.preparedDemand(source, d.measure(target, prompt))
 }
 
-func (d *simulatedDemand) measure(target routing.Target, prompt *estimate.Prompt) *routing.TokenDemand {
+func (d *simulatedDemand) preparedDemand(source, effective estimate.Estimate) (*routing.TokenDemand, routing.PricingInput) {
+	bounds := estimate.PreparedBounds(d.requestSource, source, effective)
+	return routing.DemandFromEstimate(effective), routing.TokenExposure(bounds.Input, bounds.Reply)
+}
+
+func (d *simulatedDemand) measure(target routing.Target, prompt *estimate.Prompt) estimate.Estimate {
 	e := prompt.Estimate(catalog.TokenCounter(target.ProviderModel), nil)
-	d.estimates[target.ID] = simulatedEstimate{Estimate: e, retainedContextUnknown: d.sampleGeneration && hasUnmeasuredContext(prompt.Request())}
 	e.Output = cmp.Or(d.output, e.Output)
-	return routing.DemandFromEstimate(e)
-}
-
-func (d *simulatedDemand) costTokens(target routing.Target, operation string) (input, reply int64, known bool) {
-	if d.prompt != nil {
-		source := d.prompt.Estimate(catalog.TokenCounter(target.ProviderModel), nil)
-		prepared, found := d.estimates[target.ID]
-		if !found {
-			prepared.Estimate = source
-		}
-		if d.output != nil {
-			source.Output, prepared.Output = d.output, d.output
-		}
-		bounds := estimate.PreparedBounds(d.prompt.Request(), source, prepared.Estimate)
-		return bounds.Input, bounds.Reply, true
-	}
-	if d.fixed == nil {
-		return 0, 0, false
-	}
-	output := cmp.Or(d.preparedReplies[target.ID], d.fixedMultiReply, d.fixed.MaxOutputTokens)
-	if output != nil {
-		return d.fixed.EstimatedInputTokens, *output, true
-	}
-	if operation == "generation" {
-		return d.fixed.EstimatedInputTokens, estimate.DefaultOutputTokens, true
-	}
-	return d.fixed.EstimatedInputTokens, 0, true
+	d.estimates[target.ID] = simulatedEstimate{Estimate: e, retainedContextUnknown: d.sampleGeneration && hasUnmeasuredContext(prompt.Request())}
+	return e
 }

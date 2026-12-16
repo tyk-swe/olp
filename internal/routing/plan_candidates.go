@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/tyk-swe/olp/internal/domain/operations/registry"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/usage/rates"
 )
@@ -70,22 +71,27 @@ func (e candidateEvaluator) evaluate(target Target) rankedCandidate {
 	row.decision.MaxOutputTokens = ptr.Clone(metadata.MaxOutputTokens)
 	demand := e.options.TokenDemand
 	if e.options.Demand != nil && (!e.options.Live || e.options.EstimateCost || metadata.ContextLength != nil || metadata.MaxOutputTokens != nil) {
-		demand = e.options.Demand(cloneProvider(provider), cloneTarget(target))
+		demand = e.options.Demand(cloneTarget(target))
 	}
-	if demand != nil {
-		input := demand.EstimatedInputTokens
-		row.decision.EstimatedInputTokens = &input
-		row.decision.RequestedOutputTokens = ptr.Clone(demand.MaxOutputTokens)
-	}
+	row.recordDemand(demand)
 	row.decision.Price = e.options.Inputs.Price(string(provider.Kind), provider.ID, provider.VendorID, target.ProviderModel, e.operation, e.now)
-	row.attempt.Discount = e.options.Inputs.Discount(string(provider.Kind), provider.ID, provider.VendorID, e.now)
+	discount := e.options.Inputs.Discount(string(provider.Kind), provider.ID, provider.VendorID, e.now)
 	row.decision.MaxCost = ptr.Clone(e.policy.MaxCost)
-	if e.options.EstimateCost && e.options.WorstCost != nil {
-		row.decision.EstimatedCost = estimatedCost(provider, row.decision.Price, row.attempt.Discount, demand, e.now, e.options.WorstCost, target)
-	}
 	row.decision.Performance = e.options.Inputs.Metrics(provider.ID, target.ProviderModel, e.operation, e.mode, e.now)
-	reason := e.qualify(&row, provider, exists, target, metadata, demand)
 	targetID, err := target.routingUUID.resolve(target.RoutingID)
+	pricing := e.options.Pricing
+	if !pricing.Known() && !e.lazyPrepare {
+		pricing = demand.exposure(e.operation)
+	}
+	row.attempt = Attempt{
+		TargetID: target.ID, ProviderID: target.ProviderID, ProviderRevisionID: provider.RevisionID,
+		ProviderKind: string(provider.Kind), UpstreamModel: target.ProviderModel, VendorID: provider.VendorID,
+		Timeout: time.Duration(target.Timeout) * time.Millisecond, Priority: target.Priority,
+		Score:    Score(e.routeID, targetID, target.Weight, e.operation, e.surface, e.mode, e.affinity),
+		Strategy: e.policy.Strategy, PolicyDigest: e.policy.Digest, Performance: row.decision.Performance,
+		Price: row.decision.Price, Discount: discount, Pricing: pricing,
+	}
+	reason := e.qualify(&row, provider, exists, target, metadata, demand)
 	if err != nil {
 		reason = "target_unknown"
 	}
@@ -94,7 +100,6 @@ func (e candidateEvaluator) evaluate(target Target) rankedCandidate {
 	} else {
 		row.decision.Eligible = true
 	}
-	row.attempt = Attempt{TargetID: target.ID, ProviderID: target.ProviderID, ProviderRevisionID: provider.RevisionID, ProviderKind: string(provider.Kind), UpstreamModel: target.ProviderModel, Timeout: time.Duration(target.Timeout) * time.Millisecond, Priority: target.Priority, Score: Score(e.routeID, targetID, target.Weight, e.operation, e.surface, e.mode, e.affinity), Strategy: e.policy.Strategy, PolicyDigest: e.policy.Digest, Price: row.decision.Price, Discount: row.attempt.Discount, Performance: row.decision.Performance, VendorID: provider.VendorID}
 	perf := row.decision.Performance
 	if e.policy.Strategy == strategyLatency && e.policy.Preferences.PreferredMaxLatencyMS != nil && (perf == nil || perf.LatencyMS > float64(*e.policy.Preferences.PreferredMaxLatencyMS)) {
 		row.preference = 1
@@ -149,27 +154,18 @@ func (e candidateEvaluator) qualify(row *rankedCandidate, provider Provider, exi
 			reason = noSlotReason(row.skipped)
 		}
 	}
+	if reason == "" && !excluded && !registry.PolicyFor(e.operation).BoundedWork {
+		if refusal := e.options.WorkLimits.CheckUnbounded(&e.route, &provider, target.ProviderModel, row.slots, e.options.CallerCostExempt); refusal != nil {
+			row.decision.Incompatibility = refusal
+			return refusal.Code
+		}
+	}
 	if reason == "" && !excluded && e.options.Prepare != nil && !e.lazyPrepare {
 		reason = e.applyPrepared(row, provider, target, metadata)
 	}
-	if reason == "" && e.options.WorstCost != nil && (e.policy.MaxCost != nil || e.policy.Strategy == strategyBoundedCost && e.operation == "generation") {
-		if bound, ok := e.options.WorstCost(cloneProvider(provider), cloneTarget(target), clonePrice(row.decision.Price), cloneDiscount(row.attempt.Discount)); ok {
-			row.bound = &bound
-		}
-	}
-	if reason == "" && e.policy.MaxCost != nil && e.options.WorstCost != nil && provider.CommitmentAt(e.now) == nil {
-		if row.bound == nil {
-			reason = "cost_limit_exceeded"
-		} else {
-			costStr := row.bound.Cost.String()
-			ok := lessOrEqual(&costStr, e.policy.MaxCost)
-			if e.policy.maxCostRat.set {
-				ok = lessOrEqualRat(&costStr, e.policy.maxCostRat)
-			}
-			if !ok {
-				reason = "cost_limit_exceeded"
-			}
-		}
+	row.attempt.Pricing = row.attempt.Pricing.ForOperation(e.operation)
+	if priceReason := e.price(row, reason == ""); reason == "" {
+		reason = priceReason
 	}
 	if excluded {
 		row.allowed = reason == ""
@@ -189,8 +185,8 @@ func CheckPrepared(policy EffectivePolicy, provider Provider, model string, pric
 	return constraintReason(policy, provider, metadata, price, prepared.Parameters)
 }
 
-func prepareRankedCandidates(rows []rankedCandidate, policy EffectivePolicy, options Options) bool {
-	eval := candidateEvaluator{policy: policy, options: options, now: options.Now}
+func prepareRankedCandidates(rows []rankedCandidate, policy EffectivePolicy, operation string, options Options) bool {
+	eval := candidateEvaluator{operation: operation, policy: policy, options: options}
 	foundPrimary := false
 	anyFailed := false
 	for i := range rows {
@@ -233,15 +229,25 @@ func (e candidateEvaluator) applyPrepared(row *rankedCandidate, provider Provide
 	if reason == "" {
 		reason = constraintReason(e.policy, provider, metadata, row.decision.Price, prepared.Parameters)
 	}
-	if prepared.Demand != nil {
-		input := prepared.Demand.EstimatedInputTokens
-		row.decision.EstimatedInputTokens = &input
-		row.decision.RequestedOutputTokens = ptr.Clone(prepared.Demand.MaxOutputTokens)
-		if e.options.EstimateCost && e.options.WorstCost != nil {
-			row.decision.EstimatedCost = estimatedCost(provider, row.decision.Price, row.attempt.Discount, prepared.Demand, e.now, e.options.WorstCost, target)
-		}
+	row.recordDemand(prepared.Demand)
+	if prepared.Pricing.Known() {
+		row.attempt.Pricing = prepared.Pricing
+	} else if prepared.Demand != nil {
+		row.attempt.Pricing = prepared.Demand.exposure(e.operation)
 	}
 	return reason
+}
+
+func (row *rankedCandidate) recordDemand(demand *TokenDemand) {
+	if demand == nil {
+		return
+	}
+	row.decision.EstimatedInputTokens = new(demand.EstimatedInputTokens)
+	row.decision.RequestedOutputTokens = ptr.Clone(demand.MaxOutputTokens)
+	row.floorInput = demand.EstimatedInputTokens
+	if demand.pricing.tokens {
+		row.floorInput = demand.pricing.input
+	}
 }
 
 func orderCandidates(rows []rankedCandidate, strategy, operation string) {

@@ -205,13 +205,12 @@ func containsReference(v oif.Value) bool {
 
 // admitCacheAware takes only request/concurrency reservations before lookup.
 // Misses then reserve the remaining dimensions; both leases settle once.
-func (s *Service) Admit(ctx context.Context, c *State, x *Request, authority *keyauthority.Authority, req quota.KeyRequest, admit *quota.Admission) (*admission.Lease, *fault.Error) {
+func (s *Service) Admit(ctx context.Context, c *State, x *Request, applicable keyauthority.ApplicableLimits, req quota.KeyRequest, admit *quota.Admission) (*admission.Lease, *fault.Error) {
 	if c == nil || c.result == "bypass" {
-		return admit.ReserveKey(ctx, authority, req)
+		return admit.ReserveKey(ctx, applicable, req)
 	}
-	rates := quota.FilterAuthorityLimits(*authority, quota.LimitFilter{Requests: true, Concurrency: true})
-	rateRequest := quota.KeyRequest{Surface: req.Surface, Route: req.Route, TTL: req.TTL}
-	lease, e := admit.ReserveKey(ctx, &rates, rateRequest)
+	rateRequest := quota.KeyRequest{Exclude: req.Exclude | keyauthority.Tokens | keyauthority.Budgets, Surface: req.Surface, TTL: req.TTL}
+	lease, e := admit.ReserveKey(ctx, applicable, rateRequest)
 	c.rateLease = lease
 	if e != nil {
 		return nil, e
@@ -219,9 +218,7 @@ func (s *Service) Admit(ctx context.Context, c *State, x *Request, authority *ke
 	if e := s.lookup(ctx, c, x); e != nil {
 		return nil, e
 	}
-	remainingRequest, filter := c.remainingReservation(req, x.AccountingID)
-	remainder := quota.FilterAuthorityLimits(*authority, filter)
-	remaining, e := admit.ReserveKey(ctx, &remainder, remainingRequest)
+	remaining, e := admit.ReserveKey(ctx, applicable, c.remainingReservation(req, x.AccountingID))
 	if e == nil && c.entry != nil {
 		c.admitted = true
 		c.result = c.lookupResult()
@@ -229,15 +226,22 @@ func (s *Service) Admit(ctx context.Context, c *State, x *Request, authority *ke
 	return remaining, e
 }
 
-func (c *State) remainingReservation(req quota.KeyRequest, accountingID string) (quota.KeyRequest, quota.LimitFilter) {
+func (c *State) remainingReservation(req quota.KeyRequest, accountingID string) quota.KeyRequest {
+	excluded := req.Exclude | keyauthority.Requests | keyauthority.Concurrency
 	if c.entry == nil {
-		return req, quota.LimitFilter{Tokens: true, Budgets: true}
+		return quota.KeyRequest{Surface: req.Surface, TTL: req.TTL, Tokens: req.Tokens, Cost: req.Cost, Exclude: excluded}
 	}
 	tokens := c.hitTokens()
+	if tokens <= 0 {
+		excluded |= keyauthority.Tokens
+	}
+	if !slices.Contains(c.policy.CountHitsAgainst, "budgets") {
+		excluded |= keyauthority.Budgets
+	}
 	return quota.KeyRequest{
-		Surface: req.Surface, Route: req.Route, TTL: req.TTL, Tokens: tokens,
+		Surface: req.Surface, TTL: req.TTL, Tokens: tokens, Exclude: excluded,
 		Cost: quota.CostReservation{Amount: c.budgetCost, Charge: c.budgetCharge, RequestID: accountingID},
-	}, quota.LimitFilter{Tokens: tokens > 0, Budgets: slices.Contains(c.policy.CountHitsAgainst, "budgets")}
+	}
 }
 
 func (c *State) hitTokens() int64 {

@@ -19,6 +19,7 @@ import (
 	"github.com/tyk-swe/olp/internal/guardrails"
 	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/identity/workload"
+	"github.com/tyk-swe/olp/internal/limits"
 	"github.com/tyk-swe/olp/internal/limits/admission"
 	"github.com/tyk-swe/olp/internal/mcp/accounting"
 	"github.com/tyk-swe/olp/internal/mcp/messages"
@@ -350,9 +351,12 @@ type executionPolicies struct{ engine *guardrails.Engine }
 
 func (p executionPolicies) ToolGuardrailEngine(string, string) *guardrails.Engine { return p.engine }
 
-type executionLimiter struct{}
+type executionLimiter struct{ record func(admission.Request) }
 
-func (executionLimiter) Reserve(context.Context, admission.Request) (*admission.Lease, error) {
+func (l executionLimiter) Reserve(_ context.Context, req admission.Request) (*admission.Lease, error) {
+	if l.record != nil {
+		l.record(req)
+	}
 	return nil, nil
 }
 
@@ -488,5 +492,31 @@ func TestExecuteToolSpanOnlyForDispatchedCalls(t *testing.T) {
 	want := attribute.NewSet(attribute.String("olp.toolset_id", fixture.request.ToolsetID), attribute.String("gen_ai.tool.name", fixture.request.Tool.Alias), attribute.String("gen_ai.operation.name", "execute_tool"))
 	if !got.Equals(&want) {
 		t.Fatalf("tool span attributes %v, want %v", got.ToSlice(), want.ToSlice())
+	}
+}
+
+func TestWorkflowToolsReuseCallerRates(t *testing.T) {
+	t.Parallel()
+	policy := authority.AdmissionLimits{MaxConcurrency: new(int64(2)), DailyCostLimit: new("1"), TokensPerMinute: new(int64(5))}
+	caller := authority.Authority{LookupID: "rotated", LimitLookupID: "stable", Policy: authority.KeyPolicy{RequestsPerMinute: new(int64(10))},
+		BudgetGroup:           authority.BudgetGroupPolicy{ID: new("group"), Limits: policy},
+		DelegationAgentLimits: &authority.DelegationAgentLimits{LookupID: "agent", Limits: policy}}
+	reserve := func(run string) []string {
+		var counters []string
+		executor := Executor{limiter: executionLimiter{record: func(req admission.Request) {
+			if req.Cost != nil || req.Rate.TokensPerMinute != nil {
+				t.Fatal("tool rate reservation included spend or tokens")
+			}
+			counters = append(counters, req.Lookup)
+		}}}
+		if _, failure, _ := executor.reserveToolRate(t.Context(), CallRequest{Authority: caller, RunID: run}); failure != nil {
+			t.Fatal(failure)
+		}
+		return counters
+	}
+	workflow := reserve("run")
+	direct := reserve("")
+	if len(workflow) != 2 || !slices.Equal(direct, append(workflow, "stable", limits.BudgetGroupLookup("group"), "agent")) {
+		t.Fatal("workflow and direct tool counters", workflow, direct)
 	}
 }

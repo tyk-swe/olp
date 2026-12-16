@@ -80,9 +80,13 @@ cover both that retry and an edit after a confirmed rejection.
 Published previews, draft previews and fixture comparisons all call `explain`
 in `internal/routes/simulate`. It walks the routes with `routing.RouteWalk`
 and calls `routing.Select` for each leg. The request keeps its original slug
-and resolved attribution. Each destination checks route access, credential
-eligibility and target limits. Keep response formatting separate from planning
-so every preview follows the same selectors and fallbacks.
+and resolved attribution. [Each leg](../../internal/routes/simulate/explain_leg.go)
+supplies the named route's limits, credential eligibility and a preparation
+function. `routing` returns the ordered attempts, costs and reasons for
+exclusion. For example, a shared token quota on the selected model can yield
+`unbounded_work_budget` before an attempt is assigned. The inspector renders
+that refusal alongside the request details. See [ordinary execution](gateway.md#ordinary-execution)
+for the corresponding live checks.
 
 The published [simulation request](../../management/openapi/routes.json)
 nests the operation name, optional route and request body under `operation`.

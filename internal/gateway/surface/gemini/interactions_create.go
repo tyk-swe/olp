@@ -142,7 +142,7 @@ func (t turn) admitGeneration(input gemini.InteractionRequest) (*routing.Route, 
 		return nil, e
 	}
 	if input.Background {
-		if e := quota.UnboundedWorkLimits(t.x.AdmissionAuthority(t.authority), nil, nil, route); e != nil {
+		if e := quota.UnboundedWorkLimits(t.x.AdmissionAuthority(t.authority), route, nil, "", nil); e != nil {
 			return nil, e
 		}
 	}

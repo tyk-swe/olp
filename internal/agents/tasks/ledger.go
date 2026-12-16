@@ -55,7 +55,7 @@ func (l *Store) reserve(ctx context.Context, authority keyauthority.Authority, r
 	if l == nil || l.pool == nil || l.debits == nil || l.syncer == nil || l.auth == nil || authority.ProjectID == nil || revision.Definition.Agent == nil || revision.Definition.Agent.MessagePrice == "" || releaseID == "" {
 		return reservation{}, debits.ErrAuthority
 	}
-	boundaries := authority.CostBoundaries("")
+	boundaries := authority.LimitsFor("").CostBoundaries()
 	if !boundaries.Resolved {
 		return reservation{}, debits.ErrAuthority
 	}

@@ -49,16 +49,32 @@ func (s Shares) Of(class string) int64 {
 	return s.Normal
 }
 
-// UnboundedWorkBudgeted reports route and provider caps that need a bound on
-// provider work. The caller supplies only a slot eligible for this request.
-// Caller-paid exemptions waive cost caps, never token caps.
-func UnboundedWorkBudgeted(provider *Provider, slot *Slot, route *Route, costExempt bool) bool {
-	if provider != nil && provider.Limits.TokenLimited() || slot.TokenLimited() {
-		return true
+const UnboundedWorkBudget = "unbounded_work_budget"
+
+type WorkLimits struct {
+	Tokens, Costs bool
+	NamedBudget   *CostLimits
+}
+
+func (c *CostLimits) limited() bool {
+	return c != nil && (c.DailyCostLimit != nil || c.MonthlyCostLimit != nil)
+}
+
+func SupplyCostLimited(route *Route, provider *Provider, slots []Slot) bool {
+	return route != nil && route.Budget.limited() ||
+		provider != nil && provider.supply().Costs() != nil ||
+		slices.ContainsFunc(slots, func(slot Slot) bool { return slot.Costs() != nil })
+}
+
+func (l WorkLimits) CheckUnbounded(route *Route, provider *Provider, model string, slots []Slot, callerCostExempt bool) *Incompatibility {
+	exempt := callerCostExempt && (provider == nil || provider.CredentialSource == "caller")
+	_, _, shared := provider.SharedTokenQuotaFor(model)
+	if l.Tokens || shared || provider != nil && provider.Limits.TokenLimited() ||
+		slices.ContainsFunc(slots, func(slot Slot) bool { return slot.TokenLimited() }) ||
+		!exempt && (l.Costs || l.NamedBudget.limited() || SupplyCostLimited(route, provider, slots)) {
+		return &Incompatibility{Code: UnboundedWorkBudget, Field: "/limits", Requirement: "bounded_provider_work", Message: "Decisions cannot enforce token or cost budgets."}
 	}
-	return !costExempt && (route != nil && route.Budget != nil && (route.Budget.DailyCostLimit != nil || route.Budget.MonthlyCostLimit != nil) ||
-		provider != nil && provider.Limits != nil && provider.Limits.Costs() != nil ||
-		slot != nil && slot.Costs() != nil)
+	return nil
 }
 
 // Costs returns the spend caps, or nil when neither is declared.

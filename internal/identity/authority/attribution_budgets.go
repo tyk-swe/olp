@@ -58,16 +58,3 @@ func (b AttributionBudgets) Equal(other AttributionBudgets) bool {
 	}
 	return bytes.Equal(left, right)
 }
-
-// Matches avoids cost estimation for a request outside every allocation.
-func (b AttributionBudgets) Matches(labels map[string]string) bool {
-	if len(b) == 0 {
-		return false
-	}
-	for key, value := range labels {
-		if policy, ok := b[key][value]; ok && policy.Limited() {
-			return true
-		}
-	}
-	return false
-}

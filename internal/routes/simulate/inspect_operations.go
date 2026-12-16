@@ -97,7 +97,11 @@ func inspectionUnaryAccept(route routing.Route, sourceRoute string, source oif.R
 		summary := inspectRequest(plan.Prepared().Document(), plan.Prepared().Provenance())
 		result.EffectiveRequest = &summary
 		result.Status = "admitted"
-		return &routing.CandidatePreparation{Parameters: routing.Listed(plan.Parameters()), Demand: demand}, nil
+		pricing := routing.TokenExposure(plan.Estimate(), 0)
+		if demand != nil {
+			pricing = routing.TokenExposure(demand.EstimatedInputTokens, 0)
+		}
+		return &routing.CandidatePreparation{Parameters: routing.Listed(plan.Parameters()), Demand: demand, Pricing: pricing}, nil
 	}
 	return prepare, details
 }
@@ -154,7 +158,7 @@ func inspectionMediaAccept(route routing.Route, source *media.Request, dialect s
 			}
 		}
 		result.Status = "admitted"
-		return &routing.CandidatePreparation{Parameters: routing.Listed(parameters), Demand: demand}, nil
+		return &routing.CandidatePreparation{Parameters: routing.Listed(parameters), Demand: demand, Pricing: routing.MediaUsage(source.VideoSeconds())}, nil
 	}
 	return prepare, details
 }

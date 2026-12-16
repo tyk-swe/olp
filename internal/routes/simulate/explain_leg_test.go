@@ -2,6 +2,7 @@ package simulate
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,6 +16,9 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/cache"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
+	"github.com/tyk-swe/olp/internal/limits"
+	"github.com/tyk-swe/olp/internal/mcp"
+	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/internal/usage/rates"
 	"github.com/tyk-swe/olp/internal/usage/signals"
@@ -158,7 +162,7 @@ func TestExplainKeepsWeightedOrderWhenCallerCostExempt(t *testing.T) {
 	t.Parallel()
 	fixed := func(name string) string { return uuid.NewSHA1(uuid.Nil, []byte(name)).String() }
 	cheap, dear := fixed("cheap"), fixed("dear")
-	explain := func(exempt bool, strategy string) []inspectedDecision {
+	explain := func(exempt bool, strategy string, ceiling *string) []inspectedDecision {
 		t.Helper()
 		now := time.Now()
 		slots := []routing.Slot{{ID: uuid.NewString(), Name: "caller", Enabled: true, Weight: 1, CredentialID: new(uuid.NewString())}}
@@ -180,7 +184,7 @@ func TestExplainKeepsWeightedOrderWhenCallerCostExempt(t *testing.T) {
 		}
 		inputs := signals.New(signals.Data{RefreshedAt: now, Prices: []rates.RoutingPrice{price(cheap, "1", "10"), price(dear, "4", "2")}})
 		input := simulationInput{Operation: "generation", simulationOptions: simulationOptions{
-			Surface: "openai", Mode: "unary", Seed: "seed", Preferences: &routing.Preferences{Strategy: &strategy},
+			Surface: "openai", Mode: "unary", Seed: "seed", Preferences: &routing.Preferences{Strategy: &strategy, MaxCost: ceiling},
 			EstimatedInputTokens: new(int64(10000)), MaxOutputTokens: new(int64(1000)),
 		}}
 		s := NewAPI(&access.Server{}, Config{})
@@ -189,6 +193,9 @@ func TestExplainKeepsWeightedOrderWhenCallerCostExempt(t *testing.T) {
 		result, err := s.explain(state, snapshot, route, input)
 		if err != nil || len(result) != len(route.Targets) {
 			t.Fatalf("simulation: %+v %v", result, err)
+		}
+		if ceiling != nil {
+			return result
 		}
 		for _, decision := range result {
 			if decision.Attempt == nil {
@@ -200,14 +207,19 @@ func TestExplainKeepsWeightedOrderWhenCallerCostExempt(t *testing.T) {
 	providers := func(decisions []inspectedDecision) []string {
 		return []string{decisions[0].ProviderID, decisions[1].ProviderID}
 	}
-	if ranked := explain(false, "bounded_cost"); !slices.Equal(providers(ranked), []string{cheap, dear}) {
+	if ranked := explain(false, "bounded_cost", nil); !slices.Equal(providers(ranked), []string{cheap, dear}) {
 		t.Fatalf("a priced route is not ordered by upper estimate: %v", providers(ranked))
 	}
-	weighted := providers(explain(true, "weighted"))
+	weighted := providers(explain(true, "weighted", nil))
 	if slices.Equal(weighted, []string{cheap, dear}) {
 		t.Fatalf("fixture weights do not separate weighted from cost order: %v", weighted)
 	}
-	exempt := explain(true, "bounded_cost")
+	for _, decision := range explain(true, "bounded_cost", new("1")) {
+		if decision.Attempt != nil || decision.Eligible || ptr.Value(decision.Reason) != "cost_limit_exceeded" || decision.EstimatedCost == nil || decision.EstimatedCost.Maximum == "0" {
+			t.Fatalf("caller-paid estimate cannot satisfy an explicit ceiling: %+v", decision.Decision)
+		}
+	}
+	exempt := explain(true, "bounded_cost", nil)
 	if !slices.Equal(providers(exempt), weighted) {
 		t.Fatalf("exempt route ordered %v, the gateway dispatches %v", providers(exempt), weighted)
 	}
@@ -385,6 +397,163 @@ func TestExplainMediaStreamingSelector(t *testing.T) {
 		}
 		if len(decisions) != 2 || !decisions[0].Eligible || decisions[0].TargetID != tc.target || decisions[1].Eligible {
 			t.Errorf("%s preview with %q expected target %s, got %+v", tc.mode, tc.request, tc.target, decisions)
+		}
+	}
+}
+
+func TestExplainUnboundedDecisionLimits(t *testing.T) {
+	t.Parallel()
+	snapshot, route := contextPreviewFixture()
+	route.Operations, route.Targets = []string{"decision"}, route.Targets[:1]
+	route.ProjectID = new(uuid.NewString())
+	target := route.Targets[0]
+	provider := snapshot.Providers[target.ProviderID]
+	provider.ProjectID = route.ProjectID
+	provider.Capabilities = []routing.Capability{{Model: target.ProviderModel, Operation: "decision", Surface: "gemini", Mode: "unary"}}
+	slot := routing.Slot{ID: uuid.NewString(), Enabled: true, Weight: 1, CredentialID: new(uuid.NewString())}
+	limited := routing.Slot{ID: uuid.NewString(), Enabled: true, Weight: 1, CredentialID: new(uuid.NewString()), Limits: routing.Limits{OutputTokensPerMinute: new(int64(5))}}
+	provider.Slots = []routing.Slot{slot, limited}
+	input := simulationInput{Operation: "decision", simulationOptions: simulationOptions{Surface: "gemini", Mode: "unary"}}
+	s := NewAPI(&access.Server{}, Config{})
+	for _, tc := range []struct {
+		name                       string
+		model                      string
+		limitedSlot                bool
+		delegate, fallback, exempt bool
+		wantEligible               bool
+	}{
+		{name: "quota for selected model", model: target.ProviderModel},
+		{name: "other model and revoked slot", model: "other", wantEligible: true},
+		{name: "eligible slot with output limit", limitedSlot: true},
+		{name: "budget on named route", delegate: true},
+		{name: "budget on named route after fallback", fallback: true},
+		{name: "caller waives money", delegate: true, exempt: true, wantEligible: true},
+		{name: "caller still pays tokens", delegate: true, exempt: true, limitedSlot: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			current := provider
+			if tc.model != "" {
+				current.SharedTokenQuotas = []routing.SharedTokenQuota{{Model: tc.model, Group: "shared", TokensPerMinute: 10}}
+			}
+			if tc.exempt {
+				current.CredentialSource = "caller"
+			}
+			snapshot.Providers[provider.ID] = current
+			leg, request := route, input
+			leg.CallerCostExempt = tc.exempt
+			named := leg
+			if tc.delegate || tc.fallback {
+				named.ID, named.RoutingID = uuid.NewString(), uuid.NewString()
+				named.Slug = "primary"
+				named.Budget = &routing.CostLimits{DailyCostLimit: new("2")}
+			}
+			if tc.delegate {
+				named.Selectors = []routing.Selector{{ID: "delegate", Route: route.Slug}}
+			}
+			if tc.fallback {
+				short := current
+				short.ID = uuid.NewString()
+				short.Models = map[string]json.RawMessage{target.ProviderModel: json.RawMessage(`{"context_length":1}`)}
+				snapshot.Providers[short.ID] = short
+				primary := target
+				primary.ID, primary.ProviderID = uuid.NewString(), short.ID
+				named.Targets = []routing.Target{primary}
+				named.Fallbacks = []routing.Fallback{{Route: route.Slug, On: []string{routing.FallbackContextWindow}}}
+				request.EstimatedInputTokens = new(int64(2))
+			}
+			snapshot.Routes[route.Slug] = leg
+			snapshot.Routes[named.Slug] = named
+			state := testSimulationState(t)
+			state.loadEligibility = func(routing.Route) (func(string) routing.Eligibility, error) {
+				return func(id string) routing.Eligibility {
+					if id == *limited.CredentialID && !tc.limitedSlot {
+						return routing.Revoked
+					}
+					return routing.Eligible
+				}, nil
+			}
+			decisions, err := s.explain(state, snapshot, named, request)
+			if err != nil || len(decisions) == 0 {
+				t.Fatalf("preview = %+v, %v", decisions, err)
+			}
+			if tc.fallback {
+				if len(decisions) != 2 || ptr.Value(decisions[0].Reason) != "context_length_exceeded" {
+					t.Fatalf("expected a fallback, got %+v", decisions)
+				}
+				decisions = decisions[1:]
+			}
+			first := decisions[0]
+			if tc.wantEligible {
+				if !first.Eligible || ptr.Value(first.CredentialSlotID) != slot.ID || ptr.Value(first.Attempt) != 1 {
+					t.Fatalf("expected the unrestricted slot to serve, got %+v", decisions)
+				}
+				return
+			}
+			if len(decisions) != 1 || first.Eligible || first.Attempt != nil || ptr.Value(first.Reason) != "unbounded_work_budget" || first.Incompatibility == nil || first.Incompatibility.Field != "/limits" || first.Interaction.Status != "incompatible" {
+				t.Fatalf("expected a budget refusal without an attempt, got %+v", decisions)
+			}
+		})
+	}
+}
+
+type previewTools struct{}
+
+func (previewTools) Resolve(_ context.Context, _ keyauthority.Authority, _ *release.Release, selected []string) ([]mcp.WorkflowTool, error) {
+	if !slices.Equal(selected, []string{"allowed"}) {
+		return nil, errors.New("unauthorized toolset")
+	}
+	return nil, nil
+}
+
+func TestExplainWorkflowUsesPreparedLimits(t *testing.T) {
+	t.Parallel()
+	snapshot, route := contextPreviewFixture()
+	route.Targets = route.Targets[:1]
+	route.ToolExecution = "gateway"
+	route.Toolsets = []string{"allowed", "other"}
+	snapshot.Routes[route.Slug] = route
+	id := route.Targets[0].ProviderID
+	provider := snapshot.Providers[id]
+	provider.Capabilities[0].ToolCalls = true
+	provider.Slots = []routing.Slot{{ID: uuid.NewString(), Enabled: true, Weight: 1, CredentialID: new(uuid.NewString())}}
+	snapshot.Providers[id] = provider
+	serving, err := release.NewRelease(uuid.NewString(), 1, &routing.Snapshot{Generation: routing.Generation{ID: uuid.NewString()}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := NewAPI(&access.Server{}, Config{Release: func() *release.Release { return serving }, Workflows: previewTools{}})
+	state := testSimulationState(t)
+	state.authority = keyauthority.Authority{ID: uuid.NewString(), Policy: keyauthority.KeyPolicy{
+		Scopes: []string{"inference"}, RunLimits: &limits.WorkflowBounds{MaxIterations: new(int64(3))},
+	}}
+	price := rates.NewRoutingPrice(rates.RoutingPrice{
+		Price: rates.Price{ProviderKind: "openai", Model: "fixture-model", Operation: "generation", Currency: "USD",
+			TokenRates: rates.TokenRates{InputPerMillion: new("1"), OutputPerMillion: new("10")}},
+		RevisionID: uuid.NewString(), Revision: 1, EffectiveAt: state.now.Add(-time.Hour),
+	})
+	state.inputs = signals.New(signals.Data{RefreshedAt: state.now, Prices: []rates.RoutingPrice{*price}})
+	for _, tc := range []struct {
+		output           int64
+		metadata, reason string
+	}{
+		{10, `{"context_length":2048}`, ""},
+		{11, `{"context_length":2048}`, "run_cost_limit"},
+		{10, `{"context_length":2048,"deployment":""}`, "run_cost_unbounded"},
+	} {
+		provider.Models["fixture-model"] = json.RawMessage(tc.metadata)
+		input := simulationInput{
+			Operation: "generation",
+			Request: json.RawMessage(`{"model":"review","messages":[{"role":"user","content":"hello"}],
+ "olp_toolsets":["allowed"],"olp_run_limits":{"max_iterations":5,"max_run_cost":"0.002148"}}`),
+			simulationOptions: simulationOptions{Surface: "openai", Mode: "unary", MaxOutputTokens: &tc.output, EstimatedInputTokens: new(int64(12))},
+		}
+		decisions, err := server.explain(state, snapshot, route, input)
+		if err != nil || len(decisions) != 1 {
+			t.Fatalf("decisions %v, error %v", decisions, err)
+		}
+		got := decisions[0]
+		if ptr.Value(got.Reason) != tc.reason || got.Eligible != (tc.reason == "") || got.GatewayExecution == nil || ptr.Value(got.GatewayExecution.Limits.MaxIterations) != 3 {
+			t.Errorf("case %+v got %s, %+v", tc, ptr.Value(got.Reason), got)
 		}
 	}
 }

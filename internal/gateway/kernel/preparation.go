@@ -7,7 +7,6 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/operations/tokenization/estimate"
-	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/guardeval"
 	"github.com/tyk-swe/olp/internal/routing"
@@ -60,7 +59,6 @@ type preparationEvidence struct {
 	receipt    *oif.Receipt
 	guardrails []guardrail.Evidence
 	planClass  string
-	output     *int64
 	document   oif.Document
 }
 
@@ -155,12 +153,8 @@ func (p *requestPreparation) evidence(key preparationKey) preparationEvidence {
 	if receipt := record.provider.receipt; receipt != nil && record.unary.receipt.Operation == "" {
 		planClass = receipt.Class
 	}
-	var output *int64
-	if record.provider.demand != nil {
-		output = record.provider.demand.MaxOutputTokens
-	}
 	return preparationEvidence{
-		receipt: record.provider.receipt, guardrails: slices.Clone(record.guardrailDecisions), planClass: planClass, output: ptr.Clone(output),
+		receipt: record.provider.receipt, guardrails: slices.Clone(record.guardrailDecisions), planClass: planClass,
 		document: record.provider.invocation.Prepared.Document(),
 	}
 }

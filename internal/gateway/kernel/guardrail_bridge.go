@@ -49,7 +49,7 @@ func (s *Inference) StartGuardrailSession(x *Run) guardeval.Session {
 		Reserve: func(ctx context.Context, estimate int64) *fault.Error {
 			x.Input.estimate = estimate
 			authority := x.Caller.authority
-			lease, failure := s.Admission.ReserveKey(ctx, &authority, quota.KeyRequest{Surface: "openai", Route: "guardrails", Tokens: estimate, TTL: guardeval.Timeout})
+			lease, failure := s.Admission.ReserveKey(ctx, authority.LimitsFor("guardrails"), quota.KeyRequest{Surface: "openai", Tokens: estimate, TTL: guardeval.Timeout})
 			if failure != nil {
 				return failure
 			}

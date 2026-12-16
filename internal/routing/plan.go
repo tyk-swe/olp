@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/tyk-swe/olp/internal/domain/operations/tokenization/estimate"
-	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/usage/rates"
 	"github.com/tyk-swe/olp/internal/usage/signals"
 )
@@ -16,13 +15,11 @@ import (
 type TokenDemand struct {
 	EstimatedInputTokens int64
 	MaxOutputTokens      *int64
-	// CostInputTokens includes all billed prompts/candidates when context
-	// demand describes only the largest individual prompt.
-	CostInputTokens *int64
+	pricing              PricingInput
 }
 
 func DemandFromEstimate(e estimate.Estimate) *TokenDemand {
-	return &TokenDemand{EstimatedInputTokens: e.ContextInput, MaxOutputTokens: e.Output, CostInputTokens: new(e.InputExposure())}
+	return &TokenDemand{EstimatedInputTokens: e.ContextInput, MaxOutputTokens: e.Output, pricing: TokenExposure(e.InputExposure(), e.Reply())}
 }
 
 // Names are the names of the controls a request uses. A policy that requires
@@ -43,6 +40,7 @@ func (n Names) list() []string {
 type CandidatePreparation struct {
 	Parameters Names
 	Demand     *TokenDemand
+	Pricing    PricingInput
 }
 
 type PrepareCandidate func(Provider, Target) (*CandidatePreparation, error)
@@ -56,7 +54,7 @@ type Options struct {
 	TokenDemand *TokenDemand
 	// Demand, when set, supplies the token demand of each target in place of
 	// TokenDemand, for a request whose input counts differently on each model.
-	Demand     func(Provider, Target) *TokenDemand
+	Demand     func(Target) *TokenDemand
 	Now        time.Time
 	CheckSlots bool
 	// CredentialEligibility excludes credential versions that may not serve;
@@ -83,28 +81,15 @@ type Options struct {
 	Mirror []byte
 	// EstimateCost asks the plan to record each target's minimum and maximum
 	// possible cost; only simulations set it, so live planning adds nothing.
-	EstimateCost bool
-	// WorstCost bounds one candidate's attempt cost — provider cost with the
-	// attempt's pinned discount — or reports it cannot be bounded. It runs only
-	// when an effective maximum-cost ceiling, cost estimation or the
-	// bounded_cost strategy calls for it.
-	WorstCost func(Provider, Target, *rates.RoutingPrice, *rates.RoutingDiscount) (CostBound, bool)
-	// CallerCostExempt marks a request whose named route waives cost
-	// accounting. The gateway bounds none of its attempts, so bounded_cost
-	// keeps weighted order even where WorstCost prices a target.
+	EstimateCost     bool
+	Pricing          PricingInput
+	StartedAt        time.Time
 	CallerCostExempt bool
+	WorkLimits       WorkLimits
 	Live             bool
 	LazyPrepare      bool
 }
 
-// CostBound is one candidate's upper attempt cost. InputTokens and
-// OutputTokens are the input estimate and reserved output allowance the bound
-// priced, nil when it priced no tokens, as a per-request or media price does.
-type CostBound struct {
-	Cost         rates.Cost
-	InputTokens  *int64
-	OutputTokens *int64
-}
 type Decision struct {
 	Incompatibility           *Incompatibility     `json:"incompatibility,omitempty"`
 	TargetID                  string               `json:"target_id"`
@@ -225,6 +210,7 @@ type rankedCandidate struct {
 	provider   Provider
 	target     Target
 	metadata   ModelMetadata
+	floorInput int64
 	slots      []Slot
 	skipped    []skippedSlot
 	attempt    Attempt
@@ -233,7 +219,6 @@ type rankedCandidate struct {
 	preference int
 	locality   int
 	shadow     bool
-	bound      *CostBound
 	costRanked bool
 	// allowed marks a target that only the matching selector excluded.
 	allowed bool
@@ -291,10 +276,10 @@ func Select(s selectionSource, slug, operation, surface, mode string, affinity [
 			}
 		}
 	}
-	ranked := applyBoundedCost(rows, policy.Strategy, operation, options.CallerCostExempt)
+	ranked := applyBoundedCost(rows, policy.Strategy, operation)
 	orderCandidates(ranked, policy.Strategy, operation)
 	if lazyPrepare {
-		if prepareRankedCandidates(ranked, policy, options) {
+		if prepareRankedCandidates(ranked, policy, operation, options) {
 			orderCandidates(ranked, policy.Strategy, operation)
 		}
 	}
@@ -325,48 +310,6 @@ func baseline(rows []rankedCandidate, operation string) *Baseline {
 	return &Baseline{ProviderID: most.attempt.ProviderID, UpstreamModel: most.attempt.UpstreamModel, VendorID: most.attempt.VendorID}
 }
 
-// estimatedCost is the bound pair a simulation reports for a target. A
-// committed provider can only charge zero; a target without a demand or a
-// boundable price reports nothing.
-func estimatedCost(provider Provider, price *rates.RoutingPrice, discount *rates.RoutingDiscount, demand *TokenDemand, now time.Time, worst func(Provider, Target, *rates.RoutingPrice, *rates.RoutingDiscount) (CostBound, bool), target Target) *EstimatedCost {
-	if price == nil || demand == nil {
-		return nil
-	}
-	estimated := &EstimatedCost{Minimum: "0", Maximum: "0", Currency: price.Currency}
-	if provider.CommitmentAt(now) != nil {
-		return estimated
-	}
-	bound, ok := worst(cloneProvider(provider), cloneTarget(target), clonePrice(price), cloneDiscount(discount))
-	if !ok {
-		return nil
-	}
-	input := demand.EstimatedInputTokens
-	if demand.CostInputTokens != nil {
-		input = *demand.CostInputTokens
-	}
-	floor, ok := price.CostFloor(input, now, discount)
-	if !ok {
-		return nil
-	}
-	estimated.Minimum, estimated.Maximum = floor.String(), bound.Cost.String()
-	estimated.PricedInputTokens, estimated.ReservedOutputTokens = ptr.Clone(bound.InputTokens), ptr.Clone(bound.OutputTokens)
-	return estimated
-}
-
 func strptr(s string) *string { return &s }
 
 func unsupportedBudget() error { return &SelectionError{Code: "attempt_budget_increase_forbidden"} }
-
-func clonePrice(price *rates.RoutingPrice) *rates.RoutingPrice {
-	if price == nil {
-		return nil
-	}
-	return new(price.Clone())
-}
-
-func cloneDiscount(discount *rates.RoutingDiscount) *rates.RoutingDiscount {
-	if discount == nil {
-		return nil
-	}
-	return new(discount.Clone())
-}

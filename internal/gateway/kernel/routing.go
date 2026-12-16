@@ -12,7 +12,6 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/workflow"
 	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/internal/usage"
-	"github.com/tyk-swe/olp/internal/usage/rates"
 )
 
 type RoutePlan struct {
@@ -86,8 +85,12 @@ func (s *Planner) selectionOptions(ctx context.Context, x *Run) routing.Options 
 	}
 	options.Unhealthy = s.health.Unhealthy()
 	options.Mirror = x.mirrorSeed()
-	options.WorstCost = func(provider routing.Provider, target routing.Target, price *rates.RoutingPrice, discount *rates.RoutingDiscount) (routing.CostBound, bool) {
-		return x.pricing(provider.ID).Target(provider, target, price, discount)
+	options.StartedAt = x.Identity.startedAt
+	options.Pricing = x.pricingInput()
+	if named := x.Plan.named(); named != nil && (x.model.unary != nil || x.model.generation.parsed != nil) {
+		caller := x.Caller.authority.WithRequestContext(x.Caller.attribution, x.Caller.authority.EndUserDigest)
+		applicable := caller.LimitsFor(named.Slug)
+		options.WorkLimits = routing.WorkLimits{Tokens: applicable.TokenBudgeted(), Costs: applicable.CostBudgeted(), NamedBudget: named.Budget}
 	}
 	// Only a route with selectors pays to describe the request to them.
 	if x.Plan.Leg.Route != nil && len(x.Plan.Leg.Route.Selectors) > 0 {
@@ -189,6 +192,13 @@ func (s *Planner) selectLeg(ctx context.Context, call *Run, session *planningSes
 }
 
 func (p *planningSession) refusal(route *RoutePlan, plan routing.Plan) *fault.Error {
+	if p.unbounded {
+		for _, decision := range plan.Decisions {
+			if !decision.Shadow && decision.Incompatibility != nil && decision.Incompatibility.Code == routing.UnboundedWorkBudget {
+				return quota.UnboundedWorkBudget()
+			}
+		}
+	}
 	if p.preparationErr != nil {
 		problem := fault.Request(p.preparationErr)
 		if p.unbounded && problem.Code == "target_capability" {

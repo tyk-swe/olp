@@ -199,8 +199,8 @@ func (s *Retained) ReserveState(ctx context.Context, x *Run, authority keyauthor
 		return e
 	}
 	var e *fault.Error
-	admitted := x.AdmissionAuthority(authority)
-	x.Accounting.lease, e = s.Admission.ReserveKey(ctx, &admitted, x.keyRequest(max(quota.ResourceEstimate, x.Input.estimate), overall, quota.CostReservation{}))
+	admitted := x.admissionLimits(authority)
+	x.Accounting.lease, e = s.Admission.ReserveKey(ctx, admitted, x.keyRequest(max(quota.ResourceEstimate, x.Input.estimate), overall, quota.CostReservation{}))
 	return e
 }
 

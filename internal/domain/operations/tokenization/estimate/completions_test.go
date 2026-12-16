@@ -20,6 +20,10 @@ func TestLegacyCompletionExposureIncludesEveryGeneratedCandidate(t *testing.T) {
 		t.Fatalf("bounds %v %d", output, candidates)
 	}
 	estimate := Walk(request).Estimate(ForModel("gpt-4o", nil), nil)
+	fixed := FixedInput(request, estimate.Input)
+	if fixed.InputExposure() != estimate.InputExposure() || fixed.Reply() != estimate.Reply() {
+		t.Fatalf("fixed estimate lost billed candidates: %+v, measured %+v", fixed, estimate)
+	}
 	if estimate.Input < 1 || estimate.InputExposure() != 4*estimate.Input || estimate.Reply() != 64 || estimate.Tokens() != estimate.InputExposure()+64 {
 		t.Fatalf("exposure %+v", estimate)
 	}
