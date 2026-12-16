@@ -186,7 +186,7 @@ func TestAdmissionBatchesPendingOwnerChecks(t *testing.T) {
 		},
 	}
 
-	lease, failure := adm.ReserveKey(t.Context(), &auth, KeyRequest{Tokens: 50, TTL: time.Second})
+	lease, failure := adm.ReserveKey(t.Context(), auth.LimitsFor(""), KeyRequest{Tokens: 50, TTL: time.Second})
 	if failure != nil || lease == nil {
 		t.Fatalf("ReserveKey = (%v, %v), want admitted lease", lease, failure)
 	}
@@ -238,12 +238,12 @@ func TestEndUserRejectionPrecedesPendingOwnerPrecheck(t *testing.T) {
 		},
 	}
 
-	if _, failure := adm.ReserveKey(t.Context(), &base, KeyRequest{Tokens: 50, TTL: time.Second}); failure == nil || failure.Status != 400 || failure.Code != "invalid_end_user" {
+	if _, failure := adm.ReserveKey(t.Context(), base.LimitsFor(""), KeyRequest{Tokens: 50, TTL: time.Second}); failure == nil || failure.Status != 400 || failure.Code != "invalid_end_user" {
 		t.Fatalf("missing end user = %+v, want 400 invalid_end_user", failure)
 	}
 	blocked := base
 	blocked.EndUserDigest = blockedDigest
-	if _, failure := adm.ReserveKey(t.Context(), &blocked, KeyRequest{Tokens: 50, TTL: time.Second}); failure == nil || failure.Status != 403 || failure.Code != "end_user_blocked" {
+	if _, failure := adm.ReserveKey(t.Context(), blocked.LimitsFor(""), KeyRequest{Tokens: 50, TTL: time.Second}); failure == nil || failure.Status != 403 || failure.Code != "end_user_blocked" {
 		t.Fatalf("blocked end user = %+v, want 403 end_user_blocked", failure)
 	}
 	if calls != 0 {

@@ -80,6 +80,6 @@ func (s *Executor) prepareSend(ctx context.Context, authority keyauthority.Autho
 }
 
 func remoteWorkBounded(authority keyauthority.Authority, revision agent.Revision) bool {
-	boundaries := authority.CostBoundaries("")
-	return boundaries.Resolved && revision.Definition.Agent != nil && (!boundaries.CostBudgeted() || revision.Definition.Agent.RemoteWorkBoundSeconds != nil)
+	budgeted, resolved := authority.LimitsFor("").DebitStatus()
+	return resolved && revision.Definition.Agent != nil && (!budgeted || revision.Definition.Agent.RemoteWorkBoundSeconds != nil)
 }

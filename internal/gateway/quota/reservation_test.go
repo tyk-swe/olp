@@ -57,7 +57,11 @@ func (s *quotaStore) Do(_ context.Context, a ...string) (any, error) {
 		return []any{int64(2), int64(0), "rpm", int64(1000), int64(1), int64(0)}, nil
 	}
 	s.held[key]++
-	return []any{int64(2), int64(1), "ok", int64(0), int64(1), int64(0)}, nil
+	var expiry int64
+	if a[8] != "0" {
+		expiry = 1
+	}
+	return []any{int64(2), int64(1), "ok", int64(0), int64(1), expiry}, nil
 }
 
 func testAdmission(t *testing.T, store *quotaStore) *Admission {
@@ -95,7 +99,7 @@ func TestCallerReservationsAndRollback(t *testing.T) {
 					Limits:   authority.AdmissionLimits{RequestsPerMinute: new(int64(5))},
 				},
 			}
-			lease, failure := adm.ReserveKey(t.Context(), &caller, KeyRequest{TTL: time.Minute})
+			lease, failure := adm.ReserveKey(t.Context(), caller.LimitsFor(""), KeyRequest{TTL: time.Minute})
 			if tc.deny != "" {
 				if failure == nil || failure.Status != 429 || lease != nil {
 					t.Fatal(lease, failure)
@@ -139,11 +143,11 @@ func TestBudgetNeverFailsOpen(t *testing.T) {
 		return errors.New("pending")
 	}
 	req := KeyRequest{TTL: time.Minute, Cost: CostReservation{RequestID: uuid.NewString(), Amount: "1", Charge: "1"}}
-	if _, e := adm.ReserveKey(t.Context(), &caller, req); e == nil || e.Code != "cost_accounting_incomplete" {
+	if _, e := adm.ReserveKey(t.Context(), caller.LimitsFor(""), req); e == nil || e.Code != "cost_accounting_incomplete" {
 		t.Fatal(e)
 	}
 	adm.PendingCostOwnersReady = nil
-	if lease, e := adm.ReserveKey(t.Context(), &caller, req); lease != nil || e == nil || e.Status != 503 || adm.FailOpenTotal() != 0 {
+	if lease, e := adm.ReserveKey(t.Context(), caller.LimitsFor(""), req); lease != nil || e == nil || e.Status != 503 || adm.FailOpenTotal() != 0 {
 		t.Fatal(lease, e)
 	}
 }

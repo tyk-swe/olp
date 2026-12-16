@@ -218,7 +218,7 @@ func TestGeminiReservationUsesEffectiveOutputControls(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
-				if hold := (&Planner{}).costReservation(x, budgeted()); hold.Amount != tc.cost {
+				if hold := (&Planner{}).costReservation(x, x.admissionLimits(budgeted())); hold.Amount != tc.cost {
 					t.Fatalf("cost reservation = %q, want %q", hold.Amount, tc.cost)
 				}
 				prepared, err := x.preparation().generationRequest(&provider, attempt.TargetID, attempt.UpstreamModel)
@@ -315,8 +315,8 @@ func TestReservationCoversTheTargetSelectedAfterACooldown(t *testing.T) {
 	if len(executor.slots(x, first, &firstProvider)) != 0 || len(executor.slots(x, second, &secondProvider)) != 1 {
 		t.Fatal("expected only the second target to be available for dispatch")
 	}
-	hold := plan.costReservation(x, budgeted())
-	want := x.attemptCostReservation(budgeted(), second)
+	hold := plan.costReservation(x, x.admissionLimits(budgeted()))
+	want := x.attemptCostReservation(x.admissionLimits(budgeted()), second)
 	if hold.Amount != want.Amount || hold.Charge != want.Charge || want.Amount == "" {
 		t.Fatalf("reserved cost %q and charge %q, available target requires cost %q and charge %q", hold.Amount, hold.Charge, want.Amount, want.Charge)
 	}
@@ -339,7 +339,7 @@ func TestRouteChargeBoundSortsDearestRetriesAndVideoCard(t *testing.T) {
 		TokenRates: rates.TokenRates{InputPerMillion: new("100"), OutputPerMillion: new("100")},
 	}})}))
 	s := &Planner{}
-	hold := s.costReservation(x, budgeted())
+	hold := s.costReservation(x, x.admissionLimits(budgeted()))
 	first, second := x.attemptBounds(x.Plan.Leg.attempts[0]), x.attemptBounds(x.Plan.Leg.attempts[1])
 	if first.Cost.Cmp(second.Cost) <= 0 || first.Charge.Cmp(second.Charge) >= 0 {
 		t.Fatalf("expected different cost and charge rankings, got %s/%s and %s/%s (%s)", first.Cost, first.Charge, second.Cost, second.Charge, x.OperationName())
@@ -363,7 +363,7 @@ func TestRouteChargeBoundSortsDearestRetriesAndVideoCard(t *testing.T) {
 			fixedUsage: new(routing.MediaUsage(seconds, true)),
 		},
 	}
-	if hold := videoExec.attemptCostReservation(budgeted(), videoAttempt); hold.Amount != "1" || hold.Charge != "1.5" {
+	if hold := videoExec.attemptCostReservation(videoExec.admissionLimits(budgeted()), videoAttempt); hold.Amount != "1" || hold.Charge != "1.5" {
 		t.Fatalf("video attemptCostReservation = %+v, want amount=1 charge=1.5", hold)
 	}
 }
@@ -574,11 +574,11 @@ func TestCommittedRespectsRequestStartTime(t *testing.T) {
 	x.Identity.startedAt = start.Add(time.Hour)
 	now := end.Add(time.Hour)
 	s := &Planner{Now: func() time.Time { return now }}
-	if hold := s.costReservation(x, budgeted()); hold.Amount == "" {
+	if hold := s.costReservation(x, x.admissionLimits(budgeted())); hold.Amount == "" {
 		t.Fatal("costReservation after commitment window expired = empty, want positive reservation")
 	}
 	now = start.Add(2 * time.Hour)
-	if hold := s.costReservation(x, budgeted()); hold.Amount != "" {
+	if hold := s.costReservation(x, x.admissionLimits(budgeted())); hold.Amount != "" {
 		t.Fatalf("costReservation during active commitment = %+v, want empty", hold)
 	}
 }
@@ -613,4 +613,24 @@ func RetainedPageFixture(t *testing.T) (*Retained, *Run, authority.Authority, *r
 		return pin, admission
 	}
 	return s, x, budgeted(), route, prepare
+}
+
+func TestWorkflowRecoveryUsesCurrentLimitsOnNamedRoute(t *testing.T) {
+	t.Parallel()
+	call := &Run{Caller: Principal{attribution: map[string]string{"team": "core"}}, Plan: RoutePlan{
+		primary: &routing.Route{Slug: "named"}, Leg: RouteLeg{Route: &routing.Route{Slug: "fallback"}},
+	}}
+	host := workflowHost{call: call}
+	caller := authority.Authority{ID: "caller", ProjectID: new("project"), Policy: authority.KeyPolicy{
+		RouteLimits: authority.RouteLimits{"named": {DailyCostLimit: new("2")}, "fallback": {DailyCostLimit: new("3")}},
+	}, ProjectAttributionBudgets: authority.AttributionBudgets{"team": {"core": {WeeklyCostLimit: new("5")}}}}
+	costs := host.CostBoundaries(caller)
+	if !costs.Resolved || len(costs.Boundaries) != 3 || costs.Boundaries[1].Owner.ID != limits.KeyRouteBudgetID(caller.ID, "named") || costs.Boundaries[2].Owner.ID != limits.AttributionBudgetID(*caller.ProjectID, "team", "core") {
+		t.Fatalf("recovery charged the wrong owners: %+v", costs)
+	}
+	call.Plan.primary.CallerCostExempt = true
+	exempt := host.CostBoundaries(caller)
+	if !exempt.Resolved || exempt.CostBudgeted() || len(exempt.Boundaries) != 1 || exempt.Boundaries[0].Owner.ID != caller.ID {
+		t.Fatalf("caller-paid recovery lost its accounting owner or reserved spend: %+v", exempt)
+	}
 }

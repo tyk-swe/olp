@@ -31,16 +31,17 @@ func (s *Admission) reserveSystemBudgets(ctx context.Context, x *Run) *fault.Err
 	authority = authority.WithRequestContext(x.Caller.attribution, authority.EndUserDigest)
 
 	if x.CallerCostExempt() {
-		authority = quota.WithoutCostBudgets(authority)
+		authority = authority.WithoutLimits(keyauthority.Budgets)
 	}
-	costChecked := authority.CostBudgetedForRoute(x.limitRoute())
+	applicable := authority.LimitsFor(x.limitRoute())
+	costChecked := applicable.CostBudgeted()
 	if costChecked {
 		if failure := s.Quota.CheckCostAccounting(ctx); failure != nil {
 			return failure
 		}
 	}
 	var failure *fault.Error
-	x.Accounting.lease, failure = s.Quota.ReserveAggregateBudgets(ctx, &authority, time.Duration(x.Plan.Leg.Route.OverallTimeout)*time.Millisecond, s.plan.costReservation(x, authority), costChecked)
+	x.Accounting.lease, failure = s.Quota.ReserveAggregateBudgets(ctx, applicable, time.Duration(x.Plan.Leg.Route.OverallTimeout)*time.Millisecond, s.plan.costReservation(x, applicable), costChecked)
 	return failure
 }
 
@@ -53,9 +54,14 @@ func (x *Run) AdmissionAuthority(authority keyauthority.Authority) keyauthority.
 		return x.Bindings.retainedAdmission.Authority(current, x.CallerCostExempt())
 	}
 	if (x.Caller.actor == "api_key_resource" && x.Bindings.unpricedRetainedControl()) || x.CallerCostExempt() {
-		return quota.WithoutCostBudgets(current)
+		return current.WithoutLimits(keyauthority.Budgets)
 	}
 	return current
+}
+
+func (x *Run) admissionLimits(authority keyauthority.Authority) keyauthority.ApplicableLimits {
+	admitted := x.AdmissionAuthority(authority)
+	return admitted.LimitsFor(x.limitRoute())
 }
 
 // limitRoute matches the route used by request accounting. Collection reads have
@@ -68,7 +74,7 @@ func (x *Run) limitRoute() string {
 }
 
 func (x *Run) keyRequest(tokens int64, ttl time.Duration, cost quota.CostReservation) quota.KeyRequest {
-	return quota.KeyRequest{Surface: x.Identity.clientSurface(), Route: x.limitRoute(), Tokens: tokens, TTL: ttl, Cost: cost}
+	return quota.KeyRequest{Surface: x.Identity.clientSurface(), Tokens: tokens, TTL: ttl, Cost: cost}
 }
 
 // requestEstimate covers any provider the pinned route may select. Connection
@@ -97,16 +103,16 @@ func (x *Accounting) settledTokensFor(facts []events.AttemptFact, estimate int64
 func (s *Admission) ReserveRouteKey(ctx context.Context, x *Run, authority keyauthority.Authority) *fault.Error {
 	overall := time.Duration(x.Plan.primary.OverallTimeout) * time.Millisecond
 	var e *fault.Error
-	admitted := x.AdmissionAuthority(authority)
-	x.Accounting.lease, e = s.Quota.ReserveKey(ctx, &admitted, x.keyRequest(x.Input.estimate, overall, quota.CostReservation{}))
+	admitted := x.admissionLimits(authority)
+	x.Accounting.lease, e = s.Quota.ReserveKey(ctx, admitted, x.keyRequest(x.Input.estimate, overall, quota.CostReservation{}))
 	return e
 }
 
 func (s *Admission) ReserveAttemptKeyCosted(ctx context.Context, x *Run, authority keyauthority.Authority, attempt routing.Attempt) *fault.Error {
 	overall := time.Duration(x.Plan.Leg.Route.OverallTimeout) * time.Millisecond
-	admitted := x.AdmissionAuthority(authority)
+	admitted := x.admissionLimits(authority)
 	var e *fault.Error
-	x.Accounting.lease, e = s.Quota.ReserveKey(ctx, &admitted, x.keyRequest(x.Input.estimate, overall, x.attemptCostReservation(authority, attempt)))
+	x.Accounting.lease, e = s.Quota.ReserveKey(ctx, admitted, x.keyRequest(x.Input.estimate, overall, x.attemptCostReservation(admitted, attempt)))
 	return e
 }
 
@@ -114,8 +120,8 @@ func (s *Admission) AdmitKeyRequest(parent context.Context, x *Run, authority ke
 	x.Caller.budgetGroupID = authority.BudgetGroup.ID
 	ctx, cancel := context.WithTimeout(parent, ttl)
 	var e *fault.Error
-	admitted := x.AdmissionAuthority(authority)
-	x.Accounting.lease, e = s.Quota.ReserveKey(ctx, &admitted, x.keyRequest(quota.ResourceEstimate, ttl, quota.CostReservation{}))
+	admitted := x.admissionLimits(authority)
+	x.Accounting.lease, e = s.Quota.ReserveKey(ctx, admitted, x.keyRequest(quota.ResourceEstimate, ttl, quota.CostReservation{}))
 	if e != nil {
 		cancel()
 		return nil, nil, e

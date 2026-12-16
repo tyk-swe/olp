@@ -33,15 +33,18 @@ func tighterToolLimit(server int64, key *int64) *int64 {
 
 func describeTool(authority keyauthority.Authority, resolved resolvedToolset, tool routing.MCPToolsetTool) listedTool {
 	effective := routing.EffectiveToolLimits(tool.CallsPerMinute, tool.MaxConcurrency, tool.PerKeyCallsPerMinute, tool.PerKeyMaxConcurrency)
+	applicable := authority.LimitsFor("")
+	key := applicable.Policy(keyauthority.Key)
+	budgeted, _ := applicable.DebitStatus()
 	return listedTool{
 		ToolsetID: resolved.id, ToolsetRevisionID: resolved.revisionID,
 		Name: tool.Alias, Description: tool.Description, InputSchema: tool.InputSchema,
 		UnitPrice: ptr.Clone(tool.UnitPrice), PricingState: accounting.PricingStateFor(tool.UnitPrice),
-		BudgetRequired: authority.CostBoundaries("").CostBudgeted(),
+		BudgetRequired: budgeted,
 		Limits: toolCallLimits{
 			ServerCallsPerMinute: effective.CallsPerMinute, ServerMaxConcurrency: effective.MaxConcurrency,
-			KeyCallsPerMinute: *tighterToolLimit(effective.PerKeyCallsPerMinute, authority.Policy.RequestsPerMinute),
-			KeyMaxConcurrency: *tighterToolLimit(effective.PerKeyMaxConcurrency, authority.Policy.MaxConcurrency),
+			KeyCallsPerMinute: *tighterToolLimit(effective.PerKeyCallsPerMinute, key.RequestsPerMinute),
+			KeyMaxConcurrency: *tighterToolLimit(effective.PerKeyMaxConcurrency, key.MaxConcurrency),
 			TimeoutSeconds:    int64(defaultCallTimeout / time.Second), RequestBytes: maxCallBodyBytes, ResultBytes: maxCallBodyBytes,
 		},
 	}
@@ -129,12 +132,12 @@ func (s *Server) simulateTool(w http.ResponseWriter, r *http.Request) {
 		writeError(w, preparationFailure)
 		return
 	}
-	boundaries := authority.CostBoundaries("")
-	if !boundaries.Resolved {
+	budgeted, resolved := authority.LimitsFor("").DebitStatus()
+	if !resolved {
 		writeError(w, errLedger)
 		return
 	}
-	if prepared.tool.UnitPrice == nil && boundaries.CostBudgeted() {
+	if prepared.tool.UnitPrice == nil && budgeted {
 		writeError(w, fail(http.StatusUnprocessableEntity, "tool_unpriced", "invalid_request_error", "The tool has no price and an enforced budget needs a finite bound, so the call cannot be dispatched."))
 		return
 	}

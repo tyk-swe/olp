@@ -59,7 +59,7 @@ func (l *DurableLedger) Reserve(ctx context.Context, in ReserveInput) (ReserveRe
 	if in.UnitPrice != nil && !routing.ValidToolPrice(*in.UnitPrice) {
 		return ReserveResult{}, debits.ErrConflict
 	}
-	boundaries := in.Authority.CostBoundaries("")
+	boundaries := in.Authority.LimitsFor("").CostBoundaries()
 	if !boundaries.Resolved {
 		return ReserveResult{}, debits.ErrAuthority
 	}

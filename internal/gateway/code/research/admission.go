@@ -44,10 +44,12 @@ func (h *Handler) prepareResearch(r *http.Request, release *release.Release, rou
 		}
 	}()
 	var failure *fault.Error
-	streamAuthority := fresh
+	excluded := keyauthority.Tokens
 	control := notification || r.Method == http.MethodGet
-	fresh = quota.RequestRateAuthority(fresh, control)
-	a.lease, failure = h.admission.ReserveCodeRate(ctx, fresh, 0, researchTimeout+time.Minute, route.Slug)
+	if control {
+		excluded |= keyauthority.Concurrency
+	}
+	a.lease, failure = h.admission.ReserveCodeRate(ctx, fresh.WithoutLimits(excluded), 0, researchTimeout+time.Minute, route.Slug)
 	if failure != nil {
 		return nil, code.Refuse(failure.Status, "code_rate_limited")
 	}
@@ -72,7 +74,7 @@ func (h *Handler) prepareResearch(r *http.Request, release *release.Release, rou
 		return nil, code.Refuse(failure.Status, "code_provider_rate_limited")
 	}
 	if r.Method == http.MethodGet {
-		a.streamLease, failure = h.admission.ReserveResearchStream(ctx, streamAuthority, route.Slug, service, account.ProviderID, a.config.Options.Limits, researchTimeout)
+		a.streamLease, failure = h.admission.ReserveResearchStream(ctx, fresh, route.Slug, service, account.ProviderID, a.config.Options.Limits, researchTimeout)
 		if failure != nil {
 			return nil, code.Refuse(failure.Status, "code_research_stream_limited")
 		}

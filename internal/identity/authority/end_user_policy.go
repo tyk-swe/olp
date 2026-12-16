@@ -61,13 +61,31 @@ func (p *EndUserPolicy) Blocks(digest string) bool {
 	return p != nil && slices.Contains(p.Blocked, digest)
 }
 
+type EndUserStatus uint8
+
+const (
+	EndUserAllowed EndUserStatus = iota
+	EndUserRequired
+	EndUserBlocked
+)
+
+func (a *Authority) endUserStatus(digest string) EndUserStatus {
+	switch {
+	case a.Policy.EndUserPolicy == nil && a.ProjectEndUserPolicy == nil:
+		return EndUserAllowed
+	case digest == "":
+		return EndUserRequired
+	case a.Policy.EndUserPolicy.Blocks(digest) || a.ProjectEndUserPolicy.Blocks(digest):
+		return EndUserBlocked
+	default:
+		return EndUserAllowed
+	}
+}
+
 // AllowsEndUser rechecks an established session against current authority.
 // Enabling a policy also requires previously unidentified sessions to reconnect.
 func (a Authority) AllowsEndUser(digest string) bool {
-	if a.Policy.EndUserPolicy == nil && a.ProjectEndUserPolicy == nil {
-		return true
-	}
-	return digest != "" && !a.Policy.EndUserPolicy.Blocks(digest) && !a.ProjectEndUserPolicy.Blocks(digest)
+	return a.endUserStatus(digest) == EndUserAllowed
 }
 
 func normalizeCostLimit(field string, value *string) (*string, error) {

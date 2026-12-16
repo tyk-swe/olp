@@ -64,7 +64,7 @@ func TestTaskAuthorityKeepsOwnerIdentityAndBindingLimits(t *testing.T) {
 	if !callback.Allows("inference", "allowed", &project, time.Now()) || callback.Allows("inference", "other", &project, time.Now()) {
 		t.Fatal("task authority did not retain the binding's route policy")
 	}
-	debit := callback.KeyCostBoundary()
+	debit := callback.LimitsFor("").Boundary(Key)
 	if debit.Owner.ID != owner.ID || debit.Lookup != owner.LimitLookupID || debit.Budget == nil || debit.Budget.Daily == nil || *debit.Budget.Daily != daily {
 		t.Fatalf("task debit did not retain owner and budget boundaries: %+v", debit)
 	}
@@ -118,7 +118,7 @@ func TestKeyCostBoundaryCarriesKeyBudgetsAndStableLookup(t *testing.T) {
 			MonthlyCostLimit: &monthly,
 		},
 	}
-	boundary := authority.KeyCostBoundary()
+	boundary := authority.LimitsFor("").Boundary(Key)
 	if boundary.Owner != (limits.Owner{ID: authority.ID, Kind: limits.OwnerKey, Basis: limits.BasisCharge}) || boundary.Budget.Owner != boundary.Owner {
 		t.Fatalf("key boundary lost its owner: %+v", boundary)
 	}
@@ -129,7 +129,7 @@ func TestKeyCostBoundaryCarriesKeyBudgetsAndStableLookup(t *testing.T) {
 		t.Fatalf("key boundary lost a cost window: %+v", boundary.Budget)
 	}
 	authority.LimitLookupID = "rotated-lookup"
-	if got := authority.KeyCostBoundary().Lookup; got != "rotated-lookup" {
+	if got := authority.LimitsFor("").Boundary(Key).Lookup; got != "rotated-lookup" {
 		t.Fatalf("rotated secret stopped sharing counters: lookup %q", got)
 	}
 }
@@ -164,7 +164,7 @@ func TestCostBoundariesCoverEveryCappedBoundary(t *testing.T) {
 			EndUserPolicy:  &EndUserPolicy{Defaults: AdmissionLimits{DailyCostLimit: &endUserKeyDaily}},
 		},
 	}
-	result := authority.CostBoundaries("chat")
+	result := authority.LimitsFor("chat").CostBoundaries()
 	if !result.Resolved || !result.CostBudgeted() {
 		t.Fatalf("boundaries not resolved as cost budgeted: %+v", result)
 	}
@@ -216,7 +216,7 @@ func TestCostBoundariesCoverEveryCappedBoundary(t *testing.T) {
 	if owners, admissions := result.Owners(), result.Admissions(); len(owners) != len(wants) || len(admissions) != len(wants) {
 		t.Fatalf("paired views disagree: owners=%+v admissions=%+v", owners, admissions)
 	}
-	if routeless := authority.CostBoundaries(""); len(routeless.Boundaries) != len(wants)-1 {
+	if routeless := authority.LimitsFor("").CostBoundaries(); len(routeless.Boundaries) != len(wants)-1 {
 		t.Fatalf("a call without a route kept a route budget: %+v", routeless.Boundaries)
 	}
 }
@@ -224,7 +224,7 @@ func TestCostBoundariesCoverEveryCappedBoundary(t *testing.T) {
 func TestCostBoundariesUncappedKeyHasNoCeiling(t *testing.T) {
 	project := "0192cf87-d4ab-7f2e-a8b1-c2d3e4f50601"
 	authority := Authority{ID: "0192cf87-d4ab-7f2e-a8b1-c2d3e4f50603", LookupID: "lookup-one", ProjectID: &project}
-	result := authority.CostBoundaries("")
+	result := authority.LimitsFor("").CostBoundaries()
 	if !result.Resolved || result.CostBudgeted() {
 		t.Fatalf("uncapped authority reported a ceiling: %+v", result)
 	}
@@ -233,7 +233,7 @@ func TestCostBoundariesUncappedKeyHasNoCeiling(t *testing.T) {
 	}
 	limited := "5"
 	authority.OrganizationBudget = &BudgetPolicy{DailyCostLimit: &limited}
-	if authority.CostBoundaries("").Resolved {
+	if _, resolved := authority.LimitsFor("").DebitStatus(); resolved || authority.LimitsFor("").CostBoundaries().Resolved {
 		t.Fatal("aggregate boundary without a subject resolved")
 	}
 }
@@ -250,7 +250,7 @@ func TestDelegatedToolDebitEnforcesAgentPairAndAttributionBudgets(t *testing.T) 
 			"team":                        {"core": {MonthlyCostLimit: &teamMonthly}},
 		},
 	}
-	result := authority.CostBoundaries("")
+	result := authority.LimitsFor("").CostBoundaries()
 	if !result.Resolved || !result.CostBudgeted() {
 		t.Fatalf("delegated budgets not available: %+v", result)
 	}
@@ -279,8 +279,15 @@ func TestDelegatedToolDebitEnforcesAgentPairAndAttributionBudgets(t *testing.T) 
 		}
 	}
 	uncapped := Authority{ID: keyID, ProjectID: &project, DelegationPairDigest: pair, DelegationAgentLimits: &DelegationAgentLimits{ID: agentID}}
-	if uncapped.CostBoundaries("").CostBudgeted() {
-		t.Fatal("tracking an uncapped delegated pair must not create a cost limit")
+	exempt := authority.WithoutLimits(Budgets)
+	for _, caller := range []Authority{uncapped, exempt} {
+		costs := caller.LimitsFor("").CostBoundaries()
+		if !costs.Resolved || len(costs.Boundaries) != 3 || costs.Boundaries[0].Owner.ID != keyID || costs.Boundaries[1].Owner.ID != agentID || costs.Boundaries[2].Owner.ID != limits.AttributionBudgetID(project, attribution.DelegationPairKey, pair) {
+			t.Fatalf("delegated accounting owners lost or reordered: %+v", costs)
+		}
+		if budgeted, resolved := caller.LimitsFor("").DebitStatus(); !resolved || budgeted || costs.CostBudgeted() {
+			t.Fatal("tracking an uncapped delegated pair must not create a cost limit")
+		}
 	}
 }
 
@@ -342,5 +349,27 @@ func TestRegionalRateLimitsRejectsTrailingTokens(t *testing.T) {
 	var limits RegionalRateLimits
 	if err := limits.UnmarshalJSON([]byte(`{"requests_per_minute":10} {"requests_per_minute":20}`)); err == nil {
 		t.Fatal("UnmarshalJSON accepted trailing JSON object")
+	}
+}
+
+func TestLimitsForReplacesOnlyMatchingEndUserDefaults(t *testing.T) {
+	t.Parallel()
+	capped := AdmissionLimits{DailyCostLimit: new("1"), TokensPerMinute: new(int64(20))}
+	a := Authority{ID: "key", ProjectID: new("project"), EndUserDigest: "caller", Policy: KeyPolicy{
+		EndUserPolicy: &EndUserPolicy{Defaults: capped, Overrides: map[string]AdmissionLimits{"caller": {}}},
+		RouteLimits:   RouteLimits{"named": capped},
+	}, ProjectEndUserPolicy: &EndUserPolicy{Overrides: map[string]AdmissionLimits{"other": capped}}}
+	free := a.LimitsFor("other")
+	if free.CostBudgeted() || free.TokenBudgeted() {
+		t.Fatal("unrelated limits or replaced defaults constrained the caller")
+	}
+	if !a.LimitsFor("named").Without(Budgets).TokenBudgeted() {
+		t.Fatal("caller-paid work skipped the named route token limit")
+	}
+	a.ProjectEndUserPolicy.Defaults = capped
+	project := a.LimitsFor("other")
+	costs := project.CostBoundaries()
+	if !project.CostBudgeted() || !project.TokenBudgeted() || !costs.Resolved || len(costs.Boundaries) != 2 || costs.Boundaries[1].Owner.ID != limits.EndUserProjectID(*a.ProjectID, a.EndUserDigest) {
+		t.Fatalf("key override masked project limits: %+v", costs)
 	}
 }

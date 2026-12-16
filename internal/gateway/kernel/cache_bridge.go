@@ -18,7 +18,7 @@ import (
 	"github.com/tyk-swe/olp/internal/usage"
 )
 
-func (s *Inference) admitCacheAware(ctx context.Context, x *Run, authority *keyauthority.Authority, estimate int64, ttl time.Duration, hold quota.CostReservation) *fault.Error {
+func (s *Inference) admitCacheAware(ctx context.Context, x *Run, applicable keyauthority.ApplicableLimits, estimate int64, ttl time.Duration, hold quota.CostReservation) *fault.Error {
 	var dialect oif.Identity
 	if x.model.unary != nil {
 		dialect = x.model.unary.dialect.Identity
@@ -45,7 +45,7 @@ func (s *Inference) admitCacheAware(ctx context.Context, x *Run, authority *keya
 		return failure
 	}
 	x.Accounting.cache = state
-	lease, failure := s.settle.cache.Admit(ctx, state, request, authority, x.keyRequest(estimate, ttl, hold), s.Admission)
+	lease, failure := s.settle.cache.Admit(ctx, state, request, applicable, x.keyRequest(estimate, ttl, hold), s.Admission)
 	x.Accounting.lease = lease
 	return failure
 }

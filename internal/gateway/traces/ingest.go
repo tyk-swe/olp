@@ -231,12 +231,13 @@ func (d *Store) reserve(ctx context.Context, authority keyauthority.Authority) (
 	if err != nil {
 		return nil, err
 	}
-	keyLease, err := d.reserveTraceKey(ctx, authority)
+	applicable := authority.LimitsFor("")
+	keyLease, err := d.reserveTraceRate(ctx, rateRequest(applicable.Rate(keyauthority.Key)))
 	if err != nil {
 		_ = traceLease.Refund(ctx)
 		return nil, err
 	}
-	groupLease, err := d.reserveTraceGroup(ctx, authority)
+	groupLease, err := d.reserveTraceRate(ctx, rateRequest(applicable.Rate(keyauthority.Group)))
 	if err != nil {
 		_ = keyLease.Refund(ctx)
 		_ = traceLease.Refund(ctx)
@@ -245,18 +246,11 @@ func (d *Store) reserve(ctx context.Context, authority keyauthority.Authority) (
 	return []*admission.Lease{traceLease, keyLease, groupLease}, nil
 }
 
-func (d *Store) reserveTraceKey(ctx context.Context, authority keyauthority.Authority) (*admission.Lease, error) {
-	if authority.Policy.RequestsPerMinute == nil && authority.Policy.MaxConcurrency == nil {
+func (d *Store) reserveTraceRate(ctx context.Context, req admission.Request) (*admission.Lease, error) {
+	if !req.Rate.Limited() {
 		return nil, nil
 	}
-	return d.Limiter.Reserve(ctx, rateRequest(authority.LimitsLookup(), authority.Policy.RequestsPerMinute, authority.Policy.MaxConcurrency))
-}
-
-func (d *Store) reserveTraceGroup(ctx context.Context, authority keyauthority.Authority) (*admission.Lease, error) {
-	if authority.BudgetGroup.ID == nil || authority.BudgetGroup.Limits.RequestsPerMinute == nil && authority.BudgetGroup.Limits.MaxConcurrency == nil {
-		return nil, nil
-	}
-	return d.Limiter.Reserve(ctx, rateRequest(limits.BudgetGroupLookup(*authority.BudgetGroup.ID), authority.BudgetGroup.Limits.RequestsPerMinute, authority.BudgetGroup.Limits.MaxConcurrency))
+	return d.Limiter.Reserve(ctx, req)
 }
 
 func rateRequest(lookup string, requests, concurrency *int64) admission.Request {

@@ -23,16 +23,17 @@ func (a *Admission) ReserveResearchStream(ctx context.Context, authority keyauth
 		max      *int64
 		provider bool
 	}
+	applicable := authority.LimitsFor(route)
 	boundaries := []boundary{
-		{scope: "key:" + authority.LimitsLookup(), max: authority.Policy.MaxConcurrency},
-		{scope: "route:" + authority.ID + ":" + route, max: authority.Policy.RouteLimits[route].MaxConcurrency},
-		{scope: "key-end-user:" + authority.ID + ":" + authority.EndUserDigest, max: authority.Policy.EndUserPolicy.Limits(authority.EndUserDigest).MaxConcurrency},
+		{scope: "key:" + authority.LimitsLookup(), max: applicable.Policy(keyauthority.Key).MaxConcurrency},
+		{scope: "route:" + authority.ID + ":" + route, max: applicable.Policy(keyauthority.Route).MaxConcurrency},
+		{scope: "key-end-user:" + authority.ID + ":" + authority.EndUserDigest, max: applicable.Policy(keyauthority.KeyUser).MaxConcurrency},
 	}
 	if authority.BudgetGroup.ID != nil {
-		boundaries = append(boundaries, boundary{scope: "group:" + *authority.BudgetGroup.ID, max: authority.BudgetGroup.Limits.MaxConcurrency})
+		boundaries = append(boundaries, boundary{scope: "group:" + *authority.BudgetGroup.ID, max: applicable.Policy(keyauthority.Group).MaxConcurrency})
 	}
 	if authority.ProjectID != nil {
-		boundaries = append(boundaries, boundary{scope: "project-end-user:" + *authority.ProjectID + ":" + authority.EndUserDigest, max: authority.ProjectEndUserPolicy.Limits(authority.EndUserDigest).MaxConcurrency})
+		boundaries = append(boundaries, boundary{scope: "project-end-user:" + *authority.ProjectID + ":" + authority.EndUserDigest, max: applicable.Policy(keyauthority.ProjectUser).MaxConcurrency})
 	}
 	if providerLimits != nil {
 		boundaries = append(boundaries, boundary{scope: "provider:" + provider, max: providerLimits.MaxConcurrency, provider: true})

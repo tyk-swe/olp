@@ -11,7 +11,6 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/domain/agent"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
-	"github.com/tyk-swe/olp/internal/limits"
 	"github.com/tyk-swe/olp/internal/limits/admission"
 	"github.com/tyk-swe/olp/internal/limits/debits"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
@@ -23,15 +22,12 @@ func rateRequest(lookup string, requests, concurrency *int64) admission.Request 
 
 func rateRequests(authority keyauthority.Authority) []admission.Request {
 	rate := int64(60)
+	applicable := authority.LimitsFor("")
 	requests := []admission.Request{
 		rateRequest("a2a_"+strings.ReplaceAll(authority.ID, "-", ""), &rate, nil),
-		rateRequest(authority.LimitsLookup(), authority.Policy.RequestsPerMinute, authority.Policy.MaxConcurrency),
-	}
-	if agent := authority.DelegationAgentLimits; agent != nil {
-		requests = append(requests, rateRequest(agent.LookupID, agent.Limits.RequestsPerMinute, agent.Limits.MaxConcurrency))
-	}
-	if authority.BudgetGroup.ID != nil {
-		requests = append(requests, rateRequest(limits.BudgetGroupLookup(*authority.BudgetGroup.ID), authority.BudgetGroup.Limits.RequestsPerMinute, authority.BudgetGroup.Limits.MaxConcurrency))
+		rateRequest(applicable.Rate(keyauthority.Key)),
+		rateRequest(applicable.Rate(keyauthority.Agent)),
+		rateRequest(applicable.Rate(keyauthority.Group)),
 	}
 	merged := make([]admission.Request, 0, len(requests))
 	for _, request := range requests {

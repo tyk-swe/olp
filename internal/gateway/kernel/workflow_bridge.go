@@ -86,10 +86,12 @@ func (x *Run) workflowModelCost(attempt routing.Attempt) *fault.Error {
 }
 
 func (s *Inference) reserveWorkflowTokens(ctx context.Context, x *Run, current keyauthority.Authority) (*admission.Lease, *fault.Error) {
-	authority := quota.FilterAuthorityLimits(x.AdmissionAuthority(current), quota.LimitFilter{Tokens: true})
+	applicable := x.admissionLimits(current)
 	tokens := quota.KeyReservationEstimate(x.Input.estimate, s.plan.dispatchableAttempts(x))
 	ttl := time.Duration(x.Plan.named().OverallTimeout) * time.Millisecond
-	return s.Admission.ReserveKey(ctx, &authority, x.keyRequest(tokens, ttl, quota.CostReservation{}))
+	req := x.keyRequest(tokens, ttl, quota.CostReservation{})
+	req.Exclude = keyauthority.Requests | keyauthority.Concurrency | keyauthority.Budgets
+	return s.Admission.ReserveKey(ctx, applicable, req)
 }
 
 func (h workflowHost) RunDecision(ctx context.Context, route *routing.Route, current keyauthority.Authority, policy guardrails.TypeSafePolicy, body []byte) ([]byte, *fault.Error) {
@@ -173,7 +175,7 @@ func (h workflowHost) TightenDeadline(deadline time.Time) {
 }
 
 func (h workflowHost) CostBoundaries(authority keyauthority.Authority) keyauthority.CostBoundaries {
-	return h.call.AdmissionAuthority(authority).CostBoundaries(h.call.limitRoute())
+	return h.call.admissionLimits(authority).CostBoundaries()
 }
 
 func (s *Inference) WorkflowResolver() mcp.WorkflowResolver {

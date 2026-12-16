@@ -47,14 +47,12 @@ func toolRateRequests(in CallRequest) []admission.Request {
 	if in.RunID != "" {
 		return requests
 	}
-	callers := []admission.Request{toolRate(authority.LimitsLookup(), authority.Policy.RequestsPerMinute, authority.Policy.MaxConcurrency)}
-	if authority.BudgetGroup.ID != nil {
-		callers = append(callers, toolRate(limits.BudgetGroupLookup(*authority.BudgetGroup.ID), authority.BudgetGroup.Limits.RequestsPerMinute, authority.BudgetGroup.Limits.MaxConcurrency))
-	}
-	if agent := authority.DelegationAgentLimits; agent != nil {
-		callers = append(callers, toolRate(agent.LookupID, agent.Limits.RequestsPerMinute, agent.Limits.MaxConcurrency))
-	}
-	return append(requests, callers...)
+	applicable := authority.LimitsFor("")
+	return append(requests,
+		toolRate(applicable.Rate(keyauthority.Key)),
+		toolRate(applicable.Rate(keyauthority.Group)),
+		toolRate(applicable.Rate(keyauthority.Agent)),
+	)
 }
 
 func (s *Executor) reserveToolRate(ctx context.Context, in CallRequest) ([]*admission.Lease, *Failure, time.Duration) {

@@ -48,7 +48,7 @@ func (m memoryCache) Do(_ context.Context, a ...string) (any, error) {
 	return []any{key, bucket, entry, "project", "route"}, nil
 }
 
-func document(t *testing.T, raw string) oif.Document {
+func document(t testing.TB, raw string) oif.Document {
 	t.Helper()
 	d, err := oif.ParseJSONString(raw, oif.Limits{})
 	if err != nil {
@@ -59,49 +59,17 @@ func document(t *testing.T, raw string) oif.Document {
 
 func TestExactCacheReplay(t *testing.T) {
 	t.Parallel()
-	ring, err := secrets.ParseRingWithUnwrapper(t.Context(), fmt.Appendf(nil, `{"active_version":1,"keys":[{"version":1,"key":%q}]}`, strings.Repeat("01", 32)), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
 	now := time.Unix(1000, 0)
-	store := &cache.Store{
-		Client:       memoryCache{},
-		Keys:         ring,
-		Auth:         secrets.NewAuthKey([]byte(strings.Repeat("k", 32)), "test"),
-		Installation: "test",
-		Now:          func() time.Time { return now },
-	}
+	store, req := exactCacheRequest(t, &now)
 	s := New(store)
-	route := &routing.Route{
-		ID:       "route",
-		Slug:     "chat",
-		Behavior: routing.Behavior{Cache: &cachepolicy.Policy{Mode: "exact", TTLSeconds: 60, CountHitsAgainst: []string{"tokens"}}},
-	}
-	attempt := routing.Attempt{ProviderID: "p", TargetID: "t", ProviderRevisionID: "rev", UpstreamModel: "upstream"}
-	doc := document(t, `{"messages":[{"role":"user","content":"hello"}]}`)
-	req := Request{
-		Route:         route,
-		Named:         route,
-		KeyID:         "key",
-		Snapshot:      (&routing.Snapshot{Providers: map[string]routing.Provider{"p": {ID: "p", RevisionID: "rev"}}}).ReadOnly(),
-		Attempts:      []routing.Attempt{attempt},
-		Document:      doc,
-		Parsed:        &wire.Request{},
-		Family:        wire.Chat,
-		Operation:     "generation",
-		Mode:          "unary",
-		Now:           store.Now,
-		Prepare:       func(*routing.Provider, routing.Attempt) (oif.Document, *fault.Error) { return doc, nil },
-		CheckParallel: func(context.Context) error { return nil },
-		RateCard:      func(string, time.Time) *rates.RoutingCardRevision { return nil },
-	}
+	attempt := req.Attempts[0]
 	lookup := func(x Request) *State {
 		t.Helper()
 		c, e := s.Initialize(&x)
 		if e != nil || c == nil {
 			t.Fatal(c, e)
 		}
-		if _, failure := s.Admit(t.Context(), c, &x, &x.Authority, quota.KeyRequest{}, nil); failure != nil {
+		if _, failure := s.Admit(t.Context(), c, &x, x.Authority.LimitsFor(x.Named.Slug), quota.KeyRequest{}, nil); failure != nil {
 			t.Fatal(failure)
 		}
 		return c
@@ -156,8 +124,25 @@ func TestExactCacheReplay(t *testing.T) {
 		t.Fatal(e)
 	}
 	adm := quota.NewAdmission(new(admission.Limiter), nil, nil, nil)
-	if _, failure := s.Admit(t.Context(), refused, &limited, &limited.Authority, quota.KeyRequest{}, adm); failure == nil || failure.Code != "request_exceeds_token_limit" || refused.Hit() {
+	if _, failure := s.Admit(t.Context(), refused, &limited, limited.Authority.LimitsFor(limited.Named.Slug), quota.KeyRequest{}, adm); failure == nil || failure.Code != "request_exceeds_token_limit" || refused.Hit() {
 		t.Fatal("replayed without token admission", failure)
+	}
+	budgeted := req
+	budgeted.Authority.EndUserDigest = "caller"
+	budgeted.Authority.Policy.EndUserPolicy = &authority.EndUserPolicy{
+		Defaults:  authority.AdmissionLimits{TokensPerMinute: new(int64(1))},
+		Overrides: map[string]authority.AdmissionLimits{"caller": {DailyCostLimit: new("1")}},
+	}
+	if !lookup(budgeted).Hit() {
+		t.Fatal("token-only replay applied a replaced default or a cost budget")
+	}
+	budgeted.KeyID = "cache-miss"
+	state, initFailure := s.Initialize(&budgeted)
+	if initFailure != nil || state == nil {
+		t.Fatal(initFailure)
+	}
+	if _, failure := s.Admit(t.Context(), state, &budgeted, budgeted.Authority.LimitsFor(budgeted.Named.Slug), quota.KeyRequest{TTL: time.Minute}, nil); failure == nil || failure.Code != "distributed_limits_unavailable" || state.Hit() {
+		t.Fatal("miss skipped the end-user budget", failure)
 	}
 	refresh := req
 	refresh.Directives = "no-cache"
@@ -256,11 +241,10 @@ func TestEmbeddingHonorsRouteLimitsAndSeparatesVectorSpaces(t *testing.T) {
 			if err := json.Unmarshal(body, &payload); err != nil || payload.Model != route.Slug || payload.Input != "query" {
 				t.Fatal(string(body), err)
 			}
-			if a.Policy.MaxConcurrency != nil ||
-				a.Policy.RequestsPerMinute != nil ||
-				*a.Policy.TokensPerMinute != 100 ||
-				*a.Policy.RouteLimits["embed"].RequestsPerMinute != 5 {
-				t.Fatal(a.Policy)
+			applicable := a.LimitsFor(route.Slug)
+			key := applicable.Policy(authority.Key)
+			if key.MaxConcurrency != nil || key.RequestsPerMinute != nil || *key.TokensPerMinute != 100 || *applicable.Policy(authority.Route).RequestsPerMinute != 5 {
+				t.Fatal("embedding lost its route limit or double-counted parent rates")
 			}
 			return []byte(raw), events.AttemptFact{ProviderID: "p", UpstreamModel: "m", ProviderRevisionID: revision, Class: class}, nil
 		}
@@ -279,5 +263,78 @@ func TestEmbeddingHonorsRouteLimitsAndSeparatesVectorSpaces(t *testing.T) {
 	}
 	if _, _, err := embed("a", `{"data":[{"embedding":[0,0]}]}`, events.ClassSuccess); err == nil {
 		t.Fatal("zero vector accepted")
+	}
+}
+
+func exactCacheRequest(t testing.TB, now *time.Time) (*cache.Store, Request) {
+	t.Helper()
+	ring, err := secrets.ParseRingWithUnwrapper(t.Context(), fmt.Appendf(nil, `{"active_version":1,"keys":[{"version":1,"key":%q}]}`, strings.Repeat("01", 32)), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	store := &cache.Store{
+		Client:       memoryCache{},
+		Keys:         ring,
+		Auth:         secrets.NewAuthKey([]byte(strings.Repeat("k", 32)), "test"),
+		Installation: "test",
+		Now:          func() time.Time { return *now },
+	}
+
+	route := &routing.Route{
+		ID:       "route",
+		Slug:     "chat",
+		Behavior: routing.Behavior{Cache: &cachepolicy.Policy{Mode: "exact", TTLSeconds: 60, CountHitsAgainst: []string{"tokens"}}},
+	}
+	attempt := routing.Attempt{ProviderID: "p", TargetID: "t", ProviderRevisionID: "rev", UpstreamModel: "upstream"}
+	doc := document(t, `{"messages":[{"role":"user","content":"hello"}]}`)
+	req := Request{
+		Route:         route,
+		Named:         route,
+		KeyID:         "key",
+		Snapshot:      (&routing.Snapshot{Providers: map[string]routing.Provider{"p": {ID: "p", RevisionID: "rev"}}}).ReadOnly(),
+		Attempts:      []routing.Attempt{attempt},
+		Document:      doc,
+		Parsed:        &wire.Request{},
+		Family:        wire.Chat,
+		Operation:     "generation",
+		Mode:          "unary",
+		Now:           store.Now,
+		Prepare:       func(*routing.Provider, routing.Attempt) (oif.Document, *fault.Error) { return doc, nil },
+		CheckParallel: func(context.Context) error { return nil },
+		RateCard:      func(string, time.Time) *rates.RoutingCardRevision { return nil },
+	}
+	return store, req
+}
+
+func BenchmarkCacheAdmission(b *testing.B) {
+	for _, size := range []int{1, 10000} {
+		b.Run(fmt.Sprintf("unrelated_%d", size), func(b *testing.B) {
+			now := time.Unix(1000, 0)
+			store, x := exactCacheRequest(b, &now)
+			service := New(store)
+			routes := make(authority.RouteLimits, size)
+			overrides := make(map[string]authority.AdmissionLimits, size)
+			policy := authority.AdmissionLimits{TokensPerMinute: new(int64(10)), DailyCostLimit: new("1"), MaxConcurrency: new(int64(1))}
+			for i := range size {
+				name := fmt.Sprint(i)
+				routes[name] = policy
+				overrides[name] = policy
+			}
+			x.Authority.EndUserDigest = "caller"
+			x.Authority.Policy.RouteLimits = routes
+			x.Authority.Policy.EndUserPolicy = &authority.EndUserPolicy{Overrides: overrides}
+			req := quota.KeyRequest{Tokens: 20, TTL: time.Minute}
+			b.ReportAllocs()
+			for b.Loop() {
+				state, e := service.Initialize(&x)
+				if e != nil || state == nil {
+					b.Fatal(e)
+				}
+				if _, failure := service.Admit(b.Context(), state, &x, x.Authority.LimitsFor(x.Named.Slug), req, nil); failure != nil || state.Observe().Result != "miss" {
+					b.Fatal(failure, state.Observe())
+				}
+			}
+		})
 	}
 }

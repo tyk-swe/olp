@@ -48,7 +48,7 @@ func (p *Binding) DeferredLimits(authority keyauthority.Authority, route *routin
 	if operation == "fine_tuning" || operation == "eval" {
 		return p.UnboundedLimits(authority, route, current)
 	}
-	if authority.CostBudgetedForRoute(route.Slug) || routing.SupplyCostLimited(route, &p.Provider, []routing.Slot{p.Slot}) || p.currentMonetary(current, route.Slug) {
+	if authority.LimitsFor(route.Slug).CostBudgeted() || routing.SupplyCostLimited(route, &p.Provider, []routing.Slot{p.Slot}) || p.currentMonetary(current, route.Slug) {
 		return fault.InvalidRequest("unbounded_work_budget", "This retained operation cannot bound future monetary usage under an applicable budget.", nil)
 	}
 	return nil

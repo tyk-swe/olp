@@ -194,9 +194,8 @@ func (s *Planner) planUnary(ctx context.Context, x *Run) *fault.Error {
 	options := s.selectionOptions(ctx, x)
 	if session.unbounded {
 		caller := x.Caller.authority.WithRequestContext(x.Caller.attribution, x.Caller.authority.EndUserDigest)
-		options.WorkLimits = routing.WorkLimits{
-			Tokens: caller.TokenBudgeted(x.limitRoute()), Costs: caller.CostBudgetedForRoute(x.limitRoute()), NamedBudget: x.Plan.named().Budget,
-		}
+		applicable := caller.LimitsFor(x.limitRoute())
+		options.WorkLimits = routing.WorkLimits{Tokens: applicable.TokenBudgeted(), Costs: applicable.CostBudgeted(), NamedBudget: x.Plan.named().Budget}
 	}
 	options.Prepare = func(p routing.Provider, t routing.Target) (*routing.CandidatePreparation, error) {
 		prepared, err := x.preparation().prepareCandidate(&p, t.ID, t.ProviderModel)
@@ -237,8 +236,8 @@ func (s *Inference) serveUnary(w http.ResponseWriter, r *http.Request, x *Run) (
 	if e = s.Gate.AwaitAdmission(ctx, x.lineage.priority); e != nil {
 		return fail(e)
 	}
-	admitted := x.AdmissionAuthority(x.Caller.authority)
-	e = s.admitCacheAware(ctx, x, &admitted, quota.KeyReservationEstimate(x.Input.estimate, s.plan.dispatchableAttempts(x)), overall, s.plan.costReservation(x, x.Caller.authority))
+	admitted := x.admissionLimits(x.Caller.authority)
+	e = s.admitCacheAware(ctx, x, admitted, quota.KeyReservationEstimate(x.Input.estimate, s.plan.dispatchableAttempts(x)), overall, s.plan.costReservation(x, admitted))
 	if e != nil {
 		return fail(e)
 	}

@@ -99,7 +99,7 @@ func (f *Forwarder) reconcileCodePermit(req codeRequest, permit *sessions.Permit
 	if err != nil {
 		return lease, quota.TokenDemand{}, err
 	}
-	keyTokenLimited := rateAuthority.TokenBudgeted(req.route.Slug)
+	keyTokenLimited := rateAuthority.LimitsFor(req.route.Slug).TokenBudgeted()
 	demand, keyEstimate, err := target.rateDemand(req, model, keyTokenLimited)
 	if err != nil {
 		return lease, quota.TokenDemand{}, err

@@ -97,7 +97,7 @@ func (a *Admission) precheckCallerOwners(ctx context.Context, boundaries []calle
 		if boundary.endUserFailure != nil {
 			return nil
 		}
-		if boundary.skipOwnerPrecheck || boundary.missingSequentialOwner {
+		if boundary.missingSequentialOwner {
 			continue
 		}
 		if boundary.costOwner != "" {

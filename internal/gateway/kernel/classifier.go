@@ -233,8 +233,8 @@ func (s *Inference) admitClassifier(ctx context.Context, x *Run) *fault.Error {
 	}
 	ttl := time.Duration(x.Plan.named().OverallTimeout) * time.Millisecond
 	var e *fault.Error
-	admitted := x.AdmissionAuthority(x.Caller.authority)
-	x.Accounting.lease, e = s.Admission.ReserveKey(ctx, &admitted, x.keyRequest(quota.KeyReservationEstimate(x.Input.estimate, s.plan.dispatchableAttempts(x)), ttl, s.plan.costReservation(x, x.Caller.authority)))
+	admitted := x.admissionLimits(x.Caller.authority)
+	x.Accounting.lease, e = s.Admission.ReserveKey(ctx, admitted, x.keyRequest(quota.KeyReservationEstimate(x.Input.estimate, s.plan.dispatchableAttempts(x)), ttl, s.plan.costReservation(x, admitted)))
 	return e
 }
 

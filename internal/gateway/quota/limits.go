@@ -139,27 +139,29 @@ func retryHint(dimension limits.Dimension, retryAfter time.Duration) time.Durati
 }
 
 type KeyRequest struct {
-	Surface, Route string
-	Tokens         int64
-	TTL            time.Duration
-	Cost           CostReservation
+	Exclude keyauthority.Dimensions
+	Surface string
+	Tokens  int64
+	TTL     time.Duration
+	Cost    CostReservation
 }
 
-func (a *Admission) ReserveKey(ctx context.Context, authority *keyauthority.Authority, req KeyRequest) (*admission.Lease, *fault.Error) {
-	if authority.DelegationAgentLimits == nil && keyBoundariesOnly(authority) && authority.BudgetGroup.ID == nil && !keyHasHardLimits(&authority.Policy) {
+func (a *Admission) ReserveKey(ctx context.Context, applicable keyauthority.ApplicableLimits, req KeyRequest) (*admission.Lease, *fault.Error) {
+	selected := applicable.Without(req.Exclude)
+	boundaries := req.callerBoundaries(&selected)
+	if len(boundaries) == 0 {
 		return nil, nil
 	}
-	boundaries := req.callerBoundaries(authority)
 	tracker := &pendingTracker{}
 	if a.Ready() {
 		if failure := a.precheckCallerOwners(ctx, boundaries, tracker); failure != nil {
 			return nil, failure
 		}
-		if lease, failure, handled := a.reserveCallerBatch(ctx, authority.ID, boundaries); handled {
+		if lease, failure, handled := a.reserveCallerBatch(ctx, applicable.KeyID(), boundaries); handled {
 			return lease, failure
 		}
 	}
-	return a.reserveCallerSequential(ctx, authority.ID, boundaries, tracker)
+	return a.reserveCallerSequential(ctx, applicable.KeyID(), boundaries, tracker)
 }
 
 func (a *Admission) checkCostAccountingOnce(ctx context.Context, checked *bool) *fault.Error {
@@ -184,16 +186,6 @@ func (a *Admission) CheckCostAccounting(ctx context.Context) *fault.Error {
 
 func (a *Admission) CheckPendingCostAccounting(ctx context.Context, owner string) *fault.Error {
 	return a.CheckPendingCostOwners(ctx, []string{owner})
-}
-
-func keyBoundariesOnly(authority *keyauthority.Authority) bool {
-	return authority.InstallationBudget == nil && authority.OrganizationBudget == nil && authority.ProjectBudget == nil && len(authority.ProjectAttributionBudgets) == 0 &&
-		authority.Policy.EndUserPolicy == nil && authority.ProjectEndUserPolicy == nil && len(authority.Policy.RouteLimits) == 0
-}
-
-func keyHasHardLimits(policy *keyauthority.KeyPolicy) bool {
-	return policy.RequestsPerMinute != nil || policy.TokensPerMinute != nil || policy.MaxConcurrency != nil ||
-		policy.DailyCostLimit != nil || policy.MonthlyCostLimit != nil || policy.WeeklyCostLimit != nil
 }
 
 func (a *Admission) Outage(keyID string, costBudget bool, cause error) *fault.Error {

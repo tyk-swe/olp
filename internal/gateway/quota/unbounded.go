@@ -11,7 +11,8 @@ func UnboundedWorkLimits(authority keyauthority.Authority, route *routing.Route,
 	if route != nil {
 		slug = route.Slug
 	}
-	limits := routing.WorkLimits{Tokens: authority.TokenBudgeted(slug), Costs: authority.CostBudgetedForRoute(slug)}
+	applicable := authority.LimitsFor(slug)
+	limits := routing.WorkLimits{Tokens: applicable.TokenBudgeted(), Costs: applicable.CostBudgeted()}
 	if limits.CheckUnbounded(route, provider, model, slots, route != nil && route.CallerCostExempt) != nil {
 		return UnboundedWorkBudget()
 	}

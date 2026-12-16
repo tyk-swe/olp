@@ -6,47 +6,11 @@ import (
 	"log/slog"
 	"time"
 
-	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/limits"
 	"github.com/tyk-swe/olp/internal/limits/admission"
 	"github.com/tyk-swe/olp/internal/limits/fleet"
 	"github.com/tyk-swe/olp/internal/routing"
 )
-
-func NeedsCallerTokenEstimate(authority *keyauthority.Authority, route string) bool {
-	if authority == nil {
-		return false
-	}
-	if authority.Policy.TokensPerMinute != nil {
-		return true
-	}
-	if authority.BudgetGroup.ID != nil && authority.BudgetGroup.Limits.TokensPerMinute != nil {
-		return true
-	}
-	if authority.DelegationAgentLimits != nil && authority.DelegationAgentLimits.Limits.TokensPerMinute != nil {
-		return true
-	}
-	if route != "" {
-		if rl, ok := authority.Policy.RouteLimits[route]; ok && rl.TokensPerMinute != nil {
-			return true
-		}
-	}
-	hasEndUserTPM := func(p *keyauthority.EndUserPolicy) bool {
-		if p == nil {
-			return false
-		}
-		if p.Defaults.TokensPerMinute != nil {
-			return true
-		}
-		if authority.EndUserDigest != "" {
-			if ov, ok := p.Overrides[authority.EndUserDigest]; ok && ov.TokensPerMinute != nil {
-				return true
-			}
-		}
-		return false
-	}
-	return hasEndUserTPM(authority.Policy.EndUserPolicy) || hasEndUserTPM(authority.ProjectEndUserPolicy)
-}
 
 type TargetRefusal struct {
 	Quota      string

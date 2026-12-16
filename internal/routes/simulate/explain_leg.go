@@ -99,9 +99,8 @@ func (p legPlan) options(prepare routing.PrepareCandidate, allowance int) routin
 		CallerCostExempt: p.named.CallerCostExempt,
 	}
 	if !registry.PolicyFor(p.input.Operation).BoundedWork {
-		options.WorkLimits = routing.WorkLimits{
-			Tokens: p.key.TokenBudgeted(p.named.Slug), Costs: p.key.CostBudgetedForRoute(p.named.Slug), NamedBudget: p.named.Budget,
-		}
+		applicable := p.key.LimitsFor(p.named.Slug)
+		options.WorkLimits = routing.WorkLimits{Tokens: applicable.TokenBudgeted(), Costs: applicable.CostBudgeted(), NamedBudget: p.named.Budget}
 	}
 	if p.parsed != nil {
 		options.Parameters = sync.OnceValue(func() []string { return protocols.ParameterNames(p.parsed) })

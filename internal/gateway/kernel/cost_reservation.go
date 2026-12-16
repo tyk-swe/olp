@@ -15,12 +15,11 @@ import (
 )
 
 func (x *Run) costBudgeted(authority keyauthority.Authority) bool {
-	admitted := x.AdmissionAuthority(authority)
-	return admitted.CostBudgetedForRoute(x.limitRoute())
+	return x.admissionLimits(authority).CostBudgeted()
 }
 
-func (x *Run) attemptCostReservation(authority keyauthority.Authority, attempt routing.Attempt) quota.CostReservation {
-	if !x.costBudgeted(authority) {
+func (x *Run) attemptCostReservation(applicable keyauthority.ApplicableLimits, attempt routing.Attempt) quota.CostReservation {
+	if !applicable.CostBudgeted() {
 		return quota.CostReservation{}
 	}
 	return x.attemptBounds(attempt).Reservation(x.Identity.accountingID())
@@ -37,12 +36,12 @@ func (s *Planner) refreshCommitments(x *Run) {
 	}
 }
 
-func (s *Planner) costReservation(x *Run, authority keyauthority.Authority) quota.CostReservation {
+func (s *Planner) costReservation(x *Run, applicable keyauthority.ApplicableLimits) quota.CostReservation {
 	if x.model.workflow != nil {
 		return quota.CostReservation{}
 	}
 	s.refreshCommitments(x)
-	if !x.costBudgeted(authority) {
+	if !applicable.CostBudgeted() {
 		return quota.CostReservation{}
 	}
 	if x.Pricing.routingInputs == nil && s.Runtime != nil {
@@ -83,7 +82,7 @@ func (s *Planner) reserveSessionCost(ctx context.Context, x *Run, authority keya
 	if x.Pricing.routingInputs == nil && s.Runtime != nil {
 		x.Pricing.routingInputs = s.Runtime.RoutingInputs()
 	}
-	hold := x.attemptCostReservation(authority, attempt)
+	hold := x.attemptCostReservation(x.admissionLimits(authority), attempt)
 	if x.Accounting.lease == nil || hold.Amount == "" || x.Accounting.sessionDebit != nil {
 		return nil
 	}

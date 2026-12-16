@@ -301,7 +301,8 @@ func (q inferenceRequest) run(authority keyauthority.Authority, parsed *wire.Req
 	// provider is called, so a rejected request costs an upstream nothing.
 	// The lease outlives the route deadline it is sized against: it is the
 	// backstop for a replica that dies mid-request, not the deadline.
-	needsTokens := x.model.workflow != nil || quota.NeedsCallerTokenEstimate(&authority, x.limitRoute())
+	applicable := x.admissionLimits(authority)
+	needsTokens := x.model.workflow != nil || applicable.TokenBudgeted()
 	if needsTokens {
 		x.Input.estimate = requestEstimate(x)
 	} else {
@@ -312,7 +313,7 @@ func (q inferenceRequest) run(authority keyauthority.Authority, parsed *wire.Req
 	// full deadline afterwards could outlive the concurrency reservation.
 	ctx, cancel := x.RouteContext(q.r.Context())
 	defer cancel()
-	if e := q.admit(ctx, authority, overall, needsTokens); e != nil {
+	if e := q.admit(ctx, applicable, overall, needsTokens); e != nil {
 		q.refuse(e)
 		return
 	}
@@ -336,7 +337,7 @@ func (q inferenceRequest) run(authority keyauthority.Authority, parsed *wire.Req
 	q.respond(ctx, parsed)
 }
 
-func (q inferenceRequest) admit(ctx context.Context, authority keyauthority.Authority, overall time.Duration, needsTokens bool) *fault.Error {
+func (q inferenceRequest) admit(ctx context.Context, applicable keyauthority.ApplicableLimits, overall time.Duration, needsTokens bool) *fault.Error {
 	s, x := q.server, q.x
 	if e := s.Gate.AwaitAdmission(ctx, x.lineage.priority); e != nil {
 		return e
@@ -345,11 +346,10 @@ func (q inferenceRequest) admit(ctx context.Context, authority keyauthority.Auth
 	if needsTokens {
 		estimate = quota.KeyReservationEstimate(x.Input.estimate, s.plan.dispatchableAttempts(x))
 	}
-	admitted := x.AdmissionAuthority(authority)
-	if e := s.admitCacheAware(ctx, x, &admitted, estimate, overall, s.plan.costReservation(x, authority)); e != nil {
+	if e := s.admitCacheAware(ctx, x, applicable, estimate, overall, s.plan.costReservation(x, applicable)); e != nil {
 		return e
 	}
-	if s.Admission.Ready() && admitted.CostBudgetedForRoute(x.limitRoute()) {
+	if s.Admission.Ready() && applicable.CostBudgeted() {
 		x.Accounting.holds.AccountingChecked()
 	}
 	return nil
