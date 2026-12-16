@@ -71,6 +71,23 @@ func TestConsoleAssets(t *testing.T) {
 			}
 		}
 	}
+	plain := httptest.NewRecorder()
+	h.ServeHTTP(plain, httptest.NewRequest("GET", "/", nil))
+	etag := plain.Header().Get("ETag")
+	if !strings.HasPrefix(etag, `W/"`) {
+		t.Fatalf("expected weak index ETag, got %q", etag)
+	}
+	for _, accept := range []string{"", "br", "gzip"} {
+		req := httptest.NewRequest("GET", "/projects/abc", nil)
+		req.Header.Set("Accept-Encoding", accept)
+		req.Header.Set("If-None-Match", strings.TrimPrefix(etag, "W/"))
+		res := httptest.NewRecorder()
+		h.ServeHTTP(res, req)
+		if res.Code != 304 || res.Body.Len() != 0 || res.Header().Get("ETag") != etag || res.Header().Get("Cache-Control") != "no-cache" ||
+			res.Header().Get("Vary") != "Accept-Encoding" || res.Header().Get("Content-Security-Policy") != plain.Header().Get("Content-Security-Policy") {
+			t.Errorf("index revalidation with %q got %d %v", accept, res.Code, res.Header())
+		}
+	}
 	for _, path := range []string{"/missing.js", "/_app/missing", "/escape.js"} {
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, httptest.NewRequest("GET", path, nil))

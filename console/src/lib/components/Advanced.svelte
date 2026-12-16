@@ -1,12 +1,28 @@
 <script lang="ts">
-  import type { Snippet } from 'svelte';
+  import { untrack, type Snippet } from 'svelte';
 
-  let { label = 'Advanced', open = false, children }: { label?: string; open?: boolean; children: Snippet } = $props();
+  let {
+    label = 'Advanced',
+    open = false,
+    defer = false,
+    opened = $bindable(untrack(() => open)),
+    children
+  }: { label?: string; open?: boolean; defer?: boolean; opened?: boolean; children: Snippet } = $props();
+
+  $effect(() => {
+    if (open) opened = true;
+  });
 </script>
 
-<details class="advanced" {open}>
+<details
+  class="advanced"
+  {open}
+  ontoggle={(event) => {
+    if (event.currentTarget.open) opened = true;
+  }}
+>
   <summary>{label}</summary>
-  <div class="content">{@render children()}</div>
+  {#if !defer || open || opened}<div class="content">{@render children()}</div>{/if}
 </details>
 
 <style>

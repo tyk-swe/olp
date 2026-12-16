@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { tick } from 'svelte';
   import Button from '#lib/components/Button.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import InputField from '#lib/components/InputField.svelte';
@@ -30,7 +30,9 @@
       .map((entry) => ({ value: entry.origin, label: `${entry.name} (${entry.origin})` }))
   ]);
 
-  onMount(() => {
+  let open = $state(false);
+  function readBookmarks() {
+    error = '';
     origin = window.location.origin;
     const stored = storedBookmarks(() => window.localStorage);
     if (!stored.ok) {
@@ -38,7 +40,7 @@
       return;
     }
     bookmarks = stored.value;
-  });
+  }
 
   function add(event: SubmitEvent) {
     event.preventDefault();
@@ -62,8 +64,12 @@
     error = '';
   }
 
-  function place(event: ToggleEvent) {
-    if (event.newState !== 'open' || !panel) return;
+  async function place(event: ToggleEvent) {
+    open = event.newState === 'open';
+    if (!open) return;
+    readBookmarks();
+    await tick();
+    if (!panel || !open) return;
     const anchor = panel.ownerDocument.getElementById(`${id}-trigger`)?.getBoundingClientRect();
     if (!anchor) return;
     const rightmost = innerWidth - panel.offsetWidth - 8;
@@ -96,34 +102,39 @@
     <NavIcon name="chevron" size={14} />
   </Button>
   <div bind:this={panel} id="{id}-installations" class="switcher-menu popover-surface" popover="auto" ontoggle={place}>
-    <SelectField
-      label="Installation"
-      aria-label="Switch installation"
-      value={origin}
-      options={choices}
-      onchange={(event) => switchTo(event.currentTarget.value)}
-    />
-    <form onsubmit={add}>
-      <InputField label="Bookmark name" bind:value={bookmarkName} maxlength={100} required />
-      <InputField
-        label="Installation origin"
-        bind:value={bookmarkURL}
-        type="url"
-        maxlength={2048}
-        placeholder="https://gateway.example.com"
-        required
+    {#if open}<SelectField
+        label="Installation"
+        aria-label="Switch installation"
+        value={origin}
+        options={choices}
+        onchange={(event) => switchTo(event.currentTarget.value)}
       />
-      <Button type="submit">Add bookmark</Button>
-    </form>
-    {#each bookmarks as entry (entry.origin)}
-      <div class="bookmark">
-        <span>{entry.name}</span>
-        <Button variant="quiet" small aria-label={`Remove ${entry.name} bookmark`} onclick={() => remove(entry.origin)}>
-          Remove
-        </Button>
-      </div>
-    {/each}
-    <FormErrorSummary message={error} flush />
+      <form onsubmit={add}>
+        <InputField label="Bookmark name" bind:value={bookmarkName} maxlength={100} required />
+        <InputField
+          label="Installation origin"
+          bind:value={bookmarkURL}
+          type="url"
+          maxlength={2048}
+          placeholder="https://gateway.example.com"
+          required
+        />
+        <Button type="submit">Add bookmark</Button>
+      </form>
+      {#each bookmarks as entry (entry.origin)}
+        <div class="bookmark">
+          <span>{entry.name}</span>
+          <Button
+            variant="quiet"
+            small
+            aria-label={`Remove ${entry.name} bookmark`}
+            onclick={() => remove(entry.origin)}
+          >
+            Remove
+          </Button>
+        </div>
+      {/each}
+      <FormErrorSummary message={error} flush />{/if}
   </div>
 </div>
 

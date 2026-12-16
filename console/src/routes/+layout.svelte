@@ -14,6 +14,7 @@
     defaultOptions: {
       queries: {
         retry: retryQuery,
+        refetchOnWindowFocus: false,
         retryDelay: 1_000,
         staleTime: 30_000,
         queryKeyHashFn: (queryKey) => authLifecycle.queryKeyHash(queryKey)

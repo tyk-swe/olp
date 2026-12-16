@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -12,6 +13,7 @@ import (
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/identity/authority"
+	"github.com/tyk-swe/olp/internal/platform/httpwire"
 	client "github.com/tyk-swe/olp/management"
 )
 
@@ -26,10 +28,13 @@ type StreamHandler func(http.ResponseWriter, *http.Request, authz.Principal) err
 type PublicHandler func(*http.Request) (httpkit.Reply, error)
 
 type routeOptions struct {
-	maxBody int64
-	timeout time.Duration
-	keyAuth func(*http.Request) (authority.Authority, error)
-	browser browserPolicy
+	maxBody          int64
+	timeout          time.Duration
+	keyAuth          func(*http.Request) (authority.Authority, error)
+	browser          browserPolicy
+	noCompress       bool
+	public           bool
+	publicRevalidate bool
 }
 
 // browserPolicy says which browser requests a route accepts when the caller
@@ -42,8 +47,13 @@ const (
 	anyOrigin
 )
 
-// RouteOption adjusts a route's request bounds.
 type RouteOption func(*routeOptions)
+
+func NoCompress() RouteOption { return func(o *routeOptions) { o.noCompress = true } }
+
+func CachePublicRevalidate() RouteOption {
+	return func(o *routeOptions) { o.publicRevalidate = true }
+}
 
 func MaxBody(n int64) RouteOption { return func(o *routeOptions) { o.maxBody = n } }
 
@@ -193,6 +203,7 @@ func (s *Server) Admit(pattern string, opts ...RouteOption) func(http.ResponseWr
 func (s *Server) Public(mux *http.ServeMux, pattern string, h PublicHandler, opts ...RouteOption) {
 	declared(pattern, true)
 	o := options(opts)
+	o.public = true
 	mux.HandleFunc(pattern, s.serve(o, h))
 }
 
@@ -224,11 +235,26 @@ func (s *Server) reauthorize(r *http.Request, tx pgx.Tx, caller admission) (auth
 	return p, caller.requirement.Admits(p)
 }
 
+var openAPI = sync.OnceValues(func() (string, map[string]httpwire.EncodedBody) {
+	return httpwire.ContentETag(client.Document), map[string]httpwire.EncodedBody{
+		"":     {Data: client.Document},
+		"br":   httpwire.Compress(client.Document, "br"),
+		"gzip": httpwire.Compress(client.Document, "gzip"),
+	}
+})
+
 func RegisterOpenAPI(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/openapi.json", func(w http.ResponseWriter, r *http.Request) {
+		etag, variants := openAPI()
+		w.Header().Set("Cache-Control", "public, no-cache")
+		w.Header().Set("Vary", "Accept-Encoding")
+		w.Header().Set("ETag", etag)
+		if httpwire.IfNoneMatch(strings.Join(r.Header.Values("If-None-Match"), ","), etag) {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
-		w.Header().Set("Cache-Control", "no-cache")
-		_, _ = w.Write(client.Document)
+		_ = variants[httpwire.ResponseCoding(r)].Write(w, r, http.StatusOK)
 	})
 	mux.HandleFunc("/api/v1/", notFound)
 }

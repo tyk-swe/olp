@@ -11,5 +11,10 @@ export const routeQueries = {
     }),
   all: () => queryOptions({ queryKey: routeKeys.all(), queryFn: ({ signal }) => listRoutes(signal) }),
   dialects: () =>
-    queryOptions({ queryKey: routeKeys.dialects(), queryFn: ({ signal }) => listOperationDialects(signal) })
+    queryOptions({
+      queryKey: routeKeys.dialects(),
+      staleTime: Infinity,
+      gcTime: Infinity,
+      queryFn: ({ signal }) => listOperationDialects(signal)
+    })
 };

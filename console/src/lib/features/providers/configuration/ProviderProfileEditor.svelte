@@ -163,7 +163,7 @@
       />
     </Advanced>
   {/if}
-  <Advanced label="Network connection">
+  <Advanced label="Network connection" defer>
     <div class="form-grid">
       {#each networkFields as [name, definition] (name)}<NativeValueField
           {draft}

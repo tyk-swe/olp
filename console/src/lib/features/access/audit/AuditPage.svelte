@@ -105,7 +105,7 @@
     {/snippet}
   </FormField>
   <div class="wide">
-    <Advanced label="More filters" open={hasMoreFilters}>
+    <Advanced label="More filters" defer open={hasMoreFilters}>
       <div class="more-grid">
         <InputField label="Resource type" bind:value={listState.resourceType} placeholder="All resource types" />
         <InputField label="Resource ID" bind:value={listState.resourceId} class="mono" placeholder="All resources" />

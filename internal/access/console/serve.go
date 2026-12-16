@@ -13,8 +13,9 @@ import (
 	"os"
 	"path"
 	"regexp"
-	"strconv"
 	"strings"
+
+	"github.com/tyk-swe/olp/internal/platform/httpwire"
 )
 
 // Handler permits Vite development when the asset directory is absent. os.Root
@@ -67,6 +68,7 @@ func Handler(directory string) (http.Handler, func() error, error) {
 }
 
 func assetHandler(assets fs.FS, files http.Handler, index []byte, indexVariants map[string][]byte, indexInfo fs.FileInfo, csp string) http.Handler {
+	etag := httpwire.ContentETag(index)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			w.Header().Set("Allow", "GET, HEAD")
@@ -100,7 +102,7 @@ func assetHandler(assets fs.FS, files http.Handler, index []byte, indexVariants 
 				return
 			}
 			w.Header().Set("Vary", "Accept-Encoding")
-			coding := acceptedCoding(r.Header.Get("Accept-Encoding"), variants["br"] != nil, variants["gzip"] != nil)
+			coding := httpwire.AcceptedCoding(strings.Join(r.Header.Values("Accept-Encoding"), ","), variants["br"] != nil, variants["gzip"] != nil)
 			if coding == "" {
 				files.ServeHTTP(w, r)
 				return
@@ -135,12 +137,13 @@ func assetHandler(assets fs.FS, files http.Handler, index []byte, indexVariants 
 			return
 		}
 		w.Header().Set("Cache-Control", "no-cache")
+		w.Header().Set("ETag", etag)
 		body := index
 		if len(indexVariants) > 0 {
 			w.Header().Set("Vary", "Accept-Encoding")
 			_, hasBr := indexVariants["br"]
 			_, hasGzip := indexVariants["gzip"]
-			if coding := acceptedCoding(r.Header.Get("Accept-Encoding"), hasBr, hasGzip); coding != "" {
+			if coding := httpwire.AcceptedCoding(strings.Join(r.Header.Values("Accept-Encoding"), ","), hasBr, hasGzip); coding != "" {
 				body = indexVariants[coding]
 				w.Header().Set("Content-Encoding", coding)
 				w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -148,51 +151,4 @@ func assetHandler(assets fs.FS, files http.Handler, index []byte, indexVariants 
 		}
 		http.ServeContent(w, r, "index.html", indexInfo.ModTime(), bytes.NewReader(body))
 	})
-}
-
-// acceptedCoding returns the available compression coding preferred by the
-// request's Accept-Encoding — br wins ties — or "" when every variant is
-// refused or unlisted. A coding's quality is its own q-value, falling back to
-// the wildcard's; zero is a refusal.
-func acceptedCoding(header string, hasBr, hasGzip bool) string {
-	qualities := map[string]float64{}
-	for _, entry := range strings.Split(header, ",") {
-		coding, parameters, _ := strings.Cut(entry, ";")
-		coding = strings.ToLower(strings.TrimSpace(coding))
-		if coding == "" {
-			continue
-		}
-		quality := 1.0
-		for _, parameter := range strings.Split(parameters, ";") {
-			key, value, found := strings.Cut(parameter, "=")
-			if !found || !strings.EqualFold(strings.TrimSpace(key), "q") {
-				continue
-			}
-			if parsed, err := strconv.ParseFloat(strings.TrimSpace(value), 64); err == nil {
-				quality = parsed
-			}
-		}
-		qualities[coding] = quality
-	}
-	preferred := ""
-	preferredQuality := 0.0
-	for _, candidate := range []struct {
-		coding string
-		exists bool
-	}{
-		{"br", hasBr},
-		{"gzip", hasGzip},
-	} {
-		if !candidate.exists {
-			continue
-		}
-		quality, listed := qualities[candidate.coding]
-		if !listed {
-			quality = qualities["*"]
-		}
-		if quality > preferredQuality {
-			preferred, preferredQuality = candidate.coding, quality
-		}
-	}
-	return preferred
 }

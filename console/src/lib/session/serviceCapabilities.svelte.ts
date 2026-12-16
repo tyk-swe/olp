@@ -1,13 +1,14 @@
-import { createQuery } from '@tanstack/svelte-query';
-import { authenticationCapabilities } from './api';
-import { sessionKeys } from './api';
+import { createQuery, queryOptions } from '@tanstack/svelte-query';
+import { authenticationCapabilities, sessionKeys } from './api';
+
+export const serviceCapabilitiesQuery = queryOptions({
+  queryKey: sessionKeys.serviceCapabilities,
+  queryFn: ({ signal }) => authenticationCapabilities(signal),
+  staleTime: 5 * 60_000
+});
 
 export function useServiceCapabilities() {
-  const capabilities = createQuery(() => ({
-    queryKey: sessionKeys.serviceCapabilities,
-    queryFn: ({ signal }) => authenticationCapabilities(signal),
-    staleTime: 60_000
-  }));
+  const capabilities = createQuery(() => serviceCapabilitiesQuery);
   return {
     get localLoginEnabled() {
       return capabilities.data?.local_login_enabled === true;

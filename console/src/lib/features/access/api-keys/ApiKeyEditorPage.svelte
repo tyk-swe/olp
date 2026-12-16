@@ -53,7 +53,6 @@
   const access = useRole();
   const canManage = $derived(access.allows('POST /api/v1/api-keys'));
   let editing = $state<ApiKey | null>(null);
-  let policyOpened = $state(false);
   let policyDirty = $state(false);
   let policyBusy = $state(false);
   let issued = $state.raw<{ secret: ApiKeySecret; policy: ConnectionPolicy } | null>(null);
@@ -68,7 +67,6 @@
   const canChangeForm = $derived(canManage && (!editing || isApiKeyUsable(editing)));
 
   function edit(key: ApiKey) {
-    policyOpened = false;
     policyDirty = false;
     policyBusy = false;
     editing = key;
@@ -161,14 +159,9 @@
 {/if}
 
 {#if editing}
-  <div
-    class="card routing"
-    ontogglecapture={(event) => {
-      if (event.target instanceof HTMLDetailsElement && event.target.open) policyOpened = true;
-    }}
-  >
-    <Advanced label="Routing policy override">
-      {#if policyOpened}
+  {#key editing.id}
+    <div class="card routing">
+      <Advanced label="Routing policy override" defer>
         <RoutingPolicyEditor
           scope="api-key"
           id={editing.id}
@@ -182,9 +175,9 @@
             }
           }}
         />
-      {/if}
-    </Advanced>
-  </div>
+      </Advanced>
+    </div>
+  {/key}
 {/if}
 
 <style>

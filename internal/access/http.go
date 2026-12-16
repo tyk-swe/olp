@@ -2,6 +2,7 @@
 package access
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"crypto/hmac"
@@ -24,6 +25,7 @@ import (
 	"github.com/tyk-swe/olp/internal/platform/audit"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/egress"
+	"github.com/tyk-swe/olp/internal/platform/httpwire"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 )
 
@@ -173,19 +175,51 @@ func (s *Server) serve(o routeOptions, fn func(*http.Request) (httpkit.Reply, er
 		for _, cookie := range result.Cookies {
 			http.SetCookie(w, cookie)
 		}
-		if result.Status == 0 {
-			result.Status = 200
-		}
-		if result.Body != nil {
-			w.Header().Set("Content-Type", "application/json")
-		}
-		w.WriteHeader(result.Status)
-		if result.Body != nil {
-			encoder := json.NewEncoder(w)
-			encoder.SetEscapeHTML(!result.DisableHTMLEscaping)
-			_ = encoder.Encode(result.Body)
+		s.writeReply(w, r, o, result)
+	}
+}
+
+func (s *Server) writeReply(w http.ResponseWriter, r *http.Request, o routeOptions, result httpkit.Reply) {
+	status := cmp.Or(result.Status, http.StatusOK)
+	read := r.Method == http.MethodGet || r.Method == http.MethodHead
+	sensitive := result.CSRF != "" || len(result.Cookies) != 0
+	compress := read && result.Body != nil && !sensitive && !o.noCompress
+	if compress {
+		w.Header().Set("Vary", "Accept-Encoding")
+	}
+	if read && status == http.StatusOK && result.ETag != "" && o.public && o.publicRevalidate && !sensitive {
+		w.Header().Set("Cache-Control", "public, no-cache")
+		if httpwire.IfNoneMatch(strings.Join(r.Header.Values("If-None-Match"), ","), w.Header().Get("ETag")) {
+			w.WriteHeader(http.StatusNotModified)
+			return
 		}
 	}
+	if result.Body == nil {
+		w.WriteHeader(status)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if !read {
+		w.WriteHeader(status)
+		encoder := json.NewEncoder(w)
+		encoder.SetEscapeHTML(!result.DisableHTMLEscaping)
+		_ = encoder.Encode(result.Body)
+		return
+	}
+	var buf bytes.Buffer
+	encoder := json.NewEncoder(&buf)
+	encoder.SetEscapeHTML(!result.DisableHTMLEscaping)
+	if err := encoder.Encode(result.Body); err != nil {
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Del("ETag")
+		s.writeProblem(w, err)
+		return
+	}
+	coding := ""
+	if compress {
+		coding = httpwire.ResponseCoding(r)
+	}
+	_ = httpwire.Compress(buf.Bytes(), coding).Write(w, r, status)
 }
 
 // serveStream is serve for a handler that writes its own response; a problem

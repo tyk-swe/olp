@@ -21,7 +21,7 @@ export type FieldSchema = {
 export type ConfigurationSchemas = Record<string, FieldSchema>;
 
 export async function getConfigurationSchemas(signal?: AbortSignal): Promise<ConfigurationSchemas> {
-  const document = unwrap(await apiClient.GET('/api/v1/openapi.json', { signal }));
+  const document = unwrap(await apiClient.GET('/api/v1/openapi.json', { signal, cache: 'no-cache' }));
   if (!nativeObject(document) || !nativeObject(document.components) || !nativeObject(document.components.schemas))
     throw new Error('The management configuration schemas are unavailable.');
   return document.components.schemas as ConfigurationSchemas;

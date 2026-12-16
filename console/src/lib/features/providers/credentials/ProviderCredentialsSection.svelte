@@ -22,7 +22,8 @@
   const busy = $derived(editorView.busy);
   const canManage = $derived(editor.canManage);
   const refreshPending = $derived(editorView.refreshPending);
-  const credentials = createQuery(() => providerQueries.credentials(current.id));
+  let opened = $state(false);
+  const credentials = createQuery(() => ({ ...providerQueries.credentials(current.id), enabled: opened }));
   let credentialValue = $state('');
   let useExternal = $state(false);
   let externalValue = $state('');
@@ -96,7 +97,7 @@
       </fieldset>
     </form>
   {/if}
-  <Advanced label="Credential versions">
+  <Advanced label="Credential versions" defer bind:opened>
     <QueryView query={credentials} loading="Loading versions…" compact>
       <ul>
         {#each credentials.data ?? [] as credential (credential.id)}{@const lapsed = credential.grant?.lapsed_at}

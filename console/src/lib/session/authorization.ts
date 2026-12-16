@@ -1,6 +1,8 @@
 import { FIXED_ROLES } from '#lib/management/enums.js';
 import {
   MANAGEMENT_REQUIREMENTS,
+  MANAGEMENT_RULES,
+  type Requirement,
   type ManagementOperation,
   type ManagementRoute
 } from '#lib/management/requirements.js';
@@ -21,11 +23,10 @@ export type Grant = {
 
 export function allows(grant: Grant | null | undefined, route: ManagementRoute): boolean {
   if (!grant) return false;
-  const requirement = MANAGEMENT_REQUIREMENTS[route];
+  const requirement: Requirement = MANAGEMENT_RULES[MANAGEMENT_REQUIREMENTS[route]];
   if (requirement.public) return true;
   return requirement.alternatives.some(
     (alternative) =>
-      alternative.kind === 'user' &&
       alternative.operations.every((operation) => grant.operations.includes(operation)) &&
       (!alternative.installation || grant.access_scope === 'global')
   );

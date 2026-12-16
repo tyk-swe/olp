@@ -10,6 +10,7 @@ type AuthenticationPath = Extract<
   | '/api/v1/auth/mfa/verify'
   | '/api/v1/auth/mfa/enroll'
   | '/api/v1/invitations/accept'
+  | '/api/v1/branding'
   | '/api/v1/auth/capabilities'
   | '/api/v1/oidc/login'
   | '/api/v1/saml/login'
@@ -25,6 +26,7 @@ const AUTHENTICATION_ROUTES = [
   { method: 'POST', path: '/api/v1/auth/mfa/verify' },
   { method: 'POST', path: '/api/v1/auth/mfa/enroll' },
   { method: 'POST', path: '/api/v1/invitations/accept' },
+  { method: 'GET', path: '/api/v1/branding' },
   { method: 'GET', path: '/api/v1/auth/capabilities' },
   { method: 'GET', path: '/api/v1/oidc/login' },
   { method: 'POST', path: '/api/v1/oidc/login' },
