@@ -266,7 +266,7 @@ func (q inferenceRequest) plan(caller inferenceCaller, parsed *wire.Request) *fa
 	if x.Plan.preferences, x.lineage.priority, e = routingControls(q.r, caller.authority.Policy); e != nil {
 		return e
 	}
-	if e := s.plan.prepare(ctx, x, s.plan.keyAuthorizer(caller.authority)); e != nil {
+	if e := s.plan.prepareInference(ctx, x, s.plan.keyAuthorizer(caller.authority)); e != nil {
 		return e
 	}
 	if e := q.prepareWorkflow(caller.token); e != nil {

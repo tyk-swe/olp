@@ -123,10 +123,12 @@ func (s *Retained) SelectBoundPinSurface(ctx context.Context, x *Run, route *rou
 		}
 		return nil, nil
 	}
-	session := s.plan.planning(x, pinnedPlanning, route, operation, surface, mode)
-	plan, _, failure := session.selectPlan(ctx, options)
-	if failure != nil {
-		return nil, failure
+	plan, err := routing.Select(x.Snapshot(), route.Slug, operation, surface, mode, x.Plan.Leg.affinity, options)
+	if err != nil {
+		return nil, fault.Request(err)
+	}
+	if len(plan.Attempts) == 0 {
+		return nil, x.Plan.noEligibleTargets(plan, route.Slug)
 	}
 	attempt := plan.Attempts[0]
 	provider, ok := snapshot.FindProvider(attempt.ProviderID)
@@ -146,7 +148,9 @@ func (s *Retained) SelectBoundPinSurface(ctx context.Context, x *Run, route *rou
 	if target.ID == "" {
 		return nil, selectionError(&routing.SelectionError{Code: routing.NoEligibleTargets}, route.Slug)
 	}
-	session.adoptPin(plan)
+	x.Plan.Leg.decisions, x.Plan.Leg.policy = plan.Decisions, plan.Policy
+	x.Plan.Leg.budget = 1
+	x.Plan.Leg.attempts = plan.Attempts[:1]
 	deadline := s.Now().Add(time.Duration(route.OverallTimeout) * time.Millisecond)
 	if mode == "realtime" || mode == "webrtc" {
 		var ok bool

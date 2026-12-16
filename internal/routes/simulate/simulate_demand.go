@@ -98,11 +98,8 @@ func (d *simulatedDemand) request() *routing.TokenDemand {
 		return d.fixed
 	}
 	e := d.prompt.Estimate(catalog.TokenCounter(""), nil)
-	demand := &routing.TokenDemand{EstimatedInputTokens: e.ContextInput, MaxOutputTokens: e.Output, CostInputTokens: new(e.InputExposure())}
-	if d.output != nil {
-		demand.MaxOutputTokens = d.output
-	}
-	return demand
+	e.Output = cmp.Or(d.output, e.Output)
+	return routing.DemandFromEstimate(e)
 }
 
 func (d *simulatedDemand) sourceDemand() func(routing.Provider, routing.Target) *routing.TokenDemand {
@@ -135,9 +132,32 @@ func (d *simulatedDemand) prepared(target routing.Target, request *wire.Request)
 func (d *simulatedDemand) measure(target routing.Target, prompt *estimate.Prompt) *routing.TokenDemand {
 	e := prompt.Estimate(catalog.TokenCounter(target.ProviderModel), nil)
 	d.estimates[target.ID] = simulatedEstimate{Estimate: e, retainedContextUnknown: d.sampleGeneration && hasUnmeasuredContext(prompt.Request())}
-	demand := &routing.TokenDemand{EstimatedInputTokens: e.ContextInput, MaxOutputTokens: e.Output, CostInputTokens: new(e.InputExposure())}
-	if d.output != nil {
-		demand.MaxOutputTokens = d.output
+	e.Output = cmp.Or(d.output, e.Output)
+	return routing.DemandFromEstimate(e)
+}
+
+func (d *simulatedDemand) costTokens(target routing.Target, operation string) (input, reply int64, known bool) {
+	if d.prompt != nil {
+		source := d.prompt.Estimate(catalog.TokenCounter(target.ProviderModel), nil)
+		prepared, found := d.estimates[target.ID]
+		if !found {
+			prepared.Estimate = source
+		}
+		if d.output != nil {
+			source.Output, prepared.Output = d.output, d.output
+		}
+		bounds := estimate.PreparedBounds(d.prompt.Request(), source, prepared.Estimate)
+		return bounds.Input, bounds.Reply, true
 	}
-	return demand
+	if d.fixed == nil {
+		return 0, 0, false
+	}
+	output := cmp.Or(d.preparedReplies[target.ID], d.fixedMultiReply, d.fixed.MaxOutputTokens)
+	if output != nil {
+		return d.fixed.EstimatedInputTokens, *output, true
+	}
+	if operation == "generation" {
+		return d.fixed.EstimatedInputTokens, estimate.DefaultOutputTokens, true
+	}
+	return d.fixed.EstimatedInputTokens, 0, true
 }

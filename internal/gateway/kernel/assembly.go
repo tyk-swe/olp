@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/netip"
+	"slices"
 	"time"
 
 	"github.com/tyk-swe/olp/internal/connectors/transport"
@@ -248,4 +249,49 @@ func (s *Services) LimiterCounts() (failOpen, daily, weekly, monthly int64) {
 		return 0, 0, 0, 0
 	}
 	return admission.FailOpenTotal(), admission.BudgetRejections(limits.DimensionDailyCost), admission.BudgetRejections(limits.DimensionWeeklyCost), admission.BudgetRejections(limits.DimensionMonthlyCost)
+}
+
+func (s *Inference) InlineMediaLimits() protocols.InlineMediaLimits {
+	if s == nil {
+		return normalizedInlineMedia(protocols.InlineMediaLimits{})
+	}
+	return s.Config.InlineMedia
+}
+
+func normalizedConfig(cfg Config) Config {
+	return Config{
+		Region: cfg.Region, MaxInFlight: cfg.MaxInFlight, MaxBodyBytes: cfg.MaxBodyBytes,
+		MaxMediaBodyBytes: positiveOrDefault(cfg.MaxMediaBodyBytes, 64<<20), MaxResponseBytes: cfg.MaxResponseBytes, MaxEventBytes: cfg.MaxEventBytes,
+		TrustedProxies: slices.Clone(cfg.TrustedProxies), CORSAllowedOrigins: slices.Clone(cfg.CORSAllowedOrigins),
+		InlineMedia: normalizedInlineMedia(cfg.InlineMedia), AdmissionPool: cfg.AdmissionPool, Predicates: cfg.Predicates, Signer: cfg.Signer,
+		MaxShadowInFlight: cfg.MaxShadowInFlight,
+	}
+}
+
+func positiveOrDefault(value, fallback int64) int64 {
+	if value > 0 {
+		return value
+	}
+	return fallback
+}
+
+func normalizedInlineMedia(value protocols.InlineMediaLimits) protocols.InlineMediaLimits {
+	if value.Items != 0 {
+		return value
+	}
+	return protocols.InlineMediaLimits{Items: 32, ItemBytes: 10 << 20, TotalBytes: 20 << 20}
+}
+
+func inferencePool(cfg Config) *concurrency.Pool {
+	if cfg.AdmissionPool != nil {
+		return cfg.AdmissionPool
+	}
+	return concurrency.NewPool(max(cfg.MaxInFlight, 1))
+}
+
+func configuredSink(sink events.Sink, log *slog.Logger) events.Sink {
+	if sink != nil {
+		return sink
+	}
+	return events.LogSink{Log: log}
 }

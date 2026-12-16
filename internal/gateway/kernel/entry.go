@@ -2,9 +2,11 @@ package kernel
 
 import (
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/tyk-swe/olp/internal/domain/operations/tokenization/estimate"
+	"github.com/tyk-swe/olp/internal/domain/priority"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/ingress"
@@ -12,6 +14,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/quota"
 	"github.com/tyk-swe/olp/internal/gateway/refs"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
+	"github.com/tyk-swe/olp/internal/routing"
 )
 
 type Admission struct {
@@ -151,4 +154,73 @@ func (s *Admission) EnterRetained(w http.ResponseWriter, r *http.Request, family
 	x := newRun(s.begin(w, r), family, Principal{actor: "api_key_resource"}, lineage{}, initialPlan{mode: "unary", retained: use, operation: operation})
 	authority, ok := s.enter(w, r, x, requireProviderState, nil)
 	return x, authority, ok
+}
+
+// BindAuthority attaches the authenticated caller's authority to x and pins
+// its consumer rate card when the routing inputs are fresh. Stale inputs leave
+// the request unpinned so accounting resolves the card at fact time.
+func (s *Admission) BindAuthority(x *Run, authority keyauthority.Authority) {
+	x.Caller.authority = authority
+	x.Caller.authority.SecretOverlap = nil
+	x.Caller.keyID, x.Plan.Leg.affinity = authority.ID, []byte(authority.ID)
+	x.Caller.endUserDigest = authority.EndUserDigest
+	x.Caller.budgetGroupID = authority.BudgetGroup.ID
+	x.Accounting.responseMetadata = authority.Policy.ResponseMetadata
+	if s.Runtime == nil {
+		return
+	}
+	inputs := s.Runtime.RoutingInputs()
+	x.Pricing.routingInputs = inputs
+	if authority.ProjectID == nil || inputs == nil {
+		return
+	}
+	revision, known := inputs.RateCardRevision(authority.ProjectID, s.Now())
+	if !known {
+		return
+	}
+	x.Pricing.cardPinned = true
+	if revision != nil {
+		x.Pricing.cardRev = revision
+	}
+}
+
+func (s *Admission) observeAdmittedGeneration(x *Run, authority keyauthority.Authority) {
+	if s.observeOverlap != nil && authority.SecretOverlap != nil {
+		s.observeOverlap(authority.ID, *authority.SecretOverlap, x.Identity.startedAt)
+	}
+}
+
+const routingHeader = "X-OLP-Routing"
+
+// routingControls reads the routing header and resolves the request's
+// admission class: the key's own priority unless the header asks for another
+// within the key's ceiling. Asking above it is refused like any other budget
+// increase.
+func routingControls(r *http.Request, policy keyauthority.KeyPolicy) (*routing.Preferences, string, *fault.Error) {
+	preferences, e := routingPreferences(r)
+	if e != nil {
+		return nil, "", e
+	}
+	if preferences == nil || preferences.Priority == nil {
+		return preferences, policy.DefaultPriority(), nil
+	}
+	requestedPriority, ceiling := *preferences.Priority, policy.PriorityCeiling()
+	if priority.Rank(requestedPriority) < priority.Rank(ceiling) {
+		param := routingHeader
+		return nil, "", fault.InvalidRequest("priority_increase_forbidden", "This API key may request priority "+ceiling+" at most.", &param)
+	}
+	return preferences, requestedPriority, nil
+}
+
+func routingPreferences(r *http.Request) (*routing.Preferences, *fault.Error) {
+	values := r.Header.Values(routingHeader)
+	if len(values) == 0 {
+		return nil, nil
+	}
+	param := routingHeader
+	p, err := routing.ParsePreferences([]byte(strings.TrimSpace(values[0])))
+	if err != nil {
+		return nil, fault.InvalidRequest("invalid_request", err.Error(), &param)
+	}
+	return p, nil
 }

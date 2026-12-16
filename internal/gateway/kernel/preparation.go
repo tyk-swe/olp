@@ -1,16 +1,15 @@
 package kernel
 
 import (
-	"github.com/tyk-swe/olp/internal/domain/operations/tokenization/estimate"
-	"github.com/tyk-swe/olp/internal/gateway/guardeval"
 	"slices"
 
 	"github.com/tyk-swe/olp/internal/connectors/contracts/unary"
 	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"github.com/tyk-swe/olp/internal/domain/oif"
-	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
+	"github.com/tyk-swe/olp/internal/domain/operations/tokenization/estimate"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/gateway/events"
+	"github.com/tyk-swe/olp/internal/gateway/guardeval"
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
@@ -28,7 +27,7 @@ type requestPreparation struct {
 	source             oif.Document
 	route              *routing.Route
 	targets            map[preparationKey]targetPreparation
-	sourceSummary      *requestSummary
+	sourcePrompt       *estimate.Prompt
 	requiresParameters bool
 }
 
@@ -89,14 +88,6 @@ func (x *Run) preparation() *requestPreparation {
 		}
 	}
 	return x.Plan.Leg.prepared
-}
-
-func (p *requestPreparation) summary(request *wire.Request, build func() requestSummary) requestSummary {
-	if p.sourceSummary == nil || p.sourceSummary.request != request {
-		summary := build()
-		p.sourceSummary = &summary
-	}
-	return *p.sourceSummary
 }
 
 func (p *requestPreparation) provider(connection *routing.Provider, key preparationKey, payload bool, build func() (preparedProvider, error)) (preparedProvider, error) {

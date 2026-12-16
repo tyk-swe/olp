@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/tyk-swe/olp/internal/domain/operations/tokenization/estimate"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/usage/rates"
 	"github.com/tyk-swe/olp/internal/usage/signals"
@@ -18,6 +19,10 @@ type TokenDemand struct {
 	// CostInputTokens includes all billed prompts/candidates when context
 	// demand describes only the largest individual prompt.
 	CostInputTokens *int64
+}
+
+func DemandFromEstimate(e estimate.Estimate) *TokenDemand {
+	return &TokenDemand{EstimatedInputTokens: e.ContextInput, MaxOutputTokens: e.Output, CostInputTokens: new(e.InputExposure())}
 }
 
 // Names are the names of the controls a request uses. A policy that requires

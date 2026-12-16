@@ -97,7 +97,7 @@ func (x *Run) pricing(providerID string) quota.Pricing {
 	if x.model.generation.parsed != nil || x.model.unary != nil {
 		pricing.Tokens = func(provider *routing.Provider, targetID, model string) (int64, int64, bool) {
 			admitted, err := x.preparation().attemptEstimate(provider, targetID, model)
-			return admitted.input, admitted.reply, err == nil
+			return admitted.Input, admitted.Reply, err == nil
 		}
 	}
 	return pricing
