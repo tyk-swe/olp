@@ -126,11 +126,7 @@ func (s *Drafts) updateProvider(r *http.Request, _ authz.Principal) (httpkit.Rep
 		if err := httpkit.Match(r, current.ETag); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		prepared, err := s.Prepare(r.Context(), tx, input.Configuration)
-		if err != nil {
-			return httpkit.Reply{}, access.Event{}, err
-		}
-		if _, err = s.Configure(r.Context(), tx, id, input.Name, prepared); err != nil {
+		if _, err := s.updateDraft(r.Context(), tx, current, input); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		reply, err := s.detailReply(r.Context(), tx, id)
@@ -163,7 +159,7 @@ func (s *Drafts) restoreDraft(ctx context.Context, tx pgx.Tx, current *record, v
 	for _, m := range v.Models {
 		capabilities := make([]storedCapability, 0, len(m.Capabilities))
 		for _, c := range m.Capabilities {
-			capabilities = append(capabilities, storedCapability{Capability: connection.Capability{Operation: c.Operation, Surface: c.Surface, Mode: c.Mode}, Source: c.Source, CertifiedAt: c.CertifiedAt, ToolCalls: c.ToolCalls})
+			capabilities = append(capabilities, storedRevisionCapability(c))
 		}
 		encoded, err := json.Marshal(capabilities)
 		if err != nil {
@@ -311,8 +307,15 @@ func (s *Drafts) createDraft(ctx context.Context, tx pgx.Tx, p authz.Principal, 
 	return createdProvider{CreatedDraft: created, Kind: configuration.Kind}, nil
 }
 
+func (s *Drafts) updateDraft(ctx context.Context, tx pgx.Tx, current *record, input updateRequest) (bool, error) {
+	prepared, err := s.Prepare(ctx, tx, input.Configuration)
+	if err != nil {
+		return false, err
+	}
+	return configureLocked(ctx, tx, current.ID, current.Name, current.Connection.Document(), input.Name, prepared)
+}
+
 func (s *Drafts) Configure(ctx context.Context, tx pgx.Tx, id, name string, prepared connection.Prepared) (bool, error) {
-	next := prepared.Document()
 	var encoded []byte
 	var previousName string
 	if err := tx.QueryRow(ctx, "SELECT name,configuration FROM olp.providers WHERE id=$1 FOR UPDATE", id).Scan(&previousName, &encoded); err != nil {
@@ -322,6 +325,11 @@ func (s *Drafts) Configure(ctx context.Context, tx pgx.Tx, id, name string, prep
 	if err != nil {
 		return false, err
 	}
+	return configureLocked(ctx, tx, id, previousName, previous, name, prepared)
+}
+
+func configureLocked(ctx context.Context, tx pgx.Tx, id, previousName string, previous connection.Configuration, name string, prepared connection.Prepared) (bool, error) {
+	next := prepared.Document()
 	if err := validateNetworkReference(ctx, tx, id, next.Options.Network); err != nil {
 		return false, err
 	}

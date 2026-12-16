@@ -140,6 +140,24 @@ func (s *Sessions) ChangeSignInMethod(r *http.Request, tx pgx.Tx, userID string,
 	return s.NewSession(r, tx, userID, strength)
 }
 
+func (s *Sessions) FinishUnlink(r *http.Request, tx pgx.Tx, p authz.Principal, checks SignInChecks) (httpkit.Reply, error) {
+	if err := checks.EnsureRemainingSignIn(r, tx, s.access, p); err != nil {
+		return httpkit.Reply{}, err
+	}
+	if err := checks.EnsureUsableOwner(r.Context(), tx, s.access.LocalLoginDisabled()); err != nil {
+		return httpkit.Reply{}, err
+	}
+	strength, err := SessionStrength(r.Context(), tx, p.SessionID)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	session, err := s.ChangeSignInMethod(r, tx, p.ID, strength)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	return httpkit.Reply{Status: http.StatusNoContent, Cookies: session.Cookies, CSRF: session.CSRF}, nil
+}
+
 func (s *Sessions) currentSession(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
 	if p.SessionID != "" {
 		if _, err := s.access.Pool.Exec(r.Context(), "UPDATE olp.sessions SET last_seen_at=now() WHERE id=$1 AND last_seen_at<now()-interval '1 minute'", p.SessionID); err != nil {

@@ -79,6 +79,17 @@ func TestCheckActivationSlotValidatesSlotAndCredentialState(t *testing.T) {
 			},
 			wantSlot: "backup",
 		},
+		{
+			name: "healthy backups prefer lower priority then earlier position",
+			cfg:  apiKey,
+			slots: []slotRow{
+				{ID: "default", Default: true, Enabled: true, CredentialID: new("revoked"), CredentialRevoked: true},
+				{ID: "first", Enabled: true, Priority: 2, Position: 1, CredentialID: new("cred-1")},
+				{ID: "later", Enabled: true, Priority: 1, Position: 3, CredentialID: new("cred-3")},
+				{ID: "earlier", Enabled: true, Priority: 1, Position: 2, CredentialID: new("cred-2")},
+			},
+			wantSlot: "earlier",
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

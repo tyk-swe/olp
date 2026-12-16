@@ -10,6 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/tyk-swe/olp/internal/access/contract"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/plugin/abi"
@@ -19,8 +20,7 @@ type record struct {
 	Digest           string
 	ABIVersion       int32
 	SizeBytes        int64
-	RawManifest      json.RawMessage
-	Manifest         abi.Manifest
+	Manifest         contract.PluginManifest
 	ETag             string
 	InstalledBy      string
 	InstalledByEmail string
@@ -45,7 +45,6 @@ func scanPlugin(row pgx.Row) (record, error) {
 	if err != nil {
 		return r, err
 	}
-	r.RawManifest = manifest
 	return r, json.Unmarshal(manifest, &r.Manifest)
 }
 

@@ -53,13 +53,9 @@ func (a *API) list(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	items := make([]contract.Plugin, 0, len(records))
-	for _, rec := range records {
-		item, err := toContract(rec)
-		if err != nil {
-			return httpkit.Reply{}, err
-		}
-		items = append(items, item)
+	items := make([]contract.Plugin, len(records))
+	for i, rec := range records {
+		items[i] = toContract(rec)
 	}
 	return httpkit.OK(contract.PluginListResponse{Items: items}), nil
 }
@@ -73,8 +69,7 @@ func (a *API) get(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	item, err := toContract(rec)
-	return httpkit.Detail(item, rec.ETag), err
+	return httpkit.Detail(toContract(rec), rec.ETag), nil
 }
 
 func (a *API) install(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
@@ -94,8 +89,7 @@ func (a *API) install(r *http.Request, _ authz.Principal) (httpkit.Reply, error)
 		if err != nil {
 			return httpkit.Reply{}, err
 		}
-		item, err := toContract(existing)
-		return httpkit.Detail(item, existing.ETag), err
+		return httpkit.Detail(toContract(existing), existing.ETag), nil
 	}
 	manifest, err := a.runtime.Inspect(r.Context(), module)
 	if err != nil {
@@ -110,8 +104,7 @@ func (a *API) install(r *http.Request, _ authz.Principal) (httpkit.Reply, error)
 			if err != nil {
 				return httpkit.Reply{}, access.Event{}, err
 			}
-			item, err := toContract(existing)
-			return httpkit.Reply{Status: http.StatusOK, Body: item, ETag: existing.ETag, Location: "/api/v1/plugins/" + digest}, access.Event{}, err
+			return httpkit.Reply{Status: http.StatusOK, Body: toContract(existing), ETag: existing.ETag, Location: "/api/v1/plugins/" + digest}, access.Event{}, nil
 		}
 		added, err := insertModule(r.Context(), tx, newModule{digest: digest, manifest: data, module: module, installedBy: p.ID})
 		if err != nil {
@@ -121,11 +114,7 @@ func (a *API) install(r *http.Request, _ authz.Principal) (httpkit.Reply, error)
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		item, err := toContract(installed)
-		if err != nil {
-			return httpkit.Reply{}, access.Event{}, err
-		}
-		reply := httpkit.Reply{Status: http.StatusOK, Body: item, ETag: installed.ETag, Location: "/api/v1/plugins/" + digest}
+		reply := httpkit.Reply{Status: http.StatusOK, Body: toContract(installed), ETag: installed.ETag, Location: "/api/v1/plugins/" + digest}
 		if !added {
 			return reply, access.Event{}, nil
 		}
@@ -145,8 +134,7 @@ func (a *API) approve(r *http.Request, _ authz.Principal) (httpkit.Reply, error)
 	}
 	reply, err := access.Transact(a.server, r, access.Change("plugins", digest), a.matched(r, digest), func(tx pgx.Tx, p authz.Principal, rec record) (httpkit.Reply, access.Event, error) {
 		if rec.ApprovedAt != nil {
-			item, err := toContract(rec)
-			return httpkit.Detail(item, rec.ETag), access.Event{Action: "plugin.approve", Resource: "plugin", ID: digest}, err
+			return httpkit.Detail(toContract(rec), rec.ETag), access.Event{Action: "plugin.approve", Resource: "plugin", ID: digest}, nil
 		}
 		if input.Origins != nil && !slices.Equal(slices.Sorted(slices.Values(input.Origins)), slices.Sorted(slices.Values(rec.Manifest.Origins))) {
 			return httpkit.Reply{}, access.Event{}, &problem.Problem{Status: http.StatusUnprocessableEntity, Code: "plugin_origins_mismatch", Field: "origins",
@@ -159,8 +147,7 @@ func (a *API) approve(r *http.Request, _ authz.Principal) (httpkit.Reply, error)
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		item, err := toContract(approved)
-		return httpkit.Detail(item, approved.ETag), access.Event{Action: "plugin.approve", Resource: "plugin", ID: digest}, err
+		return httpkit.Detail(toContract(approved), approved.ETag), access.Event{Action: "plugin.approve", Resource: "plugin", ID: digest}, nil
 	})
 	if err == nil {
 		a.host.Prepare(digest)
@@ -224,9 +211,10 @@ func (a *API) remove(r *http.Request, tx pgx.Tx, p authz.Principal, rec record) 
 	return httpkit.Reply{Status: http.StatusNoContent}, access.Event{Action: "plugin.uninstall", Resource: "plugin", ID: digest}, nil
 }
 
-func toContract(rec record) (contract.Plugin, error) {
+func toContract(rec record) contract.Plugin {
 	out := contract.Plugin{
 		Digest:           rec.Digest,
+		Manifest:         rec.Manifest,
 		AbiVersion:       rec.ABIVersion,
 		SizeBytes:        rec.SizeBytes,
 		Etag:             uuid.MustParse(rec.ETag),
@@ -242,11 +230,8 @@ func toContract(rec record) (contract.Plugin, error) {
 		out.ApprovedByEmail.Set(*rec.ApprovedByEmail)
 		out.ApprovedAt.Set(*rec.ApprovedAt)
 	}
-	if err := json.Unmarshal(rec.RawManifest, &out.Manifest); err != nil {
-		return contract.Plugin{}, err
-	}
 	out.Manifest.Origins = ptr.NonNil(out.Manifest.Origins)
-	return out, nil
+	return out
 }
 
 func digestParam(r *http.Request) (string, error) {

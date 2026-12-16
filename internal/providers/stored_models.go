@@ -89,10 +89,17 @@ func (m storedModel) reply() modelReply {
 	return modelReply{ID: m.ID, UpstreamModel: m.UpstreamModel, DisplayName: m.DisplayName, Enabled: m.Enabled, Capabilities: capabilities, DiscoveredAt: m.DiscoveredAt}
 }
 
+func storedRevisionCapability(c routing.RevisionCapability) storedCapability {
+	return storedCapability{
+		Capability: connection.Capability{Operation: c.Operation, Surface: c.Surface, Mode: c.Mode},
+		Source:     c.Source, CertifiedAt: c.CertifiedAt, ToolCalls: c.ToolCalls,
+	}
+}
+
 func publishedModelReply(m routing.RevisionModel) modelReply {
 	capabilities := make([]capabilityReply, len(m.Capabilities))
 	for i, c := range m.Capabilities {
-		capabilities[i] = capabilityReply{Capability: connection.Capability{Operation: c.Operation, Surface: c.Surface, Mode: c.Mode}, Source: c.Source, CertifiedAt: c.CertifiedAt, ToolCalls: c.ToolCalls}
+		capabilities[i] = capabilityReply(storedRevisionCapability(c))
 	}
 	return modelReply{ID: m.ID, UpstreamModel: m.UpstreamModel, DisplayName: m.DisplayName, Enabled: true, Capabilities: capabilities}
 }

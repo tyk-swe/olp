@@ -150,17 +150,28 @@ func (row slotRow) credentialFits(cfg connection.Configuration) error {
 	return problem.Fail(422, "credential_mismatch", "Slot "+row.Name+" holds a grant that another build or profile of the plugin enrolled. A grant serves only its enrolling build and profile; re-enroll the slot's grant through this provider's profile.")
 }
 
-func selectProbeSlot(slots []slotRow, cfg connection.Configuration) *slotRow {
-	var best *slotRow
+func (row *slotRow) preferredForProbe(best *slotRow, credentialRequired bool) bool {
 	usable := func(s *slotRow) bool {
-		return !cfg.CredentialRequired() || s.CredentialID != nil && !s.CredentialRevoked && !s.CredentialLapsed
+		return s.CredentialID != nil && !s.CredentialRevoked && !s.CredentialLapsed
 	}
+	switch {
+	case credentialRequired && usable(row) != usable(best):
+		return usable(row)
+	case row.Default != best.Default:
+		return row.Default
+	case row.Priority != best.Priority:
+		return row.Priority < best.Priority
+	default:
+		return row.Position < best.Position
+	}
+}
+
+func selectProbeSlot(slots []slotRow, cfg connection.Configuration) *slotRow {
+	required := cfg.CredentialRequired()
+	var best *slotRow
 	for i := range slots {
 		row := &slots[i]
-		if !row.Enabled {
-			continue
-		}
-		if best == nil || usable(row) && !usable(best) || usable(row) == usable(best) && (row.Default && !best.Default || row.Default == best.Default && (row.Priority < best.Priority || row.Priority == best.Priority && row.Position < best.Position)) {
+		if row.Enabled && (best == nil || row.preferredForProbe(best, required)) {
 			best = row
 		}
 	}
