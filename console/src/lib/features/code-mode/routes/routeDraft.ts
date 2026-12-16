@@ -163,26 +163,34 @@ function resolvePaidTargets(
   return { targets, fallbackTargets };
 }
 
-export function validateRoute(
-  draft: PaidRouting & {
-    requiresTranslation?: boolean;
-    projectId: string;
-    slug: string;
-    poolId: string;
-    maxBodyBytes: string;
-    models: readonly string[];
-    enabled: boolean;
-    modelRewriting: boolean;
-    aliases: readonly AliasRow[];
-    modelPools: readonly ModelPoolRow[];
-    codexCLIIdentity: boolean;
-    translation: boolean;
-    research: boolean;
-    researchAccount: string;
-    researchAccounts: readonly CodeAccount[];
-    researchServices: readonly CodeResearchService[];
-  }
-): Validation<CodeRouteWrite, RouteField> {
+type RouteSettings = PaidRouting & {
+  requiresTranslation?: boolean;
+  projectId: string;
+  slug: string;
+  maxBodyBytes: string;
+  models: readonly string[];
+  enabled: boolean;
+  modelRewriting: boolean;
+  aliases: readonly AliasRow[];
+  modelPools: readonly ModelPoolRow[];
+  codexCLIIdentity: boolean;
+  translation: boolean;
+  research: boolean;
+  researchAccount: string;
+  researchAccounts: readonly CodeAccount[];
+  researchServices: readonly CodeResearchService[];
+};
+
+export function validateRoute(draft: RouteSettings & { poolId: string }): Validation<CodeRouteWrite, RouteField> {
+  const settings = validateRouteSettings(draft);
+  if (!settings.ok && settings.formError) return settings;
+  const poolId = required(draft.poolId, 'Choose an account pool.');
+  if (!settings.ok) return { ...settings, fieldErrors: { ...settings.fieldErrors, poolId } };
+  if (poolId) return { ok: false, fieldErrors: { poolId } };
+  return { ok: true, value: { ...settings.value, pool_id: draft.poolId } };
+}
+
+export function validateRouteSettings(draft: RouteSettings): Validation<Omit<CodeRouteWrite, 'pool_id'>, RouteField> {
   if (draft.requiresTranslation) return formProblem(translationError);
   const checkedModels = nativeModels(draft.models.join('\n'));
   const modelList = checkedModels.ok ? checkedModels.value : [];
@@ -199,7 +207,6 @@ export function validateRoute(
     slug: validRouteSlug(slug)
       ? undefined
       : 'Use 1–256 letters, digits, slashes, dots, underscores, colons, @, or hyphens, starting with a letter or number.',
-    poolId: required(draft.poolId, 'Choose an account pool.'),
     models: checkedModels.ok ? undefined : (checkedModels.formError ?? 'Add at least one native model identifier.'),
     maxBodyBytes: maxBodyBytes
       ? wholeNumber(
@@ -220,7 +227,6 @@ export function validateRoute(
     paid_fallback_targets: checkedPaid.fallbackTargets,
     project_id: draft.projectId,
     slug,
-    pool_id: draft.poolId,
     max_body_bytes: maxBodyBytes ? Number(maxBodyBytes) : null,
     models: modelList,
     aliases: checkedAliases.value,

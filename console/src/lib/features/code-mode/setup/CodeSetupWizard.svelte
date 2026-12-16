@@ -15,7 +15,7 @@
   import { codeKeys, type CodeClient, type CodePool, type CodeRoute } from '#lib/features/code-mode/api.js';
   import ClientConfiguration from '#lib/features/code-mode/clients/ClientConfiguration.svelte';
   import { codeQueries } from '#lib/features/code-mode/queries.svelte.js';
-  import { validateAccount, type AccountField } from '#lib/features/code-mode/drafts.js';
+  import type { AccountField } from '#lib/features/code-mode/drafts.js';
   import { ownedPairedQuery } from '../runners/api.js';
   import {
     poolAccounts,
@@ -29,6 +29,7 @@
     supportsCodeRoute,
     type KeyChoice,
     validateExistingAccount,
+    validateWizardAccount,
     validateWizardStep2,
     type WizardProgress,
     type WizardSubmission
@@ -196,20 +197,7 @@
       step = 2;
       return;
     }
-    const check = validateAccount({
-      projectId,
-      name: accountName,
-      providerId,
-      credentialId,
-      models: accountModels,
-      qwenTokenPlan: false,
-      cycleAnchor: '',
-      maxConcurrency: undefined,
-      enabled: true,
-      extraUsageAdapter: null,
-      extraUsage: '',
-      recordedExtraUsage: null
-    });
+    const check = validateWizardAccount({ projectId, accountName, providerId, credentialId, models: accountModels });
     if (!publishAction.check(check)) return;
     poolMode = 'new';
     step = 2;
@@ -223,25 +211,23 @@
       selectedAccountId,
       providerId,
       credentialId,
-      accountName: accountName.trim(),
+      accountName,
       models: activeModels,
       poolMode,
       selectedPoolId,
-      poolName: poolName.trim(),
+      poolName,
       poolKind,
       keyIds:
         poolMode === 'new' && keyChoice === 'existing'
           ? keyIds.filter((id) => availableKeys.some((key) => key.id === id))
           : [],
-      routeSlug: routeSlug.trim(),
+      routeSlug,
       translationProvider,
       translation
     };
-    const checked = validateWizardStep2(
-      (progress.pendingPublishRequestId && progress.pendingInput) || submission,
-      paired && !progress.pool,
-      canCreatePool
-    );
+    const checked = progress.pendingPublish
+      ? { ok: true as const, value: progress.pendingPublish.plan }
+      : validateWizardStep2(submission, paired && !progress.pool, canCreatePool);
     if (!publishAction.check(checked)) return;
     await publishAction.submit(
       checked.value,
@@ -328,7 +314,7 @@
         {usesRunner}
         {canCreatePool}
         {paired}
-        publishPending={!!progress.pendingPublishRequestId}
+        publishPending={!!progress.pendingPublish}
         existingPools={reusablePools}
         canReusePool={accountMode === 'existing' && !progress.pool && reusablePools.length > 0}
         projectKeys={availableKeys}

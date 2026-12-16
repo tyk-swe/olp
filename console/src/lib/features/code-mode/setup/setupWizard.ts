@@ -1,18 +1,21 @@
 import type { ApiKey } from '#lib/domain/api-keys/api.js';
 import type { ProjectRouteGroups } from '#lib/domain/projects/api.js';
 import { isApiKeyUsable } from '#lib/features/access/api-keys/apiKeyLifecycle.js';
-import { formProblem, type Validation } from '#lib/editing/validation.js';
+import { formProblem, type FieldErrors, type Validation } from '#lib/editing/validation.js';
 import {
   publishCodeRouteWithRecovery,
   saveCodeAccount,
   saveCodePool,
   saveCodeRoute,
   type CodeAccount,
+  type CodeAccountWrite,
   type CodePool,
-  type CodeRoute
+  type CodePoolWrite,
+  type CodeRoute,
+  type CodeRouteWrite
 } from '#lib/features/code-mode/api.js';
-import { validatePool } from '#lib/features/code-mode/drafts.js';
-import { validateRoute } from '#lib/features/code-mode/routes/routeDraft.js';
+import { validateAccount, validatePoolSettings } from '#lib/features/code-mode/drafts.js';
+import { validateRouteSettings } from '#lib/features/code-mode/routes/routeDraft.js';
 
 export type KeyChoice = 'existing' | 'create' | 'later';
 
@@ -45,12 +48,13 @@ export type WizardSubmission = {
   translation: boolean;
 };
 
+type PendingPublish = { requestId: string; plan: WizardPlan };
+
 export type WizardProgress = {
   account: CodeAccount | null;
   pool: CodePool | null;
   route: CodeRoute | null;
-  pendingInput?: WizardSubmission;
-  pendingPublishRequestId?: string | null;
+  pendingPublish?: PendingPublish;
 };
 
 export function validateExistingAccount(
@@ -72,19 +76,61 @@ export function validateExistingAccount(
   return { ok: true, value: account };
 }
 
+type WizardPlan = {
+  account: string | CodeAccountWrite;
+  pool: string | Omit<CodePoolWrite, 'account_ids' | 'account_weights'>;
+  route: Omit<CodeRouteWrite, 'pool_id'>;
+};
+
+export function validateWizardAccount(
+  input: Pick<WizardSubmission, 'projectId' | 'accountName' | 'providerId' | 'credentialId' | 'models'>
+) {
+  return validateAccount({
+    projectId: input.projectId,
+    name: input.accountName,
+    providerId: input.providerId,
+    credentialId: input.credentialId,
+    models: input.models,
+    qwenTokenPlan: false,
+    cycleAnchor: '',
+    maxConcurrency: undefined,
+    enabled: true,
+    extraUsageAdapter: null,
+    extraUsage: '',
+    recordedExtraUsage: null
+  });
+}
+
+function wizardProblem(
+  { fieldErrors, formError }: { fieldErrors: FieldErrors<string>; formError?: string },
+  fallback: string
+) {
+  return formProblem(Object.values(fieldErrors).find(Boolean) ?? formError ?? fallback);
+}
+
+function existingId(id: string, message: string): Validation<string, never> {
+  return id ? { ok: true, value: id } : formProblem(message);
+}
+
 export function validateWizardStep2(
   input: WizardSubmission,
   paired = false,
   canCreatePool = true
-): Validation<WizardSubmission, never> {
+): Validation<WizardPlan, never> {
   if (input.poolMode === 'new' && paired && (!canCreatePool || input.poolKind !== 'personal'))
     return formProblem('Only the runner owner can add this account to a new personal pool.');
   if (!input.models.length)
     return formProblem('No supported text models are available for this account in the selected pool.');
-  const routeCheck = validateRoute({
+
+  const account =
+    input.accountMode === 'new'
+      ? validateWizardAccount(input)
+      : existingId(input.selectedAccountId, 'Choose an account to continue.');
+  if (!account.ok) return wizardProblem(account, 'Check account settings.');
+
+  const route = validateRouteSettings({
     projectId: input.projectId,
-    slug: input.routeSlug.trim(),
-    poolId: input.poolMode === 'existing' ? input.selectedPoolId : 'pending',
+    slug: input.routeSlug,
     maxBodyBytes: '',
     models: input.models,
     paidParticipation: false,
@@ -102,49 +148,29 @@ export function validateWizardStep2(
     researchAccounts: [],
     researchServices: []
   });
-  if (!routeCheck.ok) {
-    return formProblem(
-      Object.values(routeCheck.fieldErrors).find(Boolean) ?? routeCheck.formError ?? 'Check route settings.'
-    );
-  }
-  if (input.poolMode === 'new') {
-    const poolCheck = validatePool({
-      projectId: input.projectId,
-      name: input.poolName,
-      kind: input.poolKind,
-      owner: input.userId,
-      accountIds: ['pending'],
-      accountWeights: {},
-      keyIds: input.keyIds
-    });
-    if (!poolCheck.ok) {
-      return formProblem(
-        Object.values(poolCheck.fieldErrors).find(Boolean) ?? poolCheck.formError ?? 'Check pool settings.'
-      );
-    }
-  }
-  return { ok: true, value: input };
+  if (!route.ok) return wizardProblem(route, 'Check route settings.');
+
+  const pool =
+    input.poolMode === 'new'
+      ? validatePoolSettings({
+          projectId: input.projectId,
+          name: input.poolName,
+          kind: input.poolKind,
+          owner: input.userId,
+          keyIds: input.keyIds
+        })
+      : existingId(input.selectedPoolId, 'Choose an account pool.');
+  if (!pool.ok) return wizardProblem(pool, 'Check pool settings.');
+
+  return { ok: true, value: { account: account.value, pool: pool.value, route: route.value } };
 }
 
 async function ensureWizardAccount(
-  input: WizardSubmission,
+  body: WizardPlan['account'],
   requestId: string,
   progress: WizardProgress
 ): Promise<{ accountId: string; account: CodeAccount | null }> {
-  if (input.accountMode === 'existing') {
-    return { accountId: input.selectedAccountId, account: progress.account };
-  }
-  const body = {
-    project_id: input.projectId,
-    name: input.accountName,
-    provider_id: input.providerId,
-    credential_id: input.credentialId,
-    models: input.models,
-    cycle_anchor: null,
-    max_concurrency: null,
-    enabled: true,
-    extra_usage_enabled: null
-  };
+  if (typeof body === 'string') return { accountId: body, account: progress.account };
   const saved = await saveCodeAccount(
     progress.account
       ? { kind: 'update', current: progress.account, body }
@@ -154,23 +180,17 @@ async function ensureWizardAccount(
 }
 
 async function ensureWizardPool(
-  input: WizardSubmission,
+  pool: WizardPlan['pool'],
   accountId: string,
   requestId: string,
   progress: WizardProgress
 ): Promise<{ poolId: string; pool: CodePool | null }> {
-  if (input.poolMode === 'existing') {
-    return { poolId: input.selectedPoolId, pool: progress.pool };
-  }
-  const kind = input.poolKind;
+  if (typeof pool === 'string') return { poolId: pool, pool: progress.pool };
   const body = {
-    project_id: input.projectId,
-    name: input.poolName,
-    kind,
-    owner_user_id: kind === 'personal' ? (progress.pool?.owner_user_id ?? (input.userId || null)) : null,
+    ...pool,
+    owner_user_id: pool.kind === 'personal' ? (progress.pool?.owner_user_id ?? pool.owner_user_id) : null,
     account_ids: [accountId],
-    account_weights: { [accountId]: 1 },
-    api_key_ids: input.keyIds
+    account_weights: { [accountId]: 1 }
   };
   const saved = await saveCodePool(
     progress.pool
@@ -183,60 +203,38 @@ async function ensureWizardPool(
 async function finishWizardPublish(
   state: WizardProgress,
   route: CodeRoute,
-  publishRequestId: string,
+  pending: PendingPublish,
   onProgress: (next: WizardProgress) => void
 ): Promise<CodeRoute> {
-  const published = await publishCodeRouteWithRecovery(route, publishRequestId, (pending) =>
-    onProgress({ ...state, route, pendingPublishRequestId: pending })
+  const published = await publishCodeRouteWithRecovery(route, pending.requestId, (requestId) =>
+    onProgress({ ...state, route, pendingPublish: requestId ? pending : undefined })
   );
-  onProgress({ ...state, route: published, pendingPublishRequestId: null });
+  onProgress({ ...state, route: published, pendingPublish: undefined });
   return published;
 }
 
 export async function runWizardProvision(
-  input: WizardSubmission,
+  plan: WizardPlan,
   requestId: string,
   progress: WizardProgress,
   onProgress: (next: WizardProgress) => void
 ): Promise<CodeRoute> {
-  if (
-    progress.route &&
-    progress.pendingPublishRequestId &&
-    JSON.stringify(progress.pendingInput) === JSON.stringify(input)
-  ) {
-    return finishWizardPublish(progress, progress.route, progress.pendingPublishRequestId, onProgress);
+  if (progress.route && progress.pendingPublish) {
+    return finishWizardPublish(progress, progress.route, progress.pendingPublish, onProgress);
   }
-  const state: WizardProgress = { ...progress, pendingPublishRequestId: null, pendingInput: undefined };
-  const acct = await ensureWizardAccount(input, requestId, state);
-  const withAccount = { ...state, account: acct.account };
+  const savedAccount = await ensureWizardAccount(plan.account, requestId, progress);
+  const withAccount = { ...progress, account: savedAccount.account };
   onProgress(withAccount);
 
-  const pool = await ensureWizardPool(input, acct.accountId, requestId, withAccount);
-  const withPool = { ...withAccount, pool: pool.pool };
+  const savedPool = await ensureWizardPool(plan.pool, savedAccount.accountId, requestId, withAccount);
+  const withPool = { ...withAccount, pool: savedPool.pool };
   onProgress(withPool);
 
-  const routeBody = {
-    project_id: input.projectId,
-    slug: input.routeSlug,
-    pool_id: pool.poolId,
-    models: input.models,
-    enabled: true,
-    paid_participation: false,
-    paid_targets: {},
-    paid_fallback_targets: {},
-    aliases: {},
-    model_rewriting: false,
-    model_pools: {},
-    codex_cli_identity: false,
-    translation: Boolean(input.translationProvider) || input.translation,
-    initial_recovery_attempts: 0,
-    tools: null,
-    max_body_bytes: null
-  };
+  const routeBody = { ...plan.route, pool_id: savedPool.poolId };
   const savedRoute = await saveCodeRoute(
-    state.route
-      ? { kind: 'update', current: state.route, body: routeBody }
+    progress.route
+      ? { kind: 'update', current: progress.route, body: routeBody }
       : { kind: 'create', requestId: `${requestId}-route`, body: routeBody }
   );
-  return finishWizardPublish({ ...withPool, pendingInput: input }, savedRoute, `${requestId}-publish`, onProgress);
+  return finishWizardPublish(withPool, savedRoute, { plan, requestId: `${requestId}-publish` }, onProgress);
 }
