@@ -59,22 +59,27 @@ func (a *API) increases(r *http.Request, p authz.Principal) (httpkit.Reply, erro
 	return httpkit.ListReplyBy(items, page, func(item budgetIncreaseListItem) string { return item.ID }), nil
 }
 
+type increaseInput struct {
+	Target    BudgetTarget `json:"target"`
+	Window    string       `json:"window"`
+	Amount    string       `json:"amount"`
+	Reason    string       `json:"reason"`
+	ExpiresAt *time.Time   `json:"expires_at"`
+}
+
 func (a *API) createIncrease(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
-	var in struct {
-		Target    BudgetTarget `json:"target"`
-		Window    string       `json:"window"`
-		Amount    string       `json:"amount"`
-		Reason    string       `json:"reason"`
-		ExpiresAt *time.Time   `json:"expires_at"`
-	}
-	if err := httpkit.Decode(r, &in); err != nil {
+	var raw increaseInput
+	if err := httpkit.Decode(r, &raw); err != nil {
 		return httpkit.Reply{}, err
 	}
-	if err := in.Target.validate(); err != nil {
+	boundary, err := raw.Target.normalized()
+	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	in.Reason = strings.TrimSpace(in.Reason)
-	in.Amount = strings.TrimSpace(in.Amount)
+	in := increaseInput{
+		Target: boundary, Window: raw.Window, ExpiresAt: raw.ExpiresAt,
+		Amount: strings.TrimSpace(raw.Amount), Reason: strings.TrimSpace(raw.Reason),
+	}
 	if err := validateIncreaseTerms(in.Window, in.Amount, in.Reason); err != nil {
 		return httpkit.Reply{}, err
 	}
@@ -91,34 +96,59 @@ func (a *API) createIncrease(r *http.Request, _ authz.Principal) (httpkit.Reply,
 		if err := tx.QueryRow(r.Context(), `SELECT now(),window_id,end_at FROM olp.budget_window($1,now())`, in.Window).Scan(&now, &window, &end); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		expires := end
-		if in.ExpiresAt != nil && in.ExpiresAt.Before(expires) {
-			expires = *in.ExpiresAt
-		}
-		expires = expires.Truncate(time.Millisecond)
+		expires := increaseExpiry(in.ExpiresAt, end)
 		if !expires.After(now) {
 			return httpkit.Reply{}, access.Event{}, problem.Invalid("expires_at", "Expiry must be in the future, within the current budget window.")
 		}
-		if err := checkActiveIncreaseLimit(r.Context(), tx, target.owner, in.Window); err != nil {
-			return httpkit.Reply{}, access.Event{}, err
-		}
-		id, etag := ids.New(), ids.New()
-		encoded, err := json.Marshal(in.Target)
+		id, etag, err := insertIncrease(r.Context(), tx, p, increaseGrant{
+			target: in.Target, owner: target.owner, project: target.project,
+			windowKind: in.Window, windowID: window, windowEnd: end,
+			amount: in.Amount, reason: in.Reason, expires: expires,
+		})
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		_, err = tx.Exec(r.Context(), `INSERT INTO olp.budget_increases(id,owner_id,project_id,organization_id,target,window_kind,window_id,amount,reason,starts_at,expires_at,window_ends_at,created_by,etag) VALUES($1,$2,$3,CASE WHEN $4::jsonb->>'kind'='organization' THEN ($4::jsonb->>'id')::uuid ELSE NULL END,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`, id, target.owner, target.project, encoded, in.Window, window, in.Amount, in.Reason, now, expires, end, p.UserID(), etag)
-		if err != nil {
-			return httpkit.Reply{}, access.Event{}, err
-		}
-		if _, err = release.AdvanceAuthority(r.Context(), tx); err != nil {
+		if _, err := release.AdvanceAuthority(r.Context(), tx); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		var data json.RawMessage
-		err = tx.QueryRow(r.Context(), "SELECT "+increaseJSON+" FROM olp.budget_increases i WHERE id=$1", id).Scan(&data)
+		readErr := tx.QueryRow(r.Context(), "SELECT "+increaseJSON+" FROM olp.budget_increases i WHERE id=$1", id).Scan(&data)
 		reply := httpkit.Reply{Status: 201, Body: data, ETag: etag, Location: "/api/v1/budget-increases/" + id}
-		return reply, access.Event{Action: "budget.increase.create", Resource: "budget_increase", ID: id}, err
+		return reply, access.Event{Action: "budget.increase.create", Resource: "budget_increase", ID: id}, readErr
 	})
+}
+
+func increaseExpiry(requested *time.Time, end time.Time) time.Time {
+	if requested != nil && requested.Before(end) {
+		return requested.Truncate(time.Millisecond)
+	}
+	return end.Truncate(time.Millisecond)
+}
+
+type increaseGrant struct {
+	target     BudgetTarget
+	windowKind string
+	amount     string
+	reason     string
+	owner      string
+	project    *string
+	windowID   int64
+	windowEnd  time.Time
+	expires    time.Time
+}
+
+func insertIncrease(ctx context.Context, tx pgx.Tx, p authz.Principal, grant increaseGrant) (string, string, error) {
+	if err := checkActiveIncreaseLimit(ctx, tx, grant.owner, grant.windowKind); err != nil {
+		return "", "", err
+	}
+	id, etag := ids.New(), ids.New()
+	_, err := tx.Exec(ctx, `INSERT INTO olp.budget_increases(
+		id,owner_id,project_id,organization_id,target,window_kind,window_id,amount,reason,starts_at,expires_at,window_ends_at,created_by,etag
+	) VALUES($1,$2,$3,CASE WHEN $4::jsonb->>'kind'='organization' THEN ($4::jsonb->>'id')::uuid END,
+		$4,$5,$6,$7,$8,now(),$9,$10,$11,$12)`,
+		id, grant.owner, grant.project, grant.target, grant.windowKind, grant.windowID, grant.amount, grant.reason,
+		grant.expires, grant.windowEnd, p.UserID(), etag)
+	return id, etag, err
 }
 
 type increaseTarget struct {

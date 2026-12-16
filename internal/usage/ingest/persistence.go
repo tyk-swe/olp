@@ -263,7 +263,7 @@ func persistEventTx(ctx context.Context, tx pgx.Tx, accepted usage.AccountingEve
 	if err != nil {
 		return Persisted{}, err
 	}
-	snapshots, err := applyComputedCostDelta(ctx, tx, ev, len(charges), delta)
+	snapshots, err := applyCostDelta(ctx, tx, ev, nil, int64(len(charges)), delta)
 	if err != nil {
 		return Persisted{}, err
 	}

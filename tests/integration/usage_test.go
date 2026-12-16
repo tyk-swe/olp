@@ -21,6 +21,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/tyk-swe/olp/internal/limits"
 	"github.com/tyk-swe/olp/internal/limits/debits"
 	"github.com/tyk-swe/olp/internal/mcp/accounting"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
@@ -78,6 +79,36 @@ func TestRegionalMetadataCompleteness(t *testing.T) {
 	checkpoint("west", 0, nil, time.Now())
 	if err := completeness.CheckBudgetAccounting(ctx, pool, nil); err != nil {
 		t.Fatalf("budget accounting remained blocked after the final regional checkpoint: %v", err)
+	}
+}
+
+func TestWorkflowAttemptBalances(t *testing.T) {
+	t.Parallel()
+	pool, _ := harness.Database(t)
+	fixture := newUsageFixture(t, pool)
+	g, _ := newToolGateway(t, fixture, &toolModel{turns: map[string]int{}}, false)
+	key := g.runtime.keys["owner"].ID
+	account := limits.KeyRouteBudgetID(key, g.plan.slug)
+	mustExec(t, pool, `INSERT INTO olp.aggregate_budget_accounts(id,api_key_id,route_slug) VALUES($1,$2,$3)`, account, key, g.plan.slug)
+
+	g.send(t, "POST", "/v1/chat/completions", map[string]string{"Authorization": "Bearer owner", "Content-Type": "application/json"},
+		`{"model":"tools","messages":[{"role":"user","content":"lookup"}]}`, http.StatusOK)
+
+	var balanced bool
+	err := pool.QueryRow(t.Context(), `WITH facts AS (
+		SELECT count(*) AS attempts, count(DISTINCT event_id) AS events, sum(estimated_cost) AS cost, sum(charge) AS charge
+		FROM olp.attempt_usage_facts WHERE api_key_id=$1
+	), key_balance AS (
+		SELECT sum(accrued) AS accrued, sum(charged) AS charged
+		FROM olp.api_key_cost_windows WHERE api_key_id=$1 AND window_kind='day'
+	), route_balance AS (
+		SELECT sum(accrued) AS accrued, sum(charged) AS charged
+		FROM olp.aggregate_cost_windows WHERE account_id=$2 AND window_kind='day'
+	) SELECT attempts=2 AND events=1 AND cost>0 AND charge>0
+		AND k.accrued=cost AND k.charged=charge AND a.accrued=cost AND a.charged=charge
+		FROM facts, key_balance k, route_balance a`, key, account).Scan(&balanced)
+	if err != nil || !balanced {
+		t.Fatalf("workflow key and route balances do not match both attempts: %v", err)
 	}
 }
 
