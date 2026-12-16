@@ -59,12 +59,23 @@ live in `internal/providers/connection`. Upstream probes live in
 `internal/code/sessions/accounts`. Network steps run outside mutation locks,
 with authority and slot identity checked again before commit.
 
+To change which slot gets probed, start with
+[selectProbeSlot](../../internal/providers/slot_shared.go). Activation and
+model discovery share that choice. The [activation tests](../../internal/providers/draft_test.go)
+cover how usability, the default flag, priority and position affect selection.
+
 `internal/routes` owns inference route drafts and publication.
 `internal/routes/catalog` serves catalog views, and `internal/routes/simulate`
 owns simulation and fixture checks. `internal/code/admin` owns code-mode route
 writes, publication, list and revision endpoints, and client configuration.
 `internal/release/admin` serves runtime generation history, and
 `internal/release` publishes and installs the serving release.
+
+For code mode, [the setup wizard](../../console/src/lib/features/code-mode/setup/setupWizard.ts)
+validates the settings before writing and fills in the account and pool IDs
+as they become available. If publication times out, it retries with the
+saved route and original request ID. The [wizard tests](../../console/src/lib/features/code-mode/CodeModePage.svelte.test.ts)
+cover both that retry and an edit after a confirmed rejection.
 
 Published previews, draft previews and fixture comparisons all call `explain`
 in `internal/routes/simulate`. It walks the routes with `routing.RouteWalk`
@@ -118,6 +129,33 @@ delegated signing for MCP and agent calls. Registration validates configuration
 using shared types in `internal/domain/agent`. `internal/grants/personal/admin`
 owns enrollment and revocation endpoints and receives the registration server
 lookup through its constructor in `cmd/olp`.
+
+## Publishing a route
+
+Start at [the editor's save action](../../console/src/lib/features/routes/drafts/routeDraftEditor.svelte.ts).
+Creating a route calls `POST /api/v1/routes`. Editing a published route uses
+`PUT /api/v1/routes/{route_id}`. Saving an independent draft calls
+`POST /api/v1/route-drafts/{draft_id}/activate`. An unchanged draft needs
+no replacement body.
+
+[The published write](../../internal/routes/published_write.go) gives the
+submitted input to `access.Mutate` for replay. For updates the locked row
+supplies the project, existing target identities and routing policy.
+[PrepareDraft](../../internal/routes/draft_validation.go) applies defaults,
+resolves models and returns the complete content for `StageDraft`. Put a new
+draft rule here so the draft API, direct publication and configuration
+promotion all use it. If you change a default such as target weight,
+check [newTarget](../../console/src/lib/features/routes/drafts/routeTargetModel.ts)
+too. The editor sends its initial value explicitly.
+
+[Publication](../../internal/routes/publish.go) rechecks the locked draft
+against live capabilities before recording a revision. The caller decides
+when to publish the release. Staging a change through configuration promotion
+alone must leave the active route untouched.
+
+Run the [draft tests](../../internal/routes/draft_validation_test.go) for
+defaults and scope. [TestRouteDirectPublication](../../tests/integration/routes_test.go)
+covers the stored revision, replay, stale edits and independent drafts.
 
 ## Contract fragments
 

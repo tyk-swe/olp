@@ -1,1 +1,3 @@
 Inside the gateway, `internal/gateway/kernel` is the shared execution kernel, a package under `internal/gateway/surface/` owns the routes of one surface and calls the kernel through its exported API, and `internal/gateway` only assembles them. The kernel never imports a surface or names a vendor flag for one, and `internal/gateway/surface/anthropic` is the example to copy
+
+Start at `inferenceRequest.serve` for ordinary inference. Follow `bindPrimaryRoute` for request-wide limits and `selectLeg` for a single route decision. Keep preparation local to the current leg. See "Following a request" in `docs/develop/gateway.md`

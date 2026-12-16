@@ -101,15 +101,15 @@ it, so a feature can own several top-level routes. The folders under
 | `settings`      | `/settings`, `/settings/routing`                                                                                | Installation settings, default routing and the branding write, with declarative configuration in `configuration/`.                                                                               |
 | `usage`         | `/usage`, `/usage/routing`, `/usage/calculator`, `/usage/reconciliation`, `/requests`, `/pricing`               | Usage reports, routing savings, cost calculator, request records in `history/`, pricing, rate cards and reconciliation.                                                                          |
 
-The larger features group each workflow's components, API calls, validation
-and tests together. In `providers/`, connection setup lives in `wizard/`,
-separate from configuration, credentials, billing, models and revisions.
-In `usage/`, reports, pricing, the calculator and reconciliation sit alongside
-request history. In `agents/`, publications and servers own separate forms,
-and grants, activity and investigations each have their own folder.
-In `code-mode/`, accounts, routes, setup, clients and diagnostics share the
-management page and resource editor at the feature root. In `routes/`,
-drafts, templates, revisions and routing policy each have their own folder.
+Keep each workflow's components, API calls, validation and tests together.
+For example, [Save & publish](src/lib/features/routes/drafts/routeDraftEditor.svelte.ts)
+passes the [validated request](src/lib/features/routes/drafts/routeDraftInput.ts)
+to the [route API](src/lib/features/routes/api.ts). Creation needs the provider
+and upstream model from inventory. An edit keeps the saved model IDs so a
+failed inventory query does not erase targets. The [editor tests](src/lib/features/routes/drafts/routeDraftEditor.svelte.test.ts)
+exercise both cases. Follow [route publication](../docs/develop/management.md#publishing-a-route)
+for the server side.
+
 The playground and calculator share the routing simulation request in
 `domain/routes/simulation.ts`.
 

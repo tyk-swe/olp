@@ -50,10 +50,17 @@ tails with under 4 KiB of exact prefix. Lifecycle calls, realtime, job polls,
 multipart uploads and video creation produce no prompt estimate, though
 model-family evidence remains.
 
-Prepared-target rewrites use the larger of the source and prepared estimates and
-the less-certain provenance. Context selection uses the same target-family
-evidence. Attempts retain input estimate, provenance and family, and reports
-compare only pairs with both estimated and reported input.
+[PreparedBounds](../../internal/domain/operations/tokenization/estimate/prompt.go)
+compares the caller's request with the one prepared for a target. Reserve
+the larger total. For pricing, take the larger input and larger reply
+separately. They can come from different requests. When a completion omits
+its output limit, the prepared limit bounds the original candidates too.
+
+[Live preparation](../../internal/gateway/kernel/provider_preparation.go)
+uses only the prepared estimate when an input mask or redaction applies.
+[Route previews](../../internal/routes/simulate/simulate_demand.go) handle
+explicit estimates separately. Context limits use the largest prompt,
+while cost can include multiple prompts and candidates.
 
 Each dispatched attempt also reserves connection and slot quotas. A refused slot
 refunds its connection hold, and undispatched work refunds fully. For
@@ -68,6 +75,15 @@ Known exhaustion returns 429, while unknown, malformed or wrong-window balances
 return 503 until
 [reconciliation](../operate/operations.md#spend-budget-reconciliation). No
 synthetic zero initializes a budget.
+
+### Applying usage to balances
+
+[Request ingestion](../../internal/usage/ingest/persistence.go) sums the
+facts written for the request. [Workflow settlement](../../internal/usage/ingest/workflow.go)
+settles one attempt at a time. Both call [applyCostDelta](../../internal/usage/ingest/facts.go).
+Keep the attempt ID when updating workflow balances so a later turn cannot
+charge an earlier turn again. [The usage tests](../../tests/integration/usage_test.go)
+compare the resulting balances with the stored facts.
 
 ### Cost reservation
 
