@@ -226,12 +226,6 @@ func (a *Authority) TokenBudgeted(route string) bool {
 		a.ProjectEndUserPolicy.Limits(a.EndUserDigest).TokensPerMinute != nil
 }
 
-// UnboundedWorkBudgeted reports caps that need a provider-enforced output bound.
-// Caller-paid exemptions waive cost caps, never token caps.
-func (a *Authority) UnboundedWorkBudgeted(route string, costExempt bool) bool {
-	return !costExempt && a.CostBudgetedForRoute(route) || a.TokenBudgeted(route)
-}
-
 func NormalizedBudget(policy *BudgetPolicy) *BudgetPolicy {
 	if !policy.Limited() {
 		return nil

@@ -388,3 +388,98 @@ func TestExplainMediaStreamingSelector(t *testing.T) {
 		}
 	}
 }
+
+func TestExplainUnboundedDecisionLimits(t *testing.T) {
+	t.Parallel()
+	snapshot, route := contextPreviewFixture()
+	route.Operations, route.Targets = []string{"decision"}, route.Targets[:1]
+	route.ProjectID = new(uuid.NewString())
+	target := route.Targets[0]
+	provider := snapshot.Providers[target.ProviderID]
+	provider.ProjectID = route.ProjectID
+	provider.Capabilities = []routing.Capability{{Model: target.ProviderModel, Operation: "decision", Surface: "gemini", Mode: "unary"}}
+	slot := routing.Slot{ID: uuid.NewString(), Enabled: true, Weight: 1, CredentialID: new(uuid.NewString())}
+	limited := routing.Slot{ID: uuid.NewString(), Enabled: true, Weight: 1, CredentialID: new(uuid.NewString()), Limits: routing.Limits{OutputTokensPerMinute: new(int64(5))}}
+	provider.Slots = []routing.Slot{slot, limited}
+	input := simulationInput{Operation: "decision", simulationOptions: simulationOptions{Surface: "gemini", Mode: "unary"}}
+	s := NewAPI(&access.Server{}, Config{})
+	for _, tc := range []struct {
+		name                       string
+		model                      string
+		limitedSlot                bool
+		delegate, fallback, exempt bool
+		wantEligible               bool
+	}{
+		{name: "quota for selected model", model: target.ProviderModel},
+		{name: "other model and revoked slot", model: "other", wantEligible: true},
+		{name: "eligible slot with output limit", limitedSlot: true},
+		{name: "budget on named route", delegate: true},
+		{name: "budget on named route after fallback", fallback: true},
+		{name: "caller waives money", delegate: true, exempt: true, wantEligible: true},
+		{name: "caller still pays tokens", delegate: true, exempt: true, limitedSlot: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			current := provider
+			if tc.model != "" {
+				current.SharedTokenQuotas = []routing.SharedTokenQuota{{Model: tc.model, Group: "shared", TokensPerMinute: 10}}
+			}
+			if tc.exempt {
+				current.CredentialSource = "caller"
+			}
+			snapshot.Providers[provider.ID] = current
+			leg, request := route, input
+			leg.CallerCostExempt = tc.exempt
+			named := leg
+			if tc.delegate || tc.fallback {
+				named.ID, named.RoutingID = uuid.NewString(), uuid.NewString()
+				named.Slug = "primary"
+				named.Budget = &routing.CostLimits{DailyCostLimit: new("2")}
+			}
+			if tc.delegate {
+				named.Selectors = []routing.Selector{{ID: "delegate", Route: route.Slug}}
+			}
+			if tc.fallback {
+				short := current
+				short.ID = uuid.NewString()
+				short.Models = map[string]json.RawMessage{target.ProviderModel: json.RawMessage(`{"context_length":1}`)}
+				snapshot.Providers[short.ID] = short
+				primary := target
+				primary.ID, primary.ProviderID = uuid.NewString(), short.ID
+				named.Targets = []routing.Target{primary}
+				named.Fallbacks = []routing.Fallback{{Route: route.Slug, On: []string{routing.FallbackContextWindow}}}
+				request.EstimatedInputTokens = new(int64(2))
+			}
+			snapshot.Routes[route.Slug] = leg
+			snapshot.Routes[named.Slug] = named
+			state := testSimulationState(t)
+			state.loadEligibility = func(routing.Route) (func(string) routing.Eligibility, error) {
+				return func(id string) routing.Eligibility {
+					if id == *limited.CredentialID && !tc.limitedSlot {
+						return routing.Revoked
+					}
+					return routing.Eligible
+				}, nil
+			}
+			decisions, err := s.explain(state, snapshot, named, request)
+			if err != nil || len(decisions) == 0 {
+				t.Fatalf("preview = %+v, %v", decisions, err)
+			}
+			if tc.fallback {
+				if len(decisions) != 2 || ptr.Value(decisions[0].Reason) != "context_length_exceeded" {
+					t.Fatalf("expected a fallback, got %+v", decisions)
+				}
+				decisions = decisions[1:]
+			}
+			first := decisions[0]
+			if tc.wantEligible {
+				if !first.Eligible || ptr.Value(first.CredentialSlotID) != slot.ID || ptr.Value(first.Attempt) != 1 {
+					t.Fatalf("expected the unrestricted slot to serve, got %+v", decisions)
+				}
+				return
+			}
+			if len(decisions) != 1 || first.Eligible || first.Attempt != nil || ptr.Value(first.Reason) != "unbounded_work_budget" || first.Incompatibility == nil || first.Incompatibility.Field != "/limits" || first.Interaction.Status != "incompatible" {
+				t.Fatalf("expected a budget refusal without an attempt, got %+v", decisions)
+			}
+		})
+	}
+}

@@ -79,38 +79,11 @@ func (p legPlan) prepare(keyReason string) (routing.PrepareCandidate, map[string
 	if p.mediaRequest != nil {
 		return inspectionMediaAccept(p.route, p.mediaRequest, p.input.Dialect, p.semantic, p.input.ClientContract, p.demand)
 	}
-	var (
-		prepare     routing.PrepareCandidate
-		inspections map[string]*interactionInspection
-	)
 	if p.unary != nil {
-		prepare, inspections = inspectionUnaryAccept(p.route, p.named.Slug, *p.unary, p.semantic, p.input.ClientContract, p.demand)
-	} else {
-		inspected, found, effectiveRequests := p.inspectionAccept()
-		prepare, inspections = workflowInspectionAccept(p.workflow, inspected, effectiveRequests, p.simulation, p.workflowCapability), found
+		return inspectionUnaryAccept(p.route, p.named.Slug, *p.unary, p.semantic, p.input.ClientContract, p.demand)
 	}
-	if !registry.PolicyFor(p.input.Operation).BoundedWork {
-		prior := prepare
-		prepare = func(provider routing.Provider, target routing.Target) (*routing.CandidatePreparation, error) {
-			costExempt := p.named.CallerCostExempt && provider.CredentialSource == "caller"
-			budgeted := p.key.UnboundedWorkBudgeted(p.named.Slug, costExempt) || routing.UnboundedWorkBudgeted(nil, nil, &p.named, costExempt) || routing.UnboundedWorkBudgeted(&provider, nil, &p.route, costExempt)
-			for _, slot := range routing.SelectSlots(provider, target.ProviderModel, p.route, p.key.ID, p.input.Operation, p.input.Surface, p.input.Mode, []byte(p.input.Seed)) {
-				if p.eligibility != nil && slot.CredentialID != nil && p.eligibility(*slot.CredentialID) != routing.Eligible {
-					continue
-				}
-				budgeted = budgeted || routing.UnboundedWorkBudgeted(&provider, &slot, &p.route, costExempt)
-			}
-			if budgeted {
-				inspections[target.ID] = &interactionInspection{Status: "incompatible", Fidelity: p.route.Fidelity.Mode, Evidence: []string{}}
-				return nil, &inspectionDiagnostic{"unbounded_work_budget", "/limits", "bounded_provider_work", "Decisions cannot enforce token or cost budgets."}
-			}
-			if prior != nil {
-				return prior(provider, target)
-			}
-			return nil, nil
-		}
-	}
-	return prepare, inspections
+	inspected, found, effectiveRequests := p.inspectionAccept()
+	return workflowInspectionAccept(p.workflow, inspected, effectiveRequests, p.simulation, p.workflowCapability), found
 }
 
 func (p legPlan) options(prepare routing.PrepareCandidate, allowance int) routing.Options {
@@ -133,6 +106,11 @@ func (p legPlan) options(prepare routing.PrepareCandidate, allowance int) routin
 			return simulatedWorstCost(p.input.Operation, p.mediaRequest, p.counted, provider, target, price, discount, now)
 		},
 		CallerCostExempt: p.named.CallerCostExempt,
+	}
+	if !registry.PolicyFor(p.input.Operation).BoundedWork {
+		options.WorkLimits = routing.WorkLimits{
+			Tokens: p.key.TokenBudgeted(p.named.Slug), Costs: p.key.CostBudgetedForRoute(p.named.Slug), NamedBudget: p.named.Budget,
+		}
 	}
 	if p.parsed != nil {
 		options.Parameters = sync.OnceValue(func() []string { return protocols.ParameterNames(p.parsed) })

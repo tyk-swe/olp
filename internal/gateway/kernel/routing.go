@@ -189,6 +189,13 @@ func (s *Planner) selectLeg(ctx context.Context, call *Run, session *planningSes
 }
 
 func (p *planningSession) refusal(route *RoutePlan, plan routing.Plan) *fault.Error {
+	if p.unbounded {
+		for _, decision := range plan.Decisions {
+			if !decision.Shadow && decision.Incompatibility != nil && decision.Incompatibility.Code == routing.UnboundedWorkBudget {
+				return quota.UnboundedWorkBudget()
+			}
+		}
+	}
 	if p.preparationErr != nil {
 		problem := fault.Request(p.preparationErr)
 		if p.unbounded && problem.Code == "target_capability" {

@@ -350,7 +350,9 @@ func (p legPlan) inspectedDecisions(decisions []routing.Decision, details map[st
 		inspection := details[decision.TargetID]
 		if inspection == nil {
 			status := "not_evaluated"
-			if !inspected {
+			if decision.Incompatibility != nil {
+				status = "incompatible"
+			} else if !inspected {
 				status = "not_inspected"
 			}
 			inspection = &interactionInspection{Status: status, Fidelity: p.route.Fidelity.Mode, Evidence: []string{}}

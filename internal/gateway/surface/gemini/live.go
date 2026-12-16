@@ -143,7 +143,7 @@ func (t liveTurn) readSetup(ctx context.Context, client *websocket.Conn) (gemini
 	if e := t.x.RoutingControls(t.r, t.authority); e != nil {
 		return gemini.LiveSetup{}, nil, limit, nil, duplex.PolicyClose(e, "invalid routing")
 	}
-	if e := quota.UnboundedWorkLimits(t.x.AdmissionAuthority(t.x.Caller.Authority()), nil, nil, &route); e != nil {
+	if e := quota.UnboundedWorkLimits(t.x.AdmissionAuthority(t.x.Caller.Authority()), &route, nil, "", nil); e != nil {
 		return gemini.LiveSetup{}, nil, limit, nil, duplex.PolicyClose(e, "unbounded work cannot enforce budgets")
 	}
 	return setup, initial, limit, &route, nil

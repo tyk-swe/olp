@@ -191,21 +191,14 @@ func (s *Planner) planUnary(ctx context.Context, x *Run) *fault.Error {
 		kind: unaryPlanning, operation: x.OperationName(), surface: x.Identity.surfaceName(), mode: "unary",
 		unbounded: !registry.PolicyFor(x.OperationName()).BoundedWork,
 	}
-	budgetRoute := *x.Plan.Leg.Route
-	budgetRoute.CallerCostExempt = x.CallerCostExempt()
+	options := s.selectionOptions(ctx, x)
 	if session.unbounded {
-		if err := quota.UnboundedWorkLimits(x.AdmissionAuthority(x.Caller.authority), nil, nil, &budgetRoute, x.limitRoute()); err != nil {
-			return err
+		caller := x.Caller.authority.WithRequestContext(x.Caller.attribution, x.Caller.authority.EndUserDigest)
+		options.WorkLimits = routing.WorkLimits{
+			Tokens: caller.TokenBudgeted(x.limitRoute()), Costs: caller.CostBudgetedForRoute(x.limitRoute()), NamedBudget: x.Plan.named().Budget,
 		}
 	}
-	options := s.selectionOptions(ctx, x)
 	options.Prepare = func(p routing.Provider, t routing.Target) (*routing.CandidatePreparation, error) {
-		if session.unbounded {
-			if err := x.checkUnboundedTarget(p, t, &budgetRoute, options.CredentialEligibility); err != nil {
-				session.preparationErr = err
-				return nil, err
-			}
-		}
 		prepared, err := x.preparation().prepareCandidate(&p, t.ID, t.ProviderModel)
 		if err != nil {
 			session.preparationErr = err
@@ -214,26 +207,6 @@ func (s *Planner) planUnary(ctx context.Context, x *Run) *fault.Error {
 		return prepared, nil
 	}
 	return s.selectLeg(ctx, x, &session, options)
-}
-
-func (x *Run) checkUnboundedTarget(provider routing.Provider, target routing.Target, budgetRoute *routing.Route, eligibility func(string) routing.Eligibility) *fault.Error {
-	if _, _, limited := provider.SharedTokenQuotaFor(target.ProviderModel); limited {
-		return quota.UnboundedWorkBudget()
-	}
-	authority := x.AdmissionAuthority(x.Caller.authority)
-	if err := quota.UnboundedWorkLimits(authority, &provider, nil, budgetRoute, x.limitRoute()); err != nil {
-		return err
-	}
-	slots := routing.SelectSlots(provider, target.ProviderModel, *x.Plan.Leg.Route, x.Caller.keyID, x.OperationName(), x.Identity.surfaceName(), x.Input.mode, x.Plan.Leg.affinity)
-	for _, slot := range slots {
-		if eligibility != nil && slot.CredentialID != nil && eligibility(*slot.CredentialID) != routing.Eligible {
-			continue
-		}
-		if err := quota.UnboundedWorkLimits(authority, &provider, &slot, budgetRoute, x.limitRoute()); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 func (s *Inference) serveUnary(w http.ResponseWriter, r *http.Request, x *Run) (*Outcome, int) {

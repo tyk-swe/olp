@@ -93,6 +93,7 @@ type Options struct {
 	// accounting. The gateway bounds none of its attempts, so bounded_cost
 	// keeps weighted order even where WorstCost prices a target.
 	CallerCostExempt bool
+	WorkLimits       WorkLimits
 	Live             bool
 	LazyPrepare      bool
 }

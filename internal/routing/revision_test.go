@@ -109,11 +109,11 @@ func TestSplitTokenLimitsCountAsLimitsOnTheirOwn(t *testing.T) {
 			if limits.Configured() == nil {
 				t.Fatal("publication dropped a connection limited on one token dimension only")
 			}
-			if !UnboundedWorkBudgeted(&Provider{Limits: &limits}, nil, nil, true) {
+			if (WorkLimits{}).CheckUnbounded(nil, &Provider{Limits: &limits}, "", nil, true) == nil {
 				t.Fatal("unbounded work passed a connection limited on one token dimension only")
 			}
 			slot := Slot{Limits: limits}
-			if !UnboundedWorkBudgeted(&Provider{}, &slot, nil, true) {
+			if (WorkLimits{}).CheckUnbounded(nil, &Provider{}, "", []Slot{slot}, true) == nil {
 				t.Fatal("unbounded work passed a slot limited on one token dimension only")
 			}
 		})

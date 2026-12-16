@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/tyk-swe/olp/internal/domain/operations/registry"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/usage/rates"
 )
@@ -147,6 +148,12 @@ func (e candidateEvaluator) qualify(row *rankedCandidate, provider Provider, exi
 		row.slots, row.skipped = eligibleSlots(SelectSlots(provider, target.ProviderModel, e.route, e.options.KeyID, e.operation, e.surface, e.mode, e.affinity), e.options.CredentialEligibility)
 		if len(row.slots) == 0 {
 			reason = noSlotReason(row.skipped)
+		}
+	}
+	if reason == "" && !excluded && !registry.PolicyFor(e.operation).BoundedWork {
+		if refusal := e.options.WorkLimits.CheckUnbounded(&e.route, &provider, target.ProviderModel, row.slots, e.options.CallerCostExempt); refusal != nil {
+			row.decision.Incompatibility = refusal
+			return refusal.Code
 		}
 	}
 	if reason == "" && !excluded && e.options.Prepare != nil && !e.lazyPrepare {
