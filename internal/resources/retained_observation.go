@@ -104,8 +104,8 @@ func observeEvalRun(r *Resource, root oif.Value, models []string, start, end tim
 
 func resolveEvalModel(item oif.Value, servingModels map[string]string) (string, bool, error) {
 	name, ok := retainedText(item, "model_name")
-	if !ok || len(servingModels) == 0 {
-		return name, ok, nil
+	if !ok {
+		return "", false, nil
 	}
 	logical := ""
 	for candidate, native := range servingModels {

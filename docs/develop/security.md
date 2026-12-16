@@ -195,14 +195,9 @@ the route, caller, end user, wire formats, model and serving identity. When
 the provider principal is unknown, the selected credential slot and version
 determine the account. The ordinary gateway disables replay for caller-supplied
 credentials and internal child requests. The effective conversation prefix
-is authenticated as associated data. A changed prefix, damaged envelope,
-change of sealing key or an old `olpr1.` envelope loses the affected state.
+is authenticated as associated data. The gateway discards the affected
+state if the prefix or sealing key changes or the envelope is damaged.
 No reasoning is written to diagnostics.
-
-Drain old replicas before serving translated traffic that emits the new
-envelope. All serving replicas must recognize and strip it. The envelope
-itself needs no schema change. Follow the [coordinated upgrade](../operate/deployment.md#upgrade-an-existing-release)
-for the runtime migration in this checkout.
 
 Passwords are hashed with Argon2id, with at most four concurrent hashes per
 process.

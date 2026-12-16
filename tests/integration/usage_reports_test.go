@@ -215,12 +215,12 @@ func TestUsageReportsKeepWholePeriodAllocationAndCompleteness(t *testing.T) {
 	}
 	hour := fixture.observedAt.Truncate(time.Hour).Add(-2 * time.Hour)
 	if _, err := pool.Exec(t.Context(), `INSERT INTO olp.attempt_usage_hourly
-		(bucket,route_slug,provider_id,upstream_model,operation,surface,api_key_id,
+		(bucket,budget_bucket,route_slug,provider_id,upstream_model,operation,surface,api_key_id,
 		request_count,provider_request_count,model_request_count,target_request_count,
 		input_tokens,output_tokens,cached_input_tokens,media_units,
 		request_unpriced_count,provider_unpriced_count,model_unpriced_count,target_unpriced_count,
 		request_incomplete_count,provider_incomplete_count,model_incomplete_count,target_incomplete_count)
-		VALUES($1,'report-hourly',$2,$3,'generation','openai',$4,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0)`,
+		VALUES($1,$1,'report-hourly',$2,$3,'generation','openai',$4,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0)`,
 		hour, fixture.providerID, vendor.Model, fixture.keyID); err != nil {
 		t.Fatal(err)
 	}

@@ -378,7 +378,7 @@
         "scrapeTimeout": { "type": "string", "pattern": "^[1-9][0-9]*[smh]$" },
         "rules": {
           "type": "object",
-          "required": ["enabled", "requestMetadataPendingThreshold", "exportDeliveryFailedThreshold", "exportPendingThreshold", "captureFailedThreshold"],
+          "required": ["enabled", "requestMetadataPendingThreshold", "exportDeliveryFailedThreshold", "exportPendingThreshold", "captureFailedThreshold", "traceExportDroppedThreshold", "notificationPendingAgeSecondsThreshold"],
           "properties": {
             "enabled": { "type": "boolean" },
             "requestMetadataPendingThreshold": { "type": "integer", "minimum": 0 },

@@ -257,7 +257,7 @@ func cloneCodeRoute(route code.Route) code.Route {
 			}
 		}),
 		Models: slices.Clone(route.Models), Aliases: maps.Clone(route.Aliases), ModelRewriting: route.ModelRewriting,
-		CodexCLIIdentity: route.CodexCLIIdentity, Translation: route.Translation, LegacyChatToAntigravity: route.LegacyChatToAntigravity, LegacyChatToCodex: route.LegacyChatToCodex, LegacyMessagesToCodex: route.LegacyMessagesToCodex, InitialRecoveryAttempts: route.InitialRecoveryAttempts,
+		CodexCLIIdentity: route.CodexCLIIdentity, Translation: route.Translation, InitialRecoveryAttempts: route.InitialRecoveryAttempts,
 		Tools: func() *code.ResearchTools {
 			if route.Tools == nil {
 				return nil

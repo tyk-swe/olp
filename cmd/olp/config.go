@@ -188,9 +188,6 @@ func parseWithFlags(args []string, getenv func(string) string, output io.Writer,
 	}
 	explicit := make(map[string]bool)
 	f.Visit(func(v *flag.Flag) { explicit[v.Name] = true })
-	if !explicit["plugin-k8s-namespace"] {
-		c.PluginRuntime.K8sNamespace = cmp.Or(getenv("OLP_PLUGIN_KUBERNETES_NAMESPACE"), c.PluginRuntime.K8sNamespace)
-	}
 	var envErrs []error
 	for _, v := range configurationFlags {
 		if explicit[v.Name] {

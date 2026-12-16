@@ -283,7 +283,7 @@ func (c retainedControls) priorGraders() ([]string, error) {
 	for _, model := range prior.Models {
 		native := c.pin.Provider.Connector().Model(model)
 		pinned, present := prior.ServingModels[model]
-		if present && pinned != native || !present && native != model {
+		if !present || pinned != native {
 			return nil, errors.New("this evaluation definition has no compatible native grader binding; recreate it before starting new runs")
 		}
 	}

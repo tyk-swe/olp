@@ -117,7 +117,7 @@ spec:
             {{- if $managesPlugins }}
             - name: OLP_PLUGIN_RUNTIME_DRIVER
               value: kubernetes
-            - name: OLP_PLUGIN_KUBERNETES_NAMESPACE
+            - name: OLP_PLUGIN_K8S_NAMESPACE
               value: {{ $runtime.namespace | quote }}
             - name: OLP_PLUGIN_RUNNER_IMAGE
               value: {{ include "olp.image" (dict "Chart" $root.Chart "Values" (dict "image" $runtime.runnerImage)) | quote }}
