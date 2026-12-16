@@ -80,7 +80,7 @@ func (d *TokenDemand) exposure(operation string) PricingInput {
 }
 
 func (e candidateEvaluator) price(row *rankedCandidate, eligible bool) string {
-	needsBound := e.policy.MaxCost != nil || e.policy.Strategy == strategyBoundedCost && e.operation == "generation"
+	needsBound := e.options.WorkLimits.Costs || e.policy.MaxCost != nil || e.policy.Strategy == strategyBoundedCost && e.operation == "generation"
 	if !e.options.EstimateCost && !(eligible && needsBound) {
 		return ""
 	}
@@ -92,7 +92,7 @@ func (e candidateEvaluator) price(row *rankedCandidate, eligible bool) string {
 		cost, known = a.Pricing.CostBound(a.Price, pricedAt, a.Discount)
 	}
 	if known && e.options.EstimateCost && a.Price != nil {
-		row.decision.EstimatedCost = a.estimate(cost, committed, pricedAt)
+		row.decision.EstimatedCost = row.estimate(cost, committed, pricedAt)
 	}
 	if known && !e.options.CallerCostExempt {
 		a.CostBound, a.Committed = &cost, committed
@@ -113,7 +113,8 @@ func (p EffectivePolicy) withinCeiling(amount string) bool {
 	return lessOrEqual(&amount, p.MaxCost)
 }
 
-func (a *Attempt) estimate(cost rates.Cost, committed bool, at time.Time) *EstimatedCost {
+func (row *rankedCandidate) estimate(cost rates.Cost, committed bool, at time.Time) *EstimatedCost {
+	a := &row.attempt
 	if !a.Pricing.Known() {
 		return nil
 	}
@@ -122,7 +123,11 @@ func (a *Attempt) estimate(cost rates.Cost, committed bool, at time.Time) *Estim
 	if committed || !a.Pricing.tokens {
 		return estimate
 	}
-	floor, ok := a.Price.CostFloor(a.Pricing.input, at, a.Discount)
+	input := row.floorInput
+	if row.decision.EstimatedInputTokens == nil {
+		input = a.Pricing.input
+	}
+	floor, ok := a.Price.CostFloor(input, at, a.Discount)
 	if !ok {
 		return nil
 	}

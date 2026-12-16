@@ -87,6 +87,11 @@ func (s *Planner) selectionOptions(ctx context.Context, x *Run) routing.Options 
 	options.Mirror = x.mirrorSeed()
 	options.StartedAt = x.Identity.startedAt
 	options.Pricing = x.pricingInput()
+	if named := x.Plan.named(); named != nil && (x.model.unary != nil || x.model.generation.parsed != nil) {
+		caller := x.Caller.authority.WithRequestContext(x.Caller.attribution, x.Caller.authority.EndUserDigest)
+		applicable := caller.LimitsFor(named.Slug)
+		options.WorkLimits = routing.WorkLimits{Tokens: applicable.TokenBudgeted(), Costs: applicable.CostBudgeted(), NamedBudget: named.Budget}
+	}
 	// Only a route with selectors pays to describe the request to them.
 	if x.Plan.Leg.Route != nil && len(x.Plan.Leg.Route.Selectors) > 0 {
 		options.Features = x.features()

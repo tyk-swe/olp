@@ -495,7 +495,7 @@ func TestPreparedUsageDrivesEstimateCeilingAndOrder(t *testing.T) {
 	t.Parallel()
 	s, slug, ids := planningFixture()
 	prices := map[string][2]string{ids[0]: {"1", "1"}, ids[1]: {"2", "2"}, ids[2]: {"3", "3"}}
-	options := boundedCostOptions(time.Now(), prices, TokenDemand{EstimatedInputTokens: 1}, Preferences{Strategy: new("bounded_cost"), MaxCost: new("0.002")})
+	options := boundedCostOptions(time.Now(), prices, TokenDemand{EstimatedInputTokens: 4}, Preferences{Strategy: new("bounded_cost"), MaxCost: new("0.002")})
 	options.Prepare = func(provider Provider, _ Target) (*CandidatePreparation, error) {
 		output := map[string]int64{ids[0]: 3000, ids[1]: 500, ids[2]: 100}[provider.ID]
 		return &CandidatePreparation{Demand: &TokenDemand{EstimatedInputTokens: 2}, Pricing: TokenExposure(4, output)}, nil
@@ -511,8 +511,8 @@ func TestPreparedUsageDrivesEstimateCeilingAndOrder(t *testing.T) {
 		if refused.Reason == nil || *refused.Reason != "cost_limit_exceeded" {
 			t.Fatalf("expected prepared request to exceed ceiling, got %+v", refused)
 		}
-		if preview && (refused.EstimatedCost == nil || refused.EstimatedCost.Maximum != "0.003004") {
-			t.Fatalf("prepared cost missing from refusal: %+v", refused.EstimatedCost)
+		if preview && (refused.EstimatedCost == nil || refused.EstimatedCost.Minimum != "0.000002" || refused.EstimatedCost.Maximum != "0.003004") {
+			t.Fatalf("expected the effective input floor and full exposure on refusal, got %+v", refused.EstimatedCost)
 		}
 	}
 }

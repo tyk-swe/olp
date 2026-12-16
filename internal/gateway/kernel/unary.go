@@ -192,11 +192,6 @@ func (s *Planner) planUnary(ctx context.Context, x *Run) *fault.Error {
 		unbounded: !registry.PolicyFor(x.OperationName()).BoundedWork,
 	}
 	options := s.selectionOptions(ctx, x)
-	if session.unbounded {
-		caller := x.Caller.authority.WithRequestContext(x.Caller.attribution, x.Caller.authority.EndUserDigest)
-		applicable := caller.LimitsFor(x.limitRoute())
-		options.WorkLimits = routing.WorkLimits{Tokens: applicable.TokenBudgeted(), Costs: applicable.CostBudgeted(), NamedBudget: x.Plan.named().Budget}
-	}
 	options.Prepare = func(p routing.Provider, t routing.Target) (*routing.CandidatePreparation, error) {
 		prepared, err := x.preparation().prepareCandidate(&p, t.ID, t.ProviderModel)
 		if err != nil {

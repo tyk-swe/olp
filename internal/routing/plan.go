@@ -210,6 +210,7 @@ type rankedCandidate struct {
 	provider   Provider
 	target     Target
 	metadata   ModelMetadata
+	floorInput int64
 	slots      []Slot
 	skipped    []skippedSlot
 	attempt    Attempt

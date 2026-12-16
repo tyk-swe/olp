@@ -73,11 +73,7 @@ func (e candidateEvaluator) evaluate(target Target) rankedCandidate {
 	if e.options.Demand != nil && (!e.options.Live || e.options.EstimateCost || metadata.ContextLength != nil || metadata.MaxOutputTokens != nil) {
 		demand = e.options.Demand(cloneTarget(target))
 	}
-	if demand != nil {
-		input := demand.EstimatedInputTokens
-		row.decision.EstimatedInputTokens = &input
-		row.decision.RequestedOutputTokens = ptr.Clone(demand.MaxOutputTokens)
-	}
+	row.recordDemand(demand)
 	row.decision.Price = e.options.Inputs.Price(string(provider.Kind), provider.ID, provider.VendorID, target.ProviderModel, e.operation, e.now)
 	discount := e.options.Inputs.Discount(string(provider.Kind), provider.ID, provider.VendorID, e.now)
 	row.decision.MaxCost = ptr.Clone(e.policy.MaxCost)
@@ -233,17 +229,25 @@ func (e candidateEvaluator) applyPrepared(row *rankedCandidate, provider Provide
 	if reason == "" {
 		reason = constraintReason(e.policy, provider, metadata, row.decision.Price, prepared.Parameters)
 	}
-	if prepared.Demand != nil {
-		input := prepared.Demand.EstimatedInputTokens
-		row.decision.EstimatedInputTokens = &input
-		row.decision.RequestedOutputTokens = ptr.Clone(prepared.Demand.MaxOutputTokens)
-	}
+	row.recordDemand(prepared.Demand)
 	if prepared.Pricing.Known() {
 		row.attempt.Pricing = prepared.Pricing
 	} else if prepared.Demand != nil {
 		row.attempt.Pricing = prepared.Demand.exposure(e.operation)
 	}
 	return reason
+}
+
+func (row *rankedCandidate) recordDemand(demand *TokenDemand) {
+	if demand == nil {
+		return
+	}
+	row.decision.EstimatedInputTokens = new(demand.EstimatedInputTokens)
+	row.decision.RequestedOutputTokens = ptr.Clone(demand.MaxOutputTokens)
+	row.floorInput = demand.EstimatedInputTokens
+	if demand.pricing.tokens {
+		row.floorInput = demand.pricing.input
+	}
 }
 
 func orderCandidates(rows []rankedCandidate, strategy, operation string) {
