@@ -117,7 +117,7 @@ func (run *Run) prepareResume(ctx context.Context) *fault.Error {
 	if !validCost {
 		return InvalidApproval()
 	}
-	bounds := limits.ResolveWorkflowBounds(&state.RunLimits, run.request.Named.RunLimits, run.request.Authority.Policy.RunLimits, &run.request.Controls.caller)
+	bounds := limits.ResolveWorkflowBounds(&state.RunLimits, run.request.Named.RunLimits, run.request.Authority.Policy.RunLimits, &run.request.Controls.Caller)
 	if failure := checkToolTurn(bounds, state.Iteration, state.Calls+len(state.Completion.ToolCalls)); failure != nil {
 		return failure
 	}

@@ -52,7 +52,7 @@ func (m *simulation) leg(route routing.Route, allowance int) (legResult, error) 
 		return legResult{}, err
 	}
 	keyReason := m.keyReason(route)
-	capability := m.workflowInspectionCapability(route, source.parsed)
+	capability := m.workflowInspectionCapability(route, source.controls)
 	spec := legPlan{
 		simulation: m, sample: source, route: route, counted: source.sourceDemand.forLeg(),
 		eligibility: eligibility, workflowCapability: capability,
@@ -64,7 +64,7 @@ func (m *simulation) leg(route routing.Route, allowance int) (legResult, error) 
 	if err != nil {
 		return legResult{}, err
 	}
-	reason := m.refusal(route, source.parsed, keyReason)
+	reason := m.refusal(route, source, keyReason)
 	return legResult{decisions: spec.inspectedDecisions(plan.Decisions, inspections, reason), plan: plan, permitted: reason == ""}, nil
 }
 
@@ -78,8 +78,7 @@ func (p legPlan) prepare(keyReason string) (routing.PrepareCandidate, map[string
 	if p.unary != nil {
 		return inspectionUnaryAccept(p.route, p.named.Slug, *p.unary, p.semantic, p.input.ClientContract, p.demand)
 	}
-	inspected, found, effectiveRequests := p.inspectionAccept()
-	return workflowInspectionAccept(p.workflow, inspected, effectiveRequests, p.simulation, p.workflowCapability), found
+	return p.inspectionAccept()
 }
 
 func (p legPlan) options(prepare routing.PrepareCandidate, allowance int) routing.Options {

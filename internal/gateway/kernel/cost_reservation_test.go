@@ -24,6 +24,7 @@ import (
 	"github.com/tyk-swe/olp/internal/guardrails"
 	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/limits"
+	"github.com/tyk-swe/olp/internal/mcp"
 	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/internal/usage"
@@ -80,9 +81,9 @@ func (costTools) Resolve(context.Context, authority.Authority, *release.Release,
 func TestWorkflowCostRejectsPartiallyDecodedModelFacts(t *testing.T) {
 	engine := workflow.Engine{Services: workflow.Services{Tools: costTools{}}}
 	route := &routing.Route{}
-	controls, parsed, failure := workflow.ParseControls(route, &limits.WorkflowBounds{MaxRunCost: new("1")}, &wire.Request{Family: wire.Chat})
-	if failure != nil {
-		t.Fatal(failure)
+	controls, parsed, controlErr := mcp.PrepareWorkflow(route, &limits.WorkflowBounds{MaxRunCost: new("1")}, &wire.Request{Family: wire.Chat})
+	if controlErr != nil {
+		t.Fatal(controlErr)
 	}
 	run, failure := engine.Prepare(t.Context(), workflowHost{call: &Run{}}, workflow.Request{
 		Family: wire.Chat, Named: route, Parsed: parsed, Controls: controls,
@@ -95,6 +96,7 @@ func TestWorkflowCostRejectsPartiallyDecodedModelFacts(t *testing.T) {
 		name, metadata, want string
 	}{
 		{"bounded", `{"context_length":100,"max_output_tokens":10}`, ""},
+		{"invalid deployment", `{"context_length":100,"max_output_tokens":10,"deployment":""}`, "run_cost_unbounded"},
 		{"malformed parameter declaration", `{"context_length":100,"max_output_tokens":10,"supported_parameters":42}`, "run_cost_unbounded"},
 		{"missing", "", "run_cost_unbounded"},
 		{"null", "null", "run_cost_unbounded"},

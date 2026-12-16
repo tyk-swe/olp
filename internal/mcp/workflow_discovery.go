@@ -2,69 +2,14 @@ package mcp
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
 	"slices"
 	"time"
 
-	"github.com/tyk-swe/olp/internal/domain/oif"
-	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/limits"
 	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/internal/routing"
 )
-
-func WorkflowRequestRefusal(request *wire.Request) string {
-	if request == nil {
-		return ""
-	}
-	if request.Family != wire.Chat && request.Family != wire.Responses && request.Family != wire.Anthropic && request.Family.Surface() != "gemini" {
-		return "tool_execution_unsupported"
-	}
-	root := request.OIF().Document().Root()
-	if n, present := root.Lookup("n"); request.Family == wire.Chat && present && !wire.IsOne(n.Raw()) {
-		return "tool_execution_choices_unsupported"
-	}
-	if request.Family.Surface() != "gemini" {
-		return ""
-	}
-	for _, field := range []string{"generationConfig", "generation_config"} {
-		config := wire.Field(root, field)
-		if !wire.Present(config) {
-			continue
-		}
-		if config.Kind() != oif.Object {
-			return "tool_execution_choices_unsupported"
-		}
-		for _, name := range []string{"candidateCount", "candidate_count"} {
-			value := wire.Field(config, name)
-			if wire.Present(value) && !wire.IsOne(value.Raw()) {
-				return "tool_execution_choices_unsupported"
-			}
-		}
-	}
-	return ""
-}
-
-var ErrWorkflowToolsetsInvalid = errors.New("invalid workflow toolsets")
-var ErrWorkflowToolsetsDenied = errors.New("workflow toolsets not permitted")
-
-func SelectWorkflowToolsets(allowed []string, raw json.RawMessage) ([]string, error) {
-	if len(raw) == 0 {
-		return slices.Clone(allowed), nil
-	}
-	var selected []string
-	if err := json.Unmarshal(raw, &selected); err != nil || selected == nil {
-		return nil, ErrWorkflowToolsetsInvalid
-	}
-	for i, id := range selected {
-		if !slices.Contains(allowed, id) || slices.Index(selected, id) != i {
-			return nil, ErrWorkflowToolsetsDenied
-		}
-	}
-	return selected, nil
-}
 
 type WorkflowResolver interface {
 	Resolve(context.Context, keyauthority.Authority, *release.Release, []string) ([]WorkflowTool, error)
@@ -75,20 +20,20 @@ type discoveredToolset struct {
 	tools     []WorkflowTool
 }
 
-func DescribeWorkflow(ctx context.Context, resolver WorkflowResolver, authority keyauthority.Authority, release *release.Release, route, serving routing.Route, surface string, caller *limits.WorkflowBounds, available bool, now time.Time) *routing.WorkflowCapability {
-	return describeWorkflow(ctx, resolver, authority, release, route, caller, available, now, func(mode string) bool {
+func DescribeWorkflow(ctx context.Context, resolver WorkflowResolver, authority keyauthority.Authority, release *release.Release, route, serving routing.Route, surface string, bounds limits.WorkflowBounds, available bool, now time.Time) *routing.WorkflowCapability {
+	return describeWorkflow(ctx, resolver, authority, release, route, bounds, available, now, func(mode string) bool {
 		return workflowServingRouteAllowed(authority, serving, now) && workflowTargetSupports(release.Snapshot(), serving, surface, mode, nil)
 	})
 }
 
 func DescribeReachableWorkflow(ctx context.Context, resolver WorkflowResolver, authority keyauthority.Authority, release *release.Release, route routing.Route, surface string, available bool, now time.Time) *routing.WorkflowCapability {
-	return describeWorkflow(ctx, resolver, authority, release, route, nil, available, now, func(mode string) bool {
+	return describeWorkflow(ctx, resolver, authority, release, route, limits.ResolveWorkflowBounds(nil, route.RunLimits, authority.Policy.RunLimits, nil), available, now, func(mode string) bool {
 		supported, _ := workflowReachableMode(release.Snapshot(), authority, route, surface, mode, nil, now)
 		return supported
 	})
 }
 
-func describeWorkflow(ctx context.Context, resolver WorkflowResolver, authority keyauthority.Authority, release *release.Release, route routing.Route, caller *limits.WorkflowBounds, available bool, now time.Time, supports func(string) bool) *routing.WorkflowCapability {
+func describeWorkflow(ctx context.Context, resolver WorkflowResolver, authority keyauthority.Authority, release *release.Release, route routing.Route, bounds limits.WorkflowBounds, available bool, now time.Time, supports func(string) bool) *routing.WorkflowCapability {
 	if route.ToolExecution != "gateway" || route.Fidelity.Strict() || !authority.Allows("inference", route.Slug, route.ProjectID, now) || resolver == nil || release == nil || release.Snapshot() == nil {
 		return nil
 	}
@@ -126,7 +71,7 @@ func describeWorkflow(ctx context.Context, resolver WorkflowResolver, authority 
 			}
 		}
 	})...)
-	return &routing.WorkflowCapability{Enabled: available && len(modes) > 0, DefaultToolsetsAllowed: allowed, Limits: limits.ResolveWorkflowBounds(nil, route.RunLimits, authority.Policy.RunLimits, caller), CertifiedModes: modes, Tools: tools}
+	return &routing.WorkflowCapability{Enabled: available && len(modes) > 0, DefaultToolsetsAllowed: allowed, Limits: bounds, CertifiedModes: modes, Tools: tools}
 }
 
 func workflowClassification(classification string) string {
@@ -157,9 +102,8 @@ func workflowTargetCanExceedContext(snapshot *routing.View, route routing.Route,
 		if !workflowTargetMatches(target, tags) || !ok || !provider.Enabled || !provider.Supports(target.ProviderModel, "generation", surface, mode) {
 			return false
 		}
-		var metadata routing.ModelMetadata
-		_ = json.Unmarshal(provider.Models[target.ProviderModel], &metadata)
-		return metadata.ContextLength != nil || metadata.MaxOutputTokens != nil
+		metadata, valid := provider.Metadata(target.ProviderModel)
+		return valid && metadata.Validate() == nil && (metadata.ContextLength != nil || metadata.MaxOutputTokens != nil)
 	})
 }
 

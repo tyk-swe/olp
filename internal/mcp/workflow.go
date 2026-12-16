@@ -5,11 +5,16 @@ import (
 	"encoding/json"
 	"net/http"
 	"slices"
+	"time"
 
 	"github.com/tyk-swe/olp/internal/agents/runs"
+	"github.com/tyk-swe/olp/internal/domain/oif"
+	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
+	"github.com/tyk-swe/olp/internal/limits"
 	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/internal/routing"
+	"github.com/tyk-swe/olp/internal/usage/rates"
 )
 
 type WorkflowTool struct {
@@ -28,6 +33,150 @@ func (e *WorkflowError) Error() string { return e.Message }
 
 func workflowFailure(failure *apiError) error {
 	return &WorkflowError{Status: failure.status, Code: failure.code, Message: failure.msg}
+}
+
+func workflowRequestRefusal(request *wire.Request) *WorkflowError {
+	if request == nil {
+		return nil
+	}
+	if request.Family != wire.Chat && request.Family != wire.Responses && request.Family != wire.Anthropic && request.Family.Surface() != "gemini" {
+		return &WorkflowError{http.StatusBadRequest, "tool_execution_unsupported", "Gateway tool execution is unavailable on this surface."}
+	}
+	multiple := &WorkflowError{http.StatusBadRequest, "tool_execution_choices_unsupported", "Gateway tool execution requires a single choice."}
+	root := request.OIF().Document().Root()
+	if n, present := root.Lookup("n"); request.Family == wire.Chat && present && !wire.IsOne(n.Raw()) {
+		return multiple
+	}
+	if request.Family.Surface() != "gemini" {
+		return nil
+	}
+	for _, field := range []string{"generationConfig", "generation_config"} {
+		config := wire.Field(root, field)
+		if !wire.Present(config) {
+			continue
+		}
+		if config.Kind() != oif.Object {
+			return multiple
+		}
+		for _, name := range []string{"candidateCount", "candidate_count"} {
+			value := wire.Field(config, name)
+			if wire.Present(value) && !wire.IsOne(value.Raw()) {
+				return multiple
+			}
+		}
+	}
+	return nil
+}
+
+type WorkflowControls struct {
+	Bounds   limits.WorkflowBounds
+	Caller   limits.WorkflowBounds
+	Toolsets []string
+}
+
+func PrepareWorkflow(route *routing.Route, key *limits.WorkflowBounds, request *wire.Request) (*WorkflowControls, *wire.Request, *WorkflowError) {
+	var rawLimits, rawTools json.RawMessage
+	if request != nil {
+		rawLimits, rawTools = request.Field("olp_run_limits"), request.Field("olp_toolsets")
+	}
+	clean, err := stripWorkflowControls(request, len(rawLimits) > 0, len(rawTools) > 0)
+	if err != nil {
+		return nil, nil, &WorkflowError{http.StatusBadRequest, "invalid_request", "The workflow controls could not be processed."}
+	}
+	caller, valid := limits.ParseWorkflowBounds(rawLimits)
+	if !valid {
+		return nil, clean, &WorkflowError{http.StatusBadRequest, "invalid_run_limits", "Use valid workflow run limits."}
+	}
+	selected, failure := selectWorkflowToolsets(route.Toolsets, rawTools)
+	if failure == nil {
+		failure = workflowRequestRefusal(clean)
+	}
+	return &WorkflowControls{
+		Bounds: limits.ResolveWorkflowBounds(nil, route.RunLimits, key, &caller),
+		Caller: caller, Toolsets: selected,
+	}, clean, failure
+}
+
+func stripWorkflowControls(request *wire.Request, hasLimits, hasTools bool) (*wire.Request, error) {
+	if !hasLimits && !hasTools {
+		return request, nil
+	}
+	bounds := oif.Change{Pointer: oif.Pointer("", "olp_run_limits"), Remove: true, Reason: "gateway workflow bounds"}
+	tools := oif.Change{Pointer: oif.Pointer("", "olp_toolsets"), Remove: true, Reason: "gateway toolset selection"}
+	switch {
+	case hasLimits && hasTools:
+		return request.WithResourceBindings(bounds, tools)
+	case hasLimits:
+		return request.WithResourceBindings(bounds)
+	default:
+		return request.WithResourceBindings(tools)
+	}
+}
+
+func (c *WorkflowControls) CapTimeout(timeout time.Duration) time.Duration {
+	var duration *int64
+	if c != nil {
+		duration = c.Bounds.MaxDurationSeconds
+	}
+	return min(timeout, time.Duration(limits.MinWorkflowInteger(120, duration))*time.Second)
+}
+
+func selectWorkflowToolsets(allowed []string, raw json.RawMessage) ([]string, *WorkflowError) {
+	if len(raw) == 0 {
+		return slices.Clone(allowed), nil
+	}
+	var selected []string
+	if err := json.Unmarshal(raw, &selected); err != nil || selected == nil {
+		return nil, &WorkflowError{http.StatusBadRequest, "invalid_toolsets", "Use an array of toolset IDs."}
+	}
+	for i, id := range selected {
+		if !slices.Contains(allowed, id) || slices.Index(selected, id) != i {
+			return nil, &WorkflowError{http.StatusBadRequest, "toolset_not_permitted", "The request can only select distinct toolsets allowed by the route."}
+		}
+	}
+	return selected, nil
+}
+
+type WorkflowBudget struct {
+	Limit string
+	Spent rates.Cost
+}
+
+func (b WorkflowBudget) CheckModel(provider routing.Provider, model string, price *rates.RoutingPrice, discount *rates.RoutingDiscount, generation *routing.TokenDemand) *WorkflowError {
+	if price == nil {
+		return unboundedWorkflowCost()
+	}
+	metadata, valid := provider.Metadata(model)
+	if !valid || metadata.Validate() != nil || metadata.ContextLength == nil {
+		return unboundedWorkflowCost()
+	}
+	output := metadata.MaxOutputTokens
+	if generation != nil {
+		output = generation.MaxOutputTokens
+	}
+	if output == nil {
+		return unboundedWorkflowCost()
+	}
+	bound, priced := price.WorkflowModelCostBound(*metadata.ContextLength, *output, discount)
+	if !priced {
+		return unboundedWorkflowCost()
+	}
+	return b.CheckCost(bound)
+}
+
+func (b WorkflowBudget) CheckCost(next rates.Cost) *WorkflowError {
+	limit, ok := rates.ParseCost(b.Limit)
+	if !ok {
+		return unboundedWorkflowCost()
+	}
+	if b.Spent.Add(next).Cmp(limit) > 0 {
+		return &WorkflowError{http.StatusBadRequest, "run_cost_limit", "The next workflow step exceeds the run cost limit."}
+	}
+	return nil
+}
+
+func unboundedWorkflowCost() *WorkflowError {
+	return &WorkflowError{http.StatusBadRequest, "run_cost_unbounded", "The workflow step cannot be bounded under the run cost limit."}
 }
 
 func (s *Server) Resolve(_ context.Context, authority keyauthority.Authority, release *release.Release, toolsets []string) ([]WorkflowTool, error) {

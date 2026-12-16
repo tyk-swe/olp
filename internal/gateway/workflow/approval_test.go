@@ -17,6 +17,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols/openai"
 	"github.com/tyk-swe/olp/internal/domain/protocols/sse"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
+	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/guardeval"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
@@ -36,11 +37,13 @@ const streamRequest = `{"model":"demo","input":"lookup","stream":true}`
 type script struct {
 	Host
 	ToolRunner
-	t        *testing.T
-	replies  []string
-	requests []*wire.Request
-	calls    []mcp.WorkflowCall
-	store    RunStore
+	t           *testing.T
+	replies     []string
+	requests    []*wire.Request
+	calls       []mcp.WorkflowCall
+	store       RunStore
+	evidence    quota.Evidence
+	updatePrice *string
 }
 
 func (s *script) prepare(family wire.Format, body string, approval json.RawMessage) *Run {
@@ -50,9 +53,9 @@ func (s *script) prepare(family wire.Format, body string, approval json.RawMessa
 		s.t.Fatal(err)
 	}
 	route := s.CurrentRoute()
-	controls, clean, failure := ParseControls(route, nil, parsed)
-	if failure != nil {
-		s.t.Fatal(failure)
+	controls, clean, controlErr := mcp.PrepareWorkflow(route, nil, parsed)
+	if controlErr != nil {
+		s.t.Fatal(controlErr)
 	}
 	engine := Engine{
 		Services:     Services{Tools: s, Runs: s.store},
@@ -74,8 +77,8 @@ func (*script) CurrentRoute() *routing.Route {
 func (*script) Inspection() guardeval.Inspection {
 	return guardeval.Inspection{State: new(guardeval.State)}
 }
-func (*script) Evidence() quota.Evidence  { return quota.Evidence{} }
-func (*script) TightenDeadline(time.Time) {}
+func (s *script) Evidence() quota.Evidence { return s.evidence }
+func (*script) TightenDeadline(time.Time)  {}
 func (*script) CheckAuthority(context.Context, *routing.Route, string) (*authority.Authority, *fault.Error) {
 	return &authority.Authority{}, nil
 }
@@ -100,10 +103,10 @@ func (s *script) RunModel(_ context.Context, req *wire.Request, _ authority.Auth
 	return Outcome{Completion: completion}
 }
 
-func (*script) Resolve(context.Context, authority.Authority, *release.Release, []string) ([]Tool, error) {
+func (s *script) Resolve(context.Context, authority.Authority, *release.Release, []string) ([]Tool, error) {
 	return []Tool{
 		{ToolsetID: "tools", Definition: routing.MCPToolsetTool{Alias: "lookup", Classification: "read_only"}},
-		{ToolsetID: "tools", Definition: routing.MCPToolsetTool{Alias: "update", Classification: "write"}},
+		{ToolsetID: "tools", Definition: routing.MCPToolsetTool{Alias: "update", Classification: "write", UnitPrice: s.updatePrice}},
 	}, nil
 }
 
@@ -237,6 +240,7 @@ func TestCallerControlsStayLocal(t *testing.T) {
 	route := (&script{}).CurrentRoute()
 	for _, tc := range []struct{ fields, code string }{
 		{`"olp_toolsets":["tools"],"olp_run_limits":{"max_duration_seconds":30}`, ""},
+		{`"olp_toolsets":null`, "invalid_toolsets"},
 		{`"olp_toolsets":["other"]`, "toolset_not_permitted"},
 		{`"olp_toolsets":["tools","tools"]`, "toolset_not_permitted"},
 		{`"olp_run_limits":{"max_iterations":0}`, "invalid_run_limits"},
@@ -245,7 +249,10 @@ func TestCallerControlsStayLocal(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		controls, clean, failure := ParseControls(route, &limits.WorkflowBounds{MaxDurationSeconds: new(int64(12))}, parsed)
+		controls, clean, failure := mcp.PrepareWorkflow(route, &limits.WorkflowBounds{MaxDurationSeconds: new(int64(12))}, parsed)
+		if clean == nil || len(clean.Field("olp_toolsets"))+len(clean.Field("olp_run_limits")) != 0 || !bytes.Equal(clean.Field("messages"), parsed.Field("messages")) {
+			t.Fatal(tc, failure)
+		}
 		if tc.code != "" {
 			if failure == nil || failure.Code != tc.code {
 				t.Fatal(tc, failure)
@@ -254,9 +261,7 @@ func TestCallerControlsStayLocal(t *testing.T) {
 		}
 		if failure != nil ||
 			controls.CapTimeout(time.Minute) != 12*time.Second ||
-			controls.CapTimeout(time.Second) != time.Second ||
-			len(clean.Field("olp_toolsets"))+len(clean.Field("olp_run_limits")) != 0 ||
-			!bytes.Equal(clean.Field("messages"), parsed.Field("messages")) {
+			controls.CapTimeout(time.Second) != time.Second {
 			t.Fatal(tc, failure)
 		}
 	}
@@ -448,5 +453,29 @@ data: {"type":"response.completed","sequence_number":2,"response":{"id":"r","sta
 	}
 	if _, err := decoder.NextFrame(); err != io.EOF {
 		t.Fatal(err)
+	}
+}
+
+func TestApprovalRecoveryCountsPriorModelSpendBeforeDispatch(t *testing.T) {
+	t.Parallel()
+	host := &script{t: t, store: &approvalStore{}, updatePrice: new("0.5"),
+		replies: []string{`{"choices":[{"finish_reason":"tool_calls","message":{"role":"assistant","tool_calls":[{"id":"a","type":"function","function":{"name":"update","arguments":"{}"}}]}}]}`},
+		evidence: quota.Evidence{Operation: "generation", Attempts: []events.AttemptFact{{
+			UsageObserved: true, UsageComplete: true, Usage: &wire.Usage{InputTokens: 1, OutputTokens: 1, TotalTokens: 2},
+			Price: rates.NewRoutingPrice(rates.RoutingPrice{Price: rates.Price{TokenRates: rates.TokenRates{InputPerMillion: new("500000"), OutputPerMillion: new("500000")}}}),
+		}}},
+	}
+	run := host.prepare(wire.Chat, `{"olp_run_limits":{"max_run_cost":"1.25"},`+chatRequest[1:], nil)
+	if e := run.Start(t.Context(), authority.Authority{}); e != nil {
+		t.Fatal(e)
+	}
+	if out := run.Execute(t.Context()); out.Approval == nil {
+		t.Fatal(out.Err)
+	}
+	resumed := &script{t: t, store: host.store, updatePrice: host.updatePrice}
+	approval := json.RawMessage(`{"approved":true,"continuation_token":"token","arguments":{"a":{}}}`)
+	out := resumed.prepare(wire.Chat, `{"olp_run_limits":{"max_run_cost":"2"},`+chatRequest[1:], approval).Execute(t.Context())
+	if out.Err == nil || out.Err.Code != "run_cost_limit" || len(resumed.calls) != 0 || len(resumed.requests) != 0 {
+		t.Fatalf("resume error %v, calls %v", out.Err, resumed.calls)
 	}
 }

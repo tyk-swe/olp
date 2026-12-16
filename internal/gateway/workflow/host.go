@@ -11,6 +11,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/quota"
 	"github.com/tyk-swe/olp/internal/guardrails"
 	"github.com/tyk-swe/olp/internal/identity/authority"
+	"github.com/tyk-swe/olp/internal/mcp"
 	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/internal/routing"
 )
@@ -36,7 +37,7 @@ type Request struct {
 	Attribution  map[string]string
 	AccountingID string
 	StartedAt    time.Time
-	Controls     *Controls
+	Controls     *mcp.WorkflowControls
 	Token        string
 	Approval     json.RawMessage
 }

@@ -1,6 +1,7 @@
 package kernel
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net/http"
@@ -80,9 +81,8 @@ func (x *Run) workflowModelCost(attempt routing.Attempt) *fault.Error {
 	if x.model.unary != nil {
 		return x.model.workflow.ModelCostLimit(attempt, x.evidence(), nil)
 	}
-	return x.model.workflow.ModelCostLimit(attempt, x.evidence(), func() *int64 {
-		return x.preparation().attemptEvidence(attempt).output
-	})
+	demand := x.preparation().targets[attemptPreparationKey(attempt)].provider.demand
+	return x.model.workflow.ModelCostLimit(attempt, x.evidence(), cmp.Or(demand, &routing.TokenDemand{}))
 }
 
 func (s *Inference) reserveWorkflowTokens(ctx context.Context, x *Run, current keyauthority.Authority) (*admission.Lease, *fault.Error) {

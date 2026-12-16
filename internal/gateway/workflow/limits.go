@@ -11,6 +11,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/quota"
 	"github.com/tyk-swe/olp/internal/limits"
 	"github.com/tyk-swe/olp/internal/limits/admission"
+	"github.com/tyk-swe/olp/internal/mcp"
 	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/internal/usage/rates"
 )
@@ -25,33 +26,26 @@ func checkToolTurn(bounds limits.WorkflowBounds, iteration, projectedCalls int) 
 	return nil
 }
 
-func (run *Run) ModelCostLimit(attempt routing.Attempt, evidence quota.Evidence, generationOutput func() *int64) *fault.Error {
+func (run *Run) ModelCostLimit(attempt routing.Attempt, evidence quota.Evidence, generation *routing.TokenDemand) *fault.Error {
 	if run == nil || run.bounds.MaxRunCost == nil {
 		return nil
 	}
-	if attempt.Price == nil || evidence.Snapshot == nil {
+	if run.unknownCost || evidence.Snapshot == nil {
 		return unboundedCost()
 	}
 	provider, ok := evidence.Snapshot.FindProvider(attempt.ProviderID)
 	if !ok {
 		return unboundedCost()
 	}
-	metadata, valid := provider.Metadata(attempt.UpstreamModel)
-	if !valid || metadata.ContextLength == nil || *metadata.ContextLength < 1 {
-		return unboundedCost()
+	budget := run.budget(evidence.Cost(""))
+	if failure := budget.CheckModel(provider, attempt.UpstreamModel, attempt.Price, attempt.Discount, generation); failure != nil {
+		return toolError(failure)
 	}
-	output := metadata.MaxOutputTokens
-	if generationOutput != nil {
-		output = generationOutput()
-	}
-	if output == nil || *output < 1 {
-		return unboundedCost()
-	}
-	bound, priced := attempt.Price.WorkflowModelCostBound(*metadata.ContextLength, *output, attempt.Discount)
-	if !priced {
-		return unboundedCost()
-	}
-	return run.checkCost(evidence.Cost(""), bound)
+	return nil
+}
+
+func (run *Run) budget(settled rates.Cost) mcp.WorkflowBudget {
+	return mcp.WorkflowBudget{Limit: *run.bounds.MaxRunCost, Spent: run.priorCost.Add(settled).Add(run.toolCost)}
 }
 
 func (run *Run) checkToolCost(tool Tool) (rates.Cost, bool, *fault.Error) {
@@ -66,12 +60,11 @@ func (run *Run) checkToolCost(tool Tool) (rates.Cost, bool, *fault.Error) {
 }
 
 func (run *Run) checkCost(settledCost, next rates.Cost) *fault.Error {
-	limit, ok := rates.ParseCost(*run.bounds.MaxRunCost)
-	if !ok || run.unknownCost {
+	if run.unknownCost {
 		return unboundedCost()
 	}
-	if run.priorCost.Add(settledCost).Add(run.toolCost).Add(next).Cmp(limit) > 0 {
-		return fault.InvalidRequest("run_cost_limit", "The next workflow step exceeds the run cost limit.", nil)
+	if failure := run.budget(settledCost).CheckCost(next); failure != nil {
+		return toolError(failure)
 	}
 	return nil
 }

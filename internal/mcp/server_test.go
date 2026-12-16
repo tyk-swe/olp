@@ -35,7 +35,12 @@ func TestWorkflowAcceptsOnlySingleChoiceRequests(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := WorkflowRequestRefusal(request); got != tc.want {
+		_, _, failure := PrepareWorkflow(&routing.Route{}, nil, request)
+		var got string
+		if failure != nil {
+			got = failure.Code
+		}
+		if got != tc.want {
 			t.Errorf("workflow refusal for %s = %q, want %q", tc.body, got, tc.want)
 		}
 	}

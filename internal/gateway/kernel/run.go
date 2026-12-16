@@ -20,6 +20,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/refs"
 	"github.com/tyk-swe/olp/internal/gateway/workflow"
 	"github.com/tyk-swe/olp/internal/identity/authority"
+	"github.com/tyk-swe/olp/internal/mcp"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/platform/telemetry"
 	"github.com/tyk-swe/olp/internal/release"
@@ -122,7 +123,7 @@ type Pricing struct {
 }
 
 type generationCall struct {
-	controls     *workflow.Controls
+	controls     *mcp.WorkflowControls
 	parsed       *wire.Request
 	approval     json.RawMessage
 	resources    *refs.Bindings

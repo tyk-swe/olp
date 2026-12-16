@@ -2,6 +2,7 @@ package simulate
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,6 +16,9 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/cache"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
+	"github.com/tyk-swe/olp/internal/limits"
+	"github.com/tyk-swe/olp/internal/mcp"
+	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/internal/usage/rates"
 	"github.com/tyk-swe/olp/internal/usage/signals"
@@ -489,5 +493,67 @@ func TestExplainUnboundedDecisionLimits(t *testing.T) {
 				t.Fatalf("expected a budget refusal without an attempt, got %+v", decisions)
 			}
 		})
+	}
+}
+
+type previewTools struct{}
+
+func (previewTools) Resolve(_ context.Context, _ keyauthority.Authority, _ *release.Release, selected []string) ([]mcp.WorkflowTool, error) {
+	if !slices.Equal(selected, []string{"allowed"}) {
+		return nil, errors.New("unauthorized toolset")
+	}
+	return nil, nil
+}
+
+func TestExplainWorkflowUsesPreparedLimits(t *testing.T) {
+	t.Parallel()
+	snapshot, route := contextPreviewFixture()
+	route.Targets = route.Targets[:1]
+	route.ToolExecution = "gateway"
+	route.Toolsets = []string{"allowed", "other"}
+	snapshot.Routes[route.Slug] = route
+	id := route.Targets[0].ProviderID
+	provider := snapshot.Providers[id]
+	provider.Capabilities[0].ToolCalls = true
+	provider.Slots = []routing.Slot{{ID: uuid.NewString(), Enabled: true, Weight: 1, CredentialID: new(uuid.NewString())}}
+	snapshot.Providers[id] = provider
+	serving, err := release.NewRelease(uuid.NewString(), 1, &routing.Snapshot{Generation: routing.Generation{ID: uuid.NewString()}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := NewAPI(&access.Server{}, Config{Release: func() *release.Release { return serving }, Workflows: previewTools{}})
+	state := testSimulationState(t)
+	state.authority = keyauthority.Authority{ID: uuid.NewString(), Policy: keyauthority.KeyPolicy{
+		Scopes: []string{"inference"}, RunLimits: &limits.WorkflowBounds{MaxIterations: new(int64(3))},
+	}}
+	price := rates.NewRoutingPrice(rates.RoutingPrice{
+		Price: rates.Price{ProviderKind: "openai", Model: "fixture-model", Operation: "generation", Currency: "USD",
+			TokenRates: rates.TokenRates{InputPerMillion: new("1"), OutputPerMillion: new("10")}},
+		RevisionID: uuid.NewString(), Revision: 1, EffectiveAt: state.now.Add(-time.Hour),
+	})
+	state.inputs = signals.New(signals.Data{RefreshedAt: state.now, Prices: []rates.RoutingPrice{*price}})
+	for _, tc := range []struct {
+		output           int64
+		metadata, reason string
+	}{
+		{10, `{"context_length":2048}`, ""},
+		{11, `{"context_length":2048}`, "run_cost_limit"},
+		{10, `{"context_length":2048,"deployment":""}`, "run_cost_unbounded"},
+	} {
+		provider.Models["fixture-model"] = json.RawMessage(tc.metadata)
+		input := simulationInput{
+			Operation: "generation",
+			Request: json.RawMessage(`{"model":"review","messages":[{"role":"user","content":"hello"}],
+ "olp_toolsets":["allowed"],"olp_run_limits":{"max_iterations":5,"max_run_cost":"0.002148"}}`),
+			simulationOptions: simulationOptions{Surface: "openai", Mode: "unary", MaxOutputTokens: &tc.output, EstimatedInputTokens: new(int64(12))},
+		}
+		decisions, err := server.explain(state, snapshot, route, input)
+		if err != nil || len(decisions) != 1 {
+			t.Fatalf("decisions %v, error %v", decisions, err)
+		}
+		got := decisions[0]
+		if ptr.Value(got.Reason) != tc.reason || got.Eligible != (tc.reason == "") || got.GatewayExecution == nil || ptr.Value(got.GatewayExecution.Limits.MaxIterations) != 3 {
+			t.Errorf("case %+v got %s, %+v", tc, ptr.Value(got.Reason), got)
+		}
 	}
 }
