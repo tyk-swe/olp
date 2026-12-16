@@ -124,6 +124,52 @@ function serveProviderEditor(
   );
 }
 
+it('loads provider details only as their panels open and keeps the network draft on collapse', async () => {
+  const openapi = vi.fn(() => ({ components: { schemas: {} } }));
+  const versions = vi.fn(() => ({ items: [] }));
+  const network = vi.fn(() => ({ items: [] }));
+  const slots = vi.fn(() => ({ items: [], etag: 'pool', health: {} }));
+  serveProviderEditor({
+    'GET /api/v1/openapi.json': openapi,
+    'GET /api/v1/providers/provider/credentials': versions,
+    'GET /api/v1/providers/provider/network-credentials': network,
+    'GET /api/v1/providers/provider/credential-slots': slots
+  });
+  const { target } = mountWithState(ProviderDetail, { providerId: provider.id });
+  const panel = (label: string) => {
+    const summary = [...target.querySelectorAll('summary')].find((item) => item.textContent === label);
+    assert(summary, label);
+    return summary;
+  };
+  const advanced = await eventually(() => panel('Advanced settings'));
+  expect(openapi).not.toHaveBeenCalled();
+  expect(versions).not.toHaveBeenCalled();
+  expect(network).not.toHaveBeenCalled();
+  expect(slots).not.toHaveBeenCalled();
+
+  advanced.click();
+  await eventually(() => expect(openapi).toHaveBeenCalledOnce());
+  expect(network).not.toHaveBeenCalled();
+
+  const connection = await eventually(() => panel('Network connection'));
+  connection.click();
+  await eventually(() => expect(network).toHaveBeenCalledOnce());
+  panel('Add or revoke network credentials').click();
+  const secret = findControl(target, 'Network credential JSON (write only)', HTMLTextAreaElement);
+  setFieldValue(secret, 'draft');
+  connection.click();
+  panel('Credential versions').click();
+  await eventually(() => expect(versions).toHaveBeenCalledOnce());
+  expect(slots).not.toHaveBeenCalled();
+  panel('Billing, commitments & credential pool').click();
+  await eventually(() => expect(slots).toHaveBeenCalledOnce());
+  connection.click();
+  await eventually(() =>
+    expect(findControl(target, 'Network credential JSON (write only)', HTMLTextAreaElement).value).toBe('draft')
+  );
+  expect(network).toHaveBeenCalledOnce();
+});
+
 it('enables models across inventory pages and applies the updated provider', async () => {
   const active = { ...provider, state: 'active', pending_activation: false };
   const activate = vi.fn((request: Request) => {

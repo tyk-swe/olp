@@ -4,10 +4,10 @@
   import type { Snippet } from 'svelte';
   import type { SessionUser } from '#lib/session/api.js';
   import InstallationMark from '#lib/shell/branding/InstallationMark.svelte';
-  import CommandPalette from '#lib/shell/CommandPalette.svelte';
   import Button from '#lib/components/Button.svelte';
   import NavIcon from '#lib/components/NavIcon.svelte';
   import Sidebar from '#lib/shell/Sidebar.svelte';
+  import { notify } from '#lib/components/toasts.svelte.js';
   import { breadcrumbs, paletteEntries } from '#lib/shell/navigation.js';
 
   let {
@@ -35,6 +35,13 @@
     if (event.key.toLowerCase() !== 'k' || !(event.metaKey || event.ctrlKey)) return;
     event.preventDefault();
     paletteOpen = !paletteOpen;
+  }
+
+  function loadPalette() {
+    return import('./CommandPalette.svelte').catch(() => {
+      paletteOpen = false;
+      notify('Search could not be loaded. Please try again.', 'danger');
+    });
   }
 
   function openSearch() {
@@ -129,7 +136,12 @@
 </dialog>
 
 {#if paletteOpen}
-  <CommandPalette entries={paletteEntries(user)} onClose={() => (paletteOpen = false)} />
+  {#await loadPalette() then palette}
+    {#if palette}
+      {@const CommandPalette = palette.default}
+      <CommandPalette entries={paletteEntries(user)} onClose={() => (paletteOpen = false)} />
+    {/if}
+  {/await}
 {/if}
 
 <style>

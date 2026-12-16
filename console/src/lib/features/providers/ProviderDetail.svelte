@@ -131,7 +131,11 @@
           <ProviderCredentialsSection {current} {providerSpec} {editor} />
         </div>
       </div>
-      <Advanced label="Billing, commitments & credential pool">
+      <Advanced
+        label="Billing, commitments & credential pool"
+        defer
+        open={page.url.hash === '#credential-pool-heading'}
+      >
         {#if editorView.draft}
           <fieldset disabled={!canManage || Boolean(busy)}>
             <ProviderCommitmentEditor

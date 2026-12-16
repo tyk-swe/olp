@@ -61,9 +61,9 @@ type profileResponse struct {
 }
 
 func (s *Sessions) register(mux *http.ServeMux) {
+	s.access.Route(mux, "GET /api/v1/sessions/current", s.currentSession, access.NoCompress())
 	routes := map[string]access.Handler{
 		"GET /api/v1/sessions":                 s.sessions,
-		"GET /api/v1/sessions/current":         s.currentSession,
 		"DELETE /api/v1/sessions/current":      s.logout,
 		"DELETE /api/v1/sessions/{session_id}": s.revokeSession,
 		"GET /api/v1/profile":                  s.profile,

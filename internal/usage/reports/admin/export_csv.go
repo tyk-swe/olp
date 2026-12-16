@@ -7,13 +7,16 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/access/authz"
+	"github.com/tyk-swe/olp/internal/platform/httpwire"
 	"github.com/tyk-swe/olp/internal/usage/reports"
 )
 
-func csvHeaders(w http.ResponseWriter, name string) {
+func writeCSV(w http.ResponseWriter, r *http.Request, name string, data []byte) error {
 	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
 	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
 	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Vary", "Accept-Encoding")
+	return httpwire.Compress(data, httpwire.ResponseCoding(r)).Write(w, r, http.StatusOK)
 }
 
 func (s *API) exportRequestsCSV(w http.ResponseWriter, r *http.Request, p authz.Principal) error {
@@ -36,10 +39,7 @@ func (s *API) exportRequestsCSV(w http.ResponseWriter, r *http.Request, p authz.
 	if err != nil {
 		return err
 	}
-	csvHeaders(w, "olp-requests.csv")
-	w.WriteHeader(http.StatusOK)
-	_, err = w.Write(data)
-	return err
+	return writeCSV(w, r, "olp-requests.csv", data)
 }
 
 func (s *API) exportUsageCSV(w http.ResponseWriter, r *http.Request, p authz.Principal) error {
@@ -71,8 +71,5 @@ func (s *API) exportUsageCSV(w http.ResponseWriter, r *http.Request, p authz.Pri
 	if err != nil {
 		return err
 	}
-	csvHeaders(w, "olp-usage.csv")
-	w.WriteHeader(http.StatusOK)
-	_, err = w.Write(data)
-	return err
+	return writeCSV(w, r, "olp-usage.csv", data)
 }

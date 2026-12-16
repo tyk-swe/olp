@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
+	"github.com/tyk-swe/olp/internal/platform/httpwire"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 )
 
@@ -149,5 +151,78 @@ func TestOptionalReplayKey(t *testing.T) {
 	_, _, invalid := s.replay(r, nil, authz.Principal{}, nil)
 	if p, ok := httpkit.ProblemFor(invalid); !ok || p.Status != 400 || p.Code != "idempotency_key_invalid" {
 		t.Fatalf("oversized key returned %+v", p)
+	}
+}
+
+func TestManagementJSONDelivery(t *testing.T) {
+	t.Parallel()
+	value := strings.Repeat("<&>", 600)
+	mux := http.NewServeMux()
+	s := &Server{}
+	s.Public(mux, "GET /api/v1/branding", func(*http.Request) (httpkit.Reply, error) {
+		return httpkit.Reply{Body: value, ETag: "version", DisableHTMLEscaping: true}, nil
+	}, CachePublicRevalidate())
+	request := func(method, match string) managementRecorder {
+		req := httptest.NewRequestWithContext(t.Context(), method, "/api/v1/branding", nil)
+		req.Header.Set("Accept-Encoding", "gzip, br")
+		req.Header.Set("If-None-Match", match)
+		res := managementRecorder{httptest.NewRecorder()}
+		mux.ServeHTTP(res, req)
+		if res.Header().Get("Cache-Control") != "public, no-cache" || res.Header().Get("ETag") != `"version"` || res.Header().Get("Vary") != "Accept-Encoding" {
+			t.Fatalf("unexpected cache headers %v", res.Header())
+		}
+		return res
+	}
+	get := request("GET", `"old"`)
+	size := strconv.Itoa(get.Body.Len())
+	decoded, err := httpwire.Decode(get.Body, "br", 8192)
+	if get.Code != 200 || get.Header().Get("Content-Length") != size || get.Header().Get("Content-Encoding") != "br" || err != nil || string(decoded) != strconv.Quote(value)+"\n" {
+		t.Fatalf("unexpected GET response %d %v, decode error %v", get.Code, get.Header(), err)
+	}
+	head := request("HEAD", "")
+	if head.Code != 200 || head.Body.Len() != 0 || head.Header().Get("Content-Encoding") != "br" || head.Header().Get("Content-Length") != size {
+		t.Fatalf("unexpected HEAD response %d %v", head.Code, head.Header())
+	}
+	for _, method := range []string{"GET", "HEAD"} {
+		res := request(method, `"old", W/"version"`)
+		if res.Code != 304 || res.Body.Len() != 0 {
+			t.Errorf("%s got %d with %d bytes", method, res.Code, res.Body.Len())
+		}
+	}
+	private := s.serve(options(nil), func(*http.Request) (httpkit.Reply, error) {
+		return httpkit.Detail("live-usage", "config-etag"), nil
+	})
+	req := httptest.NewRequestWithContext(t.Context(), "GET", "/api/v1/providers/p/credential-slots", nil)
+	req.Header.Set("If-None-Match", `"config-etag"`)
+	res := managementRecorder{httptest.NewRecorder()}
+	private.ServeHTTP(res, req)
+	if res.Code != 200 || res.Header().Get("Cache-Control") != "no-store" || res.Body.String() != "\"live-usage\"\n" {
+		t.Fatalf("authenticated ETag GET must not return 304: got %d %v %q", res.Code, res.Header(), res.Body.String())
+	}
+}
+
+func TestManagementCompressionExclusions(t *testing.T) {
+	t.Parallel()
+	s := &Server{}
+	value := strings.Repeat("secret", 256)
+	for _, tc := range []struct {
+		method string
+		reply  httpkit.Reply
+		opts   []RouteOption
+	}{
+		{"GET", httpkit.Reply{Body: value, CSRF: "token"}, nil},
+		{"GET", httpkit.Reply{Body: value, Cookies: []*http.Cookie{{Name: "session", Value: "token"}}}, nil},
+		{"GET", httpkit.OK(value), []RouteOption{NoCompress()}},
+		{"POST", httpkit.Detail(value, "version"), nil},
+	} {
+		handler := s.serve(options(tc.opts), func(*http.Request) (httpkit.Reply, error) { return tc.reply, nil })
+		req := httptest.NewRequestWithContext(t.Context(), tc.method, "/", nil)
+		req.Header.Set("Accept-Encoding", "br, gzip")
+		req.Header.Set("If-None-Match", "*")
+		res := managementRecorder{httptest.NewRecorder()}
+		handler.ServeHTTP(res, req)
+		if res.Code != 200 || res.Header().Get("Cache-Control") != "no-store" || res.Header().Get("Content-Encoding") != "" || res.Body.String() != strconv.Quote(value)+"\n" {
+			t.Errorf("unexpected %s response %d %v", tc.method, res.Code, res.Header())
+		}
 	}
 }

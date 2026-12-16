@@ -1,7 +1,7 @@
 import { setupProgress } from '#lib/features/overview/setupProgress.js';
 import { describe, expect, it } from 'vitest';
 import type { Grant } from '#lib/session/authorization.js';
-import { MANAGEMENT_REQUIREMENTS, type ManagementOperation } from '#lib/management/requirements.js';
+import { MANAGEMENT_RULES, type Requirement } from '#lib/management/requirements.js';
 import {
   breadcrumbs,
   NAVIGATION_SECTIONS,
@@ -13,11 +13,11 @@ import { PROFILE, SETTINGS } from '#lib/shell/navigationTree.js';
 
 const everyOperation = [
   ...new Set(
-    Object.values(MANAGEMENT_REQUIREMENTS).flatMap((requirement) =>
+    MANAGEMENT_RULES.flatMap((requirement: Requirement) =>
       requirement.alternatives.flatMap((alternative) => alternative.operations)
     )
   )
-] as ManagementOperation[];
+];
 
 const fullGrant: Grant = { operations: everyOperation, access_scope: 'global' };
 const items = [...NAVIGATION_SECTIONS.flatMap((section) => section.items), SETTINGS];

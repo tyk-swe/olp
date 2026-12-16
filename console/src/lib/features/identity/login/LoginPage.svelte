@@ -5,8 +5,8 @@
   import { beginSAMLLogin } from '../saml/api';
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
-  import { onDestroy, onMount } from 'svelte';
-  import { authenticationCapabilities, beginOidcLogin, type AuthenticationCapabilities } from '#lib/session/api.js';
+  import { onDestroy } from 'svelte';
+  import { beginOidcLogin } from '#lib/session/api.js';
   import { login as passwordLogin } from '#lib/session/authentication.js';
   import { oidcFailureMessage } from '#lib/features/identity/login/oidcFailure.js';
   import Callout from '#lib/components/Callout.svelte';
@@ -15,7 +15,8 @@
   import Skeleton from '#lib/components/Skeleton.svelte';
   import { useAction } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
-  import { readResult } from '#lib/editing/result.js';
+  import { createQuery } from '@tanstack/svelte-query';
+  import { serviceCapabilitiesQuery } from '#lib/session/serviceCapabilities.svelte.js';
   import { errorMessage } from '#lib/management/http.js';
   import { authLifecycle } from '#lib/session/lifecycle.js';
   import { relativeReturnTo } from '#lib/session/relativeReturnTo.js';
@@ -28,14 +29,9 @@
   const busy = $derived(login.key === 'password');
   const ssoBusy = $derived(login.key === 'sso');
   const samlBusy = $derived(login.key === 'saml');
-  let capabilitiesLoading = $state(true);
-  let capabilitiesError = $state('');
+  const options = createQuery(() => serviceCapabilitiesQuery);
+  const capabilities = $derived(options.data);
   const oidcError = $derived(oidcFailureMessage(page.url.searchParams.get('oidc_error')));
-  let capabilities = $state<AuthenticationCapabilities>({
-    local_login_enabled: false,
-    payload_capture_active: false,
-    oidc_login_enabled: false
-  });
   const publicAuthController = new AbortController();
   const sessionExpired = $derived(page.url.searchParams.get('reason') === 'expired');
 
@@ -65,7 +61,7 @@
 
   async function beginSso(event: MouseEvent) {
     event.preventDefault();
-    if (login.busy || !capabilities.oidc_login_enabled) return;
+    if (login.busy || !capabilities?.oidc_login_enabled) return;
     await login.run(
       () => beginOidcLogin(destination(), publicAuthController.signal),
       (authorizationUrl) => {
@@ -85,23 +81,6 @@
       { key: 'saml', fallback: 'SAML sign-in could not be started.' }
     );
   }
-  async function loadCapabilities() {
-    capabilitiesLoading = true;
-    capabilitiesError = '';
-    const signal = publicAuthController.signal;
-    const result = await readResult(() => authenticationCapabilities(signal));
-    if (signal.aborted) return;
-    capabilitiesLoading = false;
-    if (result.ok) capabilities = result.value;
-    else {
-      capabilitiesError = errorMessage(result.error, 'Sign-in options could not be loaded.');
-    }
-  }
-
-  onMount(() => {
-    void loadCapabilities();
-  });
-
   onDestroy(() => {
     publicAuthController.abort();
     authLifecycle.abortAuthenticationWork();
@@ -122,67 +101,69 @@
 
     <FormErrorSummary message={login.error} />
 
-    {#if capabilitiesLoading}
+    {#if options.isPending}
       <Skeleton label="Loading sign-in options…" rows={3} />
-    {:else if capabilitiesError}
+    {:else if options.isLoadingError}
       <Callout tone="danger">
-        Sign-in options could not be loaded. {capabilitiesError}
-        {#snippet actions()}<Button small onclick={loadCapabilities}>Retry</Button>{/snippet}
+        Sign-in options could not be loaded. {errorMessage(options.error, '')}
+        {#snippet actions()}<Button small onclick={() => options.refetch()}>Retry</Button>{/snippet}
       </Callout>
     {/if}
 
-    {#if capabilities.local_login_enabled}
-      <form onsubmit={submit} novalidate>
-        <InputField
-          label="Email"
-          error={login.fieldErrors.email}
-          type="email"
-          autocomplete="username"
-          bind:value={email}
+    {#if capabilities}
+      {#if capabilities.local_login_enabled}
+        <form onsubmit={submit} novalidate>
+          <InputField
+            label="Email"
+            error={login.fieldErrors.email}
+            type="email"
+            autocomplete="username"
+            bind:value={email}
+            disabled={login.busy}
+          />
+          <InputField
+            label="Password"
+            error={login.fieldErrors.password}
+            type="password"
+            autocomplete="current-password"
+            bind:value={password}
+            disabled={login.busy}
+          />
+          <Button variant="primary" type="submit" disabled={login.busy} aria-busy={busy}>
+            {busy ? 'Signing in…' : 'Sign in'}
+          </Button>
+        </form>
+      {/if}
+
+      {#if capabilities.local_login_enabled && (capabilities.oidc_login_enabled || capabilities.saml_login_enabled)}
+        <div class="divider"><span>or</span></div>
+      {/if}
+
+      {#if capabilities.oidc_login_enabled}
+        <a
+          class={['button', capabilities.local_login_enabled ? 'button-secondary' : 'button-primary']}
+          href={oidcHref()}
+          data-sveltekit-reload
+          aria-disabled={login.busy}
+          aria-busy={ssoBusy}
+          onclick={beginSso}
+        >
+          {ssoBusy ? 'Starting single sign-on…' : 'Continue with single sign-on'}
+        </a>
+      {:else if !capabilities.local_login_enabled && !capabilities.saml_login_enabled}
+        <Callout tone="danger">No sign-in method is currently available.</Callout>
+      {/if}
+
+      {#if capabilities.saml_login_enabled}
+        <Button
+          variant={capabilities.local_login_enabled || capabilities.oidc_login_enabled ? 'secondary' : 'primary'}
           disabled={login.busy}
-        />
-        <InputField
-          label="Password"
-          error={login.fieldErrors.password}
-          type="password"
-          autocomplete="current-password"
-          bind:value={password}
-          disabled={login.busy}
-        />
-        <Button variant="primary" type="submit" disabled={login.busy} aria-busy={busy}>
-          {busy ? 'Signing in…' : 'Sign in'}
+          aria-busy={samlBusy}
+          onclick={samlLogin}
+        >
+          Continue with SAML
         </Button>
-      </form>
-    {/if}
-
-    {#if capabilities.local_login_enabled && (capabilities.oidc_login_enabled || capabilities.saml_login_enabled)}
-      <div class="divider"><span>or</span></div>
-    {/if}
-
-    {#if capabilities.oidc_login_enabled}
-      <a
-        class={['button', capabilities.local_login_enabled ? 'button-secondary' : 'button-primary']}
-        href={oidcHref()}
-        data-sveltekit-reload
-        aria-disabled={login.busy}
-        aria-busy={ssoBusy}
-        onclick={beginSso}
-      >
-        {ssoBusy ? 'Starting single sign-on…' : 'Continue with single sign-on'}
-      </a>
-    {:else if !capabilitiesLoading && !capabilitiesError && !capabilities.local_login_enabled && !capabilities.saml_login_enabled}
-      <Callout tone="danger">No sign-in method is currently available.</Callout>
-    {/if}
-
-    {#if !capabilitiesLoading && !capabilitiesError && capabilities.saml_login_enabled}
-      <Button
-        variant={capabilities.local_login_enabled || capabilities.oidc_login_enabled ? 'secondary' : 'primary'}
-        disabled={login.busy}
-        aria-busy={samlBusy}
-        onclick={samlLogin}
-      >
-        Continue with SAML
-      </Button>
+      {/if}
     {/if}
   </div>
 </SetupFrame>

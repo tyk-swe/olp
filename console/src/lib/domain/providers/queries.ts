@@ -20,9 +20,20 @@ export const providerQueries = {
       queryFn: ({ signal }) => listProviderModelInventory(true, signal)
     }),
   all: () => queryOptions({ queryKey: providerKeys.all(), queryFn: ({ signal }) => listProviders(signal) }),
-  kinds: () => queryOptions({ queryKey: providerKeys.kinds(), queryFn: ({ signal }) => listProviderKinds(signal) }),
+  kinds: () =>
+    queryOptions({
+      queryKey: providerKeys.kinds(),
+      staleTime: Infinity,
+      gcTime: Infinity,
+      queryFn: ({ signal }) => listProviderKinds(signal)
+    }),
   vendors: () =>
-    queryOptions({ queryKey: providerKeys.vendors(), queryFn: ({ signal }) => listProviderVendors(signal) }),
+    queryOptions({
+      queryKey: providerKeys.vendors(),
+      staleTime: Infinity,
+      gcTime: Infinity,
+      queryFn: ({ signal }) => listProviderVendors(signal)
+    }),
   credentials: (providerId: string) =>
     queryOptions({
       queryKey: providerKeys.credentials(providerId),

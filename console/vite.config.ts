@@ -26,7 +26,26 @@ export default defineConfig({
     // Keep packaged fonts compatible with the production `font-src 'self'`
     // policy even when a small Unicode subset falls below Vite's inline limit.
     assetsInlineLimit: 0,
-    reportCompressedSize: false
+    reportCompressedSize: false,
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            { name: 'vendor', test: /node_modules\/.*\/(svelte|@tanstack|openapi-fetch)\//, priority: 20 },
+            {
+              name: 'core',
+              test: /\/src\/lib\/(management|session|format\.ts|platform\.ts|clipboard\.ts)/,
+              priority: 15
+            },
+            {
+              name: 'ui',
+              test: /\/src\/lib\/(components\/(?!Dialog\.svelte|SecretDialog\.svelte|ConfirmDialog\.svelte|ConfirmAction\.svelte|QueryTable\.svelte|EntityPicker\.svelte|CursorPagination\.svelte|Advanced\.svelte)|shell\/(?!CommandPalette\.svelte))/,
+              priority: 10
+            }
+          ]
+        }
+      }
+    }
   },
   plugins: [sveltekit({ adapter: adapter({ fallback: 'index.html', precompress: true, strict: true }) })],
   test: {

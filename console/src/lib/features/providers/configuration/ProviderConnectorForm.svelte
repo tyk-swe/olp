@@ -59,6 +59,7 @@
   const signInNext = $derived(grantRequired && !grantEnrolled);
   const probePrompt = $derived(probeModelPrompt(draft.kind));
   const plugin = $derived(draft.kind === 'plugin');
+  let advancedOpened = $state(false);
 </script>
 
 <form class="card editor stack" aria-busy={Boolean(busy)} onsubmit={onSubmit} novalidate>
@@ -108,6 +109,7 @@
     </div>
     <Advanced
       label="Advanced settings"
+      bind:opened={advancedOpened}
       open={Boolean(
         errors.authMode ||
         errors.externalCredentialReference ||
@@ -148,13 +150,15 @@
           </FormField>
         {/if}
       </div>
-      <ProviderProfileEditor
-        values={draft}
-        idPrefix="provider"
-        disabled={Boolean(busy)}
-        error={plugin ? undefined : errors.profileId}
-        onChange={() => {}}
-      />
+      {#if advancedOpened}
+        <ProviderProfileEditor
+          values={draft}
+          idPrefix="provider"
+          disabled={Boolean(busy)}
+          error={plugin ? undefined : errors.profileId}
+          onChange={() => {}}
+        />
+      {/if}
     </Advanced>
   </fieldset>
   <FormActions

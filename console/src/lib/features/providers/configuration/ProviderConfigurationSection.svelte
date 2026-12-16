@@ -49,6 +49,7 @@
     {#if editValues}
       <Advanced
         label="Advanced settings"
+        defer
         open={Boolean(
           editorView.fieldErrors.authMode ||
           editorView.fieldErrors.profileId ||

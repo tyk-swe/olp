@@ -4,16 +4,13 @@
   import { page } from '$app/state';
   import { onMount } from 'svelte';
   import { useQueryClient } from '@tanstack/svelte-query';
-  import {
-    authenticationCapabilities,
-    currentSession,
-    logout,
-    type AuthenticationCapabilities
-  } from '#lib/session/api.js';
+  import { authenticationCapabilities, currentSession, logout } from '#lib/session/api.js';
   import { useAction } from '#lib/editing/action.svelte.js';
   import { getSetupStatus } from '#lib/features/identity/setup/api.js';
   import { authLifecycle } from '#lib/session/lifecycle.js';
-  import { sessionKeys } from '#lib/session/api.js';
+  import { withAuthenticationDeadline } from '#lib/session/requestDeadline.js';
+  import { serviceCapabilitiesQuery } from '#lib/session/serviceCapabilities.svelte.js';
+  import { brandingQuery, getBranding } from '#lib/shell/branding/api.js';
   import type { AuthenticationSnapshot } from '#lib/session/state.js';
   import AppShell from '#lib/shell/AppShell.svelte';
   import BrandingHead from '#lib/shell/branding/BrandingHead.svelte';
@@ -24,7 +21,28 @@
   const queryClient = useQueryClient();
   authLifecycle.markProtectedBoundaryChecking();
   let authentication = $state<AuthenticationSnapshot>(authLifecycle.snapshot());
-  let pendingCapabilities: AuthenticationCapabilities | null = null;
+
+  function startPublicReads() {
+    const capabilities = authenticationCapabilities().catch(() => null);
+    const branding = withAuthenticationDeadline(getBranding).catch(() => null);
+    return () => {
+      void queryClient.prefetchQuery({
+        ...serviceCapabilitiesQuery,
+        queryFn: async ({ signal }) => (await capabilities) ?? authenticationCapabilities(signal)
+      });
+      void queryClient.prefetchQuery({
+        ...brandingQuery,
+        queryFn: async ({ signal }) => (await branding) ?? getBranding(signal)
+      });
+    };
+  }
+  let pendingReads: (() => void) | undefined;
+
+  function seedPublicReads() {
+    pendingReads?.();
+    pendingReads = undefined;
+  }
+
   const exit = useAction(undefined, 'authentication');
 
   function loginDestination(sessionExpired = false) {
@@ -41,28 +59,16 @@
 
   onMount(() => {
     const unsubscribe = authLifecycle.subscribe((snapshot) => {
-      if (snapshot.phase === 'authenticated' && pendingCapabilities) {
-        if (queryClient.getQueryData(sessionKeys.serviceCapabilities) === undefined) {
-          queryClient.setQueryData(sessionKeys.serviceCapabilities, pendingCapabilities);
-        }
-        pendingCapabilities = null;
-      }
+      if (snapshot.phase === 'authenticated') seedPublicReads();
       authentication = snapshot;
     });
     const unregister = authLifecycle.registerBoundary({
-      async loadSession(signal) {
-        // Capabilities are installation-wide, so they can fly beside the
-        // session load; an already-authenticated passive revalidation must
-        // not fetch them again.
-        const capabilities =
-          authLifecycle.snapshot().phase === 'authenticated'
-            ? Promise.resolve(null)
-            : authenticationCapabilities(signal).catch(() => null);
-        const [session, fetched] = await Promise.all([currentSession(signal), capabilities]);
-        pendingCapabilities = fetched;
-        return session;
+      loadSession(signal) {
+        if (authLifecycle.snapshot().phase !== 'authenticated') pendingReads = startPublicReads();
+        return currentSession(signal);
       },
       async unauthenticatedDestination(signal, sessionExpired) {
+        seedPublicReads();
         const setup = await getSetupStatus(signal);
 
         return setup.setup_required ? resolve('setup') : loginDestination(sessionExpired);
