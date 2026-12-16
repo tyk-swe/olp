@@ -214,6 +214,24 @@ describe('route draft editor', () => {
     });
   });
 
+  it('keeps the new route open without publishing when inventory fails', async () => {
+    const create = vi.fn(() => json(published, 201));
+    serve(
+      routes({
+        'GET /api/v1/provider-models': () => problem(503, 'Model inventory unavailable'),
+        'POST /api/v1/routes': create
+      }),
+      ['read', 'configure']
+    );
+    const { target } = mountWithState(RouteDraftEditor, { modelId: 'model' }, { attach: true });
+    await eventually(() => expect(target.textContent).toContain('Target selection is unavailable'));
+    setFieldValue(findControl(target, 'Model slug'), 'custom');
+    clickButton(target, 'Save & publish');
+    await eventually(() => expect(target.textContent).toContain('Choose an available provider model'));
+    expect(findControl(target, 'Model slug').value).toBe('custom');
+    expect(create).not.toHaveBeenCalled();
+  });
+
   it('updates the published revision with its own ETag even when a draft exists', async () => {
     const update = vi.fn<(request: Request) => Response>(() => json(published));
     const loadDraft = vi.fn(() => json(draft));

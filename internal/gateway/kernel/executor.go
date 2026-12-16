@@ -349,7 +349,7 @@ func (s *Inference) executeModelStep(ctx context.Context, x *Run, source *wire.R
 	x.Plan.Budget.allowance = 0
 	x.Plan.Budget.walk = routing.RouteWalk{}
 	x.Plan.Budget.classified = nil
-	if e := s.plan.prepare(stepCtx, x, x.Plan.authorize); e != nil {
+	if e := s.plan.prepareInference(stepCtx, x, x.Plan.authorize); e != nil {
 		return &Outcome{Err: e}
 	}
 	x.Input.estimate = requestEstimate(x)

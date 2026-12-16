@@ -200,7 +200,7 @@ func (s *Inference) generateLabel(ctx context.Context, x *Run, slug, text string
 		return failed, &Outcome{Err: fault.Request(err)}
 	}
 	x.model.generation.parsed = parsed
-	if e := s.plan.prepare(ctx, x, s.plan.keyAuthorizer(x.Caller.authority)); e != nil {
+	if e := s.plan.prepareInference(ctx, x, s.plan.keyAuthorizer(x.Caller.authority)); e != nil {
 		return failed, &Outcome{Err: e}
 	}
 	if e := s.admitClassifier(ctx, x); e != nil {
@@ -262,7 +262,7 @@ func (s *Inference) executeEmbeddingCall(ctx context.Context, x *Run, route *rou
 		return nil, nil, err
 	}
 	x.model.generation.parsed = parsed
-	if e := s.plan.prepare(ctx, x, authorize); e != nil {
+	if e := s.plan.prepareInference(ctx, x, authorize); e != nil {
 		return nil, &Outcome{Err: e}, nil
 	}
 	if e := s.admitClassifier(ctx, x); e != nil {

@@ -39,24 +39,15 @@ type revisionRow struct {
 
 const revisionColumns = "v.id::text,v.route_id::text,v.revision,v.slug,v.operations,v.overall_timeout_ms,v.max_attempts,v.targets,v.source_draft_id::text,v.activated_by::text,v.activated_at,v.routing_policy,v.fidelity,v.behavior"
 
+func (v *revisionRow) scanDestinations() []any {
+	return []any{&v.ID, &v.RouteID, &v.Revision, &v.Slug, &v.Operations, &v.OverallTimeoutMS, &v.MaxAttempts, &v.Targets, &v.SourceDraftID, &v.ActivatedBy, &v.ActivatedAt, &v.Policy, &v.Fidelity, &v.Behavior}
+}
+
 func scanRevision(row pgx.Row) (*revisionRow, error) {
 	var v revisionRow
-	var operations, targets, policy []byte
-	if err := row.Scan(&v.ID, &v.RouteID, &v.Revision, &v.Slug, &operations, &v.OverallTimeoutMS, &v.MaxAttempts, &targets, &v.SourceDraftID, &v.ActivatedBy, &v.ActivatedAt, &policy, &v.Fidelity, &v.Behavior); err != nil {
+	if err := row.Scan(v.scanDestinations()...); err != nil {
 		return nil, err
 	}
-	if err := json.Unmarshal(operations, &v.Operations); err != nil {
-		return nil, err
-	}
-	if err := json.Unmarshal(targets, &v.Targets); err != nil {
-		return nil, err
-	}
-	if len(policy) > 0 {
-		if err := json.Unmarshal(policy, &v.Policy); err != nil {
-			return nil, err
-		}
-	}
-	v.ActivatedAt = v.ActivatedAt.UTC()
 	return &v, nil
 }
 
@@ -130,7 +121,7 @@ func (v *revisionRow) view(live map[string]*resolved) revisionView {
 	return revisionView{
 		ID: v.ID, RouteID: v.RouteID, Revision: v.Revision, Slug: v.Slug,
 		OverallTimeoutMS: v.OverallTimeoutMS, MaxAttempts: v.MaxAttempts,
-		SourceDraftID: v.SourceDraftID, ActivatedBy: v.ActivatedBy, ActivatedAt: v.ActivatedAt,
+		SourceDraftID: v.SourceDraftID, ActivatedBy: v.ActivatedBy, ActivatedAt: v.ActivatedAt.UTC(),
 		Operations: v.Operations, Targets: targetsJSON(v.Targets, live),
 		RoutingPolicy: policyOrDefault(v.Policy), Fidelity: json.RawMessage(v.Fidelity),
 		behaviorView: decodeBehaviorView(v.Behavior),
@@ -177,31 +168,21 @@ func routeBody(row *routeRow, live map[string]*resolved) routeView {
 const routeColumns = "r.id::text,r.slug,r.state,r.etag::text,r.retired_at,r.retired_by::text,r.created_at,r.latest_revision,u.email,r.project_id::text,pr.name," + revisionColumns
 const routeFrom = " FROM olp.routes r JOIN olp.users u ON u.id=r.created_by JOIN olp.route_revisions v ON v.id=r.latest_revision_id LEFT JOIN olp.projects pr ON pr.id=r.project_id"
 
-func routeProject(ctx context.Context, q database.Queryer, id string) (*string, error) {
+func authorizedRouteProject(ctx context.Context, q database.Queryer, id string, p authz.Principal, need authz.Need) (*string, error) {
 	var project *string
-	err := q.QueryRow(ctx, "SELECT project_id::text FROM olp.routes WHERE id=$1", id).Scan(&project)
-	return project, err
+	if err := q.QueryRow(ctx, "SELECT project_id::text FROM olp.routes WHERE id=$1", id).Scan(&project); err != nil {
+		return nil, err
+	}
+	return project, p.Project(project, need)
 }
 
 func scanRoute(row pgx.Row) (*routeRow, error) {
 	var r routeRow
 	var v revisionRow
-	var operations, targets, policy []byte
-	if err := row.Scan(&r.ID, &r.Slug, &r.State, &r.ETag, &r.RetiredAt, &r.RetiredBy, &r.CreatedAt, &r.RevisionCount, &r.CreatedByEmail, &r.ProjectID, &r.ProjectName, &v.ID, &v.RouteID, &v.Revision, &v.Slug, &operations, &v.OverallTimeoutMS, &v.MaxAttempts, &targets, &v.SourceDraftID, &v.ActivatedBy, &v.ActivatedAt, &policy, &v.Fidelity, &v.Behavior); err != nil {
+	fields := []any{&r.ID, &r.Slug, &r.State, &r.ETag, &r.RetiredAt, &r.RetiredBy, &r.CreatedAt, &r.RevisionCount, &r.CreatedByEmail, &r.ProjectID, &r.ProjectName}
+	if err := row.Scan(append(fields, v.scanDestinations()...)...); err != nil {
 		return nil, err
 	}
-	if err := json.Unmarshal(operations, &v.Operations); err != nil {
-		return nil, err
-	}
-	if err := json.Unmarshal(targets, &v.Targets); err != nil {
-		return nil, err
-	}
-	if len(policy) > 0 {
-		if err := json.Unmarshal(policy, &v.Policy); err != nil {
-			return nil, err
-		}
-	}
-	v.ActivatedAt = v.ActivatedAt.UTC()
 	r.Latest = &v
 	return &r, nil
 }
@@ -269,32 +250,21 @@ func (s *Server) revisions(r *http.Request, p authz.Principal) (httpkit.Reply, e
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	project, err := routeProject(r.Context(), s.Access.Pool, id)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	if err := p.Project(project, authz.View); err != nil {
+	if _, err := authorizedRouteProject(r.Context(), s.Access.Pool, id, p, authz.View); err != nil {
 		return httpkit.Reply{}, err
 	}
 	rows, err := s.Access.Pool.Query(r.Context(), "SELECT "+revisionColumns+" FROM olp.route_revisions v WHERE v.route_id=$1 AND v.id<$2 ORDER BY v.id DESC LIMIT $3", id, page.Before, page.Limit+1)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	defer rows.Close()
-	var revisions []*revisionRow
-	var all []routing.PublishedTarget
-	for rows.Next() {
-		v, err := scanRevision(rows)
-		if err != nil {
-			return httpkit.Reply{}, err
-		}
-		revisions = append(revisions, v)
-		all = append(all, v.Targets...)
-	}
-	if err = rows.Err(); err != nil {
+	revisions, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (*revisionRow, error) { return scanRevision(row) })
+	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	rows.Close()
+	var all []routing.PublishedTarget
+	for _, v := range revisions {
+		all = append(all, v.Targets...)
+	}
 	live, err := resolveTargets(r.Context(), s.Access.Pool, all, s.Catalog)
 	if err != nil {
 		return httpkit.Reply{}, err
@@ -311,11 +281,7 @@ func (s *Server) revision(r *http.Request, p authz.Principal) (httpkit.Reply, er
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	project, err := routeProject(r.Context(), s.Access.Pool, id)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	if err := p.Project(project, authz.View); err != nil {
+	if _, err := authorizedRouteProject(r.Context(), s.Access.Pool, id, p, authz.View); err != nil {
 		return httpkit.Reply{}, err
 	}
 	v, err := loadRevision(r.Context(), s.Access.Pool, id, r.PathValue("revision_id"))
@@ -334,11 +300,7 @@ func (s *Server) revisionDiff(r *http.Request, p authz.Principal) (httpkit.Reply
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	project, err := routeProject(r.Context(), s.Access.Pool, id)
-	if err != nil {
-		return httpkit.Reply{}, err
-	}
-	if err := p.Project(project, authz.View); err != nil {
+	if _, err := authorizedRouteProject(r.Context(), s.Access.Pool, id, p, authz.View); err != nil {
 		return httpkit.Reply{}, err
 	}
 	from, err := loadRevision(r.Context(), s.Access.Pool, id, r.URL.Query().Get("from"))
@@ -408,14 +370,7 @@ func (s *Server) restoreRevision(r *http.Request, _ authz.Principal) (httpkit.Re
 	return access.Mutate(a, r, access.ProjectRow("routes", id), nil, func(tx pgx.Tx, p authz.Principal) (*string, error) {
 		// The stored reply discloses the restored draft, so the caller must still
 		// reach the route's project before a replay is served.
-		project, err := routeProject(r.Context(), tx, id)
-		if err != nil {
-			return nil, err
-		}
-		if err := p.Project(project, authz.Change); err != nil {
-			return nil, err
-		}
-		return project, nil
+		return authorizedRouteProject(r.Context(), tx, id, p, authz.Change)
 	}, func(tx pgx.Tx, p authz.Principal, project *string) (httpkit.Reply, access.Event, error) {
 		v, err := loadRevision(r.Context(), tx, id, ref)
 		if err != nil {

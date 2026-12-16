@@ -145,25 +145,20 @@ export function validateBudget(draft: {
   }));
 }
 
-export function validatePool(draft: {
+type PoolSettings = {
   projectId: string;
   name: string;
   kind: CodePool['kind'];
   owner: string;
-  accountIds: readonly string[];
-  accountWeights: Readonly<Record<string, number>>;
   keyIds: readonly string[];
-}): Validation<CodePoolWrite, PoolField> {
-  const weights = draft.accountIds.map((id) => [id, draft.accountWeights[id] ?? 1] as const);
+};
+
+export function validatePoolSettings(
+  draft: PoolSettings
+): Validation<Omit<CodePoolWrite, 'account_ids' | 'account_weights'>, PoolField> {
   const errors: FieldErrors<PoolField> = {
-    ...Object.fromEntries(
-      weights
-        .filter(([, weight]) => !Number.isInteger(weight) || weight < 1 || weight > 2147483647)
-        .map(([id]) => [`weight:${id}`, 'Enter a whole number from 1 to 2147483647.'])
-    ),
     name: required(draft.name.trim(), 'Enter a pool name.'),
     owner: draft.kind === 'personal' && !draft.owner ? 'Choose a project member to own this personal pool.' : undefined,
-    accountIds: draft.accountIds.length > 100 ? 'A pool accepts at most 100 accounts.' : undefined,
     keyIds: draft.keyIds.length > 100 ? 'A pool accepts at most 100 explicit keys.' : undefined
   };
   return validated(errors, () => ({
@@ -171,8 +166,27 @@ export function validatePool(draft: {
     name: draft.name.trim(),
     kind: draft.kind,
     owner_user_id: draft.kind === 'personal' ? draft.owner : null,
-    account_ids: [...draft.accountIds],
-    account_weights: Object.fromEntries(weights),
     api_key_ids: [...draft.keyIds]
+  }));
+}
+
+export function validatePool(
+  draft: PoolSettings & { accountIds: readonly string[]; accountWeights: Readonly<Record<string, number>> }
+): Validation<CodePoolWrite, PoolField> {
+  const settings = validatePoolSettings(draft);
+  const weights = draft.accountIds.map((id) => [id, draft.accountWeights[id] ?? 1] as const);
+  const errors: FieldErrors<PoolField> = {
+    ...Object.fromEntries(
+      weights
+        .filter(([, weight]) => !Number.isInteger(weight) || weight < 1 || weight > 2147483647)
+        .map(([id]) => [`weight:${id}`, 'Enter a whole number from 1 to 2147483647.'])
+    ),
+    accountIds: draft.accountIds.length > 100 ? 'A pool accepts at most 100 accounts.' : undefined
+  };
+  if (!settings.ok) return { ...settings, fieldErrors: { ...settings.fieldErrors, ...errors } };
+  return validated(errors, () => ({
+    ...settings.value,
+    account_ids: [...draft.accountIds],
+    account_weights: Object.fromEntries(weights)
   }));
 }

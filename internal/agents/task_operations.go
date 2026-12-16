@@ -46,13 +46,24 @@ func (e *Executor) taskPeer(ctx context.Context, call Call, owned ownedTask) (Pe
 	}
 	return peer, nil
 }
+
+type taskAction uint8
+
+const (
+	fetchTask taskAction = iota
+	cancelTask
+	monitorCancelTask
+)
+
 func (e *Executor) Get(ctx context.Context, call Call, params protocol.GetTaskRequest) (*protocol.Task, error) {
-	return e.task(ctx, call, params, false)
+	return e.task(ctx, call, params, fetchTask)
 }
+
 func (e *Executor) Cancel(ctx context.Context, call Call, params protocol.CancelTaskRequest) (*protocol.Task, error) {
-	return e.task(ctx, call, protocol.GetTaskRequest{ID: params.ID, Tenant: params.Tenant}, true)
+	return e.task(ctx, call, protocol.GetTaskRequest{ID: params.ID, Tenant: params.Tenant}, cancelTask)
 }
-func (e *Executor) task(parent context.Context, call Call, params protocol.GetTaskRequest, cancelTask bool) (*protocol.Task, error) {
+
+func (e *Executor) task(parent context.Context, call Call, params protocol.GetTaskRequest, action taskAction) (*protocol.Task, error) {
 	if params.ID == "" || params.Tenant != "" {
 		return nil, ErrInvalidParameters
 	}
@@ -67,7 +78,7 @@ func (e *Executor) task(parent context.Context, call Call, params protocol.GetTa
 		return nil, peerErr
 	}
 	defer peer.Close()
-	result, taskErr := performTask(ctx, e.tasks, peer, owned.task, params.HistoryLength, cancelTask, false)
+	result, taskErr := performTask(ctx, e.tasks, peer, owned.task, params.HistoryLength, action)
 	if taskErr != nil {
 		return nil, taskErr
 	}
@@ -76,27 +87,19 @@ func (e *Executor) task(parent context.Context, call Call, params protocol.GetTa
 	}
 	return result, nil
 }
-func performTask(ctx context.Context, store TaskStates, peer Peer, task tasks.Task, history *int, cancelTask, terminalOnly bool) (*protocol.Task, error) {
-	if cancelTask {
+
+func performTask(ctx context.Context, store TaskStates, peer Peer, task tasks.Task, history *int, action taskAction) (*protocol.Task, error) {
+	if action != fetchTask {
 		if err := store.RecordState(ctx, task.ID, tasks.Unknown); err != nil && !errors.Is(err, tasks.ErrNotFound) {
 			return nil, err
 		}
 	}
-	remote, err := func() (*protocol.Task, error) {
-		if cancelTask {
-			canceled, cancelErr := peer.Cancel(ctx, &protocol.CancelTaskRequest{ID: protocol.TaskID(task.UpstreamID)})
-			if !terminalOnly || !errors.Is(cancelErr, protocol.ErrTaskNotCancelable) {
-				return canceled, cancelErr
-			}
-			return peer.Get(ctx, &protocol.GetTaskRequest{ID: protocol.TaskID(task.UpstreamID), HistoryLength: new(0)})
-		}
-		return peer.Get(ctx, &protocol.GetTaskRequest{ID: protocol.TaskID(task.UpstreamID), HistoryLength: history})
-	}()
+	remote, err := action.request(ctx, peer, protocol.TaskID(task.UpstreamID), history)
 	if err != nil || remote == nil || string(remote.ID) != task.UpstreamID {
 		return nil, ErrInternal
 	}
 	state := taskState(remote.Status.State)
-	if terminalOnly && state != tasks.Completed && state != tasks.Failed && state != tasks.Canceled {
+	if action == monitorCancelTask && state != tasks.Completed && state != tasks.Failed && state != tasks.Canceled {
 		return nil, ErrInternal
 	}
 	bounded, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
@@ -106,6 +109,18 @@ func performTask(ctx context.Context, store TaskStates, peer Peer, task tasks.Ta
 	}
 	return publicTask(remote, task.ID), nil
 }
+
+func (action taskAction) request(ctx context.Context, peer Peer, id protocol.TaskID, history *int) (*protocol.Task, error) {
+	if action == fetchTask {
+		return peer.Get(ctx, &protocol.GetTaskRequest{ID: id, HistoryLength: history})
+	}
+	canceled, err := peer.Cancel(ctx, &protocol.CancelTaskRequest{ID: id})
+	if action == monitorCancelTask && errors.Is(err, protocol.ErrTaskNotCancelable) {
+		return peer.Get(ctx, &protocol.GetTaskRequest{ID: id, HistoryLength: new(0)})
+	}
+	return canceled, err
+}
+
 func (e *Executor) Subscribe(parent context.Context, call Call, params protocol.SubscribeToTaskRequest) iter.Seq2[protocol.Event, error] {
 	return func(yield func(protocol.Event, error) bool) {
 		if params.ID == "" || params.Tenant != "" {

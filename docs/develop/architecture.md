@@ -1,27 +1,35 @@
 # Architecture
 
-This guide maps OLP's feature ownership, package layering, and runtime publication rules. Production Go code lives under `internal/`, public packages live under capability-named top-level folders (`plugin/`, `management/`, `inference/`, and `guardrails/`), and `cmd/olp` starts the binary. Folders are named for the bounded context that owns the behavior rather than for a layer. The console mirrors the same feature boundaries under `console/src/lib/features/`, and reads shared by several console features live under `console/src/lib/domain/`. PostgreSQL migrations live under `internal/platform/database/migrations/`.
+Start with the user action. For a console change, find its page in the
+[feature map](../../console/README.md#feature-ownership) and follow the write
+through the feature's API module. For an HTTP change, search for the method
+and path in the Go registrations. [Management](../../cmd/olp/management.go)
+and [gateway](../../internal/gateway/gateway.go) wire those handlers to their
+dependencies.
 
-| Area | Backend and console owner |
+Two examples cover most of the handoffs. Follow [Save & publish](management.md#publishing-a-route)
+from a form to a stored revision, then [follow a request](gateway.md#following-a-request)
+through that revision. The [published route journey](../../tests/e2e/journey_test.go)
+checks that a client can use the route and that the installation records the usage.
+
+Production Go packages below live under [internal](../../internal/).
+Public contracts live in `plugin/`, `management/`, `inference/` and `guardrails/`.
+Database migrations live in `internal/platform/database/migrations/`.
+
+| Change | Where the rule lives |
 | --- | --- |
-| Connections, certification, catalog and provider grants | `internal/providers/` (with `codeimport/`, `connection/` including the mounted provider loader, `probe/`, `invoke/`, `catalog/` and `grants/`), `internal/connectors/` (with `cloud/`, `config/`, `contracts/` and `transport/`), and console `providers/` |
-| Routes, publication, caching and selection | `internal/routes/` (inference routes, with `catalog/` and `simulate/`), `internal/routing/` (compilation and selection), `internal/release/` (runtime publication and installation, with `admin/` for generation history), `internal/cache/` (with `admin/`), and console `routes/` |
-| Users, keys, identity and consumer auth | `internal/identity/` (accounts, sign-in and sessions in the root package, with `mfa/`, `oidc/`, `saml/`, `scim/`, `keys/` with `admin/`, `workload/`, `authority/` and `consumer/`), `internal/access/authz/` (callers, roles and operations), and console `identity/` and `access/` |
-| Management transport, console shell and CLI | `internal/access/` (authentication, route registration, transactions, replay, audit writing, OpenAPI serving, `httpkit/`, `contract/`, and `console/`), `internal/audit/` (audit log reads), `internal/overview/` (gateway counts and usable-key status), `internal/domain/problem/` (the [problem values](management.md#problem-values) that modules return), `internal/cli/`, and console `overview/` |
-| Projects, installation settings and policy | `internal/projects/` (with `settings/` and a `budgets/` package for aggregate and attribution budgets, limit groups and increase requests), `internal/limits/`, and console `access/`, `settings/` and `budgets/` |
-| Notifications | `internal/notifications/` (with `admin/` for management), and console `notifications/` |
-| Gateway admission and execution | `internal/gateway/` (assembly, with `kernel/`, `pinned/`, `workflow/`, `respcache/`, `guardeval/`, `surface/` packages, `batch/`, `code/` with `research/`, `duplex/`, `events/`, `fault/`, `guardstream/`, `health/`, `ingress/`, `models/`, `probes/`, `prompts/`, `quota/`, `reasoning/`, `refs/` and `traces/`), and console `playground/` and `health/` |
-| Retained resources and media | `internal/resources/` (typed stores, with `admin/`, `worker/` and `batches/`), `internal/media/` (with `jobs/`, `jobs/admin/` and `transport/`), and console `resources/` and `media/` |
-| Retrieval bindings and backend codecs | `internal/retrieval/` (with `admin/`), query handling in `internal/gateway/surface/retrieval/`, and console `resources/` |
-| Code mode | `internal/code/` (vocabulary, with `admin/` for code-mode route CRUD and related management endpoints, `adapter/`, `client/`, `cloak/`, `wire/`, plan profiles and plugins in `plans/`, subscription auth plugins in `auth/`, and `sessions/` with `accounts/` and `allowance/`), forwarding in `internal/gateway/code/` with the proxy in `internal/gateway/code/research/`, and console `code-mode/` |
-| Source, operation, protocol and lifecycle contracts | `internal/domain/` (`oif/`, `ids/`, `network/`, `problem/`, `ptr/`, `surface/`, `priority/`, `prompts/`, `vendors/`, `attribution/`, `cache/`, `pricing/`, `guardrail/`, `agent/`, `retained/`, `operations/` with `classification/`, `decision/`, `embeddings/`, `ocr/`, `registry/`, `rerank/`, `search/` and `tokenization/`, and `protocols/` with `gemini/`, `openai/`, `wire/`, `sse/` and `awsframe/`) and `internal/connectors/contracts/` (`interaction/`, `unary/`, `duplex/` and `media/`) |
-| Accounting, pricing, billing and exports | `internal/usage/` (event contract, with `completeness/`, `delivery/`, `ingest/`, `measurements/`, `param/`, `pricebook/`, `rates/`, `reports/`, `retention/`, `signals/` and `billing/`, where `completeness/`, `pricebook/` and `reports/` each keep their management endpoints in `admin/`), `internal/export/` (with `capture/` and `destination/`, each with `admin/`, plus `focus/`, `sinks/` and `stream/`), and console `usage/` and `exports/` |
-| Plugins and guardrails | `internal/plugins/` (the host runtime, with `admin/` for installation management and `index/`), `plugin/`, `internal/guardrails/` (with `external/`, `publication/`, `activation/`, `attachment/`, `credential/` with `admin/`, `definition/`, `policy/` and `vendor/`), and console `plugins/` and `guardrails/` |
-| Agent execution, tasks and delegation | `internal/agents/` (`a2a/` with `admin/`, `delegation/admin/`, `investigations/`, `publications/`, `runs/` with `admin/`, and `tasks/` with `admin/`), and console `agents/` |
-| MCP registration and tool execution | `internal/mcp/` (`accounting/` with `admin/`, `messages/`, `mgmt/`, `registration/`, `sessions/`, `stdio/` and `upstream/`), and console `agents/` |
-| Personal grants for MCP and agent calls | `internal/grants/personal/` (with `admin/` for enrollment management), and console `agents/` |
-| Promotion and process lifetime | `internal/promotion/` kernel, one subpackage per document section, `internal/promotion/admin/`, `cmd/olp/`, and `internal/platform/database/` |
-| Egress, secrets, upstream classification and telemetry | `internal/platform/` (`audit/`, `concurrency/`, `coordination/`, `database/`, `egress/`, `httpwire/`, `metric/`, `panics/`, `secrets/` with `store/`, `signing/`, `staging/`, `telemetry/`, `upstream/` and `worker/`), `internal/observability/`, and console `health/` |
+| Connect or certify a provider | `providers` manages the draft and evidence. `connectors` binds the configuration to an upstream protocol. |
+| Publish, preview or select a route | `routes` validates and stores edits. `routing` compiles and selects targets. `release` publishes and installs the snapshot. |
+| Serve a request | `gateway/surface` handles the client protocol. `gateway/kernel` plans and runs attempts. `domain/protocols` and `domain/operations` own codecs. |
+| Manage a user or key | `identity` owns sign-in, keys and consumer authority. `access` authenticates management callers and coordinates writes. |
+| Change a project or budget | `projects` stores settings and grants. `limits` handles reservations and balances. |
+| Price a request or export usage | `usage` owns rates, ingestion, billing and reports. `export` owns destinations and delivery. |
+| Change code mode | `code` owns accounts, sessions and route configuration. `gateway/code` forwards requests. |
+| Work with provider state | `resources` owns retained objects and batches, `media` owns media jobs and `retrieval` owns retrieval bindings. |
+| Apply a policy or extension | `guardrails` evaluates rules. `plugins` hosts installed modules. |
+| Run a task or tool | `agents` owns tasks and delegation, `mcp` owns tool servers and calls, and `grants/personal` owns user grants. |
+| Inspect installation activity | `overview`, `observability`, `audit` and `notifications` own summaries, health, audit reads and notifications respectively. |
+| Move configuration or start the process | `promotion` applies portable configuration. `cmd/olp` owns startup, workers and shutdown. |
 
 ## Area guides
 
@@ -51,7 +59,7 @@ Keep the Go package layering below intact so serving, management, pure domain lo
 
 Start from the owner in the table at the top of this guide. Feature behavior lives in the feature package with its SQL, validation and audit provenance, while `internal/access` remains the management kit with no feature logic inside it. The console screen for a feature lives in the matching folder under `console/src/lib/features/`. Split code by behavior.
 
-A package that `internal/gateway` imports, directly or indirectly, holds no management HTTP handlers. Its handlers go in an `admin/` subpackage that imports the parent, and the parent exports only what those handlers call. A package that only the management plane uses keeps its handlers in place in `api.go`. Existing `admin/` examples include `internal/agents/a2a/admin`, `internal/agents/delegation/admin`, `internal/agents/runs/admin`, `internal/agents/tasks/admin`, `internal/cache/admin`, `internal/code/admin`, `internal/export/capture/admin`, `internal/export/destination/admin`, `internal/grants/personal/admin`, `internal/guardrails/credential/admin`, `internal/identity/keys/admin`, `internal/mcp/accounting/admin`, `internal/media/jobs/admin`, `internal/notifications/admin`, `internal/plugins/admin`, `internal/promotion/admin`, `internal/release/admin`, `internal/resources/admin`, `internal/retrieval/admin`, `internal/usage/completeness/admin`, `internal/usage/pricebook/admin` and `internal/usage/reports/admin`.
+A package that `internal/gateway` imports, directly or indirectly, holds no management HTTP handlers. Its handlers go in an `admin/` subpackage that imports the parent, and the parent exports only what those handlers call. A package that only the management plane uses keeps its handlers in place in `api.go`. See [credential management](../../internal/guardrails/credential/admin/api.go) for an example.
 
 A console read or picker that two or more features need goes in the [domain layer](../../console/README.md#domain-layer). A new gateway surface is a package under `internal/gateway/surface/`, request orchestration belongs in `internal/gateway/kernel/`, and a gateway handler that can be built from its own collaborators belongs in its own package under `internal/gateway/`. Process wiring belongs in `cmd/olp`, where `Run` coordinates startup and shutdown. `cmd/olp/management.go` registers the management routes by area, and `cmd/olp/workers.go` assembles the recovery workers. A new small package is justified only when it owns behavior of its own or breaks an import cycle with stable vocabulary, as `internal/domain/ids` and `internal/identity/authority` do. A wrapper whose only job is forwarding to another package belongs in that package instead.
 

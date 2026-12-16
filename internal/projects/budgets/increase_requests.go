@@ -232,17 +232,16 @@ func grantPendingIncreaseRequest(r *http.Request, tx pgx.Tx, p authz.Principal, 
 	if err := checkIncreaseRequestCurrent(ctx, tx, state); err != nil {
 		return httpkit.Reply{}, access.Event{}, err
 	}
-	if err := checkActiveIncreaseLimit(ctx, tx, request.ownerID, request.windowKind); err != nil {
-		return httpkit.Reply{}, access.Event{}, err
-	}
-	increaseID, increaseETag, requestETag := ids.New(), ids.New(), ids.New()
-	encoded, err := json.Marshal(BudgetTarget{Kind: "project", ID: request.projectID})
+	increaseID, _, err := insertIncrease(ctx, tx, p, increaseGrant{
+		target: BudgetTarget{Kind: "project", ID: request.projectID},
+		owner:  request.ownerID, project: &request.projectID,
+		windowKind: request.windowKind, windowID: request.windowID, windowEnd: request.windowEndsAt,
+		amount: request.amount, reason: request.reason, expires: increaseExpiry(nil, request.windowEndsAt),
+	})
 	if err != nil {
 		return httpkit.Reply{}, access.Event{}, err
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO olp.budget_increases(id,owner_id,project_id,target,window_kind,window_id,amount,reason,starts_at,expires_at,window_ends_at,created_by,etag) VALUES($1,$2,$3,$4,$5,$6,$7,$8,now(),$9,$10,$11,$12)`, increaseID, request.ownerID, request.projectID, encoded, request.windowKind, request.windowID, request.amount, request.reason, request.windowEndsAt.Truncate(time.Millisecond), request.windowEndsAt, p.UserID(), increaseETag); err != nil {
-		return httpkit.Reply{}, access.Event{}, err
-	}
+	requestETag := ids.New()
 	if _, err := tx.Exec(ctx, `UPDATE olp.budget_increase_requests SET status='approved',decided_by=$2,decided_at=now(),increase_id=$3,etag=$4 WHERE id=$1 AND status='pending'`, request.id, p.UserID(), increaseID, requestETag); err != nil {
 		return httpkit.Reply{}, access.Event{}, err
 	}

@@ -130,7 +130,7 @@ func (m *TaskMonitor) warn(message string) {
 func (m *TaskMonitor) cancel(parent context.Context, task tasks.Remote) {
 	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
 	defer cancel()
-	if _, err := m.operations.perform(ctx, task, true, true); err != nil {
+	if _, err := m.operations.perform(ctx, task, monitorCancelTask); err != nil {
 		bounded, stop := context.WithTimeout(context.WithoutCancel(parent), 5*time.Second)
 		defer stop()
 		if stateErr := m.operations.states.RecordState(bounded, task.ID, tasks.Unknown); stateErr != nil && !errors.Is(stateErr, tasks.ErrNotFound) {

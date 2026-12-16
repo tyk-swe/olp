@@ -155,7 +155,7 @@ func (s *Inference) executeRuleEvaluator(ctx context.Context, x *Run, route *rou
 		return nil, nil, err
 	}
 	x.model.generation.parsed = parsed
-	if e := s.plan.prepare(ctx, x, guardrailAuthorizer(s.plan, x)); e != nil {
+	if e := s.plan.prepareInference(ctx, x, guardrailAuthorizer(s.plan, x)); e != nil {
 		return nil, &Outcome{Err: e}, nil
 	}
 	if e := s.admitClassifier(ctx, x); e != nil {

@@ -1,20 +1,16 @@
 package simulate
 
 import (
-	"cmp"
 	"slices"
 	"sync"
 	"time"
 
 	"github.com/tyk-swe/olp/internal/domain/operations/registry"
-	"github.com/tyk-swe/olp/internal/domain/operations/tokenization/estimate"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
-	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/media"
-	"github.com/tyk-swe/olp/internal/providers/catalog"
 	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/internal/usage"
 	"github.com/tyk-swe/olp/internal/usage/rates"
@@ -170,37 +166,10 @@ func simulatedWorstCost(operation string, mediaRequest *media.Request, counted *
 		cost, ok := price.Cost(usage.AttemptUsage{Evidence: usage.EvidenceUnobservedComplete}, now, true, discount)
 		return routing.CostBound{Cost: cost}, ok
 	}
-	if counted.prompt != nil {
-		from := counted.prompt.Estimate(catalog.TokenCounter(target.ProviderModel), nil)
-		prepared, ok := counted.estimates[target.ID]
-		to := prepared.Estimate
-		if !ok {
-			to = from
-		}
-		if counted.output != nil {
-			from.Output, to.Output = counted.output, counted.output
-		}
-		if counted.prompt.Request().Family == wire.Completions && from.Output == nil && to.Output != nil {
-			from.Output = to.Output
-		}
-		input, output := max(from.InputExposure(), to.InputExposure()), max(from.Reply(), to.Reply())
-		cost, priced := price.CostBound(input, output, output > 0, now, discount)
-		return routing.CostBound{Cost: cost, InputTokens: &input, OutputTokens: &output}, priced
-	}
-	d := counted.fixed
-	if demand := counted.sourceDemand(); demand != nil {
-		d = demand(provider, target)
-	}
-	if d == nil {
+	input, output, known := counted.costTokens(target, operation)
+	if !known {
 		return routing.CostBound{}, false
 	}
-	output := int64(0)
-	if reply := cmp.Or(counted.preparedReplies[target.ID], counted.fixedMultiReply, d.MaxOutputTokens); reply != nil {
-		output = *reply
-	} else if operation == "generation" {
-		output = estimate.DefaultOutputTokens
-	}
-	input := d.EstimatedInputTokens
 	cost, ok := price.CostBound(input, output, output > 0, now, discount)
 	return routing.CostBound{Cost: cost, InputTokens: &input, OutputTokens: &output}, ok
 }

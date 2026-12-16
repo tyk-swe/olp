@@ -13,6 +13,45 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols"
 )
 
+func TestInspectionUnaryDialect(t *testing.T) {
+	t.Parallel()
+	server := NewAPI(nil, Config{})
+	for _, tc := range []struct {
+		surface, operation, override, want string
+	}{
+		{"openai", "decision", "", "openai-decisions"},
+		{"openai", "decision", "systemone", "systemone"},
+		{"gemini", "embeddings", "", "gemini-embeddings"},
+		{"gemini", "embeddings", "gemini-batch-embeddings", "gemini-batch-embeddings"},
+		{"bedrock", "token_count", "", "bedrock-count-tokens"},
+		{"openai", "ocr", "", "mistral-ocr"},
+		{"openai", "search", "", "perplexity-search"},
+		{"native", "embeddings", "openai-embeddings", "openai-embeddings"},
+		{"native", "embeddings", "", ""},
+		{"bedrock", "embeddings", "", ""},
+		{"gemini", "embeddings", "openai-embeddings", ""},
+		{"native", "decision", "openai-embeddings", ""},
+		{"openai", "decision", "unknown", ""},
+	} {
+		t.Run(tc.surface+"/"+tc.operation+"/"+tc.override, func(t *testing.T) {
+			_, request, _, err := server.inspectorAnyRequest(json.RawMessage(`{"input":"hello"}`), tc.operation, tc.surface, "unary", tc.override, "review", true)
+			if tc.want == "" {
+				problem, ok := httpkit.ProblemFor(err)
+				if !ok || problem.Field != "dialect" || request != nil {
+					t.Fatalf("expected dialect refusal, got %v", err)
+				}
+				return
+			}
+			if err != nil || request == nil {
+				t.Fatalf("expected %s, got %v", tc.want, err)
+			}
+			if got := request.Descriptor().Dialect.ID; got != tc.want {
+				t.Fatalf("got %s, want %s", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestDecisionInspectionRejectsInvalidInlineMedia(t *testing.T) {
 	t.Parallel()
 	server := NewAPI(nil, Config{InlineMedia: protocols.InlineMediaLimits{Items: 1, ItemBytes: 1, TotalBytes: 1}})

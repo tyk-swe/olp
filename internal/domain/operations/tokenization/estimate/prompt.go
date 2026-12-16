@@ -152,6 +152,31 @@ type Estimate struct {
 	inputCopies int64
 }
 
+type Bounds struct {
+	Reserve    int64
+	Input      int64
+	Reply      int64
+	Provenance Provenance
+}
+
+func (e Estimate) Bounds() Bounds {
+	return Bounds{Reserve: e.Tokens(), Input: e.InputExposure(), Reply: e.Reply(), Provenance: e.Provenance}
+}
+
+func PreparedBounds(request *wire.Request, source, prepared Estimate) Bounds {
+	original := source
+	if request != nil && request.Family == wire.Completions && original.Output == nil {
+		original.Output = prepared.Output
+	}
+	before, after := original.Bounds(), prepared.Bounds()
+	return Bounds{
+		Reserve:    max(before.Reserve, after.Reserve),
+		Input:      max(before.Input, after.Input),
+		Reply:      max(before.Reply, after.Reply),
+		Provenance: Weaker(before.Provenance, after.Provenance),
+	}
+}
+
 func (e Estimate) Tokens() int64 {
 	if !e.generation {
 		return max(e.Input, 1)

@@ -92,3 +92,14 @@ func TestSchemaTextCompactFastPath(t *testing.T) {
 		})
 	}
 }
+
+func TestPreparedBoundsReserveOneRequestAndPriceEachDimension(t *testing.T) {
+	t.Parallel()
+	counter := ForModel("fixture", nil)
+	source := mustParse(t, wire.Completions, `{"model":"route","prompt":[1,2,3,4,5,6],"max_tokens":2}`)
+	prepared := mustParse(t, wire.Completions, `{"model":"route","prompt":[1,2],"max_tokens":8}`)
+	bounds := PreparedBounds(source, Walk(source).Estimate(counter, nil), Walk(prepared).Estimate(counter, nil))
+	if bounds.Reserve != 10 || bounds.Input != 6 || bounds.Reply != 8 {
+		t.Fatalf("expected a 10 token hold, priced for up to 6 input and 8 output tokens, got %+v", bounds)
+	}
+}

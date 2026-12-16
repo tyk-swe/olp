@@ -10,6 +10,7 @@ import (
 type TaskStates interface {
 	RecordState(context.Context, string, tasks.State) error
 }
+
 type TaskOperations struct {
 	states TaskStates
 	peers  Peers
@@ -19,13 +20,16 @@ type TaskOperations struct {
 func NewTaskOperations(states TaskStates, peers Peers, grants Grants) *TaskOperations {
 	return &TaskOperations{states: states, peers: peers, grants: grants}
 }
+
 func (o *TaskOperations) Get(ctx context.Context, task tasks.Remote) (*protocol.Task, error) {
-	return o.perform(ctx, task, false, false)
+	return o.perform(ctx, task, fetchTask)
 }
+
 func (o *TaskOperations) Cancel(ctx context.Context, task tasks.Remote) (*protocol.Task, error) {
-	return o.perform(ctx, task, true, false)
+	return o.perform(ctx, task, cancelTask)
 }
-func (o *TaskOperations) perform(ctx context.Context, task tasks.Remote, cancelTask, monitor bool) (*protocol.Task, error) {
+
+func (o *TaskOperations) perform(ctx context.Context, task tasks.Remote, action taskAction) (*protocol.Task, error) {
 	definition := task.Definition
 	if definition.Agent == nil || definition.ProjectID != task.ProjectID {
 		return nil, ErrInternal
@@ -35,13 +39,14 @@ func (o *TaskOperations) perform(ctx context.Context, task tasks.Remote, cancelT
 	if err != nil {
 		return nil, err
 	}
-	peer, peerErr := o.peers.Open(ctx, *definition.Agent, credential, !monitor)
+	peer, peerErr := o.peers.Open(ctx, *definition.Agent, credential, action != monitorCancelTask)
 	if peerErr != nil {
 		return nil, peerErr
 	}
 	defer peer.Close()
-	return performTask(ctx, o.states, peer, tasks.Task{ID: task.ID, UpstreamID: task.UpstreamID}, nil, cancelTask, monitor)
+	return performTask(ctx, o.states, peer, tasks.Task{ID: task.ID, UpstreamID: task.UpstreamID}, nil, action)
 }
+
 func (o *TaskOperations) credential(ctx context.Context, task tasks.Remote) ([]byte, error) {
 	definition := *task.Definition.Agent
 	if definition.OAuth == nil && task.Binding == "" {

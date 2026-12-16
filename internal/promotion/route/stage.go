@@ -109,12 +109,12 @@ func stage(ctx context.Context, tx pgx.Tx, p authz.Principal, r Route, state Sta
 	}
 	draft := state.drafts[draftKey(r.Slug, r.Project)]
 	previous := slices.Concat(draft.Targets, state.published[r.Slug].Targets)
-	targets, err := routes.ValidateAndNormalizeDraftInput(ctx, tx, &in, projectID, previous)
+	content, err := routes.PrepareDraft(ctx, tx, in, projectID, previous, &r.ExposeUpstreamModels)
 	if err != nil {
 		return err
 	}
 	slot, id := draftSlot(state.drafts, r, p, projectID)
-	if err := routes.StageDraft(ctx, tx, slot, ids.New(), in.Content(targets, &r.ExposeUpstreamModels)); err != nil {
+	if err := routes.StageDraft(ctx, tx, slot, ids.New(), content); err != nil {
 		return err
 	}
 	return routes.StageDraftPolicy(ctx, tx, id, ids.New(), p.UserID(), r.RoutingPolicy)

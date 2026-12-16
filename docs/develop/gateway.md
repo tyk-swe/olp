@@ -6,43 +6,39 @@ This guide covers the gateway package layout, request admission and response hea
 
 `internal/gateway/kernel` coordinates one request. It chooses when to plan a route, try a credential, commit a response and settle the call. Packages under `internal/gateway/surface/` parse protocols and render responses. Only surfaces, assembly and probes import the kernel. The packages used by the kernel accept their own typed inputs and return results without importing the kernel.
 
-| Package | Owns |
-| --- | --- |
-| `internal/gateway/fault` | Client-visible error values, per-surface error bodies, overload and unknown endpoint replies, rate-limit headers and committed stream writing |
-| `internal/gateway/events` | Attempt evidence, terminal logs, tracing, metrics, capture, usage conversion and deferred HTTP completion |
-| `internal/gateway/quota` | Key, route, provider, credential and aggregate reservations, cost and charge bounds, lease growth, refunds and settlement |
-| `internal/gateway/ingress` | Concurrency slots, API key authentication, Gemini client key parsing, attribution, end-user identity and bounded body reading |
-| `internal/gateway/health` | Circuit and probe decisions, credential cooldowns, sibling eligibility and fleet coordination |
-| `internal/gateway/code/research` | Subscription research MCP proxy, including request bounds, method filtering, session handling and event ID sealing |
-| `internal/gateway/code` | `/code/{slug}` forwarding and mounting the research proxy |
-| `internal/gateway/traces` | OTLP trace ingest on `POST /v1/traces` |
-| `internal/gateway/models` | Model catalog on the OpenAI, Anthropic and Gemini surfaces |
-| `internal/gateway/guardstream` | Streamed output guardrails, with the tool call and text framing of each wire family in its own file |
-| `internal/gateway/prompts` | Replacing a published prompt reference with rendered messages and defaults in each wire family's form |
-| [`internal/gateway/reasoning`](../../internal/gateway/reasoning/carrier.go) | Sealing and restoring translated assistant turns, checking conversation history and reporting dropped state for both ordinary and code-mode requests |
-| `internal/gateway/refs` | Stored response identity and projection, verified resource references, continuation claims, encrypted delivery and replay matching |
-| `internal/gateway/duplex` | Shared bidirectional WebSocket relay loop, upgrade request detection, bounded single-frame writes, bounded upstream writer, delegation reauth and abnormal teardown |
-| `internal/gateway/batch` | Managed batch JSONL line translation and line identity digests, manifest metadata and OpenAI-compatible batch record projection, with shared Gemini lifecycle decoding in `resources/batches/upstream` |
-| `internal/gateway/kernel` | Request identity, planning, route changes, attempt order, streaming commitment and exactly-once settlement |
-| `internal/gateway/pinned` | Historical resource resolution, current limits and permissions, retained pricing, page accounting and durable batch submission |
-| `internal/gateway/workflow` | Model turns, durable execution debits, lease renewal, tool calls, approvals, exposure and recovery |
-| `internal/gateway/respcache` | Response cache eligibility, lookup, admission, replay and storage |
-| `internal/gateway/guardeval` | Guardrail binding, model and plugin evaluation, masking, input and output inspection, parallel checks and per-attempt evidence |
-| `internal/gateway/probes` | Health probe worker, which picks opted-in targets, claims each once per interval across the fleet, sends one small request through `Inference.ProbeGeneration`, and shares the result and fleet circuit |
-| `internal/gateway/surface/resourcehttp` | Shared resource HTTP handlers, staged downloads, multipart uploads and dispatch through the kernel |
-| `internal/gateway/surface/openai` | OpenAI `/v1/` generation, embeddings, rerank, moderations, delegations, traces, model catalog, files, batches, stored responses, continuations, and preflight/unknown handlers |
-| `internal/gateway/surface/anthropic` | Anthropic `/anthropic/v1/` messages, token counting, model catalog, files, message batches, and preflight/unknown handlers |
-| `internal/gateway/surface/gemini` | Gemini `/gemini/v1/` and `/gemini/v1beta/` generation, token counting, embeddings, decisions, model catalog, files, resumable uploads, batches (including `:batchGenerateContent`), Interactions, and Gemini Live WebSocket sessions under `/gemini/ws/` and `/ws/` |
-| `internal/gateway/surface/native` | Native `/native/{dialect}/models/{model}` generation and unary operations, plus `/native/{dialect}/sessions` duplex sessions |
-| `internal/gateway/surface/bedrock` | Bedrock Converse and Invoke under `/bedrock/model/{model}` |
-| `internal/gateway/surface/batches` | Vertex and Bedrock batch jobs under `/native/{dialect}/batch-jobs` |
-| `internal/gateway/surface/media` | OpenAI images, audio and video jobs under `/v1/images`, `/v1/audio` and `/v1/videos`, including media execution, delivery and video job lifecycles |
-| `internal/gateway/surface/realtime` | OpenAI realtime WebSocket sessions, WebRTC calls, and response usage tracking under `/v1/realtime` |
-| `internal/gateway/surface/retrieval` | Cloud retrieval queries under `/v1/retrieval/{binding_id}/query`, using binding storage and backend codecs from `internal/retrieval` |
-| `internal/gateway/surface/guardrails` | Standalone `POST /v1/guardrails/apply`, including key authentication and reply writing around shared evaluation |
-| `internal/gateway/surface/passthrough` | Pass-through routes under `/native/{dialect}/routes/{route}/` |
-| `internal/gateway/surface/retained` | Retained provider resources from the `domain/retained` catalog (fine-tuning jobs, vector stores, conversations, containers, evals, Anthropic skills, Gemini cached contents and agents, Vertex tuning jobs), plus `/v1/vector_stores/{id}/search` and `/v1/responses/compact` |
-| `internal/gateway/surface/playground` | Console playground, which runs a route for a caller through `kernel.MemberGeneration` and exposes `Handle` and `Stream` for `cmd/olp` to adapt onto the management API |
+For a new endpoint, start with its [surface](../../internal/gateway/surface/).
+For shared behavior, start at the call in the kernel. Admission uses `ingress`,
+`quota` and `health`. Dispatch uses `pinned` for historical resources,
+`workflow` for tool execution, `respcache` for response caching and `guardeval`
+for guardrails. The `events` package turns attempt evidence into usage records.
+[Execution models](#execution-models) describes the paths that differ from
+ordinary inference.
+
+## Following a request
+
+For `POST /v1/chat/completions`, the [surface](../../internal/gateway/surface/openai/surface.go)
+chooses the wire format. [Gateway assembly](../../internal/gateway/gateway.go)
+connects `Infer` to [InferenceHandler](../../internal/gateway/kernel/inference_request.go).
+Read `inferenceRequest.serve` for the order of admission, parsing, continuation
+replay, planning and execution. The handler defers `finish` before any of those
+steps can return.
+
+The [primary route](../../internal/gateway/kernel/fallback.go) sets the deadline
+and attempt budget. Each request keeps the same planning function when it
+moves to a different route. For generation,
+[planInference](../../internal/gateway/kernel/inference_plan.go) prepares the
+selection options. [selectLeg](../../internal/gateway/kernel/routing.go)
+either follows a selector or adopts the plan. A retained resource
+[selects its pin](../../internal/gateway/kernel/resources.go) directly.
+
+[RunAttempts](../../internal/gateway/kernel/attempts.go) can move to a
+fallback before commitment. Each new leg gets fresh provider preparation.
+See [fallback and retry tests](../../internal/gateway/kernel/gateway_resilience_test.go)
+for failures before and after commitment. For previews,
+[TestExplainSharesTheNamedAttemptBudget](../../internal/routes/simulate/explain_leg_test.go)
+checks that changing routes does not restart the budget. For the amounts held
+before dispatch, see [token estimates](accounting.md#how-the-prompt-is-estimated)
+and the [cost reservation tests](../../internal/gateway/kernel/cost_reservation_test.go).
 
 ## Wiring a surface
 
@@ -75,7 +71,7 @@ Keep protocol parsing and rendering in the surface. Ask the provider's `connecto
 
 Clients authenticate using bearer tokens, Anthropic `X-Api-Key`, Gemini `X-Goog-Api-Key` or `key` query parameter, or Bedrock `X-OLP-API-Key` or non-SigV4 bearer tokens (see [gateway keys](security.md#gateway-keys)). Inference needs `inference`, and discovery needs `models_read`. The requested model is a published route slug inside the key's project and route or group allowlist.
 
-Responses carry a safe `X-Request-Id` (and Anthropic `request-id`), `no-store` and configured gateway CORS. JSON requires `application/json` and must fit installation and route bounds before and after gzip inflation. Media also accepts bounded raw and multipart bodies. Ordinary inference body reads have a 15-second deadline. The [multipart parser](../../internal/gateway/surface/resourcehttp/file_multipart.go) sets a 60-second deadline and reserves spool capacity before parsing. See [body size caps](../operate/configuration.md#body-size-caps).
+Responses carry a safe `X-Request-Id` (and Anthropic `request-id`), `no-store` and configured gateway CORS. JSON requires `application/json` and must fit installation and route bounds before and after gzip inflation. Media also accepts bounded raw and multipart bodies. Ordinary inference sets its body read deadline with [RequestBodyTimeout](../../internal/gateway/kernel/inference_request.go). The [multipart parser](../../internal/gateway/surface/resourcehttp/file_multipart.go) sets a 60-second deadline and reserves spool capacity before parsing. See [body size caps](../operate/configuration.md#body-size-caps).
 
 `X-OLP-Routing` is one local JSON object, for example `{"strategy":"price","allow_fallbacks":false,"max_attempts":1,"max_cost":"0.25"}`. It may narrow published constraints or budgets, never increase authority or deadlines. `max_cost` caps the worst-case attempt cost the reservation would hold. A request that every non-shadow candidate excludes for `max_cost` fails with `400` `cost_limit_exceeded` and `param: max_cost` before dispatch. `priority` is bounded by the key ceiling. Raw controls are neither persisted nor forwarded. `X-OLP-Attribution` accepts one object of at most 4096 bytes and four labels with bounded machine-token values and key allowlist permission. Project and key requirements and pins apply, and [end-user policy](../use/access.md#end-user-identity) stores only HMAC identity.
 

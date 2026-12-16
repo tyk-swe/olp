@@ -12,20 +12,11 @@ import (
 	"github.com/tyk-swe/olp/internal/usage"
 )
 
-// planner names how a request plans the route it is on. A request that moves
-// to a fallback or selector route plans that route the same way.
-type planner uint8
-
-const (
-	inferencePlanner planner = iota
-	unaryPlanner
-)
-
-// bind makes x.route the request's primary route: its deadline and attempt
-// budget bound the request, whichever routes it moves on to. A fixed request
-// belongs to its route and never leaves it.
-func (x *Run) bind(p planner, authorize func(*routing.Route) *fault.Error, fixed bool) {
-	x.Plan.primary, x.Plan.Budget.planner, x.Plan.authorize, x.Plan.Budget.fixed = x.Plan.Leg.Route, p, authorize, fixed
+func (x *Run) bindPrimaryRoute(planLeg func(context.Context, *Run) *fault.Error, authorize func(*routing.Route) *fault.Error, fixed bool) {
+	x.Plan.primary = x.Plan.Leg.Route
+	x.Plan.planLeg = planLeg
+	x.Plan.authorize = authorize
+	x.Plan.Budget.fixed = fixed
 	x.Plan.Budget.walk = routing.NewRouteWalk(x.Plan.Leg.Route)
 	x.Plan.Budget.seed = x.Plan.Leg.affinity
 	x.Plan.Leg.affinity = x.routeSeed(x.Plan.Leg.Route)
@@ -44,7 +35,7 @@ func (x *RoutePlan) named() *routing.Route {
 func (s *Planner) planNamed(ctx context.Context, x *Run) *fault.Error {
 	ctx, cancel := x.RouteContext(ctx)
 	defer cancel()
-	e := s.replan(ctx, x)
+	e := x.planCurrentRoute(ctx)
 	if e != nil && len(x.Plan.Leg.planConditions) > 0 && s.fallBack(ctx, x, x.Plan.Leg.planConditions) {
 		return nil
 	}
@@ -64,19 +55,12 @@ func (x *Run) RouteContext(ctx context.Context) (context.Context, context.Cancel
 	return context.WithDeadline(ctx, x.Plan.deadline)
 }
 
-// replan plans x.route with the request's own planner.
-func (s *Planner) replan(ctx context.Context, x *Run) *fault.Error {
+func (x *Run) planCurrentRoute(ctx context.Context) *fault.Error {
 	x.Plan.Leg.planConditions = nil
-	if e := x.CheckBody(x.Plan.Leg.Route); e != nil {
-		return e
+	if failure := x.CheckBody(x.Plan.Leg.Route); failure != nil {
+		return failure
 	}
-	if x.Plan.Budget.customPlanner != nil {
-		return x.Plan.Budget.customPlanner(ctx, x)
-	}
-	if x.Plan.Budget.planner == unaryPlanner {
-		return s.planUnary(ctx, x)
-	}
-	return s.planInference(ctx, x)
+	return x.Plan.planLeg(ctx, x)
 }
 
 func (s *Planner) PlanSurfaceRoute(ctx context.Context, x *Run, authority keyauthority.Authority, slug string, fixed bool, plan func(context.Context, *Run) *fault.Error) *fault.Error {
@@ -89,14 +73,10 @@ func (s *Planner) PlanSurfaceRoute(ctx context.Context, x *Run, authority keyaut
 	if e := authorize(&route); e != nil {
 		return e
 	}
-	x.bind(inferencePlanner, authorize, fixed)
-	x.Plan.Budget.customPlanner = plan
+	x.bindPrimaryRoute(plan, authorize, fixed)
 	return s.planNamed(ctx, x)
 }
 
-// adoptPlan takes the plan of the route the request is on. The primary
-// route's attempt budget bounds the request, so a later route receives what
-// remains of it.
 func (x *RoutePlan) initAllowance(budget int) {
 	if x.Budget.allowance == 0 {
 		x.Budget.allowance = x.Budget.spent + budget
@@ -152,7 +132,7 @@ func (s *Planner) adopt(ctx context.Context, x *Run, slug string, via usage.LegV
 		return routing.FallbackForbidden, nil
 	}
 	x.useRoute(&route, via)
-	if e := s.replan(ctx, x); e != nil {
+	if e := x.planCurrentRoute(ctx); e != nil {
 		return e.Code, e
 	}
 	return routing.FallbackPlanned, nil

@@ -396,46 +396,23 @@ func chargeSupply(ctx context.Context, tx pgx.Tx, ev *usage.Event, attempt usage
 	return nil
 }
 
-func applyComputedCostDelta(ctx context.Context, tx pgx.Tx, ev *usage.Event, factCount int, delta ledger.Delta) ([]limits.Snapshot, error) {
-	endUsers, err := applyAttemptIdentityCostDelta(ctx, tx, ev, delta, nil)
-	if err != nil {
-		return nil, err
-	}
-	if factCount == 0 || ev.APIKeyID == "" {
-		return endUsers, nil
-	}
-	snapshot, err := ledger.AddDelta(ctx, tx, limits.OwnerKey, ev.APIKeyID, delta)
-	if err != nil {
-		return nil, fmt.Errorf("apply request metadata cost delta: %w", err)
-	}
-	agent, err := applyAgentCostDelta(ctx, tx, ev, delta)
-	if err != nil {
-		return nil, err
-	}
-	snapshots := slices.Concat(named(slices.Concat(snapshot, agent), ev.RequestID), endUsers)
-	if ev.BudgetGroupID == nil {
-		return snapshots, nil
-	}
-	group, err := ledger.AddDelta(ctx, tx, limits.OwnerGroup, *ev.BudgetGroupID, delta)
-	if err != nil {
-		return nil, fmt.Errorf("apply request metadata group cost delta: %w", err)
-	}
-	return append(snapshots, named(group, ev.RequestID)...), nil
-}
-
 func applyAttemptCostDelta(ctx context.Context, tx pgx.Tx, ev *usage.Event, attemptID *string) ([]limits.Snapshot, error) {
 	var facts int64
 	delta := ledger.Delta{ObservedAt: ev.ObservedAt}
 	if err := tx.QueryRow(ctx, factTotalsSQL, ev.EventID, attemptID).Scan(&facts, &delta.Cost, &delta.Unpriced, &delta.Charge, &delta.Uncharged); err != nil {
 		return nil, fmt.Errorf("total attempt usage facts: %w", err)
 	}
-	endUsers, err := applyAttemptIdentityCostDelta(ctx, tx, ev, delta, attemptID)
+	return applyCostDelta(ctx, tx, ev, attemptID, facts, delta)
+}
+
+func applyCostDelta(ctx context.Context, tx pgx.Tx, ev *usage.Event, attemptID *string, facts int64, delta ledger.Delta) ([]limits.Snapshot, error) {
+	identities, err := applyAttemptIdentityCostDelta(ctx, tx, ev, delta, attemptID)
 	if err != nil {
 		return nil, err
 	}
 
 	if facts == 0 || ev.APIKeyID == "" {
-		return endUsers, nil
+		return identities, nil
 	}
 	snapshot, err := ledger.AddDelta(ctx, tx, limits.OwnerKey, ev.APIKeyID, delta)
 	if err != nil {
@@ -445,7 +422,7 @@ func applyAttemptCostDelta(ctx context.Context, tx pgx.Tx, ev *usage.Event, atte
 	if err != nil {
 		return nil, err
 	}
-	snapshots := slices.Concat(named(slices.Concat(snapshot, agent), ev.RequestID), endUsers)
+	snapshots := slices.Concat(named(slices.Concat(snapshot, agent), ev.RequestID), identities)
 	if ev.BudgetGroupID == nil {
 		return snapshots, nil
 	}

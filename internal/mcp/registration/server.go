@@ -6,7 +6,6 @@ import (
 	"maps"
 	"net/http"
 	"reflect"
-	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -135,18 +134,11 @@ func (s *Server) list(r *http.Request, p authz.Principal) (httpkit.Reply, error)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	summaryColumns := strings.Replace(columns, "v.tools", "'[]'::jsonb", 1)
 	rows, err := s.access.Pool.Query(r.Context(), "SELECT "+summaryColumns+joined+" WHERE s.retired_at IS NULL AND s.id<$1 AND ($2 OR s.project_id=ANY($3::uuid[])) ORDER BY s.id DESC LIMIT $4", page.Before, p.AllProjects, p.ProjectIDs(), page.Limit+1)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	items, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (serverSummary, error) {
-		definition, scanErr := scan(row)
-		if scanErr != nil {
-			return serverSummary{}, scanErr
-		}
-		return summarize(*definition), nil
-	})
+	items, err := pgx.CollectRows(rows, scanSummary)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}

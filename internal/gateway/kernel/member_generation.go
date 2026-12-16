@@ -79,7 +79,7 @@ func (g *MemberGeneration) execute(ctx context.Context, x *Run) *Outcome {
 		s.settle.Finish(x, nil, e.Status)
 		return &Outcome{Err: e}
 	}
-	if e := s.plan.prepare(ctx, x, g.member.Admit); e != nil {
+	if e := s.plan.prepareInference(ctx, x, g.member.Admit); e != nil {
 		return refuse(e)
 	}
 	x.Input.estimate = requestEstimate(x)

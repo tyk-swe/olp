@@ -22,6 +22,10 @@ func nomaV2(ctx context.Context, x exchange, p nomaParameters, r Request) (Decis
 	if err != nil {
 		return Decision{}, err
 	}
+	return decodeLiteLLMAction(raw, r, "noma_v2.policy")
+}
+
+func decodeLiteLLMAction(raw []byte, r Request, category string) (Decision, error) {
 	var response struct {
 		Action string     `json:"action"`
 		Texts  *[]*string `json:"texts"`
@@ -33,12 +37,12 @@ func nomaV2(ctx context.Context, x exchange, p nomaParameters, r Request) (Decis
 	case "NONE":
 		return Decision{}, nil
 	case "BLOCKED":
-		return flag("noma_v2.policy"), nil
+		return flag(category), nil
 	case "GUARDRAIL_INTERVENED":
 		if response.Texts == nil || len(*response.Texts) != 1 || (*response.Texts)[0] == nil {
 			return Decision{}, errUnavailable
 		}
-		return replace(r, *(*response.Texts)[0], "noma_v2.policy")
+		return replace(r, *(*response.Texts)[0], category)
 	default:
 		return Decision{}, errUnavailable
 	}
@@ -154,26 +158,7 @@ func straiker(ctx context.Context, x exchange, p straikerParameters, r Request) 
 	if err != nil {
 		return Decision{}, err
 	}
-	var response struct {
-		Action string     `json:"action"`
-		Texts  *[]*string `json:"texts"`
-	}
-	if json.Unmarshal(raw, &response) != nil {
-		return Decision{}, errUnavailable
-	}
-	switch response.Action {
-	case "NONE":
-		return Decision{}, nil
-	case "BLOCKED":
-		return flag("straiker.policy"), nil
-	case "GUARDRAIL_INTERVENED":
-		if response.Texts == nil || len(*response.Texts) != 1 || (*response.Texts)[0] == nil {
-			return Decision{}, errUnavailable
-		}
-		return replace(r, *(*response.Texts)[0], "straiker.policy")
-	default:
-		return Decision{}, errUnavailable
-	}
+	return decodeLiteLLMAction(raw, r, "straiker.policy")
 }
 
 func alice(ctx context.Context, x exchange, r Request) (Decision, error) {

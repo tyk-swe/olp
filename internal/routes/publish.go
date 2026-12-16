@@ -2,10 +2,10 @@ package routes
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"reflect"
+	"slices"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/access"
@@ -13,6 +13,7 @@ import (
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
+	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/guardrails/attachment"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/release"
@@ -31,53 +32,47 @@ func PassthroughAccessError(err error) error {
 	return err
 }
 
-// check verifies that every target can serve the draft's operations from its
-// provider's activated revision.
-func check(d *draft, live map[string]*resolved) error {
-	route, err := d.routingRoute()
-	if err != nil {
-		return err
-	}
+func publicationTargets(route routing.Route, targets []routing.PublishedTarget, live map[string]*resolved) ([]routing.PublishedTarget, error) {
 	if err := route.ValidatePassthrough(); err != nil {
-		return PassthroughAccessError(err)
+		return nil, PassthroughAccessError(err)
 	}
-	for _, t := range d.Targets {
+	published := slices.Clone(targets)
+	for i, t := range targets {
 		r, ok := live[t.ProviderModelID]
 		label := t.ProviderName + "/" + t.ProviderModel
 		switch {
 		case !ok:
-			return problem.Fail(422, "target_unknown", "Target "+label+" no longer exists.")
+			return nil, problem.Fail(422, "target_unknown", "Target "+label+" no longer exists.")
 		case r.ProviderState != "active":
-			return problem.Fail(422, "provider_not_active", "Target "+label+" belongs to a connection that is not active.")
+			return nil, problem.Fail(422, "provider_not_active", "Target "+label+" belongs to a connection that is not active.")
 		case !r.Published:
-			return problem.Fail(422, "model_not_published", "Target "+label+" is not part of the connection's activated revision.")
+			return nil, problem.Fail(422, "model_not_published", "Target "+label+" is not part of the connection's activated revision.")
 		}
-		for _, op := range d.operations {
+		for _, op := range route.Operations {
 			if route.IsPassthrough() && op == routing.PassthroughOperation {
 				continue
 			}
 			if !r.Operations[op] {
-				return problem.Fail(422, "capability_not_published", "Target "+label+" has no published "+op+" capability.")
+				return nil, problem.Fail(422, "capability_not_published", "Target "+label+" has no published "+op+" capability.")
 			}
 		}
+		published[i].ProviderID, published[i].ProviderName, published[i].ProviderModel = r.ProviderID, r.ProviderName, r.ProviderModel
 	}
-	return nil
+	return published, nil
 }
 
-func checkReferences(ctx context.Context, q database.Queryer, d *draft) error {
-	behavior, err := routing.DecodeBehavior(d.behavior)
-	if err != nil {
-		return err
-	}
+func checkReferences(ctx context.Context, q database.Queryer, behavior routing.Behavior) error {
 	for _, selector := range behavior.Selectors {
-		if p := selector.When.Plugin; p != nil {
-			var usable bool
-			if err := q.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM olp.plugins WHERE digest=$1 AND approved_at IS NOT NULL AND manifest->'capabilities'->>'route_predicate'='true')", p.Digest).Scan(&usable); err != nil {
-				return err
-			}
-			if !usable {
-				return problem.Fail(422, "route_plugin_unavailable", "Selector "+selector.ID+" names a plugin that is not an approved route predicate plugin.")
-			}
+		p := selector.When.Plugin
+		if p == nil {
+			continue
+		}
+		var usable bool
+		if err := q.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM olp.plugins WHERE digest=$1 AND approved_at IS NOT NULL AND manifest->'capabilities'->>'route_predicate'='true')", p.Digest).Scan(&usable); err != nil {
+			return err
+		}
+		if !usable {
+			return problem.Fail(422, "route_plugin_unavailable", "Selector "+selector.ID+" names a plugin that is not an approved route predicate plugin.")
 		}
 	}
 	return nil
@@ -144,7 +139,7 @@ func (s *Server) activateDraft(r *http.Request, _ authz.Principal) (httpkit.Repl
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		if behavior, _ := routing.DecodeBehavior(candidate.behavior); behavior.Cache != nil && behavior.Cache.AllowUnsealedVectors {
+		if cache := candidate.Behavior.Cache; cache != nil && cache.AllowUnsealedVectors {
 			if err = access.Audit(r.Context(), tx, r, p.Actor(), "cache.semantic_acknowledge", "route", promoted.routeID, "success"); err != nil {
 				return httpkit.Reply{}, access.Event{}, err
 			}
@@ -174,7 +169,7 @@ type promotion struct {
 	etag                string
 }
 
-func (s *Server) checkLockedDraft(ctx context.Context, tx pgx.Tx, current *draft) (map[string]*resolved, error) {
+func (s *Server) checkLockedDraft(ctx context.Context, tx pgx.Tx, current *draft) ([]routing.PublishedTarget, error) {
 	if err := reserveOrdinarySlug(ctx, tx, current.Slug); err != nil {
 		return nil, err
 	}
@@ -182,31 +177,60 @@ func (s *Server) checkLockedDraft(ctx context.Context, tx pgx.Tx, current *draft
 	if err != nil {
 		return nil, err
 	}
-	if err := check(current, live); err != nil {
+	fidelity, err := routing.DecodeFidelity(current.Fidelity)
+	if err != nil {
+		return nil, problem.Invalid("fidelity", err.Error())
+	}
+	if current.behaviorErr != nil {
+		return nil, current.behaviorErr
+	}
+	route := current.routingRoute(ptr.Or(current.RouteID, current.ID), current.ID, current.ProjectID, fidelity)
+	targets, err := publicationTargets(route, current.Targets, live)
+	if err != nil {
 		return nil, err
 	}
-	if err := checkReferences(ctx, tx, current); err != nil {
+	if err := checkReferences(ctx, tx, route.Behavior); err != nil {
 		return nil, err
 	}
-	if err := compileDraftExecution(ctx, tx, current); err != nil {
+	if err := compileDraftExecution(ctx, tx, current.ID, route); err != nil {
 		return nil, err
 	}
-	return live, nil
+	return targets, nil
+}
+
+// compileDraftExecution checks the same configured links used by release
+// installation. It is read-only and never performs provider inference or probes.
+func compileDraftExecution(ctx context.Context, tx pgx.Tx, draftID string, route routing.Route) error {
+	if !route.Fidelity.Strict() && !route.IsPassthrough() {
+		return nil
+	}
+	snapshot, err := release.ReadSnapshot(ctx, tx)
+	if err != nil {
+		return err
+	}
+	staged, err := attachment.Staged(ctx, tx, draftID, route.ID)
+	if err != nil {
+		return err
+	}
+	if snapshot.Guardrails, err = snapshot.Guardrails.WithStaged(staged); err != nil {
+		return err
+	}
+	if err = snapshot.ValidateRouteContracts(route); err != nil {
+		if refusal := problem.FromContract(err); refusal != nil {
+			return refusal
+		}
+		return err
+	}
+	return nil
 }
 
 // promote checks a locked draft against live provider state and records it
 // as its route's next revision without publishing a release, so a caller can
 // promote several drafts and publish once.
 func (s *Server) promote(ctx context.Context, tx pgx.Tx, current *draft, actor string) (promotion, error) {
-	live, err := s.checkLockedDraft(ctx, tx, current)
+	published, err := s.checkLockedDraft(ctx, tx, current)
 	if err != nil {
 		return promotion{}, err
-	}
-	for i := range current.Targets {
-		t := &current.Targets[i]
-		if l := live[t.ProviderModelID]; l != nil {
-			t.ProviderID, t.ProviderName, t.ProviderModel = l.ProviderID, l.ProviderName, l.ProviderModel
-		}
 	}
 	var routeID string
 	var revision int
@@ -226,14 +250,11 @@ func (s *Server) promote(ctx context.Context, tx pgx.Tx, current *draft, actor s
 	default:
 		revision++
 	}
-	operations, _ := json.Marshal(current.operations)
-	targets, _ := json.Marshal(current.Targets)
 	policy, _, err := loadPolicy(ctx, tx, "route-draft", current.ID, false)
 	if err != nil {
 		return promotion{}, err
 	}
-	encodedPolicy, _ := json.Marshal(policy)
-	if _, err = tx.Exec(ctx, "INSERT INTO olp.route_revisions(id,route_id,revision,slug,operations,overall_timeout_ms,max_attempts,targets,source_draft_id,activated_by,routing_policy,fidelity,behavior) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)", revisionID, routeID, revision, current.Slug, operations, current.overallTimeoutMS, current.maxAttempts, targets, current.ID, actor, encodedPolicy, current.fidelity, current.behavior); err != nil {
+	if _, err = tx.Exec(ctx, "INSERT INTO olp.route_revisions(id,route_id,revision,slug,operations,overall_timeout_ms,max_attempts,targets,source_draft_id,activated_by,routing_policy,fidelity,behavior) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)", revisionID, routeID, revision, current.Slug, current.Operations, current.OverallTimeoutMS, current.MaxAttempts, published, current.ID, actor, policy, current.Fidelity, current.rawBehavior); err != nil {
 		return promotion{}, err
 	}
 	if _, err = tx.Exec(ctx, "UPDATE olp.routes SET latest_revision=$2,latest_revision_id=$3,state='active',retired_at=NULL,retired_by=NULL,etag=$4 WHERE id=$1", routeID, revision, revisionID, ids.New()); err != nil {
@@ -242,20 +263,13 @@ func (s *Server) promote(ctx context.Context, tx pgx.Tx, current *draft, actor s
 	if err = attachment.Promote(ctx, tx, actor, current.ID, routeID); err != nil {
 		return promotion{}, err
 	}
-	var exposure *bool
-	if err = tx.QueryRow(ctx, "SELECT catalog_expose_upstream_models FROM olp.route_drafts WHERE id=$1", current.ID).Scan(&exposure); err != nil {
-		return promotion{}, err
-	}
-	if exposure != nil {
+	if exposure := current.ExposeUpstreamModels; exposure != nil {
 		if err = SetCatalogExposure(ctx, tx, routeID, *exposure, ids.New()); err != nil {
-			return promotion{}, err
-		}
-		if _, err = tx.Exec(ctx, "UPDATE olp.route_drafts SET catalog_expose_upstream_models=NULL WHERE id=$1", current.ID); err != nil {
 			return promotion{}, err
 		}
 	}
 	etag := ids.New()
-	if _, err = tx.Exec(ctx, "UPDATE olp.route_drafts SET state='validated',targets=$2,etag=$3,based_on_revision_id=$4,updated_at=now() WHERE id=$1", current.ID, targets, etag, revisionID); err != nil {
+	if _, err = tx.Exec(ctx, "UPDATE olp.route_drafts SET state='validated',catalog_expose_upstream_models=NULL,targets=$2,etag=$3,based_on_revision_id=$4,updated_at=now() WHERE id=$1", current.ID, published, etag, revisionID); err != nil {
 		return promotion{}, err
 	}
 	return promotion{routeID: routeID, revisionID: revisionID, revision: revision, etag: etag}, nil

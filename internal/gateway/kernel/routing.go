@@ -20,6 +20,7 @@ type RoutePlan struct {
 	Budget             attemptBudget
 	preferences        *routing.Preferences
 	primary            *routing.Route
+	planLeg            func(context.Context, *Run) *fault.Error
 	deadline           time.Time
 	authorize          func(*routing.Route) *fault.Error
 	historicalSnapshot *routing.View
@@ -44,16 +45,14 @@ type RouteLeg struct {
 }
 
 type attemptBudget struct {
-	planner       planner
-	customPlanner func(context.Context, *Run) *fault.Error
-	fixed         bool
-	spent         int
-	allowance     int
-	seed          []byte
-	walk          routing.RouteWalk
-	fallbacks     []routing.FallbackStep
-	classified    map[string]classification
-	mirrors       bool
+	fixed      bool
+	spent      int
+	allowance  int
+	seed       []byte
+	walk       routing.RouteWalk
+	fallbacks  []routing.FallbackStep
+	classified map[string]classification
+	mirrors    bool
 }
 
 type Planner struct {
@@ -120,7 +119,6 @@ const (
 	inferencePlanning planningKind = iota
 	unaryPlanning
 	surfacePlanning
-	pinnedPlanning
 )
 
 type SurfacePlanRequest struct {
@@ -133,7 +131,7 @@ type SurfacePlanRequest struct {
 }
 
 func (s *Planner) SelectSurfacePlan(ctx context.Context, x *Run, req SurfacePlanRequest) *fault.Error {
-	session := s.planning(x, surfacePlanning, x.Plan.Leg.Route, req.Operation, req.Surface, req.Mode)
+	session := planningSession{kind: surfacePlanning, operation: req.Operation, surface: req.Surface, mode: req.Mode}
 	options := s.selectionOptions(ctx, x)
 	options.Parameters = routing.Listed(req.Parameters)
 	if req.Eligible != nil || req.Prepare != nil {
@@ -148,84 +146,114 @@ func (s *Planner) SelectSurfacePlan(ctx context.Context, x *Run, req SurfacePlan
 			}
 			prep, err := req.Prepare(p, t)
 			if err != nil {
-				session.semantic = err
+				session.preparationErr = err
 				return nil, err
 			}
 			return prep, nil
 		}
 	}
-	_, _, failure := session.selectPlan(ctx, options)
-	return failure
+	return s.selectLeg(ctx, x, &session, options)
 }
 
 type planningSession struct {
-	server    *Planner
-	call      *Run
-	route     *routing.Route
-	kind      planningKind
-	operation string
-	surface   string
-	mode      string
-	semantic  error
-	unbounded bool
+	kind           planningKind
+	operation      string
+	surface        string
+	mode           string
+	preparationErr error
+	unbounded      bool
 }
 
-func (s *Planner) planning(x *Run, kind planningKind, route *routing.Route, operation, surface, mode string) *planningSession {
-	return &planningSession{server: s, call: x, kind: kind, route: route, operation: operation, surface: surface, mode: mode}
-}
-
-func (p *planningSession) selectPlan(ctx context.Context, options routing.Options) (routing.Plan, bool, *fault.Error) {
-	x := p.call
-	plan, err := routing.Select(x.Snapshot(), p.route.Slug, p.operation, p.surface, p.mode, x.Plan.Leg.affinity, options)
+func (s *Planner) selectLeg(ctx context.Context, call *Run, session *planningSession, options routing.Options) *fault.Error {
+	route := call.Plan.Leg.Route
+	plan, err := routing.Select(call.Snapshot(), route.Slug, session.operation, session.surface, session.mode, call.Plan.Leg.affinity, options)
 	if err != nil {
-		if p.kind == inferencePlanning || p.kind == surfacePlanning {
-			var selection *routing.SelectionError
-			if errors.As(err, &selection) && selection.Code != routing.NoEligibleTargets && selection.Code != "attempt_budget_increase_forbidden" {
-				return plan, false, selectionError(err, p.route.Slug)
-			}
+		selection, known := errors.AsType[*routing.SelectionError](err)
+		if session.kind != unaryPlanning && known && selection.Code != routing.NoEligibleTargets && selection.Code != "attempt_budget_increase_forbidden" {
+			return selectionError(err, route.Slug)
 		}
-		return plan, false, fault.Request(err)
+		return fault.Request(err)
 	}
-	if plan.Delegate != "" && p.kind != pinnedPlanning {
-		return plan, true, p.server.delegate(ctx, x, plan)
+	if plan.Delegate != "" {
+		return s.delegate(ctx, call, plan)
 	}
-	if p.kind != pinnedPlanning {
-		x.adoptPlan(plan)
+	call.adoptPlan(plan)
+	if len(plan.Attempts) == 0 {
+		return session.refusal(&call.Plan, plan)
 	}
-	if len(plan.Attempts) != 0 {
-		if p.kind == inferencePlanning && x.Bindings.pin != nil {
-			x.Plan.Leg.budget, x.Plan.Budget.allowance = x.Plan.Budget.spent+1, x.Plan.Budget.spent+1
-		}
-		return plan, false, nil
+	if session.kind == inferencePlanning && call.Bindings.pin != nil {
+		call.Plan.Leg.budget = call.Plan.Budget.spent + 1
+		call.Plan.Budget.allowance = call.Plan.Leg.budget
 	}
-	if p.semantic != nil {
-		problem := fault.Request(p.semantic)
+	return nil
+}
+
+func (p *planningSession) refusal(route *RoutePlan, plan routing.Plan) *fault.Error {
+	if p.preparationErr != nil {
+		problem := fault.Request(p.preparationErr)
 		if p.unbounded && problem.Code == "target_capability" {
 			problem.Status = http.StatusUnprocessableEntity
 		}
-		return plan, false, problem
+		return problem
 	}
-	if p.kind == inferencePlanning && x.Plan.Strict() {
+	if p.kind == inferencePlanning && route.Strict() {
 		for _, decision := range plan.Decisions {
 			if decision.Reason != nil && (*decision.Reason == "max_output_tokens_exceeded" || *decision.Reason == "context_length_exceeded") {
-				return plan, false, fault.InvalidRequest(*decision.Reason, "The effective invocation exceeds a declared model limit; its controls were not reduced.", nil)
+				return fault.InvalidRequest(*decision.Reason, "The effective invocation exceeds a declared model limit; its controls were not reduced.", nil)
 			}
 		}
 	}
-	x.Plan.noteCostExceeded(plan)
-	if x.Plan.Leg.costExcluded {
-		return plan, false, costLimitExceeded()
+	return route.noEligibleTargets(plan, route.Leg.Route.Slug)
+}
+
+func (route *RoutePlan) noEligibleTargets(plan routing.Plan, slug string) *fault.Error {
+	route.noteCostExceeded(plan)
+	if route.Leg.costExcluded {
+		return costLimitExceeded()
 	}
 	for _, decision := range plan.Decisions {
 		if !decision.Shadow && decision.Reason != nil && *decision.Reason == "route_budget_exhausted" {
-			return plan, false, (&AttemptFailure{class: classBudget, quota: quota.Route}).Fault()
+			return (&AttemptFailure{class: classBudget, quota: quota.Route}).Fault()
 		}
 	}
-	return plan, false, selectionError(&routing.SelectionError{Code: routing.NoEligibleTargets}, p.route.Slug)
+	return selectionError(&routing.SelectionError{Code: routing.NoEligibleTargets}, slug)
 }
 
-func (p *planningSession) adoptPin(plan routing.Plan) {
-	p.call.Plan.Leg.decisions, p.call.Plan.Leg.policy = plan.Decisions, plan.Policy
-	p.call.Plan.Leg.budget = 1
-	p.call.Plan.Leg.attempts = plan.Attempts[:1]
+// noteCostExceeded remembers that a leg this request planned excluded a
+// non-shadow target for its maximum cost; when nothing serves, the refusal is
+// 400 cost_limit_exceeded rather than route-unavailable.
+func (x *RoutePlan) noteCostExceeded(plan routing.Plan) {
+	for index := range plan.Decisions {
+		if plan.Decisions[index].Reason != nil && *plan.Decisions[index].Reason == "cost_limit_exceeded" && !plan.Decisions[index].Shadow {
+			x.Leg.costExcluded = true
+			return
+		}
+	}
+}
+
+// costLimitExceeded is the refusal a request ends on when a leg it planned
+// excluded a non-shadow target for its maximum cost.
+func costLimitExceeded() *fault.Error {
+	return fault.InvalidRequest("cost_limit_exceeded", "Every candidate exceeds the request's maximum cost.", new("max_cost"))
+}
+
+func selectionError(err error, model string) *fault.Error {
+	if se, ok := errors.AsType[*routing.SelectionError](err); ok {
+		switch se.Code {
+		case routing.RouteNotFound:
+			return fault.ModelNotFound(model)
+		case routing.OperationNotSupported:
+			return fault.InvalidRequest("invalid_request", "The model `"+model+"` does not allow this operation.", nil)
+		}
+	}
+	return fault.ServerError(http.StatusServiceUnavailable, "upstream_unavailable", "No provider is currently eligible to serve `"+model+"`.")
+}
+
+func (s *Planner) CheckRouteFidelity(ctx context.Context, route *routing.Route) *fault.Error {
+	if route.Fidelity.Strict() {
+		if err := s.Runtime.CheckRouteFidelity(ctx, *route); err != nil {
+			return fault.ServerError(http.StatusServiceUnavailable, "route_fidelity_unavailable", "The current strict route contract could not be confirmed. Retry after the gateway refreshes its configuration.")
+		}
+	}
+	return nil
 }

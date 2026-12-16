@@ -242,7 +242,7 @@ func TestGeminiReservationUsesEffectiveOutputControls(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if admitted.reply != tc.reply || admitted.reserve != 2+tc.reply {
+				if admitted.Reply != tc.reply || admitted.Reserve != 2+tc.reply {
 					t.Fatalf("admitted = %+v, want reply %d and reservation %d", admitted, tc.reply, 2+tc.reply)
 				}
 			})
@@ -481,8 +481,8 @@ func TestPreparationFollowsSourceChanges(t *testing.T) {
 					t.Fatalf("prepared input = %q, want %q", text, want)
 				}
 				admitted, err := x.preparation().attemptEstimate(&provider, attempt.TargetID, attempt.UpstreamModel)
-				if err != nil || admitted.reply != reply {
-					t.Fatalf("admitted reply = %d, error = %v, want %d", admitted.reply, err, reply)
+				if err != nil || admitted.Reply != reply {
+					t.Fatalf("admitted reply = %d, error = %v, want %d", admitted.Reply, err, reply)
 				}
 			}
 			first, second := "first", "second"

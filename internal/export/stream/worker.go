@@ -160,26 +160,28 @@ func (w *Worker) claim(ctx context.Context, p pair) (step, claim, error) {
 	if err != nil {
 		return idle, claim{}, err
 	}
-	var c claim
-	var deliverySettings json.RawMessage
-	err = tx.QueryRow(claimCtx, nextRecordSQL, p.sink, p.stream, settings).Scan(&c.record.ID, &c.record.At, &c.record.Data, &c.attempts, &c.sourceID, &c.projectID, &deliverySettings, &c.queuedAt)
+	var pending pendingRecord
+	err = tx.QueryRow(claimCtx, nextRecordSQL, p.sink, p.stream, settings).Scan(
+		&pending.id, &pending.at, &pending.data, &pending.attempts,
+		&pending.sourceID, &pending.projectID, &pending.settings, &pending.queuedAt,
+	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return idle, claim{}, nil
 	}
 	if err != nil {
 		return idle, claim{}, err
 	}
-	admitted, err := export.Admit(claimCtx, tx, p.stream, c.sourceID, c.projectID, creatorID)
+	admitted, err := export.Admit(claimCtx, tx, p.stream, pending.sourceID, pending.projectID, creatorID)
 	if err != nil {
 		return idle, claim{}, err
 	}
 	if !admitted {
-		if _, err := tx.Exec(claimCtx, rejectEvidenceSQL, p.sink, c.record.ID); err != nil {
+		if _, err := tx.Exec(claimCtx, rejectEvidenceSQL, p.sink, pending.id); err != nil {
 			return idle, claim{}, err
 		}
 		return rejected, claim{}, tx.Commit(claimCtx)
 	}
-	spec, err := destination.ParseSpec(sinkType, format, deliverySettings)
+	spec, err := destination.ParseSpec(sinkType, format, pending.settings)
 	if err != nil {
 		return idle, claim{}, err
 	}
@@ -187,22 +189,42 @@ func (w *Worker) claim(ctx context.Context, p pair) (step, claim, error) {
 	if err != nil {
 		return idle, claim{}, err
 	}
-	c.record.Stream = p.stream
-	c.record.ObjectKey = p.stream + "/" + c.record.At.UTC().Format(time.DateOnly) + "/" + c.record.ID + ".jsonl"
-	recordErr := destination.ValidateRecord(spec, c.record)
-	target, loadErr := destination.Load(p.sink, url, spec, credential)
-	c.target, c.loadErr = target, cmp.Or(loadErr, recordErr)
-	var freezeSettings json.RawMessage
-	if c.loadErr == nil && (format == "cloudevents" || format == "stripe") {
-		freezeSettings = deliverySettings
-	}
-	resetUnmapped := destination.DeliveryErrorCode(recordErr) == "unmapped"
-	c.receipt = format == "cloudevents" && p.stream == "metering" && c.sourceID != nil
+	c, freezeSettings, resetUnmapped := pending.prepareClaim(p, url, format, spec, credential)
 	tag, err := tx.Exec(claimCtx, claimRecordSQL, p.sink, c.record.ID, c.attempts, freezeSettings, resetUnmapped, c.loadErr == nil)
 	if err != nil || tag.RowsAffected() != 1 {
 		return idle, claim{}, err
 	}
 	return claimed, c, tx.Commit(claimCtx)
+}
+
+type pendingRecord struct {
+	id        string
+	at        time.Time
+	data      json.RawMessage
+	attempts  int
+	sourceID  *string
+	projectID *string
+	settings  json.RawMessage
+	queuedAt  time.Time
+}
+
+func (r pendingRecord) prepareClaim(p pair, url string, format destination.Format, spec destination.Spec, credential []byte) (claim, json.RawMessage, bool) {
+	record := destination.Record{
+		ID: r.id, At: r.at, Data: r.data, Stream: p.stream,
+		ObjectKey: p.stream + "/" + r.at.UTC().Format(time.DateOnly) + "/" + r.id + ".jsonl",
+	}
+	recordErr := destination.ValidateRecord(spec, record)
+	target, loadErr := destination.Load(p.sink, url, spec, credential)
+	c := claim{
+		target: target, loadErr: cmp.Or(loadErr, recordErr), record: record,
+		attempts: r.attempts, sourceID: r.sourceID, projectID: r.projectID, queuedAt: r.queuedAt,
+		receipt: format == "cloudevents" && p.stream == "metering" && r.sourceID != nil,
+	}
+	resetUnmapped := destination.DeliveryErrorCode(recordErr) == "unmapped"
+	if c.loadErr == nil && (format == "cloudevents" || format == "stripe") {
+		return c, r.settings, resetUnmapped
+	}
+	return c, nil, resetUnmapped
 }
 
 func (w *Worker) send(ctx context.Context, c claim) error {

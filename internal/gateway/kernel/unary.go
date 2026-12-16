@@ -1,6 +1,7 @@
 package kernel
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -51,14 +52,11 @@ func (x *Run) OperationName() string {
 func (x *Identity) surfaceName() string   { return x.surface }
 func (x *Identity) clientSurface() string { return x.ingress }
 
-func (s *Inference) selectUnary(x *Run, family wire.Format, dialect string, body []byte, pathModel, routeHeader string) (bool, error) {
-	explicit := dialect != ""
-	if !explicit {
-		ids := map[wire.Format]string{wire.Decisions: "openai-decisions", wire.GeminiDecisions: wire.Dialect(wire.GeminiDecisions), wire.SystemOne: "systemone", wire.Embeddings: "openai-embeddings", wire.Rerank: "rerank", wire.Moderation: "openai-moderation", wire.OCR: "mistral-ocr", wire.Search: "perplexity-search", wire.InputTokens: "openai-input-tokens", wire.AnthropicCount: "anthropic-count-tokens", wire.GeminiCount: "gemini-count-tokens", wire.GeminiEmbeddings: "gemini-embeddings", wire.GeminiEmbeddingsBatch: "gemini-batch-embeddings", wire.BedrockCount: "bedrock-count-tokens"}
-		dialect = ids[family]
-		if dialect == "" {
-			return false, nil
-		}
+func (s *Inference) selectUnary(x *Run, family wire.Format, dialectOverride string, body []byte, pathModel, routeHeader string) (bool, error) {
+	explicit := dialectOverride != ""
+	dialect := cmp.Or(dialectOverride, registry.UnaryDialect(family))
+	if dialect == "" {
+		return false, nil
 	}
 	model := pathModel
 	if family == wire.Search && !explicit {
@@ -177,7 +175,7 @@ func (s *Planner) prepareUnary(ctx context.Context, x *Run) *fault.Error {
 	if e := x.dropIngressQuery(); e != nil {
 		return e
 	}
-	x.bind(unaryPlanner, authorize, false)
+	x.bindPrimaryRoute(s.planUnary, authorize, false)
 	return s.planNamed(ctx, x)
 }
 
@@ -189,49 +187,55 @@ func (s *Planner) planUnary(ctx context.Context, x *Run) *fault.Error {
 	if e := s.CheckRouteFidelity(ctx, x.Plan.Leg.Route); e != nil {
 		return e
 	}
+	session := planningSession{
+		kind: unaryPlanning, operation: x.OperationName(), surface: x.Identity.surfaceName(), mode: "unary",
+		unbounded: !registry.PolicyFor(x.OperationName()).BoundedWork,
+	}
 	budgetRoute := *x.Plan.Leg.Route
 	budgetRoute.CallerCostExempt = x.CallerCostExempt()
-	if !registry.PolicyFor(x.OperationName()).BoundedWork {
+	if session.unbounded {
 		if err := quota.UnboundedWorkLimits(x.AdmissionAuthority(x.Caller.authority), nil, nil, &budgetRoute, x.limitRoute()); err != nil {
 			return err
 		}
 	}
-	session := s.planning(x, unaryPlanning, x.Plan.Leg.Route, x.OperationName(), x.Identity.surfaceName(), "unary")
-	session.unbounded = !registry.PolicyFor(x.OperationName()).BoundedWork
 	options := s.selectionOptions(ctx, x)
 	options.Prepare = func(p routing.Provider, t routing.Target) (*routing.CandidatePreparation, error) {
-		// Decisions does not expose a provider-enforced output bound. An input
-		// estimate alone cannot enforce a token or spend cap on this request.
-		if !registry.PolicyFor(x.OperationName()).BoundedWork {
-			if _, _, limited := p.SharedTokenQuotaFor(t.ProviderModel); limited {
-				session.semantic = quota.UnboundedWorkBudget()
-				return nil, session.semantic
-			}
-			authority := x.AdmissionAuthority(x.Caller.authority)
-			if err := quota.UnboundedWorkLimits(authority, &p, nil, &budgetRoute, x.limitRoute()); err != nil {
-				session.semantic = err
+		if session.unbounded {
+			if err := x.checkUnboundedTarget(p, t, &budgetRoute, options.CredentialEligibility); err != nil {
+				session.preparationErr = err
 				return nil, err
-			}
-			for _, slot := range routing.SelectSlots(p, t.ProviderModel, *x.Plan.Leg.Route, x.Caller.keyID, x.OperationName(), x.Identity.surfaceName(), x.Input.mode, x.Plan.Leg.affinity) {
-				if options.CredentialEligibility != nil && slot.CredentialID != nil && options.CredentialEligibility(*slot.CredentialID) != routing.Eligible {
-					continue
-				}
-				if err := quota.UnboundedWorkLimits(authority, &p, &slot, &budgetRoute, x.limitRoute()); err != nil {
-					session.semantic = err
-					return nil, err
-				}
 			}
 		}
 		prepared, err := x.preparation().prepareCandidate(&p, t.ID, t.ProviderModel)
 		if err != nil {
-			session.semantic = err
+			session.preparationErr = err
 			return nil, err
 		}
 		return prepared, nil
 	}
-	_, _, failure := session.selectPlan(ctx, options)
-	return failure
+	return s.selectLeg(ctx, x, &session, options)
 }
+
+func (x *Run) checkUnboundedTarget(provider routing.Provider, target routing.Target, budgetRoute *routing.Route, eligibility func(string) routing.Eligibility) *fault.Error {
+	if _, _, limited := provider.SharedTokenQuotaFor(target.ProviderModel); limited {
+		return quota.UnboundedWorkBudget()
+	}
+	authority := x.AdmissionAuthority(x.Caller.authority)
+	if err := quota.UnboundedWorkLimits(authority, &provider, nil, budgetRoute, x.limitRoute()); err != nil {
+		return err
+	}
+	slots := routing.SelectSlots(provider, target.ProviderModel, *x.Plan.Leg.Route, x.Caller.keyID, x.OperationName(), x.Identity.surfaceName(), x.Input.mode, x.Plan.Leg.affinity)
+	for _, slot := range slots {
+		if eligibility != nil && slot.CredentialID != nil && eligibility(*slot.CredentialID) != routing.Eligible {
+			continue
+		}
+		if err := quota.UnboundedWorkLimits(authority, &provider, &slot, budgetRoute, x.limitRoute()); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (s *Inference) serveUnary(w http.ResponseWriter, r *http.Request, x *Run) (*Outcome, int) {
 	fail := func(e *fault.Error) (*Outcome, int) {
 		if x.Accounting.dispatched && e.Status >= 500 {

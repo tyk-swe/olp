@@ -28,7 +28,7 @@ func (s *Inference) ProbeGeneration(ctx context.Context, release *release.Releas
 			plan:  RoutePlan{historicalSnapshot: release.Snapshot().WithRoute(route), Leg: RouteLeg{Route: &route}},
 			model: modelInput{generation: generationCall{parsed: parsed}},
 		})
-	x.bind(inferencePlanner, nil, true)
+	x.bindPrimaryRoute(s.plan.planInference, nil, true)
 	defer s.settle.SettleAdmission(ctx, x)
 	if e := s.plan.planInference(ctx, x); e != nil {
 		return ProbeAttempt{Unplanned: e}

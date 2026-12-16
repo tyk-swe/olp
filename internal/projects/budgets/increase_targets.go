@@ -22,34 +22,35 @@ type BudgetTarget struct {
 	Value         string `json:"value,omitempty"`
 }
 
-func (t *BudgetTarget) validate() error {
+func (t BudgetTarget) normalized() (BudgetTarget, error) {
 	if !limits.ValidBudgetBoundary(t.Kind) {
-		return problem.Invalid("target.kind", "Choose a supported budget boundary.")
+		return BudgetTarget{}, problem.Invalid("target.kind", "Choose a supported budget boundary.")
 	}
+	normalized := t
 	if t.Kind != "installation" {
 		id, err := ids.Parse(t.ID)
 		if err != nil {
-			return problem.Invalid("target.id", "A resource UUID is required.")
+			return BudgetTarget{}, problem.Invalid("target.id", "A resource UUID is required.")
 		}
-		t.ID = id
+		normalized.ID = id
 	} else if t.ID != "" {
-		return problem.Invalid("target.id", "Installation targets have no resource ID.")
+		return BudgetTarget{}, problem.Invalid("target.id", "Installation targets have no resource ID.")
 	}
 	if (t.Kind == "key_route" && !ids.ValidRouteSlug(t.Route)) || (t.Kind != "key_route" && t.Route != "") {
-		return problem.Invalid("target.route", "Supply a route only for a key-route budget.")
+		return BudgetTarget{}, problem.Invalid("target.route", "Supply a route only for a key-route budget.")
 	}
 	identified := t.Kind == "key_end_user" || t.Kind == "project_end_user"
 	if (identified && !attribution.ValidEndUserDigest(t.EndUserDigest)) || (!identified && t.EndUserDigest != "") {
-		return problem.Invalid("target.end_user_digest", "Supply a digest only for an end-user budget.")
+		return BudgetTarget{}, problem.Invalid("target.end_user_digest", "Supply a digest only for an end-user budget.")
 	}
 	if t.Kind == "attribution" {
 		if !attribution.ValidKey(t.Label) || !attribution.ValidValue(t.Value) {
-			return problem.Invalid("target", "Supply a valid attribution label and value.")
+			return BudgetTarget{}, problem.Invalid("target", "Supply a valid attribution label and value.")
 		}
 	} else if t.Label != "" || t.Value != "" {
-		return problem.Invalid("target", "Labels belong only to attribution budgets.")
+		return BudgetTarget{}, problem.Invalid("target", "Labels belong only to attribution budgets.")
 	}
-	return nil
+	return normalized, nil
 }
 
 func costs(l keyauthority.AdmissionLimits) *keyauthority.BudgetPolicy {
@@ -57,9 +58,6 @@ func costs(l keyauthority.AdmissionLimits) *keyauthority.BudgetPolicy {
 }
 
 func (a *API) target(r *http.Request, tx pgx.Tx, p authz.Principal, t BudgetTarget) (string, *string, *keyauthority.BudgetPolicy, error) {
-	if err := t.validate(); err != nil {
-		return "", nil, nil, err
-	}
 	ctx := r.Context()
 	if t.Kind == "installation" {
 		if err := p.Authorize(authz.Settings); err != nil {

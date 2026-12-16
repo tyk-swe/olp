@@ -1,10 +1,10 @@
 import { isAmount } from '#lib/editing/formats.js';
-import { formProblem, normalizeDecimal, type Validation } from '#lib/editing/validation.js';
+import { normalizeDecimal } from '#lib/editing/validation.js';
 import { validRouteSlug } from '#lib/routeIdentity.js';
 import type { components } from '#lib/management/schema.js';
 import type { RouteBehavior } from './routeBehavior.js';
 import { validatePassthroughConfig } from './routePassthrough.js';
-import { providerModel, type EditableTarget, type RouteModelOption } from './routeTargetModel.js';
+import type { EditableTarget } from './routeTargetModel.js';
 
 export type RouteEditorValues = {
   slug: string;
@@ -17,18 +17,6 @@ export type RouteEditorValues = {
   behavior?: RouteBehavior;
   selectorsError?: string | null;
 };
-
-export function routeValidation(
-  values: RouteEditorValues,
-  inventory?: RouteModelOption[]
-): Validation<RouteEditorValues, 'targets'> {
-  const issue = validateRouteEditor(values);
-  if (issue) return formProblem(issue);
-  if (inventory && values.targets.some((target) => !providerModel(target, inventory))) {
-    return { ok: false, fieldErrors: { targets: 'Choose an available provider model for each target.' } };
-  }
-  return { ok: true, value: values };
-}
 
 export function validateRouteEditor(values: RouteEditorValues): string | null {
   if (!validRouteSlug(values.slug)) {

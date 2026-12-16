@@ -175,6 +175,53 @@ func TestSAMLFlowSecretsAreDiscardedWhenTheirSignInOrConfigurationEnds(t *testin
 	}
 }
 
+func TestFederatedUnlinkRotatesSessionsOnlyWithRemainingSignIn(t *testing.T) {
+	for _, tc := range []struct {
+		protocol, path, insert string
+	}{
+		{"oidc", "/api/v1/oidc/identities/", `INSERT INTO olp.oidc_identities(id,user_id,issuer,subject,email_at_link) VALUES($1,$2,'https://issuer.example','subject',$3)`},
+		{"saml", "/api/v1/profile/saml-identities/", `INSERT INTO olp.saml_identities(id,user_id,issuer,subject,email_at_link) VALUES($1,$2,'https://issuer.example','subject',$3)`},
+	} {
+		t.Run(tc.protocol, func(t *testing.T) {
+			t.Parallel()
+			pool, _ := harness.Database(t)
+			userID, address := identityOwner(t, pool)
+			id := uuid.NewString()
+			mustExec(t, pool, tc.insert, id, userID, address)
+			owner := identityHTTP(t, pool, userID)
+			session := verifiedSession(t, owner, userID)
+			mustExec(t, pool, `UPDATE olp.sessions SET auth_method=$1 WHERE id=$2`, tc.protocol, session.sessionID)
+			confirmed := confirmIdentity(t, session, tc.protocol+"_unlink")
+			mustExec(t, pool, `UPDATE olp.recent_auth SET resource_id=$1 WHERE session_id=$2`, id, session.sessionID)
+			mustExec(t, pool, `INSERT INTO olp.settings(key,value,etag,updated_by) VALUES('auth.local_login_enabled','false',$1,$2)`, uuid.NewString(), userID)
+
+			refused := confirmed.call(t, http.MethodDelete, tc.path+id, "", "")
+			if refused.status != http.StatusConflict || !strings.Contains(string(refused.body), "/last_sign_in_method") {
+				t.Fatalf("unlink without fallback = %d %s", refused.status, refused.body)
+			}
+
+			mustExec(t, pool, `UPDATE olp.settings SET value='true' WHERE key='auth.local_login_enabled'`)
+			unlinked := confirmed.call(t, http.MethodDelete, tc.path+id, "", "")
+			if unlinked.status != http.StatusNoContent {
+				t.Fatalf("retry unlink = %d %s", unlinked.status, unlinked.body)
+			}
+			var rotated, removed, audited bool
+			err := pool.QueryRow(t.Context(), `SELECT
+				(SELECT count(*)=1 AND bool_and(id NOT IN ($2,$3) AND auth_method=$4 AND mfa_verified)
+				 FROM olp.sessions WHERE user_id=$1),
+				NOT EXISTS(SELECT 1 FROM olp.oidc_identities WHERE id=$5
+				 UNION ALL SELECT 1 FROM olp.saml_identities WHERE id=$5),
+				(SELECT count(*)=1 FROM olp.audit
+				 WHERE actor_user_id=$1 AND resource_id=$5::uuid::text
+				 AND action=$6 AND resource_type=$7 AND outcome='success')`,
+				userID, owner.sessionID, session.sessionID, tc.protocol, id, tc.protocol+".unlink", tc.protocol+"_identity").Scan(&rotated, &removed, &audited)
+			if err != nil || !rotated || !removed || !audited {
+				t.Fatalf("rotated=%t removed=%t audited=%t err=%v", rotated, removed, audited, err)
+			}
+		})
+	}
+}
+
 func TestSetupNamesTheInstallationAndAdmitsOneOwner(t *testing.T) {
 	t.Parallel()
 	pool, _ := harness.Database(t)

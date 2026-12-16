@@ -1,7 +1,7 @@
-import { normalizeDecimal } from '#lib/editing/validation.js';
+import { formProblem, normalizeDecimal, type Validation } from '#lib/editing/validation.js';
 import type { CreateRouteDraftInput, ReplaceRouteDraftInput } from '#lib/features/routes/api.js';
 import { emptyBehavior, type RouteBehavior } from './routeBehavior.js';
-import type { RouteEditorValues } from './routeEditor.js';
+import { validateRouteEditor, type RouteEditorValues } from './routeEditor.js';
 import { canonicalHeaderName } from './routePassthrough.js';
 import { providerModel, type EditableTarget, type RouteModelOption } from './routeTargetModel.js';
 
@@ -58,32 +58,40 @@ function targetFields(target: EditableTarget) {
   };
 }
 
-export function buildCreateRouteDraftInput(
-  values: RouteEditorValues,
-  modelOptions: RouteModelOption[]
-): CreateRouteDraftInput {
+function routeFields(values: RouteEditorValues) {
   return {
     slug: values.slug.trim(),
-    project_id: values.projectId || null,
     operations: values.operations,
     ...attemptSettings(values),
     fidelity: values.fidelity,
-    ...behaviorFields(values.behavior),
-    targets: values.targets.map((target) => {
-      const model = providerModel(target, modelOptions);
-      if (!model) throw new Error(`Route target ${target.providerModelId} is not in the provider model inventory.`);
-      return { provider_id: model.providerId, provider_model: model.upstreamModel, ...targetFields(target) };
-    })
+    ...behaviorFields(values.behavior)
   };
 }
 
-export function buildReplaceRouteDraftInput(values: RouteEditorValues): ReplaceRouteDraftInput {
-  return {
-    slug: values.slug.trim(),
-    operations: values.operations,
-    ...attemptSettings(values),
-    fidelity: values.fidelity,
-    ...behaviorFields(values.behavior),
-    targets: values.targets.map((target) => ({ provider_model_id: target.providerModelId, ...targetFields(target) }))
-  };
+export function validateCreateRoute(
+  values: RouteEditorValues,
+  modelOptions: RouteModelOption[]
+): Validation<CreateRouteDraftInput, 'targets'> {
+  const issue = validateRouteEditor(values);
+  if (issue) return formProblem(issue);
+  const targets = values.targets.flatMap((target) => {
+    const model = providerModel(target, modelOptions);
+    return model
+      ? [{ provider_id: model.providerId, provider_model: model.upstreamModel, ...targetFields(target) }]
+      : [];
+  });
+  if (targets.length !== values.targets.length) {
+    return { ok: false, fieldErrors: { targets: 'Choose an available provider model for each target.' } };
+  }
+  return { ok: true, value: { ...routeFields(values), project_id: values.projectId || null, targets } };
+}
+
+export function validateReplaceRoute(values: RouteEditorValues): Validation<ReplaceRouteDraftInput, 'targets'> {
+  const issue = validateRouteEditor(values);
+  if (issue) return formProblem(issue);
+  const targets = values.targets.map((target) => ({
+    provider_model_id: target.providerModelId,
+    ...targetFields(target)
+  }));
+  return { ok: true, value: { ...routeFields(values), targets } };
 }

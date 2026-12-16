@@ -8,11 +8,13 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/tyk-swe/olp/internal/access"
+	"github.com/tyk-swe/olp/internal/limits"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/usage"
 	"github.com/tyk-swe/olp/internal/usage/ingest"
@@ -28,6 +30,10 @@ func TestUsagePersistsPinnedRateCardsAtLaterObservation(t *testing.T) {
 	if _, err := pool.Exec(t.Context(), `UPDATE olp.api_keys SET project_id=NULL WHERE id=$1`, fixture.keyID); err != nil {
 		t.Fatal(err)
 	}
+	agent, group := uuid.NewString(), uuid.NewString()
+	fixture.addKey(t, agent)
+	mustExec(t, pool, `INSERT INTO olp.budget_groups(id,name,project_id,etag,created_by,daily_cost_limit)
+		VALUES($1,'rate card',$2,$1,$3,100)`, group, fixture.projectID, fixture.ownerID)
 	providerRevision := uuid.NewString()
 	if _, err := pool.Exec(t.Context(), `INSERT INTO olp.provider_revisions(id,provider_id,revision,name,configuration,models,slots,source_etag,activated_by)
 		VALUES($1,$2,1,'Rate card fixture','{}','[]','[]',$1,$3)`, providerRevision, fixture.providerID, fixture.ownerID); err != nil {
@@ -55,6 +61,10 @@ func TestUsagePersistsPinnedRateCardsAtLaterObservation(t *testing.T) {
 			policy := json.RawMessage(test.policy)
 			attempt.Routing = &usage.Routing{ProviderRevisionID: providerRevision, Policy: &policy}
 			event := fixture.event(attempt)
+			event.AgentPrincipalID = agent
+			event.DelegationPairDigest = strings.Repeat("a", 64)
+			event.EndUserDigest = strings.Repeat("b", 64)
+			event.BudgetGroupID = &group
 			event.RequestCompletedAt = fixture.observedAt.Add(2 * time.Second)
 			event.Attempts[0].CompletedAt = event.RequestCompletedAt
 			event.ObservedAt = event.RequestCompletedAt
@@ -65,6 +75,21 @@ func TestUsagePersistsPinnedRateCardsAtLaterObservation(t *testing.T) {
 			result, err := ingest.PersistEvent(t.Context(), pool, accepted)
 			if err != nil || result.Outcome != ingest.PersistOutcomePersisted {
 				t.Fatalf("persist rate-card pin: outcome=%v error=%v", result.Outcome, err)
+			}
+			if replay, err := ingest.PersistEvent(t.Context(), pool, accepted); err != nil || replay.Outcome != ingest.PersistOutcomeDuplicate {
+				t.Fatalf("rate-card redelivery outcome=%v error=%v", replay.Outcome, err)
+			}
+			var balanced bool
+			err = pool.QueryRow(t.Context(), `WITH balances AS (
+				SELECT accrued,charged FROM olp.api_key_cost_windows WHERE api_key_id IN ($1,$2) AND window_kind='day'
+				UNION ALL SELECT accrued,charged FROM olp.budget_group_cost_windows WHERE budget_group_id=$3 AND window_kind='day'
+				UNION ALL SELECT accrued,charged FROM olp.end_user_cost_windows WHERE account_id=$4 AND window_kind='day'
+			), facts AS (
+				SELECT sum(estimated_cost) AS cost,sum(charge) AS charge FROM olp.attempt_usage_facts WHERE api_key_id=$1
+			) SELECT count(*)=4 AND bool_and(accrued=cost AND charged=charge) FROM balances CROSS JOIN facts`,
+				fixture.keyID, agent, group, limits.EndUserKeyID(fixture.keyID, event.EndUserDigest)).Scan(&balanced)
+			if err != nil || !balanced {
+				t.Fatalf("key, agent, group or end-user balance differs from persisted facts after redelivery: %v", err)
 			}
 			var revision string
 			var costMatches, chargeMatches bool

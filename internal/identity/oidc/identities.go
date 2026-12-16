@@ -166,22 +166,11 @@ func (s *API) unlinkOIDCIdentity(r *http.Request, _ authz.Principal) (httpkit.Re
 		if _, err := tx.Exec(r.Context(), "DELETE FROM olp.oidc_identities WHERE id=$1", id); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		if err := s.checks.EnsureRemainingSignIn(r, tx, s.access, p); err != nil {
-			return httpkit.Reply{}, access.Event{}, err
-		}
-		if err := s.checks.EnsureUsableOwner(r.Context(), tx, s.access.LocalLoginDisabled()); err != nil {
-			return httpkit.Reply{}, access.Event{}, err
-		}
-		strength, err := identity.SessionStrength(r.Context(), tx, p.SessionID)
+		session, err := s.sessions.FinishUnlink(r, tx, p, s.checks)
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		rotated, err := s.sessions.ChangeSignInMethod(r, tx, p.ID, strength)
-		if err != nil {
-			return httpkit.Reply{}, access.Event{}, err
-		}
-		rotated.Status, rotated.Body = 204, nil
-		return rotated, access.Event{Action: "oidc.unlink", Resource: "oidc_identity", ID: id}, nil
+		return session, access.Event{Action: "oidc.unlink", Resource: "oidc_identity", ID: id}, nil
 	})
 }
 

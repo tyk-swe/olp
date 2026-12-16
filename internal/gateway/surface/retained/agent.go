@@ -3,7 +3,6 @@ package retained
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"net/url"
 	"slices"
@@ -238,18 +237,10 @@ func (q agentRequest) admit(ctx context.Context, pin *kernel.Pin, route *routing
 func (q agentRequest) begin(ctx context.Context, pin *kernel.Pin, route *routing.Route, submission retainedSubmission) (*resources.Lifecycle, *fault.Error) {
 	e := q.endpoint
 	meta, _ := json.Marshal(map[string]string{"upstream_model": pin.Model, "contract_revision": retained.Revision})
-	version := retained.Revision
-	candidate := &resources.Resource{Kind: e.Kind, APIKeyID: q.x.Caller.KeyID(), RouteSlug: route.Slug, ProviderID: pin.Provider.ID, ProviderRevisionID: pin.Provider.RevisionID, RouteRevisionID: route.RevisionID, TargetID: pin.Target.ID, SlotID: pin.Slot.ID, CredentialID: pin.Slot.CredentialID, Metadata: meta, ContractVersion: &version}
-	lifecycle, err := q.server.lifecycle.BeginCreate(ctx, candidate, submission.identity)
-	if errors.Is(err, resources.ErrSubmissionConflict) {
-		return nil, retainedSubmissionConflict()
-	}
+	candidate := creationResource(e.Kind, q.x.Caller.KeyID(), pin, route, meta)
+	lifecycle, err := q.server.beginCreate(ctx, q.reply, candidate, submission.identity)
 	if err != nil {
-		return nil, fault.ServerError(503, "provider_state_unavailable", "The submission could not be persisted.")
-	}
-	q.reply.w.Header().Set("X-OLP-Resource-ID", lifecycle.Resource().ID)
-	if lifecycle.Existing() {
-		return nil, retainedSubmissionExists()
+		return nil, err
 	}
 	if err := lifecycle.Dispatch(ctx); err != nil {
 		return nil, fault.ServerError(503, "provider_state_unavailable", "The submission could not be fenced.")

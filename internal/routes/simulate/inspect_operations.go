@@ -52,15 +52,11 @@ func (s *Server) inspectorAnyRequest(raw json.RawMessage, operation, surface, mo
 		}
 		return nil, nil, request, nil
 	}
-	if dialect == "" {
-		defaults := map[string]string{"openai/decision": "openai-decisions", "gemini/decision": "gemini-decisions", "openai/embeddings": "openai-embeddings", "openai/rerank": "rerank", "openai/moderation": "openai-moderation", "openai/token_count": "openai-input-tokens", "openai/ocr": "mistral-ocr", "openai/search": "perplexity-search", "anthropic/token_count": "anthropic-count-tokens", "gemini/token_count": "gemini-count-tokens", "gemini/embeddings": "gemini-embeddings", "bedrock/token_count": "bedrock-count-tokens"}
-		dialect = defaults[surface+"/"+operation]
-	}
-	codec, ok := registry.Lookup(dialect)
-	if !ok || codec.Operation.ID != operation || mode != "unary" || surface != "native" && surface != codec.Surface {
+	codec, ok := registry.ResolveUnaryDialect(surface, operation, dialect)
+	if !ok || mode != "unary" {
 		return nil, nil, nil, problem.Invalid("dialect", "Choose a registered unary dialect for this operation and surface.")
 	}
-	request, err := unary.Parse(dialect, raw, 1<<20)
+	request, err := unary.Parse(codec.Identity.ID, raw, 1<<20)
 	if err != nil {
 		return nil, nil, nil, problem.Invalid("request", "Use a valid native operation source.")
 	}

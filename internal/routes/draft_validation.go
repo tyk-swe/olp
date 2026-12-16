@@ -13,7 +13,6 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/operations/registry"
 	"github.com/tyk-swe/olp/internal/domain/problem"
-
 	"github.com/tyk-swe/olp/internal/domain/retained"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/routing"
@@ -48,74 +47,92 @@ func SameProject(a, b *string) bool {
 	return *a == *b
 }
 
-func ValidateAndNormalizeDraftInput(ctx context.Context, q database.Queryer, in *DraftInput, projectID *string, existing []routing.PublishedTarget) ([]routing.PublishedTarget, error) {
-	if !ids.ValidRouteSlug(in.Slug) {
-		return nil, problem.Invalid("slug", "Use 1–128 letters, digits, dots, underscores, colons, @, or hyphens, starting with a letter or digit.")
+func positiveOr[T int | int64](value, fallback T) T {
+	if value > 0 {
+		return value
 	}
-	if len(in.Operations) == 0 {
-		in.Operations = []string{"generation"}
+	return fallback
+}
+
+func NormalizeOperations(operations []string) []string {
+	if len(operations) == 0 {
+		return []string{"generation"}
+	}
+	return slices.Compact(slices.Sorted(slices.Values(operations)))
+}
+
+func (in DraftInput) attemptBudget() int {
+	if in.MaxAttempts > 0 {
+		return in.MaxAttempts
+	}
+	if in.Passthrough != nil || slices.Contains(in.Operations, routing.PassthroughOperation) {
+		return 1
+	}
+	return 2
+}
+
+func PrepareDraft(ctx context.Context, q database.Queryer, in DraftInput, projectID *string, existing []routing.PublishedTarget, exposure *bool) (DraftContent, error) {
+	if !ids.ValidRouteSlug(in.Slug) {
+		return DraftContent{}, problem.Invalid("slug", "Use 1–128 letters, digits, dots, underscores, colons, @, or hyphens, starting with a letter or digit.")
 	}
 	for _, op := range in.Operations {
 		if !SupportsOperation(op) {
-			return nil, problem.Fail(422, "operation_unavailable", "The "+op+" operation is not available in this release.")
+			return DraftContent{}, problem.Fail(422, "operation_unavailable", "The "+op+" operation is not available in this release.")
 		}
 	}
-	in.Operations = slices.Compact(slices.Sorted(slices.Values(in.Operations)))
-	if in.OverallTimeoutMS <= 0 {
-		in.OverallTimeoutMS = 60000
+	timeout := positiveOr(in.OverallTimeoutMS, 60000)
+	if timeout > maxTimeoutMS {
+		return DraftContent{}, problem.Invalid("overall_timeout_ms", "Use a timeout from 1 to 3600000 milliseconds.")
 	}
-	if in.OverallTimeoutMS > maxTimeoutMS {
-		return nil, problem.Invalid("overall_timeout_ms", "Use a timeout from 1 to 3600000 milliseconds.")
+	attempts := in.attemptBudget()
+	if attempts > maxAttempts {
+		return DraftContent{}, problem.Invalid("max_attempts", "Use an attempt budget from 1 to 32767.")
 	}
-	if in.MaxAttempts <= 0 {
-		if slices.Contains(in.Operations, routing.PassthroughOperation) || in.Passthrough != nil {
-			in.MaxAttempts = 1
-		} else {
-			in.MaxAttempts = 2
-		}
-	}
-	if in.MaxAttempts > maxAttempts {
-		return nil, problem.Invalid("max_attempts", "Use an attempt budget from 1 to 32767.")
-	}
-	var fidelityErr error
-	in.Fidelity, fidelityErr = normalizedFidelity(in.Fidelity)
-	if fidelityErr != nil {
-		return nil, fidelityErr
-	}
-	targets, err := validateDraftTargets(ctx, q, in, projectID, existing)
+	fidelity, err := routing.DecodeFidelity(in.Fidelity)
 	if err != nil {
-		return nil, err
+		return DraftContent{}, problem.Invalid("fidelity", err.Error())
 	}
-	if err := validateDraftBehavior(ctx, q, in, targets); err != nil {
-		return nil, err
+	encoded, err := json.Marshal(fidelity)
+	if err != nil {
+		return DraftContent{}, err
 	}
-	return targets, nil
+	targets, err := validateDraftTargets(ctx, q, in.Targets, timeout, projectID, existing)
+	if err != nil {
+		return DraftContent{}, err
+	}
+	content := DraftContent{
+		Slug: in.Slug, Operations: NormalizeOperations(in.Operations), OverallTimeoutMS: timeout, MaxAttempts: attempts,
+		Targets: targets, Fidelity: encoded, Behavior: in.Behavior, ExposeUpstreamModels: exposure,
+	}
+	if err := validateDraftBehavior(content.routingRoute("", "", projectID, fidelity)); err != nil {
+		return DraftContent{}, err
+	}
+	if err := reserveOrdinarySlug(ctx, q, in.Slug); err != nil {
+		return DraftContent{}, err
+	}
+	return content, nil
 }
 
-func validateDraftTargets(ctx context.Context, q database.Queryer, in *DraftInput, projectID *string, existing []routing.PublishedTarget) ([]routing.PublishedTarget, error) {
-	if len(in.Targets) == 0 || len(in.Targets) > maxTargets {
+func validateDraftTargets(ctx context.Context, q database.Queryer, inputs []TargetInput, timeout int, projectID *string, existing []routing.PublishedTarget) ([]routing.PublishedTarget, error) {
+	if len(inputs) == 0 || len(inputs) > maxTargets {
 		return nil, problem.Invalid("targets", "Use 1–64 targets.")
 	}
-	previous := map[string]routing.PublishedTarget{}
+	previous := map[string]string{}
 	for _, t := range existing {
-		previous[t.ProviderModelID] = t
+		previous[t.ProviderModelID] = t.ID
 	}
-	targets := make([]routing.PublishedTarget, 0, len(in.Targets))
+	targets := make([]routing.PublishedTarget, 0, len(inputs))
 	seen := map[string]bool{}
-	for i, t := range in.Targets {
+	for i, t := range inputs {
 		if t.Priority < 0 || t.Priority > maxPriority {
 			return nil, problem.Invalid("targets.priority", "Use a priority from 0 to 32767.")
 		}
-		if t.Weight <= 0 {
-			t.Weight = 100
-		}
-		if t.Weight > maxTargetWeight {
+		weight := positiveOr(t.Weight, 100)
+		if weight > maxTargetWeight {
 			return nil, problem.Invalid("targets.weight", "Use a weight from 1 to 1000000.")
 		}
-		if t.TimeoutMS <= 0 {
-			t.TimeoutMS = in.OverallTimeoutMS
-		}
-		if t.TimeoutMS > in.OverallTimeoutMS {
+		targetTimeout := positiveOr(t.TimeoutMS, timeout)
+		if targetTimeout > timeout {
 			return nil, problem.Invalid("targets.timeout_ms", "Use a target timeout from 1 millisecond up to the overall timeout.")
 		}
 		if !routing.ValidTargetTags(t.Tags) {
@@ -126,19 +143,24 @@ func validateDraftTargets(ctx context.Context, q database.Queryer, in *DraftInpu
 				return nil, err
 			}
 		}
-		modelID, providerID, providerName, providerModel, err := lookupDraftTarget(ctx, q, t, projectID, i)
+		model, err := lookupDraftTarget(ctx, q, t, projectID, i)
 		if err != nil {
 			return nil, err
 		}
-		if seen[modelID] {
+		if seen[model.id] {
 			return nil, problem.Invalid("targets", "Each provider model may appear once per route.")
 		}
-		seen[modelID] = true
-		id := ids.New()
-		if prev, ok := previous[modelID]; ok {
-			id = prev.ID
+		seen[model.id] = true
+		id, known := previous[model.id]
+		if !known {
+			id = ids.New()
 		}
-		targets = append(targets, routing.PublishedTarget{ID: id, ProviderModelID: modelID, ProviderID: providerID, ProviderName: providerName, ProviderModel: providerModel, Priority: t.Priority, Weight: t.Weight, TimeoutMS: int64(t.TimeoutMS), Position: i, Tags: sortedTags(t.Tags), Shadow: t.Shadow})
+		targets = append(targets, routing.PublishedTarget{
+			ID: id, ProviderModelID: model.id, ProviderID: model.providerID,
+			ProviderName: model.providerName, ProviderModel: model.upstream,
+			Priority: t.Priority, Weight: weight, TimeoutMS: int64(targetTimeout),
+			Position: i, Tags: sortedTags(t.Tags), Shadow: t.Shadow,
+		})
 	}
 	if slices.IndexFunc(targets, func(t routing.PublishedTarget) bool { return t.Shadow == nil }) < 0 {
 		return nil, problem.Invalid("targets", "Declare at least one target that serves callers rather than shadowing them.")
@@ -146,57 +168,64 @@ func validateDraftTargets(ctx context.Context, q database.Queryer, in *DraftInpu
 	return targets, nil
 }
 
-func lookupDraftTarget(ctx context.Context, q database.Queryer, t TargetInput, projectID *string, i int) (modelID, providerID, providerName, providerModel string, err error) {
-	var providerProject *string
-	switch {
-	case t.ProviderModelID != nil:
-		if modelID, err = ids.Parse(*t.ProviderModelID); err != nil {
-			return "", "", "", "", problem.Invalid("targets.provider_model_id", "Use a provider model identifier.")
-		}
-		err = q.QueryRow(ctx, "SELECT p.id::text,p.name,m.upstream_model,p.project_id::text FROM olp.provider_models m JOIN olp.providers p ON p.id=m.provider_id WHERE m.id=$1 FOR KEY SHARE OF p, m", modelID).Scan(&providerID, &providerName, &providerModel, &providerProject)
-	case t.ProviderID != nil && t.ProviderModel != nil:
-		if providerID, err = ids.Parse(*t.ProviderID); err != nil {
-			return "", "", "", "", problem.Invalid("targets.provider_id", "Use a provider identifier.")
-		}
-		err = q.QueryRow(ctx, "SELECT m.id::text,p.name,m.upstream_model,p.project_id::text FROM olp.provider_models m JOIN olp.providers p ON p.id=m.provider_id WHERE p.id=$1 AND m.upstream_model=$2 FOR KEY SHARE OF p, m", providerID, *t.ProviderModel).Scan(&modelID, &providerName, &providerModel, &providerProject)
-	default:
-		return "", "", "", "", problem.Invalid("targets", "Name each target by provider_model_id or by provider_id and provider_model.")
-	}
-	if errors.Is(err, pgx.ErrNoRows) {
-		return "", "", "", "", problem.Invalid("targets."+strconv.Itoa(i)+".provider_model", "Target "+strconv.Itoa(i)+" names a model this installation does not know.")
-	}
-	if err != nil {
-		return "", "", "", "", err
-	}
-	if providerProject != nil && !SameProject(providerProject, projectID) {
-		return "", "", "", "", problem.Fail(422, "target_project_mismatch", "Target "+strconv.Itoa(i)+" belongs to a different project than the draft.")
-	}
-	return modelID, providerID, providerName, providerModel, nil
+type draftModel struct {
+	id, providerID, providerName, upstream string
+	projectID                              *string
 }
 
-func validateDraftBehavior(ctx context.Context, q database.Queryer, in *DraftInput, targets []routing.PublishedTarget) error {
-	behavior := in.Behavior
-	fidelity, _ := routing.DecodeFidelity(in.Fidelity)
-	if err := (routing.Route{Fidelity: fidelity, Behavior: behavior}).ValidateCaching(); err != nil {
+func lookupDraftTarget(ctx context.Context, q database.Queryer, t TargetInput, projectID *string, i int) (draftModel, error) {
+	var model draftModel
+	var err error
+	switch {
+	case t.ProviderModelID != nil:
+		if model.id, err = ids.Parse(*t.ProviderModelID); err != nil {
+			return draftModel{}, problem.Invalid("targets.provider_model_id", "Use a provider model identifier.")
+		}
+		err = q.QueryRow(ctx, "SELECT p.id::text,p.name,m.upstream_model,p.project_id::text FROM olp.provider_models m JOIN olp.providers p ON p.id=m.provider_id WHERE m.id=$1 FOR KEY SHARE OF p, m", model.id).Scan(&model.providerID, &model.providerName, &model.upstream, &model.projectID)
+	case t.ProviderID != nil && t.ProviderModel != nil:
+		if model.providerID, err = ids.Parse(*t.ProviderID); err != nil {
+			return draftModel{}, problem.Invalid("targets.provider_id", "Use a provider identifier.")
+		}
+		err = q.QueryRow(ctx, "SELECT m.id::text,p.name,m.upstream_model,p.project_id::text FROM olp.provider_models m JOIN olp.providers p ON p.id=m.provider_id WHERE p.id=$1 AND m.upstream_model=$2 FOR KEY SHARE OF p, m", model.providerID, *t.ProviderModel).Scan(&model.id, &model.providerName, &model.upstream, &model.projectID)
+	default:
+		return draftModel{}, problem.Invalid("targets", "Name each target by provider_model_id or by provider_id and provider_model.")
+	}
+	if errors.Is(err, pgx.ErrNoRows) {
+		return draftModel{}, problem.Invalid("targets."+strconv.Itoa(i)+".provider_model", "Target "+strconv.Itoa(i)+" names a model this installation does not know.")
+	}
+	if err != nil {
+		return draftModel{}, err
+	}
+	if model.projectID != nil && !SameProject(model.projectID, projectID) {
+		return draftModel{}, problem.Fail(422, "target_project_mismatch", "Target "+strconv.Itoa(i)+" belongs to a different project than the draft.")
+	}
+	return model, nil
+}
+
+func (d DraftContent) routingRoute(id, routingID string, project *string, fidelity routing.RouteFidelity) routing.Route {
+	return routing.Route{
+		ID: id, RoutingID: routingID, Slug: d.Slug, ProjectID: project, Fidelity: fidelity, Operations: d.Operations,
+		OverallTimeout: int64(d.OverallTimeoutMS), MaxAttempts: d.MaxAttempts, Targets: routing.TargetsFromPublished(d.Targets), Behavior: d.Behavior,
+	}
+}
+
+func validateDraftBehavior(route routing.Route) error {
+	if err := route.ValidateCaching(); err != nil {
 		return problem.Invalid("cache", err.Error())
 	}
 	tagged := func(tag string) bool {
-		return slices.ContainsFunc(targets, func(t routing.PublishedTarget) bool { return t.Shadow == nil && slices.Contains(t.Tags, tag) })
+		return slices.ContainsFunc(route.Targets, func(t routing.Target) bool { return t.Shadow == nil && slices.Contains(t.Tags, tag) })
 	}
-	if err := behavior.Validate(in.Slug, tagged); err != nil {
+	if err := route.Behavior.Validate(route.Slug, tagged); err != nil {
 		return err
 	}
-	if behavior.ResponsesMCPItems && fidelity.Strict() {
+	if route.ResponsesMCPItems && route.Fidelity.Strict() {
 		return problem.Invalid("responses_mcp_items", "Responses MCP items require transformed fidelity.")
-	}
-	route := routing.Route{Slug: in.Slug, Operations: in.Operations, OverallTimeout: int64(in.OverallTimeoutMS), MaxAttempts: in.MaxAttempts, Fidelity: fidelity, Behavior: behavior}
-	for _, t := range targets {
-		route.Targets = append(route.Targets, routing.Target{ID: t.ID, ProviderID: t.ProviderID, ProviderModel: t.ProviderModel, Priority: t.Priority, Weight: t.Weight, Timeout: t.TimeoutMS, RoutingID: t.ProviderModelID, Tags: t.Tags, Shadow: t.Shadow})
 	}
 	if err := route.ValidatePassthrough(); err != nil {
 		return PassthroughAccessError(err)
 	}
-	return reserveOrdinarySlug(ctx, q, in.Slug)
+	return nil
 }
 
 func sortedTags(tags []string) []string {

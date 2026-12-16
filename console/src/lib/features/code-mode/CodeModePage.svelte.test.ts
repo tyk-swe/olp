@@ -20,6 +20,7 @@ import SetupWizardAccountStep from '#lib/features/code-mode/setup/SetupWizardAcc
 import {
   runWizardProvision,
   validateWizardStep2,
+  type WizardProgress,
   type WizardSubmission
 } from '#lib/features/code-mode/setup/setupWizard.js';
 import {
@@ -54,6 +55,12 @@ function wizardSubmission(overrides: Partial<WizardSubmission> = {}): WizardSubm
     translation: false,
     ...overrides
   };
+}
+
+function wizardPlan(input: WizardSubmission) {
+  const checked = validateWizardStep2(input);
+  assert(checked.ok);
+  return checked.value;
 }
 
 type ManagementProps = ComponentProps<typeof CodeManagement>;
@@ -466,64 +473,90 @@ it('retains updated ETag after save succeeds and publish fails, and keeps dirty 
   expect(ifMatchHeaders).toEqual(['"etag-1"', '"etag-2"']);
 });
 
-it('reconciles pool edits on wizard retry and enables Antigravity translation', async () => {
-  const baseSubmission = wizardSubmission({
-    models: ['gemini-2.5-pro'],
+it('rejects incomplete wizard selections and invalid new accounts before provisioning', () => {
+  expect(validateWizardStep2(wizardSubmission({ selectedAccountId: '' })).ok).toBe(false);
+  expect(validateWizardStep2(wizardSubmission({ selectedPoolId: '' })).ok).toBe(false);
+  expect(
+    validateWizardStep2(
+      wizardSubmission({
+        accountMode: 'new',
+        accountName: 'Coding',
+        providerId: 'provider',
+        poolMode: 'new',
+        poolName: 'Pool'
+      })
+    )
+  ).toMatchObject({ ok: false, formError: 'Sign in or select an enrolled credential first.' });
+});
+
+it('saves normalized wizard requests and reconciles account and pool edits after a route conflict', async () => {
+  const input = wizardSubmission({
+    accountMode: 'new',
+    accountName: '  Coding  ',
+    providerId: 'provider',
+    credentialId: 'credential',
+    models: ['  native-a, native-b  '],
     poolMode: 'new',
-    selectedPoolId: '',
-    poolName: 'My Pool',
+    poolName: ' My Pool ',
     keyIds: ['key-1'],
     routeSlug: 'ag-coding',
     translationProvider: 'Antigravity'
   });
-  expect(validateWizardStep2(baseSubmission).ok).toBe(true);
-  expect(validateWizardStep2({ ...baseSubmission, translation: true }).ok).toBe(true);
-
-  const poolBodies: unknown[] = [];
-  let routeCreates = 0;
+  const account = codeAccount({ id: 'saved-account' });
+  const pool = codePool({ id: 'saved-pool', owner_user_id: 'saved-owner' });
+  const route = codeRoute({ slug: 'ag-coding-2' });
+  const createAccount = vi.fn<(request: Request) => typeof account>(() => account);
+  const updateAccount = vi.fn<(request: Request) => typeof account>(() => account);
+  const createPool = vi.fn<(request: Request) => typeof pool>(() => pool);
+  const updatePool = vi.fn<(request: Request) => typeof pool>(() => pool);
+  const createRoute = vi
+    .fn<(request: Request) => Response>(() => json(route))
+    .mockImplementationOnce(() => problem(409, 'Slug already exists'));
   serve(
     routes({
-      'POST /api/v1/code/pools': async (request) => {
-        poolBodies.push(await request.json());
-        return { id: 'pool-created', kind: 'personal', owner_user_id: 'user-1', etag: 'pool-etag-1' };
-      },
-      'PUT /api/v1/code/pools/pool-created': async (request) => {
-        poolBodies.push(await request.json());
-        return { id: 'pool-created', kind: 'personal', owner_user_id: 'user-1', etag: 'pool-etag-2' };
-      },
-      'POST /api/v1/code/routes': async (request) => {
-        routeCreates += 1;
-        if (routeCreates === 1) return problem(409, 'Slug already exists');
-        expect(((await request.json()) as { translation?: boolean }).translation).toBe(true);
-        return { id: 'route-created', slug: 'ag-coding-2', etag: 'r-1' };
-      },
-      'POST /api/v1/code/routes/route-created/publish': {
-        id: 'route-created',
-        slug: 'ag-coding-2',
-        revision: 1,
-        etag: 'r-2'
-      }
+      'POST /api/v1/code/accounts': createAccount,
+      [`PUT /api/v1/code/accounts/${account.id}`]: updateAccount,
+      'POST /api/v1/code/pools': createPool,
+      [`PUT /api/v1/code/pools/${pool.id}`]: updatePool,
+      'POST /api/v1/code/routes': createRoute,
+      [`POST /api/v1/code/routes/${route.id}/publish`]: route
     })
   );
 
-  let progress = { account: null, pool: null, route: null };
+  const progress = vi.fn<(next: WizardProgress) => void>();
   await expect(
-    runWizardProvision(
-      { ...baseSubmission, translation: true },
-      'req-1',
-      progress,
-      (next) => (progress = next as typeof progress)
-    )
-  ).rejects.toThrow();
+    runWizardProvision(wizardPlan(input), 'req-1', { account: null, pool: null, route: null }, progress)
+  ).rejects.toMatchObject({ problem: { status: 409 } });
+  const partial = progress.mock.lastCall?.[0];
+  assert(partial);
+  const edited = wizardPlan({ ...input, accountName: ' Edited ', keyIds: ['key-2'], routeSlug: ' ag-coding-2 ' });
+  await runWizardProvision(edited, 'req-2', partial, progress);
 
-  await runWizardProvision(
-    { ...baseSubmission, keyIds: ['key-1', 'key-2'], routeSlug: 'ag-coding-2' },
-    'req-2',
-    progress,
-    (next) => (progress = next as typeof progress)
-  );
-  expect(poolBodies).toHaveLength(2);
-  expect((poolBodies[1] as { api_key_ids: string[] }).api_key_ids).toEqual(['key-1', 'key-2']);
+  const models = ['native-a', 'native-b'];
+  expect(createAccount).toHaveBeenCalledOnce();
+  expect(createPool).toHaveBeenCalledOnce();
+  expect(updateAccount).toHaveBeenCalledOnce();
+  expect(updatePool).toHaveBeenCalledOnce();
+  expect(await createAccount.mock.calls[0][0].json()).toMatchObject({ name: 'Coding', models });
+  expect(await updateAccount.mock.calls[0][0].json()).toMatchObject({ name: 'Edited', models });
+  const membership = { account_ids: [account.id], account_weights: { [account.id]: 1 } };
+  expect(await createPool.mock.calls[0][0].json()).toMatchObject({
+    ...membership,
+    name: 'My Pool',
+    owner_user_id: input.userId,
+    api_key_ids: input.keyIds
+  });
+  expect(await updatePool.mock.calls[0][0].json()).toMatchObject({
+    ...membership,
+    owner_user_id: pool.owner_user_id,
+    api_key_ids: ['key-2']
+  });
+  expect(await createRoute.mock.calls[1][0].json()).toMatchObject({
+    slug: route.slug,
+    pool_id: pool.id,
+    models,
+    translation: true
+  });
 });
 
 it('keeps a Gemini draft editable without publishing until translation is enabled', async () => {
@@ -774,26 +807,22 @@ it('resumes pending wizard publication without rewriting the route after an unce
     })
   );
 
-  const submission = wizardSubmission();
+  const submission = wizardPlan(wizardSubmission());
 
-  let progress: { account: null; pool: null; route: CodeRoute | null; pendingPublishRequestId?: string | null } = {
-    account: null,
-    pool: null,
-    route: null
-  };
+  let progress: WizardProgress = { account: null, pool: null, route: null };
 
   await expect(
     runWizardProvision(submission, 'req-1', progress, (next) => {
-      progress = next as typeof progress;
+      progress = next;
     })
-  ).rejects.toThrow();
-  expect(progress.pendingPublishRequestId).toBe('req-1-publish');
+  ).rejects.toMatchObject({ problem: { status: 504 } });
+  expect(progress.pendingPublish?.requestId).toBe('req-1-publish');
 
   const published = await runWizardProvision(submission, 'req-2', progress, (next) => {
-    progress = next as typeof progress;
+    progress = next;
   });
   expect(published.revision).toBe(1);
-  expect(progress.pendingPublishRequestId).toBeNull();
+  expect(progress.pendingPublish).toBeUndefined();
   expect(calls).toEqual([
     'POST /api/v1/code/routes',
     'POST /api/v1/code/routes/route-1/publish',

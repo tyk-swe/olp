@@ -189,8 +189,22 @@ func DecodeRouteRevision(revision RouteRevision) (Route, error) {
 	if route.Behavior, err = DecodeBehavior(revision.Behavior); err != nil {
 		return Route{}, fmt.Errorf("route %s: %w", revision.Slug, err)
 	}
-	for _, target := range targets {
-		route.Targets = append(route.Targets, Target{ID: target.ID, ProviderID: target.ProviderID, ProviderModel: target.ProviderModel, Priority: target.Priority, Weight: target.Weight, Timeout: target.TimeoutMS, RoutingID: target.ProviderModelID, Tags: target.Tags, Shadow: target.Shadow})
-	}
+	route.Targets = TargetsFromPublished(targets)
 	return route, nil
+}
+
+func TargetsFromPublished(targets []PublishedTarget) []Target {
+	if len(targets) == 0 {
+		return nil
+	}
+	result := make([]Target, len(targets))
+	for i, target := range targets {
+		result[i] = Target{
+			ID: target.ID, RoutingID: target.ProviderModelID,
+			ProviderID: target.ProviderID, ProviderModel: target.ProviderModel,
+			Priority: target.Priority, Weight: target.Weight, Timeout: target.TimeoutMS,
+			Tags: target.Tags, Shadow: target.Shadow,
+		}
+	}
+	return result
 }

@@ -53,9 +53,15 @@ func TestBudgetTargetFields(t *testing.T) {
 				if mask&value != 0 {
 					target.Value = "blue"
 				}
-				err := target.validate()
-				if (err == nil) != (mask == required) || err == nil && required != 0 && target.ID != id {
-					t.Errorf("%+v: %v", target, err)
+				original := target
+				normalized, err := target.normalized()
+				if target != original {
+					t.Fatalf("normalization changed %+v to %+v", original, target)
+				}
+				want := original
+				want.ID = strings.ToLower(original.ID)
+				if (err == nil) != (mask == required) || err == nil && normalized != want {
+					t.Errorf("normalizing %+v returned %+v, %v", target, normalized, err)
 				}
 			}
 		})
@@ -67,7 +73,7 @@ func TestBudgetTargetFields(t *testing.T) {
 		{Kind: "key_end_user", ID: id, EndUserDigest: "abc"},
 		{Kind: "attribution", ID: id, Label: "bad key", Value: "blue"},
 	} {
-		if bad.validate() == nil {
+		if _, err := bad.normalized(); err == nil {
 			t.Errorf("accepted %+v", bad)
 		}
 	}

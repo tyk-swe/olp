@@ -12,7 +12,6 @@ import (
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/problem"
-	"github.com/tyk-swe/olp/internal/identity"
 	"github.com/tyk-swe/olp/internal/platform/database"
 )
 
@@ -121,22 +120,10 @@ func (s *API) unlinkSAML(r *http.Request, _ authz.Principal) (httpkit.Reply, err
 		if _, err := tx.Exec(r.Context(), "DELETE FROM olp.saml_identities WHERE id=$1 AND user_id=$2", id, p.ID); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		if err := s.checks.EnsureRemainingSignIn(r, tx, s.access, p); err != nil {
-			return httpkit.Reply{}, access.Event{}, err
-		}
-		if err := s.checks.EnsureUsableOwner(r.Context(), tx, s.access.LocalLoginDisabled()); err != nil {
-			return httpkit.Reply{}, access.Event{}, err
-		}
-		strength, err := identity.SessionStrength(r.Context(), tx, p.SessionID)
+		session, err := s.sessions.FinishUnlink(r, tx, p, s.checks)
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		session, err := s.sessions.ChangeSignInMethod(r, tx, p.ID, strength)
-		if err != nil {
-			return httpkit.Reply{}, access.Event{}, err
-		}
-		session.Status = 204
-		session.Body = nil
 		return session, access.Event{Action: "saml.unlink", Resource: "saml_identity", ID: id}, nil
 	})
 }

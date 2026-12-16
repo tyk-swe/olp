@@ -42,15 +42,19 @@ func TestDraftDefaultsAndProviderScope(t *testing.T) {
 	t.Parallel()
 	project := new(ids.New())
 	input := DraftInput{Slug: "chat", Targets: []TargetInput{{ProviderModelID: new(ids.New())}}}
-	targets, err := ValidateAndNormalizeDraftInput(t.Context(), draftLookup{}, &input, project, nil)
+	content, err := PrepareDraft(t.Context(), draftLookup{}, input, project, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if input.OverallTimeoutMS != 60000 || input.MaxAttempts != 2 || len(targets) != 1 || targets[0].Weight != 100 || targets[0].TimeoutMS != 60000 {
-		t.Fatalf("unexpected draft defaults %+v, targets %+v", input, targets)
+	if input.OverallTimeoutMS != 0 || input.MaxAttempts != 0 || input.Fidelity != nil || input.Operations != nil {
+		t.Fatalf("changed submitted input %+v", input)
+	}
+	targets := content.Targets
+	if !slices.Equal(content.Operations, []string{"generation"}) || string(content.Fidelity) != `{"mode":"strict"}` || content.OverallTimeoutMS != 60000 || content.MaxAttempts != 2 || len(targets) != 1 || targets[0].Weight != 100 || targets[0].TimeoutMS != 60000 {
+		t.Fatalf("unexpected draft defaults %+v, targets %+v", content, targets)
 	}
 	for _, scope := range []*string{nil, new(ids.New())} {
-		_, err := ValidateAndNormalizeDraftInput(t.Context(), draftLookup{project: project}, &input, scope, nil)
+		_, err := PrepareDraft(t.Context(), draftLookup{project: project}, input, scope, nil, nil)
 		if refusal, ok := errors.AsType[*problem.Problem](err); !ok || refusal.Code != "target_project_mismatch" {
 			t.Fatalf("out-of-scope provider returned %v", err)
 		}
@@ -59,8 +63,11 @@ func TestDraftDefaultsAndProviderScope(t *testing.T) {
 
 func TestDraftCanReferenceFutureRoutes(t *testing.T) {
 	t.Parallel()
-	d := &draft{behavior: []byte(`{"fallbacks":[{"route":"backup","on":["timeout"]}],"selectors":[{"id":"choose","route":"future"}]}`)}
-	if err := checkReferences(t.Context(), draftLookup{}, d); err != nil {
+	behavior := routing.Behavior{
+		Fallbacks: []routing.Fallback{{Route: "backup", On: []string{"timeout"}}},
+		Selectors: []routing.Selector{{ID: "choose", Route: "future"}},
+	}
+	if err := checkReferences(t.Context(), draftLookup{}, behavior); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -71,9 +78,10 @@ func TestDraftTargetEdits(t *testing.T) {
 	model, id := ids.New(), ids.New()
 	target := TargetInput{ProviderModelID: &model, Tags: []string{"west", "fast"}}
 	in := DraftInput{Slug: "chat", Operations: []string{"generation", "embeddings", "generation"}, Targets: []TargetInput{target}}
-	got, err := ValidateAndNormalizeDraftInput(t.Context(), draftLookup{}, &in, nil, []routing.PublishedTarget{{ID: id, ProviderModelID: model}})
-	if err != nil || len(got) != 1 || got[0].ID != id || !slices.Equal(got[0].Tags, []string{"fast", "west"}) ||
-		!slices.Equal(in.Operations, []string{"embeddings", "generation"}) {
+	got, err := PrepareDraft(t.Context(), draftLookup{}, in, nil, []routing.PublishedTarget{{ID: id, ProviderModelID: model}}, new(true))
+	if err != nil || got.ExposeUpstreamModels == nil || !*got.ExposeUpstreamModels || len(got.Targets) != 1 || got.Targets[0].ID != id || !slices.Equal(got.Targets[0].Tags, []string{"fast", "west"}) ||
+		!slices.Equal(got.Operations, []string{"embeddings", "generation"}) ||
+		!slices.Equal(in.Operations, []string{"generation", "embeddings", "generation"}) || !slices.Equal(in.Targets[0].Tags, []string{"west", "fast"}) {
 		t.Fatalf("edit %+v %+v %v", got, in, err)
 	}
 	for _, targets := range [][]TargetInput{
@@ -85,7 +93,7 @@ func TestDraftTargetEdits(t *testing.T) {
 		{{ProviderID: new(ids.New())}},
 	} {
 		bad := DraftInput{Slug: "chat", OverallTimeoutMS: 100, Targets: targets}
-		if _, err := ValidateAndNormalizeDraftInput(t.Context(), draftLookup{}, &bad, nil, nil); err == nil {
+		if _, err := PrepareDraft(t.Context(), draftLookup{}, bad, nil, nil, nil); err == nil {
 			t.Errorf("accepted %+v", targets)
 		}
 	}
@@ -122,8 +130,8 @@ func TestPolicyScopeAndDefaults(t *testing.T) {
 func TestPublicationRequiresLiveCapabilities(t *testing.T) {
 	t.Parallel()
 
-	d := &draft{
-		operations: []string{"generation", "embeddings"},
+	d := DraftContent{
+		Operations: []string{"generation", "embeddings"},
 		Targets:    []routing.PublishedTarget{{ProviderModelID: "a"}},
 	}
 	for want, target := range map[string]*resolved{
@@ -141,7 +149,7 @@ func TestPublicationRequiresLiveCapabilities(t *testing.T) {
 		if target != nil {
 			live["a"] = target
 		}
-		err := check(d, live)
+		_, err := publicationTargets(d.routingRoute("", "", nil, routing.RouteFidelity{}), d.Targets, live)
 		if want == "" && err == nil {
 			continue
 		}

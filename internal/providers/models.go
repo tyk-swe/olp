@@ -148,11 +148,7 @@ func (s *modelService) storeDiscoveredModels(ctx context.Context, tx pgx.Tx, cur
 		}
 	}
 	document.Options.Models = metadata
-	prepared, err := s.drafts.Prepare(ctx, tx, document)
-	if err != nil {
-		return err
-	}
-	changed, err := s.drafts.Configure(ctx, tx, current.ID, current.Name, prepared)
+	changed, err := s.drafts.updateDraft(ctx, tx, current, updateRequest{Name: current.Name, Configuration: document})
 	if err != nil {
 		return err
 	}
