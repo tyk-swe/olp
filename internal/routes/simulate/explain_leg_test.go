@@ -158,7 +158,7 @@ func TestExplainKeepsWeightedOrderWhenCallerCostExempt(t *testing.T) {
 	t.Parallel()
 	fixed := func(name string) string { return uuid.NewSHA1(uuid.Nil, []byte(name)).String() }
 	cheap, dear := fixed("cheap"), fixed("dear")
-	explain := func(exempt bool, strategy string) []inspectedDecision {
+	explain := func(exempt bool, strategy string, ceiling *string) []inspectedDecision {
 		t.Helper()
 		now := time.Now()
 		slots := []routing.Slot{{ID: uuid.NewString(), Name: "caller", Enabled: true, Weight: 1, CredentialID: new(uuid.NewString())}}
@@ -180,7 +180,7 @@ func TestExplainKeepsWeightedOrderWhenCallerCostExempt(t *testing.T) {
 		}
 		inputs := signals.New(signals.Data{RefreshedAt: now, Prices: []rates.RoutingPrice{price(cheap, "1", "10"), price(dear, "4", "2")}})
 		input := simulationInput{Operation: "generation", simulationOptions: simulationOptions{
-			Surface: "openai", Mode: "unary", Seed: "seed", Preferences: &routing.Preferences{Strategy: &strategy},
+			Surface: "openai", Mode: "unary", Seed: "seed", Preferences: &routing.Preferences{Strategy: &strategy, MaxCost: ceiling},
 			EstimatedInputTokens: new(int64(10000)), MaxOutputTokens: new(int64(1000)),
 		}}
 		s := NewAPI(&access.Server{}, Config{})
@@ -189,6 +189,9 @@ func TestExplainKeepsWeightedOrderWhenCallerCostExempt(t *testing.T) {
 		result, err := s.explain(state, snapshot, route, input)
 		if err != nil || len(result) != len(route.Targets) {
 			t.Fatalf("simulation: %+v %v", result, err)
+		}
+		if ceiling != nil {
+			return result
 		}
 		for _, decision := range result {
 			if decision.Attempt == nil {
@@ -200,14 +203,19 @@ func TestExplainKeepsWeightedOrderWhenCallerCostExempt(t *testing.T) {
 	providers := func(decisions []inspectedDecision) []string {
 		return []string{decisions[0].ProviderID, decisions[1].ProviderID}
 	}
-	if ranked := explain(false, "bounded_cost"); !slices.Equal(providers(ranked), []string{cheap, dear}) {
+	if ranked := explain(false, "bounded_cost", nil); !slices.Equal(providers(ranked), []string{cheap, dear}) {
 		t.Fatalf("a priced route is not ordered by upper estimate: %v", providers(ranked))
 	}
-	weighted := providers(explain(true, "weighted"))
+	weighted := providers(explain(true, "weighted", nil))
 	if slices.Equal(weighted, []string{cheap, dear}) {
 		t.Fatalf("fixture weights do not separate weighted from cost order: %v", weighted)
 	}
-	exempt := explain(true, "bounded_cost")
+	for _, decision := range explain(true, "bounded_cost", new("1")) {
+		if decision.Attempt != nil || decision.Eligible || ptr.Value(decision.Reason) != "cost_limit_exceeded" || decision.EstimatedCost == nil || decision.EstimatedCost.Maximum == "0" {
+			t.Fatalf("caller-paid estimate cannot satisfy an explicit ceiling: %+v", decision.Decision)
+		}
+	}
+	exempt := explain(true, "bounded_cost", nil)
 	if !slices.Equal(providers(exempt), weighted) {
 		t.Fatalf("exempt route ordered %v, the gateway dispatches %v", providers(exempt), weighted)
 	}

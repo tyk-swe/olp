@@ -3,17 +3,13 @@ package simulate
 import (
 	"slices"
 	"sync"
-	"time"
 
 	"github.com/tyk-swe/olp/internal/domain/operations/registry"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
-	"github.com/tyk-swe/olp/internal/media"
 	"github.com/tyk-swe/olp/internal/routing"
-	"github.com/tyk-swe/olp/internal/usage"
-	"github.com/tyk-swe/olp/internal/usage/rates"
 )
 
 func resolveSimulationAttribution(input simulationInput, key keyauthority.Authority) (keyauthority.Authority, error) {
@@ -99,12 +95,7 @@ func (p legPlan) options(prepare routing.PrepareCandidate, allowance int) routin
 		Context: p.ctx, KeyID: p.key.ID, Preferences: preferences, Inputs: p.inputs, TokenDemand: p.counted.fixed, Demand: p.counted.sourceDemand(),
 		CheckSlots: true, CredentialEligibility: p.eligibility,
 		Prepare: prepare, Supply: p.supply, Unhealthy: p.unhealthy, Now: now,
-		// A simulation reports what each target could cost and applies the
-		// caller's cost ceiling to the same worst case.
-		EstimateCost: true,
-		WorstCost: func(provider routing.Provider, target routing.Target, price *rates.RoutingPrice, discount *rates.RoutingDiscount) (routing.CostBound, bool) {
-			return simulatedWorstCost(p.input.Operation, p.mediaRequest, p.counted, provider, target, price, discount, now)
-		},
+		EstimateCost:     true,
 		CallerCostExempt: p.named.CallerCostExempt,
 	}
 	if !registry.PolicyFor(p.input.Operation).BoundedWork {
@@ -123,31 +114,4 @@ func (p legPlan) options(prepare routing.PrepareCandidate, allowance int) routin
 		options.Mirror = []byte(p.input.Seed)
 	}
 	return options
-}
-
-func simulatedWorstCost(operation string, mediaRequest *media.Request, counted *simulatedDemand, provider routing.Provider, target routing.Target, price *rates.RoutingPrice, discount *rates.RoutingDiscount, now time.Time) (routing.CostBound, bool) {
-	if !registry.PolicyFor(operation).BoundedWork || price == nil {
-		return routing.CostBound{}, false
-	}
-	if provider.CommitmentAt(now) != nil {
-		return routing.CostBound{}, true
-	}
-	if mediaRequest != nil {
-		seconds, video := mediaRequest.VideoSeconds()
-		if !video {
-			return routing.CostBound{}, false
-		}
-		cost, ok := price.Cost(usage.AttemptUsage{Evidence: usage.EvidenceUnobservedComplete, UsageQuantities: usage.UsageQuantities{MediaUnits: &seconds}}, now, true, discount)
-		return routing.CostBound{Cost: cost}, ok
-	}
-	if operation == "search" {
-		cost, ok := price.Cost(usage.AttemptUsage{Evidence: usage.EvidenceUnobservedComplete}, now, true, discount)
-		return routing.CostBound{Cost: cost}, ok
-	}
-	input, output, known := counted.costTokens(target, operation)
-	if !known {
-		return routing.CostBound{}, false
-	}
-	cost, ok := price.CostBound(input, output, output > 0, now, discount)
-	return routing.CostBound{Cost: cost, InputTokens: &input, OutputTokens: &output}, ok
 }

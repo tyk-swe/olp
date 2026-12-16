@@ -25,6 +25,9 @@ type Attempt struct {
 	PolicyDigest       string
 	VendorID           string
 	Price              *rates.RoutingPrice
+	Pricing            PricingInput
+	CostBound          *rates.Cost
+	Committed          bool
 	// Discount is the multiplier pinned at plan time; accounting prices the
 	// attempt under exactly it.
 	Discount    *rates.RoutingDiscount

@@ -183,7 +183,12 @@ func (v *View) Historical(provider Provider, route Route) (*View, error) {
 	return &View{snapshot: snapshot}, nil
 }
 
+func (v *View) commitmentAt(providerID string, at time.Time) *Commitment {
+	return v.snapshot.commitmentAt(providerID, at)
+}
+
 type selectionSource interface {
+	commitmentAt(string, time.Time) *Commitment
 	lookupRoute(string) (Route, bool)
 	lookupProvider(string) (Provider, bool)
 	resolvePolicy(Route, string, *Preferences) (EffectivePolicy, error)

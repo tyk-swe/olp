@@ -4,30 +4,16 @@ import (
 	"slices"
 	"time"
 
-	"github.com/tyk-swe/olp/internal/domain/operations/registry"
-	"github.com/tyk-swe/olp/internal/domain/operations/tokenization/estimate"
-	"github.com/tyk-swe/olp/internal/domain/retained"
 	"github.com/tyk-swe/olp/internal/routing"
-	"github.com/tyk-swe/olp/internal/usage"
 	"github.com/tyk-swe/olp/internal/usage/rates"
 )
 
 const ResourceEstimate = 100
 
-type FixedUsageBound struct {
-	Usage   usage.AttemptUsage
-	Bounded bool
-}
-
 type Pricing struct {
 	Operation string
 	StartedAt time.Time
-	Exempt    bool
 	Committed bool
-	Tokenless bool
-	Fixed     *FixedUsageBound
-	Estimate  int64
-	Tokens    func(*routing.Provider, string, string) (int64, int64, bool)
 }
 
 type Bounds struct {
@@ -45,82 +31,35 @@ func (b Bounds) Reservation(requestID string) CostReservation {
 	return CostReservation{Amount: b.Cost.String(), Charge: b.Charge.String(), RequestID: requestID}
 }
 
-func (p Pricing) fixedUsage() *FixedUsageBound {
-	if p.Fixed != nil {
-		return p.Fixed
-	}
-	if p.Tokenless || p.Operation == "search" || p.Operation == routing.PassthroughOperation || retained.Operation(p.Operation) {
-		return &FixedUsageBound{Bounded: true, Usage: usage.AttemptUsage{Evidence: usage.EvidenceUnobservedComplete}}
-	}
-	return nil
-}
-
-func (p Pricing) tokens(provider *routing.Provider, targetID, model string) (int64, int64, bool) {
-	if p.Tokens != nil {
-		return p.Tokens(provider, targetID, model)
-	}
-	if p.Operation == "generation" || p.Operation == "realtime" {
-		return max(ResourceEstimate, p.Estimate), estimate.DefaultOutputTokens, true
-	}
-	return max(ResourceEstimate, p.Estimate), 0, true
-}
-
-func (p Pricing) Target(provider routing.Provider, target routing.Target, price *rates.RoutingPrice, discount *rates.RoutingDiscount) (routing.CostBound, bool) {
-	if p.Exempt || price == nil || !registry.PolicyFor(p.Operation).BoundedWork {
-		return routing.CostBound{}, false
-	}
-	if p.Committed {
-		return routing.CostBound{}, true
-	}
-	if fixed := p.fixedUsage(); fixed != nil {
-		if !fixed.Bounded {
-			return routing.CostBound{}, false
-		}
-		cost, priced := price.Cost(fixed.Usage, p.StartedAt, true, discount)
-		return routing.CostBound{Cost: cost}, priced
-	}
-	input, reply, ok := p.tokens(&provider, target.ID, target.ProviderModel)
-	if !ok {
-		return routing.CostBound{}, false
-	}
-	cost, priced := price.CostBound(input, reply, reply > 0, p.StartedAt, discount)
-	return routing.CostBound{Cost: cost, InputTokens: &input, OutputTokens: &reply}, priced
-}
-
 func (p Pricing) Attempt(provider routing.Provider, attempt routing.Attempt, card *rates.RoutingCardRevision) Bounds {
-	if p.Exempt {
-		return Bounds{}
-	}
-	target := routing.Target{ID: attempt.TargetID, ProviderID: attempt.ProviderID, ProviderModel: attempt.UpstreamModel}
-	bound, priced := p.Target(provider, target, attempt.Price, attempt.Discount)
+	cost, priced := p.providerCost(attempt)
 	if card == nil {
-		return Bounds{Cost: bound.Cost, Charge: bound.Cost}
+		return Bounds{Cost: cost, Charge: cost}
 	}
-	if fixed := p.fixedUsage(); fixed != nil {
-		if !fixed.Bounded {
-			return Bounds{Cost: bound.Cost, Charge: bound.Cost}
-		}
-		var cost *rates.Cost
-		if attempt.Price != nil && (p.Committed || !registry.PolicyFor(p.Operation).BoundedWork) {
-			_, priced = attempt.Price.Cost(fixed.Usage, p.StartedAt, true, attempt.Discount)
-		}
+	if fixed := attempt.Pricing.Fixed(); fixed != nil {
+		var base *rates.Cost
 		if priced {
-			cost = &bound.Cost
+			base = &cost
 		}
-		charge, _ := card.Charge(fixed.Usage, p.StartedAt, true, cost, string(provider.Kind), provider.VendorID, attempt.UpstreamModel, p.Operation)
-		return Bounds{Cost: bound.Cost, Charge: charge}
+		charge, _ := card.Charge(*fixed, p.StartedAt, true, base, string(provider.Kind), provider.VendorID, attempt.UpstreamModel, p.Operation)
+		return Bounds{Cost: cost, Charge: charge}
 	}
-	input, reply, ok := func() (int64, int64, bool) {
-		if bound.InputTokens != nil && bound.OutputTokens != nil {
-			return *bound.InputTokens, *bound.OutputTokens, true
-		}
-		return p.tokens(&provider, attempt.TargetID, attempt.UpstreamModel)
-	}()
+	input, reply, ok := attempt.Pricing.Tokens()
 	if !ok {
-		return Bounds{Cost: bound.Cost}
+		return Bounds{Cost: cost}
 	}
-	charge, _ := card.ChargeBound(input, reply, reply > 0, p.StartedAt, bound.Cost, string(provider.Kind), provider.VendorID, attempt.UpstreamModel, p.Operation)
-	return Bounds{Cost: bound.Cost, Charge: charge}
+	charge, _ := card.ChargeBound(input, reply, reply > 0, p.StartedAt, cost, string(provider.Kind), provider.VendorID, attempt.UpstreamModel, p.Operation)
+	return Bounds{Cost: cost, Charge: charge}
+}
+
+func (p Pricing) providerCost(attempt routing.Attempt) (rates.Cost, bool) {
+	if p.Committed {
+		return rates.Cost{}, attempt.Price != nil
+	}
+	if attempt.CostBound != nil && !attempt.Committed {
+		return *attempt.CostBound, true
+	}
+	return attempt.Pricing.CostBound(attempt.Price, p.StartedAt, attempt.Discount)
 }
 
 func RouteBounds(attempts []routing.Attempt, remaining int, count func(routing.Attempt) int, price func(routing.Attempt) Bounds) Bounds {

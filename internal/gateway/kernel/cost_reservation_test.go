@@ -360,10 +360,7 @@ func TestRouteChargeBoundSortsDearestRetriesAndVideoCard(t *testing.T) {
 		Pricing: Pricing{
 			cardPinned: true,
 			cardRev:    loadedCardRevision(t, rates.RoutingCardRevision{Markup: "1.5"}),
-			fixedUsage: &quota.FixedUsageBound{
-				Bounded: true,
-				Usage:   usage.AttemptUsage{Evidence: usage.EvidenceUnobservedComplete, UsageQuantities: usage.UsageQuantities{MediaUnits: &seconds}},
-			},
+			fixedUsage: new(routing.MediaUsage(seconds, true)),
 		},
 	}
 	if hold := videoExec.attemptCostReservation(budgeted(), videoAttempt); hold.Amount != "1" || hold.Charge != "1.5" {

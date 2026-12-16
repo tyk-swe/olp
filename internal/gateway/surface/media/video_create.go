@@ -18,24 +18,13 @@ import (
 	"github.com/tyk-swe/olp/internal/media/transport"
 	"github.com/tyk-swe/olp/internal/platform/staging"
 	"github.com/tyk-swe/olp/internal/routing"
-	"github.com/tyk-swe/olp/internal/usage"
 )
 
-func videoCreateUsage(request *media.Request) quota.FixedUsageBound {
+func videoCreateUsage(request *media.Request) routing.PricingInput {
 	if request == nil {
-		return quota.FixedUsageBound{}
+		return routing.PricingInput{}
 	}
-	seconds, video := request.VideoSeconds()
-	if !video {
-		return quota.FixedUsageBound{}
-	}
-	return quota.FixedUsageBound{
-		Bounded: true,
-		Usage: usage.AttemptUsage{
-			Evidence:        usage.EvidenceUnobservedComplete,
-			UsageQuantities: usage.UsageQuantities{MediaUnits: &seconds},
-		},
-	}
+	return routing.MediaUsage(request.VideoSeconds())
 }
 
 func (s surface) readVideoCreate(w http.ResponseWriter, r *http.Request, authority keyauthority.Authority) (*staging.Form, *media.Request, *fault.Error) {

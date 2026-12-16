@@ -5,10 +5,12 @@ import (
 	"context"
 	"time"
 
+	"github.com/tyk-swe/olp/internal/domain/operations/tokenization/estimate"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/routing"
+	"github.com/tyk-swe/olp/internal/usage"
 	"github.com/tyk-swe/olp/internal/usage/rates"
 )
 
@@ -88,19 +90,35 @@ func (s *Planner) reserveSessionCost(ctx context.Context, x *Run, authority keya
 	return s.Admission.GrowCost(ctx, x.Accounting.lease, hold, ttl)
 }
 
-func (x *Run) pricing(providerID string) quota.Pricing {
-	pricing := quota.Pricing{
-		Operation: x.OperationName(), StartedAt: x.Identity.startedAt, Exempt: x.CallerCostExempt(),
-		Committed: x.committed(providerID, cmp.Or(x.Pricing.commitmentsAt, x.Identity.startedAt)),
-		Tokenless: x.Bindings.retained.Tokenless, Fixed: x.Pricing.fixedUsage, Estimate: x.Input.estimate,
+func (x *Run) pricingInput() routing.PricingInput {
+	if x.Pricing.fixedUsage != nil {
+		return *x.Pricing.fixedUsage
+	}
+	if x.Bindings.retained.Tokenless {
+		return routing.FixedUsage(usage.AttemptUsage{Evidence: usage.EvidenceUnobservedComplete})
 	}
 	if x.model.generation.parsed != nil || x.model.unary != nil {
-		pricing.Tokens = func(provider *routing.Provider, targetID, model string) (int64, int64, bool) {
-			admitted, err := x.preparation().attemptEstimate(provider, targetID, model)
-			return admitted.Input, admitted.Reply, err == nil
-		}
+		return routing.PricingInput{}
 	}
-	return pricing
+	input := max(quota.ResourceEstimate, x.Input.estimate)
+	if x.OperationName() == "generation" || x.OperationName() == "realtime" {
+		return routing.TokenExposure(input, estimate.DefaultOutputTokens)
+	}
+	return routing.TokenExposure(input, 0)
+}
+
+func (x *Run) attemptPricing(provider *routing.Provider, attempt routing.Attempt) routing.PricingInput {
+	if attempt.Pricing.Known() && x.model.workflow == nil {
+		return attempt.Pricing
+	}
+	if input := x.pricingInput().ForOperation(x.OperationName()); input.Known() || x.model.generation.parsed == nil && x.model.unary == nil {
+		return input
+	}
+	admitted, err := x.preparation().attemptEstimate(provider, attempt.TargetID, attempt.UpstreamModel)
+	if err != nil {
+		return routing.PricingInput{}
+	}
+	return routing.TokenExposure(admitted.Input, admitted.Reply).ForOperation(x.OperationName())
 }
 
 func (x *Run) attemptBounds(attempt routing.Attempt) quota.Bounds {
@@ -118,7 +136,16 @@ func (x *Run) attemptBounds(attempt routing.Attempt) quota.Bounds {
 	if !ok {
 		card = nil
 	}
-	return x.pricing(attempt.ProviderID).Attempt(provider, attempt, card)
+	pricing := quota.Pricing{
+		Operation: x.OperationName(), StartedAt: x.Identity.startedAt,
+		Committed: x.committed(attempt.ProviderID, cmp.Or(x.Pricing.commitmentsAt, x.Identity.startedAt)),
+	}
+	priced := attempt
+	priced.Pricing = x.attemptPricing(&provider, attempt)
+	if priced.Pricing != attempt.Pricing {
+		priced.CostBound = nil
+	}
+	return pricing.Attempt(provider, priced, card)
 }
 
 func (x *Run) committed(providerID string, at time.Time) bool {

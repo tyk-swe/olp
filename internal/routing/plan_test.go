@@ -361,10 +361,7 @@ func boundedCostOptions(now time.Time, prices map[string][2]string, demand Token
 		input, output := rate[0], rate[1]
 		inputs.Prices = append(inputs.Prices, *rates.NewRoutingPrice(rates.RoutingPrice{Price: rates.Price{ProviderID: &id, ProviderKind: "openai", Model: "wire-model", Operation: "generation", TokenRates: rates.TokenRates{InputPerMillion: &input, OutputPerMillion: &output}, Currency: "USD"}, RevisionID: uuid.NewString(), Revision: 1, EffectiveAt: now.Add(-time.Hour)}))
 	}
-	return Options{Inputs: signals.New(inputs), Now: now, TokenDemand: &demand, EstimateCost: true, Preferences: &preferences, WorstCost: func(_ Provider, _ Target, price *rates.RoutingPrice, discount *rates.RoutingDiscount) (CostBound, bool) {
-		cost, ok := price.CostBound(demand.EstimatedInputTokens, *demand.MaxOutputTokens, true, now, discount)
-		return CostBound{Cost: cost, InputTokens: &demand.EstimatedInputTokens, OutputTokens: demand.MaxOutputTokens}, ok
-	}}
+	return Options{Inputs: signals.New(inputs), Now: now, TokenDemand: &demand, EstimateCost: true, Preferences: &preferences}
 }
 
 func attemptProviders(plan Plan) []string {
@@ -479,6 +476,10 @@ func TestBoundedCostReportsCeilingApartFromEstimate(t *testing.T) {
 	if e != nil || !slices.Equal(attemptProviders(plan), []string{ids[0]}) {
 		t.Fatalf("ceiling attempts: %v %v", attemptProviders(plan), e)
 	}
+	unknown := decisionFor(plan, ids[2])
+	if unknown.Eligible || unknown.Reason == nil || *unknown.Reason != "cost_limit_exceeded" || unknown.EstimatedCost != nil {
+		t.Fatalf("unknown price admitted or estimated: %+v", unknown)
+	}
 	excluded := decisionFor(plan, ids[1])
 	if excluded.Reason == nil || *excluded.Reason != "cost_limit_exceeded" || excluded.EstimatedCost == nil || excluded.EstimatedCost.Maximum != "0.042" {
 		t.Fatalf("excluded decision: %+v", excluded)
@@ -486,6 +487,59 @@ func TestBoundedCostReportsCeilingApartFromEstimate(t *testing.T) {
 	for _, decision := range plan.Decisions {
 		if decision.MaxCost == nil || *decision.MaxCost != "0.025" {
 			t.Fatalf("effective ceiling missing: %+v", decision)
+		}
+	}
+}
+
+func TestPreparedUsageDrivesEstimateCeilingAndOrder(t *testing.T) {
+	t.Parallel()
+	s, slug, ids := planningFixture()
+	prices := map[string][2]string{ids[0]: {"1", "1"}, ids[1]: {"2", "2"}, ids[2]: {"3", "3"}}
+	options := boundedCostOptions(time.Now(), prices, TokenDemand{EstimatedInputTokens: 1}, Preferences{Strategy: new("bounded_cost"), MaxCost: new("0.002")})
+	options.Prepare = func(provider Provider, _ Target) (*CandidatePreparation, error) {
+		output := map[string]int64{ids[0]: 3000, ids[1]: 500, ids[2]: 100}[provider.ID]
+		return &CandidatePreparation{Demand: &TokenDemand{EstimatedInputTokens: 2}, Pricing: TokenExposure(4, output)}, nil
+	}
+	for _, preview := range []bool{true, false} {
+		request := options
+		request.EstimateCost = preview
+		plan, err := Select(&s, slug, "generation", "openai", "unary", nil, request)
+		if err != nil || !slices.Equal(attemptProviders(plan), []string{ids[2], ids[1]}) {
+			t.Fatalf("preview %v ordered %v, error %v", preview, attemptProviders(plan), err)
+		}
+		refused := decisionFor(plan, ids[0])
+		if refused.Reason == nil || *refused.Reason != "cost_limit_exceeded" {
+			t.Fatalf("expected prepared request to exceed ceiling, got %+v", refused)
+		}
+		if preview && (refused.EstimatedCost == nil || refused.EstimatedCost.Maximum != "0.003004") {
+			t.Fatalf("prepared cost missing from refusal: %+v", refused.EstimatedCost)
+		}
+	}
+}
+
+func TestSearchCeilingUsesFixedRequestPrice(t *testing.T) {
+	t.Parallel()
+	s, slug, ids := planningFixture()
+	route := s.Routes[slug]
+	route.Operations = []string{"search"}
+	s.Routes[slug] = route
+	for _, id := range ids {
+		p := s.Providers[id]
+		p.Capabilities = []Capability{{Model: "wire-model", Operation: "search", Surface: "openai", Mode: "unary"}}
+		s.Providers[id] = p
+	}
+	now := time.Now()
+	price := rates.NewRoutingPrice(rates.RoutingPrice{Price: rates.Price{ProviderKind: "openai", Model: "wire-model", Operation: "search", PerRequest: new("0.1"), Currency: "USD"}, RevisionID: uuid.NewString(), Revision: 1, EffectiveAt: now.Add(-time.Hour)})
+	inputs := signals.New(signals.Data{RefreshedAt: now, Prices: []rates.RoutingPrice{*price}})
+	for _, ceiling := range []string{"0.1", "0.09"} {
+		plan, err := Select(&s, slug, "search", "openai", "unary", nil, Options{Inputs: inputs, Now: now, EstimateCost: true, Preferences: &Preferences{MaxCost: &ceiling}})
+		if err != nil || len(plan.Decisions) != len(ids) {
+			t.Fatalf("search planning: %+v %v", plan, err)
+		}
+		for _, d := range plan.Decisions {
+			if d.Eligible != (ceiling == "0.1") || d.EstimatedCost == nil || d.EstimatedCost.Minimum != "0.1" || d.EstimatedCost.Maximum != "0.1" || d.EstimatedCost.ReservedOutputTokens != nil {
+				t.Fatalf("ceiling %s: eligible %v, estimate %+v", ceiling, d.Eligible, d.EstimatedCost)
+			}
 		}
 	}
 }

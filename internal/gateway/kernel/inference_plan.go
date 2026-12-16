@@ -94,7 +94,7 @@ func (s *Planner) planInference(ctx context.Context, call *Run) *fault.Error {
 	options.Live = call.Caller.actor == "api_key" && call.lineage.origin == ""
 	options.LazyPrepare = options.Live && !call.costBudgeted(call.Caller.authority) && !quota.NeedsCallerTokenEstimate(&call.Caller.authority, call.limitRoute())
 	options.Parameters = call.preparation().parametersFor(call.model.generation.parsed)
-	options.Demand = func(_ routing.Provider, target routing.Target) *routing.TokenDemand {
+	options.Demand = func(target routing.Target) *routing.TokenDemand {
 		preparation := call.preparation()
 		if preparation.usesPreparedInputOnly() {
 			return nil

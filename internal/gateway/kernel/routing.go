@@ -12,7 +12,6 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/workflow"
 	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/internal/usage"
-	"github.com/tyk-swe/olp/internal/usage/rates"
 )
 
 type RoutePlan struct {
@@ -86,9 +85,8 @@ func (s *Planner) selectionOptions(ctx context.Context, x *Run) routing.Options 
 	}
 	options.Unhealthy = s.health.Unhealthy()
 	options.Mirror = x.mirrorSeed()
-	options.WorstCost = func(provider routing.Provider, target routing.Target, price *rates.RoutingPrice, discount *rates.RoutingDiscount) (routing.CostBound, bool) {
-		return x.pricing(provider.ID).Target(provider, target, price, discount)
-	}
+	options.StartedAt = x.Identity.startedAt
+	options.Pricing = x.pricingInput()
 	// Only a route with selectors pays to describe the request to them.
 	if x.Plan.Leg.Route != nil && len(x.Plan.Leg.Route.Selectors) > 0 {
 		options.Features = x.features()

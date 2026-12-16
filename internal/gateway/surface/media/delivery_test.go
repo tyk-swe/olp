@@ -440,7 +440,7 @@ func TestVideoUsageIsChargedOnlyOnCreation(t *testing.T) {
 		t.Fatal(bad)
 	}
 	reserve := videoCreateUsage(request)
-	if !reserve.Bounded || reserve.Usage.MediaUnits == nil || *reserve.Usage.MediaUnits != "7" {
+	if reserve.Fixed() == nil || reserve.Fixed().MediaUnits == nil || *reserve.Fixed().MediaUnits != "7" {
 		t.Fatalf("reservation %+v", reserve)
 	}
 	result := &transport.Result{Payload: transport.Video{VideoJobResult: &media.VideoJobResult{Seconds: new("6")}}}

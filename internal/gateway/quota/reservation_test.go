@@ -204,11 +204,8 @@ func TestRouteWorstCaseAndSettledPricing(t *testing.T) {
 			PerRequest: new("3"),
 		},
 	})
-	pricing := Pricing{
-		Operation: "generation",
-		Tokens:    func(*routing.Provider, string, string) (int64, int64, bool) { return 1000000, 500000, true },
-	}
-	estimate := pricing.Attempt(routing.Provider{}, routing.Attempt{Price: price}, nil)
+	pricing := Pricing{Operation: "generation"}
+	estimate := pricing.Attempt(routing.Provider{}, routing.Attempt{Price: price, Pricing: routing.TokenExposure(1000000, 500000)}, nil)
 	if estimate.Cost.Cmp(amount(t, "5")) != 0 || estimate.Charge.Cmp(estimate.Cost) != 0 {
 		t.Fatal(estimate)
 	}

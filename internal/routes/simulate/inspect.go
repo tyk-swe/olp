@@ -225,21 +225,10 @@ func (p legPlan) inspectionAccept() (routing.PrepareCandidate, map[string]*inter
 
 func inspectionEffectivePrep(demand *simulatedDemand, request *wire.Request, target routing.Target) *routing.CandidatePreparation {
 	if request == nil {
-		return &routing.CandidatePreparation{Demand: demand.source(target)}
+		return nil
 	}
-	output := demand.outputBound(request)
-	var resolved *routing.TokenDemand
-	if prepared := demand.prepared(target, request); prepared != nil || output != nil {
-		resolved = &routing.TokenDemand{MaxOutputTokens: output}
-		if prepared != nil {
-			resolved.EstimatedInputTokens = prepared.EstimatedInputTokens
-			resolved.CostInputTokens = prepared.CostInputTokens
-			if output == nil {
-				resolved.MaxOutputTokens = prepared.MaxOutputTokens
-			}
-		}
-	}
-	return &routing.CandidatePreparation{Parameters: sync.OnceValue(func() []string { return protocols.ParameterNames(request) }), Demand: resolved}
+	resolved, pricing := demand.prepared(target, request)
+	return &routing.CandidatePreparation{Parameters: sync.OnceValue(func() []string { return protocols.ParameterNames(request) }), Demand: resolved, Pricing: pricing}
 }
 
 func (p legPlan) previewPromptKey() string {

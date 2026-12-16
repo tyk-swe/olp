@@ -118,7 +118,7 @@ type Pricing struct {
 	cardPinned         bool
 	cardRev            *rates.RoutingCardRevision
 	routingInputs      *signals.Inputs
-	fixedUsage         *quota.FixedUsageBound
+	fixedUsage         *routing.PricingInput
 }
 
 type generationCall struct {
@@ -157,7 +157,7 @@ func (x *Input) SetStrictServing(fn func(targetID string) (oif.ServingIdentity, 
 	x.strictServing = fn
 }
 
-func (x *Pricing) SetFixedUsage(bound quota.FixedUsageBound) { x.fixedUsage = &bound }
+func (x *Pricing) SetFixedUsage(bound routing.PricingInput) { x.fixedUsage = &bound }
 
 func (x *Input) SemanticHeaders() http.Header { return x.semantics.semanticHeaders }
 
