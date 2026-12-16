@@ -78,7 +78,7 @@ CREATE TABLE olp.batch_settlements (
     CONSTRAINT batch_settlements_check1 CHECK (((state = ANY (ARRAY['settled'::text, 'uncertain'::text])) = (closed_at IS NOT NULL))),
     CONSTRAINT batch_settlements_expected_results_check CHECK ((expected_results >= 0)),
     CONSTRAINT batch_settlements_last_error_class_check CHECK (((last_error_class IS NULL) OR (octet_length(last_error_class) <= 120))),
-    CONSTRAINT batch_settlements_line_operation_check CHECK ((line_operation = ANY (ARRAY['generation'::text, 'embeddings'::text]))),
+    CONSTRAINT batch_settlements_line_operation_check CHECK ((line_operation = ANY (ARRAY['generation'::text, 'embeddings'::text, 'moderation'::text]))),
     CONSTRAINT batch_settlements_state_check CHECK ((state = ANY (ARRAY['submitting'::text, 'submission_unknown'::text, 'active'::text, 'settling'::text, 'settled'::text, 'uncertain'::text, 'conflict'::text]))),
     CONSTRAINT batch_settlements_surface_check CHECK ((surface = ANY (ARRAY['openai'::text, 'anthropic'::text, 'gemini'::text, 'native'::text]))),
     CONSTRAINT batch_settlements_upstream_id_check CHECK (((upstream_id IS NULL) OR ((octet_length(upstream_id) >= 1) AND (octet_length(upstream_id) <= 512))))
@@ -262,8 +262,8 @@ END $$;
 CREATE TABLE olp.code_accounts (
     id uuid NOT NULL,
     project_id uuid NOT NULL,
-    provider_id uuid NOT NULL,
-    credential_id uuid NOT NULL,
+    provider_id uuid,
+    credential_id uuid,
     principal text NOT NULL,
     name text NOT NULL,
     enabled boolean DEFAULT true NOT NULL,
@@ -281,6 +281,8 @@ CREATE TABLE olp.code_accounts (
     allowance_read_at timestamp with time zone,
     max_concurrency integer,
     draining boolean DEFAULT false NOT NULL,
+    runner_id uuid,
+    CONSTRAINT code_account_source CHECK ((((runner_id IS NULL) AND (provider_id IS NOT NULL) AND (credential_id IS NOT NULL)) OR ((runner_id IS NOT NULL) AND (runner_id = id) AND (provider_id IS NULL) AND (credential_id IS NULL)))),
     CONSTRAINT code_accounts_health_check CHECK ((health = ANY (ARRAY['unknown'::text, 'healthy'::text, 'unavailable'::text, 'quota_limited'::text]))),
     CONSTRAINT code_accounts_max_concurrency_check CHECK ((max_concurrency > 0))
 );
@@ -432,7 +434,7 @@ CREATE TABLE olp.attempt_usage_facts (
     CONSTRAINT attempt_usage_cache_detail_subset CHECK ((((cache_write_5m_input_tokens IS NULL) AND (cache_write_1h_input_tokens IS NULL)) OR ((cache_write_input_tokens IS NOT NULL) AND ((COALESCE(cache_write_5m_input_tokens, (0)::bigint) + COALESCE(cache_write_1h_input_tokens, (0)::bigint)) <= cache_write_input_tokens)))),
     CONSTRAINT attempt_usage_cache_subset CHECK ((((cached_input_tokens IS NULL) AND (cache_write_input_tokens IS NULL)) OR ((input_tokens IS NOT NULL) AND ((COALESCE(cached_input_tokens, (0)::bigint) + COALESCE(cache_write_input_tokens, (0)::bigint)) <= input_tokens)))),
     CONSTRAINT attempt_usage_facts_attempt_ordinal_check CHECK ((attempt_ordinal > 0)),
-    CONSTRAINT attempt_usage_facts_attribution_check CHECK (((jsonb_typeof(attribution) = 'object'::text) AND (octet_length((attribution)::text) <= 1024))),
+    CONSTRAINT attempt_usage_facts_attribution_check CHECK (((jsonb_typeof(attribution) = 'object'::text) AND (octet_length((attribution)::text) <= 8192))),
     CONSTRAINT attempt_usage_facts_audio_input_tokens_check CHECK (((audio_input_tokens IS NULL) OR (audio_input_tokens >= 0))),
     CONSTRAINT attempt_usage_facts_audio_output_tokens_check CHECK (((audio_output_tokens IS NULL) OR (audio_output_tokens >= 0))),
     CONSTRAINT attempt_usage_facts_baseline_check CHECK (((baseline_cost IS NULL) OR (selector IS NOT NULL))),
@@ -471,7 +473,7 @@ CREATE TABLE olp.attempt_usage_facts (
     CONSTRAINT attempt_usage_facts_not_billable_check CHECK (((charge_status <> 'not_billable'::text) OR ((NOT usage_observed) AND usage_complete AND (NOT unpriced) AND (estimated_cost IS NULL) AND (pricing_revision_id IS NULL)))),
     CONSTRAINT attempt_usage_facts_output_tokens_check CHECK (((output_tokens IS NULL) OR (output_tokens >= 0))),
     CONSTRAINT attempt_usage_facts_priced_check CHECK (((estimated_cost IS NULL) OR ((charge_status = 'billable'::text) AND usage_complete AND (NOT unpriced)))),
-    CONSTRAINT attempt_usage_facts_selector_check CHECK ((selector ~ '^[a-z0-9][a-z0-9-]{0,62}$'::text)),
+    CONSTRAINT attempt_usage_facts_selector_check CHECK ((selector ~ '^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$'::text)),
     CONSTRAINT attempt_usage_facts_storage_byte_seconds_check CHECK ((storage_byte_seconds >= (0)::numeric)),
     CONSTRAINT attempt_usage_facts_surface_check CHECK ((surface ~ '^[a-z][a-z0-9_-]{0,95}$'::text)),
     CONSTRAINT attempt_usage_facts_tool_calls_check CHECK (((jsonb_typeof(tool_calls) = 'object'::text) AND (octet_length((tool_calls)::text) <= 1024))),
@@ -518,145 +520,6 @@ CREATE FUNCTION olp.commitment_fact_payload(f olp.attempt_usage_facts) RETURNS j
  'caller_credential',(f).caller_credential,
  'cost_lines',(f).cost_lines) $$;
 
-CREATE TABLE olp.attempt_usage_hourly (
-    bucket timestamp with time zone NOT NULL,
-    route_slug text NOT NULL,
-    provider_id uuid NOT NULL,
-    upstream_model text NOT NULL,
-    operation text NOT NULL,
-    surface text NOT NULL,
-    api_key_id uuid,
-    request_count bigint NOT NULL,
-    provider_request_count bigint NOT NULL,
-    model_request_count bigint NOT NULL,
-    target_request_count bigint NOT NULL,
-    input_tokens numeric(30,0) NOT NULL,
-    output_tokens numeric(30,0) NOT NULL,
-    cached_input_tokens numeric(30,0) NOT NULL,
-    media_units numeric(30,6) NOT NULL,
-    estimated_cost numeric(30,12),
-    request_unpriced_count bigint NOT NULL,
-    provider_unpriced_count bigint NOT NULL,
-    model_unpriced_count bigint NOT NULL,
-    target_unpriced_count bigint NOT NULL,
-    request_incomplete_count bigint NOT NULL,
-    provider_incomplete_count bigint NOT NULL,
-    model_incomplete_count bigint NOT NULL,
-    target_incomplete_count bigint NOT NULL,
-    currency character(3),
-    unpriced_attempt_count bigint DEFAULT 0 NOT NULL,
-    budget_group_id uuid,
-    cache_write_input_tokens numeric(30,0) DEFAULT 0 NOT NULL,
-    cache_write_5m_input_tokens numeric(30,0) DEFAULT 0 NOT NULL,
-    cache_write_1h_input_tokens numeric(30,0) DEFAULT 0 NOT NULL,
-    attribution jsonb DEFAULT '{}'::jsonb NOT NULL,
-    estimate_provenance text DEFAULT ''::text NOT NULL,
-    model_family text DEFAULT ''::text NOT NULL,
-    estimated_input_tokens numeric(30,0) DEFAULT 0 NOT NULL,
-    estimate_reported_input_tokens numeric(30,0) DEFAULT 0 NOT NULL,
-    estimate_attempt_count bigint DEFAULT 0 NOT NULL,
-    end_user_digest text DEFAULT ''::text NOT NULL,
-    budget_bucket timestamp with time zone NOT NULL,
-    budget_exempt boolean DEFAULT false NOT NULL,
-    audio_input_tokens numeric(30,0) DEFAULT 0 NOT NULL,
-    cached_audio_input_tokens numeric(30,0) DEFAULT 0 NOT NULL,
-    audio_output_tokens numeric(30,0) DEFAULT 0 NOT NULL,
-    image_input_tokens numeric(30,0) DEFAULT 0 NOT NULL,
-    cached_image_input_tokens numeric(30,0) DEFAULT 0 NOT NULL,
-    image_output_tokens numeric(30,0) DEFAULT 0 NOT NULL,
-    commitment_weight numeric(30,12) DEFAULT 0 NOT NULL,
-    commitment_amount numeric(24,12),
-    commitment_period text,
-    charge numeric(30,12),
-    uncharged_attempt_count bigint DEFAULT 0 NOT NULL,
-    list_cost numeric(30,12),
-    contracted_cost numeric(30,12),
-    cache_budget_cost numeric(24,12) DEFAULT 0 NOT NULL,
-    cache_budget_charge numeric(24,12) DEFAULT 0 NOT NULL,
-    provider_cache_hit_count bigint DEFAULT 0 NOT NULL,
-    training_tokens numeric DEFAULT 0 NOT NULL,
-    storage_byte_seconds numeric DEFAULT 0 NOT NULL,
-    cache_token_seconds numeric DEFAULT 0 NOT NULL,
-    container_sessions jsonb DEFAULT '{}'::jsonb NOT NULL,
-    agent_principal_id uuid,
-    delegation_pair_digest text DEFAULT ''::text NOT NULL,
-    focus_cost_detail_missing boolean DEFAULT true NOT NULL,
-    focus_charge_detail_missing boolean DEFAULT true NOT NULL,
-    no_applicable_price_count bigint DEFAULT 0 NOT NULL,
-    missing_price_component_count bigint DEFAULT 0 NOT NULL,
-    incomplete_usage_unpriced_count bigint DEFAULT 0 NOT NULL,
-    caller_credential boolean DEFAULT false NOT NULL,
-    reconcil_caller_attempts bigint DEFAULT 0 NOT NULL,
-    CONSTRAINT attempt_usage_hourly_attribution_check CHECK (((jsonb_typeof(attribution) = 'object'::text) AND (octet_length((attribution)::text) <= 1024))),
-    CONSTRAINT attempt_usage_hourly_audio_input_tokens_check CHECK ((audio_input_tokens >= (0)::numeric)),
-    CONSTRAINT attempt_usage_hourly_audio_output_tokens_check CHECK ((audio_output_tokens >= (0)::numeric)),
-    CONSTRAINT attempt_usage_hourly_cache_budget_charge_check CHECK ((cache_budget_charge >= (0)::numeric)),
-    CONSTRAINT attempt_usage_hourly_cache_budget_cost_check CHECK ((cache_budget_cost >= (0)::numeric)),
-    CONSTRAINT attempt_usage_hourly_cache_token_seconds_check CHECK ((cache_token_seconds >= (0)::numeric)),
-    CONSTRAINT attempt_usage_hourly_cache_write_1h_input_tokens_check CHECK ((cache_write_1h_input_tokens >= (0)::numeric)),
-    CONSTRAINT attempt_usage_hourly_cache_write_5m_input_tokens_check CHECK ((cache_write_5m_input_tokens >= (0)::numeric)),
-    CONSTRAINT attempt_usage_hourly_cache_write_input_tokens_check CHECK ((cache_write_input_tokens >= (0)::numeric)),
-    CONSTRAINT attempt_usage_hourly_cached_audio_input_tokens_check CHECK ((cached_audio_input_tokens >= (0)::numeric)),
-    CONSTRAINT attempt_usage_hourly_cached_image_input_tokens_check CHECK ((cached_image_input_tokens >= (0)::numeric)),
-    CONSTRAINT attempt_usage_hourly_cached_input_tokens_check CHECK ((cached_input_tokens >= (0)::numeric)),
-    CONSTRAINT attempt_usage_hourly_check CHECK (((provider_cache_hit_count >= 0) AND (provider_cache_hit_count <= provider_request_count))),
-    CONSTRAINT attempt_usage_hourly_commitment_period_check CHECK ((commitment_period = ANY (ARRAY['hour'::text, 'day'::text, 'month'::text]))),
-    CONSTRAINT attempt_usage_hourly_contracted_cost_check CHECK ((contracted_cost >= (0)::numeric)),
-    CONSTRAINT attempt_usage_hourly_currency_check CHECK (((currency IS NULL) OR (((currency)::text = upper((currency)::text)) AND (btrim((currency)::text) ~ '^[A-Z]{3}$'::text)))),
-    CONSTRAINT attempt_usage_hourly_end_user_digest_check CHECK (((end_user_digest = ''::text) OR (end_user_digest ~ '^[0-9a-f]{64}$'::text))),
-    CONSTRAINT attempt_usage_hourly_estimate_attempt_count_check CHECK ((estimate_attempt_count >= 0)),
-    CONSTRAINT attempt_usage_hourly_estimate_provenance_check CHECK ((estimate_provenance = ANY (ARRAY[''::text, 'tokenizer'::text, 'calibrated'::text, 'heuristic'::text]))),
-    CONSTRAINT attempt_usage_hourly_estimate_reported_input_tokens_check CHECK ((estimate_reported_input_tokens >= (0)::numeric)),
-    CONSTRAINT attempt_usage_hourly_estimated_cost_check CHECK ((estimated_cost >= (0)::numeric)),
-    CONSTRAINT attempt_usage_hourly_estimated_input_tokens_check CHECK ((estimated_input_tokens >= (0)::numeric)),
-    CONSTRAINT attempt_usage_hourly_image_input_tokens_check CHECK ((image_input_tokens >= (0)::numeric)),
-    CONSTRAINT attempt_usage_hourly_image_output_tokens_check CHECK ((image_output_tokens >= (0)::numeric)),
-    CONSTRAINT attempt_usage_hourly_input_tokens_check CHECK ((input_tokens >= (0)::numeric)),
-    CONSTRAINT attempt_usage_hourly_list_cost_check CHECK ((list_cost >= (0)::numeric)),
-    CONSTRAINT attempt_usage_hourly_media_units_check CHECK ((media_units >= (0)::numeric)),
-    CONSTRAINT attempt_usage_hourly_model_family_check CHECK (((model_family = ''::text) OR (model_family ~ '^[a-z][a-z0-9_-]{0,63}$'::text))),
-    CONSTRAINT attempt_usage_hourly_model_incomplete_count_check CHECK ((model_incomplete_count >= 0)),
-    CONSTRAINT attempt_usage_hourly_model_request_count_check CHECK ((model_request_count >= 0)),
-    CONSTRAINT attempt_usage_hourly_model_unpriced_count_check CHECK ((model_unpriced_count >= 0)),
-    CONSTRAINT attempt_usage_hourly_output_tokens_check CHECK ((output_tokens >= (0)::numeric)),
-    CONSTRAINT attempt_usage_hourly_provider_incomplete_count_check CHECK ((provider_incomplete_count >= 0)),
-    CONSTRAINT attempt_usage_hourly_provider_request_count_check CHECK ((provider_request_count >= 0)),
-    CONSTRAINT attempt_usage_hourly_provider_unpriced_count_check CHECK ((provider_unpriced_count >= 0)),
-    CONSTRAINT attempt_usage_hourly_request_count_check CHECK ((request_count >= 0)),
-    CONSTRAINT attempt_usage_hourly_request_incomplete_count_check CHECK ((request_incomplete_count >= 0)),
-    CONSTRAINT attempt_usage_hourly_request_unpriced_count_check CHECK ((request_unpriced_count >= 0)),
-    CONSTRAINT attempt_usage_hourly_storage_byte_seconds_check CHECK ((storage_byte_seconds >= (0)::numeric)),
-    CONSTRAINT attempt_usage_hourly_surface_check CHECK ((surface ~ '^[a-z][a-z0-9_-]{0,95}$'::text)),
-    CONSTRAINT attempt_usage_hourly_target_incomplete_count_check CHECK ((target_incomplete_count >= 0)),
-    CONSTRAINT attempt_usage_hourly_target_request_count_check CHECK ((target_request_count >= 0)),
-    CONSTRAINT attempt_usage_hourly_target_unpriced_count_check CHECK ((target_unpriced_count >= 0)),
-    CONSTRAINT attempt_usage_hourly_training_tokens_check CHECK ((training_tokens >= (0)::numeric)),
-    CONSTRAINT attempt_usage_hourly_unpriced_attempt_count_check CHECK ((unpriced_attempt_count >= 0))
-);
-
-CREATE FUNCTION olp.commitment_hourly_allocation(h olp.attempt_usage_hourly) RETURNS numeric
-    LANGUAGE sql STABLE
-    AS $$
- SELECT SUM(COALESCE(a.allocated_cost,0)) FROM olp.commitment_usage u JOIN olp.commitment_periods cp ON cp.id=u.period_id LEFT JOIN olp.commitment_allocations a ON a.attempt_id=u.attempt_id
- WHERE u.observed_at >= (h).bucket AND u.observed_at < (h).bucket+interval '1 hour'
- AND NOT EXISTS(SELECT 1 FROM olp.attempt_usage_facts f WHERE f.attempt_id=u.attempt_id)
- AND u.payload->>'provider_id' IS NOT DISTINCT FROM (h).provider_id::text
- AND u.payload->>'route_slug' IS NOT DISTINCT FROM (h).route_slug
- AND u.payload->>'upstream_model' IS NOT DISTINCT FROM (h).upstream_model
- AND u.payload->>'operation' IS NOT DISTINCT FROM (h).operation
- AND u.payload->>'surface' IS NOT DISTINCT FROM (h).surface
- AND u.payload->>'api_key_id' IS NOT DISTINCT FROM (h).api_key_id::text
- AND u.payload->>'budget_group_id' IS NOT DISTINCT FROM (h).budget_group_id::text
- AND u.payload->'attribution' IS NOT DISTINCT FROM (h).attribution
- AND u.payload->>'end_user_digest' IS NOT DISTINCT FROM (h).end_user_digest
- AND u.payload->>'model_family' IS NOT DISTINCT FROM (h).model_family
- AND u.payload->>'estimate_provenance' IS NOT DISTINCT FROM (h).estimate_provenance
- AND (u.payload->>'budget_exempt')::boolean=(h).budget_exempt
- AND COALESCE((u.payload->>'caller_credential')::boolean,false)=(h).caller_credential
- AND (u.payload->>'commitment_amount')::numeric IS NOT DISTINCT FROM (h).commitment_amount
- AND (u.payload->>'commitment_period' IS NOT DISTINCT FROM (h).commitment_period)
-$$;
-
 CREATE FUNCTION olp.commitment_period_dirty() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
@@ -683,11 +546,6 @@ CREATE FUNCTION olp.container_session_totals(documents jsonb) RETURNS jsonb
  SELECT e.key AS tier,sum(e.value::numeric) AS quantity FROM jsonb_array_elements(documents) d
  CROSS JOIN LATERAL jsonb_each_text(CASE WHEN jsonb_typeof(d)='object' THEN d ELSE '{}'::jsonb END) e GROUP BY e.key) counts;
 $$;
-
-CREATE FUNCTION olp.default_budget_bucket() RETURNS trigger
-    LANGUAGE plpgsql
-    AS $$
-BEGIN NEW.budget_bucket:=COALESCE(NEW.budget_bucket,NEW.bucket); RETURN NEW; END $$;
 
 CREATE FUNCTION olp.dirty_commitment(p_start timestamp with time zone, p_end timestamp with time zone) RETURNS void
     LANGUAGE sql
@@ -1058,7 +916,7 @@ CREATE TABLE olp.requests (
     cache_lookup_reason text,
     trace_id bytea,
     CONSTRAINT requests_attempt_count_check CHECK ((attempt_count >= 0)),
-    CONSTRAINT requests_attribution_check CHECK (((jsonb_typeof(attribution) = 'object'::text) AND (octet_length((attribution)::text) <= 1024))),
+    CONSTRAINT requests_attribution_check CHECK (((jsonb_typeof(attribution) = 'object'::text) AND (octet_length((attribution)::text) <= 8192))),
     CONSTRAINT requests_budget_boundary_check CHECK ((budget_boundary = ANY (ARRAY[''::text, 'api_key'::text, 'budget_group'::text, 'key_route'::text, 'key_end_user'::text, 'project_end_user'::text, 'attribution'::text, 'project'::text, 'organization'::text, 'installation'::text]))),
     CONSTRAINT requests_cache_result_check CHECK ((cache_result = ANY (ARRAY['hit'::text, 'semantic-hit'::text, 'miss'::text, 'bypass'::text]))),
     CONSTRAINT requests_check CHECK (((cache_lookup_reason IS NULL) OR ((cache_lookup_reason = 'refresh'::text) AND (NOT (cache_result IS DISTINCT FROM 'miss'::text))) OR ((cache_lookup_reason = ANY (ARRAY['no_store'::text, 'multiple_choices'::text, 'backend_unavailable'::text])) AND (NOT (cache_result IS DISTINCT FROM 'bypass'::text))))),
@@ -1745,7 +1603,8 @@ $$;
 CREATE FUNCTION olp.preserve_code_account() RETURNS trigger
     LANGUAGE plpgsql
     AS $$ BEGIN
-    IF NEW.project_id <> OLD.project_id OR NEW.provider_id <> OLD.provider_id OR NEW.principal <> OLD.principal THEN
+    IF NEW.project_id <> OLD.project_id OR NEW.provider_id IS DISTINCT FROM OLD.provider_id
+        OR NEW.runner_id IS DISTINCT FROM OLD.runner_id OR NEW.principal <> OLD.principal THEN
         RAISE EXCEPTION 'code account identity is immutable' USING ERRCODE = '23514';
     END IF;
     RETURN NEW;
@@ -2176,9 +2035,9 @@ CREATE TABLE olp.aggregate_budget_accounts (
     attribution_value text,
     organization_id uuid,
     CONSTRAINT aggregate_attribution_owner CHECK ((((attribution_key IS NULL) = (attribution_value IS NULL)) AND ((attribution_key IS NULL) OR (project_id IS NOT NULL)))),
-    CONSTRAINT aggregate_budget_accounts_attribution_key_check CHECK ((attribution_key ~ '^[A-Za-z][A-Za-z0-9_.-]{0,31}$'::text)),
-    CONSTRAINT aggregate_budget_accounts_attribution_value_check CHECK ((attribution_value ~ '^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$'::text)),
-    CONSTRAINT aggregate_budget_accounts_route_slug_check CHECK ((route_slug ~ '^[a-z0-9][a-z0-9._-]{0,99}$'::text)),
+    CONSTRAINT aggregate_budget_accounts_attribution_key_check CHECK ((attribution_key ~ '^[A-Za-z0-9_][A-Za-z0-9_.:/-]{0,63}$'::text)),
+    CONSTRAINT aggregate_budget_accounts_attribution_value_check CHECK ((((char_length(attribution_value) >= 1) AND (char_length(attribution_value) <= 256)) AND (attribution_value !~ '[\x00-\x1f\x7f]'::text))),
+    CONSTRAINT aggregate_budget_accounts_route_slug_check CHECK ((route_slug ~ '^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$'::text)),
     CONSTRAINT aggregate_budget_owner CHECK (((num_nonnulls(installation_id, organization_id, project_id, api_key_id) = 1) AND ((api_key_id IS NULL) = (route_slug IS NULL))))
 );
 
@@ -2312,6 +2171,122 @@ CREATE TABLE olp.async_worker_counters (
     CONSTRAINT async_worker_counters_request_metadata_reclaimed_total_check CHECK ((request_metadata_reclaimed_total >= 0)),
     CONSTRAINT async_worker_counters_request_metadata_recovered_total_check CHECK ((request_metadata_recovered_total >= 0)),
     CONSTRAINT async_worker_counters_singleton_check CHECK (singleton)
+);
+
+CREATE TABLE olp.attempt_usage_hourly (
+    bucket timestamp with time zone NOT NULL,
+    route_slug text NOT NULL,
+    provider_id uuid NOT NULL,
+    upstream_model text NOT NULL,
+    operation text NOT NULL,
+    surface text NOT NULL,
+    api_key_id uuid,
+    request_count bigint NOT NULL,
+    provider_request_count bigint NOT NULL,
+    model_request_count bigint NOT NULL,
+    target_request_count bigint NOT NULL,
+    input_tokens numeric(30,0) NOT NULL,
+    output_tokens numeric(30,0) NOT NULL,
+    cached_input_tokens numeric(30,0) NOT NULL,
+    media_units numeric(30,6) NOT NULL,
+    estimated_cost numeric(30,12),
+    request_unpriced_count bigint NOT NULL,
+    provider_unpriced_count bigint NOT NULL,
+    model_unpriced_count bigint NOT NULL,
+    target_unpriced_count bigint NOT NULL,
+    request_incomplete_count bigint NOT NULL,
+    provider_incomplete_count bigint NOT NULL,
+    model_incomplete_count bigint NOT NULL,
+    target_incomplete_count bigint NOT NULL,
+    currency character(3),
+    unpriced_attempt_count bigint DEFAULT 0 NOT NULL,
+    budget_group_id uuid,
+    cache_write_input_tokens numeric(30,0) DEFAULT 0 NOT NULL,
+    cache_write_5m_input_tokens numeric(30,0) DEFAULT 0 NOT NULL,
+    cache_write_1h_input_tokens numeric(30,0) DEFAULT 0 NOT NULL,
+    attribution jsonb DEFAULT '{}'::jsonb NOT NULL,
+    estimate_provenance text DEFAULT ''::text NOT NULL,
+    model_family text DEFAULT ''::text NOT NULL,
+    estimated_input_tokens numeric(30,0) DEFAULT 0 NOT NULL,
+    estimate_reported_input_tokens numeric(30,0) DEFAULT 0 NOT NULL,
+    estimate_attempt_count bigint DEFAULT 0 NOT NULL,
+    end_user_digest text DEFAULT ''::text NOT NULL,
+    budget_bucket timestamp with time zone NOT NULL,
+    budget_exempt boolean DEFAULT false NOT NULL,
+    audio_input_tokens numeric(30,0) DEFAULT 0 NOT NULL,
+    cached_audio_input_tokens numeric(30,0) DEFAULT 0 NOT NULL,
+    audio_output_tokens numeric(30,0) DEFAULT 0 NOT NULL,
+    image_input_tokens numeric(30,0) DEFAULT 0 NOT NULL,
+    cached_image_input_tokens numeric(30,0) DEFAULT 0 NOT NULL,
+    image_output_tokens numeric(30,0) DEFAULT 0 NOT NULL,
+    commitment_weight numeric(30,12) DEFAULT 0 NOT NULL,
+    commitment_amount numeric(24,12),
+    commitment_period text,
+    charge numeric(30,12),
+    uncharged_attempt_count bigint DEFAULT 0 NOT NULL,
+    list_cost numeric(30,12),
+    contracted_cost numeric(30,12),
+    cache_budget_cost numeric(24,12) DEFAULT 0 NOT NULL,
+    cache_budget_charge numeric(24,12) DEFAULT 0 NOT NULL,
+    provider_cache_hit_count bigint DEFAULT 0 NOT NULL,
+    training_tokens numeric DEFAULT 0 NOT NULL,
+    storage_byte_seconds numeric DEFAULT 0 NOT NULL,
+    cache_token_seconds numeric DEFAULT 0 NOT NULL,
+    container_sessions jsonb DEFAULT '{}'::jsonb NOT NULL,
+    agent_principal_id uuid,
+    delegation_pair_digest text DEFAULT ''::text NOT NULL,
+    focus_cost_detail_missing boolean DEFAULT true NOT NULL,
+    focus_charge_detail_missing boolean DEFAULT true NOT NULL,
+    no_applicable_price_count bigint DEFAULT 0 NOT NULL,
+    missing_price_component_count bigint DEFAULT 0 NOT NULL,
+    incomplete_usage_unpriced_count bigint DEFAULT 0 NOT NULL,
+    caller_credential boolean DEFAULT false NOT NULL,
+    reconcil_caller_attempts bigint DEFAULT 0 NOT NULL,
+    CONSTRAINT attempt_usage_hourly_attribution_check CHECK (((jsonb_typeof(attribution) = 'object'::text) AND (octet_length((attribution)::text) <= 8192))),
+    CONSTRAINT attempt_usage_hourly_audio_input_tokens_check CHECK ((audio_input_tokens >= (0)::numeric)),
+    CONSTRAINT attempt_usage_hourly_audio_output_tokens_check CHECK ((audio_output_tokens >= (0)::numeric)),
+    CONSTRAINT attempt_usage_hourly_cache_budget_charge_check CHECK ((cache_budget_charge >= (0)::numeric)),
+    CONSTRAINT attempt_usage_hourly_cache_budget_cost_check CHECK ((cache_budget_cost >= (0)::numeric)),
+    CONSTRAINT attempt_usage_hourly_cache_token_seconds_check CHECK ((cache_token_seconds >= (0)::numeric)),
+    CONSTRAINT attempt_usage_hourly_cache_write_1h_input_tokens_check CHECK ((cache_write_1h_input_tokens >= (0)::numeric)),
+    CONSTRAINT attempt_usage_hourly_cache_write_5m_input_tokens_check CHECK ((cache_write_5m_input_tokens >= (0)::numeric)),
+    CONSTRAINT attempt_usage_hourly_cache_write_input_tokens_check CHECK ((cache_write_input_tokens >= (0)::numeric)),
+    CONSTRAINT attempt_usage_hourly_cached_audio_input_tokens_check CHECK ((cached_audio_input_tokens >= (0)::numeric)),
+    CONSTRAINT attempt_usage_hourly_cached_image_input_tokens_check CHECK ((cached_image_input_tokens >= (0)::numeric)),
+    CONSTRAINT attempt_usage_hourly_cached_input_tokens_check CHECK ((cached_input_tokens >= (0)::numeric)),
+    CONSTRAINT attempt_usage_hourly_check CHECK (((provider_cache_hit_count >= 0) AND (provider_cache_hit_count <= provider_request_count))),
+    CONSTRAINT attempt_usage_hourly_commitment_period_check CHECK ((commitment_period = ANY (ARRAY['hour'::text, 'day'::text, 'month'::text]))),
+    CONSTRAINT attempt_usage_hourly_contracted_cost_check CHECK ((contracted_cost >= (0)::numeric)),
+    CONSTRAINT attempt_usage_hourly_currency_check CHECK (((currency IS NULL) OR (((currency)::text = upper((currency)::text)) AND (btrim((currency)::text) ~ '^[A-Z]{3}$'::text)))),
+    CONSTRAINT attempt_usage_hourly_end_user_digest_check CHECK (((end_user_digest = ''::text) OR (end_user_digest ~ '^[0-9a-f]{64}$'::text))),
+    CONSTRAINT attempt_usage_hourly_estimate_attempt_count_check CHECK ((estimate_attempt_count >= 0)),
+    CONSTRAINT attempt_usage_hourly_estimate_provenance_check CHECK ((estimate_provenance = ANY (ARRAY[''::text, 'tokenizer'::text, 'calibrated'::text, 'heuristic'::text]))),
+    CONSTRAINT attempt_usage_hourly_estimate_reported_input_tokens_check CHECK ((estimate_reported_input_tokens >= (0)::numeric)),
+    CONSTRAINT attempt_usage_hourly_estimated_cost_check CHECK ((estimated_cost >= (0)::numeric)),
+    CONSTRAINT attempt_usage_hourly_estimated_input_tokens_check CHECK ((estimated_input_tokens >= (0)::numeric)),
+    CONSTRAINT attempt_usage_hourly_image_input_tokens_check CHECK ((image_input_tokens >= (0)::numeric)),
+    CONSTRAINT attempt_usage_hourly_image_output_tokens_check CHECK ((image_output_tokens >= (0)::numeric)),
+    CONSTRAINT attempt_usage_hourly_input_tokens_check CHECK ((input_tokens >= (0)::numeric)),
+    CONSTRAINT attempt_usage_hourly_list_cost_check CHECK ((list_cost >= (0)::numeric)),
+    CONSTRAINT attempt_usage_hourly_media_units_check CHECK ((media_units >= (0)::numeric)),
+    CONSTRAINT attempt_usage_hourly_model_family_check CHECK (((model_family = ''::text) OR (model_family ~ '^[a-z][a-z0-9_-]{0,63}$'::text))),
+    CONSTRAINT attempt_usage_hourly_model_incomplete_count_check CHECK ((model_incomplete_count >= 0)),
+    CONSTRAINT attempt_usage_hourly_model_request_count_check CHECK ((model_request_count >= 0)),
+    CONSTRAINT attempt_usage_hourly_model_unpriced_count_check CHECK ((model_unpriced_count >= 0)),
+    CONSTRAINT attempt_usage_hourly_output_tokens_check CHECK ((output_tokens >= (0)::numeric)),
+    CONSTRAINT attempt_usage_hourly_provider_incomplete_count_check CHECK ((provider_incomplete_count >= 0)),
+    CONSTRAINT attempt_usage_hourly_provider_request_count_check CHECK ((provider_request_count >= 0)),
+    CONSTRAINT attempt_usage_hourly_provider_unpriced_count_check CHECK ((provider_unpriced_count >= 0)),
+    CONSTRAINT attempt_usage_hourly_request_count_check CHECK ((request_count >= 0)),
+    CONSTRAINT attempt_usage_hourly_request_incomplete_count_check CHECK ((request_incomplete_count >= 0)),
+    CONSTRAINT attempt_usage_hourly_request_unpriced_count_check CHECK ((request_unpriced_count >= 0)),
+    CONSTRAINT attempt_usage_hourly_storage_byte_seconds_check CHECK ((storage_byte_seconds >= (0)::numeric)),
+    CONSTRAINT attempt_usage_hourly_surface_check CHECK ((surface ~ '^[a-z][a-z0-9_-]{0,95}$'::text)),
+    CONSTRAINT attempt_usage_hourly_target_incomplete_count_check CHECK ((target_incomplete_count >= 0)),
+    CONSTRAINT attempt_usage_hourly_target_request_count_check CHECK ((target_request_count >= 0)),
+    CONSTRAINT attempt_usage_hourly_target_unpriced_count_check CHECK ((target_unpriced_count >= 0)),
+    CONSTRAINT attempt_usage_hourly_training_tokens_check CHECK ((training_tokens >= (0)::numeric)),
+    CONSTRAINT attempt_usage_hourly_unpriced_attempt_count_check CHECK ((unpriced_attempt_count >= 0))
 );
 
 CREATE TABLE olp.attempts (
@@ -2665,7 +2640,8 @@ CREATE TABLE olp.code_paid_bindings (
     credential_id uuid NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     retired_at timestamp with time zone,
-    subscription_root_id uuid
+    subscription_root_id uuid,
+    runner_id uuid
 );
 
 CREATE TABLE olp.code_paid_references (
@@ -2698,16 +2674,196 @@ ALTER TABLE olp.code_pins ALTER COLUMN seq ADD GENERATED ALWAYS AS IDENTITY (
     CACHE 1
 );
 
+CREATE TABLE olp.code_plugin_builds (
+    id uuid NOT NULL,
+    digest text NOT NULL,
+    manifest jsonb NOT NULL,
+    approved_by uuid NOT NULL,
+    approved_at timestamp with time zone DEFAULT now() NOT NULL,
+    revoked_at timestamp with time zone,
+    bundle_digest text,
+    egress_mode text DEFAULT 'allowlist'::text NOT NULL,
+    allowed_origins jsonb DEFAULT '[]'::jsonb NOT NULL,
+    etag uuid DEFAULT gen_random_uuid() NOT NULL,
+    CONSTRAINT code_plugin_builds_allowed_origins_check CHECK ((jsonb_typeof(allowed_origins) = 'array'::text)),
+    CONSTRAINT code_plugin_builds_digest_check CHECK ((digest ~ '^[0-9a-f]{64}$'::text)),
+    CONSTRAINT code_plugin_builds_egress_mode_check CHECK ((egress_mode = ANY (ARRAY['allowlist'::text, 'public_https'::text]))),
+    CONSTRAINT code_plugin_builds_manifest_check CHECK ((jsonb_typeof(manifest) = 'object'::text))
+);
+
+CREATE TABLE olp.code_plugin_runners (
+    id uuid NOT NULL,
+    project_id uuid NOT NULL,
+    owner_id uuid NOT NULL,
+    build_id uuid NOT NULL,
+    placement text NOT NULL,
+    name text NOT NULL,
+    provider text NOT NULL,
+    fingerprint text NOT NULL,
+    settings_digest text NOT NULL,
+    session_id uuid,
+    online_until timestamp with time zone,
+    identity_id uuid,
+    state_id uuid,
+    generation bigint DEFAULT 0 NOT NULL,
+    discovery jsonb,
+    discovered_at timestamp with time zone,
+    available_models jsonb,
+    profile_id text,
+    signed_in boolean DEFAULT false NOT NULL,
+    etag uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    revoked_at timestamp with time zone,
+    billing text DEFAULT 'included'::text NOT NULL,
+    execution_mode text DEFAULT 'external'::text NOT NULL,
+    desired_state text DEFAULT 'running'::text NOT NULL,
+    runtime_state text DEFAULT 'offline'::text NOT NULL,
+    container_ref text,
+    last_active_at timestamp with time zone,
+    last_error text,
+    options jsonb DEFAULT '{}'::jsonb NOT NULL,
+    CONSTRAINT code_plugin_runners_available_models_check CHECK ((jsonb_typeof(available_models) = 'array'::text)),
+    CONSTRAINT code_plugin_runners_billing_check CHECK ((billing = ANY (ARRAY['included'::text, 'metered'::text]))),
+    CONSTRAINT code_plugin_runners_check CHECK (((state_id IS NULL) OR ((placement = 'managed'::text) AND (state_id = id)))),
+    CONSTRAINT code_plugin_runners_check1 CHECK (((NOT signed_in) OR (identity_id IS NOT NULL))),
+    CONSTRAINT code_plugin_runners_desired_state_check CHECK ((desired_state = ANY (ARRAY['running'::text, 'sleeping'::text, 'stopped'::text]))),
+    CONSTRAINT code_plugin_runners_execution_mode_check CHECK ((execution_mode = ANY (ARRAY['external'::text, 'container'::text]))),
+    CONSTRAINT code_plugin_runners_fingerprint_check CHECK ((fingerprint ~ '^[0-9a-f]{64}$'::text)),
+    CONSTRAINT code_plugin_runners_options_check CHECK ((jsonb_typeof(options) = 'object'::text)),
+    CONSTRAINT code_plugin_runners_placement_check CHECK ((placement = ANY (ARRAY['paired'::text, 'managed'::text]))),
+    CONSTRAINT code_plugin_runners_runtime_state_check CHECK ((runtime_state = ANY (ARRAY['offline'::text, 'starting'::text, 'running'::text, 'sleeping'::text, 'stopped'::text, 'error'::text]))),
+    CONSTRAINT code_plugin_runners_settings_digest_check CHECK ((settings_digest ~ '^[0-9a-f]{64}$'::text))
+);
+
+CREATE TABLE olp.organization_members (
+    organization_id uuid NOT NULL,
+    user_id uuid NOT NULL,
+    role text NOT NULL,
+    added_by uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT organization_members_role_check CHECK ((role = ANY (ARRAY['manager'::text, 'viewer'::text])))
+);
+
+CREATE TABLE olp.project_members (
+    project_id uuid NOT NULL,
+    user_id uuid NOT NULL,
+    role text NOT NULL,
+    added_by uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT project_members_role_check CHECK ((role = ANY (ARRAY['manager'::text, 'viewer'::text])))
+);
+
+CREATE TABLE olp.scim_group_members (
+    group_id uuid NOT NULL,
+    user_id uuid NOT NULL
+);
+
+CREATE TABLE olp.scim_group_projects (
+    group_id uuid NOT NULL,
+    project_id uuid NOT NULL,
+    role text NOT NULL,
+    CONSTRAINT scim_group_projects_role_check CHECK ((role = ANY (ARRAY['manager'::text, 'viewer'::text])))
+);
+
+CREATE TABLE olp.scim_users (
+    user_id uuid NOT NULL,
+    document jsonb NOT NULL,
+    deleted_at timestamp with time zone,
+    CONSTRAINT scim_users_document_check CHECK ((jsonb_typeof(document) = 'object'::text))
+);
+
+CREATE TABLE olp.users (
+    id uuid NOT NULL,
+    email text NOT NULL,
+    display_name text NOT NULL,
+    password_hash text,
+    role text NOT NULL,
+    active boolean DEFAULT true NOT NULL,
+    etag uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    role_management text DEFAULT 'local'::text NOT NULL,
+    oidc_authorized boolean DEFAULT true NOT NULL,
+    access_scope text DEFAULT 'global'::text NOT NULL,
+    mfa_revision uuid DEFAULT uuidv7() NOT NULL,
+    CONSTRAINT users_access_scope_check CHECK ((access_scope = ANY (ARRAY['global'::text, 'assigned'::text]))),
+    CONSTRAINT users_email_check CHECK ((email = lower(email))),
+    CONSTRAINT users_role_check CHECK ((role = ANY (ARRAY['owner'::text, 'operator'::text, 'developer'::text, 'viewer'::text]))),
+    CONSTRAINT users_role_management_check CHECK ((role_management = ANY (ARRAY['local'::text, 'oidc'::text, 'saml'::text, 'provisioned'::text])))
+);
+
+CREATE VIEW olp.effective_project_members AS
+ SELECT project_id,
+    user_id,
+        CASE
+            WHEN bool_or((role = 'manager'::text)) THEN 'manager'::text
+            ELSE 'viewer'::text
+        END AS role
+   FROM ( SELECT project_members.project_id,
+            project_members.user_id,
+            project_members.role
+           FROM olp.project_members
+        UNION ALL
+         SELECT p.id,
+            m.user_id,
+            m.role
+           FROM (olp.projects p
+             JOIN olp.organization_members m ON ((m.organization_id = p.organization_id)))
+        UNION ALL
+         SELECT p.project_id,
+            m.user_id,
+            p.role
+           FROM (((olp.scim_group_projects p
+             JOIN olp.scim_group_members m ON ((m.group_id = p.group_id)))
+             JOIN olp.scim_users su ON ((su.user_id = m.user_id)))
+             JOIN olp.users u ON ((u.id = m.user_id)))
+          WHERE ((su.deleted_at IS NULL) AND (u.role_management = 'provisioned'::text))) memberships
+  GROUP BY project_id, user_id;
+
+CREATE VIEW olp.code_plugin_authority AS
+ SELECT r.id,
+    r.project_id,
+    r.owner_id,
+    r.placement,
+    r.provider,
+    r.settings_digest,
+    r.profile_id,
+    b.digest,
+    r.identity_id,
+    r.available_models,
+    ((r.revoked_at IS NULL) AND (b.revoked_at IS NULL) AND u.active AND u.oidc_authorized AND ((u.access_scope = 'global'::text) OR (m.user_id IS NOT NULL))) AS authorized,
+    (r.signed_in AND (r.desired_state <> 'stopped'::text) AND (COALESCE(((r.online_until > now()) AND (r.session_id IS NOT NULL)), false) OR ((r.placement = 'managed'::text) AND (r.execution_mode = 'container'::text) AND (r.state_id IS NOT NULL) AND (r.runtime_state = ANY (ARRAY['sleeping'::text, 'starting'::text]))))) AS ready,
+    COALESCE(((r.online_until > now()) AND (r.session_id IS NOT NULL)), false) AS online,
+    r.execution_mode,
+    r.runtime_state,
+    r.desired_state
+   FROM (((olp.code_plugin_runners r
+     JOIN olp.code_plugin_builds b ON ((b.id = r.build_id)))
+     JOIN olp.users u ON ((u.id = r.owner_id)))
+     LEFT JOIN olp.effective_project_members m ON (((m.project_id = r.project_id) AND (m.user_id = r.owner_id))));
+
+CREATE TABLE olp.code_plugin_shares (
+    id uuid NOT NULL,
+    project_id uuid NOT NULL,
+    runner_id uuid NOT NULL,
+    pool_id uuid NOT NULL,
+    models jsonb NOT NULL,
+    offered_by uuid NOT NULL,
+    offered_at timestamp with time zone DEFAULT now() NOT NULL,
+    approved_by uuid,
+    approved_at timestamp with time zone,
+    revoked_at timestamp with time zone,
+    revoked_by uuid,
+    CONSTRAINT code_plugin_shares_check CHECK (((approved_by IS NULL) = (approved_at IS NULL))),
+    CONSTRAINT code_plugin_shares_check1 CHECK (((revoked_by IS NULL) = (revoked_at IS NULL))),
+    CONSTRAINT code_plugin_shares_models_check CHECK (((jsonb_typeof(models) = 'array'::text) AND (jsonb_array_length(models) > 0)))
+);
+
 CREATE TABLE olp.code_pool_accounts (
     pool_id uuid NOT NULL,
     account_id uuid NOT NULL,
     weight bigint DEFAULT 1 NOT NULL,
     CONSTRAINT code_pool_accounts_weight_check CHECK (((weight >= 1) AND (weight <= 2147483647)))
-);
-
-CREATE TABLE olp.code_pool_keys (
-    pool_id uuid NOT NULL,
-    api_key_id uuid NOT NULL
 );
 
 CREATE TABLE olp.code_pools (
@@ -2720,6 +2876,184 @@ CREATE TABLE olp.code_pools (
     created_by uuid NOT NULL,
     CONSTRAINT code_pools_check CHECK (((kind = 'personal'::text) = (owner_user_id IS NOT NULL))),
     CONSTRAINT code_pools_kind_check CHECK ((kind = ANY (ARRAY['personal'::text, 'shared'::text])))
+);
+
+CREATE VIEW olp.code_plugin_pool_access AS
+ SELECT p.id AS pool_id,
+    a.id AS account_id,
+    r.placement,
+    r.profile_id,
+    r.digest,
+    r.provider,
+    r.settings_digest,
+    r.ready,
+    COALESCE(( SELECT jsonb_agg(m.model ORDER BY m.ordinal) AS jsonb_agg
+           FROM jsonb_array_elements_text(a.models) WITH ORDINALITY m(model, ordinal)
+          WHERE (((r.available_models IS NULL) OR (r.available_models ? m.model)) AND ((r.placement = 'managed'::text) OR (p.kind = 'personal'::text) OR (s.models ? m.model)))), '[]'::jsonb) AS models
+   FROM ((((((olp.code_plugin_authority r
+     JOIN olp.code_accounts a ON (((a.runner_id = r.id) AND (a.project_id = r.project_id) AND (a.principal = (r.identity_id)::text))))
+     JOIN olp.code_pool_accounts pa ON ((pa.account_id = a.id)))
+     JOIN olp.code_pools p ON (((p.id = pa.pool_id) AND (p.project_id = a.project_id))))
+     LEFT JOIN olp.code_plugin_shares s ON (((s.runner_id = r.id) AND (s.pool_id = p.id) AND (s.project_id = r.project_id) AND (s.offered_by = r.owner_id) AND (s.revoked_at IS NULL))))
+     LEFT JOIN olp.users reviewer ON ((reviewer.id = s.approved_by)))
+     LEFT JOIN olp.effective_project_members member ON (((member.project_id = p.project_id) AND (member.user_id = reviewer.id))))
+  WHERE (r.authorized AND ((r.placement = 'managed'::text) OR ((p.kind = 'personal'::text) AND (p.owner_user_id = r.owner_id)) OR ((p.kind = 'shared'::text) AND reviewer.active AND reviewer.oidc_authorized AND (reviewer.role = ANY (ARRAY['owner'::text, 'operator'::text])) AND ((reviewer.access_scope = 'global'::text) OR (member.role = 'manager'::text)))));
+
+CREATE TABLE olp.code_route_revisions (
+    id uuid NOT NULL,
+    route_id uuid NOT NULL,
+    revision integer NOT NULL,
+    document jsonb NOT NULL,
+    connections jsonb NOT NULL,
+    published_at timestamp with time zone DEFAULT now() NOT NULL,
+    created_by uuid NOT NULL,
+    paid_connections jsonb DEFAULT '{}'::jsonb NOT NULL
+);
+
+CREATE TABLE olp.provider_credentials (
+    id uuid NOT NULL,
+    provider_id uuid NOT NULL,
+    version integer NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    revoked_at timestamp with time zone,
+    plugin_digest text,
+    principal text,
+    grant_facts jsonb,
+    profile_id text,
+    external_reference jsonb,
+    CONSTRAINT provider_credential_reference_shape CHECK (((external_reference IS NULL) OR ((jsonb_typeof(external_reference) = 'object'::text) AND (octet_length((external_reference)::text) <= 8192) AND (plugin_digest IS NULL)))),
+    CONSTRAINT provider_credentials_check CHECK (((profile_id IS NULL) OR ((plugin_digest IS NOT NULL) AND (profile_id <> ''::text)))),
+    CONSTRAINT provider_credentials_grant_check CHECK ((((plugin_digest IS NULL) = (principal IS NULL)) AND ((plugin_digest IS NULL) = (grant_facts IS NULL))))
+);
+
+CREATE TABLE olp.provider_grants (
+    credential_id uuid NOT NULL,
+    refresh_token_id uuid,
+    expires_at timestamp with time zone,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    generation bigint DEFAULT 1 NOT NULL,
+    refresh_at timestamp with time zone,
+    refresh_failures integer DEFAULT 0 NOT NULL,
+    refresh_failure text,
+    lapsed_at timestamp with time zone,
+    refresh_attempt_id uuid,
+    CONSTRAINT provider_grants_lapsed_check CHECK (((lapsed_at IS NULL) OR ((refresh_token_id IS NULL) AND (refresh_at IS NULL)))),
+    CONSTRAINT provider_grants_refresh_attempt_check CHECK (((refresh_attempt_id IS NULL) OR ((refresh_token_id IS NOT NULL) AND (refresh_at IS NOT NULL)))),
+    CONSTRAINT provider_grants_refresh_failures_check CHECK ((refresh_failures >= 0))
+);
+
+CREATE TABLE olp.providers (
+    id uuid NOT NULL,
+    name text NOT NULL,
+    kind text NOT NULL,
+    state text NOT NULL,
+    configuration json NOT NULL,
+    etag uuid NOT NULL,
+    slots_etag uuid NOT NULL,
+    draft_dirty boolean DEFAULT true NOT NULL,
+    active_revision integer,
+    active_revision_id uuid,
+    last_probe_at timestamp with time zone,
+    last_probe_status text,
+    last_probe_detail text,
+    created_by uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    project_id uuid,
+    CONSTRAINT providers_state_check CHECK ((state = ANY (ARRAY['draft'::text, 'active'::text, 'disabled'::text])))
+);
+
+COMMENT ON COLUMN olp.providers.configuration IS 'Authoritative provider configuration; native JSON number spellings and subtrees are preserved.';
+
+CREATE VIEW olp.code_published_accounts AS
+ SELECT v.id AS revision_id,
+    pa.pool_id,
+    a.id AS account_id,
+    a.provider_id,
+    a.models,
+    false AS paired
+   FROM (((((olp.code_route_revisions v
+     JOIN olp.code_pool_accounts pa ON ((pa.pool_id = ((v.document ->> 'pool_id'::text))::uuid)))
+     JOIN olp.code_accounts a ON (((a.id = pa.account_id) AND (a.project_id = ((v.document ->> 'project_id'::text))::uuid))))
+     JOIN olp.providers p ON (((p.id = a.provider_id) AND (p.project_id = a.project_id) AND (p.state <> 'disabled'::text))))
+     JOIN olp.provider_credentials c ON (((c.id = a.credential_id) AND (c.provider_id = p.id) AND (c.principal = a.principal))))
+     JOIN olp.provider_grants g ON ((g.credential_id = c.id)))
+  WHERE (a.enabled AND (c.revoked_at IS NULL) AND (g.lapsed_at IS NULL) AND ((g.expires_at IS NULL) OR (g.expires_at > now())) AND (c.plugin_digest = ((v.connections -> (p.id)::text) ->> 'profile_revision'::text)) AND (c.profile_id = ((v.connections -> (p.id)::text) ->> 'profile_id'::text)))
+UNION ALL
+ SELECT v.id AS revision_id,
+    x.pool_id,
+    a.id AS account_id,
+    a.runner_id AS provider_id,
+    COALESCE(( SELECT jsonb_agg(m.model ORDER BY m.ordinal) AS jsonb_agg
+           FROM jsonb_array_elements_text(x.models) WITH ORDINALITY m(model, ordinal)
+          WHERE (((v.connections -> (a.id)::text) -> 'runner_models'::text) ? m.model)), '[]'::jsonb) AS models,
+    (x.placement = 'paired'::text) AS paired
+   FROM ((olp.code_route_revisions v
+     JOIN olp.code_plugin_pool_access x ON ((x.pool_id = ((v.document ->> 'pool_id'::text))::uuid)))
+     JOIN olp.code_accounts a ON (((a.id = x.account_id) AND (a.project_id = ((v.document ->> 'project_id'::text))::uuid))))
+  WHERE (a.enabled AND x.ready AND (((v.connections -> (a.id)::text) ->> 'kind'::text) = 'code_plugin'::text) AND (((v.connections -> (a.id)::text) ->> 'auth_mode'::text) = 'runner'::text) AND (((v.connections -> (a.id)::text) ->> 'profile_id'::text) = x.profile_id) AND (((v.connections -> (a.id)::text) ->> 'profile_revision'::text) = x.digest) AND (((v.connections -> (a.id)::text) ->> 'runner_settings'::text) = x.settings_digest) AND (((v.connections -> (a.id)::text) ->> 'runner_export'::text) = x.provider));
+
+CREATE VIEW olp.code_plan_accounts AS
+ SELECT revision_id,
+    pool_id,
+    account_id,
+    provider_id,
+    models,
+    paired
+   FROM olp.code_published_accounts a
+  WHERE (NOT (EXISTS ( SELECT 1
+           FROM olp.code_plugin_runners r
+          WHERE ((r.id = a.account_id) AND (r.billing = 'metered'::text)))));
+
+CREATE TABLE olp.code_plugin_bundles (
+    digest text NOT NULL,
+    size_bytes integer NOT NULL,
+    archive bytea NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT code_plugin_bundles_check CHECK ((digest = encode(sha256(archive), 'hex'::text))),
+    CONSTRAINT code_plugin_bundles_check1 CHECK ((octet_length(archive) = size_bytes)),
+    CONSTRAINT code_plugin_bundles_size_bytes_check CHECK (((size_bytes >= 1) AND (size_bytes <= 67108864)))
+);
+
+CREATE TABLE olp.code_plugin_connect_tokens (
+    id uuid NOT NULL,
+    project_id uuid NOT NULL,
+    owner_id uuid NOT NULL,
+    build_id uuid NOT NULL,
+    provider text NOT NULL,
+    name text NOT NULL,
+    token_hash text NOT NULL,
+    consumed_at timestamp with time zone,
+    expires_at timestamp with time zone NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT code_plugin_connect_tokens_token_hash_check CHECK ((token_hash ~ '^[0-9a-f]{64}$'::text))
+);
+
+CREATE TABLE olp.code_plugin_stage_jobs (
+    id uuid NOT NULL,
+    created_by uuid NOT NULL,
+    source text NOT NULL,
+    include_pi boolean DEFAULT false NOT NULL,
+    status text DEFAULT 'queued'::text NOT NULL,
+    token_hash text NOT NULL,
+    container_ref text,
+    manifest jsonb,
+    suggested_origins jsonb DEFAULT '[]'::jsonb NOT NULL,
+    bundle_digest text,
+    error_detail text,
+    logs text DEFAULT ''::text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    expires_at timestamp with time zone NOT NULL,
+    CONSTRAINT code_plugin_stage_jobs_manifest_check CHECK ((jsonb_typeof(manifest) = 'object'::text)),
+    CONSTRAINT code_plugin_stage_jobs_status_check CHECK ((status = ANY (ARRAY['queued'::text, 'staging'::text, 'ready'::text, 'approved'::text, 'failed'::text, 'expired'::text]))),
+    CONSTRAINT code_plugin_stage_jobs_suggested_origins_check CHECK ((jsonb_typeof(suggested_origins) = 'array'::text)),
+    CONSTRAINT code_plugin_stage_jobs_token_hash_check CHECK ((token_hash ~ '^[0-9a-f]{64}$'::text))
+);
+
+CREATE TABLE olp.code_pool_keys (
+    pool_id uuid NOT NULL,
+    api_key_id uuid NOT NULL
 );
 
 CREATE TABLE olp.code_references (
@@ -2758,17 +3092,6 @@ CREATE TABLE olp.code_research_sessions (
     CONSTRAINT code_research_sessions_generation_check CHECK ((generation > 0)),
     CONSTRAINT code_research_sessions_service_check CHECK ((service = ANY (ARRAY['search'::text, 'reader'::text, 'zread'::text]))),
     CONSTRAINT code_research_sessions_upstream_id_check CHECK (((octet_length(upstream_id) >= 0) AND (octet_length(upstream_id) <= 256)))
-);
-
-CREATE TABLE olp.code_route_revisions (
-    id uuid NOT NULL,
-    route_id uuid NOT NULL,
-    revision integer NOT NULL,
-    document jsonb NOT NULL,
-    connections jsonb NOT NULL,
-    published_at timestamp with time zone DEFAULT now() NOT NULL,
-    created_by uuid NOT NULL,
-    paid_connections jsonb DEFAULT '{}'::jsonb NOT NULL
 );
 
 CREATE TABLE olp.code_routes (
@@ -2887,91 +3210,6 @@ CREATE TABLE olp.commitment_schedules (
     CONSTRAINT commitment_schedules_check CHECK (((ends_at IS NULL) OR (ends_at > effective_at))),
     CONSTRAINT commitment_schedules_period_check CHECK ((period = ANY (ARRAY['hour'::text, 'day'::text, 'month'::text])))
 );
-
-CREATE TABLE olp.organization_members (
-    organization_id uuid NOT NULL,
-    user_id uuid NOT NULL,
-    role text NOT NULL,
-    added_by uuid NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT organization_members_role_check CHECK ((role = ANY (ARRAY['manager'::text, 'viewer'::text])))
-);
-
-CREATE TABLE olp.project_members (
-    project_id uuid NOT NULL,
-    user_id uuid NOT NULL,
-    role text NOT NULL,
-    added_by uuid NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT project_members_role_check CHECK ((role = ANY (ARRAY['manager'::text, 'viewer'::text])))
-);
-
-CREATE TABLE olp.scim_group_members (
-    group_id uuid NOT NULL,
-    user_id uuid NOT NULL
-);
-
-CREATE TABLE olp.scim_group_projects (
-    group_id uuid NOT NULL,
-    project_id uuid NOT NULL,
-    role text NOT NULL,
-    CONSTRAINT scim_group_projects_role_check CHECK ((role = ANY (ARRAY['manager'::text, 'viewer'::text])))
-);
-
-CREATE TABLE olp.scim_users (
-    user_id uuid NOT NULL,
-    document jsonb NOT NULL,
-    deleted_at timestamp with time zone,
-    CONSTRAINT scim_users_document_check CHECK ((jsonb_typeof(document) = 'object'::text))
-);
-
-CREATE TABLE olp.users (
-    id uuid NOT NULL,
-    email text NOT NULL,
-    display_name text NOT NULL,
-    password_hash text,
-    role text NOT NULL,
-    active boolean DEFAULT true NOT NULL,
-    etag uuid NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    role_management text DEFAULT 'local'::text NOT NULL,
-    oidc_authorized boolean DEFAULT true NOT NULL,
-    access_scope text DEFAULT 'global'::text NOT NULL,
-    mfa_revision uuid DEFAULT uuidv7() NOT NULL,
-    CONSTRAINT users_access_scope_check CHECK ((access_scope = ANY (ARRAY['global'::text, 'assigned'::text]))),
-    CONSTRAINT users_email_check CHECK ((email = lower(email))),
-    CONSTRAINT users_role_check CHECK ((role = ANY (ARRAY['owner'::text, 'operator'::text, 'developer'::text, 'viewer'::text]))),
-    CONSTRAINT users_role_management_check CHECK ((role_management = ANY (ARRAY['local'::text, 'oidc'::text, 'saml'::text, 'provisioned'::text])))
-);
-
-CREATE VIEW olp.effective_project_members AS
- SELECT project_id,
-    user_id,
-        CASE
-            WHEN bool_or((role = 'manager'::text)) THEN 'manager'::text
-            ELSE 'viewer'::text
-        END AS role
-   FROM ( SELECT project_members.project_id,
-            project_members.user_id,
-            project_members.role
-           FROM olp.project_members
-        UNION ALL
-         SELECT p.id,
-            m.user_id,
-            m.role
-           FROM (olp.projects p
-             JOIN olp.organization_members m ON ((m.organization_id = p.organization_id)))
-        UNION ALL
-         SELECT p.project_id,
-            m.user_id,
-            p.role
-           FROM (((olp.scim_group_projects p
-             JOIN olp.scim_group_members m ON ((m.group_id = p.group_id)))
-             JOIN olp.scim_users su ON ((su.user_id = m.user_id)))
-             JOIN olp.users u ON ((u.id = m.user_id)))
-          WHERE ((su.deleted_at IS NULL) AND (u.role_management = 'provisioned'::text))) memberships
-  GROUP BY project_id, user_id;
 
 CREATE TABLE olp.end_user_accounts (
     id uuid NOT NULL,
@@ -3361,9 +3599,6 @@ CREATE TABLE olp.installation (
     setup_complete boolean DEFAULT false NOT NULL,
     auth_fingerprint bytea,
     active_key_version integer,
-    authority_id uuid NOT NULL,
-    authority_sequence bigint DEFAULT 0 NOT NULL,
-    release_sequence bigint DEFAULT 0 NOT NULL,
     budget_policy jsonb,
     budget_etag uuid DEFAULT uuidv7() NOT NULL,
     logo text DEFAULT ''::text NOT NULL,
@@ -3787,12 +4022,12 @@ CREATE TABLE olp.notification_deliveries (
     budget_subject_kind text,
     budget_subject_id uuid,
     budget_window_kind text,
-    CONSTRAINT budget_alert_deliveries_accrued_check CHECK ((accrued >= (0)::numeric)),
-    CONSTRAINT budget_alert_deliveries_attempts_check CHECK (((attempts >= 0) AND (attempts <= 5))),
-    CONSTRAINT budget_alert_deliveries_limit_amount_check CHECK ((limit_amount > (0)::numeric)),
     CONSTRAINT notification_budget_subject_check CHECK ((((window_id IS NULL) AND (num_nonnulls(budget_subject_kind, budget_subject_id, budget_window_kind) = 0)) OR ((window_id IS NOT NULL) AND (num_nonnulls(budget_subject_kind, budget_subject_id, budget_window_kind) = 3) AND (budget_subject_kind = ANY (ARRAY['api_key'::text, 'budget_group'::text])) AND (budget_window_kind = ANY (ARRAY['day'::text, 'week'::text, 'month'::text]))))),
+    CONSTRAINT notification_deliveries_accrued_check CHECK ((accrued >= (0)::numeric)),
+    CONSTRAINT notification_deliveries_attempts_check CHECK (((attempts >= 0) AND (attempts <= 5))),
     CONSTRAINT notification_deliveries_dedup_key_check CHECK ((length(dedup_key) <= 512)),
     CONSTRAINT notification_deliveries_evidence_check CHECK ((((num_nonnulls(window_id, threshold_percent, accrued, limit_amount) = 4) AND (num_nonnulls(credential_id, payload, api_key_id, due_at, reason, event, dedup_key) = 0)) OR ((num_nonnulls(window_id, threshold_percent, accrued, limit_amount, currency, api_key_id, due_at, reason, event, dedup_key) = 0) AND (num_nonnulls(credential_id, payload) = 2)) OR ((num_nonnulls(window_id, threshold_percent, accrued, limit_amount, currency, credential_id, event, dedup_key) = 0) AND (num_nonnulls(api_key_id, due_at, reason, payload) = 4)) OR ((num_nonnulls(window_id, threshold_percent, accrued, limit_amount, currency, credential_id, api_key_id, due_at, reason) = 0) AND (num_nonnulls(event, dedup_key, payload) = 3)))),
+    CONSTRAINT notification_deliveries_limit_amount_check CHECK ((limit_amount > (0)::numeric)),
     CONSTRAINT notification_deliveries_reason_check CHECK ((reason = ANY (ARRAY['expiry'::text, 'rotation'::text]))),
     CONSTRAINT notification_deliveries_status_check CHECK ((status = ANY (ARRAY['pending'::text, 'delivered'::text, 'failed'::text, 'cancelled'::text])))
 );
@@ -3844,9 +4079,6 @@ CREATE TABLE olp.notification_rules (
     configuration jsonb DEFAULT '{}'::jsonb NOT NULL,
     silence_starts_at timestamp with time zone,
     silence_ends_at timestamp with time zone,
-    CONSTRAINT budget_alert_rules_subject_kind_check CHECK ((subject_kind = ANY (ARRAY['api_key'::text, 'budget_group'::text]))),
-    CONSTRAINT budget_alert_rules_threshold_percent_check CHECK (((threshold_percent >= 1) AND (threshold_percent <= 100))),
-    CONSTRAINT budget_alert_rules_window_kind_check CHECK ((window_kind = ANY (ARRAY['day'::text, 'week'::text, 'month'::text]))),
     CONSTRAINT notification_rules_configuration_check CHECK (((jsonb_typeof(configuration) = 'object'::text) AND (octet_length((configuration)::text) <= 4096))),
     CONSTRAINT notification_rules_event_check CHECK ((event = ANY (ARRAY['budget.threshold'::text, 'provider.grant.lapsed'::text, 'key.expiring'::text, 'budget.exhausted'::text, 'provider.circuit.open'::text, 'provider.circuit.closed'::text, 'provider.error_rate'::text, 'route.latency'::text, 'provider.credential.failing'::text, 'model.retirement'::text, 'runtime.install_failed'::text, 'worker.stale'::text, 'report.spend'::text, 'spend.spike'::text]))),
     CONSTRAINT notification_rules_silence_check CHECK (((num_nonnulls(silence_starts_at, silence_ends_at) = 0) OR ((num_nonnulls(silence_starts_at, silence_ends_at) = 2) AND (event = 'route.latency'::text) AND (project_id IS NOT NULL) AND isfinite(silence_starts_at) AND isfinite(silence_ends_at) AND (silence_starts_at < silence_ends_at)))),
@@ -3856,7 +4088,10 @@ CASE event
     WHEN 'key.expiring'::text THEN ((NOT (subject_kind IS DISTINCT FROM 'api_key'::text)) AND (subject_id IS NOT NULL) AND (num_nonnulls(window_kind, threshold_percent) = 0))
     WHEN 'spend.spike'::text THEN ((project_id IS NOT NULL) AND (num_nonnulls(subject_kind, subject_id, window_kind, threshold_percent) = 0))
     ELSE ((num_nonnulls(subject_kind, subject_id, window_kind, threshold_percent) = 0) AND ((event = ANY (ARRAY['budget.exhausted'::text, 'route.latency'::text, 'report.spend'::text, 'model.retirement'::text])) OR (project_id IS NULL)))
-END)
+END),
+    CONSTRAINT notification_rules_subject_kind_check CHECK ((subject_kind = ANY (ARRAY['api_key'::text, 'budget_group'::text]))),
+    CONSTRAINT notification_rules_threshold_percent_check CHECK (((threshold_percent >= 1) AND (threshold_percent <= 100))),
+    CONSTRAINT notification_rules_window_kind_check CHECK ((window_kind = ANY (ARRAY['day'::text, 'week'::text, 'month'::text])))
 );
 
 CREATE TABLE olp.notification_signal_states (
@@ -4141,38 +4376,6 @@ CREATE TABLE olp.provider_billing_revisions (
     covered_through date
 );
 
-CREATE TABLE olp.provider_credentials (
-    id uuid NOT NULL,
-    provider_id uuid NOT NULL,
-    version integer NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    revoked_at timestamp with time zone,
-    plugin_digest text,
-    principal text,
-    grant_facts jsonb,
-    profile_id text,
-    external_reference jsonb,
-    CONSTRAINT provider_credential_reference_shape CHECK (((external_reference IS NULL) OR ((jsonb_typeof(external_reference) = 'object'::text) AND (octet_length((external_reference)::text) <= 8192) AND (plugin_digest IS NULL)))),
-    CONSTRAINT provider_credentials_check CHECK (((profile_id IS NULL) OR ((plugin_digest IS NOT NULL) AND (profile_id <> ''::text)))),
-    CONSTRAINT provider_credentials_grant_check CHECK ((((plugin_digest IS NULL) = (principal IS NULL)) AND ((plugin_digest IS NULL) = (grant_facts IS NULL))))
-);
-
-CREATE TABLE olp.provider_grants (
-    credential_id uuid NOT NULL,
-    refresh_token_id uuid,
-    expires_at timestamp with time zone,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    generation bigint DEFAULT 1 NOT NULL,
-    refresh_at timestamp with time zone,
-    refresh_failures integer DEFAULT 0 NOT NULL,
-    refresh_failure text,
-    lapsed_at timestamp with time zone,
-    refresh_attempt_id uuid,
-    CONSTRAINT provider_grants_lapsed_check CHECK (((lapsed_at IS NULL) OR ((refresh_token_id IS NULL) AND (refresh_at IS NULL)))),
-    CONSTRAINT provider_grants_refresh_attempt_check CHECK (((refresh_attempt_id IS NULL) OR ((refresh_token_id IS NOT NULL) AND (refresh_at IS NOT NULL)))),
-    CONSTRAINT provider_grants_refresh_failures_check CHECK ((refresh_failures >= 0))
-);
-
 CREATE TABLE olp.provider_invoiced_costs (
     provider_id uuid NOT NULL,
     day date NOT NULL,
@@ -4242,29 +4445,6 @@ CREATE TABLE olp.provider_slots (
     validated_fingerprint text,
     etag uuid DEFAULT gen_random_uuid() NOT NULL
 );
-
-CREATE TABLE olp.providers (
-    id uuid NOT NULL,
-    name text NOT NULL,
-    kind text NOT NULL,
-    state text NOT NULL,
-    configuration json NOT NULL,
-    etag uuid NOT NULL,
-    slots_etag uuid NOT NULL,
-    draft_dirty boolean DEFAULT true NOT NULL,
-    active_revision integer,
-    active_revision_id uuid,
-    last_probe_at timestamp with time zone,
-    last_probe_status text,
-    last_probe_detail text,
-    created_by uuid NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    project_id uuid,
-    CONSTRAINT providers_state_check CHECK ((state = ANY (ARRAY['draft'::text, 'active'::text, 'disabled'::text])))
-);
-
-COMMENT ON COLUMN olp.providers.configuration IS 'Authoritative provider configuration; native JSON number spellings and subtrees are preserved.';
 
 CREATE TABLE olp.provisioned_users (
     source text NOT NULL,
@@ -4500,7 +4680,7 @@ CREATE TABLE olp.requests_default (
     cache_lookup_reason text,
     trace_id bytea,
     CONSTRAINT requests_attempt_count_check CHECK ((attempt_count >= 0)),
-    CONSTRAINT requests_attribution_check CHECK (((jsonb_typeof(attribution) = 'object'::text) AND (octet_length((attribution)::text) <= 1024))),
+    CONSTRAINT requests_attribution_check CHECK (((jsonb_typeof(attribution) = 'object'::text) AND (octet_length((attribution)::text) <= 8192))),
     CONSTRAINT requests_budget_boundary_check CHECK ((budget_boundary = ANY (ARRAY[''::text, 'api_key'::text, 'budget_group'::text, 'key_route'::text, 'key_end_user'::text, 'project_end_user'::text, 'attribution'::text, 'project'::text, 'organization'::text, 'installation'::text]))),
     CONSTRAINT requests_cache_result_check CHECK ((cache_result = ANY (ARRAY['hit'::text, 'semantic-hit'::text, 'miss'::text, 'bypass'::text]))),
     CONSTRAINT requests_check CHECK (((cache_lookup_reason IS NULL) OR ((cache_lookup_reason = 'refresh'::text) AND (NOT (cache_result IS DISTINCT FROM 'miss'::text))) OR ((cache_lookup_reason = ANY (ARRAY['no_store'::text, 'multiple_choices'::text, 'backend_unavailable'::text])) AND (NOT (cache_result IS DISTINCT FROM 'bypass'::text))))),
@@ -4644,38 +4824,6 @@ CREATE TABLE olp.route_revisions (
     CONSTRAINT route_revisions_fidelity_check CHECK ((fidelity = ANY (ARRAY['{"mode": "strict"}'::jsonb, '{"mode": "transformed"}'::jsonb])))
 );
 
-CREATE TABLE olp.route_template_routes (
-    template_id uuid NOT NULL,
-    provider_model_id uuid NOT NULL,
-    provider_id uuid NOT NULL,
-    upstream_model text NOT NULL,
-    route_slug text NOT NULL,
-    draft_id uuid,
-    outcome text NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT route_template_routes_outcome_check CHECK ((outcome = ANY (ARRAY['draft'::text, 'published'::text])))
-);
-
-CREATE TABLE olp.route_templates (
-    id uuid NOT NULL,
-    name text NOT NULL,
-    provider_selector text NOT NULL,
-    model_filter text NOT NULL,
-    slug_pattern text NOT NULL,
-    overall_timeout_ms integer NOT NULL,
-    max_attempts integer NOT NULL,
-    fidelity jsonb NOT NULL,
-    routing_policy jsonb,
-    auto_publish boolean DEFAULT false NOT NULL,
-    project_id uuid,
-    etag uuid NOT NULL,
-    created_by uuid NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT route_templates_fidelity_check CHECK ((fidelity = ANY (ARRAY['{"mode": "strict"}'::jsonb, '{"mode": "transformed"}'::jsonb]))),
-    CONSTRAINT route_templates_name_check CHECK ((name ~ '^[a-z0-9][a-z0-9-]{0,62}$'::text))
-);
-
 CREATE TABLE olp.routes (
     id uuid NOT NULL,
     slug text NOT NULL,
@@ -4704,6 +4852,13 @@ CREATE TABLE olp.routing_policies (
     CONSTRAINT routing_policy_tombstone_default CHECK ((configured OR (policy = '{}'::jsonb)))
 );
 
+CREATE TABLE olp.runtime_authority (
+    singleton boolean DEFAULT true NOT NULL,
+    id uuid NOT NULL,
+    sequence bigint DEFAULT 0 NOT NULL,
+    CONSTRAINT runtime_authority_singleton_check CHECK (singleton)
+);
+
 CREATE TABLE olp.runtime_install_status (
     gateway_instance text NOT NULL,
     desired_generation bigint NOT NULL,
@@ -4712,6 +4867,12 @@ CREATE TABLE olp.runtime_install_status (
     checked_at timestamp with time zone DEFAULT now() NOT NULL,
     authority_sequence bigint DEFAULT 0 NOT NULL,
     CONSTRAINT runtime_install_status_gateway_instance_check CHECK (((length(gateway_instance) >= 1) AND (length(gateway_instance) <= 256)))
+);
+
+CREATE TABLE olp.runtime_publication (
+    singleton boolean DEFAULT true NOT NULL,
+    sequence bigint DEFAULT 0 NOT NULL,
+    CONSTRAINT runtime_publication_singleton_check CHECK (singleton)
 );
 
 CREATE TABLE olp.runtime_releases (
@@ -5027,18 +5188,6 @@ ALTER TABLE ONLY olp.batch_settlement_results
 ALTER TABLE ONLY olp.batch_settlements
     ADD CONSTRAINT batch_settlements_pkey PRIMARY KEY (resource_id);
 
-ALTER TABLE ONLY olp.notification_deliveries
-    ADD CONSTRAINT budget_alert_deliveries_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY olp.notification_deliveries
-    ADD CONSTRAINT budget_alert_deliveries_rule_id_window_id_threshold_percent_key UNIQUE (rule_id, window_id, threshold_percent);
-
-ALTER TABLE ONLY olp.notification_rules
-    ADD CONSTRAINT budget_alert_rules_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY olp.notification_rules
-    ADD CONSTRAINT budget_alert_rules_subject_kind_subject_id_window_kind_thre_key UNIQUE (subject_kind, subject_id, window_kind, threshold_percent, destination_id);
-
 ALTER TABLE ONLY olp.budget_calendar_changes
     ADD CONSTRAINT budget_calendar_changes_pkey PRIMARY KEY (window_kind, effective_at);
 
@@ -5098,6 +5247,36 @@ ALTER TABLE ONLY olp.code_paid_references
 
 ALTER TABLE ONLY olp.code_pins
     ADD CONSTRAINT code_pins_pkey PRIMARY KEY (root_id, model);
+
+ALTER TABLE ONLY olp.code_plugin_builds
+    ADD CONSTRAINT code_plugin_builds_digest_key UNIQUE (digest);
+
+ALTER TABLE ONLY olp.code_plugin_builds
+    ADD CONSTRAINT code_plugin_builds_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY olp.code_plugin_bundles
+    ADD CONSTRAINT code_plugin_bundles_pkey PRIMARY KEY (digest);
+
+ALTER TABLE ONLY olp.code_plugin_connect_tokens
+    ADD CONSTRAINT code_plugin_connect_tokens_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY olp.code_plugin_connect_tokens
+    ADD CONSTRAINT code_plugin_connect_tokens_token_hash_key UNIQUE (token_hash);
+
+ALTER TABLE ONLY olp.code_plugin_runners
+    ADD CONSTRAINT code_plugin_runners_fingerprint_key UNIQUE (fingerprint);
+
+ALTER TABLE ONLY olp.code_plugin_runners
+    ADD CONSTRAINT code_plugin_runners_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY olp.code_plugin_shares
+    ADD CONSTRAINT code_plugin_shares_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY olp.code_plugin_stage_jobs
+    ADD CONSTRAINT code_plugin_stage_jobs_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY olp.code_plugin_stage_jobs
+    ADD CONSTRAINT code_plugin_stage_jobs_token_hash_key UNIQUE (token_hash);
 
 ALTER TABLE ONLY olp.code_pool_accounts
     ADD CONSTRAINT code_pool_accounts_pkey PRIMARY KEY (pool_id, account_id);
@@ -5354,6 +5533,12 @@ ALTER TABLE ONLY olp.model_catalog_route_settings
 ALTER TABLE ONLY olp.notification_deliveries
     ADD CONSTRAINT notification_deliveries_lapse_key UNIQUE (rule_id, credential_id);
 
+ALTER TABLE ONLY olp.notification_deliveries
+    ADD CONSTRAINT notification_deliveries_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY olp.notification_deliveries
+    ADD CONSTRAINT notification_deliveries_rule_id_window_id_threshold_percent_key UNIQUE (rule_id, window_id, threshold_percent);
+
 ALTER TABLE ONLY olp.notification_destination_tests
     ADD CONSTRAINT notification_destination_tests_destination_id_action_id_key UNIQUE (destination_id, action_id);
 
@@ -5362,6 +5547,12 @@ ALTER TABLE ONLY olp.notification_destination_tests
 
 ALTER TABLE ONLY olp.notification_destinations
     ADD CONSTRAINT notification_destinations_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY olp.notification_rules
+    ADD CONSTRAINT notification_rules_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY olp.notification_rules
+    ADD CONSTRAINT notification_rules_subject_kind_subject_id_window_kind_thre_key UNIQUE (subject_kind, subject_id, window_kind, threshold_percent, destination_id);
 
 ALTER TABLE ONLY olp.notification_signal_states
     ADD CONSTRAINT notification_signal_states_pkey PRIMARY KEY (rule_id, subject);
@@ -5582,15 +5773,6 @@ ALTER TABLE ONLY olp.route_revisions
 ALTER TABLE ONLY olp.route_revisions
     ADD CONSTRAINT route_revisions_route_id_revision_key UNIQUE (route_id, revision);
 
-ALTER TABLE ONLY olp.route_template_routes
-    ADD CONSTRAINT route_template_routes_pkey PRIMARY KEY (template_id, provider_model_id);
-
-ALTER TABLE ONLY olp.route_templates
-    ADD CONSTRAINT route_templates_name_key UNIQUE (name);
-
-ALTER TABLE ONLY olp.route_templates
-    ADD CONSTRAINT route_templates_pkey PRIMARY KEY (id);
-
 ALTER TABLE ONLY olp.routes
     ADD CONSTRAINT routes_pkey PRIMARY KEY (id);
 
@@ -5600,8 +5782,14 @@ ALTER TABLE ONLY olp.routes
 ALTER TABLE ONLY olp.routing_policies
     ADD CONSTRAINT routing_policies_pkey PRIMARY KEY (scope, scope_id);
 
+ALTER TABLE ONLY olp.runtime_authority
+    ADD CONSTRAINT runtime_authority_pkey PRIMARY KEY (singleton);
+
 ALTER TABLE ONLY olp.runtime_install_status
     ADD CONSTRAINT runtime_install_status_pkey PRIMARY KEY (gateway_instance);
+
+ALTER TABLE ONLY olp.runtime_publication
+    ADD CONSTRAINT runtime_publication_pkey PRIMARY KEY (singleton);
 
 ALTER TABLE ONLY olp.runtime_releases
     ADD CONSTRAINT runtime_releases_pkey PRIMARY KEY (id);
@@ -5828,6 +6016,8 @@ CREATE INDEX code_account_cooldowns_account ON olp.code_account_cooldowns USING 
 
 CREATE UNIQUE INDEX code_account_cooldowns_pk ON olp.code_account_cooldowns USING btree (account_id, COALESCE(model, ''::text));
 
+CREATE INDEX code_accounts_runner ON olp.code_accounts USING btree (runner_id) WHERE (runner_id IS NOT NULL);
+
 CREATE INDEX code_attempts_active_generation ON olp.code_attempts USING btree (account_id, created_at) WHERE ((account_id IS NOT NULL) AND (finished_at IS NULL) AND (operation <> 'prewarm'::text));
 
 CREATE INDEX code_attempts_end_user ON olp.code_attempts USING btree (project_id, end_user_digest, id DESC) WHERE (end_user_digest <> ''::text);
@@ -5840,9 +6030,15 @@ CREATE UNIQUE INDEX code_decisions_attempt ON olp.code_decisions USING btree (at
 
 CREATE INDEX code_decisions_project ON olp.code_decisions USING btree (project_id, id);
 
+CREATE INDEX code_paid_bindings_runner ON olp.code_paid_bindings USING btree (runner_id) WHERE (runner_id IS NOT NULL);
+
 CREATE INDEX code_paid_pending_owners ON olp.code_attempts USING gin (paid_cost_owners) WHERE ((paid_binding_id IS NOT NULL) AND (state <> ALL (ARRAY['prepared'::text, 'aborted'::text])));
 
 CREATE INDEX code_pins_account ON olp.code_pins USING btree (account_id);
+
+CREATE UNIQUE INDEX code_plugin_active_share ON olp.code_plugin_shares USING btree (runner_id, pool_id) WHERE (revoked_at IS NULL);
+
+CREATE INDEX code_plugin_runners_project ON olp.code_plugin_runners USING btree (project_id, owner_id);
 
 CREATE INDEX code_refusals_end_user ON olp.code_refusals USING btree (project_id, end_user_digest, id DESC) WHERE (end_user_digest <> ''::text);
 
@@ -6082,8 +6278,6 @@ CREATE UNIQUE INDEX retrieval_binding_name ON olp.retrieval_bindings USING btree
 
 CREATE INDEX retrieval_binding_project ON olp.retrieval_bindings USING btree (project_id, id);
 
-CREATE INDEX route_template_routes_slug_idx ON olp.route_template_routes USING btree (template_id, route_slug);
-
 CREATE INDEX saml_assertion_expiry ON olp.saml_assertion_replays USING btree (expires_at);
 
 CREATE INDEX saml_flow_expiry ON olp.saml_flows USING btree (expires_at);
@@ -6151,8 +6345,6 @@ CREATE TRIGGER commitment_period_dirty AFTER INSERT ON olp.commitment_periods FO
 CREATE TRIGGER commitment_period_identity BEFORE INSERT ON olp.commitment_periods FOR EACH ROW EXECUTE FUNCTION olp.commitment_period_identity();
 
 CREATE TRIGGER credential_slot_etag BEFORE UPDATE ON olp.provider_slots FOR EACH ROW EXECUTE FUNCTION olp.advance_credential_slot_etag();
-
-CREATE TRIGGER default_budget_bucket BEFORE INSERT ON olp.attempt_usage_hourly FOR EACH ROW EXECUTE FUNCTION olp.default_budget_bucket();
 
 CREATE TRIGGER dirty_commitment_observed_days AFTER INSERT OR UPDATE OF weight, eligible, complete, payload ON olp.commitment_usage FOR EACH ROW EXECUTE FUNCTION olp.dirty_commitment_observed_days();
 
@@ -6443,18 +6635,6 @@ ALTER TABLE ONLY olp.batch_pending_subjects
 ALTER TABLE ONLY olp.batch_settlement_results
     ADD CONSTRAINT batch_settlement_results_resource_id_fkey FOREIGN KEY (resource_id) REFERENCES olp.batch_settlements(resource_id) ON DELETE CASCADE;
 
-ALTER TABLE ONLY olp.notification_deliveries
-    ADD CONSTRAINT budget_alert_deliveries_rule_id_fkey FOREIGN KEY (rule_id) REFERENCES olp.notification_rules(id);
-
-ALTER TABLE ONLY olp.notification_rules
-    ADD CONSTRAINT budget_alert_rules_created_by_fkey FOREIGN KEY (created_by) REFERENCES olp.users(id);
-
-ALTER TABLE ONLY olp.notification_rules
-    ADD CONSTRAINT budget_alert_rules_destination_id_fkey FOREIGN KEY (destination_id) REFERENCES olp.notification_destinations(id);
-
-ALTER TABLE ONLY olp.notification_rules
-    ADD CONSTRAINT budget_alert_rules_project_id_fkey FOREIGN KEY (project_id) REFERENCES olp.projects(id);
-
 ALTER TABLE ONLY olp.budget_group_cost_windows
     ADD CONSTRAINT budget_group_cost_windows_budget_group_id_fkey FOREIGN KEY (budget_group_id) REFERENCES olp.budget_groups(id);
 
@@ -6523,6 +6703,9 @@ ALTER TABLE ONLY olp.code_accounts
 
 ALTER TABLE ONLY olp.code_accounts
     ADD CONSTRAINT code_accounts_provider_id_fkey FOREIGN KEY (provider_id) REFERENCES olp.providers(id);
+
+ALTER TABLE ONLY olp.code_accounts
+    ADD CONSTRAINT code_accounts_runner_id_fkey FOREIGN KEY (runner_id) REFERENCES olp.code_plugin_runners(id);
 
 ALTER TABLE ONLY olp.code_attempts
     ADD CONSTRAINT code_attempts_account_id_fkey FOREIGN KEY (account_id) REFERENCES olp.code_accounts(id);
@@ -6618,6 +6801,9 @@ ALTER TABLE ONLY olp.code_paid_bindings
     ADD CONSTRAINT code_paid_bindings_route_id_fkey FOREIGN KEY (route_id) REFERENCES olp.code_routes(id);
 
 ALTER TABLE ONLY olp.code_paid_bindings
+    ADD CONSTRAINT code_paid_bindings_runner_id_fkey FOREIGN KEY (runner_id) REFERENCES olp.code_plugin_runners(id);
+
+ALTER TABLE ONLY olp.code_paid_bindings
     ADD CONSTRAINT code_paid_bindings_slot_id_fkey FOREIGN KEY (slot_id) REFERENCES olp.provider_slots(id);
 
 ALTER TABLE ONLY olp.code_paid_bindings
@@ -6637,6 +6823,57 @@ ALTER TABLE ONLY olp.code_pins
 
 ALTER TABLE ONLY olp.code_pins
     ADD CONSTRAINT code_pins_root_id_fkey FOREIGN KEY (root_id) REFERENCES olp.code_bindings(id);
+
+ALTER TABLE ONLY olp.code_plugin_builds
+    ADD CONSTRAINT code_plugin_builds_approved_by_fkey FOREIGN KEY (approved_by) REFERENCES olp.users(id);
+
+ALTER TABLE ONLY olp.code_plugin_builds
+    ADD CONSTRAINT code_plugin_builds_bundle_digest_fkey FOREIGN KEY (bundle_digest) REFERENCES olp.code_plugin_bundles(digest);
+
+ALTER TABLE ONLY olp.code_plugin_connect_tokens
+    ADD CONSTRAINT code_plugin_connect_tokens_build_id_fkey FOREIGN KEY (build_id) REFERENCES olp.code_plugin_builds(id);
+
+ALTER TABLE ONLY olp.code_plugin_connect_tokens
+    ADD CONSTRAINT code_plugin_connect_tokens_owner_id_fkey FOREIGN KEY (owner_id) REFERENCES olp.users(id);
+
+ALTER TABLE ONLY olp.code_plugin_connect_tokens
+    ADD CONSTRAINT code_plugin_connect_tokens_project_id_fkey FOREIGN KEY (project_id) REFERENCES olp.projects(id);
+
+ALTER TABLE ONLY olp.code_plugin_runners
+    ADD CONSTRAINT code_plugin_runners_build_id_fkey FOREIGN KEY (build_id) REFERENCES olp.code_plugin_builds(id);
+
+ALTER TABLE ONLY olp.code_plugin_runners
+    ADD CONSTRAINT code_plugin_runners_owner_id_fkey FOREIGN KEY (owner_id) REFERENCES olp.users(id);
+
+ALTER TABLE ONLY olp.code_plugin_runners
+    ADD CONSTRAINT code_plugin_runners_project_id_fkey FOREIGN KEY (project_id) REFERENCES olp.projects(id);
+
+ALTER TABLE ONLY olp.code_plugin_runners
+    ADD CONSTRAINT code_plugin_runners_state_id_fkey FOREIGN KEY (state_id) REFERENCES olp.secrets(id);
+
+ALTER TABLE ONLY olp.code_plugin_shares
+    ADD CONSTRAINT code_plugin_shares_approved_by_fkey FOREIGN KEY (approved_by) REFERENCES olp.users(id);
+
+ALTER TABLE ONLY olp.code_plugin_shares
+    ADD CONSTRAINT code_plugin_shares_offered_by_fkey FOREIGN KEY (offered_by) REFERENCES olp.users(id);
+
+ALTER TABLE ONLY olp.code_plugin_shares
+    ADD CONSTRAINT code_plugin_shares_pool_id_fkey FOREIGN KEY (pool_id) REFERENCES olp.code_pools(id);
+
+ALTER TABLE ONLY olp.code_plugin_shares
+    ADD CONSTRAINT code_plugin_shares_project_id_fkey FOREIGN KEY (project_id) REFERENCES olp.projects(id);
+
+ALTER TABLE ONLY olp.code_plugin_shares
+    ADD CONSTRAINT code_plugin_shares_revoked_by_fkey FOREIGN KEY (revoked_by) REFERENCES olp.users(id);
+
+ALTER TABLE ONLY olp.code_plugin_shares
+    ADD CONSTRAINT code_plugin_shares_runner_id_fkey FOREIGN KEY (runner_id) REFERENCES olp.code_plugin_runners(id);
+
+ALTER TABLE ONLY olp.code_plugin_stage_jobs
+    ADD CONSTRAINT code_plugin_stage_jobs_bundle_digest_fkey FOREIGN KEY (bundle_digest) REFERENCES olp.code_plugin_bundles(digest);
+
+ALTER TABLE ONLY olp.code_plugin_stage_jobs
+    ADD CONSTRAINT code_plugin_stage_jobs_created_by_fkey FOREIGN KEY (created_by) REFERENCES olp.users(id);
 
 ALTER TABLE ONLY olp.code_pool_accounts
     ADD CONSTRAINT code_pool_accounts_account_id_fkey FOREIGN KEY (account_id) REFERENCES olp.code_accounts(id);
@@ -6936,7 +7173,7 @@ ALTER TABLE ONLY olp.mcp_grant_enrollments
     ADD CONSTRAINT mcp_grant_enrollments_server_id_fkey FOREIGN KEY (server_id) REFERENCES olp.mcp_servers(id);
 
 ALTER TABLE ONLY olp.mcp_grant_enrollments
-    ADD CONSTRAINT mcp_grant_enrollments_session_secret_id_fkey FOREIGN KEY (session_secret_id) REFERENCES olp.secrets(id);
+    ADD CONSTRAINT mcp_grant_enrollments_session_secret_id_fkey FOREIGN KEY (session_secret_id) REFERENCES olp.secrets(id) ON DELETE SET NULL;
 
 ALTER TABLE ONLY olp.mcp_grant_enrollments
     ADD CONSTRAINT mcp_grant_enrollments_started_by_fkey FOREIGN KEY (started_by) REFERENCES olp.users(id);
@@ -7061,6 +7298,9 @@ ALTER TABLE ONLY olp.notification_deliveries
 ALTER TABLE ONLY olp.notification_deliveries
     ADD CONSTRAINT notification_deliveries_credential_id_fkey FOREIGN KEY (credential_id) REFERENCES olp.provider_credentials(id) ON DELETE CASCADE;
 
+ALTER TABLE ONLY olp.notification_deliveries
+    ADD CONSTRAINT notification_deliveries_rule_id_fkey FOREIGN KEY (rule_id) REFERENCES olp.notification_rules(id);
+
 ALTER TABLE ONLY olp.notification_destination_tests
     ADD CONSTRAINT notification_destination_tests_destination_id_fkey FOREIGN KEY (destination_id) REFERENCES olp.notification_destinations(id) ON DELETE CASCADE;
 
@@ -7072,6 +7312,15 @@ ALTER TABLE ONLY olp.notification_destinations
 
 ALTER TABLE ONLY olp.notification_destinations
     ADD CONSTRAINT notification_destinations_secret_id_fkey FOREIGN KEY (secret_id) REFERENCES olp.secrets(id) ON DELETE SET NULL;
+
+ALTER TABLE ONLY olp.notification_rules
+    ADD CONSTRAINT notification_rules_created_by_fkey FOREIGN KEY (created_by) REFERENCES olp.users(id);
+
+ALTER TABLE ONLY olp.notification_rules
+    ADD CONSTRAINT notification_rules_destination_id_fkey FOREIGN KEY (destination_id) REFERENCES olp.notification_destinations(id);
+
+ALTER TABLE ONLY olp.notification_rules
+    ADD CONSTRAINT notification_rules_project_id_fkey FOREIGN KEY (project_id) REFERENCES olp.projects(id);
 
 ALTER TABLE ONLY olp.notification_signal_states
     ADD CONSTRAINT notification_signal_states_rule_id_fkey FOREIGN KEY (rule_id) REFERENCES olp.notification_rules(id) ON DELETE CASCADE;
@@ -7312,18 +7561,6 @@ ALTER TABLE ONLY olp.route_revisions
 
 ALTER TABLE ONLY olp.route_revisions
     ADD CONSTRAINT route_revisions_route_id_fkey FOREIGN KEY (route_id) REFERENCES olp.routes(id) ON DELETE CASCADE;
-
-ALTER TABLE ONLY olp.route_template_routes
-    ADD CONSTRAINT route_template_routes_draft_id_fkey FOREIGN KEY (draft_id) REFERENCES olp.route_drafts(id) ON DELETE SET NULL;
-
-ALTER TABLE ONLY olp.route_template_routes
-    ADD CONSTRAINT route_template_routes_template_id_fkey FOREIGN KEY (template_id) REFERENCES olp.route_templates(id) ON DELETE CASCADE;
-
-ALTER TABLE ONLY olp.route_templates
-    ADD CONSTRAINT route_templates_created_by_fkey FOREIGN KEY (created_by) REFERENCES olp.users(id);
-
-ALTER TABLE ONLY olp.route_templates
-    ADD CONSTRAINT route_templates_project_id_fkey FOREIGN KEY (project_id) REFERENCES olp.projects(id);
 
 ALTER TABLE ONLY olp.routes
     ADD CONSTRAINT routes_created_by_fkey FOREIGN KEY (created_by) REFERENCES olp.users(id);

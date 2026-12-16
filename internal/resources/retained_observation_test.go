@@ -349,11 +349,25 @@ func TestObserveRetained(t *testing.T) {
 			t.Fatalf("expected ambiguous native model error")
 		}
 
+		unbound := &Resource{
+			Kind: "eval_run",
+			Metadata: json.RawMessage(`{
+				"upstream_model":"shared-native",
+				"authorized_models":["shared-native"],
+				"created_at":"2026-05-01T10:00:00Z",
+				"terminal_observed_at":"2026-05-01T10:05:00Z"
+			}`),
+		}
+		if _, err := ObserveRetained(unbound, retained.Endpoint{}, doc, now); err == nil {
+			t.Fatal("accepted usage without a serving model binding")
+		}
+
 		badTotals := &Resource{
 			Kind: "eval_run",
 			Metadata: json.RawMessage(`{
 				"upstream_model":"logical-a",
 				"authorized_models":["logical-a"],
+				"serving_models":{"logical-a":"logical-a"},
 				"created_at":"2026-05-01T10:00:00Z",
 				"terminal_observed_at":"2026-05-01T10:05:00Z"
 			}`),

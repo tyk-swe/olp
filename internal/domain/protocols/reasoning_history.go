@@ -16,7 +16,7 @@ import (
 )
 
 const ReplayPrefix = "olpr2."
-const LegacyReplayPrefix = "olpr1."
+const base64ReplayPrefix = "b2xwcjIu"
 
 func historyField(family wire.Format) string {
 	switch family {
@@ -57,7 +57,7 @@ func replayValue(family wire.Format, v oif.Value) string {
 		if sig == "" {
 			sig = fieldText(v, "thought_signature")
 		}
-		if strings.HasPrefix(sig, "b2xwcj") {
+		if strings.HasPrefix(sig, base64ReplayPrefix) {
 			if bytes, err := base64.StdEncoding.DecodeString(sig); err == nil {
 				return string(bytes)
 			}
@@ -69,7 +69,7 @@ func replayValue(family wire.Format, v oif.Value) string {
 }
 
 func isReplay(value string) bool {
-	return strings.HasPrefix(value, ReplayPrefix) || strings.HasPrefix(value, LegacyReplayPrefix)
+	return strings.HasPrefix(value, ReplayPrefix)
 }
 
 func historyBlocks(family wire.Format, message oif.Value) []oif.Value {
@@ -88,7 +88,7 @@ func HasReplayEnvelope(doc oif.Document, family wire.Format) bool {
 }
 
 func maybeReplay(doc oif.Document) bool {
-	return strings.Contains(doc.Raw(), "olpr") || strings.Contains(doc.Raw(), "b2xwcj") || strings.Contains(doc.Raw(), `\u`)
+	return strings.Contains(doc.Raw(), ReplayPrefix) || strings.Contains(doc.Raw(), base64ReplayPrefix) || strings.Contains(doc.Raw(), `\u`)
 }
 
 func HasReasoningHistory(doc oif.Document, family wire.Format) bool {

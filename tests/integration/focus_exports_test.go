@@ -155,12 +155,12 @@ func TestFocusRetainedHistoryCompleteness(t *testing.T) {
 		}
 	}
 	if _, err := pool.Exec(t.Context(), `INSERT INTO olp.attempt_usage_hourly
- (bucket,route_slug,provider_id,upstream_model,operation,surface,api_key_id,
+ (bucket,budget_bucket,route_slug,provider_id,upstream_model,operation,surface,api_key_id,
  request_count,provider_request_count,model_request_count,target_request_count,
  input_tokens,output_tokens,cached_input_tokens,media_units,estimated_cost,
  request_unpriced_count,provider_unpriced_count,model_unpriced_count,target_unpriced_count,
  request_incomplete_count,provider_incomplete_count,model_incomplete_count,target_incomplete_count)
- SELECT bucket,'legacy-fixture',provider_id,upstream_model,operation,surface,api_key_id,
+ SELECT bucket,bucket,'legacy-fixture',provider_id,upstream_model,operation,surface,api_key_id,
  request_count,provider_request_count,model_request_count,target_request_count,
  input_tokens,output_tokens,cached_input_tokens,media_units,estimated_cost,
  request_unpriced_count,provider_unpriced_count,model_unpriced_count,target_unpriced_count,

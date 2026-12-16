@@ -224,15 +224,12 @@ func (r Route) AllPaidTargets() map[string]PaidTarget {
 type Route struct {
 	CodexCLIIdentity        bool                  `json:"codex_cli_identity,omitempty"`
 	PaidFallbackTargets     map[string]PaidTarget `json:"paid_fallback_targets,omitempty"`
-	LegacyChatToAntigravity bool                  `json:"chat_to_antigravity,omitempty"`
 	PaidParticipation       bool                  `json:"paid_participation,omitempty"`
 	PaidTargets             map[string]PaidTarget `json:"paid_targets,omitempty"`
 	ModelPools              map[string][]string   `json:"model_pools,omitempty"`
 	InitialRecoveryAttempts int                   `json:"initial_recovery_attempts,omitempty"`
 	ModelRewriting          bool                  `json:"model_rewriting,omitempty"`
 	Aliases                 map[string]string     `json:"aliases,omitempty"`
-	LegacyChatToCodex       bool                  `json:"chat_to_codex,omitempty"`
-	LegacyMessagesToCodex   bool                  `json:"messages_to_codex,omitempty"`
 	Translation             bool                  `json:"translation,omitempty"`
 	Tools                   *ResearchTools        `json:"tools,omitempty"`
 	MaxBodyBytes            *int64                `json:"max_body_bytes,omitempty"`
@@ -248,10 +245,8 @@ type Route struct {
 	PublishedAt             *time.Time            `json:"published_at"`
 }
 
-// Translates also honors the per-pair flags that releases published before
-// the translation policy still carry, so their digests keep verifying.
 func (r Route) Translates() bool {
-	return r.Translation || r.LegacyChatToAntigravity || r.LegacyChatToCodex || r.LegacyMessagesToCodex
+	return r.Translation
 }
 
 func (r Route) BasePath() string { return BasePath + r.Slug }

@@ -1,8 +1,6 @@
 package routing
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"slices"
 	"testing"
@@ -17,37 +15,6 @@ import (
 	"github.com/tyk-swe/olp/internal/code/auth/codex"
 	"github.com/tyk-swe/olp/internal/code/plans"
 )
-
-func TestLegacyTranslationFlagsPreserveSnapshotDigest(t *testing.T) {
-	const legacy = `{"code_routes":{"coding":{"chat_to_antigravity":true,"messages_to_codex":true,"id":"route","project_id":"project","slug":"coding","pool_id":"pool","models":["model"],"enabled":true,"revision_id":"revision","revision":1,"etag":"etag","published_at":null}},"providers":{},"routes":{}}`
-	var snapshot Snapshot
-	if err := json.Unmarshal([]byte(legacy), &snapshot); err != nil {
-		t.Fatal(err)
-	}
-	digest, err := snapshot.Clone().Digest()
-	want := sha256.Sum256([]byte(legacy))
-	if err != nil || digest != hex.EncodeToString(want[:]) {
-		t.Fatalf("legacy release digest changed: %s %v", digest, err)
-	}
-	if !snapshot.CodeRoutes["coding"].Translates() {
-		t.Fatal("a release published with a per-pair flag must keep translating")
-	}
-}
-
-func TestResearchAbsentPreservesLegacySnapshotDigest(t *testing.T) {
-	// This is the canonical digest input written before research bindings
-	// existed. Its field order and absent optional fields are persisted data.
-	const legacy = `{"code_routes":{"coding":{"id":"route","project_id":"project","slug":"coding","pool_id":"pool","models":["model"],"enabled":true,"revision_id":"revision","revision":1,"etag":"etag","published_at":null}},"providers":{},"routes":{}}`
-	var snapshot Snapshot
-	if err := json.Unmarshal([]byte(legacy), &snapshot); err != nil {
-		t.Fatal(err)
-	}
-	digest, err := snapshot.Digest()
-	want := sha256.Sum256([]byte(legacy))
-	if err != nil || digest != hex.EncodeToString(want[:]) {
-		t.Fatalf("legacy release digest changed: %s %v", digest, err)
-	}
-}
 
 func TestResearchSnapshotCloneOwnsBindingAndServices(t *testing.T) {
 	tools := &code.ResearchTools{AccountID: "account", Services: []string{"search", "reader"}}

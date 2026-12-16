@@ -144,7 +144,7 @@ spec:
 {{ end }}
         - alert: OLPTraceExportDropped
           expr: >-
-            sum(increase(olp_trace_export_dropped_total{ {{- $monitored }}}[10m])) > {{ .Values.monitoring.rules.traceExportDroppedThreshold | default 0 }}
+            sum(increase(olp_trace_export_dropped_total{ {{- $monitored }}}[10m])) > {{ .Values.monitoring.rules.traceExportDroppedThreshold }}
           for: 0m
           labels: { severity: warning }
           annotations:
@@ -224,7 +224,7 @@ spec:
             summary: The managed export backlog exceeds its threshold
         - alert: OLPNotificationDeliveryBacklog
           expr: >-
-            max(olp_notification_deliveries_oldest_pending_age_seconds{ {{- $monitored }}}) > {{ dig "notificationPendingAgeSecondsThreshold" 600 .Values.monitoring.rules }}
+            max(olp_notification_deliveries_oldest_pending_age_seconds{ {{- $monitored }}}) > {{ .Values.monitoring.rules.notificationPendingAgeSecondsThreshold }}
           for: 10m
           labels: { severity: warning }
           annotations:

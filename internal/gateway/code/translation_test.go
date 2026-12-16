@@ -717,7 +717,7 @@ func TestCarrierKeepsInterleavedThinkingBeforeItsToolUse(t *testing.T) {
 
 func TestMissingCarrierKeepsAdaptiveThinkingForToolContinuation(t *testing.T) {
 	a := carrierAttempt(code.ProtocolMessages, code.AdapterClaude, "key")
-	for _, item := range []string{"", `{"type":"reasoning","encrypted_content":"olpr1.tampered","summary":[]},`} {
+	for _, item := range []string{"", `{"type":"reasoning","encrypted_content":"` + protocols.ReplayPrefix + `tampered","summary":[]},`} {
 		doc := carrierContinuation(t, a, wire.Responses, `{"model":"backend","reasoning":{"effort":"high"},"input":[{"role":"user","content":"lookup"},`+item+`{"type":"function_call","call_id":"toolu_1","name":"lookup","arguments":"{}"},{"type":"function_call_output","call_id":"toolu_1","output":"ok"}]}`)
 		id, _ := doc.Lookup("/messages/1/content/0/id")
 		if mode, _ := doc.Lookup("/thinking/type"); mode.Raw() != `"adaptive"` || id.Raw() != `"toolu_1"` {
@@ -729,7 +729,7 @@ func TestMissingCarrierKeepsAdaptiveThinkingForToolContinuation(t *testing.T) {
 func TestNativeMessagesStripsCarrier(t *testing.T) {
 	a := carrierAttempt(code.ProtocolMessages, code.AdapterClaude, "key")
 	a.config.Endpoint = "http://127.0.0.1"
-	body := []byte(`{"model":"backend","messages":[{"role":"assistant","content":[{"type":"thinking","thinking":"","signature":"olpr1.echoed"},{"type":"thinking","thinking":"native","signature":"signed"},{"type":"text","text":"ok"}]}]}`)
+	body := []byte(`{"model":"backend","messages":[{"role":"assistant","content":[{"type":"thinking","thinking":"","signature":"` + protocols.ReplayPrefix + `echoed"},{"type":"thinking","thinking":"native","signature":"signed"},{"type":"text","text":"ok"}]}]}`)
 	request := httptest.NewRequest("POST", "/", nil)
 	request.Header.Set("Content-Encoding", "gzip")
 	raw := gzipBytes(t, body)

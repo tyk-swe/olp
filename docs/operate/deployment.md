@@ -219,13 +219,11 @@ Before issuing a proxy key or sending traffic, confirm a successful migration Jo
 
 ## Upgrade an existing release
 
-The change to separate authority and publication counters requires a coordinated upgrade. Rehearse it on an isolated copy of a populated installation, including the master keys, authentication key and a separate Valkey service. Record the installation UUID, authority ID and sequence, last release sequence, historical release digests and usage totals for a fixed interval.
+During 0.x, a release may require a fresh installation. Check [installation and versions](operations.md#installation-and-versions) and rehearse the upgrade on an isolated restore before changing production.
 
 Follow [backup and restore](operations.md#backup-and-restore). Stop new requests and control writes, let admitted streams finish and keep consumers running until every region has a fresh checkpoint with zero lag and pending entries. Take a backup and verify its manifest, checksum and contents with an isolated restore. Keep traffic closed and stop every old process, including workers. With Helm, scale all three Deployments to zero before upgrading.
 
-Run the new migration once on the primary. With Helm the pre-upgrade Job runs it. Wait for replicas to catch up before serving from them. Migration `0004_runtime_generations.sql` moves the counters off the installation row. It preserves the installation, authority identity and release history. The previous binary cannot run on this schema.
-
-Verify and render the new archive as shown above. Include `--wait` when a published runtime generation exists and set the timeout longer than the migration Job's deadline.
+Verify and render the new archive as shown above. The Helm pre-upgrade Job runs `olp migrate` once on the primary. Include `--wait` when a published runtime generation exists and set the timeout longer than the migration Job's deadline.
 
 ```console
 helm upgrade olp "openllmproxy-$VERSION.tgz" \
@@ -233,7 +231,7 @@ helm upgrade olp "openllmproxy-$VERSION.tgz" \
   --values production-values.yaml --timeout 40m --wait
 ```
 
-Restart all modes on the same version and complete the [readiness checks](#readiness-checks). Compare the recorded values and confirm that every current process reports the desired generation installed without failures. Check `GET /api/v1/usage/completeness` with the same `start` and `end` before and after the upgrade. Investigate unknown evidence, new gaps or changes in totals before reopening traffic. A successful readiness probe alone cannot establish accounting completeness.
+Wait for replicas to catch up before serving from them. Complete the [readiness checks](#readiness-checks) and confirm that every current process reports the desired generation installed without failures. Check `GET /api/v1/usage/completeness` with the same `start` and `end` before and after the upgrade. Investigate unknown evidence, new gaps or changes in totals before reopening traffic. A successful readiness probe alone cannot establish accounting completeness.
 
 ## Production example and connection budget
 

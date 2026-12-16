@@ -133,12 +133,12 @@ func TestUsageComparisonWithholdsChangesWhenSubtotalsAreNotComparable(t *testing
 func seedComparisonHour(t *testing.T, f usageFixture, at time.Time, route, model, currency string, cost *string, unpriced int) {
 	t.Helper()
 	if _, err := f.pool.Exec(t.Context(), `INSERT INTO olp.attempt_usage_hourly
-		(bucket,route_slug,provider_id,upstream_model,operation,surface,api_key_id,
+		(bucket,budget_bucket,route_slug,provider_id,upstream_model,operation,surface,api_key_id,
 		request_count,provider_request_count,model_request_count,target_request_count,
 		input_tokens,output_tokens,cached_input_tokens,media_units,estimated_cost,currency,
 		request_unpriced_count,provider_unpriced_count,model_unpriced_count,target_unpriced_count,
 		request_incomplete_count,provider_incomplete_count,model_incomplete_count,target_incomplete_count,unpriced_attempt_count)
-		VALUES($1,$2,$3,$4,'generation','openai',$5,1,1,1,1,0,0,0,0,$6::numeric,$7,$8,$8,$8,$8,0,0,0,0,$8)`,
+		VALUES($1,$1,$2,$3,$4,'generation','openai',$5,1,1,1,1,0,0,0,0,$6::numeric,$7,$8,$8,$8,$8,0,0,0,0,$8)`,
 		at, route, f.providerID, model, f.keyID, cost, currency, unpriced); err != nil {
 		t.Fatal(err)
 	}

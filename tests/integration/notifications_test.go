@@ -170,15 +170,13 @@ func TestSpendReportKeysAreScopedToEachRule(t *testing.T) {
 		t.Errorf("expected distinct rules and report keys, got %s/%q and %s/%q", first.RuleID, first.DedupKey, second.RuleID, second.DedupKey)
 	}
 
-	legacy := "spend:daily:" + first.End
-	mustExec(t, pool, `UPDATE olp.notification_deliveries SET dedup_key=$2, payload=jsonb_set(payload,'{dedup_key}',to_jsonb($2::text)),
- status='failed',delivered_at=NULL,last_attempt_at=now()-interval '1 hour' WHERE rule_id=$1`, first.RuleID, legacy)
+	mustExec(t, pool, `UPDATE olp.notification_deliveries SET status='failed',delivered_at=NULL,last_attempt_at=now()-interval '1 hour' WHERE rule_id=$1`, first.RuleID)
 	deliverNotifications(t, pool, nil)
 	if len(bodies) != 1 {
 		t.Fatalf("receiver got %d additional reports, want only the retry", len(bodies))
 	}
-	if retry := <-bodies; retry.RuleID != first.RuleID || retry.DedupKey != legacy {
-		t.Errorf("retry got %s/%q, want %s/%q", retry.RuleID, retry.DedupKey, first.RuleID, legacy)
+	if retry := <-bodies; retry.RuleID != first.RuleID || retry.DedupKey != first.DedupKey {
+		t.Errorf("retry got %s/%q, want %s/%q", retry.RuleID, retry.DedupKey, first.RuleID, first.DedupKey)
 	}
 }
 
@@ -196,12 +194,12 @@ func TestSpendSpikeNotifications(t *testing.T) {
 	seed := func(keyID string, day time.Time, cost string, unpriced int) {
 		t.Helper()
 		if _, err := pool.Exec(t.Context(), `INSERT INTO olp.attempt_usage_hourly
-		(bucket,route_slug,provider_id,upstream_model,operation,surface,api_key_id,
+		(bucket,budget_bucket,route_slug,provider_id,upstream_model,operation,surface,api_key_id,
 		request_count,provider_request_count,model_request_count,target_request_count,
 		input_tokens,output_tokens,cached_input_tokens,media_units,estimated_cost,currency,
 		request_unpriced_count,provider_unpriced_count,model_unpriced_count,target_unpriced_count,
 		request_incomplete_count,provider_incomplete_count,model_incomplete_count,target_incomplete_count)
-		VALUES($1,'spike',$2,$3,'generation','openai',$4,2,2,2,2,0,0,0,0,$5::numeric,'USD',$6,$6,$6,$6,0,0,0,0)`,
+		VALUES($1,$1,'spike',$2,$3,'generation','openai',$4,2,2,2,2,0,0,0,0,$5::numeric,'USD',$6,$6,$6,$6,0,0,0,0)`,
 			day.Add(time.Hour), fixture.providerID, vendor.Model, keyID, cost, unpriced); err != nil {
 			t.Fatal(err)
 		}
@@ -440,7 +438,6 @@ type notificationBody struct {
 	APIKeyID    string `json:"api_key_id"`
 	RuleID      string `json:"rule_id"`
 	DedupKey    string `json:"dedup_key"`
-	End         string `json:"end"`
 	RuleName    string `json:"rule_name"`
 	Subject     string `json:"subject"`
 	IncidentKey string `json:"incident_key"`

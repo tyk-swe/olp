@@ -1526,7 +1526,6 @@ func (e MCPCatalogModifiedToolChangedFields) Valid() bool {
 
 // Defines values for MCPCatalogPreviewResponseDiscoveredProtocolVersion.
 const (
-	MCPCatalogPreviewResponseDiscoveredProtocolVersionN20241105 MCPCatalogPreviewResponseDiscoveredProtocolVersion = "2024-11-05"
 	MCPCatalogPreviewResponseDiscoveredProtocolVersionN20250326 MCPCatalogPreviewResponseDiscoveredProtocolVersion = "2025-03-26"
 	MCPCatalogPreviewResponseDiscoveredProtocolVersionN20250618 MCPCatalogPreviewResponseDiscoveredProtocolVersion = "2025-06-18"
 	MCPCatalogPreviewResponseDiscoveredProtocolVersionN20251125 MCPCatalogPreviewResponseDiscoveredProtocolVersion = "2025-11-25"
@@ -1535,8 +1534,6 @@ const (
 // Valid indicates whether the value is a known member of the MCPCatalogPreviewResponseDiscoveredProtocolVersion enum.
 func (e MCPCatalogPreviewResponseDiscoveredProtocolVersion) Valid() bool {
 	switch e {
-	case MCPCatalogPreviewResponseDiscoveredProtocolVersionN20241105:
-		return true
 	case MCPCatalogPreviewResponseDiscoveredProtocolVersionN20250326:
 		return true
 	case MCPCatalogPreviewResponseDiscoveredProtocolVersionN20250618:
@@ -1550,7 +1547,6 @@ func (e MCPCatalogPreviewResponseDiscoveredProtocolVersion) Valid() bool {
 
 // Defines values for MCPCatalogPreviewResponseSavedProtocolVersion.
 const (
-	MCPCatalogPreviewResponseSavedProtocolVersionN20241105 MCPCatalogPreviewResponseSavedProtocolVersion = "2024-11-05"
 	MCPCatalogPreviewResponseSavedProtocolVersionN20250326 MCPCatalogPreviewResponseSavedProtocolVersion = "2025-03-26"
 	MCPCatalogPreviewResponseSavedProtocolVersionN20250618 MCPCatalogPreviewResponseSavedProtocolVersion = "2025-06-18"
 	MCPCatalogPreviewResponseSavedProtocolVersionN20251125 MCPCatalogPreviewResponseSavedProtocolVersion = "2025-11-25"
@@ -1559,8 +1555,6 @@ const (
 // Valid indicates whether the value is a known member of the MCPCatalogPreviewResponseSavedProtocolVersion enum.
 func (e MCPCatalogPreviewResponseSavedProtocolVersion) Valid() bool {
 	switch e {
-	case MCPCatalogPreviewResponseSavedProtocolVersionN20241105:
-		return true
 	case MCPCatalogPreviewResponseSavedProtocolVersionN20250326:
 		return true
 	case MCPCatalogPreviewResponseSavedProtocolVersionN20250618:
@@ -1574,7 +1568,6 @@ func (e MCPCatalogPreviewResponseSavedProtocolVersion) Valid() bool {
 
 // Defines values for MCPRegisteredCatalogProtocolVersion.
 const (
-	MCPRegisteredCatalogProtocolVersionN20241105 MCPRegisteredCatalogProtocolVersion = "2024-11-05"
 	MCPRegisteredCatalogProtocolVersionN20250326 MCPRegisteredCatalogProtocolVersion = "2025-03-26"
 	MCPRegisteredCatalogProtocolVersionN20250618 MCPRegisteredCatalogProtocolVersion = "2025-06-18"
 	MCPRegisteredCatalogProtocolVersionN20251125 MCPRegisteredCatalogProtocolVersion = "2025-11-25"
@@ -1583,8 +1576,6 @@ const (
 // Valid indicates whether the value is a known member of the MCPRegisteredCatalogProtocolVersion enum.
 func (e MCPRegisteredCatalogProtocolVersion) Valid() bool {
 	switch e {
-	case MCPRegisteredCatalogProtocolVersionN20241105:
-		return true
 	case MCPRegisteredCatalogProtocolVersionN20250326:
 		return true
 	case MCPRegisteredCatalogProtocolVersionN20250618:

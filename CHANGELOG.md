@@ -10,16 +10,6 @@ formats without compatibility or upgrade guarantees.
 
 ## [Unreleased]
 
-### Upgrade notes
-
-- [Migration 0004](internal/platform/database/migrations/0004_runtime_generations.sql)
-  moves the authority and publication counters out of `olp.installation`. Drain
-  traffic, stop all old processes, migrate the primary once and restart every
-  mode on the same version. The previous binary cannot use the new schema.
-  See the [coordinated upgrade procedure](docs/operate/deployment.md#upgrade-an-existing-release).
-- Compose now uses PostgreSQL 19. Plan a [database upgrade or restore](docs/operate/operations.md#installation-and-versions)
-  before reusing data from an earlier PostgreSQL major version.
-
 ### Added
 
 - [Overview](docs/use/console.md#overview) shows hourly request counts, recent
@@ -70,14 +60,10 @@ formats without compatibility or upgrade guarantees.
   guardrail definitions, policies and attachments.
 - The console models page lives at `/models`, with the published catalog tab at
   `/models/catalog` and public project catalogs at `/catalog/public/{projectId}`.
-- Code-mode routes replace `messages_to_codex`, `chat_to_codex` and
-  `chat_to_antigravity` with one `translation` policy. With it, Claude Code,
-  Codex CLI and OpenCode reach models whose subscription speaks another
-  protocol over HTTP, with images, documents, function tools, Codex freeform
-  tools such as `apply_patch` and reasoning levels translated. `olp migrate`
-  rewrites existing drafts and published revisions that enabled any old field
-  to `translation`, and a runtime release published before the upgrade keeps
-  serving with translation on until the next publish.
+- Code-mode routes use one `translation` policy for HTTP requests from Claude
+  Code, Codex CLI and OpenCode. When enabled, OLP translates images, documents,
+  function tools, Codex freeform tools such as `apply_patch` and reasoning
+  levels across protocols.
 - Removed legacy backward-compatibility fallbacks, empty gate baselines,
   unreferenced PR assets, and nonexistent-version migration guides across
   scripts, CI and documentation.

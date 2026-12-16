@@ -98,7 +98,7 @@ func TestReasoningCarrier(t *testing.T) {
 		t.Fatalf("assistant turn changed: %s", valid.Raw())
 	}
 	for _, test := range []struct{ name, from, to string }{
-		{"system", "guide", "changed"}, {"user", "hello", "edit"}, {"reply", "answer", "different"}, {"legacy", token, "olpr1.old"}, {"tampered", token, token[:len(token)-2] + "x"}, {"oversize", token, protocols.ReplayPrefix + strings.Repeat("x", 400000)},
+		{"system", "guide", "changed"}, {"user", "hello", "edit"}, {"reply", "answer", "different"}, {"tampered", token, token[:len(token)-2] + "x"}, {"oversize", token, protocols.ReplayPrefix + strings.Repeat("x", 400000)},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			checkDropped(t, o, strings.Replace(body, test.from, test.to, 1))
