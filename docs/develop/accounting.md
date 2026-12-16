@@ -7,10 +7,25 @@ unlimited keys can serve, limited keys return `distributed_limits_unavailable`
 and quota-bound targets are skipped. Rate- and concurrency-only outage policy
 can fail open, while cost and provider quotas always fail closed.
 
-After authentication, parsing and routing, the gateway reserves key, group and
-end-user rate, tokens, concurrency and cost before dispatch. Token reservation
-includes prompt plus largest allowed reply (default 4096, times `n`) across
-permitted attempts. Estimates exceeding TPM return `request_exceeds_token_limit`.
+[`Authority.LimitsFor`](../../internal/identity/authority/applicable.go) selects
+limits for the key, delegation agent, budget group and named route. It includes
+matching aggregate budgets and the end-user policies on both the key and
+project. An end-user override replaces the defaults
+only at its own scope. The result supplies token requirements, rate counters
+and [cost owners](../../internal/identity/authority/budgets.go). A delegated
+pair still needs an accounting owner when it has no spending cap.
+
+The gateway passes this result to [admission](../../internal/gateway/quota/caller_boundaries.go).
+Each reservation selects the dimensions it needs. For example,
+[response caching](../../internal/gateway/respcache/service.go) reserves request
+rate and concurrency before lookup. A miss reserves tokens and cost, while a
+hit counts only what the cache policy specifies. Filtering touches only the
+selected policies. Code mode uses caller rate, token and concurrency counters
+separately from subscription spend.
+
+The token reservation covers the prompt and the largest allowed reply
+(default 4096, times `n`) across permitted attempts. Estimates exceeding TPM
+return `request_exceeds_token_limit`.
 Leases cover the overall deadline. The target timeout bounds time to first
 byte and then idle time since the latest stream frame. The route deadline
 still limits the whole request.
@@ -87,7 +102,16 @@ compare the resulting balances with the stored facts.
 
 ### Cost reservation
 
-Cost estimates use the pinned price list and planned token or media consumption.
+The [planner](../../internal/routing/pricing.go) prices the effective token
+exposure or fixed usage once using `usage/rates`. The minimum prices the
+effective input. The maximum covers the larger exposure in each dimension.
+For fixed usage, such as a search fee or a known video duration, both values
+are the same. Preview can show a price even when the gateway cannot reserve
+that amount. Routing uses the enforceable bound to qualify an uncommitted
+target for `max_cost` and to rank it by `bounded_cost`.
+An unknown bound therefore fails an explicit ceiling. The gateway rechecks
+commitments at reservation time and applies the caller's rate card separately.
+
 `gateway/quota` counts the dispatches available to each target and takes the
 highest possible cost and charge separately within the remaining attempt
 budget. An explicit rate card can make different targets the most expensive
@@ -236,6 +260,10 @@ admit separately, while shadows and probes stay operator-paid and budgeted.
 Eligible attempts bypass all applicable USD boundaries, while rate, token,
 concurrency, network, body, identity and authorization controls still apply.
 Historical operator-paid targets cannot serve through exempt ingress.
+
+An exempt request keeps weighted order within each tier under `bounded_cost`.
+Preview still shows the price. An explicit `max_cost` excludes an uncommitted
+target because the exemption leaves no reservable bound.
 
 Prices, usage and unpriced evidence remain in reports. Immutable per-attempt
 `routing.budget_exempt` survives facts, hourly rollups, delayed settlement and

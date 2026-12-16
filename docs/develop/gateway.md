@@ -151,9 +151,27 @@ Deferred financial events capture original submission separately from actual HTT
 
 ### Ordinary execution
 
-`routing.Select(..., routing.Options)` owns selection policy, constraints, stable ordering and slot budget. Gateway execution and `internal/routes/simulate` consume its `routing.Plan`, while request preparation is supplied explicitly by each operation. Gateway attempt state separates request transmission, upstream acceptance, validated native completion, durable mapping and client visibility. Typed upstream evidence applies uniformly to native and plugin traffic.
+[`routing.Select`](../../internal/routing/plan.go) returns a `routing.Plan`
+with ordered attempts and the reasons it excluded targets.
+[Candidate evaluation](../../internal/routing/plan_candidates.go) checks published
+capabilities, source constraints and credential eligibility. If the operation
+cannot bound its work, routing checks the caller's limits on the named route,
+the budgets of the named and serving routes, the provider, the model's shared
+quota and the remaining slots. A revoked slot's limits cannot disqualify
+an eligible sibling.
+
+Each operation supplies the effective request parameters, context demand and
+[pricing input](../../internal/routing/pricing.go). A `max_cost` ceiling or
+`bounded_cost` ordering requires these inputs before ranking. When a request
+can defer preparation, the gateway prepares the first eligible target and
+checks later targets as it reaches them. The gateway rechecks live credential authority and capacity
+before dispatch. A preview presents the same plan without acquiring leases.
 
 The request ID, accounting ID, client address, start time and release are fixed at entry. A client-supplied ID is echoed, while durable usage uses the gateway's own ID. Body measurements and the first binding of a caller credential are separate from that identity. A route transition replaces the prepared requests, affinity, selector, credential generation and remaining route budget together. The original route, request deadline, attempt history and spend survive the transition.
+
+Gateway attempt state separates request transmission, upstream acceptance,
+validated native completion, durable mapping and client visibility. Typed
+upstream evidence applies uniformly to native and plugin traffic.
 
 The call's settlement state keeps the attempt facts, leases, workflow debit, capture and deferred HTTP owner. The kernel records one terminal outcome and resolves request leases once, including when several cleanup paths run. Each admitted target has its own hold. A retry can release an unsent hold without releasing a previous attempt's spend. A committed stream never starts a fallback.
 
@@ -162,6 +180,23 @@ The bound exchange owns endpoint validation, authentication, signing, redaction 
 Each preparation record belongs to one immutable source and route leg, keyed by target ID, provider ID, provider revision and model. Template lookup uses the exact target ID even when several targets share a provider and model pair. Estimates and dispatch read the same prepared document. The gateway retains at most four heavyweight plans, releases unused plans before streaming, and deterministically rebuilds evicted plans from the pinned source and release. A route transition replaces the entire leg.
 
 Native usage is observed before projection, persistence or delivery. Validated terminal consumption survives failed writes or flushes, and partial or missing usage stays uncertain rather than zero. No retries run after ambiguous accepted work or client commitment. Multipart writers and both duplex tasks join before terminal accounting.
+
+### Gateway tool execution
+
+For a route with gateway tool execution, both `prepareInference` and
+[preview](../../internal/routes/simulate/explain.go) call
+[`mcp.PrepareWorkflow`](../../internal/mcp/workflow.go). It validates the caller's
+limits and toolset selection against the named route and key, then returns the
+controls and a request with those fields removed. `WorkflowBudget.CheckModel`
+uses validated model metadata, the effective output limit and the pinned price
+and discount to check the next step.
+
+The [workflow engine](../../internal/gateway/workflow/engine.go) resolves tools
+and checks current authority. On [approval recovery](../../internal/gateway/workflow/approval.go)
+it carries forward prior spend and tightens the saved limits against current
+policy and caller controls. Each new model step gets a fresh plan and token
+reservation. Tool calls inside the run share the caller's request and
+concurrency reservations and still consume their own tool counters.
 
 ### Code-mode forwarding boundary
 
