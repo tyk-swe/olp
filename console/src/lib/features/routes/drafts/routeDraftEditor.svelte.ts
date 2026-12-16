@@ -27,8 +27,7 @@ import { getRoute } from '../revisions/revisionApi.js';
 import { discoveredOperations } from '../routing/inspectionDialects.js';
 import { emptyBehavior, parseSelectors, type RouteBehavior } from './routeBehavior.js';
 import { hydrateRouteBehavior, hydrateRouteTargets } from './routeDraftHydration.js';
-import { buildCreateRouteDraftInput, buildReplaceRouteDraftInput } from './routeDraftInput.js';
-import { routeValidation } from './routeEditor.js';
+import { validateCreateRoute, validateReplaceRoute } from './routeDraftInput.js';
 import { newTarget, sharedOperations, toRouteModelOptions, type EditableTarget } from './routeTargetModel.js';
 
 export class RouteDraftEditorState {
@@ -219,21 +218,18 @@ export class RouteDraftEditorState {
 
   save = async (overwrite = false) => {
     if (!this.canManage || this.busy) return;
-    const validation = routeValidation(this.editorValues, this.isNew ? this.modelOptions : undefined);
-    if (!this.action.check(validation)) return;
     if (this.isNew) {
-      return this.action.submit(
-        buildCreateRouteDraftInput(validation.value, this.modelOptions),
-        createRoute,
-        this.publishedRoute,
-        this.feedback
-      );
+      const creation = validateCreateRoute(this.editorValues, this.modelOptions);
+      if (!this.action.check(creation)) return;
+      return this.action.submit(creation.value, createRoute, this.publishedRoute, this.feedback);
     }
+    const replacement = validateReplaceRoute(this.editorValues);
+    if (!this.action.check(replacement)) return;
     const etag = this.sync.snapshotEtag;
     const resource = this.resource.data;
     if (!etag || !resource) return;
     const id = resource.id;
-    const input = buildReplaceRouteDraftInput(validation.value);
+    const input = replacement.value;
     if (!this.isDraft) {
       return this.action.submit({ id, etag, input }, updateRoute, this.publishedRoute, this.feedback);
     }

@@ -55,13 +55,6 @@ type PublishedRoute struct {
 	Retired bool
 }
 
-func (in *DraftInput) Content(targets []routing.PublishedTarget, exposeUpstreamModels *bool) DraftContent {
-	return DraftContent{
-		Slug: in.Slug, Operations: in.Operations, OverallTimeoutMS: in.OverallTimeoutMS, MaxAttempts: in.MaxAttempts, Targets: targets,
-		Fidelity: in.Fidelity, Behavior: in.Behavior, ExposeUpstreamModels: exposeUpstreamModels,
-	}
-}
-
 func StageDraft(ctx context.Context, tx pgx.Tx, slot DraftSlot, etag string, content DraftContent) error {
 	operations, err := json.Marshal(content.Operations)
 	if err != nil {
@@ -124,52 +117,18 @@ func ReadPublishedRoutes(ctx context.Context, q database.Queryer) ([]PublishedRo
 }
 
 func scanStoredRoute(row pgx.CollectableRow) (PublishedRoute, error) {
-	var id, etag, slug string
-	var project *string
-	var timeout, attempts int
-	var expose, retired bool
-	var operations, targets, fidelity, behavior, policy []byte
-	if err := row.Scan(&id, &etag, &slug, &project, &operations, &timeout, &attempts, &targets, &fidelity, &behavior, &expose, &policy, &retired); err != nil {
+	var route PublishedRoute
+	var rawBehavior []byte
+	if err := row.Scan(&route.ID, &route.ETag, &route.Slug, &route.ProjectID, &route.Operations, &route.OverallTimeoutMS, &route.MaxAttempts,
+		&route.Targets, &route.Fidelity, &rawBehavior, &route.ExposeUpstreamModels, &route.RoutingPolicy, &route.Retired); err != nil {
 		return PublishedRoute{}, err
 	}
-	decodedOperations, err := decodeJSON[[]string](operations)
+	behavior, err := routing.DecodeBehavior(rawBehavior)
 	if err != nil {
 		return PublishedRoute{}, err
 	}
-	decodedTargets, err := decodeJSON[[]routing.PublishedTarget](targets)
-	if err != nil {
-		return PublishedRoute{}, err
-	}
-	decodedBehavior, err := routing.DecodeBehavior(behavior)
-	if err != nil {
-		return PublishedRoute{}, err
-	}
-	routingPolicy, err := decodePolicy(policy)
-	if err != nil {
-		return PublishedRoute{}, err
-	}
-	return PublishedRoute{Retired: retired, OpenDraft: OpenDraft{
-		ID: id, ETag: etag, Slug: slug, ProjectID: project, Operations: decodedOperations, OverallTimeoutMS: timeout, MaxAttempts: attempts,
-		Targets: decodedTargets, Fidelity: fidelity, Behavior: decodedBehavior,
-		ExposeUpstreamModels: expose, RoutingPolicy: routingPolicy,
-	}}, nil
-}
-
-func decodeJSON[T any](raw []byte) (T, error) {
-	var value T
-	err := json.Unmarshal(raw, &value)
-	return value, err
-}
-
-func decodePolicy(raw []byte) (*routing.Policy, error) {
-	if len(raw) == 0 {
-		return nil, nil
-	}
-	policy, err := decodeJSON[routing.Policy](raw)
-	if err != nil {
-		return nil, err
-	}
-	return &policy, nil
+	route.Behavior = behavior
+	return route, nil
 }
 
 func CurrentTargetIDs(ctx context.Context, q database.Queryer, slug, projectID, providerID, providerModel string) ([]string, error) {

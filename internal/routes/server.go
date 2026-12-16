@@ -61,41 +61,31 @@ const (
 )
 
 type draft struct {
-	ID               string
-	Slug             string
-	ETag             string
-	ProjectID        *string
-	operations       []string
-	overallTimeoutMS int
-	maxAttempts      int
-	Targets          []routing.PublishedTarget
-	fidelity         []byte
-	behavior         []byte
-	State            string
-	BasedOnRevision  *string
-	CreatedBy        string
-	CreatedAt        time.Time
-	UpdatedAt        time.Time
-	CreatedByEmail   *string
-	ProjectName      *string
-	RouteID          *string
+	DraftContent
+	ID              string
+	ETag            string
+	ProjectID       *string
+	rawBehavior     []byte
+	behaviorErr     error
+	State           string
+	BasedOnRevision *string
+	CreatedBy       string
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
+	CreatedByEmail  *string
+	ProjectName     *string
+	RouteID         *string
 }
 
-const draftColumns = "d.id::text,d.slug,d.state,d.operations,d.overall_timeout_ms,d.max_attempts,d.targets,d.based_on_revision_id::text,d.etag::text,d.created_by::text,d.created_at,d.updated_at,u.email,d.project_id::text,pr.name,d.fidelity,d.behavior,r.id::text"
+const draftColumns = "d.id::text,d.slug,d.state,d.operations,d.overall_timeout_ms,d.max_attempts,d.targets,d.based_on_revision_id::text,d.etag::text,d.created_by::text,d.created_at,d.updated_at,u.email,d.project_id::text,pr.name,d.fidelity,d.behavior,r.id::text,d.catalog_expose_upstream_models"
 const draftFrom = " FROM olp.route_drafts d JOIN olp.users u ON u.id=d.created_by LEFT JOIN olp.projects pr ON pr.id=d.project_id LEFT JOIN olp.routes r ON r.slug=d.slug AND r.project_id IS NOT DISTINCT FROM d.project_id"
 
 func scanDraft(row pgx.Row) (*draft, error) {
 	var d draft
-	var operations, targets []byte
-	if err := row.Scan(&d.ID, &d.Slug, &d.State, &operations, &d.overallTimeoutMS, &d.maxAttempts, &targets, &d.BasedOnRevision, &d.ETag, &d.CreatedBy, &d.CreatedAt, &d.UpdatedAt, &d.CreatedByEmail, &d.ProjectID, &d.ProjectName, &d.fidelity, &d.behavior, &d.RouteID); err != nil {
+	if err := row.Scan(&d.ID, &d.Slug, &d.State, &d.Operations, &d.OverallTimeoutMS, &d.MaxAttempts, &d.Targets, &d.BasedOnRevision, &d.ETag, &d.CreatedBy, &d.CreatedAt, &d.UpdatedAt, &d.CreatedByEmail, &d.ProjectID, &d.ProjectName, &d.Fidelity, &d.rawBehavior, &d.RouteID, &d.ExposeUpstreamModels); err != nil {
 		return nil, err
 	}
-	if err := json.Unmarshal(operations, &d.operations); err != nil {
-		return nil, err
-	}
-	if err := json.Unmarshal(targets, &d.Targets); err != nil {
-		return nil, err
-	}
+	d.Behavior, d.behaviorErr = routing.DecodeBehavior(d.rawBehavior)
 	d.CreatedAt, d.UpdatedAt = d.CreatedAt.UTC(), d.UpdatedAt.UTC()
 	return &d, nil
 }
@@ -270,6 +260,10 @@ func targetJSON(t routing.PublishedTarget, live *resolved) targetView {
 
 func decodeBehaviorView(raw []byte) behaviorView {
 	behavior, _ := routing.DecodeBehavior(raw)
+	return viewBehavior(behavior)
+}
+
+func viewBehavior(behavior routing.Behavior) behaviorView {
 	retry := behavior.Retry
 	if retry == nil {
 		retry = routing.Retry{}
@@ -298,12 +292,12 @@ func targetsJSON(targets []routing.PublishedTarget, live map[string]*resolved) [
 
 func (d *draft) detail(live map[string]*resolved) draftDetailView {
 	return draftDetailView{
-		ID: d.ID, Slug: d.Slug, State: d.State, OverallTimeoutMS: d.overallTimeoutMS, MaxAttempts: d.maxAttempts,
-		ETag: d.ETag, Operations: d.operations, Targets: targetsJSON(d.Targets, live),
+		ID: d.ID, Slug: d.Slug, State: d.State, OverallTimeoutMS: d.OverallTimeoutMS, MaxAttempts: d.MaxAttempts,
+		ETag: d.ETag, Operations: d.Operations, Targets: targetsJSON(d.Targets, live),
 		CreatedAt: d.CreatedAt, UpdatedAt: d.UpdatedAt, BasedOnRevision: d.BasedOnRevision,
 		CreatedByEmail: d.CreatedByEmail, ProjectID: d.ProjectID, ProjectName: d.ProjectName,
-		RouteID: d.RouteID, Fidelity: json.RawMessage(d.fidelity),
-		behaviorView: decodeBehaviorView(d.behavior),
+		RouteID: d.RouteID, Fidelity: d.Fidelity,
+		behaviorView: viewBehavior(d.Behavior),
 	}
 }
 
@@ -376,15 +370,15 @@ func (s *Server) createDraft(r *http.Request, _ authz.Principal) (httpkit.Reply,
 		// its project before a replay is served.
 		return struct{}{}, a.RequireProject(r.Context(), tx, p, input.ProjectID)
 	}, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
-		targets, err := ValidateAndNormalizeDraftInput(r.Context(), tx, &input, input.ProjectID, nil)
+		content, err := PrepareDraft(r.Context(), tx, input, input.ProjectID, nil, nil)
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		id, etag := ids.New(), ids.New()
-		if err = StageDraft(r.Context(), tx, NewDraft{ID: id, CreatedBy: p.UserID(), ProjectID: input.ProjectID}, etag, input.Content(targets, nil)); err != nil {
+		if err = StageDraft(r.Context(), tx, NewDraft{ID: id, CreatedBy: p.UserID(), ProjectID: input.ProjectID}, etag, content); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		result := httpkit.Reply{Status: 201, Location: "/api/v1/route-drafts/" + id, ETag: etag, Body: draftCreatedView{ID: id, Slug: input.Slug, State: "draft", ETag: etag, ProjectID: input.ProjectID, Fidelity: input.Fidelity}}
+		result := httpkit.Reply{Status: 201, Location: "/api/v1/route-drafts/" + id, ETag: etag, Body: draftCreatedView{ID: id, Slug: input.Slug, State: "draft", ETag: etag, ProjectID: input.ProjectID, Fidelity: content.Fidelity}}
 		return result, access.Event{Action: "route_draft.create", Resource: "route_draft", ID: id}, nil
 	})
 }
@@ -425,11 +419,11 @@ func replaceLockedDraft(ctx context.Context, tx pgx.Tx, current *draft, input Dr
 	if input.ProjectID != nil && !SameProject(input.ProjectID, current.ProjectID) {
 		return nil, problem.Invalid("project_id", "The draft's project is set at creation and cannot change.")
 	}
-	targets, err := ValidateAndNormalizeDraftInput(ctx, tx, &input, current.ProjectID, current.Targets)
+	content, err := PrepareDraft(ctx, tx, input, current.ProjectID, current.Targets, nil)
 	if err != nil {
 		return nil, err
 	}
-	if err := StageDraft(ctx, tx, ExistingDraft{ID: current.ID}, ids.New(), input.Content(targets, nil)); err != nil {
+	if err := StageDraft(ctx, tx, ExistingDraft{ID: current.ID}, ids.New(), content); err != nil {
 		return nil, err
 	}
 	return loadDraft(ctx, tx, current.ID, false)

@@ -134,20 +134,13 @@ func encodeRoute(r Route) ([]byte, error) {
 		return nil, err
 	}
 	return json.Marshal(Route{
-		Behavior: r.Behavior, Slug: r.Slug, Operations: normalizeOperations(r.Operations),
+		Behavior: r.Behavior, Slug: r.Slug, Operations: routes.NormalizeOperations(r.Operations),
 		OverallTimeoutMS: r.OverallTimeoutMS, MaxAttempts: r.MaxAttempts,
 		Fidelity: encodedFidelity, ExposeUpstreamModels: r.ExposeUpstreamModels,
 		Targets: slices.SortedFunc(slices.Values(promotion.Map(r.Targets, normalizeTarget)), func(a, b Target) int {
 			return cmp.Or(strings.Compare(a.Provider, b.Provider), strings.Compare(a.ProviderModel, b.ProviderModel), cmp.Compare(a.Priority, b.Priority))
 		}),
 	})
-}
-
-func normalizeOperations(operations []string) []string {
-	if len(operations) == 0 {
-		return []string{"generation"}
-	}
-	return slices.Compact(slices.Sorted(slices.Values(operations)))
 }
 
 func normalizeTarget(t Target) Target {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { emptyBehavior } from './routeBehavior.js';
-import { buildCreateRouteDraftInput, buildReplaceRouteDraftInput } from './routeDraftInput.js';
+import { validateCreateRoute, validateReplaceRoute } from './routeDraftInput.js';
 import type { RouteEditorValues } from './routeEditor.js';
 import type { EditableTarget, RouteModelOption } from './routeTargetModel.js';
 
@@ -44,21 +44,34 @@ describe('route draft requests', () => {
         { ...target, shadowSampleRate: 0.5 }
       ]
     };
-    expect(buildCreateRouteDraftInput(values, models)).toMatchObject({
-      project_id: 'project',
-      fallbacks: behavior.fallbacks,
-      caller_cost_exempt: false,
-      max_body_bytes: 4096,
-      targets: [
-        { provider_id: 'provider', provider_model: 'upstream', tags: ['primary'], shadow: null },
-        { shadow: { sample_rate: 0.5 } }
-      ]
+    expect(validateCreateRoute(values, models)).toMatchObject({
+      ok: true,
+      value: {
+        project_id: 'project',
+        fallbacks: behavior.fallbacks,
+        caller_cost_exempt: false,
+        max_body_bytes: 4096,
+        targets: [
+          { provider_id: 'provider', provider_model: 'upstream', tags: ['primary'], shadow: null },
+          { shadow: { sample_rate: 0.5 } }
+        ]
+      }
     });
-    expect(buildReplaceRouteDraftInput(values)).toMatchObject({
-      fallbacks: behavior.fallbacks,
-      targets: [{ provider_model_id: 'model', tags: ['primary'] }, { shadow: { sample_rate: 0.5 } }]
+    expect(validateReplaceRoute(values)).toMatchObject({
+      ok: true,
+      value: {
+        fallbacks: behavior.fallbacks,
+        targets: [{ provider_model_id: 'model', tags: ['primary'] }, { shadow: { sample_rate: 0.5 } }]
+      }
     });
-    expect(() => buildCreateRouteDraftInput(values, [])).toThrow(/inventory/i);
+  });
+
+  it('rejects the entire create request if a target is missing from inventory', () => {
+    const values = { ...route, targets: [target, { ...target, providerModelId: 'missing' }] };
+    expect(validateCreateRoute(values, models)).toMatchObject({
+      ok: false,
+      fieldErrors: { targets: expect.stringMatching(/available provider model/i) }
+    });
   });
 
   it('keeps gateway execution and toolsets when creating or saving a route', () => {
@@ -67,15 +80,13 @@ describe('route draft requests', () => {
       ...route,
       behavior: { ...emptyBehavior(), tool_execution: 'gateway', responses_mcp_items: true, toolsets: [toolset] }
     };
-    expect(buildCreateRouteDraftInput(values, models)).toMatchObject({
-      tool_execution: 'gateway',
-      responses_mcp_items: true,
-      toolsets: [toolset]
+    expect(validateCreateRoute(values, models)).toMatchObject({
+      ok: true,
+      value: { tool_execution: 'gateway', responses_mcp_items: true, toolsets: [toolset] }
     });
-    expect(buildReplaceRouteDraftInput(values)).toMatchObject({
-      tool_execution: 'gateway',
-      responses_mcp_items: true,
-      toolsets: [toolset]
+    expect(validateReplaceRoute(values)).toMatchObject({
+      ok: true,
+      value: { tool_execution: 'gateway', responses_mcp_items: true, toolsets: [toolset] }
     });
   });
 });

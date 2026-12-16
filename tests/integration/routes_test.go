@@ -143,10 +143,9 @@ func TestRoutePromotionComparesNormalizedDraft(t *testing.T) {
 	}
 }
 
-func TestRouteDraftRechecksDisabledProvider(t *testing.T) {
-	t.Parallel()
-	pool, _ := harness.Database(t)
-	f := newUsageFixture(t, pool)
+func routePublicationClient(t *testing.T, f usageFixture) (*managementClient, string) {
+	t.Helper()
+	pool := f.pool
 	client := managementHTTPAs(t, pool, f.ownerID, func(mux *http.ServeMux, server *access.Server, _ managementSecurity) {
 		(&routes.Server{Access: server}).Register(mux)
 	})
@@ -161,6 +160,89 @@ func TestRouteDraftRechecksDisabledProvider(t *testing.T) {
 		SELECT $2,id,1,name,$4,$3,'[]',etag,created_by FROM olp.providers WHERE id=$1`, f.providerID, revisionID, encoded(t, []routing.RevisionModel{model}), providerEndpoint)
 	mustExec(t, pool, `UPDATE olp.providers SET state='active',active_revision=1,active_revision_id=$2 WHERE id=$1`, f.providerID, revisionID)
 
+	return client, modelID
+}
+
+func TestRouteDirectPublication(t *testing.T) {
+	t.Parallel()
+	pool, _ := harness.Database(t)
+	f := newUsageFixture(t, pool)
+	client, modelID := routePublicationClient(t, f)
+	input := routes.DraftInput{
+		Slug: "chat", ProjectID: &f.projectID, Targets: []routes.TargetInput{{ProviderModelID: &modelID}},
+		Fidelity: json.RawMessage(`{"mode":"transformed"}`),
+	}
+	body := string(encoded(t, input))
+	draft := expectStatus(t, "independent draft", client.call(t, "POST", "/api/v1/route-drafts", "", body), http.StatusCreated)
+	createKey := uuid.NewString()
+	created := expectStatus(t, "create", client.call(t, "POST", "/api/v1/routes", "", body, createKey), http.StatusCreated)
+	type revision struct {
+		ID         string
+		Revision   int
+		Targets    []routing.PublishedTarget
+		Policy     routing.Policy `json:"routing_policy"`
+		Operations []string
+	}
+	type published struct {
+		ID        string
+		ProjectID string   `json:"project_id"`
+		Latest    revision `json:"latest_revision"`
+	}
+	var first published
+	if err := json.Unmarshal(created.body, &first); err != nil || first.ID == "" || created.location != "/api/v1/routes/"+first.ID || created.etag == "" ||
+		first.ProjectID != f.projectID || first.Latest.Revision != 1 || !slices.Equal(first.Latest.Operations, []string{"generation"}) ||
+		len(first.Latest.Targets) != 1 || first.Latest.Targets[0].ID == "" || first.Latest.Targets[0].Weight != 100 {
+		t.Fatalf("unexpected create response %s (%v)", created.body, err)
+	}
+	replay := expectStatus(t, "replay create", client.call(t, "POST", "/api/v1/routes", "", body, createKey), http.StatusCreated)
+	if replay.etag != created.etag || replay.location != created.location {
+		t.Fatalf("create replay returned %s %s", replay.location, replay.etag)
+	}
+	expectStatus(t, "duplicate slug", client.call(t, "POST", "/api/v1/routes", "", body), http.StatusConflict)
+	policy := routing.Policy{AllowedStrategies: []string{"cost"}}
+	mustExec(t, pool, "UPDATE olp.route_revisions SET routing_policy=$2 WHERE id=$1", first.Latest.ID, encoded(t, policy))
+	update := routes.DraftInput{
+		Slug: input.Slug, Fidelity: input.Fidelity,
+		Targets: []routes.TargetInput{{ProviderID: &f.providerID, ProviderModel: new("model"), Weight: 42}},
+	}
+	updateBody := string(encoded(t, update))
+	key := uuid.NewString()
+	put := func(key string) apiResult {
+		return client.call(t, "PUT", created.location, created.etag, updateBody, key)
+	}
+	updated := expectStatus(t, "update", put(key), http.StatusOK)
+	var second published
+	if err := json.Unmarshal(updated.body, &second); err != nil || second.ID != first.ID || second.ProjectID != f.projectID ||
+		updated.etag == "" || updated.etag == created.etag || second.Latest.Revision != 2 || second.Latest.ID == first.Latest.ID ||
+		!routes.SamePolicy(&second.Latest.Policy, &policy) || len(second.Latest.Targets) != 1 ||
+		second.Latest.Targets[0].ID != first.Latest.Targets[0].ID || second.Latest.Targets[0].Weight != 42 {
+		t.Fatalf("unexpected update response %s (%v)", updated.body, err)
+	}
+	if got := expectStatus(t, "replay update", put(key), http.StatusOK); got.etag != updated.etag {
+		t.Fatalf("update replay returned %s", got.etag)
+	}
+	expectStatus(t, "stale update", put(uuid.NewString()), http.StatusPreconditionFailed)
+	original := expectStatus(t, "read original revision", client.call(t, "GET", created.location+"/revisions/1", "", ""), http.StatusOK)
+	var stored revision
+	if err := json.Unmarshal(original.body, &stored); err != nil || stored.ID != first.Latest.ID || len(stored.Targets) != 1 || stored.Targets[0].Weight != 100 {
+		t.Fatalf("unexpected original revision %s (%v)", original.body, err)
+	}
+	after := expectStatus(t, "read independent draft", client.call(t, "GET", draft.location, "", ""), http.StatusOK)
+	var independent struct {
+		State   string
+		Targets []routing.PublishedTarget
+	}
+	if err := json.Unmarshal(after.body, &independent); err != nil || after.etag != draft.etag || independent.State != "draft" ||
+		len(independent.Targets) != 1 || independent.Targets[0].Weight != 100 || independent.Targets[0].ID == first.Latest.Targets[0].ID {
+		t.Fatalf("publication changed draft %s (%v)", after.body, err)
+	}
+}
+
+func TestRouteDraftRechecksDisabledProvider(t *testing.T) {
+	t.Parallel()
+	pool, _ := harness.Database(t)
+	f := newUsageFixture(t, pool)
+	client, modelID := routePublicationClient(t, f)
 	draft := routes.DraftInput{
 		Slug: "chat", ProjectID: &f.projectID, Operations: []string{"generation"}, OverallTimeoutMS: 1000, MaxAttempts: 1,
 		Targets:  []routes.TargetInput{{ProviderModelID: &modelID, Weight: 1, TimeoutMS: 1000}},
