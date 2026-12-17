@@ -7,7 +7,8 @@ import {
   type Validation
 } from '#lib/editing/validation.js';
 import { validRouteSlug } from '#lib/routeIdentity.js';
-import type { CodeAccount, CodeResearchService, CodeRouteWrite } from '#lib/features/code-mode/api.js';
+import { CODE_RESEARCH_SERVICES } from '#lib/management/enums.js';
+import type { CodeAccount, CodeResearchService, CodeRoute, CodeRouteWrite } from '#lib/features/code-mode/api.js';
 
 import { runnerProtocol, type PaidTargetOption } from '../presentation.js';
 import { MODEL_PATTERN, nativeModels } from '#lib/features/code-mode/drafts.js';
@@ -18,6 +19,68 @@ export type RouteField =
 export type AliasRow = { readonly id: string; alias: string; target: string };
 
 export type ModelPoolRow = { readonly id: string; publicModel: string; targets: string[] };
+
+export type RouteDraft = {
+  slug: string;
+  poolId: string;
+  maxBodyBytes: string;
+  models: string[];
+  paidParticipation: boolean;
+  paidTargets: PaidTargets;
+  paidFallbackTargets: PaidTargets;
+  enabled: boolean;
+  modelRewriting: boolean;
+  aliases: AliasRow[];
+  modelPools: ModelPoolRow[];
+  recoveryAttempts: number;
+  translation: boolean;
+  codexCLIIdentity: boolean;
+  research: boolean;
+  researchAccount: string;
+  researchServices: CodeResearchService[];
+};
+
+const researchServiceLabels: Record<CodeResearchService, string> = {
+  search: 'Search',
+  reader: 'Web reader',
+  zread: 'Repository research'
+};
+
+export const researchServiceOptions = Object.entries(researchServiceLabels).map(([id, label]) => ({ id, label }));
+
+export const routeServerFields: Readonly<Record<string, RouteField>> = {
+  slug: 'slug',
+  pool_id: 'poolId',
+  models: 'models',
+  max_body_bytes: 'maxBodyBytes',
+  aliases: 'aliases',
+  model_pools: 'modelPools',
+  paid_targets: 'paidTargets',
+  paid_fallback_targets: 'paidTargets',
+  tools: 'researchAccount'
+};
+
+export function initialRouteDraft(current: CodeRoute | undefined, defaultPaid = false): RouteDraft {
+  return {
+    slug: current?.slug ?? '',
+    poolId: current?.pool_id ?? '',
+    maxBodyBytes: current?.max_body_bytes?.toString() ?? '',
+    models: [...(current?.models ?? [])],
+    paidParticipation: current?.paid_participation ?? defaultPaid,
+    paidTargets: current?.paid_targets ?? {},
+    paidFallbackTargets: current?.paid_fallback_targets ?? {},
+    enabled: current?.enabled ?? true,
+    modelRewriting: current?.model_rewriting ?? false,
+    aliases: aliasesToRows(current?.aliases),
+    modelPools: modelPoolsToRows(current?.model_pools),
+    recoveryAttempts: current?.initial_recovery_attempts ?? 0,
+    translation: current?.translation ?? false,
+    codexCLIIdentity: current?.codex_cli_identity ?? false,
+    research: !!current?.tools,
+    researchAccount: current?.tools?.account_id ?? '',
+    researchServices: current?.tools?.services ?? [...CODE_RESEARCH_SERVICES]
+  };
+}
 
 export function aliasesToRows(aliases: Readonly<Record<string, string>> | undefined): AliasRow[] {
   return Object.entries(aliases ?? {}).map(([alias, target], index) => ({ id: `alias-${index}`, alias, target }));
