@@ -78,6 +78,7 @@ func TestTranslatedUsageRetainsSharedDimensions(t *testing.T) {
 		body     string
 	}{
 		{wire.Bedrock, wire.Anthropic, `{"output":{"message":{"role":"assistant","content":[{"text":"reply"}]}},"stopReason":"end_turn","usage":{"inputTokens":10,"outputTokens":5,"cacheReadInputTokens":3,"cacheWriteInputTokens":6,"cacheDetails":[{"ttl":"5m","inputTokens":4},{"ttl":"1h","inputTokens":2}]}}`},
+		{wire.Chat, wire.Responses, `{"choices":[{"message":{"role":"assistant","content":"reply"},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":5,"prompt_tokens_details":{"cached_tokens":2,"cache_write_tokens":3},"completion_tokens_details":{"reasoning_tokens":1}}}`},
 		{wire.Chat, wire.Gemini, `{"choices":[{"message":{"role":"assistant","content":"reply"},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":5,"prompt_tokens_details":{"audio_tokens":4},"completion_tokens_details":{"audio_tokens":2,"reasoning_tokens":1}}}`},
 	} {
 		t.Run(string(tc.from), func(t *testing.T) {
@@ -226,5 +227,28 @@ func TestGeminiUsageAndGroundingRejectMalformedTypes(t *testing.T) {
 				t.Fatalf("Stream accepted malformed %s", tc.name)
 			}
 		})
+	}
+}
+
+func TestAnthropicThinkingUsageIsPartOfOutput(t *testing.T) {
+	t.Parallel()
+	const usage = `{"input_tokens":7,"cache_read_input_tokens":3,"output_tokens":9,"output_tokens_details":{"thinking_tokens":4}}`
+	reply, err := Decode(wire.Anthropic, wire.Chat, []byte(`{"type":"message","id":"m","role":"assistant","content":[{"type":"text","text":"ok"}],"stop_reason":"end_turn","usage":`+usage+`}`), "route", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stream := strings.Join([]string{
+		`data: {"type":"message_start","message":{"type":"message","role":"assistant","usage":{"input_tokens":7,"cache_read_input_tokens":3,"output_tokens":1,"output_tokens_details":{"thinking_tokens":1}}}}`,
+		`data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"input_tokens":null,"output_tokens":9,"output_tokens_details":{"thinking_tokens":4}}}`,
+		`data: {"type":"message_stop"}`,
+	}, "\n\n") + "\n\n"
+	result, err := Stream(wire.Anthropic, wire.Chat, strings.NewReader(stream), 4096, "route", func([]byte) error { return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, u := range []*wire.Usage{reply.Usage, result.Usage} {
+		if u == nil || u.InputTokens != 10 || u.OutputTokens != 9 || u.TotalTokens != 19 || u.ReasoningTokens == nil || *u.ReasoningTokens != 4 {
+			t.Fatalf("usage = %+v", u)
+		}
 	}
 }

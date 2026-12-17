@@ -24,6 +24,7 @@ func StreamWithEvents(encodedWire, target wire.Format, r io.Reader, maxEvent int
 }
 
 type streamProjection struct {
+	caller    *wire.Request
 	visible   bool
 	replay    ReasoningReplay
 	aggregate bool
@@ -53,7 +54,7 @@ func streamWithEventsReasoning(encodedWire, target wire.Format, r io.Reader, max
 			}
 			emitDoc, finish = translator.frameDoc, translator.finish
 		} else {
-			translator := newStreamTranslator(encodedWire, target, route, maxEvent, includeUsage, emit, projection.visible)
+			translator := newStreamTranslator(encodedWire, target, route, maxEvent, includeUsage, emit, projection)
 			translator.turn = newTurnStream(projection.replay, projection.aggregate)
 			translator.collectReasoning = projection.aggregate
 			emitDoc, finish = translator.frameDoc, translator.finish
@@ -98,7 +99,7 @@ func streamWithEventsReasoning(encodedWire, target wire.Format, r io.Reader, max
 		if err != nil {
 			return c, err
 		}
-		summary.Body = renderCompletion(summary, target, route, projection.visible)
+		summary.Body = renderCompletion(summary, target, route, projection.visible, projection.caller)
 		return summary, nil
 	}
 	if finish != nil {

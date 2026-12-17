@@ -187,7 +187,6 @@ func TestTranslatedGenerationStillRequiresActiveControls(t *testing.T) {
 		{wire.Chat, wire.Responses, chat + `,"modalities":["text","audio"]`},
 		{wire.Chat, wire.Responses, chat + `,"logprobs":true`},
 		{wire.Chat, wire.Responses, chat + `,"custom_flag":false`},
-		{wire.Anthropic, wire.Chat, chat + `,"max_tokens":16,"tools":[{"type":"custom","name":"clock","input_schema":{"type":"object"},"strict":true}]`},
 		{wire.Responses, wire.Chat, `"model":"route","input":"hello","metadata":{"tag":"qa"}`},
 		{wire.Responses, wire.Chat, `"model":"route","input":"hello","truncation":"auto"`},
 		{wire.Responses, wire.Chat, `"model":"route","input":"hello","service_tier":"priority"`},
@@ -197,9 +196,68 @@ func TestTranslatedGenerationStillRequiresActiveControls(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, _, err := EncodeTarget(r, tc.target, "openai", "openai", "served", nil); err != nil {
-			t.Errorf("%s: optional unmapped control should drop cleanly, got %v", tc.fields, err)
+		_, _, err = EncodeTarget(r, tc.target, "openai", "openai", "served", nil)
+		if refusal, ok := errors.AsType[*wire.RequestError](err); !ok || refusal.Code != "unsupported_parameter" || refusal.Param == "" {
+			t.Errorf("%s: want an actionable parameter refusal, got %v", tc.fields, err)
 		}
+	}
+}
+
+func TestToolStrictnessAcrossDialects(t *testing.T) {
+	t.Parallel()
+	const messages = `"messages":[{"role":"user","content":"hello"}]`
+	const chatTool = `{"type":"function","function":{"name":"clock","parameters":{"type":"object"}%s}}`
+	for _, tc := range []struct {
+		source, target     wire.Format
+		fields, tool, path string
+	}{
+		{wire.Chat, wire.Responses, messages, chatTool, "/tools/0/strict"},
+		{wire.Responses, wire.Anthropic, `"input":"hello","max_output_tokens":32`, `{"type":"function","name":"clock","parameters":{"type":"object"}%s}`, "/tools/0/strict"},
+		{wire.Anthropic, wire.Chat, messages + `,"max_tokens":32`, `{"type":"custom","name":"clock","input_schema":{"type":"object"}%s}`, "/tools/0/function/strict"},
+		{wire.Chat, wire.Bedrock, messages, chatTool, "/toolConfig/tools/0/toolSpec/strict"},
+	} {
+		for _, strict := range []struct{ field, want string }{
+			{`,"strict":true`, "true"}, {`,"strict":false`, "false"}, {},
+		} {
+			t.Run(string(tc.source)+"-"+string(tc.target)+"/"+strict.want, func(t *testing.T) {
+				body := `{"model":"route",` + tc.fields + `,"tools":[` + fmt.Sprintf(tc.tool, strict.field) + `]}`
+				request, err := Parse(tc.source, []byte(body), "")
+				if err != nil {
+					t.Fatal(err)
+				}
+				target, _, err := EncodeTarget(request, tc.target, tc.target.Surface(), tc.target.Surface(), "served", nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				doc, err := oif.ParseJSON(target, oif.Limits{})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got, ok := doc.Lookup(tc.path); ok != (strict.want != "") || got.Raw() != strict.want {
+					t.Fatalf("want strict %q at %s in %s", strict.want, tc.path, target)
+				}
+			})
+		}
+	}
+}
+
+func TestGeminiRefusesStrictToolAmongOrdinaryTools(t *testing.T) {
+	t.Parallel()
+	const body = `{"model":"route","input":"hello","tools":[{"type":"function","name":"first","strict":false},{"type":"function","name":"second","parameters":{"type":"object"},"strict":true}]}`
+	encode := func(input string) error {
+		request, err := Parse(wire.Responses, []byte(input), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _, err = EncodeTarget(request, wire.Gemini, "gemini", "gemini", "served", nil)
+		return err
+	}
+	if err := encode(strings.Replace(body, `"strict":true`, `"strict":false`, 1)); err != nil {
+		t.Fatalf("non-strict tools refused: %v", err)
+	}
+	err := encode(body)
+	if refusal, ok := errors.AsType[*wire.RequestError](err); !ok || refusal.Code != "unsupported_parameter" || !strings.Contains(refusal.Param, "strict") {
+		t.Fatalf("want strict tool refusal, got %v", err)
 	}
 }
 
@@ -415,7 +473,7 @@ func TestMessagesToolsAndReasoningEncodeAsResponses(t *testing.T) {
 
 func TestResponsesReplyEchoedAsInputTranslates(t *testing.T) {
 	translate := func(annotations string) error {
-		body := `{"model":"route","input":[{"role":"user","content":"hello"},{"type":"message","role":"assistant","content":[{"type":"output_text","text":"hi","logprobs":[],"annotations":` + annotations + `}]},{"role":"user","content":"again"}]}`
+		body := `{"model":"route","input":[{"role":"user","content":"hello"},{"type":"message","role":"assistant","content":[{"type":"output_text","text":"{\"ok\":true}","parsed":{"ok":true},"logprobs":[],"annotations":` + annotations + `}]},{"type":"function_call","call_id":"call_a","name":"read","arguments":"{}","parsed_arguments":{}},{"type":"function_call_output","call_id":"call_a","output":"ok"},{"role":"user","content":"again"}]}`
 		request, err := Parse(wire.Responses, []byte(body), "")
 		if err != nil {
 			return err
@@ -432,7 +490,31 @@ func TestResponsesReplyEchoedAsInputTranslates(t *testing.T) {
 }
 
 func TestResponsesParallelCallsShareOneChatTurn(t *testing.T) {
-	const body = `{"model":"route","input":[{"role":"user","content":"look"},{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Checking"}]},{"type":"function_call","call_id":"call_a","name":"read","arguments":"{}"},{"type":"function_call","call_id":"call_b","name":"read","arguments":"{}"},{"type":"function_call_output","call_id":"call_a","output":"a"},{"type":"function_call_output","call_id":"call_b","output":"b"}]}`
+	t.Parallel()
+	const chat = `{"choices":[{"index":0,"message":{"role":"assistant","content":"Checking","tool_calls":[{"id":"call_a","type":"function","function":{"name":"read","arguments":"{}"}},{"id":"call_b","type":"function","function":{"name":"read","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}`
+	caller, err := Parse(wire.Responses, []byte(`{"model":"route","input":"look","tools":[{"type":"function","name":"read","strict":false}],"tool_choice":"required"}`), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	reply, err := DecodeRequest(wire.Chat, wire.Responses, []byte(chat), "route", "", caller)
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, err := oif.ParseJSON(reply.Body, oif.Limits{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strict, ok := doc.Lookup("/tools/0/strict"); !ok || strict.Raw() != "false" || fieldText(doc.Root(), "tool_choice") != "required" {
+		t.Fatalf("tool settings %s", reply.Body)
+	}
+	if logs, ok := doc.Lookup("/output/0/content/0/logprobs"); !ok || logs.Raw() != "[]" {
+		t.Fatalf("text item %s", reply.Body)
+	}
+	output, _ := doc.Lookup("/output")
+	if output.Len() != 3 {
+		t.Fatalf("parallel response %s", reply.Body)
+	}
+	body := fmt.Sprintf(`{"model":"route","input":[{"role":"user","content":"look"},%s,%s,%s,{"type":"function_call_output","call_id":"call_a","output":"a"},{"type":"function_call_output","call_id":"call_b","output":"b"}]}`, output.Elem(0).Raw(), output.Elem(1).Raw(), output.Elem(2).Raw())
 	request, err := Parse(wire.Responses, []byte(body), "")
 	if err != nil {
 		t.Fatal(err)
@@ -443,6 +525,7 @@ func TestResponsesParallelCallsShareOneChatTurn(t *testing.T) {
 	}
 	var target struct {
 		Messages []struct {
+			Content   string
 			Role      string
 			ToolCalls []struct{ ID string } `json:"tool_calls"`
 			ToolID    string                `json:"tool_call_id"`
@@ -458,8 +541,13 @@ func TestResponsesParallelCallsShareOneChatTurn(t *testing.T) {
 			}
 		}
 	})
-	if strings.Join(roles, ",") != "user,assistant,tool,tool" || len(target.Messages[1].ToolCalls) != 2 || target.Messages[2].ToolID != "call_a" || target.Messages[3].ToolID != "call_b" {
+	if strings.Join(roles, ",") != "user,assistant,tool,tool" || target.Messages[1].Content != "Checking" || len(target.Messages[1].ToolCalls) != 2 {
 		t.Fatalf("parallel calls %s", encoded)
+	}
+	for i, id := range []string{"call_a", "call_b"} {
+		if target.Messages[1].ToolCalls[i].ID != id || target.Messages[i+2].ToolID != id {
+			t.Fatalf("unpaired result %s", encoded)
+		}
 	}
 }
 
@@ -509,7 +597,7 @@ func TestParseForModelPreservesExactOpenAIIdentity(t *testing.T) {
 }
 
 func TestChatToolsAndReasoningEncodeAsResponses(t *testing.T) {
-	const body = `{"model":"route","max_completion_tokens":64,"reasoning_effort":"high","parallel_tool_calls":false,"tools":[{"type":"function","function":{"name":"read_file","description":"Read a file","parameters":{"type":"object","properties":{"path":{"type":"string"}}}}}],"tool_choice":{"type":"function","function":{"name":"read_file"}},"messages":[{"role":"assistant","content":null,"annotations":[],"tool_calls":[{"id":"call-read","type":"function","function":{"name":"read_file","arguments":"{\"path\":\"main.go\"}"}}]},{"role":"tool","tool_call_id":"call-read","content":"package main"}]}`
+	const body = `{"model":"route","max_completion_tokens":64,"reasoning_effort":"high","parallel_tool_calls":false,"tools":[{"type":"function","function":{"name":"read_file","description":"Read a file","parameters":{"type":"object","properties":{"path":{"type":"string"}}}}}],"tool_choice":{"type":"function","function":{"name":"read_file"}},"messages":[{"role":"assistant","content":null,"annotations":[],"tool_calls":[{"id":"call-read","type":"function","function":{"name":"read_file","arguments":"{\"path\":\"main.go\"}","parsed_arguments":{"path":"main.go"}}}]},{"role":"tool","tool_call_id":"call-read","content":"package main"}]}`
 	request, err := Parse(wire.Chat, []byte(body), "")
 	if err != nil {
 		t.Fatal(err)
@@ -555,8 +643,8 @@ func TestChatToolChoicePreservesRequiredSemantics(t *testing.T) {
 		{"required", `"required"`, "required", ""},
 		{"forced function", `{"type":"function","function":{"name":"read_file"}}`, "function", "read_file"},
 		{"null extension", `{"type":"function","function":{"name":"read_file","required_state":null},"required_state":null}`, "function", "read_file"},
-		{"nested extension dropped", `{"type":"function","function":{"name":"read_file","required_state":"opaque"}}`, "function", "read_file"},
-		{"choice extension dropped", `{"type":"function","function":{"name":"read_file"},"required_state":"opaque"}`, "function", "read_file"},
+		{"unsupported nested extension", `{"type":"function","function":{"name":"read_file","required_state":"opaque"}}`, "", ""},
+		{"unsupported choice extension", `{"type":"function","function":{"name":"read_file"},"required_state":"opaque"}`, "", ""},
 		{"unsupported type", `{"type":"server_tool","function":{"name":"read_file"}}`, "", ""},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -1028,10 +1116,9 @@ func TestAnthropicAdvisoryFieldsStayOnNativeRequests(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if translated, _, err := EncodeTarget(request, wire.Chat, "openai_compatible", "custom", "target", nil); err != nil {
-			t.Errorf("metadata %s should drop cleanly, got %v", metadata, err)
-		} else if bytes.Contains(translated, []byte("metadata")) {
-			t.Errorf("metadata leaked into translated request: %s", translated)
+		_, _, err = EncodeTarget(request, wire.Chat, "openai_compatible", "custom", "target", nil)
+		if refusal, ok := errors.AsType[*wire.RequestError](err); !ok || refusal.Param != "/metadata" {
+			t.Errorf("expected refusal for unmapped metadata %s, got %v", metadata, err)
 		}
 	}
 }

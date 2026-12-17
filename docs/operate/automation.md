@@ -341,10 +341,10 @@ Framework setup supports `openai-agents`, `vercel`, `langchain` and
 with `--surface openai`, `--surface anthropic` or `--surface gemini`.
 `openai-agents` accepts only `--surface openai`. Agents uses the
 OpenAI Responses surface with tracing disabled and `store: false`, so choose a
-route that supports those settings. Vercel uses Chat Completions for its OpenAI
-model. Native Anthropic and Google clients receive their required versioned
-endpoints. Frameworks that recognize model names require a compatible route
-name, as described in the [client compatibility guide](../use/clients.md).
+route that supports those settings. Vercel and LangChain use Responses for OpenAI.
+The official Anthropic and Gemini SDKs select their API versions. Frameworks
+that recognize model names require a compatible route name, as described in
+the [client compatibility guide](../use/clients.md).
 
 ```sh
 olp client-env langchain --surface anthropic --url https://olp.example.com \
@@ -362,9 +362,8 @@ The native `openai`, `anthropic` and `gemini` names accept `--format javascript`
 `client` and `model_name`, and Go produces a formatted `olpclient` package with
 `New` and `Model`. Code formats set explicit keys and base URLs instead of
 depending on SDK-specific environment behavior. OpenAI loopback Go setup opts
-into plain HTTP only after the CLI's origin validation. SDK and framework
-retries are disabled where supported so application retries remain an explicit
-choice. Generated files never contain the key value.
+into plain HTTP only after the CLI's origin validation. Official SDKs keep their
+default retry policies. Generated files never contain the key value.
 
 ### Codex setup for Code Mode
 

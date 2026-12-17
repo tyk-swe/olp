@@ -34,6 +34,7 @@ func (m Message) callOffset(i, fallback int) int {
 type Tool struct {
 	Name, Description string
 	Schema            json.RawMessage
+	Strict            *bool
 }
 
 type paramPair struct {
@@ -45,7 +46,6 @@ type Generation struct {
 	Tools              []Tool
 	Parameters         Object
 	Extensions         []string
-	Dropped            []string
 	suppressedDefaults []string
 	reasoning          reasoningControls
 	Stream             bool
@@ -65,31 +65,14 @@ func read(v json.RawMessage, path string, c *Generation) (*reader, error) {
 }
 func (r *reader) take(k string) json.RawMessage { v := r.f[k]; delete(r.f, k); return v }
 
-var statefulTopLevel = map[string]bool{
-	"store":                true,
-	"background":           true,
-	"previous_response_id": true,
-	"conversation":         true,
-	"prompt":               true,
-}
-
 func (r *reader) finish() {
 	for k, v := range r.f {
-		if !present(v) {
-			continue
-		}
-		if r.path == "" && statefulTopLevel[k] {
-			r.c.Extensions = append(r.c.Extensions, "/"+k)
-		} else {
-			r.c.Dropped = append(r.c.Dropped, r.path+"/"+k)
+		if present(v) {
+			r.c.Extensions = append(r.c.Extensions, r.path+"/"+k)
 		}
 	}
 }
 
-// ignoreDefault removes k when its value, as compact JSON, is value: what the
-// field means when absent. A client that spells the default out, such as
-// `"strict": false` or an empty `include` list, asks the target to preserve
-// nothing, so it is not a source extension.
 func (r *reader) ignoreDefault(k, value string) {
 	if matchesDefault(r.f[k], value) {
 		delete(r.f, k)
@@ -159,9 +142,20 @@ func decodeGenerationAt(family wire.Format, fields Object, path string) (*Genera
 	return r.c, nil
 }
 
-func decodeTool(t *reader) Tool {
-	return Tool{Name: str(t.take("name")), Description: str(t.take("description")), Schema: t.take("parameters")}
+func (r *reader) decodeTool(schema string) error {
+	var strict *bool
+	if value := r.take("strict"); present(value) && json.Unmarshal(value, &strict) != nil {
+		return requestError(r.path+"/strict", "The strict field on a tool must be a boolean.")
+	}
+	r.c.Tools = append(r.c.Tools, Tool{
+		Name:        str(r.take("name")),
+		Description: str(r.take("description")),
+		Schema:      r.take(schema),
+		Strict:      strict,
+	})
+	return nil
 }
+
 func decodeParts(v json.RawMessage, family, path string, c *Generation) ([]Part, error) {
 	if !present(v) {
 		return nil, nil
@@ -193,6 +187,12 @@ func decodeParts(v json.RawMessage, family, path string, c *Generation) ([]Part,
 
 func encodeGenerationFields(c *Generation, family wire.Format, model, operation string) (Object, error) {
 	count := operation == "token_count"
+	if !count && (family == wire.Bedrock || family == wire.Anthropic) && present(c.Parameters["seed"]) {
+		return nil, unsupported("seed")
+	}
+	if len(c.Tools) > 0 && (family == wire.Bedrock || family == wire.Gemini) && matchesDefault(c.Parameters["parallel_tool_calls"], "false") {
+		return nil, unsupported("parallel_tool_calls")
+	}
 	switch family {
 	case wire.Bedrock, wire.BedrockCount:
 		return encodeBedrock(c, model, operation)

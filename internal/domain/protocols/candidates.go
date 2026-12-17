@@ -181,7 +181,7 @@ func (m *candidateStream) child(index int) *streamTranslator {
 	if t := m.children[index]; t != nil {
 		return t
 	}
-	emitter := newStreamEmitter(m.target, m.route, false, m.emit, m.showReasoning, index, true)
+	emitter := newStreamEmitter(m.target, m.route, false, m.emit, streamProjection{visible: m.showReasoning}, index, true)
 	t := newStreamTranslatorWithEmitter(m.source, m.target, m.limit, m.showReasoning, emitter)
 	t.retained = &m.retained
 	t.turn = newTurnStream(m.replay, false)

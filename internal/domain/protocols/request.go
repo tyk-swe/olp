@@ -338,7 +338,7 @@ func ParameterNames(r *wire.Request) []string {
 	if err != nil {
 		return []string{"unsupported_semantics"}
 	}
-	names := make([]string, 0, len(c.Parameters)+len(c.Extensions)+len(c.Dropped))
+	names := make([]string, 0, len(c.Parameters)+len(c.Extensions))
 	for k := range c.Parameters {
 		names = append(names, k)
 	}
@@ -358,9 +358,6 @@ func ParameterNames(r *wire.Request) []string {
 		if r.Family == wire.Completions && p == "/prompt" {
 			continue // Validated native prompt forms are required input, not controls.
 		}
-		names = append(names, strings.TrimPrefix(p, "/"))
-	}
-	for _, p := range c.Dropped {
 		names = append(names, strings.TrimPrefix(p, "/"))
 	}
 	return names

@@ -2,6 +2,7 @@ package protocols
 
 import (
 	"encoding/json"
+	"errors"
 	"reflect"
 	"testing"
 
@@ -116,18 +117,8 @@ func TestAnthropicStructuredOutputTranslation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if encoded, _, err := Encode(r, "anthropic", "anthropic", "wire-model", nil); err != nil {
-		t.Fatalf("seed should drop cleanly on Anthropic translation: %v", err)
-	} else if _, hasSeed := jsonFieldMap(t, encoded)["seed"]; hasSeed {
-		t.Fatalf("seed leaked to Anthropic body: %s", encoded)
+	_, _, err = Encode(r, "anthropic", "anthropic", "wire-model", nil)
+	if refusal, ok := errors.AsType[*wire.RequestError](err); !ok || refusal.Param != "seed" {
+		t.Fatalf("expected unsupported seed, got %v", err)
 	}
-}
-
-func jsonFieldMap(t *testing.T, body []byte) map[string]json.RawMessage {
-	t.Helper()
-	var f map[string]json.RawMessage
-	if err := json.Unmarshal(body, &f); err != nil {
-		t.Fatal(err)
-	}
-	return f
 }

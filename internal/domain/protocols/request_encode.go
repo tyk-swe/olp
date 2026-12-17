@@ -39,7 +39,10 @@ func prepareSourceFields(r *wire.Request, vendor, model string, shape vendors.Re
 	if !native && r.Family.Operation() == wire.OperationGeneration {
 		return f, nil
 	}
-	fields := omitUnsupportedFields(shape, f)
+	fields, err := omitUnsupportedFields(r.Family, shape, f)
+	if err != nil {
+		return nil, err
+	}
 	if err := validateProfile(vendor, r.Family, fields); err != nil {
 		return nil, err
 	}
@@ -73,7 +76,7 @@ func encodeTranslatedTarget(r *wire.Request, encodedWire wire.Format, vendor, mo
 		return "", encodedWire, err
 	}
 	if len(c.Extensions) > 0 {
-		return "", encodedWire, requestError(c.Extensions[0], "The selected provider cannot preserve request semantics at "+strings.Join(c.Extensions, ", "))
+		return "", encodedWire, unsupported(slices.Min(c.Extensions))
 	}
 	for _, m := range c.Messages {
 		for _, part := range m.Parts {
@@ -121,7 +124,10 @@ func encodeTranslatedTarget(r *wire.Request, encodedWire wire.Format, vendor, mo
 		return "", encodedWire, err
 	}
 	conform(shape, out)
-	fields := omitUnsupportedFields(shape, out)
+	fields, err := omitUnsupportedFields(encodedWire, shape, out)
+	if err != nil {
+		return "", encodedWire, err
+	}
 	if err := validateProfile(vendor, encodedWire, fields); err != nil {
 		return "", encodedWire, err
 	}

@@ -10,22 +10,25 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/vendors"
 )
 
-func omitUnsupportedFields(shape vendors.RequestShape, fields Object) Object {
+func omitUnsupportedFields(family wire.Format, shape vendors.RequestShape, fields Object) (Object, error) {
 	if len(shape.Unsupported) == 0 {
-		return fields
+		return fields, nil
 	}
 	hasUnsupported := slices.ContainsFunc(shape.Unsupported, func(name string) bool {
 		_, exists := fields[name]
 		return exists
 	})
 	if !hasUnsupported {
-		return fields
+		return fields, nil
 	}
 	filtered := maps.Clone(fields)
 	for _, name := range shape.Unsupported {
+		if family.Operation() == wire.OperationGeneration && present(fields[name]) && !neutralOpenAIControl(family, name, fields[name]) {
+			return nil, unsupported(name)
+		}
 		delete(filtered, name)
 	}
-	return filtered
+	return filtered, nil
 }
 
 func validateProfile(vendor string, family wire.Format, f Object) error {

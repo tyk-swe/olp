@@ -17,7 +17,7 @@ func geminiLifecycleBase(c Config, hosting string) (string, error) {
 	}
 	base, ok := bareEndpoint(c)
 	if !ok {
-		return "", errors.New("Gemini lifecycle endpoint must be an absolute /v1beta URL")
+		return "", errors.New("Gemini lifecycle endpoint must be an absolute URL without a query or fragment")
 	}
 	return base, nil
 }

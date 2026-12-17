@@ -67,6 +67,7 @@ func TestConfigAddressesEachUpstreamAtTheURLItsHostingDocuments(t *testing.T) {
 	gemini := direct(connectors.KindGemini, "gemini-generation", "https://gemini.example/v1beta")
 	bound := direct(connectors.KindGemini, "gemini-generation", "https://gemini.example/v1beta")
 	bound.Bindings = map[string]connectors.Binding{"alias": {Model: "gemini-real"}}
+	stableInteractions := direct(connectors.KindGemini, "gemini-interactions", "https://gemini.example/proxy/v1/")
 	interactions := direct(connectors.KindGemini, "gemini-interactions", "https://gemini.example/v1beta")
 	geminiLive := direct(connectors.KindGemini, "gemini-live", "https://gemini.example/v1beta")
 	cohere := direct(connectors.KindOpenAICompatible, "cohere-v2", "https://cohere.example/compatibility/v1")
@@ -166,6 +167,9 @@ func TestConfigAddressesEachUpstreamAtTheURLItsHostingDocuments(t *testing.T) {
 		"bedrock duplex endpoint": {func() (string, error) {
 			return transport.Endpoints().BedrockDuplexEndpoint(sonic)
 		}, bedrockRuntime},
+		"gemini v1 collection":             {func() (string, error) { return stableInteractions.InteractionsURL("", "") }, "https://gemini.example/proxy/v1/interactions"},
+		"gemini v1 interaction":            {func() (string, error) { return stableInteractions.InteractionsURL("abc", "") }, "https://gemini.example/proxy/v1/interactions/abc"},
+		"gemini v1 cancel":                 {func() (string, error) { return stableInteractions.InteractionsURL("abc", "cancel") }, "https://gemini.example/proxy/v1/interactions/abc/cancel"},
 		"gemini interactions collection":   {func() (string, error) { return interactions.InteractionsURL("", "") }, "https://gemini.example/v1beta/interactions"},
 		"gemini interaction":               {func() (string, error) { return interactions.InteractionsURL("abc", "") }, "https://gemini.example/v1beta/interactions/abc"},
 		"gemini interaction cancel":        {func() (string, error) { return interactions.InteractionsURL("abc", "cancel") }, "https://gemini.example/v1beta/interactions/abc/cancel"},

@@ -13,7 +13,7 @@ Compatibility outside the [code-mode fixture lanes](../develop/qualification.md#
 | Claude Code | `/anthropic` | `claude-code` | Point Haiku/small-fast background models at a published route; `Anthropic-Beta` forwards on strict/declared profiles |
 | Codex CLI | `/v1` (Responses) | `codex` | Disable `web_search` and `multi_agent` on strict routes |
 | Gemini CLI | `/gemini` | `gemini-cli` | Select `gemini-api-key` auth in `~/.gemini/settings.json`; define a custom model alias for transformed Chat targets |
-| OpenAI Agents SDK | `/v1` | `openai-agents` | Set `tracingDisabled: true`, `store: false` on strict routes, and `strict: false` on tools for cross-vendor routes |
+| OpenAI Agents SDK | `/v1` | `openai-agents` | Use Responses and choose a target that supports your tool guarantees |
 | Vercel AI SDK | `/v1`, `/anthropic/v1`, `/gemini/v1beta` | `vercel` | Anthropic and Google providers expect versioned base URLs; use `olp.chat()` for Chat Completions |
 | LangChain | `/v1`, `/anthropic`, `/gemini` | `langchain` | Set `maxRetries` explicitly and choose a route name the installed client recognizes for multimodal inputs |
 | LlamaIndex.TS | `/v1`, `/anthropic`, `/gemini` | `llamaindex` | For existing integrations. Use `AnthropicSession` for Anthropic and check model support in the installed package |
@@ -27,10 +27,164 @@ origin and route names with yours, and load the [gateway key](../getting-started
 as `OLP_API_KEY`. Embedding calls need a route certified for `embeddings`.
 A model name recognized by a framework must also be a published route slug.
 
-If one client succeeds and another sees no eligible provider for the same
+If one client succeeds and another sees `capability_not_certified` for the same
 slug, check the model's [certified surfaces and modes](../getting-started.md#connect-another-client).
 A streaming Messages call and a unary Responses call require different
 capabilities even when both translate to the same upstream.
+
+### Official SDKs
+
+Use Responses for new OpenAI integrations. A strict Chat Completions route
+uses `client.chat.completions.create` instead. Each example below uses a
+route named `assistant` and reads its key from `OLP_API_KEY`. Choose the
+call for your surface. A route needs a matching certification for each
+surface you use.
+
+On December 17, 2026, all nine clients below completed unary and streaming
+requests against the local fixture provider. The Python checks also covered
+parallel tool calls, replay and structured output on Responses and Messages,
+plus creation, retrieval, streaming, cancellation and deletion on Gemini
+Interactions.
+
+| Language | OpenAI | Anthropic | Gemini |
+| --- | --- | --- | --- |
+| Python | `openai` 3.72.0 | `anthropic` 2.22.0 | `google-genai` 3.11.1 |
+| JavaScript | `openai` 7.77.0 | `@anthropic-ai/sdk` 1.22.0 | `@google/genai` 3.11.1 |
+| Go | `openai-go/v4` 4.12.0 | `anthropic-sdk-go` 1.84.0 | `google.golang.org/genai` 1.84.0 |
+
+#### Python
+
+Install the packages for the clients you use and keep the matching imports
+and calls.
+
+```python
+import os
+from openai import OpenAI
+from anthropic import Anthropic
+from google import genai
+
+key = os.environ["OLP_API_KEY"]
+origin = "https://olp.example.com"
+model = "assistant"
+
+client = OpenAI(api_key=key, base_url=origin + "/v1")
+print(client.responses.create(model=model, input="Hello").output_text)
+
+claude = Anthropic(api_key=key, base_url=origin + "/anthropic")
+message = claude.messages.create(
+    model=model, max_tokens=128, messages=[{"role": "user", "content": "Hello"}]
+)
+print(message.content[0].text)
+
+gemini = genai.Client(api_key=key, http_options={"base_url": origin + "/gemini"})
+print(gemini.models.generate_content(model=model, contents="Hello").text)
+```
+
+#### JavaScript
+
+```javascript
+import OpenAI from 'openai';
+import Anthropic from '@anthropic-ai/sdk';
+import { GoogleGenAI } from '@google/genai';
+
+const apiKey = process.env.OLP_API_KEY;
+const origin = 'https://olp.example.com';
+const model = 'assistant';
+
+const client = new OpenAI({ apiKey, baseURL: origin + '/v1' });
+console.log((await client.responses.create({ model, input: 'Hello' })).output_text);
+
+const claude = new Anthropic({ apiKey, baseURL: origin + '/anthropic' });
+const message = await claude.messages.create({
+  model, max_tokens: 128, messages: [{ role: 'user', content: 'Hello' }]
+});
+console.log(message.content[0].text);
+
+const gemini = new GoogleGenAI({ apiKey, httpOptions: { baseUrl: origin + '/gemini' } });
+console.log((await gemini.models.generateContent({ model, contents: 'Hello' })).text);
+```
+
+#### Go
+
+This example uses OpenAI Go v4. Run `go mod tidy` in a Go module to install
+the imported packages.
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"os"
+
+	"github.com/anthropics/anthropic-sdk-go"
+	anthropicoption "github.com/anthropics/anthropic-sdk-go/option"
+	"github.com/openai/openai-go/v4"
+	"github.com/openai/openai-go/v4/option"
+	"github.com/openai/openai-go/v4/responses"
+	"google.golang.org/genai"
+)
+
+func main() {
+	ctx := context.Background()
+	key := os.Getenv("OLP_API_KEY")
+	const origin = "https://olp.example.com"
+	const model = "assistant"
+
+	client := openai.NewClient(option.WithAPIKey(key), option.WithBaseURL(origin+"/v1"))
+	reply, err := client.Responses.New(ctx, responses.ResponseNewParams{
+		Model: model,
+		Input: responses.ResponseNewParamsInputUnion{OfString: openai.String("Hello")},
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(reply.OutputText())
+
+	claude := anthropic.NewClient(anthropicoption.WithAPIKey(key), anthropicoption.WithBaseURL(origin+"/anthropic"))
+	message, err := claude.Messages.New(ctx, anthropic.MessageNewParams{
+		Model: model, MaxTokens: 128,
+		Messages: []anthropic.MessageParam{anthropic.NewUserMessage(anthropic.NewTextBlock("Hello"))},
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(message.Content[0].Text)
+
+	gemini, err := genai.NewClient(ctx, &genai.ClientConfig{
+		APIKey: key, Backend: genai.BackendGeminiAPI,
+		HTTPOptions: genai.HTTPOptions{BaseURL: origin + "/gemini"},
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	result, err := gemini.Models.GenerateContent(ctx, model, genai.Text("Hello"), nil)
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(result.Text())
+}
+```
+
+#### Streaming and follow-up turns
+
+On a streaming route, the Python Responses helper delivers text as it arrives.
+
+```python
+with client.responses.stream(model=model, input="Hello") as stream:
+    for event in stream:
+        if event.type == "response.output_text.delta":
+            print(event.delta, end="", flush=True)
+    reply = stream.get_final_response()
+```
+
+For a stateless follow-up, include the original input and all of `reply.output`
+in the next `input` array. For each function call, append a
+`function_call_output` with the matching `call_id` and your result in `output`.
+For Messages, keep the assistant's full `content` and put each `tool_result`
+in the next user message with the matching `tool_use_id`. Keep reasoning
+blocks and signatures intact. See [reasoning across turns](compatibility.md#reasoning-across-turns).
 
 ### Claude Code
 
@@ -101,10 +255,10 @@ const runner = new Runner({
   modelProvider: new OpenAIProvider({ apiKey, baseURL: 'https://olp.example.com/v1', useResponses: true }),
   tracingDisabled: true
 });
-const agent = new Agent({ name: 'Assistant', model: 'assistant', modelSettings: { store: false, maxTokens: 1024 } });
+const agent = new Agent({ name: 'Assistant', model: 'assistant', modelSettings: { store: false } });
 ```
 
-Set `useResponses: false` for Chat Completions. On cross-vendor routes to Anthropic or Gemini, declare function tools with `strict: false` and supply `modelSettings.maxTokens` (or a provider `max_tokens` default) for Anthropic.
+Set `useResponses: false` for Chat Completions. Keep `strict: true` when you require schema validation. See [tool compatibility](compatibility.md#what-translation-drops-or-refuses).
 
 ### Vercel AI SDK
 
@@ -118,7 +272,7 @@ const apiKey = process.env.OLP_API_KEY;
 const olp = createOpenAI({ apiKey, baseURL: 'https://olp.example.com/v1' });
 const claude = createAnthropic({ apiKey, baseURL: 'https://olp.example.com/anthropic/v1' });
 const gemini = createGoogleGenerativeAI({ apiKey, baseURL: 'https://olp.example.com/gemini/v1beta' });
-const { text } = await generateText({ model: olp.chat('assistant'), prompt: 'Hello', maxRetries: 0 });
+const { text } = await generateText({ model: olp('assistant'), prompt: 'Hello', maxRetries: 0 });
 console.log(text);
 ```
 
@@ -137,7 +291,7 @@ import { ChatGoogleGenerativeAI, GoogleGenerativeAIEmbeddings } from '@langchain
 import { ChatOpenAI, OpenAIEmbeddings } from '@langchain/openai';
 
 const apiKey = process.env.OLP_API_KEY;
-new ChatOpenAI({ model: 'assistant', apiKey, maxRetries: 0, configuration: { baseURL: 'https://olp.example.com/v1' } });
+new ChatOpenAI({ model: 'assistant', apiKey, useResponsesApi: true, maxRetries: 0, configuration: { baseURL: 'https://olp.example.com/v1' } });
 new ChatAnthropic({ model: 'assistant', apiKey, maxTokens: 1024, maxRetries: 0, anthropicApiUrl: 'https://olp.example.com/anthropic' });
 new ChatGoogleGenerativeAI({ model: 'assistant', apiKey, maxRetries: 0, baseUrl: 'https://olp.example.com/gemini' });
 new OpenAIEmbeddings({ model: 'embeddings', apiKey, maxRetries: 0, configuration: { baseURL: 'https://olp.example.com/v1' } });
@@ -168,19 +322,6 @@ new GeminiEmbedding({ model: 'gemini-embeddings', apiKey, httpOptions: { baseUrl
 
 OpenAI framework embeddings use `/v1/embeddings` (including translated Gemini targets), whereas Google framework embeddings call native `embedContent`/`batchEmbedContents` (strict Gemini routes only).
 
-### Official Go SDKs
-
-```go
-openAI := openai.NewClient(option.WithAPIKey(key), option.WithBaseURL("https://olp.example.com/v1"))
-claude := anthropic.NewClient(anthropicoption.WithAPIKey(key), anthropicoption.WithBaseURL("https://olp.example.com/anthropic"))
-gemini, err := genai.NewClient(ctx, &genai.ClientConfig{
-	APIKey: key, Backend: genai.BackendGeminiAPI,
-	HTTPOptions: genai.HTTPOptions{BaseURL: "https://olp.example.com/gemini", APIVersion: "v1beta"},
-})
-```
-
-Each Go SDK decodes gateway errors into its native error type (`*openai.Error`, `*anthropic.Error`, `genai.APIError`), and OpenAI/Anthropic SDKs honor relayed `Retry-After` headers.
-
 ### AWS Bedrock SDK
 
 ```go
@@ -198,7 +339,7 @@ Incoming SigV4 is ignored and stripped before re-signing with the provider's AWS
 
 ## Client-facing gateway rules
 
-- On ordinary generation routes, `model` is the published slug. For translated Responses requests, send `store: false`. Storing a response, continuing with `previous_response_id` or using a provider-owned resource requires a compatible target and [provider-state access](compatibility.md#provider-retained-state-and-batches). [Code mode](code-mode.md#client-configuration) takes the route in the URL and a published model or alias in the body.
+- On ordinary generation routes, `model` is the published slug. Stateless callers can omit `store`. Use `store: false` to explicitly opt out of storage when your key permits it. Storing a response, continuing with `previous_response_id` or using a provider-owned resource requires a compatible target and [provider-state access](compatibility.md#provider-retained-state-and-batches). [Code mode](code-mode.md#client-configuration) takes the route in the URL and a published model or alias in the body.
 - **Headers and cooldowns**: Every response carries `X-Request-Id` (plus matching `Request-Id` on Anthropic). Repeated `Anthropic-Beta` headers fold together; repeated `Anthropic-Version` headers refuse. An upstream `429` cools the credential slot for `Retry-After` (default 10s), returning `503` if no other slot is eligible.
 - **Translation rules**: See [Compatibility](compatibility.md#what-translation-drops-or-refuses) for strict tools, reasoning, `topK`, `max_tokens`, `safetySettings`, and media mappings, and [Providers](providers.md) for operation defaults.
 

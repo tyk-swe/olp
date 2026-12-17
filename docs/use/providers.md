@@ -45,11 +45,11 @@ OpenAI Chat and Responses are separate generation dialects, so a Responses profi
 
 ### Gemini hosted lifecycle and realtime
 
-Gemini Interactions, Gemini managed agents, and Gemini Live ship as dedicated strict profiles on `gemini` (API key authentication only, `v1beta` endpoint). Native duplex realtime sessions for xAI, Vertex AI Live, and Bedrock Nova Sonic likewise ship as dedicated strict profiles. None of these profiles admit `operation_defaults` or model binding defaults.
+Gemini Interactions, Gemini managed agents, and Gemini Live ship as dedicated strict profiles on `gemini` with API key authentication. Interactions preserves the configured upstream version for either client path. Managed agents and Live use `v1beta`. Native duplex realtime sessions for xAI, Vertex AI Live, and Bedrock Nova Sonic likewise ship as dedicated strict profiles. None of these profiles admit `operation_defaults` or model binding defaults.
 
 | Profile | Kind | Transport | Operation and surface | Upstream contract |
 | --- | --- | --- | --- | --- |
-| `gemini-interactions` | `gemini` | `http` | `generation` on `gemini` | `/v1beta/interactions` via `/gemini/v1beta/interactions` |
+| `gemini-interactions` | `gemini` | `http` | `generation` on `gemini` | `/interactions` under the configured endpoint via `/gemini/v1/interactions` or `/gemini/v1beta/interactions` |
 | `gemini-agents` | `gemini` | `http` | `agent_resource` on `gemini` | Managed agent resources via `/gemini/v1beta/agents` |
 | `gemini-live` | `gemini` | `websocket` | `realtime` on `gemini` | `BidiGenerateContent` WebSocket via `/gemini/ws/...` and `/ws/...` |
 | `xai-realtime` | `openai_compatible` | `websocket` | `realtime` on `native` | `/realtime?model={model}` via `/native/xai-realtime/sessions/{route}` |

@@ -103,13 +103,13 @@ func (s *Planner) planInference(ctx context.Context, call *Run) *fault.Error {
 	}
 	options.Prepare = func(provider routing.Provider, target routing.Target) (*routing.CandidatePreparation, error) {
 		if call.Plan.named().ToolExecution == "gateway" && !provider.SupportsToolCalls(target.ProviderModel, session.surface, session.mode) {
-			return nil, errors.New("model tool-call capability unavailable")
+			return nil, uncertifiedCapability()
 		}
 		if provider.Network != nil && provider.Network.CredentialID != "" && s.Runtime.Eligibility(provider.Network.CredentialID) != routing.Eligible {
 			return nil, errors.New("provider network credential unavailable")
 		}
 		if !provider.Connector().Supports(session.operation, session.surface, session.mode) {
-			return nil, errors.New("connector capability unavailable")
+			return nil, uncertifiedCapability()
 		}
 		if call.Bindings.providerState && !stateQualified(&provider, target.ProviderModel, session.operation, session.mode) {
 			session.preparationErr = errors.New("provider-state capability unavailable")
@@ -117,7 +117,9 @@ func (s *Planner) planInference(ctx context.Context, call *Run) *fault.Error {
 		}
 		prepared, err := call.preparation().prepareCandidate(&provider, target.ID, target.ProviderModel)
 		if err != nil {
-			session.preparationErr = err
+			if target.Shadow == nil {
+				session.preparationErr = err
+			}
 			return nil, err
 		}
 		return prepared, nil

@@ -47,10 +47,10 @@ func decodeTransformed(encodedWire, target wire.Format, doc oif.Document, body [
 	if !doc.Valid() && c.Native.Source().Valid() {
 		doc = c.Native.Source()
 	}
-	return projectDecodedCompletion(encodedWire, target, doc, body, route, c, show, replay)
+	return projectDecodedCompletion(encodedWire, target, doc, body, route, c, request, show, replay)
 }
 
-func projectDecodedCompletion(encodedWire, target wire.Format, doc oif.Document, body []byte, route string, c *wire.Completion, show bool, replay ReasoningReplay) (*wire.Completion, error) {
+func projectDecodedCompletion(encodedWire, target wire.Format, doc oif.Document, body []byte, route string, c *wire.Completion, caller *wire.Request, show bool, replay ReasoningReplay) (*wire.Completion, error) {
 	if encodedWire == wire.Chat && target == wire.Completions {
 		var err error
 		c.Body, err = projectChatCompletion(c.Body, false)
@@ -76,7 +76,7 @@ func projectDecodedCompletion(encodedWire, target wire.Format, doc oif.Document,
 			root = wire.Field(root, candidateField(encodedWire)).Elem(0)
 		}
 		projectTurn(c, encodedWire, target, root, replay, show)
-		c.Body = renderCompletion(c, target, route, show)
+		c.Body = renderCompletion(c, target, route, show, caller)
 	}
 	return c, nil
 }

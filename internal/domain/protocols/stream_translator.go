@@ -32,8 +32,8 @@ type streamTranslator struct {
 	geminiParts              int
 }
 
-func newStreamTranslator(source, target wire.Format, route string, limit int, includeUsage bool, emit wire.Emit, showReasoning bool) *streamTranslator {
-	return newStreamTranslatorWithEmitter(source, target, limit, showReasoning, newStreamEmitter(target, route, includeUsage, emit, showReasoning, 0, false))
+func newStreamTranslator(source, target wire.Format, route string, limit int, includeUsage bool, emit wire.Emit, projection streamProjection) *streamTranslator {
+	return newStreamTranslatorWithEmitter(source, target, limit, projection.visible, newStreamEmitter(target, route, includeUsage, emit, projection, 0, false))
 }
 
 func newStreamTranslatorWithEmitter(source, target wire.Format, limit int, showReasoning bool, emitter streamEmitter) *streamTranslator {

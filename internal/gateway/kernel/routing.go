@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/health"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
@@ -213,7 +214,47 @@ func (p *planningSession) refusal(route *RoutePlan, plan routing.Plan) *fault.Er
 			}
 		}
 	}
+	if failure := p.unsupportedRequest(plan.Decisions); failure != nil {
+		return failure
+	}
 	return route.noEligibleTargets(plan, route.Leg.Route.Slug)
+}
+
+func uncertifiedCapability() error {
+	return &oif.Incompatibility{Code: "capability_not_certified", Field: "model", Requirement: "connector_capability", Message: "Choose a model certified for this request mode."}
+}
+
+func (p *planningSession) unsupportedRequest(decisions []routing.Decision) *fault.Error {
+	var detail *routing.Incompatibility
+	uncertified := false
+	for _, decision := range decisions {
+		if decision.Shadow || decision.Reason == nil {
+			continue
+		}
+		switch *decision.Reason {
+		case "selector_excluded", "outside_preferred_order", "provider_not_allowed", "provider_ignored", "region_not_allowed", "quantization_not_allowed", "data_collection_not_allowed", "zero_data_retention_required":
+			continue
+		case "capability_not_certified":
+			uncertified = true
+		case "parameter_not_supported", "parameters_unknown":
+			detail = decision.Incompatibility
+		case "max_output_tokens_exceeded", "context_length_exceeded":
+			detail = &routing.Incompatibility{Code: *decision.Reason, Field: "model", Message: "Shorten the prompt, reduce the output limit or choose a model with a larger token limit."}
+		default:
+			return nil
+		}
+	}
+	if detail != nil {
+		return fault.InvalidRequest(detail.Code, detail.Message, &detail.Field)
+	}
+	if !uncertified {
+		return nil
+	}
+	field := "model"
+	if p.mode == "streaming" {
+		field = "stream"
+	}
+	return fault.InvalidRequest("capability_not_certified", "Choose a model certified for "+p.surface+" "+p.operation+" in "+p.mode+" mode.", &field)
 }
 
 func (route *RoutePlan) noEligibleTargets(plan routing.Plan, slug string) *fault.Error {

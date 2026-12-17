@@ -113,6 +113,7 @@ type (
 		JSON json.RawMessage `json:"json"`
 	}
 	bedrockToolSpec struct {
+		Strict      *bool              `json:"strict,omitempty"`
 		Description string             `json:"description,omitempty"`
 		InputSchema bedrockInputSchema `json:"inputSchema"`
 		Name        string             `json:"name"`
@@ -226,6 +227,7 @@ func encodeBedrockToolConfig(input []Tool, choice json.RawMessage) (Object, erro
 			return nil, unsupported("tool schema")
 		}
 		tools = append(tools, bedrockToolWrap{ToolSpec: bedrockToolSpec{
+			Strict:      t.Strict,
 			Description: t.Description,
 			InputSchema: bedrockInputSchema{JSON: schema},
 			Name:        name,

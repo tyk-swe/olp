@@ -106,6 +106,9 @@ func (s *Retained) SelectBoundPinSurface(ctx context.Context, x *Run, route *rou
 			return nil, errors.New("resource affinity unavailable")
 		}
 		if !qualified(&p, t.ProviderModel) {
+			if operation == "generation" {
+				return nil, uncertifiedCapability()
+			}
 			return nil, errors.New("provider capability unavailable")
 		}
 		if len(slotQualifiers) > 0 {
@@ -128,6 +131,12 @@ func (s *Retained) SelectBoundPinSurface(ctx context.Context, x *Run, route *rou
 		return nil, fault.Request(err)
 	}
 	if len(plan.Attempts) == 0 {
+		if operation == "generation" {
+			session := planningSession{kind: surfacePlanning, operation: operation, surface: surface, mode: mode}
+			if failure := session.unsupportedRequest(plan.Decisions); failure != nil {
+				return nil, failure
+			}
+		}
 		return nil, x.Plan.noEligibleTargets(plan, route.Slug)
 	}
 	attempt := plan.Attempts[0]

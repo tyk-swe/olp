@@ -152,11 +152,17 @@ func chatTools(value oif.Value) ([]byte, error) {
 	for _, tool := range value.Elements() {
 		fn := member(tool, "function")
 		name := valueText(member(fn, "name"))
-		if !onlyMembers(tool, "type function") || valueText(member(tool, "type")) != "function" || !onlyMembers(fn, "name description parameters") || name == "" || names[name] || member(fn, "parameters").Kind() != oif.Object {
+		if !onlyMembers(tool, "type function") || valueText(member(tool, "type")) != "function" || !onlyMembers(fn, "name description parameters strict") || name == "" || names[name] || member(fn, "parameters").Kind() != oif.Object {
 			return nil, continuationFailure("/tools", "exact_function_schema")
 		}
 		names[name] = true
 		mapped := map[string]json.RawMessage{"name": member(fn, "name").Bytes(), "input_schema": member(fn, "parameters").Bytes()}
+		if strict, present := fn.Lookup("strict"); present {
+			if strict.Kind() != oif.Boolean {
+				return nil, continuationFailure("/tools", "exact_function_schema")
+			}
+			mapped["strict"] = strict.Bytes()
+		}
 		if description, present := fn.Lookup("description"); present {
 			if description.Kind() != oif.String {
 				return nil, continuationFailure("/tools", "description_presence")

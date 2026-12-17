@@ -152,11 +152,11 @@ With the default Compose origin, send a minimal Responses request.
 curl --fail-with-body http://localhost:8080/v1/responses \
   -H "Authorization: Bearer $OLP_API_KEY" \
   -H 'Content-Type: application/json' \
-  -d '{"model":"assistant","input":"Hello","store":false}'
+  -d '{"model":"assistant","input":"Hello"}'
 ```
 
 The same route can be called from JavaScript with the `openai` package installed
-in the client application.
+in the client application. See the [Python, JavaScript and Go examples](use/clients.md#official-sdks) for other clients.
 
 ```javascript
 import OpenAI from 'openai';
@@ -167,8 +167,7 @@ const client = new OpenAI({
 });
 const response = await client.responses.create({
   model: 'assistant',
-  input: 'Hello',
-  store: false
+  input: 'Hello'
 });
 console.log(response.output_text);
 ```

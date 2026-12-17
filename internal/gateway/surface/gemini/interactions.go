@@ -26,11 +26,11 @@ type interactionsSurface struct {
 	admission snapshotInstaller
 }
 
-func (s interactionsSurface) register(mux *http.ServeMux) {
-	mux.HandleFunc("POST /gemini/v1beta/interactions", s.create)
-	mux.HandleFunc("GET /gemini/v1beta/interactions/{id}", s.resource)
-	mux.HandleFunc("DELETE /gemini/v1beta/interactions/{id}", s.resource)
-	mux.HandleFunc("POST /gemini/v1beta/interactions/{id}/cancel", s.resource)
+func (s interactionsSurface) register(mux *http.ServeMux, collection string) {
+	mux.HandleFunc("POST "+collection, s.create)
+	mux.HandleFunc("GET "+collection+"/{id}", s.resource)
+	mux.HandleFunc("DELETE "+collection+"/{id}", s.resource)
+	mux.HandleFunc("POST "+collection+"/{id}/cancel", s.resource)
 }
 
 type turn struct {

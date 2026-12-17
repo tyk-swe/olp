@@ -6,6 +6,7 @@ import (
 
 	"github.com/tyk-swe/olp/internal/domain/protocols/gemini"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
+	"github.com/tyk-swe/olp/internal/domain/ptr"
 )
 
 type (
@@ -25,13 +26,14 @@ type (
 		Content          string         `json:"content"`
 		OLP              *chatReplay    `json:"olp,omitempty"`
 		ReasoningContent string         `json:"reasoning_content,omitempty"`
-		Refusal          string         `json:"refusal,omitempty"`
+		Refusal          *string        `json:"refusal"`
 		Role             string         `json:"role"`
 		ToolCalls        []chatToolCall `json:"tool_calls,omitempty"`
 	}
 	renderChatChoice struct {
 		FinishReason string        `json:"finish_reason"`
 		Index        int           `json:"index"`
+		Logprobs     *struct{}     `json:"logprobs"`
 		Message      renderChatMsg `json:"message"`
 	}
 	renderUsageDetails struct {
@@ -56,6 +58,7 @@ type (
 		Usage   *renderChatUsage   `json:"usage,omitempty"`
 	}
 	renderRespTextPart struct {
+		Logprobs    [0]struct{} `json:"logprobs"`
 		Annotations [0]struct{} `json:"annotations"`
 		Text        string      `json:"text"`
 		Type        string      `json:"type"`
@@ -83,19 +86,30 @@ type (
 		Reason string `json:"reason"`
 	}
 	renderRespCached struct {
-		CachedTokens int64 `json:"cached_tokens"`
+		CacheWriteTokens int64 `json:"cache_write_tokens"`
+		CachedTokens     int64 `json:"cached_tokens"`
 	}
 	renderRespReasoning struct {
 		ReasoningTokens int64 `json:"reasoning_tokens"`
 	}
 	renderRespUsage struct {
-		InputTokens         int64                `json:"input_tokens"`
-		InputTokensDetails  *renderRespCached    `json:"input_tokens_details,omitempty"`
-		OutputTokens        int64                `json:"output_tokens"`
-		OutputTokensDetails *renderRespReasoning `json:"output_tokens_details,omitempty"`
-		TotalTokens         int64                `json:"total_tokens"`
+		InputTokens         int64               `json:"input_tokens"`
+		InputTokensDetails  renderRespCached    `json:"input_tokens_details"`
+		OutputTokens        int64               `json:"output_tokens"`
+		OutputTokensDetails renderRespReasoning `json:"output_tokens_details"`
+		TotalTokens         int64               `json:"total_tokens"`
 	}
 	renderRespOut struct {
+		AccessPrograms    *struct{}             `json:"access_programs"`
+		Instructions      json.RawMessage       `json:"instructions"`
+		Metadata          json.RawMessage       `json:"metadata"`
+		ParallelToolCalls bool                  `json:"parallel_tool_calls"`
+		Temperature       json.RawMessage       `json:"temperature"`
+		ToolChoice        json.RawMessage       `json:"tool_choice"`
+		Tools             json.RawMessage       `json:"tools"`
+		TopP              json.RawMessage       `json:"top_p"`
+		Text              json.RawMessage       `json:"text,omitempty"`
+		MaxOutputTokens   json.RawMessage       `json:"max_output_tokens,omitempty"`
 		CreatedAt         int                   `json:"created_at"`
 		Error             any                   `json:"error"`
 		ID                string                `json:"id"`
@@ -104,18 +118,22 @@ type (
 		Object            string                `json:"object"`
 		Output            []any                 `json:"output"`
 		Status            string                `json:"status"`
-		Usage             *renderRespUsage      `json:"usage,omitempty"`
+		Usage             *renderRespUsage      `json:"usage"`
 	}
 	renderAnthCache struct {
 		FiveMinutes *int64 `json:"ephemeral_5m_input_tokens,omitempty"`
 		OneHour     *int64 `json:"ephemeral_1h_input_tokens,omitempty"`
 	}
+	renderAnthOutputDetails struct {
+		ThinkingTokens int64 `json:"thinking_tokens"`
+	}
 	renderAnthUsage struct {
-		CacheCreation            *renderAnthCache `json:"cache_creation,omitempty"`
-		CacheReadInputTokens     *int64           `json:"cache_read_input_tokens,omitempty"`
-		CacheCreationInputTokens *int64           `json:"cache_creation_input_tokens,omitempty"`
-		InputTokens              int64            `json:"input_tokens"`
-		OutputTokens             int64            `json:"output_tokens"`
+		OutputTokensDetails      *renderAnthOutputDetails `json:"output_tokens_details,omitempty"`
+		CacheCreation            *renderAnthCache         `json:"cache_creation,omitempty"`
+		CacheReadInputTokens     *int64                   `json:"cache_read_input_tokens,omitempty"`
+		CacheCreationInputTokens *int64                   `json:"cache_creation_input_tokens,omitempty"`
+		InputTokens              int64                    `json:"input_tokens"`
+		OutputTokens             int64                    `json:"output_tokens"`
 	}
 	renderAnthOut struct {
 		Content      []any            `json:"content"`
@@ -158,7 +176,7 @@ type (
 	}
 )
 
-func renderCompletion(c *wire.Completion, family wire.Format, route string, showReasoning bool) []byte {
+func renderCompletion(c *wire.Completion, family wire.Format, route string, showReasoning bool, caller *wire.Request) []byte {
 	id := c.UpstreamID
 	if id == "" {
 		id = "olp_completion"
@@ -167,7 +185,7 @@ func renderCompletion(c *wire.Completion, family wire.Format, route string, show
 	case wire.Chat:
 		return renderChatCompletion(c, id, route, showReasoning)
 	case wire.Responses:
-		return renderResponsesCompletion(c, id, route, showReasoning)
+		return renderResponsesCompletion(c, id, route, showReasoning, caller)
 	case wire.Anthropic:
 		return renderAnthropicCompletion(c, id, route, showReasoning)
 	default:
@@ -192,7 +210,10 @@ func renderChatCandidates(id, route string, usage *wire.Usage, choices []renderC
 }
 
 func renderChatCandidate(c *wire.Completion, index int, showReasoning bool) renderChatChoice {
-	msg := renderChatMsg{Content: c.OutputText, Refusal: c.Refusal, Role: "assistant"}
+	msg := renderChatMsg{Content: c.OutputText, Role: "assistant"}
+	if c.Refusal != "" {
+		msg.Refusal = &c.Refusal
+	}
 	if c.ReasoningState != "" {
 		msg.OLP = &chatReplay{State: c.ReasoningState}
 	}
@@ -261,7 +282,7 @@ func thinkingBlock(text, state string) Object {
 	return Object{"type": raw("thinking"), "thinking": raw(text), "signature": raw(state)}
 }
 
-func renderResponsesCompletion(c *wire.Completion, id, route string, show bool) []byte {
+func renderResponsesCompletion(c *wire.Completion, id, route string, show bool, caller *wire.Request) []byte {
 	output := make([]any, 0, len(c.ToolCalls)+2)
 	state := c.ReasoningState
 	for _, p := range outputParts(c, show) {
@@ -283,17 +304,32 @@ func renderResponsesCompletion(c *wire.Completion, id, route string, show bool) 
 		output = append(output, reasoningItem(indexedID("rs_", id, len(output)), "", state))
 	}
 	status, incomplete := toResponsesStatus(c.FinishReason)
-	out := renderRespOut{
-		ID:                id,
-		IncompleteDetails: incomplete,
-		Model:             route,
-		Object:            "response",
-		Output:            output,
-		Status:            status,
-		Usage:             buildRenderRespUsage(c.Usage),
-	}
+	out := responsesEnvelope(caller, id, route, status, output, incomplete, c.Usage)
 	b, _ := json.Marshal(out)
 	return b
+}
+
+func responsesEnvelope(caller *wire.Request, id, route, status string, output []any, incomplete *renderRespIncomplete, usage *wire.Usage) renderRespOut {
+	field := func(name, fallback string) json.RawMessage {
+		if caller != nil && caller.Family == wire.Responses {
+			if value := caller.Field(name); present(value) {
+				return value
+			}
+		}
+		if fallback == "" {
+			return nil
+		}
+		return json.RawMessage(fallback)
+	}
+	return renderRespOut{
+		ID: id, Model: route, Object: "response", Status: status, Output: output,
+		ParallelToolCalls: string(field("parallel_tool_calls", "true")) != "false",
+		ToolChoice:        field("tool_choice", `"auto"`), Tools: field("tools", "[]"),
+		Instructions: field("instructions", ""), Metadata: field("metadata", ""),
+		Temperature: field("temperature", ""), TopP: field("top_p", ""),
+		Text: field("text", ""), MaxOutputTokens: field("max_output_tokens", ""),
+		IncompleteDetails: incomplete, Usage: buildRenderRespUsage(usage),
+	}
 }
 
 func toResponsesStatus(finishReason string) (string, *renderRespIncomplete) {
@@ -413,7 +449,7 @@ func toGeminiFinish(finishReason, refusal string) string {
 
 func buildRenderAnthUsage(u *wire.Usage) *renderAnthUsage {
 	if u == nil {
-		return nil
+		return &renderAnthUsage{}
 	}
 	input := u.InputTokens
 	if u.CachedInputTokens != nil {
@@ -428,6 +464,9 @@ func buildRenderAnthUsage(u *wire.Usage) *renderAnthUsage {
 		CacheReadInputTokens:     u.CachedInputTokens,
 		InputTokens:              input,
 		OutputTokens:             u.OutputTokens,
+	}
+	if u.ReasoningTokens != nil {
+		out.OutputTokensDetails = &renderAnthOutputDetails{ThinkingTokens: *u.ReasoningTokens}
 	}
 	if u.CacheWrite5MInputTokens != nil || u.CacheWrite1HInputTokens != nil {
 		out.CacheCreation = &renderAnthCache{FiveMinutes: u.CacheWrite5MInputTokens, OneHour: u.CacheWrite1HInputTokens}
@@ -457,18 +496,16 @@ func buildRenderRespUsage(u *wire.Usage) *renderRespUsage {
 	if u == nil {
 		return nil
 	}
-	out := &renderRespUsage{
+	return &renderRespUsage{
 		InputTokens:  u.InputTokens,
 		OutputTokens: u.OutputTokens,
 		TotalTokens:  u.TotalTokens,
+		InputTokensDetails: renderRespCached{
+			CachedTokens:     ptr.Value(u.CachedInputTokens),
+			CacheWriteTokens: ptr.Value(u.CacheWriteInputTokens),
+		},
+		OutputTokensDetails: renderRespReasoning{ReasoningTokens: ptr.Value(u.ReasoningTokens)},
 	}
-	if u.CachedInputTokens != nil {
-		out.InputTokensDetails = &renderRespCached{CachedTokens: *u.CachedInputTokens}
-	}
-	if u.ReasoningTokens != nil {
-		out.OutputTokensDetails = &renderRespReasoning{ReasoningTokens: *u.ReasoningTokens}
-	}
-	return out
 }
 
 func buildRenderGemUsage(u *wire.Usage) *renderGemUsage {
