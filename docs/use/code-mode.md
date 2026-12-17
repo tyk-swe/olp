@@ -21,7 +21,7 @@ Select an existing inference key, choose to create one after publication, or sel
 
 Set `OLP_API_KEY` in the shell that starts your client and follow the [client instructions](#client-configuration). Publishing a route does not start the client or send a test request. To check a request, open **View activity** from the route's actions menu or the account row. **Connect** always uses the published revision, even when you have unpublished edits.
 
-For [runner accounts](code-provider-plugins.md), choose **Pair a runner** and activate the account before returning to setup. For paid targets, fallback or custom routing, choose **Create route manually**.
+For [runner accounts](code-provider-plugins.md), choose **Connect a Magpie / community provider** to browse plugins in setup. Use **Discover** to install a provider, then **Add account** to connect it. Choose **Pair a runner** for a local computer. For paid targets, fallback or custom routing, choose **Create route manually**.
 
 ## Adapters, compatibility shaping, and mixed routes
 

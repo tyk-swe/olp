@@ -134,6 +134,8 @@ Compose generates these files on first start as described in [Getting Started](.
 
 The base [Compose file](../../deploy/compose.yaml) uses `OLP_IMAGE` to override its versioned image. The [quickstart build overlay](../../deploy/compose.build.yaml) selects `openllmproxy:dev` instead. `OLP_HOST_PORT` sets the published port and determines the default `OLP_PUBLIC_ORIGIN`. The server itself reads neither `OLP_IMAGE` nor `OLP_HOST_PORT`.
 
+The [provider plugin proxy](../use/code-provider-plugins.md#deployment-requirements) mounts the host socket at `OLP_DOCKER_SOCKET_PATH` (default `/var/run/docker.sock`) and uses supplementary group `OLP_DOCKER_SOCKET_GID` (default `998`). Only the proxy mounts the socket.
+
 Only variables referenced in the selected Compose files reach the containers. With a root `.env`, use `docker compose --env-file .env -f deploy/compose.yaml config --services` to check the selected services without printing their environment.
 
 Compose supplies the generated password for its bundled database URL, while a custom `OLP_DATABASE_URL` provides its own credentials such as a `passfile` query parameter referencing a mounted PostgreSQL password file. The tracing overlay `deploy/compose.tracing.yaml` reads `OLP_TRACE_SAMPLE_RATIO`, `OLP_TRACE_KEEP_ERRORS`, `OLP_TRACE_KEEP_SLOWER_THAN`, `OLP_TRACE_PROPAGATE_UPSTREAM`, and `OLP_TRACE_ACCEPT_INBOUND` from `.env`, and leaving them empty preserves the binary defaults.

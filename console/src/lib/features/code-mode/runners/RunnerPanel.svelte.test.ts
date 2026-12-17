@@ -119,7 +119,7 @@ it('masks managed answers, sends the current step and drops a refused prompt', a
     [{ kind: 'answer', step: 'first', answer: 'transient' }]
   ]);
   expect(target.querySelector('input[type=password], a')).toBeNull();
-  expect(findControl(target, 'Sign-in method', HTMLSelectElement).value).toBe('');
+  expect(findControl(target, 'Sign-in method', HTMLSelectElement).value).toBe('0');
 });
 
 it.each(['included', 'metered'] as const)(
@@ -219,6 +219,81 @@ it('lets a Keys user attach only to their own personal pools in this project and
   expect(update).toHaveBeenLastCalledWith({ pool_id: pool.id, attached: false });
 });
 
+it('keeps a linked build in local pairing for a Keys user without plugin access', async () => {
+  const list = vi.fn(() => ({ items: [] }));
+  const runtime = vi.fn(() => ({ enabled: true }));
+  serve(
+    routes({
+      'GET /api/v1/code/plugin-builds': list,
+      'GET /api/v1/code/plugin-registry': list,
+      'GET /api/v1/code/plugin-runtime': runtime
+    }),
+    ['self', 'keys']
+  );
+  const { target } = mountWithState(
+    RunnerPanel,
+    { projectId: 'project', canConfigure: false, initialRunner: { buildId: 'linked', local: false } },
+    { attach: true }
+  );
+  await eventually(() => expect(findControl(target, 'Approved build ID').value).toBe('linked'));
+  expect(findButton(target, 'Generate connect command')).toBeDefined();
+  expect(findButton(target, 'Launch & Connect')).toBeUndefined();
+  expect(list).not.toHaveBeenCalled();
+  expect(runtime).not.toHaveBeenCalled();
+});
+
+it('prefills a linked build and lets the user add another account from installed plugins', async () => {
+  const other = pluginBuild();
+  const linked = pluginBuild({ id: 'linked', manifest: { ...other.manifest, name: 'Studio', providers: ['studio'] } });
+  const launch = vi.fn();
+  serve(
+    routes({
+      'GET /api/v1/code/plugin-runtime': { enabled: true, healthy: true, driver: 'docker' },
+      'GET /api/v1/code/plugin-runners': { items: [] },
+      'GET /api/v1/code/plugin-builds': { items: [other, linked] },
+      'POST /api/v1/code/plugin-runners/managed': async (request) => {
+        launch(await request.json());
+        return { id: 'runner' };
+      }
+    }),
+    ['self', 'manage_plugins']
+  );
+  const { target } = mountWithState(
+    RunnerPanel,
+    { projectId: 'project', canConfigure: true, initialRunner: { buildId: linked.id, local: false } },
+    { attach: true }
+  );
+  const build = () => findControl(target, 'Approved build', HTMLSelectElement).value;
+  await eventually(() => expect(build()).toBe(linked.id));
+  expect(findControl(target, 'Account name').value).toBe('studio');
+  expect(launch).not.toHaveBeenCalled();
+  clickButton(target, 'Launch & Connect');
+  await eventually(() =>
+    expect(launch).toHaveBeenCalledWith({
+      project_id: 'project',
+      build_id: linked.id,
+      provider: 'studio',
+      name: 'studio'
+    })
+  );
+  await eventually(() => expect(findButton(target, 'Launch & Connect')).toBeUndefined());
+  clickButton(target, 'Add plugin account');
+  setFieldValue(await eventually(() => findControl(target, 'Search installed plugins')), 'studio');
+  await eventually(() => expect(findButton(target, 'Add account')).toBeDefined());
+  clickButton(target, 'Add account');
+  await eventually(() => expect(build()).toBe(linked.id));
+  setFieldValue(findControl(target, 'Account name'), 'Second');
+  clickButton(target, 'Launch & Connect');
+  await eventually(() =>
+    expect(launch).toHaveBeenLastCalledWith({
+      project_id: 'project',
+      build_id: linked.id,
+      provider: 'studio',
+      name: 'Second'
+    })
+  );
+});
+
 it('generates a single local command for the selected provider without sending managed options', async () => {
   const build = pluginBuild();
   const create = vi.fn<(request: Request) => { code: string; expires_at: string }>(() => ({
@@ -241,7 +316,7 @@ it('generates a single local command for the selected provider without sending m
   const { target } = mountWithState(RunnerPanel, { projectId: 'project', canConfigure: true }, { attach: true });
   await eventually(() => expect(findButton(target, 'Add plugin account')?.disabled).toBe(false));
   clickButton(target, 'Add plugin account');
-  await eventually(() => expect(findButton(target, 'Launch & Connect')).toBeDefined());
+  await eventually(() => expect(findButton(target, 'Add account')).toBeDefined());
   findControl(target, 'Connect Local Computer').click();
   const provider = await eventually(() => findControl(target, 'Provider', HTMLSelectElement));
   expect(target.textContent).toContain('Local pairing requires an explicit origin allowlist');

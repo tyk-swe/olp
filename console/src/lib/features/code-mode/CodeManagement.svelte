@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { RunnerSelection } from './runners/drafts.js';
   import { createQuery, keepPreviousData, useQueryClient } from '@tanstack/svelte-query';
   import Button from '#lib/components/Button.svelte';
   import { confirmAction } from '#lib/components/confirm.js';
@@ -41,7 +42,7 @@
     gatewayURL,
     onGatewayURLChange,
     onDraftChange,
-    openRunners = false
+    initialRunner
   }: {
     projectId: string;
     kind: CodeManagementKind;
@@ -49,7 +50,7 @@
     gatewayURL: string;
     onGatewayURLChange: (value: string) => void;
     onDraftChange: (dirty: boolean) => void;
-    openRunners?: boolean;
+    initialRunner?: RunnerSelection;
   } = $props();
 
   const access = useRole();
@@ -212,7 +213,7 @@
 
 <div class="section management stack stacked-table">
   {#if kind === 'accounts'}
-    <RunnerPanel {projectId} canConfigure={allowed} {actions} initiallyOpen={openRunners} />
+    <RunnerPanel {projectId} canConfigure={allowed} {actions} {initialRunner} />
     {#if sharingOpen && access.allows('GET /api/v1/code/plugin-shares')}
       <SharePanel />
     {/if}

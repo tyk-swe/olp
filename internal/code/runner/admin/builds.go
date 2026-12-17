@@ -2,6 +2,7 @@ package admin
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"time"
 
@@ -53,16 +54,17 @@ func (a *API) Register(mux *http.ServeMux) {
 }
 
 type build struct {
-	ID             string              `json:"id"`
-	Digest         string              `json:"digest"`
-	Manifest       protocol.Manifest   `json:"manifest"`
-	ApprovedAt     time.Time           `json:"approved_at"`
-	ApprovedBy     string              `json:"approved_by"`
-	RevokedAt      *time.Time          `json:"revoked_at"`
-	BundleDigest   *string             `json:"bundle_digest"`
-	EgressMode     protocol.EgressMode `json:"egress_mode"`
-	AllowedOrigins []string            `json:"allowed_origins"`
-	ETag           string              `json:"etag"`
+	ID               string              `json:"id"`
+	Digest           string              `json:"digest"`
+	Manifest         protocol.Manifest   `json:"manifest"`
+	ApprovedAt       time.Time           `json:"approved_at"`
+	ApprovedBy       string              `json:"approved_by"`
+	RevokedAt        *time.Time          `json:"revoked_at"`
+	BundleDigest     *string             `json:"bundle_digest"`
+	EgressMode       protocol.EgressMode `json:"egress_mode"`
+	AllowedOrigins   []string            `json:"allowed_origins"`
+	ETag             string              `json:"etag"`
+	CommunityPackage *string             `json:"community_package,omitempty"`
 }
 
 func (a *API) listBuilds(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
@@ -128,21 +130,26 @@ func (a *API) registry(r *http.Request, _ authz.Principal) (httpkit.Reply, error
 	if resp.StatusCode != http.StatusOK {
 		return httpkit.Reply{}, unavailable
 	}
-	names, err := protocol.ParseCommunityRegistry(resp.Body)
+	entries, err := protocol.ParseCommunityRegistry(resp.Body)
 	if err != nil {
 		return httpkit.Reply{}, unavailable
 	}
 	return httpkit.OK(struct {
 		Packages []string       `json:"packages"`
 		Items    []registryItem `json:"items"`
-	}{names, registryItems(names)}), nil
+	}{entries.Packages(), registryItems(entries)}), nil
 }
 
 func changeReply(resource, action, id string, project *string, err error) (httpkit.Reply, access.Event, error) {
 	return httpkit.OK(change{ID: id}), access.Event{Action: resource + "." + action, Resource: resource, ID: id, Project: project}, err
 }
 
-const buildColumns = "id::text,digest,manifest,approved_at,approved_by::text,revoked_at,bundle_digest,egress_mode,allowed_origins,etag::text"
+const buildColumns = `id::text,digest,manifest,approved_at,approved_by::text,revoked_at,bundle_digest,egress_mode,allowed_origins,etag::text,
+ (SELECT substring(j.source FROM length('community:')+1)
+    FROM olp.code_plugin_stage_jobs j
+   WHERE j.status='approved' AND j.source LIKE 'community:%'
+     AND j.bundle_digest=code_plugin_builds.bundle_digest
+     AND j.created_by=code_plugin_builds.approved_by AND j.updated_at=code_plugin_builds.approved_at)`
 
 type permissions struct {
 	Mode    protocol.EgressMode `json:"egress_mode"`
@@ -162,13 +169,24 @@ func readPermissions(r *http.Request) (permissions, error) {
 
 func buildReply(row pgx.Row, action string) (httpkit.Reply, access.Event, error) {
 	var b build
-	err := row.Scan(&b.ID, &b.Digest, &b.Manifest, &b.ApprovedAt, &b.ApprovedBy, &b.RevokedAt, &b.BundleDigest, &b.EgressMode, &b.AllowedOrigins, &b.ETag)
+	err := row.Scan(&b.ID, &b.Digest, &b.Manifest, &b.ApprovedAt, &b.ApprovedBy, &b.RevokedAt, &b.BundleDigest, &b.EgressMode, &b.AllowedOrigins, &b.ETag, &b.CommunityPackage)
 	return httpkit.Detail(b, b.ETag), access.Event{Action: "code_plugin_build." + action, Resource: "code_plugin_build", ID: b.ID}, err
 }
 
 func insertBuild(ctx context.Context, tx pgx.Tx, user string, m protocol.Manifest, digest *string, in permissions) (httpkit.Reply, access.Event, error) {
-	return buildReply(tx.QueryRow(ctx, `INSERT INTO olp.code_plugin_builds(id,digest,manifest,approved_by,bundle_digest,egress_mode,allowed_origins)
- VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING `+buildColumns, ids.New(), m.Digest(), m, user, digest, in.Mode, in.Origins), "approve")
+	reply, event, err := buildReply(tx.QueryRow(ctx, `INSERT INTO olp.code_plugin_builds(id,digest,manifest,approved_by,bundle_digest,egress_mode,allowed_origins)
+ VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (digest) DO NOTHING RETURNING `+buildColumns, ids.New(), m.Digest(), m, user, digest, in.Mode, in.Origins), "approve")
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return reply, event, err
+	}
+	var revoked bool
+	if err := tx.QueryRow(ctx, `SELECT revoked_at IS NOT NULL FROM olp.code_plugin_builds WHERE digest=$1`, m.Digest()).Scan(&revoked); err != nil {
+		return httpkit.Reply{}, access.Event{}, err
+	}
+	if revoked {
+		return httpkit.Reply{}, access.Event{}, problem.Fail(http.StatusConflict, "plugin_build_revoked", "This build was permanently revoked. Stage a different version.")
+	}
+	return httpkit.Reply{}, access.Event{}, problem.Fail(http.StatusConflict, "plugin_build_approved", "This build is already approved. Find it under Installed.")
 }
 
 func (a *API) permissions(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {

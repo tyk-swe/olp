@@ -1,6 +1,6 @@
 # Plugins
 
-Open **Plugins** (`/plugins`) to use the Unified Plugin Hub. Choose WebAssembly to install a module or a containerized provider to run a Magpie, OpenCode or pi package in Code Mode. For staging, network permissions, sign-in and runner logs, see [Code Mode provider plugins](code-provider-plugins.md).
+Open **Plugins** (`/plugins`) to manage **Installed** builds or **Discover** community providers and signed WebAssembly releases. Use **Custom +** to upload a module or stage your own provider. For staging, network permissions, sign-in and runner logs, see [Code Mode provider plugins](code-provider-plugins.md).
 
 The WebAssembly plugins described here are operator-installed extensions that supply provider authentication and hosting around built-in dialects, custom guardrail evaluators, or route selector predicates. A provider plugin never defines a dialect of its own because codecs and interaction contracts remain first-party OLP code.
 
@@ -38,7 +38,7 @@ An installed plugin cannot be used until an owner approves its origins. Approval
 
 Every release ships a signed index of reviewed plugins, [`internal/plugins/index/index.json`](../../internal/plugins/index/index.json), which the binary verifies at start-up exactly as it verifies the [reference catalog](../develop/catalog.md#canonical-form-and-signature). For each plugin it lists the source repository and directory, and for each reviewed release it records the WebAssembly module's SHA-256 digest, ABI version, size, the origins and profiles its manifest declares, the source commit the digest builds from and when it was reviewed.
 
-The **Plugin index** section directly on the **Plugins** page (`/plugins`) shows the index beside what is installed, with each release marked not installed, installed or approved, and each installed plugin says whether its digest is listed. `GET /api/v1/plugin-index` returns the same information. Browsing installs nothing, so an owner still uploads the module and approves exactly its declared origins. OLP ties an uploaded module to a reviewed release only when its digest matches.
+The **Signed WASM index** under **Discover** shows the index, with each release marked not installed, installed or approved, and each installed plugin says whether its digest is listed. `GET /api/v1/plugin-index` returns the same information. Browsing installs nothing, so an owner still uploads the module and approves exactly its declared origins. OLP ties an uploaded module to a reviewed release only when its digest matches.
 
 The index's plugins build reproducibly. With the same Go toolchain, `go run ./cmd/pluginindex check OUT_DIR` rebuilds each listed plugin and fails unless its digest matches the newest release in the index. Each release runs `check` and publishes the built `.wasm` modules along with `plugin-index.json` and `plugin-index.json.sig` as release assets. To verify a module yourself, rebuild it from the listed commit with `GOOS=wasip1 GOARCH=wasm CGO_ENABLED=0 GOFLAGS= go build -mod=readonly -trimpath -buildvcs=false -buildmode=c-shared` and compare its `sha256sum` with the listed digest.
 

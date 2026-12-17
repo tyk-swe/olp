@@ -260,8 +260,8 @@ func Registry(ctx context.Context) ([]string, error) {
 	if err != nil {
 		return nil, reason("cannot download community registry")
 	}
-	names, err := protocol.ParseCommunityRegistry(body)
-	return names, errors.Join(err, body.Close())
+	entries, err := protocol.ParseCommunityRegistry(body)
+	return entries.Packages(), errors.Join(err, body.Close())
 }
 
 func registrySource(names []string, name string) (string, error) {

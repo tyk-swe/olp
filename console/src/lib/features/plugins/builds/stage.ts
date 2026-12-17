@@ -1,7 +1,9 @@
 import type { Validation } from '#lib/editing/validation.js';
 import type { StageInput } from './api.js';
 
-export type StageSource = ({ kind: 'source'; source: string } | { kind: 'upload' }) & { pi?: boolean };
+export type StageSource = (
+  { kind: 'community'; source: string; name: string } | { kind: 'source'; source: string } | { kind: 'upload' }
+) & { pi?: boolean };
 export type StageField = 'source' | 'file' | 'pi';
 export const stageFields = { source: 'source', archive: 'file', filename: 'file', include_pi: 'pi' } as const;
 

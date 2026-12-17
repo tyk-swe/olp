@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -23,6 +24,9 @@ import (
 	"github.com/tyk-swe/olp/internal/code/adapter"
 	"github.com/tyk-swe/olp/internal/code/admin"
 	"github.com/tyk-swe/olp/internal/code/auth/codex"
+	runneradmin "github.com/tyk-swe/olp/internal/code/runner/admin"
+	"github.com/tyk-swe/olp/internal/code/runner/bundles"
+	"github.com/tyk-swe/olp/internal/code/runner/protocol"
 	"github.com/tyk-swe/olp/internal/code/sessions"
 	"github.com/tyk-swe/olp/internal/code/sessions/accounts"
 	"github.com/tyk-swe/olp/internal/connectors"
@@ -1031,4 +1035,87 @@ func TestCodeThreadStatusFromStoredEvidence(t *testing.T) {
 	if checked := attemptCount(); checked != baseline {
 		t.Fatalf("status checks left %d attempts, want %d", checked, baseline)
 	}
+}
+
+func TestCodePluginCommunityProvenance(t *testing.T) {
+	t.Parallel()
+	pool, _ := harness.Database(t)
+	owner := uuid.NewString()
+	mustExec(t, pool, `INSERT INTO olp.users(id,email,display_name,role,etag) VALUES($1,'owner@example.test','Owner','owner',$1)`, owner)
+	client := managementHTTPAs(t, pool, owner, func(mux *http.ServeMux, server *access.Server, _ managementSecurity) {
+		runneradmin.NewAPI(server, nil).Register(mux)
+	})
+	store := bundles.PostgresStore{Pool: pool}
+	digest, err := store.Put(t.Context(), []byte("shared bundle"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	type build struct {
+		ID      string  `json:"id"`
+		Package *string `json:"community_package"`
+	}
+	const permissions = `{"egress_mode":"allowlist","allowed_origins":[]}`
+	const path = "/api/v1/code/plugin-builds"
+	stage := func(source string) string {
+		t.Helper()
+		job := uuid.NewString()
+		manifest := protocol.Manifest{
+			Name: "sample", Version: "1.0.0", Source: source, Providers: []string{"chat"},
+			PackageDigest: digest, RuntimeDigest: protocol.Digest([]byte("runtime")),
+			Permissions: protocol.Permissions{Origins: []string{}, Files: []string{}, Executables: []string{}},
+		}
+		mustExec(t, pool, `INSERT INTO olp.code_plugin_stage_jobs(id,created_by,source,status,token_hash,manifest,bundle_digest,expires_at)
+ VALUES ($1,$2,$3,'ready',$4,$5,$6,now()+interval '1 hour')`, job, owner, source, protocol.Digest([]byte(job)), manifest, digest)
+		return "/api/v1/code/plugin-stage-jobs/" + job + "/approve"
+	}
+	approve := func(source string) build {
+		t.Helper()
+		reply := expectStatus(t, "approve", client.call(t, "POST", stage(source), "", permissions), http.StatusOK)
+		var item build
+		if err := json.Unmarshal(reply.body, &item); err != nil {
+			t.Fatal(err)
+		}
+		updated := expectStatus(t, "permissions", client.call(t, "PATCH", path+"/"+item.ID+"/permissions", reply.etag, permissions), http.StatusOK)
+		var changed build
+		if err := json.Unmarshal(updated.body, &changed); err != nil || !reflect.DeepEqual(changed, item) {
+			t.Fatalf("permissions changed provenance: %s, %v", updated.body, err)
+		}
+		return item
+	}
+	community := approve("community:sample")
+	custom := approve("npm:sample")
+	if community.Package == nil || *community.Package != "sample" || custom.Package != nil {
+		t.Fatal("expected only the registry approval to identify the community package")
+	}
+	checkReload := func(want build) {
+		t.Helper()
+		reply := expectStatus(t, "reload", client.call(t, "GET", path, "", ""), http.StatusOK)
+		var page struct {
+			Items []build `json:"items"`
+		}
+		if err := json.Unmarshal(reply.body, &page); err != nil || !reflect.DeepEqual(page.Items, []build{custom, want}) {
+			t.Fatalf("reloaded builds: %s, %v", reply.body, err)
+		}
+	}
+	checkReload(community)
+	other, err := store.Put(t.Context(), []byte("different bundle"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, pool, `UPDATE olp.code_plugin_stage_jobs SET bundle_digest=$1 WHERE source='community:sample'`, other)
+	checkReload(build{ID: community.ID})
+	mustExec(t, pool, `UPDATE olp.code_plugin_stage_jobs SET bundle_digest=$1,status='ready' WHERE source='community:sample'`, digest)
+	checkReload(build{ID: community.ID})
+
+	duplicate := stage("community:sample")
+	checkConflict := func(code string) {
+		t.Helper()
+		reply := expectStatus(t, "repeat approval", client.call(t, "POST", duplicate, "", permissions), http.StatusConflict)
+		if !strings.Contains(string(reply.body), code) {
+			t.Fatalf("expected %s, got %s", code, reply.body)
+		}
+	}
+	checkConflict("plugin_build_approved")
+	mustExec(t, pool, `UPDATE olp.code_plugin_builds SET revoked_at=now() WHERE id=$1`, community.ID)
+	checkConflict("plugin_build_revoked")
 }

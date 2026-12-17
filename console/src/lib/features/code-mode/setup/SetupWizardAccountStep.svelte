@@ -69,10 +69,8 @@
   } = $props();
 
   const access = useRole();
-  const runtime = createQuery(() => ({
-    ...pluginQueries.runtime(),
-    enabled: access.allows('POST /api/v1/code/plugin-runners/managed')
-  }));
+  const canManage = $derived(access.allows('POST /api/v1/code/plugin-runners/managed'));
+  const runtime = createQuery(() => ({ ...pluginQueries.runtime(), enabled: canManage }));
   const profile = $derived(subscriptionProfileMeta(profileId));
   const suggestions = $derived(siblingAdapterModels(eligibleAccounts, profile?.adapter));
   const clients = [
@@ -96,12 +94,12 @@
   {#if waiting}
     <p role="status">Loading activated account…</p>
     <Button onclick={retryAccounts}>Reload accounts</Button>
-  {:else if plugin && onActivated}
+  {:else if plugin && canManage && runtime.data?.enabled && onActivated}
     <Button class="self-start" disabled={busy} onclick={() => (plugin = false)}>Back to subscriptions</Button>
     <InlinePluginSetup {projectId} {onActivated} bind:busy={enrolling} />
   {:else}
     {#if onActivated && runtime.isError}<QueryError query={runtime} title="Could not load the plugin runtime" />{/if}
-    {#if runtime.data?.enabled && onActivated}
+    {#if canManage && runtime.data?.enabled && onActivated}
       <Button class="self-start" disabled={busy} onclick={() => (plugin = true)}>
         Connect a Magpie / community provider
       </Button>

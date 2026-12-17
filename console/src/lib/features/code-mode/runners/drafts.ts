@@ -1,9 +1,10 @@
-import type { Build } from '#lib/domain/plugins/api.js';
+import type { Build, RegistryItem } from '#lib/domain/plugins/api.js';
 import { activeBuilds } from '#lib/domain/plugins/queries.js';
 import { parseJsonObject } from '#lib/editing/json.js';
 import { isSha256Hex, formProblem, required, validated, type Validation } from '#lib/editing/validation.js';
 import type { Activation, Command, Managed, Pair, Result, Runner, Upgrade } from './api.js';
 
+export type RunnerSelection = { buildId: string; local: boolean };
 export type PairDraft = { name: string; pairing: string; placement: Pair['pairing']['placement'] };
 export type LoginField = 'method' | 'answer';
 export type ActivationDraft = {
@@ -114,11 +115,11 @@ export function upgrades(builds: Build[], runner: Runner) {
   );
 }
 
-export function buildOptions(builds: Build[]) {
-  return builds.map(({ id, manifest, digest }) => ({
-    value: id,
-    label: `${manifest.version ? `${manifest.name}@${manifest.version}` : manifest.name} · ${digest.slice(0, 12)}`
-  }));
+export function buildOptions(builds: Build[], packages?: ReadonlyMap<string, RegistryItem>) {
+  return builds.map(({ id, manifest, digest, community_package }) => {
+    const name = packages?.get(community_package ?? '')?.name ?? manifest.name;
+    return { value: id, label: `${manifest.version ? `${name}@${manifest.version}` : name} · ${digest.slice(0, 12)}` };
+  });
 }
 
 export type LaunchDraft = { buildId: string; provider: string; name: string; options: string };

@@ -5,6 +5,7 @@ import { eventually } from '#test/eventually.js';
 import { clickButton, findButton, findControl, mountWithState, setFieldValue } from '#test/mount.js';
 import { confirmAction } from '#lib/components/confirm.js';
 import type { Build } from '#lib/domain/plugins/api.js';
+import PluginBrowser from '../PluginBrowser.svelte';
 import PluginsPage from '../PluginsPage.svelte';
 
 vi.mock('#lib/components/confirm.js', () => ({ confirmAction: vi.fn() }));
@@ -37,6 +38,7 @@ const item = {
   name: 'Cloud',
   description: 'Use hosted inference',
   source: 'community:@sample/provider-cloud',
+  providers: ['exported-cloud'],
   auth_types: ['oauth'],
   suggested_origins: ['https://cloud.test']
 };
@@ -73,7 +75,7 @@ it('searches the signed index and community metadata together and offers CLI sta
   });
   await eventually(() => expect(target.textContent).toContain('CLI only'));
   expect(load).not.toHaveBeenCalled();
-  choose(target, 'Catalog & Install');
+  choose(target, 'Discover');
   await eventually(() => expect(target.textContent).toContain(item.description));
   expect(target.textContent).toContain('WASM sample');
   expect(target.textContent).toContain('signer');
@@ -89,7 +91,8 @@ it('searches the signed index and community metadata together and offers CLI sta
 });
 it('keeps the manifest editable when the community registry is unavailable', async () => {
   const target = openPage({ 'GET /api/v1/code/plugin-registry': problem(503, 'Offline') });
-  choose(target, 'Catalog & Install');
+  choose(target, 'Discover');
+  clickButton(target, 'Custom +');
   await eventually(() => findControl(target, 'Staged manifest JSON', HTMLTextAreaElement));
   const manifest = () => findControl(target, 'Staged manifest JSON', HTMLTextAreaElement);
   setFieldValue(manifest(), 'draft');
@@ -111,7 +114,8 @@ it('reviews grants before approval and removes the revoke action after confirmat
     'POST /api/v1/code/plugin-builds': approve,
     'POST /api/v1/code/plugin-builds/build/revoke': revoke
   });
-  choose(target, 'Catalog & Install');
+  choose(target, 'Discover');
+  clickButton(target, 'Custom +');
   const manifest = await eventually(() => findControl(target, 'Staged manifest JSON', HTMLTextAreaElement));
   setFieldValue(manifest, JSON.stringify(build.manifest));
   clickButton(target, 'Review build');
@@ -138,7 +142,8 @@ it.each(['allowlist', 'public_https'])('polls the community stage and approves r
     vi.useRealTimers();
   });
   const stage = vi.fn<(request: Request) => { id: string }>(() => ({ id: 'job' }));
-  const approve = vi.fn<(request: Request) => Build>(() => container);
+  const approved = { ...container, id: 'second', community_package: item.package };
+  const approve = vi.fn<(request: Request) => Build>(() => approved);
   const poll = vi
     .fn()
     .mockReturnValueOnce({ status: 'staging', source: item.source, logs: 'Preparing package' })
@@ -154,18 +159,28 @@ it.each(['allowlist', 'public_https'])('polls the community stage and approves r
       ]
     });
   const target = openPage({
+    'GET /api/v1/code/plugin-builds': () => ({
+      items: approve.mock.calls.length ? [approved, container] : [container]
+    }),
     'POST /api/v1/code/plugin-stage-jobs': stage,
     'GET /api/v1/code/plugin-stage-jobs/job': poll,
     'POST /api/v1/code/plugin-stage-jobs/job/approve': approve
   });
-  choose(target, 'Catalog & Install');
+  choose(target, 'Discover');
   await eventually(() => expect(findButton(target, 'Install')).toBeDefined());
-  clickButton(target, 'Install');
-  clickButton(target, 'Start staging');
+  const search = findControl(target, 'Search catalog');
+  setFieldValue(search, item.providers[0]);
+  const install = findButton(target, 'Install');
+  install?.click();
+  install?.click();
   await eventually(() => expect(target.textContent).toContain('Preparing package'));
+  const cancel = new Event('cancel', { cancelable: true });
+  target.querySelector('dialog')?.dispatchEvent(cancel);
+  expect(cancel.defaultPrevented).toBe(true);
+  expect(stage).toHaveBeenCalledOnce();
   expect(await stage.mock.calls[0][0].json()).toEqual({ source: item.source, include_pi: false });
   await vi.advanceTimersByTimeAsync(1000);
-  await eventually(() => expect(findButton(target, 'Approve build')?.disabled).toBe(false));
+  await eventually(() => expect(findButton(target, 'Approve installation')?.disabled).toBe(false));
   expect(target.textContent).toContain('Previous approval');
   expect(target.textContent).toContain('new-export');
   expect(target.textContent).toContain('Found in source');
@@ -179,16 +194,19 @@ it.each(['allowlist', 'public_https'])('polls the community stage and approves r
     clickButton(target, 'Add origin');
     setFieldValue(findControl(target, 'Custom origin 1'), 'https://custom.test');
   }
-  clickButton(target, 'Approve build');
+  clickButton(target, 'Approve installation');
   await eventually(() => expect(approve).toHaveBeenCalledOnce());
   expect(await approve.mock.calls[0][0].json()).toEqual({
     egress_mode: mode,
     allowed_origins: mode === 'allowlist' ? ['https://cloud.test', 'https://custom.test'] : []
   });
   await eventually(() => expect(target.querySelector('dialog')).toBeNull());
+  expect(findControl(target, 'Search catalog').value).toBe(item.providers[0]);
+  expect(findButton(target, 'Install')).toBeUndefined();
+  expect(target.querySelector('a')?.getAttribute('href')).toContain('code-mode/accounts?panel=runners&build=second');
 });
 
-it('edits container origins against the reviewed ETag and refreshes the trust badge', async () => {
+it('edits container origins against the reviewed ETag and refreshes the origin count', async () => {
   const patch = vi.fn<(request: Request) => Build>(() => ({ ...container, allowed_origins: [] }));
   const target = openPage({
     'GET /api/v1/code/plugin-builds': () => ({
@@ -289,4 +307,76 @@ it('filters installed WASM and active provider builds by kind and exported provi
   setFieldValue(findControl(target, 'Search installed plugins'), 'SAMPLE');
   expect(target.textContent).toContain('fixture 2');
   expect(target.textContent).not.toContain('Guard 1');
+});
+
+it('retries a failed embedded install and hands off only the explicitly selected build', async () => {
+  const wasm = vi.fn(() => ({ items: [] }));
+  const onAddAccount = vi.fn();
+  const installed = { ...container, community_package: item.package };
+  const approve = vi.fn(() => installed);
+  const stage = vi.fn().mockReturnValueOnce({ id: 'first' }).mockReturnValue({ id: 'retry' });
+  serve(
+    routes({
+      'GET /api/v1/plugins': wasm,
+      'GET /api/v1/plugin-index': wasm,
+      'GET /api/v1/code/plugin-runtime': runtime,
+      'GET /api/v1/code/plugin-builds': () => ({
+        items: approve.mock.calls.length
+          ? [installed]
+          : [{ ...container, manifest: { ...container.manifest, name: item.package } }]
+      }),
+      'GET /api/v1/code/plugin-registry': registry,
+      'POST /api/v1/code/plugin-stage-jobs': stage,
+      'GET /api/v1/code/plugin-stage-jobs/first': { status: 'failed', error_detail: 'Unable to download package' },
+      'GET /api/v1/code/plugin-stage-jobs/retry': {
+        status: 'ready',
+        manifest: installed.manifest,
+        suggested_origins: []
+      },
+      'POST /api/v1/code/plugin-stage-jobs/retry/approve': approve
+    }),
+    ['manage_plugins', 'read']
+  );
+  const { target } = mountWithState(PluginBrowser, { onAddAccount }, { attach: true });
+  choose(target, 'Discover');
+  await eventually(() => expect(findButton(target, 'Install')).toBeDefined());
+  clickButton(target, 'Install');
+  await eventually(() => expect(target.textContent).toContain('Unable to download package'));
+  clickButton(target, 'Retry');
+  await eventually(() => expect(findButton(target, 'Approve installation')?.disabled).toBe(false));
+  clickButton(target, 'Approve installation');
+  await eventually(() => expect(findButton(target, 'Add account')).toBeDefined());
+  expect(wasm).not.toHaveBeenCalled();
+  expect(onAddAccount).not.toHaveBeenCalled();
+  clickButton(target, 'Add account');
+  expect(onAddAccount).toHaveBeenCalledWith(installed);
+  expect(stage).toHaveBeenCalledTimes(2);
+});
+
+it('recognizes active community installs on load and offers staging again for revoked packages after runtime recovery', async () => {
+  const check = vi
+    .fn()
+    .mockReturnValueOnce({ ...runtime, healthy: false })
+    .mockReturnValue(runtime);
+  const other = { ...item, package: 'other', source: 'community:other', name: 'Other provider' };
+  const target = openPage({
+    'GET /api/v1/code/plugin-runtime': check,
+    'GET /api/v1/code/plugin-registry': { packages: [item.package, other.package], items: [item, other] },
+    'GET /api/v1/code/plugin-builds': {
+      items: [
+        { ...container, community_package: item.package },
+        { ...container, id: 'revoked', community_package: other.package, revoked_at: container.approved_at }
+      ]
+    }
+  });
+  choose(target, 'Discover');
+  await eventually(() => expect(target.textContent).toContain('Check the Docker runtime'));
+  expect(findButton(target, 'Install')).toBeUndefined();
+  clickButton(target, 'Retry');
+  await eventually(() => expect(findButton(target, 'Install')).toBeDefined());
+  expect(findButton(target, 'Install')?.closest('article')?.textContent).toContain(other.name);
+  setFieldValue(findControl(target, 'Search catalog'), item.package);
+  expect(findButton(target, 'Install')).toBeUndefined();
+  expect(target.textContent).toContain(`Installed ${container.manifest.version}`);
+  expect(target.querySelector('a')?.getAttribute('href')).toContain('panel=runners&build=build');
 });
