@@ -242,7 +242,7 @@
     disabled={Boolean(playground.plan.submissionError)}
   >
     {#if playground.streaming}<Button onclick={playground.cancelStream}>Cancel</Button>{/if}
-    {#if playground.streamText || playground.streamDone || playground.streamProblem || playground.mutation.data}
+    {#if playground.hasOutput}
       <Button onclick={playground.clearResult}>Clear</Button>
     {/if}
     <span class="shortcut-hint" aria-hidden="true">

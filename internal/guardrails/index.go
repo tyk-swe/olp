@@ -32,6 +32,12 @@ func (i *Index) Dependencies() ([]CredentialRef, []string) {
 	return slices.Clone(i.credentials), slices.Clone(i.plugins)
 }
 
+type compiledDefinitions struct {
+	byID        map[string]compiledDefinition
+	credentials []CredentialRef
+	plugins     []string
+}
+
 func (r *Registry) Compile() (*Index, error) {
 	if r == nil {
 		return nil, nil
@@ -42,91 +48,129 @@ func (r *Registry) Compile() (*Index, error) {
 	if r.WindowBytes != 0 && (r.WindowBytes < 1 || r.WindowBytes > MaxWindowBytes) {
 		return nil, errors.New("invalid guardrail stream window")
 	}
-	index := &Index{
-		scopes: map[scopeID][]compiledEntry{}, keys: map[string]*keyEntries{}, keyProjects: map[string]string{},
-		organizations: maps.Clone(r.ProjectOrganizations), policies: map[string]*Engine{},
+	defs, err := compileDefinitions(r.Definitions)
+	if err != nil {
+		return nil, err
 	}
-	definitions := make(map[string]compiledDefinition, len(r.Definitions))
+	policies, err := compilePolicies(r.Policies, r.Definitions, defs.byID)
+	if err != nil {
+		return nil, err
+	}
+	index := &Index{
+		scopes:        map[scopeID][]compiledEntry{},
+		keys:          map[string]*keyEntries{},
+		keyProjects:   map[string]string{},
+		organizations: maps.Clone(r.ProjectOrganizations),
+		policies:      policies,
+		credentials:   defs.credentials,
+		plugins:       defs.plugins,
+	}
+	if err := index.indexAttachments(r.Attachments, r.Policies, r.ProjectOrganizations); err != nil {
+		return nil, err
+	}
+	return index, nil
+}
+
+func compileDefinitions(raw map[string]Revision) (compiledDefinitions, error) {
+	byID := make(map[string]compiledDefinition, len(raw))
 	pluginModules := map[string]bool{}
-	for id, d := range r.Definitions {
+	var credentials []CredentialRef
+	var plugins []string
+	for id, d := range raw {
 		if id != d.ID || !guardrail.ValidIdentifier(id) || !guardrail.ValidIdentifier(d.GuardrailID) || !guardrail.ValidIdentifier(d.ProjectID) {
-			return nil, errors.New("invalid guardrail identity")
+			return compiledDefinitions{}, errors.New("invalid guardrail identity")
 		}
 		def, spec, err := compileDefinition(d)
 		if err != nil {
-			return nil, err
+			return compiledDefinitions{}, err
 		}
-		definitions[id] = def
-		for _, id := range spec.References().IDs() {
-			index.credentials = append(index.credentials, CredentialRef{ProjectID: d.ProjectID, ID: id})
+		byID[id] = def
+		for _, credID := range spec.References().IDs() {
+			credentials = append(credentials, CredentialRef{ProjectID: d.ProjectID, ID: credID})
 		}
 		if plugin, ok := spec.(PluginSpec); ok {
 			if !pluginModules[plugin.Version] {
-				index.plugins = append(index.plugins, plugin.Version)
+				plugins = append(plugins, plugin.Version)
+				pluginModules[plugin.Version] = true
 			}
-			pluginModules[plugin.Version] = true
 			if len(pluginModules) > 16 {
-				return nil, errors.New("at most 16 guardrail plugin modules can be pinned")
+				return compiledDefinitions{}, errors.New("at most 16 guardrail plugin modules can be pinned")
 			}
 		}
 	}
-	for id, p := range r.Policies {
+	return compiledDefinitions{byID: byID, credentials: credentials, plugins: plugins}, nil
+}
+
+func compilePolicies(rawPolicies map[string]PolicyRevision, rawDefs map[string]Revision, compiled map[string]compiledDefinition) (map[string]*Engine, error) {
+	policies := make(map[string]*Engine, len(rawPolicies))
+	for id, p := range rawPolicies {
 		if id != p.ID || !guardrail.ValidIdentifier(id) || !guardrail.ValidIdentifier(p.ProjectID) || len(p.Entries) > guardrail.MaxEntries {
 			return nil, errors.New("invalid guardrail policy")
 		}
 		for _, e := range p.Entries {
-			d, ok := r.Definitions[e.RevisionID]
+			d, ok := rawDefs[e.RevisionID]
 			if !ok || d.ProjectID != p.ProjectID {
 				return nil, errors.New("guardrail policy crosses a project boundary")
 			}
 		}
-		engine, err := compile(p.Entries, r.Definitions, definitions)
+		engine, err := compile(p.Entries, rawDefs, compiled)
 		if err != nil {
 			return nil, err
 		}
-		index.policies[id] = engine
+		policies[id] = engine
 	}
+	return policies, nil
+}
+
+func (i *Index) indexAttachments(attachments []Attachment, policies map[string]PolicyRevision, projectOrgs map[string]string) error {
 	seen := map[string]bool{}
-	for _, a := range slices.SortedFunc(slices.Values(r.Attachments), compareAttachments) {
+	for _, a := range slices.SortedFunc(slices.Values(attachments), compareAttachments) {
 		if !guardrail.ValidIdentifier(a.ID) || seen[a.ID] || a.Order < 0 {
-			return nil, errors.New("invalid guardrail attachment")
+			return errors.New("invalid guardrail attachment")
 		}
 		seen[a.ID] = true
-		p, ok := r.Policies[a.PolicyRevisionID]
+		p, ok := policies[a.PolicyRevisionID]
 		if !ok {
-			return nil, errors.New("guardrail attachment has no policy revision")
+			return errors.New("guardrail attachment has no policy revision")
 		}
-		switch a.Scope {
-		case guardrail.InstallationScope:
-			if a.ScopeID != InstallationProject {
-				return nil, errors.New("invalid installation attachment")
-			}
-		case guardrail.OrganizationScope:
-			if r.ProjectOrganizations[p.ProjectID] != a.ScopeID {
-				return nil, errors.New("organization attachment crosses a project boundary")
-			}
-		case guardrail.ProjectScope:
-			if a.ScopeID != p.ProjectID {
-				return nil, errors.New("project attachment crosses a project boundary")
-			}
-		case guardrail.RouteScope, guardrail.ToolsetScope, guardrail.KeyScope:
-			if !guardrail.ValidIdentifier(a.ScopeID) {
-				return nil, errors.New("invalid attachment scope identity")
-			}
-		default:
-			return nil, errors.New("invalid guardrail attachment scope")
+		if err := validateAttachmentScope(a, p, projectOrgs); err != nil {
+			return err
 		}
 		if a.Scope == guardrail.KeyScope {
-			if project, exists := index.keyProjects[a.ScopeID]; exists && project != p.ProjectID {
-				return nil, errors.New("guardrail attachment crosses request project")
+			if project, exists := i.keyProjects[a.ScopeID]; exists && project != p.ProjectID {
+				return errors.New("guardrail attachment crosses request project")
 			}
-			index.keyProjects[a.ScopeID] = p.ProjectID
+			i.keyProjects[a.ScopeID] = p.ProjectID
 		}
-		if policy := index.policies[p.ID]; policy != nil {
-			index.attach(a, Placement{a.Scope, a.ScopeID, p.ProjectID, p.PolicyID, p.ID}, policy.entries)
+		if policy := i.policies[p.ID]; policy != nil {
+			i.attach(a, Placement{a.Scope, a.ScopeID, p.ProjectID, p.PolicyID, p.ID}, policy.entries)
 		}
 	}
-	return index, nil
+	return nil
+}
+
+func validateAttachmentScope(a Attachment, p PolicyRevision, projectOrgs map[string]string) error {
+	switch a.Scope {
+	case guardrail.InstallationScope:
+		if a.ScopeID != InstallationProject {
+			return errors.New("invalid installation attachment")
+		}
+	case guardrail.OrganizationScope:
+		if projectOrgs[p.ProjectID] != a.ScopeID {
+			return errors.New("organization attachment crosses a project boundary")
+		}
+	case guardrail.ProjectScope:
+		if a.ScopeID != p.ProjectID {
+			return errors.New("project attachment crosses a project boundary")
+		}
+	case guardrail.RouteScope, guardrail.ToolsetScope, guardrail.KeyScope:
+		if !guardrail.ValidIdentifier(a.ScopeID) {
+			return errors.New("invalid attachment scope identity")
+		}
+	default:
+		return errors.New("invalid guardrail attachment scope")
+	}
+	return nil
 }
 
 type keyEntries struct {

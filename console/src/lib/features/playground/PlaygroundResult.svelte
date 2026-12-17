@@ -53,7 +53,7 @@
         {response.latency_ms} ms
       </span>{/if}
   </div>
-  {#if playground.streaming || playground.streamText || playground.streamDone || playground.streamProblem}
+  {#if playground.hasStream}
     {#if playground.streamProblem}
       <Callout tone="danger">{playground.streamProblem}</Callout>
     {/if}

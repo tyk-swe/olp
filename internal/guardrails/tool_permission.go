@@ -53,48 +53,57 @@ func compileToolPermission(raw json.RawMessage) (detector, error) {
 	if (action != "allow" && action != "deny") || len(config.Rules) > 256 {
 		return nil, errors.New("invalid tool permission configuration")
 	}
-	compiled := &toolPermissionDetector{defaultAllow: action == "allow"}
+	rules := make([]compiledToolPermissionRule, 0, len(config.Rules))
 	ids := map[string]bool{}
 	for _, rule := range config.Rules {
 		if !guardrail.ValidIdentifier(rule.ID) || ids[rule.ID] || len(rule.AllowedParamPatterns) > 64 {
 			return nil, errors.New("invalid tool permission rule")
 		}
 		ids[rule.ID] = true
-		decision := strings.ToLower(rule.Decision)
-		if decision != "allow" && decision != "deny" {
-			return nil, errors.New("invalid tool permission decision")
+		compiled, err := compileToolPermissionRule(rule)
+		if err != nil {
+			return nil, err
 		}
-		target := compiledToolPermissionRule{allow: decision == "allow", parameters: map[string]*regexp.Regexp{}}
-		var err error
-		if rule.ToolName != nil {
-			target.name, err = toolPermissionPattern(*rule.ToolName)
-			if err != nil {
-				return nil, err
-			}
-		}
-		if rule.ToolType != nil {
-			target.kind, err = toolPermissionPattern(*rule.ToolType)
-			if err != nil {
-				return nil, err
-			}
-		}
-		// In the upstream contract, parameter rules only apply to named tools.
-		// Reject an inert constraint rather than silently ignoring it.
-		if len(rule.AllowedParamPatterns) > 0 && rule.ToolName == nil {
-			return nil, errors.New("tool parameter patterns require a tool name")
-		}
-		for path, pattern := range rule.AllowedParamPatterns {
-			if path == "" || len(path) > 256 || !utf8.ValidString(path) {
-				return nil, errors.New("invalid tool parameter path")
-			}
-			target.parameters[path], err = toolPermissionPattern(pattern)
-			if err != nil {
-				return nil, err
-			}
-		}
-		compiled.rules = append(compiled.rules, target)
+		rules = append(rules, compiled)
 	}
-	return compiled, nil
+	return &toolPermissionDetector{rules: rules, defaultAllow: action == "allow"}, nil
+}
+
+func compileToolPermissionRule(rule toolPermissionRule) (compiledToolPermissionRule, error) {
+	decision := strings.ToLower(rule.Decision)
+	if decision != "allow" && decision != "deny" {
+		return compiledToolPermissionRule{}, errors.New("invalid tool permission decision")
+	}
+	var name, kind *regexp.Regexp
+	var err error
+	if rule.ToolName != nil {
+		name, err = toolPermissionPattern(*rule.ToolName)
+		if err != nil {
+			return compiledToolPermissionRule{}, err
+		}
+	}
+	if rule.ToolType != nil {
+		kind, err = toolPermissionPattern(*rule.ToolType)
+		if err != nil {
+			return compiledToolPermissionRule{}, err
+		}
+	}
+	// In the upstream contract, parameter rules only apply to named tools.
+	// Reject an inert constraint rather than silently ignoring it.
+	if len(rule.AllowedParamPatterns) > 0 && rule.ToolName == nil {
+		return compiledToolPermissionRule{}, errors.New("tool parameter patterns require a tool name")
+	}
+	parameters := make(map[string]*regexp.Regexp, len(rule.AllowedParamPatterns))
+	for path, pattern := range rule.AllowedParamPatterns {
+		if path == "" || len(path) > 256 || !utf8.ValidString(path) {
+			return compiledToolPermissionRule{}, errors.New("invalid tool parameter path")
+		}
+		parameters[path], err = toolPermissionPattern(pattern)
+		if err != nil {
+			return compiledToolPermissionRule{}, err
+		}
+	}
+	return compiledToolPermissionRule{name: name, kind: kind, allow: decision == "allow", parameters: parameters}, nil
 }
 
 func toolPermissionPattern(pattern string) (*regexp.Regexp, error) {
@@ -122,57 +131,83 @@ func (d *toolPermissionDetector) detect(ctx context.Context, evaluation Evaluati
 		if segment.Kind != ToolCall && segment.Kind != ToolDefinition {
 			continue
 		}
-		allowed := d.defaultAllow
-		var values map[string][]string
-		for _, rule := range d.rules {
-			if err := ctx.Err(); err != nil {
-				return Verdict{}, err
-			}
-			// Native captured tools are function tools. Other provider tool types do
-			// not have a compatible argument surface and cannot match these captures.
-			if rule.name != nil && !rule.name.MatchString(segment.ToolName) || rule.kind != nil && !rule.kind.MatchString("function") {
-				continue
-			}
-			if segment.Kind == ToolCall && len(rule.parameters) > 0 {
-				if values == nil {
-					var err error
-					values, err = toolPermissionValues(segment.Text)
-					if ctxErr := ctx.Err(); ctxErr != nil {
-						return Verdict{}, ctxErr
-					}
-					if err != nil {
-						return flagIf(true, "tool.arguments_invalid"), nil
-					}
-				}
-				matches := true
-				for path, pattern := range rule.parameters {
-					leaves := values[path]
-					if len(leaves) == 0 {
-						matches = false
-						break
-					}
-					for _, leaf := range leaves {
-						if !pattern.MatchString(leaf) {
-							matches = false
-							break
-						}
-					}
-					if !matches {
-						break
-					}
-				}
-				if !matches {
-					continue
-				}
-			}
-			allowed = rule.allow
-			break
-		}
-		if !allowed {
-			return flagIf(true, "tool.denied"), nil
+		verdict, err := d.evaluateSegment(ctx, segment)
+		if err != nil || verdict.Flagged() {
+			return verdict, err
 		}
 	}
 	return Verdict{}, nil
+}
+
+func (d *toolPermissionDetector) evaluateSegment(ctx context.Context, segment Segment) (Verdict, error) {
+	var values map[string][]string
+	for _, rule := range d.rules {
+		if err := ctx.Err(); err != nil {
+			return Verdict{}, err
+		}
+		if !rule.matchesTool(segment.ToolName) {
+			continue
+		}
+		if segment.Kind != ToolCall || len(rule.parameters) == 0 {
+			return flagIf(!rule.allow, "tool.denied"), nil
+		}
+		parsed, invalid, err := loadToolPermissionValues(ctx, segment.Text, values)
+		if err != nil {
+			return Verdict{}, err
+		}
+		if invalid {
+			return flagIf(true, "tool.arguments_invalid"), nil
+		}
+		values = parsed
+		if parametersMatch(rule.parameters, values) {
+			return flagIf(!rule.allow, "tool.denied"), nil
+		}
+	}
+	return flagIf(!d.defaultAllow, "tool.denied"), nil
+}
+
+func loadToolPermissionValues(ctx context.Context, raw string, cached map[string][]string) (map[string][]string, bool, error) {
+	if cached != nil {
+		return cached, false, nil
+	}
+	parsed, err := toolPermissionValues(raw)
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return nil, false, ctxErr
+	}
+	if err != nil {
+		return nil, true, nil
+	}
+	return parsed, false, nil
+}
+
+// Native captured tools are function tools. Other provider tool types do
+// not have a compatible argument surface and cannot match these captures.
+func (r compiledToolPermissionRule) matchesTool(toolName string) bool {
+	if r.name != nil && !r.name.MatchString(toolName) {
+		return false
+	}
+	return r.kind == nil || r.kind.MatchString("function")
+}
+
+func parametersMatch(patterns map[string]*regexp.Regexp, values map[string][]string) bool {
+	for path, pattern := range patterns {
+		if !allLeavesMatch(values[path], pattern) {
+			return false
+		}
+	}
+	return true
+}
+
+func allLeavesMatch(leaves []string, pattern *regexp.Regexp) bool {
+	if len(leaves) == 0 {
+		return false
+	}
+	for _, leaf := range leaves {
+		if !pattern.MatchString(leaf) {
+			return false
+		}
+	}
+	return true
 }
 
 // Argument paths use the native dotted object/[] array notation. Every leaf

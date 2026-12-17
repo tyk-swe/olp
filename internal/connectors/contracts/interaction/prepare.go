@@ -4,39 +4,18 @@ import (
 	"bytes"
 	"maps"
 	"slices"
-	"strconv"
 	"strings"
 
-	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
-
+	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/connectors/contracts"
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
+	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 )
 
 func (t *Template) Bind(request *wire.Request, context Context) (*Plan, error) {
-	if request == nil || !request.OIF().Document().Valid() || request.Family.Operation() != "generation" {
-		return nil, incompatible("target_capability", "/operation", "operation_contract", "This template admits generation requests only.")
-	}
-	descriptor := request.OIF().Descriptor()
-	expected := wire.Descriptor(request.Family, request.Stream)
-	if descriptor.Operation != expected.Operation || descriptor.Dialect != expected.Dialect || descriptor.Execution.Delivery != expected.Execution.Delivery {
-		return nil, incompatible("target_capability", "/request", "source_identity_consistency", "The request adapter disagrees with its immutable source contract.")
-	}
-	if request.Family == wire.Chat || request.Family == wire.Responses || request.Family == wire.Anthropic {
-		stream := member(request.OIF().Document().Root(), "stream")
-		if (stream.Raw() == "true") != request.Stream {
-			return nil, incompatible("target_capability", "/stream", "source_delivery_consistency", "The selected delivery mode disagrees with the native source.")
-		}
-	}
-	if request.OIF().Document().Len() > t.config.MaxBodyBytes {
-		return nil, incompatible("target_capability", "/request", "bounded_buffering", "The request exceeds the compiled body limit.")
-	}
-	if context.RequiredServing != nil && *context.RequiredServing != t.serving {
-		return nil, incompatible("resource_affinity", "/resources", "serving_affinity", "The resolved resource belongs to a different serving identity.")
-	}
-	if len(context.ResolvedResources) > 0 && context.RequiredServing == nil {
-		return nil, incompatible("resource_affinity", "/resources", "serving_affinity", "Verified resource references require their native serving identity.")
+	if err := t.validateBindRequest(request, context); err != nil {
+		return nil, err
 	}
 	native := request.OIF().Descriptor().Dialect == wire.Descriptor(t.wire, request.Stream).Dialect
 	config, headerReceipt, err := contracts.BindSemantic(contracts.SemanticBinding{
@@ -51,23 +30,7 @@ func (t *Template) Bind(request *wire.Request, context Context) (*Plan, error) {
 	if err != nil {
 		return nil, err
 	}
-	receipt := oif.Receipt{Class: NativeIdentity, Operation: "generation", SourceDialect: request.OIF().Descriptor().Dialect.ID, TargetDialect: wire.Descriptor(t.wire, request.Stream).Dialect.ID, ProfileID: t.profile.ID, ProfileRevision: t.profile.Revision, Serving: t.serving, Evidence: []string{evidenceNative}}
-	receipt.Obligations = oif.Obligations{Delivery: "unary", Lifetime: "request", Submission: "immediate", Effects: []string{"inference"}, Continuation: "client_native_history", Retry: "same_serving_before_send_or_definitive_rejection", MaxBodyBytes: t.config.MaxBodyBytes, MaxEventBytes: t.config.MaxEventBytes, RejectAmbiguousFailover: true, GuardResults: true}
-	if request.Stream {
-		receipt.Obligations.Delivery = "incremental"
-	}
-	var prepared oif.Prepared
-	if native {
-		prepared, err = t.prepareNative(request, &receipt)
-	} else {
-		receipt.Class, receipt.Evidence = QualifiedInteraction, []string{evidenceText}
-		receipt.Obligations.Continuation = "stateless_text_history"
-		if context.ContinuationVersion != "" {
-			prepared, err = t.prepareTools(request, context, &receipt)
-		} else {
-			prepared, err = t.prepareText(request, &receipt)
-		}
-	}
+	prepared, receipt, err := t.prepareBody(request, context, native)
 	if err != nil {
 		return nil, err
 	}
@@ -78,78 +41,267 @@ func (t *Template) Bind(request *wire.Request, context Context) (*Plan, error) {
 	if err := checkAssetResources(effective, t.wire, context.ResolvedResources); err != nil {
 		return nil, err
 	}
-	if err := checkState(effective, t.wire, context, &receipt.Obligations); err != nil {
+	obligations, err := applyStateObligations(effective, t.wire, context, receipt.Obligations)
+	if err != nil {
 		return nil, err
 	}
-	// Hosting wrappers may only perform the reviewed address/model/API-revision
-	// binding. Semantic preparation is already complete and its document retained.
-	if t.profile.Hosting == "vertex-anthropic" || t.profile.Hosting == "bedrock-anthropic-invoke" {
-		wrapped, err := config.WrapBody(effective.Bytes(), t.wire)
-		if err != nil {
-			return nil, incompatible("target_capability", "/profile", "hosting_wrapper", "The hosting wrapper conflicts with native request requirements.")
-		}
-		if !bytes.Equal(wrapped, effective.Bytes()) {
-			document, err := oif.ParseJSON(wrapped, oif.Limits{MaxBytes: t.config.MaxBodyBytes})
-			if err != nil {
-				return nil, incompatible("target_capability", "/request", "bounded_buffering", "The hosted invocation exceeds its compiled bounds.")
-			}
-			hosted, err := oif.PrepareDestination(request.OIF(), prepared.Descriptor(), document, oif.IdentityBinding, "qualified hosting model and native API revision binding")
-			if err != nil {
-				return nil, err
-			}
-			prepared = hosted.WithProvenance(prepared.Provenance()...)
-			receipt.Dispositions = append(receipt.Dispositions, oif.Disposition{Field: "/profile", Disposition: "introduced", Rule: "hosting_identity_binding", Evidence: evidenceNative})
-		}
+	hosted, hostingDispositions, err := t.wrapHostedBody(request, config, prepared, effective)
+	if err != nil {
+		return nil, err
 	}
-	prepared = prepared.WithProfile(oif.Identity{ID: t.profile.ID, Revision: t.profile.Revision})
-	receipt.Dispositions = append(receipt.Dispositions, headerReceipt...)
-	receipt.Dispositions = compactDispositions(receipt.Dispositions)
 	effectiveRequest, err := wire.NewRequest(t.wire, request.Route, request.Stream, effective)
 	if err != nil {
 		return nil, err
 	}
-	return &Plan{effectiveRequest: effectiveRequest, template: t, config: config, prepared: prepared, effective: effective, sourceFamily: request.Family, stream: request.Stream, route: request.Route, receipt: receipt}, nil
+	finalReceipt := oif.Receipt{
+		Class:           receipt.Class,
+		Operation:       receipt.Operation,
+		SourceDialect:   receipt.SourceDialect,
+		TargetDialect:   receipt.TargetDialect,
+		ProfileID:       receipt.ProfileID,
+		ProfileRevision: receipt.ProfileRevision,
+		Serving:         receipt.Serving,
+		Evidence:        receipt.Evidence,
+		Obligations:     obligations,
+		Dispositions:    compactDispositions(slices.Concat(receipt.Dispositions, hostingDispositions, headerReceipt)),
+	}
+	return &Plan{
+		effectiveRequest: effectiveRequest,
+		template:         t,
+		config:           config,
+		prepared:         hosted.WithProfile(oif.Identity{ID: t.profile.ID, Revision: t.profile.Revision}),
+		effective:        effective,
+		sourceFamily:     request.Family,
+		stream:           request.Stream,
+		route:            request.Route,
+		receipt:          finalReceipt,
+	}, nil
 }
 
-func (t *Template) prepareNative(request *wire.Request, receipt *oif.Receipt) (oif.Prepared, error) {
+func (t *Template) validateBindRequest(request *wire.Request, context Context) error {
+	if request == nil || !request.OIF().Document().Valid() || request.Family.Operation() != "generation" {
+		return incompatible("target_capability", "/operation", "operation_contract", "This template admits generation requests only.")
+	}
+	descriptor := request.OIF().Descriptor()
+	expected := wire.Descriptor(request.Family, request.Stream)
+	if descriptor.Operation != expected.Operation || descriptor.Dialect != expected.Dialect || descriptor.Execution.Delivery != expected.Execution.Delivery {
+		return incompatible("target_capability", "/request", "source_identity_consistency", "The request adapter disagrees with its immutable source contract.")
+	}
+	if request.Family == wire.Chat || request.Family == wire.Responses || request.Family == wire.Anthropic {
+		stream := member(request.OIF().Document().Root(), "stream")
+		if (stream.Raw() == "true") != request.Stream {
+			return incompatible("target_capability", "/stream", "source_delivery_consistency", "The selected delivery mode disagrees with the native source.")
+		}
+	}
+	if request.OIF().Document().Len() > t.config.MaxBodyBytes {
+		return incompatible("target_capability", "/request", "bounded_buffering", "The request exceeds the compiled body limit.")
+	}
+	if context.RequiredServing != nil && *context.RequiredServing != t.serving {
+		return incompatible("resource_affinity", "/resources", "serving_affinity", "The resolved resource belongs to a different serving identity.")
+	}
+	if len(context.ResolvedResources) > 0 && context.RequiredServing == nil {
+		return incompatible("resource_affinity", "/resources", "serving_affinity", "Verified resource references require their native serving identity.")
+	}
+	return nil
+}
+
+func (t *Template) baseReceipt(request *wire.Request, native bool) oif.Receipt {
+	delivery := "unary"
+	if request.Stream {
+		delivery = "incremental"
+	}
+	class, evidence, continuation := NativeIdentity, []string{evidenceNative}, "client_native_history"
+	if !native {
+		class, evidence, continuation = QualifiedInteraction, []string{evidenceText}, "stateless_text_history"
+	}
+	return oif.Receipt{
+		Class:           class,
+		Operation:       "generation",
+		SourceDialect:   request.OIF().Descriptor().Dialect.ID,
+		TargetDialect:   wire.Descriptor(t.wire, request.Stream).Dialect.ID,
+		ProfileID:       t.profile.ID,
+		ProfileRevision: t.profile.Revision,
+		Serving:         t.serving,
+		Evidence:        evidence,
+		Obligations: oif.Obligations{
+			Delivery:                delivery,
+			Lifetime:                "request",
+			Submission:              "immediate",
+			Effects:                 []string{"inference"},
+			Continuation:            continuation,
+			Retry:                   "same_serving_before_send_or_definitive_rejection",
+			MaxBodyBytes:            t.config.MaxBodyBytes,
+			MaxEventBytes:           t.config.MaxEventBytes,
+			RejectAmbiguousFailover: true,
+			GuardResults:            true,
+		},
+	}
+}
+
+func (t *Template) prepareBody(request *wire.Request, context Context, native bool) (oif.Prepared, oif.Receipt, error) {
+	receipt := t.baseReceipt(request, native)
+	if native {
+		prepared, dispositions, err := t.prepareNative(request)
+		if err != nil {
+			return oif.Prepared{}, oif.Receipt{}, err
+		}
+		receipt.Dispositions = dispositions
+		return prepared, receipt, nil
+	}
+	if context.ContinuationVersion != "" {
+		prepared, err := t.prepareTools(request, context, &receipt)
+		return prepared, receipt, err
+	}
+	prepared, err := t.prepareText(request, &receipt)
+	return prepared, receipt, err
+}
+
+// Hosting wrappers may only perform the reviewed address/model/API-revision
+// binding. Semantic preparation is already complete and its document retained.
+func (t *Template) wrapHostedBody(request *wire.Request, config connectors.Config, prepared oif.Prepared, effective oif.Document) (oif.Prepared, []oif.Disposition, error) {
+	if t.profile.Hosting != "vertex-anthropic" && t.profile.Hosting != "bedrock-anthropic-invoke" {
+		return prepared, nil, nil
+	}
+	wrapped, err := config.WrapBody(effective.Bytes(), t.wire)
+	if err != nil {
+		return oif.Prepared{}, nil, incompatible("target_capability", "/profile", "hosting_wrapper", "The hosting wrapper conflicts with native request requirements.")
+	}
+	if bytes.Equal(wrapped, effective.Bytes()) {
+		return prepared, nil, nil
+	}
+	document, err := oif.ParseJSON(wrapped, oif.Limits{MaxBytes: t.config.MaxBodyBytes})
+	if err != nil {
+		return oif.Prepared{}, nil, incompatible("target_capability", "/request", "bounded_buffering", "The hosted invocation exceeds its compiled bounds.")
+	}
+	hosted, err := oif.PrepareDestination(request.OIF(), prepared.Descriptor(), document, oif.IdentityBinding, "qualified hosting model and native API revision binding")
+	if err != nil {
+		return oif.Prepared{}, nil, err
+	}
+	disposition := []oif.Disposition{{Field: "/profile", Disposition: "introduced", Rule: "hosting_identity_binding", Evidence: evidenceNative}}
+	return hosted.WithProvenance(prepared.Provenance()...), disposition, nil
+}
+
+func (t *Template) prepareNative(request *wire.Request) (oif.Prepared, []oif.Disposition, error) {
 	srcProvenance := request.OIF().Provenance()
 	for _, entry := range srcProvenance {
 		if entry.Origin == oif.ExplicitTransform || entry.Origin == oif.TransformedMapping {
-			return oif.Prepared{}, incompatible("policy_conflict", "/request", "semantic_preservation", "Strict execution cannot consume a semantically transformed source.")
+			return oif.Prepared{}, nil, incompatible("policy_conflict", "/request", "semantic_preservation", "Strict execution cannot consume a semantically transformed source.")
 		}
 	}
 	root := request.OIF().Document().Root()
-	var changes []oif.Change
-	var defaultDispositions []oif.Disposition
-	if len(t.defaults) > 0 {
-		for _, name := range slices.Sorted(maps.Keys(t.defaults)) {
-			if _, present := root.Lookup(name); present {
-				continue
-			}
-			raw := t.defaults[name]
-			origin := oif.ProviderDefault
-			rule := "provider_default"
-			for _, entry := range t.origins {
-				if entry.Pointer == oif.Pointer("", name) {
-					rule = entry.Source
-					if strings.HasPrefix(rule, "binding_default") {
-						origin = oif.ModelDefault
-					}
-					break
-				}
-			}
-			changes = append(changes, oif.Change{Pointer: oif.Pointer("", name), Value: string(raw), Origin: origin, Reason: "declared absent-only native operation default"})
-			defaultDispositions = append(defaultDispositions, oif.Disposition{Field: safeField(name), Disposition: "introduced", Rule: rule, Evidence: evidenceNative})
-		}
-	}
+	changes, defaultDispositions := t.collectNativeDefaults(root)
 	var prepared oif.Prepared
-	if len(changes) == 0 || len(srcProvenance) > 0 {
-		var err error
-		prepared, err = protocols.PrepareIdentity(request, t.serving.Model)
-		if err != nil {
-			return oif.Prepared{}, incompatible("resource_affinity", "/request", "authorized_identity_overlays", "The source contains changes outside its registered native identity contract.")
+	var dispositions []oif.Disposition
+	var err error
+	if len(changes) == 0 {
+		prepared, dispositions, err = t.bindNativeWithoutDefaults(request, root)
+	} else {
+		prepared, dispositions, err = t.bindNativeWithDefaults(request, root, srcProvenance, changes, defaultDispositions)
+	}
+	if err != nil {
+		return oif.Prepared{}, nil, err
+	}
+	if t.wire == wire.Chat {
+		effective := prepared.Document().Root()
+		if wire.Present(member(effective, "max_tokens")) && wire.Present(member(effective, "max_completion_tokens")) {
+			return oif.Prepared{}, nil, incompatible("reasoning_budget", "/max_completion_tokens", "conflicting_budget_scopes", "The effective request combines token controls with distinct scopes; no precedence or equivalence is qualified.")
 		}
 	}
+	if prepared.Document().Len() > t.config.MaxBodyBytes {
+		return oif.Prepared{}, nil, incompatible("target_capability", "/defaults", "bounded_buffering", "The effective request exceeds the compiled body limit.")
+	}
+	return prepared, dispositions, nil
+}
+
+func (t *Template) collectNativeDefaults(root oif.Value) ([]oif.Change, []oif.Disposition) {
+	if len(t.defaults) == 0 {
+		return nil, nil
+	}
+	var changes []oif.Change
+	var dispositions []oif.Disposition
+	for _, name := range slices.Sorted(maps.Keys(t.defaults)) {
+		if _, present := root.Lookup(name); present {
+			continue
+		}
+		origin, rule := t.nativeDefaultOrigin(name)
+		changes = append(changes, oif.Change{
+			Pointer: oif.Pointer("", name),
+			Value:   string(t.defaults[name]),
+			Origin:  origin,
+			Reason:  "declared absent-only native operation default",
+		})
+		dispositions = append(dispositions, oif.Disposition{
+			Field:       safeField(name),
+			Disposition: "introduced",
+			Rule:        rule,
+			Evidence:    evidenceNative,
+		})
+	}
+	return changes, dispositions
+}
+
+func (t *Template) nativeDefaultOrigin(name string) (oif.Origin, string) {
+	pointer := oif.Pointer("", name)
+	for _, entry := range t.origins {
+		if entry.Pointer != pointer {
+			continue
+		}
+		if strings.HasPrefix(entry.Source, "binding_default") {
+			return oif.ModelDefault, entry.Source
+		}
+		return oif.ProviderDefault, entry.Source
+	}
+	return oif.ProviderDefault, "provider_default"
+}
+
+func (t *Template) bindNativeWithoutDefaults(request *wire.Request, root oif.Value) (oif.Prepared, []oif.Disposition, error) {
+	prepared, err := protocols.PrepareIdentity(request, t.serving.Model)
+	if err != nil {
+		return oif.Prepared{}, nil, incompatible("resource_affinity", "/request", "authorized_identity_overlays", "The source contains changes outside its registered native identity contract.")
+	}
+	dispositions := slices.Concat(rootDispositions(request, root), provenanceDispositions(prepared.Provenance()))
+	return prepared, dispositions, nil
+}
+
+func (t *Template) bindNativeWithDefaults(request *wire.Request, root oif.Value, srcProvenance []oif.Provenance, changes []oif.Change, defaultDispositions []oif.Disposition) (oif.Prepared, []oif.Disposition, error) {
+	var sourceBound oif.Prepared
+	if len(srcProvenance) > 0 {
+		var err error
+		sourceBound, err = protocols.PrepareIdentity(request, t.serving.Model)
+		if err != nil {
+			return oif.Prepared{}, nil, incompatible("resource_affinity", "/request", "authorized_identity_overlays", "The source contains changes outside its registered native identity contract.")
+		}
+	}
+	document, err := oif.Apply(request.OIF().Document(), changes)
+	if err != nil {
+		return oif.Prepared{}, nil, incompatible("target_capability", "/defaults", "native_default_overlay", "Native defaults exceed the source bounds or conflict with its structure.")
+	}
+	native, err := wire.NewRequest(request.Family, request.Route, request.Stream, document)
+	if err != nil {
+		return oif.Prepared{}, nil, err
+	}
+	bound, err := protocols.PrepareIdentity(native, t.serving.Model)
+	if err != nil {
+		return oif.Prepared{}, nil, incompatible("target_capability", "/defaults", "native_default_overlay", "The declared default cannot satisfy native identity and transport obligations.")
+	}
+	boundProvenance := bound.Provenance()
+	if len(srcProvenance) > 0 {
+		boundProvenance = sourceBound.Provenance()
+	}
+	next, err := oif.PrepareDestination(request.OIF(), bound.Descriptor(), bound.Document(), oif.ProviderDefault, "qualified native omission defaults; source members remain authoritative")
+	if err != nil {
+		return oif.Prepared{}, nil, err
+	}
+	changeProvenance := make([]oif.Provenance, len(changes))
+	for i, change := range changes {
+		changeProvenance[i] = oif.Provenance{Pointer: change.Pointer, Origin: change.Origin, Reason: change.Reason}
+	}
+	dispositions := slices.Concat(rootDispositions(request, root), provenanceDispositions(boundProvenance), defaultDispositions)
+	return next.WithProvenance(bound.Provenance()...).WithProvenance(changeProvenance...), dispositions, nil
+}
+
+func rootDispositions(request *wire.Request, root oif.Value) []oif.Disposition {
+	dispositions := make([]oif.Disposition, 0, root.Len())
 	for i := range root.Len() {
 		name := root.MemberAt(i).Name
 		disposition, rule := "preserved", "native_source_identity"
@@ -159,222 +311,27 @@ func (t *Template) prepareNative(request *wire.Request, receipt *oif.Receipt) (o
 		if name == "stream_options" && request.Stream && request.Family == wire.Chat {
 			disposition, rule = "transport_bound", "native_usage_observation"
 		}
-		receipt.Dispositions = append(receipt.Dispositions, oif.Disposition{Field: safeField(name), Disposition: disposition, Rule: rule, Evidence: evidenceNative})
+		dispositions = append(dispositions, oif.Disposition{
+			Field:       safeField(name),
+			Disposition: disposition,
+			Rule:        rule,
+			Evidence:    evidenceNative,
+		})
 	}
-	if len(changes) == 0 {
-		for _, entry := range prepared.Provenance() {
-			receipt.Dispositions = append(receipt.Dispositions, oif.Disposition{Field: entry.Pointer, Disposition: "bound", Rule: string(entry.Origin), Evidence: evidenceNative})
-		}
-	} else {
-		document, err := oif.Apply(request.OIF().Document(), changes)
-		if err != nil {
-			return oif.Prepared{}, incompatible("target_capability", "/defaults", "native_default_overlay", "Native defaults exceed the source bounds or conflict with its structure.")
-		}
-		native, err := wire.NewRequest(request.Family, request.Route, request.Stream, document)
-		if err != nil {
-			return oif.Prepared{}, err
-		}
-		bound, err := protocols.PrepareIdentity(native, t.serving.Model)
-		if err != nil {
-			return oif.Prepared{}, incompatible("target_capability", "/defaults", "native_default_overlay", "The declared default cannot satisfy native identity and transport obligations.")
-		}
-		if len(srcProvenance) > 0 {
-			for _, entry := range prepared.Provenance() {
-				receipt.Dispositions = append(receipt.Dispositions, oif.Disposition{Field: entry.Pointer, Disposition: "bound", Rule: string(entry.Origin), Evidence: evidenceNative})
-			}
-		} else {
-			for _, entry := range bound.Provenance() {
-				receipt.Dispositions = append(receipt.Dispositions, oif.Disposition{Field: entry.Pointer, Disposition: "bound", Rule: string(entry.Origin), Evidence: evidenceNative})
-			}
-		}
-		receipt.Dispositions = append(receipt.Dispositions, defaultDispositions...)
-		next, err := oif.PrepareDestination(request.OIF(), bound.Descriptor(), bound.Document(), oif.ProviderDefault, "qualified native omission defaults; source members remain authoritative")
-		if err != nil {
-			return oif.Prepared{}, err
-		}
-		next = next.WithProvenance(bound.Provenance()...)
-		for _, change := range changes {
-			next = next.WithProvenance(oif.Provenance{Pointer: change.Pointer, Origin: change.Origin, Reason: change.Reason})
-		}
-		prepared = next
-	}
-	if t.wire == wire.Chat {
-		effective := prepared.Document().Root()
-		if wire.Present(member(effective, "max_tokens")) && wire.Present(member(effective, "max_completion_tokens")) {
-			return oif.Prepared{}, incompatible("reasoning_budget", "/max_completion_tokens", "conflicting_budget_scopes", "The effective request combines token controls with distinct scopes; no precedence or equivalence is qualified.")
-		}
-	}
-	if prepared.Document().Len() > t.config.MaxBodyBytes {
-		return oif.Prepared{}, incompatible("target_capability", "/defaults", "bounded_buffering", "The effective request exceeds the compiled body limit.")
-	}
-	return prepared, nil
+	return dispositions
 }
 
-func checkState(document oif.Document, encodedWire wire.Format, context Context, obligations *oif.Obligations) error {
-	root := document.Root()
-	background, _ := root.Lookup("background")
-	queued := background.Raw() == "true"
-	if queued && (encodedWire != wire.Responses || member(root, "store").Raw() == "false") {
-		return incompatible("state_carrier", "/background", "durable_lifecycle", "Background Responses require retained native state.")
-	}
-	retained := member(root, "store").Raw() == "true"
-	if encodedWire == wire.Responses {
-		store, present := root.Lookup("store")
-		retained = !present || store.Kind() == oif.Null || store.Raw() != "false"
-	}
-	if queued {
-		retained = true
-		obligations.Submission = "queued"
-	}
-	referenced := false
-	unsupportedReference := false
-	for _, name := range []string{"previous_response_id", "conversation", "cachedContent"} {
-		value, present := root.Lookup(name)
-		if !present || value.Kind() == oif.Null {
-			continue
-		}
-		referenced = true
-		if name != "previous_response_id" {
-			pointer := "/" + name
-			if name == "conversation" && value.Kind() == oif.Object {
-				pointer += "/id"
-				value, _ = value.Lookup("id")
-			}
-			id, valid := value.Text()
-			unsupportedReference = unsupportedReference || !valid || context.ResolvedResources[pointer] == "" || context.ResolvedResources[pointer] != id
-		}
-		if name == "conversation" {
-			retained = true
-		}
-		if context.RequiredServing == nil {
-			return incompatible("resource_affinity", "/"+name, "resolved_resource_affinity", "Provider resources require resolved historical serving authority.")
+func provenanceDispositions(entries []oif.Provenance) []oif.Disposition {
+	dispositions := make([]oif.Disposition, len(entries))
+	for i, entry := range entries {
+		dispositions[i] = oif.Disposition{
+			Field:       entry.Pointer,
+			Disposition: "bound",
+			Rule:        string(entry.Origin),
+			Evidence:    evidenceNative,
 		}
 	}
-	if (retained || referenced) && !context.AllowProviderState {
-		return incompatible("policy_conflict", "/store", "provider_state_authorization", "The native invocation retains or reads provider state but the caller does not permit it.")
-	}
-	if retained || referenced {
-		if (encodedWire == wire.Gemini || encodedWire == wire.GeminiStream) && !retained && referenced && !unsupportedReference {
-			obligations.Effects = append(obligations.Effects, "resource_read")
-		} else {
-			if encodedWire != wire.Responses || !context.RetainedResponses || unsupportedReference {
-				return incompatible("state_carrier", "/resources", "historical_resource_contract", "Provider-retained strict continuation requires a qualified historical serving and resource reconstruction contract.")
-			}
-			obligations.Lifetime = "durable"
-			obligations.Continuation = "native_response_resource"
-			if retained {
-				obligations.Effects = append(obligations.Effects, "resource_mutation")
-			}
-			if referenced {
-				obligations.Effects = append(obligations.Effects, "resource_read")
-			}
-		}
-	}
-	if !referenced && len(context.ResolvedResources) > 0 {
-		obligations.Effects = append(obligations.Effects, "resource_read")
-	}
-	tools, err := declaredClientTools(root, encodedWire, context)
-	if err != nil {
-		return err
-	}
-	if tools {
-		obligations.Effects = append(obligations.Effects, "client_tool_call")
-	}
-	return nil
-}
-func declaredClientTools(root oif.Value, encodedWire wire.Format, context Context) (bool, error) {
-	client := false
-	reject := func() (bool, error) {
-		return false, incompatible("state_carrier", "/tools", "hosted_tool_effects", "Provider-hosted or unregistered tool effects require a separately qualified lifecycle contract.")
-	}
-	if tools, present := root.Lookup("tools"); present && tools.Kind() != oif.Null {
-		if tools.Kind() != oif.Array {
-			return reject()
-		}
-		for index := range tools.Len() {
-			tool := tools.Elem(index)
-			kind := valueText(member(tool, "type"))
-			switch encodedWire {
-			case wire.Chat, wire.Responses:
-				if encodedWire == wire.Responses && kind == "file_search" {
-					if ids := member(tool, "vector_store_ids"); ids.Kind() == oif.Array && len(context.ResolvedResources) > 0 {
-						for i := range ids.Len() {
-							id := ids.Elem(i)
-							pointer := "/tools/" + strconv.Itoa(index) + "/vector_store_ids/" + strconv.Itoa(i)
-							text, valid := id.Text()
-							if !valid || text == "" || (context.ResolvedResources[pointer] != "" && context.ResolvedResources[pointer] != text) {
-								return reject()
-							}
-						}
-					}
-					continue
-				}
-				if kind == "function" {
-					client = true
-				}
-			case wire.Anthropic:
-				if (kind == "" || kind == "custom") && member(tool, "name").Kind() == oif.String {
-					client = true
-				}
-			case wire.Gemini:
-				if member(tool, "functionDeclarations").Kind() == oif.Array {
-					client = true
-				}
-			}
-		}
-	}
-	if config, present := root.Lookup("toolConfig"); present && config.Kind() != oif.Null {
-		if encodedWire == wire.Bedrock {
-			if tools, present := config.Lookup("tools"); present {
-				if tools.Kind() != oif.Array {
-					return reject()
-				}
-				for i := range tools.Len() {
-					tool := tools.Elem(i)
-					if member(tool, "toolSpec").Kind() == oif.Object {
-						client = true
-					}
-				}
-			}
-		}
-	}
-	if client {
-		return true, nil
-	}
-	for _, name := range [...]string{"messages", "contents", "input"} {
-		if hasToolHistory(member(root, name)) {
-			return true, nil
-		}
-	}
-	return false, nil
-}
-
-func hasToolHistory(value oif.Value) bool {
-	switch value.Kind() {
-	case oif.Object:
-		for i := range value.Len() {
-			m := value.MemberAt(i)
-			switch m.Name {
-			case "tool_calls", "function_call", "functionCall", "functionResponse", "toolUse", "toolResult":
-				return true
-			case "type":
-				switch valueText(m.Value) {
-				case "tool_use", "tool_result", "function_call", "function_call_output":
-					return true
-				}
-			}
-			if hasToolHistory(m.Value) {
-				return true
-			}
-		}
-	case oif.Array:
-		for i := range value.Len() {
-			if hasToolHistory(value.Elem(i)) {
-				return true
-			}
-		}
-	}
-	return false
+	return dispositions
 }
 
 var safeFieldPointers = func() map[string]string {
