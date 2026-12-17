@@ -2,14 +2,9 @@ package guardrails
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
-	"fmt"
+	"maps"
 	"slices"
-	"sort"
-	"strings"
-	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -150,34 +145,47 @@ func compile(entries []Entry, definitions map[string]Revision, compiled map[stri
 	e := &Engine{entries: make([]compiledEntry, 0, len(entries))}
 	for _, entry := range entries {
 		d, ok := definitions[entry.RevisionID]
-		if !ok || d.ID != entry.RevisionID || d.GuardrailID != entry.GuardrailID || !entry.Phase.Valid() || !entry.Action.Valid() {
-			return nil, errors.New("invalid guardrail revision or policy entry")
+		if err := validatePolicyEntry(entry, d, ok); err != nil {
+			return nil, err
 		}
-		if entry.Action == guardrail.Mask && entry.Phase != guardrail.Input {
-			return nil, errors.New("mask requires synchronous input")
+		def, err := resolveCompiledDefinition(d, compiled)
+		if err != nil {
+			return nil, err
 		}
-		if entry.Action == guardrail.Redact && entry.Phase == guardrail.InputParallel && !entry.Monitor {
-			return nil, errors.New("parallel input cannot transform a dispatched request")
-		}
-		def, found := compiled[d.ID]
-		if !found {
-			parsed, _, err := compileDefinition(d)
-			if err != nil {
-				return nil, err
-			}
-			compiled[d.ID] = parsed
-			def = parsed
-		}
-		k := def.kind
-		if !k.supports(entry.Phase) {
+		if !def.kind.supports(entry.Phase) {
 			return nil, errors.New("this vendor does not support the configured phase")
 		}
-		if !entry.Monitor && (entry.Action == guardrail.Redact || entry.Action == guardrail.Mask) && !k.transforms {
+		if !entry.Monitor && (entry.Action == guardrail.Redact || entry.Action == guardrail.Mask) && !def.kind.transforms {
 			return nil, errors.New("this detector does not supply transformation spans")
 		}
-		e.entries = append(e.entries, compiledEntry{entry: entry, definition: def.revision, kind: k, detector: def.detector})
+		e.entries = append(e.entries, compiledEntry{entry: entry, definition: def.revision, kind: def.kind, detector: def.detector})
 	}
 	return e, nil
+}
+
+func validatePolicyEntry(entry Entry, d Revision, found bool) error {
+	if !found || d.ID != entry.RevisionID || d.GuardrailID != entry.GuardrailID || !entry.Phase.Valid() || !entry.Action.Valid() {
+		return errors.New("invalid guardrail revision or policy entry")
+	}
+	if entry.Action == guardrail.Mask && entry.Phase != guardrail.Input {
+		return errors.New("mask requires synchronous input")
+	}
+	if entry.Action == guardrail.Redact && entry.Phase == guardrail.InputParallel && !entry.Monitor {
+		return errors.New("parallel input cannot transform a dispatched request")
+	}
+	return nil
+}
+
+func resolveCompiledDefinition(d Revision, compiled map[string]compiledDefinition) (compiledDefinition, error) {
+	if def, found := compiled[d.ID]; found {
+		return def, nil
+	}
+	parsed, _, err := compileDefinition(d)
+	if err != nil {
+		return compiledDefinition{}, err
+	}
+	compiled[d.ID] = parsed
+	return parsed, nil
 }
 
 func (e *Engine) HasPhase(phase guardrail.Phase) bool {
@@ -254,61 +262,6 @@ func (r compiledEntry) streamConflict(window int) bool {
 	return width == 0 || width+utf8.UTFMax > window
 }
 
-// Masking belongs to a single caller request, including retries. It must never
-// be persisted or placed on a process-wide cache.
-type Masking struct {
-	mu        sync.Mutex
-	prefix    string
-	values    map[string]string
-	originals map[string]string
-	replacer  *strings.Replacer
-}
-
-func (m *Masking) placeholder(value string) (string, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.values == nil {
-		var nonce [16]byte
-		if _, err := rand.Read(nonce[:]); err != nil {
-			return "", err
-		}
-		m.prefix = "[OLP_" + hex.EncodeToString(nonce[:]) + "_"
-		m.values = map[string]string{}
-		m.originals = map[string]string{}
-	}
-	if p, ok := m.originals[value]; ok {
-		return p, nil
-	}
-	if len(m.values) >= MaxFindings {
-		return "", ErrEvaluation
-	}
-	p := fmt.Sprintf("%s%d]", m.prefix, len(m.values))
-	m.values[p] = value
-	m.originals[value] = p
-	m.replacer = nil
-	return p, nil
-}
-func (m *Masking) Restore(text string) string {
-	if m == nil {
-		return text
-	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.prefix == "" || !strings.Contains(text, m.prefix) {
-		return text
-	}
-	if m.replacer == nil {
-		// Replace in a single pass: a restored value must never itself be treated
-		// as a placeholder chosen by a caller.
-		pairs := make([]string, 0, len(m.values)*2)
-		for p, v := range m.values {
-			pairs = append(pairs, p, v)
-		}
-		m.replacer = strings.NewReplacer(pairs...)
-	}
-	return m.replacer.Replace(text)
-}
-
 func (e *Engine) Evaluate(ctx context.Context, request Evaluation, masks *Masking) (Result, error) {
 	result := Result{Segments: request.Segments}
 	if e == nil {
@@ -327,69 +280,8 @@ func (e *Engine) Evaluate(ctx context.Context, request Evaluation, masks *Maskin
 		if r.entry.Phase != request.Phase {
 			continue
 		}
-		ev := guardrail.Evidence{GuardrailID: r.definition.GuardrailID, Revision: r.definition.ID, Phase: request.Phase, Action: r.entry.Action, Outcome: guardrail.Passed}
-		if request.InternalModel && r.kind.model {
-			ev.Outcome = guardrail.Skipped
-			result.Decisions = append(result.Decisions, ev)
-			continue
-		}
-		started := time.Now()
-		bounded, cancel := context.WithTimeout(ctx, time.Duration(r.definition.TimeoutMS)*time.Millisecond)
-		evaluation := request
-		evaluation.Segments = result.Segments
-		if r.kind.compresses && len(request.CompressionExemptIDs) > 0 {
-			evaluation.Segments = slices.Collect(func(yield func(Segment) bool) {
-				for _, segment := range result.Segments {
-					if !slices.Contains(request.CompressionExemptIDs, segment.ID) && !yield(segment) {
-						return
-					}
-				}
-			})
-			if len(evaluation.Segments) == 0 {
-				cancel()
-				ev.Outcome = guardrail.Skipped
-				result.Decisions = append(result.Decisions, ev)
-				continue
-			}
-		}
-		var finish func(guardrail.Evidence, int64)
-		if e.observe != nil {
-			finish = e.observe(ctx)
-		}
-		verdict, err := r.detector.detect(bounded, evaluation)
-		if err == nil {
-			err = bounded.Err()
-		}
-		cancel()
-		ev.LatencyMS = time.Since(started).Milliseconds()
-		if err == nil {
-			err = ValidateVerdict(verdict, evaluation.Segments)
-		}
-		if err != nil {
-			ev.Outcome = guardrail.FailedOpen
-			if r.definition.OnError == guardrail.FailClosed && !r.entry.Monitor {
-				ev.Outcome = guardrail.FailedClosed
-			}
-		} else {
-			if len(verdict.pendingWords) > 0 && !r.entry.Monitor && r.entry.Action != guardrail.Annotate {
-				if result.pendingWords == nil {
-					result.pendingWords = map[string]bool{}
-				}
-				for _, id := range verdict.pendingWords {
-					result.pendingWords[id] = true
-				}
-			}
-			if categories := verdict.Categories(); len(categories) > 0 {
-				ev.Categories = slices.Compact(slices.Sorted(slices.Values(categories)))
-			}
-			if verdict.Flagged() {
-				result, ev.Outcome = r.applyFlagged(result, request, verdict, masks)
-			}
-		}
-		if finish != nil {
-			finish(ev, r.definition.Revision)
-		}
-		result.Decisions = append(result.Decisions, ev)
+		var ev guardrail.Evidence
+		result, ev = e.evaluateEntry(ctx, r, request, result, masks)
 		if blocks(ev.Outcome) {
 			return result, ErrBlocked
 		}
@@ -397,125 +289,101 @@ func (e *Engine) Evaluate(ctx context.Context, request Evaluation, masks *Maskin
 	return result, nil
 }
 
+func (e *Engine) evaluateEntry(ctx context.Context, r compiledEntry, request Evaluation, current Result, masks *Masking) (Result, guardrail.Evidence) {
+	next := current
+	ev := guardrail.Evidence{
+		GuardrailID: r.definition.GuardrailID,
+		Revision:    r.definition.ID,
+		Phase:       request.Phase,
+		Action:      r.entry.Action,
+		Outcome:     guardrail.Passed,
+	}
+	if request.InternalModel && r.kind.model {
+		ev.Outcome = guardrail.Skipped
+		next.Decisions = append(next.Decisions, ev)
+		return next, ev
+	}
+	segments := next.Segments
+	if r.kind.compresses && len(request.CompressionExemptIDs) > 0 {
+		segments = filterCompressionSegments(next.Segments, request.CompressionExemptIDs)
+		if len(segments) == 0 {
+			ev.Outcome = guardrail.Skipped
+			next.Decisions = append(next.Decisions, ev)
+			return next, ev
+		}
+	}
+	started := time.Now()
+	bounded, cancel := context.WithTimeout(ctx, time.Duration(r.definition.TimeoutMS)*time.Millisecond)
+	defer cancel()
+	evaluation := request
+	evaluation.Segments = segments
+	var finish func(guardrail.Evidence, int64)
+	if e.observe != nil {
+		finish = e.observe(ctx)
+	}
+	verdict, err := r.detector.detect(bounded, evaluation)
+	if err == nil {
+		err = bounded.Err()
+	}
+	ev.LatencyMS = time.Since(started).Milliseconds()
+	if err == nil {
+		err = ValidateVerdict(verdict, evaluation.Segments)
+	}
+	if err != nil {
+		ev.Outcome = errorOutcome(r)
+	} else {
+		next, ev = r.recordVerdict(next, request, verdict, ev, masks)
+	}
+	if finish != nil {
+		finish(ev, r.definition.Revision)
+	}
+	next.Decisions = append(next.Decisions, ev)
+	return next, ev
+}
+
+func (r compiledEntry) recordVerdict(current Result, request Evaluation, verdict Verdict, base guardrail.Evidence, masks *Masking) (Result, guardrail.Evidence) {
+	next := current
+	ev := base
+	if len(verdict.pendingWords) > 0 && !r.entry.Monitor && r.entry.Action != guardrail.Annotate {
+		next.pendingWords = mergePendingWords(next.pendingWords, verdict.pendingWords)
+	}
+	if categories := verdict.Categories(); len(categories) > 0 {
+		ev.Categories = slices.Compact(slices.Sorted(slices.Values(categories)))
+	}
+	if verdict.Flagged() {
+		next, ev.Outcome = r.applyFlagged(next, request, verdict, masks)
+	}
+	return next, ev
+}
+
+func filterCompressionSegments(segments []Segment, exemptIDs []string) []Segment {
+	var eligible []Segment
+	for _, segment := range segments {
+		if !slices.Contains(exemptIDs, segment.ID) {
+			eligible = append(eligible, segment)
+		}
+	}
+	return eligible
+}
+
+func mergePendingWords(existing map[string]bool, ids []string) map[string]bool {
+	merged := maps.Clone(existing)
+	if merged == nil {
+		merged = make(map[string]bool, len(ids))
+	}
+	for _, id := range ids {
+		merged[id] = true
+	}
+	return merged
+}
+
+func errorOutcome(r compiledEntry) guardrail.Outcome {
+	if r.definition.OnError == guardrail.FailClosed && !r.entry.Monitor {
+		return guardrail.FailedClosed
+	}
+	return guardrail.FailedOpen
+}
+
 func blocks(outcome guardrail.Outcome) bool {
 	return outcome == guardrail.Blocked || outcome == guardrail.FailedClosed
-}
-
-func ValidateVerdict(v Verdict, segments []Segment) error {
-	if len(v.categories) > 32 || len(v.redactions) > MaxFindings {
-		return ErrEvaluation
-	}
-	for _, c := range v.categories {
-		if !guardrail.ValidCategory(c) {
-			return ErrEvaluation
-		}
-	}
-	if len(v.redactions) == 0 {
-		return nil
-	}
-	texts := make(map[string]string, len(segments))
-	for _, s := range segments {
-		texts[s.ID] = s.Text
-	}
-	last := map[string]int{}
-	redactions := slices.Clone(v.redactions)
-	sort.SliceStable(redactions, func(i, j int) bool {
-		if redactions[i].Segment == redactions[j].Segment {
-			return redactions[i].Start < redactions[j].Start
-		}
-		return redactions[i].Segment < redactions[j].Segment
-	})
-	for _, r := range redactions {
-		text, ok := texts[r.Segment]
-		if !ok || r.Start < last[r.Segment] || r.End <= r.Start || r.End > len(text) || !utf8.ValidString(text[:r.Start]) || !utf8.ValidString(text[:r.End]) || !utf8.ValidString(r.Replacement) || len(r.Replacement) > 4096 {
-			return ErrEvaluation
-		}
-		last[r.Segment] = r.End
-	}
-	return nil
-}
-
-func transform(segments []Segment, edits []Redaction, action guardrail.Action, masks *Masking) error {
-	edits = slices.Clone(edits)
-	sort.SliceStable(edits, func(i, j int) bool { return edits[i].Start > edits[j].Start })
-	for i := range segments {
-		text := segments[i].Text
-		for _, r := range edits {
-			if r.Segment != segments[i].ID {
-				continue
-			}
-			replacement := r.Replacement
-			if action == guardrail.Mask {
-				if masks == nil {
-					return ErrEvaluation
-				}
-				var err error
-				replacement, err = masks.placeholder(text[r.Start:r.End])
-				if err != nil {
-					return err
-				}
-			}
-			text = text[:r.Start] + replacement + text[r.End:]
-			if len(text) > MaxContentBytes {
-				return ErrEvaluation
-			}
-		}
-		segments[i].Text = text
-	}
-	return nil
-}
-
-func (r compiledEntry) applyFlagged(result Result, request Evaluation, verdict Verdict, masks *Masking) (Result, guardrail.Outcome) {
-	switch {
-	case r.entry.Monitor:
-		return result, guardrail.Monitored
-	case r.entry.Action == guardrail.Annotate:
-		return result, guardrail.Annotated
-	case r.entry.Action == guardrail.Block:
-		return result, guardrail.Blocked
-	}
-	if len(verdict.Redactions()) == 0 {
-		return result, guardrail.FailedClosed
-	}
-	firstRecovery := len(result.Recovery)
-	originals := func() []Segment {
-		if !request.WorkflowRecovery || !r.kind.compresses {
-			return nil
-		}
-		return slices.Collect(func(yield func(Segment) bool) {
-			for _, segment := range result.Segments {
-				if slices.ContainsFunc(verdict.Redactions(), func(redaction Redaction) bool { return redaction.Segment == segment.ID }) && !yield(segment) {
-					return
-				}
-			}
-		})
-	}()
-	if !result.Changed {
-		result.Segments = slices.Clone(result.Segments)
-	}
-	if err := transform(result.Segments, verdict.Redactions(), r.entry.Action, masks); err != nil {
-		return result, guardrail.FailedClosed
-	}
-	result.Recovery = slices.Concat(result.Recovery, originals)
-	if len(originals) > 0 {
-		result.Segments = slices.Collect(func(yield func(Segment) bool) {
-			for _, segment := range result.Segments {
-				index := slices.IndexFunc(originals, func(original Segment) bool { return original.ID == segment.ID })
-				if index >= 0 {
-					if !yield(segment.withText(fmt.Sprintf("%s\n[recovery id: %d]", segment.Text, firstRecovery+index))) {
-						return
-					}
-					continue
-				}
-				if !yield(segment) {
-					return
-				}
-			}
-		})
-	}
-	result.Changed = true
-	if r.entry.Action == guardrail.Mask {
-		return result, guardrail.Masked
-	}
-	return result, guardrail.Redacted
 }
