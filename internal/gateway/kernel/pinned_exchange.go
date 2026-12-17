@@ -64,62 +64,132 @@ func (e *PinnedExchange) RecordEvidence() {
 	e.recordEvidence()
 }
 
+type pinnedRequestSpec struct {
+	method             string
+	endpoint           string
+	validateEndpoint   func(*PinnedExchange, string) (string, error)
+	body               io.Reader
+	contentLength      *int64
+	signBody           []byte
+	headers            http.Header
+	postAuthCopy       http.Header
+	postAuthReplace    http.Header
+	cancelOnAuthCtxErr bool
+	decodeError        func([]byte) *wire.UpstreamError
+}
+
 func (s *Retained) PinnedPost(ctx context.Context, x *Run, p *Pin, endpoint string, body []byte, contentType, accept string, decodeError func([]byte) *wire.UpstreamError) (*PinnedResponse, *AttemptFailure) {
-	exchange := s.beginPinned(ctx, x, p, http.MethodPost)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
-	if err != nil {
-		return nil, exchange.fail(ClassConnect, nil)
-	}
-	req.Header.Set("Content-Type", contentType)
-	req.Header.Set("Accept", accept)
-	req.Header.Set("User-Agent", "olp/gateway")
-	if err := s.services.applySlotCredential(ctx, x, req, p.Provider.Connector(), p.Slot, body, &p.Provider, p.Model); err != nil {
-		if ctx.Err() != nil {
-			return nil, exchange.fail(ClassCancelled, nil)
-		}
-		return nil, exchange.fail(ClassCredential, nil)
-	}
-	return s.doPinnedRequest(ctx, p, exchange, req, decodeError)
+	return s.sendPinned(ctx, x, p, pinnedRequestSpec{
+		method:             http.MethodPost,
+		endpoint:           endpoint,
+		body:               bytes.NewReader(body),
+		signBody:           body,
+		headers:            http.Header{"Content-Type": {contentType}, "Accept": {accept}},
+		cancelOnAuthCtxErr: true,
+		decodeError:        decodeError,
+	})
 }
 
 func (s *Retained) PinnedRequest(ctx context.Context, x *Run, p *Pin, method, endpoint string, body io.Reader, length int64, contentType, accept string, headers http.Header) (*PinnedResponse, *AttemptFailure) {
-	exchange := s.beginPinned(ctx, x, p, method)
-	parsed, err := url.Parse(endpoint)
-	if err != nil || parsed.User != nil {
-		return nil, exchange.fail(ClassConnect, nil)
+	baseHeaders := http.Header{}
+	if accept != "" {
+		baseHeaders.Set("Accept", accept)
 	}
-	validationURL := *parsed
-	validationURL.RawQuery, validationURL.ForceQuery = "", false
-	if _, err := s.Egress.ValidateEndpoint(validationURL.String()); err != nil {
-		return nil, exchange.fail(ClassConnect, nil)
+	if contentType != "" {
+		baseHeaders.Set("Content-Type", contentType)
 	}
-	req, err := http.NewRequestWithContext(ctx, method, parsed.String(), body)
+	var contentLength *int64
+	if body != nil {
+		contentLength = &length
+	}
+	return s.sendPinned(ctx, x, p, pinnedRequestSpec{
+		method:             method,
+		endpoint:           endpoint,
+		validateEndpoint:   s.validatePinnedRequestEndpoint,
+		body:               body,
+		contentLength:      contentLength,
+		headers:            baseHeaders,
+		postAuthReplace:    headers,
+		cancelOnAuthCtxErr: true,
+		decodeError:        openai.ParseErrorBody,
+	})
+}
+
+func (s *Retained) sendPinned(ctx context.Context, x *Run, p *Pin, spec pinnedRequestSpec) (*PinnedResponse, *AttemptFailure) {
+	exchange := s.beginPinned(ctx, x, p, spec.method)
+	req, failure := s.preparePinnedRequest(ctx, exchange, spec)
+	if failure != nil {
+		return nil, failure
+	}
+	return s.doPinnedRequest(ctx, p, exchange, req, spec.decodeError)
+}
+
+func (s *Retained) preparePinnedRequest(ctx context.Context, exchange *PinnedExchange, spec pinnedRequestSpec) (*http.Request, *AttemptFailure) {
+	target := spec.endpoint
+	if spec.validateEndpoint != nil {
+		validated, err := spec.validateEndpoint(exchange, target)
+		if err != nil {
+			return nil, exchange.fail(ClassConnect, nil)
+		}
+		target = validated
+	}
+	req, err := http.NewRequestWithContext(ctx, spec.method, target, spec.body)
 	if err != nil {
 		return nil, exchange.fail(ClassConnect, nil)
 	}
 	req.Header.Set("User-Agent", "olp/gateway")
-	if accept != "" {
-		req.Header.Set("Accept", accept)
+	for name, values := range spec.headers {
+		for _, value := range values {
+			req.Header.Set(name, value)
+		}
 	}
-	if contentType != "" {
-		req.Header.Set("Content-Type", contentType)
+	if spec.contentLength != nil {
+		req.ContentLength = *spec.contentLength
 	}
-	if body != nil {
-		req.ContentLength = length
-	}
-	if err := s.services.applySlotCredential(ctx, x, req, p.Provider.Connector(), p.Slot, nil, &p.Provider, p.Model); err != nil {
-		if ctx.Err() != nil {
+	if err := exchange.bound.authenticate(ctx, req, spec.signBody); err != nil {
+		if spec.cancelOnAuthCtxErr && ctx.Err() != nil {
 			return nil, exchange.fail(ClassCancelled, nil)
 		}
 		return nil, exchange.fail(ClassCredential, nil)
 	}
-	for name, values := range headers {
+	maps.Copy(req.Header, spec.postAuthCopy)
+	for name, values := range spec.postAuthReplace {
 		req.Header.Del(name)
 		for _, value := range values {
 			req.Header.Add(name, value)
 		}
 	}
-	return s.doPinnedRequest(ctx, p, exchange, req, openai.ParseErrorBody)
+	return req, nil
+}
+
+func (s *Retained) validatePinnedRequestEndpoint(_ *PinnedExchange, endpoint string) (string, error) {
+	parsed, err := url.Parse(endpoint)
+	if err != nil || parsed.User != nil {
+		return "", errors.New("invalid pinned endpoint")
+	}
+	validationURL := *parsed
+	validationURL.RawQuery, validationURL.ForceQuery = "", false
+	if _, err := s.Egress.ValidateEndpoint(validationURL.String()); err != nil {
+		return "", err
+	}
+	return parsed.String(), nil
+}
+
+func validateBoundEndpoint(exchange *PinnedExchange, endpoint string) (string, error) {
+	if err := exchange.bound.validateEndpoint(endpoint); err != nil {
+		return "", err
+	}
+	return endpoint, nil
+}
+
+func pinnedAcceptHeader(x *Run) string {
+	if x.Input.mode == "streaming" && (x.Identity.family == wire.GeminiInteractions || x.Identity.family == wire.Responses) {
+		return "text/event-stream"
+	}
+	if x.Bindings.PinnedBinary {
+		return "application/binary"
+	}
+	return "application/json"
 }
 
 func (s *Retained) beginPinned(ctx context.Context, x *Run, p *Pin, method string) *PinnedExchange {
@@ -282,30 +352,7 @@ func (s *Settlement) SettlePinnedHold(ctx context.Context, hold *dispatchHold) {
 	if hold == nil || hold.settled {
 		return
 	}
-	var latest *PinnedExchange
-	settled := admission.TokenUsage{Credit: true}
-	var reconciled bool
-	for _, exchange := range hold.pinned {
-		exchange.end()
-		if !exchange.state.dispatched.Load() {
-			continue
-		}
-		latest = exchange
-		fact := exchange.Fact()
-		usage := quota.SettledAttemptUsage(fact, hold.demand)
-		if usage == nil {
-			settled.Input = quota.AddBounded(settled.Input, hold.demand.Input)
-			settled.Output = quota.AddBounded(settled.Output, hold.demand.Output)
-			settled.Total = quota.AddBounded(settled.Total, hold.demand.Total)
-			settled.Credit = false
-			continue
-		}
-		reconciled = true
-		settled.Input = quota.AddBounded(settled.Input, usage.Input)
-		settled.Output = quota.AddBounded(settled.Output, usage.Output)
-		settled.Total = quota.AddBounded(settled.Total, usage.Total)
-		settled.Credit = settled.Credit && usage.Credit
-	}
+	latest, settled, reconciled := collectPinnedSettlement(hold)
 	if latest == nil {
 		s.ReleaseHold(ctx, hold)
 		return
@@ -319,6 +366,41 @@ func (s *Settlement) SettlePinnedHold(ctx context.Context, hold *dispatchHold) {
 		hold.probed = false
 		s.health.Record(hold.provider, *latest.Fact(), true)
 	}
+}
+
+func collectPinnedSettlement(hold *dispatchHold) (*PinnedExchange, admission.TokenUsage, bool) {
+	var latest *PinnedExchange
+	settled := admission.TokenUsage{Credit: true}
+	reconciled := false
+	for _, exchange := range hold.pinned {
+		exchange.end()
+		if !exchange.state.dispatched.Load() {
+			continue
+		}
+		latest = exchange
+		var matched bool
+		settled, matched = accumulatePinnedUsage(settled, exchange.Fact(), hold.demand)
+		reconciled = reconciled || matched
+	}
+	return latest, settled, reconciled
+}
+
+func accumulatePinnedUsage(settled admission.TokenUsage, fact *events.AttemptFact, demand quota.TokenDemand) (admission.TokenUsage, bool) {
+	usage := quota.SettledAttemptUsage(fact, demand)
+	if usage == nil {
+		return admission.TokenUsage{
+			Input:  quota.AddBounded(settled.Input, demand.Input),
+			Output: quota.AddBounded(settled.Output, demand.Output),
+			Total:  quota.AddBounded(settled.Total, demand.Total),
+			Credit: false,
+		}, false
+	}
+	return admission.TokenUsage{
+		Input:  quota.AddBounded(settled.Input, usage.Input),
+		Output: quota.AddBounded(settled.Output, usage.Output),
+		Total:  quota.AddBounded(settled.Total, usage.Total),
+		Credit: settled.Credit && usage.Credit,
+	}, true
 }
 
 func DeliveryState[T ~int | ~int64](written T) usage.ClientState {
@@ -378,19 +460,21 @@ func (r PinnedUploadSource) Read(buffer []byte) (int, error) {
 
 func (s *Retained) PinnedUpload(ctx context.Context, x *Run, p *Pin, endpoint, contentType string, body io.Reader, finishUpload func() error) (*PinnedResponse, *AttemptFailure) {
 	exchange := s.beginPinned(ctx, x, p, http.MethodPost)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, body)
-	if err != nil {
-		return nil, exchange.fail(ClassConnect, nil)
+	req, failure := s.preparePinnedRequest(ctx, exchange, pinnedRequestSpec{
+		method:       http.MethodPost,
+		endpoint:     endpoint,
+		body:         body,
+		headers:      http.Header{"Content-Type": {contentType}, "Accept": {"application/json"}},
+		postAuthCopy: x.Bindings.PinnedHeaders,
+	})
+	if failure != nil {
+		return nil, failure
 	}
-	req.Header.Set("Content-Type", contentType)
-	req.Header.Set("User-Agent", "olp/gateway")
-	req.Header.Set("Accept", "application/json")
-	if err := s.services.applySlotCredential(ctx, x, req, p.Provider.Connector(), p.Slot, nil, &p.Provider, p.Model); err != nil {
-		return nil, exchange.fail(ClassCredential, nil)
-	}
-	maps.Copy(req.Header, x.Bindings.PinnedHeaders)
 	resp, failure := s.doPinnedRequest(ctx, p, exchange, req, openai.ParseErrorBody)
-	sendErr := finishUpload()
+	return finishPinnedUpload(exchange, resp, failure, finishUpload())
+}
+
+func finishPinnedUpload(exchange *PinnedExchange, resp *PinnedResponse, failure *AttemptFailure, sendErr error) (*PinnedResponse, *AttemptFailure) {
 	if failure != nil {
 		if failure.Status == 0 && errors.Is(sendErr, errPinnedUploadRead) {
 			exchange.Fact().LocalRefusal = true
@@ -410,40 +494,27 @@ func PinnedUploadReadError(err error) error {
 }
 
 func (s *Retained) PinnedDo(ctx context.Context, x *Run, p *Pin, method, endpoint string, body []byte, contentType string) (*PinnedResponse, *AttemptFailure) {
-	exchange := s.beginPinned(ctx, x, p, method)
-	if err := exchange.bound.validateEndpoint(endpoint); err != nil {
-		return nil, exchange.fail(ClassConnect, nil)
-	}
 	var reader io.Reader
 	if body != nil {
 		reader = bytes.NewReader(body)
 	}
-	req, err := exchange.bound.request(ctx, method, endpoint, reader, make(http.Header))
-	if err != nil {
-		return nil, exchange.fail(ClassConnect, nil)
-	}
+	baseHeaders := http.Header{"Accept": {pinnedAcceptHeader(x)}}
 	if contentType != "" {
-		req.Header.Set("Content-Type", contentType)
+		baseHeaders.Set("Content-Type", contentType)
 	}
-	req.Header.Set("User-Agent", "olp/gateway")
-	accept := "application/json"
-	if x.Bindings.PinnedBinary {
-		accept = "application/binary"
-	}
-	req.Header.Set("Accept", accept)
-	if x.Input.mode == "streaming" && (x.Identity.family == wire.GeminiInteractions || x.Identity.family == wire.Responses) {
-		req.Header.Set("Accept", "text/event-stream")
-	}
-	if err := exchange.bound.authenticate(ctx, req, body); err != nil {
-		if ctx.Err() != nil {
-			return nil, exchange.fail(ClassCancelled, nil)
-		}
-		return nil, exchange.fail(ClassCredential, nil)
-	}
-	maps.Copy(req.Header, x.Bindings.PinnedHeaders)
 	// Skills use the GA contract the pinned SDK parses (id-addressed
 	// versions, latest_version_id). The dated beta header would opt
 	// into legacy response shapes with incompatible identities, so
 	// it is deliberately not sent.
-	return s.doPinnedRequest(ctx, p, exchange, req, openai.ParseErrorBody)
+	return s.sendPinned(ctx, x, p, pinnedRequestSpec{
+		method:             method,
+		endpoint:           endpoint,
+		validateEndpoint:   validateBoundEndpoint,
+		body:               reader,
+		signBody:           body,
+		headers:            baseHeaders,
+		postAuthCopy:       x.Bindings.PinnedHeaders,
+		cancelOnAuthCtxErr: true,
+		decodeError:        openai.ParseErrorBody,
+	})
 }

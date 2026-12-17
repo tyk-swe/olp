@@ -264,103 +264,206 @@ func discoveredChild(parent *resources.Resource, kind, id string, item oif.Value
 	return &child, nil
 }
 
+type genericProjection struct {
+	surface     surface
+	resource    *resources.Resource
+	endpoint    retained.Endpoint
+	nativeItems map[string]oif.Value
+	resultFiles map[string]bool
+}
+
 func (s surface) projectGeneric(ctx context.Context, resource *resources.Resource, e retained.Endpoint, source oif.Document, rewrite retained.PreparedRewrite) ([]byte, error) {
-	nativeItems := map[string]oif.Value{}
-	if e.Action == "list" {
-		items, _ := source.Root().Lookup(e.Collection)
-		for _, item := range items.Elements() {
-			identity, _ := item.Lookup(e.Identity)
-			if id, valid := identity.Text(); valid {
-				nativeItems[id] = item
-			}
-		}
-	}
-	resultFiles := map[string]bool{}
-	if e.Operation == "fine_tuning" {
-		if files, present := source.Root().Lookup("result_files"); present && files.Kind() == oif.Array {
-			for _, file := range files.Elements() {
-				if id, ok := file.Text(); ok {
-					resultFiles[id] = true
-				}
-			}
-		}
+	p := genericProjection{
+		surface:     s,
+		resource:    resource,
+		endpoint:    e,
+		nativeItems: indexNativeItems(e, source),
+		resultFiles: indexResultFiles(e, source),
 	}
 	projected, err := rewrite.Bind(func(kind, id string) (string, error) {
-		if resource == nil {
-			return "", resources.ErrNotFound
-		}
-		if kind == resource.Kind && id == resource.UpstreamID {
-			return resource.ID, nil
-		}
-		identity := resource.NativeIdentity()
-		identity.Kind, identity.UpstreamID = kind, id
-		identity.ParentID = nil
-		if kind == e.Kind {
-			if e.Action == "list" {
-				identity.ParentID = &resource.UUID
-			} else {
-				identity.ParentID = resource.ParentID
-			}
-		} else if kind == "skill_version" && resource.Kind == "skill" {
-			identity.ParentID = &resource.UUID
-		} else if resource.ParentID != nil && len(e.Ancestors) > 0 && kind == e.Ancestors[len(e.Ancestors)-1] {
-			parent, findErr := s.store.GetByUUID(ctx, *resource.ParentID, resource.APIKeyID)
-			if findErr != nil {
-				return "", bindingStoreError(findErr)
-			}
-			if parent.Kind != kind || parent.UpstreamID != id {
-				return "", resources.ErrNotFound
-			}
-			return parent.ID, nil
-		}
-		bound, findErr := s.resultReference(ctx, e, resource, identity)
-		if errors.Is(findErr, resources.ErrNotFound) && kind == resources.KindFile {
-			strictIdentity := identity
-			strictIdentity.Kind = resources.KindStrictFile
-			bound, findErr = s.resultReference(ctx, e, resource, strictIdentity)
-		}
-		resultFile := kind == resources.KindFile && resultFiles[id]
-		if errors.Is(findErr, resources.ErrNotFound) && (kind == e.Kind && e.Action == "list" && len(e.Ancestors) > 0 || kind == "skill_version" && resource.Kind == "skill" || resultFile) {
-			child, childErr := discoveredChild(resource, kind, id, nativeItems[id], e, s.kernel.Entry.Now())
-			if childErr != nil {
-				return "", childErr
-			}
-			if resultFile {
-				child.ContractVersion = nil
-				child.Metadata, _ = json.Marshal(map[string]string{"upstream_model": refs.ResourceModel(resource), "file_operation": "fine_tuning", "purpose": "fine-tune-results"})
-			}
-			var submission []uuid.UUID
-			if kind == "eval_run" {
-				metadata, _ := nativeItems[id].Lookup("metadata")
-				if marker, present := metadata.Lookup(resources.RetainedSubmissionMarkerField); present && marker.Kind() != oif.Null {
-					text, valid := marker.Text()
-					original, err := uuid.Parse(text)
-					if !valid || err != nil || original == uuid.Nil || original.String() != text {
-						return "", resources.ErrContract
-					}
-					submission = append(submission, original)
-				}
-			}
-			bound, findErr = s.lifecycle.BindDiscovered(ctx, child, submission...)
-		}
-		if findErr != nil {
-			return "", bindingStoreError(findErr)
-		}
-		if kind == "fine_tuning_checkpoint" && nativeItems[id].Kind() == oif.Object {
-			checkpoint, err := oif.ParseJSON([]byte(nativeItems[id].Raw()), oif.Limits{AllowDuplicateKeys: true, MaxBytes: pinned.RetainedBodyLimit})
-			if err != nil {
-				return "", err
-			}
-			if err := s.retained.DiscoverRetainedModels(ctx, bound, checkpoint); err != nil {
-				return "", bindingStoreError(err)
-			}
-		}
-		return bound.ID, nil
+		return p.bindReference(ctx, kind, id)
 	})
 	if err != nil {
 		return nil, err
 	}
 	return projected.Bytes(), nil
+}
+
+func indexNativeItems(e retained.Endpoint, source oif.Document) map[string]oif.Value {
+	if e.Action != "list" {
+		return nil
+	}
+	nativeItems := map[string]oif.Value{}
+	items, _ := source.Root().Lookup(e.Collection)
+	for _, item := range items.Elements() {
+		identity, _ := item.Lookup(e.Identity)
+		if id, valid := identity.Text(); valid {
+			nativeItems[id] = item
+		}
+	}
+	return nativeItems
+}
+
+func indexResultFiles(e retained.Endpoint, source oif.Document) map[string]bool {
+	if e.Operation != "fine_tuning" {
+		return nil
+	}
+	files, present := source.Root().Lookup("result_files")
+	if !present || files.Kind() != oif.Array {
+		return nil
+	}
+	resultFiles := map[string]bool{}
+	for _, file := range files.Elements() {
+		if id, ok := file.Text(); ok {
+			resultFiles[id] = true
+		}
+	}
+	return resultFiles
+}
+
+func (p genericProjection) bindReference(ctx context.Context, kind, id string) (string, error) {
+	if p.resource == nil {
+		return "", resources.ErrNotFound
+	}
+	if kind == p.resource.Kind && id == p.resource.UpstreamID {
+		return p.resource.ID, nil
+	}
+	identity, isAncestor := p.resolveParentIdentity(kind, id)
+	if isAncestor {
+		return p.resolveAncestor(ctx, kind, id)
+	}
+	bound, err := p.lookupOrDiscover(ctx, identity, kind, id)
+	if err != nil {
+		return "", err
+	}
+	if err := p.discoverCheckpointModels(ctx, bound, kind, id); err != nil {
+		return "", err
+	}
+	return bound.ID, nil
+}
+
+func (p genericProjection) resolveParentIdentity(kind, id string) (resources.NativeIdentity, bool) {
+	identity := p.resource.NativeIdentity()
+	identity.Kind, identity.UpstreamID, identity.ParentID = kind, id, nil
+	switch {
+	case kind == p.endpoint.Kind:
+		if p.endpoint.Action == "list" {
+			identity.ParentID = &p.resource.UUID
+		} else {
+			identity.ParentID = p.resource.ParentID
+		}
+		return identity, false
+	case kind == "skill_version" && p.resource.Kind == "skill":
+		identity.ParentID = &p.resource.UUID
+		return identity, false
+	case p.resource.ParentID != nil && len(p.endpoint.Ancestors) > 0 && kind == p.endpoint.Ancestors[len(p.endpoint.Ancestors)-1]:
+		return resources.NativeIdentity{}, true
+	default:
+		return identity, false
+	}
+}
+
+func (p genericProjection) resolveAncestor(ctx context.Context, kind, id string) (string, error) {
+	parent, err := p.surface.store.GetByUUID(ctx, *p.resource.ParentID, p.resource.APIKeyID)
+	if err != nil {
+		return "", bindingStoreError(err)
+	}
+	if parent.Kind != kind || parent.UpstreamID != id {
+		return "", resources.ErrNotFound
+	}
+	return parent.ID, nil
+}
+
+func (p genericProjection) lookupReference(ctx context.Context, identity resources.NativeIdentity) (*resources.Resource, error) {
+	bound, err := p.surface.resultReference(ctx, p.endpoint, p.resource, identity)
+	if errors.Is(err, resources.ErrNotFound) && identity.Kind == resources.KindFile {
+		strictIdentity := identity
+		strictIdentity.Kind = resources.KindStrictFile
+		return p.surface.resultReference(ctx, p.endpoint, p.resource, strictIdentity)
+	}
+	return bound, err
+}
+
+func (p genericProjection) lookupOrDiscover(ctx context.Context, identity resources.NativeIdentity, kind, id string) (*resources.Resource, error) {
+	bound, err := p.lookupReference(ctx, identity)
+	if err == nil {
+		return bound, nil
+	}
+	if !errors.Is(err, resources.ErrNotFound) || !p.canDiscoverChild(kind, id) {
+		return nil, bindingStoreError(err)
+	}
+	return p.discoverChild(ctx, kind, id)
+}
+
+func (p genericProjection) canDiscoverChild(kind, id string) bool {
+	if kind == p.endpoint.Kind && p.endpoint.Action == "list" && len(p.endpoint.Ancestors) > 0 {
+		return true
+	}
+	if kind == "skill_version" && p.resource.Kind == "skill" {
+		return true
+	}
+	return p.isResultFile(kind, id)
+}
+
+func (p genericProjection) isResultFile(kind, id string) bool {
+	return kind == resources.KindFile && p.resultFiles[id]
+}
+
+func (p genericProjection) discoverChild(ctx context.Context, kind, id string) (*resources.Resource, error) {
+	item := p.nativeItems[id]
+	child, err := discoveredChild(p.resource, kind, id, item, p.endpoint, p.surface.kernel.Entry.Now())
+	if err != nil {
+		return nil, err
+	}
+	if p.isResultFile(kind, id) {
+		child.ContractVersion = nil
+		child.Metadata, _ = json.Marshal(map[string]string{
+			"upstream_model": refs.ResourceModel(p.resource),
+			"file_operation": "fine_tuning",
+			"purpose":        "fine-tune-results",
+		})
+	}
+	submission, err := evalRunSubmissionMarker(kind, item)
+	if err != nil {
+		return nil, err
+	}
+	bound, err := p.surface.lifecycle.BindDiscovered(ctx, child, submission...)
+	if err != nil {
+		return nil, bindingStoreError(err)
+	}
+	return bound, nil
+}
+
+func evalRunSubmissionMarker(kind string, item oif.Value) ([]uuid.UUID, error) {
+	if kind != "eval_run" {
+		return nil, nil
+	}
+	metadata, _ := item.Lookup("metadata")
+	marker, present := metadata.Lookup(resources.RetainedSubmissionMarkerField)
+	if !present || marker.Kind() == oif.Null {
+		return nil, nil
+	}
+	text, valid := marker.Text()
+	original, err := uuid.Parse(text)
+	if !valid || err != nil || original == uuid.Nil || original.String() != text {
+		return nil, resources.ErrContract
+	}
+	return []uuid.UUID{original}, nil
+}
+
+func (p genericProjection) discoverCheckpointModels(ctx context.Context, bound *resources.Resource, kind, id string) error {
+	item := p.nativeItems[id]
+	if kind != "fine_tuning_checkpoint" || item.Kind() != oif.Object {
+		return nil
+	}
+	checkpoint, err := oif.ParseJSON([]byte(item.Raw()), oif.Limits{AllowDuplicateKeys: true, MaxBytes: pinned.RetainedBodyLimit})
+	if err != nil {
+		return err
+	}
+	if err := p.surface.retained.DiscoverRetainedModels(ctx, bound, checkpoint); err != nil {
+		return bindingStoreError(err)
+	}
+	return nil
 }
 
 func (s surface) resultReference(ctx context.Context, e retained.Endpoint, owner *resources.Resource, identity resources.NativeIdentity) (*resources.Resource, error) {

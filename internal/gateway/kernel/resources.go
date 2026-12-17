@@ -82,6 +82,19 @@ func ResourceDemand(x *Run) quota.TokenDemand {
 
 type RetainedSlotQualifier func(*routing.Provider, *routing.Slot, string) bool
 
+type pinQuery struct {
+	retained       *Retained
+	x              *Run
+	route          *routing.Route
+	operation      string
+	surface        string
+	mode           string
+	demand         quota.TokenDemand
+	bound          *resources.Resource
+	qualified      func(*routing.Provider, string) bool
+	slotQualifiers []RetainedSlotQualifier
+}
+
 func (s *Retained) SelectBoundPinSurface(ctx context.Context, x *Run, route *routing.Route, operation, surface, mode string, demand quota.TokenDemand, bound *resources.Resource, qualified func(*routing.Provider, string) bool, slotQualifiers ...RetainedSlotQualifier) (*Pin, *fault.Error) {
 	if e := s.plan.CheckRouteFidelity(ctx, route); e != nil {
 		return nil, e
@@ -89,97 +102,124 @@ func (s *Retained) SelectBoundPinSurface(ctx context.Context, x *Run, route *rou
 	if e := x.CheckBody(route); e != nil {
 		return nil, e
 	}
-	snapshot := x.Identity.release.Snapshot()
 	// Pinned work must select a target on this route rather than delegate.
 	x.Plan.Budget.fixed = true
-	qualifiesSlot := func(provider *routing.Provider, slot *routing.Slot, model string) bool {
-		for _, qualify := range slotQualifiers {
-			if qualify != nil && !qualify(provider, slot, model) {
-				return false
-			}
-		}
-		return true
+	q := pinQuery{
+		retained:       s,
+		x:              x,
+		route:          route,
+		operation:      operation,
+		surface:        surface,
+		mode:           mode,
+		demand:         demand,
+		bound:          bound,
+		qualified:      qualified,
+		slotQualifiers: slotQualifiers,
 	}
-	options := s.plan.selectionOptions(ctx, x)
-	options.Prepare = func(p routing.Provider, t routing.Target) (*routing.CandidatePreparation, error) {
-		if bound != nil && (bound.ProviderID != p.ID || bound.ProviderRevisionID != p.RevisionID || bound.TargetID != t.ID) {
-			return nil, errors.New("resource affinity unavailable")
-		}
-		if !qualified(&p, t.ProviderModel) {
-			if operation == "generation" {
-				return nil, uncertifiedCapability()
-			}
-			return nil, errors.New("provider capability unavailable")
-		}
-		if len(slotQualifiers) > 0 {
-			attempt := routing.Attempt{ProviderID: p.ID, UpstreamModel: t.ProviderModel}
-			for i := range p.Slots {
-				slot := &p.Slots[i]
-				if bound != nil && (bound.SlotID != slot.ID || !refs.SameCredential(bound.CredentialID, slot.CredentialID)) {
-					continue
-				}
-				if qualifiesSlot(&p, slot, t.ProviderModel) && s.plan.slotAvailable(x, attempt, &p, slot) && !s.health.Cooling(ctx, p.ID, slot) {
-					return nil, nil
-				}
-			}
-			return nil, errors.New("credential model authority unavailable")
-		}
-		return nil, nil
-	}
-	plan, err := routing.Select(x.Snapshot(), route.Slug, operation, surface, mode, x.Plan.Leg.affinity, options)
-	if err != nil {
-		return nil, fault.Request(err)
-	}
-	if len(plan.Attempts) == 0 {
-		if operation == "generation" {
-			session := planningSession{kind: surfacePlanning, operation: operation, surface: surface, mode: mode}
-			if failure := session.unsupportedRequest(plan.Decisions); failure != nil {
-				return nil, failure
-			}
-		}
-		return nil, x.Plan.noEligibleTargets(plan, route.Slug)
-	}
-	attempt := plan.Attempts[0]
-	provider, ok := snapshot.FindProvider(attempt.ProviderID)
-	if !ok {
-		return nil, selectionError(&routing.SelectionError{Code: routing.NoEligibleTargets}, route.Slug)
-	}
-	if e := x.CheckCallerTarget(&provider, attempt.UpstreamModel); e != nil {
+	plan, e := q.selectPlan(ctx)
+	if e != nil {
 		return nil, e
 	}
-	var target routing.Target
-	for _, candidate := range route.Targets {
-		if candidate.ID == attempt.TargetID {
-			target = candidate
-			break
-		}
-	}
-	if target.ID == "" {
-		return nil, selectionError(&routing.SelectionError{Code: routing.NoEligibleTargets}, route.Slug)
+	attempt, provider, target, e := q.resolveSelectedTarget(plan)
+	if e != nil {
+		return nil, e
 	}
 	x.Plan.Leg.decisions, x.Plan.Leg.policy = plan.Decisions, plan.Policy
 	x.Plan.Leg.budget = 1
 	x.Plan.Leg.attempts = plan.Attempts[:1]
-	deadline := s.Now().Add(time.Duration(route.OverallTimeout) * time.Millisecond)
-	if mode == "realtime" || mode == "webrtc" {
-		var ok bool
-		deadline, ok = ctx.Deadline()
-		if !ok {
-			return nil, fault.ServerError(http.StatusInternalServerError, "internal_error", "Realtime admission requires a session deadline.")
+	deadline, e := q.pinDeadline(ctx)
+	if e != nil {
+		return nil, e
+	}
+	return q.admitPinnedSlot(ctx, attempt, provider, target, deadline)
+}
+
+func (q pinQuery) selectPlan(ctx context.Context) (routing.Plan, *fault.Error) {
+	options := q.retained.plan.selectionOptions(ctx, q.x)
+	options.Prepare = func(p routing.Provider, t routing.Target) (*routing.CandidatePreparation, error) {
+		return q.prepareCandidate(ctx, p, t)
+	}
+	plan, err := routing.Select(q.x.Snapshot(), q.route.Slug, q.operation, q.surface, q.mode, q.x.Plan.Leg.affinity, options)
+	if err != nil {
+		return routing.Plan{}, fault.Request(err)
+	}
+	if len(plan.Attempts) > 0 {
+		return plan, nil
+	}
+	if q.operation == "generation" {
+		session := planningSession{kind: surfacePlanning, operation: q.operation, surface: q.surface, mode: q.mode}
+		if failure := session.unsupportedRequest(plan.Decisions); failure != nil {
+			return routing.Plan{}, failure
 		}
 	}
+	return routing.Plan{}, q.x.Plan.noEligibleTargets(plan, q.route.Slug)
+}
+
+func (q pinQuery) prepareCandidate(ctx context.Context, p routing.Provider, t routing.Target) (*routing.CandidatePreparation, error) {
+	if q.bound != nil && (q.bound.ProviderID != p.ID || q.bound.ProviderRevisionID != p.RevisionID || q.bound.TargetID != t.ID) {
+		return nil, errors.New("resource affinity unavailable")
+	}
+	if !q.qualified(&p, t.ProviderModel) {
+		if q.operation == "generation" {
+			return nil, uncertifiedCapability()
+		}
+		return nil, errors.New("provider capability unavailable")
+	}
+	if len(q.slotQualifiers) == 0 {
+		return nil, nil
+	}
+	attempt := routing.Attempt{ProviderID: p.ID, UpstreamModel: t.ProviderModel}
+	for i := range p.Slots {
+		if q.slotMatches(ctx, attempt, &p, &p.Slots[i]) {
+			return nil, nil
+		}
+	}
+	return nil, errors.New("credential model authority unavailable")
+}
+
+func (q pinQuery) resolveSelectedTarget(plan routing.Plan) (routing.Attempt, routing.Provider, routing.Target, *fault.Error) {
+	attempt := plan.Attempts[0]
+	provider, ok := q.x.Identity.release.Snapshot().FindProvider(attempt.ProviderID)
+	if !ok {
+		return routing.Attempt{}, routing.Provider{}, routing.Target{}, selectionError(&routing.SelectionError{Code: routing.NoEligibleTargets}, q.route.Slug)
+	}
+	if e := q.x.CheckCallerTarget(&provider, attempt.UpstreamModel); e != nil {
+		return routing.Attempt{}, routing.Provider{}, routing.Target{}, e
+	}
+	target, found := routeTarget(q.route, attempt.TargetID)
+	if !found {
+		return routing.Attempt{}, routing.Provider{}, routing.Target{}, selectionError(&routing.SelectionError{Code: routing.NoEligibleTargets}, q.route.Slug)
+	}
+	return attempt, provider, target, nil
+}
+
+func routeTarget(route *routing.Route, targetID string) (routing.Target, bool) {
+	for _, candidate := range route.Targets {
+		if candidate.ID == targetID {
+			return candidate, true
+		}
+	}
+	return routing.Target{}, false
+}
+
+func (q pinQuery) pinDeadline(ctx context.Context) (time.Time, *fault.Error) {
+	if q.mode == "realtime" || q.mode == "webrtc" {
+		deadline, ok := ctx.Deadline()
+		if !ok {
+			return time.Time{}, fault.ServerError(http.StatusInternalServerError, "internal_error", "Realtime admission requires a session deadline.")
+		}
+		return deadline, nil
+	}
+	return q.retained.Now().Add(time.Duration(q.route.OverallTimeout) * time.Millisecond), nil
+}
+
+func (q pinQuery) admitPinnedSlot(ctx context.Context, attempt routing.Attempt, provider routing.Provider, target routing.Target, deadline time.Time) (*Pin, *fault.Error) {
 	for i := range provider.Slots {
 		slot := &provider.Slots[i]
-		if bound != nil && (bound.SlotID != slot.ID || !refs.SameCredential(bound.CredentialID, slot.CredentialID)) {
+		if !q.slotMatches(ctx, attempt, &provider, slot) {
 			continue
 		}
-		if !qualifiesSlot(&provider, slot, attempt.UpstreamModel) {
-			continue
-		}
-		if !s.plan.slotAvailable(x, attempt, &provider, slot) || s.health.Cooling(ctx, provider.ID, slot) {
-			continue
-		}
-		gate := s.executor.gateAttempt(ctx, x, attempt, &provider, slot, demand, deadline)
+		gate := q.retained.executor.gateAttempt(ctx, q.x, attempt, &provider, slot, q.demand, deadline)
 		switch gate.verdict {
 		case gateAdmitted:
 			return &Pin{Binding: pinned.Binding{Target: target, Provider: provider, Attempt: attempt, Slot: *slot, Model: attempt.UpstreamModel}, Hold: gate.hold}, nil
@@ -189,7 +229,26 @@ func (s *Retained) SelectBoundPinSurface(ctx context.Context, x *Run, route *rou
 			return nil, (&AttemptFailure{class: ClassTimeout}).Fault()
 		}
 	}
-	return nil, fault.ServerError(http.StatusServiceUnavailable, "upstream_unavailable", "No credential slot is currently able to serve `"+route.Slug+"`.")
+	return nil, fault.ServerError(http.StatusServiceUnavailable, "upstream_unavailable", "No credential slot is currently able to serve `"+q.route.Slug+"`.")
+}
+
+func (q pinQuery) slotMatches(ctx context.Context, attempt routing.Attempt, provider *routing.Provider, slot *routing.Slot) bool {
+	if q.bound != nil && (q.bound.SlotID != slot.ID || !refs.SameCredential(q.bound.CredentialID, slot.CredentialID)) {
+		return false
+	}
+	if !q.qualifiesSlot(provider, slot, attempt.UpstreamModel) {
+		return false
+	}
+	return q.retained.plan.slotAvailable(q.x, attempt, provider, slot) && !q.retained.health.Cooling(ctx, provider.ID, slot)
+}
+
+func (q pinQuery) qualifiesSlot(provider *routing.Provider, slot *routing.Slot, model string) bool {
+	for _, qualify := range q.slotQualifiers {
+		if qualify != nil && !qualify(provider, slot, model) {
+			return false
+		}
+	}
+	return true
 }
 
 func UpstreamError(f *AttemptFailure) *fault.Error {
