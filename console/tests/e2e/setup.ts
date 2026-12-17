@@ -1,6 +1,7 @@
 import { askPlayground, expect, owner, route, session, test } from './journey';
 
 test('an operator sets up the installation and brings a route online', async ({ page, vendor }) => {
+  const provider = 'browser-vendor';
   await test.step('create the owner account', async () => {
     await page.goto('/');
     await expect(page).toHaveURL(/\/setup$/);
@@ -16,7 +17,7 @@ test('an operator sets up the installation and brings a route online', async ({ 
   await test.step('connect and activate a provider', async () => {
     await page.getByRole('link', { name: 'Connect a provider' }).click();
     await page.getByRole('combobox', { name: 'Provider' }).selectOption({ label: 'OpenAI-compatible' });
-    await page.getByRole('textbox', { name: 'Provider name' }).fill('browser-vendor');
+    await page.getByRole('textbox', { name: 'Provider name' }).fill(provider);
     await page.getByRole('textbox', { name: 'Endpoint' }).fill(vendor.endpoint);
     await page.getByRole('textbox', { name: 'API key' }).fill(vendor.secret);
     await page.getByRole('button', { name: 'Connect & discover models' }).click();
@@ -28,9 +29,9 @@ test('an operator sets up the installation and brings a route online', async ({ 
   await test.step('publish a route to it', async () => {
     await page.getByRole('link', { name: 'Create a route' }).click();
     await page.getByRole('textbox', { name: 'Model slug' }).fill(route);
-    const targetModel = page.getByRole('combobox', { name: 'Provider model' });
-    await expect(targetModel).toContainText(vendor.model);
-    await targetModel.selectOption({ index: 1 });
+    await page
+      .getByRole('combobox', { name: 'Provider model' })
+      .selectOption({ label: `${provider} · ${vendor.model}` });
     await page.getByText('Protocol, fidelity & tool execution', { exact: true }).click();
     await page
       .getByRole('combobox', { name: 'Fidelity mode' })

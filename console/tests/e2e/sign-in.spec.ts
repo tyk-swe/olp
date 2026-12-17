@@ -105,6 +105,6 @@ test('installation branding restyles the sign-in page for signed-out visitors', 
       (response) => response.url().endsWith('/api/v1/branding') && response.request().method() === 'PUT'
     );
     await saveButton.click();
-    await restored;
+    expect((await restored).status()).toBe(200);
   }
 });

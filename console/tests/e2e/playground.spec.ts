@@ -7,9 +7,9 @@ for (const streamed of [false, true]) {
   }) => {
     const result = await askPlayground(page, streamed);
 
+    await expect(result.getByRole('heading', { name: streamed ? 'Frames' : 'Text', exact: true })).toBeVisible();
     await expect(result).toContainText(vendor.answer);
-    await expect(result.getByText('Total tokens', { exact: true }).locator('..')).toContainText(
-      String(vendor.inputTokens + vendor.outputTokens)
-    );
+    const total = result.getByText('Total tokens', { exact: true }).locator('..').getByRole('definition');
+    await expect(total).toHaveText(String(vendor.inputTokens + vendor.outputTokens));
   });
 }
