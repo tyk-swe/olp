@@ -1,28 +1,30 @@
 # syntax=docker/dockerfile:1
 FROM golang:1.27.5-trixie@sha256:0927a69e8e51ee2a7c8a9eebd81faf0dc9b363f3192a7e84f8c9b41635565f3c AS go-build
 ARG TARGETARCH
-ARG OLP_VERSION
-# The release workflow builds with the release tag, so the binary trusts only
-# release signing keys for the documents it embeds.
-ARG OLP_GO_TAGS=
 ARG BUILDKIT_SBOM_SCAN_STAGE=true
 WORKDIR /src
 ENV CGO_ENABLED=1 GOTOOLCHAIN=local
 SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
-RUN test "$(go env GOARCH)" = "$TARGETARCH"
-COPY go.mod go.sum package.json ./
+RUN test "$(go env GOARCH)" = "$TARGETARCH" && \
+    install -d -m 0700 /rootfs/run/olp/secrets && install -d -m 0755 /rootfs/run/olp/database
+COPY go.mod go.sum ./
 RUN go mod download
-COPY cmd ./cmd
-COPY internal ./internal
-COPY management ./management
-COPY plugin ./plugin
-RUN version=$(sed -n 's/  "version": "\([^" ]*\)",/\1/p' package.json) && \
-    test -n "$version" && test "${OLP_VERSION:-$version}" = "$version" && \
-    mkdir -p /out && go build -mod=readonly -trimpath -tags="$OLP_GO_TAGS" \
-      -ldflags="-s -w -X main.Version=$version" -o /out/olp ./cmd/olp
-RUN go version -m /out/olp > /out/go-build-info.txt && ldd /out/olp > /out/native-link.txt
-RUN cp internal/domain/operations/tokenization/estimate/ranks/LICENSE /out/TIKTOKEN-LICENSE
-RUN install -d -m 0700 /rootfs/run/olp/secrets && install -d -m 0755 /rootfs/run/olp/database
+COPY --parents --exclude=**/*_test.go --exclude=**/testdata \
+    cmd/olp internal management/*.go management/management.json plugin/abi package.json ./
+ARG OLP_VERSION
+# The release workflow builds with the release tag, so the binary trusts only
+# release signing keys for the documents it embeds.
+ARG OLP_GO_TAGS=
+RUN --mount=type=cache,target=/root/.cache/go-build <<'EOF'
+version=$(sed -n 's/  "version": "\([^" ]*\)",/\1/p' package.json)
+test -n "$version"
+test "${OLP_VERSION:-$version}" = "$version"
+go build -mod=readonly -trimpath -tags="$OLP_GO_TAGS" \
+    -ldflags="-s -w -X main.Version=$version" -o /out/olp ./cmd/olp
+go version -m /out/olp > /out/go-build-info.txt
+ldd /out/olp > /out/native-link.txt
+cp internal/domain/operations/tokenization/estimate/ranks/LICENSE /out/TIKTOKEN-LICENSE
+EOF
 
 FROM node:26.15.0-alpine@sha256:86e5f875d14818ce8131f24a3e8936c20694140045b8f03b645e60534852424e AS node
 
@@ -32,11 +34,10 @@ ENV CI=true
 WORKDIR /src
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
 COPY --from=node /usr/lib/libatomic.so.1 /usr/lib/
-COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
-COPY console/package.json ./console/package.json
-RUN pnpm install --frozen-lockfile --store-dir /pnpm/store
-COPY console ./console
-COPY management/management.json ./management/management.json
+COPY --parents package.json pnpm-workspace.yaml pnpm-lock.yaml console/package.json ./
+RUN --mount=type=cache,target=/pnpm/store pnpm install --frozen-lockfile --store-dir /pnpm/store
+COPY --parents --exclude=**/*.test.ts console/scripts console/src console/static \
+    console/tsconfig.json console/vite.config.ts management/management.json ./
 RUN pnpm --dir console api:generate && pnpm --dir console build
 
 FROM gcr.io/distroless/cc-debian13:nonroot@sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd
