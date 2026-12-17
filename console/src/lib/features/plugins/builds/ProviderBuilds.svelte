@@ -1,14 +1,14 @@
 <script lang="ts">
-  import { resolve } from '$app/paths';
+  import AddAccount from './AddAccount.svelte';
   import Advanced from '#lib/components/Advanced.svelte';
   import Button from '#lib/components/Button.svelte';
-  import StatusBadge from '#lib/components/StatusBadge.svelte';
+  import ProviderSummary from '#lib/domain/plugins/ProviderSummary.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import { confirmAction } from '#lib/components/confirm.js';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { useMutation } from '#lib/editing/action.svelte.js';
   import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
-  import type { Build } from '#lib/domain/plugins/api.js';
+  import type { Build, RegistryItem } from '#lib/domain/plugins/api.js';
   import { formatDate } from '#lib/format.js';
   import ManifestTable from './ManifestTable.svelte';
   import PluginPermissionsDrawer from './PluginPermissionsDrawer.svelte';
@@ -17,9 +17,17 @@
 
   let {
     builds,
+    packages,
+    onAddAccount,
     refresh,
     upgrade
-  }: { builds: Build[]; refresh: () => Promise<void>; upgrade?: (source: StageSource) => void } = $props();
+  }: {
+    builds: Build[];
+    packages?: ReadonlyMap<string, RegistryItem>;
+    onAddAccount?: (build: Build) => void;
+    refresh: () => Promise<void>;
+    upgrade?: (source: StageSource) => void;
+  } = $props();
   const capture = usePrincipalLifetime(() => {});
   const action = useMutation();
   let editing = $state.raw<Build>();
@@ -47,42 +55,43 @@
 <FormErrorSummary message={action.error} />
 {#each builds as build (build.id)}
   {@const manifest = build.manifest}
+  {@const source = build.community_package ? `community:${build.community_package}` : manifest.source}
   {@const count = build.allowed_origins.length}
-  <article class="card stack-card">
-    <header class="page-actions">
-      <h2>{manifest.name} {manifest.version}</h2>
-      <StatusBadge label={build.bundle_digest ? 'Container' : 'CLI build'} />
-      <StatusBadge
-        label={build.egress_mode === 'public_https'
-          ? 'Public HTTPS'
-          : `Strict allowlist · ${count} ${count === 1 ? 'origin' : 'origins'}`}
-        tone={build.egress_mode === 'public_https' ? 'warning' : 'neutral'}
-      />
+  {@const item = packages?.get(build.community_package ?? '')}
+  <article>
+    <header>
+      <ProviderSummary
+        name={`${item?.name ?? manifest.name} ${manifest.version}`.trim()}
+        description={item?.description}
+      >
+        {manifest.providers.join(', ')} ·
+        {#if !build.bundle_digest}CLI build
+        {:else if build.egress_mode === 'public_https'}<strong>Public HTTPS</strong>
+        {:else}Strict allowlist · {count} {count === 1 ? 'origin' : 'origins'}{/if}
+      </ProviderSummary>
+      {#if !onAddAccount}<Button small onclick={() => (editing = build)}>Permissions</Button>{/if}
+      {#if !onAddAccount || build.bundle_digest}<AddAccount {build} {onAddAccount} />{/if}
     </header>
-    <p>Providers · <code>{manifest.providers.join(', ')}</code></p>
     <Advanced label="Build details">
+      {#if onAddAccount}<Button small class="self-start" onclick={() => (editing = build)}>Permissions</Button>{/if}
       <p>Approved {formatDate(build.approved_at)}</p>
       <p>Build SHA-256 <code>{build.digest}</code></p>
       {#if build.bundle_digest}<p>Bundle SHA-256 <code>{build.bundle_digest}</code></p>{/if}
       <ManifestTable {manifest} />
+      <div class="form-actions">
+        {#if upgrade}<Button
+            onclick={() =>
+              upgrade?.(
+                source === 'local' ? { kind: 'upload', pi: manifest.pi } : { kind: 'source', source, pi: manifest.pi }
+              )}
+          >
+            Upgrade
+          </Button>{/if}
+        <Button variant="danger" disabled={action.busy} busy={action.key === build.id} onclick={() => revoke(build)}>
+          Revoke
+        </Button>
+      </div>
     </Advanced>
-    <div class="form-actions">
-      <Button onclick={() => (editing = build)}>Permissions</Button>
-      <a class="button button-primary" href={resolve('code-mode/accounts')}>Add account</a>
-      {#if upgrade}<Button
-          onclick={() =>
-            upgrade?.(
-              manifest.source === 'local'
-                ? { kind: 'upload', pi: manifest.pi }
-                : { kind: 'source', source: manifest.source, pi: manifest.pi }
-            )}
-        >
-          Upgrade
-        </Button>{/if}
-      <Button variant="danger" disabled={action.busy} busy={action.key === build.id} onclick={() => revoke(build)}>
-        Revoke
-      </Button>
-    </div>
   </article>
 {/each}
 {#if editing}<PluginPermissionsDrawer build={editing} {refresh} onClose={() => (editing = undefined)} />{/if}
@@ -90,5 +99,12 @@
 <style>
   article {
     overflow-wrap: anywhere;
+  }
+  header {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    padding-bottom: 0.75rem;
   }
 </style>

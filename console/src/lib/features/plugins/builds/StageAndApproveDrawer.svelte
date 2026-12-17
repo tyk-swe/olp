@@ -1,6 +1,7 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { createQuery } from '@tanstack/svelte-query';
+  import Button from '#lib/components/Button.svelte';
   import Dialog from '#lib/components/Dialog.svelte';
   import Advanced from '#lib/components/Advanced.svelte';
   import Callout from '#lib/components/Callout.svelte';
@@ -17,7 +18,7 @@
   import { activeBuilds, pluginQueries } from '#lib/domain/plugins/queries.js';
   import NetworkAccess from './NetworkAccess.svelte';
   import ManifestTable from './ManifestTable.svelte';
-  import { approveStage, startStage, stageQuery } from './api.js';
+  import { approveStage, isStaging, startStage, stageQuery } from './api.js';
   import {
     type StageField,
     type StageSource,
@@ -48,11 +49,19 @@
     enabled: job?.status === 'ready'
   }));
   const previous = $derived(builds.data?.find((build) => build.manifest.name === job?.manifest?.name));
-  const busy = $derived(action.busy || approving);
+  const polling = $derived(!!id && !query.isError && !query.isPaused && (query.isPending || isStaging(job)));
+  const busy = $derived(action.busy || approving || polling);
 
   function started(result: { id: string }) {
     id = result.id;
   }
+  function install() {
+    if (input.kind !== 'community' || busy) return;
+    id = '';
+    void action.submit({ source: input.source, include_pi: false }, startStage, started);
+  }
+  onMount(install);
+
   async function stage(event: SubmitEvent & { currentTarget: HTMLFormElement }) {
     event.preventDefault();
     const form = event.currentTarget;
@@ -76,9 +85,21 @@
   }
 </script>
 
-<Dialog title="Stage and approve" size="wide" placement="side" {busy} canClose={() => !busy} {onClose}>
+<Dialog
+  title={input.kind === 'community' ? `Install ${input.name}` : 'Install provider plugin'}
+  {busy}
+  canClose={() => !busy}
+  {onClose}
+>
   {#snippet children(close)}
-    {#if !id}
+    {#if !id && input.kind === 'community'}
+      {#if action.error}
+        <FormErrorSummary message={action.error} />
+        <Button onclick={install}>Retry</Button>
+      {:else}
+        <p role="status">Installing…</p>
+      {/if}
+    {:else if !id}
       <form class="stack" onsubmit={stage} novalidate>
         <fieldset disabled={action.busy} class="stack">
           {#if input.kind === 'source'}
@@ -108,24 +129,35 @@
               {/snippet}
             </FormField>
           {/if}
-          <CheckField label="Include the pi runtime" bind:checked={draft.pi} />
+          <Advanced open={draft.pi}><CheckField label="Include the pi runtime" bind:checked={draft.pi} /></Advanced>
         </fieldset>
         <FormErrorSummary message={action.error || action.fieldErrors.pi} />
         <FormActions submit="Start staging" busy={action.busy} busyLabel="Starting…" onCancel={close} />
       </form>
     {:else}
-      <QueryView {query} loading="Checking staging status…" keepOnRefreshError>
+      <QueryView {query} loading="Installing…" compact keepOnRefreshError>
         {#if job}
           <div class="stack">
-            <p role="status">{stateTitle(job.status)} · <code>{job.source}</code></p>
-            {#if job.logs}<Advanced label="Stage logs (redacted)"><pre class="pre-wrap">{job.logs}</pre></Advanced>{/if}
+            {#if job.status !== 'ready'}
+              <p role="status">
+                {isStaging(job) ? 'Installing…' : stateTitle(job.status)}
+              </p>
+            {/if}
+            {#if job.logs && job.status !== 'ready'}<Advanced label="Stage logs (redacted)">
+                <pre class="pre-wrap">{job.logs}</pre>
+              </Advanced>{/if}
             {#if job.status === 'failed' || job.status === 'expired'}
               <Callout tone="danger">{job.error_detail || 'Start a new staging job to try again.'}</Callout>
+              {#if input.kind === 'community'}<Button onclick={install}>Retry</Button>
+              {:else}<Button onclick={() => (id = '')}>Edit source</Button>{/if}
             {:else if job.status === 'ready' && job.manifest}
-              <h3>Review and approve</h3>
+              <h3>{job.manifest.name} {job.manifest.version}</h3>
               <QueryView query={builds} loading="Checking existing builds…" keepOnRefreshError>
-                {#if job.bundle_digest}<p>Bundle SHA-256 <code>{job.bundle_digest}</code></p>{/if}
-                <ManifestTable manifest={job.manifest} previous={previous?.manifest} staged />
+                <Advanced label="Build details">
+                  {#if job.bundle_digest}<p>Bundle SHA-256 <code>{job.bundle_digest}</code></p>{/if}
+                  <ManifestTable manifest={job.manifest} previous={previous?.manifest} staged />
+                  {#if job.logs}<pre class="pre-wrap">{job.logs}</pre>{/if}
+                </Advanced>
                 {#if previous}<p>
                     Current access · {previous.egress_mode === 'public_https'
                       ? 'Public HTTPS'
@@ -133,7 +165,7 @@
                   </p>{/if}
                 <NetworkAccess
                   suggestions={job.suggested_origins}
-                  submit="Approve build"
+                  submit={input.kind === 'community' ? 'Approve installation' : 'Approve build'}
                   bind:busy={approving}
                   disabled={builds.isError || builds.isFetching}
                   refresh={builds.refetch}

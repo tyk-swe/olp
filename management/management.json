@@ -36082,6 +36082,10 @@
               "null"
             ]
           },
+          "community_package": {
+            "type": "string",
+            "description": "Registry package from the approved community staging job for this bundle."
+          },
           "egress_mode": {
             "type": "string",
             "enum": [
@@ -36659,6 +36663,12 @@
           "source": {
             "type": "string"
           },
+          "providers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "auth_types": {
             "type": "array",
             "items": {
@@ -36677,6 +36687,7 @@
           "name",
           "description",
           "source",
+          "providers",
           "auth_types",
           "suggested_origins"
         ],

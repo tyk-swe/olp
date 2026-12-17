@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import Button from '#lib/components/Button.svelte';
   import FormActions from '#lib/components/FormActions.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
@@ -20,8 +21,8 @@
     action: ReturnType<typeof useMutation<LoginField>>;
     send: (body: Command) => Promise<boolean>;
   } = $props();
-  let input = $state('');
   const methods = $derived(signInMethods(status));
+  let input = $state(untrack(() => (!pending && methods.length === 1 ? methods[0].value : '')));
 
   async function login(event: SubmitEvent & { currentTarget: HTMLFormElement }) {
     event.preventDefault();

@@ -1,4 +1,4 @@
-import type { Build } from './api.js';
+import type { Build, Registry } from './api.js';
 import { queryOptions } from '@tanstack/svelte-query';
 import { getPluginIndex, listPlugins, listBuilds, getPluginRegistry, getPluginRuntime } from './api.js';
 import { pluginKeys } from './pluginKeys.js';
@@ -20,3 +20,5 @@ export const pluginQueries = {
 };
 
 export const activeBuilds = (builds: Build[]) => builds.filter((build) => !build.revoked_at);
+
+export const registryByPackage = (registry: Registry) => new Map(registry.items.map((item) => [item.package, item]));

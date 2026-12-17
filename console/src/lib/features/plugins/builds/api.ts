@@ -29,6 +29,8 @@ export async function startStage(body: StageInput, requestId: string) {
   );
 }
 
+export const isStaging = (job: StageJob | undefined) => job?.status === 'queued' || job?.status === 'staging';
+
 export const stageQuery = (id: string) =>
   queryOptions({
     queryKey: pluginKeys.stage(id),
@@ -36,7 +38,7 @@ export const stageQuery = (id: string) =>
       unwrap(await apiClient.GET('/api/v1/code/plugin-stage-jobs/{id}', { params: { path: { id } }, signal })),
     enabled: !!id,
     gcTime: 0,
-    refetchInterval: ({ state }) => (state.data?.status === 'queued' || state.data?.status === 'staging' ? 1000 : false)
+    refetchInterval: ({ state }) => (isStaging(state.data) ? 1000 : false)
   });
 
 export async function approveStage(id: string, body: Permissions, requestId: string) {

@@ -1,14 +1,18 @@
 # Code Mode provider plugins
 
-Use the Unified Plugin Hub in **Plugins** to stage a Magpie, OpenCode or pi provider, review where it can send data and approve a build. Then sign in and add the account to a [Code Mode route](code-mode.md). With a managed container, OLP runs the provider for you. You can complete the whole setup in the Console without installing a CLI.
+Install a provider once, then connect as many accounts as you need. OLP stores the approved bundle in PostgreSQL. Installation ends when you approve the bundle. OLP creates no provider account, starts no sign-in flow and keeps no runner container running.
 
 Choose [paired setup](#pair-a-local-computer) if the provider needs a browser, CLI or desktop session on your computer. For installations that cannot fetch packages, see [air-gapped staging](#stage-a-build-for-an-air-gapped-installation). [WebAssembly plugins](plugins.md) have a separate approval process.
 
 ## Stage a provider
 
-Sign in as an installation owner and open **Plugins**. Choose a containerized provider from the community catalog, enter an npm package or HTTPS repository, or upload a source archive. Pin a package version or commit so you can identify the code you reviewed. Include the pi runtime for a pi extension.
+As an installation owner, open **Plugins**, choose **Discover** and search by provider name, provider ID or package. Select **Install** to start staging. OLP verifies the community registry, prepares the package in an isolated container and removes the container after inspection. Only provider plugins appear in the Magpie catalog.
 
-Start staging. OLP runs a temporary container to prepare the package and inspect its provider exports before you sign in. If staging fails, open the stage logs and check the source, version and dependencies. When the build is ready, compare the resolved source, version, digest and exports with what you expected.
+![Discover showing installed and available community providers](../images/code-plugin-registry.png)
+
+You can use the same browser from **Code mode** under **Accounts** by choosing **Add plugin account**, or from **Set up a client** by choosing **Connect a Magpie / community provider**. You can install several plugins without leaving setup.
+
+For a custom package, open **Custom +**. Enter an npm package or HTTPS Git URL with a ref, or upload a JS, MJS, TS or TGZ file. Pin a version or commit so you can identify the code you reviewed. Select **Advanced** to include the pi runtime for a pi extension. If staging fails, expand the logs, check the source and dependencies, then retry or edit the source.
 
 **Provider code can read prompts, tool results, replies and sign-in data.** Review the package and its dependencies, and check that the upstream terms permit your use. A successful stage only shows that OLP could prepare and inspect the package.
 
@@ -21,11 +25,17 @@ Review each suggested origin and the reason OLP found it. A provider might use s
 | `allowlist` | Only the exact origins you approve. An empty list blocks all provider destinations. | Start here when you know the endpoints. |
 | `public_https` | Public HTTPS destinations on port 443, including hosts absent from the suggestions. Private and loopback addresses are blocked. | Use only if you trust the code to choose destinations and cannot list them in advance. |
 
-For example, if discovery uses `https://api.example.org` and sign-in uses `https://login.example.org`, approve those two origins. If renewal later fails, check the blocked origins and verify the destination with the provider before expanding access. Approve the build once you are satisfied with the code and its network access.
+For example, if discovery uses `https://api.example.org` and sign-in uses `https://login.example.org`, approve those two origins. If renewal later fails, check the blocked origins and verify the destination with the provider before expanding access.
+
+Check the version and expand **Build details** to verify the resolved source, exports and digest. Choose **Approve installation** to return to the same search. **Installed** identifies approved community builds. A custom package with the same name does not count as a community install.
 
 ## Pair and activate
 
-Open **Code Mode**, then **Accounts** and add a provider account. In the inline wizard, select the project, the approved build and one provider export. Choose a managed container, name the account and enter any public package settings. Use the sign-in prompts for credentials. OLP stores managed account state in its encrypted secret store.
+Choose **Add account** beside the installed plugin. Check the selected build and project. Choose a provider if the package exports more than one. Edit the suggested account name and expand **Options** only if you need public package settings. Keep credentials out of the JSON.
+
+![Choosing an installed provider in Code Mode Accounts](../images/code-plugin-accounts.png)
+
+Choose **Launch & Connect** to start a managed runner, then **Sign in** and follow the prompts. Repeat **Add account** to connect another account on the same build. Each account has its own container and encrypted state. Accounts share the immutable bundle and the network permissions approved for that build.
 
 Finish any browser or device-code step and refresh discovery. Choose a protocol and only the models your account can use. Enable route translation if your client speaks a different protocol. Choose billing and activate the account.
 
@@ -33,7 +43,7 @@ Finish any browser or device-code step and refresh discovery. Choose a protocol 
 
 ## Publish and verify
 
-Add the account to a pool, select the models on the route and publish. Open the generated client configuration and list models with an inference key assigned to the pool. Replace `studio` with your route name.
+Add the activated accounts to a pool, select the models on the route and publish. A pool can include accounts from different plugins. Open the generated client configuration and list models with an inference key assigned to the pool. Replace `studio` with your route name.
 
 ```sh
 curl -fsS -H "Authorization: Bearer $OLP_API_KEY" https://olp.example.org/code/studio/v1/models
@@ -45,11 +55,13 @@ Send a request and check **Activity** for the selected account and token counts.
 
 By default, OLP hibernates a managed container after 15 minutes of inactivity. The next request wakes it automatically and can wait up to 20 seconds for startup. A sleeping account needs no manual restart. If startup times out, open the account’s live logs, check its sign-in status and review blocked origins. The default limit is 32 containers.
 
-Use the one-click upgrade action in **Plugins** to stage a replacement. Review the new version, digest, exports and any changes to the suggested origins before approving it. Check model discovery and send a request through the published route after upgrading.
+In **Plugins**, open **Installed**, expand **Build details** and choose **Upgrade** to stage a replacement. Review the new version, digest, exports and any changes to the suggested origins before approving it. Check model discovery and send a request through the published route after upgrading.
+
+To permanently disable a build and stop its active work, choose **Revoke** in **Build details**.
 
 ## Pair a local computer
 
-Choose `paired` in the account wizard when sign-in must stay on your computer. Install the matching Linux `olp-runner` binary, Bun 1.4.5, Bubblewrap at `/usr/bin/bwrap` and system CA certificates. The sandbox needs unprivileged user namespaces and a writable private directory.
+Choose **Connect Local Computer** in **Accounts** when sign-in must stay on your computer. Install the matching Linux `olp-runner` binary, Bun 1.4.5, Bubblewrap at `/usr/bin/bwrap` and system CA certificates. The sandbox needs unprivileged user namespaces and a writable private directory.
 
 Copy the single-use command from the wizard and run it on that computer. Keep the code private. In a split deployment, use the HTTPS control origin and allow WebSocket upgrades for `/code-runners/v1/connect`.
 
@@ -74,7 +86,7 @@ olp-runner stage --source ./provider --dir ./provider-build --permissions grants
 
 For fully offline staging, supply a self-contained local source file with no downloads and set `OLP_RUNNER_RUNTIME_DIR` to a directory containing the matching runner image’s `host.js`, `pi.js` and `LICENSE`. The runner verifies their digests. Add `--models models.json` for a local model catalog or `--pi` for a pi extension.
 
-Transfer the build directory and public manifest through your approved offline process. In **Plugins**, import the staged manifest, compare the digest and grants, and approve the build. The manifest describes the build but does not contain its code. On the target computer, replace `PROVIDER_ID` with an export from the manifest.
+Transfer the build directory and public manifest through your approved offline process. In **Plugins**, open **Custom +** and expand **Advanced · Approve a CLI manifest**. Import the staged manifest, compare the digest and grants, and approve the build. The manifest describes the build but does not contain its code. On the target computer, replace `PROVIDER_ID` with an export from the manifest.
 
 ```sh
 olp-runner pair --dir ./provider-build --account ./account --provider PROVIDER_ID --placement paired
@@ -85,6 +97,16 @@ Paste the public pairing JSON into **Pair runner** in Code Mode and start `olp-r
 
 ## Deployment requirements
 
-Use matching OLP and runner images with managed container support. The OLP image must support `plugin-docker-proxy` and generate `olp_plugin_proxy_token` during `init-secrets`. Compose starts the proxy by default. Only the proxy mounts the Docker socket. If its group ID differs from 998, set `OLP_DOCKER_SOCKET_GID` to the socket’s numeric group ID. When running multiple Compose installations on one host, set a unique `OLP_PLUGIN_DOCKER_NETWORK` and `OLP_PLUGIN_DOCKER_SCOPE` for each. The isolated runner network has no direct internet access. Keep the Docker proxy on port 2375 and the egress proxy on port 8081 internal.
+Use matching OLP and runner images with managed container support. The OLP image must support `plugin-docker-proxy` and generate `olp_plugin_proxy_token` during `init-secrets`. Compose starts the proxy by default. Only the proxy mounts the Docker socket. The host socket defaults to `/var/run/docker.sock`. Set `OLP_DOCKER_SOCKET_PATH` to the host socket path and `OLP_DOCKER_SOCKET_GID` to the socket group as seen inside the proxy if it differs from 998.
+
+For rootless Docker, a typical socket owned by the daemon user and its primary group maps to group 0 inside the container. Use the same rootless daemon for Compose and the runner image.
+
+```sh
+export OLP_DOCKER_SOCKET_PATH="$XDG_RUNTIME_DIR/docker.sock"
+export OLP_DOCKER_SOCKET_GID=0
+docker compose -f deploy/compose.yaml up -d
+```
+
+When running multiple Compose installations on one host, set a unique `OLP_PLUGIN_DOCKER_NETWORK` and `OLP_PLUGIN_DOCKER_SCOPE` for each. The isolated runner network has no direct internet access. Keep the Docker proxy on port 2375 and the egress proxy on port 8081 internal.
 
 Helm leaves the runtime disabled by default. Set `pluginRuntime.enabled=true` with a ClusterIP control Service and a network plugin that enforces NetworkPolicy. Use a dedicated namespace for runners. If you supply an existing namespace, set `pluginRuntime.createNamespace=false` and enforce the restricted Pod Security Standard there. Control and worker need access to the Kubernetes API. If you restrict their egress, allow that API in your cluster policy.

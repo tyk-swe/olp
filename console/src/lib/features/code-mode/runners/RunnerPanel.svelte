@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { RunnerSelection } from './drafts.js';
   import { untrack, type Snippet } from 'svelte';
   import { createQuery } from '@tanstack/svelte-query';
   import Button from '#lib/components/Button.svelte';
@@ -16,8 +17,8 @@
     projectId,
     canConfigure,
     actions,
-    initiallyOpen = false
-  }: { initiallyOpen?: boolean; actions?: Snippet; projectId: string; canConfigure: boolean } = $props();
+    initialRunner
+  }: { initialRunner?: RunnerSelection; actions?: Snippet; projectId: string; canConfigure: boolean } = $props();
   const access = useRole();
   const paired = $derived(holds(access.user, 'keys'));
   const managed = $derived(access.allows('POST /api/v1/code/plugin-runners/managed'));
@@ -25,7 +26,7 @@
   const runtime = createQuery(() => ({ ...pluginQueries.runtime(), enabled: managed }));
   const container = $derived(managed && !!runtime.data?.enabled);
   let expanded = $state<boolean>();
-  let pairing = $state(untrack(() => initiallyOpen));
+  let pairing = $state(untrack(() => initialRunner));
   const runners = createQuery(() => ({
     ...runnerQuery(projectId, access.user?.id ?? ''),
     enabled: visible && Boolean(projectId),
@@ -39,7 +40,7 @@
   const owned = $derived(
     (runners.data ?? []).filter((runner) => runner.project_id === projectId && runner.owner_id === access.user?.id)
   );
-  const open = $derived(expanded ?? (initiallyOpen || container || owned.length > 0 || runners.isError));
+  const open = $derived(expanded ?? (!!initialRunner || container || owned.length > 0 || runners.isError));
   const refresh = () => runners.refetch();
 </script>
 
@@ -54,7 +55,7 @@
           disabled={managed && runtime.isPending}
           onclick={() => {
             expanded = true;
-            pairing = true;
+            pairing = { buildId: '', local: false };
           }}
         >
           Add plugin account
@@ -74,8 +75,15 @@
         <EmptyState title="No runners paired in this project yet." />
       {/each}
     </QueryView>
-    {#if pairing && (paired || container) && (!managed || !runtime.isPending)}
-      <PairDialog {projectId} {paired} managed={container} {refresh} onClose={() => (pairing = false)} />
+    {#if pairing !== undefined && (paired || container) && (!managed || !runtime.isPending)}
+      <PairDialog
+        selection={pairing}
+        {projectId}
+        {paired}
+        managed={container}
+        {refresh}
+        onClose={() => (pairing = undefined)}
+      />
     {/if}
   </section>
 {/if}

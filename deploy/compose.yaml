@@ -173,7 +173,7 @@ services:
     command: ["plugin-docker-proxy"]
     group_add: ["${OLP_DOCKER_SOCKET_GID:-998}"]
     volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
+      - ${OLP_DOCKER_SOCKET_PATH:-/var/run/docker.sock}:/var/run/docker.sock
       - olp-secrets:/run/olp/secrets:ro
     environment:
       OLP_PLUGIN_DOCKER_PROXY_LISTEN_ADDR: 0.0.0.0:2375

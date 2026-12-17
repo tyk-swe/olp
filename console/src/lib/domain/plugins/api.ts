@@ -5,6 +5,7 @@ import { apiClient } from '#lib/session/client.js';
 
 export type Runtime = components['schemas']['CodePluginRuntime'];
 export type Registry = components['schemas']['CodePluginRegistry'];
+export type RegistryItem = Registry['items'][number];
 export type Build = components['schemas']['CodePluginBuild'];
 export type Manifest = components['schemas']['CodePluginManifest'];
 

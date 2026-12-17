@@ -981,7 +981,7 @@ it('stages a community build, follows live startup and publishes the activated a
       close = close;
     }
   );
-  const build = pluginBuild();
+  const build = pluginBuild({ community_package: 'package' });
   const adapter = 'magpie-chat-' + 'a'.repeat(32);
   const account = codeRunnerAccount({
     adapter,
@@ -1017,7 +1017,7 @@ it('stages a community build, follows live startup and publishes the activated a
   serve(
     routes({
       'GET /api/v1/code/accounts': () => ({ items: activate.mock.calls.length ? [account] : [] }),
-      'GET /api/v1/code/plugin-runtime': { enabled: true },
+      'GET /api/v1/code/plugin-runtime': { enabled: true, healthy: true, driver: 'docker' },
       'GET /api/v1/code/plugin-builds': () => ({ items: approval.mock.calls.length ? [build] : [] }),
       'GET /api/v1/code/plugin-registry': {
         items: [
@@ -1026,6 +1026,7 @@ it('stages a community build, follows live startup and publishes the activated a
             package: 'package',
             description: 'Community',
             source: 'community:package',
+            providers: ['sample'],
             auth_types: [],
             suggested_origins: []
           }
@@ -1091,16 +1092,23 @@ it('stages a community build, follows live startup and publishes the activated a
     clickButton(target, label);
   }
   await press('Connect a Magpie / community provider');
-  await press('Browse community providers or stage a custom source');
-  setFieldValue(findControl(target, 'Search community providers'), 'studio');
+  findControl(target, 'Discover').click();
   await press('Install');
-  await press('Start staging');
-  await press('Approve build');
+  await press('Approve installation');
   expect(stage).toHaveBeenCalledWith({ source: 'community:package', include_pi: false });
   await eventually(() =>
     expect(approval).toHaveBeenCalledWith({ egress_mode: 'allowlist', allowed_origins: ['https://api.test'] })
   );
+  await eventually(() => expect(findButton(target, 'Add account')).toBeDefined());
+  expect(findButton(target, 'Launch & Connect')).toBeUndefined();
+  expect(launch).not.toHaveBeenCalled();
+  expect(commands).not.toHaveBeenCalled();
+  await press('Add account');
   await eventually(() => expect(findControl(target, 'Provider', HTMLSelectElement).value).toBe('sample'));
+  expect(findControl(target, 'Approved build', HTMLSelectElement).selectedOptions[0].text).toContain('Studio plugin');
+  expect(findControl(target, 'Account name').value).toBe('sample');
+  expect(findControl(target, 'Options JSON', HTMLTextAreaElement).closest('details')?.open).toBe(false);
+  expect(launch).not.toHaveBeenCalled();
   setFieldValue(findControl(target, 'Account name'), account.name);
   await press('Launch & Connect');
   await eventually(() => expect(connected).toHaveBeenCalledWith('/api/v1/code/plugin-runners/runner/events'));
@@ -1113,7 +1121,7 @@ it('stages a community build, follows live startup and publishes the activated a
   expect(target.textContent).toContain('Starting');
   online = true;
   events.dispatchEvent(new Event('online'));
-  setFieldValue(await eventually(() => findControl(target, 'Sign-in method', HTMLSelectElement)), '0');
+  await eventually(() => expect(findControl(target, 'Sign-in method', HTMLSelectElement).value).toBe('0'));
   expect(close).toHaveBeenCalled();
   await press('Sign in');
   setFieldValue(await eventually(() => findControl(target, 'Search models')), 'main');

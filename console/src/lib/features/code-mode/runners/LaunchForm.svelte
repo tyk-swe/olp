@@ -1,9 +1,10 @@
 <script lang="ts">
   import { createQuery } from '@tanstack/svelte-query';
-  import { pluginQueries } from '#lib/domain/plugins/queries.js';
+  import { pluginQueries, registryByPackage } from '#lib/domain/plugins/queries.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { useMutation } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
+  import Advanced from '#lib/components/Advanced.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import TextareaField from '#lib/components/TextareaField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
@@ -32,10 +33,15 @@
   const canList = $derived(access.allows('GET /api/v1/code/plugin-builds'));
   const builds = createQuery(() => ({ ...pluginQueries.builds(), enabled: canList }));
   const choices = $derived(availableBuilds(builds.data ?? [], managed));
+  const registry = createQuery(() => ({
+    ...pluginQueries.registry(),
+    enabled: canList && choices.some((build) => build.community_package),
+    select: registryByPackage
+  }));
   let buildId = $derived(initialBuild || (choices.length === 1 ? choices[0].id : ''));
   const providers = $derived(choices.find((build) => build.id === buildId)?.manifest.providers ?? []);
   let provider = $derived(providers.length === 1 ? providers[0] : '');
-  let name = $state('');
+  let name = $derived(provider.slice(0, 100));
   let options = $state('');
   const action = useMutation<keyof LaunchDraft>();
   $effect(() => {
@@ -65,7 +71,7 @@
         {#if choices.length}
           <SelectField
             label="Approved build"
-            options={buildOptions(choices)}
+            options={buildOptions(choices, registry.data)}
             placeholder="Choose a build"
             bind:value={buildId}
             error={action.fieldErrors.buildId}
@@ -92,14 +98,16 @@
     {/if}
     <InputField label="Account name" required maxlength={100} bind:value={name} error={action.fieldErrors.name} />
     {#if managed}
-      <TextareaField
-        label="Options JSON"
-        hint="Optional. Enter a JSON object without credentials."
-        rows={3}
-        spellcheck={false}
-        bind:value={options}
-        error={action.fieldErrors.options}
-      />
+      <Advanced label="Options" open={!!action.fieldErrors.options}>
+        <TextareaField
+          label="Options JSON"
+          hint="Optional. Enter a JSON object without credentials."
+          rows={3}
+          spellcheck={false}
+          bind:value={options}
+          error={action.fieldErrors.options}
+        />
+      </Advanced>
     {/if}
   </fieldset>
   <FormErrorSummary message={action.error} />

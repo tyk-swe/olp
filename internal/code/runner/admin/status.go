@@ -21,24 +21,36 @@ type registryItem struct {
 	Name        string   `json:"name"`
 	Description string   `json:"description"`
 	Source      string   `json:"source"`
+	Providers   []string `json:"providers"`
 	AuthTypes   []string `json:"auth_types"`
 	Origins     []string `json:"suggested_origins"`
 }
 
-func registryItems(names []string) []registryItem {
-	items := make([]registryItem, len(names))
-	for i, pkg := range names {
-		key := strings.TrimPrefix(strings.TrimPrefix(strings.TrimPrefix(pkg, "@magpie-community/"), "magpie-provider-"), "provider-")
-		item := registryItem{pkg, key, "Community provider", "community:" + pkg, []string{}, []string{}}
-		switch key {
-		case "litellm":
-			item.Name, item.Description, item.AuthTypes = "LiteLLM", "Connect to a LiteLLM proxy.", []string{"api_key"}
-		case "openrouter":
-			item.Name, item.Description, item.AuthTypes, item.Origins = "OpenRouter", "Access providers through OpenRouter.", []string{"api_key"}, []string{"https://openrouter.ai"}
-		case "openai":
-			item.Name, item.Description, item.AuthTypes, item.Origins = "OpenAI", "Connect to the OpenAI API.", []string{"api_key"}, []string{"https://api.openai.com"}
+func registryHints(pkg string) ([]string, []string) {
+	key := strings.TrimPrefix(strings.TrimPrefix(strings.TrimPrefix(pkg, "@magpie-community/"), "magpie-provider-"), "provider-")
+	switch key {
+	case "litellm":
+		return []string{"api_key"}, []string{}
+	case "openrouter":
+		return []string{"api_key"}, []string{"https://openrouter.ai"}
+	case "openai":
+		return []string{"api_key"}, []string{"https://api.openai.com"}
+	default:
+		return []string{}, []string{}
+	}
+}
+
+func registryItems(entries protocol.Registry) []registryItem {
+	items := make([]registryItem, len(entries))
+	for i, entry := range entries {
+		authTypes, origins := registryHints(entry.Package)
+		items[i] = registryItem{
+			Package:     entry.Package,
+			Name:        cmp.Or(entry.Name, entry.Package),
+			Description: cmp.Or(entry.Summary.En, "Community provider"),
+			Source:      "community:" + entry.Package,
+			Providers:   append([]string{}, entry.Providers...), AuthTypes: authTypes, Origins: origins,
 		}
-		items[i] = item
 	}
 	return items
 }

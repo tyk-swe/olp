@@ -8,6 +8,7 @@
   import Advanced from '#lib/components/Advanced.svelte';
   import SegmentedRadioGroup from '#lib/components/SegmentedRadioGroup.svelte';
   import Button from '#lib/components/Button.svelte';
+  import ManagedLaunch from './ManagedLaunch.svelte';
   import LaunchForm from './LaunchForm.svelte';
   import { formatDate } from '#lib/format.js';
   import TextareaField from '#lib/components/TextareaField.svelte';
@@ -15,18 +16,25 @@
   import { useMutation } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
   import { pairRunner, type ConnectToken } from './api.js';
-  import { validatePair, type PairDraft } from './drafts.js';
+  import { validatePair, type PairDraft, type RunnerSelection } from './drafts.js';
 
   let {
+    selection,
     projectId,
     paired,
     managed,
     refresh,
     onClose
-  }: { projectId: string; paired: boolean; managed: boolean; refresh: () => Promise<unknown>; onClose: () => void } =
-    $props();
+  }: {
+    selection: RunnerSelection;
+    projectId: string;
+    paired: boolean;
+    managed: boolean;
+    refresh: () => Promise<unknown>;
+    onClose: () => void;
+  } = $props();
   const action = useMutation<keyof PairDraft>();
-  let local = $state(untrack(() => !managed));
+  let local = $state(untrack(() => !managed || (paired && selection.local)));
   let token = $state.raw<ConnectToken>();
   let launching = $state(false);
   const busy = $derived(action.busy || launching);
@@ -79,11 +87,12 @@
             />
           </fieldset>
         {:else}<h3>{local ? 'Connect Local Computer' : 'Managed in OLP'}</h3>{/if}
-        {#key local}
+        {#if local}
           <fieldset disabled={action.busy}>
             <LaunchForm
               {projectId}
-              managed={!local}
+              initialBuild={selection.buildId}
+              managed={false}
               bind:busy={launching}
               onLaunch={finish}
               onToken={(value) => {
@@ -92,8 +101,6 @@
               }}
             />
           </fieldset>
-        {/key}
-        {#if local}
           <p>
             Local pairing requires an explicit origin allowlist. Public HTTPS builds run only as managed containers.
           </p>
@@ -127,6 +134,8 @@
               <FormActions submit="Pair runner" busyLabel="Pairing…" busy={action.busy} onCancel={close} />
             </form>
           </Advanced>
+        {:else}
+          <ManagedLaunch {projectId} initialBuild={selection.buildId} bind:busy={launching} onLaunch={finish} />
         {/if}
       {/if}
     </div>

@@ -21,6 +21,7 @@
     />
   {/key}
 {:else}
+  {@const params = page.url.searchParams}
   <CodeManagement
     projectId={ctx.projectId}
     kind={view}
@@ -28,6 +29,8 @@
     gatewayURL={ctx.gatewayURL}
     onGatewayURLChange={ctx.setGatewayURL}
     onDraftChange={ctx.setDraftDirty}
-    openRunners={view === 'accounts' && page.url.searchParams.get('panel') === 'runners'}
+    initialRunner={view === 'accounts' && params.get('panel') === 'runners'
+      ? { buildId: params.get('build') ?? '', local: params.get('placement') === 'paired' }
+      : undefined}
   />
 {/if}
