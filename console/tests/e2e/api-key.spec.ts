@@ -40,11 +40,11 @@ test('a new API key serves the published route and its usage is reported', async
       .getByRole('article')
       .filter({ has: page.getByText(label, { exact: true }) })
       .locator('strong');
+  const refresh = page.getByRole('button', { name: 'Refresh' });
   await expect(async () => {
-    await page.getByRole('button', { name: 'Refresh' }).click();
-    await expect(metric('Input / output tokens')).toHaveText(`${vendor.inputTokens} / ${vendor.outputTokens}`, {
-      timeout: 1000
-    });
+    await refresh.click();
+    await expect(refresh).toBeEnabled();
+    expect(await metric('Input / output tokens').innerText()).toBe(`${vendor.inputTokens} / ${vendor.outputTokens}`);
   }).toPass();
   await expect(metric('Requests')).toHaveText('1');
 

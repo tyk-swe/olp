@@ -6,7 +6,6 @@ init_test_env() {
   fi
   test_scratch=$(mktemp -d)
   test_processes=()
-  test_bg_pids=()
   test_bg_logs=()
   test_compose=()
   test_browser_db=""
@@ -22,29 +21,26 @@ bg_run() {
   shift
   local log="$test_scratch/$name.log"
   "$@" >"$log" 2>&1 &
-  test_bg_pids+=("$!")
-  test_bg_logs+=("$log")
+  test_bg_logs[$!]=$log
 }
 
 wait_bg_job() {
-  local pid="$1" log="$2" status=0
+  local pid="$1" log="${test_bg_logs[$1]}" status=0
   wait "$pid" || status=$?
-  if [[ $status -eq 0 ]]; then
-    return 0
+  unset 'test_bg_logs[pid]'
+  if [[ ${2:-} == always ]]; then
+    cat "$log"
+  elif [[ $status -ne 0 && -s $log ]]; then
+    cat "$log" >&2
   fi
-  [[ ! -s $log ]] || cat "$log" >&2
   return "$status"
 }
 
 wait_bg() {
-  local status=0 index
-  for index in "${!test_bg_pids[@]}"; do
-    if ! wait_bg_job "${test_bg_pids[$index]}" "${test_bg_logs[$index]}"; then
-      status=1
-    fi
+  local status=0 pid
+  for pid in "${!test_bg_logs[@]}"; do
+    wait_bg_job "$pid" || status=1
   done
-  test_bg_pids=()
-  test_bg_logs=()
   return "$status"
 }
 
@@ -163,9 +159,9 @@ stop_services() {
     [[ ! -s ${test_scratch:-}/olp.log ]] || tail -n 40 "$test_scratch/olp.log" >&2
     [[ ! -s ${test_scratch:-}/vendor.log ]] || tail -n 40 "$test_scratch/vendor.log" >&2
   fi
-  if [[ ${#test_bg_pids[@]} -gt 0 ]]; then
-    kill "${test_bg_pids[@]}" 2>/dev/null || true
-    wait "${test_bg_pids[@]}" 2>/dev/null || true
+  if [[ ${#test_bg_logs[@]} -gt 0 ]]; then
+    kill "${!test_bg_logs[@]}" 2>/dev/null || true
+    wait "${!test_bg_logs[@]}" 2>/dev/null || true
   fi
   if [[ ${#test_processes[@]} -gt 0 ]]; then
     kill "${test_processes[@]}" 2>/dev/null || true
