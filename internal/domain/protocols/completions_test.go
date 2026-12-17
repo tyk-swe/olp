@@ -2,10 +2,13 @@ package protocols
 
 import (
 	"encoding/json"
+	"errors"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
+	"github.com/tyk-swe/olp/internal/domain/vendors"
 )
 
 func TestLegacyCompletionsMapping(t *testing.T) {
@@ -105,11 +108,10 @@ func TestLegacyCompletionCannotIntroduceRetainedState(t *testing.T) {
 func TestLegacyCompletionMappingHonorsVendorContract(t *testing.T) {
 	for _, tc := range []struct {
 		vendor, field, value string
-		dropped              bool
 	}{
-		{"deepseek", "presence_penalty", "0.5", false},
-		{"together", "logit_bias", `{"1":1}`, true},
-		{"cohere", "n", "2", true},
+		{"deepseek", "presence_penalty", "0.5"},
+		{"together", "logit_bias", `{"1":1}`},
+		{"cohere", "n", "2"},
 	} {
 		t.Run(tc.vendor, func(t *testing.T) {
 			for _, useDefault := range []bool{false, true} {
@@ -125,19 +127,15 @@ func TestLegacyCompletionMappingHonorsVendorContract(t *testing.T) {
 					t.Fatal(err)
 				}
 				encoded, _, err := EncodeTarget(r, wire.Chat, "openai_compatible", tc.vendor, "upstream", defaults)
-				if err != nil {
-					t.Fatalf("encode %s (default=%v): %v", tc.field, useDefault, err)
+				_, shape, _ := vendors.Shape(tc.vendor, "generation")
+				if slices.Contains(shape.Unsupported, tc.field) {
+					if refusal, ok := errors.AsType[*wire.RequestError](err); !ok || refusal.Param != tc.field {
+						t.Fatalf("expected unsupported %s (default=%v): %s, %v", tc.field, useDefault, encoded, err)
+					}
+					continue
 				}
-				var fields Object
-				if err := json.Unmarshal(encoded, &fields); err != nil {
-					t.Fatal(err)
-				}
-				_, present := fields[tc.field]
-				if tc.dropped && present {
-					t.Fatalf("unsupported %s not dropped (default=%v): %s", tc.field, useDefault, encoded)
-				}
-				if !tc.dropped && !present {
-					t.Fatalf("supported %s dropped (default=%v): %s", tc.field, useDefault, encoded)
+				if err != nil || string(jsonPath(t, encoded, tc.field)) != tc.value {
+					t.Fatalf("encode %s (default=%v): %s, %v", tc.field, useDefault, encoded, err)
 				}
 			}
 		})

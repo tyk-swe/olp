@@ -1,6 +1,7 @@
 package kernel
 
 import (
+	"bufio"
 	"bytes"
 	"cmp"
 	"context"
@@ -223,6 +224,42 @@ func TestNativeMessagesProviderRequestIDsStayWithTheirAttempts(t *testing.T) {
 				t.Errorf("provider request IDs = %q and %q, want %q and %q", event.Attempts[0].ProviderRequestID, event.Attempts[1].ProviderRequestID, tc.wantFirst, tc.wantSecond)
 			}
 		})
+	}
+}
+
+func TestGenerationCapabilityRefusals(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, Config{})
+	h.republish(func(snapshot *routing.Snapshot, a, b routing.Provider) {
+		for _, provider := range []routing.Provider{a, b} {
+			provider.Capabilities = provider.Capabilities[:1]
+			provider.Models = map[string]json.RawMessage{provider.Capabilities[0].Model: json.RawMessage(`{"supported_parameters":[]}`)}
+			snapshot.Providers[provider.ID] = provider
+		}
+	})
+	stream := strings.Replace(entryChat, `"messages"`, `"stream":true,"messages"`, 1)
+	if got := enter(t, h, nil, stream); got != (entryReply{status: 400, code: "capability_not_certified", param: "stream"}) {
+		t.Errorf("uncertified streaming reply = %+v", got)
+	}
+	headers := map[string]string{"X-OLP-Routing": `{"require_parameters":true}`}
+	body := strings.Replace(entryChat, `"messages"`, `"temperature":0.4,"messages"`, 1)
+	if got := enter(t, h, headers, body); got != (entryReply{status: 400, code: "unsupported_parameter", param: "temperature"}) {
+		t.Errorf("unsupported control reply = %+v", got)
+	}
+	if calls := h.mock.count("a") + h.mock.count("b"); calls != 0 {
+		t.Fatalf("sent %d incompatible requests", calls)
+	}
+	h.republish(func(snapshot *routing.Snapshot, _, b routing.Provider) {
+		b.Models = map[string]json.RawMessage{modelB: json.RawMessage(`{"supported_parameters":["temperature"]}`)}
+		snapshot.Providers[b.ID] = b
+	})
+	route, _ := h.rt.Release().Snapshot().FindRoute(routeSlug)
+	onlyFirst := map[string]string{"X-OLP-Routing": `{"require_parameters":true,"only":["provider:` + route.Targets[0].ProviderID + `"]}`}
+	if got := enter(t, h, onlyFirst, body); got != (entryReply{status: 400, code: "unsupported_parameter", param: "temperature"}) {
+		t.Errorf("excluded provider masked unsupported control: %+v", got)
+	}
+	if got := enter(t, h, headers, body); got.status != 200 || h.mock.count("a") != 0 || h.mock.count("b") != 1 {
+		t.Fatalf("compatible second candidate was not used: %+v", got)
 	}
 }
 
@@ -598,6 +635,57 @@ func TestMessagesPingDoesNotStartFirstChunk(t *testing.T) {
 	}
 	if first := attempts[0].FirstChunk; first != nil {
 		t.Fatalf("ping-only stream recorded a first chunk at %v", *first)
+	}
+}
+
+func TestResponsesStreamCancellationAfterFirstDelta(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, Config{})
+	h.mock.set("a", providerStream(`{"id":"reply","choices":[{"index":0,"delta":{"content":"partial"}}]}`, stalled))
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	resp := h.do(ctx, http.MethodPost, "/v1/responses", fullKey, []byte(`{"model":"`+routeSlug+`","input":"hello","stream":true}`), nil)
+	defer func() { _ = resp.Body.Close() }()
+	lines := bufio.NewScanner(resp.Body)
+	for lines.Scan() {
+		if strings.HasPrefix(lines.Text(), "data: ") && strings.Contains(lines.Text(), `"delta":"partial"`) {
+			cancel()
+			break
+		}
+	}
+	env := h.sink.last(t)
+	if env.Outcome != "cancelled" || len(env.Attempts) != 1 || !env.Attempts[0].Committed || h.mock.count("b") != 0 {
+		t.Fatalf("expected cancellation of one committed attempt, got %s, %+v", env.Outcome, env.Attempts)
+	}
+}
+
+func TestStrictToolsSkipIncompatibleProviders(t *testing.T) {
+	t.Parallel()
+	const body = `{"model":"` + routeSlug + `","input":"hello","tools":[{"type":"function","name":"lookup","parameters":{"type":"object","properties":{},"additionalProperties":false},"strict":true}]}`
+	for _, compatible := range []bool{false, true} {
+		h := newHarness(t, Config{})
+		h.republish(func(snapshot *routing.Snapshot, a, b routing.Provider) {
+			for _, provider := range []routing.Provider{a, b} {
+				if compatible && provider.ID == b.ID {
+					continue
+				}
+				provider.Kind, provider.ProfileID, provider.VendorID = connectors.KindGemini, "gemini-generation", "google"
+				snapshot.Providers[provider.ID] = provider
+			}
+		})
+		resp := h.do(t.Context(), http.MethodPost, "/v1/responses", fullKey, []byte(body), nil)
+		raw, err := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		if err != nil || h.mock.count("a") != 0 {
+			t.Fatalf("incompatible dispatch or read error: %s, %v", raw, err)
+		}
+		if compatible {
+			if resp.StatusCode != 200 || h.mock.count("b") != 1 || !bytes.Contains(raw, []byte(`"strict":true`)) {
+				t.Fatalf("compatible provider: %d %s", resp.StatusCode, raw)
+			}
+		} else if resp.StatusCode != 400 || h.mock.count("b") != 0 || !bytes.Contains(raw, []byte(`"unsupported_parameter"`)) {
+			t.Fatalf("unsupported tools: %d %s", resp.StatusCode, raw)
+		}
 	}
 }
 

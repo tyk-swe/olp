@@ -130,7 +130,7 @@ func (e candidateEvaluator) qualify(row *rankedCandidate, provider Provider, exi
 		reason = capacityReason(metadata, demand)
 	}
 	if reason == "" {
-		reason = constraintReason(e.policy, provider, metadata, row.decision.Price, e.options.Parameters)
+		reason = row.checkConstraints(e.policy, e.options.Parameters)
 	}
 	for index, selector := range e.policy.Preferences.Order {
 		if selectorMatches(selector, provider) {
@@ -227,7 +227,7 @@ func (e candidateEvaluator) applyPrepared(row *rankedCandidate, provider Provide
 	}
 	reason := capacityReason(metadata, prepared.Demand)
 	if reason == "" {
-		reason = constraintReason(e.policy, provider, metadata, row.decision.Price, prepared.Parameters)
+		reason = row.checkConstraints(e.policy, prepared.Parameters)
 	}
 	row.recordDemand(prepared.Demand)
 	if prepared.Pricing.Known() {
@@ -449,49 +449,73 @@ func saturatingSum(a, b int64) int64 {
 	return a + b
 }
 
+func (row *rankedCandidate) checkConstraints(policy EffectivePolicy, parameters Names) string {
+	reason, field := checkConstraints(policy, row.provider, row.metadata, row.decision.Price, parameters)
+	if field != "" {
+		row.decision.Incompatibility = &Incompatibility{
+			Code: "unsupported_parameter", Field: field, Requirement: "require_parameters",
+			Message: "Remove the parameter `" + field + "` or choose a model with confirmed support for it.",
+		}
+	}
+	return reason
+}
+
+func unsupportedParameter(metadata ModelMetadata, names []string) string {
+	var field string
+	for _, name := range names {
+		if metadata.SupportedParameters == nil || !slices.Contains(*metadata.SupportedParameters, name) {
+			if field == "" || name < field {
+				field = name
+			}
+		}
+	}
+	return field
+}
+
 func constraintReason(policy EffectivePolicy, p Provider, m ModelMetadata, price *rates.RoutingPrice, parameters Names) string {
+	reason, _ := checkConstraints(policy, p, m, price, parameters)
+	return reason
+}
+
+func checkConstraints(policy EffectivePolicy, p Provider, m ModelMetadata, price *rates.RoutingPrice, parameters Names) (string, string) {
 	for i, c := range policy.Constraints {
 		if c.Only != nil && !anySelector(c.Only, p) {
-			return "provider_not_allowed"
+			return "provider_not_allowed", ""
 		}
 		if anySelector(c.Ignore, p) {
-			return "provider_ignored"
+			return "provider_ignored", ""
 		}
 		if !factAllowed(c.Regions, m.Region) {
-			return "region_not_allowed"
+			return "region_not_allowed", ""
 		}
 		if !factAllowed(c.Quantizations, m.Quantization) {
-			return "quantization_not_allowed"
+			return "quantization_not_allowed", ""
 		}
 		if required(c.DenyDataCollection) && (m.DataCollection == nil || *m.DataCollection || m.Source == nil || m.ObservedAt == nil) {
-			return "data_collection_not_allowed"
+			return "data_collection_not_allowed", ""
 		}
 		if required(c.RequireZeroDataRetention) && (m.ZeroDataRetention == nil || !*m.ZeroDataRetention || m.Source == nil || m.ObservedAt == nil) {
-			return "zero_data_retention_required"
+			return "zero_data_retention_required", ""
 		}
 		if required(c.RequireParameters) {
-			if names := parameters.list(); len(names) > 0 {
+			if field := unsupportedParameter(m, parameters.list()); field != "" {
 				if m.SupportedParameters == nil {
-					return "parameters_unknown"
+					return "parameters_unknown", field
 				}
-				for _, name := range names {
-					if !slices.Contains(*m.SupportedParameters, name) {
-						return "parameter_not_supported"
-					}
-				}
+				return "parameter_not_supported", field
 			}
 		}
 		if i < len(policy.ceilings) && policy.ceilings[i].active {
 			ceiling := policy.ceilings[i]
 			if ceiling.invalid || price == nil || !lessOrEqualRat(price.InputPerMillion, ceiling.input) || !lessOrEqualRat(price.OutputPerMillion, ceiling.output) || !lessOrEqualRat(price.UnitPrice, ceiling.unit) {
-				return "price_ceiling_exceeded_or_unknown"
+				return "price_ceiling_exceeded_or_unknown", ""
 			}
 		} else if len(c.MaxPrice) > 0 && string(c.MaxPrice) != "null" {
 			var ceiling PriceCeiling
 			if json.Unmarshal(c.MaxPrice, &ceiling) != nil || price == nil || !lessOrEqual(price.InputPerMillion, ceiling.Input) || !lessOrEqual(price.OutputPerMillion, ceiling.Output) || !lessOrEqual(price.UnitPrice, ceiling.Unit) {
-				return "price_ceiling_exceeded_or_unknown"
+				return "price_ceiling_exceeded_or_unknown", ""
 			}
 		}
 	}
-	return ""
+	return "", ""
 }

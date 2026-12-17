@@ -63,6 +63,25 @@ func nativeCompletion(t *testing.T, blocks, finish string) *wire.Completion {
 	return &wire.Completion{Native: result, Usage: &wire.Usage{InputTokens: 2, OutputTokens: 3, TotalTokens: 5}, FinishReason: "stop"}
 }
 
+func TestToolContractPreservesStrictness(t *testing.T) {
+	t.Parallel()
+	tmpl := toolTemplate(t)
+	for _, value := range []string{"true", "false", `"true"`} {
+		body := strings.Replace(toolRequest, `"parameters":`, `"strict":`+value+`,"parameters":`, 1)
+		plan, err := tmpl.Bind(parseWireRequest(t, wire.Chat, "route", body), toolContext(nil))
+		if value == `"true"` {
+			wantFailure(t, err, "state_carrier", "exact_function_schema")
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, ok := plan.Prepared().Document().Lookup("/tools/0/strict"); !ok || got.Raw() != value {
+			t.Errorf("strict = %s, want %s", got.Raw(), value)
+		}
+	}
+}
+
 func TestParallelToolContinuationRestoresSignedBlocksAndOrderedResults(t *testing.T) {
 	t.Parallel()
 	tmpl := toolTemplate(t)

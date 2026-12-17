@@ -133,7 +133,7 @@ func TestStrictGenerationSamplesFollowNativeDialect(t *testing.T) {
 		t.Errorf("strict samples %+v", got)
 	}
 	route.Fidelity.Mode = routing.FidelityTransformed
-	if got := samples(); len(got) != 2 {
+	if got := samples(); len(got) != 2 || !strings.Contains(got[0].Code, "client.responses.create(") {
 		t.Errorf("transformed samples %+v", got)
 	}
 	route.Targets[0].Shadow = &routing.Shadow{}

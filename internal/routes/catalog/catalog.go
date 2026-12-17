@@ -229,12 +229,8 @@ func certifiedSamples(snapshot *routing.View, route routing.Route, origin string
 				if candidate.SDK != want {
 					continue
 				}
-				if profile.Dialect == "openai-responses" {
-					prefix, _, found := strings.Cut(sample.Code, "response = ")
-					if !found {
-						continue
-					}
-					sample.Code = prefix + fmt.Sprintf("response = client.responses.create(model=%s, input=\"Hello\", store=False)\n", strconv.Quote(route.Slug))
+				if profile.Dialect == "openai-chat" {
+					sample.Code = openAIClient(origin) + fmt.Sprintf("response = client.chat.completions.create(model=%s, messages=[{\"role\": \"user\", \"content\": \"Hello\"}])\n", strconv.Quote(route.Slug))
 				}
 			}
 			result = append(result, sample)
@@ -244,12 +240,16 @@ func certifiedSamples(snapshot *routing.View, route routing.Route, origin string
 	return result
 }
 
+func openAIClient(origin string) string {
+	return fmt.Sprintf("import os\nfrom openai import OpenAI\n\nclient = OpenAI(api_key=os.environ[\"OLP_API_KEY\"], base_url=%s)\n", strconv.Quote(strings.TrimSuffix(origin, "/")+"/v1"))
+}
+
 func samples(route routing.Route, origin string) []Sample {
 	result := []Sample{}
 	base, model := strings.TrimSuffix(origin, "/"), strconv.Quote(route.Slug)
-	openai := fmt.Sprintf("import os\nfrom openai import OpenAI\n\nclient = OpenAI(api_key=os.environ[\"OLP_API_KEY\"], base_url=%s)\n", strconv.Quote(base+"/v1"))
+	openai := openAIClient(origin)
 	anthropic := fmt.Sprintf("import os\nfrom anthropic import Anthropic\n\nclient = Anthropic(api_key=os.environ[\"OLP_API_KEY\"], base_url=%s)\n", strconv.Quote(base+"/anthropic"))
-	gemini := fmt.Sprintf("import os\nfrom google import genai\nfrom google.genai import types\n\nclient = genai.Client(api_key=os.environ[\"OLP_API_KEY\"], http_options=types.HttpOptions(base_url=%s, api_version=\"v1beta\"))\n", strconv.Quote(base+"/gemini"))
+	gemini := fmt.Sprintf("import os\nfrom google import genai\nfrom google.genai import types\n\nclient = genai.Client(api_key=os.environ[\"OLP_API_KEY\"], http_options=types.HttpOptions(base_url=%s))\n", strconv.Quote(base+"/gemini"))
 	if slices.Contains(route.Operations, "embeddings") {
 		result = append(result, Sample{SDK: "openai", Operation: "embeddings", Language: "python", Code: openai + fmt.Sprintf("response = client.embeddings.create(model=%s, input=[\"Hello\"])\n", model)}, Sample{SDK: "gemini", Operation: "embeddings", Language: "python", Code: gemini + fmt.Sprintf("response = client.models.embed_content(model=%s, contents=\"Hello\")\n", model)})
 	}
@@ -260,7 +260,7 @@ func samples(route routing.Route, origin string) []Sample {
 		return result
 	}
 	for _, sample := range []struct{ sdk, code string }{
-		{"openai", openai + fmt.Sprintf("response = client.chat.completions.create(model=%s, messages=[{\"role\": \"user\", \"content\": \"Hello\"}])\n", model)},
+		{"openai", openai + fmt.Sprintf("response = client.responses.create(model=%s, input=\"Hello\")\n", model)},
 		{"anthropic", anthropic + fmt.Sprintf("response = client.messages.create(model=%s, max_tokens=256, messages=[{\"role\": \"user\", \"content\": \"Hello\"}])\n", model)},
 		{"gemini", gemini + fmt.Sprintf("response = client.models.generate_content(model=%s, contents=\"Hello\")\n", model)},
 	} {

@@ -6,9 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols/openai"
 	"github.com/tyk-swe/olp/internal/domain/protocols/sse"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
@@ -828,5 +830,160 @@ func TestChatArrayDeltaContentTranslatesAcrossProtocols(t *testing.T) {
 				t.Fatalf("Chat -> %s dropped array delta content: %s", target, out.String())
 			}
 		})
+	}
+}
+
+func TestTranslatedResponsesStreamCarriesSDKFields(t *testing.T) {
+	t.Parallel()
+	frames := strings.Join([]string{
+		`data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"Checking"}}]}`,
+		`data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_a","type":"function","function":{"name":"read","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}`,
+		`data: {"choices":[],"usage":{"prompt_tokens":2,"completion_tokens":3,"total_tokens":5}}`,
+		"data: [DONE]", "",
+	}, "\n\n")
+	caller, err := Parse(wire.Responses, []byte(`{"model":"route","input":"check","stream":true,"tools":[{"type":"function","name":"read","strict":true,"parameters":{"type":"object"}}],"tool_choice":{"type":"function","name":"read"},"parallel_tool_calls":false}`), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	native, err := Parse(wire.Chat, []byte(`{"model":"upstream","messages":[{"role":"user","content":"check"}],"stream":true}`), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	_, err = PrepareResponse(native, caller, "route", "").Stream(strings.NewReader(frames), 8192, func(frame []byte) error { _, err := out.Write(frame); return err }, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var events []string
+	err = sse.Decode(&out, 8192, func(frame sse.Frame) error {
+		doc, err := oif.ParseJSON([]byte(frame.Data), oif.Limits{})
+		if err != nil {
+			return err
+		}
+		check := func(path, want string) {
+			t.Helper()
+			if value, ok := doc.Lookup(path); !ok || value.Raw() != want {
+				t.Errorf("want %s at %s in %s", want, path, frame.Data)
+			}
+		}
+		check("/sequence_number", fmt.Sprint(len(events)))
+		kind := fieldText(doc.Root(), "type")
+		events = append(events, kind)
+		switch kind {
+		case "response.created", "response.in_progress", "response.completed":
+			check("/response/tools/0/strict", "true")
+			check("/response/parallel_tool_calls", "false")
+			check("/response/tool_choice/name", `"read"`)
+			if kind == "response.completed" {
+				check("/response/usage/input_tokens_details/cached_tokens", "0")
+				check("/response/usage/input_tokens_details/cache_write_tokens", "0")
+				check("/response/usage/output_tokens_details/reasoning_tokens", "0")
+				check("/response/usage/total_tokens", "5")
+				check("/response/output/0/content/0/logprobs", "[]")
+			}
+		case "response.content_part.added", "response.content_part.done":
+			check("/part/logprobs", "[]")
+		case "response.output_text.delta", "response.output_text.done":
+			check("/logprobs", "[]")
+		case "response.function_call_arguments.done":
+			check("/name", `"read"`)
+			check("/arguments", `"{}"`)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, kind := range []string{"response.created", "response.in_progress", "response.content_part.added", "response.output_text.delta", "response.output_text.done", "response.content_part.done", "response.function_call_arguments.done", "response.completed"} {
+		if !slices.Contains(events, kind) {
+			t.Errorf("missing %s in %v", kind, events)
+		}
+	}
+}
+
+func TestAnthropicStreamClosesEachBlockBeforeTheNext(t *testing.T) {
+	t.Parallel()
+	source := strings.Join([]string{
+		`data: {"type":"response.created","response":{"id":"m","status":"in_progress","output":[]}}`,
+		`data: {"type":"response.reasoning_summary_text.delta","output_index":0,"summary_index":0,"delta":"plan"}`,
+		`data: {"type":"response.output_text.delta","output_index":1,"delta":"checking"}`,
+		`data: {"type":"response.output_item.added","output_index":2,"item":{"type":"function_call","call_id":"a","name":"lookup","arguments":""}}`,
+		`data: {"type":"response.function_call_arguments.delta","output_index":2,"delta":"{"}`,
+		`data: {"type":"response.output_item.added","output_index":3,"item":{"type":"function_call","call_id":"b","name":"lookup","arguments":""}}`,
+		`data: {"type":"response.function_call_arguments.delta","output_index":3,"delta":"{}"}`,
+		`data: {"type":"response.function_call_arguments.delta","output_index":2,"delta":"}"}`,
+		`data: {"type":"response.completed","response":{"id":"m","status":"completed","output":[]}}`,
+	}, "\n\n") + "\n\n"
+	var frames bytes.Buffer
+	result, err := Stream(wire.Responses, wire.Anthropic, strings.NewReader(source), 8192, "route", func(frame []byte) error { _, err := frames.Write(frame); return err })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Usage != nil || result.UsageComplete {
+		t.Fatal("missing upstream usage was counted")
+	}
+	var events []string
+	if err := sse.Decode(&frames, 8192, func(frame sse.Frame) error {
+		data := []byte(frame.Data)
+		index := string(jsonPath(t, data, "index"))
+		switch str(jsonPath(t, data, "type")) {
+		case "content_block_start":
+			events = append(events, index+" "+str(jsonPath(t, data, "content_block", "type")))
+		case "content_block_delta":
+			if args := jsonPath(t, data, "delta", "partial_json"); present(args) {
+				events = append(events, index+" "+str(args))
+			}
+		case "content_block_stop":
+			events = append(events, index+" stop")
+		case "message_delta":
+			events = append(events, "final")
+			requireSemanticJSON(t, jsonPath(t, data, "usage", "output_tokens"), "0")
+			requireSemanticJSON(t, jsonPath(t, data, "delta", "stop_reason"), `"tool_use"`)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(events, ", "); got != "0 thinking, 0 stop, 1 text, 1 stop, 2 tool_use, 2 {, 2 }, 2 stop, 3 tool_use, 3 {}, 3 stop, final" {
+		t.Errorf("block order = %s", got)
+	}
+}
+
+func TestTranslatedChatStartsToolWithEmptyArguments(t *testing.T) {
+	t.Parallel()
+	frames := strings.Join([]string{
+		`data: {"type":"response.created","response":{"id":"r","status":"in_progress","output":[]}}`,
+		`data: {"type":"response.output_item.added","output_index":0,"item":{"type":"function_call","call_id":"call_a","name":"read","arguments":""}}`,
+		`data: {"type":"response.function_call_arguments.delta","output_index":0,"delta":"{}"}`,
+		`data: {"type":"response.completed","response":{"id":"r","status":"completed","output":[{"type":"function_call","call_id":"call_a","name":"read","arguments":"{}"}]}}`,
+		"", "",
+	}, "\n\n")
+	var out bytes.Buffer
+	_, err := Stream(wire.Responses, wire.Chat, strings.NewReader(frames), 8192, "route", func(frame []byte) error { _, err := out.Write(frame); return err })
+	if err != nil {
+		t.Fatal(err)
+	}
+	var arguments []string
+	err = sse.Decode(&out, 8192, func(frame sse.Frame) error {
+		if frame.Data == "[DONE]" {
+			return nil
+		}
+		doc, err := oif.ParseJSON([]byte(frame.Data), oif.Limits{})
+		if err != nil {
+			return err
+		}
+		if logs, ok := doc.Lookup("/choices/0/logprobs"); !ok || logs.Kind() != oif.Null {
+			t.Fatalf("choice logprobs %s", frame.Data)
+		}
+		if call, ok := doc.Lookup("/choices/0/delta/tool_calls/0"); ok {
+			arguments = append(arguments, wire.Field(wire.Field(call, "function"), "arguments").Raw())
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(arguments, []string{`""`, `"{}"`}) {
+		t.Fatalf("argument fragments %q", arguments)
 	}
 }

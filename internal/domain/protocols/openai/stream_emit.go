@@ -8,6 +8,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols/sse"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
+	"github.com/tyk-swe/olp/internal/domain/ptr"
 )
 
 func errorObjectValue(v oif.Value) *wire.UpstreamError {
@@ -82,18 +83,11 @@ func chatUsageValue(usageVal oif.Value) (*wire.Usage, error) {
 			clamped := min(n, u.InputTokens)
 			u.CachedInputTokens = &clamped
 		}
-		if cw, present := details.Lookup("cache_write_tokens"); present && cw.Kind() != oif.Null {
-			count, valid := wire.Count(cw)
-			if !valid {
-				return nil, &wire.ProtocolError{Detail: "usage.prompt_tokens_details.cache_write_tokens is inconsistent"}
-			}
-			remaining := u.InputTokens
-			if u.CachedInputTokens != nil {
-				remaining -= *u.CachedInputTokens
-			}
-			clamped := min(count, remaining)
-			u.CacheWriteInputTokens = &clamped
+		written, err := responseDetailValue(usageVal, "prompt_tokens_details", "cache_write_tokens", u.InputTokens-ptr.Value(u.CachedInputTokens))
+		if err != nil {
+			return nil, err
 		}
+		u.CacheWriteInputTokens = written
 		if n, ok := wire.FieldCount(details, "audio_tokens"); ok {
 			u.AudioInputTokens = &n
 		}
@@ -140,24 +134,19 @@ func responseUsageValue(usageVal oif.Value) (*wire.Usage, error) {
 		u.TotalTokens = u.InputTokens + u.OutputTokens
 	}
 	var err error
-	if u.CachedInputTokens, err = responseDetailValue(usageVal, "input_tokens_details", "cached_tokens"); err != nil {
+	if u.CachedInputTokens, err = responseDetailValue(usageVal, "input_tokens_details", "cached_tokens", u.InputTokens); err != nil {
 		return nil, err
 	}
-	if u.CachedInputTokens != nil && *u.CachedInputTokens > u.InputTokens {
-		clamped := u.InputTokens
-		u.CachedInputTokens = &clamped
-	}
-	if u.ReasoningTokens, err = responseDetailValue(usageVal, "output_tokens_details", "reasoning_tokens"); err != nil {
+	if u.CacheWriteInputTokens, err = responseDetailValue(usageVal, "input_tokens_details", "cache_write_tokens", u.InputTokens-ptr.Value(u.CachedInputTokens)); err != nil {
 		return nil, err
 	}
-	if u.ReasoningTokens != nil && *u.ReasoningTokens > u.OutputTokens {
-		clamped := u.OutputTokens
-		u.ReasoningTokens = &clamped
+	if u.ReasoningTokens, err = responseDetailValue(usageVal, "output_tokens_details", "reasoning_tokens", u.OutputTokens); err != nil {
+		return nil, err
 	}
 	return u, nil
 }
 
-func responseDetailValue(usageVal oif.Value, parent, name string) (*int64, error) {
+func responseDetailValue(usageVal oif.Value, parent, name string, limit int64) (*int64, error) {
 	details, present := usageVal.Lookup(parent)
 	if !present || details.Kind() == oif.Null {
 		return nil, nil
@@ -173,7 +162,7 @@ func responseDetailValue(usageVal oif.Value, parent, name string) (*int64, error
 	if !ok {
 		return nil, &wire.ProtocolError{Detail: "usage." + parent + "." + name + " is not a non-negative integer"}
 	}
-	return &n, nil
+	return new(min(n, limit)), nil
 }
 
 func spliceChatFrame(raw string, root oif.Value, quotedRoute string, dropUsage bool) []byte {

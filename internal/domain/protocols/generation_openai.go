@@ -187,6 +187,7 @@ func decodeResponsesInputItem(v json.RawMessage, p string, c *Generation) error 
 		}
 		c.Messages = append(c.Messages, m)
 	case "function_call":
+		item.take("parsed_arguments")
 		item.take("id")
 		item.take("status")
 		tc := wire.ToolCall{ID: str(item.take("call_id")), Name: str(item.take("name")), Arguments: str(item.take("arguments"))}
@@ -228,12 +229,14 @@ func decodeOpenAITools(r *reader, family wire.Format, c *Generation) error {
 			if e != nil {
 				return e
 			}
-			nested.ignoreDefault("strict", "false")
-			c.Tools = append(c.Tools, decodeTool(nested))
+			if err := nested.decodeTool("parameters"); err != nil {
+				return err
+			}
 			nested.finish()
 		default:
-			t.ignoreDefault("strict", "false")
-			c.Tools = append(c.Tools, decodeTool(t))
+			if err := t.decodeTool("parameters"); err != nil {
+				return err
+			}
 		}
 		t.finish()
 	}
@@ -242,6 +245,7 @@ func decodeOpenAITools(r *reader, family wire.Format, c *Generation) error {
 
 type (
 	oaiChatToolDef struct {
+		Strict      *bool           `json:"strict,omitempty"`
 		Description string          `json:"description"`
 		Name        string          `json:"name"`
 		Parameters  json.RawMessage `json:"parameters,omitempty"`
@@ -294,6 +298,7 @@ type (
 		Role    string `json:"role"`
 	}
 	oaiRespTool struct {
+		Strict      *bool           `json:"strict,omitempty"`
 		Description string          `json:"description"`
 		Name        string          `json:"name"`
 		Parameters  json.RawMessage `json:"parameters,omitempty"`
@@ -318,7 +323,7 @@ func encodeOpenAIChat(c *Generation, model string) (Object, error) {
 	if len(c.Tools) > 0 {
 		tools := make([]oaiChatTool, len(c.Tools))
 		for i, t := range c.Tools {
-			def := oaiChatToolDef{Description: t.Description, Name: t.Name}
+			def := oaiChatToolDef{Strict: t.Strict, Description: t.Description, Name: t.Name}
 			if present(t.Schema) {
 				def.Parameters = t.Schema
 			}
@@ -463,7 +468,7 @@ func encodeOpenAIResponses(c *Generation, model string, count bool) (Object, err
 	if len(c.Tools) > 0 {
 		tools := make([]oaiRespTool, len(c.Tools))
 		for i, t := range c.Tools {
-			tool := oaiRespTool{Description: t.Description, Name: t.Name, Type: "function"}
+			tool := oaiRespTool{Strict: t.Strict, Description: t.Description, Name: t.Name, Type: "function"}
 			if present(t.Schema) {
 				tool.Parameters = t.Schema
 			}
@@ -482,6 +487,7 @@ func decodeChatMessage(v json.RawMessage, path string, c *Generation) (Message, 
 	m := Message{Role: str(r.take("role")), Name: str(r.take("name")), ToolID: str(r.take("tool_call_id"))}
 	assistantReasoning := false
 	if m.Role == "assistant" {
+		r.take("parsed")
 		r.ignoreDefault("annotations", "[]")
 		for _, field := range []string{"reasoning_content", "reasoning", "reasoning_details", "encrypted_content"} {
 			if present(r.take(field)) {
@@ -522,6 +528,7 @@ func decodeChatMessage(v json.RawMessage, path string, c *Generation) (Message, 
 		if e != nil {
 			return m, false, e
 		}
+		f.take("parsed_arguments")
 		m.Calls = append(m.Calls, wire.ToolCall{ID: id, Name: str(f.take("name")), Arguments: str(f.take("arguments"))})
 		f.finish()
 		t.finish()

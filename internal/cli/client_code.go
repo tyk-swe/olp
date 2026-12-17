@@ -27,7 +27,7 @@ func clientCode(client, format, surface, origin, keyFile, model string) (string,
 				return "", errors.New("openai-agents uses the OpenAI surface; choose a translated route for other upstreams")
 			}
 			imports = "import { Agent, OpenAIProvider, Runner } from '@openai/agents';\n"
-			config = fmt.Sprintf("export const runner = new Runner({ modelProvider: new OpenAIProvider({ apiKey, baseURL: %s, useResponses: true }), tracingDisabled: true });\nexport const agent = new Agent({ name: 'Assistant', model: modelName, modelSettings: { store: false, maxTokens: 1024 } });\n", base)
+			config = fmt.Sprintf("export const runner = new Runner({ modelProvider: new OpenAIProvider({ apiKey, baseURL: %s, useResponses: true }), tracingDisabled: true });\nexport const agent = new Agent({ name: 'Assistant', model: modelName, modelSettings: { store: false } });\n", base)
 		case "vercel":
 			factory, pkg, endpoint := "createOpenAI", "openai", origin+prefix
 			if surface == "anthropic" {
@@ -37,13 +37,9 @@ func clientCode(client, format, surface, origin, keyFile, model string) (string,
 				factory, pkg, endpoint = "createGoogleGenerativeAI", "google", origin+prefix+"/v1beta"
 			}
 			imports = fmt.Sprintf("import { %s } from '@ai-sdk/%s';\n", factory, pkg)
-			method := ""
-			if surface == "openai" {
-				method = ".chat"
-			}
-			config = fmt.Sprintf("const provider = %s({ apiKey, baseURL: %s });\nexport const model = provider%s(modelName);\n", factory, quote(endpoint), method)
+			config = fmt.Sprintf("const provider = %s({ apiKey, baseURL: %s });\nexport const model = provider(modelName);\n", factory, quote(endpoint))
 		case "langchain":
-			class, pkg, options := "ChatOpenAI", "openai", "configuration: { baseURL: "+base+" }"
+			class, pkg, options := "ChatOpenAI", "openai", "useResponsesApi: true, configuration: { baseURL: "+base+" }"
 			if surface == "anthropic" {
 				class, pkg, options = "ChatAnthropic", "anthropic", "anthropicApiUrl: "+base+", maxTokens: 1024"
 			}
@@ -66,26 +62,26 @@ func clientCode(client, format, surface, origin, keyFile, model string) (string,
 			}
 		case "openai":
 			imports = "import OpenAI from 'openai';\n"
-			config = "export const client = new OpenAI({ apiKey, baseURL: " + base + ", maxRetries: 0 });\n"
+			config = "export const client = new OpenAI({ apiKey, baseURL: " + base + " });\n"
 		case "anthropic":
 			imports = "import Anthropic from '@anthropic-ai/sdk';\n"
-			config = "export const client = new Anthropic({ apiKey, baseURL: " + base + ", maxRetries: 0, defaultHeaders: { 'anthropic-version': '2023-06-01' } });\n"
+			config = "export const client = new Anthropic({ apiKey, baseURL: " + base + " });\n"
 		case "gemini":
 			imports = "import { GoogleGenAI } from '@google/genai';\n"
-			config = "export const client = new GoogleGenAI({ apiKey, httpOptions: { baseUrl: " + base + ", apiVersion: 'v1beta' } });\n"
+			config = "export const client = new GoogleGenAI({ apiKey, httpOptions: { baseUrl: " + base + " } });\n"
 		}
 		return "import { readFileSync } from 'node:fs';\n" + imports + "const apiKey = readFileSync(" + file + ", 'utf8').trim();\nexport const modelName = " + route + ";\n" + config, nil
 	case "python":
-		imports, config := "from openai import OpenAI\n", "client = OpenAI(api_key=api_key, base_url="+base+", max_retries=0)\n"
+		imports, config := "from openai import OpenAI\n", "client = OpenAI(api_key=api_key, base_url="+base+")\n"
 		if surface == "anthropic" {
-			imports, config = "from anthropic import Anthropic\n", "client = Anthropic(api_key=api_key, base_url="+base+", max_retries=0, default_headers={'anthropic-version': '2023-06-01'})\n"
+			imports, config = "from anthropic import Anthropic\n", "client = Anthropic(api_key=api_key, base_url="+base+")\n"
 		}
 		if surface == "gemini" {
-			imports, config = "from google import genai\n", "client = genai.Client(api_key=api_key, http_options={'base_url': "+base+", 'api_version': 'v1beta'})\n"
+			imports, config = "from google import genai\n", "client = genai.Client(api_key=api_key, http_options={'base_url': "+base+"})\n"
 		}
 		return "from pathlib import Path\n" + imports + "api_key = Path(" + file + ").read_text(encoding='utf-8').strip()\nmodel_name = " + route + "\n" + config, nil
 	case "go":
-		imports, resultType, constructor := "\"github.com/openai/openai-go/v3\"\n\"github.com/openai/openai-go/v3/option\"", "openai.Client", "openai.NewClient(option.WithAPIKey(key), option.WithBaseURL("+base+"), option.WithMaxRetries(0)"
+		imports, resultType, constructor := "\"github.com/openai/openai-go/v4\"\n\"github.com/openai/openai-go/v4/option\"", "openai.Client", "openai.NewClient(option.WithAPIKey(key), option.WithBaseURL("+base+")"
 		zero := "openai.Client{}"
 		if surface == "openai" {
 			if strings.HasPrefix(origin, "http:") {
@@ -95,11 +91,11 @@ func clientCode(client, format, surface, origin, keyFile, model string) (string,
 		}
 		if surface == "anthropic" {
 			imports = "\"github.com/anthropics/anthropic-sdk-go\"\nanthropicoption \"github.com/anthropics/anthropic-sdk-go/option\""
-			resultType, zero, constructor = "anthropic.Client", "anthropic.Client{}", "anthropic.NewClient(anthropicoption.WithAPIKey(key), anthropicoption.WithBaseURL("+base+"), anthropicoption.WithMaxRetries(0)), nil"
+			resultType, zero, constructor = "anthropic.Client", "anthropic.Client{}", "anthropic.NewClient(anthropicoption.WithAPIKey(key), anthropicoption.WithBaseURL("+base+")), nil"
 		}
 		if surface == "gemini" {
 			imports = "\"google.golang.org/genai\""
-			resultType, zero, constructor = "*genai.Client", "nil", "genai.NewClient(ctx, &genai.ClientConfig{APIKey: key, Backend: genai.BackendGeminiAPI, HTTPOptions: genai.HTTPOptions{BaseURL: "+base+", APIVersion: \"v1beta\"}})"
+			resultType, zero, constructor = "*genai.Client", "nil", "genai.NewClient(ctx, &genai.ClientConfig{APIKey: key, Backend: genai.BackendGeminiAPI, HTTPOptions: genai.HTTPOptions{BaseURL: "+base+"}})"
 		}
 		source := fmt.Sprintf("package olpclient\n\nimport (\n\"context\"\n\"errors\"\n\"os\"\n\"strings\"\n%s\n)\n\nconst Model = %s\n\nfunc New(ctx context.Context) (%s, error) {\nraw, err := os.ReadFile(%s)\nif err != nil { return %s, errors.New(\"cannot read mounted API key\") }\nkey := strings.TrimSpace(string(raw))\nclear(raw)\nreturn %s\n}\n", imports, route, resultType, file, zero, constructor)
 		formatted, err := goformat.Source([]byte(source))

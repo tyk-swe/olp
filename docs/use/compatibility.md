@@ -60,7 +60,7 @@ Strict native routes preserve the caller's fields.
 The profile selects the upstream generation dialect. For example, a
 Responses request can use a native Responses profile or a transformed route
 to a compatible Chat Completions profile. The latter requires a request the
-Chat target can represent. Send `store: false` for the [quickstart](../getting-started.md#make-the-first-request).
+Chat target can represent. The [quickstart](../getting-started.md#make-the-first-request) works with just `model` and `input`.
 
 - **Rerank**: Certified for Bedrock rerank models (`amazon.rerank-v1:0`, `cohere.rerank-v3-5:0`) and reviewed OpenAI-compatible vendors (Cohere `/v2/rerank`, Voyage, Jina, Together, Infinity). Only Voyage accepts `truncation`.
 - **Media**: Served natively by OpenAI, via cloud profiles on Gemini, Vertex AI, Bedrock (Titan/Stability images, Polly speech), and legacy Azure deployments, and via reviewed codecs on `openai_compatible` vendors (see [vendor media](media.md)).
@@ -106,7 +106,7 @@ Replace `{version}` with `v1` or `v1beta`; Decisions, Interactions, Live, manage
 | `:embedContent`, `:batchEmbedContents` | embeddings | refused | refused | qualified | refused | refused | refused | refused |
 | `:batchGenerateContent`, `/gemini/{version}/batches*`, `/gemini/{upload,v1beta,download}/.../files*` | batch / file | refused | refused | qualified | refused | refused | refused | refused |
 | `POST /gemini/v1beta/decisions` | decision | refused | refused | qualified | refused | refused | refused | refused |
-| `/gemini/v1beta/interactions*` | generation | refused | refused | qualified | refused | refused | refused | refused |
+| `/gemini/v1/interactions*`, `/gemini/v1beta/interactions*` | generation | refused | refused | qualified | refused | refused | refused | refused |
 | `GET /gemini/ws/...BidiGenerateContent`, `GET /ws/...BidiGenerateContent` | realtime | refused | refused | qualified | refused | refused | refused | refused |
 | `/gemini/v1beta/agents*` (create, list, get, delete) | agent_resource | refused | refused | qualified | refused | refused | refused | refused |
 | `/gemini/v1beta/cachedContents*` | context_cache | refused | refused | qualified | refused | refused | refused | refused |
@@ -172,7 +172,7 @@ wins over a conflicting provider default.
 | --- | --- |
 | Chat Completions | `store: false`, `n: 1`, zero frequency and presence penalties, `logprobs: false`, `top_logprobs: 0`, empty `logit_bias` and `metadata` objects, `service_tier: "auto"`, `modalities: ["text"]` and empty assistant `annotations` |
 | Responses | `store: false` on stateless translations, `background: false`, `truncation: "disabled"`, `service_tier: "auto"`, `top_logprobs: 0`, empty `metadata` and empty `annotations` or `logprobs` on output text |
-| Messages | Empty `metadata` and the `type: "custom"` and `strict: false` fields on client tools |
+| Messages | Empty `metadata` and the `type: "custom"` field on client tools |
 | Gemini | Empty or text-only `responseModalities`, `responseLogprobs: false`, `logprobs: 0` and zero frequency and presence penalties |
 
 For example, a Responses client can send `truncation: "disabled"` to a
@@ -182,7 +182,18 @@ even when its value is `false`, zero or an empty collection.
 
 ## What translation drops or refuses
 
-OLP refuses unrepresentable semantics rather than silently downgrading them. Unknown fields pass through on native routes, refuse on cross-protocol requests, and drop on cross-protocol responses.
+Function tools keep explicit `strict: true` and `strict: false` when translated
+between OpenAI Responses, Chat Completions and Messages or into Bedrock
+Converse. A Gemini GenerateContent target cannot guarantee strict function
+arguments. OLP skips it for a strict tool. Native requests keep their wire
+format.
+
+If no candidate supports a requested parameter, OLP returns HTTP 400 with
+`unsupported_parameter` and the field to check. An uncertified surface or
+mode returns HTTP 400 with `capability_not_certified`. Choose a route that
+supports the request or [certify the mode](../getting-started.md#connect-another-client).
+Temporary failures such as unavailable credentials can still return HTTP 503.
+Each surface uses its native error format.
 
 - **Documented drops**: Anthropic `cache_control` blocks (use route [prompt caching](caching.md#provider-prompt-caching)), `eager_input_streaming`, `metadata` containing only string `user_id`, Anthropic `tool_result.is_error` when targeting OpenAI Chat/Responses (preserved on Gemini `functionResponse.response.error` and Bedrock `toolResult.status: error`), and positive reasoning token budgets when targeting OpenAI Chat/Responses (which have no budget field).
 - **System messages**: Late system messages between turns pass through where supported and fail with `unsupported_parameter` on Anthropic, Gemini, and Bedrock Converse (which only accept leading system instructions).
@@ -228,7 +239,7 @@ Remote audio, video, or document URLs require HTTPS and route flag `provider_fet
 
 | Target | Key translation mappings and refusals |
 | --- | --- |
-| **Anthropic** | Translates `output_config.format` symmetrically with canonical `json_schema` (`json_object` refused; OpenAI targets send `strict: true` and reject schemas outside OpenAI's strict subset upstream). Requires caller or default `max_tokens`. Refuses participant `name`, `seed`, `n > 1`, tool result without `tool_call_id`, fixed image `detail`, audio/video/refusal parts. |
+| **Anthropic** | Translates `output_config.format` symmetrically with canonical `json_schema` (`json_object` refused; OpenAI targets send `strict: true` and reject schemas outside OpenAI's strict subset upstream). Translated requests use the caller’s token limit, the configured provider default or the gateway fallback in that order. Refuses participant `name`, `seed`, `n > 1`, tool result without `tool_call_id`, fixed image `detail`, audio/video/refusal parts. |
 | **Gemini / Vertex** | Routes schemas with JSON Schema keywords (`$ref`, `additionalProperties`, `oneOf`, etc.) to `parametersJsonSchema`/`responseJsonSchema` and OpenAPI-subset schemas to `parameters`/`responseSchema`. Rewrites tool-only `STOP` finish reason to tool-call finish reason. Restores signed function calls when available. Uses the documented `skip_thought_signature_validator` fallback for foreign function-call history without a signature. Refuses parallel tool selection, `name`, late system messages, non-text tool results, refusal parts, fixed image `detail`, and images without MIME types. Embeddings accept up to 100 strings (Gemini) or 5 strings (Vertex). |
 | **Bedrock Converse** | Maps `json_schema` -> `outputConfig` (`json_object` refused). Accepts inline base64 PNG/JPEG/GIF/WebP images only (no URLs or fixed `detail`). Refuses `n > 1`, `seed`, parallel tool selection, named system messages, duplicate or non-ASCII tool names, `tool_choice: "none"` with tools, non-finite numbers, and missing tool-result text/ID. |
 | **OpenAI-compatible / Azure** | Refuses `generationConfig.topK` from Gemini. Azure supports OpenAI/Anthropic/Gemini generation and token counting plus legacy deployment media and qualified OpenAI retained ops (excluding WebRTC, conversations, evals, image edits/variations, audio translation, video). |

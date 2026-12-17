@@ -36,7 +36,9 @@ type liveSurface struct{ kernel Dependencies }
 func Register(k Dependencies, service *resourcehttp.Service, mux *http.ServeMux, catalog *models.Handler, store *resources.Store, gemini *resources.GeminiStore, contracts *resources.ContractStore, spool *staging.Spool, resolver *resources.Resolver, admission snapshotInstaller, digester batch.Digester) {
 	state := newStateSurface(k, service, store, gemini, contracts, spool, digester)
 	mux.HandleFunc("POST /gemini/v1beta/decisions", k.Infer(wire.GeminiDecisions, kernel.InferenceOptions{Ingress: "gemini"}))
+	interactions := interactionsSurface{kernel: k, store: contracts, resolver: resolver, admission: admission}
 	for _, prefix := range []string{"/gemini/v1", "/gemini/v1beta"} {
+		interactions.register(mux, prefix+"/interactions")
 		mux.HandleFunc("GET "+prefix+"/models", catalog.Native)
 		mux.HandleFunc("GET "+prefix+"/models/{model}", catalog.Native)
 		mux.HandleFunc("OPTIONS "+prefix+"/", k.Entry.Preflight)
@@ -82,9 +84,6 @@ func Register(k Dependencies, service *resourcehttp.Service, mux *http.ServeMux,
 	}
 
 	state.register(mux)
-
-	interactions := interactionsSurface{kernel: k, store: contracts, resolver: resolver, admission: admission}
-	interactions.register(mux)
 
 	live := liveSurface{kernel: k}
 	livePath := connectors.GeminiLiveMethod

@@ -100,11 +100,19 @@ func parseInteraction(body []byte, limit int, allowProviderState bool) (gemini.I
 	if err != nil || len(body) > limit || doc.Root().Kind() != oif.Object {
 		return gemini.ParseInteractionRequest(body, limit)
 	}
-	store, present := doc.Root().Lookup("store")
-	if present && store.Kind() != oif.Null || !present && allowProviderState {
+	var changes []oif.Change
+	if store, present := doc.Root().Lookup("store"); present && store.Kind() == oif.Null || !present && !allowProviderState {
+		changes = append(changes, oif.Change{Pointer: "/store", Value: strconv.FormatBool(allowProviderState), Origin: oif.ExplicitTransform, Reason: "Interaction storage default"})
+	}
+	for _, field := range []string{"stream", "background", "previous_interaction_id"} {
+		if value, present := doc.Root().Lookup(field); present && value.Kind() == oif.Null {
+			changes = append(changes, oif.Change{Pointer: "/" + field, Remove: true, Origin: oif.ExplicitTransform, Reason: "Omit unset Interaction option"})
+		}
+	}
+	if len(changes) == 0 {
 		return gemini.ParseInteractionRequest(body, limit)
 	}
-	normalized, err := oif.Apply(doc, []oif.Change{{Pointer: "/store", Value: strconv.FormatBool(allowProviderState), Origin: oif.ExplicitTransform, Reason: "Interaction storage default"}})
+	normalized, err := oif.Apply(doc, changes)
 	if err != nil {
 		return gemini.InteractionRequest{}, err
 	}

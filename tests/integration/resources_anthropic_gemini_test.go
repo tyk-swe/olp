@@ -421,16 +421,29 @@ func TestGeminiUploadResumeAndOffsetMismatch(t *testing.T) {
 
 func TestGeminiInteractionsPinProviderAndIsolateKeys(t *testing.T) {
 	t.Parallel()
+	for _, version := range []string{"v1", "v1beta"} {
+		t.Run(version, func(t *testing.T) {
+			t.Parallel()
+			checkInteractionOwnership(t, "/gemini/"+version+"/interactions")
+		})
+	}
+}
+
+func checkInteractionOwnership(t *testing.T, interactions string) {
 	pool, _ := harness.Database(t)
 	const slug, model = "gemini-interactions", "gemini-model"
-	upstream := &retainedUpstream{replies: geminiReplies}
+	upstream := &retainedUpstream{replies: geminiReplies, headers: func(r *http.Request) map[string]string {
+		if !strings.HasPrefix(r.URL.Path, "/v1beta/interactions") {
+			t.Errorf("upstream path = %s, want configured v1beta endpoint", r.URL.Path)
+		}
+		return nil
+	}}
 	g := newStoredGateway(t, newUsageFixture(t, pool), storedPlan{
 		slug: slug, model: model, kind: "gemini", surface: "gemini", profile: "gemini-interactions", version: "/v1beta", secure: true,
 		operations: []string{"generation"}, upstream: upstream,
 	})
 	g.key(t, "owner")
 	g.key(t, "stranger")
-	const interactions = "/gemini/v1beta/interactions"
 	create := func(key, body string, want int) retainedObject {
 		t.Helper()
 		_, raw := g.send(t, "POST", interactions, geminiKey(key, map[string]string{"Content-Type": "application/json"}), body, want)
@@ -450,7 +463,7 @@ func TestGeminiInteractionsPinProviderAndIsolateKeys(t *testing.T) {
 		t.Fatalf("interaction read = %s, want %q under the route name", raw, first.ID)
 	}
 
-	g.send(t, "GET", interactions+"/"+first.ID, geminiKey("stranger", nil), "", 404)
+	g.send(t, "GET", "/gemini/v1beta/interactions/"+first.ID, geminiKey("stranger", nil), "", 404)
 	g.send(t, "DELETE", interactions+"/"+first.ID, geminiKey("stranger", nil), "", 404)
 	create("stranger", `{"model":"`+slug+`","input":"again","previous_interaction_id":"`+first.ID+`"}`, 400)
 	create("stranger", `{"model":"`+slug+`","input":"again","previous_interaction_id":"interaction_0123456789abcdef0123456789abcdef"}`, 400)
@@ -569,21 +582,32 @@ func readInteractionStream(t *testing.T, header http.Header, raw []byte) streame
 
 func TestGeminiInteractionStreamResumeCancelAndFailure(t *testing.T) {
 	t.Parallel()
+	for _, version := range []string{"v1", "v1beta"} {
+		t.Run(version, func(t *testing.T) {
+			t.Parallel()
+			checkInteractionStream(t, "/gemini/"+version+"/interactions")
+		})
+	}
+}
+
+func checkInteractionStream(t *testing.T, interactions string) {
 	pool, _ := harness.Database(t)
 	const slug, native = "gemini-streams", "interaction-" + providerOwned + "-1"
 	upstream := &retainedUpstream{replies: interactionStreamReplies, headers: func(r *http.Request) map[string]string {
+		if !strings.HasPrefix(r.URL.Path, "/v1/interactions") {
+			t.Errorf("upstream path = %s, want configured v1 endpoint", r.URL.Path)
+		}
 		if r.Method == "POST" && strings.HasSuffix(r.URL.Path, "/interactions") || r.URL.Query().Get("stream") == "true" {
 			return map[string]string{"Content-Type": "text/event-stream"}
 		}
 		return nil
 	}}
 	g := newStoredGateway(t, newUsageFixture(t, pool), storedPlan{
-		slug: slug, model: "gemini-model", kind: "gemini", surface: "gemini", profile: "gemini-interactions", version: "/v1beta", secure: true, streams: true,
+		slug: slug, model: "gemini-model", kind: "gemini", surface: "gemini", profile: "gemini-interactions", version: "/v1", secure: true, streams: true,
 		operations: []string{"generation"}, upstream: upstream,
 	})
 	g.key(t, "owner")
 	g.key(t, "stranger")
-	const interactions = "/gemini/v1beta/interactions"
 	body := `{"model":"` + slug + `","input":"hi","stream":true,"store":true}`
 	json := map[string]string{"Content-Type": "application/json"}
 

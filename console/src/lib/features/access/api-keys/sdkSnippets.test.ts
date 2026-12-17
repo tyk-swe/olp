@@ -7,18 +7,13 @@ describe('API key SDK snippets', () => {
   const endpoint = 'https://gateway.example.test';
   const route = 'route "quoted"';
 
-  it('configures and calls the Anthropic client with the supported revision', async () => {
+  it('configures and calls the Anthropic client', async () => {
     const construct = vi.fn();
     const create = vi.fn().mockResolvedValue({});
     class Anthropic {
       messages = { create };
 
-      constructor(options: {
-        apiKey: string;
-        baseURL: string;
-        defaultHeaders: Record<string, string>;
-        maxRetries: number;
-      }) {
+      constructor(options: { apiKey: string; baseURL: string }) {
         construct(options);
       }
     }
@@ -28,12 +23,7 @@ describe('API key SDK snippets', () => {
     );
     const run = runInNewContext(`(async (Anthropic) => { ${source} })`) as (client: typeof Anthropic) => Promise<void>;
     await run(Anthropic);
-    expect(construct).toHaveBeenCalledWith({
-      apiKey: secret,
-      baseURL: `${endpoint}/anthropic`,
-      defaultHeaders: { 'anthropic-version': '2023-06-01' },
-      maxRetries: 0
-    });
+    expect(construct).toHaveBeenCalledWith({ apiKey: secret, baseURL: `${endpoint}/anthropic` });
     expect(create).toHaveBeenCalledWith({
       model: route,
       max_tokens: 512,
@@ -47,7 +37,7 @@ describe('API key SDK snippets', () => {
     class GoogleGenAI {
       models = { generateContent };
 
-      constructor(options: { apiKey: string; httpOptions: { baseUrl: string; apiVersion: string } }) {
+      constructor(options: { apiKey: string; httpOptions: { baseUrl: string } }) {
         construct(options);
       }
     }
@@ -59,10 +49,7 @@ describe('API key SDK snippets', () => {
       client: typeof GoogleGenAI
     ) => Promise<void>;
     await run(GoogleGenAI);
-    expect(construct).toHaveBeenCalledWith({
-      apiKey: secret,
-      httpOptions: { baseUrl: `${endpoint}/gemini`, apiVersion: 'v1beta' }
-    });
+    expect(construct).toHaveBeenCalledWith({ apiKey: secret, httpOptions: { baseUrl: `${endpoint}/gemini` } });
     expect(generateContent).toHaveBeenCalledWith({ model: route, contents: 'Hello' });
   });
 

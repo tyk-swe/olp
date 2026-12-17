@@ -238,8 +238,7 @@ func decodeGeminiTools(tools []json.RawMessage, c *Generation) error {
 			if e != nil {
 				return e
 			}
-			tool := decodeTool(f)
-			tool.Schema = jsonSchemaTypes(tool.Schema)
+			tool := Tool{Name: str(f.take("name")), Description: str(f.take("description")), Schema: jsonSchemaTypes(f.take("parameters"))}
 			// parametersJsonSchema is the same schema as parameters in standard
 			// JSON Schema; current Google SDKs send it for every tool.
 			if schema := f.take("parametersJsonSchema"); present(schema) {
@@ -344,6 +343,9 @@ func encodeGeminiGeneration(c *Generation, model string, count bool, signatureFr
 	if len(c.Tools) > 0 {
 		tools := make([]gemToolDecl, len(c.Tools))
 		for i, t := range c.Tools {
+			if t.Strict != nil && *t.Strict {
+				return nil, requestError("tools.strict", "The selected protocol cannot guarantee strict tool validation.")
+			}
 			decl := gemToolDecl{Description: t.Description, Name: t.Name}
 			if present(t.Schema) {
 				if geminiSchemaField(t.Schema, "parameters", "parametersJsonSchema") == "parameters" {

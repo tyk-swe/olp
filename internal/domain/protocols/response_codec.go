@@ -67,13 +67,16 @@ func (c ResponseCodec) ProjectDecoded(body []byte, native *wire.Completion) (*wi
 			}
 		}
 		out := *native
-		return projectDecodedCompletion(c.native.Family, c.caller.Family, native.Native.Source(), body, c.route, &out, c.showReasoning, c.replay)
+		return projectDecodedCompletion(c.native.Family, c.caller.Family, native.Native.Source(), body, c.route, &out, c.caller, c.showReasoning, c.replay)
 	}
 	return c.Project(body)
 }
 
 func (c ResponseCodec) decode(body []byte, target wire.Format) (*wire.Completion, error) {
 	request := c.native
+	if target == wire.Responses && c.caller.Family == target {
+		request = c.caller
+	}
 	if c.caller.Family == wire.Rerank && c.caller.Field("return_documents") != nil {
 		withProjection, err := request.WithField("return_documents", raw(rerankReturnDocuments(c.caller)))
 		if err != nil {
@@ -85,7 +88,7 @@ func (c ResponseCodec) decode(body []byte, target wire.Format) (*wire.Completion
 }
 
 func (c ResponseCodec) Stream(reader io.Reader, maxEvent int, emit wire.Emit, observe func(oif.Event) error) (*wire.Completion, error) {
-	return streamWithEventsReasoning(c.native.Family, c.caller.Family, reader, maxEvent, c.route, c.caller.IncludeUsage, emit, observe, streamProjection{visible: c.showReasoning, replay: c.replay}, c.candidates)
+	return streamWithEventsReasoning(c.native.Family, c.caller.Family, reader, maxEvent, c.route, c.caller.IncludeUsage, emit, observe, streamProjection{caller: c.caller, visible: c.showReasoning, replay: c.replay}, c.candidates)
 }
 
 func (c ResponseCodec) StreamNative(reader io.Reader, maxEvent int, emit wire.Emit, observe func(oif.Event) error) (*wire.Completion, error) {
@@ -93,5 +96,5 @@ func (c ResponseCodec) StreamNative(reader io.Reader, maxEvent int, emit wire.Em
 }
 
 func (c ResponseCodec) Aggregate(reader io.Reader, maxEvent int, observe func(oif.Event) error) (*wire.Completion, error) {
-	return streamWithEventsReasoning(c.native.Family, c.caller.Family, reader, maxEvent, c.route, c.caller.IncludeUsage, func([]byte) error { return nil }, observe, streamProjection{visible: c.showReasoning, replay: c.replay, aggregate: true}, c.candidates)
+	return streamWithEventsReasoning(c.native.Family, c.caller.Family, reader, maxEvent, c.route, c.caller.IncludeUsage, func([]byte) error { return nil }, observe, streamProjection{caller: c.caller, visible: c.showReasoning, replay: c.replay, aggregate: true}, c.candidates)
 }

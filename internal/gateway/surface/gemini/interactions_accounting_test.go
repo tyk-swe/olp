@@ -9,15 +9,26 @@ import (
 )
 
 func TestInteractionStorageDefaultReachesProvider(t *testing.T) {
-	for _, body := range []string{`{"model":"route","input":"hi"}`, `{"model":"route","input":"hi","store":null}`} {
-		input, err := parseInteraction([]byte(body), 1024, false)
+	t.Parallel()
+	for _, tc := range []struct {
+		options     string
+		allow, want bool
+	}{
+		{"", false, false},
+		{`,"store":null`, false, false},
+		{`,"store":null`, true, true},
+		{`,"store":true`, false, true},
+		{`,"store":false`, true, false},
+	} {
+		body := []byte(`{"model":"route","input":"hi","stream":null,"background":null,"previous_interaction_id":null` + tc.options + `}`)
+		input, err := parseInteraction(body, len(body), tc.allow)
 		if err != nil {
 			t.Fatal(err)
 		}
 		sent, err := input.Bind("upstream", "")
 		var request struct{ Store *bool }
-		if err != nil || input.Store || json.Unmarshal(sent, &request) != nil || request.Store == nil || *request.Store {
-			t.Fatalf("bound request = %s, %v", sent, err)
+		if err != nil || input.Store != tc.want || json.Unmarshal(sent, &request) != nil || request.Store == nil || *request.Store != tc.want {
+			t.Fatalf("bound request = %s, %v, want store=%t", sent, err, tc.want)
 		}
 	}
 }

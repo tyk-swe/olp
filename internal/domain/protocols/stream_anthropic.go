@@ -51,9 +51,9 @@ type anthropicServerTools struct {
 }
 
 type anthropicUsageState struct {
-	input, output, cacheRead, cacheWrite anthropicCount
-	cacheCreation                        *anthropicCacheCreation
-	serverTools                          *anthropicServerTools
+	input, output, thinking, cacheRead, cacheWrite anthropicCount
+	cacheCreation                                  *anthropicCacheCreation
+	serverTools                                    *anthropicServerTools
 }
 
 func parseAnthropicCacheCreation(v oif.Value) *anthropicCacheCreation {
@@ -98,6 +98,9 @@ func (st *anthropicUsageState) applyUsage(value oif.Value, delta, resetOutput bo
 	if v, ok := value.Lookup("output_tokens"); ok {
 		st.output = parseAnthropicCount(v)
 	}
+	if details := wire.Field(value, "output_tokens_details"); wire.Present(details) {
+		st.thinking = parseAnthropicCount(wire.Field(details, "thinking_tokens"))
+	}
 	if v, ok := value.Lookup("cache_creation"); ok && wire.Present(v) {
 		st.cacheCreation = parseAnthropicCacheCreation(v)
 	}
@@ -130,6 +133,11 @@ func (st *anthropicUsageState) usage() (*wire.Usage, error) {
 		return nil, protocolError("usage count overflow")
 	}
 	u := &wire.Usage{InputTokens: input, OutputTokens: output, TotalTokens: input + output}
+	if thinking, reported, err := st.thinking.count(); err != nil {
+		return nil, err
+	} else if reported {
+		u.ReasoningTokens = new(min(thinking, output))
+	}
 	if hasCached {
 		if cached > math.MaxInt64-u.InputTokens-u.OutputTokens {
 			return nil, protocolError("usage count overflow")

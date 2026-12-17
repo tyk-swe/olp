@@ -37,6 +37,9 @@ func (t *streamBlocks) firstReasoning() *outputChannel {
 func (t *anthropicEmitter) reasoningDelta(text string) error {
 	channel, opened := t.channel(wire.Reasoning)
 	if !opened {
+		if err := t.stopPrevious(channel.index); err != nil {
+			return err
+		}
 		if err := t.send("content_block_start", Object{"type": raw("content_block_start"), "index": raw(channel.index), "content_block": raw(thinkingBlock("", ""))}); err != nil {
 			return err
 		}
@@ -51,12 +54,10 @@ func (t *anthropicEmitter) completeThinking(state string) error {
 	if state == "" {
 		return nil
 	}
-	if t.firstReasoning() == nil {
-		if err := t.reasoningDelta(""); err != nil {
-			return err
-		}
+	if err := t.reasoningDelta(""); err != nil {
+		return err
 	}
-	return t.emitAnthropicDelta(t.firstReasoning().index, "signature", "signature_delta", state)
+	return t.emitAnthropicDelta(t.nextBlock-1, "signature", "signature_delta", state)
 }
 
 func (t *responsesEmitter) reasoningDelta(text string) error {
@@ -107,14 +108,14 @@ func (t *responsesEmitter) finishChannels(state string) ([]Object, error) {
 			continue
 		}
 		id := indexedID("msg_", t.id, index)
-		part := Object{"type": raw("output_text"), "text": raw(text), "annotations": raw([]any{})}
-		if err := t.send("response.output_text.done", Object{"sequence_number": raw(t.nextSequence()), "type": raw("response.output_text.done"), "item_id": raw(id), "output_index": raw(index), "content_index": raw(0), "text": raw(text)}); err != nil {
+		part := renderRespTextPart{Type: "output_text", Text: text}
+		if err := t.send("response.output_text.done", Object{"sequence_number": raw(t.nextSequence()), "type": raw("response.output_text.done"), "item_id": raw(id), "output_index": raw(index), "content_index": raw(0), "logprobs": raw(part.Logprobs), "text": raw(text)}); err != nil {
 			return nil, err
 		}
 		if err := t.send("response.content_part.done", Object{"sequence_number": raw(t.nextSequence()), "type": raw("response.content_part.done"), "item_id": raw(id), "output_index": raw(index), "content_index": raw(0), "part": raw(part)}); err != nil {
 			return nil, err
 		}
-		output[index] = Object{"id": raw(id), "type": raw("message"), "role": raw("assistant"), "status": raw("completed"), "content": raw([]Object{part})}
+		output[index] = Object{"id": raw(id), "type": raw("message"), "role": raw("assistant"), "status": raw("completed"), "content": raw([]renderRespTextPart{part})}
 	}
 	return output, nil
 }

@@ -45,14 +45,15 @@ func decodeAnthropicGeneration(r *reader) error {
 		if e != nil {
 			return e
 		}
-		c.Tools = append(c.Tools, Tool{Name: str(t.take("name")), Description: str(t.take("description")), Schema: t.take("input_schema")})
+		if err := t.decodeTool("input_schema"); err != nil {
+			return err
+		}
 		// Eager input streaming only asks Anthropic to send the arguments of a
 		// call as soon as they are generated, like stream_options a transport
 		// option with no meaning to any other provider.
 		t.take("eager_input_streaming")
 		t.take("cache_control")
 		t.ignoreDefault("type", `"custom"`)
-		t.ignoreDefault("strict", "false")
 		t.finish()
 	}
 	return decodeAnthropicToolChoice(r.take("tool_choice"), c)
@@ -189,6 +190,7 @@ var anthropicParams = [...]paramPair{
 
 type (
 	anthToolDef struct {
+		Strict      *bool           `json:"strict,omitempty"`
 		Description string          `json:"description"`
 		InputSchema json.RawMessage `json:"input_schema"`
 		Name        string          `json:"name"`
@@ -258,7 +260,7 @@ func encodeAnthropicGeneration(c *Generation, model string, count bool) (Object,
 			if !present(schema) {
 				schema = emptyObjectSchema
 			}
-			tools[i] = anthToolDef{Description: t.Description, InputSchema: schema, Name: t.Name}
+			tools[i] = anthToolDef{Strict: t.Strict, Description: t.Description, InputSchema: schema, Name: t.Name}
 		}
 		f["tools"] = raw(tools)
 	}
@@ -295,6 +297,11 @@ func encodeAnthropicMessages(input []Message) ([]anthMsg, []any, error) {
 				result.Content = parts
 			}
 			parts = []any{result}
+		}
+		if i > 0 && input[i-1].Role == "tool" && role == "user" {
+			last := &messages[len(messages)-1]
+			last.Content = append(last.Content, parts...)
+			continue
 		}
 		messages = append(messages, anthMsg{Content: parts, Role: role})
 	}

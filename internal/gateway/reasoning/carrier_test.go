@@ -476,3 +476,57 @@ func TestForeignProviderStateReportsLoss(t *testing.T) {
 		t.Fatalf("foreign history: headers=%v body=%s", headers, doc.Raw())
 	}
 }
+
+func TestAnthropicParallelToolReplayWithStructuredOutput(t *testing.T) {
+	t.Parallel()
+	o := owner(wire.Responses, wire.Anthropic)
+	const prefix = `{"model":"route","store":false,"max_output_tokens":2048,"reasoning":{"effort":"high"},"text":{"format":{"type":"json_schema","name":"answer","strict":true,"schema":{"type":"object","properties":{"ok":{"type":"boolean"}},"required":["ok"],"additionalProperties":false}}},"input":[{"role":"user","content":"check both"}`
+	_, codec, _ := translated(t, o, prefix+"]}", true)
+	const blocks = `[{"type":"thinking","thinking":"plan","signature":"private-sig"},{"type":"tool_use","name":"check","id":"a","input":{"n":1}},{"type":"tool_use","name":"check","id":"b","input":{"n":2}}]`
+	reply, err := codec.Project([]byte(`{"id":"m","type":"message","role":"assistant","content":` + blocks + `,"stop_reason":"tool_use","usage":{"input_tokens":10,"output_tokens":5}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	output := value(t, document(t, string(reply.Body)), "/output")
+	follow := prefix + "," + strings.Trim(output.Raw(), "[]") + `,{"type":"function_call_output","call_id":"b","output":"second"},{"type":"function_call_output","call_id":"a","output":"first"},{"role":"user","content":"summarize"}]}`
+	native, _, _ := translated(t, o, follow, true)
+	if value(t, native, "/messages/1/content").Raw() != blocks || value(t, native, "/messages").Len() != 3 ||
+		value(t, native, "/messages/2/content/0/tool_use_id").Raw() != `"b"` || value(t, native, "/messages/2/content/0/content/0/text").Raw() != `"second"` ||
+		value(t, native, "/messages/2/content/1/tool_use_id").Raw() != `"a"` || value(t, native, "/messages/2/content/1/content/0/text").Raw() != `"first"` ||
+		value(t, native, "/messages/2/content/2/text").Raw() != `"summarize"` || value(t, native, "/output_config/effort").Raw() != `"high"` ||
+		value(t, native, "/output_config/format/schema").Raw() != value(t, document(t, follow), "/text/format/schema").Raw() {
+		t.Fatalf("lost history or output controls in %s", native.Raw())
+	}
+}
+
+func TestAnthropicStreamReplaysThinkingAndToolResults(t *testing.T) {
+	t.Parallel()
+	o := owner(wire.Anthropic, wire.Responses)
+	const start = `{"model":"route","max_tokens":2048,"stream":true,"thinking":{"type":"adaptive"},"output_config":{"effort":"high","format":{"type":"json_schema","schema":{"type":"object","properties":{"ok":{"type":"boolean"}},"required":["ok"],"additionalProperties":false}}},"messages":[{"role":"user","content":"check"}`
+	_, codec, _ := translated(t, o, start+"]}", false)
+	const items = `[{"type":"reasoning","id":"rs","summary":[{"type":"summary_text","text":"plan"}],"encrypted_content":"private-state"},{"type":"function_call","call_id":"a","name":"check","arguments":"{}"}]`
+	source := "data: " + `{"type":"response.completed","response":{"id":"reply","status":"completed","output":` + items + `,"usage":{"input_tokens":8,"output_tokens":5,"output_tokens_details":{"reasoning_tokens":3}}}}` + "\n\n"
+	var frames bytes.Buffer
+	_, err := codec.Stream(strings.NewReader(source), 1<<20, func(frame []byte) error { _, err := frames.Write(frame); return err }, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(frames.Bytes(), []byte("private-state")) || !bytes.Contains(frames.Bytes(), []byte(`"thinking_tokens":3`)) {
+		t.Fatalf("invalid thinking projection in %s", frames.String())
+	}
+	reply, err := protocols.WorkflowStreamBody(wire.Anthropic, &frames, 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	content := value(t, document(t, string(reply)), "/content")
+	if wire.StringValue(wire.Field(content.Elem(0), "thinking")) != "plan" {
+		t.Fatalf("missing summary in %s", reply)
+	}
+	follow := start + `,{"role":"assistant","content":` + content.Raw() + `},{"role":"user","content":[{"type":"tool_result","tool_use_id":"a","content":"ok"}]}]}`
+	native, _, _ := translated(t, o, follow, false)
+	if value(t, native, "/input/1/encrypted_content").Raw() != `"private-state"` || value(t, native, "/input/2/call_id").Raw() != `"a"` ||
+		value(t, native, "/input/3/call_id").Raw() != `"a"` || value(t, native, "/input/3/output").Raw() != `"ok"` ||
+		value(t, native, "/text/format/strict").Raw() != "true" || value(t, native, "/reasoning/effort").Raw() != `"high"` {
+		t.Fatalf("invalid next turn in %s", native.Raw())
+	}
+}
