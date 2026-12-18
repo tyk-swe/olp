@@ -1,6 +1,6 @@
 {
   "api_version": "openllmproxy.dev/plugin-index/v1",
-  "published_at": "2026-12-18T01:01:49Z",
+  "published_at": "2026-12-18T08:10:57Z",
   "plugins": [
     {
       "name": "codex",
@@ -157,6 +157,24 @@
       "releases": [
         {
           "version": "0.1.0",
+          "digest": "369a183011105a373f3c4f73cfe9132d50b733b39e01ad9a3d68e458633f2f94",
+          "abi_version": 2,
+          "size_bytes": 5157013,
+          "origins": [
+            "https://api.kimi.ai",
+            "https://api.kimi.com",
+            "https://www.kimi.ai",
+            "https://www.kimi.com"
+          ],
+          "profiles": [
+            "kimi-code",
+            "kimi-code-cn"
+          ],
+          "commit": "c5467adf647d01aefb22f0d500cde27d29eb8da6",
+          "reviewed_at": "2026-12-18T08:10:52Z"
+        },
+        {
+          "version": "0.1.0",
           "digest": "0ebb77896f90ed2bf6654064949e6d5f8bb4e452464851687905d58e7c5604a9",
           "abi_version": 2,
           "size_bytes": 5157007,
@@ -219,6 +237,24 @@
       "repository": "https://github.com/tyk-swe/olp",
       "path": "internal/code/plans/minimax-plan",
       "releases": [
+        {
+          "version": "0.1.0",
+          "digest": "45a0829ba8531f769582727f230b830b460c7bbfbb85f099cabf2196b5362efc",
+          "abi_version": 2,
+          "size_bytes": 5157177,
+          "origins": [
+            "https://api.minimax.cn",
+            "https://api.minimax.io",
+            "https://platform.minimax.cn",
+            "https://platform.minimax.io"
+          ],
+          "profiles": [
+            "minimax-plan",
+            "minimax-plan-cn"
+          ],
+          "commit": "c5467adf647d01aefb22f0d500cde27d29eb8da6",
+          "reviewed_at": "2026-12-18T08:10:48Z"
+        },
         {
           "version": "0.1.0",
           "digest": "f5157acfd11abcb3d48370c4af145dfd72c3916d38f70a74b1061586393d7740",
@@ -285,6 +321,20 @@
       "releases": [
         {
           "version": "0.1.0",
+          "digest": "29ec8146d972c1a764b97f54425c2a18e8439e36fd7f971e4b2c5924edec7181",
+          "abi_version": 2,
+          "size_bytes": 5155256,
+          "origins": [
+            "https://opencode.ai"
+          ],
+          "profiles": [
+            "opencode-go"
+          ],
+          "commit": "c5467adf647d01aefb22f0d500cde27d29eb8da6",
+          "reviewed_at": "2026-12-18T08:10:33Z"
+        },
+        {
+          "version": "0.1.0",
           "digest": "4f49db8be40bfc6cfdf2cd790477a6a5b8791382ed2115fbaeff509f1e0e3290",
           "abi_version": 2,
           "size_bytes": 5155240,
@@ -328,6 +378,31 @@
       ]
     },
     {
+      "name": "opendesign-go",
+      "description": "OpenDesign Go API-key enrollment for OLP code-mode. Enrollment does not qualify inference.",
+      "maintainer": "OpenLLMProxy",
+      "documentation_url": "https://github.com/tyk-swe/olp/blob/main/internal/code/plans/opendesign-go/README.md",
+      "repository": "https://github.com/tyk-swe/olp",
+      "path": "internal/code/plans/opendesign-go",
+      "releases": [
+        {
+          "version": "0.1.0",
+          "digest": "fdf966e57db32c68f6330532426d644874d4303c62de52eeaebb2bde9ef5bfb9",
+          "abi_version": 2,
+          "size_bytes": 5155508,
+          "origins": [
+            "https://amr-link.open-design.ai",
+            "https://open-design.ai"
+          ],
+          "profiles": [
+            "opendesign-go"
+          ],
+          "commit": "c5467adf647d01aefb22f0d500cde27d29eb8da6",
+          "reviewed_at": "2026-12-18T08:10:38Z"
+        }
+      ]
+    },
+    {
       "name": "qwen-token-plan",
       "description": "Alibaba Model Studio Token Plan Team Edition API-key enrollment for OLP code-mode. Enrollment does not qualify inference.",
       "maintainer": "OpenLLMProxy",
@@ -335,6 +410,24 @@
       "repository": "https://github.com/tyk-swe/olp",
       "path": "internal/code/plans/qwen-token-plan",
       "releases": [
+        {
+          "version": "0.1.0",
+          "digest": "20975a077ba710efda0f70d43693fb896c982881e10b201ef77468ec7770d1ef",
+          "abi_version": 2,
+          "size_bytes": 5157437,
+          "origins": [
+            "https://bailian.console.aliyun.com",
+            "https://modelstudio.console.alibabacloud.com",
+            "https://token-plan.ap-southeast-1.maas.aliyuncs.com",
+            "https://token-plan.cn-beijing.maas.aliyuncs.com"
+          ],
+          "profiles": [
+            "qwen-token-plan",
+            "qwen-token-plan-cn"
+          ],
+          "commit": "c5467adf647d01aefb22f0d500cde27d29eb8da6",
+          "reviewed_at": "2026-12-18T08:10:57Z"
+        },
         {
           "version": "0.1.0",
           "digest": "daa0b11482aff6e7551b8060e8dbc129a7db7aae289bb40ef66bd7ce0e9ef33d",
@@ -399,6 +492,23 @@
       "repository": "https://github.com/tyk-swe/olp",
       "path": "internal/code/plans/zai-coding",
       "releases": [
+        {
+          "version": "0.1.0",
+          "digest": "4b88727e2363e6e6018f7db9febeace9455f5182a011283cd15ee4ea9b1393ea",
+          "abi_version": 2,
+          "size_bytes": 5156434,
+          "origins": [
+            "https://api.z.ai",
+            "https://open.bigmodel.cn",
+            "https://z.ai"
+          ],
+          "profiles": [
+            "bigmodel-coding-plan",
+            "zai-coding-plan"
+          ],
+          "commit": "c5467adf647d01aefb22f0d500cde27d29eb8da6",
+          "reviewed_at": "2026-12-18T08:10:42Z"
+        },
         {
           "version": "0.1.0",
           "digest": "ade88e20703181347ec9914ea86b868e6dba4c8c20dc0ec5a92e55e4d44be092",
