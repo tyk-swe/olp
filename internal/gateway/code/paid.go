@@ -277,7 +277,7 @@ func (a *paidAttempt) execute(w http.ResponseWriter, req codeRequest) error {
 		return a.executeRunner(w, req, body)
 	}
 	cfg := paidCodeConfiguration(a.provider)
-	fp := fingerprintConfig(cloak.ProfileNone, nil, !rewritten)
+	fp := fingerprintConfig("", cloak.ProfileNone, nil, !rewritten)
 	client, pooled, err := a.forwarder.pooledClient(ctx, req.release, cfg, a.provider.ID, "paid:"+a.slot.ID, fp)
 	if err != nil {
 		return err
@@ -339,7 +339,7 @@ func (a *paidAttempt) buildRequest(r *http.Request, body []byte, rewritten, pool
 	if _, present := headers["User-Agent"]; !present {
 		headers["User-Agent"] = []string{""}
 	}
-	request, err := newCodeHTTPRequest(r.Context(), target, body, headers, rewritten, rewritten)
+	request, err := newCodeHTTPRequest(r.Context(), target, body, headers, rewritten, rewritten, false)
 	if err != nil {
 		return nil, err
 	}

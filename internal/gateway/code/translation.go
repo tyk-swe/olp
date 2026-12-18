@@ -105,13 +105,18 @@ func (a *codeAttempt) observeTranslatedRejection(ctx context.Context, response *
 
 func (a *codeAttempt) translatedCompletion(ctx context.Context, response *http.Response, model string, stream bool, source wire.Format, emit wire.Emit, uncloaker cloak.ResponseUncloaker, codec protocols.ResponseCodec) (*wire.Completion, error) {
 	invalid := code.Refuse(502, "code_upstream_invalid")
+	decodedBody, decodeErr := codewire.OpenDecoder(response.Body, response.Header.Get("Content-Encoding"), codewire.MaxBody)
+	if decodeErr != nil {
+		return nil, invalid
+	}
+	defer func() { _ = decodedBody.Close() }()
 	if isEventStream(response.Header) {
-		return a.translatedStream(ctx, source, response.Body, model, stream, emit, uncloaker, codec)
+		return a.translatedStream(ctx, source, decodedBody, model, stream, emit, uncloaker, codec)
 	}
 	if stream && source == wire.Gemini {
 		return nil, invalid
 	}
-	body, err := io.ReadAll(io.LimitReader(response.Body, codewire.MaxBody+1))
+	body, err := io.ReadAll(io.LimitReader(decodedBody, codewire.MaxBody+1))
 	if err != nil || len(body) > codewire.MaxBody {
 		return nil, invalid
 	}

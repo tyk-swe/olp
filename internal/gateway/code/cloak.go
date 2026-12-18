@@ -38,7 +38,7 @@ func resolveCloakProfile(adapter code.Adapter, route code.Route, translated bool
 	}
 }
 
-func fingerprintConfig(profile cloak.Profile, headerOrder func(string, string) []string, disableCompression bool) egress.FingerprintConfig {
+func fingerprintConfig(adapter code.Adapter, profile cloak.Profile, headerOrder func(string, string) []string, disableCompression bool) egress.FingerprintConfig {
 	switch profile {
 	case cloak.ProfileClaudeCodeCLI:
 		return egress.FingerprintConfig{
@@ -50,11 +50,18 @@ func fingerprintConfig(profile cloak.Profile, headerOrder func(string, string) [
 		}
 	case cloak.ProfileCodexCLI:
 		return egress.FingerprintConfig{
-			Profile:            egress.ProfileHTTP1Strict,
+			Profile:            egress.ProfileChromeAuto,
 			DisableCompression: disableCompression,
 			RawRedirects:       true,
 		}
 	default:
+		if adapter == code.AdapterCodex {
+			return egress.FingerprintConfig{
+				Profile:            egress.ProfileChromeAuto,
+				DisableCompression: disableCompression,
+				RawRedirects:       true,
+			}
+		}
 		return egress.FingerprintConfig{
 			Profile:            egress.ProfileDefault,
 			DisableCompression: disableCompression,
@@ -65,6 +72,23 @@ func fingerprintConfig(profile cloak.Profile, headerOrder func(string, string) [
 
 func (a *codeAttempt) cloakRequest(r *http.Request, payload codePayload, isWS, compressZstd bool) (cloak.CloakedRequest, error) {
 	if a.cloakProfile == "" || a.cloakProfile == cloak.ProfileNone {
+		if a.adapter == code.AdapterCodex {
+			sessionID := a.sessionID(r.Header)
+			headers := a.forwarder.cloakEngine().SanitizeCodexPassthrough(a.permit.Account.ID, sessionID, wire.ForwardHeaders(r.Header, true), isWS)
+			mergeAuthHeaders(headers, a.auth.Headers, a.cloakProfile)
+			if a.identityOriginator != "" && strings.TrimSpace(headers.Get("Originator")) == "" {
+				headers.Set("Originator", a.identityOriginator)
+			}
+			if _, present := headers["User-Agent"]; !present {
+				headers["User-Agent"] = []string{""}
+			}
+			return cloak.CloakedRequest{
+				Headers:   clientHeaders(headers, payload.translated),
+				Query:     payload.query,
+				Body:      payload.body,
+				SessionID: sessionID,
+			}, nil
+		}
 		return cloak.CloakedRequest{
 			Headers: clientHeaders(a.headers(r.Header), payload.translated),
 			Query:   payload.query,
@@ -94,6 +118,7 @@ func (a *codeAttempt) cloakRequest(r *http.Request, payload codePayload, isWS, c
 		Stream:           payload.stream,
 		CompressZstd:     compressZstd,
 		ClaudeCodeNative: isClaudeNativeClient(r.Header),
+		CodexNative:      isCodexNativeClient(r.Header),
 		Now:              a.forwarder.clock(),
 	}
 	cloaked, err := a.forwarder.cloakEngine().Cloak(input)
@@ -128,6 +153,21 @@ func isClaudeNativeClient(h http.Header) bool {
 	}
 	ua := strings.ToLower(strings.TrimSpace(h.Get("User-Agent")))
 	return strings.HasPrefix(ua, "claude-cli/") || strings.HasPrefix(ua, "claude-code/")
+}
+
+func isCodexNativeClient(h http.Header) bool {
+	ua := strings.ToLower(strings.TrimSpace(h.Get("User-Agent")))
+	for _, prefix := range []string{"codex-tui/", "codex_exec/", "codex_cli_rs/", "codex-cli/"} {
+		if strings.HasPrefix(ua, prefix) {
+			return true
+		}
+	}
+	switch strings.ToLower(strings.TrimSpace(h.Get("Originator"))) {
+	case "codex-tui", "codex_exec", "codex_cli_rs":
+		return true
+	default:
+		return false
+	}
 }
 
 func (a *codeAttempt) scopeKey() string {

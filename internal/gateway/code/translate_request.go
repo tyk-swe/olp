@@ -94,7 +94,7 @@ func portableTranslationRequest(r *http.Request, client wire.Format) bool {
 var transportFields = map[wire.Format][]string{
 	wire.Anthropic: {"/service_tier", "/context_management"},
 	wire.Chat:      {"/service_tier", "/store", "/metadata", "/user", "/safety_identifier", "/prompt_cache_key", "/prompt_cache_retention"},
-	wire.Responses: {"/service_tier", "/store", "/include", "/client_metadata", "/metadata", "/user", "/safety_identifier", "/prompt_cache_key", "/prompt_cache_retention"},
+	wire.Responses: {"/stream_options", "/service_tier", "/store", "/include", "/client_metadata", "/metadata", "/user", "/safety_identifier", "/prompt_cache_key", "/prompt_cache_retention"},
 }
 
 var portableResponsesTools = []string{"function", "custom"}

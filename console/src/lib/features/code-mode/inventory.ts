@@ -13,46 +13,98 @@ type SubscriptionProfileMeta = {
   readonly adapter: CodeRoute['adapters'][number];
   readonly label: string;
   readonly defaultSlug: string;
+  readonly starterModels: readonly string[];
   readonly modelHint?: string;
 };
 
+const zaiModels = ['glm-5.4', 'glm-5.3', 'glm-5'] as const;
+const minimaxModels = ['MiniMax-M4', 'MiniMax-M3', 'MiniMax-M2.7'] as const;
+const kimiModels = ['kimi-k2.7-code', 'kimi-k3.1-pro', 'kimi-k2.6'] as const;
+const qwenModels = ['qwen3.8-max', 'qwen3.8-flash', 'qwen4-max'] as const;
 const SUBSCRIPTION_PROFILES: readonly SubscriptionProfileMeta[] = [
-  { profileId: 'codex-subscription', adapter: 'codex', label: 'Codex', defaultSlug: 'codex-coding' },
-  { profileId: 'claude-subscription', adapter: 'claude', label: 'Claude', defaultSlug: 'claude-coding' },
+  {
+    profileId: 'codex-subscription',
+    adapter: 'codex',
+    starterModels: ['gpt-5.4', 'gpt-5.4-mini', 'gpt-5.3-codex', 'gpt-6.3-astra'],
+    label: 'Codex',
+    defaultSlug: 'codex-coding'
+  },
+  {
+    profileId: 'claude-subscription',
+    adapter: 'claude',
+    starterModels: ['claude-sonnet-4-6', 'claude-opus-4-7', 'claude-haiku-4-5-20251001'],
+    label: 'Claude',
+    defaultSlug: 'claude-coding'
+  },
   {
     profileId: 'opencode-go',
     adapter: 'opencode_go',
+    starterModels: ['glm-5.4', 'MiniMax-M4', 'kimi-k2.7-code', 'qwen3.8-max'],
     label: 'OpenCode Go',
     defaultSlug: 'opencode-go',
     modelHint:
       'MiniMax and Qwen models use Anthropic Messages; GPT and Grok use Responses; others use Chat Completions.'
   },
-  { profileId: 'zai-coding-plan', adapter: 'zai_coding', label: 'GLM Coding Plan (Z.ai)', defaultSlug: 'glm-coding' },
+  {
+    profileId: 'zai-coding-plan',
+    adapter: 'zai_coding',
+    starterModels: zaiModels,
+    label: 'GLM Coding Plan (Z.ai)',
+    defaultSlug: 'glm-coding'
+  },
   {
     profileId: 'bigmodel-coding-plan',
     adapter: 'zai_coding',
+    starterModels: zaiModels,
     label: 'GLM Coding Plan (BigModel)',
     defaultSlug: 'glm-coding'
   },
-  { profileId: 'minimax-plan', adapter: 'minimax_plan', label: 'MiniMax M Plan', defaultSlug: 'minimax-coding' },
+  {
+    profileId: 'minimax-plan',
+    adapter: 'minimax_plan',
+    starterModels: minimaxModels,
+    label: 'MiniMax M Plan',
+    defaultSlug: 'minimax-coding'
+  },
   {
     profileId: 'minimax-plan-cn',
     adapter: 'minimax_plan',
+    starterModels: minimaxModels,
     label: 'MiniMax M Plan (China)',
     defaultSlug: 'minimax-coding'
   },
-  { profileId: 'kimi-code', adapter: 'kimi_code', label: 'Kimi Code', defaultSlug: 'kimi-coding' },
-  { profileId: 'kimi-code-cn', adapter: 'kimi_code', label: 'Kimi Code (China)', defaultSlug: 'kimi-coding' },
-  { profileId: 'qwen-token-plan', adapter: 'qwen_token_plan', label: 'Qwen Token Plan', defaultSlug: 'qwen-coding' },
+  {
+    profileId: 'kimi-code',
+    adapter: 'kimi_code',
+    starterModels: kimiModels,
+    label: 'Kimi Code',
+    defaultSlug: 'kimi-coding'
+  },
+  {
+    profileId: 'kimi-code-cn',
+    adapter: 'kimi_code',
+    starterModels: kimiModels,
+    label: 'Kimi Code (China)',
+    defaultSlug: 'kimi-coding'
+  },
+  {
+    profileId: 'qwen-token-plan',
+    adapter: 'qwen_token_plan',
+    starterModels: qwenModels,
+    label: 'Qwen Token Plan',
+    defaultSlug: 'qwen-coding'
+  },
   {
     profileId: 'qwen-token-plan-cn',
     adapter: 'qwen_token_plan',
+    starterModels: qwenModels,
     label: 'Qwen Token Plan (China)',
     defaultSlug: 'qwen-coding'
   },
   {
     profileId: 'antigravity-subscription',
     adapter: 'antigravity',
+    starterModels: ['gemini-4-neon', 'gemini-4-carbon', 'gemini-3.8-flash'],
     label: 'Antigravity',
     defaultSlug: 'antigravity-coding',
     modelHint: 'Antigravity serves Gemini model IDs starting with gemini-.'
@@ -170,24 +222,20 @@ export function poolAdapters(pool: CodePool | undefined, accounts: readonly Code
   return [...new Set(adapters)];
 }
 
-export function siblingAdapterModels(
+export function suggestedAdapterModels(
   accounts: readonly CodeAccount[],
   adapter: string | null | undefined,
   excludeAccountId?: string
 ): string[] {
   if (!adapter) return [];
-  const seen = new Set<string>();
-  const ordered: string[] = [];
-  for (const account of accounts) {
-    if (account.runner?.billing === 'metered' || account.id === excludeAccountId || account.adapter !== adapter)
-      continue;
-    for (const model of account.models) {
-      if (seen.has(model)) continue;
-      seen.add(model);
-      ordered.push(model);
-    }
-  }
-  return ordered;
+  const siblings = accounts
+    .filter(
+      (account) =>
+        account.runner?.billing !== 'metered' && account.id !== excludeAccountId && account.adapter === adapter
+    )
+    .flatMap((account) => account.models);
+  const starters = SUBSCRIPTION_PROFILES.find((profile) => profile.adapter === adapter)?.starterModels ?? [];
+  return [...new Set([...siblings, ...starters])];
 }
 
 export function readStoredGatewayURL(): string {

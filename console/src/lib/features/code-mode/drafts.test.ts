@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { aliasesToRows, modelPoolsToRows, validateRoute } from '#lib/features/code-mode/routes/routeDraft.js';
 import { parseModelTokens, validateAccount, validateBudget, validatePool } from '#lib/features/code-mode/drafts.js';
-import { buildCodeDirectory, poolAdapters, poolModels } from './inventory';
+import { buildCodeDirectory, poolAdapters, poolModels, suggestedAdapterModels } from './inventory';
 import { accountStatusBadge, routeStatusBadge, suggestRouteSlug } from './presentation';
 import { codeRunnerAccount, codeAccount, codePool, codeRoute } from './test/fixtures';
 
@@ -162,6 +162,20 @@ describe('code-mode draft validation', () => {
     const included = codeAccount({ id: 'plan', models: ['covered'] });
     const pool = codePool({ account_ids: [metered.id, included.id] });
     expect(poolModels(pool, [metered, included])).toEqual(included.models);
+  });
+
+  it('suggests sibling models first and fills in unique starters for the adapter', () => {
+    const starters = suggestedAdapterModels([], 'codex');
+    expect(starters.length).toBeGreaterThan(1);
+    const sibling = codeAccount({ models: ['custom', starters[1]] });
+    const other = codeAccount({ id: 'other', adapter: 'claude', models: ['unrelated'] });
+    expect(suggestedAdapterModels([sibling, other], 'codex')).toEqual([
+      'custom',
+      starters[1],
+      starters[0],
+      ...starters.slice(2)
+    ]);
+    expect(suggestedAdapterModels([sibling], 'codex', sibling.id)).toEqual(starters);
   });
 
   it('derives pool models, adapters, status badges, and directory names', () => {

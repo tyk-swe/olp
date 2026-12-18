@@ -155,7 +155,7 @@ func TestClaudeCloakEndToEndHeadersCCHToolAliasAndBetaGuard(t *testing.T) {
 	if err != nil {
 		t.Fatalf("cloakRequest 1: %v", err)
 	}
-	fp1 := fingerprintConfig(a1.cloakProfile, c1.HeaderOrder, false)
+	fp1 := fingerprintConfig(a1.adapter, a1.cloakProfile, c1.HeaderOrder, false)
 	client1, pooled, err := f.codePooledClient(t.Context(), nil, a1, fp1)
 	if err != nil || !pooled {
 		t.Fatalf("codePooledClient 1: pooled=%v err=%v", pooled, err)
@@ -313,7 +313,7 @@ func TestCodexCloakZstdFallbackTurnStateIsolationAndWebSocketHeaders(t *testing.
 	if err != nil {
 		t.Fatalf("cloakRequest 1: %v", err)
 	}
-	clientA, pooled, err := f.codePooledClient(t.Context(), nil, aA, fingerprintConfig(aA.cloakProfile, nil, true))
+	clientA, pooled, err := f.codePooledClient(t.Context(), nil, aA, fingerprintConfig(aA.adapter, aA.cloakProfile, nil, true))
 	if err != nil {
 		t.Fatalf("codePooledClient: %v", err)
 	}
@@ -326,8 +326,8 @@ func TestCodexCloakZstdFallbackTurnStateIsolationAndWebSocketHeaders(t *testing.
 	if len(sawEncodings) != 2 || sawEncodings[0] != "zstd" || sawEncodings[1] != "" {
 		t.Fatalf("expected zstd then plain retry, got encodings %v", sawEncodings)
 	}
-	if !strings.HasPrefix(sawUA, "codex-tui/") || !strings.Contains(sawHint, "model=gpt-5.4") {
-		t.Fatalf("codex cloak headers missing: UA=%q Hint=%q", sawUA, sawHint)
+	if !strings.HasPrefix(sawUA, "codex-tui/") || sawHint != "" {
+		t.Fatalf("unexpected codex cloak headers: UA=%q Hint=%q", sawUA, sawHint)
 	}
 
 	c2, err := aA.cloakRequest(r, p, false, false)
@@ -348,7 +348,7 @@ func TestCodexCloakZstdFallbackTurnStateIsolationAndWebSocketHeaders(t *testing.
 	if err != nil {
 		t.Fatalf("cloakRequest 3: %v", err)
 	}
-	clientB, pooledB, _ := f.codePooledClient(t.Context(), nil, aB, fingerprintConfig(aB.cloakProfile, nil, true))
+	clientB, pooledB, _ := f.codePooledClient(t.Context(), nil, aB, fingerprintConfig(aB.adapter, aB.cloakProfile, nil, true))
 	resp3, err := f.dispatchCodeHTTP(t.Context(), r, clientB, aB, p, c3, false, pooledB)
 	if err != nil {
 		t.Fatalf("dispatch 3: %v", err)
@@ -607,7 +607,7 @@ func TestPlanCloaksZhipuUnwrapEdgeEvictAndQwenInPlaceRetry(t *testing.T) {
 	}
 	qwenPayload := codePayload{body: []byte(`{"model":"qwen3-coder","messages":[{"role":"user","content":"hi"}]}`)}
 	qwenCloaked, _ := qwenAttempt.cloakRequest(req, qwenPayload, false, false)
-	qwenClient, pooled, err := qwenForwarder.codePooledClient(t.Context(), nil, qwenAttempt, fingerprintConfig(qwenAttempt.cloakProfile, nil, true))
+	qwenClient, pooled, err := qwenForwarder.codePooledClient(t.Context(), nil, qwenAttempt, fingerprintConfig(qwenAttempt.adapter, qwenAttempt.cloakProfile, nil, true))
 	if err != nil {
 		t.Fatalf("qwen codePooledClient: %v", err)
 	}
@@ -728,7 +728,7 @@ func TestInspectUpstreamStatusCompressedBodiesAndUserAgentGuard(t *testing.T) {
 	if err != nil {
 		t.Fatalf("qwen cloakRequest: %v", err)
 	}
-	qwenClient, pooled, err := qwenForwarder.codePooledClient(t.Context(), nil, qwenAttempt, fingerprintConfig(qwenAttempt.cloakProfile, nil, true))
+	qwenClient, pooled, err := qwenForwarder.codePooledClient(t.Context(), nil, qwenAttempt, fingerprintConfig(qwenAttempt.adapter, qwenAttempt.cloakProfile, nil, true))
 	if err != nil {
 		t.Fatalf("qwen codePooledClient: %v", err)
 	}
@@ -906,7 +906,7 @@ func TestNativeAcceptEncodingNegotiationAndCodexPromptCacheKeyTurnState(t *testi
 	codexBody := []byte(`{"model":"gpt-5.4","prompt_cache_key":"cache-key-K","input":"hello"}`)
 	codexReq := httptest.NewRequest(http.MethodPost, "http://olp.local/code/team/responses", bytes.NewReader(codexBody))
 	codexPayload := codePayload{body: codexBody}
-	codexClient, pooled, err := fCodex.codePooledClient(t.Context(), nil, codexAttempt, fingerprintConfig(codexAttempt.cloakProfile, nil, true))
+	codexClient, pooled, err := fCodex.codePooledClient(t.Context(), nil, codexAttempt, fingerprintConfig(codexAttempt.adapter, codexAttempt.cloakProfile, nil, true))
 	if err != nil {
 		t.Fatalf("codex codePooledClient: %v", err)
 	}
@@ -975,7 +975,7 @@ func TestInspectUpstreamStatusStalledBodyAndCompressedInitialRecovery(t *testing
 	if err != nil {
 		t.Fatalf("stall cloakRequest: %v", err)
 	}
-	client, pooled, err := fStall.codePooledClient(t.Context(), nil, stallAttempt, fingerprintConfig(stallAttempt.cloakProfile, nil, true))
+	client, pooled, err := fStall.codePooledClient(t.Context(), nil, stallAttempt, fingerprintConfig(stallAttempt.adapter, stallAttempt.cloakProfile, nil, true))
 	if err != nil {
 		t.Fatalf("stall codePooledClient: %v", err)
 	}
@@ -1054,5 +1054,78 @@ func TestTranslatedPlanMessagesHeadersAndRateLimitEnvelope(t *testing.T) {
 	deliverCodeResponse(t.Context(), w, r, attempt, reply, code.Request{Operation: code.Operation{Model: "glm-5"}}, codeIngress{protocol: code.ProtocolResponses}, payload, cloaked.Uncloaker)
 	if w.Code != http.StatusTooManyRequests {
 		t.Fatalf("streamed rate-limit envelope = %d %s, want 429", w.Code, w.Body)
+	}
+}
+
+func TestCodexPassthroughHygieneChromeFingerprintAndWebSocketMetadataModel(t *testing.T) {
+	now := time.Date(2026, 12, 17, 10, 0, 0, 0, time.UTC)
+	f := newTestForwarder(&fakeCodeLedger{}, &fakeRuntime{}, now)
+	vendor, _ := adapter.Lookup(code.AdapterCodex)
+	endpoint, _ := vendor.Endpoint("responses")
+
+	if got := fingerprintConfig(code.AdapterCodex, cloak.ProfileNone, nil, true).Profile; got != egress.ProfileChromeAuto {
+		t.Fatalf("Codex passthrough fingerprint = %q, want %q", got, egress.ProfileChromeAuto)
+	}
+	if got := fingerprintConfig(code.AdapterCodex, cloak.ProfileCodexCLI, nil, true).Profile; got != egress.ProfileChromeAuto {
+		t.Fatalf("Codex cloaked fingerprint = %q, want %q", got, egress.ProfileChromeAuto)
+	}
+
+	f.cloak.CaptureTurnState("acct-A", "01a2865e-80b0-7440-8d03-ce8f77b1c532", http.Header{"X-Codex-Turn-State": {"ts-A"}})
+
+	attemptB := &codeAttempt{
+		attemptSpec: attemptSpec{
+			adapter:        code.AdapterCodex,
+			cloakProfile:   cloak.ProfileNone,
+			forwarder:      f,
+			permit:         sessions.Permit{Account: code.Account{ID: "acct-B"}, Attempt: code.Attempt{ID: "att-B"}},
+			config:         routing.Configuration{Identity: config.Identity[string]{Kind: "plugin", AuthMode: "grant", ProfileID: codex.ProfileID, Endpoint: "http://127.0.0.1"}},
+			auth:           code.Authorization{Headers: http.Header{"Authorization": {"Bearer tok-B"}, "Chatgpt-Account-Id": {"acct-B"}}},
+			endpoint:       endpoint,
+			model:          "gpt-5.4",
+			publicModel:    "gpt-5.4",
+			conversationID: "01a2865e-80b0-7440-8d03-ce8f77b1c532",
+		},
+		observer: codeObserver(endpoint, 1),
+	}
+	req := httptest.NewRequest(http.MethodPost, "http://olp.local/code/team/responses", strings.NewReader(`{"model":"gpt-5.4","input":"hi"}`))
+	req.Header.Set("User-Agent", "codex_exec/0.178.0 (Ubuntu 26.4.0; x86_64)")
+	req.Header.Set("Originator", "codex_exec")
+	req.Header.Set("X-Codex-Turn-State", "ts-A")
+	req.Header.Set("Anthropic-Beta", "leaked")
+	req.Header.Set("Origin", "https://proxy.example")
+	req.Header.Set("Cf-Ray", "cf-123")
+	req.Header.Set("Accept-Encoding", "zstd,gzip")
+
+	cloakedB, err := attemptB.cloakRequest(req, codePayload{body: []byte(`{"model":"gpt-5.4","input":"hi"}`)}, false, false)
+	if err != nil {
+		t.Fatalf("passthrough cloakRequest: %v", err)
+	}
+	if cloakedB.Headers.Get("X-Codex-Turn-State") != "" || cloakedB.Headers.Get("Anthropic-Beta") != "" || cloakedB.Headers.Get("Origin") != "" || cloakedB.Headers.Get("Cf-Ray") != "" {
+		t.Fatalf("passthrough leaked forbidden headers: %v", cloakedB.Headers)
+	}
+	if cloakedB.Headers.Get("User-Agent") != "codex_exec/0.178.0 (Ubuntu 26.4.0; x86_64)" || cloakedB.Headers.Get("Authorization") != "Bearer tok-B" {
+		t.Fatalf("passthrough altered genuine UA or auth: %v", cloakedB.Headers)
+	}
+	wireReq, err := buildCodeHTTPRequest(t.Context(), req, attemptB, codePayload{body: []byte(`{"model":"gpt-5.4","input":"hi"}`)}, cloakedB, true, true)
+	if err != nil {
+		t.Fatalf("buildCodeHTTPRequest: %v", err)
+	}
+	if wireReq.Header.Get("Accept-Encoding") != "zstd,gzip" {
+		t.Fatalf("Codex Accept-Encoding = %q, want zstd,gzip", wireReq.Header.Get("Accept-Encoding"))
+	}
+
+	wsModel, err := codexWebSocketModel(http.Header{
+		"X-Olp-Code-Model":      {"gpt-5.4"},
+		"X-Codex-Turn-Metadata": {`{"model":"gpt-5.4-mini","turn_id":"t1"}`},
+	})
+	if err != nil || wsModel != "gpt-5.4-mini" {
+		t.Fatalf("codexWebSocketModel(metadata override) = (%q, %v), want (gpt-5.4-mini, nil)", wsModel, err)
+	}
+	wsFallback, err := codexWebSocketModel(http.Header{"X-Olp-Code-Model": {"gpt-5.4"}})
+	if err != nil || wsFallback != "gpt-5.4" {
+		t.Fatalf("codexWebSocketModel(header fallback) = (%q, %v), want (gpt-5.4, nil)", wsFallback, err)
+	}
+	if _, err := codexWebSocketModel(http.Header{"X-Olp-Code-Model": {""}}); err == nil {
+		t.Fatal("codexWebSocketModel should reject empty X-OLP-Code-Model")
 	}
 }

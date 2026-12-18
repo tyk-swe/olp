@@ -2,6 +2,7 @@ package code
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"maps"
@@ -74,11 +75,11 @@ func (f *Forwarder) prepareCodeWebSocket(r *http.Request, release *release.Relea
 		return handshake, err
 	}
 	handshake.identity = identity
-	models := r.Header.Values("X-OLP-Code-Model")
-	if len(models) > 1 || len(models) == 1 && strings.TrimSpace(models[0]) == "" {
-		return handshake, code.Refuse(400, "code_model_invalid")
+	model, err := codexWebSocketModel(r.Header)
+	if err != nil {
+		return handshake, err
 	}
-	if model := r.Header.Get("X-OLP-Code-Model"); model != "" {
+	if model != "" {
 		resolved, err := route.ResolveModel(code.Operation{Model: model})
 		if err != nil {
 			return handshake, err
@@ -86,16 +87,19 @@ func (f *Forwarder) prepareCodeWebSocket(r *http.Request, release *release.Relea
 		if _, paid := route.PaidTargets[resolved.Model]; paid {
 			return handshake, code.Refuse(400, "code_paid_operation_unsupported")
 		}
+		if len(release.Snapshot().CodeModelProviders(route, inbound.path, resolved.Model, adapter.WebSocket)) == 0 {
+			return handshake, code.Refuse(400, "code_operation_unsupported")
+		}
 	}
-	permit, err := f.admitter.BindConnection(r.Context(), route, authority.ID, identity, r.Header.Get("X-OLP-Code-Model"), release.Snapshot().CodeProviders(route, inbound.path, adapter.WebSocket))
+	permit, err := f.admitter.BindConnection(r.Context(), route, authority.ID, identity, model, release.Snapshot().CodeProviders(route, inbound.path, adapter.WebSocket))
 	if err != nil {
 		return handshake, err
 	}
 	operation, err := func() (code.Operation, error) {
-		if len(models) == 0 {
+		if model == "" {
 			return code.Operation{}, nil
 		}
-		return route.ResolvePinnedModel(code.Operation{Model: models[0]}, []code.Pin{permit.Pin})
+		return route.ResolvePinnedModel(code.Operation{Model: model}, []code.Pin{permit.Pin})
 	}()
 	if err != nil {
 		return handshake, err
@@ -155,6 +159,27 @@ func (f *Forwarder) prepareCodeWebSocket(r *http.Request, release *release.Relea
 		return handshake, err
 	}
 	return handshake, nil
+}
+
+func codexWebSocketModel(headers http.Header) (string, error) {
+	explicit := headers.Values("X-OLP-Code-Model")
+	if len(explicit) > 1 || len(explicit) == 1 && strings.TrimSpace(explicit[0]) == "" {
+		return "", code.Refuse(400, "code_model_invalid")
+	}
+	if meta := strings.TrimSpace(headers.Get("X-Codex-Turn-Metadata")); meta != "" && len(meta) <= 64<<10 {
+		var parsed struct {
+			Model string `json:"model"`
+		}
+		if json.Unmarshal([]byte(meta), &parsed) == nil {
+			if model := strings.TrimSpace(parsed.Model); model != "" && code.ValidateModels([]string{model}) == nil {
+				return model, nil
+			}
+		}
+	}
+	if len(explicit) == 1 {
+		return explicit[0], nil
+	}
+	return "", nil
 }
 
 func (f *Forwarder) codeWebSocket(w http.ResponseWriter, r *http.Request, release *release.Release, route code.Route, authority keyauthority.Authority, inbound codeIngress) {

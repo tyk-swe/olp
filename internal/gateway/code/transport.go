@@ -92,8 +92,12 @@ func (f *Forwarder) codeWebSocketClient(ctx context.Context, rel *release.Releas
 	if err != nil {
 		return nil, err
 	}
+	profile := egress.ProfileHTTP1Strict
+	if attempt.adapter == code.AdapterCodex {
+		profile = egress.ProfileChromeHTTP1
+	}
 	fp := egress.FingerprintConfig{
-		Profile:            egress.ProfileHTTP1Strict,
+		Profile:            profile,
 		DisableCompression: true,
 		RawRedirects:       true,
 	}

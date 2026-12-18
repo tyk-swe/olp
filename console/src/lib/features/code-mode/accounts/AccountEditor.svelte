@@ -9,7 +9,7 @@
   import { saveCodeAccount, type CodeAccount, type CodeAccountWrite } from '#lib/features/code-mode/api.js';
   import AccountEnrollment from './AccountEnrollment.svelte';
   import { validateAccount, type ResourceEditorProps } from '#lib/features/code-mode/drafts.js';
-  import { siblingAdapterModels, subscriptionProfileMeta } from '#lib/features/code-mode/inventory.js';
+  import { suggestedAdapterModels, subscriptionProfileMeta } from '#lib/features/code-mode/inventory.js';
   import ModelTagInput from '#lib/features/code-mode/ModelTagInput.svelte';
   import { extraUsageAdapterFor, providerProfilePending } from '#lib/features/code-mode/presentation.js';
   import { showsExtraUsage } from '#lib/features/code-mode/drafts.js';
@@ -52,7 +52,7 @@
   const profileId = $derived(provider.data?.configuration.profile_id);
   const profileMeta = $derived(subscriptionProfileMeta(profileId));
   const resolvedAdapter = $derived(initial?.adapter ?? profileMeta?.adapter);
-  const modelSuggestions = $derived(siblingAdapterModels(accounts, resolvedAdapter, initial?.id));
+  const modelSuggestions = $derived(suggestedAdapterModels(accounts, resolvedAdapter, initial?.id));
   const profilePending = $derived(providerProfilePending(!initial, providerId, provider.data !== undefined));
   const extraUsageAdapter = $derived(extraUsageAdapterFor(initial?.adapter, !initial, profileId));
   const qwenTokenPlan = $derived(
@@ -162,7 +162,7 @@
       label="Native models"
       bind:models
       suggestions={modelSuggestions}
-      suggestionLabel="Used by similar accounts in this project"
+      suggestionLabel="Suggested models"
       hint={profileMeta?.modelHint ?? 'Exact model IDs forwarded to the subscription. Press Enter or comma to add.'}
       error={fieldErrors.models}
       onchange={markDirty}

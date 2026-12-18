@@ -14,34 +14,41 @@ import (
 )
 
 const (
-	codexHTTPBeta      = "responses=experimental"
 	codexWebSocketBeta = "responses_websockets=2026-02-06"
 	codexDefaultPrompt = "You are a helpful coding assistant."
 )
 
-var gptVersionRe = regexp.MustCompile(`^gpt-(\d+)(?:\.(\d+))?(?:$|-)`)
+var (
+	gptVersionRe          = regexp.MustCompile(`^gpt-(\d+)(?:\.(\d+))?(?:$|-)`)
+	codexSessionNamespace = uuid.MustParse("c6e4b8a1-3f2d-4c9e-9b5a-1d7f8e2c4a60")
+)
+
+func (e *Engine) SanitizeCodexPassthrough(accountID, sessionID string, headers http.Header, isWS bool) http.Header {
+	h := sanitizeCrossClientHeaders(headers, ProfileCodexCLI)
+	delHeaderCI(h, "Origin")
+	delHeaderCI(h, "X-Codex-Turn-State")
+	if !isWS {
+		if turnState := e.lookupCodexTurnState(RequestInput{AccountID: accountID, Headers: headers}, sessionID); turnState != "" {
+			h.Set("X-Codex-Turn-State", turnState)
+		}
+	}
+	return h
+}
 
 func (e *Engine) cloakCodex(input RequestInput) (CloakedRequest, error) {
 	body := append([]byte(nil), input.Body...)
 	sessionID := resolveCodexSessionID(input, body)
-	model := strings.TrimSpace(input.Model)
-	tier := strings.TrimSpace(input.ServiceTier)
+	native := !input.IsTranslated
 
 	if len(body) > 0 {
-		shaped, detectedModel, detectedTier, err := shapeCodexBody(body, sessionID, !input.IsTranslated)
+		shaped, err := shapeCodexBody(body, sessionID, native, input.CodexNative)
 		if err != nil {
 			return CloakedRequest{}, err
 		}
 		body = shaped
-		if model == "" {
-			model = detectedModel
-		}
-		if tier == "" {
-			tier = detectedTier
-		}
 	}
 
-	headers := buildCodexHeaders(input, sessionID, model, tier, e.lookupCodexTurnState(input, sessionID))
+	headers := buildCodexHeaders(input, sessionID, e.lookupCodexTurnState(input, sessionID))
 	contentEncoded := ""
 	if input.CompressZstd && !input.IsWebSocket && len(body) > 0 && isCodexResponsesPath(input.Path) {
 		compressed, err := compressZstd(body)
@@ -65,58 +72,64 @@ func (e *Engine) cloakCodex(input RequestInput) (CloakedRequest, error) {
 }
 
 func (e *Engine) lookupCodexTurnState(input RequestInput, sessionID string) string {
-	if s := strings.TrimSpace(input.TurnState); s != "" {
-		return s
+	if e == nil || e.turnStates == nil || input.AccountID == "" {
+		return ""
 	}
-	if e != nil && e.turnStates != nil && input.AccountID != "" {
-		if existing := strings.TrimSpace(getHeaderCI(input.Headers, "X-Codex-Turn-State")); existing != "" {
-			if e.turnStates.BelongsToAccount(input.AccountID, existing) {
-				return existing
-			}
-		}
-		return e.turnStates.Get(input.AccountID, sessionID)
+	if state := strings.TrimSpace(input.TurnState); e.turnStates.BelongsToAccount(input.AccountID, state) {
+		return state
 	}
-	return ""
+	existing := strings.TrimSpace(getHeaderCI(input.Headers, "X-Codex-Turn-State"))
+	if e.turnStates.BelongsToAccount(input.AccountID, existing) {
+		return existing
+	}
+	return e.turnStates.Get(input.AccountID, sessionID)
 }
 
-func buildCodexHeaders(input RequestInput, sessionID, model, tier, turnState string) http.Header {
+func buildCodexHeaders(input RequestInput, sessionID, turnState string) http.Header {
 	h := sanitizeCrossClientHeaders(input.Headers, ProfileCodexCLI)
-	delHeaderCI(h, "User-Agent")
-	delHeaderCI(h, "Originator")
+	delHeaderCI(h, "Origin")
 	delHeaderCI(h, "Session_id")
 	delHeaderCI(h, "Conversation_id")
 	delHeaderCI(h, "X-Codex-Turn-State")
 	delHeaderCI(h, "X-Codex-Routing-Hint")
 
-	h.Set("User-Agent", code.CodexTUIUserAgent)
-	h.Set("Originator", code.CodexTUIOriginator)
-	if v := strings.TrimSpace(getHeaderCI(input.Headers, "Version")); v != "" {
-		h.Set("Version", v)
-	} else {
-		h.Set("Version", code.CodexTUIVersion)
-	}
-	if input.IsWebSocket {
-		h.Set("Openai-Beta", codexWebSocketBeta)
-	} else {
-		h.Set("Openai-Beta", codexHTTPBeta)
-		if input.Stream {
-			h.Set("Accept", "text/event-stream")
-		} else {
-			h.Set("Accept", "application/json")
+	nativeClient := input.CodexNative && !input.IsTranslated
+	set := func(name, fallback string) {
+		if nativeClient {
+			if existing := strings.TrimSpace(getHeaderCI(input.Headers, name)); existing != "" {
+				delHeaderCI(h, name)
+				h.Set(name, existing)
+				return
+			}
 		}
-		h.Set("Accept-Encoding", "gzip, deflate, br, zstd")
-		h.Set("Connection", "Keep-Alive")
+		delHeaderCI(h, name)
+		h.Set(name, fallback)
+	}
+
+	set("User-Agent", code.CodexTUIUserAgent)
+	set("Originator", code.CodexTUIOriginator)
+	if !nativeClient {
+		delHeaderCI(h, "Version")
+	}
+
+	if input.IsWebSocket {
+		set("Openai-Beta", codexWebSocketBeta)
+	} else {
+		if !nativeClient {
+			delHeaderCI(h, "Openai-Beta")
+		}
+		if input.Stream {
+			set("Accept", "text/event-stream")
+		} else {
+			set("Accept", "application/json")
+		}
+		set("Accept-Encoding", "zstd,gzip")
 	}
 	if sessionID != "" {
-		h.Set("Session-Id", sessionID)
-		h.Set("Thread-Id", sessionID)
-	}
-	if model != "" {
-		hint := "model=" + model
-		if tier != "" {
-			hint += ";tier=" + tier
-		}
-		h.Set("X-Codex-Routing-Hint", hint)
+		set("Session-Id", sessionID)
+		set("Thread-Id", sessionID)
+		set("X-Client-Request-Id", sessionID)
+		set("X-Codex-Window-Id", sessionID+":0")
 	}
 	if turnState != "" && !input.IsWebSocket {
 		h.Set("X-Codex-Turn-State", turnState)
@@ -124,12 +137,16 @@ func buildCodexHeaders(input RequestInput, sessionID, model, tier, turnState str
 	return h
 }
 
-func shapeCodexBody(body []byte, sessionID string, native bool) ([]byte, string, string, error) {
+func shapeCodexBody(body []byte, sessionID string, native, codexNative bool) ([]byte, error) {
 	var m map[string]any
 	dec := json.NewDecoder(strings.NewReader(string(body)))
 	dec.UseNumber()
 	if err := dec.Decode(&m); err != nil || m == nil {
-		return body, "", "", nil
+		return body, nil
+	}
+
+	if native && codexNative && !codexNativeBodyNeedsShaping(m, sessionID) {
+		return body, nil
 	}
 
 	if !native {
@@ -150,7 +167,6 @@ func shapeCodexBody(body []byte, sessionID string, native bool) ([]byte, string,
 	}
 
 	model, _ := m["model"].(string)
-	tier, _ := m["service_tier"].(string)
 	normalizeCodexInputAndInstructions(m, model, sessionID, native)
 	if !native {
 		m["store"] = false
@@ -160,9 +176,42 @@ func shapeCodexBody(body []byte, sessionID string, native bool) ([]byte, string,
 
 	out, err := marshalNoEscape(m)
 	if err != nil {
-		return nil, model, tier, err
+		return nil, err
 	}
-	return out, model, tier, nil
+	return out, nil
+}
+
+func codexNativeBodyNeedsShaping(m map[string]any, sessionID string) bool {
+	if tier, ok := m["service_tier"].(string); ok && tier != "priority" && tier != "ultrafast" {
+		return true
+	}
+	if _, ok := m["input"].(string); ok {
+		return true
+	}
+	if key, _ := m["prompt_cache_key"].(string); strings.TrimSpace(key) == "" && sessionID != "" || isSyntheticOLPID(key) {
+		return true
+	}
+	model, _ := m["model"].(string)
+	if instructions, _ := m["instructions"].(string); instructions != "" && codexInstructionsAfterInput(model) {
+		return true
+	}
+	items, _ := m["input"].([]any)
+	for _, raw := range items {
+		item, ok := raw.(map[string]any)
+		if !ok {
+			continue
+		}
+		if typ, _ := item["type"].(string); typ == "item_reference" {
+			return true
+		}
+		if callID, ok := item["call_id"].(string); ok && len(callID) > 64 {
+			return true
+		}
+		if role, _ := item["role"].(string); role == "system" {
+			return true
+		}
+	}
+	return false
 }
 
 func normalizeCodexInputAndInstructions(m map[string]any, model, sessionID string, native bool) {
@@ -178,7 +227,7 @@ func normalizeCodexInputAndInstructions(m map[string]any, model, sessionID strin
 	}
 	input, _ := m["input"].([]any)
 	input = normalizeCodexItems(input)
-	if key, _ := m["prompt_cache_key"].(string); strings.TrimSpace(key) == "" && sessionID != "" {
+	if key, _ := m["prompt_cache_key"].(string); (strings.TrimSpace(key) == "" || isSyntheticOLPID(key)) && sessionID != "" {
 		m["prompt_cache_key"] = sessionID
 	}
 
@@ -271,12 +320,26 @@ func codexInstructionsAfterInput(model string) bool {
 }
 
 func resolveCodexSessionID(input RequestInput, body []byte) string {
+	if input.CodexNative && !input.IsTranslated {
+		for _, candidate := range []string{
+			getHeaderCI(input.Headers, "Thread-Id"),
+			getHeaderCI(input.Headers, "Session-Id"),
+			input.SessionID,
+			input.ConversationID,
+		} {
+			if s := strings.TrimSpace(candidate); s != "" {
+				return normalizeCodexSessionID(input.AccountID, s, false)
+			}
+		}
+	}
 	if len(body) > 0 {
 		var parsed struct {
 			PromptCacheKey string `json:"prompt_cache_key"`
 		}
-		if json.Unmarshal(body, &parsed) == nil && strings.TrimSpace(parsed.PromptCacheKey) != "" {
-			return strings.TrimSpace(parsed.PromptCacheKey)
+		if json.Unmarshal(body, &parsed) == nil {
+			if key := strings.TrimSpace(parsed.PromptCacheKey); key != "" && !isSyntheticOLPID(key) {
+				return key
+			}
 		}
 	}
 	for _, candidate := range []string{
@@ -286,10 +349,26 @@ func resolveCodexSessionID(input RequestInput, body []byte) string {
 		input.ConversationID,
 	} {
 		if s := strings.TrimSpace(candidate); s != "" {
-			return s
+			return normalizeCodexSessionID(input.AccountID, s, input.IsTranslated)
 		}
 	}
 	return uuid.NewString()
+}
+
+func isSyntheticOLPID(id string) bool {
+	return strings.HasPrefix(strings.TrimSpace(id), "olp:")
+}
+
+func normalizeCodexSessionID(accountID, candidate string, translated bool) string {
+	if !isSyntheticOLPID(candidate) && (!translated || isValidUUID(candidate)) {
+		return candidate
+	}
+	return uuid.NewSHA1(codexSessionNamespace, []byte(accountID+"\x00"+candidate)).String()
+}
+
+func isValidUUID(s string) bool {
+	_, err := uuid.Parse(s)
+	return err == nil
 }
 
 func isCodexResponsesPath(path string) bool {

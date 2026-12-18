@@ -13,7 +13,7 @@
   import type { ProviderCredential } from '#lib/domain/providers/api.js';
   import type { CodeAccount, CodeClient } from '../api.js';
   import AccountEnrollment from '../accounts/AccountEnrollment.svelte';
-  import { siblingAdapterModels, subscriptionProfileMeta } from '../inventory.js';
+  import { suggestedAdapterModels, subscriptionProfileMeta } from '../inventory.js';
   import ModelTagInput from '../ModelTagInput.svelte';
   import { adapterLabel, clientLabels } from '../presentation.js';
   import SubscriptionProviderPicker from '../accounts/SubscriptionProviderPicker.svelte';
@@ -72,7 +72,7 @@
   const canManage = $derived(access.allows('POST /api/v1/code/plugin-runners/managed'));
   const runtime = createQuery(() => ({ ...pluginQueries.runtime(), enabled: canManage }));
   const profile = $derived(subscriptionProfileMeta(profileId));
-  const suggestions = $derived(siblingAdapterModels(eligibleAccounts, profile?.adapter));
+  const suggestions = $derived(suggestedAdapterModels(eligibleAccounts, profile?.adapter));
   const clients = [
     ...Object.entries(clientLabels).map(([value, label]) => ({ value, label })),
     { value: '', label: 'Choose later' }
@@ -175,7 +175,7 @@
               label="Models to use"
               bind:models={accountModels}
               {suggestions}
-              suggestionLabel="Used by similar accounts in this project"
+              suggestionLabel="Suggested models"
               hint={profile?.modelHint ??
                 'Enter the model IDs your subscription supports. Press Enter to add each one.'}
             />

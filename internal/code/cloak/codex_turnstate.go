@@ -76,7 +76,7 @@ func (s *turnStateStore) Get(accountID, sessionID string) string {
 	defer s.mu.Unlock()
 	key := accountID + "\x00" + sessionID
 	rec, ok := s.byTurn[key]
-	if !ok || now.Sub(rec.updatedAt) > turnStateTTL {
+	if !ok || now.Sub(rec.updatedAt) > turnStateTTL || !s.belongsToAccountLocked(accountID, rec.state, now) {
 		delete(s.byTurn, key)
 		return ""
 	}
@@ -92,6 +92,10 @@ func (s *turnStateStore) BelongsToAccount(accountID, state string) bool {
 	now := s.clock()
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.belongsToAccountLocked(accountID, state, now)
+}
+
+func (s *turnStateStore) belongsToAccountLocked(accountID, state string, now time.Time) bool {
 	rec, ok := s.byState[state]
 	if !ok || now.Sub(rec.updatedAt) > turnStateTTL {
 		delete(s.byState, state)

@@ -225,15 +225,27 @@ func TestCodeTranslationRefusals(t *testing.T) {
 }
 
 func TestCodeTranslationDropsClientOnlyFields(t *testing.T) {
-	const codexTools = `"tools":[{"type":"function","name":"exec_command","parameters":{"type":"object"}},{"type":"namespace","name":"multi_agent_v1","tools":[{"type":"function","name":"close_agent","parameters":{"type":"object"}}]},{"type":"web_search","external_web_access":false}]`
+	codexTools := `"tools":[{"type":"function","name":"exec_command","parameters":{"type":"object"}},{"type":"custom","name":"apply_patch","description":"Apply a patch","format":{"type":"grammar","syntax":"lark","definition":` + wire.QuoteJSON(patchGrammar) + `}},{"type":"namespace","name":"multi_agent_v1","tools":[{"type":"function","name":"close_agent","parameters":{"type":"object"}}]},{"type":"web_search","external_web_access":false}]`
+	codexRequest := `{
+		"model":"model","stream":true,"store":false,"parallel_tool_calls":true,"tool_choice":"auto",
+		"stream_options":{"reasoning_summary_delivery":"sequential_cutoff"},
+		"client_metadata":{"turn_id":"turn"},"prompt_cache_key":"session","include":["reasoning.encrypted_content"],
+		"reasoning":{"effort":"high"},"input":[
+			{"type":"message","id":"msg_1","role":"developer","content":[{"type":"input_text","text":"Review changes"}],
+			 "internal_chat_message_metadata_passthrough":{"turn_id":"turn","create_time":123,"content_item_kinds":["text"]}},
+			{"type":"message","id":"msg_2","role":"user","content":[{"type":"input_text","text":"Check the diff"}]}
+		],` + codexTools + `}`
+	codexPresent := []string{"Review changes", "Check the diff", "exec_command", "apply_patch"}
+	codexAbsent := []string{"multi_agent_v1", "close_agent", "web_search", "client_metadata", "internal_chat_message_metadata_passthrough", "reasoning_summary_delivery", "sequential_cutoff"}
 	for _, tc := range []struct {
 		name, body      string
 		protocol        code.Protocol
 		endpoint        adapter.Endpoint
 		present, absent []string
 	}{
-		{"Codex hosted and namespace tools", `{"model":"model","stream":true,"input":"hello","tool_choice":"auto",` + codexTools + `}`, code.ProtocolResponses, adapter.Endpoint{Protocol: code.ProtocolMessages}, []string{`"exec_command"`}, []string{"multi_agent_v1", "close_agent", "web_search"}},
-		{"Codex parallel tool calls on Gemini", `{"model":"model","stream":true,"input":"hello","parallel_tool_calls":true,` + codexTools + `}`, code.ProtocolResponses, adapter.Endpoint{Protocol: code.ProtocolChat, Target: adapter.TargetAntigravity}, []string{`"exec_command"`}, []string{"parallel", "web_search"}},
+		{"Codex 0.178.0 to Messages", codexRequest, code.ProtocolResponses, adapter.Endpoint{Protocol: code.ProtocolMessages}, codexPresent, codexAbsent},
+		{"Codex 0.178.0 to Chat", codexRequest, code.ProtocolResponses, adapter.Endpoint{Protocol: code.ProtocolChat}, codexPresent, codexAbsent},
+		{"Codex 0.178.0 to Gemini", codexRequest, code.ProtocolResponses, adapter.Endpoint{Protocol: code.ProtocolChat, Target: adapter.TargetAntigravity}, codexPresent, append(codexAbsent, "parallel")},
 		{"Chat single candidate on Codex", `{"model":"model","n":1,"messages":[{"role":"user","content":"hello"}]}`, code.ProtocolChat, adapter.Endpoint{Protocol: code.ProtocolResponses}, []string{`"hello"`}, []string{`"n":`}},
 		{"Chat decimal single candidate on Gemini", `{"model":"model","n":1.0,"messages":[{"role":"user","content":"hello"}]}`, code.ProtocolChat, adapter.Endpoint{Protocol: code.ProtocolChat, Target: adapter.TargetAntigravity}, []string{`"hello"`}, []string{`"n":`}},
 		{"Messages parallel opt-out on Gemini", `{"model":"model","max_tokens":64,"messages":[{"role":"user","content":"hello"}],"tools":[{"name":"Read","input_schema":{"type":"object"}}],"tool_choice":{"type":"auto","disable_parallel_tool_use":true}}`, code.ProtocolMessages, adapter.Endpoint{Protocol: code.ProtocolChat, Target: adapter.TargetAntigravity}, []string{`"Read"`}, []string{"parallel"}},

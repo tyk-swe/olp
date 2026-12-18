@@ -17,7 +17,8 @@ func TestCodexCloakHeadersZstdTurnStateAndBodyShaping(t *testing.T) {
 	t.Parallel()
 
 	engine := NewEngine(nil)
-	engine.turnStates.Capture("acct-A", "sess-1", http.Header{"X-Codex-Turn-State": {"turn-state-A"}})
+	sessUUID := "01a2865e-80b0-7440-8d03-ce8f77b1c532"
+	engine.turnStates.Capture("acct-A", sessUUID, http.Header{"X-Codex-Turn-State": {"turn-state-A"}})
 
 	longCallID := strings.Repeat("x", 90)
 	body := []byte(`{
@@ -33,10 +34,10 @@ func TestCodexCloakHeadersZstdTurnStateAndBodyShaping(t *testing.T) {
 		Profile:      ProfileCodexCLI,
 		Method:       http.MethodPost,
 		Path:         "responses",
-		Headers:      http.Header{"User-Agent": {"curl/8.5"}, "Anthropic-Beta": {"oauth-2025-04-20"}},
+		Headers:      http.Header{"User-Agent": {"curl/8.5"}, "Anthropic-Beta": {"oauth-2025-04-20"}, "Origin": {"https://proxy.example"}},
 		Body:         body,
 		AccountID:    "acct-A",
-		SessionID:    "sess-1",
+		SessionID:    sessUUID,
 		IsTranslated: true,
 		Stream:       true,
 		CompressZstd: true,
@@ -47,17 +48,20 @@ func TestCodexCloakHeadersZstdTurnStateAndBodyShaping(t *testing.T) {
 	if resA.Headers.Get("User-Agent") != code.CodexTUIUserAgent || resA.Headers.Get("Originator") != code.CodexTUIOriginator {
 		t.Fatalf("unexpected codex identity headers: %v", resA.Headers)
 	}
-	if resA.Headers.Get("Anthropic-Beta") != "" {
-		t.Fatalf("Anthropic-Beta leaked to codex")
+	if resA.Headers.Get("Anthropic-Beta") != "" || resA.Headers.Get("Origin") != "" {
+		t.Fatalf("Anthropic-Beta or Origin leaked to codex: %v", resA.Headers)
 	}
 	if resA.Headers.Get("X-Codex-Turn-State") != "turn-state-A" {
 		t.Fatalf("expected turn-state-A, got %q", resA.Headers.Get("X-Codex-Turn-State"))
 	}
-	if resA.Headers.Get("X-Codex-Routing-Hint") != "model=gpt-6.2-codex;tier=priority" {
-		t.Fatalf("unexpected routing hint: %q", resA.Headers.Get("X-Codex-Routing-Hint"))
+	if resA.Headers.Get("X-Codex-Routing-Hint") != "" || resA.Headers.Get("Connection") != "" || resA.Headers.Get("Openai-Beta") != "" {
+		t.Fatalf("unexpected synthetic headers on HTTP codex request: %v", resA.Headers)
 	}
-	if resA.Headers.Get("Session-Id") != "sess-1" || resA.Headers.Get("Thread-Id") != "sess-1" || resA.SessionID != "sess-1" {
-		t.Fatalf("missing session/thread headers or SessionID: headers=%v sessionID=%q", resA.Headers, resA.SessionID)
+	if resA.Headers.Get("Accept-Encoding") != "zstd,gzip" {
+		t.Fatalf("Accept-Encoding = %q, want zstd,gzip", resA.Headers.Get("Accept-Encoding"))
+	}
+	if resA.Headers.Get("Session-Id") != sessUUID || resA.Headers.Get("Thread-Id") != sessUUID || resA.Headers.Get("X-Client-Request-Id") != sessUUID || resA.Headers.Get("X-Codex-Window-Id") != sessUUID+":0" || resA.SessionID != sessUUID {
+		t.Fatalf("missing session/thread/window headers or SessionID: headers=%v sessionID=%q", resA.Headers, resA.SessionID)
 	}
 
 	overrideBody := []byte(`{"model":"gpt-5.4","prompt_cache_key":"cache-key-42","input":"hi"}`)
@@ -330,5 +334,140 @@ func TestTurnStateStoreBoundsSessionIndexWithReusedState(t *testing.T) {
 	}
 	if !store.BelongsToAccount("acct-1", "shared-turn-state") {
 		t.Fatalf("expected active state ownership to remain intact after byTurn cap reset")
+	}
+}
+
+func TestCodexTurnStateRequiresCurrentAccountOwnership(t *testing.T) {
+	t.Parallel()
+
+	engine := NewEngine(nil)
+	headers := http.Header{"X-Codex-Turn-State": {"state-A"}}
+	engine.CaptureTurnState("acct-A", "session", headers)
+	for _, state := range []string{"state-A", "unknown"} {
+		result, err := engine.Cloak(RequestInput{
+			Profile:   ProfileCodexCLI,
+			AccountID: "acct-B",
+			SessionID: "session",
+			TurnState: state,
+			Body:      []byte(`{"input":"hi"}`),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := result.Headers.Get("X-Codex-Turn-State"); got != "" {
+			t.Errorf("forwarded unverified turn state %q", got)
+		}
+	}
+
+	engine.CaptureTurnState("acct-B", "other-session", headers)
+	if got := engine.turnStates.Get("acct-A", "session"); got != "" {
+		t.Errorf("previous owner retained turn state %q", got)
+	}
+}
+
+func TestCodexCloakNeverLeaksSyntheticOLPSessionAndPreservesNativeIdentity(t *testing.T) {
+	t.Parallel()
+
+	engine := NewEngine(nil)
+	translated, err := engine.Cloak(RequestInput{
+		Profile:        ProfileCodexCLI,
+		Method:         http.MethodPost,
+		Path:           "responses",
+		AccountID:      "acct-A",
+		ConversationID: "olp:request/not-a-real-codex-session",
+		Body:           []byte(`{"model":"gpt-5.4","input":"hi"}`),
+		IsTranslated:   true,
+		Stream:         true,
+	})
+	if err != nil {
+		t.Fatalf("Cloak(synthetic): %v", err)
+	}
+	if strings.Contains(translated.SessionID, "olp:") || !isValidUUID(translated.SessionID) {
+		t.Fatalf("expected UUID session ID without olp prefix, got %q", translated.SessionID)
+	}
+	if bytes.Contains(translated.Body, []byte("olp:")) {
+		t.Fatalf("body leaked internal olp identifier: %s", translated.Body)
+	}
+
+	engine.CaptureTurnState("acct-A", "01a2865e-80b0-7440-8d03-thread111111", http.Header{"X-Codex-Turn-State": {"state-native"}})
+	nativeBody := []byte(`{"model":"gpt-5.4","stream":true,"prompt_cache_key":"01a2865e-80b0-7440-8d03-cache9999999","input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"hi"}]}]}`)
+	nativeRes, err := engine.Cloak(RequestInput{
+		Profile:     ProfileCodexCLI,
+		Method:      http.MethodPost,
+		Path:        "responses",
+		AccountID:   "acct-A",
+		CodexNative: true,
+		Headers: http.Header{
+			"User-Agent":            {"codex_exec/0.178.0 (Ubuntu 26.4.0; x86_64) dumb (codex_exec; 0.178.0)"},
+			"Originator":            {"codex_exec"},
+			"Session-Id":            {"01a2865e-80b0-7440-8d03-session22222"},
+			"Thread-Id":             {"01a2865e-80b0-7440-8d03-thread111111"},
+			"Openai-Beta":           {"native-http-beta=2026-03-01"},
+			"X-Codex-Turn-Metadata": {`{"sandbox":"seccomp"}`},
+			"Anthropic-Beta":        {"leaked-beta"},
+			"Origin":                {"https://evil.example"},
+		},
+		Body:   nativeBody,
+		Stream: true,
+	})
+	if err != nil {
+		t.Fatalf("Cloak(native): %v", err)
+	}
+	if nativeRes.Headers.Get("User-Agent") != "codex_exec/0.178.0 (Ubuntu 26.4.0; x86_64) dumb (codex_exec; 0.178.0)" || nativeRes.Headers.Get("Originator") != "codex_exec" {
+		t.Fatalf("native Codex UA/Originator was overwritten: %v", nativeRes.Headers)
+	}
+	if nativeRes.Headers.Get("Session-Id") != "01a2865e-80b0-7440-8d03-session22222" || nativeRes.Headers.Get("Thread-Id") != "01a2865e-80b0-7440-8d03-thread111111" {
+		t.Fatalf("native Codex Session-Id/Thread-Id were overwritten: %v", nativeRes.Headers)
+	}
+	if nativeRes.Headers.Get("Openai-Beta") != "native-http-beta=2026-03-01" {
+		t.Fatalf("native Codex Openai-Beta was dropped on HTTP: %v", nativeRes.Headers)
+	}
+	if nativeRes.Headers.Get("X-Codex-Turn-State") != "state-native" {
+		t.Fatalf("native Codex turn-state lookup did not use Thread-Id: %v", nativeRes.Headers)
+	}
+	if nativeRes.Headers.Get("Anthropic-Beta") != "" || nativeRes.Headers.Get("Origin") != "" {
+		t.Fatalf("cross-client or Origin header survived native Codex cloak: %v", nativeRes.Headers)
+	}
+	if !bytes.Equal(nativeRes.Body, nativeBody) {
+		t.Fatalf("native Codex body was unnecessarily rewritten:\ngot:  %s\nwant: %s", nativeRes.Body, nativeBody)
+	}
+
+	nativeWS, err := engine.Cloak(RequestInput{
+		Profile:     ProfileCodexCLI,
+		Method:      http.MethodGet,
+		Path:        "responses",
+		AccountID:   "acct-A",
+		CodexNative: true,
+		IsWebSocket: true,
+		Headers: http.Header{
+			"User-Agent":  {"codex_exec/0.178.0"},
+			"Openai-Beta": {"responses_websockets=2026-04-01"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("Cloak(native WS): %v", err)
+	}
+	if nativeWS.Headers.Get("Openai-Beta") != "responses_websockets=2026-04-01" {
+		t.Fatalf("native Codex WebSocket Openai-Beta was overwritten: %v", nativeWS.Headers)
+	}
+
+	engine.CaptureTurnState("acct-A", "sess-p", http.Header{"X-Codex-Turn-State": {"state-A"}})
+	sanitizedB := engine.SanitizeCodexPassthrough("acct-B", "sess-p", http.Header{
+		"User-Agent":         {"codex_exec/0.178.0 (Ubuntu 26.4.0; x86_64)"},
+		"X-Codex-Turn-State": {"state-A"},
+		"X-Stainless-OS":     {"Linux"},
+		"Origin":             {"https://proxy.example"},
+	}, false)
+	if sanitizedB.Get("X-Codex-Turn-State") != "" || sanitizedB.Get("X-Stainless-OS") != "" || sanitizedB.Get("Origin") != "" {
+		t.Fatalf("SanitizeCodexPassthrough leaked foreign turn-state, cross-client, or Origin header: %v", sanitizedB)
+	}
+	if sanitizedB.Get("User-Agent") != "codex_exec/0.178.0 (Ubuntu 26.4.0; x86_64)" {
+		t.Fatalf("SanitizeCodexPassthrough altered native User-Agent: %v", sanitizedB)
+	}
+	sanitizedA := engine.SanitizeCodexPassthrough("acct-A", "sess-p", http.Header{
+		"User-Agent": {"codex_exec/0.178.0 (Ubuntu 26.4.0; x86_64)"},
+	}, false)
+	if sanitizedA.Get("X-Codex-Turn-State") != "state-A" {
+		t.Fatalf("SanitizeCodexPassthrough did not replay account's own turn-state: %v", sanitizedA)
 	}
 }
