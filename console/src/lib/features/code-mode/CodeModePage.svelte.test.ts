@@ -14,7 +14,7 @@ import CodeManagementDialogs from './CodeManagementDialogs.svelte';
 import CodeRewritingFields from '#lib/features/code-mode/routes/CodeRewritingFields.svelte';
 import CodeRouteList from '#lib/features/code-mode/routes/CodeRouteList.svelte';
 import CodeSetupWizard from '#lib/features/code-mode/setup/CodeSetupWizard.svelte';
-import { buildCodeDirectory } from './inventory';
+import { buildCodeDirectory, suggestedAdapterModels } from './inventory';
 import RouteEditor from '#lib/features/code-mode/routes/RouteEditor.svelte';
 import SetupWizardAccountStep from '#lib/features/code-mode/setup/SetupWizardAccountStep.svelte';
 import {
@@ -270,13 +270,18 @@ it('checks the chosen client before publishing and carries its translation choic
     { attach: true }
   );
   findControl(target, 'OpenCode').click();
-  setFieldValue(await eventually(() => findControl(target, 'Subscription account', HTMLSelectElement)), account.id);
+  await eventually(() => expect(findControl(target, 'Subscription account', HTMLSelectElement).value).toBe(account.id));
   clickButton(target, 'Continue');
-  await eventually(() => expect(target.textContent).toContain('Enable translation to use OpenCode'));
+  await eventually(() => expect(findControl(target, 'Laptop', HTMLInputElement).checked).toBe(true));
+  await eventually(() =>
+    expect(findControl(target, 'Translate between client protocols', HTMLInputElement).checked).toBe(true)
+  );
+  expect(findButton(target, 'Create and publish')?.disabled).toBe(false);
   expect(target.textContent).not.toContain('Paused');
   expect(target.textContent).not.toContain('Build');
-  (await eventually(() => findControl(target, 'Laptop'))).click();
+  findControl(target, 'Translate between client protocols').click();
   flushSync();
+  expect(target.textContent).toContain('Enable translation to use OpenCode');
   expect(findButton(target, 'Create and publish')?.disabled).toBe(true);
   expect(savePool).not.toHaveBeenCalled();
   findControl(target, 'Translate between client protocols').click();
@@ -292,12 +297,35 @@ it('checks the chosen client before publishing and carries its translation choic
   expect(new URL(configure.mock.calls[0][0].url).searchParams.get('client')).toBe('opencode');
 });
 
-it('suggests related models for a signed-in subscription and only creates the account with confirmed IDs', async () => {
+it('offers key creation for a new pool without matching keys and respects assigning later', async () => {
+  serve(routes({ 'GET /api/v1/code/accounts': { items: [codeAccount()] }, 'GET /api/v1/api-keys': { items: [] } }), [
+    'read',
+    'keys',
+    'configure'
+  ]);
+  const { target } = mountWithState(
+    CodeSetupWizard,
+    { projectId: 'atlas', gatewayURL: '', onGatewayURLChange: vi.fn(), onClose: vi.fn() },
+    { attach: true }
+  );
+  await eventually(() => expect(findControl(target, 'Subscription account', HTMLSelectElement).value).toBe('acc-1'));
+  clickButton(target, 'Continue');
+  expect(target.querySelector<HTMLInputElement>('input[name=setup-key]:checked')?.value).toBe('create');
+  expect(findButton(target, 'Create and publish')?.disabled).toBe(false);
+  findControl(target, 'Assign keys later').click();
+  flushSync();
+  clickButton(target, 'Back');
+  clickButton(target, 'Continue');
+  expect(findControl(target, 'Assign keys later', HTMLInputElement).checked).toBe(true);
+});
+
+it('suggests starter models for a first subscription and only creates the account with confirmed IDs', async () => {
+  const [starter] = suggestedAdapterModels([], 'codex');
   const provider = { id: 'connection', name: 'Personal', kind: 'plugin', project_id: 'atlas' };
   const saveAccount = vi.fn<(request: Request) => ReturnType<typeof codeAccount>>(() => codeAccount());
   serve(
     routes({
-      'GET /api/v1/code/accounts': { items: [codeAccount({ models: ['small', 'large'] })] },
+      'GET /api/v1/code/accounts': { items: [] },
       'GET /api/v1/providers': { items: [provider] },
       'GET /api/v1/providers/connection': {
         ...provider,
@@ -319,17 +347,16 @@ it('suggests related models for a signed-in subscription and only creates the ac
     { projectId: 'atlas', gatewayURL: 'https://olp.example', onGatewayURLChange: vi.fn(), onClose: vi.fn() },
     { attach: true }
   );
-  setFieldValue(await eventually(() => findControl(target, 'Subscription account', HTMLSelectElement)), 'new');
   const picker = await eventually(() => findControl(target, 'Subscription connection', HTMLSelectElement));
   await eventually(() => expect(picker.textContent).toContain(provider.name));
   setFieldValue(picker, provider.id);
   await eventually(() => expect(target.textContent).toContain('Signed in as alex'));
-  await eventually(() => expect(findButton(target, '+ small')).toBeDefined());
+  await eventually(() => expect(findButton(target, `+ ${starter}`)).toBeDefined());
   clickButton(target, 'Continue');
   expect(saveAccount).not.toHaveBeenCalled();
-  clickButton(target, '+ small');
+  clickButton(target, `+ ${starter}`);
   clickButton(target, 'Continue');
-  findControl(target, 'Assign keys later').click();
+  expect(findControl(target, 'Assign keys later', HTMLInputElement).checked).toBe(true);
   flushSync();
   clickButton(target, 'Create and publish');
   await eventually(() => expect(target.textContent).toContain('Assign an API key'));
@@ -337,7 +364,7 @@ it('suggests related models for a signed-in subscription and only creates the ac
     credential_id: 'credential',
     provider_id: provider.id,
     name: provider.name,
-    models: ['small']
+    models: [starter]
   });
 });
 

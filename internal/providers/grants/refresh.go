@@ -246,6 +246,15 @@ func (r *Refresher) client(ctx context.Context, conn *pgx.Conn, g *dueGrant) (*h
 			return nil, fmt.Errorf("the provider's network credential is unavailable: %w", err)
 		}
 	}
+	if g.profileID == "codex-subscription" {
+		return r.Egress.FingerprintClient(
+			"grant:"+g.credentialID,
+			egress.FingerprintConfig{Profile: egress.ProfileChromeAuto},
+			egress.WithConnectionOptions(network),
+			egress.WithNetworkSecret(secret),
+			egress.WithResponseHeaderTimeout(refreshTimeout),
+		)
+	}
 	return r.Egress.ConnectionClient(network, secret, refreshTimeout)
 }
 

@@ -168,14 +168,14 @@ func (f *Forwarder) forwardCode(w http.ResponseWriter, req codeRequest, recovery
 		}
 		return
 	}
-	compressZstd := attempt.cloakProfile == cloak.ProfileCodexCLI && attempt.endpoint.Protocol == code.ProtocolResponses
-	cloaked, err := attempt.cloakRequest(req.r, payload, false, compressZstd)
+	cloaked, err := attempt.cloakRequest(req.r, payload, false, false)
 	if err != nil {
 		refuse(code.Refuse(422, "code_translation_unsupported_semantics"))
 		return
 	}
 	needsTransform := attempt.model != attempt.publicModel || cloaked.Uncloaker != nil || payload.translated
-	fp := fingerprintConfig(attempt.cloakProfile, cloaked.HeaderOrder, !needsTransform)
+	disableCompression := !needsTransform || attempt.adapter == code.AdapterCodex
+	fp := fingerprintConfig(attempt.adapter, attempt.cloakProfile, cloaked.HeaderOrder, disableCompression)
 	client, pooled, err := f.codePooledClient(ctx, req.release, attempt, fp)
 	if err != nil {
 		refuse(err)
@@ -326,7 +326,8 @@ func buildCodeHTTPRequest(ctx context.Context, r *http.Request, attempt *codeAtt
 	}
 	plain := attempt.cloakProfile == "" || attempt.cloakProfile == cloak.ProfileNone
 	rewritten := cloaked.ContentEncoded == "" && (attempt.model != attempt.publicModel || !plain || payload.stripped)
-	request, err := newCodeHTTPRequest(ctx, target, cloaked.Body, cloaked.Headers, rewritten, needsTransform)
+	preserveAcceptEncoding := attempt.adapter == code.AdapterCodex && strings.TrimSpace(cloaked.Headers.Get("Accept-Encoding")) != ""
+	request, err := newCodeHTTPRequest(ctx, target, cloaked.Body, cloaked.Headers, rewritten, needsTransform, preserveAcceptEncoding)
 	if err != nil {
 		return nil, err
 	}
@@ -344,7 +345,7 @@ func buildCodeHTTPRequest(ctx context.Context, r *http.Request, attempt *codeAtt
 	return request, nil
 }
 
-func newCodeHTTPRequest(ctx context.Context, target string, body []byte, headers http.Header, rewritten, needsTransform bool) (*http.Request, error) {
+func newCodeHTTPRequest(ctx context.Context, target string, body []byte, headers http.Header, rewritten, needsTransform, preserveAcceptEncoding bool) (*http.Request, error) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, target, &codeRequestBody{data: body})
 	if err != nil {
 		return nil, code.Refuse(502, "code_connection_invalid")
@@ -357,7 +358,9 @@ func newCodeHTTPRequest(ctx context.Context, target string, body []byte, headers
 	}
 	if needsTransform {
 		request.Header.Del("Content-Length")
-		request.Header.Set("Accept-Encoding", "identity")
+		if !preserveAcceptEncoding {
+			request.Header.Set("Accept-Encoding", "identity")
+		}
 	}
 	return request, nil
 }

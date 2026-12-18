@@ -25,12 +25,13 @@ const (
 	ProfileDefault           FingerprintProfile = ""
 	ProfileClaudeCodeNodeTLS FingerprintProfile = "claude-code-node-tls"
 	ProfileChromeAuto        FingerprintProfile = "chrome-auto"
+	ProfileChromeHTTP1       FingerprintProfile = "chrome-http1"
 	ProfileHTTP1Strict       FingerprintProfile = "http1-strict"
 )
 
 func (p FingerprintProfile) Valid() bool {
 	switch p {
-	case ProfileDefault, ProfileClaudeCodeNodeTLS, ProfileChromeAuto, ProfileHTTP1Strict:
+	case ProfileDefault, ProfileClaudeCodeNodeTLS, ProfileChromeAuto, ProfileChromeHTTP1, ProfileHTTP1Strict:
 		return true
 	default:
 		return false
@@ -146,9 +147,11 @@ func (p Policy) newFingerprintTransport(cfg FingerprintConfig, opts clientOption
 	}
 	switch cfg.Profile {
 	case ProfileClaudeCodeNodeTLS:
-		return buildClaudeCodeNodeTransport(prep, cfg, cacheCap), nil
+		return buildHTTP1UTLSTransport(prep, cfg, cacheCap, ClaudeCodeNodeClientHelloSpec), nil
 	case ProfileChromeAuto:
 		return buildChromeAutoTransport(prep, cfg, cacheCap), nil
+	case ProfileChromeHTTP1:
+		return buildHTTP1UTLSTransport(prep, cfg, cacheCap, chromeHTTP1ClientHelloSpec), nil
 	case ProfileHTTP1Strict:
 		return buildHTTP1StrictTransport(prep, cfg), nil
 	default:
@@ -183,13 +186,13 @@ func buildHTTP1StrictTransport(prep preparedConnection, cfg FingerprintConfig) *
 	}
 }
 
-func buildClaudeCodeNodeTransport(prep preparedConnection, cfg FingerprintConfig, sessionCap int) *fingerprintTransport {
+func buildHTTP1UTLSTransport(prep preparedConnection, cfg FingerprintConfig, sessionCap int, specFn func() *utls.ClientHelloSpec) *fingerprintTransport {
 	sessions := newScopedSessionCache(sessionCap)
 	tr := baseHTTPTransport(prep, cfg, false)
 	tr.TLSNextProto = map[string]func(string, *tls.Conn) http.RoundTripper{}
 	tr.DialContext = wrapOrderedDial(prep.dialer.DialContext, cfg.HeaderOrder)
 	tr.DialTLSContext = func(ctx context.Context, network, address string) (net.Conn, error) {
-		uconn, err := dialUTLS(ctx, prep, network, address, sessions, utls.HelloCustom, ClaudeCodeNodeClientHelloSpec)
+		uconn, err := dialUTLS(ctx, prep, network, address, sessions, utls.HelloCustom, specFn)
 		if err != nil {
 			return nil, err
 		}

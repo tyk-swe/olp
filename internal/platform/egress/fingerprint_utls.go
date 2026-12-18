@@ -8,10 +8,12 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	utls "github.com/refraction-networking/utls"
 	"golang.org/x/net/http2"
@@ -72,6 +74,19 @@ func ClaudeCodeNodeClientHelloSpec() *utls.ClientHelloSpec {
 	}
 }
 
+func chromeHTTP1ClientHelloSpec() *utls.ClientHelloSpec {
+	spec, err := utls.UTLSIdToSpec(utls.HelloChrome_Auto)
+	if err != nil {
+		return nil
+	}
+	for _, ext := range spec.Extensions {
+		if alpn, ok := ext.(*utls.ALPNExtension); ok {
+			alpn.AlpnProtocols = []string{"http/1.1"}
+		}
+	}
+	return &spec
+}
+
 func dialUTLS(
 	ctx context.Context,
 	prep preparedConnection,
@@ -108,7 +123,12 @@ func dialUTLS(
 	}
 	uconn := utls.UClient(raw, tlsCfg, helloID)
 	if specFn != nil {
-		if err := uconn.ApplyPreset(specFn()); err != nil {
+		spec := specFn()
+		if spec == nil {
+			_ = uconn.Close()
+			return nil, errors.New("egress: build uTLS preset failed")
+		}
+		if err := uconn.ApplyPreset(spec); err != nil {
 			_ = uconn.Close()
 			return nil, fmt.Errorf("egress: apply uTLS preset: %w", err)
 		}
@@ -134,6 +154,7 @@ type chromeAutoRoundTripper struct {
 	sessions utls.ClientSessionCache
 	plain    *http.Transport
 	h1       *http.Transport
+	h2       *http2.Transport
 
 	mu      sync.Mutex
 	h2Conns map[string]*http2.ClientConn
@@ -145,12 +166,17 @@ func newChromeAutoRoundTripper(prep preparedConnection, cfg FingerprintConfig, s
 	plain.DialContext = wrapOrderedDial(prep.dialer.DialContext, cfg.HeaderOrder)
 	h1 := baseHTTPTransport(prep, cfg, false)
 	h1.TLSNextProto = map[string]func(string, *tls.Conn) http.RoundTripper{}
+	h2 := &http2.Transport{
+		DisableCompression: cfg.DisableCompression,
+		IdleConnTimeout:    milliseconds(prep.options.IdleConnTimeoutMS, 90*time.Second),
+	}
 	rt := &chromeAutoRoundTripper{
 		prep:     prep,
 		cfg:      cfg,
 		sessions: sessions,
 		plain:    plain,
 		h1:       h1,
+		h2:       h2,
 		h2Conns:  make(map[string]*http2.ClientConn),
 		h1Hosts:  make(map[string]bool),
 	}
@@ -181,11 +207,12 @@ func (t *chromeAutoRoundTripper) RoundTrip(req *http.Request) (*http.Response, e
 	addr := hostPortForURL(req.URL)
 	if !req.Close {
 		if cc := t.cachedH2Conn(addr); cc != nil {
-			resp, err := cc.RoundTrip(req)
+			resp, err := t.roundTripH2(cc, req)
 			if err == nil {
 				return resp, nil
 			}
-			t.dropH2Conn(addr, cc)
+			t.handleH2Error(addr, cc, true)
+			return nil, err
 		}
 		if t.isH1Host(addr) {
 			return t.h1.RoundTrip(req)
@@ -198,11 +225,72 @@ func (t *chromeAutoRoundTripper) RoundTrip(req *http.Request) (*http.Response, e
 	return t.roundTripConn(req, addr, uconn)
 }
 
+func (t *chromeAutoRoundTripper) roundTripH2(cc *http2.ClientConn, req *http.Request) (*http.Response, error) {
+	timeout := t.prep.responseHeaderTimeout
+	if timeout <= 0 {
+		return cc.RoundTrip(req)
+	}
+	ctx, cancel := context.WithCancel(req.Context())
+	var (
+		mu       sync.Mutex
+		done     bool
+		timedOut bool
+		timer    *time.Timer
+	)
+	traceCtx := httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
+		WroteRequest: func(info httptrace.WroteRequestInfo) {
+			if info.Err != nil {
+				return
+			}
+			mu.Lock()
+			if !done && timer == nil {
+				timer = time.AfterFunc(timeout, func() {
+					mu.Lock()
+					if done {
+						mu.Unlock()
+						return
+					}
+					done = true
+					timedOut = true
+					mu.Unlock()
+					cancel()
+				})
+			}
+			mu.Unlock()
+		},
+	})
+	resp, err := cc.RoundTrip(req.WithContext(traceCtx))
+	mu.Lock()
+	alreadyTimedOut := timedOut
+	done = true
+	activeTimer := timer
+	mu.Unlock()
+	if activeTimer != nil {
+		activeTimer.Stop()
+	}
+	if err != nil {
+		cancel()
+		if alreadyTimedOut && req.Context().Err() == nil {
+			return nil, context.DeadlineExceeded
+		}
+		return nil, err
+	}
+	if alreadyTimedOut {
+		_ = resp.Body.Close()
+		cancel()
+		if req.Context().Err() == nil {
+			return nil, context.DeadlineExceeded
+		}
+		return nil, req.Context().Err()
+	}
+	resp.Body = &closingBody{ReadCloser: resp.Body, closeFn: func() error { cancel(); return nil }}
+	return resp, nil
+}
+
 func (t *chromeAutoRoundTripper) roundTripConn(req *http.Request, addr string, uconn *utls.UConn) (*http.Response, error) {
 	switch proto := uconn.ConnectionState().NegotiatedProtocol; proto {
 	case "h2":
-		h2t := &http2.Transport{DisableCompression: t.cfg.DisableCompression}
-		cc, err := h2t.NewClientConn(uconn)
+		cc, err := t.h2.NewClientConn(uconn)
 		if err != nil {
 			_ = uconn.Close()
 			return nil, fmt.Errorf("egress: initialize HTTP/2 connection: %w", err)
@@ -210,10 +298,9 @@ func (t *chromeAutoRoundTripper) roundTripConn(req *http.Request, addr string, u
 		if !req.Close {
 			t.storeH2Conn(addr, cc)
 		}
-		resp, err := cc.RoundTrip(req)
+		resp, err := t.roundTripH2(cc, req)
 		if err != nil {
-			t.dropH2Conn(addr, cc)
-			_ = cc.Close()
+			t.handleH2Error(addr, cc, !req.Close)
 			return nil, err
 		}
 		if req.Close {
@@ -260,15 +347,18 @@ func (t *chromeAutoRoundTripper) dropH1Host(addr string) {
 
 func (t *chromeAutoRoundTripper) cachedH2Conn(addr string) *http2.ClientConn {
 	t.mu.Lock()
-	defer t.mu.Unlock()
 	cc := t.h2Conns[addr]
 	if cc == nil {
+		t.mu.Unlock()
 		return nil
 	}
 	if !cc.CanTakeNewRequest() {
 		delete(t.h2Conns, addr)
+		t.mu.Unlock()
+		go func() { _ = cc.Shutdown(context.Background()) }()
 		return nil
 	}
+	t.mu.Unlock()
 	return cc
 }
 
@@ -282,12 +372,20 @@ func (t *chromeAutoRoundTripper) storeH2Conn(addr string, cc *http2.ClientConn) 
 	}
 }
 
-func (t *chromeAutoRoundTripper) dropH2Conn(addr string, cc *http2.ClientConn) {
+func (t *chromeAutoRoundTripper) handleH2Error(addr string, cc *http2.ClientConn, shared bool) {
+	if !shared {
+		_ = cc.Close()
+		return
+	}
+	if cc.CanTakeNewRequest() {
+		return
+	}
 	t.mu.Lock()
 	if t.h2Conns[addr] == cc {
 		delete(t.h2Conns, addr)
 	}
 	t.mu.Unlock()
+	go func() { _ = cc.Shutdown(context.Background()) }()
 }
 
 func (t *chromeAutoRoundTripper) evictHost(host string) {

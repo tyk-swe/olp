@@ -201,6 +201,19 @@ func (r *Reader) httpClient(ctx context.Context, entry DueAccount) (*http.Client
 		}
 		secret = resolved
 	}
+	if entry.Configuration.ProfileID == "codex-subscription" {
+		client, err := r.Egress.FingerprintClient(
+			"account:"+entry.Account.ID,
+			egress.FingerprintConfig{Profile: egress.ProfileChromeAuto},
+			egress.WithConnectionOptions(entry.Configuration.Options.Network),
+			egress.WithNetworkSecret(secret),
+			egress.WithResponseHeaderTimeout(readTimeout),
+		)
+		if err != nil {
+			return nil, nil, err
+		}
+		return client, client.CloseIdleConnections, nil
+	}
 	client, err := r.Egress.EphemeralClient(entry.Configuration.Options.Network, secret, readTimeout)
 	if err != nil {
 		return nil, nil, err

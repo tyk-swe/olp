@@ -60,9 +60,9 @@
   let preferredClient = $state<CodeClient>();
   let creating = $state(false);
   let keyBusy = $state(false);
-  let keyChoice = $state<KeyChoice>('existing');
+  let chosenKeyMode = $state<KeyChoice>();
   let step = $state<1 | 2 | 3>(1);
-  let selectedAccountId = $state('');
+  let chosenAccountId = $state('');
   let providerId = $state('');
   let credentialId = $state('');
   let accountName = $state('');
@@ -74,15 +74,13 @@
   let poolMode = $state<'new' | 'existing'>('new');
   let selectedPoolId = $state('');
   let poolKind = $state<CodePool['kind']>('personal');
-  let keyIds = $state<string[]>([]);
+  let chosenKeyIds = $state<string[]>();
 
   let progress = $state<WizardProgress>({ account: null, pool: null, route: null });
   let publishedRoute = $state<CodeRoute | null>(null);
 
   const busy = $derived(publishAction.busy || enrolling || creating || keyBusy);
-  const dirty = $derived(
-    step < 3 && (step === 2 || plugin || !!providerId || !!selectedAccountId || !!preferredClient)
-  );
+  const dirty = $derived(step < 3 && (step === 2 || plugin || !!providerId || !!chosenAccountId || !!preferredClient));
   $effect(() => onDraftChange?.(dirty || busy));
   onDestroy(() => onDraftChange?.(false));
 
@@ -100,12 +98,15 @@
     enabled: accountMode === 'new' && !!providerId
   }));
 
+  const selectedAccountId = $derived(
+    chosenAccountId || (accountMode === 'existing' && eligibleAccounts.length === 1 ? eligibleAccounts[0].id : '')
+  );
   const selectedAccount = $derived(
     accountMode === 'existing' ? eligibleAccounts.find((item) => item.id === selectedAccountId) : undefined
   );
   $effect(() => {
     if (!activatedId || !eligibleAccounts.some((account) => account.id === activatedId)) return;
-    selectedAccountId = activatedId;
+    chosenAccountId = activatedId;
     accountMode = 'existing';
     poolMode = 'new';
     plugin = false;
@@ -129,7 +130,7 @@
         ? 'Google Gemini'
         : null
   );
-  let translation = $derived(Boolean(translationProvider));
+  let translationChoice = $state<boolean>();
   const profileId = $derived(selectedProvider.data?.configuration.profile_id);
   const adapter = $derived(selectedAccount?.adapter ?? subscriptionProfileMeta(profileId)?.adapter ?? '');
   const accountLabel = $derived(selectedAccount?.name ?? accountName);
@@ -153,6 +154,17 @@
   const availableKeys = $derived(
     usableKeys.filter((key) => poolKind === 'shared' || key.created_by === access.user?.id)
   );
+  const canCreateKey = $derived(access.allows('POST /api/v1/api-keys'));
+  const keyChoice = $derived<KeyChoice>(
+    chosenKeyMode === 'later' || (chosenKeyMode === 'create' && canCreateKey)
+      ? chosenKeyMode
+      : availableKeys.length
+        ? 'existing'
+        : canCreateKey
+          ? 'create'
+          : 'later'
+  );
+  const keyIds = $derived(chosenKeyIds ?? (availableKeys.length === 1 ? [availableKeys[0].id] : []));
   const publishedPool = $derived(poolMode === 'existing' ? selectedPool : progress.pool);
   const hasKey = $derived(usableKeys.some((key) => publishedPool?.api_key_ids.includes(key.id)));
   const createKey = $derived(poolMode === 'new' && keyChoice === 'create');
@@ -187,7 +199,7 @@
       if (!publishAction.check(checked)) return;
       if (paired && poolKind !== 'personal' && !progress.pool) {
         poolKind = 'personal';
-        keyIds = [];
+        chosenKeyIds = undefined;
       }
       if (!canCreatePool && !progress.pool) poolMode = 'existing';
       if (!selectedPool) {
@@ -203,7 +215,7 @@
     step = 2;
   }
 
-  async function createAndPublish() {
+  async function createAndPublish(translation: boolean) {
     const submission: WizardSubmission = {
       projectId,
       userId: access.user?.id ?? '',
@@ -280,7 +292,7 @@
         {profileId}
         loading={accountMode === 'new' && !!providerId && selectedProvider.isPending}
         bind:accountMode
-        bind:selectedAccountId
+        bind:selectedAccountId={() => selectedAccountId, (id) => (chosenAccountId = id)}
         bind:providerId
         bind:credentialId
         bind:accountName
@@ -299,7 +311,8 @@
         {preferredClient}
         {adapter}
         models={activeModels}
-        bind:keyChoice
+        {canCreateKey}
+        bind:keyChoice={() => keyChoice, (choice) => (chosenKeyMode = choice)}
         keysError={keys.isError || groups.isError}
         poolSaved={!!progress.pool}
         routeSaved={!!progress.route}
@@ -308,8 +321,8 @@
         bind:selectedPoolId
         bind:poolName
         bind:poolKind
-        bind:keyIds
-        bind:translation
+        bind:keyIds={() => keyIds, (ids) => (chosenKeyIds = ids)}
+        bind:translationChoice
         {translationProvider}
         {usesRunner}
         {canCreatePool}
@@ -320,9 +333,10 @@
         projectKeys={availableKeys}
         busy={publishAction.busy}
         error={publishAction.error}
-        onSubmit={() => void createAndPublish()}
+        onSubmit={(translation) => void createAndPublish(translation)}
         onBack={() => {
           publishAction.dismiss();
+          translationChoice = undefined;
           step = 1;
         }}
       />

@@ -404,6 +404,67 @@ func TestFingerprintClientPreservesDuplexBodyForWebSocketUpgrade(t *testing.T) {
 	}
 }
 
+func TestProfileChromeHTTP1NegotiatesHTTP11AndSupportsWebSocket(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.EqualFold(r.Header.Get("Upgrade"), "websocket") {
+			conn, err := websocket.Accept(w, r, nil)
+			if err != nil {
+				return
+			}
+			defer func() { _ = conn.CloseNow() }()
+			typ, msg, err := conn.Read(r.Context())
+			if err != nil {
+				return
+			}
+			_ = conn.Write(r.Context(), typ, append([]byte("ws:"), msg...))
+			_ = conn.Close(websocket.StatusNormalClosure, "done")
+			return
+		}
+		w.Header().Set("X-Proto", r.Proto)
+		_, _ = io.WriteString(w, "chrome-h1")
+	}))
+	t.Cleanup(srv.Close)
+
+	loopback := Policy{AllowedNetworks: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}}
+	client, err := loopback.FingerprintClient(
+		"codex-ws-chrome",
+		FingerprintConfig{Profile: ProfileChromeHTTP1},
+		WithConnectionOptions(&ConnectionOptions{TrustRootsPEM: serverTrustRootsPEM(t, srv)}),
+		WithResponseHeaderTimeout(5*time.Second),
+	)
+	if err != nil {
+		t.Fatalf("FingerprintClient(ProfileChromeHTTP1): %v", err)
+	}
+	resp, err := client.Get(srv.URL + "/responses")
+	if err != nil {
+		t.Fatalf("GET: %v", err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if string(body) != "chrome-h1" || resp.Header.Get("X-Proto") != "HTTP/1.1" {
+		t.Fatalf("got body=%q proto=%q, want chrome-h1 / HTTP/1.1", body, resp.Header.Get("X-Proto"))
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	wsURL := "wss://" + strings.TrimPrefix(srv.URL, "https://") + "/responses"
+	conn, _, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{HTTPClient: client})
+	if err != nil {
+		t.Fatalf("websocket.Dial with ProfileChromeHTTP1 failed: %v", err)
+	}
+	defer func() { _ = conn.CloseNow() }()
+	if err := conn.Write(ctx, websocket.MessageText, []byte("hello")); err != nil {
+		t.Fatalf("websocket Write: %v", err)
+	}
+	_, reply, err := conn.Read(ctx)
+	if err != nil {
+		t.Fatalf("websocket Read: %v", err)
+	}
+	if string(reply) != "ws:hello" {
+		t.Fatalf("websocket reply = %q, want ws:hello", reply)
+	}
+}
+
 func TestChromeAutoClosesUnusedPreDialedHTTP11Conn(t *testing.T) {
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, "ok")
@@ -452,5 +513,248 @@ func TestChromeAutoClosesUnusedPreDialedHTTP11Conn(t *testing.T) {
 	if _, writeErr := uconn.Write([]byte("x")); writeErr == nil {
 		_ = uconn.Close()
 		t.Fatal("unused pre-dialed connection remained open after pooled reuse")
+	}
+}
+
+func TestProfileChromeAutoH2ResponseHeaderTimeoutAndNoCachedPostRetry(t *testing.T) {
+	var postCount atomic.Int32
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/stall":
+			select {
+			case <-r.Context().Done():
+			case <-time.After(2 * time.Second):
+			}
+		case "/stream":
+			w.WriteHeader(http.StatusOK)
+			if flusher, ok := w.(http.Flusher); ok {
+				flusher.Flush()
+			}
+			time.Sleep(120 * time.Millisecond)
+			_, _ = io.WriteString(w, "stream-done")
+		case "/post":
+			n := postCount.Add(1)
+			if n == 1 {
+				_, _ = io.WriteString(w, "warm")
+				return
+			}
+			panic(http.ErrAbortHandler)
+		}
+	}))
+	srv.EnableHTTP2 = true
+	srv.StartTLS()
+	t.Cleanup(srv.Close)
+
+	loopback := Policy{AllowedNetworks: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}}
+	client, err := loopback.FingerprintClient(
+		"chrome-h2-timeout",
+		FingerprintConfig{Profile: ProfileChromeAuto},
+		WithConnectionOptions(&ConnectionOptions{TrustRootsPEM: serverTrustRootsPEM(t, srv)}),
+		WithResponseHeaderTimeout(60*time.Millisecond),
+	)
+	if err != nil {
+		t.Fatalf("FingerprintClient: %v", err)
+	}
+
+	start := time.Now()
+	resp, err := client.Get(srv.URL + "/stall")
+	if resp != nil {
+		_ = resp.Body.Close()
+	}
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("stalled H2 GET err = %v, want context.DeadlineExceeded", err)
+	}
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Fatalf("stalled H2 GET took %v, expected prompt responseHeaderTimeout", elapsed)
+	}
+
+	streamResp, err := client.Get(srv.URL + "/stream")
+	if err != nil {
+		t.Fatalf("streaming H2 GET failed: %v", err)
+	}
+	streamBody, readErr := io.ReadAll(streamResp.Body)
+	_ = streamResp.Body.Close()
+	if readErr != nil || string(streamBody) != "stream-done" {
+		t.Fatalf("streaming H2 body = (%q, %v), want (stream-done, nil)", streamBody, readErr)
+	}
+
+	warmResp, err := client.Post(srv.URL+"/post", "application/json", strings.NewReader(`{"n":1}`))
+	if err != nil {
+		t.Fatalf("warm H2 POST failed: %v", err)
+	}
+	_, _ = io.Copy(io.Discard, warmResp.Body)
+	_ = warmResp.Body.Close()
+
+	failResp, err := client.Post(srv.URL+"/post", "application/json", strings.NewReader(`{"n":2}`))
+	if failResp != nil {
+		_ = failResp.Body.Close()
+	}
+	if err == nil {
+		t.Fatal("expected aborted cached H2 POST to fail")
+	}
+	if got := postCount.Load(); got != 2 {
+		t.Fatalf("POST handler saw %d requests, want 2 (no silent redispatch on cached H2 error)", got)
+	}
+}
+
+type slowChunkReader struct {
+	chunks []string
+	delay  time.Duration
+	index  int
+}
+
+func (r *slowChunkReader) Read(p []byte) (int, error) {
+	if r.index >= len(r.chunks) {
+		return 0, io.EOF
+	}
+	if r.index > 0 {
+		time.Sleep(r.delay)
+	}
+	n := copy(p, r.chunks[r.index])
+	r.index++
+	return n, nil
+}
+
+func TestProfileChromeAutoH2SlowUploadAndConcurrentStreamIsolation(t *testing.T) {
+	stallEntered := make(chan string, 1)
+	concurrentEntered := make(chan struct{})
+	releaseConcurrent := make(chan struct{})
+	var releaseOnce sync.Once
+	release := func() { releaseOnce.Do(func() { close(releaseConcurrent) }) }
+	t.Cleanup(release)
+
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/upload":
+			body, err := io.ReadAll(r.Body)
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			_, _ = w.Write(body)
+		case "/stall":
+			stallEntered <- r.RemoteAddr
+			select {
+			case <-r.Context().Done():
+			case <-time.After(2 * time.Second):
+			}
+		case "/concurrent":
+			w.Header().Set("X-Remote", r.RemoteAddr)
+			w.WriteHeader(http.StatusOK)
+			if flusher, ok := w.(http.Flusher); ok {
+				flusher.Flush()
+			}
+			close(concurrentEntered)
+			<-releaseConcurrent
+			_, _ = io.WriteString(w, "concurrent-ok")
+		case "/remote":
+			w.Header().Set("X-Remote", r.RemoteAddr)
+			_, _ = io.WriteString(w, "ok")
+		}
+	}))
+	srv.EnableHTTP2 = true
+	srv.StartTLS()
+	t.Cleanup(srv.Close)
+
+	loopback := Policy{AllowedNetworks: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}}
+	client, err := loopback.FingerprintClient(
+		"chrome-h2-isolation",
+		FingerprintConfig{Profile: ProfileChromeAuto},
+		WithConnectionOptions(&ConnectionOptions{TrustRootsPEM: serverTrustRootsPEM(t, srv)}),
+		WithResponseHeaderTimeout(80*time.Millisecond),
+	)
+	if err != nil {
+		t.Fatalf("FingerprintClient: %v", err)
+	}
+
+	stallDone := make(chan error, 1)
+	go func() {
+		resp, reqErr := client.Get(srv.URL + "/stall")
+		if resp != nil {
+			_ = resp.Body.Close()
+		}
+		stallDone <- reqErr
+	}()
+
+	var stallRemote string
+	select {
+	case stallRemote = <-stallEntered:
+	case reqErr := <-stallDone:
+		t.Fatalf("initial /stall request exited before reaching server: %v", reqErr)
+	}
+
+	type concurrentResult struct {
+		body   string
+		remote string
+		err    error
+	}
+	concurrentDone := make(chan concurrentResult, 1)
+	go func() {
+		resp, reqErr := client.Get(srv.URL + "/concurrent")
+		if reqErr != nil {
+			concurrentDone <- concurrentResult{err: reqErr}
+			return
+		}
+		body, readErr := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		concurrentDone <- concurrentResult{body: string(body), remote: resp.Header.Get("X-Remote"), err: readErr}
+	}()
+
+	select {
+	case <-concurrentEntered:
+	case conc := <-concurrentDone:
+		t.Fatalf("concurrent request exited before reaching server: %+v", conc)
+	}
+
+	stallErr := <-stallDone
+	if !errors.Is(stallErr, context.DeadlineExceeded) {
+		t.Fatalf("initial stalled H2 GET err = %v, want context.DeadlineExceeded", stallErr)
+	}
+
+	release()
+	conc := <-concurrentDone
+	if conc.err != nil || conc.body != "concurrent-ok" {
+		t.Fatalf("concurrent H2 GET failed when peer stream timed out: %+v", conc)
+	}
+	if conc.remote != stallRemote {
+		t.Fatalf("concurrent H2 GET used %q, expected same newly-established conn %q as initial request", conc.remote, stallRemote)
+	}
+
+	reuseResp, err := client.Get(srv.URL + "/remote")
+	if err != nil {
+		t.Fatalf("reuse H2 GET failed: %v", err)
+	}
+	_, _ = io.Copy(io.Discard, reuseResp.Body)
+	_ = reuseResp.Body.Close()
+	if reuseResp.Header.Get("X-Remote") != conc.remote {
+		t.Fatalf("expected healthy H2 conn %q to remain cached after stream timeout, got %q", conc.remote, reuseResp.Header.Get("X-Remote"))
+	}
+
+	slowReq, err := http.NewRequestWithContext(t.Context(), http.MethodPost, srv.URL+"/upload", &slowChunkReader{
+		chunks: []string{"part-1:", "part-2:", "part-3"},
+		delay:  70 * time.Millisecond,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	uploadResp, err := client.Do(slowReq)
+	if err != nil {
+		t.Fatalf("slow upload exceeding responseHeaderTimeout failed prematurely: %v", err)
+	}
+	uploadBody, err := io.ReadAll(uploadResp.Body)
+	_ = uploadResp.Body.Close()
+	if err != nil || string(uploadBody) != "part-1:part-2:part-3" {
+		t.Fatalf("slow upload body = (%q, %v), want (part-1:part-2:part-3, nil)", uploadBody, err)
+	}
+
+	client.CloseIdleConnections()
+	freshResp, err := client.Get(srv.URL + "/remote")
+	if err != nil {
+		t.Fatalf("fresh H2 GET after CloseIdleConnections failed: %v", err)
+	}
+	_, _ = io.Copy(io.Discard, freshResp.Body)
+	_ = freshResp.Body.Close()
+	if freshResp.Header.Get("X-Remote") == conc.remote {
+		t.Fatalf("CloseIdleConnections did not retire cached H2 conn %q", conc.remote)
 	}
 }

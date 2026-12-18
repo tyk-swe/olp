@@ -49,6 +49,7 @@ type RequestInput struct {
 	CompressZstd     bool
 	KeepCallerSystem bool
 	ClaudeCodeNative bool
+	CodexNative      bool
 	Now              time.Time
 }
 

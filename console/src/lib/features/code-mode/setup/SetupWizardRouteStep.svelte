@@ -25,9 +25,10 @@
     selectedPoolId = $bindable(),
     poolName = $bindable(),
     poolKind = $bindable<CodePool['kind']>(),
-    keyIds = $bindable<string[]>(),
+    keyIds = $bindable<string[] | undefined>(),
     keyChoice = $bindable<KeyChoice>(),
-    translation = $bindable(false),
+    translationChoice = $bindable(),
+    canCreateKey,
     usesRunner,
     translationProvider,
     canCreatePool,
@@ -54,9 +55,10 @@
     selectedPoolId: string;
     poolName: string;
     poolKind: CodePool['kind'];
-    keyIds: string[];
+    keyIds: string[] | undefined;
     keyChoice: KeyChoice;
-    translation: boolean;
+    translationChoice: boolean | undefined;
+    canCreateKey: boolean;
     usesRunner: boolean;
     translationProvider: WizardSubmission['translationProvider'];
     canCreatePool: boolean;
@@ -70,12 +72,11 @@
     routeSaved: boolean;
     busy: boolean;
     error: string;
-    onSubmit: () => void;
+    onSubmit: (translation: boolean) => void;
     onBack: () => void;
   } = $props();
 
   const access = useRole();
-  const canCreateKey = $derived(access.allows('POST /api/v1/api-keys'));
   const existing = $derived(existingPools.find((pool) => pool.id === selectedPoolId));
   const check = createQuery(() => {
     const input = { project_id: projectId, adapter, models };
@@ -87,29 +88,35 @@
     };
   });
   const compatibility = $derived(check.data?.models ?? []);
-  const supported = $derived.by(() => {
+  const native = $derived.by(() => {
     const client = preferredClient;
-    return client
-      ? compatibility.filter((item) => (translation ? item.translated_clients : item.native_clients).includes(client))
-      : [];
+    return client ? compatibility.filter((item) => item.native_clients.includes(client)) : [];
   });
   const translated = $derived.by(() => {
     const client = preferredClient;
-    return client && compatibility.some((item) => item.translated_clients.includes(client));
+    return client ? compatibility.filter((item) => item.translated_clients.includes(client)) : [];
   });
+  const translation = $derived(
+    !!translationProvider || (translationChoice ?? (check.isSuccess && !native.length && translated.length > 0))
+  );
+  const supported = $derived(translation ? translated : native);
   const incompatible = $derived(!!preferredClient && !supported.length && !publishPending);
-  const showTranslation = $derived(!!translationProvider || (translated && (incompatible || translation)));
+  const showTranslation = $derived(!!translationProvider || (translated.length > 0 && (incompatible || translation)));
   const needsKey = $derived(
     poolMode === 'new' &&
       (keyChoice === 'existing'
-        ? !projectKeys.some((key) => keyIds.includes(key.id))
+        ? !projectKeys.some((key) => keyIds?.includes(key.id))
         : keyChoice === 'create' && !canCreateKey)
   );
   const address = $derived(`/code/${routeSlug.trim() || 'your-route'}`);
 </script>
 
 {#snippet translate()}
-  <CheckField label="Translate between client protocols" bind:checked={translation} disabled={!!translationProvider} />
+  <CheckField
+    label="Translate between client protocols"
+    bind:checked={() => translation, (checked) => (translationChoice = checked)}
+    disabled={!!translationProvider}
+  />
   <small class="muted">
     {translationProvider ? `Required for ${translationProvider}. ` : ''}Translation uses HTTP. Some hosted tools and
     reasoning options may be unavailable.
@@ -136,7 +143,7 @@
           onChange={(value) => {
             poolMode = value === 'existing' ? 'existing' : 'new';
             poolKind = value === 'shared' ? 'shared' : 'personal';
-            keyIds = [];
+            keyIds = undefined;
           }}
         />
       </fieldset>
@@ -220,7 +227,7 @@
         <p role="status">Checking client compatibility…</p>
       {:else if incompatible}
         <Callout tone="warning">
-          {translated
+          {translated.length
             ? `Enable translation to use ${clientLabel(preferredClient)} with this account.`
             : `No selected models support ${clientLabel(preferredClient)}. Go back to change your client or account.`}
         </Callout>
@@ -254,7 +261,12 @@
   </fieldset>
   <FormErrorSummary message={error} />
   <div class="form-actions is-sticky">
-    <Button variant="primary" {busy} disabled={incompatible || (!publishPending && needsKey)} onclick={onSubmit}>
+    <Button
+      variant="primary"
+      {busy}
+      disabled={incompatible || (!publishPending && needsKey)}
+      onclick={() => onSubmit(translation)}
+    >
       {busy ? 'Publishing…' : publishPending ? 'Retry publish' : 'Create and publish'}
     </Button>
     <Button disabled={busy || publishPending} onclick={onBack}>Back</Button>

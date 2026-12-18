@@ -21,10 +21,10 @@ func PortableInitialRequest(body []byte, headers http.Header, request code.Reque
 		return portableInitialChat(root)
 	}
 	if request.Operation.Name == "messages" {
-		if !portableFields(root, "model", "messages", "system", "max_tokens", "stream", "temperature", "top_p", "top_k", "stop_sequences", "metadata", "tools", "tool_choice") {
+		if !portableFields(root, "model", "messages", "system", "max_tokens", "stream", "temperature", "top_p", "top_k", "stop_sequences", "metadata", "thinking", "output_config", "context_management", "tools", "tool_choice") {
 			return false
 		}
-	} else if !portableFields(root, "model", "input", "instructions", "stream", "store", "background", "max_output_tokens", "temperature", "top_p", "parallel_tool_calls", "service_tier", "truncation", "max_tool_calls", "safety_identifier", "user", "prompt_cache_key", "prompt_cache_retention", "metadata", "reasoning", "text", "include", "stream_options", "tools", "tool_choice", "conversation", "previous_response_id", "compaction_trigger") {
+	} else if !portableFields(root, "model", "input", "instructions", "stream", "store", "background", "max_output_tokens", "temperature", "top_p", "parallel_tool_calls", "service_tier", "truncation", "max_tool_calls", "safety_identifier", "user", "prompt_cache_key", "prompt_cache_retention", "metadata", "client_metadata", "reasoning", "text", "include", "stream_options", "tools", "tool_choice", "conversation", "previous_response_id", "compaction_trigger") {
 		return false
 	}
 	return !slices.ContainsFunc(root.Members(), func(member oif.Member) bool {
@@ -40,21 +40,19 @@ func portableMessagesField(member oif.Member) bool {
 		return portableInitialField(member)
 	}
 	switch member.Name {
+	case "messages":
+		return portableInitialInput(member.Value, code.ProtocolMessages)
+	case "system":
+		return portableTextContent(member.Value, true)
 	case "tools":
 		return member.Value.Kind() == oif.Array && !slices.ContainsFunc(member.Value.Elements(), func(tool oif.Value) bool {
-			nameValue, _ := tool.Lookup("name")
-			name, _ := nameValue.Text()
-			schema, _ := tool.Lookup("input_schema")
-			return name == "" || schema.Kind() != oif.Object || !portableFields(tool, "name", "description", "input_schema", "eager_input_streaming") || slices.ContainsFunc(tool.Members(), func(field oif.Member) bool {
-				switch field.Name {
-				case "input_schema":
-					return field.Value.Kind() != oif.Object
-				case "eager_input_streaming":
-					return field.Value.Kind() != oif.Boolean
-				default:
-					return field.Value.Kind() != oif.String
-				}
-			})
+			name, _ := field(tool, "name").Text()
+			kind, _ := field(tool, "type").Text()
+			return name == "" || kind != "" && kind != "custom" ||
+				!portableFields(tool, "type", "name", "description", "input_schema", "eager_input_streaming", "cache_control") ||
+				field(tool, "input_schema").Kind() != oif.Object || !optionalKind(tool, "type", oif.String) ||
+				!optionalKind(tool, "description", oif.String) || !optionalKind(tool, "eager_input_streaming", oif.Boolean) ||
+				!optionalKind(tool, "cache_control", oif.Object)
 		})
 	case "tool_choice":
 		typeValue, _ := member.Value.Lookup("type")
@@ -74,14 +72,18 @@ func portableMessagesField(member oif.Member) bool {
 
 func portableInitialField(member oif.Member) bool {
 	value := member.Value
+	switch member.Name {
+	case "client_metadata", "thinking", "output_config", "context_management":
+		return value.Kind() == oif.Object
+	}
 	if value.Kind() == oif.Null && member.Name != "input" && member.Name != "messages" {
 		return true
 	}
 	switch member.Name {
-	case "input", "messages":
-		return portableInitialInput(value)
-	case "system":
-		return portableTextContent(value)
+	case "input":
+		return portableInitialInput(value, code.ProtocolResponses)
+	case "messages":
+		return portableInitialInput(value, code.ProtocolChat)
 	case "model", "instructions", "service_tier", "truncation", "safety_identifier", "user", "prompt_cache_key", "prompt_cache_retention":
 		return value.Kind() == oif.String
 	case "stream", "store", "background", "parallel_tool_calls":
@@ -95,14 +97,14 @@ func portableInitialField(member oif.Member) bool {
 	case "text":
 		return portableFields(value, "verbosity") && portableObjectValues(value, oif.String)
 	case "stream_options":
-		return portableFields(value, "include_usage", "include_obfuscation") && portableObjectValues(value, oif.Boolean)
+		return portableFields(value, "include_usage", "include_obfuscation", "reasoning_summary_delivery") &&
+			optionalKind(value, "include_usage", oif.Boolean) && optionalKind(value, "include_obfuscation", oif.Boolean) &&
+			optionalKind(value, "reasoning_summary_delivery", oif.String)
 	case "include", "stop_sequences":
 		return value.Kind() == oif.Array && !slices.ContainsFunc(value.Elements(), func(element oif.Value) bool { return element.Kind() != oif.String })
 	case "tools":
 		return value.Kind() == oif.Array && !slices.ContainsFunc(value.Elements(), func(tool oif.Value) bool {
-			typeValue, _ := tool.Lookup("type")
-			name, _ := typeValue.Text()
-			return name != "function" || !portableFunction(tool)
+			return !portableResponsesTool(tool)
 		})
 	case "tool_choice":
 		name, _ := value.Text()
@@ -121,7 +123,43 @@ func portableObjectValues(value oif.Value, kind oif.Kind) bool {
 	return value.Kind() == oif.Object && !slices.ContainsFunc(value.Members(), func(member oif.Member) bool { return member.Value.Kind() != kind })
 }
 
-func portableInitialInput(input oif.Value) bool {
+func optionalKind(value oif.Value, name string, kind oif.Kind) bool {
+	child, present := value.Lookup(name)
+	return !present || child.Kind() == kind
+}
+
+func portableResponsesTool(tool oif.Value) bool {
+	kind, _ := field(tool, "type").Text()
+	switch kind {
+	case "web_search":
+		return portableFields(tool, "type", "external_web_access") && optionalKind(tool, "external_web_access", oif.Boolean)
+	case "namespace":
+		nested := field(tool, "tools")
+		return portableFields(tool, "type", "name", "description", "tools") &&
+			field(tool, "name").Kind() == oif.String && optionalKind(tool, "description", oif.String) &&
+			nested.Kind() == oif.Array && !slices.ContainsFunc(nested.Elements(), func(child oif.Value) bool {
+			return !portableClientTool(child)
+		})
+	default:
+		return portableClientTool(tool)
+	}
+}
+
+func portableClientTool(tool oif.Value) bool {
+	kind, _ := field(tool, "type").Text()
+	switch kind {
+	case "function":
+		return portableFunction(tool)
+	case "custom":
+		return portableFields(tool, "type", "name", "description", "format") &&
+			field(tool, "name").Kind() == oif.String && optionalKind(tool, "description", oif.String) &&
+			optionalKind(tool, "format", oif.Object)
+	default:
+		return false
+	}
+}
+
+func portableInitialInput(input oif.Value, protocol code.Protocol) bool {
 	if input.Kind() == oif.String {
 		return true
 	}
@@ -136,18 +174,23 @@ func portableInitialInput(input oif.Value) bool {
 		if item.Kind() != oif.Object || typeName != "" && typeName != "message" || roleName != "user" && roleName != "system" && roleName != "developer" {
 			return false
 		}
-		if !portableFields(item, "role", "content", "type") {
+		if protocol == code.ProtocolResponses {
+			if !portableFields(item, "role", "content", "type", "id", "internal_chat_message_metadata_passthrough") ||
+				!optionalKind(item, "id", oif.String) || !optionalKind(item, "internal_chat_message_metadata_passthrough", oif.Object) {
+				return false
+			}
+		} else if !portableFields(item, "role", "content", "type") {
 			return false
 		}
 		content, _ := item.Lookup("content")
-		if !portableTextContent(content) {
+		if !portableTextContent(content, protocol == code.ProtocolMessages) {
 			return false
 		}
 	}
 	return true
 }
 
-func portableTextContent(content oif.Value) bool {
+func portableTextContent(content oif.Value, allowCacheControl bool) bool {
 	if content.Kind() == oif.String {
 		return true
 	}
@@ -158,7 +201,13 @@ func portableTextContent(content oif.Value) bool {
 		kind, _ := part.Lookup("type")
 		typeName, _ := kind.Text()
 		text, _ := part.Lookup("text")
-		return typeName != "input_text" && typeName != "text" || text.Kind() != oif.String || !portableFields(part, "type", "text")
+		if typeName != "input_text" && typeName != "text" || text.Kind() != oif.String {
+			return true
+		}
+		if allowCacheControl {
+			return !portableFields(part, "type", "text", "cache_control") || !optionalKind(part, "cache_control", oif.Object)
+		}
+		return !portableFields(part, "type", "text")
 	})
 }
 

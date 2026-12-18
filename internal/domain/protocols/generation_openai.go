@@ -176,6 +176,7 @@ func decodeResponsesInputItem(v json.RawMessage, p string, c *Generation) error 
 	case "", "message":
 		item.take("status")
 		item.take("id")
+		item.take("internal_chat_message_metadata_passthrough")
 		m := Message{Role: str(item.take("role"))}
 		if m.Role == "assistant" {
 			item.ignoreDefault("phase", `"commentary"`)
