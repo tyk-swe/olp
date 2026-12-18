@@ -464,7 +464,7 @@ func TestAntigravityCloakEnvelopeProtoOrderRewordingAndTOSDeactivation(t *testin
 	if !strings.HasPrefix(cloaked.Headers.Get("User-Agent"), "antigravity/hub/") {
 		t.Fatalf("unexpected Antigravity UA: %q", cloaked.Headers.Get("User-Agent"))
 	}
-	if cloaked.Headers.Get("X-Goog-Api-Client") != "gl-node/22.21.1" {
+	if cloaked.Headers.Get("X-Goog-Api-Client") != "" {
 		t.Fatalf("unexpected X-Goog-Api-Client: %q", cloaked.Headers.Get("X-Goog-Api-Client"))
 	}
 	bodyStr := string(cloaked.Body)
@@ -538,7 +538,7 @@ func TestPlanCloaksZhipuUnwrapEdgeEvictAndQwenInPlaceRetry(t *testing.T) {
 			t.Fatalf("%s/%s failed to strip billing header: %s", tc.adapter, tc.path, cloaked.Body)
 		}
 		if tc.adapter == code.AdapterKimiCode && tc.path == "v1/chat/completions" {
-			if cloaked.Headers.Get("X-Msh-Platform") != "kimi_cli" {
+			if cloaked.Headers.Get("X-Msh-Platform") != "kimi_code_cli" {
 				t.Fatalf("kimi chat missing X-Msh-Platform: %v", cloaked.Headers)
 			}
 		}

@@ -80,10 +80,11 @@ func (c CredentialImport) Verify(ctx context.Context, client *http.Client) (abi.
 	if err != nil || !validToken(c.accessToken) || !validToken(c.refreshToken) {
 		return abi.GrantRefresh{}, invalid()
 	}
+	request.Header.Set("Accept", claudeOAuthAccept)
 	request.Header.Set("Authorization", "Bearer "+c.accessToken)
-	request.Header.Set("User-Agent", claudeAuthUserAgent)
-	request.Header.Set("Anthropic-Version", claudeAPIVersion)
-	request.Header.Set("Anthropic-Beta", OAuthBeta)
+	request.Header.Set("Cache-Control", "no-cache")
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("User-Agent", claudeOAuthUserAgent)
 	bounded := &http.Client{Transport: client.Transport, Timeout: client.Timeout,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	response, err := bounded.Do(request)

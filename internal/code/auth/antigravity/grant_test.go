@@ -3,6 +3,7 @@ package antigravity
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -91,11 +92,11 @@ func TestAdapterGrantFlowSetsAuthenticHeadersAndLoadCodeAssistMetadata(t *testin
 			t.Fatalf("unexpected User-Agent on %s: %q", req.URL, ua)
 		}
 		if req.URL == ProjectEndpoint {
-			if h.Get("X-Goog-Api-Client") != antigravityAPIClient {
-				t.Fatalf("missing X-Goog-Api-Client on loadCodeAssist: %v", h)
+			if h.Get("X-Goog-Api-Client") != "" {
+				t.Fatalf("unexpected legacy X-Goog-Api-Client on loadCodeAssist: %v", h)
 			}
-			if !strings.Contains(string(req.Body), `"ideType":"ANTIGRAVITY"`) || !strings.Contains(string(req.Body), `"pluginType":"GEMINI"`) {
-				t.Fatalf("loadCodeAssist missing IDE metadata: %s", req.Body)
+			if !strings.Contains(string(req.Body), `"ideType":"ANTIGRAVITY"`) || !strings.Contains(string(req.Body), `"mode":"FULL_ELIGIBILITY_CHECK"`) {
+				t.Fatalf("loadCodeAssist unexpected body: %s", req.Body)
 			}
 		}
 	}
@@ -141,8 +142,8 @@ func TestParseAndVerifyCredentialImport(t *testing.T) {
 	if refresh.Facts["project_id"] != "project-xyz" || refresh.Facts["subject"] != "google-sub-123" {
 		t.Fatalf("unexpected facts: %+v", refresh.Facts)
 	}
-	if loadHeaders.Get("User-Agent") != antigravityAuthUserAgent || loadHeaders.Get("X-Goog-Api-Client") != antigravityAPIClient {
-		t.Fatalf("import Verify missing authentic headers: %v", loadHeaders)
+	if loadHeaders.Get("User-Agent") != antigravityAuthUserAgent || loadHeaders.Get("X-Goog-Api-Client") != "" {
+		t.Fatalf("import Verify unexpected headers: %v", loadHeaders)
 	}
 }
 
@@ -160,4 +161,27 @@ func (rt hostRewriteTransport) RoundTrip(req *http.Request) (*http.Response, err
 	cloned.URL.Scheme = u.Scheme
 	cloned.URL.Host = u.Host
 	return rt.base.RoundTrip(cloned)
+}
+
+func TestRefreshGrantClassifiesRefusals(t *testing.T) {
+	refresh := abi.GrantRefresh{
+		Profile:      ProfileID,
+		Options:      map[string]string{"client_id": "1234567890.apps.googleusercontent.com"},
+		RefreshToken: `{"client_id":"1234567890.apps.googleusercontent.com","client_secret":"secret","refresh_token":"refresh"}`,
+		Facts:        map[string]string{"subject": "google-sub-123", "project_id": "project-xyz"},
+	}
+	for _, tc := range []struct{ body, want string }{
+		{`{"error":"refresh_token_revoked"}`, abi.CodeInvalidGrant},
+		{`{"error":"invalid_rapt"}`, abi.CodeInvalidGrant},
+		{`{"error":"invalid_client"}`, abi.CodeInvalidGrant},
+		{`{"error":"temporarily_unavailable"}`, abi.CodeHTTPFailed},
+	} {
+		adapter := Adapter{Fetch: func(context.Context, abi.HTTPRequest) (abi.HTTPResponse, error) {
+			return abi.HTTPResponse{Status: 400, Body: []byte(tc.body)}, nil
+		}}
+		_, err := adapter.RefreshGrant(t.Context(), refresh)
+		if reported, ok := errors.AsType[*abi.Error](err); !ok || reported.Code != tc.want {
+			t.Errorf("refresh with %s returned %v, want %s", tc.body, err, tc.want)
+		}
+	}
 }

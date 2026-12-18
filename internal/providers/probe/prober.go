@@ -13,10 +13,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/connectors/config"
 	connectortransport "github.com/tyk-swe/olp/internal/connectors/transport"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/providers/connection"
+	"github.com/tyk-swe/olp/internal/providers/grants"
 )
 
 const (
@@ -30,21 +32,27 @@ type NetworkSecrets interface {
 }
 
 type Prober struct {
-	egress      *egress.Policy
-	auth        *connectortransport.Auth
-	secrets     NetworkSecrets
-	connections *egress.ConnectionClientCache
-	slots       chan struct{}
+	egress       *egress.Policy
+	auth         *connectortransport.Auth
+	secrets      NetworkSecrets
+	connections  *egress.ConnectionClientCache
+	fingerprints *egress.ScopedTransportPool
+	slots        chan struct{}
 }
 
 func New(policy *egress.Policy, getenv func(string) string, signer connectortransport.Signer, secrets NetworkSecrets) *Prober {
 	auth := connectortransport.NewSigningAuth(policy, getenv, signer)
+	var fingerprints *egress.ScopedTransportPool
+	if policy != nil {
+		fingerprints = egress.NewScopedTransportPool(*policy, 128)
+	}
 	return &Prober{
-		egress:      policy,
-		auth:        auth,
-		secrets:     secrets,
-		connections: egress.NewConnectionClientCache(128),
-		slots:       make(chan struct{}, concurrency),
+		egress:       policy,
+		auth:         auth,
+		secrets:      secrets,
+		connections:  egress.NewConnectionClientCache(128),
+		fingerprints: fingerprints,
+		slots:        make(chan struct{}, concurrency),
 	}
 }
 
@@ -81,6 +89,17 @@ func (p *Prober) Client(ctx context.Context, t Target) (*http.Client, error) {
 	}
 	digest := sha256.Sum256(t.Credential)
 	scope := t.ProviderID + "/" + document.Fingerprint() + "/" + hex.EncodeToString(digest[:])
+	if document.Kind == connectors.KindPlugin && document.AuthMode == connectors.AuthGrant && p.fingerprints != nil {
+		if profile := grants.FingerprintProfile(document.ProfileID); profile != egress.ProfileDefault {
+			return p.fingerprints.Client(
+				scope,
+				egress.FingerprintConfig{Profile: profile},
+				egress.WithConnectionOptions(document.Options.Network),
+				egress.WithNetworkSecret(secret),
+				egress.WithResponseHeaderTimeout(Timeout),
+			)
+		}
+	}
 	return p.connections.ClientScoped(scope, *p.egress, document.Options.Network, secret, Timeout)
 }
 

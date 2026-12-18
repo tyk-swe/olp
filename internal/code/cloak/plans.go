@@ -13,13 +13,15 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 const (
-	openCodeVersion   = "2.2.5"
+	openCodeVersion   = "2.6.3"
 	OpenCodeUserAgent = "opencode/latest/" + openCodeVersion + "/cli"
-	kimiClientVersion = "1.14.0"
-	kimiUserAgent     = "KimiCLI/" + kimiClientVersion
+	kimiClientVersion = "2.10.1"
+	kimiUserAgent     = "kimi-code-cli/" + kimiClientVersion
 )
 
 const openCodeBase62 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
@@ -97,10 +99,10 @@ func (e *Engine) cloakKimi(input RequestInput) (CloakedRequest, error) {
 	if !isMessages {
 		delHeaderCI(h, "User-Agent")
 		h.Set("User-Agent", kimiUserAgent)
-		h.Set("X-Msh-Platform", "kimi_cli")
+		h.Set("X-Msh-Platform", "kimi_code_cli")
 		h.Set("X-Msh-Version", kimiClientVersion)
 		h.Set("X-Msh-Device-Name", kimiDeviceName())
-		h.Set("X-Msh-Device-Model", runtime.GOOS+"-"+runtime.GOARCH)
+		h.Set("X-Msh-Device-Model", kimiDeviceModel())
 		h.Set("X-Msh-Device-Id", kimiDeviceID(input.AccountID))
 		h.Set("X-Msh-Os-Version", runtime.GOOS)
 	} else {
@@ -204,11 +206,21 @@ func kimiDeviceName() string {
 	return "workstation"
 }
 
+func kimiDeviceModel() string {
+	switch runtime.GOOS {
+	case "darwin":
+		return "macOS " + runtime.GOARCH
+	case "windows":
+		return "Windows " + runtime.GOARCH
+	default:
+		return "Linux " + runtime.GOARCH
+	}
+}
+
 func kimiDeviceID(accountID string) string {
 	seed := strings.TrimSpace(accountID)
 	if seed == "" {
 		seed = kimiDeviceName()
 	}
-	sum := sha256.Sum256([]byte("olp-kimi-device\x00" + seed))
-	return hex.EncodeToString(sum[:16])
+	return uuid.NewSHA1(uuid.NameSpaceOID, []byte("olp-kimi-device\x00"+seed)).String()
 }

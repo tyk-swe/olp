@@ -277,7 +277,7 @@ func TestClaudeFullCloakHeadersBetasMetadataPromptAndDatePinning(t *testing.T) {
 		t.Fatalf("Query = %q, want beta=true", res1.Query)
 	}
 	betas := res1.Headers.Get("Anthropic-Beta")
-	if !strings.Contains(betas, "claude-code-20250219,oauth-2025-04-20") || !strings.Contains(betas, "extended-cache-ttl-2025-04-11") {
+	if !strings.Contains(betas, "claude-code-20250219,oauth-2025-04-20") || !strings.Contains(betas, "extended-cache-ttl-2025-04-11") || !strings.Contains(betas, betaToolProvenance) {
 		t.Fatalf("unexpected Anthropic-Beta: %q", betas)
 	}
 	if strings.Contains(betas, "thinking-token-count-2026-05-13") {
@@ -328,9 +328,13 @@ func TestClaudeFullCloakHeadersBetasMetadataPromptAndDatePinning(t *testing.T) {
 		t.Fatalf("session date pin did not hold across midnight: %s", res2.Body)
 	}
 
+	res1.Headers.Set("X-Claude-1p-Request-Class", "interactive")
 	res1.ApplyWireHeaderCasing(res1.Headers)
 	if _, ok := res1.Headers["anthropic-beta"]; !ok { //nolint:staticcheck // SA1008: asserts raw non-canonical wire header key
 		t.Fatalf("wire header casing did not lowercase anthropic-beta")
+	}
+	if _, ok := res1.Headers["x-claude-1p-request-class"]; !ok { //nolint:staticcheck // SA1008: asserts raw non-canonical wire header key
+		t.Fatalf("wire header casing did not lowercase x-claude-1p-request-class")
 	}
 	if _, ok := res1.Headers["X-Stainless-OS"]; !ok { //nolint:staticcheck // SA1008: asserts raw non-canonical wire header key
 		t.Fatalf("wire header casing did not restore X-Stainless-OS")
