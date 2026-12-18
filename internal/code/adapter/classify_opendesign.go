@@ -70,7 +70,7 @@ func classifyOpenDesignGo(_ Endpoint, status int, body []byte, headers http.Head
 			reset, hasReset := openDesignResetAt(message, now)
 			return Classification{
 				Class:    codemode.CooldownQuota,
-				Scope:    ScopeCredential,
+				Scope:    ScopeModel,
 				RetryAt:  retryAtFrom(reset, hasReset, headers, now),
 				Envelope: "opendesign_model_limit_exceeded",
 			}, true

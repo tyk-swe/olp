@@ -18,7 +18,8 @@ Anthropic Messages (`v1/messages`), and Responses (`v1/responses`). All three
 paths use `Authorization: Bearer`. OpenDesign's official OpenCode guide uses
 an OpenAI-compatible custom provider against `/v1`, while Claude Code uses
 Messages and Codex CLI uses Responses. Generated OpenCode configuration uses
-the `opendesign-go` provider over Chat Completions.
+the `opendesign-go` provider over Chat Completions, and Codex CLI posts to the
+route's `/responses` path, which maps to `v1/responses` upstream.
 
 Because every model is served on all three native paths, each client is
 available without protocol translation. Publishing the route with
@@ -92,7 +93,7 @@ credential-scoped `quota` cooldown. HTTP 403 `tier_model_not_entitled` and
 HTTP 400 or 429 `tier_limit_exceeded` responses for membership concurrency
 limits set a credential-scoped `concurrency` cooldown, and membership RPM
 limits set a credential-scoped `rate` cooldown, honoring the message's reset
-time or `Retry-After`. HTTP 429 `model_limit_exceeded` sets a credential-scoped
+time or `Retry-After`. HTTP 429 `model_limit_exceeded` sets a model-scoped
 `quota` cooldown using its `Try again after` time, `rate_limit_exceeded` sets a
 credential-scoped `rate` cooldown, and HTTP 503 `upstream_rate_limited` sets a
 model-scoped `capacity` cooldown. These envelopes do not prove nonexecution

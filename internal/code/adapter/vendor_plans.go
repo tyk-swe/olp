@@ -137,6 +137,7 @@ func openDesignGoVendor() Vendor {
 			{ClientPath: "v1/chat/completions", UpstreamPath: "v1/chat/completions", Protocol: code.ProtocolChat, Operation: "chat/completions", Identity: IdentityClient, CredentialHeader: "Authorization", Observation: ObserveUsage, transports: HTTP},
 			{ClientPath: "v1/messages", UpstreamPath: "v1/messages", Protocol: code.ProtocolMessages, Operation: "messages", Identity: IdentityClient, CredentialHeader: "Authorization", Observation: ObserveUsage, transports: HTTP},
 			{ClientPath: "v1/responses", UpstreamPath: "v1/responses", Protocol: code.ProtocolResponses, Operation: "responses", Identity: IdentityClient, CredentialHeader: "Authorization", Observation: ObserveUsage, transports: HTTP},
+			{ClientPath: "responses", UpstreamPath: "v1/responses", Protocol: code.ProtocolResponses, Operation: "responses", Identity: IdentityCodex, CredentialHeader: "Authorization", Observation: ObserveUsage, transports: HTTP},
 		},
 		clients:         []Client{{ID: ClientOpenCode, Provider: "opendesign-go", URLSuffix: "/v1"}, {ID: ClientClaudeCode}, {ID: ClientCodex}},
 		classify:        classifyOpenDesignGo,

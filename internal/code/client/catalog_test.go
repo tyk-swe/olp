@@ -158,6 +158,7 @@ func TestOpenDesignGoSupportsEveryClientNatively(t *testing.T) {
 		{code.ProtocolChat, "v1/chat/completions"},
 		{code.ProtocolMessages, "v1/messages"},
 		{code.ProtocolResponses, "v1/responses"},
+		{code.ProtocolResponses, "responses"},
 	} {
 		found := slices.ContainsFunc(catalog[0].Capabilities, func(capability code.ModelCapability) bool {
 			return capability.Protocol == want.protocol && capability.Path == want.path && slices.Equal(capability.Transports, []string{"http"})
@@ -173,6 +174,13 @@ func TestOpenDesignGoSupportsEveryClientNatively(t *testing.T) {
 		}
 		if configured.Model != model || !slices.Equal(configured.Adapters, []code.Adapter{code.AdapterOpenDesignGo}) {
 			t.Fatalf("Generate(%s) = %+v", client, configured)
+		}
+		if client == adapter.ClientCodex {
+			vendor, _ := adapter.Lookup(code.AdapterOpenDesignGo)
+			endpoint, ok := adapter.RouteEndpoint(route, vendor, "responses", model)
+			if !ok || endpoint.Protocol != code.ProtocolResponses || endpoint.Path(false) != "v1/responses" {
+				t.Fatalf("Codex route endpoint = %+v, %v", endpoint, ok)
+			}
 		}
 	}
 	openCode, err := Generate(route, offers, Request{GatewayURL: "https://gateway.example.test", Client: adapter.ClientOpenCode, Model: model})

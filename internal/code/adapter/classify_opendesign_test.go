@@ -48,7 +48,7 @@ func TestClassifyOpenDesignGo(t *testing.T) {
 			status:   http.StatusTooManyRequests,
 			body:     `{"code":"model_limit_exceeded","message":"You have reached the 5-hour usage limit for deepseek-v4.1-flash. Try again after ` + resetText + `. This request was not charged to Wallet Credits.","type":"rate_limit_exceeded"}`,
 			class:    code.CooldownQuota,
-			scope:    adapter.ScopeCredential,
+			scope:    adapter.ScopeModel,
 			envelope: "opendesign_model_limit_exceeded",
 			retryAt:  reset,
 		},
@@ -155,14 +155,17 @@ func TestOpenDesignGoInferenceRouteMetadata(t *testing.T) {
 	}
 	for _, tc := range []struct {
 		path     string
+		upstream string
 		protocol code.Protocol
+		identity adapter.IdentityPolicy
 	}{
-		{"v1/chat/completions", code.ProtocolChat},
-		{"v1/messages", code.ProtocolMessages},
-		{"v1/responses", code.ProtocolResponses},
+		{"v1/chat/completions", "v1/chat/completions", code.ProtocolChat, adapter.IdentityClient},
+		{"v1/messages", "v1/messages", code.ProtocolMessages, adapter.IdentityClient},
+		{"v1/responses", "v1/responses", code.ProtocolResponses, adapter.IdentityClient},
+		{"responses", "v1/responses", code.ProtocolResponses, adapter.IdentityCodex},
 	} {
 		endpoint, ok := vendor.Endpoint(tc.path)
-		if !ok || endpoint.UpstreamPath != tc.path || endpoint.Protocol != tc.protocol ||
+		if !ok || endpoint.UpstreamPath != tc.upstream || endpoint.Protocol != tc.protocol || endpoint.Identity != tc.identity ||
 			endpoint.CredentialHeader != "Authorization" || !endpoint.Supports(adapter.HTTP) {
 			t.Fatalf("endpoint %s = %+v, %v", tc.path, endpoint, ok)
 		}
