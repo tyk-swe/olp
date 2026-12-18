@@ -46,6 +46,14 @@ const SUBSCRIPTION_PROFILES: readonly SubscriptionProfileMeta[] = [
       'MiniMax and Qwen models use Anthropic Messages; GPT and Grok use Responses; others use Chat Completions.'
   },
   {
+    profileId: 'opendesign-go',
+    adapter: 'opendesign_go',
+    starterModels: ['deepseek-v4.1-flash', 'claude-haiku-5.5', 'gpt-6-luna', 'kimi-k2.7-code', 'glm-5.4'],
+    label: 'OpenDesign Go',
+    defaultSlug: 'opendesign-go',
+    modelHint: 'All models use Chat Completions for OpenCode, Messages for Claude Code, and Responses for Codex CLI.'
+  },
+  {
     profileId: 'zai-coding-plan',
     adapter: 'zai_coding',
     starterModels: zaiModels,

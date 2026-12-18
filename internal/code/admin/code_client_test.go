@@ -33,7 +33,7 @@ func TestCodeClientCompatibilityMatchesCatalog(t *testing.T) {
 		t.Fatal("invalid runner fixture")
 	}
 	models := []string{"qwen-test", "chat-test"}
-	for _, id := range []code.Adapter{code.AdapterOpenCodeGo, runner} {
+	for _, id := range []code.Adapter{code.AdapterOpenCodeGo, code.AdapterOpenDesignGo, runner} {
 		reply, err := previewClients(strings.ToUpper(compatibilityProject), id, `["qwen-test","chat-test"]`)
 		if err != nil || reply.Status != 200 {
 			t.Fatalf("%s preview = %+v, %v", id, reply, err)

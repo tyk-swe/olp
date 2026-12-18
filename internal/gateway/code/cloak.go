@@ -25,6 +25,8 @@ func resolveCloakProfile(adapter code.Adapter, route code.Route, translated bool
 		return cloak.ProfileAntigravity
 	case code.AdapterOpenCodeGo:
 		return cloak.ProfileOpenCodeCLI
+	case code.AdapterOpenDesignGo:
+		return cloak.ProfileOpenDesignGo
 	case code.AdapterKimiCode:
 		return cloak.ProfileKimiCode
 	case code.AdapterZAICoding:
@@ -213,7 +215,7 @@ func endpointHost(rawURL string) string {
 func (a *codeAttempt) usesAnthropicBetas() bool {
 	switch a.cloakProfile {
 	case cloak.ProfileClaudeCodeCLI, cloak.ProfileOpenCodeCLI, cloak.ProfileKimiCode,
-		cloak.ProfileZhipuGLM, cloak.ProfileQwenPlan, cloak.ProfileMiniMaxPlan:
+		cloak.ProfileZhipuGLM, cloak.ProfileQwenPlan, cloak.ProfileMiniMaxPlan, cloak.ProfileOpenDesignGo:
 		return a.endpoint.Protocol == code.ProtocolMessages
 	default:
 		return false

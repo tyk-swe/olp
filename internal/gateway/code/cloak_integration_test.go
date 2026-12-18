@@ -523,6 +523,9 @@ func TestPlanCloaksZhipuUnwrapEdgeEvictAndQwenInPlaceRetry(t *testing.T) {
 		{code.AdapterMiniMaxPlan, cloak.ProfileMiniMaxPlan, "v1/messages"},
 		{code.AdapterQwenTokenPlan, cloak.ProfileQwenPlan, "v1/messages"},
 		{code.AdapterOpenCodeGo, cloak.ProfileOpenCodeCLI, "v1/messages"},
+		{code.AdapterOpenDesignGo, cloak.ProfileOpenDesignGo, "v1/chat/completions"},
+		{code.AdapterOpenDesignGo, cloak.ProfileOpenDesignGo, "v1/messages"},
+		{code.AdapterOpenDesignGo, cloak.ProfileOpenDesignGo, "v1/responses"},
 	} {
 		vendor, _ := adapter.Lookup(tc.adapter)
 		ep, _ := vendor.Endpoint(tc.path)

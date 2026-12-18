@@ -142,6 +142,55 @@ func TestOpenCodePaidConfigurationsReachAdvertisedOperations(t *testing.T) {
 	}
 }
 
+func TestOpenDesignGoSupportsEveryClientNatively(t *testing.T) {
+	t.Parallel()
+	model := "deepseek-v4.1-flash"
+	route := code.Route{Enabled: true, RevisionID: "revision", Slug: "opendesign", Models: []string{model}}
+	offers := Offers{{Adapter: code.AdapterOpenDesignGo, Models: route.Models}}
+	catalog := Catalog(route, offers)
+	if len(catalog) != 1 || catalog[0].ID != model || !slices.Equal(catalog[0].Clients, []string{adapter.ClientOpenCode, adapter.ClientClaudeCode, adapter.ClientCodex}) {
+		t.Fatalf("catalog = %+v", catalog)
+	}
+	for _, want := range []struct {
+		protocol code.Protocol
+		path     string
+	}{
+		{code.ProtocolChat, "v1/chat/completions"},
+		{code.ProtocolMessages, "v1/messages"},
+		{code.ProtocolResponses, "v1/responses"},
+	} {
+		found := slices.ContainsFunc(catalog[0].Capabilities, func(capability code.ModelCapability) bool {
+			return capability.Protocol == want.protocol && capability.Path == want.path && slices.Equal(capability.Transports, []string{"http"})
+		})
+		if !found {
+			t.Fatalf("catalog lacks %s capability: %+v", want.protocol, catalog[0].Capabilities)
+		}
+	}
+	for _, client := range catalog[0].Clients {
+		configured, err := Generate(route, offers, Request{GatewayURL: "https://gateway.example.test", Client: client, Model: model})
+		if err != nil {
+			t.Fatalf("Generate(%s): %v", client, err)
+		}
+		if configured.Model != model || !slices.Equal(configured.Adapters, []code.Adapter{code.AdapterOpenDesignGo}) {
+			t.Fatalf("Generate(%s) = %+v", client, configured)
+		}
+	}
+	openCode, err := Generate(route, offers, Request{GatewayURL: "https://gateway.example.test", Client: adapter.ClientOpenCode, Model: model})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var document openCodeDocument
+	if err := json.Unmarshal([]byte(openCode.Configuration), &document); err != nil {
+		t.Fatal(err)
+	}
+	settings, ok := document.Provider["opendesign-go"]
+	if !ok || document.Model != "opendesign-go/"+model ||
+		settings.Options.BaseURL != "https://gateway.example.test/code/opendesign/v1" ||
+		settings.Models[model].Provider.NPM != "@ai-sdk/openai-compatible" {
+		t.Fatalf("OpenCode configuration = %s", openCode.Configuration)
+	}
+}
+
 func TestGenerateRejectsGatewayURLQueries(t *testing.T) {
 	t.Parallel()
 	route := code.Route{Enabled: true, RevisionID: "revision", Slug: "paid", Models: []string{"paid-model"}, PaidParticipation: true, PaidTargets: map[string]code.PaidTarget{"paid-model": {}}}

@@ -32,6 +32,7 @@ const adapterLabels: Record<string, string> = {
   claude: 'Claude',
   antigravity: 'Antigravity',
   opencode_go: 'OpenCode Go',
+  opendesign_go: 'OpenDesign Go',
   zai_coding: 'GLM Coding Plan',
   minimax_plan: 'MiniMax M Plan',
   kimi_code: 'Kimi Code',

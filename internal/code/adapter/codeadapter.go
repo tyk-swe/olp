@@ -114,6 +114,7 @@ var vendors = []Vendor{
 	claudeVendor(),
 	antigravityVendor(),
 	openCodeGoVendor(),
+	openDesignGoVendor(),
 	zaiCodingVendor(),
 	miniMaxPlanVendor(),
 	kimiCodeVendor(),

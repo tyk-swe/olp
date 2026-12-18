@@ -26,9 +26,7 @@ func (e *Engine) Cloak(input RequestInput) (CloakedRequest, error) {
 		return engine.cloakKimi(input)
 	case ProfileZhipuGLM:
 		return engine.cloakZhipuGLM(input)
-	case ProfileQwenPlan:
-		return engine.cloakGenericPlan(input)
-	case ProfileMiniMaxPlan:
+	case ProfileQwenPlan, ProfileMiniMaxPlan, ProfileOpenDesignGo:
 		return engine.cloakGenericPlan(input)
 	default:
 		return passthroughRequest(input), nil

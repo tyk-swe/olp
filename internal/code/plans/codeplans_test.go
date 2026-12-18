@@ -17,6 +17,7 @@ func TestPlanEnrollment(t *testing.T) {
 		prefix  string
 	}{
 		{OpenCodeGo(), ""},
+		{OpenDesignGo(), "sk-amr-"},
 		{ZAI(), ""},
 		{MiniMax(), "sk-cp-"},
 		{Kimi(), ""},

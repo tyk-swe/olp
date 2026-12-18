@@ -293,6 +293,7 @@ func TestPlanProfilesSuppressGoDefaultUserAgent(t *testing.T) {
 		{name: "zhipu absent UA", profile: ProfileZhipuGLM, path: "v1/messages", wantUA: ""},
 		{name: "qwen Go-http-client UA", profile: ProfileQwenPlan, path: "v1/chat/completions", headers: http.Header{"User-Agent": {"Go-http-client/2.0"}}, wantUA: ""},
 		{name: "minimax absent UA", profile: ProfileMiniMaxPlan, path: "v1/messages", wantUA: ""},
+		{name: "opendesign Go-http-client UA", profile: ProfileOpenDesignGo, path: "v1/chat/completions", headers: http.Header{"User-Agent": {"Go-http-client/1.1"}}, wantUA: ""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

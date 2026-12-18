@@ -307,6 +307,7 @@ describe('extra usage presentation', () => {
       'minimax_plan',
       'qwen_token_plan',
       'opencode_go',
+      'opendesign_go',
       'claude',
       'antigravity',
       null,

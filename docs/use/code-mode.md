@@ -33,6 +33,7 @@ Each native account belongs to a subscription adapter derived from its provider'
 | Claude subscription | [`claude`](../../internal/code/auth/claude/plugin/README.md) (`claude-subscription`) | `v1/messages` | `https://api.anthropic.com` (`v1/messages`) | Claude Code |
 | Antigravity | [`antigravity`](../../internal/code/auth/antigravity/plugin/README.md) (`antigravity-subscription`) | `v1/chat/completions` (when `translation` is enabled) | `https://daily-cloudcode-pa.googleapis.com` (`v1internal:generateContent`, `:streamGenerateContent`) | OpenCode |
 | OpenCode Go | [`opencode-go`](../../internal/code/plans/opencode-go/README.md) (`opencode-go`) | `v1/chat/completions`, `v1/messages`, `v1/responses` | `https://opencode.ai/zen/go/v1` (alternate bases `https://opencode.ai/inference/go/openai/v1` and `https://opencode.ai/inference/go/anthropic`) | OpenCode, Claude Code |
+| OpenDesign Go | [`opendesign-go`](../../internal/code/plans/opendesign-go/README.md) (`opendesign-go`) | `v1/chat/completions`, `v1/messages`, `v1/responses` | `https://amr-link.open-design.ai` (`v1/chat/completions`, `v1/messages`, `v1/responses`) | OpenCode, Claude Code, Codex CLI |
 | GLM Coding Plan | [`zai-coding`](../../internal/code/plans/zai-coding/README.md) (`zai-coding-plan`, `bigmodel-coding-plan`) | `v1/messages`, `v1/chat/completions` | `api.z.ai/api` or `open.bigmodel.cn/api` (`anthropic/v1/messages`, `coding/paas/v4/chat/completions`) | Claude Code, OpenCode |
 | MiniMax M Plan | [`minimax-plan`](../../internal/code/plans/minimax-plan/README.md) (`minimax-plan`, `minimax-plan-cn`) | `v1/messages`, `v1/chat/completions` | `api.minimax.io` or `api.minimax.cn` (`anthropic/v1/messages`, `v1/chat/completions`) | Claude Code, OpenCode |
 | Kimi Code | [`kimi-code`](../../internal/code/plans/kimi-code/README.md) (`kimi-code`, `kimi-code-cn`) | `v1/messages`, `v1/chat/completions` | `api.kimi.ai/coding` or `api.kimi.com/coding` (`v1/messages`, `v1/chat/completions`) | Claude Code, OpenCode |
@@ -47,6 +48,7 @@ Subscription dispatch applies adapter-specific compatibility shaping (`internal/
 - **Antigravity**: Wraps requests in the Cloud Code Assist envelope (`project`, `model`, `request`, `cascade`, `trajectory`) with Antigravity headers and rewrites cross-client prompt phrases.
 - **OpenCode Go**: Sets OpenCode CLI user-agent, project, session, affinity, and tracing headers and strips Claude billing metadata.
 - **Kimi Code**: Sets Kimi CLI device/client headers on Chat Completions; Messages uses coding-plan shaping.
+- **OpenDesign Go**: Suppresses the Go default User-Agent, strips Claude billing metadata, and omits previously rejected Anthropic beta headers.
 - **GLM, MiniMax, Qwen**: Suppress Go default User-Agent, strip Claude billing metadata, omit previously rejected Anthropic beta headers, and project GLM failure envelopes into standard HTTP errors.
 
 ### Mixing subscriptions
@@ -55,9 +57,9 @@ A pool may hold accounts of several adapters, and a route may list models from a
 
 | Client | Paths used | Models reachable on a mixed route |
 | --- | --- | --- |
-| Claude Code | `v1/messages` | Claude, GLM, MiniMax, Kimi, Qwen, OpenCode Go Messages models, streaming paid Messages targets, and with `translation` every other subscription model |
-| OpenCode | `v1/chat/completions`, `v1/messages`, `v1/responses` | All coding plans, all OpenCode Go models, streaming paid targets, and with `translation` Codex (`olp-codex`), Claude (`olp-claude`) and Antigravity `gemini-*` (`olp-antigravity`) |
-| Codex CLI | `responses`, `responses/compact` | Codex subscription models (HTTP/WS), streaming paid Responses targets (HTTP only), and with `translation` every other subscription model (HTTP only) |
+| Claude Code | `v1/messages` | Claude, OpenDesign Go, GLM, MiniMax, Kimi, Qwen, OpenCode Go Messages models, streaming paid Messages targets, and with `translation` every other subscription model |
+| OpenCode | `v1/chat/completions`, `v1/messages`, `v1/responses` | All coding plans, all OpenCode Go and OpenDesign Go models, streaming paid targets, and with `translation` Codex (`olp-codex`), Claude (`olp-claude`) and Antigravity `gemini-*` (`olp-antigravity`) |
+| Codex CLI | `responses`, `responses/compact` | Codex subscription models (HTTP/WS), OpenDesign Go models, streaming paid Responses targets (HTTP only), and with `translation` every other subscription model (HTTP only) |
 
 ## Operator workflow
 
@@ -246,6 +248,7 @@ On upstream rejections, OLP parses bounded error bodies (up to 64 KiB) into type
 | **Claude subscription** | 529 model `capacity`; 429 unified headers (`Anthropic-Ratelimit-Unified-*` 5h/7d/overage) and JSON `overloaded_error`, `rate_limit_error`, `billing_error` |
 | **Antigravity** | 403 `PERMISSION_DENIED` (`TOS_VIOLATION`/`ACCOUNT_SUSPENDED` deactivates credential); 429 `MODEL_CAPACITY_EXHAUSTED`, `RESOURCE_EXHAUSTED`, `QUOTA_EXHAUSTED`, `RATE_LIMIT_EXCEEDED` |
 | **OpenCode Go** | 403/429 quota, rate, overload, and denied codes (records `allowance_charge` observation only) |
+| **OpenDesign Go** | 402 `quota_exhausted`/`insufficient_quota`/`insufficient_balance` (credential `quota`); 403 `tier_request_kind_not_entitled`/`tier_model_not_entitled` (model `entitlement`); 400/429 `tier_limit_exceeded` membership concurrency/RPM limits (credential `concurrency`/`rate` with reset); 429 `model_limit_exceeded` (credential `quota` with reset), `rate_limit_exceeded` (credential `rate`); 503 `upstream_rate_limited` (model `capacity`) |
 | **GLM Coding Plan** | 429 codes `1308`/`1310`/`1316`..`1321` (credential `quota` + RFC3339 message reset), `1302` (`rate`), `1311` (model `entitlement`), `1305` (model `capacity`) |
 | **Kimi Code** | 429 quota/credit/Extra Usage (`quota`), concurrency (`concurrency`), rate (`rate`), overload (model `capacity`) |
 | **MiniMax M Plan** | 429 `2056`/`2067` (`quota`), `2061` (model `entitlement`), `2062`/`1002`/`1039` (`rate`) |

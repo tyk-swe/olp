@@ -280,7 +280,7 @@ func TestReadWritesActiveAllowanceFromMiniMaxRemains(t *testing.T) {
 }
 
 func TestPassDispatchesOnlyQualifiedAdaptersToAnActiveRead(t *testing.T) {
-	for _, profile := range []string{codex.ProfileID, plans.MiniMaxProfile, plans.MiniMaxCNProfile, plans.ZAIProfile, plans.KimiProfile, plans.QwenTokenPlanProfile, plans.OpenCodeGoProfile, "unknown-profile"} {
+	for _, profile := range []string{codex.ProfileID, plans.MiniMaxProfile, plans.MiniMaxCNProfile, plans.ZAIProfile, plans.KimiProfile, plans.QwenTokenPlanProfile, plans.OpenCodeGoProfile, plans.OpenDesignGoProfile, "unknown-profile"} {
 		assertPassSkipsProfile(t, profile)
 	}
 }
