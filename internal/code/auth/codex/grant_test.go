@@ -58,13 +58,63 @@ func TestAdapterGrantCallsSetAuthenticClientHeaders(t *testing.T) {
 		t.Fatalf("expected 4 HTTP requests, got %d", len(captured))
 	}
 	for _, req := range captured {
-		ua := http.Header(req.Header).Get("User-Agent")
-		orig := http.Header(req.Header).Get("Originator")
-		if ua == "" || strings.Contains(ua, "Go-http-client") {
+		headers := http.Header(req.Header)
+		ua := headers.Get("User-Agent")
+		orig := headers.Get("Originator")
+		if ua != codexAuthUserAgent || strings.Contains(ua, "Go-http-client") {
 			t.Fatalf("invalid User-Agent on %s: %q", req.URL, ua)
 		}
-		if orig == "" {
-			t.Fatalf("missing Originator on %s", req.URL)
+		if orig != codexAuthOriginator {
+			t.Fatalf("unexpected Originator on %s: %q", req.URL, orig)
 		}
+		if accept := headers.Get("Accept"); accept != "application/json" {
+			t.Fatalf("unexpected Accept on %s: %q", req.URL, accept)
+		}
+	}
+}
+
+func TestParseCredentialImportAcceptsProvenanceAndRejectsForeignIssuer(t *testing.T) {
+	t.Parallel()
+
+	now := time.Now().UTC()
+	jwtToken := buildToken(t, map[string]any{
+		"exp": now.Add(time.Hour).Unix(),
+		"https://api.openai.com/auth": map[string]any{
+			"chatgpt_account_id": "acct_01",
+			"chatgpt_user_id":    "user_01",
+		},
+	})
+	makePayload := func(issuer string) string {
+		raw, err := json.Marshal(map[string]any{
+			"auth_mode":      "chatgpt",
+			"OPENAI_API_KEY": nil,
+			"last_refresh":   now.Format(time.RFC3339Nano),
+			"tokens": map[string]any{
+				"access_token":   jwtToken,
+				"refresh_token":  "rt_1",
+				"id_token":       jwtToken,
+				"account_id":     "acct_01",
+				"login_owner_id": "owner_01",
+				"oauth_provenance": map[string]any{
+					"issuer":    issuer,
+					"client_id": ClientID,
+				},
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(raw)
+	}
+	imp, err := ParseCredentialImport(makePayload(Issuer), now)
+	if err != nil {
+		t.Fatalf("ParseCredentialImport valid error: %v", err)
+	}
+	if imp.RefreshRequest().Facts["account_id"] != "acct_01" {
+		t.Fatalf("unexpected facts: %+v", imp.RefreshRequest().Facts)
+	}
+
+	if _, err := ParseCredentialImport(makePayload("https://evil.example"), now); err == nil {
+		t.Fatal("expected foreign oauth_provenance issuer to be rejected")
 	}
 }

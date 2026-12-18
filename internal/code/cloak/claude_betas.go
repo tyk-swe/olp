@@ -21,6 +21,7 @@ const (
 	betaMidConvToolChanges    = "mid-conversation-tool-changes-2026-07-01"
 	betaInlineTools           = "inline-tools-2026-09-15"
 	betaAdvisorTool           = "advisor-tool-2026-03-01"
+	betaToolProvenance        = "tool-provenance-2026-10-26"
 	betaThinkingTokenCount    = "thinking-token-count-2026-05-13"
 	betaAdvancedToolUse       = "advanced-tool-use-2025-11-20"
 	betaMidConvSystemClearAt  = "mid-conversation-system-clear-at-2026-08-21"
@@ -45,7 +46,7 @@ var managedClaudeBetas = map[string]bool{
 	betaClaudeCode: true, betaOAuth: true, betaContext1M: true, betaInterleavedThinking: true,
 	betaRedactThinking: true, betaContextManagement: true, betaPromptCachingScope: true,
 	betaMidConvSystem: true, betaPerTurnControl: true, betaPerTurnTiming: true,
-	betaMidConvToolChanges: true, betaInlineTools: true, betaAdvisorTool: true,
+	betaMidConvToolChanges: true, betaInlineTools: true, betaAdvisorTool: true, betaToolProvenance: true,
 	betaThinkingTokenCount: true, betaAdvancedToolUse: true, betaMidConvSystemClearAt: true,
 	betaEffort: true, betaDangerousToolUse: true, betaServerSideFallback: true,
 	betaFallbackCredit: true, betaStructuredOutputs: true, betaThinkingBinding: true,
@@ -137,6 +138,9 @@ func appendFeatureBetas(add func(string), f claudeBodyFeatures, req map[string]b
 	}
 	if req[betaAdvisorTool] || f.hasAdvisorTool {
 		add(betaAdvisorTool)
+	}
+	if !countTokens || req[betaToolProvenance] {
+		add(betaToolProvenance)
 	}
 	add(betaThinkingTokenCount)
 	if req[betaAdvancedToolUse] || f.hasAdvancedToolUse {

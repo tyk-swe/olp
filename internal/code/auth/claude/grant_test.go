@@ -3,6 +3,7 @@ package claude
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -50,6 +51,9 @@ func TestAdapterGrantFlowSetsAuthenticHeaders(t *testing.T) {
 		t.Fatalf("parse start URL: %v", err)
 	}
 	state := parsedURL.Query().Get("state")
+	if scope := parsedURL.Query().Get("scope"); !strings.Contains(scope, "org:create_api_key") || !strings.Contains(scope, "user:inference") {
+		t.Fatalf("unexpected authorize scope: %q", scope)
+	}
 
 	grant, err := adapter.ExchangeGrant(context.Background(), abi.GrantExchange{
 		Profile: ProfileID,
@@ -74,14 +78,26 @@ func TestAdapterGrantFlowSetsAuthenticHeaders(t *testing.T) {
 	if len(captured) != 4 {
 		t.Fatalf("expected 4 HTTP requests, got %d", len(captured))
 	}
-	for _, req := range captured {
+	for i, req := range captured {
 		h := http.Header(req.Header)
-		if ua := h.Get("User-Agent"); ua != claudeAuthUserAgent || strings.Contains(ua, "Go-http-client") {
+		if ua := h.Get("User-Agent"); ua != claudeOAuthUserAgent || strings.Contains(ua, "Go-http-client") {
 			t.Fatalf("unexpected User-Agent on %s: %q", req.URL, ua)
 		}
+		if h.Get("Accept") != claudeOAuthAccept || h.Get("Content-Type") != "application/json" {
+			t.Fatalf("unexpected Axios headers on %s: %v", req.URL, h)
+		}
 		if req.URL == ProfileURL {
-			if h.Get("Anthropic-Version") != claudeAPIVersion || h.Get("Anthropic-Beta") != OAuthBeta {
-				t.Fatalf("missing Anthropic headers on profile call: %v", h)
+			if h.Get("Cache-Control") != "no-cache" || h.Get("Anthropic-Version") != "" || h.Get("Anthropic-Beta") != "" {
+				t.Fatalf("unexpected profile headers: %v", h)
+			}
+		}
+		if i == 2 {
+			var refreshBody map[string]string
+			if err := json.Unmarshal(req.Body, &refreshBody); err != nil {
+				t.Fatalf("unmarshal refresh body: %v", err)
+			}
+			if _, hasScope := refreshBody["scope"]; hasScope {
+				t.Fatalf("refresh request unexpectedly included scope: %v", refreshBody)
 			}
 		}
 	}
@@ -122,8 +138,42 @@ func TestParseAndVerifyCredentialImport(t *testing.T) {
 	if refresh.Profile != ProfileID || refresh.RefreshToken != "sk-ant-ort01-import" {
 		t.Fatalf("unexpected refresh result: %+v", refresh)
 	}
-	if gotHeader.Get("User-Agent") != claudeAuthUserAgent || gotHeader.Get("Anthropic-Beta") != OAuthBeta {
-		t.Fatalf("import Verify missing authentic headers: %v", gotHeader)
+	if gotHeader.Get("User-Agent") != claudeOAuthUserAgent || gotHeader.Get("Accept") != claudeOAuthAccept || gotHeader.Get("Cache-Control") != "no-cache" || gotHeader.Get("Anthropic-Beta") != "" {
+		t.Fatalf("import Verify unexpected headers: %v", gotHeader)
+	}
+
+	var refreshRequestBody map[string]string
+	adapter := Adapter{
+		Fetch: func(_ context.Context, req abi.HTTPRequest) (abi.HTTPResponse, error) {
+			switch req.URL {
+			case TokenURL:
+				if err := json.Unmarshal(req.Body, &refreshRequestBody); err != nil {
+					t.Fatalf("unmarshal import refresh body: %v", err)
+				}
+				return abi.HTTPResponse{
+					Status: http.StatusOK,
+					Body:   []byte(`{"access_token":"sk-ant-oat01-refreshed","refresh_token":"sk-ant-ort01-refreshed","token_type":"Bearer","expires_in":3600}`),
+				}, nil
+			case ProfileURL:
+				return abi.HTTPResponse{
+					Status: http.StatusOK,
+					Body:   []byte(`{"account":{"uuid":"11111111-2222-3333-4444-555555555555"},"organization":{"uuid":"aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"}}`),
+				}, nil
+			default:
+				t.Fatalf("unexpected URL: %s", req.URL)
+				return abi.HTTPResponse{}, nil
+			}
+		},
+	}
+	refreshed, err := adapter.RefreshGrant(context.Background(), refresh)
+	if err != nil {
+		t.Fatalf("RefreshGrant after import error: %v", err)
+	}
+	if _, hasScope := refreshRequestBody["scope"]; hasScope {
+		t.Fatalf("two-scope import refresh must omit scope, got %v", refreshRequestBody)
+	}
+	if refreshed.Principal != Principal(refresh.Facts) {
+		t.Fatalf("refreshed principal = %q, want %q", refreshed.Principal, Principal(refresh.Facts))
 	}
 }
 
@@ -141,4 +191,24 @@ func (rt rewriteTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 	cloned.URL.Scheme = u.Scheme
 	cloned.URL.Host = u.Host
 	return rt.base.RoundTrip(cloned)
+}
+
+func TestRefreshGrantClassifiesRefusals(t *testing.T) {
+	refresh := abi.GrantRefresh{
+		Profile: ProfileID, RefreshToken: "refresh-token",
+	}
+	for _, tc := range []struct{ body, want string }{
+		{`{"error":"INVALID_GRANT"}`, abi.CodeInvalidGrant},
+		{`{"error":{"code":"Invalid_Grant"}}`, abi.CodeInvalidGrant},
+		{`{"error":{"type":"INVALID_GRANT"}}`, abi.CodeInvalidGrant},
+		{`{"error":{"message":"invalid_grant"}}`, "claude_authorization_failed"},
+	} {
+		adapter := Adapter{Fetch: func(context.Context, abi.HTTPRequest) (abi.HTTPResponse, error) {
+			return abi.HTTPResponse{Status: 400, Body: []byte(tc.body)}, nil
+		}}
+		_, err := adapter.RefreshGrant(t.Context(), refresh)
+		if reported, ok := errors.AsType[*abi.Error](err); !ok || reported.Code != tc.want {
+			t.Errorf("refresh with %s returned %v, want %s", tc.body, err, tc.want)
+		}
+	}
 }

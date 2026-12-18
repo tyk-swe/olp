@@ -157,9 +157,13 @@ func TestAntigravityEnvelopeKeyOrderingAndSemanticRewording(t *testing.T) {
 	}`)
 
 	res, err := NewEngine(nil).Cloak(RequestInput{
-		Profile:   ProfileAntigravity,
-		Method:    http.MethodPost,
-		Path:      "v1internal:streamGenerateContent",
+		Profile: ProfileAntigravity,
+		Method:  http.MethodPost,
+		Path:    "v1internal:streamGenerateContent",
+		Headers: http.Header{
+			"X-Goog-Api-Client":   {"gl-node/22.21.1"},
+			"X-Goog-User-Project": {"projects/outside-of-project"},
+		},
 		Body:      raw,
 		AccountID: "ag-1",
 		SessionID: "sess-ag",
@@ -168,7 +172,7 @@ func TestAntigravityEnvelopeKeyOrderingAndSemanticRewording(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Cloak(Antigravity) error: %v", err)
 	}
-	if res.Headers.Get("User-Agent") != antigravityUserAgent || res.Headers.Get("X-Goog-Api-Client") != antigravityAPIClientHeader {
+	if res.Headers.Get("User-Agent") != antigravityUserAgent || res.Headers.Get("X-Goog-Api-Client") != "" || res.Headers.Get("X-Goog-User-Project") != "" {
 		t.Fatalf("unexpected antigravity headers: %v", res.Headers)
 	}
 
@@ -241,6 +245,9 @@ func TestOpenCodeKimiZhipuAndBetaSuppression(t *testing.T) {
 		if kimiChat.Headers.Get(hdr) == "" {
 			t.Fatalf("missing Kimi header %s", hdr)
 		}
+	}
+	if kimiChat.Headers.Get("User-Agent") != kimiUserAgent || kimiChat.Headers.Get("X-Msh-Platform") != "kimi_code_cli" || !isValidUUID(kimiChat.Headers.Get("X-Msh-Device-Id")) {
+		t.Fatalf("unexpected Kimi Code CLI headers: %v", kimiChat.Headers)
 	}
 
 	glmRes, err := engine.Cloak(RequestInput{

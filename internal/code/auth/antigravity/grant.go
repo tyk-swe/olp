@@ -126,9 +126,8 @@ type verifiedIdentity struct {
 }
 
 const (
-	antigravityAuthUserAgent = "antigravity/hub/2.35.2 (aidev_client; os_type=darwin; arch=arm64; cl=1029311855)"
-	antigravityAPIClient     = "gl-node/22.21.1"
-	loadCodeAssistBody       = `{"metadata":{"ideType":"ANTIGRAVITY","platform":"PLATFORM_UNSPECIFIED","pluginType":"GEMINI"}}`
+	antigravityAuthUserAgent = "antigravity/hub/2.40.0 (aidev_client; os_type=darwin; arch=arm64; cl=1042482837)"
+	loadCodeAssistBody       = `{"metadata":{"ideType":"ANTIGRAVITY"},"mode":"FULL_ELIGIBILITY_CHECK"}`
 )
 
 func (a Adapter) identity(ctx context.Context, accessToken string) (verifiedIdentity, error) {
@@ -149,10 +148,9 @@ func (a Adapter) identity(ctx context.Context, accessToken string) (verifiedIden
 		Method: http.MethodPost,
 		URL:    ProjectEndpoint,
 		Header: map[string][]string{
-			"Authorization":     {"Bearer " + accessToken},
-			"Content-Type":      {"application/json"},
-			"User-Agent":        {antigravityAuthUserAgent},
-			"X-Goog-Api-Client": {antigravityAPIClient},
+			"Authorization": {"Bearer " + accessToken},
+			"Content-Type":  {"application/json"},
+			"User-Agent":    {antigravityAuthUserAgent},
 		},
 		Body: []byte(loadCodeAssistBody),
 	})
@@ -223,8 +221,11 @@ func credential(value string) bool {
 }
 
 func authorizationFailure(err error) error {
-	if refusal, ok := errors.AsType[*oauth2.RetrieveError](err); ok && refusal.ErrorCode == "invalid_grant" {
-		return &abi.Error{Code: abi.CodeInvalidGrant, Message: "The authorization server refused the grant. Enroll again."}
+	if refusal, ok := errors.AsType[*oauth2.RetrieveError](err); ok {
+		switch strings.ToLower(strings.TrimSpace(refusal.ErrorCode)) {
+		case "invalid_grant", "invalid_client", "unauthorized_client", "invalid_rapt", "token_revoked", "refresh_token_revoked", "refresh_token_expired":
+			return &abi.Error{Code: abi.CodeInvalidGrant, Message: "The authorization server refused the grant. Enroll again."}
+		}
 	}
 	return &abi.Error{Code: abi.CodeHTTPFailed, Message: "The authorization request did not complete."}
 }

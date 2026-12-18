@@ -12,11 +12,9 @@ import (
 )
 
 const (
-	antigravityVersion          = "2.35.2"
-	antigravityChangelist       = "1029311855"
-	antigravityUserAgent        = "antigravity/hub/" + antigravityVersion + " (aidev_client; os_type=darwin; arch=arm64; cl=" + antigravityChangelist + ")"
-	antigravityOnboardUserAgent = antigravityUserAgent + " google-api-nodejs-client/10.3.0"
-	antigravityAPIClientHeader  = "gl-node/22.21.1"
+	antigravityVersion    = "2.40.0"
+	antigravityChangelist = "1042482837"
+	antigravityUserAgent  = "antigravity/hub/" + antigravityVersion + " (aidev_client; os_type=darwin; arch=arm64; cl=" + antigravityChangelist + ")"
 )
 
 type antigravityRewordRule struct {
@@ -77,12 +75,10 @@ func (e *Engine) cloakAntigravity(input RequestInput) (CloakedRequest, error) {
 	headers := sanitizeCrossClientHeaders(input.Headers, ProfileAntigravity)
 	delHeaderCI(headers, "User-Agent")
 	delHeaderCI(headers, "X-Goog-Api-Client")
-	if strings.Contains(strings.ToLower(input.Path), "onboarduser") {
-		headers.Set("User-Agent", antigravityOnboardUserAgent)
-	} else {
-		headers.Set("User-Agent", antigravityUserAgent)
+	if isLocalAntigravityProject(getHeaderCI(headers, "X-Goog-User-Project")) {
+		delHeaderCI(headers, "X-Goog-User-Project")
 	}
-	headers.Set("X-Goog-Api-Client", antigravityAPIClientHeader)
+	headers.Set("User-Agent", antigravityUserAgent)
 	headers.Set("Content-Type", "application/json")
 
 	body := append([]byte(nil), input.Body...)
@@ -98,6 +94,15 @@ func (e *Engine) cloakAntigravity(input RequestInput) (CloakedRequest, error) {
 		Query:   input.Query,
 		Body:    body,
 	}, nil
+}
+
+func isLocalAntigravityProject(raw string) bool {
+	switch strings.TrimPrefix(strings.ToLower(strings.TrimSpace(raw)), "projects/") {
+	case "outside-of-project", "default-cli-project", "agy-sobi-project":
+		return true
+	default:
+		return false
+	}
 }
 
 func shapeAntigravityBody(body []byte, input RequestInput, nowMillis int64) ([]byte, error) {
@@ -243,17 +248,17 @@ func countAntigravityProgress(raw any) (turns, results int) {
 }
 
 var antigravityKeyOrders = map[string][]string{
-	"envelope":         {"project", "requestId", "request", "model", "userAgent", "requestType"},
-	"request":          {"contents", "systemInstruction", "tools", "labels", "generationConfig", "sessionId"},
+	"envelope":         {"project", "requestId", "request", "model", "userAgent", "requestType", "userPromptId", "enabledCreditTypes"},
+	"request":          {"contents", "systemInstruction", "tools", "labels", "generationConfig", "sessionId", "toolConfig", "safetySettings", "continuationToken"},
 	"content":          {"role", "parts"},
 	"part":             {"text", "functionCall", "functionResponse", "thoughtSignature"},
 	"functionCall":     {"id", "name", "args"},
 	"functionResponse": {"id", "name", "response"},
 	"tool":             {"functionDeclarations"},
 	"declaration":      {"name", "description", "parameters"},
-	"labels":           {"cascade_id", "last_step_index", "model_enum", "request_id", "root_cascade_id", "trajectory_id", "used_claude", "used_claude_conservative", "used_non_gemini_model"},
+	"labels":           {"cascade_id", "last_execution_id", "last_step_index", "model_enum", "parent_cascade_id", "prompt_cache_keep_alive", "request_id", "root_cascade_id", "siloed", "subagent_type", "trajectory_id", "trajectory_source", "used_claude", "used_claude_conservative", "used_non_gemini_model"},
 	"generationConfig": {"maxOutputTokens", "thinkingConfig"},
-	"thinkingConfig":   {"includeThoughts", "thinkingLevel"},
+	"thinkingConfig":   {"includeThoughts", "thinkingLevel", "thinkingBudget"},
 }
 
 func serializeAntigravityPayload(envelope map[string]any) ([]byte, error) {

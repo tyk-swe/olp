@@ -9,7 +9,7 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/tyk-swe/olp/internal/domain/ids"
+	"github.com/google/uuid"
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/plugin/abi"
 	"golang.org/x/oauth2"
@@ -55,7 +55,7 @@ func (Adapter) StartGrant(_ context.Context, start abi.GrantStart) (abi.GrantAut
 	state := session{State: oauth2.GenerateVerifier(), Verifier: oauth2.GenerateVerifier()}
 	configuration := oauth2.Config{ClientID: ClientID, RedirectURL: RedirectURI,
 		Endpoint: oauth2.Endpoint{AuthURL: "https://claude.ai/oauth/authorize"},
-		Scopes:   []string{"user:profile", "user:inference", "user:sessions:claude_code", "user:mcp_servers", "user:file_upload"},
+		Scopes:   []string{"org:create_api_key", "user:profile", "user:inference", "user:sessions:claude_code", "user:mcp_servers", "user:file_upload"},
 	}
 	encoded, err := json.Marshal(state)
 	if err != nil {
@@ -126,11 +126,16 @@ type profile struct {
 
 func Principal(facts map[string]string) string {
 	account, organization := facts["account_uuid"], facts["organization_uuid"]
-	if len(facts) != 2 || !ids.Valid(account) || !ids.Valid(organization) {
+	if len(facts) != 2 || !validUUID(account) || !validUUID(organization) {
 		return ""
 	}
 	sum := sha256.Sum256([]byte(account + "\x00" + organization))
 	return "claude:" + hex.EncodeToString(sum[:])
+}
+
+func validUUID(raw string) bool {
+	id, err := uuid.Parse(raw)
+	return err == nil && id != uuid.Nil
 }
 
 func ValidAccessToken(token string) bool { return validToken(token) }
@@ -148,8 +153,8 @@ func validToken(token string) bool {
 }
 
 const (
-	claudeAuthUserAgent = "claude-cli/2.1.321 (external, cli)"
-	claudeAPIVersion    = "2023-06-01"
+	claudeOAuthUserAgent = "axios/1.15.2"
+	claudeOAuthAccept    = "application/json, text/plain, */*"
 )
 
 func (a Adapter) issue(ctx context.Context, request tokenRequest) (abi.Grant, error) {
@@ -161,8 +166,9 @@ func (a Adapter) issue(ctx context.Context, request tokenRequest) (abi.Grant, er
 		Method: "POST",
 		URL:    TokenURL,
 		Header: map[string][]string{
+			"Accept":       {claudeOAuthAccept},
 			"Content-Type": {"application/json"},
-			"User-Agent":   {claudeAuthUserAgent},
+			"User-Agent":   {claudeOAuthUserAgent},
 		},
 		Body: body,
 	})
@@ -177,10 +183,11 @@ func (a Adapter) issue(ctx context.Context, request tokenRequest) (abi.Grant, er
 		Method: "GET",
 		URL:    ProfileURL,
 		Header: map[string][]string{
-			"Authorization":     {"Bearer " + tokens.AccessToken},
-			"User-Agent":        {claudeAuthUserAgent},
-			"Anthropic-Version": {claudeAPIVersion},
-			"Anthropic-Beta":    {OAuthBeta},
+			"Accept":        {claudeOAuthAccept},
+			"Authorization": {"Bearer " + tokens.AccessToken},
+			"Cache-Control": {"no-cache"},
+			"Content-Type":  {"application/json"},
+			"User-Agent":    {claudeOAuthUserAgent},
 		},
 	})
 	if err != nil {
@@ -229,11 +236,18 @@ func authorizationCall[T tokenResponse | profile](ctx context.Context, a Adapter
 }
 
 func responseCode(status int, body []byte) string {
-	var refusal struct {
-		Error string `json:"error"`
-	}
-	if status == 401 || json.Unmarshal(body, &refusal) == nil && refusal.Error == "invalid_grant" {
+	if status == 401 {
 		return abi.CodeInvalidGrant
+	}
+	doc, err := oif.ParseJSON(body, oif.Limits{MaxBytes: 64 << 10, MaxDepth: 16, MaxNodes: 1024})
+	if err != nil {
+		return "claude_authorization_failed"
+	}
+	for _, path := range []string{"/error", "/error/code", "/error/type"} {
+		value, _ := doc.Lookup(path)
+		if code, ok := value.Text(); ok && strings.EqualFold(code, "invalid_grant") {
+			return abi.CodeInvalidGrant
+		}
 	}
 	return "claude_authorization_failed"
 }

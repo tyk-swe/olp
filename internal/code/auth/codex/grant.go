@@ -131,7 +131,7 @@ func (a Adapter) jsonCall(ctx context.Context, path string, input, output any, p
 }
 
 const (
-	codexAuthUserAgent  = "codex-tui/0.154.0 (Mac OS 26.5.2; arm64) iTerm.app/3.6.11 (codex-tui; 0.154.0)"
+	codexAuthUserAgent  = "codex-tui/0.179.0 (Mac OS 26.5.2; arm64) iTerm.app/3.6.11 (codex-tui; 0.179.0)"
 	codexAuthOriginator = "codex-tui"
 )
 
@@ -140,6 +140,7 @@ func (a Adapter) call(ctx context.Context, path, contentType string, body []byte
 		Method: "POST",
 		URL:    Issuer + path,
 		Header: map[string][]string{
+			"Accept":       {"application/json"},
 			"Content-Type": {contentType},
 			"User-Agent":   {codexAuthUserAgent},
 			"Originator":   {codexAuthOriginator},

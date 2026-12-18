@@ -46,7 +46,20 @@ func ParseCredentialImport(input string, now time.Time) (CredentialImport, error
 		return CredentialImport{}, invalid()
 	}
 	for _, field := range tokens.Members() {
-		if !slices.Contains([]string{"access_token", "refresh_token", "id_token", "account_id"}, field.Name) || field.Value.Kind() != oif.String {
+		switch field.Name {
+		case "access_token", "refresh_token", "id_token", "account_id":
+			if field.Value.Kind() != oif.String {
+				return CredentialImport{}, invalid()
+			}
+		case "login_owner_id":
+			if value, ok := field.Value.Text(); !ok || !identifier(value) {
+				return CredentialImport{}, invalid()
+			}
+		case "oauth_provenance":
+			if !validOAuthProvenance(field.Value) {
+				return CredentialImport{}, invalid()
+			}
+		default:
 			return CredentialImport{}, invalid()
 		}
 	}
@@ -77,4 +90,26 @@ func (c CredentialImport) Secrets() []string {
 
 func (c CredentialImport) Matches(grant abi.Grant) bool {
 	return grant.Principal == c.identity.Principal() && maps.Equal(grant.Facts, c.identity.Facts()) && grant.ExpiresIn > 0
+}
+
+func validOAuthProvenance(value oif.Value) bool {
+	if value.Kind() != oif.Object {
+		return false
+	}
+	var issuer, clientID string
+	for _, field := range value.Members() {
+		text, ok := field.Value.Text()
+		if !ok {
+			return false
+		}
+		switch field.Name {
+		case "issuer":
+			issuer = strings.TrimRight(text, "/")
+		case "client_id":
+			clientID = text
+		default:
+			return false
+		}
+	}
+	return issuer == Issuer && clientID == ClientID
 }

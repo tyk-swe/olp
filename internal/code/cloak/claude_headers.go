@@ -71,11 +71,15 @@ var claudeCountTokensHeaderOrder = []string{
 }
 
 var claudeWireHeaderCaseMap = map[string]string{
-	"X-Stainless-Os":      "X-Stainless-OS",
-	"Anthropic-Beta":      "anthropic-beta",
-	"Anthropic-Version":   "anthropic-version",
-	"X-App":               "x-app",
-	"X-Client-Request-Id": "x-client-request-id",
+	"X-Stainless-Os":                            "X-Stainless-OS",
+	"Anthropic-Beta":                            "anthropic-beta",
+	"Anthropic-Version":                         "anthropic-version",
+	"X-App":                                     "x-app",
+	"X-Claude-1p-Request-Class":                 "x-claude-1p-request-class",
+	"X-Claude-Code-Prompt-Id":                   "x-claude-code-prompt-id",
+	"X-Claude-Code-Request-Class":               "x-claude-code-request-class",
+	"X-Claude-Code-Sandy-Plover":                "x-claude-code-sandy-plover",
+	"X-Client-Request-Id":                       "x-client-request-id",
 	"Anthropic-Dangerous-Direct-Browser-Access": "anthropic-dangerous-direct-browser-access",
 }
 
