@@ -17,6 +17,7 @@ const (
 	ProfileCodexCLI      Profile = "codex-cli"
 	ProfileAntigravity   Profile = "antigravity"
 	ProfileOpenCodeCLI   Profile = "opencode-cli"
+	ProfileOpenDesignGo  Profile = "opendesign-go"
 	ProfileKimiCode      Profile = "kimi-code"
 	ProfileZhipuGLM      Profile = "zhipu-glm"
 	ProfileQwenPlan      Profile = "qwen-plan"
@@ -213,7 +214,7 @@ func keepHeaderForTarget(lower string, target Profile) bool {
 			lower == "x-session-affinity" || lower == "x-session-id"
 	case ProfileKimiCode:
 		return strings.HasPrefix(lower, "x-msh-") || strings.HasPrefix(lower, "anthropic-")
-	case ProfileZhipuGLM, ProfileQwenPlan, ProfileMiniMaxPlan:
+	case ProfileZhipuGLM, ProfileQwenPlan, ProfileMiniMaxPlan, ProfileOpenDesignGo:
 		return strings.HasPrefix(lower, "anthropic-")
 	default:
 		return false

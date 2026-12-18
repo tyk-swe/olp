@@ -10,7 +10,7 @@ Each WebAssembly plugin runs confined on [wazero](https://wazero.io) with SHA-25
 
 Check the upstream's terms before enabling a subscription integration. Some services restrict which clients or gateways can use subscription sign-in. Enrollment and a successful fixture run do not establish permission or live availability.
 
-The [signed index](#reviewed-plugin-index) lists the builds distributed with a release. This checkout includes indexed plugins for Codex and the five API-key coding plans. The [Claude](../../internal/code/auth/claude/plugin/README.md) and [Antigravity](../../internal/code/auth/antigravity/plugin/README.md) directories contain additional source examples outside that index. Check the [code-mode adapter table](code-mode.md#adapters-compatibility-shaping-and-mixed-routes) for the profiles and supported client paths.
+The [signed index](#reviewed-plugin-index) lists the builds distributed with a release. This checkout includes indexed plugins for Codex and the six API-key coding plans. The [Claude](../../internal/code/auth/claude/plugin/README.md) and [Antigravity](../../internal/code/auth/antigravity/plugin/README.md) directories contain additional source examples outside that index. Check the [code-mode adapter table](code-mode.md#adapters-compatibility-shaping-and-mixed-routes) for the profiles and supported client paths.
 
 ## Installing
 

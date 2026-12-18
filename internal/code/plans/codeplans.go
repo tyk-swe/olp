@@ -20,6 +20,10 @@ const (
 	OpenCodeGoUpstream = "https://opencode.ai/zen/go/v1"
 	OpenCodeGoKeyPage  = "https://opencode.ai/auth"
 
+	OpenDesignGoProfile  = "opendesign-go"
+	OpenDesignGoUpstream = "https://amr-link.open-design.ai"
+	OpenDesignGoKeyPage  = "https://open-design.ai/cloud/api-keys"
+
 	ZAIProfile  = "zai-coding-plan"
 	ZAIUpstream = "https://api.z.ai/api"
 	ZAIKeyPage  = "https://z.ai/manage-apikey/apikey-list"
@@ -65,6 +69,11 @@ func OpenCodeGo() Adapter {
 	return Adapter{manifest: OpenCodeGoManifest, keyPages: map[string]string{OpenCodeGoProfile: OpenCodeGoKeyPage}}
 }
 
+func OpenDesignGo() Adapter {
+	return Adapter{manifest: OpenDesignGoManifest, keyPages: map[string]string{OpenDesignGoProfile: OpenDesignGoKeyPage},
+		keyPrefix: "sk-amr-", keyHint: "Paste the runtime API key from the Cloud API keys page, which starts with sk-amr-, not a control key."}
+}
+
 // ZAI is the Z.ai GLM Coding Plan plugin's adapter, for the global and the
 // mainland China (BigModel) account systems.
 func ZAI() Adapter {
@@ -92,6 +101,16 @@ func OpenCodeGoManifest() abi.Manifest {
 		Name: "opencode-go", Version: "0.1.0", Description: "OpenCode Go API-key enrollment for OLP code-mode. Enrollment does not qualify inference.",
 		Origins:  []string{"https://opencode.ai"},
 		Profiles: []abi.Profile{profile(OpenCodeGoProfile, "OpenCode Go subscription (code-mode only)", OpenCodeGoUpstream)},
+	}
+}
+
+func OpenDesignGoManifest() abi.Manifest {
+	return abi.Manifest{
+		Name: "opendesign-go", Version: "0.1.0", Description: "OpenDesign Go API-key enrollment for OLP code-mode. Enrollment does not qualify inference.",
+		Origins: []string{"https://amr-link.open-design.ai", "https://open-design.ai"},
+		Profiles: []abi.Profile{
+			profile(OpenDesignGoProfile, "OpenDesign Go (code-mode only)", OpenDesignGoUpstream),
+		},
 	}
 }
 

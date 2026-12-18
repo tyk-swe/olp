@@ -27,6 +27,7 @@ const (
 	AdapterAntigravity   Adapter = "antigravity"
 	AdapterCodex         Adapter = "codex"
 	AdapterOpenCodeGo    Adapter = "opencode_go"
+	AdapterOpenDesignGo  Adapter = "opendesign_go"
 	AdapterZAICoding     Adapter = "zai_coding"
 	AdapterMiniMaxPlan   Adapter = "minimax_plan"
 	AdapterKimiCode      Adapter = "kimi_code"
