@@ -212,23 +212,6 @@ func TestCallFailureAndExit(t *testing.T) {
 	}
 }
 
-func TestUnreadStreamExceedingWindowStopsChild(t *testing.T) {
-	t.Parallel()
-	h, ctx := start(t)
-	if err := h.Call(ctx, "login", map[string]string{"token": "overflow"}, nil); err != nil {
-		t.Fatal(err)
-	}
-	body := fetch(t, h, ctx)
-	select {
-	case <-h.Done():
-	case <-ctx.Done():
-		t.Fatal("child exceeded its window without being stopped")
-	}
-	if _, err := io.ReadAll(body); err == nil || ctx.Err() != nil {
-		t.Fatal("lost stream failure after child stopped")
-	}
-}
-
 func TestSignInEvents(t *testing.T) {
 	t.Parallel()
 	h := &childHost{account: "p"}

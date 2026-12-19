@@ -11,9 +11,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/tyk-swe/olp/internal/connectors/config"
-	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/events"
-	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/gateway/surface/resourcehttp"
@@ -102,20 +100,4 @@ func newPinnedProviderWithHandler(t *testing.T, deps kernel.Options, spool *stag
 		pin:      &kernel.Pin{Binding: pinned.Binding{Provider: provider, Target: target, Model: target.ProviderModel, Slot: provider.Slots[0]}},
 		finished: finished,
 	}
-}
-
-func (p pinnedProvider) onlyAttempt(t *testing.T, operation func(context.Context, http.ResponseWriter, *kernel.Run) *fault.Error) (*fault.Error, events.AttemptFact) {
-	t.Helper()
-	recorder := httptest.NewRecorder()
-	x := p.surface.kernel.Entry.SessionCall(recorder, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/v1/files/file-local", nil), wire.File, "unary")
-	failure := operation(t.Context(), recorder, x)
-	if failure == nil {
-		t.Fatal("expected the file operation to fail")
-	}
-	p.surface.kernel.Entry.Refuse(x, recorder, failure)
-	envelope := <-p.finished
-	if len(envelope.Attempts) != 1 {
-		t.Fatalf("attempts = %+v", envelope.Attempts)
-	}
-	return failure, envelope.Attempts[0]
 }

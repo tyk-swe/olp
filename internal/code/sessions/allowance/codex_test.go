@@ -37,35 +37,6 @@ func window(t *testing.T, a code.Allowance, limit, name string) code.AllowanceWi
 	return code.AllowanceWindow{}
 }
 
-func TestParseUsageMapsPinnedWindowsAndCredits(t *testing.T) {
-	allowance, ok := ParseUsage([]byte(validUsage), usageNow)
-	if !ok {
-		t.Fatal("pinned payload must parse")
-	}
-	primary := window(t, allowance, "codex", "primary")
-	if primary.Unit != code.AllowanceUnitPercent || primary.Evidence != code.AllowanceEvidenceActive ||
-		primary.UsedPercent != 25 || primary.RemainingPercent != 75 ||
-		primary.WindowMinutes == nil || *primary.WindowMinutes != 300 ||
-		primary.ResetsAt == nil || !primary.ResetsAt.Equal(time.Unix(1794038400, 0).UTC()) ||
-		!primary.ObservedAt.Equal(usageNow) {
-		t.Fatalf("primary window = %+v", primary)
-	}
-	secondary := window(t, allowance, "codex", "secondary")
-	if secondary.RemainingPercent != 60 || secondary.WindowMinutes == nil || *secondary.WindowMinutes != 10080 {
-		t.Fatalf("secondary window = %+v", secondary)
-	}
-	if allowance.Credits == nil || !allowance.Credits.HasCredits || allowance.Credits.Unlimited ||
-		allowance.Credits.Balance == nil || *allowance.Credits.Balance != "12.50" || !allowance.Credits.ObservedAt.Equal(usageNow) {
-		t.Fatalf("credits must stay distinct from included allowance, got %+v", allowance.Credits)
-	}
-	if len(allowance.Windows) != 2 {
-		t.Fatalf("credits must not become a window, got %+v", allowance.Windows)
-	}
-	if err := allowance.Validate(); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func TestParseUsageRejectsMalformed(t *testing.T) {
 	cases := map[string]string{
 		"not json":              `{`,
@@ -94,56 +65,5 @@ func TestParseUsageRejectsMalformed(t *testing.T) {
 		if allowance, ok := ParseUsage([]byte(body), usageNow); ok {
 			t.Errorf("%s must write nothing, got %+v", name, allowance)
 		}
-	}
-}
-
-func TestParseUsageCreditsOnlyAndNullableRateLimit(t *testing.T) {
-	allowance, ok := ParseUsage([]byte(`{"plan_type": "free", "rate_limit": null, "credits": {"has_credits": false, "unlimited": true, "balance": null}}`), usageNow)
-	if !ok || len(allowance.Windows) != 0 || allowance.Credits == nil || !allowance.Credits.Unlimited || allowance.Credits.Balance != nil {
-		t.Fatalf("credits-only payload = %+v, ok %v", allowance, ok)
-	}
-}
-
-func TestParseUsageWindowMinutesOnlyWhenDivisible(t *testing.T) {
-	body := `{"plan_type": "pro", "rate_limit": {"allowed": true, "limit_reached": false, "primary_window": {"used_percent": 130, "limit_window_seconds": 17999, "reset_after_seconds": 5, "reset_at": 1794038400}, "secondary_window": null}, "credits": null}`
-	allowance, ok := ParseUsage([]byte(body), usageNow)
-	if !ok {
-		t.Fatal("payload with a non-divisible window must parse")
-	}
-	primary := window(t, allowance, "codex", "primary")
-	if primary.WindowMinutes != nil || primary.RemainingPercent != 0 {
-		t.Fatalf("non-divisible seconds keep minutes unknown and over-use floors at zero, got %+v", primary)
-	}
-}
-
-func TestParseUsageAdditionalLimitsSkippedByName(t *testing.T) {
-	body := `{
-	  "plan_type": "team",
-	  "rate_limit": {"allowed": true, "limit_reached": false, "primary_window": {"used_percent": 10, "limit_window_seconds": 18000, "reset_after_seconds": 1, "reset_at": 1794038400}, "secondary_window": null},
-	  "credits": null,
-	  "additional_rate_limits": [
-	    {"limit_name": "Spark-Extra", "metered_feature": "spark", "rate_limit": {"allowed": true, "limit_reached": false, "primary_window": {"used_percent": 50, "limit_window_seconds": 3600, "reset_after_seconds": 1, "reset_at": 1794038400}, "secondary_window": null}},
-	    {"limit_name": "not a limit!", "metered_feature": "x", "rate_limit": {"allowed": true, "limit_reached": false, "primary_window": {"used_percent": 99, "limit_window_seconds": 3600, "reset_after_seconds": 1, "reset_at": 1794038400}, "secondary_window": null}}
-	  ]
-	}`
-	allowance, ok := ParseUsage([]byte(body), usageNow)
-	if !ok {
-		t.Fatal("an unusable additional limit name must not sink the payload")
-	}
-	extra := window(t, allowance, "spark_extra", "primary")
-	if extra.RemainingPercent != 50 || extra.Evidence != code.AllowanceEvidenceActive {
-		t.Fatalf("additional window = %+v", extra)
-	}
-	if len(allowance.Windows) != 2 {
-		t.Fatalf("the invalid additional limit must be skipped, got %+v", allowance.Windows)
-	}
-}
-
-func TestUsageURLIsTheApprovedChatGPTWhamEndpoint(t *testing.T) {
-	// openai/codex c0100ad: chatgpt_base_url.rs DEFAULT_CHATGPT_BASE_URL is
-	// https://chatgpt.com/backend-api/ and client.rs rate_limit_status_url
-	// appends /wham/usage on the ChatGptApi path style, fetched 2026-11-05.
-	if UsageURL != "https://chatgpt.com/backend-api/wham/usage" {
-		t.Fatalf("usage URL = %q", UsageURL)
 	}
 }

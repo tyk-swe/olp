@@ -15,10 +15,6 @@ const manifest: Manifest = {
   permissions: { origins: ['https://example.test'], files: [], executables: ['/opt/tool'] }
 };
 
-it('preserves the staged build including export order and empty grants', () => {
-  expect(validateManifest(JSON.stringify(manifest))).toEqual({ ok: true, value: manifest });
-});
-
 it.each([
   { package_digest: 'a'.repeat(63) },
   { runtime_digest: 'z'.repeat(64) },

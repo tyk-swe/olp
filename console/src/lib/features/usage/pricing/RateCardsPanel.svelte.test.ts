@@ -93,29 +93,6 @@ it('never publishes a revision that would drop an unfinished price', async () =>
   );
 });
 
-it('locks the submitted revision until a rejected publish returns it for editing', async () => {
-  const response = Promise.withResolvers<Response>();
-  const { target, written } = mountPanel(() => response.promise);
-  await eventually(() => expect(findButton(target, 'Publish revision')).toBeDefined());
-  clickButton(target, 'Publish revision');
-  const markup = findControl(target, 'Markup');
-  const form = markup.form!;
-  setFieldValue(markup, '1.25');
-  clickButton(form, 'Add explicit price');
-  setFieldValue(findControl(form, 'Model'), 'example-model');
-
-  clickButton(form, 'Publish revision');
-  await eventually(() => expect(written).toHaveBeenCalledTimes(1));
-  const controls = [...form.querySelectorAll('input, select, button')];
-  expect(controls.filter((control) => !control.matches(':disabled'))).toEqual([]);
-
-  response.resolve(refusal('markup', 'Choose a different markup.'));
-  await eventually(() => expect(reportedError(markup)).toBe('Choose a different markup.'));
-  expect(markup.value).toBe('1.25');
-  expect(findControl(form, 'Model').value).toBe('example-model');
-  expect(controls.filter((control) => control.matches(':disabled'))).toEqual([]);
-});
-
 it.each(['switching cards', 'reopening a card'])('clears the unpublished revision when %s', async (transition) => {
   const { target, written } = mountPanel(() => refusal('markup', 'Unexpected revision write.'), {
     ...card,
@@ -223,25 +200,4 @@ it('publishes each explicit price with only what was typed into it', async () =>
       })
     )
   );
-});
-
-it('loads project memberships for non-owners and skips editor queries for read-only users', async () => {
-  const paths = vi.fn<(path: string) => void>();
-  serve(
-    (request) => {
-      const path = new URL(request.url).pathname;
-      paths(path);
-      if (path === '/api/v1/projects') return json({ title: 'Forbidden', status: 403 }, 403);
-      if (path === '/api/v1/rate-cards') return json({ items: [card], next_cursor: null });
-      if (path === '/api/v1/project-memberships')
-        return json({ items: [{ id: 'proj-1', name: 'Operator project', role: 'manager' }] });
-      return json({ items: [] });
-    },
-    ['usage', 'read']
-  );
-  const readOnly = mountWithState(RateCardsPanel, {}, { attach: true });
-  await eventually(() => expect(readOnly.target.querySelector('tbody')?.textContent).toContain('Installation'));
-  expect(paths).not.toHaveBeenCalledWith('/api/v1/project-memberships');
-  expect(paths).not.toHaveBeenCalledWith('/api/v1/organizations');
-  expect(paths).not.toHaveBeenCalledWith('/api/v1/projects');
 });

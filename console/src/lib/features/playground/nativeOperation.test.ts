@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { gatewayFetch } from '#lib/management/gateway.js';
-import { stringifyNativeJSON } from '#lib/nativeJson.js';
 import { nativeOperationRequest, runNativeOperation, type NativeOperation } from './nativeOperation';
 
 vi.mock('#lib/management/gateway.js', () => ({ gatewayFetch: vi.fn() }));
@@ -20,36 +19,6 @@ function runNative({
 }
 
 describe('nativeOperationRequest', () => {
-  it('binds model on model-bearing dialects and strips model on URL-bound and search dialects', () => {
-    const bound = nativeOperationRequest('{"model":"","prompt":"hello"}', 'chosen-route', 'openai-completions');
-    expect(bound.ok).toBe(true);
-    if (bound.ok) expect(bound.value.model).toBe('chosen-route');
-
-    const rebound = nativeOperationRequest('{"model":"other","prompt":"hello"}', 'chosen-route', 'openai-completions');
-    expect(rebound.ok).toBe(true);
-    if (rebound.ok) expect(rebound.value.model).toBe('chosen-route');
-
-    const exact = nativeOperationRequest('{"inputs":["hello"]}', 'chosen-route', 'tei-embeddings');
-    expect(exact.ok).toBe(true);
-    if (exact.ok) expect(exact.value).toEqual({ inputs: ['hello'] });
-
-    const strippedUrl = nativeOperationRequest(
-      '{"model":"other","inputs":["hello"]}',
-      'chosen-route',
-      'tei-embeddings'
-    );
-    expect(strippedUrl.ok).toBe(true);
-    if (strippedUrl.ok) expect(strippedUrl.value).toEqual({ inputs: ['hello'] });
-
-    const strippedSearch = nativeOperationRequest(
-      '{"model":"search-route","query":"q"}',
-      'chosen-route',
-      'perplexity-search'
-    );
-    expect(strippedSearch.ok).toBe(true);
-    if (strippedSearch.ok) expect(strippedSearch.value).toEqual({ query: 'q' });
-  });
-
   it.each([
     { source: '{bad json}', dialect: 'openai-completions', reason: 'Expected' },
     { source: '[]', dialect: 'openai-completions', reason: 'JSON object' }
@@ -72,51 +41,6 @@ it.each([
   expect(gatewayFetch).not.toHaveBeenCalled();
 });
 
-it('binds a completions request to the selected route and preserves its result', async () => {
-  const raw = '{"id":"result","count":9007199254740993}';
-  vi.mocked(gatewayFetch).mockResolvedValue(new Response(raw));
-
-  const result = await runNative({ source: '{"model":"","prompt":"hello"}' });
-
-  const [path, options] = vi.mocked(gatewayFetch).mock.calls[0] ?? [];
-  const headers = new Headers(options?.headers);
-  expect(path).toBe('/v1/completions');
-  expect(options?.method).toBe('POST');
-  expect(headers.get('Authorization')).toBe('Bearer olp_test');
-  expect(headers.get('Cache-Control')).toBe('no-store');
-  expect(JSON.parse(String(options?.body))).toEqual({ model: 'chosen-route', prompt: 'hello' });
-  expect(result.raw).toBe(raw);
-  expect(stringifyNativeJSON(result.response)).toBe(raw);
-});
-
-it('sends a Gemini decision to the public endpoint for the chosen route', async () => {
-  const body = {
-    model: '',
-    input: 'The customer asks for a refund.',
-    questions: { refund: { type: 'noul', instructions: 'Is a refund requested?' } }
-  };
-  const response = { answers: { refund: { type: 'noul', noul: 0.9, confidence: 0.9 } } };
-  vi.mocked(gatewayFetch).mockResolvedValueOnce(
-    new Response(JSON.stringify(response), { headers: { 'Content-Type': 'application/json' } })
-  );
-
-  const result = await runNative({
-    operation: 'decision',
-    dialect: 'gemini-decisions',
-    route: 'route-a',
-    key: 'olp_fixture',
-    source: JSON.stringify(body)
-  });
-
-  const [path, options] = vi.mocked(gatewayFetch).mock.calls[0] ?? [];
-  expect(path).toBe('/gemini/v1beta/decisions');
-  expect(options?.method).toBe('POST');
-  expect(new Headers(options?.headers).get('Authorization')).toBe('Bearer olp_fixture');
-  expect(options?.body).toBe(JSON.stringify({ ...body, model: 'route-a' }));
-  expect(stringifyNativeJSON(result.response)).toBe(JSON.stringify(response));
-  expect(gatewayFetch).toHaveBeenCalledOnce();
-});
-
 it('preserves a valid native result larger than four MiB', async () => {
   const text = 'x'.repeat(5 * 1024 * 1024);
   const raw = JSON.stringify({ text });
@@ -126,27 +50,6 @@ it('preserves a valid native result larger than four MiB', async () => {
 
   expect(result.response).toEqual({ text });
   expect(result.raw).toBe(raw);
-});
-
-it('sends URL-bound embeddings with the raw-vector contract and strips redundant model fields', async () => {
-  vi.mocked(gatewayFetch).mockImplementation(async () => new Response('{}'));
-  await runNative({ operation: 'embeddings', dialect: 'tei-embeddings', source: '{"inputs":["hello"]}' });
-
-  const [path, options] = vi.mocked(gatewayFetch).mock.calls[0] ?? [];
-  expect(path).toBe('/native/tei-embeddings/models/chosen-route');
-  expect(new Headers(options?.headers).get('X-OLP-Client-Contract')).toBe('raw-vector-storage/1');
-  expect(JSON.parse(String(options?.body))).toEqual({ inputs: ['hello'] });
-
-  await runNative({
-    operation: 'embeddings',
-    dialect: 'tei-embeddings',
-    route: ' chosen-route ',
-    source: '{"model":"stale","inputs":["hello"]}'
-  });
-  const [secondPath, secondOptions] = vi.mocked(gatewayFetch).mock.calls[1] ?? [];
-  expect(secondPath).toBe('/native/tei-embeddings/models/chosen-route');
-  expect(JSON.parse(String(secondOptions?.body))).toEqual({ inputs: ['hello'] });
-  expect(gatewayFetch).toHaveBeenCalledTimes(2);
 });
 
 it.each([

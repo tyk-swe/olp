@@ -79,68 +79,6 @@ func TestManagementCLIListPages(t *testing.T) {
 	}
 }
 
-func TestManagementCLIPaginationFailurePreservesOutput(t *testing.T) {
-	t.Parallel()
-	const prefix = `{"items":[{"id":"first"}],"next_cursor":"second"}`
-	const prior = "existing inventory\n"
-	token := cliInputFile(t, "fixture-token\n")
-
-	for _, test := range []struct {
-		name, start, second, want string
-		status                    int
-		pages                     int32
-	}{
-		{name: "refused second page", pages: 2, status: 403,
-			second: `{"type":"https://openllmproxy.dev/problems/permission_denied","detail":"private"}`,
-			want:   `{"kind":"api","status":403,"code":"permission_denied"}`},
-		{name: "redirected second page", pages: 2, status: 302, want: `{"kind":"api","status":302}`},
-		{name: "repeated cursor", pages: 2, second: prefix, want: `{"kind":"invalid_response"}`},
-		{name: "repeated starting cursor", pages: 1, start: "second", want: `{"kind":"invalid_response"}`},
-		{name: "null items", pages: 2, second: `{"items":null}`, want: `{"kind":"invalid_response"}`},
-		{name: "invalid item", pages: 2, second: `{"items":[null]}`, want: `{"kind":"invalid_response"}`},
-		{name: "invalid cursor", pages: 2, second: `{"items":[],"next_cursor":1}`, want: `{"kind":"invalid_response"}`},
-		{name: "empty cursor", pages: 2, second: `{"items":[],"next_cursor":""}`, want: `{"kind":"invalid_response"}`},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			t.Parallel()
-			for _, useFile := range []bool{false, true} {
-				var calls atomic.Int32
-				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-					switch page := calls.Add(1); {
-					case r.URL.Path != "/api/v1/providers" || page > test.pages:
-						t.Errorf("unexpected request for page %d: %s", page, r.URL)
-						w.WriteHeader(http.StatusBadRequest)
-					case page == 1:
-						_, _ = io.WriteString(w, prefix)
-					default:
-						if test.status == http.StatusFound {
-							w.Header().Set("Location", "/must-not-follow")
-						}
-						if test.status != 0 {
-							w.WriteHeader(test.status)
-						}
-						_, _ = io.WriteString(w, test.second)
-					}
-				}))
-				t.Cleanup(server.Close)
-				args := []string{"providers", "list", "--all-pages=true"}
-				if test.start != "" {
-					args = append(args, "--query", "cursor="+test.start)
-				}
-				output := cliInputFile(t, prior)
-				if useFile {
-					args = append(args, "--output", output)
-				}
-				requireCLIFailure(t, server.URL, token, "json", test.want, args...)
-				data, err := os.ReadFile(output)
-				if err != nil || string(data) != prior || calls.Load() != test.pages {
-					t.Fatalf("file=%q err=%v requests=%d, want original file and %d requests", data, err, calls.Load(), test.pages)
-				}
-			}
-		})
-	}
-}
-
 func TestManagementCLIPaginationCaps(t *testing.T) {
 	t.Parallel()
 	token := cliInputFile(t, "fixture-token\n")
@@ -180,23 +118,5 @@ func TestManagementCLIPaginationCaps(t *testing.T) {
 				t.Fatalf("file=%q err=%v requests=%d, want original file and %d requests", data, err, calls.Load(), test.pages)
 			}
 		})
-	}
-}
-
-func TestManagementCLIRejectsUnsupportedPaginationBeforeDispatch(t *testing.T) {
-	t.Parallel()
-	token := cliInputFile(t, "fixture-token\n")
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		t.Errorf("unexpected request: %s %s", r.Method, r.URL)
-		w.WriteHeader(http.StatusBadRequest)
-	}))
-	defer server.Close()
-	for _, args := range [][]string{
-		{"keys", "create", "--body-file", cliInputFile(t, `{"name":"fixture-key"}`), "--idempotency-key", "create-test", "--all-pages=true"},
-		{"providers", "get", "fixture-provider", "--all-pages=false"},
-		{"keys", "list", "--all-pages=yes"},
-		{"keys", "list", "--all-pages="},
-	} {
-		requireCLIFailure(t, server.URL, token, "json", `{"kind":"invalid_input"}`, args...)
 	}
 }

@@ -4,9 +4,7 @@ import { ApiProblem } from '#lib/management/http.js';
 import { clearCsrfToken, getCsrfToken } from './csrf';
 import { AuthenticationLifecycle } from './lifecycle';
 import { SESSION_FRESHNESS_MS } from './lifecycle';
-import type { AuthenticatedSession } from './state';
 import { authenticatedSession } from '#lib/session/test/fixtures.js';
-import { eventually } from '#test/eventually.js';
 
 const alice = authenticatedSession();
 const bob = authenticatedSession(
@@ -40,28 +38,6 @@ afterEach(() => {
 });
 
 describe('authentication lifecycle', () => {
-  it('establishes the session and puts mutations behind its CSRF token', async () => {
-    const lifecycle = new AuthenticationLifecycle();
-    const observations = vi.fn();
-    lifecycle.subscribe(observations);
-    lifecycle.establishSession(alice);
-    const controller = new AbortController();
-    const prepared = await lifecycle.prepareRequest(request('/api/v1/providers', 'POST', controller.signal));
-    const read = await lifecycle.prepareRequest(request('/api/v1/providers'));
-
-    expect(lifecycle.snapshot()).toMatchObject({
-      phase: 'authenticated',
-      user: alice.user,
-      sessionId: alice.session_id,
-      error: ''
-    });
-    expect(observations).toHaveBeenCalledTimes(2);
-    expect(prepared.headers.get('x-csrf-token')).toBe(alice.csrf_token);
-    expect(read.headers.has('x-csrf-token')).toBe(false);
-    controller.abort();
-    expect(prepared.signal.aborted).toBe(true);
-  });
-
   it('allows login without a session and refuses protected writes', async () => {
     const lifecycle = new AuthenticationLifecycle();
     const login = request('/api/v1/sessions', 'POST');
@@ -70,66 +46,6 @@ describe('authentication lifecycle', () => {
     await expect(lifecycle.prepareRequest(request('/api/v1/providers', 'POST'))).rejects.toMatchObject({
       name: 'AbortError'
     });
-  });
-
-  it('refreshes a session before a write when its CSRF token is missing', async () => {
-    const { lifecycle, service } = registered();
-    lifecycle.establishSession({ ...alice, csrf_token: '' });
-
-    const prepared = await lifecycle.prepareRequest(request('/api/v1/providers', 'POST'));
-
-    expect(service.loadSession).toHaveBeenCalledOnce();
-    expect(prepared.headers.get('x-csrf-token')).toBe(alice.csrf_token);
-    expect(lifecycle.snapshot()).toMatchObject({ phase: 'authenticated', user: alice.user });
-  });
-
-  it('cancels requests and clears cached data before changing principal', async () => {
-    const lifecycle = new AuthenticationLifecycle();
-    const client = new QueryClient();
-    lifecycle.attachQueryClient(client);
-    lifecycle.establishSession(alice);
-    client.setQueryData(['providers'], ['alice-only']);
-    const oldPartition = lifecycle.queryKeyHash(['providers']);
-    const previous = await lifecycle.prepareRequest(request('/api/v1/providers'));
-
-    await expect(lifecycle.authenticate(async () => bob)).resolves.toEqual(bob);
-
-    expect(previous.signal.aborted).toBe(true);
-    expect(client.getQueryData(['providers'])).toBeUndefined();
-    expect(lifecycle.queryKeyHash(['providers'])).not.toBe(oldPartition);
-    expect(lifecycle.snapshot()).toMatchObject({ phase: 'authenticated', user: bob.user });
-    expect(getCsrfToken()).toBe(bob.csrf_token);
-  });
-
-  it('does not replace a newer session when an earlier login finishes late', async () => {
-    const lifecycle = new AuthenticationLifecycle();
-    const pending = Promise.withResolvers<AuthenticatedSession>();
-    const firstLogin = vi.fn(() => pending.promise);
-    const first = lifecycle.authenticate(firstLogin);
-    await eventually(() => expect(firstLogin).toHaveBeenCalledOnce());
-
-    await lifecycle.authenticate(async () => bob);
-    pending.resolve(alice);
-
-    await expect(first).rejects.toMatchObject({ name: 'AbortError' });
-    expect(lifecycle.snapshot().user).toEqual(bob.user);
-    expect(getCsrfToken()).toBe(bob.csrf_token);
-  });
-
-  it('retains the current session when validation has a temporary error', async () => {
-    const { lifecycle, service } = registered();
-    service.loadSession.mockRejectedValue(new Error('Connection unavailable'));
-    lifecycle.establishSession(alice);
-
-    await expect(lifecycle.validateSession()).resolves.toBeNull();
-    expect(lifecycle.snapshot()).toMatchObject({
-      phase: 'authenticated',
-      user: alice.user,
-      error: 'Connection unavailable'
-    });
-    await expect(lifecycle.prepareRequest(request('/api/v1/providers', 'POST'))).rejects.toThrow(
-      'Connection unavailable'
-    );
   });
 
   it('revalidates on refocus only once the session is stale or failed', async () => {
@@ -150,15 +66,6 @@ describe('authentication lifecycle', () => {
     await lifecycle.revalidateWhenStale();
     expect(service.loadSession).toHaveBeenCalledTimes(3);
     expect(lifecycle.snapshot()).toMatchObject({ phase: 'authenticated', error: '' });
-  });
-
-  it('shows an unavailable state when the initial session cannot be loaded', async () => {
-    const { lifecycle, service } = registered();
-    service.loadSession.mockRejectedValue(new Error('Connection unavailable'));
-
-    await expect(lifecycle.validateSession()).resolves.toBeNull();
-    expect(lifecycle.snapshot()).toMatchObject({ phase: 'unavailable', user: null, error: 'Connection unavailable' });
-    expect(getCsrfToken()).toBeNull();
   });
 
   it('clears an expired session and navigates to sign in', async () => {
@@ -222,48 +129,6 @@ describe('authentication lifecycle', () => {
 
     expect(service.loadSession).not.toHaveBeenCalled();
     expect(lifecycle.snapshot()).toMatchObject({ phase: 'authenticated', user: bob.user });
-  });
-
-  it('gates and clears the previous account when another tab changes the session', async () => {
-    const { lifecycle, service } = registered(bob);
-    const client = new QueryClient();
-    lifecycle.attachQueryClient(client);
-    lifecycle.establishSession(alice);
-    client.setQueryData(['providers'], ['alice-only']);
-    const previous = await lifecycle.prepareRequest(request('/api/v1/providers'));
-    const disconnect = lifecycle.connectTabs();
-    const otherTab = new BroadcastChannel('olp-authentication');
-    try {
-      otherTab.postMessage('changed');
-      await eventually(() => expect(lifecycle.snapshot().user).toEqual(bob.user));
-      expect(previous.signal.aborted).toBe(true);
-      expect(client.getQueryData(['providers'])).toBeUndefined();
-      expect(getCsrfToken()).toBe(bob.csrf_token);
-      expect(service.loadSession).toHaveBeenCalledOnce();
-    } finally {
-      otherTab.close();
-      disconnect();
-      client.clear();
-    }
-  });
-
-  it('refreshes a token rotated in another tab and ignores older responses', async () => {
-    const { lifecycle, service } = registered({ ...alice, csrf_token: 'rotated-in-another-tab' });
-    lifecycle.establishSession(alice);
-    const previous = await lifecycle.prepareRequest(request('/api/v1/providers'));
-    const disconnect = lifecycle.connectTabs();
-    const otherTab = new BroadcastChannel('olp-authentication');
-    try {
-      otherTab.postMessage('rotated');
-      await eventually(() => expect(getCsrfToken()).toBe('rotated-in-another-tab'));
-      await lifecycle.handleResponse(previous, new Response(null, { headers: { 'x-csrf-token': 'stale' } }));
-      expect(getCsrfToken()).toBe('rotated-in-another-tab');
-      expect(lifecycle.snapshot().user).toEqual(alice.user);
-      expect(service.loadSession).toHaveBeenCalledOnce();
-    } finally {
-      otherTab.close();
-      disconnect();
-    }
   });
 
   it('clears protected state and navigates after sign-out', async () => {

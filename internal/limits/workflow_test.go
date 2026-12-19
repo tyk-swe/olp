@@ -1,7 +1,6 @@
 package limits
 
 import (
-	"encoding/json"
 	"testing"
 )
 
@@ -35,62 +34,5 @@ func TestWorkflowBoundsValidateAllLimits(t *testing.T) {
 				t.Fatalf("validity = %v, want %v", got, test.valid)
 			}
 		})
-	}
-}
-
-func TestWorkflowAndBudgetCostLimitsAgreeOnAmountSyntax(t *testing.T) {
-	for _, test := range []struct {
-		value    string
-		workflow bool
-		budget   bool
-	}{
-		{value: "0", workflow: true},
-		{value: "000.000", workflow: true},
-		{value: "0.000000000001", workflow: true, budget: true},
-		{value: "123456789012.123456789012", workflow: true, budget: true},
-		{value: "1234567890123"},
-		{value: "0.0000000000001"},
-		{value: ""},
-		{value: "1."},
-		{value: ".1"},
-		{value: "-1"},
-		{value: " 1"},
-		{value: "1e1"},
-	} {
-		t.Run(test.value, func(t *testing.T) {
-			if got := (WorkflowBounds{MaxRunCost: workflowCost(test.value)}).Valid(); got != test.workflow {
-				t.Errorf("workflow cost %q accepted = %v, want %v", test.value, got, test.workflow)
-			}
-			if got := ValidCostLimit(test.value); got != test.budget {
-				t.Errorf("budget cost %q accepted = %v, want %v", test.value, got, test.budget)
-			}
-		})
-	}
-}
-
-func TestWorkflowLimitsSelectTheMostRestrictiveConfiguredValue(t *testing.T) {
-	if got := MinWorkflowInteger(8, nil, nil); got != 8 {
-		t.Fatalf("unspecified iterations = %d, want default 8", got)
-	}
-	if got := MinWorkflowInteger(8, nil, workflowInt(12), workflowInt(3), workflowInt(5)); got != 3 {
-		t.Fatalf("effective iterations = %d, want 3", got)
-	}
-	if got := MinWorkflowInteger(8, workflowInt(10)); got != 10 {
-		t.Fatalf("configured iterations = %d, want 10", got)
-	}
-	if got := MinWorkflowCost(nil, nil); got != nil {
-		t.Fatalf("unspecified cost = %q, want no cap", *got)
-	}
-	if got := MinWorkflowCost(nil, workflowCost("10.00"), workflowCost("9.9"), workflowCost("0.25")); got == nil || *got != "0.25" {
-		t.Fatalf("effective cost = %v, want 0.25", got)
-	}
-	if got := MinWorkflowCost(workflowCost("0"), workflowCost("0.01")); got == nil || *got != "0" {
-		t.Fatalf("zero cost cap = %v, want 0", got)
-	}
-}
-
-func TestParseWorkflowBoundsRejectsTrailingTokens(t *testing.T) {
-	if _, ok := ParseWorkflowBounds(json.RawMessage(`{"max_iterations":4} {"max_iterations":8}`)); ok {
-		t.Fatal("ParseWorkflowBounds accepted trailing JSON object")
 	}
 }

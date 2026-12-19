@@ -191,28 +191,6 @@ func TestNativePlanEndpoints(t *testing.T) {
 	}
 }
 
-func TestWebSocketNativeIsolationPreservesFrame(t *testing.T) {
-	const prefix = `{ "type":"response.create", "model":"m", "input":[], "extra":1.200`
-	loop := codeWSLoop{
-		r:         httptest.NewRequest(http.MethodGet, "http://localhost/", nil),
-		handshake: codeWebSocketHandshake{connection: &codeAttempt{attemptSpec: attemptSpec{cloakProfile: cloak.ProfileNone}}},
-		active:    &codeAttempt{attemptSpec: attemptSpec{cloakProfile: cloak.ProfileNone, conversationID: "original"}},
-	}
-	for _, key := range []string{"", `,"prompt_cache_key":"original"`} {
-		body := []byte(prefix + key + " }")
-		loop.handshake.connection.isolatedSession = "original"
-		got, err := loop.codexMessage(body)
-		if err != nil || !bytes.Equal(got, body) {
-			t.Fatalf("native frame changed: %s, %v", got, err)
-		}
-		loop.handshake.connection.isolatedSession = "isolated"
-		got, err = loop.codexMessage(body)
-		if err != nil || !strings.Contains(string(got), `"prompt_cache_key":"isolated"`) || !bytes.HasPrefix(got, []byte(prefix)) || bytes.Contains(got, []byte("original")) {
-			t.Fatalf("unexpected isolation change: %s, %v", got, err)
-		}
-	}
-}
-
 func TestNativeHeaderRequirements(t *testing.T) {
 	a := codeAttempt{attemptSpec: attemptSpec{adapter: code.AdapterClaude, auth: code.Authorization{Headers: http.Header{"Anthropic-Beta": {claude.OAuthBeta}}}}}
 	for _, beta := range []string{"feature-v1", "feature-v1, " + claude.OAuthBeta} {

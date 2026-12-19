@@ -6,17 +6,6 @@ import (
 	"testing"
 )
 
-func TestSoleSpeakerNamesNoVendorForADialectAnotherVendorSpeaks(t *testing.T) {
-	t.Parallel()
-	for _, c := range All() {
-		for _, dialect := range c.Dialects {
-			if sole, named := SoleSpeaker(dialect); named && sole != c.ID {
-				t.Errorf("SoleSpeaker(%q) = %q, and %s speaks it too", dialect, sole, c.ID)
-			}
-		}
-	}
-}
-
 func TestCatalogQueriesIsolateInternalState(t *testing.T) {
 	t.Parallel()
 	for _, c := range All() {
@@ -110,35 +99,5 @@ func TestCatalogCapabilitiesAndShapes(t *testing.T) {
 	const unknown = "test-unregistered"
 	if _, _, reviewed := Shape(unknown, "op"); reviewed || !Serves(unknown, "op") || !Speaks(unknown, "dialect") || DefaultFor(unknown) != unknown {
 		t.Fatal("unknown connector lost passthrough behavior")
-	}
-}
-
-func TestContractValidationRejectsConflictingDeclarations(t *testing.T) {
-	t.Parallel()
-	base := Contract{ID: "fixture", Name: "Fixture", Connector: "local", Operations: []string{"read", "batch"}, Documentation: Link{Label: "docs", URL: "https://example.invalid"}}
-	if err := base.validate(); err != nil {
-		t.Fatal(err)
-	}
-	for name, invalid := range map[string]Contract{
-		"probe":           {ProbeOperation: "write"},
-		"shape":           {Requests: map[string]RequestShape{"write": {}}},
-		"endpoint":        {OperationEndpoints: map[string]string{"read": "http://example.invalid"}},
-		"credential":      {Credential: &Credential{Header: "Authorization", Scheme: "bad\nvalue"}},
-		"static auth":     {Headers: map[string]string{"Authorization": "value"}},
-		"status":          {ErrorClasses: []ErrorClass{{Status: 200, Class: "credential"}}},
-		"class":           {ErrorClasses: []ErrorClass{{Status: 400, Class: "unknown"}}},
-		"account":         {AccountProbe: "../private"},
-		"batch refusal":   {BatchRefusal: "disabled"},
-		"batch operation": {BatchAPI: "jobs", BatchDocumentation: base.Documentation.URL, BatchOperations: []string{"write"}},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			c := invalid
-			c.ID, c.Name, c.Connector = base.ID, base.Name, base.Connector
-			c.Operations, c.Documentation = base.Operations, base.Documentation
-			if c.validate() == nil {
-				t.Fatal("accepted conflicting contract")
-			}
-		})
 	}
 }

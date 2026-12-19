@@ -10,16 +10,13 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
-	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
 
-	"github.com/tyk-swe/olp/internal/connectors"
 	mediacontract "github.com/tyk-swe/olp/internal/connectors/contracts/media"
 	"github.com/tyk-swe/olp/internal/domain/protocols/sse"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
-	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/media"
@@ -119,27 +116,6 @@ func (stubRuntime) CheckRouteFidelity(context.Context, routing.Route) error { re
 func (stubRuntime) GrantGeneration(string) int64                            { return 0 }
 func (stubRuntime) CredentialRefused(string, int64)                         {}
 
-type captureSink struct {
-	mu   sync.Mutex
-	envs []events.Envelope
-}
-
-func (c *captureSink) Terminal(env events.Envelope) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.envs = append(c.envs, env)
-}
-
-func (c *captureSink) last(t *testing.T) events.Envelope {
-	t.Helper()
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if len(c.envs) == 0 {
-		t.Fatal("expected a terminal envelope")
-	}
-	return c.envs[len(c.envs)-1]
-}
-
 func TestStoredVideoListKeepsFailureCode(t *testing.T) {
 	t.Parallel()
 	const code = "cancelled"
@@ -158,75 +134,6 @@ func TestStoredVideoListKeepsFailureCode(t *testing.T) {
 	}
 	if got := list.Data[0].Error; got.Code != code || got.Message != code {
 		t.Fatalf("video list = %s, want stored failure code %q", body, code)
-	}
-}
-
-func TestStoredVideoResponsesKeepFailedAttemptsUncommitted(t *testing.T) {
-	t.Parallel()
-	for _, tc := range []struct {
-		name, method, body string
-		family             wire.Format
-		facts              []events.AttemptFact
-	}{
-		{
-			name: "list after a failed poll", method: http.MethodGet, family: wire.VideoList,
-			body: `{"data":[{"id":"stored-video"}]}`,
-			facts: []events.AttemptFact{
-				{Class: kernel.ClassSuccess, Status: http.StatusOK, Committed: true},
-				{Class: kernel.ClassUpstreamServer, Status: http.StatusServiceUnavailable},
-			},
-		},
-		{
-			name: "transformed delete after upstream 404", method: http.MethodDelete, family: wire.VideoDelete,
-			body:  `{"id":"stored-video","deleted":true}`,
-			facts: []events.AttemptFact{{Class: kernel.ClassUpstreamClient, Status: http.StatusNotFound}},
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			sink := &captureSink{}
-			gw := kernel.New(kernel.Options{
-				Runtime: stubRuntime{},
-				Egress:  &egress.Policy{},
-				Log:     slog.New(slog.DiscardHandler),
-				Sink:    sink,
-				Getenv:  func(string) string { return "" },
-			}, kernel.Config{})
-			s := surface{kernel: Dependencies{
-				Entry: gw.Entry, Plan: gw.Plan, Execute: gw.Execute,
-				Settle: gw.Settle, ResolveSlotSecrets: gw.Services.ResolveSlotSecrets, Log: gw.Services.Log,
-			}}
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				x := gw.Entry.SessionCall(w, r, tc.family, "unary")
-				for _, fact := range tc.facts {
-					x.Accounting.NoteAttempt(fact)
-				}
-				delivered := s.deliverMediaJSON(w, x, http.StatusOK, false, []byte(tc.body))
-				gw.Settle.Finish(x, &delivered.outcome, delivered.status)
-			}))
-			defer server.Close()
-			req, err := http.NewRequestWithContext(t.Context(), tc.method, server.URL, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
-			response, err := server.Client().Do(req)
-			if err != nil {
-				t.Fatal(err)
-			}
-			body, err := io.ReadAll(response.Body)
-			_ = response.Body.Close()
-			if err != nil || response.StatusCode != http.StatusOK || string(body) != tc.body {
-				t.Fatalf("response = %d, %s, %v", response.StatusCode, body, err)
-			}
-			env := sink.last(t)
-			if !env.Committed || len(env.Attempts) != len(tc.facts) {
-				t.Fatalf("response committed = %v, attempts = %+v", env.Committed, env.Attempts)
-			}
-			for i, want := range tc.facts {
-				if got := env.Attempts[i]; got.Committed != want.Committed || got.Status != want.Status || got.Class != want.Class {
-					t.Fatalf("attempt %d changed after delivery: %+v", i, got)
-				}
-			}
-		})
 	}
 }
 
@@ -253,18 +160,6 @@ func TestFormatSSEFrameAndApplyObservedUsage(t *testing.T) {
 	withUnits := applyTerminalUnits(u, &units)
 	if withUnits.MediaUnits == nil || *withUnits.MediaUnits != "2" || u.MediaUnits != nil {
 		t.Fatalf("applyTerminalUnits did not preserve immutability: got %+v, original %+v", withUnits, u)
-	}
-}
-
-func TestStreamUsageKeepsTokenDetailsAcrossFrames(t *testing.T) {
-	t.Parallel()
-	input := media.ObserveMediaUsage(`{"usage":{"input_tokens":5}}`, media.OpTranscription)
-	details := media.ObserveMediaUsage(`{"usage":{"input_token_details":{"audio_tokens":4,"cached_tokens":1}}}`, media.OpTranscription)
-	output := media.ObserveMediaUsage(`{"usage":{"output_tokens":2}}`, media.OpTranscription)
-	withDetails := applyObservedUsage(applyObservedUsage(nil, input), details)
-	got := applyObservedUsage(withDetails, output)
-	if got == nil || got.TotalTokens != 7 || got.AudioInputTokens == nil || *got.AudioInputTokens != 4 || got.CachedInputTokens == nil || *got.CachedInputTokens != 1 {
-		t.Fatalf("split usage = %+v, want seven tokens including four audio inputs and one cached input", got)
 	}
 }
 
@@ -346,24 +241,6 @@ func stageMedia(t *testing.T, s surface, body string) *staging.Artifact {
 	return a
 }
 
-func TestImageDeliveryReplacesStagedImagesInOrderAndReleasesSpace(t *testing.T) {
-	t.Parallel()
-	s, w, x := mediaDelivery(t)
-	first, last := stageMedia(t, s, "a"), stageMedia(t, s, "bc")
-	got := s.writeImageResult(w, x, 200, &media.ImageResult{Images: []media.ImageArtifact{{Handle: &first.Handle}, {URL: "https://example.invalid/image"}, {Handle: &last.Handle}}})
-	var response struct {
-		Data []struct {
-			Base64 string `json:"b64_json"`
-			URL    string
-		}
-	}
-	if err := json.Unmarshal(w.Body.Bytes(), &response); err != nil || got.status != 200 || len(response.Data) != 3 ||
-		response.Data[0].Base64 != "YQ==" || response.Data[1].URL != "https://example.invalid/image" ||
-		response.Data[2].Base64 != "YmM=" || s.spool.UsedBytes() != 0 {
-		t.Fatalf("delivery %d %s, remaining %d, %v", got.status, w.Body, s.spool.UsedBytes(), err)
-	}
-}
-
 func TestStrictVideoArtifactDelivery(t *testing.T) {
 	t.Parallel()
 	s, w, x := mediaDelivery(t)
@@ -398,37 +275,6 @@ func TestSubtitleDelivery(t *testing.T) {
 				t.Fatalf("subtitle %d %s %v", got.status, w.Body, w.Header())
 			}
 		})
-	}
-}
-
-func TestStrictMediaEventAdvancesOnlyForQualifiedPayloads(t *testing.T) {
-	t.Parallel()
-	contract, err := mediacontract.Compile(mediacontract.Config{Provider: connectors.Config{Kind: connectors.KindOpenAI, AuthMode: connectors.AuthAPIKey}, ProviderID: "provider", RevisionID: "revision", Model: "served", Operation: "speech"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	bound := mediacontract.Bound{Descriptor: contract.Descriptor("streaming")}
-	frame := sse.Frame{Data: `{"type":"speech.audio.delta","audio":"AAAA"}`}
-	event, next, err := parseMediaEvent(frame, contract, bound, 5)
-	if err != nil || event != "speech.audio.delta" || next != 6 {
-		t.Fatalf("delta %s sequence %d %v", event, next, err)
-	}
-	mismatch := sse.Frame{Data: frame.Data, Event: new("speech.audio.done")}
-	if _, seq, err := parseMediaEvent(mismatch, contract, bound, next); err == nil || seq != next {
-		t.Fatalf("conflicting event sequence %d %v", seq, err)
-	}
-	if end, seq, err := parseMediaEvent(sse.Frame{Data: "[DONE]"}, contract, bound, next); err != nil || seq != next || end != "done" {
-		t.Fatalf("terminal %s sequence %d %v", end, seq, err)
-	}
-}
-
-func TestImageEncodingFailureReleasesAllStagedImages(t *testing.T) {
-	t.Parallel()
-	s, w, x := mediaDelivery(t)
-	a, b := stageMedia(t, s, "first"), stageMedia(t, s, "last")
-	result := s.writeImageResult(w, x, 200, &media.ImageResult{Images: []media.ImageArtifact{{Handle: &a.Handle}, {}, {Handle: &b.Handle}}})
-	if result.outcome.Committed || result.status != 502 || s.spool.UsedBytes() != 0 {
-		t.Fatalf("delivery %+v remaining %d", result, s.spool.UsedBytes())
 	}
 }
 

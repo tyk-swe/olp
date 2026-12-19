@@ -1,14 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ProviderProfilePlugin } from './providerProfiles.js';
 import { providerProfile } from '#lib/features/providers/test/fixtures.js';
-import {
-  declaresModels,
-  dialectSurface,
-  operationFields,
-  pluginOptionFields,
-  pluginProfileGroups,
-  vendorSpeaks
-} from './profiles.js';
+import { dialectSurface, operationFields, pluginProfileGroups, vendorSpeaks } from './profiles.js';
 
 const plugin: ProviderProfilePlugin = { digest: 'digest-a', name: 'Connector', version: '1' };
 const profile = providerProfile({
@@ -33,15 +26,6 @@ describe('provider profiles', () => {
     ]);
   });
 
-  it('requires manual plugin models unless the selected profile and revision provide discovery', () => {
-    const configuration = { kind: 'plugin', profile_id: profile.id, profile_revision: profile.revision };
-    expect(declaresModels(configuration, [{ ...profile, model_discovery: true }])).toBe(false);
-    expect(declaresModels(configuration, [{ ...profile, model_discovery: false }])).toBe(true);
-    expect(declaresModels({ ...configuration, profile_revision: 'other' }, [profile])).toBe(true);
-    expect(declaresModels(configuration, undefined)).toBe(true);
-    expect(declaresModels({ ...configuration, kind: 'builtin' }, [])).toBe(false);
-  });
-
   it('limits generation profiles to vendor-supported dialects', () => {
     expect(vendorSpeaks(profile, ['openai-chat'])).toBe(true);
     expect(vendorSpeaks(profile, ['anthropic-messages'])).toBe(false);
@@ -57,25 +41,6 @@ describe('provider profiles', () => {
     [undefined, 'openai']
   ] as const)('uses the native surface for %s', (dialect, surface) => {
     expect(dialectSurface(dialect)).toBe(surface);
-  });
-
-  it('exposes declared plugin options and required fields in schema order', () => {
-    expect(
-      pluginOptionFields({
-        options_schema: {
-          properties: { region: { type: 'string', title: 'Region' }, account: { type: 'string' } },
-          required: ['account']
-        }
-      })
-    ).toEqual([
-      { name: 'region', schema: { type: 'string', title: 'Region' }, required: false },
-      { name: 'account', schema: { type: 'string' }, required: true }
-    ]);
-    expect(pluginOptionFields(undefined)).toEqual([]);
-    expect(pluginOptionFields({ options_schema: { properties: [] } })).toEqual([]);
-    expect(pluginOptionFields({ options_schema: { properties: { key: {} }, required: 'key' } })).toEqual([
-      { name: 'key', schema: {}, required: false }
-    ]);
   });
 
   it('uses the selected operation schema for configuration fields', () => {

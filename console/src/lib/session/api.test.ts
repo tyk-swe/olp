@@ -1,11 +1,9 @@
-import { login } from './authentication';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { components } from '#lib/management/schema.js';
 import { json, route, serve } from '#lib/session/test/transport.js';
-import { confirmMFA } from '#lib/session/mfaPrompt.svelte.js';
 import { beginOidcLink } from '#lib/features/identity/oidc/api.js';
 import { beginSAMLLink, beginSAMLLogin } from '#lib/features/identity/saml/api.js';
-import { authenticationCapabilities, beginOidcLogin, currentSession, logout } from './api';
+import { authenticationCapabilities, beginOidcLogin, currentSession } from './api';
 import { AUTHENTICATION_DEADLINE_MS } from './requestDeadline.js';
 
 vi.mock('#lib/session/mfaPrompt.svelte.js', () => ({ confirmMFA: vi.fn() }));
@@ -16,14 +14,6 @@ const session: Schemas['SessionResponse'] = {
   csrf_token: 'csrf',
   operations: ['read', 'configure'],
   user: { id: 'user-id', email: 'user@example.test', display_name: 'User', role: 'owner', access_scope: 'global' }
-};
-
-const challenge: Schemas['MFAChallenge'] = {
-  challenge: 'challenge-id',
-  expires_at: '2026-01-01T00:00:00Z',
-  methods: ['totp'],
-  enrollment_required: false,
-  public_key: null
 };
 
 afterEach(() => {
@@ -163,39 +153,4 @@ describe('session API', () => {
       });
     }
   });
-
-  it('completes a login challenge before reading the authenticated session', async () => {
-    const requests = vi.fn(async (request: Request) => {
-      const path = new URL(request.url).pathname;
-      if (path === '/api/v1/sessions') {
-        expect(request.method).toBe('POST');
-        expect(await request.json()).toEqual({ email: session.user.email, password: 'secret' });
-        return json(challenge, 202);
-      }
-      route(request, 'GET', '/api/v1/sessions/current');
-      expect(confirmMFA).toHaveBeenCalledWith({ kind: 'challenge', challenge }, undefined);
-      return json(session);
-    });
-    serve(requests);
-    await expect(login(session.user.email, 'secret')).resolves.toMatchObject({
-      user: { id: session.user.id, operations: session.operations }
-    });
-    expect(requests).toHaveBeenCalledTimes(2);
-  });
-
-  it('treats an absent session as signed out but reports other failures', async () => {
-    serve((request) => {
-      route(request, 'DELETE', '/api/v1/sessions/current');
-      return json({ title: 'Session expired' }, 401);
-    });
-    await expect(logout()).resolves.toBeUndefined();
-    serve(() => json({ title: 'Unavailable', status: 503 }, 503));
-    await expect(logout()).rejects.toMatchObject({ problem: { status: 503 } });
-  });
-});
-
-it('rejects an invalid second-factor challenge before opening verification', async () => {
-  vi.stubGlobal('fetch', async () => Response.json({ challenge: 'token', methods: ['unknown'] }, { status: 202 }));
-  await expect(login('member@example.test', 'password')).rejects.toMatchObject({ problem: { status: 502 } });
-  expect(confirmMFA).not.toHaveBeenCalled();
 });

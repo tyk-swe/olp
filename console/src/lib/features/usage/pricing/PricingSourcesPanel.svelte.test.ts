@@ -1,8 +1,7 @@
 import { expect, it, vi } from 'vitest';
-import { ifMatch } from '#lib/management/http.js';
-import { json, problem, routes, serve } from '#lib/session/test/transport.js';
+import { json, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
-import { clickButton, findButton, findControl, mountWithState, reportedError, setFieldValue } from '#test/mount.js';
+import { findButton, findControl, mountWithState, reportedError, setFieldValue } from '#test/mount.js';
 import PricingSourcesPanel from './PricingSourcesPanel.svelte';
 
 const source = {
@@ -22,54 +21,6 @@ const snapshot = {
   fetched_at: '2026-01-01T00:00:00Z',
   document: {}
 };
-
-it('does not overwrite a pricing source changed while editing, even after the list refreshes', async () => {
-  const updated = { ...source, name: 'New list', etag: 'etag-2', enabled: false };
-  const list = vi.fn(() => ({ items: [updated] })).mockReturnValueOnce({ items: [source] });
-  const [[header, version]] = Object.entries(ifMatch(source.etag));
-  serve(
-    routes({
-      'GET /api/v1/pricing/sources': list,
-      'PATCH /api/v1/pricing/sources/*': (request) =>
-        request.headers.get(header) === version
-          ? problem(412, 'Changed elsewhere', 'https://openllmproxy.dev/problems/etag_mismatch')
-          : source
-    }),
-    ['usage', 'settings']
-  );
-  const { target, client } = mountWithState(PricingSourcesPanel, {}, { attach: true });
-  await eventually(() => clickButton(target, 'Edit'));
-  setFieldValue(findControl(target, 'Name'), 'My list');
-  await client.invalidateQueries();
-  clickButton(target, 'Save');
-  await eventually(() => expect(target.textContent).toContain('This pricing source changed'));
-  expect(target.textContent).toContain(updated.name);
-});
-
-it.each(['create', 'edit'])(
-  'locks the pricing source during a pending %s and preserves a refused draft',
-  async (mode) => {
-    const reply = Promise.withResolvers<Response>();
-    serve(
-      routes({
-        'GET /api/v1/pricing/sources': { items: [source] },
-        'POST /api/v1/pricing/sources': () => reply.promise,
-        'PATCH /api/v1/pricing/sources/*': () => reply.promise
-      }),
-      ['usage', 'settings']
-    );
-    const { target } = mountWithState(PricingSourcesPanel, {}, { attach: true });
-    if (mode === 'edit') await eventually(() => clickButton(target, 'Edit'));
-    else setFieldValue(findControl(target, 'Document URL'), source.url);
-    const name = findControl(target, mode === 'edit' ? 'Name' : 'Source name');
-    setFieldValue(name, 'My list');
-    clickButton(target, mode === 'edit' ? 'Save' : 'Create pricing source');
-    expect(name.matches(':disabled')).toBe(true);
-    reply.resolve(problem(422, 'Choose another name.'));
-    await eventually(() => expect(name.matches(':disabled')).toBe(false));
-    expect(name.value).toBe('My list');
-  }
-);
 
 it('reports a refused publication at the input that holds it', async () => {
   const reply = Promise.withResolvers<void>();

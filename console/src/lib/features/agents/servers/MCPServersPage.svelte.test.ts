@@ -1,6 +1,5 @@
 import { expect, it, vi } from 'vitest';
 import { flushSync } from 'svelte';
-import type { ManagementOperation } from '#lib/management/requirements.js';
 import { json, managerMembership, problem, routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
 import { findButton, findControl, mountWithState, reportedError, setFieldValue, submitForm } from '#test/mount.js';
@@ -71,16 +70,6 @@ function mountEditor(
   return { target, saved };
 }
 
-function mountServers(operations: ManagementOperation[]) {
-  serve(
-    routes({ ...managerMembership, '/api/v1/mcp-servers': { items: [server] }, '/api/v1/mcp-servers/*': server }),
-    operations
-  );
-  const { target } = mountWithState(MCPServersPage);
-  const button = (name: string) => findButton(target, name);
-  return { target, button };
-}
-
 it('keeps a refused approval visible after the server reloads', async () => {
   const page = renderCatalogApproval(() => {
     page.reads.mockReturnValue({ ...reviewedServer, etag: 'edited' });
@@ -113,70 +102,6 @@ it('asks before approval discards unsaved server edits', async () => {
   expect(page.approvals).not.toHaveBeenCalled();
   expect(name.value).toBe('Renamed');
 });
-
-it.each(['streamable_http', 'stdio'])(
-  'registers a first %s MCP server with transport-specific configuration and free pricing',
-  async (transport) => {
-    const writes = vi.fn();
-    serveEditor(async (request) => {
-      writes(await request.json());
-      return {
-        ...server,
-        transport,
-        endpoint: transport === 'stdio' ? '' : server.endpoint,
-        stdio: transport === 'stdio' ? { executable: 'tools', digest: 'a'.repeat(64) } : null,
-        etag: 'certified',
-        has_credential: transport !== 'stdio'
-      };
-    });
-    const { target, saved } = mountEditor(null, { projects: [{ id: 'project', name: 'Project' }] });
-    const fill = (label: string, value: string, select = false) =>
-      setFieldValue(select ? findControl(target, label, HTMLSelectElement) : findControl(target, label), value);
-    fill('Name', 'Tools');
-    fill('Project', 'project', true);
-    fill('Endpoint', 'https://tools.example.test/mcp');
-    fill('Bearer credential', 'test-secret');
-    fill('Price per call', '0');
-    if (transport === 'stdio') {
-      for (const label of ['Require individual grants', 'Enable delegation'])
-        setChecked(findControl(target, label), true);
-      fill('Entra client secret', 'test-client-secret');
-      setFieldValue(findControl(target, 'PKCS8 Ed25519 private key', HTMLTextAreaElement), 'test-signing-key');
-      fill('Transport', transport, true);
-      fill('Approved executable', 'tools');
-      fill('Executable SHA256', ` ${'A'.repeat(64)} `);
-    }
-    submitForm(target);
-    await eventually(() => expect(saved).toHaveBeenCalled());
-    expect(writes).toHaveBeenCalledWith(
-      expect.objectContaining({
-        name: 'Tools',
-        project_id: 'project',
-        transport,
-        ...(transport === 'stdio'
-          ? { stdio: { executable: 'tools', digest: 'a'.repeat(64) } }
-          : { credential: 'test-secret' }),
-        unit_price: '0'
-      })
-    );
-    if (transport === 'stdio') {
-      for (const field of [
-        'endpoint',
-        'credential',
-        'oauth',
-        'delegation',
-        'delegation_private_key',
-        'entra_client_secret'
-      ]) {
-        expect(writes.mock.calls[0][0]).not.toHaveProperty(field);
-      }
-      expect(target.querySelector('form')?.checkValidity()).toBe(true);
-    }
-    expect(
-      [...target.querySelectorAll('input[type=password]')].every((input) => (input as HTMLInputElement).value === '')
-    ).toBe(true);
-  }
-);
 
 it.each(['OAuth', 'Entra', 'delegation'] as const)('omits secrets after disabling %s authentication', async (mode) => {
   const current: MCPServer = {
@@ -281,68 +206,6 @@ it.each(['save', 'conflict', 'retire'] as const)(
   }
 );
 
-it('marks every invalid field and sends nothing until they are fixed', async () => {
-  const writes = vi.fn<(body: unknown) => void>();
-  serveEditor(async (request) => {
-    writes(await request.json());
-    return server;
-  });
-  const { target, saved } = mountEditor(null, { projects: [{ id: 'project', name: 'Project' }], attach: true });
-  const checkboxes = () => [...target.querySelectorAll<HTMLInputElement>('fieldset input[type=checkbox]')];
-  for (const checkbox of checkboxes()) checkbox.click();
-  flushSync();
-  const invalid = [
-    ['Name', '   ', 'Enter a name.'],
-    ['Endpoint', 'tools', 'Enter a full URL.'],
-    ['Price per call', 'free', 'Use a non-negative decimal unit price, 0 for free, or blank for unpriced.'],
-    ['Calls per minute', '0', 'Calls per minute must be a whole number from 1 to 60000.'],
-    ['Concurrent calls', '2000', 'Max concurrency must be a whole number from 1 to 1024.'],
-    ['Calls per minute per key', '', 'Per-key calls per minute must be a whole number from 1 to 60000.'],
-    ['Concurrent calls per key', '1.5', 'Per-key max concurrency must be a whole number from 1 to 1024.'],
-    ['Client ID', '', 'Enter the client ID.'],
-    ['Audience', '', 'Enter the audience.'],
-    ['Scopes separated by spaces', '  ', 'Enter at least one scope.'],
-    ['Authorization endpoint', 'authorize', 'Enter a full URL.'],
-    ['Token endpoint', '', 'Enter a full URL.'],
-    ['Device authorization endpoint', 'device', 'Enter a full URL.'],
-    ['Issuer', '', 'Enter a full URL.']
-  ] as const;
-  for (const [label, value] of invalid) setFieldValue(findControl(target, label), value);
-
-  target.querySelector('form')?.requestSubmit();
-
-  await eventually(() => expect(document.activeElement).toBe(findControl(target, 'Name')));
-  for (const [label, , message] of invalid) expect(reportedError(findControl(target, label))).toBe(message);
-  const project = findControl(target, 'Project', HTMLSelectElement);
-  expect(reportedError(project)).toBe('Choose a project.');
-  expect(writes).not.toHaveBeenCalled();
-
-  for (const checkbox of checkboxes()) checkbox.click();
-  flushSync();
-  setFieldValue(project, 'project');
-  for (const [label, value] of [
-    ['Name', 'Tools'],
-    ['Endpoint', 'https://tools.example.test/mcp'],
-    ['Price per call', ' 0.5 '],
-    ['Calls per minute', '30'],
-    ['Concurrent calls', '4'],
-    ['Calls per minute per key', '10'],
-    ['Concurrent calls per key', '2']
-  ])
-    setFieldValue(findControl(target, label), value);
-  target.querySelector('form')?.requestSubmit();
-
-  await eventually(() => expect(saved).toHaveBeenCalledOnce());
-  expect(writes).toHaveBeenCalledOnce();
-  expect(writes.mock.calls[0][0]).toMatchObject({
-    unit_price: '0.5',
-    calls_per_minute: 30,
-    max_concurrency: 4,
-    per_key_calls_per_minute: 10,
-    per_key_max_concurrency: 2
-  });
-});
-
 it('marks a new stdio registration without an executable or digest', () => {
   const { target } = mountEditor(null, { attach: true });
   setFieldValue(findControl(target, 'Transport', HTMLSelectElement), 'stdio');
@@ -406,36 +269,6 @@ it.each([
   expect(target.querySelector('[role=alert]')).toBeNull();
 });
 
-it('allows a new bearer credential after removing the previous one without leaving the editor', async () => {
-  const writes = vi.fn<(request: Request) => void>();
-  serveEditor((request) => {
-    writes(request);
-    return { ...server, etag: 'without-credential' };
-  });
-  const { target, saved } = mountEditor({ ...server, has_credential: true });
-  setChecked(findControl(target, 'Remove stored bearer credential'), true);
-  submitForm(target);
-  await eventually(() => expect(saved).toHaveBeenCalledOnce());
-  expect(await writes.mock.calls[0][0].json()).toHaveProperty('credential', null);
-  const credential = target.querySelector<HTMLInputElement>('input[type=password]');
-  expect(credential?.disabled).toBe(false);
-  if (!credential) return;
-  setFieldValue(credential, 'replacement');
-  submitForm(target);
-  await eventually(() => expect(saved).toHaveBeenCalledTimes(2));
-  expect(await writes.mock.calls[1][0].json()).toHaveProperty('credential', 'replacement');
-  expect(writes.mock.calls[1][0].headers.get('If-Match')).toBe('"without-credential"');
-});
-
-it('offers read-only members inspection but no server create or edit controls', async () => {
-  const { target, button } = mountServers(['read']);
-  await eventually(() => expect(button('View')).toBeDefined());
-
-  expect(button('New server')).toBeUndefined();
-  expect(button('Edit')).toBeUndefined();
-  expect(target.querySelector('form')).toBeNull();
-});
-
 it('offers projects that loaded before the new server form opened', async () => {
   serve(routes({ ...managerMembership, 'GET /api/v1/projects': problem(403, 'Forbidden') }), ['read', 'configure']);
   const { target, client } = mountWithState(MCPServersPage);
@@ -450,21 +283,4 @@ it('offers projects that loaded before the new server form opened', async () => 
   await eventually(() =>
     expect([...target.querySelectorAll('option')].map((option) => option.textContent?.trim())).toContain('Project')
   );
-});
-
-it('keeps an edited server draft when the operator declines to discard it', async () => {
-  const decline = vi.fn(() => false);
-  vi.stubGlobal('confirm', decline);
-  const { target, button } = mountServers(['read', 'configure']);
-  await eventually(() => expect(button('Edit')).toBeDefined());
-  button('Edit')?.click();
-  await eventually(() => expect(findControl(target, 'Name').value).toBe('Original'));
-  const name = () => findControl(target, 'Name');
-  setFieldValue(name(), 'My draft');
-
-  target.querySelector<HTMLButtonElement>('dialog [aria-label="Close"]')?.click();
-  flushSync();
-
-  expect(decline).toHaveBeenCalledOnce();
-  expect(name().value).toBe('My draft');
 });

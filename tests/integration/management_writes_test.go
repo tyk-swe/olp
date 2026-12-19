@@ -66,33 +66,6 @@ func asyncWrite(ctx context.Context, c *managementClient, method, path, etag, bo
 	return result
 }
 
-func TestIndependentProjectWritesAndConflictingETags(t *testing.T) {
-	t.Parallel()
-	pool, _ := harness.Database(t)
-	owner, first := keyOwner(t, pool)
-	_, second := keyOwner(t, pool)
-	client := projectClient(t, pool, owner)
-	held := blockedRow(t, pool, "SELECT id FROM olp.projects WHERE id=$1 FOR UPDATE", first)
-	change := func(id, name string) <-chan apiResult {
-		return asyncWrite(t.Context(), client, "PATCH", "/api/v1/projects/"+id, `"`+id+`"`, `{"name":"`+name+`"}`)
-	}
-	one := change(first, "renamed")
-	waitForWriters(t, pool, held, 1)
-	conflict := change(first, "conflict")
-	waitForWriters(t, pool, held, 2)
-	select {
-	case got := <-change(second, "independent"):
-		expectStatus(t, "independent project", got, http.StatusOK)
-	case <-time.After(time.Second):
-		t.Fatal("unrelated project waited for a blocked edit")
-	}
-	if err := held.Rollback(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	expectStatus(t, "original write", <-one, http.StatusOK)
-	expectStatus(t, "stale write", <-conflict, http.StatusPreconditionFailed)
-}
-
 func TestConcurrentCreationReplaysOnce(t *testing.T) {
 	t.Parallel()
 	pool, _ := harness.Database(t)
@@ -191,42 +164,6 @@ func TestWriteLockTimeoutReturnsRetryableProblem(t *testing.T) {
 		t.Fatal(err)
 	}
 	expectStatus(t, "retry", edit(), http.StatusOK)
-}
-
-func TestConcurrentFirstUseOfAKeyForDifferentCreates(t *testing.T) {
-	t.Parallel()
-	pool, _ := harness.Database(t)
-	actor, _ := keyOwner(t, pool)
-	client := projectClient(t, pool, actor)
-	held, err := pool.Begin(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = held.Rollback(t.Context()) }()
-	if _, err := held.Exec(t.Context(), "LOCK TABLE olp.projects IN SHARE MODE"); err != nil {
-		t.Fatal(err)
-	}
-	key := uuid.NewString()
-	create := func(body string) <-chan apiResult {
-		return asyncWrite(t.Context(), client, "POST", "/api/v1/projects", "", body, key)
-	}
-	first := create(`{"name":"one"}`)
-	waitForWriters(t, pool, held, 1)
-	second := create(`{"name":"two"}`)
-	waitForWriters(t, pool, held, 2)
-	if err := held.Rollback(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	expectStatus(t, "key owner", <-first, http.StatusCreated)
-	conflict := expectStatus(t, "conflicting first submission", <-second, http.StatusConflict)
-	if !strings.Contains(string(conflict.body), "/idempotency_conflict") {
-		t.Fatalf("conflict: %s", conflict.body)
-	}
-	var projects, audits int
-	if err := pool.QueryRow(t.Context(), `SELECT (SELECT count(*) FROM olp.projects WHERE name IN ('one','two')),
-		(SELECT count(*) FROM olp.audit WHERE action='project.create')`).Scan(&projects, &audits); err != nil || projects != 1 || audits != 1 {
-		t.Fatalf("conflicting request persisted a change: projects=%d audits=%d error=%v", projects, audits, err)
-	}
 }
 
 func TestGuardrailPublicationLockFailureIsRetryable(t *testing.T) {

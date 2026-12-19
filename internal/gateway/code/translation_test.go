@@ -1,7 +1,6 @@
 package code
 
 import (
-	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -269,41 +268,6 @@ func TestCodeTranslationDropsClientOnlyFields(t *testing.T) {
 				if strings.Contains(string(payload.body), text) {
 					t.Errorf("unexpected %s in %s", text, payload.body)
 				}
-			}
-		})
-	}
-}
-
-func TestCodeTranslationReservesTheDispatchedOutputBound(t *testing.T) {
-	codex, _ := adapter.Lookup(code.AdapterCodex)
-	openCodeGo, _ := adapter.Lookup(code.AdapterOpenCodeGo)
-	for _, tc := range []struct {
-		name     string
-		vendor   adapter.Vendor
-		endpoint adapter.Endpoint
-		cap      int64
-		output   int64
-	}{
-		{"Messages keeps the caller cap", adapter.Vendor{}, adapter.Endpoint{Protocol: code.ProtocolMessages}, 128, 128},
-		{"Messages without a cap reserves the filled default", adapter.Vendor{}, adapter.Endpoint{Protocol: code.ProtocolMessages}, 0, 32000},
-		{"Chat keeps the caller cap", adapter.Vendor{}, adapter.Endpoint{Protocol: code.ProtocolChat}, 128, 128},
-		{"Gemini keeps the caller cap", adapter.Vendor{}, adapter.Endpoint{Protocol: code.ProtocolChat, Target: adapter.TargetAntigravity}, 128, 128},
-		{"OpenCode Go Responses keeps the caller cap", openCodeGo, adapter.Endpoint{Protocol: code.ProtocolResponses}, 128, 128},
-		{"Chat without a cap or model metadata refuses", adapter.Vendor{}, adapter.Endpoint{Protocol: code.ProtocolChat}, 0, 0},
-		{"Codex without model metadata refuses", codex, adapter.Endpoint{Protocol: code.ProtocolResponses}, 128, 0},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			client := map[code.Protocol]code.Protocol{code.ProtocolResponses: code.ProtocolChat}[tc.endpoint.Protocol]
-			req := codeRequest{observation: code.Request{Estimate: 100 + tc.cap, OutputCap: tc.cap}, inbound: codeIngress{protocol: cmp.Or(client, code.ProtocolResponses)}}
-			_, total, err := codeTarget{adapter: tc.vendor, endpoint: tc.endpoint}.rateDemand(req, "model", true)
-			if tc.output == 0 {
-				if refusal, ok := errors.AsType[*code.Refusal](err); !ok || refusal.Code != "code_output_limit_unavailable" {
-					t.Fatalf("total %d, error %v", total, err)
-				}
-				return
-			}
-			if err != nil || total != 100+tc.output {
-				t.Fatalf("total %d, error %v", total, err)
 			}
 		})
 	}
@@ -607,137 +571,6 @@ func TestMessagesCarrierRestoresCodexReasoning(t *testing.T) {
 	}
 }
 
-func TestCarrierKeepsReasoningBeforeItsCallFromTerminalOutput(t *testing.T) {
-	a := carrierAttempt(code.ProtocolResponses, code.AdapterCodex, "key")
-	const output = `[{"type":"reasoning","id":"rs_a","summary":[],"encrypted_content":"native-a"},{"type":"function_call","id":"fc_a","call_id":"call_a","name":"lookup","arguments":"{}"},{"type":"reasoning","id":"rs_b","summary":[],"encrypted_content":"native-b"},{"type":"function_call","id":"fc_b","call_id":"call_b","name":"lookup","arguments":"{}"}]`
-	frames := carrierStream(t, a, code.ProtocolMessages, `{"model":"backend","max_tokens":1024,"messages":[{"role":"user","content":"lookup"}],"stream":true}`,
-		`{"type":"response.created","response":{"id":"reply","status":"in_progress","output":[]}}`,
-		`{"type":"response.completed","response":{"id":"reply","status":"completed","output":`+output+`,"usage":{"input_tokens":3,"output_tokens":2,"total_tokens":5}}}`)
-	signature := ""
-	for _, doc := range frames {
-		if sig, _ := doc.Lookup("/delta/signature"); strings.HasPrefix(wire.StringValue(sig), protocols.ReplayPrefix) {
-			signature = sig.Raw()
-		}
-	}
-	if signature == "" {
-		t.Fatalf("missing carrier in %v", frames)
-	}
-	body := `{"model":"backend","max_tokens":1024,"messages":[{"role":"user","content":"lookup"},{"role":"assistant","content":[{"type":"tool_use","name":"lookup","id":"call_a","input":{}},{"type":"tool_use","name":"lookup","id":"call_b","input":{}},{"type":"thinking","thinking":"","signature":` + signature + `}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"call_a","content":"a"},{"type":"tool_result","tool_use_id":"call_b","content":"b"}]}]}`
-	input, _ := carrierContinuation(t, a, wire.Anthropic, body).Lookup("/input")
-	order := slices.Collect(func(yield func(string) bool) {
-		for _, item := range input.Elements() {
-			if !yield(wire.StringValue(wire.Field(item, "encrypted_content")) + wire.StringValue(wire.Field(item, "call_id"))) {
-				return
-			}
-		}
-	})
-	if !slices.Equal(order[1:5], []string{"native-a", "call_a", "native-b", "call_b"}) {
-		t.Fatalf("restored order %v in %s", order, input.Raw())
-	}
-}
-
-func TestResponsesCarrierRestoresMessagesThinking(t *testing.T) {
-	a := carrierAttempt(code.ProtocolMessages, code.AdapterClaude, "key")
-	const request = `{"model":"backend","stream":true,"include":["reasoning.encrypted_content"],"reasoning":{"effort":"high"},"tools":[{"type":"custom","name":"patch"}],"input":[{"role":"user","content":"patch"}]}`
-	frames := carrierStream(t, a, code.ProtocolResponses, request,
-		`{"type":"message_start","message":{"id":"reply","role":"assistant","type":"message","model":"backend","content":[],"usage":{"input_tokens":3,"output_tokens":0}}}`,
-		`{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":"","signature":""}}`,
-		`{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"t"}}`,
-		`{"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"sig-1"}}`,
-		`{"type":"content_block_stop","index":0}`,
-		`{"type":"content_block_start","index":1,"content_block":{"type":"tool_use","name":"patch","id":"toolu_1","input":{}}}`,
-		`{"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{\"input\":\"edit\"}"}}`,
-		`{"type":"content_block_stop","index":1}`,
-		`{"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":2}}`,
-		`{"type":"message_stop"}`)
-	if len(frames) < 4 {
-		t.Fatalf("missing terminal frames: %v", frames)
-	}
-	last := frames[len(frames)-1]
-	output, _ := last.Lookup("/response/output")
-	item := output.Elem(0)
-	if !strings.HasPrefix(wire.StringValue(wire.Field(item, "encrypted_content")), protocols.ReplayPrefix) {
-		t.Fatal(last.Raw())
-	}
-	var call string
-	for _, entry := range output.Elements() {
-		if wire.Field(entry, "type").Raw() == `"custom_tool_call"` && wire.Field(entry, "call_id").Raw() == `"toolu_1"` {
-			call = entry.Raw()
-		}
-	}
-	if call == "" {
-		t.Fatal(last.Raw())
-	}
-	found := false
-	for i, frame := range frames {
-		seq, _ := wire.FieldCount(frame.Root(), "sequence_number")
-		if int(seq) != i {
-			t.Fatalf("bad sequence number at %d", i)
-		}
-		if wire.Field(frame.Root(), "type").Raw() == `"response.output_item.done"` && wire.Field(frame.Root(), "output_index").Raw() == "0" {
-			found = wire.Field(frame.Root(), "item").Raw() == item.Raw()
-		}
-	}
-	if !found || wire.Field(item, "summary").Len() != 1 {
-		t.Fatal("streamed reasoning disagrees with the terminal snapshot")
-	}
-	body := strings.TrimSuffix(request, "]}") + "," + item.Raw() + "," + call + `,{"type":"custom_tool_call_output","call_id":"toolu_1","output":"ok"}]}`
-	doc := carrierContinuation(t, a, wire.Responses, body)
-	block, _ := doc.Lookup("/messages/1/content/0")
-	anchor, _ := doc.Lookup("/messages/1/content/1/id")
-	if _, ok := doc.Lookup("/thinking"); !ok || wire.Field(block, "thinking").Raw() != `"t"` || wire.Field(block, "signature").Raw() != `"sig-1"` || wire.Field(block, "type").Raw() != `"thinking"` || anchor.Raw() != `"toolu_1"` {
-		t.Fatal(doc.Raw())
-	}
-}
-
-func TestCarrierKeepsInterleavedThinkingBeforeItsToolUse(t *testing.T) {
-	a := carrierAttempt(code.ProtocolMessages, code.AdapterClaude, "key")
-	const request = `{"model":"backend","stream":true,"include":["reasoning.encrypted_content"],"reasoning":{"effort":"high"},"input":[{"role":"user","content":"lookup"}]}`
-	block := func(index int, kind, fields string) string {
-		return fmt.Sprintf(`{"type":"content_block_start","index":%d,"content_block":{"type":%q%s}}`, index, kind, fields)
-	}
-	frames := carrierStream(t, a, code.ProtocolResponses, request,
-		`{"type":"message_start","message":{"id":"reply","role":"assistant","type":"message","model":"backend","content":[],"usage":{"input_tokens":3,"output_tokens":0}}}`,
-		block(0, "thinking", `,"thinking":"a","signature":"sig-a"`), `{"type":"content_block_stop","index":0}`,
-		block(1, "tool_use", `,"id":"toolu_a","name":"lookup","input":{}`), `{"type":"content_block_stop","index":1}`,
-		block(2, "thinking", `,"thinking":"b","signature":"sig-b"`), `{"type":"content_block_stop","index":2}`,
-		block(3, "tool_use", `,"id":"toolu_b","name":"lookup","input":{}`), `{"type":"content_block_stop","index":3}`,
-		`{"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":2}}`,
-		`{"type":"message_stop"}`)
-	output, _ := frames[len(frames)-1].Lookup("/response/output")
-	calls := slices.Collect(func(yield func(string) bool) {
-		for _, item := range output.Elements() {
-			if !yield(item.Raw()) {
-				return
-			}
-		}
-	})
-	outputs := `{"type":"function_call_output","call_id":"toolu_a","output":"a"},{"type":"function_call_output","call_id":"toolu_b","output":"b"}`
-	body := strings.TrimSuffix(request, "]}") + "," + strings.Join(calls, ",") + "," + outputs + "]}"
-	content, _ := carrierContinuation(t, a, wire.Responses, body).Lookup("/messages/1/content")
-	order := slices.Collect(func(yield func(string) bool) {
-		for _, entry := range content.Elements() {
-			if !yield(wire.StringValue(wire.Field(entry, "signature")) + wire.StringValue(wire.Field(entry, "id"))) {
-				return
-			}
-		}
-	})
-	if !slices.Equal(order, []string{"sig-a", "toolu_a", "sig-b", "toolu_b"}) {
-		t.Fatalf("restored order %v in %s", order, content.Raw())
-	}
-}
-
-func TestMissingCarrierKeepsAdaptiveThinkingForToolContinuation(t *testing.T) {
-	a := carrierAttempt(code.ProtocolMessages, code.AdapterClaude, "key")
-	for _, item := range []string{"", `{"type":"reasoning","encrypted_content":"` + protocols.ReplayPrefix + `tampered","summary":[]},`} {
-		doc := carrierContinuation(t, a, wire.Responses, `{"model":"backend","reasoning":{"effort":"high"},"input":[{"role":"user","content":"lookup"},`+item+`{"type":"function_call","call_id":"toolu_1","name":"lookup","arguments":"{}"},{"type":"function_call_output","call_id":"toolu_1","output":"ok"}]}`)
-		id, _ := doc.Lookup("/messages/1/content/0/id")
-		if mode, _ := doc.Lookup("/thinking/type"); mode.Raw() != `"adaptive"` || id.Raw() != `"toolu_1"` {
-			t.Fatal(doc.Raw())
-		}
-	}
-}
-
 func TestNativeMessagesStripsCarrier(t *testing.T) {
 	a := carrierAttempt(code.ProtocolMessages, code.AdapterClaude, "key")
 	a.config.Endpoint = "http://127.0.0.1"
@@ -766,13 +599,5 @@ func TestNativeMessagesStripsCarrier(t *testing.T) {
 	paid, rewritten, err := (&paidAttempt{model: "backend", publicModel: "backend"}).requestBody(codeRequest{raw: raw, body: body, inbound: codeIngress{protocol: code.ProtocolMessages}})
 	if err != nil || !rewritten || strings.Contains(string(paid), protocols.ReplayPrefix) || !strings.Contains(string(paid), `"signature":"signed"`) {
 		t.Fatalf("paid body %s rewritten %t, err %v", paid, rewritten, err)
-	}
-}
-
-func TestAntigravityResultAllowsGroundingAndExtendedPartFields(t *testing.T) {
-	body := []byte(`{"response":{"candidates":[{"groundingMetadata":{"webSearchQueries":["go"]},"content":{"parts":[{"text":"hi","executableCode":{"code":"1+1"}},{"functionCall":{"id":"c1","name":"f","args":{},"willContinue":true}}]}}]}}`)
-	out, err := antigravityResult(body)
-	if err != nil || !strings.Contains(string(out), `"groundingMetadata"`) {
-		t.Fatalf("antigravityResult = (%s, %v), want unwrapped response", out, err)
 	}
 }

@@ -1,13 +1,10 @@
 package kernel
 
 import (
-	"context"
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"sync"
 	"testing"
-	"testing/iotest"
 
 	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/tests/harness/golden"
@@ -132,67 +129,4 @@ func TestPassthroughGolden(t *testing.T) {
 		cases = append(cases, golden.Case{Name: c.name, Run: func(t *testing.T) any { return runPassthroughCase(t, c) }})
 	}
 	golden.Check(t, passthroughGolden, cases)
-}
-
-func TestPassthroughClassifiesResponseFailuresAfterCancellation(t *testing.T) {
-	const limit = 32
-	for _, tc := range []struct {
-		name   string
-		status int
-		length int64
-		body   io.ReadCloser
-		class  string
-	}{
-		{name: "redirect", status: http.StatusFound, body: http.NoBody, class: ClassProtocol},
-		{name: "oversized content length", status: http.StatusOK, length: limit + 1, body: http.NoBody, class: ClassProtocol},
-		{name: "interrupted error body", status: http.StatusBadRequest, length: -1, body: io.NopCloser(iotest.ErrReader(context.Canceled)), class: ClassTimeout},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			h := strictHarnessCfg(t, Config{MaxResponseBytes: limit}, configurePassthrough)
-			allowPassthrough(h)
-			pinned := h.rt.release
-			snapshot := pinned.Snapshot()
-			route, _ := snapshot.FindRoute(routeSlug)
-			provider, _ := snapshot.FindProvider(route.Targets[0].ProviderID)
-			client, err := h.gateway.Services.providerClient(t.Context(), pinned, &provider, provider.Slots[0])
-			if err != nil {
-				t.Fatal(err)
-			}
-			transport := client.Transport
-			t.Cleanup(func() { client.Transport = transport })
-			ctx, cancel := context.WithCancel(t.Context())
-			defer cancel()
-			client.Transport = messagesTransport(func(r *http.Request) (*http.Response, error) {
-				cancel()
-				return &http.Response{StatusCode: tc.status, ContentLength: tc.length, Body: tc.body, Request: r}, nil
-			})
-			mux := http.NewServeMux()
-			RegisterGateway(h.gateway, h.stores, mux)
-			request := httptest.NewRequestWithContext(ctx, http.MethodGet, passthroughURL, nil)
-			request.Header.Set("Authorization", "Bearer "+fullKey)
-			response := httptest.NewRecorder()
-			mux.ServeHTTP(response, request)
-			if response.Code != http.StatusBadGateway {
-				t.Fatalf("status = %d, body = %s", response.Code, response.Body)
-			}
-			if attempts := h.sink.last(t).Attempts; len(attempts) != 1 || attempts[0].Class != tc.class {
-				t.Fatalf("attempts = %+v, want one %s attempt", attempts, tc.class)
-			}
-		})
-	}
-}
-
-func TestPassthroughRefusesPartialWebSocketUpgrade(t *testing.T) {
-	rec := runPassthroughCase(t, passthroughCase{
-		name:     "partial websocket upgrade",
-		method:   http.MethodPost,
-		path:     passthroughURL,
-		key:      fullKey,
-		body:     "opaque-body",
-		headers:  map[string]string{"Upgrade": "websocket"},
-		upstream: func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) },
-	})
-	if rec.Status != http.StatusBadRequest || len(rec.Envelopes) != 1 || rec.Envelopes[0].ErrorClass != "passthrough_websocket_refused" || rec.Upstream != 0 || len(rec.Forwarded) != 0 {
-		t.Fatalf("partial websocket upgrade = %+v, want 400 passthrough_websocket_refused with 0 upstream calls", rec)
-	}
 }

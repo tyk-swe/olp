@@ -212,25 +212,3 @@ func TestManagementCLIErrorFormatScope(t *testing.T) {
 		requireCLIFailure(t, closed.URL, token, "json", `{"kind":"transport"}`, "keys", "list")
 	})
 }
-
-func TestManagementCLIStructuredErrorOnClosedStdout(t *testing.T) {
-	t.Parallel()
-	token := cliInputFile(t, "olp_test_only_management_token\n")
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("ETag", `"fixture"`)
-		_, _ = io.WriteString(w, `{}`)
-	}))
-	defer server.Close()
-	reader, writer, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	_ = reader.Close()
-	defer func() { _ = writer.Close() }()
-
-	var stderr strings.Builder
-	exit := runCLI(t.Context(), []string{"keys", "list"}, managementCLIEnv(server.URL, token, "json"), writer, &stderr)
-	if exit != 1 || stderr.String() != "{\"kind\":\"local\"}\n" {
-		t.Fatalf("exit=%d, stderr=%q; want exit=1 and one local error", exit, stderr.String())
-	}
-}

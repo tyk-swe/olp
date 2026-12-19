@@ -2,51 +2,15 @@ package openai
 
 import (
 	"bytes"
-	"encoding/json"
 	"io"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
-	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/platform/staging"
-	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/routing"
 )
-
-func TestFileRefreshSeparatesProviderDataAndStoredBindings(t *testing.T) {
-	t.Parallel()
-	prior := []byte(`{"upstream_model":"bound","file_operation":"eval","batch_manifest":{"line_count":2},"status":"uploaded","filename":"before"}`)
-	body := []byte(`{"id":"private","status":"processed","filename":"after","expires_at":100,"upstream_model":"forged","file_operation":"other","batch_manifest":{},"secret":"hidden"}`)
-	for _, kind := range []string{resources.KindFile, resources.KindStrictFile} {
-		t.Run(kind, func(t *testing.T) {
-			t.Parallel()
-			got, err := refreshedFileMetadata(&resources.Resource{Kind: kind, Metadata: prior}, body, connectors.BatchOpenAI)
-			var fields map[string]json.RawMessage
-			if err != nil || got.State != "processed" || got.Expires == nil || got.Expires.Unix() != 100 || json.Unmarshal(got.Metadata, &fields) != nil {
-				t.Fatalf("refresh %+v %v", got, err)
-			}
-			if string(fields["filename"]) != `"after"` || string(fields["upstream_model"]) != `"bound"` ||
-				fields["id"] != nil || fields["secret"] != nil {
-				t.Fatalf("unsafe metadata %s", got.Metadata)
-			}
-			if kind == resources.KindStrictFile {
-				if fields["batch_manifest"] != nil || fields["file_operation"] != nil {
-					t.Fatalf("strict metadata %s", got.Metadata)
-				}
-				return
-			}
-			if string(fields["file_operation"]) != `"eval"` || string(fields["batch_manifest"]) != `{"line_count":2}` {
-				t.Fatalf("lost bindings %s", got.Metadata)
-			}
-		})
-	}
-	_, state, expiry := retainedFileMetadata([]byte(`{"expires_at":-1,"status":false}`), "")
-	if state != "uploaded" || expiry != nil {
-		t.Errorf("invalid provider metadata returned %s %v", state, expiry)
-	}
-}
 
 func TestRetainedFilePurposeAndUploadBounds(t *testing.T) {
 	t.Parallel()

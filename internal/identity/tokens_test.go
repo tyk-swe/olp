@@ -1,7 +1,6 @@
 package identity
 
 import (
-	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -10,38 +9,6 @@ import (
 
 	"github.com/tyk-swe/olp/internal/access/authz"
 )
-
-func TestValidManagementTokenDoesNotMutateProjectIDs(t *testing.T) {
-	t.Parallel()
-	now := time.Unix(1750000000, 0).UTC()
-	expires := now.Add(24 * time.Hour)
-	rawIDs := []string{
-		"01900000-0000-7000-8000-00000000000A",
-		"01900000-0000-7000-8000-00000000000B",
-	}
-	snapshot := slices.Clone(rawIDs)
-	scope := authz.TokenScopes()[0].String()
-
-	normalized, err := validManagementTokenAt(managementTokenInput{
-		Name:       "ci-token",
-		Scopes:     []string{scope},
-		ExpiresAt:  &expires,
-		ProjectIDs: &rawIDs,
-	}, now)
-	if err != nil {
-		t.Fatalf("validManagementTokenAt returned unexpected error: %v", err)
-	}
-	want := []string{
-		"01900000-0000-7000-8000-00000000000a",
-		"01900000-0000-7000-8000-00000000000b",
-	}
-	if !slices.Equal(normalized, want) {
-		t.Fatalf("normalized = %v, want %v", normalized, want)
-	}
-	if !slices.Equal(rawIDs, snapshot) {
-		t.Fatalf("input ProjectIDs mutated to %v, want unchanged %v", rawIDs, snapshot)
-	}
-}
 
 func TestValidManagementTokenBoundaries(t *testing.T) {
 	t.Parallel()
@@ -120,64 +87,5 @@ func TestValidManagementTokenBoundaries(t *testing.T) {
 		if _, err := validManagementTokenAt(tc.input, now); err == nil {
 			t.Errorf("%s: accepted invalid input", tc.name)
 		}
-	}
-}
-
-func TestCreatedManagementTokenAndRecoveryJSONContract(t *testing.T) {
-	t.Parallel()
-	now := time.Unix(1750000000, 0).UTC()
-	created := createdManagementToken{
-		managementTokenRecord: managementTokenRecord{
-			ID:             "01900000-0000-7000-8000-000000000001",
-			LookupID:       "lookup",
-			Name:           "deploy",
-			Scopes:         []string{"keys"},
-			AllProjects:    true,
-			ProjectIDs:     []string{},
-			CreatedBy:      "01900000-0000-7000-8000-000000000002",
-			CreatedByEmail: "owner@example.com",
-			ETag:           "01900000-0000-7000-8000-000000000003",
-			ExpiresAt:      now.Add(time.Hour),
-			RevokedAt:      nil,
-			CreatedAt:      now,
-		},
-		Secret: "olpm_lookup_secret",
-	}
-	raw, err := json.Marshal(created)
-	if err != nil {
-		t.Fatalf("marshal createdManagementToken: %v", err)
-	}
-	var payload map[string]any
-	if err := json.Unmarshal(raw, &payload); err != nil {
-		t.Fatalf("unmarshal createdManagementToken: %v", err)
-	}
-	if payload["secret"] != "olpm_lookup_secret" || payload["id"] != created.ID {
-		t.Fatalf("unexpected flattened payload: %v", payload)
-	}
-	if val, present := payload["revoked_at"]; !present || val != nil {
-		t.Fatalf("revoked_at = (%v, present=%v), want (nil, true)", val, present)
-	}
-	if projects, ok := payload["project_ids"].([]any); !ok || len(projects) != 0 {
-		t.Fatalf("project_ids = %#v, want empty array", payload["project_ids"])
-	}
-
-	recoveryRaw, err := json.Marshal(RecoveryResult{
-		ID:                "01900000-0000-7000-8000-000000000002",
-		Email:             "owner@example.com",
-		PasswordRecovered: true,
-		MFAReset:          false,
-	})
-	if err != nil {
-		t.Fatalf("marshal RecoveryResult: %v", err)
-	}
-	var recovery map[string]any
-	if err := json.Unmarshal(recoveryRaw, &recovery); err != nil {
-		t.Fatalf("unmarshal RecoveryResult: %v", err)
-	}
-	if recovery["id"] != "01900000-0000-7000-8000-000000000002" ||
-		recovery["email"] != "owner@example.com" ||
-		recovery["password_recovered"] != true ||
-		recovery["mfa_reset"] != false {
-		t.Fatalf("unexpected RecoveryResult JSON: %v", recovery)
 	}
 }

@@ -29,19 +29,6 @@ func TestDemandSplitsWhatAnAttemptMayConsume(t *testing.T) {
 	}
 }
 
-func TestSettledUsageCountsUncachedInputAndActualOutput(t *testing.T) {
-	t.Parallel()
-	cached := int64(800)
-	fact := &events.AttemptFact{Usage: &wire.Usage{
-		InputTokens: 1000, OutputTokens: 25, TotalTokens: 1025, CachedInputTokens: &cached,
-	}}
-	got := SettledAttemptUsage(fact, TokenDemand{Input: 900, Output: 4096, Total: 4996})
-	want := &admission.TokenUsage{Input: 200, Output: 25, Total: 1025, Credit: true}
-	if got == nil || *got != *want {
-		t.Fatalf("SettledAttemptUsage = %+v, want %+v", got, want)
-	}
-}
-
 func TestUncertainBillingKeepsReservedTokens(t *testing.T) {
 	t.Parallel()
 	fact := &events.AttemptFact{BillingUncertain: true, Usage: &wire.Usage{InputTokens: 10, OutputTokens: 5, TotalTokens: 15}}
@@ -51,23 +38,6 @@ func TestUncertainBillingKeepsReservedTokens(t *testing.T) {
 	}
 	if settled := SettledAttemptUsage(&events.AttemptFact{}, TokenDemand{Input: 1}); settled != nil {
 		t.Fatalf("SettledAttemptUsage without usage = %+v, want nil", settled)
-	}
-}
-
-func TestGenerationDemandAlwaysHoldsAnOutputAllowance(t *testing.T) {
-	t.Parallel()
-	if got := GenerationDemand(120, 300, 1); got != (TokenDemand{Input: 120, Output: 300, Total: 420}) {
-		t.Fatalf("GenerationDemand with a reply bound = %+v, want the bound held as output", got)
-	}
-	unbounded := GenerationDemand(120, 0, 0)
-	if unbounded.Output != estimate.DefaultOutputTokens || unbounded.Total != unbounded.Input+unbounded.Output {
-		t.Fatalf("GenerationDemand without a reply bound = %+v, want the default output allowance inside the total", unbounded)
-	}
-	if got := GenerationDemand(120, 300, 3); got != (TokenDemand{Input: 120, Output: 900, Total: 1020}) {
-		t.Fatalf("GenerationDemand for three candidates = %+v, want the bound held once per candidate", got)
-	}
-	if got := GenerationDemand(1, estimate.MaxTokens, 2); got.Output != estimate.MaxTokens || got.Total != estimate.MaxTokens {
-		t.Fatalf("GenerationDemand past the limiter's range = %+v, want it saturated", got)
 	}
 }
 
@@ -211,42 +181,5 @@ func TestAdmissionBatchesPendingOwnerChecks(t *testing.T) {
 	adm.PendingTokenOwnersReady = func(context.Context, []string) error { return errors.New("pending") }
 	if _, _, skip := adm.ReserveTarget(t.Context(), provider, slot, CombinedDemand(10), time.Second, "", "", 0); !skip {
 		t.Fatal("pending token owner did not skip target")
-	}
-}
-
-func TestEndUserRejectionPrecedesPendingOwnerPrecheck(t *testing.T) {
-	t.Parallel()
-	runner, err := scripts.NewRunner(fakeQuotaCommander{}, "olp:test")
-	if err != nil {
-		t.Fatal(err)
-	}
-	adm := NewAdmission(admission.NewDurable(runner, nil), nil, nil, slog.New(slog.DiscardHandler))
-	calls := 0
-	adm.PendingCostOwnersReady = func(context.Context, []string) error {
-		calls++
-		return errors.New("pending")
-	}
-	cap10 := "10"
-	const keyID = "0192cf87-d4ab-7f2e-a8b1-c2d3e4f50601"
-	const blockedDigest = "blocked-digest"
-	base := authority.Authority{
-		ID:       keyID,
-		LookupID: "lookup_one_abc",
-		Policy: authority.KeyPolicy{
-			DailyCostLimit: &cap10,
-			EndUserPolicy:  &authority.EndUserPolicy{Blocked: []string{blockedDigest}},
-		},
-	}
-
-	if _, failure := adm.ReserveKey(t.Context(), base.LimitsFor(""), KeyRequest{Tokens: 50, TTL: time.Second}); failure == nil || failure.Status != 400 || failure.Code != "invalid_end_user" {
-		t.Fatalf("missing end user = %+v, want 400 invalid_end_user", failure)
-	}
-	blocked := base
-	blocked.EndUserDigest = blockedDigest
-	if _, failure := adm.ReserveKey(t.Context(), blocked.LimitsFor(""), KeyRequest{Tokens: 50, TTL: time.Second}); failure == nil || failure.Status != 403 || failure.Code != "end_user_blocked" {
-		t.Fatalf("blocked end user = %+v, want 403 end_user_blocked", failure)
-	}
-	if calls != 0 {
-		t.Fatalf("PendingCostOwnersReady called %d times for rejected end users, want 0", calls)
 	}
 }

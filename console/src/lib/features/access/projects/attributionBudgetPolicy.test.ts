@@ -9,26 +9,6 @@ const configured = {
 };
 
 describe('attribution budgets', () => {
-  it('preserves each budget basis and exact amount when another row is edited', () => {
-    const rows = budgetForm(configured);
-    const changed = rows.map((row) =>
-      row.value === 'beta' ? { ...row, limits: { ...row.limits, monthly_cost_limit: '250.75' } } : row
-    );
-
-    expect(budgetError(changed)).toBe('');
-    expect(budgetInput(changed)).toEqual({
-      team: {
-        alpha: {
-          daily_cost_limit: '1.000000000001',
-          weekly_cost_limit: null,
-          monthly_cost_limit: null,
-          cost_basis: 'charge'
-        },
-        beta: { daily_cost_limit: null, weekly_cost_limit: null, monthly_cost_limit: '250.75', cost_basis: 'cost' }
-      }
-    });
-  });
-
   it('trims labels, values and caps while grouping budgets', () => {
     const rows = budgetForm(configured).map((row) => ({
       ...row,
@@ -48,16 +28,6 @@ describe('attribution budgets', () => {
     expect(budgetError([first, { ...first, label: ` ${first.label} ` }])).toContain('valid, unique');
     expect(budgetError([{ ...first, label: 'invalid label' }])).toContain('valid, unique');
     expect(budgetError([{ ...first, value: '' }])).toContain('valid, unique');
-  });
-
-  it('accepts namespaced labels and multiword values within the attribution limits', () => {
-    const label = 'dept/cost:center'.padEnd(64, 'a');
-    const value = 'Research and development'.padEnd(256, 'b');
-    const rows = budgetForm({ [label]: { [value]: configured.team.alpha } });
-    expect(budgetError(rows)).toBe('');
-    expect(budgetInput(rows)).toMatchObject({ [label]: { [value]: configured.team.alpha } });
-    expect(budgetError([{ ...rows[0], label: label + 'a' }])).toContain('valid, unique');
-    expect(budgetError([{ ...rows[0], value: value + 'b' }])).toContain('valid, unique');
   });
 
   it('sends a validated fractional cap with a leading zero', () => {

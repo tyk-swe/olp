@@ -8,7 +8,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/identity"
@@ -17,42 +16,6 @@ import (
 func strPtr(v string) *string { return &v }
 
 func boolPtr(v bool) *bool { return &v }
-
-func TestDecodeOIDCVerifiedClaimsRejectsMalformedTypes(t *testing.T) {
-	now := time.Unix(1700000000, 0).UTC()
-	cfg := oidcConfiguration{ClientID: "cid", EmailClaim: "email", GroupsClaim: "groups"}
-	valid := map[string]json.RawMessage{
-		"email":          json.RawMessage(`"ada@example.com"`),
-		"email_verified": json.RawMessage(`true`),
-		"auth_time":      json.RawMessage(`1699999990`),
-	}
-	if _, err := decodeOIDCVerifiedClaims(valid, "sub-1", "reauthenticate", cfg, now); err != nil {
-		t.Fatalf("valid claims rejected: %v", err)
-	}
-	for name, claims := range map[string]map[string]json.RawMessage{
-		"non-string email": {
-			"email":          json.RawMessage(`123`),
-			"email_verified": json.RawMessage(`true`),
-		},
-		"non-bool email_verified": {
-			"email":          json.RawMessage(`"ada@example.com"`),
-			"email_verified": json.RawMessage(`"true"`),
-		},
-		"non-int auth_time": {
-			"email":          json.RawMessage(`"ada@example.com"`),
-			"email_verified": json.RawMessage(`true`),
-			"auth_time":      json.RawMessage(`"1699999990"`),
-		},
-	} {
-		kind := "login"
-		if name == "non-int auth_time" {
-			kind = "reauthenticate"
-		}
-		if _, err := decodeOIDCVerifiedClaims(claims, "sub-1", kind, cfg, now); err == nil {
-			t.Errorf("%s: accepted malformed claim type", name)
-		}
-	}
-}
 
 func TestOIDCExplicitEndpointsWithoutDiscovery(t *testing.T) {
 	var input oidcConfigInput

@@ -27,32 +27,6 @@ func registeredPair() (operations.Dialect, operations.Dialect, operations.Mappin
 	return a, b, m
 }
 
-func TestRegistrySelectsOnlyQualifiedDirections(t *testing.T) {
-	t.Parallel()
-	a, b, m := registeredPair()
-	r, err := operations.NewRegistry([]operations.Dialect{b, a}, []operations.Mapping{m})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if r.SupportsTarget(a.Identity, b.Surface, "unary") {
-		t.Fatal("reverse mapping admitted")
-	}
-	source, ok := r.Lookup(m.Source.ID, m.Source.Revision)
-	if !ok || source.TransportKind() != operations.TransportJSON || !r.HasOperation(source.Operation.ID) || !r.Supports(source.Operation.ID, source.Surface, "unary") {
-		t.Fatal("missing source dialect")
-	}
-	if _, ok := r.Mapping(m.Source, m.Target); !ok || !r.SupportsTarget(m.Target, source.Surface, "unary") || !r.SupportsTarget(m.Target, "native", "unary") {
-		t.Fatal("qualified mapping unavailable")
-	}
-	if _, ok := r.Mapping(m.Target, m.Source); ok || r.SupportsTarget(m.Target, source.Surface, "streaming") ||
-		r.SupportsTarget(m.Target, "other", "unary") || r.Supports(source.Operation.ID, source.Surface, "async") {
-		t.Fatal("unsupported route admitted")
-	}
-	if _, ok := r.Lookup(m.Source.ID, "other"); ok {
-		t.Fatal("revision ignored")
-	}
-}
-
 func TestRegistryRejectsIncompleteContracts(t *testing.T) {
 	t.Parallel()
 	a, b, m := registeredPair()

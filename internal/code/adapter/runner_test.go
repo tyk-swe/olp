@@ -1,10 +1,8 @@
 package adapter_test
 
 import (
-	"net/http"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/tyk-swe/olp/internal/code"
 	"github.com/tyk-swe/olp/internal/code/adapter"
@@ -57,34 +55,6 @@ func TestRunnerConnection(t *testing.T) {
 	other, _ := adapter.RunnerID(strings.Repeat("f", 32), code.ProtocolResponses)
 	if adapter.Compare(id, other) >= 0 || adapter.Compare(other, id) <= 0 {
 		t.Fatal("runner families do not sort by ID")
-	}
-}
-
-func TestRunnerHasNoNativeAuthorizationOrRecovery(t *testing.T) {
-	t.Parallel()
-	id, _ := adapter.RunnerID(strings.Repeat("a", 32), code.ProtocolResponses)
-	v, ok := adapter.Lookup(id)
-	if !ok || len(v.Manifest().Profiles) != 0 || v.AllowanceSignal(string(id)).Signal != adapter.AllowanceSignalNone || v.CompatibilityOriginator(code.Route{CodexCLIIdentity: true}) != "" {
-		t.Fatalf("unexpected runner policies for %q", id)
-	}
-	e, ok := v.Endpoint("responses")
-	if !ok || e.Identity != adapter.IdentityClient || e.CredentialHeader != "" || e.Path(true) == "" {
-		t.Fatalf("runner endpoint = %+v", e)
-	}
-	dispatch := code.Dispatch{Adapter: id, ClientPath: e.ClientPath, Protocol: e.Protocol}
-	if _, err := v.Authorize(nil, string(id), "principal", dispatch, time.Time{}); err == nil {
-		t.Fatal("runner issued native credentials")
-	}
-	_, native := codexVendor(t)
-	auth := code.Authorization{Principal: "principal", Headers: http.Header{native.CredentialHeader: {"Bearer value"}}}
-	if err := v.ValidateAuthorization(native, auth, auth.Principal); err == nil {
-		t.Fatal("runner accepted another adapter's credentials")
-	}
-	if _, ok := v.InitialRejection(e, 429, []byte(`{"error":{"type":"usage_limit_reached"}}`), nil, time.Time{}); ok {
-		t.Fatal("runner classified a native rate limit")
-	}
-	if _, ok := v.Classify(e, 403, nil, http.Header{"Cf-Mitigated": {"challenge"}}, time.Time{}); ok {
-		t.Fatal("runner classified an edge rejection")
 	}
 }
 

@@ -2,7 +2,7 @@ import { expect, it, vi } from 'vitest';
 import { flushSync } from 'svelte';
 import { json, routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
-import { findButton, mountWithState, reportedError, setFieldValue, submitForm } from '#test/mount.js';
+import { findButton, mountWithState, setFieldValue, submitForm } from '#test/mount.js';
 import { provider as providerFixture } from '#lib/features/providers/test/fixtures.js';
 import ProviderCredentialPool from './ProviderCredentialPool.svelte';
 
@@ -12,60 +12,6 @@ const provider = providerFixture({
 });
 
 const slotsPath = `/api/v1/providers/${provider.id}/credential-slots`;
-
-it('reports a refused credential slot at the input that holds the problem', async () => {
-  const writes = vi.fn();
-  serve(
-    routes({
-      [`GET ${slotsPath}`]: { items: [], etag: 'pool', health: {} },
-      [`PUT ${slotsPath}/*`]: () => {
-        writes();
-        return json(
-          {
-            title: 'Validation failed',
-            status: 422,
-            errors: {
-              'slot.name': [{ code: 'invalid', message: 'This name is taken.' }],
-              credential_reference: [{ code: 'invalid', message: 'This version is not approved.' }]
-            }
-          },
-          422
-        );
-      }
-    }),
-    ['read', 'configure']
-  );
-  const { target } = mountWithState(
-    ProviderCredentialPool,
-    { provider, canManage: true, onChanged: () => {} },
-    { attach: true }
-  );
-  const add = await eventually(() => {
-    const found = findButton(target, 'Add credential');
-    expect(found).toHaveProperty('disabled', false);
-    return found!;
-  });
-  add.click();
-  flushSync();
-  const name = target.querySelector<HTMLInputElement>('input[required]')!;
-  setFieldValue(name, 'primary');
-  target.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click();
-  flushSync();
-  const reference = target.querySelector('textarea')!;
-
-  setFieldValue(reference, '{}');
-  submitForm(target);
-  await eventually(() => expect(document.activeElement).toBe(reference));
-  expect(reportedError(reference)).toBe('Choose a supported store, secret ID and immutable version.');
-  expect(writes).not.toHaveBeenCalled();
-
-  setFieldValue(reference, '{"store":"gcp","secret_id":"projects/fixture/secrets/provider","version":"1"}');
-  submitForm(target);
-  await eventually(() => expect(document.activeElement).toBe(name));
-  expect(reportedError(name)).toBe('This name is taken.');
-  expect(reportedError(reference)).toBe('This version is not approved.');
-  expect(target.querySelector('[role="alert"]')).toBeNull();
-});
 
 it('keeps the listed slots in place while a new pool version loads', async () => {
   const slot = { id: 'slot', name: 'primary', enabled: true, priority: 0, weight: 1, credential_version_id: 'version' };

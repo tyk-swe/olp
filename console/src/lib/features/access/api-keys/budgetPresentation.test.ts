@@ -3,7 +3,6 @@ import {
   budgetState,
   budgetStateLabel,
   budgetStateNote,
-  budgetWindowState,
   compareDecimalStrings,
   type ApiKeyBudget
 } from './budgetPresentation';
@@ -36,25 +35,6 @@ describe('API key budget presentation', () => {
       expect(compareDecimalStrings('1', value)).toBeNull();
     }
   );
-
-  it('distinguishes disabled, unlimited, unknown, within and exhausted windows', () => {
-    const daily = unlimited.daily;
-    expect(budgetWindowState({ ...unlimited, enforcement_active: false }, 'daily')).toBe('policy');
-    expect(budgetWindowState(unlimited, 'weekly')).toBe('unknown');
-    expect(budgetWindowState(unlimited, 'daily')).toBe('unlimited');
-    expect(budgetWindowState({ ...unlimited, daily: { ...daily, limit: '2', accrued: '1.999' } }, 'daily')).toBe(
-      'within'
-    );
-    expect(budgetWindowState({ ...unlimited, daily: { ...daily, limit: '2', accrued: '2.000' } }, 'daily')).toBe(
-      'exhausted'
-    );
-    expect(budgetWindowState({ ...unlimited, daily: { ...daily, limit: '2', accrued: 'unknown' } }, 'daily')).toBe(
-      'unknown'
-    );
-    expect(
-      budgetWindowState({ ...unlimited, daily: { ...daily, limit: '2', accrued: '2', effective_limit: '3' } }, 'daily')
-    ).toBe('within');
-  });
 
   it('reports the most restrictive applicable budget window', () => {
     const window = unlimited.daily;

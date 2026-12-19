@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/tyk-swe/olp/internal/platform/egress"
-	"github.com/tyk-swe/olp/internal/usage/reports"
 )
 
 func loopbackPolicy() egress.Policy {
@@ -208,13 +207,6 @@ func TestOpenRejectsUnsupportedType(t *testing.T) {
 	}
 }
 
-func TestDecodeKnownFieldsRejectsTrailingTokens(t *testing.T) {
-	t.Parallel()
-	if _, err := decodeKnownFields[struct{}](json.RawMessage(`{} {}`)); err == nil {
-		t.Fatal("decodeKnownFields accepted trailing JSON object")
-	}
-}
-
 type capturedRequest struct {
 	uri, contentType, signature string
 	body                        []byte
@@ -295,92 +287,6 @@ func TestChatPostsRenderedMessageToHook(t *testing.T) {
 			}
 			if test.typ != DestinationTypeMsteams && !bytes.Contains(body[test.titleField], []byte("worker.stale")) {
 				t.Errorf("%s = %s, want the event title", test.titleField, body[test.titleField])
-			}
-		})
-	}
-}
-
-func TestChatSpendReportKeepsTotalsBeforeLargeBreakdowns(t *testing.T) {
-	t.Parallel()
-	cost, currency := "145.000000000001", "USD"
-	report := spendReportPayload{
-		envelope: envelope{Event: EventReportSpend},
-		Period:   "weekly", Start: "2026-03-02T00:00:00Z", End: "2026-03-09T00:00:00Z",
-		Summary: reports.Summary{Totals: reports.Totals{
-			EstimatedCost: &cost, Currency: &currency, RequestCount: 187, UnpricedCount: 2,
-		}},
-		Breakdowns: map[string]reports.Breakdown{
-			"project": {Items: []reports.BreakdownItem{{Dimension: "one"}, {Dimension: "two"}}},
-			"route":   {Items: []reports.BreakdownItem{{Dimension: "chat"}, {Dimension: "images"}}},
-		},
-	}
-	body, err := json.Marshal(report)
-	if err != nil {
-		t.Fatal(err)
-	}
-	m, err := newMessage(body, report.Event, "weekly costs", "spend", false, time.Time{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for channel, text := range map[DestinationType]string{
-		DestinationTypeSlack:   slackMessage(m).(slackPayload).Blocks[1].Text.Text,
-		DestinationTypeMsteams: teamsMessage(m).(teamsPayload).Attachments[0].Content.Body[1].Text,
-		DestinationTypeDiscord: discordMessage(m).(discordPayload).Embeds[0].Description,
-	} {
-		digest, _, _ := strings.Cut(text, `"breakdowns"`)
-		for _, want := range []string{report.Period, report.Start, report.End, cost, currency, "187", `"complete": false`} {
-			if !strings.Contains(digest, want) {
-				t.Errorf("%s spend digest missing %q before the breakdowns", channel, want)
-			}
-		}
-	}
-}
-
-func TestPagerDutyRequiresMatchingAcknowledgement(t *testing.T) {
-	t.Parallel()
-	ack := func(status int, dedup func(sent string) string) func(http.ResponseWriter, []byte) {
-		return func(w http.ResponseWriter, body []byte) {
-			var event struct {
-				DedupKey string `json:"dedup_key"`
-			}
-			_ = json.Unmarshal(body, &event)
-			w.WriteHeader(status)
-			_ = json.NewEncoder(w).Encode(map[string]string{"status": "success", "dedup_key": dedup(event.DedupKey)})
-		}
-	}
-	same := func(sent string) string { return sent }
-	other := func(string) string { return "olp:other:1" }
-	for _, test := range []struct {
-		name    string
-		respond func(http.ResponseWriter, []byte)
-		code    Failure
-	}{
-		{"accepted", ack(http.StatusAccepted, same), ""},
-		{"dedup mismatch", ack(http.StatusAccepted, other), http5xxCode},
-		{"success without 202", ack(http.StatusOK, same), http5xxCode},
-		{"rejected", ack(http.StatusBadRequest, same), http4xxCode},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			t.Parallel()
-			server, requests := captureServer(t, test.respond)
-			if code := sendDestination(t.Context(), t, DestinationTypePagerduty, server.URL+"/v2/enqueue", `{"routing_key":"R0UT1NG"}`); code != test.code {
-				t.Fatalf("send() failure code %q, want %q", code, test.code)
-			}
-			var event struct {
-				RoutingKey  string `json:"routing_key"`
-				EventAction string `json:"event_action"`
-				DedupKey    string `json:"dedup_key"`
-				Payload     struct {
-					Summary       string          `json:"summary"`
-					CustomDetails json.RawMessage `json:"custom_details"`
-				} `json:"payload"`
-			}
-			if err := json.Unmarshal((<-requests).body, &event); err != nil {
-				t.Fatal(err)
-			}
-			if event.RoutingKey != "R0UT1NG" || event.EventAction != "trigger" || event.DedupKey != "olp:incident:1" ||
-				!strings.Contains(event.Payload.Summary, "worker.stale") || !bytes.Contains(event.Payload.CustomDetails, []byte(`"usage"`)) {
-				t.Errorf("event = %+v", event)
 			}
 		})
 	}

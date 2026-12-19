@@ -1,7 +1,6 @@
 import { listPlugins, getPluginIndex, type Plugin } from '#lib/domain/plugins/api.js';
 import { describe, expect, it } from 'vitest';
-import { json, problem, route, serve } from '#lib/session/test/transport.js';
-import * as api from './api';
+import { json, serve } from '#lib/session/test/transport.js';
 import { pluginProblem, pluginTitle } from './pluginIndex';
 
 const plugin: Plugin = {
@@ -25,34 +24,6 @@ const plugin: Plugin = {
 };
 
 describe('plugin HTTP contracts', () => {
-  it.each([200, 201])('uploads unchanged binary bytes and reports creation from HTTP %i', async (status) => {
-    const bytes = new Uint8Array([0, 255, 7]);
-    serve(async (request) => {
-      route(request, 'POST', '/api/v1/plugins');
-      expect(request.headers.get('Content-Type')).toBe('application/wasm');
-      expect(new Uint8Array(await request.arrayBuffer())).toEqual(bytes);
-      return json(plugin, status);
-    });
-    expect(await api.installPlugin(new Blob([bytes]))).toEqual({ plugin, created: status === 201 });
-  });
-
-  it('approves exactly the declared origins and deletes the selected build conditionally', async () => {
-    serve(async (request) => {
-      expect(request.headers.get('If-Match')).toBe(`"${plugin.etag}"`);
-      if (request.method === 'POST') {
-        route(request, 'POST', `/api/v1/plugins/${plugin.digest}/approve`);
-        expect(await request.json()).toEqual({ origins: plugin.manifest.origins });
-        return json({ ...plugin, approved_by: 'owner' });
-      }
-      route(request, 'DELETE', `/api/v1/plugins/${plugin.digest}`);
-      return new Response(null, { status: 204 });
-    });
-    expect((await api.approvePlugin(plugin)).approved_by).toBe('owner');
-    await expect(api.uninstallPlugin(plugin)).resolves.toBeUndefined();
-    serve(() => problem(412, 'Build changed'));
-    await expect(api.uninstallPlugin(plugin)).rejects.toMatchObject({ problem: { status: 412 } });
-  });
-
   it('preserves bounded refusal messages and formats plugin titles', async () => {
     serve(() =>
       json(

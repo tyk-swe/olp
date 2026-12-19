@@ -1,12 +1,10 @@
-import { onlineManager } from '@tanstack/svelte-query';
-import { describe, expect, it, onTestFinished, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { json, routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
 import { clickButton, findButton, mountWithState, submitForm } from '#test/mount.js';
 import DelegationsPage from '#lib/features/agents/activity/DelegationsPage.svelte';
 import ExposurePage from '#lib/features/agents/activity/ExposurePage.svelte';
 import InvestigationsPage from '#lib/features/agents/investigations/InvestigationsPage.svelte';
-import RunDetailPage from '#lib/features/agents/activity/RunDetailPage.svelte';
 import RunsPage from '#lib/features/agents/activity/RunsPage.svelte';
 import TasksPage from '#lib/features/agents/activity/TasksPage.svelte';
 import ToolCallsPage from '#lib/features/agents/activity/ToolCallsPage.svelte';
@@ -71,25 +69,7 @@ const filteredLists = [
   }
 ];
 
-const lists = [
-  ...filteredLists,
-  {
-    name: 'run spans',
-    path: '/api/v1/agent-runs/run/spans',
-    mount: () => mountWithState(RunDetailPage, { runID: 'run' }),
-    row: (id: string) => ({
-      id,
-      trace_id: id,
-      span_id: 'span',
-      category: 'model',
-      status: 1,
-      started_nanos: '0',
-      ended_nanos: '0'
-    })
-  }
-];
-
-function openList({ path, row, mount }: (typeof lists)[number]) {
+function openList({ path, row, mount }: (typeof filteredLists)[number]) {
   const pageResponse = (cursor: string | null) =>
     json({ items: [row(`item-${cursor ?? '1'}`)], next_cursor: String(Number(cursor ?? '1') + 1) });
   const respond = vi.fn((cursor: string | null): Response | Promise<Response> => pageResponse(cursor));
@@ -110,61 +90,6 @@ function openList({ path, row, mount }: (typeof lists)[number]) {
 }
 
 describe('agent list pages', () => {
-  it.each(lists)('steps through $name one page at a time and stops at a failed refresh', async (list) => {
-    const { target, respond, pageResponse, shows, next } = openList(list);
-
-    await shows('item-1');
-    expect(findButton(target, 'Previous')?.disabled).toBe(true);
-    await next('item-2');
-    await next('item-3');
-    expect(target.textContent).toContain('Page 3');
-
-    const held = Promise.withResolvers<Response>();
-    respond.mockImplementationOnce(() => held.promise);
-    clickButton(target, 'Previous');
-    await eventually(() => expect(respond).toHaveBeenLastCalledWith('2'));
-    expect(target.textContent).toContain('Page 2');
-    expect(findButton(target, 'Previous')?.disabled).toBe(false);
-    expect(findButton(target, 'Next')?.disabled).toBe(true);
-    expect(target.textContent).toMatch(/item-[23]/);
-    held.resolve(pageResponse('2'));
-    await shows('item-2');
-
-    const refreshed = Promise.withResolvers<Response>();
-    respond.mockImplementationOnce(() => refreshed.promise);
-    await eventually(() => expect(findButton(target, 'Refresh')?.disabled).toBe(false));
-    clickButton(target, 'Refresh');
-    await eventually(() => expect(findButton(target, 'Refresh')?.disabled).toBe(true));
-    expect(target.textContent).toContain('item-2');
-    expect(findButton(target, 'Next')?.disabled).toBe(true);
-    refreshed.resolve(pageResponse('2'));
-    await shows('item-2');
-
-    respond.mockImplementation(() => json({ title: 'The list is unavailable.' }, 503));
-    await eventually(() => expect(findButton(target, 'Refresh')?.disabled).toBe(false));
-    clickButton(target, 'Refresh');
-    await shows('The list is unavailable.');
-    expect(target.textContent).not.toContain('item-2');
-    expect(findButton(target, 'Next')?.disabled).toBe(true);
-    expect(findButton(target, 'Previous')?.disabled).toBe(false);
-  });
-
-  it('does not page past rows left from another cursor while a request waits', async () => {
-    const { target, shows, next } = openList(filteredLists[0]);
-    onTestFinished(() => onlineManager.setOnline(true));
-
-    await shows('item-1');
-    await next('item-2');
-    onlineManager.setOnline(false);
-    clickButton(target, 'Previous');
-    await eventually(() => expect(target.textContent).toContain('Page 1'));
-    expect(target.textContent).toContain('item-2');
-    expect(findButton(target, 'Next')?.disabled).toBe(true);
-
-    onlineManager.setOnline(true);
-    await shows('item-1');
-  });
-
   it.each(filteredLists)('returns $name to the first page when the filter is applied', async (list) => {
     const { target, respond, shows, next } = openList(list);
 

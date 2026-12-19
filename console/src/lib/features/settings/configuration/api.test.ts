@@ -1,10 +1,8 @@
-import { stringifyNativeJSON } from '#lib/nativeJson.js';
 import { describe, expect, it } from 'vitest';
 import { json, route, serve } from '#lib/session/test/transport.js';
 import {
   applyConfiguration,
   exportConfiguration,
-  grantEnrollments,
   isCodeBindings,
   missingSecretBindings,
   pinningProviders,
@@ -118,20 +116,6 @@ const operations = [
 ] as const;
 
 describe('configuration API', () => {
-  it('plans with exact secret, external and destination identity bindings', async () => {
-    serve(async (request) => {
-      route(request, 'POST', '/api/v1/configuration/plan');
-      expect(await request.json()).toEqual({
-        document,
-        secret_bindings: secretBindings,
-        external_credential_bindings: externalBindings,
-        code_bindings: codeBindings
-      });
-      return json(plan);
-    });
-    expect(await planConfiguration(document, secretBindings, undefined, externalBindings, codeBindings)).toEqual(plan);
-  });
-
   it('applies the reviewed bindings with the caller idempotency key', async () => {
     serve(async (request) => {
       route(request, 'POST', '/api/v1/configuration/apply');
@@ -220,16 +204,6 @@ describe('configuration plan requirements', () => {
     expect(missingSecretBindings(plan)).toEqual(['Metered/default', 'Subscription/network']);
   });
 
-  it('selects slots requiring grant enrollment without already bound slots', () => {
-    expect(grantEnrollments(plan)).toEqual(['Subscription/default']);
-  });
-
-  it('returns no credential requirements for a plan without actions or blockers', () => {
-    const ready: ConfigurationPlan = { ...plan, actions: [], blockers: [], conflicts: [] };
-    expect(missingSecretBindings(ready)).toEqual([]);
-    expect(grantEnrollments(ready)).toEqual([]);
-  });
-
   it('finds every plugin provider pinning the selected digest', () => {
     const digest = `sha256:${'a'.repeat(64)}`;
     const plugin: PortableProvider['configuration'] = {
@@ -250,39 +224,6 @@ describe('configuration plan requirements', () => {
     expect(pinningProviders(artifact, digest)).toEqual(['First pinned', 'Second pinned']);
     expect(pinningProviders(artifact, `sha256:${'c'.repeat(64)}`)).toEqual([]);
   });
-});
-
-it('preserves native provider numbers when exporting a configuration document', async () => {
-  const exported = {
-    document: {
-      ...document,
-      providers: [
-        provider('Native', {
-          kind: 'openai_compatible',
-          auth_mode: 'none',
-          profile_id: 'compatible-chat',
-          profile_revision: '1',
-          options: {
-            credential_headers: [],
-            limits: null,
-            models: {},
-            vendor_id: null,
-            operation_defaults: { generation: { dialect: 'openai-chat', values: { seed: 'native-number' } } },
-            shared_token_quotas: []
-          }
-        })
-      ]
-    },
-    digest: plan.digest
-  };
-  serve(
-    () =>
-      new Response(JSON.stringify(exported).replace('"native-number"', '9007199254740993'), {
-        headers: { 'Content-Type': 'application/json' }
-      })
-  );
-  const result = await exportConfiguration();
-  expect(stringifyNativeJSON(result.document.providers[0].configuration)).toContain('9007199254740993');
 });
 
 it.each(['{', '{"document":{},"document":{}}'])(

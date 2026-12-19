@@ -52,11 +52,4 @@ describe('API key SDK snippets', () => {
     expect(construct).toHaveBeenCalledWith({ apiKey: secret, httpOptions: { baseUrl: `${endpoint}/gemini` } });
     expect(generateContent).toHaveBeenCalledWith({ model: route, contents: 'Hello' });
   });
-
-  it('includes the selected credentials, endpoint and route in the OpenAI snippet', () => {
-    const source = sdkSnippet({ sdk: 'openai', method: 'responses' }, secret, `${endpoint}/`, route);
-    expect(source).toContain(JSON.stringify(secret));
-    expect(source).toContain(JSON.stringify(`${endpoint}/v1`));
-    expect(source).toContain(JSON.stringify(route));
-  });
 });

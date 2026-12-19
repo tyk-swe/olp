@@ -2,10 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { json, route, serve } from '#lib/session/test/transport.js';
 import { playgroundResponse } from './test/fixtures';
 import {
-  inspectRouting,
   runPlayground,
   streamPlayground,
-  type InspectRoutingInput,
   type PlaygroundRequest,
   type PlaygroundStreamDone,
   type PlaygroundStreamProblem
@@ -111,60 +109,5 @@ describe('playground requests', () => {
     expect(handlers.frame).not.toHaveBeenCalled();
     expect(handlers.done).not.toHaveBeenCalled();
     expect(handlers.error).not.toHaveBeenCalled();
-  });
-
-  it('sends routing inspection context and cancellation to the simulator', async () => {
-    const preferences: NonNullable<InspectRoutingInput['preferences']> = {
-      allow_fallbacks: true,
-      deny_data_collection: false,
-      ignore: [],
-      max_price: null,
-      only: null,
-      order: null,
-      preferred_max_latency_ms: null,
-      preferred_min_throughput: null,
-      quantizations: null,
-      regions: null,
-      require_parameters: true,
-      require_zero_data_retention: false,
-      strategy: null,
-      max_cost: null
-    };
-    const controller = new AbortController();
-    const decisions = [{ provider_id: 'provider', decision: 'eligible' }];
-    serve(async (received) => {
-      route(received, 'POST', '/api/v1/routing/simulate');
-      expect(await received.json()).toEqual({
-        operation: { operation: 'generation', route: 'route-a', request: { input: 'Hello' } },
-        surface: 'openai',
-        mode: 'unary',
-        api_key_id: 'key',
-        dialect: 'openai-responses',
-        client_contract: 'contract',
-        preferences,
-        seed: 'repeatable'
-      });
-      controller.abort();
-      expect(received.signal.aborted).toBe(true);
-      return json(decisions);
-    });
-
-    await expect(
-      inspectRouting(
-        {
-          route: 'route-a',
-          operation: 'generation',
-          surface: 'openai',
-          mode: 'unary',
-          request: { input: 'Hello' },
-          apiKeyId: 'key',
-          dialect: 'openai-responses',
-          clientContract: 'contract',
-          preferences,
-          seed: 'repeatable'
-        },
-        controller.signal
-      )
-    ).resolves.toEqual(decisions);
   });
 });

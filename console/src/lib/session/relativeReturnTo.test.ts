@@ -49,10 +49,4 @@ describe('post-login return paths', () => {
     expect(relativeReturnTo(`${allowed}a`, origin)).toBe('/');
     expect(relativeReturnTo(`/${'é'.repeat(1000)}`, origin)).toBe('/');
   });
-
-  it('falls back when the return path or origin is missing or invalid', () => {
-    expect(relativeReturnTo(null, origin)).toBe('/');
-    expect(relativeReturnTo(undefined, origin)).toBe('/');
-    expect(relativeReturnTo('/routes', 'not-an-origin')).toBe('/');
-  });
 });

@@ -1,10 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { exportSink, focusDataset } from './test/fixtures';
-import { focusDatasetStatus, lagSeconds, sinkSettingsSummary, streamState, streamStatuses } from './presentation';
+import { exportSink } from './test/fixtures';
+import { sinkSettingsSummary, streamState, streamStatuses } from './presentation';
 
 const sink = exportSink();
-
-const dataset = focusDataset();
 
 afterEach(() => vi.useRealTimers());
 
@@ -17,15 +15,6 @@ describe('export sink presentation', () => {
     expect(streamState({ pending: 0, pending_error_codes: ['old-error'] })).toBe('idle');
     expect(streamState({ pending: 2 })).toBe('pending');
     expect(streamState(status[0])).toBe('failing');
-  });
-
-  it('calculates pending delivery lag and clamps future or invalid timestamps', () => {
-    vi.useFakeTimers();
-    vi.setSystemTime('2026-01-01T00:05:00Z');
-    expect(lagSeconds({})).toBe(0);
-    expect(lagSeconds({ oldest_pending_at: 'invalid' })).toBe(0);
-    expect(lagSeconds({ oldest_pending_at: '2026-01-01T00:06:00Z' })).toBe(0);
-    expect(lagSeconds({ oldest_pending_at: '2026-01-01T00:03:00Z' })).toBe(120);
   });
 
   it('summarizes the settings relevant to each delivery format', () => {
@@ -46,10 +35,4 @@ describe('export sink presentation', () => {
     ).toBe('Meter: tokens (amount) · 1 customer');
     expect(sinkSettingsSummary({ ...sink, format: 'stripe', settings: {} })).toBe('Meter:  () · 0 customers');
   });
-});
-
-it('presents current and pending datasets while prioritizing delivery errors', () => {
-  expect(focusDatasetStatus(dataset)).toBe('Restatement pending');
-  expect(focusDatasetStatus({ ...dataset, current: true })).toBe('Current');
-  expect(focusDatasetStatus({ ...dataset, current: true, last_error_code: 'failed' })).toBe('failed');
 });

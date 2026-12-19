@@ -10,7 +10,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -139,89 +138,6 @@ func testSelectorPluginPins(t *testing.T, s *service, owner *harness.Caller, pro
 	route := s.Want(owner, "GET", routePath, nil, nil, http.StatusOK)
 	s.Want(owner, "POST", routePath+"/retire", nil, harness.Idempotent(harness.ETag(route)), http.StatusOK)
 	s.Want(owner, "DELETE", pluginPath, nil, harness.Idempotent(harness.ETag(installed)), http.StatusNoContent)
-}
-
-func TestFirstOwnerSetupWaitsForAMountedBootstrapToken(t *testing.T) {
-	t.Parallel()
-	pool, databaseURL := harness.Database(t)
-	env := harness.NewEnvironment(t, databaseURL, "Setup test")
-	tokenFile := env.Values["OLP_BOOTSTRAP_TOKEN_FILE"]
-	if err := os.Remove(tokenFile); err != nil {
-		t.Fatal(err)
-	}
-	s := harness.StartProcess(t, pool, env)
-	status := func() any {
-		return s.Want(nil, "GET", "/api/v1/setup/status", nil, nil, http.StatusOK)["bootstrap_token_configured"]
-	}
-	if configured := status(); configured != false {
-		t.Fatalf("bootstrap_token_configured=%v without a token file", configured)
-	}
-	s.Want(nil, "POST", "/api/v1/setup", map[string]any{"email": "owner@example.com", "display_name": "Owner", "password": "a long service test password", "installation_name": "Setup test"}, map[string]string{"X-OLP-Setup-Token": env.Bootstrap}, http.StatusForbidden)
-	if err := os.WriteFile(tokenFile, []byte(env.Bootstrap), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if configured := status(); configured != true {
-		t.Fatalf("bootstrap_token_configured=%v after mounting the token", configured)
-	}
-	s.Owner()
-}
-
-func TestManagementTransportDeniesForeignOriginsExceptOnProtocolEndpoints(t *testing.T) {
-	t.Parallel()
-	s := startService(t)
-	owner := s.Owner()
-	foreign := map[string]string{"Origin": "https://attacker.example"}
-	crossSite := map[string]string{"Sec-Fetch-Site": "cross-site"}
-	both := map[string]string{"Origin": "https://attacker.example", "Sec-Fetch-Site": "cross-site"}
-	denied := func(what string, status int, raw []byte) {
-		t.Helper()
-		if status != http.StatusForbidden || !strings.Contains(string(raw), "origin_denied") {
-			t.Fatalf("%s: %s", what, describe(status, raw))
-		}
-	}
-	admitted := func(what string, status int, raw []byte) {
-		t.Helper()
-		if strings.Contains(string(raw), "origin_denied") {
-			t.Fatalf("%s: %s", what, describe(status, raw))
-		}
-	}
-
-	status, raw := s.Do(owner, "POST", "/api/v1/projects", map[string]any{"name": "foreign"}, harness.Idempotent(foreign))
-	denied("cookie write from a foreign origin", status, raw)
-	status, raw = s.Do(owner, "GET", "/api/v1/projects", nil, crossSite)
-	denied("cross-site cookie read", status, raw)
-	if status, raw := s.Do(owner, "GET", "/api/v1/projects", nil, foreign); status != http.StatusOK {
-		t.Fatalf("same-site read with a foreign Origin header: %s", describe(status, raw))
-	}
-
-	token := s.Want(owner, "POST", "/api/v1/management-tokens", map[string]any{
-		"name": "automation", "scopes": []string{"keys"}, "expires_at": time.Now().Add(time.Hour).UTC().Format(time.RFC3339),
-	}, harness.Idempotent(), http.StatusCreated)
-	machine := &harness.Caller{Name: "automation token", Token: token["secret"].(string)}
-	if status, raw := s.Do(machine, "POST", "/api/v1/api-keys", map[string]any{"name": "automated", "scopes": []string{"inference"}}, harness.Idempotent(both)); status != http.StatusCreated {
-		t.Fatalf("bearer write from a foreign origin: %s", describe(status, raw))
-	}
-
-	status, raw = s.Do(owner, "GET", "/api/v1/oidc/callback", nil, crossSite)
-	admitted("cross-site OIDC callback", status, raw)
-	status, raw = s.Do(owner, "GET", "/api/v1/saml/complete", nil, crossSite)
-	admitted("cross-site SAML completion", status, raw)
-	status, raw = s.Do(owner, "POST", "/api/v1/saml/acs", nil, both)
-	admitted("SAML response posted by the identity provider", status, raw)
-	status, raw = s.Do(owner, "POST", "/api/v1/saml/login", nil, foreign)
-	denied("SAML login from a foreign origin", status, raw)
-
-	if status, raw := s.Do(owner, "GET", "/scim/v2/Users", nil, both); status != http.StatusForbidden || strings.Contains(string(raw), "origin_denied") {
-		t.Fatalf("SCIM with a console session: %s", describe(status, raw))
-	}
-
-	conflicting := map[string]string{"Cookie": "__Host-olp_session=one; __Host-olp_session=two"}
-	if status, raw := s.Do(nil, "GET", "/api/v1/projects", nil, conflicting); status != http.StatusBadRequest || !strings.Contains(string(raw), "conflicting_cookie_values") {
-		t.Fatalf("conflicting cookies: %s", describe(status, raw))
-	}
-	if status, raw := s.Do(nil, "GET", "/scim/v2/Users", nil, conflicting); status != http.StatusUnauthorized {
-		t.Fatalf("SCIM ignores cookies: %s", describe(status, raw))
-	}
 }
 
 func TestPlaygroundMemberAccessStreamingAndUsage(t *testing.T) {

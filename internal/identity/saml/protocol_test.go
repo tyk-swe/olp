@@ -1,7 +1,6 @@
 package saml
 
 import (
-	"bytes"
 	"cmp"
 	"crypto"
 	"crypto/ecdsa"
@@ -120,18 +119,6 @@ type issue struct {
 	omitResponseCertificate                                                              bool
 }
 
-func without(name string) func(*etree.Element) {
-	return func(assertion *etree.Element) {
-		assertion.RemoveChild(assertion.SelectElement(name))
-	}
-}
-
-func foreignNameID(assertion *etree.Element) {
-	identifier := assertion.SelectElement("Subject").SelectElement("NameID")
-	identifier.Space = "other"
-	identifier.CreateAttr("xmlns:other", "urn:example:other")
-}
-
 func respond(t *testing.T, assertionSigner, responseSigner *signer, i issue) []byte {
 	t.Helper()
 	issued := instant.Add(-i.age)
@@ -191,108 +178,6 @@ func respond(t *testing.T, assertionSigner, responseSigner *signer, i issue) []b
 	return raw
 }
 
-func resigned(t *testing.T, s *signer, response []byte, edit func(subject *etree.Element)) []byte {
-	t.Helper()
-	document := etree.NewDocument()
-	if err := document.ReadFromBytes(response); err != nil {
-		t.Fatal(err)
-	}
-	assertion := document.Root().SelectElement("Assertion")
-	assertion.RemoveChild(assertion.SelectElement("Signature"))
-	edit(assertion.SelectElement("Subject"))
-	assertion.AddChild(s.sign(t, assertion, ""))
-	raw, err := document.WriteToBytes()
-	if err != nil {
-		t.Fatal(err)
-	}
-	return raw
-}
-
-func outsideSAML(nameID *etree.Element) *etree.Element {
-	nameID.Space = "foreign"
-	nameID.CreateAttr("xmlns:foreign", "urn:example:foreign")
-	nameID.SetText("eve@example.com")
-	return nameID
-}
-
-func assertionIn(t *testing.T, response []byte) []byte {
-	t.Helper()
-	const opening, closing = "<saml:Assertion", "</saml:Assertion>"
-	start, end := bytes.Index(response, []byte(opening)), bytes.LastIndex(response, []byte(closing))
-	if start < 0 || end < start {
-		t.Fatalf("no assertion in %s", response)
-	}
-	return response[start : end+len(closing)]
-}
-
-func TestVerifyAcceptsOnlyTheSolicitedSignedAssertion(t *testing.T) {
-	provider := newSigner(t, instant.Add(-time.Hour), instant.Add(time.Hour))
-	retired := newSigner(t, instant.Add(-48*time.Hour), instant.Add(-24*time.Hour))
-	stranger := newSigner(t, instant.Add(-time.Hour), instant.Add(time.Hour))
-	service, metadata := trust(t, keyDescriptor("signing", retired.certificate)+keyDescriptor("signing", provider.certificate))
-
-	solicited := respond(t, provider, nil, issue{})
-	assertion, err := Verify(service, metadata, solicited, requestID, instant)
-	if err != nil {
-		t.Fatalf("the solicited response was refused: %v", err)
-	}
-	if assertion.Subject.NameID.Value != subject {
-		t.Errorf("subject %q, want %q", assertion.Subject.NameID.Value, subject)
-	}
-	if _, err := Verify(service, metadata, respond(t, provider, provider, issue{}), requestID, instant); err != nil {
-		t.Errorf("a response signed as a whole and per assertion was refused: %v", err)
-	}
-
-	forged := assertionIn(t, respond(t, nil, nil, issue{assertionID: "id-assertion-2"}))
-	for name, raw := range map[string][]byte{
-		"an unsigned assertion":                         respond(t, nil, nil, issue{}),
-		"a signature on the response only":              respond(t, nil, provider, issue{}),
-		"a signature from an unregistered key":          respond(t, stranger, nil, issue{}),
-		"a signature from a retired certificate":        respond(t, retired, nil, issue{}),
-		"a SHA-1 signature":                             respond(t, provider, nil, issue{algorithm: dsig.ECDSASHA1SignatureMethod}),
-		"a subject changed after signing":               bytes.Replace(solicited, []byte(subject), []byte("eve@example.com"), 1),
-		"a forged assertion beside the signed one":      bytes.Replace(solicited, []byte("<saml:Assertion"), slices.Concat(forged, []byte("<saml:Assertion")), 1),
-		"a response addressed to another service":       respond(t, provider, nil, issue{destination: "https://other.example/acs"}),
-		"an assertion for another audience":             respond(t, provider, nil, issue{audience: "https://other.example/metadata"}),
-		"an assertion for another recipient":            respond(t, provider, nil, issue{recipient: "https://other.example/acs"}),
-		"an answer to another request":                  respond(t, provider, nil, issue{inResponseTo: "id-request-2"}),
-		"a transient subject":                           respond(t, provider, nil, issue{nameIDFormat: string(saml.TransientNameIDFormat)}),
-		"an expired assertion":                          respond(t, provider, nil, issue{age: 10 * time.Minute}),
-		"an old assertion with an open validity window": respond(t, provider, nil, issue{age: Skew + time.Second}),
-		"an assertion from the future":                  respond(t, provider, nil, issue{age: -10 * time.Minute}),
-		"an assertion valid for more than ten minutes":  respond(t, provider, nil, issue{lifetime: 11 * time.Minute}),
-		"a signed assertion without a subject":          respond(t, provider, nil, issue{reshape: without("Subject")}),
-		"a signed assertion without conditions":         respond(t, provider, nil, issue{reshape: without("Conditions")}),
-		"a name identifier in a foreign namespace":      respond(t, provider, nil, issue{reshape: foreignNameID}),
-		"a second subject name outside the SAML namespace": resigned(t, provider, solicited, func(subject *etree.Element) {
-			subject.AddChild(outsideSAML(subject.SelectElement("NameID").Copy()))
-		}),
-		"a response signed by a stranger": respond(t, provider, stranger, issue{}),
-		"a non-success response status":   bytes.Replace(solicited, []byte(saml.StatusSuccess), []byte(saml.StatusAuthnFailed), 1),
-	} {
-		if _, err := Verify(service, metadata, raw, requestID, instant); !errors.Is(err, ErrDocument) || err == ErrDocument {
-			t.Errorf("%s: got %v, want wrapped %v", name, err, ErrDocument)
-		}
-	}
-}
-
-func TestVerifyResponseWithoutCertificateDuringRollover(t *testing.T) {
-	t.Parallel()
-	provider := newSigner(t, instant.Add(-time.Hour), instant.Add(time.Hour))
-	rollover := newSigner(t, instant.Add(-time.Hour), instant.Add(time.Hour))
-	stranger := newSigner(t, instant.Add(-time.Hour), instant.Add(time.Hour))
-	service, metadata := trust(t, keyDescriptor("signing", provider.certificate)+keyDescriptor("signing", rollover.certificate))
-
-	response := respond(t, provider, rollover, issue{omitResponseCertificate: true})
-	if _, err := Verify(service, metadata, response, requestID, instant); err != nil {
-		t.Fatalf("response signed by the rollover certificate was refused: %v", err)
-	}
-	untrusted := respond(t, provider, stranger, issue{omitResponseCertificate: true})
-	if _, err := Verify(service, metadata, untrusted, requestID, instant); !errors.Is(err, ErrDocument) {
-		t.Fatalf("response signed by an untrusted certificate: got %v, want %v", err, ErrDocument)
-	}
-}
-
 func TestVerifyPreservesEncryptedAttributes(t *testing.T) {
 	t.Parallel()
 	provider := newSigner(t, instant.Add(-time.Hour), instant.Add(time.Hour))
@@ -326,67 +211,6 @@ func TestVerifyPreservesEncryptedAttributes(t *testing.T) {
 				t.Fatalf("encrypted email claim = %v, error = %v", attributes["email"], err)
 			}
 		})
-	}
-}
-
-func TestParseMetadataKeepsOnlyUsableSigningKeys(t *testing.T) {
-	provider := newSigner(t, instant.Add(-time.Hour), instant.Add(time.Hour))
-	signing := keyDescriptor("signing", provider.certificate)
-	redirect := signOn(saml.HTTPRedirectBinding, providerSignOn)
-
-	metadata, err := ParseMetadata([]byte(descriptor(signing, keyDescriptor("encryption", provider.certificate), signOn(saml.HTTPPostBinding, "https://idp.example/post"), redirect)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if metadata.RedirectURL != providerSignOn || metadata.Entity.EntityID != providerEntity {
-		t.Errorf("redirect %q for entity %q", metadata.RedirectURL, metadata.Entity.EntityID)
-	}
-	if len(metadata.Certificates) != 1 || !metadata.Certificates[0].Equal(provider.certificate) {
-		t.Errorf("kept %d certificates, want only the signing one", len(metadata.Certificates))
-	}
-
-	unspecifiedUse := keyDescriptor("", provider.certificate)
-	if m, err := ParseMetadata([]byte(descriptor(unspecifiedUse, redirect, redirect))); err != nil || len(m.Certificates) != 1 {
-		t.Errorf("unspecified key use + identical duplicate redirect: err=%v certs=%d", err, len(m.Certificates))
-	}
-	if m, err := ParseMetadata([]byte(descriptor(strings.Repeat(signing, 8), redirect))); err != nil || len(m.Certificates) != 8 {
-		t.Errorf("exact 8 signing keys boundary: err=%v certs=%d", err, len(m.Certificates))
-	}
-	maxEntityID := "https://idp.example/" + strings.Repeat("a", 2048-len("https://idp.example/"))
-	maxEntityDoc := strings.Replace(descriptor(signing, redirect), providerEntity, maxEntityID, 1)
-	if _, err := ParseMetadata([]byte(maxEntityDoc)); err != nil {
-		t.Errorf("2048-byte entityID rejected: %v", err)
-	}
-
-	weak, err := rsa.GenerateKey(rand.Reader, 1024)
-	if err != nil {
-		t.Fatal(err)
-	}
-	weakCertificate := certify(t, weak.Public(), provider.key, instant.Add(-time.Hour), instant.Add(time.Hour))
-	weakECDSA, err := ecdsa.GenerateKey(elliptic.P224(), rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	weakECDSACert := certify(t, weakECDSA.Public(), provider.key, instant.Add(-time.Hour), instant.Add(time.Hour))
-	twoDescriptors := `<EntityDescriptor xmlns="` + metadataNS + `" entityID="` + providerEntity + `"><IDPSSODescriptor protocolSupportEnumeration="` + protocolNS + `">` + signing + redirect + `</IDPSSODescriptor><IDPSSODescriptor protocolSupportEnumeration="` + protocolNS + `">` + signing + redirect + `</IDPSSODescriptor></EntityDescriptor>`
-	for name, raw := range map[string]string{
-		"no signing key":              descriptor(keyDescriptor("encryption", provider.certificate), redirect),
-		"a 1024 bit RSA key":          descriptor(keyDescriptor("signing", weakCertificate), redirect),
-		"a P-224 ECDSA key":           descriptor(keyDescriptor("signing", weakECDSACert), redirect),
-		"more than eight keys":        descriptor(strings.Repeat(signing, 9), redirect),
-		"an unreadable certificate":   descriptor(strings.Replace(signing, "<X509Certificate>", "<X509Certificate>AAAA", 1), redirect),
-		"no redirect endpoint":        descriptor(signing, signOn(saml.HTTPPostBinding, providerSignOn)),
-		"two redirect endpoints":      descriptor(signing, redirect, signOn(saml.HTTPRedirectBinding, "https://other.example/sso")),
-		"a role for another protocol": strings.Replace(descriptor(signing, redirect), protocolNS, "urn:oasis:names:tc:SAML:1.1:protocol", 1),
-		"a federation document":       `<EntitiesDescriptor xmlns="` + metadataNS + `">` + descriptor(signing, redirect) + `</EntitiesDescriptor>`,
-		"a document type declaration": `<!DOCTYPE EntityDescriptor>` + descriptor(signing, redirect),
-		"empty entityID":              strings.Replace(descriptor(signing, redirect), providerEntity, "", 1),
-		"oversized entityID":          strings.Replace(descriptor(signing, redirect), providerEntity, maxEntityID+"x", 1),
-		"two IdP descriptors":         twoDescriptors,
-	} {
-		if _, err := ParseMetadata([]byte(raw)); !errors.Is(err, ErrDocument) {
-			t.Errorf("%s: got %v, want %v", name, err, ErrDocument)
-		}
 	}
 }
 

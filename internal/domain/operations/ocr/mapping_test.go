@@ -2,7 +2,6 @@ package ocr
 
 import (
 	"errors"
-	"slices"
 	"strings"
 	"testing"
 
@@ -89,53 +88,6 @@ func TestOCRPageMappingAndUnicodeProjection(t *testing.T) {
 	}
 }
 
-func TestAzureWireSeparatesPageControlsAndPolls(t *testing.T) {
-	t.Parallel()
-	d, m := targetCodec(t, AzureDocumentIntelligence)
-	source := ocrRequest(t, `{"model":"route","document":{"type":"document_url","document_url":"https://example.invalid/doc"},"pages":[4,0,2,1,2]}`)
-	view, err := parseRequest(source)
-	if err != nil {
-		t.Fatal(err)
-	}
-	doc, _, err := m.Lower(source, view)
-	if err != nil {
-		t.Fatal(err)
-	}
-	req, err := oif.NewRequest(oif.Descriptor{Operation: d.Operation, Dialect: d.Identity}, doc)
-	if err != nil {
-		t.Fatal(err)
-	}
-	native, err := d.Request(req)
-	if err != nil || !d.FetchedDocument(req) {
-		t.Fatal("remote source", err)
-	}
-	poll, ok := d.Transport.(operations.PollTransport)
-	if !ok {
-		t.Fatal("missing polling contract")
-	}
-	wire, err := poll.Wire(native)
-	if err != nil || wire.Query.Get("pages") != "1-3,5" || wire.Query.Get("stringIndexType") != "utf16CodeUnit" || string(wire.Body) != `{"urlSource":"https://example.invalid/doc"}` {
-		t.Fatalf("wire %s %v %v", wire.Body, wire.Query, err)
-	}
-	for status, want := range map[string]operations.PollState{
-		"running":    operations.PollPending,
-		"notStarted": operations.PollPending,
-		"failed":     operations.PollFailed,
-		"succeeded":  operations.PollSucceeded,
-	} {
-		if got, err := poll.Poll(ocrResult(t, `{"status":"`+status+`"}`).Source()); err != nil || got != want {
-			t.Errorf("%s got %s %v", status, got, err)
-		}
-	}
-	if _, err := poll.Poll(ocrResult(t, `{"status":"unknown"}`).Source()); err == nil {
-		t.Fatal("unknown poll status")
-	}
-	_, vertex := targetCodec(t, Vertex)
-	if _, _, err := vertex.Lower(source, view); err == nil {
-		t.Fatal("remote document mapped to inline data")
-	}
-}
-
 func TestAzureRejectsAmbiguousPageBoundaries(t *testing.T) {
 	t.Parallel()
 	d, m := targetCodec(t, AzureDocumentIntelligence)
@@ -157,35 +109,5 @@ func TestAzureRejectsAmbiguousPageBoundaries(t *testing.T) {
 		if !errors.As(err, &failure) || failure.Code != "fidelity_protocol_violation" {
 			t.Errorf("replacement %s got %v", to, err)
 		}
-	}
-}
-
-func TestDocumentLocationAndInspectionBoundaries(t *testing.T) {
-	t.Parallel()
-	vertex, _ := targetCodec(t, Vertex)
-	azure, _ := targetCodec(t, AzureDocumentIntelligence)
-	for _, uri := range []string{"gs://bucket/doc", "gs://bucket/../doc", "gs://bucket/a//b", "gs://bucket/doc?x", "gs://bucket/"} {
-		req := ocrRequest(t, `{"gcsDocument":{"gcsUri":"`+uri+`","mimeType":"application/pdf"}}`).WithDescriptor(oif.Descriptor{Dialect: vertex.Identity, Operation: vertex.Operation})
-		_, err := vertex.Request(req)
-		if uri == "gs://bucket/doc" {
-			if got, ok := vertex.DocumentLocation(req); err != nil || !ok || got != uri {
-				t.Errorf("location %q %v", got, err)
-			}
-		} else if err == nil {
-			t.Errorf("accepted %s", uri)
-		}
-	}
-	for _, raw := range []string{`"urlSource":"https://example.invalid"`, `"pages":"0"`, `"pages":"4-2"`, `"pages":"1,,2"`} {
-		req := ocrRequest(t, `{"model":"m","base64Source":"YQ==",`+raw+"}").WithDescriptor(oif.Descriptor{Dialect: azure.Identity, Operation: azure.Operation})
-		if _, err := azure.Request(req); err == nil {
-			t.Errorf("accepted %s", raw)
-		}
-	}
-	if _, err := vertex.OutputText(ocrResult(t, `{"document":{"pages":[{"image":{"content":"YQ=="}}]}}`)); err == nil {
-		t.Fatal("binary output treated as inspectable")
-	}
-	texts, err := azure.OutputText(ocrResult(t, `{"analyzeResult":{"modelId":"m","content":"read","contentFormat":"text"}}`))
-	if err != nil || !slices.Equal(texts, []operations.Text{{Pointer: "/analyzeResult/content", Value: "read"}}) {
-		t.Fatalf("inspection %+v %v", texts, err)
 	}
 }

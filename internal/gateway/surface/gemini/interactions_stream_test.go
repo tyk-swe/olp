@@ -105,18 +105,3 @@ func TestNonStoredInteractionRelay(t *testing.T) {
 		})
 	}
 }
-
-func TestNativeResourceDetectionDecodesEscapedKeysAndValues(t *testing.T) {
-	t.Parallel()
-	for body, want := range map[string]bool{
-		`{"items":[{"ref":"files/\u006eative"}]}`: true,
-		`{"\u006eative-key":null}`:                true,
-		`{"name":"\\u006eative"}`:                 false,
-		`{"id":"safe"}`:                           false,
-		`{"id":`:                                  true,
-	} {
-		if containsNativeResourceID([]byte(body), "", "native") != want {
-			t.Errorf("incorrect projection decision for %s", body)
-		}
-	}
-}

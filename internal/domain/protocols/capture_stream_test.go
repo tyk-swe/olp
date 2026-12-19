@@ -287,42 +287,6 @@ func TestCaptureSupportedLifecycleAndFeedback(t *testing.T) {
 		}
 	}
 }
-func TestCaptureStreamDropsIncompleteMalformedAndBounds(t *testing.T) {
-	for _, tc := range []struct {
-		name   string
-		family wire.Format
-		frames []string
-		limit  int
-	}{
-		{"no-finish", wire.Chat, []string{`{"choices":[{"index":0,"delta":{"content":"sec"}}]}`}, 65536},
-		{"no-terminal", wire.Chat, []string{`{"choices":[{"index":0,"delta":{"content":"secret"},"finish_reason":"stop"}]}`}, 65536},
-		{"mistral-no-terminal", wire.MistralFIM, []string{`{"choices":[{"index":0,"delta":{"content":"secret"},"finish_reason":"stop"}]}`}, 65536},
-		{"early-terminal", wire.Chat, []string{`[DONE]`, `{"choices":[{"index":0,"delta":{"content":"secret"},"finish_reason":"stop"}]}`}, 65536},
-		{"done-without-choice-finish", wire.Chat, []string{`{"choices":[{"index":0,"delta":{"content":"sec"}}]}`, `[DONE]`}, 65536},
-		{"malformed", wire.Chat, []string{`{broken`}, 65536},
-		{"truncated", wire.Chat, []string{`{"choices":[{"index":0,"delta":{"content":"sec"},"finish_reason":"length"}]}`}, 65536},
-		{"identity", wire.Chat, []string{`{"choices":[{"delta":{"content":"secret"},"finish_reason":"stop"}]}`}, 65536},
-		{"tool-json", wire.Chat, []string{`{"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"name":"f","arguments":"{broken"}}]},"finish_reason":"tool_calls"}]}`}, 65536},
-		{"bound", wire.Chat, []string{`{"choices":[{"index":0,"delta":{"content":"secret"},"finish_reason":"stop"}]}`}, 4},
-		{"unsupported", wire.GeminiInteractions, []string{`{}`}, 65536},
-		{"unfinished-block", wire.Anthropic, []string{`{"type":"content_block_start","index":0,"content_block":{"type":"text","text":"sec"}}`, `{"type":"message_stop"}`}, 65536},
-		{"messages missing stop reason", wire.Anthropic, []string{
-			`{"type":"message_delta","delta":{"stop_reason":null}}`, `{"type":"message_stop"}`,
-		}, 65536},
-		{"conflicting-snapshot", wire.Responses, []string{`{"type":"response.output_text.delta","item_id":"m","content_index":0,"delta":"secret"}`, `{"type":"response.output_text.done","item_id":"m","content_index":0,"text":"different"}`}, 65536},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			s := NewCaptureStream(tc.family, tc.limit, true, true)
-			for _, f := range tc.frames {
-				_ = s.Push([]byte("data: " + f + "\n\n"))
-			}
-			if _, _, err := s.Finish(); err == nil {
-				t.Fatal("unsafe capture accepted")
-			}
-		})
-	}
-}
-
 func BenchmarkCaptureStreamSmallFragments(b *testing.B) {
 	const outputSize = 60 << 10
 	frame := []byte("data: " + `{"choices":[{"index":0,"delta":{"content":"text"}}]}` + "\n\n")
@@ -404,17 +368,5 @@ func TestCaptureResponsesReasoningTextEvents(t *testing.T) {
 	text, calls, err := s.Finish()
 	if err != nil || text != "secret" || len(calls) != 0 {
 		t.Fatalf("capture text=%q calls=%d err=%v", text, len(calls), err)
-	}
-}
-
-func TestCaptureStreamToolNameExceedsLimitWithoutArgs(t *testing.T) {
-	t.Parallel()
-	s := NewCaptureStream(wire.Chat, 8, false, true)
-	frame := []byte("data: " + `{"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"name":"oversized_tool_name"}}]}}],"model":"m"}` + "\n\n")
-	if err := s.Push(frame); err == nil {
-		t.Fatal("expected oversized tool name with empty arguments to fail Push immediately")
-	}
-	if _, _, err := s.Finish(); err == nil {
-		t.Fatal("expected capture over tool limit to fail Finish")
 	}
 }

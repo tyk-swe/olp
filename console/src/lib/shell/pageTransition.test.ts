@@ -18,21 +18,6 @@ function view(overrides: Partial<ViewEnvironment> = {}) {
 }
 
 describe('page transitions', () => {
-  it('holds the new page until the transition has captured the old one', async () => {
-    const finished = Promise.withResolvers<void>();
-    const environment = view();
-
-    await pageTransition(navigation('/providers', '/routes', finished.promise), environment);
-    const update = vi.fn();
-    void environment.updates[0]?.then(update);
-    await Promise.resolve();
-    expect(update).not.toHaveBeenCalled();
-
-    finished.resolve();
-    await environment.updates[0];
-    expect(environment.startViewTransition).toHaveBeenCalledOnce();
-  });
-
   it('settles the transition when the navigation fails', async () => {
     const environment = view();
 

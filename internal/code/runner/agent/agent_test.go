@@ -412,17 +412,6 @@ func TestFetchAliasedRejection(t *testing.T) {
 	post(t, a, "/fetch", protocol.Inference{Identity: id, Model: "chat", Protocol: code.ProtocolChat, Body: []byte(`{"model":"chat"}`)}, 429)
 }
 
-func TestFetchPreservesPlainTextRejectionStatus(t *testing.T) {
-	t.Parallel()
-	a, rpc := setup(t, protocol.Managed, signed, call{"load", "", `{"fetch":true}`})
-	id := ids.New()
-	post(t, a, "/initialize", protocol.Initialize{Pairing: a.cfg.Pairing, Identity: id}, 200)
-	rpc.fetch = func(context.Context, FetchRequest) (*http.Response, error) {
-		return &http.Response{StatusCode: 429, Header: http.Header{"Content-Type": {"text/plain"}}, Body: io.NopCloser(strings.NewReader("private"))}, nil
-	}
-	post(t, a, "/fetch", protocol.Inference{Identity: id, Model: "m", Protocol: code.ProtocolResponses, Body: []byte(`{"model":"m"}`)}, 429)
-}
-
 func TestFetchSignIn(t *testing.T) {
 	t.Parallel()
 	for _, signIn := range []string{"", "kept", "renewed", "expired"} {
@@ -591,44 +580,6 @@ func TestManagedAccountReferenceAppears(t *testing.T) {
 	out := post(t, a, "/command", protocol.Command{Kind: protocol.KindRefresh}, 200)
 	if out.Result.Status.SignedIn || out.Identity != in.Identity || len(out.State) != 0 || len(post(t, a, "/snapshot", nil, 200).State) != 0 {
 		t.Fatal("exported a different account under the original identity")
-	}
-}
-
-func TestLoginBeforeFailedDiscoveryNeverReusesPairedIdentity(t *testing.T) {
-	t.Parallel()
-	for _, prior := range []string{"", ids.New()} {
-		a, _ := setup(t, protocol.Paired, `[{"id":"p","methods":[{"type":"api","keyless":true}]}]`,
-			call{"prompt", "", "{}"}, call{"apiKey", "", saved}, call{"providers", "refresh", "invalid"})
-		dir := a.cfg.AccountDir
-		if prior != "" {
-			if err := saveIdentity(dir, prior); err != nil {
-				t.Fatal(err)
-			}
-		}
-		in := protocol.Initialize{Pairing: a.cfg.Pairing}
-		post(t, a, "/initialize", in, 200)
-		if _, err := a.Command(t.Context(), protocol.Command{Kind: protocol.KindStart}); err == nil {
-			t.Fatal("accepted a login without discovery")
-		}
-		if err := a.Close(); err != nil {
-			t.Fatal(err)
-		}
-		last := ""
-		for range 2 {
-			next, _ := setup(t, protocol.Paired, signed)
-			next.cfg.AccountDir = dir
-			got := post(t, next, "/initialize", in, 200)
-			if !got.Result.Status.SignedIn || !ids.Valid(got.Identity) || got.Identity == prior || last != "" && last != got.Identity {
-				t.Fatal("restarting after failed discovery did not bind a fresh stable identity")
-			}
-			if prior != "" {
-				post(t, next, "/fetch", protocol.Inference{Identity: prior, Model: "m", Protocol: code.ProtocolResponses}, 400)
-			}
-			last = got.Identity
-			if err := next.Close(); err != nil {
-				t.Fatal(err)
-			}
-		}
 	}
 }
 

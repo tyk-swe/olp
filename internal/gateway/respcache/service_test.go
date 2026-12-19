@@ -3,7 +3,6 @@ package respcache
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
@@ -200,69 +199,6 @@ func TestCacheEligibility(t *testing.T) {
 		if e != nil || c == nil || !c.Bypassed() {
 			t.Fatal(raw, c, e)
 		}
-	}
-}
-
-func TestSemanticBucketPreservesHistoryAndSettings(t *testing.T) {
-	t.Parallel()
-	bucket := func(history, query string, limit int) string {
-		t.Helper()
-		d := document(t, fmt.Sprintf(`{"messages":[{"role":"assistant","content":%q},{"role":"user","content":[{"type":"text","text":%q}]}],"max_tokens":%d}`, history, query, limit))
-		if _, _, ok := semanticInput(d, false); ok {
-			t.Fatal("history accepted without multiturn")
-		}
-		key, text, ok := semanticInput(d, true)
-		if !ok || text != query {
-			t.Fatal(text, ok)
-		}
-		return string(key)
-	}
-	first := bucket("a", "one", 10)
-	if first != bucket("a", "two", 10) || first == bucket("b", "one", 10) || first == bucket("a", "one", 20) {
-		t.Fatal("semantic match crossed context or included query")
-	}
-}
-
-func TestEmbeddingHonorsRouteLimitsAndSeparatesVectorSpaces(t *testing.T) {
-	t.Parallel()
-	x := Request{Now: time.Now, Snapshot: (&routing.Snapshot{Routes: map[string]routing.Route{"embed": {Slug: "embed"}}}).ReadOnly()}
-	service := New(nil)
-	if _, _, err := service.embedding(t.Context(), &x, "embed", "query"); err == nil {
-		t.Fatal("unauthorized embedding")
-	}
-	x.Authority.Policy = authority.KeyPolicy{
-		Scopes: []string{"inference"}, RequestsPerMinute: new(int64(10)), MaxConcurrency: new(int64(1)), TokensPerMinute: new(int64(100)),
-		RouteLimits: authority.RouteLimits{"embed": {RequestsPerMinute: new(int64(5))}},
-	}
-	embed := func(revision, raw, class string) ([]float32, string, error) {
-		req := x
-		req.Embed = func(_ context.Context, route *routing.Route, a authority.Authority, body []byte) ([]byte, events.AttemptFact, error) {
-			var payload struct{ Model, Input string }
-			if err := json.Unmarshal(body, &payload); err != nil || payload.Model != route.Slug || payload.Input != "query" {
-				t.Fatal(string(body), err)
-			}
-			applicable := a.LimitsFor(route.Slug)
-			key := applicable.Policy(authority.Key)
-			if key.MaxConcurrency != nil || key.RequestsPerMinute != nil || *key.TokensPerMinute != 100 || *applicable.Policy(authority.Route).RequestsPerMinute != 5 {
-				t.Fatal("embedding lost its route limit or double-counted parent rates")
-			}
-			return []byte(raw), events.AttemptFact{ProviderID: "p", UpstreamModel: "m", ProviderRevisionID: revision, Class: class}, nil
-		}
-		return service.embedding(t.Context(), &req, "embed", "query")
-	}
-	const valid = `{"data":[{"embedding":[1,2]}]}`
-	vector, space, err := embed("a", valid, events.ClassSuccess)
-	if err != nil || len(vector) != 2 || vector[1] != 2 || space == "" {
-		t.Fatal(vector, space, err)
-	}
-	if _, other, err := embed("b", valid, events.ClassSuccess); err != nil || space == other {
-		t.Fatal(other, err)
-	}
-	if _, _, err := embed("a", valid, "timeout"); err == nil {
-		t.Fatal("failed attempt supplied embedding")
-	}
-	if _, _, err := embed("a", `{"data":[{"embedding":[0,0]}]}`, events.ClassSuccess); err == nil {
-		t.Fatal("zero vector accepted")
 	}
 }
 

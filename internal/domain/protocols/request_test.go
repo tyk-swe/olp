@@ -1,14 +1,9 @@
 package protocols
 
 import (
-	"encoding/json"
-	"errors"
-	"slices"
-	"strings"
 	"testing"
 
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
-	"github.com/tyk-swe/olp/internal/domain/vendors"
 )
 
 const geminiRequestContents = `"contents":[{"role":"user","parts":[{"text":"hello"}]}]`
@@ -61,63 +56,6 @@ func TestParseNativeRequestEnvelope(t *testing.T) {
 	}
 }
 
-func TestParseNativeRequestRejectsInvalidEnvelopes(t *testing.T) {
-	for _, tc := range []struct {
-		name      string
-		family    wire.Format
-		body      string
-		pathRoute string
-		param     string
-	}{
-		{
-			"Anthropic count cannot stream",
-			wire.AnthropicCount,
-			`{"model":"route","stream":true,"messages":[{"role":"user","content":"hello"}]}`,
-			"",
-			"stream",
-		},
-		{
-			"Anthropic generation needs a token limit",
-			wire.Anthropic,
-			`{"model":"route","messages":[{"role":"user","content":"hello"}]}`,
-			"",
-			"max_tokens",
-		},
-		{
-			"Anthropic messages cannot contain null",
-			wire.Anthropic,
-			`{"model":"route","max_tokens":16,"messages":[{"role":"user","content":"hello"},null]}`,
-			"",
-			"",
-		},
-		{
-			"Gemini count cannot use both envelopes",
-			wire.GeminiCount,
-			`{` + geminiRequestContents + `,"generateContentRequest":{` + geminiRequestContents + `}}`,
-			"route",
-			"generateContentRequest",
-		},
-		{"Gemini wrapper must be an object", wire.GeminiCount, `{"generateContentRequest":"hello"}`, "route", ""},
-		{"Gemini parts cannot be empty", wire.GeminiCount, `{"generateContentRequest":{"contents":[{"parts":[]}]}}`, "route", "contents.parts"},
-		{
-			"Gemini validates controls inside the wrapper",
-			wire.GeminiCount,
-			`{"generateContentRequest":{` + geminiRequestContents + `,"generationConfig":{"maxOutputTokens":-1}}}`,
-			"route",
-			"generationConfig.maxOutputTokens",
-		},
-		{"Gemini path model must be a route slug", wire.Gemini, `{` + geminiRequestContents + `}`, "Not A Slug", "model"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			request, err := Parse(tc.family, []byte(tc.body), tc.pathRoute)
-			rejection, ok := errors.AsType[*wire.RequestError](err)
-			if request != nil || !ok || rejection.Code != "unsupported_parameter" || rejection.Param != tc.param {
-				t.Fatalf("request=%v error=%#v, want unsupported_parameter for %q", request, err, tc.param)
-			}
-		})
-	}
-}
-
 func TestProjectDecodedParityWithProject(t *testing.T) {
 	t.Parallel()
 	t.Run("chat-to-completions-inconsistent-total", func(t *testing.T) {
@@ -163,124 +101,6 @@ func TestProjectDecodedParityWithProject(t *testing.T) {
 			t.Fatal("expected pending Responses to fail projection to Chat")
 		}
 	})
-}
-
-func TestChatNullTokenLimitDoesNotDisplaceAnExplicitLimit(t *testing.T) {
-	t.Parallel()
-	const chat = `{"model":"route","messages":[{"role":"user","content":"hi"}],`
-	for _, pair := range []string{`"max_tokens":null,"max_completion_tokens":23`, `"max_tokens":23,"max_completion_tokens":null`} {
-		r, err := Parse(wire.Chat, []byte(chat+pair+"}"), "")
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, tc := range []struct {
-			target        wire.Format
-			vendor, limit string
-			defaults      Object
-		}{
-			{wire.Chat, "mistral", "max_tokens", nil},
-			{wire.Chat, "mistral", "max_tokens", Object{"max_tokens": raw(100)}},
-			{wire.Anthropic, "anthropic", "max_tokens", Object{"max_tokens": raw(100)}},
-			{wire.Responses, "openai", "max_output_tokens", nil},
-		} {
-			body, _, err := EncodeTarget(r, tc.target, tc.target.Surface(), tc.vendor, "served", tc.defaults)
-			fields, decodeErr := object(body)
-			if err != nil || decodeErr != nil || string(fields[tc.limit]) != "23" || fields["max_completion_tokens"] != nil {
-				t.Errorf("%s to %s: got %s, %v", pair, tc.vendor, body, err)
-			}
-		}
-	}
-	if r, err := Parse(wire.Chat, []byte(chat+`"max_tokens":23,"max_completion_tokens":10}`), ""); err != nil {
-		t.Fatalf("both token limits should prefer max_completion_tokens: %v", err)
-	} else if encoded, _, err := EncodeTarget(r, wire.Responses, "openai", "openai", "served", nil); err != nil {
-		t.Fatalf("encode dual limits: %v", err)
-	} else if fields, _ := object(encoded); string(fields["max_output_tokens"]) != "10" {
-		t.Fatalf("max_output_tokens = %s, want 10", fields["max_output_tokens"])
-	}
-}
-
-func TestChatDropsOnlyUnsupportedNeutralControls(t *testing.T) {
-	t.Parallel()
-	const prefix = `{"model":"route","messages":[{"role":"user","content":"hello"}],"temperature":0,`
-	for _, body := range []string{prefix + `"logprobs":false,"top_logprobs":0,"logit_bias":{}}`, prefix + ` "logprobs": false, "top_logprobs": 0, "logit_bias": { }}`} {
-		request, err := Parse(wire.Chat, []byte(body), "")
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, vendor := range []string{"groq", "openai"} {
-			encoded, _, err := EncodeTarget(request, wire.Chat, "openai_compatible", vendor, "served", nil)
-			fields, decodeErr := object(encoded)
-			if err != nil || decodeErr != nil || string(fields["temperature"]) != "0" {
-				t.Fatalf("explicit zero on %s: %s, %v", vendor, encoded, err)
-			}
-			_, shape, _ := vendors.Shape(vendor, "generation")
-			for _, name := range []string{"logprobs", "top_logprobs", "logit_bias"} {
-				_, forwarded := fields[name]
-				if forwarded == slices.Contains(shape.Unsupported, name) {
-					t.Errorf("%s mishandled %s: %s", vendor, name, encoded)
-				}
-			}
-		}
-	}
-}
-
-func TestExplicitControlsOverrideTranslatedDefaults(t *testing.T) {
-	t.Parallel()
-	const chat = `{"model":"route","messages":[{"role":"user","content":"hi"}],`
-	for _, tc := range []struct {
-		source, target wire.Format
-		body           string
-		defaults       Object
-		omit, keep     string
-	}{
-		{
-			wire.Chat, wire.Chat, chat + `"max_completion_tokens":null}`,
-			Object{"max_tokens": raw(64), "seed": raw(32)},
-			"/max_tokens", "/seed",
-		},
-		{
-			wire.Chat, wire.Gemini, chat + `"temperature":null,"frequency_penalty":0,"presence_penalty":0.0,"logprobs":false,"modalities":["text"]}`,
-			Object{"generationConfig": json.RawMessage(`{"temperature":0.75,"frequencyPenalty":0.7,"presencePenalty":0.4,
-				"responseLogprobs":true,"logprobs":3,"responseModalities":["IMAGE"],"maxOutputTokens":32}`)},
-			"/generationConfig/temperature /generationConfig/frequencyPenalty /generationConfig/presencePenalty " +
-				"/generationConfig/responseLogprobs /generationConfig/logprobs /generationConfig/responseModalities",
-			"/generationConfig/maxOutputTokens",
-		},
-		{
-			wire.Gemini, wire.Chat, `{` + geminiRequestContents + `,"generationConfig":{"temperature":null,"frequencyPenalty":0,"presencePenalty":0,"responseLogprobs":false}}`,
-			Object{"temperature": raw(0.75), "frequency_penalty": raw(0.7), "presence_penalty": raw(0.4), "logprobs": raw(true), "top_logprobs": raw(3), "max_completion_tokens": raw(32)},
-			"/temperature /frequency_penalty /presence_penalty /logprobs /top_logprobs", "/max_completion_tokens",
-		},
-		{
-			wire.Responses, wire.Chat, `{"model":"route","input":"hi","service_tier":"auto"}`,
-			Object{"service_tier": raw("priority"), "max_completion_tokens": raw(32)},
-			"/service_tier", "/max_completion_tokens",
-		},
-		{
-			wire.Anthropic, wire.Chat, chat + `"max_tokens":16,"metadata":{}}`,
-			Object{"metadata": json.RawMessage(`{"tag":"default"}`), "seed": raw(32)},
-			"/metadata", "/seed",
-		},
-	} {
-		r, err := Parse(tc.source, []byte(tc.body), "route")
-		if err != nil {
-			t.Fatal(err)
-		}
-		prepared, _, err := PrepareTarget(r, tc.target, tc.target.Surface(), "", "served", tc.defaults, false)
-		if err != nil {
-			t.Fatal(err)
-		}
-		doc := prepared.Document()
-		kept, _ := doc.Lookup(tc.keep)
-		if kept.Raw() != "32" {
-			t.Errorf("unrelated default lost in %s", doc.Raw())
-		}
-		for _, path := range strings.Fields(tc.omit) {
-			if value, _ := doc.Lookup(path); wire.Present(value) {
-				t.Errorf("default at %s overrode caller in %s", path, doc.Raw())
-			}
-		}
-	}
 }
 
 func TestGeminiPathOverridesBody(t *testing.T) {

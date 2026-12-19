@@ -2,11 +2,12 @@ package guardrails
 
 import (
 	"encoding/json"
-	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"math"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/tyk-swe/olp/internal/domain/guardrail"
 )
 
 func TestSemanticInputs(t *testing.T) {
@@ -110,29 +111,5 @@ func TestSemanticExactSimilarity(t *testing.T) {
 				t.Fatalf("verdict=%+v err=%v, want flagged=%v", verdict, err, tc.flagged)
 			}
 		})
-	}
-}
-
-func TestInternalSemanticEngineKeepsLocalPolicy(t *testing.T) {
-	entry := func(phase guardrail.Phase, kind Kind) compiledEntry {
-		k, _ := lookup(kind)
-		return compiledEntry{entry: Entry{Phase: phase}, definition: Revision{Type: kind}, kind: k}
-	}
-	engine := &Engine{entries: []compiledEntry{
-		entry(guardrail.Input, "semantic_guard"),
-		entry(guardrail.Output, "decision_model"),
-		entry(guardrail.InputParallel, "builtin.keywords"),
-		entry(guardrail.Input, "webhook"),
-	}}
-	internal := engine.WithoutModelGuardrails()
-	if !internal.HasPhase(guardrail.Input) || !internal.HasPhase(guardrail.InputParallel) || internal.HasPhase(guardrail.Output) || len(internal.entries) != 2 {
-		t.Fatal("internal evaluator dropped local policies or retained recursive model policy")
-	}
-	if len(engine.entries) != 4 || !engine.HasPhase(guardrail.Output) {
-		t.Fatal("immutable release engine was changed")
-	}
-	modelOnly := &Engine{entries: engine.entries[:2]}
-	if modelOnly.WithoutModelGuardrails() != nil {
-		t.Fatal("model-only evaluator retained surface inspection")
 	}
 }

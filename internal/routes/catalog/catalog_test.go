@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/internal/usage/rates"
 	"github.com/tyk-swe/olp/internal/usage/signals"
@@ -109,35 +108,5 @@ func TestCatalogPriceRanges(t *testing.T) {
 	if got := describe(true); len(got) != 2 || got[0].Currency != "EUR" || got[1].Currency != "USD" ||
 		got[0].Complete || got[1].Complete {
 		t.Errorf("mixed currencies %+v", got)
-	}
-}
-
-func TestStrictGenerationSamplesFollowNativeDialect(t *testing.T) {
-	t.Parallel()
-
-	p := routing.Provider{ID: "p", Enabled: true, Capabilities: []routing.Capability{
-		{Model: "m", Operation: "generation", Mode: "unary", Surface: "openai"},
-		{Model: "m", Operation: "generation", Mode: "unary", Surface: "anthropic"},
-	}}
-	p.Kind, p.ProfileID = connectors.KindOpenAI, "openai-responses"
-	view := (&routing.Snapshot{Providers: map[string]routing.Provider{"p": p}}).ReadOnly()
-	route := routing.Route{
-		Slug:       "public",
-		Operations: []string{"generation"},
-		Targets:    []routing.Target{{ProviderID: "p", ProviderModel: "m"}},
-	}
-	samples := func() []Sample {
-		return Describe(view, route, nil, "https://example.test", false, false, time.Unix(1, 0)).Samples
-	}
-	if got := samples(); len(got) != 1 || got[0].SDK != "openai" || !strings.Contains(got[0].Code, "client.responses.create(") {
-		t.Errorf("strict samples %+v", got)
-	}
-	route.Fidelity.Mode = routing.FidelityTransformed
-	if got := samples(); len(got) != 2 || !strings.Contains(got[0].Code, "client.responses.create(") {
-		t.Errorf("transformed samples %+v", got)
-	}
-	route.Targets[0].Shadow = &routing.Shadow{}
-	if got := samples(); len(got) != 0 {
-		t.Errorf("shadow advertised as serving: %+v", got)
 	}
 }

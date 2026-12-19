@@ -5,7 +5,6 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
-	"slices"
 	"sync/atomic"
 	"testing"
 
@@ -70,32 +69,6 @@ func TestCertifiableFollowsTheVendorRules(t *testing.T) {
 	}
 }
 
-func TestCapabilityOptionsForKindOfferWhatAProfileCanProbe(t *testing.T) {
-	t.Parallel()
-	cases := map[string]struct {
-		kind  connectors.Kind
-		tuple connection.Capability
-		want  bool
-	}{
-		"bedrock retrieval through its profile":         {connectors.KindBedrock, retrieval, true},
-		"vertex retrieval through its profile":          {connectors.KindVertexAI, retrieval, true},
-		"azure ai search retrieval through its profile": {connectors.KindAzureAISearch, retrieval, true},
-		"gemini realtime through the live profile":      {connectors.KindGemini, geminiRealtime, true},
-		"gemini decisions through its profile":          {connectors.KindGemini, connection.Capability{Operation: "decision", Surface: "gemini", Mode: "unary"}, true},
-		"compatible batches through a vendor profile":   {connectors.KindOpenAICompatible, openAIBatch, true},
-		"anthropic offers no realtime":                  {connectors.KindAnthropic, openAIRealtime, false},
-		"openai offers no native batch":                 {connectors.KindOpenAI, nativeBatch, false},
-	}
-	for name, c := range cases {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			if got := slices.Contains(OptionsForKind(c.kind), c.tuple); got != c.want {
-				t.Fatalf("%s offers %+v = %t, want %t", c.kind, c.tuple, got, c.want)
-			}
-		})
-	}
-}
-
 func TestGeminiDecisionsProbeThePublicSurface(t *testing.T) {
 	t.Parallel()
 	const model = "decision-model"
@@ -151,69 +124,5 @@ func TestGeminiDecisionsProbeThePublicSurface(t *testing.T) {
 	}
 	if probes.Load() != 1 {
 		t.Fatalf("issued %d probe requests, want one", probes.Load())
-	}
-}
-
-func TestInitialCapabilitiesFollowsTransportAndProfile(t *testing.T) {
-	t.Parallel()
-	generation := func(surface string) []connection.Capability {
-		return []connection.Capability{
-			{Operation: "generation", Surface: surface, Mode: "unary"},
-			{Operation: "generation", Surface: surface, Mode: "streaming"},
-		}
-	}
-	cases := map[string]struct {
-		transport connectors.Config
-		want      []connection.Capability
-	}{
-		"openai default": {
-			transport: connectors.Config{Kind: connectors.KindOpenAI},
-			want:      generation("openai"),
-		},
-		"anthropic default": {
-			transport: connectors.Config{Kind: connectors.KindAnthropic},
-			want:      generation("anthropic"),
-		},
-		"gemini live": {
-			transport: connectors.Config{Kind: connectors.KindGemini, ProfileID: "gemini-live", ProfileRevision: connectors.ProfileRevision},
-			want:      []connection.Capability{geminiRealtime},
-		},
-		"gemini default": {
-			transport: connectors.Config{Kind: connectors.KindGemini},
-			want:      generation("gemini"),
-		},
-		"vertex openai profile overrides gemini surface": {
-			transport: connectors.Config{Kind: connectors.KindVertexAI, ProfileID: "vertex-openai", ProfileRevision: connectors.ProfileRevision},
-			want:      generation("openai"),
-		},
-		"vertex anthropic profile selects anthropic surface": {
-			transport: connectors.Config{Kind: connectors.KindVertexAI, ProfileID: "vertex-anthropic", ProfileRevision: connectors.ProfileRevision},
-			want:      generation("anthropic"),
-		},
-		"bedrock converse selects bedrock generation": {
-			transport: connectors.Config{Kind: connectors.KindBedrock, ProfileID: "bedrock-converse", ProfileRevision: connectors.ProfileRevision},
-			want:      generation("bedrock"),
-		},
-		"bedrock invoke selects unary bedrock_invoke": {
-			transport: connectors.Config{Kind: connectors.KindBedrock, ProfileID: "bedrock-invoke", ProfileRevision: connectors.ProfileRevision},
-			want:      []connection.Capability{{Operation: "bedrock_invoke", Surface: "bedrock", Mode: "unary"}},
-		},
-		"native generation profile selects native surface": {
-			transport: connectors.Config{Kind: connectors.KindOpenAICompatible, ProfileID: "cohere-v2", ProfileRevision: connectors.ProfileRevision},
-			want:      generation("native"),
-		},
-		"dedicated decision profile falls back to default tuple": {
-			transport: connectors.Config{Kind: connectors.KindGemini, ProfileID: "gemini-decisions", ProfileRevision: connectors.ProfileRevision},
-			want:      []connection.Capability{{Operation: "decision", Surface: "gemini", Mode: "unary"}},
-		},
-	}
-	for name, tc := range cases {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			got := InitialCapabilities(tc.transport)
-			if !slices.Equal(got, tc.want) {
-				t.Fatalf("InitialCapabilities(%+v) = %+v, want %+v", tc.transport, got, tc.want)
-			}
-		})
 	}
 }

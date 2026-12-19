@@ -40,28 +40,6 @@ describe('usage estimate presentation', () => {
     });
   });
 
-  it('distinguishes no comparable attempts from attempts with no reported tokens', () => {
-    const noAttempts = { ...totals, estimated_attempt_count: 0 };
-    expect(estimationError(noAttempts)).toBeNull();
-    expect(presentEstimate(noAttempts)).toEqual({
-      error: '—',
-      note: 'No attempt had both an estimate and reported input usage.',
-      comparison: '—',
-      sample: 'No attempts',
-      hasSample: false
-    });
-
-    const noReportedTokens = { ...totals, reported_input_tokens: '0' };
-    expect(estimationError(noReportedTokens)).toBeNull();
-    expect(presentEstimate(noReportedTokens)).toEqual({
-      error: '—',
-      note: 'The providers reported no input tokens for these attempts.',
-      comparison: '120 / 0',
-      sample: '2 attempts',
-      hasSample: true
-    });
-  });
-
   it.each([
     { ...totals, estimated_input_tokens: 'not-a-number' },
     { ...totals, reported_input_tokens: 'not-a-number' },

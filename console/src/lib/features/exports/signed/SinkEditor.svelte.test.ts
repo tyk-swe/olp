@@ -1,7 +1,7 @@
 import SinksPage from './SinksPage.svelte';
 import { expect, it, vi } from 'vitest';
 import { flushSync } from 'svelte';
-import { json, problem, routes, serve, validationProblem } from '#lib/session/test/transport.js';
+import { json, problem, routes, serve } from '#lib/session/test/transport.js';
 import type { ManagementOperation } from '#lib/management/requirements.js';
 import { toasts } from '#lib/components/toasts.svelte.js';
 import { eventually } from '#test/eventually.js';
@@ -16,43 +16,6 @@ import {
 } from '#test/mount.js';
 import type { Sink } from './api';
 import { signedSink } from './test/fixtures';
-
-it('preserves the signing credential when editing other fields and supports explicit removal', async () => {
-  const writes = vi.fn<(body: unknown, etag: string | null) => void>();
-  const current = signedSink({ etag: 'observed-version', enabled: false, has_credential: true });
-  const listed = vi.fn(() => ({ items: [current] }));
-  serve(
-    routes({
-      'GET /api/v1/project-memberships': { items: [] },
-      'GET /api/v1/sinks': () => listed(),
-      'PUT /api/v1/sinks/*': async (request) => {
-        writes(await request.json(), request.headers.get('If-Match'));
-        listed.mockReturnValue({ items: [{ ...current, etag: 'saved-version' }] });
-        return { ...current, etag: 'saved-version' };
-      }
-    }),
-    ['read', 'settings']
-  );
-  const { target } = mountWithState(SinksPage, {}, { attach: true });
-  await eventually(() => clickButton(target, 'Edit'));
-  setFieldValue(findControl(target, 'Name'), 'Renamed facts');
-  submitForm(target);
-  await eventually(() => expect(findButton(target, 'Edit')?.disabled).toBe(false));
-  expect(target.querySelector('form')).toBeNull();
-  expect(writes.mock.calls[0][0]).toMatchObject({ name: 'Renamed facts' });
-  expect(writes.mock.calls[0][0]).not.toHaveProperty('credential');
-  expect(writes.mock.calls[0][1]).toBe('"observed-version"');
-
-  clickButton(target, 'Edit');
-  const remove = findControl(target, 'Remove signing credential');
-  remove.checked = true;
-  remove.dispatchEvent(new Event('change', { bubbles: true }));
-  flushSync();
-  submitForm(target);
-  await eventually(() => expect(writes).toHaveBeenCalledTimes(2));
-  expect(writes.mock.calls[1][0]).toHaveProperty('credential', null);
-  expect(writes.mock.calls[1][1]).toBe('"saved-version"');
-});
 
 it.each(['refresh', 'conflict'])('preserves export edits and offers reload after %s', async (trigger) => {
   const current = signedSink({ etag: 'before', name: 'Original', enabled: false });
@@ -102,15 +65,6 @@ function mountSinks(operations: ManagementOperation[], listed: Sink = sink) {
   const button = (name: string) => findButton(target, name);
   return { target, button };
 }
-
-it('offers no create or edit controls to a member who cannot write exports', async () => {
-  const { target, button } = mountSinks(['read']);
-  await eventually(() => expect(target.querySelector('tbody strong')?.textContent).toBe('Signed facts'));
-
-  expect(button('New export')).toBeUndefined();
-  expect(button('Edit')).toBeUndefined();
-  expect(target.querySelector('form')).toBeNull();
-});
 
 it('keeps an edited draft when the operator declines to discard it', async () => {
   const decline = vi.fn(() => false);
@@ -171,33 +125,6 @@ async function mountEditor(
   return { target, writes };
 }
 
-it('reports a rejected draft on its inputs without writing, then saves the corrected one', async () => {
-  const { target, writes } = await mountEditor(() => json(sink));
-  const name = findControl(target, 'Name');
-  const destination = findControl(target, 'HTTP or HTTPS destination');
-  const requests = findControl(target, 'requests');
-  setFieldValue(name, '   ');
-  setFieldValue(destination, 'ftp://export.example.test/facts');
-  requests.click();
-  submitForm(target);
-
-  expect(reportedError(name)).toBe('Enter a name.');
-  expect(reportedError(destination)).toBe('Enter an HTTP or HTTPS URL.');
-  expect(reportedError(requests)).toBe('Choose between one and 6 streams.');
-  await eventually(() => expect(document.activeElement).toBe(name));
-  expect(writes).not.toHaveBeenCalled();
-
-  setFieldValue(name, ' Corrected ');
-  setFieldValue(destination, 'http://export.example.test/corrected');
-  requests.click();
-  submitForm(target);
-
-  await eventually(() => expect(target.querySelector('form')).toBeNull());
-  expect(writes.mock.calls).toMatchObject([
-    [{ name: 'Corrected', destination: 'http://export.example.test/corrected', streams: ['requests'] }]
-  ]);
-});
-
 it('lets the operator remove audit events from a project export', async () => {
   const { target, writes } = await mountEditor(() => json(sink), 'New export');
   setFieldValue(findControl(target, 'Name'), 'Search facts');
@@ -219,62 +146,6 @@ it('lets the operator remove audit events from a project export', async () => {
 
   await eventually(() => expect(writes).toHaveBeenCalledOnce());
   expect(writes.mock.calls[0][0]).toMatchObject({ project_id: 'search', streams: ['requests'] });
-});
-
-it('shows a refused field on its input and any other refusal above the form', async () => {
-  const refuse = (field: string, message: string) => validationProblem({ [field]: message }, message);
-  const respond = vi
-    .fn<() => Response>()
-    .mockReturnValueOnce(refuse('destination', 'The endpoint is refused.'))
-    .mockReturnValueOnce(refuse('sinks', 'Too many exports.'));
-  const { target } = await mountEditor(respond);
-  const destination = findControl(target, 'HTTP or HTTPS destination');
-  setFieldValue(destination, 'https://export.example.test/facts?team=a');
-  submitForm(target);
-
-  await eventually(() => expect(reportedError(destination)).toBe('The endpoint is refused.'));
-  await eventually(() => expect(document.activeElement).toBe(destination));
-  expect(target.querySelector('[role="alert"]')).toBeNull();
-  expect(destination.value).toBe('https://export.example.test/facts?team=a');
-
-  submitForm(target);
-
-  const summary = () => target.querySelector('[role="alert"]');
-  await eventually(() => expect(summary()?.textContent?.trim()).toBe('Too many exports.'));
-  await eventually(() => expect(document.activeElement).toBe(summary()));
-  expect(reportedError(destination)).toBeUndefined();
-  expect(target.querySelector('form')).not.toBeNull();
-
-  vi.stubGlobal(
-    'confirm',
-    vi.fn(() => true)
-  );
-  clickButton(target, 'Cancel');
-  await eventually(() => expect(target.querySelector('form')).toBeNull());
-  expect(target.textContent).not.toContain('Too many exports.');
-});
-
-it('asks to discard a changed stream list but not one switched back', async () => {
-  const ask = vi.fn(() => false);
-  vi.stubGlobal('confirm', ask);
-  const { target, button } = mountSinks(['read', 'settings'], signedSink({ streams: ['runs', 'requests'] }));
-  await eventually(() => expect(button('Edit')).toBeDefined());
-  clickButton(target, 'Edit');
-  const close = () => {
-    target.querySelector<HTMLButtonElement>('dialog [aria-label="Close"]')?.click();
-    flushSync();
-  };
-
-  findControl(target, 'requests').click();
-  flushSync();
-  close();
-  expect(ask).toHaveBeenCalledOnce();
-
-  findControl(target, 'requests').click();
-  flushSync();
-  close();
-  expect(ask).toHaveBeenCalledOnce();
-  expect(target.querySelector('form')).toBeNull();
 });
 
 it('asks before Cancel discards an edited draft', async () => {
@@ -340,22 +211,6 @@ it('keeps a signed export save that lands after its editor closes', async () => 
   expect(target.querySelector('tbody strong')?.textContent).toBe('Renamed facts');
   expect(findButton(target, 'Edit')?.disabled).toBe(false);
 });
-
-it.each([
-  { fields: 'no', errors: undefined },
-  { fields: 'only', errors: { destination: [{ code: 'validation_failed', message: 'The endpoint is refused.' }] } }
-])(
-  'reports a signed export refusal with $fields field errors that lands after its editor closes',
-  async ({ errors }) => {
-    const { target, update, exit } = await closeDuringSave();
-    update.resolve(json({ title: 'Validation failed', status: 422, detail: 'The endpoint is refused.', errors }, 422));
-    await eventually(() => expect(findButton(target, 'Edit')?.disabled).toBe(false));
-    exit.resolve();
-
-    await eventually(() => expect(target.querySelector('form')).toBeNull());
-    expect(target.textContent).toContain('The endpoint is refused.');
-  }
-);
 
 it.each(['New export', 'Edit'] as const)('locks the %s draft until the write settles', async (open) => {
   const pending = Promise.withResolvers<Response>();

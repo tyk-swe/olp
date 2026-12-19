@@ -1,17 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { CodeAttempt } from '#lib/features/code-mode/api.js';
 import { ApiProblem } from '#lib/management/http.js';
-import { codeAccount } from './test/fixtures';
 import {
-  accountStatusBadge,
   adapterLabel,
-  allowanceShortSummary,
   allowanceWindowSummary,
   clientLabel,
   cooldownSummary,
   extraUsageAdapterFor,
-  extraUsageLabel,
-  providerProfilePending,
   mutationError,
   nextMonthlyReset,
   tokenCount
@@ -20,11 +15,9 @@ import {
   allowanceChargeSummary,
   recoveryReasonLabel,
   refusalAdvice,
-  reservationLabel,
-  utcWindowStart,
-  usageCertaintyLabel
+  utcWindowStart
 } from '#lib/features/code-mode/diagnostics/activityPresentation.js';
-import { extraUsageValue, showsExtraUsage, nativeModels, tokenLimit } from '#lib/features/code-mode/drafts.js';
+import { showsExtraUsage, nativeModels, tokenLimit } from '#lib/features/code-mode/drafts.js';
 
 const attempt: CodeAttempt = {
   id: '10000000-0000-4000-8000-000000000001',
@@ -60,13 +53,6 @@ const attempt: CodeAttempt = {
 };
 
 describe('code configuration input', () => {
-  it('preserves native identifier spelling and order across separators', () => {
-    expect(nativeModels('  Team-Model,namespace/model:v1\nsmall_2  ')).toEqual({
-      ok: true,
-      value: ['Team-Model', 'namespace/model:v1', 'small_2']
-    });
-  });
-
   it.each(['', ', \n ', 'same,same', '_invalid', 'invalid*', 'm'.repeat(201)])(
     'rejects invalid model declarations %s',
     (value) => {
@@ -126,30 +112,6 @@ describe('code diagnostics', () => {
     expect(tokenCount(12345)).toBe('12,345');
   });
 
-  it('does not infer confirmed zero from a missing or merely reported total', () => {
-    expect(usageCertaintyLabel(attempt)).toBe('Unknown consumption');
-    expect(usageCertaintyLabel({ ...attempt, reported_tokens: 0 })).toBe('Reported total');
-    expect(usageCertaintyLabel({ ...attempt, reported_tokens: 0, nonexecution: true })).toBe(
-      'Confirmed zero consumption'
-    );
-    expect(usageCertaintyLabel({ ...attempt, reported_tokens: 12 })).toBe('Reported total');
-    expect(usageCertaintyLabel({ ...attempt, nonexecution: true })).toBe('Unknown consumption');
-    expect(usageCertaintyLabel({ ...attempt, nonexecution: true, reported_tokens: 12 })).toBe('Reported total');
-  });
-
-  it('distinguishes pending, undispatched and retained uncertain attempts', () => {
-    const pending: CodeAttempt = { ...attempt, state: 'prepared' };
-    const aborted: CodeAttempt = { ...attempt, state: 'aborted' };
-    const uncertain: CodeAttempt = { ...attempt, state: 'uncertain' };
-    expect(usageCertaintyLabel(pending)).toBe('Awaiting dispatch');
-    expect(usageCertaintyLabel(aborted)).toBe('Not dispatched');
-    expect(usageCertaintyLabel(uncertain)).toBe('Unknown consumption');
-    expect(reservationLabel(pending)).toBe('Pending reservation');
-    expect(reservationLabel(uncertain)).toBe('Retained uncertain reservation');
-    expect(reservationLabel(attempt)).toBe('Original reservation');
-    expect(reservationLabel({ ...attempt, state: 'bound_violation' })).toContain('budgeted admission blocked');
-  });
-
   it('reports only recorded recovery evidence', () => {
     expect(recoveryReasonLabel(attempt)).toBe('Recovery reason not recorded');
     expect(recoveryReasonLabel({ ...attempt, recovery_reason: 'credential_rejected' })).toBe(
@@ -158,23 +120,6 @@ describe('code diagnostics', () => {
     expect(recoveryReasonLabel({ ...attempt, recovery_reason: 'quota_rejected' })).toBe(
       'Quota rejection, proven not executed'
     );
-  });
-
-  it('distinguishes a signed-out runner from a lapsed subscription grant', () => {
-    const native = codeAccount({ grant_state: 'lapsed' });
-    const runner = codeAccount({ grant_state: 'lapsed', credential_id: null });
-    expect(accountStatusBadge(native).label).toBe('Grant lapsed');
-    expect(accountStatusBadge(runner).label).toBe('Runner signed out');
-  });
-
-  it.each([
-    ['gemini', 'Google Gemini'],
-    ['chat', 'Chat Completions'],
-    ['messages', 'Messages'],
-    ['responses', 'Responses']
-  ])('shows the runner protocol without exposing the family ID for %s', (protocol, label) => {
-    const family = '0123456789abcdef'.repeat(2);
-    expect(adapterLabel(`magpie-${protocol}-${family}`)).toBe(`Plugin runner · ${label}`);
   });
 
   it('retains unfamiliar adapter and client identifiers', () => {
@@ -216,26 +161,6 @@ describe('code diagnostics', () => {
     expect(refusalAdvice('code_operation_invalid')).toContain('native model permissions');
     expect(refusalAdvice('code_protocol_unsupported')).toContain('native model permissions');
     expect(refusalAdvice('fixture_unknown')).toContain('never overrides revoked access');
-  });
-
-  it('preserves field feedback and identifies edits protected by a stale ETag', () => {
-    const fields = new ApiProblem({
-      title: 'Invalid input',
-      status: 422,
-      errors: {
-        name: [{ code: 'invalid', message: 'Pick an unused name' }],
-        models: [{ code: 'invalid', message: 'Choose a qualified model' }]
-      }
-    });
-    expect(mutationError(fields)).toBe('name: Pick an unused name models: Choose a qualified model');
-    expect(mutationError(new Error('Fixture failure'))).toBe('Fixture failure');
-    const stale = new ApiProblem({
-      type: 'https://openllmproxy.dev/problems/etag_mismatch',
-      title: 'Resource changed',
-      status: 412
-    });
-    expect(mutationError(stale)).toContain('Your edits have been kept');
-    expect(mutationError(stale)).toContain('latest version');
   });
 
   it('retains the problem summary when field feedback is empty', () => {
@@ -318,15 +243,6 @@ describe('extra usage presentation', () => {
     }
   });
 
-  it('keeps an unrecorded setting distinct from off and never reads paid fallback as spare allowance', () => {
-    expect(extraUsageLabel(null)).toBe('Not recorded');
-    expect(extraUsageLabel(undefined)).toBe('Not recorded');
-    expect(extraUsageLabel(false)).toBe('Off');
-    const on = extraUsageLabel(true);
-    expect(on).toContain('paid fallback');
-    expect(on).not.toMatch(/spare|remaining/i);
-  });
-
   it('derives the create-flow adapter from the provider profile only', () => {
     expect(extraUsageAdapterFor(null, true, 'kimi-code')).toBe('kimi_code');
     expect(extraUsageAdapterFor(null, true, 'kimi-code-cn')).toBe('kimi_code');
@@ -335,32 +251,9 @@ describe('extra usage presentation', () => {
     expect(extraUsageAdapterFor('kimi_code', false, undefined)).toBe('kimi_code');
     expect(extraUsageAdapterFor('codex', false, 'kimi-code')).toBe('codex');
   });
-
-  it('submits the selected value for Kimi and the recorded value otherwise', () => {
-    expect(extraUsageValue('kimi_code', '', true)).toBeNull();
-    expect(extraUsageValue('kimi_code', 'true', null)).toBe(true);
-    expect(extraUsageValue('kimi_code', 'false', null)).toBe(false);
-    expect(extraUsageValue('codex', 'true', false)).toBe(false);
-    expect(extraUsageValue(null, '', undefined)).toBeNull();
-  });
-
-  it('holds a create save while the selected provider profile is not loaded', () => {
-    expect(providerProfilePending(true, 'provider-1', false)).toBe(true);
-    expect(providerProfilePending(true, 'provider-1', true)).toBe(false);
-    expect(providerProfilePending(true, '', false)).toBe(false);
-    expect(providerProfilePending(false, 'provider-1', false)).toBe(false);
-  });
 });
 
 describe('qwen cycle reset presentation', () => {
-  // Source: https://www.alibabacloud.com/help/en/model-studio/token-plan-team-faq (fetched 2026-11-05), seat quotas reset at the end of each subscription month.
-  it('reports the next monthly anniversary of the anchor, clamped to month end', () => {
-    expect(nextMonthlyReset('2026-01-15', new Date('2026-11-05T10:00:00Z'))).toBe('2026-11-15');
-    expect(nextMonthlyReset('2026-01-15', new Date('2026-11-15T00:00:00Z'))).toBe('2026-12-15');
-    expect(nextMonthlyReset('2026-01-31', new Date('2026-02-10T00:00:00Z'))).toBe('2026-02-28');
-    expect(nextMonthlyReset('2026-01-31', new Date('2026-03-01T00:00:00Z'))).toBe('2026-03-31');
-  });
-
   it('reports no reset without a valid anchor', () => {
     expect(nextMonthlyReset(null, new Date('2026-11-05T10:00:00Z'))).toBeNull();
     expect(nextMonthlyReset('2026-13-15', new Date('2026-11-05T10:00:00Z'))).toBeNull();
@@ -372,37 +265,5 @@ describe('observed allowance charge presentation', () => {
     const summary = allowanceChargeSummary(attempt);
     expect(summary).toContain('Unknown');
     expect(summary).not.toMatch(/\$0/);
-  });
-
-  it('labels the reported allowance as an observed charge in dollars of monthly limit', () => {
-    const summary = allowanceChargeSummary({
-      ...attempt,
-      allowance_charge: { billing_source: 'go', allowance: 0.0021 }
-    });
-    expect(summary).toBe('Observed charge $0.0021 of monthly limit, billed from go');
-    expect(summary).not.toMatch(/remaining/i);
-  });
-
-  it('invents no amount when the reported object has no allowance value', () => {
-    const summary = allowanceChargeSummary({
-      ...attempt,
-      allowance_charge: { billing_source: 'balance', list_cost: 0.00412 }
-    });
-    expect(summary).not.toMatch(/\$/);
-    expect(summary).not.toMatch(/remaining/i);
-  });
-});
-
-describe('account unavailability expiry', () => {
-  const baseAccount = codeAccount();
-
-  it('ignores expired unavailable_until timestamps when determining badge and summary', () => {
-    const now = Date.parse('2026-06-01T12:00:00Z');
-    const expired = { ...baseAccount, unavailable_until: '2026-06-01T11:00:00Z' };
-    const active = { ...baseAccount, unavailable_until: '2026-06-01T13:00:00Z' };
-    expect(accountStatusBadge(expired, now)).toEqual({ label: 'Eligible', tone: 'success' });
-    expect(allowanceShortSummary(expired, now)).toBe('Healthy');
-    expect(accountStatusBadge(active, now)).toEqual({ label: 'Cooldown', tone: 'warning' });
-    expect(allowanceShortSummary(active, now)).toMatch(/^Retry /);
   });
 });

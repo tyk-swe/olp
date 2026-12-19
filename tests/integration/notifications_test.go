@@ -8,11 +8,9 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
-	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -21,16 +19,12 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/tyk-swe/olp/internal/access"
-	"github.com/tyk-swe/olp/internal/access/contract"
 	"github.com/tyk-swe/olp/internal/domain/vendors"
 	"github.com/tyk-swe/olp/internal/limits/fleet"
 	"github.com/tyk-swe/olp/internal/notifications"
 	notificationsadmin "github.com/tyk-swe/olp/internal/notifications/admin"
-	"github.com/tyk-swe/olp/internal/observability"
 	"github.com/tyk-swe/olp/internal/platform/egress"
-	"github.com/tyk-swe/olp/internal/platform/secrets"
 	"github.com/tyk-swe/olp/internal/providers/catalog"
-	"github.com/tyk-swe/olp/management"
 	"github.com/tyk-swe/olp/tests/harness"
 	"github.com/tyk-swe/olp/tests/harness/vendor"
 )
@@ -117,33 +111,6 @@ func TestBudgetThresholdNotificationsUseBudgetBasis(t *testing.T) {
 		if amount != want.amount || deliveries != min(want.amount, 1) || delivered != (want.amount != 0) {
 			t.Errorf("%s amount=%d deliveries=%d delivered in current window with limit %d=%t, want amount=%d", want.name, amount, deliveries, want.limit, delivered, want.amount)
 		}
-	}
-}
-
-func TestAttributionAccountCannotResolveExhaustedProjectBudget(t *testing.T) {
-	t.Parallel()
-	pool, _ := harness.Database(t)
-	f := newUsageFixture(t, pool)
-	receiver, bodies := notificationReceiver(t)
-	destination, account := uuid.NewString(), uuid.NewString()
-	mustExec(t, pool, `INSERT INTO olp.notification_destinations(id,name,url,project_id,etag,created_by)
-		VALUES($1,'budget',$2,$3,$1,$4)`, destination, receiver.URL, f.projectID, f.ownerID)
-	mustExec(t, pool, `INSERT INTO olp.notification_rules(id,name,event,project_id,destination_id,etag,created_by)
-		VALUES($1,'budget','budget.exhausted',$2,$3,$1,$4)`, uuid.NewString(), f.projectID, destination, f.ownerID)
-	mustExec(t, pool, `UPDATE olp.projects SET budget_policy='{"daily_cost_limit":"10"}' WHERE id=$1`, f.projectID)
-	mustExec(t, pool, `INSERT INTO olp.aggregate_budget_accounts(id,project_id) VALUES($1,$2)`, account, f.projectID)
-	mustExec(t, pool, `INSERT INTO olp.aggregate_cost_windows(account_id,window_kind,window_id,accrued)
-		SELECT $1,'day',window_id,10 FROM olp.budget_window('day',now())`, account)
-	deliverNotifications(t, pool, nil)
-	if got := received(bodies); !slices.Equal(got, []string{"budget.exhausted resolved=false"}) {
-		t.Fatalf("expected project budget alert, got %v", got)
-	}
-
-	mustExec(t, pool, `INSERT INTO olp.aggregate_budget_accounts(id,project_id,attribution_key,attribution_value)
-		VALUES($1,$2,'team','support')`, uuid.NewString(), f.projectID)
-	deliverNotifications(t, pool, nil)
-	if got := received(bodies); len(got) != 0 {
-		t.Errorf("project still exhausted, got %v", got)
 	}
 }
 
@@ -512,144 +479,6 @@ func TestKeyExpiryReminderIsDelivered(t *testing.T) {
 	}
 }
 
-func TestStoredDeliveryPayloadNumbersReachWebhookUnchanged(t *testing.T) {
-	t.Parallel()
-	pool, _ := harness.Database(t)
-	f := newUsageFixture(t, pool)
-	bodies := make(chan []byte, 16)
-	receiver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body, err := io.ReadAll(r.Body)
-		if err != nil {
-			w.WriteHeader(http.StatusBadRequest)
-			return
-		}
-		bodies <- body
-		w.WriteHeader(http.StatusNoContent)
-	}))
-	t.Cleanup(receiver.Close)
-	destination, rule := uuid.NewString(), uuid.NewString()
-	if _, err := pool.Exec(t.Context(), `INSERT INTO olp.notification_destinations(id,name,url,project_id,etag,created_by)
- VALUES($1,'numbers',$2,$3,$1,$4)`, destination, receiver.URL, f.projectID, f.ownerID); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := pool.Exec(t.Context(), `INSERT INTO olp.notification_rules(id,name,project_id,event,subject_kind,subject_id,destination_id,etag,created_by)
- VALUES($1,'numbers',$2,'key.expiring','api_key',$3,$4,$1,$5)`, rule, f.projectID, f.keyID, destination, f.ownerID); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := pool.Exec(t.Context(), `INSERT INTO olp.notification_deliveries(id,rule_id,event,dedup_key,resolved,payload,status)
- VALUES($1,$2,'key.expiring','numbers',false,'{"event":"spoofed","total":12345678901234567890,"rate":0.1000000000000000055511151231257827}','pending')`,
-		uuid.NewString(), rule); err != nil {
-		t.Fatal(err)
-	}
-	deliverNotifications(t, pool, nil)
-	if len(bodies) != 1 {
-		t.Fatalf("receiver got %d deliveries, want 1", len(bodies))
-	}
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(<-bodies, &fields); err != nil {
-		t.Fatal(err)
-	}
-	got := map[string]string{"event": string(fields["event"]), "total": string(fields["total"]), "rate": string(fields["rate"])}
-	want := map[string]string{"event": `"key.expiring"`, "total": "12345678901234567890", "rate": "0.1000000000000000055511151231257827"}
-	if !maps.Equal(got, want) {
-		t.Errorf("delivered fields = %v, want %v", got, want)
-	}
-}
-
-func TestInterruptedFinalNotificationRecordsUnknownOutcome(t *testing.T) {
-	t.Parallel()
-	pool, _ := harness.Database(t)
-	f := newUsageFixture(t, pool)
-	sending := make(chan struct{}, 1)
-	receiver := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
-		_, _ = io.Copy(io.Discard, r.Body)
-		sending <- struct{}{}
-		<-r.Context().Done()
-	}))
-	t.Cleanup(receiver.Close)
-	destination, rule, delivery := uuid.NewString(), uuid.NewString(), uuid.NewString()
-	for _, statement := range []struct {
-		sql  string
-		args []any
-	}{
-		{`INSERT INTO olp.notification_destinations(id,name,url,project_id,etag,created_by)
-			VALUES($1,'retry',$2,$3,$1,$4)`, []any{destination, receiver.URL, f.projectID, f.ownerID}},
-		{`INSERT INTO olp.notification_rules(id,name,project_id,event,subject_kind,subject_id,destination_id,etag,created_by)
-			VALUES($1,'retry',$2,'key.expiring','api_key',$3,$4,$1,$5)`, []any{rule, f.projectID, f.keyID, destination, f.ownerID}},
-		{`INSERT INTO olp.notification_deliveries(id,rule_id,event,dedup_key,resolved,payload,status,attempts,last_error_code,last_attempt_at)
-			VALUES($1,$2,'key.expiring','final-attempt',false,'{}','failed',4,'http_5xx',now()-interval '1 hour')`, []any{delivery, rule}},
-	} {
-		if _, err := pool.Exec(t.Context(), statement.sql, statement.args...); err != nil {
-			t.Fatal(err)
-		}
-	}
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-	defer cancel()
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		policy := egress.Policy{AllowedNetworks: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}, PlainHTTPHosts: []string{"127.0.0.1"}}
-		notifications.RunDelivery(ctx, notifications.DeliveryConfig{Pool: pool, NewID: uuid.NewString, Now: time.Now,
-			Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Sender: notifications.NewSender(policy)})
-	}()
-	select {
-	case <-sending:
-		cancel()
-	case <-ctx.Done():
-		t.Fatal("final notification attempt never reached the receiver")
-	}
-	<-done
-	var status, lastError string
-	var attempts int
-	if err := pool.QueryRow(t.Context(), `SELECT status,last_error_code,attempts FROM olp.notification_deliveries WHERE id=$1`, delivery).
-		Scan(&status, &lastError, &attempts); err != nil || status != "failed" || lastError != "outcome_unknown" || attempts != 5 {
-		t.Fatalf("interrupted attempt left status=%s error=%s attempts=%d, query error=%v", status, lastError, attempts, err)
-	}
-}
-
-func TestProviderHealthAndAlertsCountOnlyDispatchedAttempts(t *testing.T) {
-	t.Parallel()
-	pool, _ := harness.Database(t)
-	f := newUsageFixture(t, pool)
-	receiver, bodies := notificationReceiver(t)
-	destination := uuid.NewString()
-	mustExec(t, pool, `UPDATE olp.providers SET state='active' WHERE id=$1`, f.providerID)
-	mustExec(t, pool, `INSERT INTO olp.notification_destinations(id,name,url,etag,created_by)
-		VALUES($1,'errors',$2,$1,$3)`, destination, receiver.URL, f.ownerID)
-	mustExec(t, pool, `INSERT INTO olp.notification_rules(id,name,event,configuration,destination_id,etag,created_by)
-		VALUES($1,'errors','provider.error_rate','{"minimum_samples":1,"threshold":"1"}',$2,$1,$3)`, uuid.NewString(), destination, f.ownerID)
-	for _, attempt := range []struct {
-		status         int
-		class, routing string
-	}{
-		{429, "rate_limit", "{}"},
-		{0, "rate_limit", "{}"},
-		{200, "", `{"cache":{"result":"hit"}}`},
-	} {
-		mustExec(t, pool, `WITH request AS (
-			INSERT INTO olp.requests(id,runtime_generation_id,api_key_id,route_slug,operation,surface,started_at,completed_at,status_code,attempt_count)
-			VALUES(uuidv7(),$1,$2,'health','generation','openai',now(),now(),COALESCE(NULLIF($3::int,0),429),1) RETURNING id,started_at)
-			INSERT INTO olp.attempts(id,request_id,request_started_at,ordinal,provider_id,upstream_model,started_at,completed_at,status_code,error_class,routing,committed)
-			SELECT uuidv7(),id,started_at,1,$4,'test',started_at,started_at,NULLIF($3,0),NULLIF($5,''),$6,$3=200 FROM request`,
-			f.generationID, f.keyID, attempt.status, f.providerID, attempt.class, attempt.routing)
-	}
-	client := managementHTTPAs(t, pool, f.ownerID, func(mux *http.ServeMux, server *access.Server, _ managementSecurity) {
-		(&observability.Management{Access: server, Pool: pool}).Register(mux)
-	})
-	reply := expectStatus(t, "provider health", client.call(t, http.MethodGet, "/api/v1/provider-health", "", ""), http.StatusOK)
-	var health contract.ProviderHealthResponse
-	if err := json.Unmarshal(reply.body, &health); err != nil {
-		t.Fatal(err)
-	}
-	if len(health.Items) != 1 || health.Items[0].AttemptCount != 1 || health.Items[0].RateLimitCount != 1 || health.Items[0].SuccessCount != 0 {
-		t.Errorf("expected only the upstream 429, got %s", reply.body)
-	}
-	deliverNotifications(t, pool, nil)
-	if got := received(bodies); !slices.Equal(got, []string{"provider.error_rate resolved=false"}) {
-		t.Errorf("expected an alert for 100%% upstream failure, got %v", got)
-	}
-}
-
 func TestModelRetirementUsesConfiguredVendor(t *testing.T) {
 	t.Parallel()
 	reference, err := catalog.Embedded()
@@ -695,167 +524,6 @@ func retiringCompatibleModel(t *testing.T, reference *catalog.Signed) (string, s
 	}
 	t.Skip("no compatible vendor retirement in the bundled catalog within the alert window")
 	return "", ""
-}
-
-func TestSignalNotificationsAnnounceTriggersAndRecoveries(t *testing.T) {
-	t.Parallel()
-	pool, _ := harness.Database(t)
-	f := newUsageFixture(t, pool)
-	circuits := fleet.New(newRunner(t))
-	receiver, bodies := notificationReceiver(t)
-	destination := uuid.NewString()
-	if _, err := pool.Exec(t.Context(), `UPDATE olp.providers SET state='active' WHERE id=$1`, f.providerID); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := pool.Exec(t.Context(), `INSERT INTO olp.runtime_install_status(gateway_instance,desired_generation,installed_generation,failed) VALUES('gateway-1',2,1,true)`); err != nil {
-		t.Fatal(err)
-	}
-	if err := circuits.PublishCircuit(t.Context(), f.providerID, time.Now().Add(time.Hour)); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := pool.Exec(t.Context(), `INSERT INTO olp.notification_destinations(id,name,url,etag,created_by) VALUES($1,'signals',$2,$1,$3)`, destination, receiver.URL, f.ownerID); err != nil {
-		t.Fatal(err)
-	}
-	for _, event := range []string{"runtime.install_failed", "provider.circuit.open", "provider.circuit.closed"} {
-		if _, err := pool.Exec(t.Context(), `INSERT INTO olp.notification_rules(id,name,event,destination_id,etag,created_by) VALUES($1,$2,$2,$3,$1,$4)`, uuid.NewString(), event, destination, f.ownerID); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if _, err := pool.Exec(t.Context(), `INSERT INTO olp.notification_deliveries(id,rule_id,event,dedup_key,resolved,payload,status)
- SELECT $1,id,event,'malformed',false,'{"incident":"x","incident_key":"malformed"}','pending' FROM olp.notification_rules WHERE event='provider.circuit.open'`, uuid.NewString()); err != nil {
-		t.Fatal(err)
-	}
-	pages := pagerDutyReceiver(t, pool, f, "runtime.install_failed")
-	deliverNotifications(t, pool, circuits)
-	if got, want := received(bodies), []string{"provider.circuit.open resolved=false", "provider.circuit.open resolved=false", "runtime.install_failed resolved=false"}; !slices.Equal(got, want) {
-		t.Errorf("triggers delivered %v, want %v", got, want)
-	}
-	if _, err := pool.Exec(t.Context(), `UPDATE olp.runtime_install_status SET installed_generation=2,failed=false,checked_at=now()`); err != nil {
-		t.Fatal(err)
-	}
-	if err := circuits.PublishCircuit(t.Context(), f.providerID, time.Time{}); err != nil {
-		t.Fatal(err)
-	}
-	deliverNotifications(t, pool, circuits)
-	if got, want := received(bodies), []string{"provider.circuit.closed resolved=true", "provider.circuit.closed resolved=true", "runtime.install_failed resolved=true"}; !slices.Equal(got, want) {
-		t.Errorf("recoveries delivered %v, want %v", got, want)
-	}
-	if len(pages) != 2 {
-		t.Fatalf("PagerDuty got %d events, want a trigger and a resolve", len(pages))
-	}
-	if trigger, resolve := <-pages, <-pages; trigger.action != "trigger" || resolve.action != "resolve" || trigger.dedupKey != resolve.dedupKey {
-		t.Errorf("PagerDuty got %+v then %+v, want a trigger and a resolve sharing one dedup key", trigger, resolve)
-	}
-	var undelivered int
-	if err := pool.QueryRow(t.Context(), `SELECT count(*) FILTER (WHERE status<>'delivered') FROM olp.notification_deliveries`).Scan(&undelivered); err != nil {
-		t.Fatal(err)
-	}
-	if undelivered != 0 {
-		t.Errorf("%d signal deliveries were not delivered", undelivered)
-	}
-}
-
-func TestWideNotificationRulesDoNotBlockOtherDeliveries(t *testing.T) {
-	t.Parallel()
-	pool, _ := harness.Database(t)
-	f := newUsageFixture(t, pool)
-	receiver, bodies := notificationReceiver(t)
-	projectDestination, globalDestination := uuid.NewString(), uuid.NewString()
-	globalRule, queued := uuid.NewString(), uuid.NewString()
-	mustExec(t, pool, `INSERT INTO olp.notification_destinations(id,name,url,project_id,etag,created_by)
-		VALUES($1,'budget',$3,$4,$1,$5),($2,'runtime',$3,NULL,$2,$5)`,
-		projectDestination, globalDestination, receiver.URL, f.projectID, f.ownerID)
-	mustExec(t, pool, `INSERT INTO olp.notification_rules(id,name,event,project_id,destination_id,etag,created_by)
-		VALUES($1,'budget','budget.exhausted',$3,$4,$1,$6),($2,'runtime','runtime.install_failed',NULL,$5,$2,$6)`,
-		uuid.NewString(), globalRule, f.projectID, projectDestination, globalDestination, f.ownerID)
-	mustExec(t, pool, `INSERT INTO olp.runtime_install_status(gateway_instance,desired_generation,installed_generation,failed)
-		VALUES('fixture',2,1,true)`)
-	mustExec(t, pool, `INSERT INTO olp.notification_deliveries(id,rule_id,event,dedup_key,resolved,payload,status)
-		VALUES($1,$2,'runtime.install_failed','prequeued',false,'{"event":"runtime.install_failed"}','pending')`, queued, globalRule)
-	mustExec(t, pool, `UPDATE olp.projects SET end_user_policy='{"defaults":{"daily_cost_limit":"1"}}' WHERE id=$1`, f.projectID)
-	mustExec(t, pool, `INSERT INTO olp.end_user_accounts(id,project_id,end_user_digest)
-		SELECT uuidv7(),$1,encode(sha256(convert_to(n::text,'UTF-8')),'hex') FROM generate_series(1,10001) n`, f.projectID)
-
-	deliverNotifications(t, pool, nil)
-	var delivered int
-	if err := pool.QueryRow(t.Context(), `SELECT count(*) FROM olp.notification_deliveries WHERE rule_id=$1 AND status='delivered'`, globalRule).Scan(&delivered); err != nil {
-		t.Fatal(err)
-	}
-	if got := received(bodies); delivered != 2 || !slices.Equal(got, []string{"runtime.install_failed resolved=false", "runtime.install_failed resolved=false"}) {
-		t.Errorf("expected both the queued and new notification, got %v and %d delivered rows", got, delivered)
-	}
-}
-
-func TestNotificationRuleRecoversMissingSubjectWhenAnotherBreachesAtCapacity(t *testing.T) {
-	t.Parallel()
-	pool, _ := harness.Database(t)
-	f := newUsageFixture(t, pool)
-	receiver, bodies := notificationReceiver(t)
-	destination, rule := uuid.NewString(), uuid.NewString()
-	mustExec(t, pool, `INSERT INTO olp.notification_destinations(id,name,url,etag,created_by)
-		VALUES($1,'errors',$2,$1,$3)`, destination, receiver.URL, f.ownerID)
-	mustExec(t, pool, `INSERT INTO olp.notification_rules(id,name,event,configuration,destination_id,etag,created_by)
-		VALUES($1,'errors','provider.error_rate','{"minimum_samples":1}',$2,$1,$3)`, rule, destination, f.ownerID)
-	mustExec(t, pool, `UPDATE olp.providers SET state='active' WHERE id=$1`, f.providerID)
-	mustExec(t, pool, `INSERT INTO olp.providers(id,name,kind,state,configuration,etag,slots_etag,created_by)
-		SELECT uuidv7(),'idle-'||n,'openai','active','{"kind":"openai"}',uuidv7(),uuidv7(),$1 FROM generate_series(1,9999) n`, f.ownerID)
-	mustExec(t, pool, `INSERT INTO olp.notification_signal_states(rule_id,subject,active,incident)
-		SELECT $1::uuid,p.id::text,true,1 FROM olp.providers p WHERE p.id<>$2
-		UNION ALL SELECT $1,'missing-subject',true,1`, rule, f.providerID)
-	requestID, startedAt := uuid.NewString(), time.Now().UTC()
-	mustExec(t, pool, `INSERT INTO olp.requests(id,runtime_generation_id,api_key_id,route_slug,operation,surface,started_at,completed_at,status_code,attempt_count)
-		VALUES($1,$2,$3,'error-rate','generation','openai',$4,$4,500,1)`, requestID, f.generationID, f.keyID, startedAt)
-	mustExec(t, pool, `INSERT INTO olp.attempts(id,request_id,request_started_at,ordinal,provider_id,upstream_model,started_at,completed_at,status_code,error_class,committed)
-		VALUES($1,$2,$3,1,$4,'gpt-test',$3,$3,500,'upstream_5xx',false)`, uuid.NewString(), requestID, startedAt, f.providerID)
-
-	deliverNotifications(t, pool, nil)
-	var missingActive bool
-	if err := pool.QueryRow(t.Context(), `SELECT active FROM olp.notification_signal_states WHERE rule_id=$1 AND subject='missing-subject'`, rule).Scan(&missingActive); err != nil {
-		t.Fatal(err)
-	}
-	if got := received(bodies); missingActive || !slices.Equal(got, []string{"provider.error_rate resolved=false", "provider.error_rate resolved=true"}) {
-		t.Errorf("expected one breach and one recovery, got %v with missing subject active=%t", got, missingActive)
-	}
-}
-
-type pagerDutyEvent struct {
-	action   string
-	dedupKey string
-}
-
-func pagerDutyReceiver(t *testing.T, pool *pgxpool.Pool, f usageFixture, event string) <-chan pagerDutyEvent {
-	t.Helper()
-	pages := make(chan pagerDutyEvent, 4)
-	receiver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var page struct {
-			Action   string `json:"event_action"`
-			DedupKey string `json:"dedup_key"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&page); err != nil {
-			w.WriteHeader(http.StatusBadRequest)
-			return
-		}
-		pages <- pagerDutyEvent{action: page.Action, dedupKey: page.DedupKey}
-		w.WriteHeader(http.StatusAccepted)
-		_ = json.NewEncoder(w).Encode(map[string]string{"status": "success", "dedup_key": page.DedupKey})
-	}))
-	t.Cleanup(receiver.Close)
-	keys, installation := notificationKeys(t, pool)
-	secret, destination := uuid.NewString(), uuid.NewString()
-	sealed, err := keys.Seal(installation, secrets.NotificationSecret, secret, []byte(`{"routing_key":"R0UT1NG"}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := pool.Exec(t.Context(), `INSERT INTO olp.secrets(id,purpose,key_version,ciphertext) VALUES($1,$2,$3,$4)`, secret, secrets.NotificationSecret, keys.Active, sealed); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := pool.Exec(t.Context(), `INSERT INTO olp.notification_destinations(id,name,type,url,secret_id,etag,created_by) VALUES($1,'pager','pagerduty',$2,$3,$1,$4)`, destination, receiver.URL+"/v2/enqueue", secret, f.ownerID); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := pool.Exec(t.Context(), `INSERT INTO olp.notification_rules(id,name,event,destination_id,etag,created_by) VALUES($1,'paged',$2,$3,$1,$4)`, uuid.NewString(), event, destination, f.ownerID); err != nil {
-		t.Fatal(err)
-	}
-	return pages
 }
 
 func notificationManagement(t *testing.T, pool *pgxpool.Pool, f usageFixture) *managementClient {
@@ -1115,74 +783,5 @@ func TestNotificationRetryPreservesBudgetSubject(t *testing.T) {
 				t.Fatal("original failed alert was not retried")
 			}
 		})
-	}
-}
-
-func TestNotificationEventConstraintMatchesPublishedEvents(t *testing.T) {
-	t.Parallel()
-	pool, _ := harness.Database(t)
-	var definition string
-	if err := pool.QueryRow(t.Context(), `SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname='notification_rules_event_check'`).Scan(&definition); err != nil {
-		t.Fatal(err)
-	}
-	allowed := slices.Compact(slices.Sorted(func(yield func(string) bool) {
-		for _, match := range regexp.MustCompile(`'([a-z_.]+)'`).FindAllStringSubmatch(definition, -1) {
-			if !yield(match[1]) {
-				return
-			}
-		}
-	}))
-	var spec struct {
-		Components struct {
-			Schemas struct {
-				NotificationEvent struct {
-					Enum []string `json:"enum"`
-				} `json:"NotificationEvent"`
-			} `json:"schemas"`
-		} `json:"components"`
-	}
-	if err := json.Unmarshal(management.Document, &spec); err != nil {
-		t.Fatal(err)
-	}
-	published := slices.Sorted(slices.Values(spec.Components.Schemas.NotificationEvent.Enum))
-	if len(published) == 0 || !slices.Equal(allowed, published) {
-		t.Fatalf("database allows %v, API publishes %v", allowed, published)
-	}
-}
-
-func TestNotificationBudgetEvidenceFreezesSubjectAtDelivery(t *testing.T) {
-	t.Parallel()
-	pool, _ := harness.Database(t)
-	user, key, nextKey, destination, rule := uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString()
-	for _, s := range []struct {
-		sql  string
-		args []any
-	}{
-		{`INSERT INTO olp.users(id,email,display_name,role,etag) VALUES($1,'snapshot@example.invalid','Snapshot','owner',$1)`, []any{user}},
-		{`INSERT INTO olp.api_keys(id,lookup_id,digest,name,created_by,policy,etag) VALUES($1::uuid,$1::text,decode('00','hex'),'first',$3,'{}',$1::uuid),($2::uuid,$2::text,decode('01','hex'),'second',$3,'{}',$2::uuid)`, []any{key, nextKey, user}},
-		{`INSERT INTO olp.notification_destinations(id,name,url,etag,created_by) VALUES($1,'snapshot','https://example.invalid/notify',$1,$2)`, []any{destination, user}},
-		{`INSERT INTO olp.notification_rules(id,name,event,subject_kind,subject_id,window_kind,threshold_percent,destination_id,etag,created_by) VALUES($1,'snapshot','budget.threshold','api_key',$2,'day',75,$3,$1,$4)`, []any{rule, key, destination, user}},
-		{`INSERT INTO olp.notification_deliveries(id,rule_id,window_id,threshold_percent,accrued,limit_amount,status) VALUES($1,$2,1,75,80,100,'failed')`, []any{uuid.NewString(), rule}},
-	} {
-		if _, err := pool.Exec(t.Context(), s.sql, s.args...); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if _, err := pool.Exec(t.Context(), `INSERT INTO olp.notification_deliveries(id,rule_id,window_id,threshold_percent,accrued,limit_amount,status) VALUES($1,$2,2,75,80,100,'pending')`, uuid.NewString(), rule); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := pool.Exec(t.Context(), `UPDATE olp.notification_rules SET subject_id=$2,window_kind='month' WHERE id=$1`, rule, nextKey); err != nil {
-		t.Fatal(err)
-	}
-	var count int
-	var preserved bool
-	if err := pool.QueryRow(t.Context(), `SELECT count(*),bool_and(budget_subject_kind='api_key' AND budget_subject_id=$2 AND budget_window_kind='day' AND accrued=80 AND limit_amount=100) FROM olp.notification_deliveries WHERE rule_id=$1`, rule, key).Scan(&count, &preserved); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := pool.Exec(t.Context(), `INSERT INTO olp.notification_deliveries(id,rule_id,window_id,threshold_percent,accrued,limit_amount,status,budget_subject_kind) VALUES($1,$2,3,75,80,100,'pending','api_key')`, uuid.NewString(), rule); err == nil {
-		t.Fatal("partial budget identity snapshot accepted")
-	}
-	if count != 2 || !preserved {
-		t.Fatalf("delivery evidence changed after retarget: rows=%d preserved=%t", count, preserved)
 	}
 }

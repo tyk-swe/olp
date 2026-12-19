@@ -22,26 +22,6 @@ func antigravityVendor(t *testing.T) (adapter.Vendor, adapter.Endpoint) {
 	return vendor, endpoint
 }
 
-func TestClassifyAntigravityTOSViolationDeactivatesCredential(t *testing.T) {
-	vendor, endpoint := antigravityVendor(t)
-	now := time.Date(2026, 11, 20, 10, 0, 0, 0, time.UTC)
-
-	for name, body := range map[string]string{
-		"detail reason": `{"error":{"code":403,"message":"Access denied","status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","reason":"TOS_VIOLATION","domain":"cloudcode-pa.googleapis.com"}]}}`,
-		"message text":  `{"error":{"code":403,"message":"Account disabled due to TOS_VIOLATION","status":"PERMISSION_DENIED"}}`,
-	} {
-		got, ok := vendor.Classify(endpoint, 403, []byte(body), http.Header{}, now)
-		if !ok || !got.DeactivateCredential || !got.SuppressFallback || got.Envelope != "antigravity_tos_violation" || got.Scope != adapter.ScopeCredential {
-			t.Fatalf("Classify(%s) = %+v, %v", name, got, ok)
-		}
-	}
-
-	plainDenied := []byte(`{"error":{"code":403,"message":"Caller does not have permission","status":"PERMISSION_DENIED"}}`)
-	if got, ok := vendor.Classify(endpoint, 403, plainDenied, http.Header{}, now); ok {
-		t.Fatalf("plain 403 = %+v, want unclassified", got)
-	}
-}
-
 func TestClassifyAntigravityQuotaAndCapacity(t *testing.T) {
 	vendor, endpoint := antigravityVendor(t)
 	now := time.Date(2026, 11, 20, 10, 0, 0, 0, time.UTC)

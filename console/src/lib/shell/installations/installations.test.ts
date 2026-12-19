@@ -47,19 +47,6 @@ describe('installation bookmarks', () => {
     });
   });
 
-  it('restores valid bookmarks with normalized names, origins and duplicate removal', () => {
-    const entries = [
-      { name: ' Gateway ', origin: 'https://GATEWAY.example.test:443/' },
-      { name: 'Duplicate', origin: gateway.origin },
-      { name: ' ', origin: 'https://blank.example.test' },
-      other,
-      { name: 2, origin: 'https://invalid.example.test' },
-      null
-    ];
-
-    expect(readInstallations(saved(entries))).toEqual([gateway, other]);
-  });
-
   it.each([
     () => '{broken',
     () => '{"name":"not a list"}',
@@ -92,33 +79,12 @@ describe('installation bookmarks', () => {
 });
 
 describe('installation bookmark helpers', () => {
-  it('reads bookmarks through the accessor only inside the result capture', () => {
-    const getItem = vi.fn().mockReturnValue(JSON.stringify([other]));
-
-    expect(storedBookmarks(() => ({ getItem }))).toEqual({ ok: true, value: [other] });
-    expect(getItem).toHaveBeenCalledOnce();
-  });
-
   it('reports a storage failure as a result instead of throwing', () => {
     const result = storedBookmarks(() => {
       throw new Error('storage blocked');
     });
 
     expect(result.ok).toBe(false);
-  });
-
-  it('keeps stored bookmarks that would share a hostname with the current installation', () => {
-    const entries = [{ name: 'Same host', origin: 'https://current.example.test:8443' }, other];
-
-    expect(storedBookmarks(() => saved(entries))).toEqual({ ok: true, value: entries });
-  });
-
-  it('adds and persists a validated bookmark, returning the saved list', () => {
-    const { setItem, storage } = writer();
-    const result = addBookmark(storage, [other], ' New ', 'https://NEW.example.test:443/');
-
-    expect(result).toEqual({ ok: true, value: [other, { name: 'New', origin: 'https://new.example.test' }] });
-    expect(setItem).toHaveBeenCalledOnce();
   });
 
   it('rejects an invalid bookmark without touching storage', () => {

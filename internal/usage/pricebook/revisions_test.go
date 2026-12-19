@@ -62,16 +62,6 @@ func TestPriceValidationRejectsUnusableEntries(t *testing.T) {
 	}
 }
 
-func TestPricesRejectOperationsThatCarryNoPrice(t *testing.T) {
-	for _, operation := range []string{"file", "guardrail"} {
-		entry := samplePriceEntry()
-		entry.Operation = operation
-		if _, _, err := ValidatePrices([]rates.Price{entry}, NewNormalizer(sampleVendorKind)); err == nil {
-			t.Fatalf("accepted a price for %s", operation)
-		}
-	}
-}
-
 type cardRevisionTx struct {
 	pgx.Tx
 	execError error

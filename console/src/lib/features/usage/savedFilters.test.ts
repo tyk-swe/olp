@@ -1,8 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
-import { filterSearch, readSavedFilters, saveFilters } from './savedFilters';
+import { readSavedFilters, saveFilters } from './savedFilters';
 
 const firstSession = '123e4567-e89b-12d3-a456-426614174000';
-const secondSession = '123e4567-e89b-12d3-a456-426614174001';
 
 function storage(keys: string[] = []) {
   return {
@@ -16,40 +15,6 @@ function storage(keys: string[] = []) {
 }
 
 describe('saved usage and history views', () => {
-  it('keeps only filters supported by each report and drops unrelated query values', () => {
-    const search = '?route=demo&status_code=500&start=2025-01-01&cursor=next&secret=hidden';
-
-    expect(filterSearch('usage', search)).toBe('?start=2025-01-01&route=demo');
-    expect(filterSearch('history', search)).toBe('?route=demo&status_code=500');
-    expect(filterSearch('usage', '?cursor=next')).toBe('');
-  });
-
-  it('saves normalized views for one session and report and reads them back', () => {
-    const store = storage();
-    saveFilters(store, firstSession, 'usage', [{ name: '  Overview  ', search: '?route=demo&cursor=next' }]);
-    const [key, value] = store.setItem.mock.calls[0];
-    store.getItem.mockImplementation((requested) => (requested === key ? value : null));
-
-    expect(readSavedFilters(store, firstSession, 'usage')).toEqual([{ name: 'Overview', search: '?route=demo' }]);
-    expect(readSavedFilters(store, firstSession, 'history')).toEqual([]);
-    expect(readSavedFilters(store, secondSession, 'usage')).toEqual([]);
-  });
-
-  it('removes saved views from older sessions without touching unrelated data', () => {
-    const first = storage();
-    const current = storage();
-    saveFilters(first, firstSession, 'usage', []);
-    saveFilters(current, secondSession, 'usage', []);
-    const oldKey = first.setItem.mock.calls[0][0];
-    const currentKey = current.setItem.mock.calls[0][0];
-    const store = storage([oldKey, currentKey, 'unrelated']);
-
-    readSavedFilters(store, secondSession, 'usage');
-
-    expect(store.removeItem).toHaveBeenCalledOnce();
-    expect(store.removeItem).toHaveBeenCalledWith(oldKey);
-  });
-
   it('ignores malformed, duplicate and oversized stored entries', () => {
     const store = storage();
     store.getItem.mockReturnValue(

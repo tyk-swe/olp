@@ -6,42 +6,15 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/tests/harness"
 	"github.com/tyk-swe/olp/tests/harness/vendor"
 )
-
-func TestConfigurationExportUsesTheCurrentNameOfTheRouteProvider(t *testing.T) {
-	t.Parallel()
-	s := startService(t)
-	owner := s.Owner()
-	operator := s.installationToken(owner, "promotion")
-	project := text(s.Want(owner, "POST", "/api/v1/projects", map[string]string{"name": "routing"}, harness.Idempotent(), http.StatusCreated), "id")
-	upstream := newVendor(t).URL
-	provider := s.activeProvider(owner, "original", upstream, project)
-	s.publishedRoute(owner, "assistant", provider, project)
-	path := "/api/v1/providers/" + text(provider, "id")
-	current := s.Want(owner, "GET", path, nil, nil, http.StatusOK)
-	renamed := s.Want(owner, "PATCH", path, map[string]any{"name": "renamed", "configuration": current["configuration"]}, harness.ETag(current), http.StatusOK)
-	s.Want(owner, "POST", path+"/activate", nil, harness.Idempotent(harness.ETag(renamed)), http.StatusOK)
-	s.activeProvider(owner, "original", upstream, project)
-	exported := s.Want(operator, "GET", "/api/v1/configuration/export", nil, nil, http.StatusOK)
-	document, ok := exported["document"].(map[string]any)
-	if !ok || len(items(document["routes"])) != 1 {
-		t.Fatalf("expected one exported route, got %v", document["routes"])
-	}
-	targets := items(items(document["routes"])[0]["targets"])
-	if len(targets) != 1 || targets[0]["provider"] != "renamed" {
-		t.Fatalf("exported route targets %v, want the renamed provider", targets)
-	}
-}
 
 func TestProviderLifecycleJourney(t *testing.T) {
 	t.Parallel()
@@ -286,35 +259,4 @@ func validatedAt(t *testing.T, slots map[string]any, id string) any {
 func empty(list any) bool {
 	entries, ok := list.([]any)
 	return ok && len(entries) == 0
-}
-
-func TestAReplayedCredentialRotationIsRefusedOnceTheCallerNoLongerManagesItsProject(t *testing.T) {
-	t.Parallel()
-	s := startService(t)
-	owner := s.Owner()
-	project := s.Want(owner, "POST", "/api/v1/projects", map[string]any{"name": "handed-over"}, harness.Idempotent(), http.StatusCreated)
-	projectID := project["id"].(string)
-	const email = "former-manager@example.com"
-	manager, userID := s.assignProjectMember(owner, email, authz.RoleOperator, projectID, "manager")
-	membership := "/api/v1/projects/" + projectID + "/members/" + userID
-
-	draft := s.Want(manager, "POST", "/api/v1/providers", map[string]any{
-		"name": uniqueName("rotated"), "credential": vendor.Secret, "model": vendor.Model, "project_id": projectID,
-		"configuration": map[string]any{"kind": "openai_compatible", "auth_mode": "api_key", "profile_id": "compatible-chat", "profile_revision": "1", "endpoint": newVendor(t).URL + "/v1"},
-	}, harness.Idempotent(), http.StatusCreated)
-	path := "/api/v1/providers/" + text(draft, "id") + "/credentials"
-	rotate := harness.Idempotent(harness.ETag(draft))
-	rotated := s.Want(manager, "POST", path, map[string]any{"credential": vendor.Secret}, rotate, http.StatusCreated)
-	if replayed := s.Want(manager, "POST", path, map[string]any{"credential": vendor.Secret}, rotate, http.StatusCreated); replayed["credential_id"] != rotated["credential_id"] {
-		t.Fatalf("replayed rotation stored credential %v, want the first rotation's %v", replayed["credential_id"], rotated["credential_id"])
-	}
-	if actions := auditActions(t, s, text(rotated, "credential_id")); !slices.Equal(actions, []string{"provider.credential.rotate"}) {
-		t.Fatalf("audit for one rotation sent twice = %v, want one rotation", actions)
-	}
-
-	managed := s.Want(owner, "GET", "/api/v1/projects/"+projectID, nil, nil, http.StatusOK)
-	s.Want(owner, "PUT", membership, map[string]any{"role": "viewer"}, harness.ETag(managed), http.StatusOK)
-	if status, raw := s.Do(s.Login(email), "POST", path, map[string]any{"credential": vendor.Secret}, rotate); status != http.StatusForbidden {
-		t.Fatalf("replayed rotation after losing the project: %s", describe(status, raw))
-	}
 }

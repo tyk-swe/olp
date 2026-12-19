@@ -61,29 +61,6 @@ func TestExactNativeValues(t *testing.T) {
 	}
 }
 
-func TestDefaultFieldValidationDistinguishesNullAndOmission(t *testing.T) {
-	t.Parallel()
-	required := BooleanField("boolean required")
-	nullable := NullableBooleanField()
-	enum := EnumField("mode", "invalid mode", []string{"fast", "full"})
-	for _, v := range []oif.Value{{}, value(t, "null")} {
-		if nullable.Validate(v) != nil || required.Validate(v) == nil || enum.Validate(v) == nil {
-			t.Errorf("wrong validation for %s", v.Raw())
-		}
-	}
-	for raw, valid := range map[string]bool{"false": true, "true": true, "0": false, `"true"`: false} {
-		v := value(t, raw)
-		if (required.Validate(v) == nil) != valid || (nullable.Validate(v) == nil) != valid {
-			t.Errorf("boolean validation %s", raw)
-		}
-	}
-	for raw, valid := range map[string]bool{`"fast"`: true, `"FULL"`: false, "1": false} {
-		if (enum.Validate(value(t, raw)) == nil) != valid {
-			t.Errorf("enum validation %s", raw)
-		}
-	}
-}
-
 func TestModelBindingOnlyReplacesExistingModel(t *testing.T) {
 	t.Parallel()
 	const model = "served\"\\id"

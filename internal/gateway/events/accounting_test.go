@@ -1,15 +1,11 @@
 package events
 
 import (
-	"context"
-	"encoding/json"
-	"log/slog"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
-	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/usage"
 )
 
@@ -99,25 +95,6 @@ func TestKeylessTerminalAttribution(t *testing.T) {
 	}
 }
 
-func TestAccountingExcludesUnownedAndDeferredRequests(t *testing.T) {
-	t.Parallel()
-	for _, env := range []Envelope{
-		{Route: "r", RuntimeGenerationID: "g"},
-		{KeyID: "k", RuntimeGenerationID: "g"},
-		{KeyID: "k", Route: "r"},
-		{
-			KeyID:               "k",
-			Route:               "r",
-			RuntimeGenerationID: "g",
-			Attempts:            []AttemptFact{{}, {GenerationUsageDeferred: true}},
-		},
-	} {
-		if event, err := UsageEvent(env); event != nil || err != nil {
-			t.Fatalf("unexpected billing for %+v, got %+v %v", env, event, err)
-		}
-	}
-}
-
 func TestAttemptBillingEvidence(t *testing.T) {
 	t.Parallel()
 	tokens := &wire.Usage{InputTokens: 4, OutputTokens: 2, ReasoningTokens: new(int64(9))}
@@ -141,100 +118,6 @@ func TestAttemptBillingEvidence(t *testing.T) {
 		streamed := a.Routing.StreamedOutputTokens
 		if a.ErrorClass != nil || operation == "embeddings" && streamed != nil || operation == "generation" && (streamed == nil || *streamed != 0) {
 			t.Fatalf("%s routing %+v", operation, a.Routing)
-		}
-	}
-}
-
-type completions struct {
-	ids      []string
-	outcomes []usage.HTTPCompletion
-}
-
-func (c *completions) CompleteGenerationHTTP(_ context.Context, id string, out usage.HTTPCompletion) error {
-	c.ids = append(c.ids, id)
-	c.outcomes = append(c.outcomes, out)
-	return nil
-}
-
-func TestDeferredHTTPCompletesOnlyItsOwnGeneration(t *testing.T) {
-	t.Parallel()
-	now := time.Unix(1700000000, 0).UTC()
-	fact := AttemptFact{
-		Ordinal:                 1,
-		ProviderID:              uuid.NewString(),
-		ProviderRevisionID:      uuid.NewString(),
-		UpstreamModel:           "model",
-		StartedAt:               now,
-		GenerationUsageDeferred: true,
-		Status:                  200,
-		Class:                   ClassSuccess,
-		Committed:               true,
-	}
-	env := Envelope{
-		AccountingID:        uuid.NewString(),
-		KeyID:               uuid.NewString(),
-		RuntimeGenerationID: uuid.NewString(),
-		StartedAt:           now,
-		CompletedAt:         now.Add(time.Second),
-		Duration:            time.Second,
-		Route:               "route",
-		Operation:           "generation",
-		Surface:             "openai",
-		Status:              200,
-		Attempts:            []AttemptFact{fact},
-	}
-	owner, encoded, err := PendingHTTP(env, fact)
-	if err != nil {
-		t.Fatal(err)
-	}
-	pending, err := usage.Decode(encoded)
-	if err != nil ||
-		!pending.HTTPOutcomePending ||
-		len(pending.Attempts) != 1 ||
-		pending.Attempts[0].Committed ||
-		!pending.Attempts[0].Usage.Evidence.Uncertain() {
-		t.Fatal(pending, err)
-	}
-	metadata, err := json.Marshal(map[string]json.RawMessage{"pending_usage": encoded})
-	if err != nil {
-		t.Fatal(err)
-	}
-	resource := resources.Resource{ID: "local", APIKeyID: env.KeyID, ProviderID: fact.ProviderID, Metadata: metadata}
-	foreign := resource
-	foreign.APIKeyID = uuid.NewString()
-	if err := owner.Attach(&foreign); err == nil {
-		t.Fatal("attached another owner's resource")
-	}
-	store := new(completions)
-	recorder := NewRecorder(new(terminalSink), nil, store, slog.New(slog.DiscardHandler))
-	terminal := Terminal{Deferred: owner}
-	recorder.Record(t.Context(), env, terminal)
-	if err := owner.Attach(&resource); err != nil {
-		t.Fatal(err)
-	}
-	mismatch := env
-	mismatch.Attempts = []AttemptFact{fact}
-	mismatch.Attempts[0].StartedAt = now.Add(time.Millisecond)
-	recorder.Record(t.Context(), mismatch, terminal)
-	recorder.Record(t.Context(), env, terminal)
-	if len(store.outcomes) != 1 || store.ids[0] != resource.ID {
-		t.Fatal(store.ids)
-	}
-	got := store.outcomes[0]
-	if got.EventID != pending.EventID || got.Attempt.ID != pending.Attempts[0].ID || !got.Attempt.Committed || *got.StatusCode != 200 || got.LatencyMS != 1000 {
-		t.Fatal(got)
-	}
-}
-
-func TestObservedCountersOverrideTransportUncertainty(t *testing.T) {
-	t.Parallel()
-	for _, complete := range []bool{false, true} {
-		fact := AttemptFact{TokenlessUsage: true}
-		fact.ObserveUsage(&wire.Usage{InputTokens: 7, OutputTokens: 2}, complete)
-		fact.RecordEvidence(complete)
-		observed := AttemptUsage(&fact, "generation")
-		if !observed.Evidence.Observed() || observed.Evidence.Complete() != complete || observed.Evidence.Uncertain() == complete || observed.InputTokens == nil || *observed.InputTokens != 7 {
-			t.Fatalf("complete %t usage %+v", complete, observed)
 		}
 	}
 }

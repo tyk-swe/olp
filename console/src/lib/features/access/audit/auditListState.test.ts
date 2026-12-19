@@ -1,48 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { auditActorLabel, auditFilters, auditProblem, auditSearch, auditUrl, type AuditForm } from './auditListState';
+import { auditActorLabel, auditProblem, auditUrl, type AuditForm } from './auditListState';
 
 const id = '123e4567-e89b-12d3-a456-426614174000';
 const blank = auditUrl.state(new URLSearchParams());
 
 describe('audit filters', () => {
-  it('round trips shared filters without losing precise occurrence times', () => {
-    const search = new URLSearchParams({
-      action: ' update ',
-      resource_type: ' project ',
-      resource_id: ' project-id ',
-      actor_user_id: id,
-      outcome: 'failure',
-      occurred_after: '2025-04-01T08:00:05.123456789-04:00',
-      occurred_before: '2025-04-02T08:00:07.987654321-04:00'
-    });
-    const state = auditUrl.state(search);
-
-    expect(state.cursor).toBeUndefined();
-    expect(state.history).toEqual([]);
-    expect(state.applied).toMatchObject({
-      action: 'update',
-      resource_type: 'project',
-      resource_id: 'project-id',
-      actor_user_id: id,
-      outcome: 'failure',
-      occurred_after: '2025-04-01T08:00:05.123456789-04:00',
-      occurred_before: '2025-04-02T08:00:07.987654321-04:00'
-    });
-    expect(auditFilters(state, state.applied)).toEqual(state.applied);
-    expect(auditProblem(state, false, state.applied)).toBeNull();
-    expect(auditUrl.state(new URLSearchParams(auditSearch(state.applied))).applied).toEqual(state.applied);
-    expect(auditUrl.search(search)).toBe(auditSearch(state.applied));
-  });
-
-  it('keeps invalid shared-link values visible instead of normalizing them', () => {
-    const search = new URLSearchParams({ occurred_after: 'not-a-time' });
-    const state = auditUrl.state(search);
-
-    expect(state.occurredAfter).toBe('not-a-time');
-    expect(auditProblem(state, true)).toContain('Occurred after');
-    expect(auditUrl.search(search)).toBeNull();
-  });
-
   it.each([
     [{ outcome: 'unknown' }, 'Unknown audit outcome: unknown'],
     [

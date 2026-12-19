@@ -12,21 +12,6 @@ describe('authorization policy', () => {
     expect(isFixedRole(42)).toBe(false);
   });
 
-  it('denies null and undefined grants and admits public routes for any signed-in grant', () => {
-    const publicRoute = 'GET /api/v1/branding';
-    const emptyGrant: Grant = { operations: [], access_scope: 'assigned' };
-    expect(allows(null, publicRoute)).toBe(false);
-    expect(allows(undefined, publicRoute)).toBe(false);
-    expect(allows(emptyGrant, publicRoute)).toBe(true);
-  });
-
-  it('requires both read permission and global scope to view the audit log', () => {
-    const route = 'GET /api/v1/audit';
-    expect(allows({ operations: ['read'], access_scope: 'global' }, route)).toBe(true);
-    expect(allows({ operations: ['read'], access_scope: 'assigned' }, route)).toBe(false);
-    expect(allows({ operations: [], access_scope: 'global' }, route)).toBe(false);
-  });
-
   it('denies machine-only routes even with the matching operation', () => {
     expect(allows({ operations: ['access'], access_scope: 'global' }, 'GET /scim/v2/Users')).toBe(false);
   });

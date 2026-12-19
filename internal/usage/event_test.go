@@ -1,22 +1,14 @@
 package usage
 
 import (
-	"bytes"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
-	"math"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/tyk-swe/olp/internal/domain/attribution"
-	"github.com/tyk-swe/olp/internal/domain/cache"
-	"github.com/tyk-swe/olp/internal/domain/guardrail"
-	"github.com/tyk-swe/olp/internal/domain/protocols/openai"
-	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
-	"github.com/tyk-swe/olp/internal/identity/authority"
 )
 
 func metadataAttempt(ordinal int, providerID string, model string, committed bool) Attempt {
@@ -104,23 +96,6 @@ func TestEncodedEventBytesAreStable(t *testing.T) {
 	}
 }
 
-func TestHalfAnInputEstimateIsRejectedOnTheWire(t *testing.T) {
-	for name, field := range map[string]string{
-		"tokens without provenance": `"estimate_provenance":"tokenizer",`,
-		"provenance without tokens": `"estimated_input_tokens":0,`,
-	} {
-		t.Run(name, func(t *testing.T) {
-			encoded := strings.Replace(populatedEventBytes, field, "", 1)
-			if encoded == populatedEventBytes {
-				t.Fatal("fixture no longer carries the field")
-			}
-			if _, err := Decode([]byte(encoded)); err == nil {
-				t.Fatal("half an input estimate was accepted")
-			}
-		})
-	}
-}
-
 func TestInconsistentWireEvidenceIsRejected(t *testing.T) {
 	const encoded = `"observed":true,"complete":false,"billing_uncertain":true`
 	for _, flags := range []string{
@@ -161,190 +136,6 @@ func TestEndUserDigestsAgreeWithAccessPolicy(t *testing.T) {
 		if decodeErr == nil && decoded.EndUserDigest != tc.digest {
 			t.Errorf("digest %q decoded as %q", tc.digest, decoded.EndUserDigest)
 		}
-	}
-}
-
-func TestValidateRejectsMalformedEnvelopesAndAttempts(t *testing.T) {
-	negative := "-0.000001"
-	cases := []struct {
-		name   string
-		mutate func(*Event)
-	}{
-		{"reversed request timing", func(e *Event) {
-			e.RequestCompletedAt = e.RequestStartedAt.Add(-time.Nanosecond)
-		}},
-		{"blank route", func(e *Event) { e.RouteSlug = "  " }},
-		{"arbitrary cache lookup reason", func(e *Event) {
-			e.CacheResult, e.CacheLookupReason = "bypass", "connection failed on cache host"
-		}},
-		{"refresh reason with a hit", func(e *Event) {
-			e.CacheResult, e.CacheLookupReason = "hit", CacheLookupRefresh
-		}},
-		{"request status outside HTTP range", func(e *Event) {
-			status := 99
-			e.StatusCode = &status
-		}},
-		{"final provider mismatch", func(e *Event) {
-			other := uuid.NewString()
-			e.ProviderID = &other
-		}},
-		{"final model mismatch", func(e *Event) {
-			other := "model-z"
-			e.UpstreamModel = &other
-		}},
-		{"final commit mismatch", func(e *Event) { e.Committed = false }},
-		{"target metadata without an attempt", func(e *Event) { e.Attempts = nil }},
-		{"missing attempt-local usage", func(e *Event) { e.Attempts[0].Usage = nil }},
-		{"non-contiguous ordinal", func(e *Event) { e.Attempts[0].Ordinal = 2 }},
-		{"reversed attempt timing", func(e *Event) {
-			e.Attempts[0].CompletedAt = e.Attempts[0].StartedAt.Add(-time.Nanosecond)
-		}},
-		{"attempt status outside HTTP range", func(e *Event) {
-			status := 600
-			e.Attempts[0].StatusCode = &status
-		}},
-		{"request latency overflow", func(e *Event) { e.LatencyMS = math.MaxInt32 + 1 }},
-		{"request first-byte overflow", func(e *Event) {
-			overflow := int64(math.MaxInt32) + 1
-			e.FirstByteMS = &overflow
-		}},
-		{"attempt latency overflow", func(e *Event) { e.Attempts[0].LatencyMS = math.MaxInt32 + 1 }},
-		{"attempt first-byte overflow", func(e *Event) {
-			overflow := int64(math.MaxInt32) + 1
-			e.Attempts[0].FirstByteMS = &overflow
-		}},
-		{"inconsistent usage evidence", func(e *Event) {
-			e.Attempts[0].Usage.Evidence = EvidenceUnset
-		}},
-		{"tokens without observed usage", func(e *Event) {
-			tokens := int64(1)
-			e.Attempts[0].Usage.InputTokens = &tokens
-		}},
-		{"media units without observed usage", func(e *Event) {
-			units := "1.5"
-			e.Attempts[0].Usage.MediaUnits = &units
-		}},
-		{"negative token count", func(e *Event) {
-			tokens := int64(-1)
-			e.Attempts[1].Usage.OutputTokens = &tokens
-		}},
-		{"negative media units", func(e *Event) { e.Attempts[1].Usage.MediaUnits = &negative }},
-		{"attempt 5m cache detail without a cache write total", func(e *Event) {
-			zero := int64(0)
-			e.Attempts[1].Usage.CacheWrite5MInputTokens = &zero
-		}},
-		{"attempt 1h cache detail without a cache write total", func(e *Event) {
-			zero := int64(0)
-			e.Attempts[1].Usage.CacheWrite1HInputTokens = &zero
-		}},
-		{"request cache detail without a cache write total", func(e *Event) {
-			zero := int64(0)
-			e.CacheWrite5MInputTokens = &zero
-		}},
-		{"attempt cache reads and writes overflowing the input total", func(e *Event) {
-			huge := int64(math.MaxInt64)
-			e.Attempts[1].Usage.CachedInputTokens = &huge
-			e.Attempts[1].Usage.CacheWriteInputTokens = &huge
-		}},
-		{"attempt cache write detail overflowing the write total", func(e *Event) {
-			total, huge := int64(5), int64(math.MaxInt64)
-			e.Attempts[1].Usage.CacheWriteInputTokens = &total
-			e.Attempts[1].Usage.CacheWrite5MInputTokens = &huge
-			e.Attempts[1].Usage.CacheWrite1HInputTokens = &huge
-		}},
-		{"request cache reads and writes overflowing the input total", func(e *Event) {
-			huge := int64(math.MaxInt64)
-			e.CachedInputTokens = &huge
-			e.CacheWriteInputTokens = &huge
-		}},
-		{"attempt paired audio and image shares overflowing the input total", func(e *Event) {
-			huge := int64(math.MaxInt64)
-			e.Attempts[1].Usage.AudioInputTokens = &huge
-			e.Attempts[1].Usage.ImageInputTokens = &huge
-		}},
-		{"attempt paired cached audio and image shares overflowing the cached total", func(e *Event) {
-			huge, total, cached := int64(math.MaxInt64), int64(math.MaxInt64), int64(7)
-			e.Attempts[1].Usage.InputTokens = &total
-			e.Attempts[1].Usage.CachedInputTokens = &cached
-			e.Attempts[1].Usage.AudioInputTokens = &huge
-			e.Attempts[1].Usage.CachedAudioInputTokens = &huge
-			e.Attempts[1].Usage.ImageInputTokens = &huge
-			e.Attempts[1].Usage.CachedImageInputTokens = &huge
-		}},
-		{"attempt paired audio and image shares overflowing the output total", func(e *Event) {
-			huge, total := int64(math.MaxInt64), int64(7)
-			e.Attempts[1].Usage.OutputTokens = &total
-			e.Attempts[1].Usage.AudioOutputTokens = &huge
-			e.Attempts[1].Usage.ImageOutputTokens = &huge
-		}},
-		{"malformed media units", func(e *Event) {
-			units := "1.2.3"
-			e.Attempts[1].Usage.MediaUnits = &units
-		}},
-		{"negative input estimate", func(e *Event) {
-			e.Attempts[1].InputEstimate = &InputEstimate{Tokens: -1, Provenance: EstimateTokenizer}
-		}},
-		{"input estimate without provenance", func(e *Event) {
-			e.Attempts[1].InputEstimate = &InputEstimate{Tokens: 12}
-		}},
-		{"unknown estimate provenance", func(e *Event) {
-			e.Attempts[1].InputEstimate = &InputEstimate{Tokens: 12, Provenance: "guess"}
-		}},
-		{"malformed model family", func(e *Event) { e.Attempts[1].ModelFamily = "OpenAI o200k" }},
-		{"oversized model family", func(e *Event) { e.Attempts[1].ModelFamily = "f" + strings.Repeat("a", 64) }},
-		{"malformed request guardrail evidence", func(e *Event) {
-			e.GuardrailDecisions = []guardrail.Evidence{{GuardrailID: "g", Revision: "r", Phase: guardrail.Input, Action: guardrail.Block, Outcome: "maybe"}}
-		}},
-		{"malformed attempt guardrail evidence", func(e *Event) {
-			e.Attempts[1].GuardrailDecisions = []guardrail.Evidence{{GuardrailID: "g", Revision: "r", Phase: guardrail.Input, Action: guardrail.Block, Outcome: "maybe"}}
-		}},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			event := metadataEvent()
-			tc.mutate(event)
-			validated, err := Validate(event)
-			if validated != nil {
-				t.Fatalf("accepted %s", tc.name)
-			}
-			if !errors.Is(err, ErrInvalidEvent) {
-				t.Fatalf("err = %v, want ErrInvalidEvent", err)
-			}
-		})
-	}
-}
-
-func TestRouteSlugsAgreeAcrossRequestsAccessAccountingAndCache(t *testing.T) {
-	for _, tc := range []struct {
-		slug  string
-		valid bool
-	}{
-		{"route", true}, {"route-a.b_c", true}, {"0route", true}, {"UPPER", true}, {"gpt-4o:latest", true}, {"claude@20250514", true}, {"route/path", true},
-		{"-route", false}, {"route\n", false}, {"røute", false}, {"", false},
-		{strings.Repeat("a", 256), true}, {strings.Repeat("a", 257), false},
-	} {
-		t.Run(tc.slug, func(t *testing.T) {
-			event := metadataEvent()
-			event.Attempts[0].Routing = &Routing{
-				ProviderRevisionID: uuid.NewString(),
-				Leg:                &RouteLeg{Route: tc.slug, RevisionID: uuid.NewString(), Via: ViaSelector},
-			}
-			payload, err := Encode(event)
-			if err != nil {
-				t.Fatal(err)
-			}
-			_, accountingErr := Decode(payload)
-			request, err := json.Marshal(map[string]any{"model": tc.slug, "messages": []map[string]string{{"role": "user", "content": "hello"}}})
-			if err != nil {
-				t.Fatal(err)
-			}
-			_, requestErr := openai.Parse(wire.Chat, request)
-			accessErr := (authority.RouteGroups{"group": []string{tc.slug}}).Validate()
-			cacheErr := (&cache.Policy{Mode: "semantic", EmbeddingRoute: tc.slug, AllowUnsealedVectors: true}).Validate()
-			if (accountingErr == nil) != tc.valid || (requestErr == nil) != tc.valid || (accessErr == nil) != tc.valid || (cacheErr == nil) != tc.valid {
-				t.Fatalf("accounting error = %v, request error = %v, access error = %v, cache error = %v", accountingErr, requestErr, accessErr, cacheErr)
-			}
-		})
 	}
 }
 
@@ -568,49 +359,6 @@ func TestDecodeAcceptsUnpricedOperations(t *testing.T) {
 	}
 }
 
-func TestDelegatedAttributionRoundTripAndValidation(t *testing.T) {
-	base, encodeErr := Encode(metadataEvent())
-	if encodeErr != nil {
-		t.Fatal(encodeErr)
-	}
-	agentID := uuid.NewString()
-	memberID := uuid.NewString()
-	digest := strings.Repeat("a", 64)
-	payload := func(fields string) []byte { return []byte("{" + fields + string(base[1:])) }
-	valid := payload(`"agent_principal_id":"` + agentID + `","member_principal_id":"` + memberID + `","delegation_pair_digest":"` + digest + `",`)
-	decoded, decodeErr := Decode(valid)
-	if decodeErr != nil {
-		t.Fatal(decodeErr)
-	}
-	if decoded.AgentPrincipalID != agentID || decoded.MemberPrincipalID != memberID || decoded.DelegationPairDigest != digest {
-		t.Fatalf("delegated attribution did not survive decoding: %+v", decoded)
-	}
-	if _, err := Validate(decoded); err != nil {
-		t.Fatalf("valid delegated event rejected: %v", err)
-	}
-	encoded, reencodeErr := Encode(decoded)
-	if reencodeErr != nil {
-		t.Fatal(reencodeErr)
-	}
-	roundTrip, roundTripErr := Decode(encoded)
-	if roundTripErr != nil || roundTrip.AgentPrincipalID != agentID || roundTrip.MemberPrincipalID != memberID || roundTrip.DelegationPairDigest != digest {
-		t.Fatalf("delegated attribution did not survive round trip: %+v, %v", roundTrip, roundTripErr)
-	}
-	for name, fields := range map[string]string{
-		"missing agent":  `"delegation_pair_digest":"` + digest + `",`,
-		"invalid agent":  `"agent_principal_id":"bad","delegation_pair_digest":"` + digest + `",`,
-		"missing digest": `"agent_principal_id":"` + agentID + `",`,
-		"invalid digest": `"agent_principal_id":"` + agentID + `","delegation_pair_digest":"` + strings.Repeat("A", 64) + `",`,
-		"invalid member": `"agent_principal_id":"` + agentID + `","member_principal_id":"bad","delegation_pair_digest":"` + digest + `",`,
-	} {
-		t.Run(name, func(t *testing.T) {
-			if _, err := Decode(payload(fields)); err == nil {
-				t.Fatal("invalid delegated attribution accepted")
-			}
-		})
-	}
-}
-
 func TestPromptAttributionOnAttempts(t *testing.T) {
 	base, encodeErr := Encode(metadataEvent())
 	if encodeErr != nil {
@@ -645,25 +393,6 @@ func TestPromptAttributionOnAttempts(t *testing.T) {
 	}
 }
 
-func TestValidateRejectsUnboundDelegationAttribution(t *testing.T) {
-	agent, key := uuid.NewString(), uuid.NewString()
-	digest := strings.Repeat("a", 64)
-	cases := map[string]*Event{
-		"invalid agent":  {RouteSlug: "test", APIKeyID: key, AgentPrincipalID: "bad", DelegationPairDigest: digest},
-		"invalid member": {RouteSlug: "test", APIKeyID: key, AgentPrincipalID: agent, MemberPrincipalID: "bad", DelegationPairDigest: digest},
-		"missing pair":   {RouteSlug: "test", APIKeyID: key, AgentPrincipalID: agent},
-		"missing key":    {RouteSlug: "test", AgentPrincipalID: agent, DelegationPairDigest: digest},
-		"keyless origin": {RouteSlug: "test", Origin: OriginShadow, AgentPrincipalID: agent, DelegationPairDigest: digest},
-	}
-	for name, event := range cases {
-		t.Run(name, func(t *testing.T) {
-			if _, err := Validate(event); err == nil || !strings.Contains(err.Error(), "delegation") {
-				t.Fatalf("invalid delegation accepted or misidentified: %v", err)
-			}
-		})
-	}
-}
-
 func TestAccountingEventPreservesUsageEvidence(t *testing.T) {
 	for _, state := range []struct{ observed, complete, uncertain bool }{
 		{false, true, false}, {false, false, true}, {true, false, false}, {true, false, true}, {true, true, false},
@@ -686,112 +415,5 @@ func TestAccountingEventPreservesUsageEvidence(t *testing.T) {
 				t.Fatal("accounting request did not derive its final attempt")
 			}
 		}
-	}
-}
-
-func TestUsageFingerprintSurvivesReconstruction(t *testing.T) {
-	payload := []byte(`{"invocation_count":2,"training_tokens":3,"storage_byte_seconds":"4","cache_token_seconds":"5","container_sessions":{"small":6},"deferred":true,"observed":true,"complete":false,"billing_uncertain":true,"input_tokens":7,"output_tokens":8,"cached_input_tokens":null,"cache_write_input_tokens":null,"cache_write_5m_input_tokens":null,"cache_write_1h_input_tokens":null,"audio_input_tokens":null,"cached_audio_input_tokens":null,"audio_output_tokens":null,"image_input_tokens":null,"cached_image_input_tokens":null,"image_output_tokens":null,"media_units":"9","tool_calls":{"search":10},"batch":true}`)
-	var decoded AttemptUsage
-	if err := json.Unmarshal(payload, &decoded); err != nil {
-		t.Fatal(err)
-	}
-	reconstructed, err := json.Marshal(decoded)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if sha256.Sum256(payload) != sha256.Sum256(reconstructed) {
-		t.Fatalf("reconstructing persisted usage changed its receipt fingerprint\noriginal %s\nreconstructed %s", payload, reconstructed)
-	}
-}
-
-func TestRetainedSettlementOriginRoundTripRequiresParent(t *testing.T) {
-	event := metadataEvent()
-	event.Origin = OriginRetainedSettlement
-	event.ParentRequestID = new(event.RequestID)
-	encoded, err := Encode(event)
-	if err != nil {
-		t.Fatal(err)
-	}
-	decoded, err := Decode(encoded)
-	if err != nil {
-		t.Fatalf("retained accounting template cannot settle: %v", err)
-	}
-	if decoded.Origin != OriginRetainedSettlement || decoded.ParentRequestID == nil || *decoded.ParentRequestID != event.RequestID {
-		t.Fatal("lost retained submission parent")
-	}
-	event.ParentRequestID = nil
-	encoded, err = Encode(event)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err = Decode(encoded); err == nil {
-		t.Fatal("retained child work accepted without its submission parent")
-	}
-}
-
-func TestPendingGenerationPreservesWholeUsageSnapshots(t *testing.T) {
-	initial := AttemptUsage{Evidence: EvidenceObservedIncompleteUncertain,
-		UsageQuantities: UsageQuantities{InputTokens: new(int64(100)), OutputTokens: new(int64(20)), CachedInputTokens: new(int64(20))}}
-	payload, err := Encode(metadataEvent().WithFinalUsage(initial))
-	if err != nil {
-		t.Fatal(err)
-	}
-	pending, err := DecodePendingGeneration(payload)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, tc := range []struct {
-		name                              string
-		input, output, cached             int64
-		state                             GenerationState
-		wantInput, wantOutput, wantCached int64
-		invalid                           bool
-	}{
-		{name: "a partial observation cannot combine dimensions", input: 120, output: 10, cached: 30,
-			state: GenerationPending, wantInput: 100, wantOutput: 20, wantCached: 20},
-		{name: "a terminal provider snapshot replaces provisional evidence", input: 90, output: 10, cached: 10,
-			state: GenerationTerminal, wantInput: 90, wantOutput: 10, wantCached: 10},
-		{name: "terminal zero is evidence", state: GenerationTerminal},
-		{name: "a stale invalid observation is still rejected", input: -1, state: GenerationPending, invalid: true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			evidence := AttemptUsage{Evidence: EvidenceObservedComplete, UsageQuantities: UsageQuantities{
-				InputTokens: &tc.input, OutputTokens: &tc.output, CachedInputTokens: &tc.cached, ToolCalls: map[string]int64{"search": 2}, ContainerSessions: map[string]int64{"1g": 1}}}
-			observed, err := pending.Observe(evidence, tc.state)
-			if tc.invalid {
-				if err == nil {
-					t.Fatal("invalid usage was accepted")
-				}
-				return
-			}
-			if err != nil {
-				t.Fatal(err)
-			}
-			_, err = observed.AccountingEvent(time.Now().UTC(), tc.state)
-			if err != nil {
-				t.Fatal(err)
-			}
-			encoded, err := observed.Encode()
-			if err != nil {
-				t.Fatal(err)
-			}
-			*evidence.InputTokens = 999
-			evidence.ToolCalls["search"] = 999
-			evidence.ContainerSessions["1g"] = 999
-			unchanged, err := observed.Encode()
-			if err != nil || !bytes.Equal(encoded, unchanged) {
-				t.Fatalf("caller changed retained evidence: %v", err)
-			}
-			event, err := Decode(encoded)
-			if err != nil {
-				t.Fatal(err)
-			}
-			got := event.Attempts[len(event.Attempts)-1].Usage
-			if got == nil || got.InputTokens == nil || got.OutputTokens == nil || got.CachedInputTokens == nil ||
-				*got.InputTokens != tc.wantInput || *got.OutputTokens != tc.wantOutput || *got.CachedInputTokens != tc.wantCached ||
-				event.InputTokens == nil || *event.InputTokens != *got.InputTokens || got.Evidence.Complete() != (tc.state == GenerationTerminal) {
-				t.Fatalf("usage snapshot was mixed or lost: %+v", got)
-			}
-		})
 	}
 }

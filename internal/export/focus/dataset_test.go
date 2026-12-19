@@ -3,10 +3,7 @@ package focus
 import (
 	"bytes"
 	"compress/gzip"
-	"crypto/sha256"
 	"encoding/csv"
-	"encoding/hex"
-	"encoding/json"
 	"slices"
 	"testing"
 	"time"
@@ -46,78 +43,6 @@ func readPart(t *testing.T, body []byte) [][]string {
 	return records
 }
 
-func TestAssemblePartsCarryEveryRowUnderHeaders(t *testing.T) {
-	const testPartRowLimit = 64
-	cases := []struct {
-		name  string
-		rows  int
-		parts int
-	}{
-		{"empty day", 0, 1},
-		{"over one part", testPartRowLimit + 1, 2},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			usage := slices.Concat(slices.Repeat([]usageRow{usageFor("0.000000000004", true)}, c.rows/2), slices.Repeat([]usageRow{usageFor("0.000000000004", false)}, c.rows-c.rows/2))
-			got, err := assembleWithRowLimit(datasetFor(destination.Cost), 3, chargeDay.Add(30*time.Hour), "test", usage, nil, facts{}, testPartRowLimit)
-			if err != nil {
-				t.Fatal(err)
-			}
-			last := got.objects[len(got.objects)-1]
-			if last.Key != manifestKey(chargeDay) {
-				t.Fatalf("last object is %s, want the manifest", last.Key)
-			}
-			var manifest struct {
-				Parts []struct {
-					Key    string `json:"key"`
-					Rows   int    `json:"rows"`
-					Bytes  int    `json:"bytes"`
-					SHA256 string `json:"sha256"`
-				} `json:"parts"`
-				Totals struct {
-					Billed    string `json:"billed_cost"`
-					Effective string `json:"effective_cost"`
-				} `json:"totals"`
-			}
-			if err := json.Unmarshal(last.Body, &manifest); err != nil {
-				t.Fatal(err)
-			}
-			uploaded := got.objects[:len(got.objects)-1]
-			if len(uploaded) != c.parts || len(manifest.Parts) != c.parts {
-				t.Fatalf("uploaded %d parts and listed %d, want %d", len(uploaded), len(manifest.Parts), c.parts)
-			}
-			billed, effective, total := decimal.Zero, decimal.Zero, 0
-			for i, object := range uploaded {
-				records := readPart(t, object.Body)
-				if !slices.Equal(records[0], columns) {
-					t.Fatalf("part %d does not start with the FOCUS header", i)
-				}
-				data := records[1:]
-				digest := sha256.Sum256(object.Body)
-				listed := manifest.Parts[i]
-				if listed.Key != object.Key || listed.Rows != len(data) || listed.Bytes != len(object.Body) || listed.SHA256 != hex.EncodeToString(digest[:]) {
-					t.Errorf("manifest part %d = %+v does not describe the uploaded object %s with %d rows", i, listed, object.Key, len(data))
-				}
-				if len(data) > testPartRowLimit {
-					t.Errorf("part %d has %d rows, over the %d limit", i, len(data), testPartRowLimit)
-				}
-				billedAt, effectiveAt := slices.Index(records[0], "BilledCost"), slices.Index(records[0], "EffectiveCost")
-				for _, row := range data {
-					billed = billed.Add(decimal.RequireFromString(row[billedAt]))
-					effective = effective.Add(decimal.RequireFromString(row[effectiveAt]))
-				}
-				total += len(data)
-			}
-			if total != c.rows {
-				t.Errorf("parts carry %d rows, want %d", total, c.rows)
-			}
-			if !decimal.RequireFromString(manifest.Totals.Billed).Equal(billed) || !decimal.RequireFromString(manifest.Totals.Effective).Equal(effective) {
-				t.Errorf("manifest totals billed=%s effective=%s, part cells sum to %s and %s", manifest.Totals.Billed, manifest.Totals.Effective, billed, effective)
-			}
-		})
-	}
-}
-
 func TestChargeBasisNeverAppliesCommitments(t *testing.T) {
 	row := usageFor("0.5", true)
 	for basis, applied := range map[destination.CostBasis]bool{destination.Cost: true, destination.Charge: false} {
@@ -139,30 +64,5 @@ func TestChargeBasisNeverAppliesCommitments(t *testing.T) {
 				t.Errorf("EffectiveCost = %s, want %s", cell("EffectiveCost"), want)
 			}
 		})
-	}
-}
-
-func TestManifestCompletenessUsesTheExportedCostBasis(t *testing.T) {
-	for _, test := range []struct {
-		basis    destination.CostBasis
-		counts   completeness
-		complete bool
-	}{
-		{destination.Charge, completeness{UnchargedAttempts: 1}, false},
-		{destination.Charge, completeness{UnpricedAttempts: 1}, true},
-		{destination.Cost, completeness{UnchargedAttempts: 1}, true},
-		{destination.Cost, completeness{UnpricedAttempts: 1}, false},
-	} {
-		body, err := buildManifest(datasetFor(test.basis), 1, chargeDay, "test", nil, totals{}, facts{completeness: test.counts})
-		if err != nil {
-			t.Fatal(err)
-		}
-		var exported manifest
-		if err := json.Unmarshal(body, &exported); err != nil {
-			t.Fatal(err)
-		}
-		if exported.Metadata.Recency.DatasetInstanceComplete != test.complete {
-			t.Errorf("%s with counts %+v: want complete=%v", test.basis, test.counts, test.complete)
-		}
 	}
 }

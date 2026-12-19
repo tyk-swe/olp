@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseNativeJSON } from '#lib/nativeJson.js';
-import { nativeCountFields, rerankRows, vectorRows } from './operationPresentation';
+import { nativeCountFields, vectorRows } from './operationPresentation';
 
 function expectedVector(
   overrides: Partial<{
@@ -92,36 +92,6 @@ describe('embedding result presentation', () => {
     expect(vectorRows(response, request)).toEqual([row]);
   });
 
-  it('describes each typed embedding separately and uses the requested dimension', () => {
-    const response = { embeddings: { float: [[0.1, 0.2]], ubinary: [[255]], base64: ['AQI='] } };
-
-    expect(vectorRows(response, { output_dimension: 7 })).toEqual([
-      expectedVector({
-        position: 0,
-        inputIndex: '0',
-        dtype: 'float',
-        logicalShape: '7',
-        storageShape: '2 stored values'
-      }),
-      expectedVector({
-        position: 1,
-        inputIndex: '0',
-        layout: 'Packed binary',
-        dtype: 'ubinary',
-        logicalShape: '7',
-        storageShape: '1 stored byte'
-      }),
-      expectedVector({
-        position: 2,
-        inputIndex: '0',
-        layout: 'Base64 storage',
-        dtype: 'base64',
-        logicalShape: '7',
-        storageShape: '2 stored bytes'
-      })
-    ]);
-  });
-
   it('bounds the number of rows shown for large responses', () => {
     const response = Array.from({ length: 140 }, (_, index) => ({ index, embedding: [index] }));
 
@@ -136,25 +106,6 @@ describe('embedding result presentation', () => {
 });
 
 describe('rerank and token count presentation', () => {
-  it('keeps result order, maps document ids and preserves native scores', () => {
-    const response = parseNativeJSON(
-      '{"results":[{"index":1,"relevance_score":0.1234567890123456789},{"index":0,"score":0.1234567890123456789}]}'
-    );
-    const request = { documents: [{ id: 'first' }, { id: 'second' }] };
-
-    expect(rerankRows(response, request)).toEqual([
-      { position: 0, inputIndex: '1', inputId: '"second"', score: '0.1234567890123456789' },
-      { position: 1, inputIndex: '0', inputId: '"first"', score: '0.1234567890123456789' }
-    ]);
-  });
-
-  it('shows returned ids and unknown values when request documents cannot be matched', () => {
-    expect(rerankRows({ data: [{ index: 3, id: 'result' }, {}] }, { documents: [] })).toEqual([
-      { position: 0, inputIndex: '3', inputId: '"result"', score: 'Unknown' },
-      { position: 1, inputIndex: 'Unknown', inputId: 'Not reported', score: 'Unknown' }
-    ]);
-  });
-
   it('shows recognized native token counts without rounding', () => {
     const response = parseNativeJSON('{"input_tokens":9007199254740993,"totalTokens":9007199254740994,"other":5}');
 

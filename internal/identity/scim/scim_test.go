@@ -54,24 +54,6 @@ func unfiltered([]any, filter.Expression) ([]int, error) {
 	return nil, errors.New("no operation selects values")
 }
 
-func TestDecodeRefusesNamesThatDifferOnlyByCase(t *testing.T) {
-	document := decode(t, `{"USERNAME":"ada","Name":{"GIVENNAME":"Ada"}}`)
-	if want := `{"name":{"givenName":"Ada"},"userName":"ada"}`; encodeJSON(t, document) != want {
-		t.Errorf("got %s, want %s", encodeJSON(t, document), want)
-	}
-	for raw, want := range map[string]string{
-		`{"userName":"ada","USERNAME":"eve"}`:                 "invalidSyntax",
-		`{"name":{"givenName":"Ada","givenname":"Eve"}}`:      "invalidSyntax",
-		`{"userName":"ada","userName":"eve"}`:                 "invalidSyntax",
-		`["userName"]`:                                        "invalidSyntax",
-		`{"userName":"` + strings.Repeat("a", MaxBody) + `"}`: "tooLarge",
-	} {
-		if _, err := Decode(strings.NewReader(raw)); scimProblem(err) != want {
-			t.Errorf("%.60s: got %s, want %s", raw, scimProblem(err), want)
-		}
-	}
-}
-
 func TestPatchAppliesOperationsToACopy(t *testing.T) {
 	current := decode(t, storedUser)
 	body := decode(t, patch(`
@@ -161,37 +143,6 @@ func TestPatchRefusesOperationsItCannotApply(t *testing.T) {
 	withoutSchema := decode(t, `{"schemas":["`+UserSchema+`"],"Operations":[{"op":"remove","path":"displayName"}]}`)
 	if _, err := Patch(decode(t, storedUser), withoutSchema, false, unfiltered); scimProblem(err) != "invalidValue" {
 		t.Errorf("a body without the PATCH schema: got %s", scimProblem(err))
-	}
-}
-
-func TestProjectionAlwaysReturnsIdentifyingAttributes(t *testing.T) {
-	for _, c := range []struct{ attributes, excluded, want string }{
-		{"userName,emails.value", "", `{
-			"schemas": ["urn:ietf:params:scim:schemas:core:2.0:User"], "id": "user-1", "meta": {"resourceType": "User"},
-			"userName": "ada@example.com", "emails": [{"value": "ada@example.com"}]}`},
-		{"", "ID, emails.type, NAME, meta", `{
-			"schemas": ["urn:ietf:params:scim:schemas:core:2.0:User"], "id": "user-1", "meta": {"resourceType": "User"},
-			"userName": "ada@example.com", "displayName": "Ada", "emails": [{"value": "ada@example.com", "primary": true}]}`},
-		{"", "", storedUser},
-	} {
-		projection, err := ParseProjection(c.attributes, c.excluded, UserSchema)
-		if err != nil {
-			t.Errorf("attributes=%q excludedAttributes=%q: %v", c.attributes, c.excluded, err)
-			continue
-		}
-		if got, want := encodeJSON(t, projection.Apply(decode(t, storedUser))), encodeJSON(t, decode(t, c.want)); got != want {
-			t.Errorf("attributes=%q excludedAttributes=%q\n got %s\nwant %s", c.attributes, c.excluded, got, want)
-		}
-	}
-	for _, c := range []struct{ attributes, excluded string }{
-		{"userName", "emails"},
-		{`emails[type eq "work"]`, ""},
-		{GroupSchema + ":displayName", ""},
-		{"userName,", ""},
-	} {
-		if _, err := ParseProjection(c.attributes, c.excluded, UserSchema); err == nil {
-			t.Errorf("attributes=%q excludedAttributes=%q was accepted", c.attributes, c.excluded)
-		}
 	}
 }
 

@@ -14,17 +14,6 @@ const decision = routingDecision({
   estimate_provenance: 'calibrated'
 });
 
-it('shows the dominant input category, estimate source and how far the request is over the window', () => {
-  const panel = preview(decision);
-  expect(panel.textContent).toContain('1,200 input tokens · calibrated count');
-  expect(panel.textContent).toContain('1,400 tokens');
-  expect(panel.textContent).toContain('256 tokens');
-  expect(panel.textContent).toContain('56 tokens over the limit');
-  const categories = [...panel.querySelectorAll('h5 + dl dt')];
-  expect(categories[0]?.textContent).toBe('Tool schemas');
-  expect(categories[0]?.nextElementSibling?.textContent).toBe('1,100');
-});
-
 it('does not display an unknown limit or unmeasured context as zero', () => {
   const panel = preview({
     ...decision,

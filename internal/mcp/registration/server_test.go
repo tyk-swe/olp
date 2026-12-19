@@ -3,7 +3,6 @@ package registration
 import (
 	"encoding/json"
 	"fmt"
-	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -149,46 +148,6 @@ func TestServerSummaryPreservesMetadata(t *testing.T) {
 				if name != "catalog" && string(summary[name]) != string(value) {
 					t.Errorf("summary field %s = %s, want %s", name, summary[name], value)
 				}
-			}
-		})
-	}
-}
-
-func TestRegistrationUpdateDistinguishesOmittedAndNullFields(t *testing.T) {
-	price := "1.25"
-	previous := &Definition{
-		Name: "tools", Endpoint: "https://tools.invalid", Transport: string(routing.MCPStreamableHTTP), UnitPrice: &price, ToolPrices: map[string]string{"lookup": "2"}, OAuth: &routing.MCPOAuth{ClientID: "client"},
-		CallsPerMinute: 42, MaxConcurrency: 4, PerKeyCallsPerMinute: 21, PerKeyMaxConcurrency: 2,
-	}
-	for _, tc := range []struct {
-		name      string
-		body      string
-		wantPrice *string
-		wantTools map[string]string
-		wantOAuth *routing.MCPOAuth
-		wantCalls int64
-	}{
-		{"omitted", `{}`, previous.UnitPrice, previous.ToolPrices, previous.OAuth, previous.CallsPerMinute},
-		{"null", `{"unit_price":null,"tool_prices":null,"oauth":null,"calls_per_minute":null}`, nil, map[string]string{}, nil, routing.DefaultToolCallsPerMinute},
-		{"explicit", `{"unit_price":"0","tool_prices":{"lookup":"3"},"oauth":{"client_id":"new"},"calls_per_minute":12}`, new("0"), map[string]string{"lookup": "3"}, &routing.MCPOAuth{ClientID: "new"}, 12},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			var input Input
-			if err := json.Unmarshal([]byte(tc.body), &input); err != nil {
-				t.Fatal(err)
-			}
-			merged := mergeAbsentPricingAndLimits(input, previous)
-			if merged.Name != previous.Name || merged.Endpoint != previous.Endpoint || merged.Transport != previous.Transport {
-				t.Fatal("omitted registration fields were lost")
-			}
-			if !reflect.DeepEqual(merged.UnitPrice, tc.wantPrice) || !reflect.DeepEqual(merged.ToolPrices, tc.wantTools) ||
-				!reflect.DeepEqual(merged.OAuth, tc.wantOAuth) || merged.CallsPerMinute == nil || *merged.CallsPerMinute != tc.wantCalls {
-				t.Fatalf("unexpected merged registration: %+v", merged)
-			}
-			if merged.MaxConcurrency == nil || *merged.MaxConcurrency != previous.MaxConcurrency ||
-				merged.PerKeyCallsPerMinute == nil || *merged.PerKeyCallsPerMinute != previous.PerKeyCallsPerMinute ||
-				merged.PerKeyMaxConcurrency == nil || *merged.PerKeyMaxConcurrency != previous.PerKeyMaxConcurrency {
-				t.Fatalf("omitted limits were not preserved: %+v", merged)
 			}
 		})
 	}

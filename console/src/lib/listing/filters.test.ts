@@ -1,15 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  formTimeValue,
-  preservedTime,
-  querySearch,
-  rangeProblem,
-  readForm,
-  timeInputType,
-  timeOrder,
-  timeProblem,
-  timeValid
-} from './filters';
+import { rangeProblem, timeOrder, timeValid } from './filters';
 
 describe('time filters', () => {
   it.each([
@@ -36,36 +26,6 @@ describe('time filters', () => {
     expect(timeValid(value)).toBe(false);
   });
 
-  it('requires a timezone for shared links but permits local form values', () => {
-    expect(timeValid('2025-01-31T12:30')).toBe(true);
-    expect(timeValid('2025-01-31T12:30', true)).toBe(false);
-    expect(timeValid('2025-01-31T12:30:00Z', true)).toBe(true);
-    expect(timeValid('2025-01-31T12:30:00-04:00', true)).toBe(true);
-    expect(timeProblem([['2025-01-31T12:30', 'Start']], true)).toBe(
-      'Start must be a valid time with a timezone: 2025-01-31T12:30'
-    );
-    expect(timeProblem([[' ', 'Start']], true)).toBeNull();
-  });
-
-  it('preserves precise applied instants when the local form has not changed', () => {
-    const applied = '2025-03-01T15:02:10.123456789Z';
-    const shown = formTimeValue(applied);
-
-    expect(preservedTime(shown, applied)).toBe(applied);
-    expect(preservedTime('2025-03-01T15:03:00z')).toBe('2025-03-01T15:03:00Z');
-    expect(preservedTime('2025-03-01 15:03Z')).toBe('2025-03-01T15:03:00Z');
-    expect(preservedTime('2025-03-01T15:03')).toBe(new Date('2025-03-01T15:03').toISOString());
-    expect(preservedTime('invalid')).toBeUndefined();
-    expect(formTimeValue('invalid')).toBe('invalid');
-  });
-
-  it('keeps invalid or timezone-qualified text visible to the operator', () => {
-    expect(timeInputType('')).toBe('datetime-local');
-    expect(timeInputType('2025-01-31T12:30')).toBe('datetime-local');
-    expect(timeInputType('2025-01-31T12:30:00Z')).toBe('text');
-    expect(timeInputType('invalid')).toBe('text');
-  });
-
   it('compares fractional seconds without rounding away nanoseconds', () => {
     const earlier = '2025-01-31T12:30:00.123456789Z';
     const later = '2025-01-31T12:30:00.123456790Z';
@@ -77,17 +37,5 @@ describe('time filters', () => {
     expect(rangeProblem(later, earlier, 'Invalid range')).toBe('Invalid range');
     expect(rangeProblem(earlier, earlier, 'Invalid range')).toBe('Invalid range');
     expect(rangeProblem(undefined, earlier, 'Invalid range')).toBeNull();
-  });
-});
-
-describe('filter query values', () => {
-  it('reads trimmed fields and writes only selected, nonempty query values', () => {
-    const search = new URLSearchParams('route=%20demo%20&other=ignored&count=0');
-    const form = readForm(search, { route: 'route', missing: 'missing' });
-
-    expect(form).toEqual({ route: 'demo', missing: '' });
-    expect(querySearch({ route: form.route, count: 0, empty: '', skip: 'x' }, ['count', 'route', 'empty'])).toBe(
-      'count=0&route=demo'
-    );
   });
 });

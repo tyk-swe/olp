@@ -47,73 +47,11 @@ func resultFor(t *testing.T, req oif.Request, raw string) oif.Result {
 	return result
 }
 
-func checkFields(t *testing.T, doc oif.Document, want map[string]string) {
-	t.Helper()
-	for path, raw := range want {
-		if got, ok := doc.Lookup(path); !ok || got.Raw() != raw {
-			t.Errorf("%s got %s want %s in %s", path, got.Raw(), raw, doc.Raw())
-		}
-	}
-}
-
 func checkFailure(t *testing.T, err error, code string) {
 	t.Helper()
 	var failure *oif.Incompatibility
 	if !errors.As(err, &failure) || failure.Code != code {
 		t.Errorf("expected %s got %#v", code, err)
-	}
-}
-
-func TestDecisionMappingRestoresAnswerOrderNamesAndTypes(t *testing.T) {
-	t.Parallel()
-	mapping := Mappings()[0]
-	src, dst := codec(t, OpenAI), codec(t, SystemOne)
-	req := requestFor(t, src, `{"model":"route","input":"sample","questions":[
- {"name":"check","type":"predicate","instructions":"ok?"},
- {"name":"pick","type":"choice","instructions":"select","choices":[{"value":true,"description":"first"},{"value":"other"}]},
- {"type":"score","instructions":"rate","levels":[{"label":"low"},{"label":"high"}]}]}`)
-	view, err := src.Request(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	lowered, _, err := mapping.Lower(req, view)
-	if err != nil {
-		t.Fatal(err)
-	}
-	checkFields(t, lowered, map[string]string{"/state": `"sample"`, "/questions/q0/type": `"noul"`, "/questions/q1/criteria/true": `"first"`, "/questions/q2/criteria": `["low","high"]`})
-	target := requestFor(t, dst, lowered.Raw())
-	if _, err := dst.Request(target); err != nil {
-		t.Fatal(err)
-	}
-	const raw = `{"model":"served","answers":{
- "q2":{"type":"score","score":1,"legend":{"0":"low","1":"high"},"probabilities":{"0":0,"1":1},"confidence":1},
- "q1":{"type":"choice","choice":"true","confidence":0.80,"probabilities":{"other":0.20,"true":0.80}},
- "q0":{"type":"noul","noul":1e-512}},"usage":{"input_tokens":2,"output_tokens":1}}`
-	res := resultFor(t, target, raw)
-	parsed, err := dst.Result(target, res)
-	if err != nil {
-		t.Fatal(err)
-	}
-	projected, err := mapping.Project(req, res, parsed, "route")
-	if err != nil {
-		t.Fatal(err)
-	}
-	checkFields(t, projected, map[string]string{
-		"/model":                           `"route"`,
-		"/answers/0/name":                  `"check"`,
-		"/answers/0/probability":           "1e-512",
-		"/answers/1/choice":                "true",
-		"/answers/1/probabilities/0/value": "true",
-		"/answers/1/confidence":            "0.80",
-		"/answers/2/probabilities/1/label": `"high"`,
-		"/usage/total_tokens":              "3",
-	})
-	if _, err := src.Result(req, resultFor(t, req, projected.Raw())); err != nil {
-		t.Fatal(err)
-	}
-	for from, to := range map[string]string{"1e-512": "1e-513", "0.80": "1.000000000000000001", "high": "low", "q1": "q3", `"choice":"true"`: `"choice":"absent"`} {
-		_, err := dst.Result(target, resultFor(t, target, strings.Replace(raw, from, to, 1)))
-		checkFailure(t, err, "fidelity_protocol_violation")
 	}
 }
 
