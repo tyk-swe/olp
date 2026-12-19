@@ -66,7 +66,7 @@ func installRuntime(ctx context.Context, dir string, models []byte, pins []asset
 	return os.WriteFile(filepath.Join(dir, "models.json"), models, 0600)
 }
 
-const bunVersion = "1.4.5"
+const bunVersion = "1.5.0"
 
 func bunPath(ctx context.Context) (string, error) {
 	path, err := exec.LookPath("bun")
