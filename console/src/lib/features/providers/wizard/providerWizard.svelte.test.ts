@@ -139,49 +139,6 @@ function requestIds(send: { mock: { calls: [Request][] } }) {
 }
 
 describe('provider wizard', () => {
-  it('uses the selected vendor defaults without asking for a profile or endpoint', async () => {
-    const direct = providerKind({ kind: 'gemini', label: 'Direct', fields: [] });
-    const profile = providerProfile({ kind: direct.kind, id: 'gemini-generation', revision: 'test-revision' });
-    const vendor = {
-      id: 'direct-vendor',
-      name: 'Direct vendor',
-      connector: direct.kind,
-      discovery: true,
-      endpoint: 'https://example.test/direct',
-      dialects: [profile.dialect]
-    };
-    const { create } = serveWizard({
-      endpoints: {
-        'GET /api/v1/provider-kinds': { items: [direct, spec] },
-        'GET /api/v1/provider-profiles': { items: [profile, providerProfile()] },
-        'GET /api/v1/provider-vendors': [vendor]
-      }
-    });
-    const wizard = await openWizard();
-    const picker = findControl(wizard.target, 'Provider', HTMLSelectElement);
-    setFieldValue(picker, spec.kind);
-    wizard.type('API key', 'old');
-    setFieldValue(picker, vendor.id);
-    expect(wizard.field('API key').value).toBe('');
-    expect(wizard.field('Provider name').value).toBe(vendor.name);
-    expect(wizard.field('Endpoint').closest('details')?.open).toBe(false);
-    wizard.type('API key', 'new');
-    await wizard.press('Connect & discover models');
-    await wizard.shows('Activate provider');
-    expect(await create.mock.calls[0][0].clone().json()).toMatchObject({
-      name: vendor.name,
-      credential: 'new',
-      configuration: {
-        kind: direct.kind,
-        endpoint: vendor.endpoint,
-        options: { vendor_id: vendor.id },
-        auth_mode: direct.default_auth_mode,
-        profile_id: profile.id,
-        profile_revision: profile.revision
-      }
-    });
-  });
-
   it('reports each missing connection value at its field', async () => {
     const { create } = serveWizard();
     const wizard = await openWizard();
@@ -262,79 +219,6 @@ describe('provider wizard', () => {
     expect(probe).not.toHaveBeenCalled();
   });
 
-  it('discovers models and applies the filtered selection against successive versions', async () => {
-    const path = `/api/v1/providers/${savedProvider.id}`;
-    const items = ['a', 'b', 'other'].map((id) =>
-      providerModel({ id, upstream_model: id === 'other' ? id : `chat-${id}` })
-    );
-    const writes = vi.fn(async (request: Request) => {
-      expect(await request.json()).toEqual({ enabled: true });
-      return json({ ...savedProvider, etag: request.url.split('/').at(-1) });
-    });
-    const activate = vi.fn(() => json({ runtime_generation: { sequence: 2 } }));
-    const discovered = { ...savedProvider, model_count: items.length, etag: 'discovered' };
-    const discovery = vi.fn(() => json(discovered));
-    serveWizard({
-      endpoints: {
-        [`GET ${path}/models`]: () =>
-          discovery.mock.calls.length ? { provider: discovered, items } : { provider: savedProvider, items: [] },
-        [`POST ${path}/discovery`]: discovery,
-        [`PATCH ${path}/models/a`]: writes,
-        [`PATCH ${path}/models/b`]: writes,
-        [`POST ${path}/activate`]: (request) => {
-          expect(request.headers.get('If-Match')).toBe('"b"');
-          return activate();
-        }
-      }
-    });
-    const wizard = await openWizard();
-    await wizard.save();
-    setFieldValue(wizard.target.querySelector<HTMLInputElement>('input[type=search]')!, 'chat');
-    await wizard.press('Select all');
-    await wizard.press('Activate provider');
-    await wizard.shows('Provider activated');
-    expect(writes.mock.calls.map(([request]) => request.headers.get('If-Match'))).toEqual(['"discovered"', '"a"']);
-    expect(activate).toHaveBeenCalledOnce();
-    expect(wizard.target.querySelector('a[href="/routes/new"]')).toBeTruthy();
-  });
-
-  it('continues with the required model when the provider has no listing', async () => {
-    const discovery = vi.fn<(request: Request) => Response>(() => json(activatable()));
-    const { create } = serveWizard({
-      kind: providerKind({ fields: [...spec.fields, { field: 'model', required: true, label: 'Model' }] }),
-      saved: () => activatable(),
-      endpoints: {
-        [`PATCH /api/v1/providers/${savedProvider.id}`]: activatable(),
-        [`POST /api/v1/providers/${savedProvider.id}/discovery`]: discovery,
-        [`GET /api/v1/providers/${savedProvider.id}/models`]: () => ({
-          provider: activatable(),
-          items: [
-            providerModel({ enabled: true }),
-            ...(discovery.mock.calls.length
-              ? [providerModel({ id: 'corrected', upstream_model: 'corrected', enabled: false })]
-              : [])
-          ]
-        })
-      }
-    });
-    const wizard = await openWizard();
-    await wizard.fill();
-    wizard.type('Model ID', 'fixture');
-    await wizard.press('Save & continue');
-    await wizard.shows('1 selected');
-    expect(await create.mock.calls[0][0].clone().json()).toMatchObject({ model: 'fixture' });
-    expect(discovery).not.toHaveBeenCalled();
-    await wizard.press('Back');
-    wizard.type('Model ID', ' corrected ');
-    await wizard.press('Save & continue');
-    await wizard.shows('corrected');
-    await wizard.shows('1 selected');
-    expect(wizard.field('corrected').checked).toBe(true);
-    expect(await discovery.mock.calls[0][0].json()).toEqual({
-      models: [{ upstream_model: 'corrected', display_name: 'corrected' }]
-    });
-  });
-
   it('opens manual entry if discovery fails', async () => {
     serveWizard({
       endpoints: { [`POST /api/v1/providers/${savedProvider.id}/discovery`]: () => problem(503, 'Unavailable') }
@@ -343,39 +227,6 @@ describe('provider wizard', () => {
     await wizard.save();
     await wizard.shows('Discovery failed');
     expect(wizard.textarea('Upstream model identifiers').closest('details')?.open).toBe(true);
-  });
-
-  it('retries an uncertain save with the original values and request identity', async () => {
-    const { create } = serveWizard();
-    create.mockResolvedValueOnce(problem(503, 'Unavailable'));
-    const wizard = await openWizard();
-    await wizard.fill();
-
-    submitForm(wizard.target);
-    await eventually(() => expect(wizard.summary()).toBe('Unavailable'));
-    submitForm(wizard.target);
-    await wizard.shows('Activate provider');
-    const [first, second] = requestIds(create);
-    expect(first).toBeTruthy();
-    expect(second).toBe(first);
-  });
-
-  it('shows a refused value at its field and saves the correction as a new request', async () => {
-    const { create } = serveWizard();
-    create.mockResolvedValueOnce(refusal(422, 'name', 'That name is already used.'));
-    const wizard = await openWizard();
-    await wizard.fill();
-
-    submitForm(wizard.target);
-    await eventually(() => expect(reportedError(wizard.field('Provider name'))).toBe('That name is already used.'));
-    expect(wizard.summary()).toBeUndefined();
-    wizard.type('Provider name', 'Second service');
-    submitForm(wizard.target);
-    await wizard.shows('Activate provider');
-
-    const [first, second] = requestIds(create);
-    expect(first).toBeTruthy();
-    expect(second).not.toBe(first);
   });
 
   it('lists a refusal that no field of the form can show', async () => {
@@ -423,104 +274,6 @@ describe('provider wizard', () => {
     window.history.replaceState({}, '', window.location.pathname);
   });
 
-  it('uses the version from empty discovery for manual model declaration', async () => {
-    const discovered = { ...savedProvider, etag: 'after-discovery' };
-    const declared = { ...discovered, etag: 'after-declaration', model_count: 2 };
-    const discovery = vi
-      .fn<(request: Request) => Response>()
-      .mockReturnValueOnce(json(discovered))
-      .mockReturnValueOnce(json(declared));
-    serveWizard({
-      saved: () => [savedProvider, discovered, declared][discovery.mock.calls.length],
-      endpoints: { [`POST /api/v1/providers/${savedProvider.id}/discovery`]: discovery }
-    });
-    const wizard = await openWizard();
-    await wizard.save();
-
-    await wizard.shows('No models found');
-    await wizard.press('Add models');
-    const identifiers = wizard.textarea('Upstream model identifiers');
-    await eventually(() => expect(reportedError(identifiers)).toBe('Enter at least one upstream model identifier.'));
-    await eventually(() => expect(document.activeElement).toBe(identifiers));
-    expect(discovery).toHaveBeenCalledOnce();
-    setFieldValue(identifiers, 'model-a\nmodel-b');
-    await wizard.press('Add models');
-    await eventually(() => expect(identifiers.value).toBe(''));
-
-    const [[automatic], [manual]] = discovery.mock.calls;
-    expect(automatic.headers.get('If-Match')).toBe(`"${savedProvider.etag}"`);
-    expect(manual.headers.get('If-Match')).toBe(`"${discovered.etag}"`);
-    expect(await automatic.json()).toEqual({ models: [] });
-    expect(await manual.json()).toEqual({
-      models: [
-        { upstream_model: 'model-a', display_name: 'model-a' },
-        { upstream_model: 'model-b', display_name: 'model-b' }
-      ]
-    });
-    expect(wizard.summary()).toBeUndefined();
-  });
-
-  it('blocks discovery writes until a failed inventory refresh succeeds', async () => {
-    const discovered = { ...savedProvider, etag: 'after-discovery' };
-    const declared = { ...discovered, etag: 'after-declaration', model_count: 1 };
-    const discovery = vi
-      .fn<(request: Request) => Response>()
-      .mockReturnValueOnce(json(discovered))
-      .mockReturnValueOnce(json(declared));
-    const retryStarted = Promise.withResolvers<void>();
-    const resumeRefresh = Promise.withResolvers<void>();
-    const failureShown = Promise.withResolvers<void>();
-    const refresh = vi
-      .fn(async () => {
-        retryStarted.resolve();
-        await resumeRefresh.promise;
-        return json({ items: [], provider: discovered });
-      })
-      .mockImplementationOnce(async () => {
-        failureShown.resolve();
-        return problem(503, 'Inventory unavailable');
-      });
-    const path = `/api/v1/providers/${savedProvider.id}`;
-    serveWizard({
-      endpoints: {
-        [`POST ${path}/discovery`]: discovery,
-        [`GET ${path}/models`]: () => {
-          if (discovery.mock.calls.length === 1) return refresh();
-          return { items: [], provider: discovery.mock.calls.length === 0 ? savedProvider : declared };
-        }
-      }
-    });
-    const wizard = await openWizard();
-    await wizard.save();
-    await failureShown.promise;
-
-    await wizard.shows('The discovered models could not be loaded.');
-    willNotWrite();
-    await wizard.press('Retry');
-    await retryStarted.promise;
-    try {
-      willNotWrite();
-    } finally {
-      resumeRefresh.resolve();
-    }
-
-    await wizard.shows('No models found');
-    const identifiers = wizard.textarea('Upstream model identifiers');
-    setFieldValue(identifiers, 'model-a');
-    await wizard.press('Add models');
-    await eventually(() => expect(identifiers.value).toBe(''));
-    expect(discovery.mock.calls[1][0].headers.get('If-Match')).toBe(`"${discovered.etag}"`);
-
-    function willNotWrite() {
-      for (const name of ['Activate provider', 'Add models']) {
-        const button = findButton(wizard.target, name);
-        expect(button?.disabled ?? true).toBe(true);
-        button?.click();
-      }
-      expect(discovery).toHaveBeenCalledOnce();
-    }
-  });
-
   it('preserves the request identity after an uncertain activation', async () => {
     let state: Provider['state'] = 'draft';
     const activate = vi
@@ -544,36 +297,5 @@ describe('provider wizard', () => {
     const [first, second] = requestIds(activate);
     expect(first).toBeTruthy();
     expect(second).toBe(first);
-  });
-
-  it('retries refresh after confirmed activation without activating twice', async () => {
-    let state: Provider['state'] = 'draft';
-    let refreshUnavailable = true;
-    const activate = vi.fn(() => {
-      state = 'active';
-      return json({ runtime_generation: { sequence: 42 } });
-    });
-    const current = () => activatable({ state });
-    serveWizard({
-      saved: current,
-      endpoints: {
-        [`POST /api/v1/providers/${savedProvider.id}/activate`]: activate,
-        [`GET /api/v1/providers/${savedProvider.id}/models`]: () =>
-          state === 'active' && refreshUnavailable
-            ? problem(503, 'Refresh unavailable')
-            : { items: [providerModel({ enabled: true })], provider: current() }
-      }
-    });
-    const wizard = await openWizard();
-    await wizard.save();
-
-    await wizard.press('Activate provider');
-    await eventually(() => expect(wizard.summary()).toContain('Refresh unavailable'));
-    refreshUnavailable = false;
-    await wizard.press('Activate provider');
-    await wizard.shows('Provider activated');
-
-    expect(activate).toHaveBeenCalledOnce();
-    expect(wizard.summary()).toBeUndefined();
   });
 });

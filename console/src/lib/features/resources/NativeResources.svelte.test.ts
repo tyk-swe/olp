@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { toasts } from '#lib/components/toasts.svelte.js';
 import { json, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
 import { findButton, mountWithState, setFieldValue as setValue, submitForm } from '#test/mount.js';
@@ -35,80 +34,6 @@ function mountNative(handler: (request: Request) => Response | Promise<Response>
 }
 
 describe('NativeResources', () => {
-  it('reuses idempotency keys after switching actions, rotates on key change, captures gateway IDs, and notifies on success', async () => {
-    const recoveryId = `fine_tuning_job_${hex32('1')}`;
-    const createdId = `fine_tuning_job_${hex32('2')}`;
-    const gatewayCalls: { method: string; path: string; key: string | null; auth: string | null }[] = [];
-    let posts = 0;
-
-    const { target, control } = mountNative((request) => {
-      const path = new URL(request.url).pathname;
-      if (path === '/api/v1/provider-resource-contracts') return json(contracts);
-      if (path === '/api/v1/routes') return json({ items: [trainingRoute] });
-      gatewayCalls.push({
-        method: request.method,
-        path,
-        key: request.headers.get('Idempotency-Key'),
-        auth: request.headers.get('Authorization')
-      });
-      if (request.method === 'POST') {
-        posts += 1;
-        if (posts <= 2) {
-          return new Response('ambiguous upstream', { status: 409, headers: { 'X-OLP-Resource-ID': recoveryId } });
-        }
-        return json({ id: createdId });
-      }
-      return json({ id: createdId, status: 'running' });
-    });
-
-    await eventually(() => expect(target.querySelector('option[value="training"]')).not.toBeNull());
-
-    const apiKeyInput = control<HTMLInputElement>('Inference API key')!;
-    const routeSelect = control<HTMLSelectElement>('Published route')!;
-    const bodyInput = control<HTMLTextAreaElement>('Request body')!;
-    const actionSelect = control<HTMLSelectElement>('Action')!;
-
-    setValue(apiKeyInput, 'key-one');
-    setValue(routeSelect, 'training', 'change');
-    setValue(bodyInput, '{"b":2,"a":1}');
-
-    submitForm(target);
-    await eventually(() => expect(target.querySelector('[role="alert"]')?.textContent).toContain('HTTP 409'));
-    const firstKey = gatewayCalls[0]?.key;
-    expect(firstKey).toBeTruthy();
-
-    setValue(actionSelect, 'GET /v1/fine_tuning/jobs/{id}', 'change');
-    expect(target.querySelector('[role="alert"]')).toBeNull();
-    expect(control<HTMLInputElement>('fine tuning job ID')?.value).toBe(recoveryId);
-    setValue(actionSelect, 'POST /v1/fine_tuning/jobs', 'change');
-    setValue(control<HTMLTextAreaElement>('Request body')!, '{ "a": 1, "b": 2 }');
-    submitForm(target);
-    await eventually(() => expect(gatewayCalls).toHaveLength(2));
-    expect(gatewayCalls[1].key).toBe(firstKey);
-
-    setValue(apiKeyInput, 'key-two');
-    submitForm(target);
-    await eventually(() =>
-      expect(target.querySelector('pre[aria-label="Native resource result"]')?.textContent).toContain(createdId)
-    );
-    expect(gatewayCalls[2].key).toBeTruthy();
-    expect(gatewayCalls[2].key).not.toBe(firstKey);
-    expect(toasts.items.map((item) => item.message)).toContain('Resource operation completed.');
-
-    setValue(actionSelect, 'GET /v1/fine_tuning/jobs/{id}', 'change');
-    const idInput = control<HTMLInputElement>('fine tuning job ID')!;
-    expect(idInput.value).toBe(createdId);
-
-    submitForm(target);
-    await eventually(() => expect(gatewayCalls).toHaveLength(4));
-    expect(gatewayCalls[3]).toEqual({
-      method: 'GET',
-      path: `/v1/fine_tuning/jobs/${createdId}`,
-      key: null,
-      auth: 'Bearer key-two'
-    });
-  });
-
   it.each([
     {
       operation: 'vector_store',

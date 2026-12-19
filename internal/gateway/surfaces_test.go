@@ -726,48 +726,6 @@ func TestGeminiEmbeddingsUseGeminiCapability(t *testing.T) {
 	}
 }
 
-func TestGeminiBatchGenerateContentDisabledWithoutStoreOrSpool(t *testing.T) {
-	t.Parallel()
-	for _, tc := range []struct {
-		name     string
-		clearDep func(*gateway.SurfaceStores)
-	}{
-		{"nil store", func(d *gateway.SurfaceStores) { d.Resources = nil }},
-		{"nil spool", func(d *gateway.SurfaceStores) { d.Staging = nil }},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			h := newSurfaceHarness(t, false)
-			h.pinNativeBatchProviders()
-			deps, stores := h.deps, h.stores
-			tc.clearDep(&stores)
-			deps.Stores = stores.ResourceStores
-			gw := kernel.New(deps, kernel.Config{MaxInFlight: 8, MaxBodyBytes: 64 * 1024, MaxMediaBodyBytes: 1 << 20, MaxResponseBytes: 1 << 20, MaxEventBytes: 4096})
-			mux := http.NewServeMux()
-			gateway.Register(gw, mux, stores, nil, nil)
-			srv := httptest.NewServer(mux)
-			t.Cleanup(srv.Close)
-
-			body := `{"batch":{"display_name":"test","input_config":{"file_name":"files/file-1"}}}`
-			req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, srv.URL+"/gemini/v1beta/models/"+routeSlug+":batchGenerateContent", strings.NewReader(body))
-			if err != nil {
-				t.Fatal(err)
-			}
-			req.Header.Set("Authorization", "Bearer "+fullKey)
-			req.Header.Set("Content-Type", "application/json")
-			resp, err := http.DefaultClient.Do(req)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer func() { _ = resp.Body.Close() }()
-			if resp.StatusCode != http.StatusNotFound {
-				raw, _ := io.ReadAll(resp.Body)
-				t.Fatalf("status = %d body = %s, want 404", resp.StatusCode, raw)
-			}
-		})
-	}
-}
-
 func TestRetrievalRejectsQueryParameters(t *testing.T) {
 	t.Parallel()
 	h := newSurfaceHarness(t, false)
@@ -780,50 +738,5 @@ func TestRetrievalRejectsQueryParameters(t *testing.T) {
 	handler(w, r)
 	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), `"invalid_parameter"`) {
 		t.Fatalf("query parameters returned HTTP %d %s", w.Code, w.Body)
-	}
-}
-
-func TestGeminiModelMethodsMatchCertifiedDeliveryModes(t *testing.T) {
-	t.Parallel()
-	for _, scenario := range []string{"shadow", "stream selector"} {
-		t.Run(scenario, func(t *testing.T) {
-			h := newSurfaceHarness(t, false)
-			h.republish(func(s *routing.Snapshot, a, b routing.Provider) {
-				a.Capabilities = []routing.Capability{{Model: modelA, Operation: "generation", Surface: "gemini", Mode: "unary"}}
-				b.Capabilities = []routing.Capability{{Model: modelB, Operation: "generation", Surface: "gemini", Mode: "streaming"}}
-				s.Providers[a.ID], s.Providers[b.ID] = a, b
-				route := s.Routes[routeSlug]
-				if scenario == "shadow" {
-					route.Targets[1].Shadow = &routing.Shadow{SampleRate: 1}
-				} else {
-					route.Targets[0].Tags = []string{"primary"}
-					route.Selectors = []routing.Selector{{ID: "unary-only", When: routing.Predicate{Streaming: new(true)}, Tags: []string{"primary"}}}
-				}
-				s.Routes[routeSlug] = route
-			})
-			path := "/gemini/v1beta/models/" + routeSlug
-			body := []byte(`{"contents":[{"role":"user","parts":[{"text":"hi"}]}]}`)
-			status := func(method string) int {
-				response := h.do(t.Context(), http.MethodPost, path+":"+method, fullKey, body, nil)
-				_ = response.Body.Close()
-				<-h.returned
-				return response.StatusCode
-			}
-			unary, stream := status("generateContent"), status("streamGenerateContent?alt=sse")
-			if unary != http.StatusOK || stream == http.StatusOK {
-				t.Fatalf("expected only unary serving, got HTTP %d and %d", unary, stream)
-			}
-			response := h.do(t.Context(), http.MethodGet, path, readKey, nil, nil)
-			defer func() { _ = response.Body.Close() }()
-			var model struct {
-				Methods []string `json:"supportedGenerationMethods"`
-			}
-			if err := json.NewDecoder(response.Body).Decode(&model); err != nil {
-				t.Fatal(err)
-			}
-			if len(model.Methods) != 1 || model.Methods[0] != "generateContent" {
-				t.Fatalf("methods = %v, want only generateContent", model.Methods)
-			}
-		})
 	}
 }

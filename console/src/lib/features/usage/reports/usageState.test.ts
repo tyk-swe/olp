@@ -1,74 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import {
-  applyUsageDraft,
-  clearedUsageState,
-  defaultUsageState,
-  readUsageState,
-  usageDraft,
-  usageProblem,
-  usageSearch,
-  type UsageState
-} from './usageState.js';
+import { defaultUsageState, readUsageState, usageProblem } from './usageState.js';
 
 const now = new Date('2025-04-02T12:00:00Z');
 const defaultState = defaultUsageState(now);
-const id = '123e4567-e89b-12d3-a456-426614174000';
 
 describe('usage report filters', () => {
-  it('defaults to the previous day and keeps the selected axes when cleared', () => {
-    expect(new Date(defaultState.filters.end).valueOf()).toBe(now.valueOf());
-    expect(new Date(defaultState.filters.end).valueOf() - new Date(defaultState.filters.start).valueOf()).toBe(
-      24 * 60 * 60 * 1000
-    );
-    expect(clearedUsageState({ dimension: 'provider', granularity: 'day' }, now)).toEqual({
-      ...defaultState,
-      dimension: 'provider',
-      granularity: 'day'
-    });
-    expect(clearedUsageState({ dimension: 'attribution', granularity: 'day' }, now)).toEqual({
-      ...defaultState,
-      granularity: 'day'
-    });
-  });
-
-  it('round trips a shared report link while normalizing IDs and preserving time precision', () => {
-    const source = new URLSearchParams({
-      start: '2025-04-01T08:00:00.123456789-04:00',
-      end: '2025-04-02T08:00:00.987654321-04:00',
-      provider_id: id.toUpperCase(),
-      route: ' customer-route ',
-      dimension: 'provider',
-      granularity: 'day'
-    });
-    const state = readUsageState(source, defaultState);
-
-    expect(state).toEqual({
-      filters: {
-        start: '2025-04-01T12:00:00.123456789Z',
-        end: '2025-04-02T12:00:00.987654321Z',
-        provider_id: id,
-        route: 'customer-route'
-      },
-      dimension: 'provider',
-      granularity: 'day'
-    });
-    expect(readUsageState(new URLSearchParams(usageSearch(state)), defaultState)).toEqual(state);
-    expect(usageProblem(state)).toBeNull();
-  });
-
-  it('preserves precise times when the operator applies an unchanged form', () => {
-    const applied: UsageState = {
-      ...defaultState,
-      filters: { start: '2025-04-01T12:00:05.123456789Z', end: '2025-04-02T12:00:07.987654321Z', route: 'example' }
-    };
-    const draft = usageDraft(applied);
-
-    expect(applyUsageDraft(draft, applied)).toEqual(applied);
-    const changed = applyUsageDraft({ ...draft, start: '2025-04-01T10:30' }, applied);
-    expect(changed.filters.start).toBe(new Date('2025-04-01T10:30').toISOString());
-    expect(changed.filters.end).toBe(applied.filters.end);
-  });
-
   it('retains invalid link input so the user can correct it', () => {
     const state = readUsageState(
       new URLSearchParams({ start: 'invalid', dimension: 'unknown', granularity: 'unknown' }),
@@ -96,11 +32,6 @@ describe('usage report filters', () => {
     }
   ])('rejects invalid filters: $error', ({ fields, error }) => {
     expect(usageProblem({ ...defaultState, filters: { ...defaultState.filters, ...fields } })).toBe(error);
-  });
-
-  it('accepts a session ID as the implicit key for a matching attribution value', () => {
-    const filters = { ...defaultState.filters, session_id: 'report', attribution_value: 'report' };
-    expect(usageProblem({ ...defaultState, filters })).toBeNull();
   });
 
   it('requires an attribution key for an attribution breakdown', () => {

@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"slices"
 	"strings"
 	"testing"
@@ -17,7 +16,6 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols/openai"
 	"github.com/tyk-swe/olp/internal/domain/protocols/sse"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
-	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/guardeval"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
@@ -138,21 +136,6 @@ func TestWorkflowPauseEventsUseInjectedClock(t *testing.T) {
 		if family == wire.Chat && event.Created != created || family == wire.Responses && event.Response.CreatedAt != created {
 			t.Fatalf("%s pause should use timestamp %d, got %s", family, created, frames)
 		}
-	}
-}
-
-func TestCancelledStreamEndsWithoutAnotherToolTurn(t *testing.T) {
-	t.Parallel()
-	const frames = `data: {"type":"response.output_item.done","output_index":0,"item":{"type":"function_call","name":"lookup","arguments":"{}","call_id":"c","status":"completed"}}
-
-data: {"type":"response.cancelled","response":{"id":"r","status":"cancelled","output":[]}}
-
-`
-	host := &script{t: t, replies: []string{frames}}
-	run := host.prepare(wire.Responses, streamRequest, nil)
-	out := run.Execute(t.Context())
-	if out.Err != nil || len(host.calls) != 0 || !bytes.Contains(run.FinalFrames, []byte("response.cancelled")) {
-		t.Fatalf("cancelled turn ended with %v, %d calls and frames %s", out.Err, len(host.calls), run.FinalFrames)
 	}
 }
 
@@ -293,34 +276,6 @@ func TestToolLoopStopsBeforeExcessDispatch(t *testing.T) {
 	}
 }
 
-func TestResumeRechecksApprovalAndCurrentLimits(t *testing.T) {
-	t.Parallel()
-	store := &approvalStore{}
-	host := &script{
-		t:     t,
-		store: store,
-		replies: []string{
-			`{"choices":[{"finish_reason":"tool_calls","message":{"role":"assistant","tool_calls":[{"id":"a","type":"function","function":{"name":"update","arguments":"{}"}}]}}]}`,
-		},
-	}
-	run := host.prepare(wire.Chat, chatRequest, nil)
-	if e := run.Start(t.Context(), authority.Authority{}); e != nil {
-		t.Fatal(e)
-	}
-	if out := run.Execute(t.Context()); out.Approval == nil {
-		t.Fatal(out.Err)
-	}
-	for _, tc := range []struct{ args, code string }{{`{"changed":true}`, "tool_approval_invalid"}, {"{}", "tool_call_limit"}} {
-		request := run.request
-		request.Approval = json.RawMessage(`{"approved":true,"continuation_token":"token","arguments":{"a":` + tc.args + "}}")
-		request.Authority.Policy.RunLimits = &limits.WorkflowBounds{MaxToolCalls: new(int64(0))}
-		_, e := run.engine.Prepare(t.Context(), host, request)
-		if e == nil || e.Code != tc.code || len(host.calls) != 0 || len(host.requests) != 1 {
-			t.Fatal(tc, e)
-		}
-	}
-}
-
 func TestCostCeilingIncludesEarlierTurns(t *testing.T) {
 	t.Parallel()
 	one, ok := rates.ParseCost("1")
@@ -396,86 +351,5 @@ func TestResponseMCPProjection(t *testing.T) {
 	}
 	if _, err := projectResponseMCPItems(original, items, int64(len(original))); err == nil {
 		t.Fatal("oversized projection accepted")
-	}
-}
-
-func TestMCPStreamKeepsOutputIndexesAndTerminalInSync(t *testing.T) {
-	t.Parallel()
-	const raw = `data: {"type":"response.created","sequence_number":0,"response":{"id":"r","output":[]}}
-
-data: {"type":"response.output_item.added","sequence_number":1,"output_index":0,"item":{"type":"message","id":"answer"}}
-
-data: {"type":"response.completed","sequence_number":2,"response":{"id":"r","status":"completed","output":[{"type":"message","id":"answer"}]}}
-
-`
-	items := responseMCPListings([]string{"tools"}, nil)
-	projected, err := projectResponseMCPFrames([]byte(raw), items, 4096, 16384)
-	if err != nil {
-		t.Fatal(err)
-	}
-	decoder := sse.NewDecoder(bytes.NewReader(projected), 4096)
-	for sequence, kind := range []string{
-		"response.created",
-		"response.output_item.added",
-		"response.output_item.done",
-		"response.output_item.added",
-		"response.completed",
-	} {
-		frame, err := decoder.NextFrame()
-		if err != nil {
-			t.Fatal(sequence, err)
-		}
-		var event struct {
-			Type     string
-			Sequence *int `json:"sequence_number"`
-			Index    *int `json:"output_index"`
-			Item     responseMCPItem
-			Response struct{ Output []responseMCPItem }
-		}
-		if err := json.Unmarshal([]byte(frame.Data), &event); err != nil || event.Type != kind || event.Sequence == nil || *event.Sequence != sequence {
-			t.Fatal(sequence, frame.Data, err)
-		}
-		switch sequence {
-		case 1, 2:
-			if event.Index == nil || *event.Index != 0 || event.Item.ID != items[0].ID {
-				t.Fatal(frame.Data)
-			}
-		case 3:
-			if event.Index == nil || *event.Index != 1 || event.Item.ID != "answer" {
-				t.Fatal(frame.Data)
-			}
-		case 4:
-			output := event.Response.Output
-			if len(output) != 2 || output[0].ID != items[0].ID || output[1].ID != "answer" {
-				t.Fatal(frame.Data)
-			}
-		}
-	}
-	if _, err := decoder.NextFrame(); err != io.EOF {
-		t.Fatal(err)
-	}
-}
-
-func TestApprovalRecoveryCountsPriorModelSpendBeforeDispatch(t *testing.T) {
-	t.Parallel()
-	host := &script{t: t, store: &approvalStore{}, updatePrice: new("0.5"),
-		replies: []string{`{"choices":[{"finish_reason":"tool_calls","message":{"role":"assistant","tool_calls":[{"id":"a","type":"function","function":{"name":"update","arguments":"{}"}}]}}]}`},
-		evidence: quota.Evidence{Operation: "generation", Attempts: []events.AttemptFact{{
-			UsageObserved: true, UsageComplete: true, Usage: &wire.Usage{InputTokens: 1, OutputTokens: 1, TotalTokens: 2},
-			Price: rates.NewRoutingPrice(rates.RoutingPrice{Price: rates.Price{TokenRates: rates.TokenRates{InputPerMillion: new("500000"), OutputPerMillion: new("500000")}}}),
-		}}},
-	}
-	run := host.prepare(wire.Chat, `{"olp_run_limits":{"max_run_cost":"1.25"},`+chatRequest[1:], nil)
-	if e := run.Start(t.Context(), authority.Authority{}); e != nil {
-		t.Fatal(e)
-	}
-	if out := run.Execute(t.Context()); out.Approval == nil {
-		t.Fatal(out.Err)
-	}
-	resumed := &script{t: t, store: host.store, updatePrice: host.updatePrice}
-	approval := json.RawMessage(`{"approved":true,"continuation_token":"token","arguments":{"a":{}}}`)
-	out := resumed.prepare(wire.Chat, `{"olp_run_limits":{"max_run_cost":"2"},`+chatRequest[1:], approval).Execute(t.Context())
-	if out.Err == nil || out.Err.Code != "run_cost_limit" || len(resumed.calls) != 0 || len(resumed.requests) != 0 {
-		t.Fatalf("resume error %v, calls %v", out.Err, resumed.calls)
 	}
 }

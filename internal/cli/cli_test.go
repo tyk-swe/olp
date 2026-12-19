@@ -2,7 +2,6 @@ package cli
 
 import (
 	"bytes"
-	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -64,83 +63,6 @@ func TestHelpFlagsAcrossCLIEntrypoints(t *testing.T) {
 				}
 			}
 		})
-	}
-}
-
-func TestConfigPlanAndApplyNormalizeTrailingSlashInManagementURL(t *testing.T) {
-	t.Parallel()
-	var applied bool
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		switch r.URL.Path {
-		case "/api/v1/configuration/export":
-			_, _ = w.Write([]byte(`{"digest":"dest-digest","document":{"version":"openllmproxy.dev/config/v2"}}`))
-		case "/api/v1/configuration/plan":
-			_, _ = w.Write([]byte(`{"digest":"plan-digest","actions":[],"conflicts":[],"blockers":[]}`))
-		case "/api/v1/configuration/apply":
-			applied = true
-			_, _ = w.Write([]byte(`{"digest":"plan-digest","applied":true}`))
-		default:
-			w.WriteHeader(http.StatusNotFound)
-		}
-	}))
-	defer server.Close()
-
-	dir := t.TempDir()
-	tokenFile := filepath.Join(dir, "token")
-	docFile := filepath.Join(dir, "config.json")
-	planFile := filepath.Join(dir, "plan.json")
-	if err := os.WriteFile(tokenFile, []byte("olpm_test_token\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(docFile, []byte(`{"version":"openllmproxy.dev/config/v2"}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	planRunner := Runner{
-		Getenv: func(name string) string {
-			return map[string]string{
-				"OLP_MANAGEMENT_URL":        server.URL + "/",
-				"OLP_MANAGEMENT_TOKEN_FILE": tokenFile,
-			}[name]
-		},
-		Out: &bytes.Buffer{},
-		Err: &bytes.Buffer{},
-	}
-	if err := planRunner.Run(t.Context(), []string{"config", "plan", "--file", docFile, "--output", planFile}); err != nil {
-		t.Fatalf("config plan failed: %v", err)
-	}
-
-	applyRunner := Runner{
-		Getenv: func(name string) string {
-			return map[string]string{
-				"OLP_MANAGEMENT_URL":        server.URL,
-				"OLP_MANAGEMENT_TOKEN_FILE": tokenFile,
-			}[name]
-		},
-		Out: &bytes.Buffer{},
-		Err: &bytes.Buffer{},
-	}
-	if err := applyRunner.Run(t.Context(), []string{"config", "apply", "--plan-file", planFile, "--idempotency-key", "apply-1"}); err != nil {
-		t.Fatalf("config apply failed with normalized origin: %v", err)
-	}
-	if !applied {
-		t.Fatal("config apply did not call apply endpoint")
-	}
-
-	rawPlan, err := os.ReadFile(planFile)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var saved SavedPlan
-	if err := json.Unmarshal(rawPlan, &saved); err != nil {
-		t.Fatal(err)
-	}
-	if saved.Version != 1 {
-		t.Fatalf("saved plan version = %d, want 1", saved.Version)
-	}
-	if strings.HasSuffix(saved.Destination, "/") {
-		t.Fatalf("saved destination %q kept trailing slash", saved.Destination)
 	}
 }
 

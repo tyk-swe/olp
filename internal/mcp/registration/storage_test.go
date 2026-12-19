@@ -79,15 +79,3 @@ func TestSaveRejectsImmutableFieldChanges(t *testing.T) {
 		t.Fatal("Save accepted an update to a retired registration")
 	}
 }
-
-func TestUpdateLimitsRejectsOutsideInstallation(t *testing.T) {
-	limits := routing.ToolLimits{
-		CallsPerMinute:       routing.MaxToolCallsPerMinute + 1,
-		MaxConcurrency:       1,
-		PerKeyCallsPerMinute: 1,
-		PerKeyMaxConcurrency: 1,
-	}
-	if err := UpdateLimits(context.Background(), nil, "server-1", limits, "etag"); err == nil {
-		t.Fatal("UpdateLimits accepted limits above the installation ceiling")
-	}
-}

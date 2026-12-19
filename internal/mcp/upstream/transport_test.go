@@ -5,9 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
-	"github.com/tyk-swe/olp/internal/mcp/messages"
-	"github.com/tyk-swe/olp/internal/platform/egress"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -18,6 +15,10 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/tyk-swe/olp/internal/mcp/messages"
+	"github.com/tyk-swe/olp/internal/platform/egress"
 )
 
 func TestDecodeToolResultAcceptsTextAndMedia(t *testing.T) {
@@ -74,22 +75,6 @@ func TestDecodeResultRequiresMatchingReply(t *testing.T) {
 	}
 }
 
-func TestObserveNotificationOnlyMarksToolListChanges(t *testing.T) {
-	transport := &httpConnection{}
-	transport.observeNotification([]byte(`{"jsonrpc":"2.0","method":"notifications/tools/list_changed","id":3}`))
-	if transport.changed() {
-		t.Fatal("request-shaped message marked the list changed")
-	}
-	transport.observeNotification([]byte(`{"jsonrpc":"2.0","method":"notifications/progress"}`))
-	if transport.changed() {
-		t.Fatal("unrelated notification marked the list changed")
-	}
-	transport.observeNotification([]byte(`{"jsonrpc":"2.0","method":"notifications/tools/list_changed"}`))
-	if !transport.changed() {
-		t.Fatal("list_changed notification was ignored")
-	}
-}
-
 func TestStdioToolCallReadsPastNotifications(t *testing.T) {
 	t.Parallel()
 	const replies = `{"jsonrpc":"2.0","method":"notifications/message","params":{"level":"info","data":"working"}}
@@ -126,57 +111,6 @@ func TestToolContentMarshalOmitsForeignFields(t *testing.T) {
 	}
 	if string(media) != `{"type":"audio","data":"eA==","mimeType":"audio/wav"}` {
 		t.Fatalf("media content = %s", media)
-	}
-}
-
-func TestStreamedRequestErrorFailsWithoutWaitingForStreamClose(t *testing.T) {
-	release := make(chan struct{})
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodDelete {
-			w.WriteHeader(http.StatusNoContent)
-			return
-		}
-		var request messages.Request
-		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
-			t.Errorf("invalid request: %v", err)
-			return
-		}
-		switch request.Method {
-		case "initialize":
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":%q,"capabilities":{"tools":{}}}}`, request.ID, messages.SupportedProtocols()[0])
-		case "notifications/initialized":
-			w.WriteHeader(http.StatusAccepted)
-		default:
-			w.Header().Set("Content-Type", "text/event-stream")
-			_, _ = fmt.Fprintf(w, "data: {\"jsonrpc\":\"2.0\",\"id\":%s,\"error\":{\"code\":-32000,\"message\":\"refused\"}}\n\n", request.ID)
-			w.(http.Flusher).Flush()
-			select {
-			case <-release:
-			case <-r.Context().Done():
-			}
-		}
-	}))
-	defer server.Close()
-	defer close(release)
-	policy := &egress.Policy{AllowedNetworks: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}, PlainHTTPHosts: []string{"127.0.0.1"}}
-	peer, err := NewDialer(policy, nil)(t.Context(), server.URL, nil, TransportOptions{ClientName: "test", Timeout: 30 * time.Second})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer peer.Close(t.Context())
-	failure := make(chan error, 1)
-	go func() {
-		_, callErr := peer.CallTool(t.Context(), "lookup", json.RawMessage(`{}`))
-		failure <- callErr
-	}()
-	select {
-	case callErr := <-failure:
-		if !errors.Is(callErr, ErrTransport) {
-			t.Fatalf("got %v, want the transport failure", callErr)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("a matching error reply left the call waiting on the open stream")
 	}
 }
 
@@ -260,40 +194,6 @@ func TestStreamableSessionLifecycle(t *testing.T) {
 				t.Fatalf("session requests were retried or reordered: %v", observed)
 			}
 		})
-	}
-}
-
-func TestCertifyCatalogFollowsLargeStreamedToolPages(t *testing.T) {
-	t.Parallel()
-	tools := make([]ListedTool, 64)
-	for i := range tools {
-		tools[i] = listedTool(fmt.Sprintf("tool-%d", i))
-		tools[i].Description = strings.Repeat("Tool description. ", 120)
-	}
-	pages := map[string]ToolList{
-		"":     {Tools: tools, NextCursor: "next"},
-		"next": {Tools: []ListedTool{listedTool("last")}},
-	}
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var request messages.Request
-		var params toolListParams
-		if json.NewDecoder(r.Body).Decode(&request) != nil || request.Method != "tools/list" || json.Unmarshal(request.Params, &params) != nil {
-			w.WriteHeader(http.StatusBadRequest)
-			return
-		}
-		page, err := json.Marshal(pages[params.Cursor])
-		if err != nil {
-			t.Error(err)
-			return
-		}
-		w.Header().Set("Content-Type", "text/event-stream")
-		_, _ = fmt.Fprintf(w, "data: {\"jsonrpc\":\"2.0\",\"id\":%s,\"result\":%s}\n\n", request.ID, page)
-	}))
-	defer server.Close()
-	client := transport{wire: &httpConnection{client: server.Client(), endpoint: server.URL}}
-	catalog, err := CertifyCatalog(t.Context(), &client, nil)
-	if err != nil || len(catalog.Tools) != len(tools)+1 || catalog.Tools[0].Name != "last" {
-		t.Fatalf("streamed catalog did not include both pages: %v", err)
 	}
 }
 

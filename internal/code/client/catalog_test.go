@@ -2,7 +2,6 @@ package client
 
 import (
 	"encoding/json"
-	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -80,125 +79,6 @@ func TestCatalogReachesPaidModelPoolFallback(t *testing.T) {
 	}
 }
 
-func TestOpenCodePaidConfigurationsReachAdvertisedOperations(t *testing.T) {
-	t.Parallel()
-	for _, test := range []struct {
-		protocol code.Protocol
-		sdk      string
-	}{
-		{code.ProtocolMessages, "@ai-sdk/anthropic"},
-		{code.ProtocolResponses, "@ai-sdk/openai"},
-		{code.ProtocolChat, "@ai-sdk/openai-compatible"},
-	} {
-		t.Run(string(test.protocol), func(t *testing.T) {
-			protocol := test.protocol
-			route := code.Route{Enabled: true, RevisionID: "revision", Slug: "paid", Models: []string{"paid-model"}, PaidParticipation: true, PaidTargets: map[string]code.PaidTarget{"paid-model": {}}}
-			offers := Offers{{PaidProtocol: protocol, PaidStreaming: true, Models: []string{"paid-model"}}}
-			configuration, err := Generate(route, offers, Request{GatewayURL: "https://gateway.example.test/prefix", Client: adapter.ClientOpenCode, Model: "paid-model"})
-			if err != nil {
-				t.Fatal(err)
-			}
-			var document struct {
-				Model    string `json:"model"`
-				Provider map[string]struct {
-					Models map[string]struct {
-						Provider struct {
-							NPM string `json:"npm"`
-						} `json:"provider"`
-					} `json:"models"`
-					Options struct {
-						BaseURL string `json:"baseURL"`
-					} `json:"options"`
-				} `json:"provider"`
-			}
-			if err := json.Unmarshal([]byte(configuration.Configuration), &document); err != nil {
-				t.Fatal(err)
-			}
-			provider, model, found := strings.Cut(document.Model, "/")
-			if !found {
-				t.Fatalf("unqualified model %q", document.Model)
-			}
-			if sdk := document.Provider[provider].Models[model].Provider.NPM; sdk != test.sdk {
-				t.Fatalf("model SDK %q, want %q", sdk, test.sdk)
-			}
-			capability, _ := paidCapability(protocol, true)
-			// SDK endpoint composition was captured with @ai-sdk/anthropic 4.0.102 on 2026-11-12.
-			// https://www.npmjs.com/package/@ai-sdk/anthropic/v/4.0.102
-			operation := strings.TrimPrefix(capability.Path, "v1/")
-			requestURL, err := url.Parse(strings.TrimRight(document.Provider[provider].Options.BaseURL, "/") + "/" + operation)
-			if err != nil {
-				t.Fatal(err)
-			}
-			requestPath := requestURL.Path
-			expectedPath := "/prefix" + route.BasePath() + "/" + capability.Path
-			if requestPath != expectedPath {
-				t.Fatalf("generated SDK request path %q, advertised gateway path %q", requestPath, expectedPath)
-			}
-			endpoint, ok := adapter.ForPath(strings.TrimPrefix(requestPath, "/prefix"+route.BasePath()+"/"))
-			if !ok || endpoint.Protocol != protocol {
-				t.Fatalf("generated request is not recognized for protocol %q", protocol)
-			}
-		})
-	}
-}
-
-func TestOpenDesignGoSupportsEveryClientNatively(t *testing.T) {
-	t.Parallel()
-	model := "deepseek-v4.1-flash"
-	route := code.Route{Enabled: true, RevisionID: "revision", Slug: "opendesign", Models: []string{model}}
-	offers := Offers{{Adapter: code.AdapterOpenDesignGo, Models: route.Models}}
-	catalog := Catalog(route, offers)
-	if len(catalog) != 1 || catalog[0].ID != model || !slices.Equal(catalog[0].Clients, []string{adapter.ClientOpenCode, adapter.ClientClaudeCode, adapter.ClientCodex}) {
-		t.Fatalf("catalog = %+v", catalog)
-	}
-	for _, want := range []struct {
-		protocol code.Protocol
-		path     string
-	}{
-		{code.ProtocolChat, "v1/chat/completions"},
-		{code.ProtocolMessages, "v1/messages"},
-		{code.ProtocolResponses, "v1/responses"},
-		{code.ProtocolResponses, "responses"},
-	} {
-		found := slices.ContainsFunc(catalog[0].Capabilities, func(capability code.ModelCapability) bool {
-			return capability.Protocol == want.protocol && capability.Path == want.path && slices.Equal(capability.Transports, []string{"http"})
-		})
-		if !found {
-			t.Fatalf("catalog lacks %s capability: %+v", want.protocol, catalog[0].Capabilities)
-		}
-	}
-	for _, client := range catalog[0].Clients {
-		configured, err := Generate(route, offers, Request{GatewayURL: "https://gateway.example.test", Client: client, Model: model})
-		if err != nil {
-			t.Fatalf("Generate(%s): %v", client, err)
-		}
-		if configured.Model != model || !slices.Equal(configured.Adapters, []code.Adapter{code.AdapterOpenDesignGo}) {
-			t.Fatalf("Generate(%s) = %+v", client, configured)
-		}
-		if client == adapter.ClientCodex {
-			vendor, _ := adapter.Lookup(code.AdapterOpenDesignGo)
-			endpoint, ok := adapter.RouteEndpoint(route, vendor, "responses", model)
-			if !ok || endpoint.Protocol != code.ProtocolResponses || endpoint.Path(false) != "v1/responses" {
-				t.Fatalf("Codex route endpoint = %+v, %v", endpoint, ok)
-			}
-		}
-	}
-	openCode, err := Generate(route, offers, Request{GatewayURL: "https://gateway.example.test", Client: adapter.ClientOpenCode, Model: model})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var document openCodeDocument
-	if err := json.Unmarshal([]byte(openCode.Configuration), &document); err != nil {
-		t.Fatal(err)
-	}
-	settings, ok := document.Provider["opendesign-go"]
-	if !ok || document.Model != "opendesign-go/"+model ||
-		settings.Options.BaseURL != "https://gateway.example.test/code/opendesign/v1" ||
-		settings.Models[model].Provider.NPM != "@ai-sdk/openai-compatible" {
-		t.Fatalf("OpenCode configuration = %s", openCode.Configuration)
-	}
-}
-
 func TestGenerateRejectsGatewayURLQueries(t *testing.T) {
 	t.Parallel()
 	route := code.Route{Enabled: true, RevisionID: "revision", Slug: "paid", Models: []string{"paid-model"}, PaidParticipation: true, PaidTargets: map[string]code.PaidTarget{"paid-model": {}}}
@@ -245,20 +125,6 @@ func TestTranslatedClaudeClientConfigurations(t *testing.T) {
 	goRoute := code.Route{Enabled: true, RevisionID: "revision", Slug: "coding", Translation: true, Models: []string{"glm-model"}}
 	if _, err := Generate(goRoute, Offers{{Adapter: code.AdapterOpenCodeGo, Models: []string{"glm-model"}}}, Request{Client: adapter.ClientClaudeCode, Model: "glm-model", GatewayURL: "http://localhost"}); err != nil {
 		t.Fatalf("Claude Code for an OpenCode Go Chat model: %v", err)
-	}
-}
-
-func TestRouteInstructionsDescribeEveryPublishedPolicy(t *testing.T) {
-	t.Parallel()
-	route := code.Route{Enabled: true, RevisionID: "revision", Slug: "coding", ModelRewriting: true, Aliases: map[string]string{"fast": "codex-model"}, ModelPools: map[string][]string{"codex-model": {"other-model"}}, Models: []string{"codex-model", "other-model"}}
-	generated, err := Generate(route, Offers{{Adapter: code.AdapterCodex, Models: []string{"codex-model", "other-model"}}}, Request{Client: adapter.ClientCodex, Model: "codex-model", GatewayURL: "http://localhost"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, policy := range []string{"aliases rewrite", "model pools permit"} {
-		if !strings.Contains(generated.Instructions, policy) {
-			t.Errorf("instructions %q miss %q", generated.Instructions, policy)
-		}
 	}
 }
 

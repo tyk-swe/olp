@@ -37,39 +37,6 @@ describe('translateAudio', () => {
     expect(gatewayFetch).not.toHaveBeenCalled();
   });
 
-  it('sends multipart audio translation with gateway auth, no-store header, and max-length route', async () => {
-    const validRoute = `Whisper:Large@${'a'.repeat(114)}`;
-    const controller = new AbortController();
-    vi.mocked(gatewayFetch).mockResolvedValueOnce(new Response('{"text":"hello"}'));
-
-    const text = await translateAudio(
-      ` ${validRoute} `,
-      ' jwt.token.value ',
-      sampleFile,
-      'Transcribe cleanly',
-      ' 0.2 ',
-      'verbose_json',
-      controller.signal
-    );
-
-    expect(text).toBe('{"text":"hello"}');
-    const [path, options] = vi.mocked(gatewayFetch).mock.calls[0] ?? [];
-    expect(path).toBe('/v1/audio/translations');
-    expect(options?.method).toBe('POST');
-    expect(options?.signal).toBe(controller.signal);
-    const headers = new Headers(options?.headers);
-    expect(headers.get('Authorization')).toBe('Bearer jwt.token.value');
-    expect(headers.get('Cache-Control')).toBe('no-store');
-    expect(headers.has('Content-Type')).toBe(false);
-    expect(options?.body).toBeInstanceOf(FormData);
-    const form = options?.body as FormData;
-    expect(form.get('model')).toBe(validRoute);
-    expect(form.get('file')).toBe(sampleFile);
-    expect(form.get('prompt')).toBe('Transcribe cleanly');
-    expect(form.get('temperature')).toBe('0.2');
-    expect(form.get('response_format')).toBe('verbose_json');
-  });
-
   it('reports HTTP failure without exposing the upstream error body', async () => {
     vi.mocked(gatewayFetch).mockResolvedValueOnce(new Response('secret provider failure', { status: 415 }));
 

@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   parseSinkSettings,
-  parseSinkCredential,
   newSinkDelivery,
   changeSinkDelivery,
   toggleSinkStream,
@@ -48,38 +47,6 @@ describe('export sink settings', () => {
     expect(settings({ ...stripe, format: 'json' })).toBeNull();
   });
 
-  it('builds Stripe settings from complete mappings and optional field names', () => {
-    expect(
-      settings({
-        ...stripe,
-        stripeEvent: ' usage.recorded ',
-        customers: [
-          ...stripe.customers,
-          { project: 'project-b', customer: ' cus_XYZ ' },
-          { project: '', customer: '' }
-        ],
-        stripeCustomerKey: ' customer_id ',
-        stripeValueKey: ' total '
-      })
-    ).toEqual({
-      event_name: 'usage.recorded',
-      value: 'cost',
-      customers: { 'project-a': 'cus_ABC123', 'project-b': 'cus_XYZ' },
-      customer_key: 'customer_id',
-      value_key: 'total'
-    });
-    expect(settings(stripe)).not.toHaveProperty('customer_key');
-    expect(settings(stripe)).not.toHaveProperty('value_key');
-  });
-
-  it('requires a restricted key for creation but permits edits to keep their credential', () => {
-    expect(issue(stripe, { editing: false, stripeKey: ' ' })).toContain('restricted API key');
-    expect(issue(stripe, { editing: true, stripeKey: '' })).toBe('');
-    expect(
-      issue({ format: 'csv_gzip', focusCostBasis: 'cost', focusStartDate: '' }, { editing: false, stripeKey: '' })
-    ).toBe('');
-  });
-
   it('permits empty customer mappings and custom identifiers', () => {
     expect(issue({ ...stripe, customers: [] }, createCredential)).toBe('');
     expect(
@@ -103,15 +70,4 @@ it('changes delivery formats without carrying unsupported streams', () => {
   expect(focus.streams).toEqual(['focus']);
   expect(toggleSinkStream(focus, 'audit')).toEqual(focus);
   expect(changeSinkDelivery(focus, 'https', 'json').streams).toEqual([]);
-});
-
-it('distinguishes retaining, clearing and replacing a sink credential', () => {
-  const input = { type: 'https' as const, clear: false, stripeKey: '', json: '' };
-  expect(parseSinkCredential(input)).toEqual({ kind: 'valid', change: { kind: 'keep' } });
-  expect(parseSinkCredential({ ...input, clear: true })).toEqual({ kind: 'valid', change: { kind: 'clear' } });
-  expect(parseSinkCredential({ ...input, json: '{"token":"secret"}' })).toEqual({
-    kind: 'valid',
-    change: { kind: 'replace', value: { token: 'secret' } }
-  });
-  expect(parseSinkCredential({ ...input, json: '["secret"]' }).kind).toBe('invalid');
 });

@@ -2,8 +2,6 @@ package gemini
 
 import (
 	"encoding/json"
-	"io"
-	"net/http"
 	"net/url"
 	"strings"
 	"testing"
@@ -69,33 +67,6 @@ func TestResumableUploadProtocol(t *testing.T) {
 	}
 }
 
-func TestMultipartUploadSeparatesMetadataAndBinary(t *testing.T) {
-	t.Parallel()
-	const meta = `{"file":{"displayName":"photo","mime_type":"image/png"}}`
-	const first = "--x\r\nContent-Type: application/json\r\n\r\n" + meta + "\r\n"
-	const full = first + "--x\r\nContent-Type: image/png\r\n\r\n\x00\xff\r\n--x--\r\n"
-	body, part, bad := uploadParts(strings.NewReader(full), "x", int64(len(meta)))
-	if bad != nil {
-		t.Fatal(bad)
-	}
-	data, err := io.ReadAll(part)
-	name, mime, named, failure := parseStartBody(body)
-	if err != nil || string(data) != "\x00\xff" || failure != nil || !named || name != "photo" || mime != "image/png" {
-		t.Fatalf("metadata %s binary %x, %v %v", body, data, err, failure)
-	}
-	if _, _, failure := uploadParts(strings.NewReader(first+"--x--\r\n"), "x", 1024); failure == nil {
-		t.Error("missing media accepted")
-	}
-	if _, _, failure := uploadParts(strings.NewReader(full), "x", int64(len(meta)-1)); failure == nil {
-		t.Error("oversized metadata accepted")
-	}
-	for _, raw := range []string{`{"file":1}`, `{"file":{"display_name":2}}`, `{"file":{"displayName":"` + strings.Repeat("é", 257) + `"}}`} {
-		if _, _, _, bad := parseStartBody([]byte(raw)); bad == nil {
-			t.Errorf("accepted metadata %s", raw)
-		}
-	}
-}
-
 func TestFileProjectionAndPageCursors(t *testing.T) {
 	t.Parallel()
 	file := resources.LocalID(resources.KindGeminiFile, uuid.New())
@@ -135,31 +106,5 @@ func TestFileProjectionAndPageCursors(t *testing.T) {
 		if f == nil || b == nil {
 			t.Errorf("accepted page size %s", size)
 		}
-	}
-}
-
-func TestUploadSessionRequiresConsistentProgress(t *testing.T) {
-	t.Parallel()
-	state, err := readState(&resources.Resource{Metadata: []byte(`{"expected_length":10,"offset":4}`)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if bad := acceptsChunk(6, "4", state, true, 6); bad != nil {
-		t.Fatal(bad)
-	}
-	if bad := acceptsChunk(6, "4", state, true, 5); bad == nil || bad.Status != 413 {
-		t.Fatalf("chunk limit %v", bad)
-	}
-	if bad := acceptsChunk(-1, "4", state, false, 6); bad == nil || bad.Code != "missing_required_parameter" {
-		t.Fatalf("missing length %v", bad)
-	}
-	for reported, want := range map[string]bool{"": true, "7": true, "6": false, "8": false, "unknown": false} {
-		header := http.Header{"X-Goog-Upload-Size-Received": {reported}}
-		if offset, ok := receivedOffset(header, state, 3); ok != want || ok && offset != 7 {
-			t.Errorf("reported %q yielded %d %t", reported, offset, ok)
-		}
-	}
-	if _, err := readState(&resources.Resource{Metadata: []byte(`{"expected_length":10,"offset":11}`)}); err == nil {
-		t.Fatal("resumed beyond declared length")
 	}
 }

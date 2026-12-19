@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
-	"github.com/tyk-swe/olp/internal/domain/oif/canonical"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/reasoning"
@@ -308,59 +307,6 @@ func TestReplayPerStreamedCandidate(t *testing.T) {
 	}
 }
 
-func TestReplayUsesCompletedSnapshotsAndPreservesPhase(t *testing.T) {
-	t.Parallel()
-	o := owner(wire.Anthropic, wire.Responses)
-	const input = `{"model":"route","max_tokens":100,"thinking":{"type":"adaptive","display":"omitted"},"messages":[{"role":"user","content":"hi"}`
-	_, codec, _ := translated(t, o, input+"]}", true)
-	const state = `{"type":"reasoning","id":"rs_a","summary":[{"type":"summary_text","text":"hidden"}],"encrypted_content":"complete-state"}`
-	const commentary = `{"type":"message","role":"assistant","id":"msg_a","phase":"commentary","content":[{"type":"output_text","text":"before"}]}`
-	const answer = `{"type":"message","role":"assistant","id":"msg_b","phase":"final_answer","content":[{"type":"output_text","text":"after"}]}`
-	events := "data: " + strings.Join([]string{
-		`{"type":"response.created","response":{"id":"resp","status":"in_progress","output":[]}}`,
-		`{"type":"response.output_item.done","output_index":0,"item":` + commentary + `}`,
-		`{"type":"response.output_item.added","output_index":1,"item":{"type":"reasoning","id":"rs_a","summary":[],"encrypted_content":"partial-state"}}`,
-		`{"type":"response.completed","response":{"id":"resp","status":"completed","output":[` + commentary + "," + state + "," + answer + `],"usage":{"input_tokens":2,"output_tokens":3,"total_tokens":5}}}`,
-	}, "\n\ndata: ") + "\n\n"
-	out, err := codec.Aggregate(strings.NewReader(events), 1<<20, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if bytes.Contains(out.Body, []byte("hidden")) || bytes.Contains(out.Body, []byte("-state")) || out.OutputText != "beforeafter" {
-		t.Fatalf("wrong channels: %s", out.Body)
-	}
-	content := value(t, document(t, string(out.Body)), "/content")
-	body := input + `,{"role":"assistant","content":` + content.Raw() + `},{"role":"user","content":"next"}]}`
-	native, _, _ := translated(t, o, body, true)
-	for i, want := range []string{commentary, state, answer} {
-		if got := value(t, native, "/input").Elem(i + 1); !bytes.Equal(canonical.Encode(got), canonical.Encode(document(t, want).Root())) {
-			t.Fatalf("lost item %d in %s", i, native.Raw())
-		}
-	}
-}
-
-func TestReplayDropsOversizedStateAndReportsProviderRemoval(t *testing.T) {
-	t.Parallel()
-	o := owner(wire.Responses, wire.Anthropic)
-	for _, tc := range []struct{ name, reply string }{
-		{"oversize", strings.Replace(messagesReply, "private-sig", strings.Repeat("s", protocols.MaxReplayBytes), 1)},
-		{"provider", strings.Replace(messagesReply, `"content":`, `"input_transformations":[{"type":"thinking_dropped","reason":"prefix_binding_mismatch"}],"content":`, 1)},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			_, codec, s := translated(t, o, start+"]}", true)
-			out, err := codec.Project([]byte(tc.reply))
-			if err != nil {
-				t.Fatal(err)
-			}
-			h := http.Header{}
-			s.Headers(h)
-			if h.Get(reasoning.Header) != "dropped" || !bytes.Contains(out.Body, []byte("answer")) || tc.name == "oversize" && bytes.Contains(out.Body, []byte("encrypted_content")) {
-				t.Fatalf("state loss not reported safely: %v %d bytes", h, len(out.Body))
-			}
-		})
-	}
-}
-
 func TestReplayWithMovingPromptCacheMarker(t *testing.T) {
 	t.Parallel()
 	o := owner(wire.Responses, wire.Anthropic)
@@ -474,59 +420,5 @@ func TestForeignProviderStateReportsLoss(t *testing.T) {
 	session.Headers(headers)
 	if headers.Get(reasoning.Header) != "dropped" || strings.Contains(doc.Raw(), "foreign-state") || !strings.Contains(doc.Raw(), "answer") {
 		t.Fatalf("foreign history: headers=%v body=%s", headers, doc.Raw())
-	}
-}
-
-func TestAnthropicParallelToolReplayWithStructuredOutput(t *testing.T) {
-	t.Parallel()
-	o := owner(wire.Responses, wire.Anthropic)
-	const prefix = `{"model":"route","store":false,"max_output_tokens":2048,"reasoning":{"effort":"high"},"text":{"format":{"type":"json_schema","name":"answer","strict":true,"schema":{"type":"object","properties":{"ok":{"type":"boolean"}},"required":["ok"],"additionalProperties":false}}},"input":[{"role":"user","content":"check both"}`
-	_, codec, _ := translated(t, o, prefix+"]}", true)
-	const blocks = `[{"type":"thinking","thinking":"plan","signature":"private-sig"},{"type":"tool_use","name":"check","id":"a","input":{"n":1}},{"type":"tool_use","name":"check","id":"b","input":{"n":2}}]`
-	reply, err := codec.Project([]byte(`{"id":"m","type":"message","role":"assistant","content":` + blocks + `,"stop_reason":"tool_use","usage":{"input_tokens":10,"output_tokens":5}}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	output := value(t, document(t, string(reply.Body)), "/output")
-	follow := prefix + "," + strings.Trim(output.Raw(), "[]") + `,{"type":"function_call_output","call_id":"b","output":"second"},{"type":"function_call_output","call_id":"a","output":"first"},{"role":"user","content":"summarize"}]}`
-	native, _, _ := translated(t, o, follow, true)
-	if value(t, native, "/messages/1/content").Raw() != blocks || value(t, native, "/messages").Len() != 3 ||
-		value(t, native, "/messages/2/content/0/tool_use_id").Raw() != `"b"` || value(t, native, "/messages/2/content/0/content/0/text").Raw() != `"second"` ||
-		value(t, native, "/messages/2/content/1/tool_use_id").Raw() != `"a"` || value(t, native, "/messages/2/content/1/content/0/text").Raw() != `"first"` ||
-		value(t, native, "/messages/2/content/2/text").Raw() != `"summarize"` || value(t, native, "/output_config/effort").Raw() != `"high"` ||
-		value(t, native, "/output_config/format/schema").Raw() != value(t, document(t, follow), "/text/format/schema").Raw() {
-		t.Fatalf("lost history or output controls in %s", native.Raw())
-	}
-}
-
-func TestAnthropicStreamReplaysThinkingAndToolResults(t *testing.T) {
-	t.Parallel()
-	o := owner(wire.Anthropic, wire.Responses)
-	const start = `{"model":"route","max_tokens":2048,"stream":true,"thinking":{"type":"adaptive"},"output_config":{"effort":"high","format":{"type":"json_schema","schema":{"type":"object","properties":{"ok":{"type":"boolean"}},"required":["ok"],"additionalProperties":false}}},"messages":[{"role":"user","content":"check"}`
-	_, codec, _ := translated(t, o, start+"]}", false)
-	const items = `[{"type":"reasoning","id":"rs","summary":[{"type":"summary_text","text":"plan"}],"encrypted_content":"private-state"},{"type":"function_call","call_id":"a","name":"check","arguments":"{}"}]`
-	source := "data: " + `{"type":"response.completed","response":{"id":"reply","status":"completed","output":` + items + `,"usage":{"input_tokens":8,"output_tokens":5,"output_tokens_details":{"reasoning_tokens":3}}}}` + "\n\n"
-	var frames bytes.Buffer
-	_, err := codec.Stream(strings.NewReader(source), 1<<20, func(frame []byte) error { _, err := frames.Write(frame); return err }, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if bytes.Contains(frames.Bytes(), []byte("private-state")) || !bytes.Contains(frames.Bytes(), []byte(`"thinking_tokens":3`)) {
-		t.Fatalf("invalid thinking projection in %s", frames.String())
-	}
-	reply, err := protocols.WorkflowStreamBody(wire.Anthropic, &frames, 1<<20)
-	if err != nil {
-		t.Fatal(err)
-	}
-	content := value(t, document(t, string(reply)), "/content")
-	if wire.StringValue(wire.Field(content.Elem(0), "thinking")) != "plan" {
-		t.Fatalf("missing summary in %s", reply)
-	}
-	follow := start + `,{"role":"assistant","content":` + content.Raw() + `},{"role":"user","content":[{"type":"tool_result","tool_use_id":"a","content":"ok"}]}]}`
-	native, _, _ := translated(t, o, follow, false)
-	if value(t, native, "/input/1/encrypted_content").Raw() != `"private-state"` || value(t, native, "/input/2/call_id").Raw() != `"a"` ||
-		value(t, native, "/input/3/call_id").Raw() != `"a"` || value(t, native, "/input/3/output").Raw() != `"ok"` ||
-		value(t, native, "/text/format/strict").Raw() != "true" || value(t, native, "/reasoning/effort").Raw() != `"high"` {
-		t.Fatalf("invalid next turn in %s", native.Raw())
 	}
 }

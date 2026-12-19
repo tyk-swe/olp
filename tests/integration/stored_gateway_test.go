@@ -439,14 +439,6 @@ type retainedObject struct {
 	Data               []struct{ ID string }
 }
 
-func (o retainedObject) identifiers() []string {
-	ids := make([]string, len(o.Data))
-	for i, entry := range o.Data {
-		ids[i] = entry.ID
-	}
-	return ids
-}
-
 func (g *storedGateway) send(t *testing.T, method, path string, headers map[string]string, body string, want int) (http.Header, []byte) {
 	t.Helper()
 	request, err := http.NewRequestWithContext(t.Context(), method, g.server.URL+path, strings.NewReader(body))

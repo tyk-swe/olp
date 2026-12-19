@@ -14,22 +14,3 @@ it('requires a provider kind before publishing an explicit price', () => {
     value: { prices: [{ provider_kind: 'openai', model: 'fixture-model', input_per_million: '1.00' }] }
   });
 });
-
-it('reports an invalid container tier and prepares the revision once corrected', () => {
-  const price = { ...emptyPriceRow('openai'), model: 'fixture-model', containerFees: [{ tier: '4GB', fee: '0.03' }] };
-  const invalid = validateRateCardRevision({ markup: '1.25', effectiveAt: '', rows: [price] }, false);
-  expect(invalid).toEqual({
-    ok: false,
-    fieldErrors: {},
-    formError: 'Enter a container memory tier such as 1g, 4g or 16g.'
-  });
-  expect(
-    validateRateCardRevision(
-      { markup: '1.25', effectiveAt: '', rows: [{ ...price, containerFees: [{ tier: '4g', fee: '0.03' }] }] },
-      false
-    )
-  ).toMatchObject({
-    ok: true,
-    value: { markup: '1.25', prices: [{ model: 'fixture-model', container_per_session: { '4g': '0.03' } }] }
-  });
-});

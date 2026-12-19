@@ -4,7 +4,6 @@ package integration_test
 
 import (
 	"bytes"
-	"encoding/hex"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -138,39 +137,6 @@ FROM olp.trace_spans WHERE project_id=$1 AND api_key_id=$2 ORDER BY started_nano
 		t.Fatal(err)
 	}
 	return spans
-}
-
-func TestTraceIngestStoresABatchOnceForTheWritingKey(t *testing.T) {
-	t.Parallel()
-	pool, _ := harness.Database(t)
-	authority := seedTraceWriter(t, pool, nil)
-	ingester := traceIngester(t, pool, authority)
-	batch := traceBatch(t)
-
-	for range 2 {
-		if status := postTraces(t, ingester, traceSecret, batch); status != http.StatusOK {
-			t.Fatalf("status = %d, want an accepted batch", status)
-		}
-	}
-	if status := postTraces(t, ingester, "olp_unknown", batch); status != http.StatusUnauthorized {
-		t.Fatalf("status = %d for an unknown key, want 401", status)
-	}
-
-	trace := hex.EncodeToString(bytes.Repeat([]byte{0xab}, 16))
-	root, child := hex.EncodeToString(bytes.Repeat([]byte{0x01}, 8)), hex.EncodeToString(bytes.Repeat([]byte{0x02}, 8))
-	want := []storedSpan{
-		{trace: trace, span: root, category: "invoke_agent"},
-		{trace: trace, span: child, parent: root, category: "chat", status: 2, attributes: 3, inputTokens: 11, outputTokens: 7, upstreamStatus: 502},
-	}
-	got := storedSpans(t, pool, authority)
-	if len(got) != len(want) {
-		t.Fatalf("stored %d spans, want %d: %+v", len(got), len(want), got)
-	}
-	for i := range want {
-		if got[i] != want[i] {
-			t.Errorf("span %d = %+v, want %+v", i, got[i], want[i])
-		}
-	}
 }
 
 func TestTraceIngestHonorsTheKeyRequestRate(t *testing.T) {

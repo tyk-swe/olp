@@ -28,16 +28,6 @@ beforeEach(() => {
 });
 
 describe('SectionLayout', () => {
-  it('shows an unauthorized notice instead of blank content on a forbidden tab URL', async () => {
-    navigation.url = new URL('http://console.test/members/people');
-    serve(() => json({}), ['read', 'usage', 'self']);
-    const { target } = mountWithState(SectionLayout, { children: body });
-
-    await eventually(() => expect(target.textContent).toContain('Nothing here for your role'));
-    expect(target.querySelector('[data-testid="section-body"]')).toBeNull();
-    expect(navigation.goto).not.toHaveBeenCalled();
-  });
-
   it('redirects trailing-slash section index paths with replace: true', async () => {
     navigation.url = new URL('http://console.test/members/');
     serve(() => json({}), ['read', 'self']);

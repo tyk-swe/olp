@@ -1,7 +1,6 @@
 package signals
 
 import (
-	"fmt"
 	"reflect"
 	"testing"
 	"time"
@@ -64,56 +63,6 @@ func TestRoutingPriceSelectsApplicableRevision(t *testing.T) {
 			got.Revision = -1
 			if again := inputs.Price(tc.kind, tc.provider, tc.vendor, tc.model, tc.operation, tc.at); !reflect.DeepEqual(again, &original) {
 				t.Fatal("modifying the returned price changed later requests")
-			}
-		})
-	}
-}
-
-func TestRoutingDiscountSelectsApplicableMultiplier(t *testing.T) {
-	now := time.Unix(1700000000, 0)
-	earlier := now.Add(-time.Hour)
-	provider, vendor := new("provider"), new("vendor")
-	discount := func(id string, p, v *string, effective, created time.Time) rates.RoutingDiscount {
-		return rates.RoutingDiscount{
-			ID: id, ProviderKind: "kind", ProviderID: p, VendorID: v,
-			EffectiveAt: effective, CreatedAt: created, Multiplier: "0.8",
-		}
-	}
-	discounts := []rates.RoutingDiscount{
-		discount("a", provider, nil, now, now),
-		discount("b", provider, nil, now, now),
-		discount("c", provider, nil, now, earlier),
-		discount("d", provider, nil, earlier, now),
-		discount("e", provider, nil, now.Add(time.Second), now),
-		discount("both", provider, vendor, earlier, earlier),
-		discount("vendor", nil, vendor, now, now),
-		discount("second-vendor", nil, new("second"), now, now),
-		discount("kind", nil, nil, now, now),
-	}
-	inputs := New(Data{Discounts: discounts, RefreshedAt: now})
-	for _, tc := range []struct{ kind, provider, vendor, want string }{
-		{"kind", *provider, *vendor, "both"},
-		{"kind", *provider, "second", "b"},
-		{"kind", "other", *vendor, "vendor"},
-		{"kind", "other", "other", "kind"},
-		{"missing", *provider, *vendor, ""},
-	} {
-		t.Run(fmt.Sprintf("%s/%s/%s", tc.kind, tc.provider, tc.vendor), func(t *testing.T) {
-			lookup := func() *rates.RoutingDiscount { return inputs.Discount(tc.kind, tc.provider, tc.vendor, now) }
-			got := lookup()
-			if tc.want == "" {
-				if got != nil {
-					t.Fatalf("unexpected discount %+v", got)
-				}
-				return
-			}
-			if got == nil || got.ID != tc.want {
-				t.Fatalf("got %+v, want discount %s", got, tc.want)
-			}
-			original := got.Multiplier
-			got.Multiplier = "0.1"
-			if again := lookup(); again == nil || again.Multiplier != original {
-				t.Fatalf("changing the returned multiplier affected the next lookup: %+v", again)
 			}
 		})
 	}

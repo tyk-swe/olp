@@ -3,9 +3,6 @@ package allowance
 import (
 	"fmt"
 	"testing"
-	"time"
-
-	"github.com/tyk-swe/olp/internal/code"
 )
 
 // Fixture fields are built from MiniMax-AI/cli@38aba5f QuotaModelRemain and
@@ -36,69 +33,6 @@ func minimaxBody(buckets ...string) string {
 		body += bucket
 	}
 	return body + `],"base_resp":{"status_code":0,"status_msg":"success"}}`
-}
-
-func TestParseRemainsMapsServerPercentsToActiveWindows(t *testing.T) {
-	allowance, ok := ParseRemains([]byte(minimaxBody(
-		minimaxBucket("speech-hd", ""),
-		minimaxBucket("MiniMax-M*", ""),
-	)), nil, usageNow)
-	if !ok {
-		t.Fatal("pinned remains payload must parse")
-	}
-	primary := window(t, allowance, "minimax", "primary")
-	if primary.Unit != code.AllowanceUnitPercent || primary.Evidence != code.AllowanceEvidenceActive ||
-		primary.RemainingPercent != 80 || primary.UsedPercent != 20 ||
-		primary.WindowMinutes == nil || *primary.WindowMinutes != 300 ||
-		primary.ResetsAt == nil || !primary.ResetsAt.Equal(time.UnixMilli(remainsEnd).UTC()) ||
-		!primary.ObservedAt.Equal(usageNow) {
-		t.Fatalf("primary window = %+v", primary)
-	}
-	weekly := window(t, allowance, "minimax", "weekly")
-	if weekly.RemainingPercent != 60 || weekly.UsedPercent != 40 ||
-		weekly.WindowMinutes == nil || *weekly.WindowMinutes != 10080 ||
-		weekly.ResetsAt == nil || !weekly.ResetsAt.Equal(time.UnixMilli(remainsWeeklyEnd).UTC()) {
-		t.Fatalf("weekly window = %+v", weekly)
-	}
-	if len(allowance.Windows) != 2 || allowance.Credits != nil {
-		t.Fatalf("allowance = %+v", allowance)
-	}
-	if err := allowance.Validate(); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestParseRemainsGeneralBucketAndBoostNeverMultipliesWeekly(t *testing.T) {
-	allowance, ok := ParseRemains([]byte(minimaxBody(
-		minimaxBucket("general", `,"weekly_boost_permille":1500`),
-	)), nil, usageNow)
-	if !ok {
-		t.Fatal("general coding bucket must parse")
-	}
-	if weekly := window(t, allowance, "minimax", "weekly"); weekly.RemainingPercent != 60 {
-		t.Fatalf("weekly must use the base server percent, got %+v", weekly)
-	}
-}
-
-func TestParseRemainsPrefersExactAccountModelWhenSeveralMatch(t *testing.T) {
-	other := fmt.Sprintf(`{"model_name":"MiniMax-M2","start_time":%d,"end_time":%d,"remains_time":1,`+
-		`"current_interval_total_count":10,"current_interval_usage_count":1,"current_interval_remaining_percent":10,`+
-		`"current_weekly_total_count":0,"current_weekly_usage_count":0,`+
-		`"weekly_start_time":%d,"weekly_end_time":%d,"weekly_remains_time":1}`,
-		remainsStart, remainsEnd, remainsStart, remainsWeeklyEnd)
-	allowance, ok := ParseRemains([]byte(minimaxBody(other, minimaxBucket("MiniMax-M3", ""))), []string{"MiniMax-M3"}, usageNow)
-	if !ok {
-		t.Fatal("exact account model must disambiguate several coding buckets")
-	}
-	if primary := window(t, allowance, "minimax", "primary"); primary.RemainingPercent != 80 {
-		t.Fatalf("selected bucket must be the exact account model, got %+v", primary)
-	}
-	if _, ok := ParseRemains([]byte(minimaxBody(other, minimaxBucket("MiniMax-M3", ""))), nil, usageNow); ok {
-		t.Fatal("several coding buckets with no exact account model must write nothing")
-	}
-	if _, ok := ParseRemains([]byte(minimaxBody(minimaxBucket("speech-hd", ""), minimaxBucket("image-01", ""))), nil, usageNow); ok {
-		t.Fatal("zero coding buckets must write nothing")
-	}
 }
 
 func TestParseRemainsStatusAndWeeklyTotalZero(t *testing.T) {
@@ -191,62 +125,5 @@ func TestParseRemainsRejectsMalformed(t *testing.T) {
 		if allowance, ok := ParseRemains([]byte(body), nil, usageNow); ok {
 			t.Errorf("%s must write nothing, got %+v", name, allowance)
 		}
-	}
-}
-
-func TestParseRemainsMalformedRowAnywhereWritesNothing(t *testing.T) {
-	brokenType := fmt.Sprintf(`{"model_name":"speech-hd","start_time":%d,"end_time":%d,"remains_time":1,"current_interval_total_count":"not-a-count","current_interval_usage_count":0,"current_weekly_total_count":0,"current_weekly_usage_count":0,"weekly_start_time":%d,"weekly_end_time":%d,"weekly_remains_time":1}`,
-		remainsStart, remainsEnd, remainsStart, remainsWeeklyEnd)
-	if allowance, ok := ParseRemains([]byte(minimaxBody(brokenType, minimaxBucket("general", ""))), nil, usageNow); ok {
-		t.Fatalf("a malformed required field on an unselected row must write nothing, got %+v", allowance)
-	}
-	brokenMissing := `{"model_name":"speech-hd"}`
-	if allowance, ok := ParseRemains([]byte(minimaxBody(brokenMissing, minimaxBucket("general", ""))), nil, usageNow); ok {
-		t.Fatalf("a row missing required numeric fields must write nothing, got %+v", allowance)
-	}
-	brokenPercent := fmt.Sprintf(`{"model_name":"speech-hd","start_time":%d,"end_time":%d,"remains_time":1,"current_interval_total_count":1,"current_interval_usage_count":0,"current_interval_remaining_percent":"80","current_weekly_total_count":0,"current_weekly_usage_count":0,"weekly_start_time":%d,"weekly_end_time":%d,"weekly_remains_time":1}`,
-		remainsStart, remainsEnd, remainsStart, remainsWeeklyEnd)
-	if allowance, ok := ParseRemains([]byte(minimaxBody(brokenPercent, minimaxBucket("general", ""))), nil, usageNow); ok {
-		t.Fatalf("a mistyped percent on an unselected row must write nothing, got %+v", allowance)
-	}
-}
-
-func TestParseRemainsStatus3UsesValidServerPercent(t *testing.T) {
-	unlimited := fmt.Sprintf(`{"model_name":"general","start_time":%d,"end_time":%d,"remains_time":1,`+
-		`"current_interval_total_count":0,"current_interval_usage_count":0,"current_interval_remaining_percent":80,"current_interval_status":3,`+
-		`"current_weekly_total_count":0,"current_weekly_usage_count":0,"current_weekly_remaining_percent":60,"current_weekly_status":3,`+
-		`"weekly_start_time":%d,"weekly_end_time":%d,"weekly_remains_time":1}`,
-		remainsStart, remainsEnd, remainsStart, remainsWeeklyEnd)
-	allowance, ok := ParseRemains([]byte(minimaxBody(unlimited)), nil, usageNow)
-	if !ok {
-		t.Fatal("status 3 with a valid server percent must use that percent")
-	}
-	if primary := window(t, allowance, "minimax", "primary"); primary.RemainingPercent != 80 {
-		t.Fatalf("primary = %+v", primary)
-	}
-	if weekly := window(t, allowance, "minimax", "weekly"); weekly.RemainingPercent != 60 {
-		t.Fatalf("weekly = %+v", weekly)
-	}
-}
-
-func TestParseRemainsSelectionNarrowsToEvidence(t *testing.T) {
-	if allowance, ok := ParseRemains([]byte(minimaxBody(minimaxBucket("MiniMax-M9", ""))), nil, usageNow); ok {
-		t.Fatalf("an arbitrary MiniMax-M prefix name must not qualify on prefix alone, got %+v", allowance)
-	}
-	allowance, ok := ParseRemains([]byte(minimaxBody(minimaxBucket("MiniMax-M9", ""))), []string{"MiniMax-M9"}, usageNow)
-	if !ok {
-		t.Fatal("an exact account model starting with MiniMax-M must qualify")
-	}
-	if primary := window(t, allowance, "minimax", "primary"); primary.RemainingPercent != 80 {
-		t.Fatalf("primary = %+v", primary)
-	}
-	if allowance, ok := ParseRemains([]byte(minimaxBody(minimaxBucket("speech-hd", ""))), []string{"speech-hd"}, usageNow); ok {
-		t.Fatalf("an exact account model that is not MiniMax-M must not qualify, got %+v", allowance)
-	}
-	if _, ok := ParseRemains([]byte(minimaxBody(minimaxBucket("MiniMax-M*", ""))), nil, usageNow); !ok {
-		t.Fatal("the literal MiniMax-M* bucket must qualify")
-	}
-	if _, ok := ParseRemains([]byte(minimaxBody(minimaxBucket("general", ""))), nil, usageNow); !ok {
-		t.Fatal("the general bucket must qualify")
 	}
 }

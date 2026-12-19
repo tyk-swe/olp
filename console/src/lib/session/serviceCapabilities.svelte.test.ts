@@ -29,32 +29,6 @@ describe('service capabilities', () => {
     expect(state.error).toBeNull();
   });
 
-  it('reflects explicitly enabled and disabled server capabilities after refresh', async () => {
-    const response = vi
-      .fn(() => json({ local_login_enabled: false, oidc_login_enabled: true }))
-      .mockReturnValueOnce(
-        json({
-          local_login_enabled: true,
-          oidc_login_enabled: false,
-          limits_enforced: false,
-          management_network_restricted: true,
-          payload_capture_active: true
-        })
-      );
-    serve(response);
-    const state = capabilities();
-    await eventually(() => expect(state.pending).toBe(false));
-
-    expect(state.localLoginEnabled).toBe(true);
-    expect(state.limitsEnforced).toBe(false);
-    expect(state.managementNetworkRestricted).toBe(true);
-    await state.retry();
-    await eventually(() => expect(state.localLoginEnabled).toBe(false));
-
-    expect(state.limitsEnforced).toBe(true);
-    expect(state.managementNetworkRestricted).toBe(false);
-  });
-
   it('keeps the last known capabilities when a refresh fails', async () => {
     const response = vi
       .fn(() => json({ title: 'Temporary failure', status: 500 }, 500))

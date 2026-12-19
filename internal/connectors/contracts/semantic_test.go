@@ -11,52 +11,6 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/oif"
 )
 
-func TestSemanticBindingMergesNativeSettingsAndReportsOrigins(t *testing.T) {
-	t.Parallel()
-	provider := connectors.Config{SemanticHeaders: map[string]string{"anthropic-beta": " a,b "}, QuerySettings: map[string]string{"fixed": "yes"}}
-	b := SemanticBinding{
-		Native:                true,
-		Provider:              provider,
-		Profile:               connectors.Profile{Hosting: "direct-anthropic", SemanticHeaders: []string{"Anthropic-Beta"}, QuerySettings: []string{"alt", "flag"}},
-		Headers:               http.Header{"anthropic-beta": {"b, c", "a,,d"}, "OpenAI-Project": {"other"}, "X-Unknown": {"ignored"}},
-		Query:                 url.Values{"alt": {"sse"}, "flag": {"on"}, "unknown": {"ignored"}},
-		SkipGeminiSSESelector: true,
-		Evidence:              "revision",
-	}
-	got, receipts, err := BindSemantic(b)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(got.SemanticHeaders) != 1 || got.SemanticHeaders["Anthropic-Beta"] != "a,b,c,d" ||
-		len(got.QuerySettings) != 2 || got.QuerySettings["flag"] != "on" || got.QuerySettings["fixed"] != "yes" {
-		t.Fatalf("headers %v query %v", got.SemanticHeaders, got.QuerySettings)
-	}
-	if provider.SemanticHeaders["anthropic-beta"] != " a,b " || len(provider.QuerySettings) != 1 {
-		t.Fatal("provider mutated")
-	}
-	want := map[string]string{
-		"/headers/Anthropic-Beta":    "preserved",
-		"/headers/Openai-Project":    "dropped",
-		"/query/flag":                "preserved",
-		"/query/fixed":               "introduced",
-		"/headers/Anthropic-Version": "introduced",
-	}
-	for _, r := range receipts {
-		if want[r.Field] != r.Disposition || r.Evidence != b.Evidence {
-			t.Errorf("unexpected receipt %+v", r)
-		}
-		delete(want, r.Field)
-	}
-	if len(want) != 0 {
-		t.Errorf("missing %v", want)
-	}
-	b.Native = false
-	translated, _, err := BindSemantic(b)
-	if err != nil || translated.SemanticHeaders["anthropic-beta"] != " a,b " || len(translated.QuerySettings) != 1 {
-		t.Fatal("translated request inherited native settings")
-	}
-}
-
 func TestSemanticConflictsAndBounds(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {

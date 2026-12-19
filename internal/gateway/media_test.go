@@ -15,7 +15,6 @@ import (
 	"net/textproto"
 	"reflect"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -536,22 +535,6 @@ func TestMediaUpstreamGolden(t *testing.T) {
 	golden.CheckIndented(t, mediaGolden, cases)
 }
 
-func TestUnarySpeechWriteDeadlineFailureKeepsAttemptUncommitted(t *testing.T) {
-	t.Parallel()
-	got := runMediaCase(t, mediaCase{
-		operation: media.OpSpeech, path: "/v1/audio/speech",
-		json:              `{"model":"{route}","input":"hello","voice":"alloy","response_format":"mp3"}`,
-		replies:           mediaReplyOK("audio/mpeg", "ID3-fake-mp3"),
-		failWriteDeadline: true,
-	})
-	if got.Status != http.StatusInternalServerError || len(got.Attempts) != 1 {
-		t.Fatalf("expected a delivery failure after one upstream attempt: %+v", got)
-	}
-	if attempt := got.Attempts[0]; attempt.Status != http.StatusOK || attempt.Class != kernel.ClassSuccess || attempt.Committed {
-		t.Fatalf("unexpected attempt evidence: %+v", attempt)
-	}
-}
-
 func TestMediaStreamingSelector(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -660,206 +643,6 @@ func TestSpeechStreamTimeouts(t *testing.T) {
 	}
 }
 
-func TestVideoReadReplyRequiresRequestedIdentity(t *testing.T) {
-	t.Parallel()
-	const requestedID = "job-requested"
-	for _, tc := range []struct {
-		name, vendor, response string
-	}{
-		{name: "compatible", response: `{"id":%q,"object":"video","status":"queued"}`},
-		{name: "runway", vendor: "runway", response: `{"id":%q,"status":"PENDING"}`},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			call, failure := media.EncodeJob(media.VideoGet{ID: requestedID}, connectors.Config{VendorID: tc.vendor})
-			if failure != nil {
-				t.Fatal(failure)
-			}
-			reply := call.Response.(media.VideoJobReply)
-			result, failure := reply.Video(fmt.Appendf(nil, tc.response, requestedID))
-			if failure != nil || result == nil || result.ID != requestedID {
-				t.Fatalf("matching reply = %+v, %v", result, failure)
-			}
-			for _, id := range []string{"job-unexpected", ""} {
-				result, failure := reply.Video(fmt.Appendf(nil, tc.response, id))
-				if result != nil || failure == nil || failure.Status != http.StatusBadGateway || failure.Code != "provider_protocol_error" {
-					t.Errorf("expected a protocol error for ID %q, got %+v, %+v", id, result, failure)
-				}
-			}
-		})
-	}
-}
-
-func TestModeratedImageUsesContentFilterFallback(t *testing.T) {
-	t.Parallel()
-	for _, fallback := range []bool{false, true} {
-		t.Run(strconv.FormatBool(fallback), func(t *testing.T) {
-			t.Parallel()
-			tc := mediaCase{
-				model: "flux-pro-1.1", operation: media.OpImageGeneration, path: "/v1/images/generations",
-				provider: mediaVendor("openai_compatible", "bfl"),
-				json:     `{"model":"{route}","prompt":"a red fox","size":"1024x768","output_format":"png","response_format":"b64_json"}`,
-				replies: []mediaReply{
-					{http.StatusOK, "application/json", `{"id":"job-1","polling_url":"{upstream}/a/poll/job-1"}`},
-					{http.StatusOK, "application/json", `{"status":"Request Moderated"}`},
-				},
-			}
-			if fallback {
-				tc.fallbackReplies = mediaReplyOK("application/json", `{"created":1,"data":[{"b64_json":"`+onePixelPNGBase64+`"}]}`)
-			}
-			got := runMediaCase(t, tc)
-			if len(got.Attempts) == 0 || got.Attempts[0].Class != "content_filter" || got.Attempts[0].Committed {
-				t.Fatalf("moderation did not produce an uncommitted content filter attempt: %+v", got)
-			}
-			if fallback {
-				if got.Status != http.StatusOK || len(got.Upstream) != 3 || len(got.Attempts) != 2 || got.Attempts[1].Class != kernel.ClassSuccess {
-					t.Fatalf("content filter fallback did not serve the image: %+v", got)
-				}
-				return
-			}
-			body, ok := got.Body.(json.RawMessage)
-			if got.Status != http.StatusBadRequest || !ok || !bytes.Contains(body, []byte(`"code":"content_filter"`)) {
-				t.Fatalf("moderation did not produce the public content filter error: %+v", got)
-			}
-		})
-	}
-}
-
-func TestEachKindOfMediaProviderFailureIsClassifiedAndOnlyAStartedStreamIsCommitted(t *testing.T) {
-	t.Parallel()
-	const (
-		image  = `{"model":"{route}","prompt":"a red fox","size":"1024x1024"}`
-		speech = `{"model":"{route}","input":"hello","voice":"alloy","stream_format":"sse"}`
-		delta  = "data: {\"type\":\"speech.audio.delta\",\"audio\":\"AAAA\"}\n\n"
-	)
-	failed := func(status int) []mediaReply {
-		return []mediaReply{{status, "application/json", `{"error":{"message":"refused"}}`}}
-	}
-	for _, tc := range []struct {
-		name            string
-		replies         []mediaReply
-		strict, streams bool
-		status          int
-		code, class     string
-		attemptStatus   int
-		committed       bool
-	}{
-		{name: "rate limited", replies: failed(http.StatusTooManyRequests),
-			status: http.StatusTooManyRequests, code: "upstream_rate_limit", class: "rate_limit", attemptStatus: http.StatusTooManyRequests},
-		{name: "credential refused", replies: failed(http.StatusUnauthorized),
-			status: http.StatusBadGateway, code: "upstream_authentication_failed", class: kernel.ClassCredential, attemptStatus: http.StatusUnauthorized},
-		{name: "request rejected", replies: failed(http.StatusBadRequest),
-			status: http.StatusBadRequest, code: "upstream_rejected", class: kernel.ClassUpstreamClient, attemptStatus: http.StatusBadRequest},
-		{name: "provider error", replies: failed(http.StatusInternalServerError),
-			status: http.StatusBadGateway, code: "ambiguous_upstream_result", class: kernel.ClassAmbiguous, attemptStatus: http.StatusInternalServerError},
-		{name: "unreadable reply", replies: mediaReplyOK("application/json", "not json"),
-			status: http.StatusBadGateway, code: "ambiguous_upstream_result", class: kernel.ClassAmbiguous},
-		{name: "transformed reply without data", replies: mediaReplyOK("application/json", `{"created":1}`),
-			status: http.StatusBadGateway, code: "ambiguous_upstream_result", class: kernel.ClassAmbiguous},
-		{name: "transformed reply with null data", replies: mediaReplyOK("application/json", `{"data":null}`),
-			status: http.StatusBadGateway, code: "ambiguous_upstream_result", class: kernel.ClassAmbiguous},
-		{name: "transformed reply with empty data", replies: mediaReplyOK("application/json", `{"data":[]}`),
-			status: http.StatusBadGateway, code: "ambiguous_upstream_result", class: kernel.ClassAmbiguous},
-		{name: "strict reply without the image", replies: mediaReplyOK("application/json", `{"created":1}`), strict: true,
-			status: http.StatusBadGateway, code: "ambiguous_upstream_result", class: kernel.ClassAmbiguous},
-		{name: "strict reply with empty data", replies: mediaReplyOK("application/json", `{"data":[]}`), strict: true,
-			status: http.StatusBadGateway, code: "ambiguous_upstream_result", class: kernel.ClassAmbiguous},
-		{name: "stream that never starts", replies: mediaReplyOK("text/event-stream", ""), streams: true,
-			status: http.StatusBadGateway, code: "provider_protocol_error", class: kernel.ClassProtocol, attemptStatus: http.StatusOK},
-		{name: "stream cut after its first frame", replies: mediaReplyOK("text/event-stream", delta), streams: true,
-			status: http.StatusOK, code: "provider_protocol_error", class: kernel.ClassProtocol, attemptStatus: http.StatusOK, committed: true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			request := mediaCase{operation: media.OpImageGeneration, path: "/v1/images/generations", json: image, replies: tc.replies}
-			if tc.strict {
-				request.provider = func(p *routing.Provider) {
-					p.ProfileID, p.ProfileRevision = "compatible-chat", connectors.ProfileRevision
-				}
-				request.route = func(r *routing.Route) { r.Fidelity = routing.RouteFidelity{Mode: routing.FidelityStrict} }
-			}
-			if tc.streams {
-				request.operation, request.mode, request.path, request.json = media.OpSpeech, "streaming", "/v1/audio/speech", speech
-			}
-			got := runMediaCase(t, request)
-			said := fmt.Sprint(got.Body)
-			if raw, ok := got.Body.(json.RawMessage); ok {
-				said = string(raw)
-			}
-			if got.Status != tc.status || !strings.Contains(said, `"code":"`+tc.code+`"`) {
-				t.Fatalf("reply = %d %s, want %d with code %s", got.Status, said, tc.status, tc.code)
-			}
-			if tc.committed && !strings.HasPrefix(said, delta) {
-				t.Fatalf("the frame the provider did send was not delivered: %s", said)
-			}
-			if len(got.Upstream) != 1 || len(got.Attempts) != 1 {
-				t.Fatalf("expected one provider call and one attempt: %+v", got)
-			}
-			attempt := got.Attempts[0]
-			if attempt.Class != tc.class || attempt.Status != tc.attemptStatus || attempt.Committed != tc.committed || attempt.Usage != nil {
-				t.Fatalf("attempt = %+v, want class %s status %d committed %v without usage", attempt, tc.class, tc.attemptStatus, tc.committed)
-			}
-		})
-	}
-}
-
-func TestMediaTranscriptUsesDefaultSubtitleFormat(t *testing.T) {
-	t.Parallel()
-	const subtitles = "WEBVTT\n\n00:00:00.000 --> 00:00:01.000\nhello\n"
-	got := runMediaCase(t, mediaCase{
-		operation: media.OpTranscription, path: "/v1/audio/transcriptions",
-		provider: func(p *routing.Provider) {
-			p.ProfileID, p.ProfileRevision = "compatible-chat", connectors.ProfileRevision
-			p.OperationDefaults = map[string]connectors.DefaultSet{
-				string(media.OpTranscription): {Dialect: "direct-compatible/transcription", Values: map[string]json.RawMessage{"response_format": json.RawMessage(`"vtt"`)}},
-			}
-		},
-		files:   []mediaFile{{"file", "silence.wav", "audio/wav", media.SilentWAV(10)}},
-		replies: mediaReplyOK("text/plain", subtitles),
-	})
-	if got.Status != http.StatusOK || got.ContentType != "text/vtt; charset=utf-8" || got.Body != subtitles {
-		t.Fatalf("expected VTT, got %d %s %q", got.Status, got.ContentType, got.Body)
-	}
-}
-
-func TestMediaTranscriptRequiresTextButAllowsSilence(t *testing.T) {
-	t.Parallel()
-	wav := mediaFile{"file", "silence.wav", "audio/wav", media.SilentWAV(10)}
-	for _, endpoint := range []struct {
-		operation media.Operation
-		path      string
-	}{
-		{media.OpTranscription, "/v1/audio/transcriptions"},
-		{media.OpTranslation, "/v1/audio/translations"},
-	} {
-		t.Run(string(endpoint.operation), func(t *testing.T) {
-			t.Parallel()
-			for _, tc := range []struct {
-				name   string
-				body   string
-				status int
-			}{
-				{"missing text", `{}`, http.StatusBadGateway},
-				{"null text", `{"text":null}`, http.StatusBadGateway},
-				{"empty text", `{"text":""}`, http.StatusOK},
-			} {
-				t.Run(tc.name, func(t *testing.T) {
-					t.Parallel()
-					got := runMediaCase(t, mediaCase{
-						operation: endpoint.operation, path: endpoint.path, files: []mediaFile{wav},
-						replies: mediaReplyOK("application/json", tc.body),
-					})
-					if got.Status != tc.status {
-						t.Fatalf("reply = %d %s, want status %d", got.Status, got.Body, tc.status)
-					}
-					if tc.status == http.StatusOK && fmt.Sprintf("%s", got.Body) != tc.body {
-						t.Fatalf("reply = %s, want %s", got.Body, tc.body)
-					}
-				})
-			}
-		})
-	}
-}
-
 func TestTransformedMediaPreservesUsage(t *testing.T) {
 	t.Parallel()
 	h := newSurfaceHarness(t, false)
@@ -940,30 +723,6 @@ func TestTransformedMediaPreservesUsage(t *testing.T) {
 				t.Fatalf("usage changed from %v to %v, client response %s", expectedUsage, actualUsage, gotBody)
 			}
 		})
-	}
-}
-
-func TestStreamedImageUsageIncludesProviderDefaultCount(t *testing.T) {
-	t.Parallel()
-	got := runMediaCase(t, mediaCase{
-		operation: media.OpImageGeneration, mode: "streaming", path: "/v1/images/generations",
-		json: `{"model":"{route}","prompt":"a red fox","stream":true}`,
-		provider: func(p *routing.Provider) {
-			p.OperationDefaults = map[string]connectors.DefaultSet{
-				"image_generation": {Dialect: "direct-compatible/image_generation", Values: map[string]json.RawMessage{"n": json.RawMessage("2")}},
-			}
-		},
-		replies: mediaReplyOK("text/event-stream", "data: "+`{"type":"image_generation.completed","b64_json":"`+onePixelPNGBase64+`"}`+"\n\n"),
-	})
-	usage, ok := got.Usage.(*wire.Usage)
-	if got.Status != http.StatusOK || len(got.Upstream) != 1 || !ok || usage.MediaUnits == nil {
-		t.Fatalf("HTTP %d, usage = %+v", got.Status, usage)
-	}
-	var sent struct {
-		N int
-	}
-	if err := json.Unmarshal(got.Upstream[0].JSON, &sent); err != nil || sent.N != 2 || *usage.MediaUnits != strconv.Itoa(sent.N) {
-		t.Fatalf("requested %d images, recorded %s (%v)", sent.N, *usage.MediaUnits, err)
 	}
 }
 

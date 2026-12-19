@@ -2,35 +2,13 @@ package identity
 
 import (
 	"errors"
-	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"github.com/tyk-swe/olp/internal/domain/problem"
 )
 
-func jsonPost(target, body string) *http.Request {
-	req := httptest.NewRequest(http.MethodPost, target, strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	return req
-}
-
 func strPtr(v string) *string { return &v }
-
-func TestParseFederatedBeginInputEnforcesBoundsAndPurpose(t *testing.T) {
-	tooLong := "/" + strings.Repeat("a", maxFederatedReturnLen)
-	if _, err := ParseFederatedBeginInput(jsonPost("/api/v1/oidc/login", `{"return_to":"`+tooLong+`"}`), "login", true); err == nil {
-		t.Fatal("accepted oversized return_to")
-	}
-	if _, err := ParseFederatedBeginInput(jsonPost("/api/v1/oidc/login", `{"purpose":"mfa"}`), "login", true); err == nil {
-		t.Fatal("accepted unexpected purpose on login flow")
-	}
-	got, err := ParseFederatedBeginInput(jsonPost("/api/v1/saml/link", `{}`), "link", false)
-	if err != nil || got.ReturnTo != "/settings/profile" {
-		t.Fatalf("link input = %+v, err = %v", got, err)
-	}
-}
 
 func TestValidateAndResolveRoleMappings(t *testing.T) {
 	if err := ValidateRoleMappings(

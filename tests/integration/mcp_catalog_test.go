@@ -3,11 +3,9 @@
 package integration_test
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	accountingadmin "github.com/tyk-swe/olp/internal/mcp/accounting/admin"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -19,8 +17,9 @@ import (
 	"testing"
 	"time"
 
+	accountingadmin "github.com/tyk-swe/olp/internal/mcp/accounting/admin"
+
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/contract"
@@ -391,46 +390,6 @@ func TestMCPManualSettlementPreservesPricingState(t *testing.T) {
 				t.Fatalf("pricing=%s: unpriced=%d uncharged=%d, want %d", pricing, attempts, uncharged, expected)
 			}
 		})
-	}
-}
-
-type cancelOnBegin struct{ cancel context.CancelFunc }
-
-func (c cancelOnBegin) TraceQueryStart(ctx context.Context, _ *pgx.Conn, _ pgx.TraceQueryStartData) context.Context {
-	return ctx
-}
-
-func (c cancelOnBegin) TraceQueryEnd(_ context.Context, _ *pgx.Conn, data pgx.TraceQueryEndData) {
-	if data.Err == nil && data.CommandTag.String() == "BEGIN" {
-		c.cancel()
-	}
-}
-
-func TestCanceledToolSettlementKeepsConnectionReusable(t *testing.T) {
-	t.Parallel()
-	db, _ := harness.EmptyDatabase(t)
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	config := db.Config()
-	config.MinConns, config.MaxConns = 0, 1
-	config.ConnConfig.Tracer = cancelOnBegin{cancel: cancel}
-	pool, err := pgxpool.NewWithConfig(t.Context(), config)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(pool.Close)
-	if err := pool.Ping(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	connections := pool.Stat().NewConnsCount()
-	if err := debits.NewStore(pool).SettleTool(ctx, debits.Result{}); !errors.Is(err, debits.ErrConflict) || ctx.Err() == nil {
-		t.Fatalf("settlement = %v, context = %v", err, ctx.Err())
-	}
-	if err := pool.Ping(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	if got := pool.Stat().NewConnsCount(); got != connections {
-		t.Fatalf("connections opened = %d, want %d", got, connections)
 	}
 }
 

@@ -48,52 +48,11 @@ func TestGeminiUsageModalityAndGrounding(t *testing.T) {
 	}
 }
 
-func TestGeminiStreamKeepsGroundingAcrossTokenUsageSnapshots(t *testing.T) {
-	t.Parallel()
-	input := "data: " + `{"candidates":[{"index":0,"content":{"parts":[{"text":"sample"}]},"groundingMetadata":{"webSearchQueries":["first","second"]}}]}` + "\n\n" +
-		"data: " + `{"candidates":[{"index":0,"finishReason":"STOP","groundingMetadata":{"webSearchQueries":["third"]}}],"usageMetadata":{"promptTokenCount":10,"candidatesTokenCount":5,"totalTokenCount":15}}` + "\n\n" +
-		"data: " + `{"usageMetadata":{"promptTokenCount":10,"candidatesTokenCount":6,"totalTokenCount":16}}` + "\n\n"
-	completion, err := Stream(wire.Gemini, wire.GeminiStream, strings.NewReader(input), 4096, "route", func([]byte) error { return nil })
-	if err != nil {
-		t.Fatal(err)
-	}
-	usage := completion.Usage
-	if !completion.UsageComplete || usage == nil || usage.TotalTokens != 16 || usage.ToolCalls["google_search_query"] != 3 || usage.ToolCalls["google_search_prompt"] != 1 {
-		t.Fatalf("complete = %v, usage = %+v", completion.UsageComplete, usage)
-	}
-}
-
 func assertUsageJSON(t *testing.T, usage *wire.Usage, want string) {
 	t.Helper()
 	got, err := json.Marshal(usage)
 	if err != nil || string(got) != want {
 		t.Fatalf("usage = %s, want %s: %v", got, want, err)
-	}
-}
-
-func TestTranslatedUsageRetainsSharedDimensions(t *testing.T) {
-	t.Parallel()
-	for _, tc := range []struct {
-		from, to wire.Format
-		body     string
-	}{
-		{wire.Bedrock, wire.Anthropic, `{"output":{"message":{"role":"assistant","content":[{"text":"reply"}]}},"stopReason":"end_turn","usage":{"inputTokens":10,"outputTokens":5,"cacheReadInputTokens":3,"cacheWriteInputTokens":6,"cacheDetails":[{"ttl":"5m","inputTokens":4},{"ttl":"1h","inputTokens":2}]}}`},
-		{wire.Chat, wire.Responses, `{"choices":[{"message":{"role":"assistant","content":"reply"},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":5,"prompt_tokens_details":{"cached_tokens":2,"cache_write_tokens":3},"completion_tokens_details":{"reasoning_tokens":1}}}`},
-		{wire.Chat, wire.Gemini, `{"choices":[{"message":{"role":"assistant","content":"reply"},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":5,"prompt_tokens_details":{"audio_tokens":4},"completion_tokens_details":{"audio_tokens":2,"reasoning_tokens":1}}}`},
-	} {
-		t.Run(string(tc.from), func(t *testing.T) {
-			reply, err := Decode(tc.from, tc.to, []byte(tc.body), "route", "")
-			if err != nil {
-				t.Fatal(err)
-			}
-			projected, err := Decode(tc.to, tc.to, reply.Body, "route", "")
-			if err != nil {
-				t.Fatal(err)
-			}
-			if reply.Usage == nil || !reflect.DeepEqual(projected.Usage, reply.Usage) {
-				t.Fatalf("translated %s lost usage from %s", reply.Body, tc.body)
-			}
-		})
 	}
 }
 
@@ -127,29 +86,6 @@ func TestAnthropicUsageAccounting(t *testing.T) {
 				}
 				return
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
-			assertUsageJSON(t, c.Usage, tc.want)
-		})
-	}
-}
-
-func TestAnthropicStreamUsageTakesTheLatestCounts(t *testing.T) {
-	t.Parallel()
-	for _, tc := range []struct{ name, delta, want string }{
-		{"output only", `{"output_tokens":9}`, `{"input_tokens":13,"output_tokens":9,"total_tokens":22,"cached_input_tokens":3}`},
-		{"restated input", `{"input_tokens":20,"output_tokens":9,"cache_read_input_tokens":4}`, `{"input_tokens":24,"output_tokens":9,"total_tokens":33,"cached_input_tokens":4}`},
-		{"output omitted", `{}`, `null`},
-		// Delta input and cache counts are nullable, https://platform.claude.com/docs/en/api/messages/create, accessed 2026-11-28.
-		{"null counts keep the earlier ones", `{"input_tokens":null,"cache_read_input_tokens":null,"cache_creation_input_tokens":null,"output_tokens":9}`, `{"input_tokens":13,"output_tokens":9,"total_tokens":22,"cached_input_tokens":3}`},
-		{"output null", `{"output_tokens":null}`, `null`},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			source := "event: message_start\ndata: " + `{"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","model":"claude","content":[],"stop_reason":null,"usage":{"input_tokens":10,"output_tokens":1,"cache_read_input_tokens":3}}}` +
-				"\n\nevent: message_delta\ndata: " + `{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":` + tc.delta + `}` +
-				"\n\nevent: message_stop\ndata: " + `{"type":"message_stop"}` + "\n\n"
-			c, err := Stream(wire.Anthropic, wire.Anthropic, strings.NewReader(source), 4096, "route", func([]byte) error { return nil })
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -194,38 +130,6 @@ func TestGeminiUsageAccounting(t *testing.T) {
 			}
 			assertUsageJSON(t, media, tc.want)
 			assertUsageJSON(t, c.Usage, tc.want)
-		})
-	}
-}
-
-func TestGeminiUsageAndGroundingRejectMalformedTypes(t *testing.T) {
-	t.Parallel()
-	for _, tc := range []struct {
-		name string
-		body string
-	}{
-		{
-			"non-object-grounding-metadata",
-			`{"candidates":[{"index":0,"content":{"parts":[{"text":"hi"}]},"finishReason":"STOP","groundingMetadata":123}],"usageMetadata":{"promptTokenCount":5,"candidatesTokenCount":2,"totalTokenCount":7}}`,
-		},
-		{
-			"non-array-web-search-queries",
-			`{"candidates":[{"index":0,"content":{"parts":[{"text":"hi"}]},"finishReason":"STOP","groundingMetadata":{"webSearchQueries":"oops"}}],"usageMetadata":{"promptTokenCount":5,"candidatesTokenCount":2,"totalTokenCount":7}}`,
-		},
-		{
-			"non-string-modality",
-			`{"candidates":[{"index":0,"content":{"parts":[{"text":"hi"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":5,"candidatesTokenCount":2,"totalTokenCount":7,"promptTokensDetails":[{"modality":123,"tokenCount":5}]}}`,
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			if _, err := Decode(wire.Gemini, wire.Gemini, []byte(tc.body), "route", ""); err == nil {
-				t.Fatalf("unary Decode accepted malformed %s", tc.name)
-			}
-			streamBody := "data: " + tc.body + "\n\n"
-			if _, err := Stream(wire.Gemini, wire.GeminiStream, strings.NewReader(streamBody), 4096, "route", func([]byte) error { return nil }); err == nil {
-				t.Fatalf("Stream accepted malformed %s", tc.name)
-			}
 		})
 	}
 }

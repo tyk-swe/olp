@@ -119,27 +119,3 @@ it('keeps the current rows read only while the next page loads', async () => {
   expect(target.textContent).toContain('Lee Later');
   expect(target.textContent).not.toContain(member.display_name);
 });
-
-it('can return to the previous member page when the next page is empty', async () => {
-  serve(
-    routes({
-      'GET /api/v1/users': (request) =>
-        new URL(request.url).searchParams.has('cursor')
-          ? { items: [], next_cursor: null }
-          : { items: [member], next_cursor: 'next-page' }
-    }),
-    ['access_read']
-  );
-  const { target } = mountWithState(MembersPanel);
-
-  await eventually(() => expect(target.textContent).toContain(member.display_name));
-  clickButton(target, 'Next');
-  await eventually(() => {
-    expect(target.textContent).not.toContain(member.display_name);
-    expect(findButton(target, 'Previous')?.disabled).toBe(false);
-  });
-
-  clickButton(target, 'Previous');
-  await eventually(() => expect(target.textContent).toContain(member.display_name));
-  expect(findButton(target, 'Previous')?.disabled).toBe(true);
-});

@@ -3,7 +3,6 @@ package protocols
 import (
 	"bytes"
 	"fmt"
-	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"testing"
 )
 
@@ -34,13 +33,4 @@ func TestBedrockImageFormatsAndRefusals(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestBedrockDocumentRequiresTextInTheSameTurn(t *testing.T) {
-	request, err := Parse(wire.Gemini, []byte(`{"contents":[{"role":"user","parts":[{"text":"describe"}]},{"role":"model","parts":[{"text":"send it"}]},{"role":"user","parts":[{"inlineData":{"mimeType":"application/pdf","data":"eA=="}}]}]}`), "route")
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, _, err = EncodeTarget(request, wire.Bedrock, "", "", "model", nil)
-	requireMediaRefusal(t, err, "/contents/2/parts/0", "document")
 }

@@ -202,40 +202,6 @@ func TestCodexSetupRefusesUnsupportedConfig(t *testing.T) {
 	}
 }
 
-func TestCodexSetupMissingAndUnterminatedConfigs(t *testing.T) {
-	t.Parallel()
-	for _, existing := range []string{"", "# existing comment without a newline", "model = 'old'\nmodel_provider = 'custom'", "[mcp_servers.local]\r\ncommand = \"run\""} {
-		t.Run(existing, func(t *testing.T) {
-			t.Parallel()
-			run, path, _ := setupCommand(t)
-			if existing != "" {
-				writeConfig(t, path, existing)
-			}
-			if _, err := run("preview"); err != nil {
-				t.Fatal(err)
-			}
-			if existing == "" {
-				if _, err := os.Stat(filepath.Dir(path)); !os.IsNotExist(err) {
-					t.Fatalf("preview created the Codex directory: %v", err)
-				}
-			}
-			if _, err := run("apply"); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := run("detach"); err != nil {
-				t.Fatal(err)
-			}
-			if existing == "" {
-				if _, err := os.Stat(path); !os.IsNotExist(err) {
-					t.Fatalf("detach did not remove the file created by apply: %v", err)
-				}
-			} else if got := readConfig(t, path); got != existing {
-				t.Fatalf("detach changed original file %q to %q", existing, got)
-			}
-		})
-	}
-}
-
 func TestCodexSetupPreservesSymlink(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" {

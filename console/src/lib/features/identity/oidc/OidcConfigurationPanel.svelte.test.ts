@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { json, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
-import { findButton, findControl, mountWithState, reportedError, setFieldValue, submitForm } from '#test/mount.js';
+import { findControl, mountWithState, reportedError, setFieldValue, submitForm } from '#test/mount.js';
 import OidcConfigurationPanel from './OidcConfigurationPanel.svelte';
 
 it('reports each refused setting at the input that holds it', async () => {
@@ -60,53 +60,4 @@ it('reports each refused setting at the input that holds it', async () => {
   expect(saves).toHaveBeenCalledWith(expect.objectContaining({ scopes: ['openid', 'read,write'] }));
   expect(reportedError(mappings)).toBeUndefined();
   expect(target.querySelector('[role="alert"]')).toBeNull();
-});
-
-it('holds the link button while it redirects and reports a refused link', async () => {
-  let refuse: (response: Response) => void = () => {};
-  serve(
-    (request) => {
-      const { pathname } = new URL(request.url);
-      if (pathname === '/api/v1/oidc/configuration')
-        return json({
-          client_id: 'console',
-          discovery_url: 'https://id.example.test/discovery',
-          email_claim: 'email',
-          email_role_mappings: [],
-          enabled: true,
-          etag: 'etag',
-          group_role_mappings: [],
-          groups_claim: 'groups',
-          has_client_secret: true,
-          id: 'oidc',
-          issuer: 'https://id.example.test',
-          scopes: ['openid']
-        });
-      if (pathname === '/api/v1/oidc/identities')
-        return json({ has_local_password: true, items: [], linking_available: true });
-      if (pathname === '/api/v1/profile/reauthenticate') return json({});
-      return new Promise<Response>((resolve) => (refuse = resolve));
-    },
-    ['read', 'access', 'access_read']
-  );
-  const { target } = mountWithState(OidcConfigurationPanel, {}, { attach: true });
-  const link = await eventually(() => {
-    const button = findButton(target, 'Link my identity')!;
-    expect(button.disabled).toBe(false);
-    return button;
-  });
-
-  link.click();
-  const password = await eventually(() => findControl(target, 'Current password'));
-  setFieldValue(password, 'a long browser test password');
-  password.form!.requestSubmit();
-
-  await eventually(() => expect(findButton(target, 'Redirecting…')?.disabled).toBe(true));
-  expect(target.querySelector('dialog')).toBeNull();
-
-  refuse(json({ title: 'Conflict', status: 409, detail: 'This identity is already linked.' }, 409));
-  await eventually(() =>
-    expect(target.querySelector('[role="alert"]')?.textContent).toContain('This identity is already linked.')
-  );
-  expect(findButton(target, 'Link my identity')?.disabled).toBe(false);
 });

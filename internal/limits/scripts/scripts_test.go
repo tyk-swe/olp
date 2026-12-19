@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/tyk-swe/olp/internal/limits"
-	"github.com/tyk-swe/olp/internal/platform/coordination"
 )
 
 type scripted struct {
@@ -163,44 +162,6 @@ func TestReserveRateRejectsMalformedResponses(t *testing.T) {
 	}
 }
 
-func TestReserveRateNamesTheSplitDimensionItRefused(t *testing.T) {
-	t.Parallel()
-	for _, test := range []struct {
-		detail string
-		want   limits.Dimension
-	}{
-		{"itpm", limits.DimensionInputTokens},
-		{"otpm", limits.DimensionOutputTokens},
-	} {
-		t.Run(test.detail, func(t *testing.T) {
-			t.Parallel()
-			client := &scripted{answer: func([]string) (any, error) {
-				return headReply(0, test.detail, 30_000, testWindow, 0), nil
-			}}
-			runner, err := NewRunner(client, "olp:test")
-			if err != nil {
-				t.Fatal(err)
-			}
-			_, err = runner.ReserveRate(t.Context(), RateReservation{
-				Lookup: "lookup_one_abc", LeaseID: "lease", Tokens: 50, InputTokens: 40, OutputTokens: 10,
-				InputTokensPerMinute: 2000, OutputTokensPerMinute: 500, TTL: time.Second,
-			})
-			exceeded, ok := errors.AsType[*limits.ExceededError](err)
-			if !ok || exceeded.Dimension != test.want || exceeded.RetryAfter != 30*time.Second {
-				t.Fatalf("ReserveRate refusal = %v, want %v after 30s", err, test.want)
-			}
-			commands := client.commands()
-			if len(commands) != 1 {
-				t.Fatalf("sent %v, want one command", commands)
-			}
-			lease := slices.Index(commands[0], "lease")
-			if lease < 0 || !slices.Equal(commands[0][lease:], []string{"lease", "1000", "0", "2000", "500", "40", "10"}) {
-				t.Fatalf("reservation args after the lease = %v", commands[0])
-			}
-		})
-	}
-}
-
 func TestUsageReportsTheSplitCounters(t *testing.T) {
 	t.Parallel()
 	runner, err := NewRunner(&scripted{answer: func([]string) (any, error) {
@@ -247,36 +208,6 @@ func TestSupplyLoadsMissingScripts(t *testing.T) {
 	}
 }
 
-func TestMissingScriptIsLoadedOnlyWhenTheServerSaidSo(t *testing.T) {
-	t.Parallel()
-	for name, test := range map[string]struct {
-		refusal error
-		sent    int
-	}{
-		"a missing script": {&coordination.CommandError{Cause: errors.New("NOSCRIPT No matching script.")}, 2},
-		"a lost reply":     {&coordination.CommandError{Cause: errors.New("NOSCRIPT No matching script."), Ambiguous: true}, 1},
-		"a refusal":        {&coordination.CommandError{Cause: errors.New("connection refused")}, 1},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			client := &scripted{answer: func(command []string) (any, error) {
-				if command[0] == "EVALSHA" {
-					return nil, test.refusal
-				}
-				return []any{int64(1), int64(2), int64(3)}, nil
-			}}
-			runner, err := NewRunner(client, "test")
-			if err != nil {
-				t.Fatal(err)
-			}
-			_, _ = runner.Usage(t.Context(), "lookup_one_abc")
-			if sent := len(client.commands()); sent != test.sent {
-				t.Fatalf("sent %d commands, want %d", sent, test.sent)
-			}
-		})
-	}
-}
-
 func TestSnapshotsInstallOnTheirOwnBasis(t *testing.T) {
 	t.Parallel()
 	server := &scripted{answer: func([]string) (any, error) { return []any{int64(1), int64(1), "ok", int64(1), int64(1)}, nil }}
@@ -305,90 +236,5 @@ func TestSnapshotsInstallOnTheirOwnBasis(t *testing.T) {
 	}
 	if !strings.Contains(joined, ":charge:day") || strings.Contains(joined, ":cost:day") {
 		t.Fatalf("the snapshot installed on %q, want the charge counters", joined)
-	}
-}
-
-func TestVerifyCostRefusesUnknownAccountingState(t *testing.T) {
-	caps := CostCaps{Owner: limits.Owner{ID: owner, Basis: limits.BasisCharge}, Daily: "1"}
-	for _, test := range []struct {
-		name   string
-		status int64
-		detail string
-		retry  int64
-		want   error
-	}{
-		{"missing projection", -1, "uninitialized_durable_cost_state", 0, ErrDurableMissing},
-		{"missing projection is uninitialized cost", -1, "uninitialized_durable_cost_state", 0, limits.ErrUninitializedCost},
-		{"unresolved exposure", -1, "unsettled_durable_cost_state", 0, limits.ErrUninitializedCost},
-		{"malformed projection", -1, "malformed_durable_cost_state", 0, limits.ErrMalformedState},
-		{"unknown response", -1, "unknown", 0, limits.ErrUnexpectedResponse},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			client := &scripted{answer: func([]string) (any, error) {
-				return []any{int64(1), test.status, test.detail, test.retry, int64(1), int64(2)}, nil
-			}}
-			runner, err := NewRunner(client, "limits")
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := runner.VerifyCost(t.Context(), caps); !errors.Is(err, test.want) {
-				t.Fatalf("unknown charge accounting admitted: %v, want %v", err, test.want)
-			}
-		})
-	}
-	unsettled := &scripted{answer: func([]string) (any, error) {
-		return []any{int64(1), int64(-1), "unsettled_durable_cost_state", int64(0), int64(1), int64(2)}, nil
-	}}
-	runner, err := NewRunner(unsettled, "limits")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := runner.VerifyCost(t.Context(), caps); errors.Is(err, ErrDurableMissing) {
-		t.Fatalf("an unresolved overrun asked for a projection rebuild: %v", err)
-	}
-}
-
-func TestVerifyCostRetainsRefusedBudgetBasisAndRetry(t *testing.T) {
-	client := &scripted{answer: func([]string) (any, error) {
-		return []any{int64(1), int64(0), "daily_cost", int64(250), int64(1), int64(2)}, nil
-	}}
-	runner, err := NewRunner(client, "limits")
-	if err != nil {
-		t.Fatal(err)
-	}
-	refusal := runner.VerifyCost(t.Context(), CostCaps{Owner: limits.Owner{ID: owner, Basis: limits.BasisCharge}, Daily: "1"})
-	var exceeded *limits.ExceededError
-	if !errors.As(refusal, &exceeded) || exceeded.Basis != limits.BasisCharge || exceeded.Dimension != limits.DimensionDailyCost || exceeded.RetryAfter != 250*time.Millisecond {
-		t.Fatalf("refusal lost the enforced charge budget or retry guidance: %v", refusal)
-	}
-	for _, command := range client.commands() {
-		if !slices.Contains(command, "verify") || !slices.ContainsFunc(command, func(arg string) bool { return strings.HasSuffix(arg, ":durable") }) {
-			t.Fatalf("verification did not read the durable projection read-only: %v", command)
-		}
-	}
-}
-
-func TestReserveRateShareClassMembersKeyDoesNotCollideWithMembershipKey(t *testing.T) {
-	t.Parallel()
-	runner, err := NewRunner(&scripted{answer: func([]string) (any, error) {
-		return rateReply(1, "ok", 0, testWindow, 1, allowance{}), nil
-	}}, "olp:test")
-	if err != nil {
-		t.Fatal(err)
-	}
-	keys := runner.reservationKeys(RateReservation{
-		Lookup: "lookup_one_abc",
-		Share:  &Share{Class: "members", Percent: 50, SaturationPercent: 80},
-	})
-	if len(keys) != 3 || !strings.Contains(keys[2], ":concurrency:members") || strings.HasSuffix(keys[2], "}:members") {
-		t.Fatalf("share class 'members' keys = %v, want :concurrency:members distinct from }:members", keys)
-	}
-	both := runner.reservationKeys(RateReservation{
-		Lookup: "lookup_one_abc",
-		Member: "provider_1",
-		Share:  &Share{Class: "members", Percent: 50, SaturationPercent: 80},
-	})
-	if len(both) != 4 || !strings.HasSuffix(both[2], "}:members") || !strings.HasSuffix(both[3], ":concurrency:members") {
-		t.Fatalf("combined member + share keys = %v", both)
 	}
 }

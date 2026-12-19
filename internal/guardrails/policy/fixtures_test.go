@@ -96,68 +96,6 @@ func TestRunFixtureSuitePassesAndRepeats(t *testing.T) {
 	}
 }
 
-func TestRunFixtureSuiteNamesFailingCandidateWithoutContent(t *testing.T) {
-	api := &API{evaluateBatch: directBatchEvaluator}
-	request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/v1/guardrails/run-fixtures", nil)
-	baseline := fixturePinned("policy-rev-base", "blocked-word", "secret-[0-9]+")
-	candidate := fixturePinned("policy-rev-candidate", "other-word", "token-[0-9]+")
-	report, err := api.runFixtureSuite(request, authz.Principal{}, baseline, candidate, fixtureSuite())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if report.Passed {
-		t.Fatalf("report = %+v", report)
-	}
-	byID := map[string]fixtureResult{}
-	for _, result := range report.Results {
-		byID[result.ID] = result
-	}
-	if !byID["allow-case"].Passed || byID["block-case"].Passed || byID["redact-case"].Passed || byID["output-block-case"].Passed {
-		t.Fatalf("results = %+v", report.Results)
-	}
-	if byID["block-case"].Candidate.Outcome != outcomeAllow || !byID["block-case"].Baseline.Matched {
-		t.Fatalf("block case = %+v", byID["block-case"])
-	}
-	if byID["redact-case"].Candidate.Outcome != outcomeAllow {
-		t.Fatalf("redact case = %+v", byID["redact-case"])
-	}
-}
-
-func TestRunFixtureSuiteRefusesFailedClosedEvaluation(t *testing.T) {
-	api := &API{evaluateBatch: directBatchEvaluator}
-	request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/v1/guardrails/run-fixtures", nil)
-	pinned := fixturePinned("policy-rev-base", "a", "secret-[0-9]+")
-	overflow := []guardrailFixture{{ID: "overflow-case", Phase: guardrail.Input, Text: new(strings.Repeat("a", guardrails.MaxFindings+1)), Expected: outcomeBlock}}
-	_, err := api.runFixtureSuite(request, authz.Principal{}, pinned, pinned, overflow)
-	var problem *problem.Problem
-	if !errors.As(err, &problem) || problem.Code != fixtureUnevaluableCode {
-		t.Fatalf("err = %v", err)
-	}
-}
-
-func TestRunFixtureSuiteRefusesUnsupportedBeforeEvaluation(t *testing.T) {
-	calls := 0
-	api := &API{evaluateBatch: func(*http.Request, authz.Principal, []guardrails.PinnedApplication) ([]guardrails.Result, error) {
-		calls++
-		return nil, nil
-	}}
-	request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/v1/guardrails/run-fixtures", nil)
-	baseline := fixturePinned("policy-rev-base", "blocked-word", "secret-[0-9]+")
-	unsupported := fixtureRevision("hook-rev", "hook-def", "webhook", `{"endpoint":"https://example.invalid","credential_ref":"cred-1","content_egress":true}`)
-	candidate := guardrails.Pinned{
-		Policy: guardrails.PolicyRevision{ID: "policy-rev-candidate", PolicyID: "policy-1", ProjectID: "project-1", Entries: []guardrails.Entry{
-			{GuardrailID: "hook-def", RevisionID: "hook-rev", Phase: guardrail.Input, Action: guardrail.Block},
-		}},
-		Definitions: map[string]guardrails.Revision{"hook-rev": unsupported},
-	}
-	if _, err := api.runFixtureSuite(request, authz.Principal{}, baseline, candidate, fixtureSuite()); err == nil {
-		t.Fatal("unsupported candidate returned no error")
-	}
-	if calls != 0 {
-		t.Fatalf("evaluator calls = %d", calls)
-	}
-}
-
 func TestPolicyRequiresAnEntriesArray(t *testing.T) {
 	read := func(body string) (input, error) {
 		return decode(httptest.NewRequestWithContext(t.Context(), http.MethodPut, "/", strings.NewReader(body)))

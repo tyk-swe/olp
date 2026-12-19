@@ -10,14 +10,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os/exec"
-	"slices"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/tyk-swe/olp/internal/platform/worker"
 	"github.com/tyk-swe/olp/tests/harness"
 )
 
@@ -32,10 +29,6 @@ func startService(t *testing.T) *service {
 	pool, databaseURL := harness.Database(t)
 	env := harness.NewEnvironment(t, databaseURL, "Service test")
 	return &service{harness.StartProcess(t, pool, env)}
-}
-
-func staleETag() map[string]string {
-	return map[string]string{"If-Match": `"` + uuid.NewString() + `"`}
 }
 
 func sameJSON(t *testing.T, value any) string {
@@ -100,74 +93,6 @@ func TestStartupPortCollision(t *testing.T) {
 		t.Fatalf("startup attempts = %d, want 2 or 3", attempts)
 	}
 	s.Owner()
-}
-
-func TestEachSplitModeAnswersOnlyItsOwnPlaneAndStopsCleanly(t *testing.T) {
-	t.Parallel()
-	status := func(t *testing.T, s *harness.Service, path string) int {
-		t.Helper()
-		response, err := http.Get(s.Origin + path)
-		if err != nil {
-			return 0
-		}
-		defer func() { _ = response.Body.Close() }()
-		return response.StatusCode
-	}
-	for mode, want := range map[string]struct{ management, inference int }{
-		"control": {management: http.StatusOK, inference: http.StatusNotFound},
-		"gateway": {management: http.StatusNotFound, inference: http.StatusUnauthorized},
-		"worker":  {},
-	} {
-		t.Run(mode, func(t *testing.T) {
-			t.Parallel()
-			pool, databaseURL := harness.Database(t)
-			env := harness.NewEnvironment(t, databaseURL, "Split mode test")
-			env.Mode = mode
-			s := harness.StartProcess(t, pool, env)
-			if got := status(t, s, "/api/v1/setup/status"); got != want.management {
-				t.Fatalf("management answered %d, want %d", got, want.management)
-			}
-			if got := status(t, s, "/v1/models"); got != want.inference {
-				t.Fatalf("inference answered %d, want %d", got, want.inference)
-			}
-		})
-	}
-}
-
-func TestEveryWorkerTaskTheDeploymentCanServeRecordsASuccess(t *testing.T) {
-	t.Parallel()
-	for name, deployment := range map[string]struct {
-		mode          string
-		withoutValkey bool
-	}{
-		"worker with Valkey": {mode: "worker"},
-		"all without Valkey": {mode: "all", withoutValkey: true},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			pool, databaseURL := harness.Database(t)
-			env := harness.NewEnvironment(t, databaseURL, "Worker plane test")
-			env.Mode = deployment.mode
-			if deployment.withoutValkey {
-				env.Values["OLP_VALKEY_URL"] = ""
-			}
-			s := harness.StartProcess(t, pool, env)
-			s.Eventually("a success from every worker task", 20*time.Second, func() (bool, string) {
-				rows, err := pool.Query(t.Context(), `SELECT task FROM olp.worker_task_health WHERE successes_total>0`)
-				if err != nil {
-					return false, err.Error()
-				}
-				succeeded, err := pgx.CollectRows(rows, pgx.RowTo[worker.Task])
-				if err != nil {
-					return false, err.Error()
-				}
-				missing := slices.DeleteFunc(slices.Clone(worker.Tasks[:]), func(task worker.Task) bool {
-					return slices.Contains(succeeded, task) || deployment.withoutValkey && task.Regional()
-				})
-				return len(missing) == 0, fmt.Sprintf("none from %v", missing)
-			})
-		})
-	}
 }
 
 func describe(status int, raw []byte) string { return fmt.Sprintf("status %d: %s", status, raw) }

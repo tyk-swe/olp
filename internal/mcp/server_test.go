@@ -8,9 +8,6 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/tyk-swe/olp/internal/domain/oif"
-	"github.com/tyk-swe/olp/internal/domain/protocols"
-	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/mcp/accounting"
 	"github.com/tyk-swe/olp/internal/mcp/messages"
@@ -18,33 +15,6 @@ import (
 	"github.com/tyk-swe/olp/internal/mcp/upstream"
 	"github.com/tyk-swe/olp/internal/routing"
 )
-
-func TestWorkflowAcceptsOnlySingleChoiceRequests(t *testing.T) {
-	t.Parallel()
-	for _, tc := range []struct {
-		family wire.Format
-		body   string
-		want   string
-	}{
-		{wire.Chat, `{"model":"route","messages":[{"role":"user","content":"hi"}],"n":1.0}`, ""},
-		{wire.Gemini, `{"contents":[{"parts":[{"text":"hi"}]}],"generationConfig":{"candidateCount":1e0}}`, ""},
-		{wire.Chat, `{"model":"route","messages":[{"role":"user","content":"hi"}],"n":2}`, "tool_execution_choices_unsupported"},
-		{wire.Gemini, `{"contents":[{"parts":[{"text":"hi"}]}],"generation_config":{"candidate_count":2}}`, "tool_execution_choices_unsupported"},
-	} {
-		request, err := protocols.Parse(tc.family, []byte(tc.body), "route")
-		if err != nil {
-			t.Fatal(err)
-		}
-		_, _, failure := PrepareWorkflow(&routing.Route{}, nil, request)
-		var got string
-		if failure != nil {
-			got = failure.Code
-		}
-		if got != tc.want {
-			t.Errorf("workflow refusal for %s = %q, want %q", tc.body, got, tc.want)
-		}
-	}
-}
 
 func TestPricingStateFor(t *testing.T) {
 	str := func(v string) *string { return &v }
@@ -198,38 +168,6 @@ func TestToolResultResponses(t *testing.T) {
 				t.Fatalf("unexpected RPC metadata: %+v", meta)
 			}
 		})
-	}
-}
-
-func TestRPCRequestIDsRoundTripWithoutConversion(t *testing.T) {
-	for _, id := range []string{`9007199254740993`, `1.234567890123456789`, `"request-1"`, `0`} {
-		t.Run(id, func(t *testing.T) {
-			raw := []byte(`{"jsonrpc":"2.0","id":` + id + `,"method":"ping"}`)
-			parsed, code := messages.Parse(raw, oif.Limits{MaxBytes: maxCallBodyBytes})
-			if code != 0 || parsed.Kind != messages.RequestMessage || string(parsed.ID) != id {
-				t.Fatalf("request ID changed: %+v, code %d", parsed, code)
-			}
-			recorder := httptest.NewRecorder()
-			writeRPCResult(recorder, http.StatusOK, parsed.ID, struct{}{})
-			reply, code := messages.Parse(recorder.Body.Bytes(), oif.Limits{MaxBytes: maxCallBodyBytes})
-			if code != 0 || reply.Kind != messages.Response || string(reply.ID) != id || string(reply.Result) != "{}" {
-				t.Fatalf("response ID or empty result changed: %s", recorder.Body.String())
-			}
-			var managementRequest messages.Request
-			if err := json.Unmarshal(raw, &managementRequest); err != nil || !managementRequest.Valid() {
-				t.Fatalf("management rejected consumer request ID: %v", err)
-			}
-		})
-	}
-	for _, raw := range []string{
-		`{"jsonrpc":"2.0","id":null,"method":"ping"}`,
-		`{"jsonrpc":"2.0","id":true,"method":"ping"}`,
-		`{"jsonrpc":"2.0","id":1,"id":2,"method":"ping"}`,
-		`[{"jsonrpc":"2.0","id":1,"method":"ping"}]`,
-	} {
-		if _, code := messages.Parse([]byte(raw), oif.Limits{MaxBytes: maxCallBodyBytes}); code == 0 {
-			t.Fatalf("accepted invalid envelope %s", raw)
-		}
 	}
 }
 

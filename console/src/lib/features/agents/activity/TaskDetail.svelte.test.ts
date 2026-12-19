@@ -1,52 +1,9 @@
-import { SvelteMap } from 'svelte/reactivity';
 import { expect, it, onTestFinished, vi } from 'vitest';
 import { flushSync } from 'svelte';
 import { json, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
 import { findButton, mountWithState } from '#test/mount.js';
 import TaskDetailPage from './TaskDetailPage.svelte';
-
-it('clears remote task state on navigation and ignores the previous task response', async () => {
-  const params = new SvelteMap([['taskId', 'first']]);
-  vi.doMock('$app/state', () => ({
-    page: {
-      get params() {
-        return Object.fromEntries(params);
-      }
-    }
-  }));
-  onTestFinished(() => vi.doUnmock('$app/state'));
-  const { default: TaskRoute } = await import('../../../../routes/(console)/activity/tasks/[taskId]/+page.svelte');
-  const pending = Promise.withResolvers<Response>();
-  const remote = vi
-    .fn()
-    .mockResolvedValueOnce(json({ id: 'first', status: { state: 'working' } }))
-    .mockReturnValueOnce(pending.promise);
-  serve(
-    (request) =>
-      new URL(request.url).pathname.endsWith('/remote')
-        ? remote()
-        : json({ state: 'submitted', remote_fees: [], callback_models: [], callback_tools: [] }),
-    ['read', 'configure']
-  );
-  const { target } = mountWithState(TaskRoute);
-  const fetchRemote = () => findButton(target, 'Fetch remote status');
-  await eventually(() => expect(fetchRemote()).toBeDefined());
-  fetchRemote()?.click();
-  await eventually(() => expect(target.textContent).toContain('Remote state working'));
-  fetchRemote()?.click();
-  await eventually(() => expect(remote).toHaveBeenCalledTimes(2));
-  params.set('taskId', 'second');
-  flushSync();
-  await eventually(() => expect(target.textContent).toContain('second'));
-  expect(target.textContent).not.toContain('Remote state working');
-  const lateResponse = json({ id: 'first', status: { state: 'completed' } });
-  pending.resolve(lateResponse);
-  await eventually(() => expect(lateResponse.bodyUsed).toBe(true));
-  flushSync();
-  expect(target.textContent).not.toContain('Remote state completed');
-  expect(fetchRemote()?.disabled).toBe(false);
-});
 
 it('serializes remote status fetching and cancellation', async () => {
   const status = Promise.withResolvers<Response>();

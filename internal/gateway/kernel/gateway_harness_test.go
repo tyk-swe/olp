@@ -21,7 +21,6 @@ import (
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/connectors/config"
 	"github.com/tyk-swe/olp/internal/gateway/events"
-	"github.com/tyk-swe/olp/internal/gateway/health"
 	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/platform/egress"
@@ -342,31 +341,6 @@ func admissionAuthority(policy authority.KeyPolicy) authority.Authority {
 	return authority.Authority{ID: uuid.Must(uuid.NewV7()).String(), LookupID: "lookupid0123", Policy: policy}
 }
 
-// reissue publishes a release in which the harness's first provider is
-// edited, with credential as its secret unless that is nil.
-func (h *harness) reissue(edit func(*routing.Provider), credential []byte) {
-	h.t.Helper()
-	snapshot := h.rt.release.Snapshot().Clone()
-	secrets := map[string][]byte{}
-	for id, provider := range snapshot.Providers {
-		for _, slot := range provider.Slots {
-			secrets[*slot.CredentialID], _ = h.rt.release.Credential(*slot.CredentialID)
-		}
-		if provider.Slots[0].ID == h.slotA {
-			edit(&provider)
-			snapshot.Providers[id] = provider
-		}
-	}
-	if credential != nil {
-		secrets[h.credA] = credential
-	}
-	release, err := release.NewRelease(uuid.NewString(), 7, snapshot, secrets)
-	if err != nil {
-		h.t.Fatal(err)
-	}
-	h.rt.release = release
-}
-
 func strictHarness(t *testing.T, configure func(*routing.Snapshot)) *harness {
 	t.Helper()
 	return strictHarnessCfg(t, Config{}, configure)
@@ -525,20 +499,4 @@ func testPinnedTarget(h *harness, index int) *Pin {
 	target := snapshot.Routes[routeSlug].Targets[index]
 	provider := snapshot.Providers[target.ProviderID]
 	return &Pin{Binding: pinned.Binding{Provider: provider, Target: target, Model: target.ProviderModel, Slot: provider.Slots[0], Attempt: routing.Attempt{ProviderID: provider.ID, UpstreamModel: target.ProviderModel}}}
-}
-
-func openTestProbe(t *testing.T, h *harness, provider string) (bool, bool) {
-	t.Helper()
-	now := time.Now()
-	h.gateway.Services.health.Tracker = health.NewTracker(func() time.Time { return now })
-	for range 30 {
-		_, ready := h.gateway.Services.health.Claim(provider)
-		if !ready {
-			now = now.Add(health.CircuitOpenFor + time.Millisecond)
-			return h.gateway.Services.health.Claim(provider)
-		}
-		h.gateway.Services.health.Record(provider, events.AttemptFact{Class: ClassProtocol}, false)
-	}
-	t.Fatal("circuit stayed closed after consecutive provider failures")
-	return false, false
 }

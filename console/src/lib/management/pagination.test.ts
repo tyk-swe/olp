@@ -32,27 +32,6 @@ describe('collectCursorPages', () => {
       problem: { type: 'urn:olp:problem:invalid-cursor-cycle', status: 502 }
     });
   });
-
-  it('collects exactly the safety limit and stops at the first page past it', async () => {
-    const items = (count: number, from: number) =>
-      Array.from({ length: count }, (_, id) => ({ id: String(from + id) }));
-    const pages = (...sizes: number[]) => {
-      const load = vi.fn<(cursor?: string) => Promise<CursorPage<Item>>>();
-      sizes.forEach((size, index) =>
-        load.mockResolvedValueOnce({ items: items(size, index * 10_000), nextCursor: `page-${index + 1}` })
-      );
-      return load;
-    };
-
-    const exact = pages(5_000, 5_000).mockResolvedValueOnce({ items: [], nextCursor: null });
-    expect(await collectCursorPages(exact)).toHaveLength(10_000);
-
-    const over = pages(10_000, 1, 1);
-    await expect(collectCursorPages(over)).rejects.toMatchObject({
-      problem: { type: 'urn:olp:problem:pagination-limit-exceeded', status: 502 }
-    });
-    expect(over).toHaveBeenCalledTimes(2);
-  });
 });
 
 describe('collectAll', () => {

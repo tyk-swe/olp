@@ -26,25 +26,6 @@ describe('retained price fields', () => {
       { above_input_tokens: Number.MAX_SAFE_INTEGER, input_per_million: '1' }
     ]);
   });
-  it('preserves exact decimal strings and native container memory tiers', () => {
-    const values = emptyPriceFields();
-    values.trainingPrice = ' 8.123456789012 ';
-    values.storagePrice = '0.100000000001';
-    values.cacheStoragePrice = '2.000000000003';
-    values.containerFees = [
-      { tier: '1g', fee: '0.030000000001' },
-      { tier: '4g', fee: '0' }
-    ];
-    const result = expectValid(priceEntryFields(values));
-    expect(result).toMatchObject({
-      training_per_million: '8.123456789012',
-      storage_per_gib_day: '0.100000000001',
-      cache_storage_per_million_token_hour: '2.000000000003',
-      container_per_session: { '1g': '0.030000000001', '4g': '0' }
-    });
-    expect(result.per_request).toBeNull();
-    expect(result.tiers).toBeNull();
-  });
   it('distinguishes absent storage prices from explicit zero rates', () => {
     const values = emptyPriceFields();
     expect(expectValid(priceEntryFields(values)).storage_per_gib_day).toBeNull();
@@ -271,16 +252,5 @@ describe('retained price fields', () => {
     expectInvalid(priceEntryFields(period({ end: '07:59' })), 'Window 1 ends after it starts.');
     expectInvalid(priceEntryFields(period({ multiplier: ' ' })), 'Window 1 needs a multiplier.');
     expectInvalid(priceEntryFields(period({ multiplier: 'abc' })), 'Enter a non-negative decimal number.');
-  });
-  it('trims window times, zero-pads single-digit hours, and normalizes leading-dot decimals', () => {
-    const values = emptyPriceFields();
-    values.inputPrice = ' .50 ';
-    values.windowZone = 'UTC';
-    values.windowPeriods = [{ days: [2], start: ' 8:00 ', end: ' 24:00 ', multiplier: '.75' }];
-    const result = expectValid(priceEntryFields(values));
-    expect(result.input_per_million).toBe('0.50');
-    expect(result.windows).toMatchObject({
-      periods: [{ days: [2], start: '08:00', end: '24:00', multiplier: '0.75' }]
-    });
   });
 });

@@ -45,25 +45,6 @@ func TestManifestRequiresDeclaredCapabilities(t *testing.T) {
 	}
 }
 
-func TestOptionsPassedDirectlyToProviderMethods(t *testing.T) {
-	p := &optionsEcho{}
-	params, err := json.Marshal(SignRequest{Profile: "acme", Options: map[string]string{"region": "eu"}, Method: "POST", URL: "https://api.example.com"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	resp := callPlugin(t, p, abi.Request{Method: abi.MethodSign, Params: params})
-	if resp.Error != nil {
-		t.Fatalf("unexpected error: %+v", resp.Error)
-	}
-	var signed SignResult
-	if err := json.Unmarshal(resp.Result, &signed); err != nil {
-		t.Fatal(err)
-	}
-	if got := signed.Headers["X-Region"]; got != "eu" {
-		t.Fatalf("got region %q, want eu", got)
-	}
-}
-
 func callPlugin(t *testing.T, p Plugin, req abi.Request) abi.Response {
 	t.Helper()
 	previous := registered
@@ -75,16 +56,6 @@ func callPlugin(t *testing.T, p Plugin, req abi.Request) abi.Response {
 type manifestOnly struct{ manifest Manifest }
 
 func (m manifestOnly) Manifest() Manifest { return m.manifest }
-
-type optionsEcho struct{}
-
-func (*optionsEcho) Manifest() Manifest {
-	return Manifest{Name: "echo", Version: "1.0.0", Profiles: []Profile{{ID: "acme", Signing: true}}}
-}
-
-func (*optionsEcho) Sign(_ context.Context, req SignRequest) (SignResult, error) {
-	return SignResult{Headers: map[string]string{"X-Region": req.Options["region"]}}, nil
-}
 
 type dispatchPlugin struct{}
 

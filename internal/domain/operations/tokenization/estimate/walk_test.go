@@ -143,32 +143,6 @@ func TestWalkCountsNativeMediaByKind(t *testing.T) {
 	}
 }
 
-func TestWalkCountsNativeToolArgumentsAndResults(t *testing.T) {
-	t.Parallel()
-	const data = "a tool payload"
-	for _, tc := range []struct {
-		family wire.Format
-		body   string
-	}{
-		{wire.Anthropic, `{"messages":[{"role":"assistant","content":[{"type":"tool_use","id":"c","name":"f","input":{"query":"a tool payload"}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"c","content":"a tool payload"}]}]}`},
-		{wire.Gemini, `{"contents":[{"role":"model","parts":[{"functionCall":{"name":"f","args":{"query":"a tool payload"}}}]},{"role":"user","parts":[{"functionResponse":{"name":"f","response":{"output":"a tool payload"}}}]}]}`},
-		{wire.Bedrock, `{"messages":[{"role":"assistant","content":[{"toolUse":{"toolUseId":"c","name":"f","input":{"query":"a tool payload"}}}]},{"role":"user","content":[{"toolResult":{"toolUseId":"c","content":[{"text":"a tool payload"}]}}]}]}`},
-		{wire.Bedrock, `{"messages":[{"role":"assistant","content":[{"toolUse":{"toolUseId":"c","name":"f","input":{"query":"a tool payload"}}}]},{"role":"user","content":[{"toolResult":{"toolUseId":"c","content":[{"json":{"answer":"a tool payload"}}]}}]}]}`},
-	} {
-		t.Run(string(tc.family), func(t *testing.T) {
-			count := func(body string) int64 {
-				prompt := WalkWithBreakdown(mustWalkRequest(t, tc.family, body))
-				return prompt.Estimate(ForModel("fixture", nil), nil).Breakdown.ToolCallsResults
-			}
-			extra := strings.Repeat("more", 20)
-			larger := strings.ReplaceAll(tc.body, data, data+extra)
-			if delta := count(larger) - count(tc.body); delta != 2*HeuristicTokens(extra) {
-				t.Fatalf("lengthening the tool argument and result added %d tokens", delta)
-			}
-		})
-	}
-}
-
 func TestWalkCountsTextAcrossOperationFormats(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {

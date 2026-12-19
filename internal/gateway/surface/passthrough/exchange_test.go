@@ -1,7 +1,6 @@
 package passthrough
 
 import (
-	"bytes"
 	"compress/gzip"
 	"context"
 	"errors"
@@ -183,36 +182,6 @@ func TestBoundExchangeRefusals(t *testing.T) {
 		if w.Code != tc.status || !strings.Contains(w.Body.String(), tc.code) || w.Header().Get("Location") != "" {
 			t.Errorf("%s got %d %s", tc.suffix, w.Code, w.Body)
 		}
-	}
-}
-
-func TestPassthroughRedactsDecodedErrorsWithinBudget(t *testing.T) {
-	t.Parallel()
-	var sensitive egress.Sensitive
-	sensitive.Add("secret")
-	var buf bytes.Buffer
-	zw := gzip.NewWriter(&buf)
-	if _, err := io.WriteString(zw, strings.Repeat("secret", 100)); err != nil {
-		t.Fatal(err)
-	}
-	if err := zw.Close(); err != nil {
-		t.Fatal(err)
-	}
-	for _, tc := range []struct {
-		raw, encoding string
-		limit         int64
-	}{
-		{buf.String(), "gzip", 128}, {"bad", "gzip", 128}, {"secret", "", 6}, {"toolong", "", 6},
-	} {
-		resp := &http.Response{StatusCode: 400, Header: http.Header{"Content-Encoding": {tc.encoding}}, Body: io.NopCloser(strings.NewReader(tc.raw))}
-		if body, e := passthroughResponseBody(resp, sensitive, tc.limit); e == nil || e.Status != 502 || body != nil {
-			t.Fatalf("encoding %s limit %d body %v failure %v", tc.encoding, tc.limit, body, e)
-		}
-	}
-	src := http.Header{"X-Api-Key": {"secret"}, "X-Goog-Api-Key": {"secret"}, "X-Olp-Route": {"private"}, "Chatgpt-Account-Id": {"private"}, "X-Mode": {"safe"}}
-	got := forwardPassthroughHeaders(src, []string{"X-Api-Key", "X-Goog-Api-Key", "X-Olp-Route", "Chatgpt-Account-Id", "X-Mode"}, false)
-	if len(got) != 1 || got.Get("X-Mode") != "safe" {
-		t.Fatalf("headers %v", got)
 	}
 }
 

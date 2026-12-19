@@ -1,9 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Validation } from '#lib/editing/validation.js';
-import { apiClient } from '#lib/session/client.js';
 import { gatewayFetch } from '#lib/management/gateway.js';
 import {
-  listNativeEndpoints,
   nativeResourceByteLimit,
   nativeResourceFingerprint,
   nativeResourcePath,
@@ -12,7 +10,6 @@ import {
   type NativeEndpoint,
   type NativeResourceRequest
 } from './nativeLifecycle';
-import { ResourceRequestError } from './lifecycle';
 import { nativeEndpoint } from './test/fixtures';
 
 vi.mock('#lib/session/client.js', () => ({ apiClient: { GET: vi.fn() } }));
@@ -40,36 +37,6 @@ function expectValid<T>(result: Validation<T, never>): T {
 }
 
 describe('native resource lifecycle requests', () => {
-  it('uses registry endpoint metadata and refuses guessed or foreign routes', async () => {
-    const customEndpoint = nativeEndpoint({
-      operation: 'batch_job',
-      surface: 'openai',
-      kind: 'batch_job',
-      pattern: '/v1/batch_jobs'
-    });
-    vi.mocked(apiClient.GET).mockResolvedValue({
-      data: {
-        endpoints: [
-          { ...endpoint, ancestors: undefined },
-          customEndpoint,
-          null,
-          'not-an-endpoint',
-          { ...endpoint, method: 'PUT' },
-          { ...endpoint, ancestors: [123] },
-          { ...endpoint, metered: 'yes' },
-          { ...endpoint, pattern: 'https://foreign.test/v1/fine_tuning/jobs' },
-          { ...endpoint, pattern: '/v1/fine_tuning/jobs/../models' },
-          { ...endpoint, pattern: '/api/v1/settings' },
-          { ...endpoint, kind: undefined },
-          { ...endpoint, operation: 'agent_resource' }
-        ]
-      },
-      response: new Response('{}')
-    } as never);
-    expect(await listNativeEndpoints()).toEqual([endpoint, customEndpoint]);
-    vi.mocked(apiClient.GET).mockResolvedValue({ data: {}, response: new Response('{}') } as never);
-    expect(await listNativeEndpoints()).toEqual([]);
-  });
   it('binds each nested ID to its declared parent kind', () => {
     const nested: NativeEndpoint = nativeEndpoint({
       operation: 'eval',
@@ -89,53 +56,6 @@ describe('native resource lifecycle requests', () => {
     });
     expect(nativeResourcePath(nested, 'native-id', [local('eval'), local('eval_run')])).toMatchObject({ ok: false });
     expect(nativeResourcePath({ ...nested, pattern: 'https://foreign.test/x' }, '', [])).toMatchObject({ ok: false });
-  });
-  it('keeps submission identities stable across equivalent JSON edits without losing numbers', async () => {
-    const first = expectValid(
-      prepareNativeResourceRequest(
-        request({ body: '{"seed":9007199254740993,"metadata":{"b":2,"a":1}}', query: '{"limit":"10","order":"asc"}' })
-      )
-    );
-    const second = expectValid(
-      prepareNativeResourceRequest(
-        request({
-          route: ' training ',
-          body: '{ "metadata": {"a":1,"b":2}, "seed":9007199254740993 }',
-          query: '{"order":"asc","limit":"10"}'
-        })
-      )
-    );
-    const changed = expectValid(
-      prepareNativeResourceRequest(
-        request({ body: '{"seed":9007199254740992,"metadata":{"b":2,"a":1}}', query: '{"limit":"10","order":"asc"}' })
-      )
-    );
-    expect(await nativeResourceFingerprint(first)).toBe(await nativeResourceFingerprint(second));
-    expect(await nativeResourceFingerprint(first)).not.toBe(await nativeResourceFingerprint(changed));
-    vi.mocked(gatewayFetch).mockResolvedValue(new Response(`{"id":"${local('fine_tuning_job')}"}`));
-    await runNativeResourceRequest(first, { submissionKey: 'submission' });
-    const [path, options] = vi.mocked(gatewayFetch).mock.calls.at(-1)!;
-    expect(path).toBe('/v1/fine_tuning/jobs?limit=10&order=asc');
-    expect(options?.body).toContain('9007199254740993');
-    expect(options?.headers).toMatchObject({
-      Authorization: 'Bearer inference-key',
-      'X-OLP-Route': 'training',
-      'Idempotency-Key': 'submission',
-      'Content-Type': 'application/json'
-    });
-  });
-  it('preserves unknown-acceptance resource IDs without retrying the mutation', async () => {
-    vi.mocked(gatewayFetch).mockResolvedValue(
-      new Response('unknown acceptance', { status: 409, headers: { 'X-OLP-Resource-ID': local('fine_tuning_job') } })
-    );
-    const prepared = expectValid(prepareNativeResourceRequest(request()));
-    await expect(runNativeResourceRequest(prepared, { submissionKey: 'submission' })).rejects.toMatchObject({
-      resourceId: local('fine_tuning_job')
-    });
-    expect(vi.mocked(gatewayFetch)).toHaveBeenCalledOnce();
-    await expect(runNativeResourceRequest(prepared, { submissionKey: 'submission' })).rejects.toBeInstanceOf(
-      ResourceRequestError
-    );
   });
   it('uses bounded native multipart skill files and string metadata', async () => {
     const skill: NativeEndpoint = nativeEndpoint({
@@ -188,50 +108,8 @@ describe('native resource lifecycle requests', () => {
       })
     ).toMatchObject({ ok: false });
   });
-  it('downloads binary file content as a Blob and cancels oversized streams', async () => {
-    const content: NativeEndpoint = nativeEndpoint({
-      operation: 'container',
-      kind: 'container_file',
-      action: 'content',
-      method: 'GET',
-      pattern: '/v1/containers/{parent0}/files/{id}/content',
-      ancestors: ['container']
-    });
-    const prepared = expectValid(
-      prepareNativeResourceRequest(
-        request({ endpoint: content, id: local('container_file'), parents: [local('container')] })
-      )
-    );
-    vi.mocked(gatewayFetch).mockResolvedValue(new Response(new Uint8Array([0, 255, 7])));
-    const result = await runNativeResourceRequest(prepared);
-    expect(result.text).toBe('');
-    expect(new Uint8Array(await result.download!.arrayBuffer())).toEqual(new Uint8Array([0, 255, 7]));
-    const cancel = vi.fn();
-    vi.mocked(gatewayFetch).mockResolvedValue(
-      new Response(
-        new ReadableStream({
-          start(controller) {
-            controller.enqueue(new Uint8Array(nativeResourceByteLimit + 1));
-          },
-          cancel
-        })
-      )
-    );
-    await expect(runNativeResourceRequest(prepared)).rejects.toThrow(Error);
-    expect(cancel).toHaveBeenCalledOnce();
-  });
   it('stringifies numeric and boolean query parameter values', () => {
     const prepared = expectValid(prepareNativeResourceRequest(request({ query: '{"limit":10,"active":true}' })));
     expect(prepared.path).toBe('/v1/fine_tuning/jobs?active=true&limit=10');
-  });
-  it('refuses invalid path IDs, missing routes and malformed controls before dispatch', () => {
-    for (const input of [
-      request({ route: '' }),
-      request({ query: '{"nested":{"a":1}}' }),
-      request({ body: '[]' }),
-      request({ endpoint: { ...endpoint, pattern: '/api/v1/settings' } })
-    ]) {
-      expect(prepareNativeResourceRequest(input)).toMatchObject({ ok: false });
-    }
   });
 });

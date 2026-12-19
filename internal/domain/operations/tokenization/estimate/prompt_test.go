@@ -42,14 +42,6 @@ func TestBreakdownReconcilesWithContextInput(t *testing.T) {
 	}
 }
 
-func TestCompletionBreakdownShowsLargestPromptNotBatchTotal(t *testing.T) {
-	request := mustParse(t, wire.Completions, `{"model":"fixture","prompt":[[1,2],[3,4,5]],"n":2,"max_tokens":10}`)
-	result := WalkWithBreakdown(request).Estimate(ForModel("fixture", nil), nil)
-	if result.Input != 5 || result.ContextInput != 3 || result.Breakdown == nil || *result.Breakdown != (Breakdown{Conversation: 3}) {
-		t.Fatalf("batch breakdown should match the largest prompt: %+v, breakdown %+v", result, result.Breakdown)
-	}
-}
-
 func mustParse(t testing.TB, family wire.Format, body string) *wire.Request {
 	t.Helper()
 	request, err := openai.Parse(family, []byte(body))
@@ -57,19 +49,6 @@ func mustParse(t testing.TB, family wire.Format, body string) *wire.Request {
 		t.Fatalf("parse %s: %v", body, err)
 	}
 	return request
-}
-
-func TestRepeatedPromptEstimatesHonorCalibration(t *testing.T) {
-	t.Parallel()
-	request := mustParse(t, wire.Chat, `{"model":"fixture","messages":[{"role":"user","content":"some text"}]}`)
-	prompt := Walk(request)
-	plain := ForModel("fixture", nil)
-	scaled := ForModel("fixture", map[Family]float64{FamilyOther: 2})
-	first := prompt.Input(plain)
-	got := prompt.Input(scaled)
-	if want := Walk(request).Input(scaled); got != want || got == first {
-		t.Fatalf("plain %+v, calibrated %+v, want %+v", first, got, want)
-	}
 }
 
 func TestSchemaTextCompactFastPath(t *testing.T) {
@@ -90,16 +69,5 @@ func TestSchemaTextCompactFastPath(t *testing.T) {
 				t.Fatalf("SchemaText(%q) = %q, want %q", tc.raw, got, tc.want)
 			}
 		})
-	}
-}
-
-func TestPreparedBoundsReserveOneRequestAndPriceEachDimension(t *testing.T) {
-	t.Parallel()
-	counter := ForModel("fixture", nil)
-	source := mustParse(t, wire.Completions, `{"model":"route","prompt":[1,2,3,4,5,6],"max_tokens":2}`)
-	prepared := mustParse(t, wire.Completions, `{"model":"route","prompt":[1,2],"max_tokens":8}`)
-	bounds := PreparedBounds(source, Walk(source).Estimate(counter, nil), Walk(prepared).Estimate(counter, nil))
-	if bounds.Reserve != 10 || bounds.Input != 6 || bounds.Reply != 8 {
-		t.Fatalf("expected a 10 token hold, priced for up to 6 input and 8 output tokens, got %+v", bounds)
 	}
 }

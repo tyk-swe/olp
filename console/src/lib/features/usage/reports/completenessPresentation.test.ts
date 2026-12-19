@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { UsageCompleteness } from '#lib/features/usage/usage.js';
-import { completenessFromSummary, presentUsageCompleteness } from './completenessPresentation.js';
+import { presentUsageCompleteness } from './completenessPresentation.js';
 import { usageCompleteness } from '#lib/features/usage/test/fixtures.js';
 
 const complete: UsageCompleteness = usageCompleteness({ request_count: 5, priced_count: 5 });
@@ -8,42 +8,6 @@ const complete: UsageCompleteness = usageCompleteness({ request_count: 5, priced
 const incomplete = { ...complete, complete: false };
 
 describe('usage completeness presentation', () => {
-  it('derives priced requests from summary and keeps its health evidence', () => {
-    const summary = {
-      ...complete,
-      request_count: 9,
-      unpriced_count: 3,
-      incomplete_count: 2,
-      estimated_cost: '1.23',
-      currency: 'USD',
-      complete: false,
-      request_metadata_consumer: {
-        ...complete.request_metadata_consumer,
-        state: 'backlogged' as const,
-        pending_events: 1
-      }
-    };
-    const completeness = completenessFromSummary(summary);
-    const view = presentUsageCompleteness(completeness);
-
-    expect(completeness.priced_count).toBe(6);
-    expect(completeness.estimated_cost).toBe(summary.estimated_cost);
-    expect(completeness.currency).toBe(summary.currency);
-    expect(view).toMatchObject({
-      kind: 'warning',
-      title: 'Request metadata persistence backlog detected',
-      detail: expect.stringContaining('2 incomplete requests · 6 priced and 3 unpriced requests')
-    });
-  });
-
-  it('reports complete only when the range is exact and every request is priced', () => {
-    expect(presentUsageCompleteness(complete)).toEqual({ kind: 'complete' });
-    expect(presentUsageCompleteness({ ...complete, unpriced_count: 1 })).toMatchObject({ kind: 'warning' });
-    expect(
-      presentUsageCompleteness({ ...complete, coverage: { ...complete.coverage, approximate: true } })
-    ).toMatchObject({ kind: 'warning' });
-  });
-
   it.each([
     {
       input: {

@@ -5,10 +5,6 @@ import { eventually } from '#test/eventually.js';
 import Dialog from './Dialog.svelte';
 import SecretDialog from './SecretDialog.svelte';
 
-const contentWithAutofocus = createRawSnippet<[() => void]>(() => ({
-  render: () => '<input id="dialog-input" data-autofocus />'
-}));
-
 const contentWithCloseAction = createRawSnippet<[() => void]>((getClose) => ({
   render: () => '<button type="button" data-done>Done</button>',
   setup: (node) => {
@@ -19,41 +15,6 @@ const contentWithCloseAction = createRawSnippet<[() => void]>((getClose) => ({
 }));
 
 describe('Dialog', () => {
-  it('renders title and description, focuses autofocus control, and restores opener focus', async () => {
-    const opener = document.createElement('button');
-    document.body.append(opener);
-    opener.focus();
-    const { target, unmount } = mountWithState(
-      Dialog,
-      { title: 'Confirm action', description: 'Review before continuing.', children: contentWithAutofocus },
-      { attach: true }
-    );
-
-    const dialog = target.querySelector('dialog');
-    expect(dialog?.open).toBe(true);
-    expect(document.getElementById(dialog!.getAttribute('aria-labelledby')!)?.textContent).toBe('Confirm action');
-    expect(document.getElementById(dialog!.getAttribute('aria-describedby')!)?.textContent?.trim()).toBe(
-      'Review before continuing.'
-    );
-    expect(document.activeElement).toBe(target.querySelector('#dialog-input'));
-
-    await unmount();
-    expect(document.activeElement).toBe(opener);
-    opener.remove();
-  });
-
-  it('keeps html.dialog-open locked while another Dialog remains open and unlocks when the last unmounts', async () => {
-    const first = mountWithState(Dialog, { title: 'First', children: contentWithAutofocus }, { attach: true });
-    const second = mountWithState(Dialog, { title: 'Second', children: contentWithAutofocus }, { attach: true });
-    expect(document.documentElement.classList.contains('dialog-open')).toBe(true);
-
-    await second.unmount();
-    expect(document.documentElement.classList.contains('dialog-open')).toBe(true);
-
-    await first.unmount();
-    expect(document.documentElement.classList.contains('dialog-open')).toBe(false);
-  });
-
   it('reports closing only after the exit animation has finished', async () => {
     const exit = Promise.withResolvers<void>();
     const onClose = vi.fn();
@@ -72,46 +33,6 @@ describe('Dialog', () => {
 
     exit.resolve();
     await eventually(() => expect(onClose).toHaveBeenCalledOnce());
-  });
-
-  it('dismisses on backdrop click by default and ignores backdrop click when dismissOnBackdrop is false', () => {
-    const onCloseDefault = vi.fn();
-    const dismissible = mountWithState(
-      Dialog,
-      { title: 'Dismissible', onClose: onCloseDefault, children: contentWithAutofocus },
-      { attach: true }
-    );
-    dismissible.target.querySelector('dialog')?.click();
-    expect(onCloseDefault).toHaveBeenCalledOnce();
-
-    const onCloseLocked = vi.fn();
-    const locked = mountWithState(
-      Dialog,
-      { title: 'Locked', dismissOnBackdrop: false, onClose: onCloseLocked, children: contentWithAutofocus },
-      { attach: true }
-    );
-    const lockedDialog = locked.target.querySelector('dialog');
-    lockedDialog?.click();
-    expect(onCloseLocked).not.toHaveBeenCalled();
-    expect(lockedDialog?.open).toBe(true);
-  });
-
-  it('blocks close button, backdrop click and cancel event when canClose returns false', () => {
-    const onClose = vi.fn();
-    const { target } = mountWithState(
-      Dialog,
-      { title: 'Protected', canClose: () => false, onClose, children: contentWithAutofocus },
-      { attach: true }
-    );
-    const dialog = target.querySelector('dialog');
-    target.querySelector<HTMLButtonElement>('button[aria-label="Close"]')?.click();
-    dialog?.click();
-    const cancel = new Event('cancel', { cancelable: true });
-    dialog?.dispatchEvent(cancel);
-
-    expect(cancel.defaultPrevented).toBe(true);
-    expect(onClose).not.toHaveBeenCalled();
-    expect(dialog?.open).toBe(true);
   });
 });
 

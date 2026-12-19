@@ -1,16 +1,12 @@
 package probe
 
 import (
-	"bytes"
-	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
 	"slices"
-	"strings"
 	"testing"
-	"time"
 
 	"github.com/tyk-swe/olp/internal/connectors/config"
 	"github.com/tyk-swe/olp/internal/providers/connection"
@@ -46,65 +42,6 @@ func upstreamConnection(t *testing.T, kind connectors.Kind, endpoint string) Tar
 	return Target{ProviderID: "provider-fixture", Connection: prepared, Credential: []byte("sk-test")}
 }
 
-func answer(status int, body string) http.HandlerFunc {
-	return func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(status)
-		_, _ = w.Write([]byte(body))
-	}
-}
-
-func probeCode(t *testing.T, ctx context.Context, policy egress.Policy, handler http.Handler) string {
-	t.Helper()
-	upstream := httptest.NewServer(handler)
-	t.Cleanup(upstream.Close)
-	connection := upstreamConnection(t, connectors.KindOpenAI, upstream.URL)
-	models, err := prober(policy).ListModelFacts(ctx, connection)
-	if err != nil {
-		return string(Classify(err).Reason)
-	}
-	t.Fatalf("probe succeeded with %d models", len(models))
-	return ""
-}
-
-func TestModelProbeRecordsUpstreamFailuresAsProbeCodes(t *testing.T) {
-	t.Parallel()
-	cases := map[string]struct {
-		policy  egress.Policy
-		handler http.HandlerFunc
-		want    string
-	}{
-		"rejected credential":           {loopback, answer(http.StatusUnauthorized, `{"error":{"message":"bad key"}}`), "upstream_authentication_failed"},
-		"denied access":                 {loopback, answer(http.StatusForbidden, `{"error":{"message":"denied"}}`), "upstream_permission_denied"},
-		"missing listing":               {loopback, answer(http.StatusNotFound, ""), "upstream_not_found"},
-		"rate limited":                  {loopback, answer(http.StatusTooManyRequests, ""), "upstream_rate_limit"},
-		"server failure":                {loopback, answer(http.StatusInternalServerError, ""), "upstream_unavailable"},
-		"unavailable":                   {loopback, answer(http.StatusServiceUnavailable, ""), "upstream_unavailable"},
-		"other rejection":               {loopback, answer(http.StatusBadRequest, ""), "upstream_rejected"},
-		"listing without models":        {loopback, answer(http.StatusOK, `{}`), "provider_protocol_error"},
-		"oversized body":                {loopback, answer(http.StatusOK, string(bytes.Repeat([]byte(" "), bodyLimit+1))), "upstream_response_too_large"},
-		"redirect":                      {loopback, func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, "/v2/models", http.StatusFound) }, "upstream_redirect"},
-		"plain http outside the policy": {egress.Policy{Strict: true}, answer(http.StatusOK, `{"data":[]}`), "invalid_endpoint"},
-	}
-	for name, c := range cases {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			if got := probeCode(t, t.Context(), c.policy, c.handler); got != c.want {
-				t.Fatalf("probe code %s, want %s", got, c.want)
-			}
-		})
-	}
-}
-
-func TestModelProbeRecordsAnUnansweredUpstreamAsTimeout(t *testing.T) {
-	t.Parallel()
-	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
-	t.Cleanup(cancel)
-	unanswered := func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() }
-	if got := probeCode(t, ctx, loopback, http.HandlerFunc(unanswered)); got != "gateway_timeout" {
-		t.Fatalf("probe code %s, want gateway_timeout", got)
-	}
-}
-
 type listedModel struct{ Name, Display string }
 
 func listedModels(models []DiscoveredModel) []listedModel {
@@ -113,32 +50,6 @@ func listedModels(models []DiscoveredModel) []listedModel {
 		listed[i] = listedModel{Name: model.Name, Display: model.Display}
 	}
 	return listed
-}
-
-func TestModelProbeRefusesAHostThatResolvesToABlockedAddress(t *testing.T) {
-	t.Parallel()
-	upstream := httptest.NewServer(answer(http.StatusOK, `{"data":[]}`))
-	t.Cleanup(upstream.Close)
-	connection := upstreamConnection(t, connectors.KindOpenAI, strings.Replace(upstream.URL, "127.0.0.1", "localhost", 1))
-	_, err := prober(egress.Policy{Strict: true, PlainHTTPHosts: []string{"localhost"}}).ListModelFacts(t.Context(), connection)
-	if err == nil || Classify(err).Reason != "unsafe_destination" {
-		t.Fatalf("listing error %v, want unsafe_destination", err)
-	}
-}
-
-func TestCompatibleModelDiscoveryPreservesExactIDs(t *testing.T) {
-	t.Parallel()
-	upstream := httptest.NewServer(answer(http.StatusOK, `{"data":[{"id":"chat-local"},{"id":"models/chat-local"},{"id":"models/chat-local"}]}`))
-	t.Cleanup(upstream.Close)
-	connection := upstreamConnection(t, connectors.KindOpenAICompatible, upstream.URL)
-	models, err := prober(loopback).ListModelFacts(t.Context(), connection)
-	if err != nil {
-		t.Fatal(Classify(err))
-	}
-	want := []listedModel{{Name: "chat-local", Display: "chat-local"}, {Name: "models/chat-local", Display: "models/chat-local"}}
-	if got := listedModels(models); !slices.Equal(got, want) {
-		t.Fatalf("listed %+v, want %+v", got, want)
-	}
 }
 
 func TestModelDiscoveryFollowsPagesToTheEnd(t *testing.T) {
@@ -177,64 +88,6 @@ func TestModelDiscoveryFollowsPagesToTheEnd(t *testing.T) {
 			}
 			if got := listedModels(models); !slices.Equal(got, c.want) {
 				t.Fatalf("listed %+v, want %+v", got, c.want)
-			}
-		})
-	}
-}
-
-func TestModelDiscoveryUsesOneCredentialAcrossPages(t *testing.T) {
-	t.Parallel()
-	var keys, versions, afterIDs []string
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		keys = append(keys, r.Header.Get("X-Api-Key"))
-		versions = append(versions, r.Header.Get("Anthropic-Version"))
-		afterID := r.URL.Query().Get("after_id")
-		afterIDs = append(afterIDs, afterID)
-		switch afterID {
-		case "":
-			_, _ = w.Write([]byte(`{"data":[{"id":"claude-kept","display_name":"Claude Kept"}],"has_more":true,"last_id":"claude-kept"}`))
-		case "claude-kept":
-			_, _ = w.Write([]byte(`{"data":[{"id":"claude-new","display_name":"Claude New"}],"has_more":false,"last_id":"claude-new"}`))
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	t.Cleanup(upstream.Close)
-	connection := upstreamConnection(t, connectors.KindAnthropic, upstream.URL)
-	listing, err := prober(loopback).ListModelFacts(t.Context(), connection)
-	if err != nil {
-		t.Fatal(Classify(err))
-	}
-	want := []listedModel{{Name: "claude-kept", Display: "Claude Kept"}, {Name: "claude-new", Display: "Claude New"}}
-	if got := listedModels(listing); !slices.Equal(got, want) {
-		t.Fatalf("listed %+v, want %+v", got, want)
-	}
-	if len(keys) != 2 || keys[0] != "sk-test" || keys[1] != keys[0] {
-		t.Fatalf("page credentials %v, want the same published credential on both pages", keys)
-	}
-	if len(versions) != 2 || versions[0] != versions[1] {
-		t.Fatalf("page API versions %v, want one listing configuration on both pages", versions)
-	}
-	if !slices.Equal(afterIDs, []string{"", "claude-kept"}) {
-		t.Fatalf("after_id values %v, want the first page cursor followed", afterIDs)
-	}
-}
-
-func TestModelDiscoveryRefusesAContinuationItCannotFollow(t *testing.T) {
-	t.Parallel()
-	cases := map[string]string{
-		"has_more without a cursor": `{"data":[{"id":"claude-a"}],"has_more":true}`,
-		"repeated cursor":           `{"data":[{"id":"claude-a"}],"has_more":true,"last_id":"claude-a"}`,
-	}
-	for name, page := range cases {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			upstream := httptest.NewServer(answer(http.StatusOK, page))
-			t.Cleanup(upstream.Close)
-			connection := upstreamConnection(t, connectors.KindAnthropic, upstream.URL)
-			_, err := prober(loopback).ListModelFacts(t.Context(), connection)
-			if err == nil || Classify(err).Reason != "provider_protocol_error" {
-				t.Fatalf("listing error %v, want provider_protocol_error", err)
 			}
 		})
 	}

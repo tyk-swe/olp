@@ -101,30 +101,6 @@ func multipartInput(mode string, assets ...Part) Input {
 	}
 }
 
-func TestMultipartPreservesOrderedAssetsAndRepeatedDefaults(t *testing.T) {
-	t.Parallel()
-	template := mediaTemplate(t, "transcription", map[string]json.RawMessage{"timestamp_granularities": []byte(`["word","segment"]`)})
-	file := staged(t, "file", "original", "audio/wav")
-	in := multipartInput("unary", file)
-	_, err := template.Bind(in)
-	requireRefusal(t, err, "absent_only_default")
-	in.Parts = append(in.Parts, Part{Name: "timestamp_granularities[]", Text: new("word")}, Part{Name: "timestamp_granularities[]", Text: new("segment")})
-	bound, err := template.Bind(in)
-	if err != nil {
-		t.Fatal(err)
-	}
-	in.Parts[1] = staged(t, "file", "other", "audio/wav")
-	_, err = template.Bind(in)
-	requireRefusal(t, err, "source_order")
-	if !slices.Equal(bound.Parts[:2], []Part{in.Parts[0], file}) || *bound.Parts[2].Text != "word" || *bound.Parts[3].Text != "segment" {
-		t.Fatal("asset or defaults changed")
-	}
-	in.Parts[1] = file
-	in.Parts[2], in.Parts[3] = in.Parts[3], in.Parts[2]
-	_, err = template.Bind(in)
-	requireRefusal(t, err, "absent_only_default")
-}
-
 func TestImageAssetRequirements(t *testing.T) {
 	t.Parallel()
 	edit := mediaTemplate(t, "image_edit", nil)

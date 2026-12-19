@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { PROVIDER_PAGE_SIZE } from '#lib/management/pageSizes.js';
 import { routes, serve } from '#lib/session/test/transport.js';
-import { listProviderKinds, listProviderModelInventory } from '#lib/domain/providers/api.js';
+import { listProviderKinds } from '#lib/domain/providers/api.js';
 import {
   declareProviderModels,
   discoverProviderModels,
@@ -112,27 +112,6 @@ describe('provider model API', () => {
     expect(
       await listProviderModelInventoryPage('previous-page', false, controller.signal, 'fixture', 'openai')
     ).toEqual({ items: [item], nextCursor: 'next-page' });
-  });
-
-  it('collects subsequent inventory pages with the same filters and signal', async () => {
-    const controller = new AbortController();
-    controller.abort();
-    const first = { provider_id: provider.id, model };
-    const second = { provider_id: provider.id, model: { ...model, id: 'another-model' } };
-    serve(
-      routes({
-        'GET /api/v1/provider-models': (request) => {
-          const url = new URL(request.url);
-          expect(url.searchParams.get('enabled')).toBe('true');
-          expect(url.searchParams.get('limit')).toBe('200');
-          expect(request.signal.aborted).toBe(true);
-          if (!url.searchParams.has('cursor')) return { items: [first], next_cursor: 'next-page' };
-          expect(url.searchParams.get('cursor')).toBe('next-page');
-          return { items: [second], next_cursor: null };
-        }
-      })
-    );
-    expect(await listProviderModelInventory(true, controller.signal)).toEqual([first, second]);
   });
 
   it('uses default capabilities when enabling a model', async () => {

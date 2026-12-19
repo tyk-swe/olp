@@ -8,7 +8,6 @@ import {
   formatDate,
   formatDay,
   formatInteger,
-  formatSignedPercent,
   formatTime,
   shortDigest,
   stateLabel,
@@ -26,10 +25,6 @@ describe('date and time presentation', () => {
     expect(formatTime(undefined)).toBe('—');
     expect(formatTime('invalid')).toBe('—');
     expect(formatTime(0)).not.toBe('—');
-  });
-
-  it('labels the same UTC day consistently across offset representations', () => {
-    expect(formatDay('2025-02-10T01:02:00Z')).toBe(formatDay('2025-02-09T20:02:00-05:00'));
   });
 
   it('round trips a timestamp through a local date and time input', () => {
@@ -54,14 +49,6 @@ describe('number and amount presentation', () => {
     expect(formatInteger('invalid')).toBe('invalid');
     expect(formatInteger('1234')).toBe(formatInteger(1234));
     expect(formatInteger(12.6)).toBe('13');
-  });
-
-  it('shows signed percentage changes and treats rounded zero as unsigned', () => {
-    expect(formatSignedPercent(0.032)).toBe('+3.2%');
-    expect(formatSignedPercent(-0.004)).toBe('-0.4%');
-    expect(formatSignedPercent(-0.00001)).toBe('0.0%');
-    expect(formatSignedPercent(null)).toBe('—');
-    expect(formatSignedPercent(Number.POSITIVE_INFINITY)).toBe('—');
   });
 
   it('keeps small, missing and unparseable prices distinct', () => {

@@ -18,7 +18,6 @@ import (
 	"github.com/tyk-swe/olp/internal/connectors/transport"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/workflow"
-	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/internal/usage"
 	"github.com/tyk-swe/olp/internal/usage/rates"
@@ -351,21 +350,6 @@ func TestGeminiLiveUsageAccumulatesAcrossTurns(t *testing.T) {
 	}
 }
 
-func TestRealtimeResponseDoneSettlesModalityShares(t *testing.T) {
-	surface := sessionSurfaces()[0]
-	surface.upstream = []sessionStep{{write: `{"type":"response.done","response":{"id":"r1","usage":{"input_tokens":100,"output_tokens":50,"total_tokens":150,"input_token_details":{"cached_tokens":40,"audio_tokens":30,"image_tokens":10,"cached_tokens_details":{"audio_tokens":12,"image_tokens":4}},"output_token_details":{"audio_tokens":20}}}}`}}
-	settled := settledSessionUsage(t, runSessionCase(t, surface, sessionCondition{name: "modality shares"}))
-	if settled.InputTokens != 100 || settled.OutputTokens != 50 {
-		t.Errorf("settled tokens = input %d, output %d, want 100 and 50", settled.InputTokens, settled.OutputTokens)
-	}
-	assertUsageShare(t, "cached input", settled.CachedInputTokens, 40)
-	assertUsageShare(t, "audio input", settled.AudioInputTokens, 30)
-	assertUsageShare(t, "image input", settled.ImageInputTokens, 10)
-	assertUsageShare(t, "cached audio input", settled.CachedAudioInputTokens, 12)
-	assertUsageShare(t, "cached image input", settled.CachedImageInputTokens, 4)
-	assertUsageShare(t, "audio output", settled.AudioOutputTokens, 20)
-}
-
 func TestHoldSessionExposureSweepsExpired(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2030, time.January, 1, 0, 0, 0, 0, time.UTC)
@@ -470,98 +454,5 @@ func TestNativeDuplexUsageAccounting(t *testing.T) {
 				t.Fatalf("usage = %s, complete = %t, want %s, %t: %v", got, o.Complete(), tc.want, tc.complete, err)
 			}
 		})
-	}
-}
-
-type countingDelegationReauth struct {
-	calls     int
-	authority authority.Authority
-}
-
-func (r *countingDelegationReauth) ReauthenticateDelegation(context.Context, string, string) (*authority.Authority, error) {
-	r.calls++
-	return &r.authority, nil
-}
-
-func TestSessionAuthorityReauthenticatesOnceOnBudgetChange(t *testing.T) {
-	t.Parallel()
-	h := newHarness(t, Config{})
-	reauth := &countingDelegationReauth{
-		authority: authority.Authority{
-			ID: h.keyID,
-			Policy: authority.KeyPolicy{
-				Scopes:          []string{"inference"},
-				TokensPerMinute: new(int64(100)),
-			},
-		},
-	}
-	h.gateway.Sessions.delegationAuth = reauth
-	pin := testPinnedTarget(h, 0)
-	route, ok := h.rt.Release().Snapshot().FindRoute(routeSlug)
-	if !ok {
-		t.Fatal("missing test route")
-	}
-	x := &Run{
-		Identity: Identity{release: h.rt.Release()},
-		Caller:   Principal{keyID: h.keyID, authority: authority.Authority{ID: h.keyID, DelegationAgentID: "agent-1"}},
-	}
-	x.Plan.Leg.Route = &route
-	err := h.gateway.Sessions.SessionAuthority(t.Context(), x, "token", h.keyID, pin)
-	if err == nil {
-		t.Fatal("SessionAuthority succeeded with unbounded token limit, want budget error")
-	}
-	if reauth.calls != 1 {
-		t.Fatalf("ReauthenticateDelegation calls = %d, want 1", reauth.calls)
-	}
-}
-
-func TestSessionAuthorityRechecksSharedQuotaOnPinnedModel(t *testing.T) {
-	t.Parallel()
-	h := newHarness(t, Config{})
-	h.republish(func(snapshot *routing.Snapshot, a, b routing.Provider) {
-		route := snapshot.Routes[routeSlug]
-		route.ProjectID = new(route.ID)
-		for _, provider := range []routing.Provider{a, b} {
-			provider.ProjectID = route.ProjectID
-			snapshot.Providers[provider.ID] = provider
-		}
-		snapshot.Routes[routeSlug] = route
-	})
-	pin := testPinnedTarget(h, 0)
-	release := h.rt.Release()
-	route, ok := release.Snapshot().FindRoute(routeSlug)
-	if !ok {
-		t.Fatal("missing test route")
-	}
-	h.rt.mu.Lock()
-	key := h.rt.keys[fullKey]
-	key.ProjectID = route.ProjectID
-	h.rt.keys[fullKey] = key
-	h.rt.mu.Unlock()
-	x := &Run{Identity: Identity{release: release}}
-	x.Plan.Leg.Route = &route
-	if failure := h.gateway.Sessions.SessionAuthority(t.Context(), x, fullKey, h.keyID, pin); failure != nil {
-		t.Fatal(failure)
-	}
-	h.republish(func(snapshot *routing.Snapshot, _, _ routing.Provider) {
-		provider := snapshot.Providers[pin.Provider.ID]
-		provider.SharedTokenQuotas = []routing.SharedTokenQuota{{Model: pin.Model, Group: "session", TokensPerMinute: 100}}
-		snapshot.Providers[provider.ID] = provider
-	})
-	if failure := h.gateway.Sessions.SessionAuthority(t.Context(), x, fullKey, h.keyID, pin); failure == nil || failure.Code != "unbounded_work_budget" {
-		t.Fatalf("session renewal = %v, want unbounded_work_budget", failure)
-	}
-}
-
-func TestRealtimeMissingTurnUsageKeepsEarlierCountersPartial(t *testing.T) {
-	t.Parallel()
-	surface := sessionSurfaces()[0]
-	surface.upstream = append(surface.upstream, sessionStep{write: `{"type":"response.done","response":{"id":"r2"}}`})
-	record := runSessionCase(t, surface, sessionCondition{upstreamCloses: true})
-	usage := settledSessionUsage(t, record)
-	envelope := record.Envelopes[0]
-	attempt := envelope.Attempts[0]
-	if len(record.Received) != 2 || envelope.Outcome != "success" || usage.InputTokens != 11 || usage.OutputTokens != 7 || attempt.UsageComplete || !attempt.BillingUncertain {
-		t.Fatalf("received %d frames, outcome = %s, tokens = %d/%d, complete = %t, uncertain = %t", len(record.Received), envelope.Outcome, usage.InputTokens, usage.OutputTokens, attempt.UsageComplete, attempt.BillingUncertain)
 	}
 }

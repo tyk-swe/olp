@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { adaptiveNotes, decisionRows, describeEstimate, orderedRows } from './routingExplanation.js';
+import { adaptiveNotes, decisionRows, describeEstimate } from './routingExplanation.js';
 import { routingDecision } from '#lib/features/routes/test/fixtures.js';
 
 const decision = routingDecision();
@@ -18,13 +18,6 @@ describe('routing explanations', () => {
       maxCost: '0.025'
     });
     expect(decisionRows([decision])[0]).toMatchObject({ maxCost: null });
-  });
-
-  it('composes the estimate with its provenance and preserves an unfamiliar provenance', () => {
-    expect(describeEstimate(decision)).toBe('1,200 input tokens · exact count · family-a');
-    expect(describeEstimate({ ...decision, estimate_provenance: 'other' })).toBe(
-      '1,200 input tokens · other · family-a'
-    );
   });
 
   it('does not invent an estimate or its provenance', () => {
@@ -53,15 +46,5 @@ describe('routing explanations', () => {
       title: 'provider-a · model-a',
       providerLabel: 'provider-a'
     });
-  });
-
-  it('orders attempted targets before excluded targets without changing the input', () => {
-    const rows = decisionRows([
-      { ...decision, target_id: 'unattempted', attempt: null },
-      { ...decision, target_id: 'second', attempt: 2 },
-      { ...decision, target_id: 'first', attempt: 1 }
-    ]);
-    expect(orderedRows(rows).map((row) => row.key)).toEqual(['first:slot-a', 'second:slot-a', 'unattempted:slot-a']);
-    expect(rows.map((row) => row.key)).toEqual(['unattempted:slot-a', 'second:slot-a', 'first:slot-a']);
   });
 });

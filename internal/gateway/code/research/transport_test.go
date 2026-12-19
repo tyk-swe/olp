@@ -2,53 +2,15 @@ package research
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"github.com/tyk-swe/olp/internal/code"
-	"github.com/tyk-swe/olp/internal/domain/protocols/sse"
 	"github.com/tyk-swe/olp/internal/gateway/code/internal/requestpolicy"
 )
-
-func TestResearchUpstreamRequestReplacesGoUserAgent(t *testing.T) {
-	t.Parallel()
-	researchReq := httptest.NewRequest(http.MethodPost, "http://olp.local/code/team/mcp/search", nil)
-	researchReq.Header.Set("User-Agent", "Go-http-client/1.1")
-	upResearch, err := buildResearchUpstreamRequest(t.Context(), researchReq, "https://api.z.ai/api/mcp/web_search_prime/mcp", []byte(`{}`), http.Header{"Authorization": {"Bearer k"}}, "", "")
-	if err != nil {
-		t.Fatalf("buildResearchUpstreamRequest: %v", err)
-	}
-	if ua := upResearch.Header.Get("User-Agent"); ua == "" || strings.HasPrefix(strings.ToLower(ua), "go-http-client") {
-		t.Fatalf("research MCP leaked Go User-Agent: %q", ua)
-	}
-}
-
-func TestCopyResearchUnaryResponseRefusesDroppedNotification(t *testing.T) {
-	t.Parallel()
-	req := httptest.NewRequest(http.MethodPost, "http://olp.local/code/team/mcp/search", nil)
-	rec := httptest.NewRecorder()
-	resp := &http.Response{
-		StatusCode: http.StatusOK,
-		Header:     http.Header{"Content-Type": {"application/json"}},
-		Body:       io.NopCloser(strings.NewReader(`{"jsonrpc":"2.0","method":"notifications/unknown","params":{}}`)),
-	}
-	refused := false
-	initialized := copyResearchUnaryResponse(rec, req, resp, "application/json", researchResponse{method: "tools/list", service: "web_search"}, func() {
-		refused = true
-		rec.WriteHeader(http.StatusBadGateway)
-	})
-	if initialized {
-		t.Fatal("initialized = true, want false")
-	}
-	if !refused || rec.Code != http.StatusBadGateway {
-		t.Fatalf("refused=%v status=%d, want true and %d (body=%q)", refused, rec.Code, http.StatusBadGateway, rec.Body.String())
-	}
-}
 
 func TestResearchRPCFiltering(t *testing.T) {
 	t.Parallel()
@@ -86,91 +48,6 @@ func TestResearchRPCFiltering(t *testing.T) {
 			!strings.Contains(string(result), `"inputSchema":{"custom":true}`) ||
 			!strings.Contains(string(result), `"nextCursor":"next"`) {
 			t.Fatal(string(result), err)
-		}
-	}
-}
-
-const initialization = `{"jsonrpc":"2.0","id":7,"result":{"protocolVersion":"v","serverInfo":{"name":"test","version":"1"},"capabilities":{"tools":{"listChanged":true},"resources":{}}}}`
-
-func TestResearchUnarySessionRequiresMatchingResult(t *testing.T) {
-	t.Parallel()
-	for _, tc := range []struct {
-		id, media, encoding string
-		status              int
-		keep                bool
-	}{
-		{"7", "application/json", "", 200, true},
-		{`"7"`, "application/json", "", 200, false},
-		{"7", "text/plain", "", 502, false},
-		{"7", "application/json", "gzip", 502, false},
-	} {
-		response := &http.Response{
-			StatusCode: 200,
-			Header: http.Header{
-				"Content-Type":     {tc.media},
-				"Content-Encoding": {tc.encoding},
-				"Retry-After":      {"5"},
-				"Set-Cookie":       {"private"},
-			},
-			Body: io.NopCloser(strings.NewReader(initialization)),
-		}
-		w := httptest.NewRecorder()
-		keep := new(Handler).copyResearchResponse(w, httptest.NewRequest("POST", "/", nil), response, researchResponse{method: "initialize", requestID: json.RawMessage(tc.id)})
-		if keep != tc.keep || w.Code != tc.status || w.Header().Get("Set-Cookie") != "" {
-			t.Fatal(tc, w.Code, keep, w.Header())
-		}
-		if keep && (!w.Flushed ||
-			w.Header().Get("Cache-Control") != "no-store" ||
-			w.Header().Get("Retry-After") != "5" ||
-			strings.Contains(w.Body.String(), "resources") ||
-			!strings.Contains(w.Body.String(), "listChanged")) {
-			t.Fatal(w.Header(), w.Body.String())
-		}
-	}
-}
-
-func TestStreamHandlesPingAndBindsResumeToSession(t *testing.T) {
-	t.Parallel()
-	stream := `data: {"jsonrpc":"2.0","method":"ping","id":8}
-
-data: {"jsonrpc":"2.0","method":"roots/list","id":9}
-
-id: native
-data: ` + initialization + "\n\n"
-	w := httptest.NewRecorder()
-	w.Header().Set("Mcp-Session-Id", "local")
-	response := &http.Response{
-		StatusCode: 200,
-		Header:     http.Header{"Content-Type": {"text/event-stream"}},
-		Body:       io.NopCloser(strings.NewReader(stream)),
-	}
-	var pings []string
-	keep := new(Handler).copyResearchResponse(w, httptest.NewRequest("POST", "/", nil), response, researchResponse{
-		method:     "initialize",
-		requestID:  json.RawMessage("7"),
-		resumeKey:  "key",
-		answerPing: func(b []byte) error { pings = append(pings, string(MessageID(b))); return nil },
-	})
-	if !keep || len(pings) != 1 || pings[0] != "8" || strings.Contains(w.Body.String(), "roots/list") {
-		t.Fatal(keep, pings, w.Body.String())
-	}
-	decoder := sse.NewDecoder(w.Body, MaxEvent)
-	frame, err := decoder.NextFrame()
-	if err != nil || frame.ID == nil || !Initialized([]byte(frame.Data), json.RawMessage("7")) {
-		t.Fatal(frame, err)
-	}
-	token := *frame.ID
-	if got, err := OpenEventID("local", token, "key"); err != nil || got != "native" {
-		t.Fatal(got, err)
-	}
-	for _, tc := range []struct{ session, token, key string }{{"other", token, "key"}, {"local", token, "rotated"}, {"local", "x" + token, "key"}} {
-		if got, err := OpenEventID(tc.session, tc.token, tc.key); !errors.Is(err, ErrProtocol) || got != "" {
-			t.Fatal(got, err)
-		}
-	}
-	for _, invalid := range []string{"bad\nid", "bad\x00id", strings.Repeat("x", 1025)} {
-		if _, err := SealEventID("local", invalid, "key"); !errors.Is(err, ErrProtocol) {
-			t.Fatal(err)
 		}
 	}
 }

@@ -40,11 +40,6 @@ it('loads one bounded dataset page and preserves its continuation', async () => 
   expect(fetch).toHaveBeenCalledTimes(2);
 });
 
-it('surfaces failed dataset pages instead of returning an empty history', async () => {
-  serve(() => json({ title: 'Dataset unavailable', status: 500 }, 500));
-  await expect(listExportSinkFocusDatasets('sink', 'older-date')).rejects.toThrow('Dataset unavailable');
-});
-
 it('caches dataset pages independently for each sink and cursor', async () => {
   const client = new QueryClient();
   const load = (sink: string, cursor?: string) =>

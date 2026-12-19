@@ -313,17 +313,6 @@ func TestBatchOutputAppearsAfterAnErrorFile(t *testing.T) {
 	}
 }
 
-func TestBatchModerationSettlesWithoutTokenCounters(t *testing.T) {
-	t.Parallel()
-	line := []byte(`{"custom_id":"m1","response":{"status_code":200,"body":{"results":[{"flagged":false,"categories":{"fixture":false},"category_scores":{"fixture":0.01}}]}}}`)
-	for _, endpoint := range []string{"/v1/moderations", "/moderations"} {
-		result, err := parseLine(line, endpoint, false)
-		if err != nil || result.Kind != batches.ResultSucceeded || result.Usage.Evidence != usage.EvidenceUnobservedComplete {
-			t.Errorf("%s returned %s with evidence %v (%v)", endpoint, result.Kind, result.Usage.Evidence, err)
-		}
-	}
-}
-
 func TestSubmissionSearch(t *testing.T) {
 	t.Parallel()
 

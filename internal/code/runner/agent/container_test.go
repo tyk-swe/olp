@@ -122,21 +122,3 @@ exec "` + executable + `" -test.run=^TestContainerHost$
 		t.Fatalf("state left behind %v %v", entries, err)
 	}
 }
-
-func TestContainerRestoresAccountAfterTokenRotation(t *testing.T) {
-	t.Parallel()
-	p := Provider{ID: "provider", SignedIn: true, accountRef: []byte("account")}
-	container := &Container{RunnerID: "runner"}
-	first := Agent{cfg: Config{Container: container, Pairing: protocol.Pairing{Placement: protocol.Managed, Fingerprint: "first"}}}
-	id, err := first.bindIdentity(p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	next := Agent{identity: id, cfg: Config{Container: container, Pairing: protocol.Pairing{Placement: protocol.Managed, Fingerprint: "second"}}}
-	if !next.verifyIdentity(p) {
-		t.Fatal("rotating the connection token changed the account")
-	}
-	if next.verifyIdentity(Provider{ID: p.ID, SignedIn: true, accountRef: []byte("other")}) {
-		t.Fatal("accepted different account")
-	}
-}

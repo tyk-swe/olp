@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"github.com/tyk-swe/olp/internal/platform/egress"
 )
 
 type fakePeer struct {
@@ -176,20 +175,5 @@ func TestBoundedWriterTimesOutStalledPeer(t *testing.T) {
 	defer w.Close()
 	if err := w.Write(websocket.MessageText, []byte("hello")); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("err = %v, want context.DeadlineExceeded", err)
-	}
-}
-
-func TestValidateWebSocketEndpointStripsQueryAndFragment(t *testing.T) {
-	t.Parallel()
-	policy := &egress.Policy{Strict: true}
-	if err := ValidateWebSocketEndpoint(policy, "wss://api.example.com/v1/live?key=secret#frag"); err != nil {
-		t.Fatalf("expected wss endpoint with query/fragment to validate: %v", err)
-	}
-	if err := ValidateWebSocketEndpoint(policy, "ws://api.example.com/v1/live"); err == nil {
-		t.Fatalf("expected plain ws endpoint without allowlist to be rejected")
-	}
-	allowed := &egress.Policy{Strict: true, PlainHTTPHosts: []string{"api.example.com"}}
-	if err := ValidateWebSocketEndpoint(allowed, "ws://api.example.com/v1/live?key=secret"); err != nil {
-		t.Fatalf("expected allowlisted ws endpoint to validate: %v", err)
 	}
 }

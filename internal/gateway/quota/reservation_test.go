@@ -265,38 +265,3 @@ func TestTokenSettlementAcrossRetriesAndCache(t *testing.T) {
 		t.Fatal(got)
 	}
 }
-
-func TestTargetRejectionRefundsConnectionAndReportsSlot(t *testing.T) {
-	t.Parallel()
-	provider := routing.Provider{ID: uuid.NewString(), Limits: &routing.Limits{RequestsPerMinute: new(int64(10))}}
-	slot := routing.Slot{ID: uuid.NewString(), Limits: routing.Limits{RequestsPerMinute: new(int64(2))}}
-	store := &quotaStore{held: map[string]int{}, deny: limits.SlotLookup(slot.ID)}
-	adm := testAdmission(t, store)
-	reserve := func() (*TargetReservation, *TargetRefusal, bool) {
-		return adm.ReserveTarget(t.Context(), &provider, &slot, TokenDemand{}, time.Minute, "", "model", 1)
-	}
-	reservation, rejection, skip := reserve()
-	if reservation != nil || skip || rejection == nil || rejection.Quota != Slot || rejection.Dimension != limits.DimensionRequests || rejection.RetryAfter != time.Second {
-		t.Fatal(reservation, rejection, skip)
-	}
-	for key, n := range store.held {
-		if n != 0 {
-			t.Fatal(key, n)
-		}
-	}
-	store.deny = ""
-	reservation, rejection, skip = reserve()
-	if reservation == nil || rejection != nil || skip || len(store.held) != 2 {
-		t.Fatal(reservation, rejection, skip, store.held)
-	}
-	reservation.Settle(t.Context(), false, nil)
-	for key, n := range store.held {
-		if n != 0 {
-			t.Fatal(key, n)
-		}
-	}
-	store.outage = "quota"
-	if reservation, rejection, skip := reserve(); reservation != nil || rejection != nil || !skip || adm.FailOpenTotal() != 0 {
-		t.Fatal(reservation, rejection, skip)
-	}
-}

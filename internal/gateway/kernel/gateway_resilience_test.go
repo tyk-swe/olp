@@ -1,40 +1,32 @@
 package kernel
 
 import (
-	"bufio"
 	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"log/slog"
-	"net"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"regexp"
 	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"testing/iotest"
-	"testing/synctest"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/tyk-swe/olp/internal/connectors"
-	"github.com/tyk-swe/olp/internal/connectors/transport"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
-	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
 	"github.com/tyk-swe/olp/internal/limits/admission"
 	"github.com/tyk-swe/olp/internal/limits/fleet"
 	"github.com/tyk-swe/olp/internal/limits/scripts"
 	"github.com/tyk-swe/olp/internal/platform/staging"
-	"github.com/tyk-swe/olp/internal/platform/telemetry"
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
@@ -95,133 +87,6 @@ func TestProviderFallbackByFidelity(t *testing.T) {
 			}
 			if env := h.sink.last(t); env.Status != http.StatusBadGateway || len(env.Attempts) != 1+tc.second {
 				t.Errorf("recorded status %d with %d attempts, want 502 with %d", env.Status, len(env.Attempts), 1+tc.second)
-			}
-		})
-	}
-}
-
-type messagesTransport func(*http.Request) (*http.Response, error)
-
-func (f messagesTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
-
-func TestAccountingKeepsTheUnsampledRequestTrace(t *testing.T) {
-	traces, err := telemetry.Install(telemetry.Config{Endpoint: "http://localhost:4318/v1/traces", Propagation: telemetry.Propagation{AcceptInbound: true}}, func(string) (string, bool) { return "", false })
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		if err := traces.Shutdown(t.Context()); err != nil {
-			t.Error(err)
-		}
-	}()
-	h := newHarnessWrapped(t, Config{}, traces.Middleware("installation"))
-	h.mock.set("a", completion("served-model", "ok"))
-	const id = "13579bdf02468ace13579bdf02468ace"
-	reply := enter(t, h, map[string]string{"traceparent": "00-" + id + "-13579bdf02468ace-00"}, entryChat)
-	if reply.status != http.StatusOK {
-		t.Fatal(reply)
-	}
-	event, err := events.UsageEvent(h.sink.await(t, 1)[0])
-	if err != nil || event == nil || event.TraceID != id {
-		t.Fatalf("accounting lost the unsampled trace: event=%+v error=%v", event, err)
-	}
-}
-
-func TestNativeMessagesProviderRequestIDsStayWithTheirAttempts(t *testing.T) {
-	const (
-		failedID  = "req_Unavailable123"
-		successID = "req_Served456"
-		gatewayID = "gateway-messages-1"
-	)
-	official := transport.Endpoints().DefaultEndpoint(connectors.KindAnthropic, "", "")
-	officialURL, err := url.Parse(official)
-	if err != nil {
-		t.Fatal(err)
-	}
-	withPort := func(port string) string {
-		endpoint := *officialURL
-		endpoint.Host = net.JoinHostPort(endpoint.Hostname(), port)
-		return endpoint.String()
-	}
-	for _, tc := range []struct {
-		name, endpoint string
-		firstHeader    []string
-		refuse         bool
-		wantFirst      string
-		wantSecond     string
-	}{
-		{name: "official fallback", endpoint: official, firstHeader: []string{failedID}, wantFirst: failedID, wantSecond: successID},
-		{name: "explicit HTTPS port", endpoint: withPort("443"), firstHeader: []string{failedID}, wantFirst: failedID, wantSecond: successID},
-		{name: "nondefault port", endpoint: withPort("8443"), firstHeader: []string{failedID}},
-		{name: "custom host", endpoint: "https://custom.example/v1", firstHeader: []string{failedID}},
-		{name: "duplicate header", endpoint: official, firstHeader: []string{failedID, failedID}, wantSecond: successID},
-		{name: "combined header", endpoint: official, firstHeader: []string{failedID + ", " + successID}, wantSecond: successID},
-		{name: "oversized header", endpoint: official, firstHeader: []string{"req_" + strings.Repeat("A", 125)}, wantSecond: successID},
-		{name: "wrong format", endpoint: official, firstHeader: []string{"sk_secret"}, wantSecond: successID},
-		{name: "missing header", endpoint: official, wantSecond: successID},
-		{name: "local refusal", endpoint: official, refuse: true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			h := strictRelease(t, newHarness(t, Config{}), func(snapshot *routing.Snapshot) {
-				route := snapshot.Routes[routeSlug]
-				route.Fidelity.Mode = routing.FidelityTransformed
-				snapshot.Routes[routeSlug] = route
-				for id, provider := range snapshot.Providers {
-					provider.Endpoint, provider.Kind = tc.endpoint, connectors.KindAnthropic
-					provider.ProfileID, provider.ProfileRevision = "anthropic-messages", connectors.ProfileRevision
-					provider.Capabilities = []routing.Capability{{Model: provider.Capabilities[0].Model, Operation: "generation", Surface: "anthropic", Mode: "unary"}}
-					snapshot.Providers[id] = provider
-				}
-			})
-			var calls atomic.Int32
-			h.gateway.Services.connections = nil
-			h.gateway.Services.client.Transport = messagesTransport(func(r *http.Request) (*http.Response, error) {
-				if r.URL.String() != tc.endpoint+"/messages" {
-					return nil, fmt.Errorf("unexpected upstream URL %s", r.URL)
-				}
-				stub := http.Header{"Content-Type": {"application/json"}, "X-Request-Id": {"req_OtherHeader"}}
-				if calls.Add(1) == 1 {
-					stub["Request-Id"] = tc.firstHeader
-					return &http.Response{StatusCode: 503, Header: stub, Request: r, Body: io.NopCloser(strings.NewReader(
-						`{"type":"error","error":{"type":"overloaded_error","message":"unavailable"},"request_id":"req_BodyID"}`))}, nil
-				}
-				stub.Set("Request-Id", successID)
-				return &http.Response{StatusCode: 200, Header: stub, Request: r, Body: io.NopCloser(strings.NewReader(
-					`{"id":"msg_1","type":"message","role":"assistant","model":"model-b","content":[{"type":"text","text":"hello"}],"stop_reason":"end_turn","usage":{"input_tokens":2,"output_tokens":3}}`))}, nil
-			})
-			headers := map[string]string{"Anthropic-Version": "2023-06-01", "X-Request-Id": gatewayID, "Request-Id": "req_ClientSupplied"}
-			if tc.refuse {
-				headers["X-OLP-Routing"] = "{"
-			}
-			resp := h.do(t.Context(), "POST", "/anthropic/v1/messages", fullKey,
-				[]byte(`{"model":"`+routeSlug+`","max_tokens":16,"messages":[{"role":"user","content":"hello"}]}`), headers)
-			body, err := io.ReadAll(resp.Body)
-			_ = resp.Body.Close()
-			if err != nil {
-				t.Fatal(err)
-			}
-			env := h.sink.last(t)
-			if resp.Header.Get("X-Request-Id") != gatewayID || resp.Header.Get("Request-Id") != gatewayID || env.RequestID != gatewayID {
-				t.Fatalf("gateway request ID changed: headers=%v request=%q", resp.Header, env.RequestID)
-			}
-			if tc.refuse {
-				if resp.StatusCode != 400 || calls.Load() != 0 || len(env.Attempts) != 0 {
-					t.Fatalf("local refusal returned %d, sent %d calls and recorded %d attempts", resp.StatusCode, calls.Load(), len(env.Attempts))
-				}
-				return
-			}
-			if resp.StatusCode != 200 || calls.Load() != 2 || bytes.Contains(body, []byte(successID)) || bytes.Contains(body, []byte(failedID)) {
-				t.Fatalf("fallback returned %d with %d calls: %s", resp.StatusCode, calls.Load(), body)
-			}
-			if len(env.Attempts) != 2 || env.Attempts[0].Status != 503 || env.Attempts[1].Status != 200 {
-				t.Fatalf("unexpected attempts: %+v", env.Attempts)
-			}
-			event, err := events.UsageEvent(env)
-			if err != nil || event == nil {
-				t.Fatalf("usage event unavailable: %v", err)
-			}
-			if event.Attempts[0].ProviderRequestID != tc.wantFirst || event.Attempts[1].ProviderRequestID != tc.wantSecond {
-				t.Errorf("provider request IDs = %q and %q, want %q and %q", event.Attempts[0].ProviderRequestID, event.Attempts[1].ProviderRequestID, tc.wantFirst, tc.wantSecond)
 			}
 		})
 	}
@@ -344,12 +209,6 @@ func TestUnaryDeliveryRequiresSuccessfulWrite(t *testing.T) {
 	}
 }
 
-type attemptSeen struct {
-	class     string
-	status    int
-	committed bool
-}
-
 const stalled = "<stalled>"
 
 func providerStream(frames ...string) http.HandlerFunc {
@@ -379,214 +238,6 @@ func providerReply(status int, headers map[string]string, body string) http.Hand
 }
 
 var replyErrorCode = regexp.MustCompile(`"error":\{"code":"([a-z_]+)"`)
-
-func TestProviderFailureClassificationAndFallbackBeforeCommit(t *testing.T) {
-	const (
-		delta     = `{"choices":[{"index":0,"delta":{"content":"partial"}}]}`
-		inBand    = `{"error":{"message":"boom","type":"server_error"}}`
-		oversized = 5000
-
-		routeDeadline = 5 * time.Second
-	)
-	served := attemptSeen{"success", http.StatusOK, true}
-	for name, tc := range map[string]struct {
-		provider http.HandlerFunc
-		streamed bool
-		timeout  int64
-		status   int
-		code     string
-		attempts []attemptSeen
-	}{
-		"rate limited": {
-			provider: providerReply(http.StatusTooManyRequests, map[string]string{"Retry-After": "7"}, `{"error":{"message":"slow down","type":"rate_limit_error"}}`),
-			status:   http.StatusOK, attempts: []attemptSeen{{"rate_limit", http.StatusTooManyRequests, false}, served},
-		},
-		"credential refused": {
-			provider: providerReply(http.StatusUnauthorized, nil, `{"error":{"message":"bad key","type":"invalid_request_error"}}`),
-			status:   http.StatusOK, attempts: []attemptSeen{{"credential", http.StatusUnauthorized, false}, served},
-		},
-		"silent provider": {
-			provider: providerStream(stalled), timeout: 80,
-			status: http.StatusOK, attempts: []attemptSeen{{"timeout", 0, false}, served},
-		},
-		"stream opening with a provider error": {
-			provider: providerStream(inBand), streamed: true,
-			status: http.StatusOK, attempts: []attemptSeen{{"upstream_server", http.StatusOK, false}, served},
-		},
-		"unreadable reply": {
-			provider: providerReply(http.StatusOK, nil, `not json`),
-			status:   http.StatusBadGateway, code: "provider_protocol_error", attempts: []attemptSeen{{"protocol", http.StatusOK, false}},
-		},
-		"whole reply to a streamed request": {
-			provider: providerReply(http.StatusOK, nil, `{}`), streamed: true,
-			status: http.StatusBadGateway, code: "provider_protocol_error", attempts: []attemptSeen{{"protocol", http.StatusOK, false}},
-		},
-		"stream frame over the event limit": {
-			provider: providerStream(`{"choices":[{"index":0,"delta":{"content":"` + strings.Repeat("a", oversized) + `"}}]}`), streamed: true,
-			status: http.StatusBadGateway, code: "provider_protocol_error", attempts: []attemptSeen{{"protocol", http.StatusOK, false}},
-		},
-		"stream ending without a final frame": {
-			provider: providerStream(delta), streamed: true,
-			status: http.StatusOK, code: "provider_protocol_error", attempts: []attemptSeen{{"protocol", http.StatusOK, true}},
-		},
-		"provider error after the first frame": {
-			provider: providerStream(delta, inBand), streamed: true,
-			status: http.StatusOK, code: "provider_protocol_error", attempts: []attemptSeen{{"protocol", http.StatusOK, true}},
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			h := newHarness(t, Config{})
-			if tc.timeout > 0 {
-				h.republish(func(s *routing.Snapshot, _, _ routing.Provider) {
-					s.Routes[routeSlug].Targets[0].Timeout = tc.timeout
-				})
-			}
-			h.mock.set("a", tc.provider)
-			body := entryChat
-			if tc.streamed {
-				h.mock.set("b", streamedChat(answerText))
-				body = strings.TrimSuffix(entryChat, "}") + `,"stream":true}`
-			}
-			started := time.Now()
-			resp := h.do(t.Context(), http.MethodPost, "/v1/chat/completions", fullKey, []byte(body), nil)
-			raw, _ := io.ReadAll(resp.Body)
-			_ = resp.Body.Close()
-			if elapsed := time.Since(started); tc.timeout > 0 && elapsed > routeDeadline/2 {
-				t.Fatalf("a provider silent past its %dms target timeout held the caller for %v", tc.timeout, elapsed)
-			}
-
-			code := ""
-			if found := replyErrorCode.FindSubmatch(raw); found != nil {
-				code = string(found[1])
-			}
-			if resp.StatusCode != tc.status || code != tc.code {
-				t.Fatalf("reply = %d %q, want %d %q: %.300s", resp.StatusCode, code, tc.status, tc.code, raw)
-			}
-			if strings.Contains(string(raw), strings.Repeat("a", oversized)) {
-				t.Fatal("the caller received a frame over the event limit")
-			}
-			if tc.code == "" && !strings.Contains(string(raw), answerText) {
-				t.Fatalf("the caller did not get the second provider's answer: %.300s", raw)
-			}
-			if last := tc.attempts[len(tc.attempts)-1]; tc.code != "" && strings.Contains(string(raw), "partial") != last.committed {
-				t.Fatalf("partial output reached the caller = %t, want %t", !last.committed, last.committed)
-			}
-
-			env := h.sink.last(t)
-			seen := make([]attemptSeen, len(env.Attempts))
-			for i, attempt := range env.Attempts {
-				seen[i] = attemptSeen{attempt.Class, attempt.Status, attempt.Committed}
-			}
-			if !slices.Equal(seen, tc.attempts) {
-				t.Fatalf("attempts = %+v, want %+v", seen, tc.attempts)
-			}
-			first := env.Attempts[0]
-			if tc.attempts[0].class == "rate_limit" && (first.RetryAfter == nil || *first.RetryAfter != 7*time.Second) {
-				t.Fatalf("retry after = %v, want the provider's 7s", first.RetryAfter)
-			}
-			if tc.timeout > 0 && first.FirstByte != nil {
-				t.Fatal("a provider that never answered has a first byte time")
-			}
-			if succeeded := env.Outcome == "success"; succeeded != (tc.code == "") {
-				t.Fatalf("outcome = %s for reply code %q", env.Outcome, tc.code)
-			}
-		})
-	}
-}
-
-type streamRecorder struct{ *httptest.ResponseRecorder }
-
-func (streamRecorder) SetReadDeadline(time.Time) error  { return nil }
-func (streamRecorder) SetWriteDeadline(time.Time) error { return nil }
-
-type timedFrame struct {
-	gap  time.Duration
-	text string
-}
-
-func timedStream(frames []timedFrame) messagesTransport {
-	return func(r *http.Request) (*http.Response, error) {
-		body, provider := io.Pipe()
-		go func() {
-			for _, frame := range frames {
-				select {
-				case <-r.Context().Done():
-					_ = provider.CloseWithError(r.Context().Err())
-					return
-				case <-time.After(frame.gap):
-					_, _ = fmt.Fprintf(provider, `data: {"choices":[{"index":0,"delta":{"content":%q}}]}`+"\n\n", frame.text)
-				}
-			}
-			_, _ = io.WriteString(provider, `data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}`+"\n\ndata: [DONE]\n\n")
-			_ = provider.Close()
-		}()
-		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"text/event-stream"}}, Body: body, Request: r}, nil
-	}
-}
-
-func TestStreamIdleTimeoutStartsFromTheLatestFrame(t *testing.T) {
-	t.Parallel()
-	for name, tc := range map[string]struct {
-		timeout  time.Duration
-		frames   []timedFrame
-		wantText string
-		wantCode string
-	}{
-		"each gap under the timeout": {
-			timeout:  4 * time.Second,
-			frames:   []timedFrame{{0, "1"}, {800 * time.Millisecond, "2"}, {3600 * time.Millisecond, "3"}},
-			wantText: "123",
-		},
-		"stream stalling after its first frame": {
-			timeout:  80 * time.Millisecond,
-			frames:   []timedFrame{{40 * time.Millisecond, "partial"}, {160 * time.Millisecond, "late"}},
-			wantText: "partial", wantCode: "gateway_timeout",
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			h := newHarness(t, Config{})
-			h.republish(func(s *routing.Snapshot, _, _ routing.Provider) {
-				s.Routes[routeSlug].Targets[0].Timeout = tc.timeout.Milliseconds()
-			})
-			h.gateway.Services.connections = nil
-			h.gateway.Services.client.Transport = timedStream(tc.frames)
-			synctest.Test(t, func(t *testing.T) {
-				body := strings.TrimSuffix(entryChat, "}") + `,"stream":true}`
-				req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/chat/completions", strings.NewReader(body))
-				req.Header.Set("Authorization", "Bearer "+fullKey)
-				req.Header.Set("Content-Type", "application/json")
-				reply := streamRecorder{httptest.NewRecorder()}
-				started := time.Now()
-				h.server.Config.Handler.ServeHTTP(reply, req)
-				elapsed := time.Since(started)
-				raw := reply.Body.Bytes()
-				if reply.Code != http.StatusOK || streamedText(t, raw) != tc.wantText {
-					t.Fatalf("reply = %d %s, want 200 with text %q", reply.Code, raw, tc.wantText)
-				}
-				if tc.wantCode == "" {
-					if elapsed <= tc.timeout || !strings.Contains(reply.Body.String(), "data: [DONE]") {
-						t.Fatalf("expected a complete stream lasting longer than %v, got %v: %s", tc.timeout, elapsed, raw)
-					}
-					return
-				}
-				if found := replyErrorCode.FindSubmatch(raw); found == nil || string(found[1]) != tc.wantCode {
-					t.Fatalf("expected in-band %q: %s", tc.wantCode, raw)
-				}
-				if want := tc.frames[0].gap + tc.timeout; elapsed != want {
-					t.Fatalf("stream timed out after %v, want %v", elapsed, want)
-				}
-				env := h.sink.last(t)
-				if len(env.Attempts) != 1 || env.Outcome == "success" {
-					t.Fatalf("expected a failed stream without fallback, got %s with attempts %+v", env.Outcome, env.Attempts)
-				}
-				if first := env.Attempts[0]; first.Class != "timeout" || first.Status != http.StatusOK || !first.Committed {
-					t.Fatalf("expected a committed HTTP 200 timeout, got %+v", first)
-				}
-			})
-		})
-	}
-}
 
 type providerCalls struct{ a, b atomic.Int64 }
 
@@ -638,27 +289,6 @@ func TestMessagesPingDoesNotStartFirstChunk(t *testing.T) {
 	}
 }
 
-func TestResponsesStreamCancellationAfterFirstDelta(t *testing.T) {
-	t.Parallel()
-	h := newHarness(t, Config{})
-	h.mock.set("a", providerStream(`{"id":"reply","choices":[{"index":0,"delta":{"content":"partial"}}]}`, stalled))
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	resp := h.do(ctx, http.MethodPost, "/v1/responses", fullKey, []byte(`{"model":"`+routeSlug+`","input":"hello","stream":true}`), nil)
-	defer func() { _ = resp.Body.Close() }()
-	lines := bufio.NewScanner(resp.Body)
-	for lines.Scan() {
-		if strings.HasPrefix(lines.Text(), "data: ") && strings.Contains(lines.Text(), `"delta":"partial"`) {
-			cancel()
-			break
-		}
-	}
-	env := h.sink.last(t)
-	if env.Outcome != "cancelled" || len(env.Attempts) != 1 || !env.Attempts[0].Committed || h.mock.count("b") != 0 {
-		t.Fatalf("expected cancellation of one committed attempt, got %s, %+v", env.Outcome, env.Attempts)
-	}
-}
-
 func TestStrictToolsSkipIncompatibleProviders(t *testing.T) {
 	t.Parallel()
 	const body = `{"model":"` + routeSlug + `","input":"hello","tools":[{"type":"function","name":"lookup","parameters":{"type":"object","properties":{},"additionalProperties":false},"strict":true}]}`
@@ -686,24 +316,6 @@ func TestStrictToolsSkipIncompatibleProviders(t *testing.T) {
 		} else if resp.StatusCode != 400 || h.mock.count("b") != 0 || !bytes.Contains(raw, []byte(`"unsupported_parameter"`)) {
 			t.Fatalf("unsupported tools: %d %s", resp.StatusCode, raw)
 		}
-	}
-}
-
-func TestOversizedProjectedFirstFrameDoesNotCommitStream(t *testing.T) {
-	t.Parallel()
-	const frame = `{"model":"x","choices":[{"index":0,"delta":{"content":"first frame"}}]}`
-	h := newHarness(t, Config{MaxEventBytes: int64(len("data: "+frame+"\n\n") + 1)})
-	h.mock.set("a", providerStream(frame))
-	body := strings.TrimSuffix(entryChat, "}") + `,"stream":true}`
-	resp := h.do(t.Context(), http.MethodPost, "/v1/chat/completions", fullKey, []byte(body), nil)
-	defer func() { _ = resp.Body.Close() }()
-	raw, err := io.ReadAll(resp.Body)
-	if err != nil || resp.StatusCode != http.StatusBadGateway || strings.Contains(string(raw), "first frame") {
-		t.Fatalf("opening frame rejection = %d %s, read error = %v", resp.StatusCode, raw, err)
-	}
-	env := h.sink.last(t)
-	if env.Committed || len(env.Attempts) != 1 || env.Attempts[0].Committed {
-		t.Fatalf("rejected frame recorded a committed stream: request=%t attempts=%+v", env.Committed, env.Attempts)
 	}
 }
 

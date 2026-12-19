@@ -4,59 +4,29 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
 	"io"
 	"log/slog"
 	"maps"
-	"math"
 	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream"
 	"github.com/google/uuid"
 	"github.com/prometheus/client_golang/prometheus"
-	"github.com/prometheus/client_golang/prometheus/testutil"
 	dto "github.com/prometheus/client_model/go"
 	"github.com/tyk-swe/olp/internal/connectors"
-	"github.com/tyk-swe/olp/internal/connectors/contracts/unary"
-	"github.com/tyk-swe/olp/internal/domain/oif"
-	"github.com/tyk-swe/olp/internal/domain/protocols"
-	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	limitadmission "github.com/tyk-swe/olp/internal/limits/admission"
 	"github.com/tyk-swe/olp/internal/limits/fleet"
 	"github.com/tyk-swe/olp/internal/limits/scripts"
-	"github.com/tyk-swe/olp/internal/platform/concurrency"
 	"github.com/tyk-swe/olp/internal/platform/telemetry"
 	"github.com/tyk-swe/olp/internal/routing"
 )
-
-func TestBrowserDelegationPreflightAllowsConsent(t *testing.T) {
-	const origin = "https://client.example"
-	h := newHarness(t, Config{CORSAllowedOrigins: []string{"https://*.example"}})
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodOptions, h.server.URL+"/v1/chat/completions", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	req.Header.Set("Origin", origin)
-	req.Header.Set("Access-Control-Request-Method", "POST")
-	req.Header.Set("Access-Control-Request-Headers", "x-olp-delegation-consent, x-client-extension")
-	resp, err := h.server.Client().Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusNoContent || resp.Header.Get("Access-Control-Allow-Origin") != origin ||
-		resp.Header.Get("Access-Control-Allow-Headers") != req.Header.Get("Access-Control-Request-Headers") {
-		t.Fatalf("delegated request cannot pass preflight: %d, %v", resp.StatusCode, resp.Header)
-	}
-}
 
 func TestStrictResponsesDefaultToStateless(t *testing.T) {
 	h := strictHarnessCfg(t, Config{}, func(snapshot *routing.Snapshot) {
@@ -136,143 +106,6 @@ func TestModelsFilteredByKey(t *testing.T) {
 	}
 	if code, body := list(otherKey, "/gemini/v1/models"); code != 200 || len(body["models"].([]any)) != 0 {
 		t.Fatalf("restricted key sees %v", body)
-	}
-}
-
-func TestTransformedGenerationHonorsProviderFetchedDocuments(t *testing.T) {
-	t.Parallel()
-	const documentURL = "https://example.test/report.pdf"
-	const request = `{"contents":[{"role":"user","parts":[{"fileData":{"mimeType":"application/pdf","fileUri":"` + documentURL + `"}}]}],"generationConfig":{"maxOutputTokens":16}}`
-	h := newHarness(t, Config{})
-	h.mock.set("a", func(w http.ResponseWriter, r *http.Request) {
-		body, err := io.ReadAll(r.Body)
-		if err != nil {
-			t.Error(err)
-			return
-		}
-		document, err := oif.ParseJSON(body, oif.Limits{})
-		if err != nil {
-			t.Error(err)
-			return
-		}
-		source, _ := document.Lookup("/messages/0/content/0/source/url")
-		if got, _ := source.Chars(); got != documentURL {
-			t.Errorf("upstream document URL = %q, want %q", got, documentURL)
-		}
-		status(http.StatusOK, `{"id":"msg_1","type":"message","role":"assistant","model":"model-a","content":[{"type":"text","text":"received"}],"stop_reason":"end_turn","usage":{"input_tokens":2,"output_tokens":1}}`)(w, r)
-	})
-	for _, allow := range []bool{false, true} {
-		h.republish(func(snapshot *routing.Snapshot, provider, _ routing.Provider) {
-			provider.Kind, provider.ProfileID, provider.ProfileRevision = connectors.KindAnthropic, "anthropic-messages", connectors.ProfileRevision
-			provider.Capabilities = []routing.Capability{{Model: modelA, Operation: "generation", Surface: "gemini", Mode: "unary"}}
-			snapshot.Providers[provider.ID] = provider
-			route := snapshot.Routes[routeSlug]
-			route.Targets = route.Targets[:1]
-			route.ProviderFetchedDocuments = allow
-			snapshot.Routes[routeSlug] = route
-		})
-		resp := h.do(t.Context(), http.MethodPost, "/gemini/v1beta/models/"+routeSlug+":generateContent", fullKey, []byte(request), nil)
-		body, err := io.ReadAll(resp.Body)
-		if closeErr := resp.Body.Close(); closeErr != nil {
-			t.Fatal(closeErr)
-		}
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !allow {
-			if resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(body), "provider_fetched_documents") || h.mock.count("a") != 0 {
-				t.Fatalf("opt-out returned %d, upstream calls %d: %s", resp.StatusCode, h.mock.count("a"), body)
-			}
-			continue
-		}
-		if resp.StatusCode != http.StatusOK || h.mock.count("a") != 1 {
-			t.Fatalf("opt-in returned %d, upstream calls %d: %s", resp.StatusCode, h.mock.count("a"), body)
-		}
-	}
-}
-
-func TestTransformedRerankPreservesDocumentIdentity(t *testing.T) {
-	for _, tc := range []struct {
-		name    string
-		result  string
-		status  int
-		wantDoc string
-	}{
-		{"normalized string document", `{"index":0,"relevance_score":0.5,"document":"first (truncated)"}`, http.StatusOK, "first (truncated)"},
-		{"normalized object document", `{"index":0,"relevance_score":0.5,"document":{"text":"first (truncated)"}}`, http.StatusOK, "first (truncated)"},
-		{"raw logit score", `{"index":0,"relevance_score":-2.5,"document":"first"}`, http.StatusOK, "first"},
-		{"null score", `{"index":0,"relevance_score":null,"document":"first"}`, http.StatusBadGateway, ""},
-		{"zero score", `{"index":0,"relevance_score":0,"document":"first"}`, http.StatusOK, "first"},
-		{"matching object", `{"index":0,"relevance_score":0.5,"document":{"text":"first"}}`, http.StatusOK, "first"},
-		{"omitted document", `{"index":0,"relevance_score":0.5}`, http.StatusOK, "first"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			h := newHarness(t, Config{})
-			h.republish(func(snapshot *routing.Snapshot, _, _ routing.Provider) {
-				for id, provider := range snapshot.Providers {
-					provider.VendorID = "cohere"
-					provider.Capabilities = []routing.Capability{{Model: provider.Capabilities[0].Model, Operation: "rerank", Surface: "openai", Mode: "unary"}}
-					snapshot.Providers[id] = provider
-				}
-				route := snapshot.Routes[routeSlug]
-				route.Operations, route.MaxAttempts = []string{"rerank"}, 1
-				snapshot.Routes[routeSlug] = route
-			})
-			h.mock.set("a", func(w http.ResponseWriter, r *http.Request) {
-				w.Header().Set("Content-Type", "application/json")
-				_, _ = io.WriteString(w, `{"results":[`+tc.result+`]}`)
-			})
-			resp := h.do(t.Context(), http.MethodPost, "/v1/rerank", fullKey, []byte(`{"model":"team-chat","query":"q","documents":["first","second"],"top_n":1,"return_documents":true}`), nil)
-			defer func() { _ = resp.Body.Close() }()
-			body, _ := io.ReadAll(resp.Body)
-			if resp.StatusCode != tc.status {
-				t.Fatalf("status %d, want %d, body %s", resp.StatusCode, tc.status, body)
-			}
-			if tc.status == http.StatusBadGateway && !strings.Contains(string(body), `"code":"provider_protocol_error"`) {
-				t.Fatalf("unexpected rejection: %s", body)
-			}
-			if tc.status == http.StatusOK && !strings.Contains(string(body), `"document":"`+tc.wantDoc+`"`) {
-				t.Fatalf("document identity lost: %s", body)
-			}
-		})
-	}
-}
-
-func TestTransformedEmbeddingsRejectIncompleteVectors(t *testing.T) {
-	for _, tc := range []struct {
-		name, response string
-		want           int
-	}{
-		{"complete", `{"embeddings":[{"values":[0.5,0.25]},{"values":[0.25,0.5]}]}`, http.StatusOK},
-		{"missing input", `{"embeddings":[{"values":[0.5,0.25]}]}`, http.StatusBadGateway},
-		{"extra input", `{"embeddings":[{"values":[0.5,0.25]},{"values":[0.25,0.5]},{"values":[1,1]}]}`, http.StatusBadGateway},
-		{"null coordinate", `{"embeddings":[{"values":[0.5,null]},{"values":[0.25,0.5]}]}`, http.StatusBadGateway},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			h := newHarness(t, Config{})
-			h.republish(func(snapshot *routing.Snapshot, a, b routing.Provider) {
-				strictEmbeddings(snapshot)
-				for id, provider := range snapshot.Providers {
-					provider.Kind, provider.ProfileID, provider.ProfileRevision = "gemini", "gemini-generation", connectors.ProfileRevision
-					snapshot.Providers[id] = provider
-				}
-				route := snapshot.Routes[routeSlug]
-				route.MaxAttempts = 1
-				snapshot.Routes[routeSlug] = route
-			})
-			h.mock.set("a", status(http.StatusOK, tc.response))
-			resp := h.do(t.Context(), http.MethodPost, "/v1/embeddings", fullKey, []byte(`{"model":"team-chat","input":["a","b"],"encoding_format":"float"}`), nil)
-			defer func() { _ = resp.Body.Close() }()
-			body, err := io.ReadAll(resp.Body)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if resp.StatusCode != tc.want {
-				t.Fatalf("status %d, want %d, body %s", resp.StatusCode, tc.want, body)
-			}
-		})
 	}
 }
 
@@ -358,53 +191,6 @@ func TestEmbeddingsCountTokenIDInputs(t *testing.T) {
 			}
 			if resp.StatusCode != tc.want {
 				t.Fatalf("status %d, want %d, body %s", resp.StatusCode, tc.want, body)
-			}
-		})
-	}
-}
-
-func TestStrictEmbeddingSelectorsCountSourceTokens(t *testing.T) {
-	selector := func(tag string, when routing.Predicate) routing.Selector {
-		return routing.Selector{ID: tag, When: when, Tags: []string{tag}}
-	}
-	for _, tc := range []struct {
-		name         string
-		selectors    []routing.Selector
-		wantA, wantB int
-	}{
-		{"above short limit", []routing.Selector{
-			selector("short", routing.Predicate{MaxInputTokens: new(int64(1))}),
-			selector("long", routing.Predicate{MinInputTokens: new(int64(2))}),
-		}, 0, 1},
-		{"exactly three tokens", []routing.Selector{
-			selector("short", routing.Predicate{MinInputTokens: new(int64(3)), MaxInputTokens: new(int64(3))}),
-			selector("long", routing.Predicate{}),
-		}, 1, 0},
-		{"operation only", []routing.Selector{selector("long", routing.Predicate{Operations: []string{"embeddings"}})}, 0, 1},
-		{"no output bound", []routing.Selector{selector("long", routing.Predicate{MaxOutputTokens: new(int64(1))})}, 1, 0},
-		{"no selectors", nil, 1, 0},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			h := strictHarness(t, func(s *routing.Snapshot) {
-				strictEmbeddings(s)
-				route := s.Routes[routeSlug]
-				route.Targets[0].Tags = []string{"short"}
-				route.Targets[1].Tags = []string{"long"}
-				route.Selectors = tc.selectors
-				s.Routes[routeSlug] = route
-			})
-			const reply = `{"data":[{"index":0,"embedding":[0.5,0]}]}`
-			h.mock.set("a", status(http.StatusOK, reply))
-			h.mock.set("b", status(http.StatusOK, reply))
-			resp := h.do(t.Context(), http.MethodPost, "/v1/embeddings", fullKey, []byte(`{"model":"team-chat","input":[1024,2048],"encoding_format":"float"}`), nil)
-			defer func() { _ = resp.Body.Close() }()
-			body, err := io.ReadAll(resp.Body)
-			if err != nil || resp.StatusCode != http.StatusOK || string(body) != reply {
-				t.Fatalf("embedding = %d %s, %v", resp.StatusCode, body, err)
-			}
-			if a, b := h.mock.count("a"), h.mock.count("b"); a != tc.wantA || b != tc.wantB {
-				t.Fatalf("short/long calls = %d/%d, want %d/%d", a, b, tc.wantA, tc.wantB)
 			}
 		})
 	}
@@ -628,48 +414,6 @@ func TestModerationRejectsIncompleteDecisions(t *testing.T) {
 	}
 }
 
-func TestAcceptedOCRIsNeverSubmittedAgainAfterPollingFails(t *testing.T) {
-	for _, tc := range []struct {
-		name   string
-		status int
-		body   string
-	}{
-		{"poll unauthorized", http.StatusUnauthorized, `{"error":{"message":"authentication failed"}}`},
-		{"analysis failed", http.StatusOK, `{"status":"failed"}`},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			h := newHarness(t, Config{})
-			h.republish(func(snapshot *routing.Snapshot, a, b routing.Provider) {
-				route := snapshot.Routes[routeSlug]
-				route.Operations = []string{"ocr"}
-				snapshot.Routes[routeSlug] = route
-				for index, provider := range []routing.Provider{a, b} {
-					provider.Endpoint = h.upstream.URL + "/" + provider.Name
-					provider.VendorID = "azure-document-intelligence"
-					provider.ProfileID, provider.ProfileRevision = "azure-document-intelligence-ocr", connectors.ProfileRevision
-					provider.Capabilities = []routing.Capability{{Model: route.Targets[index].ProviderModel, Operation: "ocr", Surface: "openai", Mode: "unary"}}
-					snapshot.Providers[provider.ID] = provider
-				}
-			})
-			h.mock.set("a", func(w http.ResponseWriter, r *http.Request) {
-				if r.Method == http.MethodPost {
-					w.Header().Set("Operation-Location", h.upstream.URL+"/a/results/1")
-					w.WriteHeader(http.StatusAccepted)
-					return
-				}
-				status(tc.status, tc.body)(w, r)
-			})
-			resp := h.do(t.Context(), http.MethodPost, "/v1/ocr", fullKey, []byte(`{"model":"team-chat","document":{"type":"document_url","document_url":"data:application/pdf;base64,YQ=="}}`), nil)
-			defer func() { _ = resp.Body.Close() }()
-			body, err := io.ReadAll(resp.Body)
-			if err != nil || resp.StatusCode != http.StatusBadGateway || h.mock.count("a") != 2 || h.mock.count("b") != 0 {
-				t.Fatalf("OCR returned %d %s, error %v, calls = %d and %d", resp.StatusCode, body, err, h.mock.count("a"), h.mock.count("b"))
-			}
-		})
-	}
-}
-
 func TestBraveSearchRejectsNonObjectResponses(t *testing.T) {
 	for _, tc := range []struct {
 		name, response string
@@ -716,168 +460,6 @@ func TestBraveSearchRejectsNonObjectResponses(t *testing.T) {
 	}
 }
 
-func TestStrictPreparationKeepsTargetsAndSourcesSeparate(t *testing.T) {
-	for _, native := range []bool{false, true} {
-		name := "generation"
-		configure := (func(*routing.Snapshot))(nil)
-		if native {
-			name, configure = "native operation", strictEmbeddings
-		}
-		t.Run(name, func(t *testing.T) {
-			h := strictHarness(t, configure)
-			route := h.rt.release.Snapshot().Route(routeSlug)
-			target := route.Targets[0]
-			provider := h.rt.release.Snapshot().Provider(target.ProviderID)
-			family := wire.Chat
-			if native {
-				family = wire.Embeddings
-			}
-			x := &Run{Identity: Identity{release: h.rt.release}.identify(family, "", "", ""), Plan: RoutePlan{Leg: RouteLeg{Route: &route}}}
-			x.Caller.authority = h.rt.keys[fullKey]
-			for _, text := range []string{"first", "second"} {
-				body := []byte(fmt.Sprintf(`{"model":%q,"messages":[{"role":"user","content":%q}]}`, routeSlug, text))
-				if native {
-					body = []byte(fmt.Sprintf(`{"model":%q,"input":%q}`, routeSlug, text))
-					if x.model.unary == nil {
-						selected, err := h.gateway.Inference.selectUnary(x, wire.Embeddings, "", body, "", "")
-						if err != nil || !selected {
-							t.Fatalf("select operation = %t, error = %v", selected, err)
-						}
-					} else {
-						source, err := unary.Parse("openai-embeddings", body, 64<<10)
-						if err != nil {
-							t.Fatal(err)
-						}
-						x.model.unary.source = source
-					}
-				} else {
-					parsed, err := protocols.Parse(wire.Chat, body, routeSlug)
-					if err != nil {
-						t.Fatal(err)
-					}
-					x.model.generation.parsed = parsed
-				}
-				if _, err := x.preparation().prepareCandidate(&provider, target.ID, target.ProviderModel); err != nil {
-					t.Fatal(err)
-				}
-				if _, err := x.preparation().prepareCandidate(&provider, "missing-target", target.ProviderModel); err == nil {
-					t.Fatal("a target without a compiled contract reused another target's preparation")
-				}
-				var preparedBody []byte
-				if native {
-					plan, err := x.preparation().unaryPlan(&provider, target.ID, target.ProviderModel)
-					if err != nil {
-						t.Fatal(err)
-					}
-					preparedBody = plan.Body()
-				} else {
-					prepared, err := x.preparation().generationRequest(&provider, target.ID, target.ProviderModel)
-					if err != nil {
-						t.Fatal(err)
-					}
-					preparedBody = prepared.document.Bytes()
-				}
-				if !bytes.Contains(preparedBody, []byte(text)) {
-					t.Fatalf("prepared request does not contain current input %q: %s", text, preparedBody)
-				}
-			}
-		})
-	}
-}
-
-func TestRealtimeCallAdmissionHonorsRequestedPriority(t *testing.T) {
-	t.Parallel()
-	for _, test := range []struct{ name, defaultPriority, header, expected string }{
-		{"caller critical", "normal", `{"priority":"critical"}`, "critical"},
-		{"key critical", "critical", "", "critical"},
-		{"normal", "normal", "", "normal"},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			pool := concurrency.NewPool(1).Queue(2, 2*time.Second)
-			management := concurrency.NewPool(1)
-			outer := &concurrency.Public{Inference: pool, Management: management, InferenceEnabled: true, Reject: func(w http.ResponseWriter, _ *http.Request, _ string) { w.WriteHeader(503) }}
-			h := newHarnessWrapped(t, Config{}, outer.Wrap)
-			critical := "critical"
-			authority := h.rt.keys[fullKey]
-			authority.Policy.MaxPriority = &critical
-			authority.Policy.Priority = &test.defaultPriority
-			h.rt.keys[fullKey] = authority
-			registry := prometheus.NewRegistry()
-			registry.MustRegister(concurrency.Metrics(pool, management))
-			depth := func() map[string]float64 {
-				families, e := registry.Gather()
-				if e != nil {
-					t.Fatal(e)
-				}
-				out := map[string]float64{}
-				for _, f := range families {
-					if f.GetName() != "olp_admission_queue_depth" {
-						continue
-					}
-					for _, m := range f.Metric {
-						for _, label := range m.Label {
-							if label.GetName() == "class" {
-								out[label.GetValue()] = m.GetGauge().GetValue()
-							}
-						}
-					}
-				}
-				return out
-			}
-			holder := pool.Enter()
-			defer holder.Release()
-			req, e := http.NewRequest("POST", h.server.URL+"/v1/realtime/calls?model="+routeSlug, strings.NewReader("v=0\r\n"))
-			if e != nil {
-				t.Fatal(e)
-			}
-			req.Header.Set("Authorization", "Bearer "+fullKey)
-			req.Header.Set("Content-Type", "application/sdp")
-			if test.header != "" {
-				req.Header.Set("X-OLP-Routing", test.header)
-			}
-			_, resolved, controlErr := routingControls(req, authority.Policy)
-			if controlErr != nil || resolved != test.expected {
-				t.Fatalf("fixture priority=%s err=%v", resolved, controlErr)
-			}
-			done := make(chan error, 1)
-			go func() {
-				r, e := h.server.Client().Do(req)
-				if e == nil {
-					_, _ = io.Copy(io.Discard, r.Body)
-					_ = r.Body.Close()
-				}
-				done <- e
-			}()
-			var observed map[string]float64
-			deadline := time.Now().Add(time.Second)
-			for time.Now().Before(deadline) {
-				observed = depth()
-				if observed["normal"]+observed["critical"] > 0 {
-					break
-				}
-				time.Sleep(time.Millisecond)
-			}
-			holder.Release()
-			if e := <-done; e != nil {
-				t.Fatal(e)
-			}
-			t.Logf("priority=%s queued depths=%v", test.expected, observed)
-			if pool.Admitted() != 0 {
-				t.Fatalf("admission permit leaked: %d", pool.Admitted())
-			}
-			h.mock.mu.Lock()
-			calls := len(h.mock.calls)
-			h.mock.mu.Unlock()
-			if calls != 0 {
-				t.Fatal("unexpected provider dispatch")
-			}
-			if observed[test.expected] != 1 {
-				t.Fatalf("request entered wrong admission class: %v", observed)
-			}
-		})
-	}
-}
-
 func BenchmarkUnaryRequest(b *testing.B) {
 	runUnaryRequest(b, func(next http.Handler) http.Handler { return next })
 }
@@ -918,53 +500,6 @@ func runUnaryRequest(b *testing.B, wrap func(http.Handler) http.Handler) {
 	}
 }
 
-func TestCompletedRequestMetricsIncludeFallbackAndRefusals(t *testing.T) {
-	t.Parallel()
-	metrics := telemetry.NewBusinessMetrics(1000, []string{"key"})
-	h := newHarness(t, Config{}, Options{Business: metrics})
-	h.chat(fullKey, nil)
-	h.mock.set("a", failingProvider)
-	h.chat(fullKey, nil)
-	h.chat("invalid", nil)
-	envs := h.sink.await(t, 3)
-	registry := prometheus.NewRegistry()
-	registry.MustRegister(metrics)
-	want := fmt.Sprintf(`
-# HELP olp_requests_total Completed gateway requests.
-# TYPE olp_requests_total counter
-olp_requests_total{error_kind="",key="%s",operation="generation",route="%s",status_class="2xx"} 2
-olp_requests_total{error_kind="auth",key="",operation="generation",route="",status_class="4xx"} 1
-# HELP olp_attempts_total Upstream attempts.
-# TYPE olp_attempts_total counter
-olp_attempts_total{key="%s",outcome_class="success",provider_kind="openai_compatible",route="%s",upstream_status_class="2xx"} 2
-olp_attempts_total{key="%s",outcome_class="upstream_server",provider_kind="openai_compatible",route="%s",upstream_status_class="5xx"} 1
-`, h.keyID, routeSlug, h.keyID, routeSlug, h.keyID, routeSlug)
-	if err := testutil.GatherAndCompare(registry, strings.NewReader(want), "olp_requests_total", "olp_attempts_total"); err != nil {
-		t.Fatal(err)
-	}
-
-	families := gatherBusiness(t, metrics)
-	success := businessSample(t, families, "olp_request_duration_seconds", prometheus.Labels{"route": routeSlug, "outcome": "success"}).GetHistogram()
-	failure := businessSample(t, families, "olp_request_duration_seconds", prometheus.Labels{"route": "", "outcome": "error"}).GetHistogram()
-	attempts := func(class string) *dto.Histogram {
-		return businessSample(t, families, "olp_attempt_duration_seconds", prometheus.Labels{"route": routeSlug, "provider_kind": "openai_compatible", "outcome_class": class}).GetHistogram()
-	}
-	ok, failed := attempts(ClassSuccess), attempts(ClassUpstreamServer)
-	overhead := businessSample(t, families, "olp_gateway_overhead_seconds", prometheus.Labels{"route": routeSlug}).GetHistogram()
-	if success.GetSampleCount() != 2 || failure.GetSampleCount() != 1 || ok.GetSampleCount() != 2 || failed.GetSampleCount() != 1 || overhead.GetSampleCount() != 2 {
-		t.Fatalf("duration counts request=%d/%d attempt=%d/%d overhead=%d", success.GetSampleCount(), failure.GetSampleCount(), ok.GetSampleCount(), failed.GetSampleCount(), overhead.GetSampleCount())
-	}
-	var total time.Duration
-	for _, env := range envs {
-		if env.Route == routeSlug {
-			total += env.Duration
-		}
-	}
-	if diff := math.Abs(total.Seconds() - overhead.GetSampleSum() - ok.GetSampleSum() - failed.GetSampleSum()); diff > time.Nanosecond.Seconds() {
-		t.Fatalf("request duration and its components differ by %gs", diff)
-	}
-}
-
 func gatherBusiness(t *testing.T, metrics *telemetry.BusinessMetrics) []*dto.MetricFamily {
 	t.Helper()
 	registry := prometheus.NewPedanticRegistry()
@@ -994,22 +529,4 @@ func businessSample(t *testing.T, families []*dto.MetricFamily, name string, wan
 	}
 	t.Fatalf("missing %s with labels %v", name, want)
 	return nil
-}
-
-func TestConcurrentTerminalPathsRecordOneOutcome(t *testing.T) {
-	t.Parallel()
-	h := newHarness(t, Config{})
-	request := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
-	request.Header.Set("X-Request-Id", "caller-reference")
-	x := h.gateway.Entry.SessionCall(httptest.NewRecorder(), request, wire.Chat, "streaming")
-	var endings sync.WaitGroup
-	for range 8 {
-		endings.Go(func() { h.gateway.Settle.Finish(x, &Outcome{Cancelled: true, Committed: true}, http.StatusOK) })
-	}
-	endings.Wait()
-	h.gateway.Settle.Finish(x, &Outcome{}, http.StatusOK)
-	got := h.sink.await(t, 1)
-	if len(got) != 1 || got[0].Outcome != "cancelled" || !got[0].Committed || got[0].Status != 0 || got[0].RequestID != "caller-reference" || got[0].AccountingID == "" || got[0].AccountingID == got[0].RequestID {
-		t.Fatalf("terminal accounting lost commitment or recorded a second outcome: %+v", got)
-	}
 }

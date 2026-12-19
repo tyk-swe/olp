@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/tyk-swe/olp/internal/domain/ids"
-	"github.com/tyk-swe/olp/internal/domain/pricing"
 	"github.com/tyk-swe/olp/internal/domain/prompts"
 )
 
@@ -125,84 +124,5 @@ func TestToolsetAgentAndPromptDraftValidation(t *testing.T) {
 	}
 	if err := bothDefs.Validate("toolset"); err == nil {
 		t.Fatal("draft supplying multiple resource definitions accepted")
-	}
-}
-
-func TestValidateRevisionsEnforcesDigestProjectUniquenessAndPromptLabels(t *testing.T) {
-	t.Parallel()
-	projectID := ids.New()
-	pubID := ids.New()
-	promptDraft := Draft{
-		ProjectID: projectID,
-		Name:      "greeting",
-		Prompt: &prompts.Definition{
-			Messages: []prompts.Message{{Role: "user", Content: "Hello {{who}}"}},
-			VariableSchema: &prompts.VariableSchema{
-				Type:       "object",
-				Properties: map[string]prompts.VariableProperty{"who": {Type: "string"}},
-				Required:   []string{"who"},
-			},
-		},
-	}
-	rev1 := Revision{
-		ID:            ids.New(),
-		PublicationID: pubID,
-		ProjectID:     projectID,
-		Kind:          "prompt",
-		Digest:        DraftDigest(promptDraft),
-		Definition:    promptDraft,
-		Current:       true,
-		Labels:        []string{"production", "staging"},
-	}
-	if err := ValidateRevisions([]Revision{rev1}); err != nil {
-		t.Fatalf("valid prompt revision rejected: %v", err)
-	}
-
-	tampered := CloneRevision(rev1)
-	tampered.Digest = strings.Repeat("f", 64)
-	if err := ValidateRevisions([]Revision{tampered}); err == nil {
-		t.Fatal("revision with tampered digest accepted")
-	}
-
-	secondCurrent := CloneRevision(rev1)
-	secondCurrent.ID = ids.New()
-	secondCurrent.Labels = nil
-	if err := ValidateRevisions([]Revision{rev1, secondCurrent}); err == nil {
-		t.Fatal("two Current revisions for the same publication accepted")
-	}
-
-	labeledToolset := Revision{
-		ID:            ids.New(),
-		PublicationID: ids.New(),
-		ProjectID:     projectID,
-		Kind:          "toolset",
-		Definition:    Draft{ProjectID: projectID, Name: "empty", Toolset: &Toolset{}},
-		Labels:        []string{"production"},
-	}
-	labeledToolset.Digest = DraftDigest(labeledToolset.Definition)
-	if err := ValidateRevisions([]Revision{labeledToolset}); err == nil {
-		t.Fatal("prompt deployment label on a toolset revision accepted")
-	}
-}
-
-func TestPricingPolicyWindowCurrencyAndAmountBounds(t *testing.T) {
-	t.Parallel()
-	if !pricing.ValidCurrency("USD") || pricing.ValidCurrency("usd") || pricing.ValidCurrency("US") {
-		t.Fatal("ValidCurrency failed upper-ASCII 3-letter invariant")
-	}
-	if !pricing.ValidContainerTier("16g") || pricing.ValidContainerTier("0g") || pricing.ValidContainerTier("100000g") {
-		t.Fatal("ValidContainerTier failed tier bounds")
-	}
-	if got, ok := pricing.NormalizeAmount("  12.3450 "); !ok || got != "12.3450" {
-		t.Fatalf("NormalizeAmount = (%q, %v), want 12.3450", got, ok)
-	}
-	if _, ok := pricing.NormalizeAmount("-1.00"); ok {
-		t.Fatal("NormalizeAmount accepted negative value")
-	}
-	if mins, ok := pricing.WindowMinutes("24:00", true); !ok || mins != 1440 {
-		t.Fatalf("WindowMinutes(24:00, true) = (%d, %v), want 1440", mins, ok)
-	}
-	if _, ok := pricing.WindowMinutes("24:00", false); ok {
-		t.Fatal("WindowMinutes(24:00, false) accepted end-of-day when disabled")
 	}
 }

@@ -1,4 +1,4 @@
-import type { ProviderResource, RetrievalBinding } from '../api';
+import type { ProviderResource } from '../api';
 import type { NativeEndpoint } from '../nativeLifecycle';
 
 export function providerResource(overrides: Partial<ProviderResource> = {}): ProviderResource {
@@ -24,27 +24,6 @@ export function providerResource(overrides: Partial<ProviderResource> = {}): Pro
       next_observation_at: '2026-04-01T02:00:00Z',
       models: ['gemini-2.5-flash']
     },
-    ...overrides
-  };
-}
-
-export function retrievalBinding(overrides: Partial<RetrievalBinding> = {}): RetrievalBinding {
-  return {
-    id: '00000000-0000-4000-8000-000000000010',
-    project_id: '00000000-0000-4000-8000-000000000011',
-    name: 'Docs KB',
-    route: 'docs-search',
-    target_id: '00000000-0000-4000-8000-000000000012',
-    provider_id: '00000000-0000-4000-8000-000000000013',
-    backend: 'bedrock_knowledge_base',
-    backend_resource: 'KB123456',
-    fields: { metadata: { tenant: 'tenant_id' } },
-    key_grants: ['00000000-0000-4000-8000-000000000014'],
-    enabled: true,
-    revision_id: '00000000-0000-4000-8000-000000000021',
-    revision: 1,
-    etag: 'etag-1',
-    retired_at: null,
     ...overrides
   };
 }

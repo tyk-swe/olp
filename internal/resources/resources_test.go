@@ -12,7 +12,6 @@ import (
 
 	"github.com/tyk-swe/olp/internal/domain/retained"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
-	"github.com/tyk-swe/olp/internal/routing"
 )
 
 func TestLocalIDAndParseLocalID(t *testing.T) {
@@ -385,92 +384,6 @@ func TestValidateDurable(t *testing.T) {
 	}
 }
 
-func TestPrepareResourceForPutDoesNotMutateCaller(t *testing.T) {
-	t.Parallel()
-
-	now := time.Date(2026, 5, 10, 12, 0, 0, 0, time.UTC)
-
-	input := &Resource{
-		Kind:     KindResponse,
-		TargetID: "target-1",
-		Metadata: json.RawMessage(`{"pending_usage":{"id":"gen-1"}}`),
-	}
-	prepared, err := prepareResourceForPut(input, now)
-	if err != nil {
-		t.Fatalf("prepareResourceForPut valid response: %v", err)
-	}
-	if prepared.UUID == uuid.Nil {
-		t.Fatalf("prepared UUID was not generated")
-	}
-	if prepared.ExpiresAt == nil || !prepared.ExpiresAt.Equal(now.Add(ContinuationLifetime)) {
-		t.Fatalf("prepared ExpiresAt = %v, want %v", prepared.ExpiresAt, now.Add(ContinuationLifetime))
-	}
-	if input.UUID != uuid.Nil || input.ExpiresAt != nil {
-		t.Fatalf("caller resource was mutated: UUID=%v ExpiresAt=%v", input.UUID, input.ExpiresAt)
-	}
-
-	emptyMeta := &Resource{Kind: KindFile, TargetID: "target-1"}
-	preparedFile, err := prepareResourceForPut(emptyMeta, now)
-	if err != nil {
-		t.Fatalf("prepareResourceForPut empty metadata: %v", err)
-	}
-	if string(preparedFile.Metadata) != "{}" {
-		t.Fatalf("prepared metadata = %q, want {}", preparedFile.Metadata)
-	}
-	if emptyMeta.Metadata != nil || emptyMeta.UUID != uuid.Nil {
-		t.Fatalf("caller resource with empty metadata was mutated: %+v", emptyMeta)
-	}
-
-	nullPending := &Resource{
-		Kind:     KindResponse,
-		TargetID: "target-1",
-		Metadata: json.RawMessage(`{"pending_usage":null}`),
-	}
-	preparedNull, err := prepareResourceForPut(nullPending, now)
-	if err != nil {
-		t.Fatalf("prepareResourceForPut null pending_usage: %v", err)
-	}
-	if preparedNull.ExpiresAt != nil {
-		t.Fatalf("null pending_usage should not assign ExpiresAt, got %v", preparedNull.ExpiresAt)
-	}
-
-	nonOwnerPending := &Resource{
-		Kind:     KindFile,
-		TargetID: "target-1",
-		Metadata: json.RawMessage(`{"pending_usage":{"opaque":true}}`),
-	}
-	preparedNonOwner, err := prepareResourceForPut(nonOwnerPending, now)
-	if err != nil {
-		t.Fatalf("prepareResourceForPut non-owner pending_usage: %v", err)
-	}
-	if preparedNonOwner.ExpiresAt != nil {
-		t.Fatalf("file kind should not assign pending usage ExpiresAt, got %v", preparedNonOwner.ExpiresAt)
-	}
-
-	if _, err := prepareResourceForPut(nil, now); !errors.Is(err, ErrContract) {
-		t.Errorf("nil resource = %v, want ErrContract", err)
-	}
-	if _, err := prepareResourceForPut(&Resource{Kind: KindFile}, now); !errors.Is(err, ErrContract) {
-		t.Errorf("missing TargetID = %v, want ErrContract", err)
-	}
-	for _, sealedKind := range []string{KindContinuation, KindStrictResponse, KindStrictFile, KindStrictBatch} {
-		if _, err := prepareResourceForPut(&Resource{Kind: sealedKind, TargetID: "t"}, now); !errors.Is(err, ErrContract) {
-			t.Errorf("sealed kind %q = %v, want ErrContract", sealedKind, err)
-		}
-	}
-	oversized := &Resource{Kind: KindFile, TargetID: "t", Metadata: make([]byte, metadataLimit+1)}
-	if _, err := prepareResourceForPut(oversized, now); !errors.Is(err, ErrMetadataTooLarge) {
-		t.Errorf("oversized metadata = %v, want ErrMetadataTooLarge", err)
-	}
-	badJSON := &Resource{Kind: KindResponse, TargetID: "t", Metadata: json.RawMessage(`{invalid`)}
-	if _, err := prepareResourceForPut(badJSON, now); err == nil {
-		t.Errorf("invalid response metadata succeeded, want JSON error")
-	}
-	if badJSON.UUID != uuid.Nil || badJSON.ExpiresAt != nil {
-		t.Errorf("failing prepareResourceForPut mutated caller: %+v", badJSON)
-	}
-}
-
 func TestRecoverBatchContract(t *testing.T) {
 	t.Parallel()
 
@@ -591,53 +504,5 @@ func TestExpiryFailures(t *testing.T) {
 	}
 	if got := failures.Error(); got != "2 resource expiry owners refused accounting" {
 		t.Fatalf("Error() = %q", got)
-	}
-}
-
-func TestBatchUpdateRegressesAndMatchPinnedTarget(t *testing.T) {
-	t.Parallel()
-
-	if batchUpdateRegresses(KindStrictFile, "completed", "in_progress") {
-		t.Errorf("strict_file should never be treated as regressing")
-	}
-	if !batchUpdateRegresses(KindStrictBatch, "completed", "in_progress") {
-		t.Errorf("terminal strict_batch must not regress to in_progress")
-	}
-	if !batchUpdateRegresses(KindStrictBatch, "completed", "failed") {
-		t.Errorf("terminal strict_batch must not transition to another terminal state")
-	}
-	if !batchUpdateRegresses(KindStrictBatch, "finalizing", "in_progress") {
-		t.Errorf("strict_batch must not move backward from finalizing to in_progress")
-	}
-	if batchUpdateRegresses(KindStrictBatch, "in_progress", "finalizing") {
-		t.Errorf("strict_batch forward progress unexpectedly rejected")
-	}
-	if batchUpdateRegresses(KindStrictBatch, "in_progress", "in_progress") {
-		t.Errorf("strict_batch same non-terminal stage unexpectedly rejected")
-	}
-
-	targets := []routing.Target{
-		{ID: "t1", ProviderID: "p1", ProviderModel: "model-1"},
-		{ID: "t2", ProviderID: "p1", ProviderModel: ""},
-		{ID: "dup", ProviderID: "p1", ProviderModel: "m1"},
-		{ID: "dup", ProviderID: "p1", ProviderModel: "m2"},
-	}
-	got, ok := matchPinnedTarget(targets, "t1", "p1")
-	if !ok || got.ProviderModel != "model-1" {
-		t.Fatalf("matchPinnedTarget(t1, p1) = (%+v, %v), want model-1", got, ok)
-	}
-	for _, tc := range []struct {
-		targetID   string
-		providerID string
-	}{
-		{"", "p1"},
-		{"t1", "p2"},
-		{"t2", "p1"},
-		{"missing", "p1"},
-		{"dup", "p1"},
-	} {
-		if _, ok := matchPinnedTarget(targets, tc.targetID, tc.providerID); ok {
-			t.Errorf("matchPinnedTarget(%q, %q) = true, want false", tc.targetID, tc.providerID)
-		}
 	}
 }

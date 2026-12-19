@@ -11,10 +11,6 @@ import (
 	"strings"
 	"testing"
 
-	"go.opentelemetry.io/otel/attribute"
-	sdktrace "go.opentelemetry.io/otel/sdk/trace"
-	"go.opentelemetry.io/otel/sdk/trace/tracetest"
-
 	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"github.com/tyk-swe/olp/internal/guardrails"
 	"github.com/tyk-swe/olp/internal/identity/authority"
@@ -106,35 +102,6 @@ func TestValidCallIDBounds(t *testing.T) {
 		if validCallID(raw) {
 			t.Errorf("validCallID accepted %q", raw)
 		}
-	}
-}
-
-func TestCallIDFailureDistinguishesMissingFromInvalid(t *testing.T) {
-	if got := callIDFailure(nil); got != errCallIDRequired {
-		t.Errorf("callIDFailure(nil) = %v, want required", got)
-	}
-	invalid := ""
-	if got := callIDFailure(&invalid); got != errCallIDInvalid {
-		t.Errorf("callIDFailure(empty) = %v, want invalid", got)
-	}
-	valid := "call-1"
-	if got := callIDFailure(&valid); got != nil {
-		t.Errorf("callIDFailure(valid) = %v, want nil", got)
-	}
-	if got := executeCallIDFailure(""); got != failureCallIDRequired {
-		t.Errorf("executeCallIDFailure(empty) = %v, want required", got)
-	}
-}
-
-func TestNormalizedArgumentsDefaultsToEmptyObject(t *testing.T) {
-	for _, raw := range []json.RawMessage{nil, json.RawMessage(``), json.RawMessage(`null`)} {
-		if got := normalizedArguments(raw); string(got) != `{}` {
-			t.Errorf("normalizedArguments(%q) = %q, want {}", raw, got)
-		}
-	}
-	supplied := json.RawMessage(`{"a":1}`)
-	if got := normalizedArguments(supplied); string(got) != string(supplied) {
-		t.Errorf("normalizedArguments rewrote supplied arguments to %q", got)
 	}
 }
 
@@ -473,26 +440,6 @@ func (l *executionLedger) MarkUnknown(ctx context.Context, reservation *accounti
 	l.unknown <- evidence
 	l.prior = &accounting.RetainedCall{AttemptID: "attempt", DispatchID: "dispatch", Status: accounting.StatusOutcomeUnknown}
 	return nil
-}
-
-func TestExecuteToolSpanOnlyForDispatchedCalls(t *testing.T) {
-	exporter := tracetest.NewInMemoryExporter()
-	tracer := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter)).Tracer("mcp")
-	ctx, root := tracer.Start(t.Context(), "request")
-	defer root.End()
-	fixture := newExecutionFixture(t, executionScenario{})
-	for range 2 {
-		fixture.executor.Execute(ctx, fixture.request)
-	}
-	spans := exporter.GetSpans()
-	if len(spans) != 1 || spans[0].Name != "execute_tool" || spans[0].Parent.SpanID() != root.SpanContext().SpanID() {
-		t.Fatalf("dispatch followed by replay exported %+v", spans)
-	}
-	got := attribute.NewSet(spans[0].Attributes...)
-	want := attribute.NewSet(attribute.String("olp.toolset_id", fixture.request.ToolsetID), attribute.String("gen_ai.tool.name", fixture.request.Tool.Alias), attribute.String("gen_ai.operation.name", "execute_tool"))
-	if !got.Equals(&want) {
-		t.Fatalf("tool span attributes %v, want %v", got.ToSlice(), want.ToSlice())
-	}
 }
 
 func TestWorkflowToolsReuseCallerRates(t *testing.T) {

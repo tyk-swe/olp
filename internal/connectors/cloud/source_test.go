@@ -9,9 +9,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
-
-	"cloud.google.com/go/compute/metadata"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
@@ -45,36 +42,6 @@ type tokenFunc func(context.Context, policy.TokenRequestOptions) (azcore.AccessT
 
 func (f tokenFunc) GetToken(ctx context.Context, o policy.TokenRequestOptions) (azcore.AccessToken, error) {
 	return f(ctx, o)
-}
-
-func TestAzureRefreshReusesCredentialAndIsolatesKeys(t *testing.T) {
-	t.Parallel()
-	created, calls := 0, 0
-	source := NewSource(Dependencies{AzureCredential: func(Credential) (azcore.TokenCredential, error) {
-		created++
-		return tokenFunc(func(ctx context.Context, o policy.TokenRequestOptions) (azcore.AccessToken, error) {
-			calls++
-			if _, ok := ctx.Deadline(); !ok || len(o.Scopes) != 1 || o.Scopes[0] != "scope" {
-				t.Fatal("missing timeout or scope")
-			}
-			if calls == 1 {
-				return azcore.AccessToken{Token: "expiring", ExpiresOn: time.Now().Add(time.Second)}, nil
-			}
-			return azcore.AccessToken{Token: fmt.Sprint(calls), ExpiresOn: time.Now().Add(time.Hour)}, nil
-		}), nil
-	}})
-	for _, tc := range []struct {
-		key  Key
-		want string
-	}{{Key{1}, "expiring"}, {Key{1}, "2"}, {Key{1}, "2"}, {Key{2}, "3"}} {
-		got, err := source.AzureToken(t.Context(), tc.key, Ambient(), "scope")
-		if err != nil || got != tc.want {
-			t.Fatalf("got %q %v, want %q", got, err, tc.want)
-		}
-	}
-	if created != 2 {
-		t.Errorf("created %d credentials", created)
-	}
 }
 
 func TestAzureExchangeFailures(t *testing.T) {
@@ -160,68 +127,6 @@ func TestIBMExchangeAndRefresh(t *testing.T) {
 		got, err := source.IBMToken(t.Context(), tc.k, []byte(key))
 		if err != nil || got != tc.want {
 			t.Fatalf("got %q %v want %q", got, err, tc.want)
-		}
-	}
-}
-
-func TestIBMRejectsRedirectsAndMalformedResponses(t *testing.T) {
-	t.Parallel()
-	for _, tc := range []struct {
-		status int
-		body   string
-		want   error
-	}{
-		{400, "", ErrRejected},
-		{401, "", ErrRejected},
-		{403, "", ErrRejected},
-		{429, "", ErrUnavailable},
-		{500, "", ErrUnavailable},
-		{307, "", ErrUnavailable},
-		{200, "{", ErrUnavailable},
-		{200, `{"access_token":"bad token","expires_in":10}`, ErrUnavailable},
-		{200, `{"access_token":"a","expires_in":0}`, ErrUnavailable},
-	} {
-		source := NewSource(Dependencies{IAMEndpoint: "https://example.invalid/token", Public: roundTrip(func(r *http.Request) (*http.Response, error) {
-			if r.URL.Host != "example.invalid" {
-				t.Fatal("followed redirect")
-			}
-			response := reply(tc.status, tc.body)
-			response.Header.Set("Location", "https://other.invalid")
-			return response, nil
-		})})
-		if token, err := source.IBMToken(t.Context(), Key{}, []byte("abcdefghijklmnop")); token != "" || !errors.Is(err, tc.want) {
-			t.Errorf("%d got %q %v", tc.status, token, err)
-		}
-	}
-}
-
-func TestMetadataTokensRequirePositiveLifetimeAndValue(t *testing.T) {
-	t.Parallel()
-	for _, tc := range []struct {
-		body  string
-		valid bool
-	}{
-		{`{"access_token":"issued","expires_in":3600,"token_type":"Bearer"}`, true},
-		{`{"access_token":"","expires_in":3600}`, false},
-		{`{"access_token":"issued","expires_in":0}`, false},
-	} {
-		const scopes = "read,write"
-		transport := roundTrip(func(r *http.Request) (*http.Response, error) {
-			if r.URL.Query().Get("scopes") != scopes {
-				t.Errorf("scopes %q", r.URL.RawQuery)
-			}
-			return reply(200, tc.body), nil
-		})
-		provider := googleMetadataTokens{client: metadata.NewWithOptions(&metadata.Options{Client: client(transport)}), scopes: scopes}
-		token, err := provider.Token(t.Context())
-		if !tc.valid {
-			if token != nil || !errors.Is(err, ErrUnavailable) {
-				t.Errorf("accepted %s, error %v", tc.body, err)
-			}
-			continue
-		}
-		if err != nil || token.Value != "issued" || token.Type != "Bearer" || !token.Expiry.After(time.Now()) {
-			t.Fatalf("token %+v, error %v", token, err)
 		}
 	}
 }

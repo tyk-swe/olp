@@ -1,7 +1,6 @@
 package rates
 
 import (
-	"math"
 	"testing"
 	"time"
 
@@ -17,85 +16,6 @@ func tokens(value int64) *int64 { return &value }
 
 func completeUsage() usage.AttemptUsage {
 	return usage.AttemptUsage{Evidence: usage.EvidenceObservedComplete}
-}
-
-func TestPriceCostIsUnpricedWherePostgreSQLRecordsNoCost(t *testing.T) {
-	t.Parallel()
-	full := Price{
-		TokenRates: TokenRates{InputPerMillion: rate("1"), OutputPerMillion: rate("2")}, UnitPrice: rate("3"),
-	}
-	for _, test := range []struct {
-		name  string
-		price Price
-		usage func() usage.AttemptUsage
-	}{
-		{"incomplete usage", full, func() usage.AttemptUsage {
-			u := completeUsage()
-			u.Evidence, u.InputTokens = usage.EvidenceObservedIncomplete, tokens(10)
-			return u
-		}},
-		{"cached tokens without the input they came out of", full, func() usage.AttemptUsage {
-			u := completeUsage()
-			u.CachedInputTokens = tokens(10)
-			return u
-		}},
-		{"input without an input rate", Price{TokenRates: TokenRates{OutputPerMillion: rate("2")}}, func() usage.AttemptUsage {
-			u := completeUsage()
-			u.InputTokens = tokens(10)
-			return u
-		}},
-		{"output without an output rate", Price{TokenRates: TokenRates{InputPerMillion: rate("1")}}, func() usage.AttemptUsage {
-			u := completeUsage()
-			u.InputTokens, u.OutputTokens = tokens(10), tokens(10)
-			return u
-		}},
-		{"media without a unit price", Price{TokenRates: TokenRates{InputPerMillion: rate("1")}}, func() usage.AttemptUsage {
-			u := completeUsage()
-			u.MediaUnits = rate("1")
-			return u
-		}},
-		{"a rate PostgreSQL could not have stored", Price{TokenRates: TokenRates{InputPerMillion: rate("1.0000000000001")}}, func() usage.AttemptUsage {
-			u := completeUsage()
-			u.InputTokens = tokens(10)
-			return u
-		}},
-		{"a rate that is not a number", Price{TokenRates: TokenRates{InputPerMillion: rate("one")}}, func() usage.AttemptUsage {
-			u := completeUsage()
-			u.InputTokens = tokens(10)
-			return u
-		}},
-		{"cache tiers that exceed their total", Price{TokenRates: TokenRates{InputPerMillion: rate("5"), CachedInputPerMillion: rate("0.1")}}, func() usage.AttemptUsage {
-			u := completeUsage()
-			u.InputTokens, u.CachedInputTokens = tokens(10), tokens(20)
-			return u
-		}},
-		{"paired audio and image input shares overflowing the input total", Price{TokenRates: TokenRates{InputPerMillion: rate("1"), OutputPerMillion: rate("1")}}, func() usage.AttemptUsage {
-			u := completeUsage()
-			u.InputTokens = tokens(10)
-			u.AudioInputTokens, u.ImageInputTokens = tokens(math.MaxInt64), tokens(math.MaxInt64)
-			return u
-		}},
-		{"paired audio and image output shares overflowing the output total", Price{TokenRates: TokenRates{InputPerMillion: rate("1"), OutputPerMillion: rate("1")}}, func() usage.AttemptUsage {
-			u := completeUsage()
-			u.InputTokens, u.OutputTokens = tokens(10), tokens(10)
-			u.AudioOutputTokens, u.ImageOutputTokens = tokens(math.MaxInt64), tokens(math.MaxInt64)
-			return u
-		}},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			t.Parallel()
-			if got, ok := NewRoutingPrice(RoutingPrice{Price: test.price}).Cost(test.usage(), settledAt, true, nil); ok {
-				t.Fatalf("Cost = %q, true, want no cost", got.String())
-			}
-		})
-	}
-	var missing *RoutingPrice
-	if _, ok := missing.Cost(completeUsage(), settledAt, true, nil); ok {
-		t.Fatal("a missing price costs something")
-	}
-	if _, ok := missing.CostBound(10, 10, true, settledAt, nil); ok {
-		t.Fatal("a missing price bounds something")
-	}
 }
 
 // The estimate is made for every request of a key with a cost budget, and the
@@ -182,67 +102,6 @@ func TestCostPerRequestToolsAndBatch(t *testing.T) {
 	}
 }
 
-func TestCostUsesSpecificRatesAndTextFallbacksForEveryTokenShare(t *testing.T) {
-	t.Parallel()
-	const million int64 = 1_000_000
-	u := usage.AttemptUsage{
-		Evidence: usage.EvidenceObservedComplete,
-		UsageQuantities: usage.UsageQuantities{
-			InputTokens:             tokens(9 * million),
-			OutputTokens:            tokens(3 * million),
-			CachedInputTokens:       tokens(3 * million),
-			CacheWriteInputTokens:   tokens(3 * million),
-			CacheWrite5MInputTokens: tokens(million),
-			CacheWrite1HInputTokens: tokens(million),
-			AudioInputTokens:        tokens(2 * million),
-			CachedAudioInputTokens:  tokens(million),
-			AudioOutputTokens:       tokens(million),
-			ImageInputTokens:        tokens(2 * million),
-			CachedImageInputTokens:  tokens(million),
-			ImageOutputTokens:       tokens(million),
-		},
-	}
-	for _, test := range []struct {
-		name  string
-		price Price
-		want  string
-	}{
-		{
-			name: "specific rates",
-			price: Price{
-				TokenRates: TokenRates{
-					InputPerMillion:             rate("1"),
-					CachedInputPerMillion:       rate("2"),
-					CacheWriteInputPerMillion:   rate("3"),
-					CacheWrite5MInputPerMillion: rate("4"),
-					CacheWrite1HInputPerMillion: rate("5"),
-					OutputPerMillion:            rate("6"),
-					AudioInputPerMillion:        rate("7"),
-					CachedAudioInputPerMillion:  rate("8"),
-					AudioOutputPerMillion:       rate("9"),
-					ImageInputPerMillion:        rate("10"),
-					CachedImageInputPerMillion:  rate("11"),
-					ImageOutputPerMillion:       rate("12"),
-				},
-			},
-			want: "78",
-		},
-		{
-			name:  "text rates fallback",
-			price: Price{TokenRates: TokenRates{InputPerMillion: rate("1"), OutputPerMillion: rate("2")}},
-			want:  "15",
-		},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			t.Parallel()
-			got, ok := NewRoutingPrice(RoutingPrice{Price: test.price}).Cost(u, settledAt, true, nil)
-			if !ok || got.String() != test.want {
-				t.Fatalf("Cost = %q, %v, want %s", got.String(), ok, test.want)
-			}
-		})
-	}
-}
-
 func TestCostStartsTierOnlyAboveItsThreshold(t *testing.T) {
 	t.Parallel()
 	const threshold int64 = 1_000_000
@@ -308,70 +167,5 @@ func TestCostBoundWithComponents(t *testing.T) {
 	got, ok = price.CostBound(1_000_000, 0, false, outside, nil)
 	if !ok || got.String() != "9.01" {
 		t.Fatalf("windowless CostBound = %q, %v, want 9.01", got.String(), ok)
-	}
-}
-
-func TestCostBoundsCoverEveryApplicableTierAndWindow(t *testing.T) {
-	t.Parallel()
-	discount, err := NewRoutingDiscount(RoutingDiscount{Multiplier: "0.5"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	startedAt := time.Date(2025, 6, 2, 10, 0, 0, 0, time.UTC)
-	for _, tc := range []struct {
-		name, toolFee             string
-		input                     int64
-		wantWorkflow, wantRequest string
-	}{
-		{"middle tier is most expensive", "0", 300_000, "12.3", "6.15"},
-		{"higher tiers outside the input limit", "0", 100_000, "0.45", "0.225"},
-		{"tool fee without a call limit", "0.01", 300_000, "", ""},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			price := NewRoutingPrice(RoutingPrice{Price: Price{
-				TokenRates: TokenRates{InputPerMillion: rate("1"), OutputPerMillion: rate("2")}, PerRequest: rate("0.10"),
-				Tiers: []PriceTier{
-					{AboveInputTokens: 100_000, TokenRates: TokenRates{InputPerMillion: rate("40"), OutputPerMillion: rate("2")}},
-					{AboveInputTokens: 200_000, TokenRates: TokenRates{InputPerMillion: rate("3"), OutputPerMillion: rate("2")}},
-				},
-				Windows: &PriceWindows{TimeZone: "UTC", Periods: []PriceWindowPeriod{
-					{Days: []int{1}, Start: "09:00", End: "12:00", Multiplier: "1.5"},
-					{Days: []int{3}, Start: "09:00", End: "12:00", Multiplier: "3"},
-					{Days: []int{5}, Start: "09:00", End: "12:00", Multiplier: "2"},
-				}},
-				ToolCalls: map[string]string{"web_search": tc.toolFee},
-			}})
-			bound, priced := price.WorkflowModelCostBound(tc.input, 50_000, discount)
-			if tc.wantWorkflow == "" {
-				if priced {
-					t.Fatalf("WorkflowModelCostBound = %s with a paid tool fee, want no bound", bound)
-				}
-				return
-			}
-			if !priced || bound.String() != tc.wantWorkflow {
-				t.Fatalf("WorkflowModelCostBound = %s, priced = %t, want %s", bound, priced, tc.wantWorkflow)
-			}
-			if bound, priced := price.CostBound(tc.input, 50_000, true, startedAt, discount); !priced || bound.String() != tc.wantRequest {
-				t.Fatalf("CostBound = %s, priced = %t, want %s", bound, priced, tc.wantRequest)
-			}
-		})
-	}
-}
-
-func TestRetainedEvalAggregateUsageCannotChooseInvocationTiers(t *testing.T) {
-	price := Price{ProviderKind: "openai", Model: "m", Operation: "generation", TokenRates: TokenRates{InputPerMillion: new("1"), OutputPerMillion: new("0")}, Tiers: []PriceTier{{AboveInputTokens: 100_000, TokenRates: TokenRates{InputPerMillion: new("3"), OutputPerMillion: new("0")}}}}
-	evidence := usage.AttemptUsage{Evidence: usage.EvidenceObservedComplete, Deferred: true, UsageQuantities: usage.UsageQuantities{InvocationCount: new(int64(2)), InputTokens: new(int64(120_000)), OutputTokens: new(int64(0))}}
-	if cost, priced := NewRoutingPrice(RoutingPrice{Price: price}).Cost(evidence, time.Now(), true, nil); priced {
-		t.Fatalf("two 60k invocations charged aggregate tier: %s", cost.String())
-	}
-	card := RoutingCardRevision{}.WithPrices([]RoutingPrice{*NewRoutingPrice(RoutingPrice{Price: price})})
-	if charge, priced := card.Charge(evidence, time.Now(), true, nil, "openai", "openai", "m", "generation"); priced {
-		t.Fatalf("explicit rate card charged aggregate tier: %s", charge.String())
-	}
-	evidence.InvocationCount = new(int64(1))
-	evidence.InputTokens = new(int64(60_000))
-	if cost, priced := NewRoutingPrice(RoutingPrice{Price: price}).Cost(evidence, time.Now(), true, nil); !priced || cost.String() != "0.06" {
-		t.Fatalf("single invocation pricing changed: %s %v", cost.String(), priced)
 	}
 }

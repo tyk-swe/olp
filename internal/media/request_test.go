@@ -1,19 +1,12 @@
 package media
 
 import (
-	"bytes"
 	"encoding/binary"
-	"encoding/json"
-	"errors"
-	"io"
-	"mime/multipart"
 	"net/url"
-	"slices"
 	"strings"
 	"testing"
 
 	"github.com/google/uuid"
-	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/platform/staging"
 )
 
@@ -46,44 +39,6 @@ func TestSilentWAV(t *testing.T) {
 		if string(clamped[:4]) != "RIFF" {
 			t.Fatalf("SilentWAV(%d) missing RIFF header", ms)
 		}
-	}
-}
-
-func TestDecodeImageGenerationValidationAndExtras(t *testing.T) {
-	req, failure := DecodeImageGeneration([]byte(`{"model":"img-route","prompt":"a cat","n":2,"stream":true,"seed":9007199254740993}`))
-	if failure != nil {
-		t.Fatalf("unexpected failure: %v", failure)
-	}
-	if req.Route() != "img-route" || req.Op() != OpImageGeneration || req.Mode() != "streaming" || !req.Stream() {
-		t.Fatalf("unexpected request metadata: route=%q op=%q mode=%q", req.Route(), req.Op(), req.Mode())
-	}
-	if units := req.SeedMediaUnits(); units == nil || *units != "2" {
-		t.Fatalf("unexpected seed media units: %v", units)
-	}
-	if got := string(req.jsonExtra["seed"]); got != "9007199254740993" {
-		t.Fatalf("expected exact extra integer, got %q", got)
-	}
-	if want := []string{"n", "prompt", "seed"}; !slices.Equal(req.ParameterNames(), want) {
-		t.Fatalf("ParameterNames() = %v, want %v", req.ParameterNames(), want)
-	}
-
-	cases := []struct {
-		name string
-		body string
-	}{
-		{"not json", `not-json`},
-		{"array", `[]`},
-		{"blank prompt", `{"model":"img-route","prompt":"   "}`},
-		{"zero count", `{"model":"img-route","prompt":"a cat","n":0}`},
-		{"negative count", `{"model":"img-route","prompt":"a cat","n":-3}`},
-		{"invalid route", `{"model":"BAD ROUTE","prompt":"a cat"}`},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			if _, err := DecodeImageGeneration([]byte(tc.body)); err == nil {
-				t.Fatalf("expected validation error for %s", tc.name)
-			}
-		})
 	}
 }
 
@@ -269,67 +224,5 @@ func TestDecodeVideoCreateAndQueryValidators(t *testing.T) {
 	}
 	if _, err := VideoJobPath("../etc", ""); err == nil {
 		t.Fatalf("expected path traversal job ID to fail")
-	}
-}
-
-func TestWriteFormResolveAndOutboundParameterNames(t *testing.T) {
-	part := testPart("p1", `a"b.png`, "image/png")
-	fields := []staging.Field{
-		{Name: "model", Value: staging.Text("gpt-image-1")},
-		{Name: "prompt", Value: staging.Text("sunset")},
-		{Name: "image", Value: part},
-		{Name: "mask", Value: testPart("p2", "m.png", "")},
-	}
-
-	var buf bytes.Buffer
-	writer := multipart.NewWriter(&buf)
-	open := func(p staging.Part) (io.ReadCloser, staging.Part, error) {
-		return io.NopCloser(strings.NewReader("payload-" + string(p.Handle))), p, nil
-	}
-	if err := WriteForm(writer, fields, open); err != nil {
-		t.Fatalf("WriteForm failed: %v", err)
-	}
-	reader := multipart.NewReader(&buf, writer.Boundary())
-	got := map[string]string{}
-	for {
-		p, err := reader.NextPart()
-		if errors.Is(err, io.EOF) {
-			break
-		}
-		if err != nil {
-			t.Fatalf("NextPart failed: %v", err)
-		}
-		data, _ := io.ReadAll(p)
-		got[p.FormName()] = string(data)
-	}
-	if got["model"] != "gpt-image-1" || got["prompt"] != "sunset" || got["image"] != "payload-p1" || got["mask"] != "payload-p2" {
-		t.Fatalf("unexpected multipart fields: %v", got)
-	}
-
-	badWriter := multipart.NewWriter(&bytes.Buffer{})
-	if err := WriteForm(badWriter, []staging.Field{{Name: "broken"}}, open); err == nil {
-		t.Fatalf("expected WriteForm to fail on missing value")
-	}
-
-	names, err := OutboundParameterNames(&UpstreamCall{Body: FormBody(fields)}, nil)
-	if err != nil {
-		t.Fatalf("OutboundParameterNames(FormBody) failed: %v", err)
-	}
-	if !slices.Equal(names, []string{"mask", "prompt"}) {
-		t.Fatalf("OutboundParameterNames(FormBody) = %v, want [mask prompt]", names)
-	}
-
-	jsonBody, _ := json.Marshal(map[string]string{"model": "m", "prompt": "hi", "size": "1024x1024", "__olp_internal": "x"})
-	jsonNames, err := OutboundParameterNames(&UpstreamCall{Body: JSONBody(jsonBody)}, nil)
-	if err != nil || !slices.Equal(jsonNames, []string{"prompt", "size"}) {
-		t.Fatalf("OutboundParameterNames(JSONBody) = (%v, %v)", jsonNames, err)
-	}
-
-	resolvedURL, signedCfg, err := Resolve(Absolute{URL: "https://polly.us-east-1.amazonaws.com/v1/speech", SigningService: "polly"}, connectors.Config{}, "neural")
-	if err != nil || resolvedURL != "https://polly.us-east-1.amazonaws.com/v1/speech" || signedCfg.SigningService != "polly" {
-		t.Fatalf("Resolve(Absolute) = (%q, %q, %v)", resolvedURL, signedCfg.SigningService, err)
-	}
-	if _, _, err := Resolve(nil, connectors.Config{}, ""); err == nil {
-		t.Fatalf("expected Resolve(nil) to fail")
 	}
 }

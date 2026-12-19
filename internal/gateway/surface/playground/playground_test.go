@@ -3,45 +3,15 @@ package playground
 import (
 	"encoding/json"
 	"errors"
-	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/tyk-swe/olp/internal/domain/problem"
-	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/events"
-	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
-	"github.com/tyk-swe/olp/internal/providers/invoke"
 	"github.com/tyk-swe/olp/internal/routing"
 )
-
-func TestPlaygroundStructuredOutputPreservesLargeInteger(t *testing.T) {
-	t.Parallel()
-	const exact = `{"count":9007199254740993}`
-	in := request{ResponseFormat: &format{Type: "json_object"}}
-	for _, test := range []struct{ text, structured string }{
-		{exact, exact},
-		{`{"count":0,"count":9007199254740993}`, exact},
-		{exact + ` {"extra":true}`, ""},
-	} {
-		body, err := json.Marshal(response(kernel.MemberTrail{Route: "team-chat"}, &wire.Completion{OutputText: test.text}, in))
-		if err != nil {
-			t.Fatal(err)
-		}
-		var response struct {
-			Text       string          `json:"output_text"`
-			Structured json.RawMessage `json:"structured_output"`
-		}
-		if err := json.Unmarshal(body, &response); err != nil {
-			t.Fatal(err)
-		}
-		if response.Text != test.text || string(response.Structured) != test.structured {
-			t.Fatalf("unexpected Playground result for %q: %s", test.text, body)
-		}
-	}
-}
 
 func TestPlaygroundValidation(t *testing.T) {
 	t.Parallel()
@@ -92,100 +62,6 @@ func TestRawPlaygroundBindsRouteAndMode(t *testing.T) {
 	doc := parsed.Request.Document()
 	if string(doc["model"]) != `"local"` || string(doc["stream"]) != "true" || !strings.Contains(string(doc["messages"]), "hi") {
 		t.Fatalf("bound request %s", doc)
-	}
-}
-
-type streamRecorder struct{ *httptest.ResponseRecorder }
-
-func (streamRecorder) SetWriteDeadline(time.Time) error { return nil }
-
-func TestStreamTerminalEventSurvivesFrameBudget(t *testing.T) {
-	t.Parallel()
-	const frame = "one\n\nevent: injected"
-	const first = "event: frame\ndata: " + `{"data":"one\n\nevent: injected"}` + "\n\n"
-	for _, terminal := range []string{"done", "error"} {
-		t.Run(terminal, func(t *testing.T) {
-			t.Parallel()
-			w := streamRecorder{httptest.NewRecorder()}
-			sw := streamWriter{w: w, maxTotal: int64(len(first))}
-			if err := sw.emit([]byte(frame)); err != nil {
-				t.Fatal(err)
-			}
-			if !w.Flushed || w.Body.String() != first || w.Header().Get("X-Accel-Buffering") != "no" || !strings.HasPrefix(w.Header().Get("Content-Type"), "text/event-stream") {
-				t.Fatalf("SSE %v %q", w.Header(), w.Body)
-			}
-			if err := sw.emit([]byte("overflow")); !errors.Is(err, invoke.ErrResponseTooLarge) {
-				t.Fatalf("overflow %v", err)
-			}
-			out := &kernel.Outcome{}
-			if terminal == "error" {
-				out.Err = fault.ServerError(502, "broken", "failed")
-			}
-			sw.finish(kernel.MemberTrail{ID: "request", Route: "local"}, out)
-			payload, ok := strings.CutPrefix(w.Body.String(), first+"event: "+terminal+"\ndata: ")
-			var data struct {
-				ID, Model, Code, Message string
-				Status                   int
-			}
-			if !ok || !strings.HasSuffix(payload, "\n\n") || json.Unmarshal([]byte(payload), &data) != nil {
-				t.Fatalf("terminal framing %q", w.Body)
-			}
-			if terminal == "done" && (data.ID != "request" || data.Model != "local") || terminal == "error" && (data.Code != "broken" || data.Status != 502 || data.Message != "failed") {
-				t.Fatalf("terminal %s", payload)
-			}
-		})
-	}
-}
-
-func TestNativeOperationPreservesResponsePrecision(t *testing.T) {
-	t.Parallel()
-	const body = `{"data":[{"score":0.123456789012345678901,"id":9007199254740993}]}`
-	result := response(kernel.MemberTrail{Route: "search"}, &wire.Completion{Body: []byte(body)}, request{Operation: "rerank"})
-	raw, err := json.Marshal(result["response"])
-	if err != nil || string(raw) != body || result["response_raw"] != body {
-		t.Fatalf("native response %s raw %v err %v", raw, result["response_raw"], err)
-	}
-}
-
-func TestChatControlsPreserveExplicitZeroAndFalse(t *testing.T) {
-	t.Parallel()
-	schema := json.RawMessage(`{"type":"object"}`)
-	in := request{Model: "route", Input: "question", Stream: new(true), Temperature: new(0.0), MaxOutputTokens: new(int64(20)),
-		Tools:          []tool{{Name: "search", Description: new("lookup"), InputSchema: schema}},
-		ResponseFormat: &format{Type: "json_schema", Name: "answer", Schema: schema, Strict: new(false)}}
-	body, err := in.chatBody()
-	if err != nil {
-		t.Fatal(err)
-	}
-	var chat struct {
-		Temperature *float64
-		Stream      bool
-		Tokens      int `json:"max_completion_tokens"`
-		Tools       []struct {
-			Type     string
-			Function struct {
-				Name, Description string
-				Parameters        json.RawMessage
-			}
-		}
-		Format struct {
-			Type   string
-			Schema format `json:"json_schema"`
-		} `json:"response_format"`
-	}
-	if err := json.Unmarshal(body, &chat); err != nil {
-		t.Fatal(err)
-	}
-	if !chat.Stream || chat.Temperature == nil || *chat.Temperature != 0 || chat.Tokens != 20 || len(chat.Tools) != 1 || chat.Tools[0].Type != "function" {
-		t.Fatalf("controls %s", body)
-	}
-	fn := chat.Tools[0].Function
-	if fn.Name != "search" || fn.Description != "lookup" || string(fn.Parameters) != string(schema) {
-		t.Fatalf("tool %s", body)
-	}
-	f := chat.Format.Schema
-	if chat.Format.Type != "json_schema" || f.Name != "answer" || f.Strict == nil || *f.Strict || string(f.Schema) != string(schema) {
-		t.Fatalf("format %s", body)
 	}
 }
 

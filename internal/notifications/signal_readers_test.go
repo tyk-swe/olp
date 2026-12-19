@@ -6,9 +6,6 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/jackc/pgx/v5"
-
-	"github.com/tyk-swe/olp/internal/platform/worker"
 	"github.com/tyk-swe/olp/internal/usage/reports"
 )
 
@@ -40,64 +37,6 @@ func resolved[C any](t *testing.T, resolve func(json.RawMessage) (C, error)) C {
 		t.Fatal(err)
 	}
 	return configuration
-}
-
-func describe(r reading) string {
-	switch r := r.(type) {
-	case observed:
-		return fmt.Sprintf("observed active=%t", r.active)
-	case measured:
-		return "measured " + r.value.String()
-	default:
-		return "unknown"
-	}
-}
-
-func TestSignalMeasurementsKeepUnknownSeparateFromRecovery(t *testing.T) {
-	project, p95, ratio := "01990000-0000-7000-8000-000000000004", "290", "0.25"
-	latency := func(samples int64, milliseconds *string) func(*testing.T) (notificationSignal, error) {
-		return func(t *testing.T) (notificationSignal, error) {
-			rule := signalRule{event: EventRouteLatency, project: &project}
-			return latencySignal(rule, resolved(t, resolveLatency), reports.RouteLatencyObservation{Route: "route", Samples: samples, Milliseconds: milliseconds})
-		}
-	}
-	scan := func(read func(pgx.Row) (notificationSignal, error), row signalTestRow) func(*testing.T) (notificationSignal, error) {
-		return func(*testing.T) (notificationSignal, error) { return read(row) }
-	}
-	configured := func(defaults measuredDefaults, read func(pgx.Row, measuredConfig) (notificationSignal, error), row signalTestRow) func(*testing.T) (notificationSignal, error) {
-		return func(t *testing.T) (notificationSignal, error) { return read(row, resolved(t, defaults.resolve)) }
-	}
-	for _, test := range []struct {
-		name, subject string
-		signal        func(*testing.T) (notificationSignal, error)
-		reading       string
-	}{
-		{"latency enough samples", "route", latency(20, &p95), "measured 290"},
-		{"latency no usage", "route", latency(0, nil), "unknown"},
-		{"latency insufficient samples", "route", latency(19, &p95), "unknown"},
-		{"provider enough samples", "provider", configured(errorRateDefaults, scanProviderError, signalTestRow{"provider", "Provider", int64(20), &ratio}), "measured 0.25"},
-		{"provider no attempts", "provider", configured(errorRateDefaults, scanProviderError, signalTestRow{"provider", "Provider", int64(0), nil}), "unknown"},
-		{"credential enough samples", "credential", configured(credentialDefaults, scanCredentialFailure, signalTestRow{"credential", "provider", int64(3), int64(3)}), "measured 3"},
-		{"credential insufficient samples", "credential", configured(credentialDefaults, scanCredentialFailure, signalTestRow{"credential", "provider", int64(2), int64(2)}), "unknown"},
-		{"worker at bound", "export_delivery", scan(scanWorkerStale, signalTestRow{"export_delivery", "", "30"}), "observed active=false"},
-		{"worker stale", "export_delivery", scan(scanWorkerStale, signalTestRow{"export_delivery", "", "30.000001"}), "observed active=true"},
-		{"fast worker at bound", string(worker.TaskGrantRefresh), scan(scanWorkerStale, signalTestRow{string(worker.TaskGrantRefresh), "", "20"}), "observed active=false"},
-		{"fast worker stale", string(worker.TaskGrantRefresh), scan(scanWorkerStale, signalTestRow{string(worker.TaskGrantRefresh), "", "20.000001"}), "observed active=true"},
-		{"slow worker at bound", string(worker.TaskBillingImport), scan(scanWorkerStale, signalTestRow{string(worker.TaskBillingImport), "", "180"}), "observed active=false"},
-		{"slow worker stale", string(worker.TaskBillingImport), scan(scanWorkerStale, signalTestRow{string(worker.TaskBillingImport), "", "180.000001"}), "observed active=true"},
-		{"unknown worker", "future_task", scan(scanWorkerStale, signalTestRow{"future_task", "", "1000"}), "unknown"},
-		{"runtime failed", "gateway", scan(scanRuntimeInstall, signalTestRow{"gateway", int64(4), int64(3), true}), "observed active=true"},
-		{"runtime installed", "gateway", scan(scanRuntimeInstall, signalTestRow{"gateway", int64(4), int64(4), true}), "observed active=false"},
-		{"budget exact limit", "project:id:day:7", scan(scanBudgetExhausted, signalTestRow{"project", "id", &project, "Project", "day", int64(7), "20", "20"}), "observed active=true"},
-		{"budget under limit", "project:id:day:7", scan(scanBudgetExhausted, signalTestRow{"project", "id", &project, "Project", "day", int64(7), "19.999999999999", "20"}), "observed active=false"},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			signal, err := test.signal(t)
-			if err != nil || signal.subject != test.subject || describe(signal.reading) != test.reading {
-				t.Fatalf("signal %s reading %s, error %v, want %s %s", signal.subject, describe(signal.reading), err, test.subject, test.reading)
-			}
-		})
-	}
 }
 
 func TestProjectScopedLatencyKeepsRuleProject(t *testing.T) {

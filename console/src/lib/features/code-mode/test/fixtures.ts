@@ -1,7 +1,5 @@
-import type { Build } from '#lib/domain/plugins/api.js';
 import type { Runner } from '../runners/api.js';
-import type { Share } from '../sharing/api.js';
-import type { CodeAccount, CodeClientConfiguration, CodePool, CodeRoute } from '../api.js';
+import type { CodeAccount, CodePool, CodeRoute } from '../api.js';
 
 export function codeAccount(overrides: Partial<CodeAccount> = {}): CodeAccount {
   return {
@@ -66,31 +64,6 @@ export function codeRoute(overrides: Partial<CodeRoute> = {}): CodeRoute {
   };
 }
 
-export function codeClientConfiguration(overrides: Partial<CodeClientConfiguration> = {}): CodeClientConfiguration {
-  return {
-    route_slug: 'team-coding',
-    revision_id: 'rev-1',
-    revision: 1,
-    base_url: 'https://olp.example/code/team-coding',
-    native_models: ['gpt-5.4'],
-    models: [],
-    adapters: ['codex'],
-    client: 'codex',
-    platform: 'linux',
-    file: '~/.codex/config.toml',
-    instructions: 'Merge into config.toml.',
-    supported_clients: ['codex'],
-    client_version: '0.171.0',
-    model: 'gpt-5.4',
-    plan_model: null,
-    small_model: null,
-    format: 'toml',
-    configuration: 'model = "gpt-5.4"',
-    qualification_gaps: [],
-    ...overrides
-  };
-}
-
 type RunnerDetails = NonNullable<CodeAccount['runner']>;
 
 export function codeRunnerAccount({
@@ -139,51 +112,6 @@ export function codeRunner(overrides: Partial<Runner> = {}): Runner {
     discovered_at: null,
     profile_id: null,
     revoked_at: null,
-    ...overrides
-  };
-}
-
-export function codeShare(overrides: Partial<Share> = {}): Share {
-  return {
-    id: 'offer',
-    project_id: 'atlas',
-    pool_id: 'pool-1',
-    runner_id: 'paired',
-    account_name: 'Laptop',
-    billing: 'metered',
-    provider: 'Provider',
-    build_digest: 'a'.repeat(64),
-    models: ['small'],
-    offered_by: 'owner',
-    offered_at: '2026-01-01T00:00:00Z',
-    approved_at: null,
-    approved_by: null,
-    revoked_at: null,
-    ...overrides
-  };
-}
-
-export function pluginBuild(overrides: Partial<Build> = {}): Build {
-  return {
-    id: 'build',
-    approved_by: 'owner',
-    approved_at: '2025-01-01T00:00:00Z',
-    revoked_at: null,
-    etag: 'build-etag',
-    digest: 'a'.repeat(64),
-    bundle_digest: 'b'.repeat(64),
-    egress_mode: 'allowlist',
-    allowed_origins: ['https://existing.test'],
-    manifest: {
-      name: 'package',
-      version: '1',
-      source: 'npm:package',
-      providers: ['sample'],
-      permissions: { origins: [], files: [], executables: [] },
-      pi: false,
-      package_digest: 'c'.repeat(64),
-      runtime_digest: 'd'.repeat(64)
-    },
     ...overrides
   };
 }

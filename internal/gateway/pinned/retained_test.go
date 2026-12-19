@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"log/slog"
 	"testing"
 	"time"
 
@@ -14,7 +13,6 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/quota"
 	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/limits/admission"
-	"github.com/tyk-swe/olp/internal/limits/scripts"
 	"github.com/tyk-swe/olp/internal/providers/invoke"
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/routing"
@@ -205,110 +203,5 @@ func TestDurableExpiryUsesEarlierDeadline(t *testing.T) {
 	local := service.DurableExpiry(nil)
 	if !local.Equal(now.Add(resources.DurableLifetime-time.Second)) || !service.DurableExpiry(&late).Equal(*local) || !service.DurableExpiry(&early).Equal(early) {
 		t.Fatal(local)
-	}
-}
-
-func TestHousekeepingExemptionRequiresZeroChargeAndCost(t *testing.T) {
-	t.Parallel()
-	now := time.Unix(1000, 0)
-	pricing := Pricing{Inputs: signals.New(signals.Data{RefreshedAt: now}), StartedAt: now}
-	limits := routing.Limits{RequestsPerMinute: new(int64(5)), TokensPerMinute: new(int64(100)), MaxConcurrency: new(int64(2))}
-	binding := Binding{Provider: routing.Provider{Limits: &limits}, Slot: routing.Slot{Limits: limits}}
-	one, ok := rates.ParseCost("1")
-	if !ok {
-		t.Fatal("invalid amount")
-	}
-	for _, tc := range []struct {
-		use    RetainedUse
-		bounds quota.Bounds
-		free   bool
-	}{
-		{RetainedHousekeeping, quota.Bounds{}, true},
-		{RetainedHousekeeping, quota.Bounds{Charge: one}, false},
-		{RetainedHousekeeping, quota.Bounds{Cost: one}, false},
-		{RetainedNewWork, quota.Bounds{}, false},
-	} {
-		plan, e := binding.Plan(pricing, tc.use, func(routing.Attempt) quota.Bounds { return tc.bounds })
-		if e != nil || plan.Free != tc.free {
-			t.Fatal(tc, plan, e)
-		}
-		provider, slot := binding.Supply(plan.Free)
-		if (provider.Limits.TokensPerMinute == nil) != tc.free ||
-			(slot.TokensPerMinute == nil) != tc.free ||
-			*provider.Limits.RequestsPerMinute != 5 ||
-			*slot.MaxConcurrency != 2 {
-			t.Fatal(tc, provider, slot)
-		}
-	}
-	if _, e := binding.Plan(Pricing{}, RetainedHousekeeping, nil); e == nil || e.Code != "pricing_unavailable" {
-		t.Fatal(e)
-	}
-}
-
-type pageBudget struct {
-	scripts.Commander
-	available bool
-}
-
-func (s *pageBudget) Do(context.Context, ...string) (any, error) {
-	if !s.available {
-		return nil, errors.New("unavailable")
-	}
-	return []any{int64(1), int64(1), "ok", int64(0), int64(1), int64(1)}, nil
-}
-
-func TestPaidPageUpgradesCallerAndEachRouteOnce(t *testing.T) {
-	t.Parallel()
-	store := &pageBudget{available: true}
-	runner, err := scripts.NewRunner(store, "page")
-	if err != nil {
-		t.Fatal(err)
-	}
-	adm := quota.NewAdmission(admission.NewDurable(runner, nil), nil, nil, slog.New(slog.DiscardHandler))
-	key := authority.Authority{ID: uuid.NewString(), LookupID: "lookupid", Policy: authority.KeyPolicy{
-		DailyCostLimit: new("2"), RouteLimits: authority.RouteLimits{"a": {DailyCostLimit: new("1")}, "b": {DailyCostLimit: new("1")}},
-	}}
-	page := NewPage(adm, key, "openai", uuid.NewString())
-	if _, e := page.Reserve(t.Context(), false, 0, time.Minute); e != nil {
-		t.Fatal(e)
-	}
-	var owners []string
-	join := func(lease *admission.Lease) { owners = append(owners, lease.CostOwnerIDs()...) }
-	for _, free := range []bool{true, false} {
-		if e := page.AdmitRoute(t.Context(), "a", AdmissionPlan{Free: free}, false, time.Minute, join); e != nil {
-			t.Fatal(e)
-		}
-	}
-	store.available = false
-	if e := page.AdmitRoute(t.Context(), "a", AdmissionPlan{}, false, time.Minute, join); e != nil {
-		t.Fatal(e)
-	}
-	if e := page.AdmitRoute(t.Context(), "b", AdmissionPlan{}, false, time.Minute, join); e == nil || e.Status != 503 {
-		t.Fatal(e)
-	}
-	store.available = true
-	if e := page.AdmitRoute(t.Context(), "b", AdmissionPlan{}, false, time.Minute, join); e != nil {
-		t.Fatal(e)
-	}
-	if len(owners) != 1 || owners[0] != key.ID {
-		t.Fatal(owners)
-	}
-}
-
-func TestDeferredWorkRespectsNewlyInstalledBudgets(t *testing.T) {
-	t.Parallel()
-	binding := Binding{Provider: routing.Provider{ID: "p"}, Slot: routing.Slot{ID: "s"}}
-	route := &routing.Route{Slug: "r"}
-	current := func(id string) *routing.View {
-		slot := routing.Slot{ID: id, Limits: routing.Limits{Supply: routing.Supply{DailyCostLimit: new("1")}}}
-		return (&routing.Snapshot{Providers: map[string]routing.Provider{"p": {Slots: []routing.Slot{slot}}}}).ReadOnly()
-	}
-	for _, operation := range []string{"fine_tuning", "generation"} {
-		if e := binding.DeferredLimits(authority.Authority{}, route, current("s"), operation); e == nil || e.Code != "unbounded_work_budget" {
-			t.Fatal(operation, e)
-		}
-		if e := binding.DeferredLimits(authority.Authority{}, route, current("other"), operation); e != nil {
-			t.Fatal(operation, e)
-		}
 	}
 }

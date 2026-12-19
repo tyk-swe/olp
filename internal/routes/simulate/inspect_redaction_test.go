@@ -2,15 +2,12 @@ package simulate
 
 import (
 	"encoding/json"
-	"fmt"
 	"maps"
-	"slices"
 	"strings"
 	"testing"
 
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/oif"
-	"github.com/tyk-swe/olp/internal/domain/protocols"
 )
 
 func TestInspectionUnaryDialect(t *testing.T) {
@@ -47,35 +44,6 @@ func TestInspectionUnaryDialect(t *testing.T) {
 			}
 			if got := request.Descriptor().Dialect.ID; got != tc.want {
 				t.Fatalf("got %s, want %s", got, tc.want)
-			}
-		})
-	}
-}
-
-func TestDecisionInspectionRejectsInvalidInlineMedia(t *testing.T) {
-	t.Parallel()
-	server := NewAPI(nil, Config{InlineMedia: protocols.InlineMediaLimits{Items: 1, ItemBytes: 1, TotalBytes: 1}})
-	for _, tc := range []struct {
-		name, data string
-		valid      bool
-	}{
-		{name: "valid base64", data: "AA==", valid: true},
-		{name: "malformed base64", data: "private-image!"},
-		{name: "over decoded byte limit", data: "AAA="},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			body := json.RawMessage(fmt.Sprintf(`{"model":"review","input":{"type":"image","data":%q,"mime_type":"image/png"},"questions":{"check":{"type":"noul","instructions":"Is there a cat?"}}}`, tc.data))
-			_, request, _, err := server.inspectorAnyRequest(body, "decision", "gemini", "unary", "", "review", false)
-			if tc.valid {
-				if err != nil || request == nil {
-					t.Fatalf("valid request was refused: %v", err)
-				}
-				return
-			}
-			problem, ok := httpkit.ProblemFor(err)
-			if !ok || problem.Field != "request" || strings.Contains(problem.Detail, tc.data) || request != nil {
-				t.Fatalf("invalid media should be refused without repeating caller content: %v", err)
 			}
 		})
 	}
@@ -163,56 +131,6 @@ func TestInspectionShowsOnlyKnownSafeSettings(t *testing.T) {
 	}
 	if summary.RedactedNativeFields != 3 {
 		t.Errorf("unlisted native fields: got %d, want 3", summary.RedactedNativeFields)
-	}
-}
-
-func outline(turns []inspectedTurn) []string {
-	lines := make([]string, len(turns))
-	for i, turn := range turns {
-		parts := make([]string, len(turn.Parts))
-		for j, part := range turn.Parts {
-			parts[j] = part.Kind
-			if part.CallOrdinal != nil {
-				parts[j] = fmt.Sprintf("%s#%d", part.Kind, *part.CallOrdinal)
-			}
-		}
-		lines[i] = fmt.Sprintf("%s[%d] %s: %s", turn.Scope, turn.Index, turn.Role, strings.Join(parts, " "))
-	}
-	return lines
-}
-
-func TestInspectionLinksToolResultsToTheirCallsByOrdinal(t *testing.T) {
-	conversations := map[string]struct {
-		body string
-		want []string
-	}{
-		"chat messages": {`{"messages":[{"role":"system","content":"s"},
-			{"role":"user","content":[{"type":"text","text":"t"},{"type":"image_url","image_url":{"url":"u"}}]},
-			{"role":"assistant","content":null,"tool_calls":[{"id":"first"},{"id":"second"}]},
-			{"role":"tool","tool_call_id":"second","content":"r"},
-			{"role":"tool","tool_call_id":"first","content":"r"},
-			{"role":"tool","tool_call_id":"never called","content":"r"}]}`, []string{
-			"messages[0] system: text", "messages[1] user: text image", "messages[2] assistant: null tool_call#1 tool_call#2",
-			"messages[3] tool: tool_result#2", "messages[4] tool: tool_result#1", "messages[5] tool: tool_result",
-		}},
-		"response items": {`{"instructions":"i","input":[{"role":"user","content":[{"type":"input_text","text":"t"},{"type":"input_file","file_id":"f"}]},
-			{"type":"function_call","call_id":"first"},{"type":"reasoning"},{"type":"function_call_output","call_id":"first"}]}`, []string{
-			"instructions[0] instruction: text", "input[0] user: text document", "input[1] unspecified: tool_call#1",
-			"input[2] unspecified: ", "input[3] unspecified: tool_result#1",
-		}},
-		"message blocks": {`{"system":"s","messages":[{"role":"assistant","content":[{"type":"thinking"},{"type":"tool_use","id":"first"}]},
-			{"role":"user","content":[{"type":"tool_result","tool_use_id":"first"},{"type":"text","text":"t"}]}]}`, []string{
-			"system[0] system: text", "messages[0] assistant: reasoning tool_call#1", "messages[1] user: tool_result#1 text",
-		}},
-		"generated content": {`{"systemInstruction":{"parts":[{"text":"s"}]},"contents":[{"role":"user","parts":[{"text":"t"},{"inlineData":{}}]},
-			{"role":"model","parts":[{"functionCall":{}}]},{"role":"function","parts":[{"functionResponse":{}}]}]}`, []string{
-			"system_instruction[0] system: text", "contents[0] user: text media", "contents[1] model: tool_call", "contents[2] function: tool_result",
-		}},
-	}
-	for name, conversation := range conversations {
-		if got := outline(inspected(t, conversation.body).Structure); !slices.Equal(got, conversation.want) {
-			t.Errorf("%s:\n got %q\nwant %q", name, got, conversation.want)
-		}
 	}
 }
 

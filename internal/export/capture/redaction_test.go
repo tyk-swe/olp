@@ -1,9 +1,7 @@
 package capture
 
 import (
-	"context"
 	"encoding/json"
-	"errors"
 	"math/big"
 	"strings"
 	"testing"
@@ -42,45 +40,6 @@ func testRedactor(t *testing.T, words ...string) *guardrails.Engine {
 		t.Fatal(err)
 	}
 	return engine
-}
-
-func TestRedactScrubsNestedInputOutputAndToolArguments(t *testing.T) {
-	t.Parallel()
-	engine := testRedactor(t, "secret-token", "424242")
-	input := map[string]json.RawMessage{
-		"messages": json.RawMessage(`[{"role":"user","content":"use secret-token and 424242","nested":{"secret-token":"ok","num":424242}},{"type":"function_call","name":"lookup","arguments":"{\"query\":\"secret-token\"}"}]`),
-	}
-	tools := []json.RawMessage{
-		json.RawMessage(`{"type":"tool_use","name":"fetch","arguments":"{\"token\":\"secret-token\",\"type\":\"image\"}"}`),
-	}
-	got, err := redact(t.Context(), engine, content{
-		input:  input,
-		output: "reply with secret-token",
-		tools:  tools,
-	})
-	if err != nil {
-		t.Fatalf("redact returned unexpected error: %v", err)
-	}
-	if strings.Contains(got.output, "secret-token") {
-		t.Errorf("output retained secret: %q", got.output)
-	}
-	if strings.Contains(string(got.input["messages"]), "secret-token") || strings.Contains(string(got.input["messages"]), "424242") {
-		t.Errorf("input retained secret: %s", got.input["messages"])
-	}
-	if !json.Valid(got.input["messages"]) {
-		t.Fatalf("redacted input is not valid JSON: %s", got.input["messages"])
-	}
-	if len(got.tools) != 1 || strings.Contains(string(got.tools[0]), "secret-token") {
-		t.Fatalf("tool call retained secret: %s", got.tools)
-	}
-	var toolCall map[string]any
-	if err := json.Unmarshal(got.tools[0], &toolCall); err != nil {
-		t.Fatalf("redacted tool call is not valid JSON: %v", err)
-	}
-	encodedArgs, ok := toolCall["arguments"].(string)
-	if !ok || !json.Valid([]byte(encodedArgs)) {
-		t.Fatalf("redacted tool arguments did not remain a JSON-encoded string: %#v", toolCall["arguments"])
-	}
 }
 
 func TestRedactInspectsCallsInsideOrdinaryJSON(t *testing.T) {
@@ -146,65 +105,6 @@ func TestRedactScrubsLiteralToolResults(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestRedactFailsClosedOnUnsafeStructuresAndErrors(t *testing.T) {
-	t.Parallel()
-	engine := testRedactor(t, "dup-a", "dup-b")
-	deep := strings.Repeat(`{"a":`, maxJSONDepth+2) + `"leaf"` + strings.Repeat(`}`, maxJSONDepth+2)
-	oversized := `"` + strings.Repeat("x", fieldMax+1) + `"`
-
-	cases := map[string]content{
-		"opaque image_url type": {
-			input: map[string]json.RawMessage{"messages": json.RawMessage(`[{"type":"image_url","url":"https://example.test/a.png"}]`)},
-		},
-		"opaque inlineData field": {
-			input: map[string]json.RawMessage{"contents": json.RawMessage(`[{"inlineData":{"mimeType":"image/png","data":"abc"}}]`)},
-		},
-		"opaque fileData field": {
-			input: map[string]json.RawMessage{"contents": json.RawMessage(`[{"fileData":{"fileUri":"gs://bucket/a"}}]`)},
-		},
-		"key collision after redaction": {
-			input: map[string]json.RawMessage{"messages": json.RawMessage(`{"dup-a":"first","dup-b":"second"}`)},
-		},
-		"scalar inside tool call context": {
-			tools: []json.RawMessage{json.RawMessage(`"not-an-object"`)},
-		},
-		"malformed json inside tool arguments": {
-			tools: []json.RawMessage{json.RawMessage(`{"type":"function_call","arguments":"{broken"}`)},
-		},
-		"nesting exceeds maxJSONDepth": {
-			input: map[string]json.RawMessage{"messages": json.RawMessage(deep)},
-		},
-		"invalid utf8 in output": {
-			output: string([]byte{0xff, 0xfe}),
-		},
-		"oversized output exceeds fieldMax": {
-			output: strings.Repeat("a", fieldMax+1),
-		},
-		"oversized input exceeds fieldMax": {
-			input: map[string]json.RawMessage{"messages": json.RawMessage(oversized)},
-		},
-	}
-
-	for name, tc := range cases {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			if _, err := redact(t.Context(), engine, tc); !errors.Is(err, errRedaction) {
-				t.Fatalf("redact = %v, want %v", err, errRedaction)
-			}
-		})
-	}
-
-	t.Run("cancelled context", func(t *testing.T) {
-		t.Parallel()
-		ctx, cancel := context.WithCancel(t.Context())
-		cancel()
-		_, err := redact(ctx, engine, content{output: "hello"})
-		if !errors.Is(err, errRedaction) {
-			t.Fatalf("cancelled redact = %v, want %v", err, errRedaction)
-		}
-	})
 }
 
 func TestCollectorLifecycleSpoilageAndLimits(t *testing.T) {

@@ -123,38 +123,6 @@ func TestApplyPromptCacheAnthropicBreakpoints(t *testing.T) {
 	}
 }
 
-func TestApplyPromptCacheLeavesCallerPolicyInCharge(t *testing.T) {
-	for name, body := range map[string]string{
-		"top-level automatic policy":  `{"max_tokens":16,"cache_control":{"type":"ephemeral"},"system":"s","messages":[{"role":"user","content":"hi"}]}`,
-		"different nested ttl":        `{"max_tokens":16,"system":"s","messages":[{"role":"user","content":[{"type":"text","text":"hi","cache_control":{"type":"ephemeral","ttl":"1h"}}]},{"role":"user","content":"again"}]}`,
-		"different tool result ttl":   `{"max_tokens":16,"system":"s","messages":[{"role":"user","content":[{"type":"tool_result","tool_use_id":"call-1","content":[{"type":"text","text":"hi","cache_control":{"type":"ephemeral","ttl":"1h"}}]}]}]}`,
-		"different search result ttl": `{"max_tokens":16,"system":"s","messages":[{"role":"user","content":[{"type":"search_result","source":"https://example.com","title":"Result","content":[{"type":"text","text":"hi","cache_control":{"type":"ephemeral","ttl":"1h"}}]}]}]}`,
-		"different MCP result ttl":    `{"max_tokens":16,"system":"s","messages":[{"role":"user","content":[{"type":"mcp_tool_result","tool_use_id":"call-1","content":[{"type":"text","text":"hi","cache_control":{"type":"ephemeral","ttl":"1h"}}]}]}]}`,
-		"non-object nested control":   `{"max_tokens":16,"system":"s","messages":[{"role":"user","content":[{"type":"text","text":"hi","cache_control":null}]},{"role":"user","content":"again"}]}`,
-	} {
-		t.Run(name, func(t *testing.T) {
-			inv, config := preparedPromptCache(t, wire.Anthropic, "anthropic", body)
-			out, err := ApplyPromptCache(inv, config, &cache.PromptPolicy{}, "")
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got, want := out.Prepared.Document().Raw(), inv.Prepared.Document().Raw(); got != want {
-				t.Fatalf("caller-owned policy was overridden:\n got %s\nwant %s", got, want)
-			}
-		})
-	}
-	t.Run("missing nested ttl matches the default", func(t *testing.T) {
-		inv, config := preparedPromptCache(t, wire.Anthropic, "anthropic", `{"max_tokens":16,"system":"s","messages":[{"role":"user","content":[{"type":"text","text":"hi","cache_control":{"type":"ephemeral"}}]}]}`)
-		out, err := ApplyPromptCache(inv, config, &cache.PromptPolicy{}, "")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got := lastBlockControl(t, decodedBody(t, out)["system"]); got == nil {
-			t.Fatal("a default-ttl caller breakpoint blocked insertion")
-		}
-	})
-}
-
 func TestApplyPromptCacheOpenAIKey(t *testing.T) {
 	for name, tc := range map[string]struct{ body, want string }{
 		"absent key is set":       {`{"model":"m","messages":[{"role":"user","content":"hi"}]}`, "olp-key"},

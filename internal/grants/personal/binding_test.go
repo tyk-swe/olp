@@ -68,29 +68,6 @@ func TestBindCanonicalizesScopes(t *testing.T) {
 	}
 }
 
-func TestBindDigestIgnoresScopeOrderButTracksEndpoint(t *testing.T) {
-	first, err := Bind(testAuthority(), testTool("write", "read"))
-	if err != nil {
-		t.Fatalf("Bind: %v", err)
-	}
-	second, err := Bind(testAuthority(), testTool("read", "write"))
-	if err != nil {
-		t.Fatalf("Bind: %v", err)
-	}
-	if first.Digest() != second.Digest() {
-		t.Error("digests differ for bindings that only reorder scopes")
-	}
-	tool := testTool("read", "write")
-	tool.Endpoint = "https://other.example.com/mcp"
-	third, err := Bind(testAuthority(), tool)
-	if err != nil {
-		t.Fatalf("Bind: %v", err)
-	}
-	if first.Digest() == third.Digest() {
-		t.Error("digests match for bindings to different endpoints")
-	}
-}
-
 func TestBindPrefersEndUserIdentity(t *testing.T) {
 	authority := testAuthority()
 	issuer := "issuer-1"

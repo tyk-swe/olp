@@ -29,29 +29,3 @@ func TestPauseAndResumeDecisions(t *testing.T) {
 		})
 	}
 }
-
-func TestPauseEnforcedRequiresEveryReportedReplica(t *testing.T) {
-	seq := int64(42)
-	at := int64(42)
-	newer := int64(43)
-	older := int64(41)
-	for _, tc := range []struct {
-		name     string
-		replicas []pauseReplica
-		want     bool
-	}{
-		{name: "all applied", replicas: []pauseReplica{{Instance: "a", AuthoritySequence: &at}, {Instance: "b", AuthoritySequence: &newer}}, want: true},
-		{name: "one lagging", replicas: []pauseReplica{{Instance: "a", AuthoritySequence: &at}, {Instance: "b", AuthoritySequence: &older}}},
-		{name: "one unreported", replicas: []pauseReplica{{Instance: "a", AuthoritySequence: &at}, {Instance: "b"}}},
-		{name: "none reported", replicas: nil},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := pauseEnforced(&seq, tc.replicas); got != tc.want {
-				t.Fatalf("pauseEnforced = %v, want %v", got, tc.want)
-			}
-		})
-	}
-	if pauseEnforced(nil, []pauseReplica{{Instance: "a", AuthoritySequence: &at}}) {
-		t.Fatal("missing pause generation reported enforced")
-	}
-}

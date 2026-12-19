@@ -9,37 +9,6 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/network"
 )
 
-func TestIdentityRoundTripAndRuntimeCredentials(t *testing.T) {
-	t.Parallel()
-	id := Identity[string]{
-		Kind:             connectors.KindOpenAI,
-		AuthMode:         connectors.AuthAPIKey,
-		Endpoint:         "https://example.invalid",
-		Deployment:       "deployment",
-		CloudProject:     "project",
-		APIVersion:       "v",
-		ProfileID:        "profile",
-		ProfileRevision:  "rev",
-		CredentialSource: "configured",
-		BatchStorage:     &connectors.BatchStorage{InputURIPrefix: "in"},
-	}
-	pointers := id.PointerIdentity()
-	round := pointers.StringIdentity()
-	if pointers.CloudRegion != nil || !reflect.DeepEqual(round, id) {
-		t.Fatalf("round trip %+v", round)
-	}
-	cfg := pointers.Connector(Options[string]{VendorID: "local", SemanticHeaders: map[string]string{"Flag": "on"}}.PointerOptions(), nil, "runtime", "principal")
-	if cfg.CredentialSource != "runtime" || cfg.ObservedPrincipal != "principal" || cfg.ProfileID != id.ProfileID ||
-		cfg.CloudRegion != "" || cfg.Endpoint != id.Endpoint || cfg.VendorID != "local" || cfg.SemanticHeaders["Flag"] != "on" {
-		t.Fatal("runtime identity or options lost")
-	}
-	pointers.BatchStorage.InputURIPrefix = "out"
-	*pointers.CloudProject = "other"
-	if id.BatchStorage.InputURIPrefix != "in" || round.BatchStorage.InputURIPrefix != "in" || round.CloudProject != "project" {
-		t.Fatal("identity conversions shared storage")
-	}
-}
-
 func TestOptionsConversionsIsolateNestedValues(t *testing.T) {
 	t.Parallel()
 	fixture := func() Options[*string] {

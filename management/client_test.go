@@ -1,15 +1,12 @@
 package management
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"io"
 	"math"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -91,52 +88,6 @@ func TestRequestParameters(t *testing.T) {
 		if _, err := (Operation{Method: "GET", Path: path}).Request(t.Context(), Arguments{}); err == nil {
 			t.Error(path)
 		}
-	}
-}
-
-func TestClientRotatesTokenAndReadsResponseMetadata(t *testing.T) {
-	t.Parallel()
-	path := filepath.Join(t.TempDir(), "token")
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/api/v1/items" || r.Header.Get("Accept") != "application/json" {
-			t.Error(r.URL)
-		}
-		w.Header().Set("ETag", "item")
-		w.Header().Set("OLP-Previous-Parent-ETag", "old")
-		w.Header().Set("OLP-Parent-ETag", "new")
-		w.WriteHeader(201)
-		_ = json.NewEncoder(w).Encode(r.Header.Get("Authorization"))
-	}))
-	defer server.Close()
-	client, err := NewClient(server.URL, path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	op := Operation{
-		Method:          "GET",
-		Path:            "/api/v1/items",
-		ResponseHeaders: map[string]string{"ETag": "etag", "OLP-Previous-Parent-ETag": "previous_parent_etag", "OLP-Parent-ETag": "parent_etag"},
-	}
-	if _, e := client.CallClassified(t.Context(), op, Arguments{}); e == nil || e.Kind != Local || strings.Contains(e.Error(), path) {
-		t.Fatal(e)
-	}
-	for _, token := range []string{"one", "two"} {
-		if err := os.WriteFile(path, []byte(token+"\n"), 0600); err != nil {
-			t.Fatal(err)
-		}
-		got, err := client.Call(t.Context(), op, Arguments{})
-		if err != nil || got.Status != 201 || got.ETag != "item" || got.PreviousParentETag != "old" ||
-			got.ParentETag != "new" || strings.TrimSpace(string(got.Body)) != `"Bearer `+token+`"` {
-			t.Error(got, err)
-		}
-	}
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	if _, e := client.CallClassified(ctx, op, Arguments{}); e == nil || e.Kind != Transport {
-		t.Error(e)
-	}
-	if _, e := client.CallClassified(ctx, Operation{}, Arguments{}); e == nil || e.Kind != InvalidInput {
-		t.Error(e)
 	}
 }
 

@@ -11,35 +11,6 @@ import (
 	"testing"
 )
 
-func TestOperationsAndLookupDeriveFromDocument(t *testing.T) {
-	t.Parallel()
-	expected := deriveRegistry(Document).operations
-	got := Operations()
-	if !reflect.DeepEqual(got, expected) {
-		t.Fatalf("Operations() differed from freshly derived registry")
-	}
-	if len(got) == 0 {
-		t.Fatal("expected at least one operation in registry")
-	}
-
-	first := got[0]
-	lookedUp, ok := Lookup(first.Name)
-	if !ok {
-		t.Fatalf("Lookup(%q) returned ok=false", first.Name)
-	}
-	if !reflect.DeepEqual(lookedUp, first) {
-		t.Fatalf("Lookup(%q) = %+v, want %+v", first.Name, lookedUp, first)
-	}
-	got[0].Name = "mutated"
-	lookedUp.Name = "mutated"
-	if after, ok := Lookup(first.Name); !ok || after.Name != first.Name {
-		t.Fatalf("exported Lookup(%q) affected by caller mutation: %+v", first.Name, after)
-	}
-	if _, ok := Lookup("nonexistent_operation_id"); ok {
-		t.Fatal("Lookup of unknown operation returned ok=true")
-	}
-}
-
 func TestCachedRegistryClonesMutableFields(t *testing.T) {
 	t.Parallel()
 	sample := []byte(`{

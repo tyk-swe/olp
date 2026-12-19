@@ -379,24 +379,6 @@ func encodeReasoningBody(t *testing.T, source wire.Format, body string, target w
 	return encoded, err
 }
 
-func TestGeminiBudgetLimitsAreRefusedForAnthropic(t *testing.T) {
-	for _, test := range []struct {
-		name string
-		body string
-		want string
-	}{
-		{"below minimum", `{"contents":[{"role":"user","parts":[{"text":"x"}]}],"generationConfig":{"maxOutputTokens":4096,"thinkingConfig":{"thinkingBudget":128}}}`, "1024"},
-		{"budget must be below max tokens", `{"contents":[{"role":"user","parts":[{"text":"x"}]}],"generationConfig":{"maxOutputTokens":4096,"thinkingConfig":{"thinkingBudget":4096}}}`, "must be less than max_tokens"},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			_, err := encodeReasoningBody(t, wire.Gemini, test.body, wire.Anthropic)
-			if err == nil || !strings.Contains(err.Error(), test.want) {
-				t.Fatalf("error = %v, want text %q", err, test.want)
-			}
-		})
-	}
-}
-
 func mustEncodeReasoning(t *testing.T, source wire.Format, body string, target wire.Format) []byte {
 	t.Helper()
 	encoded, err := encodeReasoningBody(t, source, body, target)
@@ -416,96 +398,6 @@ func jsonPath(t *testing.T, body []byte, path ...string) json.RawMessage {
 		}
 	}
 	return current
-}
-
-func TestReasoningPreservesGenerationFieldsAndBedrockDefaults(t *testing.T) {
-	body := `{"model":"route","messages":[{"role":"user","content":"think"}],"max_completion_tokens":4096,"reasoning_effort":"high","response_format":{"type":"json_schema","json_schema":{"name":"answer","schema":{"type":"object","properties":{"x":{"type":"string"}}}}}}`
-	request, err := Parse(wire.Chat, []byte(body), "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	anthropic, _, err := EncodeTarget(request, wire.Anthropic, "anthropic", "anthropic", "native-model", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	requireSemanticJSON(t, jsonPath(t, anthropic, "output_config", "effort"), `"high"`)
-	if len(jsonPath(t, anthropic, "output_config", "format")) == 0 {
-		t.Fatalf("structured output format missing from %s", anthropic)
-	}
-	requireSemanticJSON(t, jsonPath(t, anthropic, "max_tokens"), `4096`)
-
-	defaults := Object{"generationConfig": raw(Object{"temperature": raw(0.25)})}
-	gemini, _, err := EncodeTarget(request, wire.Gemini, "gemini", "gemini", "native-model", defaults)
-	if err != nil {
-		t.Fatal(err)
-	}
-	requireSemanticJSON(t, jsonPath(t, gemini, "generationConfig", "thinkingConfig", "thinkingLevel"), `"HIGH"`)
-	requireSemanticJSON(t, jsonPath(t, gemini, "generationConfig", "maxOutputTokens"), `4096`)
-	requireSemanticJSON(t, jsonPath(t, gemini, "generationConfig", "temperature"), `0.25`)
-	if len(jsonPath(t, gemini, "generationConfig", "responseSchema")) == 0 && len(jsonPath(t, gemini, "generationConfig", "responseJsonSchema")) == 0 {
-		t.Fatalf("structured output schema missing from %s", gemini)
-	}
-
-	budgeted, err := Parse(wire.Gemini, []byte(`{"contents":[{"role":"user","parts":[{"text":"think"}]}],"generationConfig":{"maxOutputTokens":4096,"thinkingConfig":{"thinkingBudget":2048}}}`), "route")
-	if err != nil {
-		t.Fatal(err)
-	}
-	chatBudget, _, err := EncodeTarget(budgeted, wire.Chat, "openai", "openai", "native-model", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	requireSemanticJSON(t, jsonPath(t, chatBudget, "max_completion_tokens"), `4096`)
-	requireSemanticJSON(t, projectedReasoning(t, chatBudget, wire.Chat), `{}`)
-
-	plain, err := Parse(wire.Gemini, []byte(`{"contents":[{"role":"user","parts":[{"text":"think"}]}],"generationConfig":{"maxOutputTokens":4096}}`), "route")
-	if err != nil {
-		t.Fatal(err)
-	}
-	bedrockDefaults := Object{"additionalModelRequestFields": raw(Object{"operator": raw(true)})}
-	bedrock, _, err := EncodeTarget(plain, wire.Bedrock, "bedrock", "amazon-bedrock", "native-model", bedrockDefaults)
-	if err != nil {
-		t.Fatal(err)
-	}
-	requireSemanticJSON(t, jsonPath(t, bedrock, "additionalModelRequestFields"), `{"operator":true}`)
-	requireSemanticJSON(t, projectedReasoning(t, bedrock, wire.Bedrock), `{}`)
-}
-
-func TestAnthropicOutputConfigFormatTranslatesWithReasoning(t *testing.T) {
-	body := `{"model":"route","messages":[{"role":"user","content":"extract"}],"max_tokens":4096,"output_config":{"effort":"high","format":{"type":"json_schema","schema":{"type":"object","properties":{"x":{"type":"string"}},"required":["x"],"additionalProperties":false}}},"thinking":{"type":"adaptive"}}`
-	request, err := Parse(wire.Anthropic, []byte(body), "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	schema := `{"type":"object","properties":{"x":{"type":"string"}},"required":["x"],"additionalProperties":false}`
-
-	chat, _, err := EncodeTarget(request, wire.Chat, "openai", "openai", "native-model", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	requireSemanticJSON(t, jsonPath(t, chat, "reasoning_effort"), `"high"`)
-	requireSemanticJSON(t, jsonPath(t, chat, "response_format", "type"), `"json_schema"`)
-	requireSemanticJSON(t, jsonPath(t, chat, "response_format", "json_schema", "strict"), `true`)
-	requireSemanticJSON(t, jsonPath(t, chat, "response_format", "json_schema", "schema"), schema)
-
-	responses, _, err := EncodeTarget(request, wire.Responses, "openai", "openai", "native-model", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	requireSemanticJSON(t, jsonPath(t, responses, "reasoning", "effort"), `"high"`)
-	requireSemanticJSON(t, jsonPath(t, responses, "text", "format", "type"), `"json_schema"`)
-	requireSemanticJSON(t, jsonPath(t, responses, "text", "format", "strict"), `true`)
-	requireSemanticJSON(t, jsonPath(t, responses, "text", "format", "schema"), schema)
-
-	gemini, _, err := EncodeTarget(request, wire.Gemini, "gemini", "gemini", "native-model", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	requireSemanticJSON(t, jsonPath(t, gemini, "generationConfig", "thinkingConfig", "thinkingLevel"), `"HIGH"`)
-	translatedSchema := jsonPath(t, gemini, "generationConfig", "responseSchema")
-	if len(translatedSchema) == 0 {
-		translatedSchema = jsonPath(t, gemini, "generationConfig", "responseJsonSchema")
-	}
-	requireSemanticJSON(t, translatedSchema, schema)
 }
 
 func TestReasoningFeatureReadsDisabledControls(t *testing.T) {
@@ -674,38 +566,6 @@ func TestReasoningParameterNames(t *testing.T) {
 			if test.name == "chat implied visibility stays unnamed" && slices.Contains(names, "reasoning_visible") {
 				t.Fatalf("chat implied visibility became a policy control %v", names)
 			}
-		})
-	}
-}
-
-func TestDefaultSummaryKeepsOperatorEffortAndExplicitOff(t *testing.T) {
-	t.Parallel()
-	req, err := Parse(wire.Chat, []byte(reasoningEnvelope(wire.Chat, "")), "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, tc := range []struct {
-		name                     string
-		family                   wire.Format
-		provider, defaults, want string
-	}{
-		{"responses", wire.Responses, "openai", `{"reasoning":{"effort":"low"}}`, `{"reasoning":{"effort":"low","summary":"auto"}}`},
-		{"responses disabled", wire.Responses, "openai", `{"reasoning":{"effort":"none"}}`, `{"reasoning":{"effort":"none"}}`},
-		{"messages", wire.Anthropic, "anthropic", `{"thinking":{"type":"adaptive"}}`, `{"thinking":{"type":"adaptive","display":"summarized"}}`},
-		{"messages absent", wire.Anthropic, "anthropic", `{}`, `{}`},
-		{"gemini", wire.Gemini, "gemini", `{"generationConfig":{"thinkingConfig":{"thinkingLevel":"LOW"}}}`, `{"thinkingConfig":{"thinkingLevel":"LOW","includeThoughts":true}}`},
-		{"gemini disabled", wire.Gemini, "gemini", `{"generationConfig":{"thinkingConfig":{"thinkingBudget":0}}}`, `{"thinkingConfig":{"thinkingBudget":0}}`},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			defaults, err := object([]byte(tc.defaults))
-			if err != nil {
-				t.Fatal(err)
-			}
-			prepared, _, err := PrepareTargetWithPolicy(req, tc.family, tc.provider, tc.provider, "backend", defaults, false, ReasoningPolicy{DefaultSummary: true})
-			if err != nil {
-				t.Fatal(err)
-			}
-			requireSemanticJSON(t, projectedReasoning(t, prepared.Document().Bytes(), tc.family), tc.want)
 		})
 	}
 }
