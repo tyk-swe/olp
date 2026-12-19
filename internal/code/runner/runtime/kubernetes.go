@@ -15,6 +15,7 @@ import (
 	v1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
+	"k8s.io/apimachinery/pkg/api/validate/content"
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/util/validation"
@@ -31,7 +32,7 @@ type KubernetesDriver struct {
 func NewKubernetesDriver(client kubernetes.Interface, c KubernetesConfig) (*KubernetesDriver, error) {
 	ns := cmp.Or(c.Namespace, "olp-plugins")
 	if client == nil || len(validation.IsDNS1123Label(ns)) != 0 || !dockerproxy.ValidImage(c.RunnerImage) ||
-		c.InstallationID == "" || len(validation.IsValidLabelValue(c.InstallationID)) != 0 {
+		c.InstallationID == "" || len(content.IsLabelValue(c.InstallationID)) != 0 {
 		return nil, errors.New("invalid Kubernetes runtime configuration")
 	}
 	return &KubernetesDriver{client, ns, c.RunnerImage, labels.Set{"olp.managed": "true", "olp.installation": c.InstallationID}}, nil
