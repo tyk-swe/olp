@@ -45,7 +45,7 @@ func TestCodexCloakHeadersZstdTurnStateAndBodyShaping(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Cloak(Codex) error: %v", err)
 	}
-	if resA.Headers.Get("User-Agent") != code.CodexTUIUserAgent || resA.Headers.Get("Originator") != code.CodexTUIOriginator {
+	if resA.Headers.Get("User-Agent") != code.CodexTUIUserAgentForAccount("acct-A") || resA.Headers.Get("Originator") != code.CodexTUIOriginator {
 		t.Fatalf("unexpected codex identity headers: %v", resA.Headers)
 	}
 	if resA.Headers.Get("Anthropic-Beta") != "" || resA.Headers.Get("Origin") != "" {
@@ -314,7 +314,7 @@ func TestTurnStateStoreBoundsSessionIndexWithReusedState(t *testing.T) {
 	t.Parallel()
 
 	now := time.Date(2026, 11, 29, 10, 0, 0, 0, time.UTC)
-	store := newTurnStateStore()
+	store := newTurnStateStoreWithClock(nil)
 	store.now = func() time.Time { return now }
 	hdr := http.Header{"X-Codex-Turn-State": {"shared-turn-state"}}
 
@@ -477,5 +477,139 @@ func TestCodexCloakNeverLeaksSyntheticOLPSessionAndPreservesNativeIdentity(t *te
 	}, false)
 	if sanitizedA.Get("X-Codex-Turn-State") != "state-A" {
 		t.Fatalf("SanitizeCodexPassthrough did not replay account's own turn-state: %v", sanitizedA)
+	}
+}
+
+func TestCodexCloakAccountProfilesCrossAccountIsolationAndNonCodexShaping(t *testing.T) {
+	t.Parallel()
+
+	seenUAs := map[string]bool{}
+	for i := range 32 {
+		id := "acct-profile-" + strconv.Itoa(i)
+		ua := code.CodexTUIUserAgentForAccount(id)
+		if !strings.HasPrefix(ua, code.CodexTUIOriginator+"/"+code.CodexTUIVersion+" ") {
+			t.Fatalf("unexpected per-account UA: %q", ua)
+		}
+		if ua != code.CodexTUIUserAgentForAccount(id) {
+			t.Fatalf("CodexTUIUserAgentForAccount is not deterministic for %q", id)
+		}
+		seenUAs[ua] = true
+	}
+	if len(seenUAs) < 2 {
+		t.Fatalf("expected diverse per-account Codex UAs, got %d unique", len(seenUAs))
+	}
+
+	engine := NewEngine(nil)
+	sharedSess := "01a2865e-80b0-7440-8d03-shared111111"
+	firstA, err := engine.Cloak(RequestInput{
+		Profile:     ProfileCodexCLI,
+		Method:      http.MethodPost,
+		Path:        "responses",
+		AccountID:   "acct-A",
+		SessionID:   sharedSess,
+		CodexNative: true,
+		Headers:     http.Header{"Session-Id": {sharedSess}, "Thread-Id": {sharedSess}},
+		Body:        []byte(`{"model":"gpt-5.4","prompt_cache_key":"` + sharedSess + `","input":"hi"}`),
+	})
+	if err != nil {
+		t.Fatalf("firstA Cloak error: %v", err)
+	}
+	secondA, err := engine.Cloak(RequestInput{
+		Profile:     ProfileCodexCLI,
+		Method:      http.MethodPost,
+		Path:        "responses",
+		AccountID:   "acct-A",
+		SessionID:   sharedSess,
+		CodexNative: true,
+		Headers:     http.Header{"Session-Id": {sharedSess}, "Thread-Id": {sharedSess}},
+		Body:        []byte(`{"model":"gpt-5.4","prompt_cache_key":"` + sharedSess + `","input":"hi again"}`),
+	})
+	if err != nil {
+		t.Fatalf("secondA Cloak error: %v", err)
+	}
+	if firstA.SessionID != sharedSess || secondA.SessionID != sharedSess {
+		t.Fatalf("same account session mutated: first=%q second=%q", firstA.SessionID, secondA.SessionID)
+	}
+	crossB, err := engine.Cloak(RequestInput{
+		Profile:     ProfileCodexCLI,
+		Method:      http.MethodPost,
+		Path:        "responses",
+		AccountID:   "acct-B",
+		SessionID:   sharedSess,
+		CodexNative: true,
+		Headers:     http.Header{"Session-Id": {sharedSess}, "Thread-Id": {sharedSess}},
+		Body:        []byte(`{"model":"gpt-5.4","prompt_cache_key":"` + sharedSess + `","input":"failover"}`),
+	})
+	if err != nil {
+		t.Fatalf("crossB Cloak error: %v", err)
+	}
+	if crossB.SessionID == sharedSess || !isValidUUID(crossB.SessionID) {
+		t.Fatalf("expected isolated UUID for acct-B, got %q", crossB.SessionID)
+	}
+	if crossB.Headers.Get("Session-Id") != crossB.SessionID || crossB.Headers.Get("Thread-Id") != crossB.SessionID {
+		t.Fatalf("isolated headers mismatch: %v (want %q)", crossB.Headers, crossB.SessionID)
+	}
+	if !bytes.Contains(crossB.Body, []byte(`"prompt_cache_key":"`+crossB.SessionID+`"`)) {
+		t.Fatalf("isolated prompt_cache_key missing from body: %s", crossB.Body)
+	}
+
+	nonCodexBody := []byte(`{"model":"gpt-5.4","previous_response_id":"resp_prev_1","store":true,"stream":false,"temperature":0.4,"max_output_tokens":512,"frequency_penalty":0.2,"seed":7,"instructions":"x-anthropic-billing-header: cc_version=2.1; cch=abc\nBe helpful.","input":[{"type":"message","role":"system","content":[{"type":"input_text","text":"x-anthropic-billing-header: cc_version=2.1; cch=def\nSystem rule."}]},{"type":"message","role":"user","content":[{"type":"input_text","text":"hello"}]}]}`)
+	nonCodex, err := engine.Cloak(RequestInput{
+		Profile:      ProfileCodexCLI,
+		Method:       http.MethodPost,
+		Path:         "responses",
+		AccountID:    "acct-C",
+		SessionID:    "non-codex-session",
+		CodexNative:  false,
+		IsTranslated: false,
+		Headers: http.Header{
+			"User-Agent":     {"custom-sdk/1.0"},
+			"Referer":        {"https://app.example"},
+			"Sec-Fetch-Site": {"cross-site"},
+			"X-Title":        {"my-app"},
+			"X-Cursor-Id":    {"cur-123"},
+		},
+		Body: nonCodexBody,
+	})
+	if err != nil {
+		t.Fatalf("nonCodex Cloak error: %v", err)
+	}
+	for _, forbidden := range []string{"Referer", "Sec-Fetch-Site", "X-Title", "X-Cursor-Id"} {
+		if nonCodex.Headers.Get(forbidden) != "" {
+			t.Fatalf("header %s leaked: %v", forbidden, nonCodex.Headers)
+		}
+	}
+	var shaped map[string]any
+	if err := json.Unmarshal(nonCodex.Body, &shaped); err != nil {
+		t.Fatalf("unmarshal nonCodex body: %v", err)
+	}
+	for _, stripped := range []string{"frequency_penalty", "seed"} {
+		if _, exists := shaped[stripped]; exists {
+			t.Fatalf("field %s was not stripped: %s", stripped, nonCodex.Body)
+		}
+	}
+	if shaped["previous_response_id"] != "resp_prev_1" || shaped["store"] != true || shaped["stream"] != false || shaped["max_output_tokens"] != float64(512) || shaped["temperature"] != float64(0.4) {
+		t.Fatalf("same-protocol fields altered: %s", nonCodex.Body)
+	}
+	if bytes.Contains(nonCodex.Body, []byte("x-anthropic-billing-header")) {
+		t.Fatalf("billing header leaked into codex body: %s", nonCodex.Body)
+	}
+
+	wsMsg, err := engine.ShapeCodexWebSocketMessage("acct-C", "ws-sess-1", []byte(`{"type":"response.create","model":"gpt-5.4","temperature":0.5,"frequency_penalty":0.2,"input":"hi"}`), false)
+	if err != nil {
+		t.Fatalf("ShapeCodexWebSocketMessage error: %v", err)
+	}
+	var wsDecoded map[string]any
+	if err := json.Unmarshal(wsMsg, &wsDecoded); err != nil {
+		t.Fatalf("unmarshal wsMsg: %v", err)
+	}
+	if _, hasStream := wsDecoded["stream"]; hasStream {
+		t.Fatalf("WebSocket response.create must not inject stream field: %s", wsMsg)
+	}
+	if _, hasFreq := wsDecoded["frequency_penalty"]; hasFreq {
+		t.Fatalf("WebSocket response.create did not strip frequency_penalty: %s", wsMsg)
+	}
+	if wsDecoded["temperature"] != float64(0.5) {
+		t.Fatalf("WebSocket response.create altered temperature: %s", wsMsg)
 	}
 }

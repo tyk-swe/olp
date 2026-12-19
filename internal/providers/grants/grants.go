@@ -40,7 +40,7 @@ func Store(ctx context.Context, tx pgx.Tx, store secrets.SecretStore, credential
 			return err
 		}
 	}
-	expires, refreshAt := schedule(time.Now(), grant.ExpiresIn, refresh != nil)
+	expires, refreshAt := scheduleForProfile(profileID, credentialID, time.Now(), grant.ExpiresIn, refresh != nil)
 	_, err = tx.Exec(ctx, "INSERT INTO olp.provider_grants(credential_id,refresh_token_id,expires_at,refresh_at) VALUES($1,$2,$3,$4)", credentialID, refresh, expires, refreshAt)
 	return err
 }

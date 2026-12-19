@@ -24,33 +24,105 @@ var (
 )
 
 func (e *Engine) SanitizeCodexPassthrough(accountID, sessionID string, headers http.Header, isWS bool) http.Header {
+	h, _, _ := e.SanitizeCodexPassthroughResult(accountID, sessionID, headers, isWS)
+	return h
+}
+
+func (e *Engine) SanitizeCodexPassthroughResult(accountID, sessionID string, headers http.Header, isWS bool) (http.Header, string, bool) {
 	h := sanitizeCrossClientHeaders(headers, ProfileCodexCLI)
 	delHeaderCI(h, "Origin")
 	delHeaderCI(h, "X-Codex-Turn-State")
+	delHeaderCI(h, "X-Codex-Routing-Hint")
+	delHeaderCI(h, "Conversation_id")
+
+	resolvedSession := strings.TrimSpace(sessionID)
+	if resolvedSession == "" {
+		for _, candidate := range []string{
+			getHeaderCI(headers, "Thread-Id"),
+			getHeaderCI(headers, "Session-Id"),
+		} {
+			if s := strings.TrimSpace(candidate); s != "" {
+				resolvedSession = s
+				break
+			}
+		}
+	}
+	remapped := false
+	if e != nil && e.sessionOwners != nil && accountID != "" && resolvedSession != "" {
+		var isolatedID string
+		isolatedID, remapped = e.sessionOwners.Isolate(accountID, resolvedSession)
+		resolvedSession = isolatedID
+		if remapped {
+			for _, name := range []string{"Session-Id", "Thread-Id", "X-Client-Request-Id", "X-Codex-Window-Id"} {
+				delHeaderCI(h, name)
+			}
+			h.Set("Session-Id", isolatedID)
+			h.Set("Thread-Id", isolatedID)
+			h.Set("X-Client-Request-Id", isolatedID)
+			h.Set("X-Codex-Window-Id", isolatedID+":0")
+		}
+	}
 	if !isWS {
-		if turnState := e.lookupCodexTurnState(RequestInput{AccountID: accountID, Headers: headers}, sessionID); turnState != "" {
+		if turnState := e.lookupCodexTurnState(RequestInput{AccountID: accountID, Headers: headers}, resolvedSession); turnState != "" {
 			h.Set("X-Codex-Turn-State", turnState)
 		}
 	}
-	return h
+	return h, resolvedSession, remapped
+}
+
+func RewriteCodexPromptCacheKey(body []byte, sessionID string) ([]byte, bool, error) {
+	if len(body) == 0 || strings.TrimSpace(sessionID) == "" {
+		return body, false, nil
+	}
+	var m map[string]any
+	dec := json.NewDecoder(strings.NewReader(string(body)))
+	dec.UseNumber()
+	if err := dec.Decode(&m); err != nil || m == nil {
+		return body, false, nil
+	}
+	if key, _ := m["prompt_cache_key"].(string); key == sessionID {
+		return body, false, nil
+	}
+	m["prompt_cache_key"] = sessionID
+	out, err := marshalNoEscape(m)
+	if err != nil {
+		return nil, false, err
+	}
+	return out, true, nil
+}
+
+func (e *Engine) ShapeCodexWebSocketMessage(accountID, sessionID string, body []byte, codexNative bool) ([]byte, error) {
+	if len(body) == 0 {
+		return body, nil
+	}
+	input := RequestInput{
+		Profile:     ProfileCodexCLI,
+		AccountID:   accountID,
+		SessionID:   sessionID,
+		Body:        body,
+		CodexNative: codexNative,
+		IsWebSocket: true,
+	}
+	resolvedSession, isolated := e.resolveCodexSessionID(input, body)
+	return shapeCodexBody(body, resolvedSession, false, codexNative, true, isolated, true)
 }
 
 func (e *Engine) cloakCodex(input RequestInput) (CloakedRequest, error) {
 	body := append([]byte(nil), input.Body...)
-	sessionID := resolveCodexSessionID(input, body)
-	native := !input.IsTranslated
+	sessionID, isolated := e.resolveCodexSessionID(input, body)
+	responsesPath := isCodexResponsesPath(input.Path)
 
 	if len(body) > 0 {
-		shaped, err := shapeCodexBody(body, sessionID, native, input.CodexNative)
+		shaped, err := shapeCodexBody(body, sessionID, input.IsTranslated, input.CodexNative, input.IsWebSocket, isolated, responsesPath)
 		if err != nil {
 			return CloakedRequest{}, err
 		}
 		body = shaped
 	}
 
-	headers := buildCodexHeaders(input, sessionID, e.lookupCodexTurnState(input, sessionID))
+	headers := buildCodexHeaders(input, sessionID, e.lookupCodexTurnState(input, sessionID), isolated)
 	contentEncoded := ""
-	if input.CompressZstd && !input.IsWebSocket && len(body) > 0 && isCodexResponsesPath(input.Path) {
+	if input.CompressZstd && !input.IsWebSocket && len(body) > 0 && responsesPath {
 		compressed, err := compressZstd(body)
 		if err != nil {
 			return CloakedRequest{}, err
@@ -85,7 +157,7 @@ func (e *Engine) lookupCodexTurnState(input RequestInput, sessionID string) stri
 	return e.turnStates.Get(input.AccountID, sessionID)
 }
 
-func buildCodexHeaders(input RequestInput, sessionID, turnState string) http.Header {
+func buildCodexHeaders(input RequestInput, sessionID, turnState string, isolated bool) http.Header {
 	h := sanitizeCrossClientHeaders(input.Headers, ProfileCodexCLI)
 	delHeaderCI(h, "Origin")
 	delHeaderCI(h, "Session_id")
@@ -106,7 +178,7 @@ func buildCodexHeaders(input RequestInput, sessionID, turnState string) http.Hea
 		h.Set(name, fallback)
 	}
 
-	set("User-Agent", code.CodexTUIUserAgent)
+	set("User-Agent", code.CodexTUIUserAgentForAccount(input.AccountID))
 	set("Originator", code.CodexTUIOriginator)
 	if !nativeClient {
 		delHeaderCI(h, "Version")
@@ -126,10 +198,20 @@ func buildCodexHeaders(input RequestInput, sessionID, turnState string) http.Hea
 		set("Accept-Encoding", "zstd,gzip")
 	}
 	if sessionID != "" {
-		set("Session-Id", sessionID)
-		set("Thread-Id", sessionID)
-		set("X-Client-Request-Id", sessionID)
-		set("X-Codex-Window-Id", sessionID+":0")
+		if isolated {
+			for _, name := range []string{"Session-Id", "Thread-Id", "X-Client-Request-Id", "X-Codex-Window-Id"} {
+				delHeaderCI(h, name)
+			}
+			h.Set("Session-Id", sessionID)
+			h.Set("Thread-Id", sessionID)
+			h.Set("X-Client-Request-Id", sessionID)
+			h.Set("X-Codex-Window-Id", sessionID+":0")
+		} else {
+			set("Session-Id", sessionID)
+			set("Thread-Id", sessionID)
+			set("X-Client-Request-Id", sessionID)
+			set("X-Codex-Window-Id", sessionID+":0")
+		}
 	}
 	if turnState != "" && !input.IsWebSocket {
 		h.Set("X-Codex-Turn-State", turnState)
@@ -137,7 +219,7 @@ func buildCodexHeaders(input RequestInput, sessionID, turnState string) http.Hea
 	return h
 }
 
-func shapeCodexBody(body []byte, sessionID string, native, codexNative bool) ([]byte, error) {
+func shapeCodexBody(body []byte, sessionID string, isTranslated, codexNative, isWS, forceSessionRewrite, isResponsesPath bool) ([]byte, error) {
 	var m map[string]any
 	dec := json.NewDecoder(strings.NewReader(string(body)))
 	dec.UseNumber()
@@ -145,14 +227,22 @@ func shapeCodexBody(body []byte, sessionID string, native, codexNative bool) ([]
 		return body, nil
 	}
 
-	if native && codexNative && !codexNativeBodyNeedsShaping(m, sessionID) {
+	native := !isTranslated
+	if native && codexNative && !forceSessionRewrite && !codexNativeBodyNeedsShaping(m, sessionID) {
 		return body, nil
 	}
 
-	if !native {
+	if isTranslated {
 		for _, k := range []string{
-			"max_output_tokens", "max_completion_tokens", "temperature", "top_p",
+			"max_output_tokens", "max_completion_tokens", "max_tokens", "temperature", "top_p",
 			"previous_response_id", "user", "safety_identifier", "prompt_cache_options",
+			"frequency_penalty", "presence_penalty", "logit_bias", "logprobs", "top_logprobs", "seed",
+		} {
+			delete(m, k)
+		}
+	} else if !codexNative {
+		for _, k := range []string{
+			"max_tokens", "frequency_penalty", "presence_penalty", "logit_bias", "logprobs", "seed",
 		} {
 			delete(m, k)
 		}
@@ -167,10 +257,12 @@ func shapeCodexBody(body []byte, sessionID string, native, codexNative bool) ([]
 	}
 
 	model, _ := m["model"].(string)
-	normalizeCodexInputAndInstructions(m, model, sessionID, native)
-	if !native {
+	normalizeCodexInputAndInstructions(m, model, sessionID, native, codexNative, forceSessionRewrite)
+	if isTranslated {
 		m["store"] = false
-		m["stream"] = true
+		if !isWS && isResponsesPath {
+			m["stream"] = true
+		}
 		ensureCodexReasoningInclude(m)
 	}
 
@@ -214,7 +306,7 @@ func codexNativeBodyNeedsShaping(m map[string]any, sessionID string) bool {
 	return false
 }
 
-func normalizeCodexInputAndInstructions(m map[string]any, model, sessionID string, native bool) {
+func normalizeCodexInputAndInstructions(m map[string]any, model, sessionID string, native, codexNative, forceSessionRewrite bool) {
 	if s, ok := m["input"].(string); ok {
 		m["input"] = []any{map[string]any{
 			"type": "message",
@@ -225,13 +317,20 @@ func normalizeCodexInputAndInstructions(m map[string]any, model, sessionID strin
 			}},
 		}}
 	}
+	scrubBilling := !native || !codexNative
 	input, _ := m["input"].([]any)
-	input = normalizeCodexItems(input)
-	if key, _ := m["prompt_cache_key"].(string); (strings.TrimSpace(key) == "" || isSyntheticOLPID(key)) && sessionID != "" {
+	input = normalizeCodexItems(input, scrubBilling)
+	if key, _ := m["prompt_cache_key"].(string); (forceSessionRewrite || strings.TrimSpace(key) == "" || isSyntheticOLPID(key)) && sessionID != "" {
 		m["prompt_cache_key"] = sessionID
 	}
 
 	instructions, _ := m["instructions"].(string)
+	if scrubBilling && instructions != "" {
+		instructions = stripBillingLineFromText(instructions)
+		if instructions == "" {
+			delete(m, "instructions")
+		}
+	}
 	if strings.TrimSpace(instructions) == "" && !native {
 		instructions = codexDefaultPrompt
 	}
@@ -254,7 +353,7 @@ func normalizeCodexInputAndInstructions(m map[string]any, model, sessionID strin
 	}
 }
 
-func normalizeCodexItems(items []any) []any {
+func normalizeCodexItems(items []any, scrubBilling bool) []any {
 	if len(items) == 0 {
 		return items
 	}
@@ -274,9 +373,31 @@ func normalizeCodexItems(items []any) []any {
 		if role, _ := item["role"].(string); role == "system" {
 			item["role"] = "developer"
 		}
+		if scrubBilling {
+			if role, _ := item["role"].(string); role == "developer" {
+				scrubCodexBillingFromMessage(item)
+			}
+		}
 		out = append(out, item)
 	}
 	return out
+}
+
+func scrubCodexBillingFromMessage(item map[string]any) {
+	switch content := item["content"].(type) {
+	case string:
+		item["content"] = stripBillingLineFromText(content)
+	case []any:
+		for _, part := range content {
+			m, ok := part.(map[string]any)
+			if !ok {
+				continue
+			}
+			if text, ok := m["text"].(string); ok {
+				m["text"] = stripBillingLineFromText(text)
+			}
+		}
+	}
 }
 
 func ensureCodexReasoningInclude(m map[string]any) {
@@ -317,6 +438,14 @@ func codexInstructionsAfterInput(model string) bool {
 	major, _ := strconv.Atoi(matches[1])
 	minor, _ := strconv.Atoi(matches[2])
 	return major > 6 || (major == 6 && minor >= 2)
+}
+
+func (e *Engine) resolveCodexSessionID(input RequestInput, body []byte) (string, bool) {
+	sessionID := resolveCodexSessionID(input, body)
+	if e != nil && e.sessionOwners != nil && input.AccountID != "" && sessionID != "" {
+		return e.sessionOwners.Isolate(input.AccountID, sessionID)
+	}
+	return sessionID, false
 }
 
 func resolveCodexSessionID(input RequestInput, body []byte) string {

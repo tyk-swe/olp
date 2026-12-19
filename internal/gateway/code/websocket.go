@@ -135,7 +135,7 @@ func (f *Forwarder) prepareCodeWebSocket(r *http.Request, release *release.Relea
 	handshake.connection = &codeAttempt{
 		attemptSpec: attemptSpec{
 			model:              operation.Model,
-			cloakProfile:       resolveCloakProfile(target.adapter.Adapter, route, false),
+			cloakProfile:       resolveCloakProfile(target.adapter.Adapter, route, false, r.Header),
 			identityOriginator: target.adapter.CompatibilityOriginator(route),
 			adapter:            target.adapter.Adapter,
 			forwarder:          f,
@@ -226,6 +226,10 @@ func (f *Forwarder) connectCodeWebSocket(w http.ResponseWriter, r *http.Request,
 		forwarded = true
 		forwardCodeHandshakeRejection(r.Context(), w, connection, response)
 	}}
+	if err := f.paceCodex(r.Context(), connection); err != nil {
+		reject(err)
+		return nil, nil, false
+	}
 	dialCtx, dialCancel := context.WithTimeout(r.Context(), 30*time.Second)
 	upstream, response, err := websocket.Dial(dialCtx, handshake.target, &websocket.DialOptions{HTTPClient: httpClient, HTTPHeader: headers, CompressionMode: websocket.CompressionDisabled})
 	dialCancel()
@@ -404,6 +408,13 @@ func (l *codeWSLoop) handleClient(ctx context.Context, message codeMessage, open
 		body, err = wire.RewriteRequestModel(body, l.active.publicModel, l.active.model)
 		if err != nil {
 			l.refuse(ctx, err)
+			return nil, false
+		}
+	}
+	if l.active.adapter == code.AdapterCodex {
+		body, err = l.f.cloakEngine().ShapeCodexWebSocketMessage(l.account, l.active.sessionID(l.r.Header), body, isCodexNativeClient(l.r.Header))
+		if err != nil {
+			l.refuse(ctx, code.Refuse(422, "code_translation_unsupported_semantics"))
 			return nil, false
 		}
 	}

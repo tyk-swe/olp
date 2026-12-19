@@ -9,8 +9,15 @@ import (
 
 const edgeMinCooldown = 10 * time.Second
 
-func isCloudflareChallenge(status int, headers http.Header, body []byte) bool {
-	if status >= 520 && status <= 526 || status != http.StatusForbidden {
+func isCloudflareChallenge(codex bool, status int, headers http.Header, body []byte) bool {
+	if status >= 520 && status <= 526 {
+		return false
+	}
+	if codex {
+		if status != http.StatusForbidden && status != http.StatusTooManyRequests {
+			return false
+		}
+	} else if status != http.StatusForbidden {
 		return false
 	}
 	if mitigated := headerValue(headers, "Cf-Mitigated"); mitigated != "" {
@@ -20,7 +27,20 @@ func isCloudflareChallenge(status int, headers http.Header, body []byte) bool {
 	if strings.Contains(lower, "challenge-platform") {
 		return true
 	}
-	return strings.Contains(lower, "just a moment") && strings.Contains(lower, "cloudflare")
+	if codex && (strings.Contains(lower, "__cf_chl_") || strings.Contains(lower, "cf-browser-verification")) {
+		return true
+	}
+	if strings.Contains(lower, "cloudflare") {
+		if strings.Contains(lower, "just a moment") {
+			return true
+		}
+		if codex && (strings.Contains(lower, "attention required") ||
+			strings.Contains(lower, "enable javascript and cookies") ||
+			(status == http.StatusTooManyRequests && strings.Contains(lower, "error 1015"))) {
+			return true
+		}
+	}
+	return false
 }
 
 func isRegionBlocked(status int, body []byte) bool {
@@ -30,8 +50,8 @@ func isRegionBlocked(status int, body []byte) bool {
 	return strings.Contains(strings.ToLower(string(body)), "user location is not supported")
 }
 
-func classifyEdge(status int, body []byte, headers http.Header, now time.Time) (Classification, bool) {
-	if isCloudflareChallenge(status, headers, body) {
+func classifyEdge(codex bool, status int, body []byte, headers http.Header, now time.Time) (Classification, bool) {
+	if isCloudflareChallenge(codex, status, headers, body) {
 		retryAt := retryAtWithDefault(time.Time{}, false, headers, now, edgeMinCooldown)
 		if retryAt.Before(now.Add(edgeMinCooldown)) {
 			retryAt = now.Add(edgeMinCooldown)

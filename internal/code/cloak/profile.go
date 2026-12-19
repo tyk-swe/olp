@@ -78,11 +78,13 @@ type openCodeIDGenerator struct {
 }
 
 type Engine struct {
-	turnStates *turnStateStore
-	betaGuard  *betaSuppressionCache
-	datePins   *datePinStore
-	clock      func() time.Time
-	openCodeID openCodeIDGenerator
+	turnStates    *turnStateStore
+	sessionOwners *sessionOwnerStore
+	zstdRefusals  *zstdSuppressionCache
+	betaGuard     *betaSuppressionCache
+	datePins      *datePinStore
+	clock         func() time.Time
+	openCodeID    openCodeIDGenerator
 }
 
 func NewEngine(clock func() time.Time) *Engine {
@@ -94,15 +96,23 @@ func NewEngine(clock func() time.Time) *Engine {
 
 func newEngine(clock func() time.Time) *Engine {
 	return &Engine{
-		turnStates: newTurnStateStore(),
-		betaGuard:  newBetaSuppressionCache(),
-		datePins:   newDatePinStore(),
-		clock:      clock,
+		turnStates:    newTurnStateStoreWithClock(clock),
+		sessionOwners: newSessionOwnerStore(clock),
+		zstdRefusals:  newZstdSuppressionCache(clock),
+		betaGuard:     newBetaSuppressionCache(),
+		datePins:      newDatePinStore(),
+		clock:         clock,
 	}
 }
 
 func (e *Engine) CaptureTurnState(accountID, sessionID string, headers http.Header) {
-	if e == nil || e.turnStates == nil {
+	if e == nil {
+		return
+	}
+	if e.sessionOwners != nil && strings.TrimSpace(getHeaderCI(headers, "X-Codex-Turn-State")) != "" {
+		e.sessionOwners.Claim(accountID, sessionID)
+	}
+	if e.turnStates == nil {
 		return
 	}
 	e.turnStates.Capture(accountID, sessionID, headers)
@@ -113,6 +123,20 @@ func (e *Engine) RecordBetaRefusal(upstreamKey string, status int, body []byte) 
 		return
 	}
 	e.betaGuard.RecordRefusal(upstreamKey, status, body)
+}
+
+func (e *Engine) RecordZstdRefusal(upstreamKey string) {
+	if e == nil || e.zstdRefusals == nil {
+		return
+	}
+	e.zstdRefusals.Record(upstreamKey)
+}
+
+func (e *Engine) ZstdSuppressed(upstreamKey string) bool {
+	if e == nil || e.zstdRefusals == nil {
+		return false
+	}
+	return e.zstdRefusals.Suppressed(upstreamKey)
 }
 
 func (e *Engine) now(override time.Time) time.Time {
@@ -142,6 +166,12 @@ var crossClientExactHeaders = []string{
 	"B3",
 	"Traceparent",
 	"Tracestate",
+	"Referer",
+	"Http-Referer",
+	"X-Title",
+	"X-Requested-With",
+	"Dnt",
+	"Sec-Gpc",
 }
 
 var crossClientPrefixes = []string{
@@ -156,6 +186,17 @@ var crossClientPrefixes = []string{
 	"x-codex-",
 	"x-msh-",
 	"x-goog-",
+	"sec-fetch-",
+	"sec-ch-ua",
+	"x-openrouter-",
+	"x-cursor-",
+	"x-windsurf-",
+	"x-cline-",
+	"x-roo-",
+	"x-kilo-",
+	"x-litellm-",
+	"x-portkey-",
+	"x-helicone-",
 }
 
 func sanitizeCrossClientHeaders(src http.Header, target Profile) http.Header {

@@ -168,7 +168,12 @@ func (f *Forwarder) forwardCode(w http.ResponseWriter, req codeRequest, recovery
 		}
 		return
 	}
-	cloaked, err := attempt.cloakRequest(req.r, payload, false, false)
+	compressZstd := attempt.adapter == code.AdapterCodex &&
+		attempt.cloakProfile == cloak.ProfileCodexCLI &&
+		attempt.endpoint.Operation == "responses" &&
+		len(payload.body) >= 1024 &&
+		!f.cloakEngine().ZstdSuppressed(attempt.upstreamKey())
+	cloaked, err := attempt.cloakRequest(req.r, payload, false, compressZstd)
 	if err != nil {
 		refuse(code.Refuse(422, "code_translation_unsupported_semantics"))
 		return
@@ -183,6 +188,10 @@ func (f *Forwarder) forwardCode(w http.ResponseWriter, req codeRequest, recovery
 	}
 	if !pooled {
 		defer client.CloseIdleConnections()
+	}
+	if err := f.paceCodex(ctx, attempt); err != nil {
+		refuse(err)
+		return
 	}
 	if err := attempt.dispatch(ctx); err != nil {
 		refuse(err)
@@ -219,8 +228,9 @@ func (f *Forwarder) dispatchCodeHTTP(ctx context.Context, r *http.Request, clien
 			attempt.transportFailed(ctx, err)
 			return nil, code.Refuse(502, "code_upstream_unavailable")
 		}
-		if active.ContentEncoded == "zstd" && (resp.StatusCode == http.StatusBadRequest || resp.StatusCode == http.StatusUnsupportedMediaType) {
+		if active.ContentEncoded == "zstd" && f.isZstdEncodingRefusal(ctx, resp) {
 			_ = resp.Body.Close()
+			f.cloakEngine().RecordZstdRefusal(attempt.upstreamKey())
 			plain, cloakErr := attempt.cloakRequest(r, payload, false, false)
 			if cloakErr != nil {
 				return nil, code.Refuse(422, "code_translation_unsupported_semantics")
@@ -245,6 +255,43 @@ func (f *Forwarder) dispatchCodeHTTP(ctx context.Context, r *http.Request, clien
 			return nil, code.Refuse(502, "code_upstream_unavailable")
 		}
 	}
+}
+
+func (f *Forwarder) isZstdEncodingRefusal(ctx context.Context, resp *http.Response) bool {
+	if resp.StatusCode == http.StatusUnsupportedMediaType {
+		return true
+	}
+	if resp.StatusCode != http.StatusBadRequest {
+		return false
+	}
+	peeked, readErr := readTranslatedRejection(ctx, resp.Body, (64<<10)+1)
+	resp.Body = codeRejectionBody{Reader: io.MultiReader(bytes.NewReader(peeked), resp.Body), Closer: resp.Body}
+	if readErr != nil || len(peeked) > 64<<10 {
+		return false
+	}
+	inspected := peeked
+	if encoding := resp.Header.Get("Content-Encoding"); encoding != "" {
+		if decoded, err := wire.Decode(peeked, encoding, 64<<10); err == nil {
+			inspected = decoded
+		}
+	}
+	lower := strings.ToLower(string(inspected))
+	for _, marker := range []string{
+		"unsupported content-encoding",
+		"unknown content-encoding",
+		"invalid content-encoding",
+		"failed to decompress",
+		"error decompressing",
+		"cannot decompress",
+		"could not decompress",
+		"corrupt zstd",
+		"zstd decode",
+	} {
+		if strings.Contains(lower, marker) {
+			return true
+		}
+	}
+	return false
 }
 
 func (f *Forwarder) inspectUpstreamStatus(ctx context.Context, attempt *codeAttempt, resp *http.Response, inPlace int) (bool, time.Duration) {
@@ -314,7 +361,7 @@ func buildCodePayload(attempt *codeAttempt, r *http.Request, inbound codeIngress
 		if codeadapter.IsRunner(attempt.adapter) || attempt.model != attempt.publicModel || (attempt.cloakProfile != "" && attempt.cloakProfile != cloak.ProfileNone) {
 			return codePayload{body: requestBody, query: r.URL.RawQuery}, nil
 		}
-		return codePayload{body: raw, query: r.URL.RawQuery}, nil
+		return codePayload{body: raw, query: r.URL.RawQuery, rawBody: true}, nil
 	}
 	return codeTranslate(attempt, r, codeFamily(inbound.protocol), requestBody)
 }

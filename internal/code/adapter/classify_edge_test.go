@@ -20,6 +20,9 @@ func TestIsCloudflareChallengeDetectsWAFAndExcludesOriginErrors(t *testing.T) {
 		{"non-canonical cf-mitigated header", 403, http.Header{"cf-mitigated": {"challenge"}}, "", true},
 		{"challenge-platform html", 403, http.Header{}, `<script src="/cdn-cgi/challenge-platform/h/b/orchestrate"></script>`, true},
 		{"just a moment cloudflare", 403, http.Header{}, `<title>Just a moment...</title><div>Cloudflare</div>`, true},
+		{"cf_chl token 403", 403, http.Header{}, `<script>window.__cf_chl_opt={};</script>`, true},
+		{"cf-mitigated 429", 429, http.Header{"Cf-Mitigated": {"challenge"}}, "rate limited", true},
+		{"error 1015 cloudflare 429", 429, http.Header{}, `<html>Error 1015 You are being rate limited - Cloudflare</html>`, true},
 		{"just a moment without cloudflare", 403, http.Header{}, `<title>Just a moment...</title>`, false},
 		{"plain 403 auth error", 403, http.Header{}, `{"error":{"type":"permission_error","message":"denied"}}`, false},
 		{"520 origin error excluded", 520, http.Header{"Cf-Mitigated": {"challenge"}}, `Just a moment Cloudflare challenge-platform`, false},
@@ -29,10 +32,16 @@ func TestIsCloudflareChallengeDetectsWAFAndExcludesOriginErrors(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := isCloudflareChallenge(tc.status, tc.headers, []byte(tc.body)); got != tc.want {
-				t.Fatalf("IsCloudflareChallenge(%d) = %v, want %v", tc.status, got, tc.want)
+			if got := isCloudflareChallenge(true, tc.status, tc.headers, []byte(tc.body)); got != tc.want {
+				t.Fatalf("isCloudflareChallenge(codex=true, %d) = %v, want %v", tc.status, got, tc.want)
 			}
 		})
+	}
+	if isCloudflareChallenge(false, 429, http.Header{"Cf-Mitigated": {"challenge"}}, []byte("rate limited")) {
+		t.Fatal("non-codex vendor must not match 429 cloudflare challenge")
+	}
+	if isCloudflareChallenge(false, 403, http.Header{}, []byte(`<script>window.__cf_chl_opt={};</script>`)) {
+		t.Fatal("non-codex vendor must not match widened __cf_chl_ marker")
 	}
 }
 

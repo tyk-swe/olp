@@ -123,7 +123,7 @@ func (f *Forwarder) finalizePreparedCode(req codeRequest, permit sessions.Permit
 	translated := target.endpoint.Protocol != req.inbound.protocol
 	spec := attemptSpec{
 		adapter:            target.adapter.Adapter,
-		cloakProfile:       resolveCloakProfile(target.adapter.Adapter, req.route, translated),
+		cloakProfile:       resolveCloakProfile(target.adapter.Adapter, req.route, translated, req.r.Header),
 		identityOriginator: target.adapter.CompatibilityOriginator(req.route),
 		forwarder:          f,
 		permit:             permit,
@@ -175,7 +175,7 @@ func (a *codeAttempt) observeUnary(ctx context.Context, body []byte) {
 func (r *attemptResult) observeUnary(ctx context.Context, observer wire.Observer, body []byte, observe func(context.Context, codemode.Observation)) {
 	observation := observer.Unary(body)
 	if r.status >= 400 && len(observation.RejectionBody) == 0 {
-		observe(ctx, codemode.Observation{RejectionBody: wire.RejectionBody(body)})
+		observation.RejectionBody = wire.RejectionBody(body)
 	}
 	observe(ctx, observation)
 	if r.status >= 400 {
@@ -201,6 +201,8 @@ func (a *codeAttempt) observe(ctx context.Context, o codemode.Observation) {
 	switch {
 	case classified && classification.Scope == codeadapter.ScopeModel:
 		a.end.pendingHealth = nil
+	case classified && classification.Scope == codeadapter.ScopeCredential && len(o.RejectionBody) == 0:
+		a.end.pendingHealth = nil
 	case len(o.RejectionBody) > 0:
 		a.flushPendingHealth(ctx)
 	}
@@ -218,6 +220,7 @@ func (a *codeAttempt) observe(ctx context.Context, o codemode.Observation) {
 		a.outcome(ctx, *o.Outcome)
 	}
 	if o.Successful && !a.prewarm {
+		a.forwarder.recordCodexSuccess(a)
 		a.health(ctx, "healthy")
 	}
 	a.end.recordTerminal(o)
@@ -386,16 +389,19 @@ func (a *codeAttempt) evictEdgeHost() {
 }
 
 func (a *codeAttempt) observeCooldownClass(ctx context.Context, o codemode.Observation) (codeadapter.Classification, bool) {
-	if len(o.RejectionBody) == 0 || a.permit.Account.ID == "" {
-		return codeadapter.Classification{}, false
-	}
-	adapter, ok := codeadapter.ForConnection(a.config.Kind, a.config.AuthMode, a.config.ProfileID)
-	if !ok {
+	if a.permit.Account.ID == "" {
 		return codeadapter.Classification{}, false
 	}
 	status := o.Status
 	if status == 0 {
 		status = a.end.status
+	}
+	if len(o.RejectionBody) == 0 && !(status == http.StatusTooManyRequests && a.endpoint.Observation == codeadapter.ObserveCodex) {
+		return codeadapter.Classification{}, false
+	}
+	adapter, ok := codeadapter.ForConnection(a.config.Kind, a.config.AuthMode, a.config.ProfileID)
+	if !ok {
+		return codeadapter.Classification{}, false
 	}
 	headers := http.Header{"Retry-After": o.RetryAfter}
 	if len(o.RetryAfter) == 0 && a.end.responseHeaders != nil {
@@ -406,6 +412,7 @@ func (a *codeAttempt) observeCooldownClass(ctx context.Context, o codemode.Obser
 	if !ok {
 		return codeadapter.Classification{}, false
 	}
+	classification = a.forwarder.escalateCodexCooldown(a, classification, now)
 	if classification.EvictEdgePool {
 		a.evictEdgeHost()
 	}

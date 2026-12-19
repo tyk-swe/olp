@@ -2,6 +2,8 @@ package grants
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -289,7 +291,7 @@ func (r *Refresher) store(ctx context.Context, g *dueGrant, grant abi.Grant) err
 	if err != nil {
 		return err
 	}
-	expires, refreshAt := schedule(time.Now(), grant.ExpiresIn, true)
+	expires, refreshAt := scheduleForProfile(g.profileID, g.credentialID, time.Now(), grant.ExpiresIn, true)
 	var generation int64
 	for attempt, wait := 1, storeBackoff; ; attempt, wait = attempt+1, 2*wait {
 		generation, err = r.write(ctx, g, served, grant.RefreshToken, expires, refreshAt)
@@ -410,6 +412,36 @@ func schedule(now time.Time, expiresIn int64, refreshable bool) (expires, refres
 		refresh = new(expires.Add(-min(lifetime/4, maxRefreshLead)))
 	}
 	return expires, refresh
+}
+
+func scheduleForProfile(profileID, credentialID string, now time.Time, expiresIn int64, refreshable bool) (expires, refresh *time.Time) {
+	expires, refresh = schedule(now, expiresIn, refreshable)
+	if refresh != nil && profileID == "codex-subscription" {
+		refresh = jitterRefreshAt(credentialID, now, *refresh, expires)
+	}
+	return expires, refresh
+}
+
+func jitterRefreshAt(credentialID string, now, refreshAt time.Time, expires *time.Time) *time.Time {
+	if expires == nil {
+		return &refreshAt
+	}
+	lead := expires.Sub(refreshAt)
+	if lead <= 0 {
+		return &refreshAt
+	}
+	maxJitter := min(lead/5, 2*time.Minute)
+	if maxJitter <= 0 {
+		return &refreshAt
+	}
+	sum := sha256.Sum256([]byte("olp-grant-refresh-jitter\x00" + credentialID))
+	raw := binary.BigEndian.Uint64(sum[:8])
+	jitter := time.Duration(raw % uint64(maxJitter))
+	candidate := refreshAt.Add(-jitter)
+	if candidate.Before(now) {
+		candidate = now
+	}
+	return &candidate
 }
 
 func clip(text string, limit int) string {

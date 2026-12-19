@@ -33,6 +33,14 @@ func TestCodexAllowanceHeadersStampPercentPassiveWindows(t *testing.T) {
 	if primary.Window != "primary" || primary.UsedPercent != 25 || primary.RemainingPercent != 75 || primary.ResetsAt == nil || !primary.ResetsAt.Equal(time.Unix(1794000000, 0).UTC()) {
 		t.Fatalf("primary window changed: %+v", primary)
 	}
+
+	afterHeaders := http.Header{}
+	afterHeaders.Set("X-Codex-Primary-Used-Percent", "40")
+	afterHeaders.Set("X-Codex-Primary-Reset-After-Seconds", "900")
+	afterAllowance := wire.CodexAllowance(afterHeaders, now)
+	if afterAllowance == nil || len(afterAllowance.Windows) != 1 || afterAllowance.Windows[0].ResetsAt == nil || !afterAllowance.Windows[0].ResetsAt.Equal(now.Add(900*time.Second)) {
+		t.Fatalf("reset-after-seconds fallback failed: %+v", afterAllowance)
+	}
 }
 
 func TestCodexProbesIgnoreWidenedWindowNames(t *testing.T) {
