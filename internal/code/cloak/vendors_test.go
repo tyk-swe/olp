@@ -11,6 +11,7 @@ import (
 
 	"github.com/klauspost/compress/zstd"
 	"github.com/tyk-swe/olp/internal/code"
+	codexauth "github.com/tyk-swe/olp/internal/code/auth/codex"
 )
 
 func TestCodexCloakHeadersZstdTurnStateAndBodyShaping(t *testing.T) {
@@ -493,6 +494,9 @@ func TestCodexCloakAccountProfilesCrossAccountIsolationAndNonCodexShaping(t *tes
 		if ua != code.CodexTUIUserAgentForAccount(id) {
 			t.Fatalf("CodexTUIUserAgentForAccount is not deterministic for %q", id)
 		}
+		if got := codexauth.AuthUserAgentForPrincipal(id); ua != got {
+			t.Fatalf("UA mismatch between gateway and codex WASM plugin for %s: %q != %q", id, ua, got)
+		}
 		seenUAs[ua] = true
 	}
 	if len(seenUAs) < 2 {
@@ -611,5 +615,21 @@ func TestCodexCloakAccountProfilesCrossAccountIsolationAndNonCodexShaping(t *tes
 	}
 	if wsDecoded["temperature"] != float64(0.5) {
 		t.Fatalf("WebSocket response.create altered temperature: %s", wsMsg)
+	}
+
+	principal := "codex:acct-uuid-preferred"
+	withUUID, err := engine.Cloak(RequestInput{
+		Profile:     ProfileCodexCLI,
+		Method:      http.MethodPost,
+		Path:        "responses",
+		AccountID:   "unrelated-account-id",
+		AccountUUID: principal,
+		Body:        []byte(`{"model":"gpt-5.4","input":"hi"}`),
+	})
+	if err != nil {
+		t.Fatalf("Cloak(AccountUUID) error: %v", err)
+	}
+	if got, want := withUUID.Headers.Get("User-Agent"), codexauth.AuthUserAgentForPrincipal(principal); got != want {
+		t.Fatalf("cloakCodex did not prefer AccountUUID for UA parity: got %q want %q", got, want)
 	}
 }
