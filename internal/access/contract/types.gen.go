@@ -3643,7 +3643,7 @@ type EndUserLimits struct {
 // EndUserLimitsCostBasis Which amount the budget enforces: provider cost (default) or consumer charge.
 type EndUserLimitsCostBasis string
 
-// ExternalCredentialReference Immutable store version. Aliases such as latest/AWSCURRENT are refused. Authentication uses process workload identity; references contain no credential values.
+// ExternalCredentialReference Use a version ID to pin the secret. The aliases latest and AWSCURRENT resolve to the current version when the secret is fetched. Authentication uses process workload identity. References contain no credential values.
 type ExternalCredentialReference struct {
 	Field    *string                          `json:"field,omitempty"`
 	Region   *string                          `json:"region,omitempty"`

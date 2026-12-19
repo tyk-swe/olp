@@ -93,7 +93,7 @@ func accept(credential Credential, checks []func(Credential) error) error {
 }
 
 func externalRefused() error {
-	return problem.Invalid("external_credential_bindings", "Use a document reference and an immutable store version.")
+	return problem.Invalid("external_credential_bindings", "Use a document reference and a valid external secret reference.")
 }
 
 func ValidateExternal(reference store.Reference) error {

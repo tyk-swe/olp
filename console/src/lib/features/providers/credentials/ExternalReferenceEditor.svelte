@@ -8,8 +8,8 @@
 </script>
 
 <TextareaField
-  label="Pinned external credential reference"
-  aria-label="Pinned external credential reference"
+  label="External credential reference"
+  aria-label="External credential reference"
   class="mono"
   {error}
   bind:value
@@ -17,5 +17,5 @@
   rows={5}
   spellcheck="false"
   placeholder={'{"store":"gcp","secret_id":"projects/project/secrets/provider","version":"1"}'}
-  hint="Immutable secret version ARN/URI (AWS, GCP, Azure, or Vault KV v2)."
+  hint="Use a version ID to pin the secret. With latest or AWSCURRENT, the value can change on refresh."
 />
