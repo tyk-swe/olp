@@ -198,30 +198,6 @@ func (e CaptureRedactorRevisionType) Valid() bool {
 	}
 }
 
-// Defines values for CatalogCapabilitiesOperationSupport.
-const (
-	CatalogCapabilitiesOperationSupportGuaranteed      CatalogCapabilitiesOperationSupport = "guaranteed"
-	CatalogCapabilitiesOperationSupportTargetDependent CatalogCapabilitiesOperationSupport = "target_dependent"
-	CatalogCapabilitiesOperationSupportUncertified     CatalogCapabilitiesOperationSupport = "uncertified"
-	CatalogCapabilitiesOperationSupportUnknown         CatalogCapabilitiesOperationSupport = "unknown"
-)
-
-// Valid indicates whether the value is a known member of the CatalogCapabilitiesOperationSupport enum.
-func (e CatalogCapabilitiesOperationSupport) Valid() bool {
-	switch e {
-	case CatalogCapabilitiesOperationSupportGuaranteed:
-		return true
-	case CatalogCapabilitiesOperationSupportTargetDependent:
-		return true
-	case CatalogCapabilitiesOperationSupportUncertified:
-		return true
-	case CatalogCapabilitiesOperationSupportUnknown:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for CodeResearchToolsServices.
 const (
 	CodeResearchToolsServicesReader CodeResearchToolsServices = "reader"
@@ -2481,42 +2457,6 @@ func (e RouteAffinitySource) Valid() bool {
 	}
 }
 
-// Defines values for RouteDraftDetailResponseCertification.
-const (
-	RouteDraftDetailResponseCertificationCertified   RouteDraftDetailResponseCertification = "certified"
-	RouteDraftDetailResponseCertificationUncertified RouteDraftDetailResponseCertification = "uncertified"
-)
-
-// Valid indicates whether the value is a known member of the RouteDraftDetailResponseCertification enum.
-func (e RouteDraftDetailResponseCertification) Valid() bool {
-	switch e {
-	case RouteDraftDetailResponseCertificationCertified:
-		return true
-	case RouteDraftDetailResponseCertificationUncertified:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for RouteDraftDetailResponseToolExecution.
-const (
-	RouteDraftDetailResponseToolExecutionEmpty   RouteDraftDetailResponseToolExecution = ""
-	RouteDraftDetailResponseToolExecutionGateway RouteDraftDetailResponseToolExecution = "gateway"
-)
-
-// Valid indicates whether the value is a known member of the RouteDraftDetailResponseToolExecution enum.
-func (e RouteDraftDetailResponseToolExecution) Valid() bool {
-	switch e {
-	case RouteDraftDetailResponseToolExecutionEmpty:
-		return true
-	case RouteDraftDetailResponseToolExecutionGateway:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for RouteFidelityMode.
 const (
 	RouteFidelityModeStrict      RouteFidelityMode = "strict"
@@ -2607,30 +2547,6 @@ func (e UnpricedBreakdownItemCause) Valid() bool {
 	case UnpricedBreakdownItemCauseMissingPriceComponent:
 		return true
 	case UnpricedBreakdownItemCauseNoApplicablePrice:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for UsageComparisonResponseStatus.
-const (
-	UsageComparisonResponseStatusAvailable            UsageComparisonResponseStatus = "available"
-	UsageComparisonResponseStatusIncompatibleCurrency UsageComparisonResponseStatus = "incompatible_currency"
-	UsageComparisonResponseStatusIncomplete           UsageComparisonResponseStatus = "incomplete"
-	UsageComparisonResponseStatusNoPricedUsage        UsageComparisonResponseStatus = "no_priced_usage"
-)
-
-// Valid indicates whether the value is a known member of the UsageComparisonResponseStatus enum.
-func (e UsageComparisonResponseStatus) Valid() bool {
-	switch e {
-	case UsageComparisonResponseStatusAvailable:
-		return true
-	case UsageComparisonResponseStatusIncompatibleCurrency:
-		return true
-	case UsageComparisonResponseStatusIncomplete:
-		return true
-	case UsageComparisonResponseStatusNoPricedUsage:
 		return true
 	default:
 		return false
@@ -2818,21 +2734,6 @@ type CaptureRedactorRevision struct {
 
 // CaptureRedactorRevisionType defines model for CaptureRedactorRevision.Type.
 type CaptureRedactorRevisionType string
-
-// CatalogCapabilities defines model for CatalogCapabilities.
-type CatalogCapabilities struct {
-	ContextLength       nullable.Nullable[int64]                       `json:"context_length"`
-	InputModalities     []string                                       `json:"input_modalities"`
-	MaxOutputTokens     nullable.Nullable[int64]                       `json:"max_output_tokens"`
-	OperationSupport    map[string]CatalogCapabilitiesOperationSupport `json:"operation_support"`
-	Operations          []string                                       `json:"operations"`
-	OutputModalities    []string                                       `json:"output_modalities"`
-	SupportedParameters nullable.Nullable[[]string]                    `json:"supported_parameters"`
-	Unknown             []string                                       `json:"unknown"`
-}
-
-// CatalogCapabilitiesOperationSupport defines model for CatalogCapabilities.OperationSupport.
-type CatalogCapabilitiesOperationSupport string
 
 // ClassifierPredicate Sends the request text to another OLP route and tests the label it returns: a classification route's top label, or a generation route's reply. The call is an accounted request with its own deadline; a failure falls through to the next selector.
 type ClassifierPredicate struct {
@@ -4164,16 +4065,6 @@ type MeteringDeliveryLookup struct {
 // MeteringDeliveryLookupOutcome pending or retrying while queued, accepted after a recorded 2xx, delivery_unconfirmed when retries ended after a possible send, expired_before_delivery when evidence rules out every send, no_retained_evidence when nothing attempt-specific remains in scope
 type MeteringDeliveryLookupOutcome string
 
-// ModelLifecycle A model's deprecation and retirement as its vendor documents them in the reference catalog.
-type ModelLifecycle struct {
-	DeprecatedAt nullable.Nullable[openapi_types.Date] `json:"deprecated_at"`
-	Replacement  nullable.Nullable[string]             `json:"replacement"`
-	RetiresAt    nullable.Nullable[openapi_types.Date] `json:"retires_at"`
-
-	// Source Vendor page that documents the dates.
-	Source string `json:"source"`
-}
-
 // ModelMetadata defines model for ModelMetadata.
 type ModelMetadata struct {
 	CanonicalModel   nullable.Nullable[string]    `json:"canonical_model,omitempty"`
@@ -5006,16 +4897,6 @@ type ReconciliationReport struct {
 // ReconciliationReportItemsCaptureRateUnavailableReason defines model for ReconciliationReport.Items.CaptureRateUnavailableReason.
 type ReconciliationReportItemsCaptureRateUnavailableReason string
 
-// RequestMetadataConsumerStatusResponse defines model for RequestMetadataConsumerStatusResponse.
-type RequestMetadataConsumerStatusResponse struct {
-	CheckedAt           nullable.Nullable[time.Time] `json:"checked_at,omitempty"`
-	HeartbeatAgeSeconds nullable.Nullable[int64]     `json:"heartbeat_age_seconds,omitempty"`
-	LagEvents           int64                        `json:"lag_events"`
-	OldestPendingAt     nullable.Nullable[time.Time] `json:"oldest_pending_at,omitempty"`
-	PendingEvents       int64                        `json:"pending_events"`
-	State               string                       `json:"state"`
-}
-
 // ResponseCachePolicy defines model for ResponseCachePolicy.
 type ResponseCachePolicy struct {
 	AllowMultiturn       *bool                                  `json:"allow_multiturn,omitempty"`
@@ -5140,76 +5021,6 @@ type RouteAffinity struct {
 // RouteAffinitySource defines model for RouteAffinity.Source.
 type RouteAffinitySource string
 
-// RouteDraftDetailResponse defines model for RouteDraftDetailResponse.
-type RouteDraftDetailResponse struct {
-	Affinity          nullable.Nullable[RouteAffinity]      `json:"affinity"`
-	BasedOnRevisionId nullable.Nullable[openapi_types.UUID] `json:"based_on_revision_id,omitempty"`
-
-	// Budget Spend cap of the route itself.
-	Budget nullable.Nullable[SpendCap]            `json:"budget"`
-	Cache  nullable.Nullable[ResponseCachePolicy] `json:"cache,omitempty"`
-
-	// CallerCostExempt Caller-paid ingress route (default false). Requires caller credentials on every foreground target and equal policy on fallback/selector routes. Usage and prices remain recorded, and rate/token/concurrency limits remain enforced; caller attempts are excluded from USD budget admission and accrual. Operator-authenticated probes, shadows and independently admitted classifiers retain their own budgets.
-	CallerCostExempt *bool `json:"caller_cost_exempt,omitempty"`
-
-	// Certification Whether the route's serving tuples are certified. Pass-through routes always read uncertified.
-	Certification RouteDraftDetailResponseCertification `json:"certification"`
-	CreatedAt     time.Time                             `json:"created_at"`
-
-	// CreatedByEmail Email of the operator who created the draft.
-	CreatedByEmail nullable.Nullable[string] `json:"created_by_email,omitempty"`
-	Etag           openapi_types.UUID        `json:"etag"`
-	Fallbacks      []RouteFallback           `json:"fallbacks"`
-
-	// Fidelity Route fidelity declaration. An omitted or null declaration, and an object without a mode, declare a strict route; nothing is inherited from an earlier draft or revision. Every stored draft, revision and exported route states its mode.
-	Fidelity    RouteFidelity      `json:"fidelity"`
-	Id          openapi_types.UUID `json:"id"`
-	MaxAttempts int32              `json:"max_attempts"`
-
-	// MaxBodyBytes Optional ingress limit in bytes. Null inherits installation limits; a route can only lower them. Checks both encoded and decoded JSON, the complete multipart body, and individual client WebSocket messages. Published revisions pin this policy.
-	MaxBodyBytes     nullable.Nullable[int] `json:"max_body_bytes,omitempty"`
-	Operations       []string               `json:"operations"`
-	OverallTimeoutMs int32                  `json:"overall_timeout_ms"`
-
-	// Passthrough Governed pass-through binding; null or omitted for ordinary routes. A pass-through route serves only the passthrough operation with exactly one non-shadow target and one attempt, and rejects fallback, mirroring, translation, response caching and guardrails at plan and publication.
-	Passthrough nullable.Nullable[PassthroughConfig] `json:"passthrough"`
-
-	// ProjectId Owning project; null means installation-wide.
-	ProjectId   nullable.Nullable[openapi_types.UUID] `json:"project_id"`
-	ProjectName nullable.Nullable[string]             `json:"project_name"`
-	PromptCache nullable.Nullable[PromptCachePolicy]  `json:"prompt_cache,omitempty"`
-
-	// ProviderFetchedDocuments Allow the bound provider to fetch https document URLs named by callers on this route (default false). The gateway never fetches document bytes itself.
-	ProviderFetchedDocuments *bool `json:"provider_fetched_documents,omitempty"`
-
-	// ResponsesMcpItems Operator declaration that Responses clients support gateway-generated MCP output items. Requires gateway tool execution on a transformed route. MCP items are emitted only when the run uses the certified built-in Responses contract; other contracts omit them.
-	ResponsesMcpItems *bool `json:"responses_mcp_items,omitempty"`
-
-	// Retry Same-target retries per retryable failure class, with full-jitter exponential backoff. Retries consume the attempt budget and the overall deadline and never follow commitment or an ambiguous creation.
-	Retry RouteRetry `json:"retry"`
-
-	// RouteId Published route for this draft's slug and project, if present.
-	RouteId   nullable.Nullable[openapi_types.UUID] `json:"route_id,omitempty"`
-	RunLimits nullable.Nullable[WorkflowRunLimits]  `json:"run_limits,omitempty"`
-	Selectors []RouteSelector                       `json:"selectors"`
-	Slug      string                                `json:"slug"`
-	State     string                                `json:"state"`
-	Targets   []RouteTargetResponse                 `json:"targets"`
-
-	// ToolExecution When gateway, the gateway executes authorized read-only tools on transformed Chat Completions routes.
-	ToolExecution *RouteDraftDetailResponseToolExecution `json:"tool_execution,omitempty"`
-
-	// Toolsets Published toolset IDs that gateway execution may use. Callers can select a subset.
-	Toolsets  *[]openapi_types.UUID `json:"toolsets,omitempty"`
-	UpdatedAt time.Time             `json:"updated_at"`
-}
-
-// RouteDraftDetailResponseCertification Whether the route's serving tuples are certified. Pass-through routes always read uncertified.
-type RouteDraftDetailResponseCertification string
-
-// RouteDraftDetailResponseToolExecution When gateway, the gateway executes authorized read-only tools on transformed Chat Completions routes.
-type RouteDraftDetailResponseToolExecution string
-
 // RouteFallback defines model for RouteFallback.
 type RouteFallback struct {
 	On    []FallbackCondition `json:"on"`
@@ -5241,27 +5052,6 @@ type RouteSelector struct {
 
 	// When Conjunction of request features the gateway computes during admission. Every stated condition must hold; attribution labels never take part.
 	When SelectorPredicate `json:"when"`
-}
-
-// RouteTargetResponse defines model for RouteTargetResponse.
-type RouteTargetResponse struct {
-	// Available False when the provider was disabled or the model left the provider's
-	// activated revision. The target is still part of the stored route.
-	Available bool               `json:"available"`
-	Id        openapi_types.UUID `json:"id"`
-
-	// Lifecycle The model's deprecation and retirement as the reference catalog documents them, or null when it documents none.
-	Lifecycle       nullable.Nullable[ModelLifecycle] `json:"lifecycle"`
-	Position        int32                             `json:"position"`
-	Priority        int32                             `json:"priority"`
-	ProviderId      openapi_types.UUID                `json:"provider_id"`
-	ProviderModel   string                            `json:"provider_model"`
-	ProviderModelId openapi_types.UUID                `json:"provider_model_id"`
-	ProviderName    string                            `json:"provider_name"`
-	Shadow          nullable.Nullable[ShadowTarget]   `json:"shadow"`
-	Tags            []string                          `json:"tags"`
-	TimeoutMs       int32                             `json:"timeout_ms"`
-	Weight          int32                             `json:"weight"`
 }
 
 // RoutingConstraints defines model for RoutingConstraints.
@@ -5397,67 +5187,6 @@ type UnpricedBreakdownItemCause string
 // UnpricedBreakdownResponse defines model for UnpricedBreakdownResponse.
 type UnpricedBreakdownResponse struct {
 	Items []UnpricedBreakdownItem `json:"items"`
-}
-
-// UsageComparisonPeriod defines model for UsageComparisonPeriod.
-type UsageComparisonPeriod struct {
-	Completeness UsageCompletenessResponse `json:"completeness"`
-	End          time.Time                 `json:"end"`
-	Start        time.Time                 `json:"start"`
-
-	// Subtotals Observed estimated cost by recorded currency. Missing costs are not represented by zero.
-	Subtotals []UsageCostSubtotal `json:"subtotals"`
-}
-
-// UsageComparisonResponse defines model for UsageComparisonResponse.
-type UsageComparisonResponse struct {
-	Currency nullable.Nullable[string]     `json:"currency"`
-	Current  UsageComparisonPeriod         `json:"current"`
-	Items    []UsageRouteSpendChange       `json:"items"`
-	Previous UsageComparisonPeriod         `json:"previous"`
-	Status   UsageComparisonResponseStatus `json:"status"`
-}
-
-// UsageComparisonResponseStatus defines model for UsageComparisonResponse.Status.
-type UsageComparisonResponseStatus string
-
-// UsageCompletenessResponse defines model for UsageCompletenessResponse.
-type UsageCompletenessResponse struct {
-	Complete                         bool                                  `json:"complete"`
-	Coverage                         UsageRangeCoverageResponse            `json:"coverage"`
-	Currency                         nullable.Nullable[string]             `json:"currency,omitempty"`
-	EstimatedCost                    nullable.Nullable[string]             `json:"estimated_cost,omitempty"`
-	IncompleteCount                  int64                                 `json:"incomplete_count"`
-	PricedCount                      int64                                 `json:"priced_count"`
-	RequestCount                     int64                                 `json:"request_count"`
-	RequestMetadataConsumer          RequestMetadataConsumerStatusResponse `json:"request_metadata_consumer"`
-	RequestMetadataGapEvents         int64                                 `json:"request_metadata_gap_events"`
-	UncertainRequestMetadataGapCount int64                                 `json:"uncertain_request_metadata_gap_count"`
-	UnpricedCount                    int64                                 `json:"unpriced_count"`
-}
-
-// UsageCostSubtotal defines model for UsageCostSubtotal.
-type UsageCostSubtotal struct {
-	Currency      nullable.Nullable[string] `json:"currency"`
-	EstimatedCost string                    `json:"estimated_cost"`
-}
-
-// UsageRangeCoverageResponse defines model for UsageRangeCoverageResponse.
-type UsageRangeCoverageResponse struct {
-	Approximate                        bool  `json:"approximate"`
-	ExcludedPartialAggregateBoundaries int32 `json:"excluded_partial_aggregate_boundaries"`
-	RangeComplete                      bool  `json:"range_complete"`
-}
-
-// UsageRouteSpendChange defines model for UsageRouteSpendChange.
-type UsageRouteSpendChange struct {
-	Change      string `json:"change"`
-	CurrentCost string `json:"current_cost"`
-
-	// PercentChange Percent change, rounded to six decimal places, or null when the previous amount is zero.
-	PercentChange nullable.Nullable[string] `json:"percent_change"`
-	PreviousCost  string                    `json:"previous_cost"`
-	Route         string                    `json:"route"`
 }
 
 // WorkflowRunLimits defines model for WorkflowRunLimits.
