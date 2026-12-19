@@ -50,13 +50,30 @@ func TestDraftDefaultsAndProviderScope(t *testing.T) {
 		t.Fatalf("changed submitted input %+v", input)
 	}
 	targets := content.Targets
-	if !slices.Equal(content.Operations, []string{"generation"}) || string(content.Fidelity) != `{"mode":"strict"}` || content.OverallTimeoutMS != 60000 || content.MaxAttempts != 2 || len(targets) != 1 || targets[0].Weight != 100 || targets[0].TimeoutMS != 60000 {
+	if !slices.Equal(content.Operations, []string{"generation"}) || string(content.Fidelity) != `{"mode":"transformed"}` || content.OverallTimeoutMS != 60000 || content.MaxAttempts != 2 || len(targets) != 1 || targets[0].Weight != 100 || targets[0].TimeoutMS != 60000 {
 		t.Fatalf("unexpected draft defaults %+v, targets %+v", content, targets)
 	}
 	for _, scope := range []*string{nil, new(ids.New())} {
 		_, err := PrepareDraft(t.Context(), draftLookup{project: project}, input, scope, nil, nil)
 		if refusal, ok := errors.AsType[*problem.Problem](err); !ok || refusal.Code != "target_project_mismatch" {
 			t.Fatalf("out-of-scope provider returned %v", err)
+		}
+	}
+}
+
+func TestDraftPreservesNativeExecution(t *testing.T) {
+	t.Parallel()
+	for _, input := range []DraftInput{
+		{Operations: []string{"embeddings"}},
+		{Fidelity: []byte(`{"mode":"strict"}`)},
+		{Fidelity: []byte(`null`)},
+		{Fidelity: []byte(`{}`)},
+	} {
+		input.Slug = "native"
+		input.Targets = []TargetInput{{ProviderModelID: new(ids.New())}}
+		content, err := PrepareDraft(t.Context(), draftLookup{}, input, nil, nil, nil)
+		if err != nil || string(content.Fidelity) != `{"mode":"strict"}` {
+			t.Fatalf("unexpected fidelity %s for %+v: %v", content.Fidelity, input, err)
 		}
 	}
 }

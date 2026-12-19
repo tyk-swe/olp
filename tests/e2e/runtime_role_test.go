@@ -60,7 +60,7 @@ func TestServiceRunsUnderRuntimeRole(t *testing.T) {
 	s := harness.StartProcess(t, pool, env)
 	owner := s.Owner()
 	s.Want(owner, "POST", "/api/v1/projects", map[string]any{"name": "runtime-role"}, harness.Idempotent(), http.StatusCreated)
-	s.Want(owner, "POST", "/api/v1/api-keys", map[string]any{"name": "runtime-role", "scopes": []string{"inference"}}, harness.Idempotent(), http.StatusCreated)
+	s.Want(owner, "POST", "/api/v1/api-keys", map[string]any{"allow_all_routes": true, "name": "runtime-role", "scopes": []string{"inference"}}, harness.Idempotent(), http.StatusCreated)
 
 	if _, err = restricted.Exec(t.Context(), "SELECT olp.dirty_commitment(date_trunc('day', now()), date_trunc('day', now()) + interval '1 day')"); err != nil {
 		t.Fatalf("the runtime role cannot mark commitment usage for export: %v", err)

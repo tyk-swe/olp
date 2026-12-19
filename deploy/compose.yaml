@@ -198,7 +198,7 @@ services:
     ports:
       - "${OLP_HOST_PORT:-8080}:8080"
     healthcheck:
-      test: ["CMD", "/usr/local/bin/olp", "health-probe"]
+      test: ["CMD", "/usr/local/bin/olp", "health-probe", "--live"]
       interval: 10s
       timeout: 5s
       retries: 6

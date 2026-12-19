@@ -97,7 +97,7 @@ func (s *service) seedCanary(owner *harness.Caller, vendorURL string) canaryFixt
 	project := s.Want(owner, "POST", "/api/v1/organizations/"+organization+"/projects", map[string]any{"name": "canary-project"}, harness.Idempotent(), http.StatusCreated)["id"].(string)
 	provider := s.activeProvider(owner, "canary-provider", vendorURL, project)
 	draft, activated := s.publishedRoute(owner, "canary-route", provider, project)
-	key := s.Want(owner, "POST", "/api/v1/api-keys", map[string]any{"name": "canary-key", "scopes": []string{"inference"}, "project_id": project}, harness.Idempotent(), http.StatusCreated)
+	key := s.Want(owner, "POST", "/api/v1/api-keys", map[string]any{"allow_all_routes": true, "name": "canary-key", "scopes": []string{"inference"}, "project_id": project}, harness.Idempotent(), http.StatusCreated)
 	group := s.Want(owner, "POST", "/api/v1/budget-groups", map[string]any{"name": "canary-budget", "monthly_cost_limit": "5.00", "project_id": project}, harness.Idempotent(), http.StatusCreated)
 	increase := s.Want(owner, "POST", "/api/v1/budget-increases", map[string]any{"target": map[string]any{"kind": "budget_group", "id": group["id"]}, "window": "month", "amount": "1", "reason": "canary increase"}, harness.Idempotent(), http.StatusCreated)
 	policy := s.Want(owner, "POST", "/api/v1/guardrail-policies", map[string]any{"name": "canary-policy", "project_id": project, "entries": []any{}}, harness.Idempotent(), http.StatusCreated)
@@ -243,7 +243,7 @@ func TestManagementIsolationSweep(t *testing.T) {
 			"templates": map[string]any{"retained": map[string]any{"requests_per_minute": 5}},
 		}, harness.ETag(templates), http.StatusOK)
 		sub.Want(owner, "POST", "/api/v1/api-keys", map[string]any{
-			"name": "template-member", "scopes": []string{"inference"}, "project_id": projectID, "limit_template": "retained",
+			"allow_all_routes": true, "name": "template-member", "scopes": []string{"inference"}, "project_id": projectID, "limit_template": "retained",
 		}, harness.Idempotent(), http.StatusCreated)
 		for index, id := range []string{projectID, otherID} {
 			policyPath := "/api/v1/projects/" + id + "/end-user-policy"

@@ -40,6 +40,9 @@ export function useProviderWizard(copyFrom: string | null) {
     connection,
     models,
     activation,
+    get canPublish() {
+      return access.allows('POST /api/v1/routes');
+    },
     get canManage() {
       return canManage;
     },

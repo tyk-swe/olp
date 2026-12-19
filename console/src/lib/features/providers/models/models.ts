@@ -1,7 +1,7 @@
 import { requestNative } from '#lib/management/transport.js';
 import type { components, operations } from '#lib/management/schema.js';
 import { apiClient } from '#lib/session/client.js';
-import { type CursorPage, pageResult, serializeIfMatch, unwrapPage, ifMatch } from '#lib/management/http.js';
+import { type CursorPage, pageResult, serializeIfMatch, unwrapPage, unwrap, ifMatch } from '#lib/management/http.js';
 import { COLLECTION_PAGE_SIZE, PROVIDER_PAGE_SIZE } from '#lib/management/pageSizes.js';
 import { collectCursorPages } from '#lib/management/pagination.js';
 import type { Provider, ProviderModelInventory } from '#lib/domain/providers/api.js';
@@ -91,14 +91,29 @@ export async function declareProviderModels(provider: Provider, modelNames: stri
   );
 }
 
-export async function setProviderModel(provider: Provider, modelId: string, enabled: boolean): Promise<Provider> {
+export type Capability = Schemas['CapabilityInput'];
+
+export async function modelCapabilityOptions(kind: Schemas['ProviderKind']) {
+  return unwrap(
+    await apiClient.GET('/api/v1/provider-kinds/{provider_kind}/capabilities', {
+      params: { path: { provider_kind: kind } }
+    })
+  ).capabilities;
+}
+
+export async function setProviderModel(
+  provider: Provider,
+  modelId: string,
+  enabled: boolean,
+  capabilities?: Capability[]
+): Promise<Provider> {
   return requestNative(
     apiClient,
     'patch',
     '/api/v1/providers/{provider_id}/models/{model_id}',
     {
       params: { path: { provider_id: provider.id, model_id: modelId }, header: ifMatch(provider.etag) },
-      body: { enabled }
+      body: { enabled, capabilities }
     },
     [['configuration']]
   );

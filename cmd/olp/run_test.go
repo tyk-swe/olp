@@ -45,7 +45,7 @@ func TestHealthProbeSurfacesReadinessProblem(t *testing.T) {
 				return addr
 			}
 			return ""
-		})
+		}, false)
 		if err == nil || !strings.Contains(err.Error(), "runtime_generation_unavailable") || !strings.Contains(err.Error(), "No published runtime generation is installed.") {
 			t.Fatalf("healthProbe error = %v", err)
 		}
@@ -64,7 +64,7 @@ func TestHealthProbeSurfacesReadinessProblem(t *testing.T) {
 				return addr
 			}
 			return ""
-		})
+		}, false)
 		if err == nil || err.Error() != "readiness probe returned 503" {
 			t.Fatalf("healthProbe error = %v, want status-only message", err)
 		}
@@ -89,5 +89,22 @@ func TestDoctorSkipConsoleBehavior(t *testing.T) {
 	}
 	if report["reference_catalog"] == nil || report["plugin_index"] == nil {
 		t.Fatalf("inspectDoctor(skipConsole=true) omitted catalog metadata: %v", report)
+	}
+}
+
+func TestProbeCanCheckLivenessBeforePublication(t *testing.T) {
+	t.Parallel()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/health/live" {
+			w.WriteHeader(http.StatusServiceUnavailable)
+		}
+	}))
+	defer server.Close()
+	address := func(string) string { return strings.TrimPrefix(server.URL, "http://") }
+	if err := healthProbeWithEnv(t.Context(), address, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := healthProbeWithEnv(t.Context(), address, false); err == nil {
+		t.Fatal("gateway was ready before publication")
 	}
 }

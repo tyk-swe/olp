@@ -1,4 +1,6 @@
 <script lang="ts">
+  import InputField from '#lib/components/InputField.svelte';
+  import { validRouteSlug } from '#lib/routeIdentity.js';
   import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import NavIcon from '#lib/components/NavIcon.svelte';
@@ -18,15 +20,28 @@
 
   const wizard = useProviderWizard(untrack(() => copyFrom));
   const { operation, saved, form, connection, models, activation } = wizard;
+  const single = $derived(
+    wizard.canPublish && models.selection.size === 1
+      ? saved.items.find((model) => models.selection.has(model.id))
+      : undefined
+  );
+  const suggested = $derived(single?.upstream_model);
+  let slug = $derived(suggested && validRouteSlug(suggested) ? suggested : '');
   const stepLabels = ['Connect', 'Select models & activate'] as const;
 </script>
 
 {#if wizard.complete}
   <section class="card completion stack">
     <h1>Provider activated</h1>
-    <p>{saved.provider?.name} is ready to use.</p>
+    {#if activation.published}
+      <p>Route <code>{activation.published}</code> is published. Use this model name with an authorized key.</p>
+    {:else}<p>{saved.provider?.name} is ready to use.</p>{/if}
     <div class="form-actions">
-      <a class="button button-primary" href={resolve('routes/new')}>Create a route</a>
+      {#if activation.published}
+        <a class="button button-primary" href={resolve('routes')}>View routes</a>
+      {:else if wizard.canPublish}
+        <a class="button button-primary" href={resolve('routes/new')}>Create a route</a>
+      {/if}
       <a class="button button-secondary" href={resolve(`providers/${saved.id}`)}>View provider</a>
       <Button variant="quiet" onclick={onAddAnother}>Add another</Button>
     </div>
@@ -139,6 +154,18 @@
               declare={models.declare}
             />
           {/if}
+          {#if single && !models.needsRefresh}
+            <InputField
+              label="Model slug"
+              bind:value={slug}
+              disabled={Boolean(wizard.busy)}
+              hint="Publish this model in the provider’s project with compatible translation for generation. Keys with all-route access can use it immediately."
+              error={slug && !validRouteSlug(slug) ? 'Enter a valid route slug.' : undefined}
+            />
+          {/if}
+          {#if activation.activated}<Callout tone="warning">
+              The provider is active. You can retry publication or finish without a route.
+            </Callout>{/if}
           <div class="form-actions is-sticky">
             <Button
               variant="quiet"
@@ -148,13 +175,22 @@
               Back
             </Button>
             <Button
-              variant="primary"
-              onclick={activation.activate}
+              variant={single ? 'secondary' : 'primary'}
+              onclick={() => activation.activate()}
               busy={wizard.busy === 'activate'}
               disabled={Boolean(wizard.busy || models.needsRefresh || !models.selection.size)}
             >
-              Activate provider
+              {activation.activated ? 'Finish without route' : 'Activate provider'}
             </Button>
+            {#if single && !models.needsRefresh}
+              <Button
+                variant="primary"
+                onclick={() => activation.activate(slug.trim())}
+                disabled={Boolean(wizard.busy || !validRouteSlug(slug))}
+              >
+                {activation.activated ? 'Retry publication' : 'Activate & publish'}
+              </Button>
+            {/if}
           </div>
         </section>
       {/if}

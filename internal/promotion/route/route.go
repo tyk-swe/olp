@@ -108,7 +108,7 @@ func declaredProviders(entries []contract.ConfigurationProviderEntry) map[string
 
 func validate(i int, r Route, first map[string]int, providers map[string]provider) error {
 	prefix := "routes." + strconv.Itoa(i)
-	fidelity, err := routing.DecodeFidelity(r.Fidelity)
+	fidelity, err := routing.DeclaredFidelity(r.Fidelity, r.Operations, r.Passthrough != nil)
 	if err != nil {
 		return problem.Invalid(prefix+".fidelity", err.Error())
 	}

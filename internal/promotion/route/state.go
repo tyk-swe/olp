@@ -125,7 +125,7 @@ func (s State) sameRoute(r Route, stored routes.OpenDraft) (bool, error) {
 }
 
 func encodeRoute(r Route) ([]byte, error) {
-	fidelity, err := routing.DecodeFidelity(r.Fidelity)
+	fidelity, err := routing.DeclaredFidelity(r.Fidelity, r.Operations, r.Passthrough != nil)
 	if err != nil {
 		return nil, err
 	}

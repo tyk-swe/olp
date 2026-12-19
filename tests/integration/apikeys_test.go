@@ -73,7 +73,7 @@ func TestRoutingPolicyWritesMoveOnlyTheirKeysETag(t *testing.T) {
 	created := func(name string) (string, string) {
 		t.Helper()
 		reply := expectStatus(t, "create "+name, client.call(t, "POST", "/api/v1/api-keys", "",
-			fmt.Sprintf(`{"name":%q,"project_id":%q}`, name, projectID)), http.StatusCreated)
+			fmt.Sprintf(`{"name":%q,"project_id":%q,"allow_all_routes":true}`, name, projectID)), http.StatusCreated)
 		var key struct{ ID string }
 		if err := json.Unmarshal(reply.body, &key); err != nil {
 			t.Fatal(err)

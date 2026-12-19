@@ -3336,7 +3336,7 @@ type ConfigurationRouteEntry struct {
 	// Fallbacks Ordered routes to continue on for the named conditions. The graph must be acyclic, inside one project, at most three routes deep, and strict routes may fall back only to strict routes.
 	Fallbacks *[]RouteFallback `json:"fallbacks,omitempty"`
 
-	// Fidelity Omit, or send null, to declare a strict route.
+	// Fidelity Generation routes default to transformed. Send null for strict.
 	Fidelity    nullable.Nullable[RouteFidelity] `json:"fidelity,omitempty"`
 	MaxAttempts int32                            `json:"max_attempts"`
 
@@ -5027,7 +5027,7 @@ type RouteFallback struct {
 	Route string              `json:"route"`
 }
 
-// RouteFidelity Route fidelity declaration. An omitted or null declaration, and an object without a mode, declare a strict route; nothing is inherited from an earlier draft or revision. Every stored draft, revision and exported route states its mode.
+// RouteFidelity Route fidelity declaration. Omitting fidelity on creation permits compatible translation for generation routes. Other routes default to strict. Omitting fidelity on replacement preserves the saved mode. Null or an empty object selects strict. Every stored draft, revision and exported route states its mode.
 type RouteFidelity struct {
 	// Mode Strict preserves execution, observation, permitted continuation and effects relative to the selected target's native invocation. Transformed permits changing an invocation or its observed result, such as translating between dialects or redacting content. Native identity and qualified interaction are per-plan classes.
 	Mode *RouteFidelityMode `json:"mode,omitempty"`

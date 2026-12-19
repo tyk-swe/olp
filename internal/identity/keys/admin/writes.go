@@ -22,7 +22,7 @@ import (
 	"github.com/tyk-swe/olp/internal/release"
 )
 
-var keyPatchFields = []string{"run_limits", "allowed_toolsets", "allowed_agents", "regional_limits", "route_limits", "limit_template", "name", "scopes", "rotation_interval_days", "allowed_routes", "allowed_route_groups", "allowed_cidrs", "allowed_attribution_keys", "required_attribution_keys", "attribution_defaults", "requests_per_minute", "tokens_per_minute", "max_concurrency", "daily_cost_limit", "monthly_cost_limit", "weekly_cost_limit", "cost_basis", "expires_at", "budget_group_id", "allow_provider_state", "response_metadata", "forbid_response_cache", "end_user_source", "end_user_policy", "priority", "max_priority"}
+var keyPatchFields = []string{"run_limits", "allowed_toolsets", "allowed_agents", "regional_limits", "route_limits", "limit_template", "name", "scopes", "rotation_interval_days", "allowed_routes", "allowed_route_groups", "allow_all_routes", "allowed_cidrs", "allowed_attribution_keys", "required_attribution_keys", "attribution_defaults", "requests_per_minute", "tokens_per_minute", "max_concurrency", "daily_cost_limit", "monthly_cost_limit", "weekly_cost_limit", "cost_basis", "expires_at", "budget_group_id", "allow_provider_state", "response_metadata", "forbid_response_cache", "end_user_source", "end_user_policy", "priority", "max_priority"}
 
 var keyRotationFields = []string{"cost_basis", "daily_cost_limit", "monthly_cost_limit", "weekly_cost_limit", "budget_group_id", "overlap_seconds"}
 
@@ -99,7 +99,7 @@ func keyEvent(action, id string) access.Event {
 }
 
 func (a *API) createAPIKey(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
-	input := keyInput{KeyPolicy: authority.KeyPolicy{Scopes: []string{"inference"}, AllowedRoutes: []string{}, AllowedAttributionKeys: []string{}}}
+	input := keyInput{KeyPolicy: authority.KeyPolicy{Scopes: []string{"inference", "models_read"}, AllowedRoutes: []string{}, AllowedAttributionKeys: []string{}}}
 	if err := httpkit.Decode(r, &input); err != nil {
 		return httpkit.Reply{}, err
 	}
@@ -120,6 +120,9 @@ func (a *API) createAPIKey(r *http.Request, _ authz.Principal) (httpkit.Reply, e
 func (a *API) insertKey(r *http.Request, tx pgx.Tx, p authz.Principal, requested keyInput, lookup string) (httpkit.Reply, access.Event, error) {
 	input, err := validateAndNormalizeKey(requested, true)
 	if err != nil {
+		return httpkit.Reply{}, access.Event{}, err
+	}
+	if err := input.checkRouteSelection(); err != nil {
 		return httpkit.Reply{}, access.Event{}, err
 	}
 	group, err := budgetGroup(r.Context(), tx, input.BudgetGroupID, input.ProjectID)
@@ -208,6 +211,14 @@ func (k storedKey) patched(patch map[string]json.RawMessage) (keyInput, authorit
 	var input keyInput
 	if err := json.Unmarshal(document, &input); err != nil {
 		return keyInput{}, authority.KeyPolicy{}, problem.Invalid("policy", "Invalid policy value.")
+	}
+	for _, field := range []string{"allowed_routes", "allowed_route_groups", "allow_all_routes"} {
+		if _, changed := patch[field]; changed {
+			if err := input.checkRouteSelection(); err != nil {
+				return keyInput{}, authority.KeyPolicy{}, err
+			}
+			break
+		}
 	}
 	_, expirationChanged := patch["expires_at"]
 	normalizedInput, err := validateAndNormalizeKey(input, expirationChanged)

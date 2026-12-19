@@ -5,6 +5,7 @@
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
+  import CapabilityEditor from './CapabilityEditor.svelte';
   import ModelInventoryTable from './ModelInventoryTable.svelte';
   import { overviewKeys } from '#lib/features/overview/api.js';
   import { providerKeys } from '#lib/domain/providers/api.js';
@@ -23,7 +24,10 @@
   import { useRole } from '#lib/session/useRole.svelte.js';
   import type { components } from '#lib/management/schema.js';
 
-  const capture = usePrincipalLifetime(() => {});
+  let editing = $state.raw<ProviderModelInventory>();
+  const capture = usePrincipalLifetime(() => {
+    editing = undefined;
+  });
   const activation = useMutationIntent();
   const surfaceLabels = {
     all: 'All surfaces',
@@ -168,6 +172,7 @@
       updating={models.isPlaceholderData}
       {eligibilityVersion}
       onToggle={toggle}
+      onEdit={(entry) => (editing = entry)}
     />
   </fieldset>
 </QueryView>
@@ -176,6 +181,10 @@
     {...cursorPaginationProps(pagination, models.isPlaceholderData ? null : models.data?.nextCursor)}
     label="Model pages"
   />{/if}
+
+{#if editing}
+  <CapabilityEditor entry={editing} onClose={() => (editing = undefined)} />
+{/if}
 
 <style>
   .search {

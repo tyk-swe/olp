@@ -18,15 +18,16 @@ existing database volume, check the [upgrade procedure](operate/operations.md#in
 before starting a new image.
 
 ```sh
-docker compose -f deploy/compose.yaml -f deploy/compose.build.yaml up --build -d
+docker compose -f deploy/compose.yaml -f deploy/compose.build.yaml up --build -d --wait
 ```
 
 The first start generates the master-key ring, the authentication HMAC key, the
 database password and a one-time setup token into the `olp-secrets` and
 `olp-database-secret` volumes. Later starts reuse them, so back these volumes up
 with the database. The console and setup API work before the gateway has a
-runtime generation. Docker may report `olp` as unhealthy during setup. Start
-without `--wait` so you can activate a provider and publish the first generation.
+runtime generation. Compose checks process liveness, so `--wait` works during
+setup. Run `docker compose -f deploy/compose.yaml exec olp olp health-probe`
+to check inference readiness separately after activation.
 
 The default public origin is `http://localhost:8080`. To use another port or
 address, copy `.env.example` to `.env`, set `OLP_HOST_PORT` or
@@ -82,11 +83,14 @@ testing. A loopback address inside the container points to the container itself.
 3. Choose **Connect & discover models**. If the provider requires a model
    identifier up front, enter it and choose **Save & continue**.
 4. Select the model to serve. If it is missing, expand **Add models manually**,
-   enter the exact upstream identifier and choose **Add models**. Check the
-   selection and choose **Activate provider**.
+   enter the exact upstream identifier and choose **Add models**. For the fastest
+   setup, select only that model, set **Model slug** to `assistant` and choose
+   **Activate & publish**. This creates a route in the provider's scope.
+   To customize routing first, choose **Activate provider** instead.
 
-Wait for **Provider activated**. The gateway needs time to load the published
-generation and Docker may take another health check to report it as healthy.
+Wait for **Provider activated**. If publication fails, the provider stays
+active. Check the slug and retry publication. The gateway needs time to
+load the published generation.
 [Routing](use/routing.md#connect-and-qualify-models)
 explains the full lifecycle. [Providers](use/providers.md)
 covers profiles, authentication and network choices, and
@@ -94,31 +98,32 @@ covers profiles, authentication and network choices, and
 
 ## Publish a route
 
+If you used **Activate & publish**, check that `assistant` appears in
+**Routes** and [create a key](#create-an-api-key). For a custom route,
+follow these steps.
+
 1. Choose **Create a route** after activation. If you have left the wizard,
    open **Models** and choose **Create route** beside the enabled model.
 2. Set **Model slug** to `assistant`, match the provider's project and
    select the enabled **Provider model** under **Targets**.
-3. Expand **Protocol, fidelity & tool execution**. For the Responses request
-   below, leave **Fidelity mode** on **Strict** for a native Responses
-   profile or choose **Transformed** for a Chat Completions profile.
+3. Under **Protocol, fidelity & tool execution**, leave **Fidelity mode**
+   on **Transformed** for automatic translation of compatible requests.
+   Choose **Strict** to require native execution.
 4. Choose **Save & publish**. Check that `assistant` appears in **Routes**.
 
-Clients use the route slug as the model name. Strict fidelity is the default
-because it preserves the target provider's native contract. Choose transformed
-fidelity only when the route must translate between dialects, redact content or
-use a non-strict profile. The declared capabilities on the
-route determine which requests it can accept.
+Clients use the route slug as the model name. The model's declared capabilities
+determine which client surfaces and modes the route accepts.
 [Route fidelity](use/routing.md#route-fidelity) explains the choice in
 more detail.
 
 ## Create an API key
 
 In **API keys**, choose **New API key**, enter a name and match the route's
-project scope. Under **Allowed routes**, check `assistant`. Leaving both the
-route and route group lists empty allows all current and future routes in
-scope. **Advanced access & limits** defaults to **Inference requests**
-(`inference`). Add **Model listing** (`models_read`) only if the client
-needs discovery.
+project scope. Under **Allowed routes**, check `assistant`. To grant unrestricted
+access, explicitly choose **Allow all current and future routes in scope**.
+**Advanced access & limits** defaults to **Inference requests** (`inference`)
+and **Model listing** (`models_read`). Clear **Model listing** if the client
+should only call known routes.
 
 Choose **Create and show key** and save the secret before closing the dialog.
 For the examples, load it into your shell as `OLP_API_KEY`. In Bash, you can
@@ -175,12 +180,11 @@ uses `/gemini`. On a transformed Chat Completions route, changing the base URL
 alone can still leave a client with no eligible target. The model needs
 a capability for the client's surface and mode.
 
-In **Models**, review the operation, surface and mode listed for the model.
-If a capability is missing, use the [provider management API](use/routing.md#provider-lifecycle)
-to update the model with `"enabled": true` and the full set of supported
-`capabilities`, including any existing ones you need to keep. Include both
-unary and streaming modes if the client uses both. Activate the updated
-provider through the API or choose **Save & apply** in its **Settings** tab.
+In **Models**, choose **Edit capabilities** for the provider model.
+Select the supported operation, client surface and mode combinations. Include
+both unary and streaming if the client uses both. Choose **Save capabilities**.
+If the provider already has pending changes, review them and choose
+**Save & apply** in its **Settings** tab.
 
 [Bedrock SDK ingress](use/providers.md#bedrock-sdk-ingress) uses `/bedrock`
 and its own authentication contract. See [Clients](use/clients.md) for other

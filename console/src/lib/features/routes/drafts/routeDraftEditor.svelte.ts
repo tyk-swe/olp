@@ -71,7 +71,18 @@ export class RouteDraftEditorState {
   }
   overallTimeoutMs = $state<number | undefined>(120000);
   maxAttempts = $state<number | undefined>(2);
-  fidelity = $state<RouteDraft['fidelity']>({ mode: 'strict' });
+  private chosenFidelity = $state<RouteDraft['fidelity']>();
+  get fidelity(): RouteDraft['fidelity'] {
+    return (
+      this.chosenFidelity ?? {
+        mode:
+          this.isNew && !this.behavior.passthrough && this.operations.includes('generation') ? 'transformed' : 'strict'
+      }
+    );
+  }
+  set fidelity(value: RouteDraft['fidelity']) {
+    this.chosenFidelity = value;
+  }
   behavior = $state<RouteBehavior>(emptyBehavior());
   toolsets = createQuery(() => ({
     ...publicationQueries.list('toolsets'),

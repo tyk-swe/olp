@@ -7,9 +7,11 @@ Published route names form OLP's public model API. A vendor identifies an upstre
 In **Providers**, choose **Add provider**. Setup has two steps.
 
 1. **Connect**. Select a vendor, review the connection settings and enter your credentials. Choose **Connect & discover models**. If the provider requires a model ID, enter the exact upstream ID and choose **Save & continue**.
-2. **Select models & activate**. Select the models to enable or enter upstream model IDs manually. Choose **Activate provider**.
+2. **Select models & activate**. Select the models to enable or enter upstream model IDs manually. Choose **Activate provider**. To publish a single model immediately, select only that model, review the suggested slug and choose **Activate & publish**. This uses the provider's project, the model's declared operations, two attempts, a 60-second target timeout and a 120-second overall deadline. A conflict leaves the provider active and the existing route untouched.
 
-In **Models**, choose **Create route** beside an enabled, available model. Set the public model slug and select the same project if the provider belongs to one. Add any other targets and review the operations they share. Use **Strict** for native calls or **Transformed** for translation, redaction or non-strict profiles. Choose **Save & publish** to publish the route in one step.
+In **Models**, choose **Edit capabilities** to change which operations, client surfaces and modes the model supports. The editor lists options for the provider kind. The server checks the selected profile on save and retains certification for unchanged capabilities. Changes to an active provider with no other pending edits apply immediately. Otherwise, review and activate the draft.
+
+For custom routing, choose **Create route** beside an enabled, available model. Set the public model slug and select the same project if the provider belongs to one. Add any other targets and review the operations they share. Use **Strict** for native calls or **Transformed** for translation, redaction or non-strict profiles. Choose **Save & publish** to publish the route in one step.
 
 ### Reviewed vendor contracts
 
@@ -140,7 +142,7 @@ The following replacement body for `PUT /api/v1/routes/{route_id}` assumes the n
 
 ### Route fidelity
 
-Set `fidelity` to `{"mode":"strict"}` or `{"mode":"transformed"}`. Omission always selects strict mode, including on replacement. Strict routes require a native operation contract and reject translation, redaction and non-strict profiles (`target_capability`).
+Set `fidelity` to `{"mode":"strict"}` or `{"mode":"transformed"}`. New generation routes default to transformed mode, which permits automatic translation when the request and target are compatible. Pass-through routes and routes without generation default to strict. Omission on a direct route or draft replacement preserves the saved mode. Explicit `null` or `{}` selects strict. Strict routes require a native operation contract and reject translation, redaction and non-strict profiles (`target_capability`).
 
 Choose transformed mode for translation, redaction, non-strict profiles, basic Playground generation or Bedrock InvokeModel normalization. Strict interactions in Playground require a supported native or negotiated public client and an authorized inference key.
 

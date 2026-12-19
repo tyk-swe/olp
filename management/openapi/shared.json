@@ -3391,10 +3391,9 @@
         "type": "object"
       },
       "RouteFidelity": {
-        "description": "Route fidelity declaration. An omitted or null declaration, and an object without a mode, declare a strict route; nothing is inherited from an earlier draft or revision. Every stored draft, revision and exported route states its mode.",
+        "description": "Route fidelity declaration. Omitting fidelity on creation permits compatible translation for generation routes. Other routes default to strict. Omitting fidelity on replacement preserves the saved mode. Null or an empty object selects strict. Every stored draft, revision and exported route states its mode.",
         "properties": {
           "mode": {
-            "default": "strict",
             "description": "Strict preserves execution, observation, permitted continuation and effects relative to the selected target's native invocation. Transformed permits changing an invocation or its observed result, such as translating between dialects or redacting content. Native identity and qualified interaction are per-plan classes.",
             "enum": [
               "strict",

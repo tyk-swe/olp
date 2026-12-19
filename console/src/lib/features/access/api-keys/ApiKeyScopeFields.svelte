@@ -107,14 +107,6 @@
     </p>{/if}
 </div>
 <InputField
-  label="Allowed route groups"
-  full
-  bind:value={form.allowedRouteGroups}
-  error={errors.allowedRouteGroups}
-  disabled={!canManage}
-  hint="Comma-separated group names. Empty routes and groups allow all project routes."
-/>
-<InputField
   label="Rotation reminder interval (days)"
   full
   inputmode="numeric"

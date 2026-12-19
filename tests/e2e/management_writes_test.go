@@ -20,7 +20,7 @@ func TestKeyCreationsReplayAfterTheirExpiryPasses(t *testing.T) {
 	s := startService(t)
 	owner := s.Owner()
 	expiry := time.Now().UTC().Add(300 * time.Millisecond)
-	keyBody := map[string]any{"name": "short lived", "scopes": []string{"inference"}, "expires_at": expiry}
+	keyBody := map[string]any{"allow_all_routes": true, "name": "short lived", "scopes": []string{"inference"}, "expires_at": expiry}
 	tokenBody := map[string]any{"name": "short lived", "scopes": []string{"keys"}, "expires_at": expiry}
 	keyRetry, tokenRetry := harness.Idempotent(), harness.Idempotent()
 	key := s.Want(owner, "POST", "/api/v1/api-keys", keyBody, keyRetry, http.StatusCreated)["id"]
@@ -73,7 +73,7 @@ func TestConcurrentPublicationsPreserveBothEdits(t *testing.T) {
 	s := startService(t)
 	owner := s.Owner()
 	caller := s.installationToken(owner, "publisher")
-	key := s.Want(owner, "POST", "/api/v1/api-keys", map[string]any{"name": "concurrent", "scopes": []string{"inference"}}, harness.Idempotent(), http.StatusCreated)
+	key := s.Want(owner, "POST", "/api/v1/api-keys", map[string]any{"allow_all_routes": true, "name": "concurrent", "scopes": []string{"inference"}}, harness.Idempotent(), http.StatusCreated)
 	apiKey := text(key, "id")
 	const prefix = "/api/v1/routing-policies/"
 	install := prefix + "installation/" + uuid.Nil.String()

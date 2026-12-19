@@ -31,7 +31,8 @@ func TestPublishedRouteServesAndSettlesUsage(t *testing.T) {
 	slug := uniqueName("journey")
 	s.publishedRoute(owner, slug, provider, project)
 	testSelectorPluginPins(t, s, owner, provider, project)
-	key := s.Want(owner, "POST", "/api/v1/api-keys", map[string]any{"name": "journey", "scopes": []string{"inference"}, "project_id": project}, harness.Idempotent(), http.StatusCreated)
+	s.expectStatus(owner, "POST", "/api/v1/api-keys", map[string]any{"name": "missing-grant", "project_id": project}, harness.Idempotent(), http.StatusUnprocessableEntity)
+	key := s.Want(owner, "POST", "/api/v1/api-keys", map[string]any{"allowed_routes": []string{slug}, "name": "journey", "project_id": project}, harness.Idempotent(), http.StatusCreated)
 	consumer := &harness.Caller{Name: "journey key", Token: key["secret"].(string)}
 	request := map[string]any{"model": slug, "messages": []any{map[string]any{"role": "user", "content": "hello"}}}
 
@@ -59,8 +60,10 @@ func TestPublishedRouteServesAndSettlesUsage(t *testing.T) {
 		return true, ""
 	}
 	s.Eventually("the published route serving a request", 20*time.Second, chat)
-	if ok, detail := chat(); !ok {
-		t.Fatalf("second chat: %s", detail)
+	s.Want(consumer, "GET", "/v1/models/"+slug, nil, nil, http.StatusOK)
+	response := s.Want(consumer, "POST", "/v1/responses", map[string]any{"model": slug, "input": "hello"}, nil, http.StatusOK)
+	if response["model"] != slug || response["status"] != "completed" {
+		t.Fatalf("translated response: %v", response)
 	}
 
 	s.Eventually("both successful requests in history", 20*time.Second, func() (bool, string) {
@@ -320,7 +323,7 @@ func TestSplitGatewayDrainsDuringDiagnosticFailure(t *testing.T) {
 	provider := control.activeProvider(owner, "drain", upstream.URL, project)
 	slug := uniqueName("drain")
 	control.publishedRoute(owner, slug, provider, project)
-	key := control.Want(owner, "POST", "/api/v1/api-keys", map[string]any{"name": "drain", "scopes": []string{"inference"}, "project_id": project}, harness.Idempotent(), http.StatusCreated)
+	key := control.Want(owner, "POST", "/api/v1/api-keys", map[string]any{"allow_all_routes": true, "name": "drain", "scopes": []string{"inference"}, "project_id": project}, harness.Idempotent(), http.StatusCreated)
 	env.Mode = "worker"
 	harness.StartProcess(t, pool, env)
 	tx, err := pool.Begin(t.Context())

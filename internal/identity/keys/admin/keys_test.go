@@ -80,3 +80,24 @@ func TestRotationChangesBudgetBasis(t *testing.T) {
 		t.Fatalf("rotated key budget = %s", raw)
 	}
 }
+
+func TestRouteGrantChangesRequireExplicitAll(t *testing.T) {
+	t.Parallel()
+	key := storedKey{document: []byte(`{"name":"restricted","scopes":["inference"],"allowed_routes":["chat"]}`)}
+	patch := map[string]json.RawMessage{"allowed_routes": json.RawMessage("[]")}
+	if _, _, err := key.patched(patch); err == nil {
+		t.Fatal("clearing the final route granted unrestricted access")
+	}
+	patch["allow_all_routes"] = json.RawMessage("true")
+	if _, _, err := key.patched(patch); err != nil {
+		t.Fatal(err)
+	}
+	delete(patch, "allowed_routes")
+	if _, _, err := key.patched(patch); err == nil {
+		t.Fatal("accepted unrestricted access alongside named routes")
+	}
+	key.document = []byte(`{"name":"legacy","scopes":["inference"],"allowed_routes":[]}`)
+	if _, _, err := key.patched(map[string]json.RawMessage{"name": json.RawMessage(`"renamed"`)}); err != nil {
+		t.Fatal(err)
+	}
+}

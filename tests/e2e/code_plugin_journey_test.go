@@ -41,7 +41,7 @@ func TestCodePluginPairedShare(t *testing.T) {
 	manager := s.Owner()
 	project := s.Want(manager, "POST", "/api/v1/projects", map[string]string{"name": "paired"}, harness.Idempotent(), http.StatusCreated)["id"].(string)
 	developer, userID := s.assignProjectMember(manager, "paired@example.com", authz.RoleDeveloper, project, "manager")
-	deviceKey := s.Want(developer, "POST", "/api/v1/api-keys", map[string]any{"project_id": project, "name": "device", "scopes": []string{"inference"}}, harness.Idempotent(), http.StatusCreated)
+	deviceKey := s.Want(developer, "POST", "/api/v1/api-keys", map[string]any{"allow_all_routes": true, "project_id": project, "name": "device", "scopes": []string{"inference"}}, harness.Idempotent(), http.StatusCreated)
 	original := s.Want(manager, "GET", "/api/v1/projects/"+project, nil, nil, http.StatusOK)
 	s.Want(manager, "PUT", "/api/v1/projects/"+project+"/members/"+userID, map[string]string{"role": "viewer"}, harness.ETag(original), http.StatusOK)
 	var fetches atomic.Int32
@@ -233,7 +233,7 @@ func requestPairedShare(t *testing.T, s *service, manager, developer *harness.Ca
 	t.Helper()
 	runner := activatePairedRunner(t, s, manager, developer, project, billing, model, fetches)
 	key := s.Want(manager, "POST", "/api/v1/api-keys", map[string]any{
-		"name": "shared", "project_id": project, "scopes": []string{"inference"},
+		"allow_all_routes": true, "name": "shared", "project_id": project, "scopes": []string{"inference"},
 	}, harness.Idempotent(), http.StatusCreated)
 	pool := s.Want(manager, "POST", "/api/v1/code/pools", map[string]any{
 		"name": "shared", "project_id": project, "kind": "shared", "owner_user_id": nil,

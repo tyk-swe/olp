@@ -22,23 +22,37 @@ test('an operator sets up the installation and brings a route online', async ({ 
     await page.getByRole('textbox', { name: 'API key' }).fill(vendor.secret);
     await page.getByRole('button', { name: 'Connect & discover models' }).click();
     await page.getByRole('checkbox', { name: vendor.model }).check();
-    await page.getByRole('button', { name: 'Activate provider' }).click();
+    await page.getByRole('textbox', { name: 'Model slug' }).fill(route);
+    await page.getByRole('button', { name: 'Activate & publish' }).click();
     await expect(page.getByRole('heading', { name: 'Provider activated' })).toBeVisible();
+    await page.getByRole('link', { name: 'View routes', exact: true }).click();
+    await expect(page).toHaveURL(/\/routes$/);
+    await expect(page.getByRole('cell', { name: route })).toBeVisible();
   });
 
-  await test.step('publish a route to it', async () => {
-    await page.getByRole('link', { name: 'Create a route' }).click();
-    await page.getByRole('textbox', { name: 'Model slug' }).fill(route);
+  await test.step('review and save the model capabilities', async () => {
+    await page.goto('/models');
+    const editor = page.getByRole('dialog', { name: 'Edit capabilities' });
+    for (const enable of [false, true]) {
+      await page.getByRole('button', { name: 'Edit capabilities' }).click();
+      await expect(editor.getByRole('checkbox', { checked: true })).toHaveCount(enable ? 1 : 2);
+      await editor.getByRole('checkbox', { name: /generation.*openai.*streaming/i }).setChecked(enable);
+      await editor.getByRole('button', { name: 'Save capabilities' }).click();
+      await expect(editor).toBeHidden();
+    }
+  });
+
+  await test.step('publish a second route with the editor defaults', async () => {
+    await page.goto('/routes/new');
+    await page.getByRole('textbox', { name: 'Model slug' }).fill('second-route');
     await page
       .getByRole('combobox', { name: 'Provider model' })
       .selectOption({ label: `${provider} · ${vendor.model}` });
     await page.getByText('Protocol, fidelity & tool execution', { exact: true }).click();
-    await page
-      .getByRole('combobox', { name: 'Fidelity mode' })
-      .selectOption({ label: 'Transformed · translate or redact deliberately' });
+    await expect(page.getByRole('combobox', { name: 'Fidelity mode' })).toHaveValue('transformed');
     await page.getByRole('button', { name: 'Save & publish' }).click();
     await expect(page).toHaveURL(/\/routes$/);
-    await expect(page.getByRole('cell', { name: route })).toBeVisible();
+    await expect(page.getByRole('cell', { name: 'second-route' })).toBeVisible();
   });
 
   await test.step('wait until the gateway serves it', async () => {

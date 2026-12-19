@@ -22,7 +22,7 @@ func TestPausedAPIKeyRefusesEverySecretUntilResume(t *testing.T) {
 	const route = "pause-chat"
 	s.publishedRoute(owner, route, provider, project)
 	created := s.Want(owner, "POST", "/api/v1/api-keys", map[string]any{
-		"name": "pause", "scopes": []string{"inference"}, "project_id": project,
+		"allow_all_routes": true, "name": "pause", "scopes": []string{"inference"}, "project_id": project,
 	}, harness.Idempotent(), http.StatusCreated)
 	id := created["id"].(string)
 	path := "/api/v1/api-keys/" + id

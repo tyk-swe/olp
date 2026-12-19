@@ -137,7 +137,7 @@ func checkRoute(engine *guardrails.Engine, route contract.ConfigurationRouteEntr
 	if err != nil {
 		return nil
 	}
-	fidelity, err := routing.DecodeFidelity(raw)
+	fidelity, err := routing.DeclaredFidelity(raw, route.Operations, false)
 	if err != nil {
 		return nil
 	}
@@ -148,11 +148,10 @@ func checkRoute(engine *guardrails.Engine, route contract.ConfigurationRouteEntr
 }
 
 func fidelityOf(route contract.ConfigurationRouteEntry) ([]byte, error) {
-	fidelity, ok := promotion.Present(route.Fidelity)
-	if !ok {
+	if !route.Fidelity.IsSpecified() {
 		return nil, nil
 	}
-	return json.Marshal(fidelity)
+	return json.Marshal(route.Fidelity)
 }
 
 func renderPolicy(p Policy) contract.ConfigurationGuardrailPolicyEntry {

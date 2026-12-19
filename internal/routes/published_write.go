@@ -120,5 +120,8 @@ func publishedContent(r *http.Request, tx pgx.Tx, input DraftInput, previous *ro
 	if input.ProjectID != nil && !SameProject(input.ProjectID, previous.ProjectID) {
 		return DraftContent{}, problem.Invalid("project_id", "A published route's project is immutable.")
 	}
+	if input.Fidelity == nil {
+		input.Fidelity = previous.Latest.Fidelity
+	}
 	return PrepareDraft(r.Context(), tx, input, previous.ProjectID, previous.Latest.Targets, nil)
 }

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
+  import Button from '#lib/components/Button.svelte';
   import ScrollTable from '#lib/components/ScrollTable.svelte';
   import { formatInteger, stateLabel, stateTitle } from '#lib/format.js';
   import { metadataFacts } from '#lib/features/providers/provider-models/modelMetadata.js';
@@ -12,6 +13,7 @@
     busy,
     updating,
     eligibilityVersion,
+    onEdit,
     onToggle
   }: {
     inventory: ProviderModelInventory[];
@@ -19,6 +21,7 @@
     busy: boolean;
     updating: boolean;
     eligibilityVersion: number;
+    onEdit: (entry: ProviderModelInventory) => void;
     onToggle: (entry: ProviderModelInventory, enabled: boolean) => void;
   } = $props();
 </script>
@@ -72,6 +75,11 @@
                   {stateLabel(capability.source)}
                 </span>{/each}
             </div>
+            {#if canManage}
+              <Button small variant="quiet" disabled={busy || updating} onclick={() => onEdit(entry)}>
+                Edit capabilities
+              </Button>
+            {/if}
           </td>
           <td>
             <label class="check-field">
