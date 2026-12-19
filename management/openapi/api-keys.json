@@ -1121,6 +1121,10 @@
             "maxItems": 8,
             "type": "array"
           },
+          "allow_all_routes": {
+            "type": "boolean",
+            "description": "Set true to explicitly grant all current and future routes in scope. Required when creating or editing route grants with both lists empty. Cannot be combined with named routes or groups."
+          },
           "allowed_routes": {
             "items": {
               "type": "string"
@@ -1186,6 +1190,7 @@
             "type": "boolean"
           },
           "scopes": {
+            "description": "Defaults to inference and models_read on creation. An explicit list replaces these defaults.",
             "items": {
               "type": "string"
             },
@@ -1300,7 +1305,7 @@
             },
             "maxItems": 64,
             "uniqueItems": true,
-            "description": "Existing group names in this key’s project. Grants the union of explicit allowed_routes and these groups. Both lists empty allow all routes in the project; missing or empty referenced groups grant nothing."
+            "description": "Existing group names in this key’s project. Grants the union of explicit allowed_routes and these groups. Empty lists require allow_all_routes when selecting access; missing or empty referenced groups grant nothing."
           },
           "rotation_interval_days": {
             "type": [
@@ -1515,6 +1520,10 @@
             "maxItems": 8,
             "type": "array"
           },
+          "allow_all_routes": {
+            "type": "boolean",
+            "description": "Set true to explicitly grant all current and future routes in scope. Required when creating or editing route grants with both lists empty. Cannot be combined with named routes or groups."
+          },
           "allowed_routes": {
             "description": "Omit to keep the stored allowlist. Send `[]` to clear it; an empty\nallowlist places no route restriction on the key.",
             "items": {
@@ -1687,7 +1696,7 @@
             },
             "maxItems": 64,
             "uniqueItems": true,
-            "description": "Existing group names in this key’s project. Grants the union of explicit allowed_routes and these groups. Both lists empty allow all routes in the project; missing or empty referenced groups grant nothing."
+            "description": "Existing group names in this key’s project. Grants the union of explicit allowed_routes and these groups. Empty lists require allow_all_routes when selecting access; missing or empty referenced groups grant nothing."
           },
           "rotation_interval_days": {
             "type": [

@@ -1,7 +1,7 @@
 import type { MutationIntent } from '#lib/editing/mutationIntent.js';
 import { readResult } from '#lib/editing/result.js';
 import type { Provider } from '#lib/domain/providers/api.js';
-import { declareProviderModels, discoverProviderModels, setProviderModel } from './models.js';
+import { declareProviderModels, discoverProviderModels, setProviderModel, type Capability } from './models.js';
 import { activateProvider } from '../providers';
 import { activationReceipt, type ProviderWrite } from '../providerWrite';
 
@@ -27,21 +27,20 @@ export async function applyModelChange(
   id: string,
   enabled: boolean,
   intent: MutationIntent,
-  isCurrent: () => boolean
+  isCurrent: () => boolean,
+  capabilities?: Capability[]
 ) {
-  const updated = await setProviderModel(provider, id, enabled);
+  const updated = await setProviderModel(provider, id, enabled, capabilities);
+  const subject = capabilities ? 'Model capabilities' : 'Model eligibility';
   if (!isCurrent()) return;
-  if (provider.state !== 'active') return activationReceipt(provider.id, 'Model eligibility saved.');
+  if (provider.state !== 'active') return activationReceipt(provider.id, `${subject} saved.`);
   if (provider.pending_activation)
     return {
-      ...activationReceipt(
-        provider.id,
-        'Model eligibility saved. Use Save & apply in Settings to publish pending changes.'
-      ),
+      ...activationReceipt(provider.id, `${subject} saved. Use Save & apply in Settings to publish pending changes.`),
       followUp: true
     };
   await intent.submit({ id: updated.id, etag: updated.etag }, activateProvider);
-  return activationReceipt(provider.id, 'Model eligibility applied.');
+  return activationReceipt(provider.id, `${subject} applied.`);
 }
 
 export function toggleModel(write: ProviderWrite, intent: MutationIntent, id: string, enabled: boolean) {

@@ -1093,7 +1093,7 @@
             "type": "array"
           },
           "fidelity": {
-            "description": "Omit, or send null, to declare a strict route.",
+            "description": "Generation routes default to transformed. Send null for strict.",
             "oneOf": [
               {
                 "$ref": "./shared.json#/components/schemas/RouteFidelity"
@@ -1277,7 +1277,7 @@
             "type": "array"
           },
           "fidelity": {
-            "description": "Omit, or send null, to declare a strict route.",
+            "description": "Omit to preserve the saved mode. Send null for strict.",
             "oneOf": [
               {
                 "$ref": "./shared.json#/components/schemas/RouteFidelity"
@@ -2719,7 +2719,7 @@
             "type": "array"
           },
           "fidelity": {
-            "description": "Omit, or send null, to declare a strict route.",
+            "description": "Omit to preserve the saved mode. Send null for strict.",
             "oneOf": [
               {
                 "$ref": "./shared.json#/components/schemas/RouteFidelity"

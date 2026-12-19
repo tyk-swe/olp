@@ -6,6 +6,8 @@ Initial installation belongs in [Deployment](../operate/deployment.md). File-bac
 
 ## API key scopes, policies and task capabilities
 
+New keys default to `inference` and `models_read`. Send an explicit `scopes` list to override both. For example, `{"name":"assistant client","allowed_routes":["assistant"]}` grants discovery and inference on that route.
+
 Consumer API keys (`olp_`) carry one or more explicit scopes from `inference`, `models_read`, `guardrails`, `tools`, `agents`, `traces_write` and `delegate`. Scopes never imply access to a resource. Inference and discovery are further bounded by `allowed_routes` (up to 100 unique route slugs) and `allowed_route_groups` (up to 64 route groups). Project-owned keys can also grant `allowed_toolsets` and `allowed_agents` (up to 100 unique canonical UUIDs each of active published toolsets or A2A agents in the key's project) for the `tools` and `agents` scopes respectively.
 
 A project-owned key with `traces_write` can [ingest OTLP traces](../operate/observability.md#inbound-otlp-trace-ingestion) at `POST /v1/traces`. Send `application/json` or `application/x-protobuf`, optionally compressed with gzip. Each batch can contain up to 256 spans and 1 MiB after decompression. The gateway enforces 60 ingestion requests per minute per key alongside key and budget-group limits.
@@ -60,7 +62,7 @@ Limits are 64 groups and 100 unique slugs per group. Group names follow route-sl
 
 In the API key form, expand **Advanced access & limits** and choose **Inference requests** for generation and **Model listing** for ordinary model discovery. An authorized code-mode key uses `inference` to [list models on its code route](code-mode.md#client-configuration).
 
-Keys grant the union of `allowed_routes` and `allowed_route_groups`. Every project route is allowed only when both lists are empty. Missing or empty referenced groups grant nothing. Deleting a group preserves key references, and recreating the name restores its members. Edits refresh authority without route publication. Discovery, simulation, retained access and realtime use the same boundary, while code admission checks membership transactionally.
+Keys grant the union of `allowed_routes` and `allowed_route_groups`. When creating a key or editing either list, select at least one route or group, or send `"allow_all_routes":true` with both lists empty to grant all current and future routes in scope. The flag confirms the write. Key details represent unrestricted access as two empty lists. Existing grants survive rotation and unrelated edits. Missing or empty referenced groups grant nothing. Deleting a group preserves key references, and recreating the name restores its members. Edits refresh authority without route publication. Discovery, simulation, retained access and realtime use the same boundary, while code admission checks membership transactionally.
 
 `projects[].route_groups` promotes with portable slugs. Omitting the field or sending `null` or an empty map clears groups, and changed groups require `keys` in addition to `configure`. Keys remain local.
 

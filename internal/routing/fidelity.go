@@ -3,6 +3,7 @@ package routing
 import (
 	"bytes"
 	"errors"
+	"slices"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
 )
@@ -25,6 +26,15 @@ type RouteFidelity struct {
 func (f RouteFidelity) Strict() bool { return f.Mode != FidelityTransformed }
 
 var errFidelityMode = errors.New("fidelity.mode must be strict or transformed")
+
+// DeclaredFidelity resolves an incoming configuration before publication.
+// Persisted revisions continue to use DecodeFidelity, which fails closed.
+func DeclaredFidelity(raw []byte, operations []string, passthrough bool) (RouteFidelity, error) {
+	if raw == nil && !passthrough && (len(operations) == 0 || slices.Contains(operations, "generation")) {
+		return RouteFidelity{Mode: FidelityTransformed}, nil
+	}
+	return DecodeFidelity(raw)
+}
 
 // DecodeFidelity reads a route fidelity declaration. An omitted or null
 // declaration, and an object without a mode, mean strict.

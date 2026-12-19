@@ -71,6 +71,7 @@
   const matchingGroups = $derived((groups.data ?? []).filter((group) => group.project_id === formProject));
 
   $effect(() => {
+    if (!formProject) form.allowedRouteGroups = '';
     if (form.budgetGroupId && groups.data && !matchingGroups.some((group) => group.id === form.budgetGroupId)) {
       form.budgetGroupId = '';
     }
@@ -155,16 +156,30 @@
     </section>
     <section aria-labelledby="routes-heading">
       <h2 id="routes-heading">Allowed routes</h2>
-      <p class="section-help">
-        {form.allowedRouteGroups.trim() ? 'Route groups also grant access.' : 'None checked = all routes.'}
-      </p>
+      <CheckField
+        bind:checked={form.allowAllRoutes}
+        disabled={Boolean(form.allowedRoutes.length || form.allowedRouteGroups.trim())}
+        label="Allow all current and future routes in scope"
+      />
+      {#if errors.allowedRoutes}<p class="inline-problem" role="alert" tabindex="-1" data-error-summary>
+          {errors.allowedRoutes}
+        </p>{/if}
+      {#if formProject}
+        <InputField
+          label="Allowed route groups"
+          bind:value={form.allowedRouteGroups}
+          error={errors.allowedRouteGroups}
+          disabled={form.allowAllRoutes}
+          hint="Comma-separated group names. Grants access in addition to selected routes."
+        />
+      {/if}
       <div class="routes">
         {#if routes.isPending}<Skeleton label="Loading routes…" rows={2} />{:else if routes.isError}<QueryError
             query={routes}
             message="Routes are unavailable, so route restrictions cannot be reviewed."
           />{:else}{#each routes.data ?? [] as route (route.id)}<CheckField
               checked={form.allowedRoutes.includes(route.slug)}
-              disabled={!canManage}
+              disabled={!canManage || form.allowAllRoutes}
               onchange={(event) =>
                 (form.allowedRoutes = toggle(form.allowedRoutes, route.slug, event.currentTarget.checked))}
             >

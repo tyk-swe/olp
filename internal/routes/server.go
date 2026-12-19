@@ -419,6 +419,9 @@ func replaceLockedDraft(ctx context.Context, tx pgx.Tx, current *draft, input Dr
 	if input.ProjectID != nil && !SameProject(input.ProjectID, current.ProjectID) {
 		return nil, problem.Invalid("project_id", "The draft's project is set at creation and cannot change.")
 	}
+	if input.Fidelity == nil {
+		input.Fidelity = current.Fidelity
+	}
 	content, err := PrepareDraft(ctx, tx, input, current.ProjectID, current.Targets, nil)
 	if err != nil {
 		return nil, err

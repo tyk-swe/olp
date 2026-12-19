@@ -70,7 +70,7 @@ func (s *service) activeProviderWithModelFacts(owner *harness.Caller, name, endp
 func (s *service) publishedRoute(owner *harness.Caller, slug string, provider map[string]any, projectID string) (map[string]any, map[string]any) {
 	s.T.Helper()
 	draft := s.Want(owner, "POST", "/api/v1/route-drafts", map[string]any{
-		"slug": slug, "operations": []string{"generation"}, "overall_timeout_ms": 5000, "max_attempts": 1, "fidelity": map[string]any{"mode": "transformed"},
+		"slug": slug, "operations": []string{"generation"}, "overall_timeout_ms": 5000, "max_attempts": 1,
 		"targets":    []any{map[string]any{"provider_id": provider["id"], "provider_model": vendor.Model, "priority": 0, "weight": 1, "timeout_ms": 2000}},
 		"project_id": projectID,
 	}, harness.Idempotent(), http.StatusCreated)

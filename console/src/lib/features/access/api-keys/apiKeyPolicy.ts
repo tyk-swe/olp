@@ -25,6 +25,7 @@ export type ApiKeyFormState = {
   budgetGroupId: string;
   scopes: string[];
   allowedRoutes: string[];
+  allowAllRoutes: boolean;
   allowedToolsets: string;
   allowedAgents: string;
   allowedRouteGroups: string;
@@ -61,7 +62,8 @@ export function createApiKeyFormState(editing: ApiKey | null = null): ApiKeyForm
     name: editing?.name ?? '',
     projectId: '',
     budgetGroupId: editing?.budget_group_id ?? '',
-    scopes: editing ? [...editing.scopes] : ['inference'],
+    scopes: editing ? [...editing.scopes] : ['inference', 'models_read'],
+    allowAllRoutes: Boolean(editing && !editing.allowed_routes.length && !editing.allowed_route_groups?.length),
     allowedRoutes: editing ? [...editing.allowed_routes] : [],
     allowedToolsets: (editing?.allowed_toolsets ?? []).join(', '),
     allowedAgents: (editing?.allowed_agents ?? []).join(', '),
@@ -123,6 +125,7 @@ export function buildApiKeyPolicyInput(state: ApiKeyFormState, editing: ApiKey |
     budget_group_id: state.budgetGroupId || null,
     scopes: state.scopes,
     allowed_routes: state.allowedRoutes,
+    allow_all_routes: state.allowAllRoutes,
     allowed_toolsets: groupNames(state.allowedToolsets),
     allowed_agents: groupNames(state.allowedAgents),
     allowed_route_groups: groupNames(state.allowedRouteGroups),
@@ -176,6 +179,8 @@ export const serverFields = {
   allowed_toolsets: 'allowedToolsets',
   allowed_agents: 'allowedAgents',
   allowed_route_groups: 'allowedRouteGroups',
+  allowed_routes: 'allowedRoutes',
+  allow_all_routes: 'allowedRoutes',
   limit_template: 'limitTemplate',
   scopes: 'advanced',
   allow_provider_state: 'advanced',
@@ -223,7 +228,17 @@ export function compileApiKeyPolicy(
       .filter((field) => form[field].trim() && !Number.isSafeInteger(Number(form[field].trim())))
       .map((field) => [field, 'Use a positive whole number.'])
   );
-  const errors = { ...validated, ...numericErrors, ...(incompleteExpiry ? { expiresAt: INCOMPLETE_DATE_TIME } : {}) };
+  const restricted = Boolean(form.allowedRoutes.length || groupNames(form.allowedRouteGroups).length);
+  const routeError =
+    form.allowAllRoutes === restricted
+      ? { allowedRoutes: 'Select routes or groups, or explicitly allow all routes.' }
+      : {};
+  const errors = {
+    ...routeError,
+    ...validated,
+    ...numericErrors,
+    ...(incompleteExpiry ? { expiresAt: INCOMPLETE_DATE_TIME } : {})
+  };
   const rotationError = form.rotationIntervalDays.trim()
     ? wholeNumber(
         form.rotationIntervalDays,

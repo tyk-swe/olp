@@ -92,12 +92,14 @@ func runWithIO(ctx context.Context, args []string, getenv func(string) string, s
 	case "setup-token", "health-probe":
 		f := flag.NewFlagSet(command, flag.ContinueOnError)
 		f.SetOutput(stderr)
+		var live bool
 		if command == "setup-token" {
 			f.String("public-origin", "", "public console origin")
 			f.String("bootstrap-token-file", "", "bootstrap token file")
 			f.String("bootstrap-token", "", "first-owner token")
 		} else {
 			f.String("observability-listen-addr", "", "health listener address")
+			f.BoolVar(&live, "live", false, "check process liveness instead of gateway readiness")
 		}
 		if err := f.Parse(options); err != nil {
 			return err
@@ -115,7 +117,7 @@ func runWithIO(ctx context.Context, args []string, getenv func(string) string, s
 		if command == "setup-token" {
 			return setupToken(lookup, stdout)
 		}
-		return healthProbeWithEnv(ctx, lookup)
+		return healthProbeWithEnv(ctx, lookup, live)
 	case "internal-pre-stop":
 		return preStop(ctx, options)
 	}
@@ -211,7 +213,7 @@ func preStop(ctx context.Context, options []string) error {
 	}
 }
 
-func healthProbeWithEnv(ctx context.Context, getenv func(string) string) error {
+func healthProbeWithEnv(ctx context.Context, getenv func(string) string, live bool) error {
 	address := cmp.Or(getenv("OLP_OBSERVABILITY_LISTEN_ADDR"), "127.0.0.1:9090")
 	host, port, err := listenerAddress(address)
 	if err != nil {
@@ -225,7 +227,11 @@ func healthProbeWithEnv(ctx context.Context, getenv func(string) string) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+net.JoinHostPort(host, strconv.Itoa(port))+"/health/ready", nil)
+	path := "/health/ready"
+	if live {
+		path = "/health/live"
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+net.JoinHostPort(host, strconv.Itoa(port))+path, nil)
 	if err != nil {
 		return err
 	}
@@ -234,11 +240,14 @@ func healthProbeWithEnv(ctx context.Context, getenv func(string) string) error {
 	client := &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	resp, err := client.Do(req)
 	if err != nil {
-		return errors.New("readiness probe failed")
+		return fmt.Errorf("%s probe failed", path)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 	if resp.StatusCode != http.StatusOK {
+		if live {
+			return fmt.Errorf("liveness probe returned %d", resp.StatusCode)
+		}
 		return readinessProbeError(resp.StatusCode, body)
 	}
 	return nil

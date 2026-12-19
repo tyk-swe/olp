@@ -485,7 +485,7 @@ func TestCodeModeQualificationLanes(t *testing.T) {
 	}
 	project := s.Want(owner, "POST", "/api/v1/projects", map[string]any{"name": "qualification"}, harness.Idempotent(), http.StatusCreated)["id"].(string)
 	proxy := newVendorProxy(t, newVendorMux(specs[0].seed.token))
-	key := s.Want(owner, "POST", "/api/v1/api-keys", map[string]any{"name": "qualification", "scopes": []string{"inference"}, "project_id": project}, harness.Idempotent(), http.StatusCreated)
+	key := s.Want(owner, "POST", "/api/v1/api-keys", map[string]any{"allow_all_routes": true, "name": "qualification", "scopes": []string{"inference"}, "project_id": project}, harness.Idempotent(), http.StatusCreated)
 	consumer := &harness.Caller{Name: "qualification key", Token: key["secret"].(string)}
 	bridge := fixtureBridge(t, s.Origin)
 

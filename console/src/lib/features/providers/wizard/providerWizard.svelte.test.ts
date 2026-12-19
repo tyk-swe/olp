@@ -274,6 +274,49 @@ describe('provider wizard', () => {
     window.history.replaceState({}, '', window.location.pathname);
   });
 
+  it('retries publication without activating twice or losing the selected project and slug', async () => {
+    const saved = () => activatable({ project_id: 'project', pending_activation: false });
+    const activate = vi.fn(() => json({ runtime_generation: { sequence: 42 } }));
+    const publish = vi
+      .fn<(request: Request) => Response>(() => json({ slug: 'chat' }))
+      .mockReturnValueOnce(problem(503, 'Unavailable'));
+    serveWizard({
+      saved,
+      endpoints: {
+        [`GET /api/v1/providers/${savedProvider.id}/models`]: () => ({
+          items: [
+            providerModel({
+              enabled: true,
+              capabilities: [{ operation: 'generation', surface: 'openai', mode: 'unary', source: 'declared' }]
+            })
+          ],
+          provider: saved()
+        }),
+        [`POST /api/v1/providers/${savedProvider.id}/activate`]: activate,
+        'POST /api/v1/routes': publish
+      }
+    });
+    const wizard = await openWizard();
+    await wizard.save();
+    wizard.type('Model slug', 'chat');
+    await wizard.press('Activate & publish');
+    await wizard.shows('Retry publication');
+    expect(wizard.field('Model slug').value).toBe('chat');
+    await wizard.press('Retry publication');
+    await wizard.shows('Route chat is published');
+    expect(activate).toHaveBeenCalledTimes(1);
+    expect(publish).toHaveBeenCalledTimes(2);
+    const [first, second] = requestIds(publish);
+    expect(first).toBeTruthy();
+    expect(second).toBe(first);
+    expect(await publish.mock.calls[1][0].json()).toMatchObject({
+      slug: 'chat',
+      project_id: 'project',
+      operations: ['generation'],
+      targets: [{ provider_id: savedProvider.id, provider_model: 'fixture' }]
+    });
+  });
+
   it('preserves the request identity after an uncertain activation', async () => {
     let state: Provider['state'] = 'draft';
     const activate = vi

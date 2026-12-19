@@ -1,10 +1,10 @@
 import type { components } from '#lib/management/schema.js';
 
-export type FidelityMode = components['schemas']['RouteFidelity']['mode'];
+export type FidelityMode = NonNullable<components['schemas']['RouteFidelity']['mode']>;
 
 const modeLabels: Record<FidelityMode, string> = {
   strict: 'Strict · preserve the native invocation',
-  transformed: 'Transformed · translate or redact deliberately'
+  transformed: 'Transformed · translate compatible requests automatically'
 };
 
 export const fidelityOptions = (Object.keys(modeLabels) as FidelityMode[]).map((value) => ({

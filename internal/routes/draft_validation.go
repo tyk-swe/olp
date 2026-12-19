@@ -88,7 +88,7 @@ func PrepareDraft(ctx context.Context, q database.Queryer, in DraftInput, projec
 	if attempts > maxAttempts {
 		return DraftContent{}, problem.Invalid("max_attempts", "Use an attempt budget from 1 to 32767.")
 	}
-	fidelity, err := routing.DecodeFidelity(in.Fidelity)
+	fidelity, err := routing.DeclaredFidelity(in.Fidelity, in.Operations, in.Passthrough != nil)
 	if err != nil {
 		return DraftContent{}, problem.Invalid("fidelity", err.Error())
 	}

@@ -129,6 +129,7 @@ func TestRouteDirectPublication(t *testing.T) {
 	createKey := uuid.NewString()
 	created := expectStatus(t, "create", client.call(t, "POST", "/api/v1/routes", "", body, createKey), http.StatusCreated)
 	type revision struct {
+		Fidelity   routing.RouteFidelity
 		ID         string
 		Revision   int
 		Targets    []routing.PublishedTarget
@@ -154,7 +155,7 @@ func TestRouteDirectPublication(t *testing.T) {
 	policy := routing.Policy{AllowedStrategies: []string{"cost"}}
 	mustExec(t, pool, "UPDATE olp.route_revisions SET routing_policy=$2 WHERE id=$1", first.Latest.ID, encoded(t, policy))
 	update := routes.DraftInput{
-		Slug: input.Slug, Fidelity: input.Fidelity,
+		Slug:    input.Slug,
 		Targets: []routes.TargetInput{{ProviderID: &f.providerID, ProviderModel: new("model"), Weight: 42}},
 	}
 	updateBody := string(encoded(t, update))
@@ -166,7 +167,7 @@ func TestRouteDirectPublication(t *testing.T) {
 	var second published
 	if err := json.Unmarshal(updated.body, &second); err != nil || second.ID != first.ID || second.ProjectID != f.projectID ||
 		updated.etag == "" || updated.etag == created.etag || second.Latest.Revision != 2 || second.Latest.ID == first.Latest.ID ||
-		!routes.SamePolicy(&second.Latest.Policy, &policy) || len(second.Latest.Targets) != 1 ||
+		second.Latest.Fidelity.Mode != routing.FidelityTransformed || !routes.SamePolicy(&second.Latest.Policy, &policy) || len(second.Latest.Targets) != 1 ||
 		second.Latest.Targets[0].ID != first.Latest.Targets[0].ID || second.Latest.Targets[0].Weight != 42 {
 		t.Fatalf("unexpected update response %s (%v)", updated.body, err)
 	}

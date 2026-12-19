@@ -19,10 +19,24 @@ import (
 )
 
 type keyInput struct {
-	Name          string  `json:"name"`
-	ProjectID     *string `json:"project_id"`
-	BudgetGroupID *string `json:"budget_group_id"`
+	// A write-only acknowledgement. Stored policies already encode all routes
+	// as two empty lists, including policies issued before this field existed.
+	AllowAllRoutes bool    `json:"allow_all_routes"`
+	Name           string  `json:"name"`
+	ProjectID      *string `json:"project_id"`
+	BudgetGroupID  *string `json:"budget_group_id"`
 	authority.KeyPolicy
+}
+
+func (input keyInput) checkRouteSelection() error {
+	empty := len(input.AllowedRoutes) == 0 && len(input.AllowedRouteGroups) == 0
+	if empty && !input.AllowAllRoutes {
+		return problem.Invalid("allowed_routes", "Choose a route or group, or set allow_all_routes to true.")
+	}
+	if !empty && input.AllowAllRoutes {
+		return problem.Invalid("allow_all_routes", "Clear both route lists before granting all routes.")
+	}
+	return nil
 }
 
 const maxAttributionKeys = 8

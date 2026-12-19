@@ -1,5 +1,9 @@
+import { SvelteSet } from 'svelte/reactivity';
 import { useQueryClient } from '@tanstack/svelte-query';
 import { useMutationIntent, usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
+import { catalogKeys, routeKeys } from '#lib/domain/routes/api.js';
+import { overviewKeys } from '#lib/features/overview/api.js';
+import { createRoute, type CreateRouteDraftInput } from '#lib/features/routes/api.js';
 import { refreshProviderReceipt } from '../providerChanges';
 import { setProviderModel } from '../models/models';
 import { commitProviderActivation, type ActivationProgress } from './connectionProgress';
@@ -14,24 +18,37 @@ export function useWizardActivation(
 ) {
   const queryClient = useQueryClient();
   const intent = useMutationIntent();
+  const publication = useMutationIntent();
+  let published = $state('');
   let progress = $state.raw<ActivationProgress>();
   usePrincipalLifetime(() => {
     progress = undefined;
+    published = '';
   });
   return {
     retire() {
       progress = undefined;
       intent.reset();
+      publication.reset();
     },
     get pending() {
       return Boolean(progress);
     },
-    async activate() {
+    get activated() {
+      return progress?.phase === 'committed';
+    },
+    get published() {
+      return published;
+    },
+    async activate(slug?: string) {
       const provider = saved.provider;
       if (!provider || operation.busy || !selection().size) return;
+      const modelId = slug && selection().size === 1 ? [...selection()][0] : undefined;
+      if (slug && !modelId) return;
       await operation.run(
         'activate',
         async (isCurrent) => {
+          if (progress?.phase === 'committed') return progress;
           for (const model of saved.items) {
             const enabled = selection().has(model.id);
             if (model.enabled === enabled) continue;
@@ -64,13 +81,41 @@ export function useWizardActivation(
             const refreshed = await refreshProviderReceipt(
               queryClient,
               { change: { kind: 'activation', id: provider.id }, notice },
-              async () => {
-                await saved.refetch();
-                if (isCurrent()) complete();
-              },
+              saved.refetch,
               isCurrent
             );
-            if (refreshed.kind === 'refresh-failed') operation.reportRefreshFailure(refreshed.message);
+            if (refreshed.kind === 'refresh-failed') return operation.reportRefreshFailure(refreshed.message);
+            if (refreshed.kind !== 'refreshed' || !isCurrent()) return;
+            if (slug && modelId) {
+              const model = refreshed.value.items.find((item) => item.id === modelId);
+              if (!model?.enabled || !model.capabilities.length || refreshed.value.provider.pending_activation) {
+                return operation.report('Review the active model and its capabilities before publishing a route.');
+              }
+              const operations = [...new SvelteSet(model.capabilities.map((capability) => capability.operation))];
+              const input: CreateRouteDraftInput = {
+                slug,
+                project_id: provider.project_id,
+                operations,
+                max_attempts: 2,
+                overall_timeout_ms: 120000,
+                targets: [
+                  {
+                    provider_id: provider.id,
+                    provider_model: model.upstream_model,
+                    priority: 1,
+                    weight: 100,
+                    timeout_ms: 60000
+                  }
+                ]
+              };
+              await publication.submit(input, createRoute);
+              if (!isCurrent()) return;
+              published = slug;
+              for (const queryKey of [routeKeys.lists, catalogKeys.root, overviewKeys.root]) {
+                void queryClient.invalidateQueries({ queryKey });
+              }
+            }
+            complete();
           }
         }
       );

@@ -18,7 +18,7 @@ From the repository root, build this checkout and start OLP, PostgreSQL and
 Valkey with Docker Compose.
 
 ```sh
-docker compose -f deploy/compose.yaml -f deploy/compose.build.yaml up --build -d
+docker compose -f deploy/compose.yaml -f deploy/compose.build.yaml up --build -d --wait
 docker compose -f deploy/compose.yaml exec olp olp setup-token
 ```
 

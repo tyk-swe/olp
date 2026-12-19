@@ -12,6 +12,8 @@ formats without compatibility or upgrade guarantees.
 
 ### Added
 
+- The provider wizard can activate and publish one selected model in a single
+  action. **Models** now supports editing capabilities in the console.
 - [Overview](docs/use/console.md#overview) shows hourly request counts, recent
   requests and gateway status. Open Usage for the same window or select a
   request to inspect its timeline.
@@ -41,6 +43,15 @@ formats without compatibility or upgrade guarantees.
 
 ### Changed
 
+- **Breaking**. New [API keys](docs/use/access.md) default to inference and
+  model discovery. Creating keys or editing route grants requires named routes,
+  groups or explicit `allow_all_routes: true`. Existing keys keep their grants.
+- **Breaking**. New [generation routes](docs/use/routing.md#route-fidelity)
+  and configuration imports default to compatible translation. Specify
+  `{"mode":"strict"}` for native execution. Direct replacements preserve
+  fidelity when omitted.
+- Compose checks liveness during setup. The default `olp health-probe` still
+  checks inference readiness.
 - Building from source requires Go 1.27 or newer for the Kubernetes client.
   The [provider runner](docs/use/code-provider-plugins.md) now uses Bun 1.5.0.
   Update Bun on hosts that run the standalone runner.
