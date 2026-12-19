@@ -91,15 +91,15 @@ func TestPublishedMessagesPolicySelectsEligibleFrozenProviders(t *testing.T) {
 		transport               codeadapter.Transport
 		providers               []string
 	}{
-		{"chat-disabled-by-default", "native", "v1/chat/completions", "gpt-fixture-model", codeadapter.HTTP, nil},
+		{"go-native-chat", "native", "v1/chat/completions", "gpt-fixture-model", codeadapter.HTTP, []string{"a-native"}},
 		{"chat-published-opt-in", "translated", "v1/chat/completions", "gpt-fixture-model", codeadapter.HTTP, []string{"a-native", "b-codex"}},
 		{"chat-translation-is-http-only", "translated", "v1/chat/completions", "gpt-fixture-model", codeadapter.WebSocket, nil},
-		{"native-default-refuses-cross-protocol", "native", "v1/messages", "gpt-fixture-model", codeadapter.HTTP, nil},
+		{"go-native-messages", "native", "v1/messages", "gpt-fixture-model", codeadapter.HTTP, []string{"a-native"}},
 		{"exact-alias-selects-target-protocol", "native", "v1/messages", "client-messages", codeadapter.HTTP, []string{"a-native"}},
 		{"exact-alias-reaches-native-target", "translated", "v1/messages", "client-stable", codeadapter.HTTP, []string{"a-native", "b-codex"}},
 		{"published-opt-in-reaches-codex", "translated", "v1/messages", "gpt-fixture-model", codeadapter.HTTP, []string{"a-native", "b-codex"}},
 		{"native-messages-remains-reachable", "native", "v1/messages", "minimax-fixture-model", codeadapter.HTTP, []string{"a-native"}},
-		{"native-codex-responses-remains-reachable", "native", "responses", "gpt-fixture-model", codeadapter.HTTP, []string{"b-codex"}},
+		{"native-go-and-codex-responses", "native", "responses", "gpt-fixture-model", codeadapter.HTTP, []string{"a-native", "b-codex"}},
 		{"native-responses-path-selects-matching-account", "native", "v1/responses", "gpt-fixture-model", codeadapter.HTTP, []string{"a-native"}},
 		{"opt-in-preserves-native-responses", "translated", "responses", "gpt-fixture-model", codeadapter.HTTP, []string{"a-native", "b-codex"}},
 		{"messages-translation-is-http-only", "translated", "v1/messages", "gpt-fixture-model", codeadapter.WebSocket, nil},

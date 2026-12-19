@@ -25,6 +25,9 @@ Enrollment refuses any key without that prefix because MiniMax pay-as-you-go
 keys (`sk-api-`) share the host and would bill outside the plan. Legacy Token
 Plan subscriptions issue the same Subscription Key and enroll the same way.
 
+For [Codex CLI](https://platform.minimax.io/docs/m-plan/codex), both `responses` and `v1/responses` use
+`v1/responses` beneath the upstream with the enrolled bearer token over HTTP.
+
 ## Upstream evidence
 
 The [M Plan in other tools guide](https://platform.minimax.io/docs/m-plan/other-tools)

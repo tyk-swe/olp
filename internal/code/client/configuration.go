@@ -91,6 +91,14 @@ func Generate(route code.Route, offers Offers, in Request) (code.ClientConfigura
 				return codeadapter.ClaudeCodeVersion, "powershell", claudeCodePowerShellConfiguration(baseURL, model, *plan, *small), nil
 			}
 			return codeadapter.ClaudeCodeVersion, "shell", claudeCodeConfiguration(baseURL, model, *plan, *small), nil
+		case codeadapter.ClientKimiCLI:
+			return "latest", "toml", kimiConfiguration(baseURL, model), nil
+		case codeadapter.ClientQwenCode:
+			text, err := qwenConfiguration(baseURL, model)
+			return "latest", "json", text, err
+		case codeadapter.ClientPi:
+			text, err := piConfiguration(baseURL, model, through[model])
+			return "latest", "json", text, err
 		case codeadapter.ClientOpenCode:
 			text, err := openCodeConfiguration(route, adapters, offers, through, native, baseURL, model, *plan, *small)
 			return codeadapter.OpenCodeVersion, "json", text, err
@@ -138,12 +146,13 @@ http_headers = { "X-OLP-Code-Model" = %s }
 const nativeModel = "Choose a published model or exact alias this route serves for the client."
 
 // companionModel returns a client's planning or background model: the main
-// model unless another native one is selected. Codex takes neither.
+// model unless another native one is selected. Only Claude Code and OpenCode use them.
 func companionModel(client, field, role, selected, model string, native []string) (*string, error) {
+	single := client != codeadapter.ClientClaudeCode && client != codeadapter.ClientOpenCode
 	switch {
-	case client == codeadapter.ClientCodex && selected != "":
-		return nil, problem.Invalid(field, "Codex takes no separate "+role+" model.")
-	case client == codeadapter.ClientCodex:
+	case single && selected != "":
+		return nil, problem.Invalid(field, clientNames[client]+" takes no separate "+role+" model.")
+	case single:
 		return nil, nil
 	case selected == "":
 		return &model, nil
@@ -161,12 +170,21 @@ func conjoin(names []string) string {
 	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
 }
 
-var clientNames = map[string]string{codeadapter.ClientCodex: "Codex", codeadapter.ClientClaudeCode: "Claude Code", codeadapter.ClientOpenCode: "OpenCode"}
+var clientNames = map[string]string{
+	codeadapter.ClientCodex:      "Codex",
+	codeadapter.ClientClaudeCode: "Claude Code",
+	codeadapter.ClientOpenCode:   "OpenCode",
+	codeadapter.ClientKimiCLI:    "Kimi Code CLI",
+	codeadapter.ClientQwenCode:   "Qwen Code",
+	codeadapter.ClientPi:         "Pi",
+}
 
 func platformInstructions(client, platform string) (*string, string) {
 	const posixKey = "Export OLP_API_KEY in the shell that starts the client. "
 	const windowsKey = "Set $env:OLP_API_KEY in the PowerShell session that starts the client. "
 	switch client {
+	case codeadapter.ClientKimiCLI, codeadapter.ClientQwenCode, codeadapter.ClientPi:
+		return singleModelInstructions(client, platform)
 	case codeadapter.ClientCodex:
 		const merge = ", update model and model_provider at the top level and replace only the model_providers.olp table. Merge the generated mcp_servers tables by name, preserving all other settings and servers. Do not append duplicate TOML keys or tables. Run codex. Regenerate this setup when changing models so the WebSocket model header stays in sync."
 		if platform == "windows" {

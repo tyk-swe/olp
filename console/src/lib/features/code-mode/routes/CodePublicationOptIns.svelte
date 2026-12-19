@@ -1,5 +1,4 @@
 <script lang="ts">
-  import Callout from '#lib/components/Callout.svelte';
   import CheckField from '#lib/components/CheckField.svelte';
 
   let {
@@ -22,11 +21,5 @@
       bind:checked={codexCLIIdentity}
     />
     <small>Normalizes Codex CLI headers and request structure.</small>
-    {#if codexCLIIdentity}
-      <Callout tone="warning">
-        Using subscription accounts with Codex CLI identity compatibility may violate provider terms and risk account
-        suspension. Review before publishing.
-      </Callout>
-    {/if}
   </div>
 {/if}

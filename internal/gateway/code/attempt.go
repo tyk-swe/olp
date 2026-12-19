@@ -27,6 +27,8 @@ const codeGenerationTimeout = codemode.GenerationTimeout
 type attemptSpec struct {
 	adapter            codemode.Adapter
 	cloakProfile       cloak.Profile
+	nativeClient       string
+	isolatedSession    string
 	identityOriginator string
 	forwarder          *Forwarder
 	permit             sessions.Permit
@@ -120,10 +122,11 @@ func (f *Forwarder) finalizePreparedCode(req codeRequest, permit sessions.Permit
 	if err != nil {
 		return nil, err
 	}
-	translated := target.endpoint.Protocol != req.inbound.protocol
+
 	spec := attemptSpec{
 		adapter:            target.adapter.Adapter,
-		cloakProfile:       resolveCloakProfile(target.adapter.Adapter, req.route, translated, req.r.Header),
+		cloakProfile:       resolveCloakProfile(target, req.route, req.inbound, model, req.observation.NativeClient),
+		nativeClient:       req.observation.NativeClient,
 		identityOriginator: target.adapter.CompatibilityOriginator(req.route),
 		forwarder:          f,
 		permit:             permit,

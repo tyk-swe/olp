@@ -13,15 +13,18 @@ import (
 	"github.com/tyk-swe/olp/internal/platform/egress"
 )
 
-func resolveCloakProfile(adapter code.Adapter, route code.Route, translated bool, headers http.Header) cloak.Profile {
-	switch adapter {
+func resolveCloakProfile(target codeTarget, route code.Route, inbound codeIngress, model, client string) cloak.Profile {
+	vendor, endpoint := target.adapter, target.endpoint
+	if endpoint.Target == "" && endpoint.Protocol == inbound.protocol && endpoint.ClientPath == inbound.path &&
+		!(vendor.Adapter == code.AdapterCodex && route.CodexCLIIdentity) &&
+		vendor.SupportsClientProtocol(client, endpoint.Protocol, model) {
+		return cloak.ProfileNone
+	}
+	switch vendor.Adapter {
 	case code.AdapterClaude:
 		return cloak.ProfileClaudeCodeCLI
 	case code.AdapterCodex:
-		if route.CodexCLIIdentity || translated || !isCodexNativeClient(headers) {
-			return cloak.ProfileCodexCLI
-		}
-		return cloak.ProfileNone
+		return cloak.ProfileCodexCLI
 	case code.AdapterAntigravity:
 		return cloak.ProfileAntigravity
 	case code.AdapterOpenCodeGo:
@@ -134,9 +137,10 @@ func (a *codeAttempt) cloakRequest(r *http.Request, payload codePayload, isWS, c
 			}, nil
 		}
 		return cloak.CloakedRequest{
-			Headers: clientHeaders(a.headers(r.Header), payload.translated),
-			Query:   payload.query,
-			Body:    payload.body,
+			Headers:   clientHeaders(a.headers(r.Header), payload.translated),
+			Uncloaker: cloak.NativeResponse(a.adapter),
+			Query:     payload.query,
+			Body:      payload.body,
 		}, nil
 	}
 	vendor, _ := adapter.Lookup(a.adapter)
@@ -161,8 +165,8 @@ func (a *codeAttempt) cloakRequest(r *http.Request, payload codePayload, isWS, c
 		IsSubagent:       a.subagent,
 		Stream:           payload.stream,
 		CompressZstd:     compressZstd,
-		ClaudeCodeNative: isClaudeNativeClient(r.Header),
-		CodexNative:      isCodexNativeClient(r.Header),
+		ClaudeCodeNative: a.nativeClient == adapter.ClientClaudeCode,
+		CodexNative:      a.nativeClient == adapter.ClientCodex,
 		Now:              a.forwarder.clock(),
 	}
 	cloaked, err := a.forwarder.cloakEngine().Cloak(input)
@@ -188,29 +192,6 @@ func mergeAuthHeaders(dst, auth http.Header, profile cloak.Profile) {
 			continue
 		}
 		dst[http.CanonicalHeaderKey(name)] = append([]string(nil), values...)
-	}
-}
-
-func isClaudeNativeClient(h http.Header) bool {
-	if strings.TrimSpace(h.Get("X-Claude-Code-Session-Id")) != "" {
-		return true
-	}
-	ua := strings.ToLower(strings.TrimSpace(h.Get("User-Agent")))
-	return strings.HasPrefix(ua, "claude-cli/") || strings.HasPrefix(ua, "claude-code/")
-}
-
-func isCodexNativeClient(h http.Header) bool {
-	ua := strings.ToLower(strings.TrimSpace(h.Get("User-Agent")))
-	for _, prefix := range []string{"codex-tui/", "codex_exec/", "codex_cli_rs/", "codex-cli/"} {
-		if strings.HasPrefix(ua, prefix) {
-			return true
-		}
-	}
-	switch strings.ToLower(strings.TrimSpace(h.Get("Originator"))) {
-	case "codex-tui", "codex_exec", "codex_cli_rs":
-		return true
-	default:
-		return false
 	}
 }
 

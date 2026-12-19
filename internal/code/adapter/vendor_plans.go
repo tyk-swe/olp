@@ -95,6 +95,20 @@ func codexVendor() Vendor {
 	}
 }
 
+func planResponses(path, upstream string) Endpoint {
+	identity := IdentityClient
+	if path == "responses" {
+		identity = IdentityCodex
+	}
+	return Endpoint{ClientPath: path, UpstreamPath: upstream, Protocol: code.ProtocolResponses, Operation: "responses", Identity: identity, CredentialHeader: "Authorization", Observation: ObserveUsage, transports: HTTP}
+}
+
+func openCodeResponses(path string) Endpoint {
+	e := planResponses(path, "responses")
+	e.AlternateBaseURL, e.AlternateUpstreamPath = openCodeInferenceGoOpenAI, "responses"
+	return e
+}
+
 func openCodeGoVendor() Vendor {
 	return Vendor{
 		Adapter:    code.AdapterOpenCodeGo,
@@ -103,25 +117,14 @@ func openCodeGoVendor() Vendor {
 		manifest:   plans.OpenCodeGoManifest,
 		KeyGrant:   true,
 		credential: keyCredential,
-		modelProtocol: func(model string) code.Protocol {
-			switch model = strings.ToLower(model); {
-			case strings.HasPrefix(model, "minimax"), strings.HasPrefix(model, "qwen"):
-				return code.ProtocolMessages
-			case strings.HasPrefix(model, "gpt"), strings.HasPrefix(model, "grok"):
-				return code.ProtocolResponses
-			}
-			return code.ProtocolChat
-		},
 		endpoints: []Endpoint{
 			{ClientPath: "v1/chat/completions", UpstreamPath: "chat/completions", AlternateBaseURL: openCodeInferenceGoOpenAI, AlternateUpstreamPath: "chat/completions", Protocol: code.ProtocolChat, Operation: "chat/completions", Identity: IdentityClient, CredentialHeader: "Authorization", Observation: ObserveUsage, transports: HTTP},
-			{ClientPath: "v1/messages", UpstreamPath: "messages", AlternateBaseURL: openCodeInferenceGoAnthropic, AlternateUpstreamPath: "v1/messages", Protocol: code.ProtocolMessages, Operation: "messages", Identity: IdentityClient, CredentialHeader: "X-Api-Key", Observation: ObserveUsage, transports: HTTP},
-			{ClientPath: "v1/responses", UpstreamPath: "responses", AlternateBaseURL: openCodeInferenceGoOpenAI, AlternateUpstreamPath: "responses", Protocol: code.ProtocolResponses, Operation: "responses", Identity: IdentityClient, CredentialHeader: "Authorization", Observation: ObserveUsage, transports: HTTP},
+			{ClientPath: "v1/messages", UpstreamPath: "messages", AlternateBaseURL: openCodeInferenceGoAnthropic, AlternateUpstreamPath: "v1/messages", Protocol: code.ProtocolMessages, Operation: "messages", Identity: IdentityClient, CredentialHeader: "Authorization", Observation: ObserveUsage, transports: HTTP},
+			openCodeResponses("v1/responses"), openCodeResponses("responses"),
 		},
-		clients:         []Client{{ID: ClientOpenCode, Provider: "opencode-go", URLSuffix: "/v1"}, {ID: ClientClaudeCode}},
+		clients:         []Client{{ID: ClientOpenCode, Provider: "opencode-go", URLSuffix: "/v1"}, {ID: ClientClaudeCode}, {ID: ClientCodex}, {ID: ClientPi}},
 		classify:        classifyOpenCodeGo,
 		enrollmentNotes: keyEnrollmentNotes,
-		notes:           []string{"OpenCode Go's terms govern its use; OLP forwards this client's requests unmodified but cannot guarantee that OpenCode accepts pooled use."},
-		clientNotes:     map[string][]string{ClientClaudeCode: {"OpenCode Go serves Anthropic Messages only for some models, such as MiniMax and Qwen, so Claude Code is offered only those."}},
 	}
 }
 
@@ -136,15 +139,13 @@ func openDesignGoVendor() Vendor {
 		endpoints: []Endpoint{
 			{ClientPath: "v1/chat/completions", UpstreamPath: "v1/chat/completions", Protocol: code.ProtocolChat, Operation: "chat/completions", Identity: IdentityClient, CredentialHeader: "Authorization", Observation: ObserveUsage, transports: HTTP},
 			{ClientPath: "v1/messages", UpstreamPath: "v1/messages", Protocol: code.ProtocolMessages, Operation: "messages", Identity: IdentityClient, CredentialHeader: "Authorization", Observation: ObserveUsage, transports: HTTP},
-			{ClientPath: "v1/responses", UpstreamPath: "v1/responses", Protocol: code.ProtocolResponses, Operation: "responses", Identity: IdentityClient, CredentialHeader: "Authorization", Observation: ObserveUsage, transports: HTTP},
-			{ClientPath: "responses", UpstreamPath: "v1/responses", Protocol: code.ProtocolResponses, Operation: "responses", Identity: IdentityCodex, CredentialHeader: "Authorization", Observation: ObserveUsage, transports: HTTP},
+			planResponses("v1/responses", "v1/responses"), planResponses("responses", "v1/responses"),
 		},
 		clients:         []Client{{ID: ClientOpenCode, Provider: "opendesign-go", URLSuffix: "/v1"}, {ID: ClientClaudeCode}, {ID: ClientCodex}},
 		classify:        classifyOpenDesignGo,
 		enrollmentNotes: keyEnrollmentNotes,
 		notes: []string{
 			"OpenDesign Go serves every model on Chat Completions, Messages and Responses; each client uses its native protocol.",
-			"OpenDesign's terms govern Go plan use; OLP forwards this client's requests unmodified but cannot guarantee that OpenDesign accepts pooled use.",
 			"OpenDesign's Coding Plan allowance needs a separate control key and control plane, so this adapter has no active allowance read.",
 		},
 	}
@@ -166,11 +167,12 @@ func zaiCodingVendor() Vendor {
 		endpoints: []Endpoint{
 			{ClientPath: "v1/messages", UpstreamPath: "anthropic/v1/messages", Protocol: code.ProtocolMessages, Operation: "messages", Identity: IdentityClient, CredentialHeader: "Authorization", Observation: ObserveUsage, transports: HTTP},
 			{ClientPath: "v1/chat/completions", UpstreamPath: "coding/paas/v4/chat/completions", Protocol: code.ProtocolChat, Operation: "chat/completions", Identity: IdentityClient, CredentialHeader: "Authorization", Observation: ObserveUsage, transports: HTTP},
+			planResponses("v1/responses", "v1/responses"), planResponses("responses", "v1/responses"),
 		},
-		clients:         []Client{{ID: ClientClaudeCode}, {ID: ClientOpenCode, Provider: "zai-coding-plan", URLSuffix: "/v1"}},
+		clients:         []Client{{ID: ClientClaudeCode}, {ID: ClientOpenCode, Provider: "zai-coding-plan", URLSuffix: "/v1"}, {ID: ClientCodex}, {ID: ClientPi}},
 		classify:        classifyGLM,
 		enrollmentNotes: keyEnrollmentNotes,
-		notes:           []string{"Z.ai restricts the GLM Coding Plan to its officially supported coding tools; OLP forwards this client's requests unmodified but cannot guarantee that Z.ai accepts pooled use.", "Ordering runs on weights plus cooldown; this adapter has no qualified allowance signal."},
+		notes:           []string{"Ordering runs on weights plus cooldown; this adapter has no qualified allowance signal."},
 		clientNotes:     map[string][]string{ClientOpenCode: {"Research services require an explicit route research binding to a Z.ai global account. Vision is not supported."}},
 	}
 }
@@ -190,11 +192,12 @@ func miniMaxPlanVendor() Vendor {
 		endpoints: []Endpoint{
 			{ClientPath: "v1/messages", UpstreamPath: "anthropic/v1/messages", Protocol: code.ProtocolMessages, Operation: "messages", Identity: IdentityClient, CredentialHeader: "Authorization", Observation: ObserveUsage, transports: HTTP},
 			{ClientPath: "v1/chat/completions", UpstreamPath: "v1/chat/completions", Protocol: code.ProtocolChat, Operation: "chat/completions", Identity: IdentityClient, CredentialHeader: "Authorization", Observation: ObserveUsage, transports: HTTP},
+			planResponses("v1/responses", "v1/responses"), planResponses("responses", "v1/responses"),
 		},
-		clients:         []Client{{ID: ClientClaudeCode}, {ID: ClientOpenCode, Provider: "minimax-coding-plan", URLSuffix: "/v1", Protocol: code.ProtocolMessages}},
+		clients:         []Client{{ID: ClientClaudeCode}, {ID: ClientOpenCode, Provider: "minimax-coding-plan", URLSuffix: "/v1", Protocol: code.ProtocolMessages}, {ID: ClientCodex}, {ID: ClientQwenCode}, {ID: ClientPi, Protocol: code.ProtocolMessages}},
 		classify:        classifyMiniMax,
 		enrollmentNotes: keyEnrollmentNotes,
-		notes:           []string{"MiniMax's terms govern M Plan use; OLP forwards this client's requests unmodified but cannot guarantee that MiniMax accepts pooled use.", "Active allowance reads are fixture-proven only. Their schema is pinned from the vendor client."},
+		notes:           []string{"Active allowance reads are fixture-proven only. Their schema is pinned from the vendor client."},
 	}
 }
 
@@ -209,11 +212,11 @@ func kimiCodeVendor() Vendor {
 		endpoints: []Endpoint{
 			{ClientPath: "v1/messages", UpstreamPath: "v1/messages", Protocol: code.ProtocolMessages, Operation: "messages", Identity: IdentityClient, CredentialHeader: "X-Api-Key", Observation: ObserveUsage, transports: HTTP},
 			{ClientPath: "v1/chat/completions", UpstreamPath: "v1/chat/completions", Protocol: code.ProtocolChat, Operation: "chat/completions", Identity: IdentityClient, CredentialHeader: "Authorization", Observation: ObserveUsage, transports: HTTP},
+			planResponses("v1/responses", "v1/responses"), planResponses("responses", "v1/responses"),
 		},
-		clients:         []Client{{ID: ClientClaudeCode}, {ID: ClientOpenCode, Provider: "kimi-code-plan-global", URLSuffix: "/v1"}},
+		clients:         []Client{{ID: ClientClaudeCode}, {ID: ClientOpenCode, Provider: "kimi-code-plan-global", URLSuffix: "/v1"}, {ID: ClientCodex}, {ID: ClientKimiCLI}, {ID: ClientPi}},
 		classify:        classifyKimi,
 		enrollmentNotes: keyEnrollmentNotes,
-		notes:           []string{"Kimi's terms forbid altering the client's identity; OLP forwards this client's own User-Agent and requests unmodified but cannot guarantee that Kimi accepts pooled use."},
 	}
 }
 
@@ -228,10 +231,10 @@ func qwenTokenPlanVendor() Vendor {
 		endpoints: []Endpoint{
 			{ClientPath: "v1/messages", UpstreamPath: "apps/anthropic/v1/messages", Protocol: code.ProtocolMessages, Operation: "messages", Identity: IdentityClient, CredentialHeader: "Authorization", Observation: ObserveUsage, transports: HTTP},
 			{ClientPath: "v1/chat/completions", UpstreamPath: "compatible-mode/v1/chat/completions", Protocol: code.ProtocolChat, Operation: "chat/completions", Identity: IdentityClient, CredentialHeader: "Authorization", Observation: ObserveUsage, transports: HTTP},
+			planResponses("v1/responses", "compatible-mode/v1/responses"), planResponses("responses", "compatible-mode/v1/responses"),
 		},
-		clients:         []Client{{ID: ClientClaudeCode}, {ID: ClientOpenCode, Provider: "alibaba-token-plan", URLSuffix: "/v1"}},
+		clients:         []Client{{ID: ClientClaudeCode}, {ID: ClientOpenCode, Provider: "alibaba-token-plan", URLSuffix: "/v1"}, {ID: ClientCodex}, {ID: ClientQwenCode}, {ID: ClientPi}},
 		classify:        classifyQwen,
 		enrollmentNotes: keyEnrollmentNotes,
-		notes:           []string{"Alibaba's terms govern Token Plan use; OLP forwards this client's requests unmodified but cannot guarantee that Alibaba accepts pooled use."},
 	}
 }

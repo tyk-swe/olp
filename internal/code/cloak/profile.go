@@ -245,7 +245,7 @@ func keepHeaderForTarget(lower string, target Profile) bool {
 			strings.HasPrefix(lower, "x-openai-") ||
 			strings.HasPrefix(lower, "x-codex-") ||
 			lower == "originator" || lower == "version" ||
-			lower == "session-id" || lower == "thread-id" ||
+			lower == "session-id" || lower == "session_id" || lower == "thread-id" ||
 			lower == "chatgpt-account-id" || lower == "x-client-request-id"
 	case ProfileAntigravity:
 		return strings.HasPrefix(lower, "x-goog-")

@@ -214,7 +214,12 @@ it('clears the unsaved setup warning when navigating away from empty routes', as
   });
   await eventually(() => assert.isDefined(findButton(target, 'Set up a client')));
   clickButton(target, 'Set up a client');
-  findControl(target, 'OpenCode').click();
+  for (const label of ['Kimi Code CLI', 'Qwen Code', 'Pi', 'OpenCode']) {
+    const choice = findControl(target, label, HTMLInputElement);
+    choice.click();
+    flushSync();
+    expect(choice.checked).toBe(true);
+  }
   await eventually(() => expect(onDraftChange).toHaveBeenLastCalledWith(true));
   await unmount();
   expect(onDraftChange).toHaveBeenLastCalledWith(false);

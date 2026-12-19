@@ -9,36 +9,20 @@ code-mode routes.
 
 ## Profile and protocol dispatch
 
-| Profile | Upstream | Key page |
+| Profile | Enrolled address | Key page |
 | --- | --- | --- |
 | `opencode-go` | `https://opencode.ai/zen/go/v1` | `https://opencode.ai/auth` |
 
-OpenCode Go dispatches each model to one upstream endpoint based on its
-lowercase model prefix. Models starting with `minimax` or `qwen` use Anthropic
-Messages (`messages`), authenticated with `X-Api-Key` as OpenCode's Anthropic
-SDK sends it. Models starting with `gpt` or `grok` use the Responses API
-(`responses`), authenticated with a bearer `Authorization` header. All other
-models use Chat Completions (`chat/completions`), authenticated with a bearer
-`Authorization` header.
+OLP retains the enrolled address for plugin validation and dispatches on the same
+origin under `/inference/go`. The [Go harness guide](https://opencode.ai/docs/console/harnesses)
+documents Chat Completions (`openai/v1/chat/completions`), Messages
+(`anthropic/v1/messages`) and Responses (`openai/v1/responses`) for all Go text
+models. OLP sends the account key as a bearer token on all three HTTP paths.
 
-Generated OpenCode configuration (`opencode-go`) declares each model with its
-matching SDK package (`@ai-sdk/anthropic`, `@ai-sdk/openai` or
-`@ai-sdk/openai-compatible`). With native forwarding, Claude
-Code can use the Messages models. Publishing the route with
-[`translation`](../../../../docs/use/code-mode.md#cross-protocol-translation-and-identity-policies)
-also lets Claude Code reach the other models and Codex CLI use the route
-over HTTP.
-
-## Upstream evidence
-
-The [OpenCode Go documentation](https://opencode.ai/docs/go/) documents the
-base URL, the endpoint serving each model, dollar-metered 5-hour, weekly and
-monthly limits, and the session header and user agent clients send. The
-[OpenCode session headers implementation](https://github.com/anomalyco/opencode/blob/v1.18.34/packages/opencode/src/session/llm/request.ts)
-documents `x-opencode-session` and `x-opencode-session-id` for the
-`opencode-go` provider. Code mode uses them for ownership and normalizes the
-upstream OpenCode CLI session, project, affinity, tracing and user-agent
-headers.
+OpenCode and Pi setup uses Chat Completions. Claude Code uses Messages and
+Codex CLI uses Responses over HTTP. A supported native request keeps its client
+headers. See [Go session requirements](https://opencode.ai/docs/console/go)
+and [automatic request handling](../../../../docs/use/code-mode.md#automatic-request-handling).
 
 ## Installation and enrollment
 

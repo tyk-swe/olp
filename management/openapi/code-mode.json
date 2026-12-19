@@ -1623,13 +1623,16 @@
               "enum": [
                 "codex",
                 "claude-code",
-                "opencode"
+                "opencode",
+                "kimi-code-cli",
+                "qwen-code",
+                "pi"
               ],
               "type": "string"
             }
           },
           {
-            "description": "The native model for planning; defaults to model. Codex takes none.",
+            "description": "The native model for planning; defaults to model. Only Claude Code and OpenCode take companion models.",
             "in": "query",
             "name": "plan_model",
             "required": false,
@@ -1638,7 +1641,7 @@
             }
           },
           {
-            "description": "The native model for background requests; defaults to model. Codex takes none.",
+            "description": "The native model for background requests; defaults to model. Only Claude Code and OpenCode take companion models.",
             "in": "query",
             "name": "small_model",
             "required": false,
@@ -4474,7 +4477,10 @@
         "enum": [
           "codex",
           "claude-code",
-          "opencode"
+          "opencode",
+          "kimi-code-cli",
+          "qwen-code",
+          "pi"
         ],
         "type": "string"
       },
@@ -4571,7 +4577,7 @@
             ]
           },
           "format": {
-            "description": "Codex TOML, a POSIX shell or PowerShell setup to source, or OpenCode JSON.",
+            "description": "TOML for Codex and Kimi Code CLI, shell or PowerShell for Claude Code, JSON for OpenCode, Qwen Code and Pi.",
             "enum": [
               "toml",
               "shell",
@@ -4599,7 +4605,7 @@
             "description": "The route's models an adapter supporting the client serves, in route order."
           },
           "plan_model": {
-            "description": "The published model or exact alias for planning: Claude Code's plan mode through opusplan and OpenCode's plan agent. It equals model unless another was chosen. Null for Codex.",
+            "description": "The published model or exact alias for planning: Claude Code's plan mode through opusplan and OpenCode's plan agent. It equals model unless another was chosen. Null for single-model clients.",
             "type": [
               "string",
               "null"
@@ -4625,7 +4631,7 @@
             "format": "uuid"
           },
           "small_model": {
-            "description": "The published model or exact alias for background requests: Claude Code's Haiku-class and OpenCode's small model. Null for Codex.",
+            "description": "The published model or exact alias for background requests: Claude Code's Haiku-class and OpenCode's small model. Null for single-model clients.",
             "type": [
               "string",
               "null"
@@ -4637,7 +4643,10 @@
               "enum": [
                 "codex",
                 "claude-code",
-                "opencode"
+                "opencode",
+                "kimi-code-cli",
+                "qwen-code",
+                "pi"
               ],
               "type": "string"
             },
@@ -5025,7 +5034,7 @@
         "description": "Dedicated coding contract. Base path is /code/{slug}. Native model identifiers remain unchanged by default. Exact aliases require explicit model rewriting. Draft writes do not change the immutable runtime release. Publication does no inference. Enabled is independent of ordinary provider activation.",
         "properties": {
           "adapters": {
-            "description": "The native families and plugin runner adapter IDs the latest published revision serves, in display order, derived from the provider connections it froze. Together they select the route's ingress paths and supported clients: Codex serves `responses`; OpenCode Go and OpenDesign Go serve `v1/chat/completions`, `v1/messages` and `v1/responses`; GLM Coding Plan, MiniMax M Plan, Kimi Code and Qwen Token Plan serve `v1/messages` and `v1/chat/completions`. Each request reaches an account whose adapter serves its path and that lists its model. Empty before publication or when the revision's accounts name no adapter.",
+            "description": "The native families and plugin runner adapter IDs the latest published revision serves, in display order, derived from the provider connections it froze. Codex and Claude serve their respective subscription protocols. Key-based coding plans serve Messages, Chat Completions and HTTP Responses. Each request reaches an account whose adapter serves its path and that lists its model. Empty before publication or when the revision's accounts name no adapter.",
             "items": {
               "type": "string"
             },
@@ -5152,7 +5161,7 @@
           },
           "codex_cli_identity": {
             "type": "boolean",
-            "description": "Explicit route-administrator opt-in, disabled by default and independent of protocol translation. On Codex subscription HTTP and WebSocket requests only, enables the Codex compatibility profile on native traffic. The profile normalizes Codex CLI identity headers, session and turn state, routing hints and recognized Responses body structure. It does not enable protocol translation. Publication freezes the policy. Using subscription accounts through this compatibility profile may violate provider terms and risk account suspension. Review this behavior and risk before enabling and publishing."
+            "description": "Explicit route-administrator opt-in, disabled by default and independent of protocol translation. On Codex subscription HTTP and WebSocket requests only, enables the Codex compatibility profile on native traffic. The profile normalizes Codex CLI identity headers, session and turn state, routing hints and recognized Responses body structure. It does not enable protocol translation. Publication freezes the policy."
           },
           "has_unpublished_changes": {
             "type": "boolean",
@@ -5294,7 +5303,7 @@
           },
           "codex_cli_identity": {
             "type": "boolean",
-            "description": "Explicit route-administrator opt-in, disabled by default and independent of protocol translation. On Codex subscription HTTP and WebSocket requests only, enables the Codex compatibility profile on native traffic. The profile normalizes Codex CLI identity headers, session and turn state, routing hints and recognized Responses body structure. It does not enable protocol translation. Publication freezes the policy. Using subscription accounts through this compatibility profile may violate provider terms and risk account suspension. Review this behavior and risk before enabling and publishing."
+            "description": "Explicit route-administrator opt-in, disabled by default and independent of protocol translation. On Codex subscription HTTP and WebSocket requests only, enables the Codex compatibility profile on native traffic. The profile normalizes Codex CLI identity headers, session and turn state, routing hints and recognized Responses body structure. It does not enable protocol translation. Publication freezes the policy."
           }
         },
         "required": [
@@ -5655,7 +5664,10 @@
               "enum": [
                 "codex",
                 "claude-code",
-                "opencode"
+                "opencode",
+                "kimi-code-cli",
+                "qwen-code",
+                "pi"
               ]
             },
             "uniqueItems": true

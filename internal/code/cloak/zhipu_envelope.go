@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/tyk-swe/olp/internal/code"
 	"github.com/tyk-swe/olp/internal/domain/protocols/sse"
 )
 
@@ -82,4 +83,12 @@ func (zhipuEnvelopeUncloaker) UncloakSSEFrame(frame sse.RawFrame) ([]byte, error
 
 func (zhipuEnvelopeUncloaker) UncloakSSEData(data []byte) ([]byte, error) {
 	return data, nil
+}
+
+// NativeResponse retains provider error semantics independently of request shaping.
+func NativeResponse(adapter code.Adapter) ResponseUncloaker {
+	if adapter == code.AdapterZAICoding {
+		return zhipuEnvelopeUncloaker{}
+	}
+	return nil
 }

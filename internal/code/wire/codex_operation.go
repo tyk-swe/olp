@@ -67,6 +67,7 @@ func ClassifyResponsesWith(body []byte, path string, websocket bool, identity fu
 	if err := ValidateGenericRequest(root, headers, request); err != nil {
 		return request, err
 	}
+	request.NativeClient = nativeClient(root, headers, code.ProtocolResponses, websocket)
 	request.Estimate = max(1, int64(len(body))/4)
 	if capValue, ok := wire.FieldCount(root, "max_output_tokens"); ok && capValue > 0 && capValue <= 1<<32 {
 		request.OutputCap = capValue

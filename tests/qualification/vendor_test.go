@@ -33,6 +33,7 @@ const (
 	vendorOutputTokens = 6
 	codexAccountID     = "acct-qualify"
 	codexUserID        = "user-qualify"
+	claudeToken        = "qualify-claude-subscription-token"
 	zaiKey             = "qualify-zai-coding-plan-key-1"
 	openCodeGoKey      = "qualify-opencode-go-key-1"
 )
@@ -73,13 +74,19 @@ func newVendorMux(codexToken string) *http.ServeMux {
 	mux := http.NewServeMux()
 	openAIError := `{"error":{"message":"unknown model","type":"invalid_request_error","code":"model_not_found"}}`
 	badKey := `{"error":{"message":"bad key","type":"invalid_request_error","code":"invalid_api_key"}}`
-	mux.HandleFunc("POST /zen/go/v1/chat/completions", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /inference/go/openai/v1/chat/completions", func(w http.ResponseWriter, r *http.Request) {
 		if bearer(r) != "Bearer "+openCodeGoKey {
 			refuseVendor(w, http.StatusUnauthorized, badKey)
 			return
 		}
 		request, ok := decodeVendor(w, r, openAIError)
 		if !ok {
+			return
+		}
+		// The fixture uses a custom provider. Its own session must survive
+		// dispatch without the project header added by compatibility shaping.
+		if request.Stream && (r.Header.Get("X-Opencode-Session-Id") == "" || r.Header.Get("X-Opencode-Project") != "") {
+			http.Error(w, "expected native OpenCode headers", http.StatusBadRequest)
 			return
 		}
 		usage := fmt.Sprintf(`{"prompt_tokens":%d,"completion_tokens":%d,"total_tokens":%d}`, vendorInputTokens, vendorOutputTokens, vendorInputTokens+vendorOutputTokens)
@@ -93,13 +100,21 @@ func newVendorMux(codexToken string) *http.ServeMux {
 		_, _ = fmt.Fprintf(w, "data: {\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":%q,\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":%s}\n\n", vendorModel, usage)
 		_, _ = io.WriteString(w, "data: [DONE]\n\n")
 	})
-	mux.HandleFunc("POST /backend-api/codex/responses", func(w http.ResponseWriter, r *http.Request) {
-		if bearer(r) != "Bearer "+codexToken || r.Header.Get("Chatgpt-Account-Id") != codexAccountID {
+	responses := func(w http.ResponseWriter, r *http.Request) {
+		token, account := codexToken, codexAccountID
+		if r.URL.Path == "/api/v1/responses" {
+			token, account = zaiKey, ""
+		}
+		if bearer(r) != "Bearer "+token || r.Header.Get("Chatgpt-Account-Id") != account {
 			refuseVendor(w, http.StatusUnauthorized, badKey)
 			return
 		}
 		request, ok := decodeVendor(w, r, openAIError)
 		if !ok {
+			return
+		}
+		if request.Stream && token == zaiKey && r.Header.Get("Originator") == "" {
+			http.Error(w, "expected native Codex originator", http.StatusBadRequest)
 			return
 		}
 		answer, toolCall := responsesToolLoop(request)
@@ -126,14 +141,24 @@ func newVendorMux(codexToken string) *http.ServeMux {
 		terminal, _ := json.Marshal(map[string]any{"type": "response.completed", "sequence_number": 5, "response": response})
 		w.Header().Set("Content-Type", "text/event-stream")
 		_, _ = fmt.Fprintf(w, "event: response.created\ndata: %s\n\nevent: response.output_item.added\ndata: %s\n\nevent: response.content_part.added\ndata: %s\n\nevent: response.output_text.delta\ndata: %s\n\nevent: response.output_item.done\ndata: %s\n\nevent: response.completed\ndata: %s\n\n", created, added, part, delta, item, terminal)
-	})
-	mux.HandleFunc("POST /api/anthropic/v1/messages", func(w http.ResponseWriter, r *http.Request) {
-		if bearer(r) != "Bearer "+zaiKey {
+	}
+	mux.HandleFunc("POST /backend-api/codex/responses", responses)
+	mux.HandleFunc("POST /api/v1/responses", responses)
+	messages := func(w http.ResponseWriter, r *http.Request) {
+		token := zaiKey
+		if r.URL.Path == "/v1/messages" {
+			token = claudeToken
+		}
+		if bearer(r) != "Bearer "+token {
 			refuseVendor(w, http.StatusUnauthorized, `{"type":"error","error":{"type":"authentication_error","message":"bad key"}}`)
 			return
 		}
 		request, ok := decodeVendor(w, r, `{"type":"error","error":{"type":"not_found_error","message":"unknown model"}}`)
 		if !ok {
+			return
+		}
+		if request.Stream && token == zaiKey && r.Header.Get("X-Claude-Code-Session-Id") == "" {
+			http.Error(w, "expected native Claude Code session", http.StatusBadRequest)
 			return
 		}
 		answer, toolCall := messagesToolLoop(request)
@@ -153,7 +178,9 @@ func newVendorMux(codexToken string) *http.ServeMux {
 		_, _ = io.WriteString(w, "event: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\n")
 		_, _ = fmt.Fprintf(w, "event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null},\"usage\":{\"output_tokens\":%d}}\n\n", vendorOutputTokens)
 		_, _ = io.WriteString(w, "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n")
-	})
+	}
+	mux.HandleFunc("POST /api/anthropic/v1/messages", messages)
+	mux.HandleFunc("POST /v1/messages", messages)
 	return mux
 }
 
@@ -211,7 +238,7 @@ func newVendorProxy(t *testing.T, handler http.Handler) vendorProxy {
 	}
 	roots := string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: caDER}))
 	certificates := map[string]tls.Certificate{}
-	for i, host := range []string{"chatgpt.com", "api.z.ai", "opencode.ai"} {
+	for i, host := range []string{"chatgpt.com", "api.z.ai", "opencode.ai", "api.anthropic.com"} {
 		leafKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 		if err != nil {
 			t.Fatal(err)

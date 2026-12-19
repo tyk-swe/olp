@@ -161,7 +161,7 @@
       (route.codex_cli_identity &&
         !(await confirmAction({
           title: `Publish /code/${route.slug}?`,
-          body: 'Codex CLI identity compatibility is enabled and normalizes client identity headers and request structure on native Codex traffic. This may violate provider terms and risk account suspension.',
+          body: 'Codex CLI identity compatibility is enabled and normalizes client identity headers and request structure on native Codex traffic.',
           confirmLabel: 'Publish'
         })))
     )

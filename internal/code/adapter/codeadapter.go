@@ -16,6 +16,9 @@ const (
 	ClientCodex      = "codex"
 	ClientClaudeCode = "claude-code"
 	ClientOpenCode   = "opencode"
+	ClientKimiCLI    = "kimi-code-cli"
+	ClientQwenCode   = "qwen-code"
+	ClientPi         = "pi"
 )
 
 const (
@@ -236,6 +239,9 @@ func (v Vendor) ClientNotes(client string) []string { return slices.Clone(v.clie
 
 var clientProtocols = map[string][]code.Protocol{
 	ClientCodex:      {code.ProtocolResponses},
+	ClientKimiCLI:    {code.ProtocolChat, code.ProtocolResponses, code.ProtocolMessages},
+	ClientQwenCode:   {code.ProtocolChat, code.ProtocolResponses, code.ProtocolMessages},
+	ClientPi:         {code.ProtocolChat, code.ProtocolMessages, code.ProtocolResponses},
 	ClientClaudeCode: {code.ProtocolMessages},
 	ClientOpenCode:   {code.ProtocolChat, code.ProtocolMessages, code.ProtocolResponses},
 }
@@ -278,6 +284,13 @@ func rank(adapter code.Adapter) int {
 
 func (v Vendor) Serves(p code.Protocol) bool {
 	return slices.ContainsFunc(v.endpoints, func(e Endpoint) bool { return e.Protocol == p })
+}
+
+// SupportsClientProtocol checks a received request. Protocol selects a default
+// for generated configurations, which can be narrower than native support.
+func (v Vendor) SupportsClientProtocol(client string, protocol code.Protocol, model string) bool {
+	_, ok := v.Client(client)
+	return ok && slices.Contains(clientProtocols[client], protocol) && v.ServesModel(protocol, model)
 }
 
 func (v Vendor) Protocol(client, model string) (code.Protocol, bool) {

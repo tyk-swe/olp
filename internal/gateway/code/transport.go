@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/tyk-swe/olp/internal/code"
+	"github.com/tyk-swe/olp/internal/code/adapter"
 	"github.com/tyk-swe/olp/internal/code/wire"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/release"
@@ -16,9 +17,19 @@ import (
 
 func (a *codeAttempt) headers(source http.Header) http.Header {
 	h := wire.ForwardHeaders(source, true)
+	// Pi sends its session in the generic affinity header for custom providers.
+	if a.adapter == code.AdapterOpenCodeGo && h.Get("X-Opencode-Session") == "" && a.nativeClient == adapter.ClientPi {
+		if session := h.Get("X-Session-Affinity"); session != "" {
+			h.Set("X-Opencode-Session", session)
+		}
+	}
 	for name, values := range a.auth.Headers {
 		if strings.EqualFold(name, "Anthropic-Beta") {
-			h[http.CanonicalHeaderKey(name)] = []string{strings.Join(slices.Concat(h.Values(name), values), ",")}
+			for _, token := range values {
+				if !slices.ContainsFunc(strings.Split(strings.Join(h.Values(name), ","), ","), func(s string) bool { return strings.TrimSpace(s) == token }) {
+					h.Set(name, strings.Join(append(h.Values(name), token), ","))
+				}
+			}
 			continue
 		}
 		h[http.CanonicalHeaderKey(name)] = append([]string(nil), values...)
