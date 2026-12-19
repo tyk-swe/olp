@@ -7,11 +7,13 @@ import (
 	"encoding/json"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/google/uuid"
 	"github.com/tyk-swe/olp/internal/code"
+	"github.com/tyk-swe/olp/internal/domain/oif"
 )
 
 const (
@@ -54,6 +56,7 @@ func (e *Engine) SanitizeCodexPassthroughResult(accountID, sessionID string, hea
 		isolatedID, remapped = e.sessionOwners.Isolate(accountID, resolvedSession)
 		resolvedSession = isolatedID
 		if remapped {
+			delHeaderCI(h, "Session_id")
 			for _, name := range []string{"Session-Id", "Thread-Id", "X-Client-Request-Id", "X-Codex-Window-Id"} {
 				delHeaderCI(h, name)
 			}
@@ -75,21 +78,35 @@ func RewriteCodexPromptCacheKey(body []byte, sessionID string) ([]byte, bool, er
 	if len(body) == 0 || strings.TrimSpace(sessionID) == "" {
 		return body, false, nil
 	}
-	var m map[string]any
-	dec := json.NewDecoder(strings.NewReader(string(body)))
-	dec.UseNumber()
-	if err := dec.Decode(&m); err != nil || m == nil {
-		return body, false, nil
-	}
-	if key, _ := m["prompt_cache_key"].(string); key == sessionID {
-		return body, false, nil
-	}
-	m["prompt_cache_key"] = sessionID
-	out, err := marshalNoEscape(m)
+	// Isolation is a narrow edit even when the rest of the frame contains
+	// provider extensions or numbers that cannot round-trip through float64.
+	doc, err := oif.ParseJSON(body, oif.Limits{MaxBytes: len(body)})
 	if err != nil {
 		return nil, false, err
 	}
-	return out, true, nil
+	root := doc.Root()
+	if root.Kind() != oif.Object {
+		return body, false, nil
+	}
+	value, present := root.Lookup("prompt_cache_key")
+	if key, _ := value.Text(); key == sessionID {
+		return body, false, nil
+	}
+	replacement, err := json.Marshal(sessionID)
+	if err != nil {
+		return nil, false, err
+	}
+	start, end := value.Bounds()
+	if !present {
+		_, closeAt := root.Bounds()
+		start, end = closeAt-1, closeAt-1
+		prefix := `"prompt_cache_key":`
+		if root.Len() != 0 {
+			prefix = "," + prefix
+		}
+		replacement = append([]byte(prefix), replacement...)
+	}
+	return slices.Concat(body[:start], replacement, body[end:]), true, nil
 }
 
 func (e *Engine) ShapeCodexWebSocketMessage(accountID, sessionID string, body []byte, codexNative bool) ([]byte, error) {

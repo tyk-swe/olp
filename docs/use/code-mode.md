@@ -1,6 +1,6 @@
 # Code mode
 
-Code mode lets authorized coding clients (Codex CLI, Claude Code, OpenCode, or generic protocol clients) use enrolled subscription accounts, or explicitly configured paid API targets, behind OLP access controls at `https://olp.example/code/{slug}`. Requests keep native model identifiers by default rather than using the route slug as the model name, and one route can mix multiple subscription families.
+Code mode lets authorized coding clients (Codex CLI, Claude Code, OpenCode, Kimi Code CLI, Qwen Code, Pi, or generic protocol clients) use enrolled subscription accounts, or explicitly configured paid API targets, behind OLP access controls at `https://olp.example/code/{slug}`. Requests keep native model identifiers by default rather than using the route slug as the model name, and one route can mix multiple subscription families.
 
 > [!NOTE]
 > **Qualification status**: Code mode fixture lanes in [qualification](../develop/qualification.md#code-mode-qualification) test lockfile-pinned official clients (`tests/qualification/clients/package.json`) against scripted upstreams. Fixture passes do not establish live vendor acceptance, entitlement, cooldown, or failover claims. Active Codex and MiniMax allowance reads remain disabled pending live qualification, and no native Codex hard token bound is proven yet.
@@ -32,16 +32,27 @@ Each native account belongs to a subscription adapter derived from its provider'
 | Codex | [`codex`](../../internal/code/auth/codex/plugin/README.md) (`codex-subscription`) | `responses`, `responses/compact`, WS `responses` | `https://chatgpt.com/backend-api/codex` (`responses`, `responses/compact`) | Codex CLI |
 | Claude subscription | [`claude`](../../internal/code/auth/claude/plugin/README.md) (`claude-subscription`) | `v1/messages` | `https://api.anthropic.com` (`v1/messages`) | Claude Code |
 | Antigravity | [`antigravity`](../../internal/code/auth/antigravity/plugin/README.md) (`antigravity-subscription`) | `v1/chat/completions` (when `translation` is enabled) | `https://daily-cloudcode-pa.googleapis.com` (`v1internal:generateContent`, `:streamGenerateContent`) | OpenCode |
-| OpenCode Go | [`opencode-go`](../../internal/code/plans/opencode-go/README.md) (`opencode-go`) | `v1/chat/completions`, `v1/messages`, `v1/responses` | `https://opencode.ai/zen/go/v1` (alternate bases `https://opencode.ai/inference/go/openai/v1` and `https://opencode.ai/inference/go/anthropic`) | OpenCode, Claude Code |
-| OpenDesign Go | [`opendesign-go`](../../internal/code/plans/opendesign-go/README.md) (`opendesign-go`) | `v1/chat/completions`, `v1/messages`, `v1/responses` | `https://amr-link.open-design.ai` (`v1/chat/completions`, `v1/messages`, `v1/responses`) | OpenCode, Claude Code, Codex CLI |
-| GLM Coding Plan | [`zai-coding`](../../internal/code/plans/zai-coding/README.md) (`zai-coding-plan`, `bigmodel-coding-plan`) | `v1/messages`, `v1/chat/completions` | `api.z.ai/api` or `open.bigmodel.cn/api` (`anthropic/v1/messages`, `coding/paas/v4/chat/completions`) | Claude Code, OpenCode |
-| MiniMax M Plan | [`minimax-plan`](../../internal/code/plans/minimax-plan/README.md) (`minimax-plan`, `minimax-plan-cn`) | `v1/messages`, `v1/chat/completions` | `api.minimax.io` or `api.minimax.cn` (`anthropic/v1/messages`, `v1/chat/completions`) | Claude Code, OpenCode |
-| Kimi Code | [`kimi-code`](../../internal/code/plans/kimi-code/README.md) (`kimi-code`, `kimi-code-cn`) | `v1/messages`, `v1/chat/completions` | `api.kimi.ai/coding` or `api.kimi.com/coding` (`v1/messages`, `v1/chat/completions`) | Claude Code, OpenCode |
-| Qwen Token Plan | [`qwen-token-plan`](../../internal/code/plans/qwen-token-plan/README.md) (`qwen-token-plan`, `qwen-token-plan-cn`) | `v1/messages`, `v1/chat/completions` | `token-plan.{ap-southeast-1,cn-beijing}.maas.aliyuncs.com` (`apps/anthropic/v1/messages`, `compatible-mode/v1/chat/completions`) | Claude Code, OpenCode |
+| OpenCode Go | [`opencode-go`](../../internal/code/plans/opencode-go/README.md) (`opencode-go`) | `v1/chat/completions`, `v1/messages`, `responses`, `v1/responses` | [Go inference](https://opencode.ai/docs/console/harnesses) under `https://opencode.ai/inference/go` (`openai/v1/chat/completions`, `anthropic/v1/messages`, `openai/v1/responses`) | OpenCode, Claude Code, Codex CLI, Pi |
+| OpenDesign Go | [`opendesign-go`](../../internal/code/plans/opendesign-go/README.md) (`opendesign-go`) | `v1/chat/completions`, `v1/messages`, `responses`, `v1/responses` | [OpenDesign Cloud](https://open-design.ai/help/cloud-api/) at `https://amr-link.open-design.ai` (`v1/chat/completions`, `v1/messages`, `v1/responses`) | OpenCode, Claude Code, Codex CLI |
+| GLM Coding Plan | [`zai-coding`](../../internal/code/plans/zai-coding/README.md) (`zai-coding-plan`, `bigmodel-coding-plan`) | `v1/chat/completions`, `v1/messages`, `responses`, `v1/responses` | [Z.ai](https://docs.z.ai/devpack/tool/others) or [BigModel](https://docs.bigmodel.cn/cn/coding-plan/tool/others) under `/api` (`anthropic/v1/messages`, `coding/paas/v4/chat/completions`, `v1/responses`) | Claude Code, OpenCode, Codex CLI, Pi |
+| MiniMax M Plan | [`minimax-plan`](../../internal/code/plans/minimax-plan/README.md) (`minimax-plan`, `minimax-plan-cn`) | `v1/chat/completions`, `v1/messages`, `responses`, `v1/responses` | [MiniMax](https://platform.minimax.io/docs/m-plan/codex) at `api.minimax.io` or `api.minimax.cn` (`anthropic/v1/messages`, `v1/chat/completions`, `v1/responses`) | Claude Code, OpenCode, Codex CLI, Qwen Code, Pi |
+| Kimi Code | [`kimi-code`](../../internal/code/plans/kimi-code/README.md) (`kimi-code`, `kimi-code-cn`) | `v1/chat/completions`, `v1/messages`, `responses`, `v1/responses` | [Kimi](https://www.kimi.com/code/docs/en/kimi-code/models.html) under `api.kimi.ai/coding` or `api.kimi.com/coding` (`v1/messages`, `v1/chat/completions`, `v1/responses`) | Claude Code, OpenCode, Codex CLI, Kimi Code CLI, Pi |
+| Qwen Token Plan | [`qwen-token-plan`](../../internal/code/plans/qwen-token-plan/README.md) (`qwen-token-plan`, `qwen-token-plan-cn`) | `v1/chat/completions`, `v1/messages`, `responses`, `v1/responses` | [Model Studio](https://www.alibabacloud.com/help/en/model-studio/codex) in Singapore or [Beijing](https://help.aliyun.com/zh/model-studio/codex) (`apps/anthropic/v1/messages`, `compatible-mode/v1/chat/completions`, `compatible-mode/v1/responses`) | Claude Code, OpenCode, Codex CLI, Qwen Code, Pi |
+
+### Automatic request handling
+
+OLP checks the request against the account selected for each attempt. For example, Claude Code sending Messages to GLM keeps its own prompts and tools. The same client reaching a Codex subscription needs a route with translation enabled.
+
+- **Pass-through mode** applies when the client headers, native endpoint and decoded request structure agree with a supported combination. OLP preserves the original body bytes and compression, query string and client headers. It skips identity generation, prompt and tool rewriting, and beta suppression. Unknown native fields are preserved.
+- **Compatibility mode** applies to other valid requests. OLP runs the selected adapter's compatibility profile and translates only when the published route allows it. Antigravity always needs conversion. The existing `codex_cli_identity` option also forces compatibility mode on Codex subscriptions.
+
+Both modes authenticate the caller, enforce account and model permissions, and send the enrolled account's credential upstream. OLP removes gateway credentials and proxy headers. Model aliases, removal of OLP reasoning state, required authentication headers and account isolation still apply. OpenCode Go can use Pi's session affinity for its required session header. Invalid requests and ambiguous conversation identities still fail before dispatch.
+
+Client recognition is a format check. It does not authenticate the software, change account selection or establish entitlement. OLP checks native session headers for Claude Code and OpenCode, originator or session information for Codex, and platform and version headers for Kimi Code CLI. On custom gateways Kimi Code CLI, Pi and Qwen Code can also be recognized by their User-Agent and JavaScript SDK headers. HTTP requests must also have JSON content and a matching Messages, Chat Completions or Responses body. Codex WebSockets are checked at upgrade and again for each generation.
 
 ### Client-compatibility shaping
 
-Subscription dispatch applies adapter-specific compatibility shaping (`internal/code/cloak`) before upstream transmission (never applied to paid API targets), removing cross-client headers that do not belong to the serving family:
+The following profiles describe compatibility mode. Paid API targets and community runners keep their own dispatch behavior.
 
 - **Claude subscription**: Normalizes Claude Code session/device/account/beta/billing/system markers, aliases non-native tool names upstream and restores them in replies, and uses Node TLS fingerprinting + wire header ordering.
 - **Codex**: All Codex traffic uses Chrome uTLS egress (HTTP/2 with HTTP/1.1 fallback for HTTP requests, HTTP/1.1 for WebSocket upgrades) with per-account session isolation, proxy/cross-client header scrubbing, account-scoped `X-Codex-Turn-State` handling, per-account dispatch pacing with escalating transient cooldown backoff, and headroom/load-aware account pooling for new conversations. Native Codex CLI requests keep their own identity headers and body unless `codex_cli_identity`, translation, or cross-account session isolation applies; non-Codex and translated requests are automatically shaped with a deterministic per-account Codex CLI identity, UUID session/thread identifiers, cache keys, zstd request compression (falling back and caching refusals), and Responses body normalization.
@@ -57,9 +68,9 @@ A pool may hold accounts of several adapters, and a route may list models from a
 
 | Client | Paths used | Models reachable on a mixed route |
 | --- | --- | --- |
-| Claude Code | `v1/messages` | Claude, OpenDesign Go, GLM, MiniMax, Kimi, Qwen, OpenCode Go Messages models, streaming paid Messages targets, and with `translation` every other subscription model |
+| Claude Code | `v1/messages` | Claude, OpenDesign Go, GLM, MiniMax, Kimi, Qwen, OpenCode Go models, streaming paid Messages targets, and with `translation` every other subscription model |
 | OpenCode | `v1/chat/completions`, `v1/messages`, `v1/responses` | All coding plans, all OpenCode Go and OpenDesign Go models, streaming paid targets, and with `translation` Codex (`olp-codex`), Claude (`olp-claude`) and Antigravity `gemini-*` (`olp-antigravity`) |
-| Codex CLI | `responses`, `responses/compact` | Codex subscription models (HTTP/WS), OpenDesign Go models, streaming paid Responses targets (HTTP only), and with `translation` every other subscription model (HTTP only) |
+| Codex CLI | `responses`, `responses/compact` | Codex subscriptions (HTTP/WS), all six key-based plans and streaming paid Responses targets (HTTP only). Only Codex serves compact requests. Other subscriptions require HTTP translation |
 
 ## Operator workflow
 
@@ -160,7 +171,7 @@ Authorized keys (`inference` + route + pool) get generated MCP snippets for Code
 
 `GET /api/v1/code/routes/{id}/client-config` generates platform-specific fragments (`platform=linux|macos|windows`, reading `OLP_API_KEY`, never embedding secrets). Use `GET /code/{slug}/models` or `GET /code/{slug}/v1/models` with an authorized `inference` key to see models, clients, paths and transports available on that code route. The ordinary `GET /v1/models` endpoint lists inference route slugs and requires `models_read`.
 
-Choose the main model from the selected client's list. Claude Code and OpenCode also accept `plan_model` and `small_model`. Each defaults to the main model. The selected models must be reachable in one conversation without mixing direct paid and subscription models. Codex CLI accepts only the main model.
+Choose the main model from the selected client's list. Claude Code and OpenCode also accept `plan_model` and `small_model`. Each defaults to the main model. The selected models must be reachable in one conversation without mixing direct paid and subscription models. Codex CLI, Kimi Code CLI, Qwen Code and Pi accept only the main model.
 
 ### Codex CLI
 
@@ -193,13 +204,25 @@ or `opencode.jsonc`. Keep `{env:OLP_API_KEY}` as the key reference. Copy
 `agent.plan.model` even when planning uses the main model. Preserve other
 agent settings.
 
+### Kimi Code CLI, Qwen Code and Pi
+
+Export `OLP_API_KEY` before launching any of these clients. Merge the generated settings with existing files.
+
+| Client parameter | Setup | Supported plans in setup |
+| --- | --- | --- |
+| `kimi-code-cli` | In [`~/.kimi-code/config.toml`](https://www.kimi.com/code/docs/en/kimi-code-cli/configuration/config-files), set the default model and merge the provider and model tables. Adjust the 262144-token context setting if your account has a different limit. | Kimi Code |
+| `qwen-code` | Merge the OpenAI-compatible model and authentication selection in [`~/.qwen/settings.json`](https://qwenlm.github.io/qwen-code-docs/en/users/configuration/model-providers/). | Qwen Token Plan and MiniMax |
+| `pi` | Merge the `olp` provider into [`~/.pi/agent/models.json`](https://docs.pi.dev/latest/models-configuration) and select the model using `/model`. | OpenCode Go, GLM, MiniMax, Kimi Code and Qwen Token Plan |
+
+These clients use Chat Completions by default, except Pi on MiniMax, which uses Messages. Request recognition is separate from conversation pinning. Without a recognized conversation identifier or explicit affinity, requests use the generic HTTP rules below.
+
 ## Conversations, status, draining, and limits
 
 ### Generic access and recognized client lineage
 
 Generic clients can call `/code/{slug}/responses` or `/code/{slug}/v1/{responses,messages,chat/completions}` directly with `Authorization: Bearer $OLP_API_KEY` (or `X-API-Key` on Messages). Without affinity, each HTTP call starts an independent conversation; send `X-OLP-Code-Affinity` (<= 256 bytes, required on generic WebSockets) to pin an account across turns.
 
-Recognized clients carry conversation and child lineage automatically:
+The following clients carry conversation and child lineage automatically.
 
 | Client | Conversation | Child conversation |
 | --- | --- | --- |
@@ -259,6 +282,9 @@ WebSocket close codes `1011`..`1014` mark an account `unavailable` for 1 minute;
 
 ## Fidelity, privacy, vendor terms, and shared policies
 
-- **Header and body handling**: OLP strips caller auth (`Authorization`, `ChatGPT-Account-ID`, `Cookie`, `X-API-Key`, `X-Goog-API-Key`), all `X-OLP-*` headers, and hop-by-hop headers, injects the serving adapter's upstream auth (`Authorization: Bearer`, plus `ChatGPT-Account-ID` for Codex, `Anthropic-Beta: oauth-2025-04-20` for Claude, or `X-Api-Key` for OpenCode Go/Kimi Messages), and preserves unshaped payload fields and stream event order. Diagnostics never store prompts, outputs, reasoning, tool payloads, raw headers, or credentials.
-- **Vendor terms**: Subscription plans carry vendor-specific terms (some forbid pooling accounts or altering client identity). Review each vendor's terms before pooling or enabling compatibility options, and use `personal` pools where required.
+- **Header and body handling**: OLP strips caller auth (`Authorization`, `ChatGPT-Account-ID`, `Cookie`, `X-API-Key`, `X-Goog-API-Key`), all `X-OLP-*` headers, and hop-by-hop headers, injects the serving adapter's upstream auth (`Authorization: Bearer`, plus `ChatGPT-Account-ID` for Codex, `Anthropic-Beta: oauth-2025-04-20` for Claude, or `X-Api-Key` for Kimi Messages), and preserves unshaped payload fields and stream event order. Diagnostics never store prompts, outputs, reasoning, tool payloads, raw headers, or credentials.
+
+> [!WARNING]
+> Using a gateway, sharing subscription accounts or changing client identity can violate provider terms and lead to suspension. Neither forwarding mode guarantees acceptance or prevents suspension. You are responsible for deciding whether your usage is allowed. [Kimi](https://www.kimi.com/code/docs/en/kimi-code/community-guidelines.html) prohibits altering client identity, [Z.ai](https://docs.z.ai/devpack/faq) restricts plan usage to supported tools, and [Anthropic](https://code.claude.com/docs/en/legal-and-compliance) and [Google Antigravity](https://antigravity.google/docs/faq/) restrict third-party use of subscription credentials.
+
 - **Shared gateway policies**: Code mode enforces the installation's [end-user identity](access.md#end-user-identity) (HMAC digest filterable on attempts/refusals; changes return `409 code_end_user_changed`), [attribution requirements](access.md#attribution-requirements-and-pinned-labels) (`409 code_attribution_changed`), [workload JWT identity](access.md#workload-jwt-identity) (`code_workload_changed`, 5s WS recheck), and [per-route `max_body_bytes`](../develop/gateway.md#per-route-request-sizes).

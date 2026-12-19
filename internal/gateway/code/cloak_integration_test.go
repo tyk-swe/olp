@@ -1132,15 +1132,15 @@ func TestCodexPassthroughHygieneChromeFingerprintAndWebSocketMetadataModel(t *te
 		t.Fatal("codexWebSocketModel should reject empty X-OLP-Code-Model")
 	}
 
-	nativeHeaders := http.Header{"User-Agent": {"codex-tui/0.179.0 (Mac OS 26.5.2; arm64)"}}
-	nonCodexHeaders := http.Header{"User-Agent": {"openai-python/1.50.0"}}
-	if got := resolveCloakProfile(code.AdapterCodex, code.Route{}, false, nativeHeaders); got != cloak.ProfileNone {
+	target := codeTarget{adapter: vendor, endpoint: endpoint}
+	inbound, _ := codeIngressFor("responses")
+	if got := resolveCloakProfile(target, code.Route{}, inbound, "gpt-5.4", adapter.ClientCodex); got != cloak.ProfileNone {
 		t.Fatalf("native Codex without opt-in got profile %q, want none", got)
 	}
-	if got := resolveCloakProfile(code.AdapterCodex, code.Route{}, false, nonCodexHeaders); got != cloak.ProfileCodexCLI {
+	if got := resolveCloakProfile(target, code.Route{}, inbound, "gpt-5.4", ""); got != cloak.ProfileCodexCLI {
 		t.Fatalf("non-Codex client hitting Codex got profile %q, want %q", got, cloak.ProfileCodexCLI)
 	}
-	if got := resolveCloakProfile(code.AdapterCodex, code.Route{CodexCLIIdentity: true}, false, nativeHeaders); got != cloak.ProfileCodexCLI {
+	if got := resolveCloakProfile(target, code.Route{CodexCLIIdentity: true}, inbound, "gpt-5.4", adapter.ClientCodex); got != cloak.ProfileCodexCLI {
 		t.Fatalf("native Codex with opt-in got profile %q, want %q", got, cloak.ProfileCodexCLI)
 	}
 

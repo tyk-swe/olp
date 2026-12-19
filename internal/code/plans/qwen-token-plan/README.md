@@ -22,6 +22,9 @@ The subscription overview issues the plan's key, which starts with `sk-sp-`.
 Enrollment refuses any key without that prefix because Model Studio
 pay-as-you-go keys would bill outside the plan.
 
+For [Codex CLI](https://www.alibabacloud.com/help/en/model-studio/codex), both `responses` and `v1/responses` use
+`compatible-mode/v1/responses` beneath the upstream with the enrolled bearer token over HTTP.
+
 ## Upstream evidence
 
 The [Token Plan Team quickstart](https://www.alibabacloud.com/help/en/model-studio/token-plan-team-quickstart)

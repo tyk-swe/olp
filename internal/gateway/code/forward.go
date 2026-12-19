@@ -11,6 +11,7 @@ import (
 	"github.com/tyk-swe/olp/internal/code"
 	codeadapter "github.com/tyk-swe/olp/internal/code/adapter"
 	"github.com/tyk-swe/olp/internal/code/cloak"
+	"github.com/tyk-swe/olp/internal/code/plans"
 	"github.com/tyk-swe/olp/internal/code/sessions"
 	"github.com/tyk-swe/olp/internal/code/wire"
 	"github.com/tyk-swe/olp/internal/domain/surface"
@@ -179,7 +180,7 @@ func (f *Forwarder) forwardCode(w http.ResponseWriter, req codeRequest, recovery
 		return
 	}
 	needsTransform := attempt.model != attempt.publicModel || cloaked.Uncloaker != nil || payload.translated
-	disableCompression := !needsTransform || attempt.adapter == code.AdapterCodex
+	disableCompression := !needsTransform || attempt.adapter == code.AdapterCodex || attempt.cloakProfile == cloak.ProfileNone
 	fp := fingerprintConfig(attempt.adapter, attempt.cloakProfile, cloaked.HeaderOrder, disableCompression)
 	client, pooled, err := f.codePooledClient(ctx, req.release, attempt, fp)
 	if err != nil {
@@ -367,13 +368,19 @@ func buildCodePayload(attempt *codeAttempt, r *http.Request, inbound codeIngress
 }
 
 func buildCodeHTTPRequest(ctx context.Context, r *http.Request, attempt *codeAttempt, payload codePayload, cloaked cloak.CloakedRequest, needsTransform, pooled bool) (*http.Request, error) {
-	target, err := attempt.forwarder.codeEndpoint(attempt.config, attempt.endpoint.Path(payload.stream), cloaked.Query)
+	cfg, path := attempt.config, attempt.endpoint.Path(payload.stream)
+	// Keep the enrolled plugin address frozen. Go's current inference roots
+	// share its approved origin but use protocol-specific paths.
+	if attempt.endpoint.AlternateBaseURL != "" && cfg.Endpoint == plans.OpenCodeGoUpstream {
+		cfg.Endpoint, path = attempt.endpoint.AlternateBaseURL, attempt.endpoint.AlternateUpstreamPath
+	}
+	target, err := attempt.forwarder.codeEndpoint(cfg, path, cloaked.Query)
 	if err != nil {
 		return nil, err
 	}
 	plain := attempt.cloakProfile == "" || attempt.cloakProfile == cloak.ProfileNone
 	rewritten := cloaked.ContentEncoded == "" && (attempt.model != attempt.publicModel || !plain || payload.stripped)
-	preserveAcceptEncoding := attempt.adapter == code.AdapterCodex && strings.TrimSpace(cloaked.Headers.Get("Accept-Encoding")) != ""
+	preserveAcceptEncoding := plain || attempt.adapter == code.AdapterCodex && strings.TrimSpace(cloaked.Headers.Get("Accept-Encoding")) != ""
 	request, err := newCodeHTTPRequest(ctx, target, cloaked.Body, cloaked.Headers, rewritten, needsTransform, preserveAcceptEncoding)
 	if err != nil {
 		return nil, err

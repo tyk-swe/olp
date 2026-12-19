@@ -27,7 +27,9 @@ func codeIngressFor(path string) (codeIngress, bool) {
 func classifyCode(inbound codeIngress, body []byte, headers http.Header, websocket bool) (code.Request, error) {
 	switch inbound.protocol {
 	case code.ProtocolResponses:
-		if inbound.identity == adapter.IdentityCodex {
+		// Codex also accepts a provider base URL ending in /v1. Validate
+		// lineage with the same rules on both Responses paths.
+		if inbound.identity == adapter.IdentityCodex || wire.CodexHeaderClient(headers) == adapter.ClientCodex {
 			return wire.ClassifyResponses(body, headers, inbound.operation, websocket)
 		}
 		return wire.ClassifyResponsesWith(body, inbound.operation, websocket, func(root oif.Value) (code.Identity, error) { return wire.RequestIdentity(headers, root) }, headers)

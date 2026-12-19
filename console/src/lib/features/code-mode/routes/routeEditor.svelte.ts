@@ -183,7 +183,7 @@ export class RouteEditorState {
     if (mode !== 'primary' || !input.codex_cli_identity || this.pendingPublishRequestId) return true;
     return confirmAction({
       title: `Publish ${input.slug} with Codex CLI identity?`,
-      body: 'Codex CLI identity compatibility normalizes client identity headers and request structure on native Codex traffic. This may violate provider terms and risk account suspension.',
+      body: 'Codex CLI identity compatibility normalizes client identity headers and request structure on native Codex traffic.',
       confirmLabel: 'Publish'
     });
   };

@@ -42,8 +42,7 @@ const SUBSCRIPTION_PROFILES: readonly SubscriptionProfileMeta[] = [
     starterModels: ['glm-5.4', 'MiniMax-M4', 'kimi-k2.7-code', 'qwen3.8-max'],
     label: 'OpenCode Go',
     defaultSlug: 'opencode-go',
-    modelHint:
-      'MiniMax and Qwen models use Anthropic Messages; GPT and Grok use Responses; others use Chat Completions.'
+    modelHint: 'Go text models support Messages, Chat Completions and Responses.'
   },
   {
     profileId: 'opendesign-go',

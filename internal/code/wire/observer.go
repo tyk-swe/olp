@@ -53,6 +53,7 @@ func classify(body []byte, headers http.Header, operation string, caps ...string
 	if err := ValidateGenericRequest(root, headers, request); err != nil {
 		return request, err
 	}
+	request.NativeClient = nativeClient(root, headers, code.Protocol(operation), false)
 	// This is a rate estimate only; prompt tokens have no proven bound.
 	request.Estimate = max(1, int64(len(body))/4)
 	for _, name := range caps {

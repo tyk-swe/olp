@@ -123,7 +123,10 @@ export function cooldownSummary(cooldown: CodeCooldown): string {
 export const clientLabels: Record<string, string> = {
   codex: 'Codex CLI',
   'claude-code': 'Claude Code',
-  opencode: 'OpenCode'
+  opencode: 'OpenCode',
+  'kimi-code-cli': 'Kimi Code CLI',
+  'qwen-code': 'Qwen Code',
+  pi: 'Pi'
 } satisfies Record<CodeClientConfiguration['client'], string>;
 
 export function clientLabel(client: string): string {

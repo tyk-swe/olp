@@ -22,6 +22,9 @@ the fixed Z.ai search, web-reader and repository MCP endpoints. The route binds
 a pool account explicitly, and research works independently of its inference
 models. Vision and local-file forwarding are excluded.
 
+For [Codex CLI](https://docs.z.ai/devpack/tool/codex), both `responses` and `v1/responses` use
+`v1/responses` beneath the upstream with the enrolled bearer token over HTTP.
+
 ## Upstream evidence
 
 The [GLM Coding Plan overview](https://docs.z.ai/devpack/overview) documents

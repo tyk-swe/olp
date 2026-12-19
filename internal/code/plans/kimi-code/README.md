@@ -18,6 +18,9 @@ Code mode forwards Anthropic Messages to `v1/messages` with the key in
 `X-Api-Key`, matching Kimi's Claude Code setup through `ANTHROPIC_API_KEY`,
 and Chat Completions to `v1/chat/completions` with the key as a bearer token.
 
+For [Codex CLI](https://www.kimi.com/code/docs/en/third-party-tools/codex.html), both `responses` and `v1/responses` use
+`v1/responses` beneath the upstream with the enrolled bearer token over HTTP.
+
 ## Upstream evidence
 
 The [Kimi Code documentation](https://www.kimi.com/code/docs/en/) documents

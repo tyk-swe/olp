@@ -206,7 +206,7 @@ over HTTP against the real binary.
 
 | Client | Ingress under `/code/{slug}/` | Native fixture | Translated fixture |
 | --- | --- | --- | --- |
-| Codex CLI | `responses` | Codex | GLM Coding Plan, including a tool loop |
+| Codex CLI | `responses` | Codex and GLM Coding Plan | Claude subscription, including a tool loop |
 | Claude Code | `v1/messages` | GLM Coding Plan | Codex, including a tool loop |
 | OpenCode | `v1/chat/completions` | OpenCode Go | Codex |
 

@@ -26,6 +26,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/tyk-swe/olp/internal/code/adapter"
+	"github.com/tyk-swe/olp/internal/code/auth/claude"
 	"github.com/tyk-swe/olp/internal/code/auth/codex"
 	"github.com/tyk-swe/olp/internal/code/plans"
 	"github.com/tyk-swe/olp/internal/connectors"
@@ -182,6 +183,7 @@ func lanes(t *testing.T) []lane {
 	if err != nil {
 		t.Fatal(err)
 	}
+	claudeFacts := map[string]string{"account_uuid": uuid.NewString(), "organization_uuid": uuid.NewString()}
 	return []lane{
 		{
 			client:   laneClient{name: "codex", binary: "codex"},
@@ -199,8 +201,13 @@ func lanes(t *testing.T) []lane {
 			protocol: "chat",
 		},
 		{
+			client:   laneClient{name: "codex", binary: "codex"},
+			seed:     laneSeed{adapter: "zai_coding", profile: plans.ZAIProfile, manifest: plans.ZAIManifest, token: zaiKey, principal: plans.Principal(plans.ZAIProfile, zaiKey), facts: map[string]string{}},
+			protocol: "responses",
+		},
+		{
 			client:      laneClient{name: "codex", binary: "codex"},
-			seed:        laneSeed{adapter: "zai_coding", profile: plans.ZAIProfile, manifest: plans.ZAIManifest, token: zaiKey, principal: plans.Principal(plans.ZAIProfile, zaiKey), facts: map[string]string{}},
+			seed:        laneSeed{adapter: "claude", profile: claude.ProfileID, manifest: claude.Manifest, token: claudeToken, principal: claude.Principal(claudeFacts), facts: claudeFacts, expiresAt: &expires},
 			protocol:    "responses",
 			translation: true,
 			toolLoop:    true,

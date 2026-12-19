@@ -13,6 +13,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/tyk-swe/olp/internal/code"
 	"github.com/tyk-swe/olp/internal/code/adapter"
+	"github.com/tyk-swe/olp/internal/code/cloak"
 	"github.com/tyk-swe/olp/internal/code/wire"
 	"github.com/tyk-swe/olp/internal/domain/surface"
 	"github.com/tyk-swe/olp/internal/gateway/code/internal/requestpolicy"
@@ -132,10 +133,12 @@ func (f *Forwarder) prepareCodeWebSocket(r *http.Request, release *release.Relea
 		}
 		return handshake, err
 	}
+	client := wire.CodexHeaderClient(r.Header)
 	handshake.connection = &codeAttempt{
 		attemptSpec: attemptSpec{
 			model:              operation.Model,
-			cloakProfile:       resolveCloakProfile(target.adapter.Adapter, route, false, r.Header),
+			cloakProfile:       resolveCloakProfile(target, route, inbound, operation.Model, client),
+			nativeClient:       client,
 			identityOriginator: target.adapter.CompatibilityOriginator(route),
 			adapter:            target.adapter.Adapter,
 			forwarder:          f,
@@ -214,6 +217,7 @@ func (f *Forwarder) connectCodeWebSocket(w http.ResponseWriter, r *http.Request,
 		reject(code.Refuse(422, "code_translation_unsupported_semantics"))
 		return nil, nil, false
 	}
+	connection.isolatedSession = cloaked.SessionID
 	headers := cloaked.Headers
 	for _, name := range []string{"Sec-Websocket-Key", "Sec-Websocket-Version", "Sec-Websocket-Extensions", "Sec-Websocket-Protocol", "Content-Length"} {
 		headers.Del(name)
@@ -412,7 +416,7 @@ func (l *codeWSLoop) handleClient(ctx context.Context, message codeMessage, open
 		}
 	}
 	if l.active.adapter == code.AdapterCodex {
-		body, err = l.f.cloakEngine().ShapeCodexWebSocketMessage(l.account, l.active.sessionID(l.r.Header), body, isCodexNativeClient(l.r.Header))
+		body, err = l.codexMessage(body)
 		if err != nil {
 			l.refuse(ctx, code.Refuse(422, "code_translation_unsupported_semantics"))
 			return nil, false
@@ -427,6 +431,19 @@ func (l *codeWSLoop) handleClient(ctx context.Context, message codeMessage, open
 		return nil, false
 	}
 	return genCtx, true
+}
+
+func (l *codeWSLoop) codexMessage(body []byte) ([]byte, error) {
+	connection := l.handshake.connection
+	session := l.active.sessionID(l.r.Header)
+	if l.active.cloakProfile != cloak.ProfileNone || connection.cloakProfile != cloak.ProfileNone {
+		return l.f.cloakEngine().ShapeCodexWebSocketMessage(l.account, session, body, l.active.nativeClient == adapter.ClientCodex)
+	}
+	if connection.isolatedSession != "" && connection.isolatedSession != session {
+		rewritten, _, err := cloak.RewriteCodexPromptCacheKey(body, connection.isolatedSession)
+		return rewritten, err
+	}
+	return body, nil
 }
 
 func (l *codeWSLoop) handleUpstream(ctx, genCtx context.Context, message codeMessage, open bool) (finished bool, ok bool) {
