@@ -2,9 +2,12 @@ package codex
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/binary"
 	"encoding/json"
 	"maps"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -34,7 +37,7 @@ func (a Adapter) StartGrant(ctx context.Context, start abi.GrantStart) (abi.Gran
 		Usercode string `json:"usercode"`
 		Interval string `json:"interval"`
 	}
-	err := a.jsonCall(ctx, "/api/accounts/deviceauth/usercode", map[string]string{"client_id": ClientID}, &issued, false)
+	err := a.jsonCall(ctx, "/api/accounts/deviceauth/usercode", map[string]string{"client_id": ClientID}, &issued, false, codexAuthUserAgent)
 	if err != nil {
 		return abi.GrantAuthorization{}, err
 	}
@@ -67,7 +70,7 @@ func (a Adapter) PollGrant(ctx context.Context, poll abi.GrantPoll) (abi.Grant, 
 		Code     string `json:"authorization_code"`
 		Verifier string `json:"code_verifier"`
 	}
-	if err := a.jsonCall(ctx, "/api/accounts/deviceauth/token", state, &issued, true); err != nil {
+	if err := a.jsonCall(ctx, "/api/accounts/deviceauth/token", state, &issued, true, codexAuthUserAgent); err != nil {
 		return abi.Grant{}, err
 	}
 	if issued.Code == "" || issued.Verifier == "" {
@@ -75,7 +78,7 @@ func (a Adapter) PollGrant(ctx context.Context, poll abi.GrantPoll) (abi.Grant, 
 	}
 	form := url.Values{"grant_type": {"authorization_code"}, "code": {issued.Code}, "redirect_uri": {Issuer + "/deviceauth/callback"}, "client_id": {ClientID}, "code_verifier": {issued.Verifier}}
 	var tokens tokenResponse
-	if err := a.call(ctx, "/oauth/token", "application/x-www-form-urlencoded", []byte(form.Encode()), &tokens, false); err != nil {
+	if err := a.call(ctx, "/oauth/token", "application/x-www-form-urlencoded", []byte(form.Encode()), &tokens, false, codexAuthUserAgent); err != nil {
 		return abi.Grant{}, err
 	}
 	if tokens.IDToken == "" || tokens.RefreshToken == "" {
@@ -88,8 +91,17 @@ func (a Adapter) RefreshGrant(ctx context.Context, refresh abi.GrantRefresh) (ab
 	if refresh.Profile != ProfileID || refresh.RefreshToken == "" || len(refresh.RefreshToken) > 16<<10 {
 		return abi.Grant{}, invalid()
 	}
+	ua := codexAuthUserAgent
+	if acc, usr := refresh.Facts["account_id"], refresh.Facts["user_id"]; acc != "" && usr != "" {
+		ua = AuthUserAgentForPrincipal(Identity{Account: acc, User: usr}.Principal())
+	}
 	var tokens tokenResponse
-	if err := a.jsonCall(ctx, "/oauth/token", map[string]string{"grant_type": "refresh_token", "refresh_token": refresh.RefreshToken, "client_id": ClientID}, &tokens, false); err != nil {
+	if err := a.jsonCall(ctx, "/oauth/token", map[string]string{
+		"grant_type":    "refresh_token",
+		"refresh_token": refresh.RefreshToken,
+		"client_id":     ClientID,
+		"scope":         "openid profile email",
+	}, &tokens, false, ua); err != nil {
 		return abi.Grant{}, err
 	}
 	grant, err := tokens.grant(time.Now())
@@ -122,27 +134,53 @@ func (t tokenResponse) grant(now time.Time) (abi.Grant, error) {
 	return abi.Grant{AccessToken: t.AccessToken, RefreshToken: t.RefreshToken, Principal: i.Principal(), Facts: i.Facts(), ExpiresIn: i.ExpiresAt.Unix() - now.Unix()}, nil
 }
 
-func (a Adapter) jsonCall(ctx context.Context, path string, input, output any, pending bool) error {
+func (a Adapter) jsonCall(ctx context.Context, path string, input, output any, pending bool, userAgent string) error {
 	body, err := json.Marshal(input)
 	if err != nil {
 		return invalid()
 	}
-	return a.call(ctx, path, "application/json", body, output, pending)
+	return a.call(ctx, path, "application/json", body, output, pending, userAgent)
 }
 
 const (
-	codexAuthUserAgent  = "codex-tui/0.179.0 (Mac OS 26.5.2; arm64) iTerm.app/3.6.11 (codex-tui; 0.179.0)"
+	codexAuthVersion    = "0.179.0"
 	codexAuthOriginator = "codex-tui"
+	codexAuthUserAgent  = codexAuthOriginator + "/" + codexAuthVersion + " (Mac OS 26.5.2; arm64) iTerm.app/3.6.11 (" + codexAuthOriginator + "; " + codexAuthVersion + ")"
 )
 
-func (a Adapter) call(ctx context.Context, path, contentType string, body []byte, output any, pending bool) error {
+var codexAuthUserAgents = []string{
+	codexAuthUserAgent,
+	codexAuthOriginator + "/" + codexAuthVersion + " (Mac OS 26.5.2; arm64) Ghostty/1.2.3 (" + codexAuthOriginator + "; " + codexAuthVersion + ")",
+	codexAuthOriginator + "/" + codexAuthVersion + " (Mac OS 26.4.1; arm64) WezTerm/20250601 (" + codexAuthOriginator + "; " + codexAuthVersion + ")",
+	codexAuthOriginator + "/" + codexAuthVersion + " (Mac OS 26.5.2; arm64) Apple_Terminal/455 (" + codexAuthOriginator + "; " + codexAuthVersion + ")",
+	codexAuthOriginator + "/" + codexAuthVersion + " (Mac OS 26.4.1; arm64) kitty/0.41.1 (" + codexAuthOriginator + "; " + codexAuthVersion + ")",
+	codexAuthOriginator + "/" + codexAuthVersion + " (Ubuntu 26.4.0; x86_64) kitty/0.41.1 (" + codexAuthOriginator + "; " + codexAuthVersion + ")",
+	codexAuthOriginator + "/" + codexAuthVersion + " (Ubuntu 26.4.0; x86_64) alacritty/0.15.1 (" + codexAuthOriginator + "; " + codexAuthVersion + ")",
+	codexAuthOriginator + "/" + codexAuthVersion + " (Ubuntu 26.4.0; arm64) tmux/3.5a (" + codexAuthOriginator + "; " + codexAuthVersion + ")",
+}
+
+// AuthUserAgentForPrincipal mirrors internal/code.CodexTUIUserAgentForAccount
+// so OAuth token refreshes and gateway inference requests emit the exact same
+// deterministic per-account client profile without importing internal/code into
+// the WASI plugin module.
+func AuthUserAgentForPrincipal(principal string) string {
+	trimmed := strings.TrimSpace(principal)
+	if trimmed == "" {
+		return codexAuthUserAgent
+	}
+	sum := sha256.Sum256([]byte("olp-codex-ua\x00" + trimmed))
+	idx := binary.BigEndian.Uint64(sum[:8]) % uint64(len(codexAuthUserAgents))
+	return codexAuthUserAgents[idx]
+}
+
+func (a Adapter) call(ctx context.Context, path, contentType string, body []byte, output any, pending bool, userAgent string) error {
 	response, err := a.Fetch(ctx, abi.HTTPRequest{
 		Method: "POST",
 		URL:    Issuer + path,
 		Header: map[string][]string{
 			"Accept":       {"application/json"},
 			"Content-Type": {contentType},
-			"User-Agent":   {codexAuthUserAgent},
+			"User-Agent":   {userAgent},
 			"Originator":   {codexAuthOriginator},
 		},
 		Body: body,
@@ -150,28 +188,27 @@ func (a Adapter) call(ctx context.Context, path, contentType string, body []byte
 	if err != nil {
 		return &abi.Error{Code: abi.CodeHTTPFailed, Message: "Codex authorization request did not complete."}
 	}
-	if pending && (response.Status == 403 || response.Status == 404) {
-		return &abi.Error{Code: abi.CodeAuthorizationPending, Message: "Codex device authorization is pending."}
-	}
 	if response.Status != 200 {
-		code := "codex_authorization_failed"
-		var refusal struct {
-			Error json.RawMessage `json:"error"`
+		if isCloudflareAuthChallenge(response.Status, response.Header, response.Body) {
+			return &abi.Error{Code: abi.CodeSlowDown, Message: "Codex authorization endpoint was rate-limited; backing off."}
 		}
-		var detail struct {
-			Code string `json:"code"`
-		}
-		var reported string
-		if json.Unmarshal(response.Body, &refusal) == nil {
-			if json.Unmarshal(refusal.Error, &reported) != nil && json.Unmarshal(refusal.Error, &detail) == nil {
-				reported = detail.Code
+		errCode, errMessage := extractAuthError(response.Body)
+		if pending {
+			switch {
+			case response.Status == 429 || errCode == "slow_down":
+				return &abi.Error{Code: abi.CodeSlowDown, Message: "Codex device authorization is rate-limited; slowing down."}
+			case errCode == "authorization_pending":
+				return &abi.Error{Code: abi.CodeAuthorizationPending, Message: "Codex device authorization is pending."}
+			case errCode == "expired_token" || errCode == "device_code_expired":
+				return &abi.Error{Code: abi.CodeExpiredToken, Message: "Codex device authorization expired; enroll again."}
+			case errCode == "access_denied":
+				return &abi.Error{Code: abi.CodeAccessDenied, Message: "Codex device authorization was denied."}
+			case response.Status == 403 || response.Status == 404:
+				return &abi.Error{Code: abi.CodeAuthorizationPending, Message: "Codex device authorization is pending."}
 			}
 		}
-		switch strings.ToLower(reported) {
-		case "invalid_grant", "refresh_token_expired", "refresh_token_reused", "refresh_token_invalidated":
-			code = abi.CodeInvalidGrant
-		}
-		if response.Status == 401 {
+		code := "codex_authorization_failed"
+		if isPermanentCodexAuthError(errCode, errMessage, pending) || response.Status == 401 {
 			code = abi.CodeInvalidGrant
 		}
 		return &abi.Error{Code: code, Message: "Codex authorization endpoint refused the request."}
@@ -180,6 +217,122 @@ func (a Adapter) call(ctx context.Context, path, contentType string, body []byte
 		return invalid()
 	}
 	return nil
+}
+
+func isPermanentCodexAuthError(errCode, errMessage string, pending bool) bool {
+	if slices.Contains([]string{
+		"invalid_grant",
+		"refresh_token_expired",
+		"refresh_token_reused",
+		"refresh_token_invalidated",
+		"refresh_token_revoked",
+		"account_deactivated",
+		"account_suspended",
+		"account_banned",
+		"user_deactivated",
+		"deactivated_workspace",
+		"workspace_deactivated",
+		"org_deactivated",
+		"token_revoked",
+		"revoked_token",
+	}, errCode) {
+		return true
+	}
+	if !pending && errCode == "access_denied" {
+		return true
+	}
+	return strings.Contains(errMessage, "account has been deactivated") ||
+		strings.Contains(errMessage, "account is deactivated") ||
+		strings.Contains(errMessage, "account suspended") ||
+		strings.Contains(errMessage, "account has been suspended")
+}
+
+func isCloudflareAuthChallenge(status int, headers map[string][]string, body []byte) bool {
+	if status != 403 && status != 429 {
+		return false
+	}
+	for name, values := range headers {
+		if strings.EqualFold(name, "Cf-Mitigated") && len(values) == 1 && strings.TrimSpace(values[0]) != "" {
+			return true
+		}
+	}
+	lower := strings.ToLower(string(body))
+	if strings.Contains(lower, "challenge-platform") ||
+		strings.Contains(lower, "__cf_chl_") ||
+		strings.Contains(lower, "cf-browser-verification") {
+		return true
+	}
+	if strings.Contains(lower, "cloudflare") && (strings.Contains(lower, "just a moment") ||
+		strings.Contains(lower, "attention required") ||
+		strings.Contains(lower, "enable javascript and cookies") ||
+		(status == 429 && strings.Contains(lower, "error 1015"))) {
+		return true
+	}
+	return false
+}
+
+func extractAuthError(body []byte) (errCode, errMessage string) {
+	if len(body) == 0 || len(body) > 64<<10 {
+		return "", ""
+	}
+	var envelope struct {
+		Error            json.RawMessage `json:"error"`
+		ErrorDescription string          `json:"error_description"`
+		Detail           json.RawMessage `json:"detail"`
+		Code             string          `json:"code"`
+		Message          string          `json:"message"`
+	}
+	if json.Unmarshal(body, &envelope) != nil {
+		return "", ""
+	}
+	parseObj := func(raw json.RawMessage) (c, m string) {
+		var str string
+		if json.Unmarshal(raw, &str) == nil {
+			return str, ""
+		}
+		var obj struct {
+			Code    string `json:"code"`
+			Type    string `json:"type"`
+			Message string `json:"message"`
+		}
+		if json.Unmarshal(raw, &obj) == nil {
+			if obj.Code != "" {
+				return obj.Code, obj.Message
+			}
+			return obj.Type, obj.Message
+		}
+		return "", ""
+	}
+	if len(envelope.Error) > 0 {
+		c, m := parseObj(envelope.Error)
+		errCode, errMessage = c, m
+	}
+	if errMessage == "" && envelope.ErrorDescription != "" {
+		errMessage = envelope.ErrorDescription
+	}
+	if len(envelope.Detail) > 0 {
+		var detailStr string
+		if json.Unmarshal(envelope.Detail, &detailStr) == nil {
+			if errMessage == "" {
+				errMessage = detailStr
+			}
+		} else {
+			c, m := parseObj(envelope.Detail)
+			if errCode == "" {
+				errCode = c
+			}
+			if errMessage == "" {
+				errMessage = m
+			}
+		}
+	}
+	if errCode == "" {
+		errCode = envelope.Code
+	}
+	if errMessage == "" {
+		errMessage = envelope.Message
+	}
+	return strings.ToLower(strings.TrimSpace(errCode)), strings.ToLower(strings.TrimSpace(errMessage))
 }
 
 func invalid() error {

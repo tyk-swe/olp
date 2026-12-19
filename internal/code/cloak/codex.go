@@ -1,6 +1,7 @@
 package cloak
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -178,7 +179,7 @@ func buildCodexHeaders(input RequestInput, sessionID, turnState string, isolated
 		h.Set(name, fallback)
 	}
 
-	set("User-Agent", code.CodexTUIUserAgentForAccount(input.AccountID))
+	set("User-Agent", code.CodexTUIUserAgentForAccount(cmp.Or(strings.TrimSpace(input.AccountUUID), strings.TrimSpace(input.AccountID))))
 	set("Originator", code.CodexTUIOriginator)
 	if !nativeClient {
 		delHeaderCI(h, "Version")

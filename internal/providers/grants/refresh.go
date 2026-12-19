@@ -339,10 +339,18 @@ func (r *Refresher) write(ctx context.Context, g *dueGrant, served []byte, refre
 	return generation, err
 }
 
+func retryableRefreshError(failure error) bool {
+	if errors.Is(failure, plugins.ErrNotSent) {
+		return true
+	}
+	reported, ok := errors.AsType[*abi.Error](failure)
+	return ok && reported.Code == abi.CodeSlowDown
+}
+
 func (r *Refresher) fail(ctx context.Context, conn *pgx.Conn, g *dueGrant, failure error) error {
 	reason := clip(failure.Error(), maxRefreshFailure)
 	if !permanent(failure) {
-		if g.refreshAttemptID != nil && !errors.Is(failure, plugins.ErrNotSent) {
+		if g.refreshAttemptID != nil && !retryableRefreshError(failure) {
 			r.Log.Warn("grant refresh outcome unknown; its token stays fenced until the attempt deadline", "provider_id", g.providerID, "credential_id", g.credentialID, "reason", reason)
 			_, err := conn.Exec(ctx, `UPDATE olp.provider_grants SET refresh_failures=refresh_failures+1,refresh_failure=$3,updated_at=now()
 				WHERE credential_id=$1 AND refresh_token_id=$2 AND refresh_attempt_id=$4`,
