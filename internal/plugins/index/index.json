@@ -1,6 +1,6 @@
 {
   "api_version": "openllmproxy.dev/plugin-index/v1",
-  "published_at": "2026-12-19T04:22:15Z",
+  "published_at": "2026-12-19T10:44:36Z",
   "plugins": [
     {
       "name": "codex",
@@ -10,6 +10,21 @@
       "repository": "https://github.com/tyk-swe/olp",
       "path": "internal/code/auth/codex/plugin",
       "releases": [
+        {
+          "version": "0.1.0",
+          "digest": "a32ae90edabfee5e8f76c83634c5983430f19cd08182934df6e56461ebc7bd98",
+          "abi_version": 2,
+          "size_bytes": 5370142,
+          "origins": [
+            "https://auth.openai.com",
+            "https://chatgpt.com"
+          ],
+          "profiles": [
+            "codex-subscription"
+          ],
+          "commit": "1bda775dd7793c21e3d18d6b858e5d84c3592d42",
+          "reviewed_at": "2026-12-19T10:43:22Z"
+        },
         {
           "version": "0.1.0",
           "digest": "2c6a85ee3bcb235b8d56461b3b5218f904ae59f61bf61f59357b7d31ede09ec8",
@@ -172,6 +187,24 @@
       "releases": [
         {
           "version": "0.1.0",
+          "digest": "0751e0227b954dc1f494acde6407ac9b496272c4ae405b9b6531736e1f69c1e0",
+          "abi_version": 2,
+          "size_bytes": 5156868,
+          "origins": [
+            "https://api.kimi.ai",
+            "https://api.kimi.com",
+            "https://www.kimi.ai",
+            "https://www.kimi.com"
+          ],
+          "profiles": [
+            "kimi-code",
+            "kimi-code-cn"
+          ],
+          "commit": "1bda775dd7793c21e3d18d6b858e5d84c3592d42",
+          "reviewed_at": "2026-12-19T10:43:43Z"
+        },
+        {
+          "version": "0.1.0",
           "digest": "369a183011105a373f3c4f73cfe9132d50b733b39e01ad9a3d68e458633f2f94",
           "abi_version": 2,
           "size_bytes": 5157013,
@@ -252,6 +285,24 @@
       "repository": "https://github.com/tyk-swe/olp",
       "path": "internal/code/plans/minimax-plan",
       "releases": [
+        {
+          "version": "0.1.0",
+          "digest": "0c23abaad36802bf094e0bd31b673fffb49303d08765ed8f7743f2eca5f05744",
+          "abi_version": 2,
+          "size_bytes": 5157047,
+          "origins": [
+            "https://api.minimax.cn",
+            "https://api.minimax.io",
+            "https://platform.minimax.cn",
+            "https://platform.minimax.io"
+          ],
+          "profiles": [
+            "minimax-plan",
+            "minimax-plan-cn"
+          ],
+          "commit": "1bda775dd7793c21e3d18d6b858e5d84c3592d42",
+          "reviewed_at": "2026-12-19T10:44:07Z"
+        },
         {
           "version": "0.1.0",
           "digest": "45a0829ba8531f769582727f230b830b460c7bbfbb85f099cabf2196b5362efc",
@@ -336,6 +387,20 @@
       "releases": [
         {
           "version": "0.1.0",
+          "digest": "48dd23ed9b89796a26079d689bf2b4039f820e6602f6d9adfced4de04335ab6b",
+          "abi_version": 2,
+          "size_bytes": 5155126,
+          "origins": [
+            "https://opencode.ai"
+          ],
+          "profiles": [
+            "opencode-go"
+          ],
+          "commit": "1bda775dd7793c21e3d18d6b858e5d84c3592d42",
+          "reviewed_at": "2026-12-19T10:44:22Z"
+        },
+        {
+          "version": "0.1.0",
           "digest": "29ec8146d972c1a764b97f54425c2a18e8439e36fd7f971e4b2c5924edec7181",
           "abi_version": 2,
           "size_bytes": 5155256,
@@ -402,6 +467,21 @@
       "releases": [
         {
           "version": "0.1.0",
+          "digest": "7c5c5c2be6c74b5a9024c51798bdd5234e644c4edd1f477c9e903ac9ea5dfaba",
+          "abi_version": 2,
+          "size_bytes": 5155370,
+          "origins": [
+            "https://amr-link.open-design.ai",
+            "https://open-design.ai"
+          ],
+          "profiles": [
+            "opendesign-go"
+          ],
+          "commit": "1bda775dd7793c21e3d18d6b858e5d84c3592d42",
+          "reviewed_at": "2026-12-19T10:44:27Z"
+        },
+        {
+          "version": "0.1.0",
           "digest": "fdf966e57db32c68f6330532426d644874d4303c62de52eeaebb2bde9ef5bfb9",
           "abi_version": 2,
           "size_bytes": 5155508,
@@ -425,6 +505,24 @@
       "repository": "https://github.com/tyk-swe/olp",
       "path": "internal/code/plans/qwen-token-plan",
       "releases": [
+        {
+          "version": "0.1.0",
+          "digest": "affde6ddb26b1a1f8f9b56d55ef35d055201fd1fcb99ada65ce35ace9a76a05f",
+          "abi_version": 2,
+          "size_bytes": 5157293,
+          "origins": [
+            "https://bailian.console.aliyun.com",
+            "https://modelstudio.console.alibabacloud.com",
+            "https://token-plan.ap-southeast-1.maas.aliyuncs.com",
+            "https://token-plan.cn-beijing.maas.aliyuncs.com"
+          ],
+          "profiles": [
+            "qwen-token-plan",
+            "qwen-token-plan-cn"
+          ],
+          "commit": "1bda775dd7793c21e3d18d6b858e5d84c3592d42",
+          "reviewed_at": "2026-12-19T10:44:31Z"
+        },
         {
           "version": "0.1.0",
           "digest": "20975a077ba710efda0f70d43693fb896c982881e10b201ef77468ec7770d1ef",
@@ -507,6 +605,23 @@
       "repository": "https://github.com/tyk-swe/olp",
       "path": "internal/code/plans/zai-coding",
       "releases": [
+        {
+          "version": "0.1.0",
+          "digest": "cc99de83337704bb0ceaa70ebd94015ea90dcaec7cd9c6ea9ec50e949924d345",
+          "abi_version": 2,
+          "size_bytes": 5156307,
+          "origins": [
+            "https://api.z.ai",
+            "https://open.bigmodel.cn",
+            "https://z.ai"
+          ],
+          "profiles": [
+            "bigmodel-coding-plan",
+            "zai-coding-plan"
+          ],
+          "commit": "1bda775dd7793c21e3d18d6b858e5d84c3592d42",
+          "reviewed_at": "2026-12-19T10:44:36Z"
+        },
         {
           "version": "0.1.0",
           "digest": "4b88727e2363e6e6018f7db9febeace9455f5182a011283cd15ee4ea9b1393ea",

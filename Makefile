@@ -4,7 +4,7 @@ SHELL := bash
 VERSION := $(shell node -p "require('./package.json').version")
 LDFLAGS = -X main.Version=$(VERSION)
 
-AIR_VERSION := v1.67.5
+AIR_VERSION := v1.68.0
 SIGNED_DOCUMENTS = internal/providers/catalog/catalog.json internal/plugins/index/index.json
 GOFMT_PATHS = \
 	cmd guardrails inference internal management plugin \
@@ -84,7 +84,7 @@ test: ## Run every tier, cheapest first
 test-unit: ## Run both unit suites at once
 	$(MAKE) -j2 --output-sync=target test-unit-go test-unit-console
 
-test-unit-go: ## Run every untagged Go test
+test-unit-go: ## Run Go tests in the default build
 	go test -mod=readonly -count=1 -shuffle=on -vet=off -timeout=10m ./...
 
 test-unit-console: ## Run the console unit tests

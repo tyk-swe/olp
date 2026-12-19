@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-FROM golang:1.27.5-trixie@sha256:0927a69e8e51ee2a7c8a9eebd81faf0dc9b363f3192a7e84f8c9b41635565f3c AS go-build
+FROM golang:1.27.5-trixie@sha256:7431b4b97b9492df0caa432bb1ea7f2c82c7018d2f7a19ae682695d521b74ac2 AS go-build
 ARG TARGETARCH
 ARG BUILDKIT_SBOM_SCAN_STAGE=true
 WORKDIR /src
@@ -26,9 +26,9 @@ ldd /out/olp > /out/native-link.txt
 cp internal/domain/operations/tokenization/estimate/ranks/LICENSE /out/TIKTOKEN-LICENSE
 EOF
 
-FROM node:26.15.0-alpine@sha256:86e5f875d14818ce8131f24a3e8936c20694140045b8f03b645e60534852424e AS node
+FROM node:26.15.1-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS node
 
-FROM ghcr.io/pnpm/pnpm:12.29.0-alpine@sha256:8d85b4dffb4b325c009f4819ab10ac24b240d8bef894e54acc07351ecf926a85 AS console-build
+FROM ghcr.io/pnpm/pnpm:12.30.1-alpine@sha256:1443aab87df6cdd11036df204751e92238a136d08a82869b4dd27d5d4c675c13 AS console-build
 ARG BUILDKIT_SBOM_SCAN_STAGE=true
 ENV CI=true
 WORKDIR /src

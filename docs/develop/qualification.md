@@ -61,15 +61,12 @@ through the guardrails package and the gateway slice. Against the real binary in
 revisions, policies, attachments, evaluation, synthetic fixture runs, retirement
 and audit records, while its `testGuardrailPluginPins` helper verifies that a
 confined guardrail plugin digest pinned by an active or retired guardrail
-definition refuses uninstall with `plugin_pinned`. For capture,
-`tests/integration/capture_delivery_test.go` verifies capture admission,
-delivery and `capture.delivered` auditing against real PostgreSQL, while
-`TestCapturePolicyExpiryLifecycle` in `tests/e2e/capture_journey_test.go`
-exercises enabling capture, setting and updating capture policy expiry in UTC,
-clearing expiry and verifying audit rows against the real binary. In the browser
-tier, one Playwright journey builds a keyword guardrail and tries it. Validate
-other capture and guardrail flows by running the affected functionality
-directly.
+definition refuses uninstall with `plugin_pinned`. Run it as part of
+`./scripts/test-e2e.sh api -run TestManagementIsolationSweep/guardrail_journey`.
+The [capture journey](../../tests/e2e/capture_journey_test.go) enables capture,
+sets, updates and clears policy expiry in UTC, and verifies the audit rows.
+Check delivery to a sink, the `capture.delivered` audit event and the console
+guardrail workflow directly when changing them.
 
 ### Guardrail vendor inventory
 
@@ -87,11 +84,10 @@ compatibility or live-service proof.
 | --- | --- |
 | **V** | [`TestCloudContracts`](../../internal/guardrails/vendor/cloud_test.go), covering six local fake request, auth and verdict contracts. |
 | **B** | [`engine_test.go`](../../internal/guardrails/engine_test.go) and [`registry_test.go`](../../internal/guardrails/registry_test.go), covering bounded built-in detector, engine and `typesafe` workflow fixtures. |
-| **M** | [`guardrails_test.go`](../../internal/gateway/kernel/guardrails_test.go) and [`runner_test.go`](../../internal/guardrails/external/runner_test.go), covering `model` and `decision_model` routing, child accounting, deduplication, authorization and recursion checks. |
-| **W** | [`runner.go`](../../internal/guardrails/external/runner.go) shared webhook implementation and parallel evaluation fixtures in [`guardrails_test.go`](../../internal/gateway/kernel/guardrails_test.go). |
+| **M** | `model` and `decision_model` [share a parser](../../internal/guardrails/spec.go). [Gateway tests](../../internal/gateway/kernel/guardrails_test.go) cover `decision_model` routing and child accounting. [Runner tests](../../internal/guardrails/external/runner_test.go) check recursion handling. |
 | **N** | [`vendor_test.go`](../../internal/guardrails/vendor/vendor_test.go) and family tests in [`vendor`](../../internal/guardrails/vendor), testing native HTTP authentication, phase, request, verdict, replacement and malformed-response contracts locally. |
 | **L** | [`tool_permission_test.go`](../../internal/guardrails/tool_permission_test.go) and [`code_execution_test.go`](../../internal/guardrails/code_execution_test.go), testing local ordered permission rules and executable-code detection. |
-| **S** | [`semantic_test.go`](../../internal/guardrails/semantic_test.go) and gateway regression checks covering bounded embedding batches, cosine comparison, authorization, accounting and recursion. |
+| **S** | [Semantic tests](../../internal/guardrails/semantic_test.go) cover embedding inputs and similarity. [Gateway tests](../../internal/gateway/kernel/guardrails_test.go) check verdicts and accounting on strict and transformed routes. |
 
 Actions below are engine capabilities on admitted surfaces (`mask` is
 synchronous input only, enforcing transforms require transformed routes, and
@@ -175,21 +171,13 @@ live vendor qualification for each HTTP adapter.
 ## Operator ecosystem
 
 Management contract generation and the in-process authorization golden matrix
-run pre-merge, keeping contract shape and route admission covered. The
-end-to-end API tier in [testing](../../tests/README.md#end-to-end-tier) covers
-port collision retries and split-mode listener boundaries, restricted runtime
-database role grants and Valkey-less epoch recovery, first-run bootstrap setup,
-origin and CSRF transport guards, route publication to durable usage, playground
-streaming, management write idempotency, ETag preconditions and audit trails,
-secured owner read and cross-project isolation sweeps with guardrail and
-configuration promotion journeys, plus provider lifecycle, billing imports,
-capture policy expiry, code accounts and budgets, route fixture comparisons,
-identity writes, key overlap and pause, and SCIM provisioning. The browser
-end-to-end tier also covers first-run setup, provider activation, route
-publishing, sign-in, bookmarks, branding, API keys, usage, touch and keyboard
-inspection of hourly traffic on Overview, unary and streamed playground
-requests and keyword guardrails. Other operator workflows against
-real services have no automated coverage.
+run pre-merge, keeping contract shape and route admission covered. See the
+[end-to-end tier](../../tests/README.md#end-to-end-tier) for the gateway,
+management and browser journeys. The [API tests](../../tests/e2e) also cover
+provider lifecycle, billing imports, code accounts and plugin runners,
+pausing keys with overlapping secrets, and SCIM group updates after project
+deletion. List the current API tests with
+`go test -tags e2e -list '^Test' ./tests/e2e`.
 
 ## Code-mode qualification
 

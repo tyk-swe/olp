@@ -17,9 +17,9 @@ Report suspected vulnerabilities privately through the
 | Private listener | Health probes and metrics | Unauthenticated by design. Bind it to a private interface and restrict it with the chart's NetworkPolicy. |
 | OLP to PostgreSQL | All durable state | Bearer credentials are stored only as digests and other secrets only sealed by the master key ring. See [secrets](#secrets) and [database role separation](#database-role-separation). |
 | OLP to Valkey | Limits, routing hints and accounting events | Carries metadata and never credentials or content. Installations sharing one Valkey stay isolated by namespace. |
-| OLP to providers | Inference and management calls | [Provider egress](#egress) validates every destination and pins every dial, and provider errors are scrubbed of the credentials OLP sent. |
-| OLP to identity provider | OIDC discovery, tokens and keys, plus declared SAML metadata | Identity egress applies the provider denylist with no operator exceptions. |
-| Operator to CLI | [Remote administration](../operate/automation.md), recovery, key rotation and `doctor` | Remote commands use a mounted scoped management token and HTTPS. Local maintenance requires protected secret files and database access. |
+| OLP to providers | Inference and management calls | [Provider egress](#egress) validates destinations according to the configured policy. OLP scrubs applied credentials from provider errors. |
+| OLP to identity provider | OIDC discovery, tokens and keys, plus declared SAML metadata | [Identity egress](#egress) shares the provider policy and its exceptions. |
+| Operator to CLI | [Remote administration](../operate/automation.md), recovery, key rotation and `doctor` | Use a scoped management token and HTTPS for remote commands. Local maintenance needs database access and the relevant installation secrets. |
 
 ## Principals
 
@@ -121,17 +121,16 @@ reauthorize every five seconds.
 
 | Surface | Where the key is read |
 | --- | --- |
-| OpenAI and native routes | `Authorization: Bearer` |
+| OpenAI and native routes | `Authorization: Bearer`, then `Api-Key`. Paths under `/v1/` also accept `X-Api-Key` when `Authorization` is absent and `Api-Key` is empty. |
 | Anthropic | `Authorization: Bearer`, otherwise `X-Api-Key` |
 | Gemini | `Authorization: Bearer`, otherwise `X-Goog-Api-Key`, otherwise the `key` query parameter |
-| Gemini Live | Exactly one of `Authorization: Bearer`, `X-Goog-Api-Key` or the `key` query parameter |
 | Bedrock | `X-OLP-API-Key`, otherwise a non-SigV4 bearer token, because OLP never verifies AWS signatures |
 
 `gateway/ingress/credentials.go` owns the OpenAI, Anthropic, Gemini HTTP and
 Bedrock locations and their precedence. `ingress.GeminiClientKey` in the same
-file owns Gemini Live (and Gemini Interactions) key validation, refusing
-duplicate headers, duplicate query parameters or competing locations instead of
-silently selecting one.
+file checks Gemini Live and Interactions requests. It rejects malformed query
+strings and, when using the query as the credential source, repeated `key`
+parameters.
 
 A retained resource, such as a stored response, file, batch, continuation or
 video job, is usable only by the key that created it, through a route that key
@@ -155,8 +154,9 @@ Batch tables (`batch_settlements`, `batch_settlement_results` and
 lines. Gemini resumable upload URLs are sealed under the upload-session resource
 and are never returned from management metadata.
 
-OLP holds two keys, both mounted from files that other users cannot read. The
-authentication key computes HMAC-SHA256 digests, each bound to the installation
+OLP accepts the authentication key and master key ring inline or from files.
+Prefer private mounts through `OLP_AUTH_HMAC_KEY_FILE` and `OLP_MASTER_KEY_FILE`.
+The authentication key computes HMAC-SHA256 digests, each bound to the installation
 and to one digest purpose. Sessions, API keys, management tokens and invitations
 are stored only as digests, and CSRF, recent-authentication and OIDC state
 proofs are digests of their session or flow. The master key ring seals every
@@ -166,13 +166,18 @@ stored record before anything else runs, and
 [rotation](../operate/operations.md#master-key-rotation-and-recovery) re-seals
 records in bounded batches.
 
-Wrapped data keys are unwrapped at startup through workload identity and the
-provider egress policy. External provider versions contain immutable store
-metadata rather than sealed copies, and the sole runtime credential source
-bounds their cache and reports unavailable versions in route plans. Expired
-values and sealed credentials cannot substitute for an unavailable pinned
-reference. See [external secrets](../operate/external-secrets.md) for identity,
-rotation and recovery.
+OLP unwraps data keys at startup using workload identity. The
+[store clients](../../internal/platform/secrets/store/client.go) use the
+default HTTP transport for cloud stores. Vault uses the provider egress policy
+and refuses redirects.
+
+External provider credentials store a reference. Pin a specific store version
+to preserve the same secret across lookups. An empty version, `latest` or
+`AWSCURRENT` [selects the current value](../../internal/platform/secrets/store/reference.go),
+which can change when the cache refreshes. Expired values and sealed credentials
+cannot substitute for an unavailable reference. See
+[external secrets](../operate/external-secrets.md) for identity, rotation and
+recovery.
 
 `internal/platform/secrets/purpose.go` declares every purpose, and only that
 package can construct one, so no digest or ciphertext names an ad hoc purpose.
@@ -239,14 +244,18 @@ that a service operates under this restricted role.
 
 ## Egress
 
-Provider egress (`internal/platform/egress`) requires HTTPS unless an operator
-lists the host, refuses addresses outside public unicast unless an operator
-lists the network, rejects a host when any DNS answer is unsafe, dials only the
-validated addresses, refuses redirects and requires TLS 1.2 or newer. Processes
-log a warning at startup whenever operator exceptions are configured.
+The [egress policy](../../internal/platform/egress/egress.go) permits HTTP and
+private addresses by default. Standard HTTP clients can use environment proxies.
+[Startup](../../cmd/olp/run.go) applies the same policy to identity requests.
 
-Identity egress uses the same address rules with no exceptions, so provider
-settings cannot weaken it.
+With `OLP_EGRESS_STRICT=true`, the policy requires HTTPS for hosts outside
+`OLP_PROVIDER_EGRESS_ALLOW_HTTP_HOSTS` and blocks non-public addresses outside
+`OLP_PROVIDER_EGRESS_ALLOW_CIDRS`. The resolver filters out disallowed
+addresses and fails if none remain. Standard clients ignore environment proxies
+in this mode and revalidate redirect destinations. Processes log a warning
+when strict mode has exceptions.
+The shared HTTP client stops at the tenth redirect. Raw provider connections
+return the redirect response to their caller.
 
 For credential redaction, every credential OLP applies to a provider request is
 recorded for that request, and every provider-derived error message, type and
@@ -276,7 +285,7 @@ worker reads them to fetch invoice data. Configuration apply can decrypt a
 stored credential to compare it internally with a supplied binding. Clients
 cannot read billing credentials, and the credentials are not exported or used
 for inference. Stripe meter posts and billing export reads use the provider
-egress policy, so `OLP_PROVIDER_EGRESS_*` exceptions govern them like provider
+egress policy, so strict-mode exceptions govern them like provider
 traffic. Cloud authentication depends on the selected credential mode. See
 [FinOps](../operate/finops.md) for source-specific credentials and egress.
 
@@ -291,7 +300,7 @@ as handled responses.
 | Every response | `X-Content-Type-Options: nosniff` and `Strict-Transport-Security` when `OLP_PUBLIC_ORIGIN` is HTTPS |
 | Management API (`/api/` and `/scim/`) | `Cache-Control: no-store`, `Referrer-Policy: no-referrer`, `Cross-Origin-Resource-Policy: same-origin`, `X-Frame-Options: DENY`, `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'` |
 | Console | Its script-hashed `Content-Security-Policy`, `Referrer-Policy: same-origin`, `Cross-Origin-Opener-Policy` and `Cross-Origin-Resource-Policy: same-origin`, `X-Frame-Options: DENY`, and a `Permissions-Policy` denying device features |
-| Inference | `Cache-Control: no-store`, with CORS only for `OLP_GATEWAY_CORS_ALLOWED_ORIGINS` |
+| Inference | `Cache-Control: no-store`. `OLP_GATEWAY_CORS_ALLOWED_ORIGINS` accepts exact origins, wildcard subdomains or `*`. The gateway echoes a matching origin and sets `Vary: Origin`. |
 
 Browser sessions use `__Host-` cookies that are `Secure` and `SameSite=Lax`.
 Unsafe management requests need the configured `Origin` and a CSRF proof, and
@@ -318,7 +327,7 @@ while project boundaries separate members' access within the installation and
 installation-wide principals see every project. Bedrock clients authenticate to
 OLP with an API key rather than AWS signatures.
 
-Notification webhooks refuse redirects like other egress clients, and the OTLP
+Notification webhooks use the shared egress client, and the OTLP
 exporter connects to its configured endpoint with its own client. Notification
 bodies carry metadata only, including events, rule subjects, windows and
 amounts, and never request content, credentials or secret material. Channel
@@ -333,12 +342,13 @@ Captured content never enters the database, Valkey, logs or spans and is
 delivered only to the operator-configured sink.
 
 Provider authentication may reach cloud metadata endpoints to obtain workload
-identity for AWS, Azure and Google providers. Google metadata requests go to
-`169.254.169.254`. Inference honors a `GCE_METADATA_HOST` override only when the
-egress policy permits that host, so a hostname such as `metadata.google.internal`
-must be listed in `OLP_PROVIDER_EGRESS_ALLOW_HTTP_HOSTS`. Billing imports reach
-only the fixed address, so Google ADC fails there while the override names
-another host.
+identity for AWS, Azure and Google providers. The [Google credential source](../../internal/connectors/cloud/google.go)
+looks for `GOOGLE_APPLICATION_CREDENTIALS`, then the local gcloud credentials
+file, before trying metadata. In strict mode, inference needs an HTTP exception
+for a `GCE_METADATA_HOST` override like `metadata.google.internal` and a permitted
+destination address. The [billing transport](../../internal/connectors/cloud/transport.go)
+routes recognized metadata hosts separately from other destinations, so test
+overrides in each process that relies on them.
 
 Local password authentication with enrolled or required MFA cannot create a
 session until its challenge is completed. Enrollment rotates the current

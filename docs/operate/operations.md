@@ -130,7 +130,7 @@ Separate upstream or probe failures from local admission or rollout regressions.
 
 ### OpenAI-compatible capability certification
 
-[Review, certify, and activate](../use/routing.md#provider-lifecycle) exact model and operation tuples. Re-certify after transport or semantic changes and validate credential rotation because capability claims alone never qualify a provider.
+[Review and activate](../use/routing.md#provider-lifecycle) the enabled models and their capabilities. Test each required operation, surface and mode after transport, credential or model changes. A declared capability alone does not demonstrate provider behavior.
 
 ## Backup and restore
 
@@ -222,7 +222,7 @@ Budget time-zone changes take effect at future period boundaries rather than res
 
 Before enforcing local MFA, enroll at least one working factor and store one-use recovery codes outside the browser. Security keys require the configured HTTPS DNS public origin (localhost is the development exception). Keep the relying-party hostname stable across deployment migrations, using TOTP or a recovery code if a key cannot operate on the current origin. Recovering a factor still requires the account password for a new local session.
 
-A standard offline password reset leaves MFA enabled. Run `olp account reset-password EMAIL PASSWORD_FILE --reset-mfa [flags]` only for an operator-approved factor reset. It invalidates enrolled factors, recovery codes, and active sessions, records `user.mfa_recover`, and keeps the required-MFA policy active so the next password sign-in prompts for fresh factor enrollment. See [local MFA and account recovery](../use/access.md#local-multi-factor-authentication) for proof protocol, storage details, and file permissions.
+A standard offline password reset leaves MFA enabled. Run `olp account reset-password EMAIL [PASSWORD_FILE] --reset-mfa [flags]` only for an operator-approved factor reset. Omit the password file for a hidden terminal prompt, or pass `-` to read from standard input. The factor reset invalidates enrolled factors, recovery codes, and active sessions, records `user.mfa_recover`, and keeps the required-MFA policy active so the next password sign-in prompts for fresh factor enrollment. See [local MFA and account recovery](../use/access.md#local-multi-factor-authentication) for proof protocol, storage details, and recovery instructions.
 
 SAML operators should register the console's stable public origin and current SP signing certificate with the identity provider, preserve the sealed-key inventory in backups, and retain an independent owner recovery path. Rotating the signing key invalidates in-flight flows and requires updating the public certificate at the IdP. Never work around callback issues by weakening session `SameSite` settings or accepting unsigned assertions. See [SAML console sign-in](../use/access.md#saml-console-sign-in) for supported bindings, expiry, promotion, and recovery rules.
 

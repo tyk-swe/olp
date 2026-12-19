@@ -6,7 +6,7 @@ import type { ExternalCredentialReference } from './credentials.js';
 const stores: readonly string[] = EXTERNAL_CREDENTIAL_STORES;
 export function parseExternalReference(value: string): Validation<ExternalCredentialReference, never> {
   const parsed = parseJson(value);
-  if (!parsed.ok) return formProblem('Enter a JSON object with store, secret_id and immutable version.');
+  if (!parsed.ok) return formProblem('Enter a JSON object with store, secret_id and version.');
   const reference = parsed.value;
   if (!reference || typeof reference !== 'object' || Array.isArray(reference))
     return formProblem('Enter an external credential reference object.');
@@ -19,7 +19,7 @@ export function parseExternalReference(value: string): Validation<ExternalCreden
     typeof fields.version !== 'string' ||
     !fields.version.trim()
   )
-    return formProblem('Choose a supported store, secret ID and immutable version.');
+    return formProblem('Choose a supported store, secret ID and version.');
   const region = typeof fields.region === 'string' && fields.region.trim() ? fields.region.trim() : undefined;
   const field = typeof fields.field === 'string' && fields.field.trim() ? fields.field.trim() : undefined;
   const store = fields.store as ExternalCredentialReference['store'];

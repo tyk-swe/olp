@@ -1,7 +1,7 @@
 # OpenLLMProxy
 
 OpenLLMProxy, or OLP, is a self-hosted AI gateway and control plane. It lets a
-team connect model providers, certify the exact capabilities it will serve,
+team connect model providers, declare or certify model capabilities,
 publish stable route names and manage access, budgets and attempt-level
 accounting from one installation.
 
@@ -22,8 +22,9 @@ docker compose -f deploy/compose.yaml -f deploy/compose.build.yaml up --build -d
 docker compose -f deploy/compose.yaml exec olp olp setup-token
 ```
 
-Open the printed setup link and create the first owner. On a fresh install
-the console is available before the gateway passes its first readiness check.
+Open the printed setup link and paste the token to create the first owner.
+On a fresh install the console is available before the gateway passes its
+first readiness check.
 Follow [Getting Started](docs/getting-started.md#connect-and-activate-a-provider)
 to activate a provider, publish a route and issue a key. Clients use the route
 slug as their model name.

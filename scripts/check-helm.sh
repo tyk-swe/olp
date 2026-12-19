@@ -15,7 +15,7 @@ kubeconform() {
 
 helm lint deploy/helm
 helm lint deploy/helm -f deploy/helm/values.production.yaml
-for version in 1.27.0 1.37.4; do
+for version in 1.27.0 1.38.0; do
   helm template olp deploy/helm --kube-version "$version" | kubeconform "$version"
   helm template olp deploy/helm --kube-version "$version" -f deploy/helm/values.production.yaml | kubeconform "$version"
 done

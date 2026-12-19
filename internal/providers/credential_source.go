@@ -23,7 +23,7 @@ func decodeCredential(plain *string, reference *store.Reference) (secrets.Creden
 		return secrets.Sealed{Secret: strings.TrimRight(*plain, "\r\n")}, nil
 	case reference != nil:
 		if reference.Validate() != nil {
-			return nil, problem.Invalid("credential_reference", "Use an immutable, version-pinned external credential reference.")
+			return nil, problem.Invalid("credential_reference", "Use a valid external credential reference for the selected store.")
 		}
 		return secrets.External{Reference: *reference}, nil
 	}
@@ -31,7 +31,7 @@ func decodeCredential(plain *string, reference *store.Reference) (secrets.Creden
 }
 
 // External references spend the installation's workload authority. An
-// installation operator must approve the exact version for this provider;
+// installation operator must approve the reference for this provider;
 // project managers may use approved versions but cannot introduce references.
 func authorizeCredential(p authz.Principal, source secrets.Credential) error {
 	if _, external := source.(secrets.External); external {

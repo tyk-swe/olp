@@ -106,7 +106,8 @@
               <strong>
                 Version {credential.version}
               </strong>{#if credential.external_reference}<small>
-                  {credential.external_reference.store} · pinned store version {credential.external_reference.version}
+                  {credential.external_reference.store} · store version {credential.external_reference.version ||
+                    'latest'}
                 </small>{/if}<small>
                 {formatDate(credential.created_at)}
               </small>{#if credential.grant}<small>

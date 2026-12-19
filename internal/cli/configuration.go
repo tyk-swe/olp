@@ -92,7 +92,7 @@ func (runner Runner) configuration(ctx context.Context, args []string) error {
 		decoder := json.NewDecoder(bytes.NewReader(data))
 		decoder.UseNumber()
 		if decoder.Decode(&externalBindings) != nil {
-			return errors.New("external bindings file must be an object of pinned references")
+			return errors.New("external bindings file must be an object of external secret references")
 		}
 	}
 	encodedBindings, err := json.Marshal(externalBindings)

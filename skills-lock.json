@@ -8,15 +8,15 @@
       "sourceType": "github"
     },
     "full-send": {
-      "commit": "1b7c50ecfdd85154180fa0282a75a7f635ea451e",
-      "computedHash": "f6497e8960cc1cf42827f99ae01eda49b6f79ae42ef8085a326d4d18cf2f0245",
+      "commit": "b4260d887cf22bd26617cdf86847138577d46414",
+      "computedHash": "2ac352684c06c240232a4102b11c8a7a8789e155e08fb1817d688ed99c012d56",
       "skillPath": "skills/full-send/SKILL.md",
       "source": "t3dotgg/tstack",
       "sourceType": "github"
     },
     "full-stop": {
-      "commit": "1b7c50ecfdd85154180fa0282a75a7f635ea451e",
-      "computedHash": "47354e492c2ea1c899c2c83e573ba555c0472cd326de7ac33179cb83225e8482",
+      "commit": "b4260d887cf22bd26617cdf86847138577d46414",
+      "computedHash": "b59c8daf23b4f18e1f07fbfa2f8e45b95d9fd26b4b5d6bfd4741de30b0acacd5",
       "skillPath": "skills/full-stop/SKILL.md",
       "source": "t3dotgg/tstack",
       "sourceType": "github"
@@ -29,8 +29,8 @@
       "sourceType": "github"
     },
     "modernize": {
-      "commit": "11e37a74d0a6868c121cd0910ab2b3bd9873b92a",
-      "computedHash": "01aceb93a7408157fc0038bc3e84e698e163ff4330a6da9f6358487ce8af3ddd",
+      "commit": "b4260d887cf22bd26617cdf86847138577d46414",
+      "computedHash": "0dfcef28bf1f2455748351c498ca3b67fc75e9cdf59524430c909c3965fdcd33",
       "skillPath": "skills/modernize/SKILL.md",
       "source": "t3dotgg/tstack",
       "sourceType": "github"

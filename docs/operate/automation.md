@@ -24,9 +24,12 @@ olp providers list
 olp routes list
 ```
 
-The URL is an origin, without `/api/v1`. HTTPS is required except on loopback.
-The client refuses redirects and rereads the token file for each request.
-Credentials are never passed as arguments or printed in errors.
+Use an HTTP or HTTPS origin without `/api/v1`. Use HTTPS for production.
+The client refuses redirects. The `--url` flag overrides `OLP_MANAGEMENT_URL`.
+Token sources in descending priority are `--token`, `OLP_MANAGEMENT_TOKEN_FILE`
+and `OLP_MANAGEMENT_TOKEN`. Prefer a mounted file to keep tokens out of shell
+history and process arguments. The CLI reads it when creating the client
+and reuses the token across pages.
 
 ### Generated commands
 
@@ -58,8 +61,9 @@ Path values are positional in contract order, or passed with `--path NAME=VALUE`
 Queries use repeatable `--query NAME=VALUE` for distinct names. Current
 generated query parameters are scalar strings, integers or booleans, and
 repeated values for one name are refused. Optional null values are omitted by
-the Go client, while zero and false remain explicit values. JSON requests use
-`--body-file FILE` (up to 4 MiB), and output goes to stdout or `--output FILE`.
+the Go client, while zero and false remain explicit values. Supply a JSON
+body of up to 4 MiB with `--body-file FILE`, `--body-file -` for standard
+input, or `--body JSON`. Output goes to stdout or `--output FILE`.
 Output files are replaced atomically with owner-only permissions. The server
 validates schemas and project access just as it does for the console.
 
@@ -288,7 +292,7 @@ olp config apply --plan-file plan.json \
   --idempotency-key DEPLOYMENT_KEY
 ```
 
-`--file` accepts the export envelope or its `document` object. Secret bindings (`--bindings-file`) map artifact credential references to secret strings (static provider secrets, `billing_import` credentials, and managed sink signing keys). External bindings (`--external-bindings-file`) map credential references to destination pinned external secret references (see [external secrets](external-secrets.md#configuration-promotion)). Code bindings (`--code-bindings-file`) map exported code-mode references to destination UUIDs. All binding files are sent only to the destination and are **never saved in the plan**, so supply the same binding files at both stages. The console **Import & export** tab under Settings clears entered secrets whenever the artifact changes.
+`--file` accepts the export envelope or its `document` object. Secret bindings (`--bindings-file`) map artifact credential references to secret strings (static provider secrets, `billing_import` credentials, and managed sink signing keys). External bindings (`--external-bindings-file`) map credential references to destination-specific external secret references (see [external secrets](external-secrets.md#configuration-promotion)). Code bindings (`--code-bindings-file`) map exported code-mode references to destination UUIDs. All binding files are sent only to the destination and are **never saved in the plan**, so supply the same binding files at both stages. The console **Import & export** tab under Settings clears entered secrets whenever the artifact changes.
 
 Saved plans use CLI format version 1 and are capped at 32 MiB. They record the
 destination origin and `destination_digest`, `external_bindings_digest`,
@@ -361,16 +365,17 @@ The native `openai`, `anthropic` and `gemini` names accept `--format javascript`
 `python` or `go` in addition to their default shell environment. Python exports
 `client` and `model_name`, and Go produces a formatted `olpclient` package with
 `New` and `Model`. Code formats set explicit keys and base URLs instead of
-depending on SDK-specific environment behavior. OpenAI loopback Go setup opts
-into plain HTTP only after the CLI's origin validation. Official SDKs keep their
-default retry policies. Generated files never contain the key value.
+depending on SDK-specific environment behavior. Use an HTTPS origin for
+production clients. Official SDKs keep their default retry policies.
+Generated files never contain the key value.
 
 ### Codex setup for Code Mode
 
 `olp code-setup` manages the local Codex CLI TOML configuration at
-`$CODEX_HOME/config.toml` (or `~/.codex/config.toml`, up to 4 MiB, which must
-be a regular file and never a symlink) against a published Code Mode route via
-`get_code_client_configuration`. Set `ROUTE_ID` to the published route UUID.
+`$CODEX_HOME/config.toml` (or `~/.codex/config.toml`) against a published Code
+Mode route via `get_code_client_configuration`. Existing files must resolve
+to a regular file of at most 4 MiB. For a symlink, the CLI updates its target
+and preserves the link. Set `ROUTE_ID` to the published route UUID.
 Preview the change before writing to the local configuration.
 
 ```sh

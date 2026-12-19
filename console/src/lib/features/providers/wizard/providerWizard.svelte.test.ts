@@ -160,13 +160,13 @@ describe('provider wizard', () => {
     await wizard.fill();
     wizard.target.querySelector<HTMLInputElement>('input[type="checkbox"]')?.click();
     flushSync();
-    const reference = wizard.textarea('Pinned external credential reference');
+    const reference = wizard.textarea('External credential reference');
     setFieldValue(reference, '{broken');
 
     submitForm(wizard.target);
 
     await eventually(() =>
-      expect(reportedError(reference)).toBe('Enter a JSON object with store, secret_id and immutable version.')
+      expect(reportedError(reference)).toBe('Enter a JSON object with store, secret_id and version.')
     );
     expect(create).not.toHaveBeenCalled();
   });

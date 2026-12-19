@@ -1,8 +1,8 @@
 # Contributing
 
 Use the toolchain selected by [go.mod](go.mod) (Go 1.27.5), [`.nvmrc`](.nvmrc)
-(Node.js 26) and the [workspace package manager](package.json) (pnpm 12.29.0).
-The declared minimums are Go 1.26.0, Node.js 22.22.2 and pnpm 10.26.0.
+(Node.js 26) and the [workspace package manager](package.json) (pnpm 12.30.1).
+The declared minimums are Go 1.27.0, Node.js 22.22.2 and pnpm 10.26.0.
 Go builds and checks also need a C compiler, linker and glibc development
 headers. Release platforms are native Linux amd64 and arm64. macOS and musl
 are unqualified.
@@ -28,8 +28,9 @@ qualification also needs [the sandbox and pinned clients](docs/develop/qualifica
 | `make test-fuzz` | Generate inputs for each [Go fuzz target](tests/README.md#go-fuzzing) for 10 seconds by default |
 | `make qualify-code` | Code mode fixture qualification lanes (release gate) in disposable Docker containers, in [tests/README.md](tests/README.md#qualification-lanes) |
 | `make api` | Generate Go and TypeScript types without building the gateway |
-| `make build` | Versioned `.local/bin/olp` plus separate `console/build` assets |
+| `make build` | Build the versioned `.local/bin/olp`, the provider runner and separate `console/build` assets |
 | `make build-go` | Build the native Go binary from generated contracts |
+| `make build-runner` | Build the optional Linux provider runner at `.local/bin/olp-runner` |
 | `make catalog` | Rewrite the reference catalog and plugin index in canonical form |
 | `make catalog-sign` | Sign the reference catalog and plugin index with the development key |
 | `make fmt` | Format Go and console source |
@@ -56,7 +57,8 @@ It leaves downloaded modules and fuzz data alone.
 CI runs `check-go`, `check-console`, `test-unit-go`,
 `test-unit-console`, `test-integration`, `test-e2e-api`, `test-e2e-browser`,
 `contracts`, `helm`, `workflows`, `dependencies`, and `build`,
-each gated on the paths a change touches. The `ci-gate` job fails when any of
+each gated on the paths a pull request touches. Pushes to `main` also run
+`test-fuzz`. The `ci-gate` job fails when any of
 them fails or is cancelled and accepts the ones that were skipped, so it is the
 single check to require on `main`. For a Markdown-only PR outside `.github/`,
 the path filter skips the code jobs. Check links, examples and the documented
@@ -205,11 +207,12 @@ and the release tag. The Makefile injects the version into the binary. Build
 Linux amd64 and arm64 images natively because static console assets ship
 separately in the nonroot distroless image.
 
-Platform digests form one candidate index. Packaged image mode, service,
-compose and vulnerability qualification (`scripts/qualify-image.sh`) consumes
-that exact index, and promotion tags and attests it without rebuilding. A manual
-workflow dispatch qualifies without publishing. A `v0.*` tag push can publish
-`:<version>` and `:<major>.<minor>` only after all gates pass.
+Platform digests form separate candidate indexes for OLP and its provider
+runner. [Packaged image qualification](scripts/qualify-image.sh) uses the
+candidate OLP digest and the matching runner image. A manual workflow dispatch
+qualifies the candidates without publishing a release. After all gates pass,
+a `v0.*` tag push promotes both images as `:<version>` without rebuilding.
+The newest release in each minor series also gets the `:<major>.<minor>` alias.
 
 Provider, protocol and media reviews must cover native conformance, refused or
 lossy semantics, body, time and admission limits, pricing and missing usage,

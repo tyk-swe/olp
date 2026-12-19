@@ -4,7 +4,7 @@ The bundled Helm chart runs one immutable OLP image in gateway, control, worker,
 
 ## Prerequisites and secrets
 
-Use a supported Kubernetes release, an external PostgreSQL database and a durable Valkey service. [Chart checks](../../scripts/check-helm.sh) lint the default and production values and validate the rendered resources against Kubernetes 1.27.0 and 1.37.4 schemas, skipping the monitoring custom resources. [Compose](../../deploy/compose.yaml) uses PostgreSQL 19 and Valkey 9.2 for coordination. See [installation and versions](operations.md#installation-and-versions) before reusing an older database volume.
+Use a supported Kubernetes release, an external PostgreSQL database and a durable Valkey service. [Chart checks](../../scripts/check-helm.sh) lint the default and production values and validate the rendered resources against Kubernetes 1.27.0 and 1.38.0 schemas, skipping the monitoring custom resources. [Compose](../../deploy/compose.yaml) uses PostgreSQL 19 and Valkey 9.2 for coordination. See [installation and versions](operations.md#installation-and-versions) before reusing an older database volume.
 
 Pin an approved OCI image digest. Create the required Secrets before installing, adjusting names and keys through `config`, `migration`, or `tracing` as needed.
 
@@ -43,7 +43,7 @@ Each authority poll samples the primary WAL position and the replica replay posi
 
 Every gateway or worker configured with a read URL opens a separate read pool bounded by the same `OLP_DATABASE_MAX_CONNECTIONS` setting. Budget those connections against replica capacity in addition to the primary connection budget. Control processes use only the primary and do not open the optional read pool.
 
-Read replicas do not create independent installations. Monitor replication, authority age, and readiness, apply migrations to the primary, and wait for replay before rolling out a new binary. The integration harness runs a physical standby, pauses replay after key revocation, verifies deadline refusal, and then resumes replay to confirm the revoked key remains refused.
+Read replicas do not create independent installations. Monitor replication, authority age, and readiness, apply migrations to the primary, and wait for replay before rolling out a new binary. In an isolated rehearsal, pause standby replay, revoke a test key on the primary, verify admission fails once the authority deadline passes, then resume replay and confirm the key remains revoked.
 
 ### Shared Valkey and workers
 
@@ -53,7 +53,7 @@ The chart defaults to one worker for a small footprint. Production deployments s
 
 ## Release artifacts
 
-The [release workflow](../../.github/workflows/release.yml) publishes the multi-architecture image to `ghcr.io/tyk-swe/olp` and the Helm chart to `oci://ghcr.io/tyk-swe/charts/openllmproxy`. Select a published 0.x version and pin its image digest for production. When testing this source tree before publication, build `deploy/Dockerfile` and package `deploy/helm` locally.
+The [release workflow](../../.github/workflows/release.yml) publishes multi-architecture images to `ghcr.io/tyk-swe/olp` and `ghcr.io/tyk-swe/olp-runner`, and the Helm chart to `oci://ghcr.io/tyk-swe/charts/openllmproxy`. Select a published 0.x version and pin its image digest for production. When testing this source tree before publication, build `deploy/Dockerfile` and package `deploy/helm` locally. For [managed plugin runners](configuration.md#managed-plugin-runners), also build `deploy/Dockerfile.runner` and configure `pluginRuntime.runnerImage`.
 
 Publication requires CI, code-mode fixture qualification and packaged image qualification on native amd64 and arm64 runners. The workflow promotes the tested index without rebuilding it. Verify the image digest and chart attestations before deployment.
 
@@ -170,7 +170,15 @@ networkPolicy:
       cidrs: [10.12.0.0/16] # Required when config.cacheValkeySecretName is set (default port 6379).
 ```
 
-When `networkPolicy.egress.restricted` is `true`, the chart requires `postgresql.cidrs`, `valkey.cidrs`, `dns.cidrs` (when `dns.enabled` is `true`), and `cacheValkey.cidrs` whenever `config.cacheValkeySecretName` is set. Set `dns.cidrs` to the resolver addresses reachable from pods, including node-local DNS when deployed, because the chart assumes no resolver address. Restricted egress allows TCP and UDP port 53 to the DNS peers, TCP traffic to PostgreSQL (default port 5432), coordination Valkey (default port 6379), and response-cache Valkey (default port 6379) on their configured ports, plus `providers.cidrs` on port 443. Narrow `providers.cidrs` from `0.0.0.0/0` only when every configured provider endpoint resolves inside a known range. `config.providerEgressAllowCidrs` continues to enforce OLP's application-level public-host rule independently of the CNI.
+When `networkPolicy.egress.restricted` is `true`, the chart requires `postgresql.cidrs`, `valkey.cidrs`, `dns.cidrs` (when `dns.enabled` is `true`), and `cacheValkey.cidrs` whenever `config.cacheValkeySecretName` is set. Set `dns.cidrs` to the resolver addresses reachable from pods, including node-local DNS when deployed, because the chart assumes no resolver address. Restricted egress allows TCP and UDP port 53 to the DNS peers, TCP traffic to PostgreSQL (default port 5432), coordination Valkey (default port 6379), and response-cache Valkey (default port 6379) on their configured ports, plus `providers.cidrs` on port 443. Narrow `providers.cidrs` from `0.0.0.0/0` only when every configured provider endpoint resolves inside a known range.
+
+The [application egress policy](configuration.md#provider-egress-policy) is independent of Kubernetes NetworkPolicy. The binary permits HTTP and private destinations by default. Enable strict mode across gateway, control and worker pods with the following Helm values. In strict mode, add exceptions for trusted integrations through `config.providerEgressAllowCidrs` and `config.providerEgressAllowHttpHosts` as needed.
+
+```yaml
+extraEnv:
+  - name: OLP_EGRESS_STRICT
+    value: "true"
+```
 
 Tracing values do not widen NetworkPolicy egress. When restricted egress does not already admit the collector address and port, such as an in-cluster OTLP/HTTP receiver on port 4318, create a separate NetworkPolicy selecting gateway and control pods before enabling tracing. Never add the collector CIDR to the provider allowlist because collector and provider egress stay on separate trust boundaries.
 
@@ -250,7 +258,7 @@ The production example runs three gateways, two control replicas and three worke
 
 Add headroom for temporary sessions, including provider and personal grant refresh. Measure these outside the pools with `olp_db_sessions`. Size optional read pools separately. Avoid running a second full fleet concurrently inside that budget. Workers use `Recreate`, and the database, Valkey service, ingress, storage, and DNS still require independent redundancy. Verify topology and failure behavior on the target cluster because a clean Helm render does not qualify node-failure resilience.
 
-For a single-host production Compose installation, set a real HTTPS `OLP_PUBLIC_ORIGIN` and a qualified `OLP_IMAGE` digest in `.env`, then start the stack.
+For a single-host production Compose installation, set a real HTTPS `OLP_PUBLIC_ORIGIN` and qualified image digests for `OLP_IMAGE` and `OLP_PLUGIN_RUNNER_IMAGE` in `.env`. Set `OLP_EGRESS_STRICT=true`, review any required exceptions, then start the stack.
 
 ```sh
 docker compose --env-file .env -f deploy/compose.yaml -f deploy/compose.production.yaml up -d
@@ -258,7 +266,7 @@ docker compose --env-file .env -f deploy/compose.yaml -f deploy/compose.producti
 
 The first start generates the database password and application secrets into named volumes, as described in [Getting Started](../getting-started.md#install-olp). Back up `olp-secrets` and `olp-database-secret` alongside the database because losing them loses access to encrypted credentials and the database login. The production overlay raises memory limits to accommodate tmpfs spooling but remains a single-host deployment rather than a high-availability profile.
 
-For a Valkey endpoint using private TLS trust roots, bind-mount the PEM file read-only on the `olp` service with a Compose override. Set `OLP_VALKEY_TLS_CA_FILE` for coordination or `OLP_CACHE_VALKEY_TLS_CA_FILE` for the response cache to the mounted path inside the container. The corresponding URL must use `rediss://`.
+For a Valkey endpoint using private TLS trust roots, bind-mount the PEM file read-only on the `olp` service with a Compose override. Set `OLP_VALKEY_TLS_CA_FILE` for coordination or `OLP_CACHE_VALKEY_TLS_CA_FILE` for the response cache to the mounted path inside the container. The corresponding URL must use `rediss://` or `valkeys://`.
 
 The container image attaches SPDX attestations for the runtime plus Go and console build stages. Inspect them with `docker buildx imagetools inspect IMAGE@DIGEST --format '{{json .SBOM}}'`. Candidate qualification and the weekly release scan evaluate both the image and those inventories, treating missing inventory as a failure. Check downloaded chart archives with `gh attestation verify CHART.tgz --repo tyk-swe/olp` before installing.
 

@@ -264,7 +264,7 @@ func (s *credentialService) storePlainCredential(ctx context.Context, tx pgx.Tx,
 func (s *credentialService) resolveReference(ctx context.Context, reference store.Reference) ([]byte, error) {
 	value, err := s.external.Resolve(ctx, reference)
 	if err != nil {
-		return nil, problem.Fail(422, "external_secret_unavailable", "The external credential store could not resolve the pinned version.")
+		return nil, problem.Fail(422, "external_secret_unavailable", "The external credential store could not resolve the requested version.")
 	}
 	if err = connection.ValidCredential(string(value)); err != nil {
 		clear(value)

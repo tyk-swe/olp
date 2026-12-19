@@ -16,7 +16,9 @@ The left sidebar groups pages into five sections (**Build**, **Agents**, **Acces
 
 ## Overview
 
-On a new installation, the checklist highlights the next step you can take. Once a route is active, members with usage access can inspect the last 24 hours of requests when the accounting service is available. Hover, tap or use the arrow keys to inspect an hour. **Usage** opens the same time range, and **Refresh** moves the window forward.
+On a new installation, the checklist highlights the next step you can take. **API key** shows **Ready** when at least one key in your scope is unexpired, unpaused and unrevoked. [Make a request](../getting-started.md#make-the-first-request) to confirm that your chosen key has inference access to the route.
+
+Once a route is active, members with usage access can inspect the last 24 hours of requests when the accounting service is available. Hover, tap or use the arrow keys to inspect an hour. **Usage** opens the same time range, and **Refresh** moves the window forward.
 
 Select a route in **Recent requests** to inspect that request’s timeline. **Gateway** links to providers, models, routes, and keys in your scope. Copy the client endpoint to configure a client, or open **Playground** to try a route.
 

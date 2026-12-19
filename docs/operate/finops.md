@@ -531,7 +531,7 @@ not guaranteeing that the export contained every historical cost.
 
 The `billing_import` worker scans every 60 seconds for imports due, claims up
 to ten, one at a time under a ten-minute lease, and fetches through the
-connection's egress-validated client with redirects disabled and a 30-second
+connection's egress-validated client with a 30-second
 request timeout. OpenAI and Anthropic imports cover closed UTC days only. The
 first covers the 30 days before today, and later imports refresh the last 7 so
 vendor restatements land. AWS imports cover closed UTC days within retention on
@@ -573,10 +573,9 @@ pass submits at most three queries, for a maximum of 3 GiB billed, and rotates
 their order so a slow period does not starve other periods. A failed query or
 an incomplete result does not replace that period's invoice rows. Token
 exchanges use the configured connection proxy while validating the Google
-authentication destination with a public-only policy. Workload credentials are
-used only when ADC is explicitly selected. ADC reads the Google metadata server
-only at its fixed address and fails while `GCE_METADATA_HOST` names another
-host.
+authentication destination without provider address or HTTP exceptions in
+[strict mode](configuration.md#provider-egress-policy). Workload credentials
+are used only when ADC is explicitly selected.
 
 `GET /api/v1/providers/{provider_id}/invoiced-costs?start=...&end=...` lists
 stored line items (`day`, `line_item`, `currency`, `amount`, `source`,

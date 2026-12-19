@@ -52,7 +52,7 @@ Managed export sinks keep their own durable delivery queue and signing credentia
 
 An optional write-only `credential` string (1 to 4,096 bytes) signs requests with HMAC-SHA256. OLP seals it under `sink_credential` and returns only `has_credential` on reads. Omitting `credential` during replacement keeps the current secret, while sending `null` removes it. Retiring a sink disables delivery, cancels pending rows, and removes signing material while keeping the sink identity and historical counters. An attempt already in flight may finish without resurrecting a cancelled row. Independent installations must keep separate keys and destinations.
 
-The provider egress policy validates the endpoint at configuration time and on every connection, including resolved DNS answers. Redirects are refused, and plain HTTP requires an explicit host allowlist entry such as an isolated local fixture.
+The [provider egress policy](configuration.md#provider-egress-policy) applies to managed export endpoints. In strict mode the client rechecks redirect destinations and permits plain HTTP only for explicitly allowed hosts.
 
 ### Delivery and privacy
 
@@ -254,7 +254,7 @@ The Helm PrometheusRule warns on trace export drops, capture redaction failures 
 
 Notification destinations, rules, and delivery logs are managed under `/api/v1/notifications`, including `destinations`, `rules`, and `deliveries`. Supported destination types are webhook, Slack, Teams, Discord, PagerDuty, and SMTP email.
 
-Destination secrets are sealed and write-only, and changing a destination URL requires explicit credential replacement or removal. Webhooks time out after five seconds, typed chat and incident channels time out after fifteen seconds, and PagerDuty must respond with HTTP 202. Email requires SMTPS or STARTTLS. Provider egress rules run at creation and on every dial, redirects are never followed and record `redirect`, email sends quoted-printable text, and SMTP errors record `smtp_4xx` or `smtp_5xx`.
+Destination secrets are sealed and write-only, and changing a destination URL requires explicit credential replacement or removal. Webhooks time out after five seconds, typed chat and incident channels time out after fifteen seconds, and PagerDuty must respond with HTTP 202. Email requires SMTPS or STARTTLS. HTTP deliveries follow the provider egress policy and record `redirect` when they hit the redirect limit. Email uses quoted-printable text, and SMTP errors record `smtp_4xx` or `smtp_5xx`.
 
 Use **Send test** on a saved, enabled webhook or email destination (or `POST /api/v1/notifications/destinations/{notification_destination_id}/tests/{action_id}`) to verify connectivity without triggering a rule. Testing uses the same permissions as editing the destination, records results and audit entries separately from incident delivery history, and allows three new tests per minute per destination. When the console displays **Result pending**, it polls `GET .../tests/{action_id}` with the original action UUID, and replaying the `POST` with the same UUID avoids sending a duplicate message. **Delivery unconfirmed** indicates the receiver may already have accepted the test, so starting a fresh test can send a second message.
 

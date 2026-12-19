@@ -6,9 +6,10 @@ Supported stores cover AWS, Google Cloud, Azure and Vault. The deployment's
 workload identity supplies access, while provider credential values remain in
 their owning store.
 
-Every service and identity exchange follows the provider egress policy. Requests
-use verified TLS with a 15-second HTTP timeout, a 256 KiB response body cap on
-both SDK and REST calls, and redirects refused. Resolved provider secrets must
+The resolver uses a 15-second HTTP timeout and caps SDK and REST responses at
+256 KiB. Vault requests follow the [provider egress policy](configuration.md#provider-egress-policy)
+and refuse redirects. Cloud SDKs and REST adapters use the default HTTP transport.
+Configure workload network access for their service and identity endpoints. Resolved provider secrets must
 be non-empty and at most 64 KiB.
 
 ## Wrapped key rings
@@ -45,9 +46,9 @@ and sealed-record bindings unchanged.
 
 ## Workload identities
 
-AWS uses the SDK credential chain, Google uses Application Default Credentials, and Azure uses workload identity federation (`AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_FEDERATED_TOKEN_FILE`) or managed identity. Grant only decrypt access for the selected wrapping keys and read access to the pinned provider-secret versions.
+AWS uses the SDK credential chain, Google uses Application Default Credentials, and Azure uses workload identity federation (`AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_FEDERATED_TOKEN_FILE`) or managed identity. Grant only decrypt access for the selected wrapping keys and read access to the referenced provider secrets.
 
-For HashiCorp Vault, configure `OLP_VAULT_ADDR`, `OLP_VAULT_ROLE`, `OLP_VAULT_JWT_FILE`, and optional `OLP_VAULT_AUTH_MOUNT` (see [external secret variables](configuration.md#external-secret-and-ambient-variables) for exact origin and file permission rules). All Vault references and wrapped keys must match `OLP_VAULT_ADDR` before OLP reads or exchanges the projected JWT. Private Vault and metadata-service destinations need explicit `OLP_PROVIDER_EGRESS_ALLOW_CIDRS` entries (and `OLP_PROVIDER_EGRESS_ALLOW_HTTP_HOSTS` for plain HTTP, though production secret stores should use HTTPS). Mount federation files and CA trust into every gateway, control, and worker process that resolves credentials or unwraps the ring.
+For HashiCorp Vault, configure `OLP_VAULT_ADDR`, `OLP_VAULT_ROLE`, `OLP_VAULT_JWT_FILE`, and optional `OLP_VAULT_AUTH_MOUNT` (see [external secret variables](configuration.md#external-secret-and-ambient-variables) for origin and JWT file requirements). All Vault references and wrapped keys must match `OLP_VAULT_ADDR` before OLP reads or exchanges the projected JWT. In strict mode, private Vault destinations need explicit `OLP_PROVIDER_EGRESS_ALLOW_CIDRS` entries (and `OLP_PROVIDER_EGRESS_ALLOW_HTTP_HOSTS` for plain HTTP, though production secret stores should use HTTPS). Mount federation files and CA trust into every gateway, control, and worker process that resolves credentials or unwraps the ring.
 
 ## Pinned provider references
 
@@ -58,24 +59,31 @@ Provider creation, credential rotation and slot writes accept
 {"store":"gcp","secret_id":"projects/project/secrets/provider","version":"3"}
 ```
 
-AWS Secrets Manager requires `region`, a secret ID or ARN and an immutable 32 to
-64 character version ID. Google Secret Manager requires the
-`projects/PROJECT/secrets/SECRET` resource and a numeric version. Azure Key
-Vault uses `https://VAULT.vault.azure.net/secrets/NAME` and a 32-character
-version. Vault KV v2 validates that `secret_id` is an HTTP or HTTPS URL without
-userinfo, query, fragment or escaped path characters whose path starts with
-`/v1/` and contains only alphanumeric, underscore or hyphen segments (for
-example `https://VAULT/v1/MOUNT/data/PATH`), together with a numeric `version`
-and the `field` naming the credential string. During resolution, OLP requests
-that URL with `?version=<version>`, checks that the returned metadata matches
-the pinned version and is neither destroyed nor deleted, and reads the named
-field. Version aliases such as `latest` are refused across all stores.
+For repeatable deployments, set `version` to a specific store version.
+
+| Store | Required reference fields | Pinned version |
+| --- | --- | --- |
+| `aws` | `region` and a secret ID or ARN in `secret_id` | 32 to 64 character version ID |
+| `gcp` | `secret_id` in the form `projects/PROJECT/secrets/SECRET` | Positive integer as a string |
+| `azure` | Key Vault secret URL such as `https://VAULT.vault.azure.net/secrets/NAME` in `secret_id` | 32-character version |
+| `vault` | KV v2 API URL such as `https://VAULT/v1/MOUNT/data/PATH` in `secret_id`, plus `field` naming the credential string | Positive integer as a string |
+
+The resolver also accepts `latest` and `AWSCURRENT` to request the current
+version. OLP stores the chosen reference, including any alias. A later
+lookup of an alias can return a different value without a new OLP publication.
+Allow for the credential cache described below when rotating a secret.
+
+Vault KV v2 URLs must use HTTP or HTTPS and start their path with `/v1/`.
+Path segments can contain letters, digits, underscores, periods and hyphens.
+OLP rejects `.` and `..` segments, userinfo, query strings and fragments.
+For a pinned version, OLP adds `?version=<version>` and verifies that the
+returned metadata matches. It rejects deleted or destroyed versions.
 References cannot be used for grant enrollment or provider network identities.
 
 Creating or rotating an external reference requires installation-wide
 `settings` authority in addition to provider configuration authority. This
-approves the exact pinned reference for its owning provider and project.
-Project managers can use already-approved versions belonging to that provider,
+approves the exact reference for its owning provider and project.
+Project managers can use already-approved references belonging to that provider,
 while being prevented from introducing arbitrary references through creation,
 rotation or slots. The provider credential boundary also prevents moving an
 approved version to another endpoint, network identity or authentication
@@ -86,7 +94,7 @@ The console offers an external-version choice when creating providers, adding
 slots or staging rotation. Validate the slot and certify its models before
 activation. Rotation resolves and validates the new version against the
 upstream before staging it. Published revisions retain their immutable OLP
-credential ID and store version until explicitly activated.
+credential ID and store reference until explicitly activated.
 
 When a gateway installs a generation, it reads the pinned references in a
 database transaction and closes that transaction before contacting the
@@ -121,5 +129,5 @@ The CLI accepts this map through `--external-bindings-file` on `config plan`
 and `config apply` (see [configuration promotion](automation.md#configuration-promotion)).
 Saved plans retain only a digest of the external binding map, so supply the
 same references again when applying. Changed references require a new plan.
-Imported providers remain drafts and must validate their pinned destination
+Imported providers remain drafts and must validate their destination
 credential before activation.

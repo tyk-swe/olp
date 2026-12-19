@@ -23,14 +23,14 @@ A provider starts as a draft with its configuration and a credential (unless aut
 
 1. **Probe** (`POST /api/v1/providers/{provider_id}/probe`): tests reachability and lists models or probes a configured deployment (1 MiB body cap, sanitized status only).
 2. **Discover** (`POST /api/v1/providers/{provider_id}/discovery`): imports up to 2,000 upstream or declared model identifiers (disabled by default with no capabilities).
-3. **Review** the model with `PATCH /api/v1/providers/{provider_id}/models/{model_id}`. Send `{"enabled":true}` to keep existing capabilities or declare the connector defaults if the model has none. A seed model gets the same defaults. An explicit `capabilities` array replaces the set with up to 64 operation, surface and mode combinations. Declared generation capabilities on `openai`, `anthropic` and `gemini` include tool calls. Verify that your upstream supports them before using gateway tool execution.
-4. **Activate** the provider with `POST /api/v1/providers/{provider_id}/activate`. Activation checks the configuration and publishes an immutable revision with at least one enabled model. Each enabled model needs at least one capability.
+3. **Review** the model with `PATCH /api/v1/providers/{provider_id}/models/{model_id}` and the provider’s current ETag in `If-Match`. Send `{"enabled":true}` to keep existing capabilities or declare the connector defaults if the model has none. A seed model gets the same defaults. An explicit `capabilities` array replaces the set with up to 64 operation, surface and mode combinations. Declared generation capabilities on `openai`, `anthropic` and `gemini` include tool calls. Verify that your upstream supports them before using gateway tool execution.
+4. **Activate** the provider with `POST /api/v1/providers/{provider_id}/activate`, the latest provider ETag in `If-Match` and a new `Idempotency-Key`. Activation checks the configuration and publishes an immutable revision with at least one enabled model. Each enabled model needs at least one capability.
 
 Draft edits never affect serving traffic. Changes to the configuration can invalidate credential slot validation. Revisions can be listed, compared, and restored as new drafts (restoring copies models and evidence, never historical credentials). Disabling (`POST /api/v1/providers/{provider_id}/disable`) publishes a generation where the provider is unselectable while active streams finish.
 
 ## Private endpoints, headers, and model facts
 
-OpenAI, OpenAI-compatible, Anthropic, Gemini, Bedrock (including VPC endpoints), SageMaker (including VPC endpoints), and watsonx accept custom endpoints. Azure OpenAI and Azure AI Search require their explicit origin, while Vertex AI uses Google's derived regional endpoint. On `openai`, `openai_compatible`, `anthropic`, and `gemini`, `auth_mode: none` supports explicitly unauthenticated endpoints and `auth_mode: headers` supports up to 16 encrypted custom headers declared in `options.credential_headers` (matching keys of the write-only JSON `credential` string; reserved transport, framing, and OLP headers are refused). Private addresses and plain HTTP require the [provider egress allowlists](../operate/configuration.md#provider-egress-policy).
+OpenAI, OpenAI-compatible, Anthropic, Gemini, Bedrock (including VPC endpoints), SageMaker (including VPC endpoints), and watsonx accept custom endpoints. Azure OpenAI and Azure AI Search require their explicit origin, while Vertex AI uses Google's derived regional endpoint. On `openai`, `openai_compatible`, `anthropic`, and `gemini`, `auth_mode: none` supports explicitly unauthenticated endpoints and `auth_mode: headers` supports up to 16 encrypted custom headers declared in `options.credential_headers` (matching keys of the write-only JSON `credential` string; reserved transport, framing, and OLP headers are refused). When strict egress is enabled, private addresses and plain HTTP require the [provider egress allowlists](../operate/configuration.md#provider-egress-policy).
 
 `options.models` maps upstream model identifiers to operator model facts:
 
@@ -77,7 +77,7 @@ Daily and monthly supply caps use PostgreSQL facts, Valkey snapshots and holds. 
 
 Optional `health_probe.interval_seconds` (60 to 86,400 seconds) enables accounted probes for `generation`, `embeddings` and `rerank` on transformed routes. Unhealthy targets rank last. See [gateway failure rules](../develop/gateway.md#request-path). Once a gateway or worker observes a revocation through [live authority](../develop/architecture.md#runtime-publication-and-authority), it rejects that credential even for historical pins. Media jobs report `media_job_credential_revoked`.
 
-In the provider's **Credential pool**, choose **Validate access** on the new slot. A validated slot can still be a draft. Test the completed provider draft and activate it to put the new pool into service.
+In the provider's **Settings** tab, expand **Billing, commitments & credential pool** and choose **Validate access** on the new slot. Validation alone leaves the slot in the draft. Choose **Save & apply** to publish the pending changes.
 
 ![Validated priority-one standby slot alongside the active default slot](../images/provider-credential-pool.png)
 
@@ -87,7 +87,7 @@ In the provider's **Credential pool**, choose **Validate access** on the new slo
 
 ## Routes
 
-Automation can create a published route with `POST /api/v1/routes` (`Idempotency-Key`) and replace an existing route with `PUT /api/v1/routes/{route_id}` (`Idempotency-Key` and observed `If-Match`), leaving independent console drafts untouched. A published slug is immutable. A slug is 1 to 100 bytes of lowercase ASCII letters, digits, `.`, `_`, and `-`, starting with a letter or digit.
+The console and automation can create a published route with `POST /api/v1/routes` (`Idempotency-Key`) and replace an existing route with `PUT /api/v1/routes/{route_id}` (`Idempotency-Key` and observed `If-Match`), leaving independent route drafts untouched. A published slug is immutable. A slug is 1 to 100 bytes of lowercase ASCII letters, digits, `.`, `_`, and `-`, starting with a letter or digit.
 
 A route specifies [allowed operations](compatibility.md#surfaces-and-operations), an overall deadline (1 to 3,600,000 ms), an attempt budget (1 to 32,767 credential attempts), and 1 to 64 targets with priority, weight and timeout. Revisions and [configuration promotion](../operate/automation.md#configuration-promotion) also preserve fallbacks, selectors, retries, affinity, budgets, tags and shadow sample rates.
 
