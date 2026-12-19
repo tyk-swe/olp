@@ -1131,4 +1131,61 @@ func TestCodexPassthroughHygieneChromeFingerprintAndWebSocketMetadataModel(t *te
 	if _, err := codexWebSocketModel(http.Header{"X-Olp-Code-Model": {""}}); err == nil {
 		t.Fatal("codexWebSocketModel should reject empty X-OLP-Code-Model")
 	}
+
+	nativeHeaders := http.Header{"User-Agent": {"codex-tui/0.179.0 (Mac OS 26.5.2; arm64)"}}
+	nonCodexHeaders := http.Header{"User-Agent": {"openai-python/1.50.0"}}
+	if got := resolveCloakProfile(code.AdapterCodex, code.Route{}, false, nativeHeaders); got != cloak.ProfileNone {
+		t.Fatalf("native Codex without opt-in got profile %q, want none", got)
+	}
+	if got := resolveCloakProfile(code.AdapterCodex, code.Route{}, false, nonCodexHeaders); got != cloak.ProfileCodexCLI {
+		t.Fatalf("non-Codex client hitting Codex got profile %q, want %q", got, cloak.ProfileCodexCLI)
+	}
+	if got := resolveCloakProfile(code.AdapterCodex, code.Route{CodexCLIIdentity: true}, false, nativeHeaders); got != cloak.ProfileCodexCLI {
+		t.Fatalf("native Codex with opt-in got profile %q, want %q", got, cloak.ProfileCodexCLI)
+	}
+
+	shared := "01a2865e-80b0-7440-8d03-pass11111111"
+	gzipBody := gzipBytes(t, []byte(`{"model":"gpt-5.4","prompt_cache_key":"`+shared+`","input":"hi"}`))
+	passReq := httptest.NewRequest(http.MethodPost, "http://olp.local/code/team/responses", bytes.NewReader(gzipBody))
+	passReq.Header.Set("User-Agent", "codex_exec/0.178.0 (Ubuntu 26.4.0; x86_64)")
+	passReq.Header.Set("Originator", "codex_exec")
+	passReq.Header.Set("Session-Id", shared)
+	passReq.Header.Set("Thread-Id", shared)
+	passReq.Header.Set("Content-Encoding", "gzip")
+	attemptA := *attemptB
+	attemptA.permit.Account.ID = "acct-pass-A"
+	attemptA.conversationID = shared
+	passA, err := attemptA.cloakRequest(passReq, codePayload{body: gzipBody, rawBody: true}, false, false)
+	if err != nil || passA.SessionID != shared || !bytes.Equal(passA.Body, gzipBody) {
+		t.Fatalf("first passthrough account mutated: sid=%q err=%v", passA.SessionID, err)
+	}
+	attemptC := *attemptB
+	attemptC.permit.Account.ID = "acct-pass-C"
+	attemptC.conversationID = shared
+	passC, err := attemptC.cloakRequest(passReq, codePayload{body: gzipBody, rawBody: true}, false, false)
+	if err != nil {
+		t.Fatalf("colliding passthrough cloakRequest: %v", err)
+	}
+	if passC.SessionID == shared || passC.Headers.Get("Content-Encoding") != "" {
+		t.Fatalf("colliding passthrough did not isolate or clear Content-Encoding: sid=%q enc=%q", passC.SessionID, passC.Headers.Get("Content-Encoding"))
+	}
+	if !bytes.Contains(passC.Body, []byte(`"prompt_cache_key":"`+passC.SessionID+`"`)) {
+		t.Fatalf("colliding passthrough body kept shared prompt_cache_key: %s", passC.Body)
+	}
+
+	for _, msg := range []string{
+		`{"error":{"message":"invalid model: zstd-test"}}`,
+		`{"error":{"message":"invalid encoding for input image"}}`,
+	} {
+		plain400 := &http.Response{StatusCode: http.StatusBadRequest, Body: io.NopCloser(strings.NewReader(msg))}
+		if f.isZstdEncodingRefusal(t.Context(), plain400) {
+			t.Fatalf("ordinary 400 %s must not be treated as zstd refusal", msg)
+		}
+		_ = plain400.Body.Close()
+	}
+	zstd400 := &http.Response{StatusCode: http.StatusBadRequest, Body: io.NopCloser(strings.NewReader(`{"error":{"message":"unsupported content-encoding: zstd"}}`))}
+	if !f.isZstdEncodingRefusal(t.Context(), zstd400) {
+		t.Fatal("zstd encoding 400 must be detected")
+	}
+	_ = zstd400.Body.Close()
 }

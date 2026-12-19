@@ -157,7 +157,7 @@ func CodexAllowance(headers http.Header, now time.Time) *code.Allowance {
 		id, _ := code.NormalizeLimitID(strings.TrimPrefix(prefix, "x-"))
 		for _, kind := range codexWindowNames() {
 			base := prefix + "-" + kind
-			if w := allowanceWindow(id, kind, singleHeader(headers, base+"-used-percent"), singleHeader(headers, base+"-window-minutes"), singleHeader(headers, base+"-reset-at"), now); w != nil && (w.UsedPercent != 0 || w.WindowMinutes != nil && *w.WindowMinutes != 0 || w.ResetsAt != nil) {
+			if w := allowanceWindowWithResetAfter(id, kind, singleHeader(headers, base+"-used-percent"), singleHeader(headers, base+"-window-minutes"), singleHeader(headers, base+"-reset-at"), singleHeader(headers, base+"-reset-after-seconds"), now); w != nil && (w.UsedPercent != 0 || w.WindowMinutes != nil && *w.WindowMinutes != 0 || w.ResetsAt != nil) {
 				result.Windows = append(result.Windows, *w)
 			}
 		}
@@ -175,6 +175,10 @@ func singleHeader(headers http.Header, name string) string {
 }
 
 func allowanceWindow(id, kind, usedText, minutesText, resetText string, now time.Time) *code.AllowanceWindow {
+	return allowanceWindowWithResetAfter(id, kind, usedText, minutesText, resetText, "", now)
+}
+
+func allowanceWindowWithResetAfter(id, kind, usedText, minutesText, resetText, resetAfterText string, now time.Time) *code.AllowanceWindow {
 	used, err := strconv.ParseFloat(usedText, 64)
 	if err != nil || math.IsNaN(used) || math.IsInf(used, 0) || used < 0 || used > 1<<53-1 {
 		return nil
@@ -185,6 +189,9 @@ func allowanceWindow(id, kind, usedText, minutesText, resetText string, now time
 	}
 	if seconds, err := strconv.ParseInt(resetText, 10, 64); err == nil && seconds > 0 && seconds < 253402300800 {
 		reset := time.Unix(seconds, 0).UTC()
+		w.ResetsAt = &reset
+	} else if afterSeconds, err := strconv.ParseInt(resetAfterText, 10, 64); err == nil && afterSeconds >= 0 && afterSeconds <= 1<<31 {
+		reset := now.Add(time.Duration(afterSeconds) * time.Second).UTC()
 		w.ResetsAt = &reset
 	}
 	if w.Validate() != nil {

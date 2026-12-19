@@ -29,6 +29,20 @@ func TestChooseCandidateKeepsTreeThenAvailabilityThenScoreOrder(t *testing.T) {
 	if _, ok = code.ChooseCandidate(nil); ok {
 		t.Fatal("empty candidate set must not choose")
 	}
+
+	tiered := []code.Candidate{
+		{AccountID: "pressured-high-score", Available: true, Position: 7, PressureTier: 2, Score: 1000},
+		{AccountID: "fresh-low-score", Available: true, Position: 7, PressureTier: 0, Score: 1},
+		{AccountID: "pinned-pressured", Available: true, Position: 1, PressureTier: 3, Score: 0.1},
+	}
+	chosen, ok = code.ChooseCandidate(tiered)
+	if !ok || chosen.AccountID != "pinned-pressured" {
+		t.Fatalf("position must beat pressure tier, got %+v ok=%v", chosen, ok)
+	}
+	chosen, ok = code.ChooseCandidate(tiered[:2])
+	if !ok || chosen.AccountID != "fresh-low-score" {
+		t.Fatalf("lower pressure tier must beat score at same position, got %+v ok=%v", chosen, ok)
+	}
 }
 
 func TestSkippedAccountsNameWhyEachOtherCandidateLost(t *testing.T) {

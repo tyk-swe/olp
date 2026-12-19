@@ -801,13 +801,28 @@ func TestCodeAttemptUnaryUnclassified429KeepsCredentialFallback(t *testing.T) {
 	ledger := &fakeCodeLedger{}
 	attempt := codexAttempt(t, ledger, now)
 	attempt.response(t.Context(), 429, http.Header{"Retry-After": {"120"}})
-	attempt.observe(t.Context(), attempt.observer.Unary([]byte(`{"error":{"type":"rate_limit_error","code":"rate_limit_exceeded"}}`)))
+	attempt.observe(t.Context(), attempt.observer.Unary([]byte(`{"error":{"type":"rate_limit_error","code":"unknown_limit_code"}}`)))
 	attempt.finish(t.Context())
 	if len(ledger.cooldowns) != 0 {
 		t.Fatalf("unclassified 429 wrote cooldowns %+v", ledger.cooldowns)
 	}
 	if len(ledger.health) != 1 || ledger.health[0].Status != "quota_limited" || ledger.health[0].RetryAt == nil || !ledger.health[0].RetryAt.Equal(now.Add(120*time.Second)) {
 		t.Fatalf("health = %+v, want one quota_limited at retry-after", ledger.health)
+	}
+
+	emptyLedger := &fakeCodeLedger{}
+	emptyAttempt := codexAttempt(t, emptyLedger, now)
+	emptyAttempt.response(t.Context(), 429, http.Header{
+		"X-Codex-Primary-Used-Percent":        {"100"},
+		"X-Codex-Primary-Reset-After-Seconds": {"180"},
+	})
+	emptyAttempt.observeUnary(t.Context(), nil)
+	emptyAttempt.finish(t.Context())
+	if len(emptyLedger.cooldowns) != 1 || emptyLedger.cooldowns[0].classification.Envelope != "codex_usage_limit_reached" || !emptyLedger.cooldowns[0].classification.RetryAt.Equal(now.Add(180*time.Second)) {
+		t.Fatalf("empty-body exhausted 429 cooldowns = %+v", emptyLedger.cooldowns)
+	}
+	if len(emptyLedger.health) != 0 {
+		t.Fatalf("empty-body classified 429 wrote redundant health %+v", emptyLedger.health)
 	}
 }
 

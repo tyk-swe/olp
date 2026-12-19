@@ -349,11 +349,11 @@ func TestCodeWeightedSelection(t *testing.T) {
 	}
 
 	chosen := admit(bySlug["select-weighted"], "select-conv-0")
-	if chosen.Account.ID != low {
-		t.Fatalf("selection chose %s, want the weighted score winner %s", chosen.Account.ID, low)
+	if chosen.Account.ID == low {
+		t.Fatalf("selection chose soft-reserved low account %s, want healthy or unknown", low)
 	}
 	decision := codeDecisionForAttempt(t, pool, chosen.Attempt.ID)
-	if decision.Reason != code.DecisionChosen || skippedClass(decision, healthy) != code.SkipWeight || skippedClass(decision, unknown) != code.SkipWeight {
+	if decision.Reason != code.DecisionChosen || skippedClass(decision, low) != code.SkipWeight {
 		t.Fatalf("chosen decision = %+v", decision)
 	}
 
@@ -398,14 +398,14 @@ func TestCodeWeightedSelection(t *testing.T) {
 		t.Fatal(err)
 	}
 	pinned := admit(bySlug["select-weighted"], "select-conv-0")
-	if pinned.Account.ID != low {
-		t.Fatalf("pinned turn moved to %s after allowances flipped", pinned.Account.ID)
+	if pinned.Account.ID != chosen.Account.ID {
+		t.Fatalf("pinned turn moved to %s after allowances flipped (want %s)", pinned.Account.ID, chosen.Account.ID)
 	}
 	if decision = codeDecisionForAttempt(t, pool, pinned.Attempt.ID); decision.Reason != code.DecisionPin {
 		t.Fatalf("pinned decision = %+v", decision)
 	}
 	other := seedCooldownJourney(t, pool)
-	if _, err := pool.Exec(t.Context(), `UPDATE olp.code_accounts SET enabled=(id=$1) WHERE project_id=$2`, low, project); err != nil {
+	if _, err := pool.Exec(t.Context(), `UPDATE olp.code_accounts SET enabled=(id=$1) WHERE project_id=$2`, chosen.Account.ID, project); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := other.store.Admit(t.Context(), other.admission("model", "other-project-first")); err != nil {
@@ -424,7 +424,7 @@ func TestCodeWeightedSelection(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := pool.Exec(t.Context(), `UPDATE olp.code_accounts SET allowance=$2 WHERE id=$1`, low, document); err != nil {
+			if _, err := pool.Exec(t.Context(), `UPDATE olp.code_accounts SET allowance=$2 WHERE id=$1`, chosen.Account.ID, document); err != nil {
 				t.Fatal(err)
 			}
 			for _, conversation := range []string{uuid.NewString(), "select-conv-0"} {

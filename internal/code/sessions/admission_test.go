@@ -118,3 +118,48 @@ func TestPaidCodeBudgetOwners(t *testing.T) {
 	in.Attribution = map[string]string{"team": "blue"}
 	check(append(base, "group", limits.AggregateBudgetID("installation", "installation"), limits.AggregateBudgetID("organization", "org"), limits.AttributionBudgetID("project", "team", "blue"), limits.EndUserKeyID("key", in.EndUserDigest), limits.EndUserProjectID("project", in.EndUserDigest)))
 }
+
+func TestCodexAccountSelectionMetrics(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 12, 19, 4, 0, 0, 0, time.UTC)
+	future := now.Add(time.Hour)
+	past := now.Add(-time.Minute)
+	allowance := func(rem float64, reset *time.Time, obs time.Time) *code.Allowance {
+		return &code.Allowance{
+			ObservedAt: obs,
+			Windows: []code.AllowanceWindow{{
+				LimitID: "codex", Window: "primary", Unit: code.AllowanceUnitPercent,
+				Evidence: code.AllowanceEvidencePassive, UsedPercent: 100 - rem, RemainingPercent: rem,
+				ResetsAt: reset, ObservedAt: obs,
+			}},
+		}
+	}
+
+	healthyW, healthyTier := codexAccountSelectionMetrics(code.Account{Allowance: allowance(80, &future, now)}, 1, 0, 0, false, now)
+	lowW, lowTier := codexAccountSelectionMetrics(code.Account{Allowance: allowance(5, &future, now)}, 1, 0, 0, false, now)
+	unknownW, unknownTier := codexAccountSelectionMetrics(code.Account{}, 1, 0, 0, false, now)
+	expiredW, expiredTier := codexAccountSelectionMetrics(code.Account{Allowance: allowance(0, &past, now.Add(-2*time.Hour))}, 1, 0, 0, false, now)
+	busyW, busyTier := codexAccountSelectionMetrics(code.Account{Allowance: allowance(80, &future, now)}, 1, 2, 0, false, now)
+	burstW, burstTier := codexAccountSelectionMetrics(code.Account{Allowance: allowance(80, &future, now)}, 1, 0, 10, false, now)
+	coolW, coolTier := codexAccountSelectionMetrics(code.Account{Allowance: allowance(80, &future, now)}, 1, 0, 0, true, now)
+
+	if healthyTier != 0 || lowTier != 2 || unknownTier != 0 || expiredTier != 0 || busyTier != 1 || burstTier != 0 || coolTier != 0 {
+		t.Fatalf("tiers healthy=%d low=%d unknown=%d expired=%d busy=%d burst=%d cool=%d", healthyTier, lowTier, unknownTier, expiredTier, busyTier, burstTier, coolTier)
+	}
+	if !(healthyW > unknownW && unknownW > lowW) {
+		t.Fatalf("headroom weights healthy=%d unknown=%d low=%d", healthyW, unknownW, lowW)
+	}
+	if expiredW != unknownW {
+		t.Fatalf("expired reset window should be treated as unknown: expired=%d unknown=%d", expiredW, unknownW)
+	}
+	if !(busyW < healthyW && burstW < healthyW && coolW < healthyW) {
+		t.Fatalf("damping weights healthy=%d busy=%d burst=%d cool=%d", healthyW, busyW, burstW, coolW)
+	}
+
+	proW, proTier := codexAccountSelectionMetrics(code.Account{Allowance: allowance(80, &future, now)}, 3, 3, 6, false, now)
+	plusW, plusTier := codexAccountSelectionMetrics(code.Account{Allowance: allowance(80, &future, now)}, 1, 1, 2, false, now)
+	if proTier != 0 || plusTier != 0 || proW < plusW*3-2 || proW > plusW*3+2 {
+		t.Fatalf("weight-normalized damping ratio mismatch: pro=(%d,%d) plus=(%d,%d)", proW, proTier, plusW, plusTier)
+	}
+}

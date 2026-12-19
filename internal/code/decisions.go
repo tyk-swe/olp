@@ -30,12 +30,13 @@ const (
 )
 
 type Candidate struct {
-	AccountID string
-	Available bool
-	Cooldown  bool
-	Busy      bool
-	Position  int
-	Score     float64
+	AccountID    string
+	Available    bool
+	Cooldown     bool
+	Busy         bool
+	Position     int
+	PressureTier int
+	Score        float64
 }
 
 func (c Candidate) Eligible() bool {
@@ -51,6 +52,9 @@ func candidatePreferred(left, right Candidate) int {
 			return 1
 		}
 		return -1
+	}
+	if left.PressureTier != right.PressureTier {
+		return cmp.Compare(right.PressureTier, left.PressureTier)
 	}
 	if left.Score != right.Score {
 		return cmp.Compare(left.Score, right.Score)

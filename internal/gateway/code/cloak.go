@@ -1,6 +1,7 @@
 package code
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/url"
 	"strings"
@@ -12,12 +13,12 @@ import (
 	"github.com/tyk-swe/olp/internal/platform/egress"
 )
 
-func resolveCloakProfile(adapter code.Adapter, route code.Route, translated bool) cloak.Profile {
+func resolveCloakProfile(adapter code.Adapter, route code.Route, translated bool, headers http.Header) cloak.Profile {
 	switch adapter {
 	case code.AdapterClaude:
 		return cloak.ProfileClaudeCodeCLI
 	case code.AdapterCodex:
-		if route.CodexCLIIdentity || translated {
+		if route.CodexCLIIdentity || translated || !isCodexNativeClient(headers) {
 			return cloak.ProfileCodexCLI
 		}
 		return cloak.ProfileNone
@@ -75,8 +76,49 @@ func fingerprintConfig(adapter code.Adapter, profile cloak.Profile, headerOrder 
 func (a *codeAttempt) cloakRequest(r *http.Request, payload codePayload, isWS, compressZstd bool) (cloak.CloakedRequest, error) {
 	if a.cloakProfile == "" || a.cloakProfile == cloak.ProfileNone {
 		if a.adapter == code.AdapterCodex {
+			body := payload.body
+			encoding := ""
+			if payload.rawBody {
+				encoding = strings.TrimSpace(r.Header.Get("Content-Encoding"))
+			}
 			sessionID := a.sessionID(r.Header)
-			headers := a.forwarder.cloakEngine().SanitizeCodexPassthrough(a.permit.Account.ID, sessionID, wire.ForwardHeaders(r.Header, true), isWS)
+			if sessionID == "" && len(body) > 0 {
+				decoded := body
+				if encoding != "" {
+					if plain, err := wire.Decode(body, encoding, wire.MaxBody); err == nil {
+						decoded = plain
+					}
+				}
+				var parsed struct {
+					PromptCacheKey string `json:"prompt_cache_key"`
+				}
+				if json.Unmarshal(decoded, &parsed) == nil {
+					sessionID = strings.TrimSpace(parsed.PromptCacheKey)
+				}
+			}
+			headers, isolatedSession, remapped := a.forwarder.cloakEngine().SanitizeCodexPassthroughResult(a.permit.Account.ID, sessionID, wire.ForwardHeaders(r.Header, true), isWS)
+			if isolatedSession != "" {
+				sessionID = isolatedSession
+			}
+			if remapped && len(body) > 0 {
+				decoded := body
+				if encoding != "" {
+					plain, err := wire.Decode(body, encoding, wire.MaxBody)
+					if err != nil {
+						return cloak.CloakedRequest{}, err
+					}
+					decoded = plain
+				}
+				rewritten, changed, err := cloak.RewriteCodexPromptCacheKey(decoded, sessionID)
+				if err != nil {
+					return cloak.CloakedRequest{}, err
+				}
+				if changed {
+					body = rewritten
+					headers.Del("Content-Encoding")
+					headers.Del("Content-Length")
+				}
+			}
 			mergeAuthHeaders(headers, a.auth.Headers, a.cloakProfile)
 			if a.identityOriginator != "" && strings.TrimSpace(headers.Get("Originator")) == "" {
 				headers.Set("Originator", a.identityOriginator)
@@ -87,7 +129,7 @@ func (a *codeAttempt) cloakRequest(r *http.Request, payload codePayload, isWS, c
 			return cloak.CloakedRequest{
 				Headers:   clientHeaders(headers, payload.translated),
 				Query:     payload.query,
-				Body:      payload.body,
+				Body:      body,
 				SessionID: sessionID,
 			}, nil
 		}

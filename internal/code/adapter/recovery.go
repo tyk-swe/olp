@@ -2,6 +2,7 @@ package adapter
 
 import (
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
@@ -35,12 +36,26 @@ func codexInitialRejection(endpoint Endpoint, status int, body []byte, headers h
 		return Rejection{}, false
 	}
 	document, typeName, code, single, ok := rejectionDocument(body)
-	if !ok || !single || typeName != "authentication_error" || code != "invalid_api_key" {
+	if !ok || !single {
 		return Rejection{}, false
 	}
-	outcome := (upstream.Classifier{AtMostOnce: true}).Classify(upstream.Evidence{Reached: true, Status: status, Error: &wire.UpstreamError{Type: typeName, Code: code}})
-	if outcome.Acceptance != upstream.Terminal || outcome.Class != upstream.Credential {
+	errType, errCode, message := codexErrorFields(document, typeName, code)
+	if isCodexAccountDeactivated(errType, errCode, message) {
 		return Rejection{}, false
 	}
-	return Rejection{Class: outcome.Class, Envelope: "codex_invalid_api_key", RetryAt: rejectionRetryAt(document, headers, now)}, true
+	var envelope string
+	switch {
+	case typeName == "authentication_error" && code == "invalid_api_key":
+		outcome := (upstream.Classifier{AtMostOnce: true}).Classify(upstream.Evidence{Reached: true, Status: status, Error: &wire.UpstreamError{Type: typeName, Code: code}})
+		if outcome.Acceptance != upstream.Terminal || outcome.Class != upstream.Credential {
+			return Rejection{}, false
+		}
+		envelope = "codex_invalid_api_key"
+	case slices.Contains([]string{"token_expired", "invalid_token", "expired_token", "unauthorized"}, errCode) ||
+		slices.Contains([]string{"token_expired", "invalid_token", "expired_token"}, errType):
+		envelope = "codex_token_expired"
+	default:
+		return Rejection{}, false
+	}
+	return Rejection{Class: upstream.Credential, Envelope: envelope, RetryAt: rejectionRetryAt(document, headers, now)}, true
 }

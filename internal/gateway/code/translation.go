@@ -24,6 +24,7 @@ type codePayload struct {
 	replay       *reasoning.Session
 	caller       *wire.Request
 	stripped     bool
+	rawBody      bool
 	customTools  []string
 	body         []byte
 	query        string

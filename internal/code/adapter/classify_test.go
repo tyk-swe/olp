@@ -167,3 +167,85 @@ func TestUnqualifiedQuotaEnvelopesDoNotAuthorizeReplay(t *testing.T) {
 		}
 	}
 }
+
+func TestClassifyCodexExpandedBanEntitlementRateConcurrencyAndHeaders(t *testing.T) {
+	vendor, endpoint := codexVendor(t)
+	now := time.Unix(1_800_000_000, 0).UTC()
+
+	for _, tc := range []struct {
+		name   string
+		status int
+		body   string
+		hdr    http.Header
+		want   adapter.Classification
+	}{
+		{
+			name:   "deactivated account 401",
+			status: 401,
+			body:   `{"error":{"code":"account_deactivated","message":"Your account has been deactivated"}}`,
+			want:   adapter.Classification{Class: code.CooldownEntitlement, Scope: adapter.ScopeCredential, Envelope: "codex_account_deactivated", DeactivateCredential: true, SuppressFallback: true},
+		},
+		{
+			name:   "suspended detail envelope 403",
+			status: 403,
+			body:   `{"detail":{"code":"account_suspended","message":"Account suspended"}}`,
+			want:   adapter.Classification{Class: code.CooldownEntitlement, Scope: adapter.ScopeCredential, Envelope: "codex_account_deactivated", DeactivateCredential: true, SuppressFallback: true},
+		},
+		{
+			name:   "entitlement refused 403",
+			status: 403,
+			body:   `{"error":{"code":"subscription_required","message":"upgrade plan"}}`,
+			want:   adapter.Classification{Class: code.CooldownEntitlement, Scope: adapter.ScopeCredential, Envelope: "codex_entitlement_refused", RetryAt: now.Add(30 * time.Minute)},
+		},
+		{
+			name:   "rate limit evicts edge pool",
+			status: 429,
+			body:   `{"error":{"code":"rate_limit_exceeded"}}`,
+			want:   adapter.Classification{Class: code.CooldownRate, Scope: adapter.ScopeCredential, Envelope: "codex_rate_limit_exceeded", EvictEdgePool: true, RetryAt: now.Add(time.Minute)},
+		},
+		{
+			name:   "concurrency limit",
+			status: 429,
+			body:   `{"error":{"code":"concurrency_limit_exceeded"}}`,
+			want:   adapter.Classification{Class: code.CooldownConcurrency, Scope: adapter.ScopeCredential, Envelope: "codex_concurrency_limit_exceeded", RetryAt: now.Add(time.Minute)},
+		},
+		{
+			name:   "usage_limit_exceeded",
+			status: 429,
+			body:   `{"error":{"code":"usage_limit_exceeded","resets_in_seconds":300}}`,
+			want:   adapter.Classification{Class: code.CooldownQuota, Scope: adapter.ScopeCredential, Envelope: "codex_quota_exceeded", RetryAt: now.Add(300 * time.Second)},
+		},
+		{
+			name:   "header driven 429 exhaustion",
+			status: 429,
+			body:   `{"error":{"message":"slow down"}}`,
+			hdr:    http.Header{"X-Codex-Primary-Used-Percent": {"100"}, "X-Codex-Primary-Reset-After-Seconds": {"180"}},
+			want:   adapter.Classification{Class: code.CooldownQuota, Scope: adapter.ScopeCredential, Envelope: "codex_usage_limit_reached", RetryAt: now.Add(180 * time.Second)},
+		},
+		{
+			name:   "503 server overloaded",
+			status: 503,
+			body:   `{"error":{"code":"server_overloaded"}}`,
+			want:   adapter.Classification{Class: code.CooldownCapacity, Scope: adapter.ScopeModel, Envelope: "codex_overloaded", RetryAt: now.Add(30 * time.Second)},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, ok := vendor.Classify(endpoint, tc.status, []byte(tc.body), tc.hdr, now)
+			if !ok {
+				t.Fatalf("expected classification, got ok=false")
+			}
+			if got.Class != tc.want.Class || got.Scope != tc.want.Scope || got.Envelope != tc.want.Envelope ||
+				got.DeactivateCredential != tc.want.DeactivateCredential || got.SuppressFallback != tc.want.SuppressFallback ||
+				got.EvictEdgePool != tc.want.EvictEdgePool || !got.RetryAt.Equal(tc.want.RetryAt) {
+				t.Fatalf("Classify = %+v, want %+v", got, tc.want)
+			}
+		})
+	}
+
+	if rej, ok := vendor.InitialRejection(endpoint, 401, []byte(`{"error":{"code":"token_expired"}}`), http.Header{}, now); !ok || rej.Class != upstream.Credential || rej.Envelope != "codex_token_expired" {
+		t.Fatalf("InitialRejection(token_expired) = %+v, %v", rej, ok)
+	}
+	if rej, ok := vendor.InitialRejection(endpoint, 401, []byte(`{"error":{"code":"account_deactivated"}}`), http.Header{}, now); ok {
+		t.Fatalf("deactivated account must not authorize replay: %+v", rej)
+	}
+}
