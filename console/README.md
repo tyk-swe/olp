@@ -53,7 +53,7 @@ pure helpers stay in other modules of the same folder.
 
 Every call is resolved with `unwrap(fetched)`, `unwrapPage(fetched)` or
 `ensureOk(fetched)` from `#lib/management/http.js`, and every query key comes
-from a `*Keys.ts` module in the slice or in the [domain layer](#domain-layer).
+from the slice or the [domain layer](#domain-layer), usually in `api.ts`.
 The browser reaches the inference gateway only through `gatewayFetch` in
 `#lib/management/gateway.ts`, which omits the session cookie and refuses
 redirects. Writes build their `Idempotency-Key` and `If-Match` headers with
@@ -95,9 +95,9 @@ it, so a feature can own several top-level routes. The folders under
 | `overview`      | `/`                                                                                                             | The landing page and its summaries.                                                                                                                                                              |
 | `playground`    | `/playground`                                                                                                   | The playground.                                                                                                                                                                                  |
 | `plugins`       | `/plugins`                                                                                                      | The shared provider browser, plugin installation and WebAssembly management.                                                                                                                     |
-| `providers`     | `/providers`, `/models`, `/models/catalog`, `/catalog/public/[projectId]`                                       | Provider connections, credentials, grants, billing imports, commitments and models, with cross-provider model comparison in `provider-models/` and published model catalogs in `model-catalog/`. |
+| `providers`     | `/providers`, `/models`, `/models/catalog`, `/catalog/public/[projectId]`                                       | Provider connections, credentials, grants, billing imports, commitments and models, with the model inventory and filters in `provider-models/` and published model catalogs in `model-catalog/`. |
 | `resources`     | `/provider-resources`                                                                                           | Retained provider resources and retrieval bindings.                                                                                                                                              |
-| `routes`        | `/routes`, `/routes/templates`                                                                                  | Route drafts, route templates, activation, bulk creation from models, routing policy and inspection, with the route cache editor in `cache/`.                                                    |
+| `routes`        | `/routes`, `/routes/new`, `/routes/[routeId]`                                                                   | Route creation, publication, draft activation, revision history, routing policy and inspection, with the route cache editor in `cache/`.                                                         |
 | `settings`      | `/settings`, `/settings/routing`                                                                                | Installation settings, default routing and the branding write, with declarative configuration in `configuration/`.                                                                               |
 | `usage`         | `/usage`, `/usage/routing`, `/usage/calculator`, `/usage/reconciliation`, `/requests`, `/pricing`               | Usage reports, routing savings, cost calculator, request records in `history/`, pricing, rate cards and reconciliation.                                                                          |
 
@@ -106,9 +106,12 @@ For example, [Save & publish](src/lib/features/routes/drafts/routeDraftEditor.sv
 passes the [validated request](src/lib/features/routes/drafts/routeDraftInput.ts)
 to the [route API](src/lib/features/routes/api.ts). Creation needs the provider
 and upstream model from inventory. An edit keeps the saved model IDs so a
-failed inventory query does not erase targets. The [editor tests](src/lib/features/routes/drafts/routeDraftEditor.svelte.test.ts)
-exercise both cases. Follow [route publication](../docs/develop/management.md#publishing-a-route)
-for the server side.
+failed inventory query does not erase targets. The [setup journey](tests/e2e/setup.ts)
+exercises creation and the
+[editor tests](src/lib/features/routes/drafts/routeDraftEditor.svelte.test.ts)
+cover loading and activating a saved draft with unavailable inventory.
+Follow [route publication](../docs/develop/management.md#publishing-a-route) for
+the server side.
 
 The playground and calculator share the routing simulation request in
 `domain/routes/simulation.ts`.
@@ -195,8 +198,7 @@ signed-in user's project memberships, and it is the example to copy.
 
 | File          | Holds                                                                                       |
 | ------------- | ------------------------------------------------------------------------------------------- |
-| `api.ts`      | The read calls and the schema-derived types they return                                     |
-| `*Keys.ts`    | The query keys, including the root a feature nests under                                    |
+| `api.ts`      | The read calls, schema-derived types and query keys, including their shared root            |
 | `queries.ts`  | One `queryOptions` factory for each shared query                                            |
 | Other modules | Pickers, the option sources that `EntityPicker` takes and selections over what reads return |
 
@@ -322,10 +324,9 @@ regions use `EmptyState`. Rarely used fields go in `Advanced`, copy buttons are
 `format.ts`. A long editor keeps its actions in `.form-actions.is-sticky`.
 Destructive or hard-to-undo actions await `confirmAction` from `confirm.ts` or
 use `ConfirmAction`, which opens the same dialog, and successful saves call
-`notify` from `toasts.svelte.ts` instead of leaving a notice on the page. A new
-page also needs an entry in the file for its area under
-`src/lib/shell/navigation-tree/` so it appears in the sidebar, breadcrumbs and
-command palette.
+`notify` from `toasts.svelte.ts` instead of leaving a notice on the page. Add a new
+navigation item to `src/lib/shell/navigationTree.ts` so it appears in the
+sidebar, breadcrumbs and command palette.
 
 ## Design system
 
@@ -368,7 +369,7 @@ projects use `America/New_York` so local-time inputs exercise a non-UTC zone
 with daylight saving transitions. Shared Vitest
 helpers in `tests/unit/support/` are imported through the `#test/*` alias.
 
-Component tests answer API calls with `serve(ops, routes({ ... }))` from
+Component tests answer API calls with `serve(routes({ ... }), ops)` from
 `src/lib/session/test/transport.ts`. Each key is `'METHOD /path'` or just
 `'/path'`, a `*` matches one path segment, and each value is a JSON body, a
 `Response`, or a function of the request and the matched segments. An unmatched

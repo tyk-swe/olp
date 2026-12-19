@@ -24,11 +24,18 @@ Compatibility outside the [code-mode fixture lanes](../develop/qualification.md#
 
 Most examples use the `assistant` route for generation. Replace the sample
 origin and route names with yours, and load the [gateway key](../getting-started.md#create-an-api-key)
-as `OLP_API_KEY`. Embedding calls need a route certified for `embeddings`.
+as `OLP_API_KEY`. Embedding calls need a route supporting `embeddings`.
 A model name recognized by a framework must also be a published route slug.
 
+For ordinary generation, send the gateway key as a bearer token in
+`Authorization`. OLP also accepts `Api-Key` on the OpenAI surface and
+`X-Api-Key` on Anthropic. On `/v1/`, `X-Api-Key` is a fallback when both
+`Authorization` and `Api-Key` are empty. Gemini checks for a bearer token,
+then `X-Goog-Api-Key`, then the `key` query parameter. Prefer a header to
+keep the key out of URLs.
+
 If one client succeeds and another sees `capability_not_certified` for the same
-slug, check the model's [certified surfaces and modes](../getting-started.md#connect-another-client).
+slug, check the model's [declared or certified surfaces and modes](../getting-started.md#connect-another-client).
 A streaming Messages call and a unary Responses call require different
 capabilities even when both translate to the same upstream.
 
@@ -37,8 +44,8 @@ capabilities even when both translate to the same upstream.
 Use Responses for new OpenAI integrations. A strict Chat Completions route
 uses `client.chat.completions.create` instead. Each example below uses a
 route named `assistant` and reads its key from `OLP_API_KEY`. Choose the
-call for your surface. A route needs a matching certification for each
-surface you use.
+call for your surface. A route needs a matching capability for each
+surface and mode you use.
 
 On December 17, 2026, all nine clients below completed unary and streaming
 requests against the local fixture provider. The Python checks also covered

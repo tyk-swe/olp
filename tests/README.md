@@ -5,9 +5,9 @@ belongs in the cheapest tier that can catch the failure it guards against.
 
 | Command | Suite | Needs |
 | --- | --- | --- |
-| `make test-unit-go` | Every Go test without a build tag | Go |
+| `make test-unit-go` | Go tests in the default build | Go with a C compiler |
 | `make test-unit-console` | Vitest `unit` and `svelte` projects | pnpm workspace, Node.js |
-| `make test-integration` | `tests/integration` | Docker, Go |
+| `make test-integration` | `tests/integration` | Docker, Go with a C compiler |
 | `make test-e2e-api` | `tests/e2e` | Docker, Go with a C compiler, Node.js, `jq` |
 | `make test-e2e-browser` | `console/tests/e2e` | Docker, Go with a C compiler, `pnpm` and Node.js, Chromium, Python 3, `jq`, `curl` |
 
@@ -16,7 +16,7 @@ end-to-end suites, and `make test` runs every tier with the cheapest first.
 `make check` runs contract freshness, indexed plugin digests, Go formatting, vet
 and lint, console formatting, types and lint, then the unit tier. CI runs each
 suite as its own job when the [CI path filter](../.github/workflows/ci.yml)
-selects code changes. Markdown-only changes skip those jobs. The final
+selects code changes. Markdown-only pull requests skip those jobs. The final
 `ci-gate` accepts jobs that succeeded or were skipped.
 
 The service-backed targets start PostgreSQL 19 and Valkey with the
@@ -49,7 +49,7 @@ isolated state, and avoid unnecessary sleeps or slow polling.
 
 The unit tier needs no containers, services, network, or provider accounts, so a
 test of code that calls an outside service such as Vault scripts that service.
-Membership is automatic. Every Go `_test.go` file without a build tag runs, and
+Membership is automatic. Every Go `_test.go` file in the default build runs, and
 every file matched by the Vitest `unit` and `svelte` projects runs. Console
 tests need the generated API types. `make test-unit-console` creates them, and
 `pnpm --dir console api:generate` does the same before a direct Vitest run.
@@ -94,9 +94,10 @@ covers. An area with more than one file names them `<area>_<part>_test.go`, as
 `providers_test.go` and `providers_grants_test.go` do. Search the directory for
 the behavior before you add a file. Write contention, duplicate submissions,
 authorization races and lock deadlines run in `management_writes_test.go`.
-`runtime_changes_test.go` checks independent generation changes and installation
-retries. `routes_test.go` checks rollback after publication fails. Regional
-stream loss and reclaim run in `usage_test.go`. Health probe tests sit with
+`runtime_changes_test.go` checks that publication can proceed during an authority
+edit and that a rejected release stays pending for retry. `routes_test.go` checks
+rollback after publication fails. `usage_test.go` covers concurrent redelivery
+and regional stream gaps. Health probe tests sit with
 workflows in `gateway_workflows_test.go`.
 
 `tests/harness` gives every test its own state. `harness.Database` clones a
@@ -117,17 +118,16 @@ database and ports, and provider calls go to the scripted vendor in
 
 A journey through one flow is `tests/e2e/<flow>_journey_test.go`, and a check of
 one behavior that needs the running binary is `<behavior>_test.go`. Some files
-collect tests by what they cross. `journey_test.go` holds the base journeys, such
-as route publication to durable usage, bootstrap token waiting, origin and CSRF
-transport checks, and playground streaming. `harness_test.go` holds process
-startup behavior, including a blocked initial refresh, port collision retries
-and split-mode listener boundaries. The split gateway journey checks inference
-with a blocked diagnostic query and drains an active stream through shutdown.
-`promotion_journey_test.go` checks combined and unchanged promotions.
-Concurrent publications, management write idempotency and `ETag` preconditions
-belong in `management_writes_test.go`, and secured read and cross-project
-isolation sweeps belong in `sweep_test.go`. Restricted runtime role grants and
-Valkey-less epoch recovery are in `runtime_role_test.go`.
+collect tests by what they cross. [Gateway journeys](e2e/journey_test.go) cover
+route publication through usage settlement, playground streaming and shutdown
+of a split gateway during a diagnostic failure. [Startup tests](e2e/harness_test.go)
+cover a blocked initial refresh and port collision retries.
+[Management writes](e2e/management_writes_test.go) cover concurrent publication,
+key creation replay and notification rule validation. The
+[management sweeps](e2e/sweep_test.go) check secured reads and cross-project
+isolation and run the guardrail and configuration promotion journeys.
+[Runtime role tests](e2e/runtime_role_test.go) cover restricted database grants
+and epoch recovery without Valkey.
 
 `make test-e2e-browser` generates the console API types, builds the console,
 starts one `olp all` that serves it, and runs the Playwright journeys in
@@ -135,14 +135,14 @@ starts one `olp all` that serves it, and runs the Playwright journeys in
 `setup` project is the first journey. It creates the owner through first-run
 setup, connects and activates a provider, publishes a route, and saves the
 signed-in session. It lives in `setup.ts`, and every other journey goes in a
-`<flow>.spec.ts` file beside it. Those journeys run in parallel and start from
-that session, except the sign-in, bookmark, and installation branding journeys
-in `sign-in.spec.ts`, which start from a fresh browser. The branding journey
-restores the original branding afterward, because the journeys share one
-installation. `overview.spec.ts` checks that touch and keyboard navigation
-select the same hour in the traffic chart. Journeys build their state through the console and never seed it
-through the API, so the screens a new operator meets first are the ones under
-test.
+`<flow>.spec.ts` file beside it. The journeys run in parallel and reuse the
+session by default. [API key tests](../console/tests/e2e/api-key.spec.ts) issue a key,
+call the published route and inspect usage and request details.
+[Playground tests](../console/tests/e2e/playground.spec.ts) check unary and
+streamed answers and token counts. [Sign-in tests](../console/tests/e2e/sign-in.spec.ts)
+start with a fresh browser context to check the return to a protected page
+and the persistence of a signed-out theme choice. Journeys create their state
+through the console.
 
 `make setup` installs the browser, and
 `pnpm --dir console exec playwright install chromium` does the same on its own.
@@ -201,11 +201,10 @@ installation-wide setting they mutate. A test that passes only alone or only in
 one order is a defect.
 
 Keep tests fast by placing them in the cheapest tier, keeping each tier lean,
-and avoiding unnecessary sleeps or slow polling. A test file that no tier runs
-is a defect, because nothing runs it. That means a Go test behind any build tag
-other than `integration` or `e2e`, and a console test outside the Vitest
-projects and `console/tests/e2e`. The qualification lanes are the stated
-exception because the release workflow runs them with `make qualify-code`.
+and avoiding unnecessary sleeps or slow polling. Go tests must run in the
+default build or one of the `integration` and `e2e` suites. Console tests must
+run in a Vitest project or in `console/tests/e2e`. The release workflow runs
+the separate qualification lanes with `make qualify-code`.
 A shallow test that cannot fail gets rewritten as a
 behavior test or deleted. No signal beats false signal.
 
@@ -230,7 +229,7 @@ Run one package, file or test directly while iterating. Unit tests run with
 The service-backed scripts pass extra arguments to their runner, as in
 `./scripts/test-integration.sh -run TestSCIM -v`,
 `./scripts/test-e2e.sh api -run TestPublishedRoute -v`, and
-`./scripts/test-e2e.sh browser guardrail`. Focused `.only` tests must never
+`./scripts/test-e2e.sh browser playground.spec.ts`. Focused `.only` tests must never
 land.
 
 Authorization changes surface as diffs to
@@ -248,7 +247,7 @@ See the [package boundaries](../docs/develop/architecture.md#structure-conventio
 Run focused race checks with
 `go test -race ./internal/access ./internal/release ./internal/routing ./internal/gateway/...`.
 For the database races, use
-`GOFLAGS=-race ./scripts/test-integration.sh -run 'Test(IndependentProject|Concurrent|RevocationPrecedes|CrossedPermission|WriteLockTimeout|RejectedPublication|RegionalStream)'`.
+`GOFLAGS=-race ./scripts/test-integration.sh -run 'Test(PublishingDoesNotWait|Concurrent|RevocationPrecedes|CrossedPermission|WriteLockTimeout|RejectedPublication|RegionalStream)'`.
 
 Compare the same unary benchmark on both revisions using
 `go test -run '^$' -bench '^BenchmarkUnaryRequest$' -benchmem -count=8 ./internal/gateway/kernel`.

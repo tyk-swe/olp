@@ -51,7 +51,8 @@ Print the setup link and token.
 docker compose -f deploy/compose.yaml exec olp olp setup-token
 ```
 
-Open the printed link, paste the token and choose **Create owner account**.
+Open the printed link, enter the owner's display name, work email and password,
+confirm the password, paste the token and choose **Create owner account**.
 The console opens **Overview** with a setup checklist. The token stops working
 once the owner exists. If the link is unavailable, check the setup API at the
 configured origin.
@@ -66,29 +67,26 @@ sign in with the existing owner.
 
 ## Connect and activate a provider
 
-1. Choose **Connect a provider** on **Overview** or **Add provider** in
-   **Providers**. Select the vendor, API profile,
-   endpoint and authentication method. Leave **Project** set to
-   **Installation-wide** for this quickstart so **Compare models and create
-   routes** can target the connection directly. If you prefer project
-   isolation, create a project first and assign the connection to that project
-   instead.
-2. Choose **Save and test connection**. Run **Discover upstream models** or
-   enter the exact upstream model identifiers, then enable the models this
-   installation should serve. Some providers require an explicit probe model.
-3. Review the declared capabilities. Check that the operation, client surface
-   and mode you plan to use are present.
-4. Choose **Continue to activation**, review the draft, choose
-   **Test completed draft**, and then choose
-   **Activate provider**. Discovery and model selection alone do not publish a
-   provider connection. Allow time for the gateway to load the published
-   generation and for Docker to repeat its health check.
-
-For the example request below, declare unary generation with an OpenAI
-Responses profile or use a compatible Chat Completions profile and select
-**Transformed** when publishing the route. For a self-hosted endpoint, check
+For the example request below, use a model that supports OpenAI Responses or
+Chat Completions. For a self-hosted endpoint, check
 [provider egress](operate/configuration.md#provider-egress-policy) before
 testing. A loopback address inside the container points to the container itself.
+
+1. Choose **Connect a provider** on **Overview** or **Add provider** in
+   **Providers**. Select the provider, name the connection and enter the
+   endpoint and credentials as prompted.
+2. Open **Advanced settings** to review the API profile where available.
+   Leave **Project** set to **Installation-wide** for this example. For
+   project isolation, create a project first and use it for the provider,
+   route and key.
+3. Choose **Connect & discover models**. If the provider requires a model
+   identifier up front, enter it and choose **Save & continue**.
+4. Select the model to serve. If it is missing, expand **Add models manually**,
+   enter the exact upstream identifier and choose **Add models**. Check the
+   selection and choose **Activate provider**.
+
+Wait for **Provider activated**. The gateway needs time to load the published
+generation and Docker may take another health check to report it as healthy.
 [Routing](use/routing.md#connect-and-qualify-models)
 explains the full lifecycle. [Providers](use/providers.md)
 covers profiles, authentication and network choices, and
@@ -96,24 +94,14 @@ covers profiles, authentication and network choices, and
 
 ## Publish a route
 
-For the **Installation-wide** provider connected above, publish a route through
-the model comparison tool.
-
-1. In **Models**, open **Compare models and create routes**.
-2. Select the enabled model and set the route name to `assistant`. Leave
-   **Route fidelity** on **Strict** for native Responses or choose
-   **Transformed** for the Chat Completions target.
-3. Choose **Create reviewed route drafts**, review the generated draft, and
-   choose **Validate and publish reviewed routes**.
-
-**Compare models and create routes** always creates installation-wide route
-drafts, which fail with `422 target_project_mismatch` if the target provider
-connection belongs to a project. If you placed the provider connection in a
-project, or if you want to create one route right after activation via
-**Build default route**, open **Routes** and choose **New route draft**
-(`/routes/new`, titled **New route**). Select the same project as the provider
-connection, set the slug to `assistant`, add the enabled model target, create
-the draft and activate it.
+1. Choose **Create a route** after activation. If you have left the wizard,
+   open **Models** and choose **Create route** beside the enabled model.
+2. Set **Model slug** to `assistant`, match the provider's project and
+   select the enabled **Provider model** under **Targets**.
+3. Expand **Protocol, fidelity & tool execution**. For the Responses request
+   below, leave **Fidelity mode** on **Strict** for a native Responses
+   profile or choose **Transformed** for a Chat Completions profile.
+4. Choose **Save & publish**. Check that `assistant` appears in **Routes**.
 
 Clients use the route slug as the model name. Strict fidelity is the default
 because it preserves the target provider's native contract. Choose transformed
@@ -126,10 +114,11 @@ more detail.
 ## Create an API key
 
 In **API keys**, choose **New API key**, enter a name and match the route's
-project scope. Keep **Inference requests** (`inference`) selected. Under
-**Routes**, check `assistant`. Leaving both the route and route group lists
-empty allows all current and future routes in scope. Add **Model listing**
-(`models_read`) only if the client needs discovery.
+project scope. Under **Allowed routes**, check `assistant`. Leaving both the
+route and route group lists empty allows all current and future routes in
+scope. **Advanced access & limits** defaults to **Inference requests**
+(`inference`). Add **Model listing** (`models_read`) only if the client
+needs discovery.
 
 Choose **Create and show key** and save the secret before closing the dialog.
 For the examples, load it into your shell as `OLP_API_KEY`. In Bash, you can
@@ -174,9 +163,9 @@ console.log(response.output_text);
 
 A successful response has `model` set to `assistant`, `status` set to
 `completed` and an assistant message under `output`. Open **Overview** and
-choose **Refresh** after the worker ingests the request. Under **Recent
-requests**, select `assistant` to see the attempt. **Usage** opens the same
-time range. Without a matching price, the request can succeed and appear as
+choose **Refresh** after the worker ingests the request. Under
+**Recent requests**, select `assistant` to see the attempt. **Usage** opens
+the same time range. Without a matching price, the request can succeed and appear as
 [unpriced](operate/pricing.md#completeness-and-unpriced-attempts).
 
 ## Connect another client
@@ -186,10 +175,12 @@ uses `/gemini`. On a transformed Chat Completions route, changing the base URL
 alone can still leave a client with no eligible target. The model needs
 a capability for the client's surface and mode.
 
-Open the provider's **Models** tab. Choose **Add capability**, select
-**Generation**, the client surface and **Unary** or **Streaming**. Add both
-modes if the client needs them. Choose **Save capability review**, then return to the
-provider’s **Settings** tab and choose **Test completed draft** and **Activate changes**.
+In **Models**, review the operation, surface and mode listed for the model.
+If a capability is missing, use the [provider management API](use/routing.md#provider-lifecycle)
+to update the model with `"enabled": true` and the full set of supported
+`capabilities`, including any existing ones you need to keep. Include both
+unary and streaming modes if the client uses both. Activate the updated
+provider through the API or choose **Save & apply** in its **Settings** tab.
 
 [Bedrock SDK ingress](use/providers.md#bedrock-sdk-ingress) uses `/bedrock`
 and its own authentication contract. See [Clients](use/clients.md) for other

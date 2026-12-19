@@ -198,7 +198,7 @@ Provider defaults apply first, then binding overrides, and explicit caller field
 
 | Field | Contract |
 | --- | --- |
-| `proxy_url` | HTTP/HTTPS CONNECT or SOCKS5 proxy origin with no userinfo, path, query, or fragment |
+| `proxy_url` | HTTP/HTTPS CONNECT or SOCKS5 (`socks5` or `socks5h`) proxy origin with no userinfo, path, query, or fragment |
 | `trust_roots_pem` | Public certificate PEM augmenting system trust, rejecting private-key blocks |
 | `credential_id` | Provider-owned encrypted network credential version UUID |
 | `connect_timeout_ms`, `tls_handshake_timeout_ms` | 1 to 120000 ms |
@@ -208,7 +208,9 @@ Provider defaults apply first, then binding overrides, and explicit caller field
 
 When a slot's `max_conns_per_host` pool fills over HTTP/1.1, extra requests wait inside the transport without emitting an admission error or opening a circuit. Raise `max_conns_per_host` and `max_idle_conns_per_host` or add slots/providers for high concurrency (see [provider connection capacity](../operate/deployment.md#provider-connection-capacity)).
 
-Both the proxy and every resolved destination IP must satisfy the provider egress policy (`socks5h` remote DNS is refused; environment proxy variables are ignored; TLS 1.2+ and redirect refusal always apply). Custom trust roots apply independently to proxy and target TLS, client certificates go only to the target, and pools isolate by provider, revision, and credential scope.
+Use `socks5` to resolve the target locally or `socks5h` to send the hostname to the proxy. With [strict egress](../operate/configuration.md#provider-egress-policy), OLP checks both the proxy and the destination locally before opening the tunnel. Without strict egress, the standard HTTP transport can use environment proxy settings when there is no explicit proxy or client certificate.
+
+The standard transport requires TLS 1.2 or newer for HTTPS. Custom trust roots augment system roots for both proxy and target TLS. Only the target receives the client certificate. Connection pools are isolated by provider, revision and credential scope.
 
 Create network credentials with `POST /api/v1/providers/{provider_id}/network-credentials` (`If-Match` + `Idempotency-Key`), supplying JSON with `proxy_username`/`proxy_password`, `client_certificate_pem`/`client_key_pem`, or both, then reference the returned UUID in `options.network.credential_id`. In [configuration promotion](../operate/automation.md#configuration-promotion), network credentials export as `network_credential_ref` (`<provider>/network`) bound via `secret_bindings`. Gateways using `OLP_CONNECTOR_CONFIG_FILE` can mount `network_credential_file` beside `credential_file` (see [mounted connectors](../operate/configuration.md#mounted-connectors)).
 

@@ -61,7 +61,7 @@ To permanently disable a build and stop its active work, choose **Revoke** in **
 
 ## Pair a local computer
 
-Choose **Connect Local Computer** in **Accounts** when sign-in must stay on your computer. Install the matching Linux `olp-runner` binary, Bun 1.4.5, Bubblewrap at `/usr/bin/bwrap` and system CA certificates. The sandbox needs unprivileged user namespaces and a writable private directory.
+Choose **Connect Local Computer** in **Accounts** when sign-in must stay on your computer. Install the matching Linux `olp-runner` binary, Bun 1.5.0, Bubblewrap at `/usr/bin/bwrap` and system CA certificates. The sandbox needs unprivileged user namespaces and a writable private directory.
 
 Copy the single-use command from the wizard and run it on that computer. Keep the code private. In a split deployment, use the HTTPS control origin and allow WebSocket upgrades for `/code-runners/v1/connect`.
 

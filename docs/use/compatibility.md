@@ -159,9 +159,12 @@ Batch creation refuses caller-supplied credentials, refuses unbounded token/cost
 
 ## Explicit client defaults
 
-The gateway accepts JSON requests with `Content-Type: application/json` or
-a concrete application subtype ending in `+json`, such as `application/vnd.api+json`.
-The same JSON and body size limits apply.
+Send JSON inference requests with `Content-Type: application/json`. The gateway
+also accepts a concrete application subtype ending in `+json` (such as
+`application/vnd.api+json`), `text/plain`, `text/json` or an omitted content
+type. The body must still contain JSON. Supported request encodings are
+`identity`, `gzip`, `deflate`, `br` and `zstd`. Both the encoded and decoded
+body must fit the configured limit.
 
 On transformed routes, clients can spell out common defaults. OLP keeps
 supported native fields. When a translation or vendor contract has no

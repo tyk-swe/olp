@@ -8,9 +8,10 @@ actual substitution boundaries. Package context supplies names instead of
 redundant provider- or protocol-specific aliases. `make api` combines the
 [contract fragments](#contract-fragments) into `management/management.json`,
 which `management/document.go` embeds. The same command generates Go and
-TypeScript types, console authorization requirements and safe SDK, CLI and MCP
-consumer metadata. Unsupported serializer shapes fail generation, and
-integration tests enforce contract and handler parity.
+TypeScript types and console authorization requirements. The management
+[operation registry](../../management/operations.go) derives client metadata
+from the embedded document. The [authorization matrix](../../internal/access/authorization_matrix_test.go)
+checks route admission against the contract and policy.
 
 Callers own logical mutation identity. Console drafts retain submitted payload,
 ETag and Idempotency-Key through ambiguous retries, retire secrets on
@@ -60,9 +61,12 @@ live in `internal/providers/connection`. Upstream probes live in
 with authority and slot identity checked again before commit.
 
 To change which slot gets probed, start with
-[selectProbeSlot](../../internal/providers/slot_shared.go). Activation and
-model discovery share that choice. The [activation tests](../../internal/providers/draft_test.go)
-cover how usability, the default flag, priority and position affect selection.
+[selectProbeSlot](../../internal/providers/slot_shared.go).
+[Activation](../../internal/providers/activation.go) and
+[model discovery](../../internal/providers/model_discovery.go) consider enabled
+slots only. When the connection requires a credential, they prefer a slot with
+a usable one. Ties favor the default slot, then lower priority numbers and
+earlier positions.
 
 `internal/routes` owns inference route drafts and publication.
 `internal/routes/catalog` serves catalog views, and `internal/routes/simulate`
@@ -74,8 +78,8 @@ writes, publication, list and revision endpoints, and client configuration.
 For code mode, [the setup wizard](../../console/src/lib/features/code-mode/setup/setupWizard.ts)
 validates the settings before writing and fills in the account and pool IDs
 as they become available. If publication times out, it retries with the
-saved route and original request ID. The [wizard tests](../../console/src/lib/features/code-mode/CodeModePage.svelte.test.ts)
-cover both that retry and an edit after a confirmed rejection.
+saved route and original request ID. Check both that retry and an edit after
+a confirmed rejection when changing [publication recovery](../../console/src/lib/features/code-mode/api.ts).
 
 Published previews, draft previews and fixture comparisons all call `explain`
 in `internal/routes/simulate`. It walks the routes with `routing.RouteWalk`
@@ -186,6 +190,12 @@ components in name order. Never edit that file by hand. `make check-contracts`
 fails when it differs from what the fragments produce. After a merge conflict in
 it, resolve the fragments and run `make api` again.
 
+The [Go schema filter](../../scripts/filter-contract-openapi.mjs) follows
+references to `internal/access/contract` in Go source, including tests.
+Adding or removing a test can change the generated types even when the
+OpenAPI document stays the same. Run `make api` if a contract check reports
+stale types after such an edit.
+
 ## Write coordination
 
 Pass an `access.WritePlan` after the request in each mutation helper. Use
@@ -204,9 +214,14 @@ shares the installation scope. Setup, key maintenance and configuration
 promotion take it exclusively. The command shares the caller's permission
 scope, including the creator of a management token. Permission changes take
 the affected scope exclusively. Directory reconciliations also coordinate
-with callers whose roles they can change. The actor and idempotency key
-identify a replay even on its first submission. `Authority()` and `Publish()`
+with callers whose roles they can change. `Authority()` and `Publish()`
 reserve the corresponding runtime generations. They are independent.
+
+On writes that support [replay](../../internal/access/replay.go), supply
+`Idempotency-Key` so the actor can retry the same method, path, `If-Match`
+value and input for 24 hours. The server skips replay storage without a key.
+For edits checked with [httpkit.Match](../../internal/access/httpkit/httpkit.go),
+send the last observed ETag. An empty `If-Match` or `*` skips that check.
 
 `database.Acquire` sorts scopes and combines duplicates at the stronger mode
 before acquiring any of them. Existing rows follow in table and ID order.
@@ -259,7 +274,7 @@ feature needs one.
 
 | Helper | Steps | Behavior |
 | --- | --- | --- |
-| `access.Mutate` | `lock` and `apply` | Runs a change carrying `Idempotency-Key`. Locks and authorizes current state first, replays the stored reply if the same key and input already completed, and otherwise runs `apply`, records the audit row, stores the replay and commits. |
+| `access.Mutate` | `lock` and `apply` | Locks and authorizes current state first, replays the stored reply for a matching retry, and otherwise runs `apply`, records the audit row, stores a replay for keyed requests and commits. |
 | `access.Remove` | `lock` and `apply` | Runs an idempotent delete, checking the stored replay before `lock` because a completed deletion leaves no row to lock. |
 | `access.Transact` | `lock` and `apply` | Runs a change without `Idempotency-Key`, such as an edit guarded only by `If-Match`. |
 | `access.Prepare` | `lock` only | Loads the inputs for an upstream call without an idempotency key and releases the locks. Use the same plan and check the version again in `access.Transact` before storing the result. |

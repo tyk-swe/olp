@@ -4,27 +4,27 @@ This reference covers configuration for the OLP server processes. Remote adminis
 
 Server settings come from environment variables or command-line flags, with flags taking precedence. Run `olp <subcommand> --help` to inspect the flags accepted by the installed binary. [`cmd/olp/config_flags.go`](../../cmd/olp/config_flags.go) registers the command-line flags, generated environment variable names, and defaults, while [`cmd/olp/config.go`](../../cmd/olp/config.go) resolves file-backed values and validates the full configuration.
 
-Credential secrets use mounted files. Database and Valkey URLs can be supplied inline or through their corresponding `_FILE` variables. OLP validates the complete configuration before binding any listener.
+The tables show binary defaults. Compose and Helm override several of them. For database and Valkey URLs, the authentication key, the master key and the setup token, a configured `_FILE` path takes precedence over the inline value. Use mounted files for production secrets.
 
 ## Runtime variables
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `OLP_DATABASE_URL` | required | Primary PostgreSQL connection URL. |
-| `OLP_DATABASE_URL_FILE` | unset | Mounted file holding the primary PostgreSQL URL, mutually exclusive with `OLP_DATABASE_URL`. |
+| `OLP_DATABASE_URL_FILE` | unset | Mounted file holding the primary PostgreSQL URL. |
 | `OLP_DATABASE_PASSWORD_FILE` | unset | Mounted PostgreSQL password injected when `OLP_DATABASE_URL` omits a password and passfile and `PGPASSWORD` is unset. Compose sets this for its bundled database. |
 | `OLP_DATABASE_PASSWORD_FILE_URL` | unset | Restricts `OLP_DATABASE_PASSWORD_FILE` injection to connections whose resolved host, port, database, and user match this URL. Connection options such as `sslmode` may differ, and all fallback hosts must match. |
 | `OLP_DATABASE_READ_URL` | unset | Optional regional PostgreSQL read replica for runtime release and key or credential authority reads. Writes and historical secret reads stay on the primary, and replica delay consumes the 60-second authority budget. See [regional deployment](deployment.md#regional-read-replicas). |
-| `OLP_DATABASE_READ_URL_FILE` | unset | Mounted file holding the read-replica URL, mutually exclusive with `OLP_DATABASE_READ_URL`. |
+| `OLP_DATABASE_READ_URL_FILE` | unset | Mounted file holding the read-replica URL. |
 | `OLP_RUNTIME_ROLE` | unset | Existing PostgreSQL runtime login granted schema, table, and sequence access by `olp migrate` (same as `--runtime-role`). |
 | `OLP_REGION` | unset | Deployment region name for regional rate and concurrency overrides, regional cost-reconciliation leadership, and provider locality. Use the same name across gateways and workers sharing a Valkey. See [regional fleets](deployment.md#regional-fleets). |
 | `OLP_DATABASE_MAX_CONNECTIONS` | `20` | Pool size from 1 to 10000, excluding detached worker sessions. See [connection budget](deployment.md#production-example-and-connection-budget). |
-| `OLP_VALKEY_URL` | optional for `all`, `gateway`, `control`, required for `worker` | Coordination Valkey `redis://` or `rediss://` URL for installation-scoped limits, hints, and streams. |
-| `OLP_VALKEY_URL_FILE` | unset | Mounted file holding the coordination Valkey URL, mutually exclusive with `OLP_VALKEY_URL`. |
-| `OLP_VALKEY_TLS_CA_FILE` | unset | PEM trust roots for coordination Valkey TLS. Requires `OLP_VALKEY_URL` with a `rediss://` URL. |
-| `OLP_CACHE_VALKEY_URL` | unset | Dedicated evicting Valkey `redis://` or `rediss://` URL for opt-in response caching. Must point to a separate host or port from `OLP_VALKEY_URL`. |
-| `OLP_CACHE_VALKEY_URL_FILE` | unset | Mounted file holding the response-cache Valkey URL, mutually exclusive with `OLP_CACHE_VALKEY_URL`. |
-| `OLP_CACHE_VALKEY_TLS_CA_FILE` | unset | PEM trust roots for response-cache Valkey TLS. Requires `OLP_CACHE_VALKEY_URL` with a `rediss://` URL. |
+| `OLP_VALKEY_URL` | optional for `all`, `gateway`, `control`, required for `worker` | Coordination URL (`redis://`, `rediss://`, `valkey://` or `valkeys://`) for installation-scoped limits, hints, and streams. |
+| `OLP_VALKEY_URL_FILE` | unset | Mounted file holding the coordination Valkey URL. |
+| `OLP_VALKEY_TLS_CA_FILE` | unset | PEM trust roots for coordination Valkey TLS. Requires `OLP_VALKEY_URL` with a `rediss://` or `valkeys://` URL. |
+| `OLP_CACHE_VALKEY_URL` | unset | Response cache URL using the same schemes as `OLP_VALKEY_URL`. Use a dedicated evicting server to keep cache eviction separate from coordination data. |
+| `OLP_CACHE_VALKEY_URL_FILE` | unset | Mounted file holding the response-cache Valkey URL. |
+| `OLP_CACHE_VALKEY_TLS_CA_FILE` | unset | PEM trust roots for response-cache Valkey TLS. Requires `OLP_CACHE_VALKEY_URL` with a `rediss://` or `valkeys://` URL. |
 | `OLP_LISTEN_ADDR` | `127.0.0.1:8080` | Public listener address and port. Containers override this to `0.0.0.0:8080`. |
 | `OLP_OBSERVABILITY_LISTEN_ADDR` | `127.0.0.1:9090` | Private health and metrics listener address and port. |
 | `OLP_OTLP_TRACES_ENDPOINT` | unset | Complete HTTP or HTTPS endpoint for outbound trace export. Leaving it unset disables local tracing. [Inbound OTLP batches](observability.md#inbound-otlp-trace-ingestion) use separate key permissions. |
@@ -40,31 +40,32 @@ Credential secrets use mounted files. Database and Valkey URLs can be supplied i
 | `OLP_HTTP_ADMISSION_QUEUE_DEPTH` | `0` | Inference requests allowed to wait for a full pool from 0 to 100000, dequeued weighted fair by priority. Setting `0` returns HTTP 503 immediately. |
 | `OLP_HTTP_ADMISSION_QUEUE_TIMEOUT` | `2s` | Longest wait in the admission queue from `1ms` to `1m`, never exceeding the route deadline. |
 | `OLP_HTTP_MAX_IN_FLIGHT_SHADOW_REQUESTS` | `16` | Mirrored shadow attempts in flight per gateway from 1 to 100000. Excess mirrors are dropped and never queued. |
-| `OLP_HTTP_CONNECTION_MAX_AGE_SECONDS` | `300` | Age in seconds from 1 to 86400 at which HTTP/2 connections receive GOAWAY. |
+| `OLP_HTTP_CONNECTION_MAX_AGE_SECONDS` | `0` | Connection lifetime in seconds from 1 to 86400. Zero disables age-based draining. Compose and Helm set 300. |
 | `OLP_HTTP_CONNECTION_DRAIN_TIMEOUT_SECONDS` | `30` | Grace period in seconds from 1 to 600 for draining connections. |
 | `OLP_PUBLIC_ORIGIN` | `http://127.0.0.1:8080` | Trusted browser origin for OIDC redirects, SAML, WebAuthn, and generated links. |
 | `OLP_LOCAL_LOGIN_ENABLED` | `true` | Keeps local password sign-in available after first-owner setup. |
-| `OLP_TRUSTED_PROXY_CIDRS` | empty | Comma-separated proxy CIDRs permitted to supply `X-Forwarded-For`. |
-| `OLP_MANAGEMENT_ALLOWED_CIDRS` | empty | Up to 64 client CIDRs allowed to reach management endpoints and the console, resolved through trusted proxies. Empty allows all clients. See [Management network restrictions](../use/access.md#management-network-restrictions). |
-| `OLP_GATEWAY_CORS_ALLOWED_ORIGINS` | empty | Exact browser origins allowed to call the inference gateway cross-origin. Wildcards are refused and the management API stays same-origin. |
-| `OLP_PROVIDER_EGRESS_ALLOW_CIDRS` | empty | Comma-separated CIDRs exempt from the non-public provider egress denylist. See [Provider egress policy](#provider-egress-policy). |
-| `OLP_PROVIDER_EGRESS_ALLOW_HTTP_HOSTS` | empty | Comma-separated lowercase hostnames or IP literals whose provider endpoints may use plain HTTP. |
-| `OLP_HTTP_MAX_JSON_BODY_BYTES` | `2097152` | Largest JSON request body before and after gzip inflation, from 64 KiB to 64 MiB. |
+| `OLP_TRUSTED_PROXY_CIDRS` | empty | Comma-separated proxy addresses or CIDRs permitted to supply `X-Forwarded-For`. |
+| `OLP_MANAGEMENT_ALLOWED_CIDRS` | empty | Comma-separated client addresses or CIDRs allowed to reach management endpoints and the console, resolved through trusted proxies. Empty allows all clients. See [Management network restrictions](../use/access.md#management-network-restrictions). |
+| `OLP_GATEWAY_CORS_ALLOWED_ORIGINS` | empty | Comma-separated HTTP(S) origins allowed to call inference cross-origin. Accepts exact origins, subdomain patterns such as `https://*.example.com`, or `*` for all origins. The management API stays same-origin. |
+| `OLP_EGRESS_STRICT` | `false` | Set to `true` to restrict [provider egress](#provider-egress-policy) to public HTTPS destinations plus the exceptions below. |
+| `OLP_PROVIDER_EGRESS_ALLOW_CIDRS` | empty | In strict mode, comma-separated addresses or CIDRs to allow in addition to public addresses. |
+| `OLP_PROVIDER_EGRESS_ALLOW_HTTP_HOSTS` | empty | In strict mode, comma-separated hostnames or IP literals whose endpoints may use plain HTTP. |
+| `OLP_HTTP_MAX_JSON_BODY_BYTES` | `33554432` | Largest JSON request body before and after gzip inflation, from 64 KiB to 128 MiB. Compose and Helm set 2 MiB. |
 | `OLP_HTTP_MAX_MEDIA_BODY_BYTES` | `67108864` | Largest raw or multipart media request body, from 1 MiB to 1 GiB. See [Body size caps](#body-size-caps). |
-| `OLP_HTTP_MAX_INLINE_MEDIA_ITEMS` | `4` | Inline base64 media items accepted per JSON request, from 1 to 64. |
-| `OLP_HTTP_MAX_INLINE_MEDIA_ITEM_BYTES` | `1048576` | Decoded size cap for one inline media item, from 1 KiB to 64 MiB. |
-| `OLP_HTTP_MAX_INLINE_MEDIA_TOTAL_BYTES` | `2097152` | Decoded size cap for all inline media in one request, from 1 KiB to 64 MiB. |
+| `OLP_HTTP_MAX_INLINE_MEDIA_ITEMS` | `32` | Inline base64 media items per JSON request, from 1 to 256. Compose and Helm set 4. |
+| `OLP_HTTP_MAX_INLINE_MEDIA_ITEM_BYTES` | `10485760` | Decoded size cap for one inline media item, from 1 KiB to the inline total. Compose and Helm set 1 MiB. |
+| `OLP_HTTP_MAX_INLINE_MEDIA_TOTAL_BYTES` | `20971520` | Decoded size cap for all inline media in a request, from the per-item cap to 128 MiB. Compose and Helm set 2 MiB. |
 | `OLP_PROVIDER_MAX_RESPONSE_BYTES` | `16777216` | Largest provider response body buffered for non-streaming operations, including a stream aggregated for a non-streaming caller, from 1 MiB to 256 MiB. |
 | `OLP_PROVIDER_MAX_EVENT_BYTES` | `1048576` | Largest single streamed provider event, from 64 KiB up to `OLP_PROVIDER_MAX_RESPONSE_BYTES`. |
 | `OLP_CONSOLE_DIR` | `console/build` | Directory containing built static console assets. |
 | `OLP_MEDIA_SPOOL_DIR` | unset | On-disk media spool directory. Defaults to `olp-media-spool` inside the system temporary directory. |
-| `OLP_MEDIA_SPOOL_CAPACITY_BYTES` | `1073741824` | On-disk spool capacity (default 1 GiB, minimum 256 MiB). The spool also caps uploads and pending cleanups at 4,096 files in total. |
+| `OLP_MEDIA_SPOOL_CAPACITY_BYTES` | `1073741824` | On-disk spool capacity (default 1 GiB, minimum 16 MiB and at least twice the media body cap). The spool also caps uploads and pending cleanups at 4,096 files in total. |
 | `OLP_CONNECTOR_CONFIG_FILE` | unset | Optional file-backed connector configuration path. |
 | `OLP_MCP_EXECUTABLE_DIR` | unset | Experimental. Absolute directory inside the container image holding native stdio MCP executables. Setting this variable enables [experimental stdio MCP executables](../use/agents.md#experimental-stdio-executables). |
 | `OLP_LOG_LEVEL` | `info` | JSON log severity (`debug`, `info`, `warn`, or `error`). |
 | `OLP_SHUTDOWN_TIMEOUT` | `30s` | Shared HTTP, metadata, delivery, and worker shutdown budget from `1ms` to `10m`. |
-| `OLP_DEPENDENCY_REQUEST_TIMEOUT` | `2s` | Per-request dependency deadline from `1ms` to `1m`. |
-| `OLP_STARTUP_TIMEOUT` | `10s` | Startup and ordinary maintenance deadline from `1ms` to `1m`. Includes the first synchronous runtime refresh. Background refresh continues through request drain. |
+| `OLP_DEPENDENCY_REQUEST_TIMEOUT` | `2s` | Per-request dependency deadline from `1ms` to `10m`. |
+| `OLP_STARTUP_TIMEOUT` | `10s` | Startup and ordinary maintenance deadline from `1ms` to `10m`. Includes the first synchronous runtime refresh. Background refresh continues through request drain. |
 | `OLP_METRICS_TENANT_LABELS` | empty | Optional comma-separated business-metric tenant labels chosen from `project`, `key`, and `end_user`. Empty keeps only the default labels for each metric. Request, attempt and overhead duration histograms omit tenant labels. |
 | `OLP_METRICS_SERIES_CAP` | `20000` | Per-process cap on active business-metric series from 64 to 1000000. Overflow increments `olp_metrics_series_overflow_total`. |
 
@@ -76,7 +77,7 @@ When resolving external secrets or workload-identity wrapped master keys from Ha
 | --- | --- | --- |
 | `OLP_VAULT_ADDR` | unset | Trusted HashiCorp Vault `http://` or `https://` origin without userinfo, path, query, or fragment. Must match the scheme and host of any Vault secret reference before OLP opens the JWT file. |
 | `OLP_VAULT_ROLE` | unset | Vault JWT or Kubernetes authentication role name (up to 128 characters). |
-| `OLP_VAULT_JWT_FILE` | unset | Regular file with mode `0400`, `0440`, `0600`, or `0640` holding the projected workload identity JWT (up to 32 KiB). |
+| `OLP_VAULT_JWT_FILE` | unset | Regular file holding the projected workload identity JWT (up to 32 KiB). |
 | `OLP_VAULT_AUTH_MOUNT` | `jwt` | Vault authentication mount segment used at `/v1/auth/<mount>/login`. |
 
 OLP and its integrated cloud SDKs also observe a small set of standard ambient environment variables.
@@ -92,13 +93,13 @@ OLP and its integrated cloud SDKs also observe a small set of standard ambient e
 | `IDENTITY_ENDPOINT`, `MSI_ENDPOINT`, `IMDS_ENDPOINT`, `AZURE_AUTHORITY_HOST` | Optional Azure managed-identity and authority endpoints observed by cloud connector credential resolution (`internal/connectors/cloud/transport.go`). |
 | `CODEX_HOME` | Directory where `olp code-setup` reads and writes `config.toml` (defaults to `~/.codex`). |
 
-At maximum connection age, the server stops admitting new requests on that connection and sends HTTP/2 GOAWAY. Existing streams have the configured drain interval to finish before the connection closes. SIGTERM stops admission and gives HTTP, metadata delivery, and workers one shared shutdown budget. Keep `OLP_SHUTDOWN_TIMEOUT` below the deployment termination grace period minus its pre-stop delay because forced termination can leave accounting completeness gaps.
+When age-based draining is enabled and the connection reaches its maximum age, the server stops admitting new requests on that connection and sends HTTP/2 GOAWAY. Existing streams have the configured drain interval to finish before the connection closes. SIGTERM stops admission and gives HTTP, metadata delivery, and workers one shared shutdown budget. Keep `OLP_SHUTDOWN_TIMEOUT` below the deployment termination grace period minus its pre-stop delay because forced termination can leave accounting completeness gaps.
 
 The CLI loopback listener default is intentional, and Compose and Helm set their container listeners explicitly. Keep the observability listener private and list only trusted peers in `OLP_TRUSTED_PROXY_CIDRS`.
 
 Tracing activates only when `OLP_OTLP_TRACES_ENDPOINT` is set. Supply the complete URL, such as `https://collector.example.com/v1/traces`, because OLP does not rewrite its path. Endpoint userinfo and fragments are rejected. Tracing exports spans only, while Prometheus metrics and JSON logs keep their own destinations.
 
-Exporter credentials belong in `OLP_OTLP_HEADERS_FILE`, formatted as a UTF-8 JSON object of valid HTTP header names and values such as `{"x-scope-orgid":"tenant-a"}`. The file uses the same secret permissions described below. Inline `OTEL_EXPORTER_OTLP_TRACES_HEADERS` and `OTEL_EXPORTER_OTLP_HEADERS` are rejected when tracing is enabled. Invalid endpoints, ratios, or header files fail startup.
+Exporter credentials belong in `OLP_OTLP_HEADERS_FILE`, formatted as a UTF-8 JSON object of valid HTTP header names and values such as `{"x-scope-orgid":"tenant-a"}`. Restrict read access as for the key files below. Without a header file, OLP uses the first nonempty variable in order, `OTEL_EXPORTER_OTLP_TRACES_HEADERS` then `OTEL_EXPORTER_OTLP_HEADERS`. Supply comma-separated `name=value` pairs with percent-encoded values. Invalid endpoints, ratios, or header files fail startup.
 
 Inbound `traceparent` headers are accepted only when both tracing and inbound acceptance are enabled, and an invalid header starts a fresh local trace. Caller `tracestate` is discarded. Upstream propagation sends fresh span headers and never exporter credentials. Spans carry only allowlisted identifiers, classification, timing, usage, and pricing, with no prompts, outputs, tool payloads, raw headers, or provider error bodies. `olp.request_id` always records the durable UUID minted by OLP rather than a caller-supplied `X-Request-Id`. See [tracing operations](observability.md#distributed-tracing) for sampling, monitoring, and local Jaeger exploration.
 
@@ -108,14 +109,14 @@ All HTTP modes (`all`, `gateway`, and `control`) require PostgreSQL and the auth
 
 ## File-based secrets
 
-Secret files must be regular files with mode `0400`, `0440`, `0600`, or `0640`. Group-write and world permissions are rejected. Workers require both the HMAC and master keys even when using mounted connectors. Every command refuses to start if `OLP_AUTH_HMAC_KEY`, `OLP_MASTER_KEY`, or `OLP_BOOTSTRAP_TOKEN` is supplied inline.
+Mount regular files containing 1 to 65,536 bytes. Restrict access to the processes that need them, for example with mode `0400` or `0440`. The file reader follows symlinks and leaves permission checks to the operating system. For local use, the server also accepts `OLP_AUTH_HMAC_KEY`, `OLP_MASTER_KEY` and `OLP_BOOTSTRAP_TOKEN` inline. Workers require both the HMAC and master keys even when using mounted connectors.
 
-| Variable | Required by | File contents |
+| File variable | Used by | File contents |
 | --- | --- | --- |
-| `OLP_MASTER_KEY_FILE` | `all`, `control`, `worker`, any `gateway` reading database-encrypted credentials, `doctor`, `master-key` | JSON master-key ring shown below. Also supports [workload-identity wrapped keys](external-secrets.md). |
+| `OLP_MASTER_KEY_FILE` | `all`, `control`, `worker`, `gateway` unless using only mounted connectors, `doctor`, `master-key` | JSON master-key ring shown below, or a single 32-byte key encoded as hex or base64 for version 1. Also supports [workload-identity wrapped keys](external-secrets.md). |
 | `OLP_AUTH_HMAC_KEY_FILE` | `all`, `gateway`, `control`, `worker`, `doctor`, `master-key` | 32 random bytes encoded as hexadecimal or standard base64. |
-| `OLP_BOOTSTRAP_TOKEN_FILE` | First-owner setup on `all` or `control` | Random 32 to 256 byte token for one-time owner setup. Read on every setup attempt so it can be mounted after startup or removed after setup. A missing, unreadable, or wrongly sized file makes setup report that no token is configured. The final path component must be a regular file, so projected Kubernetes Secrets should point under `..data`. |
-| `OLP_OTLP_HEADERS_FILE` | Traced `all`, `gateway`, or `control` | Optional JSON object of OTLP exporter headers. |
+| `OLP_BOOTSTRAP_TOKEN_FILE` | First-owner setup on `all` or `control` | Random 32 to 256 byte token for one-time owner setup. Read on every setup attempt so it can be mounted after startup or removed after setup. A missing, unreadable, or wrongly sized file makes setup report that no token is configured. |
+| `OLP_OTLP_HEADERS_FILE` | Processes with trace export enabled | Optional JSON object of OTLP exporter headers. |
 
 ```json
 {
@@ -128,7 +129,27 @@ Secret files must be regular files with mode `0400`, `0440`, `0600`, or `0640`. 
 
 A master-key ring holds from 1 to 32 distinct positive versions. Keep the authentication HMAC key stable because its installation fingerprint prevents accidental replacement and replacing it invalidates stored API-key and bootstrap-token digests. Preserve both key files for recovery and follow the [key rotation procedure](operations.md#master-key-rotation-and-recovery) before retiring any master-key version.
 
-Compose generates these files on first start as described in [Getting Started](../getting-started.md#install-olp). For local scripts, `source scripts/secrets.sh <private-directory>` creates missing secret files without printing their contents, and `olp init-secrets --dir DIR --database-dir DIR` creates the same set as Compose without overwriting existing files. Production secret distribution remains the operator's responsibility. Database and Valkey URLs also accept `_FILE` variants that are mutually exclusive with their inline settings.
+Compose generates these files on first start as described in [Getting Started](../getting-started.md#install-olp). For local scripts, `source scripts/secrets.sh <private-directory>` creates missing secret files without printing their contents, and `olp init-secrets --dir APP_DIR --database-dir DB_DIR` creates the same set as Compose without overwriting existing files. Production secret distribution remains the operator's responsibility. The generated `olp_plugin_proxy_token` authenticates the Docker proxy client.
+
+## Managed plugin runners
+
+The [provider plugin runtime](../use/code-provider-plugins.md#deployment-requirements) uses Docker in Compose. Helm enables Kubernetes runners when `pluginRuntime.enabled` is true. When a driver is enabled, configure both internal URLs so runners can reach the control service and egress proxy.
+
+| Variable | Binary default | Purpose |
+| --- | --- | --- |
+| `OLP_PLUGIN_RUNTIME_DRIVER` | `none` | Managed runner driver, either `none`, `docker` or `kubernetes`. |
+| `OLP_PLUGIN_RUNNER_IMAGE` | `ghcr.io/tyk-swe/olp-runner:<version>` | Image for managed runners, also read by the Docker proxy. |
+| `OLP_PLUGIN_K8S_NAMESPACE` | `olp-plugins` | Namespace for managed Kubernetes pods. |
+| `OLP_PLUGIN_CONTROL_INTERNAL_URL` | unset | Internal control URL. Compose uses `http://olp:8080`. |
+| `OLP_PLUGIN_EGRESS_PROXY_LISTEN_ADDR` | `0.0.0.0:8081` | Internal listener for runner egress. |
+| `OLP_PLUGIN_EGRESS_PROXY_URL` | unset | Egress URL reachable from the runner. Compose uses `http://olp:8081`. |
+| `OLP_PLUGIN_IDLE_TIMEOUT` | `15m` | Time before an idle runner sleeps. Zero disables idle sleep. |
+| `OLP_PLUGIN_WAKE_TIMEOUT` | `20s` | Positive duration to wait for startup. |
+| `OLP_PLUGIN_MAX_CONTAINERS` | `32` | Positive limit on managed containers. |
+| `OLP_PLUGIN_DOCKER_PROXY_URL` | unset | Required for Docker. Compose uses `http://plugin-docker-proxy:2375`. |
+| `OLP_PLUGIN_DOCKER_PROXY_TOKEN_FILE` | unset | Token file required by both the Docker client and the proxy. |
+
+The separate `olp plugin-docker-proxy` command also reads `OLP_PLUGIN_DOCKER_PROXY_LISTEN_ADDR` (default `0.0.0.0:2375`), `OLP_PLUGIN_DOCKER_ENGINE_URL` (default `unix:///var/run/docker.sock`), `OLP_PLUGIN_DOCKER_SCOPE` (default `olp`) and `OLP_PLUGIN_DOCKER_NETWORK` (required dedicated internal network). Keep the proxy listener private.
 
 ## Compose-only variables
 
@@ -207,11 +228,11 @@ Each preset encodes a reviewed vendor contract in [`internal/domain/vendors`](..
 | `infinity` | Infinity | `https://infinity.example.internal` (placeholder) | |
 | `docker-model-runner` | Docker Model Runner | `https://model-runner.example.internal/engines/v1` (placeholder) | |
 
-Selecting a preset does not certify a provider or model. Creation and edits still enforce HTTPS, public-egress, SSRF, and reachability checks unless the destination is exempted by the egress allowlists below, and only live exact-tuple certification makes a capability eligible for activation. Use **Custom endpoint** for other compatible services, including explicitly configured private HTTP and unauthenticated endpoints. See [routing](../use/routing.md) for encrypted custom headers, defaults, model facts, credential pools, quotas, and routing policies.
+Selecting a preset does not certify a provider or model. Review the capabilities of each enabled model before activation. For other compatible services, select **OpenAI-compatible** and enter the endpoint. The [provider egress policy](#provider-egress-policy) applies to both presets and custom endpoints. See [routing](../use/routing.md) for encrypted custom headers, defaults, model facts, credential pools, quotas, and routing policies.
 
 ## Body size caps
 
-OLP validates the JSON, media, and inline-media caps together at startup. An inline media item must fit inside the inline total, both stay within 64 MiB, and `OLP_HTTP_MAX_MEDIA_BODY_BYTES` must not exceed half of `OLP_MEDIA_SPOOL_CAPACITY_BYTES`. Multipart admission reserves half of the spool for untrusted parsers, so a larger media cap would make every multipart request return HTTP 503. Raise `OLP_MEDIA_SPOOL_CAPACITY_BYTES` and its backing volume before raising `OLP_HTTP_MAX_MEDIA_BODY_BYTES`. Header count and size caps remain fixed.
+OLP validates the JSON, media, and inline-media caps together at startup. An inline media item must fit inside the inline total, both stay within 128 MiB, and `OLP_HTTP_MAX_MEDIA_BODY_BYTES` must not exceed half of `OLP_MEDIA_SPOOL_CAPACITY_BYTES`. Multipart admission reserves half of the spool for untrusted parsers, so a larger media cap would make every multipart request return HTTP 503. Raise `OLP_MEDIA_SPOOL_CAPACITY_BYTES` and its backing volume before raising `OLP_HTTP_MAX_MEDIA_BODY_BYTES`. Header count and size caps remain fixed.
 
 [Multipart upload admission](../../internal/gateway/surface/resourcehttp/file_multipart.go) reserves `min(OLP_HTTP_MAX_MEDIA_BODY_BYTES, maxFileBytes * maxFiles)` from the spool budget before parsing. The parser sets a 60-second read deadline. Each endpoint also limits file sizes and counts.
 
@@ -227,19 +248,18 @@ OLP validates the JSON, media, and inline-media caps together at startup. An inl
 
 ## Provider egress policy
 
-Provider endpoints must be absolute HTTPS URLs without credentials, query strings, or fragments, and they must resolve exclusively to public addresses. Literal hosts are verified before DNS, and every address in each DNS answer is verified again before a pinned client is built and on every revalidation. Two allowlists widen that policy for private or on-premises upstreams such as a VPC-hosted vLLM server or an Azure private endpoint. Both default to empty, preserving public-only HTTPS enforcement.
+The default `OLP_EGRESS_STRICT=false` permits private addresses and plain HTTP. The shared [egress policy](../../internal/platform/egress/egress.go) accepts absolute HTTP(S) endpoints without embedded credentials or fragments. Individual integrations can impose additional restrictions.
 
-`OLP_PROVIDER_EGRESS_ALLOW_CIDRS` lists comma-separated CIDR ranges (for example `10.0.0.0/8,fd00::/8`) exempt from the non-public address denylist. The exemption covers literal IP hosts and every resolved DNS address. An answer set mixing allowlisted and denied addresses still fails closed, and a later DNS rebind outside the allowlist fails closed as well.
+For production, set `OLP_EGRESS_STRICT=true` consistently across processes to require public HTTPS destinations by default. With this setting, OLP checks literal addresses, filters DNS answers to permitted addresses, and refuses a connection if no permitted address remains. The standard egress client checks redirect destinations in strict mode and uses environment proxy settings only when strict mode is disabled.
 
-`OLP_PROVIDER_EGRESS_ALLOW_HTTP_HOSTS` lists comma-separated exact lowercase hostnames or IP literals (for example `vllm.internal,10.1.2.3`) allowed to use `http://`. The scheme check is host-keyed because it runs synchronously before DNS during every management write.
+Use narrow exceptions for trusted private services in strict mode.
 
-A plain-HTTP endpoint on a private literal IP needs both settings, with the host listed in `OLP_PROVIDER_EGRESS_ALLOW_HTTP_HOSTS` and the IP covered by `OLP_PROVIDER_EGRESS_ALLOW_CIDRS`. The `all`, `gateway`, `control`, `worker`, `doctor`, `master-key`, and `account reset-password` commands accept both allowlists, and `all`, `gateway`, `control`, and `worker` log a startup warning naming both lists whenever either is non-empty. Transports refuse redirects, require TLS 1.2 or newer, bound dial and handshake timeouts, and cap response headers at 32 KiB. Health probes and inference traffic share the same normalized endpoint and egress policy. These allowlists never relax OIDC issuer or Vertex token endpoint checks. Because egress exceptions are installation-wide administrative trust decisions rather than tenant isolation boundaries, review the [egress](../../internal/platform/egress) package rules carefully before widening them.
+- `OLP_PROVIDER_EGRESS_ALLOW_CIDRS` allows the listed IP addresses or networks, including addresses reached through DNS.
+- `OLP_PROVIDER_EGRESS_ALLOW_HTTP_HOSTS` permits plain HTTP for exact hostnames or IP literals. Enter the host without a port.
+
+For example, a private HTTPS endpoint at `10.1.2.3` needs only the address exception. A plain HTTP endpoint at the same IP needs both exceptions. They apply installation-wide, including to the [OIDC HTTP client](../../internal/platform/egress/identity.go). Account for all configured integrations before enabling strict mode.
 
 ## Operations script variables
-
-No environment variable relaxes OIDC transport checks. OIDC endpoints must use HTTPS and loopback issuers are never accepted.
-
-For local manual checks, point providers at loopback mock upstreams through the standard egress allowlists (`OLP_PROVIDER_EGRESS_ALLOW_CIDRS=127.0.0.0/8,::1/128` and `OLP_PROVIDER_EGRESS_ALLOW_HTTP_HOSTS=127.0.0.1,localhost`) rather than relying on any compiled-in escape hatch.
 
 Operations script variables are intentionally kept separate from server runtime settings. `OLP_BACKUP_*` supports `scripts/backup.sh`, `OLP_RESTORE_*` and `OLP_MAINTENANCE_BIN` support `scripts/restore.sh`, and `OLP_PSQL` and `OLP_CONFIRM_REQUEST_METADATA_STREAM_LOSS` support `scripts/record-request-metadata-stream-loss.sh`. See [`CONTRIBUTING.md`](../../CONTRIBUTING.md) and [Operations](operations.md) for command-specific requirements.
 
@@ -265,6 +285,6 @@ Runtime installation policies stored in PostgreSQL are managed through `GET /api
 | `limits.valkey_unavailable` | `fail_closed` | `fail_closed` or `fail_open`. `fail_closed` rejects requests when configured Valkey limits cannot be enforced, while `fail_open` lets rate-limited and concurrency-limited keys proceed without a Valkey lease during an outage. Key and group cost budgets always fail closed. See [limit enforcement](../develop/accounting.md#limits-and-budgets). |
 | `auth.local_login_enabled` | `true` | `true` or `false`. Additionally requires `local_login` authority and verifies that at least one usable installation owner remains able to sign in. |
 | `auth.mfa_required` | `false` | `true` or `false`. Additionally requires `access` authority. Requires enrolled local MFA factors for password sign-in. |
-| `trace_url_template` | `""` | Empty string or an HTTPS URL template containing `{trace_id}` with no userinfo, braces, backslashes, or whitespace, used by the console to link request rows to an external trace viewer. |
+| `trace_url_template` | `""` | Empty string or an HTTP(S) URL template containing `{trace_id}` with no userinfo, backslashes or whitespace. Use HTTPS for production trace viewers. |
 
 Portable desired-state export, plan, and apply artifacts (`openllmproxy.dev/config/v2`) and credential bindings are documented in [Configuration promotion](automation.md#configuration-promotion).

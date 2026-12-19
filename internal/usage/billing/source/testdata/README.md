@@ -4,13 +4,9 @@ These pages follow the documented response shapes of the OpenAI
 [organization costs](https://developers.openai.com/api/reference/resources/admin/subresources/organization/subresources/usage/methods/costs)
 endpoint and the Anthropic
 [cost report](https://platform.claude.com/docs/en/api/beta/organization/cost_report/retrieve)
-endpoint. Both sets of fixtures are synthetic. Run the [pagination tests](../polling_test.go)
-from the repository root to verify the imported daily amounts without
-connecting to a billing account.
-
-```sh
-go test -count=1 -run '^Test(OpenAI|Anthropic)ReportReadsEveryPageIntoExactDailyLines$' ./internal/usage/billing/source
-```
+endpoint. Both sets of fixtures are synthetic examples for the
+[OpenAI](../openai.go) and [Anthropic](../anthropic.go) importers.
+The unit suite does not currently replay these pages.
 
 Each source has two pages linked by `has_more` and `next_page`. The pages hold
 an empty bucket, which records an invoiced zero for its day, and null line

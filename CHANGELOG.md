@@ -41,6 +41,12 @@ formats without compatibility or upgrade guarantees.
 
 ### Changed
 
+- Building from source requires Go 1.27 or newer for the Kubernetes client.
+  The [provider runner](docs/use/code-provider-plugins.md) now uses Bun 1.5.0.
+  Update Bun on hosts that run the standalone runner.
+- Compose accepts [`OLP_EGRESS_STRICT`](docs/operate/configuration.md#provider-egress-policy).
+  Set it to `true` to restrict outbound requests to public HTTPS destinations
+  and configured exceptions. The default remains `false`.
 - The gateway accepts JSON media types ending in `+json` under `application`
   and a null Chat token limit alongside an explicit one. Transformed routes
   accept [common client defaults](docs/use/compatibility.md#explicit-client-defaults)
@@ -70,6 +76,8 @@ formats without compatibility or upgrade guarantees.
 
 ### Fixed
 
+- The provider runner image includes the plugin ABI package needed to build
+  the runner from a clean checkout.
 - Building the [Compose quickstart](docs/getting-started.md#install-olp)
   includes the console source for provider credential pools and guardrail
   credentials. The previous build context omitted both directories.
