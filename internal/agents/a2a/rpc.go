@@ -152,7 +152,7 @@ func replyTask(w http.ResponseWriter, id json.RawMessage, task *protocol.Task, e
 		reply(w, id, nil, rpcFailure(err))
 		return
 	}
-	data, marshalErr := marshalTask(task)
+	data, marshalErr := json.Marshal(task)
 	if marshalErr != nil {
 		reply(w, id, nil, rpcFailure(agents.ErrInternal))
 		return

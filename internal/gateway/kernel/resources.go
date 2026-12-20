@@ -5,10 +5,8 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"net/url"
 	"time"
 
-	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
@@ -56,10 +54,6 @@ func stateQualified(p *routing.Provider, model, operation, mode string) bool {
 		return false
 	}
 	return p.Connector().SupportsFilesBatches()
-}
-
-func ResourceURL(cfg connectors.Config, model, path string, query url.Values) (string, error) {
-	return cfg.ResourceURL(model, path, query)
 }
 
 func (s *Retained) SelectPin(ctx context.Context, x *Run, route *routing.Route, operation, mode string) (*Pin, *fault.Error) {

@@ -290,25 +290,6 @@ func (s *Store) ExchangeAuthorizationCode(ctx context.Context, claimed ClaimedCo
 	return token, validToken(token)
 }
 
-func (s *Store) Complete(ctx context.Context, id, member, code, state string) (Authorization, error) {
-	var claimed ClaimedCompletion
-	if err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		var claimErr error
-		claimed, claimErr = s.ClaimCompleteTx(ctx, tx, id, member, state)
-		return claimErr
-	}); err != nil {
-		return Authorization{}, err
-	}
-	token, exchangeErr := s.ExchangeAuthorizationCode(ctx, claimed, code)
-	if exchangeErr != nil {
-		return Authorization{}, errors.Join(exchangeErr, s.endFlow(ctx, id, EnrollmentFailed))
-	}
-	if _, storeErr := s.completeGrant(ctx, claimed.item, claimed.attempt, token); storeErr != nil {
-		return Authorization{}, storeErr
-	}
-	return Authorization{State: Active}, nil
-}
-
 func (s *Store) endFlow(ctx context.Context, id string, outcome EnrollmentOutcome) error {
 	record, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()

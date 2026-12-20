@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/tyk-swe/olp/internal/identity/authority"
+	"github.com/tyk-swe/olp/internal/identity/workload"
 )
 
 func TestConsumerResourceDenyMatrix(t *testing.T) {
@@ -49,9 +50,9 @@ func TestConsumerResourceDenyMatrix(t *testing.T) {
 	if a.AllowsResource("tools", resource, project, now) {
 		t.Fatal("installation key acquired project authority")
 	}
-	copy := ConsumerScopes()
+	copy := workload.ConsumerScopes()
 	copy[0] = "mutated"
-	if ConsumerScopes()[0] != "inference" {
+	if workload.ConsumerScopes()[0] != "inference" {
 		t.Fatal("scope registry is mutable")
 	}
 }

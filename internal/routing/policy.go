@@ -281,10 +281,6 @@ func selectorProblem(selector string) string {
 	return ""
 }
 
-// ValidSelector reports whether selector is vendor:<catalog-id> or
-// provider:<uuid>.
-func ValidSelector(selector string) bool { return selectorProblem(selector) == "" }
-
 // SelectorMatches reports whether selector names the provider with id and
 // vendor.
 func SelectorMatches(selector, id, vendor string) bool {
@@ -345,22 +341,14 @@ type policyWire struct {
 }
 
 type preferencesWire struct {
-	AllowFallbacks           *bool    `json:"allow_fallbacks"`
-	DenyDataCollection       bool     `json:"deny_data_collection"`
-	Ignore                   []string `json:"ignore"`
-	MaxAttempts              *int     `json:"max_attempts,omitempty"`
-	MaxCost                  *string  `json:"max_cost"`
-	MaxPrice                 any      `json:"max_price"`
-	Only                     []string `json:"only"`
-	Order                    []string `json:"order"`
-	PreferredMaxLatencyMS    *int64   `json:"preferred_max_latency_ms"`
-	PreferredMinThroughput   *int64   `json:"preferred_min_throughput"`
-	Priority                 *string  `json:"priority,omitempty"`
-	Quantizations            []string `json:"quantizations"`
-	Regions                  []string `json:"regions"`
-	RequireParameters        bool     `json:"require_parameters"`
-	RequireZeroDataRetention bool     `json:"require_zero_data_retention"`
-	Strategy                 *string  `json:"strategy"`
+	policyConstraintsWire
+	AllowFallbacks         *bool    `json:"allow_fallbacks"`
+	MaxAttempts            *int     `json:"max_attempts,omitempty"`
+	Order                  []string `json:"order"`
+	PreferredMaxLatencyMS  *int64   `json:"preferred_max_latency_ms"`
+	PreferredMinThroughput *int64   `json:"preferred_min_throughput"`
+	Priority               *string  `json:"priority,omitempty"`
+	Strategy               *string  `json:"strategy"`
 }
 
 var emptyIgnore = []string{}
@@ -383,52 +371,51 @@ func decodeMaxPrice(raw json.RawMessage) (any, error) {
 	return value, nil
 }
 
+func toConstraintsWire(p Preferences) (policyConstraintsWire, error) {
+	maxPrice, err := decodeMaxPrice(p.MaxPrice)
+	if err != nil {
+		return policyConstraintsWire{}, err
+	}
+	return policyConstraintsWire{
+		DenyDataCollection:       required(p.DenyDataCollection),
+		Ignore:                   nonNilIgnore(p.Ignore),
+		MaxCost:                  p.MaxCost,
+		MaxPrice:                 maxPrice,
+		Only:                     p.Only,
+		Quantizations:            p.Quantizations,
+		Regions:                  p.Regions,
+		RequireParameters:        required(p.RequireParameters),
+		RequireZeroDataRetention: required(p.RequireZeroDataRetention),
+	}, nil
+}
+
 // Constraints serialize only hard controls, as required by the closed public
 // schema. Preferences share their validation but add delivery choices.
 func (p Policy) MarshalJSON() ([]byte, error) {
-	c := p.Constraints
-	maxPrice, err := decodeMaxPrice(c.MaxPrice)
+	constraints, err := toConstraintsWire(p.Constraints)
 	if err != nil {
 		return nil, err
 	}
 	return json.Marshal(policyWire{
 		AllowedStrategies: p.AllowedStrategies,
-		Constraints: policyConstraintsWire{
-			DenyDataCollection:       required(c.DenyDataCollection),
-			Ignore:                   nonNilIgnore(c.Ignore),
-			MaxCost:                  c.MaxCost,
-			MaxPrice:                 maxPrice,
-			Only:                     c.Only,
-			Quantizations:            c.Quantizations,
-			Regions:                  c.Regions,
-			RequireParameters:        required(c.RequireParameters),
-			RequireZeroDataRetention: required(c.RequireZeroDataRetention),
-		},
-		Defaults: p.Defaults,
+		Constraints:       constraints,
+		Defaults:          p.Defaults,
 	})
 }
 
 func (p Preferences) MarshalJSON() ([]byte, error) {
-	maxPrice, err := decodeMaxPrice(p.MaxPrice)
+	constraints, err := toConstraintsWire(p)
 	if err != nil {
 		return nil, err
 	}
 	return json.Marshal(preferencesWire{
-		AllowFallbacks:           p.AllowFallbacks,
-		DenyDataCollection:       required(p.DenyDataCollection),
-		Ignore:                   nonNilIgnore(p.Ignore),
-		MaxAttempts:              p.MaxAttempts,
-		MaxCost:                  p.MaxCost,
-		MaxPrice:                 maxPrice,
-		Only:                     p.Only,
-		Order:                    p.Order,
-		PreferredMaxLatencyMS:    p.PreferredMaxLatencyMS,
-		PreferredMinThroughput:   p.PreferredMinThroughput,
-		Priority:                 p.Priority,
-		Quantizations:            p.Quantizations,
-		Regions:                  p.Regions,
-		RequireParameters:        required(p.RequireParameters),
-		RequireZeroDataRetention: required(p.RequireZeroDataRetention),
-		Strategy:                 p.Strategy,
+		policyConstraintsWire:  constraints,
+		AllowFallbacks:         p.AllowFallbacks,
+		MaxAttempts:            p.MaxAttempts,
+		Order:                  p.Order,
+		PreferredMaxLatencyMS:  p.PreferredMaxLatencyMS,
+		PreferredMinThroughput: p.PreferredMinThroughput,
+		Priority:               p.Priority,
+		Strategy:               p.Strategy,
 	})
 }

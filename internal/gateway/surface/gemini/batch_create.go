@@ -104,7 +104,7 @@ func (s stateSurface) submit(ctx context.Context, x *kernel.Run, authority keyau
 		return nil, nil, fault.InvalidRequest("invalid_request", "The Gemini batch request is invalid.", nil)
 	}
 	localInputFile, upstreamFile := inputFiles(file)
-	endpoint, endpointErr := kernel.ResourceURL(p.Provider.Connector(), p.Model, "models/"+url.PathEscape(p.Provider.Connector().Model(p.Model))+":batchGenerateContent", nil)
+	endpoint, endpointErr := p.Provider.Connector().ResourceURL(p.Model, "models/"+url.PathEscape(p.Provider.Connector().Model(p.Model))+":batchGenerateContent", nil)
 	if endpointErr != nil {
 		return nil, nil, fault.ServerError(http.StatusBadGateway, "upstream_error", "The Gemini batch address could not be resolved.")
 	}

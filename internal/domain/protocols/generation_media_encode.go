@@ -292,28 +292,20 @@ func encodeAnthropicDocument(p Part) (any, error) {
 	}{"document", source, p.Filename}, nil
 }
 
+var bedrockDocumentFormats = map[string]string{
+	"application/pdf":    "pdf",
+	"text/csv":           "csv",
+	"application/msword": "doc",
+	"application/vnd.openxmlformats-officedocument.wordprocessingml.document": "docx",
+	"application/vnd.ms-excel": "xls",
+	"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "xlsx",
+	"text/html":     "html",
+	"text/plain":    "txt",
+	"text/markdown": "md",
+}
+
 func bedrockDocumentFormat(mimeType string) string {
-	switch mimeType {
-	case "application/pdf":
-		return "pdf"
-	case "text/csv":
-		return "csv"
-	case "application/msword":
-		return "doc"
-	case "application/vnd.openxmlformats-officedocument.wordprocessingml.document":
-		return "docx"
-	case "application/vnd.ms-excel":
-		return "xls"
-	case "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet":
-		return "xlsx"
-	case "text/html":
-		return "html"
-	case "text/plain":
-		return "txt"
-	case "text/markdown":
-		return "md"
-	}
-	return ""
+	return bedrockDocumentFormats[mimeType]
 }
 
 func documentExtension(mimeType string) string {
@@ -394,36 +386,40 @@ type chatInputAudio struct {
 	Format string `json:"format"`
 }
 
+var chatAudioFormats = map[string]string{
+	"audio/wav":      "wav",
+	"audio/wave":     "wav",
+	"audio/x-wav":    "wav",
+	"audio/vnd.wave": "wav",
+	"audio/mpeg":     "mp3",
+	"audio/mp3":      "mp3",
+}
+
+var bedrockMediaFormats = map[string]string{
+	"audio/wav":        "wav",
+	"audio/wave":       "wav",
+	"audio/x-wav":      "wav",
+	"audio/vnd.wave":   "wav",
+	"audio/x-m4a":      "m4a",
+	"audio/x-matroska": "mka",
+	"audio/x-flac":     "flac",
+	"video/x-matroska": "mkv",
+	"video/quicktime":  "mov",
+	"video/x-flv":      "flv",
+	"video/x-ms-wmv":   "wmv",
+	"video/3gpp":       "three_gp",
+}
+
 func chatAudioFormat(mimeType string) string {
-	switch mimeType {
-	case "audio/wav", "audio/wave", "audio/x-wav", "audio/vnd.wave":
-		return "wav"
-	case "audio/mpeg", "audio/mp3":
-		return "mp3"
+	if format, ok := chatAudioFormats[mimeType]; ok {
+		return format
 	}
 	return mediaSubtype(mimeType)
 }
 
 func bedrockMediaFormat(mimeType string) string {
-	switch mimeType {
-	case "audio/wav", "audio/wave", "audio/x-wav", "audio/vnd.wave":
-		return "wav"
-	case "audio/x-m4a":
-		return "m4a"
-	case "audio/x-matroska":
-		return "mka"
-	case "audio/x-flac":
-		return "flac"
-	case "video/x-matroska":
-		return "mkv"
-	case "video/quicktime":
-		return "mov"
-	case "video/x-flv":
-		return "flv"
-	case "video/x-ms-wmv":
-		return "wmv"
-	case "video/3gpp":
-		return "three_gp"
+	if format, ok := bedrockMediaFormats[mimeType]; ok {
+		return format
 	}
 	return mediaSubtype(mimeType)
 }

@@ -45,114 +45,50 @@ export async function removeProjectMember(project: Project, userId: string): Pro
   );
 }
 
+type ProjectPolicyPath =
+  | '/api/v1/projects/{project_id}/end-user-policy'
+  | '/api/v1/projects/{project_id}/attribution-policy'
+  | '/api/v1/projects/{project_id}/route-groups'
+  | '/api/v1/projects/{project_id}/limit-templates'
+  | '/api/v1/projects/{project_id}/attribution-budgets';
+
 export type ProjectEndUserPolicy = Schemas['ProjectEndUserPolicy'];
-export async function getProjectEndUserPolicy(projectId: string, signal?: AbortSignal): Promise<ProjectEndUserPolicy> {
-  return unwrap(
-    await apiClient.GET('/api/v1/projects/{project_id}/end-user-policy', {
-      params: { path: { project_id: projectId } },
-      signal
-    })
-  );
-}
-export async function putProjectEndUserPolicy(
-  projectId: string,
-  etag: string,
-  policy: Schemas['EndUserPolicy'] | null
-): Promise<ProjectEndUserPolicy> {
-  return unwrap(
-    await apiClient.PUT('/api/v1/projects/{project_id}/end-user-policy', {
-      params: { path: { project_id: projectId }, header: ifMatch(etag) },
-      body: { policy }
-    })
-  );
-}
-
 export type ProjectAttributionPolicy = Schemas['ProjectAttributionPolicy'];
-export async function getProjectAttributionPolicy(
-  projectId: string,
-  signal?: AbortSignal
-): Promise<ProjectAttributionPolicy> {
-  return unwrap(
-    await apiClient.GET('/api/v1/projects/{project_id}/attribution-policy', {
-      params: { path: { project_id: projectId } },
-      signal
-    })
-  );
-}
-export async function putProjectAttributionPolicy(
-  projectId: string,
-  etag: string,
-  policy: Schemas['AttributionPolicy'] | null
-): Promise<ProjectAttributionPolicy> {
-  return unwrap(
-    await apiClient.PUT('/api/v1/projects/{project_id}/attribution-policy', {
-      params: { path: { project_id: projectId }, header: ifMatch(etag) },
-      body: { policy }
-    })
-  );
-}
-
-export async function putProjectRouteGroups(
-  projectId: string,
-  etag: string,
-  groups: Schemas['RouteGroups']
-): Promise<Schemas['ProjectRouteGroups']> {
-  return unwrap(
-    await apiClient.PUT('/api/v1/projects/{project_id}/route-groups', {
-      params: { path: { project_id: projectId }, header: ifMatch(etag) },
-      body: { groups }
-    })
-  );
-}
-
 export type ProjectLimitTemplates = Schemas['ProjectLimitTemplates'];
-export async function getProjectLimitTemplates(
+export type ProjectAttributionBudgets = Schemas['ProjectAttributionBudgets'];
+
+type ProjectGet = (
+  path: Exclude<ProjectPolicyPath, '/api/v1/projects/{project_id}/route-groups'>,
+  init: { params: { path: { project_id: string } }; signal?: AbortSignal }
+) => Promise<{ data?: unknown; error?: unknown; response: Response }>;
+
+type ProjectPut = (
+  path: ProjectPolicyPath,
+  init: { params: { path: { project_id: string }; header: ReturnType<typeof ifMatch> }; body: Record<string, unknown> }
+) => Promise<{ data?: unknown; error?: unknown; response: Response }>;
+
+export async function getProjectResource<T>(
+  path: Exclude<ProjectPolicyPath, '/api/v1/projects/{project_id}/route-groups'>,
   projectId: string,
   signal?: AbortSignal
-): Promise<ProjectLimitTemplates> {
+): Promise<T> {
   return unwrap(
-    await apiClient.GET('/api/v1/projects/{project_id}/limit-templates', {
-      params: { path: { project_id: projectId } },
-      signal
-    })
-  );
-}
-export async function putProjectLimitTemplates(
-  projectId: string,
-  etag: string,
-  templates: Schemas['LimitTemplates']
-): Promise<ProjectLimitTemplates> {
-  return unwrap(
-    await apiClient.PUT('/api/v1/projects/{project_id}/limit-templates', {
-      params: { path: { project_id: projectId }, header: ifMatch(etag) },
-      body: { templates }
-    })
-  );
+    await (apiClient.GET as ProjectGet)(path, { params: { path: { project_id: projectId } }, signal })
+  ) as T;
 }
 
-export type ProjectAttributionBudgets = Schemas['ProjectAttributionBudgets'];
-export async function getProjectAttributionBudgets(
-  projectId: string,
-  signal?: AbortSignal
-): Promise<ProjectAttributionBudgets> {
-  return unwrap(
-    await apiClient.GET('/api/v1/projects/{project_id}/attribution-budgets', {
-      params: { path: { project_id: projectId } },
-      signal
-    })
-  );
-}
-export async function putProjectAttributionBudgets(
+export async function putProjectResource<T>(
+  path: ProjectPolicyPath,
   projectId: string,
   etag: string,
-  budgets: Schemas['AttributionBudgets']
-): Promise<ProjectAttributionBudgets> {
+  body: Record<string, unknown>
+): Promise<T> {
   return unwrap(
-    await apiClient.PUT('/api/v1/projects/{project_id}/attribution-budgets', {
+    await (apiClient.PUT as ProjectPut)(path, {
       params: { path: { project_id: projectId }, header: ifMatch(etag) },
-      body: { budgets }
+      body
     })
-  );
+  ) as T;
 }
 
 export type Publication = Schemas['CatalogPublicationResponse'];

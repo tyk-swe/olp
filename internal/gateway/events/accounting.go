@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/usage/delivery"
 	"github.com/tyk-swe/olp/internal/usage/ingest"
@@ -254,13 +253,9 @@ func AttemptUsage(fact *AttemptFact, operation string) usage.AttemptUsage {
 	if fact.TokenlessUsage {
 		return usage.AttemptUsage{Evidence: usage.EvidenceFrom(true, fact.UsageComplete, fact.BillingUncertain)}
 	}
-	evidence := ObservedUsage(fact.Usage, fact.UsageComplete, operation)
+	evidence := usage.ObservedAttemptUsage(fact.Usage, fact.UsageComplete, operation)
 	evidence.Evidence = usage.EvidenceFrom(evidence.Evidence.Observed(), evidence.Evidence.Complete(), fact.BillingUncertain)
 	return evidence
-}
-
-func ObservedUsage(u *wire.Usage, complete bool, operation string) usage.AttemptUsage {
-	return usage.ObservedAttemptUsage(u, complete, operation)
 }
 
 // streamedTokens is the output this attempt actually streamed: everything the

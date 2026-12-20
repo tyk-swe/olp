@@ -1,7 +1,7 @@
 import type { components } from '#lib/management/schema.js';
 
 export type OperationDialect = components['schemas']['OperationDialect'];
-import { operationOptions, surfacesFor } from '#lib/features/routes/drafts/routeOperations.js';
+import { operationOptions } from '#lib/features/routes/drafts/routeOperations.js';
 
 export function discoveredOperations(dialects: OperationDialect[]): readonly (readonly [string, string])[] {
   const known = operationOptions.map(([id]) => id as string);
@@ -11,13 +11,6 @@ export function discoveredOperations(dialects: OperationDialect[]): readonly (re
       .filter((id) => !known.includes(id))
       .map((id) => [id, id.replaceAll('_', ' ')] as const)
   ];
-}
-
-export function discoveredSurfaces(operation: string, dialects: OperationDialect[]): string[] {
-  const registered = dialects.filter((item) => item.operation === operation);
-  return registered.length
-    ? [...new Set([...surfacesFor(operation), ...registered.map((item) => item.surface), 'native'])]
-    : surfacesFor(operation);
 }
 
 export function inspectionDialects(operation: string, surface: string, registered: OperationDialect[] = []): string[] {

@@ -9,7 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/tyk-swe/olp/internal/platform/secrets"
+	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/providers/invoke"
 	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/internal/routing"
@@ -43,7 +43,7 @@ func (r *Resolver) ResolveCurrent(ctx context.Context, res *Resource, operation 
 	return resolvePin(ctx, conn, res, operation)
 }
 
-func resolvePin(ctx context.Context, query secrets.RowQuerier, res *Resource, operation string) (ResolvedPin, error) {
+func resolvePin(ctx context.Context, query database.Queryer, res *Resource, operation string) (ResolvedPin, error) {
 	provider, selected, err := loadPinnedProvider(ctx, query, res)
 	if err != nil {
 		return ResolvedPin{}, err
@@ -62,7 +62,7 @@ func resolvePin(ctx context.Context, query secrets.RowQuerier, res *Resource, op
 	}, nil
 }
 
-func loadPinnedProvider(ctx context.Context, query secrets.RowQuerier, res *Resource) (routing.Provider, routing.Slot, error) {
+func loadPinnedProvider(ctx context.Context, query database.Queryer, res *Resource) (routing.Provider, routing.Slot, error) {
 	providerRevision := routing.ProviderRevision{RevisionID: res.ProviderRevisionID}
 	err := query.QueryRow(ctx,
 		"SELECT r.provider_id::text,r.configuration,r.models,r.slots,r.name,p.state,p.project_id::text,"+release.PluginColumn("r")+" FROM olp.provider_revisions r JOIN olp.providers p ON p.id=r.provider_id WHERE r.id=$1",
@@ -88,7 +88,7 @@ func loadPinnedProvider(ctx context.Context, query secrets.RowQuerier, res *Reso
 	return provider, selected, nil
 }
 
-func loadPinnedRoute(ctx context.Context, query secrets.RowQuerier, res *Resource, providerID, operation string) (routing.Route, routing.Target, error) {
+func loadPinnedRoute(ctx context.Context, query database.Queryer, res *Resource, providerID, operation string) (routing.Route, routing.Target, error) {
 	routeRevision := routing.RouteRevision{RevisionID: res.RouteRevisionID}
 	err := query.QueryRow(ctx,
 		`SELECT v.route_id::text,v.slug,v.revision,v.operations,v.overall_timeout_ms,v.max_attempts,v.targets,v.activated_at,v.routing_policy,r.project_id::text,v.fidelity,v.behavior
@@ -134,7 +134,7 @@ func matchPinnedTarget(targets []routing.Target, targetID, providerID string) (r
 	return found, matched == 1
 }
 
-func verifyCredentialActive(ctx context.Context, query secrets.RowQuerier, credentialID *string) error {
+func verifyCredentialActive(ctx context.Context, query database.Queryer, credentialID *string) error {
 	if credentialID == nil {
 		return nil
 	}

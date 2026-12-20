@@ -315,46 +315,39 @@ func diffRevisions(from, to *revisionRow) (revisionDiffReply, error) {
 		return revisionDiffReply{}, err
 	}
 	a, b := from.Configuration, to.Configuration
-	networkSame, err := sameJSON(a.Options.Network, b.Options.Network)
-	if err != nil {
-		return revisionDiffReply{}, err
+	var cmpErr error
+	changed := func(left, right any) bool {
+		if cmpErr != nil {
+			return false
+		}
+		same, err := sameJSON(left, right)
+		if err != nil {
+			cmpErr = err
+		}
+		return !same
 	}
-	pluginOptionsSame, err := sameJSON(a.Options.PluginOptions, b.Options.PluginOptions)
-	if err != nil {
-		return revisionDiffReply{}, err
-	}
-	semanticHeadersSame, err := sameJSON(a.Options.SemanticHeaders, b.Options.SemanticHeaders)
-	if err != nil {
-		return revisionDiffReply{}, err
-	}
-	querySettingsSame, err := sameJSON(a.Options.QuerySettings, b.Options.QuerySettings)
-	if err != nil {
-		return revisionDiffReply{}, err
-	}
-	operationDefaultsSame, err := sameJSON(a.Options.OperationDefaults, b.Options.OperationDefaults)
-	if err != nil {
-		return revisionDiffReply{}, err
-	}
-	bindingsSame, err := sameJSON(a.Options.Bindings, b.Options.Bindings)
-	if err != nil {
-		return revisionDiffReply{}, err
-	}
-	batchStorageSame, err := sameJSON(a.BatchStorage, b.BatchStorage)
-	if err != nil {
-		return revisionDiffReply{}, err
+	networkChanged := changed(a.Options.Network, b.Options.Network)
+	pluginOptionsChanged := changed(a.Options.PluginOptions, b.Options.PluginOptions)
+	semanticHeadersChanged := changed(a.Options.SemanticHeaders, b.Options.SemanticHeaders)
+	querySettingsChanged := changed(a.Options.QuerySettings, b.Options.QuerySettings)
+	operationDefaultsChanged := changed(a.Options.OperationDefaults, b.Options.OperationDefaults)
+	bindingsChanged := changed(a.Options.Bindings, b.Options.Bindings)
+	batchStorageChanged := changed(a.BatchStorage, b.BatchStorage)
+	if cmpErr != nil {
+		return revisionDiffReply{}, cmpErr
 	}
 	return revisionDiffReply{
 		FromRevision:                 from.Revision,
 		ToRevision:                   to.Revision,
-		NetworkConfigurationChanged:  !networkSame,
+		NetworkConfigurationChanged:  networkChanged,
 		ProfileChanged:               a.ProfileID != b.ProfileID || a.ProfileRevision != b.ProfileRevision,
 		PluginChanged:                a.PluginDigest() != b.PluginDigest(),
-		PluginOptionsChanged:         !pluginOptionsSame,
-		SemanticConfigurationChanged: !semanticHeadersSame || !querySettingsSame || !operationDefaultsSame,
-		ServingBindingChanged:        !bindingsSame || routing.ObservedPrincipal(from.Slots) != routing.ObservedPrincipal(to.Slots),
+		PluginOptionsChanged:         pluginOptionsChanged,
+		SemanticConfigurationChanged: semanticHeadersChanged || querySettingsChanged || operationDefaultsChanged,
+		ServingBindingChanged:        bindingsChanged || routing.ObservedPrincipal(from.Slots) != routing.ObservedPrincipal(to.Slots),
 		NameChanged:                  from.Name != to.Name,
 		EndpointChanged:              ptr.Value(a.Endpoint) != ptr.Value(b.Endpoint),
-		CloudContextChanged:          ptr.Value(a.CloudRegion) != ptr.Value(b.CloudRegion) || ptr.Value(a.CloudProject) != ptr.Value(b.CloudProject) || !batchStorageSame,
+		CloudContextChanged:          ptr.Value(a.CloudRegion) != ptr.Value(b.CloudRegion) || ptr.Value(a.CloudProject) != ptr.Value(b.CloudProject) || batchStorageChanged,
 		DeploymentChanged:            ptr.Value(a.Deployment) != ptr.Value(b.Deployment),
 		APIVersionChanged:            ptr.Value(a.APIVersion) != ptr.Value(b.APIVersion),
 		ConnectorChanged:             a.Kind != b.Kind || a.AuthMode != b.AuthMode || !slices.Equal(a.Options.CredentialHeaders, b.Options.CredentialHeaders),

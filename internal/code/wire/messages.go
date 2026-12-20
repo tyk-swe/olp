@@ -1,6 +1,7 @@
 package wire
 
 import (
+	"bytes"
 	"encoding/json"
 	"time"
 
@@ -144,7 +145,7 @@ func RejectionBody(body []byte) []byte {
 	if len(body) == 0 || len(body) > 64<<10 {
 		return nil
 	}
-	return append([]byte(nil), body...)
+	return bytes.Clone(body)
 }
 
 func object(data []byte) (oif.Value, bool) {

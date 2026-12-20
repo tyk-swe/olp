@@ -7,7 +7,6 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/identity/authority"
-	"github.com/tyk-swe/olp/internal/identity/workload"
 	"github.com/tyk-swe/olp/internal/platform/database"
 )
 
@@ -38,10 +37,6 @@ func checkKeyAgentResources(ctx context.Context, q database.Queryer, policy auth
 		}
 	}
 	return nil
-}
-
-func ConsumerScopes() []string {
-	return workload.ConsumerScopes()
 }
 
 func validateResourceAllowlist(field string, allowed []string) error {

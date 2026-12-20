@@ -120,15 +120,7 @@ func insertPrice(ctx context.Context, tx pgx.Tx, revisionID string, price rates.
 			return problem.Invalid("prices", "The pricing window time zone is unknown.")
 		}
 	}
-	toolCalls, err := priceJSON(price.ToolCalls)
-	if err != nil {
-		return err
-	}
-	tiers, err := priceJSON(price.Tiers)
-	if err != nil {
-		return err
-	}
-	windows, err := priceJSON(price.Windows)
+	toolCalls, tiers, windows, err := marshalPriceComponents(price)
 	if err != nil {
 		return err
 	}
@@ -164,6 +156,17 @@ func insertPrice(ctx context.Context, tx pgx.Tx, revisionID string, price rates.
 
 // priceJSON renders a structured price component for its jsonb column, or nil
 // for the NULL an absent component stores.
+func marshalPriceComponents(price rates.Price) (toolCalls, tiers, windows any, err error) {
+	if toolCalls, err = priceJSON(price.ToolCalls); err != nil {
+		return nil, nil, nil, err
+	}
+	if tiers, err = priceJSON(price.Tiers); err != nil {
+		return nil, nil, nil, err
+	}
+	windows, err = priceJSON(price.Windows)
+	return toolCalls, tiers, windows, err
+}
+
 func priceJSON(value any) (any, error) {
 	switch v := value.(type) {
 	case map[string]string:

@@ -29,8 +29,8 @@ func ParseRemains(body []byte, accountModels []string, now time.Time) (code.Allo
 	if !remainsBaseOK(root) {
 		return code.Allowance{}, false
 	}
-	remains, present, valid := member(root, "model_remains")
-	if !valid || !present || remains.Kind() != oif.Array {
+	remains, present := root.Lookup("model_remains")
+	if !present || remains.Kind() != oif.Array {
 		return code.Allowance{}, false
 	}
 	for _, element := range remains.Elements() {
@@ -55,10 +55,7 @@ func ParseRemains(body []byte, accountModels []string, now time.Time) (code.Allo
 }
 
 func remainsBaseOK(root oif.Value) bool {
-	base, present, valid := member(root, "base_resp")
-	if !valid {
-		return false
-	}
+	base, present := root.Lookup("base_resp")
 	if !present {
 		return true
 	}
@@ -69,8 +66,8 @@ func remainsBaseOK(root oif.Value) bool {
 	if !ok || code != 0 {
 		return false
 	}
-	message, messagePresent, messageValid := member(base, "status_msg")
-	return messageValid && (!messagePresent || message.Kind() == oif.String)
+	message, messagePresent := base.Lookup("status_msg")
+	return !messagePresent || message.Kind() == oif.String
 }
 
 var remainsRequiredIntFields = []string{
@@ -95,10 +92,7 @@ func remainsRowTypesValid(element oif.Value) bool {
 		}
 	}
 	for _, name := range []string{"current_interval_remaining_percent", "current_weekly_remaining_percent"} {
-		value, present, valid := member(element, name)
-		if !valid {
-			return false
-		}
+		value, present := element.Lookup(name)
 		if !present {
 			continue
 		}
@@ -119,25 +113,21 @@ func selectCodingBucket(elements []oif.Value, accountModels []string) (oif.Value
 		name  string
 		valid bool
 	}
-	rows := slices.Collect(func(yield func(namedBucket) bool) {
-		for _, element := range elements {
-			nameValue, present, valid := member(element, "model_name")
-			name, isText := nameValue.Text()
-			if !yield(namedBucket{value: element, name: name, valid: present && valid && isText}) {
-				return
-			}
+	rows := make([]namedBucket, 0, len(elements))
+	for _, element := range elements {
+		nameValue, present := element.Lookup("model_name")
+		name, isText := nameValue.Text()
+		if !present || !isText {
+			return oif.Value{}, false
 		}
-	})
-	if slices.ContainsFunc(rows, func(row namedBucket) bool { return !row.valid }) {
-		return oif.Value{}, false
+		rows = append(rows, namedBucket{value: element, name: name, valid: true})
 	}
-	candidates := slices.Collect(func(yield func(namedBucket) bool) {
-		for _, row := range rows {
-			if (row.name == "general" || row.name == "MiniMax-M*" || strings.HasPrefix(row.name, "MiniMax-M") && slices.Contains(accountModels, row.name)) && !yield(row) {
-				return
-			}
+	candidates := make([]namedBucket, 0, len(rows))
+	for _, row := range rows {
+		if row.name == "general" || row.name == "MiniMax-M*" || strings.HasPrefix(row.name, "MiniMax-M") && slices.Contains(accountModels, row.name) {
+			candidates = append(candidates, row)
 		}
-	})
+	}
 	if len(candidates) == 1 {
 		return candidates[0].value, true
 	}
@@ -244,9 +234,9 @@ func remainsWindow(input remainsWindowInput, now time.Time) (code.AllowanceWindo
 }
 
 func optionalPercent(object oif.Value, name string) (float64, bool, bool) {
-	value, present, valid := member(object, name)
-	if !valid || !present {
-		return 0, present, valid
+	value, present := object.Lookup(name)
+	if !present {
+		return 0, false, true
 	}
 	if value.Kind() != oif.Number {
 		return 0, true, false

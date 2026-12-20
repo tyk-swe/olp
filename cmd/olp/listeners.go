@@ -7,8 +7,10 @@ import (
 	"io"
 	"log"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -242,10 +244,7 @@ func (s *listenerServer) Shutdown(ctx context.Context) error {
 	if s.socket != nil {
 		_ = s.socket.Close()
 	}
-	connections := make([]*connection, 0, len(s.connections))
-	for entry := range s.connections {
-		connections = append(connections, entry)
-	}
+	connections := slices.Collect(maps.Keys(s.connections))
 	s.mu.Unlock()
 	var wg sync.WaitGroup
 	var mu sync.Mutex

@@ -98,6 +98,39 @@ func (m *Manager) AuthenticateDelegation(ctx context.Context, token, assertion s
 	return m.authenticateDelegation(ctx, token, assertion, false)
 }
 
+type delegationRow struct {
+	keyID, project, agentID, revision string
+	memberID                          *string
+	routes, scopes, toolsets, agents  []string
+	expires                           time.Time
+}
+
+func loadDelegationRow(ctx context.Context, tx pgx.Tx, whereSQL string, args ...any) (delegationRow, error) {
+	var row delegationRow
+	err := tx.QueryRow(ctx, `SELECT api_key_id::text,project_id::text,agent_id::text,issuer_revision::text,allowed_routes,expires_at,consenting_user_id::text,scopes,allowed_toolsets,allowed_agents FROM olp.agent_delegations WHERE `+whereSQL, args...).
+		Scan(&row.keyID, &row.project, &row.agentID, &row.revision, &row.routes, &row.expires, &row.memberID, &row.scopes, &row.toolsets, &row.agents)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return delegationRow{}, ErrInvalidKey
+	}
+	if err != nil {
+		return delegationRow{}, ErrStaleAuthority
+	}
+	return row, nil
+}
+
+func isDelegatingKey(key authority.Authority, exists bool, project string) bool {
+	return exists && key.WorkloadIssuerID == nil && key.ProjectID != nil && *key.ProjectID == project && slices.Contains(key.Policy.Scopes, "delegate")
+}
+
+func isSubset(items, allowed []string) bool {
+	for _, item := range items {
+		if !slices.Contains(allowed, item) {
+			return false
+		}
+	}
+	return true
+}
+
 func (m *Manager) ExchangeMemberConsent(ctx context.Context, agent authority.Authority, consent string, bounds DelegationBounds) (DelegationGrant, error) {
 	if !bounds.Valid() {
 		return DelegationGrant{}, ErrDelegationBounds
@@ -110,57 +143,33 @@ func (m *Manager) ExchangeMemberConsent(ctx context.Context, agent authority.Aut
 		return DelegationGrant{}, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	var keyID, project, agentID, revision string
-	var memberID *string
-	var approved, approvedScopes, approvedToolsets, approvedAgents []string
-	var expiry time.Time
 	consentDigest := m.auth.Digest(secrets.DelegationConsentDigest, consent)
-	queryErr := tx.QueryRow(ctx, `SELECT api_key_id::text,project_id::text,agent_id::text,issuer_revision::text,allowed_routes,expires_at,consenting_user_id::text,scopes,allowed_toolsets,allowed_agents FROM olp.agent_delegations WHERE consent_digest=$1 AND consumed_at IS NULL AND revoked_at IS NULL AND expires_at>now() FOR UPDATE`, consentDigest).Scan(&keyID, &project, &agentID, &revision, &approved, &expiry, &memberID, &approvedScopes, &approvedToolsets, &approvedAgents)
-	if errors.Is(queryErr, pgx.ErrNoRows) {
-		return DelegationGrant{}, ErrInvalidKey
-	}
-	if queryErr != nil {
-		return DelegationGrant{}, ErrStaleAuthority
-	}
-	if agent.ID != agentID || *agent.ProjectID != project || agent.WorkloadRevision != revision {
-		return DelegationGrant{}, ErrInvalidKey
-	}
-	if err := memberDelegationAllowed(ctx, tx, memberID, project); err != nil {
+	row, err := loadDelegationRow(ctx, tx, `consent_digest=$1 AND consumed_at IS NULL AND revoked_at IS NULL AND expires_at>now() FOR UPDATE`, consentDigest)
+	if err != nil {
 		return DelegationGrant{}, err
 	}
-	for _, route := range bounds.AllowedRoutes {
-		if !slices.Contains(approved, route) {
-			return DelegationGrant{}, problem.Forbidden()
-		}
+	if agent.ID != row.agentID || *agent.ProjectID != row.project || agent.WorkloadRevision != row.revision {
+		return DelegationGrant{}, ErrInvalidKey
 	}
-	for _, scope := range bounds.Scopes {
-		if !slices.Contains(approvedScopes, scope) {
-			return DelegationGrant{}, problem.Forbidden()
-		}
+	if err := memberDelegationAllowed(ctx, tx, row.memberID, row.project); err != nil {
+		return DelegationGrant{}, err
 	}
-	for _, toolset := range bounds.AllowedToolsets {
-		if !slices.Contains(approvedToolsets, toolset) {
-			return DelegationGrant{}, problem.Forbidden()
-		}
+	if !isSubset(bounds.AllowedRoutes, row.routes) || !isSubset(bounds.Scopes, row.scopes) || !isSubset(bounds.AllowedToolsets, row.toolsets) || !isSubset(bounds.AllowedAgents, row.agents) {
+		return DelegationGrant{}, problem.Forbidden()
 	}
-	for _, allowed := range bounds.AllowedAgents {
-		if !slices.Contains(approvedAgents, allowed) {
-			return DelegationGrant{}, problem.Forbidden()
-		}
-	}
-	key, exists := m.currentAuthority().agentPrincipals[keyID]
-	if !exists || key.WorkloadIssuerID != nil || key.ProjectID == nil || *key.ProjectID != project || !slices.Contains(key.Policy.Scopes, "delegate") || !bounds.Allowed(agent, key, time.Now()) {
+	key, exists := m.currentAuthority().agentPrincipals[row.keyID]
+	if !isDelegatingKey(key, exists, row.project) || !bounds.Allowed(agent, key, time.Now()) {
 		return DelegationGrant{}, ErrInvalidKey
 	}
 	token := "olpd_" + secrets.Token()
-	expires := boundDelegationExpiry(bounds.Expiry(time.Now(), &expiry), agent.ExpiresAt)
+	expires := boundDelegationExpiry(bounds.Expiry(time.Now(), &row.expires), agent.ExpiresAt)
 	if _, err := tx.Exec(ctx, `UPDATE olp.agent_delegations SET token_digest=$1,consent_digest=NULL,allowed_routes=COALESCE($2,'{}'::text[]),expires_at=$3,scopes=$5,allowed_toolsets=COALESCE($6,'{}'::text[]),allowed_agents=COALESCE($7,'{}'::text[]) WHERE consent_digest=$4`, m.auth.Digest(secrets.DelegationTokenDigest, token), bounds.AllowedRoutes, expires, consentDigest, bounds.Scopes, bounds.AllowedToolsets, bounds.AllowedAgents); err != nil {
 		return DelegationGrant{}, ErrStaleAuthority
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return DelegationGrant{}, ErrStaleAuthority
 	}
-	pair, _ := m.delegationPair(project, keyID, agentID, memberID)
+	pair, _ := m.delegationPair(row.project, row.keyID, row.agentID, row.memberID)
 	return DelegationGrant{Token: token, ExpiresAt: expires, DelegationPairDigest: pair}, nil
 }
 
@@ -191,30 +200,23 @@ func (m *Manager) authenticateDelegation(ctx context.Context, token, assertion s
 		return nil, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	var keyID, project, agentID, revision string
-	var memberID *string
-	var routes, scopes, toolsets, agents []string
-	var expires time.Time
 	tokenDigest := m.auth.Digest(secrets.DelegationTokenDigest, token)
-	queryErr := tx.QueryRow(ctx, `SELECT api_key_id::text,project_id::text,agent_id::text,issuer_revision::text,allowed_routes,expires_at,consenting_user_id::text,scopes,allowed_toolsets,allowed_agents FROM olp.agent_delegations WHERE token_digest=$1 AND (consumed_at IS NOT NULL)=$2 AND revoked_at IS NULL AND expires_at>now() FOR UPDATE`, tokenDigest, consumed).Scan(&keyID, &project, &agentID, &revision, &routes, &expires, &memberID, &scopes, &toolsets, &agents)
-	if errors.Is(queryErr, pgx.ErrNoRows) {
-		return nil, ErrInvalidKey
-	}
-	if queryErr != nil {
-		return nil, ErrStaleAuthority
-	}
-	if agent.ID != agentID || *agent.ProjectID != project || agent.WorkloadRevision != revision {
-		return nil, ErrInvalidKey
-	}
-	if err := memberDelegationAllowed(ctx, tx, memberID, project); err != nil {
+	row, err := loadDelegationRow(ctx, tx, `token_digest=$1 AND (consumed_at IS NOT NULL)=$2 AND revoked_at IS NULL AND expires_at>now() FOR UPDATE`, tokenDigest, consumed)
+	if err != nil {
 		return nil, err
 	}
-	key, exists := m.currentAuthority().agentPrincipals[keyID]
-	if !exists || key.WorkloadIssuerID != nil || key.ProjectID == nil || *key.ProjectID != project || !slices.Contains(key.Policy.Scopes, "delegate") {
+	if agent.ID != row.agentID || *agent.ProjectID != row.project || agent.WorkloadRevision != row.revision {
+		return nil, ErrInvalidKey
+	}
+	if err := memberDelegationAllowed(ctx, tx, row.memberID, row.project); err != nil {
+		return nil, err
+	}
+	key, exists := m.currentAuthority().agentPrincipals[row.keyID]
+	if !isDelegatingKey(key, exists, row.project) {
 		return nil, ErrInvalidKey
 	}
 	now := time.Now()
-	if !delegationResourcesAllowed(*agent, key, routes, toolsets, agents, now) {
+	if !delegationResourcesAllowed(*agent, key, row.routes, row.toolsets, row.agents, now) {
 		return nil, ErrInvalidKey
 	}
 	if !consumed {
@@ -222,23 +224,23 @@ func (m *Manager) authenticateDelegation(ctx context.Context, token, assertion s
 			return nil, ErrStaleAuthority
 		}
 	}
-	pairDigest, member := m.delegationPair(project, key.ID, agent.ID, memberID)
-	if err := ledger.EnsureAttributionBudget(ctx, tx, project, attribution.DelegationPairKey, pairDigest); err != nil {
+	pairDigest, member := m.delegationPair(row.project, key.ID, agent.ID, row.memberID)
+	if err := ledger.EnsureAttributionBudget(ctx, tx, row.project, attribution.DelegationPairKey, pairDigest); err != nil {
 		return nil, ErrStaleAuthority
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, ErrStaleAuthority
 	}
 	return key.Delegated(authority.DelegationDerivation{
-		Scopes:      scopes,
-		Routes:      routes,
-		Toolsets:    toolsets,
-		Agents:      agents,
+		Scopes:      row.scopes,
+		Routes:      row.routes,
+		Toolsets:    row.toolsets,
+		Agents:      row.agents,
 		Agent:       *agent,
 		MemberID:    member,
 		PairDigest:  pairDigest,
 		TokenDigest: hex.EncodeToString(tokenDigest),
-		ExpiresAt:   boundDelegationExpiry(expires, agent.ExpiresAt),
+		ExpiresAt:   boundDelegationExpiry(row.expires, agent.ExpiresAt),
 	}), nil
 }
 
@@ -252,59 +254,52 @@ func (m *Manager) authorizeDelegatedTask(ctx context.Context, digest []byte, exp
 		return nil, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	var keyID, project, agentID, revision string
-	var memberID *string
-	var routes, scopes, toolsets, agents []string
-	var expires time.Time
-	queryErr := tx.QueryRow(ctx, `SELECT api_key_id::text,project_id::text,agent_id::text,issuer_revision::text,allowed_routes,expires_at,consenting_user_id::text,scopes,allowed_toolsets,allowed_agents FROM olp.agent_delegations WHERE token_digest=$1 AND consumed_at IS NOT NULL AND revoked_at IS NULL AND expires_at>now() FOR SHARE`, digest).Scan(&keyID, &project, &agentID, &revision, &routes, &expires, &memberID, &scopes, &toolsets, &agents)
-	if errors.Is(queryErr, pgx.ErrNoRows) {
+	row, err := loadDelegationRow(ctx, tx, `token_digest=$1 AND consumed_at IS NOT NULL AND revoked_at IS NULL AND expires_at>now() FOR SHARE`, digest)
+	if err != nil {
+		return nil, err
+	}
+	if row.project != expectedProject || expectedPair == "" && row.keyID != expectedKey || expectedRevision != "" && row.revision != expectedRevision || !slices.Contains(row.scopes, "agents") || !slices.Contains(row.agents, publication) {
 		return nil, ErrInvalidKey
 	}
-	if queryErr != nil {
-		return nil, ErrStaleAuthority
-	}
-	if project != expectedProject || expectedPair == "" && keyID != expectedKey || expectedRevision != "" && revision != expectedRevision || !slices.Contains(scopes, "agents") || !slices.Contains(agents, publication) {
-		return nil, ErrInvalidKey
-	}
-	pair, member := m.delegationPair(project, keyID, agentID, memberID)
+	pair, member := m.delegationPair(row.project, row.keyID, row.agentID, row.memberID)
 	if expectedPair != "" && pair != expectedPair {
 		return nil, ErrInvalidKey
 	}
-	if err := memberDelegationAllowed(ctx, tx, memberID, project); err != nil {
+	if err := memberDelegationAllowed(ctx, tx, row.memberID, row.project); err != nil {
 		return nil, err
 	}
 	auth := m.currentAuthority()
-	key, keyExists := auth.agentPrincipals[keyID]
+	key, keyExists := auth.agentPrincipals[row.keyID]
 	owner, ownerExists := auth.agentPrincipals[expectedKey]
-	policy, principal, currentSnapshot, _, agentExists := auth.taskCapabilityPrincipal(agentID, revision, &expires)
+	policy, principal, currentSnapshot, _, agentExists := auth.taskCapabilityPrincipal(row.agentID, row.revision, &row.expires)
 	agent := policy.TaskAuthority(authority.TaskDerivation{
 		Identity:         principal,
 		SnapshotID:       currentSnapshot,
-		WorkloadRevision: revision,
-		ExpiresAt:        &expires,
+		WorkloadRevision: row.revision,
+		ExpiresAt:        &row.expires,
 	})
 	now := time.Now()
-	current := agentExists && auth.currentAgentPrincipal(agent, "agents", publication, project, now, admission)
-	if !keyExists || key.WorkloadIssuerID != nil || key.ProjectID == nil || *key.ProjectID != project || !slices.Contains(key.Policy.Scopes, "delegate") || !ownerExists || owner.WorkloadIssuerID != nil || owner.ProjectID == nil || *owner.ProjectID != project || !slices.Contains(owner.Policy.Scopes, "delegate") || !current {
+	current := agentExists && auth.currentAgentPrincipal(agent, "agents", publication, row.project, now, admission)
+	if !isDelegatingKey(key, keyExists, row.project) || !isDelegatingKey(owner, ownerExists, row.project) || !current {
 		return nil, ErrInvalidKey
 	}
 	agentPolicy := admission.authority(agent)
-	if !delegationResourcesAllowed(agentPolicy, admission.authority(key), routes, toolsets, agents, now) || !delegationResourcesAllowed(agentPolicy, admission.authority(owner), routes, toolsets, agents, now) {
+	if !delegationResourcesAllowed(agentPolicy, admission.authority(key), row.routes, row.toolsets, row.agents, now) || !delegationResourcesAllowed(agentPolicy, admission.authority(owner), row.routes, row.toolsets, row.agents, now) {
 		return nil, ErrInvalidKey
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, ErrStaleAuthority
 	}
 	return owner.Delegated(authority.DelegationDerivation{
-		Scopes:      scopes,
-		Routes:      routes,
-		Toolsets:    toolsets,
-		Agents:      agents,
+		Scopes:      row.scopes,
+		Routes:      row.routes,
+		Toolsets:    row.toolsets,
+		Agents:      row.agents,
 		Agent:       agent,
 		MemberID:    member,
 		PairDigest:  pair,
 		TokenDigest: hex.EncodeToString(digest),
-		ExpiresAt:   expires,
+		ExpiresAt:   row.expires,
 	}), nil
 }
 

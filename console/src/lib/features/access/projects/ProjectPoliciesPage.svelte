@@ -10,10 +10,16 @@
   import StatusBadge from '#lib/components/StatusBadge.svelte';
   import PublicationPanel from './PublicationPanel.svelte';
   import AggregateBudgetPanel from '#lib/features/budgets/AggregateBudgetPanel.svelte';
-  import ProjectLimitTemplatesPanel from './ProjectLimitTemplatesPanel.svelte';
+  import NamedLimitFields from '#lib/features/budgets/NamedLimitFields.svelte';
+  import { namedLimitsError, namedLimitForm, namedLimitsInput } from '#lib/features/budgets/namedLimits.js';
   import ProjectAttributionBudgetsPanel from './ProjectAttributionBudgetsPanel.svelte';
-  import ProjectRouteGroupsPanel from './ProjectRouteGroupsPanel.svelte';
-  import ProjectAttributionPolicyPanel from './ProjectAttributionPolicyPanel.svelte';
+  import ProjectPolicyEditor from './ProjectPolicyEditor.svelte';
+  import GroupFields from '../route-groups/GroupFields.svelte';
+  import { groupError, groupForm, groupInput } from '../route-groups/policy';
+  import AttributionFields from '../attribution/AttributionFields.svelte';
+  import { attributionError, attributionForm, attributionInput } from '../attribution/policy';
+  import EndUserPolicyFields from '../end-users/PolicyFields.svelte';
+  import { policyError, policyForm, policyInput } from '../end-users/policy';
   import { goto } from '$app/navigation';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import Dialog from '#lib/components/Dialog.svelte';
@@ -24,11 +30,19 @@
   import QueryView from '#lib/components/QueryView.svelte';
   import { errorMessage, isEtagMismatch } from '#lib/management/http.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
-  import { deleteProject, getProject, renameProject } from './api';
-  import { projectKeys } from '#lib/domain/projects/api.js';
+  import {
+    deleteProject,
+    getProject,
+    getProjectResource,
+    putProjectResource,
+    renameProject,
+    type ProjectAttributionPolicy,
+    type ProjectEndUserPolicy,
+    type ProjectLimitTemplates
+  } from './api';
+  import { getProjectRouteGroups, projectKeys, type ProjectRouteGroups } from '#lib/domain/projects/api.js';
   import { projectQueries } from '#lib/domain/projects/queries.js';
   import ProjectMembers from './ProjectMembers.svelte';
-  import ProjectEndUserPolicyPanel from './ProjectEndUserPolicyPanel.svelte';
 
   const access = useRole();
   const projects = createQuery(projectQueries.memberships);
@@ -155,17 +169,99 @@
       <section class="group" aria-labelledby="project-access">
         <h2 id="project-access">Models and routes</h2>
         <PublicationPanel projectId={selected.id} />
-        <ProjectRouteGroupsPanel projectId={selected.id} {editable} />
+        <ProjectPolicyEditor
+          name="route groups"
+          savedMessage="Route groups saved."
+          queryKey={projectKeys.routeGroups(selected.id)}
+          fetch={(signal) => getProjectRouteGroups(selected.id, signal)}
+          save={(etag, input) =>
+            putProjectResource<ProjectRouteGroups>('/api/v1/projects/{project_id}/route-groups', selected.id, etag, {
+              groups: input
+            })}
+          toForm={(doc?: ProjectRouteGroups) => groupForm(doc?.groups)}
+          toInput={groupInput}
+          validate={groupError}
+          fields={GroupFields}
+          {editable}
+        />
       </section>
       <section class="group" aria-labelledby="project-end-users">
         <h2 id="project-end-users">End users</h2>
-        <ProjectEndUserPolicyPanel projectId={selected.id} {editable} />
-        <ProjectAttributionPolicyPanel projectId={selected.id} {editable} />
+        <ProjectPolicyEditor
+          name="end-user policy"
+          savedMessage="End-user policy saved."
+          queryKey={projectKeys.endUserPolicy(selected.id)}
+          fetch={(signal) =>
+            getProjectResource<ProjectEndUserPolicy>(
+              '/api/v1/projects/{project_id}/end-user-policy',
+              selected.id,
+              signal
+            )}
+          save={(etag, input) =>
+            putProjectResource<ProjectEndUserPolicy>(
+              '/api/v1/projects/{project_id}/end-user-policy',
+              selected.id,
+              etag,
+              { policy: input }
+            )}
+          toForm={(doc?: ProjectEndUserPolicy) => policyForm(doc?.policy)}
+          toInput={policyInput}
+          validate={policyError}
+          fields={EndUserPolicyFields}
+          prefix={`project-${selected.id}-end-user`}
+          {editable}
+        />
+        <ProjectPolicyEditor
+          name="attribution policy"
+          savedMessage="Attribution policy saved."
+          queryKey={projectKeys.attributionPolicy(selected.id)}
+          fetch={(signal) =>
+            getProjectResource<ProjectAttributionPolicy>(
+              '/api/v1/projects/{project_id}/attribution-policy',
+              selected.id,
+              signal
+            )}
+          save={(etag, input) =>
+            putProjectResource<ProjectAttributionPolicy>(
+              '/api/v1/projects/{project_id}/attribution-policy',
+              selected.id,
+              etag,
+              { policy: input }
+            )}
+          toForm={(doc?: ProjectAttributionPolicy) => attributionForm(doc?.policy)}
+          toInput={attributionInput}
+          validate={attributionError}
+          fields={AttributionFields}
+          {editable}
+        />
       </section>
       <section class="group" aria-labelledby="project-limits">
         <h2 id="project-limits">Spending limits</h2>
         <AggregateBudgetPanel projectId={selected.id} {editable} />
-        <ProjectLimitTemplatesPanel projectId={selected.id} {editable} />
+        <ProjectPolicyEditor
+          name="limit templates"
+          savedMessage="Limit templates saved."
+          queryKey={projectKeys.limitTemplates(selected.id)}
+          fetch={(signal) =>
+            getProjectResource<ProjectLimitTemplates>(
+              '/api/v1/projects/{project_id}/limit-templates',
+              selected.id,
+              signal
+            )}
+          save={(etag, input) =>
+            putProjectResource<ProjectLimitTemplates>(
+              '/api/v1/projects/{project_id}/limit-templates',
+              selected.id,
+              etag,
+              { templates: input }
+            )}
+          toForm={(doc?: ProjectLimitTemplates) => namedLimitForm(doc?.templates)}
+          toInput={namedLimitsInput}
+          validate={(form) => namedLimitsError(form, 'template')}
+          fields={NamedLimitFields}
+          prefix={`project-${selected.id}-templates`}
+          {editable}
+        />
         <ProjectAttributionBudgetsPanel projectId={selected.id} {editable} />
       </section>
     {/key}

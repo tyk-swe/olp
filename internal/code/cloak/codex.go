@@ -1,6 +1,7 @@
 package cloak
 
 import (
+	"bytes"
 	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
@@ -26,17 +27,26 @@ var (
 	codexSessionNamespace = uuid.MustParse("c6e4b8a1-3f2d-4c9e-9b5a-1d7f8e2c4a60")
 )
 
-func (e *Engine) SanitizeCodexPassthrough(accountID, sessionID string, headers http.Header, isWS bool) http.Header {
-	h, _, _ := e.SanitizeCodexPassthroughResult(accountID, sessionID, headers, isWS)
-	return h
+func stripCodexHeaders(h http.Header) {
+	delHeaderCI(h, "Origin")
+	delHeaderCI(h, "Conversation_id")
+	delHeaderCI(h, "X-Codex-Turn-State")
+	delHeaderCI(h, "X-Codex-Routing-Hint")
+}
+
+func setIsolatedCodexSessionHeaders(h http.Header, sessionID string) {
+	for _, name := range []string{"Session-Id", "Thread-Id", "X-Client-Request-Id", "X-Codex-Window-Id"} {
+		delHeaderCI(h, name)
+	}
+	h.Set("Session-Id", sessionID)
+	h.Set("Thread-Id", sessionID)
+	h.Set("X-Client-Request-Id", sessionID)
+	h.Set("X-Codex-Window-Id", sessionID+":0")
 }
 
 func (e *Engine) SanitizeCodexPassthroughResult(accountID, sessionID string, headers http.Header, isWS bool) (http.Header, string, bool) {
 	h := sanitizeCrossClientHeaders(headers, ProfileCodexCLI)
-	delHeaderCI(h, "Origin")
-	delHeaderCI(h, "X-Codex-Turn-State")
-	delHeaderCI(h, "X-Codex-Routing-Hint")
-	delHeaderCI(h, "Conversation_id")
+	stripCodexHeaders(h)
 
 	resolvedSession := strings.TrimSpace(sessionID)
 	if resolvedSession == "" {
@@ -57,13 +67,7 @@ func (e *Engine) SanitizeCodexPassthroughResult(accountID, sessionID string, hea
 		resolvedSession = isolatedID
 		if remapped {
 			delHeaderCI(h, "Session_id")
-			for _, name := range []string{"Session-Id", "Thread-Id", "X-Client-Request-Id", "X-Codex-Window-Id"} {
-				delHeaderCI(h, name)
-			}
-			h.Set("Session-Id", isolatedID)
-			h.Set("Thread-Id", isolatedID)
-			h.Set("X-Client-Request-Id", isolatedID)
-			h.Set("X-Codex-Window-Id", isolatedID+":0")
+			setIsolatedCodexSessionHeaders(h, isolatedID)
 		}
 	}
 	if !isWS {
@@ -126,7 +130,7 @@ func (e *Engine) ShapeCodexWebSocketMessage(accountID, sessionID string, body []
 }
 
 func (e *Engine) cloakCodex(input RequestInput) (CloakedRequest, error) {
-	body := append([]byte(nil), input.Body...)
+	body := bytes.Clone(input.Body)
 	sessionID, isolated := e.resolveCodexSessionID(input, body)
 	responsesPath := isCodexResponsesPath(input.Path)
 
@@ -177,11 +181,8 @@ func (e *Engine) lookupCodexTurnState(input RequestInput, sessionID string) stri
 
 func buildCodexHeaders(input RequestInput, sessionID, turnState string, isolated bool) http.Header {
 	h := sanitizeCrossClientHeaders(input.Headers, ProfileCodexCLI)
-	delHeaderCI(h, "Origin")
+	stripCodexHeaders(h)
 	delHeaderCI(h, "Session_id")
-	delHeaderCI(h, "Conversation_id")
-	delHeaderCI(h, "X-Codex-Turn-State")
-	delHeaderCI(h, "X-Codex-Routing-Hint")
 
 	nativeClient := input.CodexNative && !input.IsTranslated
 	set := func(name, fallback string) {
@@ -217,13 +218,7 @@ func buildCodexHeaders(input RequestInput, sessionID, turnState string, isolated
 	}
 	if sessionID != "" {
 		if isolated {
-			for _, name := range []string{"Session-Id", "Thread-Id", "X-Client-Request-Id", "X-Codex-Window-Id"} {
-				delHeaderCI(h, name)
-			}
-			h.Set("Session-Id", sessionID)
-			h.Set("Thread-Id", sessionID)
-			h.Set("X-Client-Request-Id", sessionID)
-			h.Set("X-Codex-Window-Id", sessionID+":0")
+			setIsolatedCodexSessionHeaders(h, sessionID)
 		} else {
 			set("Session-Id", sessionID)
 			set("Thread-Id", sessionID)
@@ -239,7 +234,7 @@ func buildCodexHeaders(input RequestInput, sessionID, turnState string, isolated
 
 func shapeCodexBody(body []byte, sessionID string, isTranslated, codexNative, isWS, forceSessionRewrite, isResponsesPath bool) ([]byte, error) {
 	var m map[string]any
-	dec := json.NewDecoder(strings.NewReader(string(body)))
+	dec := json.NewDecoder(bytes.NewReader(body))
 	dec.UseNumber()
 	if err := dec.Decode(&m); err != nil || m == nil {
 		return body, nil

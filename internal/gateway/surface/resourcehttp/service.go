@@ -59,7 +59,7 @@ type PinnedResourceRequest struct {
 }
 
 func (s *Service) OpenPinnedResource(ctx context.Context, x *kernel.Run, p *kernel.Pin, request PinnedResourceRequest) (*kernel.PinnedResponse, *fault.Error) {
-	endpoint, err := kernel.ResourceURL(p.Provider.Connector(), p.Model, request.Path, request.Query)
+	endpoint, err := p.Provider.Connector().ResourceURL(p.Model, request.Path, request.Query)
 	if err != nil {
 		message := cmp.Or(request.AddressMessage, "The provider address could not be resolved.")
 		return nil, fault.ServerError(http.StatusBadGateway, "upstream_error", message)

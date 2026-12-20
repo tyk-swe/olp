@@ -110,13 +110,6 @@ func (in Input) Present(field string) bool {
 	return present
 }
 
-func cloneToolPrices(values map[string]string) map[string]string {
-	if values == nil {
-		return map[string]string{}
-	}
-	return maps.Clone(values)
-}
-
 func (s *Server) Register(mux *http.ServeMux) {
 	s.registerExecutables(mux)
 	a := s.access
@@ -301,7 +294,7 @@ func mergeAbsentPricingAndLimits(in Input, previous *Definition) Input {
 		Delegation:           inheritedInputField(in, "delegation", in.Delegation, previous.Delegation).Clone(),
 		OAuth:                inheritedInputField(in, "oauth", in.OAuth, previous.OAuth).Clone(),
 		UnitPrice:            ptr.Clone(inheritedInputField(in, "unit_price", in.UnitPrice, previous.UnitPrice)),
-		ToolPrices:           cloneToolPrices(inheritedInputField(in, "tool_prices", in.ToolPrices, previous.ToolPrices)),
+		ToolPrices:           ptr.NonNilMap(maps.Clone(inheritedInputField(in, "tool_prices", in.ToolPrices, previous.ToolPrices))),
 		CallsPerMinute:       limit("calls_per_minute", in.CallsPerMinute, previous.CallsPerMinute, routing.DefaultToolCallsPerMinute),
 		MaxConcurrency:       limit("max_concurrency", in.MaxConcurrency, previous.MaxConcurrency, routing.DefaultToolMaxConcurrency),
 		PerKeyCallsPerMinute: limit("per_key_calls_per_minute", in.PerKeyCallsPerMinute, previous.PerKeyCallsPerMinute, routing.DefaultToolCallsPerMinute),
@@ -336,13 +329,8 @@ func limitsOnlyUpdate(in Input, previous *Definition) bool {
 	if !reflect.DeepEqual(in.Delegation, previous.Delegation) || in.DelegationPrivateKey != nil || in.EntraClientSecret != nil || !reflect.DeepEqual(in.OAuth, previous.OAuth) || len(in.Credential) != 0 || !samePrice(in.UnitPrice, previous.UnitPrice) {
 		return false
 	}
-	if len(in.ToolPrices) != len(previous.ToolPrices) {
+	if !maps.Equal(in.ToolPrices, previous.ToolPrices) {
 		return false
-	}
-	for name, price := range in.ToolPrices {
-		if previous.ToolPrices[name] != price {
-			return false
-		}
 	}
 	effective := routing.EffectiveToolLimits(
 		ptr.Or(in.CallsPerMinute, routing.DefaultToolCallsPerMinute),

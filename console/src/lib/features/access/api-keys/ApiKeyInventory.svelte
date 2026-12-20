@@ -45,12 +45,10 @@
     { value: '86400', label: '24 hours' },
     { value: 'custom', label: 'Custom' }
   ] as const;
-  const pauseMutation = useMutation();
-  const resumeMutation = useMutation();
-  const revokeMutation = useMutation();
-  const busy = $derived(rotateMutation.busy || pauseMutation.busy || resumeMutation.busy || revokeMutation.busy);
-  const busyKey = $derived(rotateMutation.key || pauseMutation.key || resumeMutation.key || revokeMutation.key);
-  const tableError = $derived(pauseMutation.error || resumeMutation.error || revokeMutation.error);
+  const keyMutation = useMutation();
+  const busy = $derived(rotateMutation.busy || keyMutation.busy);
+  const busyKey = $derived(rotateMutation.key || keyMutation.key);
+  const tableError = $derived(keyMutation.error);
 
   let {
     listState = $bindable(),
@@ -126,36 +124,35 @@
     );
   }
 
-  async function pause(key: ApiKey) {
+  async function runKeyAction(
+    key: ApiKey,
+    kind: 'pause' | 'resume' | 'revoke',
+    send: (input: { id: string; etag: string }, requestId: string) => Promise<unknown>,
+    onDone?: () => void
+  ) {
     if (busy) return;
-    resumeMutation.dismiss();
-    revokeMutation.dismiss();
-    await pauseMutation.submit(
+    await keyMutation.submit(
       { id: key.id, etag: key.etag },
-      (input, requestId) => pauseApiKey(input, requestId),
+      send,
       async () => {
-        pauseSavedFor = key.id;
+        onDone?.();
         await queryClient.invalidateQueries({ queryKey: apiKeyKeys.root });
         await queryClient.invalidateQueries({ queryKey: overviewKeys.root });
       },
-      { key: `pause-${key.id}` }
+      { key: `${kind}-${key.id}` }
     );
   }
 
+  async function pause(key: ApiKey) {
+    await runKeyAction(key, 'pause', pauseApiKey, () => {
+      pauseSavedFor = key.id;
+    });
+  }
+
   async function resume(key: ApiKey) {
-    if (busy) return;
-    pauseMutation.dismiss();
-    revokeMutation.dismiss();
-    await resumeMutation.submit(
-      { id: key.id, etag: key.etag },
-      (input, requestId) => resumeApiKey(input, requestId),
-      async () => {
-        if (pauseSavedFor === key.id) pauseSavedFor = '';
-        await queryClient.invalidateQueries({ queryKey: apiKeyKeys.root });
-        await queryClient.invalidateQueries({ queryKey: overviewKeys.root });
-      },
-      { key: `resume-${key.id}` }
-    );
+    await runKeyAction(key, 'resume', resumeApiKey, () => {
+      if (pauseSavedFor === key.id) pauseSavedFor = '';
+    });
   }
 
   async function revoke(key: ApiKey) {
@@ -169,17 +166,7 @@
       }))
     )
       return;
-    pauseMutation.dismiss();
-    resumeMutation.dismiss();
-    await revokeMutation.submit(
-      { id: key.id, etag: key.etag },
-      (input, requestId) => revokeApiKey(input, requestId),
-      async () => {
-        await queryClient.invalidateQueries({ queryKey: apiKeyKeys.root });
-        await queryClient.invalidateQueries({ queryKey: overviewKeys.root });
-      },
-      { key: `revoke-${key.id}` }
-    );
+    await runKeyAction(key, 'revoke', revokeApiKey);
   }
 </script>
 

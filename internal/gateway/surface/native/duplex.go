@@ -159,16 +159,9 @@ func (t turn) routeFor(slug string) (*routing.Route, *fault.Error) {
 }
 
 func (t turn) readSetup(ctx context.Context, client *websocket.Conn, route *routing.Route) ([]byte, int64, *duplexrelay.CloseError) {
-	limit := t.kernel.Entry.Config.MaxEventBytes
-	if limit <= 0 {
-		limit = 1 << 20
-	}
-	client.SetReadLimit(limit)
-	setupCtx, stopSetup := context.WithTimeout(ctx, kernel.RequestBodyTimeout)
-	messageType, initial, err := client.Read(setupCtx)
-	stopSetup()
-	if err != nil || (messageType != websocket.MessageText && messageType != websocket.MessageBinary) {
-		return nil, limit, duplexrelay.PolicyClose(fault.InvalidRequest("invalid_duplex_setup", "A native duplex session requires a setup frame first.", nil), "setup required")
+	initial, limit, ce := duplexrelay.ReadSetupFrame(ctx, client, t.kernel.Entry.Config.MaxEventBytes, kernel.RequestBodyTimeout, "invalid_duplex_setup", "A native duplex session requires a setup frame first.")
+	if ce != nil {
+		return nil, limit, ce
 	}
 	setup, inspectErr := duplex.InspectProfileSetup(t.descriptor, initial, int(limit))
 	if inspectErr == nil && setup.Model != "" && setup.Model != route.Slug {

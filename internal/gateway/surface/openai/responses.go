@@ -57,7 +57,7 @@ func (s surface) responseCall(w http.ResponseWriter, r *http.Request, use pinned
 }
 
 func (s surface) responseUpstream(ctx context.Context, x *kernel.Run, res *resources.Resource, contract *genrefs.StoredResponseContract, p *kernel.Pin, method, suffix string, body []byte, w http.ResponseWriter, query url.Values) *fault.Error {
-	endpoint, err := kernel.ResourceURL(p.Provider.Connector(), p.Model, p.Provider.Connector().ResponsesPath(suffix), query)
+	endpoint, err := p.Provider.Connector().ResourceURL(p.Model, p.Provider.Connector().ResponsesPath(suffix), query)
 	if err != nil {
 		return fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider address could not be resolved.")
 	}
@@ -176,7 +176,7 @@ func (s surface) cancelResponse(w http.ResponseWriter, r *http.Request) {
 
 func (s surface) deleteResponse(w http.ResponseWriter, r *http.Request) {
 	s.responseCall(w, r, pinned.RetainedHousekeeping, func(ctx context.Context, x *kernel.Run, res *resources.Resource, _ *genrefs.StoredResponseContract, p *kernel.Pin) *fault.Error {
-		endpoint, err := kernel.ResourceURL(p.Provider.Connector(), p.Model, p.Provider.Connector().ResponsesPath("/"+url.PathEscape(res.UpstreamID)), nil)
+		endpoint, err := p.Provider.Connector().ResourceURL(p.Model, p.Provider.Connector().ResponsesPath("/"+url.PathEscape(res.UpstreamID)), nil)
 		if err != nil {
 			return fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider address could not be resolved.")
 		}
@@ -216,7 +216,7 @@ func (s surface) deleteResponse(w http.ResponseWriter, r *http.Request) {
 func (s surface) responseInputItems(w http.ResponseWriter, r *http.Request) {
 	s.responseCall(w, r, pinned.RetainedRetrieval, func(ctx context.Context, x *kernel.Run, res *resources.Resource, _ *genrefs.StoredResponseContract, p *kernel.Pin) *fault.Error {
 		query := r.URL.Query()
-		endpoint, err := kernel.ResourceURL(p.Provider.Connector(), p.Model, p.Provider.Connector().ResponsesPath("/"+url.PathEscape(res.UpstreamID)+"/input_items"), query)
+		endpoint, err := p.Provider.Connector().ResourceURL(p.Model, p.Provider.Connector().ResponsesPath("/"+url.PathEscape(res.UpstreamID)+"/input_items"), query)
 		if err != nil {
 			return fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider address could not be resolved.")
 		}

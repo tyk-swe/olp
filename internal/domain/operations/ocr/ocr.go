@@ -187,6 +187,79 @@ func parseResult(request oif.Request, source oif.Result) (oif.View, error) {
 	return r, nil
 }
 
+func collectTextField(out *[]operations.Text, pointer string, value oif.Value) error {
+	if value.Kind() == oif.String {
+		*out = append(*out, operations.Text{Pointer: pointer, Value: operations.String(value)})
+		return nil
+	}
+	if !operations.Inert(value) {
+		return conflict(pointer)
+	}
+	return nil
+}
+
+func rejectNonInertMembers(pointer string, value oif.Value) error {
+	if operations.Inert(value) {
+		return nil
+	}
+	if value.Kind() != oif.Object {
+		return conflict(pointer)
+	}
+	for _, m := range value.Members() {
+		if !operations.Inert(m.Value) {
+			return conflict(operations.Pointer(pointer, m.Name))
+		}
+	}
+	return nil
+}
+
+func checkPageImages(pointer string, value oif.Value) error {
+	if value.Kind() != oif.Array && !operations.Inert(value) {
+		return conflict(pointer)
+	}
+	for j, image := range value.Elements() {
+		for _, m := range image.Members() {
+			mp := operations.Pointer(pointer+"/"+strconv.Itoa(j), m.Name)
+			switch m.Name {
+			case "id":
+			case "image_base64", "image_annotation":
+				if m.Value.Kind() != oif.Null && m.Value.Kind() != oif.Absent {
+					return conflict(mp)
+				}
+			default:
+				if !operations.Inert(m.Value) {
+					return conflict(mp)
+				}
+			}
+		}
+	}
+	return nil
+}
+
+func collectTableText(out *[]operations.Text, pointer string, value oif.Value) error {
+	if value.Kind() != oif.Array && !operations.Inert(value) {
+		return conflict(pointer)
+	}
+	for j, table := range value.Elements() {
+		tp := pointer + "/" + strconv.Itoa(j)
+		for _, m := range table.Members() {
+			mp := operations.Pointer(tp, m.Name)
+			switch m.Name {
+			case "content":
+				if err := collectTextField(out, mp, m.Value); err != nil {
+					return err
+				}
+			case "id", "format":
+			default:
+				if !operations.Inert(m.Value) {
+					return conflict(mp)
+				}
+			}
+		}
+	}
+	return nil
+}
+
 // outputText covers the text the OCR result carries: page markdown and its
 // header, footer and table content. Reviewed structural fields pass without
 // inspection; anything the contract does not name fails closed unless it
@@ -213,72 +286,24 @@ func outputText(result oif.Result) ([]operations.Text, error) {
 		path := "/pages/" + strconv.Itoa(i)
 		for _, f := range page.Members() {
 			p := operations.Pointer(path, f.Name)
+			var err error
 			switch f.Name {
 			case "markdown", "header", "footer":
-				if f.Value.Kind() == oif.String {
-					out = append(out, operations.Text{Pointer: p, Value: operations.String(f.Value)})
-				} else if !operations.Inert(f.Value) {
-					return nil, conflict(p)
-				}
+				err = collectTextField(&out, p, f.Value)
 			case "index":
 			case "dimensions":
-				if !operations.Inert(f.Value) {
-					if f.Value.Kind() != oif.Object {
-						return nil, conflict(p)
-					}
-					for _, m := range f.Value.Members() {
-						if !operations.Inert(m.Value) {
-							return nil, conflict(operations.Pointer(p, m.Name))
-						}
-					}
-				}
+				err = rejectNonInertMembers(p, f.Value)
 			case "images":
-				if f.Value.Kind() != oif.Array && !operations.Inert(f.Value) {
-					return nil, conflict(p)
-				}
-				for j, image := range f.Value.Elements() {
-					for _, m := range image.Members() {
-						mp := operations.Pointer(p+"/"+strconv.Itoa(j), m.Name)
-						switch m.Name {
-						case "id":
-						case "image_base64", "image_annotation":
-							if m.Value.Kind() != oif.Null && m.Value.Kind() != oif.Absent {
-								return nil, conflict(mp)
-							}
-						default:
-							if !operations.Inert(m.Value) {
-								return nil, conflict(mp)
-							}
-						}
-					}
-				}
+				err = checkPageImages(p, f.Value)
 			case "tables":
-				if f.Value.Kind() != oif.Array && !operations.Inert(f.Value) {
-					return nil, conflict(p)
-				}
-				for j, table := range f.Value.Elements() {
-					tp := p + "/" + strconv.Itoa(j)
-					for _, m := range table.Members() {
-						mp := operations.Pointer(tp, m.Name)
-						switch m.Name {
-						case "content":
-							if m.Value.Kind() == oif.String {
-								out = append(out, operations.Text{Pointer: mp, Value: operations.String(m.Value)})
-							} else if !operations.Inert(m.Value) {
-								return nil, conflict(mp)
-							}
-						case "id", "format":
-						default:
-							if !operations.Inert(m.Value) {
-								return nil, conflict(mp)
-							}
-						}
-					}
-				}
+				err = collectTableText(&out, p, f.Value)
 			default:
 				if !operations.Inert(f.Value) {
-					return nil, conflict(p)
+					err = conflict(p)
 				}
+			}
+			if err != nil {
+				return nil, err
 			}
 		}
 	}

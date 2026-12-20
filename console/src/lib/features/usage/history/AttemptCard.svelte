@@ -2,7 +2,7 @@
   import { resolve } from '$app/paths';
   import { formatCost, formatDate, formatInteger, statusLabel, statusTone } from '#lib/format.js';
   import type { RequestAttempt } from '#lib/features/usage/history/api.js';
-  import ProviderRequestID from './ProviderRequestID.svelte';
+  import CopyButton from '#lib/components/CopyButton.svelte';
   import AttemptRouting from './AttemptRouting.svelte';
 
   let { attempt }: { attempt: RequestAttempt } = $props();
@@ -51,7 +51,11 @@
       <div class="provider-request-id">
         <dt>Provider request ID</dt>
         <dd>
-          <ProviderRequestID id={attempt.provider_request_id} />
+          <code>{attempt.provider_request_id}</code>
+          <CopyButton
+            value={attempt.provider_request_id}
+            ariaLabel={`Copy provider request ID ${attempt.provider_request_id}`}
+          />
         </dd>
       </div>
     {/if}

@@ -1,69 +1,16 @@
 package main
 
 import (
-	"context"
 	"math"
 	"runtime"
-	"sync/atomic"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/prometheus/client_golang/prometheus"
-	"github.com/tyk-swe/olp/internal/gateway/kernel"
-	"github.com/tyk-swe/olp/internal/media/jobs"
 	"github.com/tyk-swe/olp/internal/observability"
-	"github.com/tyk-swe/olp/internal/platform/coordination"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/platform/metric"
-	"github.com/tyk-swe/olp/internal/platform/staging"
 	"github.com/tyk-swe/olp/internal/release"
-	"github.com/tyk-swe/olp/internal/usage/completeness"
-	"github.com/tyk-swe/olp/internal/usage/delivery"
 )
-
-type observed struct {
-	region        string
-	servesGateway bool
-	pool          *pgxpool.Pool
-	limiter       *coordination.Client
-	runtime       *release.Manager
-	policy        *egress.Policy
-	gateway       *kernel.Services
-	accounting    *delivery.Delivery
-	spool         *staging.Spool
-	media         *jobs.Store
-	mediaGaps     *atomic.Uint64
-	loss          *completeness.LossCounters
-	export        func(context.Context) []prometheus.Metric
-}
-
-func observabilitySources(o observed) *observability.Sources {
-	sources := &observability.Sources{
-		Region:        o.region,
-		Store:         o.pool,
-		ServesGateway: o.servesGateway,
-		Media:         o.media,
-		MediaGaps:     o.mediaGaps,
-		Loss:          o.loss,
-		Export:        o.export,
-	}
-	if o.limiter != nil {
-		sources.Limiter = o.limiter
-	}
-	if o.runtime != nil {
-		sources.Runtime = runtimeSource{manager: o.runtime, policy: o.policy}
-	}
-	if o.gateway != nil {
-		sources.Gateway = o.gateway
-	}
-	if o.accounting != nil {
-		sources.Emitter = o.accounting
-	}
-	if o.spool != nil {
-		sources.Spool = o.spool
-	}
-	return sources
-}
 
 type runtimeSource struct {
 	manager *release.Manager

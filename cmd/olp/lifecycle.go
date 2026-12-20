@@ -215,20 +215,14 @@ func (r *running) grantRefreshed() func(string, string) {
 // unconfigured dependency is reported as absent, never as failed.
 func (r *running) observed() *observability.Sources {
 	c, stores, core, log := r.config, r.stores, r.core, r.log
-	return observabilitySources(observed{
-		region:        c.Region,
-		servesGateway: c.Mode.Inference(),
-		pool:          stores.pool,
-		limiter:       stores.vk,
-		runtime:       core.rt,
-		policy:        core.policy,
-		gateway:       r.serving.gateway,
-		accounting:    r.serving.accounting,
-		spool:         r.media.spool,
-		media:         jobs.NewStore(stores.pool),
-		mediaGaps:     r.mediaGaps,
-		loss:          r.loss,
-		export: func(ctx context.Context) []prometheus.Metric {
+	sources := &observability.Sources{
+		Region:        c.Region,
+		Store:         stores.pool,
+		ServesGateway: c.Mode.Inference(),
+		Media:         jobs.NewStore(stores.pool),
+		MediaGaps:     r.mediaGaps,
+		Loss:          r.loss,
+		Export: func(ctx context.Context) []prometheus.Metric {
 			captureRates, err := reconcile.CaptureRates(ctx, stores.pool, time.Now())
 			if err != nil {
 				log.Warn("billing capture rates could not be computed", "error", err)
@@ -243,7 +237,23 @@ func (r *running) observed() *observability.Sources {
 				captureRates,
 			)
 		},
-	})
+	}
+	if stores.vk != nil {
+		sources.Limiter = stores.vk
+	}
+	if core.rt != nil {
+		sources.Runtime = runtimeSource{manager: core.rt, policy: core.policy}
+	}
+	if r.serving.gateway != nil {
+		sources.Gateway = r.serving.gateway
+	}
+	if r.serving.accounting != nil {
+		sources.Emitter = r.serving.accounting
+	}
+	if r.media.spool != nil {
+		sources.Spool = r.media.spool
+	}
+	return sources
 }
 
 // The delivery plane outlives the listeners: it is cancelled only once the

@@ -183,36 +183,15 @@ func (q retainedWorkRequest) route() (*routing.Route, *fault.Error) {
 	if slug == "" {
 		return nil, fault.InvalidRequest("missing_required_parameter", "X-OLP-Route is required.", nil)
 	}
-	candidate, ok := q.x.Snapshot().FindRoute(slug)
-	if !ok {
-		return nil, fault.ModelNotFound(slug)
-	}
-	route := &candidate
-	q.x.Plan.Leg.Route = route
-	if !q.authority.Allows("inference", route.Slug, route.ProjectID, q.server.kernel.Entry.Now()) {
-		return nil, fault.PermissionError("route_forbidden", "The API key cannot use this route.")
-	}
-	if !slices.Contains(route.Operations, q.work.operation) {
-		return nil, fault.PolicyUnavailable("operation_unavailable", "The route does not allow this operation.")
-	}
-	if err := q.x.GuardrailSurfaceGate(route); err != nil {
-		return nil, err
-	}
-	return route, nil
+	return q.server.admitRoute(q.x, q.authority, slug, q.work.operation, false)
 }
 
 func (q retainedWorkRequest) boundReference() (*resources.Resource, *fault.Error) {
 	referenced, err := q.referenced()
-	if err != nil || len(referenced) == 0 {
+	if err != nil {
 		return nil, err
 	}
-	bound := referenced[0]
-	for _, candidate := range referenced[1:] {
-		if !refs.SamePin(candidate, bound) {
-			return nil, retainedReferenceUnavailable()
-		}
-	}
-	return bound, nil
+	return singlePin(referenced)
 }
 
 func (q retainedWorkRequest) referenced() ([]*resources.Resource, *fault.Error) {

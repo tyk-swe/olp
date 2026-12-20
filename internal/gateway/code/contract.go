@@ -10,7 +10,6 @@ import (
 	"github.com/tyk-swe/olp/internal/code/adapter"
 	"github.com/tyk-swe/olp/internal/code/client"
 	"github.com/tyk-swe/olp/internal/code/sessions"
-	"github.com/tyk-swe/olp/internal/gateway/code/research"
 	"github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/routing"
 )
@@ -61,7 +60,3 @@ type Runner interface {
 type Authorizer interface {
 	AuthorizeCode(context.Context, routing.Configuration, code.Account, code.Dispatch) (code.Authorization, error)
 }
-
-type ResearchAuthorizer = research.Authorizer
-
-type ResearchLedger = research.Ledger

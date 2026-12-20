@@ -39,10 +39,7 @@ const (
 	classBudget            = "budget"
 )
 
-const (
-	operationGeneration = "generation"
-	surfaceOpenAI       = "openai"
-)
+const operationGeneration = "generation"
 
 const (
 	MaxStreamDuration = time.Hour

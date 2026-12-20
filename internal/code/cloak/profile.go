@@ -2,6 +2,7 @@ package cloak
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -89,12 +90,8 @@ type Engine struct {
 
 func NewEngine(clock func() time.Time) *Engine {
 	if clock == nil {
-		return newEngine(time.Now)
+		clock = time.Now
 	}
-	return newEngine(clock)
-}
-
-func newEngine(clock func() time.Time) *Engine {
 	return &Engine{
 		turnStates:    newTurnStateStoreWithClock(clock),
 		sessionOwners: newSessionOwnerStore(clock),
@@ -205,7 +202,7 @@ func sanitizeCrossClientHeaders(src http.Header, target Profile) http.Header {
 		if shouldStripCrossClientHeader(k, target) {
 			continue
 		}
-		out[k] = append([]string(nil), vs...)
+		out[k] = slices.Clone(vs)
 	}
 	return out
 }

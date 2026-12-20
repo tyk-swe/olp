@@ -1,6 +1,7 @@
 package cloak
 
 import (
+	"maps"
 	"net/http"
 	"regexp"
 	"slices"
@@ -71,12 +72,7 @@ func (c *betaSuppressionCache) Suppressed(upstreamKey string) []string {
 	if len(set) == 0 {
 		return nil
 	}
-	out := make([]string, 0, len(set))
-	for b := range set {
-		out = append(out, b)
-	}
-	slices.Sort(out)
-	return out
+	return slices.Sorted(maps.Keys(set))
 }
 
 func (c *betaSuppressionCache) Filter(upstreamKey string, betas []string) []string {

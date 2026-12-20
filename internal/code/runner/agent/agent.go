@@ -263,11 +263,6 @@ func (a *Agent) snapshot(result protocol.Result) (protocol.Snapshot, error) {
 	return out, nil
 }
 
-func Inspect(ctx context.Context, cfg sandbox.Config, spec string) ([]string, error) {
-	ids, _, err := InspectDetails(ctx, Config{Sandbox: cfg, Spec: spec})
-	return ids, err
-}
-
 func InspectDetails(ctx context.Context, cfg Config) (ids []string, endpoints []bundles.ProviderEndpoints, retErr error) {
 	state, err := cfg.managedState()
 	if err != nil {

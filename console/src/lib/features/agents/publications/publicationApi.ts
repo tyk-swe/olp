@@ -36,7 +36,7 @@ export const getPublication = async (kind: PublicationKind, id: string) =>
 export const getRevision = async (kind: PublicationKind, id: string, revision: string) =>
   unwrap(await apiClient.GET(revisions[kind], { params: { path: { publication_id: id, revision_id: revision } } }));
 
-export async function savePublication(
+async function savePublication(
   kind: PublicationKind,
   current: PublicationIdentity | null,
   input: Draft,
@@ -56,26 +56,21 @@ export async function savePublication(
         })
       );
 }
-export async function publish(kind: PublicationKind, current: PublicationIdentity, requestId: string) {
+async function publish(kind: PublicationKind, current: PublicationIdentity, requestId: string) {
   return unwrap(
     await apiClient.POST(publications[kind], {
       params: { path: { publication_id: current.id }, header: mutationHeaders(current.etag, requestId) }
     })
   );
 }
-export async function retire(kind: PublicationKind, current: PublicationIdentity, requestId: string) {
+async function retire(kind: PublicationKind, current: PublicationIdentity, requestId: string) {
   ensureOk(
     await apiClient.DELETE(details[kind], {
       params: { path: { publication_id: current.id }, header: mutationHeaders(current.etag, requestId) }
     })
   );
 }
-export async function setLabel(
-  current: PublicationIdentity,
-  label: PublicationLabel,
-  revision: string,
-  requestId: string
-) {
+async function setLabel(current: PublicationIdentity, label: PublicationLabel, revision: string, requestId: string) {
   return unwrap(
     await apiClient.PUT('/api/v1/prompts/{publication_id}/labels/{label}', {
       params: { path: { publication_id: current.id, label }, header: mutationHeaders(current.etag, requestId) },

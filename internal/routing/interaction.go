@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/domain/vendors"
 
 	"github.com/tyk-swe/olp/internal/connectors/contracts/duplex"
@@ -25,6 +24,64 @@ type compiledContracts struct {
 	duplex       map[string]map[string]*duplex.Template
 }
 
+type routeContracts struct {
+	interactions map[string]*interaction.Template
+	operations   map[string]*unary.Template
+	media        map[string]*media.Template
+	durable      map[string]*DurableTemplate
+	realtime     map[string]*RealtimeTemplate
+	webrtc       map[string]*RealtimeTemplate
+	duplex       map[string]*duplex.Template
+}
+
+func (s *Snapshot) compileRouteContracts(route Route, retained bool) (routeContracts, error) {
+	var rc routeContracts
+	var err error
+	if rc.interactions, err = s.compileRouteExecution(route, retained); err != nil {
+		return routeContracts{}, fmt.Errorf("route %q interaction: %w", route.Slug, err)
+	}
+	if rc.operations, err = s.compileOperations(route); err != nil {
+		return routeContracts{}, err
+	}
+	if rc.media, err = s.compileMedia(route); err != nil {
+		return routeContracts{}, fmt.Errorf("route %q media: %w", route.Slug, err)
+	}
+	if rc.durable, err = s.compileDurable(route); err != nil {
+		return routeContracts{}, fmt.Errorf("route %q durable: %w", route.Slug, err)
+	}
+	if rc.realtime, err = s.compileRealtime(route); err != nil {
+		return routeContracts{}, fmt.Errorf("route %q realtime: %w", route.Slug, err)
+	}
+	if rc.webrtc, err = s.compileWebRTC(route); err != nil {
+		return routeContracts{}, fmt.Errorf("route %q webrtc: %w", route.Slug, err)
+	}
+	if rc.duplex, err = s.compileDuplex(route); err != nil {
+		return routeContracts{}, fmt.Errorf("route %q duplex: %w", route.Slug, err)
+	}
+	return rc, nil
+}
+
+func compileTargetTemplates[T any](s *Snapshot, route Route, op string, build func(Target, Provider) (T, bool, error)) (map[string]T, error) {
+	if !route.Fidelity.Strict() || !slices.Contains(route.Operations, op) {
+		return nil, nil
+	}
+	templates := make(map[string]T, len(route.Targets))
+	for _, target := range route.Targets {
+		provider, ok := s.Providers[target.ProviderID]
+		if !ok {
+			return nil, fmt.Errorf("route target references an unavailable provider")
+		}
+		tmpl, keep, err := build(target, provider)
+		if err != nil {
+			return nil, err
+		}
+		if keep {
+			templates[target.ID] = tmpl
+		}
+	}
+	return templates, nil
+}
+
 func (s *Snapshot) compileContracts(retained bool) (compiledContracts, error) {
 	compiled := compiledContracts{
 		interactions: make(map[string]map[string]*interaction.Template, len(s.Routes)),
@@ -36,41 +93,17 @@ func (s *Snapshot) compileContracts(retained bool) (compiledContracts, error) {
 		duplex:       make(map[string]map[string]*duplex.Template, len(s.Routes)),
 	}
 	for slug, r := range s.Routes {
-		templates, err := s.compileRouteExecution(r, retained)
-		if err != nil {
-			return compiledContracts{}, fmt.Errorf("route %q interaction: %w", slug, err)
-		}
-		compiled.interactions[slug] = templates
-		operations, err := s.compileOperations(r)
+		rc, err := s.compileRouteContracts(r, retained)
 		if err != nil {
 			return compiledContracts{}, err
 		}
-		compiled.operations[slug] = operations
-		media, err := s.compileMedia(r)
-		if err != nil {
-			return compiledContracts{}, fmt.Errorf("route %q media: %w", slug, err)
-		}
-		compiled.media[slug] = media
-		durable, err := s.compileDurable(r)
-		if err != nil {
-			return compiledContracts{}, fmt.Errorf("route %q durable: %w", slug, err)
-		}
-		compiled.durable[slug] = durable
-		realtimeTemplates, err := s.compileRealtime(r)
-		if err != nil {
-			return compiledContracts{}, fmt.Errorf("route %q realtime: %w", slug, err)
-		}
-		compiled.realtime[slug] = realtimeTemplates
-		calls, err := s.compileWebRTC(r)
-		if err != nil {
-			return compiledContracts{}, fmt.Errorf("route %q webrtc: %w", slug, err)
-		}
-		compiled.webrtc[slug] = calls
-		duplex, err := s.compileDuplex(r)
-		if err != nil {
-			return compiledContracts{}, fmt.Errorf("route %q duplex: %w", slug, err)
-		}
-		compiled.duplex[slug] = duplex
+		compiled.interactions[slug] = rc.interactions
+		compiled.operations[slug] = rc.operations
+		compiled.media[slug] = rc.media
+		compiled.durable[slug] = rc.durable
+		compiled.realtime[slug] = rc.realtime
+		compiled.webrtc[slug] = rc.webrtc
+		compiled.duplex[slug] = rc.duplex
 	}
 	return compiled, nil
 }
@@ -81,45 +114,20 @@ func (s *Snapshot) ValidateRouteContracts(route Route) error {
 	if err := route.ValidatePassthrough(); err != nil {
 		return err
 	}
-	if route.IsPassthrough() {
-		if s.Guardrails != nil {
-			view := *s
-			view.Routes = map[string]Route{route.Slug: route}
-			if err := view.compileGuardrails(); err != nil {
-				return err
-			}
-			if view.GuardrailEngine(route.Slug, "") != nil {
-				return &Refusal{Code: "passthrough_conflict", Message: "A pass-through route cannot carry guardrails."}
-			}
-		}
-		return nil
-	}
 	if s.Guardrails != nil {
 		view := *s
 		view.Routes = map[string]Route{route.Slug: route}
 		if err := view.compileGuardrails(); err != nil {
 			return err
 		}
+		if route.IsPassthrough() && view.GuardrailEngine(route.Slug, "") != nil {
+			return &Refusal{Code: "passthrough_conflict", Message: "A pass-through route cannot carry guardrails."}
+		}
 	}
-	_, err := s.compileRouteExecution(route, false)
-	if err == nil {
-		_, err = s.compileOperations(route)
+	if route.IsPassthrough() {
+		return nil
 	}
-	if err == nil {
-		_, err = s.compileMedia(route)
-	}
-	if err == nil {
-		_, err = s.compileDurable(route)
-	}
-	if err == nil {
-		_, err = s.compileRealtime(route)
-	}
-	if err == nil {
-		_, err = s.compileWebRTC(route)
-	}
-	if err == nil {
-		_, err = s.compileDuplex(route)
-	}
+	_, err := s.compileRouteContracts(route, false)
 	return err
 }
 
@@ -136,27 +144,15 @@ func (s *Snapshot) compileRouteExecution(route Route, retained bool) (map[string
 	if err := validateFidelity(route.Fidelity); err != nil {
 		return nil, err
 	}
-	if !route.Fidelity.Strict() || !slices.Contains(route.Operations, "generation") {
-		return nil, nil
-	}
-	templates := make(map[string]*interaction.Template, len(route.Targets))
-	for _, target := range route.Targets {
-		provider, ok := s.Providers[target.ProviderID]
-		if !ok {
-			return nil, fmt.Errorf("route target references an unavailable provider")
-		}
+	return compileTargetTemplates(s, route, "generation", func(target Target, provider Provider) (*interaction.Template, bool, error) {
 		// Interactions has its own step and resource contract. Its public runner
 		// compiles that contract at admission and never uses GenerateContent.
 		if provider.ProfileID == "gemini-interactions" {
-			continue
+			return nil, false, nil
 		}
 		template, err := interaction.Compile(interaction.Config{Provider: provider.Connector(), ProviderID: provider.ID, RevisionID: provider.RevisionID, Model: target.ProviderModel})
-		if err != nil {
-			return nil, err
-		}
-		templates[target.ID] = template
-	}
-	return templates, nil
+		return template, err == nil, err
+	})
 }
 
 // Shadowed reports whether any of the route's targets mirrors traffic.
@@ -167,30 +163,6 @@ func (r *Route) Shadowed() bool {
 		}
 	}
 	return false
-}
-
-// EffectiveOutputLimit reads the dialect-owned bound after omission defaults.
-// It does not assert equivalence between reasoning and generation token scopes.
-func EffectiveOutputLimit(request *wire.Request) *int64 {
-	paths := []string{"/max_completion_tokens", "/max_tokens"}
-	switch request.Family {
-	case wire.Completions:
-		paths = []string{"/max_tokens"}
-	case wire.Responses:
-		paths = []string{"/max_output_tokens"}
-	case wire.Bedrock:
-		paths = []string{"/inferenceConfig/maxTokens"}
-	case wire.Gemini, wire.GeminiStream:
-		paths = []string{"/generationConfig/maxOutputTokens"}
-	}
-	for _, path := range paths {
-		if value, ok := request.OIF().Document().Lookup(path); ok {
-			if number, ok := wire.Count(value); ok {
-				return &number
-			}
-		}
-	}
-	return nil
 }
 
 func (s *Snapshot) compileOperations(route Route) (map[string]*unary.Template, error) {
@@ -254,85 +226,43 @@ func (s *Snapshot) compileOperations(route Route) (map[string]*unary.Template, e
 }
 
 func (s *Snapshot) compileRealtime(route Route) (map[string]*RealtimeTemplate, error) {
-	if !route.Fidelity.Strict() || !slices.Contains(route.Operations, "realtime") {
-		return nil, nil
-	}
-	templates := make(map[string]*RealtimeTemplate, len(route.Targets))
-	for _, target := range route.Targets {
-		provider, ok := s.Providers[target.ProviderID]
-		if !ok {
-			return nil, fmt.Errorf("route target references an unavailable provider")
-		}
+	return compileTargetTemplates(s, route, "realtime", func(target Target, provider Provider) (*RealtimeTemplate, bool, error) {
 		// Gemini Live has its own setup-first contract on a distinct ingress.
-		if provider.ProfileID == "gemini-live" {
-			continue
-		}
-		if duplex.IsProfile(provider.ProfileID) {
-			continue
+		if provider.ProfileID == "gemini-live" || duplex.IsProfile(provider.ProfileID) {
+			return nil, false, nil
 		}
 		if !provider.Supports(target.ProviderModel, "realtime", "openai", "realtime") {
 			if provider.Supports(target.ProviderModel, "realtime", "openai", "webrtc") {
-				continue
+				return nil, false, nil
 			}
-			return nil, fmt.Errorf("target %s has no certified OpenAI realtime capability", target.ID)
+			return nil, false, fmt.Errorf("target %s has no certified OpenAI realtime capability", target.ID)
 		}
 		template, err := compileRealtimeContract(realtimeContractConfig{Provider: provider.Connector(), Model: target.ProviderModel})
-		if err != nil {
-			return nil, err
-		}
-		templates[target.ID] = template
-	}
-	return templates, nil
+		return template, err == nil, err
+	})
 }
 
 func (s *Snapshot) compileWebRTC(route Route) (map[string]*RealtimeTemplate, error) {
-	if !route.Fidelity.Strict() || !slices.Contains(route.Operations, "realtime") {
-		return nil, nil
-	}
-	templates := make(map[string]*RealtimeTemplate, len(route.Targets))
-	for _, target := range route.Targets {
-		provider, ok := s.Providers[target.ProviderID]
-		if !ok {
-			return nil, fmt.Errorf("route target references an unavailable provider")
-		}
-		if provider.ProfileID == "gemini-live" {
-			continue
-		}
-		if !provider.Supports(target.ProviderModel, "realtime", "openai", "webrtc") {
-			continue
+	return compileTargetTemplates(s, route, "realtime", func(target Target, provider Provider) (*RealtimeTemplate, bool, error) {
+		if provider.ProfileID == "gemini-live" || !provider.Supports(target.ProviderModel, "realtime", "openai", "webrtc") {
+			return nil, false, nil
 		}
 		template, err := compileWebRTCContract(realtimeContractConfig{Provider: provider.Connector(), Model: target.ProviderModel})
-		if err != nil {
-			return nil, err
-		}
-		templates[target.ID] = template
-	}
-	return templates, nil
+		return template, err == nil, err
+	})
 }
 
 func (s *Snapshot) compileDuplex(route Route) (map[string]*duplex.Template, error) {
-	if !route.Fidelity.Strict() || !slices.Contains(route.Operations, "realtime") {
-		return nil, nil
-	}
-	templates := make(map[string]*duplex.Template)
-	for _, target := range route.Targets {
-		provider, ok := s.Providers[target.ProviderID]
-		if !ok {
-			return nil, fmt.Errorf("route target references an unavailable provider")
-		}
+	return compileTargetTemplates(s, route, "realtime", func(target Target, provider Provider) (*duplex.Template, bool, error) {
 		if !duplex.IsProfile(provider.ProfileID) {
-			continue
+			return nil, false, nil
 		}
 		if !provider.Supports(target.ProviderModel, "realtime", "native", "realtime") {
-			return nil, fmt.Errorf("target %s has no certified native duplex capability", target.ID)
+			return nil, false, fmt.Errorf("target %s has no certified native duplex capability", target.ID)
 		}
 		template, err := duplex.Compile(duplex.Config{Provider: provider.Connector(), Model: target.ProviderModel})
-		if err != nil {
-			return nil, err
-		}
-		templates[target.ID] = template
-	}
-	return templates, nil
+		return template, err == nil, err
+	})
 }
 
 func (s *Snapshot) compileMedia(route Route) (map[string]*media.Template, error) {
@@ -360,33 +290,21 @@ func (s *Snapshot) compileMedia(route Route) (map[string]*media.Template, error)
 }
 
 func (s *Snapshot) compileDurable(route Route) (map[string]*DurableTemplate, error) {
-	if !route.Fidelity.Strict() || !slices.Contains(route.Operations, "batch") {
-		return nil, nil
-	}
-	templates := make(map[string]*DurableTemplate, len(route.Targets))
-	for _, target := range route.Targets {
-		provider, ok := s.Providers[target.ProviderID]
-		if !ok {
-			return nil, fmt.Errorf("route target references an unavailable provider")
-		}
+	return compileTargetTemplates(s, route, "batch", func(target Target, provider Provider) (*DurableTemplate, bool, error) {
 		// The durable contract binds OpenAI batch requests only, and strict
 		// files/batches serve only OpenAI and Azure targets. Any other
 		// target (Anthropic, Gemini, native cloud, compatible vendors) has
 		// no template: its own handler refuses strict batch at request
 		// time, so activation must not fail here.
 		if provider.Kind != "openai" && provider.Kind != "azure_openai" {
-			continue
+			return nil, false, nil
 		}
 		if !slices.ContainsFunc(provider.Capabilities, func(c Capability) bool {
 			return c.Model == target.ProviderModel && c.Operation == "batch" && c.Surface == "openai" && c.Mode == "unary"
 		}) {
-			continue
+			return nil, false, nil
 		}
 		template, err := compileDurableContract(durableContractConfig{Provider: provider.Connector(), ProviderID: provider.ID, RevisionID: provider.RevisionID, Model: target.ProviderModel})
-		if err != nil {
-			return nil, err
-		}
-		templates[target.ID] = template
-	}
-	return templates, nil
+		return template, err == nil, err
+	})
 }

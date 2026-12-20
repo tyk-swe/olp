@@ -36,36 +36,28 @@ type Options[T string | *string] struct {
 	PluginOptions            map[string]string                `json:"plugin_options,omitempty"`
 }
 
-func (c Identity[T]) StringIdentity() Identity[string] {
-	return Identity[string]{
+func mapIdentity[T, U string | *string](c Identity[T], conv func(T) U) Identity[U] {
+	return Identity[U]{
 		CredentialSource: c.CredentialSource,
 		ProfileID:        c.ProfileID,
 		ProfileRevision:  c.ProfileRevision,
 		Kind:             c.Kind,
 		AuthMode:         c.AuthMode,
-		Endpoint:         Value(c.Endpoint),
-		CloudRegion:      Value(c.CloudRegion),
-		CloudProject:     Value(c.CloudProject),
+		Endpoint:         conv(c.Endpoint),
+		CloudRegion:      conv(c.CloudRegion),
+		CloudProject:     conv(c.CloudProject),
 		BatchStorage:     ptr.Clone(c.BatchStorage),
-		Deployment:       Value(c.Deployment),
-		APIVersion:       Value(c.APIVersion),
+		Deployment:       conv(c.Deployment),
+		APIVersion:       conv(c.APIVersion),
 	}
 }
 
+func (c Identity[T]) StringIdentity() Identity[string] {
+	return mapIdentity(c, Value[T])
+}
+
 func (c Identity[T]) PointerIdentity() Identity[*string] {
-	return Identity[*string]{
-		CredentialSource: c.CredentialSource,
-		ProfileID:        c.ProfileID,
-		ProfileRevision:  c.ProfileRevision,
-		Kind:             c.Kind,
-		AuthMode:         c.AuthMode,
-		Endpoint:         ptr.NonZero(Value(c.Endpoint)),
-		CloudRegion:      ptr.NonZero(Value(c.CloudRegion)),
-		CloudProject:     ptr.NonZero(Value(c.CloudProject)),
-		BatchStorage:     ptr.Clone(c.BatchStorage),
-		Deployment:       ptr.NonZero(Value(c.Deployment)),
-		APIVersion:       ptr.NonZero(Value(c.APIVersion)),
-	}
+	return mapIdentity(c, func(v T) *string { return ptr.NonZero(Value(v)) })
 }
 
 func (c Identity[T]) Connector(options Options[T], plugin *connectors.PluginProfile, credentialSource, principal string) connectors.Config {
@@ -82,14 +74,14 @@ func (c Identity[T]) Connector(options Options[T], plugin *connectors.PluginProf
 	}
 }
 
-func (o Options[T]) Clone() Options[T] {
+func mapOptions[T, U string | *string](o Options[T], conv func(T) U) Options[U] {
 	cloned := (connectors.Config{
 		Network: o.Network, SemanticHeaders: o.SemanticHeaders, QuerySettings: o.QuerySettings,
 		OperationDefaults: o.OperationDefaults, Bindings: o.Bindings,
 		TuningDatasetURIPrefixes: o.TuningDatasetURIPrefixes, DocumentURIPrefixes: o.DocumentURIPrefixes,
 		CredentialHeaders: o.CredentialHeaders, Models: o.Models, PluginOptions: o.PluginOptions,
 	}).Clone()
-	return Options[T]{
+	return Options[U]{
 		TuningDatasetURIPrefixes: cloned.TuningDatasetURIPrefixes,
 		DocumentURIPrefixes:      cloned.DocumentURIPrefixes,
 		Network:                  cloned.Network,
@@ -99,43 +91,21 @@ func (o Options[T]) Clone() Options[T] {
 		Bindings:                 cloned.Bindings,
 		CredentialHeaders:        cloned.CredentialHeaders,
 		Models:                   cloned.Models,
-		VendorID:                 cloneValue(o.VendorID),
+		VendorID:                 conv(o.VendorID),
 		PluginOptions:            cloned.PluginOptions,
 	}
+}
+
+func (o Options[T]) Clone() Options[T] {
+	return mapOptions(o, cloneValue[T])
 }
 
 func (o Options[T]) StringOptions() Options[string] {
-	cloned := o.Clone()
-	return Options[string]{
-		TuningDatasetURIPrefixes: cloned.TuningDatasetURIPrefixes,
-		DocumentURIPrefixes:      cloned.DocumentURIPrefixes,
-		Network:                  cloned.Network,
-		SemanticHeaders:          cloned.SemanticHeaders,
-		QuerySettings:            cloned.QuerySettings,
-		OperationDefaults:        cloned.OperationDefaults,
-		Bindings:                 cloned.Bindings,
-		CredentialHeaders:        cloned.CredentialHeaders,
-		Models:                   cloned.Models,
-		VendorID:                 Value(cloned.VendorID),
-		PluginOptions:            cloned.PluginOptions,
-	}
+	return mapOptions(o, Value[T])
 }
 
 func (o Options[T]) PointerOptions() Options[*string] {
-	cloned := o.Clone()
-	return Options[*string]{
-		TuningDatasetURIPrefixes: cloned.TuningDatasetURIPrefixes,
-		DocumentURIPrefixes:      cloned.DocumentURIPrefixes,
-		Network:                  cloned.Network,
-		SemanticHeaders:          cloned.SemanticHeaders,
-		QuerySettings:            cloned.QuerySettings,
-		OperationDefaults:        cloned.OperationDefaults,
-		Bindings:                 cloned.Bindings,
-		CredentialHeaders:        cloned.CredentialHeaders,
-		Models:                   cloned.Models,
-		VendorID:                 ptr.NonZero(Value(cloned.VendorID)),
-		PluginOptions:            cloned.PluginOptions,
-	}
+	return mapOptions(o, func(v T) *string { return ptr.NonZero(Value(v)) })
 }
 
 func cloneValue[T string | *string](value T) T {

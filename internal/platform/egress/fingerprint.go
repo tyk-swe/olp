@@ -58,7 +58,7 @@ type preparedConnection struct {
 	tlsTimeout            time.Duration
 }
 
-func (p Policy) prepareConnection(options *ConnectionOptions, secret []byte, defaultResponseHeaderTimeout time.Duration) (preparedConnection, error) {
+func (p Policy) prepareConnection(options *ConnectionOptions, secret []byte, defaultResponseHeaderTimeout time.Duration, destination Policy) (preparedConnection, error) {
 	if err := p.ValidateConnection(options); err != nil {
 		return preparedConnection{}, err
 	}
@@ -93,10 +93,10 @@ func (p Policy) prepareConnection(options *ConnectionOptions, secret []byte, def
 	}
 	connectTimeout := milliseconds(options.ConnectTimeoutMS, 5*time.Second)
 	tlsTimeout := milliseconds(options.TLSHandshakeTimeoutMS, 5*time.Second)
-	policy := p.clone()
+	policy, target := p.clone(), destination.clone()
 	dial := connectionDialer{
 		policy:         policy,
-		targetPolicy:   policy,
+		targetPolicy:   target,
 		connectTimeout: connectTimeout,
 		tlsTimeout:     tlsTimeout,
 		roots:          roots,
@@ -137,44 +137,29 @@ func (p Policy) newFingerprintTransport(cfg FingerprintConfig, opts clientOption
 	if !cfg.Profile.Valid() {
 		return nil, fmt.Errorf("egress: unknown fingerprint profile %q", cfg.Profile)
 	}
-	prep, err := p.prepareConnection(opts.connectionOptions, opts.secret, opts.responseHeaderTimeout)
+	prep, err := p.prepareConnection(opts.connectionOptions, opts.secret, opts.responseHeaderTimeout, p)
 	if err != nil {
 		return nil, err
 	}
-	cacheCap := opts.sessionCacheCapacity
-	if cacheCap <= 0 {
-		cacheCap = defaultSessionCacheCapacity
-	}
 	switch cfg.Profile {
 	case ProfileClaudeCodeNodeTLS:
-		return buildHTTP1UTLSTransport(prep, cfg, cacheCap, ClaudeCodeNodeClientHelloSpec), nil
+		return buildHTTP1UTLSTransport(prep, cfg, defaultSessionCacheCapacity, ClaudeCodeNodeClientHelloSpec), nil
 	case ProfileChromeAuto:
-		return buildChromeAutoTransport(prep, cfg, cacheCap), nil
+		return buildChromeAutoTransport(prep, cfg, defaultSessionCacheCapacity), nil
 	case ProfileChromeHTTP1:
-		return buildHTTP1UTLSTransport(prep, cfg, cacheCap, chromeHTTP1ClientHelloSpec), nil
+		return buildHTTP1UTLSTransport(prep, cfg, defaultSessionCacheCapacity, chromeHTTP1ClientHelloSpec), nil
 	case ProfileHTTP1Strict:
-		return buildHTTP1StrictTransport(prep, cfg), nil
+		return buildStandardFingerprintTransport(prep, cfg, false), nil
 	default:
-		return buildDefaultFingerprintTransport(prep, cfg), nil
+		return buildStandardFingerprintTransport(prep, cfg, true), nil
 	}
 }
 
-func buildDefaultFingerprintTransport(prep preparedConnection, cfg FingerprintConfig) *fingerprintTransport {
-	tr := baseHTTPTransport(prep, cfg, true)
-	tr.DialContext = wrapOrderedDial(prep.dialer.DialContext, cfg.HeaderOrder)
-	tr.DialTLSContext = wrapOrderedDial(prep.dialer.DialTLSContext, cfg.HeaderOrder)
-	return &fingerprintTransport{
-		policy:       prep.policy,
-		base:         tr,
-		rawRedirects: cfg.RawRedirects,
-		evictHostFn:  func(string) { tr.CloseIdleConnections() },
-		closeIdleFn:  tr.CloseIdleConnections,
+func buildStandardFingerprintTransport(prep preparedConnection, cfg FingerprintConfig, allowH2 bool) *fingerprintTransport {
+	tr := baseHTTPTransport(prep, cfg, allowH2)
+	if !allowH2 {
+		tr.TLSNextProto = map[string]func(string, *tls.Conn) http.RoundTripper{}
 	}
-}
-
-func buildHTTP1StrictTransport(prep preparedConnection, cfg FingerprintConfig) *fingerprintTransport {
-	tr := baseHTTPTransport(prep, cfg, false)
-	tr.TLSNextProto = map[string]func(string, *tls.Conn) http.RoundTripper{}
 	tr.DialContext = wrapOrderedDial(prep.dialer.DialContext, cfg.HeaderOrder)
 	tr.DialTLSContext = wrapOrderedDial(prep.dialer.DialTLSContext, cfg.HeaderOrder)
 	return &fingerprintTransport{
@@ -287,11 +272,7 @@ func (t *fingerprintTransport) RoundTrip(request *http.Request) (*http.Response,
 		return nil, err
 	}
 	if response.Body != nil {
-		if duplex, ok := response.Body.(io.ReadWriteCloser); ok {
-			response.Body = &retiringFingerprintDuplexBody{ReadWriteCloser: duplex, owner: t}
-		} else {
-			response.Body = &retiringFingerprintBody{ReadCloser: response.Body, owner: t}
-		}
+		response.Body = wrapRetiringBody(response.Body, &t.retired, t.CloseIdleConnections)
 	}
 	return response, nil
 }
@@ -313,28 +294,37 @@ func (t *fingerprintTransport) retire() {
 	t.CloseIdleConnections()
 }
 
-type retiringFingerprintBody struct {
-	io.ReadCloser
-	owner *fingerprintTransport
+func wrapRetiringBody(body io.ReadCloser, retired *atomic.Bool, closeIdle func()) io.ReadCloser {
+	if duplex, ok := body.(io.ReadWriteCloser); ok {
+		return &retiringDuplexBody{ReadWriteCloser: duplex, retired: retired, closeIdle: closeIdle}
+	}
+	return &retiringBody{ReadCloser: body, retired: retired, closeIdle: closeIdle}
 }
 
-func (b *retiringFingerprintBody) Close() error {
+type retiringBody struct {
+	io.ReadCloser
+	retired   *atomic.Bool
+	closeIdle func()
+}
+
+func (b *retiringBody) Close() error {
 	err := b.ReadCloser.Close()
-	if b.owner.retired.Load() {
-		b.owner.CloseIdleConnections()
+	if b.retired.Load() {
+		b.closeIdle()
 	}
 	return err
 }
 
-type retiringFingerprintDuplexBody struct {
+type retiringDuplexBody struct {
 	io.ReadWriteCloser
-	owner *fingerprintTransport
+	retired   *atomic.Bool
+	closeIdle func()
 }
 
-func (b *retiringFingerprintDuplexBody) Close() error {
+func (b *retiringDuplexBody) Close() error {
 	err := b.ReadWriteCloser.Close()
-	if b.owner.retired.Load() {
-		b.owner.CloseIdleConnections()
+	if b.retired.Load() {
+		b.closeIdle()
 	}
 	return err
 }

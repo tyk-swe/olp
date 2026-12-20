@@ -61,6 +61,42 @@ export function rangeProblem(after: string | undefined, before: string | undefin
   return message;
 }
 
+export function buildFilterQuery<Form extends Record<string, string>, Query extends Record<string, unknown>>(
+  form: Form,
+  params: { readonly [K in keyof Form]: string },
+  options: { limit: number; timeFields: readonly [keyof Form, keyof Form]; applied?: Partial<Query> }
+): Query {
+  const [afterKey, beforeKey] = options.timeFields;
+  const query: Record<string, unknown> = { limit: options.limit };
+  for (const [field, param] of Object.entries(params) as [keyof Form, string][]) {
+    if (field === afterKey || field === beforeKey) {
+      query[param] = preservedTime(form[field], options.applied?.[param as keyof Query] as string | undefined);
+    } else {
+      query[param] = form[field].trim() || undefined;
+    }
+  }
+  return query as Query;
+}
+
+export function timeRangeProblem(
+  afterRaw: string,
+  beforeRaw: string,
+  labels: readonly [string, string],
+  message: string,
+  fromUrl: boolean,
+  applied?: readonly [string | undefined, string | undefined]
+): string | null {
+  const times = timeProblem(
+    [
+      [afterRaw, labels[0]],
+      [beforeRaw, labels[1]]
+    ],
+    fromUrl
+  );
+  if (times) return times;
+  return rangeProblem(preservedTime(afterRaw, applied?.[0]), preservedTime(beforeRaw, applied?.[1]), message);
+}
+
 export function readForm<Form extends Record<string, string>>(
   search: ReadonlyURLSearchParams,
   params: { readonly [K in keyof Form]: string }

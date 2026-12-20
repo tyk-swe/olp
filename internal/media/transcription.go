@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/tyk-swe/olp/internal/connectors"
+	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/platform/staging"
@@ -99,7 +100,7 @@ func DecodeTranslation(form *staging.Form) (*Request, *Error) {
 	switch {
 	case failure != nil:
 		return nil, failure
-	case file == nil || !validRouteSlug(route):
+	case file == nil || !ids.ValidRouteSlug(route):
 		return nil, invalidMedia("Audio translation requires a file and a model naming a route.")
 	case format != nil && !wire.ValidTranslationResponseFormat(*format):
 		return nil, invalidMedia("The translation response_format is not supported.")

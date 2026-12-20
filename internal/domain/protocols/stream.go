@@ -113,20 +113,7 @@ func AggregateTranslatedResponses(target wire.Format, r io.Reader, maxEvent int,
 }
 
 func eventFrame(event string, v any) []byte {
-	payload := raw(v)
-	extra := len(payload) + 8
-	if event != "" {
-		extra += len(event) + 8
-	}
-	out := make([]byte, 0, extra)
-	if event != "" {
-		out = append(out, "event: "...)
-		out = append(out, event...)
-		out = append(out, '\n')
-	}
-	out = append(out, "data: "...)
-	out = append(out, payload...)
-	return append(out, '\n', '\n')
+	return wire.SSEFrame(event, string(raw(v)))
 }
 
 func streamError(err error) error {

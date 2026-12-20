@@ -10,7 +10,8 @@
   import { authLifecycle } from '#lib/session/lifecycle.js';
   import { useAction } from '#lib/editing/action.svelte.js';
   import { profileKeys } from '#lib/domain/profile/api.js';
-  import { reauthenticateWithPassword, beginIdentityReauthentication } from '../profile/api';
+  import { beginIdentityReauthentication } from '../profile/api';
+  import { reauthenticateWithPassword } from '../profile/reauthentication.js';
   import { listSAMLIdentities, beginSAMLLink, unlinkSAML } from './api';
   type SamlOutcome = { redirect: string } | { unlinked: boolean };
   let { hasLocalPassword = false }: { hasLocalPassword?: boolean } = $props();

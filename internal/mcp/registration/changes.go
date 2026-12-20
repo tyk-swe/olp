@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"maps"
 	"net/http"
 
 	"github.com/jackc/pgx/v5"
@@ -92,7 +93,7 @@ func definitionFromInput(in Input, current *Definition, catalog *upstream.Catalo
 		ProjectID: project, Name: in.Name, Endpoint: in.Endpoint, Enabled: *in.Enabled,
 		Transport: string(definitionTransport(in, current)), Stdio: definitionStdio(in, current), Catalog: catalog,
 		CredentialID: credentialID, DelegationKeyID: signingID, EntraClientSecretID: entraID,
-		Delegation: in.Delegation.Clone(), OAuth: in.OAuth.Clone(), UnitPrice: ptr.Clone(in.UnitPrice), ToolPrices: cloneToolPrices(in.ToolPrices),
+		Delegation: in.Delegation.Clone(), OAuth: in.OAuth.Clone(), UnitPrice: ptr.Clone(in.UnitPrice), ToolPrices: ptr.NonNilMap(maps.Clone(in.ToolPrices)),
 		CallsPerMinute: limits.CallsPerMinute, MaxConcurrency: limits.MaxConcurrency, PerKeyCallsPerMinute: limits.PerKeyCallsPerMinute, PerKeyMaxConcurrency: limits.PerKeyMaxConcurrency,
 	}
 }

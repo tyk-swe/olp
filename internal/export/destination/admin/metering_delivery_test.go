@@ -3,6 +3,8 @@ package admin
 import (
 	"testing"
 	"time"
+
+	"github.com/tyk-swe/olp/internal/access/contract"
 )
 
 func TestPendingOutcome(t *testing.T) {
@@ -14,7 +16,7 @@ func TestPendingOutcome(t *testing.T) {
 		delivered *time.Time
 		rejected  *time.Time
 		sendMay   bool
-		want      MeteringDeliveryOutcome
+		want      contract.MeteringDeliveryLookupOutcome
 	}{
 		{"never claimed", 0, nil, nil, false, MeteringPending},
 		{"claimed and queued", 1, nil, nil, true, MeteringRetrying},

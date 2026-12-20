@@ -27,7 +27,7 @@ func TestToolsetAgentAndPromptDraftValidation(t *testing.T) {
 				RevisionID:     serverRevID,
 				CatalogDigest:  digest,
 				Name:           "search_docs",
-				Alias:          ToolAlias(serverID, "search_docs"),
+				Alias:          ids.ToolAlias(serverID, "search_docs"),
 			}},
 		},
 	}
@@ -42,7 +42,7 @@ func TestToolsetAgentAndPromptDraftValidation(t *testing.T) {
 	}
 
 	wrongAlias := NormalizeDraft(toolsetDraft)
-	wrongAlias.Toolset.Tools[0].Alias = ToolAlias(serverID, "other_tool")
+	wrongAlias.Toolset.Tools[0].Alias = ids.ToolAlias(serverID, "other_tool")
 	if err := wrongAlias.Validate("toolset"); err == nil {
 		t.Fatal("forged tool alias accepted")
 	}

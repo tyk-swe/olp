@@ -1,6 +1,7 @@
 package release
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"maps"
@@ -53,14 +54,14 @@ func installMounted(snapshot *routing.Snapshot, entries map[string]MountedProvid
 				if slot.CredentialID == nil {
 					return nil, errors.New("mounted connector requires a published credential identity")
 				}
-				credentials[*slot.CredentialID] = append([]byte(nil), mounted.Credential...)
+				credentials[*slot.CredentialID] = bytes.Clone(mounted.Credential)
 			}
 		}
 		if p.Network != nil && p.Network.CredentialID != "" {
 			if cfg.Options.Network == nil || cfg.Options.Network.CredentialID != p.Network.CredentialID || len(mounted.NetworkCredential) == 0 {
 				return nil, errors.New("mounted network credential must match the published provider reference")
 			}
-			credentials[p.Network.CredentialID] = append([]byte(nil), mounted.NetworkCredential...)
+			credentials[p.Network.CredentialID] = bytes.Clone(mounted.NetworkCredential)
 		} else if len(mounted.NetworkCredential) > 0 {
 			return nil, errors.New("mounted network credential has no published authority")
 		}

@@ -132,15 +132,6 @@ type KeyUnwrapper interface {
 	Unwrap(context.Context, store.WrappedKey) ([]byte, error)
 }
 
-func LoadRingWithUnwrapper(ctx context.Context, path string, unwrapper KeyUnwrapper) (*KeyRing, error) {
-	data, err := ReadFile(path)
-	if err != nil {
-		return nil, err
-	}
-	defer clear(data)
-	return ParseRingWithUnwrapper(ctx, data, unwrapper)
-}
-
 func ParseRingWithUnwrapper(ctx context.Context, data []byte, unwrapper KeyUnwrapper) (_ *KeyRing, resultErr error) {
 	type entry struct {
 		Version int               `json:"version"`
@@ -278,7 +269,7 @@ type AuthKey struct {
 
 func (a *AuthKey) String() string { return "AuthKey([REDACTED])" }
 func NewAuthKey(key []byte, installation string) *AuthKey {
-	copied := append([]byte(nil), key...)
+	copied := bytes.Clone(key)
 	auth := &AuthKey{key: copied, installation: installation}
 	auth.pool.New = func() any {
 		return hmac.New(sha256.New, copied)

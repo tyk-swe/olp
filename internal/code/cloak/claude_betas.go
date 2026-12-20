@@ -60,7 +60,6 @@ type claudeBodyFeatures struct {
 	hasThinkingDisplay     bool
 	thinkingDisplayUpdates bool
 	thinkingActive         bool
-	thinkingAdaptive       bool
 	hasThinkingBinding     bool
 	hasAdvisorTool         bool
 	hasAdvancedToolUse     bool
@@ -121,75 +120,39 @@ func buildClaudeBetas(body []byte, requestedValues []string, oauth, isSubagent, 
 }
 
 func appendFeatureBetas(add func(string), f claudeBodyFeatures, req map[string]bool, oauth, isSubagent, countTokens bool) {
-	if req[betaMidConvSystem] {
-		add(betaMidConvSystem)
+	features := []struct {
+		beta string
+		on   bool
+	}{
+		{betaMidConvSystem, req[betaMidConvSystem]},
+		{betaPerTurnControl, req[betaPerTurnControl]},
+		{betaPerTurnTiming, req[betaPerTurnTiming]},
+		{betaMidConvToolChanges, !isSonnet5Model(f.model)},
+		{betaInlineTools, req[betaInlineTools]},
+		{betaAdvisorTool, req[betaAdvisorTool] || f.hasAdvisorTool},
+		{betaToolProvenance, !countTokens || req[betaToolProvenance]},
+		{betaThinkingTokenCount, true},
+		{betaAdvancedToolUse, req[betaAdvancedToolUse] || f.hasAdvancedToolUse},
+		{betaMidConvSystemClearAt, req[betaMidConvSystemClearAt]},
+		{betaEffort, req[betaEffort] || f.thinkingActive},
+		{betaDangerousToolUse, req[betaDangerousToolUse] || f.hasSafeguards},
+		{betaServerSideFallback, req[betaServerSideFallback] || f.hasFallbacks},
+		{betaFallbackCredit, req[betaFallbackCredit] || f.hasFallbackCredit || (oauth && f.hasFallbacks)},
+		{betaStructuredOutputs, req[betaStructuredOutputs] || f.hasStructuredOutput},
+		{betaThinkingBinding, req[betaThinkingBinding] || f.hasThinkingBinding},
+		{betaThinkingDisplayUpdate, req[betaThinkingDisplayUpdate] || f.thinkingDisplayUpdates},
+		{betaThinkingResumption, req[betaThinkingResumption]},
+		{betaFastMode, req[betaFastMode] || f.hasSpeedFast},
+		{betaAFKMode, req[betaAFKMode]},
+		{betaExtendedCacheTTL, !countTokens && ((oauth && !isSubagent) || req[betaExtendedCacheTTL] || f.has1hTTL)},
+		{betaPromptCachingEvict, req[betaPromptCachingEvict] || f.hasEvictOnComplete},
+		{betaCacheDiagnosis, req[betaCacheDiagnosis] || f.hasDiagnostics},
+		{betaMessageThreads, req[betaMessageThreads] || f.hasThread},
 	}
-	if req[betaPerTurnControl] {
-		add(betaPerTurnControl)
-	}
-	if req[betaPerTurnTiming] {
-		add(betaPerTurnTiming)
-	}
-	if !isSonnet5Model(f.model) {
-		add(betaMidConvToolChanges)
-	}
-	if req[betaInlineTools] {
-		add(betaInlineTools)
-	}
-	if req[betaAdvisorTool] || f.hasAdvisorTool {
-		add(betaAdvisorTool)
-	}
-	if !countTokens || req[betaToolProvenance] {
-		add(betaToolProvenance)
-	}
-	add(betaThinkingTokenCount)
-	if req[betaAdvancedToolUse] || f.hasAdvancedToolUse {
-		add(betaAdvancedToolUse)
-	}
-	if req[betaMidConvSystemClearAt] {
-		add(betaMidConvSystemClearAt)
-	}
-	if req[betaEffort] || f.thinkingActive {
-		add(betaEffort)
-	}
-	if req[betaDangerousToolUse] || f.hasSafeguards {
-		add(betaDangerousToolUse)
-	}
-	if req[betaServerSideFallback] || f.hasFallbacks {
-		add(betaServerSideFallback)
-	}
-	if req[betaFallbackCredit] || f.hasFallbackCredit || (oauth && f.hasFallbacks) {
-		add(betaFallbackCredit)
-	}
-	if req[betaStructuredOutputs] || f.hasStructuredOutput {
-		add(betaStructuredOutputs)
-	}
-	if req[betaThinkingBinding] || f.hasThinkingBinding {
-		add(betaThinkingBinding)
-	}
-	if req[betaThinkingDisplayUpdate] || f.thinkingDisplayUpdates {
-		add(betaThinkingDisplayUpdate)
-	}
-	if req[betaThinkingResumption] {
-		add(betaThinkingResumption)
-	}
-	if req[betaFastMode] || f.hasSpeedFast {
-		add(betaFastMode)
-	}
-	if req[betaAFKMode] {
-		add(betaAFKMode)
-	}
-	if !countTokens && ((oauth && !isSubagent) || req[betaExtendedCacheTTL] || f.has1hTTL) {
-		add(betaExtendedCacheTTL)
-	}
-	if req[betaPromptCachingEvict] || f.hasEvictOnComplete {
-		add(betaPromptCachingEvict)
-	}
-	if req[betaCacheDiagnosis] || f.hasDiagnostics {
-		add(betaCacheDiagnosis)
-	}
-	if req[betaMessageThreads] || f.hasThread {
-		add(betaMessageThreads)
+	for _, item := range features {
+		if item.on {
+			add(item.beta)
+		}
 	}
 }
 
@@ -256,7 +219,6 @@ func inspectClaudeThinking(raw json.RawMessage, f *claudeBodyFeatures) {
 		return
 	}
 	f.thinkingActive = t.Type != "" && t.Type != "disabled"
-	f.thinkingAdaptive = t.Type == "adaptive"
 	f.hasThinkingDisplay = t.Display != ""
 	f.thinkingDisplayUpdates = t.Display == "updates"
 	f.hasThinkingBinding = len(t.BlockBinding) > 0

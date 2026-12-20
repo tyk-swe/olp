@@ -108,15 +108,71 @@ func (m *lruMap[V]) clearAll() []V {
 	return values
 }
 
+type retiringCache[V any] struct {
+	mu       sync.Mutex
+	capacity int
+	recent   lruMap[V]
+}
+
+func newRetiringCache[V any](capacity int, label string) retiringCache[V] {
+	if capacity < 1 || capacity > 4096 {
+		panic(label + " capacity must be between 1 and 4096")
+	}
+	return retiringCache[V]{
+		capacity: capacity,
+		recent:   newLRUMap[V](capacity),
+	}
+}
+
+func (c *retiringCache[V]) getOrCreate(key [32]byte, create func() (V, error), retire func(V)) (V, error) {
+	c.mu.Lock()
+	if entry, ok := c.recent.get(key); ok {
+		c.mu.Unlock()
+		return entry, nil
+	}
+	c.mu.Unlock()
+	value, err := create()
+	if err != nil {
+		var zero V
+		return zero, err
+	}
+	c.mu.Lock()
+	if existing, ok := c.recent.get(key); ok {
+		c.mu.Unlock()
+		retire(value)
+		return existing, nil
+	}
+	evicted, hadEvicted := c.recent.put(key, value, c.capacity)
+	c.mu.Unlock()
+	if hadEvicted {
+		retire(evicted)
+	}
+	return value, nil
+}
+
+func (c *retiringCache[V]) clearAll(retire func(V)) {
+	c.mu.Lock()
+	retired := c.recent.clearAll()
+	c.mu.Unlock()
+	for _, entry := range retired {
+		retire(entry)
+	}
+}
+
+func validateScopeKey(scopeKey, label string) error {
+	if scopeKey == "" || len(scopeKey) > 1024 || strings.TrimSpace(scopeKey) != scopeKey || strings.ContainsAny(scopeKey, "\r\n\x00") {
+		return errors.New(label + " must be a nonempty opaque identity of at most 1024 bytes")
+	}
+	return nil
+}
+
 // ConnectionClientCache bounds the number of retained transport configurations.
 // Each service owns one cache. Credential resolution and current revocation
 // checks remain with the caller; a cached client is never credential authority.
 // Cache keys retain digests only, not plaintext network credentials.
 // Returned clients are shared and must not be mutated by callers.
 type ConnectionClientCache struct {
-	mu       sync.Mutex
-	capacity int
-	recent   lruMap[cachedConnection]
+	cache retiringCache[cachedConnection]
 }
 
 type cachedConnection struct {
@@ -127,13 +183,7 @@ type cachedConnection struct {
 // NewConnectionClientCache constructs a bounded cache. Capacity is a local
 // service setting; invalid values are programmer errors, not provider input.
 func NewConnectionClientCache(capacity int) *ConnectionClientCache {
-	if capacity < 1 || capacity > 4096 {
-		panic("connection client cache capacity must be between 1 and 4096")
-	}
-	return &ConnectionClientCache{
-		capacity: capacity,
-		recent:   newLRUMap[cachedConnection](capacity),
-	}
+	return &ConnectionClientCache{cache: newRetiringCache[cachedConnection](capacity, "connection client cache")}
 }
 
 // ClientScoped reuses a connection pool only within the caller's authority
@@ -141,36 +191,26 @@ func NewConnectionClientCache(capacity int) *ConnectionClientCache {
 // credential principal identity as applicable; it must not contain secrets.
 // Credential resolution and current revocation checks remain with the caller.
 func (c *ConnectionClientCache) ClientScoped(scope string, policy Policy, options *ConnectionOptions, secret []byte, defaultResponseHeaderTimeout time.Duration) (*http.Client, error) {
-	if scope == "" || len(scope) > 1024 || strings.TrimSpace(scope) != scope || strings.ContainsAny(scope, "\r\n\x00") {
-		return nil, errors.New("connection client scope must be a nonempty opaque identity of at most 1024 bytes")
+	if err := validateScopeKey(scope, "connection client scope"); err != nil {
+		return nil, err
 	}
 	if c == nil {
 		return nil, errors.New("connection client cache is unavailable")
 	}
 	key := connectionCacheKey(scope, policy, options, secret, defaultResponseHeaderTimeout)
-	c.mu.Lock()
-	if entry, ok := c.recent.get(key); ok {
-		c.mu.Unlock()
-		return entry.client, nil
-	}
-	c.mu.Unlock()
-	transport, err := policy.newConnectionTransport(options, secret, defaultResponseHeaderTimeout, false, policy)
+	entry, err := c.cache.getOrCreate(key, func() (cachedConnection, error) {
+		transport, err := policy.newConnectionTransport(options, secret, defaultResponseHeaderTimeout, false, policy)
+		if err != nil {
+			return cachedConnection{}, err
+		}
+		return cachedConnection{client: transport.client(), transport: transport}, nil
+	}, func(entry cachedConnection) {
+		entry.transport.retire()
+	})
 	if err != nil {
 		return nil, err
 	}
-	client := transport.client()
-	c.mu.Lock()
-	if existing, ok := c.recent.get(key); ok {
-		c.mu.Unlock()
-		transport.retire()
-		return existing.client, nil
-	}
-	evicted, hadEvicted := c.recent.put(key, cachedConnection{client: client, transport: transport}, c.capacity)
-	c.mu.Unlock()
-	if hadEvicted {
-		evicted.transport.retire()
-	}
-	return client, nil
+	return entry.client, nil
 }
 
 // CloseIdleConnections closes all retained idle pools and forgets their cache
@@ -179,12 +219,7 @@ func (c *ConnectionClientCache) CloseIdleConnections() {
 	if c == nil {
 		return
 	}
-	c.mu.Lock()
-	retired := c.recent.clearAll()
-	c.mu.Unlock()
-	for _, entry := range retired {
-		entry.transport.retire()
-	}
+	c.cache.clearAll(func(entry cachedConnection) { entry.transport.retire() })
 }
 
 var (

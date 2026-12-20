@@ -95,31 +95,31 @@ func (runner Runner) configuration(ctx context.Context, args []string) error {
 			return errors.New("external bindings file must be an object of external secret references")
 		}
 	}
-	encodedBindings, err := json.Marshal(externalBindings)
-	if err != nil {
-		return err
+	verifyOrRecord := func(action string, value any, savedDigest *string, changedMsg string) error {
+		encoded, err := json.Marshal(value)
+		if err != nil {
+			return err
+		}
+		sum := sha256.Sum256(encoded)
+		digest := hex.EncodeToString(sum[:])
+		if action == "plan" {
+			*savedDigest = digest
+			return nil
+		}
+		if *savedDigest != digest {
+			return errors.New(changedMsg)
+		}
+		return nil
 	}
-	bindingsHash := sha256.Sum256(encodedBindings)
-	bindingsDigest := hex.EncodeToString(bindingsHash[:])
-	if args[0] == "plan" {
-		saved.ExternalBindingsDigest = bindingsDigest
-	} else if saved.ExternalBindingsDigest != bindingsDigest {
-		return errors.New("external credential bindings changed since planning; compute a new plan")
+	if err := verifyOrRecord(args[0], externalBindings, &saved.ExternalBindingsDigest, "external credential bindings changed since planning; compute a new plan"); err != nil {
+		return err
 	}
 	codeBindings, err := readCodeBindings(opts.one("code-bindings-file"))
 	if err != nil {
 		return err
 	}
-	encodedCode, err := json.Marshal(codeBindings)
-	if err != nil {
+	if err := verifyOrRecord(args[0], codeBindings, &saved.CodeBindingsDigest, "code destination bindings changed since planning, compute a new plan"); err != nil {
 		return err
-	}
-	codeHash := sha256.Sum256(encodedCode)
-	codeDigest := hex.EncodeToString(codeHash[:])
-	if args[0] == "plan" {
-		saved.CodeBindingsDigest = codeDigest
-	} else if saved.CodeBindingsDigest != codeDigest {
-		return errors.New("code destination bindings changed since planning, compute a new plan")
 	}
 
 	request := map[string]any{"document": saved.Document, "expected_digest": saved.DestinationDigest, "secret_bindings": bindings, "external_credential_bindings": externalBindings, "code_bindings": codeBindings}

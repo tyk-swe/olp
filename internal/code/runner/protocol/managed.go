@@ -20,26 +20,15 @@ const (
 	EgressAllowlist   EgressMode = "allowlist"
 	EgressPublicHTTPS EgressMode = "public_https"
 
-	ExecutionExternal  ExecutionMode = "external"
-	ExecutionContainer ExecutionMode = "container"
-
 	DesiredRunning  DesiredState = "running"
 	DesiredSleeping DesiredState = "sleeping"
 	DesiredStopped  DesiredState = "stopped"
 
-	RuntimeOffline  RuntimeState = "offline"
 	RuntimeStarting RuntimeState = "starting"
 	RuntimeRunning  RuntimeState = "running"
 	RuntimeSleeping RuntimeState = "sleeping"
 	RuntimeStopped  RuntimeState = "stopped"
 	RuntimeError    RuntimeState = "error"
-
-	StageQueued   StageStatus = "queued"
-	StageStaging  StageStatus = "staging"
-	StageReady    StageStatus = "ready"
-	StageApproved StageStatus = "approved"
-	StageFailed   StageStatus = "failed"
-	StageExpired  StageStatus = "expired"
 )
 
 type SuggestedOrigin struct {

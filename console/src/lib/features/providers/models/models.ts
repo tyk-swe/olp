@@ -12,8 +12,6 @@ export type ProviderModel = Schemas['ProviderModelResponse'];
 
 export type ProviderModelPage = CursorPage<ProviderModel> & { provider: Provider };
 
-export type ProviderPreset = Schemas['ProviderPresetResponse'];
-
 export async function listProviderModelPage(
   providerId: string,
   cursor?: string,

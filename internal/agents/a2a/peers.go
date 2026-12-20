@@ -74,7 +74,7 @@ func (p *Peers) Open(ctx context.Context, definition agent.Definition, oauth []b
 	}
 	base := p.egress.Client(30 * time.Second)
 	client := &http.Client{Transport: limitedTransport{Base: base.Transport}, CheckRedirect: base.CheckRedirect, Jar: base.Jar, Timeout: base.Timeout}
-	return &peer{transport: upstreamTransport(definition.Endpoint, client), credential: string(credential), streaming: card.Capabilities.Streaming}, nil
+	return &peer{transport: a2aclient.NewJSONRPCTransport(definition.Endpoint, client), credential: string(credential), streaming: card.Capabilities.Streaming}, nil
 }
 
 type peer struct {

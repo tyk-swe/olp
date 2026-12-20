@@ -1,5 +1,7 @@
 <script lang="ts">
-  import SingleSignOn from '#lib/features/identity/SingleSignOn.svelte';
+  import OidcConfigurationPanel from '#lib/features/identity/oidc/OidcConfigurationPanel.svelte';
+  import SAMLConfigurationPanel from '#lib/features/identity/saml/SAMLConfigurationPanel.svelte';
 </script>
 
-<SingleSignOn />
+<OidcConfigurationPanel />
+<SAMLConfigurationPanel />

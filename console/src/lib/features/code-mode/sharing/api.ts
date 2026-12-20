@@ -9,7 +9,7 @@ import { codeKeys, type CodeAccount, type CodePool } from '../api.js';
 export type Share = components['schemas']['CodePluginShare'];
 export type Offer = components['schemas']['CodePluginOffer'];
 
-export function listShares(project_id: string, signal: AbortSignal) {
+function listShares(project_id: string, signal: AbortSignal) {
   return collectAll((query) =>
     apiClient.GET('/api/v1/code/plugin-shares', { params: { query: { ...query, project_id } }, signal })
   );

@@ -40,7 +40,3 @@ func protocolVersion(version string) string {
 func marshalEvent(event protocol.Event) ([]byte, error) {
 	return json.Marshal(protocol.StreamResponse{Event: event})
 }
-
-func marshalTask(task *protocol.Task) ([]byte, error) {
-	return json.Marshal(task)
-}

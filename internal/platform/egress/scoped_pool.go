@@ -4,8 +4,6 @@ import (
 	"errors"
 	"net/http"
 	"reflect"
-	"strings"
-	"sync"
 	"time"
 )
 
@@ -13,7 +11,6 @@ type clientOptions struct {
 	connectionOptions     *ConnectionOptions
 	secret                []byte
 	responseHeaderTimeout time.Duration
-	sessionCacheCapacity  int
 }
 
 type ClientOption func(*clientOptions)
@@ -47,7 +44,7 @@ func applyClientOptions(opts []ClientOption) clientOptions {
 }
 
 func (p Policy) FingerprintClient(scopeKey string, cfg FingerprintConfig, opts ...ClientOption) (*http.Client, error) {
-	if err := validateScopeKey(scopeKey); err != nil {
+	if err := validateScopeKey(scopeKey, "transport scope key"); err != nil {
 		return nil, err
 	}
 	transport, err := p.newFingerprintTransport(cfg, applyClientOptions(opts))
@@ -60,11 +57,8 @@ func (p Policy) FingerprintClient(scopeKey string, cfg FingerprintConfig, opts .
 // ScopedTransportPool caches fingerprint-aware transports per credential/account
 // scope so distinct scopes never share TCP sockets or TLS session tickets.
 type ScopedTransportPool struct {
-	policy   Policy
-	capacity int
-
-	mu     sync.Mutex
-	recent lruMap[scopedPoolEntry]
+	policy Policy
+	cache  retiringCache[scopedPoolEntry]
 }
 
 type scopedPoolEntry struct {
@@ -74,13 +68,9 @@ type scopedPoolEntry struct {
 }
 
 func NewScopedTransportPool(policy Policy, capacity int) *ScopedTransportPool {
-	if capacity < 1 || capacity > 4096 {
-		panic("scoped transport pool capacity must be between 1 and 4096")
-	}
 	return &ScopedTransportPool{
-		policy:   policy,
-		capacity: capacity,
-		recent:   newLRUMap[scopedPoolEntry](capacity),
+		policy: policy,
+		cache:  newRetiringCache[scopedPoolEntry](capacity, "scoped transport pool"),
 	}
 }
 
@@ -88,38 +78,24 @@ func (p *ScopedTransportPool) Client(scopeKey string, cfg FingerprintConfig, opt
 	if p == nil {
 		return nil, errors.New("scoped transport pool is unavailable")
 	}
-	if err := validateScopeKey(scopeKey); err != nil {
+	if err := validateScopeKey(scopeKey, "transport scope key"); err != nil {
 		return nil, err
 	}
 	resolved := applyClientOptions(opts)
 	key := scopedPoolKey(scopeKey, p.policy, cfg, resolved)
-	p.mu.Lock()
-	if entry, ok := p.recent.get(key); ok {
-		p.mu.Unlock()
-		return entry.client, nil
-	}
-	p.mu.Unlock()
-	transport, err := p.policy.newFingerprintTransport(cfg, resolved)
+	entry, err := p.cache.getOrCreate(key, func() (scopedPoolEntry, error) {
+		transport, err := p.policy.newFingerprintTransport(cfg, resolved)
+		if err != nil {
+			return scopedPoolEntry{}, err
+		}
+		return scopedPoolEntry{scopeKey: scopeKey, client: transport.client(), transport: transport}, nil
+	}, func(entry scopedPoolEntry) {
+		entry.transport.retire()
+	})
 	if err != nil {
 		return nil, err
 	}
-	client := transport.client()
-	p.mu.Lock()
-	if existing, ok := p.recent.get(key); ok {
-		p.mu.Unlock()
-		transport.retire()
-		return existing.client, nil
-	}
-	evicted, hadEvicted := p.recent.put(key, scopedPoolEntry{
-		scopeKey:  scopeKey,
-		client:    client,
-		transport: transport,
-	}, p.capacity)
-	p.mu.Unlock()
-	if hadEvicted {
-		evicted.transport.retire()
-	}
-	return client, nil
+	return entry.client, nil
 }
 
 func (p *ScopedTransportPool) EvictHost(scopeKey, host string) {
@@ -127,13 +103,13 @@ func (p *ScopedTransportPool) EvictHost(scopeKey, host string) {
 		return
 	}
 	var matched []*fingerprintTransport
-	p.mu.Lock()
-	for node := p.recent.head; node != nil; node = node.next {
+	p.cache.mu.Lock()
+	for node := p.cache.recent.head; node != nil; node = node.next {
 		if node.value.scopeKey == scopeKey {
 			matched = append(matched, node.value.transport)
 		}
 	}
-	p.mu.Unlock()
+	p.cache.mu.Unlock()
 	for _, tr := range matched {
 		tr.evictHost(host)
 	}
@@ -143,19 +119,7 @@ func (p *ScopedTransportPool) CloseIdleConnections() {
 	if p == nil {
 		return
 	}
-	p.mu.Lock()
-	retired := p.recent.clearAll()
-	p.mu.Unlock()
-	for _, entry := range retired {
-		entry.transport.retire()
-	}
-}
-
-func validateScopeKey(scopeKey string) error {
-	if scopeKey == "" || len(scopeKey) > 1024 || strings.TrimSpace(scopeKey) != scopeKey || strings.ContainsAny(scopeKey, "\r\n\x00") {
-		return errors.New("transport scope key must be a nonempty opaque identity of at most 1024 bytes")
-	}
-	return nil
+	p.cache.clearAll(func(entry scopedPoolEntry) { entry.transport.retire() })
 }
 
 func scopedPoolKey(scopeKey string, policy Policy, cfg FingerprintConfig, opts clientOptions) [32]byte {
@@ -175,6 +139,5 @@ func scopedPoolKey(scopeKey string, policy Policy, cfg FingerprintConfig, opts c
 	secretDigest := digestSecret(opts.secret)
 	w.writeBytes(secretDigest[:])
 	w.writeUint64(uint64(opts.responseHeaderTimeout))
-	w.writeUint64(uint64(opts.sessionCacheCapacity))
 	return w.sum()
 }

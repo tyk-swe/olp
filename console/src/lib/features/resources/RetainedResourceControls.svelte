@@ -12,7 +12,14 @@
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { requestRetainedReconciliation, submitRetainedEvidence, type ProviderResource } from './api';
   import { parseRetainedEvidence, draftRetainedEvidence } from './lifecycle';
-  import { evidenceServerFields, reconciliationServerFields, type RetainedField } from './retainedDraft';
+
+  type RetainedField = 'hint' | 'evidence';
+  const reconciliationServerFields: Readonly<Record<string, RetainedField>> = { upstream_id: 'hint' };
+  const evidenceServerFields: Readonly<Record<string, RetainedField>> = {
+    evidence: 'evidence',
+    quantities: 'evidence',
+    model: 'evidence'
+  };
 
   let {
     resource,

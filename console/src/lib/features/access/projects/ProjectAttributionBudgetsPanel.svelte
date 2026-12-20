@@ -2,7 +2,7 @@
   import Advanced from '#lib/components/Advanced.svelte';
   import Fields from './AttributionBudgetFields.svelte';
   import { budgetError, budgetForm, budgetInput } from './attributionBudgetPolicy';
-  import { getProjectAttributionBudgets, putProjectAttributionBudgets, type ProjectAttributionBudgets } from './api';
+  import { getProjectResource, putProjectResource, type ProjectAttributionBudgets } from './api';
   import { projectKeys } from '#lib/domain/projects/api.js';
   import ProjectPolicyEditor from './ProjectPolicyEditor.svelte';
 
@@ -13,8 +13,19 @@
   name="attribution budgets"
   savedMessage="Attribution budgets saved."
   queryKey={projectKeys.attributionBudgets(projectId)}
-  fetch={(signal) => getProjectAttributionBudgets(projectId, signal)}
-  save={(etag, input) => putProjectAttributionBudgets(projectId, etag, input)}
+  fetch={(signal) =>
+    getProjectResource<ProjectAttributionBudgets>(
+      '/api/v1/projects/{project_id}/attribution-budgets',
+      projectId,
+      signal
+    )}
+  save={(etag, input) =>
+    putProjectResource<ProjectAttributionBudgets>(
+      '/api/v1/projects/{project_id}/attribution-budgets',
+      projectId,
+      etag,
+      { budgets: input }
+    )}
   toForm={(doc?: ProjectAttributionBudgets) => budgetForm(doc?.budgets)}
   toInput={budgetInput}
   validate={budgetError}

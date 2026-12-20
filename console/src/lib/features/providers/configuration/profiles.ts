@@ -42,12 +42,6 @@ export function vendorSpeaks(
   );
 }
 
-export function dialectSurface(dialect: string | undefined): 'openai' | 'anthropic' | 'gemini' {
-  if (dialect === 'anthropic-messages') return 'anthropic';
-  if (dialect === 'gemini-generate-content') return 'gemini';
-  return 'openai';
-}
-
 function schemaProperties(schema: unknown): Record<string, FieldSchema> {
   if (!nativeObject(schema) || !nativeObject(schema.properties)) return {};
   return schema.properties as Record<string, FieldSchema>;

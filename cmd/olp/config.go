@@ -296,9 +296,6 @@ func (c Config) Validate() error {
 	if err := c.PluginRuntime.Validate(); err != nil {
 		return err
 	}
-	if err := c.Valkey.validateCache(); err != nil {
-		return err
-	}
 	if err := validateRegion(c.Region); err != nil {
 		return err
 	}
@@ -319,15 +316,6 @@ func (c Config) Validate() error {
 	if err := c.Admission.Validate(); err != nil {
 		return err
 	}
-	if err := c.HTTP.validateCORS(); err != nil {
-		return err
-	}
-	if err := c.Media.validateInline(); err != nil {
-		return err
-	}
-	if err := c.HTTP.validateJSONBody(); err != nil {
-		return err
-	}
 	if err := c.Media.Validate(); err != nil {
 		return err
 	}
@@ -340,22 +328,7 @@ func (c Config) Validate() error {
 	if c.MCPExecutableDir != "" && !filepath.IsAbs(c.MCPExecutableDir) {
 		return errors.New("OLP_MCP_EXECUTABLE_DIR must be an absolute path")
 	}
-	if err := c.Timeouts.Validate(); err != nil {
-		return err
-	}
-	return c.Admission.validateQueueTimeout()
-}
-
-func (c ValkeyConfig) validateCache() error {
-	if c.CacheCAFile != "" && c.CacheURL == "" {
-		return errors.New("OLP_CACHE_VALKEY_TLS_CA_FILE requires OLP_CACHE_VALKEY_URL")
-	}
-	if c.CacheURL != "" {
-		if _, err := coordination.Configuration(c.CacheURL, c.CacheCAFile, 0); err != nil {
-			return errors.New("invalid OLP_CACHE_VALKEY_URL or cache TLS configuration")
-		}
-	}
-	return nil
+	return c.Timeouts.Validate()
 }
 
 func validateRegion(region string) error {
@@ -391,6 +364,14 @@ func (c DatabaseConfig) Validate() error {
 }
 
 func (c ValkeyConfig) Validate(mode Mode) error {
+	if c.CacheCAFile != "" && c.CacheURL == "" {
+		return errors.New("OLP_CACHE_VALKEY_TLS_CA_FILE requires OLP_CACHE_VALKEY_URL")
+	}
+	if c.CacheURL != "" {
+		if _, err := coordination.Configuration(c.CacheURL, c.CacheCAFile, 0); err != nil {
+			return errors.New("invalid OLP_CACHE_VALKEY_URL or cache TLS configuration")
+		}
+	}
 	if mode == Worker && c.URL == "" {
 		return errors.New("OLP_VALKEY_URL is required for worker")
 	}
@@ -439,30 +420,6 @@ func (c HTTPConfig) Validate(mode Mode) error {
 	if c.MaxConnections < 1 || c.MaxConnections > 100000 || c.ConnectionMaxAgeSeconds < 0 || c.ConnectionMaxAgeSeconds > 86400 || c.ConnectionDrainTimeoutSeconds < 1 || c.ConnectionDrainTimeoutSeconds > 600 {
 		return errors.New("invalid HTTP connection capacity, maximum age, or drain timeout")
 	}
-	return nil
-}
-
-func (c AdmissionConfig) Validate() error {
-	if c.MaxInFlightInference < 1 || c.MaxInFlightInference > 100000 {
-		return errors.New("OLP_HTTP_MAX_IN_FLIGHT_INFERENCE_REQUESTS must be between 1 and 100000")
-	}
-	if c.MaxInFlightManagement < 1 || c.MaxInFlightManagement > 100000 {
-		return errors.New("OLP_HTTP_MAX_IN_FLIGHT_MANAGEMENT_REQUESTS must be between 1 and 100000")
-	}
-	if c.QueueDepth < 0 || c.QueueDepth > 100000 {
-		return errors.New("OLP_HTTP_ADMISSION_QUEUE_DEPTH must be between 0 and 100000")
-	}
-	if c.MaxInFlightShadow < 1 || c.MaxInFlightShadow > 100000 {
-		return errors.New("OLP_HTTP_MAX_IN_FLIGHT_SHADOW_REQUESTS must be between 1 and 100000")
-	}
-	return nil
-}
-
-func (c AdmissionConfig) validateQueueTimeout() error {
-	return validateTimeout("OLP_HTTP_ADMISSION_QUEUE_TIMEOUT", c.QueueTimeout, time.Minute)
-}
-
-func (c HTTPConfig) validateCORS() error {
 	for _, origin := range c.GatewayCORSAllowedOrigins {
 		if origin == "*" {
 			continue
@@ -472,24 +429,34 @@ func (c HTTPConfig) validateCORS() error {
 			return errors.New("OLP_GATEWAY_CORS_ALLOWED_ORIGINS must contain HTTP(S) origins, wildcard subdomains or *")
 		}
 	}
-	return nil
-}
-
-func (c MediaConfig) validateInline() error {
-	if c.MaxInlineItems < 1 || c.MaxInlineItems > 256 || c.MaxInlineItemBytes < 1024 || c.MaxInlineItemBytes > c.MaxInlineTotalBytes || c.MaxInlineTotalBytes > 128<<20 {
-		return errors.New("invalid inline media limits: require 1–256 items and 1 KiB <= item <= total <= 128 MiB")
-	}
-	return nil
-}
-
-func (c HTTPConfig) validateJSONBody() error {
 	if c.MaxJSONBodyBytes < 65536 || c.MaxJSONBodyBytes > 128<<20 {
 		return errors.New("OLP_HTTP_MAX_JSON_BODY_BYTES must be between 64 KiB and 128 MiB")
 	}
 	return nil
 }
 
+func (c AdmissionConfig) Validate() error {
+	for _, check := range []struct {
+		name     string
+		value    int
+		min, max int
+	}{
+		{"OLP_HTTP_MAX_IN_FLIGHT_INFERENCE_REQUESTS", c.MaxInFlightInference, 1, 100000},
+		{"OLP_HTTP_MAX_IN_FLIGHT_MANAGEMENT_REQUESTS", c.MaxInFlightManagement, 1, 100000},
+		{"OLP_HTTP_ADMISSION_QUEUE_DEPTH", c.QueueDepth, 0, 100000},
+		{"OLP_HTTP_MAX_IN_FLIGHT_SHADOW_REQUESTS", c.MaxInFlightShadow, 1, 100000},
+	} {
+		if check.value < check.min || check.value > check.max {
+			return fmt.Errorf("%s must be between %d and %d", check.name, check.min, check.max)
+		}
+	}
+	return validateTimeout("OLP_HTTP_ADMISSION_QUEUE_TIMEOUT", c.QueueTimeout, time.Minute)
+}
+
 func (c MediaConfig) Validate() error {
+	if c.MaxInlineItems < 1 || c.MaxInlineItems > 256 || c.MaxInlineItemBytes < 1024 || c.MaxInlineItemBytes > c.MaxInlineTotalBytes || c.MaxInlineTotalBytes > 128<<20 {
+		return errors.New("invalid inline media limits: require 1–256 items and 1 KiB <= item <= total <= 128 MiB")
+	}
 	if c.SpoolCapacityBytes < 16<<20 {
 		return errors.New("OLP_MEDIA_SPOOL_CAPACITY_BYTES must be at least 16 MiB")
 	}

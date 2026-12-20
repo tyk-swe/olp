@@ -62,7 +62,7 @@ export function validateTargetRoles(targets: EditableTarget[]): string | null {
   return null;
 }
 
-export function validateRouteBehavior(values: RouteEditorValues): string | null {
+function validateRouteBehavior(values: RouteEditorValues): string | null {
   if (values.selectorsError) return values.selectorsError;
   const behavior = values.behavior;
   if (!behavior) return null;

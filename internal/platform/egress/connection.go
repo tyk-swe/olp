@@ -256,68 +256,27 @@ func (p Policy) connectionClient(options *ConnectionOptions, secret []byte, defa
 }
 
 func (p Policy) newConnectionTransport(options *ConnectionOptions, secret []byte, defaultResponseHeaderTimeout time.Duration, raw bool, destination Policy) (*connectionTransport, error) {
-	if err := p.ValidateConnection(options); err != nil {
-		return nil, err
-	}
-	if defaultResponseHeaderTimeout < 0 {
-		return nil, errors.New("default response header timeout must not be negative")
-	}
-	if options == nil {
-		options = &ConnectionOptions{}
-	}
-	if options.CredentialID != "" && len(secret) == 0 {
-		return nil, errors.New("network credential could not be resolved")
-	}
-	credentials, certificate, err := parseConnectionSecret(secret)
+	prep, err := p.prepareConnection(options, secret, defaultResponseHeaderTimeout, destination)
 	if err != nil {
 		return nil, err
 	}
-	credentials.ClientCertificatePEM = ""
-	credentials.ClientKeyPEM = ""
-	if credentials.ProxyUsername != "" && options.ProxyURL == "" {
-		return nil, errors.New("proxy credentials require a configured proxy")
-	}
-	var roots *x509.CertPool
-	if options.TrustRootsPEM != "" {
-		roots, err = connectionRoots(options.TrustRootsPEM)
-		if err != nil {
-			return nil, err
-		}
-	}
-	tlsConfig := &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots}
-	if certificate != nil {
-		tlsConfig.Certificates = []tls.Certificate{*certificate}
-	}
-	connectTimeout := milliseconds(options.ConnectTimeoutMS, 5*time.Second)
-	tlsTimeout := milliseconds(options.TLSHandshakeTimeoutMS, 5*time.Second)
-	policy, target := p.clone(), destination.clone()
-	dial := connectionDialer{policy: policy, targetPolicy: target, connectTimeout: connectTimeout, tlsTimeout: tlsTimeout, roots: roots, credentials: credentials, targetTLS: tlsConfig}
-	if options.ProxyURL != "" {
-		dial.proxy, err = policy.connectionProxy(options.ProxyURL)
-		if err != nil {
-			return nil, err
-		}
-		if (dial.proxy.Scheme == "socks5" || dial.proxy.Scheme == "socks5h") && credentials.ProxyUsername != "" && (len(credentials.ProxyUsername) > 255 || len(credentials.ProxyPassword) < 1 || len(credentials.ProxyPassword) > 255) {
-			return nil, errors.New("SOCKS5 username and password must each contain 1 to 255 bytes")
-		}
-	}
 	transport := &http.Transport{
-		Proxy: nil, DialContext: dial.DialContext, DialTLSContext: dial.DialTLSContext, TLSClientConfig: tlsConfig, TLSHandshakeTimeout: tlsTimeout,
-		ResponseHeaderTimeout: milliseconds(options.ResponseHeaderTimeoutMS, defaultResponseHeaderTimeout), ExpectContinueTimeout: time.Second, MaxResponseHeaderBytes: 32 << 10,
-		IdleConnTimeout: milliseconds(options.IdleConnTimeoutMS, 90*time.Second), MaxIdleConns: ptr.Or(options.MaxIdleConns, 256), MaxIdleConnsPerHost: ptr.Or(options.MaxIdleConnsPerHost, 128), MaxConnsPerHost: ptr.Or(options.MaxConnsPerHost, 512), ForceAttemptHTTP2: true,
+		Proxy: nil, DialContext: prep.dialer.DialContext, DialTLSContext: prep.dialer.DialTLSContext, TLSClientConfig: prep.dialer.targetTLS, TLSHandshakeTimeout: prep.tlsTimeout,
+		ResponseHeaderTimeout: prep.responseHeaderTimeout, ExpectContinueTimeout: time.Second, MaxResponseHeaderBytes: 32 << 10,
+		IdleConnTimeout: milliseconds(prep.options.IdleConnTimeoutMS, 90*time.Second), MaxIdleConns: ptr.Or(prep.options.MaxIdleConns, 256), MaxIdleConnsPerHost: ptr.Or(prep.options.MaxIdleConnsPerHost, 128), MaxConnsPerHost: ptr.Or(prep.options.MaxConnsPerHost, 512), ForceAttemptHTTP2: true,
 	}
-	if dial.useEnvironmentProxy() && !raw {
+	if prep.dialer.useEnvironmentProxy() && !raw {
 		transport.Proxy = http.ProxyFromEnvironment
 	}
 	if raw {
-		transport.DialContext = captureConnectionHeaders(dial.DialContext)
-		transport.DialTLSContext = captureConnectionHeaders(dial.DialTLSContext)
+		transport.DialContext = captureConnectionHeaders(prep.dialer.DialContext)
+		transport.DialTLSContext = captureConnectionHeaders(prep.dialer.DialTLSContext)
 		transport.DisableCompression = true
 		transport.DisableKeepAlives = true
 		transport.ForceAttemptHTTP2 = false
 		transport.TLSNextProto = map[string]func(string, *tls.Conn) http.RoundTripper{}
 	}
-	return &connectionTransport{policy: target, transport: transport, raw: raw}, nil
+	return &connectionTransport{policy: prep.dialer.targetPolicy, transport: transport, raw: raw}, nil
 }
 
 type connectionTransport struct {
@@ -392,41 +351,11 @@ func (t *connectionTransport) RoundTrip(request *http.Request) (*http.Response, 
 			response.TLS = &state
 		}
 	}
-	if duplex, ok := response.Body.(io.ReadWriteCloser); ok {
-		response.Body = &retiringDuplexBody{ReadWriteCloser: duplex, owner: t}
-	} else {
-		response.Body = &retiringConnectionBody{ReadCloser: response.Body, owner: t}
-	}
+	response.Body = wrapRetiringBody(response.Body, &t.retired, t.transport.CloseIdleConnections)
 	return response, nil
 }
 func (t *connectionTransport) CloseIdleConnections() { t.transport.CloseIdleConnections() }
 func (t *connectionTransport) retire()               { t.retired.Store(true); t.transport.CloseIdleConnections() }
-
-type retiringConnectionBody struct {
-	io.ReadCloser
-	owner *connectionTransport
-}
-
-func (b *retiringConnectionBody) Close() error {
-	err := b.ReadCloser.Close()
-	if b.owner.retired.Load() {
-		b.owner.transport.CloseIdleConnections()
-	}
-	return err
-}
-
-type retiringDuplexBody struct {
-	io.ReadWriteCloser
-	owner *connectionTransport
-}
-
-func (b *retiringDuplexBody) Close() error {
-	err := b.ReadWriteCloser.Close()
-	if b.owner.retired.Load() {
-		b.owner.transport.CloseIdleConnections()
-	}
-	return err
-}
 
 // EphemeralClient never joins a process-wide pool and never retains idle
 // connections. Caller-authenticated requests use a new transport per attempt.

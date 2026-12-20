@@ -120,7 +120,7 @@ type Credentials struct {
 	Installation string
 }
 
-func (c Credentials) Matches(ctx context.Context, q secrets.RowQuerier, id, secret string) (bool, error) {
+func (c Credentials) Matches(ctx context.Context, q database.Queryer, id, secret string) (bool, error) {
 	value, err := c.Keys.Read(ctx, q, c.Installation, id, secrets.SinkCredential)
 	if err != nil {
 		return false, err

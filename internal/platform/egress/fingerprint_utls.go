@@ -6,10 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptrace"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -488,15 +490,11 @@ func (c *scopedSessionCache) ClearHost(host string) {
 	var keys []string
 	if target == "" {
 		for _, hostKeys := range c.hosts {
-			for key := range hostKeys {
-				keys = append(keys, key)
-			}
+			keys = slices.AppendSeq(keys, maps.Keys(hostKeys))
 		}
 		c.hosts = make(map[string]map[string]struct{})
 	} else if hostKeys, ok := c.hosts[target]; ok {
-		for key := range hostKeys {
-			keys = append(keys, key)
-		}
+		keys = slices.AppendSeq(keys, maps.Keys(hostKeys))
 		delete(c.hosts, target)
 	}
 	c.mu.Unlock()

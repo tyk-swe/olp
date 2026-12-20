@@ -103,17 +103,14 @@ func missingTools(tools []routing.MCPTool, present map[string]routing.MCPTool) [
 }
 
 func changedFields(saved, discovered routing.MCPTool) []string {
-	description := saved.Description != discovered.Description
-	schema := !jsonEqual(saved.InputSchema, discovered.InputSchema)
-	switch {
-	case description && schema:
-		return []string{"description", "input_schema"}
-	case description:
-		return []string{"description"}
-	case schema:
-		return []string{"input_schema"}
+	fields := []string{}
+	if saved.Description != discovered.Description {
+		fields = append(fields, "description")
 	}
-	return []string{}
+	if !jsonEqual(saved.InputSchema, discovered.InputSchema) {
+		fields = append(fields, "input_schema")
+	}
+	return fields
 }
 
 func modifiedTools(saved map[string]routing.MCPTool, discovered []routing.MCPTool) []modifiedTool {

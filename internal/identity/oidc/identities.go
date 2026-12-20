@@ -120,21 +120,19 @@ func (s *API) oidcIdentities(r *http.Request, p authz.Principal) (httpkit.Reply,
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	defer rows.Close()
-	items := []oidcIdentityItem{}
-	for rows.Next() {
+	items, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (oidcIdentityItem, error) {
 		var item oidcIdentityItem
-		if err := rows.Scan(&item.ID, &item.Issuer, &item.EmailAtLink, &item.CreatedAt, &item.LastLoginAt); err != nil {
-			return httpkit.Reply{}, err
+		if err := row.Scan(&item.ID, &item.Issuer, &item.EmailAtLink, &item.CreatedAt, &item.LastLoginAt); err != nil {
+			return oidcIdentityItem{}, err
 		}
 		remaining := len(usable)
 		if usable[item.ID] {
 			remaining--
 		}
 		item.CanUnlink = remaining > 0 || hasFallback
-		items = append(items, item)
-	}
-	if err := rows.Err(); err != nil {
+		return item, nil
+	})
+	if err != nil {
 		return httpkit.Reply{}, err
 	}
 	return httpkit.OK(oidcIdentitiesResponse{

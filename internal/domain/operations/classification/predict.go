@@ -11,7 +11,7 @@ func predictRequest(source oif.Request) (PredictRequest, error) {
 	if root.Kind() != oif.Object {
 		return r, operations.Invalid("request", "Use a native prediction object.")
 	}
-	if err := validateFields(root, map[string]operations.Field{"raw_scores": boolean(), "truncate": nullableBool(), "truncation_direction": direction()}); err != nil {
+	if err := validateFields(root, map[string]operations.Field{"raw_scores": boolean(), "truncate": operations.NullableBooleanField(), "truncation_direction": direction()}); err != nil {
 		return r, err
 	}
 	inputs := operations.Member(root, "inputs")

@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
-	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
 	"github.com/tyk-swe/olp/internal/resources"
@@ -31,7 +30,7 @@ func New(store *resources.Store, contracts *resources.ContractStore, retained *r
 func (s *Service) ObserveStoredResponseUsage(ctx context.Context, localID, status string, observed *wire.Usage, complete bool) *fault.Error {
 	evidence := usage.AttemptUsage{Evidence: usage.EvidenceUnobservedUncertain}
 	if observed != nil {
-		evidence = events.ObservedUsage(observed, complete, "generation")
+		evidence = usage.ObservedAttemptUsage(observed, complete, "generation")
 	}
 	result, err := s.retained.ObserveResponseUsage(ctx, localID, status, evidence, s.now())
 	if err != nil {

@@ -3,7 +3,6 @@ package adapter
 import (
 	codemode "github.com/tyk-swe/olp/internal/code"
 	"net/http"
-	"slices"
 	"time"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
@@ -62,10 +61,10 @@ func classifyKimi(_ Endpoint, status int, body []byte, headers http.Header, now 
 	retryAt := retryAtFrom(time.Time{}, false, headers, now)
 	fields, structured := envelope.structuredFields()
 	if structured {
-		if code, ok := kimiFieldCode(fields, kimiQuotaCodes); ok {
+		if code, ok := matchErrorCode(kimiQuotaCodes, fields["code"], fields["type"]); ok {
 			return Classification{Class: codemode.CooldownQuota, Scope: ScopeCredential, RetryAt: retryAt, Envelope: "kimi_" + code}, true
 		}
-		if code, ok := kimiFieldCode(fields, kimiOverloadCodes); ok {
+		if code, ok := matchErrorCode(kimiOverloadCodes, fields["code"], fields["type"]); ok {
 			return Classification{Class: codemode.CooldownCapacity, Scope: ScopeModel, RetryAt: retryAt, Envelope: "kimi_" + code}, true
 		}
 	}
@@ -75,20 +74,11 @@ func classifyKimi(_ Endpoint, status int, body []byte, headers http.Header, now 
 		}
 	}
 	if structured {
-		if code, ok := kimiFieldCode(fields, kimiRateCodes); ok {
+		if code, ok := matchErrorCode(kimiRateCodes, fields["code"], fields["type"]); ok {
 			return Classification{Class: codemode.CooldownRate, Scope: ScopeCredential, RetryAt: retryAt, Envelope: "kimi_" + code}, true
 		}
 	}
 	return Classification{}, false
-}
-
-func kimiFieldCode(fields map[string]string, codes []string) (string, bool) {
-	for _, name := range []string{"code", "type"} {
-		if slices.Contains(codes, fields[name]) {
-			return fields[name], true
-		}
-	}
-	return "", false
 }
 
 type kimiEnvelope struct {

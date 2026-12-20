@@ -17,16 +17,7 @@ var meaningfulParserPool = sync.Pool{
 func MeaningfulFrame(family wire.Format, frame []byte) bool {
 	p, _ := meaningfulParserPool.Get().(*oif.Parser)
 	defer meaningfulParserPool.Put(p)
-	remaining := frame
-	for len(remaining) > 0 {
-		var line []byte
-		if nl := bytes.IndexByte(remaining, '\n'); nl >= 0 {
-			line = remaining[:nl]
-			remaining = remaining[nl+1:]
-		} else {
-			line = remaining
-			remaining = nil
-		}
+	for line := range bytes.SplitSeq(frame, []byte{'\n'}) {
 		if !bytes.HasPrefix(line, []byte("data:")) {
 			continue
 		}

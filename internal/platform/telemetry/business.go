@@ -2,6 +2,7 @@ package telemetry
 
 import (
 	"errors"
+	"maps"
 	"math"
 	"slices"
 	"sort"
@@ -357,10 +358,7 @@ func (m *BusinessMetrics) Describe(ch chan<- *prometheus.Desc) {
 
 func (m *BusinessMetrics) Collect(ch chan<- prometheus.Metric) {
 	m.mu.RLock()
-	snapshot := make([]*businessSeries, 0, len(m.series))
-	for _, s := range m.series {
-		snapshot = append(snapshot, s)
-	}
+	snapshot := slices.Collect(maps.Values(m.series))
 	used := m.used
 	m.mu.RUnlock()
 	for _, s := range snapshot {

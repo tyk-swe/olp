@@ -79,6 +79,15 @@ func LocalID(kind string, id uuid.UUID) string {
 	return kind + "_" + strings.ReplaceAll(id.String(), "-", "")
 }
 
+func ValidLocalID(kind, value string) bool {
+	raw, ok := strings.CutPrefix(value, kind+"_")
+	if !ok || len(raw) != 32 {
+		return false
+	}
+	id, err := uuid.Parse(raw[:8] + "-" + raw[8:12] + "-" + raw[12:16] + "-" + raw[16:20] + "-" + raw[20:])
+	return err == nil && LocalID(kind, id) == value
+}
+
 type Store struct {
 	pool *pgxpool.Pool
 }

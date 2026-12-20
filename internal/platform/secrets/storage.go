@@ -25,8 +25,6 @@ func (External) credential() {}
 
 func (Sealed) String() string { return "Sealed([REDACTED])" }
 
-type RowQuerier = database.Queryer
-
 var errUnknownPurpose = errors.New("an encrypted secret names an unknown purpose")
 
 // VerifyAll authenticates every stored secret, including expired records and

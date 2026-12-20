@@ -9,7 +9,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/google/uuid"
 	"github.com/tyk-swe/olp/internal/domain/protocols/gemini"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	managedbatch "github.com/tyk-swe/olp/internal/gateway/batch"
@@ -162,14 +161,22 @@ func (s stateSurface) getBatch(w http.ResponseWriter, r *http.Request) {
 	s.relayBatch(w, r, pinned.RetainedRetrieval, http.MethodGet, false)
 }
 
-func (s stateSurface) cancelBatch(w http.ResponseWriter, r *http.Request) {
+func (s stateSurface) geminiAction(w http.ResponseWriter, r *http.Request, family wire.Format, expected, unknownMsg string) (string, bool) {
 	localID, action, ok := strings.Cut(r.PathValue("action"), ":")
-	if !ok || action != "cancel" || localID == "" {
-		x, _, admitted := s.kernel.Entry.StateBegin(w, r, wire.GeminiBatch, true)
+	if !ok || action != expected || localID == "" {
+		x, _, admitted := s.kernel.Entry.StateBegin(w, r, family, true)
 		if admitted {
 			defer s.kernel.Entry.Gate.Release(r.Context())
-			s.kernel.Entry.Refuse(x, w, fault.NotFoundError("not_found", "Unknown Gemini batch action."))
+			s.kernel.Entry.Refuse(x, w, fault.NotFoundError("not_found", unknownMsg))
 		}
+		return "", false
+	}
+	return localID, true
+}
+
+func (s stateSurface) cancelBatch(w http.ResponseWriter, r *http.Request) {
+	localID, ok := s.geminiAction(w, r, wire.GeminiBatch, "cancel", "Unknown Gemini batch action.")
+	if !ok {
 		return
 	}
 	r.SetPathValue("name", localID)
@@ -181,7 +188,7 @@ func (s stateSurface) deleteBatch(w http.ResponseWriter, r *http.Request) {
 		if err := s.pinned.RequireBatchEvidenceSettled(ctx, resource.UUID); err != nil {
 			return err
 		}
-		endpoint, err := kernel.ResourceURL(p.Provider.Connector(), p.Model, "batches/"+url.PathEscape(resource.UpstreamID), nil)
+		endpoint, err := p.Provider.Connector().ResourceURL(p.Model, "batches/"+url.PathEscape(resource.UpstreamID), nil)
 		if err != nil {
 			return fault.ServerError(http.StatusBadGateway, "upstream_error", "The Gemini batch address could not be resolved.")
 		}
@@ -206,7 +213,7 @@ func (s stateSurface) deleteBatch(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func batchPageCursor(query url.Values) (int, string, *fault.Error) {
+func geminiPageCursor(query url.Values, noun string, validToken func(string) bool) (int, string, *fault.Error) {
 	pageSize := 10
 	if raw := query.Get("pageSize"); raw != "" {
 		parsed, err := strconv.Atoi(raw)
@@ -217,19 +224,15 @@ func batchPageCursor(query url.Values) (int, string, *fault.Error) {
 		pageSize = parsed
 	}
 	token := query.Get("pageToken")
-	if token != "" && !strings.HasPrefix(token, pinned.RetainedListCursorPrefix) && !validResourceID(token, resources.KindGeminiBatch) {
+	if token != "" && !strings.HasPrefix(token, pinned.RetainedListCursorPrefix) && !validToken(token) {
 		param := "pageToken"
-		return 0, "", fault.InvalidRequest("invalid_value", "pageToken must be a local Gemini batch identifier.", &param)
+		return 0, "", fault.InvalidRequest("invalid_value", "pageToken must be a local Gemini "+noun+" identifier.", &param)
 	}
 	return pageSize, token, nil
 }
 
-func validResourceID(value, kind string) bool {
-	prefix := kind + "_"
-	raw := strings.TrimPrefix(value, prefix)
-	if raw == value || len(raw) != 32 {
-		return false
-	}
-	id, err := uuid.Parse(raw[:8] + "-" + raw[8:12] + "-" + raw[12:16] + "-" + raw[16:20] + "-" + raw[20:])
-	return err == nil && resources.LocalID(kind, id) == value
+func batchPageCursor(query url.Values) (int, string, *fault.Error) {
+	return geminiPageCursor(query, "batch", func(token string) bool {
+		return resources.ValidLocalID(resources.KindGeminiBatch, token)
+	})
 }

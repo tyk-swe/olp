@@ -16,27 +16,89 @@ const (
 	zstdRefusalMaxHosts = 256
 )
 
+type ttlEntry[V any] struct {
+	value     V
+	expiresAt time.Time
+}
+
+type ttlMap[V any] struct {
+	mu         sync.Mutex
+	now        func() time.Time
+	ttl        time.Duration
+	maxEntries int
+	entries    map[string]ttlEntry[V]
+}
+
+func newTTLMap[V any](clock func() time.Time, ttl time.Duration, maxEntries int) ttlMap[V] {
+	if clock == nil {
+		clock = time.Now
+	}
+	return ttlMap[V]{
+		now:        clock,
+		ttl:        ttl,
+		maxEntries: maxEntries,
+		entries:    make(map[string]ttlEntry[V]),
+	}
+}
+
+func (m *ttlMap[V]) clock() time.Time {
+	if m.now != nil {
+		return m.now()
+	}
+	return time.Now()
+}
+
+func (m *ttlMap[V]) ensureLocked() {
+	if m.entries == nil {
+		m.entries = make(map[string]ttlEntry[V])
+	}
+}
+
+func (m *ttlMap[V]) evictLocked(now time.Time) {
+	if len(m.entries) < m.maxEntries {
+		return
+	}
+	for k, e := range m.entries {
+		if !e.expiresAt.After(now) {
+			delete(m.entries, k)
+		}
+	}
+	if len(m.entries) >= m.maxEntries {
+		clear(m.entries)
+	}
+}
+
+func (m *ttlMap[V]) getLocked(key string, now time.Time) (V, bool) {
+	entry, ok := m.entries[key]
+	if !ok || !entry.expiresAt.After(now) {
+		delete(m.entries, key)
+		var zero V
+		return zero, false
+	}
+	return entry.value, true
+}
+
+func (m *ttlMap[V]) setLocked(key string, value V, now time.Time) {
+	m.ensureLocked()
+	m.evictLocked(now)
+	m.entries[key] = ttlEntry[V]{value: value, expiresAt: now.Add(m.ttl)}
+}
+
 type turnStateRecord struct {
 	accountID string
 	state     string
-	updatedAt time.Time
 }
 
 type turnStateStore struct {
 	mu      sync.Mutex
-	now     func() time.Time
-	byTurn  map[string]turnStateRecord
-	byState map[string]turnStateRecord
+	byTurn  ttlMap[turnStateRecord]
+	byState ttlMap[turnStateRecord]
 }
 
 func newTurnStateStoreWithClock(clock func() time.Time) *turnStateStore {
-	if clock == nil {
-		clock = time.Now
-	}
 	return &turnStateStore{
-		now:     clock,
-		byTurn:  make(map[string]turnStateRecord),
-		byState: make(map[string]turnStateRecord),
+		byTurn:  newTTLMap[turnStateRecord](clock, turnStateTTL, turnStateMaxEntries),
+		byState: newTTLMap[turnStateRecord](clock, turnStateTTL, turnStateMaxEntries),
 	}
 }
 
@@ -50,22 +112,13 @@ func (s *turnStateStore) Capture(accountID, sessionID string, headers http.Heade
 	if accountID == "" || state == "" {
 		return
 	}
-	now := s.clock()
+	now := s.byState.clock()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.byTurn == nil {
-		s.byTurn = make(map[string]turnStateRecord)
-	}
-	if s.byState == nil {
-		s.byState = make(map[string]turnStateRecord)
-	}
-	if len(s.byState) >= turnStateMaxEntries || len(s.byTurn) >= turnStateMaxEntries {
-		s.evictLocked(now)
-	}
-	rec := turnStateRecord{accountID: accountID, state: state, updatedAt: now}
-	s.byState[state] = rec
+	rec := turnStateRecord{accountID: accountID, state: state}
+	s.byState.setLocked(state, rec, now)
 	if sessionID != "" {
-		s.byTurn[accountID+"\x00"+sessionID] = rec
+		s.byTurn.setLocked(accountID+"\x00"+sessionID, rec, now)
 	}
 }
 
@@ -78,17 +131,16 @@ func (s *turnStateStore) Get(accountID, sessionID string) string {
 	if accountID == "" || sessionID == "" {
 		return ""
 	}
-	now := s.clock()
+	now := s.byTurn.clock()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	key := accountID + "\x00" + sessionID
-	rec, ok := s.byTurn[key]
-	if !ok || now.Sub(rec.updatedAt) > turnStateTTL || !s.belongsToAccountLocked(accountID, rec.state, now) {
-		delete(s.byTurn, key)
+	rec, ok := s.byTurn.getLocked(key, now)
+	if !ok || !s.belongsToAccountLocked(accountID, rec.state, now) {
+		delete(s.byTurn.entries, key)
 		return ""
 	}
-	rec.updatedAt = now
-	s.byTurn[key] = rec
+	s.byTurn.entries[key] = ttlEntry[turnStateRecord]{value: rec, expiresAt: now.Add(turnStateTTL)}
 	return rec.state
 }
 
@@ -96,66 +148,23 @@ func (s *turnStateStore) BelongsToAccount(accountID, state string) bool {
 	if s == nil || accountID == "" || state == "" {
 		return false
 	}
-	now := s.clock()
+	now := s.byState.clock()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.belongsToAccountLocked(accountID, state, now)
 }
 
 func (s *turnStateStore) belongsToAccountLocked(accountID, state string, now time.Time) bool {
-	rec, ok := s.byState[state]
-	if !ok || now.Sub(rec.updatedAt) > turnStateTTL {
-		delete(s.byState, state)
-		return false
-	}
-	return rec.accountID == accountID
-}
-
-func (s *turnStateStore) clock() time.Time {
-	if s.now != nil {
-		return s.now()
-	}
-	return time.Now()
-}
-
-func (s *turnStateStore) evictLocked(now time.Time) {
-	for k, v := range s.byState {
-		if now.Sub(v.updatedAt) > turnStateTTL {
-			delete(s.byState, k)
-		}
-	}
-	for k, v := range s.byTurn {
-		if now.Sub(v.updatedAt) > turnStateTTL {
-			delete(s.byTurn, k)
-		}
-	}
-	if len(s.byState) >= turnStateMaxEntries {
-		s.byState = make(map[string]turnStateRecord)
-	}
-	if len(s.byTurn) >= turnStateMaxEntries {
-		s.byTurn = make(map[string]turnStateRecord)
-	}
-}
-
-type sessionOwnerRecord struct {
-	accountID string
-	updatedAt time.Time
+	rec, ok := s.byState.getLocked(state, now)
+	return ok && rec.accountID == accountID
 }
 
 type sessionOwnerStore struct {
-	mu      sync.Mutex
-	now     func() time.Time
-	entries map[string]sessionOwnerRecord
+	data ttlMap[string]
 }
 
 func newSessionOwnerStore(clock func() time.Time) *sessionOwnerStore {
-	if clock == nil {
-		clock = time.Now
-	}
-	return &sessionOwnerStore{
-		now:     clock,
-		entries: make(map[string]sessionOwnerRecord),
-	}
+	return &sessionOwnerStore{data: newTTLMap[string](clock, turnStateTTL, turnStateMaxEntries)}
 }
 
 // Claim records sessionID as owned by accountID if no other active account
@@ -169,19 +178,13 @@ func (s *sessionOwnerStore) Claim(accountID, sessionID string) {
 	if accountID == "" || sessionID == "" {
 		return
 	}
-	now := s.clock()
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.entries == nil {
-		s.entries = make(map[string]sessionOwnerRecord)
-	}
-	if len(s.entries) >= turnStateMaxEntries {
-		s.evictLocked(now)
-	}
-	if rec, ok := s.entries[sessionID]; ok && now.Sub(rec.updatedAt) <= turnStateTTL && rec.accountID != accountID {
+	now := s.data.clock()
+	s.data.mu.Lock()
+	defer s.data.mu.Unlock()
+	if owner, ok := s.data.getLocked(sessionID, now); ok && owner != accountID {
 		return
 	}
-	s.entries[sessionID] = sessionOwnerRecord{accountID: accountID, updatedAt: now}
+	s.data.setLocked(sessionID, accountID, now)
 }
 
 // Isolate guarantees that a session identifier never gets sent upstream under
@@ -196,61 +199,28 @@ func (s *sessionOwnerStore) Isolate(accountID, sessionID string) (string, bool) 
 	if accountID == "" || sessionID == "" {
 		return sessionID, false
 	}
-	now := s.clock()
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.entries == nil {
-		s.entries = make(map[string]sessionOwnerRecord)
-	}
-	if len(s.entries) >= turnStateMaxEntries {
-		s.evictLocked(now)
-	}
-	if rec, ok := s.entries[sessionID]; ok && now.Sub(rec.updatedAt) <= turnStateTTL {
-		if rec.accountID == accountID {
-			rec.updatedAt = now
-			s.entries[sessionID] = rec
+	now := s.data.clock()
+	s.data.mu.Lock()
+	defer s.data.mu.Unlock()
+	if owner, ok := s.data.getLocked(sessionID, now); ok {
+		if owner == accountID {
+			s.data.entries[sessionID] = ttlEntry[string]{value: owner, expiresAt: now.Add(turnStateTTL)}
 			return sessionID, false
 		}
 		derived := uuid.NewSHA1(codexSessionNamespace, []byte(accountID+"\x00"+sessionID)).String()
-		s.entries[derived] = sessionOwnerRecord{accountID: accountID, updatedAt: now}
+		s.data.setLocked(derived, accountID, now)
 		return derived, true
 	}
-	s.entries[sessionID] = sessionOwnerRecord{accountID: accountID, updatedAt: now}
+	s.data.setLocked(sessionID, accountID, now)
 	return sessionID, false
 }
 
-func (s *sessionOwnerStore) clock() time.Time {
-	if s.now != nil {
-		return s.now()
-	}
-	return time.Now()
-}
-
-func (s *sessionOwnerStore) evictLocked(now time.Time) {
-	for k, v := range s.entries {
-		if now.Sub(v.updatedAt) > turnStateTTL {
-			delete(s.entries, k)
-		}
-	}
-	if len(s.entries) >= turnStateMaxEntries {
-		s.entries = make(map[string]sessionOwnerRecord)
-	}
-}
-
 type zstdSuppressionCache struct {
-	mu      sync.Mutex
-	now     func() time.Time
-	entries map[string]time.Time
+	data ttlMap[struct{}]
 }
 
 func newZstdSuppressionCache(clock func() time.Time) *zstdSuppressionCache {
-	if clock == nil {
-		clock = time.Now
-	}
-	return &zstdSuppressionCache{
-		now:     clock,
-		entries: make(map[string]time.Time),
-	}
+	return &zstdSuppressionCache{data: newTTLMap[struct{}](clock, zstdRefusalTTL, zstdRefusalMaxHosts)}
 }
 
 func (c *zstdSuppressionCache) Record(upstreamKey string) {
@@ -261,23 +231,10 @@ func (c *zstdSuppressionCache) Record(upstreamKey string) {
 	if key == "" {
 		return
 	}
-	now := c.clock()
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.entries == nil {
-		c.entries = make(map[string]time.Time)
-	}
-	if len(c.entries) >= zstdRefusalMaxHosts {
-		for k, exp := range c.entries {
-			if !exp.After(now) {
-				delete(c.entries, k)
-			}
-		}
-		if len(c.entries) >= zstdRefusalMaxHosts {
-			c.entries = make(map[string]time.Time)
-		}
-	}
-	c.entries[key] = now.Add(zstdRefusalTTL)
+	now := c.data.clock()
+	c.data.mu.Lock()
+	defer c.data.mu.Unlock()
+	c.data.setLocked(key, struct{}{}, now)
 }
 
 func (c *zstdSuppressionCache) Suppressed(upstreamKey string) bool {
@@ -288,23 +245,9 @@ func (c *zstdSuppressionCache) Suppressed(upstreamKey string) bool {
 	if key == "" {
 		return false
 	}
-	now := c.clock()
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	exp, ok := c.entries[key]
-	if !ok {
-		return false
-	}
-	if !exp.After(now) {
-		delete(c.entries, key)
-		return false
-	}
-	return true
-}
-
-func (c *zstdSuppressionCache) clock() time.Time {
-	if c.now != nil {
-		return c.now()
-	}
-	return time.Now()
+	now := c.data.clock()
+	c.data.mu.Lock()
+	defer c.data.mu.Unlock()
+	_, ok := c.data.getLocked(key, now)
+	return ok
 }

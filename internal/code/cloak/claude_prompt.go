@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
-	"sync"
 	"time"
 )
 
@@ -16,18 +15,12 @@ const (
 	maxClaudeCacheBreakpoints = 4
 )
 
-type datePinEntry struct {
-	date      string
-	expiresAt time.Time
-}
-
 type datePinStore struct {
-	mu      sync.Mutex
-	entries map[string]datePinEntry
+	data ttlMap[string]
 }
 
 func newDatePinStore() *datePinStore {
-	return &datePinStore{entries: make(map[string]datePinEntry)}
+	return &datePinStore{data: newTTLMap[string](nil, datePinTTL, datePinMaxEntries)}
 }
 
 func (s *datePinStore) Pin(sessionID string, now time.Time) string {
@@ -36,25 +29,16 @@ func (s *datePinStore) Pin(sessionID string, now time.Time) string {
 	if s == nil || sessionID == "" {
 		return today
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.entries == nil {
-		s.entries = make(map[string]datePinEntry)
+	s.data.mu.Lock()
+	defer s.data.mu.Unlock()
+	if s.data.ttl == 0 {
+		s.data.ttl = datePinTTL
+		s.data.maxEntries = datePinMaxEntries
 	}
-	if entry, ok := s.entries[sessionID]; ok && now.Before(entry.expiresAt) {
-		return entry.date
+	if date, ok := s.data.getLocked(sessionID, now); ok {
+		return date
 	}
-	if len(s.entries) >= datePinMaxEntries {
-		for k, v := range s.entries {
-			if !now.Before(v.expiresAt) {
-				delete(s.entries, k)
-			}
-		}
-		if len(s.entries) >= datePinMaxEntries {
-			s.entries = make(map[string]datePinEntry)
-		}
-	}
-	s.entries[sessionID] = datePinEntry{date: today, expiresAt: now.Add(datePinTTL)}
+	s.data.setLocked(sessionID, today, now)
 	return today
 }
 

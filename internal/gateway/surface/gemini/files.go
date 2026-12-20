@@ -6,8 +6,6 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
-	"strconv"
-	"strings"
 	"time"
 
 	"github.com/tyk-swe/olp/internal/connectors"
@@ -192,13 +190,8 @@ func downloadURL(cfg connectors.Config, model, fileID string) (string, error) {
 }
 
 func (s stateSurface) downloadFile(w http.ResponseWriter, r *http.Request) {
-	localID, action, ok := strings.Cut(r.PathValue("action"), ":")
-	if !ok || action != "download" || localID == "" {
-		x, _, admitted := s.kernel.Entry.StateBegin(w, r, wire.GeminiFile, true)
-		if admitted {
-			defer s.kernel.Entry.Gate.Release(r.Context())
-			s.kernel.Entry.Refuse(x, w, fault.NotFoundError("not_found", "Unknown Gemini file action."))
-		}
+	localID, ok := s.geminiAction(w, r, wire.GeminiFile, "download", "Unknown Gemini file action.")
+	if !ok {
 		return
 	}
 	r.SetPathValue("name", localID)
@@ -223,19 +216,5 @@ func (s stateSurface) downloadFile(w http.ResponseWriter, r *http.Request) {
 }
 
 func filePageCursor(query url.Values) (int, string, *fault.Error) {
-	pageSize := 10
-	if raw := query.Get("pageSize"); raw != "" {
-		parsed, err := strconv.Atoi(raw)
-		if err != nil || parsed < 1 || parsed > 100 {
-			param := "pageSize"
-			return 0, "", fault.InvalidRequest("invalid_value", "pageSize must be an integer between 1 and 100.", &param)
-		}
-		pageSize = parsed
-	}
-	token := query.Get("pageToken")
-	if token != "" && !strings.HasPrefix(token, pinned.RetainedListCursorPrefix) && !gemini.ValidFileID(token) {
-		param := "pageToken"
-		return 0, "", fault.InvalidRequest("invalid_value", "pageToken must be a local Gemini file identifier.", &param)
-	}
-	return pageSize, token, nil
+	return geminiPageCursor(query, "file", gemini.ValidFileID)
 }

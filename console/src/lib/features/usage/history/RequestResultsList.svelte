@@ -215,8 +215,7 @@
     margin-top: 0.15rem;
     color: var(--foreground-muted);
   }
-  .warning-text,
-  .unpriced {
+  .warning-text {
     color: var(--warning);
   }
   .mobile-results {

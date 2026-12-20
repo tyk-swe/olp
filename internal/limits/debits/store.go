@@ -22,10 +22,6 @@ type Store struct{ pool *pgxpool.Pool }
 
 func NewStore(pool *pgxpool.Pool) *Store { return &Store{pool: pool} }
 
-func within[T any](ctx context.Context, pool *pgxpool.Pool, run func(pgx.Tx) (T, error)) (T, error) {
-	return database.WithTxValue(ctx, pool, run)
-}
-
 func (s *Store) inTx(ctx context.Context, run func(pgx.Tx) error) error {
 	return database.WithTx(ctx, s.pool, run)
 }
@@ -73,7 +69,7 @@ func ownersTx(ctx context.Context, tx pgx.Tx, id string) ([]limits.Owner, error)
 }
 
 func (s *Store) Prepare(ctx context.Context, i Intent, owners []limits.Owner) (State, error) {
-	return within(ctx, s.pool, func(tx pgx.Tx) (State, error) { return PrepareTx(ctx, tx, i, owners) })
+	return database.WithTxValue(ctx, s.pool, func(tx pgx.Tx) (State, error) { return PrepareTx(ctx, tx, i, owners) })
 }
 
 func PrepareTx(ctx context.Context, tx pgx.Tx, i Intent, owners []limits.Owner) (State, error) {
@@ -292,7 +288,7 @@ func (s *Store) RecoverPrepared(ctx context.Context, limit int) (int, error) {
 	if limit < 1 || limit > 256 {
 		return 0, errors.New("invalid debit recovery limit")
 	}
-	return within(ctx, s.pool, func(tx pgx.Tx) (int, error) {
+	return database.WithTxValue(ctx, s.pool, func(tx pgx.Tx) (int, error) {
 		rows, err := tx.Query(ctx, `SELECT id::text FROM olp.execution_debits WHERE state IN ('prepared','ready') AND prepared_until<clock_timestamp() ORDER BY prepared_until,id LIMIT $1 FOR UPDATE SKIP LOCKED`, limit)
 		if err != nil {
 			return 0, err

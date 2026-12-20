@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/tyk-swe/olp/internal/domain/agent"
+	"github.com/tyk-swe/olp/internal/domain/ids"
 )
 
 const (
@@ -30,7 +31,7 @@ func mcpSnapshot(t *testing.T, digest string) Snapshot {
 		Digest: digest, CredentialID: &cred,
 		Tools: []MCPTool{{Name: "lookup", Description: "Look up", InputSchema: mcpSchema}},
 	}}
-	tool := agent.Tool{ServerID: mcpServerID, RevisionID: mcpServerRv, CatalogDigest: digest, Name: "lookup", Alias: agent.ToolAlias(mcpServerID, "lookup")}
+	tool := agent.Tool{ServerID: mcpServerID, RevisionID: mcpServerRv, CatalogDigest: digest, Name: "lookup", Alias: ids.ToolAlias(mcpServerID, "lookup")}
 	draft := agent.Draft{ProjectID: mcpProject, Name: "tools", Toolset: &agent.Toolset{Tools: []agent.Tool{tool}}}
 	snapshot.AgentPublications = []agent.Revision{{ID: mcpRevision, PublicationID: mcpToolset, ProjectID: mcpProject, Kind: "toolset", Digest: agent.DraftDigest(draft), Definition: draft, Current: true}}
 	return snapshot

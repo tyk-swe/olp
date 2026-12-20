@@ -1,9 +1,11 @@
 package cloak
 
 import (
+	"bytes"
 	"maps"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/google/uuid"
@@ -46,29 +48,9 @@ var claudeMessagesHeaderOrder = []string{
 	"Content-Length",
 }
 
-var claudeCountTokensHeaderOrder = []string{
-	"Accept",
-	"Authorization",
-	"Content-Type",
-	"User-Agent",
-	"X-Claude-Code-Session-Id",
-	"X-Stainless-Arch",
-	"X-Stainless-Lang",
-	"X-Stainless-OS",
-	"X-Stainless-Package-Version",
-	"X-Stainless-Retry-Count",
-	"X-Stainless-Runtime",
-	"X-Stainless-Runtime-Version",
-	"anthropic-beta",
-	"anthropic-dangerous-direct-browser-access",
-	"anthropic-version",
-	"x-app",
-	"x-client-request-id",
-	"Connection",
-	"Host",
-	"Accept-Encoding",
-	"Content-Length",
-}
+var claudeCountTokensHeaderOrder = slices.DeleteFunc(slices.Clone(claudeMessagesHeaderOrder), func(name string) bool {
+	return name == "X-Stainless-Timeout"
+})
 
 var claudeWireHeaderCaseMap = map[string]string{
 	"X-Stainless-Os":                            "X-Stainless-OS",
@@ -85,9 +67,9 @@ var claudeWireHeaderCaseMap = map[string]string{
 
 func claudeWireHeaderOrder(_, requestTarget string) []string {
 	if strings.HasPrefix(requestTarget, "/v1/messages/count_tokens") || strings.Contains(requestTarget, "/count_tokens") {
-		return append([]string(nil), claudeCountTokensHeaderOrder...)
+		return slices.Clone(claudeCountTokensHeaderOrder)
 	}
-	return append([]string(nil), claudeMessagesHeaderOrder...)
+	return slices.Clone(claudeMessagesHeaderOrder)
 }
 
 func claudeWireHeaderCasing() map[string]string {
@@ -97,7 +79,7 @@ func claudeWireHeaderCasing() map[string]string {
 func (e *Engine) cloakClaude(input RequestInput) (CloakedRequest, error) {
 	countTokens := isClaudeCountTokensPath(input.Path)
 	sessionID := resolveClaudeSessionUUID(input)
-	body := append([]byte(nil), input.Body...)
+	body := bytes.Clone(input.Body)
 
 	var table *toolAliasTable
 	if !countTokens && !input.ClaudeCodeNative && len(body) > 0 {
@@ -140,32 +122,16 @@ func (e *Engine) cloakClaude(input RequestInput) (CloakedRequest, error) {
 }
 
 func (e *Engine) applyClaudePayloadCloaking(body []byte, input RequestInput, sessionID string, countTokens bool) ([]byte, error) {
-	deviceID := deriveClaudeDeviceID(claudeIdentitySeed(input), sessionID)
-	accountUUID := resolveClaudeAccountUUID(input)
-	updated, err := applyClaudeMetadataUserID(body, deviceID, accountUUID, sessionID)
-	if err != nil {
-		return nil, err
+	updated, err := applyClaudeMetadataUserID(body, deriveClaudeDeviceID(claudeIdentitySeed(input), sessionID), resolveClaudeAccountUUID(input), sessionID)
+	if err != nil || countTokens {
+		return updated, err
 	}
-	if countTokens {
-		return updated, nil
-	}
-	firstUser := extractFirstUserText(updated)
 	promptID := uuid.NewSHA1(uuid.NameSpaceOID, []byte("olp-claude-prompt\x00"+sessionID)).String()
 	turnOrigin := ""
 	if !input.IsSubagent {
 		turnOrigin = "human"
 	}
-	billing := generateBillingHeader(
-		true,
-		code.ClaudeCLIVersion,
-		firstUser,
-		"cli",
-		"",
-		input.IsSubagent,
-		input.PrevRequestID,
-		promptID,
-		turnOrigin,
-	)
+	billing := generateBillingHeader(extractFirstUserText(updated), input.IsSubagent, input.PrevRequestID, promptID, turnOrigin)
 	pinnedDate := e.datePins.Pin(sessionID, e.now(input.Now))
 	relocated, err := relocateClaudeSystemPrompt(updated, billing, pinnedDate, input.IsOAuth && !input.KeepCallerSystem)
 	if err != nil {
@@ -175,17 +141,11 @@ func (e *Engine) applyClaudePayloadCloaking(body []byte, input RequestInput, ses
 }
 
 func applyClaudeOAuthNativeIdentity(body []byte, input RequestInput, sessionID string, countTokens bool) ([]byte, error) {
-	deviceID := deriveClaudeDeviceID(claudeIdentitySeed(input), sessionID)
-	accountUUID := resolveClaudeAccountUUID(input)
-	updated, err := applyClaudeMetadataUserID(body, deviceID, accountUUID, sessionID)
-	if err != nil {
-		return nil, err
+	updated, err := applyClaudeMetadataUserID(body, deriveClaudeDeviceID(claudeIdentitySeed(input), sessionID), resolveClaudeAccountUUID(input), sessionID)
+	if err != nil || countTokens {
+		return updated, err
 	}
-	if countTokens {
-		return updated, nil
-	}
-	firstUser := extractFirstUserText(updated)
-	fallbackBilling := generateBillingHeader(true, code.ClaudeCLIVersion, firstUser, "cli", "", input.IsSubagent, input.PrevRequestID, "", "")
+	fallbackBilling := generateBillingHeader(extractFirstUserText(updated), input.IsSubagent, input.PrevRequestID, "", "")
 	withCCH, err := ensureClaudeBillingCCHPlaceholder(updated, fallbackBilling)
 	if err != nil {
 		return nil, err

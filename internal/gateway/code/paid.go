@@ -222,44 +222,38 @@ func (a *paidAttempt) reserve(r *http.Request, verified authority.Authority, lab
 }
 
 func (f *Forwarder) reservePaidSupply(ctx context.Context, provider routing.Provider, slot routing.Slot, hold quota.CostReservation) ([]*admission.Lease, error) {
-	return f.reservePaidCaps(ctx, slices.Collect(func(yield func(quota.CappedOwner) bool) {
-		for index, owner := range quota.AttemptCaps(&routing.Route{}, &provider, &slot) {
-			if index == 0 {
-				continue
-			}
-			if !yield(owner) {
-				return
-			}
-		}
-	}), hold)
+	caps := quota.AttemptCaps(&routing.Route{}, &provider, &slot)
+	if len(caps) <= 1 {
+		return nil, nil
+	}
+	return f.reservePaidCaps(ctx, caps[1:], hold)
 }
 
 func (f *Forwarder) reservePaidCaps(ctx context.Context, owners []quota.CappedOwner, hold quota.CostReservation) ([]*admission.Lease, error) {
-	if len(owners) == 0 {
-		return nil, nil
+	var leases []*admission.Lease
+	for _, owner := range owners {
+		if owner.Limits == nil {
+			continue
+		}
+		if failure := f.admission.CheckCostAccounting(ctx); failure != nil {
+			return leases, code.Refuse(failure.Status, "code_"+failure.Code)
+		}
+		if failure := f.admission.CheckPendingCostAccounting(ctx, owner.ID); failure != nil {
+			return leases, code.Refuse(failure.Status, "code_"+failure.Code)
+		}
+		if !f.admission.Ready() {
+			return leases, code.Refuse(503, "code_limits_unavailable")
+		}
+		lease, err := f.admission.Reserve(ctx, hold.On(quota.CapRequest(owner, codeGenerationTimeout+time.Minute)))
+		if _, ok := errors.AsType[*limits.ExceededError](err); ok {
+			return leases, code.Refuse(429, "code_budget_exhausted")
+		}
+		if err != nil {
+			return leases, code.Refuse(503, "code_limits_unavailable")
+		}
+		leases = append(leases, lease)
 	}
-	owner := owners[0]
-	if owner.Limits == nil {
-		return f.reservePaidCaps(ctx, owners[1:], hold)
-	}
-	if failure := f.admission.CheckCostAccounting(ctx); failure != nil {
-		return nil, code.Refuse(failure.Status, "code_"+failure.Code)
-	}
-	if failure := f.admission.CheckPendingCostAccounting(ctx, owner.ID); failure != nil {
-		return nil, code.Refuse(failure.Status, "code_"+failure.Code)
-	}
-	if !f.admission.Ready() {
-		return nil, code.Refuse(503, "code_limits_unavailable")
-	}
-	lease, err := f.admission.Reserve(ctx, hold.On(quota.CapRequest(owner, codeGenerationTimeout+time.Minute)))
-	if _, ok := errors.AsType[*limits.ExceededError](err); ok {
-		return nil, code.Refuse(429, "code_budget_exhausted")
-	}
-	if err != nil {
-		return nil, code.Refuse(503, "code_limits_unavailable")
-	}
-	tail, tailErr := f.reservePaidCaps(ctx, owners[1:], hold)
-	return append([]*admission.Lease{lease}, tail...), tailErr
+	return leases, nil
 }
 
 func (a *paidAttempt) execute(w http.ResponseWriter, req codeRequest) error {
@@ -467,18 +461,14 @@ func (a *paidAttempt) settlePaidUsage(ctx context.Context) {
 	for _, lease := range a.supplyLeases {
 		lease.SetActualCost(cost, cost)
 	}
-	mode := func() string {
-		if a.stream {
-			return "streaming"
-		}
-		return "unary"
-	}()
-	outcome := func() string {
-		if success {
-			return "success"
-		}
-		return "failure"
-	}()
+	mode := "unary"
+	if a.stream {
+		mode = "streaming"
+	}
+	outcome := "failure"
+	if success {
+		outcome = "success"
+	}
 	fact := events.AttemptFact{VendorID: a.provider.VendorID, Class: outcome, TargetID: a.slot.ID, ProviderID: a.provider.ID, ProviderRevisionID: a.provider.RevisionID, UpstreamModel: a.model, SlotID: a.slot.ID, CredentialID: *a.slot.CredentialID, CredentialVersion: *a.slot.CredentialVersion, Price: a.price, PricingPinned: true, Discount: a.discount, CardPinned: true, CardRev: a.card, Budgets: []string{a.route.ID, a.provider.ID, a.slot.ID}, Ordinal: 1, Mode: mode, StartedAt: a.started, Duration: a.forwarder.clock().Sub(a.started), Status: a.end.status, Usage: measured, UsageObserved: measured != nil, UsageComplete: observed, BillingUncertain: a.end.dispatched && !observed}
 	a.targetLease.Settle(ctx, a.end.dispatched, quota.SettledAttemptUsage(&fact, a.demand))
 	for _, lease := range a.supplyLeases {

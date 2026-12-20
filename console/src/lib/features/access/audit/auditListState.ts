@@ -1,7 +1,7 @@
 import type { AuditEvent, AuditFilters } from '#lib/features/access/audit/api.js';
 import { AUDIT_PAGE_SIZE } from '#lib/management/pageSizes.js';
 import { filteredUrlList } from '#lib/listing/filteredUrlList.js';
-import { preservedTime, rangeProblem, timeProblem } from '#lib/listing/filters.js';
+import { buildFilterQuery, timeRangeProblem } from '#lib/listing/filters.js';
 
 export type AuditForm = {
   action: string;
@@ -27,34 +27,23 @@ const params = {
 
 export const AUDIT_RANGE_MESSAGE = 'Occurred before must be later than occurred after.';
 
-function auditRangeError(state: AuditForm, applied?: AuditQuery): string | null {
-  const query = auditFilters(state, applied);
-  return rangeProblem(query.occurred_after, query.occurred_before, AUDIT_RANGE_MESSAGE);
-}
-
 export function auditFilters(state: AuditForm, applied?: AuditQuery): AuditQuery {
-  return {
+  return buildFilterQuery<AuditForm, AuditQuery>(state, params, {
     limit: AUDIT_PAGE_SIZE,
-    action: state.action.trim() || undefined,
-    resource_type: state.resourceType.trim() || undefined,
-    resource_id: state.resourceId.trim() || undefined,
-    actor_user_id: state.actorUserId.trim() || undefined,
-    outcome: state.outcome || undefined,
-    occurred_after: preservedTime(state.occurredAfter, applied?.occurred_after),
-    occurred_before: preservedTime(state.occurredBefore, applied?.occurred_before)
-  };
+    timeFields: ['occurredAfter', 'occurredBefore'],
+    applied
+  });
 }
 
 export function auditProblem(form: AuditForm, fromUrl = false, applied?: AuditQuery): string | null {
   if (form.outcome && !['success', 'failure'].includes(form.outcome)) return `Unknown audit outcome: ${form.outcome}`;
-  return (
-    timeProblem(
-      [
-        [form.occurredAfter, 'Occurred after'],
-        [form.occurredBefore, 'Occurred before']
-      ],
-      fromUrl
-    ) ?? auditRangeError(form, applied)
+  return timeRangeProblem(
+    form.occurredAfter,
+    form.occurredBefore,
+    ['Occurred after', 'Occurred before'],
+    AUDIT_RANGE_MESSAGE,
+    fromUrl,
+    [applied?.occurred_after, applied?.occurred_before]
   );
 }
 

@@ -22,28 +22,17 @@ import (
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
-func (s surface) batchCall(w http.ResponseWriter, r *http.Request, use pinned.RetainedUse, op func(context.Context, *kernel.Run, keyauthority.Authority, *resources.Resource, *kernel.Pin, *routing.Route) *fault.Error) {
-	lookup := pinned.ResourceLookup{
-		Kind: refs.DurableKind(resources.KindBatch, r.PathValue("id")), ID: r.PathValue("id"),
-		Missing: "No batch with this identifier exists for this key.", Unreadable: "The batch mapping could not be read.",
-	}
-	s.pinned.ServeResource(w, r, wire.Batch, false, s.kernel.Entry.StateBegin, func(ctx context.Context, x *kernel.Run, key keyauthority.Authority) (resourcehttp.ResourceTarget, *fault.Error) {
-		if lookup.Kind == resources.KindStrictBatch && !key.Policy.AllowProviderState {
-			return resourcehttp.ResourceTarget{}, refs.ProviderStateForbidden()
-		}
-		resource, contract, err := s.kernel.Refs.ReadDurable(ctx, lookup.Kind, key.ID, lookup.ID)
-		if err != nil {
-			return resourcehttp.ResourceTarget{}, lookup.Fault(err)
-		}
-		pin, route, failure := s.kernel.Retained.AdmitDurable(ctx, x, key, resource, contract, "batch", use)
-		return resourcehttp.ResourceTarget{Resource: resource, Pin: pin, Route: route}, failure
-	}, func(ctx context.Context, x *kernel.Run, key keyauthority.Authority, target resourcehttp.ResourceTarget) *fault.Error {
-		return op(ctx, x, key, target.Resource, target.Pin, target.Route)
-	})
+type resourceListSpec struct {
+	family     wire.Format
+	baseKind   string
+	strictKind string
+	noun       string
+	preCheck   func(context.Context, *kernel.Run, keyauthority.Authority, *resources.Resource) *fault.Error
+	project    func(context.Context, *resources.Resource) ([]byte, error)
 }
 
-func (s surface) listBatches(w http.ResponseWriter, r *http.Request) {
-	x, authority, admitted := s.kernel.Entry.StateBegin(w, r, wire.Batch, false)
+func (s surface) listResources(w http.ResponseWriter, r *http.Request, spec resourceListSpec) {
+	x, authority, admitted := s.kernel.Entry.StateBegin(w, r, spec.family, false)
 	if !admitted {
 		return
 	}
@@ -53,15 +42,15 @@ func (s surface) listBatches(w http.ResponseWriter, r *http.Request) {
 		s.kernel.Entry.Refuse(x, w, e)
 		return
 	}
-	kinds := []string{resources.KindBatch}
+	kinds := []string{spec.baseKind}
 	if authority.Policy.AllowProviderState {
-		kinds = append(kinds, resources.KindStrictBatch)
+		kinds = append(kinds, spec.strictKind)
 	}
 	// One extra row reports whether another page follows; it is never
 	// authorized or projected.
 	rows, err := s.store.ListKinds(r.Context(), kinds, authority.ID, limit+1, after)
 	if err != nil {
-		s.kernel.Entry.Refuse(x, w, resourceListError(err, "The batch list could not be read."))
+		s.kernel.Entry.Refuse(x, w, resourceListError(err, "The "+spec.noun+" list could not be read."))
 		return
 	}
 	hasMore := len(rows) > limit
@@ -71,22 +60,64 @@ func (s surface) listBatches(w http.ResponseWriter, r *http.Request) {
 	items := make([]json.RawMessage, 0, len(rows))
 	ids := make([]string, 0, len(rows))
 	for _, row := range rows {
-		if row.Kind == resources.KindStrictBatch {
-			_, contract, readErr := s.kernel.Refs.ReadDurable(r.Context(), row.Kind, authority.ID, row.ID)
-			if readErr != nil || s.authorizeDurable(r.Context(), x, authority, row, contract, "batch", pinned.RetainedHousekeeping) != nil {
-				s.kernel.Entry.Refuse(x, w, fault.ServerError(http.StatusServiceUnavailable, "provider_resource_unavailable", "A batch in this list is unavailable."))
+		if spec.preCheck != nil {
+			if e := spec.preCheck(r.Context(), x, authority, row); e != nil {
+				s.kernel.Entry.Refuse(x, w, e)
 				return
 			}
 		}
-		obj, err := s.batchObject(r.Context(), row)
+		if row.Kind == spec.strictKind {
+			_, contract, readErr := s.kernel.Refs.ReadDurable(r.Context(), row.Kind, authority.ID, row.ID)
+			if readErr != nil || s.authorizeDurable(r.Context(), x, authority, row, contract, "batch", pinned.RetainedHousekeeping) != nil {
+				s.kernel.Entry.Refuse(x, w, fault.ServerError(http.StatusServiceUnavailable, "provider_resource_unavailable", "A "+spec.noun+" in this list is unavailable."))
+				return
+			}
+		}
+		obj, err := spec.project(r.Context(), row)
 		if err != nil {
-			s.kernel.Entry.Refuse(x, w, fault.ServerError(http.StatusServiceUnavailable, "provider_resource_unavailable", "A batch in this list could not be projected."))
+			s.kernel.Entry.Refuse(x, w, fault.ServerError(http.StatusServiceUnavailable, "provider_resource_unavailable", "A "+spec.noun+" in this list could not be projected."))
 			return
 		}
 		items = append(items, obj)
 		ids = append(ids, row.ID)
 	}
 	s.kernel.Settle.WriteStateJSON(w, x, listBody(items, ids, hasMore))
+}
+
+func (s surface) serveDurableResource(w http.ResponseWriter, r *http.Request, family wire.Format, baseKind, strictKind, noun string, use pinned.RetainedUse, preAdmit func(context.Context, *kernel.Run, keyauthority.Authority, *resources.Resource) (resourcehttp.ResourceTarget, bool, *fault.Error), op func(context.Context, *kernel.Run, keyauthority.Authority, *resources.Resource, *kernel.Pin, *routing.Route) *fault.Error) {
+	lookup := pinned.ResourceLookup{
+		Kind: refs.DurableKind(baseKind, r.PathValue("id")), ID: r.PathValue("id"),
+		Missing: "No " + noun + " with this identifier exists for this key.", Unreadable: "The " + noun + " mapping could not be read.",
+	}
+	s.pinned.ServeResource(w, r, family, false, s.kernel.Entry.StateBegin, func(ctx context.Context, x *kernel.Run, key keyauthority.Authority) (resourcehttp.ResourceTarget, *fault.Error) {
+		if lookup.Kind == strictKind && !key.Policy.AllowProviderState {
+			return resourcehttp.ResourceTarget{}, refs.ProviderStateForbidden()
+		}
+		resource, contract, err := s.kernel.Refs.ReadDurable(ctx, lookup.Kind, key.ID, lookup.ID)
+		if err != nil {
+			return resourcehttp.ResourceTarget{}, lookup.Fault(err)
+		}
+		if preAdmit != nil {
+			if target, handled, err := preAdmit(ctx, x, key, resource); handled {
+				return target, err
+			}
+		}
+		pin, route, failure := s.kernel.Retained.AdmitDurable(ctx, x, key, resource, contract, "batch", use)
+		return resourcehttp.ResourceTarget{Resource: resource, Pin: pin, Route: route}, failure
+	}, func(ctx context.Context, x *kernel.Run, key keyauthority.Authority, target resourcehttp.ResourceTarget) *fault.Error {
+		return op(ctx, x, key, target.Resource, target.Pin, target.Route)
+	})
+}
+
+func (s surface) batchCall(w http.ResponseWriter, r *http.Request, use pinned.RetainedUse, op func(context.Context, *kernel.Run, keyauthority.Authority, *resources.Resource, *kernel.Pin, *routing.Route) *fault.Error) {
+	s.serveDurableResource(w, r, wire.Batch, resources.KindBatch, resources.KindStrictBatch, "batch", use, nil, op)
+}
+
+func (s surface) listBatches(w http.ResponseWriter, r *http.Request) {
+	s.listResources(w, r, resourceListSpec{
+		family: wire.Batch, baseKind: resources.KindBatch, strictKind: resources.KindStrictBatch,
+		noun: "batch", project: s.batchObject,
+	})
 }
 
 func (s surface) getBatch(w http.ResponseWriter, r *http.Request) {
@@ -137,7 +168,7 @@ func storedAdapter(res *resources.Resource) (connectors.BatchAdapter, *fault.Err
 }
 
 func (s surface) cancelGeminiManagedBatch(ctx context.Context, x *kernel.Run, res *resources.Resource, p *kernel.Pin) *fault.Error {
-	endpoint, err := kernel.ResourceURL(p.Provider.Connector(), p.Model, upstream.JobsPath(connectors.BatchGeminiManaged, res.UpstreamID, true), nil)
+	endpoint, err := p.Provider.Connector().ResourceURL(p.Model, upstream.JobsPath(connectors.BatchGeminiManaged, res.UpstreamID, true), nil)
 	if err != nil {
 		return fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider address could not be resolved.")
 	}

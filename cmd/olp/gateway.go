@@ -1,10 +1,8 @@
 package main
 
 import (
-	"log/slog"
 	"os"
 
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
@@ -12,22 +10,9 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/respcache"
 	"github.com/tyk-swe/olp/internal/gateway/traces"
 	limitadmission "github.com/tyk-swe/olp/internal/limits/admission"
-	"github.com/tyk-swe/olp/internal/platform/concurrency"
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/usage/delivery"
 )
-
-type gatewayInputs struct {
-	config        Config
-	pool          *pgxpool.Pool
-	core          runtimeCore
-	inferencePool *concurrency.Pool
-	limiter       *limitadmission.Limiter
-	shared        *sharedLimits
-	outage        *limitadmission.OutagePolicyWatcher
-	accounting    *delivery.Delivery
-	log           *slog.Logger
-}
 
 type gatewayAssembly struct {
 	deps        kernel.Options
@@ -37,8 +22,8 @@ type gatewayAssembly struct {
 	probeConfig kernel.Config
 }
 
-func gatewayTemplates(in gatewayInputs) gatewayAssembly {
-	c, core, log := in.config, in.core, in.log
+func (f foundation) gatewayTemplates(accounting *delivery.Delivery) gatewayAssembly {
+	c, stores, core, log := f.config, f.stores, f.core, f.log
 	deps := kernel.Options{
 		Runtime: core.rt, Egress: core.policy, Getenv: os.Getenv, Log: log, Sink: events.LogSink{Log: log},
 		Digester: core.rt, BudgetAuthority: core.rt, TaskAttemptAdmitter: core.rt,
@@ -57,23 +42,23 @@ func gatewayTemplates(in gatewayInputs) gatewayAssembly {
 			MaxResponseBytes:   c.Egress.MaxResponseBytes,
 			MaxEventBytes:      c.Egress.MaxEventBytes,
 			TrustedProxies:     c.HTTP.TrustedProxyCIDRs,
-			AdmissionPool:      in.inferencePool,
+			AdmissionPool:      f.inferencePool,
 			Signer:             core.pluginHost,
 			Predicates:         core.pluginHost,
 		}
-		assembly.traces = &traces.Store{Pool: in.pool, Limiter: in.limiter, Auth: core.auth, Metrics: traces.NewMetrics()}
+		assembly.traces = &traces.Store{Pool: stores.pool, Limiter: stores.limiter, Auth: core.auth, Metrics: traces.NewMetrics()}
 		assembly.deps.Cache = respcache.New(core.responseCache)
 		assembly.deps.Business = core.business
-		if in.limiter != nil {
+		if stores.limiter != nil {
 			var outagePolicy func() limitadmission.OutagePolicy
-			if in.outage != nil {
-				outagePolicy = in.outage.Policy
+			if stores.outage != nil {
+				outagePolicy = stores.outage.Policy
 			}
 			// Control-only processes also execute playground requests.
-			assembly.deps.Admission = newAdmission(in, outagePolicy)
+			assembly.deps.Admission = f.newAdmission(accounting, outagePolicy)
 		}
 	}
-	if in.limiter != nil && (c.Mode == Worker || c.Mode == All) {
+	if stores.limiter != nil && (c.Mode == Worker || c.Mode == All) {
 		// The worker plane's health probes run through a gateway of their
 		// own: planned, gated, priced and emitted like any request.
 		assembly.probeConfig = kernel.Config{
@@ -84,21 +69,22 @@ func gatewayTemplates(in gatewayInputs) gatewayAssembly {
 			Signer:           core.pluginHost,
 		}
 		assembly.probeDeps.Business = core.business
-		assembly.probeDeps.Admission = newAdmission(in, nil)
+		assembly.probeDeps.Admission = f.newAdmission(accounting, nil)
 	}
 	return assembly
 }
 
-func newAdmission(in gatewayInputs, policy func() limitadmission.OutagePolicy) *quota.Admission {
-	admission := quota.NewAdmission(in.limiter, in.shared.Fleet, policy, in.log)
-	if in.accounting == nil {
+func (f foundation) newAdmission(accounting *delivery.Delivery, policy func() limitadmission.OutagePolicy) *quota.Admission {
+	stores := f.stores
+	admission := quota.NewAdmission(stores.limiter, stores.shared.Fleet, policy, f.log)
+	if accounting == nil {
 		return admission
 	}
-	resourceStore := resources.NewRetainedStore(in.pool)
-	admission.PendingCostAccountingReady = in.shared.Syncer.CheckOwnerAccounting
-	admission.PendingCostOwnersReady = in.shared.Syncer.CheckOwnersAccounting
+	resourceStore := resources.NewRetainedStore(stores.pool)
+	admission.PendingCostAccountingReady = stores.shared.Syncer.CheckOwnerAccounting
+	admission.PendingCostOwnersReady = stores.shared.Syncer.CheckOwnersAccounting
 	admission.PendingTokenAccountingReady = resourceStore.CheckPendingTokenOwner
 	admission.PendingTokenOwnersReady = resourceStore.CheckPendingTokenOwners
-	admission.CostAccountingReady = in.accounting.Check
+	admission.CostAccountingReady = accounting.Check
 	return admission
 }

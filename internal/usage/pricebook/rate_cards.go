@@ -82,15 +82,7 @@ func cardPrices(ctx context.Context, tx pgx.Tx, prices []rates.Price, currency s
 // insertCardPrice stores one explicit card rate; currency is the
 // installation's.
 func insertCardPrice(ctx context.Context, tx pgx.Tx, revisionID string, price rates.Price) error {
-	toolCalls, err := priceJSON(price.ToolCalls)
-	if err != nil {
-		return err
-	}
-	tiers, err := priceJSON(price.Tiers)
-	if err != nil {
-		return err
-	}
-	windows, err := priceJSON(price.Windows)
+	toolCalls, tiers, windows, err := marshalPriceComponents(price)
 	if err != nil {
 		return err
 	}

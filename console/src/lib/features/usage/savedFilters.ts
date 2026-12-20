@@ -37,7 +37,7 @@ const fields: Record<FilterScope, string[]> = {
   ]
 };
 
-export function filterSearch(scope: FilterScope, search: string): string {
+function filterSearch(scope: FilterScope, search: string): string {
   const source = new URLSearchParams(search);
   const target = new URLSearchParams();
   for (const field of fields[scope]) {

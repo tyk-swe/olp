@@ -31,8 +31,8 @@ type Services struct {
 	Runner       Runner
 	Ledger       Ledger
 	Authorizer   Authorizer
-	Research     ResearchLedger
-	ResearchAuth ResearchAuthorizer
+	Research     research.Ledger
+	ResearchAuth research.Authorizer
 }
 
 type Dependencies struct {
@@ -78,19 +78,19 @@ type Forwarder struct {
 }
 
 func resolveServices(services Services) Services {
-	research := services.Research
-	if research == nil {
-		research, _ = services.Ledger.(ResearchLedger)
+	researchLedger := services.Research
+	if researchLedger == nil {
+		researchLedger, _ = services.Ledger.(research.Ledger)
 	}
 	researchAuth := services.ResearchAuth
 	if researchAuth == nil {
-		researchAuth, _ = services.Authorizer.(ResearchAuthorizer)
+		researchAuth, _ = services.Authorizer.(research.Authorizer)
 	}
 	return Services{
 		Runner:       services.Runner,
 		Ledger:       services.Ledger,
 		Authorizer:   services.Authorizer,
-		Research:     research,
+		Research:     researchLedger,
 		ResearchAuth: researchAuth,
 	}
 }

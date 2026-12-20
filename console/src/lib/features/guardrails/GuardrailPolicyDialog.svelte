@@ -145,7 +145,7 @@
         {/each}
       </ol>
     {/if}
-    <div class="add">
+    <div class="self-start">
       <Button
         onclick={() => {
           draft.entries = [
@@ -180,9 +180,5 @@
 
   .remove-entry {
     margin-left: auto;
-  }
-
-  .add {
-    justify-self: start;
   }
 </style>

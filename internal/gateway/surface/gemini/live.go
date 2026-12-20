@@ -113,16 +113,9 @@ func (s liveSurface) admitLiveCaller(x *kernel.Run, r *http.Request) (keyauthori
 }
 
 func (t liveTurn) readSetup(ctx context.Context, client *websocket.Conn) (gemini.LiveSetup, []byte, int64, *routing.Route, *duplex.CloseError) {
-	limit := t.kernel.Entry.Config.MaxEventBytes
-	if limit <= 0 {
-		limit = 1 << 20
-	}
-	client.SetReadLimit(limit)
-	setupCtx, stopSetup := context.WithTimeout(ctx, kernel.RequestBodyTimeout)
-	messageType, initial, err := client.Read(setupCtx)
-	stopSetup()
-	if err != nil || (messageType != websocket.MessageText && messageType != websocket.MessageBinary) {
-		return gemini.LiveSetup{}, nil, limit, nil, duplex.PolicyClose(fault.InvalidRequest("invalid_live_setup", "Gemini Live requires a setup message first.", nil), "setup required")
+	initial, limit, ce := duplex.ReadSetupFrame(ctx, client, t.kernel.Entry.Config.MaxEventBytes, kernel.RequestBodyTimeout, "invalid_live_setup", "Gemini Live requires a setup message first.")
+	if ce != nil {
+		return gemini.LiveSetup{}, nil, limit, nil, ce
 	}
 	setup, err := gemini.ParseLiveSetup(initial, int(limit))
 	if err != nil || !ids.ValidRouteSlug(setup.Model) {

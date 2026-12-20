@@ -64,10 +64,6 @@ type Publication struct {
 	Retired    bool    `json:"retired"`
 }
 
-func ToolAlias(server, name string) string {
-	return ids.ToolAlias(server, name)
-}
-
 func (d Draft) Validate(kind string) error {
 	if !ids.Valid(d.ProjectID) {
 		return invalid("project_id", "Choose an owning project.")
@@ -94,7 +90,7 @@ func (d Draft) Validate(kind string) error {
 			if t.Classification != "" && t.Classification != "read_only" && t.Classification != "approval_required" {
 				return invalid("toolset", "Use a supported operator classification for each tool.")
 			}
-			if !ids.Valid(t.ServerID) || !ids.Valid(t.RevisionID) || !ids.ValidToolCatalogDigest(t.CatalogDigest) || len(t.Name) == 0 || len(t.Name) > 256 || t.Alias != ToolAlias(t.ServerID, t.Name) || seen[t.Alias] {
+			if !ids.Valid(t.ServerID) || !ids.Valid(t.RevisionID) || !ids.ValidToolCatalogDigest(t.CatalogDigest) || len(t.Name) == 0 || len(t.Name) > 256 || t.Alias != ids.ToolAlias(t.ServerID, t.Name) || seen[t.Alias] {
 				return invalid("toolset", "Use unique aliases and exact certified server revisions.")
 			}
 			seen[t.Alias] = true

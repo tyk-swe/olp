@@ -1,7 +1,6 @@
 package prompts
 
 import (
-	"slices"
 	"strconv"
 	"strings"
 
@@ -30,17 +29,17 @@ func defaults(family wire.Format, parameters *prompts.Parameters) []parameter {
 		return nil
 	}
 	maxField, topField := parameterNames(family)
-	return slices.Collect(func(yield func(parameter) bool) {
-		if parameters.Temperature != nil && !yield(parameter{name: "temperature", value: strconv.FormatFloat(*parameters.Temperature, 'g', -1, 64)}) {
-			return
-		}
-		if parameters.TopP != nil && !yield(parameter{name: topField, value: strconv.FormatFloat(*parameters.TopP, 'g', -1, 64)}) {
-			return
-		}
-		if parameters.MaxOutputTokens != nil {
-			yield(parameter{name: maxField, value: strconv.FormatInt(*parameters.MaxOutputTokens, 10)})
-		}
-	})
+	var out []parameter
+	if parameters.Temperature != nil {
+		out = append(out, parameter{name: "temperature", value: strconv.FormatFloat(*parameters.Temperature, 'g', -1, 64)})
+	}
+	if parameters.TopP != nil {
+		out = append(out, parameter{name: topField, value: strconv.FormatFloat(*parameters.TopP, 'g', -1, 64)})
+	}
+	if parameters.MaxOutputTokens != nil {
+		out = append(out, parameter{name: maxField, value: strconv.FormatInt(*parameters.MaxOutputTokens, 10)})
+	}
+	return out
 }
 
 func applyDefaults(doc oif.Document, family wire.Format, parameters *prompts.Parameters) (oif.Document, error) {
@@ -82,25 +81,19 @@ func mergeGeminiConfig(doc oif.Document) (oif.Document, error) {
 	if !hasSnake || config.Kind() != oif.Object || camel.Kind() != oif.Object {
 		return doc, nil
 	}
-	changes := slices.Collect(func(yield func(oif.Change) bool) {
-		if !yield(oif.Change{Pointer: "/generation_config", Remove: true, Origin: oif.ResourceBinding, Reason: "prompt parameter normalization"}) {
-			return
+	changes := []oif.Change{{Pointer: "/generation_config", Remove: true, Origin: oif.ResourceBinding, Reason: "prompt parameter normalization"}}
+	for _, member := range config.Members() {
+		name := geminiParameterName(member.Name)
+		if _, exists := camel.Lookup(name); exists {
+			continue
 		}
-		for _, member := range config.Members() {
-			name := geminiParameterName(member.Name)
-			if _, exists := camel.Lookup(name); exists {
+		if name != member.Name {
+			if _, exists := config.Lookup(name); exists {
 				continue
 			}
-			if name != member.Name {
-				if _, exists := config.Lookup(name); exists {
-					continue
-				}
-			}
-			if !yield(oif.Change{Pointer: oif.Pointer("/generationConfig", name), Value: member.Value.Raw(), Origin: oif.ResourceBinding, Reason: "prompt parameter normalization"}) {
-				return
-			}
 		}
-	})
+		changes = append(changes, oif.Change{Pointer: oif.Pointer("/generationConfig", name), Value: member.Value.Raw(), Origin: oif.ResourceBinding, Reason: "prompt parameter normalization"})
+	}
 	return oif.Apply(doc, changes)
 }
 
@@ -120,19 +113,18 @@ func normalizeGeminiFields(doc oif.Document) (oif.Document, error) {
 	if !exists || config.Kind() != oif.Object {
 		return doc, nil
 	}
-	changes := slices.Collect(func(yield func(oif.Change) bool) {
-		for _, field := range [][2]string{{"top_p", "topP"}, {"max_output_tokens", "maxOutputTokens"}} {
-			value, hasSnake := config.Lookup(field[0])
-			_, hasCamel := config.Lookup(field[1])
-			if !hasSnake || hasCamel {
-				continue
-			}
-			if !yield(oif.Change{Pointer: "/generationConfig/" + field[0], Remove: true, Origin: oif.ResourceBinding, Reason: "prompt parameter normalization"}) ||
-				!yield(oif.Change{Pointer: "/generationConfig/" + field[1], Value: value.Raw(), Origin: oif.ResourceBinding, Reason: "prompt parameter normalization"}) {
-				return
-			}
+	var changes []oif.Change
+	for _, field := range [][2]string{{"top_p", "topP"}, {"max_output_tokens", "maxOutputTokens"}} {
+		value, hasSnake := config.Lookup(field[0])
+		_, hasCamel := config.Lookup(field[1])
+		if !hasSnake || hasCamel {
+			continue
 		}
-	})
+		changes = append(changes,
+			oif.Change{Pointer: "/generationConfig/" + field[0], Remove: true, Origin: oif.ResourceBinding, Reason: "prompt parameter normalization"},
+			oif.Change{Pointer: "/generationConfig/" + field[1], Value: value.Raw(), Origin: oif.ResourceBinding, Reason: "prompt parameter normalization"},
+		)
+	}
 	return oif.Apply(doc, changes)
 }
 
@@ -143,13 +135,10 @@ func applyGeminiDefaults(doc oif.Document, family wire.Format, parameters *promp
 	}
 	config, exists := doc.Root().Lookup("generationConfig")
 	if !exists {
-		fields := slices.Collect(func(yield func(string) bool) {
-			for _, value := range defaults {
-				if !yield(strconv.Quote(value.name) + ":" + value.value) {
-					return
-				}
-			}
-		})
+		fields := make([]string, len(defaults))
+		for i, value := range defaults {
+			fields[i] = strconv.Quote(value.name) + ":" + value.value
+		}
 		return oif.Apply(doc, []oif.Change{{Pointer: "/generationConfig", Value: "{" + strings.Join(fields, ",") + "}", Origin: oif.ResourceBinding, Reason: "published prompt defaults"}})
 	}
 	if config.Kind() != oif.Object {
@@ -159,20 +148,17 @@ func applyGeminiDefaults(doc oif.Document, family wire.Format, parameters *promp
 }
 
 func applyDefaultFields(doc oif.Document, container oif.Value, prefix string, family wire.Format, defaults []parameter) (oif.Document, error) {
-	changes := slices.Collect(func(yield func(oif.Change) bool) {
-		for _, value := range defaults {
-			if _, exists := container.Lookup(value.name); exists {
+	var changes []oif.Change
+	for _, value := range defaults {
+		if _, exists := container.Lookup(value.name); exists {
+			continue
+		}
+		if family == wire.Chat && value.name == "max_tokens" {
+			if _, exists := container.Lookup("max_completion_tokens"); exists {
 				continue
 			}
-			if family == wire.Chat && value.name == "max_tokens" {
-				if _, exists := container.Lookup("max_completion_tokens"); exists {
-					continue
-				}
-			}
-			if !yield(oif.Change{Pointer: prefix + "/" + value.name, Value: value.value, Origin: oif.ResourceBinding, Reason: "published prompt defaults"}) {
-				return
-			}
 		}
-	})
+		changes = append(changes, oif.Change{Pointer: prefix + "/" + value.name, Value: value.value, Origin: oif.ResourceBinding, Reason: "published prompt defaults"})
+	}
 	return oif.Apply(doc, changes)
 }

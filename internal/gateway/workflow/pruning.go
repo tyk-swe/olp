@@ -3,7 +3,6 @@ package workflow
 import (
 	"context"
 	"encoding/json"
-	"maps"
 	"slices"
 	"time"
 
@@ -78,29 +77,23 @@ func (run *Run) pruneWithPolicies(ctx context.Context, request *wire.Request, po
 	if err != nil {
 		return nil, fault.Guardrail(err)
 	}
-	recoveryCalls := run.recoveryCalls
-	indexes := slices.Collect(func(yield func(int) bool) {
-		for index, candidate := range candidates {
-			if !candidate.ContainsCallID(recoveryCalls) && !yield(index) {
-				return
+	var indexes []int
+	var eligible []relevanceExchange
+	for index, candidate := range candidates {
+		if candidate.ContainsCallID(run.recoveryCalls) {
+			continue
+		}
+		var exchange relevanceExchange
+		for _, piece := range processedCandidates[index].PieceLocations(request.Family) {
+			if piece.Call {
+				exchange.Calls = append(exchange.Calls, surface.TextAt(piece.Pointer))
+			} else {
+				exchange.Results = append(exchange.Results, surface.TextAt(piece.Pointer))
 			}
 		}
-	})
-	eligible := slices.Collect(func(yield func(relevanceExchange) bool) {
-		for _, index := range indexes {
-			var exchange relevanceExchange
-			for _, piece := range processedCandidates[index].PieceLocations(request.Family) {
-				if piece.Call {
-					exchange.Calls = append(exchange.Calls, surface.TextAt(piece.Pointer))
-				} else {
-					exchange.Results = append(exchange.Results, surface.TextAt(piece.Pointer))
-				}
-			}
-			if !yield(exchange) {
-				return
-			}
-		}
-	})
+		indexes = append(indexes, index)
+		eligible = append(eligible, exchange)
+	}
 	pruneCtx, cancel := context.WithTimeout(ctx, time.Duration(policies[0].Revision.TimeoutMS)*time.Millisecond)
 	defer cancel()
 	var selected []int
@@ -154,13 +147,12 @@ func (run *Run) pruningInput(ctx context.Context, request *wire.Request) (*wire.
 	if err != nil {
 		return nil, nil, fault.Guardrail(err)
 	}
-	system := slices.Collect(func(yield func(string) bool) {
-		for _, segment := range input.Segments {
-			if segment.Role == "system" && !yield(segment.Text) {
-				return
-			}
+	var system []string
+	for _, segment := range input.Segments {
+		if segment.Role == "system" {
+			system = append(system, segment.Text)
 		}
-	})
+	}
 	return processed, system, nil
 }
 
@@ -207,28 +199,21 @@ func pruningSurfaceError(policy guardrails.TypeSafePolicy, err error) ([]int, *f
 }
 
 func buildPruningBody(slug string, request *wire.Request, system []string, candidates []relevanceExchange) ([]byte, error) {
+	exchanges := make(map[string]relevanceExchange, len(candidates))
+	questions := make(map[string]pruningQuestion, len(candidates))
+	for index, candidate := range candidates {
+		name := protocols.WorkflowExchangeName(index)
+		exchanges[name] = candidate
+		questions[name] = pruningQuestion{Type: "noul", Instructions: "Is the completed tool exchange " + name + " relevant to the current task?"}
+	}
 	state, err := json.Marshal(struct {
 		Task      string                       `json:"task"`
 		System    []string                     `json:"system,omitempty"`
 		Exchanges map[string]relevanceExchange `json:"exchanges"`
-	}{Task: protocols.WorkflowPruningTask(request, guardrails.MaxContentBytes), System: system, Exchanges: maps.Collect(func(yield func(string, relevanceExchange) bool) {
-		for index, candidate := range candidates {
-			if !yield(protocols.WorkflowExchangeName(index), candidate) {
-				return
-			}
-		}
-	})})
+	}{Task: protocols.WorkflowPruningTask(request, guardrails.MaxContentBytes), System: system, Exchanges: exchanges})
 	if err != nil {
 		return nil, err
 	}
-	questions := maps.Collect(func(yield func(string, pruningQuestion) bool) {
-		for index := range candidates {
-			name := protocols.WorkflowExchangeName(index)
-			if !yield(name, pruningQuestion{Type: "noul", Instructions: "Is the completed tool exchange " + name + " relevant to the current task?"}) {
-				return
-			}
-		}
-	})
 	return json.Marshal(pruningRequest{Model: slug, State: string(state), Questions: questions})
 }
 
@@ -237,17 +222,15 @@ func parsePruningSelection(raw []byte, count int, policy guardrails.TypeSafePoli
 	if json.Unmarshal(raw, &decoded) != nil || len(decoded.Answers) != count {
 		return pruningSurfaceError(policy, guardrails.ErrSurface)
 	}
+	var drop []int
 	for index := range count {
 		answer, exists := decoded.Answers[protocols.WorkflowExchangeName(index)]
 		if !exists || answer.Type != "noul" || answer.Noul == nil || *answer.Noul < 0 || *answer.Noul > 1 {
 			return pruningSurfaceError(policy, guardrails.ErrSurface)
 		}
-	}
-	return slices.Collect(func(yield func(int) bool) {
-		for index := range count {
-			if *decoded.Answers[protocols.WorkflowExchangeName(index)].Noul < 0.2 && !yield(index) {
-				return
-			}
+		if *answer.Noul < 0.2 {
+			drop = append(drop, index)
 		}
-	}), nil
+	}
+	return drop, nil
 }
