@@ -19,8 +19,11 @@ func ParseUsage(body []byte, now time.Time) (code.Allowance, bool) {
 		return code.Allowance{}, false
 	}
 	root := document.Root()
-	plan, present, valid := member(root, "plan_type")
-	if !valid || !present {
+	if root.Kind() != oif.Object {
+		return code.Allowance{}, false
+	}
+	plan, present := root.Lookup("plan_type")
+	if !present {
 		return code.Allowance{}, false
 	}
 	if text, ok := plan.Text(); !ok || text == "" {
@@ -34,37 +37,20 @@ func ParseUsage(body []byte, now time.Time) (code.Allowance, bool) {
 	if !ok {
 		return code.Allowance{}, false
 	}
-	additional, present, valid := member(root, "additional_rate_limits")
-	if !valid {
-		return code.Allowance{}, false
-	}
+	additional, present := root.Lookup("additional_rate_limits")
 	if present && additional.Kind() != oif.Null && additional.Kind() != oif.Array {
 		return code.Allowance{}, false
 	}
-	type parsedWindows struct {
-		windows []code.AllowanceWindow
-		valid   bool
-	}
-	additionalResults := slices.Collect(func(yield func(parsedWindows) bool) {
-		for _, entry := range additional.Elements() {
-			entryWindows, usable, entryOK := additionalWindows(entry, now)
-			if (!entryOK || usable) && !yield(parsedWindows{windows: entryWindows, valid: entryOK}) {
-				return
-			}
+	var extra []code.AllowanceWindow
+	for _, entry := range additional.Elements() {
+		entryWindows, usable, entryOK := additionalWindows(entry, now)
+		if !entryOK {
+			return code.Allowance{}, false
 		}
-	})
-	if slices.ContainsFunc(additionalResults, func(result parsedWindows) bool { return !result.valid }) {
-		return code.Allowance{}, false
-	}
-	extra := slices.Collect(func(yield func(code.AllowanceWindow) bool) {
-		for _, result := range additionalResults {
-			for _, window := range result.windows {
-				if !yield(window) {
-					return
-				}
-			}
+		if usable {
+			extra = append(extra, entryWindows...)
 		}
-	})
+	}
 	allowance := code.Allowance{ObservedAt: now, Windows: slices.Concat(windows, extra), Credits: credits}
 	allowance.Normalize()
 	if len(allowance.Windows) == 0 && allowance.Credits == nil || allowance.Validate() != nil {
@@ -73,29 +59,8 @@ func ParseUsage(body []byte, now time.Time) (code.Allowance, bool) {
 	return allowance, true
 }
 
-func member(object oif.Value, name string) (oif.Value, bool, bool) {
-	if object.Kind() != oif.Object {
-		return oif.Value{}, false, false
-	}
-	found := oif.Value{}
-	present := false
-	for _, entry := range object.Members() {
-		if entry.Name != name {
-			continue
-		}
-		if present {
-			return oif.Value{}, false, false
-		}
-		found, present = entry.Value, true
-	}
-	return found, present, true
-}
-
 func rateLimitWindows(parent oif.Value, limit string, now time.Time) ([]code.AllowanceWindow, bool) {
-	value, present, valid := member(parent, "rate_limit")
-	if !valid {
-		return nil, false
-	}
+	value, present := parent.Lookup("rate_limit")
 	if !present || value.Kind() == oif.Null {
 		return nil, true
 	}
@@ -103,17 +68,14 @@ func rateLimitWindows(parent oif.Value, limit string, now time.Time) ([]code.All
 		return nil, false
 	}
 	for _, name := range []string{"allowed", "limit_reached"} {
-		flag, flagPresent, flagValid := member(value, name)
-		if !flagValid || !flagPresent || flag.Kind() != oif.Boolean {
+		flag, flagPresent := value.Lookup(name)
+		if !flagPresent || flag.Kind() != oif.Boolean {
 			return nil, false
 		}
 	}
 	windows := []code.AllowanceWindow{}
 	for _, name := range []string{"primary", "secondary"} {
-		snapshot, snapshotPresent, snapshotValid := member(value, name+"_window")
-		if !snapshotValid {
-			return nil, false
-		}
+		snapshot, snapshotPresent := value.Lookup(name + "_window")
 		if !snapshotPresent || snapshot.Kind() == oif.Null {
 			continue
 		}
@@ -130,16 +92,13 @@ func additionalWindows(entry oif.Value, now time.Time) ([]code.AllowanceWindow, 
 	if entry.Kind() != oif.Object {
 		return nil, false, false
 	}
-	name, present, valid := member(entry, "limit_name")
-	if !valid {
-		return nil, false, false
-	}
+	name, present := entry.Lookup("limit_name")
 	text, isText := name.Text()
 	limit, validLimit := code.NormalizeLimitID(text)
 	if !present || !isText || !validLimit {
 		return nil, false, true
 	}
-	if feature, featurePresent, featureValid := member(entry, "metered_feature"); !featureValid || featurePresent && feature.Kind() != oif.String {
+	if feature, featurePresent := entry.Lookup("metered_feature"); featurePresent && feature.Kind() != oif.String {
 		return nil, false, false
 	}
 	windows, ok := rateLimitWindows(entry, limit, now)
@@ -200,9 +159,9 @@ func optionalInt64(object oif.Value, name string) (int64, bool, bool) {
 }
 
 func parseIntMember(object oif.Value, name string, bitSize int) (int64, bool, bool) {
-	value, present, valid := member(object, name)
-	if !valid || !present {
-		return 0, present, valid
+	value, present := object.Lookup(name)
+	if !present {
+		return 0, false, true
 	}
 	if value.Kind() != oif.Number {
 		return 0, true, false
@@ -212,10 +171,7 @@ func parseIntMember(object oif.Value, name string, bitSize int) (int64, bool, bo
 }
 
 func usageCredits(root oif.Value, now time.Time) (*code.Credits, bool) {
-	value, present, valid := member(root, "credits")
-	if !valid {
-		return nil, false
-	}
+	value, present := root.Lookup("credits")
 	if !present || value.Kind() == oif.Null {
 		return nil, true
 	}
@@ -224,17 +180,14 @@ func usageCredits(root oif.Value, now time.Time) (*code.Credits, bool) {
 	}
 	flags := map[string]bool{}
 	for _, name := range []string{"has_credits", "unlimited"} {
-		flag, flagPresent, flagValid := member(value, name)
-		if !flagValid || !flagPresent || flag.Kind() != oif.Boolean {
+		flag, flagPresent := value.Lookup(name)
+		if !flagPresent || flag.Kind() != oif.Boolean {
 			return nil, false
 		}
 		flags[name] = flag.Raw() == "true"
 	}
 	credits := &code.Credits{HasCredits: flags["has_credits"], Unlimited: flags["unlimited"], ObservedAt: now}
-	balance, balancePresent, balanceValid := member(value, "balance")
-	if !balanceValid {
-		return nil, false
-	}
+	balance, balancePresent := value.Lookup("balance")
 	if balancePresent && balance.Kind() != oif.Null {
 		text, ok := balance.Text()
 		if !ok {

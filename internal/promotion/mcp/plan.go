@@ -18,7 +18,7 @@ const (
 	planDetail  = "Apply registration changes and keep the local tool catalog until explicit certification."
 )
 
-func readCredential(ctx context.Context, q secrets.RowQuerier, vault promotion.Vault, id string) ([]byte, error) {
+func readCredential(ctx context.Context, q database.Queryer, vault promotion.Vault, id string) ([]byte, error) {
 	return vault.Keys.Read(ctx, q, vault.Installation, id, secrets.MCPCredential)
 }
 

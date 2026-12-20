@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ProviderProfilePlugin } from './providerProfiles.js';
 import { providerProfile } from '#lib/features/providers/test/fixtures.js';
-import { dialectSurface, operationFields, pluginProfileGroups, vendorSpeaks } from './profiles.js';
+import { operationFields, pluginProfileGroups, vendorSpeaks } from './profiles.js';
 
 const plugin: ProviderProfilePlugin = { digest: 'digest-a', name: 'Connector', version: '1' };
 const profile = providerProfile({
@@ -32,15 +32,6 @@ describe('provider profiles', () => {
     expect(vendorSpeaks(profile, [])).toBe(true);
     expect(vendorSpeaks(profile, undefined)).toBe(true);
     expect(vendorSpeaks({ dialect: 'embeddings' }, [])).toBe(true);
-  });
-
-  it.each([
-    ['anthropic-messages', 'anthropic'],
-    ['gemini-generate-content', 'gemini'],
-    ['openai-responses', 'openai'],
-    [undefined, 'openai']
-  ] as const)('uses the native surface for %s', (dialect, surface) => {
-    expect(dialectSurface(dialect)).toBe(surface);
   });
 
   it('uses the selected operation schema for configuration fields', () => {

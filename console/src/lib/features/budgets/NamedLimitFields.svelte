@@ -5,9 +5,9 @@
   import { namedLimitEditors, namedLimitRow, type NamedLimitKind, type NamedLimitRow } from './namedLimits';
   let {
     form = $bindable(),
-    kind,
+    kind = 'template',
     disabled = false
-  }: { form: NamedLimitRow[]; kind: NamedLimitKind; disabled?: boolean } = $props();
+  }: { form: NamedLimitRow[]; kind?: NamedLimitKind; disabled?: boolean } = $props();
   const editor = $derived(namedLimitEditors[kind]);
 </script>
 

@@ -1,6 +1,7 @@
 package release
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"sync"
@@ -58,7 +59,7 @@ func (c *externalCredentials) read(ctx context.Context, resolver ExternalSecrets
 			}
 			entry.lastUsed = time.Now()
 			if len(entry.value) > 0 && time.Now().Before(entry.expires) {
-				value := append([]byte(nil), entry.value...)
+				value := bytes.Clone(entry.value)
 				c.mu.Unlock()
 				return value, nil
 			}
@@ -112,7 +113,7 @@ func (c *externalCredentials) read(ctx context.Context, resolver ExternalSecrets
 		}
 		c.mu.Lock()
 		if err == nil {
-			entry.value = append([]byte(nil), value...)
+			entry.value = bytes.Clone(value)
 			entry.expires = time.Now().Add(externalCredentialTTL)
 		} else {
 			entry.expires = time.Now().Add(PollInterval)

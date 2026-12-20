@@ -2,7 +2,7 @@ import type { MediaJobFilters } from '#lib/features/media/api.js';
 import { MEDIA_JOB_LIFECYCLES, MEDIA_JOB_STATES } from '#lib/management/enums.js';
 import { MEDIA_JOB_PAGE_SIZE } from '#lib/management/pageSizes.js';
 import { filteredUrlList } from '#lib/listing/filteredUrlList.js';
-import { preservedTime, rangeProblem, timeProblem } from '#lib/listing/filters.js';
+import { buildFilterQuery, timeRangeProblem } from '#lib/listing/filters.js';
 import type { FilteredListState } from '#lib/listing/pagination.js';
 
 export type MediaJobForm = {
@@ -29,16 +29,11 @@ const params = {
 } as const;
 
 export function mediaJobFilters(state: MediaJobForm, applied?: MediaJobQuery): MediaJobQuery {
-  return {
+  return buildFilterQuery<MediaJobForm, MediaJobQuery>(state, params, {
     limit: MEDIA_JOB_PAGE_SIZE,
-    route: state.route.trim() || undefined,
-    state: state.jobState || undefined,
-    lifecycle: state.lifecycle || undefined,
-    api_key_id: state.apiKeyId.trim() || undefined,
-    provider_id: state.providerId.trim() || undefined,
-    created_after: preservedTime(state.createdAfter, applied?.created_after),
-    created_before: preservedTime(state.createdBefore, applied?.created_before)
-  };
+    timeFields: ['createdAfter', 'createdBefore'],
+    applied
+  });
 }
 
 export function mediaJobTone(state: string): 'success' | 'warning' | 'danger' {
@@ -65,16 +60,14 @@ export function mediaJobProblem(form: MediaJobForm, fromUrl = false, applied?: M
     return `Unknown media-job state: ${form.jobState}`;
   if (form.lifecycle && !(MEDIA_JOB_LIFECYCLES as readonly string[]).includes(form.lifecycle))
     return `Unknown media-job lifecycle: ${form.lifecycle}`;
-  const times = timeProblem(
-    [
-      [form.createdAfter, 'Created after'],
-      [form.createdBefore, 'Created before']
-    ],
-    fromUrl
+  return timeRangeProblem(
+    form.createdAfter,
+    form.createdBefore,
+    ['Created after', 'Created before'],
+    'Created before must be later than created after.',
+    fromUrl,
+    [applied?.created_after, applied?.created_before]
   );
-  if (times) return times;
-  const query = mediaJobFilters(form, applied);
-  return rangeProblem(query.created_after, query.created_before, 'Created before must be later than created after.');
 }
 
 const mediaJobUrlList = filteredUrlList<MediaJobForm, MediaJobQuery>({

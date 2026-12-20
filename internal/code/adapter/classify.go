@@ -75,8 +75,7 @@ func classifyCodex(endpoint Endpoint, status int, body []byte, headers http.Head
 		return Classification{}, false
 	case http.StatusTooManyRequests:
 		if hasDoc {
-			if slices.Contains([]string{"usage_limit_reached", "usage_limit_exceeded", "quota_exceeded", "insufficient_quota"}, errType) ||
-				slices.Contains([]string{"usage_limit_reached", "usage_limit_exceeded", "quota_exceeded", "insufficient_quota"}, errCode) {
+			if _, ok := matchErrorCode([]string{"usage_limit_reached", "usage_limit_exceeded", "quota_exceeded", "insufficient_quota"}, errType, errCode); ok {
 				notExecuted := false
 				if single {
 					outcome := (upstream.Classifier{AtMostOnce: true}).Classify(upstream.Evidence{Reached: true, Status: status, Error: &wire.UpstreamError{Type: typeName, Code: code}})
@@ -88,20 +87,17 @@ func classifyCodex(endpoint Endpoint, status int, body []byte, headers http.Head
 				}
 				return Classification{Class: codemode.CooldownQuota, Scope: ScopeCredential, RetryAt: rejectionRetryAt(document, headers, now), Envelope: envelope, NotExecuted: notExecuted}, true
 			}
-			if slices.Contains([]string{"turn_rate_limit_exceeded", "model_at_capacity", "model_is_at_capacity"}, errType) ||
-				slices.Contains([]string{"turn_rate_limit_exceeded", "model_at_capacity", "model_is_at_capacity"}, errCode) {
+			if _, ok := matchErrorCode([]string{"turn_rate_limit_exceeded", "model_at_capacity", "model_is_at_capacity"}, errType, errCode); ok {
 				envelope := "codex_model_at_capacity"
 				if errType == "turn_rate_limit_exceeded" || errCode == "turn_rate_limit_exceeded" {
 					envelope = "codex_turn_rate_limit_exceeded"
 				}
 				return Classification{Class: codemode.CooldownCapacity, Scope: ScopeModel, RetryAt: rejectionRetryAt(document, headers, now), Envelope: envelope}, true
 			}
-			if slices.Contains([]string{"concurrency_limit_exceeded", "too_many_concurrent_requests"}, errType) ||
-				slices.Contains([]string{"concurrency_limit_exceeded", "too_many_concurrent_requests"}, errCode) {
+			if _, ok := matchErrorCode([]string{"concurrency_limit_exceeded", "too_many_concurrent_requests"}, errType, errCode); ok {
 				return Classification{Class: codemode.CooldownConcurrency, Scope: ScopeCredential, RetryAt: rejectionRetryAt(document, headers, now), Envelope: "codex_concurrency_limit_exceeded"}, true
 			}
-			if slices.Contains([]string{"rate_limit_exceeded", "too_many_requests", "requests_limit_exceeded"}, errType) ||
-				slices.Contains([]string{"rate_limit_exceeded", "too_many_requests", "requests_limit_exceeded"}, errCode) {
+			if _, ok := matchErrorCode([]string{"rate_limit_exceeded", "too_many_requests", "requests_limit_exceeded"}, errType, errCode); ok {
 				return Classification{Class: codemode.CooldownRate, Scope: ScopeCredential, EvictEdgePool: true, RetryAt: rejectionRetryAt(document, headers, now), Envelope: "codex_rate_limit_exceeded"}, true
 			}
 		}
@@ -115,8 +111,7 @@ func classifyCodex(endpoint Endpoint, status int, body []byte, headers http.Head
 		}
 		return Classification{}, false
 	case http.StatusServiceUnavailable, 529:
-		if hasDoc && (slices.Contains([]string{"server_overloaded", "overloaded", "service_unavailable"}, errType) ||
-			slices.Contains([]string{"server_overloaded", "overloaded", "service_unavailable"}, errCode)) {
+		if _, ok := matchErrorCode([]string{"server_overloaded", "overloaded", "service_unavailable"}, errType, errCode); hasDoc && ok {
 			return Classification{
 				Class:    codemode.CooldownCapacity,
 				Scope:    ScopeModel,

@@ -3,6 +3,7 @@ package duplex
 import (
 	"context"
 	"net/http"
+	"time"
 
 	"github.com/coder/websocket"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
@@ -27,6 +28,21 @@ func FailClose(client *websocket.Conn, e *CloseError) *fault.Error {
 
 func CloseNormally(peer Peer) {
 	_ = peer.Close(websocket.StatusNormalClosure, "")
+}
+
+func ReadSetupFrame(ctx context.Context, client *websocket.Conn, maxEventBytes int64, timeout time.Duration, code, message string) ([]byte, int64, *CloseError) {
+	limit := maxEventBytes
+	if limit <= 0 {
+		limit = 1 << 20
+	}
+	client.SetReadLimit(limit)
+	setupCtx, stopSetup := context.WithTimeout(ctx, timeout)
+	messageType, initial, err := client.Read(setupCtx)
+	stopSetup()
+	if err != nil || (messageType != websocket.MessageText && messageType != websocket.MessageBinary) {
+		return nil, limit, PolicyClose(fault.InvalidRequest(code, message, nil), "setup required")
+	}
+	return initial, limit, nil
 }
 
 type SessionHandshake struct {

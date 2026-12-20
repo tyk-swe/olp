@@ -112,7 +112,7 @@ const cooldownClassLabels: Record<CodeCooldown['class'], string> = {
   concurrency: 'Concurrency'
 };
 
-export function cooldownClassLabel(cooldownClass: CodeCooldown['class']): string {
+function cooldownClassLabel(cooldownClass: CodeCooldown['class']): string {
   return cooldownClassLabels[cooldownClass];
 }
 

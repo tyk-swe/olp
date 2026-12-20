@@ -18,8 +18,6 @@ import (
 	"github.com/tyk-swe/olp/internal/platform/database"
 )
 
-type MeteringDeliveryOutcome = contract.MeteringDeliveryLookupOutcome
-
 const (
 	MeteringPending              = contract.MeteringDeliveryLookupOutcomePending
 	MeteringRetrying             = contract.MeteringDeliveryLookupOutcomeRetrying
@@ -30,16 +28,16 @@ const (
 )
 
 type MeteringDelivery struct {
-	SinkID        string                  `json:"export_sink_id"`
-	AttemptID     string                  `json:"attempt_id"`
-	Outcome       MeteringDeliveryOutcome `json:"outcome"`
-	EventID       *string                 `json:"event_id"`
-	LastErrorCode *string                 `json:"last_error_code"`
-	Attempts      *int                    `json:"attempts"`
-	OccurredAt    *time.Time              `json:"occurred_at"`
-	QueuedAt      *time.Time              `json:"queued_at"`
-	LastAttemptAt *time.Time              `json:"last_attempt_at"`
-	SettledAt     *time.Time              `json:"settled_at"`
+	SinkID        string                                 `json:"export_sink_id"`
+	AttemptID     string                                 `json:"attempt_id"`
+	Outcome       contract.MeteringDeliveryLookupOutcome `json:"outcome"`
+	EventID       *string                                `json:"event_id"`
+	LastErrorCode *string                                `json:"last_error_code"`
+	Attempts      *int                                   `json:"attempts"`
+	OccurredAt    *time.Time                             `json:"occurred_at"`
+	QueuedAt      *time.Time                             `json:"queued_at"`
+	LastAttemptAt *time.Time                             `json:"last_attempt_at"`
+	SettledAt     *time.Time                             `json:"settled_at"`
 }
 
 const (
@@ -51,7 +49,7 @@ const (
  FROM olp.metering_delivery_receipts WHERE sink_id=$1 AND attempt_id=$2`
 )
 
-func pendingOutcome(attempts int, deliveredAt, rejectedAt *time.Time, sendMayHaveOccurred bool) MeteringDeliveryOutcome {
+func pendingOutcome(attempts int, deliveredAt, rejectedAt *time.Time, sendMayHaveOccurred bool) contract.MeteringDeliveryLookupOutcome {
 	switch {
 	case deliveredAt != nil:
 		return MeteringAccepted
@@ -134,7 +132,7 @@ func (r liveRow) delivery(sinkID, attemptID string) MeteringDelivery {
 	}
 }
 
-func unlessAccepted(outcome MeteringDeliveryOutcome, code *string) *string {
+func unlessAccepted(outcome contract.MeteringDeliveryLookupOutcome, code *string) *string {
 	if outcome == MeteringAccepted {
 		return nil
 	}
@@ -144,7 +142,7 @@ func unlessAccepted(outcome MeteringDeliveryOutcome, code *string) *string {
 type receiptRow struct {
 	eventID       string
 	projectID     *string
-	outcome       MeteringDeliveryOutcome
+	outcome       contract.MeteringDeliveryLookupOutcome
 	lastErrorCode *string
 	attempts      int
 	occurredAt    time.Time

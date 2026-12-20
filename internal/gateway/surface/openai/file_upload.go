@@ -304,7 +304,7 @@ func (u batchFileUpload) send(ctx context.Context, sending providerUpload) (prov
 	if u.adapter == connectors.BatchTogether {
 		filePath = "files/upload"
 	}
-	endpoint, err := kernel.ResourceURL(p.Provider.Connector(), p.Model, filePath, nil)
+	endpoint, err := p.Provider.Connector().ResourceURL(p.Model, filePath, nil)
 	if err != nil {
 		return providerFile{}, fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider address could not be resolved.")
 	}

@@ -92,7 +92,7 @@ func (s surface) createBatch(w http.ResponseWriter, r *http.Request) {
 		s.kernel.Entry.Refuse(x, w, fault.InvalidRequest("invalid_request", "The request body is invalid.", nil))
 		return
 	}
-	endpoint, urlErr := kernel.ResourceURL(p.Provider.Connector(), p.Model, "messages/batches", nil)
+	endpoint, urlErr := p.Provider.Connector().ResourceURL(p.Model, "messages/batches", nil)
 	if urlErr != nil {
 		s.kernel.Entry.Refuse(x, w, fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider address could not be resolved."))
 		return
@@ -258,7 +258,7 @@ func (s surface) deleteBatch(w http.ResponseWriter, r *http.Request) {
 
 func (s surface) batchResults(w http.ResponseWriter, r *http.Request) {
 	s.batchCall(w, r, pinned.RetainedRetrieval, func(ctx context.Context, x *kernel.Run, _ keyauthority.Authority, res *resources.Resource, p *kernel.Pin) *fault.Error {
-		endpoint, err := kernel.ResourceURL(p.Provider.Connector(), p.Model, "messages/batches/"+url.PathEscape(res.UpstreamID)+"/results", nil)
+		endpoint, err := p.Provider.Connector().ResourceURL(p.Model, "messages/batches/"+url.PathEscape(res.UpstreamID)+"/results", nil)
 		if err != nil {
 			return fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider address could not be resolved.")
 		}

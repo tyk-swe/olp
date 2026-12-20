@@ -19,27 +19,22 @@ func (s *Snapshot) Clone() *Snapshot {
 	}
 	out := &Snapshot{Commitments: maps.Clone(s.Commitments), Generation: s.Generation, Providers: maps.Clone(s.Providers), Routes: maps.Clone(s.Routes), CodeRoutes: maps.Clone(s.CodeRoutes), CodeConnections: maps.Clone(s.CodeConnections), CodePaidConnections: maps.Clone(s.CodePaidConnections), InstallationPolicy: s.InstallationPolicy.Clone(), KeyPolicies: maps.Clone(s.KeyPolicies)}
 	out.Guardrails = s.Guardrails.Clone()
-	out.MCPServers = slices.Collect(func(yield func(MCPServer) bool) {
-		for _, server := range s.MCPServers {
-			if !yield(MCPServer{
-				ID: server.ID, ProjectID: server.ProjectID, RevisionID: server.RevisionID, Endpoint: server.Endpoint,
-				Transport: server.Transport, Protocol: server.Protocol, Digest: server.Digest,
-				CredentialID: ptr.Clone(server.CredentialID), UnitPrice: ptr.Clone(server.UnitPrice), ToolPrices: maps.Clone(server.ToolPrices),
-				OAuth: server.OAuth.Clone(), Delegation: server.Delegation.Clone(), Stdio: server.Stdio.Clone(),
-				CallsPerMinute: server.CallsPerMinute, MaxConcurrency: server.MaxConcurrency,
-				PerKeyCallsPerMinute: server.PerKeyCallsPerMinute, PerKeyMaxConcurrency: server.PerKeyMaxConcurrency,
-				Tools: slices.Collect(func(yieldTool func(MCPTool) bool) {
-					for _, tool := range server.Tools {
-						if !yieldTool(MCPTool{Name: tool.Name, Description: tool.Description, InputSchema: slices.Clone(tool.InputSchema)}) {
-							return
-						}
-					}
-				}),
-			}) {
-				return
-			}
+	out.MCPServers = make([]MCPServer, 0, len(s.MCPServers))
+	for _, server := range s.MCPServers {
+		tools := make([]MCPTool, 0, len(server.Tools))
+		for _, tool := range server.Tools {
+			tools = append(tools, MCPTool{Name: tool.Name, Description: tool.Description, InputSchema: slices.Clone(tool.InputSchema)})
 		}
-	})
+		out.MCPServers = append(out.MCPServers, MCPServer{
+			ID: server.ID, ProjectID: server.ProjectID, RevisionID: server.RevisionID, Endpoint: server.Endpoint,
+			Transport: server.Transport, Protocol: server.Protocol, Digest: server.Digest,
+			CredentialID: ptr.Clone(server.CredentialID), UnitPrice: ptr.Clone(server.UnitPrice), ToolPrices: maps.Clone(server.ToolPrices),
+			OAuth: server.OAuth.Clone(), Delegation: server.Delegation.Clone(), Stdio: server.Stdio.Clone(),
+			CallsPerMinute: server.CallsPerMinute, MaxConcurrency: server.MaxConcurrency,
+			PerKeyCallsPerMinute: server.PerKeyCallsPerMinute, PerKeyMaxConcurrency: server.PerKeyMaxConcurrency,
+			Tools: tools,
+		})
+	}
 	out.AgentPublications = slices.Clone(s.AgentPublications)
 	for i, v := range out.AgentPublications {
 		out.AgentPublications[i] = agent.CloneRevision(v)

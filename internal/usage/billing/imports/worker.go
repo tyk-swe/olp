@@ -62,11 +62,6 @@ func (w *Worker) Run(ctx context.Context) {
 	})
 }
 
-func (w *Worker) Pass(ctx context.Context) error {
-	_, err := w.pass(ctx)
-	return err
-}
-
 func (w *Worker) pass(ctx context.Context) (bool, error) {
 	for n := range claimBatch {
 		r, found, err := claim(ctx, w.deps.Pool)

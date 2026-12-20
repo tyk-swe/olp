@@ -36,48 +36,30 @@ func computeClaudeBuildHash(firstUserText, version string) string {
 	return hex.EncodeToString(sum[:])[:3]
 }
 
-func generateBillingHeader(cchSigning bool, version, firstUserText, entrypoint, workload string, isSubagent bool, prevReq, promptID, turnOrigin string) string {
-	if entrypoint == "" {
-		entrypoint = "cli"
-	}
-	if version == "" {
-		version = code.ClaudeCLIVersion
-	}
-	buildHash := computeClaudeBuildHash(firstUserText, version)
+func generateBillingHeader(firstUserText string, isSubagent bool, prevReq, promptID, turnOrigin string) string {
+	buildHash := computeClaudeBuildHash(firstUserText, code.ClaudeCLIVersion)
 	var b strings.Builder
 	b.WriteString(billingHeaderPrefix)
 	b.WriteString(" cc_version=")
-	b.WriteString(version)
+	b.WriteString(code.ClaudeCLIVersion)
 	b.WriteByte('.')
 	b.WriteString(buildHash)
-	b.WriteString("; cc_entrypoint=")
-	b.WriteString(entrypoint)
-	b.WriteByte(';')
-	if cchSigning {
-		b.WriteString(" cch=00000;")
-	}
-	if workload != "" {
-		b.WriteString(" cc_workload=")
-		b.WriteString(workload)
-		b.WriteByte(';')
-	}
+	b.WriteString("; cc_entrypoint=cli; cch=00000;")
 	if isSubagent {
 		b.WriteString(" cc_is_subagent=true;")
 	}
-	if cchSigning {
-		if prevReq != "" {
-			b.WriteString(" cc_prev_req=")
-			b.WriteString(prevReq)
-			b.WriteByte(';')
-		}
-		if promptID != "" {
-			b.WriteString(" cc_prompt_id=")
-			b.WriteString(promptID)
-			b.WriteByte(';')
-		}
-		if turnOrigin == "human" {
-			b.WriteString(" cc_turn_origin=human;")
-		}
+	if prevReq != "" {
+		b.WriteString(" cc_prev_req=")
+		b.WriteString(prevReq)
+		b.WriteByte(';')
+	}
+	if promptID != "" {
+		b.WriteString(" cc_prompt_id=")
+		b.WriteString(promptID)
+		b.WriteByte(';')
+	}
+	if turnOrigin == "human" {
+		b.WriteString(" cc_turn_origin=human;")
 	}
 	return b.String()
 }

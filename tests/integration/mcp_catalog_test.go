@@ -24,6 +24,7 @@ import (
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/contract"
 	"github.com/tyk-swe/olp/internal/domain/agent"
+	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/limits/debits"
 	"github.com/tyk-swe/olp/internal/mcp/accounting"
 	"github.com/tyk-swe/olp/internal/mcp/messages"
@@ -197,7 +198,7 @@ func TestMCPCatalogReviewApproval(t *testing.T) {
 	}
 	publicationID, toolsetRevisionID := uuid.NewString(), uuid.NewString()
 	pin := func(name string) agent.Tool {
-		return agent.Tool{ServerID: saved.ID, RevisionID: saved.RevisionID, CatalogDigest: certified.Digest, Name: name, Alias: agent.ToolAlias(saved.ID, name)}
+		return agent.Tool{ServerID: saved.ID, RevisionID: saved.RevisionID, CatalogDigest: certified.Digest, Name: name, Alias: ids.ToolAlias(saved.ID, name)}
 	}
 	draft := agent.Draft{ProjectID: projectID, Name: "Fixture tools", Toolset: &agent.Toolset{Tools: []agent.Tool{pin("status"), pin("lookup")}}}
 	if _, err := tx.Exec(ctx, `INSERT INTO olp.agent_publications(id,project_id,kind,name,draft,etag,created_by) VALUES($1,$2,'toolset','Fixture tools',$3,$4,$5)`, publicationID, projectID, draft, uuid.NewString(), ownerID); err != nil {

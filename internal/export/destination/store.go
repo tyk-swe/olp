@@ -22,7 +22,7 @@ func SinkProject(ctx context.Context, q database.Queryer, id string) (*string, e
 	return projectID, database.NotFoundOr(err)
 }
 
-func ReadCredential(ctx context.Context, q secrets.RowQuerier, keys *secrets.KeyRing, installation string, id *string) ([]byte, error) {
+func ReadCredential(ctx context.Context, q database.Queryer, keys *secrets.KeyRing, installation string, id *string) ([]byte, error) {
 	if id == nil {
 		return nil, nil
 	}

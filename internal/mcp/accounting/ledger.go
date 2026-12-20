@@ -132,21 +132,7 @@ func (l *DurableLedger) Reserve(ctx context.Context, in ReserveInput) (ReserveRe
 	return ReserveResult{Reservation: reservation}, nil
 }
 
-func reservationPrice(reservation *Reservation) *string {
-	if reservation.UnitPrice == nil {
-		return nil
-	}
-	price := *reservation.UnitPrice
-	return &price
-}
-
-func reservationCurrency(reservation *Reservation) *string {
-	if reservation.Currency == "" {
-		return nil
-	}
-	currency := reservation.Currency
-	return &currency
-}
+const mcpToolCallColumns = `id,dispatch_id,api_key_id,project_id,toolset_id,toolset_revision_id,server_id,server_revision_id,tool_alias,input_digest,call_digest,result_digest,status,is_error,started_at,completed_at,unit_price,pricing_state,currency,agent_principal_id,member_principal_id,delegation_pair_digest`
 
 func (l *DurableLedger) recordRefusedUnpriced(ctx context.Context, in ReserveInput, reservation *Reservation, intent debits.Intent, boundaries authority.CostBoundaries) error {
 	if err := database.WithTx(ctx, l.pool, func(tx pgx.Tx) error {
@@ -154,11 +140,11 @@ func (l *DurableLedger) recordRefusedUnpriced(ctx context.Context, in ReserveInp
 			return err
 		}
 		now := time.Now().UTC()
-		_, err := tx.Exec(ctx, `INSERT INTO olp.mcp_tool_calls(id,dispatch_id,api_key_id,project_id,toolset_id,toolset_revision_id,server_id,server_revision_id,tool_alias,input_digest,call_digest,result_digest,status,is_error,started_at,completed_at,unit_price,pricing_state,currency,agent_principal_id,member_principal_id,delegation_pair_digest) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,NULL,'refused_unpriced',false,$12,$12,NULL,'unpriced',$13,NULLIF($14,'')::uuid,NULLIF($15,'')::uuid,NULLIF($16,''))`,
+		_, err := tx.Exec(ctx, `INSERT INTO olp.mcp_tool_calls(`+mcpToolCallColumns+`) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,NULL,'refused_unpriced',false,$12,$12,NULL,'unpriced',$13,NULLIF($14,'')::uuid,NULLIF($15,'')::uuid,NULLIF($16,''))`,
 			reservation.AttemptID, reservation.DispatchID, reservation.APIKeyID, reservation.ProjectID,
 			reservation.ToolsetID, reservation.ToolsetRevisionID, in.ServerID, in.ServerRevisionID,
 			reservation.ToolAlias, reservation.InputDigest, reservation.CallDigest, now,
-			reservationCurrency(reservation), reservation.AgentPrincipalID, reservation.MemberPrincipalID, reservation.DelegationPairDigest)
+			ptr.NonZero(reservation.Currency), reservation.AgentPrincipalID, reservation.MemberPrincipalID, reservation.DelegationPairDigest)
 		return err
 	}); err != nil {
 		return err
@@ -236,11 +222,11 @@ func (l *DurableLedger) MarkDispatched(ctx context.Context, reservation *Reserva
 	if err = debits.MarkDispatchedTx(ctx, tx, reservation.DispatchID, reservation.ClaimID); err != nil {
 		return err
 	}
-	if _, err = tx.Exec(ctx, `INSERT INTO olp.mcp_tool_calls(id,dispatch_id,api_key_id,project_id,toolset_id,toolset_revision_id,server_id,server_revision_id,tool_alias,input_digest,call_digest,result_digest,status,is_error,started_at,completed_at,unit_price,pricing_state,currency,agent_principal_id,member_principal_id,delegation_pair_digest) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,NULL,'dispatched',false,$12,NULL,$13::numeric,$14,$15,NULLIF($16,'')::uuid,NULLIF($17,'')::uuid,NULLIF($18,'')) ON CONFLICT(dispatch_id) DO NOTHING`,
+	if _, err = tx.Exec(ctx, `INSERT INTO olp.mcp_tool_calls(`+mcpToolCallColumns+`) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,NULL,'dispatched',false,$12,NULL,$13::numeric,$14,$15,NULLIF($16,'')::uuid,NULLIF($17,'')::uuid,NULLIF($18,'')) ON CONFLICT(dispatch_id) DO NOTHING`,
 		reservation.AttemptID, reservation.DispatchID, reservation.APIKeyID, reservation.ProjectID,
 		reservation.ToolsetID, reservation.ToolsetRevisionID, evidence.ServerID, evidence.ServerRevisionID,
 		reservation.ToolAlias, reservation.InputDigest, reservation.CallDigest, evidence.StartedAt,
-		reservationPrice(reservation), PricingStateFor(reservation.UnitPrice), reservationCurrency(reservation), reservation.AgentPrincipalID, reservation.MemberPrincipalID, reservation.DelegationPairDigest); err != nil {
+		ptr.Clone(reservation.UnitPrice), PricingStateFor(reservation.UnitPrice), ptr.NonZero(reservation.Currency), reservation.AgentPrincipalID, reservation.MemberPrincipalID, reservation.DelegationPairDigest); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
@@ -259,17 +245,8 @@ func (l *DurableLedger) RecoverOrphanedDispatches(ctx context.Context, staleBefo
 	if err != nil {
 		return 0, err
 	}
-	ids := []string{}
-	for rows.Next() {
-		var id string
-		if err = rows.Scan(&id); err != nil {
-			rows.Close()
-			return 0, err
-		}
-		ids = append(ids, id)
-	}
-	rows.Close()
-	if err = rows.Err(); err != nil {
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
 		return 0, err
 	}
 	for _, id := range ids {
@@ -288,7 +265,7 @@ func (l *DurableLedger) RecoverOrphanedDispatches(ctx context.Context, staleBefo
 
 func (l *DurableLedger) ExpireCallIdentities(ctx context.Context, limit int) (int, error) {
 	if limit <= 0 {
-		return l.ExpireCallIdentities(ctx, 256)
+		limit = 256
 	}
 	tag, err := l.pool.Exec(ctx, `WITH expired AS (
 		SELECT ctid FROM olp.mcp_call_identities
@@ -302,17 +279,19 @@ func (l *DurableLedger) ExpireCallIdentities(ctx context.Context, limit int) (in
 
 func (l *DurableLedger) DrainExpiredCallIdentities(ctx context.Context, batchSize int) (int, error) {
 	if batchSize <= 0 {
-		return l.DrainExpiredCallIdentities(ctx, 256)
+		batchSize = 256
 	}
-	if err := ctx.Err(); err != nil {
-		return 0, err
+	total := 0
+	for {
+		if err := ctx.Err(); err != nil {
+			return total, err
+		}
+		deleted, err := l.ExpireCallIdentities(ctx, batchSize)
+		total += deleted
+		if err != nil || deleted < batchSize {
+			return total, err
+		}
 	}
-	deleted, err := l.ExpireCallIdentities(ctx, batchSize)
-	if err != nil || deleted < batchSize {
-		return deleted, err
-	}
-	remaining, drainErr := l.DrainExpiredCallIdentities(ctx, batchSize)
-	return deleted + remaining, drainErr
 }
 
 func (l *DurableLedger) ReleaseUndispatched(ctx context.Context, reservation *Reservation) error {
@@ -336,11 +315,11 @@ func (l *DurableLedger) RefuseUndispatched(ctx context.Context, reservation *Res
 		return err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	if _, err = tx.Exec(ctx, `INSERT INTO olp.mcp_tool_calls(id,dispatch_id,api_key_id,project_id,toolset_id,toolset_revision_id,server_id,server_revision_id,tool_alias,input_digest,call_digest,result_digest,status,is_error,started_at,completed_at,unit_price,pricing_state,currency,guardrail_decisions,identity_decisions,agent_principal_id,member_principal_id,delegation_pair_digest) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,NULL,'guardrail_blocked',false,$12,$13,$14::numeric,$15,$16,$17,$18,NULLIF($19,'')::uuid,NULLIF($20,'')::uuid,NULLIF($21,''))`,
+	if _, err = tx.Exec(ctx, `INSERT INTO olp.mcp_tool_calls(`+mcpToolCallColumns+`,guardrail_decisions,identity_decisions) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,NULL,'guardrail_blocked',false,$12,$13,$14::numeric,$15,$16,NULLIF($19,'')::uuid,NULLIF($20,'')::uuid,NULLIF($21,''),$17,$18)`,
 		reservation.AttemptID, reservation.DispatchID, reservation.APIKeyID, reservation.ProjectID,
 		reservation.ToolsetID, reservation.ToolsetRevisionID, evidence.ServerID, evidence.ServerRevisionID,
 		reservation.ToolAlias, reservation.InputDigest, reservation.CallDigest, evidence.StartedAt, evidence.CompletedAt,
-		reservationPrice(reservation), PricingStateFor(reservation.UnitPrice), reservationCurrency(reservation), evidenceDecisions(evidence), ptr.NonNil(evidence.IdentityDecisions), reservation.AgentPrincipalID, reservation.MemberPrincipalID, reservation.DelegationPairDigest); err != nil {
+		ptr.Clone(reservation.UnitPrice), PricingStateFor(reservation.UnitPrice), ptr.NonZero(reservation.Currency), evidenceDecisions(evidence), ptr.NonNil(evidence.IdentityDecisions), reservation.AgentPrincipalID, reservation.MemberPrincipalID, reservation.DelegationPairDigest); err != nil {
 		return err
 	}
 	if err = tx.Commit(ctx); err != nil {
@@ -352,12 +331,12 @@ func (l *DurableLedger) RefuseUndispatched(ctx context.Context, reservation *Res
 }
 
 func insertAttemptTx(ctx context.Context, tx pgx.Tx, reservation *Reservation, evidence AttemptEvidence) error {
-	_, err := tx.Exec(ctx, `INSERT INTO olp.mcp_tool_calls(id,dispatch_id,api_key_id,project_id,toolset_id,toolset_revision_id,server_id,server_revision_id,tool_alias,input_digest,call_digest,result_digest,status,is_error,started_at,completed_at,unit_price,pricing_state,currency,guardrail_decisions,identity_decisions,agent_principal_id,member_principal_id,delegation_pair_digest) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17::numeric,$18,$19,$20,$21,NULLIF($22,'')::uuid,NULLIF($23,'')::uuid,NULLIF($24,'')) ON CONFLICT(dispatch_id) DO UPDATE SET result_digest=EXCLUDED.result_digest,status=EXCLUDED.status,is_error=EXCLUDED.is_error,completed_at=EXCLUDED.completed_at,guardrail_decisions=EXCLUDED.guardrail_decisions,identity_decisions=CASE WHEN jsonb_array_length(EXCLUDED.identity_decisions)=0 THEN mcp_tool_calls.identity_decisions ELSE EXCLUDED.identity_decisions END WHERE mcp_tool_calls.status='dispatched' OR (mcp_tool_calls.status='outcome_unknown' AND EXCLUDED.status IN ('succeeded','upstream_error','guardrail_blocked'))`,
+	_, err := tx.Exec(ctx, `INSERT INTO olp.mcp_tool_calls(`+mcpToolCallColumns+`,guardrail_decisions,identity_decisions) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17::numeric,$18,$19,NULLIF($22,'')::uuid,NULLIF($23,'')::uuid,NULLIF($24,''),$20,$21) ON CONFLICT(dispatch_id) DO UPDATE SET result_digest=EXCLUDED.result_digest,status=EXCLUDED.status,is_error=EXCLUDED.is_error,completed_at=EXCLUDED.completed_at,guardrail_decisions=EXCLUDED.guardrail_decisions,identity_decisions=CASE WHEN jsonb_array_length(EXCLUDED.identity_decisions)=0 THEN mcp_tool_calls.identity_decisions ELSE EXCLUDED.identity_decisions END WHERE mcp_tool_calls.status='dispatched' OR (mcp_tool_calls.status='outcome_unknown' AND EXCLUDED.status IN ('succeeded','upstream_error','guardrail_blocked'))`,
 		reservation.AttemptID, reservation.DispatchID, reservation.APIKeyID, reservation.ProjectID,
 		reservation.ToolsetID, reservation.ToolsetRevisionID, evidence.ServerID, evidence.ServerRevisionID,
 		reservation.ToolAlias, reservation.InputDigest, reservation.CallDigest, evidence.ResultDigest, string(evidence.Status), evidence.IsError,
 		evidence.StartedAt, evidence.CompletedAt,
-		reservationPrice(reservation), PricingStateFor(reservation.UnitPrice), reservationCurrency(reservation), evidenceDecisions(evidence), ptr.NonNil(evidence.IdentityDecisions), reservation.AgentPrincipalID, reservation.MemberPrincipalID, reservation.DelegationPairDigest)
+		ptr.Clone(reservation.UnitPrice), PricingStateFor(reservation.UnitPrice), ptr.NonZero(reservation.Currency), evidenceDecisions(evidence), ptr.NonNil(evidence.IdentityDecisions), reservation.AgentPrincipalID, reservation.MemberPrincipalID, reservation.DelegationPairDigest)
 	return err
 }
 

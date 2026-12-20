@@ -24,60 +24,21 @@ import (
 )
 
 func (s surface) listFiles(w http.ResponseWriter, r *http.Request) {
-	x, authority, admitted := s.kernel.Entry.StateBegin(w, r, wire.File, false)
-	if !admitted {
-		return
-	}
-	defer s.kernel.Entry.Gate.Release(r.Context())
-	limit, after, e := kernel.ListArgs(r)
-	if e != nil {
-		s.kernel.Entry.Refuse(x, w, e)
-		return
-	}
-	kinds := []string{resources.KindFile}
-	if authority.Policy.AllowProviderState {
-		kinds = append(kinds, resources.KindStrictFile)
-	}
-	// One extra row reports whether another page follows; it is never
-	// authorized or projected.
-	rows, err := s.store.ListKinds(r.Context(), kinds, authority.ID, limit+1, after)
-	if err != nil {
-		s.kernel.Entry.Refuse(x, w, resourceListError(err, "The file list could not be read."))
-		return
-	}
-	hasMore := len(rows) > limit
-	if hasMore {
-		rows = rows[:limit]
-	}
-	items := make([]json.RawMessage, 0, len(rows))
-	ids := make([]string, 0, len(rows))
-	for _, row := range rows {
-		if pinned.RetainedFileOperation(row) != "batch" {
+	s.listResources(w, r, resourceListSpec{
+		family: wire.File, baseKind: resources.KindFile, strictKind: resources.KindStrictFile,
+		noun: "file", project: s.fileObject,
+		preCheck: func(ctx context.Context, x *kernel.Run, authority keyauthority.Authority, row *resources.Resource) *fault.Error {
+			operation := pinned.RetainedFileOperation(row)
+			if operation == "batch" {
+				return nil
+			}
 			if !authority.Policy.AllowProviderState {
-				s.kernel.Entry.Refuse(x, w, refs.ProviderStateForbidden())
-				return
+				return refs.ProviderStateForbidden()
 			}
-			if _, _, e := s.kernel.Retained.ResolveResource(r.Context(), x, authority, row, pinned.RetainedFileOperation(row), pinned.RetainedHousekeeping); e != nil {
-				s.kernel.Entry.Refuse(x, w, e)
-				return
-			}
-		}
-		if row.Kind == resources.KindStrictFile {
-			_, contract, readErr := s.kernel.Refs.ReadDurable(r.Context(), row.Kind, authority.ID, row.ID)
-			if readErr != nil || s.authorizeDurable(r.Context(), x, authority, row, contract, "batch", pinned.RetainedHousekeeping) != nil {
-				s.kernel.Entry.Refuse(x, w, fault.ServerError(http.StatusServiceUnavailable, "provider_resource_unavailable", "A file in this list is unavailable."))
-				return
-			}
-		}
-		obj, err := s.fileObject(r.Context(), row)
-		if err != nil {
-			s.kernel.Entry.Refuse(x, w, fault.ServerError(http.StatusServiceUnavailable, "provider_resource_unavailable", "A file in this list could not be projected."))
-			return
-		}
-		items = append(items, obj)
-		ids = append(ids, row.ID)
-	}
-	s.kernel.Settle.WriteStateJSON(w, x, listBody(items, ids, hasMore))
+			_, _, err := s.kernel.Retained.ResolveResource(ctx, x, authority, row, operation, pinned.RetainedHousekeeping)
+			return err
+		},
+	})
 }
 
 func (s surface) getFile(w http.ResponseWriter, r *http.Request) {
@@ -113,7 +74,7 @@ func (s surface) deleteFile(w http.ResponseWriter, r *http.Request) {
 		if e != nil {
 			return e
 		}
-		endpoint, err := kernel.ResourceURL(p.Provider.Connector(), p.Model, path, nil)
+		endpoint, err := p.Provider.Connector().ResourceURL(p.Model, path, nil)
 		if err != nil {
 			return fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider address could not be resolved.")
 		}
@@ -148,7 +109,7 @@ func (s surface) fileContent(w http.ResponseWriter, r *http.Request) {
 		if adapter == connectors.BatchGeminiManaged {
 			return s.geminiManagedFileContent(ctx, w, x, res, p)
 		}
-		endpoint, err := kernel.ResourceURL(p.Provider.Connector(), p.Model, "files/"+url.PathEscape(res.UpstreamID)+"/content", nil)
+		endpoint, err := p.Provider.Connector().ResourceURL(p.Model, "files/"+url.PathEscape(res.UpstreamID)+"/content", nil)
 		if err != nil {
 			return fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider address could not be resolved.")
 		}
@@ -175,34 +136,21 @@ func (s surface) fileContent(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s surface) fileCall(w http.ResponseWriter, r *http.Request, use pinned.RetainedUse, op func(context.Context, *kernel.Run, keyauthority.Authority, *resources.Resource, *kernel.Pin, *routing.Route) *fault.Error) {
-	lookup := pinned.ResourceLookup{
-		Kind: refs.DurableKind(resources.KindFile, r.PathValue("id")), ID: r.PathValue("id"),
-		Missing: "No file with this identifier exists for this key.", Unreadable: "The file mapping could not be read.",
-	}
-	s.pinned.ServeResource(w, r, wire.File, false, s.kernel.Entry.StateBegin, func(ctx context.Context, x *kernel.Run, key keyauthority.Authority) (resourcehttp.ResourceTarget, *fault.Error) {
-		if lookup.Kind == resources.KindStrictFile && !key.Policy.AllowProviderState {
-			return resourcehttp.ResourceTarget{}, refs.ProviderStateForbidden()
+	s.serveDurableResource(w, r, wire.File, resources.KindFile, resources.KindStrictFile, "file", use, func(ctx context.Context, x *kernel.Run, key keyauthority.Authority, resource *resources.Resource) (resourcehttp.ResourceTarget, bool, *fault.Error) {
+		operation := pinned.RetainedFileOperation(resource)
+		if operation == "batch" {
+			return resourcehttp.ResourceTarget{}, false, nil
 		}
-		resource, contract, err := s.kernel.Refs.ReadDurable(ctx, lookup.Kind, key.ID, lookup.ID)
-		if err != nil {
-			return resourcehttp.ResourceTarget{}, lookup.Fault(err)
+		if !key.Policy.AllowProviderState {
+			return resourcehttp.ResourceTarget{}, true, refs.ProviderStateForbidden()
 		}
-		if operation := pinned.RetainedFileOperation(resource); operation != "batch" {
-			if !key.Policy.AllowProviderState {
-				return resourcehttp.ResourceTarget{}, refs.ProviderStateForbidden()
-			}
-			if refs.RetainedUnsettled(resource.State) {
-				return resourcehttp.ResourceTarget{}, fault.ServerError(http.StatusConflict, "submission_unknown", "The file upload has no reconciled native identity yet.")
-			}
-			x.Bindings.HousekeepingOperation(operation)
-			pin, route, err := s.kernel.Retained.ResolveResource(ctx, x, key, resource, operation, use)
-			return resourcehttp.ResourceTarget{Resource: resource, Pin: pin, Route: route, Retained: true}, err
+		if refs.RetainedUnsettled(resource.State) {
+			return resourcehttp.ResourceTarget{}, true, fault.ServerError(http.StatusConflict, "submission_unknown", "The file upload has no reconciled native identity yet.")
 		}
-		pin, route, failure := s.kernel.Retained.AdmitDurable(ctx, x, key, resource, contract, "batch", use)
-		return resourcehttp.ResourceTarget{Resource: resource, Pin: pin, Route: route}, failure
-	}, func(ctx context.Context, x *kernel.Run, key keyauthority.Authority, target resourcehttp.ResourceTarget) *fault.Error {
-		return op(ctx, x, key, target.Resource, target.Pin, target.Route)
-	})
+		x.Bindings.HousekeepingOperation(operation)
+		pin, route, err := s.kernel.Retained.ResolveResource(ctx, x, key, resource, operation, use)
+		return resourcehttp.ResourceTarget{Resource: resource, Pin: pin, Route: route, Retained: true}, true, err
+	}, op)
 }
 
 func (s surface) detachGeminiResultFile(ctx context.Context, res *resources.Resource) (bool, *fault.Error) {

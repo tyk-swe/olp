@@ -11,7 +11,6 @@ export const PRICING_PAGE_SIZE = 25;
 export const PROVIDER_CREDENTIAL_PAGE_SIZE = 100;
 export const PROVIDER_HEALTH_PAGE_SIZE = 200;
 export const PROVIDER_PAGE_SIZE = 50;
-export const PROVIDER_REVISION_PAGE_SIZE = 25;
 export const REQUEST_PAGE_SIZE = 25;
 export const ROUTE_PAGE_SIZE = 50;
 export const ROUTE_REVISION_PAGE_SIZE = 100;

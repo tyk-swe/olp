@@ -1,5 +1,15 @@
 <script lang="ts">
-  import InstallationBudget from '#lib/features/budgets/InstallationBudget.svelte';
+  import EmptyState from '#lib/components/EmptyState.svelte';
+  import { useRole } from '#lib/session/useRole.svelte.js';
+  import AggregateBudgetPanel from '#lib/features/budgets/AggregateBudgetPanel.svelte';
+
+  const access = useRole();
 </script>
 
-<InstallationBudget />
+{#if access.globalScope}
+  <AggregateBudgetPanel editable={access.allows('PUT /api/v1/budgets/installation')} />
+{:else}
+  <EmptyState title="Installation limit is set by an installation owner">
+    Limits for your organizations and projects are on each project page.
+  </EmptyState>
+{/if}

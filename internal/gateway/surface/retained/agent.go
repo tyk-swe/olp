@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
-	"slices"
-	"strings"
 	"time"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
@@ -148,45 +146,13 @@ func (q agentRequest) create() {
 }
 
 func (q agentRequest) submission() (retainedSubmission, *fault.Error) {
-	slug := strings.TrimSpace(q.r.Header.Get(kernel.StateRouteHeader))
-	if slug == "" {
-		return retainedSubmission{}, fault.InvalidRequest("missing_required_parameter", "X-OLP-Route is required.", nil)
-	}
-	key := q.r.Header.Get("Idempotency-Key")
-	if key == "" {
-		return retainedSubmission{}, fault.InvalidRequest("missing_required_parameter", "Idempotency-Key is required for resource creation.", nil)
-	}
-	if len(key) > 128 {
-		return retainedSubmission{}, fault.InvalidRequest("invalid_idempotency_key", "Idempotency-Key must be at most 128 bytes.", nil)
-	}
-	digest, err := q.server.pinned.RetainedSubmissionDigest(q.endpoint, slug, q.body)
-	if err != nil {
-		return retainedSubmission{}, err
-	}
-	identity := resources.Submission{Operation: q.endpoint.Operation, Key: key, Digest: digest}
-	return retainedSubmission{slug: slug, identity: identity}, q.server.unsubmitted(q.r.Context(), q.reply, identity)
+	return q.server.checkSubmission(q.r, q.reply, q.endpoint.Operation, "", func(slug string) ([]byte, *fault.Error) {
+		return q.server.pinned.RetainedSubmissionDigest(q.endpoint, slug, q.body)
+	})
 }
 
 func (q agentRequest) creationRoute(slug string) (*routing.Route, *fault.Error) {
-	candidate, ok := q.x.Snapshot().FindRoute(slug)
-	if !ok {
-		return nil, fault.ModelNotFound(slug)
-	}
-	route := &candidate
-	q.x.Plan.Leg.Route = route
-	if !route.Fidelity.Strict() {
-		return nil, fault.PolicyUnavailable("strict_route_required", "Native agent resources require a strict route.")
-	}
-	if !q.authority.Allows("inference", route.Slug, route.ProjectID, q.server.kernel.Entry.Now()) {
-		return nil, fault.PermissionError("route_forbidden", "The API key cannot use this route.")
-	}
-	if !slices.Contains(route.Operations, q.endpoint.Operation) {
-		return nil, fault.PolicyUnavailable("operation_unavailable", "The route does not allow this operation.")
-	}
-	if err := q.x.GuardrailSurfaceGate(route); err != nil {
-		return nil, err
-	}
-	return route, nil
+	return q.server.admitRoute(q.x, q.authority, slug, q.endpoint.Operation, true)
 }
 
 func (q agentRequest) baseAgent(route *routing.Route) (*resources.Resource, *fault.Error) {

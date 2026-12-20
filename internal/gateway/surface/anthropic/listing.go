@@ -11,7 +11,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
@@ -149,11 +148,5 @@ func listCursor(query url.Values, kind string) (int, string, string, *fault.Erro
 }
 
 func validCursor(kind, value string) bool {
-	prefix := kind + "_"
-	raw := strings.TrimPrefix(value, prefix)
-	if raw == value || len(raw) != 32 {
-		return false
-	}
-	id, err := uuid.Parse(raw[:8] + "-" + raw[8:12] + "-" + raw[12:16] + "-" + raw[16:20] + "-" + raw[20:])
-	return err == nil && resources.LocalID(kind, id) == value
+	return resources.ValidLocalID(kind, value)
 }

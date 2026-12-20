@@ -24,7 +24,7 @@ func classifyOpenDesignGo(_ Endpoint, status int, body []byte, headers http.Head
 	typeName = strings.ToLower(typeName)
 	switch status {
 	case http.StatusPaymentRequired:
-		if _, matched := openDesignMatch([]string{"quota_exhausted", "insufficient_quota", "insufficient_balance"}, code, typeName); matched {
+		if _, matched := matchErrorCode([]string{"quota_exhausted", "insufficient_quota", "insufficient_balance"}, code, typeName); matched {
 			return Classification{
 				Class:    codemode.CooldownQuota,
 				Scope:    ScopeCredential,
@@ -33,7 +33,7 @@ func classifyOpenDesignGo(_ Endpoint, status int, body []byte, headers http.Head
 			}, true
 		}
 	case http.StatusForbidden:
-		if matched, ok := openDesignMatch([]string{"tier_model_not_entitled", "tier_request_kind_not_entitled"}, code, typeName); ok {
+		if matched, ok := matchErrorCode([]string{"tier_model_not_entitled", "tier_request_kind_not_entitled"}, code, typeName); ok {
 			return Classification{
 				Class:    codemode.CooldownEntitlement,
 				Scope:    ScopeModel,
@@ -42,7 +42,7 @@ func classifyOpenDesignGo(_ Endpoint, status int, body []byte, headers http.Head
 			}, true
 		}
 	case http.StatusBadRequest, http.StatusTooManyRequests:
-		if _, ok := openDesignMatch([]string{"tier_limit_exceeded"}, code, typeName); ok {
+		if _, ok := matchErrorCode([]string{"tier_limit_exceeded"}, code, typeName); ok {
 			reset, hasReset := openDesignResetAt(message, now)
 			lower := strings.ToLower(message)
 			switch {
@@ -66,7 +66,7 @@ func classifyOpenDesignGo(_ Endpoint, status int, body []byte, headers http.Head
 		if status != http.StatusTooManyRequests {
 			return Classification{}, false
 		}
-		if _, ok := openDesignMatch([]string{"model_limit_exceeded"}, code, typeName); ok {
+		if _, ok := matchErrorCode([]string{"model_limit_exceeded"}, code, typeName); ok {
 			reset, hasReset := openDesignResetAt(message, now)
 			return Classification{
 				Class:    codemode.CooldownQuota,
@@ -75,7 +75,7 @@ func classifyOpenDesignGo(_ Endpoint, status int, body []byte, headers http.Head
 				Envelope: "opendesign_model_limit_exceeded",
 			}, true
 		}
-		if _, ok := openDesignMatch([]string{"quota_exhausted", "insufficient_quota", "insufficient_balance"}, code, typeName); ok {
+		if _, ok := matchErrorCode([]string{"quota_exhausted", "insufficient_quota", "insufficient_balance"}, code, typeName); ok {
 			return Classification{
 				Class:    codemode.CooldownQuota,
 				Scope:    ScopeCredential,
@@ -83,7 +83,7 @@ func classifyOpenDesignGo(_ Endpoint, status int, body []byte, headers http.Head
 				Envelope: "opendesign_quota_exhausted",
 			}, true
 		}
-		if _, ok := openDesignMatch([]string{"rate_limit_exceeded", "rate_limit_error", "too_many_requests"}, code, typeName); ok {
+		if _, ok := matchErrorCode([]string{"rate_limit_exceeded", "rate_limit_error", "too_many_requests"}, code, typeName); ok {
 			return Classification{
 				Class:    codemode.CooldownRate,
 				Scope:    ScopeCredential,
@@ -92,7 +92,7 @@ func classifyOpenDesignGo(_ Endpoint, status int, body []byte, headers http.Head
 			}, true
 		}
 	case http.StatusServiceUnavailable:
-		if _, ok := openDesignMatch([]string{"upstream_rate_limited"}, code, typeName); ok {
+		if _, ok := matchErrorCode([]string{"upstream_rate_limited"}, code, typeName); ok {
 			return Classification{
 				Class:    codemode.CooldownCapacity,
 				Scope:    ScopeModel,
@@ -104,7 +104,7 @@ func classifyOpenDesignGo(_ Endpoint, status int, body []byte, headers http.Head
 	return Classification{}, false
 }
 
-func openDesignMatch(allowed []string, candidates ...string) (string, bool) {
+func matchErrorCode(allowed []string, candidates ...string) (string, bool) {
 	for _, candidate := range candidates {
 		if candidate != "" && slices.Contains(allowed, candidate) {
 			return candidate, true

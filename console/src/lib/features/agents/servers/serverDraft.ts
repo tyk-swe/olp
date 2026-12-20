@@ -61,7 +61,7 @@ export const serverFields: Readonly<Record<string, ServerField>> = {
   per_key_max_concurrency: 'perKeyMaxConcurrency'
 };
 
-export const clearedSecrets: Pick<ServerDraft, 'credential' | 'entraSecret' | 'privateKey'> = {
+const clearedSecrets: Pick<ServerDraft, 'credential' | 'entraSecret' | 'privateKey'> = {
   credential: '',
   entraSecret: '',
   privateKey: ''

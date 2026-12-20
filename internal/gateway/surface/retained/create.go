@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"slices"
 	"strings"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/refs"
 	"github.com/tyk-swe/olp/internal/gateway/surface/resourcehttp"
+	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/routing"
 )
@@ -79,28 +81,75 @@ func (q retainedRequest) create() {
 	})
 }
 
-func (q retainedRequest) submission() (retainedSubmission, *fault.Error) {
-	slug := strings.TrimSpace(q.r.Header.Get(kernel.StateRouteHeader))
-	if q.parent != nil {
-		slug = q.parent.RouteSlug
+func (s surface) checkSubmission(r *http.Request, reply retainedReply, operation, forcedSlug string, digestFn func(slug string) ([]byte, *fault.Error)) (retainedSubmission, *fault.Error) {
+	slug := forcedSlug
+	if slug == "" {
+		slug = strings.TrimSpace(r.Header.Get(kernel.StateRouteHeader))
 	}
 	if slug == "" {
 		return retainedSubmission{}, fault.InvalidRequest("missing_required_parameter", "X-OLP-Route is required.", nil)
 	}
-	key := q.r.Header.Get("Idempotency-Key")
-	if key == "" || len(key) > 128 {
+	key := r.Header.Get("Idempotency-Key")
+	if key == "" {
 		return retainedSubmission{}, fault.InvalidRequest("missing_required_parameter", "Idempotency-Key is required for resource creation.", nil)
 	}
-	scope := slug
-	if q.parent != nil {
-		scope += "\x00" + q.parent.ID
+	if len(key) > 128 {
+		return retainedSubmission{}, fault.InvalidRequest("invalid_idempotency_key", "Idempotency-Key must be at most 128 bytes.", nil)
 	}
-	digest, err := bodyDigest(q.server.pinned, q.endpoint, scope, q.input.body, q.input.contentType)
+	digest, err := digestFn(slug)
 	if err != nil {
 		return retainedSubmission{}, err
 	}
-	identity := resources.Submission{Operation: q.endpoint.Operation, Key: key, Digest: digest}
-	return retainedSubmission{slug: slug, identity: identity}, q.server.unsubmitted(q.r.Context(), q.reply, identity)
+	identity := resources.Submission{Operation: operation, Key: key, Digest: digest}
+	return retainedSubmission{slug: slug, identity: identity}, s.unsubmitted(r.Context(), reply, identity)
+}
+
+func (s surface) admitRoute(x *kernel.Run, auth keyauthority.Authority, slug, operation string, requireStrict bool) (*routing.Route, *fault.Error) {
+	candidate, ok := x.Snapshot().FindRoute(slug)
+	if !ok {
+		return nil, fault.ModelNotFound(slug)
+	}
+	route := &candidate
+	x.Plan.Leg.Route = route
+	if requireStrict && !route.Fidelity.Strict() {
+		return nil, fault.PolicyUnavailable("strict_route_required", "Native agent resources require a strict route.")
+	}
+	if !auth.Allows("inference", route.Slug, route.ProjectID, s.kernel.Entry.Now()) {
+		return nil, fault.PermissionError("route_forbidden", "The API key cannot use this route.")
+	}
+	if !slices.Contains(route.Operations, operation) {
+		return nil, fault.PolicyUnavailable("operation_unavailable", "The route does not allow this operation.")
+	}
+	if err := x.GuardrailSurfaceGate(route); err != nil {
+		return nil, err
+	}
+	return route, nil
+}
+
+func singlePin(referenced []*resources.Resource) (*resources.Resource, *fault.Error) {
+	if len(referenced) == 0 {
+		return nil, nil
+	}
+	for _, candidate := range referenced[1:] {
+		if !refs.SamePin(candidate, referenced[0]) {
+			return nil, retainedReferenceUnavailable()
+		}
+	}
+	return referenced[0], nil
+}
+
+func (q retainedRequest) submission() (retainedSubmission, *fault.Error) {
+	forced := ""
+	if q.parent != nil {
+		forced = q.parent.RouteSlug
+	}
+	return q.server.checkSubmission(q.r, q.reply, q.endpoint.Operation, forced, func(slug string) ([]byte, *fault.Error) {
+		scope := slug
+		if q.parent != nil {
+			scope += "\x00" + q.parent.ID
+		}
+		return bodyDigest(q.server.pinned, q.endpoint, scope, q.input.body, q.input.contentType)
+	})
 }
 
 func (s surface) unsubmitted(ctx context.Context, reply retainedReply, submission resources.Submission) *fault.Error {
@@ -128,22 +177,7 @@ func retainedSubmissionExists() *fault.Error {
 }
 
 func (q retainedRequest) creationRoute(slug string) (*routing.Route, *fault.Error) {
-	candidate, ok := q.x.Snapshot().FindRoute(slug)
-	if !ok {
-		return nil, fault.ModelNotFound(slug)
-	}
-	route := &candidate
-	q.x.Plan.Leg.Route = route
-	if !q.authority.Allows("inference", route.Slug, route.ProjectID, q.server.kernel.Entry.Now()) {
-		return nil, fault.PermissionError("route_forbidden", "The API key cannot use this route.")
-	}
-	if !slices.Contains(route.Operations, q.endpoint.Operation) {
-		return nil, fault.PolicyUnavailable("operation_unavailable", "The route does not allow this operation.")
-	}
-	if err := q.x.GuardrailSurfaceGate(route); err != nil {
-		return nil, err
-	}
-	return route, nil
+	return q.server.admitRoute(q.x, q.authority, slug, q.endpoint.Operation, false)
 }
 
 func (q retainedRequest) boundResource() (*resources.Resource, *fault.Error) {
@@ -154,15 +188,7 @@ func (q retainedRequest) boundResource() (*resources.Resource, *fault.Error) {
 	if err != nil {
 		return nil, retainedReferenceUnavailable()
 	}
-	if len(referenced) == 0 {
-		return nil, nil
-	}
-	for _, candidate := range referenced[1:] {
-		if !refs.SamePin(candidate, referenced[0]) {
-			return nil, retainedReferenceUnavailable()
-		}
-	}
-	return referenced[0], nil
+	return singlePin(referenced)
 }
 
 func (q retainedRequest) slotQualifiers(route *routing.Route) ([]kernel.RetainedSlotQualifier, *fault.Error) {

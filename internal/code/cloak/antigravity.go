@@ -81,7 +81,7 @@ func (e *Engine) cloakAntigravity(input RequestInput) (CloakedRequest, error) {
 	headers.Set("User-Agent", antigravityUserAgent)
 	headers.Set("Content-Type", "application/json")
 
-	body := append([]byte(nil), input.Body...)
+	body := bytes.Clone(input.Body)
 	if len(body) > 0 {
 		shaped, err := shapeAntigravityBody(body, input, e.now(input.Now).UnixMilli())
 		if err != nil {

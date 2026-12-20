@@ -68,8 +68,7 @@ func (p *Prober) certifyNativeDuplex(ctx context.Context, t Target, model string
 	return &Failure{Reason: CapabilityUnavailable, Detail: "The native duplex transport cannot be certified."}
 }
 
-func (p *Prober) certifyWebSocketDial(ctx context.Context, t Target, endpoint string, exchange func(context.Context, *websocket.Conn) error) error {
-	transport := t.Connection.Transport()
+func (p *Prober) validateProbeURL(endpoint string) error {
 	check := strings.Replace(endpoint, "wss://", "https://", 1)
 	check = strings.Replace(check, "ws://", "http://", 1)
 	u, err := url.Parse(check)
@@ -80,28 +79,70 @@ func (p *Prober) certifyWebSocketDial(ctx context.Context, t Target, endpoint st
 	if _, err := p.egress.ValidateEndpoint(u.String()); err != nil {
 		return &Failure{Reason: InvalidEndpoint, Detail: err.Error()}
 	}
+	return nil
+}
+
+func (p *Prober) dialProbeWebSocket(ctx context.Context, t Target, endpoint string, client *http.Client) (*websocket.Conn, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, &Failure{Reason: InvalidEndpoint, Detail: err.Error()}
+	}
+	if _, err := p.auth.Apply(ctx, req, t.Connection.Transport(), t.Credential, nil); err != nil {
+		return nil, &Failure{Reason: CredentialInvalid, Detail: err.Error()}
+	}
+	conn, resp, err := websocket.Dial(ctx, req.URL.String(), &websocket.DialOptions{HTTPClient: client, HTTPHeader: req.Header})
+	if err != nil {
+		if resp != nil && resp.StatusCode != 0 {
+			return nil, statusError(t, resp.StatusCode, nil)
+		}
+		return nil, Classify(err)
+	}
+	return conn, nil
+}
+
+func (p *Prober) doProbeHTTP(ctx context.Context, t Target, client *http.Client, method, endpoint string, body []byte, configure func(*http.Request)) (http.Header, error) {
+	var reader io.Reader
+	if body != nil {
+		reader = bytes.NewReader(body)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, endpoint, reader)
+	if err != nil {
+		return nil, &Failure{Reason: InvalidEndpoint, Detail: err.Error()}
+	}
+	if configure != nil {
+		configure(req)
+	}
+	if _, err := p.auth.Apply(ctx, req, t.Connection.Transport(), t.Credential, body); err != nil {
+		return nil, &Failure{Reason: CredentialInvalid, Detail: err.Error()}
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, Classify(err)
+	}
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, bodyLimit))
+	_ = resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		return nil, statusError(t, resp.StatusCode, nil)
+	}
+	return resp.Header, nil
+}
+
+func (p *Prober) certifyWebSocketDial(ctx context.Context, t Target, endpoint string, exchange func(context.Context, *websocket.Conn) error) error {
+	if err := p.validateProbeURL(endpoint); err != nil {
+		return err
+	}
 	ctx, release, err := p.slot(ctx)
 	if err != nil {
 		return err
 	}
 	defer release()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
-	if err != nil {
-		return &Failure{Reason: InvalidEndpoint, Detail: err.Error()}
-	}
-	if _, err := p.auth.Apply(ctx, req, transport, t.Credential, nil); err != nil {
-		return &Failure{Reason: CredentialInvalid, Detail: err.Error()}
-	}
 	client, err := p.Client(ctx, t)
 	if err != nil {
 		return &Failure{Reason: NetworkCredentialInvalid, Detail: "The configured provider network connection is unavailable."}
 	}
-	conn, resp, err := websocket.Dial(ctx, req.URL.String(), &websocket.DialOptions{HTTPClient: client, HTTPHeader: req.Header})
+	conn, err := p.dialProbeWebSocket(ctx, t, endpoint, client)
 	if err != nil {
-		if resp != nil && resp.StatusCode != 0 {
-			return statusError(t, resp.StatusCode, nil)
-		}
-		return Classify(err)
+		return err
 	}
 	defer func() { _ = conn.CloseNow() }()
 	if exchange != nil {
@@ -175,13 +216,8 @@ func (p *Prober) certifyWebRTC(ctx context.Context, t Target, model string) erro
 	if err != nil {
 		return &Failure{Reason: InvalidEndpoint, Detail: "The selected profile cannot address this realtime model."}
 	}
-	u, err := url.Parse(endpoint)
-	if err != nil {
-		return &Failure{Reason: InvalidEndpoint, Detail: err.Error()}
-	}
-	u.RawQuery = ""
-	if _, err := p.egress.ValidateEndpoint(u.String()); err != nil {
-		return &Failure{Reason: InvalidEndpoint, Detail: err.Error()}
+	if err := p.validateProbeURL(endpoint); err != nil {
+		return err
 	}
 	ctx, release, err := p.slot(ctx)
 	if err != nil {
@@ -214,30 +250,18 @@ func (p *Prober) certifyWebRTC(ctx context.Context, t Target, model string) erro
 	if err := writer.Close(); err != nil {
 		return &Failure{Reason: InvalidRequest, Detail: err.Error()}
 	}
-	body := form.Bytes()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
-	if err != nil {
-		return &Failure{Reason: InvalidEndpoint, Detail: err.Error()}
-	}
-	req.Header.Set("Content-Type", writer.FormDataContentType())
-	req.Header.Set("Accept", "application/sdp")
-	if _, err := p.auth.Apply(ctx, req, transport, t.Credential, body); err != nil {
-		return &Failure{Reason: CredentialInvalid, Detail: err.Error()}
-	}
 	client, err := p.Client(ctx, t)
 	if err != nil {
 		return &Failure{Reason: NetworkCredentialInvalid, Detail: "The configured provider network connection is unavailable."}
 	}
-	resp, err := client.Do(req)
+	header, err := p.doProbeHTTP(ctx, t, client, http.MethodPost, endpoint, form.Bytes(), func(req *http.Request) {
+		req.Header.Set("Content-Type", writer.FormDataContentType())
+		req.Header.Set("Accept", "application/sdp")
+	})
 	if err != nil {
-		return Classify(err)
+		return err
 	}
-	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, bodyLimit))
-	_ = resp.Body.Close()
-	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return statusError(t, resp.StatusCode, nil)
-	}
-	location, err := url.Parse(resp.Header.Get("Location"))
+	location, err := url.Parse(header.Get("Location"))
 	if err != nil || location.Path == "" {
 		return &Failure{Reason: ControlUnavailable, Detail: "The provider returned no controllable session identity."}
 	}
@@ -255,19 +279,9 @@ func (p *Prober) certifyWebRTCControl(ctx context.Context, t Target, model, call
 	if err != nil {
 		return &Failure{Reason: ControlUnavailable, Detail: "The provider returned no controllable session identity."}
 	}
-	probe, err := http.NewRequestWithContext(ctx, http.MethodGet, control, nil)
+	conn, err := p.dialProbeWebSocket(ctx, t, control, client)
 	if err != nil {
-		return &Failure{Reason: InvalidEndpoint, Detail: err.Error()}
-	}
-	if _, err := p.auth.Apply(ctx, probe, t.Connection.Transport(), t.Credential, nil); err != nil {
-		return &Failure{Reason: CredentialInvalid, Detail: err.Error()}
-	}
-	conn, dialResp, err := websocket.Dial(ctx, probe.URL.String(), &websocket.DialOptions{HTTPClient: client, HTTPHeader: probe.Header})
-	if err != nil {
-		if dialResp != nil && dialResp.StatusCode != 0 {
-			return statusError(t, dialResp.StatusCode, nil)
-		}
-		return Classify(err)
+		return err
 	}
 	_ = conn.Close(websocket.StatusNormalClosure, "")
 	return nil
@@ -278,21 +292,6 @@ func (p *Prober) hangupWebRTCProbe(ctx context.Context, t Target, model, callID 
 	if err != nil {
 		return &Failure{Reason: ControlUnavailable, Detail: "The provider returned no controllable session identity."}
 	}
-	hangup, err := http.NewRequestWithContext(ctx, http.MethodPost, hangupURL, nil)
-	if err != nil {
-		return &Failure{Reason: InvalidEndpoint, Detail: err.Error()}
-	}
-	if _, err := p.auth.Apply(ctx, hangup, t.Connection.Transport(), t.Credential, nil); err != nil {
-		return &Failure{Reason: CredentialInvalid, Detail: err.Error()}
-	}
-	hangupResp, err := client.Do(hangup)
-	if err != nil {
-		return Classify(err)
-	}
-	_, _ = io.Copy(io.Discard, io.LimitReader(hangupResp.Body, bodyLimit))
-	_ = hangupResp.Body.Close()
-	if hangupResp.StatusCode < 200 || hangupResp.StatusCode > 299 {
-		return statusError(t, hangupResp.StatusCode, nil)
-	}
-	return nil
+	_, err = p.doProbeHTTP(ctx, t, client, http.MethodPost, hangupURL, nil, nil)
+	return err
 }

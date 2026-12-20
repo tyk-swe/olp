@@ -1,6 +1,7 @@
 package pricebook
 
 import (
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -12,30 +13,8 @@ import (
 	"github.com/tyk-swe/olp/internal/usage/rates"
 )
 
-// SamePrice reports whether two prices carry the same currency and rates across
-// every component, comparing decimals by numeric value.
-func SamePrice(a, b rates.Price) bool {
-	rates := [][2]*string{
-		{a.InputPerMillion, b.InputPerMillion},
-		{a.CachedInputPerMillion, b.CachedInputPerMillion},
-		{a.OutputPerMillion, b.OutputPerMillion},
-		{a.CacheWriteInputPerMillion, b.CacheWriteInputPerMillion},
-		{a.CacheWrite5MInputPerMillion, b.CacheWrite5MInputPerMillion},
-		{a.CacheWrite1HInputPerMillion, b.CacheWrite1HInputPerMillion},
-		{a.AudioInputPerMillion, b.AudioInputPerMillion},
-		{a.CachedAudioInputPerMillion, b.CachedAudioInputPerMillion},
-		{a.AudioOutputPerMillion, b.AudioOutputPerMillion},
-		{a.ImageInputPerMillion, b.ImageInputPerMillion},
-		{a.CachedImageInputPerMillion, b.CachedImageInputPerMillion},
-		{a.ImageOutputPerMillion, b.ImageOutputPerMillion},
-		{a.UnitPrice, b.UnitPrice},
-		{a.PerRequest, b.PerRequest},
-		{a.BatchMultiplier, b.BatchMultiplier},
-		{a.TrainingPerMillion, b.TrainingPerMillion},
-		{a.StoragePerGiBDay, b.StoragePerGiBDay},
-		{a.CacheStoragePerMillionTokenHour, b.CacheStoragePerMillionTokenHour},
-	}
-	for _, pair := range rates {
+func sameRatePairs(pairs [][2]*string) bool {
+	for _, pair := range pairs {
 		if (pair[0] == nil) != (pair[1] == nil) {
 			return false
 		}
@@ -43,23 +22,37 @@ func SamePrice(a, b rates.Price) bool {
 			return false
 		}
 	}
-	return a.Currency == b.Currency && sameToolCallFees(a.ToolCalls, b.ToolCalls) &&
-		sameToolCallFees(a.ContainerPerSession, b.ContainerPerSession) &&
-		sameTiers(a.Tiers, b.Tiers) && sameWindows(a.Windows, b.Windows)
+	return true
 }
 
-// sameToolCallFees compares two fee maps by tool and value.
-func sameToolCallFees(a, b map[string]string) bool {
-	if len(a) != len(b) {
+func sameTokenRates(a, b rates.TokenRates) bool {
+	af, bf := a.Fields(), b.Fields()
+	pairs := make([][2]*string, len(af))
+	for i := range af {
+		pairs[i] = [2]*string{*af[i], *bf[i]}
+	}
+	return sameRatePairs(pairs)
+}
+
+// SamePrice reports whether two prices carry the same currency and rates across
+// every component, comparing decimals by numeric value.
+func SamePrice(a, b rates.Price) bool {
+	if !sameTokenRates(a.TokenRates, b.TokenRates) {
 		return false
 	}
-	for tool, fee := range a {
-		other, ok := b[tool]
-		if !ok || !sameRate(fee, other) {
-			return false
-		}
+	if !sameRatePairs([][2]*string{
+		{a.UnitPrice, b.UnitPrice},
+		{a.PerRequest, b.PerRequest},
+		{a.BatchMultiplier, b.BatchMultiplier},
+		{a.TrainingPerMillion, b.TrainingPerMillion},
+		{a.StoragePerGiBDay, b.StoragePerGiBDay},
+		{a.CacheStoragePerMillionTokenHour, b.CacheStoragePerMillionTokenHour},
+	}) {
+		return false
 	}
-	return true
+	return a.Currency == b.Currency && maps.EqualFunc(a.ToolCalls, b.ToolCalls, sameRate) &&
+		maps.EqualFunc(a.ContainerPerSession, b.ContainerPerSession, sameRate) &&
+		sameTiers(a.Tiers, b.Tiers) && sameWindows(a.Windows, b.Windows)
 }
 
 // sameTiers compares two tier lists element by element.
@@ -69,30 +62,8 @@ func sameTiers(a, b []rates.PriceTier) bool {
 	}
 	for index := range a {
 		left, right := a[index], b[index]
-		if left.AboveInputTokens != right.AboveInputTokens {
+		if left.AboveInputTokens != right.AboveInputTokens || !sameTokenRates(left.TokenRates, right.TokenRates) {
 			return false
-		}
-		rates := [][2]*string{
-			{left.InputPerMillion, right.InputPerMillion},
-			{left.CachedInputPerMillion, right.CachedInputPerMillion},
-			{left.CacheWriteInputPerMillion, right.CacheWriteInputPerMillion},
-			{left.CacheWrite5MInputPerMillion, right.CacheWrite5MInputPerMillion},
-			{left.CacheWrite1HInputPerMillion, right.CacheWrite1HInputPerMillion},
-			{left.OutputPerMillion, right.OutputPerMillion},
-			{left.AudioInputPerMillion, right.AudioInputPerMillion},
-			{left.CachedAudioInputPerMillion, right.CachedAudioInputPerMillion},
-			{left.AudioOutputPerMillion, right.AudioOutputPerMillion},
-			{left.ImageInputPerMillion, right.ImageInputPerMillion},
-			{left.CachedImageInputPerMillion, right.CachedImageInputPerMillion},
-			{left.ImageOutputPerMillion, right.ImageOutputPerMillion},
-		}
-		for _, pair := range rates {
-			if (pair[0] == nil) != (pair[1] == nil) {
-				return false
-			}
-			if pair[0] != nil && !sameRate(*pair[0], *pair[1]) {
-				return false
-			}
 		}
 	}
 	return true
@@ -165,10 +136,7 @@ func MergeSourceOverrides(source, overrides []rates.Price, normalizer Normalizer
 		}
 		merged[DimensionKey(entry)] = entry
 	}
-	prices := make([]rates.Price, 0, len(merged))
-	for _, price := range merged {
-		prices = append(prices, price)
-	}
+	prices := slices.Collect(maps.Values(merged))
 	slices.SortFunc(prices, func(a, b rates.Price) int {
 		return strings.Compare(DimensionKey(a), DimensionKey(b))
 	})

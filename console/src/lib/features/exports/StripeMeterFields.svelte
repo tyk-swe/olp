@@ -50,7 +50,7 @@
         </Button>
       </div>
     {/each}
-    <div class="add"><Button small onclick={addCustomer}>Add mapping</Button></div>
+    <div class="self-start"><Button small onclick={addCustomer}>Add mapping</Button></div>
   </fieldset>
   <div class="form-field full">
     <Advanced open={sinkStripeAdvanced}>
@@ -77,9 +77,5 @@
   .form-field .customer-row > :is(select, input) {
     flex: 1;
     min-width: 0;
-  }
-
-  .add {
-    justify-self: start;
   }
 </style>

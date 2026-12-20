@@ -117,13 +117,18 @@ func validatePriceRates(entry rates.Price) error {
 }
 
 func normalizePriceAmounts(entry *rates.Price) error {
-	for _, amount := range []*string{entry.InputPerMillion, entry.CachedInputPerMillion,
-		entry.OutputPerMillion, entry.UnitPrice, entry.CacheWriteInputPerMillion,
-		entry.CacheWrite5MInputPerMillion, entry.CacheWrite1HInputPerMillion,
-		entry.AudioInputPerMillion, entry.CachedAudioInputPerMillion, entry.AudioOutputPerMillion,
-		entry.ImageInputPerMillion, entry.CachedImageInputPerMillion, entry.ImageOutputPerMillion,
-		entry.PerRequest, entry.BatchMultiplier, entry.TrainingPerMillion, entry.StoragePerGiBDay,
-		entry.CacheStoragePerMillionTokenHour} {
+	for _, field := range entry.Fields() {
+		if *field == nil {
+			continue
+		}
+		value, err := normalizePriceAmount(**field)
+		if err != nil {
+			return err
+		}
+		**field = value
+	}
+	for _, amount := range []*string{entry.UnitPrice, entry.PerRequest, entry.BatchMultiplier,
+		entry.TrainingPerMillion, entry.StoragePerGiBDay, entry.CacheStoragePerMillionTokenHour} {
 		if amount == nil {
 			continue
 		}

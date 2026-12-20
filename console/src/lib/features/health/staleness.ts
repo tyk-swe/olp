@@ -1,10 +1,10 @@
 // Runbook thresholds from docs/operate/operations.md (pending is 30s reclaim + 5s scan).
-export const CHECKPOINT_STALE_SECONDS = 20;
-export const PENDING_RECOVERY_SECONDS = 35;
+const CHECKPOINT_STALE_SECONDS = 20;
+const PENDING_RECOVERY_SECONDS = 35;
 
 export type AgeStatus = { seconds: number | null; label: string; stale: boolean; tone: '' | 'warning' };
 
-export function secondsSince(at: string | null | undefined, now: number): number | null {
+function secondsSince(at: string | null | undefined, now: number): number | null {
   if (!at) return null;
   const parsed = Date.parse(at);
   if (Number.isNaN(parsed)) return null;

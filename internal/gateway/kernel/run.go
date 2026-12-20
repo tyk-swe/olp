@@ -160,8 +160,6 @@ func (x *Input) SetStrictServing(fn func(targetID string) (oif.ServingIdentity, 
 
 func (x *Pricing) SetFixedUsage(bound routing.PricingInput) { x.fixedUsage = &bound }
 
-func (x *Input) SemanticHeaders() http.Header { return x.semantics.semanticHeaders }
-
 func (x *Input) SemanticQuery() (url.Values, bool) {
 	return x.semantics.semanticQuery, x.semantics.semanticQueryInvalid
 }

@@ -7,7 +7,6 @@ import (
 	"mime"
 	"net/http"
 
-	"github.com/a2aproject/a2a-go/v2/a2aclient"
 	"github.com/tyk-swe/olp/internal/agents"
 )
 
@@ -32,10 +31,6 @@ func (t limitedTransport) RoundTrip(request *http.Request) (*http.Response, erro
 
 func limitedResponse(response *http.Response, body io.ReadCloser, length int64) *http.Response {
 	return &http.Response{Status: response.Status, StatusCode: response.StatusCode, Proto: response.Proto, ProtoMajor: response.ProtoMajor, ProtoMinor: response.ProtoMinor, Header: response.Header, Body: body, ContentLength: length, TransferEncoding: response.TransferEncoding, Close: response.Close, Uncompressed: response.Uncompressed, Trailer: response.Trailer, Request: response.Request, TLS: response.TLS}
-}
-
-func upstreamTransport(endpoint string, client *http.Client) a2aclient.Transport {
-	return a2aclient.NewJSONRPCTransport(endpoint, client)
 }
 
 // Event framing must persist across reads because network chunks can split SSE lines.

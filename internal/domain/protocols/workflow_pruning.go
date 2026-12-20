@@ -2,7 +2,6 @@ package protocols
 
 import (
 	"encoding/json"
-	"maps"
 	"slices"
 	"strconv"
 
@@ -39,17 +38,15 @@ type WorkflowPieceLocation struct {
 
 func (exchange WorkflowExchange) PieceLocations(family wire.Format) []WorkflowPieceLocation {
 	field := family.WorkflowTranscriptField()
-	return slices.Collect(func(yield func(WorkflowPieceLocation) bool) {
-		for _, piece := range exchange.pieces {
-			pointer := "/" + field + "/" + strconv.Itoa(piece.row)
-			if piece.field != "" {
-				pointer += "/" + piece.field + "/" + strconv.Itoa(piece.part)
-			}
-			if !yield(WorkflowPieceLocation{Pointer: pointer, Call: piece.kind == "call"}) {
-				return
-			}
+	locations := make([]WorkflowPieceLocation, 0, len(exchange.pieces))
+	for _, piece := range exchange.pieces {
+		pointer := "/" + field + "/" + strconv.Itoa(piece.row)
+		if piece.field != "" {
+			pointer += "/" + piece.field + "/" + strconv.Itoa(piece.part)
 		}
-	})
+		locations = append(locations, WorkflowPieceLocation{Pointer: pointer, Call: piece.kind == "call"})
+	}
+	return locations
 }
 
 func (exchange WorkflowExchange) ContainsCallID(ids []string) bool {
@@ -77,56 +74,43 @@ func PlanWorkflowPruning(request *wire.Request) (*WorkflowPruning, error) {
 		}
 		return nil, err
 	}
-	pieces := slices.Collect(func(yield func(workflowPrunePiece) bool) {
-		for row, fields := range rows {
-			for _, piece := range workflowPrunePieces(request.Family, row, fields) {
-				if !yield(piece) {
-					return
-				}
-			}
+	var pieces []workflowPrunePiece
+	for row, fields := range rows {
+		pieces = append(pieces, workflowPrunePieces(request.Family, row, fields)...)
+	}
+	var exchanges []WorkflowExchange
+	for start := 0; start < len(pieces); {
+		if pieces[start].kind != "call" {
+			start++
+			continue
 		}
-	})
-	exchanges := slices.Collect(func(yield func(WorkflowExchange) bool) {
-		for start := 0; start < len(pieces); {
-			if pieces[start].kind != "call" {
-				start++
-				continue
-			}
-			callEnd := start
-			for callEnd < len(pieces) && pieces[callEnd].kind == "call" {
-				callEnd++
-			}
-			resultEnd := callEnd
-			for resultEnd < len(pieces) && pieces[resultEnd].kind == "result" {
-				resultEnd++
-			}
-			calls, results := pieces[start:callEnd], pieces[callEnd:resultEnd]
-			if workflowCompleteExchange(calls, results) {
-				value := WorkflowExchange{
-					Calls: slices.Collect(func(emit func(json.RawMessage) bool) {
-						for _, piece := range calls {
-							if !emit(piece.raw) {
-								return
-							}
-						}
-					}),
-					Results: slices.Collect(func(emit func(json.RawMessage) bool) {
-						for _, piece := range results {
-							if !emit(piece.raw) {
-								return
-							}
-						}
-					}),
-					pieces: slices.Concat(calls, results),
-				}
-				if !yield(value) {
-					return
-				}
-			}
-			start = resultEnd
+		callEnd := start
+		for callEnd < len(pieces) && pieces[callEnd].kind == "call" {
+			callEnd++
 		}
-	})
+		resultEnd := callEnd
+		for resultEnd < len(pieces) && pieces[resultEnd].kind == "result" {
+			resultEnd++
+		}
+		calls, results := pieces[start:callEnd], pieces[callEnd:resultEnd]
+		if workflowCompleteExchange(calls, results) {
+			exchanges = append(exchanges, WorkflowExchange{
+				Calls:   pieceRaws(calls),
+				Results: pieceRaws(results),
+				pieces:  slices.Concat(calls, results),
+			})
+		}
+		start = resultEnd
+	}
 	return &WorkflowPruning{request: request, field: field, rows: rows, exchanges: exchanges}, nil
+}
+
+func pieceRaws(pieces []workflowPrunePiece) []json.RawMessage {
+	out := make([]json.RawMessage, len(pieces))
+	for i, piece := range pieces {
+		out[i] = piece.raw
+	}
+	return out
 }
 
 func (plan *WorkflowPruning) Candidates() []WorkflowExchange {
@@ -143,69 +127,48 @@ func (plan *WorkflowPruning) Apply(drop []int) (*wire.Request, error) {
 	if len(drop) == 0 {
 		return plan.request, nil
 	}
-	pieces := slices.Collect(func(yield func(workflowPrunePiece) bool) {
-		for _, index := range drop {
-			if index < 0 || index >= len(plan.exchanges)-1 {
-				continue
-			}
-			for _, piece := range plan.exchanges[index].pieces {
-				if !yield(piece) {
-					return
-				}
+	byRow := map[int][]workflowPrunePiece{}
+	for _, index := range drop {
+		if index < 0 || index >= len(plan.exchanges)-1 {
+			continue
+		}
+		for _, piece := range plan.exchanges[index].pieces {
+			byRow[piece.row] = append(byRow[piece.row], piece)
+		}
+	}
+	rows := make([]Object, 0, len(plan.rows))
+	for index, row := range plan.rows {
+		matches := byRow[index]
+		if len(matches) == 0 {
+			rows = append(rows, row)
+			continue
+		}
+		if matches[0].field == "" {
+			continue
+		}
+		field := matches[0].field
+		parts := arr(row[field])
+		var remaining []json.RawMessage
+		for part, value := range parts {
+			if !slices.ContainsFunc(matches, func(piece workflowPrunePiece) bool { return piece.part == part }) {
+				remaining = append(remaining, value)
 			}
 		}
-	})
-	rows := slices.Collect(func(yield func(Object) bool) {
-		for index, row := range plan.rows {
-			matches := slices.Collect(func(emit func(workflowPrunePiece) bool) {
-				for _, piece := range pieces {
-					if piece.row == index && !emit(piece) {
-						return
-					}
-				}
-			})
-			if len(matches) == 0 {
-				if !yield(row) {
-					return
-				}
-				continue
-			}
-			if matches[0].field == "" {
-				continue
-			}
-			field := matches[0].field
-			parts := arr(row[field])
-			remaining := slices.Collect(func(emit func(json.RawMessage) bool) {
-				for part, value := range parts {
-					if slices.ContainsFunc(matches, func(piece workflowPrunePiece) bool { return piece.part == part }) {
-						continue
-					}
-					if !emit(value) {
-						return
-					}
-				}
-			})
-			if len(remaining) == 0 && (field != "tool_calls" || !workflowHasContent(row)) {
-				continue
-			}
-			next := maps.Collect(func(emit func(string, json.RawMessage) bool) {
-				for key, value := range row {
-					if key == field {
-						if len(remaining) == 0 {
-							continue
-						}
-						value = raw(remaining)
-					}
-					if !emit(key, value) {
-						return
-					}
-				}
-			})
-			if !yield(next) {
-				return
-			}
+		if len(remaining) == 0 && (field != "tool_calls" || !workflowHasContent(row)) {
+			continue
 		}
-	})
+		next := make(Object, len(row))
+		for key, value := range row {
+			if key == field {
+				if len(remaining) == 0 {
+					continue
+				}
+				value = raw(remaining)
+			}
+			next[key] = value
+		}
+		rows = append(rows, next)
+	}
 	return plan.request.WithField(plan.field, raw(rows))
 }
 

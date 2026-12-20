@@ -51,13 +51,6 @@ const (
 	TransportPoll202  Transport = "poll-202"
 )
 
-func (t Transport) Normalized() Transport {
-	if t == "" {
-		return TransportJSON
-	}
-	return t
-}
-
 type TransportShape interface{ transportKind() Transport }
 
 type JSONTransport struct{}

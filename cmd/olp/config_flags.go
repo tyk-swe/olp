@@ -156,9 +156,12 @@ func (v *configFlagValues) resolve(c Config, getenv func(string) string) (Config
 	if c.Valkey.URL, err = secretURL(c.Valkey.URL, v.valkey.valkeyFile, "OLP_VALKEY_URL"); err != nil {
 		return c, err
 	}
-	for name, path := range map[string]string{"OLP_AUTH_HMAC_KEY": c.Secrets.AuthHMACKeyFile, "OLP_MASTER_KEY": c.Secrets.MasterKeyFile} {
-		if path != "" {
-			if _, err := secretURL("", path, name); err != nil {
+	for _, secret := range []struct{ name, path string }{
+		{"OLP_AUTH_HMAC_KEY", c.Secrets.AuthHMACKeyFile},
+		{"OLP_MASTER_KEY", c.Secrets.MasterKeyFile},
+	} {
+		if secret.path != "" {
+			if _, err := secretURL("", secret.path, secret.name); err != nil {
 				return c, err
 			}
 		}

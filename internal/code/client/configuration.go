@@ -77,34 +77,7 @@ func Generate(route code.Route, offers Offers, in Request) (code.ClientConfigura
 	if err != nil {
 		return empty, err
 	}
-	version, format, configuration, renderErr := func() (string, string, string, error) {
-		switch client {
-		case codeadapter.ClientCodex:
-			websockets := slices.ContainsFunc(catalog, func(entry code.Model) bool {
-				return entry.ID == model && slices.ContainsFunc(entry.Capabilities, func(capability code.ModelCapability) bool {
-					return capability.Path == "responses" && slices.Contains(capability.Transports, "websocket")
-				})
-			})
-			return codex.ClientVersion, "toml", codexConfiguration(baseURL, model, websockets), nil
-		case codeadapter.ClientClaudeCode:
-			if platform == "windows" {
-				return codeadapter.ClaudeCodeVersion, "powershell", claudeCodePowerShellConfiguration(baseURL, model, *plan, *small), nil
-			}
-			return codeadapter.ClaudeCodeVersion, "shell", claudeCodeConfiguration(baseURL, model, *plan, *small), nil
-		case codeadapter.ClientKimiCLI:
-			return "latest", "toml", kimiConfiguration(baseURL, model), nil
-		case codeadapter.ClientQwenCode:
-			text, err := qwenConfiguration(baseURL, model)
-			return "latest", "json", text, err
-		case codeadapter.ClientPi:
-			text, err := piConfiguration(baseURL, model, through[model])
-			return "latest", "json", text, err
-		case codeadapter.ClientOpenCode:
-			text, err := openCodeConfiguration(route, adapters, offers, through, native, baseURL, model, *plan, *small)
-			return codeadapter.OpenCodeVersion, "json", text, err
-		}
-		return "", "", "", nil
-	}()
+	version, format, configuration, renderErr := renderClientConfiguration(client, platform, route, adapters, offers, through, native, catalog, baseURL, model, plan, small)
 	file, nativeInstructions := platformInstructions(client, platform)
 	instructions := pairedWarning(in.Paired) + nativeInstructions + routeInstructions(route, adapters)
 	out := code.ClientConfiguration{
@@ -214,23 +187,48 @@ func pairedWarning(paired bool) string {
 	return "Warning! This route can send requests to a paired computer. Its owner can see your prompts, code, tool results, and replies, even when OLP translates between protocols. Only continue if you trust the owner.\n\n"
 }
 
+func renderClientConfiguration(client, platform string, route code.Route, adapters []code.Adapter, offers Offers, through map[string]code.Adapter, native []string, catalog []code.Model, baseURL, model string, plan, small *string) (string, string, string, error) {
+	switch client {
+	case codeadapter.ClientCodex:
+		websockets := slices.ContainsFunc(catalog, func(entry code.Model) bool {
+			return entry.ID == model && slices.ContainsFunc(entry.Capabilities, func(capability code.ModelCapability) bool {
+				return capability.Path == "responses" && slices.Contains(capability.Transports, "websocket")
+			})
+		})
+		return codex.ClientVersion, "toml", codexConfiguration(baseURL, model, websockets), nil
+	case codeadapter.ClientClaudeCode:
+		if platform == "windows" {
+			return codeadapter.ClaudeCodeVersion, "powershell", claudeCodePowerShellConfiguration(baseURL, model, *plan, *small), nil
+		}
+		return codeadapter.ClaudeCodeVersion, "shell", claudeCodeConfiguration(baseURL, model, *plan, *small), nil
+	case codeadapter.ClientKimiCLI:
+		return "latest", "toml", kimiConfiguration(baseURL, model), nil
+	case codeadapter.ClientQwenCode:
+		text, err := qwenConfiguration(baseURL, model)
+		return "latest", "json", text, err
+	case codeadapter.ClientPi:
+		text, err := piConfiguration(baseURL, model, through[model])
+		return "latest", "json", text, err
+	case codeadapter.ClientOpenCode:
+		text, err := openCodeConfiguration(route, adapters, offers, through, native, baseURL, model, *plan, *small)
+		return codeadapter.OpenCodeVersion, "json", text, err
+	default:
+		return "", "", "", nil
+	}
+}
+
 func routeInstructions(route code.Route, adapters []code.Adapter) string {
-	return func() string {
-		if !route.Translates() || len(adapters) == 0 {
-			return ""
-		}
-		return " This published route translates between client protocols over HTTP. Models whose subscription speaks another protocol are served through the shared transformed-route codecs, offered hosted tools are dropped, and reasoning levels map to the nearest level the upstream declares. Live subscription acceptance of translated traffic remains unqualified."
-	}() + func() string {
-		if route.ModelRewriting {
-			return " Outside configured model pools, published aliases rewrite only model identifiers to their exact native targets. Existing conversations retain their pinned targets while authorized."
-		}
-		return ""
-	}() + func() string {
-		if len(route.ModelPools) > 0 {
-			return " Published model pools permit ordered alternate native models only after proven nonexecution and portable state. Exact selection remains the default outside these pools. Model and account availability, current authorization and budgets still apply. Existing conversations retain the recovered exact target while published and authorized."
-		}
-		return ""
-	}()
+	var b strings.Builder
+	if route.Translates() && len(adapters) > 0 {
+		b.WriteString(" This published route translates between client protocols over HTTP. Models whose subscription speaks another protocol are served through the shared transformed-route codecs, offered hosted tools are dropped, and reasoning levels map to the nearest level the upstream declares. Live subscription acceptance of translated traffic remains unqualified.")
+	}
+	if route.ModelRewriting {
+		b.WriteString(" Outside configured model pools, published aliases rewrite only model identifiers to their exact native targets. Existing conversations retain their pinned targets while authorized.")
+	}
+	if len(route.ModelPools) > 0 {
+		b.WriteString(" Published model pools permit ordered alternate native models only after proven nonexecution and portable state. Exact selection remains the default outside these pools. Model and account availability, current authorization and budgets still apply. Existing conversations retain the recovered exact target while published and authorized.")
+	}
+	return b.String()
 }
 
 func clientModels(route code.Route, offers Offers, catalog []code.Model, requested string) (string, []string, []string, []code.Adapter, error) {

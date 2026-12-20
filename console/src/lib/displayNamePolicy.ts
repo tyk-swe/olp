@@ -1,7 +1,7 @@
 const DISPLAY_NAME_MAX_LENGTH = 100;
 
 const DISPLAY_NAME_REQUIRED = 'Enter your display name.';
-export const DISPLAY_NAME_TOO_LONG = `Use ${DISPLAY_NAME_MAX_LENGTH} characters or fewer.`;
+const DISPLAY_NAME_TOO_LONG = `Use ${DISPLAY_NAME_MAX_LENGTH} characters or fewer.`;
 
 /**
  * Owner setup, invitation acceptance, and the profile editor all take the same

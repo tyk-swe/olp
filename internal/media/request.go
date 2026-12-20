@@ -199,7 +199,7 @@ func formExtensions(form *staging.Form) (map[string]string, *Error) {
 }
 
 func newJSONRequest(route string, params Params, extra map[string]json.RawMessage, source JSONSource) (*Request, *Error) {
-	if !validRouteSlug(route) {
+	if !ids.ValidRouteSlug(route) {
 		return nil, invalidMedia("The model field must name a route.")
 	}
 	return &Request{route: route, params: params, jsonExtra: extra, origin: source}, nil
@@ -211,10 +211,6 @@ func formRequest(form *staging.Form, route string, params Params, extra map[stri
 	}
 	parts, normalized := form.SourceFields()
 	return &Request{route: route, params: params, formExtra: extra, origin: FormSource{Parts: parts, Normalized: normalized}}, nil
-}
-
-func validRouteSlug(value string) bool {
-	return ids.ValidRouteSlug(value)
 }
 
 func imageCount(count *int64) int64 {

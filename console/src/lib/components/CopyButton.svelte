@@ -1,7 +1,6 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
   import type { ClassValue } from 'svelte/elements';
-  import { copyText } from '#lib/clipboard.js';
   import NavIcon from '#lib/components/NavIcon.svelte';
 
   let {
@@ -26,7 +25,13 @@
 
   async function copy() {
     const copying = value;
-    const copied = await copyText(copying);
+    let copied: boolean;
+    try {
+      await navigator.clipboard.writeText(copying);
+      copied = true;
+    } catch {
+      copied = false;
+    }
     clearTimeout(reset);
     outcome = { value: copying, copied };
     if (copied) reset = setTimeout(() => (outcome = undefined), 2000);

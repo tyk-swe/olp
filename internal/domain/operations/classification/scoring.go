@@ -12,7 +12,7 @@ func validateParameters(value oif.Value) error {
 	if value.Kind() != oif.Object {
 		return operations.Invalid("parameters", "Use a native parameter object or null.")
 	}
-	if err := validateFields(value, map[string]operations.Field{"truncate": nullableBool(), "truncation_direction": direction()}); err != nil {
+	if err := validateFields(value, map[string]operations.Field{"truncate": operations.NullableBooleanField(), "truncation_direction": direction()}); err != nil {
 		return err
 	}
 	if prompt, present := value.Lookup("prompt_name"); present && !operations.Optional(prompt) && prompt.Kind() != oif.String {

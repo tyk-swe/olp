@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/tyk-swe/olp/internal/domain/agent"
+	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/limits"
 	"github.com/tyk-swe/olp/internal/limits/scripts"
 )
@@ -71,7 +71,7 @@ func TestIntentCurrencySyntax(t *testing.T) {
 }
 
 func TestIntentAcceptsPublishedToolAliases(t *testing.T) {
-	alias := agent.ToolAlias(testID, "lookup")
+	alias := ids.ToolAlias(testID, "lookup")
 	for _, tc := range []struct {
 		alias string
 		valid bool

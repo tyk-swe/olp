@@ -71,22 +71,15 @@
     );
     if (!accepted) await focusFormError(form);
   }
-  async function approve(item: BudgetIncreaseRequest) {
+  async function decideRequest(item: BudgetIncreaseRequest, decision: 'approve' | 'decline') {
     await decide.submit(
-      { item, decision: 'approve' as const },
-      (input, requestId) => approveIncreaseRequest(input.item, requestId),
+      { item, decision },
+      (input, requestId) =>
+        input.decision === 'approve'
+          ? approveIncreaseRequest(input.item, requestId)
+          : declineIncreaseRequest(input.item, requestId),
       async () => {
-        notify('Budget increase approved');
-        await refresh();
-      }
-    );
-  }
-  async function decline(item: BudgetIncreaseRequest) {
-    await decide.submit(
-      { item, decision: 'decline' as const },
-      (input, requestId) => declineIncreaseRequest(input.item, requestId),
-      async () => {
-        notify('Budget increase request declined');
+        notify(decision === 'approve' ? 'Budget increase approved' : 'Budget increase request declined');
         await refresh();
       }
     );
@@ -188,7 +181,7 @@
               type="button"
               class="text-button"
               disabled={decide.busy || query.isPlaceholderData}
-              onclick={() => approve(item)}
+              onclick={() => decideRequest(item, 'approve')}
             >
               Approve
             </button>{:else}<span class="muted"> Another reviewer must approve this </span>{/if}
@@ -196,7 +189,7 @@
             type="button"
             class="text-button danger"
             disabled={decide.busy || query.isPlaceholderData}
-            onclick={() => decline(item)}
+            onclick={() => decideRequest(item, 'decline')}
           >
             Decline
           </button>

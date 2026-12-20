@@ -52,9 +52,7 @@
   }));
   let editorOpen = $state(false);
   let editingSink = $state<ExportSink | null>(null);
-  let gapSinkId = $state('');
-  let datasetSinkId = $state('');
-  let deliverySinkId = $state('');
+  let expanded = $state<{ sinkId: string; panel: 'gaps' | 'datasets' | 'delivery' } | null>(null);
   const streamTones: Record<string, string> = { failing: 'danger', pending: 'warning', idle: 'success' };
   const streamName = (stream = '') => sinkStreamLabels[stream] ?? stream;
 
@@ -110,16 +108,11 @@
     );
   }
 
-  function toggleGaps(sink: ExportSink) {
-    gapSinkId = gapSinkId === sink.export_sink_id ? '' : sink.export_sink_id;
-  }
-
-  function toggleDatasets(sink: ExportSink) {
-    datasetSinkId = datasetSinkId === sink.export_sink_id ? '' : sink.export_sink_id;
-  }
-
-  function toggleDelivery(sink: ExportSink) {
-    deliverySinkId = deliverySinkId === sink.export_sink_id ? '' : sink.export_sink_id;
+  function togglePanel(sink: ExportSink, panel: 'gaps' | 'datasets' | 'delivery') {
+    expanded =
+      expanded?.sinkId === sink.export_sink_id && expanded.panel === panel
+        ? null
+        : { sinkId: sink.export_sink_id, panel };
   }
 </script>
 
@@ -203,8 +196,8 @@
                 <Button
                   small
                   variant="quiet"
-                  aria-expanded={gapSinkId === sink.export_sink_id}
-                  onclick={() => toggleGaps(sink)}
+                  aria-expanded={expanded?.sinkId === sink.export_sink_id && expanded.panel === 'gaps'}
+                  onclick={() => togglePanel(sink, 'gaps')}
                 >
                   Gaps
                 </Button>
@@ -212,8 +205,8 @@
                   <Button
                     small
                     variant="quiet"
-                    aria-expanded={deliverySinkId === sink.export_sink_id}
-                    onclick={() => toggleDelivery(sink)}
+                    aria-expanded={expanded?.sinkId === sink.export_sink_id && expanded.panel === 'delivery'}
+                    onclick={() => togglePanel(sink, 'delivery')}
                   >
                     Delivery lookup
                   </Button>
@@ -222,8 +215,8 @@
                   <Button
                     small
                     variant="quiet"
-                    aria-expanded={datasetSinkId === sink.export_sink_id}
-                    onclick={() => toggleDatasets(sink)}
+                    aria-expanded={expanded?.sinkId === sink.export_sink_id && expanded.panel === 'datasets'}
+                    onclick={() => togglePanel(sink, 'datasets')}
                   >
                     Datasets
                   </Button>
@@ -238,13 +231,13 @@
               </div>
             </td>
           </tr>
-          {#if gapSinkId === sink.export_sink_id}
+          {#if expanded?.sinkId === sink.export_sink_id && expanded.panel === 'gaps'}
             <tr class="gap-row"><td colspan="7"><ExportSinkHistory sinkId={sink.export_sink_id} kind="gaps" /></td></tr>
           {/if}
-          {#if deliverySinkId === sink.export_sink_id}
+          {#if expanded?.sinkId === sink.export_sink_id && expanded.panel === 'delivery'}
             <tr class="gap-row"><td colspan="7"><MeteringDeliveryLookup sinkId={sink.export_sink_id} /></td></tr>
           {/if}
-          {#if datasetSinkId === sink.export_sink_id}
+          {#if expanded?.sinkId === sink.export_sink_id && expanded.panel === 'datasets'}
             <tr class="gap-row">
               <td colspan="7"><ExportSinkHistory sinkId={sink.export_sink_id} kind="datasets" /></td>
             </tr>

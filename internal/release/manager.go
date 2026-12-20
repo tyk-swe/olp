@@ -1,6 +1,7 @@
 package release
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"crypto/hmac"
@@ -76,7 +77,7 @@ func NewRelease(id string, sequence int64, snapshot *routing.Snapshot, credentia
 	}
 	owned := make(map[string][]byte, len(credentials))
 	for id, secret := range credentials {
-		owned[id] = append([]byte(nil), secret...)
+		owned[id] = bytes.Clone(secret)
 	}
 	return &Release{ID: id, Sequence: sequence, Digest: digest, snapshot: frozen, credentials: owned}, nil
 }
@@ -93,7 +94,7 @@ func (r *Release) Snapshot() *routing.View {
 // Serving paths ask the credential source, which borrows immutable bytes.
 func (r *Release) Credential(id string) ([]byte, bool) {
 	secret, ok := r.credential(id)
-	return append([]byte(nil), secret...), ok
+	return bytes.Clone(secret), ok
 }
 
 func (r *Release) credential(id string) ([]byte, bool) {

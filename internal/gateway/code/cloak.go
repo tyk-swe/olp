@@ -13,6 +13,18 @@ import (
 	"github.com/tyk-swe/olp/internal/platform/egress"
 )
 
+var adapterCloakProfiles = map[code.Adapter]cloak.Profile{
+	code.AdapterClaude:        cloak.ProfileClaudeCodeCLI,
+	code.AdapterCodex:         cloak.ProfileCodexCLI,
+	code.AdapterAntigravity:   cloak.ProfileAntigravity,
+	code.AdapterOpenCodeGo:    cloak.ProfileOpenCodeCLI,
+	code.AdapterOpenDesignGo:  cloak.ProfileOpenDesignGo,
+	code.AdapterKimiCode:      cloak.ProfileKimiCode,
+	code.AdapterZAICoding:     cloak.ProfileZhipuGLM,
+	code.AdapterQwenTokenPlan: cloak.ProfileQwenPlan,
+	code.AdapterMiniMaxPlan:   cloak.ProfileMiniMaxPlan,
+}
+
 func resolveCloakProfile(target codeTarget, route code.Route, inbound codeIngress, model, client string) cloak.Profile {
 	vendor, endpoint := target.adapter, target.endpoint
 	if endpoint.Target == "" && endpoint.Protocol == inbound.protocol && endpoint.ClientPath == inbound.path &&
@@ -20,60 +32,27 @@ func resolveCloakProfile(target codeTarget, route code.Route, inbound codeIngres
 		vendor.SupportsClientProtocol(client, endpoint.Protocol, model) {
 		return cloak.ProfileNone
 	}
-	switch vendor.Adapter {
-	case code.AdapterClaude:
-		return cloak.ProfileClaudeCodeCLI
-	case code.AdapterCodex:
-		return cloak.ProfileCodexCLI
-	case code.AdapterAntigravity:
-		return cloak.ProfileAntigravity
-	case code.AdapterOpenCodeGo:
-		return cloak.ProfileOpenCodeCLI
-	case code.AdapterOpenDesignGo:
-		return cloak.ProfileOpenDesignGo
-	case code.AdapterKimiCode:
-		return cloak.ProfileKimiCode
-	case code.AdapterZAICoding:
-		return cloak.ProfileZhipuGLM
-	case code.AdapterQwenTokenPlan:
-		return cloak.ProfileQwenPlan
-	case code.AdapterMiniMaxPlan:
-		return cloak.ProfileMiniMaxPlan
-	default:
-		return cloak.ProfileNone
+	if profile, ok := adapterCloakProfiles[vendor.Adapter]; ok {
+		return profile
 	}
+	return cloak.ProfileNone
 }
 
 func fingerprintConfig(adapter code.Adapter, profile cloak.Profile, headerOrder func(string, string) []string, disableCompression bool) egress.FingerprintConfig {
-	switch profile {
-	case cloak.ProfileClaudeCodeCLI:
-		return egress.FingerprintConfig{
-			Profile:            egress.ProfileClaudeCodeNodeTLS,
-			HeaderOrder:        headerOrder,
-			HeaderOrderKey:     "claude-code-cli",
-			DisableCompression: disableCompression,
-			RawRedirects:       true,
-		}
-	case cloak.ProfileCodexCLI:
-		return egress.FingerprintConfig{
-			Profile:            egress.ProfileChromeAuto,
-			DisableCompression: disableCompression,
-			RawRedirects:       true,
-		}
-	default:
-		if adapter == code.AdapterCodex {
-			return egress.FingerprintConfig{
-				Profile:            egress.ProfileChromeAuto,
-				DisableCompression: disableCompression,
-				RawRedirects:       true,
-			}
-		}
-		return egress.FingerprintConfig{
-			Profile:            egress.ProfileDefault,
-			DisableCompression: disableCompression,
-			RawRedirects:       true,
-		}
+	cfg := egress.FingerprintConfig{
+		Profile:            egress.ProfileDefault,
+		DisableCompression: disableCompression,
+		RawRedirects:       true,
 	}
+	switch {
+	case profile == cloak.ProfileClaudeCodeCLI:
+		cfg.Profile = egress.ProfileClaudeCodeNodeTLS
+		cfg.HeaderOrder = headerOrder
+		cfg.HeaderOrderKey = "claude-code-cli"
+	case profile == cloak.ProfileCodexCLI || adapter == code.AdapterCodex:
+		cfg.Profile = egress.ProfileChromeAuto
+	}
+	return cfg
 }
 
 func (a *codeAttempt) cloakRequest(r *http.Request, payload codePayload, isWS, compressZstd bool) (cloak.CloakedRequest, error) {
@@ -84,19 +63,27 @@ func (a *codeAttempt) cloakRequest(r *http.Request, payload codePayload, isWS, c
 			if payload.rawBody {
 				encoding = strings.TrimSpace(r.Header.Get("Content-Encoding"))
 			}
+			var decoded []byte
+			var decodeErr error
+			decodeOnce := func() ([]byte, error) {
+				if decoded != nil || decodeErr != nil || encoding == "" {
+					if encoding == "" {
+						return body, nil
+					}
+					return decoded, decodeErr
+				}
+				decoded, decodeErr = wire.Decode(body, encoding, wire.MaxBody)
+				return decoded, decodeErr
+			}
 			sessionID := a.sessionID(r.Header)
 			if sessionID == "" && len(body) > 0 {
-				decoded := body
-				if encoding != "" {
-					if plain, err := wire.Decode(body, encoding, wire.MaxBody); err == nil {
-						decoded = plain
+				if plain, err := decodeOnce(); err == nil {
+					var parsed struct {
+						PromptCacheKey string `json:"prompt_cache_key"`
 					}
-				}
-				var parsed struct {
-					PromptCacheKey string `json:"prompt_cache_key"`
-				}
-				if json.Unmarshal(decoded, &parsed) == nil {
-					sessionID = strings.TrimSpace(parsed.PromptCacheKey)
+					if json.Unmarshal(plain, &parsed) == nil {
+						sessionID = strings.TrimSpace(parsed.PromptCacheKey)
+					}
 				}
 			}
 			headers, isolatedSession, remapped := a.forwarder.cloakEngine().SanitizeCodexPassthroughResult(a.permit.Account.ID, sessionID, wire.ForwardHeaders(r.Header, true), isWS)
@@ -104,15 +91,11 @@ func (a *codeAttempt) cloakRequest(r *http.Request, payload codePayload, isWS, c
 				sessionID = isolatedSession
 			}
 			if remapped && len(body) > 0 {
-				decoded := body
-				if encoding != "" {
-					plain, err := wire.Decode(body, encoding, wire.MaxBody)
-					if err != nil {
-						return cloak.CloakedRequest{}, err
-					}
-					decoded = plain
+				plain, err := decodeOnce()
+				if err != nil {
+					return cloak.CloakedRequest{}, err
 				}
-				rewritten, changed, err := cloak.RewriteCodexPromptCacheKey(decoded, sessionID)
+				rewritten, changed, err := cloak.RewriteCodexPromptCacheKey(plain, sessionID)
 				if err != nil {
 					return cloak.CloakedRequest{}, err
 				}

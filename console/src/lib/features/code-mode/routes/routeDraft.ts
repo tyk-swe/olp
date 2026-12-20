@@ -82,11 +82,11 @@ export function initialRouteDraft(current: CodeRoute | undefined, defaultPaid = 
   };
 }
 
-export function aliasesToRows(aliases: Readonly<Record<string, string>> | undefined): AliasRow[] {
+function aliasesToRows(aliases: Readonly<Record<string, string>> | undefined): AliasRow[] {
   return Object.entries(aliases ?? {}).map(([alias, target], index) => ({ id: `alias-${index}`, alias, target }));
 }
 
-export function modelPoolsToRows(pools: Readonly<Record<string, readonly string[]>> | undefined): ModelPoolRow[] {
+function modelPoolsToRows(pools: Readonly<Record<string, readonly string[]>> | undefined): ModelPoolRow[] {
   return Object.entries(pools ?? {}).map(([publicModel, targets], index) => ({
     id: `pool-${index}`,
     publicModel,

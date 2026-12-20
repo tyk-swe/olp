@@ -73,7 +73,7 @@ func Prepare(in Input, policy *egress.Policy) (Input, error) {
 		Name: name, Endpoint: endpoint, Transport: in.Transport, ProjectID: in.ProjectID, Enabled: new(ptr.Or(in.Enabled, true)),
 		Stdio: in.Stdio.Clone(), OAuth: in.OAuth.Clone(), Delegation: in.Delegation.Clone(),
 		Credential: bytes.Clone(in.Credential), EntraClientSecret: in.EntraClientSecret, DelegationPrivateKey: in.DelegationPrivateKey,
-		UnitPrice: ptr.Clone(in.UnitPrice), ToolPrices: cloneToolPrices(in.ToolPrices),
+		UnitPrice: ptr.Clone(in.UnitPrice), ToolPrices: ptr.NonNilMap(maps.Clone(in.ToolPrices)),
 		CallsPerMinute: in.CallsPerMinute, MaxConcurrency: in.MaxConcurrency,
 		PerKeyCallsPerMinute: in.PerKeyCallsPerMinute, PerKeyMaxConcurrency: in.PerKeyMaxConcurrency, present: maps.Clone(in.present),
 	}, nil

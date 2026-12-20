@@ -34,110 +34,104 @@ type RequestFilters struct {
 	ProjectID        *string
 }
 
-// RequestSummary is one row of the request explorer: the request's own
-// metadata plus the usage its attempts accounted for. Token totals and money
-// are absent (null) when no fact exists yet, which is different from zero.
-type RequestSummary struct {
+// TokenTotals holds the 12 billed token counters shared by request and attempt summaries.
+type TokenTotals struct {
+	InputTokens             *int64 `json:"input_tokens"`
+	OutputTokens            *int64 `json:"output_tokens"`
+	CachedInputTokens       *int64 `json:"cached_input_tokens"`
+	CacheWriteInputTokens   *int64 `json:"cache_write_input_tokens"`
+	CacheWrite5MInputTokens *int64 `json:"cache_write_5m_input_tokens"`
+	CacheWrite1HInputTokens *int64 `json:"cache_write_1h_input_tokens"`
+	AudioInputTokens        *int64 `json:"audio_input_tokens"`
+	CachedAudioInputTokens  *int64 `json:"cached_audio_input_tokens"`
+	AudioOutputTokens       *int64 `json:"audio_output_tokens"`
+	ImageInputTokens        *int64 `json:"image_input_tokens"`
+	CachedImageInputTokens  *int64 `json:"cached_image_input_tokens"`
+	ImageOutputTokens       *int64 `json:"image_output_tokens"`
+}
+
+// RetainedTotals holds the 4 retained-resource usage counters shared by request and attempt summaries.
+type RetainedTotals struct {
 	TrainingTokens     *int64           `json:"training_tokens"`
 	StorageByteSeconds *string          `json:"storage_byte_seconds"`
 	CacheTokenSeconds  *string          `json:"cache_token_seconds"`
 	ContainerSessions  map[string]int64 `json:"container_sessions"`
+}
 
-	CacheResult             *string              `json:"cache_result"`
-	EvaluatorGuardrailID    *string              `json:"evaluator_guardrail_id,omitempty"`
-	BudgetBoundary          string               `json:"budget_boundary,omitempty"`
-	ID                      string               `json:"id"`
-	RuntimeGenerationID     string               `json:"runtime_generation_id"`
-	APIKeyID                *string              `json:"api_key_id"`
-	Origin                  string               `json:"origin"`
-	ParentRequestID         *string              `json:"parent_request_id"`
-	Route                   string               `json:"route"`
-	Operation               string               `json:"operation"`
-	Surface                 string               `json:"surface"`
-	StartedAt               time.Time            `json:"started_at"`
-	CompletedAt             *time.Time           `json:"completed_at"`
-	StatusCode              *int32               `json:"status_code"`
-	ErrorClass              *string              `json:"error_class"`
-	TotalLatencyMS          *int64               `json:"total_latency_ms"`
-	FirstByteMS             *int64               `json:"first_byte_ms"`
-	AttemptCount            int32                `json:"attempt_count"`
-	InputTokens             *int64               `json:"input_tokens"`
-	OutputTokens            *int64               `json:"output_tokens"`
-	CachedInputTokens       *int64               `json:"cached_input_tokens"`
-	CacheWriteInputTokens   *int64               `json:"cache_write_input_tokens"`
-	CacheWrite5MInputTokens *int64               `json:"cache_write_5m_input_tokens"`
-	CacheWrite1HInputTokens *int64               `json:"cache_write_1h_input_tokens"`
-	AudioInputTokens        *int64               `json:"audio_input_tokens"`
-	CachedAudioInputTokens  *int64               `json:"cached_audio_input_tokens"`
-	AudioOutputTokens       *int64               `json:"audio_output_tokens"`
-	ImageInputTokens        *int64               `json:"image_input_tokens"`
-	CachedImageInputTokens  *int64               `json:"cached_image_input_tokens"`
-	ImageOutputTokens       *int64               `json:"image_output_tokens"`
-	EstimatedCost           *string              `json:"estimated_cost"`
-	Charge                  *string              `json:"charge"`
-	Currency                *string              `json:"currency"`
-	Unpriced                *bool                `json:"unpriced"`
-	UsageComplete           *bool                `json:"usage_complete"`
-	EndUserDigest           string               `json:"end_user_digest"`
-	Attribution             map[string]string    `json:"attribution"`
-	GuardrailDecisions      []guardrail.Evidence `json:"guardrail_decisions"`
-	PayloadCaptured         bool                 `json:"payload_captured"`
+// RequestSummary is one row of the request explorer: the request's own
+// metadata plus the usage its attempts accounted for. Token totals and money
+// are absent (null) when no fact exists yet, which is different from zero.
+type RequestSummary struct {
+	RetainedTotals
+	CacheResult          *string    `json:"cache_result"`
+	EvaluatorGuardrailID *string    `json:"evaluator_guardrail_id,omitempty"`
+	BudgetBoundary       string     `json:"budget_boundary,omitempty"`
+	ID                   string     `json:"id"`
+	RuntimeGenerationID  string     `json:"runtime_generation_id"`
+	APIKeyID             *string    `json:"api_key_id"`
+	Origin               string     `json:"origin"`
+	ParentRequestID      *string    `json:"parent_request_id"`
+	Route                string     `json:"route"`
+	Operation            string     `json:"operation"`
+	Surface              string     `json:"surface"`
+	StartedAt            time.Time  `json:"started_at"`
+	CompletedAt          *time.Time `json:"completed_at"`
+	StatusCode           *int32     `json:"status_code"`
+	ErrorClass           *string    `json:"error_class"`
+	TotalLatencyMS       *int64     `json:"total_latency_ms"`
+	FirstByteMS          *int64     `json:"first_byte_ms"`
+	AttemptCount         int32      `json:"attempt_count"`
+	TokenTotals
+	EstimatedCost      *string              `json:"estimated_cost"`
+	Charge             *string              `json:"charge"`
+	Currency           *string              `json:"currency"`
+	Unpriced           *bool                `json:"unpriced"`
+	UsageComplete      *bool                `json:"usage_complete"`
+	EndUserDigest      string               `json:"end_user_digest"`
+	Attribution        map[string]string    `json:"attribution"`
+	GuardrailDecisions []guardrail.Evidence `json:"guardrail_decisions"`
+	PayloadCaptured    bool                 `json:"payload_captured"`
 }
 
 // AttemptDetail is one provider attempt of a request, with the routing
 // provenance that explains why this provider served it and the charge evidence
 // that explains what it cost.
 type AttemptDetail struct {
-	InvocationCount    *int64           `json:"invocation_count"`
-	TrainingTokens     *int64           `json:"training_tokens"`
-	StorageByteSeconds *string          `json:"storage_byte_seconds"`
-	CacheTokenSeconds  *string          `json:"cache_token_seconds"`
-	ContainerSessions  map[string]int64 `json:"container_sessions"`
-
-	GuardrailDecisions      []guardrail.Evidence `json:"guardrail_decisions,omitempty"`
-	Routing                 *usage.Routing       `json:"routing"`
-	ID                      string               `json:"id"`
-	Ordinal                 int32                `json:"ordinal"`
-	ProviderID              string               `json:"provider_id"`
-	ProviderName            string               `json:"provider_name"`
-	ProviderRequestID       *string              `json:"provider_request_id,omitempty"`
-	UpstreamModel           string               `json:"upstream_model"`
-	StartedAt               time.Time            `json:"started_at"`
-	CompletedAt             *time.Time           `json:"completed_at"`
-	StatusCode              *int32               `json:"status_code"`
-	ErrorClass              *string              `json:"error_class"`
-	Committed               bool                 `json:"committed"`
-	LatencyMS               *int64               `json:"latency_ms"`
-	FirstByteMS             *int64               `json:"first_byte_ms"`
-	ChargeStatus            *string              `json:"charge_status"`
-	UsageObserved           *bool                `json:"usage_observed"`
-	UsageComplete           *bool                `json:"usage_complete"`
-	InputTokens             *int64               `json:"input_tokens"`
-	OutputTokens            *int64               `json:"output_tokens"`
-	CachedInputTokens       *int64               `json:"cached_input_tokens"`
-	CacheWriteInputTokens   *int64               `json:"cache_write_input_tokens"`
-	CacheWrite5MInputTokens *int64               `json:"cache_write_5m_input_tokens"`
-	CacheWrite1HInputTokens *int64               `json:"cache_write_1h_input_tokens"`
-	AudioInputTokens        *int64               `json:"audio_input_tokens"`
-	CachedAudioInputTokens  *int64               `json:"cached_audio_input_tokens"`
-	AudioOutputTokens       *int64               `json:"audio_output_tokens"`
-	ImageInputTokens        *int64               `json:"image_input_tokens"`
-	CachedImageInputTokens  *int64               `json:"cached_image_input_tokens"`
-	ImageOutputTokens       *int64               `json:"image_output_tokens"`
-	MediaUnits              *string              `json:"media_units"`
-	ToolCalls               map[string]int64     `json:"tool_calls"`
-	Batch                   *bool                `json:"batch"`
-	PricingComponents       []string             `json:"pricing_components"`
-	EstimatedCost           *string              `json:"estimated_cost"`
-	Currency                *string              `json:"currency"`
-	Unpriced                *bool                `json:"unpriced"`
-	PricingRevisionID       *string              `json:"pricing_revision_id"`
-	CommitmentWeight        *string              `json:"commitment_weight"`
-	CommitmentAmount        *string              `json:"commitment_amount"`
-	CommitmentPeriod        *string              `json:"commitment_period"`
-	DiscountID              *string              `json:"discount_id"`
-	Charge                  *string              `json:"charge"`
-	RateCardRevisionID      *string              `json:"rate_card_revision_id"`
+	InvocationCount *int64 `json:"invocation_count"`
+	RetainedTotals
+	GuardrailDecisions []guardrail.Evidence `json:"guardrail_decisions,omitempty"`
+	Routing            *usage.Routing       `json:"routing"`
+	ID                 string               `json:"id"`
+	Ordinal            int32                `json:"ordinal"`
+	ProviderID         string               `json:"provider_id"`
+	ProviderName       string               `json:"provider_name"`
+	ProviderRequestID  *string              `json:"provider_request_id,omitempty"`
+	UpstreamModel      string               `json:"upstream_model"`
+	StartedAt          time.Time            `json:"started_at"`
+	CompletedAt        *time.Time           `json:"completed_at"`
+	StatusCode         *int32               `json:"status_code"`
+	ErrorClass         *string              `json:"error_class"`
+	Committed          bool                 `json:"committed"`
+	LatencyMS          *int64               `json:"latency_ms"`
+	FirstByteMS        *int64               `json:"first_byte_ms"`
+	ChargeStatus       *string              `json:"charge_status"`
+	UsageObserved      *bool                `json:"usage_observed"`
+	UsageComplete      *bool                `json:"usage_complete"`
+	TokenTotals
+	MediaUnits         *string          `json:"media_units"`
+	ToolCalls          map[string]int64 `json:"tool_calls"`
+	Batch              *bool            `json:"batch"`
+	PricingComponents  []string         `json:"pricing_components"`
+	EstimatedCost      *string          `json:"estimated_cost"`
+	Currency           *string          `json:"currency"`
+	Unpriced           *bool            `json:"unpriced"`
+	PricingRevisionID  *string          `json:"pricing_revision_id"`
+	CommitmentWeight   *string          `json:"commitment_weight"`
+	CommitmentAmount   *string          `json:"commitment_amount"`
+	CommitmentPeriod   *string          `json:"commitment_period"`
+	DiscountID         *string          `json:"discount_id"`
+	Charge             *string          `json:"charge"`
+	RateCardRevisionID *string          `json:"rate_card_revision_id"`
 }
 
 // RequestDetail is one request with its attempt timeline.

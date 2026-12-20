@@ -2,7 +2,6 @@ package promotion
 
 import (
 	"context"
-	"errors"
 	"maps"
 	"net/http"
 	"slices"
@@ -88,13 +87,6 @@ func folded[T any](entries func(func(T) bool), name func(T) string) map[string]b
 func ValidLabel(value string) bool {
 	length := utf8.RuneCountInString(value)
 	return utf8.ValidString(value) && length >= 1 && length <= 100 && !strings.ContainsFunc(value, unicode.IsControl)
-}
-
-func WithFieldPrefix(err error, prefix string) error {
-	if known, ok := errors.AsType[*problem.Problem](err); ok && known.Field != "" {
-		return &problem.Problem{Status: known.Status, Code: known.Code, Detail: known.Detail, Field: prefix + "." + known.Field}
-	}
-	return err
 }
 
 func ChangeAction(exists, same bool) contract.ConfigurationPlanItemAction {

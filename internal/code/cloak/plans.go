@@ -119,16 +119,13 @@ func (e *Engine) cloakKimi(input RequestInput) (CloakedRequest, error) {
 }
 
 func (e *Engine) cloakZhipuGLM(input RequestInput) (CloakedRequest, error) {
-	h := sanitizeCrossClientHeaders(input.Headers, ProfileZhipuGLM)
-	suppressGoDefaultUserAgent(h)
-	e.filterHeaderBetas(h, input.UpstreamKey)
-	body := stripBillingHeader(input.Body)
-	return CloakedRequest{
-		Headers:   h,
-		Query:     input.Query,
-		Body:      body,
-		Uncloaker: zhipuEnvelopeUncloaker{},
-	}, nil
+	input.Profile = ProfileZhipuGLM
+	out, err := e.cloakGenericPlan(input)
+	if err != nil {
+		return CloakedRequest{}, err
+	}
+	out.Uncloaker = zhipuEnvelopeUncloaker{}
+	return out, nil
 }
 
 func (e *Engine) cloakGenericPlan(input RequestInput) (CloakedRequest, error) {

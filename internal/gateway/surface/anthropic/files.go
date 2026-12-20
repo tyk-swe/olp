@@ -73,7 +73,7 @@ func (s surface) uploadFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	x.Bindings.PinnedHeaders = filesHeaders()
-	endpoint, urlErr := kernel.ResourceURL(p.Provider.Connector(), p.Model, "files", filesQuery())
+	endpoint, urlErr := p.Provider.Connector().ResourceURL(p.Model, "files", filesQuery())
 	if urlErr != nil {
 		s.kernel.Entry.Refuse(x, w, fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider address could not be resolved."))
 		return
@@ -182,7 +182,7 @@ func (s surface) deleteFile(w http.ResponseWriter, r *http.Request) {
 func (s surface) fileContent(w http.ResponseWriter, r *http.Request) {
 	s.fileCall(w, r, pinned.RetainedRetrieval, func(ctx context.Context, x *kernel.Run, res *resources.Resource, p *kernel.Pin) *fault.Error {
 		x.Bindings.PinnedHeaders = filesHeaders()
-		endpoint, err := kernel.ResourceURL(p.Provider.Connector(), p.Model, "files/"+url.PathEscape(res.UpstreamID)+"/content", filesQuery())
+		endpoint, err := p.Provider.Connector().ResourceURL(p.Model, "files/"+url.PathEscape(res.UpstreamID)+"/content", filesQuery())
 		if err != nil {
 			return fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider address could not be resolved.")
 		}

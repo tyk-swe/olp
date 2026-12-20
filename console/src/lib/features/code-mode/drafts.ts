@@ -41,7 +41,7 @@ export function showsExtraUsage(adapter: string | null | undefined): boolean {
   return adapter === 'kimi_code';
 }
 
-export function extraUsageValue(
+function extraUsageValue(
   adapter: string | null | undefined,
   selected: string,
   recorded: boolean | null | undefined

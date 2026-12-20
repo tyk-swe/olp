@@ -70,13 +70,41 @@ func hasResultReferenceCandidate(payload []byte) bool {
 		bytes.Contains(payload, candidateUnicodeEscape)
 }
 
-func FrameHasReferenceCandidate(frame []byte) bool {
+func sseJSONPayload(frame []byte) (prefix, payload []byte, ok bool) {
 	i := bytes.Index(frame, sseDataMarker)
 	if i < 0 {
-		return false
+		return nil, nil, false
 	}
-	payload := bytes.TrimSpace(frame[i+len(sseDataMarker):])
-	return len(payload) > 0 && payload[0] == '{' && hasResultReferenceCandidate(payload)
+	end := i + len(sseDataMarker)
+	payload = bytes.TrimSpace(frame[end:])
+	if len(payload) == 0 || payload[0] != '{' || !hasResultReferenceCandidate(payload) {
+		return nil, nil, false
+	}
+	return frame[:end], payload, true
+}
+
+func projectJSON(body []byte, limits oif.Limits, resolve Resolve, allowProviderState bool) ([]byte, bool, error) {
+	doc, err := ingress.ParseJSON(body, limits)
+	if err != nil {
+		return nil, false, err
+	}
+	changes, err := (projection{resolve, allowProviderState}).result(doc.Root())
+	if err != nil {
+		return nil, false, err
+	}
+	if len(changes) == 0 {
+		return body, false, nil
+	}
+	projected, err := oif.Apply(doc, changes)
+	if err != nil {
+		return nil, false, err
+	}
+	return projected.Bytes(), true, nil
+}
+
+func FrameHasReferenceCandidate(frame []byte) bool {
+	_, _, ok := sseJSONPayload(frame)
+	return ok
 }
 
 type projection struct {
@@ -85,49 +113,23 @@ type projection struct {
 }
 
 func ProjectBody(body []byte, limits oif.Limits, resolve Resolve, allowProviderState bool) ([]byte, error) {
-	doc, err := ingress.ParseJSON(body, limits)
-	if err != nil {
-		return nil, err
-	}
-	changes, err := (projection{resolve, allowProviderState}).result(doc.Root())
-	if err != nil {
-		return nil, err
-	}
-	if len(changes) == 0 {
-		return body, nil
-	}
-	projected, err := oif.Apply(doc, changes)
-	if err != nil {
-		return nil, err
-	}
-	return projected.Bytes(), nil
+	out, _, err := projectJSON(body, limits, resolve, allowProviderState)
+	return out, err
 }
 
 func ProjectFrame(frame []byte, limits oif.Limits, resolve Resolve, allowProviderState bool) ([]byte, error) {
-	i := bytes.Index(frame, sseDataMarker)
-	if i < 0 {
+	prefix, payload, ok := sseJSONPayload(frame)
+	if !ok {
 		return frame, nil
 	}
-	payload := bytes.TrimSpace(frame[i+len(sseDataMarker):])
-	if len(payload) == 0 || payload[0] != '{' || !hasResultReferenceCandidate(payload) {
-		return frame, nil
-	}
-	doc, err := ingress.ParseJSON(payload, limits)
+	projected, changed, err := projectJSON(payload, limits, resolve, allowProviderState)
 	if err != nil {
 		return nil, err
 	}
-	changes, err := (projection{resolve, allowProviderState}).result(doc.Root())
-	if err != nil {
-		return nil, err
-	}
-	if len(changes) == 0 {
+	if !changed {
 		return frame, nil
 	}
-	projected, err := oif.Apply(doc, changes)
-	if err != nil {
-		return nil, err
-	}
-	return slices.Concat(frame[:i+len(sseDataMarker)], projected.Bytes(), []byte("\n\n")), nil
+	return slices.Concat(prefix, projected, []byte("\n\n")), nil
 }
 
 func (resolve projection) result(root oif.Value) ([]oif.Change, error) {

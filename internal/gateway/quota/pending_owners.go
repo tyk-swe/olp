@@ -49,46 +49,47 @@ func (p *pendingTracker) checkToken(ctx context.Context, a *Admission, owner str
 	return nil
 }
 
-func (a *Admission) CheckPendingCostOwners(ctx context.Context, owners []string) *fault.Error {
+func (a *Admission) checkPendingOwners(
+	ctx context.Context,
+	owners []string,
+	batch func(context.Context, []string) error,
+	single func(context.Context, string) error,
+	errCode, errMsg string,
+) *fault.Error {
 	unique := uniqueNonEmpty(owners)
-	if a == nil || len(unique) == 0 || (a.PendingCostOwnersReady == nil && a.PendingCostAccountingReady == nil) {
+	if a == nil || len(unique) == 0 || (batch == nil && single == nil) {
 		return nil
 	}
 	check, cancel := context.WithTimeout(ctx, ReserveTimeout)
 	defer cancel()
-	if a.PendingCostOwnersReady != nil {
-		if err := a.PendingCostOwnersReady(check, unique); err != nil {
-			return fault.ServerError(http.StatusServiceUnavailable, "cost_accounting_incomplete", "Cost budgets cannot admit work while accounting is incomplete.")
+	if batch != nil {
+		if err := batch(check, unique); err != nil {
+			return fault.ServerError(http.StatusServiceUnavailable, errCode, errMsg)
 		}
 		return nil
 	}
 	for _, owner := range unique {
-		if err := a.PendingCostAccountingReady(check, owner); err != nil {
-			return fault.ServerError(http.StatusServiceUnavailable, "cost_accounting_incomplete", "Cost budgets cannot admit work while accounting is incomplete.")
+		if err := single(check, owner); err != nil {
+			return fault.ServerError(http.StatusServiceUnavailable, errCode, errMsg)
 		}
 	}
 	return nil
 }
 
+func (a *Admission) CheckPendingCostOwners(ctx context.Context, owners []string) *fault.Error {
+	if a == nil {
+		return nil
+	}
+	return a.checkPendingOwners(ctx, owners, a.PendingCostOwnersReady, a.PendingCostAccountingReady,
+		"cost_accounting_incomplete", "Cost budgets cannot admit work while accounting is incomplete.")
+}
+
 func (a *Admission) checkPendingTokenOwners(ctx context.Context, owners []string) *fault.Error {
-	unique := uniqueNonEmpty(owners)
-	if a == nil || len(unique) == 0 || (a.PendingTokenOwnersReady == nil && a.PendingTokenAccountingReady == nil) {
+	if a == nil {
 		return nil
 	}
-	check, cancel := context.WithTimeout(ctx, ReserveTimeout)
-	defer cancel()
-	if a.PendingTokenOwnersReady != nil {
-		if err := a.PendingTokenOwnersReady(check, unique); err != nil {
-			return fault.ServerError(http.StatusServiceUnavailable, "token_accounting_incomplete", "Token limits cannot admit work while token-consuming retained usage is unresolved.")
-		}
-		return nil
-	}
-	for _, owner := range unique {
-		if err := a.PendingTokenAccountingReady(check, owner); err != nil {
-			return fault.ServerError(http.StatusServiceUnavailable, "token_accounting_incomplete", "Token limits cannot admit work while token-consuming retained usage is unresolved.")
-		}
-	}
-	return nil
+	return a.checkPendingOwners(ctx, owners, a.PendingTokenOwnersReady, a.PendingTokenAccountingReady,
+		"token_accounting_incomplete", "Token limits cannot admit work while token-consuming retained usage is unresolved.")
 }
 
 func (a *Admission) precheckCallerOwners(ctx context.Context, boundaries []callerBoundary, tracker *pendingTracker) *fault.Error {

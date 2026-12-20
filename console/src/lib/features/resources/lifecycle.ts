@@ -5,7 +5,7 @@ import { createHeaders, errorMessage } from '#lib/management/http.js';
 import { nativeObject, parseNativeJSON, stringifyNativeJSON, type NativeValue } from '#lib/nativeJson.js';
 import type { ProviderResource, RetrievalBindingFields, RetrievalBindingInput } from './api';
 
-export const resourceByteLimit = 4 * 1024 * 1024;
+const resourceByteLimit = 4 * 1024 * 1024;
 export const resourceKindPattern = /^[a-z][a-z0-9_]{0,63}$/;
 
 export type ExtractedResourceMetadata = { id: string | null; nextPageToken: string | null };
@@ -85,7 +85,7 @@ export async function readBoundedResponseBytes(
 const nonEmptyString = (value: unknown): string | null =>
   typeof value === 'string' && value.length > 0 ? value : null;
 
-export function extractResourceResponseMetadata(text: string, kind?: string): ExtractedResourceMetadata {
+function extractResourceResponseMetadata(text: string, kind?: string): ExtractedResourceMetadata {
   if (!text.trim()) return { id: null, nextPageToken: null };
   const parsed = captureResult(() => parseNativeJSON(text));
   if (!parsed.ok || !nativeObject(parsed.value)) return { id: null, nextPageToken: null };

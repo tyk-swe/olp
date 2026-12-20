@@ -4,7 +4,7 @@ import { wholeNumber } from '#lib/editing/validation.js';
 import { OPERATION_KINDS } from '#lib/management/enums.js';
 import { REQUEST_PAGE_SIZE } from '#lib/management/pageSizes.js';
 import { filteredUrlList } from '#lib/listing/filteredUrlList.js';
-import { preservedTime, rangeProblem, timeProblem } from '#lib/listing/filters.js';
+import { buildFilterQuery, timeRangeProblem } from '#lib/listing/filters.js';
 import type { FilteredListState } from '#lib/listing/pagination.js';
 
 export type RequestForm = {
@@ -43,22 +43,14 @@ const params = {
 } as const;
 
 export function requestFilters(state: RequestForm, applied?: RequestQuery): RequestQuery {
-  return {
+  const query = buildFilterQuery<RequestForm, RequestQuery>(state, params, {
     limit: REQUEST_PAGE_SIZE,
-    route: state.route.trim() || undefined,
-    provider_id: state.providerId.trim() || undefined,
-    model: state.model.trim() || undefined,
-    api_key_id: state.apiKeyId.trim() || undefined,
-    project_id: state.projectId.trim() || undefined,
-    session_id: state.sessionId.trim() || undefined,
-    attribution_key: state.attributionKey.trim() || undefined,
-    attribution_value: state.attributionValue.trim() || undefined,
-    operation: state.operation.trim() || undefined,
-    status_code: state.statusCode.trim() ? Number(state.statusCode.trim()) : undefined,
-    error_class: state.errorClass.trim() || undefined,
-    started_after: preservedTime(state.startedAfter, applied?.started_after),
-    started_before: preservedTime(state.startedBefore, applied?.started_before)
-  };
+    timeFields: ['startedAfter', 'startedBefore'],
+    applied
+  });
+  const code = state.statusCode.trim();
+  query.status_code = code ? Number(code) : undefined;
+  return query;
 }
 
 export function requestProblem(form: RequestForm, fromUrl = false, applied?: RequestQuery): string | null {
@@ -76,16 +68,14 @@ export function requestProblem(form: RequestForm, fromUrl = false, applied?: Req
     ? wholeNumber(statusCode, { max: 65535 }, `Status code must be an integer from 0 to 65535: ${statusCode}`)
     : undefined;
   if (statusError) return statusError;
-  const times = timeProblem(
-    [
-      [form.startedAfter, 'Started after'],
-      [form.startedBefore, 'Started before']
-    ],
-    fromUrl
+  return timeRangeProblem(
+    form.startedAfter,
+    form.startedBefore,
+    ['Started after', 'Started before'],
+    'Started before must be later than started after.',
+    fromUrl,
+    [applied?.started_after, applied?.started_before]
   );
-  if (times) return times;
-  const query = requestFilters(form, applied);
-  return rangeProblem(query.started_after, query.started_before, 'Started before must be later than started after.');
 }
 
 const requestUrlList = filteredUrlList<RequestForm, RequestQuery>({

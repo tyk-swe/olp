@@ -1,8 +1,6 @@
 package client
 
 import (
-	"bytes"
-	"encoding/json"
 	"maps"
 	"slices"
 
@@ -69,12 +67,7 @@ func openCodeConfiguration(route code.Route, adapters []code.Adapter, offers Off
 		EnabledProviders: enabled,
 		Provider:         providers,
 	}
-	var b bytes.Buffer
-	encoder := json.NewEncoder(&b)
-	encoder.SetEscapeHTML(false)
-	encoder.SetIndent("", "  ")
-	err := encoder.Encode(document)
-	return b.String(), err
+	return configurationJSON(document)
 }
 
 func openCodeModelMap(route code.Route, offers Offers, through map[string]code.Adapter, native []string) (map[code.Adapter][]string, map[string]string) {

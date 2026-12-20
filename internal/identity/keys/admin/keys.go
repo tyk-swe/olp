@@ -14,6 +14,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/problem"
 
 	"github.com/tyk-swe/olp/internal/identity/authority"
+	"github.com/tyk-swe/olp/internal/identity/workload"
 	"github.com/tyk-swe/olp/internal/limits/ledger"
 	"github.com/tyk-swe/olp/internal/platform/database"
 )
@@ -95,7 +96,7 @@ func validateAndNormalizeKey(input keyInput, expirationChanged bool) (keyInput, 
 	if err := problem.ValidateText("name", input.Name, 100); err != nil {
 		return keyInput{}, err
 	}
-	scopes := ConsumerScopes()
+	scopes := workload.ConsumerScopes()
 	if err := validateUniqueItems(input.Scopes, "scopes", 1, len(scopes), func(s string) bool { return slices.Contains(scopes, s) }, "Select at least one unique scope.", "Use unique supported consumer scopes."); err != nil {
 		return keyInput{}, err
 	}

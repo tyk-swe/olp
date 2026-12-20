@@ -34,16 +34,8 @@ func (s *API) listPricingSources(r *http.Request, p authz.Principal) (httpkit.Re
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	defer rows.Close()
-	items := []Source{}
-	for rows.Next() {
-		source, err := scanSource(rows)
-		if err != nil {
-			return httpkit.Reply{}, err
-		}
-		items = append(items, source)
-	}
-	if err = rows.Err(); err != nil {
+	items, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (Source, error) { return scanSource(row) })
+	if err != nil {
 		return httpkit.Reply{}, err
 	}
 	return httpkit.ListReplyBy(items, page, func(source Source) string { return source.ID }), nil
@@ -313,16 +305,8 @@ func (s *API) listPricingSourceSnapshots(r *http.Request, p authz.Principal) (ht
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	defer rows.Close()
-	items := []SourceSnapshot{}
-	for rows.Next() {
-		snapshot, err := scanSnapshot(rows)
-		if err != nil {
-			return httpkit.Reply{}, err
-		}
-		items = append(items, snapshot)
-	}
-	if err = rows.Err(); err != nil {
+	items, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (SourceSnapshot, error) { return scanSnapshot(row) })
+	if err != nil {
 		return httpkit.Reply{}, err
 	}
 	return httpkit.ListReplyBy(items, page, func(snapshot SourceSnapshot) string { return snapshot.ID }), nil

@@ -181,7 +181,7 @@
                 <option value={detector.name}>{detector.type} · {detector.project_id}</option>
               {/each}
             </datalist>
-            <div class="add">
+            <div class="self-start">
               <Button
                 small
                 disabled={!draft.redactorName.trim() || draft.redactors.length >= 128}
@@ -206,7 +206,7 @@
             </ol>
             <p class="section-help">Blank captures unredacted. Changes adopt active detector revisions.</p>
             {#if editingPolicy}
-              <div class="add">
+              <div class="self-start">
                 <Button
                   small
                   variant="quiet"
@@ -268,9 +268,5 @@
     align-items: center;
     gap: 0.5rem;
     overflow-wrap: anywhere;
-  }
-
-  .add {
-    justify-self: start;
   }
 </style>

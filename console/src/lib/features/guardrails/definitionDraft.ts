@@ -50,7 +50,7 @@ export function definitionDraft(value: Definition | null, fallbackProject = ''):
   };
 }
 
-export function validateDefinitionConfiguration(configuration: string): Validation<NativeObject, never> {
+function validateDefinitionConfiguration(configuration: string): Validation<NativeObject, never> {
   const parsed = captureResult(() => parseManagementJSON(configuration));
   if (!parsed.ok) return formProblem('Enter valid JSON for the configuration.');
   if (!nativeObject(parsed.value)) return formProblem('Configuration must be a JSON object.');

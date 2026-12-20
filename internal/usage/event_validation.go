@@ -72,12 +72,7 @@ func Validate(e *Event) (*Validated, error) {
 	}
 	emptyAttemptMetadataIsValid := hasAttempts ||
 		(e.ProviderID == nil && e.UpstreamModel == nil && !e.Committed &&
-			e.FirstByteMS == nil && e.InputTokens == nil && e.OutputTokens == nil &&
-			e.CachedInputTokens == nil && e.CacheWriteInputTokens == nil &&
-			e.CacheWrite5MInputTokens == nil && e.CacheWrite1HInputTokens == nil &&
-			e.AudioInputTokens == nil && e.CachedAudioInputTokens == nil &&
-			e.AudioOutputTokens == nil && e.ImageInputTokens == nil &&
-			e.CachedImageInputTokens == nil && e.ImageOutputTokens == nil &&
+			e.FirstByteMS == nil && !e.hasTokenCounts() &&
 			e.MediaUnits == nil && len(e.ToolCalls) == 0 && !e.Batch && !e.UsageComplete && e.TrainingTokens == nil && e.StorageByteSeconds == nil && e.CacheTokenSeconds == nil && len(e.ContainerSessions) == 0)
 	switch {
 	case e.RequestCompletedAt.Before(e.RequestStartedAt):

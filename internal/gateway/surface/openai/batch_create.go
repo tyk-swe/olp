@@ -244,7 +244,7 @@ func (s surface) planStrictBatch(x *kernel.Run, request batchCreateRequest, file
 	if err != nil {
 		return batchPlan{}, fault.InvalidRequest("target_capability", "The batch source cannot satisfy this native target contract.", nil)
 	}
-	endpoint, err := kernel.ResourceURL(p.Provider.Connector(), p.Model, "batches", nil)
+	endpoint, err := p.Provider.Connector().ResourceURL(p.Model, "batches", nil)
 	if err != nil {
 		return batchPlan{}, fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider address could not be resolved.")
 	}
@@ -264,7 +264,7 @@ func planFilesBatch(request batchCreateRequest, file *resources.Resource, p *ker
 	if plan.adapter == connectors.BatchGeminiManaged {
 		path = "models/" + url.PathEscape(p.Provider.Connector().Model(p.Model)) + ":batchGenerateContent"
 	}
-	endpoint, err := kernel.ResourceURL(p.Provider.Connector(), p.Model, strings.TrimSuffix(path, "/"), nil)
+	endpoint, err := p.Provider.Connector().ResourceURL(p.Model, strings.TrimSuffix(path, "/"), nil)
 	if err != nil {
 		return batchPlan{}, fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider address could not be resolved.")
 	}

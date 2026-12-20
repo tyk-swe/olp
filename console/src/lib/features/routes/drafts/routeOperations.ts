@@ -1,8 +1,7 @@
-import { CAPABILITY_MODES, CATALOG_SDKS } from '#lib/management/enums.js';
+import { CATALOG_SDKS } from '#lib/management/enums.js';
 import type { components } from '#lib/management/schema.js';
 
 type Surface = components['schemas']['Surface'];
-type TransportMode = components['schemas']['TransportMode'];
 
 export const operationOptions = [
   ['generation', 'Text generation'],
@@ -50,15 +49,4 @@ export function surfacesFor(operation: string): Surface[] {
   if (operation === 'token_count') return [...CATALOG_SDKS];
   if (operation === 'realtime') return ['openai', 'native', 'gemini'];
   return ['openai'];
-}
-
-export function modesFor(operation: string): TransportMode[] {
-  if (operation === 'video_create') return ['async'];
-  if (operation === 'realtime') return ['realtime', 'webrtc'];
-  if (
-    ['generation', 'image_generation', 'image_edit', 'speech', 'transcription', 'bedrock_invoke'].includes(operation)
-  ) {
-    return [...CAPABILITY_MODES];
-  }
-  return ['unary'];
 }

@@ -13,7 +13,7 @@ export type Result = Schemas['CodePluginResult'];
 export type Activation = Schemas['CodePluginActivation'];
 export type UsageAction = Schemas['CodePluginUsageAction'];
 
-export function listRunners(projectId: string, signal: AbortSignal) {
+function listRunners(projectId: string, signal: AbortSignal) {
   return collectAll<Runner>((query) =>
     apiClient.GET('/api/v1/code/plugin-runners', { params: { query: { ...query, project_id: projectId } }, signal })
   );

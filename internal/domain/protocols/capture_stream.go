@@ -279,16 +279,7 @@ func captureEventData(event []byte) ([]byte, bool) {
 	var first []byte
 	var joined bytes.Buffer
 	var found bool
-	remaining := event
-	for len(remaining) > 0 {
-		var line []byte
-		if nl := bytes.IndexByte(remaining, '\n'); nl >= 0 {
-			line = remaining[:nl]
-			remaining = remaining[nl+1:]
-		} else {
-			line = remaining
-			remaining = nil
-		}
+	for line := range bytes.SplitSeq(event, []byte{'\n'}) {
 		if !bytes.HasPrefix(line, []byte("data:")) {
 			continue
 		}

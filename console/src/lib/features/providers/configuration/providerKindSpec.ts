@@ -60,7 +60,7 @@ export function probeModelPrompt(kind: ProviderKind): { label: string; placehold
   }
 }
 
-export function hasCustomEndpoint(spec: ProviderKindCapability): boolean {
+function hasCustomEndpoint(spec: ProviderKindCapability): boolean {
   return hasField(spec, 'endpoint');
 }
 

@@ -11,8 +11,16 @@
   import type { RouteDraftEditorState } from '#lib/features/routes/drafts/routeDraftEditor.svelte.js';
   import { PROMPT_CACHE_POSITIONS, RESPONSE_CACHE_OPERATIONS } from '#lib/management/enums.js';
   import type { components } from '#lib/management/schema.js';
-  import { errorMessage } from '#lib/management/http.js';
-  import { cacheStatistics, purgeCache } from './api';
+  import { errorMessage, unwrap } from '#lib/management/http.js';
+  import { apiClient } from '#lib/session/client.js';
+
+  async function cacheStatistics(route: string, signal?: AbortSignal) {
+    return unwrap(await apiClient.GET('/api/v1/cache/statistics', { params: { query: { route } }, signal }));
+  }
+
+  async function purgeCache(input: { route_id?: string; project_id?: string }) {
+    return unwrap(await apiClient.POST('/api/v1/cache/purge', { body: input }));
+  }
 
   type CachePolicy = components['schemas']['ResponseCachePolicy'];
   type PromptPolicy = components['schemas']['PromptCachePolicy'];

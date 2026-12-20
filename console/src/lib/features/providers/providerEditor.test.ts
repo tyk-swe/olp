@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { ProviderPreset } from '#lib/features/providers/models/models.js';
+import type { components } from '#lib/management/schema.js';
 import {
   buildCreateProviderInput,
   buildUpdateProviderInput,
@@ -12,7 +12,7 @@ import { validateConnection } from './wizard/connectionValidation';
 import { parseManualModelNames } from '#lib/features/providers/models/modelNames.js';
 import { providerKind } from './test/fixtures';
 
-const preset: ProviderPreset = {
+const preset: components['schemas']['ProviderPresetResponse'] = {
   id: 'hosted',
   label: 'Hosted',
   description: '',

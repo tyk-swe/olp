@@ -1,19 +1,13 @@
 import type { components } from '#lib/management/schema.js';
 import { apiClient } from '#lib/session/client.js';
-import { unwrap, unwrapPage, createHeaders, type CursorPage } from '#lib/management/http.js';
-import { PRICING_PAGE_SIZE } from '#lib/management/pageSizes.js';
-import { compactQuery } from '#lib/management/query.js';
+import { unwrap, createHeaders, type CursorPage } from '#lib/management/http.js';
+import { listPricingPage } from './discounts.js';
 
 export type PricingRevision = components['schemas']['PricingRevisionResponse'];
 export type PriceDraft = components['schemas']['PriceRequest'];
 
 export async function listPricing(cursor?: string, signal?: AbortSignal): Promise<CursorPage<PricingRevision>> {
-  return unwrapPage(
-    await apiClient.GET('/api/v1/pricing/revisions', {
-      params: { query: compactQuery({ cursor, limit: PRICING_PAGE_SIZE }) },
-      signal
-    })
-  );
+  return listPricingPage('/api/v1/pricing/revisions', cursor, signal);
 }
 
 export async function createPricingRevision(

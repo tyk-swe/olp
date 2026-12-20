@@ -9,20 +9,29 @@
   import { formatDate } from '#lib/format.js';
   import { onMount } from 'svelte';
   import { createQuery } from '@tanstack/svelte-query';
-  import { ApiProblem, errorMessage } from '#lib/management/http.js';
+  import { ApiProblem, errorMessage, unwrap } from '#lib/management/http.js';
+  import { apiClient } from '#lib/session/client.js';
+  import type { components } from '#lib/management/schema.js';
   import { profileQueries } from '#lib/domain/profile/queries.js';
   import { beginIdentityReauthentication } from '#lib/features/identity/profile/api.js';
   import { reauthenticateWithPassword } from '#lib/features/identity/profile/reauthentication.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
   import { agentKeys } from '#lib/features/agents/queries.js';
-  import {
-    createDelegationConsent,
-    getDelegationOptions,
-    type DelegationConsent,
-    type DelegationConsentRequest
-  } from './delegationApi.js';
   import { apiKeyQueries } from '#lib/domain/api-keys/queries.js';
+
+  type DelegationConsentRequest = components['schemas']['DelegationConsentRequest'];
+  type DelegationConsent = components['schemas']['DelegationConsent'];
+
+  async function getDelegationOptions(keyID: string, signal?: AbortSignal) {
+    return unwrap(
+      await apiClient.GET('/api/v1/delegation-options', { params: { query: { api_key_id: keyID } }, signal })
+    );
+  }
+
+  async function createDelegationConsent(input: DelegationConsentRequest): Promise<DelegationConsent> {
+    return unwrap(await apiClient.POST('/api/v1/delegation-consents', { body: input }));
+  }
 
   const role = useRole();
   const inventory = createQuery(() => ({

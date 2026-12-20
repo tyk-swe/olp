@@ -86,7 +86,7 @@ type serving struct {
 func newServing(f foundation) (serving, error) {
 	c, stores := f.config, f.stores
 	accounting := f.accounting()
-	assembly := gatewayTemplates(gatewayInputs{config: c, pool: stores.pool, core: f.core, inferencePool: f.inferencePool, limiter: stores.limiter, shared: stores.shared, outage: stores.outage, accounting: accounting, log: f.log})
+	assembly := f.gatewayTemplates(accounting)
 	plane := f.agentPlane()
 	overlaps := f.overlapRecorder()
 	surfaces := f.inferenceStores()

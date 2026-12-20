@@ -3,6 +3,7 @@ package registration
 import (
 	"context"
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 	"time"
@@ -90,7 +91,7 @@ func prepareRevision(current *Definition, candidate Definition) (Definition, err
 		Catalog: candidate.Catalog, CertifiedAt: candidate.CertifiedAt, RetiredAt: candidate.RetiredAt,
 		Stdio: candidate.Stdio.Clone(), OAuth: candidate.OAuth.Clone(), Delegation: candidate.Delegation.Clone(),
 		EntraClientSecretID: candidate.EntraClientSecretID, DelegationKeyID: candidate.DelegationKeyID,
-		UnitPrice: ptr.Clone(candidate.UnitPrice), ToolPrices: cloneToolPrices(candidate.ToolPrices),
+		UnitPrice: ptr.Clone(candidate.UnitPrice), ToolPrices: ptr.NonNilMap(maps.Clone(candidate.ToolPrices)),
 		CallsPerMinute: effective.CallsPerMinute, MaxConcurrency: effective.MaxConcurrency,
 		PerKeyCallsPerMinute: effective.PerKeyCallsPerMinute, PerKeyMaxConcurrency: effective.PerKeyMaxConcurrency,
 	}, nil
