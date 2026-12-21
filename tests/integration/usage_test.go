@@ -78,6 +78,43 @@ func TestRegionalMetadataCompleteness(t *testing.T) {
 	}
 }
 
+func TestAcknowledgedLossStillBlocksCostAdmission(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	pool, _ := harness.Database(t)
+	actor, _ := keyOwner(t, pool)
+	epoch := completeness.Snapshot{ProcessEpoch: uuid.NewString(), Region: "east", StartedAt: time.Now().UTC()}
+	if _, err := completeness.CheckpointEpoch(ctx, pool, "gateway", epoch, false); err != nil {
+		t.Fatal(err)
+	}
+	previous := epoch.ProcessEpoch
+	epoch.ProcessEpoch = uuid.NewString()
+	if _, err := completeness.CheckpointEpoch(ctx, pool, "gateway", epoch, false); err != nil {
+		t.Fatal(err)
+	}
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if ack, err := completeness.AcknowledgeGatewayEpoch(ctx, tx, previous, actor); err != nil || ack == nil {
+		t.Fatalf("acknowledge: %v, %v", ack, err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := completeness.ReportConsumerHealth(ctx, pool, "east", 0, 0, nil, nil, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	h, err := completeness.ReadBudgetHealth(ctx, pool, nil)
+	if err != nil || h.Status != "accounting_gap" || h.Window == nil || h.Until == nil || !h.Until.After(time.Now()) {
+		t.Fatalf("accounting diagnostic: %+v, %v", h, err)
+	}
+	if !errors.Is(completeness.CheckBudgetAccounting(ctx, pool, nil), completeness.ErrIncompleteBudgetAccounting) {
+		t.Fatal("acknowledgement restored missing evidence")
+	}
+}
+
 func TestWorkflowAttemptBalances(t *testing.T) {
 	t.Parallel()
 	pool, _ := harness.Database(t)

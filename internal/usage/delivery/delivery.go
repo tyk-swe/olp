@@ -13,10 +13,6 @@ import (
 	"github.com/tyk-swe/olp/internal/usage/completeness"
 )
 
-// Delivery is the bounded handoff between a finished request and durable
-// delivery. Emitting never blocks and never fails a request: an overflow is
-// counted, timestamped, and later reported as a gap, because accounting that
-// silently forgets what it dropped is worse than accounting that admits it.
 const budgetHealthCacheTTL = 500 * time.Millisecond
 
 type checkCall struct {
@@ -24,6 +20,8 @@ type checkCall struct {
 	err  error
 }
 
+// Delivery accepts events without waiting for Valkey. On loss it makes a
+// bounded checkpoint before returning so peers can fence cost admission.
 type Delivery struct {
 	pool     *pgxpool.Pool
 	instance string
@@ -99,6 +97,8 @@ func (d *Delivery) Reject(requestID string, cause error) {
 }
 
 func (d *Delivery) checkpointLoss(requestID string) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
 	generation := d.lossGeneration.Add(1)
 	for {
 		d.checkpointMu.Lock()
@@ -109,17 +109,20 @@ func (d *Delivery) checkpointLoss(requestID string) {
 		if d.checkpointRunning != nil {
 			running := d.checkpointRunning
 			d.checkpointMu.Unlock()
-			<-running
-			continue
+			select {
+			case <-running:
+				continue
+			case <-ctx.Done():
+				// The periodic reporter will retry any uncovered loss.
+				return
+			}
 		}
 		running := make(chan struct{})
 		d.checkpointRunning = running
 		covered := d.lossGeneration.Load()
 		d.checkpointMu.Unlock()
 
-		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 		err := d.recordLoss(ctx)
-		cancel()
 
 		d.checkpointMu.Lock()
 		d.checkpointCovered = max(d.checkpointCovered, covered)
@@ -134,15 +137,11 @@ func (d *Delivery) checkpointLoss(requestID string) {
 }
 
 func (d *Delivery) Check(ctx context.Context) error {
-	if d.dropped.Load() > 0 || d.abandoned.Load() > 0 || d.retrying.Load() {
-		d.healthyUntil.Store(0)
-		return d.runHealthCheck(ctx)
-	}
 	if d.started.Load() && time.Now().UnixNano() < d.healthyUntil.Load() {
 		return nil
 	}
 	d.checkMu.Lock()
-	if d.started.Load() && d.dropped.Load() == 0 && d.abandoned.Load() == 0 && !d.retrying.Load() && time.Now().UnixNano() < d.healthyUntil.Load() {
+	if d.started.Load() && time.Now().UnixNano() < d.healthyUntil.Load() {
 		d.checkMu.Unlock()
 		return nil
 	}
@@ -161,18 +160,30 @@ func (d *Delivery) Check(ctx context.Context) error {
 	d.checkMu.Unlock()
 
 	err := d.runHealthCheck(ctx)
-	if err == nil && d.started.Load() && d.dropped.Load() == 0 && d.abandoned.Load() == 0 && !d.retrying.Load() {
-		d.healthyUntil.Store(time.Now().Add(budgetHealthCacheTTL).UnixNano())
-	} else {
-		d.healthyUntil.Store(0)
-	}
-
-	call.err = err
 	d.checkMu.Lock()
-	d.checkInFlight = nil
+	if d.checkInFlight != call {
+		// Loss or a retry began while this read was in flight. Its snapshot
+		// cannot establish that admission is safe.
+		err = completeness.ErrIncompleteBudgetAccounting
+	} else {
+		d.checkInFlight = nil
+		if err == nil && d.started.Load() && !d.retrying.Load() {
+			d.healthyUntil.Store(time.Now().Add(budgetHealthCacheTTL).UnixNano())
+		}
+	}
+	call.err = err
 	close(call.done)
 	d.checkMu.Unlock()
 	return err
+}
+
+// Historical loss remains in the counters. The durable check decides whether
+// it still overlaps an active budget window.
+func (d *Delivery) invalidateHealth() {
+	d.checkMu.Lock()
+	d.healthyUntil.Store(0)
+	d.checkInFlight = nil
+	d.checkMu.Unlock()
 }
 
 func (d *Delivery) runHealthCheck(ctx context.Context) error {

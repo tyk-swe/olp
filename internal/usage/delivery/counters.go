@@ -75,10 +75,11 @@ func (d *Delivery) countLoss(counter *atomic.Int64, count int64) {
 	if count <= 0 {
 		return
 	}
-	d.healthyUntil.Store(0)
 	now := time.Now().UnixMilli()
 	d.firstLossMS.CompareAndSwap(0, now)
-	d.lastLossMS.Store(now)
+	for last := d.lastLossMS.Load(); last < now && !d.lastLossMS.CompareAndSwap(last, now); last = d.lastLossMS.Load() {
+	}
+	d.invalidateHealth()
 }
 
 // closeIntake stops new events. It is idempotent so a writer that stops twice
