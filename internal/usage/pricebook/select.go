@@ -237,20 +237,55 @@ func PriceAttempt(ctx context.Context, tx pgx.Tx, event *usage.Event, attempt us
 	}
 	successful := attempt.Attempt.ErrorClass == nil && attempt.StatusCode != nil &&
 		(*attempt.StatusCode >= 200 && *attempt.StatusCode <= 299 || event.Operation == "passthrough" && *attempt.StatusCode == 304)
-	return priceUsage(ctx, tx, event, attempt.Usage, attempt.Attempt.StartedAt,
-		successful, attempt.Attempt.ProviderID, attempt.Attempt.UpstreamModel, pin)
+	return priceUsage(ctx, tx, event, usageQuery{
+		usage:      attempt.Usage,
+		startedAt:  attempt.Attempt.StartedAt,
+		successful: successful,
+		providerID: attempt.Attempt.ProviderID,
+		model:      attempt.Attempt.UpstreamModel,
+		pin:        pin,
+	})
 }
 
 func PriceBaseline(ctx context.Context, tx pgx.Tx, event *usage.Event, attempt usage.ValidatedAttempt) (*string, error) {
 	baseline := attempt.Attempt.Routing.Baseline
 	successful := attempt.Attempt.ErrorClass == nil && attempt.StatusCode != nil &&
 		*attempt.StatusCode >= 200 && *attempt.StatusCode <= 299
-	pricing, err := priceUsage(ctx, tx, event, attempt.Usage, attempt.Attempt.StartedAt,
-		successful, baseline.ProviderID, baseline.UpstreamModel, routingPin{vendorID: baseline.VendorID})
+	pricing, err := priceUsage(ctx, tx, event, usageQuery{
+		usage:      attempt.Usage,
+		startedAt:  attempt.Attempt.StartedAt,
+		successful: successful,
+		providerID: baseline.ProviderID,
+		model:      baseline.UpstreamModel,
+		pin:        routingPin{vendorID: baseline.VendorID},
+	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
 	return pricing.EstimatedCost, err
+}
+
+// QuoteInput specifies one hypothetical attempt to price without reading from
+// or populating the pinned pricing cache.
+type QuoteInput struct {
+	Event      *usage.Event
+	Usage      usage.AttemptUsage
+	StartedAt  time.Time
+	Successful bool
+	ProviderID string
+	Model      string
+	Project    string
+}
+
+func Quote(ctx context.Context, tx pgx.Tx, in QuoteInput) (AttemptPricing, error) {
+	return priceUsage(ctx, tx, in.Event, usageQuery{
+		usage:      in.Usage,
+		startedAt:  in.StartedAt,
+		successful: in.Successful,
+		providerID: in.ProviderID,
+		model:      in.Model,
+		consumer:   quoteConsumer{set: true, project: in.Project},
+	})
 }
 
 type quoteConsumer struct {
@@ -258,41 +293,45 @@ type quoteConsumer struct {
 	project string
 }
 
-func priceUsage(ctx context.Context, tx pgx.Tx, event *usage.Event, u usage.AttemptUsage,
-	startedAt time.Time, successful bool, providerID, model string, pin routingPin) (AttemptPricing, error) {
-	return priceUsageQuoted(ctx, tx, event, u, startedAt, successful, providerID, model, pin, quoteConsumer{})
+type usageQuery struct {
+	usage      usage.AttemptUsage
+	startedAt  time.Time
+	successful bool
+	providerID string
+	model      string
+	pin        routingPin
+	consumer   quoteConsumer
 }
 
-func priceUsageQuoted(ctx context.Context, tx pgx.Tx, event *usage.Event, u usage.AttemptUsage,
-	startedAt time.Time, successful bool, providerID, model string, pin routingPin, consumer quoteConsumer) (AttemptPricing, error) {
-	cacheKey, cacheable := pinnedCacheKey(providerID, model, event.Operation, pin)
-	if cacheable && !consumer.set {
+func priceUsage(ctx context.Context, tx pgx.Tx, event *usage.Event, q usageQuery) (AttemptPricing, error) {
+	cacheKey, cacheable := pinnedCacheKey(q.providerID, q.model, event.Operation, q.pin)
+	if cacheable && !q.consumer.set {
 		if cached, ok := loadPinnedPricing(cacheKey, event.ObservedAt); ok {
-			return evaluateDecodedPricingInputs(cached.inputs, cached.price, cached.explicit, u, startedAt, successful, true)
+			return evaluateDecodedPricingInputs(cached.inputs, cached.price, cached.explicit, q.usage, q.startedAt, q.successful, true)
 		}
 	}
 	var in pricingInputs
 	var effectiveAt *time.Time
 	err := tx.QueryRow(ctx, selectPricingInputsSQL, pgx.NamedArgs{
-		"started_at":            startedAt,
-		"provider_revision_id":  pin.providerRevisionID,
-		"pricing_pinned":        pin.pinned,
-		"vendor_id":             pin.vendorID,
+		"started_at":            q.startedAt,
+		"provider_revision_id":  q.pin.providerRevisionID,
+		"pricing_pinned":        q.pin.pinned,
+		"vendor_id":             q.pin.vendorID,
 		"observed_at":           event.ObservedAt,
-		"pricing_revision_id":   pin.pricingRevisionID,
-		"model":                 model,
+		"pricing_revision_id":   q.pin.pricingRevisionID,
+		"model":                 q.model,
 		"operation":             event.Operation,
-		"discount_pinned":       pin.discountPinned,
-		"discount_id":           pin.discountID,
-		"commitment_pinned":     pin.commitmentPinned,
-		"commitment_id":         pin.commitmentID,
-		"consumer_set":          consumer.set,
-		"consumer_project":      consumer.project,
+		"discount_pinned":       q.pin.discountPinned,
+		"discount_id":           q.pin.discountID,
+		"commitment_pinned":     q.pin.commitmentPinned,
+		"commitment_id":         q.pin.commitmentID,
+		"consumer_set":          q.consumer.set,
+		"consumer_project":      q.consumer.project,
 		"api_key_id":            event.APIKeyID,
 		"route_slug":            event.RouteSlug,
-		"rate_card_pinned":      pin.rateCardPinned,
-		"rate_card_revision_id": pin.rateCardRevisionID,
-		"provider_id":           providerID,
+		"rate_card_pinned":      q.pin.rateCardPinned,
+		"rate_card_revision_id": q.pin.rateCardRevisionID,
+		"provider_id":           q.providerID,
 	}).Scan(
 		&in.pricingRevisionID, &effectiveAt, &in.currency, &in.priceDoc,
 		&in.discountID, &in.discountMultiplier,
@@ -302,14 +341,14 @@ func priceUsageQuoted(ctx context.Context, tx pgx.Tx, event *usage.Event, u usag
 	if err != nil {
 		return AttemptPricing{}, fmt.Errorf("price attempt: %w", err)
 	}
-	if cacheable && !consumer.set && in.pricingRevisionID != nil && effectiveAt != nil {
+	if cacheable && !q.consumer.set && in.pricingRevisionID != nil && effectiveAt != nil {
 		cached, err := storePinnedPricing(cacheKey, in, *effectiveAt)
 		if err != nil {
 			return AttemptPricing{}, fmt.Errorf("price attempt: %w", err)
 		}
-		return evaluateDecodedPricingInputs(cached.inputs, cached.price, cached.explicit, u, startedAt, successful, true)
+		return evaluateDecodedPricingInputs(cached.inputs, cached.price, cached.explicit, q.usage, q.startedAt, q.successful, true)
 	}
-	return evaluatePricingInputs(in, u, startedAt, successful, !consumer.set)
+	return evaluatePricingInputs(in, q.usage, q.startedAt, q.successful, !q.consumer.set)
 }
 
 func evaluatePricingInputs(in pricingInputs, u usage.AttemptUsage, startedAt time.Time, successful, forStorage bool) (AttemptPricing, error) {

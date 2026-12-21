@@ -55,8 +55,8 @@ func (h *Handler) copyResearchResponse(w http.ResponseWriter, r *http.Request, r
 }
 
 func copyResearchUnaryResponse(w http.ResponseWriter, r *http.Request, response *http.Response, media string, forwarding researchResponse, refuse func()) bool {
-	raw, err := io.ReadAll(io.LimitReader(response.Body, MaxResponse+1))
-	if err != nil || len(raw) > MaxResponse {
+	raw, err := io.ReadAll(io.LimitReader(response.Body, maxResponse+1))
+	if err != nil || len(raw) > maxResponse {
 		refuse()
 		return false
 	}
@@ -65,7 +65,7 @@ func copyResearchUnaryResponse(w http.ResponseWriter, r *http.Request, response 
 			refuse()
 			return false
 		}
-		raw, err = Response(raw, forwarding.method, forwarding.service)
+		raw, err = filterResponse(raw, forwarding.method, forwarding.service)
 		if err != nil || len(raw) == 0 {
 			refuse()
 			return false
@@ -77,7 +77,7 @@ func copyResearchUnaryResponse(w http.ResponseWriter, r *http.Request, response 
 	w.WriteHeader(response.StatusCode)
 	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(fault.ResponseWriteTimeout))
 	n, err := w.Write(raw)
-	if err != nil || n != len(raw) || response.StatusCode != http.StatusOK || forwarding.method != "initialize" || !Initialized(raw, forwarding.requestID) || r.Context().Err() != nil {
+	if err != nil || n != len(raw) || response.StatusCode != http.StatusOK || forwarding.method != "initialize" || !initialized(raw, forwarding.requestID) || r.Context().Err() != nil {
 		return false
 	}
 	// Write may only acknowledge net/http'f local response buffer. Flush the
@@ -89,8 +89,8 @@ func copyResearchStreamResponse(w http.ResponseWriter, r *http.Request, response
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("X-Accel-Buffering", "no")
 	w.WriteHeader(response.StatusCode)
-	reader := &io.LimitedReader{R: response.Body, N: MaxResponse + 1}
-	decoder := sse.NewDecoder(reader, MaxEvent)
+	reader := &io.LimitedReader{R: response.Body, N: maxResponse + 1}
+	decoder := sse.NewDecoder(reader, maxEvent)
 	controller := http.NewResponseController(w)
 	_ = controller.SetWriteDeadline(time.Now().Add(fault.ResponseWriteTimeout))
 	if err := controller.Flush(); err != nil {
@@ -112,29 +112,29 @@ func copyResearchStreamResponse(w http.ResponseWriter, r *http.Request, response
 	if session == "" {
 		session = w.Header().Get("Mcp-Session-Id")
 	}
-	initialized, pings := false, 0
+	ready, pings := false, 0
 	for {
 		frame, err := decoder.NextFrame()
 		if err != nil || reader.N <= 0 {
-			return initialized
+			return ready
 		}
 		if !frame.Control && strings.TrimSpace(frame.Data) != "" {
-			reply, err := PingResponse([]byte(frame.Data))
+			reply, err := pingResponse([]byte(frame.Data))
 			if err != nil {
-				return initialized
+				return ready
 			}
 			if reply != nil {
 				// Pings are control traffic within the admitted stream. Bound
 				// their count as well as their individual response deadline.
 				pings++
 				if pings > 32 || forwarding.answerPing == nil || forwarding.answerPing(reply) != nil {
-					return initialized
+					return ready
 				}
 				continue
 			}
-			filtered, err := Response([]byte(frame.Data), forwarding.method, forwarding.service)
+			filtered, err := filterResponse([]byte(frame.Data), forwarding.method, forwarding.service)
 			if err != nil {
-				return initialized
+				return ready
 			}
 			if filtered == nil {
 				continue
@@ -142,17 +142,17 @@ func copyResearchStreamResponse(w http.ResponseWriter, r *http.Request, response
 			frame.Data = string(filtered)
 		}
 		if frame.ID != nil && *frame.ID != "" {
-			sealed, err := SealEventID(session, *frame.ID, forwarding.resumeKey)
+			sealed, err := sealEventID(session, *frame.ID, forwarding.resumeKey)
 			if err != nil {
-				return initialized
+				return ready
 			}
 			frame.ID = &sealed
 		}
 		if err = write(frame.Encode()); err != nil {
-			return initialized
+			return ready
 		}
-		if forwarding.method == "initialize" && !frame.Control && Initialized([]byte(frame.Data), forwarding.requestID) {
-			initialized = true
+		if forwarding.method == "initialize" && !frame.Control && initialized([]byte(frame.Data), forwarding.requestID) {
+			ready = true
 		}
 	}
 }

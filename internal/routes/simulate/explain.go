@@ -226,7 +226,17 @@ func (m *simulation) workflowInspectionCapability(route routing.Route, controls 
 	if m.serving == nil || controls == nil {
 		return nil
 	}
-	return mcp.DescribeWorkflow(m.ctx, m.tools, m.key, m.serving, m.named, route, m.input.Surface, controls.Bounds, m.tools != nil, m.now)
+	return mcp.DescribeWorkflow(m.ctx, mcp.WorkflowDiscoveryInput{
+		Resolver:  m.tools,
+		Authority: m.key,
+		Release:   m.serving,
+		Route:     m.named,
+		Serving:   route,
+		Surface:   m.input.Surface,
+		Bounds:    controls.Bounds,
+		Available: m.tools != nil,
+		Now:       m.now,
+	})
 }
 
 func (p legPlan) workflowModelInspectionCost(provider routing.Provider, target routing.Target, prepared *routing.CandidatePreparation) error {

@@ -15,7 +15,7 @@ import (
 func TestResearchRPCFiltering(t *testing.T) {
 	t.Parallel()
 	raw := []byte(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"capabilities":{"roots":{},"sampling":{}},"clientInfo":{"name":"client"}}}`)
-	cleaned, method, err := Request(raw, "search")
+	cleaned, method, err := filterRequest(raw, "search")
 	if err != nil ||
 		method != "initialize" ||
 		!strings.Contains(string(cleaned), `"capabilities":{}`) ||
@@ -29,20 +29,20 @@ func TestResearchRPCFiltering(t *testing.T) {
 		`{"jsonrpc":"2.0","method":"ping","id":true}`,
 		`{"jsonrpc":"2.0","id":1,"method":"ping","result":{}}`,
 	} {
-		if _, _, err := Request([]byte(invalid), "search"); !errors.Is(err, ErrProtocol) {
+		if _, _, err := filterRequest([]byte(invalid), "search"); !errors.Is(err, errProtocol) {
 			t.Fatal(invalid, err)
 		}
 	}
 	call := `{"jsonrpc":"2.0","id":"q","method":"tools/call","params":{"name":"webReader","arguments":{"native":1.00}}}`
-	if got, _, err := Request([]byte(call), "reader"); err != nil || string(got) != call {
+	if got, _, err := filterRequest([]byte(call), "reader"); err != nil || string(got) != call {
 		t.Fatal(string(got), err)
 	}
-	if _, _, err := Request([]byte(call), "search"); err == nil {
+	if _, _, err := filterRequest([]byte(call), "search"); err == nil {
 		t.Fatal("accepted a tool from another service")
 	}
 	discovery := `{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"webReader","inputSchema":{"custom":true}},{"name":"other"}],"nextCursor":"next"}}`
 	for _, method := range []string{"tools/list", ""} {
-		result, err := Response([]byte(discovery), method, "reader")
+		result, err := filterResponse([]byte(discovery), method, "reader")
 		if err != nil ||
 			strings.Contains(string(result), "other") ||
 			!strings.Contains(string(result), `"inputSchema":{"custom":true}`) ||
@@ -97,7 +97,7 @@ func TestSessionAdmissionAndRetirement(t *testing.T) {
 		t.Fatal(id, err)
 	}
 	in := researchIngress{session: id}
-	token, err := SealEventID(id, "cursor", "key")
+	token, err := sealEventID(id, "cursor", "key")
 	if err != nil {
 		t.Fatal(err)
 	}

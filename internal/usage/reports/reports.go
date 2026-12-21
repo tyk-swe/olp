@@ -16,10 +16,10 @@ import (
 // hold. Reports fail closed on it: an understated total reads as good news.
 var errInvalidUsageCount = errors.New("stored usage aggregate is invalid")
 
-// MaxUsageRangeDays bounds a report window. A longer range is refused rather
+// maxUsageRangeDays bounds a report window. A longer range is refused rather
 // than silently truncated: an operator comparing two periods must know which
 // one the numbers describe.
-const MaxUsageRangeDays = 366
+const maxUsageRangeDays = 366
 
 // Coverage says how much of the requested range the totals actually describe.
 // Retained hourly aggregates are indivisible: a partial hour that survives only

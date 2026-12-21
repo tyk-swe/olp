@@ -60,7 +60,10 @@ func Register(k kernel.Assembly, mux *http.ServeMux, stores SurfaceStores, media
 		WriteContinuationPayload: k.Inference.WriteContinuationPayload,
 		Egress:                   k.Services.Egress, Refs: k.Settle.Refs,
 		Digester: k.Services.Digester, Runtime: k.Entry.Runtime, Log: k.Services.Log,
-	}, pins, stores.Resources, stores.Contracts, stores.Lifecycle, stores.Gemini, stores.Staging, stores.Batches, openai.RetainedHooks{
+	}, openai.Stores{
+		Pinned: pins, Resources: stores.Resources, Contracts: stores.Contracts,
+		Lifecycle: stores.Lifecycle, Gemini: stores.Gemini, Spool: stores.Staging, Batches: stores.Batches,
+	}, openai.RetainedHooks{
 		DigestBody: retained.BodyDigest(pins),
 		Dispatch:   retained.Dispatch(retainedDeps, pins, stores.Resources, stores.Lifecycle, stores.Retained),
 	}).Register(mux, catalog, traceStore)
@@ -72,7 +75,10 @@ func Register(k kernel.Assembly, mux *http.ServeMux, stores SurfaceStores, media
 		Entry: k.Entry, Plan: k.Plan, Settle: k.Settle,
 		Retained: k.Retained, Sessions: k.Sessions, Egress: k.Services.Egress,
 		Log: k.Services.Log, Infer: k.Inference.InferenceHandler, Limits: k.Services.UnboundedPinLimits,
-	}, pins, mux, catalog, stores.Resources, stores.Gemini, stores.Contracts, stores.Staging, stores.Resolver, k.Entry.Quota, k.Services.Digester)
+	}, mux, catalog, gemini.StateDeps{
+		Pinned: pins, Resources: stores.Resources, Gemini: stores.Gemini, Contracts: stores.Contracts,
+		Spool: stores.Staging, Resolver: stores.Resolver, Admission: k.Entry.Quota, Digester: k.Services.Digester,
+	})
 	native.Register(native.Dependencies{
 		Entry: k.Entry, Plan: k.Plan, Settle: k.Settle,
 		Retained: k.Retained, Sessions: k.Sessions, Egress: k.Services.Egress,

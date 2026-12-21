@@ -168,8 +168,16 @@ func (q retainedWorkRequest) routeTarget() (retainedWorkTarget, *fault.Error) {
 		return retainedWorkTarget{}, err
 	}
 	operation := q.work.operation
-	pin, err := q.server.kernel.Retained.SelectBoundPinSurface(q.r.Context(), q.x, route, operation, "openai", "unary", kernel.ResourceDemand(q.x), bound, func(provider *routing.Provider, model string) bool {
-		return provider.CredentialSource != "caller" && provider.Connector().NativeOpenAI() && provider.Connector().Supports(operation, "openai", "unary")
+	pin, err := q.server.kernel.Retained.SelectBoundPinSurface(q.r.Context(), q.x, kernel.PinQuery{
+		Route:     route,
+		Operation: operation,
+		Surface:   "openai",
+		Mode:      "unary",
+		Demand:    kernel.ResourceDemand(q.x),
+		Bound:     bound,
+		Qualified: func(provider *routing.Provider, model string) bool {
+			return provider.CredentialSource != "caller" && provider.Connector().NativeOpenAI() && provider.Connector().Supports(operation, "openai", "unary")
+		},
 	})
 	q.reply.end.pin = pin
 	if err != nil {

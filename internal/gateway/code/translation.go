@@ -1,6 +1,7 @@
 package code
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -191,4 +192,16 @@ func translateCodeStream(codec protocols.ResponseCodec, reader io.Reader, stream
 		return codec.Stream(reader, codewire.MaxBody, emit, observe)
 	}
 	return codec.Aggregate(reader, codewire.MaxBody, observe)
+}
+
+func withoutCarrier(body []byte, family wire.Format) ([]byte, bool, error) {
+	if !bytes.Contains(body, []byte("olpr")) && !bytes.Contains(body, []byte(`\u`)) {
+		return body, false, nil
+	}
+	doc, err := oif.ParseJSON(body, oif.Limits{AllowDuplicateKeys: true})
+	if err != nil {
+		return nil, false, err
+	}
+	stripped, changed, err := protocols.StripReplay(doc, family)
+	return stripped.Bytes(), changed, err
 }

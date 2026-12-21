@@ -9,7 +9,7 @@
   import { formatDate } from '#lib/format.js';
   import { onMount } from 'svelte';
   import { createQuery } from '@tanstack/svelte-query';
-  import { ApiProblem, errorMessage, unwrap } from '#lib/management/http.js';
+  import { errorMessage, needsReauthentication, unwrap } from '#lib/management/http.js';
   import { apiClient } from '#lib/session/client.js';
   import type { components } from '#lib/management/schema.js';
   import { profileQueries } from '#lib/domain/profile/queries.js';
@@ -179,8 +179,7 @@
         key: 'confirm',
         failure: (cause) => {
           if (
-            cause instanceof ApiProblem &&
-            cause.problem.status === 428 &&
+            needsReauthentication(cause) &&
             cause.problem.type === 'https://openllmproxy.dev/problems/reauthentication_required'
           ) {
             verifiedKey = '';

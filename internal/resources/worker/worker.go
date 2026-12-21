@@ -91,8 +91,7 @@ func (w *Worker) runPass(ctx context.Context) worker.Outcome {
 }
 
 func (w *Worker) Pass(ctx context.Context) error {
-	settlements := w.Settlements
-	if settlements == nil {
+	if w.Settlements == nil {
 		return errors.New("settlement store unavailable")
 	}
 	var failures []error
@@ -101,7 +100,7 @@ func (w *Worker) Pass(ctx context.Context) error {
 			failures = append(failures, err)
 			break
 		}
-		claims, err := settlements.Claim(ctx, maxConcurrentClaims)
+		claims, err := w.Settlements.Claim(ctx, maxConcurrentClaims)
 		if err != nil {
 			failures = append(failures, err)
 			break
@@ -109,7 +108,7 @@ func (w *Worker) Pass(ctx context.Context) error {
 		if len(claims) == 0 {
 			break
 		}
-		if waveErr := w.runWave(ctx, settlements, claims); waveErr != nil {
+		if waveErr := w.runWave(ctx, claims); waveErr != nil {
 			failures = append(failures, waveErr)
 		}
 		if len(claims) < maxConcurrentClaims {
@@ -119,12 +118,12 @@ func (w *Worker) Pass(ctx context.Context) error {
 	return errors.Join(failures...)
 }
 
-func (w *Worker) runWave(ctx context.Context, settlements settlementStore, claims []resources.RetainedClaim) error {
+func (w *Worker) runWave(ctx context.Context, claims []resources.RetainedClaim) error {
 	results := make(chan error, len(claims))
 	var wg sync.WaitGroup
 	for _, claim := range claims {
 		wg.Go(func() {
-			results <- w.executeClaim(ctx, settlements, claim)
+			results <- w.executeClaim(ctx, claim)
 		})
 	}
 	wg.Wait()
@@ -132,36 +131,36 @@ func (w *Worker) runWave(ctx context.Context, settlements settlementStore, claim
 	return collectErrors(results)
 }
 
-func (w *Worker) executeClaim(ctx context.Context, settlements settlementStore, claim resources.RetainedClaim) error {
-	class := w.claimClass(ctx, settlements, claim)
+func (w *Worker) executeClaim(ctx context.Context, claim resources.RetainedClaim) error {
+	class := w.claimClass(ctx, claim)
 	finish, stop := context.WithTimeout(context.WithoutCancel(ctx), defaultFinishTimeout)
 	defer stop()
-	finishErr := settlements.FinishClaim(finish, claim, class)
+	finishErr := w.Settlements.FinishClaim(finish, claim, class)
 	if class != "" {
 		return errors.Join(errors.New(class), finishErr)
 	}
 	return finishErr
 }
 
-func (w *Worker) claimClass(ctx context.Context, settlements settlementStore, claim resources.RetainedClaim) string {
+func (w *Worker) claimClass(ctx context.Context, claim resources.RetainedClaim) string {
 	if ctx.Err() != nil {
 		return "poll_cancelled"
 	}
-	return w.pollWithHeartbeat(ctx, settlements, claim)
+	return w.pollWithHeartbeat(ctx, claim)
 }
 
-func (w *Worker) pollWithHeartbeat(ctx context.Context, settlements settlementStore, claim resources.RetainedClaim) string {
+func (w *Worker) pollWithHeartbeat(ctx context.Context, claim resources.RetainedClaim) string {
 	work, cancel := context.WithTimeout(ctx, defaultPollTimeout)
 	defer cancel()
 	done := make(chan struct{})
-	go w.runHeartbeat(work, cancel, settlements, claim, done)
-	class := w.poll(work, settlements, claim)
+	go w.runHeartbeat(work, cancel, claim, done)
+	class := w.poll(work, claim)
 	cancel()
 	<-done
 	return class
 }
 
-func (w *Worker) runHeartbeat(ctx context.Context, cancel context.CancelFunc, settlements settlementStore, claim resources.RetainedClaim, done chan<- struct{}) {
+func (w *Worker) runHeartbeat(ctx context.Context, cancel context.CancelFunc, claim resources.RetainedClaim, done chan<- struct{}) {
 	defer close(done)
 	ticker := time.NewTicker(w.heartbeatPeriod())
 	defer ticker.Stop()
@@ -170,11 +169,11 @@ func (w *Worker) runHeartbeat(ctx context.Context, cancel context.CancelFunc, se
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			if settlements.Heartbeat(ctx, claim) != nil {
+			if w.Settlements.Heartbeat(ctx, claim) != nil {
 				cancel()
 				return
 			}
-			_ = settlements.Checkpoint(ctx, worker.OutcomeSuccess)
+			_ = w.Settlements.Checkpoint(ctx, worker.OutcomeSuccess)
 		}
 	}
 }

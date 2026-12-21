@@ -261,7 +261,15 @@ func (s stateSurface) openSession(ctx context.Context, x *kernel.Run, p *kernel.
 		headers.Set("X-Goog-Upload-Header-Content-Type", declared.contentType)
 	}
 	payload := declared.startBody()
-	resp, failure := s.kernel.Retained.PinnedRequest(ctx, x, p, http.MethodPost, endpoint, bytes.NewReader(payload), int64(len(payload)), "application/json", "application/json", headers)
+	resp, failure := s.kernel.Retained.PinnedRequest(ctx, x, p, kernel.PinnedRequestSpec{
+		Method:      http.MethodPost,
+		Endpoint:    endpoint,
+		Body:        bytes.NewReader(payload),
+		Length:      int64(len(payload)),
+		ContentType: "application/json",
+		Accept:      "application/json",
+		Headers:     headers,
+	})
 	if failure != nil {
 		return nil, "", kernel.UpstreamError(failure)
 	}

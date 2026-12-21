@@ -37,7 +37,7 @@ func TestAMeterReadsNoMoreThanItsWindow(t *testing.T) {
 				kept.add(text[:lead], 0, -1)
 				rest := text[lead:]
 				keep := prefixOf(rest, max(ExactBytes-lead, 0)+2*scanWindow)
-				kept.add(keep, int64(len(rest)-len(keep)), HeuristicTokens(rest))
+				kept.add(keep, int64(len(rest)-len(keep)), heuristicTokens(rest))
 
 				if whole.tokens != kept.tokens || whole.exactBytes != kept.exactBytes || whole.tailBytes != kept.tailBytes || whole.encoding != kept.encoding {
 					t.Errorf("%s on %s after %d bytes: the whole segment is %d tokens over %d exact bytes with a %d-byte tail, its window %d over %d with %d",

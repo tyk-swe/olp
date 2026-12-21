@@ -6,10 +6,21 @@
   import { SvelteMap } from 'svelte/reactivity';
   import { formatCost, stateTitle } from '#lib/format.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
-  import { getReconciliation } from './reconciliation.js';
+  import type { components } from '#lib/management/schema.js';
+  import { apiClient } from '#lib/session/client.js';
+  import { unwrap } from '#lib/management/http.js';
   import { usageKeys } from '#lib/features/usage/usage.js';
-  import type { ReconciliationItem, ReconciliationTotals } from './reconciliation.js';
   import { providerQueries } from '#lib/domain/providers/queries.js';
+
+  type ReconciliationReport = components['schemas']['ReconciliationReport'];
+  type ReconciliationItem = ReconciliationReport['items'][number];
+  type ReconciliationTotals = ReconciliationReport['totals'][number];
+
+  /** Invoiced-vs-attributed report over [start, end) UTC days; ≤ 93 days. */
+  async function getReconciliation(start: string, end: string, signal?: AbortSignal): Promise<ReconciliationReport> {
+    const response = await apiClient.GET('/api/v1/usage/reconciliation', { params: { query: { start, end } }, signal });
+    return unwrap(response);
+  }
 
   let { start, end }: { start: string; end: string } = $props();
 

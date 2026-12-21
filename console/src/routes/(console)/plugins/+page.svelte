@@ -1,5 +1,9 @@
 <script lang="ts">
-  import PluginsPage from '#lib/features/plugins/PluginsPage.svelte';
+  import PageTitle from '#lib/shell/branding/PageTitle.svelte';
+  import PageHeader from '#lib/components/PageHeader.svelte';
+  import PluginBrowser from '#lib/features/plugins/PluginBrowser.svelte';
 </script>
 
-<PluginsPage />
+<PageTitle title="Plugins" />
+<PageHeader title="Plugins" />
+<PluginBrowser />

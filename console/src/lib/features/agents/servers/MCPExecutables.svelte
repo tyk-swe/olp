@@ -10,7 +10,7 @@
   import { notify } from '#lib/components/toasts.svelte.js';
   import { createQuery } from '@tanstack/svelte-query';
   import { useAction } from '#lib/editing/action.svelte.js';
-  import { errorMessage } from '#lib/management/http.js';
+  import { errorMessage, needsReauthentication } from '#lib/management/http.js';
   import { formatBytes, shortDigest } from '#lib/format.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { listOidcIdentities } from '#lib/domain/profile/api.js';
@@ -23,7 +23,6 @@
     reviewMCPExecutable,
     permitMCPExecutable,
     revokeMCPExecutable,
-    needsReauthentication,
     type MCPExecutablePermission
   } from './executablesApi.js';
 

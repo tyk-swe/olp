@@ -5,10 +5,24 @@
   import type { Readiness } from '#lib/features/health/api.js';
   import { errorMessage } from '#lib/management/http.js';
   import type { UsageCompleteness } from '#lib/features/usage/usage.js';
-  import { formatDate, formatInteger, stateTitle } from '#lib/format.js';
+  import { formatBytes, formatDate, formatInteger, stateTitle } from '#lib/format.js';
   import { healthTone } from '#lib/features/health/presentation.js';
-  import { spoolUsage } from '#lib/features/health/spool.js';
   import { ageStatus, oldestPendingStatus, reportedAgeStatus } from '#lib/features/health/staleness.js';
+
+  /**
+   * Both spool figures come from the same readiness read, so either one being
+   * absent means the volume could not be measured at all — reported as unmeasured
+   * rather than as an empty or full disk.
+   */
+  function spoolUsage(used?: number | null, capacity?: number | null): string {
+    if (used === null || used === undefined || capacity === null || capacity === undefined) {
+      return '—';
+    }
+    // A spool with no capacity is a configuration state, not a division to
+    // attempt; the share would be Infinity or NaN.
+    const share = capacity === 0 ? 'no capacity' : `${((used / capacity) * 100).toFixed(1)}%`;
+    return `${formatBytes(used)} of ${formatBytes(capacity)} (${share})`;
+  }
 
   function count(value: number | null | undefined): string {
     return value == null ? 'Unknown' : formatInteger(value);

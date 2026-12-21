@@ -24,14 +24,14 @@ const (
 	ProvenanceHeuristic  Provenance = "heuristic"
 )
 
-const CharsPerToken = 4
+const charsPerToken = 4
 
-func HeuristicTokens(text string) int64 {
-	return int64((utf8.RuneCountInString(text) + CharsPerToken - 1) / CharsPerToken)
+func heuristicTokens(text string) int64 {
+	return int64((utf8.RuneCountInString(text) + charsPerToken - 1) / charsPerToken)
 }
 
 func HeuristicBytesTokens(n int) int64 {
-	return int64((n + CharsPerToken - 1) / CharsPerToken)
+	return int64((n + charsPerToken - 1) / charsPerToken)
 }
 
 type Counter struct {

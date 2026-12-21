@@ -1,7 +1,6 @@
 package accounting
 
 import (
-	"context"
 	"encoding/hex"
 	"errors"
 	"strings"
@@ -109,15 +108,6 @@ type AttemptEvidence struct {
 	StartedAt          time.Time
 	CompletedAt        time.Time
 	GuardrailDecisions []guardrail.Evidence
-}
-
-type Ledger interface {
-	Reserve(ctx context.Context, in ReserveInput) (ReserveResult, error)
-	MarkDispatched(ctx context.Context, reservation *Reservation, evidence AttemptEvidence) error
-	ReleaseUndispatched(ctx context.Context, reservation *Reservation) error
-	RefuseUndispatched(ctx context.Context, reservation *Reservation, evidence AttemptEvidence) error
-	MarkUnknown(ctx context.Context, reservation *Reservation, evidence AttemptEvidence) error
-	Settle(ctx context.Context, reservation *Reservation, evidence AttemptEvidence) error
 }
 
 type IdentityHook string

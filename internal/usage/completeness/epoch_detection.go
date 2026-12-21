@@ -10,8 +10,8 @@ import (
 	"github.com/tyk-swe/olp/internal/platform/worker"
 )
 
-// Detection is what one stale-epoch pass found.
-type Detection struct {
+// detection is what one stale-epoch pass found.
+type detection struct {
 	CandidateEpochs          int64
 	DetectedEpochs           int64
 	UncertainEventLowerBound int64
@@ -28,24 +28,24 @@ const markCandidateSQL = `UPDATE olp.request_metadata_gateway_epochs SET stale_c
      WHERE gateway_instance = $2 AND process_epoch = $3
        AND gracefully_closed_at IS NULL AND stale_detected_at IS NULL`
 
-// DetectStaleEpochs finds gateway epochs that stopped checkpointing and makes
+// detectStaleEpochs finds gateway epochs that stopped checkpointing and makes
 // their loss durable. Detection takes two passes: the first marks a candidate,
 // and only a later pass confirms it, so a process paused by a slow disk or a
 // long stop-the-world is not declared lost while it is still alive — its next
 // checkpoint clears the marker.
 //
 // `now` is a parameter so a caller can reason about both passes deterministically.
-func DetectStaleEpochs(ctx context.Context, pool *pgxpool.Pool, now time.Time) (Detection, error) {
+func detectStaleEpochs(ctx context.Context, pool *pgxpool.Pool, now time.Time) (detection, error) {
 	staleCutoff := now.Add(-EpochStaleAfter)
 	confirmCutoff := now.Add(-EpochConfirmAfter)
 	tx, err := pool.Begin(ctx)
 	if err != nil {
-		return Detection{}, fmt.Errorf("detect stale gateway epochs: %w", err)
+		return detection{}, fmt.Errorf("detect stale gateway epochs: %w", err)
 	}
 	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
 	rows, err := tx.Query(ctx, staleEpochsSQL, staleCutoff)
 	if err != nil {
-		return Detection{}, fmt.Errorf("detect stale gateway epochs: %w", err)
+		return detection{}, fmt.Errorf("detect stale gateway epochs: %w", err)
 	}
 	type candidate struct {
 		epoch       unclean
@@ -58,35 +58,35 @@ func DetectStaleEpochs(ctx context.Context, pool *pgxpool.Pool, now time.Time) (
 			&row.epoch.accepted, &row.epoch.persisted, &row.epoch.abandoned,
 			&row.epoch.lastCheckpoint, &row.candidateAt); err != nil {
 			rows.Close()
-			return Detection{}, fmt.Errorf("detect stale gateway epochs: %w", err)
+			return detection{}, fmt.Errorf("detect stale gateway epochs: %w", err)
 		}
 		row.epoch.detectedAt = now
 		candidates = append(candidates, row)
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
-		return Detection{}, fmt.Errorf("detect stale gateway epochs: %w", err)
+		return detection{}, fmt.Errorf("detect stale gateway epochs: %w", err)
 	}
-	var report Detection
+	var report detection
 	for _, row := range candidates {
 		switch {
 		case row.candidateAt == nil:
 			if _, err := tx.Exec(ctx, markCandidateSQL, now, row.epoch.gatewayInstance,
 				row.epoch.processEpoch); err != nil {
-				return Detection{}, fmt.Errorf("detect stale gateway epochs: %w", err)
+				return detection{}, fmt.Errorf("detect stale gateway epochs: %w", err)
 			}
 			report.CandidateEpochs++
 		case !row.candidateAt.After(confirmCutoff):
 			lowerBound, err := recordUnclean(ctx, tx, row.epoch)
 			if err != nil {
-				return Detection{}, err
+				return detection{}, err
 			}
 			report.DetectedEpochs++
 			report.UncertainEventLowerBound += lowerBound
 		}
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return Detection{}, fmt.Errorf("detect stale gateway epochs: %w", err)
+		return detection{}, fmt.Errorf("detect stale gateway epochs: %w", err)
 	}
 	return report, nil
 }
@@ -105,7 +105,7 @@ func RunEpochDetection(ctx context.Context, pool *pgxpool.Pool, log *slog.Logger
 		Health:   health,
 		Log:      log,
 		PassOutcome: func(passCtx context.Context) (worker.Outcome, bool) {
-			report, err := DetectStaleEpochs(passCtx, pool, time.Now().UTC())
+			report, err := detectStaleEpochs(passCtx, pool, time.Now().UTC())
 			if err != nil {
 				if passCtx.Err() == nil && log != nil {
 					log.Warn("stale gateway epoch detection failed", "error", err)

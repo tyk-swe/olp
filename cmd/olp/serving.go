@@ -233,7 +233,7 @@ func (f foundation) inferenceStores() gateway.SurfaceStores {
 	}
 }
 
-func (f foundation) toolLedger() accounting.Ledger {
+func (f foundation) toolLedger() mcp.Ledger {
 	if f.stores.limiter == nil {
 		return nil
 	}

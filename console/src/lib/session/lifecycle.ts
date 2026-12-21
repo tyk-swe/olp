@@ -2,11 +2,16 @@ import type { QueryClient } from '@tanstack/svelte-query';
 import { clearCsrfToken, getCsrfToken, setCsrfToken } from '#lib/session/csrf.js';
 import { QueryPartition } from '#lib/session/queryPartition.js';
 import { AuthenticatedRequests } from '#lib/session/authenticatedRequests.js';
-import { LatestRun } from '#lib/session/latestRun.js';
-import { redirectToSignIn, type SignInBoundary } from '#lib/session/signInRedirect.js';
-import { SnapshotStore } from '#lib/session/snapshotStore.js';
-import { TabChannel } from '#lib/session/tabChannel.js';
 import { abortError, ApiProblem, errorMessage } from '#lib/management/http.js';
+import {
+  anonymousAuthenticationSnapshot,
+  reduceAuthentication,
+  type AuthenticatedSession,
+  type AuthenticatedUser,
+  type AuthenticationAction,
+  type AuthenticationSnapshot,
+  type PrincipalAbsentSnapshot
+} from '#lib/session/state.js';
 
 export const SESSION_FRESHNESS_MS = 60_000;
 
@@ -17,12 +22,129 @@ function sessionIsFresh(lastValidatedAt: number | undefined, hasCsrfToken: boole
 function unauthorizedError(error: unknown): boolean {
   return error instanceof ApiProblem && error.problem.status === 401;
 }
-import type {
-  AuthenticatedSession,
-  AuthenticatedUser,
-  AuthenticationSnapshot,
-  PrincipalAbsentSnapshot
-} from '#lib/session/state.js';
+
+type TabMessage = 'changed' | 'rotated';
+
+class TabChannel {
+  private channel: BroadcastChannel | null = null;
+
+  connect(received: Readonly<Record<TabMessage, () => void>>): () => void {
+    if (typeof BroadcastChannel === 'undefined') return () => {};
+    const channel = new BroadcastChannel('olp-authentication');
+    this.channel = channel;
+    channel.onmessage = ({ data }: MessageEvent<unknown>) => {
+      if (data === 'changed' || data === 'rotated') received[data]();
+    };
+    return () => {
+      channel.close();
+      this.channel = null;
+    };
+  }
+
+  announce(message: TabMessage): void {
+    this.channel?.postMessage(message);
+  }
+
+  close(): void {
+    this.channel?.close();
+    this.channel = null;
+  }
+}
+
+class LatestRun<T> {
+  private controller: AbortController | null = null;
+  private result: Promise<T> | null = null;
+
+  pending(): Promise<T> | null {
+    return this.result;
+  }
+
+  start(run: (signal: AbortSignal) => Promise<T>): Promise<T> {
+    this.abort();
+    const controller = new AbortController();
+    this.controller = controller;
+    const result = run(controller.signal).finally(() => {
+      if (this.controller !== controller) return;
+      this.controller = null;
+      this.result = null;
+    });
+    this.result = result;
+    return result;
+  }
+
+  interrupt(): void {
+    this.controller?.abort();
+  }
+
+  abort(): void {
+    this.interrupt();
+    this.controller = null;
+    this.result = null;
+  }
+}
+
+type SnapshotListener = (snapshot: AuthenticationSnapshot) => void;
+
+class SnapshotStore {
+  private value: AuthenticationSnapshot = anonymousAuthenticationSnapshot();
+  private listeners = new Set<SnapshotListener>();
+
+  current(): AuthenticationSnapshot {
+    return this.value;
+  }
+
+  subscribe(listener: SnapshotListener): () => void {
+    this.listeners.add(listener);
+    listener(this.value);
+    return () => this.listeners.delete(listener);
+  }
+
+  apply(action: AuthenticationAction): void {
+    this.replace(reduceAuthentication(this.value, action));
+  }
+
+  replace(snapshot: AuthenticationSnapshot): void {
+    this.value = snapshot;
+    for (const listener of this.listeners) listener(snapshot);
+  }
+
+  reset(): void {
+    this.listeners.clear();
+    this.value = anonymousAuthenticationSnapshot();
+  }
+}
+
+type SignInBoundary = {
+  unauthenticatedDestination(signal: AbortSignal, sessionExpired: boolean): Promise<string>;
+  navigate(destination: string): Promise<void>;
+};
+
+async function redirectToSignIn(
+  boundary: SignInBoundary | null,
+  sessionExpired: boolean,
+  cacheCleared: Promise<void>,
+  report: (action: AuthenticationAction) => void,
+  signal: AbortSignal
+): Promise<void> {
+  try {
+    await cacheCleared;
+    if (signal.aborted) return;
+    if (!boundary) {
+      report({ type: 'anonymous' });
+      return;
+    }
+    const destination = await boundary.unauthenticatedDestination(signal, sessionExpired);
+    if (signal.aborted) return;
+    await boundary.navigate(destination);
+  } catch (error) {
+    if (signal.aborted || abortError(error)) return;
+    report({
+      type: 'gate',
+      phase: 'unavailable',
+      error: errorMessage(error, 'The login destination could not be loaded.')
+    });
+  }
+}
 
 type Boundary = SignInBoundary & {
   loadSession(signal: AbortSignal): Promise<AuthenticatedSession>;

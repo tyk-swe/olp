@@ -31,12 +31,23 @@ type Dependencies struct {
 	Limits   func(authority.Authority, *kernel.Pin, *routing.Route) *fault.Error
 }
 
+type StateDeps struct {
+	Pinned    *resourcehttp.Service
+	Resources *resources.Store
+	Gemini    *resources.GeminiStore
+	Contracts *resources.ContractStore
+	Spool     *staging.Spool
+	Resolver  *resources.Resolver
+	Admission snapshotInstaller
+	Digester  batch.Digester
+}
+
 type liveSurface struct{ kernel Dependencies }
 
-func Register(k Dependencies, service *resourcehttp.Service, mux *http.ServeMux, catalog *models.Handler, store *resources.Store, gemini *resources.GeminiStore, contracts *resources.ContractStore, spool *staging.Spool, resolver *resources.Resolver, admission snapshotInstaller, digester batch.Digester) {
-	state := newStateSurface(k, service, store, gemini, contracts, spool, digester)
+func Register(k Dependencies, mux *http.ServeMux, catalog *models.Handler, state StateDeps) {
+	states := newStateSurface(k, state)
 	mux.HandleFunc("POST /gemini/v1beta/decisions", k.Infer(wire.GeminiDecisions, kernel.InferenceOptions{Ingress: "gemini"}))
-	interactions := interactionsSurface{kernel: k, store: contracts, resolver: resolver, admission: admission}
+	interactions := interactionsSurface{kernel: k, store: state.Contracts, resolver: state.Resolver, admission: state.Admission}
 	for _, prefix := range []string{"/gemini/v1", "/gemini/v1beta"} {
 		interactions.register(mux, prefix+"/interactions")
 		mux.HandleFunc("GET "+prefix+"/models", catalog.Native)
@@ -65,9 +76,9 @@ func Register(k Dependencies, service *resourcehttp.Service, mux *http.ServeMux,
 			case "batchEmbedContents":
 				family = wire.GeminiEmbeddingsBatch
 			case "batchGenerateContent":
-				if state.configured() {
+				if states.configured() {
 					r.SetPathValue("model", model)
-					state.createBatch(w, r)
+					states.createBatch(w, r)
 					return
 				}
 				k.Entry.BeginRelease(w, r)
@@ -83,7 +94,7 @@ func Register(k Dependencies, service *resourcehttp.Service, mux *http.ServeMux,
 		})
 	}
 
-	state.register(mux)
+	states.register(mux)
 
 	live := liveSurface{kernel: k}
 	livePath := connectors.GeminiLiveMethod

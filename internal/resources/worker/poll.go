@@ -31,18 +31,18 @@ type pollTarget struct {
 	client *http.Client
 }
 
-func (w *Worker) poll(ctx context.Context, settlements settlementStore, c resources.RetainedClaim) string {
-	if settlements == nil {
+func (w *Worker) poll(ctx context.Context, c resources.RetainedClaim) string {
+	if w.Settlements == nil {
 		return "claim_unavailable"
 	}
-	closed, err := settlements.CloseUndispatched(ctx, c)
+	closed, err := w.Settlements.CloseUndispatched(ctx, c)
 	if err != nil {
 		return "claim_unavailable"
 	}
 	if closed {
 		return ""
 	}
-	r, err := settlements.Resource(ctx, c)
+	r, err := w.Settlements.Resource(ctx, c)
 	if err != nil {
 		return "resource_unavailable"
 	}
@@ -68,9 +68,9 @@ func (w *Worker) poll(ctx context.Context, settlements settlementStore, c resour
 	}
 	defer drainAndClose(response)
 	if response.StatusCode == http.StatusNotFound && !adopt {
-		return w.handleMissingRemote(ctx, settlements, c, r)
+		return w.handleMissingRemote(ctx, c, r)
 	}
-	return w.observePollResponse(ctx, settlements, c, r, endpoint, upstream, adopt, response)
+	return w.observePollResponse(ctx, c, r, endpoint, upstream, adopt, response)
 }
 
 func (w *Worker) resolvePollTarget(ctx context.Context, r *resources.Resource, operation string) (pollTarget, string) {
@@ -151,14 +151,14 @@ func (w *Worker) buildPollRequest(ctx context.Context, target pollTarget, resour
 	return req, ""
 }
 
-func (w *Worker) handleMissingRemote(ctx context.Context, settlements settlementStore, c resources.RetainedClaim, r *resources.Resource) string {
+func (w *Worker) handleMissingRemote(ctx context.Context, c resources.RetainedClaim, r *resources.Resource) string {
 	if !resources.RetainedDeletionTerminates(r.Kind) {
 		return "remote_termination_unverified"
 	}
-	if settlements == nil {
+	if w.Settlements == nil {
 		return "mutation_evidence_unavailable"
 	}
-	pendingMutation, err := settlements.HasUnresolvedMutations(ctx, r.UUID)
+	pendingMutation, err := w.Settlements.HasUnresolvedMutations(ctx, r.UUID)
 	if err != nil {
 		return "mutation_evidence_unavailable"
 	}
@@ -166,7 +166,7 @@ func (w *Worker) handleMissingRemote(ctx context.Context, settlements settlement
 	if err != nil {
 		return "invalid_expiry_evidence"
 	}
-	if err := settlements.CommitPoll(ctx, c, r, observation, false); err != nil {
+	if err := w.Settlements.CommitPoll(ctx, c, r, observation, false); err != nil {
 		return "settlement_failed"
 	}
 	if observation.CoverageComplete {
@@ -189,7 +189,7 @@ func missingRemoteObservation(r *resources.Resource, c resources.RetainedClaim, 
 	return observation, nil
 }
 
-func (w *Worker) observePollResponse(ctx context.Context, settlements settlementStore, c resources.RetainedClaim, r *resources.Resource, e retained.Endpoint, upstream string, adopt bool, response *http.Response) string {
+func (w *Worker) observePollResponse(ctx context.Context, c resources.RetainedClaim, r *resources.Resource, e retained.Endpoint, upstream string, adopt bool, response *http.Response) string {
 	data, document, errClass := decodePollResponse(e, upstream, response)
 	if errClass != "" {
 		return errClass
@@ -213,10 +213,10 @@ func (w *Worker) observePollResponse(ctx context.Context, settlements settlement
 	if err != nil {
 		return "invalid_evidence"
 	}
-	if settlements == nil {
+	if w.Settlements == nil {
 		return "settlement_failed"
 	}
-	if err := settlements.CommitPoll(ctx, c, &observed, observation, adopt); err != nil {
+	if err := w.Settlements.CommitPoll(ctx, c, &observed, observation, adopt); err != nil {
 		return "settlement_failed"
 	}
 	return ""

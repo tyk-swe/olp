@@ -3,10 +3,13 @@ package code
 import (
 	"context"
 	"log/slog"
+	"net/http"
 	"time"
 
+	codemode "github.com/tyk-swe/olp/internal/code"
 	codecloak "github.com/tyk-swe/olp/internal/code/cloak"
 	"github.com/tyk-swe/olp/internal/connectors/transport"
+	"github.com/tyk-swe/olp/internal/gateway/code/internal/requestpolicy"
 	"github.com/tyk-swe/olp/internal/gateway/code/research"
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/ingress"
@@ -55,10 +58,7 @@ type Forwarder struct {
 	runner          Runner
 	digester        reasoning.Digester
 	business        *telemetry.BusinessMetrics
-	status          StatusReader
-	admitter        Admitter
-	observer        Observer
-	paidLedger      PaidLedger
+	ledger          Ledger
 	authorizer      Authorizer
 	researchHandler *research.Handler
 	runtime         Runtime
@@ -109,7 +109,7 @@ func New(deps Dependencies) *Forwarder {
 	return &Forwarder{
 		runner:   services.Runner,
 		digester: deps.Digester, business: deps.Business,
-		status: services.Ledger, admitter: services.Ledger, observer: services.Ledger, paidLedger: services.Ledger,
+		ledger:     services.Ledger,
 		authorizer: services.Authorizer,
 		researchHandler: research.New(research.Dependencies{
 			Ledger: services.Research, Authorizer: services.ResearchAuth,
@@ -155,4 +155,16 @@ func sleepWithContext(ctx context.Context, d time.Duration) error {
 	case <-timer.C:
 		return nil
 	}
+}
+
+func (f *Forwarder) codeRefuse(w http.ResponseWriter, r *http.Request, route codemode.Route, keyID, digest string, err error) {
+	refusal := requestpolicy.Refusal(err)
+	f.recordCodeRefusal(r.Context(), route, keyID, digest, refusal.Code)
+	requestpolicy.WriteError(w, r, refusal)
+}
+
+func (f *Forwarder) recordCodeRefusal(ctx context.Context, route codemode.Route, keyID, digest, code string) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+	defer cancel()
+	_ = f.ledger.RecordRefusal(ctx, route, keyID, digest, code)
 }

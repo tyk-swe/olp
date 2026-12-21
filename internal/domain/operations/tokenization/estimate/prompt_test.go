@@ -65,8 +65,8 @@ func TestSchemaTextCompactFastPath(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := SchemaText([]byte(tc.raw)); got != tc.want {
-				t.Fatalf("SchemaText(%q) = %q, want %q", tc.raw, got, tc.want)
+			if got := schemaText([]byte(tc.raw)); got != tc.want {
+				t.Fatalf("schemaText(%q) = %q, want %q", tc.raw, got, tc.want)
 			}
 		})
 	}

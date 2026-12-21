@@ -4,7 +4,7 @@ import { routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
 import { clickButton, findButton, findControl, mountWithState, setFieldValue } from '#test/mount.js';
 import type { Build } from '#lib/domain/plugins/api.js';
-import PluginsPage from '../PluginsPage.svelte';
+import PluginBrowser from '../PluginBrowser.svelte';
 
 vi.mock('#lib/components/confirm.js', () => ({ confirmAction: vi.fn() }));
 
@@ -58,7 +58,7 @@ function openPage(overrides: Parameters<typeof routes>[0] = {}) {
     }),
     ['manage_plugins', 'read']
   );
-  return mountWithState(PluginsPage, {}, { attach: true }).target;
+  return mountWithState(PluginBrowser, {}, { attach: true }).target;
 }
 function choose(target: ParentNode, label: string) {
   findControl(target, label).click();

@@ -29,7 +29,7 @@ func (f *Forwarder) resolveCodeIngress(req codeRequest, recovery *sessions.Recov
 	}
 	operation := resolved
 	if recovery == nil && len(req.route.PaidTargets) > 0 && resolved.PublicModel() != resolved.Model {
-		operation, err = f.paidLedger.ResolvePaidModel(req.r.Context(), sessions.Admission{Route: req.route, APIKeyID: authority.ID, Operation: resolved, EndUserDigest: authority.EndUserDigest, PreviousResponse: req.observation.PreviousResponse}, authority)
+		operation, err = f.ledger.ResolvePaidModel(req.r.Context(), sessions.Admission{Route: req.route, APIKeyID: authority.ID, Operation: resolved, EndUserDigest: authority.EndUserDigest, PreviousResponse: req.observation.PreviousResponse}, authority)
 		if err != nil {
 			return keyauthority.Authority{}, code.Operation{}, nil, err
 		}
@@ -39,7 +39,7 @@ func (f *Forwarder) resolveCodeIngress(req codeRequest, recovery *sessions.Recov
 		return authority, operation, attempt, err
 	}
 	if recovery == nil && len(req.route.PaidFallbackTargets) > 0 {
-		selected, err := f.paidLedger.ResolvePaidFallback(req.r.Context(), sessions.Admission{Route: req.route, APIKeyID: authority.ID, Operation: operation, PreviousResponse: req.observation.PreviousResponse}, authority)
+		selected, err := f.ledger.ResolvePaidFallback(req.r.Context(), sessions.Admission{Route: req.route, APIKeyID: authority.ID, Operation: operation, PreviousResponse: req.observation.PreviousResponse}, authority)
 		if err != nil {
 			return keyauthority.Authority{}, code.Operation{}, nil, err
 		}
@@ -61,7 +61,7 @@ type codePermitInput struct {
 }
 
 func (f *Forwarder) admitCodePermit(req codeRequest, in codePermitInput) (sessions.Permit, *paidAttempt, error) {
-	permit, err := f.admitter.Admit(req.r.Context(), sessions.Admission{
+	permit, err := f.ledger.Admit(req.r.Context(), sessions.Admission{
 		Attribution: in.labels, Route: req.route, APIKeyID: in.authority.ID, EndUserDigest: in.authority.EndUserDigest,
 		InitialRecovery: req.observation.Recoverable, Recovery: in.recovery, Operation: in.operation, Providers: in.providers, ModelSource: req.release.Snapshot(), ModelPath: req.inbound.path, ModelTransport: req.transport, PreviousResponse: req.observation.PreviousResponse,
 	})
@@ -70,7 +70,7 @@ func (f *Forwarder) admitCodePermit(req codeRequest, in codePermitInput) (sessio
 	}
 	quota.SettleKey(req.r.Context(), in.lease, false, nil, f.log)
 	if refusal, ok := errors.AsType[*code.Refusal](err); ok && refusal.Code == "code_account_unavailable" && (in.recovery == nil || in.recovery.AccountID == "") && req.transport == adapter.HTTP && req.observation.Recoverable && len(req.route.PaidFallbackTargets) > 0 {
-		selected, selectionErr := f.paidLedger.ResolvePaidFallback(req.r.Context(), sessions.Admission{Route: req.route, APIKeyID: in.authority.ID, Operation: in.operation, InitialRecovery: req.observation.Recoverable, Recovery: in.recovery, PreviousResponse: req.observation.PreviousResponse}, in.authority)
+		selected, selectionErr := f.ledger.ResolvePaidFallback(req.r.Context(), sessions.Admission{Route: req.route, APIKeyID: in.authority.ID, Operation: in.operation, InitialRecovery: req.observation.Recoverable, Recovery: in.recovery, PreviousResponse: req.observation.PreviousResponse}, in.authority)
 		if selectionErr != nil {
 			return sessions.Permit{}, nil, selectionErr
 		}

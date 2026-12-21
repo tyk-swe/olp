@@ -116,8 +116,16 @@ func (q agentRequest) create() {
 		q.reply.fail(err)
 		return
 	}
-	pin, err := s.kernel.Retained.SelectBoundPinSurface(q.r.Context(), q.x, route, e.Operation, e.Surface, "unary", kernel.ResourceDemand(q.x), base, func(provider *routing.Provider, model string) bool {
-		return provider.CredentialSource != "caller" && provider.Connector().Supports(e.Operation, e.Surface, "unary") && provider.Supports(model, e.Operation, e.Surface, "unary")
+	pin, err := s.kernel.Retained.SelectBoundPinSurface(q.r.Context(), q.x, kernel.PinQuery{
+		Route:     route,
+		Operation: e.Operation,
+		Surface:   e.Surface,
+		Mode:      "unary",
+		Demand:    kernel.ResourceDemand(q.x),
+		Bound:     base,
+		Qualified: func(provider *routing.Provider, model string) bool {
+			return provider.CredentialSource != "caller" && provider.Connector().Supports(e.Operation, e.Surface, "unary") && provider.Supports(model, e.Operation, e.Surface, "unary")
+		},
 	})
 	end.pin = pin
 	if err != nil {

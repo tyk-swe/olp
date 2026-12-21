@@ -72,7 +72,7 @@ func measured(text string, known int64) int64 {
 	if known >= 0 {
 		return known
 	}
-	return HeuristicTokens(text)
+	return heuristicTokens(text)
 }
 
 func prefixOf(text string, n int) string {

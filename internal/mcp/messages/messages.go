@@ -35,7 +35,7 @@ type Request struct {
 }
 
 func (r Request) Valid() bool {
-	return r.JSONRPC == "2.0" && r.Method != "" && (len(r.ID) == 0 || ValidID(r.ID))
+	return r.JSONRPC == "2.0" && r.Method != "" && (len(r.ID) == 0 || validID(r.ID))
 }
 
 type Envelope struct {
@@ -58,7 +58,7 @@ func IDOrNull(id json.RawMessage) json.RawMessage {
 	return id
 }
 
-func ValidID(raw json.RawMessage) bool {
+func validID(raw json.RawMessage) bool {
 	value := bytes.TrimSpace(raw)
 	if len(value) == 0 || !json.Valid(value) {
 		return false
@@ -81,7 +81,7 @@ func Parse(raw []byte, limits oif.Limits) (Message, int) {
 		return Message{}, jsonrpc.CodeInvalidRequest
 	}
 	id, hasID := root.Lookup("id")
-	if hasID && !ValidID(id.Bytes()) {
+	if hasID && !validID(id.Bytes()) {
 		return Message{}, jsonrpc.CodeInvalidRequest
 	}
 	method, hasMethod := root.Lookup("method")

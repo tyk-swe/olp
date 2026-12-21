@@ -39,6 +39,16 @@ type Dependencies struct {
 	Log                      *slog.Logger
 }
 
+type Stores struct {
+	Pinned    *resourcehttp.Service
+	Resources *resources.Store
+	Contracts *resources.ContractStore
+	Lifecycle *resources.LifecycleStore
+	Gemini    *resources.GeminiStore
+	Spool     *staging.Spool
+	Batches   *batches.Store
+}
+
 type RetainedHooks struct {
 	DigestBody func(e retained.Endpoint, slug string, body []byte, contentType string) ([]byte, *fault.Error)
 	Dispatch   func(w http.ResponseWriter, r *http.Request, req resourcehttp.RetainedDispatchRequest) int
@@ -57,10 +67,10 @@ type surface struct {
 	retained   RetainedHooks
 }
 
-func New(k Dependencies, service *resourcehttp.Service, store *resources.Store, contracts *resources.ContractStore,
-	lifecycle *resources.LifecycleStore, gemini *resources.GeminiStore, spool *staging.Spool, batches *batches.Store, hooks RetainedHooks) *surface {
+func New(k Dependencies, stores Stores, hooks RetainedHooks) *surface {
 	return &surface{
-		kernel: k, pinned: service, store: store, contracts: contracts, lifecycle: lifecycle, gemini: gemini, spool: spool, batches: batches,
+		kernel: k, pinned: stores.Pinned, store: stores.Resources, contracts: stores.Contracts,
+		lifecycle: stores.Lifecycle, gemini: stores.Gemini, spool: stores.Spool, batches: stores.Batches,
 		lineDigest: batch.LineDigest(k.Digester), retained: hooks,
 	}
 }

@@ -28,6 +28,10 @@ export function isEtagMismatch(error: unknown): error is ApiProblem {
   return error instanceof ApiProblem && error.problem.status === 412 && error.problem.type === ETAG_MISMATCH_TYPE;
 }
 
+export function needsReauthentication(error: unknown): error is ApiProblem {
+  return error instanceof ApiProblem && error.problem.status === 428;
+}
+
 function optionalString(value: unknown): string | undefined {
   return typeof value === 'string' ? value : undefined;
 }

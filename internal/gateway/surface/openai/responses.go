@@ -56,12 +56,24 @@ func (s surface) responseCall(w http.ResponseWriter, r *http.Request, use pinned
 	}
 }
 
-func (s surface) responseUpstream(ctx context.Context, x *kernel.Run, res *resources.Resource, contract *genrefs.StoredResponseContract, p *kernel.Pin, method, suffix string, body []byte, w http.ResponseWriter, query url.Values) *fault.Error {
-	endpoint, err := p.Provider.Connector().ResourceURL(p.Model, p.Provider.Connector().ResponsesPath(suffix), query)
+type upstreamResponseRequest struct {
+	run      *kernel.Run
+	resource *resources.Resource
+	contract *genrefs.StoredResponseContract
+	pin      *kernel.Pin
+	method   string
+	suffix   string
+	body     []byte
+	query    url.Values
+}
+
+func (s surface) responseUpstream(ctx context.Context, w http.ResponseWriter, req upstreamResponseRequest) *fault.Error {
+	x, res, contract, p := req.run, req.resource, req.contract, req.pin
+	endpoint, err := p.Provider.Connector().ResourceURL(p.Model, p.Provider.Connector().ResponsesPath(req.suffix), req.query)
 	if err != nil {
 		return fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider address could not be resolved.")
 	}
-	resp, failure := s.kernel.Retained.PinnedDo(ctx, x, p, method, endpoint, body, "application/json")
+	resp, failure := s.kernel.Retained.PinnedDo(ctx, x, p, req.method, endpoint, req.body, "application/json")
 	if failure != nil {
 		return s.storedResponseUpstreamError(ctx, res.ID, failure)
 	}
@@ -143,7 +155,7 @@ func (s surface) responseUpstream(ctx context.Context, x *kernel.Run, res *resou
 	if err != nil {
 		return fault.ServerError(http.StatusBadGateway, "resource_affinity", "The retained provider returned an unowned result reference.")
 	}
-	if method == http.MethodPost && res.Kind == resources.KindStrictResponse {
+	if req.method == http.MethodPost && res.Kind == resources.KindStrictResponse {
 		current, present := x.Snapshot().FindRoute(res.RouteSlug)
 		if !present || pinned.RetainedContract(true, current.Fidelity, pinned.RetainedRetrieval) != nil || s.kernel.CheckRouteFidelity(ctx, &current) != nil {
 			// Cancellation remains available for cleanup, but cannot return content
@@ -164,13 +176,19 @@ func (s surface) getResponse(w http.ResponseWriter, r *http.Request) {
 		if stream {
 			return s.streamStoredResponse(ctx, w, x, res, contract, p, query)
 		}
-		return s.responseUpstream(ctx, x, res, contract, p, http.MethodGet, "/"+url.PathEscape(res.UpstreamID), nil, w, query)
+		return s.responseUpstream(ctx, w, upstreamResponseRequest{
+			run: x, resource: res, contract: contract, pin: p,
+			method: http.MethodGet, suffix: "/" + url.PathEscape(res.UpstreamID), query: query,
+		})
 	})
 }
 
 func (s surface) cancelResponse(w http.ResponseWriter, r *http.Request) {
 	s.responseCall(w, r, pinned.RetainedHousekeeping, func(ctx context.Context, x *kernel.Run, res *resources.Resource, contract *genrefs.StoredResponseContract, p *kernel.Pin) *fault.Error {
-		return s.responseUpstream(ctx, x, res, contract, p, http.MethodPost, "/"+url.PathEscape(res.UpstreamID)+"/cancel", []byte(`{}`), w, nil)
+		return s.responseUpstream(ctx, w, upstreamResponseRequest{
+			run: x, resource: res, contract: contract, pin: p,
+			method: http.MethodPost, suffix: "/" + url.PathEscape(res.UpstreamID) + "/cancel", body: []byte(`{}`),
+		})
 	})
 }
 
