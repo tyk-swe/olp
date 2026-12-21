@@ -21,6 +21,17 @@ func (run attemptRun) reasoning(prepared generationRequest) (oif.Document, *reas
 	if prepared.plan != nil {
 		return prepared.document, nil, nil
 	}
+	client := caller.Family
+	if client == wire.GeminiStream {
+		client = wire.Gemini
+	}
+	onDrop := func(reason string) {
+		run.server.services.Business.ReasoningDropped(x.Plan.named().Slug, reason)
+	}
+	if client == prepared.wire || client.Operation() != "generation" {
+		owner := reasoning.Owner{Client: caller.Family, Upstream: prepared.wire}
+		return reasoning.Prepare(nil, owner, caller.OIF().Document(), prepared.document, nil, 0, onDrop)
+	}
 	serving := prepared.config.ServingIdentity(run.provider.ID, run.provider.RevisionID, run.target.UpstreamModel)
 	account := cmp.Or(serving.PrincipalID, run.slot.ID+"/"+ptr.Value(run.slot.CredentialID)+"/"+strconv.Itoa(ptr.Value(run.slot.CredentialVersion)))
 	if x.IsCallerCredential(run.provider) || x.lineage.origin != "" {
@@ -36,7 +47,5 @@ func (run attemptRun) reasoning(prepared generationRequest) (oif.Document, *reas
 	if caller.Stream {
 		limit = int(run.server.Config.MaxEventBytes)
 	}
-	return reasoning.Prepare(run.server.services.Digester, owner, caller.OIF().Document(), prepared.document, headers, limit, func(reason string) {
-		run.server.services.Business.ReasoningDropped(x.Plan.named().Slug, reason)
-	})
+	return reasoning.Prepare(run.server.services.Digester, owner, caller.OIF().Document(), prepared.document, headers, limit, onDrop)
 }

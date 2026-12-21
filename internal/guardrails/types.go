@@ -144,6 +144,7 @@ type Evaluation struct {
 	Partial          bool `json:"-"`
 	completeSegments map[string]bool
 	startsMidWord    map[string]bool
+	validated        bool
 }
 
 type Redaction struct {
@@ -267,14 +268,28 @@ func ValidateSegments(segments []Segment) error {
 	if len(segments) > MaxSegments {
 		return ErrSurface
 	}
-	seen := make(map[string]bool, len(segments))
+	var seen map[string]bool
+	if len(segments) > 8 {
+		seen = make(map[string]bool, len(segments))
+	}
 	total := 0
-	for _, s := range segments {
+	for i, s := range segments {
 		total += len(s.Text)
-		if !guardrail.ValidIdentifier(s.ID) || seen[s.ID] || !utf8.ValidString(s.Text) || total > MaxContentBytes || len(s.Role) > 32 || len(s.Kind) > 32 || len(s.ToolName) > 128 {
+		if !guardrail.ValidIdentifier(s.ID) || !utf8.ValidString(s.Text) || total > MaxContentBytes || len(s.Role) > 32 || len(s.Kind) > 32 || len(s.ToolName) > 128 {
 			return ErrSurface
 		}
-		seen[s.ID] = true
+		if seen != nil {
+			if seen[s.ID] {
+				return ErrSurface
+			}
+			seen[s.ID] = true
+		} else {
+			for j := range i {
+				if segments[j].ID == s.ID {
+					return ErrSurface
+				}
+			}
+		}
 	}
 	return nil
 }

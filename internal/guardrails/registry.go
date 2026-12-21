@@ -24,11 +24,34 @@ func (r *Registry) Validate() error {
 	return err
 }
 
-func compareAttachments(x, y Attachment) int {
-	return cmp.Or(cmp.Compare(scopeRanks[x.Scope], scopeRanks[y.Scope]), cmp.Compare(x.Order, y.Order), strings.Compare(x.ID, y.ID))
+func scopeRank(s guardrail.Scope) int {
+	switch s {
+	case guardrail.InstallationScope:
+		return 0
+	case guardrail.OrganizationScope:
+		return 1
+	case guardrail.ProjectScope:
+		return 2
+	case guardrail.RouteScope, guardrail.ToolsetScope:
+		return 3
+	case guardrail.KeyScope:
+		return 4
+	default:
+		return 0
+	}
 }
 
-var scopeRanks = map[guardrail.Scope]int{guardrail.InstallationScope: 0, guardrail.OrganizationScope: 1, guardrail.ProjectScope: 2, guardrail.RouteScope: 3, guardrail.ToolsetScope: 3, guardrail.KeyScope: 4}
+func compareAttachments(x, y Attachment) int {
+	if x.Scope != y.Scope {
+		if d := cmp.Compare(scopeRank(x.Scope), scopeRank(y.Scope)); d != 0 {
+			return d
+		}
+	}
+	if x.Order != y.Order {
+		return cmp.Compare(x.Order, y.Order)
+	}
+	return strings.Compare(x.ID, y.ID)
+}
 
 func (r *Registry) Entries(b Boundary) ([]Entry, error) {
 	index, err := r.Compile()

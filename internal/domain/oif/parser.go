@@ -11,18 +11,17 @@ import (
 const seenMapThreshold = 16
 
 type parser struct {
-	d            *document
-	at           int
-	validateUTF8 bool
-	nodeCount    int
-	inlineNodes  [8]node
-	overflow     []node
-	memCount     int
-	inlineMem    [8]member
-	overflowMem  []member
-	elemCount    int
-	inlineElem   [8]int32
-	overflowElem []int32
+	raw                string
+	at                 int
+	validateUTF8       bool
+	allowDuplicateKeys bool
+	maxDepth           int
+	maxNodes           int
+	nodesBuf           []node
+	membersBuf         []member
+	elementsBuf        []int32
+	scratchMem         []member
+	scratchElem        []int32
 }
 
 func (p *parser) fail(code string) error { return &SourceError{code, p.at} }
@@ -30,10 +29,12 @@ func (p *parser) fail(code string) error { return &SourceError{code, p.at} }
 // Parser reuses index buffers across sequential single-goroutine parses.
 // The returned Document is valid only until the next parse call on the same Parser.
 type Parser struct {
-	doc      document
-	nodes    []node
-	members  []member
-	elements []int32
+	doc         document
+	nodes       []node
+	members     []member
+	elements    []int32
+	scratchMem  []member
+	scratchElem []int32
 }
 
 const maxRetainedNodes = 2048
@@ -54,27 +55,39 @@ func (r *Parser) parse(data string, limits Limits, validateUTF8 bool) (Document,
 		return Document{}, &SourceError{Code: "byte_limit"}
 	}
 	if cap(r.nodes) > maxRetainedNodes {
-		r.nodes, r.members, r.elements = nil, nil, nil
+		r.nodes, r.members, r.elements, r.scratchMem, r.scratchElem = nil, nil, nil, nil, nil
+	}
+	if r.nodes == nil {
+		r.nodes = make([]node, 0, 16)
+	}
+	if r.members == nil {
+		r.members = make([]member, 0, 16)
+	}
+	if r.elements == nil {
+		r.elements = make([]int32, 0, 8)
+	}
+	if r.scratchMem == nil {
+		r.scratchMem = make([]member, 0, 16)
+	}
+	if r.scratchElem == nil {
+		r.scratchElem = make([]int32, 0, 8)
 	}
 	r.doc = document{raw: data, limits: limits}
 	p := parser{
-		d:            &r.doc,
-		validateUTF8: validateUTF8,
-		overflow:     r.nodes[:0],
-		overflowMem:  r.members[:0],
-		overflowElem: r.elements[:0],
-	}
-	if p.overflow == nil {
-		p.overflow = make([]node, 0, 16)
-	}
-	if p.overflowMem == nil {
-		p.overflowMem = make([]member, 0, 16)
-	}
-	if p.overflowElem == nil {
-		p.overflowElem = make([]int32, 0, 8)
+		raw:                data,
+		validateUTF8:       validateUTF8,
+		allowDuplicateKeys: limits.AllowDuplicateKeys,
+		maxDepth:           limits.MaxDepth,
+		maxNodes:           limits.MaxNodes,
+		nodesBuf:           r.nodes[:0],
+		membersBuf:         r.members[:0],
+		elementsBuf:        r.elements[:0],
+		scratchMem:         r.scratchMem[:0],
+		scratchElem:        r.scratchElem[:0],
 	}
 	if _, err := p.value(0); err != nil {
-		r.nodes, r.members, r.elements = p.overflow[:0], p.overflowMem[:0], p.overflowElem[:0]
+		r.nodes, r.members, r.elements = p.nodesBuf[:0], p.membersBuf[:0], p.elementsBuf[:0]
+		r.scratchMem, r.scratchElem = p.scratchMem[:0], p.scratchElem[:0]
 		if validateUTF8 && !utf8.ValidString(data) {
 			return Document{}, &SourceError{Code: "invalid_utf8"}
 		}
@@ -82,95 +95,33 @@ func (r *Parser) parse(data string, limits Limits, validateUTF8 bool) (Document,
 	}
 	p.space()
 	if p.at != len(data) {
-		r.nodes, r.members, r.elements = p.overflow[:0], p.overflowMem[:0], p.overflowElem[:0]
+		r.nodes, r.members, r.elements = p.nodesBuf[:0], p.membersBuf[:0], p.elementsBuf[:0]
+		r.scratchMem, r.scratchElem = p.scratchMem[:0], p.scratchElem[:0]
 		if validateUTF8 && !utf8.ValidString(data[p.at:]) {
 			return Document{}, &SourceError{Code: "invalid_utf8"}
 		}
 		return Document{}, p.fail("trailing_data")
 	}
-	r.nodes, r.members, r.elements = p.overflow, p.overflowMem, p.overflowElem
+	r.nodes, r.members, r.elements = p.nodesBuf, p.membersBuf, p.elementsBuf
+	r.scratchMem, r.scratchElem = p.scratchMem[:0], p.scratchElem[:0]
 	r.doc.nodes, r.doc.members, r.doc.elements = r.nodes, r.members, r.elements
 	return Document{&r.doc}, nil
 }
 
-func appendChildValues[T any](count int, inline *[8]T, overflow *[]T, src []T) (int32, int32, int) {
-	if len(src) == 0 {
-		return 0, 0, count
-	}
-	start := count
-	end := start + len(src)
-	if *overflow == nil && end <= len(inline) {
-		copy(inline[start:end], src)
-		return int32(start), int32(len(src)), end
-	}
-	if *overflow == nil {
-		*overflow = make([]T, start, max(end, 16))
-		copy(*overflow, inline[:start])
-	}
-	*overflow = append(*overflow, src...)
-	return int32(start), int32(len(src)), end
-}
-
-func finalizeChildValues[T any](count int, inline *[8]T, overflow []T) []T {
-	if overflow != nil {
-		return overflow
-	}
-	if count == 0 {
+func detachInline[T any](buf []T, inline *T) []T {
+	if len(buf) == 0 {
 		return nil
 	}
-	out := make([]T, count)
-	copy(out, inline[:count])
+	if &buf[0] != inline {
+		return buf
+	}
+	out := make([]T, len(buf))
+	copy(out, buf)
 	return out
 }
 
-func (p *parser) reserveNode() int {
-	index := p.nodeCount
-	p.nodeCount++
-	if p.overflow == nil {
-		if index < len(p.inlineNodes) {
-			return index
-		}
-		p.overflow = make([]node, index, min(p.d.limits.MaxNodes, index*2))
-		copy(p.overflow, p.inlineNodes[:])
-	}
-	p.overflow = append(p.overflow, node{})
-	return index
-}
-
-func (p *parser) storeNode(index int, value node) {
-	if p.overflow == nil {
-		p.inlineNodes[index] = value
-		return
-	}
-	p.overflow[index] = value
-}
-
-func (p *parser) nodes() []node {
-	return finalizeChildValues(p.nodeCount, &p.inlineNodes, p.overflow)
-}
-
-func (p *parser) appendMembers(src []member) (int32, int32) {
-	start, count, end := appendChildValues(p.memCount, &p.inlineMem, &p.overflowMem, src)
-	p.memCount = end
-	return start, count
-}
-
-func (p *parser) appendElements(src []int32) (int32, int32) {
-	start, count, end := appendChildValues(p.elemCount, &p.inlineElem, &p.overflowElem, src)
-	p.elemCount = end
-	return start, count
-}
-
-func (p *parser) finalizeMembers() []member {
-	return finalizeChildValues(p.memCount, &p.inlineMem, p.overflowMem)
-}
-
-func (p *parser) finalizeElements() []int32 {
-	return finalizeChildValues(p.elemCount, &p.inlineElem, p.overflowElem)
-}
-
 func (p *parser) space() {
-	raw := p.d.raw
+	raw := p.raw
 	at := p.at
 	for at < len(raw) {
 		switch raw[at] {
@@ -185,20 +136,23 @@ func (p *parser) space() {
 }
 
 func (p *parser) value(depth int) (int, error) {
-	p.space()
-	if depth > p.d.limits.MaxDepth {
+	if p.at < len(p.raw) && p.raw[p.at] <= ' ' {
+		p.space()
+	}
+	if depth > p.maxDepth {
 		return 0, p.fail("depth_limit")
 	}
-	if p.nodeCount >= p.d.limits.MaxNodes {
+	if len(p.nodesBuf) >= p.maxNodes {
 		return 0, p.fail("node_limit")
 	}
-	if p.at >= len(p.d.raw) {
+	if p.at >= len(p.raw) {
 		return 0, p.fail("unexpected_end")
 	}
-	index := p.reserveNode()
+	index := len(p.nodesBuf)
+	p.nodesBuf = append(p.nodesBuf, node{})
 	n := node{start: int32(p.at)}
 	var err error
-	switch p.d.raw[p.at] {
+	switch p.raw[p.at] {
 	case '{':
 		n.kind = Object
 		n.childStart, n.childLen, err = p.objectMembers(depth)
@@ -207,7 +161,7 @@ func (p *parser) value(depth int) (int, error) {
 		n.childStart, n.childLen, err = p.arrayElements(depth)
 	case '"':
 		n.kind = String
-		err = p.string()
+		n.escaped, err = p.string()
 	case 'n':
 		n.kind = Null
 		if !p.literal("null") {
@@ -231,32 +185,39 @@ func (p *parser) value(depth int) (int, error) {
 		return 0, err
 	}
 	n.end = int32(p.at)
-	p.storeNode(index, n)
+	p.nodesBuf[index] = n
 	return index, nil
 }
 
 func (p *parser) objectMembers(depth int) (int32, int32, error) {
+	raw := p.raw
 	p.at++
-	p.space()
-	if p.take('}') {
+	if p.at < len(raw) && raw[p.at] <= ' ' {
+		p.space()
+	}
+	if p.at < len(raw) && raw[p.at] == '}' {
+		p.at++
 		return 0, 0, nil
 	}
-	var buf [8]member
-	members := buf[:0]
+	base := len(p.scratchMem)
 	var seen map[string]int
 	for {
-		p.space()
+		if p.at < len(raw) && raw[p.at] <= ' ' {
+			p.space()
+		}
 		keyStart := p.at
-		if err := p.string(); err != nil {
+		escaped, err := p.string()
+		if err != nil {
 			return 0, 0, err
 		}
 		keyEnd := p.at
-		name := p.d.raw[keyStart+1 : keyEnd-1]
-		if strings.IndexByte(name, '\\') >= 0 {
+		name := raw[keyStart+1 : keyEnd-1]
+		if escaped {
 			var decoded string
-			_ = json.Unmarshal([]byte(p.d.raw[keyStart:keyEnd]), &decoded)
+			_ = json.Unmarshal([]byte(raw[keyStart:keyEnd]), &decoded)
 			name = decoded
 		}
+		members := p.scratchMem[base:]
 		dupIndex := -1
 		if seen == nil {
 			for i := range members {
@@ -274,12 +235,19 @@ func (p *parser) objectMembers(depth int) (int32, int32, error) {
 		} else if existing, ok := seen[name]; ok {
 			dupIndex = existing
 		}
-		if dupIndex >= 0 && !p.d.limits.AllowDuplicateKeys {
+		if dupIndex >= 0 && !p.allowDuplicateKeys {
 			return 0, 0, p.fail("duplicate_key")
 		}
-		p.space()
-		if !p.take(':') {
+		if p.at < len(raw) && raw[p.at] <= ' ' {
+			p.space()
+		}
+		if p.at >= len(raw) || raw[p.at] != ':' {
 			return 0, 0, p.fail("expected_colon")
+		}
+		p.at++
+		slot := len(p.scratchMem)
+		if dupIndex < 0 {
+			p.scratchMem = append(p.scratchMem, member{})
 		}
 		child, err := p.value(depth + 1)
 		if err != nil {
@@ -287,51 +255,70 @@ func (p *parser) objectMembers(depth int) (int32, int32, error) {
 		}
 		entry := member{name: name, keyStart: int32(keyStart), keyEnd: int32(keyEnd), index: int32(child)}
 		if dupIndex >= 0 {
-			members[dupIndex] = entry
+			p.scratchMem[base+dupIndex] = entry
 		} else {
 			if seen != nil {
-				seen[name] = len(members)
+				seen[name] = slot - base
 			}
-			members = append(members, entry)
+			p.scratchMem[slot] = entry
 		}
-		p.space()
-		if p.take('}') {
-			start, count := p.appendMembers(members)
-			return start, count, nil
+		if p.at < len(raw) && raw[p.at] <= ' ' {
+			p.space()
 		}
-		if !p.take(',') {
+		if p.at < len(raw) && raw[p.at] == '}' {
+			p.at++
+			final := p.scratchMem[base:]
+			start := int32(len(p.membersBuf))
+			p.membersBuf = append(p.membersBuf, final...)
+			p.scratchMem = p.scratchMem[:base]
+			return start, int32(len(final)), nil
+		}
+		if p.at >= len(raw) || raw[p.at] != ',' {
 			return 0, 0, p.fail("expected_object_end")
 		}
+		p.at++
 	}
 }
 
 func (p *parser) arrayElements(depth int) (int32, int32, error) {
+	raw := p.raw
 	p.at++
-	p.space()
-	if p.take(']') {
+	if p.at < len(raw) && raw[p.at] <= ' ' {
+		p.space()
+	}
+	if p.at < len(raw) && raw[p.at] == ']' {
+		p.at++
 		return 0, 0, nil
 	}
-	var buf [8]int32
-	elements := buf[:0]
+	base := len(p.scratchElem)
 	for {
+		slot := len(p.scratchElem)
+		p.scratchElem = append(p.scratchElem, 0)
 		child, err := p.value(depth + 1)
 		if err != nil {
 			return 0, 0, err
 		}
-		elements = append(elements, int32(child))
-		p.space()
-		if p.take(']') {
-			start, count := p.appendElements(elements)
-			return start, count, nil
+		p.scratchElem[slot] = int32(child)
+		if p.at < len(raw) && raw[p.at] <= ' ' {
+			p.space()
 		}
-		if !p.take(',') {
+		if p.at < len(raw) && raw[p.at] == ']' {
+			p.at++
+			final := p.scratchElem[base:]
+			start := int32(len(p.elementsBuf))
+			p.elementsBuf = append(p.elementsBuf, final...)
+			p.scratchElem = p.scratchElem[:base]
+			return start, int32(len(final)), nil
+		}
+		if p.at >= len(raw) || raw[p.at] != ',' {
 			return 0, 0, p.fail("expected_array_end")
 		}
+		p.at++
 	}
 }
 
 func (p *parser) take(c byte) bool {
-	if p.at < len(p.d.raw) && p.d.raw[p.at] == c {
+	if p.at < len(p.raw) && p.raw[p.at] == c {
 		p.at++
 		return true
 	}
@@ -339,7 +326,7 @@ func (p *parser) take(c byte) bool {
 }
 
 func (p *parser) literal(s string) bool {
-	if strings.HasPrefix(p.d.raw[p.at:], s) {
+	if strings.HasPrefix(p.raw[p.at:], s) {
 		p.at += len(s)
 		return true
 	}
@@ -348,7 +335,7 @@ func (p *parser) literal(s string) bool {
 
 func (p *parser) digits() int {
 	start := p.at
-	raw := p.d.raw
+	raw := p.raw
 	at := p.at
 	for at < len(raw) && raw[at] >= '0' && raw[at] <= '9' {
 		at++
@@ -359,11 +346,11 @@ func (p *parser) digits() int {
 
 func (p *parser) number() error {
 	p.take('-')
-	if p.at >= len(p.d.raw) {
+	if p.at >= len(p.raw) {
 		return p.fail("invalid_number")
 	}
 	if !p.take('0') {
-		if p.d.raw[p.at] < '1' || p.d.raw[p.at] > '9' {
+		if p.raw[p.at] < '1' || p.raw[p.at] > '9' {
 			return p.fail("invalid_number")
 		}
 		p.digits()

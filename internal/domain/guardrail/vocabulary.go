@@ -1,9 +1,6 @@
 package guardrail
 
-import (
-	"regexp"
-	"slices"
-)
+import "slices"
 
 type Phase string
 
@@ -84,10 +81,53 @@ const (
 )
 
 var (
-	identifier = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,127}$`)
-	categoryID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_./-]{0,127}$`)
+	identifierTail = func() [256]bool {
+		var t [256]bool
+		for c := byte('A'); c <= 'Z'; c++ {
+			t[c] = true
+		}
+		for c := byte('a'); c <= 'z'; c++ {
+			t[c] = true
+		}
+		for c := byte('0'); c <= '9'; c++ {
+			t[c] = true
+		}
+		for _, c := range []byte{'_', '.', ':', '/', '-'} {
+			t[c] = true
+		}
+		return t
+	}()
+	categoryTail = func() [256]bool {
+		t := identifierTail
+		t[':'] = false
+		return t
+	}()
 )
 
-func ValidIdentifier(value string) bool { return identifier.MatchString(value) }
+func isASCIIAlnum(b byte) bool {
+	return (b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9')
+}
 
-func ValidCategory(value string) bool { return categoryID.MatchString(value) }
+func ValidIdentifier(value string) bool {
+	if len(value) == 0 || len(value) > 128 || !isASCIIAlnum(value[0]) {
+		return false
+	}
+	for i := 1; i < len(value); i++ {
+		if !identifierTail[value[i]] {
+			return false
+		}
+	}
+	return true
+}
+
+func ValidCategory(value string) bool {
+	if len(value) == 0 || len(value) > 128 || !isASCIIAlnum(value[0]) {
+		return false
+	}
+	for i := 1; i < len(value); i++ {
+		if !categoryTail[value[i]] {
+			return false
+		}
+	}
+	return true
+}

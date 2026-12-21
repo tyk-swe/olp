@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"net/http"
 	"sync"
 	"time"
 
@@ -183,6 +184,56 @@ func (c *State) scope(x *Request, project string) string {
 	return x.KeyID
 }
 
+var fingerprintHeaderNames = [...]string{
+	"Anthropic-Beta",
+	"Anthropic-Version",
+	"OpenAI-Beta",
+	"OpenAI-Organization",
+	"OpenAI-Project",
+	"X-OLP-Client-Contract",
+}
+
+func appendJSONString(dst []byte, s string) []byte {
+	for i := range len(s) {
+		b := s[i]
+		if b < 0x20 || b >= 0x80 || b == '"' || b == '\\' || b == '<' || b == '>' || b == '&' {
+			encoded, _ := json.Marshal(s)
+			return append(dst, encoded...)
+		}
+	}
+	dst = append(dst, '"')
+	dst = append(dst, s...)
+	return append(dst, '"')
+}
+
+func appendProviderHeadersJSON(dst []byte, h http.Header) []byte {
+	if len(h) == 0 {
+		return append(dst, '{', '}')
+	}
+	dst = append(dst, '{')
+	first := true
+	for _, name := range fingerprintHeaderNames {
+		vals := h.Values(name)
+		if len(vals) == 0 {
+			continue
+		}
+		if !first {
+			dst = append(dst, ',')
+		}
+		first = false
+		dst = appendJSONString(dst, name)
+		dst = append(dst, ':', '[')
+		for i, v := range vals {
+			if i > 0 {
+				dst = append(dst, ',')
+			}
+			dst = appendJSONString(dst, v)
+		}
+		dst = append(dst, ']')
+	}
+	return append(dst, '}')
+}
+
 func (s *Service) fingerprint(c *State, x *Request, candidate subject, project string) ([]byte, bool) {
 	fc := s.fingerprintsFor(x.Snapshot)
 	entries, err := fc.guardrailJSON(guardrails.Boundary{ProjectID: cmp.Or(project, guardrails.InstallationProject), RouteID: x.Route.ID, KeyID: x.KeyID})
@@ -193,26 +244,82 @@ func (s *Service) fingerprint(c *State, x *Request, candidate subject, project s
 	includeUsage := x.Mode == "streaming" && x.Family == wire.Chat && x.Parsed.IncludeUsage
 	reasoningVisibility := protocols.ReasoningVisibility(x.Family, x.Parsed)
 	routeRaw := fc.routeJSON(x.Route)
-	fingerprint, _ := json.Marshal([]any{x.Route.RevisionID, routeRaw, entries, candidate.provider.RevisionID, candidate.attempt.TargetID, x.Surface, x.Family, dialect, x.Named.ID, x.Named.RevisionID, x.Named.Slug, x.Mode, x.providerHeaders(), x.Query, x.embeddingEncoding(), includeUsage, reasoningVisibility, protocols.ReplayPrefix})
-	if c.policy.Mode != "semantic" {
-		return fingerprint, true
-	}
-	embeddingSuffix, ok := fc.embeddingBytes(c.policy.EmbeddingRoute)
-	if !ok {
-		return nil, false
-	}
-	fingerprint = append(fingerprint, embeddingSuffix...)
-	return fingerprint, true
-}
-
-func (x *Request) providerHeaders() map[string][]string {
-	headers := map[string][]string{}
-	for _, name := range []string{"Anthropic-Version", "Anthropic-Beta", "OpenAI-Organization", "OpenAI-Project", "OpenAI-Beta", "X-OLP-Client-Contract"} {
-		if v := x.Headers.Values(name); len(v) > 0 {
-			headers[name] = v
+	var embeddingSuffix []byte
+	if c.policy.Mode == "semantic" {
+		var ok bool
+		embeddingSuffix, ok = fc.embeddingBytes(c.policy.EmbeddingRoute)
+		if !ok {
+			return nil, false
 		}
 	}
-	return headers
+	buf := make([]byte, 0, len(routeRaw)+len(entries)+len(embeddingSuffix)+256)
+	buf = append(buf, '[')
+	buf = appendJSONString(buf, x.Route.RevisionID)
+	buf = append(buf, ',')
+	if len(routeRaw) > 0 {
+		buf = append(buf, routeRaw...)
+	} else {
+		buf = append(buf, "null"...)
+	}
+	buf = append(buf, ',')
+	if len(entries) > 0 {
+		buf = append(buf, entries...)
+	} else {
+		buf = append(buf, "null"...)
+	}
+	buf = append(buf, ',')
+	buf = appendJSONString(buf, candidate.provider.RevisionID)
+	buf = append(buf, ',')
+	buf = appendJSONString(buf, candidate.attempt.TargetID)
+	buf = append(buf, ',')
+	buf = appendJSONString(buf, x.Surface)
+	buf = append(buf, ',')
+	buf = appendJSONString(buf, string(x.Family))
+	buf = append(buf, ',')
+	buf = append(buf, `{"ID":`...)
+	buf = appendJSONString(buf, dialect.ID)
+	buf = append(buf, `,"Revision":`...)
+	buf = appendJSONString(buf, dialect.Revision)
+	buf = append(buf, '}', ',')
+	buf = appendJSONString(buf, x.Named.ID)
+	buf = append(buf, ',')
+	buf = appendJSONString(buf, x.Named.RevisionID)
+	buf = append(buf, ',')
+	buf = appendJSONString(buf, x.Named.Slug)
+	buf = append(buf, ',')
+	buf = appendJSONString(buf, x.Mode)
+	buf = append(buf, ',')
+	buf = appendProviderHeadersJSON(buf, x.Headers)
+	buf = append(buf, ',')
+	if x.Query == nil {
+		buf = append(buf, "null"...)
+	} else if len(x.Query) == 0 {
+		buf = append(buf, '{', '}')
+	} else {
+		q, _ := json.Marshal(x.Query)
+		buf = append(buf, q...)
+	}
+	buf = append(buf, ',')
+	buf = appendJSONString(buf, x.embeddingEncoding())
+	buf = append(buf, ',')
+	if includeUsage {
+		buf = append(buf, "true"...)
+	} else {
+		buf = append(buf, "false"...)
+	}
+	buf = append(buf, ',')
+	if reasoningVisibility {
+		buf = append(buf, "true"...)
+	} else {
+		buf = append(buf, "false"...)
+	}
+	buf = append(buf, ',')
+	buf = appendJSONString(buf, protocols.ReplayPrefix)
+	buf = append(buf, ']')
+	if len(embeddingSuffix) > 0 {
+		buf = append(buf, embeddingSuffix...)
+	}
+	return buf, true
 }
 
 func (x *Request) embeddingEncoding() string {

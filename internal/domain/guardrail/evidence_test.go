@@ -45,3 +45,37 @@ func TestModerationCategoryPaths(t *testing.T) {
 		}
 	}
 }
+
+func TestEvidenceSizeMatchesJSONMarshal(t *testing.T) {
+	t.Parallel()
+	cases := []Evidence{
+		{GuardrailID: "g", Revision: "r1", Phase: Input, Action: Block, Outcome: Passed, LatencyMS: 0},
+		{GuardrailID: "g-1:2/3.4_5", Revision: "rev", Phase: OutputStream, Action: Redact, Outcome: Redacted, Categories: []string{"pii.email", "keyword.match"}, LatencyMS: 987654321},
+		{GuardrailID: "g", Revision: "r", Phase: Output, Action: Annotate, Outcome: Annotated, Categories: []string{"cat<>&\""}, LatencyMS: -42},
+	}
+	for _, tc := range cases {
+		raw, err := json.Marshal(tc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, want := evidenceSize(tc), len(raw)+1; got != want {
+			t.Errorf("evidenceSize(%+v) = %d, want %d (json=%s)", tc, got, want, raw)
+		}
+	}
+}
+
+func TestIdentifierAndCategoryBounds(t *testing.T) {
+	t.Parallel()
+	if ValidIdentifier("") || ValidIdentifier("-bad") || ValidIdentifier(strings.Repeat("a", 129)) || ValidIdentifier("ok\x80") {
+		t.Fatal("accepted invalid identifier")
+	}
+	if !ValidIdentifier("a:b/c.d_e-0") || !ValidIdentifier(strings.Repeat("a", 128)) {
+		t.Fatal("rejected valid identifier")
+	}
+	if ValidCategory("a:b") || ValidCategory("") || ValidCategory(strings.Repeat("a", 129)) {
+		t.Fatal("accepted invalid category")
+	}
+	if !ValidCategory("a/b.c_d-0") || !ValidCategory(strings.Repeat("a", 128)) {
+		t.Fatal("rejected valid category")
+	}
+}

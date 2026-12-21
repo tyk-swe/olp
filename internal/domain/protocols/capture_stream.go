@@ -25,6 +25,8 @@ type CaptureStream struct {
 	limit                int
 	output, tools        bool
 	text, calls          map[string]*capturePart
+	smallText            [8]*capturePart
+	smallGroups          [8]uint8 // 0=absent, 1=open, 2=done
 	textOrder, callOrder []string
 	groups               map[string]bool
 	textSize, toolSize   int
@@ -170,16 +172,43 @@ func (s *CaptureStream) bounds() error {
 	return nil
 }
 
+func trimASCII(b []byte) []byte {
+	start := 0
+	for start < len(b) && (b[start] == ' ' || b[start] == '\t') {
+		start++
+	}
+	end := len(b)
+	for end > start && (b[end-1] == ' ' || b[end-1] == '\t') {
+		end--
+	}
+	return b[start:end]
+}
+
 func (s *CaptureStream) Push(frame []byte) error {
 	if s.invalid {
 		return errCaptureStream
 	}
-	if len(frame) > 8<<20 || !utf8.Valid(frame) && s.family != wire.Bedrock {
+	if len(frame) > 8<<20 {
 		s.invalid = true
 		return errCaptureStream
 	}
 	if s.family == wire.Bedrock {
 		return s.pushBedrock(frame)
+	}
+	// Fast path for a single-line SSE data event ending with "\n\n": validate
+	// UTF-8 during JSON lexing instead of scanning the frame multiple times.
+	if len(frame) >= 7 && string(frame[:5]) == "data:" && frame[len(frame)-1] == '\n' && frame[len(frame)-2] == '\n' {
+		body := frame[5 : len(frame)-2]
+		if bytes.IndexByte(body, '\n') < 0 && bytes.IndexByte(body, '\r') < 0 {
+			if err := s.pushSSEData(trimASCII(body), false); err != nil {
+				return err
+			}
+			return s.bounds()
+		}
+	}
+	if !utf8.Valid(frame) {
+		s.invalid = true
+		return errCaptureStream
 	}
 	remaining := normalizeCaptureFrame(frame)
 	for len(remaining) > 0 {
@@ -219,12 +248,41 @@ func (s *CaptureStream) pushBedrock(frame []byte) error {
 	return s.bounds()
 }
 
+func (s *CaptureStream) addSmallText(idx int, id, value string) {
+	if s.invalid || !s.output || value == "" {
+		return
+	}
+	var p *capturePart
+	if idx >= 0 && idx < len(s.smallText) {
+		p = s.smallText[idx]
+		if p == nil {
+			p = s.part(smallTextKeys[idx], false)
+			s.smallText[idx] = p
+		}
+	} else {
+		p = s.part(captureTextKey(idx, id), false)
+	}
+	if len(value) > s.limit || p.done || p.text.Len()+len(value) > s.limit {
+		s.invalid = true
+		return
+	}
+	p.text.WriteString(value)
+	s.textSize += len(value)
+	if s.textSize > s.limit {
+		s.invalid = true
+	}
+}
+
 func (s *CaptureStream) pushSSEEvent(event []byte) error {
 	data, found := captureEventData(event)
 	if !found {
 		return nil
 	}
-	if bytes.Equal(data, []byte("[DONE]")) {
+	return s.pushSSEData(data, true)
+}
+
+func (s *CaptureStream) pushSSEData(data []byte, validUTF8 bool) error {
+	if len(data) == 6 && string(data) == "[DONE]" {
 		if s.family == wire.Completions || s.family == wire.Chat || s.family == wire.MistralFIM {
 			if len(s.groups) == 0 {
 				s.invalid = true
@@ -240,7 +298,7 @@ func (s *CaptureStream) pushSSEEvent(event []byte) error {
 		s.invalid = true
 		return errCaptureStream
 	}
-	doc, err := s.parser.ParseBytesView(data, captureLimits, true)
+	doc, err := s.parser.ParseBytesView(data, captureLimits, validUTF8)
 	if err != nil || doc.Root().Kind() != oif.Object {
 		s.invalid = true
 		return errCaptureStream

@@ -15,7 +15,7 @@ type keywordConfig struct {
 	Replacement string   `json:"replacement,omitempty"`
 }
 type keywordNode struct {
-	ascii   [utf8.RuneSelf]int32
+	ascii   [256]int32
 	next    map[rune]int
 	fail    int
 	lengths []int
@@ -89,6 +89,9 @@ func compileKeywords(raw json.RawMessage) (*keywordDetector, error) {
 		for b := byte('A'); b <= 'Z'; b++ {
 			k.nodes[i].ascii[b] = k.nodes[i].ascii[b+'a'-'A']
 		}
+		for b := utf8.RuneSelf; b < 256; b++ {
+			k.nodes[i].ascii[b] = -1
+		}
 	}
 	return k, nil
 }
@@ -140,16 +143,9 @@ func (c *keywordCursor) advancePos() {
 }
 
 func (k *keywordDetector) detect(ctx context.Context, e Evaluation) (Verdict, error) {
-	// Retain only the source starts a match can reference. ASCII folding does
-	// no allocation; full Unicode folding uses reusable stack buffers.
-	var startsBuf [64]int
-	var starts []int
-	if need := k.maxRunes + 1; need <= len(startsBuf) {
-		starts = startsBuf[:need]
-	} else {
-		starts = make([]int, need)
-	}
-	cursor := keywordCursor{starts: starts}
+	// Retain only the source starts a match can reference. Pure-ASCII segments
+	// avoid the starts ring buffer entirely; Unicode segments allocate it lazily.
+	var cursor keywordCursor
 	for _, s := range e.Segments {
 		if err := k.detectSegment(ctx, e, s, &cursor); err != nil {
 			return Verdict{}, err
@@ -160,11 +156,109 @@ func (k *keywordDetector) detect(ctx context.Context, e Evaluation) (Verdict, er
 	return verdict, nil
 }
 
+func (k *keywordDetector) ensureStarts(c *keywordCursor) {
+	if len(c.starts) > 0 {
+		return
+	}
+	c.starts = make([]int, k.maxRunes+1)
+}
+
+func (k *keywordDetector) emitASCIIMatches(e Evaluation, s Segment, state, end int, c *keywordCursor) error {
+	pending := false
+	for _, length := range k.nodes[state].lengths {
+		start := end - length
+		if !k.config.Substrings {
+			before := utf8.RuneError
+			if start > 0 {
+				before = rune(s.Text[start-1])
+			}
+			after, _ := utf8.DecodeRuneInString(s.Text[end:])
+			if wordRune(before) || wordRune(after) || start == 0 && e.startsMidWord[s.ID] {
+				continue
+			}
+			if e.Partial && !e.completeSegments[s.ID] && end == len(s.Text) {
+				pending = true
+				continue
+			}
+		}
+		c.redactions = append(c.redactions, Redaction{s.ID, start, end, k.config.Replacement})
+		if len(c.redactions) > MaxFindings {
+			return ErrEvaluation
+		}
+	}
+	if pending {
+		c.pending = append(c.pending, s.ID)
+	}
+	return nil
+}
+
 func (k *keywordDetector) detectSegment(ctx context.Context, e Evaluation, s Segment, c *keywordCursor) error {
-	c.state, c.position, c.pos = 0, 0, 0
-	lastCheck := -1024
+	nodes := k.nodes
+	rootASCII := &nodes[0].ascii
 	text := s.Text
-	for offset := 0; offset < len(text); {
+	n := len(text)
+	state := 0
+	offset := 0
+	for offset < n {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		chunkEnd := min(n, offset+4096)
+		for offset < chunkEnd {
+			if state == 0 {
+				for offset < chunkEnd {
+					next := rootASCII[text[offset]]
+					if next == 0 {
+						offset++
+						continue
+					}
+					if next < 0 {
+						return k.transitionUnicode(ctx, e, s, c, 0, offset)
+					}
+					state = int(next)
+					if len(nodes[state].lengths) > 0 {
+						if err := k.emitASCIIMatches(e, s, state, offset+1, c); err != nil {
+							return err
+						}
+					}
+					offset++
+					break
+				}
+				continue
+			}
+			next := nodes[state].ascii[text[offset]]
+			if next < 0 {
+				return k.transitionUnicode(ctx, e, s, c, state, offset)
+			}
+			state = int(next)
+			if len(nodes[state].lengths) > 0 {
+				if err := k.emitASCIIMatches(e, s, state, offset+1, c); err != nil {
+					return err
+				}
+			}
+			offset++
+		}
+	}
+	return nil
+}
+
+func (k *keywordDetector) transitionUnicode(ctx context.Context, e Evaluation, s Segment, c *keywordCursor, state, offset int) error {
+	k.ensureStarts(c)
+	c.state = state
+	c.position = offset
+	ring := len(c.starts)
+	c.pos = offset % ring
+	back := min(offset, ring)
+	for j := offset - back; j < offset; j++ {
+		c.starts[j%ring] = j
+	}
+	return k.detectSegmentUnicode(ctx, e, s, c, offset)
+}
+
+func (k *keywordDetector) detectSegmentUnicode(ctx context.Context, e Evaluation, s Segment, c *keywordCursor, offset int) error {
+	lastCheck := offset
+	text := s.Text
+	for offset < len(text) {
 		if offset-lastCheck >= 1024 {
 			lastCheck = offset
 			if err := ctx.Err(); err != nil {

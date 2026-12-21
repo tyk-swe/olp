@@ -130,7 +130,7 @@ func IsServingIdentityHeader(name string) bool {
 }
 
 func (c Config) ServingIdentity(providerID, revisionID, model string) oif.ServingIdentity {
-	profile, _ := c.Profile()
+	profile, _ := c.profile()
 	binding := c.Bindings[model]
 	region := c.CloudRegion
 	if binding.Region != "" {

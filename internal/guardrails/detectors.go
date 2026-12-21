@@ -264,19 +264,79 @@ func (r entityPattern) matches(text string) ([][]int, error) {
 	return matches, nil
 }
 
+// scanPIIHints checks in a single SWAR pass whether s contains any ASCII digit
+// ('0'-'9'), ':', or '@'. When none are present, all PII prefilters skip in one
+// memory pass.
+func scanPIIHints(s string) (hasDigitOrColon, hasAt bool) {
+	const (
+		ones   = 0x0101010101010101
+		highs  = 0x8080808080808080
+		low7   = 0x7f7f7f7f7f7f7f7f
+		atMask = ones * '@'
+	)
+	// Digits '0'..'9' (0x30..0x39) and ':' (0x3a) form one contiguous range 0x30..0x3a.
+	// Mycroft SWAR range test for (m, n) = (0x2f, 0x3b): 127+0x3b=0xba, 127-0x2f=0x50.
+	i := 0
+	for ; len(s)-i >= 8; i += 8 {
+		b := s[i : i+8]
+		w := uint64(b[0]) | uint64(b[1])<<8 | uint64(b[2])<<16 | uint64(b[3])<<24 |
+			uint64(b[4])<<32 | uint64(b[5])<<40 | uint64(b[6])<<48 | uint64(b[7])<<56
+		masked := w & low7
+		digitOrColon := (0xbabababababababa - masked) &^ w & (masked + 0x5050505050505050)
+		atXor := w ^ atMask
+		atHit := (atXor - ones) &^ atXor
+		if (digitOrColon|atHit)&highs != 0 {
+			if digitOrColon&highs != 0 {
+				hasDigitOrColon = true
+			}
+			if atHit&highs != 0 {
+				hasAt = true
+			}
+			if hasDigitOrColon && hasAt {
+				return true, true
+			}
+			// Continue scanning the tail only for whichever hint is still false.
+			if hasDigitOrColon {
+				return true, strings.IndexByte(s[i+8:], '@') >= 0
+			}
+			// hasAt is true; continue scanning for digit or colon.
+			i += 8
+			for ; len(s)-i >= 8; i += 8 {
+				b := s[i : i+8]
+				w := uint64(b[0]) | uint64(b[1])<<8 | uint64(b[2])<<16 | uint64(b[3])<<24 |
+					uint64(b[4])<<32 | uint64(b[5])<<40 | uint64(b[6])<<48 | uint64(b[7])<<56
+				masked := w & low7
+				if ((0xbabababababababa-masked)&^w&(masked+0x5050505050505050))&highs != 0 {
+					return true, true
+				}
+			}
+			break
+		}
+	}
+	for ; i < len(s); i++ {
+		c := s[i]
+		if c >= '0' && c <= ':' {
+			hasDigitOrColon = true
+		} else if c == '@' {
+			hasAt = true
+		}
+	}
+	return hasDigitOrColon, hasAt
+}
+
 func (p *patternDetector) detect(ctx context.Context, e Evaluation) (Verdict, error) {
 	var categories []string
 	var redactions []Redaction
 	for _, s := range e.Segments {
-		hasDigits := strings.ContainsAny(s.Text, "0123456789")
+		hasDigitOrColon, hasAt := scanPIIHints(s.Text)
 		for _, r := range p.patterns {
 			if r.prefilter != nil && !r.prefilter(s.Text) {
 				continue
 			}
-			if strings.HasPrefix(r.category, "pii.") && r.category != "pii.email" && r.category != "pii.custom" && !hasDigits && !strings.Contains(s.Text, ":") {
+			if strings.HasPrefix(r.category, "pii.") && r.category != "pii.email" && r.category != "pii.custom" && !hasDigitOrColon {
 				continue
 			}
-			if r.category == "pii.email" && !strings.Contains(s.Text, "@") {
+			if r.category == "pii.email" && !hasAt {
 				continue
 			}
 			if err := ctx.Err(); err != nil {
