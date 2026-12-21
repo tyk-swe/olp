@@ -98,7 +98,7 @@ credential ID and store reference until explicitly activated.
 
 When a gateway installs a generation, it reads the pinned references in a
 database transaction and closes that transaction before contacting the
-secret stores. If an initial lookup fails, the gateway keeps the previous
+secret stores. Each refresh runs up to eight lookups concurrently. If an initial lookup fails, the gateway keeps the previous
 generation and retries the pending one. Check desired and installed
 generations in **Health**. A first installation has no previous generation
 and stays unready. See [runtime publication](../develop/architecture.md#runtime-publication-and-authority).

@@ -180,19 +180,45 @@ func (m *Manager) refreshExternalCredentials(ctx context.Context) error {
 }
 
 func (m *Manager) refreshReferences(ctx context.Context, references map[string]store.Reference) error {
-	var failures []error
-	for id, reference := range references {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		value, err := m.external.read(ctx, m.externalSecrets, id, reference)
-		clear(value)
-		if err != nil {
-			failures = append(failures, ErrCredentialUnavailable)
+	// Bound outstanding lookups on a cold install. Keep warming independent
+	// references on partial failure so retries can reuse successful reads.
+	const parallelism = 8
+	var wg sync.WaitGroup
+	var failed atomic.Bool
+	type lookup struct {
+		id  string
+		ref store.Reference
+	}
+	jobs := make(chan lookup)
+	for range min(len(references), parallelism) {
+		wg.Go(func() {
+			for job := range jobs {
+				if ctx.Err() != nil {
+					return
+				}
+				value, err := m.external.read(ctx, m.externalSecrets, job.id, job.ref)
+				clear(value)
+				if err != nil {
+					failed.Store(true)
+				}
+			}
+		})
+	}
+send:
+	for id, ref := range references {
+		select {
+		case jobs <- lookup{id, ref}:
+		case <-ctx.Done():
+			break send
 		}
 	}
+	close(jobs)
+	wg.Wait()
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	return errors.Join(failures...)
+	if failed.Load() {
+		return ErrCredentialUnavailable
+	}
+	return nil
 }

@@ -1,20 +1,26 @@
 package kernel
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/domain/guardrail"
+	"github.com/tyk-swe/olp/internal/domain/protocols"
+	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/guardrails"
 	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/internal/usage"
+	"github.com/tyk-swe/olp/plugin/abi"
 )
 
 func installTestGuardrail(t *testing.T, h *harness, phase guardrail.Phase, action guardrail.Action, kind guardrails.Kind, configuration string) {
@@ -216,5 +222,32 @@ func TestModelGuardrailRoutingAndAccounting(t *testing.T) {
 				t.Fatalf("passing classifier envelope mismatch: eval=%+v parent=%+v", secondEval, secondParent)
 			}
 		})
+	}
+}
+
+type probeGuardrail struct{ calls int }
+
+func (h *probeGuardrail) Guardrail(context.Context, string, abi.GuardrailRequest) (abi.GuardrailVerdict, error) {
+	h.calls++
+	return abi.GuardrailVerdict{Action: "pass"}, nil
+}
+
+func TestGuardedProbe(t *testing.T) {
+	host := &probeGuardrail{}
+	h := newHarness(t, Config{MaxInFlight: 1}, Options{GuardrailPlugins: host})
+	installTestGuardrail(t, h, guardrail.Input, guardrail.Block, "plugin", fmt.Sprintf(`{"plugin_id":"example","plugin_version":%q}`, strings.Repeat("a", 64)))
+	rel := h.rt.Release()
+	r := rel.Snapshot().Route(routeSlug)
+	r.Targets = r.Targets[:1]
+	r.MaxAttempts = 1
+	r.Behavior = routing.Behavior{Budget: r.Budget}
+	parsed, err := protocols.Parse(wire.Chat, fmt.Appendf(nil, `{"model":%q,"messages":[{"role":"user","content":"Reply with OK."}],"max_tokens":16}`, routeSlug), routeSlug)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := h.gateway.Inference.ProbeGeneration(t.Context(), rel, r, parsed)
+
+	if host.calls != 1 || !result.Reached || result.Failed {
+		t.Fatalf("guardrail calls=%d, probe=%+v", host.calls, result)
 	}
 }

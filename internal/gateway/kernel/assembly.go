@@ -120,6 +120,7 @@ type Options struct {
 	Getenv                      func(string) string
 	Log                         *slog.Logger
 	Cache                       *respcache.Service
+	GuardrailPlugins            guardeval.PluginHost
 	Guardrails                  func(guardrails.Caller) guardrails.Evaluator
 	Runtime                     Runtime
 	Digester                    Digester
@@ -199,7 +200,6 @@ func New(deps Options, cfg Config) Assembly {
 	}
 	sink := configuredSink(deps.Sink, log)
 	stores, now := deps.Stores, deps.clock()
-	plugins, _ := config.Predicates.(guardeval.PluginHost)
 	tracker := health.New(now, deps.Runtime, deps.Admission.Fleet(), log)
 	gate := ingress.NewGate(deps.Runtime, pool, config.TrustedProxies, config.MaxBodyBytes, now)
 	references := refs.New(stores.Resources, stores.Contracts, stores.Retained, deps.Admission, now, log, config.MaxResponseBytes, config.MaxEventBytes)
@@ -213,7 +213,7 @@ func New(deps Options, cfg Config) Assembly {
 		connections: egress.NewConnectionClientCache(128),
 		flow:        flow,
 		health:      tracker,
-		guards:      guardeval.NewBinder(policy, plugins, deps.Guardrails),
+		guards:      guardeval.NewBinder(policy, deps.GuardrailPlugins, deps.Guardrails),
 		shadows:     newShadowing(config.MaxShadowInFlight),
 	}
 	services := &Services{
