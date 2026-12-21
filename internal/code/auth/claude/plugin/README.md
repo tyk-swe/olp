@@ -76,12 +76,13 @@ turns can return signed thinking to the same account and model through the
 For Claude Code, request `client=claude-code` from the client-config operation, then set the
 developer's `OLP_API_KEY`. Generated setup uses the gateway address and
 configured native models, never upstream tokens. Upstream requests target `https://api.anthropic.com/v1/messages`, and
-authorization supplies bearer `Authorization` plus the OAuth beta signal. The
-gateway then applies the Claude compatibility profile documented in code mode.
-That profile can normalize client identity headers, session and account metadata,
-billing and system-prompt markers, beta values and tool-name aliases while
-restoring caller-facing aliases in responses. Personal pools keep their owner
-and key isolation rules.
+authorization supplies bearer `Authorization` plus the OAuth beta signal.
+Recognized native Claude Code requests pass through without rewriting; in
+[compatibility mode](../../../../../docs/use/code-mode.md#automatic-request-handling),
+the gateway applies the Claude compatibility profile, which can normalize client
+identity headers, session and account metadata, billing and system-prompt
+markers, beta values and tool-name aliases while restoring caller-facing aliases
+in responses. Personal pools keep their owner and key isolation rules.
 
 ## One-time credential import
 
@@ -115,10 +116,11 @@ owns refresh afterward and does not synchronize local files.
 
 ## Qualification limits
 
-Claude subscription currently has no automated fixture or live qualification
-lane. Authentication profile verification, native protocol forwarding and
-compatibility shaping do not prove live subscription acceptance, entitlement or
-allowance. This adapter provides no proven
+The fixture suite exercises Claude subscription through a translated Codex CLI
+lane (including a tool loop); native Claude Code fixture coverage and live
+subscription qualification remain absent. Authentication profile verification,
+native protocol forwarding and compatibility shaping do not prove live
+subscription acceptance, entitlement or allowance. This adapter provides no proven
 operation or model token bound for hard token budgets and retains no request or
 response content.
 

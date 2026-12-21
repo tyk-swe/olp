@@ -33,8 +33,9 @@ The default public origin is `http://localhost:8080`. To use another port or
 address, copy `.env.example` to `.env`, set `OLP_HOST_PORT` or
 `OLP_PUBLIC_ORIGIN`, and add `--env-file .env` to every Compose command.
 
-The build overlay uses `openllmproxy:dev` for secret initialization, migration
-and serving. To use a published image, omit `-f deploy/compose.build.yaml` and
+The build overlay uses `openllmproxy:dev` for secret initialization, migration,
+the plugin Docker proxy and serving, and builds `runner-image` from
+`deploy/Dockerfile.runner`. To use a published image, omit `-f deploy/compose.build.yaml` and
 `--build`. Set `OLP_IMAGE` to the chosen release if it differs from the
 [Compose default](../deploy/compose.yaml). The rest of this guide assumes the
 build from this checkout.

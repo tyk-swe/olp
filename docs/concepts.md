@@ -68,7 +68,9 @@ Routes can opt into encrypted exact or semantic response caching in a dedicated 
 
 ## Plugins
 
-Plugins are owner-installed, owner-approved WebAssembly extensions running confined on `wazero` with SHA-256 digest identity and explicit network origin allowlists. Plugins supply provider authentication/hosting around built-in dialects, custom guardrail evaluators, or route selector predicates. See [Plugins](use/plugins.md).
+WebAssembly plugins are owner-installed, owner-approved extensions running confined on `wazero` with SHA-256 digest identity and explicit network origin allowlists. They supply provider authentication/hosting around built-in dialects, custom guardrail evaluators, or route selector predicates. See [Plugins](use/plugins.md).
+
+Code mode also supports owner-approved containerized provider plugins (Magpie, OpenCode and pi) running through `olp-runner` on managed Docker or Kubernetes runtimes or paired local computers, with isolated network egress and pool consent. See [Code Mode provider plugins](use/code-provider-plugins.md).
 
 ## What is stored and what never is
 

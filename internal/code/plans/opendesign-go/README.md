@@ -86,7 +86,7 @@ account weights plus cooldown. OpenDesign reports `allowance_signal` as `none`.
 
 ## Cooldowns
 
-On HTTP 402 JSON error responses, recognized quota and balance codes
+On HTTP 402 or 429 JSON error responses, recognized quota and balance codes
 (`quota_exhausted`, `insufficient_quota`, `insufficient_balance`) set a
 credential-scoped `quota` cooldown. HTTP 403 `tier_model_not_entitled` and
 `tier_request_kind_not_entitled` set a model-scoped `entitlement` cooldown.
@@ -94,9 +94,11 @@ HTTP 400 or 429 `tier_limit_exceeded` responses for membership concurrency
 limits set a credential-scoped `concurrency` cooldown, and membership RPM
 limits set a credential-scoped `rate` cooldown, honoring the message's reset
 time or `Retry-After`. HTTP 429 `model_limit_exceeded` sets a model-scoped
-`quota` cooldown using its `Try again after` time, `rate_limit_exceeded` sets a
-credential-scoped `rate` cooldown, and HTTP 503 `upstream_rate_limited` sets a
-model-scoped `capacity` cooldown. These envelopes do not prove nonexecution
+`quota` cooldown honoring reset timestamps after `resets at `, `resets `, or
+`try again after ` (case-insensitive), `rate_limit_exceeded`,
+`rate_limit_error`, and `too_many_requests` set a credential-scoped `rate`
+cooldown, and HTTP 503 `upstream_rate_limited` sets a model-scoped `capacity`
+cooldown. These envelopes do not prove nonexecution
 and cannot authorize replay.
 
 See [code mode](../../../../docs/use/code-mode.md) for routes and client

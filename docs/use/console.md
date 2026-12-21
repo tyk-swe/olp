@@ -11,8 +11,8 @@ The left sidebar groups pages into five sections (**Build**, **Agents**, **Acces
 | **Build** | Providers, Models, Routes (`/routes`), Guardrails (`/guardrails`, `/guardrails/preview`, `/guardrails/try`), Code mode, Plugins | [Providers](providers.md), [Routing](routing.md), [Guardrails](guardrails.md), [Code mode](code-mode.md), [Plugins](plugins.md) |
 | **Agents** | Agents and tools (`/agents/toolsets`, `/agents/definitions`, `/agents/prompts`), MCP servers (`/mcp-servers`), Activity (`/activity/*`), Investigations (`/investigations`), My connections (`/agents/grants`) | [Agents](agents.md) |
 | **Access** | API keys (`/keys`), Projects, Organizations, Members (People, Invitations, Sessions), Identity (Single sign-on, Directory sync, Workload identity, Management tokens) | [Access](access.md) |
-| **Spend** | Usage (`/usage`, `/usage/routing`, `/usage/calculator`, `/usage/reconciliation`), Budgets (`/budgets/*` including Pending agent spend), Pricing (`/pricing/*`) | [Pricing](../operate/pricing.md), [FinOps](../operate/finops.md) |
-| **Observe** | Requests, Media jobs (`/media-jobs`), Provider resources (`/provider-resources`, including **Cloud retrieval bindings**), Notifications, Exports (**Telemetry**, **Signed usage records**, **Prompt capture**), Health, Audit log | [Media](media.md), [Retrieval](retrieval.md), [Observability](../operate/observability.md), [Operations](../operate/operations.md) |
+| **Spend** | Usage (`/usage`, `/usage/routing`, `/usage/calculator`, `/usage/reconciliation`), Budgets (**Installation limit**, **Budget groups**, **Increase requests**, **Pending agent spend** under `/budgets/*`), Pricing (`/pricing/*`) | [Pricing](../operate/pricing.md), [FinOps](../operate/finops.md) |
+| **Observe** | Requests, Media jobs (`/media-jobs`), Provider resources (`/provider-resources`, including **Cloud retrieval bindings**), Notifications, Exports (**Telemetry**, **Prompt capture**, **Signed usage records**), Health, Audit log | [Media](media.md), [Retrieval](retrieval.md), [Observability](../operate/observability.md), [Operations](../operate/operations.md) |
 
 ## Overview
 

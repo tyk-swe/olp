@@ -19,6 +19,7 @@ The tables show binary defaults. Compose and Helm override several of them. For 
 | `OLP_RUNTIME_ROLE` | unset | Existing PostgreSQL runtime login granted schema, table, and sequence access by `olp migrate` (same as `--runtime-role`). |
 | `OLP_REGION` | unset | Deployment region name for regional rate and concurrency overrides, regional cost-reconciliation leadership, and provider locality. Use the same name across gateways and workers sharing a Valkey. See [regional fleets](deployment.md#regional-fleets). |
 | `OLP_DATABASE_MAX_CONNECTIONS` | `20` | Pool size from 1 to 10000, excluding detached worker sessions. See [connection budget](deployment.md#production-example-and-connection-budget). |
+| `OLP_DATABASE_DISABLE_SESSION_PARAMS` | `false` | Set to `true` to skip default PostgreSQL session timeout startup parameters (`statement_timeout`, `lock_timeout`, `idle_in_transaction_session_timeout`), for example when connecting through a pooler that rejects them. |
 | `OLP_VALKEY_URL` | optional for `all`, `gateway`, `control`, required for `worker` | Coordination URL (`redis://`, `rediss://`, `valkey://` or `valkeys://`) for installation-scoped limits, hints, and streams. |
 | `OLP_VALKEY_URL_FILE` | unset | Mounted file holding the coordination Valkey URL. |
 | `OLP_VALKEY_TLS_CA_FILE` | unset | PEM trust roots for coordination Valkey TLS. Requires `OLP_VALKEY_URL` with a `rediss://` or `valkeys://` URL. |
@@ -149,7 +150,7 @@ The [provider plugin runtime](../use/code-provider-plugins.md#deployment-require
 | `OLP_PLUGIN_DOCKER_PROXY_URL` | unset | Required for Docker. Compose uses `http://plugin-docker-proxy:2375`. |
 | `OLP_PLUGIN_DOCKER_PROXY_TOKEN_FILE` | unset | Token file required by both the Docker client and the proxy. |
 
-The separate `olp plugin-docker-proxy` command also reads `OLP_PLUGIN_DOCKER_PROXY_LISTEN_ADDR` (default `0.0.0.0:2375`), `OLP_PLUGIN_DOCKER_ENGINE_URL` (default `unix:///var/run/docker.sock`), `OLP_PLUGIN_DOCKER_SCOPE` (default `olp`) and `OLP_PLUGIN_DOCKER_NETWORK` (required dedicated internal network). Keep the proxy listener private.
+The separate `olp plugin-docker-proxy` command also reads `OLP_PLUGIN_DOCKER_PROXY_LISTEN_ADDR` (default `0.0.0.0:2375`), `OLP_PLUGIN_DOCKER_ENGINE_URL` (default `unix:///var/run/docker.sock`), `OLP_PLUGIN_DOCKER_SCOPE` (default `olp`) and `OLP_PLUGIN_DOCKER_NETWORK` (required dedicated internal network; Compose defaults it to `openllmproxy_olp-plugin-isolated`). Keep the proxy listener private.
 
 ## Compose-only variables
 
