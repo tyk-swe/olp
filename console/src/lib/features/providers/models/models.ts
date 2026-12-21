@@ -1,10 +1,10 @@
 import { requestNative } from '#lib/management/transport.js';
-import type { components, operations } from '#lib/management/schema.js';
+import type { components } from '#lib/management/schema.js';
 import { apiClient } from '#lib/session/client.js';
-import { type CursorPage, pageResult, serializeIfMatch, unwrapPage, unwrap, ifMatch } from '#lib/management/http.js';
+import { type CursorPage, pageResult, serializeIfMatch, unwrap, ifMatch } from '#lib/management/http.js';
 import { COLLECTION_PAGE_SIZE, PROVIDER_PAGE_SIZE } from '#lib/management/pageSizes.js';
 import { collectCursorPages } from '#lib/management/pagination.js';
-import type { Provider, ProviderModelInventory } from '#lib/domain/providers/api.js';
+import type { Provider } from '#lib/domain/providers/api.js';
 
 type Schemas = components['schemas'];
 
@@ -43,23 +43,6 @@ export async function listProviderModelSnapshot(
   });
   if (!snapshot) throw new Error('The model inventory has no connection version.');
   return { items, provider: snapshot };
-}
-
-export async function listProviderModelInventoryPage(
-  cursor?: string,
-  enabled?: boolean,
-  signal?: AbortSignal,
-  search?: string,
-  surface?: components['schemas']['Surface']
-): Promise<CursorPage<ProviderModelInventory>> {
-  return getProviderModelInventory({ limit: PROVIDER_PAGE_SIZE, cursor, enabled, search, surface }, signal);
-}
-
-async function getProviderModelInventory(
-  query: operations['list_provider_model_inventory']['parameters']['query'],
-  signal?: AbortSignal
-): Promise<CursorPage<ProviderModelInventory>> {
-  return unwrapPage(await apiClient.GET('/api/v1/provider-models', { params: { query }, signal }));
 }
 
 export async function discoverProviderModels(provider: Provider): Promise<Provider> {

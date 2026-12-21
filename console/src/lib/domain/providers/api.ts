@@ -1,4 +1,4 @@
-import type { components } from '#lib/management/schema.js';
+import type { components, operations } from '#lib/management/schema.js';
 import { requestNative } from '#lib/management/transport.js';
 import { apiClient } from '#lib/session/client.js';
 import { unwrap, unwrapPage, type CursorPage } from '#lib/management/http.js';
@@ -86,11 +86,22 @@ export async function listProviderProfiles(signal?: AbortSignal): Promise<Provid
 }
 
 export type ProviderModelInventory = Schemas['ProviderModelInventoryResponse'];
-export const listProviderModelInventory = (
+export async function listProviderModelInventoryPage(
+  cursor?: string,
   enabled?: boolean,
+  signal?: AbortSignal,
+  search?: string,
+  surface?: components['schemas']['Surface']
+): Promise<CursorPage<ProviderModelInventory>> {
+  return getProviderModelInventory({ limit: PROVIDER_PAGE_SIZE, cursor, enabled, search, surface }, signal);
+}
+
+async function getProviderModelInventory(
+  query: operations['list_provider_model_inventory']['parameters']['query'],
   signal?: AbortSignal
-): Promise<ProviderModelInventory[]> =>
-  collectAll((query) => apiClient.GET('/api/v1/provider-models', { params: { query: { ...query, enabled } }, signal }));
+): Promise<CursorPage<ProviderModelInventory>> {
+  return unwrapPage(await apiClient.GET('/api/v1/provider-models', { params: { query }, signal }));
+}
 
 const root = ['providers'] as const;
 const summaries = [...root, 'summary'] as const;
@@ -110,7 +121,7 @@ export const providerKeys = {
   modelCatalog,
   filteredModelInventory: (cursor: string | undefined, search: string, surface: string, eligibility: string) =>
     [...modelInventory(cursor), search, surface, eligibility] as const,
-  enabledModels: () => [...modelCatalog, 'enabled'] as const,
+  selectedModels: (ids: string) => [...modelCatalog, 'selected', ids] as const,
   modelsOf,
   snapshot: (id: string) => [...modelsOf(id), 'snapshot'] as const,
   models: (id: string, cursor?: string) => [...modelsOf(id), cursor ?? 'first'] as const,
@@ -124,10 +135,16 @@ export const providerKeys = {
 export const providerQueries = {
   profiles: () =>
     queryOptions({ queryKey: providerKeys.profiles(), queryFn: ({ signal }) => listProviderProfiles(signal) }),
-  enabledModels: () =>
+  enabledModels: (cursor: string | undefined, search: string) =>
     queryOptions({
-      queryKey: providerKeys.enabledModels(),
-      queryFn: ({ signal }) => listProviderModelInventory(true, signal)
+      queryKey: providerKeys.filteredModelInventory(cursor, search, 'all', 'enabled'),
+      queryFn: ({ signal }) => listProviderModelInventoryPage(cursor, true, signal, search)
+    }),
+  selectedModels: (ids: string) =>
+    queryOptions({
+      queryKey: providerKeys.selectedModels(ids),
+      enabled: Boolean(ids),
+      queryFn: ({ signal }) => getProviderModelInventory({ model_ids: ids, enabled: true, limit: 64 }, signal)
     }),
   all: () => queryOptions({ queryKey: providerKeys.all(), queryFn: ({ signal }) => listProviders(signal) }),
   kinds: () =>

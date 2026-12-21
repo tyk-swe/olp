@@ -53,6 +53,10 @@ In **Settings -> General**, installation-wide settings administrators can set th
 
 ## Model catalog
 
+When adding a route target, use **Find provider models** to search by provider, display name or upstream model. **Next** and **Previous** move through one page at a time. Selected models stay available as the search changes. The editor resolves up to 64 selected model IDs separately through the same scoped inventory endpoint.
+
+![A selected target in the route editor after a model search](../images/route-model-picker.png)
+
 **Models** has a **Published catalog** tab at `/models/catalog`. Its API (`GET /api/v1/catalog`) lists published routes visible to the caller with supported operations, limits, modalities, privacy declarations, current decimal price ranges, and generated Python SDK examples (reading `OLP_API_KEY`). Upstream provider names and endpoints stay private by default. Operators can disclose upstream model names for individual routes under **Catalog disclosure settings**.
 
 In the API, `capabilities.operation_support` reports `guaranteed` when every enabled target supports an operation, `target_dependent` when only some do, and `unknown` when none do. Pass-through operations report `uncertified`. Check `capabilities.unknown` for facts the catalog could not establish.

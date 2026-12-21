@@ -3805,6 +3805,38 @@
           },
           "gateway_execution": {
             "$ref": "#/components/schemas/GatewayExecutionCapability"
+          },
+          "preview": {
+            "type": "object",
+            "description": "Published state used by routing simulation and the release installed in the process answering the preview. Live gateway eligibility is not verified.",
+            "properties": {
+              "source": {
+                "type": "string",
+                "enum": [
+                  "published"
+                ]
+              },
+              "published_sequence": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "local_installed_sequence": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64"
+              },
+              "live_eligibility_checked": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "source",
+              "published_sequence",
+              "local_installed_sequence",
+              "live_eligibility_checked"
+            ]
           }
         },
         "required": [

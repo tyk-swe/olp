@@ -68,6 +68,12 @@ In-flight holds can return HTTP 429 below displayed spend and lapse at deadline 
 
 ## Accounting delivery and shutdown
 
+On **Health**, look under **Request metadata** for **Cost admission accounting**. The readiness field `cost_admission` reports the result of the same accounting check used for cost budgets. A healthy consumer can coexist with an `accounting_gap`. For a gap, `cost_gap_window` identifies the affected calendar period that ends last and `cost_gap_until` shows its end. Acknowledging an epoch records that someone reviewed it. The gap still counts until it falls outside all active windows. New losses can extend this period.
+
+![Request metadata and cost admission accounting in Health](../images/cost-admission-health.png)
+
+For `producer_unavailable`, check stale gateway epochs and stream write retries. For `consumer_unavailable`, inspect regional checkpoints and backlog age. `unknown` means diagnostic evidence is unavailable. `not_configured` means this process has no shared limiter. A result of `ready` still leaves per-owner holds and limits to be checked on admission.
+
 Every caller, playground, and probe terminal event is content-free. Each producing process holds an 8,192-event nonblocking buffer feeding the installation's Valkey stream. Buffer overflow checkpoints local loss so other replicas can refuse incomplete cost admission. Never store prompts, outputs, tools, raw headers, cookies, or uploads, and keep provider names, route slugs, and labels free of secrets.
 
 The supported wire format is JSON `event` at `version: 1`. Unsupported integer versions stay pending in the stream for compatible consumers, while malformed supported records create durable gaps. PostgreSQL commits before acknowledging and deleting stream entries so replays never double-charge. Attributable attempts assign aggregate monetary ownership to the key project, then the provider project, and finally the route project, including retries and rollups.

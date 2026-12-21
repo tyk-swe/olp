@@ -138,6 +138,33 @@
               "null"
             ]
           },
+          "cost_admission": {
+            "description": "Result of the accounting check for cost budgets. Acknowledging an epoch does not restore missing accounting evidence.",
+            "type": "string",
+            "enum": [
+              "ready",
+              "accounting_gap",
+              "producer_unavailable",
+              "consumer_unavailable",
+              "unknown",
+              "not_configured"
+            ]
+          },
+          "cost_gap_until": {
+            "description": "End of the last current calendar window affected by known accounting loss. Additional loss or unhealthy producers or consumers can extend the refusal.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "cost_gap_window": {
+            "description": "Calendar window determining cost_gap_until.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "database": {
             "type": "string"
           },
@@ -352,7 +379,10 @@
           "media_reconciliation_pending",
           "media_reconciliation_stale",
           "media_reconciliation_failed",
-          "media_reconciliation_gaps_total"
+          "media_reconciliation_gaps_total",
+          "cost_admission",
+          "cost_gap_until",
+          "cost_gap_window"
         ],
         "type": "object"
       },

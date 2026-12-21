@@ -53,6 +53,13 @@ formats without compatibility or upgrade guarantees.
 
 ### Changed
 
+- Route targets now support paged model search. Routing previews identify the
+  published release and report the local installation sequence. Health shows
+  the cost accounting check and the end of an affected budget window.
+- Run `olp migrate` before starting this version. Key-only authority refreshes
+  can reuse unchanged data, and new video jobs can resolve historical targets
+  from indexed release entries.
+
 - **Breaking**. New [API keys](docs/use/access.md) default to inference and
   model discovery. Creating keys or editing route grants requires named routes,
   groups or explicit `allow_all_routes: true`. Existing keys keep their grants.
@@ -110,6 +117,9 @@ formats without compatibility or upgrade guarantees.
   scripts, CI and documentation.
 
 ### Fixed
+
+- Health probes use the configured guardrail plugins. Budget health checks
+  can share successful results again after accounting recovers from a loss.
 
 - The provider runner image includes the plugin ABI package needed to build
   the runner from a clean checkout.

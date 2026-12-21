@@ -21,6 +21,7 @@ import (
 
 	"github.com/tyk-swe/olp/internal/media/jobs"
 	"github.com/tyk-swe/olp/internal/platform/telemetry"
+	"github.com/tyk-swe/olp/internal/usage/completeness"
 )
 
 type timedOutMetricsSource struct{}
@@ -206,5 +207,19 @@ func TestReadinessWithUnavailableDiagnostics(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestMetadataReportsBudgetGapAfterAcknowledgement(t *testing.T) {
+	t.Parallel()
+	now := time.Now()
+	evidence := diagnostics{consumer: &completeness.ConsumerStatus{State: completeness.ConsumerHealthy}, epochs: &epochHealth{HistoricalUncertainGaps: 1}, budget: &completeness.BudgetHealth{Status: "accounting_gap", Window: new("month"), Until: new(now.Add(time.Hour))}}
+	h := requestMetadata(evidence, now, true, true)
+	if h.RequestMetadataComplete || h.CostAdmission != "accounting_gap" || h.CostGapWindow == nil || *h.CostGapWindow != "month" || h.CostGapUntil == nil {
+		t.Fatalf("active gap: %+v", h)
+	}
+	evidence.budget = &completeness.BudgetHealth{Status: "ready"}
+	if !requestMetadata(evidence, now, true, true).RequestMetadataComplete {
+		t.Fatal("historical uncertainty outlived the budget window")
 	}
 }

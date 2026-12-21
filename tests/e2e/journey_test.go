@@ -199,10 +199,21 @@ func TestPlaygroundMemberAccessStreamingAndUsage(t *testing.T) {
 		}
 	}
 	previewStatus, preview := s.Do(owner, "POST", "/api/v1/routing/simulate", previewRequest(slug), nil)
-	var decisions []routing.Decision
+	var decisions []struct {
+		routing.Decision
+		Preview struct {
+			Source    string `json:"source"`
+			Published int64  `json:"published_sequence"`
+			Installed int64  `json:"local_installed_sequence"`
+			Live      *bool  `json:"live_eligibility_checked"`
+		} `json:"preview"`
+	}
 	if previewStatus != http.StatusOK || json.Unmarshal(preview, &decisions) != nil ||
 		len(decisions) != 1 || !decisions[0].Eligible || decisions[0].Attempt == nil || *decisions[0].Attempt != 1 {
 		t.Fatalf("streaming preview = %s, want one eligible delegated attempt", describe(previewStatus, preview))
+	}
+	if meta := decisions[0].Preview; meta.Source != "published" || meta.Published == 0 || meta.Installed == 0 || meta.Live == nil || *meta.Live {
+		t.Fatalf("missing or misleading preview source: %+v", meta)
 	}
 	status, raw := s.Do(owner, "POST", "/api/v1/playground/stream", streamed, nil)
 	events := playgroundEvents(t, raw)

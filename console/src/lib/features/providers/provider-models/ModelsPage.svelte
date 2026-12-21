@@ -17,8 +17,11 @@
   import CursorPagination from '#lib/components/CursorPagination.svelte';
   import { cursorPaginationProps, emptyCursorHistory, resetCursor } from '#lib/listing/pagination.js';
   import { debouncedSearch } from '#lib/listing/search.svelte.js';
-  import { getProvider, type ProviderModelInventory } from '#lib/domain/providers/api.js';
-  import { listProviderModelInventoryPage } from '#lib/features/providers/models/models.js';
+  import {
+    getProvider,
+    listProviderModelInventoryPage,
+    type ProviderModelInventory
+  } from '#lib/domain/providers/api.js';
   import { errorMessage } from '#lib/management/http.js';
   import { useAction } from '#lib/editing/action.svelte.js';
   import { useRole } from '#lib/session/useRole.svelte.js';

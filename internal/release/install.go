@@ -77,7 +77,26 @@ func (m *Manager) installFailure(sequence int64, err error) error {
 	return fmt.Errorf("release %d not installed: %w", sequence, err)
 }
 
-func (m *Manager) install(ctx context.Context, id string, sequence int64, digest string, raw []byte) (*releaseCandidate, error) {
+// ReadPublished reads the exact committed input to installation. Simulation
+// must not reconstruct that release from independently edited live tables.
+func ReadPublished(ctx context.Context, tx pgx.Tx) (*routing.Snapshot, error) {
+	var raw []byte
+	var digest string
+	var sequence int64
+	if err := tx.QueryRow(ctx, "SELECT sequence,sha256,snapshot FROM olp.runtime_releases ORDER BY sequence DESC LIMIT 1").Scan(&sequence, &digest, &raw); err != nil {
+		return nil, err
+	}
+	snapshot, err := decodeSnapshot(raw, digest)
+	if err != nil {
+		return nil, err
+	}
+	if snapshot.Generation.Ordinal != sequence {
+		return nil, errors.New("snapshot sequence mismatch")
+	}
+	return snapshot, nil
+}
+
+func decodeSnapshot(raw []byte, digest string) (*routing.Snapshot, error) {
 	snapshot := &routing.Snapshot{}
 	if err := json.Unmarshal(raw, snapshot); err != nil {
 		return nil, err
@@ -97,6 +116,14 @@ func (m *Manager) install(ctx context.Context, id string, sequence int64, digest
 	}
 	if !hmac.Equal([]byte(computed), []byte(digest)) {
 		return nil, errors.New("snapshot digest mismatch")
+	}
+	return snapshot, nil
+}
+
+func (m *Manager) install(ctx context.Context, id string, sequence int64, digest string, raw []byte) (*releaseCandidate, error) {
+	snapshot, err := decodeSnapshot(raw, digest)
+	if err != nil {
+		return nil, err
 	}
 	release := &Release{ID: id, Sequence: sequence, Digest: digest, snapshot: snapshot.ReadOnly(), credentials: map[string][]byte{}}
 	m.credentialMu.RLock()

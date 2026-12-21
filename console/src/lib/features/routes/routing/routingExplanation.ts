@@ -5,6 +5,7 @@ type Schemas = components['schemas'];
 type RoutingDecision = Schemas['RoutingDecision'];
 
 export type ExplanationRow = {
+  preview?: RoutingDecision['preview'];
   key: string;
   title: string;
   attempt: number | null;
@@ -74,6 +75,7 @@ export function inputBreakdownRows(input: Schemas['RouteInputTokenBreakdown']) {
 
 function decisionRow(decision: RoutingDecision, title: string, providerLabel: string): ExplanationRow {
   return {
+    preview: decision.preview,
     key: `${decision.target_id}:${decision.credential_slot_id ?? 'connection'}`,
     title,
     attempt: decision.attempt ?? null,

@@ -124,6 +124,15 @@
             "schema": {
               "type": "boolean"
             }
+          },
+          {
+            "description": "Restrict results to at most 64 comma-separated model IDs. Project visibility still applies.",
+            "in": "query",
+            "name": "model_ids",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {

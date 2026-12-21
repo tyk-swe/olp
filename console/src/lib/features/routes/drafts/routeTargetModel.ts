@@ -38,6 +38,14 @@ export type RouteModelOption = {
   lifecycle: ProviderModelInventory['lifecycle'];
 };
 
+// A selected model remains available when the search or cursor changes.
+export function missingModelIDs(targets: EditableTarget[], page: ProviderModelInventory[]): string {
+  const visible = new Set(page.map((item) => item.model.id));
+  return [...new Set(targets.map((target) => target.providerModelId).filter((id) => id && !visible.has(id)))]
+    .sort()
+    .join(',');
+}
+
 export function toRouteModelOptions(inventory: ProviderModelInventory[]): RouteModelOption[] {
   return inventory
     .filter((entry) => entry.available)

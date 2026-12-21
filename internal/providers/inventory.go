@@ -12,6 +12,7 @@ import (
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/connectors"
+	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/operations/registry"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
@@ -53,6 +54,18 @@ func (s *inventoryService) inventory(r *http.Request, principal authz.Principal)
 		return httpkit.Reply{}, err
 	}
 	query := r.URL.Query()
+	var modelIDs []string
+	if query.Has("model_ids") {
+		modelIDs = strings.Split(query.Get("model_ids"), ",")
+		if len(modelIDs) > 64 {
+			return httpkit.Reply{}, problem.Invalid("model_ids", "Choose up to 64 models.")
+		}
+		for _, id := range modelIDs {
+			if !ids.Valid(id) {
+				return httpkit.Reply{}, problem.Invalid("model_ids", "Use comma-separated model UUIDs.")
+			}
+		}
+	}
 	search := strings.TrimSpace(query.Get("search"))
 	if len(search) > 100 {
 		return httpkit.Reply{}, problem.Fail(400, "invalid_query", "Use at most 100 search characters.")
@@ -82,8 +95,8 @@ func (s *inventoryService) inventory(r *http.Request, principal authz.Principal)
 		LEFT JOIN olp.provider_revisions r ON r.id=p.active_revision_id
 		WHERE m.id<$1 AND ($2='' OR m.upstream_model ILIKE '%'||$2||'%' OR m.display_name ILIKE '%'||$2||'%' OR p.name ILIKE '%'||$2||'%')
 		AND ($3::boolean IS NULL OR m.enabled=$3) AND ($4='' OR EXISTS(SELECT 1 FROM jsonb_array_elements(m.capabilities) c WHERE c->>'surface'=$4))
-		AND ($6 OR p.project_id=ANY($7::uuid[]))
-		ORDER BY m.id DESC LIMIT $5`, page.Before, search, enabled, surface, page.Limit+1, principal.AllProjects, principal.ProjectIDs())
+		AND ($6 OR p.project_id=ANY($7::uuid[])) AND ($8::uuid[] IS NULL OR m.id=ANY($8))
+		ORDER BY m.id DESC LIMIT $5`, page.Before, search, enabled, surface, page.Limit+1, principal.AllProjects, principal.ProjectIDs(), modelIDs)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}

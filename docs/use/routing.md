@@ -177,6 +177,10 @@ Use a published route to preview eligible attempts. Supply a request naming the 
 
 The Playground streaming check and published route simulation use the execution planner without contacting providers or storing content. They follow matching selectors and any fallbacks triggered before dispatch, such as when the request exceeds a model's context window. The named route's attempt budget applies throughout. Supply `classifier_labels` to simulate classifier results. Decisions show exclusions, slot order, prices, context headroom, input breakdown, the minimum and maximum `estimated_cost`, and the effective `max_cost`.
 
+Each decision includes a `preview` object. Its `published_sequence` identifies the committed release being simulated. The `local_installed_sequence` belongs to the process answering the preview and can be null. If the numbers differ, check release installation before relying on the preview. Individual gateway replicas may still be on other releases. `live_eligibility_checked` is false because the simulation cannot verify an individual gateway’s current authority or external secret availability.
+
+![Routing preview with the published release number](../images/routing-release.png)
+
 Set `estimated_input_tokens` to compare every target against a fixed count. This omits the input breakdown and estimate provenance, but preserves the request's output bound unless you also set `max_output_tokens`. For Chat with `n` greater than one, the reservation includes all completions.
 
 [`POST /api/v1/routing/simulate`](../operate/automation.md#published-route-lifecycle) returns one flat list of decisions in the order the planner visited the routes. Look for a numbered `attempt` to tell whether a target can serve the request. A shadow can be eligible to receive a copy and still have a null `attempt`.

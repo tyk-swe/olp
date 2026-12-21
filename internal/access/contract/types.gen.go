@@ -1482,6 +1482,36 @@ func (e GuardrailType) Valid() bool {
 	}
 }
 
+// Defines values for HealthResponseCostAdmission.
+const (
+	HealthResponseCostAdmissionAccountingGap       HealthResponseCostAdmission = "accounting_gap"
+	HealthResponseCostAdmissionConsumerUnavailable HealthResponseCostAdmission = "consumer_unavailable"
+	HealthResponseCostAdmissionNotConfigured       HealthResponseCostAdmission = "not_configured"
+	HealthResponseCostAdmissionProducerUnavailable HealthResponseCostAdmission = "producer_unavailable"
+	HealthResponseCostAdmissionReady               HealthResponseCostAdmission = "ready"
+	HealthResponseCostAdmissionUnknown             HealthResponseCostAdmission = "unknown"
+)
+
+// Valid indicates whether the value is a known member of the HealthResponseCostAdmission enum.
+func (e HealthResponseCostAdmission) Valid() bool {
+	switch e {
+	case HealthResponseCostAdmissionAccountingGap:
+		return true
+	case HealthResponseCostAdmissionConsumerUnavailable:
+		return true
+	case HealthResponseCostAdmissionNotConfigured:
+		return true
+	case HealthResponseCostAdmissionProducerUnavailable:
+		return true
+	case HealthResponseCostAdmissionReady:
+		return true
+	case HealthResponseCostAdmissionUnknown:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for MCPCatalogModifiedToolChangedFields.
 const (
 	MCPCatalogModifiedToolChangedFieldsDescription MCPCatalogModifiedToolChangedFields = "description"
@@ -3809,10 +3839,19 @@ type HealthProbe struct {
 
 // HealthResponse defines model for HealthResponse.
 type HealthResponse struct {
-	AsynchronousPlane                               string                       `json:"asynchronous_plane"`
-	AsynchronousPlaneCurrent                        bool                         `json:"asynchronous_plane_current"`
-	AsynchronousPlaneDrained                        bool                         `json:"asynchronous_plane_drained"`
-	AsynchronousPlaneLastProgressAt                 nullable.Nullable[time.Time] `json:"asynchronous_plane_last_progress_at,omitempty"`
+	AsynchronousPlane               string                       `json:"asynchronous_plane"`
+	AsynchronousPlaneCurrent        bool                         `json:"asynchronous_plane_current"`
+	AsynchronousPlaneDrained        bool                         `json:"asynchronous_plane_drained"`
+	AsynchronousPlaneLastProgressAt nullable.Nullable[time.Time] `json:"asynchronous_plane_last_progress_at,omitempty"`
+
+	// CostAdmission Result of the accounting check for cost budgets. Acknowledging an epoch does not restore missing accounting evidence.
+	CostAdmission HealthResponseCostAdmission `json:"cost_admission"`
+
+	// CostGapUntil End of the last current calendar window affected by known accounting loss. Additional loss or unhealthy producers or consumers can extend the refusal.
+	CostGapUntil nullable.Nullable[time.Time] `json:"cost_gap_until"`
+
+	// CostGapWindow Calendar window determining cost_gap_until.
+	CostGapWindow                                   nullable.Nullable[string]    `json:"cost_gap_window"`
 	Database                                        string                       `json:"database"`
 	Generation                                      nullable.Nullable[int64]     `json:"generation,omitempty"`
 	Limits                                          string                       `json:"limits"`
@@ -3842,6 +3881,9 @@ type HealthResponse struct {
 	WorkerTasksStale                                nullable.Nullable[int64]     `json:"worker_tasks_stale"`
 	WorkerTasksUnknown                              nullable.Nullable[int64]     `json:"worker_tasks_unknown"`
 }
+
+// HealthResponseCostAdmission Result of the accounting check for cost budgets. Acknowledging an epoch does not restore missing accounting evidence.
+type HealthResponseCostAdmission string
 
 // InvoicedCostListResponse defines model for InvoicedCostListResponse.
 type InvoicedCostListResponse struct {

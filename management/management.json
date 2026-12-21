@@ -18027,6 +18027,15 @@
             "schema": {
               "type": "boolean"
             }
+          },
+          {
+            "description": "Restrict results to at most 64 comma-separated model IDs. Project visibility still applies.",
+            "in": "query",
+            "name": "model_ids",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -23140,7 +23149,7 @@
                 }
               }
             },
-            "description": "Decisions in route traversal order, including selector destinations and fallbacks triggered before dispatch. A numbered attempt identifies a serving target. An eligible shadow has no attempt number."
+            "description": "Decisions in published route traversal order. A numbered attempt is a candidate under the simulated inputs. Preview metadata identifies the local installation sequence. Live gateway authority and external secret availability can differ."
           }
         },
         "security": [
@@ -44840,6 +44849,33 @@
               "null"
             ]
           },
+          "cost_admission": {
+            "description": "Result of the accounting check for cost budgets. Acknowledging an epoch does not restore missing accounting evidence.",
+            "type": "string",
+            "enum": [
+              "ready",
+              "accounting_gap",
+              "producer_unavailable",
+              "consumer_unavailable",
+              "unknown",
+              "not_configured"
+            ]
+          },
+          "cost_gap_until": {
+            "description": "End of the last current calendar window affected by known accounting loss. Additional loss or unhealthy producers or consumers can extend the refusal.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "cost_gap_window": {
+            "description": "Calendar window determining cost_gap_until.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "database": {
             "type": "string"
           },
@@ -45054,7 +45090,10 @@
           "media_reconciliation_pending",
           "media_reconciliation_stale",
           "media_reconciliation_failed",
-          "media_reconciliation_gaps_total"
+          "media_reconciliation_gaps_total",
+          "cost_admission",
+          "cost_gap_until",
+          "cost_gap_window"
         ],
         "type": "object"
       },
@@ -58613,6 +58652,38 @@
           },
           "gateway_execution": {
             "$ref": "#/components/schemas/GatewayExecutionCapability"
+          },
+          "preview": {
+            "type": "object",
+            "description": "Published state used by routing simulation and the release installed in the process answering the preview. Live gateway eligibility is not verified.",
+            "properties": {
+              "source": {
+                "type": "string",
+                "enum": [
+                  "published"
+                ]
+              },
+              "published_sequence": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "local_installed_sequence": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64"
+              },
+              "live_eligibility_checked": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "source",
+              "published_sequence",
+              "local_installed_sequence",
+              "live_eligibility_checked"
+            ]
           }
         },
         "required": [

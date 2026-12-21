@@ -303,6 +303,7 @@ func TestExplainWorkflowUsesPreparedLimits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	snapshot.Generation = routing.Generation{ID: serving.ID, Ordinal: serving.Sequence}
 	server := NewAPI(&access.Server{}, Config{Release: func() *release.Release { return serving }, Workflows: previewTools{}})
 	state := testSimulationState(t)
 	state.authority = keyauthority.Authority{ID: uuid.NewString(), Policy: keyauthority.KeyPolicy{
@@ -336,6 +337,14 @@ func TestExplainWorkflowUsesPreparedLimits(t *testing.T) {
 		got := decisions[0]
 		if ptr.Value(got.Reason) != tc.reason || got.Eligible != (tc.reason == "") || got.GatewayExecution == nil || ptr.Value(got.GatewayExecution.Limits.MaxIterations) != 3 {
 			t.Errorf("case %+v got %s, %+v", tc, ptr.Value(got.Reason), got)
+		}
+		if tc.reason == "" {
+			newer := *snapshot
+			newer.Generation = routing.Generation{ID: uuid.NewString(), Ordinal: serving.Sequence + 1}
+			lagged, err := server.explain(state, &newer, route, input)
+			if err != nil || len(lagged) != 1 || lagged[0].Eligible || lagged[0].Preview == nil || lagged[0].Preview.Published != newer.Generation.Ordinal || ptr.Value(lagged[0].Preview.Installed) != serving.Sequence {
+				t.Fatalf("preview with an older installed toolset: %+v, %v", lagged, err)
+			}
 		}
 	}
 }

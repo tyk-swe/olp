@@ -169,3 +169,33 @@ describe('route draft editor', () => {
     expect(lastToast()).toContain('revision 3');
   });
 });
+
+it('keeps a selected model available while paging a large inventory', async () => {
+  const item = (id: string) => ({
+    provider_id: 'connection',
+    provider_name: 'Connection',
+    available: true,
+    model: { id, display_name: id, upstream_model: id, capabilities: [{ operation: 'generation' }] }
+  });
+  let reads = 0;
+  serve(
+    routes({
+      'GET /api/v1/provider-models': (request) => {
+        reads++;
+        const params = new URL(request.url).searchParams;
+        if (params.get('model_ids') === 'picked') return { items: [item('picked')] };
+        if (params.get('cursor') === 'next') return { items: [item('other')] };
+        return { items: [item('picked')], next_cursor: 'next' };
+      }
+    }),
+    ['read', 'configure']
+  );
+  const { value: state } = mountState(() => new RouteDraftEditorState());
+  await eventually(() => expect(state.modelOptions.map((model) => model.id)).toEqual(['picked']));
+  expect(reads).toBe(1);
+  state.targets[0].providerModelId = 'picked';
+  state.modelPages.cursor = 'next';
+  flushSync();
+  await eventually(() => expect(state.modelOptions.map((model) => model.id).sort()).toEqual(['other', 'picked']));
+  expect(state.targets[0].providerModelId).toBe('picked');
+});
