@@ -127,6 +127,7 @@ func (r *priceRates) accumulateBase(selected *rateSet, tierLabel *string, u usag
 			acc.addLine(field, tierLabel, "1000000 Tokens", decimal.New(tokens, -6), decimalFromScaled(rate, costDigits))
 		}
 	}
+	var charge big.Int
 	if u.InputTokens == nil {
 		if !inputSharesAbsent(u) {
 			return nil, false
@@ -135,11 +136,10 @@ func (r *priceRates) accumulateBase(selected *rateSet, tierLabel *string, u usag
 		if !selected.inputHead() {
 			return nil, false
 		}
-		charge, ok := selected.inputCharge(u, collect)
-		if !ok {
+		if !selected.inputCharge(u, collect, &charge) {
 			return nil, false
 		}
-		total.Add(total, quotient(charge))
+		total.Add(total, quotient(&charge))
 	}
 	if u.OutputTokens == nil {
 		if u.AudioOutputTokens != nil || u.ImageOutputTokens != nil {
@@ -149,11 +149,10 @@ func (r *priceRates) accumulateBase(selected *rateSet, tierLabel *string, u usag
 		if !selected.outputHead() {
 			return nil, false
 		}
-		charge, ok := selected.outputCharge(u, collect)
-		if !ok {
+		if !selected.outputCharge(u, collect, &charge) {
 			return nil, false
 		}
-		total.Add(total, quotient(charge))
+		total.Add(total, quotient(&charge))
 	}
 	if u.MediaUnits != nil {
 		if r.unit == nil {
@@ -214,11 +213,11 @@ func (r *priceRates) finalizeEvaluation(total *big.Int, u usage.AttemptUsage, wi
 		if acc != nil {
 			listCost = roundRetainedCost(ratTotal, window, batch, nil)
 		}
+	} else if acc == nil {
+		cost = roundScaledTotalInPlace(total, window, batch, discount)
 	} else {
 		cost = roundScaledTotal(total, window, batch, discount)
-		if acc != nil {
-			listCost = roundScaledTotal(total, window, batch, nil)
-		}
+		listCost = roundScaledTotal(total, window, batch, nil)
 	}
 	result := UsagePricing{
 		Complete: true,
@@ -233,9 +232,12 @@ func (r *priceRates) finalizeEvaluation(total *big.Int, u usage.AttemptUsage, wi
 }
 
 func roundScaledTotal(base, window, batch, discount *big.Int) Cost {
-	total := new(big.Int).Set(base)
+	return roundScaledTotalInPlace(new(big.Int).Set(base), window, batch, discount)
+}
+
+func roundScaledTotalInPlace(total, window, batch, discount *big.Int) Cost {
 	if window == nil && batch == nil && discount == nil {
-		total.Add(total, big.NewInt(500_000))
+		total.Add(total, big500K)
 		total.Quo(total, perMillion)
 		return Cost{units: total}
 	}
@@ -252,9 +254,13 @@ func roundScaledTotal(base, window, batch, discount *big.Int) Cost {
 		total.Mul(total, discount)
 		divisorDigits += costDigits
 	}
-	divisor := new(big.Int).Exp(bigTen, big.NewInt(int64(divisorDigits)), nil)
-	total.Add(total, new(big.Int).Quo(divisor, big.NewInt(2)))
-	total.Quo(total, divisor)
+	var exp big.Int
+	exp.SetInt64(int64(divisorDigits))
+	var divisor, half big.Int
+	divisor.Exp(bigTen, &exp, nil)
+	half.Quo(&divisor, bigTwo)
+	total.Add(total, &half)
+	total.Quo(total, &divisor)
 	return Cost{units: total}
 }
 
@@ -271,7 +277,7 @@ func ApplyMarkup(cost Cost, markup string) (Cost, bool) {
 
 func applyMarkupUnits(cost Cost, markupUnits *big.Int) *big.Int {
 	total := new(big.Int).Mul(cost.units, markupUnits)
-	total.Add(total, new(big.Int).Quo(costUnit, big.NewInt(2)))
+	total.Add(total, halfCostUnit)
 	return total.Quo(total, costUnit)
 }
 

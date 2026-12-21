@@ -33,14 +33,18 @@ func (s *Stream) completePrefix(prefix string) {
 	}
 }
 
+func (s *Stream) releaseAmount(id string) int {
+	amount := len(s.texts[id]) - s.sent[id] - s.lookbehind
+	if s.request.completeSegments[id] || s.paused[id] && !s.pendingWords[id] {
+		amount = len(s.texts[id]) - s.sent[id]
+	}
+	return amount
+}
+
 func (s *Stream) releaseAmounts() map[string]int {
 	release := make(map[string]int, len(s.texts))
-	for id, text := range s.texts {
-		amount := len(text) - s.sent[id] - s.lookbehind
-		if s.request.completeSegments[id] || s.paused[id] && !s.pendingWords[id] {
-			amount = len(text) - s.sent[id]
-		}
-		release[id] = amount
+	for id := range s.texts {
+		release[id] = s.releaseAmount(id)
 	}
 	return release
 }
@@ -49,13 +53,15 @@ func (s *Stream) trimText(id string, n int) {
 	if n == 0 {
 		return
 	}
-	last, _ := utf8.DecodeLastRuneInString(s.texts[id][:n])
+	buf := s.texts[id]
+	last, _ := utf8.DecodeLastRune(buf[:n])
 	s.request.startsMidWord[id] = wordRune(last)
-	s.texts[id] = s.texts[id][n:]
+	remaining := copy(buf, buf[n:])
+	s.texts[id] = buf[:remaining]
 }
 
 func (s *Stream) releaseText(id string, n int) {
-	text := s.texts[id]
+	buf := s.texts[id]
 	sent := s.sent[id]
 	cut := sent + n
 	if !s.paused[id] {
@@ -65,13 +71,10 @@ func (s *Stream) releaseText(id string, n int) {
 		return
 	}
 	start := max(0, cut-s.lookbehind)
-	for start < cut && !utf8.RuneStart(text[start]) {
+	for start < cut && !utf8.RuneStart(buf[start]) {
 		start++
 	}
 	s.trimText(id, start)
-	if cut == len(text) {
-		s.texts[id] = strings.Clone(s.texts[id])
-	}
 	nextSent := cut - start
 	s.sent[id] = nextSent
 	s.bytes += nextSent - sent

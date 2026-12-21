@@ -273,8 +273,10 @@ func (e *Engine) Evaluate(ctx context.Context, request Evaluation, masks *Maskin
 	if !e.HasPhase(request.Phase) {
 		return result, nil
 	}
-	if err := ValidateSegments(request.Segments); err != nil {
-		return result, err
+	if !request.validated {
+		if err := ValidateSegments(request.Segments); err != nil {
+			return result, err
+		}
 	}
 	for r := range e.all {
 		if r.entry.Phase != request.Phase {

@@ -166,14 +166,41 @@ func (p *patcher) reserve() (int, error) {
 	return index, nil
 }
 
+func hasPathPrefix(candidate, parent string) bool {
+	if parent == "" {
+		return len(candidate) > 0 && candidate[0] == '/'
+	}
+	return len(candidate) > len(parent) && candidate[len(parent)] == '/' && candidate[:len(parent)] == parent
+}
+
 func (p *patcher) hasDescendant(path string) bool {
-	prefix := path + "/"
-	for _, candidate := range p.paths {
-		if strings.HasPrefix(candidate, prefix) {
-			return true
+	if len(p.paths) == 0 {
+		return false
+	}
+	if path == "" {
+		return true
+	}
+	// p.paths is sorted; binary search for the first entry >= path + "/".
+	n := len(p.paths)
+	lo, hi := 0, n
+	for lo < hi {
+		mid := int(uint(lo+hi) >> 1)
+		c := p.paths[mid]
+		var less bool
+		if len(c) <= len(path) {
+			less = c <= path
+		} else if c[:len(path)] != path {
+			less = c[:len(path)] < path
+		} else {
+			less = c[len(path)] < '/'
+		}
+		if less {
+			lo = mid + 1
+		} else {
+			hi = mid
 		}
 	}
-	return false
+	return lo < n && hasPathPrefix(p.paths[lo], path)
 }
 
 func (p *patcher) patch(v Value, path string, depth int) (int, error) {
@@ -273,11 +300,23 @@ func (p *patcher) patchObjectMode(v Value, path string, depth int, sorted bool) 
 		}
 		keyEnd := p.raw.Len()
 		p.raw.WriteByte(':')
-		var childValue Value
-		if entry.existing != nil {
-			childValue = Value{v.data, int(entry.existing.index)}
+		var child int
+		if entry.existing != nil && entry.childPath == "" {
+			// Unmodified subtree: copy directly without path/map lookups.
+			n := v.data.nodes[entry.existing.index]
+			base := p.raw.Len()
+			p.raw.WriteString(v.data.raw[n.start:n.end])
+			if p.raw.Len() > p.limits.MaxBytes {
+				return 0, &SourceError{Code: "byte_limit"}
+			}
+			child, err = p.copySubtree(v.data, int(entry.existing.index), base-int(n.start), depth+1)
+		} else {
+			var childValue Value
+			if entry.existing != nil {
+				childValue = Value{v.data, int(entry.existing.index)}
+			}
+			child, err = p.patch(childValue, entry.childPath, depth+1)
 		}
-		child, err := p.patch(childValue, entry.childPath, depth+1)
 		if err != nil {
 			return 0, err
 		}
@@ -293,34 +332,79 @@ func (p *patcher) patchObjectMode(v Value, path string, depth int, sorted bool) 
 func (p *patcher) objectEntries(v Value, path string, sorted bool) []objectPatchEntry {
 	src := v.data.nodes[v.index]
 	srcMembers := v.data.members[src.childStart : src.childStart+src.childLen]
-	entries := make([]objectPatchEntry, 0, len(srcMembers)+len(p.paths))
-	prefix := path + "/"
+	var touched map[string]string
+	var added []objectPatchEntry
+	prefixLen := len(path) + 1
+	for _, candidate := range p.paths {
+		if !hasPathPrefix(candidate, path) {
+			continue
+		}
+		rest := candidate[prefixLen:]
+		slash := strings.IndexByte(rest, '/')
+		direct := slash < 0
+		seg := rest
+		if !direct {
+			seg = rest[:slash]
+		}
+		name, _ := unescape(seg)
+		if touched == nil {
+			touched = make(map[string]string, 4)
+		}
+		if direct {
+			touched[name] = candidate
+		} else if _, exists := touched[name]; !exists {
+			touched[name] = candidate[:prefixLen+slash]
+		}
+	}
+	entries := make([]objectPatchEntry, 0, len(srcMembers)+len(touched))
+	var seenTouched map[string]bool
+	if len(touched) > 0 {
+		seenTouched = make(map[string]bool, len(touched))
+	}
 	for i := range srcMembers {
 		m := &srcMembers[i]
-		childPath := Pointer(path, m.name)
-		if pc, ok := p.byPath[childPath]; ok && pc.change.Remove {
-			continue
+		var childPath string
+		if len(touched) > 0 {
+			if cp, ok := touched[m.name]; ok {
+				seenTouched[m.name] = true
+				if pc, found := p.byPath[cp]; found && pc.change.Remove {
+					continue
+				}
+				childPath = cp
+			}
 		}
 		entries = append(entries, objectPatchEntry{name: m.name, childPath: childPath, existing: m})
 	}
-	for _, candidate := range p.paths {
-		if !strings.HasPrefix(candidate, prefix) {
-			continue
+	if len(touched) > len(seenTouched) {
+		for _, candidate := range p.paths {
+			if !hasPathPrefix(candidate, path) {
+				continue
+			}
+			rest := candidate[prefixLen:]
+			if strings.IndexByte(rest, '/') >= 0 {
+				continue
+			}
+			name, _ := unescape(rest)
+			if seenTouched[name] {
+				continue
+			}
+			added = append(added, objectPatchEntry{name: name, childPath: candidate})
 		}
-		rest := candidate[len(prefix):]
-		if strings.IndexByte(rest, '/') >= 0 {
-			continue
-		}
-		name, _ := unescape(rest)
-		if _, exists := v.Lookup(name); exists {
-			continue
-		}
-		entries = append(entries, objectPatchEntry{name: name, childPath: candidate})
+		entries = append(entries, added...)
 	}
-	if sorted {
-		slices.SortFunc(entries, func(a, b objectPatchEntry) int {
-			return strings.Compare(a.name, b.name)
-		})
+	if sorted && len(entries) > 1 {
+		alreadySorted := true
+		for i := 1; i < len(entries); i++ {
+			if entries[i-1].name > entries[i].name {
+				alreadySorted = false
+				break
+			}
+		}
+		if !alreadySorted {
+			slices.SortFunc(entries, func(a, b objectPatchEntry) int {
+				return strings.Compare(a.name, b.name)
+			})
+		}
 	}
 	return entries
 }
@@ -335,7 +419,7 @@ func (p *patcher) copySubtree(src *document, srcIdx, byteDelta, depth int) (int,
 	}
 	n := src.nodes[srcIdx]
 	delta := int32(byteDelta)
-	copied := node{start: n.start + delta, end: n.end + delta, kind: n.kind}
+	copied := node{start: n.start + delta, end: n.end + delta, kind: n.kind, escaped: n.escaped}
 	switch n.kind {
 	case Object:
 		if n.childLen > 0 {

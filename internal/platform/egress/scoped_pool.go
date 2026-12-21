@@ -127,7 +127,8 @@ func scopedPoolKey(scopeKey string, policy Policy, cfg FingerprintConfig, opts c
 	if cfg.HeaderOrder != nil && cfg.HeaderOrderKey == "" {
 		orderPtr = reflect.ValueOf(cfg.HeaderOrder).Pointer()
 	}
-	w := newCacheKeyHasher()
+	var stack [256]byte
+	w := cacheKeyHasher{buf: stack[:0]}
 	w.writeString(scopeKey)
 	w.writePolicy(policy)
 	w.writeString(string(cfg.Profile))

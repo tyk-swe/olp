@@ -298,6 +298,61 @@ func githubFixture(entropy string) string {
 	return "ghp_" + entropy + string(checksum)
 }
 
+func TestScanPIIHintsBoundaries(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		text           string
+		wantDigitColon bool
+		wantAt         bool
+	}{
+		{"ordinary safe text without hints", false, false},
+		{"slashes / and semicolons ; and utf café", false, false},
+		{"prefix0suffix", true, false},
+		{"prefix9suffix", true, false},
+		{"prefix:suffix", true, false},
+		{"prefix@suffix", false, true},
+		{"prefix@suffix and 7 tail", true, true},
+		{"prefix7suffix and @ tail", true, true},
+		{"1234567890123456@", true, true},
+		{"abcdefghijklmno@", false, true},
+		{"abcdefghijklmno0", true, false},
+		{"abcdefghijklmno:", true, false},
+	} {
+		gotDC, gotAt := scanPIIHints(tc.text)
+		if gotDC != tc.wantDigitColon || gotAt != tc.wantAt {
+			t.Errorf("scanPIIHints(%q) = (%v, %v), want (%v, %v)", tc.text, gotDC, gotAt, tc.wantDigitColon, tc.wantAt)
+		}
+	}
+	for b := range 256 {
+		wantDC := b >= '0' && b <= ':'
+		wantAt := b == '@'
+		for pos := range 8 {
+			var buf [16]byte
+			for i := range buf {
+				buf[i] = 'a'
+			}
+			buf[pos] = byte(b)
+			gotDC, gotAt := scanPIIHints(string(buf[:]))
+			if gotDC != wantDC || gotAt != wantAt {
+				t.Fatalf("byte 0x%02x at pos %d: got (%v, %v), want (%v, %v)", b, pos, gotDC, gotAt, wantDC, wantAt)
+			}
+		}
+	}
+}
+
+func TestKeywordsASCIIToUnicodeTransition(t *testing.T) {
+	t.Parallel()
+	e := testEngine(t, "builtin.keywords", `{"words":["café","straße","secret"]}`, guardrail.Input, guardrail.Redact, false, nil)
+	res, err := evaluateText(t, e, "ordinary ascii prefix then STRASSE and CAFÉ and secret", guardrail.Input, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "ordinary ascii prefix then [REDACTED] and [REDACTED] and [REDACTED]"
+	if len(res.Segments) != 1 || res.Segments[0].Text != want {
+		t.Fatalf("got %q, want %q", res.Segments[0].Text, want)
+	}
+}
+
 func BenchmarkGuardrailStreaming(b *testing.B) {
 	engine := testEngine(b, "builtin.keywords", `{"words":["forbidden"]}`, guardrail.OutputStream, guardrail.Block, false, nil)
 	frame := []byte(strings.Repeat("ordinary safe text ", 256))

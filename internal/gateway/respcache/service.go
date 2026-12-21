@@ -159,8 +159,9 @@ func retentionRequested(doc oif.Document) bool {
 }
 
 func (c *State) bypassCandidateCount(x *Request, doc oif.Document) bool {
-	for _, field := range []string{"/n", "/candidate_count", "/candidateCount", "/generationConfig/candidateCount"} {
-		v, present := doc.Lookup(field)
+	root := doc.Root()
+	for _, field := range [...]string{"n", "candidate_count", "candidateCount"} {
+		v, present := root.Lookup(field)
 		if !present {
 			continue
 		}
@@ -173,20 +174,37 @@ func (c *State) bypassCandidateCount(x *Request, doc oif.Document) bool {
 		}
 		return true
 	}
+	if genCfg, ok := root.Lookup("generationConfig"); ok {
+		if v, present := genCfg.Lookup("candidateCount"); present {
+			count, valid := wire.Count(v)
+			if valid && count == 1 {
+				return false
+			}
+			if valid && count > 1 {
+				c.noteLookupReason(x, usage.CacheLookupMultipleChoices)
+			}
+			return true
+		}
+	}
 	return false
 }
 
 func containsReference(v oif.Value) bool {
 	switch v.Kind() {
 	case oif.Object:
-		for _, m := range v.Members() {
-			if (m.Name == "candidateCount" || m.Name == "candidate_count") && !wire.IsOne(m.Value.Raw()) {
-				return true
-			}
-			if m.Name == "type" && slices.Contains([]string{`"image"`, `"image_url"`, `"input_image"`, `"audio"`, `"input_audio"`, `"video"`, `"document"`, `"file"`, `"input_file"`, `"item_reference"`}, m.Value.Raw()) {
-				return true
-			}
-			if m.Name == "file_id" || m.Name == "vector_store_ids" || m.Name == "cachedContent" || m.Name == "file_uri" || m.Name == "file_data" || m.Name == "image_url" || m.Name == "input_audio" || m.Name == "inlineData" || m.Name == "fileData" || m.Name == "image" || m.Name == "audio" || m.Name == "video" || m.Name == "document" {
+		for i := range v.Len() {
+			m := v.MemberAt(i)
+			switch m.Name {
+			case "candidateCount", "candidate_count":
+				if !wire.IsOne(m.Value.Raw()) {
+					return true
+				}
+			case "type":
+				switch m.Value.Raw() {
+				case `"image"`, `"image_url"`, `"input_image"`, `"audio"`, `"input_audio"`, `"video"`, `"document"`, `"file"`, `"input_file"`, `"item_reference"`:
+					return true
+				}
+			case "file_id", "vector_store_ids", "cachedContent", "file_uri", "file_data", "image_url", "input_audio", "inlineData", "fileData", "image", "audio", "video", "document":
 				return true
 			}
 			if containsReference(m.Value) {
@@ -194,8 +212,8 @@ func containsReference(v oif.Value) bool {
 			}
 		}
 	case oif.Array:
-		for _, e := range v.Elements() {
-			if containsReference(e) {
+		for i := range v.Len() {
+			if containsReference(v.Elem(i)) {
 				return true
 			}
 		}

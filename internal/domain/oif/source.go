@@ -66,6 +66,7 @@ type node struct {
 	childStart int32
 	childLen   int32
 	kind       Kind
+	escaped    bool
 }
 type document struct {
 	raw      string
@@ -111,8 +112,23 @@ func parseJSON(data string, limits Limits, validateUTF8 bool) (Document, error) 
 	if len(data) > math.MaxInt32 {
 		return Document{}, &SourceError{Code: "byte_limit"}
 	}
-	d := &document{raw: data, limits: limits}
-	p := parser{d: d, validateUTF8: validateUTF8}
+	var inlineNodes [8]node
+	var inlineMem [8]member
+	var inlineElem [8]int32
+	var scratchMem [8]member
+	var scratchElem [8]int32
+	p := parser{
+		raw:                data,
+		validateUTF8:       validateUTF8,
+		allowDuplicateKeys: limits.AllowDuplicateKeys,
+		maxDepth:           limits.MaxDepth,
+		maxNodes:           limits.MaxNodes,
+		nodesBuf:           inlineNodes[:0],
+		membersBuf:         inlineMem[:0],
+		elementsBuf:        inlineElem[:0],
+		scratchMem:         scratchMem[:0],
+		scratchElem:        scratchElem[:0],
+	}
 	if _, err := p.value(0); err != nil {
 		if validateUTF8 && !utf8.ValidString(data) {
 			return Document{}, &SourceError{Code: "invalid_utf8"}
@@ -120,15 +136,19 @@ func parseJSON(data string, limits Limits, validateUTF8 bool) (Document, error) 
 		return Document{}, err
 	}
 	p.space()
-	if p.at != len(d.raw) {
+	if p.at != len(data) {
 		if validateUTF8 && !utf8.ValidString(data[p.at:]) {
 			return Document{}, &SourceError{Code: "invalid_utf8"}
 		}
 		return Document{}, p.fail("trailing_data")
 	}
-	d.nodes = p.nodes()
-	d.members = p.finalizeMembers()
-	d.elements = p.finalizeElements()
+	d := &document{
+		raw:      data,
+		nodes:    detachInline(p.nodesBuf, &inlineNodes[0]),
+		members:  detachInline(p.membersBuf, &inlineMem[0]),
+		elements: detachInline(p.elementsBuf, &inlineElem[0]),
+		limits:   limits,
+	}
 	return Document{d}, nil
 }
 
@@ -202,11 +222,17 @@ func (v Value) Chars() (string, bool) {
 }
 
 func (v Value) text() (text string, shared, ok bool) {
-	if v.Kind() != String {
+	if v.data == nil {
 		return "", false, false
 	}
-	raw := v.Raw()
-	body := raw[1 : len(raw)-1]
+	n := v.data.nodes[v.index]
+	if n.kind != String {
+		return "", false, false
+	}
+	body := v.data.raw[n.start+1 : n.end-1]
+	if !n.escaped {
+		return body, true, true
+	}
 	i := strings.IndexByte(body, '\\')
 	if i < 0 {
 		return body, true, true

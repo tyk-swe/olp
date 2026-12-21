@@ -2,10 +2,12 @@ package guardrails
 
 import (
 	"context"
-	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"slices"
 	"strings"
 	"unicode/utf8"
+	"unsafe"
+
+	"github.com/tyk-swe/olp/internal/domain/guardrail"
 )
 
 // Stream holds original frames until no finite-width detector can match text
@@ -17,8 +19,9 @@ type Stream struct {
 	window       int
 	lookbehind   int
 	bytes        int
-	texts        map[string]string
+	texts        map[string][]byte
 	ids          []string
+	evalSegments []Segment
 	frames       []heldFrame
 	decisions    []guardrail.Evidence
 	rewrite      func([]byte, map[string]string) ([]byte, error)
@@ -29,8 +32,10 @@ type Stream struct {
 	pendingWords map[string]bool
 }
 type heldFrame struct {
-	frame     []byte
-	textBytes map[string]int
+	frame       []byte
+	singleID    string
+	singleBytes int
+	textBytes   map[string]int
 }
 
 // SegmentRewriter changes only the named text fields in a native frame.
@@ -56,7 +61,7 @@ func NewStream(engine *Engine, request Evaluation, window int) (*Stream, error) 
 	request.Partial = true
 	request.completeSegments = map[string]bool{}
 	request.startsMidWord = map[string]bool{}
-	return &Stream{engine: engine, request: request, window: window, lookbehind: width, texts: map[string]string{}}, nil
+	return &Stream{engine: engine, request: request, window: window, lookbehind: width, texts: map[string][]byte{}}, nil
 }
 
 // Delta is new assistant text for one streamed field.
@@ -66,11 +71,45 @@ type Delta struct {
 	Group string
 }
 
+func validateDeltas(deltas []Delta) error {
+	if len(deltas) > MaxSegments {
+		return ErrSurface
+	}
+	var seen map[string]bool
+	if len(deltas) > 8 {
+		seen = make(map[string]bool, len(deltas))
+	}
+	total := 0
+	for i, d := range deltas {
+		total += len(d.Text)
+		if !guardrail.ValidIdentifier(d.ID) || !utf8.ValidString(d.Text) || total > MaxContentBytes {
+			return ErrSurface
+		}
+		if seen != nil {
+			if seen[d.ID] {
+				return ErrSurface
+			}
+			seen[d.ID] = true
+		} else {
+			for j := range i {
+				if deltas[j].ID == d.ID {
+					return ErrSurface
+				}
+			}
+		}
+	}
+	return nil
+}
+
+func bytesViewString(b []byte) string {
+	return unsafe.String(unsafe.SliceData(b), len(b))
+}
+
 // PushSegments keeps independent candidates and text fields in separate
 // inspection buffers while retaining their shared native frame ordering.
 // Completed prefixes identify candidates whose final boundary is now known.
 func (s *Stream) PushSegments(ctx context.Context, frame []byte, segments []Delta, completed ...string) ([][]byte, error) {
-	if err := ValidateSegments(assistantText(segments)); err != nil {
+	if err := validateDeltas(segments); err != nil {
 		return nil, err
 	}
 	if (s.engine == nil || !s.engine.HasPhase(guardrail.OutputStream)) && s.masks == nil {
@@ -81,7 +120,10 @@ func (s *Stream) PushSegments(ctx context.Context, frame []byte, segments []Delt
 	if len(frame) > s.window || s.bytes+len(frame) > s.window {
 		return nil, ErrSurface
 	}
-	lengths := make(map[string]int, len(segments))
+	held := heldFrame{frame: slices.Clone(frame)}
+	if len(segments) > 1 {
+		held.textBytes = make(map[string]int, len(segments))
+	}
 	for _, segment := range segments {
 		if segment.Group != "" && segment.Text != "" {
 			s.activate(segment.Group, segment.ID)
@@ -89,19 +131,25 @@ func (s *Stream) PushSegments(ctx context.Context, frame []byte, segments []Delt
 		if s.request.completeSegments[segment.ID] && segment.Text != "" {
 			return nil, ErrSurface
 		}
-		if _, exists := s.texts[segment.ID]; !exists {
+		buf, exists := s.texts[segment.ID]
+		if !exists {
 			if len(s.ids) >= MaxSegments {
 				return nil, ErrSurface
 			}
 			s.ids = append(s.ids, segment.ID)
 		}
-		s.texts[segment.ID] += segment.Text
-		lengths[segment.ID] = len(segment.Text)
+		s.texts[segment.ID] = append(buf, segment.Text...)
+		if len(segments) == 1 {
+			held.singleID = segment.ID
+			held.singleBytes = len(segment.Text)
+		} else {
+			held.textBytes[segment.ID] = len(segment.Text)
+		}
 	}
 	for _, prefix := range completed {
 		s.completePrefix(prefix)
 	}
-	s.frames = append(s.frames, heldFrame{slices.Clone(frame), lengths})
+	s.frames = append(s.frames, held)
 	s.bytes += len(frame)
 	if err := s.inspect(ctx); err != nil {
 		return nil, err
@@ -109,31 +157,67 @@ func (s *Stream) PushSegments(ctx context.Context, frame []byte, segments []Delt
 	if len(completed) > 0 {
 		s.dropPermanentSent()
 	}
-	release := s.releaseAmounts()
 	var out [][]byte
 	released := 0
-	for released < len(s.frames) {
-		first := s.frames[released]
-		ready := true
-		for id, n := range first.textBytes {
-			if n > 0 && release[id] < n {
-				ready = false
+	if len(s.ids) == 1 {
+		onlyID := s.ids[0]
+		avail := s.releaseAmount(onlyID)
+		for released < len(s.frames) {
+			first := s.frames[released]
+			n := first.singleBytes
+			if first.textBytes != nil {
+				n = first.textBytes[onlyID]
+			}
+			if n > 0 && avail < n {
 				break
 			}
-		}
-		if !ready {
-			break
-		}
-		out = append(out, first.frame)
-		for id, n := range first.textBytes {
-			release[id] -= n
+			out = append(out, first.frame)
+			avail -= n
 			if n > 0 {
-				s.releaseText(id, n)
+				s.releaseText(onlyID, n)
 			}
+			s.bytes -= len(first.frame)
+			s.frames[released] = heldFrame{}
+			released++
 		}
-		s.bytes -= len(first.frame)
-		s.frames[released] = heldFrame{}
-		released++
+	} else {
+		release := s.releaseAmounts()
+		for released < len(s.frames) {
+			first := s.frames[released]
+			ready := true
+			if first.textBytes == nil {
+				if first.singleBytes > 0 && release[first.singleID] < first.singleBytes {
+					ready = false
+				}
+			} else {
+				for id, n := range first.textBytes {
+					if n > 0 && release[id] < n {
+						ready = false
+						break
+					}
+				}
+			}
+			if !ready {
+				break
+			}
+			out = append(out, first.frame)
+			if first.textBytes == nil {
+				if first.singleBytes > 0 {
+					release[first.singleID] -= first.singleBytes
+					s.releaseText(first.singleID, first.singleBytes)
+				}
+			} else {
+				for id, n := range first.textBytes {
+					release[id] -= n
+					if n > 0 {
+						s.releaseText(id, n)
+					}
+				}
+			}
+			s.bytes -= len(first.frame)
+			s.frames[released] = heldFrame{}
+			released++
+		}
 	}
 	if released > 0 {
 		remaining := copy(s.frames, s.frames[released:])
@@ -142,30 +226,35 @@ func (s *Stream) PushSegments(ctx context.Context, frame []byte, segments []Delt
 	}
 	return out, nil
 }
-func assistantText(deltas []Delta) []Segment {
-	segments := make([]Segment, len(deltas))
-	for i, d := range deltas {
-		segments[i] = Segment{ID: d.ID, Role: Assistant, Text: d.Text}
-	}
-	return segments
-}
 
 func (s *Stream) inspect(ctx context.Context) error {
 	request := s.request
-	segments := make([]Segment, len(s.ids))
-	for i, id := range s.ids {
-		segments[i] = Segment{ID: id, Role: Assistant, Text: s.masks.Restore(s.texts[id])}
+	if cap(s.evalSegments) < len(s.ids) {
+		s.evalSegments = make([]Segment, len(s.ids))
+	} else {
+		s.evalSegments = s.evalSegments[:len(s.ids)]
 	}
-	request.Segments = segments
+	total := 0
+	for i, id := range s.ids {
+		text := bytesViewString(s.texts[id])
+		if s.masks != nil {
+			text = s.masks.Restore(text)
+		}
+		total += len(text)
+		s.evalSegments[i] = Segment{ID: id, Role: Assistant, Text: text}
+	}
+	request.Segments = s.evalSegments
+	request.validated = s.masks == nil && total <= MaxContentBytes
 	result, err := s.engine.Evaluate(ctx, request, nil)
 	s.pendingWords = result.pendingWords
 	s.decisions = guardrail.MergeEvidence(s.decisions, result.Decisions)
 	var changed map[string]string
 	for _, segment := range result.Segments {
-		if segment.Text == s.texts[segment.ID] {
+		current := bytesViewString(s.texts[segment.ID])
+		if segment.Text == current {
 			continue
 		}
-		oldPrefix := s.texts[segment.ID][:s.sent[segment.ID]]
+		oldPrefix := current[:s.sent[segment.ID]]
 		mutable, ok := strings.CutPrefix(segment.Text, oldPrefix)
 		if !ok {
 			return ErrSurface
@@ -187,7 +276,13 @@ func (s *Stream) inspect(ctx context.Context) error {
 		for i := range s.frames {
 			fields := map[string]string{}
 			for id, text := range remaining {
-				if s.frames[i].textBytes[id] > 0 {
+				if s.frames[i].textBytes == nil {
+					if s.frames[i].singleID == id && s.frames[i].singleBytes > 0 {
+						fields[id] = text
+						s.frames[i].singleBytes = len(text)
+						remaining[id] = ""
+					}
+				} else if s.frames[i].textBytes[id] > 0 {
 					fields[id] = text
 					s.frames[i].textBytes[id] = len(text)
 					remaining[id] = ""
@@ -210,7 +305,7 @@ func (s *Stream) inspect(ctx context.Context) error {
 		}
 		s.bytes = total
 		for id, text := range changed {
-			s.texts[id] = s.texts[id][:s.sent[id]] + text
+			s.texts[id] = append(s.texts[id][:s.sent[id]], text...)
 		}
 	}
 	return err
@@ -225,7 +320,7 @@ func (s *Stream) Finish(ctx context.Context) ([][]byte, error) {
 		out[i] = f.frame
 	}
 	s.frames = nil
-	s.texts = map[string]string{}
+	s.texts = map[string][]byte{}
 	s.ids = nil
 	s.active = nil
 	s.paused = nil

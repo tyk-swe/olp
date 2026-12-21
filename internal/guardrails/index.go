@@ -56,16 +56,22 @@ func (r *Registry) Compile() (*Index, error) {
 	if err != nil {
 		return nil, err
 	}
+	keyAttachments := 0
+	for _, a := range r.Attachments {
+		if a.Scope == guardrail.KeyScope {
+			keyAttachments++
+		}
+	}
 	index := &Index{
 		scopes:        map[scopeID][]compiledEntry{},
 		keys:          map[string]*keyEntries{},
-		keyProjects:   map[string]string{},
+		keyProjects:   make(map[string]string, keyAttachments),
 		organizations: maps.Clone(r.ProjectOrganizations),
 		policies:      policies,
 		credentials:   defs.credentials,
 		plugins:       defs.plugins,
 	}
-	if err := index.indexAttachments(r.Attachments, r.Policies, r.ProjectOrganizations); err != nil {
+	if err := index.indexAttachments(r.Attachments, r.Policies, r.ProjectOrganizations, keyAttachments); err != nil {
 		return nil, err
 	}
 	return index, nil
@@ -122,9 +128,18 @@ func compilePolicies(rawPolicies map[string]PolicyRevision, rawDefs map[string]R
 	return policies, nil
 }
 
-func (i *Index) indexAttachments(attachments []Attachment, policies map[string]PolicyRevision, projectOrgs map[string]string) error {
-	seen := map[string]bool{}
-	for _, a := range slices.SortedFunc(slices.Values(attachments), compareAttachments) {
+func (i *Index) indexAttachments(attachments []Attachment, policies map[string]PolicyRevision, projectOrgs map[string]string, keyAttachments int) error {
+	seen := make(map[string]bool, len(attachments))
+	sorted := slices.Clone(attachments)
+	slices.SortFunc(sorted, compareAttachments)
+	totalEntries := 0
+	for _, a := range sorted {
+		if policy := i.policies[a.PolicyRevisionID]; policy != nil {
+			totalEntries += len(policy.entries)
+		}
+	}
+	slab := make([]compiledEntry, 0, totalEntries)
+	for _, a := range sorted {
 		if !guardrail.ValidIdentifier(a.ID) || seen[a.ID] || a.Order < 0 {
 			return errors.New("invalid guardrail attachment")
 		}
@@ -143,7 +158,7 @@ func (i *Index) indexAttachments(attachments []Attachment, policies map[string]P
 			i.keyProjects[a.ScopeID] = p.ProjectID
 		}
 		if policy := i.policies[p.ID]; policy != nil {
-			i.attach(a, Placement{a.Scope, a.ScopeID, p.ProjectID, p.PolicyID, p.ID}, policy.entries)
+			slab = i.attach(a, Placement{a.Scope, a.ScopeID, p.ProjectID, p.PolicyID, p.ID}, policy.entries, slab, keyAttachments)
 		}
 	}
 	return nil
@@ -174,32 +189,55 @@ func validateAttachmentScope(a Attachment, p PolicyRevision, projectOrgs map[str
 }
 
 type keyEntries struct {
-	entries map[string][]compiledEntry
-	largest int
+	entries      map[string][]compiledEntry
+	largest      int
+	hasTransform bool
+	maxTimeoutMS int64
 }
 
-func (i *Index) attach(a Attachment, placement Placement, entries []compiledEntry) {
+func (i *Index) attach(a Attachment, placement Placement, entries []compiledEntry, slab []compiledEntry, keyHint int) []compiledEntry {
 	if a.Scope == guardrail.KeyScope {
-		if i.keys[placement.ProjectID] == nil {
-			i.keys[placement.ProjectID] = &keyEntries{entries: map[string][]compiledEntry{}}
-		}
 		keys := i.keys[placement.ProjectID]
-		keys.entries[a.ScopeID] = place(keys.entries[a.ScopeID], entries, placement)
-		keys.largest = max(keys.largest, len(keys.entries[a.ScopeID]))
-		return
+		if keys == nil {
+			keys = &keyEntries{entries: make(map[string][]compiledEntry, keyHint)}
+			i.keys[placement.ProjectID] = keys
+		}
+		var updated []compiledEntry
+		updated, slab = place(keys.entries[a.ScopeID], entries, placement, slab)
+		keys.entries[a.ScopeID] = updated
+		keys.largest = max(keys.largest, len(updated))
+		for _, r := range entries {
+			if !r.entry.Monitor && (r.entry.Action == guardrail.Redact || r.entry.Action == guardrail.Mask) {
+				keys.hasTransform = true
+			}
+			keys.maxTimeoutMS = max(keys.maxTimeoutMS, r.definition.TimeoutMS)
+		}
+		return slab
 	}
 	scope := scopeID{a.Scope, a.ScopeID}
-	i.scopes[scope] = place(i.scopes[scope], entries, placement)
+	var updated []compiledEntry
+	updated, slab = place(i.scopes[scope], entries, placement, slab)
+	i.scopes[scope] = updated
+	return slab
 }
 
-func place(existing, entries []compiledEntry, origin Placement) []compiledEntry {
-	return slices.AppendSeq(existing, func(yield func(compiledEntry) bool) {
+func place(existing, entries []compiledEntry, origin Placement, slab []compiledEntry) ([]compiledEntry, []compiledEntry) {
+	if len(entries) == 0 {
+		return existing, slab
+	}
+	if len(existing) == 0 && len(slab)+len(entries) <= cap(slab) {
+		start := len(slab)
 		for _, entry := range entries {
-			if !yield(compiledEntry{origin, entry.entry, entry.definition, entry.kind, entry.detector}) {
-				return
-			}
+			slab = append(slab, compiledEntry{origin, entry.entry, entry.definition, entry.kind, entry.detector})
 		}
-	})
+		end := len(slab)
+		return slab[start:end:end], slab
+	}
+	out := slices.Grow(existing, len(entries))
+	for _, entry := range entries {
+		out = append(out, compiledEntry{origin, entry.entry, entry.definition, entry.kind, entry.detector})
+	}
+	return out, slab
 }
 
 func (i *Index) Entries(b Boundary) ([]Entry, error) {
@@ -222,8 +260,10 @@ func (i *Index) Policy(id string) (*Engine, bool) {
 }
 
 type Engines struct {
-	common []compiledEntry
-	keys   map[string][]compiledEntry
+	common          []compiledEntry
+	keys            map[string][]compiledEntry
+	keyHasTransform bool
+	keyMaxTimeoutMS int64
 }
 
 func (i *Index) Engines(b Boundary) (Engines, error) {
@@ -250,7 +290,12 @@ func (i *Index) Engines(b Boundary) (Engines, error) {
 	if len(common)+keys.largest > guardrail.MaxEntries {
 		return Engines{}, errors.New("effective guardrails exceed entry bound")
 	}
-	return Engines{common, keys.entries}, nil
+	return Engines{
+		common:          common,
+		keys:            keys.entries,
+		keyHasTransform: keys.hasTransform,
+		keyMaxTimeoutMS: keys.maxTimeoutMS,
+	}, nil
 }
 
 func (e Engines) ForKey(key string) *Engine {
@@ -267,10 +312,14 @@ func (e Engines) ValidateRoute(strict bool, deadline int64) error {
 	if err := e.ForKey("").ValidateRoute(strict, deadline); err != nil {
 		return err
 	}
-	for _, entries := range e.keys {
-		if err := (&Engine{entries: entries}).ValidateRoute(strict, deadline); err != nil {
-			return err
-		}
+	if len(e.keys) == 0 {
+		return nil
+	}
+	if strict && e.keyHasTransform {
+		return errors.New("strict routes cannot redact or mask")
+	}
+	if e.keyMaxTimeoutMS > deadline {
+		return errors.New("guardrail timeout exceeds route deadline")
 	}
 	return nil
 }

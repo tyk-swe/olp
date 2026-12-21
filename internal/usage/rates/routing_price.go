@@ -3,6 +3,7 @@ package rates
 import (
 	"fmt"
 	"math/big"
+	"math/bits"
 	"time"
 
 	"github.com/tyk-swe/olp/internal/usage"
@@ -50,10 +51,26 @@ func (p *RoutingPrice) costBound(input, output int64, generation bool, discount 
 	rate := maxRate(rates.input, rates.cached, rates.cacheWrite, rates.cacheWrite5m,
 		rates.cacheWrite1h, rates.audioInput, rates.cachedAudioInput,
 		rates.imageInput, rates.cachedImageInput)
-	bound := ceilPerMillion(max(input, 0), rate)
+	inQ, inFast := ceilPerMillionUint64(max(input, 0), rate)
+	var outQ uint64
+	outFast := true
+	var outRate *big.Int
 	if generation {
-		bound.Add(bound, ceilPerMillion(max(output, 0),
-			maxRate(rates.output, rates.audioOutput, rates.imageOutput)))
+		outRate = maxRate(rates.output, rates.audioOutput, rates.imageOutput)
+		outQ, outFast = ceilPerMillionUint64(max(output, 0), outRate)
+	}
+	var bound *big.Int
+	if inFast && outFast {
+		sum, carry := bits.Add64(inQ, outQ, 0)
+		if carry == 0 {
+			bound = new(big.Int).SetUint64(sum)
+		}
+	}
+	if bound == nil {
+		bound = ceilPerMillion(max(input, 0), rate)
+		if generation {
+			bound.Add(bound, ceilPerMillion(max(output, 0), outRate))
+		}
 	}
 	if r.perRequest != nil {
 		bound.Add(bound, r.perRequest)
@@ -62,12 +79,12 @@ func (p *RoutingPrice) costBound(input, output int64, generation bool, discount 
 		// The product carries twelve places of the multiplier's scale; round
 		// the bound up to a whole unit so it never under-covers the request.
 		bound.Mul(bound, window)
-		bound.Add(bound, new(big.Int).Sub(costUnit, big.NewInt(1)))
+		bound.Add(bound, costUnitMinusOne)
 		bound.Quo(bound, costUnit)
 	}
 	if discount != nil {
 		bound.Mul(bound, discount.multiplierUnits)
-		bound.Add(bound, new(big.Int).Sub(costUnit, big.NewInt(1)))
+		bound.Add(bound, costUnitMinusOne)
 		bound.Quo(bound, costUnit)
 	}
 	return clampCost(bound), true

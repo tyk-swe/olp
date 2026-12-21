@@ -4,8 +4,6 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"errors"
-	"hash"
-	"io"
 	"net/http"
 	"strings"
 	"sync"
@@ -253,7 +251,8 @@ func digestTrustRoots(pem string) [32]byte {
 }
 
 func connectionCacheKey(scope string, policy Policy, options *ConnectionOptions, secret []byte, defaultResponseHeaderTimeout time.Duration) [32]byte {
-	w := newCacheKeyHasher()
+	var stack [256]byte
+	w := cacheKeyHasher{buf: stack[:0]}
 	w.writeString(scope)
 	w.writePolicy(policy)
 	w.writeConnectionOptions(options)
@@ -264,35 +263,32 @@ func connectionCacheKey(scope string, policy Policy, options *ConnectionOptions,
 }
 
 type cacheKeyHasher struct {
-	h   hash.Hash
-	buf [8]byte
+	buf []byte
 }
 
-func newCacheKeyHasher() cacheKeyHasher {
-	return cacheKeyHasher{h: sha256.New()}
+func (w *cacheKeyHasher) sum() [32]byte {
+	return sha256.Sum256(w.buf)
 }
 
 func (w *cacheKeyHasher) writeUint64(v uint64) {
-	binary.LittleEndian.PutUint64(w.buf[:], v)
-	_, _ = w.h.Write(w.buf[:])
+	w.buf = binary.LittleEndian.AppendUint64(w.buf, v)
 }
 
 func (w *cacheKeyHasher) writeBool(v bool) {
 	if v {
-		w.buf[0] = 1
-	} else {
-		w.buf[0] = 0
+		w.buf = append(w.buf, 1)
+		return
 	}
-	_, _ = w.h.Write(w.buf[:1])
+	w.buf = append(w.buf, 0)
 }
 
 func (w *cacheKeyHasher) writeBytes(b []byte) {
-	_, _ = w.h.Write(b)
+	w.buf = append(w.buf, b...)
 }
 
 func (w *cacheKeyHasher) writeString(s string) {
 	w.writeUint64(uint64(len(s)))
-	_, _ = io.WriteString(w.h, s)
+	w.buf = append(w.buf, s...)
 }
 
 func (w *cacheKeyHasher) writeOptInt64(v *int64) {
@@ -318,7 +314,7 @@ func (w *cacheKeyHasher) writePolicy(p Policy) {
 			addr := prefix.Addr()
 			w.writeBool(addr.Is6())
 			as16 := addr.As16()
-			_, _ = w.h.Write(as16[:])
+			w.buf = append(w.buf, as16[:]...)
 			w.writeString(addr.Zone())
 			w.writeUint64(uint64(prefix.Bits()))
 		}
@@ -351,10 +347,4 @@ func (w *cacheKeyHasher) writeConnectionOptions(o *ConnectionOptions) {
 	w.writeOptInt(o.MaxIdleConns)
 	w.writeOptInt(o.MaxIdleConnsPerHost)
 	w.writeOptInt(o.MaxConnsPerHost)
-}
-
-func (w *cacheKeyHasher) sum() [32]byte {
-	var out [32]byte
-	w.h.Sum(out[:0])
-	return out
 }

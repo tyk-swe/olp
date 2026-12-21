@@ -2,8 +2,8 @@ package rates
 
 import (
 	"math/big"
+	"math/bits"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/tyk-swe/olp/internal/usage"
@@ -16,10 +16,24 @@ const (
 )
 
 var (
-	bigTen       = big.NewInt(10)
-	costUnit     = new(big.Int).Exp(bigTen, big.NewInt(costDigits), nil)
-	perMillion   = big.NewInt(1_000_000)
-	maxCostUnits = new(big.Int).Sub(new(big.Int).Exp(bigTen, big.NewInt(24), nil), big.NewInt(1))
+	bigOne           = big.NewInt(1)
+	bigTwo           = big.NewInt(2)
+	bigTen           = big.NewInt(10)
+	big500K          = big.NewInt(500_000)
+	big999999        = big.NewInt(999_999)
+	costUnit         = new(big.Int).Exp(bigTen, big.NewInt(costDigits), nil)
+	costUnitMinusOne = new(big.Int).Sub(costUnit, bigOne)
+	halfCostUnit     = new(big.Int).Quo(costUnit, bigTwo)
+	perMillion       = big.NewInt(1_000_000)
+	maxCostUnits     = new(big.Int).Sub(new(big.Int).Exp(bigTen, big.NewInt(24), nil), bigOne)
+	pow10Table       = func() [quotientDigits + 1]*big.Int {
+		var t [quotientDigits + 1]*big.Int
+		t[0] = bigOne
+		for i := 1; i < len(t); i++ {
+			t[i] = new(big.Int).Mul(t[i-1], bigTen)
+		}
+		return t
+	}()
 )
 
 var (
@@ -123,30 +137,46 @@ func inputSharesAbsent(u usage.AttemptUsage) bool {
 		u.ImageInputTokens == nil && u.CachedImageInputTokens == nil
 }
 
-func (s *rateSet) inputCharge(u usage.AttemptUsage, collect tokenCollector) (*big.Int, bool) {
+func subtract1(total, a int64) (int64, bool) {
+	if a < 0 || a > total {
+		return 0, false
+	}
+	return total - a, true
+}
+
+func subtract2(total, a, b int64) (int64, bool) {
+	if a < 0 || a > total {
+		return 0, false
+	}
+	left := total - a
+	if b < 0 || b > left {
+		return 0, false
+	}
+	return left - b, true
+}
+
+func subtract4(total, a, b, c, d int64) (int64, bool) {
+	left, ok := subtract2(total, a, b)
+	if !ok {
+		return 0, false
+	}
+	return subtract2(left, c, d)
+}
+
+func (s *rateSet) inputCharge(u usage.AttemptUsage, collect tokenCollector, charge *big.Int) bool {
 	cached, write, write5m, write1h := tokenCount(u.CachedInputTokens), tokenCount(u.CacheWriteInputTokens),
 		tokenCount(u.CacheWrite5MInputTokens), tokenCount(u.CacheWrite1HInputTokens)
 	audio, cachedAudio := tokenCount(u.AudioInputTokens), tokenCount(u.CachedAudioInputTokens)
 	image, cachedImage := tokenCount(u.ImageInputTokens), tokenCount(u.CachedImageInputTokens)
-	remainder := func(total int64, shares ...int64) (int64, bool) {
-		left := total
-		for _, share := range shares {
-			if share < 0 || share > left {
-				return 0, false
-			}
-			left -= share
-		}
-		return left, true
-	}
-	audioUncached, audioOK := remainder(audio, cachedAudio)
-	imageUncached, imageOK := remainder(image, cachedImage)
-	cachedText, cachedOK := remainder(cached, cachedAudio, cachedImage)
-	writeText, writeOK := remainder(write, write5m, write1h)
-	text, textOK := remainder(*u.InputTokens, cached, write, audioUncached, imageUncached)
+	audioUncached, audioOK := subtract1(audio, cachedAudio)
+	imageUncached, imageOK := subtract1(image, cachedImage)
+	cachedText, cachedOK := subtract2(cached, cachedAudio, cachedImage)
+	writeText, writeOK := subtract2(write, write5m, write1h)
+	text, textOK := subtract4(*u.InputTokens, cached, write, audioUncached, imageUncached)
 	if !audioOK || !imageOK || !cachedOK || !writeOK || !textOK {
-		return nil, false
+		return false
 	}
-	return s.chargeShares([]tokenShare{
+	shares := [...]tokenShare{
 		{text, chainText},
 		{cachedText, chainCached},
 		{cachedAudio, chainCachedAudio},
@@ -156,44 +186,77 @@ func (s *rateSet) inputCharge(u usage.AttemptUsage, collect tokenCollector) (*bi
 		{writeText, chainWrite},
 		{write5m, chainWrite5m},
 		{write1h, chainWrite1h},
-	}, collect)
+	}
+	return s.chargeShares(shares[:], collect, charge)
 }
 
-func (s *rateSet) chargeShares(shares []tokenShare, collect tokenCollector) (*big.Int, bool) {
-	charge := new(big.Int)
+func (s *rateSet) chargeShares(shares []tokenShare, collect tokenCollector, charge *big.Int) bool {
+	charge.SetInt64(0)
+	var sumHi, sumLo uint64
+	overflow := false
+	var tok, tmp big.Int
 	for _, share := range shares {
 		if share.tokens < 0 {
-			return nil, false
+			return false
 		}
 		if share.tokens == 0 {
 			continue
 		}
 		rate, field := s.firstRate(share.chain)
 		if rate == nil {
-			return nil, false
+			return false
 		}
 		if collect != nil {
 			collect(field, share.tokens, rate)
 		}
-		charge.Add(charge, new(big.Int).Mul(big.NewInt(share.tokens), rate))
+		if !overflow && rate.IsUint64() {
+			pHi, pLo := bits.Mul64(uint64(share.tokens), rate.Uint64())
+			lo, carry := bits.Add64(sumLo, pLo, 0)
+			hi, carry2 := bits.Add64(sumHi, pHi, carry)
+			if carry2 == 0 {
+				sumHi, sumLo = hi, lo
+				continue
+			}
+			setUint128(charge, sumHi, sumLo)
+			overflow = true
+		} else if !overflow {
+			setUint128(charge, sumHi, sumLo)
+			overflow = true
+		}
+		tok.SetInt64(share.tokens)
+		tmp.Mul(&tok, rate)
+		charge.Add(charge, &tmp)
 	}
-	return charge, true
+	if !overflow && (sumHi != 0 || sumLo != 0) {
+		setUint128(charge, sumHi, sumLo)
+	}
+	return true
 }
 
-func (s *rateSet) outputCharge(u usage.AttemptUsage, collect tokenCollector) (*big.Int, bool) {
-	audio, image := tokenCount(u.AudioOutputTokens), tokenCount(u.ImageOutputTokens)
-	text := *u.OutputTokens
-	for _, share := range [...]int64{audio, image} {
-		if share < 0 || share > text {
-			return nil, false
-		}
-		text -= share
+func setUint128(dst *big.Int, hi, lo uint64) {
+	if hi == 0 {
+		dst.SetUint64(lo)
+		return
 	}
-	return s.chargeShares([]tokenShare{
+	dst.SetUint64(hi)
+	dst.Lsh(dst, 64)
+	var low big.Int
+	low.SetUint64(lo)
+	dst.Or(dst, &low)
+}
+
+func (s *rateSet) outputCharge(u usage.AttemptUsage, collect tokenCollector, charge *big.Int) bool {
+	audio, image := tokenCount(u.AudioOutputTokens), tokenCount(u.ImageOutputTokens)
+	text, ok := subtract2(*u.OutputTokens, audio, image)
+	if !ok {
+		return false
+	}
+	shares := [...]tokenShare{
 		{text, chainOutput},
 		{audio, chainAudioOut},
 		{image, chainImageOut},
-	}, collect)
+	}
+	return s.chargeShares(shares[:], collect, charge)
 }
 
 // quotient divides a charge in units of 10^-12 by a million the way PostgreSQL's
@@ -208,12 +271,13 @@ func quotient(charge *big.Int) *big.Int {
 	if scale >= quotientDigits {
 		return charge
 	}
-	unit := new(big.Int).Exp(bigTen, big.NewInt(int64(quotientDigits-scale)), nil)
-	rounded, remainder := new(big.Int).QuoRem(charge, unit, new(big.Int))
-	if remainder.Lsh(remainder, 1).Cmp(unit) >= 0 {
-		rounded.Add(rounded, big.NewInt(1))
+	unit := pow10Table[quotientDigits-scale]
+	var remainder big.Int
+	charge.QuoRem(charge, unit, &remainder)
+	if remainder.Lsh(&remainder, 1).Cmp(unit) >= 0 {
+		charge.Add(charge, bigOne)
 	}
-	return rounded.Mul(rounded, unit)
+	return charge.Mul(charge, unit)
 }
 
 // quotientScale is numeric_div's select_div_scale for a numerator holding
@@ -222,21 +286,19 @@ func quotient(charge *big.Int) *big.Int {
 // base-10000 weight and leading digit of each operand, and never fewer digits
 // than the numerator's own twelve.
 func quotientScale(charge *big.Int) int {
-	digits := charge.String()
+	var buf [64]byte
+	digits := charge.Append(buf[:0], 10)
 	var weight, leading int
 	if len(digits) > costDigits {
 		// The integer part has len-12 digits, grouped by four from the point.
 		integer := len(digits) - costDigits
 		weight = (integer - 1) / 4
-		leading = atoi(digits[:integer-4*weight])
+		leading = atoiBytes(digits[:integer-4*weight])
 	} else {
-		fraction := strings.Repeat("0", costDigits-len(digits)) + digits
-		group := 0
-		for fraction[group*4:group*4+4] == "0000" {
-			group++
-		}
+		pad := costDigits - len(digits)
+		group := pad / 4
 		weight = -(group + 1)
-		leading = atoi(fraction[group*4 : group*4+4])
+		leading = atoiBytes(digits[:(group+1)*4-pad])
 	}
 	// A million is the base-10000 digit 100 at weight 1.
 	quotientWeight := weight - 1
@@ -246,10 +308,10 @@ func quotientScale(charge *big.Int) int {
 	return min(max(16-quotientWeight*4, costDigits), 1000)
 }
 
-func atoi(digits string) int {
+func atoiBytes(digits []byte) int {
 	value := 0
-	for index := 0; index < len(digits); index++ {
-		value = value*10 + int(digits[index]-'0')
+	for _, b := range digits {
+		value = value*10 + int(b-'0')
 	}
 	return value
 }
@@ -285,9 +347,28 @@ func maxRate(rates ...*big.Int) *big.Int {
 	return highest
 }
 
+func ceilPerMillionUint64(tokens int64, rate *big.Int) (uint64, bool) {
+	if tokens < 0 || !rate.IsUint64() {
+		return 0, false
+	}
+	hi, lo := bits.Mul64(uint64(tokens), rate.Uint64())
+	lo, carry := bits.Add64(lo, 999_999, 0)
+	hi += carry
+	if hi >= 1_000_000 {
+		return 0, false
+	}
+	q, _ := bits.Div64(hi, lo, 1_000_000)
+	return q, true
+}
+
 func ceilPerMillion(tokens int64, rate *big.Int) *big.Int {
-	charge := new(big.Int).Mul(big.NewInt(tokens), rate)
-	charge.Add(charge, big.NewInt(999_999))
+	if q, ok := ceilPerMillionUint64(tokens, rate); ok {
+		return new(big.Int).SetUint64(q)
+	}
+	var tok big.Int
+	tok.SetInt64(tokens)
+	charge := new(big.Int).Mul(&tok, rate)
+	charge.Add(charge, big999999)
 	return charge.Quo(charge, perMillion)
 }
 

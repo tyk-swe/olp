@@ -86,39 +86,86 @@ func (s *CaptureStream) completions(root oif.Value) {
 }
 
 func (s *CaptureStream) chat(root oif.Value) {
-	if wire.Present(wire.Field(root, "error")) {
-		s.invalid = true
+	var choices oif.Value
+	for i := range root.Len() {
+		m := root.MemberAt(i)
+		switch m.Name {
+		case "error":
+			if wire.Present(m.Value) {
+				s.invalid = true
+			}
+		case "choices":
+			choices = m.Value
+		}
 	}
-	choices := wire.Field(root, "choices")
 	if wire.Present(choices) && choices.Kind() != oif.Array {
 		s.invalid = true
 		return
 	}
 	for i := range choices.Len() {
 		choice := choices.Elem(i)
-		idx, id, ok := captureValueIndex(wire.Field(choice, "index"))
+		var indexVal, deltaVal, finishVal oif.Value
+		for j := range choice.Len() {
+			m := choice.MemberAt(j)
+			switch m.Name {
+			case "index":
+				indexVal = m.Value
+			case "delta":
+				deltaVal = m.Value
+			case "finish_reason":
+				finishVal = m.Value
+			}
+		}
+		idx, id, ok := captureValueIndex(indexVal)
 		if !ok {
 			s.invalid = true
 			return
 		}
-		if _, exists := s.groups[id]; !exists {
-			s.setGroup(id, false)
+		var groupDone bool
+		if idx >= 0 && idx < len(s.smallGroups) {
+			state := s.smallGroups[idx]
+			if state == 0 {
+				s.setGroup(id, false)
+				s.smallGroups[idx] = 1
+			} else {
+				groupDone = state == 2
+			}
+		} else {
+			done, exists := s.groups[id]
+			if !exists {
+				s.setGroup(id, false)
+			}
+			groupDone = done
 		}
-		delta := s.captureObject(wire.Field(choice, "delta"))
-		if s.output && (wire.Present(wire.Field(delta, "audio")) || wire.Present(wire.Field(delta, "images"))) {
-			s.invalid = true
+		delta := s.captureObject(deltaVal)
+		var contentVal, refusalVal, calls, functionVal oif.Value
+		for j := range delta.Len() {
+			m := delta.MemberAt(j)
+			switch m.Name {
+			case "audio", "images":
+				if s.output && wire.Present(m.Value) {
+					s.invalid = true
+				}
+			case "content":
+				contentVal = m.Value
+			case "refusal":
+				refusalVal = m.Value
+			case "tool_calls":
+				calls = m.Value
+			case "function_call":
+				functionVal = m.Value
+			}
 		}
-		content := s.captureText(wire.Field(delta, "content"))
-		refusal := s.captureText(wire.Field(delta, "refusal"))
-		calls := wire.Field(delta, "tool_calls")
+		content := s.captureText(contentVal)
+		refusal := s.captureText(refusalVal)
 		if wire.Present(calls) && calls.Kind() != oif.Array {
 			s.invalid = true
 		}
-		if s.groups[id] && (content != "" || refusal != "" || calls.Len() > 0) {
+		if groupDone && (content != "" || refusal != "" || calls.Len() > 0) {
 			s.invalid = true
 		}
 		if content != "" {
-			s.add(captureTextKey(idx, id), content, false, false)
+			s.addSmallText(idx, id, content)
 		}
 		if refusal != "" {
 			s.add(captureRefusalKey(idx, id), refusal, false, false)
@@ -132,22 +179,27 @@ func (s *CaptureStream) chat(root oif.Value) {
 			}
 			s.chatTool(id+"/"+callIndex, s.captureObject(wire.Field(call, "function")))
 		}
-		if function := s.captureObject(wire.Field(delta, "function_call")); function.Kind() == oif.Object {
+		if function := s.captureObject(functionVal); function.Kind() == oif.Object {
 			s.chatTool(id+"/legacy", function)
 		}
-		if finish := wire.Field(choice, "finish_reason"); wire.Present(finish) {
-			reason := s.captureText(finish)
+		if wire.Present(finishVal) {
+			reason := s.captureText(finishVal)
 			if reason != "stop" && reason != "tool_calls" && reason != "function_call" {
 				s.invalid = true
 			}
 			s.setGroup(id, true)
-			prefix := id + "/"
-			if idx >= 0 && idx < len(smallIndexPrefix) {
-				prefix = smallIndexPrefix[idx]
+			if idx >= 0 && idx < len(s.smallGroups) {
+				s.smallGroups[idx] = 2
 			}
-			for key := range s.calls {
-				if strings.HasPrefix(key, prefix) {
-					s.done(key)
+			if len(s.calls) > 0 {
+				prefix := id + "/"
+				if idx >= 0 && idx < len(smallIndexPrefix) {
+					prefix = smallIndexPrefix[idx]
+				}
+				for key := range s.calls {
+					if strings.HasPrefix(key, prefix) {
+						s.done(key)
+					}
 				}
 			}
 		}
