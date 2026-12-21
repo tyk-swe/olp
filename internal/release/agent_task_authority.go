@@ -54,7 +54,7 @@ func (m *Manager) authorizeAgentTask(keyID, projectID, publicationID, revisionID
 }
 
 func (state authorityState) taskPrincipal(keyID string) (authority.Authority, bool) {
-	if principal, ok := state.agentPrincipals[keyID]; ok {
+	if principal, ok := state.agentPrincipal(keyID); ok {
 		return principal, true
 	}
 	for _, principal := range state.workloadPrincipals {

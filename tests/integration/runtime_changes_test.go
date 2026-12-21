@@ -112,3 +112,67 @@ func TestRejectedReleaseRemainsPendingAndRetries(t *testing.T) {
 		t.Fatalf("retry did not clear failure: %v, %v", failed, err)
 	}
 }
+
+func TestAuthorityAcrossKeyEdits(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	pool, _ := harness.Database(t)
+	owner, project := keyOwner(t, pool)
+	installation, err := database.Installation(ctx, pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	auth := secrets.NewAuthKey(make([]byte, 32), installation)
+	m := release.NewManager(release.ManagerConfig{Pool: pool, Installation: installation, Auth: auth, Log: slog.New(slog.DiscardHandler)})
+	refresh := func() {
+		t.Helper()
+		if err := m.Refresh(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add := func() (string, string) {
+		t.Helper()
+		id := uuid.NewString()
+		token := "olp_" + id + "_test"
+		mustExec(t, pool, `INSERT INTO olp.api_keys(id,lookup_id,digest,name,created_by,policy,etag,project_id)
+ VALUES($1::uuid,$1::text,$2,$1::text,$3,'{}',$1::uuid,$4)`, id, auth.Digest(secrets.APIKeyDigest, token), owner, project)
+		return id, token
+	}
+	change := func(id string) {
+		t.Helper()
+		if err := database.WithTx(ctx, pool, func(tx pgx.Tx) error { _, err := release.AdvanceKeyAuthority(ctx, tx, id); return err }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first, token := add()
+	_, other := add()
+	refresh()
+	before, err := m.Authenticate(other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rotated := "olp_rotated_test"
+	mustExec(t, pool, "UPDATE olp.api_keys SET lookup_id='rotated',digest=$1 WHERE id=$2", auth.Digest(secrets.APIKeyDigest, rotated), first)
+	change(first)
+	third, thirdToken := add()
+	change(third)
+	refresh()
+	if _, err = m.Authenticate(token); !errors.Is(err, release.ErrInvalidKey) {
+		t.Fatalf("old lookup: %v", err)
+	}
+	for _, value := range []string{rotated, other, thirdToken} {
+		a, err := m.Authenticate(value)
+		if err != nil || a.SnapshotID != m.Authority().ID || a.SnapshotID == before.SnapshotID {
+			t.Fatalf("stale generation after rotation: %v", err)
+		}
+	}
+	mustExec(t, pool, "UPDATE olp.api_keys SET revoked_at=now() WHERE id=$1", first)
+	if err := database.WithTx(ctx, pool, func(tx pgx.Tx) error { _, err := release.AdvanceAuthority(ctx, tx); return err }); err != nil {
+		t.Fatal(err)
+	}
+	change(third)
+	refresh()
+	if a, err := m.Authenticate(rotated); err != nil || a.RevokedAt == nil {
+		t.Fatalf("missed intervening broad refresh: %v", err)
+	}
+}

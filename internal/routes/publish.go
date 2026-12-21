@@ -204,7 +204,7 @@ func compileDraftExecution(ctx context.Context, tx pgx.Tx, draftID string, route
 	if !route.Fidelity.Strict() && !route.IsPassthrough() {
 		return nil
 	}
-	snapshot, err := release.ReadSnapshot(ctx, tx)
+	snapshot, err := release.ReadRouteDependencies(ctx, tx, route)
 	if err != nil {
 		return err
 	}

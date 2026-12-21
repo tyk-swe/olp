@@ -3,6 +3,7 @@ package release
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -50,7 +51,35 @@ func Publish(ctx context.Context, tx pgx.Tx, actor string) (Published, error) {
 	}
 	p := Published{ID: snapshot.Generation.ID, Sequence: sequence}
 	_, err = tx.Exec(ctx, "INSERT INTO olp.runtime_releases(id,sequence,sha256,snapshot,created_by,created_at,published_at) VALUES($1,$2,$3,$4,$5,$6,$6)", p.ID, sequence, digest, encoded, actor, now)
-	return p, err
+	if err != nil {
+		return Published{}, err
+	}
+	return p, writeMediaEntries(ctx, tx, snapshot)
+}
+
+// writeMediaEntries indexes historical video pins in the publication
+// transaction. A provider shared by multiple routes is stored once.
+func writeMediaEntries(ctx context.Context, tx pgx.Tx, s *routing.Snapshot) error {
+	var rows [][]any
+	seen := map[string]bool{}
+	for slug, route := range s.Routes {
+		if !slices.Contains(route.Operations, "video_create") {
+			continue
+		}
+		rows = append(rows, []any{s.Generation.ID, "route", slug, route})
+		for _, target := range route.Targets {
+			id := target.ProviderID
+			if !seen[id] {
+				seen[id] = true
+				rows = append(rows, []any{s.Generation.ID, "provider", id, s.Providers[id]})
+			}
+		}
+	}
+	if len(rows) == 0 {
+		return nil
+	}
+	_, err := tx.CopyFrom(ctx, pgx.Identifier{"olp", "runtime_media_entries"}, []string{"release_id", "kind", "entry_id", "document"}, pgx.CopyFromRows(rows))
+	return err
 }
 
 // ReadSnapshot reads the serving configuration without recording a release. Draft
@@ -58,7 +87,7 @@ func Publish(ctx context.Context, tx pgx.Tx, actor string) (Published, error) {
 // their latest published revision.
 func ReadSnapshot(ctx context.Context, tx pgx.Tx) (*routing.Snapshot, error) {
 	snapshot := &routing.Snapshot{Commitments: map[string][]routing.Commitment{}, Providers: map[string]routing.Provider{}, Routes: map[string]routing.Route{}}
-	if err := readSnapshotProviders(ctx, tx, snapshot); err != nil {
+	if err := readSnapshotProviders(ctx, tx, snapshot, nil); err != nil {
 		return nil, err
 	}
 	rows, err := tx.Query(ctx, "SELECT r.id::text,r.slug,v.id::text,v.revision,v.operations,v.overall_timeout_ms,v.max_attempts,v.targets,v.activated_at,v.routing_policy,r.project_id::text,v.fidelity,v.behavior FROM olp.routes r JOIN olp.route_revisions v ON v.id=r.latest_revision_id WHERE r.state='active'")
@@ -122,8 +151,33 @@ func ReadSnapshot(ctx context.Context, tx pgx.Tx) (*routing.Snapshot, error) {
 	return snapshot, compileCodeMode(ctx, tx, snapshot)
 }
 
-func readSnapshotProviders(ctx context.Context, tx pgx.Tx, snapshot *routing.Snapshot) error {
-	rows, err := tx.Query(ctx, "SELECT p.id::text,p.state,r.id::text,r.name,r.configuration,r.models,r.slots,p.project_id::text,"+PluginColumn("r")+" FROM olp.providers p JOIN olp.provider_revisions r ON r.id=p.active_revision_id WHERE p.state IN ('active','disabled')")
+// ReadRouteDependencies builds just the inputs ValidateRouteContracts reads.
+// The complete release is compiled once, after the new revision is staged.
+func ReadRouteDependencies(ctx context.Context, tx pgx.Tx, route routing.Route) (*routing.Snapshot, error) {
+	s := &routing.Snapshot{Providers: map[string]routing.Provider{}}
+	ids := make([]string, 0, len(route.Targets))
+	for _, t := range route.Targets {
+		ids = append(ids, t.ProviderID)
+	}
+	if err := readSnapshotProviders(ctx, tx, s, ids); err != nil {
+		return nil, err
+	}
+	if route.Cache != nil && route.Cache.Mode == "semantic" {
+		slug := route.Cache.EmbeddingRoute
+		var embedding routing.Route
+		err := tx.QueryRow(ctx, `SELECT v.operations FROM olp.routes r JOIN olp.route_revisions v ON v.id=r.latest_revision_id WHERE r.state='active' AND r.slug=$1`, slug).Scan(&embedding.Operations)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return nil, err
+		}
+		s.Routes = map[string]routing.Route{slug: embedding}
+	}
+	var err error
+	s.Guardrails, err = publication.ReadRegistry(ctx, tx)
+	return s, err
+}
+
+func readSnapshotProviders(ctx context.Context, tx pgx.Tx, snapshot *routing.Snapshot, ids []string) error {
+	rows, err := tx.Query(ctx, "SELECT p.id::text,p.state,r.id::text,r.name,r.configuration,r.models,r.slots,p.project_id::text,"+PluginColumn("r")+" FROM olp.providers p JOIN olp.provider_revisions r ON r.id=p.active_revision_id WHERE p.state IN ('active','disabled') AND ($1::uuid[] IS NULL OR p.id=ANY($1))", ids)
 	if err != nil {
 		return err
 	}
@@ -144,6 +198,9 @@ func readSnapshotProviders(ctx context.Context, tx pgx.Tx, snapshot *routing.Sna
 	rows.Close()
 	if err = rows.Err(); err != nil {
 		return err
+	}
+	if ids != nil {
+		return nil
 	}
 	rows, err = tx.Query(ctx, `SELECT provider_id::text,id::text,amount::text,period,effective_at,ends_at
  FROM olp.commitment_schedules WHERE ends_at IS NULL OR ends_at>clock_timestamp() ORDER BY effective_at`)

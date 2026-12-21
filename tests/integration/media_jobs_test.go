@@ -19,6 +19,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/tyk-swe/olp/internal/media"
 	"github.com/tyk-swe/olp/internal/media/jobs"
+	"github.com/tyk-swe/olp/internal/platform/database"
+	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/tests/harness"
 )
 
@@ -669,4 +671,26 @@ func TestMediaWorkerReportsFailedCheckpoint(t *testing.T) {
 		}
 		return true, ""
 	})
+}
+
+func TestPublishedVideoJobTarget(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	pool, _ := harness.Database(t)
+	f := newUsageFixture(t, pool)
+	g := newStoredGateway(t, f, storedPlan{slug: "studio", model: videoModel, operations: []string{"video_create", "video_get", "video_content", "video_delete", "video_list"}})
+	generation, err := database.WithTxValue(ctx, pool, func(tx pgx.Tx) (release.Published, error) { return release.Publish(ctx, tx, f.ownerID) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	service := jobs.New(jobs.Deps{Store: jobs.NewStore(pool), Credentials: g.runtime})
+	record := jobs.Record{RuntimeGenerationID: generation.ID, ProviderID: f.providerID, ProviderRevisionID: g.providerRevisionID, SlotID: g.slotID, CredentialVersionID: &g.credentialID, RouteSlug: "studio", UpstreamModel: videoModel}
+	target, err := service.Target(ctx, record)
+	if err != nil || target.Provider.ID != f.providerID || target.Slot.ID != g.slotID {
+		t.Fatalf("historical target: %v, %v", target.Provider.ID, err)
+	}
+	record.SlotID = uuid.NewString()
+	if _, err = service.Target(ctx, record); err == nil {
+		t.Fatal("accepted a different slot for the same release")
+	}
 }

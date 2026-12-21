@@ -219,3 +219,31 @@ func TestLedgerLeaderLiftsStatementTimeout(t *testing.T) {
 		t.Fatalf("got %v from a pass that outlasted the pool's %s statement timeout, want the leader pass to run under its own budget", err, poolTimeout)
 	}
 }
+
+func TestSupplyBudgetChanges(t *testing.T) {
+	t.Parallel()
+	pool, _ := harness.Database(t)
+	ctx := t.Context()
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	a, b := uuid.NewString(), uuid.NewString()
+	replace := func(budgets ...ledger.SupplyBudget) {
+		t.Helper()
+		if err := ledger.ReplaceSupplyBudgets(ctx, tx, budgets); err != nil {
+			t.Fatal(err)
+		}
+	}
+	replace(ledger.SupplyBudget{OwnerID: a, Kind: "route", Daily: new("1.5")}, ledger.SupplyBudget{OwnerID: b, Kind: "slot", Daily: new("1")})
+	replace(ledger.SupplyBudget{OwnerID: a, Kind: "route", Monthly: new("7.25")})
+	var matches bool
+	if err := tx.QueryRow(ctx, `SELECT count(*)=1 AND bool_and(owner_id=$1 AND daily_cost_limit IS NULL AND monthly_cost_limit=7.25) FROM olp.supply_budgets`, a).Scan(&matches); err != nil || !matches {
+		t.Fatalf("updated caps: %v %v", matches, err)
+	}
+	replace()
+	if err := tx.QueryRow(ctx, "SELECT NOT EXISTS (SELECT FROM olp.supply_budgets)").Scan(&matches); err != nil || !matches {
+		t.Fatalf("retired caps: %v %v", matches, err)
+	}
+}

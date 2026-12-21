@@ -28,7 +28,7 @@ func (m *Manager) MemberConsentOptions(authorityID, projectID, keyID string, res
 	if err := state.consentable(authorityID); err != nil {
 		return nil, err
 	}
-	key, ok := state.agentPrincipals[keyID]
+	key, ok := state.agentPrincipal(keyID)
 	if !ok || key.WorkloadIssuerID != nil || key.ProjectID == nil || *key.ProjectID != projectID || !slices.Contains(key.Policy.Scopes, "delegate") {
 		return nil, problem.Forbidden()
 	}
@@ -80,7 +80,7 @@ func (m *Manager) MemberConsentTarget(authorityID, agentID, keyID string) (Membe
 	if err := state.consentable(authorityID); err != nil {
 		return MemberConsentTarget{}, err
 	}
-	key, ok := state.agentPrincipals[keyID]
+	key, ok := state.agentPrincipal(keyID)
 	if !ok || key.WorkloadIssuerID != nil {
 		return MemberConsentTarget{}, problem.NotFound
 	}
