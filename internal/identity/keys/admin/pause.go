@@ -89,7 +89,7 @@ func (a *API) changePause(r *http.Request, change pauseChange) (httpkit.Reply, e
 		if err := change.decide(key, time.Now()); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		generation, err := release.AdvanceAuthority(r.Context(), tx)
+		generation, err := release.AdvanceKeyAuthority(r.Context(), tx, id)
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}

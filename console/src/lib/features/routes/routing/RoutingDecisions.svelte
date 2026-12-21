@@ -3,12 +3,24 @@
   import { inputBreakdownRows, orderedRows, type ExplanationRow } from './routingExplanation.js';
   import InteractionInspector from './InteractionInspector.svelte';
   let { rows, showEmpty = true }: { rows: ExplanationRow[]; showEmpty?: boolean } = $props();
+  const preview = $derived(rows[0]?.preview);
   const ordered = $derived(orderedRows(rows));
   const attempted = $derived(rows.some((row) => row.attempt !== null));
   const tokens = (value: number) => `${formatInteger(value)} tokens`;
 </script>
 
 <div class="routing-decisions" aria-label="Routing explanation">
+  {#if preview}
+    <p role="status">
+      Preview of published release {preview.published_sequence}.
+      {#if preview.local_installed_sequence == null}
+        This process has no installed release.
+      {:else if preview.local_installed_sequence !== preview.published_sequence}
+        This process has release {preview.local_installed_sequence} installed.
+      {/if}
+      Live gateway eligibility may differ.
+    </p>
+  {/if}
   {#if showEmpty && !attempted}<p role="status">No eligible attempt matches these constraints.</p>{/if}
   {#each ordered as row (row.key)}
     <article class:excluded={!row.eligible || row.attempt === null}>

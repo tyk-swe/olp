@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -73,7 +74,8 @@ func (m *Manager) refreshAuthority(ctx context.Context) error {
 	defer func() { _ = tx.Rollback(ctx) }()
 	var id, installation string
 	var sequence int64
-	if err = tx.QueryRow(ctx, "SELECT i.id::text,a.id::text,a.sequence FROM olp.installation i JOIN olp.runtime_authority a USING(singleton) WHERE i.singleton").Scan(&installation, &id, &sequence); err != nil {
+	var changed []string
+	if err = tx.QueryRow(ctx, "SELECT i.id::text,a.id::text,a.sequence,CASE WHEN a.sequence>$1 THEN a.changed_keys END FROM olp.installation i JOIN olp.runtime_authority a USING(singleton) WHERE i.singleton", m.currentAuthority().sequence).Scan(&installation, &id, &sequence, &changed); err != nil {
 		return fmt.Errorf("authority: %w", err)
 	}
 	if installation != m.installation {
@@ -96,46 +98,38 @@ func (m *Manager) refreshAuthority(ctx context.Context) error {
 		return nil
 	}
 	defer signal(m.statusChanged)
-	state := authorityState{loaded: true, readAt: start, id: id, sequence: sequence, keys: map[string]*keyRecord{}}
-	if err = loadAuthorityBudgets(ctx, tx, &state); err != nil {
-		return err
-	}
-	if err = m.loadAuthorityKeys(ctx, tx, &state); err != nil {
-		return err
-	}
-
-	if err = m.loadWorkloadAuthority(ctx, tx, &state); err != nil {
-		return err
-	}
-	if err = bindAuthorityRouteGroups(ctx, tx, &state); err != nil {
-		return err
-	}
-	state.workloadPrincipals = map[string]authority.Authority{}
-	for _, record := range state.keys {
-		if record.authority.WorkloadIssuerID != nil {
-			state.workloadPrincipals[record.authority.WorkloadDigest] = record.authority
+	// Only reuse immutable state if every intervening generation was a key
+	// mutation. A cold start, broad edit or missed suffix needs a full rebuild.
+	var keyIDs []string
+	var state authorityState
+	if n := sequence - prev.sequence; prev.loaded && n > 0 && n <= int64(len(changed)) {
+		keyIDs = changed[int64(len(changed))-n:]
+		state = *prev
+	} else {
+		if err = loadAuthorityBudgets(ctx, tx, &state); err != nil {
+			return err
+		}
+		if err = m.loadWorkloadAuthority(ctx, tx, &state); err != nil {
+			return err
+		}
+		if state.ineligible, err = ReadIneligible(ctx, tx, nil); err != nil {
+			return fmt.Errorf("authority: %w", err)
+		}
+		if state.agentResources, err = loadAgentResourceAuthority(ctx, tx); err != nil {
+			return err
+		}
+		if state.mcpTools, err = loadMCPToolAuthority(ctx, tx); err != nil {
+			return err
 		}
 	}
-	if err = m.loadKeyOverlaps(ctx, tx, &state); err != nil {
-		return fmt.Errorf("authority overlaps: %w", err)
-	}
-	if state.ineligible, err = ReadIneligible(ctx, tx, nil); err != nil {
-		return fmt.Errorf("authority: %w", err)
-	}
-	state.agentPrincipals = map[string]authority.Authority{}
-	for _, record := range state.keys {
-		state.agentPrincipals[record.authority.ID] = record.authority
-	}
-	if state.agentResources, err = loadAgentResourceAuthority(ctx, tx); err != nil {
-		return err
-	}
-	if state.mcpTools, err = loadMCPToolAuthority(ctx, tx); err != nil {
+	state.loaded, state.readAt, state.id, state.sequence = true, start, id, sequence
+	if err = m.refreshKeys(ctx, tx, &state, keyIDs); err != nil {
 		return err
 	}
 	m.authorityMu.Lock()
 	m.authority.Store(&state)
 	m.authorityMu.Unlock()
-	m.log.Info("authority refreshed", "sequence", sequence, "keys", len(state.keys), "ineligible_credentials", len(state.ineligible))
+	m.log.Info("authority refreshed", "sequence", sequence, "keys", len(state.keys), "changed_keys", len(keyIDs), "elapsed", time.Since(start), "ineligible_credentials", len(state.ineligible))
 	return nil
 }
 
@@ -180,8 +174,67 @@ func loadAuthorityBudgets(ctx context.Context, tx pgx.Tx, state *authorityState)
 	return nil
 }
 
-func (m *Manager) loadAuthorityKeys(ctx context.Context, tx pgx.Tx, state *authorityState) error {
-	rows, err := tx.Query(ctx, "SELECT k.id::text,k.lookup_id,k.created_by::text,k.project_id::text,k.digest,k.policy,k.expires_at,k.revoked_at,k.budget_group_id::text,g.daily_cost_limit::text,g.monthly_cost_limit::text,g.weekly_cost_limit::text,p.end_user_policy,COALESCE(p.attribution_policy,'{}'::jsonb),COALESCE(k.limit_lookup_id,k.lookup_id),g.limit_template,g.requests_per_minute,g.tokens_per_minute,g.max_concurrency,COALESCE(g.cost_basis,'cost'),k.workload_issuer_id::text,COALESCE(k.workload_digest,''),COALESCE(k.workload_mapping,''),k.paused_at FROM olp.api_keys k LEFT JOIN olp.budget_groups g ON g.id=k.budget_group_id LEFT JOIN olp.projects p ON p.id=k.project_id")
+// The index can share unchanged entries with older generations. Stamp
+// credentials with the generation that authorized this lookup.
+func (state *authorityState) agentPrincipal(id string) (authority.Authority, bool) {
+	a, ok := state.agentPrincipals[id]
+	if ok {
+		a.SnapshotID = state.id
+	}
+	return a, ok
+}
+
+func (m *Manager) refreshKeys(ctx context.Context, tx pgx.Tx, state *authorityState, keyIDs []string) error {
+	// Bind policy only on freshly decoded keys. Old snapshots may still be
+	// in use by in-flight requests.
+	previous := state.keys
+	state.keys = map[string]*keyRecord{}
+	if err := m.loadAuthorityKeys(ctx, tx, state, keyIDs); err != nil {
+		return err
+	}
+	if err := bindAuthorityRouteGroups(ctx, tx, state); err != nil {
+		return err
+	}
+	if keyIDs == nil {
+		state.workloadPrincipals = map[string]authority.Authority{}
+		state.agentPrincipals = map[string]authority.Authority{}
+	} else {
+		state.workloadPrincipals = maps.Clone(state.workloadPrincipals)
+		state.agentPrincipals = maps.Clone(state.agentPrincipals)
+		for _, id := range keyIDs {
+			if old, ok := state.agentPrincipals[id]; ok {
+				delete(state.workloadPrincipals, old.WorkloadDigest)
+				delete(state.agentPrincipals, id)
+			}
+		}
+	}
+	for _, record := range state.keys {
+		a := record.authority
+		if a.WorkloadIssuerID != nil {
+			state.workloadPrincipals[a.WorkloadDigest] = a
+		}
+		state.agentPrincipals[a.ID] = a
+	}
+	if err := m.loadKeyOverlaps(ctx, tx, state, keyIDs); err != nil {
+		return fmt.Errorf("authority overlaps: %w", err)
+	}
+	if keyIDs != nil {
+		now := time.Now()
+		changed := make(map[string]bool, len(keyIDs))
+		for _, id := range keyIDs {
+			changed[id] = true
+		}
+		for lookup, record := range previous {
+			if !changed[record.authority.ID] && (record.expiresAt == nil || record.expiresAt.After(now)) {
+				state.keys[lookup] = record
+			}
+		}
+	}
+	return nil
+}
+
+func (m *Manager) loadAuthorityKeys(ctx context.Context, tx pgx.Tx, state *authorityState, keyIDs []string) error {
+	rows, err := tx.Query(ctx, "SELECT k.id::text,k.lookup_id,k.created_by::text,k.project_id::text,k.digest,k.policy,k.expires_at,k.revoked_at,k.budget_group_id::text,g.daily_cost_limit::text,g.monthly_cost_limit::text,g.weekly_cost_limit::text,p.end_user_policy,COALESCE(p.attribution_policy,'{}'::jsonb),COALESCE(k.limit_lookup_id,k.lookup_id),g.limit_template,g.requests_per_minute,g.tokens_per_minute,g.max_concurrency,COALESCE(g.cost_basis,'cost'),k.workload_issuer_id::text,COALESCE(k.workload_digest,''),COALESCE(k.workload_mapping,''),k.paused_at FROM olp.api_keys k LEFT JOIN olp.budget_groups g ON g.id=k.budget_group_id LEFT JOIN olp.projects p ON p.id=k.project_id WHERE ($1::uuid[] IS NULL OR k.id=ANY($1))", keyIDs)
 	if err != nil {
 		return fmt.Errorf("authority: %w", err)
 	}
@@ -280,8 +333,8 @@ func bindAuthorityRouteGroups(ctx context.Context, tx pgx.Tx, state *authoritySt
 	return nil
 }
 
-func (m *Manager) loadKeyOverlaps(ctx context.Context, tx pgx.Tx, state *authorityState) error {
-	rows, err := tx.Query(ctx, "SELECT api_key_id::text,lookup_id,digest,expires_at FROM olp.api_key_overlaps WHERE expires_at>now()")
+func (m *Manager) loadKeyOverlaps(ctx context.Context, tx pgx.Tx, state *authorityState, keyIDs []string) error {
+	rows, err := tx.Query(ctx, "SELECT api_key_id::text,lookup_id,digest,expires_at FROM olp.api_key_overlaps WHERE expires_at>now() AND ($1::uuid[] IS NULL OR api_key_id=ANY($1))", keyIDs)
 	if err != nil {
 		return err
 	}

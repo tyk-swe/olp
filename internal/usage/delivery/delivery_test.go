@@ -120,3 +120,56 @@ func TestCheckpointLossCoalescesConcurrentLosses(t *testing.T) {
 		}
 	})
 }
+
+func TestBudgetHealthRecoversAfterLoss(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		d := newTestDelivery(&fakeLossCheckpoint{})
+		d.started.Store(true)
+		healthy := true
+		checks := 0
+		d.checkHealth = func(context.Context) error {
+			checks++
+			if !healthy {
+				return completeness.ErrIncompleteBudgetAccounting
+			}
+			return nil
+		}
+		if err := d.Check(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		healthy = false
+		d.Reject("one", errors.New("lost"))
+		if !errors.Is(d.Check(t.Context()), completeness.ErrIncompleteBudgetAccounting) {
+			t.Fatal("cached success outlived loss")
+		}
+		healthy = true
+		before := checks
+		for range 3 {
+			if err := d.Check(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if checks-before != 1 || d.Snapshot().Dropped != 1 {
+			t.Fatalf("healthy burst made %d checks after recovery, dropped=%d", checks-before, d.Snapshot().Dropped)
+		}
+	})
+}
+
+func TestLossDuringHealthCheck(t *testing.T) {
+	d := newTestDelivery(&fakeLossCheckpoint{})
+	d.started.Store(true)
+	started, finish := make(chan struct{}), make(chan struct{})
+	d.checkHealth = func(context.Context) error {
+		close(started)
+		<-finish
+		return nil
+	}
+	result := make(chan error, 1)
+	go func() { result <- d.Check(t.Context()) }()
+	<-started
+	d.Reject("lost", errors.New("overflow"))
+	close(finish)
+	if err := <-result; !errors.Is(err, completeness.ErrIncompleteBudgetAccounting) {
+		t.Fatalf("stale success after loss: %v", err)
+	}
+}

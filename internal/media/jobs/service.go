@@ -78,11 +78,7 @@ type Caller struct {
 
 func (s *Service) Target(ctx context.Context, record Record) (Resolved, error) {
 	runtimeUnavailable := &Unavailable{Code: "media_job_runtime_unavailable"}
-	raw, err := s.store.ReleaseSnapshot(ctx, record.RuntimeGenerationID)
-	if err != nil {
-		return Resolved{}, runtimeUnavailable
-	}
-	pin, err := routing.DecodeReleasePin(raw, routing.ReleasePinIdentity{ProviderID: record.ProviderID, ProviderRevisionID: record.ProviderRevisionID, RouteSlug: record.RouteSlug, Model: record.UpstreamModel, SlotID: record.SlotID, CredentialID: record.CredentialVersionID})
+	pin, err := readPin(ctx, s.store.db, record.RuntimeGenerationID, routing.ReleasePinIdentity{ProviderID: record.ProviderID, ProviderRevisionID: record.ProviderRevisionID, RouteSlug: record.RouteSlug, Model: record.UpstreamModel, SlotID: record.SlotID, CredentialID: record.CredentialVersionID})
 	if err != nil {
 		return Resolved{}, runtimeUnavailable
 	}

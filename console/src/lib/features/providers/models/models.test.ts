@@ -1,14 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { PROVIDER_PAGE_SIZE } from '#lib/management/pageSizes.js';
 import { routes, serve } from '#lib/session/test/transport.js';
-import { listProviderKinds } from '#lib/domain/providers/api.js';
-import {
-  declareProviderModels,
-  discoverProviderModels,
-  listProviderModelInventoryPage,
-  listProviderModelPage,
-  setProviderModel
-} from './models.js';
+import { listProviderKinds, listProviderModelInventoryPage } from '#lib/domain/providers/api.js';
+import { declareProviderModels, discoverProviderModels, listProviderModelPage, setProviderModel } from './models.js';
 import { provider as providerFixture, providerModel } from '#lib/features/providers/test/fixtures.js';
 
 const provider = providerFixture({

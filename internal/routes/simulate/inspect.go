@@ -23,7 +23,15 @@ import (
 	"github.com/tyk-swe/olp/internal/providers/invoke"
 )
 
+type previewState struct {
+	Source                 string `json:"source"`
+	Published              int64  `json:"published_sequence"`
+	Installed              *int64 `json:"local_installed_sequence"`
+	LiveEligibilityChecked bool   `json:"live_eligibility_checked"`
+}
+
 type inspectedDecision struct {
+	Preview *previewState `json:"preview,omitempty"`
 	routing.Decision
 	GatewayExecution *routing.WorkflowCapability `json:"gateway_execution,omitempty"`
 	ContextWindow    *contextWindowPreview       `json:"context_window,omitempty"`

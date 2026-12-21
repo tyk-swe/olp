@@ -88,7 +88,7 @@ func (m *Manager) AuthorizeAgentResource(a authority.Authority, scope, id, revis
 }
 
 func (state authorityState) currentAgentPrincipal(a authority.Authority, scope, id, project string, now time.Time, admission agentWorkAdmission) bool {
-	current, ok := state.agentPrincipals[a.ID]
+	current, ok := state.agentPrincipal(a.ID)
 	if a.WorkloadDigest != "" {
 		principal, known := state.workloadPrincipals[a.WorkloadDigest]
 		if !known || principal.ID != a.ID || principal.WorkloadIssuerID == nil || a.WorkloadIssuerID == nil || *principal.WorkloadIssuerID != *a.WorkloadIssuerID || principal.WorkloadMapping != a.WorkloadMapping || principal.ProjectID == nil || *principal.ProjectID != project {

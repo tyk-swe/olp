@@ -132,9 +132,9 @@ func (s *Server) simulateRouting(r *http.Request, p authz.Principal) (httpkit.Re
 		return httpkit.Reply{}, err
 	}
 	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
-	snapshot, err := release.ReadSnapshot(ctx, tx)
+	snapshot, err := release.ReadPublished(ctx, tx)
 	if err != nil {
-		return httpkit.Reply{}, err
+		return httpkit.Reply{}, database.NotFoundOr(err)
 	}
 	route, ok := snapshot.Routes[slug]
 	if !ok {

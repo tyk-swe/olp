@@ -172,6 +172,9 @@ func providerHealthItem(record *providerHealthRecord) contract.ProviderHealthIte
 
 func healthResponse(h *health) contract.HealthResponse {
 	return contract.HealthResponse{
+		CostAdmission:                          contract.HealthResponseCostAdmission(h.CostAdmission),
+		CostGapWindow:                          httpkit.Nullable(h.CostGapWindow),
+		CostGapUntil:                           nullableTime(h.CostGapUntil),
 		Status:                                 string(h.Status),
 		Generation:                             httpkit.Nullable(h.Generation),
 		Database:                               string(h.Database),

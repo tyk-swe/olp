@@ -10,6 +10,8 @@
   import Button from '#lib/components/Button.svelte';
   import Advanced from '#lib/components/Advanced.svelte';
   import InputField from '#lib/components/InputField.svelte';
+  import CursorPagination from '#lib/components/CursorPagination.svelte';
+  import { cursorPaginationProps } from '#lib/listing/pagination.js';
   import QueryError from '#lib/components/QueryError.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
@@ -25,10 +27,31 @@
 <section class="card stack-card" aria-labelledby="targets-heading">
   <div class="section-heading">
     <h2 id="targets-heading">Targets</h2>
-    <Button onclick={editor.addTarget} disabled={!editor.canManage || !inventoryReady || !editor.modelOptions.length}>
+    <Button
+      onclick={editor.addTarget}
+      disabled={!editor.canManage || !inventoryReady || !editor.modelOptions.length || editor.targets.length >= 64}
+    >
       Add target
     </Button>
   </div>
+  <InputField
+    type="search"
+    label="Find provider models"
+    placeholder="Search models or providers"
+    maxlength={100}
+    bind:value={editor.modelSearch}
+    oninput={editor.searchModels.schedule}
+    full
+  />
+  {#if editor.modelPages.cursor || editor.providerModels.data?.nextCursor}
+    <CursorPagination
+      {...cursorPaginationProps(editor.modelPages, editor.providerModels.data?.nextCursor)}
+      label="Target model pages"
+    />
+  {/if}
+  {#if editor.selectedModels.isError}
+    <QueryError query={editor.selectedModels} message="Some selected models could not be loaded." />
+  {/if}
   {#if editor.providerModels.isError}
     <QueryError
       query={editor.providerModels}
@@ -36,6 +59,8 @@
     />
   {:else if !inventoryReady}
     <p role="status">Loading model inventory…</p>
+  {:else if !editor.providerModels.data?.items.some((item) => item.available) && (editor.modelSearch || editor.modelPages.cursor || editor.providerModels.data?.nextCursor)}
+    <p role="status">No available models on this page. Try a different search or page.</p>
   {:else if !editor.modelOptions.length}
     <EmptyState title="No enabled models are available">
       {#snippet action()}
@@ -70,7 +95,7 @@
                 ? [
                     {
                       value: target.providerModelId,
-                      label: `${storedTargetLabel(target)}${unavailable || inventoryReady ? ' (unavailable)' : ''}`
+                      label: `${storedTargetLabel(target)}${unavailable || (inventoryReady && editor.selectedModels.isSuccess) ? ' (unavailable)' : ''}`
                     }
                   ]
                 : []),

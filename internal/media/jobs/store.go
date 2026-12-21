@@ -28,20 +28,21 @@ func NewStore(db Querier) *Store { return &Store{db: db} }
 
 func (s *Store) Health() worker.Execer { return s.db }
 
-func releaseSnapshot(ctx context.Context, q Querier, generationID string) ([]byte, error) {
+// readPin keeps old releases usable without rewriting their authoritative
+// JSON. Even the fallback sends only the named provider and route to Go.
+func readPin(ctx context.Context, q Querier, generationID string, identity routing.ReleasePinIdentity) (routing.ReleasePin, error) {
 	var raw []byte
-	if err := q.QueryRow(ctx, "SELECT snapshot FROM olp.runtime_releases WHERE id = $1", generationID).Scan(&raw); err != nil {
-		return nil, err
-	}
-	return raw, nil
-}
-
-func (s *Store) ReleaseSnapshot(ctx context.Context, generationID string) ([]byte, error) {
-	raw, err := releaseSnapshot(ctx, s.db, generationID)
+	err := q.QueryRow(ctx, `SELECT json_build_object(
+ 'providers',json_build_object($2::text, COALESCE(p.document, r.snapshot->'providers'->$2::text)),
+ 'routes',json_build_object($3::text, COALESCE(t.document, r.snapshot->'routes'->$3::text)))
+ FROM olp.runtime_releases r
+ LEFT JOIN olp.runtime_media_entries p ON p.release_id=r.id AND p.kind='provider' AND p.entry_id=$2
+ LEFT JOIN olp.runtime_media_entries t ON t.release_id=r.id AND t.kind='route' AND t.entry_id=$3
+ WHERE r.id=$1`, generationID, identity.ProviderID, identity.RouteSlug).Scan(&raw)
 	if err != nil {
-		return nil, storeError(err)
+		return routing.ReleasePin{}, storeError(err)
 	}
-	return raw, nil
+	return routing.DecodeReleasePin(raw, identity)
 }
 
 const pollGateSeconds = 5

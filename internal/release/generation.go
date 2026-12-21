@@ -15,8 +15,21 @@ type AuthorityGeneration struct {
 }
 
 func AdvanceAuthority(ctx context.Context, tx pgx.Tx) (AuthorityGeneration, error) {
+	return advance(ctx, tx, nil)
+}
+
+// AdvanceKeyAuthority may only be used for a single key and its aliases.
+// Broader mutations reset the suffix via AdvanceAuthority.
+func AdvanceKeyAuthority(ctx context.Context, tx pgx.Tx, keyID string) (AuthorityGeneration, error) {
+	return advance(ctx, tx, &keyID)
+}
+
+func advance(ctx context.Context, tx pgx.Tx, keyID *string) (AuthorityGeneration, error) {
 	var generation AuthorityGeneration
-	if err := tx.QueryRow(ctx, "UPDATE olp.runtime_authority SET id=$1, sequence=sequence+1 WHERE singleton RETURNING id::text,sequence", ids.New()).Scan(&generation.ID, &generation.Sequence); err != nil {
+	if err := tx.QueryRow(ctx, `UPDATE olp.runtime_authority SET id=$1,sequence=sequence+1,
+ changed_keys=CASE WHEN $2::text IS NULL THEN '{}'::text[]
+ ELSE array_append(changed_keys[greatest(1,cardinality(changed_keys)-126):],$2::uuid::text) END
+ WHERE singleton RETURNING id::text,sequence`, ids.New(), keyID).Scan(&generation.ID, &generation.Sequence); err != nil {
 		return AuthorityGeneration{}, err
 	}
 	_, err := tx.Exec(ctx, "SELECT pg_notify($1,'authority')", runtimeChangeChannel)

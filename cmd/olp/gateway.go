@@ -25,7 +25,8 @@ type gatewayAssembly struct {
 func (f foundation) gatewayTemplates(accounting *delivery.Delivery) gatewayAssembly {
 	c, stores, core, log := f.config, f.stores, f.core, f.log
 	deps := kernel.Options{
-		Runtime: core.rt, Egress: core.policy, Getenv: os.Getenv, Log: log, Sink: events.LogSink{Log: log},
+		GuardrailPlugins: core.pluginHost,
+		Runtime:          core.rt, Egress: core.policy, Getenv: os.Getenv, Log: log, Sink: events.LogSink{Log: log},
 		Digester: core.rt, BudgetAuthority: core.rt, TaskAttemptAdmitter: core.rt,
 		TaskCapabilityAuthenticator: core.rt, DelegationReauthenticator: core.rt,
 	}

@@ -144,7 +144,7 @@ func (a *API) insertKey(r *http.Request, tx pgx.Tx, p authz.Principal, requested
 	if err := ensureRouteBudgetAccounts(r.Context(), tx, id, input.RouteLimits); err != nil {
 		return httpkit.Reply{}, access.Event{}, err
 	}
-	generation, err := release.AdvanceAuthority(r.Context(), tx)
+	generation, err := release.AdvanceKeyAuthority(r.Context(), tx, id)
 	if err != nil {
 		return httpkit.Reply{}, access.Event{}, err
 	}
@@ -248,7 +248,7 @@ func patchKey(r *http.Request, tx pgx.Tx, key storedKey, patch map[string]json.R
 	if err := ensureRouteBudgetAccounts(r.Context(), tx, key.id, input.RouteLimits); err != nil {
 		return httpkit.Reply{}, access.Event{}, err
 	}
-	generation, err := release.AdvanceAuthority(r.Context(), tx)
+	generation, err := release.AdvanceKeyAuthority(r.Context(), tx, key.id)
 	if err != nil {
 		return httpkit.Reply{}, access.Event{}, err
 	}
@@ -270,7 +270,7 @@ func (a *API) revokeAPIKey(r *http.Request, _ authz.Principal) (httpkit.Reply, e
 		if _, err := tx.Exec(r.Context(), "UPDATE olp.api_keys SET revoked_at=now(),etag=$1 WHERE id=$2", etag, id); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		generation, err := release.AdvanceAuthority(r.Context(), tx)
+		generation, err := release.AdvanceKeyAuthority(r.Context(), tx, id)
 		return httpkit.Detail(generation, etag), keyEvent("api_key.revoke", id), err
 	})
 }
@@ -340,7 +340,7 @@ func (a *API) rotateKey(r *http.Request, tx pgx.Tx, key storedKey, input map[str
 	if _, err := tx.Exec(r.Context(), "UPDATE olp.api_keys SET limit_lookup_id=COALESCE(limit_lookup_id,lookup_id),lookup_id=$1,digest=$2,etag=$3,rotated_at=now(),policy=$4,budget_group_id=$5 WHERE id=$6", lookup, a.auth.Digest(secrets.APIKeyDigest, secret), etag, policy, group, key.id); err != nil {
 		return httpkit.Reply{}, access.Event{}, err
 	}
-	generation, err := release.AdvanceAuthority(r.Context(), tx)
+	generation, err := release.AdvanceKeyAuthority(r.Context(), tx, key.id)
 	if err != nil {
 		return httpkit.Reply{}, access.Event{}, err
 	}

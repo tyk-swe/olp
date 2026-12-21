@@ -190,11 +190,11 @@ components in name order. Never edit that file by hand. `make check-contracts`
 fails when it differs from what the fragments produce. After a merge conflict in
 it, resolve the fragments and run `make api` again.
 
-The [Go schema filter](../../scripts/filter-contract-openapi.mjs) follows
-references to `internal/access/contract` in Go source, including tests.
-Adding or removing a test can change the generated types even when the
-OpenAPI document stays the same. Run `make api` if a contract check reports
-stale types after such an edit.
+The [Go schema filter](../../scripts/filter-contract-openapi.mjs) generates
+models for the [explicit schema roots](../../internal/access/contract/roots.json)
+and their transitive references. Add a root when a Go caller needs a new model,
+keep the list sorted, and run `make api`. Test edits alone leave the generated
+contract unchanged.
 
 ## Write coordination
 

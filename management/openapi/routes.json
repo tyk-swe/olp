@@ -1033,7 +1033,7 @@
                 }
               }
             },
-            "description": "Decisions in route traversal order, including selector destinations and fallbacks triggered before dispatch. A numbered attempt identifies a serving target. An eligible shadow has no attempt number."
+            "description": "Decisions in published route traversal order. A numbered attempt is a candidate under the simulated inputs. Preview metadata identifies the local installation sequence. Live gateway authority and external secret availability can differ."
           }
         },
         "security": [

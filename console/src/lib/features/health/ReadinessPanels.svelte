@@ -192,6 +192,15 @@
       readiness.request_metadata_complete ? 'Complete' : 'Incomplete',
       !readiness.request_metadata_complete
     )}
+    {@render fact(
+      'Cost admission accounting',
+      stateTitle(readiness.cost_admission),
+      !['ready', 'not_configured'].includes(readiness.cost_admission)
+    )}
+    {#if readiness.cost_gap_until && readiness.cost_gap_window}
+      {@render fact('Affected budget window', stateTitle(readiness.cost_gap_window))}
+      {@render fact('Window ends', formatDate(readiness.cost_gap_until))}
+    {/if}
     {@render fact('Pending acknowledgements', count(readiness.request_metadata_consumer_pending_events))}
     {@render fact('Stream lag', count(readiness.request_metadata_consumer_lag_events))}
     {@render timedFact(

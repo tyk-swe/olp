@@ -43,22 +43,29 @@ func EnsureEndUserAccounts(ctx context.Context, tx pgx.Tx, keyID string, project
 }
 
 type SupplyBudget struct {
-	OwnerID string
-	Kind    string
-	Daily   *string
-	Monthly *string
+	OwnerID string  `json:"owner_id"`
+	Kind    string  `json:"owner_kind"`
+	Daily   *string `json:"daily"`
+	Monthly *string `json:"monthly"`
 }
 
 func ReplaceSupplyBudgets(ctx context.Context, tx pgx.Tx, budgets []SupplyBudget) error {
-	if _, err := tx.Exec(ctx, "DELETE FROM olp.supply_budgets"); err != nil {
-		return fmt.Errorf("clear supply budgets: %w", err)
+	// One round trip. An empty release retires every previous supply cap.
+	if budgets == nil {
+		budgets = []SupplyBudget{}
 	}
-	for _, budget := range budgets {
-		if _, err := tx.Exec(ctx, `INSERT INTO olp.supply_budgets(owner_id,owner_kind,daily_cost_limit,monthly_cost_limit)
-VALUES($1,$2,$3::text::numeric,$4::text::numeric) ON CONFLICT (owner_id) DO NOTHING`,
-			budget.OwnerID, budget.Kind, budget.Daily, budget.Monthly); err != nil {
-			return fmt.Errorf("record supply budget: %w", err)
-		}
+	_, err := tx.Exec(ctx, `MERGE INTO olp.supply_budgets b
+ USING jsonb_to_recordset($1::jsonb) AS n(owner_id uuid, owner_kind text, daily numeric, monthly numeric)
+ ON b.owner_id=n.owner_id
+ WHEN MATCHED AND (b.owner_kind,b.daily_cost_limit,b.monthly_cost_limit)
+    IS DISTINCT FROM (n.owner_kind,n.daily,n.monthly) THEN
+   UPDATE SET owner_kind=n.owner_kind,daily_cost_limit=n.daily,monthly_cost_limit=n.monthly
+ WHEN NOT MATCHED BY TARGET THEN
+   INSERT (owner_id,owner_kind,daily_cost_limit,monthly_cost_limit)
+   VALUES (n.owner_id,n.owner_kind,n.daily,n.monthly)
+ WHEN NOT MATCHED BY SOURCE THEN DELETE`, budgets)
+	if err != nil {
+		return fmt.Errorf("synchronize supply budgets: %w", err)
 	}
 	return nil
 }

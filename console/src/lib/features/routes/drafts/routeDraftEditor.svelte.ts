@@ -18,6 +18,8 @@ import {
 } from '#lib/editing/concurrentEdit.js';
 import { guardUnsavedChanges } from '#lib/editing/unsavedChanges.js';
 import { overviewKeys } from '#lib/features/overview/api.js';
+import { emptyCursorHistory, resetCursor } from '#lib/listing/pagination.js';
+import { debouncedSearch } from '#lib/listing/search.svelte.js';
 import { ApiProblem, errorMessage, isEtagMismatch } from '#lib/management/http.js';
 import { validRouteSlug } from '#lib/routeIdentity.js';
 import { useRole } from '#lib/session/useRole.svelte.js';
@@ -27,7 +29,13 @@ import { discoveredOperations } from '../routing/inspectionDialects.js';
 import { emptyBehavior, parseSelectors, type RouteBehavior } from './routeBehavior.js';
 import { hydrateRouteBehavior, hydrateRouteTargets } from './routeDraftHydration.js';
 import { validateCreateRoute, validateReplaceRoute } from './routeDraftInput.js';
-import { newTarget, sharedOperations, toRouteModelOptions, type EditableTarget } from './routeTargetModel.js';
+import {
+  missingModelIDs,
+  newTarget,
+  sharedOperations,
+  toRouteModelOptions,
+  type EditableTarget
+} from './routeTargetModel.js';
 
 export class RouteDraftEditorState {
   private readonly action = useMutation<'slug' | 'overallTimeoutMs' | 'maxAttempts' | 'targets'>();
@@ -53,13 +61,24 @@ export class RouteDraftEditorState {
     if (this.isDraft) return this.access.allows('POST /api/v1/route-drafts/{draft_id}/activate');
     return this.published.data?.state === 'active' && this.access.allows('PUT /api/v1/routes/{route_id}');
   }
-  providerModels = createQuery(providerQueries.enabledModels);
+  modelSearch = $state('');
+  private appliedSearch = $state('');
+  modelPages = $state(emptyCursorHistory());
+  searchModels = debouncedSearch(() => {
+    this.appliedSearch = this.modelSearch.trim();
+    resetCursor(this.modelPages);
+  });
+  providerModels = createQuery(() => providerQueries.enabledModels(this.modelPages.cursor, this.appliedSearch));
   dialects = createQuery(() => routeQueries.dialects());
   operationOptions = $derived(discoveredOperations(this.dialects.data?.items ?? []));
-  modelOptions = $derived(toRouteModelOptions(this.providerModels.data ?? []));
   slug = $state('');
   projectId = $state('');
   targets = $state<EditableTarget[]>([]);
+  private missingModels = $derived(missingModelIDs(this.targets, this.providerModels.data?.items ?? []));
+  selectedModels = createQuery(() => providerQueries.selectedModels(this.missingModels));
+  modelOptions = $derived(
+    toRouteModelOptions([...(this.providerModels.data?.items ?? []), ...(this.selectedModels.data?.items ?? [])])
+  );
   private chosenOperations = $state<string[]>();
   private automaticOperations = $derived(sharedOperations(this.targets, this.modelOptions));
   get operations() {

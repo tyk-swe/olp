@@ -157,7 +157,7 @@ func (m *Manager) ExchangeMemberConsent(ctx context.Context, agent authority.Aut
 	if !isSubset(bounds.AllowedRoutes, row.routes) || !isSubset(bounds.Scopes, row.scopes) || !isSubset(bounds.AllowedToolsets, row.toolsets) || !isSubset(bounds.AllowedAgents, row.agents) {
 		return DelegationGrant{}, problem.Forbidden()
 	}
-	key, exists := m.currentAuthority().agentPrincipals[row.keyID]
+	key, exists := m.currentAuthority().agentPrincipal(row.keyID)
 	if !isDelegatingKey(key, exists, row.project) || !bounds.Allowed(agent, key, time.Now()) {
 		return DelegationGrant{}, ErrInvalidKey
 	}
@@ -211,7 +211,7 @@ func (m *Manager) authenticateDelegation(ctx context.Context, token, assertion s
 	if err := memberDelegationAllowed(ctx, tx, row.memberID, row.project); err != nil {
 		return nil, err
 	}
-	key, exists := m.currentAuthority().agentPrincipals[row.keyID]
+	key, exists := m.currentAuthority().agentPrincipal(row.keyID)
 	if !isDelegatingKey(key, exists, row.project) {
 		return nil, ErrInvalidKey
 	}
@@ -269,8 +269,8 @@ func (m *Manager) authorizeDelegatedTask(ctx context.Context, digest []byte, exp
 		return nil, err
 	}
 	auth := m.currentAuthority()
-	key, keyExists := auth.agentPrincipals[row.keyID]
-	owner, ownerExists := auth.agentPrincipals[expectedKey]
+	key, keyExists := auth.agentPrincipal(row.keyID)
+	owner, ownerExists := auth.agentPrincipal(expectedKey)
 	policy, principal, currentSnapshot, _, agentExists := auth.taskCapabilityPrincipal(row.agentID, row.revision, &row.expires)
 	agent := policy.TaskAuthority(authority.TaskDerivation{
 		Identity:         principal,

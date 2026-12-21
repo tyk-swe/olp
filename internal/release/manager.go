@@ -378,6 +378,13 @@ func (m *Manager) Authenticate(secret string) (*authority.Authority, error) {
 	if strings.IndexByte(presented[separator+1:], '_') >= 0 || record.authority.WorkloadIssuerID != nil || record.expiresAt != nil && !time.Now().Before(*record.expiresAt) || !hmac.Equal(record.digest, m.auth.Digest(secrets.APIKeyDigest, secret)) {
 		return nil, ErrInvalidKey
 	}
+	if record.authority.SnapshotID != a.id {
+		// An unchanged record can be shared across generations. Delegation
+		// checks the generation in which this particular lookup took place.
+		current := record.authority
+		current.SnapshotID = a.id
+		return &current, nil
+	}
 	return &record.authority, nil
 }
 

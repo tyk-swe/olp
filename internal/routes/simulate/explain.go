@@ -30,6 +30,7 @@ type simulationState struct {
 }
 
 type simulation struct {
+	preview previewState
 	*simulationState
 	snapshot            *routing.Snapshot
 	input               simulationInput
@@ -91,11 +92,18 @@ func (s *Server) newSimulation(state *simulationState, snapshot *routing.Snapsho
 		}, nil
 	}
 	var serving *release.Release
-	if workflow && key.ID != "" && s.config.Release != nil {
-		serving = s.config.Release()
+	preview := previewState{Source: "published", Published: snapshot.Generation.Ordinal}
+	if s.config.Release != nil {
+		if local := s.config.Release(); local != nil && local.ID != "" {
+			preview.Installed = &local.Sequence
+			// A stale local workflow resolver cannot attest the published toolset.
+			if workflow && key.ID != "" && local.ID == snapshot.Generation.ID && local.Sequence == snapshot.Generation.Ordinal {
+				serving = local
+			}
+		}
 	}
 	return &simulation{
-		simulationState: state, snapshot: snapshot, named: named, input: input, demand: demand, key: key,
+		preview: preview, simulationState: state, snapshot: snapshot, named: named, input: input, demand: demand, key: key,
 		semantic: semantic, region: s.config.Region, workflow: workflow, tools: s.config.Workflows, serving: serving,
 		strict:      sync.OnceValues(func() (*sample, error) { return decode(true) }),
 		transformed: sync.OnceValues(func() (*sample, error) { return decode(false) }),
@@ -150,6 +158,9 @@ func (s *Server) explain(state *simulationState, snapshot *routing.Snapshot, nam
 		if err != nil {
 			return nil, err
 		}
+	}
+	for i := range w.decisions {
+		w.decisions[i].Preview = &m.preview
 	}
 	return w.decisions, nil
 }

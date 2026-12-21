@@ -140,6 +140,9 @@ type asynchronousPlaneHealth struct {
 }
 
 type requestMetadataHealth struct {
+	CostAdmission                              string     `json:"cost_admission"`
+	CostGapWindow                              *string    `json:"cost_gap_window"`
+	CostGapUntil                               *time.Time `json:"cost_gap_until"`
 	RequestMetadataComplete                    bool       `json:"request_metadata_complete"`
 	RequestMetadataConsumer                    string     `json:"request_metadata_consumer"`
 	RequestMetadataConsumerPendingEvents       *int64     `json:"request_metadata_consumer_pending_events"`
@@ -251,6 +254,7 @@ func mediaDegraded(summary *jobs.Summary, gaps int64) bool {
 }
 
 type diagnostics struct {
+	budget   *completeness.BudgetHealth
 	media    *jobs.Summary
 	consumer *completeness.ConsumerStatus
 	epochs   *epochHealth
@@ -275,6 +279,12 @@ func diagnostic[T any](ctx context.Context, read func(context.Context) (T, error
 func collectDiagnostics(ctx context.Context, s *Sources) diagnostics {
 	now := time.Now()
 	return diagnostics{
+		budget: diagnostic(ctx, func(ctx context.Context) (completeness.BudgetHealth, error) {
+			if s.Limiter == nil {
+				return completeness.BudgetHealth{Status: "not_configured"}, nil
+			}
+			return completeness.ReadBudgetHealth(ctx, s.Store, s.Emitter)
+		}),
 		media: diagnostic(ctx, func(ctx context.Context) (jobs.Summary, error) {
 			return s.Media.Summary(ctx, now)
 		}),
@@ -340,6 +350,13 @@ func requestMetadata(store diagnostics, now time.Time, localComplete, expectsCon
 	health := requestMetadataHealth{
 		RequestMetadataComplete: localComplete && consumer != nil && (!expectsConsumer || consumer.Complete()) && epochs != nil && epochs.UnresolvedEpochs == 0,
 		RequestMetadataConsumer: string(completeness.ConsumerUnknown),
+	}
+	health.CostAdmission = "unknown"
+	if h := store.budget; h != nil {
+		health.CostAdmission, health.CostGapWindow, health.CostGapUntil = h.Status, h.Window, h.Until
+	}
+	if expectsConsumer && health.CostAdmission != "ready" {
+		health.RequestMetadataComplete = false
 	}
 	if epochs != nil {
 		health.RequestMetadataGatewayOpenEpochs = &epochs.OpenEpochs

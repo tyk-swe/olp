@@ -1,37 +1,4 @@
-import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
-
-const importPattern = /(?:^|\s)(?:([A-Za-z_][A-Za-z0-9_]*)\s+)?"github\.com\/tyk-swe\/olp\/internal\/access\/contract"/m;
-const scanRoots = ['cmd', 'internal', 'management', 'tests'];
-
-function walkGoFiles(dir, out = []) {
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    const full = join(dir, entry.name);
-    if (entry.isDirectory()) {
-      walkGoFiles(full, out);
-    } else if (entry.name.endsWith('.go') && full !== join('internal', 'access', 'contract', 'types.gen.go')) {
-      out.push(full);
-    }
-  }
-  return out;
-}
-
-function collectReferencedSymbols() {
-  const symbols = new Set();
-  for (const root of scanRoots) {
-    for (const file of walkGoFiles(root)) {
-      const source = readFileSync(file, 'utf8');
-      const match = importPattern.exec(source);
-      if (!match) continue;
-      const pkg = match[1] ?? 'contract';
-      const refPattern = new RegExp(`\\b${pkg}\\.([A-Z][A-Za-z0-9_]*)\\b`, 'g');
-      for (const ref of source.matchAll(refPattern)) {
-        symbols.add(ref[1]);
-      }
-    }
-  }
-  return symbols;
-}
+import { readFileSync, writeFileSync } from 'node:fs';
 
 function collectSchemaRefs(node, out) {
   if (!node || typeof node !== 'object') return;
@@ -50,17 +17,11 @@ function collectSchemaRefs(node, out) {
 const [inputPath, outputPath] = process.argv.slice(2);
 const doc = JSON.parse(readFileSync(inputPath, 'utf8'));
 const schemas = doc.components?.schemas ?? {};
-const schemaNames = Object.keys(schemas).sort((a, b) => b.length - a.length);
-const symbols = collectReferencedSymbols();
-
-const keep = new Set();
-for (const sym of symbols) {
-  if (sym in schemas) {
-    keep.add(sym);
-    continue;
-  }
-  const prefix = schemaNames.find((name) => sym.startsWith(name));
-  if (prefix) keep.add(prefix);
+// This reviewed list is independent of Go import aliases, tests and comments.
+const roots = JSON.parse(readFileSync('internal/access/contract/roots.json', 'utf8'));
+const keep = new Set(roots);
+for (const name of roots) {
+  if (!Object.hasOwn(schemas, name)) throw new Error(`Unknown management schema root: ${name}`);
 }
 
 const queue = [...keep];

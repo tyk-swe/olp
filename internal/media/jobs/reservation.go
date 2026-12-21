@@ -29,13 +29,12 @@ func (s *Store) Reserve(ctx context.Context, input Reservation) (Record, error) 
 	if _, err = tx.Exec(ctx, "SELECT id FROM olp.providers WHERE id = $1 FOR SHARE", input.ProviderID); err != nil {
 		return Record{}, storeError(err)
 	}
-	snapshot, err := releaseSnapshot(ctx, tx, input.RuntimeGenerationID)
-	if err != nil {
-		return Record{}, storeError(err)
-	}
-	pin, err := routing.DecodeReleasePin(snapshot, routing.ReleasePinIdentity{ProviderID: input.ProviderID, ProviderRevisionID: input.ProviderRevisionID, RouteSlug: input.RouteSlug, Model: input.UpstreamModel, SlotID: input.SlotID, CredentialID: input.CredentialVersionID})
-	if err != nil {
+	pin, err := readPin(ctx, tx, input.RuntimeGenerationID, routing.ReleasePinIdentity{ProviderID: input.ProviderID, ProviderRevisionID: input.ProviderRevisionID, RouteSlug: input.RouteSlug, Model: input.UpstreamModel, SlotID: input.SlotID, CredentialID: input.CredentialVersionID})
+	if errors.Is(err, routing.ErrReleasePin) {
 		return Record{}, invalid("the selected historical serving identity is unavailable")
+	}
+	if err != nil {
+		return Record{}, err
 	}
 	compatible, err := compatibleConfiguration(ctx, tx, input.ProviderRevisionID, input.ProviderID)
 	if err != nil {
