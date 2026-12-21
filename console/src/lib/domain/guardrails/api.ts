@@ -1,6 +1,7 @@
 import type { components } from '#lib/management/schema.js';
 import { apiClient } from '#lib/session/client.js';
 import { collectAll } from '#lib/management/pagination.js';
+import { queryOptions } from '@tanstack/svelte-query';
 
 export type Definition = components['schemas']['GuardrailResponse'];
 
@@ -16,4 +17,9 @@ export const guardrailKeys = {
   policies: () => [...root, 'policies'] as const,
   attachments: () => [...root, 'attachments'] as const,
   preview: <Input>(input: Input) => [...root, 'preview', input] as const
+};
+
+export const guardrailQueries = {
+  definitions: () =>
+    queryOptions({ queryKey: guardrailKeys.definitions(), queryFn: ({ signal }) => listDefinitions(signal) })
 };

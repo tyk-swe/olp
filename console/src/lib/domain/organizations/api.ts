@@ -2,6 +2,8 @@ import { projectKeys } from '#lib/domain/projects/api.js';
 import { apiClient } from '#lib/session/client.js';
 import { collectAll } from '#lib/management/pagination.js';
 import type { components } from '#lib/management/schema.js';
+import { namedOptions } from '#lib/domain/options.js';
+import { queryOptions } from '@tanstack/svelte-query';
 
 export type Organization = components['schemas']['Organization'];
 
@@ -18,3 +20,9 @@ export const organizationKeys = {
   projectMembers: (organizationId: string, projectId: string) =>
     [...root, organizationId, projectId, 'members'] as const
 };
+
+export const organizationQueries = {
+  all: () => queryOptions({ queryKey: organizationKeys.all, queryFn: ({ signal }) => listOrganizations(signal) })
+};
+
+export const organizationOptions = () => namedOptions(organizationQueries.all, 'GET /api/v1/organizations');

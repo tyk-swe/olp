@@ -9,7 +9,7 @@
   import { notify } from '#lib/components/toasts.svelte.js';
   import { useMutation } from '#lib/editing/action.svelte.js';
   import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
-  import { routeQueries } from '#lib/domain/routes/queries.js';
+  import { routeQueries } from '#lib/domain/routes/api.js';
   import { formatInteger, stateTitle } from '#lib/format.js';
   import { errorMessage } from '#lib/management/http.js';
   import NativeResourceFields from './NativeResourceFields.svelte';

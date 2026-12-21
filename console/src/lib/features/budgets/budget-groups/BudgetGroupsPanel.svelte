@@ -11,8 +11,7 @@
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { useServiceCapabilities } from '#lib/session/serviceCapabilities.svelte.js';
   import { retireBudgetGroup, createBudgetGroup, updateBudgetGroup } from '#lib/features/budgets/budget-groups/api.js';
-  import { type BudgetGroup } from '#lib/domain/budget-groups/api.js';
-  import { budgetGroupKeys } from '#lib/domain/budget-groups/api.js';
+  import { type BudgetGroup, budgetGroupKeys, budgetGroupQueries } from '#lib/domain/budget-groups/api.js';
   import { formatBudget, formatDate, formatInteger } from '#lib/format.js';
   import { useAction, useMutation } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
@@ -25,7 +24,6 @@
     type BudgetGroupField
   } from './budgetGroupDraft';
   import QueryView from '#lib/components/QueryView.svelte';
-  import { budgetGroupQueries } from '#lib/domain/budget-groups/queries.js';
 
   const create = useMutation<BudgetGroupField>();
   const edit = useAction<BudgetGroupField>();

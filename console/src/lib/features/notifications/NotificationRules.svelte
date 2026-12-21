@@ -27,8 +27,8 @@
     type RuleConfigurationDraft,
     type RuleField
   } from './ruleDraft';
-  import { apiKeyQueries } from '#lib/domain/api-keys/queries.js';
-  import { budgetGroupQueries } from '#lib/domain/budget-groups/queries.js';
+  import { apiKeyQueries } from '#lib/domain/api-keys/api.js';
+  import { budgetGroupQueries } from '#lib/domain/budget-groups/api.js';
   const queryClient = useQueryClient();
   let {
     canManage,

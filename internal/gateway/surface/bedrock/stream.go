@@ -13,6 +13,7 @@ import (
 	"github.com/aws/smithy-go/eventstream"
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
+	"github.com/tyk-swe/olp/internal/domain/protocols/awsframe"
 	"github.com/tyk-swe/olp/internal/domain/protocols/openai"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
@@ -198,7 +199,7 @@ func (s surface) relayStream(ctx context.Context, w http.ResponseWriter, x *kern
 }
 
 func (s surface) relayStreamFrame(ctx context.Context, w http.ResponseWriter, rc *http.ResponseController, encoder *eventstream.Encoder, x *kernel.Run, resp *kernel.PinnedResponse, limit int, st *bedrockStreamState) bool {
-	message, err := protocols.ReadBedrockEvent(resp.Body, limit)
+	message, err := awsframe.ReadEvent(resp.Body, limit)
 	if errors.Is(err, io.EOF) {
 		if !st.terminal {
 			st.failure = fault.ServerError(http.StatusBadGateway, "upstream_error", "The native stream ended without a terminal event.")

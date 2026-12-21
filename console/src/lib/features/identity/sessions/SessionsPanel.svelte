@@ -3,7 +3,7 @@
   import Button from '#lib/components/Button.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
-  import { userKeys } from '#lib/domain/users/api.js';
+  import { userKeys, userQueries } from '#lib/domain/users/api.js';
 
   import { createQuery, keepPreviousData } from '@tanstack/svelte-query';
   import Callout from '#lib/components/Callout.svelte';
@@ -14,7 +14,6 @@
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { emptyCursorHistory, resetCursor } from '#lib/listing/pagination.js';
   import { formatDate } from '#lib/format.js';
-  import { userQueries } from '#lib/domain/users/queries.js';
 
   const access = useRole();
   const canManage = $derived(holds(access.user, 'manage_sessions'));

@@ -6,8 +6,7 @@
   import PageHeader from '#lib/components/PageHeader.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import SavedFilters from '../SavedFilters.svelte';
-  import { requestQueries } from '#lib/domain/requests/queries.js';
-  import { requestKeys } from '#lib/domain/requests/api.js';
+  import { requestQueries, requestKeys } from '#lib/domain/requests/api.js';
 
   import RequestTimeline from '#lib/features/usage/history/RequestTimeline.svelte';
   import RequestResults from '#lib/features/usage/history/RequestResults.svelte';

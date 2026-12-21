@@ -1,6 +1,6 @@
 <script lang="ts">
   import { createQuery } from '@tanstack/svelte-query';
-  import { projectQueries } from '#lib/domain/projects/queries.js';
+  import { projectQueries } from '#lib/domain/projects/api.js';
   import QueryView from '#lib/components/QueryView.svelte';
   import Button from '#lib/components/Button.svelte';
   import InputField from '#lib/components/InputField.svelte';

@@ -1,7 +1,12 @@
 package connectors
 
 import (
+	"encoding/json"
+	"errors"
+	"github.com/tyk-swe/olp/internal/domain/operations/registry"
+	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -82,4 +87,158 @@ func (c Config) AWSService() string {
 		return service
 	}
 	return "bedrock"
+}
+
+func NormalizeTuningDatasetPrefixes(kind Kind, prefixes []string) ([]string, error) {
+	return normalizeVertexPrefixes(kind, prefixes, "dataset")
+}
+
+func NormalizeDocumentURIPrefixes(kind Kind, prefixes []string) ([]string, error) {
+	return normalizeVertexPrefixes(kind, prefixes, "document")
+}
+
+func normalizeVertexPrefixes(kind Kind, prefixes []string, subject string) ([]string, error) {
+	if len(prefixes) == 0 {
+		return nil, nil
+	}
+	if kind != KindVertexAI || len(prefixes) > 32 {
+		return nil, errors.New("use at most 32 " + subject + " URI prefixes on a Vertex connection")
+	}
+	normalized := make([]string, len(prefixes))
+	for i, prefix := range prefixes {
+		var err error
+		if normalized[i], err = normalizeBatchStoragePrefix(prefix, "gs"); err != nil {
+			return nil, err
+		}
+	}
+	slices.Sort(normalized)
+	return slices.Compact(normalized), nil
+}
+
+func (c Config) AllowsTuningDataset(uri string) bool {
+	return underAnyPrefix(c.TuningDatasetURIPrefixes, uri)
+}
+
+func (c Config) AllowsDocumentURI(uri string) bool {
+	return underAnyPrefix(c.DocumentURIPrefixes, uri)
+}
+
+func underAnyPrefix(prefixes []string, uri string) bool {
+	return slices.ContainsFunc(prefixes, func(prefix string) bool { return (BatchStorage{}).Contains(prefix, uri) })
+}
+
+var ErrAuthentication = errors.New("provider authentication failed")
+
+var ErrCredentialRejected error = rejected{}
+
+type rejected struct{}
+
+func (rejected) Error() string        { return ErrAuthentication.Error() }
+func (rejected) Is(target error) bool { return target == ErrAuthentication }
+
+type AuthMode string
+
+const (
+	AuthNone              AuthMode = "none"
+	AuthAPIKey            AuthMode = "api_key"
+	AuthHeaders           AuthMode = "headers"
+	AuthADC               AuthMode = "adc"
+	AuthServiceAccount    AuthMode = "service_account"
+	AuthAzureDefault      AuthMode = "azure_default"
+	AuthAzureClientSecret AuthMode = "azure_client_secret"
+	AuthDefaultChain      AuthMode = "default_chain"
+	AuthStatic            AuthMode = "static"
+	AuthIBMIAM            AuthMode = "ibm_iam"
+	AuthStaticCredential  AuthMode = "static_credential"
+	AuthGrant             AuthMode = "grant"
+)
+
+func SecretRequired(mode AuthMode) bool {
+	switch mode {
+	case AuthNone, AuthADC, AuthAzureDefault, AuthDefaultChain:
+		return false
+	default:
+		return true
+	}
+}
+
+func ValidateCredentialSource(source string, kind Kind, mode AuthMode) error {
+	switch source {
+	case "", "operator":
+		return nil
+	case "caller":
+		if kind != KindPlugin && (mode == AuthAPIKey || mode == AuthHeaders || mode == AuthStatic) {
+			return nil
+		}
+		return errors.New("Caller credentials require API-key, declared-header, or static AWS authentication on a built-in connector.")
+	default:
+		return errors.New("Choose operator or caller credentials.")
+	}
+}
+
+func defaultSchema(profileID, dialect, operation string) json.RawMessage {
+	codec, registered := registry.Lookup(dialect)
+	fields := map[string]any{}
+	for _, name := range defaultFields(dialect, operation) {
+		if profileID == "tgi-completions" && !slices.Contains(tgiCompletionFields, name) {
+			continue
+		}
+		fields[name] = defaultControlSchema(dialect, operation, name)
+		if field, found := codec.Defaults[name]; registered && found {
+			fields[name] = field.Schema
+		}
+	}
+	schema, _ := json.Marshal(map[string]any{"type": "object", "additionalProperties": false, "required": []string{"dialect"}, "properties": map[string]any{
+		"dialect": map[string]any{"const": dialect}, "values": map[string]any{"type": "object", "additionalProperties": false, "properties": fields}, "native_options": map[string]any{"type": "object", "description": "Operation payload extensions; routing, credentials and resource references are reserved."},
+	}})
+	return schema
+}
+
+func defaultControlSchema(dialect, operation, name string) map[string]any {
+	kind := defaultControlKind(operation, name)
+	schema := map[string]any{"title": name, "type": []string{kind, "null"}}
+	if operation == "translation" {
+		if name == "response_format" {
+			schema["enum"] = slices.Collect(func(yield func(any) bool) {
+				for _, format := range wire.TranslationResponseFormats() {
+					if !yield(format) {
+						return
+					}
+				}
+				yield(nil)
+			})
+		}
+		if name == "temperature" {
+			schema["minimum"], schema["maximum"] = 0, 1
+		}
+	}
+	if kind == "array" || kind == "object" {
+		schema["description"] = "Replaced atomically; never recursively merged."
+	}
+	if kind == "integer" {
+		schema["minimum"] = 1
+	}
+	if operation == "image_generation" && name == "output_compression" {
+		schema["type"] = []string{"integer", "null"}
+	}
+	if dialect == "openai-completions" {
+		switch name {
+		case "logprobs":
+			schema["type"], schema["minimum"], schema["maximum"] = []string{"integer", "null"}, 0, 5
+		case "best_of":
+			schema["type"], schema["minimum"] = []string{"integer", "null"}, 1
+		case "seed":
+			schema["type"] = []string{"integer", "null"}
+		case "max_tokens":
+			schema["minimum"] = 0
+		case "echo":
+			schema["type"] = []string{"boolean", "null"}
+		case "logit_bias":
+			schema["type"] = []string{"object", "null"}
+		case "stop":
+			schema["type"] = []string{"string", "array", "null"}
+			schema["items"] = map[string]any{"type": "string"}
+		}
+	}
+	return schema
 }

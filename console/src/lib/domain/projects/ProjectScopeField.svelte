@@ -1,7 +1,7 @@
 <script lang="ts">
   import { createQuery } from '@tanstack/svelte-query';
   import { useRole } from '#lib/session/useRole.svelte.js';
-  import { projectQueries } from './queries.js';
+  import { projectQueries } from './api.js';
 
   let {
     value = $bindable(''),

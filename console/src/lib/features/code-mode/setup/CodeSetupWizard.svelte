@@ -6,10 +6,10 @@
   import Dialog from '#lib/components/Dialog.svelte';
   import { resolve } from '$app/paths';
   import { confirmDiscardChanges } from '#lib/editing/unsavedChanges.js';
-  import { projectQueries } from '#lib/domain/projects/queries.js';
+  import { projectQueries } from '#lib/domain/projects/api.js';
   import RouteKey from './RouteKey.svelte';
-  import { apiKeyQueries } from '#lib/domain/api-keys/queries.js';
-  import { providerQueries } from '#lib/domain/providers/queries.js';
+  import { apiKeyQueries } from '#lib/domain/api-keys/api.js';
+  import { providerQueries } from '#lib/domain/providers/api.js';
   import { useMutation } from '#lib/editing/action.svelte.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { codeKeys, type CodeClient, type CodePool, type CodeRoute } from '#lib/features/code-mode/api.js';

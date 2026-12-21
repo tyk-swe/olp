@@ -12,7 +12,6 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/guardeval"
-	"github.com/tyk-swe/olp/internal/gateway/health"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
 	"github.com/tyk-swe/olp/internal/gateway/reasoning"
 	"github.com/tyk-swe/olp/internal/gateway/refs"
@@ -59,8 +58,8 @@ type Settlement struct {
 	Runtime  Runtime
 	business *telemetry.BusinessMetrics
 	cache    *respcache.Service
-	health   *health.Coordinator
 	recorder *events.Recorder
+	core     *core
 }
 
 // Finish emits the terminal envelope exactly once.

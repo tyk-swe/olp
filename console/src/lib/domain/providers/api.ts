@@ -4,6 +4,8 @@ import { apiClient } from '#lib/session/client.js';
 import { unwrap, unwrapPage, type CursorPage } from '#lib/management/http.js';
 import { PROVIDER_CREDENTIAL_PAGE_SIZE, PROVIDER_PAGE_SIZE } from '#lib/management/pageSizes.js';
 import { collectAll, collectCursorPages } from '#lib/management/pagination.js';
+import { namedOptions } from '#lib/domain/options.js';
+import { queryOptions } from '@tanstack/svelte-query';
 
 type Schemas = components['schemas'];
 
@@ -118,3 +120,40 @@ export const providerKeys = {
   networkCredentials: (id: string) => [...root, 'network-credentials', id] as const,
   billingImport: (id: string) => [...root, 'billing-import', id] as const
 };
+
+export const providerQueries = {
+  profiles: () =>
+    queryOptions({ queryKey: providerKeys.profiles(), queryFn: ({ signal }) => listProviderProfiles(signal) }),
+  enabledModels: () =>
+    queryOptions({
+      queryKey: providerKeys.enabledModels(),
+      queryFn: ({ signal }) => listProviderModelInventory(true, signal)
+    }),
+  all: () => queryOptions({ queryKey: providerKeys.all(), queryFn: ({ signal }) => listProviders(signal) }),
+  kinds: () =>
+    queryOptions({
+      queryKey: providerKeys.kinds(),
+      staleTime: Infinity,
+      gcTime: Infinity,
+      queryFn: ({ signal }) => listProviderKinds(signal)
+    }),
+  vendors: () =>
+    queryOptions({
+      queryKey: providerKeys.vendors(),
+      staleTime: Infinity,
+      gcTime: Infinity,
+      queryFn: ({ signal }) => listProviderVendors(signal)
+    }),
+  credentials: (providerId: string) =>
+    queryOptions({
+      queryKey: providerKeys.credentials(providerId),
+      queryFn: ({ signal }) => listProviderCredentials(providerId, signal)
+    }),
+  detail: (providerId: string) =>
+    queryOptions({
+      queryKey: providerKeys.detail(providerId),
+      queryFn: ({ signal }) => getProvider(providerId, signal)
+    })
+};
+
+export const providerOptions = () => namedOptions(providerQueries.all, 'GET /api/v1/providers');

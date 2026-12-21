@@ -9,7 +9,7 @@
   import QueryView from '#lib/components/QueryView.svelte';
   import SegmentedRadioGroup from '#lib/components/SegmentedRadioGroup.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
-  import { apiKeyQueries } from '#lib/domain/api-keys/queries.js';
+  import { apiKeyQueries } from '#lib/domain/api-keys/api.js';
   import { useMutation } from '#lib/editing/action.svelte.js';
   import { cursorPaginationProps, emptyCursorHistory, resetCursor } from '#lib/listing/pagination.js';
   import { errorMessage } from '#lib/management/http.js';

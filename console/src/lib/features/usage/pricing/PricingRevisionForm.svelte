@@ -4,11 +4,10 @@
   import FormField from '#lib/components/FormField.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
-  import { providerOptions } from '#lib/domain/providers/queries.js';
+  import { providerOptions, type ProviderKind, type ProviderVendor } from '#lib/domain/providers/api.js';
   import PriceFields from './PriceFields.svelte';
   import { OPERATION_KINDS } from '#lib/management/enums.js';
   import { stateTitle } from '#lib/format.js';
-  import type { ProviderKind, ProviderVendor } from '#lib/domain/providers/api.js';
   import type { PricingRevisionFormValues } from './pricingRevisionDraft.js';
 
   let {

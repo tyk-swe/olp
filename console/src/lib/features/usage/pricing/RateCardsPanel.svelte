@@ -14,9 +14,9 @@
   import { formatDate } from '#lib/format.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { useMutation } from '#lib/editing/action.svelte.js';
-  import { organizationQueries } from '#lib/domain/organizations/queries.js';
-  import { projectQueries } from '#lib/domain/projects/queries.js';
-  import { providerQueries } from '#lib/domain/providers/queries.js';
+  import { organizationQueries } from '#lib/domain/organizations/api.js';
+  import { projectQueries } from '#lib/domain/projects/api.js';
+  import { providerQueries } from '#lib/domain/providers/api.js';
   import {
     createRateCard,
     createRateCardRevision,

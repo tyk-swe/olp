@@ -1,8 +1,9 @@
-import { unwrap, unwrapPage } from '#lib/management/http.js';
-import type { CursorPage } from '#lib/management/http.js';
+import { unwrap, unwrapPage, type CursorPage } from '#lib/management/http.js';
 import { collectAll } from '#lib/management/pagination.js';
 import type { components } from '#lib/management/schema.js';
 import { apiClient } from '#lib/session/client.js';
+import { namedOptions } from '#lib/domain/options.js';
+import { queryOptions } from '@tanstack/svelte-query';
 
 type Schemas = components['schemas'];
 
@@ -67,3 +68,26 @@ export const projectKeys = {
   limitTemplates: (projectId: string) => [...root, 'limit-templates', projectId] as const,
   publication: (projectId: string) => ['model-catalog', 'publication', projectId] as const
 };
+
+export const projectQueries = {
+  routeGroups: (projectId: string) =>
+    queryOptions({
+      queryKey: projectKeys.routeGroups(projectId),
+      queryFn: ({ signal }) => getProjectRouteGroups(projectId, signal)
+    }),
+  all: () => queryOptions({ queryKey: projectKeys.all, queryFn: ({ signal }) => listProjects(signal) }),
+  memberships: () =>
+    queryOptions({
+      queryKey: projectKeys.memberships,
+      queryFn: ({ signal }) => listProjectMemberships(signal),
+      staleTime: 0,
+      gcTime: 0
+    }),
+  allMembers: (projectId: string) =>
+    queryOptions({
+      queryKey: projectKeys.allMembers(projectId),
+      queryFn: ({ signal }) => listAllProjectMembers(projectId, signal)
+    })
+};
+
+export const projectOptions = () => namedOptions(projectQueries.memberships, 'GET /api/v1/project-memberships');

@@ -1,5 +1,4 @@
-import type { Build, Manifest } from '#lib/domain/plugins/api.js';
-import { pluginKeys } from '#lib/domain/plugins/pluginKeys.js';
+import { type Build, type Manifest, pluginKeys } from '#lib/domain/plugins/api.js';
 import { queryOptions } from '@tanstack/svelte-query';
 import { createHeaders, mutationHeaders, unwrap } from '#lib/management/http.js';
 import type { components } from '#lib/management/schema.js';

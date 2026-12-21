@@ -18,6 +18,7 @@ import (
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/connectors/config"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
+	"github.com/tyk-swe/olp/internal/domain/protocols/awsframe"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/pinned"
@@ -131,7 +132,7 @@ func TestInvokeStream(t *testing.T) {
 				t.Fatalf("usage %+v", fact.Usage)
 			}
 			if tc.class == kernel.ClassUpstreamServer {
-				msg, err := protocols.ReadBedrockEvent(w.Body, 4096)
+				msg, err := awsframe.ReadEvent(w.Body, 4096)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -148,8 +149,8 @@ func TestInvokeStream(t *testing.T) {
 				if len(frame) < 12 {
 					continue
 				}
-				msg, err := protocols.ReadBedrockEvent(w.Body, 4096)
-				want, decodeErr := protocols.ReadBedrockEvent(bytes.NewReader(frame), 4096)
+				msg, err := awsframe.ReadEvent(w.Body, 4096)
+				want, decodeErr := awsframe.ReadEvent(bytes.NewReader(frame), 4096)
 				if err != nil || decodeErr != nil || !bytes.Equal(msg.Payload, want.Payload) || msg.Headers.Get(":event-type") != eventstream.StringValue("chunk") {
 					t.Fatalf("frame %s %v %v", msg.Payload, err, decodeErr)
 				}

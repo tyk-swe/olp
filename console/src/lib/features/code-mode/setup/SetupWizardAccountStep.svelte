@@ -1,6 +1,6 @@
 <script lang="ts">
   import { createQuery } from '@tanstack/svelte-query';
-  import { pluginQueries } from '#lib/domain/plugins/queries.js';
+  import { pluginQueries } from '#lib/domain/plugins/api.js';
   import QueryError from '#lib/components/QueryError.svelte';
   import InlinePluginSetup from './InlinePluginSetup.svelte';
   import { resolve } from '$app/paths';

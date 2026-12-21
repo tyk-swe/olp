@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/tyk-swe/olp/internal/domain/protocols"
+	"github.com/tyk-swe/olp/internal/domain/protocols/capture"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/tests/harness/golden"
 )
@@ -33,11 +33,11 @@ func captureEach(run func(output, tools bool) captured) captureModes {
 }
 
 func captureUnary(format wire.Format, body []byte, output, tools bool) captured {
-	return capturedOutcome(protocols.CaptureResponse(format, body, output, tools))
+	return capturedOutcome(capture.Response(format, body, output, tools))
 }
 
 func captureStream(format wire.Format, frames [][]byte, output, tools bool) captured {
-	stream := protocols.NewCaptureStream(format, eventLimit, output, tools)
+	stream := capture.NewStream(format, eventLimit, output, tools)
 	for index, frame := range frames {
 		if err := stream.Push(frame); err != nil {
 			return captured{Error: classify(err), RejectedFrame: index + 1}

@@ -1,4 +1,4 @@
-package protocols
+package capture
 
 import (
 	"bytes"
@@ -58,7 +58,7 @@ func TestCaptureCompleteNativeStreams(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			stream := NewCaptureStream(tc.family, 65536, true, true)
+			stream := NewStream(tc.family, 65536, true, true)
 			for _, f := range tc.frames {
 				frame := []byte("data: " + f + "\n\n")
 				original := string(frame)
@@ -88,7 +88,7 @@ func TestCaptureCompleteNativeStreams(t *testing.T) {
 }
 
 func TestCaptureCompletionStream(t *testing.T) {
-	stream := NewCaptureStream(wire.Completions, 1024, true, true)
+	stream := NewStream(wire.Completions, 1024, true, true)
 	for _, frame := range []string{
 		`{"choices":[{"index":0,"text":"he","finish_reason":""},{"index":1,"text":"world","finish_reason":"stop"}]}`,
 		`{"choices":[{"index":0,"text":"llo","finish_reason":"eos_token"}]}`,
@@ -109,7 +109,7 @@ func TestCaptureCompletionStream(t *testing.T) {
 	}
 }
 func TestCaptureBedrockCompleteStream(t *testing.T) {
-	stream := NewCaptureStream(wire.Bedrock, 65536, true, true)
+	stream := NewStream(wire.Bedrock, 65536, true, true)
 	for _, event := range [][2]string{
 		{"messageStart", `{"role":"assistant"}`},
 		{"contentBlockDelta", `{"contentBlockIndex":0,"delta":{"text":"secret"}}`},
@@ -140,7 +140,7 @@ func TestCaptureFragmentedChatToolNames(t *testing.T) {
 	for _, family := range []wire.Format{wire.Chat, wire.MistralFIM} {
 		for _, field := range []string{"tool_calls", "function_call"} {
 			t.Run(string(family)+"/"+field, func(t *testing.T) {
-				s := NewCaptureStream(family, 65536, false, true)
+				s := NewStream(family, 65536, false, true)
 				for i, name := range []string{"wea", "ther"} {
 					function := map[string]any{"name": name}
 					choice := map[string]any{"index": 0}
@@ -172,7 +172,7 @@ func TestCaptureFragmentedChatToolNames(t *testing.T) {
 
 func TestCaptureGeminiOptionalIdentities(t *testing.T) {
 	for _, same := range []bool{false, true} {
-		s := NewCaptureStream(wire.GeminiStream, 65536, true, true)
+		s := NewStream(wire.GeminiStream, 65536, true, true)
 		for i := range 3 {
 			argument := i
 			if same {
@@ -206,7 +206,7 @@ func TestCaptureGeminiOptionalIdentities(t *testing.T) {
 		}
 	}
 	for _, index := range []string{`null`, `"0"`, `-1`, `0.5`} {
-		s := NewCaptureStream(wire.GeminiStream, 65536, true, false)
+		s := NewStream(wire.GeminiStream, 65536, true, false)
 		_ = s.Push([]byte(`data: {"candidates":[{"index":` + index + `,"content":{"parts":[{"text":"bad"}]},"finishReason":"STOP"}]}` + "\n\n"))
 		if _, _, err := s.Finish(); err == nil {
 			t.Fatalf("accepted malformed explicit index %s", index)
@@ -216,7 +216,7 @@ func TestCaptureGeminiOptionalIdentities(t *testing.T) {
 
 func TestCaptureGeminiUnselectedOpaqueOutput(t *testing.T) {
 	for _, output := range []bool{false, true} {
-		s := NewCaptureStream(wire.GeminiStream, 65536, output, true)
+		s := NewStream(wire.GeminiStream, 65536, output, true)
 		_ = s.Push([]byte("data: " + `{"candidates":[{"content":{"parts":[{"inlineData":{"mimeType":"image/png","data":"opaque-sentinel"}},{"executableCode":{"language":"PYTHON","code":"opaque-sentinel"}},{"functionCall":{"name":"f","args":{"value":"secret"}}}]},"finishReason":"STOP"}]}` + "\n\n"))
 		text, calls, err := s.Finish()
 		if output {
@@ -256,7 +256,7 @@ func TestCaptureSupportedLifecycleAndFeedback(t *testing.T) {
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			s := NewCaptureStream(tc.family, 65536, true, true)
+			s := NewStream(tc.family, 65536, true, true)
 			for _, frame := range tc.frames {
 				if err := s.Push([]byte("data: " + frame + "\n\n")); err != nil {
 					t.Fatal(err)
@@ -269,7 +269,7 @@ func TestCaptureSupportedLifecycleAndFeedback(t *testing.T) {
 		})
 	}
 	for _, status := range []string{`null`, `123`, `"in_progress"`, `"failed"`} {
-		s := NewCaptureStream(wire.Responses, 65536, true, true)
+		s := NewStream(wire.Responses, 65536, true, true)
 		_ = s.Push([]byte(`data: {"type":"response.completed","response":{"status":` + status + `,"output":[]}}` + "\n\n"))
 		if _, _, err := s.Finish(); err == nil {
 			t.Fatalf("accepted invalid terminal status %s", status)
@@ -280,7 +280,7 @@ func TestCaptureSupportedLifecycleAndFeedback(t *testing.T) {
 		`{"promptFeedback":{"blockReason":"SAFETY"},"candidates":[{"content":{"parts":[{"text":"secret"}]},"finishReason":"STOP"}]}`,
 		`{"candidates":[{"content":{"parts":[{"text":"secret"}]},"finishReason":"SAFETY"}]}`,
 	} {
-		s := NewCaptureStream(wire.GeminiStream, 65536, true, true)
+		s := NewStream(wire.GeminiStream, 65536, true, true)
 		_ = s.Push([]byte("data: " + frame + "\n\n"))
 		if _, _, err := s.Finish(); err == nil {
 			t.Fatalf("accepted blocked Gemini response %s", frame)
@@ -294,7 +294,7 @@ func BenchmarkCaptureStreamSmallFragments(b *testing.B) {
 	b.ReportAllocs()
 	b.SetBytes(outputSize)
 	for b.Loop() {
-		s := NewCaptureStream(wire.Chat, 65536, true, false)
+		s := NewStream(wire.Chat, 65536, true, false)
 		for range outputSize / 4 {
 			if err := s.Push(frame); err != nil {
 				b.Fatal(err)
@@ -318,7 +318,7 @@ func TestCaptureUnaryNativeText(t *testing.T) {
 		{wire.CohereChat, `{"finish_reason":"COMPLETE","message":{"content":[{"type":"text","text":"secret"}]}}`},
 		{wire.MistralFIM, `{"choices":[{"finish_reason":"stop","message":{"content":"secret"}}]}`},
 	} {
-		text, _, err := CaptureResponse(tc.family, []byte(tc.body), true, true)
+		text, _, err := Response(tc.family, []byte(tc.body), true, true)
 		if err != nil || text != "secret" {
 			t.Fatalf("%s: %q %v", tc.family, text, err)
 		}
@@ -332,20 +332,20 @@ func TestCaptureMalformedNativeFieldTypes(t *testing.T) {
 		`{"choices":[{"index":0,"delta":{"content":"secret","content":"safe"},"finish_reason":"stop"}]}`,
 		`{"choices":[{"index":0,"delta":{"tool_calls":{}},"finish_reason":"stop"}]}`,
 	} {
-		s := NewCaptureStream(wire.Chat, 65536, true, true)
+		s := NewStream(wire.Chat, 65536, true, true)
 		_ = s.Push([]byte("data: " + raw + "\n\n"))
 		if _, _, err := s.Finish(); err == nil {
 			t.Fatal("malformed field accepted")
 		}
 	}
-	s := NewCaptureStream(wire.Responses, 65536, true, true)
+	s := NewStream(wire.Responses, 65536, true, true)
 	_ = s.Push([]byte("data: {\"type\":\"response.output_text.delta\",\"item_id\":\"m\",\"content_index\":0,\"delta\":\"partial\"}\n\n"))
 	_ = s.Push([]byte("data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"output\":[]}}\n\n"))
 	if _, _, err := s.Finish(); err == nil {
 		t.Fatal("terminal event completed an unfinished text item")
 	}
 	for _, raw := range []string{`{"choices":{}}`, `{"choices":[{"message":{"content":5}}]}`, `{"choices":[{"message":{"tool_calls":[{"function":{"name":"f","arguments":"{bad"}}]}}]}`} {
-		if _, _, err := CaptureResponse(wire.Chat, []byte(raw), true, true); err == nil {
+		if _, _, err := Response(wire.Chat, []byte(raw), true, true); err == nil {
 			t.Fatal("malformed unary content accepted")
 		}
 	}
@@ -353,7 +353,7 @@ func TestCaptureMalformedNativeFieldTypes(t *testing.T) {
 
 func TestCaptureResponsesReasoningTextEvents(t *testing.T) {
 	t.Parallel()
-	s := NewCaptureStream(wire.Responses, 65536, true, true)
+	s := NewStream(wire.Responses, 65536, true, true)
 	for _, frame := range []string{
 		`{"type":"response.reasoning_text.delta","item_id":"rs","output_index":0,"content_index":0,"delta":"pl"}`,
 		`{"type":"response.reasoning_text.done","item_id":"rs","output_index":0,"content_index":0,"text":"plan"}`,

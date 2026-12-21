@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { organizationQueries } from '#lib/domain/organizations/queries.js';
+import { organizationQueries } from '#lib/domain/organizations/api.js';
 import { routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
 import { clickButton, mountWithState, setFieldValue } from '#test/mount.js';

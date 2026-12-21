@@ -13,8 +13,7 @@
   import type { useMutation } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
   import ProjectScopeField from '#lib/domain/projects/ProjectScopeField.svelte';
-  import type { ProjectMembership } from '#lib/domain/projects/api.js';
-  import { projectOptions } from '#lib/domain/projects/queries.js';
+  import { type ProjectMembership, projectOptions } from '#lib/domain/projects/api.js';
   import { createExportSink, updateExportSink, type ExportSink } from './api';
   import { exportSinkDraft, validateExportSink, type ExportSinkField } from './exportSinkDraft';
   import { observabilityKeys } from './api';

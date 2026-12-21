@@ -7,7 +7,7 @@
   import EmptyState from '#lib/components/EmptyState.svelte';
   import QueryError from '#lib/components/QueryError.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
-  import { projectQueries } from '#lib/domain/projects/queries.js';
+  import { projectQueries } from '#lib/domain/projects/api.js';
   import { confirmDiscardChanges, guardUnsavedChanges } from '#lib/editing/unsavedChanges.js';
   import { authLifecycle } from '#lib/session/lifecycle.js';
   import { useRole } from '#lib/session/useRole.svelte.js';

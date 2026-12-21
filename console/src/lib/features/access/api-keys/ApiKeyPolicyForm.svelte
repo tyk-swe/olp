@@ -13,7 +13,7 @@
   const services = useServiceCapabilities();
   import { focusFormError, focusErrorSummary } from '#lib/editing/focusError.js';
   import { holdsIncompleteDateTime } from '#lib/editing/dateInput.js';
-  import { routeQueries } from '#lib/domain/routes/queries.js';
+  import { routeQueries } from '#lib/domain/routes/api.js';
 
   import { createQuery } from '@tanstack/svelte-query';
   import type { ApiKey } from '#lib/domain/api-keys/api.js';
@@ -30,7 +30,7 @@
   import ApiKeyRateFields from './ApiKeyRateFields.svelte';
   import ApiKeySpendingFields from './ApiKeySpendingFields.svelte';
   import ProjectScopeField from '#lib/domain/projects/ProjectScopeField.svelte';
-  import { budgetGroupQueries } from '#lib/domain/budget-groups/queries.js';
+  import { budgetGroupQueries } from '#lib/domain/budget-groups/api.js';
 
   let {
     editing,

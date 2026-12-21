@@ -9,7 +9,7 @@
   import { createQuery } from '@tanstack/svelte-query';
   import { page } from '$app/state';
   import { errorMessage } from '#lib/management/http.js';
-  import { projectQueries } from '#lib/domain/projects/queries.js';
+  import { projectQueries } from '#lib/domain/projects/api.js';
   import { agentQueries } from '#lib/features/agents/queries.js';
 
   const initialProject = page.url?.searchParams.get('project_id') ?? '';

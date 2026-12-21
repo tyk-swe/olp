@@ -3,16 +3,19 @@ package connectors
 import (
 	"errors"
 	"fmt"
+	"github.com/tyk-swe/olp/internal/domain/oif"
+	"github.com/tyk-swe/olp/internal/domain/protocols/openai"
+	"github.com/tyk-swe/olp/internal/domain/vendors"
+	"github.com/tyk-swe/olp/internal/platform/upstream"
+	"github.com/tyk-swe/olp/plugin/abi"
 	"maps"
+	"net/http"
 	"net/textproto"
 	"net/url"
 	"regexp"
 	"slices"
 	"strings"
 	"unicode"
-
-	"github.com/tyk-swe/olp/internal/platform/upstream"
-	"github.com/tyk-swe/olp/plugin/abi"
 )
 
 func (p *PluginProfile) Address(options map[string]string) string {
@@ -226,4 +229,107 @@ func (h hosting) uses(name string) bool {
 		}
 	}
 	return false
+}
+
+var declaredClasses = map[string]upstream.Class{
+	abi.ClassCredential:    upstream.Credential,
+	abi.ClassRateLimited:   upstream.RateLimit,
+	abi.ClassRetryable:     upstream.ServerError,
+	abi.ClassTerminal:      upstream.ClientError,
+	abi.ClassContentFilter: upstream.ContentFilter,
+}
+
+func parseClassification(declared []abi.FailureRule) ([]upstream.Rule, error) {
+	if len(declared) > 32 {
+		return nil, &ProfileError{Field: "hosting.classification", Message: "Declare at most 32 rules."}
+	}
+	var rules []upstream.Rule
+	for i, rule := range declared {
+		field := fmt.Sprintf("hosting.classification[%d]", i)
+		class, known := declaredClasses[rule.Class]
+		switch {
+		case rule.Status == 0 && rule.Code == "" && rule.Type == "":
+			return nil, &ProfileError{Field: field, Message: "Match a status, an error code or an error type."}
+		case rule.Status != 0 && (rule.Status < 400 || rule.Status > 599):
+			return nil, &ProfileError{Field: field + ".status", Message: "Match an unsuccessful status from 400 to 599."}
+		case !errorValue(rule.Code):
+			return nil, &ProfileError{Field: field + ".code", Message: "Match an error code of at most 256 characters without control characters."}
+		case !errorValue(rule.Type):
+			return nil, &ProfileError{Field: field + ".type", Message: "Match an error type of at most 256 characters without control characters."}
+		case !known:
+			return nil, &ProfileError{Field: field + ".class", Message: "Classify the failures as credential, rate_limited, retryable, terminal or content_filter."}
+		}
+		rules = append(rules, upstream.Rule{Status: rule.Status, Code: rule.Code, Type: rule.Type, Class: class})
+	}
+	return rules, nil
+}
+
+func errorValue(text string) bool {
+	return len(text) <= 256 && !strings.ContainsFunc(text, unicode.IsControl)
+}
+
+func (c Config) Classification() []upstream.Rule {
+	var rules []upstream.Rule
+	if c.Plugin != nil {
+		rules = slices.Clone(c.Plugin.hosting.classification)
+	}
+	for _, rule := range vendors.ErrorClassesFor(c.VendorID) {
+		rules = append(rules, upstream.Rule{Status: rule.Status, Type: rule.Type, Class: upstream.Class(rule.Class)})
+	}
+	if c.ProfileID == "gemini-decisions" {
+		return append(rules,
+			upstream.Rule{Status: http.StatusBadRequest, Code: "safety", Class: upstream.ContentFilter},
+			upstream.Rule{Status: http.StatusBadRequest, Code: "prohibited_content", Class: upstream.ContentFilter},
+			upstream.Rule{Status: http.StatusBadRequest, Code: "blocklist", Class: upstream.ContentFilter},
+			upstream.Rule{Status: http.StatusBadRequest, Code: "image_safety", Class: upstream.ContentFilter},
+			upstream.Rule{Status: http.StatusBadRequest, Code: "content_blocked", Class: upstream.ContentFilter},
+		)
+	}
+	return rules
+}
+
+const forcedStreaming oif.Origin = "hosting_streaming"
+
+func parseForceStreaming(declared abi.Profile) (bool, error) {
+	if !declared.Hosting.ForceStreaming {
+		return false, nil
+	}
+	if !aggregated(declared.Dialect) {
+		dialects := slices.DeleteFunc(PluginDialects(), func(dialect string) bool { return !aggregated(dialect) })
+		return false, &ProfileError{Field: "hosting.force_streaming", Message: "Force streaming only in a dialect whose streams OLP aggregates: " + strings.Join(dialects, ", ") + "."}
+	}
+	return true, nil
+}
+
+func aggregated(dialect string) bool {
+	family, ok := generationFamily(dialect)
+	return ok && openai.Aggregates(family)
+}
+
+func (c Config) ForcesStreaming() bool {
+	return c.Plugin.forcesStreaming()
+}
+
+func (c Config) StreamRequest(prepared oif.Prepared) (oif.Prepared, error) {
+	return c.Plugin.streamRequest(prepared, c.ProfileID)
+}
+
+func (p *PluginProfile) forcesStreaming() bool {
+	return p != nil && p.hosting.forceStreaming
+}
+
+func (p *PluginProfile) streamRequest(prepared oif.Prepared, profileID string) (oif.Prepared, error) {
+	if stream, _ := prepared.Document().Lookup("/stream"); !p.forcesStreaming() || stream.Raw() == "true" {
+		return prepared, nil
+	}
+	change := oif.Change{Pointer: "/stream", Value: "true", Origin: forcedStreaming, Reason: "forced upstream streaming of the plugin profile's hosting adaptation"}
+	document, err := oif.Apply(prepared.Document(), []oif.Change{change})
+	if err != nil {
+		return oif.Prepared{}, err
+	}
+	streamed, err := oif.PrepareDestination(prepared.Request(), prepared.Descriptor(), document, forcedStreaming, "forced upstream streaming of plugin profile "+profileID)
+	if err != nil {
+		return oif.Prepared{}, err
+	}
+	return streamed.WithProvenance(prepared.Provenance()...).WithProvenance(oif.Provenance{Pointer: change.Pointer, Origin: change.Origin, Reason: change.Reason}), nil
 }

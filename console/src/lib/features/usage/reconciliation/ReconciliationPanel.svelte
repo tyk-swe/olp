@@ -10,7 +10,7 @@
   import { apiClient } from '#lib/session/client.js';
   import { unwrap } from '#lib/management/http.js';
   import { usageKeys } from '#lib/features/usage/usage.js';
-  import { providerQueries } from '#lib/domain/providers/queries.js';
+  import { providerQueries } from '#lib/domain/providers/api.js';
 
   type ReconciliationReport = components['schemas']['ReconciliationReport'];
   type ReconciliationItem = ReconciliationReport['items'][number];

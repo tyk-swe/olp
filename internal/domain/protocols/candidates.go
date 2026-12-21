@@ -1,11 +1,12 @@
 package protocols
 
 import (
-	"slices"
-	"strings"
-
+	"bytes"
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
+	"slices"
+	"strings"
+	"sync"
 )
 
 func candidateField(family wire.Format) string {
@@ -281,4 +282,129 @@ func geminiFinish(reason string) string {
 		return "content_filter"
 	}
 	return "stop"
+}
+
+func (t *streamTranslator) refusalDelta(text string) error {
+	if text == "" {
+		return nil
+	}
+	if err := t.start(t.id); err != nil {
+		return err
+	}
+	t.refused = true
+	emitter, ok := t.emitter.(interface{ refusalDelta(string) error })
+	if !ok {
+		return t.textDelta(text)
+	}
+	if err := t.reserve(len(text)); err != nil {
+		return err
+	}
+	t.refusal.WriteString(text)
+	return emitter.refusalDelta(text)
+}
+
+func (t *chatEmitter) refusalDelta(text string) error {
+	return t.emitChatDeltaString("refusal", text)
+}
+
+func (t *responsesEmitter) refusalDelta(text string) error {
+	if t.refusalBlock == nil {
+		index := t.nextBlock
+		t.nextBlock++
+		t.refusalBlock = &index
+		item := Object{"id": raw("ref_" + t.id), "type": raw("message"), "role": raw("assistant"), "status": raw("in_progress"), "content": raw([]any{})}
+		if e := t.send("response.output_item.added", Object{"sequence_number": raw(t.nextSequence()), "type": raw("response.output_item.added"), "output_index": raw(index), "item": raw(item)}); e != nil {
+			return e
+		}
+		if e := t.send("response.content_part.added", Object{"sequence_number": raw(t.nextSequence()), "type": raw("response.content_part.added"), "output_index": raw(index), "item_id": raw("ref_" + t.id), "content_index": raw(0), "part": raw(Object{"type": raw("refusal"), "refusal": raw("")})}); e != nil {
+			return e
+		}
+	}
+	return t.send("response.refusal.delta", Object{"sequence_number": raw(t.nextSequence()), "type": raw("response.refusal.delta"), "item_id": raw("ref_" + t.id), "output_index": raw(*t.refusalBlock), "content_index": raw(0), "delta": raw(text)})
+}
+
+func (t *responsesEmitter) finishRefusal(index int, refusal string) (Object, error) {
+	if e := t.send("response.refusal.done", Object{"sequence_number": raw(t.nextSequence()), "type": raw("response.refusal.done"), "item_id": raw("ref_" + t.id), "output_index": raw(index), "content_index": raw(0), "refusal": raw(refusal)}); e != nil {
+		return nil, e
+	}
+	part := Object{"type": raw("refusal"), "refusal": raw(refusal)}
+	if e := t.send("response.content_part.done", Object{"sequence_number": raw(t.nextSequence()), "type": raw("response.content_part.done"), "item_id": raw("ref_" + t.id), "output_index": raw(index), "content_index": raw(0), "part": raw(part)}); e != nil {
+		return nil, e
+	}
+	return Object{"id": raw("ref_" + t.id), "type": raw("message"), "role": raw("assistant"), "status": raw("completed"), "content": raw([]Object{part})}, nil
+}
+
+var meaningfulParserPool = sync.Pool{
+	New: func() any { return new(oif.Parser) },
+}
+
+// MeaningfulFrame distinguishes model output from protocol setup, heartbeats,
+// and usage-only events. Performance measurements use delivered output only.
+func MeaningfulFrame(family wire.Format, frame []byte) bool {
+	p, _ := meaningfulParserPool.Get().(*oif.Parser)
+	defer meaningfulParserPool.Put(p)
+	for line := range bytes.SplitSeq(frame, []byte{'\n'}) {
+		if !bytes.HasPrefix(line, []byte("data:")) {
+			continue
+		}
+		data := bytes.TrimSpace(line[5:])
+		if len(data) == 0 || data[0] != '{' {
+			continue
+		}
+		doc, err := p.ParseBytesView(data, oif.Limits{AllowDuplicateKeys: true}, false)
+		if err != nil || doc.Root().Kind() != oif.Object {
+			continue
+		}
+		if meaningfulObject(family, doc.Root()) {
+			return true
+		}
+	}
+	return false
+}
+
+func meaningfulObject(family wire.Format, root oif.Value) bool {
+	switch family.Surface() {
+	case "anthropic":
+		delta := wire.Field(root, "delta")
+		block := wire.Field(root, "content_block")
+		return wire.StringValue(wire.Field(delta, "text")) != "" ||
+			wire.StringValue(wire.Field(delta, "partial_json")) != "" ||
+			wire.StringValue(wire.Field(block, "text")) != "" ||
+			wire.StringValue(wire.Field(block, "type")) == "tool_use"
+	case "gemini":
+		candidates := wire.Field(root, "candidates")
+		for i := range candidates.Len() {
+			content := wire.Field(candidates.Elem(i), "content")
+			parts := wire.Field(content, "parts")
+			for j := range parts.Len() {
+				part := parts.Elem(j)
+				if wire.Field(part, "thought").Raw() != "true" &&
+					(wire.StringValue(wire.Field(part, "text")) != "" || wire.Present(wire.Field(part, "functionCall"))) {
+					return true
+				}
+			}
+		}
+		return false
+	default:
+		if family == wire.Responses {
+			if wire.StringValue(wire.Field(root, "delta")) != "" {
+				return true
+			}
+			return wire.StringValue(wire.Field(wire.Field(root, "item"), "type")) == "function_call"
+		}
+		choices := wire.Field(root, "choices")
+		for i := range choices.Len() {
+			choice := choices.Elem(i)
+			if family == wire.Completions && wire.StringValue(wire.Field(choice, "text")) != "" {
+				return true
+			}
+			delta := wire.Field(choice, "delta")
+			if wire.StringValue(wire.Field(delta, "content")) != "" ||
+				wire.StringValue(wire.Field(delta, "refusal")) != "" ||
+				wire.Field(delta, "tool_calls").Len() > 0 {
+				return true
+			}
+		}
+		return false
+	}
 }

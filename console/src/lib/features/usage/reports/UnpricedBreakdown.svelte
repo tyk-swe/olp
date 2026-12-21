@@ -10,7 +10,7 @@
   import type { UsageFilters } from '#lib/domain/usage/api.js';
   import { unpricedBreakdown } from '#lib/features/usage/usage.js';
   import { usageKeys } from '#lib/features/usage/usage.js';
-  import { providerQueries } from '#lib/domain/providers/queries.js';
+  import { providerQueries } from '#lib/domain/providers/api.js';
 
   let { filters }: { filters: UsageFilters } = $props();
   const access = useRole();

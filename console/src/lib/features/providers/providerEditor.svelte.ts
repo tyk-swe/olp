@@ -17,7 +17,7 @@ import {
 } from '#lib/editing/concurrentEdit.js';
 import { errorMessage, fieldIssues, isEtagMismatch, type FieldIssue } from '#lib/management/http.js';
 import { listProviderModelPage, listProviderModelSnapshot } from '#lib/features/providers/models/models.js';
-import { providerKeys } from '#lib/domain/providers/api.js';
+import { providerKeys, providerQueries, type ProviderCredential } from '#lib/domain/providers/api.js';
 import { refreshProviderChange, refreshProviderReceipt, type ProviderChangeReceipt } from './providerChanges';
 import {
   validateProviderSettings,
@@ -32,8 +32,6 @@ import type { ProviderWrite } from './providerWrite';
 import * as lifecycleActions from './providerLifecycleActions';
 import * as credentialActions from '#lib/features/providers/credentials/providerCredentialActions.js';
 import * as modelActions from '#lib/features/providers/models/providerModelActions.js';
-import { providerQueries } from '#lib/domain/providers/queries.js';
-import type { ProviderCredential } from '#lib/domain/providers/api.js';
 
 export class ProviderEditor {
   private readonly queryClient = useQueryClient();

@@ -1,7 +1,6 @@
 <script lang="ts">
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
-  import { pluginQueries, activeBuilds } from '#lib/domain/plugins/queries.js';
-  import { pluginKeys } from '#lib/domain/plugins/pluginKeys.js';
+  import { pluginQueries, activeBuilds, pluginKeys } from '#lib/domain/plugins/api.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { useMutation } from '#lib/editing/action.svelte.js';
   import { formatDate } from '#lib/format.js';

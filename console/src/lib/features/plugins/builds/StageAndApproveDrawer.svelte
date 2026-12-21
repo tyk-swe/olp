@@ -14,8 +14,7 @@
   import { useMutation } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
   import { formatBytes, stateTitle } from '#lib/format.js';
-  import type { Build } from '#lib/domain/plugins/api.js';
-  import { activeBuilds, pluginQueries } from '#lib/domain/plugins/queries.js';
+  import { type Build, activeBuilds, pluginQueries } from '#lib/domain/plugins/api.js';
   import NetworkAccess from './NetworkAccess.svelte';
   import ManifestTable from './ManifestTable.svelte';
   import { approveStage, isStaging, startStage, stageQuery } from './api.js';

@@ -2,11 +2,8 @@ package kernel
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
-	"io"
-	"net/http"
-	"time"
-
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
@@ -15,6 +12,12 @@ import (
 	"github.com/tyk-swe/olp/internal/providers/invoke"
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/routing"
+	"github.com/tyk-swe/olp/internal/usage"
+	"io"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
 )
 
 const StateRouteHeader = "X-OLP-Route"
@@ -94,7 +97,7 @@ type pinQuery struct {
 }
 
 func (s *Retained) SelectBoundPinSurface(ctx context.Context, x *Run, query PinQuery) (*Pin, *fault.Error) {
-	if e := s.plan.CheckRouteFidelity(ctx, query.Route); e != nil {
+	if e := s.core.plan.CheckRouteFidelity(ctx, query.Route); e != nil {
 		return nil, e
 	}
 	if e := x.CheckBody(query.Route); e != nil {
@@ -122,7 +125,7 @@ func (s *Retained) SelectBoundPinSurface(ctx context.Context, x *Run, query PinQ
 }
 
 func (q pinQuery) selectPlan(ctx context.Context) (routing.Plan, *fault.Error) {
-	options := q.retained.plan.selectionOptions(ctx, q.x)
+	options := q.retained.core.plan.selectionOptions(ctx, q.x)
 	options.Prepare = func(p routing.Provider, t routing.Target) (*routing.CandidatePreparation, error) {
 		return q.prepareCandidate(ctx, p, t)
 	}
@@ -206,7 +209,7 @@ func (q pinQuery) admitPinnedSlot(ctx context.Context, attempt routing.Attempt, 
 		if !q.slotMatches(ctx, attempt, &provider, slot) {
 			continue
 		}
-		gate := q.retained.executor.gateAttempt(ctx, q.x, attempt, &provider, slot, q.Demand, deadline)
+		gate := q.retained.core.executor.gateAttempt(ctx, q.x, attempt, &provider, slot, q.Demand, deadline)
 		switch gate.verdict {
 		case gateAdmitted:
 			return &Pin{Binding: pinned.Binding{Target: target, Provider: provider, Attempt: attempt, Slot: *slot, Model: attempt.UpstreamModel}, Hold: gate.hold}, nil
@@ -226,7 +229,7 @@ func (q pinQuery) slotMatches(ctx context.Context, attempt routing.Attempt, prov
 	if !q.qualifiesSlot(provider, slot, attempt.UpstreamModel) {
 		return false
 	}
-	return q.retained.plan.slotAvailable(q.x, attempt, provider, slot) && !q.retained.health.Cooling(ctx, provider.ID, slot)
+	return q.retained.core.plan.slotAvailable(q.x, attempt, provider, slot) && !q.retained.core.health.Cooling(ctx, provider.ID, slot)
 }
 
 func (q pinQuery) qualifiesSlot(provider *routing.Provider, slot *routing.Slot, model string) bool {
@@ -267,7 +270,7 @@ func (s *Retained) ReserveStateAndSlot(ctx context.Context, x *Run, authority ke
 	if p.Hold != nil {
 		return nil
 	}
-	gate := s.executor.gateSlot(ctx, &p.Provider, &p.Slot, quota.CombinedDemand(quota.ResourceEstimate), s.Now().Add(overall), "", "", 0)
+	gate := s.core.executor.gateSlot(ctx, &p.Provider, &p.Slot, quota.CombinedDemand(quota.ResourceEstimate), s.Now().Add(overall), "", "", 0)
 	if gate.verdict != gateAdmitted {
 		return gateError(gate)
 	}
@@ -280,4 +283,93 @@ func (s *Settlement) ResourceSettle(ctx context.Context, x *Run, p *Pin) {
 		s.SettlePinnedHold(ctx, p.Hold)
 	}
 	s.reconcile(ctx, x, nil)
+}
+
+func gateError(gate gateResult) *fault.Error {
+	switch gate.verdict {
+	case gateRejected:
+		return gate.rejection.Fault()
+	case gateExpired:
+		return (&AttemptFailure{class: ClassTimeout}).Fault()
+	}
+	return fault.ServerError(http.StatusServiceUnavailable, "upstream_unavailable", "The pinned credential cannot currently serve this object.")
+}
+
+func (s *Settlement) WriteStateJSON(w http.ResponseWriter, x *Run, body []byte, exchanges ...*PinnedExchange) {
+	s.WriteStateJSONStatus(w, x, body, http.StatusOK, exchanges...)
+}
+
+func (s *Settlement) WriteStateJSONStatus(w http.ResponseWriter, x *Run, body []byte, status int, exchanges ...*PinnedExchange) {
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(fault.ResponseWriteTimeout))
+	if body != nil {
+		w.Header().Set("Content-Type", "application/json")
+	}
+	x.ResponseHeaders(w.Header(), false)
+	w.WriteHeader(status)
+	n, err := w.Write(body)
+	if err == nil && n == len(body) {
+		err = http.NewResponseController(w).Flush()
+	}
+	if err != nil || n != len(body) {
+		x.Accounting.Failure = fault.ServerError(http.StatusBadGateway, "client_delivery_failed", "The resource result could not be delivered.")
+		for _, exchange := range exchanges {
+			exchange.Delivery(DeliveryState(n))
+		}
+		s.Finish(x, &Outcome{Err: x.Accounting.Failure, Committed: true, Cancelled: true}, 0)
+		return
+	}
+	if n > 0 {
+		x.Delivered(s.Now())
+	}
+	for _, exchange := range exchanges {
+		exchange.Delivery(usage.ClientTerminal)
+	}
+	s.Finish(x, &Outcome{Committed: true}, status)
+}
+
+func ListArgs(r *http.Request) (int, string, *fault.Error) {
+	limit := 20
+	if raw := r.URL.Query().Get("limit"); raw != "" {
+		parsed, err := strconv.Atoi(raw)
+		if err != nil || parsed < 1 || parsed > maxResourceList {
+			param := "limit"
+			return 0, "", fault.InvalidRequest("invalid_value", "limit must be an integer between 1 and 100.", &param)
+		}
+		limit = parsed
+	}
+	after := r.URL.Query().Get("after")
+	if after != "" && !strings.Contains(after, "_") {
+		param := "after"
+		return 0, "", fault.InvalidRequest("invalid_value", "after must be a gateway object identifier.", &param)
+	}
+	return limit, after, nil
+}
+
+func (e *PinnedExchange) CompleteRetainedControl() {
+	if e.request.Bindings.retainedAdmission != nil {
+		e.ObserveTokenlessUsage()
+	}
+	e.Complete(ClassSuccess)
+}
+
+func (s *Settlement) DeliverResourceContent(ctx context.Context, w http.ResponseWriter, x *Run, exchange *PinnedExchange, reader io.Reader, expected int64, failureMessage string) {
+	x.ResponseHeaders(w.Header(), false)
+	w.WriteHeader(http.StatusOK)
+	written, err := io.Copy(w, reader)
+	if err != nil || written != expected || http.NewResponseController(w).Flush() != nil {
+		exchange.Delivery(DeliveryState(written))
+		x.Accounting.Failure = fault.ServerError(http.StatusBadGateway, "client_delivery_failed", failureMessage)
+		s.finishContext(ctx, x, &Outcome{Err: x.Accounting.Failure, Committed: true, Cancelled: true}, x.Accounting.Failure.Status)
+		return
+	}
+	if written > 0 {
+		x.Delivered(s.Now())
+	}
+	exchange.Delivery(usage.ClientTerminal)
+	s.finishContext(ctx, x, &Outcome{Committed: true}, http.StatusOK)
+}
+
+func MustJSON(value any) []byte {
+	out, _ := json.Marshal(value)
+	return out
 }

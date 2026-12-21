@@ -8,7 +8,7 @@
   import NativeValueField from './NativeValueField.svelte';
   import { pluginOptionFields, pluginProfileGroups } from './profiles.js';
   import { type ProviderProfilePlugin } from './providerProfiles.js';
-  import { providerQueries } from '#lib/domain/providers/queries.js';
+  import { providerQueries } from '#lib/domain/providers/api.js';
   import { selectPluginProfile, type ProviderEditValues } from '#lib/features/providers/providerEditor.js';
 
   let {

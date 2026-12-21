@@ -1,8 +1,8 @@
 <script lang="ts">
   import type { EntitySource } from '#lib/components/entityOptions.js';
-  import { budgetGroupOptions } from '#lib/domain/budget-groups/queries.js';
-  import { organizationOptions } from '#lib/domain/organizations/queries.js';
-  import { projectOptions } from '#lib/domain/projects/queries.js';
+  import { budgetGroupOptions } from '#lib/domain/budget-groups/api.js';
+  import { organizationOptions } from '#lib/domain/organizations/api.js';
+  import { projectOptions } from '#lib/domain/projects/api.js';
   import { createQuery, keepPreviousData, useQueryClient } from '@tanstack/svelte-query';
   import { formatDate, stateTitle } from '#lib/format.js';
   import { useRole } from '#lib/session/useRole.svelte.js';

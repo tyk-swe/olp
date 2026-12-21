@@ -1,4 +1,4 @@
-package protocols
+package capture
 
 import (
 	"bytes"
@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
+	"github.com/tyk-swe/olp/internal/domain/protocols/awsframe"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 )
 
@@ -18,9 +19,9 @@ type capturePart struct {
 	done       bool
 }
 
-// CaptureStream assembles complete fields by native identity. It never holds
+// Stream assembles complete fields by native identity. It never holds
 // response frames and never modifies bytes delivered to the inference caller.
-type CaptureStream struct {
+type Stream struct {
 	family               wire.Format
 	limit                int
 	output, tools        bool
@@ -37,11 +38,11 @@ type CaptureStream struct {
 	captureReader
 }
 
-func NewCaptureStream(f wire.Format, limit int, output, tools bool) *CaptureStream {
-	return &CaptureStream{family: f, limit: limit, output: output, tools: tools, text: map[string]*capturePart{}, calls: map[string]*capturePart{}, groups: map[string]bool{}}
+func NewStream(f wire.Format, limit int, output, tools bool) *Stream {
+	return &Stream{family: f, limit: limit, output: output, tools: tools, text: map[string]*capturePart{}, calls: map[string]*capturePart{}, groups: map[string]bool{}}
 }
 
-func (s *CaptureStream) setGroup(id string, done bool) {
+func (s *Stream) setGroup(id string, done bool) {
 	if _, exists := s.groups[id]; exists {
 		s.groups[id] = done
 		return
@@ -49,7 +50,7 @@ func (s *CaptureStream) setGroup(id string, done bool) {
 	s.groups[strings.Clone(id)] = done
 }
 
-func (s *CaptureStream) part(id string, tool bool) *capturePart {
+func (s *Stream) part(id string, tool bool) *capturePart {
 	parts, order := s.text, &s.textOrder
 	if tool {
 		parts, order = s.calls, &s.callOrder
@@ -73,7 +74,7 @@ func (s *CaptureStream) part(id string, tool bool) *capturePart {
 	return p
 }
 
-func (s *CaptureStream) add(id, value string, tool, snapshot bool) {
+func (s *Stream) add(id, value string, tool, snapshot bool) {
 	if s.invalid || (tool && !s.tools) || (!tool && !s.output) {
 		return
 	}
@@ -116,14 +117,14 @@ func (s *CaptureStream) add(id, value string, tool, snapshot bool) {
 	_ = s.bounds()
 }
 
-func (s *CaptureStream) existingPart(id string, tool bool) *capturePart {
+func (s *Stream) existingPart(id string, tool bool) *capturePart {
 	if tool {
 		return s.calls[id]
 	}
 	return s.text[id]
 }
 
-func (s *CaptureStream) addSize(tool bool, delta int) {
+func (s *Stream) addSize(tool bool, delta int) {
 	if tool {
 		s.toolSize += delta
 		return
@@ -131,7 +132,7 @@ func (s *CaptureStream) addSize(tool bool, delta int) {
 	s.textSize += delta
 }
 
-func (s *CaptureStream) tool(id, name, args string, snapshot, done bool) {
+func (s *Stream) tool(id, name, args string, snapshot, done bool) {
 	if s.invalid || !s.tools {
 		return
 	}
@@ -155,7 +156,7 @@ func (s *CaptureStream) tool(id, name, args string, snapshot, done bool) {
 	p.done = p.done || done
 }
 
-func (s *CaptureStream) done(id string) {
+func (s *Stream) done(id string) {
 	if p := s.text[id]; p != nil {
 		p.done = true
 	}
@@ -164,7 +165,7 @@ func (s *CaptureStream) done(id string) {
 	}
 }
 
-func (s *CaptureStream) bounds() error {
+func (s *Stream) bounds() error {
 	if s.invalid || s.textSize > s.limit || s.toolSize > s.limit || len(s.groups) > 2048 {
 		s.invalid = true
 		return errCaptureStream
@@ -184,7 +185,7 @@ func trimASCII(b []byte) []byte {
 	return b[start:end]
 }
 
-func (s *CaptureStream) Push(frame []byte) error {
+func (s *Stream) Push(frame []byte) error {
 	if s.invalid {
 		return errCaptureStream
 	}
@@ -227,8 +228,8 @@ func (s *CaptureStream) Push(frame []byte) error {
 	return s.bounds()
 }
 
-func (s *CaptureStream) pushBedrock(frame []byte) error {
-	m, err := ReadBedrockEvent(bytes.NewReader(frame), len(frame))
+func (s *Stream) pushBedrock(frame []byte) error {
+	m, err := awsframe.ReadEvent(bytes.NewReader(frame), len(frame))
 	if err != nil {
 		s.invalid = true
 		return errCaptureStream
@@ -248,7 +249,7 @@ func (s *CaptureStream) pushBedrock(frame []byte) error {
 	return s.bounds()
 }
 
-func (s *CaptureStream) addSmallText(idx int, id, value string) {
+func (s *Stream) addSmallText(idx int, id, value string) {
 	if s.invalid || !s.output || value == "" {
 		return
 	}
@@ -273,7 +274,7 @@ func (s *CaptureStream) addSmallText(idx int, id, value string) {
 	}
 }
 
-func (s *CaptureStream) pushSSEEvent(event []byte) error {
+func (s *Stream) pushSSEEvent(event []byte) error {
 	data, found := captureEventData(event)
 	if !found {
 		return nil
@@ -281,7 +282,7 @@ func (s *CaptureStream) pushSSEEvent(event []byte) error {
 	return s.pushSSEData(data, true)
 }
 
-func (s *CaptureStream) pushSSEData(data []byte, validUTF8 bool) error {
+func (s *Stream) pushSSEData(data []byte, validUTF8 bool) error {
 	if len(data) == 6 && string(data) == "[DONE]" {
 		if s.family == wire.Completions || s.family == wire.Chat || s.family == wire.MistralFIM {
 			if len(s.groups) == 0 {
@@ -359,7 +360,7 @@ func captureEventData(event []byte) ([]byte, bool) {
 	return first, found
 }
 
-func (s *CaptureStream) Finish() (string, []json.RawMessage, error) {
+func (s *Stream) Finish() (string, []json.RawMessage, error) {
 	if s.bounds() != nil {
 		return "", nil, errCaptureStream
 	}

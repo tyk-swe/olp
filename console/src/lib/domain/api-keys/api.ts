@@ -2,6 +2,7 @@ import type { components } from '#lib/management/schema.js';
 import { apiClient } from '#lib/session/client.js';
 import { unwrap, unwrapPage, type CursorPage } from '#lib/management/http.js';
 import { collectAll } from '#lib/management/pagination.js';
+import { queryOptions } from '@tanstack/svelte-query';
 
 export type ApiKey = components['schemas']['ApiKeyDetailResponse'];
 
@@ -33,4 +34,8 @@ export const apiKeyKeys = {
   detail: (id: string) => [...root, 'detail', id] as const,
   page: (cursor?: string, createdBy?: string) => [...root, 'page', createdBy ?? 'all', cursor ?? 'first'] as const,
   pauseRollout: (id: string) => [...root, 'pause-rollout', id] as const
+};
+
+export const apiKeyQueries = {
+  all: () => queryOptions({ queryKey: apiKeyKeys.list(), queryFn: ({ signal }) => listApiKeys(signal) })
 };

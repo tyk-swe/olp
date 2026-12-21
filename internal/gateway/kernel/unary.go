@@ -181,7 +181,7 @@ func (s *Planner) prepareUnary(ctx context.Context, x *Run) *fault.Error {
 
 // planUnary plans x.route for a registered native operation.
 func (s *Planner) planUnary(ctx context.Context, x *Run) *fault.Error {
-	if e := s.bindGuardrails(ctx, x); e != nil {
+	if e := s.core.inference.bindGuardrails(ctx, x); e != nil {
 		return e
 	}
 	if e := s.CheckRouteFidelity(ctx, x.Plan.Leg.Route); e != nil {
@@ -221,7 +221,7 @@ func (s *Inference) serveUnary(w http.ResponseWriter, r *http.Request, x *Run) (
 	if e != nil {
 		return fail(e)
 	}
-	if e = s.plan.prepareUnary(r.Context(), x); e != nil {
+	if e = s.core.plan.prepareUnary(r.Context(), x); e != nil {
 		return fail(e)
 	}
 	x.Input.estimate = requestEstimate(x)
@@ -232,7 +232,7 @@ func (s *Inference) serveUnary(w http.ResponseWriter, r *http.Request, x *Run) (
 		return fail(e)
 	}
 	admitted := x.admissionLimits(x.Caller.authority)
-	e = s.admitCacheAware(ctx, x, admitted, quota.KeyReservationEstimate(x.Input.estimate, s.plan.dispatchableAttempts(x)), overall, s.plan.costReservation(x, admitted))
+	e = s.admitCacheAware(ctx, x, admitted, quota.KeyReservationEstimate(x.Input.estimate, s.core.plan.dispatchableAttempts(x)), overall, s.core.plan.costReservation(x, admitted))
 	if e != nil {
 		return fail(e)
 	}
@@ -241,7 +241,7 @@ func (s *Inference) serveUnary(w http.ResponseWriter, r *http.Request, x *Run) (
 		s.recordCacheHit(x)
 		result.Result.Body = x.Accounting.cache.Completion().Body
 	} else {
-		result = s.executor.runUnaryAttempts(ctx, x)
+		result = s.core.executor.runUnaryAttempts(ctx, x)
 	}
 	x.Accounting.cache.SetBody(result.Result.Body)
 	if result.Err != nil {

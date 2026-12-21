@@ -5,7 +5,7 @@
   import Callout from '#lib/components/Callout.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import EntityPicker from '#lib/components/EntityPicker.svelte';
-  import { personOptions } from '#lib/domain/users/queries.js';
+  import { personOptions } from '#lib/domain/users/api.js';
   import { confirmAction } from '#lib/components/confirm.js';
   import PageHeader from '#lib/components/PageHeader.svelte';
   import { useMutation } from '#lib/editing/action.svelte.js';
@@ -15,7 +15,7 @@
   import ApiKeyTable from './ApiKeyTable.svelte';
   import { useServiceCapabilities } from '#lib/session/serviceCapabilities.svelte.js';
   const services = useServiceCapabilities();
-  import { apiKeyKeys } from '#lib/domain/api-keys/api.js';
+  import { apiKeyKeys, listApiKeyPage, type ApiKey } from '#lib/domain/api-keys/api.js';
   import { overviewKeys } from '#lib/features/overview/api.js';
 
   import { goto } from '$app/navigation';
@@ -33,7 +33,6 @@
     rotateApiKey,
     type ApiKeySecret
   } from '#lib/features/access/api-keys/api.js';
-  import { listApiKeyPage, type ApiKey } from '#lib/domain/api-keys/api.js';
   import SecretDialog from '#lib/components/SecretDialog.svelte';
   import CursorPagination from '#lib/components/CursorPagination.svelte';
   import type { ApiKeyListState } from '#lib/features/access/api-keys/apiKeyListState.js';

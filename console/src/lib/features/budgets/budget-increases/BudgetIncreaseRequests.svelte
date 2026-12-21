@@ -1,29 +1,52 @@
 <script lang="ts">
   import EntityPicker from '#lib/components/EntityPicker.svelte';
-  import { projectOptions } from '#lib/domain/projects/queries.js';
+  import { projectOptions } from '#lib/domain/projects/api.js';
   import { createQuery, keepPreviousData, useQueryClient } from '@tanstack/svelte-query';
   import { formatDate, stateTitle } from '#lib/format.js';
   import FormField from '#lib/components/FormField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import InputField from '#lib/components/InputField.svelte';
+  import { normalizeDecimal, validated, type Validation } from '#lib/editing/validation.js';
   import { useMutation } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import {
     approveIncreaseRequest,
+    budgetIncreaseKeys,
     createIncreaseRequest,
     declineIncreaseRequest,
     listIncreaseRequests,
-    type BudgetIncreaseRequest
+    type BudgetIncreaseRequest,
+    type IncreaseRequestInput
   } from './api';
-  import {
-    increaseRequestDraft,
-    increaseRequestServerFields,
-    validateIncreaseRequest,
-    type IncreaseRequestField
-  } from './increaseRequestDraft';
-  import { budgetIncreaseKeys } from './api';
-  import { budgetWindowLabels } from './increaseDraft';
+  import { amountError, budgetWindowLabels } from './increaseDraft';
+
+  type IncreaseRequestField = keyof IncreaseRequestInput;
+  const increaseRequestServerFields: Readonly<Record<string, IncreaseRequestField>> = {
+    project_id: 'project_id',
+    window: 'window',
+    amount: 'amount',
+    reason: 'reason'
+  };
+  const increaseRequestDraft = (): IncreaseRequestInput => ({ project_id: '', window: 'day', amount: '', reason: '' });
+  function validateIncreaseRequest(
+    draft: IncreaseRequestInput
+  ): Validation<IncreaseRequestInput, IncreaseRequestField> {
+    const body = {
+      project_id: draft.project_id.trim(),
+      window: draft.window,
+      amount: normalizeDecimal(draft.amount),
+      reason: draft.reason.trim()
+    };
+    return validated(
+      {
+        project_id: body.project_id ? undefined : 'Choose a project.',
+        amount: amountError(body.amount),
+        reason: body.reason ? undefined : 'Supply a reason.'
+      },
+      () => body
+    );
+  }
   import Button from '#lib/components/Button.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import Dialog from '#lib/components/Dialog.svelte';

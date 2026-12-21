@@ -1,8 +1,8 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
   import { formatDate } from '#lib/format.js';
-  import { routeQueries } from '#lib/domain/routes/queries.js';
-  import { projectQueries } from '#lib/domain/projects/queries.js';
+  import { routeQueries } from '#lib/domain/routes/api.js';
+  import { projectQueries } from '#lib/domain/projects/api.js';
   import { selectConnectionExample, type ConnectionPolicy } from './connectionExample';
 
   import { onMount } from 'svelte';

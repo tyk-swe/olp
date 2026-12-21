@@ -1,5 +1,4 @@
-import type { Build, RegistryItem } from '#lib/domain/plugins/api.js';
-import { activeBuilds } from '#lib/domain/plugins/queries.js';
+import { type Build, type RegistryItem, activeBuilds } from '#lib/domain/plugins/api.js';
 import { parseJsonObject } from '#lib/editing/json.js';
 import { isSha256Hex, formProblem, required, validated, type Validation } from '#lib/editing/validation.js';
 import type { Activation, Command, Managed, Pair, Result, Runner, Upgrade } from './api.js';

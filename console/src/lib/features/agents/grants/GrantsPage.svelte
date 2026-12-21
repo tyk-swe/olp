@@ -11,7 +11,7 @@
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import { errorMessage } from '#lib/management/http.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
-  import { publicationQueries } from '#lib/domain/publications/queries.js';
+  import { publicationQueries } from '#lib/domain/publications/api.js';
   import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
   import { useAction, useMutation } from '#lib/editing/action.svelte.js';
   import { readResult } from '#lib/editing/result.js';

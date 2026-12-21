@@ -2,14 +2,15 @@ package kernel
 
 import (
 	"context"
-	"time"
-
+	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/limits/admission"
 	"github.com/tyk-swe/olp/internal/routing"
+	"github.com/tyk-swe/olp/internal/usage"
+	"time"
 )
 
 func (x *Bindings) freeRetainedControl() bool {
@@ -81,7 +82,7 @@ func (s *Retained) PrepareRetainedAdmission(x *Run, p *Pin, deferred bool) (pinn
 	}
 	if deferred {
 		current := x.Caller.authority.WithRequestContext(x.Caller.attribution, x.Caller.authority.EndUserDigest)
-		if err := p.DeferredLimits(current, x.Plan.Leg.Route, s.services.currentView(), x.OperationName()); err != nil {
+		if err := p.DeferredLimits(current, x.Plan.Leg.Route, s.core.services.currentView(), x.OperationName()); err != nil {
 			return pinned.AdmissionPlan{}, err
 		}
 	}
@@ -89,11 +90,33 @@ func (s *Retained) PrepareRetainedAdmission(x *Run, p *Pin, deferred bool) (pinn
 }
 
 func (s *Retained) reserveRetainedCost(ctx context.Context, x *Run, p *Pin, route *routing.Route) (quota.Bounds, *fault.Error) {
-	s.plan.refreshCommitments(x)
+	s.core.plan.refreshCommitments(x)
 	bounds := x.attemptBounds(p.Attempt)
 	if x.Accounting.lease == nil || !x.costBudgeted(x.Caller.authority) || bounds.Cost.IsZero() && bounds.Charge.IsZero() {
 		return bounds, nil
 	}
 	hold := x.Accounting.holds.Including(bounds).Reservation(x.Identity.accountingID())
 	return bounds, s.Admission.GrowCost(ctx, x.Accounting.lease, hold, time.Duration(route.OverallTimeout)*time.Millisecond)
+}
+
+func (s *Retained) BatchAccount(x *Run, p *Pin) pinned.BatchAccount {
+	now := s.Now()
+	inputs := s.Runtime.RoutingInputs()
+	fact := s.core.settle.buildFact(x, p.Attempt, p.Slot, 1, now, inputs, &p.Provider)
+	if p.Hold != nil {
+		fact.Budgets = append([]string(nil), p.Hold.budgets...)
+	}
+	accountingID := x.Identity.accountingID()
+	return pinned.BatchAccount{
+		Route: x.Plan.Leg.Route, Binding: &p.Binding, Inputs: inputs, Fact: fact,
+		Envelope: events.Envelope{
+			SpanContext: x.Identity.trace.SpanContext(),
+			RequestID:   accountingID, AccountingID: accountingID, KeyID: x.Caller.keyID,
+			EndUserDigest: x.Caller.endUserDigest, Origin: usage.OriginBatchSettlement, ParentRequestID: accountingID,
+			BudgetGroupID: x.Caller.budgetGroupID, Attribution: x.Caller.attribution,
+			EvaluatorGuardrailID: x.lineage.evaluatorGuardrailID, GuardrailDecisions: x.Accounting.guard.Evidence(),
+			Route: x.Plan.Leg.Route.Slug, RouteRevisionID: x.Plan.Leg.Route.RevisionID,
+			RuntimeGenerationID: x.Identity.release.Snapshot().Generation().ID, StartedAt: now, CompletedAt: now,
+		},
+	}
 }

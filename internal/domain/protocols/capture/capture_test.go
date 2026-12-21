@@ -1,4 +1,4 @@
-package protocols
+package capture
 
 import (
 	"strings"
@@ -10,7 +10,7 @@ import (
 func TestCaptureCompletions(t *testing.T) {
 	body := []byte(`{"choices":[{"index":0,"text":"one","finish_reason":"stop"},{"index":1,"text":"two","finish_reason":"eos_token"}]}`)
 	for _, output := range []bool{false, true} {
-		text, calls, err := CaptureResponse(wire.Completions, body, output, true)
+		text, calls, err := Response(wire.Completions, body, output, true)
 		want := ""
 		if output {
 			want = "one\ntwo"
@@ -19,7 +19,7 @@ func TestCaptureCompletions(t *testing.T) {
 			t.Fatalf("completion capture: %q %v %v", text, calls, err)
 		}
 	}
-	if _, _, err := CaptureResponse(wire.Completions, []byte(strings.Replace(string(body), `"stop"`, `"length"`, 1)), true, true); err == nil {
+	if _, _, err := Response(wire.Completions, []byte(strings.Replace(string(body), `"stop"`, `"length"`, 1)), true, true); err == nil {
 		t.Fatal("truncated completion captured")
 	}
 }
@@ -37,7 +37,7 @@ func TestCaptureResponseToolCallsFamilies(t *testing.T) {
 		{wire.Bedrock, `{"stopReason":"tool_use","output":{"message":{"content":[{"toolUse":{"toolUseId":"t","name":"n","input":{}}}]}}}`, 1},
 		{wire.CohereChat, `{"finish_reason":"TOOL_CALL","message":{"tool_calls":[{"id":"t","type":"function","function":{"name":"g","arguments":"{}"}}]}}`, 1},
 	} {
-		_, calls, err := CaptureResponse(tc.family, []byte(tc.body), false, true)
+		_, calls, err := Response(tc.family, []byte(tc.body), false, true)
 		if err != nil || len(calls) != tc.want {
 			t.Fatalf("%s: %d tool calls, want %d", tc.family, len(calls), tc.want)
 		}

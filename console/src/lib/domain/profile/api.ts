@@ -1,6 +1,7 @@
 import type { components } from '#lib/management/schema.js';
 import { apiClient } from '#lib/session/client.js';
 import { unwrap } from '#lib/management/http.js';
+import { queryOptions } from '@tanstack/svelte-query';
 
 export type UserProfile = components['schemas']['UserDetailResponse'];
 export type OidcIdentityList = components['schemas']['OidcIdentityListResponse'];
@@ -23,4 +24,10 @@ export const profileKeys = {
   oidcIdentities: () => [...root, 'oidc-identities'] as const,
   saml: () => [...root, 'saml'] as const,
   mfa: () => [...root, 'mfa'] as const
+};
+
+export const profileQueries = {
+  current: () => queryOptions({ queryKey: profileKeys.current(), queryFn: ({ signal }) => getProfile(signal) }),
+  oidcIdentities: () =>
+    queryOptions({ queryKey: profileKeys.oidcIdentities(), queryFn: ({ signal }) => listOidcIdentities(signal) })
 };

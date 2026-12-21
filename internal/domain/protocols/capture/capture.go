@@ -1,4 +1,4 @@
-package protocols
+package capture
 
 import (
 	"encoding/json"
@@ -28,9 +28,9 @@ func (c *responseCapturer) add(raw json.RawMessage) {
 	c.texts = append(c.texts, values...)
 }
 
-// CaptureResponse extracts only complete, inspectable selected surfaces. Unlike
+// Response extracts only complete, inspectable selected surfaces. Unlike
 // serving rewrites it is read-only, including on strict native routes.
-func CaptureResponse(family wire.Format, body []byte, output, tools bool) (string, []json.RawMessage, error) {
+func Response(family wire.Format, body []byte, output, tools bool) (string, []json.RawMessage, error) {
 	c := &responseCapturer{r: &captureReader{}, output: output, tools: tools}
 	f, err := c.r.object(body)
 	if err != nil || !validCaptureJSON(body) {

@@ -10,14 +10,13 @@
   import { formProblem } from '#lib/editing/validation.js';
   import CalculatorUsageFields from './CalculatorUsageFields.svelte';
   import { emptyCalculatorForm, quoteRequest } from './calculatorUsage.js';
-  import { projectQueries } from '#lib/domain/projects/queries.js';
-  import { selectActiveRoutes } from '#lib/domain/routes/api.js';
-  import { routeQueries } from '#lib/domain/routes/queries.js';
+  import { projectQueries } from '#lib/domain/projects/api.js';
+  import { selectActiveRoutes, routeQueries } from '#lib/domain/routes/api.js';
   import { simulateRouting } from '#lib/domain/routes/simulation.js';
   import { decisionRows } from '#lib/features/routes/routing/routingExplanation.js';
   import type { ExplanationRow } from '#lib/features/routes/routing/routingExplanation.js';
   import { quoteUsage, type PricingQuote } from './quote.js';
-  import { providerQueries } from '#lib/domain/providers/queries.js';
+  import { providerQueries } from '#lib/domain/providers/api.js';
 
   const modes = [
     { value: 'route', label: 'Route' },

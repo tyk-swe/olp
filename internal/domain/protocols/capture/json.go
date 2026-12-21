@@ -1,11 +1,34 @@
-package protocols
+package capture
 
 import (
+	"bytes"
 	"encoding/json"
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
+	"github.com/tyk-swe/olp/internal/domain/protocols/openai"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 )
+
+type objectMap = map[string]json.RawMessage
+
+func object(data []byte) (objectMap, error) {
+	fields, err := openai.ParseObject(data)
+	if err != nil {
+		return nil, &wire.RequestError{Code: "unsupported_parameter", Message: err.Error()}
+	}
+	return fields, nil
+}
+
+func present(v json.RawMessage) bool {
+	return len(v) > 0 && !bytes.Equal(bytes.TrimSpace(v), []byte("null"))
+}
+
+func geminiArguments(args json.RawMessage) json.RawMessage {
+	if !present(args) {
+		return json.RawMessage(`{}`)
+	}
+	return args
+}
 
 var captureLimits = oif.Limits{AllowDuplicateKeys: true, MaxBytes: 8 << 20, MaxDepth: 64, MaxNodes: 65536}
 
@@ -35,7 +58,7 @@ func (r *captureReader) captureText(value oif.Value) string {
 	return text
 }
 
-func (r *captureReader) object(raw json.RawMessage) (Object, error) {
+func (r *captureReader) object(raw json.RawMessage) (objectMap, error) {
 	value, err := object(raw)
 	if err != nil && present(raw) {
 		r.invalid = true
@@ -57,7 +80,7 @@ func (r *captureReader) str(raw json.RawMessage) string {
 	return value
 }
 
-func (s *CaptureStream) cohere(root oif.Value) {
+func (s *Stream) cohere(root oif.Value) {
 	typ := s.captureText(wire.Field(root, "type"))
 	if typ == "debug" {
 		return
