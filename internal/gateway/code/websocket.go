@@ -92,7 +92,7 @@ func (f *Forwarder) prepareCodeWebSocket(r *http.Request, release *release.Relea
 			return handshake, code.Refuse(400, "code_operation_unsupported")
 		}
 	}
-	permit, err := f.admitter.BindConnection(r.Context(), route, authority.ID, identity, model, release.Snapshot().CodeProviders(route, inbound.path, adapter.WebSocket))
+	permit, err := f.ledger.BindConnection(r.Context(), route, authority.ID, identity, model, release.Snapshot().CodeProviders(route, inbound.path, adapter.WebSocket))
 	if err != nil {
 		return handshake, err
 	}

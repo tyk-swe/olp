@@ -157,7 +157,7 @@ func (w walker) document(block object) {
 	w.in.approx = true
 }
 
-func OutputBounds(request *wire.Request, defaults map[string]json.RawMessage) (output *int64, candidates int64) {
+func outputBounds(request *wire.Request, defaults map[string]json.RawMessage) (output *int64, candidates int64) {
 	field := func(name string) json.RawMessage { return fieldOf(request, defaults, name) }
 	candidates = 1
 	outputFields := []string{"max_completion_tokens", "max_tokens"}

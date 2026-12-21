@@ -20,38 +20,50 @@ type discoveredToolset struct {
 	tools     []WorkflowTool
 }
 
-func DescribeWorkflow(ctx context.Context, resolver WorkflowResolver, authority keyauthority.Authority, release *release.Release, route, serving routing.Route, surface string, bounds limits.WorkflowBounds, available bool, now time.Time) *routing.WorkflowCapability {
-	return describeWorkflow(ctx, resolver, authority, release, route, bounds, available, now, func(mode string) bool {
-		return workflowServingRouteAllowed(authority, serving, now) && workflowTargetSupports(release.Snapshot(), serving, surface, mode, nil)
+type WorkflowDiscoveryInput struct {
+	Resolver  WorkflowResolver
+	Authority keyauthority.Authority
+	Release   *release.Release
+	Route     routing.Route
+	Serving   routing.Route
+	Surface   string
+	Bounds    limits.WorkflowBounds
+	Available bool
+	Now       time.Time
+}
+
+func DescribeWorkflow(ctx context.Context, in WorkflowDiscoveryInput) *routing.WorkflowCapability {
+	return describeWorkflow(ctx, in, in.Bounds, func(mode string) bool {
+		return workflowServingRouteAllowed(in.Authority, in.Serving, in.Now) && workflowTargetSupports(in.Release.Snapshot(), in.Serving, in.Surface, mode, nil)
 	})
 }
 
-func DescribeReachableWorkflow(ctx context.Context, resolver WorkflowResolver, authority keyauthority.Authority, release *release.Release, route routing.Route, surface string, available bool, now time.Time) *routing.WorkflowCapability {
-	return describeWorkflow(ctx, resolver, authority, release, route, limits.ResolveWorkflowBounds(nil, route.RunLimits, authority.Policy.RunLimits, nil), available, now, func(mode string) bool {
-		supported, _ := workflowReachableMode(release.Snapshot(), authority, route, surface, mode, nil, now)
+func DescribeReachableWorkflow(ctx context.Context, in WorkflowDiscoveryInput) *routing.WorkflowCapability {
+	return describeWorkflow(ctx, in, limits.ResolveWorkflowBounds(nil, in.Route.RunLimits, in.Authority.Policy.RunLimits, nil), func(mode string) bool {
+		supported, _ := workflowReachableMode(in.Release.Snapshot(), in.Authority, in.Route, in.Surface, mode, nil, in.Now)
 		return supported
 	})
 }
 
-func describeWorkflow(ctx context.Context, resolver WorkflowResolver, authority keyauthority.Authority, release *release.Release, route routing.Route, bounds limits.WorkflowBounds, available bool, now time.Time, supports func(string) bool) *routing.WorkflowCapability {
-	if route.ToolExecution != "gateway" || route.Fidelity.Strict() || !authority.Allows("inference", route.Slug, route.ProjectID, now) || resolver == nil || release == nil || release.Snapshot() == nil {
+func describeWorkflow(ctx context.Context, in WorkflowDiscoveryInput, bounds limits.WorkflowBounds, supports func(string) bool) *routing.WorkflowCapability {
+	if in.Route.ToolExecution != "gateway" || in.Route.Fidelity.Strict() || !in.Authority.Allows("inference", in.Route.Slug, in.Route.ProjectID, in.Now) || in.Resolver == nil || in.Release == nil || in.Release.Snapshot() == nil {
 		return nil
 	}
 	sets := slices.Collect(func(yield func(discoveredToolset) bool) {
-		for _, id := range route.Toolsets {
-			if route.ProjectID == nil || !authority.AllowsResource("tools", id, *route.ProjectID, now) {
+		for _, id := range in.Route.Toolsets {
+			if in.Route.ProjectID == nil || !in.Authority.AllowsResource("tools", id, *in.Route.ProjectID, in.Now) {
 				if !yield(discoveredToolset{}) {
 					return
 				}
 				continue
 			}
-			tools, err := resolver.Resolve(ctx, authority, release, []string{id})
+			tools, err := in.Resolver.Resolve(ctx, in.Authority, in.Release, []string{id})
 			if !yield(discoveredToolset{permitted: err == nil, tools: tools}) {
 				return
 			}
 		}
 	})
-	allowed := defaultToolsetsAllowed(ctx, resolver, authority, release, route.Toolsets, sets)
+	allowed := defaultToolsetsAllowed(ctx, in.Resolver, in.Authority, in.Release, in.Route.Toolsets, sets)
 	tools := append([]routing.WorkflowCapabilityTool{}, slices.Collect(func(yield func(routing.WorkflowCapabilityTool) bool) {
 		for _, set := range sets {
 			if !set.permitted {
@@ -71,7 +83,7 @@ func describeWorkflow(ctx context.Context, resolver WorkflowResolver, authority 
 			}
 		}
 	})...)
-	return &routing.WorkflowCapability{Enabled: available && len(modes) > 0, DefaultToolsetsAllowed: allowed, Limits: bounds, CertifiedModes: modes, Tools: tools}
+	return &routing.WorkflowCapability{Enabled: in.Available && len(modes) > 0, DefaultToolsetsAllowed: allowed, Limits: bounds, CertifiedModes: modes, Tools: tools}
 }
 
 func workflowClassification(classification string) string {

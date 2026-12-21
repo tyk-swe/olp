@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+import { needsReauthentication } from '#lib/management/http.js';
 import { json, problem, route, serve } from '#lib/session/test/transport.js';
 import * as api from './executablesApi.js';
 
@@ -18,6 +19,6 @@ it('recognizes only the reauthentication refusal', async () => {
 
   serve(() => problem(428, 'Authenticate again'));
   const error = await api.permitMCPExecutable(native).catch((cause: unknown) => cause);
-  expect(api.needsReauthentication(error)).toBe(true);
-  expect(api.needsReauthentication(new Error('offline'))).toBe(false);
+  expect(needsReauthentication(error)).toBe(true);
+  expect(needsReauthentication(new Error('offline'))).toBe(false);
 });

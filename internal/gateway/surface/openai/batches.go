@@ -126,7 +126,10 @@ func (s surface) getBatch(w http.ResponseWriter, r *http.Request) {
 		if e != nil {
 			return e
 		}
-		return s.batchRefresh(ctx, x, res, p, adapter, http.MethodGet, upstream.JobsPath(adapter, res.UpstreamID, false), nil, w)
+		return s.batchRefresh(ctx, w, batchRefreshRequest{
+			run: x, resource: res, pin: p, adapter: adapter,
+			method: http.MethodGet, path: upstream.JobsPath(adapter, res.UpstreamID, false),
+		})
 	})
 }
 
@@ -140,7 +143,10 @@ func (s surface) cancelBatch(w http.ResponseWriter, r *http.Request) {
 			if e := s.cancelGeminiManagedBatch(ctx, x, res, p); e != nil {
 				return e
 			}
-			return s.batchRefresh(ctx, x, res, p, adapter, http.MethodGet, upstream.JobsPath(adapter, res.UpstreamID, false), nil, w)
+			return s.batchRefresh(ctx, w, batchRefreshRequest{
+				run: x, resource: res, pin: p, adapter: adapter,
+				method: http.MethodGet, path: upstream.JobsPath(adapter, res.UpstreamID, false),
+			})
 		}
 		if res.Kind == resources.KindStrictBatch {
 			switch wire.BatchStageOf(res.State) {
@@ -155,7 +161,10 @@ func (s surface) cancelBatch(w http.ResponseWriter, r *http.Request) {
 				return nil
 			}
 		}
-		return s.batchRefresh(ctx, x, res, p, adapter, http.MethodPost, upstream.JobsPath(adapter, res.UpstreamID, true), []byte(`{}`), w)
+		return s.batchRefresh(ctx, w, batchRefreshRequest{
+			run: x, resource: res, pin: p, adapter: adapter,
+			method: http.MethodPost, path: upstream.JobsPath(adapter, res.UpstreamID, true), body: []byte(`{}`),
+		})
 	})
 }
 
@@ -187,17 +196,28 @@ type refreshedBatch struct {
 	metadata json.RawMessage
 }
 
-func (s surface) batchRefresh(ctx context.Context, x *kernel.Run, res *resources.Resource, p *kernel.Pin, adapter connectors.BatchAdapter, method, path string, body []byte, w http.ResponseWriter) *fault.Error {
-	result, exchange, e := s.fetchBatch(ctx, x, p, method, path, body)
+type batchRefreshRequest struct {
+	run      *kernel.Run
+	resource *resources.Resource
+	pin      *kernel.Pin
+	adapter  connectors.BatchAdapter
+	method   string
+	path     string
+	body     []byte
+}
+
+func (s surface) batchRefresh(ctx context.Context, w http.ResponseWriter, req batchRefreshRequest) *fault.Error {
+	x, res := req.run, req.resource
+	result, exchange, e := s.fetchBatch(ctx, x, req.pin, req.method, req.path, req.body)
 	if e != nil {
 		return e
 	}
-	refreshed, e := refreshBatchMetadata(res, adapter, result, s.kernel.Entry.Config.MaxResponseBytes)
+	refreshed, e := refreshBatchMetadata(res, req.adapter, result, s.kernel.Entry.Config.MaxResponseBytes)
 	if e != nil {
 		return e
 	}
 	commitCtx, stopCommit := ctx, func() {}
-	if method == http.MethodPost {
+	if req.method == http.MethodPost {
 		commitCtx, stopCommit = refs.CommitContext(ctx)
 	}
 	defer stopCommit()

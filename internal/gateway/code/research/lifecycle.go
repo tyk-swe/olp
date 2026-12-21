@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 )
 
-// MessageID extracts an ID from a request already validated by Request.
-func MessageID(raw []byte) json.RawMessage {
+// messageID extracts an ID from a request already validated by filterRequest.
+func messageID(raw []byte) json.RawMessage {
 	var message struct {
 		ID json.RawMessage `json:"id"`
 	}
@@ -16,15 +16,15 @@ func MessageID(raw []byte) json.RawMessage {
 	return message.ID
 }
 
-// Initialized accepts only a successful InitializeResult for this request.
+// initialized accepts only a successful InitializeResult for this request.
 // Notifications, JSON-RPC errors and malformed or mismatched replies cannot
 // establish durable session state.
-func Initialized(raw []byte, requestID json.RawMessage) bool {
-	m, err := object(raw, MaxResponse)
+func initialized(raw []byte, requestID json.RawMessage) bool {
+	m, err := object(raw, maxResponse)
 	if err != nil || string(m["jsonrpc"]) != `"2.0"` || len(m["method"]) != 0 || len(m["error"]) != 0 || !sameID(m["id"], requestID) {
 		return false
 	}
-	result, err := object(m["result"], MaxResponse)
+	result, err := object(m["result"], maxResponse)
 	if err != nil {
 		return false
 	}
@@ -32,7 +32,7 @@ func Initialized(raw []byte, requestID json.RawMessage) bool {
 	if json.Unmarshal(result["protocolVersion"], &protocol) != nil || protocol == "" {
 		return false
 	}
-	if _, err := object(result["capabilities"], MaxResponse); err != nil {
+	if _, err := object(result["capabilities"], maxResponse); err != nil {
 		return false
 	}
 	var info struct {
@@ -42,10 +42,10 @@ func Initialized(raw []byte, requestID json.RawMessage) bool {
 	return json.Unmarshal(result["serverInfo"], &info) == nil && info.Name != "" && info.Version != ""
 }
 
-// PingResponse handles only server liveness requests. It does not enable any
+// pingResponse handles only server liveness requests. It does not enable any
 // other server callback or accept arbitrary client-supplied RPC responses.
-func PingResponse(raw []byte) ([]byte, error) {
-	m, err := object(raw, MaxResponse)
+func pingResponse(raw []byte) ([]byte, error) {
+	m, err := object(raw, maxResponse)
 	if err != nil {
 		return nil, err
 	}
@@ -54,10 +54,10 @@ func PingResponse(raw []byte) ([]byte, error) {
 		return nil, nil
 	}
 	if string(m["jsonrpc"]) != `"2.0"` || !validID(m["id"]) || len(m["result"]) != 0 || len(m["error"]) != 0 {
-		return nil, ErrProtocol
+		return nil, errProtocol
 	}
 	if params, ok := m["params"]; ok {
-		if _, err := object(params, MaxResponse); err != nil {
+		if _, err := object(params, maxResponse); err != nil {
 			return nil, err
 		}
 	}

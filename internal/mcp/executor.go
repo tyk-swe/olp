@@ -30,11 +30,20 @@ type GrantResolver interface {
 	CheckGrant(context.Context, authority.Authority, routing.MCPToolsetTool) error
 }
 
+type Ledger interface {
+	Reserve(ctx context.Context, in accounting.ReserveInput) (accounting.ReserveResult, error)
+	MarkDispatched(ctx context.Context, reservation *accounting.Reservation, evidence accounting.AttemptEvidence) error
+	ReleaseUndispatched(ctx context.Context, reservation *accounting.Reservation) error
+	RefuseUndispatched(ctx context.Context, reservation *accounting.Reservation, evidence accounting.AttemptEvidence) error
+	MarkUnknown(ctx context.Context, reservation *accounting.Reservation, evidence accounting.AttemptEvidence) error
+	Settle(ctx context.Context, reservation *accounting.Reservation, evidence accounting.AttemptEvidence) error
+}
+
 type ExecutorOptions struct {
 	Authority   ToolAuthority
 	Grants      GrantResolver
 	Connect     upstream.Dial
-	Ledger      accounting.Ledger
+	Ledger      Ledger
 	Limiter     RateLimiter
 	Auth        *secrets.AuthKey
 	Log         *slog.Logger
@@ -47,7 +56,7 @@ type Executor struct {
 	authority   ToolAuthority
 	grants      GrantResolver
 	connect     upstream.Dial
-	ledger      accounting.Ledger
+	ledger      Ledger
 	limiter     RateLimiter
 	auth        *secrets.AuthKey
 	log         *slog.Logger

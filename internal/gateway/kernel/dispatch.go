@@ -357,10 +357,6 @@ func (s *Executor) gateSlot(ctx context.Context, provider *routing.Provider, slo
 	if s.health.Cooling(ctx, provider.ID, slot) {
 		return gateResult{verdict: gateSkip}
 	}
-	return acquireDispatchHold(ctx, s, provider, slot, demand, ttl, priority, model, generation)
-}
-
-func acquireDispatchHold(ctx context.Context, s *Executor, provider *routing.Provider, slot *routing.Slot, demand quota.TokenDemand, ttl time.Duration, priority string, model string, generation int64) gateResult {
 	reservation, rejection, skip := s.Admission.ReserveTarget(ctx, provider, slot, demand, ttl, priority, model, generation)
 	if skip {
 		return gateResult{verdict: gateUnmeterable}

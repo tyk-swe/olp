@@ -281,9 +281,9 @@ func selectorProblem(selector string) string {
 	return ""
 }
 
-// SelectorMatches reports whether selector names the provider with id and
+// selectorMatchesID reports whether selector names the provider with id and
 // vendor.
-func SelectorMatches(selector, id, vendor string) bool {
+func selectorMatchesID(selector, id, vendor string) bool {
 	value, provider := strings.CutPrefix(selector, "provider:")
 	if !provider {
 		return selector == "vendor:"+vendor
@@ -296,7 +296,7 @@ func SelectorMatches(selector, id, vendor string) bool {
 }
 
 func selectorMatches(selector string, p Provider) bool {
-	return SelectorMatches(selector, p.ID, p.VendorID)
+	return selectorMatchesID(selector, p.ID, p.VendorID)
 }
 func anySelector(selectors []string, p Provider) bool {
 	for _, s := range selectors {

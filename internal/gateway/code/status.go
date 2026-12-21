@@ -24,7 +24,7 @@ func (f *Forwarder) codeModels(w http.ResponseWriter, r *http.Request) {
 		requestpolicy.WriteError(w, r, err)
 		return
 	}
-	offers, err := f.status.Models(r.Context(), route, keyID)
+	offers, err := f.ledger.Models(r.Context(), route, keyID)
 	if err != nil {
 		requestpolicy.WriteError(w, r, err)
 		return
@@ -55,7 +55,7 @@ func (f *Forwarder) codeReadRoute(r *http.Request, missing string) (code.Route, 
 	if !ok || !route.Enabled || !authority.Allows("inference", route.Slug, &route.ProjectID, f.now()) {
 		return code.Route{}, "", code.Refuse(404, missing)
 	}
-	if f.status == nil {
+	if f.ledger == nil {
 		return code.Route{}, "", code.Refuse(503, "code_admission_unavailable")
 	}
 	return route, authority.ID, nil
@@ -79,7 +79,7 @@ func (f *Forwarder) codeThreadStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := f.clock().UTC()
-	status, err := f.status.ThreadStatus(r.Context(), route, keyID, identity, now)
+	status, err := f.ledger.ThreadStatus(r.Context(), route, keyID, identity, now)
 	if err != nil {
 		requestpolicy.WriteError(w, r, err)
 		return

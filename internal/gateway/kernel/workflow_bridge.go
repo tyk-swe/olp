@@ -186,5 +186,13 @@ func (s *Inference) WorkflowResolver() mcp.WorkflowResolver {
 }
 
 func (s *Inference) WorkflowCapability(ctx context.Context, rel *release.Release, authority keyauthority.Authority, route routing.Route, surface string) *routing.WorkflowCapability {
-	return mcp.DescribeReachableWorkflow(ctx, s.flow.Tools, authority, rel, route, surface, s.flow.Ready(), s.Now())
+	return mcp.DescribeReachableWorkflow(ctx, mcp.WorkflowDiscoveryInput{
+		Resolver:  s.flow.Tools,
+		Authority: authority,
+		Release:   rel,
+		Route:     route,
+		Surface:   surface,
+		Available: s.flow.Ready(),
+		Now:       s.Now(),
+	})
 }

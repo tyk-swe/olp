@@ -198,7 +198,7 @@ func TestWalkDefaultsAndOutputBounds(t *testing.T) {
 	}
 
 	chatReq := mustWalkRequest(t, wire.Chat, `{"model":"gpt-5","messages":[{"role":"user","content":"hi"}],"max_completion_tokens":128}`)
-	out, candidates := OutputBounds(chatReq, map[string]json.RawMessage{
+	out, candidates := outputBounds(chatReq, map[string]json.RawMessage{
 		"max_tokens": json.RawMessage(`512`),
 		"n":          json.RawMessage(`3`),
 	})
@@ -207,7 +207,7 @@ func TestWalkDefaultsAndOutputBounds(t *testing.T) {
 	}
 
 	integralDecimal := mustWalkRequest(t, wire.Chat, `{"model":"gpt-5","messages":[{"role":"user","content":"hi"}],"max_tokens":8192.0,"n":2.0}`)
-	decOut, decCandidates := OutputBounds(integralDecimal, nil)
+	decOut, decCandidates := outputBounds(integralDecimal, nil)
 	if decOut == nil || *decOut != 8192 || decCandidates != 2 {
 		t.Fatalf("integral decimal bounds = (%v, %d), want (8192, 2)", decOut, decCandidates)
 	}

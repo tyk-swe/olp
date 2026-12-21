@@ -19,14 +19,15 @@ type stateSurface struct {
 	lineDigest func(string) ([]byte, bool)
 }
 
-func newStateSurface(k Dependencies, service *resourcehttp.Service, store *resources.Store, gemini *resources.GeminiStore, contracts *resources.ContractStore, spool *staging.Spool, digester batch.Digester) stateSurface {
+func newStateSurface(k Dependencies, state StateDeps) stateSurface {
 	return stateSurface{
-		kernel: k, pinned: service,
-		store:      store,
-		gemini:     gemini,
-		contracts:  contracts,
-		spool:      spool,
-		lineDigest: batch.LineDigest(digester),
+		kernel:     k,
+		pinned:     state.Pinned,
+		store:      state.Resources,
+		gemini:     state.Gemini,
+		contracts:  state.Contracts,
+		spool:      state.Spool,
+		lineDigest: batch.LineDigest(state.Digester),
 	}
 }
 

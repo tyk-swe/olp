@@ -354,7 +354,15 @@ func (u upload) send(ctx context.Context, staged chunk) (*kernel.PinnedResponse,
 		"X-Goog-Upload-Command": {u.command.header()},
 		"X-Goog-Upload-Offset":  {strconv.FormatInt(u.state.offset, 10)},
 	}
-	resp, failure := u.kernel.Retained.PinnedRequest(ctx, u.x, u.pin, http.MethodPost, uploadURL, staged.body, staged.length, u.state.contentType, "application/json", headers)
+	resp, failure := u.kernel.Retained.PinnedRequest(ctx, u.x, u.pin, kernel.PinnedRequestSpec{
+		Method:      http.MethodPost,
+		Endpoint:    uploadURL,
+		Body:        staged.body,
+		Length:      staged.length,
+		ContentType: u.state.contentType,
+		Accept:      "application/json",
+		Headers:     headers,
+	})
 	if failure == nil {
 		return resp, nil
 	}

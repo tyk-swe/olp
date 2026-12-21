@@ -362,7 +362,7 @@ func TestObservePollResponseAdoption(t *testing.T) {
 		resp := &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(payload))}
 		endpoint := retained.Endpoint{Family: retained.Family{Kind: "fine_tuning_job", Identity: "id"}, Action: "get"}
 
-		if class := worker.observePollResponse(t.Context(), settlements, resources.RetainedClaim{ResourceID: resourceUUID}, orig, endpoint, "ftjob-1", true, resp); class != "" {
+		if class := worker.observePollResponse(t.Context(), resources.RetainedClaim{ResourceID: resourceUUID}, orig, endpoint, "ftjob-1", true, resp); class != "" {
 			t.Fatalf("observePollResponse() = %q, want empty", class)
 		}
 		if orig.UpstreamID != "pending:sub-1" || orig.State != "submission_unknown" || !bytes.Equal(orig.Metadata, origMeta) {
@@ -412,7 +412,7 @@ func TestObservePollResponseAdoption(t *testing.T) {
 		resp := &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(payload))}
 		endpoint := retained.Endpoint{Family: retained.Family{Kind: "vertex_tuning_job", Identity: "name"}, Action: "get"}
 
-		if class := worker.observePollResponse(t.Context(), settlements, resources.RetainedClaim{ResourceID: resourceUUID}, orig, endpoint, upstream, true, resp); class != "" {
+		if class := worker.observePollResponse(t.Context(), resources.RetainedClaim{ResourceID: resourceUUID}, orig, endpoint, upstream, true, resp); class != "" {
 			t.Fatalf("observePollResponse() = %q, want empty", class)
 		}
 		if orig.UpstreamID != "pending:sub-2" || orig.State != "submission_unknown" || !bytes.Equal(orig.Metadata, origMeta) {
@@ -509,7 +509,7 @@ func TestObservePollResponseAdoption(t *testing.T) {
 				}
 				resp := &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(tc.payload))}
 				endpoint := retained.Endpoint{Family: retained.Family{Kind: tc.kind, Identity: tc.identity}, Action: "get"}
-				got := worker.observePollResponse(t.Context(), settlements, resources.RetainedClaim{ResourceID: resourceUUID}, orig, endpoint, tc.upstream, true, resp)
+				got := worker.observePollResponse(t.Context(), resources.RetainedClaim{ResourceID: resourceUUID}, orig, endpoint, tc.upstream, true, resp)
 				if got != tc.wantClass {
 					t.Fatalf("observePollResponse() = %q, want %q", got, tc.wantClass)
 				}
@@ -543,7 +543,7 @@ func TestObservePollResponseValidation(t *testing.T) {
 		settlements := &fakeSettlementStore{}
 		worker := &Worker{Retained: &fakeResourceStore{}, Settlements: settlements}
 		resp := &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"id":"vs-other"}`))}
-		if got := worker.observePollResponse(t.Context(), settlements, resources.RetainedClaim{}, baseResource(), endpoint, "vs-1", false, resp); got != "resource_identity_mismatch" {
+		if got := worker.observePollResponse(t.Context(), resources.RetainedClaim{}, baseResource(), endpoint, "vs-1", false, resp); got != "resource_identity_mismatch" {
 			t.Fatalf("observePollResponse() = %q, want %q", got, "resource_identity_mismatch")
 		}
 	})
@@ -554,7 +554,7 @@ func TestObservePollResponseValidation(t *testing.T) {
 		worker := &Worker{Retained: &fakeResourceStore{}, Settlements: settlements}
 		oversized := `{"id":"vs-1","pad":"` + strings.Repeat("a", maxObservationBytes) + `"}`
 		resp := &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(oversized))}
-		if got := worker.observePollResponse(t.Context(), settlements, resources.RetainedClaim{}, baseResource(), endpoint, "vs-1", false, resp); got != "invalid_observation" {
+		if got := worker.observePollResponse(t.Context(), resources.RetainedClaim{}, baseResource(), endpoint, "vs-1", false, resp); got != "invalid_observation" {
 			t.Fatalf("observePollResponse() = %q, want %q", got, "invalid_observation")
 		}
 	})
@@ -566,7 +566,7 @@ func TestObservePollResponseValidation(t *testing.T) {
 
 		body500 := newTrackingBody(bytes.Repeat([]byte("x"), 1024))
 		resp := &http.Response{StatusCode: http.StatusInternalServerError, Body: body500}
-		if got := worker.observePollResponse(t.Context(), settlements, resources.RetainedClaim{}, baseResource(), endpoint, "vs-1", false, resp); got != "poll_failed" {
+		if got := worker.observePollResponse(t.Context(), resources.RetainedClaim{}, baseResource(), endpoint, "vs-1", false, resp); got != "poll_failed" {
 			t.Fatalf("observePollResponse(500) = %q, want %q", got, "poll_failed")
 		}
 		if body500.bytesRead != 0 {
@@ -575,7 +575,7 @@ func TestObservePollResponseValidation(t *testing.T) {
 
 		body404 := newTrackingBody(bytes.Repeat([]byte("y"), maxDrainBytes*4))
 		resp404 := &http.Response{StatusCode: http.StatusNotFound, Body: body404}
-		if got := worker.observePollResponse(t.Context(), settlements, resources.RetainedClaim{}, baseResource(), endpoint, "vs-1", true, resp404); got != "poll_failed" {
+		if got := worker.observePollResponse(t.Context(), resources.RetainedClaim{}, baseResource(), endpoint, "vs-1", true, resp404); got != "poll_failed" {
 			t.Fatalf("observePollResponse(404 adopt) = %q, want %q", got, "poll_failed")
 		}
 		if body404.bytesRead != 0 {
@@ -645,7 +645,7 @@ func TestHandleMissingRemote(t *testing.T) {
 		}
 		worker := &Worker{now: func() time.Time { return now }, Settlements: settlements}
 		r := &resources.Resource{UUID: uuid.New(), Kind: "fine_tuning_job"}
-		if got := worker.handleMissingRemote(t.Context(), settlements, resources.RetainedClaim{}, r); got != "remote_termination_unverified" {
+		if got := worker.handleMissingRemote(t.Context(), resources.RetainedClaim{}, r); got != "remote_termination_unverified" {
 			t.Fatalf("handleMissingRemote() = %q, want %q", got, "remote_termination_unverified")
 		}
 		if committed {
@@ -671,7 +671,7 @@ func TestHandleMissingRemote(t *testing.T) {
 		}
 		worker := &Worker{now: func() time.Time { return now }, Settlements: settlements}
 		r := &resources.Resource{UUID: uuid.New(), Kind: "context_cache", State: "active", ExpiresAt: &expired, Metadata: json.RawMessage(meta)}
-		if got := worker.handleMissingRemote(t.Context(), settlements, resources.RetainedClaim{ResourceID: r.UUID}, r); got != "" {
+		if got := worker.handleMissingRemote(t.Context(), resources.RetainedClaim{ResourceID: r.UUID}, r); got != "" {
 			t.Fatalf("handleMissingRemote() = %q, want empty", got)
 		}
 		if !committedObs.RemoteTerminated || !committedObs.CoverageComplete || len(committedObs.Lines) != 1 {

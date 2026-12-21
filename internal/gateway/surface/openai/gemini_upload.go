@@ -43,7 +43,15 @@ func (s surface) startGeminiUpload(ctx context.Context, x *kernel.Run, p *kernel
 		"X-Goog-Upload-Header-Content-Type":   {"application/jsonl"},
 	}
 	displayName, _ := json.Marshal(map[string]any{"file": map[string]string{"display_name": part.Filename}})
-	start, failure := s.kernel.Retained.PinnedRequest(ctx, x, p, http.MethodPost, endpoint, bytes.NewReader(displayName), int64(len(displayName)), "application/json", "application/json", startHeaders)
+	start, failure := s.kernel.Retained.PinnedRequest(ctx, x, p, kernel.PinnedRequestSpec{
+		Method:      http.MethodPost,
+		Endpoint:    endpoint,
+		Body:        bytes.NewReader(displayName),
+		Length:      int64(len(displayName)),
+		ContentType: "application/json",
+		Accept:      "application/json",
+		Headers:     startHeaders,
+	})
 	if failure != nil {
 		return "", kernel.UpstreamError(failure)
 	}
@@ -68,8 +76,15 @@ func (s surface) finishGeminiUpload(ctx context.Context, x *kernel.Run, p *kerne
 		"X-Goog-Upload-Command": {"upload, finalize"},
 		"X-Goog-Upload-Offset":  {"0"},
 	}
-	final, failure := s.kernel.Retained.PinnedRequest(ctx, x, p, http.MethodPost, uploadURL, kernel.PinnedUploadSource{Reader: opened.File}, part.Size,
-		"application/jsonl", "application/json", chunkHeaders)
+	final, failure := s.kernel.Retained.PinnedRequest(ctx, x, p, kernel.PinnedRequestSpec{
+		Method:      http.MethodPost,
+		Endpoint:    uploadURL,
+		Body:        kernel.PinnedUploadSource{Reader: opened.File},
+		Length:      part.Size,
+		ContentType: "application/jsonl",
+		Accept:      "application/json",
+		Headers:     chunkHeaders,
+	})
 	if failure != nil {
 		return providerFile{}, kernel.UpstreamError(failure)
 	}

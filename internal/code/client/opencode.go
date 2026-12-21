@@ -47,11 +47,11 @@ type openCodeProviderEntry struct {
 	settings openCodeSettings
 }
 
-func openCodeConfiguration(route code.Route, adapters []code.Adapter, offers Offers, through map[string]code.Adapter, native []string, baseURL, model, plan, small string) (string, error) {
-	whitelists, qualified := openCodeModelMap(route, offers, through, native)
+func openCodeConfiguration(rc renderContext) (string, error) {
+	whitelists, qualified := openCodeModelMap(rc.route, rc.offers, rc.through, rc.native)
 	entries := slices.Concat(
-		openCodeAdapterEntries(route, adapters, whitelists, baseURL),
-		openCodePaidEntries(route, offers, native, baseURL),
+		openCodeAdapterEntries(rc.route, rc.adapters, whitelists, rc.baseURL),
+		openCodePaidEntries(rc.route, rc.offers, rc.native, rc.baseURL),
 	)
 	enabled := make([]string, 0, len(entries))
 	providers := make(map[string]openCodeSettings, len(entries))
@@ -61,9 +61,9 @@ func openCodeConfiguration(route code.Route, adapters []code.Adapter, offers Off
 	}
 	document := openCodeDocument{
 		Schema:           "https://opencode.ai/config.json",
-		Model:            qualified[model],
-		SmallModel:       qualified[small],
-		Agent:            map[string]openCodeAgent{"plan": {Model: qualified[plan]}},
+		Model:            qualified[rc.model],
+		SmallModel:       qualified[*rc.small],
+		Agent:            map[string]openCodeAgent{"plan": {Model: qualified[*rc.plan]}},
 		EnabledProviders: enabled,
 		Provider:         providers,
 	}

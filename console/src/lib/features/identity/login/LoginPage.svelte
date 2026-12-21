@@ -15,13 +15,22 @@
   import Skeleton from '#lib/components/Skeleton.svelte';
   import { useAction } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
+  import { validated } from '#lib/editing/validation.js';
   import { createQuery } from '@tanstack/svelte-query';
   import { serviceCapabilitiesQuery } from '#lib/session/serviceCapabilities.svelte.js';
   import { errorMessage } from '#lib/management/http.js';
   import { authLifecycle } from '#lib/session/lifecycle.js';
   import { relativeReturnTo } from '#lib/session/relativeReturnTo.js';
   import SetupFrame from '#lib/shell/SetupFrame.svelte';
-  import { validateLogin, type LoginField } from './loginForm';
+  type LoginField = 'email' | 'password';
+
+  function validateLogin(email: string, password: string) {
+    const trimmed = email.trim();
+    return validated<{ email: string; password: string }, LoginField>(
+      { ...(trimmed ? {} : { email: 'Enter your email.' }), ...(password ? {} : { password: 'Enter your password.' }) },
+      () => ({ email: trimmed, password })
+    );
+  }
 
   let email = $state('');
   let password = $state('');

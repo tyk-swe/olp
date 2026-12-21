@@ -159,7 +159,7 @@ func (f *Forwarder) preparePaidCode(req codeRequest, operation code.Operation, v
 	if labelErr != nil {
 		return nil, code.Refuse(labelErr.Status, "code_"+labelErr.Code)
 	}
-	permit, err := f.paidLedger.AdmitPaid(req.r.Context(), sessions.PaidAdmission{Admission: sessions.Admission{Route: req.route, APIKeyID: verified.ID, EndUserDigest: verified.EndUserDigest, Attribution: labels, Operation: operation, PreviousResponse: req.observation.PreviousResponse, InitialRecovery: req.observation.Recoverable, Recovery: recovery, ModelSource: req.release.Snapshot(), ModelPath: req.inbound.path, ModelTransport: req.transport}, Fallback: fallback, Authority: verified, Provider: priced.provider, Slot: priced.slot})
+	permit, err := f.ledger.AdmitPaid(req.r.Context(), sessions.PaidAdmission{Admission: sessions.Admission{Route: req.route, APIKeyID: verified.ID, EndUserDigest: verified.EndUserDigest, Attribution: labels, Operation: operation, PreviousResponse: req.observation.PreviousResponse, InitialRecovery: req.observation.Recoverable, Recovery: recovery, ModelSource: req.release.Snapshot(), ModelPath: req.inbound.path, ModelTransport: req.transport}, Fallback: fallback, Authority: verified, Provider: priced.provider, Slot: priced.slot})
 	if err != nil {
 		return nil, err
 	}
@@ -279,7 +279,7 @@ func (a *paidAttempt) execute(w http.ResponseWriter, req codeRequest) error {
 	if !pooled {
 		defer client.CloseIdleConnections()
 	}
-	if err := a.end.dispatch(ctx, a.forwarder.admitter, a.attemptID); err != nil {
+	if err := a.end.dispatch(ctx, a.forwarder.ledger, a.attemptID); err != nil {
 		return err
 	}
 	request, err := a.buildRequest(req.r, body, rewritten, pooled)

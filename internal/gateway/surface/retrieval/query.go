@@ -125,8 +125,15 @@ func (t turn) encoded(binding *retrieval.Binding, route *routing.Route) ([]byte,
 
 func (t turn) pin(binding *retrieval.Binding, route *routing.Route, encoded []byte) (*kernel.Pin, *fault.Error) {
 	t.x.Input.EstimateRetainedBody(len(encoded))
-	pin, e := t.kernel.Retained.SelectBoundPinSurface(t.r.Context(), t.x, route, "retrieval", "openai", "unary", kernel.ResourceDemand(t.x), nil, func(provider *routing.Provider, model string) bool {
-		return provider.ID == binding.ProviderID && provider.CredentialSource != "caller" && provider.Connector().RetrievalBackend() == binding.Backend && provider.Connector().Model(model) == binding.Resource && provider.Connector().Supports("retrieval", "openai", "unary")
+	pin, e := t.kernel.Retained.SelectBoundPinSurface(t.r.Context(), t.x, kernel.PinQuery{
+		Route:     route,
+		Operation: "retrieval",
+		Surface:   "openai",
+		Mode:      "unary",
+		Demand:    kernel.ResourceDemand(t.x),
+		Qualified: func(provider *routing.Provider, model string) bool {
+			return provider.ID == binding.ProviderID && provider.CredentialSource != "caller" && provider.Connector().RetrievalBackend() == binding.Backend && provider.Connector().Model(model) == binding.Resource && provider.Connector().Supports("retrieval", "openai", "unary")
+		},
 	})
 	t.end.pin = pin
 	return pin, e

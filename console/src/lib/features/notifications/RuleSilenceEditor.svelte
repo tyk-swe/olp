@@ -5,8 +5,28 @@
   import { useMutation, type ActionFeedback } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
   import { notify } from '#lib/components/toasts.svelte.js';
+  import { validated, type Validation } from '#lib/editing/validation.js';
   import { updateRule, type Rule } from './api';
-  import { silenceServerFields, validateSilence, type SilenceField } from './silenceDraft';
+
+  type Silence = NonNullable<Rule['silence']>;
+  type SilenceField = 'startsAt' | 'endsAt';
+
+  const silenceServerFields: Readonly<Record<string, SilenceField>> = { silence: 'endsAt' };
+
+  function endError(start: Date, end: Date) {
+    if (Number.isNaN(end.valueOf())) return 'Enter an end time.';
+    if (end <= start) return 'Enter an end time after the start time.';
+    return undefined;
+  }
+
+  function validateSilence(startsAt: string, endsAt: string): Validation<Silence, SilenceField> {
+    const start = new Date(`${startsAt}Z`);
+    const end = new Date(`${endsAt}Z`);
+    return validated(
+      { startsAt: Number.isNaN(start.valueOf()) ? 'Enter a start time.' : undefined, endsAt: endError(start, end) },
+      () => ({ starts_at: start.toISOString(), ends_at: end.toISOString() })
+    );
+  }
 
   let { rule, disabled, saved }: { rule: Rule; disabled: boolean; saved: (rule: Rule) => Promise<void> } = $props();
 

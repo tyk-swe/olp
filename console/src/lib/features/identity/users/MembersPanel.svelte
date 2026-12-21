@@ -2,13 +2,11 @@
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import Button from '#lib/components/Button.svelte';
   import ScrollTable from '#lib/components/ScrollTable.svelte';
-  import type { User } from '#lib/domain/users/api.js';
+  import { updateUser, userKeys, type User, type UserPatch } from '#lib/domain/users/api.js';
   import { userQueries } from '#lib/domain/users/queries.js';
-  import { userKeys } from '#lib/domain/users/api.js';
 
   import { resolve } from '$app/paths';
   import { createQuery, keepPreviousData, useQueryClient } from '@tanstack/svelte-query';
-  import { updateUser } from '#lib/features/identity/users/api.js';
   import type { CursorPage } from '#lib/management/http.js';
   import { errorMessage } from '#lib/management/http.js';
   import { cursorPaginationProps, emptyCursorHistory } from '#lib/listing/pagination.js';
@@ -24,9 +22,23 @@
   import { formProblem } from '#lib/editing/validation.js';
   import QueryView from '#lib/components/QueryView.svelte';
   import { formatDay } from '#lib/format.js';
-  import { updateMembers } from './bulk';
   import MemberAccessDialog from './MemberAccessDialog.svelte';
   import { ROLE_DETAILS, SCOPE_DETAILS } from './roles';
+
+  /** Each member retains its observed ETag and the ordinary API's safety checks.
+   * Sequential requests keep partial outcomes clear if authority changes mid-run. */
+  async function updateMembers(members: User[], patch: UserPatch) {
+    const updated: User[] = [];
+    const failed: { user: User; message: string }[] = [];
+    for (const user of members) {
+      try {
+        updated.push(await updateUser(user, patch));
+      } catch (cause) {
+        failed.push({ user, message: errorMessage(cause) });
+      }
+    }
+    return { updated, failed };
+  }
 
   const queryClient = useQueryClient();
   const access = useRole();

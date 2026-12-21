@@ -75,7 +75,7 @@ func New(deps Dependencies) *Handler {
 	return &Handler{
 		ledger: deps.Ledger, authorizer: deps.Authorizer, runtime: deps.Runtime,
 		admission: deps.Admission, gate: deps.Gate, egress: deps.Egress, log: deps.Log,
-		now: now, maxBody: surface.LowerBodyLimit(MaxRequest, &deps.MaxBodyBytes), headerTimeout: deps.HeaderTimeout,
+		now: now, maxBody: surface.LowerBodyLimit(maxRequest, &deps.MaxBodyBytes), headerTimeout: deps.HeaderTimeout,
 	}
 }
 
@@ -104,7 +104,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), researchTimeout)
 	defer cancel()
 	r = r.WithContext(ctx)
-	// Request has already restricted notifications to the supported lifecycle
+	// filterRequest has already restricted notifications to the supported lifecycle
 	// and progress methods. They cannot start tool work.
 	attempt, err := h.prepareResearch(r, in.release, in.route, in.service, in.authority, strings.HasPrefix(in.method, "notifications/"))
 	if err != nil {
@@ -149,7 +149,7 @@ func (h *Handler) admitResearchRequest(w http.ResponseWriter, r *http.Request) (
 	}
 	session := r.Header.Get("Mcp-Session-Id")
 	for _, name := range []string{"Mcp-Session-Id", "Mcp-Protocol-Version"} {
-		if values := r.Header.Values(name); len(values) > 1 || len(values) == 1 && !ValidSession(values[0]) {
+		if values := r.Header.Values(name); len(values) > 1 || len(values) == 1 && !validSession(values[0]) {
 			return researchIngress{}, code.Refuse(400, "code_research_header_invalid")
 		}
 	}
@@ -178,9 +178,9 @@ func (h *Handler) readResearchBody(w http.ResponseWriter, r *http.Request, route
 	if err != nil {
 		return nil, "", code.Refuse(413, "code_research_body_invalid")
 	}
-	body, method, err := Request(raw, service)
+	body, method, err := filterRequest(raw, service)
 	if err != nil {
-		if errors.Is(err, ErrProtocol) {
+		if errors.Is(err, errProtocol) {
 			return nil, "", code.Refuse(400, "code_research_message_invalid")
 		}
 		return nil, "", err
@@ -200,7 +200,7 @@ func (h *Handler) resolveResearchSession(ctx context.Context, w http.ResponseWri
 		if len(values) != 1 || r.Method != http.MethodGet || in.session == "" {
 			return "", "", false, code.Refuse(400, "code_research_resume_invalid")
 		}
-		opened, err := OpenEventID(in.session, values[0], attempt.auth.Headers.Get("Authorization"))
+		opened, err := openEventID(in.session, values[0], attempt.auth.Headers.Get("Authorization"))
 		if err != nil {
 			return "", "", false, code.Refuse(400, "code_research_resume_invalid")
 		}
@@ -272,7 +272,7 @@ func (h *Handler) dispatchResearch(ctx context.Context, w http.ResponseWriter, r
 		}()
 	}
 	forwarding := researchResponse{
-		method: in.method, service: in.service, resumeKey: attempt.auth.Headers.Get("Authorization"), requestID: MessageID(in.body),
+		method: in.method, service: in.service, resumeKey: attempt.auth.Headers.Get("Authorization"), requestID: messageID(in.body),
 		answerPing: func(reply []byte) error {
 			return h.answerResearchPing(r, in.release, in.route, in.service, in.authority, attempt, session, reply)
 		},
@@ -322,7 +322,7 @@ func (h *Handler) applyResearchSessionResponse(ctx context.Context, w http.Respo
 	}
 	upstreamID := response.Header.Get("Mcp-Session-Id")
 	if upstreamID != "" {
-		if !ValidSession(upstreamID) || len(response.Header.Values("Mcp-Session-Id")) != 1 ||
+		if !validSession(upstreamID) || len(response.Header.Values("Mcp-Session-Id")) != 1 ||
 			(in.method != "initialize" && upstreamID != upstreamSession) {
 			return "", code.Refuse(502, "code_research_session_invalid")
 		}

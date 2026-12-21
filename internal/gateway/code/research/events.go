@@ -12,25 +12,25 @@ import (
 // This also fences stateless upstream streams shared by several OLP keys.
 // Derivation from the enrolled bearer is domain-separated and replica-stable;
 // neither the bearer nor result content is included in the resulting token.
-func SealEventID(session, event, credential string) (string, error) {
+func sealEventID(session, event, credential string) (string, error) {
 	if !validEventID(event) || session == "" || credential == "" {
-		return "", ErrProtocol
+		return "", errProtocol
 	}
 	return base64.RawURLEncoding.EncodeToString([]byte(event)) + "." + base64.RawURLEncoding.EncodeToString(eventMAC(session, event, credential)), nil
 }
 
-func OpenEventID(session, token, credential string) (string, error) {
+func openEventID(session, token, credential string) (string, error) {
 	if len(token) > 1500 || session == "" || credential == "" {
-		return "", ErrProtocol
+		return "", errProtocol
 	}
 	encoded, signature, ok := strings.Cut(token, ".")
 	event, err := base64.RawURLEncoding.DecodeString(encoded)
 	if !ok || err != nil || !validEventID(string(event)) {
-		return "", ErrProtocol
+		return "", errProtocol
 	}
 	mac, err := base64.RawURLEncoding.DecodeString(signature)
 	if err != nil || !hmac.Equal(mac, eventMAC(session, string(event), credential)) {
-		return "", ErrProtocol
+		return "", errProtocol
 	}
 	return string(event), nil
 }

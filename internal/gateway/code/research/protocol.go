@@ -11,59 +11,59 @@ import (
 )
 
 const (
-	MaxRequest  = 1 << 20
-	MaxResponse = 8 << 20
-	MaxEvent    = 1 << 20
+	maxRequest  = 1 << 20
+	maxResponse = 8 << 20
+	maxEvent    = 1 << 20
 )
 
-var ErrProtocol = errors.New("invalid research MCP message")
+var errProtocol = errors.New("invalid research MCP message")
 
 func object(raw []byte, maxBytes int) (map[string]json.RawMessage, error) {
 	if _, err := oif.ParseJSON(raw, oif.Limits{AllowDuplicateKeys: true, MaxBytes: maxBytes, MaxDepth: 64, MaxNodes: 1 << 17}); err != nil {
-		return nil, ErrProtocol
+		return nil, errProtocol
 	}
 	var message map[string]json.RawMessage
 	if json.Unmarshal(raw, &message) != nil || message == nil {
-		return nil, ErrProtocol
+		return nil, errProtocol
 	}
 	return message, nil
 }
 
-// Request rejects batches, unsupported capabilities and calls outside the fixed
+// filterRequest rejects batches, unsupported capabilities and calls outside the fixed
 // service allowlist. Only initialization is rewritten, to decline server access
 // to client sampling, roots and local files.
-func Request(raw []byte, service string) ([]byte, string, error) {
-	m, err := object(raw, MaxRequest)
+func filterRequest(raw []byte, service string) ([]byte, string, error) {
+	m, err := object(raw, maxRequest)
 	if err != nil || string(m["jsonrpc"]) != `"2.0"` {
-		return nil, "", ErrProtocol
+		return nil, "", errProtocol
 	}
 	if len(m["result"]) != 0 || len(m["error"]) != 0 {
-		return nil, "", ErrProtocol
+		return nil, "", errProtocol
 	}
 	var method string
 	if json.Unmarshal(m["method"], &method) != nil {
-		return nil, "", ErrProtocol
+		return nil, "", errProtocol
 	}
 	id, request := m["id"]
 	if request && !validID(id) {
-		return nil, "", ErrProtocol
+		return nil, "", errProtocol
 	}
 	switch method {
 	case "initialize", "tools/list", "tools/call", "ping":
 		if !request {
-			return nil, "", ErrProtocol
+			return nil, "", errProtocol
 		}
 	case "notifications/initialized", "notifications/cancelled", "notifications/progress":
 		if request {
-			return nil, "", ErrProtocol
+			return nil, "", errProtocol
 		}
 	default:
 		return nil, "", code.Refuse(403, "code_research_method_denied")
 	}
 	if method == "initialize" || method == "tools/call" {
-		params, err := object(m["params"], MaxRequest)
+		params, err := object(m["params"], maxRequest)
 		if err != nil {
-			return nil, "", ErrProtocol
+			return nil, "", errProtocol
 		}
 		if method == "tools/call" {
 			var name string
@@ -79,19 +79,19 @@ func Request(raw []byte, service string) ([]byte, string, error) {
 	return raw, method, nil
 }
 
-// Response filters discovery while retaining each allowed tool's full native
+// filterResponse filters discovery while retaining each allowed tool's full native
 // definition. GET streams can resume discovery, so recognize discovery results
-// there as well. The transport handles server pings through PingResponse;
+// there as well. The transport handles server pings through pingResponse;
 // other server requests and unadvertised notifications are dropped.
-func Response(raw []byte, method, service string) ([]byte, error) {
-	m, err := object(raw, MaxResponse)
+func filterResponse(raw []byte, method, service string) ([]byte, error) {
+	m, err := object(raw, maxResponse)
 	if err != nil || string(m["jsonrpc"]) != `"2.0"` {
-		return nil, ErrProtocol
+		return nil, errProtocol
 	}
 	if v, ok := m["method"]; ok {
 		var notification string
 		if json.Unmarshal(v, &notification) != nil {
-			return nil, ErrProtocol
+			return nil, errProtocol
 		}
 		if _, request := m["id"]; request {
 			return nil, nil
@@ -106,7 +106,7 @@ func Response(raw []byte, method, service string) ([]byte, error) {
 	if _, ok := m["error"]; ok {
 		return raw, nil
 	}
-	result, err := object(m["result"], MaxResponse)
+	result, err := object(m["result"], maxResponse)
 	if err != nil {
 		return nil, err
 	}
@@ -117,7 +117,7 @@ func Response(raw []byte, method, service string) ([]byte, error) {
 	if method == "tools/list" || method == "" && hasTools && !hasContent {
 		var tools []json.RawMessage
 		if json.Unmarshal(result["tools"], &tools) != nil || tools == nil || len(tools) > 128 {
-			return nil, ErrProtocol
+			return nil, errProtocol
 		}
 		allowed := make([]json.RawMessage, 0, len(tools))
 		for _, tool := range tools {
@@ -125,7 +125,7 @@ func Response(raw []byte, method, service string) ([]byte, error) {
 				Name string `json:"name"`
 			}
 			if json.Unmarshal(tool, &info) != nil {
-				return nil, ErrProtocol
+				return nil, errProtocol
 			}
 			if code.ResearchToolAllowed(service, info.Name) {
 				allowed = append(allowed, tool)
@@ -137,7 +137,7 @@ func Response(raw []byte, method, service string) ([]byte, error) {
 	if method == "initialize" || method == "" && hasServer && !hasContent {
 		var capabilities map[string]json.RawMessage
 		if json.Unmarshal(result["capabilities"], &capabilities) != nil {
-			return nil, ErrProtocol
+			return nil, errProtocol
 		}
 		tools := capabilities["tools"]
 		capabilities = map[string]json.RawMessage{}
@@ -154,7 +154,7 @@ func Response(raw []byte, method, service string) ([]byte, error) {
 	return json.Marshal(m)
 }
 
-func ValidSession(value string) bool {
+func validSession(value string) bool {
 	if len(value) < 1 || len(value) > 256 {
 		return false
 	}

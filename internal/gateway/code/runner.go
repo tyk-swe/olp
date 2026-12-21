@@ -84,7 +84,7 @@ type runnerRequest struct {
 }
 
 func (f *Forwarder) fetchRunnerResponse(ctx context.Context, end *attemptResult, observer nativeResponseObserver, req runnerRequest, deliver func(*http.Response) error) error {
-	if err := end.dispatch(ctx, f.admitter, req.attempt.ID); err != nil {
+	if err := end.dispatch(ctx, f.ledger, req.attempt.ID); err != nil {
 		return err
 	}
 	response, err := f.runner.FetchRunner(ctx, req.attempt, req.protocol, req.rootID, req.headers, req.body)

@@ -1,6 +1,6 @@
 import type { components } from '#lib/management/schema.js';
 import { apiClient } from '#lib/session/client.js';
-import { ApiProblem, ensureOk, unwrap } from '#lib/management/http.js';
+import { ensureOk, unwrap } from '#lib/management/http.js';
 
 export type MCPExecutableList = components['schemas']['MCPExecutableList'];
 export type MCPExecutablePermission = components['schemas']['MCPExecutablePermission'];
@@ -30,8 +30,4 @@ export async function revokeMCPExecutable(review: MCPExecutablePermission): Prom
       params: { path: { executable: review.name, digest: review.digest } }
     })
   );
-}
-
-export function needsReauthentication(error: unknown): boolean {
-  return error instanceof ApiProblem && error.problem.status === 428;
 }

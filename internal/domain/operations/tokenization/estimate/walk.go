@@ -42,7 +42,7 @@ func (in *input) addText(text string, view bool, part category) {
 	if text == "" {
 		return
 	}
-	charge := HeuristicTokens(text)
+	charge := heuristicTokens(text)
 	if in.breakdown != nil {
 		in.breakdown.heuristic[part] = addBounded(in.breakdown.heuristic[part], charge)
 	} else {
@@ -410,13 +410,13 @@ func (w walker) schema(n node) {
 		}
 		return
 	}
-	if text := SchemaText(n.bytes()); text != "" {
+	if text := schemaText(n.bytes()); text != "" {
 		w.in.addText(text, false, w.category)
 		w.in.approx = true
 	}
 }
 
-func SchemaText(raw json.RawMessage) string {
+func schemaText(raw json.RawMessage) string {
 	if len(raw) == 0 {
 		return ""
 	}

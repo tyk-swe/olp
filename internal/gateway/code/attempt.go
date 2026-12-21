@@ -149,10 +149,10 @@ func (f *Forwarder) finalizePreparedCode(req codeRequest, permit sessions.Permit
 }
 
 func (a *codeAttempt) dispatch(ctx context.Context) error {
-	return a.end.dispatch(ctx, a.forwarder.admitter, a.permit.Attempt.ID)
+	return a.end.dispatch(ctx, a.forwarder.ledger, a.permit.Attempt.ID)
 }
 
-func (r *attemptResult) dispatch(ctx context.Context, ledger Admitter, id string) error {
+func (r *attemptResult) dispatch(ctx context.Context, ledger Ledger, id string) error {
 	if err := ledger.MarkDispatched(ctx, id); err != nil {
 		return codemode.Refuse(503, "code_dispatch_unavailable")
 	}
@@ -272,15 +272,15 @@ func (f *Forwarder) recordCodeEnd(ctx context.Context, id string, result attempt
 
 func (f *Forwarder) settleCodeAttempt(ctx context.Context, id string, result attemptResult) {
 	if result.dispatched {
-		if err := f.admitter.Settle(ctx, id, result.usage); err != nil && f.log != nil {
+		if err := f.ledger.Settle(ctx, id, result.usage); err != nil && f.log != nil {
 			f.log.Warn("code accounting unavailable", "attempt_id", id)
 		}
 		return
 	}
-	if err := f.admitter.Abort(ctx, id); err == nil {
+	if err := f.ledger.Abort(ctx, id); err == nil {
 		return
 	}
-	if err := f.admitter.Settle(ctx, id, codemode.Usage{}); err != nil && f.log != nil {
+	if err := f.ledger.Settle(ctx, id, codemode.Usage{}); err != nil && f.log != nil {
 		f.log.Warn("code accounting unavailable", "attempt_id", id)
 	}
 }
@@ -310,7 +310,7 @@ func (a *codeAttempt) outcome(ctx context.Context, outcome codemode.Outcome) {
 func (f *Forwarder) recordCodeReference(ctx context.Context, id, responseID string) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 	defer cancel()
-	if err := f.observer.ObserveReference(ctx, id, responseID); err != nil && f.log != nil {
+	if err := f.ledger.ObserveReference(ctx, id, responseID); err != nil && f.log != nil {
 		f.log.Warn("code reference unavailable", "attempt_id", id, "error", err.Error())
 	}
 }
@@ -324,7 +324,7 @@ func (f *Forwarder) recordCodeOutcome(ctx context.Context, id string, outcome co
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 	defer cancel()
-	if err := f.observer.ObserveOutcome(ctx, id, outcome); err != nil && f.log != nil {
+	if err := f.ledger.ObserveOutcome(ctx, id, outcome); err != nil && f.log != nil {
 		f.log.Warn("code outcome unavailable", "attempt_id", id)
 	}
 }
@@ -350,13 +350,13 @@ func (a *codeAttempt) observeAllowanceCharge(ctx context.Context, charge json.Ra
 	}
 	writeCtx, cancel := a.ledgerContext(ctx)
 	defer cancel()
-	a.warnLedger("code allowance charge unavailable", a.forwarder.observer.ObserveAllowanceCharge(writeCtx, a.permit.Attempt.ID, charge))
+	a.warnLedger("code allowance charge unavailable", a.forwarder.ledger.ObserveAllowanceCharge(writeCtx, a.permit.Attempt.ID, charge))
 }
 
 func (a *codeAttempt) observeAllowance(ctx context.Context, allowance codemode.Allowance) {
 	writeCtx, cancel := a.ledgerContext(ctx)
 	defer cancel()
-	a.warnLedger("code allowance unavailable", a.forwarder.observer.ObserveAllowance(writeCtx, a.permit.Account.ID, allowance))
+	a.warnLedger("code allowance unavailable", a.forwarder.ledger.ObserveAllowance(writeCtx, a.permit.Account.ID, allowance))
 }
 
 func (a *codeAttempt) health(ctx context.Context, status string) {
@@ -366,7 +366,7 @@ func (a *codeAttempt) health(ctx context.Context, status string) {
 func (a *codeAttempt) observeHealth(ctx context.Context, observation codemode.HealthObservation) {
 	writeCtx, cancel := a.ledgerContext(ctx)
 	defer cancel()
-	a.warnLedger("code health unavailable", a.forwarder.observer.ObserveHealth(writeCtx, a.permit.Account.ID, observation))
+	a.warnLedger("code health unavailable", a.forwarder.ledger.ObserveHealth(writeCtx, a.permit.Account.ID, observation))
 }
 
 func (a *codeAttempt) flushPendingHealth(ctx context.Context) {
@@ -429,7 +429,7 @@ func (a *codeAttempt) observeCooldownClass(ctx context.Context, o codemode.Obser
 	classification = codeadapter.WithCycleReset(classification, a.permit.Account.CycleAnchor, now)
 	writeCtx, cancel := a.ledgerContext(ctx)
 	defer cancel()
-	err := a.forwarder.observer.ObserveCooldownClass(writeCtx, a.permit.Account.ID, a.model, classification, now)
+	err := a.forwarder.ledger.ObserveCooldownClass(writeCtx, a.permit.Account.ID, a.model, classification, now)
 	a.warnLedger("code cooldown classification unavailable", err)
 	return classification, err == nil
 }

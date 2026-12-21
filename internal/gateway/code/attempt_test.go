@@ -263,7 +263,7 @@ func codexAttempt(t *testing.T, ledger *fakeCodeLedger, now time.Time) *codeAtte
 	if !ok {
 		t.Fatal("codex responses endpoint missing")
 	}
-	server := &Forwarder{now: func() time.Time { return now }, log: slog.New(slog.NewTextHandler(io.Discard, nil)), admitter: ledger, observer: ledger}
+	server := &Forwarder{now: func() time.Time { return now }, log: slog.New(slog.NewTextHandler(io.Discard, nil)), ledger: ledger}
 	return &codeAttempt{
 		attemptSpec: attemptSpec{
 			forwarder:   server,

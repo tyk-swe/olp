@@ -169,8 +169,15 @@ func (s *API) quotePricing(r *http.Request, _ authz.Principal) (httpkit.Reply, e
 	}
 	defer func() { _ = tx.Rollback(context.WithoutCancel(r.Context())) }()
 	event := &usage.Event{Operation: input.Operation, ObservedAt: startedAt}
-	pricing, err := pricebook.Quote(r.Context(), tx, event, quantities, startedAt,
-		successful, providerID, input.Model, project)
+	pricing, err := pricebook.Quote(r.Context(), tx, pricebook.QuoteInput{
+		Event:      event,
+		Usage:      quantities,
+		StartedAt:  startedAt,
+		Successful: successful,
+		ProviderID: providerID,
+		Model:      input.Model,
+		Project:    project,
+	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return httpkit.Reply{}, problem.Invalid("provider_id", "Name an existing provider.")
 	}

@@ -16,12 +16,35 @@
   import { parseJson, parseJsonObject } from '#lib/editing/json.js';
   import RoutingPreferencesForm from './RoutingPreferencesForm.svelte';
   import { createQuery } from '@tanstack/svelte-query';
-  import { errorMessage } from '#lib/management/http.js';
-  import { getRoutingPolicy, replaceRoutingPolicy, type RoutingPolicy, type RoutingPolicyScope } from './policyApi.js';
+  import type { components } from '#lib/management/schema.js';
+  import { apiClient } from '#lib/session/client.js';
+  import { errorMessage, mutationHeaders, unwrap } from '#lib/management/http.js';
   import { routeKeys } from '#lib/domain/routes/api.js';
 
-  type Policy = RoutingPolicy;
-  type Scope = RoutingPolicyScope;
+  type Policy = components['schemas']['RoutingPolicy'];
+  type RoutingPolicyResource = components['schemas']['PolicyResponse'];
+  type Scope = 'installation' | 'route-draft' | 'api-key';
+
+  async function getRoutingPolicy(scope: Scope, id: string, signal?: AbortSignal): Promise<RoutingPolicyResource> {
+    return unwrap(
+      await apiClient.GET('/api/v1/routing-policies/{scope}/{id}', { params: { path: { scope, id } }, signal })
+    );
+  }
+
+  async function replaceRoutingPolicy(
+    scope: Scope,
+    id: string,
+    etag: string,
+    body: Policy,
+    requestId: string
+  ): Promise<RoutingPolicyResource> {
+    return unwrap(
+      await apiClient.PUT('/api/v1/routing-policies/{scope}/{id}', {
+        params: { path: { scope, id }, header: mutationHeaders(etag, requestId) },
+        body
+      })
+    );
+  }
   let {
     scope,
     id,

@@ -64,6 +64,16 @@ func (e *PinnedExchange) RecordEvidence() {
 	e.recordEvidence()
 }
 
+type PinnedRequestSpec struct {
+	Method      string
+	Endpoint    string
+	Body        io.Reader
+	Length      int64
+	ContentType string
+	Accept      string
+	Headers     http.Header
+}
+
 type pinnedRequestSpec struct {
 	method             string
 	endpoint           string
@@ -90,26 +100,27 @@ func (s *Retained) PinnedPost(ctx context.Context, x *Run, p *Pin, endpoint stri
 	})
 }
 
-func (s *Retained) PinnedRequest(ctx context.Context, x *Run, p *Pin, method, endpoint string, body io.Reader, length int64, contentType, accept string, headers http.Header) (*PinnedResponse, *AttemptFailure) {
+func (s *Retained) PinnedRequest(ctx context.Context, x *Run, p *Pin, spec PinnedRequestSpec) (*PinnedResponse, *AttemptFailure) {
 	baseHeaders := http.Header{}
-	if accept != "" {
-		baseHeaders.Set("Accept", accept)
+	if spec.Accept != "" {
+		baseHeaders.Set("Accept", spec.Accept)
 	}
-	if contentType != "" {
-		baseHeaders.Set("Content-Type", contentType)
+	if spec.ContentType != "" {
+		baseHeaders.Set("Content-Type", spec.ContentType)
 	}
 	var contentLength *int64
-	if body != nil {
+	if spec.Body != nil {
+		length := spec.Length
 		contentLength = &length
 	}
 	return s.sendPinned(ctx, x, p, pinnedRequestSpec{
-		method:             method,
-		endpoint:           endpoint,
+		method:             spec.Method,
+		endpoint:           spec.Endpoint,
 		validateEndpoint:   s.validatePinnedRequestEndpoint,
-		body:               body,
+		body:               spec.Body,
 		contentLength:      contentLength,
 		headers:            baseHeaders,
-		postAuthReplace:    headers,
+		postAuthReplace:    spec.Headers,
 		cancelOnAuthCtxErr: true,
 		decodeError:        openai.ParseErrorBody,
 	})

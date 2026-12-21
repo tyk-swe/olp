@@ -122,7 +122,7 @@ func (p *Prompt) input(c Counter) (Count, int64, *Breakdown) {
 				if count.Provenance == "" {
 					count.Provenance = part.Provenance
 				} else {
-					count.Provenance = Weaker(count.Provenance, part.Provenance)
+					count.Provenance = weaker(count.Provenance, part.Provenance)
 				}
 			}
 		}
@@ -173,7 +173,7 @@ func PreparedBounds(request *wire.Request, source, prepared Estimate) Bounds {
 		Reserve:    max(before.Reserve, after.Reserve),
 		Input:      max(before.Input, after.Input),
 		Reply:      max(before.Reply, after.Reply),
-		Provenance: Weaker(before.Provenance, after.Provenance),
+		Provenance: weaker(before.Provenance, after.Provenance),
 	}
 }
 
@@ -192,10 +192,10 @@ func (e Estimate) Reply() int64 {
 	if !e.generation {
 		return 0
 	}
-	return ReplyTokens(e.Output, e.Candidates)
+	return replyTokens(e.Output, e.Candidates)
 }
 
-func ReplyTokens(output *int64, candidates int64) int64 {
+func replyTokens(output *int64, candidates int64) int64 {
 	bound := int64(DefaultOutputTokens)
 	if output != nil {
 		bound = *output
@@ -210,7 +210,7 @@ func (p *Prompt) Estimate(c Counter, defaults map[string]json.RawMessage) Estima
 		more := c.count(&extra, p.in.messages > 0)
 		e.Input = addBounded(e.Input, more.Tokens)
 		e.ContextInput = addBounded(e.ContextInput, more.Tokens)
-		e.Provenance = Weaker(e.Provenance, more.Provenance)
+		e.Provenance = weaker(e.Provenance, more.Provenance)
 	}
 	if !p.generation {
 		e.Input = max(e.Input, 1)
@@ -232,7 +232,7 @@ func (e Estimate) withOutput(request *wire.Request, defaults map[string]json.Raw
 		return e
 	}
 	resolved := e
-	resolved.Output, resolved.Candidates = OutputBounds(request, defaults)
+	resolved.Output, resolved.Candidates = outputBounds(request, defaults)
 	if request != nil && request.Family == wire.Completions {
 		copies := int64(1)
 		for _, name := range []string{"n", "best_of"} {
@@ -294,7 +294,7 @@ func unsetMembers(own, fallback json.RawMessage) json.RawMessage {
 	return merged
 }
 
-func Weaker(a, b Provenance) Provenance {
+func weaker(a, b Provenance) Provenance {
 	if rank(b) > rank(a) {
 		return b
 	}

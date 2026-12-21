@@ -77,7 +77,10 @@ func Generate(route code.Route, offers Offers, in Request) (code.ClientConfigura
 	if err != nil {
 		return empty, err
 	}
-	version, format, configuration, renderErr := renderClientConfiguration(client, platform, route, adapters, offers, through, native, catalog, baseURL, model, plan, small)
+	version, format, configuration, renderErr := renderClientConfiguration(renderContext{
+		client: client, platform: platform, route: route, adapters: adapters, offers: offers,
+		through: through, native: native, catalog: catalog, baseURL: baseURL, model: model, plan: plan, small: small,
+	})
 	file, nativeInstructions := platformInstructions(client, platform)
 	instructions := pairedWarning(in.Paired) + nativeInstructions + routeInstructions(route, adapters)
 	out := code.ClientConfiguration{
@@ -187,30 +190,45 @@ func pairedWarning(paired bool) string {
 	return "Warning! This route can send requests to a paired computer. Its owner can see your prompts, code, tool results, and replies, even when OLP translates between protocols. Only continue if you trust the owner.\n\n"
 }
 
-func renderClientConfiguration(client, platform string, route code.Route, adapters []code.Adapter, offers Offers, through map[string]code.Adapter, native []string, catalog []code.Model, baseURL, model string, plan, small *string) (string, string, string, error) {
-	switch client {
+type renderContext struct {
+	client   string
+	platform string
+	route    code.Route
+	adapters []code.Adapter
+	offers   Offers
+	through  map[string]code.Adapter
+	native   []string
+	catalog  []code.Model
+	baseURL  string
+	model    string
+	plan     *string
+	small    *string
+}
+
+func renderClientConfiguration(rc renderContext) (string, string, string, error) {
+	switch rc.client {
 	case codeadapter.ClientCodex:
-		websockets := slices.ContainsFunc(catalog, func(entry code.Model) bool {
-			return entry.ID == model && slices.ContainsFunc(entry.Capabilities, func(capability code.ModelCapability) bool {
+		websockets := slices.ContainsFunc(rc.catalog, func(entry code.Model) bool {
+			return entry.ID == rc.model && slices.ContainsFunc(entry.Capabilities, func(capability code.ModelCapability) bool {
 				return capability.Path == "responses" && slices.Contains(capability.Transports, "websocket")
 			})
 		})
-		return codex.ClientVersion, "toml", codexConfiguration(baseURL, model, websockets), nil
+		return codex.ClientVersion, "toml", codexConfiguration(rc.baseURL, rc.model, websockets), nil
 	case codeadapter.ClientClaudeCode:
-		if platform == "windows" {
-			return codeadapter.ClaudeCodeVersion, "powershell", claudeCodePowerShellConfiguration(baseURL, model, *plan, *small), nil
+		if rc.platform == "windows" {
+			return codeadapter.ClaudeCodeVersion, "powershell", claudeCodePowerShellConfiguration(rc.baseURL, rc.model, *rc.plan, *rc.small), nil
 		}
-		return codeadapter.ClaudeCodeVersion, "shell", claudeCodeConfiguration(baseURL, model, *plan, *small), nil
+		return codeadapter.ClaudeCodeVersion, "shell", claudeCodeConfiguration(rc.baseURL, rc.model, *rc.plan, *rc.small), nil
 	case codeadapter.ClientKimiCLI:
-		return "latest", "toml", kimiConfiguration(baseURL, model), nil
+		return "latest", "toml", kimiConfiguration(rc.baseURL, rc.model), nil
 	case codeadapter.ClientQwenCode:
-		text, err := qwenConfiguration(baseURL, model)
+		text, err := qwenConfiguration(rc.baseURL, rc.model)
 		return "latest", "json", text, err
 	case codeadapter.ClientPi:
-		text, err := piConfiguration(baseURL, model, through[model])
+		text, err := piConfiguration(rc.baseURL, rc.model, rc.through[rc.model])
 		return "latest", "json", text, err
 	case codeadapter.ClientOpenCode:
-		text, err := openCodeConfiguration(route, adapters, offers, through, native, baseURL, model, *plan, *small)
+		text, err := openCodeConfiguration(rc)
 		return codeadapter.OpenCodeVersion, "json", text, err
 	default:
 		return "", "", "", nil
