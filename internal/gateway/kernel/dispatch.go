@@ -134,7 +134,7 @@ func (s *Settlement) ReleaseHold(ctx context.Context, hold *dispatchHold) {
 	hold.settle(ctx, false, nil)
 	if hold.probed {
 		hold.probed = false
-		s.health.ReleaseProbe(hold.provider)
+		s.core.health.ReleaseProbe(hold.provider)
 	}
 }
 
@@ -144,7 +144,7 @@ func (s *Sessions) SettleSession(ctx context.Context, x *Run, p *Pin) {
 	if p != nil {
 		s.SettleSessionHold(ctx, x, p.Hold, settled)
 	}
-	s.settle.reconcile(ctx, x, settled)
+	s.core.settle.reconcile(ctx, x, settled)
 }
 
 func (s *Sessions) FinishObservedSession(ctx context.Context, x *Run, p *Pin, observed *wire.Usage, pending, rejected bool, failure *fault.Error, failureClass string) {
@@ -182,10 +182,10 @@ func (s *Sessions) FinishObservedSession(ctx context.Context, x *Run, p *Pin, ob
 	} else {
 		out = &Outcome{Committed: true}
 	}
-	s.settle.Finish(x, out, status)
+	s.core.settle.Finish(x, out, status)
 	settled := sessionSettlement(x)
 	s.SettleSessionHold(ctx, x, p.Hold, settled)
-	s.settle.reconcile(ctx, x, settled)
+	s.core.settle.reconcile(ctx, x, settled)
 }
 
 func sessionSettlement(x *Run) *int64 {
@@ -212,10 +212,10 @@ func (s *Sessions) SettleSessionHold(ctx context.Context, x *Run, hold *dispatch
 	}
 	hold.probed = false
 	if x.Accounting.dispatched && len(x.Accounting.facts) > 0 {
-		s.health.Record(hold.provider, x.Accounting.facts[len(x.Accounting.facts)-1], true)
+		s.core.health.Record(hold.provider, x.Accounting.facts[len(x.Accounting.facts)-1], true)
 		return
 	}
-	s.health.ReleaseProbe(hold.provider)
+	s.core.health.ReleaseProbe(hold.provider)
 }
 
 type attemptCompletion struct {
@@ -228,15 +228,15 @@ type attemptCompletion struct {
 
 func (h *dispatchHold) begin(ctx context.Context, s *Executor, x *Run, attempt routing.Attempt, provider *routing.Provider, slot routing.Slot) (bool, *fault.Error) {
 	if !x.servingAllowed(provider, attempt.TargetID, attempt.UpstreamModel, slot, true) {
-		s.settle.ReleaseHold(ctx, h)
+		s.core.settle.ReleaseHold(ctx, h)
 		return false, nil
 	}
 	if x.model.workflow == nil {
 		return true, nil
 	}
-	authority, err := s.sessions.checkWorkflowAuthority(ctx, x, x.Plan.Leg.Route, "")
+	authority, err := s.core.sessions.checkWorkflowAuthority(ctx, x, x.Plan.Leg.Route, "")
 	if err != nil {
-		s.settle.ReleaseHold(ctx, h)
+		s.core.settle.ReleaseHold(ctx, h)
 		return false, err
 	}
 	x.Accounting.sessionDebit = nil
@@ -244,8 +244,8 @@ func (h *dispatchHold) begin(ctx context.Context, s *Executor, x *Run, attempt r
 	if x.CallerCostExempt() && provider.CredentialSource == "caller" {
 		caps = [3]quota.CappedOwner{}
 	}
-	if err := s.sessions.reserveSessionDebit(ctx, x, *authority, attempt, caps[:]); err != nil {
-		s.settle.ReleaseHold(ctx, h)
+	if err := s.core.sessions.reserveSessionDebit(ctx, x, *authority, attempt, caps[:]); err != nil {
+		s.core.settle.ReleaseHold(ctx, h)
 		return false, err
 	}
 	return true, nil
@@ -269,7 +269,7 @@ func (h *dispatchHold) authorize(ctx context.Context, s *Executor, x *Run) (cont
 	if x.model.workflow == nil {
 		return ctx, func() *fault.Error { return nil }, nil
 	}
-	dispatchCtx, finish := s.sessions.monitorWorkflowAuthority(ctx, x, "")
+	dispatchCtx, finish := s.core.sessions.monitorWorkflowAuthority(ctx, x, "")
 	return dispatchCtx, finish, nil
 }
 
@@ -277,7 +277,7 @@ func (h *dispatchHold) dispatchContext(ctx context.Context, s *Executor, x *Run)
 	if x.model.workflow == nil {
 		return ctx, func() *fault.Error { return nil }
 	}
-	return s.flow.MonitorModelLease(ctx, x.Accounting.sessionDebit)
+	return s.core.flow.MonitorModelLease(ctx, x.Accounting.sessionDebit)
 }
 
 func (h *dispatchHold) complete(ctx context.Context, s *Executor, x *Run, completion attemptCompletion) (*fault.Error, bool) {
@@ -289,13 +289,13 @@ func (h *dispatchHold) complete(ctx context.Context, s *Executor, x *Run, comple
 		x.Accounting.holds.Spend(h.budgets, x.attemptBounds(completion.attempt))
 	}
 	x.Accounting.facts = append(x.Accounting.facts, completion.fact)
-	s.health.Record(h.provider, completion.fact, h.probed)
+	s.core.health.Record(h.provider, completion.fact, h.probed)
 	h.probed = false
 	if x.model.workflow == nil {
 		return completion.authority, false
 	}
 	if completion.failure == nil {
-		settlementErr := s.flow.SettleModelAttempt(ctx, x.attemptEnvelope(completion.fact.Status, s.Now()), x.Accounting.sessionDebit)
+		settlementErr := s.core.flow.SettleModelAttempt(ctx, x.attemptEnvelope(completion.fact.Status, s.Now()), x.Accounting.sessionDebit)
 		leaseErr := completion.finishLease()
 		if settlementErr != nil {
 			return settlementErr, false
@@ -307,9 +307,9 @@ func (h *dispatchHold) complete(ctx context.Context, s *Executor, x *Run, comple
 	}
 	var releaseErr *fault.Error
 	if completion.failure.dispatched {
-		s.flow.MarkUnknown(ctx, x.Accounting.sessionDebit)
+		s.core.flow.MarkUnknown(ctx, x.Accounting.sessionDebit)
 	} else {
-		releaseErr = s.sessions.abandonDebit(ctx, x)
+		releaseErr = s.core.sessions.abandonDebit(ctx, x)
 	}
 	leaseErr := completion.finishLease()
 	if releaseErr != nil {
@@ -354,7 +354,7 @@ func (s *Executor) gateSlot(ctx context.Context, provider *routing.Provider, slo
 	// A cooldown another replica recorded is read here rather than while the
 	// slots are ranked, so a limiter answering slowly costs one round trip
 	// per slot actually tried instead of one per candidate slot.
-	if s.health.Cooling(ctx, provider.ID, slot) {
+	if s.core.health.Cooling(ctx, provider.ID, slot) {
 		return gateResult{verdict: gateSkip}
 	}
 	reservation, rejection, skip := s.Admission.ReserveTarget(ctx, provider, slot, demand, ttl, priority, model, generation)
@@ -364,7 +364,7 @@ func (s *Executor) gateSlot(ctx context.Context, provider *routing.Provider, slo
 	if rejection != nil {
 		return gateResult{verdict: gateRejected, rejection: RateLimitedTarget(rejection)}
 	}
-	probed, granted := s.health.Claim(provider.ID)
+	probed, granted := s.core.health.Claim(provider.ID)
 	if !granted {
 		reservation.Settle(ctx, false, nil)
 		return gateResult{verdict: gateDenied}
@@ -377,7 +377,7 @@ func (f *AttemptFailure) healthFailure(caller bool) health.Failure {
 }
 
 func (s *Services) GrantRefreshed(providerID, credentialID string) {
-	s.health.GrantRefreshed(providerID, credentialID)
+	s.core.health.GrantRefreshed(providerID, credentialID)
 }
 
 func RateLimitedTarget(refusal *quota.TargetRefusal) *AttemptFailure {

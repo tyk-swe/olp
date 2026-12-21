@@ -19,9 +19,7 @@
   import { confirmAction } from '#lib/components/confirm.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { projectKeys } from '#lib/domain/projects/api.js';
-  import type { Organization } from '#lib/domain/organizations/api.js';
-  import { organizationKeys } from '#lib/domain/organizations/api.js';
-  import { organizationQueries } from '#lib/domain/organizations/queries.js';
+  import { type Organization, organizationKeys, organizationQueries } from '#lib/domain/organizations/api.js';
   import AggregateBudgetPanel from '#lib/features/budgets/AggregateBudgetPanel.svelte';
   import * as api from './api';
 

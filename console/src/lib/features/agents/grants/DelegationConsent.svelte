@@ -12,13 +12,13 @@
   import { errorMessage, needsReauthentication, unwrap } from '#lib/management/http.js';
   import { apiClient } from '#lib/session/client.js';
   import type { components } from '#lib/management/schema.js';
-  import { profileQueries } from '#lib/domain/profile/queries.js';
+  import { profileQueries } from '#lib/domain/profile/api.js';
   import { beginIdentityReauthentication } from '#lib/features/identity/profile/api.js';
   import { reauthenticateWithPassword } from '#lib/features/identity/profile/reauthentication.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
   import { agentKeys } from '#lib/features/agents/queries.js';
-  import { apiKeyQueries } from '#lib/domain/api-keys/queries.js';
+  import { apiKeyQueries } from '#lib/domain/api-keys/api.js';
 
   type DelegationConsentRequest = components['schemas']['DelegationConsentRequest'];
   type DelegationConsent = components['schemas']['DelegationConsent'];

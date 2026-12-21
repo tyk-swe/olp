@@ -2,8 +2,7 @@
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import Button from '#lib/components/Button.svelte';
   import ScrollTable from '#lib/components/ScrollTable.svelte';
-  import { updateUser, userKeys, type User, type UserPatch } from '#lib/domain/users/api.js';
-  import { userQueries } from '#lib/domain/users/queries.js';
+  import { updateUser, userKeys, type User, type UserPatch, userQueries } from '#lib/domain/users/api.js';
 
   import { resolve } from '$app/paths';
   import { createQuery, keepPreviousData, useQueryClient } from '@tanstack/svelte-query';

@@ -4,7 +4,7 @@
   import CheckField from '#lib/components/CheckField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import InputField from '#lib/components/InputField.svelte';
-  import { apiKeyQueries } from '#lib/domain/api-keys/queries.js';
+  import { apiKeyQueries } from '#lib/domain/api-keys/api.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import {
     saveCodeBudget,

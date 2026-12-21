@@ -131,10 +131,10 @@ func (s *Inference) callClassifier(ctx context.Context, parent *Run, c *routing.
 		family = noFamily
 		work.operation, work.surface = "classification", "native"
 	}
-	x := newRun(s.entry.mintedRequest(parent.Identity.clientIP, parent.Identity.release), family, parent.Caller,
+	x := newRun(s.core.entry.mintedRequest(parent.Identity.clientIP, parent.Identity.release), family, parent.Caller,
 		lineage{origin: usage.OriginClassifier, parent: parent.Identity.accountingID(), priority: parent.lineage.priority},
 		work)
-	defer s.settle.SettleAdmission(ctx, x)
+	defer s.core.settle.SettleAdmission(ctx, x)
 	var answer classification
 	var out *Outcome
 	if slices.Contains(route.Operations, "classification") {
@@ -142,7 +142,7 @@ func (s *Inference) callClassifier(ctx context.Context, parent *Run, c *routing.
 	} else {
 		answer, out = s.generateLabel(ctx, x, route.Slug, text)
 	}
-	s.settle.Finish(x, out, cmp.Or(errorStatus(out.Err), 200))
+	s.core.settle.Finish(x, out, cmp.Or(errorStatus(out.Err), 200))
 	return answer
 }
 
@@ -168,13 +168,13 @@ func (s *Inference) predict(ctx context.Context, x *Run, slug, text string) (cla
 		return failed, &Outcome{Err: fault.Request(err)}
 	}
 	x.model.unary.source = source
-	if e := s.plan.prepareUnary(ctx, x); e != nil {
+	if e := s.core.plan.prepareUnary(ctx, x); e != nil {
 		return failed, &Outcome{Err: e}
 	}
 	if e := s.admitClassifier(ctx, x); e != nil {
 		return failed, &Outcome{Err: e}
 	}
-	result := s.executor.runUnaryAttempts(ctx, x)
+	result := s.core.executor.runUnaryAttempts(ctx, x)
 	if result.Err != nil {
 		return failed, &Outcome{Err: result.Err, Committed: result.Committed, Cancelled: result.Cancelled}
 	}
@@ -200,7 +200,7 @@ func (s *Inference) generateLabel(ctx context.Context, x *Run, slug, text string
 		return failed, &Outcome{Err: fault.Request(err)}
 	}
 	x.model.generation.parsed = parsed
-	if e := s.plan.prepareInference(ctx, x, s.plan.keyAuthorizer(x.Caller.authority)); e != nil {
+	if e := s.core.plan.prepareInference(ctx, x, s.core.plan.keyAuthorizer(x.Caller.authority)); e != nil {
 		return failed, &Outcome{Err: e}
 	}
 	if e := s.admitClassifier(ctx, x); e != nil {
@@ -229,12 +229,12 @@ func (s *Inference) admitClassifier(ctx context.Context, x *Run) *fault.Error {
 	}
 	x.Input.estimate = requestEstimate(x)
 	if x.Caller.keyID == "" {
-		return s.entry.reserveSystemBudgets(ctx, x)
+		return s.core.entry.reserveSystemBudgets(ctx, x)
 	}
 	ttl := time.Duration(x.Plan.named().OverallTimeout) * time.Millisecond
 	var e *fault.Error
 	admitted := x.admissionLimits(x.Caller.authority)
-	x.Accounting.lease, e = s.Admission.ReserveKey(ctx, admitted, x.keyRequest(quota.KeyReservationEstimate(x.Input.estimate, s.plan.dispatchableAttempts(x)), ttl, s.plan.costReservation(x, admitted)))
+	x.Accounting.lease, e = s.Admission.ReserveKey(ctx, admitted, x.keyRequest(quota.KeyReservationEstimate(x.Input.estimate, s.core.plan.dispatchableAttempts(x)), ttl, s.core.plan.costReservation(x, admitted)))
 	return e
 }
 
@@ -246,7 +246,7 @@ func (s *Inference) executeEmbeddingCall(ctx context.Context, x *Run, route *rou
 			return nil, nil, err
 		}
 		x.model.unary = &unaryCall{source: source, dialect: codec, route: route.Slug}
-		if e := s.plan.prepareUnary(ctx, x); e != nil {
+		if e := s.core.plan.prepareUnary(ctx, x); e != nil {
 			return nil, &Outcome{Err: e}, nil
 		}
 		embeddingCtx, cancel := x.RouteContext(ctx)
@@ -254,7 +254,7 @@ func (s *Inference) executeEmbeddingCall(ctx context.Context, x *Run, route *rou
 		if e := s.admitClassifier(embeddingCtx, x); e != nil {
 			return nil, &Outcome{Err: e}, nil
 		}
-		result := s.executor.runUnaryAttempts(embeddingCtx, x)
+		result := s.core.executor.runUnaryAttempts(embeddingCtx, x)
 		return result.Result.Body, &Outcome{Err: result.Err, Committed: result.Committed, Cancelled: result.Cancelled}, nil
 	}
 	parsed, err := protocols.Parse(wire.Embeddings, body, "")
@@ -262,7 +262,7 @@ func (s *Inference) executeEmbeddingCall(ctx context.Context, x *Run, route *rou
 		return nil, nil, err
 	}
 	x.model.generation.parsed = parsed
-	if e := s.plan.prepareInference(ctx, x, authorize); e != nil {
+	if e := s.core.plan.prepareInference(ctx, x, authorize); e != nil {
 		return nil, &Outcome{Err: e}, nil
 	}
 	if e := s.admitClassifier(ctx, x); e != nil {

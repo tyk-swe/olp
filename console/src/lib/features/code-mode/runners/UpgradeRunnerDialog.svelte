@@ -2,7 +2,7 @@
   import { resolve } from '$app/paths';
   import Callout from '#lib/components/Callout.svelte';
   import { createQuery } from '@tanstack/svelte-query';
-  import { pluginQueries } from '#lib/domain/plugins/queries.js';
+  import { pluginQueries } from '#lib/domain/plugins/api.js';
   import { useMutation } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
   import Dialog from '#lib/components/Dialog.svelte';

@@ -12,8 +12,7 @@
   import { approveBuild } from './api.js';
   import { validateManifest, serverFields } from './manifest.js';
   import ManifestTable from './ManifestTable.svelte';
-  import type { Build, Manifest } from '#lib/domain/plugins/api.js';
-  import { activeBuilds, pluginQueries } from '#lib/domain/plugins/queries.js';
+  import { type Build, type Manifest, activeBuilds, pluginQueries } from '#lib/domain/plugins/api.js';
   let { onApproved }: { onApproved: (build: Build) => void } = $props();
   const builds = createQuery(() => ({ ...pluginQueries.builds(), select: activeBuilds }));
   const approval = useMutation<'manifest'>();

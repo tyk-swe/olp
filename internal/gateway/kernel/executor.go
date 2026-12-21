@@ -346,7 +346,7 @@ func (s *Inference) executeModelStep(ctx context.Context, x *Run, source *wire.R
 	x.Plan.Budget.allowance = 0
 	x.Plan.Budget.walk = routing.RouteWalk{}
 	x.Plan.Budget.classified = nil
-	if e := s.plan.prepareInference(stepCtx, x, x.Plan.authorize); e != nil {
+	if e := s.core.plan.prepareInference(stepCtx, x, x.Plan.authorize); e != nil {
 		return &Outcome{Err: e}
 	}
 	x.Input.estimate = requestEstimate(x)
@@ -354,7 +354,7 @@ func (s *Inference) executeModelStep(ctx context.Context, x *Run, source *wire.R
 	if e != nil {
 		return &Outcome{Err: e}
 	}
-	if e := s.plan.ReserveFallbackCost(stepCtx, x); e != nil {
+	if e := s.core.plan.ReserveFallbackCost(stepCtx, x); e != nil {
 		quota.SettleKey(ctx, lease, false, nil, s.Log)
 		return &Outcome{Err: e}
 	}
@@ -373,10 +373,10 @@ func (s *Inference) execute(ctx context.Context, x *Run) *Outcome {
 	}
 	ctx, cancel := x.RouteContext(ctx)
 	defer cancel()
-	out := RunAttempts(ctx, s.executor, x, AttemptAdapter[*wire.Completion]{
+	out := RunAttempts(ctx, s.core.executor, x, AttemptAdapter[*wire.Completion]{
 		Demand: x.attemptDemand,
 		Dispatch: func(ctx context.Context, attempt routing.Attempt, provider *routing.Provider, slot routing.Slot, fact events.AttemptFact) (events.AttemptFact, *wire.Completion, *AttemptFailure) {
-			return s.executor.attempt(ctx, x, attempt, provider, slot, fact)
+			return s.core.executor.attempt(ctx, x, attempt, provider, slot, fact)
 		},
 	})
 	return &Outcome{
@@ -393,7 +393,7 @@ func (s *Inference) execute(ctx context.Context, x *Run) *Outcome {
 func (s *Executor) slots(x *Run, attempt routing.Attempt, provider *routing.Provider) []routing.Slot {
 	if x.Bindings.pinnedSlot != nil {
 
-		if !s.plan.slotAvailable(x, attempt, provider, x.Bindings.pinnedSlot) {
+		if !s.core.plan.slotAvailable(x, attempt, provider, x.Bindings.pinnedSlot) {
 			return nil
 		}
 		return []routing.Slot{*x.Bindings.pinnedSlot}
@@ -406,7 +406,7 @@ func (s *Executor) slots(x *Run, attempt routing.Attempt, provider *routing.Prov
 	}
 	out := make([]routing.Slot, 0, len(ordered))
 	for _, slot := range ordered {
-		if !s.plan.slotAvailable(x, attempt, provider, &slot) || s.health.SkipLocal(provider.ID, &slot) {
+		if !s.core.plan.slotAvailable(x, attempt, provider, &slot) || s.core.health.SkipLocal(provider.ID, &slot) {
 			continue
 		}
 		out = append(out, slot)

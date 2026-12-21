@@ -353,7 +353,7 @@ func TestGeminiLiveUsageAccumulatesAcrossTurns(t *testing.T) {
 func TestHoldSessionExposureSweepsExpired(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2030, time.January, 1, 0, 0, 0, 0, time.UTC)
-	s := &Sessions{flow: &workflow.Engine{Now: func() time.Time { return now }}}
+	s := &Sessions{core: &core{flow: &workflow.Engine{Now: func() time.Time { return now }}}}
 	s.HoldSessionExposure("live", now.Add(time.Hour))
 	s.HoldSessionExposure("live", now.Add(time.Minute))
 	s.HoldSessionExposure("expired", now.Add(-time.Hour))

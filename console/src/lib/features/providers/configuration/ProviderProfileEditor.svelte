@@ -7,14 +7,13 @@
   import type { ProviderEditValues } from '#lib/features/providers/providerEditor.js';
   import type { ProviderEditor } from '#lib/features/providers/providerEditor.svelte.js';
   import { getConfigurationSchemas } from './providerProfiles.js';
-  import { providerKeys } from '#lib/domain/providers/api.js';
+  import { providerKeys, providerQueries } from '#lib/domain/providers/api.js';
   import { vendorSpeaks } from './profiles.js';
   import NativeValueField from './NativeValueField.svelte';
   import NativeMapEditor from './NativeMapEditor.svelte';
   import OperationDefaultsEditor from './OperationDefaultsEditor.svelte';
   import ServingBindingsEditor from './ServingBindingsEditor.svelte';
   import NetworkCredentialsEditor from '#lib/features/providers/credentials/NetworkCredentialsEditor.svelte';
-  import { providerQueries } from '#lib/domain/providers/queries.js';
   let {
     values,
     idPrefix,

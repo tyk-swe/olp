@@ -5,7 +5,7 @@
   import Button from '#lib/components/Button.svelte';
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import EntityPicker from '#lib/components/EntityPicker.svelte';
-  import { personOptions } from '#lib/domain/users/queries.js';
+  import { personOptions } from '#lib/domain/users/api.js';
   import Advanced from '#lib/components/Advanced.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';

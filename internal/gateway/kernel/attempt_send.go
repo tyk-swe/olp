@@ -23,7 +23,7 @@ import (
 
 func (run attemptRun) prepare() (attemptPlan, *attemptEnd) {
 	s, x, a, state := run.server, run.x, run.target, run.state
-	if err := s.services.bindExchange(x, run.provider, run.slot, a.UpstreamModel, run.connector, state).validateBaseEndpoint(run.provider.Endpoint); err != nil {
+	if err := s.core.services.bindExchange(x, run.provider, run.slot, a.UpstreamModel, run.connector, state).validateBaseEndpoint(run.provider.Endpoint); err != nil {
 		return attemptPlan{}, ended(ClassConnect, nil)
 	}
 	prepared, err := x.preparation().generationRequest(run.provider, a.TargetID, a.UpstreamModel)
@@ -63,7 +63,7 @@ func (run attemptRun) send(plan attemptPlan, fact events.AttemptFact) (attemptSe
 	if err != nil {
 		return unsent, ended(ClassProtocol, nil)
 	}
-	exchange := s.services.bindExchange(x, run.provider, run.slot, a.UpstreamModel, plan.config, run.state)
+	exchange := s.core.services.bindExchange(x, run.provider, run.slot, a.UpstreamModel, plan.config, run.state)
 	req, err := exchange.request(plan.sending, http.MethodPost, endpoint, bytes.NewReader(plan.body), make(http.Header))
 	if err != nil {
 		return unsent, ended(ClassConnect, nil)
@@ -127,7 +127,7 @@ func (run attemptRun) announce(plan attemptPlan) (*guardeval.Parallel, *attemptE
 	if x.model.workflow == nil {
 		return parallel, nil
 	}
-	if e := s.sessions.MarkSessionDispatched(plan.sending, x); e != nil {
+	if e := s.core.sessions.MarkSessionDispatched(plan.sending, x); e != nil {
 		return parallel, ended(ClassConnect, &AttemptFailure{contractCode: e.Code, noRetry: true})
 	}
 	return parallel, nil

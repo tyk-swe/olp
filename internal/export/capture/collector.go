@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/tyk-swe/olp/internal/domain/ids"
-	"github.com/tyk-swe/olp/internal/domain/protocols"
+	protocapture "github.com/tyk-swe/olp/internal/domain/protocols/capture"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/guardrails"
 )
@@ -72,7 +72,7 @@ type Collector struct {
 	output    strings.Builder
 	tools     []json.RawMessage
 	toolBytes int
-	stream    *protocols.CaptureStream
+	stream    *protocapture.Stream
 }
 
 func (c *Collector) includes(field Include) bool {
@@ -107,7 +107,7 @@ func (c *Collector) CaptureResponse(family wire.Format, body []byte) {
 	if !c.capturesResponse() || !beforeExpiry(c.expiresAt, time.Now()) {
 		return
 	}
-	output, calls, err := protocols.CaptureResponse(family, body, c.includes(Output), c.includes(ToolCalls))
+	output, calls, err := protocapture.Response(family, body, c.includes(Output), c.includes(ToolCalls))
 	if err != nil {
 		c.spoil()
 		return
@@ -128,7 +128,7 @@ func (c *Collector) CaptureStreamFrame(family wire.Format, frame []byte) {
 		return
 	}
 	if c.stream == nil {
-		c.stream = protocols.NewCaptureStream(family, fieldMax, c.includes(Output), c.includes(ToolCalls))
+		c.stream = protocapture.NewStream(family, fieldMax, c.includes(Output), c.includes(ToolCalls))
 	}
 	if c.stream.Push(frame) != nil {
 		c.state, c.stream = spoiled, nil

@@ -204,7 +204,7 @@ func pinnedAcceptHeader(x *Run) string {
 }
 
 func (s *Retained) beginPinned(ctx context.Context, x *Run, p *Pin, method string) *PinnedExchange {
-	fact := s.settle.newFact(x, p.Attempt, p.Slot, len(x.Accounting.facts)+1, &p.Provider)
+	fact := s.core.settle.newFact(x, p.Attempt, p.Slot, len(x.Accounting.facts)+1, &p.Provider)
 	fact.Mode = x.Input.mode
 	if x.Bindings.retainedAdmission != nil {
 		fact.PricingPinned = true
@@ -218,7 +218,7 @@ func (s *Retained) beginPinned(ctx context.Context, x *Run, p *Pin, method strin
 		state:   attemptState{parent: ctx, classifier: upstream.Classifier{AtMostOnce: method == http.MethodPost, Declared: p.Provider.Connector().Classification()}},
 		request: x, index: len(x.Accounting.facts), hold: p.Hold, billable: retainedBillable || nativeBillable, now: s.Now,
 	}
-	exchange.bound = s.services.bindExchange(x, &p.Provider, p.Slot, p.Model, p.Provider.Connector(), &exchange.state)
+	exchange.bound = s.core.services.bindExchange(x, &p.Provider, p.Slot, p.Model, p.Provider.Connector(), &exchange.state)
 	x.Accounting.facts = append(x.Accounting.facts, fact)
 	x.Bindings.pinned = append(x.Bindings.pinned, exchange)
 	if exchange.hold != nil {
@@ -375,7 +375,7 @@ func (s *Settlement) SettlePinnedHold(ctx context.Context, hold *dispatchHold) {
 	hold.settle(ctx, true, usage)
 	if hold.probed {
 		hold.probed = false
-		s.health.Record(hold.provider, *latest.Fact(), true)
+		s.core.health.Record(hold.provider, *latest.Fact(), true)
 	}
 }
 

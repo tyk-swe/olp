@@ -1,7 +1,7 @@
 <script lang="ts">
   import { createQuery } from '@tanstack/svelte-query';
   import QueryError from '#lib/components/QueryError.svelte';
-  import { routeQueries } from '#lib/domain/routes/queries.js';
+  import { routeQueries } from '#lib/domain/routes/api.js';
   import ExposurePanel from './ExposurePanel.svelte';
   let open = $state(false);
   let selected = $state('');

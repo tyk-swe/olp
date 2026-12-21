@@ -26,8 +26,7 @@ type Admission struct {
 	budgetAuthority BudgetAuthority
 	counted         func(estimate.Family)
 	observeOverlap  func(string, keyauthority.SecretOverlap, time.Time)
-	settle          *Settlement
-	plan            *Planner
+	core            *core
 }
 
 func (s *Admission) EnterPrioritized(w http.ResponseWriter, r *http.Request, family wire.Format) (*Run, keyauthority.Authority, bool) {
@@ -114,7 +113,7 @@ func (s *Admission) Refuse(x *Run, w http.ResponseWriter, e *fault.Error) {
 
 func (s *Admission) RefuseOn(x *Run, w http.ResponseWriter, e *fault.Error, surface string) {
 	x.Accounting.Failure = e
-	defer s.settle.Finish(x, nil, e.Status)
+	defer s.core.settle.Finish(x, nil, e.Status)
 	fault.WriteSurfaceError(w, e, surface)
 }
 

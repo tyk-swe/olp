@@ -1,4 +1,4 @@
-package protocols
+package capture
 
 import (
 	"fmt"
@@ -49,7 +49,7 @@ func captureRefusalKey(idx int, id string) string {
 	return id + "/refusal"
 }
 
-func (s *CaptureStream) completions(root oif.Value) {
+func (s *Stream) completions(root oif.Value) {
 	if wire.Present(wire.Field(root, "error")) {
 		s.invalid = true
 	}
@@ -85,7 +85,7 @@ func (s *CaptureStream) completions(root oif.Value) {
 	}
 }
 
-func (s *CaptureStream) chat(root oif.Value) {
+func (s *Stream) chat(root oif.Value) {
 	var choices oif.Value
 	for i := range root.Len() {
 		m := root.MemberAt(i)
@@ -206,11 +206,11 @@ func (s *CaptureStream) chat(root oif.Value) {
 	}
 }
 
-func (s *CaptureStream) chatTool(id string, function oif.Value) {
+func (s *Stream) chatTool(id string, function oif.Value) {
 	s.tool(id, s.captureText(wire.Field(function, "name")), s.captureText(wire.Field(function, "arguments")), false, false)
 }
 
-func (s *CaptureStream) responseItem(item oif.Value, done bool) {
+func (s *Stream) responseItem(item oif.Value, done bool) {
 	if item.Kind() != oif.Object {
 		s.invalid = true
 		return
@@ -250,7 +250,7 @@ func (s *CaptureStream) responseItem(item oif.Value, done bool) {
 	}
 }
 
-func (s *CaptureStream) responses(root oif.Value) {
+func (s *Stream) responses(root oif.Value) {
 	typ := s.captureText(wire.Field(root, "type"))
 	id := s.captureText(wire.Field(root, "item_id"))
 	switch typ {
@@ -321,7 +321,7 @@ func (s *CaptureStream) responses(root oif.Value) {
 	}
 }
 
-func (s *CaptureStream) anthropic(root oif.Value) {
+func (s *Stream) anthropic(root oif.Value) {
 	typ := s.captureText(wire.Field(root, "type"))
 	_, id, hasID := captureValueIndex(wire.Field(root, "index"))
 	switch typ {
@@ -407,7 +407,7 @@ func (s *CaptureStream) anthropic(root oif.Value) {
 	}
 }
 
-func (s *CaptureStream) gemini(root oif.Value) {
+func (s *Stream) gemini(root oif.Value) {
 	candidates := wire.Field(root, "candidates")
 	if wire.Present(candidates) && candidates.Kind() != oif.Array {
 		s.invalid = true
@@ -487,7 +487,7 @@ func (s *CaptureStream) gemini(root oif.Value) {
 	}
 }
 
-func (s *CaptureStream) bedrock(kind string, root oif.Value) {
+func (s *Stream) bedrock(kind string, root oif.Value) {
 	_, id, hasID := captureValueIndex(wire.Field(root, "contentBlockIndex"))
 	switch kind {
 	case "contentBlockStart":

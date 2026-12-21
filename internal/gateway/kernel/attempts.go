@@ -12,10 +12,8 @@ import (
 
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
-	"github.com/tyk-swe/olp/internal/gateway/health"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
 	"github.com/tyk-swe/olp/internal/gateway/refs"
-	"github.com/tyk-swe/olp/internal/gateway/workflow"
 	"github.com/tyk-swe/olp/internal/routing"
 )
 
@@ -26,13 +24,8 @@ type Executor struct {
 	Now          func() time.Time
 	Refs         *refs.Service
 	Runtime      Runtime
-	flow         *workflow.Engine
-	health       *health.Coordinator
 	taskAttempts TaskAttemptAdmitter
-	settle       *Settlement
-	plan         *Planner
-	services     *Services
-	sessions     *Sessions
+	core         *core
 }
 
 type AttemptAdapter[Result any] struct {
@@ -74,13 +67,13 @@ func RunAttempts[Result any](ctx context.Context, s *Executor, x *Run, adapter A
 	x.Identity.trace.RecordSessionContext(x.Identity.surfaceName(), x.OperationName(), string(x.Identity.family), x.Plan.named().Slug, generation)
 	for {
 		out, conditions := runRoute(ctx, s, x, adapter)
-		if len(conditions) == 0 || !s.plan.fallBack(ctx, x, conditions) {
+		if len(conditions) == 0 || !s.core.plan.fallBack(ctx, x, conditions) {
 			if x.Plan.Leg.costExcluded && out.Err != nil && out.Err.Status >= 500 {
 				return AttemptOutcome[Result]{Err: costLimitExceeded()}
 			}
 			return out
 		}
-		if e := s.plan.ReserveFallbackCost(ctx, x); e != nil {
+		if e := s.core.plan.ReserveFallbackCost(ctx, x); e != nil {
 			return AttemptOutcome[Result]{Err: e}
 		}
 	}
@@ -98,7 +91,7 @@ func runRoute[Result any](ctx context.Context, s *Executor, x *Run, adapter Atte
 			break
 		}
 		provider, ok := x.attemptProvider(attempt)
-		if !ok || s.health.Open(provider.ID) {
+		if !ok || s.core.health.Open(provider.ID) {
 			continue
 		}
 		if x.Plan.Leg.lazyPrepare != nil && !x.Plan.Leg.prepared.hasAttempt(attempt) {
@@ -241,7 +234,7 @@ func afterQuota(scope string) routeFlow {
 func (r routeRun[Result]) rejected(attempt routing.Attempt, slot routing.Slot, rejection *AttemptFailure) routeStep[Result] {
 	x := r.call
 	x.Plan.Budget.spent++
-	x.Accounting.facts = append(x.Accounting.facts, r.server.settle.rejectedFact(x, attempt, slot, x.Plan.Budget.spent, rejection))
+	x.Accounting.facts = append(x.Accounting.facts, r.server.core.settle.rejectedFact(x, attempt, slot, x.Plan.Budget.spent, rejection))
 	return routeStep[Result]{then: afterQuota(rejection.quota), seen: refusedBy(rejection)}
 }
 
@@ -257,7 +250,7 @@ func (r routeRun[Result]) dispatch(attempt routing.Attempt, provider *routing.Pr
 	x.Plan.Budget.spent++
 	x.preparation().activate(attempt)
 	x.Plan.Leg.grantGeneration = 0
-	fact := s.settle.newFact(x, attempt, slot, x.Plan.Budget.spent)
+	fact := s.core.settle.newFact(x, attempt, slot, x.Plan.Budget.spent)
 	// Streams can persist accounting before dispatch returns.
 	fact.Retry, fact.Budgets = retry, hold.budgets
 	if x.Accounting.guard.Engine != nil {
@@ -280,7 +273,7 @@ func (r routeRun[Result]) dispatch(attempt routing.Attempt, provider *routing.Pr
 func (r routeRun[Result]) failed(provider *routing.Provider, slot routing.Slot, retry int, failure *AttemptFailure, callerCredential bool) routeStep[Result] {
 	s, x := r.server, r.call
 	if failure.overall || !failoverAllowed(failure.class, failure.committed) {
-		s.health.SkipSiblings(r.ctx, provider.ID, &slot, x.Plan.Leg.grantGeneration, failure.healthFailure(callerCredential))
+		s.core.health.SkipSiblings(r.ctx, provider.ID, &slot, x.Plan.Leg.grantGeneration, failure.healthFailure(callerCredential))
 		out := AttemptOutcome[Result]{Err: failure.Fault(), Committed: failure.committed, Cancelled: failure.class == ClassCancelled}
 		if failure.class == classContentFilter && !failure.committed {
 			// A content filter refuses the request on every target of the
@@ -297,7 +290,7 @@ func (r routeRun[Result]) failed(provider *routing.Provider, slot routing.Slot, 
 		}
 		return routeStep[Result]{then: retrySlot}
 	}
-	if s.health.SkipSiblings(r.ctx, provider.ID, &slot, x.Plan.Leg.grantGeneration, failure.healthFailure(callerCredential)) {
+	if s.core.health.SkipSiblings(r.ctx, provider.ID, &slot, x.Plan.Leg.grantGeneration, failure.healthFailure(callerCredential)) {
 		return routeStep[Result]{then: tryNextTarget, seen: refusedBy(failure)}
 	}
 	return routeStep[Result]{then: tryNextSlot, seen: refusedBy(failure)}
@@ -328,7 +321,7 @@ func (r routeRun[Result]) exhausted(seen routeEvidence) (AttemptOutcome[Result],
 // request's attempt budget and deadline. An open circuit ends retries.
 func (s *Executor) retryWait(x *Run, providerID string, failure *AttemptFailure, retries int, deadline time.Time) (time.Duration, bool) {
 	rule, ok := x.Plan.Leg.Route.Retry.Retries(failure.class)
-	if !ok || retries >= rule.MaxRetries || x.Plan.Budget.spent >= x.Plan.Leg.budget || s.health.Open(providerID) {
+	if !ok || retries >= rule.MaxRetries || x.Plan.Budget.spent >= x.Plan.Leg.budget || s.core.health.Open(providerID) {
 		return 0, false
 	}
 	wait := rule.Backoff(retries+1, rand.Float64(), failure.retryAfter)

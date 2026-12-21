@@ -8,7 +8,7 @@
   import ConfirmAction from '#lib/components/ConfirmAction.svelte';
   import { useMutation } from '#lib/editing/action.svelte.js';
   import { confirmDiscardChanges } from '#lib/editing/unsavedChanges.js';
-  import { projectQueries } from '#lib/domain/projects/queries.js';
+  import { projectQueries } from '#lib/domain/projects/api.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { formatDate, formatInteger } from '#lib/format.js';
   import SinkEditor from './SinkEditor.svelte';

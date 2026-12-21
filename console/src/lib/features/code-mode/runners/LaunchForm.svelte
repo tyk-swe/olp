@@ -1,6 +1,6 @@
 <script lang="ts">
   import { createQuery } from '@tanstack/svelte-query';
-  import { pluginQueries, registryByPackage } from '#lib/domain/plugins/queries.js';
+  import { pluginQueries, registryByPackage } from '#lib/domain/plugins/api.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { useMutation } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';

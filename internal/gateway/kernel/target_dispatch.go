@@ -60,7 +60,7 @@ func (target SingleTarget) Admit(ctx context.Context, demand quota.TokenDemand, 
 			return nil, singleAdmissionError(ctx, x, last, unmeterable)
 		case gateRejected:
 			used++
-			x.Accounting.facts = append(x.Accounting.facts, s.settle.rejectedFact(x, target.Attempt, slot, used, gate.rejection))
+			x.Accounting.facts = append(x.Accounting.facts, s.core.settle.rejectedFact(x, target.Attempt, slot, used, gate.rejection))
 			last = gate.rejection
 			if gate.rejection.quota == quota.Connection || gate.rejection.quota == quota.Route {
 				return nil, singleAdmissionError(ctx, x, last, unmeterable)
@@ -97,13 +97,13 @@ func (a *SingleAttempt) Settle(ctx context.Context) {
 }
 
 func (a *SingleAttempt) Release(ctx context.Context) {
-	a.target.server.settle.ReleaseHold(ctx, a.hold)
+	a.target.server.core.settle.ReleaseHold(ctx, a.hold)
 }
 
 func ExecuteSingle[T any](a *SingleAttempt, dispatch func(routing.Attempt, *routing.Provider, routing.Slot, events.AttemptFact) (events.AttemptFact, T, *AttemptFailure)) (T, *AttemptFailure) {
 	target := a.target
 	s, x := target.server, target.call
-	planned := s.settle.newFact(x, target.Attempt, a.Slot, len(x.Accounting.facts)+1)
+	planned := s.core.settle.newFact(x, target.Attempt, a.Slot, len(x.Accounting.facts)+1)
 	planned.Budgets = a.hold.budgets
 	fact, result, failure := dispatch(target.Attempt, target.provider, a.Slot, planned)
 	x.Accounting.dispatched = failure == nil || failure.dispatched
@@ -111,12 +111,12 @@ func ExecuteSingle[T any](a *SingleAttempt, dispatch func(routing.Attempt, *rout
 		x.Accounting.holds.Spend(a.hold.budgets, x.attemptBounds(target.Attempt))
 	}
 	x.Accounting.facts = append(x.Accounting.facts, fact)
-	s.health.Record(target.provider.ID, fact, a.hold.probed)
+	s.core.health.Record(target.provider.ID, fact, a.hold.probed)
 	return result, failure
 }
 
 func (s *Executor) RecordProviderHealth(providerID string, fact events.AttemptFact, probed bool) {
-	s.health.Record(providerID, fact, probed)
+	s.core.health.Record(providerID, fact, probed)
 }
 
 type BoundTarget struct {
@@ -133,7 +133,7 @@ func (s *Executor) SelectBoundTarget(ctx context.Context, x *Run, operation, sur
 	if !ok || !provider.Enabled {
 		return BoundTarget{}, fault.ServerError(http.StatusServiceUnavailable, "upstream_unavailable", "The bound connection is unavailable.")
 	}
-	options := s.plan.selectionOptions(ctx, x)
+	options := s.core.plan.selectionOptions(ctx, x)
 	options.CheckSlots = false
 	plan, planErr := routing.Select(x.Snapshot(), x.Plan.Leg.Route.Slug, operation, surface, mode, x.Plan.Leg.affinity, options)
 	if planErr != nil {
@@ -155,7 +155,7 @@ func (b BoundTarget) Admit(ctx context.Context, demand quota.TokenDemand, deadli
 		case gateAdmitted:
 			return &BoundAttempt{target: b, slot: candidate, hold: gate.hold}, nil
 		case gateRejected:
-			x.Accounting.facts = append(x.Accounting.facts, s.settle.rejectedFact(x, b.attempt, candidate, 1, gate.rejection))
+			x.Accounting.facts = append(x.Accounting.facts, s.core.settle.rejectedFact(x, b.attempt, candidate, 1, gate.rejection))
 			return nil, gate.rejection.Fault()
 		case gateExpired:
 			return nil, ClassFailure(ClassTimeout)
@@ -189,17 +189,17 @@ func (b *BoundAttempt) Settle(ctx context.Context, settled *int64) {
 	if x.Accounting.dispatched && b.hold != nil {
 		x.Accounting.holds.Spend(b.hold.budgets, x.attemptBounds(b.target.attempt))
 	}
-	s.sessions.SettleSessionHold(ctx, x, b.hold, settled)
+	s.core.sessions.SettleSessionHold(ctx, x, b.hold, settled)
 }
 
 func (b *BoundAttempt) Begin(ctx context.Context, req *http.Request, body []byte) (*http.Client, *events.AttemptFact, *fault.Error) {
 	target := b.target
 	s, x := target.server, target.call
 	deadline, _ := ctx.Deadline()
-	if e := s.plan.reserveSessionCost(ctx, x, x.Caller.authority, target.attempt, time.Until(deadline)); e != nil {
+	if e := s.core.plan.reserveSessionCost(ctx, x, x.Caller.authority, target.attempt, time.Until(deadline)); e != nil {
 		return nil, nil, e
 	}
-	fact := s.settle.newFact(x, target.attempt, b.slot, 1, &target.Provider)
+	fact := s.core.settle.newFact(x, target.attempt, b.slot, 1, &target.Provider)
 	fact.Mode = "unary"
 	fact.PricingPinned = target.attempt.Price != nil
 	if b.hold != nil {
@@ -207,12 +207,12 @@ func (b *BoundAttempt) Begin(ctx context.Context, req *http.Request, body []byte
 	}
 	x.Accounting.facts = append(x.Accounting.facts, fact)
 	recorded := &x.Accounting.facts[len(x.Accounting.facts)-1]
-	if err := s.services.applySlotCredential(ctx, x, req, target.Provider.Connector(), b.slot, body, &target.Provider, target.Target.ProviderModel); err != nil {
+	if err := s.core.services.applySlotCredential(ctx, x, req, target.Provider.Connector(), b.slot, body, &target.Provider, target.Target.ProviderModel); err != nil {
 		recorded.Class, recorded.Duration = ClassCredential, s.Now().Sub(recorded.StartedAt)
 		recorded.RecordEvidence(false)
 		return nil, recorded, fault.ServerError(http.StatusBadGateway, "upstream_error", "The bound credential could not be applied.")
 	}
-	client, err := s.services.providerClient(ctx, x.Identity.release, &target.Provider, b.slot)
+	client, err := s.core.services.providerClient(ctx, x.Identity.release, &target.Provider, b.slot)
 	if err != nil {
 		recorded.Class, recorded.Duration = ClassCredential, s.Now().Sub(recorded.StartedAt)
 		recorded.RecordEvidence(false)

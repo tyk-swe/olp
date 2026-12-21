@@ -8,11 +8,15 @@
   import { confirmAction } from '#lib/components/confirm.js';
   import ExternalReferenceEditor from './ExternalReferenceEditor.svelte';
   import { createQuery } from '@tanstack/svelte-query';
-  import type { Provider, ProviderCredential, ProviderKindCapability } from '#lib/domain/providers/api.js';
+  import {
+    type Provider,
+    type ProviderCredential,
+    type ProviderKindCapability,
+    providerQueries
+  } from '#lib/domain/providers/api.js';
   import type { ProviderEditor } from '#lib/features/providers/providerEditor.svelte.js';
   import { formatDate } from '#lib/format.js';
   import { requiresCredential, requiresGrant } from '#lib/features/providers/configuration/providerKindSpec.js';
-  import { providerQueries } from '#lib/domain/providers/queries.js';
   let {
     current,
     providerSpec,

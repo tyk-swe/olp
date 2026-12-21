@@ -1,7 +1,6 @@
 import { createQuery } from '@tanstack/svelte-query';
 import { onDestroy } from 'svelte';
-import { selectActiveRoutes } from '#lib/domain/routes/api.js';
-import { routeQueries } from '#lib/domain/routes/queries.js';
+import { selectActiveRoutes, routeQueries } from '#lib/domain/routes/api.js';
 import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
 import { playgroundTemplates, templateFor, type PlaygroundOperation } from '#lib/requestTemplates.js';
 import { PlaygroundExecution } from './playgroundExecution.svelte';

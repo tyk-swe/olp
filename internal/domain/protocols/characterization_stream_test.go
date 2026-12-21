@@ -7,6 +7,7 @@ import (
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
+	"github.com/tyk-swe/olp/internal/domain/protocols/awsframe"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/tests/harness/golden"
 )
@@ -30,7 +31,7 @@ func recordFrame(frame []byte) any {
 	if utf8.Valid(frame) {
 		return string(frame)
 	}
-	message, err := protocols.ReadBedrockEvent(bytes.NewReader(frame), len(frame))
+	message, err := awsframe.ReadEvent(bytes.NewReader(frame), len(frame))
 	if err != nil {
 		return binaryFrame{Digest: digest(frame)}
 	}

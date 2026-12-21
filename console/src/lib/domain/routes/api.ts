@@ -3,6 +3,7 @@ import { apiClient } from '#lib/session/client.js';
 import { unwrap, unwrapPage, type CursorPage } from '#lib/management/http.js';
 import { ROUTE_PAGE_SIZE } from '#lib/management/pageSizes.js';
 import { collectAll } from '#lib/management/pagination.js';
+import { queryOptions } from '@tanstack/svelte-query';
 
 export type ActiveRoute = components['schemas']['RouteDetailResponse'];
 export type Catalog = components['schemas']['ModelCatalogResponse'];
@@ -62,3 +63,19 @@ export const catalogKeys = {
 export function selectActiveRoutes(routes: ActiveRoute[]): ActiveRoute[] {
   return routes.filter((route) => route.state === 'active');
 }
+
+export const routeQueries = {
+  catalog: (projectId?: string) =>
+    queryOptions({
+      queryKey: catalogKeys.publicCatalog(projectId),
+      queryFn: ({ signal }) => (projectId ? getPublicCatalog(projectId, signal) : listCatalog(signal))
+    }),
+  all: () => queryOptions({ queryKey: routeKeys.all(), queryFn: ({ signal }) => listRoutes(signal) }),
+  dialects: () =>
+    queryOptions({
+      queryKey: routeKeys.dialects(),
+      staleTime: Infinity,
+      gcTime: Infinity,
+      queryFn: ({ signal }) => listOperationDialects(signal)
+    })
+};

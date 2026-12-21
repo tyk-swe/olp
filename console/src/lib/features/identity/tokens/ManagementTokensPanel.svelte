@@ -18,7 +18,7 @@
     type ManagementToken,
     type ManagementTokenSecret
   } from '#lib/features/identity/tokens/api.js';
-  import { projectQueries } from '#lib/domain/projects/queries.js';
+  import { projectQueries } from '#lib/domain/projects/api.js';
   import { emptyCursorHistory } from '#lib/listing/pagination.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import SecretDialog from '#lib/components/SecretDialog.svelte';

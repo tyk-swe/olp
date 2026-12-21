@@ -9,7 +9,7 @@
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import ConfirmAction from '#lib/components/ConfirmAction.svelte';
   import { confirmDiscardChanges } from '#lib/editing/unsavedChanges.js';
-  import { projectQueries } from '#lib/domain/projects/queries.js';
+  import { projectQueries } from '#lib/domain/projects/api.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { errorMessage } from '#lib/management/http.js';
   import MCPServerEditor from './MCPServerEditor.svelte';

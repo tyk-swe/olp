@@ -45,14 +45,14 @@ func (s *Inference) prepareContinuation(ctx context.Context, x *Run) *fault.Erro
 }
 
 func (s *Inference) AuthorizeContinuation(ctx context.Context, x *Run, res *resources.Resource, state *refs.StoredContinuation) *fault.Error {
-	p, _, e := s.retained.ResolveResource(ctx, x, x.Caller.authority, res, operationGeneration, pinned.RetainedRetrieval)
+	p, _, e := s.core.retained.ResolveResource(ctx, x, x.Caller.authority, res, operationGeneration, pinned.RetainedRetrieval)
 	if e != nil {
 		return e
 	}
 	return s.authorizeContinuationPin(ctx, x, res, state, p)
 }
 func (s *Inference) authorizeContinuationPin(ctx context.Context, x *Run, res *resources.Resource, state *refs.StoredContinuation, p *Pin) *fault.Error {
-	return s.retained.pinAccess(x, &x.Caller.authority).CheckContract(ctx, &p.Binding, res.RouteSlug, state.Binding, state.Receipt)
+	return s.core.retained.pinAccess(x, &x.Caller.authority).CheckContract(ctx, &p.Binding, res.RouteSlug, state.Binding, state.Receipt)
 }
 
 // replayContinuation answers a request from the delivery already committed for

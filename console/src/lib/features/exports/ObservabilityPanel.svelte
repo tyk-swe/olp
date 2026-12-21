@@ -2,7 +2,7 @@
   import { createQuery } from '@tanstack/svelte-query';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { holds } from '#lib/session/authorization.js';
-  import { projectQueries } from '#lib/domain/projects/queries.js';
+  import { projectQueries } from '#lib/domain/projects/api.js';
   import ExportSinksPanel from './ExportSinksPanel.svelte';
   import CapturePoliciesPanel from './CapturePoliciesPanel.svelte';
 

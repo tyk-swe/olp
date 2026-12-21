@@ -1,10 +1,8 @@
 package kernel
 
 import (
+	"cmp"
 	"context"
-	"net/http"
-	"time"
-
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/events"
@@ -12,8 +10,11 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/ingress"
 	"github.com/tyk-swe/olp/internal/identity/consumer"
 	"github.com/tyk-swe/olp/internal/platform/telemetry"
+	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/internal/usage"
+	"net/http"
+	"time"
 )
 
 type Member struct {
@@ -76,10 +77,10 @@ func (g *MemberGeneration) execute(ctx context.Context, x *Run) *Outcome {
 	s := g.server
 	refuse := func(e *fault.Error) *Outcome {
 		x.Accounting.Failure = e
-		s.settle.Finish(x, nil, e.Status)
+		s.core.settle.Finish(x, nil, e.Status)
 		return &Outcome{Err: e}
 	}
-	if e := s.plan.prepareInference(ctx, x, g.member.Admit); e != nil {
+	if e := s.core.plan.prepareInference(ctx, x, g.member.Admit); e != nil {
 		return refuse(e)
 	}
 	x.Input.estimate = requestEstimate(x)
@@ -87,8 +88,8 @@ func (g *MemberGeneration) execute(ctx context.Context, x *Run) *Outcome {
 		return refuse(fault.Overloaded)
 	}
 	defer s.Gate.Release(ctx)
-	defer s.settle.SettleAdmission(ctx, x)
-	if e := s.entry.reserveSystemBudgets(ctx, x); e != nil {
+	defer s.core.settle.SettleAdmission(ctx, x)
+	if e := s.core.entry.reserveSystemBudgets(ctx, x); e != nil {
 		return refuse(e)
 	}
 	out := s.execute(ctx, x)
@@ -96,6 +97,48 @@ func (g *MemberGeneration) execute(ctx context.Context, x *Run) *Outcome {
 	if out.Err != nil && (x.model.generation.emit == nil || out.Err.Status > 0) {
 		status = out.Err.Status
 	}
-	s.settle.Finish(x, out, status)
+	s.core.settle.Finish(x, out, status)
 	return out
+}
+
+type ProbeAttempt struct {
+	Unplanned *fault.Error
+	Reached   bool
+	Failed    bool
+	Class     string
+	Latency   time.Duration
+}
+
+func (s *Inference) ProbeGeneration(ctx context.Context, release *release.Release, route routing.Route, parsed *wire.Request) ProbeAttempt {
+	x := newRun(s.core.entry.mintedRequest("", release), parsed.Family, Principal{actor: "system"},
+		lineage{origin: usage.OriginProbe, priority: routing.PriorityLow},
+		initialPlan{
+			mode:  "unary",
+			plan:  RoutePlan{historicalSnapshot: release.Snapshot().WithRoute(route), Leg: RouteLeg{Route: &route}},
+			model: modelInput{generation: generationCall{parsed: parsed}},
+		})
+	x.bindPrimaryRoute(s.core.plan.planInference, nil, true)
+	defer s.core.settle.SettleAdmission(ctx, x)
+	if e := s.core.plan.planInference(ctx, x); e != nil {
+		return ProbeAttempt{Unplanned: e}
+	}
+	x.Plan.Leg.budget, x.Plan.Budget.allowance = 1, 1
+	if e := s.core.entry.reserveSystemBudgets(ctx, x); e != nil {
+		s.core.settle.Finish(x, &Outcome{Err: e}, e.Status)
+		return ProbeAttempt{}
+	}
+	out := s.execute(ctx, x)
+	s.core.settle.Finish(x, out, cmp.Or(errorStatus(out.Err), 200))
+	if !x.Accounting.dispatched || len(x.Accounting.facts) == 0 {
+		return ProbeAttempt{}
+	}
+	fact := x.Accounting.facts[len(x.Accounting.facts)-1]
+	return ProbeAttempt{Reached: true, Failed: out.Err != nil, Class: fact.Class, Latency: fact.Duration}
+}
+
+func errorStatus(e *fault.Error) int {
+	if e == nil {
+		return 0
+	}
+	return e.Status
 }

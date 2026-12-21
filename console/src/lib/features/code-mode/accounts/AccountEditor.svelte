@@ -5,7 +5,7 @@
   import CheckField from '#lib/components/CheckField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import InputField from '#lib/components/InputField.svelte';
-  import { providerQueries } from '#lib/domain/providers/queries.js';
+  import { providerQueries } from '#lib/domain/providers/api.js';
   import { saveCodeAccount, type CodeAccount, type CodeAccountWrite } from '#lib/features/code-mode/api.js';
   import AccountEnrollment from './AccountEnrollment.svelte';
   import { validateAccount, type ResourceEditorProps } from '#lib/features/code-mode/drafts.js';

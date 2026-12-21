@@ -2,16 +2,16 @@ package kernel
 
 import (
 	"context"
-	"io"
-	"net/http"
-	"net/http/httptrace"
-	"net/url"
-
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/connectors/transport"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/providers/invoke"
+	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/internal/routing"
+	"io"
+	"net/http"
+	"net/http/httptrace"
+	"net/url"
 )
 
 type boundExchange struct {
@@ -24,7 +24,7 @@ type boundExchange struct {
 }
 
 func (s *Services) bindExchange(x *Run, provider *routing.Provider, slot routing.Slot, model string, config connectors.Config, state *attemptState) *boundExchange {
-	return &boundExchange{egress: s.Egress, auth: s.auth, call: x, config: config, target: s.targetBinding(x, provider, slot, model), state: state}
+	return &boundExchange{egress: s.Egress, auth: s.core.auth, call: x, config: config, target: s.targetBinding(x, provider, slot, model), state: state}
 }
 
 func (e *boundExchange) validateBaseEndpoint(endpoint string) error {
@@ -82,4 +82,69 @@ func (e *boundExchange) do(client *http.Client, request *http.Request) (*http.Re
 		e.state.dispatched.Store(true)
 	}
 	return response, err
+}
+
+func (s *Services) targetResolver() invoke.Resolver {
+	return invoke.Resolver{Credentials: s.Runtime, Policy: s.Egress, Connections: s.core.connections, DefaultClient: s.core.client, HeaderTimeout: UpstreamHeaderTimeout}
+}
+
+func (s *Services) targetBinding(x *Run, provider *routing.Provider, slot routing.Slot, model string) invoke.Binding {
+	var caller invoke.CallerCredential
+	if x.lineage.origin != "probe" {
+		caller = x.CallerSecret
+	}
+	return s.targetResolver().Bind(x.Identity.release, invoke.Target{Provider: *provider, Slot: slot, Model: model}, caller)
+}
+
+func (s *Services) slotSecret(ctx context.Context, x *Run, slot routing.Slot, provider *routing.Provider, model string) ([]byte, error) {
+	credential, err := s.targetBinding(x, provider, slot, model).Credential(ctx)
+	x.Plan.Leg.grantGeneration = credential.Generation
+	return credential.Secret, err
+}
+
+// applySlotCredential prepares an upstream request with a credential slot:
+// the credential source serves the slot's secret, then the connector hosts,
+// authenticates and signs the request. It records the values to redact. The
+// caller classifies a failure of either step alike, so a secret read the
+// context interrupted is not blamed on the credential.
+func (s *Services) applySlotCredential(ctx context.Context, x *Run, req *http.Request, cfg connectors.Config, slot routing.Slot, body []byte, provider *routing.Provider, model string) error {
+	return s.bindExchange(x, provider, slot, model, cfg, nil).authenticate(ctx, req, body)
+}
+
+func (s *Services) providerNetworkSecret(ctx context.Context, pinned *release.Release, provider *routing.Provider) ([]byte, error) {
+	return s.targetResolver().Bind(pinned, invoke.Target{Provider: *provider}, nil).NetworkSecret(ctx)
+}
+
+// PinEligibility reports whether a pinned slot's credential version and its
+// provider's network credential may still serve.
+func (s *Services) PinEligibility(p *Pin) routing.Eligibility {
+	if p.Slot.CredentialID != nil {
+		if eligibility := s.Runtime.Eligibility(*p.Slot.CredentialID); eligibility != routing.Eligible {
+			return eligibility
+		}
+	}
+	if p.Provider.Network != nil && p.Provider.Network.CredentialID != "" {
+		return s.Runtime.Eligibility(p.Provider.Network.CredentialID)
+	}
+	return routing.Eligible
+}
+
+func providerConnectionScope(provider *routing.Provider, slot routing.Slot) string {
+	return (invoke.Target{Provider: *provider, Slot: slot}).ConnectionScope()
+}
+
+func (s *Services) ResolveSlotSecrets(ctx context.Context, x *Run, slot routing.Slot, provider *routing.Provider, model string) ([]byte, []byte, string, error) {
+	secret, err := s.slotSecret(ctx, x, slot, provider, model)
+	if err != nil {
+		return nil, nil, "", err
+	}
+	networkSecret, err := s.providerNetworkSecret(ctx, x.Identity.release, provider)
+	if err != nil {
+		return nil, nil, "", err
+	}
+	return secret, networkSecret, providerConnectionScope(provider, slot), nil
+}
+
+func (s *Services) providerClient(ctx context.Context, pinned *release.Release, provider *routing.Provider, slot routing.Slot) (*http.Client, error) {
+	return s.targetResolver().Bind(pinned, invoke.Target{Provider: *provider, Slot: slot}, nil).Client(ctx)
 }

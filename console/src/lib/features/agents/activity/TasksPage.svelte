@@ -4,7 +4,7 @@
   import { formatDate, stateTitle } from '#lib/format.js';
   import { resolve } from '$app/paths';
   import { createQuery } from '@tanstack/svelte-query';
-  import { projectQueries } from '#lib/domain/projects/queries.js';
+  import { projectQueries } from '#lib/domain/projects/api.js';
   import { agentQueries } from '#lib/features/agents/queries.js';
   import ProjectFilter from '#lib/features/agents/ProjectFilter.svelte';
 

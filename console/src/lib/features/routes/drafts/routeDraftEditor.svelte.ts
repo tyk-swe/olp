@@ -3,10 +3,9 @@ import { resolve } from '$app/paths';
 import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 import { confirmAction } from '#lib/components/confirm.js';
 import { notify } from '#lib/components/toasts.svelte.js';
-import { providerQueries } from '#lib/domain/providers/queries.js';
-import { publicationQueries } from '#lib/domain/publications/queries.js';
-import { catalogKeys, routeKeys, type ActiveRoute } from '#lib/domain/routes/api.js';
-import { routeQueries } from '#lib/domain/routes/queries.js';
+import { providerQueries } from '#lib/domain/providers/api.js';
+import { publicationQueries } from '#lib/domain/publications/api.js';
+import { catalogKeys, routeKeys, type ActiveRoute, routeQueries } from '#lib/domain/routes/api.js';
 import { useMutation } from '#lib/editing/action.svelte.js';
 import {
   beginReload,

@@ -10,10 +10,8 @@
   import { guardUnsavedChanges } from '#lib/editing/unsavedChanges.js';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import { errorMessage } from '#lib/management/http.js';
-  import { projectQueries } from '#lib/domain/projects/queries.js';
-  import type { PublicationKind } from '#lib/domain/publications/api.js';
-  import { publicationQueries } from '#lib/domain/publications/queries.js';
-  import { publicationKeys } from '#lib/domain/publications/api.js';
+  import { projectQueries } from '#lib/domain/projects/api.js';
+  import { type PublicationKind, publicationQueries, publicationKeys } from '#lib/domain/publications/api.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
   import {

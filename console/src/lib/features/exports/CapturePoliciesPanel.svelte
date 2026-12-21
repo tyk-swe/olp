@@ -9,7 +9,7 @@
   import { formatUTCDate, stateTitle } from '#lib/format.js';
   import { errorMessage } from '#lib/management/http.js';
   import { useAction, useMutation } from '#lib/editing/action.svelte.js';
-  import { guardrailQueries } from '#lib/domain/guardrails/queries.js';
+  import { guardrailQueries } from '#lib/domain/guardrails/api.js';
   import CapturePolicyDialog from './CapturePolicyDialog.svelte';
   import {
     deleteCapturePolicy,

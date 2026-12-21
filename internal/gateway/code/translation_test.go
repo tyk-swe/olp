@@ -17,6 +17,7 @@ import (
 	"github.com/tyk-swe/olp/internal/code/adapter"
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
+	"github.com/tyk-swe/olp/internal/domain/protocols/capture"
 	"github.com/tyk-swe/olp/internal/domain/protocols/sse"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
@@ -313,9 +314,9 @@ func TestCodeTranslationResponses(t *testing.T) {
 				client := codeFamily(tc.client)
 				text, calls, err := func() (string, []json.RawMessage, error) {
 					if !stream {
-						return protocols.CaptureResponse(client, w.Body.Bytes(), true, true)
+						return capture.Response(client, w.Body.Bytes(), true, true)
 					}
-					capture := protocols.NewCaptureStream(client, 1<<20, true, true)
+					capture := capture.NewStream(client, 1<<20, true, true)
 					if err := capture.Push(w.Body.Bytes()); err != nil {
 						return "", nil, err
 					}

@@ -9,10 +9,14 @@
   import { useAction } from '#lib/editing/action.svelte.js';
   import { errorMessage, isEtagMismatch } from '#lib/management/http.js';
   import { putProjectMember, removeProjectMember, type ProjectRole } from './api';
-  import { listProjectMemberPage, type Project, type ProjectMember } from '#lib/domain/projects/api.js';
-  import { projectKeys } from '#lib/domain/projects/api.js';
-  import { projectQueries } from '#lib/domain/projects/queries.js';
-  import { userQueries } from '#lib/domain/users/queries.js';
+  import {
+    listProjectMemberPage,
+    type Project,
+    type ProjectMember,
+    projectKeys,
+    projectQueries
+  } from '#lib/domain/projects/api.js';
+  import { userQueries } from '#lib/domain/users/api.js';
 
   let { project }: { project: Project } = $props();
 

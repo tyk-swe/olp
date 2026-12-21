@@ -2,6 +2,7 @@ package protocols
 
 import (
 	"encoding/base64"
+	"mime"
 	"net/url"
 	"strings"
 )
@@ -263,4 +264,13 @@ func decodeGeminiMedia(r *reader) (Part, error) {
 	}
 	r.c.Extensions = append(r.c.Extensions, r.path)
 	return Part{}, nil
+}
+
+func mediaSubtype(value string) string {
+	mediaType, _, err := mime.ParseMediaType(value)
+	if err != nil {
+		return ""
+	}
+	_, subtype, _ := strings.Cut(mediaType, "/")
+	return subtype
 }

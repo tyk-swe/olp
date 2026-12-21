@@ -1,5 +1,5 @@
 import { createMutation, createQuery } from '@tanstack/svelte-query';
-import { apiKeyQueries } from '#lib/domain/api-keys/queries.js';
+import { apiKeyQueries } from '#lib/domain/api-keys/api.js';
 import { readResult } from '#lib/editing/result.js';
 import { errorMessage } from '#lib/management/http.js';
 import type { PlaygroundOperation } from '#lib/requestTemplates.js';

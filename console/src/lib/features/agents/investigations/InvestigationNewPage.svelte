@@ -16,7 +16,7 @@
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
   import { createQuery } from '@tanstack/svelte-query';
-  import { projectQueries } from '#lib/domain/projects/queries.js';
+  import { projectQueries } from '#lib/domain/projects/api.js';
   import { stateTitle } from '#lib/format.js';
   import { createInvestigation, type InvestigationEvidence } from './investigationApi.js';
   import {

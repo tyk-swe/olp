@@ -2,6 +2,8 @@ import type { components } from '#lib/management/schema.js';
 import { apiClient } from '#lib/session/client.js';
 import { ifMatch, unwrap, unwrapPage, type CursorPage } from '#lib/management/http.js';
 import { collectAll } from '#lib/management/pagination.js';
+import { entityOptions } from '#lib/domain/options.js';
+import { queryOptions } from '@tanstack/svelte-query';
 
 export type User = components['schemas']['UserDetailResponse'];
 export type UserPatch = components['schemas']['UpdateUserRoleRequest'];
@@ -32,3 +34,16 @@ export const userKeys = {
   sessionsRoot,
   sessions: (userId: string, cursor?: string) => [...sessionsRoot, userId, cursor ?? 'first'] as const
 };
+
+export const userQueries = {
+  all: () => queryOptions({ queryKey: userKeys.roster, queryFn: ({ signal }) => listUsers(signal) }),
+  page: (cursor?: string) =>
+    queryOptions({ queryKey: userKeys.page(cursor), queryFn: ({ signal }) => listUserPage(cursor, signal) })
+};
+
+export const personOptions = () =>
+  entityOptions(userQueries.all, 'GET /api/v1/users', (user: User) => ({
+    value: user.id,
+    label: user.display_name || user.email,
+    detail: user.active ? user.email : `${user.email}, deactivated`
+  }));

@@ -153,20 +153,34 @@ type Assembly struct {
 	Inference *Inference
 }
 
-type Services struct {
-	Business    *telemetry.BusinessMetrics
-	Digester    Digester
-	Sink        events.Sink
-	Admission   *quota.Admission
-	Egress      *egress.Policy
-	Log         *slog.Logger
-	Now         func() time.Time
-	Runtime     Runtime
+type core struct {
 	auth        *transport.Auth
 	client      *http.Client
 	connections *egress.ConnectionClientCache
+	flow        *workflow.Engine
 	health      *health.Coordinator
+	guards      *guardeval.Binder
 	shadows     *shadowing
+	entry       *Admission
+	settle      *Settlement
+	plan        *Planner
+	executor    *Executor
+	retained    *Retained
+	sessions    *Sessions
+	services    *Services
+	inference   *Inference
+}
+
+type Services struct {
+	Business  *telemetry.BusinessMetrics
+	Digester  Digester
+	Sink      events.Sink
+	Admission *quota.Admission
+	Egress    *egress.Policy
+	Log       *slog.Logger
+	Now       func() time.Time
+	Runtime   Runtime
+	core      *core
 }
 
 const UpstreamHeaderTimeout = 5 * time.Minute
@@ -193,55 +207,66 @@ func New(deps Options, cfg Config) Assembly {
 		MaxBodyBytes: config.MaxBodyBytes, MaxEventBytes: config.MaxEventBytes, MaxResponseBytes: config.MaxResponseBytes,
 		Services: deps.Workflows, Ledger: deps.Debits, Admission: deps.Admission, Log: log, Now: now,
 	}
+	c := &core{
+		auth:        auth,
+		client:      policy.Client(UpstreamHeaderTimeout),
+		connections: egress.NewConnectionClientCache(128),
+		flow:        flow,
+		health:      tracker,
+		guards:      guardeval.NewBinder(policy, plugins, deps.Guardrails),
+		shadows:     newShadowing(config.MaxShadowInFlight),
+	}
 	services := &Services{
 		Digester: deps.Digester, Sink: sink, Business: deps.Business,
-		Admission: deps.Admission, Egress: policy, Log: log, Now: now, Runtime: deps.Runtime, auth: auth,
-		client: policy.Client(UpstreamHeaderTimeout), connections: egress.NewConnectionClientCache(128),
-		health: tracker, shadows: newShadowing(config.MaxShadowInFlight),
+		Admission: deps.Admission, Egress: policy, Log: log, Now: now, Runtime: deps.Runtime, core: c,
 	}
 	settle := &Settlement{
-		Log: log, Now: now, Refs: references, Runtime: deps.Runtime, business: deps.Business, cache: deps.Cache, health: tracker,
-		recorder: events.NewRecorder(sink, deps.Business, stores.completion(), log),
+		Log: log, Now: now, Refs: references, Runtime: deps.Runtime, business: deps.Business, cache: deps.Cache,
+		recorder: events.NewRecorder(sink, deps.Business, stores.completion(), log), core: c,
 	}
-	plan := &Planner{Admission: deps.Admission, Config: config, Now: now, Runtime: deps.Runtime, flow: flow, health: tracker}
+	plan := &Planner{Admission: deps.Admission, Config: config, Now: now, Runtime: deps.Runtime, core: c}
 	entry := &Admission{
 		Quota: deps.Admission, Config: config, Gate: gate, Now: now, Runtime: deps.Runtime,
-		budgetAuthority: deps.BudgetAuthority, observeOverlap: deps.ObserveOverlap, settle: settle, plan: plan,
+		budgetAuthority: deps.BudgetAuthority, observeOverlap: deps.ObserveOverlap, core: c,
 	}
 	sessions := &Sessions{
-		Egress: policy, Now: now, Runtime: deps.Runtime, auth: auth, delegationAuth: deps.DelegationReauthenticator,
-		flow: flow, health: tracker, taskAuth: deps.TaskCapabilityAuthenticator, settle: settle, plan: plan, services: services,
+		Egress: policy, Now: now, Runtime: deps.Runtime, delegationAuth: deps.DelegationReauthenticator,
+		taskAuth: deps.TaskCapabilityAuthenticator, core: c,
 	}
 	executor := &Executor{
-		Admission: deps.Admission, Config: config, Log: log, Now: now, Refs: references, Runtime: deps.Runtime, flow: flow, health: tracker,
-		taskAttempts: deps.TaskAttemptAdmitter, settle: settle, plan: plan, services: services, sessions: sessions,
+		Admission: deps.Admission, Config: config, Log: log, Now: now, Refs: references, Runtime: deps.Runtime,
+		taskAttempts: deps.TaskAttemptAdmitter, core: c,
 	}
 	retained := &Retained{
-		Admission: deps.Admission, Egress: policy, Now: now, Runtime: deps.Runtime, health: tracker,
-		Pins:   pinned.New(stores.Resources, stores.Contracts, stores.Batches, stores.Resolver, deps.Digester, log, now, config.MaxResponseBytes),
-		settle: settle, executor: executor, plan: plan, services: services,
+		Admission: deps.Admission, Egress: policy, Now: now, Runtime: deps.Runtime,
+		Pins: pinned.New(stores.Resources, stores.Contracts, stores.Batches, stores.Resolver, deps.Digester, log, now, config.MaxResponseBytes),
+		core: c,
 	}
 	inference := &Inference{
 		Admission: deps.Admission, Config: config, Gate: gate, Log: log, Now: now, Refs: references, Runtime: deps.Runtime,
-		capture: deps.Capture, flow: flow, guards: guardeval.NewBinder(policy, plugins, deps.Guardrails), shadows: services.shadows,
-		entry: entry, settle: settle, executor: executor, plan: plan, retained: retained, services: services, sessions: sessions,
+		capture: deps.Capture, core: c,
 	}
-	plan.bindGuardrails = inference.bindGuardrails
-	plan.pinAttempts = inference.pinAttempts
-	plan.evaluator = inference.evaluator
+	c.services = services
+	c.settle = settle
+	c.plan = plan
+	c.entry = entry
+	c.sessions = sessions
+	c.executor = executor
+	c.retained = retained
+	c.inference = inference
 	return Assembly{
 		Entry: entry, Plan: plan, Execute: executor, Settle: settle, Retained: retained,
 		Sessions: sessions, Inference: inference, Services: services,
 	}
 }
 
-func (s *Services) RunFleetHealth(ctx context.Context) { s.health.Run(ctx) }
+func (s *Services) RunFleetHealth(ctx context.Context) { s.core.health.Run(ctx) }
 
 // OpenCircuits counts provider circuits currently open or half-open.
-func (s *Services) OpenCircuits() int64 { return s.health.OpenCircuits() }
+func (s *Services) OpenCircuits() int64 { return s.core.health.OpenCircuits() }
 
 // Auth returns the configured provider authenticator for standalone surfaces.
-func (s *Services) Auth() *transport.Auth { return s.auth }
+func (s *Services) Auth() *transport.Auth { return s.core.auth }
 
 func (s *Services) LimiterCounts() (failOpen, daily, weekly, monthly int64) {
 	admission := s.Admission

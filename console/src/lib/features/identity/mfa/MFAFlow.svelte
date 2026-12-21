@@ -9,9 +9,33 @@
   import { formProblem } from '#lib/editing/validation.js';
   import { enrollMFA, mfaKindLabels, verifyMFA, type MFAKind } from './api';
   import type { components } from '#lib/management/schema.js';
-  import { webauthnCredential } from './webauthn';
   import type { MFAEnrollment, MFAVerification } from '#lib/session/mfaChallenge.js';
   import type { MFARequest } from '#lib/session/mfaPrompt.svelte.js';
+
+  async function webauthnCredential(
+    publicKey: unknown,
+    mode: 'create' | 'get',
+    signal: AbortSignal
+  ): Promise<Record<string, unknown>> {
+    if (typeof PublicKeyCredential === 'undefined' || !window.isSecureContext)
+      throw new Error('Security keys require a supported browser and a secure origin.');
+    const result =
+      mode === 'create'
+        ? await navigator.credentials.create({
+            publicKey: PublicKeyCredential.parseCreationOptionsFromJSON(
+              publicKey as PublicKeyCredentialCreationOptionsJSON
+            ),
+            signal
+          })
+        : await navigator.credentials.get({
+            publicKey: PublicKeyCredential.parseRequestOptionsFromJSON(
+              publicKey as PublicKeyCredentialRequestOptionsJSON
+            ),
+            signal
+          });
+    if (!(result instanceof PublicKeyCredential)) throw new Error('No security-key response was received.');
+    return { ...result.toJSON() };
+  }
   let { request, onComplete }: { request: MFARequest; onComplete: (result?: MFAVerification) => void } = $props();
   const challenge = $derived(request.kind === 'challenge' ? request.challenge : undefined);
   const enrollment = $derived(request.kind === 'enrollment' ? request.enrollment : undefined);

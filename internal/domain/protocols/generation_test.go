@@ -13,6 +13,7 @@ import (
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/operations/tokenization/estimate"
+	"github.com/tyk-swe/olp/internal/domain/protocols/capture"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/tests/fixtures"
 	"github.com/tyk-swe/olp/tests/harness/vendor"
@@ -59,7 +60,7 @@ func TestRecordedClientRequestsAgainstCompatibleChat(t *testing.T) {
 			if reply.Code != 200 {
 				t.Fatalf("vendor refused translated request: %s", reply.Body)
 			}
-			stream := NewCaptureStream(wire.Chat, 8192, true, true)
+			stream := capture.NewStream(wire.Chat, 8192, true, true)
 			if err := stream.Push(reply.Body.Bytes()); err != nil {
 				t.Fatal(err)
 			}

@@ -2,12 +2,88 @@ package kernel
 
 import (
 	"context"
-
 	"github.com/tyk-swe/olp/internal/gateway/fault"
+	"github.com/tyk-swe/olp/internal/gateway/quota"
+	"github.com/tyk-swe/olp/internal/gateway/workflow"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
+	"github.com/tyk-swe/olp/internal/identity/consumer"
+	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/release"
 	"github.com/tyk-swe/olp/internal/routing"
+	"net/http"
+	"time"
 )
+
+type Sessions struct {
+	Egress         *egress.Policy
+	Now            func() time.Time
+	Runtime        Runtime
+	delegationAuth DelegationReauthenticator
+	taskAuth       consumer.TaskCapabilityAuthenticator
+	core           *core
+}
+
+func (s *Sessions) SessionExposureHeld(ctx context.Context, keyID string) (bool, *fault.Error) {
+	return s.core.flow.SessionExposureHeld(ctx, keyID)
+}
+
+func (s *Sessions) HoldSessionExposure(keyID string, until time.Time) {
+	s.core.flow.HoldSessionExposure(keyID, until)
+}
+
+func (s *Sessions) ReservePinSessionDebit(ctx context.Context, x *Run, authority keyauthority.Authority, p *Pin, supply []quota.CappedOwner) *fault.Error {
+	return s.reserveSessionDebit(ctx, x, authority, p.Attempt, supply)
+}
+
+func (s *Sessions) reserveSessionDebit(ctx context.Context, x *Run, authority keyauthority.Authority, attempt routing.Attempt, supply []quota.CappedOwner) *fault.Error {
+	if e := x.workflowModelCost(attempt); e != nil {
+		return e
+	}
+	if s.core.flow.Ledger == nil || s.core.flow.Ledger.Session == nil || x.CallerCostExempt() && x.model.workflow == nil {
+		return nil
+	}
+	snapshot := x.Snapshot()
+	if snapshot == nil || x.Plan.Leg.Route == nil {
+		return fault.ServerError(http.StatusInternalServerError, "debit_ledger_unavailable", "The session cannot be reserved without a pinned release.")
+	}
+	bounds := x.attemptBounds(attempt)
+	applicable := x.admissionLimits(authority)
+	debit, failure := s.core.flow.ReserveDebit(ctx, workflow.DebitRequest{
+		ReleaseID: snapshot.Generation().ID, RouteRevisionID: x.Plan.Leg.Route.RevisionID, Authority: authority,
+		Attempt: attempt, Boundaries: applicable.CostBoundaries(), Supply: supply,
+		Bound: bounds.Cost, Charge: bounds.Charge, Workflow: x.model.workflow,
+	})
+	x.Accounting.sessionDebit = debit
+	return failure
+}
+
+func (s *Sessions) MarkSessionDispatched(ctx context.Context, x *Run) *fault.Error {
+	return s.core.flow.MarkDispatched(ctx, x.Accounting.sessionDebit)
+}
+
+func (s *Sessions) AbandonSessionDebit(ctx context.Context, x *Run) {
+	if x.Accounting.sessionDebit == nil || x.Accounting.sessionDebit.Dispatched() {
+		return
+	}
+	s.core.flow.ReleaseUndispatched(ctx, x.Accounting.sessionDebit)
+	for i := range x.Accounting.facts {
+		x.Accounting.facts[i].Execution = nil
+	}
+	x.Accounting.sessionDebit = nil
+}
+
+func (s *Sessions) FinishSessionDebit(ctx context.Context, x *Run, failed bool) {
+	if x.Accounting.sessionDebit == nil {
+		return
+	}
+	if !x.Accounting.sessionDebit.Dispatched() {
+		s.AbandonSessionDebit(ctx, x)
+		return
+	}
+	if failed {
+		s.core.flow.MarkUnknown(ctx, x.Accounting.sessionDebit)
+	}
+}
 
 type DelegationReauthenticator interface {
 	ReauthenticateDelegation(context.Context, string, string) (*keyauthority.Authority, error)
@@ -46,11 +122,11 @@ func (s *Sessions) checkSessionAuthority(ctx context.Context, x *Run, token, key
 	if !ok {
 		return sessionAuthCheck{Status: sessionAuthorityRevoked}
 	}
-	if eligibility := s.services.PinEligibility(p); eligibility != routing.Eligible {
+	if eligibility := s.core.services.PinEligibility(p); eligibility != routing.Eligible {
 		return sessionAuthCheck{Status: sessionCredentialIneligible, Eligibility: eligibility}
 	}
 	current := authority.WithRequestContext(authority.Attribution, x.Caller.endUserDigest)
-	if e := s.services.UnboundedPinLimits(x.AdmissionAuthority(current), p, x.Plan.Leg.Route); e != nil {
+	if e := s.core.services.UnboundedPinLimits(x.AdmissionAuthority(current), p, x.Plan.Leg.Route); e != nil {
 		return sessionAuthCheck{Status: sessionBudgetChanged, Err: e}
 	}
 	return sessionAuthCheck{Status: sessionAuthorized}

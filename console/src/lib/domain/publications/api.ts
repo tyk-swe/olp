@@ -1,6 +1,7 @@
 import type { components } from '#lib/management/schema.js';
 import { apiClient } from '#lib/session/client.js';
 import { collectAll } from '#lib/management/pagination.js';
+import { queryOptions } from '@tanstack/svelte-query';
 
 export type PublicationKind = 'toolsets' | 'agents' | 'prompts';
 export type PublicationSummary = components['schemas']['AgentPublicationSummary'];
@@ -17,3 +18,8 @@ export const listPublications = (kind: PublicationKind, signal?: AbortSignal) =>
 const root = ['agent-publications'] as const;
 
 export const publicationKeys = { root, list: (kind: PublicationKind) => [...root, kind] as const };
+
+export const publicationQueries = {
+  list: (kind: PublicationKind) =>
+    queryOptions({ queryKey: publicationKeys.list(kind), queryFn: ({ signal }) => listPublications(kind, signal) })
+};

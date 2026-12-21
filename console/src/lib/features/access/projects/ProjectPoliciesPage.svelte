@@ -40,8 +40,12 @@
     type ProjectEndUserPolicy,
     type ProjectLimitTemplates
   } from './api';
-  import { getProjectRouteGroups, projectKeys, type ProjectRouteGroups } from '#lib/domain/projects/api.js';
-  import { projectQueries } from '#lib/domain/projects/queries.js';
+  import {
+    getProjectRouteGroups,
+    projectKeys,
+    type ProjectRouteGroups,
+    projectQueries
+  } from '#lib/domain/projects/api.js';
   import ProjectMembers from './ProjectMembers.svelte';
 
   const access = useRole();

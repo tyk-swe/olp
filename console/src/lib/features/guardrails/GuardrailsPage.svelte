@@ -3,10 +3,8 @@
   import QueryError from '#lib/components/QueryError.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
-  import { guardrailKeys } from '#lib/domain/guardrails/api.js';
-  import { guardrailQueries } from '#lib/domain/guardrails/queries.js';
-  import type { Definition } from '#lib/domain/guardrails/api.js';
-  import { projectQueries } from '#lib/domain/projects/queries.js';
+  import { guardrailKeys, guardrailQueries, type Definition } from '#lib/domain/guardrails/api.js';
+  import { projectQueries } from '#lib/domain/projects/api.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import CredentialsPanel from './CredentialsPanel.svelte';
   import GuardrailAttachments from './GuardrailAttachments.svelte';

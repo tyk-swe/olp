@@ -7,7 +7,7 @@
   import NavIcon from '#lib/components/NavIcon.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
-  import { requestQueries } from '#lib/domain/requests/queries.js';
+  import { requestQueries } from '#lib/domain/requests/api.js';
   import { formatTime } from '#lib/format.js';
   import { useServiceCapabilities } from '#lib/session/serviceCapabilities.svelte.js';
   import { useRole } from '#lib/session/useRole.svelte.js';

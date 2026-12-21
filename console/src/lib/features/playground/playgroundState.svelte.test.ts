@@ -9,18 +9,40 @@ import PlaygroundPage from './PlaygroundPage.svelte';
 import { PlaygroundState } from './playgroundState.svelte';
 import { playgroundResponse } from './test/fixtures';
 
-vi.mock(import('#lib/domain/routes/api.js'), async (importOriginal) => ({
-  ...(await importOriginal()),
-  listRoutes: vi.fn().mockResolvedValue([])
-}));
+vi.mock(import('#lib/domain/routes/api.js'), async (importOriginal) => {
+  const actual = await importOriginal();
+  const listRoutes = vi.fn().mockResolvedValue([]);
+  return {
+    ...actual,
+    listRoutes,
+    routeQueries: {
+      ...actual.routeQueries,
+      all: () => ({
+        ...actual.routeQueries.all(),
+        queryFn: ({ signal }: { signal: AbortSignal }) => listRoutes(signal)
+      })
+    }
+  };
+});
 vi.mock(import('#lib/domain/routes/simulation.js'), async (importOriginal) => ({
   ...(await importOriginal()),
   simulateRouting: vi.fn().mockResolvedValue([])
 }));
-vi.mock(import('#lib/domain/api-keys/api.js'), async (importOriginal) => ({
-  ...(await importOriginal()),
-  listApiKeys: vi.fn().mockResolvedValue([])
-}));
+vi.mock(import('#lib/domain/api-keys/api.js'), async (importOriginal) => {
+  const actual = await importOriginal();
+  const listApiKeys = vi.fn().mockResolvedValue([]);
+  return {
+    ...actual,
+    listApiKeys,
+    apiKeyQueries: {
+      ...actual.apiKeyQueries,
+      all: () => ({
+        ...actual.apiKeyQueries.all(),
+        queryFn: ({ signal }: { signal: AbortSignal }) => listApiKeys(signal)
+      })
+    }
+  };
+});
 
 afterEach(() => {
   vi.mocked(listRoutes).mockResolvedValue([]);

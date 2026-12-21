@@ -10,8 +10,8 @@
   import SelectField from '#lib/components/SelectField.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
-  import { apiKeyQueries } from '#lib/domain/api-keys/queries.js';
-  import { projectQueries } from '#lib/domain/projects/queries.js';
+  import { apiKeyQueries } from '#lib/domain/api-keys/api.js';
+  import { projectQueries } from '#lib/domain/projects/api.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { saveCodePool, type CodeAccount, type CodePool, type CodePoolWrite } from '#lib/features/code-mode/api.js';
   import { validatePool, type ResourceEditorProps } from './drafts';

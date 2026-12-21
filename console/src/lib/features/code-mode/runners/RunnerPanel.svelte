@@ -8,7 +8,7 @@
   import QueryView from '#lib/components/QueryView.svelte';
   import { holds } from '#lib/session/authorization.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
-  import { pluginQueries } from '#lib/domain/plugins/queries.js';
+  import { pluginQueries } from '#lib/domain/plugins/api.js';
   import PairDialog from './PairDialog.svelte';
   import RunnerCard from './RunnerCard.svelte';
   import { runnerQuery } from './api.js';

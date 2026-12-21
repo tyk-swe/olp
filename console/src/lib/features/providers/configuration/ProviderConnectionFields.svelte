@@ -6,8 +6,7 @@
   import TextareaField from '#lib/components/TextareaField.svelte';
   import type { FieldErrors } from '#lib/editing/validation.js';
   import type { ConnectionField } from '#lib/features/providers/wizard/connectionValidation.js';
-  import { providerQueries } from '#lib/domain/providers/queries.js';
-  import type { ProviderKindCapability } from '#lib/domain/providers/api.js';
+  import { providerQueries, type ProviderKindCapability } from '#lib/domain/providers/api.js';
   import type { components } from '#lib/management/schema.js';
   import { nativeObject, type NativeValue } from '#lib/nativeJson.js';
   import type { ProviderEditValues } from '#lib/features/providers/providerEditor.js';

@@ -8,9 +8,7 @@ import (
 
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
-	"github.com/tyk-swe/olp/internal/gateway/health"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
-	"github.com/tyk-swe/olp/internal/gateway/workflow"
 	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/internal/usage"
 )
@@ -56,15 +54,11 @@ type attemptBudget struct {
 }
 
 type Planner struct {
-	Admission      *quota.Admission
-	Config         Config
-	Now            func() time.Time
-	Runtime        Runtime
-	flow           *workflow.Engine
-	health         *health.Coordinator
-	bindGuardrails func(context.Context, *Run) *fault.Error
-	pinAttempts    func(context.Context, *Run) *fault.Error
-	evaluator      func(context.Context, *Run, *routing.Features) func(routing.Selector) routing.PredicateResult
+	Admission *quota.Admission
+	Config    Config
+	Now       func() time.Time
+	Runtime   Runtime
+	core      *core
 }
 
 // selectionOptions supplies the shared routing authority and measurements.
@@ -84,7 +78,7 @@ func (s *Planner) selectionOptions(ctx context.Context, x *Run) routing.Options 
 	if s.Admission.Ready() {
 		options.Supply = s.Admission
 	}
-	options.Unhealthy = s.health.Unhealthy()
+	options.Unhealthy = s.core.health.Unhealthy()
 	options.Mirror = x.mirrorSeed()
 	options.StartedAt = x.Identity.startedAt
 	options.Pricing = x.pricingInput()
@@ -96,7 +90,7 @@ func (s *Planner) selectionOptions(ctx context.Context, x *Run) routing.Options 
 	// Only a route with selectors pays to describe the request to them.
 	if x.Plan.Leg.Route != nil && len(x.Plan.Leg.Route.Selectors) > 0 {
 		options.Features = x.features()
-		options.Evaluate = s.evaluator(ctx, x, options.Features)
+		options.Evaluate = s.core.inference.evaluator(ctx, x, options.Features)
 		if x.Plan.authorize != nil || x.Plan.Budget.fixed {
 			options.Permitted = func(route routing.Route) bool {
 				return !x.Plan.Budget.fixed && (x.Plan.authorize == nil || x.Plan.authorize(&route) == nil)

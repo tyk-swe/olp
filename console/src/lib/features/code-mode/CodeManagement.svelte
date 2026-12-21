@@ -5,9 +5,9 @@
   import { confirmAction } from '#lib/components/confirm.js';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
-  import { apiKeyQueries } from '#lib/domain/api-keys/queries.js';
-  import { projectQueries } from '#lib/domain/projects/queries.js';
-  import { providerQueries } from '#lib/domain/providers/queries.js';
+  import { apiKeyQueries } from '#lib/domain/api-keys/api.js';
+  import { projectQueries } from '#lib/domain/projects/api.js';
+  import { providerQueries } from '#lib/domain/providers/api.js';
   import { useAction, useMutation } from '#lib/editing/action.svelte.js';
   import { emptyCursorHistory } from '#lib/listing/pagination.js';
   import { errorMessage } from '#lib/management/http.js';

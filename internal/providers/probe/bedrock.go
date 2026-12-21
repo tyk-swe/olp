@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/tyk-swe/olp/internal/domain/protocols"
+	"github.com/tyk-swe/olp/internal/domain/protocols/awsframe"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/providers/connection"
 )
@@ -105,7 +106,7 @@ func readBedrockProbeStream(data []byte, limit int) error {
 	reader := bytes.NewReader(data)
 	terminal := false
 	for {
-		message, err := protocols.ReadBedrockEvent(reader, limit)
+		message, err := awsframe.ReadEvent(reader, limit)
 		if err != nil {
 			if errors.Is(err, io.EOF) {
 				if terminal {

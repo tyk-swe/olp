@@ -40,11 +40,11 @@ func (s *Planner) prepareInference(ctx context.Context, call *Run, authorize fun
 		call.model.generation.parsed = parsed
 		call.model.generation.controls = controls
 	}
-	if route.ToolExecution == "gateway" && !s.flow.Ready() {
+	if route.ToolExecution == "gateway" && !s.core.flow.Ready() {
 		return fault.ServerError(http.StatusServiceUnavailable, "tool_execution_unavailable", "Gateway tool execution requires durable accounting and tool services.")
 	}
 	if call.Bindings.pin != nil {
-		if e := s.pinAttempts(ctx, call); e != nil {
+		if e := s.core.inference.pinAttempts(ctx, call); e != nil {
 			return e
 		}
 	}
@@ -58,7 +58,7 @@ func (s *Planner) checkInferenceLeg(ctx context.Context, call *Run) *fault.Error
 	if call.Plan.named().ToolExecution == "gateway" && call.Plan.Leg.Route.Fidelity.Strict() {
 		return fault.InvalidRequest("tool_execution_strict_route", "Gateway tool execution requires a transformed route.", nil)
 	}
-	if e := s.bindGuardrails(ctx, call); e != nil {
+	if e := s.core.inference.bindGuardrails(ctx, call); e != nil {
 		return e
 	}
 	if call.model.prompt != nil && call.Plan.Leg.Route.Fidelity.Strict() {

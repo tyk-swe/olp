@@ -19,7 +19,7 @@ import (
 )
 
 func (s *Inference) guardrailRequest(ctx context.Context, clientIP string, release *release.Release) incoming {
-	req := s.entry.mintedRequest(clientIP, release)
+	req := s.core.entry.mintedRequest(clientIP, release)
 	req.base.trace = telemetry.LinkedRequest(ctx)
 	return req
 }
@@ -82,14 +82,14 @@ func (s *Inference) runSemanticGuardrail(ctx context.Context, parent *Run, d gua
 		return guardrails.Verdict{}, err
 	}
 	x := s.newEvaluatorCall(ctx, parent, d, route, wire.Embeddings, "")
-	defer s.settle.SettleAdmission(context.WithoutCancel(ctx), x)
+	defer s.core.settle.SettleAdmission(context.WithoutCancel(ctx), x)
 	body, _ := json.Marshal(map[string]any{"model": route.Slug, "input": embeddingInputs, "encoding_format": "float"})
 	x.Input.body = &ingress.MeasuredBody{Decoded: int64(len(body))}
 	raw, out, surfaceErr := s.executeSemanticEmbeddings(ctx, x, route, body)
 	if surfaceErr != nil {
 		return guardrails.Verdict{}, surfaceErr
 	}
-	s.settle.Finish(x, out, max(200, errorStatus(out.Err)))
+	s.core.settle.Finish(x, out, max(200, errorStatus(out.Err)))
 	if out.Err != nil {
 		return guardrails.Verdict{}, out.Err
 	}
@@ -97,7 +97,7 @@ func (s *Inference) runSemanticGuardrail(ctx context.Context, parent *Run, d gua
 }
 
 func (s *Inference) executeSemanticEmbeddings(ctx context.Context, x *Run, route *routing.Route, body []byte) ([]byte, *Outcome, error) {
-	raw, out, err := s.executeEmbeddingCall(ctx, x, route, body, guardrailAuthorizer(s.plan, x))
+	raw, out, err := s.executeEmbeddingCall(ctx, x, route, body, guardrailAuthorizer(s.core.plan, x))
 	if err != nil {
 		return nil, nil, guardrails.ErrSurface
 	}
@@ -112,12 +112,12 @@ func (s *Inference) runRuleModelGuardrail(ctx context.Context, parent *Run, d gu
 		family, dialect = noFamily, "tei-classification"
 	}
 	x := s.newEvaluatorCall(ctx, parent, d, route, family, dialect)
-	defer s.settle.SettleAdmission(context.WithoutCancel(ctx), x)
+	defer s.core.settle.SettleAdmission(context.WithoutCancel(ctx), x)
 	raw, out, err := s.executeRuleEvaluator(ctx, x, route, text, dialect)
 	if err != nil {
 		return guardrails.Verdict{}, err
 	}
-	s.settle.Finish(x, out, max(200, errorStatus(out.Err)))
+	s.core.settle.Finish(x, out, max(200, errorStatus(out.Err)))
 	if out.Err != nil {
 		return guardrails.Verdict{}, out.Err
 	}
@@ -137,13 +137,13 @@ func (s *Inference) executeRuleEvaluator(ctx context.Context, x *Run, route *rou
 		}
 		x.model.unary = &unaryCall{source: source, dialect: codec, route: route.Slug}
 		x.Input.mode = "unary"
-		if e := s.plan.prepareUnary(ctx, x); e != nil {
+		if e := s.core.plan.prepareUnary(ctx, x); e != nil {
 			return nil, &Outcome{Err: e}, nil
 		}
 		if e := s.admitClassifier(ctx, x); e != nil {
 			return nil, &Outcome{Err: e}, nil
 		}
-		result := s.executor.runUnaryAttempts(ctx, x)
+		result := s.core.executor.runUnaryAttempts(ctx, x)
 		return result.Result.Body, &Outcome{Err: result.Err, Committed: result.Committed, Cancelled: result.Cancelled}, nil
 	}
 	if !slices.Contains(route.Operations, "generation") {
@@ -155,7 +155,7 @@ func (s *Inference) executeRuleEvaluator(ctx context.Context, x *Run, route *rou
 		return nil, nil, err
 	}
 	x.model.generation.parsed = parsed
-	if e := s.plan.prepareInference(ctx, x, guardrailAuthorizer(s.plan, x)); e != nil {
+	if e := s.core.plan.prepareInference(ctx, x, guardrailAuthorizer(s.core.plan, x)); e != nil {
 		return nil, &Outcome{Err: e}, nil
 	}
 	if e := s.admitClassifier(ctx, x); e != nil {

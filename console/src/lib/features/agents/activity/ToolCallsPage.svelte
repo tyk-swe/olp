@@ -9,7 +9,7 @@
   import { resolve } from '$app/paths';
   import { createQuery, keepPreviousData } from '@tanstack/svelte-query';
   import { errorMessage } from '#lib/management/http.js';
-  import { projectQueries } from '#lib/domain/projects/queries.js';
+  import { projectQueries } from '#lib/domain/projects/api.js';
   import { agentKeys } from '#lib/features/agents/queries.js';
   import { listToolCalls, type ToolCall } from './activityApi.js';
 

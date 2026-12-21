@@ -3,7 +3,7 @@
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import DisclosureSettings from './DisclosureSettings.svelte';
   import { createQuery } from '@tanstack/svelte-query';
-  import { routeQueries } from '#lib/domain/routes/queries.js';
+  import { routeQueries } from '#lib/domain/routes/api.js';
   import { ApiProblem } from '#lib/management/http.js';
   import { formatInteger, stateLabel, stateTitle } from '#lib/format.js';
   import CopyButton from '#lib/components/CopyButton.svelte';

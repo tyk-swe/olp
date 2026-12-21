@@ -10,8 +10,7 @@
   import { notify } from '#lib/components/toasts.svelte.js';
   import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
-  import { activeBuilds, pluginQueries, registryByPackage } from '#lib/domain/plugins/queries.js';
-  import { pluginKeys } from '#lib/domain/plugins/pluginKeys.js';
+  import { activeBuilds, pluginQueries, registryByPackage, pluginKeys, type Build } from '#lib/domain/plugins/api.js';
   import { providerKeys } from '#lib/domain/providers/api.js';
   import { pluginTitle } from './pluginIndex.js';
   import PluginIndex from './PluginIndex.svelte';
@@ -23,7 +22,6 @@
   import CliManifest from './builds/CliManifest.svelte';
   import StageAndApproveDrawer from './builds/StageAndApproveDrawer.svelte';
   import type { StageSource } from './builds/stage.js';
-  import type { Build } from '#lib/domain/plugins/api.js';
 
   let { onAddAccount }: { onAddAccount?: (build: Build) => void } = $props();
   const access = useRole();
