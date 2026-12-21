@@ -19,7 +19,7 @@ Vertex AI, Bedrock, and Azure OpenAI offer no costless media proof, so certifica
 | [ElevenLabs](https://elevenlabs.io/docs/api-reference/introduction) | `speech`, `transcription` | `elevenlabs` | `GET /v1/user` |
 | [Deepgram](https://developers.deepgram.com/reference/deepgram-api-overview) | `speech`, `transcription` | `deepgram` | `GET /v1/projects` |
 | [AssemblyAI](https://www.assemblyai.com/docs/pre-recorded-audio/api-reference/transcripts/submit) | `transcription` | `assemblyai`, polled | `GET /v2/transcript?limit=1` |
-| [Runway](https://docs.dev.runwayml.com/api) | `video_create`, `video_list`, `video_get`, `video_content`, `video_delete` | `runway`, durable video jobs | `GET /v1/organization` |
+| [Runway](https://docs.dev.runwayml.com/api) | `video_create`, `video_get`, `video_content`, `video_delete` (`video_list` served from durable jobs) | `runway`, durable video jobs | `GET /v1/organization` |
 | [Stability AI](https://platform.stability.ai/docs/api-reference) | `image_generation`, `image_edit` | `stability` | `GET /v1/user/balance` |
 | [Recraft](https://www.recraft.ai/docs/api-reference/endpoints) | `image_generation` | `recraft` | `GET /v1/users/me` |
 | [Black Forest Labs](https://docs.bfl.ai/api_integration/integration_guidelines) | `image_generation` | `bfl`, polled | `GET /v1/credits` |

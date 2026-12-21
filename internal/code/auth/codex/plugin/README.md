@@ -24,8 +24,10 @@ verifier rather than the returned `code_challenge`.
 
 For [refresh](https://github.com/openai/codex/blob/a956835d020762cb2b570053af06f643a11c0ecc/codex-rs/login/src/auth/manager.rs#L1624-L1728),
 Codex uses a JSON refresh-token grant at `https://auth.openai.com/oauth/token`
-with client ID `app_EMoamEEZ73f0CkXaXp7hrann`, optional rotated refresh and ID
-tokens, and permanent expired, reused, invalidated or invalid-grant outcomes.
+with client ID `app_EMoamEEZ73f0CkXaXp7hrann` and scope `openid profile email`,
+optional rotated refresh and ID tokens, deterministic per-account `codex-tui`
+`User-Agent` and `Originator` headers, Cloudflare challenge backoff (`slow_down`),
+and permanent expired, reused, invalidated or invalid-grant outcomes.
 OLP does not implement the client's endpoint or client-ID environment overrides.
 
 For [observed identity](https://github.com/openai/codex/blob/a956835d020762cb2b570053af06f643a11c0ecc/codex-rs/login/src/token_data.rs#L85-L200),
@@ -49,6 +51,9 @@ capability, so the generated custom provider uses that name.
 [Internal metadata](https://github.com/openai/codex/blob/a956835d020762cb2b570053af06f643a11c0ecc/codex-rs/model-provider-info/src/lib.rs#L197-L201)
 is a separate runtime-only field that cannot be enabled by TOML.
 
+All Codex traffic uses Chrome uTLS egress, per-account session isolation,
+proxy/cross-client header scrubbing, account-scoped `X-Codex-Turn-State`
+handling, per-account dispatch pacing and headroom/load-aware account pooling.
 By default OLP does not apply Codex client-compatibility shaping to native
 Codex traffic. When a route administrator explicitly enables and publishes
 `codex_cli_identity: true` (**Enable Codex CLI identity compatibility** in the
@@ -111,8 +116,9 @@ management API, call `POST /api/v1/providers/{provider_id}/codex-import` with
 encoded as a string) plus optional `slot_id`.
 
 The document must contain a `tokens` object with matching `access_token`,
-`id_token`, `refresh_token` and `account_id`, plus optional `auth_mode` set to
-`chatgpt`, `OPENAI_API_KEY` set to `null` and RFC3339 `last_refresh`. OLP
+`id_token`, `refresh_token` and `account_id` (plus optional `login_owner_id`
+and `oauth_provenance`), along with optional `auth_mode` set to `chatgpt`,
+`OPENAI_API_KEY` set to `null` and RFC3339 `last_refresh`. OLP
 verifies the refresh token through the pinned Codex plugin before storing it,
 requires the same verified principal on an occupied slot, and preserves
 conversation pins when the account is saved with the replacement credential.

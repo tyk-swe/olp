@@ -14,6 +14,15 @@ formats without compatibility or upgrade guarantees.
 
 - The provider wizard can activate and publish one selected model in a single
   action. **Models** now supports editing capabilities in the console.
+- Managed containerized [Code Mode provider plugins](docs/use/code-provider-plugins.md)
+  (Magpie, OpenCode and pi) can be installed from **Plugins** and **Code mode**
+  and run on Docker (`olp plugin-docker-proxy`), Kubernetes or paired local
+  computers via `olp-runner`.
+- [OpenDesign Go](internal/code/plans/opendesign-go/README.md) coding plan
+  support and signed plugin index entry.
+- Guided [Code Mode](docs/use/code-mode.md) client setup checks client
+  compatibility before publication, creates route-scoped API keys inline and
+  links routes and accounts to filtered activity diagnostics.
 - [Overview](docs/use/console.md#overview) shows hourly request counts, recent
   requests and gateway status. Open Usage for the same window or select a
   request to inspect its timeline.
@@ -35,8 +44,9 @@ formats without compatibility or upgrade guarantees.
   displays installation identity on signed-out pages, browser tab titles and
   the favicon.
 - `olp init-secrets` creates the master-key ring, authentication HMAC key,
-  setup token, database password and `pgpass` without overwriting existing
-  files, and `olp setup-token` prints the first-owner setup link and token.
+  setup token, `olp_plugin_proxy_token`, database password and `pgpass` without
+  overwriting existing files, and `olp setup-token` prints the first-owner
+  setup link and token.
 - The Helm chart generates a setup token Secret when
   `config.bootstrapTokenSecretName` is empty, and `GET /api/v1/setup/status`
   reports `bootstrap_token_configured`.
@@ -50,6 +60,20 @@ formats without compatibility or upgrade guarantees.
   and configuration imports default to compatible translation. Specify
   `{"mode":"strict"}` for native execution. Direct replacements preserve
   fidelity when omitted.
+- Translated generation routes use OpenAI Responses by default where supported,
+  accept both `/gemini/v1/interactions` and `/gemini/v1beta/interactions`,
+  preserve strict tool settings, replay, streaming events and usage across
+  current SDKs, and reject unsupported requests before dispatch.
+- [Code mode](docs/use/code-mode.md#automatic-request-handling) preserves
+  native client requests in pass-through mode across coding plans when client
+  format, endpoint and request structure match, applying compatibility shaping
+  only when required.
+- Hardened the Codex subscription plugin, account pooling and proxying with
+  Chrome uTLS egress, deterministic per-account `codex-tui` user-agent and
+  originator profiles, account-scoped `X-Codex-Turn-State`, dispatch pacing,
+  headroom/load-aware pooling, and updated Claude, Codex and Antigravity
+  provider formats.
+- Simplified provider, model, route and API key setup across the console.
 - Compose checks liveness during setup. The default `olp health-probe` still
   checks inference readiness.
 - Building from source requires Go 1.27 or newer for the Kubernetes client.
