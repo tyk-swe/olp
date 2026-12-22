@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/access"
@@ -15,6 +16,7 @@ import (
 	"github.com/tyk-swe/olp/internal/access/contract"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/ids"
+	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/notifications"
@@ -45,13 +47,11 @@ var rulePatchFields = map[string]string{
 	"silence":           "Send UTC start and end timestamps or null to cancel.",
 }
 
-type watchedSubject struct {
-	kind contract.BudgetSubjectKind
-	id   string
-}
-
-type ruleSubject interface {
-	columns() subjectColumns
+type ruleSubject struct {
+	kind    contract.BudgetSubjectKind
+	id      string
+	window  contract.BudgetWindowKind
+	percent int
 }
 
 type subjectColumns struct {
@@ -59,26 +59,18 @@ type subjectColumns struct {
 	percent          *int
 }
 
-type unwatched struct{}
-
-type budgetWatch struct {
-	watchedSubject
-	window  contract.BudgetWindowKind
-	percent int
-}
-
-type keyWatch struct{ watchedSubject }
-
-func (unwatched) columns() subjectColumns { return subjectColumns{} }
-
-func (b budgetWatch) columns() subjectColumns {
-	kind, window := string(b.kind), string(b.window)
-	return subjectColumns{kind: &kind, id: &b.id, window: &window, percent: &b.percent}
-}
-
-func (k keyWatch) columns() subjectColumns {
-	kind := string(k.kind)
-	return subjectColumns{kind: &kind, id: &k.id}
+func (s ruleSubject) columns() subjectColumns {
+	if s.id == "" {
+		return subjectColumns{}
+	}
+	kind := string(s.kind)
+	cols := subjectColumns{kind: &kind, id: &s.id}
+	if s.window != "" {
+		window := string(s.window)
+		cols.window = &window
+		cols.percent = &s.percent
+	}
+	return cols
 }
 
 type ruleTarget struct {
@@ -130,13 +122,13 @@ func parseSubject(shape notifications.SubjectShape, input ruleInput) (ruleSubjec
 	case notifications.KeySubject:
 		if input.SubjectKind == nil || *input.SubjectKind != contract.BudgetSubjectKindApiKey ||
 			input.SubjectID == nil || input.WindowKind != nil || input.ThresholdPercent != nil {
-			return nil, problem.Invalid("subject_id", "Key reminders require an API key and no budget window or threshold.")
+			return ruleSubject{}, problem.Invalid("subject_id", "Key reminders require an API key and no budget window or threshold.")
 		}
-		subject, err := parseWatched(contract.BudgetSubjectKindApiKey, *input.SubjectID)
+		id, err := ids.Parse(*input.SubjectID)
 		if err != nil {
-			return nil, err
+			return ruleSubject{}, problem.Invalid("subject_id", "Use a valid subject identifier.")
 		}
-		return keyWatch{subject}, nil
+		return ruleSubject{kind: contract.BudgetSubjectKindApiKey, id: id}, nil
 	}
 	for _, field := range []struct {
 		name string
@@ -146,53 +138,35 @@ func parseSubject(shape notifications.SubjectShape, input ruleInput) (ruleSubjec
 		{"window_kind", input.WindowKind != nil}, {"threshold_percent", input.ThresholdPercent != nil},
 	} {
 		if field.set {
-			return nil, problem.Invalid(field.name, "This notification event has no subject, window or threshold.")
+			return ruleSubject{}, problem.Invalid(field.name, "This notification event has no subject, window or threshold.")
 		}
 	}
-	return unwatched{}, nil
+	return ruleSubject{}, nil
 }
 
 func parseBudgetWatch(input ruleInput) (ruleSubject, error) {
 	if input.SubjectKind == nil || !input.SubjectKind.Valid() {
-		return nil, problem.Invalid("subject_kind", "Use api_key or budget_group.")
+		return ruleSubject{}, problem.Invalid("subject_kind", "Use api_key or budget_group.")
 	}
 	if input.WindowKind == nil || !input.WindowKind.Valid() {
-		return nil, problem.Invalid("window_kind", "Use day, week or month.")
+		return ruleSubject{}, problem.Invalid("window_kind", "Use day, week or month.")
 	}
 	if input.ThresholdPercent == nil || *input.ThresholdPercent < 1 || *input.ThresholdPercent > 100 {
-		return nil, problem.Invalid("threshold_percent", "Use a threshold from 1 to 100.")
+		return ruleSubject{}, problem.Invalid("threshold_percent", "Use a threshold from 1 to 100.")
 	}
 	if input.SubjectID == nil {
-		return nil, problem.Invalid("subject_id", "Use a valid subject identifier.")
+		return ruleSubject{}, problem.Invalid("subject_id", "Use a valid subject identifier.")
 	}
-	subject, err := parseWatched(*input.SubjectKind, *input.SubjectID)
+	id, err := ids.Parse(*input.SubjectID)
 	if err != nil {
-		return nil, err
+		return ruleSubject{}, problem.Invalid("subject_id", "Use a valid subject identifier.")
 	}
-	return budgetWatch{watchedSubject: subject, window: *input.WindowKind, percent: *input.ThresholdPercent}, nil
-}
-
-func parseWatched(kind contract.BudgetSubjectKind, raw string) (watchedSubject, error) {
-	id, err := ids.Parse(raw)
-	if err != nil {
-		return watchedSubject{}, problem.Invalid("subject_id", "Use a valid subject identifier.")
-	}
-	return watchedSubject{kind: kind, id: id}, nil
-}
-
-func watched(subject ruleSubject) (watchedSubject, bool) {
-	switch s := subject.(type) {
-	case budgetWatch:
-		return s.watchedSubject, true
-	case keyWatch:
-		return s.watchedSubject, true
-	}
-	return watchedSubject{}, false
+	return ruleSubject{kind: *input.SubjectKind, id: id, window: *input.WindowKind, percent: *input.ThresholdPercent}, nil
 }
 
 func checkReferences(ctx context.Context, tx pgx.Tx, t ruleTarget) error {
-	if subject, ok := watched(t.subject); ok {
-		found, err := ruleReferenceExists(ctx, tx, subjectReferenceSQL[subject.kind], subject.id, t.projectID)
+	if t.subject.id != "" {
+		found, err := ruleReferenceExists(ctx, tx, subjectReferenceSQL[t.subject.kind], t.subject.id, t.projectID)
 		if err != nil {
 			return err
 		}
@@ -405,4 +379,40 @@ func rulePlan(in ruleInput) access.WritePlan {
 		return plan.And(access.Change("notification_rule_limit", ""))
 	}
 	return plan
+}
+
+type ruleSilence struct {
+	start, end *time.Time
+}
+
+func parseSilence(ctx context.Context, tx pgx.Tx, target ruleTarget, raw json.RawMessage) (ruleSilence, error) {
+	if raw == nil {
+		return ruleSilence{}, nil
+	}
+	if target.event != contract.NotificationEventRouteLatency || target.projectID == nil {
+		return ruleSilence{}, problem.Invalid("silence", "Only project-scoped route latency webhook rules support silences.")
+	}
+	if string(raw) == "null" {
+		return ruleSilence{}, nil
+	}
+	var input struct {
+		StartsAt time.Time `json:"starts_at"`
+		EndsAt   time.Time `json:"ends_at"`
+	}
+	if err := oif.DecodeStrict(raw, &input); err != nil || input.StartsAt.IsZero() || input.EndsAt.IsZero() {
+		return ruleSilence{}, problem.Invalid("silence", "Send both start and end as RFC 3339 timestamps.")
+	}
+	start, end := input.StartsAt.UTC().Truncate(time.Microsecond), input.EndsAt.UTC().Truncate(time.Microsecond)
+	var channel contract.NotificationDestinationType
+	var now time.Time
+	if err := tx.QueryRow(ctx, "SELECT type, now() FROM olp.notification_destinations WHERE id=$1", target.destinationID).Scan(&channel, &now); err != nil {
+		return ruleSilence{}, err
+	}
+	if channel != contract.NotificationDestinationTypeWebhook {
+		return ruleSilence{}, problem.Invalid("silence", "Only webhook destinations support silences.")
+	}
+	if !end.After(start) || !end.After(now) || start.Year() < 1 || end.Year() > 9999 {
+		return ruleSilence{}, problem.Invalid("silence", "End must be after the start and in the future.")
+	}
+	return ruleSilence{start: &start, end: &end}, nil
 }

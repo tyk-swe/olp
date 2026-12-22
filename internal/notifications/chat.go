@@ -12,10 +12,8 @@ import (
 
 const webhookURLLimit = 2048
 
-type chatRenderer func(message) any
-
-func (render chatRenderer) parse(policy *egress.Policy, d Destination) (endpoint[credentialFields], error) {
-	if _, err := decodeKnownFields[struct{}](d.Configuration); err != nil {
+func checkChatOrigin(policy *egress.Policy, d Destination) (*url.URL, error) {
+	if err := requireEmptyConfig(d.Configuration); err != nil {
 		return nil, err
 	}
 	origin, err := policy.ValidateEndpoint(d.URL)
@@ -25,15 +23,14 @@ func (render chatRenderer) parse(policy *egress.Policy, d Destination) (endpoint
 	if origin.Path != "" {
 		return nil, errors.New("destination must be an https://host[:port] origin")
 	}
-	return chatOrigin{origin: origin, render: render}, nil
+	return origin, nil
 }
 
-type chatOrigin struct {
-	origin *url.URL
-	render chatRenderer
-}
-
-func (c chatOrigin) bind(policy *egress.Policy, fields credentialFields) (channel, error) {
+func openChat(policy *egress.Policy, d Destination, fields map[string]json.RawMessage, render func(message) any) (channelSend, error) {
+	origin, err := checkChatOrigin(policy, d)
+	if err != nil {
+		return nil, err
+	}
 	if err := onlyFields(fields, "webhook_url"); err != nil {
 		return nil, err
 	}
@@ -50,23 +47,20 @@ func (c chatOrigin) bind(policy *egress.Policy, fields credentialFields) (channe
 	if err != nil {
 		return nil, err
 	}
-	if connectors.Origin(base) != connectors.Origin(c.origin) {
+	if connectors.Origin(base) != connectors.Origin(origin) {
 		return nil, errors.New("webhook_url must share the destination origin")
 	}
-	return chat{hook: raw, render: c.render}, nil
+	return func(ctx context.Context, s *Sender, m message) error {
+		return sendChat(ctx, s, raw, render, m)
+	}, nil
 }
 
-type chat struct {
-	hook   string
-	render chatRenderer
-}
-
-func (c chat) send(ctx context.Context, s *Sender, m message) error {
-	payload, err := json.Marshal(c.render(m))
+func sendChat(ctx context.Context, s *Sender, hook string, render func(message) any, m message) error {
+	payload, err := json.Marshal(render(m))
 	if err != nil {
 		return &sendError{invalidDestinationCode, err}
 	}
-	status, _, err := post(ctx, s.channels, channelTimeout, c.hook, nil, payload)
+	status, _, err := post(ctx, s.channels, channelTimeout, hook, nil, payload)
 	if err != nil {
 		return err
 	}

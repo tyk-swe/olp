@@ -64,7 +64,7 @@ func TestMeasuredSignalHysteresisAndCooldown(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				next, err := transitionSignal(state, r, triggersAndRecoveries{}, start.Add(step.at), cooldown)
+				next, err := transitionSignal(state, r, announcePolicy{}, start.Add(step.at), cooldown)
 				if err != nil {
 					t.Fatal(err)
 				}

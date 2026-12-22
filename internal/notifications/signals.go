@@ -38,38 +38,22 @@ type signalReader func(ctx context.Context, tx pgx.Tx, rule signalRule, env sign
 type signalSource struct {
 	read            signalReader
 	recoversMissing bool
-	announce        announce
+	announce        announcePolicy
 }
 
-type announce interface {
-	announces(signalChange) bool
-	event(rule Event, change signalChange) Event
+type announcePolicy struct {
+	recoveryOnly  bool
+	recoveryEvent Event
 }
 
-type triggersAndRecoveries struct{}
-
-type recoveriesAs struct{ recovery Event }
-
-type recoveriesOnly struct{}
-
-func (triggersAndRecoveries) announces(change signalChange) bool { return change != quiet }
-
-func (triggersAndRecoveries) event(rule Event, _ signalChange) Event {
-	return rule
+func (p announcePolicy) announces(change signalChange) bool {
+	return change != quiet && (!p.recoveryOnly || change == recovered)
 }
 
-func (recoveriesAs) announces(change signalChange) bool { return change != quiet }
-
-func (a recoveriesAs) event(rule Event, change signalChange) Event {
-	if change == recovered {
-		return a.recovery
+func (p announcePolicy) event(rule Event, change signalChange) Event {
+	if change == recovered && p.recoveryEvent != "" {
+		return p.recoveryEvent
 	}
-	return rule
-}
-
-func (recoveriesOnly) announces(change signalChange) bool { return change == recovered }
-
-func (recoveriesOnly) event(rule Event, _ signalChange) Event {
 	return rule
 }
 
@@ -120,11 +104,11 @@ func scanEvaluatedRule(row pgx.CollectableRow) (evaluatedRule, error) {
 	if err := row.Scan(&rule.id, &rule.event, &rule.name, &rule.project, &raw, &rule.createdAt, &rule.silence.startsAt, &rule.silence.endsAt); err != nil {
 		return evaluatedRule{}, err
 	}
-	configuration, ok := events[rule.event].configuration.(evaluable)
-	if !ok {
+	makeEvaluator := events[rule.event].evaluator
+	if makeEvaluator == nil {
 		return evaluatedRule{}, fmt.Errorf("notification event %q is not evaluated", rule.event)
 	}
-	evaluate, err := configuration.evaluator(raw)
+	evaluate, err := makeEvaluator(raw)
 	if err != nil {
 		return evaluatedRule{}, err
 	}
@@ -184,7 +168,7 @@ func recoverMissingSignals(ctx context.Context, tx pgx.Tx, rule signalRule, sour
 			continue
 		}
 		count, err := claimSignal(ctx, tx, rule, source, cooldown, notificationSignal{
-			subject: subject, reading: observed{active: false},
+			subject: subject, reading: observedReading(false),
 			evidence: recoveryEvidence{RecoveryReason: "subject_no_longer_in_scope"},
 		}, env)
 		if err != nil {
@@ -230,23 +214,51 @@ type signalTransition struct {
 	change signalChange
 }
 
-func transitionSignal(current signalState, r reading, a announce, now time.Time, cooldown time.Duration) (signalTransition, error) {
-	paced := pacing(a, cooldown)
-	switch r := r.(type) {
-	case observed:
-		return current.toward(r.active, now, paced)
-	case measured:
-		return current.toward(r.band.breached(r.value, current.active), now, paced)
+func transitionSignal(current signalState, r reading, a announcePolicy, now time.Time, cooldown time.Duration) (signalTransition, error) {
+	if a.recoveryOnly {
+		cooldown = 0
+	}
+	switch r.kind {
+	case readingObserved:
+		return current.toward(r.active, now, cooldown)
+	case readingMeasured:
+		return current.toward(r.band.breached(r.value, current.active), now, cooldown)
 	default:
 		return signalTransition{state: current}, nil
 	}
 }
 
-func pacing(a announce, cooldown time.Duration) time.Duration {
-	if a.announces(triggered) {
-		return cooldown
+type silenceWindow struct {
+	startsAt, endsAt *time.Time
+}
+
+func (w silenceWindow) active(now time.Time) bool {
+	return w.startsAt != nil && w.endsAt != nil && !now.Before(*w.startsAt) && now.Before(*w.endsAt)
+}
+
+func (r signalRule) transition(current signalState, rdg reading, policy announcePolicy, env signalEnv, cooldown time.Duration) (signalTransition, error) {
+	if r.event != EventRouteLatency {
+		return transitionSignal(current, rdg, policy, env.now, cooldown)
 	}
-	return 0
+	muted := r.silence.active(env.silenceNow)
+	if muted || current.triggerPending {
+		cooldown = 0
+	}
+	next, err := transitionSignal(current, rdg, policy, env.now, cooldown)
+	if err != nil {
+		return signalTransition{}, err
+	}
+	switch {
+	case next.change == triggered && muted:
+		return signalTransition{state: signalState{
+			active: true, incident: next.state.incident, lastTriggerAt: current.lastTriggerAt,
+			triggerPending: current.triggerPending || !current.active,
+		}}, nil
+	case next.change == recovered && current.triggerPending:
+		return signalTransition{state: next.state}, nil
+	default:
+		return next, nil
+	}
 }
 
 func (s signalState) toward(breaching bool, now time.Time, cooldown time.Duration) (signalTransition, error) {
@@ -280,35 +292,34 @@ type signalRule struct {
 type notificationSignal struct {
 	subject  string
 	reading  reading
-	evidence signalEvidence
+	evidence any
 }
 
-type reading interface{ isReading() }
+type readingKind uint8
 
-type unknown struct{}
+const (
+	readingUnknown readingKind = iota
+	readingObserved
+	readingMeasured
+)
 
-type observed struct{ active bool }
-
-type measured struct {
-	value decimal.Decimal
-	band  band
+type reading struct {
+	kind   readingKind
+	active bool
+	value  decimal.Decimal
+	band   band
 }
 
-func (unknown) isReading() {}
+func observedReading(active bool) reading {
+	return reading{kind: readingObserved, active: active}
+}
 
-func (observed) isReading() {}
-
-func (measured) isReading() {}
-
-func observation(known, active bool) reading {
-	if !known {
-		return unknown{}
-	}
-	return observed{active: active}
+func measuredReading(value decimal.Decimal, b band) reading {
+	return reading{kind: readingMeasured, value: value, band: b}
 }
 
 func claimSignal(ctx context.Context, tx pgx.Tx, rule signalRule, source signalSource, cooldown time.Duration, signal notificationSignal, env signalEnv) (int, error) {
-	if _, skip := signal.reading.(unknown); skip {
+	if signal.reading.kind == readingUnknown {
 		return 0, nil
 	}
 	if _, err := tx.Exec(ctx, createSignalStateSQL, rule.id, signal.subject); err != nil {
@@ -358,11 +369,11 @@ func (c signalChange) dedupKey(incidentKey string, now time.Time) string {
 
 type signalPayload struct {
 	envelope
-	IncidentKey string         `json:"incident_key"`
-	Subject     string         `json:"subject,omitempty"`
-	Incident    int64          `json:"incident"`
-	OccurredAt  string         `json:"occurred_at"`
-	Evidence    signalEvidence `json:"evidence"`
+	IncidentKey string `json:"incident_key"`
+	Subject     string `json:"subject,omitempty"`
+	Incident    int64  `json:"incident"`
+	OccurredAt  string `json:"occurred_at"`
+	Evidence    any    `json:"evidence"`
 }
 
 const signalRulesSQL = `SELECT r.id::text,r.event,r.name,r.project_id::text,r.configuration,r.created_at,

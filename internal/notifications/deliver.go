@@ -5,8 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/tyk-swe/olp/internal/platform/database"
-	"maps"
 	"strconv"
 	"time"
 
@@ -15,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
 )
 
@@ -29,44 +28,27 @@ const (
 	connectionCloseTimeout = 5 * time.Second
 )
 
+type deliveryKind uint8
+
+const (
+	deliveryStoredPayload deliveryKind = iota
+	deliveryBudgetAlert
+	deliveryKeyReminder
+	deliverySignalIncident
+)
+
 type delivery struct {
 	id, ruleID, ruleName string
 	event                Event
 	attempts             int
 	kind                 deliveryKind
+	budget               budgetAlertBody
+	payload              []byte
+	incidentKey          string
+	subject              string
+	incident             int64
+	resolved             bool
 }
-
-type deliveryKind interface{ sealedDeliveryKind() }
-
-type budgetAlert struct {
-	subjectKind, subjectID, windowKind string
-	windowID                           int64
-	threshold                          int32
-	accrued, limit, currency           string
-}
-
-type keyReminder struct{ payload []byte }
-
-type signalIncident struct {
-	payload      []byte
-	key, subject string
-	number       int64
-	resolved     bool
-}
-
-type storedPayload struct {
-	payload  []byte
-	key      string
-	resolved bool
-}
-
-func (budgetAlert) sealedDeliveryKind() {}
-
-func (keyReminder) sealedDeliveryKind() {}
-
-func (signalIncident) sealedDeliveryKind() {}
-
-func (storedPayload) sealedDeliveryKind() {}
 
 type pendingRow struct {
 	id, ruleID, ruleName               string
@@ -84,51 +66,56 @@ type pendingRow struct {
 	resolved                           bool
 }
 
-func (r pendingRow) kind() deliveryKind {
+func (r pendingRow) delivery() delivery {
+	d := delivery{id: r.id, ruleID: r.ruleID, ruleName: r.ruleName, event: r.event, attempts: r.attempts}
 	switch {
 	case r.windowID.Valid:
-		return budgetAlert{
-			subjectKind: r.subjectKind.String, subjectID: r.subjectID.String, windowKind: r.windowKind.String,
-			windowID: r.windowID.Int64, threshold: r.threshold.Int32,
-			accrued: r.accrued.String, limit: r.limit.String, currency: r.currency,
+		d.kind = deliveryBudgetAlert
+		d.budget = budgetAlertBody{
+			SubjectKind:      r.subjectKind.String,
+			SubjectID:        r.subjectID.String,
+			WindowKind:       r.windowKind.String,
+			WindowID:         r.windowID.Int64,
+			ThresholdPercent: r.threshold.Int32,
+			Accrued:          r.accrued.String,
+			Limit:            r.limit.String,
+			Currency:         r.currency,
 		}
 	case r.reminder:
-		return keyReminder{payload: r.payload}
+		d.kind = deliveryKeyReminder
+		d.payload = r.payload
 	case r.incident.Valid && r.subject.String != "":
-		return signalIncident{payload: r.payload, key: r.incidentKey.String, subject: r.subject.String, number: r.incident.Int64, resolved: r.resolved}
+		d.kind = deliverySignalIncident
+		d.payload = r.payload
+		d.incidentKey = r.incidentKey.String
+		d.subject = r.subject.String
+		d.incident = r.incident.Int64
+		d.resolved = r.resolved
+	default:
+		d.kind = deliveryStoredPayload
+		d.payload = r.payload
+		d.incidentKey = r.incidentKey.String
+		d.resolved = r.resolved
 	}
-	return storedPayload{payload: r.payload, key: r.incidentKey.String, resolved: r.resolved}
-}
-
-func (d delivery) lockKey() string {
-	switch k := d.kind.(type) {
-	case signalIncident:
-		return k.key
-	case storedPayload:
-		return k.key
-	}
-	return ""
+	return d
 }
 
 func (d delivery) message(now time.Time) (message, error) {
-	switch k := d.kind.(type) {
-	case budgetAlert:
-		body, err := json.Marshal(budgetAlertBody{
-			deliveryIdentity: d.identity(),
-			SubjectKind:      k.subjectKind, SubjectID: k.subjectID, WindowKind: k.windowKind,
-			WindowID: k.windowID, ThresholdPercent: k.threshold, Accrued: k.accrued,
-			Limit: k.limit, Currency: k.currency,
-		})
+	switch d.kind {
+	case deliveryBudgetAlert:
+		alert := d.budget
+		alert.deliveryIdentity = d.identity()
+		body, err := json.Marshal(alert)
 		if err != nil {
 			return message{}, err
 		}
-		return newMessage(body, d.event, d.ruleName, d.ruleID+":"+string(d.event)+":"+strconv.FormatInt(k.windowID, 10), false, now)
-	case keyReminder:
-		return d.payloadMessage(k.payload, d.id, false, now)
-	case signalIncident:
-		return d.payloadMessage(k.payload, k.key, k.resolved, now)
-	case storedPayload:
-		return d.payloadMessage(k.payload, cmp.Or(k.key, d.id), k.resolved, now)
+		return newMessage(body, d.event, d.ruleName, d.ruleID+":"+string(d.event)+":"+strconv.FormatInt(d.budget.WindowID, 10), false, now)
+	case deliveryKeyReminder:
+		return d.payloadMessage(d.id, now)
+	case deliverySignalIncident:
+		return d.payloadMessage(d.incidentKey, now)
+	case deliveryStoredPayload:
+		return d.payloadMessage(cmp.Or(d.incidentKey, d.id), now)
 	}
 	return message{}, errors.New("delivery has no kind")
 }
@@ -156,32 +143,28 @@ func (d delivery) identity() deliveryIdentity {
 	return deliveryIdentity{Event: d.event, RuleID: d.ruleID, RuleName: d.ruleName, DeliveryID: d.id}
 }
 
-func (d delivery) payloadMessage(payload []byte, dedupKey string, resolved bool, now time.Time) (message, error) {
-	var stored map[string]json.RawMessage
-	if err := json.Unmarshal(payload, &stored); err != nil {
+func mustMarshalString(value string) json.RawMessage {
+	raw, _ := json.Marshal(value)
+	return raw
+}
+
+func (d delivery) payloadMessage(dedupKey string, now time.Time) (message, error) {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(d.payload, &fields); err != nil {
 		return message{}, err
 	}
-	identity, err := json.Marshal(d.identity())
+	if fields == nil {
+		fields = make(map[string]json.RawMessage, 4)
+	}
+	fields["event"] = mustMarshalString(string(d.event))
+	fields["rule_id"] = mustMarshalString(d.ruleID)
+	fields["rule_name"] = mustMarshalString(d.ruleName)
+	fields["delivery_id"] = mustMarshalString(d.id)
+	body, err := json.Marshal(fields)
 	if err != nil {
 		return message{}, err
 	}
-	overlay, err := decodeObject(identity)
-	if err != nil {
-		return message{}, err
-	}
-	body, err := json.Marshal(maps.Collect(func(yield func(string, json.RawMessage) bool) {
-		for _, source := range []map[string]json.RawMessage{stored, overlay} {
-			for key, value := range source {
-				if !yield(key, value) {
-					return
-				}
-			}
-		}
-	}))
-	if err != nil {
-		return message{}, err
-	}
-	return newMessage(body, d.event, d.ruleName, dedupKey, resolved, now)
+	return newMessageFromFields(body, fields, d.event, d.ruleName, dedupKey, d.resolved, now), nil
 }
 
 func (w *deliveryWorker) pending(ctx context.Context) ([]delivery, error) {
@@ -194,7 +177,7 @@ func (w *deliveryWorker) pending(ctx context.Context) ([]delivery, error) {
 		err := row.Scan(&r.id, &r.ruleID, &r.event, &r.attempts, &r.ruleName,
 			&r.subjectKind, &r.subjectID, &r.windowKind, &r.windowID, &r.threshold, &r.accrued, &r.limit, &r.currency,
 			&r.payload, &r.reminder, &r.incidentKey, &r.subject, &r.incident, &r.resolved)
-		return delivery{id: r.id, ruleID: r.ruleID, ruleName: r.ruleName, event: r.event, attempts: r.attempts, kind: r.kind()}, err
+		return r.delivery(), err
 	})
 }
 
@@ -204,15 +187,14 @@ type deliveryDB interface {
 }
 
 func (w *deliveryWorker) deliver(ctx context.Context, d delivery) bool {
-	key := d.lockKey()
-	if key == "" {
+	if d.incidentKey == "" {
 		return w.attempt(ctx, w.Pool, d)
 	}
-	conn, locked := w.lockIncident(ctx, d.id, key)
+	conn, locked := w.lockIncident(ctx, d.id, d.incidentKey)
 	if !locked {
 		return false
 	}
-	defer w.unlockIncident(ctx, conn, d.id, key)
+	defer w.unlockIncident(ctx, conn, d.id, d.incidentKey)
 	return w.attempt(ctx, conn, d)
 }
 
@@ -253,15 +235,15 @@ func discard(ctx context.Context, conn *pgxpool.Conn) {
 }
 
 func (d delivery) current(ctx context.Context, tx pgx.Tx) (bool, error) {
-	switch k := d.kind.(type) {
-	case keyReminder:
+	switch d.kind {
+	case deliveryKeyReminder:
 		return keyReminderCurrent(ctx, tx, d.id)
-	case signalIncident:
-		if k.resolved {
+	case deliverySignalIncident:
+		if d.resolved {
 			return true, nil
 		}
 		var current bool
-		err := tx.QueryRow(ctx, signalDeliveryCurrentSQL, d.ruleID, k.subject, k.number).Scan(&current)
+		err := tx.QueryRow(ctx, signalDeliveryCurrentSQL, d.ruleID, d.subject, d.incident).Scan(&current)
 		return current, err
 	}
 	return true, nil

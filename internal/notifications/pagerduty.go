@@ -11,22 +11,18 @@ import (
 
 const routingKeyLimit = 512
 
-func parsePagerDuty(policy *egress.Policy, d Destination) (endpoint[credentialFields], error) {
-	if _, err := decodeKnownFields[struct{}](d.Configuration); err != nil {
-		return nil, err
+func checkPagerDuty(policy *egress.Policy, d Destination) error {
+	if err := requireEmptyConfig(d.Configuration); err != nil {
+		return err
 	}
-	if _, err := policy.ValidateEndpoint(d.URL); err != nil {
-		return nil, err
-	}
-	return pagerDuty{url: d.URL}, nil
+	_, err := policy.ValidateEndpoint(d.URL)
+	return err
 }
 
-type pagerDuty struct {
-	url        string
-	routingKey string
-}
-
-func (p pagerDuty) bind(_ *egress.Policy, fields credentialFields) (channel, error) {
+func openPagerDuty(policy *egress.Policy, d Destination, fields map[string]json.RawMessage) (channelSend, error) {
+	if err := checkPagerDuty(policy, d); err != nil {
+		return nil, err
+	}
 	if err := onlyFields(fields, "routing_key"); err != nil {
 		return nil, err
 	}
@@ -34,11 +30,13 @@ func (p pagerDuty) bind(_ *egress.Policy, fields credentialFields) (channel, err
 	if err != nil {
 		return nil, err
 	}
-	return pagerDuty{url: p.url, routingKey: key}, nil
+	return func(ctx context.Context, s *Sender, m message) error {
+		return sendPagerDuty(ctx, s, d.URL, key, m)
+	}, nil
 }
 
-func (p pagerDuty) send(ctx context.Context, s *Sender, m message) error {
-	payload, err := newPagerDutyEvent(p.routingKey, m)
+func sendPagerDuty(ctx context.Context, s *Sender, target, routingKey string, m message) error {
+	payload, err := newPagerDutyEvent(routingKey, m)
 	if err != nil {
 		return &sendError{invalidDestinationCode, err}
 	}
@@ -46,7 +44,7 @@ func (p pagerDuty) send(ctx context.Context, s *Sender, m message) error {
 	if err != nil {
 		return &sendError{invalidDestinationCode, err}
 	}
-	status, answer, err := post(ctx, s.channels, channelTimeout, p.url, nil, encoded)
+	status, answer, err := post(ctx, s.channels, channelTimeout, target, nil, encoded)
 	if err != nil {
 		return err
 	}
