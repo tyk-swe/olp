@@ -1,15 +1,21 @@
 package source
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/url"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
 
+	"github.com/shopspring/decimal"
+
+	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 )
 
@@ -37,7 +43,7 @@ func parseIDScope[S any](raw json.RawMessage) (S, error) {
 	if len(raw) == 0 || string(raw) == "null" {
 		return scope, nil
 	}
-	if err := decodeStrict(raw, &scope); errors.Is(err, errTrailingData) {
+	if err := oif.DecodeStrict(raw, &scope); errors.Is(err, oif.ErrTrailingData) {
 		return scope, problem.Invalid("scope", "scope must be a single JSON document")
 	} else if err != nil {
 		return scope, problem.Invalid("scope", "scope must be a JSON object with only the source's keys")
@@ -59,7 +65,7 @@ func window(req Polling) (time.Time, time.Time) {
 	if req.ImportedThrough == nil {
 		return req.Today.AddDate(0, 0, -30), req.Today
 	}
-	return slices.MinFunc([]time.Time{*req.ImportedThrough, req.Today.AddDate(0, 0, -7)}, time.Time.Compare), req.Today
+	return minTime(*req.ImportedThrough, req.Today.AddDate(0, 0, -7)), req.Today
 }
 
 type costReport func(ctx context.Context, client *http.Client, endpoint string, from, to time.Time) (Days, error)
@@ -71,7 +77,7 @@ func readPolling(ctx context.Context, req Polling, emit func(Period) error, repo
 	}
 	start, end := window(req)
 	for from := start; from.Before(end); from = from.AddDate(0, 0, pollingBucketLimit) {
-		days, err := report(ctx, client, req.Endpoint, from, slices.MinFunc([]time.Time{from.AddDate(0, 0, pollingBucketLimit), end}, time.Time.Compare))
+		days, err := report(ctx, client, req.Endpoint, from, minTime(from.AddDate(0, 0, pollingBucketLimit), end))
 		if err != nil {
 			return nil, err
 		}
@@ -87,33 +93,87 @@ type pagination struct {
 	NextPage string `json:"next_page"`
 }
 
-func (p pagination) cursor() pagination { return p }
-
-type pages[P interface{ cursor() pagination }] struct {
-	client  *http.Client
-	base    string
-	header  http.Header
-	query   func(page string) url.Values
-	collect func(P) error
+func readPages(ctx context.Context, client *http.Client, base string, header http.Header, query func(page string) url.Values, handle func(body []byte) (pagination, error)) error {
+	page := ""
+	for count := 0; ; count++ {
+		if count == maxPages {
+			return fail(CodeResponse, errors.New("cost report exceeded 20 pages"))
+		}
+		body, err := getBody(ctx, client, base+"?"+query(page).Encode(), header)
+		if err != nil {
+			return err
+		}
+		next, err := handle(body)
+		if err != nil {
+			return err
+		}
+		if !next.HasMore {
+			return nil
+		}
+		if next.NextPage == "" {
+			return fail(CodeResponse, errors.New("cost report has no continuation cursor"))
+		}
+		page = next.NextPage
+	}
 }
 
-func (p pages[P]) read(ctx context.Context, page string, count int) error {
-	if count == maxPages {
-		return fail(CodeResponse, errors.New("cost report exceeded 20 pages"))
+func getBody(ctx context.Context, client *http.Client, endpoint string, header http.Header) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, fail(CodeEndpoint, err)
 	}
-	var doc P
-	if err := getJSON(ctx, p.client, p.base+"?"+p.query(page).Encode(), p.header, &doc); err != nil {
-		return err
+	req.Header = header.Clone()
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, transportFailure(ctx, err)
 	}
-	if err := p.collect(doc); err != nil {
-		return err
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		return nil, statusFailure(resp.StatusCode)
 	}
-	next := doc.cursor()
-	if !next.HasMore {
-		return nil
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBodyBytes+1))
+	if err != nil {
+		return nil, transportFailure(ctx, err)
 	}
-	if next.NextPage == "" {
-		return fail(CodeResponse, errors.New("cost report has no continuation cursor"))
+	if len(body) > maxBodyBytes {
+		return nil, fail(CodeResponse, errors.New("response exceeds the 4 MiB cap"))
 	}
-	return p.read(ctx, next.NextPage, count+1)
+	return body, nil
+}
+
+func decodeJSON(body []byte, out any) error {
+	decoder := json.NewDecoder(bytes.NewReader(body))
+	decoder.UseNumber()
+	if err := decoder.Decode(out); err != nil {
+		return fail(CodeResponse, err)
+	}
+	if _, err := decoder.Token(); err != io.EOF {
+		return fail(CodeResponse, oif.ErrTrailingData)
+	}
+	return nil
+}
+
+func decimalValue(raw json.RawMessage) (decimal.Decimal, error) {
+	text := strings.TrimSpace(string(raw))
+	if text == "" || text == "null" {
+		return decimal.Decimal{}, errors.New("amount is missing")
+	}
+	var quoted string
+	if json.Unmarshal(raw, &quoted) == nil {
+		return decimal.NewFromString(quoted)
+	}
+	return decimal.NewFromString(text)
+}
+
+func endpointURL(endpoint, path string) (string, error) {
+	u, err := url.Parse(endpoint)
+	if err != nil {
+		return "", fail(CodeEndpoint, err)
+	}
+	base := strings.TrimRight(u.Path, "/")
+	joined := base + path
+	if strings.HasSuffix(base, "/v1") && strings.HasPrefix(path, "/v1/") {
+		joined = base + strings.TrimPrefix(path, "/v1")
+	}
+	return (&url.URL{Scheme: u.Scheme, User: u.User, Host: u.Host, Path: joined}).String(), nil
 }

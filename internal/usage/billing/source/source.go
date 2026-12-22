@@ -15,6 +15,11 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/problem"
 )
 
+const (
+	maxBodyBytes   = 4 << 20
+	RequestTimeout = 30 * time.Second
+)
+
 type Kind = contract.BillingImportSource
 
 type Polling struct {
@@ -49,7 +54,7 @@ func (s Scope) JSON() json.RawMessage { return s.body }
 
 func (s Scope) Digest() [32]byte { return sha256.Sum256(s.body) }
 
-func (s Scope) Source() Source { return sources[s.kind] }
+func (s Scope) Source() Source { return Source{kind: s.kind} }
 
 type Credential struct {
 	kind Kind
@@ -58,140 +63,245 @@ type Credential struct {
 
 type Import struct {
 	Scope Scope
-	read  func(context.Context, Inputs, func(Period) error) (*Resume, error)
+
+	openAIScope    openAIScope
+	anthropicScope anthropicScope
+	awsScope       awsScope
+	azureScope     azureScope
+	googleScope    googleScope
+
+	apiKey     apiKey
+	awsCred    awsCredential
+	azureCred  azureCredential
+	googleCred googleCredential
 }
 
 func (i Import) Read(ctx context.Context, in Inputs, emit func(Period) error) (*Resume, error) {
-	return i.read(ctx, in, emit)
+	switch i.Scope.kind {
+	case contract.BillingImportSourceOpenaiCosts:
+		req, err := in.Polling(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return readPolling(ctx, req, emit, func(ctx context.Context, client *http.Client, endpoint string, from, to time.Time) (Days, error) {
+			return readOpenAICosts(ctx, client, endpoint, i.openAIScope, i.apiKey, from, to)
+		})
+	case contract.BillingImportSourceAnthropicCostReport:
+		req, err := in.Polling(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return readPolling(ctx, req, emit, func(ctx context.Context, client *http.Client, endpoint string, from, to time.Time) (Days, error) {
+			return readAnthropicCosts(ctx, client, endpoint, i.anthropicScope, i.apiKey, from, to)
+		})
+	case contract.BillingImportSourceAwsCur:
+		req, err := in.Cloud(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return readAWS(ctx, req, i.awsScope, i.awsCred, emit)
+	case contract.BillingImportSourceAzureCostManagement:
+		req, err := in.Cloud(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return readAzure(ctx, req, i.azureScope, i.azureCred, emit)
+	case contract.BillingImportSourceGoogleBigquery:
+		req, err := in.Cloud(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return readGoogle(ctx, req, i.googleScope, i.googleCred, emit)
+	default:
+		return nil, fail(CodeResponse, fmt.Errorf("unsupported billing source %q", i.Scope.kind))
+	}
 }
 
 type Source struct {
-	kind         Kind
-	family       string
-	providerKind connectors.Kind
-	input        func(json.RawMessage) (string, error)
-	scope        func(json.RawMessage) (Scope, error)
-	credential   func(string) (Credential, error)
-	open         func(scope json.RawMessage, credential string) (Import, error)
-}
-
-type vendor[S, C, R any] struct {
-	family       string
-	providerKind connectors.Kind
-	input        func(json.RawMessage) (string, error)
-	scope        func(json.RawMessage) (S, error)
-	credential   func(string) (C, error)
-	request      func(Inputs, context.Context) (R, error)
-	read         func(context.Context, R, S, C, func(Period) error) (*Resume, error)
-}
-
-func bind[S, C, R any](kind Kind, v vendor[S, C, R]) Source {
-	encodeScope := func(raw json.RawMessage) (S, Scope, error) {
-		scope, err := v.scope(raw)
-		if err != nil {
-			return scope, Scope{}, err
-		}
-		encoded, err := json.Marshal(scope)
-		return scope, Scope{kind: kind, body: encoded}, err
-	}
-	return Source{
-		kind:         kind,
-		family:       v.family,
-		providerKind: v.providerKind,
-		input:        v.input,
-		scope: func(raw json.RawMessage) (Scope, error) {
-			_, scope, err := encodeScope(raw)
-			return scope, err
-		},
-		credential: func(text string) (Credential, error) {
-			credential, err := v.credential(text)
-			if err != nil {
-				return Credential{}, err
-			}
-			body, err := json.Marshal(credential)
-			return Credential{kind: kind, body: string(body)}, err
-		},
-		open: func(rawScope json.RawMessage, text string) (Import, error) {
-			scope, encoded, err := encodeScope(rawScope)
-			if err != nil {
-				return Import{}, fail(CodeResponse, fmt.Errorf("invalid %s import configuration: %w", kind, err))
-			}
-			credential, err := v.credential(text)
-			if err != nil {
-				return Import{}, fail(CodeCredential, fmt.Errorf("invalid %s import credential: %w", kind, err))
-			}
-			return Import{Scope: encoded, read: func(ctx context.Context, in Inputs, emit func(Period) error) (*Resume, error) {
-				req, err := v.request(in, ctx)
-				if err != nil {
-					return nil, err
-				}
-				return v.read(ctx, req, scope, credential, emit)
-			}}, nil
-		},
-	}
-}
-
-var sources = map[Kind]Source{
-	contract.BillingImportSourceOpenaiCosts:         bind(contract.BillingImportSourceOpenaiCosts, openAI),
-	contract.BillingImportSourceAnthropicCostReport: bind(contract.BillingImportSourceAnthropicCostReport, anthropic),
-	contract.BillingImportSourceAwsCur:              bind(contract.BillingImportSourceAwsCur, awsCUR),
-	contract.BillingImportSourceAzureCostManagement: bind(contract.BillingImportSourceAzureCostManagement, azureCostManagement),
-	contract.BillingImportSourceGoogleBigquery:      bind(contract.BillingImportSourceGoogleBigquery, googleBigQuery),
+	kind Kind
 }
 
 func For(providerKind connectors.Kind) (Source, error) {
-	for _, source := range sources {
-		if source.providerKind == providerKind {
-			return source, nil
-		}
+	switch providerKind {
+	case connectors.KindOpenAI:
+		return Source{kind: contract.BillingImportSourceOpenaiCosts}, nil
+	case connectors.KindAnthropic:
+		return Source{kind: contract.BillingImportSourceAnthropicCostReport}, nil
+	case connectors.KindBedrock:
+		return Source{kind: contract.BillingImportSourceAwsCur}, nil
+	case connectors.KindAzureOpenAI:
+		return Source{kind: contract.BillingImportSourceAzureCostManagement}, nil
+	case connectors.KindVertexAI:
+		return Source{kind: contract.BillingImportSourceGoogleBigquery}, nil
+	default:
+		return Source{}, problem.Invalid("billing_import", fmt.Sprintf("Billing imports are not supported for provider kind %q.", providerKind))
 	}
-	return Source{}, problem.Invalid("billing_import", fmt.Sprintf("Billing imports are not supported for provider kind %q.", providerKind))
 }
 
 func Lookup(kind Kind) (Source, bool) {
-	source, ok := sources[kind]
-	return source, ok
+	if sourceFamily(kind) == "" {
+		return Source{}, false
+	}
+	return Source{kind: kind}, true
+}
+
+func sourceFamily(kind Kind) string {
+	switch kind {
+	case contract.BillingImportSourceOpenaiCosts, contract.BillingImportSourceAnthropicCostReport:
+		return "api_key"
+	case contract.BillingImportSourceAwsCur:
+		return "aws"
+	case contract.BillingImportSourceAzureCostManagement:
+		return "azure"
+	case contract.BillingImportSourceGoogleBigquery:
+		return "google"
+	default:
+		return ""
+	}
 }
 
 func (s Source) Kind() Kind { return s.kind }
 
-func (s Source) Scope(raw json.RawMessage) (Scope, error) { return s.scope(raw) }
+func (s Source) Scope(raw json.RawMessage) (Scope, error) {
+	var parsed any
+	var err error
+	switch s.kind {
+	case contract.BillingImportSourceOpenaiCosts:
+		parsed, err = parseOpenAIScope(raw)
+	case contract.BillingImportSourceAnthropicCostReport:
+		parsed, err = parseAnthropicScope(raw)
+	case contract.BillingImportSourceAwsCur:
+		parsed, err = parseAWSScope(raw)
+	case contract.BillingImportSourceAzureCostManagement:
+		parsed, err = parseAzureScope(raw)
+	case contract.BillingImportSourceGoogleBigquery:
+		parsed, err = parseGoogleScope(raw)
+	default:
+		return Scope{}, problem.Invalid("billing_import", fmt.Sprintf("unsupported billing source %q", s.kind))
+	}
+	if err != nil {
+		return Scope{}, err
+	}
+	encoded, err := json.Marshal(parsed)
+	return Scope{kind: s.kind, body: encoded}, err
+}
 
 func (s Source) Credential(raw json.RawMessage) (Credential, error) {
 	text, err := s.input(raw)
 	if err != nil {
 		return Credential{}, err
 	}
-	return s.credential(text)
+	return s.Secret(text)
 }
 
-func (s Source) Secret(text string) (Credential, error) { return s.credential(text) }
+func (s Source) Secret(text string) (Credential, error) {
+	var parsed any
+	var err error
+	switch s.kind {
+	case contract.BillingImportSourceOpenaiCosts, contract.BillingImportSourceAnthropicCostReport:
+		parsed, err = parseAPIKey(text)
+	case contract.BillingImportSourceAwsCur:
+		parsed, err = parseAWSCredential(text)
+	case contract.BillingImportSourceAzureCostManagement:
+		parsed, err = parseAzureCredential(text)
+	case contract.BillingImportSourceGoogleBigquery:
+		parsed, err = parseGoogleCredential(text)
+	default:
+		return Credential{}, problem.Invalid("billing_import", fmt.Sprintf("unsupported billing source %q", s.kind))
+	}
+	if err != nil {
+		return Credential{}, err
+	}
+	body, err := json.Marshal(parsed)
+	return Credential{kind: s.kind, body: string(body)}, err
+}
 
 func (s Source) Stored(data []byte) (Credential, error) {
 	text, err := s.unwrap(data)
 	if err != nil {
 		return Credential{}, err
 	}
-	return s.credential(text)
+	return s.Secret(text)
 }
 
-func (s Source) Open(scope json.RawMessage, stored []byte) (Import, error) {
+func (s Source) Open(rawScope json.RawMessage, stored []byte) (Import, error) {
 	text, err := s.unwrap(stored)
 	if err != nil {
 		return Import{}, fail(CodeCredential, err)
 	}
-	return s.open(scope, text)
-}
-
-func jsonString(raw json.RawMessage) (string, error) {
-	var text string
-	if err := json.Unmarshal(raw, &text); err != nil {
-		return "", problem.Invalid("credential", "credential must be a string")
+	var imp Import
+	var scope Scope
+	switch s.kind {
+	case contract.BillingImportSourceOpenaiCosts:
+		imp.openAIScope, err = parseOpenAIScope(rawScope)
+		scope, err = marshalScope(s.kind, imp.openAIScope, err)
+		if err != nil {
+			return Import{}, err
+		}
+		imp.apiKey, err = parseAPIKey(text)
+	case contract.BillingImportSourceAnthropicCostReport:
+		imp.anthropicScope, err = parseAnthropicScope(rawScope)
+		scope, err = marshalScope(s.kind, imp.anthropicScope, err)
+		if err != nil {
+			return Import{}, err
+		}
+		imp.apiKey, err = parseAPIKey(text)
+	case contract.BillingImportSourceAwsCur:
+		imp.awsScope, err = parseAWSScope(rawScope)
+		scope, err = marshalScope(s.kind, imp.awsScope, err)
+		if err != nil {
+			return Import{}, err
+		}
+		imp.awsCred, err = parseAWSCredential(text)
+	case contract.BillingImportSourceAzureCostManagement:
+		imp.azureScope, err = parseAzureScope(rawScope)
+		scope, err = marshalScope(s.kind, imp.azureScope, err)
+		if err != nil {
+			return Import{}, err
+		}
+		imp.azureCred, err = parseAzureCredential(text)
+	case contract.BillingImportSourceGoogleBigquery:
+		imp.googleScope, err = parseGoogleScope(rawScope)
+		scope, err = marshalScope(s.kind, imp.googleScope, err)
+		if err != nil {
+			return Import{}, err
+		}
+		imp.googleCred, err = parseGoogleCredential(text)
+	default:
+		return Import{}, fail(CodeResponse, fmt.Errorf("unsupported billing source %q", s.kind))
 	}
-	return text, nil
+	if err != nil {
+		return Import{}, fail(CodeCredential, fmt.Errorf("invalid %s import credential: %w", s.kind, err))
+	}
+	imp.Scope = scope
+	return imp, nil
 }
 
-func document(raw json.RawMessage) (string, error) { return string(raw), nil }
+func marshalScope(kind Kind, value any, err error) (Scope, error) {
+	if err == nil {
+		var encoded []byte
+		encoded, err = json.Marshal(value)
+		if err == nil {
+			return Scope{kind: kind, body: encoded}, nil
+		}
+	}
+	return Scope{}, fail(CodeResponse, fmt.Errorf("invalid %s import configuration: %w", kind, err))
+}
+
+func (s Source) input(raw json.RawMessage) (string, error) {
+	switch s.kind {
+	case contract.BillingImportSourceOpenaiCosts, contract.BillingImportSourceAnthropicCostReport:
+		var text string
+		if err := json.Unmarshal(raw, &text); err != nil {
+			return "", problem.Invalid("credential", "credential must be a string")
+		}
+		return text, nil
+	case contract.BillingImportSourceGoogleBigquery:
+		return googleCredentialInput(raw)
+	default:
+		return string(raw), nil
+	}
+}
 
 type sealed struct {
 	Source     Kind            `json:"source"`
@@ -209,7 +319,8 @@ func (s Source) unwrap(data []byte) (string, error) {
 	if err := json.Unmarshal(data, &stored); err != nil {
 		return "", err
 	}
-	if sources[stored.Source].family != s.family {
+	family := sourceFamily(s.kind)
+	if family == "" || sourceFamily(stored.Source) != family {
 		return "", errIncompatible
 	}
 	if len(stored.Credential) == 0 {

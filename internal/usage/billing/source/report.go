@@ -15,6 +15,13 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/pricing"
 )
 
+var errBudget = errors.New("import pass budget exceeded")
+
+type Resume struct {
+	Period    time.Time
+	Remaining int
+}
+
 type Period struct {
 	Days     Days
 	Revision *Revision
@@ -97,30 +104,23 @@ func (d Days) size(t time.Time) int {
 	return len(d.lines[day(t)])
 }
 
-func (d Days) lineCount() int {
-	total := 0
-	for _, lines := range d.lines {
-		total += len(lines)
-	}
-	return total
-}
-
 func (d Days) Days() []time.Time {
 	return slices.SortedFunc(maps.Keys(d.lines), time.Time.Compare)
 }
 
 func (d Days) Lines(t time.Time) []Line {
 	lines := d.lines[day(t)]
+	if len(lines) == 0 {
+		return nil
+	}
 	keys := slices.SortedFunc(maps.Keys(lines), func(a, b lineKey) int {
 		return cmp.Or(cmp.Compare(a.item, b.item), cmp.Compare(a.currency, b.currency))
 	})
-	return slices.Collect(func(yield func(Line) bool) {
-		for _, key := range keys {
-			if !yield(Line{Item: key.item, Currency: key.currency, Amount: lines[key]}) {
-				return
-			}
-		}
-	})
+	out := make([]Line, len(keys))
+	for i, key := range keys {
+		out[i] = Line{Item: key.item, Currency: key.currency, Amount: lines[key]}
+	}
+	return out
 }
 
 func currencyCode(currency string) (string, bool) {
@@ -135,4 +135,79 @@ func lineItem(label string) string {
 	}
 	digest := sha256.Sum256([]byte(label))
 	return string(runes[:191]) + "-" + hex.EncodeToString(digest[:])
+}
+
+func monthStart(t time.Time) time.Time {
+	return time.Date(t.Year(), t.Month(), 1, 0, 0, 0, 0, time.UTC)
+}
+
+func pendingMonths(req Cloud) []time.Time {
+	first := monthStart(req.Earliest)
+	var months []time.Time
+	for month := monthStart(req.Today); !month.Before(first); month = month.AddDate(0, -1, 0) {
+		if !slices.ContainsFunc(req.Completed, month.Equal) {
+			months = append(months, month)
+		}
+	}
+	return months
+}
+
+func walkMonths(req Cloud, months []time.Time, limit int, read func(month time.Time) error) (*Resume, error) {
+	order := monthOrder(req, months)
+	var failure error
+	for index, month := range order {
+		var err error
+		if index >= limit {
+			err = errBudget
+		} else {
+			err = read(month)
+		}
+		switch {
+		case err == nil:
+		case errors.Is(err, errBudget) && index > 0 && failure == nil:
+			return &Resume{Period: month, Remaining: len(order) - index}, nil
+		case failure == nil:
+			failure = err
+		}
+	}
+	return nil, failure
+}
+
+func monthOrder(req Cloud, months []time.Time) []time.Time {
+	if len(months) == 0 {
+		return nil
+	}
+	if req.Resume != nil {
+		if index := slices.IndexFunc(months, req.Resume.Period.Equal); index >= 0 {
+			return slices.Concat(months[index:], months[:index])[:min(req.Resume.Remaining, len(months))]
+		}
+	}
+	start := req.Failures % len(months)
+	return slices.Concat(months[start:], months[:start])
+}
+
+func minTime(first time.Time, rest ...time.Time) time.Time {
+	best := first
+	for _, t := range rest {
+		if t.Before(best) {
+			best = t
+		}
+	}
+	return best
+}
+
+func maxTime(a, b time.Time) time.Time {
+	if b.After(a) {
+		return b
+	}
+	return a
+}
+
+func sortedStrings(in []string) []string {
+	if len(in) == 0 {
+		return nil
+	}
+	out := slices.Clone(in)
+	slices.Sort(out)
+	return out
 }
