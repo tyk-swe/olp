@@ -123,6 +123,8 @@ formats without compatibility or upgrade guarantees.
 
 ### Fixed
 
+- [Management readiness](docs/operate/operations.md#accounting-delivery-and-shutdown)
+  returns `null` for `cost_gap_until` when no end time is known.
 - Health probes use the configured guardrail plugins. Budget health checks
   can share successful results again after accounting recovers from a loss.
 - The provider runner image includes the plugin ABI package needed to build

@@ -200,6 +200,7 @@ func TestReadinessWithUnavailableDiagnostics(t *testing.T) {
 					"request_metadata_complete": "false", "media_reconciliation_pending": "null", "worker_tasks_stale": "null",
 					"request_metadata_consumer_pending_events": "null", "request_metadata_gateway_unresolved_epochs": "null",
 					"request_metadata_recovered_events_total": "null",
+					"cost_gap_window":                         "null", "cost_gap_until": "null",
 				} {
 					if string(body[key]) != want {
 						t.Errorf("%s got %s, want %s", key, body[key], want)

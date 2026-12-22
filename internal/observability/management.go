@@ -171,10 +171,16 @@ func providerHealthItem(record *providerHealthRecord) contract.ProviderHealthIte
 }
 
 func healthResponse(h *health) contract.HealthResponse {
+	// Unlike the optional progress timestamps, cost_gap_until is required
+	// even when there is no known window end.
+	var gapUntil *time.Time
+	if h.CostGapUntil != nil {
+		gapUntil = new(h.CostGapUntil.UTC())
+	}
 	return contract.HealthResponse{
 		CostAdmission:                          contract.HealthResponseCostAdmission(h.CostAdmission),
 		CostGapWindow:                          httpkit.Nullable(h.CostGapWindow),
-		CostGapUntil:                           nullableTime(h.CostGapUntil),
+		CostGapUntil:                           httpkit.Nullable(gapUntil),
 		Status:                                 string(h.Status),
 		Generation:                             httpkit.Nullable(h.Generation),
 		Database:                               string(h.Database),
