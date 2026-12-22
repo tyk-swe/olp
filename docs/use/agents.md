@@ -10,7 +10,12 @@ Project-owned upstream MCP servers are registered through `/api/v1/mcp-servers` 
 
 Create specifies a project UUID, name, `enabled`, and immutable transport (`streamable_http` with an egress-checked `endpoint`, or approved experimental `stdio`). On `PUT`, omitting `enabled`, `unit_price`, `tool_prices`, or rate and concurrency limits preserves them. Setting `unit_price` to `null` clears pricing and a null limit resets defaults. A new registration has an empty catalog. Updates keep its saved catalog. Preview and approval negotiate an upstream MCP session (versions `2025-03-26`, `2025-06-18`, or `2025-11-25`, JSON or SSE, up to 16 pages, 128 unique tools, and 1 MiB of compiled object schemas) outside database transactions without invoking tools, then canonicalize tool and schema order into a SHA-256 catalog digest.
 
-Optional write-only `credential` supplies static upstream bearer material sealed under `mcp_credential` (changing `endpoint` requires explicitly replacing or clearing it). `GET` returns the pinned catalog and ETag without adopting live drift; `/api/v1/mcp-servers/{server_id}/revisions/{revision_id}` reads retained revisions, and `DELETE` retires the registration and deletes its bearer while retaining history.
+The optional write-only `credential` holds a bearer token sealed under `mcp_credential`. To reuse it on `PUT`, keep the same `endpoint` and omit `credential`. When moving a server that has a saved bearer, supply a new credential or send `"credential": null` to clear it.
+
+`GET` returns the pinned catalog and ETag without adopting live drift.
+Use `GET /api/v1/mcp-servers/{server_id}/revisions/{revision_id}` to read
+a retained revision. `DELETE` retires the registration and deletes its bearer
+while retaining history.
 
 For a saved remote server, `POST /api/v1/mcp-servers/{server_id}/catalog-preview` rediscovers the live catalog and lists added, removed, and modified tools plus affected published toolsets without modifying state. `POST /api/v1/mcp-servers/{server_id}/catalog-approval` (`If-Match`, `Idempotency-Key`, reviewed `protocol_version`, and `digest`) certifies one reviewed discovery into a new immutable revision (returning `409 mcp_catalog_changed` on drift or `409 mcp_catalog_current` if unchanged).
 
@@ -35,6 +40,12 @@ Start key-bound enrollment with `POST /api/v1/mcp-servers/{server_id}/grant-enro
 ### Delegated tool identity
 
 An MCP server using personal OAuth can also sign short-lived downstream JWTs with a sealed PKCS8 Ed25519 private key (`delegation` issuer/audience + write-only `delegation_private_key`). After checking publication authority and the caller's personal grant, OLP mints an audience-bound JWT identifying the authenticated key, verified workload end user, or delegated agent (`agent:<UUID>`). Changing delegation certifies a new server revision.
+
+Supply `delegation_private_key` when enabling delegation or changing the server
+endpoint, `delegation.issuer` or `delegation.audience`. To keep the signing key
+on another edit, send the same delegation settings and omit the private key.
+Omitting `delegation` disables signing. For cross-installation changes, follow
+the [promotion steps](../operate/automation.md#configuration-promotion).
 
 ### Entra on-behalf-of grants
 

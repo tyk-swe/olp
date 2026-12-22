@@ -225,9 +225,18 @@ kubectl --namespace olp rollout status deployment/olp-openllmproxy-worker --time
 
 Before issuing a proxy key or sending traffic, confirm a successful migration Job, ready pods, runtime-generation convergence, and healthy observability targets. With Valkey-backed workers, confirm every `olp_worker_task_healthy` task series is healthy and request-metadata pending and lag counts are zero. See [worker health](operations.md#replicated-worker-health) and continue with the monitoring and recovery checks in [`operations.md`](operations.md).
 
+For installations with cost budgets, check [cost admission accounting](operations.md#accounting-delivery-and-shutdown)
+as well. Clearing a consumer backlog leaves any loss in an active budget
+window in effect.
+
 ## Upgrade an existing release
 
 During 0.x, a release may require a fresh installation. Check [installation and versions](operations.md#installation-and-versions) and rehearse the upgrade on an isolated restore before changing production.
+
+Before upgrading an installation that uses Azure Key Vault, check both
+wrapped master keys and provider credentials against the [accepted vault URLs](external-secrets.md#azure-key-vault-urls).
+Verify strict egress allowances for private vault addresses on every process
+that needs them. A rejected wrapping key prevents startup.
 
 Follow [backup and restore](operations.md#backup-and-restore). Stop new requests and control writes, let admitted streams finish and keep consumers running until every region has a fresh checkpoint with zero lag and pending entries. Take a backup and verify its manifest, checksum and contents with an isolated restore. Keep traffic closed and stop every old process, including workers. With Helm, scale all three Deployments to zero before upgrading.
 

@@ -158,6 +158,12 @@ During 0.x, target the current storage, configuration and management API formats
 Compatibility with provider protocols and official OpenAI, Anthropic and Gemini
 SDKs remains part of the product contract.
 
+For a performance change, [compare the relevant benchmarks](tests/README.md#architecture-and-performance-checks)
+on the same host and keep correctness checks separate from timing. If a
+shared package changes an indexed WebAssembly build, follow the
+[plugin verification steps](docs/develop/plugin-authoring.md#verify-an-indexed-plugin)
+before opening the PR.
+
 ## Licensing and contributor agreement
 
 All contributions to OpenLLMProxy are accepted under the

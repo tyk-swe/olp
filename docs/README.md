@@ -28,11 +28,11 @@ The guides describe this checkout. For an existing installation, check `olp vers
 | --- | --- |
 | Deploy, size, and verify a production installation | [Production deployment](operate/deployment.md) |
 | Configure environment variables, file secrets, presets, and egress allowlists | [Configuration reference](operate/configuration.md) |
-| Monitor incidents, reconcile queues, back up, and recover | [Operations runbook](operate/operations.md) |
+| Investigate [cost admission failures](operate/operations.md#accounting-delivery-and-shutdown), reconcile queues, back up and recover | [Operations runbook](operate/operations.md) |
 | Configure export sinks, payload capture, tracing, metrics, and notifications | [Observability](operate/observability.md) |
 | Understand list prices, commitments, discounts, and consumer charges | [Pricing](operate/pricing.md) |
 | Export FOCUS and metering data and reconcile provider invoices | [FinOps](operate/finops.md) |
-| Bind external secret versions or wrap master keys | [External secrets](operate/external-secrets.md) |
+| Bind external secret versions, configure [Azure Key Vault](operate/external-secrets.md#azure-key-vault-urls) or wrap master keys | [External secrets](operate/external-secrets.md) |
 | Automate with the CLI, configuration promotion, management MCP or CI, and check Terraform provider status | [Management automation](operate/automation.md) |
 
 ## Develop and qualify changes
@@ -52,4 +52,6 @@ See the OpenAPI documents for [management](../management/management.json), [OLP 
 | Review qualification tiers, vendor inventories, and code-mode lanes | [Qualification](develop/qualification.md) |
 | Author a provider, guardrail, or route-selector WebAssembly plugin | [Writing a plugin](develop/plugin-authoring.md) |
 
-Console screenshots live in [images](images/) and are embedded in the routing and console guides.
+For performance work, use the [focused benchmarks](../tests/README.md#architecture-and-performance-checks).
+The [console screenshots](images/) illustrate route selection, release previews
+and cost admission diagnostics in the guides.

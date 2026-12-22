@@ -69,7 +69,7 @@ Connector profiles, configuration and contract compilers describe how to serve a
 
 `internal/guardrails` compiles and applies rules. `internal/guardrails/publication` reads stored definitions. `internal/guardrails/external` supplies the network client, signing, circuit state and external evaluation callbacks. The gateway attaches tracing when binding the engine for a request.
 
-Each snapshot compiles its guardrail definitions and policy entries once. The attachment index orders placements by scope, position and attachment ID. A route or toolset inherits installation, organization and project entries, then adds its own entries. The engine selects the key entries for that project last. All routes in a project share those key entries. Evaluation, placement previews and response cache fingerprints use the same ordered policies. Compilation checks the effective entry bound, strict fidelity, route deadlines and pass-through restrictions before installing the derived contracts.
+Each snapshot compiles its guardrail definitions and policy entries once. The attachment index orders placements by scope, position and attachment ID. A route or toolset inherits installation, organization and project entries, then adds its own entries. The engine selects the key entries for that project last. All routes in a project share those key entries. The [index](../../internal/guardrails/index.go) sizes each project's key map from that project's attachments and keeps a separate installation-wide ownership check. Evaluation, placement previews and response cache fingerprints use the same ordered policies. Compilation checks the effective entry bound, strict fidelity, route deadlines and pass-through restrictions before installing the derived contracts.
 
 The SQL loader in `internal/usage/measurements` builds private indexes in `internal/usage/signals`. Performance refreshes reuse the rate and discount indexes when their source data is unchanged. A lookup detaches the selected values, including tier and window data. Cost calculation reuses parsed rates.
 
@@ -84,6 +84,13 @@ Routing has no runtime-manager or database dependency. `Snapshot.Compile` valida
 [Translated turns](../use/compatibility.md#reasoning-across-turns) use `internal/gateway/reasoning` in both ordinary generation and code mode. The gateway supplies the authenticated caller and serving identity. The [protocol codecs](../../internal/domain/protocols/) preserve native part order and format the client-visible fields. The caller carries the sealed state between requests. See [security architecture](security.md#secrets) for the trust boundary.
 
 OIF sources retain immutable JSON spans, presence and numeric provenance without provider or storage dependencies. `internal/domain/protocols/wire` owns neutral envelopes and format names, and codecs own parsing, validation and encoding. Request transformations return a new request or an immediate error and preserve the original source. Decoders reject duplicate keys, invalid UTF-8 and surrogates, and accessors copy or expose explicit immutable views. Protocol owners validate bounded native events and terminal proof, and local projection cannot invent provider completion.
+
+[`oif.Apply` and `ApplySorted`](../../internal/domain/oif/patch.go) validate
+overlay paths and provenance against the original document before editing.
+They preserve unchanged subtrees byte for byte. Only `ApplySorted` sorts
+the root object's keys. Use [protocol capture](../../internal/domain/protocols/capture/)
+for unary extraction and streamed field assembly. Policy and delivery live
+in [export capture](../../internal/export/capture/).
 
 The console’s [Overview](../use/console.md#overview) combines counts from `GET /api/v1/overview` with separately authorized request history and usage queries. Missing telemetry does not change the count of configured routes.
 

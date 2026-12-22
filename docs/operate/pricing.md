@@ -131,11 +131,17 @@ input_charge/1e6 + output_charge/1e6 + media_units * unit_price
   + sum(container_sessions[tier] * container_per_session[tier])
 ```
 
+To reproduce a token bill, add the priced shares for each direction first.
+Divide the input and output charges separately by one million using the
+precision of PostgreSQL `numeric` division. Rounding each share to 12 decimal
+places before summing can change the result.
+
 Retained quantities stay exact until the final monetary rounding. Deferred
 facts do not repeat their submission request fee. Eval generation and grader
 facts use verified `invocation_count` with each model's generation price.
-Amounts are then scaled by window and batch multipliers, stored as
-`numeric(24,12)`, and rounded half away from zero at the twelfth decimal.
+The engine applies the window and batch multipliers and any applicable
+[discount](#discounts), then rounds half away from zero at the twelfth
+decimal for storage as `numeric(24,12)`.
 All pricing math runs in the single Go pricing engine (`internal/usage/rates`)
 for gateway admission reservations, settlement and accounting.
 

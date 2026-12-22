@@ -42,6 +42,13 @@ names, sorts targets and tags, and compares distinct operations with
 `generation` as the implicit default. Keep the upstream model identifier
 case-sensitive. The comparison should leave an equivalent draft untouched.
 
+For MCP writes, use the retention checks in
+[`mcp/registration`](../../internal/mcp/registration/) in both the
+[planner](../../internal/promotion/mcp/plan.go) and the
+[applier](../../internal/promotion/mcp/apply.go). Recheck against the destination
+definition at apply time. See [configuration promotion](../operate/automation.md#configuration-promotion)
+for the bearer and delegation bindings a destination may reuse.
+
 Each applier reports the changes it made to live authority or serving
 configuration. Staging a draft or reusing a revision leaves the release
 unchanged. After all sections succeed, the release module advances authority

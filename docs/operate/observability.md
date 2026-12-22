@@ -125,7 +125,14 @@ Held traces can use up to 64 spans each, including the request span. Retention h
 
 `olp_trace_retention_decisions_total` counts held traces by outcome, either `retained` or `discarded`. A policy discard does not increment the export drop counter. `olp_trace_exported_spans_total` counts spans in OTLP export batches that succeeded without error. Inspect `olp_trace_export_dropped_total` by `reason` to distinguish spans lost during export (`export_error`), when either buffer is full (`queue_full`), or beyond the per-trace limit (`trace_limit`).
 
-On a Linux amd64 Intel Xeon with Go 1.27.4, five 5,000-request runs of `BenchmarkUnaryTraceRetention` against a local unary provider measured 458 allocations per request with tracing disabled, both before and after adding retention. With tracing enabled and the ratio set to zero, enabling error retention on the same successful request raised allocations from 473 to 488 and allocated bytes from about 56,805 to 65,990 per request. Both retention settings default to off. Cost varies with the number of spans recorded for a request.
+Both retention settings default to off. To measure their cost on your build,
+compare `tracing_off`, `ratio_only` and `retain_errors` against the same
+local provider. The benchmark measures successful unary calls. Actual memory
+use depends on the number of recorded spans per request.
+
+```sh
+go test -run '^$' -bench '^BenchmarkUnaryTraceRetention$' -benchmem -count=5 ./internal/gateway/kernel
+```
 
 For local development with Jaeger, start the tracing Compose overlay.
 
@@ -171,6 +178,12 @@ Accepted spans insert idempotently into `olp.trace_spans` deduplicated by `(proj
 | `olp_trace_ingest_duration_seconds` | Histogram | Time spent handling inbound trace requests, in seconds |
 
 ## Business metrics
+
+For budget incidents, correlate these metrics with
+[`GET /api/v1/health/ready`](operations.md#accounting-delivery-and-shutdown).
+A healthy consumer and zero backlog describe delivery now. Check
+`cost_admission`, `cost_gap_window` and `cost_gap_until` for earlier loss
+that still affects admission.
 
 Outbound trace spans carry the OpenTelemetry GenAI attributes for operation, provider, requested model (the route slug), response model, token usage, and finish reasons at the schema version documented in the [configuration reference](configuration.md#runtime-variables). Content stays out of trace spans, while payload-capture policies targeting OTLP send captured data as separate OTLP log records.
 

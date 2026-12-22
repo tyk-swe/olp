@@ -84,6 +84,11 @@ guardrails. Canonicalization sorts object keys, preserves array order and
 numeric spelling, and refuses duplicate JSON members without floating-point
 conversion.
 
+When two keys in a shared cache scope get different results, compare their
+[effective guardrails](guardrails.md#preview-before-dispatch). A key-specific
+attachment changes the cache identity even when the project, route and
+request body match.
+
 Parallel input guardrails join before a hit becomes usable. Token and budget
 admission uses the resolved hit or miss policy, and output guardrails run before
 storage. Stateful Responses requests from keys with `allow_provider_state` must

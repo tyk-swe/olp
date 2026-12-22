@@ -42,7 +42,10 @@ The **Signed WASM index** under **Discover** shows the index, with each release 
 
 The index's plugins build reproducibly. With the same Go toolchain, `go run ./cmd/pluginindex check OUT_DIR` rebuilds each listed plugin and fails unless its digest matches the newest release in the index. Each release runs `check` and publishes the built `.wasm` modules along with `plugin-index.json` and `plugin-index.json.sig` as release assets. To verify a module yourself, rebuild it from the listed commit with `GOOS=wasip1 GOARCH=wasm CGO_ENABLED=0 GOFLAGS= go build -mod=readonly -trimpath -buildvcs=false -buildmode=c-shared` and compare its `sha256sum` with the listed digest.
 
-A plugin enters the index through a reviewed pull request that adds its release with `pluginindex entry DIR`, supplying public source, a reproducible build, a justification for every origin and a review of the upstream's terms of use.
+A plugin enters the index through a reviewed pull request with public source,
+a reproducible build, a justification for each origin and a review of the
+upstream's terms of use. Follow the [indexed build procedure](../develop/plugin-authoring.md#verify-an-indexed-plugin)
+when a plugin or one of its shared dependencies changes.
 
 ## Providers from plugin profiles
 

@@ -93,6 +93,11 @@ establish zero usage.
 
 `POST /v1/videos` records a durable media job with an OLP UUID before dispatching upstream, pinning the runtime generation, provider revision, credential slot, credential version, and route fidelity (`strict` or `transformed`). Follow-up client calls (`GET /v1/videos`, `GET /v1/videos/{video_id}`, `/content`, `DELETE`) enforce API-key ownership and route directly to the pinned upstream job with no failover.
 
+Publishing a new route does not move an existing job. New releases index
+the video route and its providers for historical lookups. Earlier releases
+use the saved release document. Both paths still check the pinned credential
+against current authority, so revocation can prevent a later poll or download.
+
 On transformed routes, a detail read reports the progress and status
 accepted by the job store. A late poll cannot move a completed job back to
 running. The gateway checks the poll against the bound model and preserves

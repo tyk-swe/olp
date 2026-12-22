@@ -168,8 +168,12 @@ records in bounded batches.
 
 OLP unwraps data keys at startup using workload identity. The
 [store clients](../../internal/platform/secrets/store/client.go) use the
-default HTTP transport for cloud stores. Vault uses the provider egress policy
-and refuses redirects.
+default HTTP transport for AWS and Google Cloud calls and for Azure token
+requests.
+HashiCorp Vault and Azure Key Vault data requests use provider egress and
+refuse redirects. The resolver checks the configured HashiCorp origin or
+[Azure vault hostname](../operate/external-secrets.md#azure-key-vault-urls)
+before requesting a token. The Azure hostname also selects its cloud scope.
 
 External provider credentials store a reference. Pin a specific store version
 to preserve the same secret across lookups. An empty version, `latest` or
@@ -178,6 +182,13 @@ which can change when the cache refreshes. Expired values and sealed credentials
 cannot substitute for an unavailable reference. See
 [external secrets](../operate/external-secrets.md) for identity, rotation and
 recovery.
+
+[MCP registration](../../internal/mcp/registration/) and
+[configuration promotion](../../internal/promotion/mcp/) share the rules for
+reusing write-only secrets. A saved bearer stays bound to its endpoint.
+A delegation signing key also binds to the issuer and audience. See
+[delegated tool identity](../use/agents.md#delegated-tool-identity) before
+moving a server.
 
 `internal/platform/secrets/purpose.go` declares every purpose, and only that
 package can construct one, so no digest or ciphertext names an ad hoc purpose.
@@ -263,6 +274,11 @@ code is scrubbed of those values, including their JSON-escaped forms, before a
 client, log or request record sees it. This includes native failed Response and
 Interaction documents and Bedrock error payloads. A native error whose object
 member name contains an applied credential is refused before delivery.
+
+For [paid HTTP targets](../use/code-mode.md#paid-api-targets-and-paid-fallback)
+in code mode, the gateway decompresses event streams before inspecting native
+failure frames. A decoder error stops delivery. The gateway discards the
+unprocessed bytes even if earlier events reached the client.
 
 Consumer catalog reads admit a `models_read` inference key only on the declared
 `GET /api/v1/catalog` surface. The gateway's ordinary authority, revocation,

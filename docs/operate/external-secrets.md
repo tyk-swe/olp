@@ -7,10 +7,29 @@ workload identity supplies access, while provider credential values remain in
 their owning store.
 
 The resolver uses a 15-second HTTP timeout and caps SDK and REST responses at
-256 KiB. Vault requests follow the [provider egress policy](configuration.md#provider-egress-policy)
-and refuse redirects. Cloud SDKs and REST adapters use the default HTTP transport.
-Configure workload network access for their service and identity endpoints. Resolved provider secrets must
-be non-empty and at most 64 KiB.
+256 KiB. Resolved provider secrets must be non-empty and at most 64 KiB.
+HashiCorp Vault and Azure Key Vault data requests follow the
+[provider egress policy](configuration.md#provider-egress-policy) and refuse
+redirects. AWS and Google Cloud requests use the default HTTP transport,
+as do Azure identity requests. Allow network access to both identity and service endpoints.
+
+## Azure Key Vault URLs
+
+Use HTTPS with one vault name before `.vault.azure.net`,
+`.vault.usgovcloudapi.net` or `.vault.azure.cn`. OLP selects the token scope
+from that suffix. The name must be 3 to 24 letters, digits or hyphens, start
+with a letter and end with a letter or digit. Omit the port, user information,
+query string and fragment. For a private endpoint, keep the vault hostname,
+configure DNS and allow its private addresses under strict egress.
+
+| Purpose | URL | Where the version goes |
+| --- | --- | --- |
+| Provider credential | `https://team-vault.vault.azure.net/secrets/provider` | Set `version` separately in the reference to pin the 32-character version |
+| Master-key wrapping | `https://team-vault.vault.azure.net/keys/storage/VERSION` | Replace `VERSION` in the key ID with the 32-character version |
+
+Check wrapped key IDs before restarting a process. An invalid ID prevents
+startup. An inaccessible provider secret can instead leave a new runtime
+generation pending.
 
 ## Wrapped key rings
 
@@ -68,8 +87,8 @@ For repeatable deployments, set `version` to a specific store version.
 | `azure` | Key Vault secret URL such as `https://VAULT.vault.azure.net/secrets/NAME` in `secret_id` | 32-character version |
 | `vault` | KV v2 API URL such as `https://VAULT/v1/MOUNT/data/PATH` in `secret_id`, plus `field` naming the credential string | Positive integer as a string |
 
-The resolver also accepts `latest` and `AWSCURRENT` to request the current
-version. OLP stores the chosen reference, including any alias. A later
+Omitting `version`, leaving it empty or using `latest` or `AWSCURRENT` requests
+the current version. OLP stores the chosen reference, including any alias. A later
 lookup of an alias can return a different value without a new OLP publication.
 Allow for the credential cache described below when rotating a secret.
 
@@ -98,9 +117,9 @@ credential ID and store reference until explicitly activated.
 
 When a gateway installs a generation, it reads the pinned references in a
 database transaction and closes that transaction before contacting the
-secret stores. Each refresh runs up to eight lookups concurrently. If an initial lookup fails, the gateway keeps the previous
-generation and retries the pending one. Check desired and installed
-generations in **Health**. A first installation has no previous generation
+secret stores. Each refresh runs up to eight lookups concurrently. If an
+initial lookup fails, the gateway keeps the previous generation and retries
+the pending one. Check desired and installed generations in **Health**. A first installation has no previous generation
 and stays unready. See [runtime publication](../develop/architecture.md#runtime-publication-and-authority).
 
 Reference-only versions store metadata rather than copied credential values.

@@ -13,6 +13,18 @@ In **Models**, choose **Edit capabilities** to change which operations, client s
 
 For custom routing, choose **Create route** beside an enabled, available model. Set the public model slug and select the same project if the provider belongs to one. Add any other targets and review the operations they share. Use **Strict** for native calls or **Transformed** for translation, redaction or non-strict profiles. Choose **Save & publish** to publish the route in one step.
 
+### Find route targets
+
+In the route editor, **Find provider models** searches enabled models one page
+at a time. Existing targets stay selected as you search. If a saved target
+shows **(unavailable)**, check that the model is still enabled and visible
+to your project before replacing it.
+
+For automation, page through `GET /api/v1/provider-models` with `enabled=true`,
+`search`, `limit` and `cursor`. To resolve saved targets independently of the
+search, send `model_ids` with up to 64 comma-separated model UUIDs and
+`limit=64`. Project visibility applies to both queries.
+
 ### Reviewed vendor contracts
 
 `GET /api/v1/provider-vendors` lists the reviewed vendor contracts in [`internal/domain/vendors/catalog.go`](../../internal/domain/vendors/catalog.go), defining each vendor's documented operations, generation dialects, refused parameters, and renamed fields. A vendor that documents only Chat Completions receives Chat Completions (including lossless translation of supported Responses requests). On transformed routes, OLP omits [explicit client defaults](compatibility.md#explicit-client-defaults) that the vendor cannot accept. Other unsupported controls fail before selection. OLP rewrites renamed fields automatically (for example `max_completion_tokens` -> `max_tokens` where required, `seed` -> `random_seed` on Mistral, `dimensions` -> `output_dimension` on Voyage; setting both names to non-null values fails).

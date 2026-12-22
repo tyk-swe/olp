@@ -4,6 +4,12 @@ This guide defines which inference, media, retrieval, and provider-retained oper
 
 For adjacent product capabilities, see [Agents and MCP servers](agents.md) (published prompts, gateway tool workflows, consumer MCP, A2A agents, runs, and investigations), [Guardrails](guardrails.md), [Providers](providers.md), [Routing](routing.md#route-fidelity), [Vendor media](media.md), [Retrieval](retrieval.md), [Observability](../operate/observability.md), and [Qualification](../develop/qualification.md#provider-qualification-tiers).
 
+Use the tables to choose a protocol, then check the actual route's
+[declared or certified capabilities](routing.md#connect-and-qualify-models).
+A [routing preview](routing.md#explain-and-observe) can identify why a
+specific request is excluded before dispatch. It cannot verify live
+credential availability or provider acceptance.
+
 ## Legend
 
 | Cell | Meaning |

@@ -214,6 +214,15 @@ The standard transport requires TLS 1.2 or newer for HTTPS. Custom trust roots a
 
 Create network credentials with `POST /api/v1/providers/{provider_id}/network-credentials` (`If-Match` + `Idempotency-Key`), supplying JSON with `proxy_username`/`proxy_password`, `client_certificate_pem`/`client_key_pem`, or both, then reference the returned UUID in `options.network.credential_id`. In [configuration promotion](../operate/automation.md#configuration-promotion), network credentials export as `network_credential_ref` (`<provider>/network`) bound via `secret_bindings`. Gateways using `OLP_CONNECTOR_CONFIG_FILE` can mount `network_credential_file` beside `credential_file` (see [mounted connectors](../operate/configuration.md#mounted-connectors)).
 
+## External provider credentials
+
+To keep a secret in AWS, Google Cloud, Azure or HashiCorp Vault, supply a
+[`credential_reference`](../operate/external-secrets.md#pinned-provider-references)
+when creating the provider or changing a slot. Pin the version for repeatable
+activation. For Azure, the [Key Vault URL](../operate/external-secrets.md#azure-key-vault-urls)
+identifies the secret separately from the model deployment endpoint. Check
+access from each gateway that will install the release.
+
 ## Credential destination changes
 
 Stored static credentials bind to a provider's authentication and destination boundary. While any credential version remains unrevoked, changing the provider's kind, authentication mode, endpoint, cloud context, profile, credential headers, proxy, or TLS trust roots requires creating a new provider or revoking all existing credential versions first (model, quota, and timeout edits remain allowed). Grant enrollments also record both the plugin digest and profile ID, so changing either requires re-enrollment before probing, validating, or activating, while published revisions keep their historical serving configuration and unexpired retained resources remain refreshable until expiry or explicit revocation.

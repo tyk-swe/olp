@@ -39,6 +39,11 @@ slug, check the model's [declared or certified surfaces and modes](../getting-st
 A streaming Messages call and a unary Responses call require different
 capabilities even when both translate to the same upstream.
 
+To diagnose a client failure, [preview the published route](../operate/automation.md#published-route-lifecycle)
+using the same surface, dialect and streaming mode. Compare the published
+release with the one installed on the serving gateway. Then use a request
+with the application's own key to verify route access and live eligibility.
+
 ### Official SDKs
 
 Use Responses for new OpenAI integrations. A strict Chat Completions route

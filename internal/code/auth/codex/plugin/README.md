@@ -67,8 +67,12 @@ normalization.
 Build the confined plugin from the repository root:
 
 ```sh
-GOOS=wasip1 GOARCH=wasm CGO_ENABLED=0 go build -trimpath -buildvcs=false -buildmode=c-shared -o codex.wasm ./internal/code/auth/codex/plugin
+GOOS=wasip1 GOARCH=wasm CGO_ENABLED=0 GOFLAGS= go build -mod=readonly -trimpath -buildvcs=false -buildmode=c-shared -o codex.wasm ./internal/code/auth/codex/plugin
 ```
+
+Compare `sha256sum codex.wasm` with the [reviewed index](../../../../../docs/use/plugins.md#reviewed-plugin-index)
+for this checkout. A rebuild can have the same manifest version and a new
+digest. A new digest needs its own approval and grant enrollment.
 
 Install through `POST /api/v1/plugins` with `Content-Type: application/wasm`
 and approve its declared origins (`https://auth.openai.com` and

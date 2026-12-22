@@ -151,6 +151,14 @@ Enable `paid_participation: true` to bind specific native models to active same-
 - **Subscription-first paid fallback** (`paid_fallback_targets`, requires `initial_recovery_attempts` 1 or 2 and mutually exclusive with `paid_targets`): Routes to subscriptions first and falls back to the paid target only on a portable root when no eligible subscription exists or after a proven nonexecution auth/quota rejection.
 - Paid targets enforce known pricing, rate cards, and every monetary budget (tracked with `paid_binding_id`, `paid_provider_id`, `paid_slot_id`, and `paid_monetary_state`). Unsettled paid attempts with missing usage hold durable monetary exposure until resolved. Generated companion models must be all-subscription or all-paid.
 
+For a direct HTTP connection to a paid provider, OLP decodes compressed
+`text/event-stream` responses before removing applied credentials from error
+events. It forwards the decoded stream without the upstream `Content-Encoding`
+or `Content-Length`. An unsupported encoding fails before streaming. A read
+or frame decoding error can end the stream after earlier events have arrived.
+Check the paid attempt's usage and settlement before retrying an interrupted
+request.
+
 A paid target can also set `runner_id` for an explicitly activated metered plugin account in the pool. The provider and slot remain the billing and limits authority. Only the runner sends the inference request. See [billing and activation](code-provider-plugins.md#pair-and-activate).
 
 ### Research tools

@@ -59,7 +59,12 @@ formats without compatibility or upgrade guarantees.
 - Run `olp migrate` before starting this version. Key-only authority refreshes
   can reuse unchanged data, and new video jobs can resolve historical targets
   from indexed release entries.
-
+- Guardrail compilation sizes key indexes by project. Editing a field in a
+  long conversation skips building pointers for unchanged messages, and
+  per-million token pricing avoids converting charges to decimal text.
+- The [reviewed plugin index](docs/use/plugins.md#reviewed-plugin-index)
+  includes a rebuilt Codex module. Its manifest version is unchanged.
+  Moving a provider to the new digest requires approval and re-enrollment.
 - **Breaking**. New [API keys](docs/use/access.md) default to inference and
   model discovery. Creating keys or editing route grants requires named routes,
   groups or explicit `allow_all_routes: true`. Existing keys keep their grants.
@@ -120,7 +125,6 @@ formats without compatibility or upgrade guarantees.
 
 - Health probes use the configured guardrail plugins. Budget health checks
   can share successful results again after accounting recovers from a loss.
-
 - The provider runner image includes the plugin ABI package needed to build
   the runner from a clean checkout.
 - Building the [Compose quickstart](docs/getting-started.md#install-olp)
@@ -142,6 +146,19 @@ formats without compatibility or upgrade guarantees.
   single assistant message, so Chat upstreams accept the follow-up tool
   results, and accept `output_text` parts that carry an empty `annotations`
   list, as replies echoed back by clients do.
+
+### Security
+
+- [Azure Key Vault](docs/operate/external-secrets.md#azure-key-vault-urls)
+  secret and wrapping key URLs require a recognized vault host. Requests
+  follow provider egress policy and refuse redirects.
+- [MCP server edits](docs/use/agents.md#upstream-mcp-servers) and configuration
+  promotion no longer reuse saved bearers or delegation keys after an endpoint
+  change. Changing the issuer or audience also requires a new signing key
+  binding.
+- [Paid HTTP targets](docs/use/code-mode.md#paid-api-targets-and-paid-fallback)
+  decode compressed event streams before scrubbing credentials from failure
+  events and stop forwarding on decoder errors.
 
 ## [0.2.0] - 2026-11-03
 

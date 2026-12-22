@@ -26,8 +26,13 @@ Open the printed setup link and paste the token to create the first owner.
 On a fresh install the console is available before the gateway passes its
 first readiness check.
 Follow [Getting Started](docs/getting-started.md#connect-and-activate-a-provider)
-to activate a provider, publish a route and issue a key. Clients use the route
-slug as their model name.
+to activate a provider, publish a route and issue a key. Ordinary inference clients use the route slug as their model name.
+[Code mode](docs/use/code-mode.md#client-configuration) puts the slug in the
+URL and uses a model name or alias in the request.
+
+After publishing, run `docker compose -f deploy/compose.yaml exec olp olp health-probe`
+to check inference readiness. Follow the [first request](docs/getting-started.md#make-the-first-request)
+to verify the key, route and provider together.
 
 ## Find a guide
 

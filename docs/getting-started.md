@@ -22,9 +22,9 @@ docker compose -f deploy/compose.yaml -f deploy/compose.build.yaml up --build -d
 ```
 
 The first start generates the master-key ring, the authentication HMAC key, the
-database password and a one-time setup token into the `olp-secrets` and
-`olp-database-secret` volumes. Later starts reuse them, so back these volumes up
-with the database. The console and setup API work before the gateway has a
+plugin proxy token, database password, `pgpass` and a one-time setup token
+into the `olp-secrets` and `olp-database-secret` volumes. Later starts reuse
+them, so back these volumes up with the database. The console and setup API work before the gateway has a
 runtime generation. Compose checks process liveness, so `--wait` works during
 setup. Run `docker compose -f deploy/compose.yaml exec olp olp health-probe`
 to check inference readiness separately after activation.
@@ -106,7 +106,9 @@ follow these steps.
 1. Choose **Create a route** after activation. If you have left the wizard,
    open **Models** and choose **Create route** beside the enabled model.
 2. Set **Model slug** to `assistant`, match the provider's project and
-   select the enabled **Provider model** under **Targets**.
+   select the enabled **Provider model** under **Targets**. Use **Find provider
+   models** to search by provider, display name or upstream model. Selections
+   stay in the editor when you change pages.
 3. Under **Protocol, fidelity & tool execution**, leave **Fidelity mode**
    on **Transformed** for automatic translation of compatible requests.
    Choose **Strict** to require native execution.
@@ -173,6 +175,16 @@ choose **Refresh** after the worker ingests the request. Under
 **Recent requests**, select `assistant` to see the attempt. **Usage** opens
 the same time range. Without a matching price, the request can succeed and appear as
 [unpriced](operate/pricing.md#completeness-and-unpriced-attempts).
+
+### If the first call fails
+
+- For a 401 or 403, check the key's **Inference requests** scope, project
+  and grant for `assistant`. Use the API key secret from the creation dialog.
+- If the gateway is still unready, open **Health** and compare the desired
+  and installed generations. Check the [credential reference](operate/external-secrets.md#pinned-provider-references)
+  if a new generation is waiting for a secret.
+- For a ready gateway with no eligible target, use the [routing explanation](use/routing.md#explain-and-observe)
+  to check the requested protocol and mode. A preview does not contact the provider.
 
 ## Connect another client
 
