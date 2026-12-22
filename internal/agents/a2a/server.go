@@ -20,6 +20,36 @@ import (
 	"github.com/tyk-swe/olp/internal/release"
 )
 
+const currentProtocol = "a2a-1.0.0"
+
+func supportedProtocol(version string) bool {
+	return version == currentProtocol
+}
+
+func requestProtocol(r *http.Request) string {
+	header := r.Header.Get("A2A-Version")
+	query := r.URL.Query().Get("A2A-Version")
+	if header != "" && query != "" && protocolVersion(header) != protocolVersion(query) {
+		return ""
+	}
+	if header != "" {
+		return protocolVersion(header)
+	}
+	if query != "" {
+		return protocolVersion(query)
+	}
+	return currentProtocol
+}
+
+func protocolVersion(version string) string {
+	switch version {
+	case string(protocol.Version), "1.0.0":
+		return currentProtocol
+	default:
+		return ""
+	}
+}
+
 type Runtime interface {
 	consumer.Authenticator
 	ReauthenticateDelegation(context.Context, string, string) (*keyauthority.Authority, error)
@@ -30,6 +60,7 @@ type Runtime interface {
 type Enrollment interface {
 	StartAgent(context.Context, keyauthority.Authority, string, agent.Definition) (personal.Handoff, error)
 }
+
 type Options struct {
 	Runtime        Runtime
 	Executor       *agents.Executor
@@ -38,6 +69,7 @@ type Options struct {
 	TrustedProxies []netip.Prefix
 	PublicOrigin   string
 }
+
 type Server struct {
 	runtime        Runtime
 	executor       *agents.Executor
@@ -188,13 +220,14 @@ func (s *Server) getCard(w http.ResponseWriter, r *http.Request) {
 }
 
 func publicSkills(skills []protocol.AgentSkill) []protocol.AgentSkill {
-	return slices.Collect(func(yield func(protocol.AgentSkill) bool) {
-		for _, skill := range skills {
-			if !yield(protocol.AgentSkill{ID: skill.ID, Name: skill.Name, Description: skill.Description, Tags: skill.Tags, Examples: skill.Examples, InputModes: skill.InputModes, OutputModes: skill.OutputModes}) {
-				return
-			}
-		}
-	})
+	if len(skills) == 0 {
+		return nil
+	}
+	out := make([]protocol.AgentSkill, len(skills))
+	for i, skill := range skills {
+		out[i] = protocol.AgentSkill{ID: skill.ID, Name: skill.Name, Description: skill.Description, Tags: skill.Tags, Examples: skill.Examples, InputModes: skill.InputModes, OutputModes: skill.OutputModes}
+	}
+	return out
 }
 
 func (s *Server) streamAuthorized(r *http.Request, authority keyauthority.Authority, revision agent.Revision) bool {

@@ -1,8 +1,6 @@
 package agents
 
 import (
-	"slices"
-
 	protocol "github.com/a2aproject/a2a-go/v2/a2a"
 )
 
@@ -38,13 +36,13 @@ func publicReference(original, id string) string {
 }
 
 func publicTask(task *protocol.Task, id string) *protocol.Task {
-	history := slices.Collect(func(yield func(*protocol.Message) bool) {
-		for _, message := range task.History {
-			if !yield(publicMessage(message, id)) {
-				return
-			}
+	var history []*protocol.Message
+	if len(task.History) > 0 {
+		history = make([]*protocol.Message, len(task.History))
+		for i, message := range task.History {
+			history[i] = publicMessage(message, id)
 		}
-	})
+	}
 	return &protocol.Task{ID: protocol.TaskID(id), ContextID: id, Artifacts: task.Artifacts, History: history, Metadata: task.Metadata, Status: protocol.TaskStatus{State: task.Status.State, Message: publicMessage(task.Status.Message, id), Timestamp: task.Status.Timestamp}}
 }
 

@@ -12,15 +12,19 @@ import (
 	"fmt"
 	"io"
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/shopspring/decimal"
 
 	"github.com/tyk-swe/olp/internal/connectors"
+	"github.com/tyk-swe/olp/internal/domain/oif"
+	"github.com/tyk-swe/olp/internal/domain/problem"
 )
 
 const (
@@ -33,19 +37,95 @@ const (
 	awsManifestTime  = "20060102T150405.000Z"
 )
 
-var awsCUR = vendor[awsScope, awsCredential, Cloud]{
-	family:       "aws",
-	providerKind: connectors.KindBedrock,
-	scope:        parseAWSScope,
-	input:        document,
-	credential:   parseAWSCredential,
-	request:      Inputs.Cloud,
-	read:         readAWS,
+var (
+	awsAccount          = regexp.MustCompile(`^[0-9]{12}$`)
+	awsRegion           = regexp.MustCompile(`^[a-z]{2}(-[a-z0-9]+)+-[0-9]+$`)
+	awsSkippedLineTypes = []string{"Tax", "SavingsPlanNegation", "SavingsPlanRecurringFee", "SavingsPlanUpfrontFee", "RIFee", "Fee"}
+	awsRequiredColumns  = []string{"bill/PayerAccountId", "lineItem/UsageAccountId", "lineItem/ProductCode", "lineItem/UsageStartDate", "lineItem/LineItemType", "lineItem/UsageType", "lineItem/Operation", "product/sku", "lineItem/CurrencyCode", "lineItem/UnblendedCost"}
+)
+
+type awsScope struct {
+	PayerAccountID   string   `json:"payer_account_id"`
+	Bucket           string   `json:"bucket"`
+	ReportPrefix     string   `json:"report_prefix"`
+	Region           string   `json:"region"`
+	LinkedAccountIDs []string `json:"linked_account_ids,omitempty"`
 }
 
-var awsSkippedLineTypes = []string{"Tax", "SavingsPlanNegation", "SavingsPlanRecurringFee", "SavingsPlanUpfrontFee", "RIFee", "Fee"}
+func parseAWSScope(raw json.RawMessage) (awsScope, error) {
+	var scope awsScope
+	if err := oif.DecodeStrict(raw, &scope); errors.Is(err, oif.ErrTrailingData) {
+		return awsScope{}, problem.Invalid("scope", "scope must be a single JSON document")
+	} else if err != nil {
+		return awsScope{}, problem.Invalid("scope", "AWS scope must be a JSON object with only AWS keys")
+	}
+	switch {
+	case !awsAccount.MatchString(scope.PayerAccountID):
+		return awsScope{}, problem.Invalid("scope.payer_account_id", "payer account ID must contain 12 digits")
+	case !connectors.ValidS3Bucket(scope.Bucket):
+		return awsScope{}, problem.Invalid("scope.bucket", "bucket must be a valid S3 bucket name")
+	case len(scope.ReportPrefix) < 1 || len(scope.ReportPrefix) > 1024 || strings.HasPrefix(scope.ReportPrefix, "/") || strings.HasSuffix(scope.ReportPrefix, "/") || strings.Contains(scope.ReportPrefix, "..") || strings.ContainsAny(scope.ReportPrefix, "\r\n\x00"):
+		return awsScope{}, problem.Invalid("scope.report_prefix", "report prefix must name the CUR report")
+	case !awsRegion.MatchString(scope.Region) || len(scope.Region) > 64:
+		return awsScope{}, problem.Invalid("scope.region", "region must be an AWS region")
+	case len(scope.LinkedAccountIDs) > 100:
+		return awsScope{}, problem.Invalid("scope.linked_account_ids", "at most 100 linked accounts")
+	case slices.ContainsFunc(scope.LinkedAccountIDs, func(id string) bool { return !awsAccount.MatchString(id) }):
+		return awsScope{}, problem.Invalid("scope.linked_account_ids", "linked account IDs must contain 12 digits")
+	}
+	return awsScope{
+		PayerAccountID:   scope.PayerAccountID,
+		Bucket:           scope.Bucket,
+		ReportPrefix:     scope.ReportPrefix,
+		Region:           scope.Region,
+		LinkedAccountIDs: sortedStrings(scope.LinkedAccountIDs),
+	}, nil
+}
 
-var awsRequiredColumns = []string{"bill/PayerAccountId", "lineItem/UsageAccountId", "lineItem/ProductCode", "lineItem/UsageStartDate", "lineItem/LineItemType", "lineItem/UsageType", "lineItem/Operation", "product/sku", "lineItem/CurrencyCode", "lineItem/UnblendedCost"}
+type awsCredential struct {
+	AuthMode        string `json:"auth_mode"`
+	AccessKeyID     string `json:"access_key_id,omitempty"`
+	SecretAccessKey string `json:"secret_access_key,omitempty"`
+	SessionToken    string `json:"session_token,omitempty"`
+}
+
+func parseAWSCredential(text string) (awsCredential, error) {
+	if len(text) > 8192 {
+		return awsCredential{}, problem.Invalid("credential", "AWS credential exceeds 8192 bytes")
+	}
+	var doc awsCredential
+	if err := oif.DecodeStrict(json.RawMessage(text), &doc); errors.Is(err, oif.ErrTrailingData) {
+		return awsCredential{}, problem.Invalid("credential", "AWS credential must be one document")
+	} else if err != nil {
+		return awsCredential{}, problem.Invalid("credential", "AWS credential must be a valid credential document")
+	}
+	keys := doc.AccessKeyID + doc.SecretAccessKey + doc.SessionToken
+	switch doc.AuthMode {
+	case "static":
+		if len(doc.AccessKeyID) < 1 || len(doc.AccessKeyID) > 128 || len(doc.SecretAccessKey) < 1 || len(doc.SecretAccessKey) > 4096 || len(doc.SessionToken) > 4096 || strings.ContainsAny(keys, "\r\n\x00") {
+			return awsCredential{}, problem.Invalid("credential", "AWS static credentials require an access key ID and secret access key")
+		}
+		return doc, nil
+	case "workload":
+		if keys != "" {
+			return awsCredential{}, problem.Invalid("credential", "AWS workload credentials cannot contain static keys")
+		}
+		return awsCredential{AuthMode: "workload"}, nil
+	default:
+		return awsCredential{}, problem.Invalid("credential", "AWS auth_mode must be static or workload")
+	}
+}
+
+func (c awsCredential) provider(ctx context.Context, req Cloud, region string) (aws.CredentialsProvider, error) {
+	if c.AuthMode == "static" {
+		return credentials.NewStaticCredentialsProvider(c.AccessKeyID, c.SecretAccessKey, c.SessionToken), nil
+	}
+	value, err := req.Auth.AWSWorkloadCredentials(ctx, region)
+	if err != nil {
+		return nil, fail(CodeCredential, err)
+	}
+	return credentials.NewStaticCredentialsProvider(value.AccessKeyID, value.SecretAccessKey, value.SessionToken), nil
+}
 
 type awsManifest struct {
 	AssemblyID    string `json:"assemblyId"`
@@ -88,13 +168,12 @@ func readAWS(ctx context.Context, req Cloud, scope awsScope, credential awsCrede
 	if len(deliveries) == 0 {
 		return nil, fail(CodeStatus, errors.New("AWS report has no deliveries"))
 	}
-	months := slices.CompactFunc(slices.Collect(func(yield func(time.Time) bool) {
-		for _, delivery := range deliveries {
-			if !yield(delivery.month) {
-				return
-			}
+	months := make([]time.Time, 0, len(deliveries))
+	for _, delivery := range deliveries {
+		if len(months) == 0 || !months[len(months)-1].Equal(delivery.month) {
+			months = append(months, delivery.month)
 		}
-	}), time.Time.Equal)
+	}
 	return walkMonths(req, months, len(months), func(month time.Time) error {
 		for _, delivery := range deliveries {
 			if !delivery.month.Equal(month) {
@@ -402,11 +481,17 @@ func (rows *awsRows) add(columns map[string]int, record []string) error {
 	if !rows.days.has(stamp) {
 		return nil
 	}
-	amountField := map[string]string{"DiscountedUsage": "reservation/EffectiveCost", "SavingsPlanCoveredUsage": "savingsPlan/SavingsPlanEffectiveCost"}[kind]
-	if _, ok := columns[cmp.Or(amountField, "lineItem/UnblendedCost")]; !ok {
+	amountCol := "lineItem/UnblendedCost"
+	switch kind {
+	case "DiscountedUsage":
+		amountCol = "reservation/EffectiveCost"
+	case "SavingsPlanCoveredUsage":
+		amountCol = "savingsPlan/SavingsPlanEffectiveCost"
+	}
+	if _, ok := columns[amountCol]; !ok {
 		return fail(CodeResponse, errors.New("missing AWS effective cost"))
 	}
-	amount, err := decimal.NewFromString(field(cmp.Or(amountField, "lineItem/UnblendedCost")))
+	amount, err := decimal.NewFromString(field(amountCol))
 	if err != nil {
 		return fail(CodeResponse, err)
 	}

@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -20,11 +21,16 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob"
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob/container"
 	"github.com/shopspring/decimal"
+
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/connectors/transport"
+	"github.com/tyk-swe/olp/internal/domain/ids"
+	"github.com/tyk-swe/olp/internal/domain/oif"
+	"github.com/tyk-swe/olp/internal/domain/problem"
 )
 
 const (
+	azureMaxDocument   = 16384
 	azureMaxManifests  = 1000
 	azureMaxFiles      = 200
 	azureMaxRows       = 2_000_000
@@ -34,17 +40,118 @@ const (
 	azureTimeout       = time.Minute
 )
 
-var azureCostManagement = vendor[azureScope, azureCredential, Cloud]{
-	family:       "azure",
-	providerKind: connectors.KindAzureOpenAI,
-	scope:        parseAzureScope,
-	input:        document,
-	credential:   parseAzureCredential,
-	request:      Inputs.Cloud,
-	read:         readAzure,
+var (
+	azureStorageAccount  = regexp.MustCompile(`^[a-z0-9]{3,24}$`)
+	azureContainer       = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{1,61}[a-z0-9])$`)
+	azureResourceScope   = regexp.MustCompile(`(?i)^/(?:providers/Microsoft\.Billing/billingAccounts/[^/]+(?:/billingProfiles/[^/]+(?:/invoiceSections/[^/]+)?|/departments/[^/]+|/enrollmentAccounts/[^/]+)?|providers/Microsoft\.Management/managementGroups/[^/]+|subscriptions/[0-9a-f-]{36}(?:/resourceGroups/[^/]+)?)$`)
+	blobLabel            = regexp.MustCompile(`(?i)^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$`)
+	azureRequiredColumns = []string{"date", "subscriptionid", "metercategory", "metersubcategory", "meterid", "chargetype", "billingcurrency", "costinbillingcurrency"}
+)
+
+type azureScope struct {
+	BillingScope    string   `json:"billing_scope"`
+	ExportName      string   `json:"export_name"`
+	StorageAccount  string   `json:"storage_account"`
+	Container       string   `json:"container"`
+	Prefix          string   `json:"prefix,omitempty"`
+	SubscriptionIDs []string `json:"subscription_ids,omitempty"`
 }
 
-var azureRequiredColumns = []string{"date", "subscriptionid", "metercategory", "metersubcategory", "meterid", "chargetype", "billingcurrency", "costinbillingcurrency"}
+func validBlobHost(host string) bool {
+	if !strings.Contains(host, ".") {
+		return azureStorageAccount.MatchString(host)
+	}
+	return len(host) <= 253 && !slices.ContainsFunc(strings.Split(host, "."), func(label string) bool { return !blobLabel.MatchString(label) })
+}
+
+func validAzurePath(value string, allowSlash bool) bool {
+	return len(value) <= 1024 && !strings.ContainsAny(value, "\\?#\x00\r\n") && (allowSlash || !strings.Contains(value, "/")) &&
+		!slices.ContainsFunc(strings.Split(value, "/"), func(part string) bool { return part == "." || part == ".." })
+}
+
+func validAzureUUID(value string) bool {
+	return ids.ValidOrNil(strings.ToLower(value))
+}
+
+func parseAzureScope(raw json.RawMessage) (azureScope, error) {
+	var scope azureScope
+	if len(raw) > azureMaxDocument || oif.DecodeStrict(raw, &scope) != nil || !azureResourceScope.MatchString(scope.BillingScope) ||
+		!validAzurePath(scope.BillingScope, true) || scope.ExportName == "" || !validAzurePath(scope.ExportName, false) ||
+		!validBlobHost(scope.StorageAccount) || !azureContainer.MatchString(scope.Container) ||
+		strings.Contains(scope.Container, "--") || !validAzurePath(scope.Prefix, true) || len(scope.SubscriptionIDs) > 100 {
+		return azureScope{}, problem.Invalid("scope", "Provide a billing scope, export name, storage account, container, and optional prefix and subscription IDs.")
+	}
+	if strings.HasPrefix(strings.ToLower(scope.BillingScope), "/subscriptions/") {
+		if !validAzureUUID(strings.Split(scope.BillingScope, "/")[2]) {
+			return azureScope{}, problem.Invalid("scope.billing_scope", "The subscription billing scope must contain a valid subscription ID.")
+		}
+	}
+	if slices.ContainsFunc(scope.SubscriptionIDs, func(id string) bool { return !validAzureUUID(id) }) {
+		return azureScope{}, problem.Invalid("scope.subscription_ids", "Subscription IDs must be UUIDs.")
+	}
+	var subscriptions []string
+	if len(scope.SubscriptionIDs) > 0 {
+		subscriptions = make([]string, len(scope.SubscriptionIDs))
+		for i, id := range scope.SubscriptionIDs {
+			subscriptions[i] = strings.ToLower(id)
+		}
+		slices.Sort(subscriptions)
+		subscriptions = slices.Compact(subscriptions)
+	}
+	return azureScope{
+		BillingScope:    scope.BillingScope,
+		ExportName:      scope.ExportName,
+		StorageAccount:  scope.StorageAccount,
+		Container:       scope.Container,
+		Prefix:          strings.Trim(scope.Prefix, "/"),
+		SubscriptionIDs: subscriptions,
+	}, nil
+}
+
+type azureCredential struct {
+	AuthMode     string `json:"auth_mode"`
+	TenantID     string `json:"tenant_id,omitempty"`
+	ClientID     string `json:"client_id,omitempty"`
+	ClientSecret string `json:"client_secret,omitempty"`
+}
+
+func azureCredentialPart(value string, limit int) bool {
+	return len(value) > 0 && len(value) <= limit && !strings.ContainsAny(value, "\x00\r\n")
+}
+
+func parseAzureCredential(text string) (azureCredential, error) {
+	var doc azureCredential
+	if len(text) > azureMaxDocument || oif.DecodeStrict(json.RawMessage(text), &doc) != nil {
+		return azureCredential{}, problem.Invalid("credential", "Provide an Azure credential document.")
+	}
+	switch doc.AuthMode {
+	case "azure_default":
+		if doc.TenantID != "" || doc.ClientID != "" || doc.ClientSecret != "" {
+			return azureCredential{}, problem.Invalid("credential", "azure_default does not accept client credentials.")
+		}
+		return azureCredential{AuthMode: "azure_default"}, nil
+	case "azure_client_secret":
+		if !azureCredentialPart(doc.TenantID, 128) || !azureCredentialPart(doc.ClientID, 128) || !azureCredentialPart(doc.ClientSecret, 1024) {
+			return azureCredential{}, problem.Invalid("credential", "azure_client_secret requires tenant_id, client_id, and client_secret.")
+		}
+		return doc, nil
+	default:
+		return azureCredential{}, problem.Invalid("credential", "Choose azure_default or azure_client_secret.")
+	}
+}
+
+func (c azureCredential) azureAuth() (connectors.AuthMode, []byte, error) {
+	mode := connectors.AuthAzureDefault
+	if c.AuthMode == "azure_client_secret" {
+		mode = connectors.AuthAzureClientSecret
+	}
+	secret, err := json.Marshal(struct {
+		TenantID     string `json:"tenant_id"`
+		ClientID     string `json:"client_id"`
+		ClientSecret string `json:"client_secret"`
+	}{TenantID: c.TenantID, ClientID: c.ClientID, ClientSecret: c.ClientSecret})
+	return mode, secret, err
+}
 
 type azureManifest struct {
 	ByteCount    int64 `json:"byteCount"`
@@ -131,8 +238,7 @@ func readAzure(ctx context.Context, req Cloud, scope azureScope, credential azur
 	if err != nil {
 		return nil, fail(CodeEndpoint, err)
 	}
-	mode, document := credential.azureAuth()
-	secret, err := json.Marshal(document)
+	mode, secret, err := credential.azureAuth()
 	if err != nil {
 		return nil, fail(CodeCredential, err)
 	}
@@ -148,20 +254,15 @@ func readAzure(ctx context.Context, req Cloud, scope azureScope, credential azur
 		return nil, fail(CodeEndpoint, errors.New("invalid Azure storage endpoint"))
 	}
 	export := azureExport{container: storage.ServiceClient().NewContainerClient(scope.Container), scope: scope, totals: &azureTotals{}}
-	pending := pendingMonths(req)
-	names, err := export.list(ctx, pending)
+	months, byMonth, err := export.list(ctx, pendingMonths(req))
 	if err != nil {
 		return nil, err
 	}
-	if len(names) == 0 {
+	if len(months) == 0 {
 		return nil, fail(CodeResponse, errors.New("no Azure export manifests found"))
 	}
-	inMonth := func(month time.Time) func(string) bool {
-		return func(name string) bool { return strings.HasPrefix(name, export.monthPrefix(month)) }
-	}
-	months := slices.DeleteFunc(slices.Clone(pending), func(month time.Time) bool { return !slices.ContainsFunc(names, inMonth(month)) })
 	return walkMonths(req, months, len(months), func(month time.Time) error {
-		return export.month(ctx, req, slices.DeleteFunc(slices.Clone(names), func(name string) bool { return !inMonth(month)(name) }), emit)
+		return export.month(ctx, req, byMonth[month], emit)
 	})
 }
 
@@ -171,14 +272,14 @@ func (e azureExport) month(ctx context.Context, req Cloud, names []string, emit 
 		return err
 	}
 	for index, run := range runs {
-		days, err := e.read(ctx, req, run)
+		days, lines, err := e.read(ctx, req, run)
 		if errors.Is(err, errMissing) && index+1 < len(runs) {
 			continue
 		}
 		if err != nil {
 			return err
 		}
-		e.totals.aggregates += days.lineCount()
+		e.totals.aggregates += lines
 		return emit(Period{Days: days, Revision: &Revision{PeriodStart: day(run.start), ID: run.manifest.RunInfo.RunID, OrderingAt: run.submitted}})
 	}
 	return nil
@@ -188,38 +289,46 @@ func (e azureExport) monthPrefix(month time.Time) string {
 	return strings.Trim(strings.Join([]string{e.scope.Prefix, e.scope.ExportName}, "/"), "/") + "/" + month.Format("20060102") + "-"
 }
 
-func (e azureExport) list(ctx context.Context, months []time.Time) ([]string, error) {
-	names := []string{}
-	for _, month := range months {
+func (e azureExport) list(ctx context.Context, pending []time.Time) ([]time.Time, map[time.Time][]string, error) {
+	byMonth := make(map[time.Time][]string, len(pending))
+	months := make([]time.Time, 0, len(pending))
+	total := 0
+	for _, month := range pending {
 		prefix := e.monthPrefix(month)
 		pager := e.container.NewListBlobsFlatPager(&container.ListBlobsFlatOptions{Prefix: &prefix})
+		var names []string
 		for pages := 0; pager.More(); pages++ {
 			if pages >= maxPages {
-				return nil, fail(CodeResponse, errors.New("too many listing pages"))
+				return nil, nil, fail(CodeResponse, errors.New("too many listing pages"))
 			}
 			result, err := pager.NextPage(ctx)
 			if err != nil {
-				return nil, storageFailure(ctx, err)
+				return nil, nil, storageFailure(ctx, err)
 			}
 			if result.NextMarker != nil && len(*result.NextMarker) > 2048 {
-				return nil, fail(CodeResponse, errors.New("invalid listing continuation"))
+				return nil, nil, fail(CodeResponse, errors.New("invalid listing continuation"))
 			}
 			if result.Segment == nil || slices.ContainsFunc(result.Segment.BlobItems, func(blob *container.BlobItem) bool { return blob == nil || blob.Name == nil }) {
-				return nil, fail(CodeResponse, errors.New("invalid Azure listing"))
+				return nil, nil, fail(CodeResponse, errors.New("invalid Azure listing"))
 			}
 			for _, blob := range result.Segment.BlobItems {
 				name := *blob.Name
 				if !strings.HasPrefix(name, prefix) || !strings.HasSuffix(strings.ToLower(name), "manifest.json") {
 					continue
 				}
-				if !validAzurePath(name, true) || len(names) >= azureMaxManifests {
-					return nil, fail(CodeResponse, errors.New("too many or invalid export manifests"))
+				if !validAzurePath(name, true) || total >= azureMaxManifests {
+					return nil, nil, fail(CodeResponse, errors.New("too many or invalid export manifests"))
 				}
+				total++
 				names = append(names, name)
 			}
 		}
+		if len(names) > 0 {
+			months = append(months, month)
+			byMonth[month] = names
+		}
 	}
-	return names, nil
+	return months, byMonth, nil
 }
 
 func (e azureExport) runs(ctx context.Context, names []string) ([]azureRun, error) {
@@ -308,25 +417,26 @@ func azureBlobTotals(manifest azureManifest) error {
 	return nil
 }
 
-func (e azureExport) read(ctx context.Context, req Cloud, run azureRun) (Days, error) {
+func (e azureExport) read(ctx context.Context, req Cloud, run azureRun) (Days, int, error) {
 	if e.totals.files+run.manifest.BlobCount > azureMaxFiles || e.totals.compressed+run.manifest.ByteCount > azureMaxCompressed || e.totals.rows+run.manifest.DataRowCount > azureMaxRows {
-		return Days{}, fail(CodeResponse, errBudget)
+		return Days{}, 0, fail(CodeResponse, errBudget)
 	}
 	days := newDays()
-	last := slices.MinFunc([]time.Time{day(run.end), req.Today.AddDate(0, 0, -1), run.start.AddDate(0, 1, -1), day(run.submitted).AddDate(0, 0, -1)}, time.Time.Compare)
-	first := slices.MaxFunc([]time.Time{day(run.start), req.Earliest}, time.Time.Compare)
+	last := minTime(day(run.end), req.Today.AddDate(0, 0, -1), run.start.AddDate(0, 1, -1), day(run.submitted).AddDate(0, 0, -1))
+	first := maxTime(day(run.start), req.Earliest)
 	for t := first; !t.After(last); t = t.AddDate(0, 0, 1) {
 		days.include(t)
 	}
+	lines := 0
 	for _, blob := range run.manifest.Blobs {
-		if err := e.blob(ctx, run, blob, days); err != nil {
-			return Days{}, err
+		if err := e.blob(ctx, run, blob, days, &lines); err != nil {
+			return Days{}, 0, err
 		}
 	}
-	return days, nil
+	return days, lines, nil
 }
 
-func (e azureExport) blob(ctx context.Context, run azureRun, blob azureBlob, days Days) error {
+func (e azureExport) blob(ctx context.Context, run azureRun, blob azureBlob, days Days, lines *int) error {
 	e.totals.files++
 	resp, err := e.container.NewBlobClient(blob.BlobName).DownloadStream(ctx, nil)
 	if err != nil {
@@ -344,7 +454,7 @@ func (e azureExport) blob(ctx context.Context, run azureRun, blob azureBlob, day
 	}
 	defer func() { _ = contents.Close() }()
 	decoded := &io.LimitedReader{R: contents, N: azureMaxExpanded - e.totals.expanded + 1}
-	count, err := e.csv(decoded, days, azureMaxRows-e.totals.rows)
+	count, err := e.csv(decoded, days, lines, azureMaxRows-e.totals.rows)
 	readBytes := azureMaxCompressed - e.totals.compressed + 1 - limited.N
 	e.totals.rows += count
 	e.totals.compressed += readBytes
@@ -368,7 +478,7 @@ func azureContents(body io.Reader, compression string) (io.ReadCloser, error) {
 	return io.NopCloser(body), nil
 }
 
-func (e azureExport) csv(input io.Reader, days Days, rowLimit int64) (int64, error) {
+func (e azureExport) csv(input io.Reader, days Days, lines *int, rowLimit int64) (int64, error) {
 	reader := csv.NewReader(input)
 	header, err := reader.Read()
 	if err != nil {
@@ -399,13 +509,13 @@ func (e azureExport) csv(input io.Reader, days Days, rowLimit int64) (int64, err
 		if err != nil {
 			return count, errors.New("invalid export row")
 		}
-		if err := e.add(days, func(name string) string { return row[fields[name]] }); err != nil {
+		if err := e.add(days, lines, func(name string) string { return row[fields[name]] }); err != nil {
 			return count + 1, err
 		}
 	}
 }
 
-func (e azureExport) add(days Days, field func(string) string) error {
+func (e azureExport) add(days Days, lines *int, field func(string) string) error {
 	category, subcategory := field("metercategory"), field("metersubcategory")
 	if !strings.EqualFold(category, "Cognitive Services") || !strings.EqualFold(subcategory, "Azure Open AI") && !strings.EqualFold(subcategory, "Azure Open AI Reservation") ||
 		len(e.scope.SubscriptionIDs) > 0 && !slices.Contains(e.scope.SubscriptionIDs, strings.ToLower(field("subscriptionid"))) ||
@@ -430,8 +540,11 @@ func (e azureExport) add(days Days, field func(string) string) error {
 	if err := days.add(date, fmt.Sprintf("Azure OpenAI / %s / %s", field("meterid"), field("chargetype")), field("billingcurrency"), amount); err != nil {
 		return err
 	}
-	if days.size(date) > before && e.totals.aggregates+days.lineCount() > azureMaxAggregates {
-		return errBudget
+	if days.size(date) > before {
+		*lines++
+		if e.totals.aggregates+*lines > azureMaxAggregates {
+			return errBudget
+		}
 	}
 	return nil
 }

@@ -200,11 +200,6 @@ func applyRevision(ctx context.Context, tx pgx.Tx, r record, scope source.Scope,
 	return &revision.ID, true, nil
 }
 
-type invoicedLine struct {
-	day  time.Time
-	line source.Line
-}
-
 func writeDays(ctx context.Context, tx pgx.Tx, r record, scope source.Scope, period source.Period, revision *string) error {
 	days := period.Days.Days()
 	if replaces := period.Revision; replaces != nil && replaces.Replaces != nil {
@@ -227,34 +222,25 @@ func writeDays(ctx context.Context, tx pgx.Tx, r record, scope source.Scope, per
 	if _, err := tx.Exec(ctx, `DELETE FROM olp.provider_invoiced_costs WHERE provider_id=$1 AND day=ANY($2::date[])`, r.ProviderID, days); err != nil {
 		return err
 	}
-	lines := slices.Collect(func(yield func(invoicedLine) bool) {
-		for _, day := range days {
-			for _, line := range period.Days.Lines(day) {
-				if !yield(invoicedLine{day: day, line: line}) {
-					return
-				}
-			}
+	var (
+		lineDays       []time.Time
+		lineItems      []string
+		lineCurrencies []string
+		lineAmounts    []string
+	)
+	for _, day := range days {
+		for _, line := range period.Days.Lines(day) {
+			lineDays = append(lineDays, day)
+			lineItems = append(lineItems, line.Item)
+			lineCurrencies = append(lineCurrencies, line.Currency)
+			lineAmounts = append(lineAmounts, line.Amount.String())
 		}
-	})
+	}
 	_, err := tx.Exec(ctx, `INSERT INTO olp.provider_invoiced_costs(provider_id,day,line_item,currency,amount,source,source_revision)
 		SELECT $1,day,item,currency,amount::numeric,$2,$3
 		FROM unnest($4::date[],$5::text[],$6::text[],$7::text[]) AS line(day,item,currency,amount)`,
-		r.ProviderID, r.Source, revision,
-		pluck(lines, func(l invoicedLine) time.Time { return l.day }),
-		pluck(lines, func(l invoicedLine) string { return l.line.Item }),
-		pluck(lines, func(l invoicedLine) string { return l.line.Currency }),
-		pluck(lines, func(l invoicedLine) string { return l.line.Amount.String() }))
+		r.ProviderID, r.Source, revision, lineDays, lineItems, lineCurrencies, lineAmounts)
 	return err
-}
-
-func pluck[T, V any](items []T, field func(T) V) []V {
-	return slices.Collect(func(yield func(V) bool) {
-		for _, item := range items {
-			if !yield(field(item)) {
-				return
-			}
-		}
-	})
 }
 
 func refreshCoverage(ctx context.Context, tx pgx.Tx, providerID string, kind source.Kind, scope json.RawMessage) error {

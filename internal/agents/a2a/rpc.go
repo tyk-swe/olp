@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"iter"
 	"mime"
@@ -102,25 +103,28 @@ func (s *Server) rpc(w http.ResponseWriter, r *http.Request) {
 		fail(w, request.ID, -32600, "Request payload validation error")
 		return
 	}
-	decoded, decodeErr := decodeRequest(request)
-	if decodeErr != nil {
-		if errors.Is(decodeErr, errMethodNotDeclared) {
-			fail(w, request.ID, -32601, "Method not found")
-			return
-		}
-		fail(w, request.ID, -32602, "Invalid parameters")
-		return
+	call := agents.Call{
+		Authority:   authority,
+		Publication: revision,
+		Revisions:   snapshot.Snapshot().AgentPublications(),
+		ReleaseID:   releaseAffinity(snapshot),
+		Version:     version,
+		Revalidate: func(ctx context.Context, pinned agent.Revision) bool {
+			return s.streamAuthorized(r.WithContext(ctx), authority, pinned)
+		},
 	}
-	call := agents.Call{Authority: authority, Publication: revision, Revisions: snapshot.Snapshot().AgentPublications(), ReleaseID: releaseAffinity(snapshot), Version: version, Revalidate: func(ctx context.Context, pinned agent.Revision) bool {
-		return s.streamAuthorized(r.WithContext(ctx), authority, pinned)
-	}}
-	switch value := decoded.(type) {
-	case sendCommand:
-		if value.streaming {
-			s.stream(w, request.ID, s.executor.SendStream(r.Context(), call, value.params))
+	switch request.Method {
+	case "SendMessage", "SendStreamingMessage":
+		var params protocol.SendMessageRequest
+		if json.Unmarshal(request.Params, &params) != nil {
+			fail(w, request.ID, -32602, "Invalid parameters")
 			return
 		}
-		result, err := s.executor.Send(r.Context(), call, value.params)
+		if request.Method == "SendStreamingMessage" {
+			s.stream(w, request.ID, s.executor.SendStream(r.Context(), call, params))
+			return
+		}
+		result, err := s.executor.Send(r.Context(), call, params)
 		if err != nil {
 			reply(w, request.ID, nil, rpcFailure(err))
 			return
@@ -131,22 +135,41 @@ func (s *Server) rpc(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		reply(w, request.ID, data, nil)
-	case getCommand:
-		result, err := s.executor.Get(r.Context(), call, value.params)
+	case "GetTask":
+		var params protocol.GetTaskRequest
+		if json.Unmarshal(request.Params, &params) != nil {
+			fail(w, request.ID, -32602, "Invalid parameters")
+			return
+		}
+		result, err := s.executor.Get(r.Context(), call, params)
 		replyTask(w, request.ID, result, err)
-	case cancelCommand:
-		result, err := s.executor.Cancel(r.Context(), call, value.params)
+	case "CancelTask":
+		var params protocol.CancelTaskRequest
+		if json.Unmarshal(request.Params, &params) != nil {
+			fail(w, request.ID, -32602, "Invalid parameters")
+			return
+		}
+		result, err := s.executor.Cancel(r.Context(), call, params)
 		replyTask(w, request.ID, result, err)
-	case subscribeCommand:
-		s.stream(w, request.ID, s.executor.Subscribe(r.Context(), call, value.params))
+	case "SubscribeToTask":
+		var params protocol.SubscribeToTaskRequest
+		if json.Unmarshal(request.Params, &params) != nil {
+			fail(w, request.ID, -32602, "Invalid parameters")
+			return
+		}
+		s.stream(w, request.ID, s.executor.Subscribe(r.Context(), call, params))
+	default:
+		fail(w, request.ID, -32601, "Method not found")
 	}
 }
+
 func releaseAffinity(snapshot *release.Release) string {
 	if ids.Valid(snapshot.ID) {
 		return snapshot.ID
 	}
 	return snapshot.Snapshot().Generation().ID
 }
+
 func replyTask(w http.ResponseWriter, id json.RawMessage, task *protocol.Task, err error) {
 	if err != nil {
 		reply(w, id, nil, rpcFailure(err))
@@ -159,6 +182,7 @@ func replyTask(w http.ResponseWriter, id json.RawMessage, task *protocol.Task, e
 	}
 	reply(w, id, data, nil)
 }
+
 func rpcFailure(err error) *rpcError {
 	switch {
 	case errors.Is(err, agents.ErrInvalidParameters):
@@ -178,8 +202,13 @@ func rpcFailure(err error) *rpcError {
 	}
 	return &rpcError{-32603, "Internal error"}
 }
+
+func marshalEvent(event protocol.Event) ([]byte, error) {
+	return json.Marshal(protocol.StreamResponse{Event: event})
+}
+
 func (s *Server) stream(w http.ResponseWriter, id json.RawMessage, events iter.Seq2[protocol.Event, error]) {
-	flushing, ok := w.(flushingWriter)
+	flusher, ok := w.(http.Flusher)
 	if !ok {
 		reply(w, id, nil, rpcFailure(agents.ErrStreaming))
 		return
@@ -195,8 +224,10 @@ func (s *Server) stream(w http.ResponseWriter, id json.RawMessage, events iter.S
 		reply(w, id, nil, rpcFailure(agents.ErrInternal))
 		return
 	}
-	streamHeaders(w)
-	if !writeStreamEvent(flushing, id, first) {
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Accel-Buffering", "no")
+	if !writeStreamEvent(w, flusher, id, first) {
 		return
 	}
 	for {
@@ -205,11 +236,36 @@ func (s *Server) stream(w http.ResponseWriter, id json.RawMessage, events iter.S
 			return
 		}
 		if eventErr != nil {
-			writeStreamFailure(flushing, id, rpcFailure(eventErr).Message)
+			writeStreamFailure(w, flusher, id, rpcFailure(eventErr).Message)
 			return
 		}
-		if !writeStreamEvent(flushing, id, event) {
+		if !writeStreamEvent(w, flusher, id, event) {
 			return
 		}
+	}
+}
+
+func writeStreamEvent(w http.ResponseWriter, flusher http.Flusher, id json.RawMessage, event protocol.Event) bool {
+	result, err := marshalEvent(event)
+	if err != nil || event == nil {
+		writeStreamFailure(w, flusher, id, "Invalid upstream stream")
+		return false
+	}
+	response, err := json.Marshal(rpcResponse{JSONRPC: "2.0", ID: responseID(id), Result: result})
+	if err != nil || len(response)+8 > maxRPCBytes {
+		writeStreamFailure(w, flusher, id, "Stream event exceeds one MiB")
+		return false
+	}
+	if _, err := fmt.Fprintf(w, "data: %s\n\n", response); err != nil {
+		return false
+	}
+	flusher.Flush()
+	return true
+}
+
+func writeStreamFailure(w http.ResponseWriter, flusher http.Flusher, id json.RawMessage, message string) {
+	response, _ := json.Marshal(rpcResponse{JSONRPC: "2.0", ID: responseID(id), Error: &rpcError{Code: -32603, Message: message}})
+	if _, err := fmt.Fprintf(w, "data: %s\n\n", response); err == nil {
+		flusher.Flush()
 	}
 }

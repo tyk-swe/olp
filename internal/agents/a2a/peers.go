@@ -1,11 +1,17 @@
 package a2a
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
+	"io"
 	"iter"
-	"maps"
+	"mime"
 	"net/http"
+	"net/url"
 	"time"
 
 	protocol "github.com/a2aproject/a2a-go/v2/a2a"
@@ -15,6 +21,8 @@ import (
 	"github.com/tyk-swe/olp/internal/platform/egress"
 )
 
+const maxCardBytes = 1 << 20
+
 type Peers struct {
 	egress      *egress.Policy
 	credentials func(context.Context, string) ([]byte, error)
@@ -23,6 +31,7 @@ type Peers struct {
 func NewPeers(policy *egress.Policy, credentials func(context.Context, string) ([]byte, error)) *Peers {
 	return &Peers{egress: policy, credentials: credentials}
 }
+
 func (p *Peers) credential(ctx context.Context, definition agent.Definition, oauth []byte) ([]byte, error) {
 	if len(oauth) > 0 {
 		return append([]byte(nil), oauth...), nil
@@ -40,6 +49,7 @@ func (p *Peers) credential(ctx context.Context, definition agent.Definition, oau
 	}
 	return credential, nil
 }
+
 func (p *Peers) Card(ctx context.Context, definition agent.Definition) (protocol.AgentCard, error) {
 	credential, err := p.credential(ctx, definition, nil)
 	defer clear(credential)
@@ -48,6 +58,17 @@ func (p *Peers) Card(ctx context.Context, definition agent.Definition) (protocol
 	}
 	return loadCard(ctx, p.egress, definition, credential)
 }
+
+func (p *Peers) ValidateCard(ctx context.Context, definition agent.Definition) error {
+	_, err := p.Card(ctx, definition)
+	return err
+}
+
+func ValidateCard(ctx context.Context, policy *egress.Policy, definition agent.Definition, credential []byte) error {
+	_, err := loadCard(ctx, policy, definition, credential)
+	return err
+}
+
 func (p *Peers) Open(ctx context.Context, definition agent.Definition, oauth []byte, validateCard bool) (agents.Peer, error) {
 	if !supportedProtocol(definition.Protocol) || p.egress == nil {
 		return nil, agents.ErrInternal
@@ -63,18 +84,63 @@ func (p *Peers) Open(ctx context.Context, definition agent.Definition, oauth []b
 	if err != nil {
 		return nil, err
 	}
-	card, cardErr := func() (protocol.AgentCard, error) {
-		if !validateCard {
-			return protocol.AgentCard{}, nil
+	var card protocol.AgentCard
+	if validateCard {
+		card, err = loadCard(ctx, p.egress, definition, credential)
+		if err != nil {
+			return nil, err
 		}
-		return loadCard(ctx, p.egress, definition, credential)
-	}()
-	if cardErr != nil {
-		return nil, cardErr
 	}
 	base := p.egress.Client(30 * time.Second)
 	client := &http.Client{Transport: limitedTransport{Base: base.Transport}, CheckRedirect: base.CheckRedirect, Jar: base.Jar, Timeout: base.Timeout}
 	return &peer{transport: a2aclient.NewJSONRPCTransport(definition.Endpoint, client), credential: string(credential), streaming: card.Capabilities.Streaming}, nil
+}
+
+func loadCard(ctx context.Context, policy *egress.Policy, definition agent.Definition, credential []byte) (protocol.AgentCard, error) {
+	if policy == nil {
+		return protocol.AgentCard{}, errors.New("egress unavailable")
+	}
+	endpoint, err := policy.ValidateEndpoint(definition.Endpoint)
+	if err != nil {
+		return protocol.AgentCard{}, err
+	}
+	cardURL := (&url.URL{Scheme: endpoint.Scheme, Host: endpoint.Host, Path: "/.well-known/agent-card.json"}).String()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, cardURL, nil)
+	if err != nil {
+		return protocol.AgentCard{}, err
+	}
+	if len(credential) > 0 {
+		req.Header.Set("Authorization", "Bearer "+string(credential))
+	}
+	resp, err := policy.Client(30 * time.Second).Do(req)
+	if err != nil {
+		return protocol.AgentCard{}, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return protocol.AgentCard{}, errors.New("card response")
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxCardBytes+1))
+	if err != nil || len(body) > maxCardBytes {
+		return protocol.AgentCard{}, errors.New("card size")
+	}
+	digest := sha256.Sum256(body)
+	if hex.EncodeToString(digest[:]) != definition.CardDigest {
+		return protocol.AgentCard{}, errors.New("card changed")
+	}
+	if !supportedProtocol(definition.Protocol) {
+		return protocol.AgentCard{}, errors.New("unsupported protocol")
+	}
+	var parsed protocol.AgentCard
+	if err := json.Unmarshal(body, &parsed); err != nil {
+		return protocol.AgentCard{}, errors.New("invalid card")
+	}
+	for _, binding := range parsed.SupportedInterfaces {
+		if binding != nil && binding.URL == definition.Endpoint && binding.ProtocolBinding == protocol.TransportProtocolJSONRPC && binding.ProtocolVersion == protocol.Version {
+			return parsed, nil
+		}
+	}
+	return protocol.AgentCard{}, errors.New("interface not declared")
 }
 
 type peer struct {
@@ -84,23 +150,23 @@ type peer struct {
 }
 
 func (p *peer) headers(capability string) a2aclient.ServiceParams {
-	return a2aclient.ServiceParams(maps.Collect[string, []string](func(yield func(string, []string) bool) {
-		if !yield("A2A-Version", []string{string(protocol.Version)}) {
-			return
-		}
-		if p.credential != "" && !yield("Authorization", []string{"Bearer " + p.credential}) {
-			return
-		}
-		if capability != "" {
-			yield("X-OLP-Task-Capability", []string{capability})
-		}
-	}))
+	h := a2aclient.ServiceParams{"A2A-Version": {string(protocol.Version)}}
+	if p.credential != "" {
+		h["Authorization"] = []string{"Bearer " + p.credential}
+	}
+	if capability != "" {
+		h["X-OLP-Task-Capability"] = []string{capability}
+	}
+	return h
 }
+
 func (p *peer) Streaming() bool { return p.streaming }
 func (p *peer) Close()          { _ = p.transport.Destroy() }
+
 func (p *peer) Send(ctx context.Context, request *protocol.SendMessageRequest, capability string) (protocol.SendMessageResult, error) {
 	return p.transport.SendMessage(ctx, p.headers(capability), request)
 }
+
 func (p *peer) Stream(ctx context.Context, request *protocol.SendMessageRequest, capability string) iter.Seq2[protocol.Event, error] {
 	return func(yield func(protocol.Event, error) bool) {
 		next, stop := iter.Pull2(p.transport.SendStreamingMessage(ctx, p.headers(capability), request))
@@ -135,14 +201,66 @@ func (p *peer) Stream(ctx context.Context, request *protocol.SendMessageRequest,
 		}
 	}
 }
+
 func (p *peer) Get(ctx context.Context, request *protocol.GetTaskRequest) (*protocol.Task, error) {
 	return p.transport.GetTask(ctx, p.headers(""), request)
 }
+
 func (p *peer) Cancel(ctx context.Context, request *protocol.CancelTaskRequest) (*protocol.Task, error) {
 	return p.transport.CancelTask(ctx, p.headers(""), request)
 }
+
 func (p *peer) Subscribe(ctx context.Context, request *protocol.SubscribeToTaskRequest) iter.Seq2[protocol.Event, error] {
 	return p.transport.SubscribeToTask(ctx, p.headers(""), request)
 }
 
-var errMethodNotDeclared = errors.New("method not declared")
+type limitedTransport struct{ Base http.RoundTripper }
+
+func (t limitedTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+	response, err := t.Base.RoundTrip(request)
+	if err != nil {
+		return nil, err
+	}
+	mediaType, _, _ := mime.ParseMediaType(response.Header.Get("Content-Type"))
+	if mediaType == "text/event-stream" {
+		return limitedResponse(response, &boundedEventBody{ReadCloser: response.Body}, response.ContentLength), nil
+	}
+	defer func() { _ = response.Body.Close() }()
+	data, err := io.ReadAll(io.LimitReader(response.Body, maxRPCBytes+1))
+	if err != nil || len(data) > maxRPCBytes {
+		return nil, errors.New("upstream response size")
+	}
+	return limitedResponse(response, io.NopCloser(bytes.NewReader(data)), int64(len(data))), nil
+}
+
+func limitedResponse(response *http.Response, body io.ReadCloser, length int64) *http.Response {
+	return &http.Response{Status: response.Status, StatusCode: response.StatusCode, Proto: response.Proto, ProtoMajor: response.ProtoMajor, ProtoMinor: response.ProtoMinor, Header: response.Header, Body: body, ContentLength: length, TransferEncoding: response.TransferEncoding, Close: response.Close, Uncompressed: response.Uncompressed, Trailer: response.Trailer, Request: response.Request, TLS: response.TLS}
+}
+
+// Event framing must persist across reads because network chunks can split SSE lines.
+type boundedEventBody struct {
+	io.ReadCloser
+	size    int
+	hasLine bool
+}
+
+func (b *boundedEventBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	for i, value := range p[:n] {
+		b.size++
+		if b.size > maxRPCBytes {
+			return i, agents.ErrStreamSize
+		}
+		switch value {
+		case '\n':
+			if !b.hasLine {
+				b.size = 0
+			}
+			b.hasLine = false
+		case '\r':
+		default:
+			b.hasLine = true
+		}
+	}
+	return n, err
+}
