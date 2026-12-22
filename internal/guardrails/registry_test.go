@@ -3,6 +3,7 @@ package guardrails
 import (
 	"encoding/json"
 	"slices"
+	"strconv"
 	"testing"
 
 	"github.com/tyk-swe/olp/internal/domain/guardrail"
@@ -59,5 +60,29 @@ func TestStagedAttachmentsReplaceOnlyTheirSlot(t *testing.T) {
 	}
 	if _, err := (*Registry)(nil).WithStaged([]Attachment{staged}); err == nil {
 		t.Fatal("staged attachments without a published registry were accepted")
+	}
+}
+
+// Keep the key count fixed while varying how many projects own the keys.
+func BenchmarkCompileKeyPolicies(b *testing.B) {
+	for _, projects := range []int{1, 100} {
+		b.Run("projects="+strconv.Itoa(projects), func(b *testing.B) {
+			r := &Registry{Definitions: map[string]Revision{}, Policies: map[string]PolicyRevision{}}
+			for i := range projects {
+				id := "project-" + strconv.Itoa(i)
+				r.Definitions[id] = Revision{ID: id, GuardrailID: id, ProjectID: id, Type: "builtin.keywords", Configuration: json.RawMessage(`{"words":["private"]}`), TimeoutMS: 100, OnError: guardrail.FailClosed}
+				r.Policies[id] = PolicyRevision{ID: id, ProjectID: id, Entries: []Entry{{GuardrailID: id, RevisionID: id, Phase: guardrail.Input, Action: guardrail.Block}}}
+			}
+			for i := range 2000 {
+				key := "key-" + strconv.Itoa(i)
+				r.Attachments = append(r.Attachments, Attachment{ID: key, Scope: guardrail.KeyScope, ScopeID: key, PolicyRevisionID: "project-" + strconv.Itoa(i%projects)})
+			}
+			b.ReportAllocs()
+			for b.Loop() {
+				if _, err := r.Compile(); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
 	}
 }

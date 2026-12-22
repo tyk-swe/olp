@@ -66,3 +66,27 @@ func TestOverlayHistoryAndDescriptorIsolation(t *testing.T) {
 		t.Fatal(prepared.Provenance())
 	}
 }
+
+func TestApplyNestedChanges(t *testing.T) {
+	t.Parallel()
+	doc := envelopeDocument(t, `{"z":[ { "keep": 1e2 },{"a/b":0,"drop":1},[]],"z!":false}`)
+	got, err := ApplySorted(doc, []Change{
+		{Pointer: "/z/1/a~1b", Value: `{"added":[1,2,3]}`, Origin: ExplicitTransform, Reason: "replace"},
+		{Pointer: "/z/1/drop", Remove: true, Origin: ExplicitTransform, Reason: "remove"},
+		{Pointer: "/z/1/~0", Value: "true", Origin: ExplicitTransform, Reason: "add"},
+		{Pointer: "/z!", Value: "null", Origin: ExplicitTransform, Reason: "replace sibling"},
+		{Pointer: "/a", Value: `[{"next":[4,5]}]`, Origin: ExplicitTransform, Reason: "add sibling"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = `{"a":[{"next":[4,5]}],"z":[{ "keep": 1e2 },{"a/b":{"added":[1,2,3]},"~":true},[]],"z!":null}`
+	if got.Raw() != want {
+		t.Fatalf("got %s, want %s", got.Raw(), want)
+	}
+	for path, text := range map[string]string{"/z/0/keep": "1e2", "/z/1/a~1b/added/2": "3", "/z/1/~0": "true", "/z/2": "[]", "/a/0/next/1": "5"} {
+		if value, ok := got.Lookup(path); !ok || value.Raw() != text {
+			t.Errorf("lookup %q = %q, want %q", path, value.Raw(), text)
+		}
+	}
+}

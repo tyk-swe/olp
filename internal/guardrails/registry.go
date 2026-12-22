@@ -41,7 +41,7 @@ func scopeRank(s guardrail.Scope) int {
 	}
 }
 
-func compareAttachments(x, y Attachment) int {
+func compareAttachments(x, y *Attachment) int {
 	if x.Scope != y.Scope {
 		if d := cmp.Compare(scopeRank(x.Scope), scopeRank(y.Scope)); d != 0 {
 			return d
