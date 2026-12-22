@@ -88,7 +88,7 @@ func (r *Resolver) Resolve(ctx context.Context, reference Reference) ([]byte, er
 			Value string `json:"value"`
 			ID    string `json:"id"`
 		}
-		if err := requestJSON(ctx, r.client, http.MethodGet, u.String(), bearer(token), nil, &output); err != nil {
+		if err := requestJSON(ctx, r.vaultClient, http.MethodGet, u.String(), bearer(token), nil, &output); err != nil {
 			return nil, err
 		}
 		if !reference.matchesVersion(output.ID, "/", func(version string) bool { return len(version) == 32 && component.MatchString(version) }) {

@@ -66,9 +66,10 @@ func save(ctx context.Context, tx pgx.Tx, p authz.Principal, bindings promotion.
 		return err
 	}
 	retainEntra := registration.CanRetainEntraClientSecret(existing, flat.oauth)
+	retainDelegation := registration.CanRetainDelegationKey(existing, flat.endpoint, flat.delegation)
 	next := registration.Definition{
 		EntraClientSecretID: retained(existing, retainEntra, func(d registration.Definition) *string { return d.EntraClientSecretID }),
-		DelegationKeyID:     retained(existing, flat.delegation != nil, func(d registration.Definition) *string { return d.DelegationKeyID }),
+		DelegationKeyID:     retained(existing, retainDelegation, func(d registration.Definition) *string { return d.DelegationKeyID }),
 		Delegation:          flat.delegation, OAuth: flat.oauth, Stdio: flat.stdio,
 		ProjectID: projectID, Name: server.Name, Transport: string(flat.transport), Endpoint: flat.endpoint, Enabled: server.Enabled,
 		Catalog: registration.SavedCatalog(existing), UnitPrice: server.UnitPrice, ToolPrices: server.ToolPrices, CredentialID: bearer.id,
@@ -78,7 +79,7 @@ func save(ctx context.Context, tx pgx.Tx, p authz.Principal, bindings promotion.
 	if _, err := registration.Save(ctx, tx, p.UserID(), existing, next); err != nil {
 		return err
 	}
-	return registration.DeleteReplacedCredentials(ctx, tx, existing, registration.Replaced{Credential: bearer.replaced, Delegation: flat.delegation == nil, EntraClient: !retainEntra})
+	return registration.DeleteReplacedCredentials(ctx, tx, existing, registration.Replaced{Credential: bearer.replaced, Delegation: !retainDelegation, EntraClient: !retainEntra})
 }
 
 func credentialOf(ctx context.Context, tx pgx.Tx, bindings promotion.Bindings, vault promotion.Vault, flat wire, existing *registration.Definition) (credential, error) {
@@ -87,7 +88,10 @@ func credentialOf(ctx context.Context, tx pgx.Tx, bindings promotion.Bindings, v
 	}
 	sealed, bound := bindings[*flat.bearer].(promotion.Sealed)
 	if !bound {
-		return credential{id: retained(existing, true, func(d registration.Definition) *string { return d.CredentialID })}, nil
+		if !registration.CanRetainCredential(existing, flat.endpoint) {
+			return credential{}, problem.Invalid("bindings", "Supply the destination MCP bearer binding when changing the endpoint.")
+		}
+		return credential{id: existing.CredentialID}, nil
 	}
 	id := ids.New()
 	if err := vault.Keys.Store(ctx, tx, vault.Installation, id, secrets.MCPCredential, []byte(sealed.Secret), nil); err != nil {

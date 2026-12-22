@@ -65,10 +65,10 @@ func planServer(ctx context.Context, q database.Queryer, names promotion.Names, 
 	}
 	flat := flatten(server.Transport)
 	entra := promotion.When(unretainedEntra(flat, existing), promotion.Conflict(kind, server.Name, entraDetail))
-	if flat.delegation != nil && (existing == nil || existing.DelegationKeyID == nil) {
+	if flat.delegation != nil && !registration.CanRetainDelegationKey(existing, flat.endpoint, flat.delegation) {
 		return planned{items: slices.Concat(entra, []promotion.Item{promotion.Conflict(kind, server.Name, "Install this server's delegation signing key locally before applying its metadata.")})}, nil
 	}
-	unbound := flat.bearer != nil && bindings[*flat.bearer] == nil && (existing == nil || !existing.HasCredential)
+	unbound := flat.bearer != nil && bindings[*flat.bearer] == nil && !registration.CanRetainCredential(existing, flat.endpoint)
 	action, err := actionOf(ctx, q, bindings, vault, existing, server)
 	if err != nil {
 		return planned{}, err

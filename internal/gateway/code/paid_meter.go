@@ -74,17 +74,23 @@ func readPaidUsage(reader io.Reader, family wire.Format, streaming bool, encodin
 func (a *paidAttempt) safePaidResponse(response *http.Response) (*http.Response, error) {
 	streaming := isEventStream(response.Header)
 	encoding := response.Header.Get("Content-Encoding")
-	if a.runner != nil || response.StatusCode < 400 && (!streaming || encoding != "" && encoding != "identity") {
+	if a.runner != nil || response.StatusCode < 400 && !streaming {
 		return response, nil
 	}
 	if streaming && response.StatusCode < 400 {
+		decoded, err := codewire.OpenDecoder(response.Body, encoding, codewire.MaxBody)
+		if err != nil {
+			return nil, code.Refuse(502, "code_upstream_error_invalid")
+		}
 		reader, writer := io.Pipe()
 		go func() {
+			defer func() { _ = decoded.Close() }()
 			defer panics.Recover(a.forwarder.log, "paid stream scrub", func(err error) { _ = writer.CloseWithError(err) })
-			_ = writer.CloseWithError(a.scrubPaidStream(response.Body, writer))
+			_ = writer.CloseWithError(a.scrubPaidStream(decoded, writer))
 		}()
 		safe := *response
 		safe.Header = response.Header.Clone()
+		safe.Header.Del("Content-Encoding")
 		safe.Header.Del("Content-Length")
 		safe.ContentLength = -1
 		safe.Body = reader
@@ -133,21 +139,15 @@ func (a *paidAttempt) scrubPaidError(data []byte, failed bool) ([]byte, error) {
 }
 
 func (a *paidAttempt) scrubPaidStream(reader io.Reader, writer io.Writer) error {
-	var pending bytes.Buffer
-	decoder := sse.NewRawDecoder(io.TeeReader(reader, &pending), codewire.MaxBody)
+	decoder := sse.NewRawDecoder(reader, codewire.MaxBody)
 	for {
 		frame, readErr := decoder.Next()
 		if readErr != nil {
-			if _, writeErr := writer.Write(pending.Bytes()); writeErr != nil {
-				return writeErr
-			}
 			if readErr == io.EOF {
 				return nil
 			}
-			_, copyErr := io.Copy(writer, reader)
-			return copyErr
+			return readErr
 		}
-		pending.Next(len(frame.Bytes))
 		raw, err := a.scrubPaidFrame(frame)
 		if err != nil {
 			return err

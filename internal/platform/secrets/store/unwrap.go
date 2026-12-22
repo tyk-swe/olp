@@ -105,7 +105,7 @@ func (r *Resolver) unwrapAzure(ctx context.Context, key WrappedKey) ([]byte, err
 		Value string `json:"value"`
 		KeyID string `json:"kid"`
 	}
-	if err := requestJSON(ctx, r.client, http.MethodPost, u.String(), bearer(token), map[string]string{"alg": "RSA-OAEP-256", "value": base64.RawURLEncoding.EncodeToString(ciphertext)}, &output); err != nil {
+	if err := requestJSON(ctx, r.vaultClient, http.MethodPost, u.String(), bearer(token), map[string]string{"alg": "RSA-OAEP-256", "value": base64.RawURLEncoding.EncodeToString(ciphertext)}, &output); err != nil {
 		return nil, err
 	}
 	if output.KeyID != key.KeyID {

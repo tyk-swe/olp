@@ -8,6 +8,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
+	"github.com/tyk-swe/olp/internal/routing"
 )
 
 func validateDelegation(in *Input) error {
@@ -44,8 +45,15 @@ func (s *Server) saveDelegationKey(ctx context.Context, tx pgx.Tx, in Input, pre
 		}
 		return &id, nil
 	}
-	if previous != nil && previous.DelegationKeyID != nil {
+	if CanRetainDelegationKey(previous, in.Endpoint, in.Delegation) {
 		return previous.DelegationKeyID, nil
 	}
-	return nil, problem.Invalid("delegation_private_key", "Supply this installation's signing key before enabling delegation.")
+	return nil, problem.Invalid("delegation_private_key", "Supply this installation's signing key when enabling delegation or changing its endpoint, issuer, or audience.")
+}
+
+func CanRetainDelegationKey(previous *Definition, endpoint string, next *routing.MCPDelegation) bool {
+	if previous == nil || previous.DelegationKeyID == nil || previous.Delegation == nil || next == nil {
+		return false
+	}
+	return previous.Endpoint == endpoint && previous.Delegation.Issuer == next.Issuer && previous.Delegation.Audience == next.Audience
 }
