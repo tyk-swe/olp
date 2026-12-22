@@ -20,6 +20,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 )
 
@@ -37,16 +38,12 @@ type emailConfiguration struct {
 	roots         *x509.CertPool
 }
 
-type mailer struct {
+type email struct {
 	emailConfiguration
 	implicitTLS bool
 	address     string
 	hostname    string
-}
-
-type email struct {
-	mailer
-	auth smtp.Auth
+	auth        smtp.Auth
 }
 
 func smtpTarget(raw string) (*url.URL, error) {
@@ -75,8 +72,8 @@ type emailFields struct {
 }
 
 func emailConfig(raw json.RawMessage) (emailConfiguration, error) {
-	fields, err := decodeKnownFields[emailFields](raw)
-	if err != nil {
+	var fields emailFields
+	if err := oif.DecodeStrict(raw, &fields); err != nil {
 		return emailConfiguration{}, err
 	}
 	if fields.From == "" || !headerSafe(fields.From, addressLimit) {
@@ -137,19 +134,19 @@ func systemRoots() *x509.CertPool {
 	return roots
 }
 
-func parseEmail(policy *egress.Policy, d Destination) (endpoint[credentialFields], error) {
+func parseEmail(policy *egress.Policy, d Destination) (email, error) {
 	target, err := smtpTarget(d.URL)
 	if err != nil {
-		return nil, err
+		return email{}, err
 	}
 	if err := policy.ValidateHost(target.Host); err != nil {
-		return nil, err
+		return email{}, err
 	}
 	config, err := emailConfig(d.Configuration)
 	if err != nil {
-		return nil, err
+		return email{}, err
 	}
-	return mailer{
+	return email{
 		emailConfiguration: config,
 		implicitTLS:        target.Scheme == "smtps",
 		address:            target.Host,
@@ -157,22 +154,26 @@ func parseEmail(policy *egress.Policy, d Destination) (endpoint[credentialFields
 	}, nil
 }
 
-func (m mailer) bind(_ *egress.Policy, fields credentialFields) (channel, error) {
+func openEmail(policy *egress.Policy, d Destination, fields map[string]json.RawMessage) (channelSend, error) {
+	e, err := parseEmail(policy, d)
+	if err != nil {
+		return nil, err
+	}
 	if err := onlyFields(fields, "username", "password"); err != nil {
 		return nil, err
 	}
-	if len(fields) == 0 {
-		return email{mailer: m}, nil
+	if len(fields) > 0 {
+		username, err := requiredTextField(fields, "username", credentialLimit)
+		if err != nil {
+			return nil, errors.New("email secret requires both username and password or neither")
+		}
+		password, err := requiredTextField(fields, "password", credentialLimit)
+		if err != nil {
+			return nil, errors.New("email secret requires both username and password or neither")
+		}
+		e.auth = smtp.PlainAuth("", username, password, e.hostname)
 	}
-	username, err := requiredTextField(fields, "username", credentialLimit)
-	if err != nil {
-		return nil, errors.New("email secret requires both username and password or neither")
-	}
-	password, err := requiredTextField(fields, "password", credentialLimit)
-	if err != nil {
-		return nil, errors.New("email secret requires both username and password or neither")
-	}
-	return email{mailer: m, auth: smtp.PlainAuth("", username, password, m.hostname)}, nil
+	return e.send, nil
 }
 
 func smtpError(err error) error {

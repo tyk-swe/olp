@@ -33,7 +33,7 @@ type dueAlert struct {
 	ruleID      string
 	subjectKind string
 	subjectID   string
-	windowKind  budgetWindow
+	windowKind  string
 	threshold   int
 	windowID    int64
 	accrued     string

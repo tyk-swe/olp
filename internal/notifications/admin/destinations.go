@@ -36,15 +36,10 @@ type storedDestination struct {
 	SecretConfigured bool                          `json:"secret_configured"`
 }
 
-type secretChange interface{ secretChange() }
-
-type keptSecret struct{}
-
-type newSecret struct{ value []byte }
-
-func (keptSecret) secretChange() {}
-
-func (newSecret) secretChange() {}
+type secretChange struct {
+	replace bool
+	value   []byte
+}
 
 type destinationTarget struct {
 	notifications.Destination
@@ -57,25 +52,25 @@ var destinationPatchFields = map[string]bool{"name": true, "url": true, "type": 
 
 func destinationSecret(typ notifications.DestinationType, raw json.RawMessage) (secretChange, error) {
 	if len(raw) == 0 {
-		return keptSecret{}, nil
+		return secretChange{}, nil
 	}
 	if string(raw) == "null" {
-		return newSecret{}, nil
+		return secretChange{replace: true}, nil
 	}
 	if typ == notifications.DestinationTypeWebhook {
 		var secret string
 		if err := json.Unmarshal(raw, &secret); err != nil {
-			return nil, problem.Invalid("secret", "Use a signing secret string or null.")
+			return secretChange{}, problem.Invalid("secret", "Use a signing secret string or null.")
 		}
 		if secret == "" || len(secret) > signingSecretLimit {
-			return nil, problem.Invalid("secret", "Use a signing secret of 1–1024 bytes.")
+			return secretChange{}, problem.Invalid("secret", "Use a signing secret of 1–1024 bytes.")
 		}
-		return newSecret{[]byte(secret)}, nil
+		return secretChange{replace: true, value: []byte(secret)}, nil
 	}
 	if len(raw) > secretObjectLimit {
-		return nil, problem.Invalid("secret", "The secret object is too large.")
+		return secretChange{}, problem.Invalid("secret", "The secret object is too large.")
 	}
-	return newSecret{raw}, nil
+	return secretChange{replace: true, value: raw}, nil
 }
 
 func parseDestination(input destinationInput) (destinationTarget, error) {
@@ -214,18 +209,17 @@ func patchedConfiguration(patch map[string]json.RawMessage, stored json.RawMessa
 }
 
 func (s *API) checkCreated(target destinationTarget) error {
-	if replaced, ok := target.secret.(newSecret); ok && len(replaced.value) != 0 {
-		return target.Destination.ValidateBinding(&s.egress, replaced.value)
+	if target.secret.replace && len(target.secret.value) != 0 {
+		return target.Destination.ValidateBinding(&s.egress, target.secret.value)
 	}
 	return target.Destination.ValidateEndpoint(&s.egress, target.enabled)
 }
 
 func (s *API) checkPatched(target destinationTarget, secret []byte) error {
-	_, replaced := target.secret.(newSecret)
 	switch {
 	case len(secret) != 0:
 		return target.Destination.ValidateBinding(&s.egress, secret)
-	case replaced || target.Type.RequiresSecret():
+	case target.secret.replace || target.Type.RequiresSecret():
 		return target.Destination.ValidateEndpoint(&s.egress, target.enabled)
 	default:
 		return target.Destination.ValidateBinding(&s.egress, nil)
@@ -233,8 +227,8 @@ func (s *API) checkPatched(target destinationTarget, secret []byte) error {
 }
 
 func (s *API) effectiveSecret(ctx context.Context, tx pgx.Tx, id string, current storedDestination, change secretChange) ([]byte, error) {
-	if replaced, ok := change.(newSecret); ok {
-		return replaced.value, nil
+	if change.replace {
+		return change.value, nil
 	}
 	if !current.SecretConfigured {
 		return nil, nil
@@ -266,11 +260,10 @@ func removeDestination(ctx context.Context, tx pgx.Tx, id string) error {
 }
 
 func (s *API) storeSecretChange(ctx context.Context, tx pgx.Tx, id string, change secretChange) error {
-	replaced, ok := change.(newSecret)
-	if !ok {
+	if !change.replace {
 		return nil
 	}
-	secretID, err := s.storeSecret(ctx, tx, replaced.value)
+	secretID, err := s.storeSecret(ctx, tx, change.value)
 	if err != nil {
 		return err
 	}

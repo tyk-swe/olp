@@ -36,5 +36,3 @@ const (
 	deliveryStatusDelivered deliveryStatus = "delivered"
 	deliveryStatusFailed    deliveryStatus = "failed"
 )
-
-type budgetWindow string

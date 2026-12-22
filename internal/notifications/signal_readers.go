@@ -23,8 +23,6 @@ var errSignalLimit = errors.New("notification signal scope exceeds its bound")
 
 var errSignalUnavailable = errors.New("notification signal source is unavailable")
 
-type signalEvidence interface{ isSignalEvidence() }
-
 type budgetExhaustedEvidence struct {
 	SubjectKind string  `json:"subject_kind"`
 	SubjectID   string  `json:"subject_id"`
@@ -94,16 +92,6 @@ type recoveryEvidence struct {
 	RecoveryReason string `json:"recovery_reason"`
 }
 
-func (budgetExhaustedEvidence) isSignalEvidence()   {}
-func (providerErrorEvidence) isSignalEvidence()     {}
-func (credentialFailureEvidence) isSignalEvidence() {}
-func (routeLatencyEvidence) isSignalEvidence()      {}
-func (workerStaleEvidence) isSignalEvidence()       {}
-func (runtimeInstallEvidence) isSignalEvidence()    {}
-func (circuitEvidence) isSignalEvidence()           {}
-func (retirementEvidence) isSignalEvidence()        {}
-func (recoveryEvidence) isSignalEvidence()          {}
-
 func querySignals(ctx context.Context, tx pgx.Tx, query string, scan func(pgx.Row) (notificationSignal, error), args ...any) ([]notificationSignal, error) {
 	rows, err := tx.Query(ctx, query, args...)
 	if err != nil {
@@ -140,7 +128,7 @@ func scanBudgetExhausted(row pgx.Row) (notificationSignal, error) {
 	}
 	return notificationSignal{
 		subject: kind + ":" + id + ":" + window + ":" + strconv.FormatInt(windowID, 10),
-		reading: observed{active: accruedValue.Cmp(limitValue) >= 0},
+		reading: observedReading(accruedValue.Cmp(limitValue) >= 0),
 		evidence: budgetExhaustedEvidence{
 			SubjectKind: kind, SubjectID: id, SubjectName: name, ProjectID: project,
 			WindowKind: window, WindowID: windowID, Accrued: accrued, Limit: limit,
@@ -201,13 +189,13 @@ func scanCredentialFailure(row pgx.Row, c measuredConfig) (notificationSignal, e
 
 func (c measuredConfig) measure(samples int64, value *string) (reading, error) {
 	if samples < int64(c.MinimumSamples) || value == nil {
-		return unknown{}, nil
+		return reading{}, nil
 	}
 	parsed, err := boundedDecimal(*value, 64, -24)
 	if err != nil {
-		return unknown{}, fmt.Errorf("signal measurement is invalid: %w", err)
+		return reading{}, fmt.Errorf("signal measurement is invalid: %w", err)
 	}
-	return measured{value: parsed, band: c.band}, nil
+	return measuredReading(parsed, c.band), nil
 }
 
 func routeLatencySignals(c latencyConfig) signalReader {
@@ -258,14 +246,17 @@ func scanWorkerStale(row pgx.Row) (notificationSignal, error) {
 	}
 	known, recognized := worker.Parse(task)
 	staleAfter := known.StaleAfter()
-	reading := observation(recognized, seconds.Cmp(decimal.NewFromInt(staleAfter)) > 0)
+	var rdg reading
+	if recognized {
+		rdg = observedReading(seconds.Cmp(decimal.NewFromInt(staleAfter)) > 0)
+	}
 	subject := task
 	if region != "" {
 		subject = "region:" + region + ":" + task
 	}
 	return notificationSignal{
 		subject:  subject,
-		reading:  reading,
+		reading:  rdg,
 		evidence: workerStaleEvidence{Task: task, Region: region, AgeSeconds: age, StaleAfterSeconds: staleAfter},
 	}, nil
 }
@@ -283,7 +274,7 @@ func scanRuntimeInstall(row pgx.Row) (notificationSignal, error) {
 	}
 	return notificationSignal{
 		subject:  instance,
-		reading:  observed{active: failed && desired > installed},
+		reading:  observedReading(failed && desired > installed),
 		evidence: runtimeInstallEvidence{GatewayInstance: instance, DesiredGeneration: desired, InstalledGeneration: installed},
 	}, nil
 }
@@ -313,7 +304,7 @@ func scanCircuit(row pgx.Row, circuits map[string]time.Time) (notificationSignal
 	}
 	return notificationSignal{
 		subject:  provider,
-		reading:  observed{active: open},
+		reading:  observedReading(open),
 		evidence: circuitEvidence{ProviderID: provider, ProviderName: name, Open: open, OpenUntil: openUntil},
 	}, nil
 }
@@ -339,7 +330,7 @@ func scanRetirement(row pgx.Row, c retirementConfig, now time.Time, reference *c
 	model, _, found := reference.Lookup(cmp.Or(vendor, vendors.DefaultFor(kind)), upstream)
 	subject := route + ":" + provider + ":" + upstream
 	if !found || model.Lifecycle == nil || model.Lifecycle.RetiresAt == nil {
-		return notificationSignal{subject: subject, reading: unknown{}}, nil
+		return notificationSignal{subject: subject}, nil
 	}
 	retirement, err := time.Parse(time.DateOnly, string(*model.Lifecycle.RetiresAt))
 	if err != nil {
@@ -347,7 +338,7 @@ func scanRetirement(row pgx.Row, c retirementConfig, now time.Time, reference *c
 	}
 	return notificationSignal{
 		subject: subject,
-		reading: observed{active: !retirement.After(now.AddDate(0, 0, c.LeadDays))},
+		reading: observedReading(!retirement.After(now.AddDate(0, 0, c.LeadDays))),
 		evidence: retirementEvidence{
 			RouteSlug: route, ProjectID: project, ProviderID: provider, ProviderModel: upstream,
 			RetiresAt: model.Lifecycle.RetiresAt, Replacement: model.Lifecycle.Replacement,

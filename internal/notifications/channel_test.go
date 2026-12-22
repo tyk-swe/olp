@@ -30,7 +30,7 @@ func openDestination(typ DestinationType, rawURL, configuration, secret string) 
 	if err != nil {
 		return err
 	}
-	if _, err := kindOf(typ).open(&policy, Destination{Type: typ, URL: rawURL, Configuration: stored}, []byte(secret)); err != nil {
+	if _, err := (Destination{Type: typ, URL: rawURL, Configuration: stored}).open(&policy, []byte(secret)); err != nil {
 		return err
 	}
 	return nil

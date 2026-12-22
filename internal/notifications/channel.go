@@ -12,7 +12,9 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode/utf8"
 
+	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 )
@@ -38,80 +40,99 @@ type Destination struct {
 	Configuration json.RawMessage
 }
 
+const configurationLimit = 4096
+
 var errMalformedCredential = errors.New("credential must be a JSON object")
 
-type signingKey []byte
+type channelSend func(ctx context.Context, s *Sender, m message) error
 
-type credentialFields map[string]json.RawMessage
-
-func readSigningKey(secret []byte) (signingKey, error) {
-	return signingKey(secret), nil
+func DestinationConfiguration(raw json.RawMessage) (json.RawMessage, error) {
+	if len(raw) == 0 || string(raw) == "null" {
+		return json.RawMessage(`{}`), nil
+	}
+	if len(raw) > configurationLimit {
+		return nil, problem.Invalid("configuration", "Use a configuration object of at most 4096 bytes.")
+	}
+	if _, err := decodeObject(raw); err != nil {
+		return nil, problem.Invalid("configuration", "Use a configuration object.")
+	}
+	return raw, nil
 }
 
-func readCredentialFields(secret []byte) (credentialFields, error) {
+func requireEmptyConfig(raw json.RawMessage) error {
+	var empty struct{}
+	return oif.DecodeStrict(raw, &empty)
+}
+
+func (d Destination) checkEndpoint(policy *egress.Policy) error {
+	switch d.Type {
+	case DestinationTypeWebhook:
+		_, err := checkWebhook(policy, d)
+		return err
+	case DestinationTypeSlack, DestinationTypeMsteams, DestinationTypeDiscord:
+		_, err := checkChatOrigin(policy, d)
+		return err
+	case DestinationTypePagerduty:
+		return checkPagerDuty(policy, d)
+	case DestinationTypeEmail:
+		_, err := parseEmail(policy, d)
+		return err
+	default:
+		return errors.New("unsupported destination type")
+	}
+}
+
+func (d Destination) open(policy *egress.Policy, secret []byte) (channelSend, error) {
+	if d.Type == DestinationTypeWebhook {
+		target, err := checkWebhook(policy, d)
+		if err != nil {
+			return nil, err
+		}
+		return func(ctx context.Context, s *Sender, m message) error {
+			return sendWebhook(ctx, s, target, secret, m)
+		}, nil
+	}
 	fields, err := decodeObject(secret)
 	if err != nil {
 		return nil, errMalformedCredential
 	}
-	return fields, nil
-}
-
-type endpoint[C any] interface {
-	bind(policy *egress.Policy, credential C) (channel, error)
-}
-
-type channel interface {
-	send(ctx context.Context, s *Sender, m message) error
-}
-
-type destinationKind interface {
-	check(policy *egress.Policy, d Destination) error
-	open(policy *egress.Policy, d Destination, secret []byte) (channel, error)
-}
-
-type kind[C any] struct {
-	credential func(secret []byte) (C, error)
-	parse      func(policy *egress.Policy, d Destination) (endpoint[C], error)
-}
-
-func (k kind[C]) check(policy *egress.Policy, d Destination) error {
-	_, err := k.parse(policy, d)
-	return err
-}
-
-func (k kind[C]) open(policy *egress.Policy, d Destination, secret []byte) (channel, error) {
-	credential, err := k.credential(secret)
-	if err != nil {
-		return nil, err
-	}
-	endpoint, err := k.parse(policy, d)
-	if err != nil {
-		return nil, err
-	}
-	return endpoint.bind(policy, credential)
-}
-
-func kindOf(typ DestinationType) destinationKind {
-	switch typ {
-	case DestinationTypeWebhook:
-		return kind[signingKey]{readSigningKey, parseWebhook}
+	switch d.Type {
 	case DestinationTypeSlack:
-		return kind[credentialFields]{readCredentialFields, chatRenderer(slackMessage).parse}
+		return openChat(policy, d, fields, slackMessage)
 	case DestinationTypeMsteams:
-		return kind[credentialFields]{readCredentialFields, chatRenderer(teamsMessage).parse}
+		return openChat(policy, d, fields, teamsMessage)
 	case DestinationTypeDiscord:
-		return kind[credentialFields]{readCredentialFields, chatRenderer(discordMessage).parse}
+		return openChat(policy, d, fields, discordMessage)
 	case DestinationTypePagerduty:
-		return kind[credentialFields]{readCredentialFields, parsePagerDuty}
+		return openPagerDuty(policy, d, fields)
 	case DestinationTypeEmail:
-		return kind[credentialFields]{readCredentialFields, parseEmail}
+		return openEmail(policy, d, fields)
 	default:
-		return kind[credentialFields]{readCredentialFields, parseUnsupported}
+		return nil, errors.New("unsupported destination type")
 	}
 }
 
-func parseUnsupported(*egress.Policy, Destination) (endpoint[credentialFields], error) {
-	return nil, errors.New("unsupported destination type")
+func checkWebhook(policy *egress.Policy, d Destination) (string, error) {
+	if err := requireEmptyConfig(d.Configuration); err != nil {
+		return "", err
+	}
+	target, err := policy.ValidateEndpoint(d.URL)
+	if err != nil {
+		return "", err
+	}
+	return target.String(), nil
+}
+
+func sendWebhook(ctx context.Context, s *Sender, target string, key []byte, m message) error {
+	header := make(http.Header)
+	if len(key) != 0 {
+		egress.SignBody(header, key, m.body)
+	}
+	status, _, err := post(ctx, s.webhooks, s.webhookTimeout, target, header, m.body)
+	if err != nil {
+		return err
+	}
+	return statusError(status)
 }
 
 type sendError struct {
@@ -162,11 +183,11 @@ func NewSenderWithWebhookTimeout(policy egress.Policy, timeout time.Duration) *S
 }
 
 func (s *Sender) send(ctx context.Context, d Destination, secret []byte, m message) error {
-	c, err := kindOf(d.Type).open(&s.policy, d, secret)
+	send, err := d.open(&s.policy, secret)
 	if err != nil {
 		return &sendError{invalidDestinationCode, err}
 	}
-	return c.send(ctx, s, m)
+	return send(ctx, s, m)
 }
 
 func sendErrorCode(err error) Failure {
@@ -236,7 +257,7 @@ func statusError(status int) error {
 }
 
 func (d Destination) ValidateEndpoint(policy *egress.Policy, enabled bool) error {
-	if err := kindOf(d.Type).check(policy, d); err != nil {
+	if err := d.checkEndpoint(policy); err != nil {
 		return problem.Invalid("destination", "The destination or its configuration is invalid.")
 	}
 	if enabled && d.Type.RequiresSecret() {
@@ -246,7 +267,7 @@ func (d Destination) ValidateEndpoint(policy *egress.Policy, enabled bool) error
 }
 
 func (d Destination) ValidateBinding(policy *egress.Policy, secret []byte) error {
-	_, err := kindOf(d.Type).open(policy, d, secret)
+	_, err := d.open(policy, secret)
 	if errors.Is(err, errMalformedCredential) {
 		return problem.Invalid("secret", "Use the channel credential object or null.")
 	}
@@ -267,4 +288,67 @@ func (s *Sender) SendTest(ctx context.Context, target Destination, secret []byte
 	}
 	m := message{title: "OLP test notification", body: []byte(body), fields: fields, date: time.Now()}
 	return sendErrorCode(s.send(ctx, target, secret, m))
+}
+
+type envelope struct {
+	Version    int    `json:"version"`
+	DeliveryID string `json:"delivery_id"`
+	Event      Event  `json:"event"`
+	RuleID     string `json:"rule_id"`
+	RuleName   string `json:"rule_name"`
+	DedupKey   string `json:"dedup_key"`
+	Resolved   bool   `json:"resolved"`
+}
+
+type message struct {
+	body     []byte
+	fields   map[string]json.RawMessage
+	title    string
+	dedupKey string
+	resolved bool
+	date     time.Time
+}
+
+func newMessage(body []byte, event Event, ruleName, dedupKey string, resolved bool, date time.Time) (message, error) {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(body, &fields); err != nil {
+		return message{}, err
+	}
+	return newMessageFromFields(body, fields, event, ruleName, dedupKey, resolved, date), nil
+}
+
+func newMessageFromFields(body []byte, fields map[string]json.RawMessage, event Event, ruleName, dedupKey string, resolved bool, date time.Time) message {
+	return message{
+		body:     body,
+		fields:   fields,
+		title:    mentionSafe.Replace(messageTitle(event, ruleName)),
+		dedupKey: dedupKey,
+		resolved: resolved,
+		date:     date,
+	}
+}
+
+func messageTitle(event Event, ruleName string) string {
+	if ruleName == "" {
+		return string(event)
+	}
+	return string(event) + " — " + ruleName
+}
+
+var mentionSafe = strings.NewReplacer("@", "\uFF20", "<", "\u2039", ">", "\u203A")
+
+func truncate(text string, max int) string {
+	if utf8.RuneCountInString(text) <= max {
+		return text
+	}
+	runes := []rune(text)
+	return string(runes[:max-1]) + "…"
+}
+
+func (m message) details() string {
+	raw, err := json.MarshalIndent(m.fields, "", "  ")
+	if err != nil {
+		return "(evidence unavailable)"
+	}
+	return string(raw)
 }
