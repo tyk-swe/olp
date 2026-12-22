@@ -84,14 +84,19 @@ func plan(ctx context.Context, q database.Queryer, directory promotion.Directory
 		return nil, err
 	}
 	at := destination{stored: index(current), projects: directory, names: names}
-	planned, err := promotion.TryMapIndex(desired, func(i int, s Sink) ([]promotion.Item, error) {
-		active := len(current) + len(promotion.Filter(desired[:i+1], at.fresh))
-		return planSink(ctx, q, s, at, active, sealedBinding(bindings, s), vault)
-	})
-	if err != nil {
-		return nil, err
+	active := len(current)
+	var items []promotion.Item
+	for _, s := range desired {
+		if at.fresh(s) {
+			active++
+		}
+		batch, err := planSink(ctx, q, s, at, active, sealedBinding(bindings, s), vault)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, batch...)
 	}
-	return slices.Concat(planned...), nil
+	return items, nil
 }
 
 type binding struct {
@@ -113,11 +118,14 @@ func planSink(ctx context.Context, q database.Queryer, s Sink, at destination, a
 	if err != nil {
 		return nil, err
 	}
-	return slices.Concat(
-		promotion.When(s.Signed && !credential.bound && (!found || current.credential == nil), promotion.Blocker(kind, s.Name, "Supply the destination signing-credential binding.")),
-		promotion.When(!found && active > maxSinks, promotion.Blocker(kind, s.Name, "The destination would exceed 1024 active sinks.")),
-		[]promotion.Item{{Kind: kind, Key: s.Name, Action: action, Detail: detail}},
-	), nil
+	var items []promotion.Item
+	if s.Signed && !credential.bound && (!found || current.credential == nil) {
+		items = append(items, promotion.Blocker(kind, s.Name, "Supply the destination signing-credential binding."))
+	}
+	if !found && active > maxSinks {
+		items = append(items, promotion.Blocker(kind, s.Name, "The destination would exceed 1024 active sinks."))
+	}
+	return append(items, promotion.Item{Kind: kind, Key: s.Name, Action: action, Detail: detail}), nil
 }
 
 func sinkAction(ctx context.Context, q database.Queryer, s Sink, current stored, found bool, credential binding, vault promotion.Vault) (contract.ConfigurationPlanItemAction, error) {

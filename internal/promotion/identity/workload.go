@@ -35,20 +35,26 @@ type catalog struct{ templates, groups []string }
 
 func parseWorkload(fragment nullable.Nullable[[]contract.ConfigurationWorkloadIssuer]) ([]contract.ConfigurationWorkloadIssuer, error) {
 	entries := fragment.GetOrEmpty()
-	if _, repeated := promotion.FirstRepeat(entries, func(issuer contract.ConfigurationWorkloadIssuer) string { return issuer.Issuer }); repeated {
-		return nil, problem.Invalid("workload_issuers", "Issuer URLs must be unique.")
+	seen := make(map[string]struct{}, len(entries))
+	for _, issuer := range entries {
+		if _, dup := seen[issuer.Issuer]; dup {
+			return nil, problem.Invalid("workload_issuers", "Issuer URLs must be unique.")
+		}
+		seen[issuer.Issuer] = struct{}{}
 	}
-	if err := promotion.Every(entries, validIssuer); err != nil {
-		return nil, err
+	for _, issuer := range entries {
+		if err := validIssuer(issuer); err != nil {
+			return nil, err
+		}
 	}
 	return entries, nil
 }
 
 func validIssuer(issuer contract.ConfigurationWorkloadIssuer) error {
-	if err := promotion.Every(issuer.Mappings, func(m contract.ConfigurationWorkloadMapping) error {
-		return problem.ValidateText("workload_issuers", strings.TrimSpace(m.Project), 100)
-	}); err != nil {
-		return err
+	for _, m := range issuer.Mappings {
+		if err := problem.ValidateText("workload_issuers", strings.TrimSpace(m.Project), 100); err != nil {
+			return err
+		}
 	}
 	config, err := configOf(issuer, func(string) (string, error) { return placeholderProject, nil })
 	if err != nil {

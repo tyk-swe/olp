@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/subtle"
 	"reflect"
-	"slices"
 
 	"github.com/tyk-swe/olp/internal/access/contract"
 	"github.com/tyk-swe/olp/internal/mcp/registration"
@@ -31,8 +30,14 @@ func Planner(servers []Server, names promotion.Names, bindings promotion.Binding
 	if len(servers) == 0 {
 		return promotion.Planner{}
 	}
+	var refs []promotion.Ref
+	for _, server := range servers {
+		if bearer := flatten(server.Transport).bearer; bearer != nil {
+			refs = append(refs, *bearer)
+		}
+	}
 	return promotion.Planner{
-		Claims: promotion.BearerClaims(promotion.Compact(promotion.Map(servers, func(server Server) *promotion.Ref { return flatten(server.Transport).bearer }))),
+		Claims: promotion.BearerClaims(refs),
 		Plan: func(ctx context.Context, q database.Queryer, directory promotion.Directory) ([]promotion.Item, error) {
 			return plan(ctx, q, directory, servers, names, bindings, vault)
 		},
@@ -44,19 +49,22 @@ func plan(ctx context.Context, q database.Queryer, directory promotion.Directory
 	if err != nil {
 		return nil, err
 	}
-	plans, err := promotion.TryMap(servers, func(server Server) (planned, error) {
-		return planServer(ctx, q, names, directory, bindings, vault, current(active, directory, server), server)
-	})
-	if err != nil {
-		return nil, err
+	var items, overflow []promotion.Item
+	created := 0
+	for _, server := range servers {
+		p, err := planServer(ctx, q, names, directory, bindings, vault, current(active, directory, server), server)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, p.items...)
+		if p.creates {
+			created++
+			if len(active)+created > maxServers {
+				overflow = append(overflow, promotion.Blocker(kind, server.Name, "The destination would exceed 1024 active MCP servers."))
+			}
+		}
 	}
-	creating := promotion.ConcatMapIndex(servers, func(index int, server Server) []string {
-		return promotion.When(plans[index].creates, server.Name)
-	})
-	overflow := promotion.ConcatMapIndex(creating, func(index int, name string) []promotion.Item {
-		return promotion.When(len(active)+index+1 > maxServers, promotion.Blocker(kind, name, "The destination would exceed 1024 active MCP servers."))
-	})
-	return slices.Concat(promotion.ConcatMap(plans, func(plan planned) []promotion.Item { return plan.items }), overflow), nil
+	return append(items, overflow...), nil
 }
 
 func planServer(ctx context.Context, q database.Queryer, names promotion.Names, directory promotion.Directory, bindings promotion.Bindings, vault promotion.Vault, existing *registration.Definition, server Server) (planned, error) {
@@ -64,21 +72,23 @@ func planServer(ctx context.Context, q database.Queryer, names promotion.Names, 
 		return planned{items: []promotion.Item{promotion.Conflict(kind, server.Name, "The owning project is not declared or present.")}}, nil
 	}
 	flat := flatten(server.Transport)
-	entra := promotion.When(unretainedEntra(flat, existing), promotion.Conflict(kind, server.Name, entraDetail))
-	if flat.delegation != nil && !registration.CanRetainDelegationKey(existing, flat.endpoint, flat.delegation) {
-		return planned{items: slices.Concat(entra, []promotion.Item{promotion.Conflict(kind, server.Name, "Install this server's delegation signing key locally before applying its metadata.")})}, nil
+	var items []promotion.Item
+	if unretainedEntra(flat, existing) {
+		items = append(items, promotion.Conflict(kind, server.Name, entraDetail))
 	}
-	unbound := flat.bearer != nil && bindings[*flat.bearer] == nil && !registration.CanRetainCredential(existing, flat.endpoint)
+	if flat.delegation != nil && !registration.CanRetainDelegationKey(existing, flat.endpoint, flat.delegation) {
+		items = append(items, promotion.Conflict(kind, server.Name, "Install this server's delegation signing key locally before applying its metadata."))
+		return planned{items: items}, nil
+	}
+	if flat.bearer != nil && bindings[*flat.bearer] == nil && !registration.CanRetainCredential(existing, flat.endpoint) {
+		items = append(items, promotion.Blocker(kind, server.Name, "Supply the destination MCP bearer binding."))
+	}
 	action, err := actionOf(ctx, q, bindings, vault, existing, server)
 	if err != nil {
 		return planned{}, err
 	}
-	return planned{
-		items: slices.Concat(entra, promotion.When(unbound, promotion.Blocker(kind, server.Name, "Supply the destination MCP bearer binding.")), []promotion.Item{
-			{Kind: kind, Key: server.Name, Action: action, Detail: planDetail},
-		}),
-		creates: existing == nil,
-	}, nil
+	items = append(items, promotion.Item{Kind: kind, Key: server.Name, Action: action, Detail: planDetail})
+	return planned{items: items, creates: existing == nil}, nil
 }
 
 func absent(names promotion.Names, directory promotion.Directory, name string) bool {

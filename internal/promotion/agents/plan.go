@@ -25,17 +25,26 @@ func Planner(desired []Publication, names promotion.Names, bindings promotion.Bi
 	if len(desired) == 0 {
 		return promotion.Planner{}
 	}
+	var refs []promotion.Ref
+	for _, publication := range desired {
+		refs = append(refs, publication.refs()...)
+	}
 	return promotion.Planner{
-		Claims: promotion.BearerClaims(promotion.ConcatMap(desired, Publication.refs)),
+		Claims: promotion.BearerClaims(refs),
 		Plan: func(ctx context.Context, q database.Queryer, directory promotion.Directory) ([]promotion.Item, error) {
 			labels, err := currentLabels(ctx, q, desired)
 			if err != nil {
 				return nil, err
 			}
-			items, err := promotion.TryMap(desired, func(publication Publication) ([]promotion.Item, error) {
-				return planPublication(ctx, q, names, directory, bindings, publication, labels)
-			})
-			return slices.Concat(items...), err
+			var items []promotion.Item
+			for _, publication := range desired {
+				batch, err := planPublication(ctx, q, names, directory, bindings, publication, labels)
+				if err != nil {
+					return nil, err
+				}
+				items = append(items, batch...)
+			}
+			return items, nil
 		},
 	}
 }
@@ -55,18 +64,21 @@ func planPublication(ctx context.Context, q database.Queryer, names promotion.Na
 		return nil, err
 	}
 	credentials := publication.Kind.bearers()
-	unbound := promotion.ConcatMapIndex([]slot{{credentials.Credential, &publication.Draft, draftOf(current)}, {credentials.PublishedCredential, publication.Published, previous}}, func(index int, slot slot) []promotion.Item {
+	var items []promotion.Item
+	for index, s := range []slot{{credentials.Credential, &publication.Draft, draftOf(current)}, {credentials.PublishedCredential, publication.Published, previous}} {
 		required := index != 1 || !credentials.shared()
-		missing := slot.ref != nil && bindings[*slot.ref] == nil && !reusableCredential(slot.prior, slot.desired)
-		return promotion.When(required && missing, promotion.Blocker(kind, key, "Supply the destination agent bearer credential binding for the declared definition."))
-	})
+		if required && s.ref != nil && bindings[*s.ref] == nil && !reusableCredential(s.prior, s.desired) {
+			items = append(items, promotion.Blocker(kind, key, "Supply the destination agent bearer credential binding for the declared definition."))
+		}
+	}
 	blocked, err := referencesBlocked(ctx, q, publication, current, referenceProject(projectID, present))
 	if err != nil {
 		return nil, err
 	}
-	return slices.Concat(unbound, promotion.When(blocked, promotion.Blocker(kind, key, "Rebind missing immutable destination references explicitly.")), []promotion.Item{
-		{Kind: kind, Key: key, Action: actionOf(current, previous, publication, bindings, labels), Detail: planDetail},
-	}), nil
+	if blocked {
+		items = append(items, promotion.Blocker(kind, key, "Rebind missing immutable destination references explicitly."))
+	}
+	return append(items, promotion.Item{Kind: kind, Key: key, Action: actionOf(current, previous, publication, bindings, labels), Detail: planDetail}), nil
 }
 
 func referencesBlocked(ctx context.Context, q database.Queryer, publication Publication, current *agent.Publication, projectID string) (bool, error) {

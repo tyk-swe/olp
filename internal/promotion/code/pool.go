@@ -55,17 +55,23 @@ func parsePool(e contract.ConfigurationCodePool, accounts []Account) (Pool, erro
 }
 
 func rekey(weights map[string]int64, key func(string) string) map[string]int64 {
-	return promotion.Associate(slices.Collect(maps.Keys(weights)), func(ref string) (string, int64) {
-		return key(ref), weights[ref]
-	})
+	out := make(map[string]int64, len(weights))
+	for ref, weight := range weights {
+		out[key(ref)] = weight
+	}
+	return out
 }
 
 func poolAccounts(e contract.ConfigurationCodePool, accounts []Account) (map[string]int64, error) {
-	weights := rekey(promotion.MapValues(e.Accounts, func(weight int) int64 { return int64(weight) }), parseAccountID)
-	undeclared := func(id string) bool {
-		return !slices.ContainsFunc(accounts, func(a Account) bool { return a.ID == id && strings.EqualFold(a.Project, e.Project) })
+	weights := make(map[string]int64, len(e.Accounts))
+	for ref, weight := range e.Accounts {
+		id := parseAccountID(ref)
+		if id == "" || !slices.ContainsFunc(accounts, func(a Account) bool { return a.ID == id && strings.EqualFold(a.Project, e.Project) }) {
+			return nil, problem.Invalid("code.pools.accounts", "Every account must resolve within the pool project.")
+		}
+		weights[id] = int64(weight)
 	}
-	if len(weights) != len(e.Accounts) || slices.ContainsFunc(slices.Collect(maps.Keys(weights)), undeclared) {
+	if len(weights) != len(e.Accounts) {
 		return nil, problem.Invalid("code.pools.accounts", "Every account must resolve within the pool project.")
 	}
 	return weights, nil

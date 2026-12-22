@@ -2,7 +2,6 @@ package code
 
 import (
 	"context"
-	"maps"
 	"slices"
 	"strings"
 
@@ -42,10 +41,7 @@ type routeInput struct {
 	published *frozen
 }
 
-func parseRoute(e contract.ConfigurationCodeRoute, prior []contract.ConfigurationCodeRoute, accounts []Account, pools []Pool, names promotion.Names, deps provider.Deps) (Route, error) {
-	if slices.ContainsFunc(prior, func(other contract.ConfigurationCodeRoute) bool { return other.Slug == e.Slug }) {
-		return Route{}, problem.Invalid("code.routes.slug", "Use distinct route slugs.")
-	}
+func parseRoute(e contract.ConfigurationCodeRoute, accounts []Account, pools []Pool, names promotion.Names, deps provider.Deps) (Route, error) {
 	draft := Route{ID: e.Id.String(), Project: e.Project, Slug: e.Slug, Draft: policyOf(e.Draft)}
 	if err := draft.validPolicy(draft.Draft, accounts, pools); err != nil {
 		return Route{}, err
@@ -96,7 +92,12 @@ func (r Route) validConnections(accounts []Account, pools []Pool) error {
 	}
 	members := pools[at].Accounts
 	frozen := func(name string) bool {
-		return slices.ContainsFunc(slices.Collect(maps.Keys(r.Published.Connections)), func(frozen string) bool { return strings.EqualFold(frozen, name) })
+		for conn := range r.Published.Connections {
+			if strings.EqualFold(conn, name) {
+				return true
+			}
+		}
+		return false
 	}
 	for name := range r.Published.Connections {
 		if !slices.ContainsFunc(accounts, func(a Account) bool { _, member := members[a.ID]; return member && strings.EqualFold(a.Provider, name) }) {
@@ -112,26 +113,31 @@ func (r Route) validConnections(accounts []Account, pools []Pool) error {
 }
 
 func (r Route) credentialRefs() []string {
-	targets := func(policy Policy) []string {
-		return slices.Collect(func(yield func(string) bool) {
-			for _, target := range policy.paidTargets() {
-				if !yield(target.CredentialRef) {
-					return
-				}
-			}
-		})
+	var refs []string
+	for _, target := range r.Draft.paidTargets() {
+		refs = append(refs, target.CredentialRef)
 	}
 	if r.Published == nil {
-		return targets(r.Draft)
+		return refs
 	}
-	return slices.Concat(targets(r.Draft), targets(r.Published.Policy), slices.Concat(promotion.Map(slices.Collect(maps.Values(r.Published.PaidConnections)), PaidConnection.credentialRefs)...))
+	for _, target := range r.Published.Policy.paidTargets() {
+		refs = append(refs, target.CredentialRef)
+	}
+	for _, paid := range r.Published.PaidConnections {
+		refs = append(refs, paid.credentialRefs()...)
+	}
+	return refs
 }
 
 func (r Route) keyRefs() []string {
 	if r.Published == nil {
-		return []string{}
+		return nil
 	}
-	return slices.Concat(promotion.Map(slices.Collect(maps.Values(r.Published.PaidConnections)), PaidConnection.keyRefs)...)
+	var refs []string
+	for _, paid := range r.Published.PaidConnections {
+		refs = append(refs, paid.keyRefs()...)
+	}
+	return refs
 }
 
 func renderRoute(r Route) (contract.ConfigurationCodeRoute, error) {

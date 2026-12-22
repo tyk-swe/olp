@@ -71,14 +71,16 @@ func (p planning) planEntry(ctx context.Context, q database.Queryer, entry Entry
 	if err != nil {
 		return nil, err
 	}
-	return slices.Concat(
-		promotion.When(unknownProject(entry, directory), promotion.Blocker(contract.ConfigurationPlanItemKindProvider, entry.Name, "project_unknown")),
-		plugin,
-		[]promotion.Item{provider},
-		networkItems(entry, existing, p.bindings),
-		billing,
-		slots,
-	), nil
+	var items []promotion.Item
+	if unknownProject(entry, directory) {
+		items = append(items, promotion.Blocker(contract.ConfigurationPlanItemKindProvider, entry.Name, "project_unknown"))
+	}
+	items = append(items, plugin...)
+	items = append(items, provider)
+	items = append(items, networkItems(entry, existing, p.bindings)...)
+	items = append(items, billing...)
+	items = append(items, slots...)
+	return items, nil
 }
 
 func unknownProject(entry Entry, directory promotion.Directory) bool {

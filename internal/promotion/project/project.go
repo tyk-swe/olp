@@ -2,18 +2,21 @@ package project
 
 import (
 	"cmp"
+	"context"
 	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/tyk-swe/olp/internal/access/contract"
 	"github.com/tyk-swe/olp/internal/domain/attribution"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
-
-	"github.com/tyk-swe/olp/internal/access/contract"
 	"github.com/tyk-swe/olp/internal/identity/authority"
+	"github.com/tyk-swe/olp/internal/platform/database"
+	"github.com/tyk-swe/olp/internal/projects"
 	"github.com/tyk-swe/olp/internal/promotion"
+	"github.com/tyk-swe/olp/internal/routes/catalog"
 )
 
 const maxProjects = 100
@@ -95,7 +98,7 @@ func (p Project) normalized() (Project, error) {
 }
 
 func validate(projects []Project, routes []contract.ConfigurationRouteEntry) error {
-	first := promotion.FirstIndex(projects, func(p Project) string { return strings.ToLower(p.Name) })
+	seen := make(map[string]struct{}, len(projects))
 	for i, project := range projects {
 		if err := project.validate(routes); err != nil {
 			return err
@@ -104,9 +107,11 @@ func validate(projects []Project, routes []contract.ConfigurationRouteEntry) err
 		if err := problem.ValidateText(field, project.Name, 100); err != nil {
 			return err
 		}
-		if first[strings.ToLower(project.Name)] != i {
+		key := strings.ToLower(project.Name)
+		if _, dup := seen[key]; dup {
 			return problem.Invalid(field, "Project names must be unique.")
 		}
+		seen[key] = struct{}{}
 	}
 	return nil
 }
@@ -157,4 +162,87 @@ func sortedMembers(members []string) []string {
 
 func byName(a, b Project) int {
 	return cmp.Or(cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)), cmp.Compare(a.Name, b.Name))
+}
+
+type Current struct {
+	ID           string
+	Name         string
+	Organization *string
+	Policies     projects.Policies
+	Catalog      catalog.Publication
+}
+
+type State struct {
+	projects []Current
+	byName   map[string]Current
+}
+
+func Read(ctx context.Context, q database.Queryer) (State, error) {
+	stored, err := projects.ReadProjectPolicies(ctx, q)
+	if err != nil {
+		return State{}, err
+	}
+	publications, err := catalog.ReadPublications(ctx, q)
+	if err != nil {
+		return State{}, err
+	}
+	current := promotion.Map(stored, func(project projects.ProjectPolicies) Current {
+		return Current{ID: project.ID, Name: project.Name, Organization: project.Organization, Policies: project.Policies, Catalog: publications[project.ID]}
+	})
+	sorted := slices.SortedFunc(slices.Values(current), func(a, b Current) int { return byName(Project{Name: a.Name}, Project{Name: b.Name}) })
+	return State{projects: sorted, byName: promotion.Index(sorted, func(project Current) string { return strings.ToLower(project.Name) })}, nil
+}
+
+func (s State) Project(name string) (Current, bool) {
+	current, ok := s.byName[strings.ToLower(name)]
+	return current, ok
+}
+
+func (s State) Projects() []Project {
+	return promotion.Map(s.projects, Current.exported)
+}
+
+func (c Current) exported() Project {
+	return Project{
+		Name:                c.Name,
+		Organization:        c.Organization,
+		EndUserDefaults:     defaults(c.Policies.EndUser),
+		EndUserTemplate:     template(c.Policies.EndUser),
+		Attribution:         c.Policies.Attribution,
+		RouteGroups:         sortedGroups(c.Policies.RouteGroups),
+		Budget:              c.Policies.Budget,
+		Templates:           templates(c.Policies.Templates),
+		AttributionBudgets:  c.Policies.AttributionBudgets,
+		PublicCatalog:       c.Catalog.Enabled,
+		PublicCatalogPrices: c.Catalog.PricesPublic,
+	}
+}
+
+func defaults(policy *authority.EndUserPolicy) *authority.AdmissionLimits {
+	if policy == nil {
+		return nil
+	}
+	return &policy.Defaults
+}
+
+func template(policy *authority.EndUserPolicy) *string {
+	if policy == nil {
+		return nil
+	}
+	return policy.LimitTemplate
+}
+
+func templates(current authority.LimitTemplates) *authority.LimitTemplates {
+	if len(current) == 0 {
+		return nil
+	}
+	return &current
+}
+
+func ReadDirectory(ctx context.Context, q database.Queryer) (promotion.Directory, error) {
+	names, err := projects.ReadProjectNames(ctx, q)
+	if err != nil {
+		return promotion.Directory{}, err
+	}
+	return promotion.DirectoryOf(names), nil
 }

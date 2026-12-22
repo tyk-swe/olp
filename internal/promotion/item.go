@@ -30,22 +30,24 @@ func Result(digest string, items []Item) contract.ConfigurationPlanResponse {
 	sorted := slices.SortedFunc(slices.Values(items), func(a, b Item) int {
 		return cmp.Or(cmp.Compare(a.Kind, b.Kind), cmp.Compare(a.Key, b.Key), cmp.Compare(a.Action, b.Action), cmp.Compare(a.Detail, b.Detail))
 	})
-	return contract.ConfigurationPlanResponse{
-		Digest: digest,
-		Actions: collect(sorted, func(action contract.ConfigurationPlanItemAction) bool {
-			return action != contract.ConfigurationPlanItemActionConflict && action != contract.ConfigurationPlanItemActionBlocker
-		}),
-		Conflicts: collect(sorted, func(action contract.ConfigurationPlanItemAction) bool {
-			return action == contract.ConfigurationPlanItemActionConflict
-		}),
-		Blockers: collect(sorted, func(action contract.ConfigurationPlanItemAction) bool {
-			return action == contract.ConfigurationPlanItemActionBlocker
-		}),
+	actions := []contract.ConfigurationPlanItem{}
+	conflicts := []contract.ConfigurationPlanItem{}
+	blockers := []contract.ConfigurationPlanItem{}
+	for _, item := range sorted {
+		entry := contract.ConfigurationPlanItem{Kind: item.Kind, Key: item.Key, Action: item.Action, Detail: item.Detail}
+		switch item.Action {
+		case contract.ConfigurationPlanItemActionConflict:
+			conflicts = append(conflicts, entry)
+		case contract.ConfigurationPlanItemActionBlocker:
+			blockers = append(blockers, entry)
+		default:
+			actions = append(actions, entry)
+		}
 	}
-}
-
-func collect(items []Item, keep func(contract.ConfigurationPlanItemAction) bool) []contract.ConfigurationPlanItem {
-	return Map(Filter(items, func(item Item) bool { return keep(item.Action) }), func(item Item) contract.ConfigurationPlanItem {
-		return contract.ConfigurationPlanItem{Kind: item.Kind, Key: item.Key, Action: item.Action, Detail: item.Detail}
-	})
+	return contract.ConfigurationPlanResponse{
+		Digest:    digest,
+		Actions:   actions,
+		Conflicts: conflicts,
+		Blockers:  blockers,
+	}
 }

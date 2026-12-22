@@ -35,21 +35,17 @@ type Claim struct {
 func ParseBindings(request contract.ConfigurationPromotionRequest) (Bindings, error) {
 	sealed := ptr.Value(request.SecretBindings)
 	external := ptr.Value(request.ExternalCredentialBindings)
-	if slices.ContainsFunc(slices.Collect(maps.Keys(external)), func(ref string) bool { _, ok := sealed[ref]; return ok }) {
-		return nil, problem.Invalid("external_credential_bindings", "A reference cannot also have a plaintext binding.")
+	bindings := make(Bindings, len(sealed)+len(external))
+	for ref, secret := range sealed {
+		bindings[Ref(ref)] = Sealed{Secret: secret}
 	}
-	return maps.Collect(func(yield func(Ref, Credential) bool) {
-		for ref, secret := range sealed {
-			if !yield(Ref(ref), Sealed{Secret: secret}) {
-				return
-			}
+	for ref, reference := range external {
+		if _, conflict := sealed[ref]; conflict {
+			return nil, problem.Invalid("external_credential_bindings", "A reference cannot also have a plaintext binding.")
 		}
-		for ref, reference := range external {
-			if !yield(Ref(ref), External{Reference: storeReference(reference)}) {
-				return
-			}
-		}
-	}), nil
+		bindings[Ref(ref)] = External{Reference: storeReference(reference)}
+	}
+	return bindings, nil
 }
 
 func BearerClaims(refs []Ref) []Claim {
@@ -57,36 +53,37 @@ func BearerClaims(refs []Ref) []Claim {
 }
 
 func (b Bindings) HasExternal() bool {
-	return slices.ContainsFunc(slices.Collect(maps.Values(b)), func(credential Credential) bool {
-		_, external := credential.(External)
-		return external
-	})
+	for _, credential := range b {
+		if _, external := credential.(External); external {
+			return true
+		}
+	}
+	return false
 }
 
 func Claimed(bindings Bindings, claims []Claim) error {
-	for _, ref := range slices.Sorted(maps.Keys(bindings)) {
-		if err := accept(bindings[ref], acceptsFor(claims, ref)); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func acceptsFor(claims []Claim, ref Ref) []func(Credential) error {
-	matching := Filter(claims, func(claim Claim) bool { return claim.Ref == ref })
-	return Map(matching, func(claim Claim) func(Credential) error { return claim.Accept })
-}
-
-func accept(credential Credential, checks []func(Credential) error) error {
-	if len(checks) == 0 {
-		if _, external := credential.(External); external {
-			return externalRefused()
-		}
+	if len(bindings) == 0 {
 		return nil
 	}
-	for _, check := range checks {
-		if err := check(credential); err != nil {
-			return err
+	byRef := make(map[Ref][]func(Credential) error, len(bindings))
+	for _, claim := range claims {
+		if _, bound := bindings[claim.Ref]; bound {
+			byRef[claim.Ref] = append(byRef[claim.Ref], claim.Accept)
+		}
+	}
+	for _, ref := range slices.Sorted(maps.Keys(bindings)) {
+		credential := bindings[ref]
+		checks := byRef[ref]
+		if len(checks) == 0 {
+			if _, external := credential.(External); external {
+				return externalRefused()
+			}
+			continue
+		}
+		for _, check := range checks {
+			if err := check(credential); err != nil {
+				return err
+			}
 		}
 	}
 	return nil

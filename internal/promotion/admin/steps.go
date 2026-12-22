@@ -55,7 +55,6 @@ func (s *API) applySections(r *http.Request, tx pgx.Tx, p authz.Principal, d des
 	before, err := promotion.Apply(ctx, tx, p,
 		install.MFAApplier(d.installation),
 		org.Applier(d.organizations),
-		install.TimeZoneApplier(d.installation),
 		install.BudgetApplier(d.installation),
 		project.PlacementApplier(d.projects),
 	)
@@ -144,16 +143,18 @@ func refusedPlan(plan contract.ConfigurationPlanResponse) notApplicable {
 }
 
 func planned(ctx context.Context, q database.Queryer, directory promotion.Directory, planners []promotion.Planner) ([]promotion.Item, error) {
-	batches, err := promotion.TryMap(planners, func(planner promotion.Planner) ([]promotion.Item, error) {
+	var items []promotion.Item
+	for _, planner := range planners {
 		if planner.Plan == nil {
-			return nil, nil
+			continue
 		}
-		return planner.Plan(ctx, q, directory)
-	})
-	if err != nil {
-		return nil, err
+		batch, err := planner.Plan(ctx, q, directory)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, batch...)
 	}
-	return slices.Concat(batches...), nil
+	return items, nil
 }
 
 func drifted(ctx context.Context, q database.Queryer, directory promotion.Directory, expected *string) ([]promotion.Item, error) {

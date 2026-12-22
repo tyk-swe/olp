@@ -15,6 +15,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/guardrails"
+	"github.com/tyk-swe/olp/internal/guardrails/credential"
 	"github.com/tyk-swe/olp/internal/guardrails/definition"
 	"github.com/tyk-swe/olp/internal/guardrails/external"
 	"github.com/tyk-swe/olp/internal/platform/database"
@@ -54,8 +55,13 @@ func parseGuardrails(entries []contract.ConfigurationGuardrail) ([]Guardrail, er
 	if err != nil {
 		return nil, err
 	}
-	if _, repeated := promotion.FirstRepeat(parsed, guardrailKey); repeated {
-		return nil, problem.Invalid("guardrails", invalidGuardrails)
+	seen := make(map[portable]struct{}, len(parsed))
+	for _, g := range parsed {
+		k := guardrailKey(g)
+		if _, dup := seen[k]; dup {
+			return nil, problem.Invalid("guardrails", invalidGuardrails)
+		}
+		seen[k] = struct{}{}
 	}
 	return parsed, nil
 }
@@ -94,7 +100,13 @@ func renderGuardrail(g Guardrail) (contract.ConfigurationGuardrail, error) {
 }
 
 func claims(definitions []Guardrail) []promotion.Claim {
-	return slices.Concat(promotion.Map(definitions, func(g Guardrail) []promotion.Claim { return promotion.Map(g.credentials, claim) })...)
+	var out []promotion.Claim
+	for _, g := range definitions {
+		for _, r := range g.credentials {
+			out = append(out, claim(r))
+		}
+	}
+	return out
 }
 
 func claim(r reference) promotion.Claim {
@@ -242,4 +254,56 @@ func normalizeJSON(raw json.RawMessage) ([]byte, bool) {
 	}
 	encoded, err := json.Marshal(value)
 	return encoded, err == nil
+}
+
+func CredentialApplier(desired Section, bindings promotion.Bindings, vault promotion.Vault, directory promotion.Directory) promotion.Applier {
+	return promotion.Configure(func(ctx context.Context, tx pgx.Tx, p authz.Principal) error {
+		for _, g := range desired.Guardrails {
+			if len(g.credentials) == 0 {
+				continue
+			}
+			project, err := projectID(directory, g.Project)
+			if err != nil {
+				return err
+			}
+			if err := p.Project(project, authz.Change); err != nil {
+				return err
+			}
+			for _, r := range g.credentials {
+				if err := ensureCredential(ctx, tx, p, vault, bindings[r.ref], project, r.ref); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	})
+}
+
+func ensureCredential(ctx context.Context, tx pgx.Tx, p authz.Principal, vault promotion.Vault, binding promotion.Credential, project *string, ref promotion.Ref) error {
+	_, found, err := credential.FindID(ctx, tx, project, string(ref))
+	if err != nil || found {
+		return err
+	}
+	sealed, ok := binding.(promotion.Sealed)
+	if !ok {
+		return problem.Invalid("secret_bindings", unboundCredential)
+	}
+	_, err = credential.Create(ctx, tx, vault.Keys, vault.Installation, credential.New{ProjectID: project, Name: string(ref), Secret: []byte(sealed.Secret), CreatedBy: p.UserID()})
+	return err
+}
+
+type resolver func(string) (string, error)
+
+func credentialID(ctx context.Context, q database.Queryer, project *string) resolver {
+	return func(name string) (string, error) {
+		id, found, err := credential.FindID(ctx, q, project, name)
+		if err == nil && !found {
+			return "", problem.Invalid("secret_bindings", unboundCredential)
+		}
+		return id, err
+	}
+}
+
+func credentialName(ctx context.Context, q database.Queryer) resolver {
+	return func(id string) (string, error) { return credential.Name(ctx, q, id) }
 }

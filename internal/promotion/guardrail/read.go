@@ -114,11 +114,16 @@ func readPlatform(ctx context.Context, q database.Queryer, registry *guardrails.
 	if err != nil {
 		return Section{}, err
 	}
-	return Section{
-		Guardrails:  definitions,
-		Policies:    declared,
-		Attachments: slices.Concat(promotion.Filter(attachments, func(a Attachment) bool { _, replaced := staged[routeSlot(a)]; return !replaced }), slices.Collect(maps.Values(staged))),
-	}, nil
+	merged := make([]Attachment, 0, len(attachments)+len(staged))
+	for _, a := range attachments {
+		if _, replaced := staged[routeSlot(a)]; !replaced {
+			merged = append(merged, a)
+		}
+	}
+	for _, a := range staged {
+		merged = append(merged, a)
+	}
+	return Section{Guardrails: definitions, Policies: declared, Attachments: merged}, nil
 }
 
 func policyName(registry *guardrails.Registry, r publication.NamedPolicyRevision) (named, error) {
