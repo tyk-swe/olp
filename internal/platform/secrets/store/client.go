@@ -136,12 +136,9 @@ func (r *Resolver) azureToken(ctx context.Context, host string) (string, error) 
 		r.azure = credential
 	}
 	r.mu.Unlock()
-	scope := "https://vault.azure.net/.default"
-	switch {
-	case strings.HasSuffix(host, ".vault.usgovcloudapi.net"):
-		scope = "https://vault.usgovcloudapi.net/.default"
-	case strings.HasSuffix(host, ".vault.azure.cn"):
-		scope = "https://vault.azure.cn/.default"
+	scope, ok := azureVaultScope(host)
+	if !ok {
+		return "", ErrUnavailable
 	}
 	token, err := credential.GetToken(ctx, policy.TokenRequestOptions{Scopes: []string{scope}})
 	if err != nil || token.Token == "" {
@@ -150,9 +147,28 @@ func (r *Resolver) azureToken(ctx context.Context, host string) (string, error) 
 	return token.Token, nil
 }
 
+var azureVaultName = regexp.MustCompile(`^[a-z][a-z0-9-]{1,22}[a-z0-9]$`)
+
+func azureVaultScope(host string) (string, bool) {
+	lower := strings.ToLower(host)
+	for _, cloud := range [...]struct{ suffix, scope string }{
+		{".vault.azure.net", "https://vault.azure.net/.default"},
+		{".vault.usgovcloudapi.net", "https://vault.usgovcloudapi.net/.default"},
+		{".vault.azure.cn", "https://vault.azure.cn/.default"},
+	} {
+		if name, ok := strings.CutSuffix(lower, cloud.suffix); ok && azureVaultName.MatchString(name) {
+			return cloud.scope, true
+		}
+	}
+	return "", false
+}
+
 func azureResource(raw, kind string, versioned bool) (*url.URL, error) {
 	u, err := url.Parse(raw)
-	if err != nil || u.Scheme != "https" || u.User != nil || u.Hostname() == "" || u.RawQuery != "" || u.Fragment != "" || u.RawPath != "" {
+	if err != nil || u.Scheme != "https" || u.User != nil || u.Opaque != "" || u.Port() != "" || u.Hostname() == "" || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.RawPath != "" {
+		return nil, ErrUnavailable
+	}
+	if _, ok := azureVaultScope(u.Hostname()); !ok {
 		return nil, ErrUnavailable
 	}
 	parts := strings.Split(strings.TrimPrefix(u.Path, "/"), "/")

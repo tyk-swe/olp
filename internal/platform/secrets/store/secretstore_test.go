@@ -136,3 +136,37 @@ func TestUnwrapAcceptsOnlyA256BitKey(t *testing.T) {
 		}
 	}
 }
+
+func TestAzureRejectsNonVaultHosts(t *testing.T) {
+	version := strings.Repeat("a", 32)
+	for _, valid := range []string{
+		"https://my-vault.vault.azure.net/secrets/api-key",
+		"https://MyVault01.vault.usgovcloudapi.net/secrets/api-key",
+		"https://vault123.vault.azure.cn/secrets/api-key",
+	} {
+		ref := Reference{Store: "azure", SecretID: valid, Version: version}
+		if err := ref.Validate(); err != nil {
+			t.Errorf("Validate(%q) = %v, want nil", valid, err)
+		}
+	}
+	for _, invalid := range []string{
+		"https://attacker.example/secrets/api-key",
+		"https://a.b.vault.azure.net/secrets/api-key",
+		"https://my-vault.vault.azure.net:8443/secrets/api-key",
+		"https://127.0.0.1/secrets/api-key",
+		"https://my-vault.vault.azure.net./secrets/api-key",
+		"https://vault.azure.net/secrets/api-key",
+	} {
+		ref := Reference{Store: "azure", SecretID: invalid}
+		if err := ref.Validate(); err == nil {
+			t.Errorf("Validate(%q) succeeded, want error", invalid)
+		}
+		if _, err := New(egress.Policy{Strict: true}, func(string) string { return "" }).Resolve(t.Context(), ref); err == nil {
+			t.Errorf("Resolve(%q) succeeded, want error", invalid)
+		}
+		key := WrappedKey{Store: "azure", KeyID: strings.Replace(invalid, "/secrets/", "/keys/", 1) + "/" + version, Ciphertext: "abcd"}
+		if err := key.Validate(); err == nil {
+			t.Errorf("WrappedKey.Validate(%q) succeeded, want error", key.KeyID)
+		}
+	}
+}

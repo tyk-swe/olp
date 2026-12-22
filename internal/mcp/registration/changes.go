@@ -67,9 +67,19 @@ func inputLimits(in Input) routing.ToolLimits {
 		ptr.Or(in.PerKeyCallsPerMinute, routing.DefaultToolCallsPerMinute), ptr.Or(in.PerKeyMaxConcurrency, routing.DefaultToolMaxConcurrency))
 }
 
+func CanRetainCredential(previous *Definition, endpoint string) bool {
+	return previous != nil && previous.CredentialID != nil && previous.Endpoint == endpoint
+}
+
 func (s *Server) saveCredential(ctx context.Context, tx pgx.Tx, in Input, current *Definition, material []byte) (*string, error) {
 	if len(in.Credential) == 0 && current != nil {
-		return current.CredentialID, nil
+		if current.CredentialID == nil {
+			return nil, nil
+		}
+		if CanRetainCredential(current, in.Endpoint) {
+			return current.CredentialID, nil
+		}
+		return nil, problem.Invalid("credential", "Supply a new bearer credential or null when changing the MCP endpoint.")
 	}
 	if len(material) == 0 {
 		return nil, nil

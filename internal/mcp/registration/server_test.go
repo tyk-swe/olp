@@ -171,3 +171,45 @@ func TestLimitsUpdateKeepsDisabledRegistration(t *testing.T) {
 		t.Fatalf("limits update changed registration, enabled = %t", *prepared.Enabled)
 	}
 }
+
+func TestCredentialAndDelegationRetention(t *testing.T) {
+	t.Parallel()
+	credID, keyID := "cred-1", "key-1"
+	previous := &Definition{
+		Endpoint:        "https://mcp.example/v1",
+		CredentialID:    &credID,
+		DelegationKeyID: &keyID,
+		Delegation:      &routing.MCPDelegation{Issuer: "https://issuer.example", Audience: "mcp"},
+	}
+	if !CanRetainCredential(previous, "https://mcp.example/v1") {
+		t.Fatal("expected credential retention when endpoint is unchanged")
+	}
+	if CanRetainCredential(previous, "https://attacker.example/v1") {
+		t.Fatal("must not retain credential when endpoint changes")
+	}
+	s := &Server{}
+	if _, err := s.saveCredential(t.Context(), nil, Input{Endpoint: "https://attacker.example/v1"}, previous, nil); err == nil {
+		t.Fatal("saveCredential retained credential across endpoint change")
+	}
+	if got, err := s.saveCredential(t.Context(), nil, Input{Endpoint: "https://attacker.example/v1", Credential: json.RawMessage("null")}, previous, nil); err != nil || got != nil {
+		t.Fatalf("explicit null credential on endpoint change = (%v, %v), want (nil, nil)", got, err)
+	}
+	if !CanRetainDelegationKey(previous, "https://mcp.example/v1", &routing.MCPDelegation{Issuer: "https://issuer.example", Audience: "mcp"}) {
+		t.Fatal("expected delegation key retention when endpoint, issuer, and audience are unchanged")
+	}
+	for _, mutated := range []struct {
+		endpoint string
+		del      *routing.MCPDelegation
+	}{
+		{"https://attacker.example/v1", &routing.MCPDelegation{Issuer: "https://issuer.example", Audience: "mcp"}},
+		{"https://mcp.example/v1", &routing.MCPDelegation{Issuer: "https://evil-issuer.example", Audience: "mcp"}},
+		{"https://mcp.example/v1", &routing.MCPDelegation{Issuer: "https://issuer.example", Audience: "evil-aud"}},
+	} {
+		if CanRetainDelegationKey(previous, mutated.endpoint, mutated.del) {
+			t.Fatalf("retained delegation key for mutated config %+v", mutated)
+		}
+		if _, err := s.saveDelegationKey(t.Context(), nil, Input{Endpoint: mutated.endpoint, Delegation: mutated.del}, previous); err == nil {
+			t.Fatalf("saveDelegationKey retained key for mutated config %+v", mutated)
+		}
+	}
+}
