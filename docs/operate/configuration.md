@@ -72,6 +72,10 @@ The tables show binary defaults. Compose and Helm override several of them. For 
 
 ### External secret and ambient variables
 
+For Azure Key Vault, use the [vault URL for your cloud](external-secrets.md#azure-key-vault-urls).
+Secret reads and key unwraps use the provider egress policy and refuse redirects.
+The `OLP_VAULT_*` settings below apply only to HashiCorp Vault.
+
 When resolving external secrets or workload-identity wrapped master keys from HashiCorp Vault (`internal/platform/secrets/store/vault.go`), OLP reads four dedicated environment variables rather than storing Vault access tokens in database references.
 
 | Variable | Default | Purpose |

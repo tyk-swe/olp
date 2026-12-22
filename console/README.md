@@ -196,11 +196,12 @@ Features and routes import any of them.
 kind of resource. `domain/projects/` covers projects, project members and the
 signed-in user's project memberships, and it is the example to copy.
 
-| File          | Holds                                                                                       |
-| ------------- | ------------------------------------------------------------------------------------------- |
-| `api.ts`      | The read calls, schema-derived types and query keys, including their shared root            |
-| `queries.ts`  | One `queryOptions` factory for each shared query                                            |
-| Other modules | Pickers, the option sources that `EntityPicker` takes and selections over what reads return |
+Keep the read calls, schema-derived types, query keys and `queryOptions`
+factories in the entity's [`api.ts`](src/lib/domain/projects/api.ts).
+Put pickers and selection helpers beside it. For example, the
+[provider API](src/lib/domain/providers/api.ts) uses separate query keys for
+a page of enabled models and the models already selected in the route
+editor. This keeps selected targets visible across searches and page changes.
 
 Writes stay in the feature that owns the resource, and so does a read that only
 that feature runs. A feature imports domain files directly, so a domain folder

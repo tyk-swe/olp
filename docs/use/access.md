@@ -220,7 +220,12 @@ Aggregate USD budgets supplement organization, key, group, end-user, route, attr
 
 `GET` and `PUT /api/v1/budgets/installation` need global `read` and `settings` respectively. `/api/v1/projects/{project_id}/budget` needs project visibility for reads or `keys` plus project-manager authority for writes. Writes use an ETag and an explicit `policy` object or `null`, with exact-decimal `daily_cost_limit`, `weekly_cost_limit`, `monthly_cost_limit` and `cost_basis`. The `cost_basis` field is `cost` (the default, what the provider bills) or `charge` (what the consumer owes under its rate card, as covered in [pricing](../operate/pricing.md#rate-cards-and-charge)). Reports show live and retained spend plus monthly unpriced attempts on the enforced basis. Supply-side caps, including spend caps, connection limits and slot limits, always measure provider cost and do not take a consumer charge basis.
 
-Every boundary reserves before dispatch and refunds on later refusal. Exhaustion returns `429 budget_exhausted`, and unknown balances return 503 until reconstruction completes. Settlement replaces estimates with actual cost. Missing or stale pricing reserves nothing and unpriced attempts accrue zero USD, so these limits do not act as exact invoice caps. Calendar windows and stable ledger owners survive cap removal.
+Every boundary reserves before dispatch and refunds on later refusal. Exhaustion returns `429 budget_exhausted`, and unknown balances return 503 until reconstruction completes. Settlement replaces estimates with actual cost. Missing or stale pricing reserves nothing. [Unpriced attempts](../operate/pricing.md#completeness-and-unpriced-attempts) add nothing to accrued cost and still count as unpriced. These limits cannot guarantee an invoice cap. Calendar windows and stable ledger owners survive cap removal.
+
+For `503 cost_accounting_incomplete`, inspect **Cost admission accounting**
+under **Health → Request metadata** and [check for accounting gaps](../operate/operations.md#accounting-delivery-and-shutdown).
+If accounting is ready, check outstanding work for the affected owner.
+Raising a budget cannot restore missing usage evidence.
 
 Portable project `budget` omission or `null` clears the budget. `installation_budget` omission or `null` preserves the existing budget, while an empty object clears it. Changed project caps need `keys`, and changed installation caps need `settings`, in addition to `configure`.
 
@@ -290,7 +295,7 @@ Portable issuer definitions need installation `access` for export, plan, apply a
 
 ### Delegating an API key to a workload agent
 
-To approve a workload agent for short-lived delegation (`olpd_`) or member consent (`olpc_`), set `agent_principal: true` on its workload mapping with an exact `/sub` match plus an exact `/client_id`, `/azp`, or `/appid` match. See [agent delegation and pausing](agents.md#agent-delegation-and-pausing) for the `POST /v1/delegations`, `POST /v1/delegation-consents`, and pair-budget lifecycle.
+To approve a workload agent for short-lived delegation (`olpd_`) or member consent (`olpc_`), set `agent_principal: true` on its workload mapping with an exact `/sub` match plus an exact `/client_id`, `/azp`, or `/appid` match. See [agent delegation and pausing](agents.md#agent-delegation-and-pausing) for the `POST /v1/delegations`, `POST /api/v1/delegation-consents`, and pair-budget lifecycle.
 
 ## Organizations
 

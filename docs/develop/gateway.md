@@ -42,7 +42,7 @@ and the [cost reservation tests](../../internal/gateway/kernel/cost_reservation_
 
 ## Wiring a surface
 
-`kernel.New` constructs the execution services. `gateway.Register` uses the assembly once to wire the model catalog, shared resource HTTP service and protocol handlers. Each surface declares its dependencies next to its registration function. See `surface/anthropic/surface.go` for a surface that serves both inference and retained resources. Pass a function when a handler only needs one operation. The playground receives the member generation function and a response limit. The probe worker receives a generation function, the clock, logging, release access and quota admission.
+[`kernel.New`](../../internal/gateway/kernel/assembly.go) returns a `kernel.Assembly`. Its exported fields give surfaces access to the services they need. The private `core` connects the kernel services to each other. `gateway.Register` uses the assembly once to wire the model catalog, shared resource HTTP service and protocol handlers. Each surface declares its dependencies next to its registration function. See `surface/anthropic/surface.go` for a surface that serves both inference and retained resources. Pass a function when a handler only needs one operation. The playground receives the member generation function and a response limit. The probe worker receives a generation function, the clock, logging, release access and quota admission.
 
 `cmd/olp` supplies the workflow tools and run store at startup. The tool executor uses the same guardrail evaluator as inference. The inference handler, standalone evaluator and playground share the admission pool. The process keeps `Services` for fleet health, provider connection reuse, credential refresh notifications and shadow shutdown. A separate instance serves probes.
 
@@ -135,7 +135,7 @@ Successful inference, cache-hit, media, native and retained operations are eligi
 
 `X-OLP-Client-Contract: chat-reasoning-v1` opts Chat Completions clients into
 [stateless replay](../use/clients.md#stateless-chat-reasoning). The
-[ordinary gateway](../../internal/gateway/kernel/reasoning.go) and
+[ordinary gateway](../../internal/gateway/kernel/attempt.go) and
 [code mode](../../internal/gateway/code/translate_request.go) supply their
 own account identities to the same replay implementation. A detected loss
 before commitment sets `X-OLP-Reasoning-State: dropped`. For streams that
@@ -144,6 +144,14 @@ have already sent headers, inspect `olp_reasoning_state_dropped_total`.
 ## Diagnostics
 
 One content-free terminal envelope records request, actor, route, release, commitment, outcome, status, timing, observed usage and attempt identities and classes. Prompts, outputs, tools, headers and credentials never enter it. Management serves provider health, readiness, request and usage history, and media job metadata together with operator refresh, content download and delete actions.
+
+For opt-in [payload capture](../operate/observability.md#payload-capture),
+[`protocols/capture`](../../internal/domain/protocols/capture/) extracts native
+response fields. `Response` handles unary bodies. For streams, `Stream.Push`
+collects fragments by native identity and `Finish` checks completion before
+releasing any content to the [export collector](../../internal/export/capture/collector.go).
+The collector owns policy expiry, redaction and queue admission. A failed
+capture leaves the delivered bytes and usage accounting alone.
 
 Deferred financial events capture original submission separately from actual HTTP delivery, and delayed usage does not rewrite the immediate terminal log. See [accounting delivery](../operate/operations.md#accounting-delivery-and-shutdown) for durable completeness and shutdown. Keep health and metrics private, and note that `olp health-probe` fails unless ready. Deterministic [tests](../../tests/README.md) do not constitute live-provider proof.
 
@@ -165,7 +173,10 @@ Each operation supplies the effective request parameters, context demand and
 `bounded_cost` ordering requires these inputs before ranking. When a request
 can defer preparation, the gateway prepares the first eligible target and
 checks later targets as it reaches them. The gateway rechecks live credential authority and capacity
-before dispatch. A preview presents the same plan without acquiring leases.
+before dispatch. A [preview](../use/routing.md#explain-and-observe) runs the
+planner on the published release without acquiring leases. The responding
+process reports its local sequence separately and leaves live credential
+eligibility unchecked.
 
 The request ID, accounting ID, client address, start time and release are fixed at entry. A client-supplied ID is echoed, while durable usage uses the gateway's own ID. Body measurements and the first binding of a caller credential are separate from that identity. A route transition replaces the prepared requests, affinity, selector, credential generation and remaining route budget together. The original route, request deadline, attempt history and spend survive the transition.
 
@@ -212,7 +223,15 @@ concurrency reservations and still consume their own tool counters.
 | `internal/gateway/code`, `code/sessions.Store`, `limits` | Dispatch, durable conversation pinning, admission and settlement, hard token budgets | One `MarkDispatched` per attributed attempt, atomic initial rebinding only after proven nonexecution, no replay of accepted or ambiguous work |
 | `code/client`, `code/admin`, `code/sessions/accounts.Authorizer` | Generated client configuration, project authority, upstream credential construction | Generated configuration never contains an OLP or vendor key |
 
-`gateway/code/attempt.go` shares dispatch, observations, settlement and workload binding across HTTP, SSE and WebSockets. Transport files own copying and handshakes, `transport.go` shares endpoint credentials, `internal/requestpolicy/refusal.go` maps and writes refusal responses, and `forwarder.go` records refusals. `accounts.Authorizer` implements the `gateway/code.Authorizer` interface, checking frozen plugin configuration plus current grant and credential eligibility before delegating credential construction to the adapter. The forwarder validates the principal, credential header and extra single-valued headers before dispatch. Upgrade alone does not admit a generation, so the gateway reauthorizes each generation and retains the credential generation used at handshake for upstream refusals.
+`gateway/code/attempt.go` shares dispatch, observations, settlement and workload binding across HTTP, SSE and WebSockets. Transport files own copying and handshakes, `transport.go` shares endpoint credentials, [`requestpolicy`](../../internal/gateway/code/internal/requestpolicy/refusal.go) maps and writes refusal responses, and `forwarder.go` records refusals. `accounts.Authorizer` implements the `gateway/code.Authorizer` interface, checking frozen plugin configuration plus current grant and credential eligibility before delegating credential construction to the adapter. The forwarder validates the principal, credential header and extra single-valued headers before dispatch. Upgrade alone does not admit a generation, so the gateway reauthorizes each generation and retains the credential generation used at handshake for upstream refusals.
+
+For paid HTTP dispatch without a runner,
+[`safePaidResponse`](../../internal/gateway/code/paid_meter.go) decodes SSE
+before scrubbing native failure events. An unsupported encoding fails with
+`502 code_upstream_error_invalid`. A non-EOF decoder error closes the pipe
+with an error and stops forwarding, including any buffered partial frame.
+[Regression tests](../../internal/gateway/code/paid_meter_test.go) cover
+compressed failure events and oversized frames.
 
 `code/client` owns client and model reachability and renderers using the published revision. `internal/code/admin` checks project authority, gets account offers from `internal/code/sessions` and returns the generated client configuration. Console editors own typed payloads and validation and use shared mutation intent, cancellation and stale-callback fences. Secrets clear on abandonment.
 

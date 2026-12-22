@@ -230,6 +230,11 @@ commitment reconciliation independently. This provenance applies when
 generating or restating a dataset, and existing exported artifacts are not
 rebuilt solely because raw detail expired. Check
 `metadata.Recency.DatasetInstanceComplete` before consuming a revision.
+
+For a dataset with `ingestion_gap`, check the export day against the
+[accounting loss evidence](operations.md#accounting-delivery-and-shutdown).
+The live `cost_admission` status covers active budget windows. It can return
+to `ready` while an older export day still has missing records.
 Unpriced cost, uncharged usage on a charge basis, incomplete attempts and
 unsettled commitments can also make a dataset incomplete.
 

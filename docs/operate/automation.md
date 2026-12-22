@@ -171,13 +171,19 @@ The published endpoint nests the route or native request under `operation`.
 
 ```sh
 olp api simulate_routing --body-file preview.json |
-  jq '.[] | {attempt, eligible, reason, requested_output_tokens}'
+  jq '.[] | {attempt, eligible, reason, requested_output_tokens, preview}'
 ```
 
 For the quickstart route, expect an eligible attempt with
 `requested_output_tokens` set to 64. A numbered attempt identifies a
 planned dispatch. A shadow target can be eligible without a number. See [routing previews](../use/routing.md#explain-and-observe)
 for the effect of selectors, fallbacks and token estimates.
+
+Compare `preview.published_sequence` with `preview.local_installed_sequence`.
+The second value can be null and describes only the responding process.
+Even when both match, `live_eligibility_checked` is false. Check the serving
+gateway's [installed generation and authority age](operations.md#metric-aggregation-and-incidents)
+before diagnosing a difference between a preview and a live request.
 
 ### Provider and credential-slot lifecycle
 
@@ -265,6 +271,13 @@ Promotion artifacts never export API keys, users, tokens, usage, audit rows, med
 
 `GET /api/v1/configuration/export`, `POST /api/v1/configuration/plan`, and `POST /api/v1/configuration/apply` (requiring `Idempotency-Key`, with optional `expected_digest` for destination drift fencing that the saved-plan CLI supplies automatically) all require global `configure` and all-project authority, plus feature-specific scopes (`access`, `settings`, `keys`, `manage_organization`) whenever a section includes them. Validation rejects unknown fields, cross-project targets, undeclared bindings, and secrets over 64 KiB. Promotion uses creation defaults for omitted fidelity. Generation routes default to `transformed`, other routes to `strict`. Send `{"mode":"strict"}` to keep native execution on generation routes. Explicit `null` selects strict. Imported providers stage as dirty drafts with declared capabilities, imported routes stage unactivated without changing the active runtime generation, and missing projects assign the applying actor as manager. Unchanged prices are no-ops while changed prices publish a new revision with past effective times rebased to apply time. In `discounts`, listing multiplier `"1"` ends that scope's discount, and in `rate_cards`, publishing `markup` `"1"` with no `prices` entries neutralizes a listed card, while omitted entries stay untouched.
 
+For `mcp_servers`, bind the destination bearer through `--bindings-file` if
+the server needs one and the endpoint is new or changed. OLP can reuse a
+saved bearer only for the same endpoint. For delegated identity, first
+[install the signing key locally](../use/agents.md#delegated-tool-identity)
+on the destination with the intended endpoint, issuer and audience. A mismatch
+creates a plan conflict. Run the plan again after correcting the registration.
+
 For `code` sections, enroll or configure destination providers first and bind exported references to destination UUIDs through `code_bindings` (`credentials`, `users`, `api_keys`). Subscription principals come from enrolled destination credentials, paid credentials and limits must match the destination's live slot configuration, and pools and budgets match by same-project artifact reference, deterministic UUIDv5 identity, or unique natural match.
 
 Apply commits all sections, audit and replay together. It advances authority
@@ -292,7 +305,7 @@ olp config apply --plan-file plan.json \
   --idempotency-key DEPLOYMENT_KEY
 ```
 
-`--file` accepts the export envelope or its `document` object. Secret bindings (`--bindings-file`) map artifact credential references to secret strings (static provider secrets, `billing_import` credentials, and managed sink signing keys). External bindings (`--external-bindings-file`) map credential references to destination-specific external secret references (see [external secrets](external-secrets.md#configuration-promotion)). Code bindings (`--code-bindings-file`) map exported code-mode references to destination UUIDs. All binding files are sent only to the destination and are **never saved in the plan**, so supply the same binding files at both stages. The console **Import & export** tab under Settings clears entered secrets whenever the artifact changes.
+`--file` accepts the export envelope or its `document` object. Secret bindings (`--bindings-file`) map artifact credential references to secret strings (static provider secrets, MCP bearers, `billing_import` credentials and managed sink signing keys). External bindings (`--external-bindings-file`) map credential references to destination-specific external secret references (see [external secrets](external-secrets.md#configuration-promotion)). Code bindings (`--code-bindings-file`) map exported code-mode references to destination UUIDs. All binding files are sent only to the destination and are **never saved in the plan**, so supply the same binding files at both stages. The console **Import & export** tab under Settings clears entered secrets whenever the artifact changes.
 
 Saved plans use CLI format version 1 and are capped at 32 MiB. They record the
 destination origin and `destination_digest`, `external_bindings_digest`,

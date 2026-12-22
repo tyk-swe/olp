@@ -26,7 +26,7 @@ This template ships `main.go` without test files. Add unit tests beside
 reactor.
 
 ```sh
-GOOS=wasip1 GOARCH=wasm CGO_ENABLED=0 go build -trimpath -buildvcs=false -buildmode=c-shared -o plugin.wasm .
+GOOS=wasip1 GOARCH=wasm CGO_ENABLED=0 GOFLAGS= go build -mod=readonly -trimpath -buildvcs=false -buildmode=c-shared -o plugin.wasm .
 ```
 
 Building with `-trimpath -buildvcs=false` makes the module's digest

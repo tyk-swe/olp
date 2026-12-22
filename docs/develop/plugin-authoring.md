@@ -79,13 +79,38 @@ path out of published modules. Build a WASI preview 1 reactor with the
 checkout's Go toolchain.
 
 ```sh
-GOOS=wasip1 GOARCH=wasm CGO_ENABLED=0 go build -trimpath -buildvcs=false -buildmode=c-shared -o plugin.wasm .
+GOOS=wasip1 GOARCH=wasm CGO_ENABLED=0 GOFLAGS= go build -mod=readonly -trimpath -buildvcs=false -buildmode=c-shared -o plugin.wasm .
 ```
 
 A module built without `-buildmode=c-shared` is a WASI command, which OLP
 refuses. In **Plugins**, select `plugin.wasm` under **Upload a plugin module**
 and choose **Install plugin**. Review the declared origins before
 [approving a build](../use/plugins.md#reviewing-and-approving).
+
+### Verify an indexed plugin
+
+A change to a shared Go dependency can change a plugin's digest even when
+its manifest and version stay the same. Run these commands from the repository
+root with the [project toolchain](../../CONTRIBUTING.md).
+
+```sh
+modules=$(mktemp -d)
+go run ./cmd/pluginindex check "$modules"
+```
+
+The check builds the newest release of each [indexed plugin](../use/plugins.md#reviewed-plugin-index)
+and writes matching modules into the temporary directory. For a changed build,
+commit the source first so `pluginindex entry` records the correct revision.
+For example, inspect the Codex module with
+
+```sh
+go run ./cmd/pluginindex entry internal/code/auth/codex/plugin
+```
+
+Review the digest, size, ABI, profiles and origins. Add the reviewed release
+at the front of the plugin's `releases` list, preserve earlier releases and
+update `published_at`. Run `make catalog-sign` for the development signature,
+review the resulting diff and rerun `make check-go`.
 
 ## Templates
 

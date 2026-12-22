@@ -20,6 +20,11 @@ Gateways install each generation atomically and keep serving the previous genera
 
 Use **Health** to compare desired and installed generations. A ready gateway can still report degraded diagnostics. Check [accounting completeness](operate/operations.md#accounting-delivery-and-shutdown) separately before relying on spend reports.
 
+A [routing preview](use/routing.md#explain-and-observe) evaluates the published
+release. The process serving the preview may still be installing it. A
+preview can explain static exclusions, while the serving gateway checks
+current credentials, quotas and key authority at dispatch.
+
 ## Organizations, projects, and identity
 
 Organizations group projects at one level. Organization managers and viewers inherit access to those projects. Projects can own providers, routes and API keys. Some resources, including retrieval bindings and code-mode pools, require a project.

@@ -182,6 +182,13 @@ jobs, epoch counts and recovery counters independently of serving. Failed
 queries leave their counts unknown. Admission checks for cost budgets read
 the underlying accounting evidence and still fail closed when it is missing.
 
+[ReadBudgetHealth](../../internal/usage/completeness/budget_health.go) supplies
+both the admission check and the [readiness fields](../operate/operations.md#accounting-delivery-and-shutdown).
+It considers local loss before checkpointing and durable loss across regions.
+A gap with no reliable owner affects all cost budgets. The latest end among
+the overlapping day, week and month windows determines when that loss ages
+out. Per-owner balances and pending debits are checked separately.
+
 ## Retained generation accounting
 
 `resources.Lifecycle` owns creation replay, dispatch fences, uncertain

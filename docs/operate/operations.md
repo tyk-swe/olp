@@ -68,11 +68,31 @@ In-flight holds can return HTTP 429 below displayed spend and lapse at deadline 
 
 ## Accounting delivery and shutdown
 
-On **Health**, look under **Request metadata** for **Cost admission accounting**. The readiness field `cost_admission` reports the result of the same accounting check used for cost budgets. A healthy consumer can coexist with an `accounting_gap`. For a gap, `cost_gap_window` identifies the affected calendar period that ends last and `cost_gap_until` shows its end. Acknowledging an epoch records that someone reviewed it. The gap still counts until it falls outside all active windows. New losses can extend this period.
+On **Health**, look under **Request metadata** for **Cost admission accounting**.
+With a [management token](automation.md#connect-the-cli) that has `read`, inspect
+the same fields through `GET /api/v1/health/ready` or the CLI.
+
+```sh
+olp api management_readiness |
+  jq '{cost_admission, cost_gap_window, cost_gap_until, request_metadata_consumer}'
+```
+
+| `cost_admission` | What to check |
+| --- | --- |
+| `ready` | Check per-owner balances, outstanding work and holds if requests still fail. |
+| `accounting_gap` | Compare the affected budget period with [stream loss evidence](#request-metadata-stream-loss). A healthy consumer can coexist with a gap. |
+| `producer_unavailable` | Check stale gateway epochs and stream write retries. |
+| `consumer_unavailable` | Inspect regional checkpoints and the age of pending and undelivered entries. |
+| `unknown` | Diagnostic evidence is unavailable. Check the readiness collector and database connectivity. |
+| `not_configured` | This process has no shared limiter. Check the [Valkey configuration](deployment.md#shared-valkey-and-workers). |
+
+When the loss time is known, `cost_gap_window` identifies the affected calendar
+period that ends last and `cost_gap_until` shows its end. Both fields can be
+null when the loss time is unknown. Acknowledging an epoch records the review.
+The gap still counts until it falls outside all active windows. New losses
+can extend this period.
 
 ![Request metadata and cost admission accounting in Health](../images/cost-admission-health.png)
-
-For `producer_unavailable`, check stale gateway epochs and stream write retries. For `consumer_unavailable`, inspect regional checkpoints and backlog age. `unknown` means diagnostic evidence is unavailable. `not_configured` means this process has no shared limiter. A result of `ready` still leaves per-owner holds and limits to be checked on admission.
 
 Every caller, playground, and probe terminal event is content-free. Each producing process holds an 8,192-event nonblocking buffer feeding the installation's Valkey stream. Buffer overflow checkpoints local loss so other replicas can refuse incomplete cost admission. Never store prompts, outputs, tools, raw headers, cookies, or uploads, and keep provider names, route slugs, and labels free of secrets.
 

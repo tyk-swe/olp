@@ -24,7 +24,7 @@ This template ships `main.go` without test files. Once you add your unit tests
 and verify them, build the WebAssembly reactor.
 
 ```sh
-GOOS=wasip1 GOARCH=wasm CGO_ENABLED=0 go build -trimpath -buildvcs=false -buildmode=c-shared -o plugin.wasm .
+GOOS=wasip1 GOARCH=wasm CGO_ENABLED=0 GOFLAGS= go build -mod=readonly -trimpath -buildvcs=false -buildmode=c-shared -o plugin.wasm .
 ```
 
 ## Before you install it

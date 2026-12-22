@@ -30,3 +30,18 @@ func BenchmarkApplySorted(b *testing.B) {
 		})
 	}
 }
+
+func BenchmarkApplyMessageEdit(b *testing.B) {
+	const message = `{"role":"user","content":[{"type":"text","text":"hello"}]}`
+	doc, err := ParseJSONString(`{"messages":[`+strings.Repeat(message+",", 999)+message+`]}`, Limits{})
+	if err != nil {
+		b.Fatal(err)
+	}
+	changes := []Change{{Pointer: "/messages/999/content/0/text", Value: `"updated"`, Origin: ExplicitTransform, Reason: "edit"}}
+	b.ReportAllocs()
+	for b.Loop() {
+		if _, err := Apply(doc, changes); err != nil {
+			b.Fatal(err)
+		}
+	}
+}

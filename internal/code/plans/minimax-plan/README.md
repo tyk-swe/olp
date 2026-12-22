@@ -42,7 +42,7 @@ documents `ANTHROPIC_BASE_URL` set to `https://api.minimax.io/anthropic` with
 Build the confined plugin from the repository root:
 
 ```sh
-GOOS=wasip1 GOARCH=wasm CGO_ENABLED=0 go build -trimpath -buildvcs=false -buildmode=c-shared -o minimax-plan.wasm ./internal/code/plans/minimax-plan
+GOOS=wasip1 GOARCH=wasm CGO_ENABLED=0 GOFLAGS= go build -mod=readonly -trimpath -buildvcs=false -buildmode=c-shared -o minimax-plan.wasm ./internal/code/plans/minimax-plan
 ```
 
 Install it through `POST /api/v1/plugins` with `Content-Type: application/wasm`,

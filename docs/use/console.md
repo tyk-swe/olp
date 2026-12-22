@@ -30,6 +30,12 @@ Open **Requests** and select a request to compare the final status with each pro
 
 If **Usage** reports unpriced traffic, check the applicable [price revision](../operate/pricing.md) and the request's usage evidence. Inspect **Data pipeline details** for pending acknowledgements or lag before reconciling totals.
 
+If a key with available budget gets `cost_accounting_incomplete`, open
+**Health → Request metadata**. Check **Cost admission accounting** alongside
+consumer health. An accounting gap can outlast the backlog. The
+[runbook](../operate/operations.md#accounting-delivery-and-shutdown) explains
+how to read the affected window and its end time.
+
 ## Playground
 
 Open **Playground** (`/playground`) to try an active route. Basic generation runs under your signed-in session. For a strict route, use the supported public client with an authorized inference key. The available controls depend on the operation and include native unary requests, audio translation, negotiated tool workflows and realtime tracing.
@@ -53,7 +59,7 @@ In **Settings -> General**, installation-wide settings administrators can set th
 
 ## Model catalog
 
-When adding a route target, use **Find provider models** to search by provider, display name or upstream model. **Next** and **Previous** move through one page at a time. Selected models stay available as the search changes. The editor resolves up to 64 selected model IDs separately through the same scoped inventory endpoint.
+When [adding a route target](routing.md#find-route-targets), use **Find provider models** to search by provider, display name or upstream model. **Next** and **Previous** move through one page at a time. Selected models stay available as the search changes. The editor resolves up to 64 selected model IDs separately through the same scoped inventory endpoint.
 
 ![A selected target in the route editor after a model search](../images/route-model-picker.png)
 

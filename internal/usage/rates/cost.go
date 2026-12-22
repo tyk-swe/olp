@@ -10,9 +10,8 @@ import (
 )
 
 const (
-	costDigits     = 12
-	mediaDigits    = 6
-	quotientDigits = costDigits + 6
+	costDigits  = 12
+	mediaDigits = 6
 )
 
 var (
@@ -26,14 +25,9 @@ var (
 	halfCostUnit     = new(big.Int).Quo(costUnit, bigTwo)
 	perMillion       = big.NewInt(1_000_000)
 	maxCostUnits     = new(big.Int).Sub(new(big.Int).Exp(bigTen, big.NewInt(24), nil), bigOne)
-	pow10Table       = func() [quotientDigits + 1]*big.Int {
-		var t [quotientDigits + 1]*big.Int
-		t[0] = bigOne
-		for i := 1; i < len(t); i++ {
-			t[i] = new(big.Int).Mul(t[i-1], bigTen)
-		}
-		return t
-	}()
+	oneHundred       = big.NewInt(100)
+	scale16Threshold = new(big.Int).Mul(costUnit, big.NewInt(101*10_000))
+	scale12Threshold = new(big.Int).Mul(scale16Threshold, big.NewInt(10_000))
 )
 
 var (
@@ -259,61 +253,29 @@ func (s *rateSet) outputCharge(u usage.AttemptUsage, collect tokenCollector, cha
 	return s.chargeShares(shares[:], collect, charge)
 }
 
-// quotient divides a charge in units of 10^-12 by a million the way PostgreSQL's
-// numeric division does, returning units of 10^-18. The result is exact when
-// the quotient scale PostgreSQL selects reaches eighteen places, and rounded
-// half up at that scale otherwise.
+// quotient divides a nonnegative charge in 10^-12 units by a million,
+// returning 10^-18 units with PostgreSQL numeric division's rounding.
+//
+// In base 10000 the divisor has leading digit 100 and weight 1. The
+// quotient weight reaches 0 when the numerator reaches 101 * 10000,
+// then 1 at 101 * 10000². Below the first threshold the selected scale
+// is at least 20, so the division is exact. The other scales are 16 and
+// 12 (the numerator's scale is the floor). Compare the scaled integers
+// directly to avoid formatting every charge as decimal text.
 func quotient(charge *big.Int) *big.Int {
-	if charge.Sign() == 0 {
+	if charge.Cmp(scale16Threshold) < 0 {
 		return charge
 	}
-	scale := quotientScale(charge)
-	if scale >= quotientDigits {
-		return charge
+	unit := oneHundred
+	if charge.Cmp(scale12Threshold) >= 0 {
+		unit = perMillion
 	}
-	unit := pow10Table[quotientDigits-scale]
 	var remainder big.Int
 	charge.QuoRem(charge, unit, &remainder)
 	if remainder.Lsh(&remainder, 1).Cmp(unit) >= 0 {
 		charge.Add(charge, bigOne)
 	}
 	return charge.Mul(charge, unit)
-}
-
-// quotientScale is numeric_div's select_div_scale for a numerator holding
-// charge x 10^-12 and a divisor of one million. PostgreSQL stores numerics in
-// base 10000: the quotient keeps sixteen significant digits, estimated from the
-// base-10000 weight and leading digit of each operand, and never fewer digits
-// than the numerator's own twelve.
-func quotientScale(charge *big.Int) int {
-	var buf [64]byte
-	digits := charge.Append(buf[:0], 10)
-	var weight, leading int
-	if len(digits) > costDigits {
-		// The integer part has len-12 digits, grouped by four from the point.
-		integer := len(digits) - costDigits
-		weight = (integer - 1) / 4
-		leading = atoiBytes(digits[:integer-4*weight])
-	} else {
-		pad := costDigits - len(digits)
-		group := pad / 4
-		weight = -(group + 1)
-		leading = atoiBytes(digits[:(group+1)*4-pad])
-	}
-	// A million is the base-10000 digit 100 at weight 1.
-	quotientWeight := weight - 1
-	if leading <= 100 {
-		quotientWeight--
-	}
-	return min(max(16-quotientWeight*4, costDigits), 1000)
-}
-
-func atoiBytes(digits []byte) int {
-	value := 0
-	for _, b := range digits {
-		value = value*10 + int(b-'0')
-	}
-	return value
 }
 
 func (r *priceRates) maximumWindow() *big.Int {

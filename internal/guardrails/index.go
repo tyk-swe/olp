@@ -56,22 +56,15 @@ func (r *Registry) Compile() (*Index, error) {
 	if err != nil {
 		return nil, err
 	}
-	keyAttachments := 0
-	for _, a := range r.Attachments {
-		if a.Scope == guardrail.KeyScope {
-			keyAttachments++
-		}
-	}
 	index := &Index{
 		scopes:        map[scopeID][]compiledEntry{},
 		keys:          map[string]*keyEntries{},
-		keyProjects:   make(map[string]string, keyAttachments),
 		organizations: maps.Clone(r.ProjectOrganizations),
 		policies:      policies,
 		credentials:   defs.credentials,
 		plugins:       defs.plugins,
 	}
-	if err := index.indexAttachments(r.Attachments, r.Policies, r.ProjectOrganizations, keyAttachments); err != nil {
+	if err := index.indexAttachments(r.Attachments, r.Policies, r.ProjectOrganizations); err != nil {
 		return nil, err
 	}
 	return index, nil
@@ -128,16 +121,26 @@ func compilePolicies(rawPolicies map[string]PolicyRevision, rawDefs map[string]R
 	return policies, nil
 }
 
-func (i *Index) indexAttachments(attachments []Attachment, policies map[string]PolicyRevision, projectOrgs map[string]string, keyAttachments int) error {
+func (i *Index) indexAttachments(attachments []Attachment, policies map[string]PolicyRevision, projectOrgs map[string]string) error {
 	seen := make(map[string]bool, len(attachments))
-	sorted := slices.Clone(attachments)
-	slices.SortFunc(sorted, compareAttachments)
-	totalEntries := 0
-	for _, a := range sorted {
+	sorted := make([]*Attachment, len(attachments))
+	// Size the installation-wide ownership index once and each project's
+	// policy map only for the key attachments in that project.
+	keysPerProject := make(map[string]int)
+	totalEntries, totalKeys := 0, 0
+	for j := range attachments {
+		a := &attachments[j]
+		sorted[j] = a
+		if a.Scope == guardrail.KeyScope {
+			totalKeys++
+			keysPerProject[policies[a.PolicyRevisionID].ProjectID]++
+		}
 		if policy := i.policies[a.PolicyRevisionID]; policy != nil {
 			totalEntries += len(policy.entries)
 		}
 	}
+	slices.SortFunc(sorted, compareAttachments)
+	i.keyProjects = make(map[string]string, totalKeys)
 	slab := make([]compiledEntry, 0, totalEntries)
 	for _, a := range sorted {
 		if !guardrail.ValidIdentifier(a.ID) || seen[a.ID] || a.Order < 0 {
@@ -148,7 +151,7 @@ func (i *Index) indexAttachments(attachments []Attachment, policies map[string]P
 		if !ok {
 			return errors.New("guardrail attachment has no policy revision")
 		}
-		if err := validateAttachmentScope(a, p, projectOrgs); err != nil {
+		if err := validateAttachmentScope(*a, p, projectOrgs); err != nil {
 			return err
 		}
 		if a.Scope == guardrail.KeyScope {
@@ -158,7 +161,7 @@ func (i *Index) indexAttachments(attachments []Attachment, policies map[string]P
 			i.keyProjects[a.ScopeID] = p.ProjectID
 		}
 		if policy := i.policies[p.ID]; policy != nil {
-			slab = i.attach(a, Placement{a.Scope, a.ScopeID, p.ProjectID, p.PolicyID, p.ID}, policy.entries, slab, keyAttachments)
+			slab = i.attach(*a, Placement{a.Scope, a.ScopeID, p.ProjectID, p.PolicyID, p.ID}, policy.entries, slab, keysPerProject)
 		}
 	}
 	return nil
@@ -195,11 +198,11 @@ type keyEntries struct {
 	maxTimeoutMS int64
 }
 
-func (i *Index) attach(a Attachment, placement Placement, entries []compiledEntry, slab []compiledEntry, keyHint int) []compiledEntry {
+func (i *Index) attach(a Attachment, placement Placement, entries []compiledEntry, slab []compiledEntry, keysPerProject map[string]int) []compiledEntry {
 	if a.Scope == guardrail.KeyScope {
 		keys := i.keys[placement.ProjectID]
 		if keys == nil {
-			keys = &keyEntries{entries: make(map[string][]compiledEntry, keyHint)}
+			keys = &keyEntries{entries: make(map[string][]compiledEntry, keysPerProject[placement.ProjectID])}
 			i.keys[placement.ProjectID] = keys
 		}
 		var updated []compiledEntry

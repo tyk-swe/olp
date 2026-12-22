@@ -169,3 +169,23 @@ func TestCostBoundWithComponents(t *testing.T) {
 		t.Fatalf("windowless CostBound = %q, %v, want 9.01", got.String(), ok)
 	}
 }
+
+func TestCostPerMillionRounding(t *testing.T) {
+	t.Parallel()
+	// Price one token of each kind. A division can round before the two
+	// charges are added and the final amount is rounded for storage.
+	for _, tc := range []struct{ input, output, want string }{
+		{"1009999.000000499950", "0", "1.009999"},
+		{"1010000.000000499950", "0", "1.010000000001"},
+		{"10099999999.000000300000", "0.000000300000", "10099.999999000001"},
+		{"10100000000.000000300000", "0.000000300000", "10100"},
+	} {
+		price := NewRoutingPrice(RoutingPrice{Price: Price{TokenRates: TokenRates{
+			InputPerMillion: rate(tc.input), OutputPerMillion: rate(tc.output),
+		}}})
+		got, ok := price.Cost(usageOf(1, 1), settledAt, true, nil)
+		if !ok || got.String() != tc.want {
+			t.Errorf("Cost(%s, %s) = %s, %v, want %s", tc.input, tc.output, got, ok, tc.want)
+		}
+	}
+}

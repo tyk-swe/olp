@@ -63,6 +63,12 @@ and audit records, while its `testGuardrailPluginPins` helper verifies that a
 confined guardrail plugin digest pinned by an active or retired guardrail
 definition refuses uninstall with `plugin_pinned`. Run it as part of
 `./scripts/test-e2e.sh api -run TestManagementIsolationSweep/guardrail_journey`.
+
+Run `go test -count=1 ./internal/domain/protocols/capture ./internal/export/capture`
+for native stream assembly, terminal validation, redaction and delivery limits.
+The [capture matrix](../../internal/domain/protocols/characterization_capture_test.go)
+runs in the parent `./internal/domain/protocols` package.
+
 The [capture journey](../../tests/e2e/capture_journey_test.go) enables capture,
 sets, updates and clears policy expiry in UTC, and verifies the audit rows.
 Check delivery to a sink, the `capture.delivered` audit event and the console

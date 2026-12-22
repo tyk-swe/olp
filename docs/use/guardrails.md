@@ -56,6 +56,12 @@ Create a policy with `POST /api/v1/guardrail-policies` pinning activated definit
 
 Attachments evaluate additively in `installation`, `organization`, `project`, `route`/`toolset`, then `api-key` order (breaking ties by `order` and ID); narrower scopes can never remove inherited entries. Attachment writes require the scope's authority (`settings` for installation, `manage_organization` for organization, `configure` for project/route/toolset, `keys` for api-key). Activating a policy leaves existing attachments pinned until atomically switched via `PUT /api/v1/guardrail-attachments/{attachment_id}`. All active definitions, policies, attachments, and plugin pins compile into the immutable runtime release.
 
+The release can contain up to 10,000 definitions, 10,000 policies and
+10,000 attachments. The 128-entry limit applies to a single effective chain.
+When troubleshooting a publication failure, include inherited checks and
+the longest applicable key policy chain for the project. Narrowing a key's
+route grants does not remove its policy attachments.
+
 ## Execution, bounds, and failure policy
 
 | Phase | Behavior |

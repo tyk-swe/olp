@@ -35,6 +35,11 @@ Each binding specifies `project_id` (immutable after creation), `name` (1 to 100
 
 `key_grants` accepts up to 2000 canonical UUIDs of active, non-expired API keys in the owning project. OLP sorts and deduplicates the list on save. An empty `key_grants` array is valid and grants query access to no keys.
 
+For a new key, grant the [backing route](access.md#api-key-scopes-policies-and-task-capabilities)
+and enable `allow_provider_state` as well as adding the key to `key_grants`.
+If a query fails, check the binding grant and project for `404 not_found`,
+then the route grant for `403 route_forbidden`.
+
 ### Field mappings
 
 The `fields` object controls which backend fields OLP reads, searches, and exposes to structured filters. All backend field paths must match `^[A-Za-z_][A-Za-z0-9_]*(/[A-Za-z_][A-Za-z0-9_]*)*$`.

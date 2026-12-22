@@ -109,17 +109,6 @@ func (r Request) WithChanges(changes ...Change) (Request, error) {
 func Apply(source Document, changes []Change) (Document, error) {
 	return applyChanges(source, changes)
 }
-func unescape(s string) (string, error) {
-	for i := 0; i < len(s); i++ {
-		if s[i] == '~' {
-			i++
-			if i >= len(s) || s[i] != '0' && s[i] != '1' {
-				return "", errors.New("invalid JSON pointer escape")
-			}
-		}
-	}
-	return strings.ReplaceAll(strings.ReplaceAll(s, "~1", "/"), "~0", "~"), nil
-}
 
 type Prepared struct {
 	request     Request
@@ -205,7 +194,7 @@ func identityPointerMatches(pattern, pointer string, document Document) bool {
 			return false
 		}
 		parent, present := document.Lookup(strings.Join(got[:i], "/"))
-		if !present || parent.Kind() != Array || index >= len(parent.Elements()) {
+		if !present || parent.Kind() != Array || index >= parent.Len() {
 			return false
 		}
 	}

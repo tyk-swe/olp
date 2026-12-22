@@ -41,6 +41,11 @@ Finish any browser or device-code step and refresh discovery. Choose a protocol 
 
 **Included** is for usage covered by the plan. **Metered** requires paid participation and an explicit paid or fallback target. Select the matching published billing provider and slot, then the metered runner for that model. OLP applies the billing profile's price, caps and restrictions. The plugin calls the upstream with its own sign-in. A metered runner cannot silently enter the included pool. Paid requests use the billing profile's native protocol and require known pricing. An unknown billable result retains monetary exposure.
 
+Check the [paid target settings](code-mode.md#paid-api-targets-and-paid-fallback)
+before diagnosing an interrupted metered stream. With `runner_id` set,
+the runner owns the upstream exchange. Check its [live logs](#check-live-logs-and-upgrade)
+for transport errors and the paid attempt for usage and settlement.
+
 ## Publish and verify
 
 Add the activated accounts to a pool, select the models on the route and publish. A pool can include accounts from different plugins. Open the generated client configuration and list models with an inference key assigned to the pool. Replace `studio` with your route name.

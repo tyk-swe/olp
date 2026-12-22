@@ -81,6 +81,10 @@ go run ./cmd/olpsign fmt -check internal/providers/catalog/catalog.json internal
 go run ./cmd/olpsign verify internal/providers/catalog/catalog.json internal/plugins/index/index.json
 ```
 
+These commands verify the signed documents. To check that a module built
+from this checkout matches the newest indexed digest, also run the
+[indexed plugin check](plugin-authoring.md#verify-an-indexed-plugin).
+
 A development signature has this form.
 
 ```json

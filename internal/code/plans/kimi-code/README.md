@@ -29,15 +29,16 @@ the plan's coding endpoints and account console. The
 documents `ANTHROPIC_BASE_URL` set to `https://api.kimi.ai/coding` with
 `ANTHROPIC_API_KEY`.
 
-Kimi's terms forbid altering the client's identity, and code mode forwards the
-client compatibility behavior described in code mode.
+Kimi's terms forbid altering the client's identity. Review
+[automatic request handling](../../../../docs/use/code-mode.md#automatic-request-handling)
+before selecting a client and route.
 
 ## Installation and enrollment
 
 Build the confined plugin from the repository root:
 
 ```sh
-GOOS=wasip1 GOARCH=wasm CGO_ENABLED=0 go build -trimpath -buildvcs=false -buildmode=c-shared -o kimi-code.wasm ./internal/code/plans/kimi-code
+GOOS=wasip1 GOARCH=wasm CGO_ENABLED=0 GOFLAGS= go build -mod=readonly -trimpath -buildvcs=false -buildmode=c-shared -o kimi-code.wasm ./internal/code/plans/kimi-code
 ```
 
 Install it through `POST /api/v1/plugins` with `Content-Type: application/wasm`,

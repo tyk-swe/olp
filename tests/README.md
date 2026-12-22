@@ -249,12 +249,24 @@ Run focused race checks with
 For the database races, use
 `GOFLAGS=-race ./scripts/test-integration.sh -run 'Test(PublishingDoesNotWait|Concurrent|RevocationPrecedes|CrossedPermission|WriteLockTimeout|RejectedPublication|RegionalStream)'`.
 
-Compare the same unary benchmark on both revisions using
-`go test -run '^$' -bench '^BenchmarkUnaryRequest$' -benchmem -count=8 ./internal/gateway/kernel`.
-For guardrail compilation, run
-`go test -run '^$' -bench '^BenchmarkGuardrailSnapshot$' -benchmem ./internal/routing`.
-It compiles ten routes with 1,000 and 2,000 key attachments. Compare latency,
-bytes and allocations on the same host. For contention, hold
+Use the same toolchain, host and benchmark inputs on both revisions. For
+example, run the following command from the repository root.
+
+```sh
+go test -p=1 -run '^$' -bench '^Benchmark(CompileKeyPolicies|GuardrailSnapshot|ApplySorted|ApplyMessageEdit|PriceCost|CostBound|UnaryRequest)$' \
+  -benchmem -count=6 ./internal/guardrails ./internal/routing ./internal/domain/oif \
+  ./internal/usage/rates ./internal/gateway/kernel
+```
+
+| Benchmark | What it measures |
+| --- | --- |
+| `CompileKeyPolicies` | Compile 2,000 key attachments across one or 100 projects. Check bytes per operation as the project count grows. |
+| `GuardrailSnapshot` | Compile ten routes with 1,000 or 2,000 key attachments. |
+| `ApplySorted`, `ApplyMessageEdit` | Replace a model in a wide object or edit one field in a 1,000-message conversation. |
+| `PriceCost`, `CostBound` | Settle observed token shares or estimate the pre-dispatch cost bound. |
+| `UnaryRequest` | Serve one request against the local fixture provider. |
+
+Compare latency, allocated bytes and allocations per operation. For contention, hold
 a project row, wait for a write to block on it, and measure a second project
 edit while holding the first row for the same interval on both revisions.
 For refresh, count bytes read from a dedicated PostgreSQL connection after the
