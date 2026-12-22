@@ -48,13 +48,23 @@ func resolves(d promotion.Directory, name *string) bool {
 }
 
 func idOf(d promotion.Directory, name *string) *string {
-	id, ok := d.ID(ptr.Value(name))
-	return promotion.PointerIf(id, name != nil && ok)
+	if name == nil {
+		return nil
+	}
+	if id, ok := d.ID(*name); ok {
+		return &id
+	}
+	return nil
 }
 
 func nameOf(d promotion.Directory, id *string) *string {
-	name, ok := d.Name(ptr.Value(id))
-	return promotion.PointerIf(name, id != nil && ok)
+	if id == nil {
+		return nil
+	}
+	if name, ok := d.Name(*id); ok {
+		return &name
+	}
+	return nil
 }
 
 func declared(document func(string) bool, destination func(string) (string, bool), name *string) bool {

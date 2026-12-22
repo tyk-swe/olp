@@ -85,11 +85,18 @@ func parseCode(document contract.ConfigurationCode, names promotion.Names, deps 
 	if err != nil {
 		return Code{}, err
 	}
-	routes, err := promotion.TryMapIndex(routeEntries, func(i int, e contract.ConfigurationCodeRoute) (Route, error) {
-		return parseRoute(e, routeEntries[:i], accounts, pools, names, deps)
-	})
-	if err != nil {
-		return Code{}, err
+	seenSlugs := make(map[string]struct{}, len(routeEntries))
+	routes := make([]Route, len(routeEntries))
+	for i, e := range routeEntries {
+		if _, dup := seenSlugs[e.Slug]; dup {
+			return Code{}, problem.Invalid("code.routes.slug", "Use distinct route slugs.")
+		}
+		seenSlugs[e.Slug] = struct{}{}
+		parsed, err := parseRoute(e, accounts, pools, names, deps)
+		if err != nil {
+			return Code{}, err
+		}
+		routes[i] = parsed
 	}
 	budgets, err := promotion.TryMap(budgetEntries, func(e contract.ConfigurationCodeBudget) (Budget, error) { return parseBudget(e, routes) })
 	if err != nil {

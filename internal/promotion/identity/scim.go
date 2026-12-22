@@ -35,20 +35,26 @@ func parseSCIM(fragment nullable.Nullable[[]group]) ([]group, error) {
 	if len(entries) > 1000 {
 		return nil, problem.Invalid("scim_group_mappings", "At most 1000 group mappings are supported.")
 	}
-	if _, repeated := promotion.FirstRepeat(entries, func(g group) string { return promotion.Fold(g.Name) }); repeated {
-		return nil, problem.Invalid("scim_group_mappings", invalidName)
+	seen := make(map[string]struct{}, len(entries))
+	for _, g := range entries {
+		k := promotion.Fold(g.Name)
+		if _, dup := seen[k]; dup {
+			return nil, problem.Invalid("scim_group_mappings", invalidName)
+		}
+		seen[k] = struct{}{}
 	}
-	if err := promotion.Every(entries, validGroup); err != nil {
-		return nil, err
+	out := make([]group, len(entries))
+	for i, g := range entries {
+		if err := validGroup(g); err != nil {
+			return nil, err
+		}
+		out[i] = group{Name: g.Name, Role: g.Role, Projects: g.Projects, AccessScope: cmp.Or(g.AccessScope, contract.ConfigurationSCIMGroupMappingAccessScopeAssigned)}
 	}
-	return promotion.Map(entries, func(g group) group {
-		return group{Name: g.Name, Role: g.Role, Projects: g.Projects, AccessScope: cmp.Or(g.AccessScope, contract.ConfigurationSCIMGroupMappingAccessScopeAssigned)}
-	}), nil
+	return out, nil
 }
 
 func validGroup(g group) error {
 	role, hasRole := promotion.Present(g.Role)
-	_, repeated := promotion.FirstRepeat(g.Projects, func(p grant) string { return promotion.Fold(p.Project) })
 	switch {
 	case problem.ValidateText("name", g.Name, 100) != nil:
 		return problem.Invalid("scim_group_mappings", invalidName)
@@ -58,8 +64,14 @@ func validGroup(g group) error {
 		return problem.Invalid("scim_group_mappings", "Unknown installation role.")
 	case len(g.Projects) > 100:
 		return problem.Invalid("scim_group_mappings", "At most 100 project grants per group.")
-	case repeated || slices.ContainsFunc(g.Projects, invalidGrant):
-		return problem.Invalid("scim_group_mappings", "Use unique project names with viewer or manager roles.")
+	}
+	seen := make(map[string]struct{}, len(g.Projects))
+	for _, p := range g.Projects {
+		k := promotion.Fold(p.Project)
+		if _, dup := seen[k]; dup || invalidGrant(p) {
+			return problem.Invalid("scim_group_mappings", "Use unique project names with viewer or manager roles.")
+		}
+		seen[k] = struct{}{}
 	}
 	return nil
 }

@@ -70,9 +70,12 @@ func parseCards(entries []contract.ConfigurationRateCardEntry) ([]RateCard, erro
 	if err != nil {
 		return nil, err
 	}
-	first := promotion.FirstIndex(cards, func(card RateCard) Owner { return foldedOwner(card.Owner) })
+	seen := make(map[Owner]struct{}, len(cards))
 	for i, card := range cards {
-		if err := validateCard(i, entries[i], card, first[foldedOwner(card.Owner)] != i); err != nil {
+		owner := foldedOwner(card.Owner)
+		_, duplicate := seen[owner]
+		seen[owner] = struct{}{}
+		if err := validateCard(i, entries[i], card, duplicate); err != nil {
 			return nil, err
 		}
 	}

@@ -75,13 +75,12 @@ func revisionOf(frozen routing.Provider, stored providers.RevisionLabels) (porta
 }
 
 func modelOf(model string, frozen routing.Provider, labels []routing.RevisionModel) routing.RevisionModel {
-	capabilities := slices.Collect(func(yield func(routing.RevisionCapability) bool) {
-		for _, capability := range frozen.Capabilities {
-			if capability.Model == model && !yield(routing.RevisionCapability{Operation: capability.Operation, Surface: capability.Surface, Mode: capability.Mode, Source: "certified"}) {
-				return
-			}
+	var capabilities []routing.RevisionCapability
+	for _, capability := range frozen.Capabilities {
+		if capability.Model == model {
+			capabilities = append(capabilities, routing.RevisionCapability{Operation: capability.Operation, Surface: capability.Surface, Mode: capability.Mode, Source: "certified"})
 		}
-	})
+	}
 	return routing.RevisionModel{UpstreamModel: model, DisplayName: displayName(model, labels), Capabilities: capabilities}
 }
 

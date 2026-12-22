@@ -2,8 +2,11 @@ package install
 
 import (
 	"context"
+	"reflect"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/oapi-codegen/nullable"
+	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/contract"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/problem"
@@ -12,7 +15,10 @@ import (
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/projects/settings"
 	"github.com/tyk-swe/olp/internal/promotion"
+	"github.com/tyk-swe/olp/internal/release"
 )
+
+const mfaDetail = "Change the local sign-in policy; factors, challenges and recovery codes remain installation-local."
 
 type Settings struct {
 	TimeZone        *string
@@ -64,6 +70,50 @@ func Render(current Settings) (Fragment, error) {
 		InstallationBudget: budget,
 		RequireLocalMfa:    httpkit.Nullable(current.RequireLocalMFA),
 	}, nil
+}
+
+func Planner(desired Settings) promotion.Planner {
+	return promotion.Planner{Plan: func(ctx context.Context, q database.Queryer, _ promotion.Directory) ([]promotion.Item, error) {
+		current, err := Read(ctx, q)
+		if err != nil {
+			return nil, err
+		}
+		var items []promotion.Item
+		items = appendSetting(items, contract.ConfigurationPlanItemKindBudgetTimeZone, desired.TimeZone, current.TimeZone, "")
+		items = appendSetting(items, contract.ConfigurationPlanItemKindInstallationBudget, desired.Budget, current.Budget, "")
+		items = appendSetting(items, contract.ConfigurationPlanItemKindRequireLocalMfa, desired.RequireLocalMFA, current.RequireLocalMFA, mfaDetail)
+		return items, nil
+	}}
+}
+
+func appendSetting[T any](items []promotion.Item, kind contract.ConfigurationPlanItemKind, desired, current *T, detail string) []promotion.Item {
+	if desired == nil {
+		return items
+	}
+	action := contract.ConfigurationPlanItemActionReplace
+	if reflect.DeepEqual(desired, current) {
+		action = contract.ConfigurationPlanItemActionReuse
+	}
+	return append(items, promotion.Item{Kind: kind, Key: string(kind), Action: action, Detail: detail})
+}
+
+func MFAApplier(desired Settings) promotion.Applier {
+	return promotion.Configure(func(ctx context.Context, tx pgx.Tx, p authz.Principal) error {
+		if desired.RequireLocalMFA == nil {
+			return nil
+		}
+		return settings.SetLocalMFARequired(ctx, tx, p, *desired.RequireLocalMFA)
+	})
+}
+
+func BudgetApplier(desired Settings) promotion.Applier {
+	return func(ctx context.Context, tx pgx.Tx, p authz.Principal) (release.Changes, error) {
+		if err := settings.ApplyBudgetTimeZone(ctx, tx, p, desired.TimeZone); err != nil {
+			return release.Changes{}, err
+		}
+		changed, err := settings.ApplyInstallationBudget(ctx, tx, p, desired.Budget)
+		return release.Changes{Authority: changed}, err
+	}
 }
 
 func parseTimeZone(value nullable.Nullable[string]) (*string, error) {

@@ -52,18 +52,24 @@ func ParseAll(entries []contract.ConfigurationProviderEntry, names promotion.Nam
 	if len(entries) > maxProviders {
 		return nil, problem.Invalid("providers", "Declare at most "+strconv.Itoa(maxProviders)+" providers.")
 	}
-	first := promotion.FirstIndex(entries, func(entry contract.ConfigurationProviderEntry) string { return strings.ToLower(entry.Name) })
-	parsed, err := promotion.TryMapIndex(entries, func(i int, entry contract.ConfigurationProviderEntry) (Entry, error) {
+	seen := make(map[string]struct{}, len(entries))
+	parsed := make([]Entry, len(entries))
+	totalModels := 0
+	for i, entry := range entries {
 		at := path("providers").index(i)
-		if first[strings.ToLower(entry.Name)] != i {
-			return Entry{}, problem.Invalid(at.field("name"), "Provider names must be unique.")
+		k := strings.ToLower(entry.Name)
+		if _, dup := seen[k]; dup {
+			return nil, problem.Invalid(at.field("name"), "Provider names must be unique.")
 		}
-		return parse(entry, at, names, deps.Egress)
-	})
-	if err != nil {
-		return nil, err
+		seen[k] = struct{}{}
+		item, err := parse(entry, at, names, deps.Egress)
+		if err != nil {
+			return nil, err
+		}
+		totalModels += len(item.Models)
+		parsed[i] = item
 	}
-	if len(slices.Concat(promotion.Map(parsed, func(entry Entry) []providers.DraftModel { return entry.Models })...)) > maxModels {
+	if totalModels > maxModels {
 		return nil, problem.Invalid("providers.models", "Declare at most "+strconv.Itoa(maxModels)+" models in total.")
 	}
 	return parsed, distinctRefs(parsed, path("providers").index)
@@ -101,9 +107,13 @@ func parse(entry contract.ConfigurationProviderEntry, at path, names promotion.N
 	if err != nil {
 		return Entry{}, err
 	}
+	var projectPtr *string
+	if declared {
+		projectPtr = &project
+	}
 	return Entry{
 		Name:            entry.Name,
-		Project:         promotion.PointerIf(project, declared),
+		Project:         projectPtr,
 		Configuration:   validated,
 		Models:          models,
 		Slots:           slots,
@@ -121,50 +131,63 @@ func validProject(project string, declared bool, at path) error {
 }
 
 func parseModels(models []contract.ConfigurationModelEntry, at path) ([]providers.DraftModel, error) {
-	first := promotion.FirstIndex(models, func(model contract.ConfigurationModelEntry) string { return model.UpstreamModel })
-	return promotion.TryMapIndex(models, func(j int, model contract.ConfigurationModelEntry) (providers.DraftModel, error) {
+	seen := make(map[string]struct{}, len(models))
+	out := make([]providers.DraftModel, len(models))
+	for j, model := range models {
 		field := at.at("models", j)
 		if err := connection.ValidModelName(field.field("upstream_model"), model.UpstreamModel); err != nil {
-			return providers.DraftModel{}, err
+			return nil, err
 		}
-		if first[model.UpstreamModel] != j {
-			return providers.DraftModel{}, problem.Invalid(field.field("upstream_model"), "Model names must be unique per provider.")
+		if _, dup := seen[model.UpstreamModel]; dup {
+			return nil, problem.Invalid(field.field("upstream_model"), "Model names must be unique per provider.")
 		}
+		seen[model.UpstreamModel] = struct{}{}
 		display := cmp.Or(model.DisplayName, model.UpstreamModel)
 		if err := connection.ValidModelName(field.field("display_name"), display); err != nil {
-			return providers.DraftModel{}, err
+			return nil, err
 		}
 		capabilities, err := promotion.Convert[[]connection.Capability](model.Capabilities)
 		if err != nil {
-			return providers.DraftModel{}, err
+			return nil, err
 		}
 		if _, err := connection.ValidCapabilities(capabilities); err != nil {
-			return providers.DraftModel{}, err
+			return nil, err
 		}
-		return providers.DraftModel{UpstreamModel: model.UpstreamModel, DisplayName: display, Enabled: model.Enabled, Capabilities: ptr.NonNil(capabilities)}, nil
-	})
-}
-
-type reference struct {
-	ref     promotion.Ref
-	field   string
-	message string
+		out[j] = providers.DraftModel{UpstreamModel: model.UpstreamModel, DisplayName: display, Enabled: model.Enabled, Capabilities: ptr.NonNil(capabilities)}
+	}
+	return out, nil
 }
 
 func distinctRefs(entries []Entry, root func(int) path) error {
-	refs := slices.Concat(promotion.MapIndex(entries, func(i int, entry Entry) []reference {
-		at := root(i)
-		return slices.Concat(
-			promotion.When(entry.Network, reference{NetworkRef(entry.Name), at.field("network_credential_ref"), "Credential references must be distinct."}),
-			promotion.When(entry.Billing != nil, reference{billingRef(entry.Name), at.field("billing_import.credential_ref"), "Credential references must be distinct."}),
-			slotReferences(entry, at),
-		)
-	})...)
-	repeated, ok := promotion.FirstRepeat(refs, func(ref reference) promotion.Ref { return ref.ref })
-	if !ok {
+	seen := make(map[promotion.Ref]struct{})
+	check := func(ref promotion.Ref, field, message string) error {
+		if _, dup := seen[ref]; dup {
+			return problem.Invalid(field, message)
+		}
+		seen[ref] = struct{}{}
 		return nil
 	}
-	return problem.Invalid(repeated.field, repeated.message)
+	for i, entry := range entries {
+		at := root(i)
+		if entry.Network {
+			if err := check(NetworkRef(entry.Name), at.field("network_credential_ref"), "Credential references must be distinct."); err != nil {
+				return err
+			}
+		}
+		if entry.Billing != nil {
+			if err := check(billingRef(entry.Name), at.field("billing_import.credential_ref"), "Credential references must be distinct."); err != nil {
+				return err
+			}
+		}
+		for j, slot := range entry.Slots {
+			if referenced(slot) {
+				if err := check(SlotRef(entry.Name, slot.Name), at.at("slots", j).field("credential_ref"), "Credential references must be unique."); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
 }
 
 func Render(entries []Entry) ([]contract.ConfigurationProviderEntry, error) {

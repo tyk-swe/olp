@@ -68,11 +68,20 @@ func Parse(document contract.ConfigurationDocument, policy *egress.Policy) ([]Si
 	if len(raw) > maxSinks {
 		return nil, problem.Invalid("sinks", "Declare at most 1024 export sinks.")
 	}
-	entries := promotion.Map(raw, trim)
-	first := promotion.FirstIndex(entries, func(e entry) key { return e.sink.key() })
-	return promotion.TryMapIndex(entries, func(i int, e entry) (Sink, error) {
-		return parseSink(e, first[e.sink.key()] != i, policy)
-	})
+	seen := make(map[key]struct{}, len(raw))
+	parsed := make([]Sink, len(raw))
+	for i, item := range raw {
+		e := trim(item)
+		k := e.sink.key()
+		_, duplicate := seen[k]
+		seen[k] = struct{}{}
+		s, err := parseSink(e, duplicate, policy)
+		if err != nil {
+			return nil, err
+		}
+		parsed[i] = s
+	}
+	return parsed, nil
 }
 
 func trim(raw contract.ConfigurationSink) entry {

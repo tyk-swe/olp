@@ -2,7 +2,6 @@ package provider
 
 import (
 	"encoding/json"
-	"slices"
 
 	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/promotion"
@@ -51,6 +50,21 @@ func fromRevision(stored revision, draft map[string]int, imported *Billing) (Ent
 		return Entry{}, err
 	}
 	positions := revisionPositions(slots, draft)
+	parsedSlots := make([]Slot, len(slots))
+	for i, slot := range slots {
+		parsedSlots[i] = Slot{
+			Name:          slot.Name,
+			Default:       slot.Default,
+			Position:      positions[i],
+			Enabled:       slot.Enabled,
+			Priority:      slot.Priority,
+			Weight:        slot.Weight,
+			AllowedModels: ptr.NonNil(slot.AllowedModels),
+			AllowedRoutes: ptr.NonNil(slot.AllowedRoutes),
+			Limits:        slot.Limits,
+			Credential:    storedCredential(configuration.Grant(), slot.CredentialID != nil),
+		}
+	}
 	return Entry{
 		Name:          stored.name,
 		Project:       stored.project,
@@ -60,33 +74,34 @@ func fromRevision(stored revision, draft map[string]int, imported *Billing) (Ent
 				return connection.Capability{Operation: capability.Operation, Surface: capability.Surface, Mode: capability.Mode}
 			})}
 		}),
-		Slots: promotion.MapIndex(slots, func(i int, slot routing.RevisionSlot) Slot {
-			return Slot{
-				Name:          slot.Name,
-				Default:       slot.Default,
-				Position:      positions[i],
-				Enabled:       slot.Enabled,
-				Priority:      slot.Priority,
-				Weight:        slot.Weight,
-				AllowedModels: ptr.NonNil(slot.AllowedModels),
-				AllowedRoutes: ptr.NonNil(slot.AllowedRoutes),
-				Limits:        slot.Limits,
-				Credential:    storedCredential(configuration.Grant(), slot.CredentialID != nil),
-			}
-		}),
+		Slots:   parsedSlots,
 		Network: storedNetwork(configuration),
 		Billing: imported,
 	}, nil
 }
 
 func revisionPositions(slots []routing.RevisionSlot, draft map[string]int) []int {
-	indices := promotion.MapIndex(slots, func(i int, _ routing.RevisionSlot) int { return i })
-	if slices.ContainsFunc(slots, func(slot routing.RevisionSlot) bool { _, ok := draft[slot.Name]; return !ok }) {
-		return indices
+	positions := make([]int, len(slots))
+	seen := make(map[int]struct{}, len(slots))
+	valid := true
+	for i, slot := range slots {
+		pos, ok := draft[slot.Name]
+		if !ok {
+			valid = false
+			break
+		}
+		if _, dup := seen[pos]; dup {
+			valid = false
+			break
+		}
+		seen[pos] = struct{}{}
+		positions[i] = pos
 	}
-	positions := promotion.Map(slots, func(slot routing.RevisionSlot) int { return draft[slot.Name] })
-	if _, repeated := promotion.FirstRepeat(positions, func(position int) int { return position }); repeated {
-		return indices
+	if valid {
+		return positions
+	}
+	for i := range positions {
+		positions[i] = i
 	}
 	return positions
 }

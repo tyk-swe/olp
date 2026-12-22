@@ -2,7 +2,12 @@ package admin
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"time"
@@ -235,7 +240,11 @@ func (s *API) decode(r *http.Request) (desired, error) {
 }
 
 func claims(planners []promotion.Planner) []promotion.Claim {
-	return slices.Concat(promotion.Map(planners, func(planner promotion.Planner) []promotion.Claim { return planner.Claims })...)
+	var all []promotion.Claim
+	for _, planner := range planners {
+		all = append(all, planner.Claims...)
+	}
+	return all
 }
 
 func expectedDigest(value nullable.Nullable[string]) *string {
@@ -285,4 +294,54 @@ func authorize(ctx context.Context, q database.Queryer, p authz.Principal, d des
 		}
 	}
 	return directory, nil
+}
+
+type bindingDigest struct {
+	Ref    promotion.Ref `json:"ref"`
+	SHA256 string        `json:"sha256"`
+}
+
+type fingerprint struct {
+	DocumentDigest string                              `json:"document_digest"`
+	ExpectedDigest *string                             `json:"expected_digest"`
+	SecretBindings []bindingDigest                     `json:"secret_bindings"`
+	CodeBindings   *contract.ConfigurationCodeBindings `json:"code_bindings,omitempty"`
+}
+
+func (d desired) fingerprint() (fingerprint, error) {
+	secrets := make([]bindingDigest, 0, len(d.bindings))
+	for _, ref := range slices.Sorted(maps.Keys(d.bindings)) {
+		sum, err := credentialDigest(d.bindings[ref])
+		if err != nil {
+			return fingerprint{}, err
+		}
+		secrets = append(secrets, bindingDigest{Ref: ref, SHA256: sum})
+	}
+	return fingerprint{DocumentDigest: d.digest, ExpectedDigest: d.expected, SecretBindings: secrets, CodeBindings: d.codeBindings}, nil
+}
+
+func credentialDigest(credential promotion.Credential) (string, error) {
+	var material []byte
+	switch c := credential.(type) {
+	case promotion.External:
+		reference, err := json.Marshal(c.Reference)
+		if err != nil {
+			return "", err
+		}
+		material = append([]byte("external:"), reference...)
+	case promotion.Sealed:
+		material = []byte("sealed:" + c.Secret)
+	default:
+		return "", fmt.Errorf("unknown credential %T", credential)
+	}
+	sum := sha256.Sum256(material)
+	return hex.EncodeToString(sum[:]), nil
+}
+
+func declaredCode(bindings *contract.ConfigurationCodeBindings) *contract.ConfigurationCodeBindings {
+	declared := ptr.Value(bindings)
+	if len(ptr.Value(declared.Credentials))+len(ptr.Value(declared.Users))+len(ptr.Value(declared.ApiKeys)) == 0 {
+		return nil
+	}
+	return bindings
 }

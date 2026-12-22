@@ -42,9 +42,12 @@ func parseDiscounts(entries []contract.ConfigurationDiscountEntry) ([]Discount, 
 			Multiplier:   strings.TrimSpace(entry.Multiplier),
 		}
 	})
-	first := promotion.FirstIndex(discounts, Discount.scope)
+	seen := make(map[scope]struct{}, len(discounts))
 	for i, discount := range discounts {
-		if err := validateDiscount(i, discount, first[discount.scope()] != i); err != nil {
+		s := discount.scope()
+		_, duplicate := seen[s]
+		seen[s] = struct{}{}
+		if err := validateDiscount(i, discount, duplicate); err != nil {
 			return nil, err
 		}
 	}

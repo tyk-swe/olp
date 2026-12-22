@@ -41,22 +41,19 @@ type catalog struct {
 }
 
 func parsePolicies(declared []contract.ConfigurationGuardrailPolicyEntry, definitions []Guardrail) (catalog, error) {
-	type compiled struct {
-		key    portable
-		engine *guardrails.Engine
-	}
 	byKey := promotion.Index(definitions, guardrailKey)
 	list := promotion.Map(declared, parsePolicy)
-	first := promotion.FirstIndex(list, policyKey)
-	engines, err := promotion.TryMapIndex(list, func(i int, p Policy) (compiled, error) {
+	engines := make(map[portable]*guardrails.Engine, len(list))
+	for _, p := range list {
 		key := policyKey(p)
-		engine, err := compilePolicy(p, first[key] != i, byKey)
-		return compiled{key, engine}, err
-	})
-	if err != nil {
-		return catalog{}, err
+		_, duplicate := engines[key]
+		engine, err := compilePolicy(p, duplicate, byKey)
+		if err != nil {
+			return catalog{}, err
+		}
+		engines[key] = engine
 	}
-	return catalog{list: list, engines: promotion.Associate(engines, func(c compiled) (portable, *guardrails.Engine) { return c.key, c.engine })}, nil
+	return catalog{list: list, engines: engines}, nil
 }
 
 func parsePolicy(p contract.ConfigurationGuardrailPolicyEntry) Policy {
@@ -101,16 +98,19 @@ func checkRoutes(document contract.ConfigurationDocument, policies catalog, atta
 	organizations := promotion.Associate(document.Projects, func(p contract.ConfigurationProjectEntry) (string, string) {
 		return strings.ToLower(p.Name), p.Organization.GetOrEmpty()
 	})
-	return promotion.Every(attachments, func(a Attachment) error {
+	for _, a := range attachments {
 		engine := policies.engines[keyOf(a.Policy.Project, a.Policy.Name)]
-		return promotion.Every(document.Routes, func(route contract.ConfigurationRouteEntry) error {
+		for _, route := range document.Routes {
 			project := route.Project.GetOrEmpty()
 			if !applies(a, route.Slug, project, organizations[strings.ToLower(project)]) {
-				return nil
+				continue
 			}
-			return checkRoute(engine, route)
-		})
-	})
+			if err := checkRoute(engine, route); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func applies(a Attachment, slug, project, organization string) bool {

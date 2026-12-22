@@ -37,7 +37,11 @@ func parseNetwork(entry contract.ConfigurationProviderEntry, configuration conne
 }
 
 func renderNetwork(entry Entry) *string {
-	return promotion.PointerIf(string(NetworkRef(entry.Name)), entry.Network)
+	if !entry.Network {
+		return nil
+	}
+	ref := string(NetworkRef(entry.Name))
+	return &ref
 }
 
 func storedNetwork(configuration connection.Configuration) bool {
@@ -45,8 +49,11 @@ func storedNetwork(configuration connection.Configuration) bool {
 }
 
 func networkClaims(entry Entry) []promotion.Claim {
+	if !entry.Network {
+		return nil
+	}
 	ref := NetworkRef(entry.Name)
-	return promotion.When(entry.Network, promotion.Claim{Ref: ref, Accept: func(credential promotion.Credential) error {
+	return []promotion.Claim{{Ref: ref, Accept: func(credential promotion.Credential) error {
 		switch bound := credential.(type) {
 		case promotion.External:
 			if err := promotion.ValidateExternal(bound.Reference); err != nil {
@@ -60,7 +67,7 @@ func networkClaims(entry Entry) []promotion.Claim {
 			return validSecret(ref, bound.Secret)
 		}
 		return nil
-	}})
+	}}}
 }
 
 func networkItems(entry Entry, existing destination, bindings promotion.Bindings) []promotion.Item {

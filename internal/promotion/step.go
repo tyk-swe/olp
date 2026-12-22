@@ -2,9 +2,7 @@ package promotion
 
 import (
 	"context"
-	"maps"
 	"net/http"
-	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -45,8 +43,15 @@ func Apply(ctx context.Context, tx pgx.Tx, p authz.Principal, steps ...Applier) 
 }
 
 func ApplyEach[T any](items []T, apply func(T) (bool, error)) (bool, error) {
-	changes, err := TryMap(items, apply)
-	return slices.Contains(changes, true), err
+	var changed bool
+	for _, item := range items {
+		updated, err := apply(item)
+		if err != nil {
+			return false, err
+		}
+		changed = changed || updated
+	}
+	return changed, nil
 }
 
 type Names struct {
@@ -55,9 +60,9 @@ type Names struct {
 
 func NamesOf(document contract.ConfigurationDocument) Names {
 	return Names{
-		projects:      folded(slices.Values(document.Projects), func(entry contract.ConfigurationProjectEntry) string { return entry.Name }),
-		providers:     folded(slices.Values(document.Providers), func(entry contract.ConfigurationProviderEntry) string { return entry.Name }),
-		organizations: folded(slices.Values(ptr.Value(document.Organizations)), func(entry contract.ConfigurationOrganizationEntry) string { return entry.Name }),
+		projects:      folded(document.Projects, func(entry contract.ConfigurationProjectEntry) string { return entry.Name }),
+		providers:     folded(document.Providers, func(entry contract.ConfigurationProviderEntry) string { return entry.Name }),
+		organizations: folded(ptr.Value(document.Organizations), func(entry contract.ConfigurationOrganizationEntry) string { return entry.Name }),
 	}
 }
 
@@ -74,14 +79,12 @@ func Trimmed(value *string) *string {
 	return new(strings.TrimSpace(*value))
 }
 
-func folded[T any](entries func(func(T) bool), name func(T) string) map[string]bool {
-	return maps.Collect(func(yield func(string, bool) bool) {
-		for entry := range entries {
-			if !yield(Fold(name(entry)), true) {
-				return
-			}
-		}
-	})
+func folded[T any](entries []T, name func(T) string) map[string]bool {
+	out := make(map[string]bool, len(entries))
+	for _, entry := range entries {
+		out[Fold(name(entry))] = true
+	}
+	return out
 }
 
 func ValidLabel(value string) bool {
@@ -118,16 +121,11 @@ type Directory struct {
 }
 
 func DirectoryOf(names map[string]string) Directory {
-	return Directory{
-		ids: maps.Collect(func(yield func(string, string) bool) {
-			for id, name := range names {
-				if !yield(Fold(name), id) {
-					return
-				}
-			}
-		}),
-		names: names,
+	ids := make(map[string]string, len(names))
+	for id, name := range names {
+		ids[Fold(name)] = id
 	}
+	return Directory{ids: ids, names: names}
 }
 
 func (d Directory) ID(name string) (string, bool) {

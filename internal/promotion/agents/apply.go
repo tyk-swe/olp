@@ -214,3 +214,65 @@ func (b binder) store(ctx context.Context, tx pgx.Tx, draft agentcontract.Draft,
 	}
 	return publications.StoreCredential(ctx, tx, b.deps.Keys, b.deps.Installation, b.project, material)
 }
+
+type Prepared map[string]string
+
+func NeedsPrepare(desired []Publication) bool {
+	return slices.ContainsFunc(desired, Publication.publishesAgent)
+}
+
+func Prepare(ctx context.Context, q database.Queryer, p authz.Principal, directory promotion.Directory, desired []Publication, bindings promotion.Bindings, deps Deps) (Prepared, error) {
+	if !NeedsPrepare(desired) {
+		return nil, nil
+	}
+	prepared := make(Prepared)
+	for _, publication := range desired {
+		if !publication.publishesAgent() {
+			continue
+		}
+		id, exists := directory.ID(publication.Project)
+		if err := p.Project(&id, authz.Change); err != nil {
+			return nil, err
+		}
+		current, err := findPresent(ctx, q, id, exists, publication)
+		if err != nil {
+			return nil, err
+		}
+		b := binder{query: q, deps: deps, project: id, bindings: bindings}
+		if err := b.authorizePublication(ctx, p, publication, current); err != nil {
+			return nil, err
+		}
+		prepared[publication.key()] = agentETag(current)
+	}
+	return prepared, nil
+}
+
+func (b binder) authorizePublication(ctx context.Context, p authz.Principal, publication Publication, current *agentcontract.Publication) error {
+	prior, err := publishedDefinition(ctx, b.query, current)
+	if err != nil {
+		return err
+	}
+	credentials := publication.Kind.bearers()
+	candidate := slot{ref: credentials.PublishedCredential, desired: publication.Published, prior: prior}
+	if credentials.shared() {
+		candidate = slot{ref: credentials.Credential, desired: &publication.Draft, prior: draftOf(current)}
+	}
+	choice, err := b.choose(ctx, candidate)
+	if err != nil {
+		return err
+	}
+	next := publications.WithCredential(placed(*publication.Published, b.project), choice.id)
+	if choice.replacement != "" {
+		if err := p.Authorize(authz.Access); err != nil {
+			return err
+		}
+	}
+	return publications.AuthorizeTrustChange(p, priorOf(current, prior), next)
+}
+
+func agentETag(current *agentcontract.Publication) string {
+	if current == nil {
+		return ""
+	}
+	return current.ETag
+}

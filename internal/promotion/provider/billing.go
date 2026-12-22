@@ -93,7 +93,10 @@ func (p planning) billingItems(ctx context.Context, q database.Queryer, entry En
 	ref := string(billingRef(entry.Name))
 	current := importedCredential(existing)
 	if entry.Billing == nil {
-		return promotion.When(current != nil, promotion.Item{Kind: contract.ConfigurationPlanItemKindBillingImport, Key: ref, Action: contract.ConfigurationPlanItemActionDelete}), nil
+		if current == nil {
+			return nil, nil
+		}
+		return []promotion.Item{{Kind: contract.ConfigurationPlanItemKindBillingImport, Key: ref, Action: contract.ConfigurationPlanItemActionDelete}}, nil
 	}
 	if _, supplied := p.bindings[billingRef(entry.Name)]; supplied {
 		return []promotion.Item{{Kind: contract.ConfigurationPlanItemKindBillingImport, Key: ref, Action: contract.ConfigurationPlanItemActionBind}}, nil

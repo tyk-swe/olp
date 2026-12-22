@@ -60,8 +60,8 @@ type slotScope struct {
 	provider      string
 	configuration connection.Configuration
 	at            path
-	names         map[string]int
-	positions     map[int32]int
+	names         map[string]struct{}
+	positions     map[int32]struct{}
 }
 
 func parseSlots(entry contract.ConfigurationProviderEntry, configuration connection.Configuration, at path) ([]Slot, error) {
@@ -72,14 +72,22 @@ func parseSlots(entry contract.ConfigurationProviderEntry, configuration connect
 		provider:      entry.Name,
 		configuration: configuration,
 		at:            at,
-		names:         promotion.FirstIndex(entry.Slots, func(slot contract.ConfigurationSlotEntry) string { return slot.Name }),
-		positions:     promotion.FirstIndex(entry.Slots, func(slot contract.ConfigurationSlotEntry) int32 { return slot.Position }),
+		names:         make(map[string]struct{}, len(entry.Slots)),
+		positions:     make(map[int32]struct{}, len(entry.Slots)),
 	}
-	slots, err := promotion.TryMapIndex(entry.Slots, scope.parse)
-	if err != nil {
-		return nil, err
+	slots := make([]Slot, len(entry.Slots))
+	defaults := 0
+	for j, slot := range entry.Slots {
+		parsed, err := scope.parse(j, slot)
+		if err != nil {
+			return nil, err
+		}
+		if parsed.Default {
+			defaults++
+		}
+		slots[j] = parsed
 	}
-	if len(slices.DeleteFunc(slices.Clone(slots), func(slot Slot) bool { return !slot.Default })) != 1 {
+	if defaults != 1 {
 		return nil, problem.Invalid(at.field("slots"), "Declare exactly one default slot per provider.")
 	}
 	return slots, credentialRequirement(slots, configuration, at)
@@ -87,7 +95,7 @@ func parseSlots(entry contract.ConfigurationProviderEntry, configuration connect
 
 func (s slotScope) parse(j int, slot contract.ConfigurationSlotEntry) (Slot, error) {
 	field := s.at.at("slots", j)
-	if err := s.validate(j, slot, field); err != nil {
+	if err := s.validate(slot, field); err != nil {
 		return Slot{}, err
 	}
 	limits, err := promotion.Convert[routing.Limits](slot.Limits)
@@ -115,16 +123,18 @@ func (s slotScope) parse(j int, slot contract.ConfigurationSlotEntry) (Slot, err
 	}, nil
 }
 
-func (s slotScope) validate(j int, slot contract.ConfigurationSlotEntry, field path) error {
+func (s slotScope) validate(slot contract.ConfigurationSlotEntry, field path) error {
 	if err := problem.ValidateText(field.field("name"), slot.Name, 100); err != nil {
 		return err
 	}
-	if s.names[slot.Name] != j {
+	if _, dup := s.names[slot.Name]; dup {
 		return problem.Invalid(field.field("name"), "Slot names must be unique per provider.")
 	}
-	if slot.Position < 0 || slot.Position > 32767 || s.positions[slot.Position] != j {
+	s.names[slot.Name] = struct{}{}
+	if _, dup := s.positions[slot.Position]; slot.Position < 0 || slot.Position > 32767 || dup {
 		return problem.Invalid(field.field("position"), "Use unique positions from 0 to 32767.")
 	}
+	s.positions[slot.Position] = struct{}{}
 	if slot.Priority < 0 || slot.Priority > 32767 {
 		return problem.Invalid(field.field("priority"), "Use a priority from 0 to 32767.")
 	}
@@ -182,12 +192,6 @@ func credentialRequirement(slots []Slot, configuration connection.Configuration,
 	return nil
 }
 
-func slotReferences(entry Entry, at path) []reference {
-	return slices.Concat(promotion.MapIndex(entry.Slots, func(j int, slot Slot) []reference {
-		return promotion.When(referenced(slot), reference{SlotRef(entry.Name, slot.Name), at.at("slots", j).field("credential_ref"), "Credential references must be unique."})
-	})...)
-}
-
 func renderSlots(entry Entry) ([]contract.ConfigurationSlotEntry, error) {
 	sorted := slices.SortedFunc(slices.Values(entry.Slots), func(a, b Slot) int {
 		return cmp.Or(cmp.Compare(a.Position, b.Position), cmp.Compare(a.Name, b.Name))
@@ -200,8 +204,13 @@ func renderSlots(entry Entry) ([]contract.ConfigurationSlotEntry, error) {
 		limits.MaxConcurrency = httpkit.Nullable(slot.Limits.MaxConcurrency)
 		limits.RequestsPerMinute = httpkit.Nullable(slot.Limits.RequestsPerMinute)
 		limits.TokensPerMinute = httpkit.Nullable(slot.Limits.TokensPerMinute)
+		var ref *string
+		if referenced(slot) {
+			value := string(SlotRef(entry.Name, slot.Name))
+			ref = &value
+		}
 		return contract.ConfigurationSlotEntry{
-			CredentialRef: httpkit.Nullable(promotion.PointerIf(string(SlotRef(entry.Name, slot.Name)), referenced(slot))),
+			CredentialRef: httpkit.Nullable(ref),
 			Enabled:       slot.Enabled,
 			IsDefault:     slot.Default,
 			Limits:        limits,
@@ -219,18 +228,19 @@ func renderSlots(entry Entry) ([]contract.ConfigurationSlotEntry, error) {
 }
 
 func slotClaims(entry Entry) []promotion.Claim {
-	return slices.Concat(promotion.Map(entry.Slots, func(slot Slot) []promotion.Claim {
+	var claims []promotion.Claim
+	for _, slot := range entry.Slots {
 		ref := SlotRef(entry.Name, slot.Name)
 		switch slot.Credential.(type) {
 		case Bound:
-			return []promotion.Claim{{Ref: ref, Accept: acceptSlot(ref)}}
+			claims = append(claims, promotion.Claim{Ref: ref, Accept: acceptSlot(ref)})
 		case Grant:
-			return []promotion.Claim{{Ref: ref, Accept: func(promotion.Credential) error {
+			claims = append(claims, promotion.Claim{Ref: ref, Accept: func(promotion.Credential) error {
 				return problem.Invalid("secret_bindings."+string(ref), GrantBindingRefused)
-			}}}
+			}})
 		}
-		return nil
-	})...)
+	}
+	return claims
 }
 
 func acceptSlot(ref promotion.Ref) func(promotion.Credential) error {

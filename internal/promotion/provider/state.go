@@ -3,8 +3,6 @@ package provider
 import (
 	"context"
 	"encoding/json"
-	"maps"
-	"slices"
 	"strings"
 
 	"github.com/tyk-swe/olp/internal/connectors"
@@ -41,12 +39,15 @@ func Read(ctx context.Context, q database.Queryer) ([]Entry, error) {
 	if err != nil {
 		return nil, err
 	}
-	return promotion.Map(slices.Collect(maps.Values(destinations)), func(existing destination) Entry {
+	entries := make([]Entry, 0, len(destinations))
+	for _, existing := range destinations {
 		if existing.published != nil {
-			return *existing.published
+			entries = append(entries, *existing.published)
+		} else {
+			entries = append(entries, existing.draft)
 		}
-		return existing.draft
-	}), nil
+	}
+	return entries, nil
 }
 
 func readDestinations(ctx context.Context, q database.Queryer) (map[string]destination, error) {
@@ -66,15 +67,23 @@ func readDestinations(ctx context.Context, q database.Queryer) (map[string]desti
 	if err != nil {
 		return nil, err
 	}
-	destinations, err := promotion.TryMap(rows, func(row providers.ProviderSnapshot) (destination, error) {
-		return readDestination(row, billing, promotion.Filter(models, func(model providers.ModelSnapshot) bool { return model.ProviderID == row.ID }), promotion.Filter(slots, func(slot providers.SlotSnapshot) bool { return slot.ProviderID == row.ID }))
-	})
-	if err != nil {
-		return nil, err
+	modelsByProvider := make(map[string][]providers.ModelSnapshot, len(rows))
+	for _, model := range models {
+		modelsByProvider[model.ProviderID] = append(modelsByProvider[model.ProviderID], model)
 	}
-	return promotion.AssociateIndex(destinations, func(i int, existing destination) (string, destination) {
-		return strings.ToLower(rows[i].Name), existing
-	}), nil
+	slotsByProvider := make(map[string][]providers.SlotSnapshot, len(rows))
+	for _, slot := range slots {
+		slotsByProvider[slot.ProviderID] = append(slotsByProvider[slot.ProviderID], slot)
+	}
+	destinations := make(map[string]destination, len(rows))
+	for _, row := range rows {
+		existing, err := readDestination(row, billing, modelsByProvider[row.ID], slotsByProvider[row.ID])
+		if err != nil {
+			return nil, err
+		}
+		destinations[strings.ToLower(row.Name)] = existing
+	}
+	return destinations, nil
 }
 
 func readDestination(row providers.ProviderSnapshot, billing map[string]imports.Config, models []providers.ModelSnapshot, slots []providers.SlotSnapshot) (destination, error) {

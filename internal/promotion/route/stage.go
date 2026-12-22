@@ -79,7 +79,12 @@ func Applier(desired Desired, directory promotion.Directory) promotion.Applier {
 		if err != nil {
 			return err
 		}
-		return promotion.Every(desired.Routes, func(r Route) error { return stage(ctx, tx, p, r, state) })
+		for _, r := range desired.Routes {
+			if err := stage(ctx, tx, p, r, state); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 }
 
