@@ -1,4 +1,5 @@
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
+import { confirmAction } from '#lib/components/confirm.js';
 import { routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
 import { clickButton, findButton, mountWithState, setFieldValue } from '#test/mount.js';
@@ -6,8 +7,11 @@ import RouteList from './RouteList.svelte';
 import { routeList } from './routeListState';
 import { routePublishHandoff } from './routePublishHandoff.svelte.js';
 
+vi.mock('#lib/components/confirm.js', () => ({ confirmAction: vi.fn() }));
+
 afterEach(() => {
   routePublishHandoff.clear();
+  vi.mocked(confirmAction).mockReset();
 });
 
 function routeItem(overrides: Partial<Record<string, unknown>> = {}) {
@@ -227,4 +231,171 @@ it('filters routes client-side by search, status, and project and links Test and
   // Clearing all filters restores cursor pagination.
   setFieldValue(projectSelect, 'all');
   await eventually(() => expect(findButton(target, 'Next')).toBeDefined());
+});
+
+it('consolidates secondary actions into the row overflow menu and stacks Activated with creator email', async () => {
+  serve(
+    routes({
+      'GET /api/v1/route-drafts': { items: [] },
+      'GET /api/v1/routes': {
+        items: [
+          routeItem({
+            id: 'r-active',
+            slug: 'chat/gpt-4o-production',
+            state: 'active',
+            created_by_email: 'alex.rivera@acme-ai.example.com'
+          }),
+          routeItem({
+            id: 'r-retired',
+            slug: 'embeddings/text-embedding-3-large',
+            state: 'retired',
+            created_by_email: null
+          })
+        ]
+      }
+    }),
+    ['read', 'configure', 'playground']
+  );
+
+  const listState = $state(routeList.empty());
+  const { target } = mountWithState(RouteList, { listState }, { attach: true });
+  await eventually(() => expect(target.textContent).toContain('chat/gpt-4o-production'));
+
+  const headers = [...target.querySelectorAll('thead th')].map((th) => th.textContent?.trim());
+  expect(headers).toEqual([
+    'Public slug',
+    'Status',
+    'Latest revision',
+    'Operations',
+    'Targets',
+    'Activated',
+    'Actions'
+  ]);
+
+  const rows = [...target.querySelectorAll('tbody tr')];
+  expect(rows).toHaveLength(2);
+
+  // Active row: Edit inline, secondary actions in overflow menu, stacked Activated + creator email.
+  const activeRow = rows[0]!;
+  expect(activeRow.querySelectorAll('td')[0]?.classList.contains('route-slug-col')).toBe(true);
+  expect(activeRow.querySelectorAll('td')[5]?.querySelector('small')?.textContent?.trim()).toBe(
+    'alex.rivera@acme-ai.example.com'
+  );
+  const activeInlineLinks = [...activeRow.querySelectorAll('.row-actions > a')].map((a) => a.textContent?.trim());
+  expect(activeInlineLinks).toEqual(['Edit']);
+  const activeTrigger = activeRow.querySelector<HTMLButtonElement>(
+    'button[aria-label="Actions for chat/gpt-4o-production"]'
+  );
+  expect(activeTrigger).not.toBeNull();
+  const activeMenu = activeRow.querySelector<HTMLDivElement>(
+    '[role="group"][aria-label="Actions for chat/gpt-4o-production"]'
+  )!;
+  expect([...activeMenu.querySelectorAll('a, button')].map((el) => el.textContent?.trim())).toEqual([
+    'Test in Playground',
+    'Clone',
+    'History',
+    'Retire'
+  ]);
+  expect(activeMenu.querySelector('hr')).not.toBeNull();
+  expect(activeMenu.querySelector('button.danger')?.textContent?.trim()).toBe('Retire');
+
+  // Retired row: History inline, no overflow menu trigger, fallback creator label.
+  const retiredRow = rows[1]!;
+  expect(retiredRow.querySelectorAll('td')[5]?.querySelector('small')?.textContent?.trim()).toBe('A removed account');
+  expect([...retiredRow.querySelectorAll('.row-actions > a')].map((a) => a.textContent?.trim())).toEqual(['History']);
+  expect(retiredRow.querySelector('[popovertarget]')).toBeNull();
+});
+
+it('shows Test in Playground inline with History in menu for playground-only users, and History inline with no menu for read-only users', async () => {
+  const activePayload = {
+    items: [routeItem({ id: 'r1', slug: 'reasoning/claude-3-7-sonnet-enterprise', state: 'active' })]
+  };
+
+  // Playground-only user
+  serve(routes({ 'GET /api/v1/route-drafts': { items: [] }, 'GET /api/v1/routes': activePayload }), [
+    'read',
+    'playground'
+  ]);
+  const playgroundState = $state(routeList.empty());
+  const playgroundMount = mountWithState(RouteList, { listState: playgroundState }, { attach: true });
+  await eventually(() =>
+    expect(playgroundMount.target.textContent).toContain('reasoning/claude-3-7-sonnet-enterprise')
+  );
+  const pgRow = playgroundMount.target.querySelector('tbody tr')!;
+  expect([...pgRow.querySelectorAll('.row-actions > a')].map((a) => a.textContent?.trim())).toEqual([
+    'Test in Playground'
+  ]);
+  const pgMenu = pgRow.querySelector<HTMLDivElement>(
+    '[role="group"][aria-label="Actions for reasoning/claude-3-7-sonnet-enterprise"]'
+  )!;
+  expect([...pgMenu.querySelectorAll('a, button')].map((el) => el.textContent?.trim())).toEqual(['History']);
+
+  // Read-only user
+  serve(routes({ 'GET /api/v1/route-drafts': { items: [] }, 'GET /api/v1/routes': activePayload }), ['read']);
+  const readOnlyState = $state(routeList.empty());
+  const readOnlyMount = mountWithState(RouteList, { listState: readOnlyState }, { attach: true });
+  await eventually(() => expect(readOnlyMount.target.textContent).toContain('reasoning/claude-3-7-sonnet-enterprise'));
+  const roRow = readOnlyMount.target.querySelector('tbody tr')!;
+  expect([...roRow.querySelectorAll('.row-actions > a')].map((a) => a.textContent?.trim())).toEqual(['History']);
+  expect(roRow.querySelector('[popovertarget]')).toBeNull();
+});
+
+it('confirms Retire from the overflow menu and disables concurrent retire triggers while pending', async () => {
+  let resolveRetire!: () => void;
+  let retireCalls = 0;
+  serve(
+    routes({
+      'GET /api/v1/route-drafts': { items: [] },
+      'GET /api/v1/routes': {
+        items: [
+          routeItem({ id: 'r1', slug: 'chat/gpt-4o-production', state: 'active' }),
+          routeItem({ id: 'r2', slug: 'reasoning/claude-3-7-sonnet-enterprise', state: 'active' })
+        ]
+      },
+      'POST /api/v1/routes/r1/retire': () => {
+        retireCalls += 1;
+        return new Promise<Response>((resolve) => {
+          resolveRetire = () =>
+            resolve(
+              new Response(JSON.stringify({ id: 'r1', state: 'retired' }), {
+                status: 200,
+                headers: { 'content-type': 'application/json' }
+              })
+            );
+        });
+      }
+    }),
+    ['read', 'configure']
+  );
+
+  vi.mocked(confirmAction).mockResolvedValueOnce(true);
+
+  const listState = $state(routeList.empty());
+  const { target } = mountWithState(RouteList, { listState }, { attach: true });
+  await eventually(() => expect(target.textContent).toContain('chat/gpt-4o-production'));
+
+  const retireButtons = [...target.querySelectorAll<HTMLButtonElement>('button.danger')];
+  expect(retireButtons).toHaveLength(2);
+  retireButtons[0]!.click();
+
+  await eventually(() => {
+    expect(confirmAction).toHaveBeenCalledWith(
+      expect.objectContaining({ title: 'Retire chat/gpt-4o-production?', confirmLabel: 'Retire route', danger: true })
+    );
+    expect(retireCalls).toBe(1);
+    expect(retireButtons[0]!.textContent?.trim()).toBe('Retiring…');
+    expect(retireButtons[0]!.disabled).toBe(true);
+    expect(retireButtons[1]!.disabled).toBe(true);
+  });
+
+  // Attempting to trigger another retire while pending does not fire a duplicate request.
+  retireButtons[1]!.click();
+  expect(retireCalls).toBe(1);
+
+  resolveRetire();
+  await eventually(() => {
+    expect(retireButtons[0]!.textContent?.trim()).toBe('Retire');
+    expect(retireButtons[0]!.disabled).toBe(false);
+    expect(retireButtons[1]!.disabled).toBe(false);
+  });
 });
