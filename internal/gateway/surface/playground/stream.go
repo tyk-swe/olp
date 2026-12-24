@@ -94,13 +94,35 @@ func (sw *streamWriter) finish(trail kernel.MemberTrail, out *kernel.Outcome) {
 		_ = sw.write("error", data, false)
 		return
 	}
+	estimatedCost, currency := attemptEstimatedCost(trail, out.Completion, "generation")
 	meta := map[string]any{
-		"id":      trail.ID,
-		"model":   trail.Route,
-		"routing": routingEvidence(trail),
+		"id":             trail.ID,
+		"model":          trail.Route,
+		"latency_ms":     trail.Elapsed.Milliseconds(),
+		"ttft_ms":        attemptTTFT(trail),
+		"estimated_cost": estimatedCost,
+		"routing":        routingEvidence(trail),
 	}
-	if out.Completion != nil && out.Completion.Usage != nil {
-		meta["usage"] = out.Completion.Usage
+	if currency != nil {
+		meta["currency"] = *currency
+	}
+	if out.Completion != nil {
+		if out.Completion.ProviderModel != "" {
+			meta["provider_model"] = out.Completion.ProviderModel
+		} else {
+			meta["provider_model"] = nil
+		}
+		if out.Completion.FinishReason != "" {
+			meta["finish_reason"] = out.Completion.FinishReason
+		} else {
+			meta["finish_reason"] = nil
+		}
+		if out.Completion.Usage != nil {
+			meta["usage"] = out.Completion.Usage
+		}
+	} else {
+		meta["provider_model"] = nil
+		meta["finish_reason"] = nil
 	}
 	data, _ := json.Marshal(meta)
 	_ = sw.write("done", data, false)

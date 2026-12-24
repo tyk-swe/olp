@@ -2,11 +2,17 @@
 // each vendor lists today and prints the drift as Markdown. A vendor is
 // compared when its API key is in the environment; the weekly catalog-drift
 // workflow posts the report to an issue for a maintainer to review.
+//
+// By default, catalogdrift exits non-zero when no vendor API keys are set so
+// missing credentials fail fast instead of overwriting an existing drift issue.
+// Pass -allow-no-keys for a local offline retirement and staleness report.
 package main
 
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"net/http"
@@ -53,30 +59,84 @@ func (l listing) url() (string, error) {
 	return contract.Endpoint + "/models" + l.query, nil
 }
 
+func listingKeyNames() []string {
+	keys := make([]string, len(listings))
+	for i, l := range listings {
+		keys[i] = l.key
+	}
+	return keys
+}
+
 func main() {
-	signed, err := catalog.Embedded()
-	if err != nil {
+	if err := run(context.Background(), os.Args[1:], os.Getenv, os.Stdout, os.Stderr); err != nil {
 		fmt.Fprintln(os.Stderr, "catalogdrift:", err)
 		os.Exit(1)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+}
+
+func run(ctx context.Context, args []string, getenv func(string) string, stdout, stderr io.Writer) error {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 	client := &http.Client{Timeout: 30 * time.Second}
-	listed := map[string][]string{}
+	return runWithFetcher(ctx, args, getenv, func(ctx context.Context, l listing, key string) ([]string, error) {
+		return l.models(ctx, client, key)
+	}, stdout, stderr)
+}
+
+func runWithFetcher(
+	ctx context.Context,
+	args []string,
+	getenv func(string) string,
+	fetch func(context.Context, listing, string) ([]string, error),
+	stdout, stderr io.Writer,
+) error {
+	flags := flag.NewFlagSet("catalogdrift", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	allowNoKeys := flags.Bool("allow-no-keys", false, "allow running with no vendor API keys configured (offline retirement and staleness report only)")
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return err
+	}
+	if flags.NArg() > 0 {
+		return fmt.Errorf("unexpected arguments: %s", strings.Join(flags.Args(), " "))
+	}
+
+	type configuredListing struct {
+		listing listing
+		key     string
+	}
+	configured := make([]configuredListing, 0, len(listings))
 	for _, l := range listings {
-		key := os.Getenv(l.key)
+		key := strings.TrimSpace(getenv(l.key))
 		if key == "" {
 			continue
 		}
-		models, err := l.models(ctx, client, key)
+		configured = append(configured, configuredListing{listing: l, key: key})
+	}
+	if len(configured) == 0 && !*allowNoKeys {
+		return fmt.Errorf(
+			"no vendor listing credentials provided (set at least one of %s, or pass -allow-no-keys for an offline report)",
+			strings.Join(listingKeyNames(), ", "),
+		)
+	}
+
+	signed, err := catalog.Embedded()
+	if err != nil {
+		return err
+	}
+	listed := make(map[string][]string, len(configured))
+	for _, item := range configured {
+		models, err := fetch(ctx, item.listing, item.key)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "catalogdrift: %s: %v\n", l.vendor, err)
-			os.Exit(1)
+			return fmt.Errorf("%s: %w", item.listing.vendor, err)
 		}
-		listed[l.vendor] = models
+		listed[item.listing.vendor] = models
 	}
 	now := time.Now()
-	fmt.Print(compareCatalog(signed.Catalog, listed, now).Markdown(signed.Catalog, now))
+	_, err = fmt.Fprint(stdout, compareCatalog(signed.Catalog, listed, now).Markdown(signed.Catalog, now))
+	return err
 }
 
 func (l listing) models(ctx context.Context, client *http.Client, key string) ([]string, error) {

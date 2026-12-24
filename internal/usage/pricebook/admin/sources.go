@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/oapi-codegen/nullable"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/providers/catalog"
@@ -148,33 +149,13 @@ func loadSource(ctx context.Context, q database.Queryer, id string) (Source, err
 	return scanSource(q.QueryRow(ctx, sourceColumns+" WHERE id=$1", id))
 }
 
-// optionalInt distinguishes an omitted JSON field from an explicit null or integer value.
-type optionalInt struct {
-	Set   bool
-	Value *int
-}
-
-func (o *optionalInt) UnmarshalJSON(data []byte) error {
-	o.Set = true
-	if string(data) == "null" {
-		o.Value = nil
-		return nil
-	}
-	var v int
-	if err := json.Unmarshal(data, &v); err != nil {
-		return err
-	}
-	o.Value = &v
-	return nil
-}
-
 type sourceInput struct {
-	Name                string      `json:"name"`
-	Format              string      `json:"format"`
-	URL                 *string     `json:"url"`
-	Enabled             *bool       `json:"enabled"`
-	SyncIntervalSeconds optionalInt `json:"sync_interval_seconds"`
-	AutoPublish         *bool       `json:"auto_publish"`
+	Name                string                 `json:"name"`
+	Format              string                 `json:"format"`
+	URL                 *string                `json:"url"`
+	Enabled             *bool                  `json:"enabled"`
+	SyncIntervalSeconds nullable.Nullable[int] `json:"sync_interval_seconds"`
+	AutoPublish         *bool                  `json:"auto_publish"`
 }
 
 func validateSyncInterval(seconds *int) error {
