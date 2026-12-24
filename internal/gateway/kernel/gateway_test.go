@@ -19,6 +19,10 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	dto "github.com/prometheus/client_model/go"
 	"github.com/tyk-swe/olp/internal/connectors"
+	"github.com/tyk-swe/olp/internal/connectors/config"
+	"github.com/tyk-swe/olp/internal/domain/protocols"
+	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
+	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	limitadmission "github.com/tyk-swe/olp/internal/limits/admission"
@@ -529,4 +533,143 @@ func businessSample(t *testing.T, families []*dto.MetricFamily, name string, wan
 	}
 	t.Fatalf("missing %s with labels %v", name, want)
 	return nil
+}
+
+func TestAttemptPrepareCountTokensFraming(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, Config{})
+	route := routing.Route{
+		ID:         uuid.NewString(),
+		Slug:       routeSlug,
+		Operations: []string{"token_count"},
+		Fidelity:   routing.RouteFidelity{Mode: routing.FidelityTransformed},
+	}
+
+	vertexProvider := &routing.Provider{
+		ID:         uuid.NewString(),
+		Name:       "vertex",
+		Enabled:    true,
+		RevisionID: uuid.NewString(),
+		Identity: config.Identity[string]{
+			Kind:            connectors.KindVertexAI,
+			ProfileID:       "vertex-gemini",
+			ProfileRevision: connectors.ProfileRevision,
+			Endpoint:        "https://127.0.0.1:443/v1/projects/p/locations/us-central1/publishers/google",
+			AuthMode:        connectors.AuthADC,
+			CloudProject:    "p",
+			CloudRegion:     "us-central1",
+		},
+	}
+	geminiProvider := &routing.Provider{
+		ID:         uuid.NewString(),
+		Name:       "gemini",
+		Enabled:    true,
+		RevisionID: uuid.NewString(),
+		Identity: config.Identity[string]{
+			Kind:            connectors.KindGemini,
+			ProfileID:       "gemini-generation",
+			ProfileRevision: connectors.ProfileRevision,
+			Endpoint:        "https://127.0.0.1:443/v1beta",
+			AuthMode:        connectors.AuthAPIKey,
+		},
+	}
+
+	const upstreamModel = "gemini-2.5-flash"
+	for _, tc := range []struct {
+		name        string
+		provider    *routing.Provider
+		family      wire.Format
+		body        string
+		wantWrapped bool
+	}{
+		{
+			name:        "vertex-gemini translated from OpenAI input_tokens",
+			provider:    vertexProvider,
+			family:      wire.InputTokens,
+			body:        `{"model":"team-chat","input":"hello world"}`,
+			wantWrapped: false,
+		},
+		{
+			name:        "vertex-gemini translated from Anthropic count_tokens",
+			provider:    vertexProvider,
+			family:      wire.AnthropicCount,
+			body:        `{"model":"team-chat","messages":[{"role":"user","content":"hello world"}]}`,
+			wantWrapped: false,
+		},
+		{
+			name:        "vertex-gemini from Gemini countTokens wrapped payload",
+			provider:    vertexProvider,
+			family:      wire.GeminiCount,
+			body:        `{"generateContentRequest":{"model":"models/team-chat","contents":[{"role":"user","parts":[{"text":"hello world"}]}]}}`,
+			wantWrapped: false,
+		},
+		{
+			name:        "vertex-gemini from Gemini countTokens top-level contents",
+			provider:    vertexProvider,
+			family:      wire.GeminiCount,
+			body:        `{"contents":[{"role":"user","parts":[{"text":"hello world"}]}]}`,
+			wantWrapped: false,
+		},
+		{
+			name:        "direct gemini keeps generateContentRequest wrapper",
+			provider:    geminiProvider,
+			family:      wire.InputTokens,
+			body:        `{"model":"team-chat","input":"hello world"}`,
+			wantWrapped: true,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			parsed, err := protocols.Parse(tc.family, []byte(tc.body), routeSlug)
+			if err != nil {
+				t.Fatalf("Parse(%s): %v", tc.family, err)
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+
+			x := &Run{
+				Identity: Identity{family: tc.family},
+				Plan:     RoutePlan{Leg: RouteLeg{Route: &route}},
+				model:    modelInput{generation: generationCall{parsed: parsed}},
+			}
+			target := routing.Attempt{
+				TargetID:      uuid.NewString(),
+				ProviderID:    tc.provider.ID,
+				UpstreamModel: upstreamModel,
+				Timeout:       2 * time.Second,
+			}
+			run, _ := h.gateway.Execute.newAttemptRun(ctx, x, target, tc.provider, routing.Slot{}, events.AttemptFact{})
+			plan, end := run.prepare()
+			if end != nil {
+				t.Fatalf("prepare() failed with class %s: %+v", end.class, end.failure)
+			}
+			defer plan.release()
+
+			var payload map[string]any
+			if err := json.Unmarshal(plan.body, &payload); err != nil {
+				t.Fatalf("unmarshal prepared body: %v (%s)", err, plan.body)
+			}
+			if tc.wantWrapped {
+				inner, ok := payload["generateContentRequest"].(map[string]any)
+				if !ok {
+					t.Fatalf("expected generateContentRequest wrapper, got %s", plan.body)
+				}
+				if gotModel := inner["model"]; gotModel != "models/"+upstreamModel {
+					t.Fatalf("inner model = %v, want %q", gotModel, "models/"+upstreamModel)
+				}
+				if _, hasContents := inner["contents"]; !hasContents {
+					t.Fatalf("expected contents inside generateContentRequest, got %s", plan.body)
+				}
+				return
+			}
+			if _, hasWrapper := payload["generateContentRequest"]; hasWrapper {
+				t.Fatalf("expected Vertex AI countTokens body to be unwrapped, got %s", plan.body)
+			}
+			if _, hasModel := payload["model"]; hasModel {
+				t.Fatalf("expected Vertex AI countTokens body to omit model, got %s", plan.body)
+			}
+			if _, hasContents := payload["contents"]; !hasContents {
+				t.Fatalf("expected top-level contents in Vertex AI countTokens body, got %s", plan.body)
+			}
+		})
+	}
 }

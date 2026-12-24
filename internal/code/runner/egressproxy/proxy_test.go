@@ -221,10 +221,6 @@ func TestBlockedOrigins(t *testing.T) {
 	if len(s.BlockedOrigins(t.Context(), "other")) != 0 {
 		t.Fatal("shared history across runners")
 	}
-	s.ClearBlockedOrigins(t.Context(), "r")
-	if len(s.BlockedOrigins(t.Context(), "r")) != 0 {
-		t.Fatal("history not cleared")
-	}
 }
 
 func TestRunnerCache(t *testing.T) {

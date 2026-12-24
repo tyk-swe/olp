@@ -254,8 +254,7 @@
   overflow-wrap: anywhere;
 }
 
-.inline-problem .button,
-.inline-problem .text-button {
+.inline-problem .button {
   margin-left: 0.5rem;
 }
 
@@ -366,8 +365,7 @@
     flex-direction: column;
   }
 
-  .inline-problem .button,
-  .inline-problem .text-button {
+  .inline-problem .button {
     display: flex;
     margin: 0.5rem 0 0;
   }

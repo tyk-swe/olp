@@ -12,7 +12,6 @@ import (
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/connectors/transport"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
-	"github.com/tyk-swe/olp/internal/domain/protocols/openai"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/guardeval"
@@ -146,8 +145,8 @@ func (run attemptRun) accept(sent attemptSent, endpoint *url.URL) (attemptSent, 
 		return answered, nil
 	}
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, ErrorBodyLimit))
-	status, rejection := sent.config.Rejection(resp.StatusCode, raw)
-	f := &AttemptFailure{Status: status, upstream: run.x.Accounting.redacted(openai.ParseErrorBody(rejection))}
+	status, stated := sent.config.Rejection(resp.StatusCode, resp.Header, raw)
+	f := &AttemptFailure{Status: status, upstream: run.x.Accounting.redacted(stated)}
 	class := run.state.rejected(status, f.upstream)
 	if class == classRateLimit || (class == ClassUpstreamServer && resp.StatusCode == http.StatusServiceUnavailable) {
 		f.retryAfter = upstream.RetryAfter(resp.Header.Get("Retry-After"), s.Now())

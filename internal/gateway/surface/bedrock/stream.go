@@ -15,27 +15,11 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
 	"github.com/tyk-swe/olp/internal/domain/protocols/awsframe"
-	"github.com/tyk-swe/olp/internal/domain/protocols/openai"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/usage"
 )
-
-func bedrockErrorBody(body []byte) *wire.UpstreamError {
-	var encodedWire struct {
-		Message string `json:"message"`
-		Type    string `json:"__type"`
-	}
-	if json.Unmarshal(body, &encodedWire) != nil || encodedWire.Message == "" {
-		return openai.ParseErrorBody(body)
-	}
-	code := encodedWire.Type
-	if i := strings.LastIndex(code, "#"); i >= 0 {
-		code = code[i+1:]
-	}
-	return &wire.UpstreamError{Type: "upstream_error", Code: code, Message: encodedWire.Message}
-}
 
 func validateInvoke(exchange *kernel.PinnedExchange, model string, body []byte) *fault.Error {
 	switch {

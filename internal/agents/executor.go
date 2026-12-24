@@ -20,6 +20,7 @@ func (f Failure) Error() string { return string(f) }
 const (
 	ErrInvalidParameters Failure = "Invalid parameters"
 	ErrTaskNotFound      Failure = "Task not found"
+	ErrTaskNotCancelable Failure = "Task not cancelable"
 	ErrUnboundedWork     Failure = "A finite budget requires a declared remote work bound"
 	ErrRevoked           Failure = "Authorization revoked"
 	ErrCredential        Failure = "Agent credential unavailable"
@@ -74,12 +75,13 @@ func New(options Options) *Executor {
 }
 
 type Call struct {
-	Authority   authority.Authority
-	Publication agent.Revision
-	Revisions   []agent.Revision
-	ReleaseID   string
-	Version     string
-	Revalidate  func(context.Context, agent.Revision) bool
+	Authority      authority.Authority
+	Publication    agent.Revision
+	Revisions      []agent.Revision
+	LookupRevision func(revisionID string) (agent.Revision, bool)
+	ReleaseID      string
+	Version        string
+	Revalidate     func(context.Context, agent.Revision) bool
 }
 
 func (c Call) authorized(ctx context.Context, revision agent.Revision) bool {

@@ -113,6 +113,7 @@ type UpstreamError struct {
 	Type    string
 	Code    string
 	Message string
+	Param   string
 }
 
 func (e *UpstreamError) Error() string { return "upstream error: " + e.Message }
@@ -121,7 +122,7 @@ func (e *UpstreamError) Error() string { return "upstream error: " + e.Message }
 // provider may echo request credentials in any of them. A nil error stays nil.
 func (e *UpstreamError) Redact(redact func(string) string) *UpstreamError {
 	if e != nil {
-		e.Type, e.Code, e.Message = redact(e.Type), redact(e.Code), redact(e.Message)
+		e.Type, e.Code, e.Message, e.Param = redact(e.Type), redact(e.Code), redact(e.Message), redact(e.Param)
 	}
 	return e
 }
