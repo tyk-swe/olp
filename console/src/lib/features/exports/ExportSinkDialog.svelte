@@ -6,8 +6,8 @@
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import FormField from '#lib/components/FormField.svelte';
   import InputField from '#lib/components/InputField.svelte';
+  import KeyValueField from '#lib/components/KeyValueField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
-  import TextareaField from '#lib/components/TextareaField.svelte';
   import { untrack } from 'svelte';
   import { useQueryClient } from '@tanstack/svelte-query';
   import type { useMutation } from '#lib/editing/action.svelte.js';
@@ -201,13 +201,21 @@
               bind:value={draft.stripeKey}
             />
           {:else}
-            <TextareaField
-              label="Credential JSON"
-              error={action.fieldErrors.credential}
-              rows={2}
-              placeholder={editingSink
+            <KeyValueField
+              full
+              secret
+              label="Credential fields"
+              jsonLabel="Credential JSON"
+              hint={editingSink
+                ? 'Optional replacement; leave blank to keep the current credential.'
+                : 'Optional sealed credential fields.'}
+              keyPlaceholder="token"
+              valuePlaceholder="Enter secret value"
+              template={'{\n  "token": ""\n}'}
+              jsonPlaceholder={editingSink
                 ? 'Optional replacement, blank keeps the current one'
                 : 'Optional sealed credential object'}
+              error={action.fieldErrors.credential}
               bind:value={draft.credential}
             />
             {#if editingSink}

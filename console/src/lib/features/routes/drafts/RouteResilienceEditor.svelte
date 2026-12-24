@@ -1,11 +1,20 @@
 <script lang="ts">
+  import Advanced from '#lib/components/Advanced.svelte';
   import Button from '#lib/components/Button.svelte';
   import CheckField from '#lib/components/CheckField.svelte';
   import InputField from '#lib/components/InputField.svelte';
+  import JsonField from '#lib/components/JsonField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
-  import TextareaField from '#lib/components/TextareaField.svelte';
   import type { RouteDraftEditorState } from './routeDraftEditor.svelte.js';
   import { fallbackConditions, retryClasses, type FallbackCondition, type RetryClass } from './routeBehavior.js';
+  import {
+    emptySelectorRow,
+    readSelectorRows,
+    ROUTE_SELECTORS_TEMPLATE,
+    serializeSelectorRows,
+    type EditableSelectorRow,
+    type SelectorTriState
+  } from './routeSelectors.js';
   import type { components } from '#lib/management/schema.js';
   const affinityLabels: Record<components['schemas']['RouteAffinity']['source'], string> = {
     cache_key: 'Prompt cache key',
@@ -14,6 +23,33 @@
   let { editor }: { editor: RouteDraftEditorState } = $props();
   const locked = $derived(!editor.canManage || Boolean(editor.busy));
   const selectorProblem = $derived(typeof editor.selectors === 'string' ? editor.selectors : '');
+  const selectorRows = $derived(readSelectorRows(editor.selectorsText));
+  const selectorsJsonInvalid = $derived(Boolean(editor.selectorsText.trim()) && selectorRows === null);
+  const triStateOptions = [
+    { value: '', label: 'Any' },
+    { value: 'true', label: 'Required' },
+    { value: 'false', label: 'Excluded' }
+  ] as const;
+
+  function updateSelectorRows(next: EditableSelectorRow[]) {
+    editor.selectorsText = serializeSelectorRows(next);
+    editor.touch();
+  }
+
+  function addSelector() {
+    const current = selectorRows ?? [];
+    updateSelectorRows([...current, emptySelectorRow(current.length)]);
+  }
+
+  function updateSelectorRow(index: number, patch: Partial<EditableSelectorRow>) {
+    if (!selectorRows) return;
+    updateSelectorRows(selectorRows.map((row, idx) => (idx === index ? { ...row, ...patch } : row)));
+  }
+
+  function removeSelector(index: number) {
+    if (!selectorRows) return;
+    updateSelectorRows(selectorRows.filter((_, idx) => idx !== index));
+  }
 
   function addFallback() {
     editor.behavior.fallbacks.push({ route: '', on: ['exhausted'] });
@@ -217,24 +253,112 @@
     />
   </div>
 
-  <div class="selectors">
-    <TextareaField
-      label="Request selectors (JSON)"
-      error={selectorProblem || undefined}
-      class="mono"
-      rows={6}
-      spellcheck="false"
-      bind:value={editor.selectorsText}
-      oninput={editor.touch}
-      disabled={locked}
-    />
-    <small>
-      Example
-      <code>
-        [{'{'}"id": "short", "when": {'{'}"max_input_tokens": 2000}, "tags": ["small"]}]
-      </code>
-    </small>
-  </div>
+  <fieldset class="selectors">
+    <legend>Request selectors</legend>
+    {#if selectorsJsonInvalid}
+      <p class="selector-hint">Fix the JSON in Edit as JSON to resume editing selectors here.</p>
+    {:else if selectorRows && selectorRows.length > 0}
+      {#each selectorRows as row, index (index)}
+        <div class="selector-card">
+          <div class="selector-grid">
+            <InputField
+              label="Selector ID"
+              class="mono"
+              placeholder="short"
+              value={row.id}
+              disabled={locked}
+              oninput={(event) => updateSelectorRow(index, { id: event.currentTarget.value })}
+            />
+            <InputField
+              label="Target route"
+              placeholder="Optional route slug"
+              value={row.route}
+              disabled={locked}
+              oninput={(event) => updateSelectorRow(index, { route: event.currentTarget.value })}
+            />
+            <InputField
+              label="Target tags"
+              placeholder="small, fast"
+              value={row.tags}
+              disabled={locked}
+              oninput={(event) => updateSelectorRow(index, { tags: event.currentTarget.value })}
+            />
+            <InputField
+              label="Min input tokens"
+              type="number"
+              min="0"
+              step="1"
+              placeholder="No minimum"
+              value={row.minInputTokens}
+              disabled={locked}
+              oninput={(event) => updateSelectorRow(index, { minInputTokens: event.currentTarget.value })}
+            />
+            <InputField
+              label="Max input tokens"
+              type="number"
+              min="0"
+              step="1"
+              placeholder="No maximum"
+              value={row.maxInputTokens}
+              disabled={locked}
+              oninput={(event) => updateSelectorRow(index, { maxInputTokens: event.currentTarget.value })}
+            />
+            <SelectField
+              label="Streaming"
+              options={triStateOptions}
+              value={row.streaming}
+              disabled={locked}
+              onchange={(event) =>
+                updateSelectorRow(index, { streaming: event.currentTarget.value as SelectorTriState })}
+            />
+            <SelectField
+              label="Tools"
+              options={triStateOptions}
+              value={row.tools}
+              disabled={locked}
+              onchange={(event) => updateSelectorRow(index, { tools: event.currentTarget.value as SelectorTriState })}
+            />
+            <SelectField
+              label="Structured output"
+              options={triStateOptions}
+              value={row.structuredOutput}
+              disabled={locked}
+              onchange={(event) =>
+                updateSelectorRow(index, { structuredOutput: event.currentTarget.value as SelectorTriState })}
+            />
+          </div>
+          <div class="selector-actions">
+            <Button
+              variant="quiet"
+              small
+              aria-label={`Remove selector ${index + 1}`}
+              onclick={() => removeSelector(index)}
+              disabled={locked}
+            >
+              Remove selector
+            </Button>
+          </div>
+        </div>
+      {/each}
+    {:else}
+      <p class="selector-hint">Route matching requests to tagged targets or another route.</p>
+    {/if}
+    {#if !selectorsJsonInvalid}
+      <Button class="self-start" onclick={addSelector} disabled={locked}>Add selector</Button>
+    {/if}
+    <Advanced label="Edit as JSON" open={Boolean(selectorProblem) || selectorsJsonInvalid}>
+      <JsonField
+        label="Request selectors (JSON)"
+        rootType="array"
+        error={selectorProblem || undefined}
+        template={ROUTE_SELECTORS_TEMPLATE}
+        rows={6}
+        bind:value={editor.selectorsText}
+        onValueChange={editor.touch}
+        disabled={locked}
+      />
+    </Advanced>
+  </fieldset>
 </section>
 
 <style>
@@ -257,6 +381,28 @@
     flex-wrap: wrap;
     gap: 0.5rem 1rem;
     min-height: var(--control-height);
+  }
+  .selector-hint {
+    margin: 0;
+    color: var(--foreground-muted);
+    font-size: var(--text-caption);
+  }
+  .selector-card {
+    display: grid;
+    gap: 0.625rem;
+    padding: 0.875rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-card);
+    background: var(--surface);
+  }
+  .selector-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+    gap: 0.625rem;
+  }
+  .selector-actions {
+    display: flex;
+    justify-content: flex-end;
   }
   @media (max-width: 64rem) {
     .fallback {

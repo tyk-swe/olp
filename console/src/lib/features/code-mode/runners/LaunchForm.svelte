@@ -6,7 +6,7 @@
   import { focusFormError } from '#lib/editing/focusError.js';
   import Advanced from '#lib/components/Advanced.svelte';
   import InputField from '#lib/components/InputField.svelte';
-  import TextareaField from '#lib/components/TextareaField.svelte';
+  import JsonField from '#lib/components/JsonField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import FormActions from '#lib/components/FormActions.svelte';
@@ -99,11 +99,12 @@
     <InputField label="Account name" required maxlength={100} bind:value={name} error={action.fieldErrors.name} />
     {#if managed}
       <Advanced label="Options" open={!!action.fieldErrors.options}>
-        <TextareaField
+        <JsonField
           label="Options JSON"
+          rootType="object"
           hint="Optional. Enter a JSON object without credentials."
+          template={'{\n  "timeout_ms": 30000\n}'}
           rows={3}
-          spellcheck={false}
           bind:value={options}
           error={action.fieldErrors.options}
         />
