@@ -3,6 +3,7 @@ import { flushSync, getAllContexts, mount, unmount, type Component } from 'svelt
 import { json, route, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
 import { findControl, mountState, setFieldValue } from '#test/mount.js';
+import { clickButton, mountWithState } from '#test/mount.js';
 import { listRoutes } from '#lib/domain/routes/api.js';
 import { simulateRouting } from '#lib/domain/routes/simulation.js';
 import { continuationVersion } from './browserContinuation';
@@ -10,7 +11,9 @@ import {
   isFirstRequestVerified,
   resetFirstRequestVerification
 } from '#lib/features/overview/setupVerification.svelte.js';
+import PlaygroundComposer from './PlaygroundComposer.svelte';
 import PlaygroundPage from './PlaygroundPage.svelte';
+import RealtimeTrace from './RealtimeTrace.svelte';
 import { PlaygroundState } from './playgroundState.svelte';
 import { playgroundResponse } from './test/fixtures';
 
@@ -350,5 +353,81 @@ describe('playground composer', () => {
     flushSync();
     const input = findControl(mounted.target, 'Route slug', HTMLInputElement);
     expect(input.value).toBe('claude-sonnet-support');
+  });
+
+  it('links operation mismatch and validation errors to failing controls in PlaygroundComposer', async () => {
+    vi.mocked(listRoutes).mockResolvedValue([
+      {
+        id: 'route-1',
+        slug: 'chat-only',
+        state: 'active',
+        latest_revision: { operations: ['generation'], fidelity: { mode: 'standard' } }
+      } as never
+    ]);
+    serve(() => json({}));
+
+    let state!: PlaygroundState;
+    const mounted = mountState(({ target }) => {
+      state = new PlaygroundState('chat-only');
+      const context = getAllContexts();
+      return mount(PlaygroundComposer, { target, context, props: { playground: state } });
+    });
+    onTestFinished(() => unmount(mounted.value));
+
+    await eventually(() => expect(state.selectedRoute?.slug).toBe('chat-only'));
+    state.composer = 'advanced';
+    state.operation = 'embeddings';
+    flushSync();
+
+    const operationSelect = findControl(mounted.target, 'Operation', HTMLSelectElement);
+    expect(operationSelect.getAttribute('aria-invalid')).toBe('true');
+    const opErrorId = operationSelect.getAttribute('aria-describedby')?.split(' ').find(Boolean);
+    expect(opErrorId).toBeTruthy();
+    const opAlert = opErrorId ? mounted.target.querySelector<HTMLElement>(`#${CSS.escape(opErrorId)}`) : null;
+    expect(opAlert?.getAttribute('role')).toBe('alert');
+    expect(opAlert?.textContent).toContain('does not offer this operation');
+
+    state.composer = 'basic';
+    state.model = '';
+    flushSync();
+    await state.submit(submitEvent());
+    flushSync();
+
+    const modelInput = findControl(mounted.target, 'Route slug', HTMLInputElement);
+    expect(modelInput.getAttribute('aria-invalid')).toBe('true');
+    const modelErrorIds = modelInput.getAttribute('aria-describedby')?.split(' ').filter(Boolean) ?? [];
+    const modelAlert = modelErrorIds
+      .map((id) => mounted.target.querySelector<HTMLElement>(`#${CSS.escape(id)}`))
+      .find((el) => el?.getAttribute('role') === 'alert');
+    expect(modelAlert?.textContent).toContain('Enter an active route slug.');
+
+    state.model = 'chat-only';
+    state.input = '';
+    flushSync();
+    await state.submit(submitEvent());
+    flushSync();
+
+    const promptField = findControl(mounted.target, 'Prompt', HTMLTextAreaElement);
+    expect(promptField.getAttribute('aria-invalid')).toBe('true');
+    const promptErrorIds = promptField.getAttribute('aria-describedby')?.split(' ').filter(Boolean) ?? [];
+    const promptAlert = promptErrorIds
+      .map((id) => mounted.target.querySelector<HTMLElement>(`#${CSS.escape(id)}`))
+      .find((el) => el?.getAttribute('role') === 'alert');
+    expect(promptAlert?.textContent).toContain('Enter a prompt.');
+  });
+
+  it('links RealtimeTrace parse errors directly to the Native event JSON textarea without duplicate alerts', () => {
+    const { target } = mountWithState(RealtimeTrace);
+    const textarea = findControl(target, 'Native event JSON', HTMLTextAreaElement);
+    setFieldValue(textarea, '{not json');
+    clickButton(target, 'Inspect event order locally');
+
+    expect(textarea.getAttribute('aria-invalid')).toBe('true');
+    const errorId = textarea.getAttribute('aria-describedby')?.split(' ').find(Boolean);
+    expect(errorId).toBeTruthy();
+    const alert = errorId ? target.querySelector<HTMLElement>(`#${CSS.escape(errorId)}`) : null;
+    expect(alert?.getAttribute('role')).toBe('alert');
+    expect(alert?.textContent?.trim()).toBeTruthy();
+    expect(target.querySelectorAll('[role="alert"]')).toHaveLength(1);
   });
 });

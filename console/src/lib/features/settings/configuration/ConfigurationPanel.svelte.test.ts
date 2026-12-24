@@ -237,3 +237,50 @@ it('shows server YAML syntax error with line context instead of invalid JSON in 
   await eventually(() => expect(target.querySelector('[role="alert"]')?.textContent).toContain('yaml: line 3:'));
   expect(target.querySelector('[role="alert"]')?.textContent).not.toContain('not valid JSON');
 });
+
+it('links artifact JSON and binding parse errors to their inputs without duplicate banners', () => {
+  serve(() => json({}), ['read', 'configure']);
+  const { target } = mountWithState(ConfigurationPanel);
+
+  const artifact = findControl(target, 'Artifact', HTMLTextAreaElement);
+  setFieldValue(artifact, '{invalid');
+
+  expect(artifact.getAttribute('aria-invalid')).toBe('true');
+  const artifactAlertId = artifact.getAttribute('aria-describedby')?.split(' ').find(Boolean);
+  expect(artifactAlertId).toBeTruthy();
+  const artifactAlert = artifactAlertId ? target.querySelector<HTMLElement>(`#${CSS.escape(artifactAlertId)}`) : null;
+  expect(artifactAlert?.getAttribute('role')).toBe('alert');
+  expect(artifactAlert?.textContent).toContain('not valid JSON');
+  expect(target.querySelector('[role="alert"]:not(.field-error)')).toBeNull();
+
+  setFieldValue(
+    artifact,
+    JSON.stringify({
+      api_version: 'openllmproxy.dev/config/v2',
+      projects: [],
+      providers: [],
+      routes: [],
+      pricing: null,
+      code: { pools: [], routes: [] }
+    })
+  );
+  expect(artifact.getAttribute('aria-invalid')).toBeNull();
+
+  const external = findControl(target, 'External credential bindings', HTMLTextAreaElement);
+  const code = findControl(target, 'Code destination bindings', HTMLTextAreaElement);
+  setFieldValue(external, '{"provider/primary":{"store":"invalid"}}');
+  setFieldValue(code, '{"credentials": 42}');
+
+  clickButton(target, 'Plan');
+
+  for (const field of [external, code]) {
+    expect(field.getAttribute('aria-invalid')).toBe('true');
+    const describedByIds = field.getAttribute('aria-describedby')?.split(' ').filter(Boolean) ?? [];
+    const alert = describedByIds
+      .map((id) => target.querySelector<HTMLElement>(`#${CSS.escape(id)}`))
+      .find((el) => el?.getAttribute('role') === 'alert');
+    expect(alert).not.toBeUndefined();
+    expect(alert?.textContent?.trim()).toBeTruthy();
+  }
+  expect(target.querySelector('[role="alert"]:not(.field-error)')).toBeNull();
+});

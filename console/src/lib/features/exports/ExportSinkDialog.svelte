@@ -2,6 +2,7 @@
   import Dialog from '#lib/components/Dialog.svelte';
   import EntityPicker from '#lib/components/EntityPicker.svelte';
   import CheckField from '#lib/components/CheckField.svelte';
+  import FieldError from '#lib/components/FieldError.svelte';
   import FormActions from '#lib/components/FormActions.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import FormField from '#lib/components/FormField.svelte';
@@ -180,9 +181,7 @@
               {/if}
             {/each}
             {#if streamLock}<small>This format carries {streamLock[0]} only.</small>{/if}
-            {#if action.fieldErrors.streams}<p class="field-error" id={streamsErrorId}>
-                {action.fieldErrors.streams}
-              </p>{/if}
+            <FieldError id={streamsErrorId} message={action.fieldErrors.streams} />
           </fieldset>
           <FormField label="Only for project">
             {#snippet control(attributes)}

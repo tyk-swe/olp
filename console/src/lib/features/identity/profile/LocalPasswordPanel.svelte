@@ -2,6 +2,7 @@
   import FormField from '#lib/components/FormField.svelte';
   import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
+  import FieldError from '#lib/components/FieldError.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import { PASSWORD_TOO_SHORT } from '#lib/passwordPolicy.js';
 
@@ -53,9 +54,7 @@
     </Callout>
   {:else if enrollmentNeeded && !enrollmentVerified}
     <p class="section-help">Requires a fresh IdP sign-in.</p>
-    {#if passwordError}<p id="password-error" class="field-error" role="alert">
-        {passwordError}
-      </p>{/if}
+    <FieldError id="password-error" message={passwordError} />
     <Button variant="primary" busy={saving} onclick={onVerifyEnrollment}>
       {saving ? 'Redirecting…' : 'Verify identity with OIDC'}
     </Button>
@@ -97,9 +96,7 @@
         />
       {/snippet}
     </FormField>
-    {#if passwordError}<p id="password-error" class="field-error" role="alert">
-        {passwordError}
-      </p>{/if}
+    <FieldError id="password-error" message={passwordError} />
     <Button variant="primary" busy={saving} type="submit">
       {saving ? 'Saving…' : enrollmentNeeded ? 'Add local password' : 'Change password'}
     </Button>

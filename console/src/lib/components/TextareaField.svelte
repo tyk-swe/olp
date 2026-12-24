@@ -5,6 +5,7 @@
   type Props = Omit<HTMLTextareaAttributes, 'value' | 'bind:value'> & {
     label: string;
     error?: string;
+    externalErrorId?: string;
     hint?: string;
     full?: boolean;
     compact?: boolean;
@@ -15,6 +16,7 @@
   let {
     label,
     error,
+    externalErrorId,
     hint,
     full = false,
     compact = false,
@@ -27,7 +29,7 @@
 {#if inline}
   <textarea {...input} aria-label={input['aria-label'] ?? label} bind:value></textarea>
 {:else}
-  <FormField {compact} id={input.id ?? undefined} {label} {error} {hint} {full}>
+  <FormField {compact} id={input.id ?? undefined} {label} {error} {externalErrorId} {hint} {full}>
     {#snippet control(attributes)}
       <textarea {...attributes} {...input} bind:value></textarea>
     {/snippet}

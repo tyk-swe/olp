@@ -1,6 +1,7 @@
 <script lang="ts">
   import InputField from '#lib/components/InputField.svelte';
   import Button from '#lib/components/Button.svelte';
+  import FieldError from '#lib/components/FieldError.svelte';
   import { onDestroy } from 'svelte';
   import { useAction } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
@@ -154,9 +155,7 @@
     <small id="setup-token-hint">
       Print it on the server with <code>olp setup-token</code>. It is not saved by this console.
     </small>
-    {#if errors.setupToken}<p class="field-error" id="setupToken-error">
-        {errors.setupToken}
-      </p>{/if}
+    <FieldError id="setupToken-error" message={errors.setupToken} />
   </div>
 
   <Button variant="primary" busy={action.busy} type="submit">

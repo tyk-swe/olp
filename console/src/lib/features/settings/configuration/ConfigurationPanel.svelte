@@ -28,13 +28,14 @@
     type LiteLLMImportResponse,
     type LiteLLMImportWarning
   } from '#lib/features/settings/configuration/api.js';
-  import { parseBindingInputs } from './bindings.js';
+  import { parseBindingInputs, type BindingField } from './bindings.js';
 
   type ImportFormat = 'json' | 'litellm';
+  type ConfigField = 'artifact' | BindingField;
 
   const exportAction = useAction();
   const translateAction = useAction();
-  const planAction = useAction();
+  const planAction = useAction<ConfigField>();
   let exportDigest = $state('');
   let exportedJSON = $state('');
   let importFormat = $state<ImportFormat>('json');
@@ -47,9 +48,14 @@
   let externalBindingsJSON = $state('');
   let codeBindingsJSON = $state('');
   let applyResult = $state<'staged' | ''>('');
-  const applyMutation = useMutation();
+  const applyMutation = useMutation<ConfigField>();
   const busy = $derived(applyMutation.busy || planAction.busy || translateAction.busy);
   const error = $derived(applyMutation.error || planAction.error || translateAction.error || exportAction.error);
+  const artifactError = $derived(planAction.fieldErrors.artifact);
+  const externalBindingsError = $derived(
+    applyMutation.fieldErrors.externalBindings || planAction.fieldErrors.externalBindings
+  );
+  const codeBindingsError = $derived(applyMutation.fieldErrors.codeBindings || planAction.fieldErrors.codeBindings);
   let artifactRevision = 0;
   const captureOwner = usePrincipalLifetime(() => {
     retireArtifact();
@@ -117,7 +123,7 @@
     else {
       artifactDocument = null;
       plan = null;
-      planAction.check(formProblem('The artifact is not valid JSON.'));
+      planAction.check({ ok: false, fieldErrors: { artifact: 'The artifact is not valid JSON.' } });
     }
   }
 
@@ -349,6 +355,7 @@
       label="Artifact"
       class="mono"
       rows={8}
+      error={artifactError}
       placeholder={importFormat === 'litellm'
         ? 'Paste a LiteLLM config.yaml, or choose a file'
         : 'Paste an exported artifact, or choose a file'}
@@ -404,6 +411,7 @@
         label="External credential bindings"
         rootType="object"
         hint="External secret references only."
+        error={externalBindingsError}
         rows={4}
         placeholder={'{"provider/primary":{"store":"gcp","secret_id":"projects/project/secrets/provider","version":"1"}}'}
         template={'{\n  "provider/primary": {\n    "store": "gcp",\n    "secret_id": "projects/project/secrets/provider",\n    "version": "1"\n  }\n}'}
@@ -411,6 +419,8 @@
         onValueChange={() => {
           plan = null;
           applyResult = '';
+          planAction.dismiss();
+          applyMutation.dismiss();
         }}
         bind:value={externalBindingsJSON}
       />
@@ -419,6 +429,7 @@
           label="Code destination bindings"
           rootType="object"
           hint="Bind credential, owner, and API key IDs to destination IDs. Published coding routes go live on Apply."
+          error={codeBindingsError}
           rows={4}
           placeholder={'{"credentials":{"account-ref":"destination-credential-id"},"users":{},"api_keys":{}}'}
           template={'{\n  "credentials": {\n    "account-ref": "destination-credential-id"\n  },\n  "users": {},\n  "api_keys": {}\n}'}
@@ -426,6 +437,8 @@
           onValueChange={() => {
             plan = null;
             applyResult = '';
+            planAction.dismiss();
+            applyMutation.dismiss();
           }}
           bind:value={codeBindingsJSON}
         />

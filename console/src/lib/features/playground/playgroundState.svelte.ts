@@ -10,7 +10,29 @@ import { PlaygroundExecution } from './playgroundExecution.svelte';
 import { PlaygroundInspection } from './playgroundInspection.svelte';
 import { resolvePlaygroundPlan, type Composer, type Mode, type PlaygroundSurface } from './playgroundPlan';
 import { StreamCapabilityCheck } from './streamCapability.svelte';
-import { buildPlaygroundRequest, buildStrictBasicRequest } from './validation';
+import {
+  buildPlaygroundRequest,
+  buildStrictBasicRequest,
+  parseMaxOutputTokens,
+  parseResponseSchema,
+  parseRoutingPreferences,
+  parseTemperature,
+  parseTools
+} from './validation';
+
+export type PlaygroundValidationField =
+  | 'model'
+  | 'operation'
+  | 'nativeDialect'
+  | 'publicApiKey'
+  | 'audioFile'
+  | 'temperature'
+  | 'maxOutputTokens'
+  | 'input'
+  | 'toolsJson'
+  | 'schemaJson'
+  | 'rawJson'
+  | 'stream';
 
 const defaultToolsJson =
   '[\n  {\n    "name": "get_weather",\n    "description": "Get weather for a city",\n    "input_schema": {\n      "type": "object",\n      "properties": { "city": { "type": "string" } },\n      "required": ["city"]\n    }\n  }\n]';
@@ -49,6 +71,7 @@ export class PlaygroundState {
   audioTemperature = $state('');
   audioFormat = $state<TranslationFormat>('json');
   validationError = $state('');
+  validationField = $state<PlaygroundValidationField | null>(null);
 
   routes = createQuery(() => ({ ...routeQueries.all(), select: selectActiveRoutes }));
   selectedRoute = $derived((this.routes.data ?? []).find((route) => route.slug === this.model.trim()));
@@ -62,6 +85,7 @@ export class PlaygroundState {
     this.streamCapability.reset();
     this.execution.resetForPrincipalChange();
     this.validationError = '';
+    this.validationField = null;
     this.inspection.reset();
   });
 
@@ -267,18 +291,43 @@ export class PlaygroundState {
 
   explain = () => this.inspection.explain();
 
+  private failValidation(error: string, field: PlaygroundValidationField | null) {
+    this.validationError = error;
+    this.validationField = field;
+  }
+
+  private basicValidationField(): PlaygroundValidationField | null {
+    if (!this.input.trim()) return 'input';
+    if (!parseTemperature(this.temperature).ok) return 'temperature';
+    if (!parseMaxOutputTokens(this.maxOutputTokens).ok) return 'maxOutputTokens';
+    if (this.mode === 'tools' && !parseTools(this.toolsJson).ok) return 'toolsJson';
+    if (this.mode === 'structured' && !parseResponseSchema(this.schemaJson).ok) return 'schemaJson';
+    return null;
+  }
+
   submit = async (event: SubmitEvent) => {
     event.preventDefault();
     this.validationError = '';
+    this.validationField = null;
     this.inspection.clearRun();
     const route = this.model.trim();
     if (!route) {
-      this.validationError = 'Enter an active route slug.';
+      this.failValidation('Enter an active route slug.', 'model');
       return;
     }
     const plan = this.plan;
     if (plan.submissionError) {
-      this.validationError = plan.submissionError;
+      const field: PlaygroundValidationField | null =
+        this.composer === 'advanced' && !this.operationKnown
+          ? 'operation'
+          : plan.kind === 'native' && !plan.dialect
+            ? 'nativeDialect'
+            : !this.publicApiKey.trim() && (plan.kind === 'strict' || plan.kind === 'native' || plan.kind === 'audio')
+              ? 'publicApiKey'
+              : plan.kind === 'audio' && !this.audioFiles?.[0]
+                ? 'audioFile'
+                : null;
+      this.failValidation(plan.submissionError, field);
       return;
     }
     if (plan.kind === 'native') {
@@ -288,7 +337,7 @@ export class PlaygroundState {
     if (plan.kind === 'audio') {
       const file = this.audioFiles?.[0];
       if (!file) {
-        this.validationError = 'Choose an audio file to translate.';
+        this.failValidation('Choose an audio file to translate.', 'audioFile');
         return;
       }
       await this.execution.runAudio(
@@ -315,14 +364,14 @@ export class PlaygroundState {
               schemaJson: this.schemaJson
             });
       if (!built.ok) {
-        this.validationError = built.error;
+        this.failValidation(built.error, this.composer === 'advanced' ? 'rawJson' : this.basicValidationField());
         return;
       }
       await this.execution.runStrictFirst(route, this.publicApiKey, built.value);
       return;
     }
     if (this.streamEnabled && this.streamCheck !== 'ok') {
-      this.validationError = 'Streaming has not been verified as available for this route.';
+      this.failValidation('Streaming has not been verified as available for this route.', 'stream');
       return;
     }
     const built = buildPlaygroundRequest({
@@ -341,7 +390,12 @@ export class PlaygroundState {
       stream: this.streamEnabled
     });
     if (!built.ok) {
-      this.validationError = built.error;
+      const field: PlaygroundValidationField | null = !parseRoutingPreferences(this.routing).ok
+        ? null
+        : plan.kind === 'composer' && plan.advanced
+          ? 'rawJson'
+          : this.basicValidationField();
+      this.failValidation(built.error, field);
       return;
     }
     await this.execution.run(built.value, this.streamEnabled);

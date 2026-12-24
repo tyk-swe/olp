@@ -136,6 +136,22 @@ const consolePrimitivesPlugin = {
           }
         };
       }
+    },
+    'no-raw-field-error': {
+      meta: { type: 'problem', schema: [] },
+      create(context) {
+        return {
+          SvelteElement(node) {
+            if (node.kind === 'html' && hasClassName(node, 'field-error')) {
+              context.report({
+                node,
+                message:
+                  'Use FieldError (#lib/components/FieldError.svelte) or FormField instead of raw .field-error elements.'
+              });
+            }
+          }
+        };
+      }
     }
   }
 };
@@ -191,7 +207,8 @@ export default [
       'primitives/no-raw-badge': 'error',
       'primitives/no-raw-text-button': 'error',
       'primitives/no-raw-textarea': 'error',
-      'primitives/no-raw-select': 'error'
+      'primitives/no-raw-select': 'error',
+      'primitives/no-raw-field-error': 'error'
     }
   }
 ];

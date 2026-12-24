@@ -3,6 +3,7 @@
   import CheckField from '#lib/components/CheckField.svelte';
   import Dialog from '#lib/components/Dialog.svelte';
   import EntityPicker from '#lib/components/EntityPicker.svelte';
+  import FieldError from '#lib/components/FieldError.svelte';
   import FormActions from '#lib/components/FormActions.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import FormField from '#lib/components/FormField.svelte';
@@ -176,9 +177,7 @@
                 onchange={() => toggleInclude(part)}
               />
             {/each}
-            {#if action.fieldErrors.include}<p class="field-error" id={includeErrorId}>
-                {action.fieldErrors.include}
-              </p>{/if}
+            <FieldError id={includeErrorId} message={action.fieldErrors.include} />
           </fieldset>
           <fieldset class="form-field full">
             <legend>Redactors in order</legend>

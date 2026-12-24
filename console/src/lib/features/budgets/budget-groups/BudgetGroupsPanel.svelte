@@ -2,6 +2,7 @@
   import QueryTable from '#lib/components/QueryTable.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import Button from '#lib/components/Button.svelte';
+  import FieldError from '#lib/components/FieldError.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import ConfirmAction from '#lib/components/ConfirmAction.svelte';
@@ -109,7 +110,7 @@
     aria-invalid={error ? 'true' : undefined}
     aria-describedby={error ? errorId : undefined}
   />
-  {#if error}<p class="field-error" id={errorId}>{error}</p>{/if}
+  <FieldError id={errorId} message={error} />
 {/snippet}
 
 <section aria-labelledby="budget-groups-heading">

@@ -29,6 +29,13 @@ describe('CRUD primitive ESLint guardrails', () => {
     expect(await ruleIds('<select><option value="a">A</option></select>', filePath)).toContain(
       'primitives/no-raw-select'
     );
+    expect(await ruleIds('<p class="field-error">Required</p>', filePath)).toContain('primitives/no-raw-field-error');
+    expect(await ruleIds('<small class="field-error">Required</small>', filePath)).toContain(
+      'primitives/no-raw-field-error'
+    );
+    expect(await ruleIds('<p class:field-error={true}>Required</p>', filePath)).toContain(
+      'primitives/no-raw-field-error'
+    );
   });
 
   it('allows raw HTML primitives inside shared components', async () => {
@@ -39,6 +46,8 @@ describe('CRUD primitive ESLint guardrails', () => {
       <button type="button" class="text-button">Edit</button>
       <textarea rows="3"></textarea>
       <select><option value="a">A</option></select>
+      <p class="field-error">Required</p>
+      <small class="field-error">Required</small>
     `;
     const ids = await ruleIds(source, filePath);
     expect(ids.filter((id) => id.startsWith('primitives/'))).toEqual([]);
