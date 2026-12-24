@@ -3,11 +3,13 @@ import { onDestroy } from 'svelte';
 import { selectActiveRoutes, routeQueries } from '#lib/domain/routes/api.js';
 import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
 import { playgroundTemplates, templateFor, type PlaygroundOperation } from '#lib/requestTemplates.js';
+import type { TranslationFormat } from './audioTranslation';
+import { nativeChatRequest } from './browserContinuation';
 import { PlaygroundExecution } from './playgroundExecution.svelte';
 import { PlaygroundInspection } from './playgroundInspection.svelte';
 import { resolvePlaygroundPlan, type Composer, type Mode, type PlaygroundSurface } from './playgroundPlan';
 import { StreamCapabilityCheck } from './streamCapability.svelte';
-import { buildPlaygroundRequest } from './validation';
+import { buildPlaygroundRequest, buildStrictBasicRequest } from './validation';
 
 const defaultToolsJson =
   '[\n  {\n    "name": "get_weather",\n    "description": "Get weather for a city",\n    "input_schema": {\n      "type": "object",\n      "properties": { "city": { "type": "string" } },\n      "required": ["city"]\n    }\n  }\n]';
@@ -40,6 +42,11 @@ export class PlaygroundState {
   maxOutputTokens = $state('');
   toolsJson = $state(defaultToolsJson);
   schemaJson = $state(defaultSchemaJson);
+  publicApiKey = $state('');
+  audioFiles = $state.raw<FileList | undefined>(undefined);
+  audioPrompt = $state('');
+  audioTemperature = $state('');
+  audioFormat = $state<TranslationFormat>('json');
   validationError = $state('');
 
   routes = createQuery(() => ({ ...routeQueries.all(), select: selectActiveRoutes }));
@@ -50,6 +57,7 @@ export class PlaygroundState {
   operationKnown = $derived(this.routeOperations == null || this.routeOperations.includes(this.activeOperation));
 
   private readonly capturePrincipal = usePrincipalLifetime(() => {
+    this.publicApiKey = '';
     this.streamCapability.reset();
     this.execution.resetForPrincipalChange();
     this.validationError = '';
@@ -78,7 +86,10 @@ export class PlaygroundState {
       nativeDialect: this.nativeDialect,
       inspectDialect: this.inspectDialect,
       stream: this.streamCapability.enabled,
-      operationKnown: this.operationKnown
+      operationKnown: this.operationKnown,
+      route: this.model,
+      apiKey: this.publicApiKey,
+      hasAudioFile: Boolean(this.audioFiles?.[0])
     })
   );
 
@@ -134,8 +145,56 @@ export class PlaygroundState {
   get hasStream() {
     return this.execution.hasStream;
   }
+  get running() {
+    return this.execution.running;
+  }
+  get canCancel() {
+    return this.execution.canCancel;
+  }
   get hasOutput() {
     return this.execution.hasOutput;
+  }
+  get publicMode() {
+    return this.execution.publicMode;
+  }
+  get publicBusy() {
+    return this.execution.publicBusy;
+  }
+  get publicError() {
+    return this.execution.publicError;
+  }
+  get publicLatencyMs() {
+    return this.execution.publicLatencyMs;
+  }
+  get nativeResult() {
+    return this.execution.nativeResult;
+  }
+  get audioResult() {
+    return this.execution.audioResult;
+  }
+  get strictTurns() {
+    return this.execution.strictTurns;
+  }
+  get strictActiveIndex() {
+    return this.execution.strictActiveIndex;
+  }
+  get strictActiveTurn() {
+    return this.execution.strictActiveTurn;
+  }
+  get strictToolCalls() {
+    return this.execution.strictToolCalls;
+  }
+  get strictToolResults() {
+    return this.execution.strictToolResults;
+  }
+  set strictToolResults(value: string[]) {
+    this.execution.strictToolResults = value;
+  }
+  get strictPending() {
+    return this.execution.strictPending;
+  }
+  get strictRoute() {
+    return this.execution.strictRoute;
   }
 
   get dryRunOpen() {
@@ -185,8 +244,24 @@ export class PlaygroundState {
     this.execution.cancelStream();
   };
 
+  cancel = () => {
+    this.execution.cancel();
+  };
+
   clearResult = () => {
     this.execution.clear();
+  };
+
+  selectStrictTurn = (index: number) => {
+    this.execution.selectStrictTurn(index);
+  };
+
+  continueStrict = async () => {
+    await this.execution.continueStrict(this.publicApiKey);
+  };
+
+  recoverStrict = async () => {
+    await this.execution.recoverStrict(this.publicApiKey);
   };
 
   explain = () => this.inspection.explain();
@@ -195,7 +270,8 @@ export class PlaygroundState {
     event.preventDefault();
     this.validationError = '';
     this.inspection.clearRun();
-    if (!this.model.trim()) {
+    const route = this.model.trim();
+    if (!route) {
       this.validationError = 'Enter an active route slug.';
       return;
     }
@@ -204,13 +280,53 @@ export class PlaygroundState {
       this.validationError = plan.submissionError;
       return;
     }
+    if (plan.kind === 'native') {
+      await this.execution.runNative(plan.operation, plan.dialect, route, this.publicApiKey, this.rawJson);
+      return;
+    }
+    if (plan.kind === 'audio') {
+      const file = this.audioFiles?.[0];
+      if (!file) {
+        this.validationError = 'Choose an audio file to translate.';
+        return;
+      }
+      await this.execution.runAudio(
+        route,
+        this.publicApiKey,
+        file,
+        this.audioPrompt,
+        this.audioTemperature,
+        this.audioFormat
+      );
+      return;
+    }
+    if (plan.kind === 'strict') {
+      const built =
+        this.composer === 'advanced'
+          ? nativeChatRequest(this.rawJson, route)
+          : buildStrictBasicRequest({
+              model: route,
+              input: this.input,
+              mode: this.mode,
+              temperature: this.temperature,
+              maxOutputTokens: this.maxOutputTokens,
+              toolsJson: this.toolsJson,
+              schemaJson: this.schemaJson
+            });
+      if (!built.ok) {
+        this.validationError = built.error;
+        return;
+      }
+      await this.execution.runStrictFirst(route, this.publicApiKey, built.value);
+      return;
+    }
     if (this.streamEnabled && this.streamCheck !== 'ok') {
       this.validationError = 'Streaming has not been verified as available for this route.';
       return;
     }
     const built = buildPlaygroundRequest({
       advanced: plan.kind === 'composer' && plan.advanced,
-      model: this.model,
+      model: route,
       surface: this.surface,
       operation: this.activeOperation,
       routing: this.routing,
@@ -240,8 +356,8 @@ export class PlaygroundState {
 
     $effect(() => {
       if (
-        this.activeOperation !== 'generation' &&
-        this.activeOperation !== 'token_count' &&
+        ((this.activeOperation !== 'generation' && this.activeOperation !== 'token_count') ||
+          (this.strictSelected && this.activeOperation === 'generation')) &&
         this.surface !== 'openai'
       ) {
         this.surface = 'openai';
@@ -249,8 +365,9 @@ export class PlaygroundState {
     });
 
     onDestroy(() => {
+      this.publicApiKey = '';
       this.streamCapability.cancel();
-      this.execution.cancelStream();
+      this.execution.cancel();
     });
   }
 }
