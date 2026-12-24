@@ -209,7 +209,7 @@
   .alert-field label {
     font-size: 0.78rem;
     font-weight: 500;
-    color: var(--muted);
+    color: var(--foreground-muted);
   }
 
   .percent-input {
@@ -226,7 +226,7 @@
   .percent-suffix {
     position: absolute;
     right: 0.6rem;
-    color: var(--muted);
+    color: var(--foreground-muted);
     font-size: 0.85rem;
     pointer-events: none;
   }
@@ -246,7 +246,7 @@
     background: transparent;
     border: 1px solid transparent;
     border-radius: var(--radius-sm, 0.375rem);
-    color: var(--muted);
+    color: var(--foreground-muted);
     font-size: 1.15rem;
     line-height: 1;
     padding: 0.35rem 0.5rem;
