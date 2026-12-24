@@ -7,13 +7,14 @@
     error?: string;
     hint?: string;
     full?: boolean;
+    compact?: boolean;
     value: Value;
   };
 
-  let { label, error, hint, full = false, value = $bindable(), ...input }: Props = $props();
+  let { label, error, hint, full = false, compact = false, value = $bindable(), ...input }: Props = $props();
 </script>
 
-<FormField {label} {error} {hint} {full}>
+<FormField {label} {error} {hint} {full} {compact}>
   {#snippet control(attributes)}
     <textarea {...attributes} {...input} bind:value></textarea>
   {/snippet}
