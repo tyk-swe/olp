@@ -1,23 +1,6 @@
-import { formProblem, validated, type Validation } from '#lib/editing/validation.js';
-import { isFixedRole, type FixedRole } from '#lib/session/authorization.js';
+import { validated, type Validation } from '#lib/editing/validation.js';
+import { parseRoleMappingLines } from '../roleMappings.js';
 import type { OidcConfiguration, OidcConfigurationInput } from './api';
-
-type RoleMapping = { claim_value: string; role: FixedRole };
-
-function parseRoleMappings(value: string): Validation<RoleMapping[], never> {
-  const mappings: RoleMapping[] = [];
-  for (const raw of value.split('\n')) {
-    const line = raw.trim();
-    if (!line) continue;
-    const separator = line.lastIndexOf('=');
-    if (separator < 1) return formProblem(`Mapping “${line}” must use claim-value=role.`);
-    const claim_value = line.slice(0, separator).trim();
-    const role = line.slice(separator + 1).trim();
-    if (!isFixedRole(role)) return formProblem(`Mapping “${line}” has an invalid fixed role.`);
-    mappings.push({ claim_value, role });
-  }
-  return { ok: true, value: mappings };
-}
 
 export type OidcDraft = {
   discoveryUrl: string;
@@ -71,8 +54,8 @@ export function validateOidc(draft: OidcDraft): Validation<OidcConfigurationInpu
   const issuer = draft.issuer.trim();
   const discoveryUrl = draft.discoveryUrl.trim();
   const clientId = draft.clientId.trim();
-  const email = parseRoleMappings(draft.emailMappings);
-  const groups = parseRoleMappings(draft.groupMappings);
+  const email = parseRoleMappingLines(draft.emailMappings);
+  const groups = parseRoleMappingLines(draft.groupMappings);
   const fieldErrors = {
     issuer: !draft.enabled || URL.canParse(issuer) ? undefined : 'Enter the issuer URL.',
     discoveryUrl: !draft.enabled || URL.canParse(discoveryUrl) ? undefined : 'Enter the discovery URL.',

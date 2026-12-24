@@ -1,10 +1,11 @@
 import { isJsonObject, parseJson } from '#lib/editing/json.js';
-import { formProblem, type Validation } from '#lib/editing/validation.js';
+import type { Validation } from '#lib/editing/validation.js';
 import { errorMessage } from '#lib/management/http.js';
-import { isFixedRole, type FixedRole } from '#lib/session/authorization.js';
+import { parseRoleMappingLines, type RoleMapping } from '../roleMappings.js';
 import type { getSAML, SAMLWrite } from './api';
 
-export type SamlRoleMapping = { claim_value: string; role: FixedRole };
+export type SamlRoleMapping = RoleMapping;
+export { parseRoleMappingLines as parseSamlRoleMappingLines };
 
 export type SamlDraft = {
   enabled: boolean;
@@ -41,21 +42,6 @@ export const SAML_GROUP_MAPPINGS_TEMPLATE = JSON.stringify(
   2
 );
 
-export function parseSamlRoleMappingLines(value: string): Validation<SamlRoleMapping[], never> {
-  const mappings: SamlRoleMapping[] = [];
-  for (const raw of value.split('\n')) {
-    const line = raw.trim();
-    if (!line) continue;
-    const separator = line.lastIndexOf('=');
-    if (separator < 1) return formProblem(`Mapping “${line}” must use claim-value=role.`);
-    const claim_value = line.slice(0, separator).trim();
-    const role = line.slice(separator + 1).trim();
-    if (!isFixedRole(role)) return formProblem(`Mapping “${line}” has an invalid fixed role.`);
-    mappings.push({ claim_value, role });
-  }
-  return { ok: true, value: mappings };
-}
-
 export function formatSamlRoleMappingLines(jsonText: string): string | null {
   if (!jsonText.trim()) return '';
   const parsed = parseJson(jsonText);
@@ -74,7 +60,7 @@ export function syncSamlMappingsFromLines(
   linesText: string,
   existingJsonText: string
 ): { ok: true; json: string } | { ok: false; error: string } {
-  const parsedLines = parseSamlRoleMappingLines(linesText);
+  const parsedLines = parseRoleMappingLines(linesText);
   if (!parsedLines.ok) return { ok: false, error: parsedLines.formError ?? 'Invalid role mapping.' };
   const existingParsed = existingJsonText.trim() ? parseJson(existingJsonText) : null;
   const existingArray = existingParsed?.ok && Array.isArray(existingParsed.value) ? existingParsed.value : [];
