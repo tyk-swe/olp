@@ -3,12 +3,14 @@
   import { formProblem } from '#lib/editing/validation.js';
   import Advanced from '#lib/components/Advanced.svelte';
   import Button from '#lib/components/Button.svelte';
+  import CheckField from '#lib/components/CheckField.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
+  import JsonField from '#lib/components/JsonField.svelte';
   import QueryError from '#lib/components/QueryError.svelte';
-  import TextareaField from '#lib/components/TextareaField.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
+  import { focusFormError } from '#lib/editing/focusError.js';
   import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
 
   import { untrack } from 'svelte';
@@ -22,8 +24,28 @@
   import { routeKeys } from '#lib/domain/routes/api.js';
 
   type Policy = components['schemas']['RoutingPolicy'];
+  type RoutingStrategy = components['schemas']['RoutingStrategy'];
   type RoutingPolicyResource = components['schemas']['PolicyResponse'];
   type Scope = 'installation' | 'route-draft' | 'api-key';
+
+  const ROUTING_STRATEGIES: readonly { value: RoutingStrategy; label: string }[] = [
+    { value: 'weighted', label: 'Weighted' },
+    { value: 'price', label: 'Price' },
+    { value: 'latency', label: 'Latency' },
+    { value: 'throughput', label: 'Throughput' },
+    { value: 'capacity', label: 'Capacity headroom' },
+    { value: 'bounded_cost', label: 'Bounded cost' }
+  ];
+
+  const POLICY_TEMPLATE = JSON.stringify(
+    {
+      allowed_strategies: ['weighted', 'latency'],
+      constraints: {},
+      defaults: { strategy: 'latency', allow_fallbacks: true }
+    },
+    null,
+    2
+  );
 
   async function getRoutingPolicy(scope: Scope, id: string, signal?: AbortSignal): Promise<RoutingPolicyResource> {
     return unwrap(
@@ -68,6 +90,7 @@
   let conflict = $state(false);
   let loadedResource = $state('');
   let sections = $state({ constraints: '{}', defaults: '{}' });
+  let form = $state<HTMLFormElement>();
   const saveMutation = useMutation();
   let actionSerial = 0;
   let editSerial = 0;
@@ -76,6 +99,7 @@
     staged = false;
     conflict = false;
   });
+  const policyInvalid = $derived(parseJsonObject(text) === null);
   const invalidSections = $derived(Object.values(sections).some((value) => parseJsonObject(value) === null));
   guardUnsavedChanges(() => dirty);
   const policy = createQuery(() => ({
@@ -136,11 +160,38 @@
     saveMutation.dismiss();
   }
   const current = $derived((parseJsonObject(text) ?? {}) as Partial<Policy>);
+  const allowedStrategies = $derived(
+    Array.isArray(current.allowed_strategies)
+      ? current.allowed_strategies.filter((item): item is RoutingStrategy => typeof item === 'string')
+      : []
+  );
   function syncSections() {
     sections = {
       constraints: JSON.stringify(current.constraints ?? {}),
       defaults: JSON.stringify(current.defaults ?? {})
     };
+  }
+  function toggleAllowedStrategy(strategy: RoutingStrategy, checked: boolean) {
+    const base = parseJsonObject(text);
+    if (!base) {
+      saveMutation.check(formProblem('Correct the policy JSON before changing fields.'));
+      return;
+    }
+    const existing = Array.isArray(base.allowed_strategies)
+      ? base.allowed_strategies.filter((item): item is RoutingStrategy => typeof item === 'string')
+      : [];
+    const nextValues = checked
+      ? existing.includes(strategy)
+        ? existing
+        : [...existing, strategy]
+      : existing.filter((item) => item !== strategy);
+    const ordered = ROUTING_STRATEGIES.map((item) => item.value).filter((item) => nextValues.includes(item));
+    const nextPolicy = { ...base, allowed_strategies: ordered.length > 0 ? ordered : null };
+    text = JSON.stringify(nextPolicy, null, 2);
+    dirty = true;
+    editSerial += 1;
+    staged = false;
+    saveMutation.dismiss();
   }
   function section(key: 'constraints' | 'defaults', value: string) {
     sections[key] = value;
@@ -162,6 +213,7 @@
     const parsed = parseJsonObject(text);
     if (!parsed) {
       saveMutation.check(formProblem('Enter a valid routing policy.'));
+      if (form) await focusFormError(form);
       return;
     }
     const body = parsed as Policy;
@@ -211,7 +263,7 @@
     </Callout>{/if}
   {#if staged}<Callout tone="success">Routing policy staged. Activate the route to apply it.</Callout>{/if}
   {#if policy.data}
-    <form onsubmit={save}>
+    <form novalidate bind:this={form} onsubmit={save}>
       <fieldset disabled={!canManage || busy || policy.isFetching}>
         <legend class="sr-only">Policy</legend>
         <RoutingPreferencesForm
@@ -227,20 +279,43 @@
           disabled={!canManage || busy}
           onChange={(value) => section('defaults', value)}
         />
-        <Advanced label="Advanced policy and permitted strategies">
-          <TextareaField
+        <fieldset class="permitted-strategies" disabled={!canManage || busy || policy.isFetching}>
+          <legend>Permitted strategies</legend>
+          <p class="section-help">Leave all unchecked to allow every routing strategy.</p>
+          {#if policyInvalid}
+            <p class="section-help">
+              Fix the JSON in Advanced policy and permitted strategies to resume editing fields here.
+            </p>
+          {:else}
+            <div class="strategy-checks">
+              {#each ROUTING_STRATEGIES as strategy (strategy.value)}
+                <CheckField
+                  label={strategy.label}
+                  checked={allowedStrategies.includes(strategy.value)}
+                  onchange={(event) => toggleAllowedStrategy(strategy.value, event.currentTarget.checked)}
+                />
+              {/each}
+            </div>
+          {/if}
+        </fieldset>
+        <Advanced label="Advanced policy and permitted strategies" open={policyInvalid}>
+          <JsonField
             label="Policy configuration"
-            class="mono"
+            rootType="object"
             rows={16}
-            spellcheck="false"
-            oninput={(event) => {
-              text = event.currentTarget.value;
+            template={POLICY_TEMPLATE}
+            disabled={!canManage || busy || policy.isFetching}
+            bind:value={text}
+            onValueChange={(next) => {
+              text = next;
               dirty = true;
               editSerial += 1;
               staged = false;
-              syncSections();
+              if (parseJsonObject(next) !== null) {
+                syncSections();
+                saveMutation.dismiss();
+              }
             }}
-            bind:value={text}
           />
         </Advanced>
       </fieldset>
@@ -264,5 +339,20 @@
   fieldset {
     display: grid;
     gap: var(--space-section);
+  }
+
+  .permitted-strategies {
+    display: grid;
+    gap: 0.5rem;
+  }
+
+  .permitted-strategies legend {
+    font-weight: 600;
+  }
+
+  .strategy-checks {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1.25rem;
   }
 </style>
