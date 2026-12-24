@@ -4141,13 +4141,19 @@ type NotificationDelivery struct {
 	// CredentialVersionId The credential version whose grant lapsed. Set for provider.grant.lapsed deliveries only; null for other events.
 	CredentialVersionId nullable.Nullable[openapi_types.UUID] `json:"credential_version_id"`
 	Currency            nullable.Nullable[string]             `json:"currency"`
-	DeliveredAt         nullable.Nullable[time.Time]          `json:"delivered_at"`
-	DueAt               nullable.Nullable[time.Time]          `json:"due_at,omitempty"`
+
+	// DedupKey Deduplication key for the notification delivery, when applicable.
+	DedupKey    nullable.Nullable[string]    `json:"dedup_key,omitempty"`
+	DeliveredAt nullable.Nullable[time.Time] `json:"delivered_at"`
+	DueAt       nullable.Nullable[time.Time] `json:"due_at,omitempty"`
 
 	// Event What a notification rule subscribes its destination to. budget.threshold: an API key's or budget group's spend crossed a threshold in a window. key.expiring: an API key expires or reaches its rotation date within its configured lead_time_seconds. provider.grant.lapsed: a grant can no longer be refreshed. Generic events (budget.exhausted, provider.circuit.*, provider.error_rate, route.latency, provider.credential.failing, model.retirement, runtime.install_failed, worker.stale, report.spend, spend.spike) evaluate configured signals; budget.exhausted, route.latency, model.retirement and report.spend may be project-scoped, spend.spike requires a project, the rest are installation-wide. Metadata-only deduplicated trigger/recovery deliveries; cooldown repeats share incident keys; no request content or credential material is included.
-	Event         NotificationEvent            `json:"event"`
-	Id            openapi_types.UUID           `json:"id"`
-	LastAttemptAt nullable.Nullable[time.Time] `json:"last_attempt_at"`
+	Event NotificationEvent `json:"event"`
+
+	// Evidence Event-specific evidence payload recorded with the delivery.
+	Evidence      nullable.Nullable[map[string]any] `json:"evidence,omitempty"`
+	Id            openapi_types.UUID                `json:"id"`
+	LastAttemptAt nullable.Nullable[time.Time]      `json:"last_attempt_at"`
 
 	// LastErrorCode Safe failure category only; raw errors are never stored.
 	LastErrorCode nullable.Nullable[string] `json:"last_error_code"`
@@ -4162,9 +4168,12 @@ type NotificationDelivery struct {
 	// ProviderName The provider's name when its grant lapsed. Set for provider.grant.lapsed deliveries only; null for other events.
 	ProviderName nullable.Nullable[string]                     `json:"provider_name"`
 	Reason       nullable.Nullable[NotificationDeliveryReason] `json:"reason,omitempty"`
-	RuleId       openapi_types.UUID                            `json:"rule_id"`
-	RuleName     string                                        `json:"rule_name"`
-	Status       NotificationDeliveryStatus                    `json:"status"`
+
+	// Resolved Whether this delivery reports recovery from a previously active condition.
+	Resolved *bool                      `json:"resolved,omitempty"`
+	RuleId   openapi_types.UUID         `json:"rule_id"`
+	RuleName string                     `json:"rule_name"`
+	Status   NotificationDeliveryStatus `json:"status"`
 
 	// ThresholdPercent Set for budget.threshold deliveries only; null for other events.
 	ThresholdPercent nullable.Nullable[int32] `json:"threshold_percent"`
