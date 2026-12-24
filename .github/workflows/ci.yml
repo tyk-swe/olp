@@ -25,6 +25,7 @@ jobs:
       contracts_docs: ${{ github.event_name != 'pull_request' || steps.filter.outputs.contracts_docs == 'true' }}
       console_docs: ${{ github.event_name != 'pull_request' || steps.filter.outputs.console_docs == 'true' }}
       metrics_docs: ${{ github.event_name != 'pull_request' || steps.filter.outputs.metrics_docs == 'true' }}
+      guardrails_docs: ${{ github.event_name != 'pull_request' || steps.filter.outputs.guardrails_docs == 'true' }}
       helm: ${{ github.event_name != 'pull_request' || steps.filter.outputs.helm == 'true' }}
       deps: ${{ github.event_name != 'pull_request' || steps.filter.outputs.deps == 'true' }}
       scripts: ${{ github.event_name != 'pull_request' || steps.filter.outputs.scripts == 'true' }}
@@ -56,6 +57,8 @@ jobs:
             metrics_docs:
               - 'docs/operate/observability.md'
               - 'deploy/helm/templates/monitoring.yaml'
+            guardrails_docs:
+              - 'docs/use/guardrails.md'
             helm:
               - 'LICENSE'
               - 'deploy/helm/**'
@@ -123,7 +126,7 @@ jobs:
       - run: make check-scripts
   test-unit-go:
     needs: changes
-    if: needs.changes.outputs.code == 'true' || needs.changes.outputs.metrics_docs == 'true'
+    if: needs.changes.outputs.code == 'true' || needs.changes.outputs.metrics_docs == 'true' || needs.changes.outputs.guardrails_docs == 'true'
     runs-on: ubuntu-26.04
     timeout-minutes: 60
     steps:
