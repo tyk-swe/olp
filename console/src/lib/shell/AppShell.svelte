@@ -7,7 +7,7 @@
   import Button from '#lib/components/Button.svelte';
   import NavIcon from '#lib/components/NavIcon.svelte';
   import Sidebar from '#lib/shell/Sidebar.svelte';
-  import { notify } from '#lib/components/toasts.svelte.js';
+  import { notify, toasts } from '#lib/components/toasts.svelte.js';
   import { breadcrumbs, paletteEntries } from '#lib/shell/navigation.js';
 
   let {
@@ -78,6 +78,7 @@
         onclick={() => {
           drawerOpen = true;
           drawer?.showModal();
+          toasts.promote();
         }}
       >
         <NavIcon name="menu" />

@@ -2,6 +2,7 @@
   import { onMount, type Snippet } from 'svelte';
   import Button from '#lib/components/Button.svelte';
   import NavIcon from '#lib/components/NavIcon.svelte';
+  import { toasts } from '#lib/components/toasts.svelte.js';
 
   let {
     title,
@@ -42,6 +43,7 @@
     const opener = resolveReturnFocus(document.activeElement);
     document.documentElement.classList.add('dialog-open');
     dialog.showModal();
+    toasts.promote();
     dialog.querySelector<HTMLElement>('[data-autofocus]')?.focus();
     return () => {
       if (!Array.from(document.querySelectorAll('dialog.dialog[open]')).some((other) => other !== dialog))
