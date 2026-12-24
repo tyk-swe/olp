@@ -184,8 +184,8 @@ func (s surface) list(w http.ResponseWriter, r *http.Request) {
 			return nil, fault.ServerError(http.StatusInternalServerError, "internal_error", "Cloud batches could not be listed.")
 		}
 		return batch, nil
-	}, func(row *resources.Resource) *fault.Error {
-		return s.pinned.AuthorizeListedResource(r.Context(), authority, row)
+	}, func(rows []*resources.Resource) ([]*fault.Error, *fault.Error) {
+		return s.pinned.AuthorizeListedResources(r.Context(), authority, rows)
 	})
 	if listErr != nil {
 		s.fail(x, w, listErr)

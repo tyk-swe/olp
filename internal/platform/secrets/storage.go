@@ -134,6 +134,49 @@ func (k *KeyRing) Read(ctx context.Context, query database.Queryer, installation
 	return k.Open(installation, purpose, id, version, encrypted)
 }
 
+func (k *KeyRing) ReadBatch(ctx context.Context, query database.Queryer, installation string, ids []string, purpose SealPurpose) (map[string][]byte, error) {
+	out := make(map[string][]byte, len(ids))
+	if len(ids) == 0 {
+		return out, nil
+	}
+	unique := make([]string, 0, len(ids))
+	seen := make(map[string]struct{}, len(ids))
+	for _, id := range ids {
+		if id == "" {
+			continue
+		}
+		if _, ok := seen[id]; !ok {
+			seen[id] = struct{}{}
+			unique = append(unique, id)
+		}
+	}
+	if len(unique) == 0 {
+		return out, nil
+	}
+	rows, err := query.Query(ctx, "SELECT id::text,key_version,ciphertext FROM olp.secrets WHERE id=ANY($1::uuid[]) AND purpose=$2 AND (expires_at IS NULL OR expires_at>now())", unique, purpose)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		var version int
+		var encrypted []byte
+		if err := rows.Scan(&id, &version, &encrypted); err != nil {
+			return nil, err
+		}
+		plain, err := k.Open(installation, purpose, id, version, encrypted)
+		if err != nil {
+			return nil, err
+		}
+		out[id] = plain
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // Rotate commits one batch at a time. An interrupted run can resume with the
 // same ring; old keys are removable only when Status reports no remaining rows.
 func (k *KeyRing) Rotate(ctx context.Context, pool *pgxpool.Pool, installation string) (int, error) {

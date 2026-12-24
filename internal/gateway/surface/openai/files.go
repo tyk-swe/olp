@@ -26,18 +26,15 @@ import (
 func (s surface) listFiles(w http.ResponseWriter, r *http.Request) {
 	s.listResources(w, r, resourceListSpec{
 		family: wire.File, baseKind: resources.KindFile, strictKind: resources.KindStrictFile,
-		noun: "file", project: s.fileObject,
-		preCheck: func(ctx context.Context, x *kernel.Run, authority keyauthority.Authority, row *resources.Resource) *fault.Error {
+		noun: "file",
+		preCheckOp: func(row *resources.Resource) string {
 			operation := pinned.RetainedFileOperation(row)
 			if operation == "batch" {
-				return nil
+				return ""
 			}
-			if !authority.Policy.AllowProviderState {
-				return refs.ProviderStateForbidden()
-			}
-			_, _, err := s.kernel.Retained.ResolveResource(ctx, x, authority, row, operation, pinned.RetainedHousekeeping)
-			return err
+			return operation
 		},
+		projectPage: s.projectFilePage,
 	})
 }
 

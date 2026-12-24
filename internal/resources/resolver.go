@@ -26,6 +26,16 @@ type ResolvedPin struct {
 	Target     routing.Target
 }
 
+type ResolveRequest struct {
+	Resource  *Resource
+	Operation string
+}
+
+type ResolveResult struct {
+	Pin ResolvedPin
+	Err error
+}
+
 type Resolver struct {
 	pool *pgxpool.Pool
 }
@@ -41,6 +51,229 @@ func (r *Resolver) ResolveCurrent(ctx context.Context, res *Resource, operation 
 	}
 	defer conn.Release()
 	return resolvePin(ctx, conn, res, operation)
+}
+
+func (r *Resolver) ResolveBatch(ctx context.Context, items []ResolveRequest) ([]ResolveResult, error) {
+	if len(items) == 0 {
+		return nil, nil
+	}
+	conn, err := r.pool.Acquire(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer conn.Release()
+	return resolvePinsBatch(ctx, conn, items)
+}
+
+func resolvePinsBatch(ctx context.Context, query database.Queryer, items []ResolveRequest) ([]ResolveResult, error) {
+	providerIDs := make([]string, 0, len(items))
+	seenProviders := make(map[string]struct{}, len(items))
+	routeIDs := make([]string, 0, len(items))
+	seenRoutes := make(map[string]struct{}, len(items))
+	credIDs := make([]string, 0, len(items))
+	seenCreds := make(map[string]struct{}, len(items))
+
+	for _, item := range items {
+		res := item.Resource
+		if res == nil {
+			continue
+		}
+		if res.ProviderRevisionID != "" {
+			if _, ok := seenProviders[res.ProviderRevisionID]; !ok {
+				seenProviders[res.ProviderRevisionID] = struct{}{}
+				providerIDs = append(providerIDs, res.ProviderRevisionID)
+			}
+		}
+		if res.RouteRevisionID != "" {
+			if _, ok := seenRoutes[res.RouteRevisionID]; !ok {
+				seenRoutes[res.RouteRevisionID] = struct{}{}
+				routeIDs = append(routeIDs, res.RouteRevisionID)
+			}
+		}
+		if res.CredentialID != nil && *res.CredentialID != "" {
+			if _, ok := seenCreds[*res.CredentialID]; !ok {
+				seenCreds[*res.CredentialID] = struct{}{}
+				credIDs = append(credIDs, *res.CredentialID)
+			}
+		}
+	}
+
+	providerRevs, err := loadPinnedProvidersBatch(ctx, query, providerIDs)
+	if err != nil {
+		return nil, err
+	}
+	routeRevs, err := loadPinnedRoutesBatch(ctx, query, routeIDs)
+	if err != nil {
+		return nil, err
+	}
+	credRevoked, err := loadCredentialsRevokedBatch(ctx, query, credIDs)
+	if err != nil {
+		return nil, err
+	}
+
+	type decodedProvider struct {
+		provider routing.Provider
+		err      error
+	}
+	type decodedRoute struct {
+		route routing.Route
+		err   error
+	}
+	decodedProviders := make(map[string]decodedProvider, len(providerRevs))
+	decodedRoutes := make(map[string]decodedRoute, len(routeRevs))
+
+	results := make([]ResolveResult, len(items))
+	for i, item := range items {
+		res := item.Resource
+		if res == nil {
+			results[i].Err = ErrNoRows
+			continue
+		}
+		provRev, ok := providerRevs[res.ProviderRevisionID]
+		if !ok {
+			results[i].Err = fmt.Errorf("provider revision %s: %w", res.ProviderRevisionID, ErrNoRows)
+			continue
+		}
+		if provRev.ID != res.ProviderID {
+			results[i].Err = fmt.Errorf("provider revision %s belongs to %s, not %s: %w",
+				res.ProviderRevisionID, provRev.ID, res.ProviderID, ErrNoRows)
+			continue
+		}
+		dp, cached := decodedProviders[res.ProviderRevisionID]
+		if !cached {
+			dp.provider, dp.err = routing.DecodeProviderRevision(provRev)
+			decodedProviders[res.ProviderRevisionID] = dp
+		}
+		if dp.err != nil {
+			results[i].Err = dp.err
+			continue
+		}
+		selected, ok := routing.PinnedSlot(&dp.provider, res.SlotID, res.CredentialID)
+		if !ok {
+			results[i].Err = fmt.Errorf("slot %s or credential absent from provider revision %s: %w", res.SlotID, res.ProviderRevisionID, ErrNoRows)
+			continue
+		}
+
+		routeRev, ok := routeRevs[res.RouteRevisionID]
+		if !ok {
+			results[i].Err = fmt.Errorf("route revision %s: %w", res.RouteRevisionID, ErrNoRows)
+			continue
+		}
+		if routeRev.Slug != res.RouteSlug {
+			results[i].Err = fmt.Errorf("route revision %s is slug %s, not %s: %w",
+				res.RouteRevisionID, routeRev.Slug, res.RouteSlug, ErrNoRows)
+			continue
+		}
+		dr, cached := decodedRoutes[res.RouteRevisionID]
+		if !cached {
+			dr.route, dr.err = routing.DecodeRouteRevision(routeRev)
+			decodedRoutes[res.RouteRevisionID] = dr
+		}
+		if dr.err != nil {
+			results[i].Err = dr.err
+			continue
+		}
+		target, err := validatePinnedRoute(dr.route, res, dp.provider.ID, item.Operation)
+		if err != nil {
+			results[i].Err = err
+			continue
+		}
+
+		if res.CredentialID != nil {
+			revoked, found := credRevoked[*res.CredentialID]
+			if !found || revoked {
+				results[i].Err = fmt.Errorf("credential %s: %w", *res.CredentialID, ErrUnavailable)
+				continue
+			}
+		}
+
+		results[i].Pin = ResolvedPin{
+			Invocation: invoke.Target{Provider: dp.provider, Slot: selected, Model: target.ProviderModel},
+			Route:      dr.route,
+			Target:     target,
+		}
+	}
+	return results, nil
+}
+
+func loadPinnedProvidersBatch(ctx context.Context, query database.Queryer, ids []string) (map[string]routing.ProviderRevision, error) {
+	out := make(map[string]routing.ProviderRevision, len(ids))
+	if len(ids) == 0 {
+		return out, nil
+	}
+	rows, err := query.Query(ctx,
+		"SELECT r.id::text,r.provider_id::text,r.configuration,r.models,r.slots,r.name,p.state,p.project_id::text,"+release.PluginColumn("r")+" FROM olp.provider_revisions r JOIN olp.providers p ON p.id=r.provider_id WHERE r.id=ANY($1::uuid[])",
+		ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var rev routing.ProviderRevision
+		if err := rows.Scan(&rev.RevisionID, &rev.ID, &rev.Configuration, &rev.Models, &rev.Slots, &rev.Name, &rev.State, &rev.ProjectID, &rev.InstalledPlugin); err != nil {
+			return nil, err
+		}
+		out[rev.RevisionID] = rev
+	}
+	return out, rows.Err()
+}
+
+func loadPinnedRoutesBatch(ctx context.Context, query database.Queryer, ids []string) (map[string]routing.RouteRevision, error) {
+	out := make(map[string]routing.RouteRevision, len(ids))
+	if len(ids) == 0 {
+		return out, nil
+	}
+	rows, err := query.Query(ctx,
+		`SELECT v.id::text,v.route_id::text,v.slug,v.revision,v.operations,v.overall_timeout_ms,v.max_attempts,v.targets,v.activated_at,v.routing_policy,r.project_id::text,v.fidelity,v.behavior
+         FROM olp.route_revisions v JOIN olp.routes r ON r.id=v.route_id WHERE v.id=ANY($1::uuid[])`,
+		ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var rev routing.RouteRevision
+		if err := rows.Scan(&rev.RevisionID, &rev.ID, &rev.Slug, &rev.Revision, &rev.Operations,
+			&rev.OverallTimeout, &rev.MaxAttempts, &rev.Targets, &rev.PublishedAt, &rev.Policy, &rev.ProjectID, &rev.Fidelity, &rev.Behavior); err != nil {
+			return nil, err
+		}
+		out[rev.RevisionID] = rev
+	}
+	return out, rows.Err()
+}
+
+func loadCredentialsRevokedBatch(ctx context.Context, query database.Queryer, ids []string) (map[string]bool, error) {
+	out := make(map[string]bool, len(ids))
+	if len(ids) == 0 {
+		return out, nil
+	}
+	rows, err := query.Query(ctx,
+		"SELECT id::text, revoked_at IS NOT NULL FROM olp.provider_credentials WHERE id=ANY($1::uuid[])",
+		ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		var revoked bool
+		if err := rows.Scan(&id, &revoked); err != nil {
+			return nil, err
+		}
+		out[id] = revoked
+	}
+	return out, rows.Err()
+}
+
+func validatePinnedRoute(route routing.Route, res *Resource, providerID, operation string) (routing.Target, error) {
+	if !slices.Contains(route.Operations, operation) {
+		return routing.Target{}, fmt.Errorf("route %s revision does not allow %s: %w", route.Slug, operation, ErrNoRows)
+	}
+	target, ok := matchPinnedTarget(route.Targets, res.TargetID, providerID)
+	if !ok {
+		return routing.Target{}, fmt.Errorf("target %s is not proved by route revision %s: %w", res.TargetID, res.RouteRevisionID, ErrNoRows)
+	}
+	return target, nil
 }
 
 func resolvePin(ctx context.Context, query database.Queryer, res *Resource, operation string) (ResolvedPin, error) {
