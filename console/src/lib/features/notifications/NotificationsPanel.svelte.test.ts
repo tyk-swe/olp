@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { json, routes, serve, validationProblem as fieldProblem } from '#lib/session/test/transport.js';
 import { authLifecycle } from '#lib/session/lifecycle.js';
 import { eventually } from '#test/eventually.js';
-import { findButton, mountWithState, reportedError, setFieldValue } from '#test/mount.js';
+import { findButton, findControl, mountWithState, reportedError, setFieldValue } from '#test/mount.js';
 import NotificationDeliveries from './NotificationDeliveries.svelte';
 import NotificationDestinations from './NotificationDestinations.svelte';
 import NotificationRules from './NotificationRules.svelte';
@@ -22,8 +22,7 @@ function renderDeliveries() {
 
 describe('saved row edits', () => {
   const props = { canManage: true, installationWide: true, canDelete: false };
-  const input = (target: ParentNode, label: string) =>
-    target.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!;
+  const input = (target: ParentNode, label: string) => findControl(target, label, HTMLInputElement);
   const edit = async (target: ParentNode) => {
     const button = await eventually(() => {
       const found = findButton(target, 'Edit');
@@ -100,7 +99,8 @@ describe('saved row edits', () => {
     await eventually(() => expect(reportedError(name)).toBe('A rule with this name already exists.'));
     await eventually(() => expect(document.activeElement).toBe(name));
     expect(reportedError(windowInput)).toBeUndefined();
-    expect(target.querySelector('[role="alert"]')).toBeNull();
+    expect(target.querySelectorAll('[role="alert"]')).toHaveLength(1);
+    expect(target.querySelector('[role="alert"].field-error')).not.toBeNull();
   });
 
   it('reports a refused destination edit at the inputs that hold it', async () => {
@@ -131,7 +131,57 @@ describe('saved row edits', () => {
     await eventually(() => expect(reportedError(url)).toBe('Use a public HTTPS address.'));
     await eventually(() => expect(document.activeElement).toBe(url));
     expect(reportedError(secret)).toBeUndefined();
-    expect(target.querySelector('[role="alert"]')).toBeNull();
+    expect(target.querySelectorAll('[role="alert"]')).toHaveLength(1);
+    expect(target.querySelector('[role="alert"].field-error')).not.toBeNull();
+  });
+
+  it('associates visible labels with every inline email destination edit control', async () => {
+    serve(routes({ 'GET /api/v1/notifications/destinations': { items: [{ ...destination, type: 'email' }] } }), [
+      'read',
+      'keys',
+      'settings'
+    ]);
+    const { target } = mountWithState(NotificationDestinations, props, { attach: true });
+    await edit(target);
+
+    for (const label of [
+      'Destination name',
+      'Destination URL',
+      'Replacement secret',
+      'From address',
+      'Subject prefix',
+      'CA certificate'
+    ]) {
+      const control = findControl(target, label, HTMLInputElement);
+      expect(control.id).not.toBe('');
+      expect(control.hasAttribute('aria-label')).toBe(false);
+    }
+    const toAddresses = findControl(target, 'To addresses (one per line)', HTMLTextAreaElement);
+    expect(toAddresses.id).not.toBe('');
+    expect(toAddresses.hasAttribute('aria-label')).toBe(false);
+  });
+
+  it.each([
+    { event: 'route.latency', selectLabel: 'Metric' },
+    { event: 'report.spend', selectLabel: 'Period' }
+  ] as const)('associates visible labels with inline $event rule selects', async ({ event, selectLabel }) => {
+    serve(
+      routes({
+        'GET /api/v1/notifications/rules': { items: [{ ...rule, event }] },
+        'GET /api/v1/notifications/destinations': { items: [destination] }
+      }),
+      ['read', 'keys', 'settings']
+    );
+    const { target } = mountWithState(NotificationRules, props, { attach: true });
+    await edit(target);
+
+    expect(findControl(target, 'Rule name', HTMLInputElement).hasAttribute('aria-label')).toBe(false);
+    const select = findControl(target, selectLabel, HTMLSelectElement);
+    expect(select.id).not.toBe('');
+    expect(select.hasAttribute('aria-label')).toBe(false);
+    const destinationSelect = findControl(target, 'Destination', HTMLSelectElement);
+    expect(destinationSelect.id).not.toBe('');
+    expect(destinationSelect.hasAttribute('aria-label')).toBe(false);
   });
 });
 

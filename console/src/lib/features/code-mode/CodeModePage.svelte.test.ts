@@ -228,15 +228,15 @@ it('announces CodeRewritingFields errors as alerts linked to controls', () => {
   expect(aliasAlert?.textContent).toBe('Enter an alias name.');
   expect(poolAlert?.textContent).toBe('Choose a fallback model.');
 
-  const aliasInput = enabledTarget.querySelector<HTMLInputElement>('input[aria-label="Alias name"]');
-  const aliasSelect = enabledTarget.querySelector<HTMLSelectElement>('select[aria-label="Target native model"]');
+  const aliasInput = findControl(enabledTarget, 'Alias name', HTMLInputElement);
+  const aliasSelect = findControl(enabledTarget, 'Target native model', HTMLSelectElement);
   expect(aliasInput?.getAttribute('aria-invalid')).toBe('true');
   expect(aliasInput?.getAttribute('aria-describedby')).toBe(aliasAlert?.id);
   expect(aliasSelect?.getAttribute('aria-invalid')).toBe('true');
   expect(aliasSelect?.getAttribute('aria-describedby')).toBe(aliasAlert?.id);
 
-  const publicSelect = enabledTarget.querySelector<HTMLSelectElement>('select[aria-label="Public model"]');
-  const fallbackSelect = enabledTarget.querySelector<HTMLSelectElement>('select[aria-label="Fallback 1 model"]');
+  const publicSelect = findControl(enabledTarget, 'Public model', HTMLSelectElement);
+  const fallbackSelect = findControl(enabledTarget, 'Fallback 1 model', HTMLSelectElement);
   expect(publicSelect?.getAttribute('aria-invalid')).toBe('true');
   expect(publicSelect?.getAttribute('aria-describedby')).toBe(poolAlert?.id);
   expect(fallbackSelect?.getAttribute('aria-invalid')).toBe('true');

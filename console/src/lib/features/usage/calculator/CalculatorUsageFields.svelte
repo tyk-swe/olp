@@ -62,8 +62,8 @@
     </div>
     {#each form.toolCalls as row, index (index)}
       <div class="tool-call-row">
-        <input bind:value={row.name} aria-label="Tool name" placeholder="Tool name" />
-        <input bind:value={row.count} aria-label="Calls" inputmode="numeric" placeholder="Count" />
+        <InputField compact label="Tool name" placeholder="Tool name" bind:value={row.name} />
+        <InputField compact label="Calls" inputmode="numeric" bind:value={row.count} />
         <button
           type="button"
           class="text-button"
@@ -89,7 +89,11 @@
   .tool-call-row {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 7rem auto;
-    align-items: center;
+    align-items: end;
     gap: var(--space-tight);
+  }
+
+  .tool-call-row .text-button {
+    min-height: var(--control-height);
   }
 </style>
