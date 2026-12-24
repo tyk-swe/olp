@@ -40,12 +40,37 @@ func (c Config) WrapRequest(body []byte, model string) []byte {
 		return sagemakerBody(body)
 	case KindWatsonx:
 		return watsonxBody(body, c.CloudProject)
+	case KindVertexAI:
+		if c.Hosting() == "vertex-google" {
+			return vertexGoogleBody(body)
+		}
 	}
 	e := c.Plugin.requestEnvelope()
 	if e == nil {
 		return body
 	}
 	return e.wrap(body, c.PluginOptions, c.Model(model))
+}
+
+func vertexGoogleBody(body []byte) []byte {
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(body, &fields) != nil || fields == nil {
+		return body
+	}
+	rawReq, ok := fields["generateContentRequest"]
+	if !ok {
+		return body
+	}
+	var inner map[string]json.RawMessage
+	if json.Unmarshal(rawReq, &inner) != nil || inner == nil {
+		return body
+	}
+	delete(inner, "model")
+	out, err := json.Marshal(inner)
+	if err != nil {
+		return body
+	}
+	return out
 }
 
 func (c Config) UnwrapResponse(body []byte) []byte {

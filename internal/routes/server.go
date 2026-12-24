@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
-	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -106,8 +105,6 @@ type resolved struct {
 	ProviderState string
 	Published     bool
 	Operations    map[string]bool
-	AuthMode      string
-	Slots         []routing.Slot
 	// Lifecycle is the target model's documented deprecation and retirement.
 	Lifecycle *catalog.LifecycleView
 }
@@ -120,58 +117,66 @@ func (r *resolved) available() bool {
 // providers' activated revisions, which is what the gateway will serve, and
 // the reference catalog's documented lifecycle of each.
 func resolveTargets(ctx context.Context, q database.Queryer, targets []routing.PublishedTarget, reference *catalog.Signed) (map[string]*resolved, error) {
+	if len(targets) == 0 {
+		return map[string]*resolved{}, nil
+	}
 	ids := make([]string, 0, len(targets))
+	seen := make(map[string]struct{}, len(targets))
 	for _, t := range targets {
+		if _, ok := seen[t.ProviderModelID]; ok {
+			continue
+		}
+		seen[t.ProviderModelID] = struct{}{}
 		ids = append(ids, t.ProviderModelID)
 	}
-	rows, err := q.Query(ctx, `SELECT m.id::text,p.id::text,p.name,m.upstream_model,p.state,
-		coalesce(r.models,'[]'::jsonb),coalesce(r.configuration->>'auth_mode','none'),
-		coalesce(r.slots,'[]'::jsonb),
-		ARRAY(SELECT c.id::text FROM olp.provider_credentials c WHERE c.provider_id=p.id AND c.revoked_at IS NULL),
-		coalesce(coalesce(r.configuration,p.configuration)->'options'->>'vendor_id',''),coalesce(r.configuration->>'kind',p.kind),
-		coalesce(coalesce(r.configuration,p.configuration)->'options'->'models'->m.upstream_model->>'canonical_model','')
+	rows, err := q.Query(ctx, `WITH target_models AS (
+		SELECT m.id,p.id AS provider_id,p.name,m.upstream_model,p.state,p.active_revision_id,
+			p.configuration AS provider_configuration,p.kind AS provider_kind
 		FROM olp.provider_models m JOIN olp.providers p ON p.id=m.provider_id
-		LEFT JOIN olp.provider_revisions r ON r.id=p.active_revision_id
-		WHERE m.id=ANY($1::uuid[])`, ids)
+		WHERE m.id=ANY($1::uuid[])
+	),
+	active_revisions AS (
+		SELECT r.id,r.configuration,r.models
+		FROM olp.provider_revisions r
+		WHERE r.id IN (SELECT DISTINCT active_revision_id FROM target_models WHERE active_revision_id IS NOT NULL)
+	),
+	published_models AS (
+		SELECT ar.id AS revision_id,
+			elem->>'id' AS model_id,
+			coalesce(array_agg(DISTINCT coalesce(cap->>'operation','')) FILTER (WHERE cap IS NOT NULL),ARRAY[]::text[]) AS operations
+		FROM active_revisions ar
+		CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(ar.models)='array' THEN ar.models ELSE '[]'::jsonb END) AS elem
+		LEFT JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(elem->'capabilities')='array' THEN elem->'capabilities' ELSE '[]'::jsonb END) AS cap ON true
+		WHERE elem->>'id' IN (SELECT id::text FROM target_models)
+		GROUP BY ar.id,elem->>'id'
+	)
+	SELECT tm.id::text,tm.provider_id::text,tm.name,tm.upstream_model,tm.state,
+		pm.model_id IS NOT NULL,coalesce(pm.operations,ARRAY[]::text[]),
+		coalesce(coalesce(ar.configuration,tm.provider_configuration)->'options'->>'vendor_id',''),
+		coalesce(ar.configuration->>'kind',tm.provider_kind),
+		coalesce(coalesce(ar.configuration,tm.provider_configuration)->'options'->'models'->tm.upstream_model->>'canonical_model','')
+	FROM target_models tm
+	LEFT JOIN active_revisions ar ON ar.id=tm.active_revision_id
+	LEFT JOIN published_models pm ON pm.revision_id=tm.active_revision_id AND pm.model_id=tm.id::text`, ids)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	out := map[string]*resolved{}
+	out := make(map[string]*resolved, len(ids))
 	for rows.Next() {
 		var id string
-		var models, slots []byte
-		var credentials []string
+		var operations []string
 		var vendorID, kind, canonical string
 		r := &resolved{Operations: map[string]bool{}}
-		if err = rows.Scan(&id, &r.ProviderID, &r.ProviderName, &r.ProviderModel, &r.ProviderState, &models, &r.AuthMode, &slots, &credentials, &vendorID, &kind, &canonical); err != nil {
+		if err = rows.Scan(&id, &r.ProviderID, &r.ProviderName, &r.ProviderModel, &r.ProviderState, &r.Published, &operations, &vendorID, &kind, &canonical); err != nil {
 			return nil, err
 		}
 		if vendorID == "" {
 			vendorID = vendors.DefaultFor(kind)
 		}
 		r.Lifecycle = reference.Lifecycle(vendorID, r.ProviderModel, canonical)
-		if err = json.Unmarshal(slots, &r.Slots); err != nil {
-			return nil, err
-		}
-		for i := range r.Slots {
-			slot := &r.Slots[i]
-			if slot.CredentialID != nil && !slices.Contains(credentials, *slot.CredentialID) {
-				slot.CredentialID = nil
-			}
-		}
-		var published []routing.RevisionModel
-		if err = json.Unmarshal(models, &published); err != nil {
-			return nil, err
-		}
-		for _, m := range published {
-			if m.ID != id {
-				continue
-			}
-			r.Published = true
-			for _, c := range m.Capabilities {
-				r.Operations[c.Operation] = true
-			}
+		for _, op := range operations {
+			r.Operations[op] = true
 		}
 		out[id] = r
 	}

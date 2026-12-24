@@ -3,8 +3,6 @@ package admin
 import (
 	"cmp"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,6 +12,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/oapi-codegen/nullable"
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
@@ -73,8 +72,8 @@ func (s *API) createPricingSource(r *http.Request, _ authz.Principal) (httpkit.R
 			autoPublish = *input.AutoPublish
 		}
 		var syncInterval *int
-		if input.SyncIntervalSeconds.Set {
-			syncInterval = input.SyncIntervalSeconds.Value
+		if input.SyncIntervalSeconds.IsSpecified() {
+			syncInterval = httpkit.Pointer(input.SyncIntervalSeconds)
 		} else if input.Format == FormatCatalog && input.URL != nil {
 			defaultInterval := DefaultCatalogSyncIntervalSeconds
 			syncInterval = &defaultInterval
@@ -107,7 +106,7 @@ func (s *API) validateSourceInput(input *sourceInput) error {
 	if input.Format != FormatPrices && input.Format != FormatCatalog {
 		return problem.Invalid("format", "Use prices or catalog.")
 	}
-	if err := validateSyncInterval(input.SyncIntervalSeconds.Value); err != nil {
+	if err := validateSyncInterval(httpkit.Pointer(input.SyncIntervalSeconds)); err != nil {
 		return err
 	}
 	if input.URL == nil {
@@ -205,14 +204,15 @@ func (s *API) updatePricingSource(r *http.Request, _ authz.Principal) (httpkit.R
 			}
 		}
 		if raw, ok := patch["sync_interval_seconds"]; ok {
-			var parsed optionalInt
+			var parsed nullable.Nullable[int]
 			if err := json.Unmarshal(raw, &parsed); err != nil {
 				return httpkit.Reply{}, access.Event{}, problem.Invalid("sync_interval_seconds", "Use an integer number of seconds or null.")
 			}
-			if err := validateSyncInterval(parsed.Value); err != nil {
+			interval := httpkit.Pointer(parsed)
+			if err := validateSyncInterval(interval); err != nil {
 				return httpkit.Reply{}, access.Event{}, err
 			}
-			syncInterval = parsed.Value
+			syncInterval = interval
 			scheduleChanged = true
 		}
 		if raw, ok := patch["auto_publish"]; ok {
@@ -254,8 +254,7 @@ func (s *API) refreshPricingSource(r *http.Request, _ authz.Principal) (httpkit.
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	digest := sha256.Sum256(fetched.Encoded)
-	sum := hex.EncodeToString(digest[:])
+	sum := hashSourceDocument(fetched.Encoded)
 	diff, err := s.diffLatest(r.Context(), fetched.Document.Prices)
 	if err != nil {
 		return httpkit.Reply{}, err
@@ -264,22 +263,12 @@ func (s *API) refreshPricingSource(r *http.Request, _ authz.Principal) (httpkit.
 		if current.ETag != source.ETag {
 			return httpkit.Reply{}, access.Event{}, problem.Fail(412, "etag_mismatch", "The pricing source changed during refresh. Reload and retry.")
 		}
-		var catalogSHA256, catalogKeyID *string
-		var catalogPublishedAt *time.Time
 		if signed := fetched.Catalog; signed != nil {
 			if err := advanceCatalog(r.Context(), tx, source.ID, signed.Catalog.PublishedAt); err != nil {
 				return httpkit.Reply{}, access.Event{}, err
 			}
-			catalogSHA256, catalogKeyID, catalogPublishedAt = &signed.SHA256, &signed.KeyID, &signed.Catalog.PublishedAt
 		}
-		// A snapshot is immutable: refetching identical prices keeps the first
-		// snapshot and the catalog provenance it was taken from.
-		snapshot, err := scanSnapshot(tx.QueryRow(r.Context(),
-			`INSERT INTO olp.pricing_source_snapshots (id, source_id, sha256, document, catalog_sha256, catalog_published_at, catalog_key_id)
-			 VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7)
-			 ON CONFLICT (source_id, sha256) DO UPDATE SET source_id = EXCLUDED.source_id
-			 RETURNING `+snapshotReturning,
-			ids.New(), source.ID, sum, string(fetched.Encoded), catalogSHA256, catalogPublishedAt, catalogKeyID))
+		snapshot, err := upsertSourceSnapshot(r.Context(), tx, source.ID, sum, fetched.Encoded, fetched.Catalog)
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
@@ -288,12 +277,12 @@ func (s *API) refreshPricingSource(r *http.Request, _ authz.Principal) (httpkit.
 		if diff.AddedCount == 0 && diff.RemovedCount == 0 && diff.ChangedCount == 0 {
 			status = SyncStatusUnchanged
 		}
-		updatedSource, err := scanSource(tx.QueryRow(r.Context(),
-			`UPDATE olp.pricing_sources
-			 SET last_sync_at=$2, last_sync_status=$3, last_sync_error=NULL, next_sync_at=$4
-			 WHERE id=$1
-			 RETURNING `+sourceReturning,
-			source.ID, now, status, nextSyncTime(now, current.Enabled, current.SyncIntervalSeconds)))
+		updatedSource, err := updateSourceSyncStatusReturning(r.Context(), tx, syncStatusUpdate{
+			SourceID:   source.ID,
+			SyncedAt:   now,
+			Status:     status,
+			NextSyncAt: nextSyncTime(now, current.Enabled, current.SyncIntervalSeconds),
+		})
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
@@ -416,9 +405,7 @@ func (s *API) publishPricingSourceSnapshot(r *http.Request, _ authz.Principal) (
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		if _, err = tx.Exec(r.Context(),
-			"UPDATE olp.pricing_revisions SET source_snapshot_id=$1 WHERE id=$2",
-			snapshot.ID, revision.ID); err != nil {
+		if err = linkRevisionSnapshot(r.Context(), tx, snapshot.ID, revision.ID); err != nil {
 			return httpkit.Reply{}, access.Event{}, fmt.Errorf("record pricing provenance: %w", err)
 		}
 		revision.SourceSnapshotID = &snapshot.ID

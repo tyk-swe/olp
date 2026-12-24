@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -24,10 +25,12 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/tyk-swe/olp/internal/platform/egress"
+	"golang.org/x/sync/singleflight"
 )
 
 const timeout = 15 * time.Second
 const maxSecret = 64 << 10
+const maxAWSConfigs = 16
 
 type credentialResult struct {
 	credential *cloudauth.Credentials
@@ -45,6 +48,9 @@ type Resolver struct {
 	google      chan credentialResult
 	azure       azcore.TokenCredential
 	aws         map[string]aws.Config
+	awsOrder    []string
+	awsLoads    singleflight.Group
+	loadAWS     func(context.Context, string) (aws.Config, error)
 	getenv      func(string) string
 }
 
@@ -53,7 +59,16 @@ func New(p egress.Policy, getenv func(string) string) *Resolver {
 	vault := p.Client(timeout)
 	vault.Timeout = timeout
 	vault.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	return &Resolver{client: client, vaultClient: vault, policy: p, getenv: getenv, aws: map[string]aws.Config{}}
+	return &Resolver{
+		client:      client,
+		vaultClient: vault,
+		policy:      p,
+		getenv:      getenv,
+		aws:         map[string]aws.Config{},
+		loadAWS: func(ctx context.Context, region string) (aws.Config, error) {
+			return config.LoadDefaultConfig(ctx, config.WithRegion(region), config.WithHTTPClient(client), config.WithRetryMaxAttempts(1))
+		},
+	}
 }
 
 // Limit SDK responses as well as the REST adapters. Cloud SDK unmarshalling
@@ -70,19 +85,90 @@ func (transport boundedTransport) RoundTrip(request *http.Request) (*http.Respon
 
 func (r *Resolver) awsConfig(ctx context.Context, region string) (aws.Config, error) {
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	if value, ok := r.aws[region]; ok {
+		r.touchAWSRegionLocked(region)
+		r.mu.Unlock()
 		return value, nil
 	}
-	value, err := config.LoadDefaultConfig(ctx, config.WithRegion(region), config.WithHTTPClient(r.client), config.WithRetryMaxAttempts(1))
-	if err != nil {
+	r.mu.Unlock()
+
+	if ctx.Err() != nil {
 		return aws.Config{}, fmt.Errorf("%w: AWS configuration failed", ErrUnavailable)
 	}
-	if len(r.aws) >= 16 {
-		clear(r.aws)
+
+	ch := r.awsLoads.DoChan(region, func() (any, error) {
+		r.mu.Lock()
+		if value, ok := r.aws[region]; ok {
+			r.touchAWSRegionLocked(region)
+			r.mu.Unlock()
+			return value, nil
+		}
+		load := r.loadAWS
+		client := r.client
+		r.mu.Unlock()
+
+		loadCtx, cancel := context.WithTimeout(context.Background(), timeout)
+		defer cancel()
+		var (
+			value aws.Config
+			err   error
+		)
+		if load != nil {
+			value, err = load(loadCtx, region)
+		} else {
+			value, err = config.LoadDefaultConfig(loadCtx, config.WithRegion(region), config.WithHTTPClient(client), config.WithRetryMaxAttempts(1))
+		}
+		if err != nil {
+			return aws.Config{}, err
+		}
+
+		r.mu.Lock()
+		r.putAWSConfigLocked(region, value)
+		r.mu.Unlock()
+		return value, nil
+	})
+
+	select {
+	case result := <-ch:
+		if result.Err != nil {
+			return aws.Config{}, fmt.Errorf("%w: AWS configuration failed", ErrUnavailable)
+		}
+		value, ok := result.Val.(aws.Config)
+		if !ok {
+			return aws.Config{}, fmt.Errorf("%w: AWS configuration failed", ErrUnavailable)
+		}
+		return value, nil
+	case <-ctx.Done():
+		return aws.Config{}, fmt.Errorf("%w: AWS configuration failed", ErrUnavailable)
+	}
+}
+
+func (r *Resolver) touchAWSRegionLocked(region string) {
+	idx := slices.Index(r.awsOrder, region)
+	if idx < 0 || idx == len(r.awsOrder)-1 {
+		return
+	}
+	copy(r.awsOrder[idx:], r.awsOrder[idx+1:])
+	r.awsOrder[len(r.awsOrder)-1] = region
+}
+
+func (r *Resolver) putAWSConfigLocked(region string, value aws.Config) {
+	if r.aws == nil {
+		r.aws = make(map[string]aws.Config)
+	}
+	if _, exists := r.aws[region]; exists {
+		r.aws[region] = value
+		r.touchAWSRegionLocked(region)
+		return
+	}
+	if len(r.aws) >= maxAWSConfigs && len(r.awsOrder) > 0 {
+		delete(r.aws, r.awsOrder[0])
+		copy(r.awsOrder, r.awsOrder[1:])
+		r.awsOrder[len(r.awsOrder)-1] = region
+	} else {
+		r.awsOrder = append(r.awsOrder, region)
 	}
 	r.aws[region] = value
-	return value, nil
 }
 
 func (r *Resolver) googleToken(ctx context.Context) (string, error) {

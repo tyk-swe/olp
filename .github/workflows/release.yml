@@ -245,7 +245,8 @@ jobs:
   promote:
     if: ${{ !cancelled() && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v0.') && needs.candidate.result == 'success' && needs.packaged.result == 'success' && needs.qualify-code.result == 'success' }}
     needs: [candidate, packaged, qualify-code]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
     concurrency:
       group: release-promotion
       queue: max

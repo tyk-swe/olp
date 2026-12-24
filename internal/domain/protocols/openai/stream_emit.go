@@ -29,15 +29,34 @@ func errorObjectValue(v oif.Value) *wire.UpstreamError {
 		typ, _ = wire.FieldString(v, "name")
 	}
 	msg, _ := wire.FieldString(v, "message")
-	code := ""
+	code := errorCodeValue(v)
+	param, _ := wire.FieldString(v, "param")
+	return &wire.UpstreamError{Type: strings.Clone(typ), Code: code, Message: strings.Clone(msg), Param: strings.Clone(param)}
+}
+
+func errorCodeValue(v oif.Value) string {
 	if codeVal, ok := v.Lookup("code"); ok && codeVal.Kind() != oif.Null {
 		if text, ok := codeVal.Text(); ok {
-			code = text
-		} else {
-			code = strings.Clone(codeVal.Raw())
+			return text
+		}
+		return strings.Clone(codeVal.Raw())
+	}
+	return ""
+}
+
+func responsesErrorEventValue(root oif.Value) *wire.UpstreamError {
+	code := errorCodeValue(root)
+	msg, _ := wire.FieldString(root, "message")
+	param, _ := wire.FieldString(root, "param")
+	if code != "" || msg != "" || param != "" {
+		return &wire.UpstreamError{
+			Code:    code,
+			Message: strings.Clone(msg),
+			Param:   strings.Clone(param),
 		}
 	}
-	return &wire.UpstreamError{Type: strings.Clone(typ), Code: code, Message: strings.Clone(msg)}
+	errVal, _ := root.Lookup("error")
+	return errorObjectValue(errVal)
 }
 
 func chatUsageValue(usageVal oif.Value) (*wire.Usage, error) {
