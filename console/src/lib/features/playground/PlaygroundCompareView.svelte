@@ -2,6 +2,7 @@
   import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import CheckField from '#lib/components/CheckField.svelte';
+  import FieldError from '#lib/components/FieldError.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import NavIcon from '#lib/components/NavIcon.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
@@ -11,6 +12,8 @@
   import type { PlaygroundState } from './playgroundState.svelte';
 
   let { playground }: { playground: PlaygroundState } = $props();
+  const id = $props.id();
+  const validationErrorId = `${id}-validation-error`;
 
   const compare = $derived(playground.compare);
   const routes = $derived(playground.routes.data ?? []);
@@ -224,9 +227,7 @@
       {/each}
     </div>
 
-    {#if compare.validationError}
-      <p class="field-error" role="alert">{compare.validationError}</p>
-    {/if}
+    <FieldError id={validationErrorId} message={compare.validationError || undefined} />
 
     <form class="card followup-bar" onsubmit={compare.submit}>
       <input

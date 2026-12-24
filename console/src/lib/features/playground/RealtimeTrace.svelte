@@ -1,6 +1,5 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
-  import Callout from '#lib/components/Callout.svelte';
   import TextareaField from '#lib/components/TextareaField.svelte';
   import { parseRealtimeTrace, type RealtimeTraceResult } from './realtimeTrace';
 
@@ -16,11 +15,16 @@
 
 <section class="card stack-card" aria-labelledby="realtime-trace-heading">
   <h2 id="realtime-trace-heading">Realtime event timeline</h2>
-  <TextareaField label="Native event JSON" class="mono" bind:value={source} rows={9} spellcheck="false" />
+  <TextareaField
+    label="Native event JSON"
+    class="mono"
+    bind:value={source}
+    rows={9}
+    spellcheck="false"
+    error={trace && !trace.ok ? trace.error : undefined}
+  />
   <Button class="self-start" onclick={inspect}>Inspect event order locally</Button>
-  {#if trace && !trace.ok}
-    <Callout tone="danger">{trace.error}</Callout>
-  {:else if trace && trace.value.length}
+  {#if trace && trace.ok && trace.value.length}
     <ol aria-label="Realtime event sequence">
       {#each trace.value as row (row.position)}
         <li>

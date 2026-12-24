@@ -4,8 +4,9 @@
   let {
     label = 'Inference API key',
     help,
+    externalErrorId,
     value = $bindable('')
-  }: { label?: string; help: string; value?: string } = $props();
+  }: { label?: string; help: string; externalErrorId?: string; value?: string } = $props();
 </script>
 
-<InputField {label} hint={help} type="password" autocomplete="off" spellcheck="false" bind:value />
+<InputField {label} hint={help} {externalErrorId} type="password" autocomplete="off" spellcheck="false" bind:value />

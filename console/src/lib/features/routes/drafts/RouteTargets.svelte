@@ -8,6 +8,7 @@
   }
   import { resolve } from '$app/paths';
   import Button from '#lib/components/Button.svelte';
+  import FieldError from '#lib/components/FieldError.svelte';
   import Advanced from '#lib/components/Advanced.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import CursorPagination from '#lib/components/CursorPagination.svelte';
@@ -23,6 +24,7 @@
   import { lifecycleNotice } from '#lib/features/providers/provider-models/lifecycle.js';
   import { focusAfterRemoval } from '#lib/a11y/focusHandoff.js';
   let { editor }: { editor: RouteDraftEditorState } = $props();
+  const id = $props.id();
   const inventoryReady = $derived(editor.providerModels.isSuccess);
   let sectionEl = $state<HTMLElement>();
   let targetsListEl = $state<HTMLOListElement>();
@@ -87,7 +89,7 @@
       {/snippet}
     </EmptyState>
   {/if}
-  {#if editor.fieldErrors.targets}<p class="field-error" role="alert">{editor.fieldErrors.targets}</p>{/if}
+  <FieldError id={`${id}-targets-error`} message={editor.fieldErrors.targets} />
   <ol class="targets" bind:this={targetsListEl}>
     {#each editor.targets as target, index (index)}
       {@const unavailable = targetUnavailable(target)}

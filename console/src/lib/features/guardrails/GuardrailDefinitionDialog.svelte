@@ -4,6 +4,7 @@
   import Button from '#lib/components/Button.svelte';
   import CheckField from '#lib/components/CheckField.svelte';
   import Dialog from '#lib/components/Dialog.svelte';
+  import FieldError from '#lib/components/FieldError.svelte';
   import FormActions from '#lib/components/FormActions.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import InputField from '#lib/components/InputField.svelte';
@@ -514,9 +515,7 @@
         >
           I acknowledge that this guardrail sends inspected content to its configured endpoint.
         </CheckField>
-        {#if saveMutation.fieldErrors.egress}<p class="field-error" id={egressErrorId}>
-            {saveMutation.fieldErrors.egress}
-          </p>{/if}
+        <FieldError id={egressErrorId} message={saveMutation.fieldErrors.egress} />
       </div>
     {/if}
     <InputField

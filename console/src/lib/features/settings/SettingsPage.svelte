@@ -4,6 +4,7 @@
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import BrandingPanel from './BrandingPanel.svelte';
   import Button from '#lib/components/Button.svelte';
+  import FieldError from '#lib/components/FieldError.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import QueryError from '#lib/components/QueryError.svelte';
   import Callout from '#lib/components/Callout.svelte';
@@ -231,7 +232,7 @@
                 step="1"
                 value={valueOf(setting)}
                 readonly={!editable(setting)}
-                aria-describedby="{id}-help"
+                aria-describedby={fieldError ? `${id}-help ${id}-error` : `${id}-help`}
                 aria-invalid={fieldError ? 'true' : undefined}
                 oninput={(event) => edit(setting, event.currentTarget.value)}
               />
@@ -242,14 +243,12 @@
               {id}
               value={valueOf(setting)}
               readonly={!editable(setting)}
-              aria-describedby="{id}-help"
+              aria-describedby={fieldError ? `${id}-help ${id}-error` : `${id}-help`}
               aria-invalid={fieldError ? 'true' : undefined}
               oninput={(event) => edit(setting, event.currentTarget.value)}
             />
           {/if}
-          {#if fieldError}<small class="field-error" role="alert">
-              {fieldError}
-            </small>{/if}
+          <FieldError id={`${id}-error`} message={fieldError} />
           <div class="actions">
             {#if dirty}
               <Button onclick={() => discard(setting.key)}>Cancel</Button>

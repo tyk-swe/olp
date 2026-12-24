@@ -3,6 +3,7 @@
   import DateTimeField from '#lib/components/DateTimeField.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import FormField from '#lib/components/FormField.svelte';
+  import FieldError from '#lib/components/FieldError.svelte';
   import Button from '#lib/components/Button.svelte';
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import EntityPicker from '#lib/components/EntityPicker.svelte';
@@ -113,9 +114,7 @@
       </div>
     </Advanced>
   </div>
-  {#if filterError}<p class="field-error wide" id="audit-range-error" role="alert">
-      {filterError}
-    </p>{/if}
+  <FieldError id="audit-range-error" class="wide" message={filterError ?? undefined} />
   <div class="form-actions wide">
     <Button variant="primary" type="submit">Apply</Button><Button variant="quiet" onclick={clearFilters}>Reset</Button>
   </div>

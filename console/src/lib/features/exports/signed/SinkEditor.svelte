@@ -1,5 +1,6 @@
 <script lang="ts">
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
+  import FieldError from '#lib/components/FieldError.svelte';
   import { untrack } from 'svelte';
   import type { useMutation } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
@@ -91,9 +92,7 @@
             aria-describedby={action.fieldErrors.streams ? streamsErrorId : undefined}
           />{stateLabel(stream)}
         </label>{/each}
-      {#if action.fieldErrors.streams}<p class="field-error" id={streamsErrorId}>
-          {action.fieldErrors.streams}
-        </p>{/if}
+      <FieldError id={streamsErrorId} message={action.fieldErrors.streams} />
     </fieldset>
     <InputField
       label="Replacement signing credential"
