@@ -5,6 +5,8 @@
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
+  import StatusBadge from '#lib/components/StatusBadge.svelte';
+  import Switch from '#lib/components/Switch.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import { errorMessage, isEtagMismatch } from '#lib/management/http.js';
@@ -301,9 +303,9 @@
               <div>
                 <div class="source-title-row">
                   <strong>{source.name}</strong>
-                  <span class="format-pill">{sourceFormatLabel(source)}</span>
+                  <StatusBadge label={sourceFormatLabel(source)} />
                   {#if !source.enabled}
-                    <span class="format-pill muted-pill">Disabled</span>
+                    <StatusBadge label="Disabled" />
                   {/if}
                 </div>
                 <small class="mono">{sourceAddress(source)}</small>
@@ -335,9 +337,9 @@
             </div>
 
             {#if activeBanner}
-              <div class="status-banner" role="status">
+              <Callout tone="success">
                 {activeBanner}
-              </div>
+              </Callout>
             {/if}
 
             {#if source.last_sync_status === 'error' && source.last_sync_error}
@@ -363,20 +365,15 @@
                 </div>
 
                 <div class="auto-publish-control">
-                  <button
-                    type="button"
-                    role="switch"
-                    class="switch-track"
-                    class:checked={draft.autoPublish}
-                    aria-checked={draft.autoPublish}
+                  <Switch
+                    class="auto-publish-switch"
+                    checked={draft.autoPublish}
                     aria-label={source.format === 'catalog'
                       ? `Auto-publish verified updates for ${source.name}`
                       : `Auto-publish updates for ${source.name}`}
                     disabled={!canEdit || scheduleAction.key === source.id}
-                    onclick={() => toggleAutoPublish(source)}
-                  >
-                    <span class="switch-knob" aria-hidden="true"></span>
-                  </button>
+                    onChange={() => toggleAutoPublish(source)}
+                  />
                   <div class="auto-publish-copy">
                     <span class="sync-label">
                       {source.format === 'catalog' ? 'Auto-publish verified updates' : 'Auto-publish updates'}
@@ -471,21 +468,6 @@
     align-items: center;
     gap: 0.5rem;
   }
-  .format-pill {
-    display: inline-flex;
-    align-items: center;
-    padding: 0.125rem 0.5rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm, 0.25rem);
-    background: var(--surface-subtle);
-    color: var(--foreground-muted);
-    font-size: var(--text-caption);
-    font-weight: 500;
-    line-height: 1.4;
-  }
-  .muted-pill {
-    opacity: 0.8;
-  }
   .source-head small {
     color: var(--foreground-muted);
     font-size: var(--text-caption);
@@ -494,15 +476,6 @@
     display: flex;
     flex-wrap: wrap;
     gap: var(--space-tight);
-  }
-  .status-banner {
-    padding: 0.625rem 0.875rem;
-    border: 1px solid color-mix(in srgb, var(--success) 30%, transparent);
-    border-radius: var(--radius-card);
-    background: var(--success-soft);
-    color: var(--success);
-    font-size: var(--text-body-sm);
-    font-weight: 500;
   }
   .sync-bar {
     display: flex;
@@ -533,7 +506,7 @@
     min-width: 10.5rem;
     padding: 0.375rem 0.625rem;
     border: 1px solid var(--border);
-    border-radius: var(--radius-control, 0.5rem);
+    border-radius: var(--radius-field);
     background: var(--surface);
     color: var(--foreground);
     font-size: var(--text-body-sm);
@@ -545,6 +518,9 @@
     max-width: 22rem;
     padding-top: 0.125rem;
   }
+  .auto-publish-control :global(.auto-publish-switch) {
+    margin-top: 0.125rem;
+  }
   .auto-publish-copy {
     display: grid;
     gap: 0.125rem;
@@ -553,38 +529,6 @@
     color: var(--foreground-muted);
     font-size: var(--text-caption);
     line-height: 1.35;
-  }
-  .switch-track {
-    position: relative;
-    display: inline-flex;
-    flex-shrink: 0;
-    width: 2.25rem;
-    height: 1.25rem;
-    margin-top: 0.125rem;
-    padding: 0.125rem;
-    border: 0;
-    border-radius: 9999px;
-    background: var(--border);
-    cursor: pointer;
-    transition: background-color 150ms ease;
-  }
-  .switch-track.checked {
-    background: var(--foreground);
-  }
-  .switch-track:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
-  }
-  .switch-knob {
-    width: 1rem;
-    height: 1rem;
-    border-radius: 9999px;
-    background: var(--surface);
-    transform: translateX(0);
-    transition: transform 150ms ease;
-  }
-  .switch-track.checked .switch-knob {
-    transform: translateX(1rem);
   }
   .sync-meta-actions {
     display: flex;

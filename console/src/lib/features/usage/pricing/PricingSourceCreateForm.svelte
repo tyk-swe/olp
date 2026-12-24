@@ -51,11 +51,3 @@
     {busy ? 'Creating…' : 'Create pricing source'}
   </Button>
 </form>
-
-<style>
-  h3 {
-    margin: 0;
-    font-size: var(--text-title, 0.9375rem);
-    font-weight: 600;
-  }
-</style>

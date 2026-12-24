@@ -1,3 +1,4 @@
+import { flushSync } from 'svelte';
 import { expect, it, vi } from 'vitest';
 import { json, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
@@ -228,7 +229,10 @@ it('shows server YAML syntax error with line context instead of invalid JSON in 
   );
 
   const { target } = mountWithState(ConfigurationPanel);
-  clickButton(target, 'LiteLLM config.yaml');
+  const litellmFormat = findControl(target, 'LiteLLM config.yaml', HTMLInputElement);
+  litellmFormat.checked = true;
+  litellmFormat.dispatchEvent(new Event('change', { bubbles: true }));
+  flushSync();
   const artifact = findControl(target, 'Artifact', HTMLTextAreaElement);
   setFieldValue(artifact, 'model_list:\n  - model_name: [\n');
   expect(target.querySelector('[role="alert"]')).toBeNull();

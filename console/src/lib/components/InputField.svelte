@@ -6,6 +6,7 @@
     HTMLInputAttributes,
     'id' | 'value' | 'aria-invalid' | 'aria-describedby' | 'bind:value' | 'bind:checked' | 'bind:group' | 'bind:files'
   > & {
+    id?: string;
     label: string;
     error?: string;
     externalErrorId?: string;
@@ -16,6 +17,7 @@
   };
 
   let {
+    id,
     label,
     error,
     externalErrorId,
@@ -27,7 +29,7 @@
   }: Props = $props();
 </script>
 
-<FormField {label} {error} {externalErrorId} {hint} {full} {compact}>
+<FormField {id} {label} {error} {externalErrorId} {hint} {full} {compact}>
   {#snippet control(attributes)}
     <input {...attributes} {...input} bind:value />
   {/snippet}

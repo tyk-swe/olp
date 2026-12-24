@@ -2,6 +2,7 @@
   import { resolve } from '$app/paths';
   import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
+  import InputField from '#lib/components/InputField.svelte';
   import type { ConfigurationPlan, ConfigurationPlanItem } from './api.js';
 
   let {
@@ -78,12 +79,13 @@
     </ul>
   {/if}
   {#each requiredSecrets as ref (ref)}
-    <div class="form-field">
-      <label for={`secret-${ref}`}>
-        Credential <span class="mono">{ref}</span>
-      </label>
-      <input id={`secret-${ref}`} type="password" autocomplete="off" bind:value={secrets[ref]} />
-    </div>
+    <InputField
+      id={`secret-${ref}`}
+      label={`Credential ${ref}`}
+      type="password"
+      autocomplete="off"
+      bind:value={secrets[ref]}
+    />
   {/each}
   {#if plan.blockers.length === 0 && plan.conflicts.length === 0}
     <div class="form-actions">

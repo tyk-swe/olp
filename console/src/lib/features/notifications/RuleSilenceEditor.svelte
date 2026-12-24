@@ -2,6 +2,7 @@
   import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import InputField from '#lib/components/InputField.svelte';
+  import StatusBadge, { type StatusTone } from '#lib/components/StatusBadge.svelte';
   import { useMutation, type ActionFeedback } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
   import { notify } from '#lib/components/toasts.svelte.js';
@@ -43,6 +44,9 @@
         : now < Date.parse(silence.ends_at)
           ? 'Active'
           : 'Expired'
+  );
+  const statusTone = $derived<StatusTone>(
+    status === 'Active' ? 'warning' : status === 'Scheduled' ? 'accent' : 'neutral'
   );
 
   const nextBoundaryMs = $derived.by(() => {
@@ -94,7 +98,7 @@
   <h3 id="rule-silence-title">Notification silence</h3>
   <p class="section-help">Pauses new triggers for this rule; queued deliveries still send.</p>
   <p class="silence-status" aria-live="polite">
-    <strong>{status}</strong>
+    <StatusBadge label={status} tone={statusTone} />
     {#if silence}
       <span>
         Starts <time datetime={silence.starts_at}>
@@ -152,7 +156,7 @@
   .silence-fields {
     display: flex;
     flex-wrap: wrap;
-    align-items: end;
+    align-items: center;
     gap: 0.75rem;
   }
 
