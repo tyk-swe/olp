@@ -52,7 +52,7 @@ func TestOverlayHistoryAndDescriptorIsolation(t *testing.T) {
 			t.Errorf("unexpected overlay at %q", key)
 		}
 	}
-	if _, err := PrepareIdentity(changed, d, nil); err == nil {
+	if _, err := prepareIdentity(changed, d, nil, nil); err == nil {
 		t.Fatal("existing edits bypassed identity checks")
 	}
 	prepared, err := PrepareDestination(changed, d, changed.Document(), QualifiedMapping, "mapped")
