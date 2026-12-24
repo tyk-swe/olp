@@ -45,6 +45,7 @@ The tables show binary defaults. Compose and Helm override several of them. For 
 | `OLP_HTTP_CONNECTION_DRAIN_TIMEOUT_SECONDS` | `30` | Grace period in seconds from 1 to 600 for draining connections. |
 | `OLP_PUBLIC_ORIGIN` | `http://127.0.0.1:8080` | Trusted browser origin for OIDC redirects, SAML, WebAuthn, and generated links. |
 | `OLP_LOCAL_LOGIN_ENABLED` | `true` | Keeps local password sign-in available after first-owner setup. |
+| `OLP_PRICING_AUTO_SEED_CATALOG` | `true` | Automatically seeds the bundled signed reference catalog as a system-attributed pricing source, snapshot, and Revision 1 at startup in `all`, `control`, or `worker` mode when pricing is empty. Set to `false` to disable automatic Revision 1 catalog seeding. |
 | `OLP_TRUSTED_PROXY_CIDRS` | empty | Comma-separated proxy addresses or CIDRs permitted to supply `X-Forwarded-For`. |
 | `OLP_MANAGEMENT_ALLOWED_CIDRS` | empty | Comma-separated client addresses or CIDRs allowed to reach management endpoints and the console, resolved through trusted proxies. Empty allows all clients. See [Management network restrictions](../use/access.md#management-network-restrictions). |
 | `OLP_GATEWAY_CORS_ALLOWED_ORIGINS` | empty | Comma-separated HTTP(S) origins allowed to call inference cross-origin. Accepts exact origins, subdomain patterns such as `https://*.example.com`, or `*` for all origins. The management API stays same-origin. |
