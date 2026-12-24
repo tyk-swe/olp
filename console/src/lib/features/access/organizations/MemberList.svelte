@@ -1,13 +1,12 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
-  import Callout from '#lib/components/Callout.svelte';
   import EntityPicker from '#lib/components/EntityPicker.svelte';
   import FormField from '#lib/components/FormField.svelte';
+  import QueryError from '#lib/components/QueryError.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import { personOptions } from '#lib/domain/users/api.js';
   import { stateTitle } from '#lib/format.js';
-  import { errorMessage } from '#lib/management/http.js';
   import type { components } from '#lib/management/schema.js';
 
   type Role = components['schemas']['PutProjectMemberRequest']['role'];
@@ -25,7 +24,13 @@
     onRemove,
     onAdd
   }: {
-    members: { isPending: boolean; isError: boolean; error: unknown };
+    members: {
+      isPending: boolean;
+      isError: boolean;
+      isFetching?: boolean;
+      error: unknown;
+      refetch: () => Promise<unknown>;
+    };
     rows: readonly Row[] | undefined;
     editable: boolean;
     busy: boolean;
@@ -47,7 +52,7 @@
   }
 </script>
 
-{#if members.isError}<Callout tone="danger">{errorMessage(members.error)}</Callout>{/if}
+<QueryError query={members} />
 {#if members.isPending}<Skeleton label={loadingLabel} rows={2} />
 {:else if rows?.length}
   <ul>
