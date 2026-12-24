@@ -2,7 +2,7 @@
 set -euo pipefail
 
 release_tags() {
-  gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[].tag_name'
+  gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name'
 }
 
 case ${1:-} in
