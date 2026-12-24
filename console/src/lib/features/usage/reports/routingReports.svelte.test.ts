@@ -216,6 +216,10 @@ it('compares spend only when asked and retries a failed comparison', async () =>
     ['read', 'usage']
   );
   const { target } = mountWithState(UsageSpendComparison, { filters: { start: period.start, end: period.end } });
+  expect(target.textContent).toContain('From (UTC)');
+  expect(target.textContent).toContain('To (UTC, exclusive)');
+  expect(target.textContent).toContain('closed UTC calendar days');
+  expect(target.textContent).toContain('local-time Usage filters');
   await eventually(() => expect(target.querySelector('option[value="atlas"]')).not.toBeNull());
   expect(target.querySelector('[role="status"], [role="alert"]')).toBeNull();
 

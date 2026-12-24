@@ -1,5 +1,6 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
+  import DateTimeField from '#lib/components/DateTimeField.svelte';
   import FormActions from '#lib/components/FormActions.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import InputField from '#lib/components/InputField.svelte';
@@ -49,11 +50,10 @@
         disabled={!canEdit}
         bind:value={draft.markup}
       />
-      <InputField
+      <DateTimeField
         label="Effective at"
         error={fieldErrors.effectiveAt}
         hint="Blank applies immediately."
-        type="datetime-local"
         disabled={!canEdit}
         bind:value={draft.effectiveAt}
       />

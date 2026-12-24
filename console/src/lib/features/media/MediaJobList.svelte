@@ -3,10 +3,10 @@
   import { resolve } from '$app/paths';
   import type { CreateQueryResult } from '@tanstack/svelte-query';
   import Callout from '#lib/components/Callout.svelte';
+  import DateTimeField from '#lib/components/DateTimeField.svelte';
   import EntityPicker from '#lib/components/EntityPicker.svelte';
   import FormActions from '#lib/components/FormActions.svelte';
   import FormField from '#lib/components/FormField.svelte';
-  import InputField from '#lib/components/InputField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
@@ -79,8 +79,12 @@
       />
     {/snippet}
   </FormField>
-  <InputField label="Created after" type={timeInputType(listState.createdAfter)} bind:value={listState.createdAfter} />
-  <InputField
+  <DateTimeField
+    label="Created after"
+    type={timeInputType(listState.createdAfter)}
+    bind:value={listState.createdAfter}
+  />
+  <DateTimeField
     label="Created before"
     type={timeInputType(listState.createdBefore)}
     bind:value={listState.createdBefore}

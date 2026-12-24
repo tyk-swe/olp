@@ -1,5 +1,6 @@
 <script lang="ts">
   import SelectField from '#lib/components/SelectField.svelte';
+  import DateTimeField from '#lib/components/DateTimeField.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import FormField from '#lib/components/FormField.svelte';
   import Button from '#lib/components/Button.svelte';
@@ -82,28 +83,18 @@
         {listState.outcome}
       </option>{/if}<option value="success">Succeeded</option><option value="failure"> Failed </option>
   </SelectField>
-  <FormField label="From">
-    {#snippet control(attributes)}
-      <input
-        {...attributes}
-        bind:value={listState.occurredAfter}
-        type={timeInputType(listState.occurredAfter)}
-        aria-invalid={rangeError ? 'true' : undefined}
-        aria-describedby={rangeError ? 'audit-range-error' : undefined}
-      />
-    {/snippet}
-  </FormField>
-  <FormField label="To">
-    {#snippet control(attributes)}
-      <input
-        {...attributes}
-        bind:value={listState.occurredBefore}
-        type={timeInputType(listState.occurredBefore)}
-        aria-invalid={rangeError ? 'true' : undefined}
-        aria-describedby={rangeError ? 'audit-range-error' : undefined}
-      />
-    {/snippet}
-  </FormField>
+  <DateTimeField
+    label="From"
+    type={timeInputType(listState.occurredAfter)}
+    externalErrorId={rangeError ? 'audit-range-error' : undefined}
+    bind:value={listState.occurredAfter}
+  />
+  <DateTimeField
+    label="To"
+    type={timeInputType(listState.occurredBefore)}
+    externalErrorId={rangeError ? 'audit-range-error' : undefined}
+    bind:value={listState.occurredBefore}
+  />
   <div class="wide">
     <Advanced label="More filters" defer open={hasMoreFilters}>
       <div class="more-grid">

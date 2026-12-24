@@ -1,10 +1,11 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
-  import InputField from '#lib/components/InputField.svelte';
   import StatusBadge, { type StatusTone } from '#lib/components/StatusBadge.svelte';
+  import DateTimeField from '#lib/components/DateTimeField.svelte';
   import { useMutation, type ActionFeedback } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
+  import { formatDate } from '#lib/format.js';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { validated, type Validation } from '#lib/editing/validation.js';
   import { updateRule, type Rule } from './api';
@@ -21,8 +22,8 @@
   }
 
   function validateSilence(startsAt: string, endsAt: string): Validation<Silence, SilenceField> {
-    const start = new Date(`${startsAt}Z`);
-    const end = new Date(`${endsAt}Z`);
+    const start = new Date(startsAt);
+    const end = new Date(endsAt);
     return validated(
       { startsAt: Number.isNaN(start.valueOf()) ? 'Enter a start time.' : undefined, endsAt: endError(start, end) },
       () => ({ starts_at: start.toISOString(), ends_at: end.toISOString() })
@@ -68,8 +69,6 @@
     return () => clearTimeout(timer);
   });
 
-  const utcLabel = (date: string) => date.replace('T', ' ').replace(/(?:\.0+)?Z$/, ' UTC');
-
   function setSilence(window: Rule['silence'], feedback?: ActionFeedback<SilenceField>) {
     return action.submit(
       { current: rule, patch: { silence: window } },
@@ -102,11 +101,11 @@
     {#if silence}
       <span>
         Starts <time datetime={silence.starts_at}>
-          {utcLabel(silence.starts_at)}
+          {formatDate(silence.starts_at)}
         </time>
       </span>
       <span>
-        Ends <time datetime={silence.ends_at}>{utcLabel(silence.ends_at)}</time>
+        Ends <time datetime={silence.ends_at}>{formatDate(silence.ends_at)}</time>
       </span>
     {/if}
   </p>
@@ -117,18 +116,16 @@
     </Button>
   {:else}
     <form class="silence-fields" novalidate onsubmit={schedule}>
-      <InputField
-        label="Start (UTC)"
+      <DateTimeField
+        label="Start"
         error={action.fieldErrors.startsAt}
-        type="datetime-local"
         required
         bind:value={startsAt}
         disabled={disabled || action.busy}
       />
-      <InputField
-        label="End (UTC)"
+      <DateTimeField
+        label="End"
         error={action.fieldErrors.endsAt}
-        type="datetime-local"
         required
         bind:value={endsAt}
         disabled={disabled || action.busy}
