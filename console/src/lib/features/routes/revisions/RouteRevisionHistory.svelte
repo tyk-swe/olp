@@ -102,7 +102,9 @@
 <FormErrorSummary message={errorMessage} />
 <QueryView query={revisions} loading="Loading revision history…" emptyWhen={!revisions.data?.length}>
   {#snippet empty()}
-    <EmptyState title="No activated revisions" />
+    <EmptyState title="No activated revisions">
+      Activate a route draft to create the first revision in this history.
+    </EmptyState>
   {/snippet}
   <section class="card stack-card" aria-labelledby="compare-heading">
     <h2 id="compare-heading">Compare revisions</h2>

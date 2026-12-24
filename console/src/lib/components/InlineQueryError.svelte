@@ -16,7 +16,9 @@
 {#if query.isError}
   <div class="inline-query-error" role="alert">
     <span class="message">{message ?? errorMessage(query.error)}</span>
-    <Button small disabled={Boolean(query.isFetching)} onclick={() => query.refetch()}>{retryLabel}</Button>
+    <Button small busy={Boolean(query.isFetching)} disabled={Boolean(query.isFetching)} onclick={() => query.refetch()}>
+      {retryLabel}
+    </Button>
   </div>
 {/if}
 

@@ -60,6 +60,7 @@
     ]}
     caption="Unclean request metadata gateway process epochs awaiting operator acknowledgement"
     emptyTitle="No unclean gateway epochs"
+    emptyText="All gateway metadata writer epochs shut down cleanly or have been acknowledged."
     emptyWhen={empty}
     failure={errorMessage(epochs.error, 'Gateway epochs are unavailable.')}
     compact

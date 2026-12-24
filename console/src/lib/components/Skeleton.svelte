@@ -1,10 +1,11 @@
 <script lang="ts">
-  let { label, rows = 5 }: { label: string; rows?: number } = $props();
+  let { label, rows, inline = false }: { label: string; rows?: number; inline?: boolean } = $props();
+  const count = $derived(rows ?? (inline ? 1 : 5));
 </script>
 
-<div class="skeleton" role="status">
+<div class={['skeleton', inline && 'inline']} role="status">
   <span class="sr-only">{label}</span>
-  {#each { length: rows }, row (row)}
+  {#each { length: count }, row (row)}
     <span class="bar" aria-hidden="true"></span>
   {/each}
 </div>
@@ -15,6 +16,19 @@
     gap: 0.875rem;
     padding: var(--pad-card) 0;
     animation: reveal 160ms var(--ease-out) 150ms backwards;
+  }
+
+  .skeleton.inline {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--control-height-sm);
+    width: 100%;
+    max-width: 14rem;
+    padding: 0;
+  }
+
+  .skeleton.inline .bar {
+    width: 100%;
   }
 
   .bar {

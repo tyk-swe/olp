@@ -69,9 +69,13 @@
 
 <QueryView query={runners} loading="Loading paired runners…">
   {#if !activated.length}
-    <EmptyState title="Activate a paired account to offer it" />
+    <EmptyState title="Activate a paired account to offer it">
+      Sign in and activate at least one paired runner account before offering it to a shared pool.
+    </EmptyState>
   {:else if !pools.length}
-    <EmptyState title="This project has no shared pools" />
+    <EmptyState title="This project has no shared pools">
+      Create a shared account pool in this project before offering paired accounts.
+    </EmptyState>
   {:else}
     <form
       class="stack"

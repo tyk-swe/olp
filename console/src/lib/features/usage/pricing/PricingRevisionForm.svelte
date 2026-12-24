@@ -6,6 +6,7 @@
   import { errorMessage } from '#lib/management/http.js';
   import InputField from '#lib/components/InputField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
+  import Skeleton from '#lib/components/Skeleton.svelte';
   import { providerOptions, type ProviderKind, type ProviderVendor } from '#lib/domain/providers/api.js';
   import PriceFields from './PriceFields.svelte';
   import { OPERATION_KINDS } from '#lib/management/enums.js';
@@ -42,11 +43,7 @@
 
 <form novalidate class="card stack-card" onsubmit={onSubmit}>
   <div class="form-grid">
-    <FormField
-      label="Provider kind"
-      hint={kindsQuery.isPending ? 'Loading provider capabilities…' : undefined}
-      error={kindsQuery.isError ? errorMessage(kindsQuery.error) : undefined}
-    >
+    <FormField label="Provider kind" error={kindsQuery.isError ? errorMessage(kindsQuery.error) : undefined}>
       {#snippet control(attributes)}
         <select
           {...attributes}
@@ -60,8 +57,16 @@
               {option.label}
             </option>{/each}
         </select>
-        {#if kindsQuery.isError}
-          <Button small disabled={Boolean(kindsQuery.isFetching)} onclick={() => kindsQuery.refetch()}>Retry</Button>
+        {#if kindsQuery.isPending}<Skeleton inline label="Loading provider capabilities…" />
+        {:else if kindsQuery.isError}
+          <Button
+            busy={Boolean(kindsQuery.isFetching)}
+            small
+            disabled={Boolean(kindsQuery.isFetching)}
+            onclick={() => kindsQuery.refetch()}
+          >
+            Retry
+          </Button>
         {/if}
       {/snippet}
     </FormField>

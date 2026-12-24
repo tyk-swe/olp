@@ -95,6 +95,7 @@
         await client.invalidateQueries({ queryKey: workloadIssuerKeys.root }, { throwOnError: true });
       },
       {
+        key: value.id,
         failure: (cause, stage) =>
           (stage === 'accept' ? 'Issuer disabled, but refreshing the view failed: ' : '') +
           (cause instanceof Error ? cause.message : 'Unable to disable the issuer.')
@@ -106,7 +107,7 @@
 {#if editable}
   <div class="toolbar">
     <div class="page-actions">
-      <Button variant="primary" type="submit" disabled={busy} onclick={() => open()}>New issuer</Button>
+      <Button variant="primary" type="submit" busy={false} disabled={busy} onclick={() => open()}>New issuer</Button>
     </div>
   </div>
 {/if}
@@ -123,8 +124,14 @@
   failure="Check your connection and try again."
   busy={false}
   emptyTitle="No workload issuers yet"
+  emptyText="Add an OIDC workload issuer so short-lived service tokens can authenticate without static keys."
   columns={['Name', 'Issuer URL', 'Status', { label: 'Actions', hidden: true }]}
 >
+  {#snippet emptyAction()}
+    {#if editable}
+      <Button variant="primary" busy={false} disabled={busy} onclick={() => open()}>New issuer</Button>
+    {/if}
+  {/snippet}
   {#snippet row(value)}
     <td><strong>{value.name}</strong></td>
     <td><code class="issuer">{value.issuer}</code></td>
@@ -133,11 +140,12 @@
     </td>
     <td>
       <div class="row-actions">
-        <Button small disabled={busy} onclick={() => open(value)} aria-label={`Edit ${value.name}`}>
+        <Button small busy={false} disabled={busy} onclick={() => open(value)} aria-label={`Edit ${value.name}`}>
           {editable ? 'Edit' : 'View'}
         </Button>{#if editable && value.enabled}<Button
             variant="danger"
             small
+            busy={disableWrite.key === value.id}
             disabled={busy}
             onclick={() => disable(value)}
             aria-label={`Disable ${value.name}`}

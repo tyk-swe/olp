@@ -71,6 +71,7 @@
   busy={sessions.isPlaceholderData}
   emptyWhen={sessionsEmpty}
   emptyTitle="No active sessions"
+  emptyText="Active browser sessions will appear here when members sign in."
   columns={['Browser or device', 'Status', 'Created', 'Last verified', 'Expires', { label: 'Actions', hidden: true }]}
   pages={sessionsEmpty ? undefined : { state: pagination, next: sessions.data?.nextCursor, label: 'Session pages' }}
 >
@@ -86,9 +87,9 @@
       {#if canManage || session.current}<Button
           variant="danger"
           small
+          busy={ending.key === session.id}
           onclick={() => ending.end(session)}
           disabled={ending.busy || sessions.isPlaceholderData}
-          aria-busy={ending.key === session.id}
         >
           {session.current
             ? ending.key === session.id

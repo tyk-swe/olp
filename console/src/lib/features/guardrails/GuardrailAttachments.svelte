@@ -123,7 +123,9 @@
 
 <section class="section" aria-labelledby="attachments-heading">
   <h2 id="attachments-heading">Attached policies</h2>
-  {#if !items.length}<EmptyState title="No policies attached" />{:else}<ul>
+  {#if !items.length}<EmptyState title="No policies attached">
+      Attach a guardrail policy below to enforce checks on installation, project, or route traffic.
+    </EmptyState>{:else}<ul>
       {#each items as value (value.id)}
         {@const target = resolveScopeTarget(value.scope, value.scope_id)}
         {@const policy = resolvePolicyRevision(value.policy_revision_id)}

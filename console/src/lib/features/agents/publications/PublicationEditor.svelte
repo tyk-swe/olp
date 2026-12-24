@@ -19,6 +19,7 @@
     kind,
     current,
     busy,
+    busyKey = '',
     canPrice,
     canManage,
     canTrust,
@@ -38,6 +39,7 @@
     kind: PublicationKind;
     current: Publication | null;
     busy: boolean;
+    busyKey?: string;
     canPrice: boolean;
     canManage: boolean;
     canTrust: boolean | undefined;
@@ -104,6 +106,7 @@
           bind:pricing={draft.pricing}
           {servers}
           {busy}
+          {busyKey}
           {canPrice}
           {onChooseServer}
           {onSavePricing}
@@ -136,6 +139,7 @@
             !!draft.credential ||
             !!draft.entraClientSecret ||
             draft.removeCredential}
+          busy={busyKey === 'publish'}
           onclick={() => onWrite('publish')}
         >
           Publish saved draft
@@ -157,12 +161,22 @@
         {/snippet}
       </FormField>
       <div class="page-actions">
-        <Button disabled={busy || !draft.revisionID} onclick={onInspect}>Inspect immutable revision</Button>
+        <Button disabled={busy || !draft.revisionID} busy={busyKey === 'inspect'} onclick={onInspect}>
+          Inspect immutable revision
+        </Button>
         {#if kind === 'prompts'}
-          <Button disabled={busy || !canManage || !draft.revisionID || unsaved} onclick={() => onWrite('staging')}>
+          <Button
+            disabled={busy || !canManage || !draft.revisionID || unsaved}
+            busy={busyKey === 'staging'}
+            onclick={() => onWrite('staging')}
+          >
             Set staging
           </Button>
-          <Button disabled={busy || !canManage || !draft.revisionID || unsaved} onclick={() => onWrite('production')}>
+          <Button
+            disabled={busy || !canManage || !draft.revisionID || unsaved}
+            busy={busyKey === 'production'}
+            onclick={() => onWrite('production')}
+          >
             Set production
           </Button>
         {/if}
@@ -185,6 +199,7 @@
         <Button
           variant="danger"
           disabled={busy || !canManage || !draft.confirmRetire}
+          busy={busyKey === 'retire'}
           onclick={() => onWrite('retire')}
         >
           Confirm retirement
@@ -194,7 +209,9 @@
   {/if}
   {@render status()}
   <div class="form-actions is-sticky">
-    <Button variant="primary" type="submit" form={formID} disabled={busy || !canManage}>Save draft</Button>
+    <Button variant="primary" type="submit" form={formID} disabled={busy || !canManage} busy={busyKey === 'save'}>
+      Save draft
+    </Button>
     <Button variant="quiet" disabled={busy} onclick={onAbandon}>Close</Button>
   </div>
 </section>

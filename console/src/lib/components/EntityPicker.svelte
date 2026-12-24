@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Skeleton from '#lib/components/Skeleton.svelte';
   import type { EntityOption, EntitySource } from './entityOptions.js';
   import InlineQueryError from './InlineQueryError.svelte';
 
@@ -427,7 +428,7 @@
       <div class="picker-popover">
         <ul id={listboxId} class="picker-listbox" role="listbox" aria-multiselectable={multiple || undefined}>
           {#if options.isPending}
-            <li class="picker-empty" role="presentation">Loading…</li>
+            <li class="picker-empty" role="presentation"><Skeleton inline label="Loading options…" /></li>
           {:else if filteredOptions.length === 0}
             <li class="picker-empty" role="presentation">No matching options</li>
           {:else}

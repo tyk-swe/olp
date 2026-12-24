@@ -15,6 +15,7 @@
   import QueryError from '#lib/components/QueryError.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
+  import Skeleton from '#lib/components/Skeleton.svelte';
   import NavIcon from '#lib/components/NavIcon.svelte';
   import { errorMessage } from '#lib/management/http.js';
   import { providerModel, storedTargetLabel, targetUnavailable } from './routeTargetModel.js';
@@ -58,11 +59,12 @@
       message={`${errorMessage(editor.providerModels.error)} Target selection is unavailable until the model inventory loads.`}
     />
   {:else if !inventoryReady}
-    <p role="status">Loading model inventory…</p>
+    <Skeleton label="Loading model inventory…" rows={3} />
   {:else if !editor.providerModels.data?.items.some((item) => item.available) && (editor.modelSearch || editor.modelPages.cursor || editor.providerModels.data?.nextCursor)}
     <p role="status">No available models on this page. Try a different search or page.</p>
   {:else if !editor.modelOptions.length}
     <EmptyState title="No enabled models are available">
+      Enable at least one provider model before adding route targets.
       {#snippet action()}
         <a class="button button-secondary" href={resolve('models')}> Review model eligibility </a>
       {/snippet}

@@ -274,7 +274,9 @@
     emptyWhen={!(sources.data ?? []).length}
   >
     {#snippet empty()}
-      <EmptyState title="No pricing sources" />
+      <EmptyState title="No pricing sources">
+        Add a pricing source above to fetch and publish provider rate snapshots.
+      </EmptyState>
     {/snippet}
     <div class="source-list">
       {#each sources.data ?? [] as source (source.id)}
@@ -315,8 +317,16 @@
                   >
                     {refreshAction.key === source.id ? 'Fetching…' : 'Refresh'}
                   </Button>
-                  <Button variant="quiet" small disabled={Boolean(busy)} onclick={() => startEdit(source)}>Edit</Button>
-                  <Button variant="quiet" small disabled={Boolean(busy)} onclick={() => toggle(source)}>
+                  <Button variant="quiet" small busy={false} disabled={Boolean(busy)} onclick={() => startEdit(source)}>
+                    Edit
+                  </Button>
+                  <Button
+                    variant="quiet"
+                    small
+                    busy={toggleAction.key === source.id}
+                    disabled={Boolean(busy)}
+                    onclick={() => toggle(source)}
+                  >
                     {source.enabled ? 'Disable' : 'Enable'}
                   </Button>
                 </div>

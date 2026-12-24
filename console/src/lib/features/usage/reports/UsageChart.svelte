@@ -69,7 +69,9 @@
   </figcaption>
   {#if points.length === 0}
     <div class="chart-empty">
-      <EmptyState title="No usage recorded" />
+      <EmptyState title="No usage recorded">
+        Adjust the time range or filters to inspect request volume and spend.
+      </EmptyState>
     </div>
   {:else}
     <div class="readout" aria-live="polite">

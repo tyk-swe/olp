@@ -65,7 +65,7 @@
     </small>
   </div>
   <div class="form-actions">
-    {#if canManage}<Button small disabled={Boolean(busy)} onclick={onEdit}>
+    {#if canManage}<Button small busy={false} disabled={Boolean(busy)} onclick={onEdit}>
         {grant ? 'Edit' : 'Edit / rotate'}
       </Button>{#if grant}<Button
           small

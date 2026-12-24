@@ -104,7 +104,10 @@
       async () => {
         await queryClient.invalidateQueries({ queryKey: observabilityKeys.capturePolicies() });
       },
-      { key: policy.id, failure: (cause) => errorMessage(cause, 'The capture policy could not be updated.') }
+      {
+        key: `toggle:${policy.id}`,
+        failure: (cause) => errorMessage(cause, 'The capture policy could not be updated.')
+      }
     );
   }
 
@@ -127,7 +130,10 @@
         notify('Capture policy deleted.');
         await queryClient.invalidateQueries({ queryKey: observabilityKeys.capturePolicies() });
       },
-      { key: policy.id, failure: (cause) => errorMessage(cause, 'The capture policy could not be deleted.') }
+      {
+        key: `delete:${policy.id}`,
+        failure: (cause) => errorMessage(cause, 'The capture policy could not be deleted.')
+      }
     );
   }
 
@@ -180,6 +186,12 @@
   </div>
 {/if}
 
+{#snippet emptyAction()}
+  {#if canManageProjects || canManageInstallation}
+    <Button variant="primary" onclick={() => openEditor(null)}>New policy</Button>
+  {/if}
+{/snippet}
+
 <QueryTable
   query={policies}
   rows={policies.data}
@@ -188,6 +200,8 @@
   loading="Loading capture policies…"
   errorTitle="Capture policies are unavailable."
   emptyTitle="No capture policies yet"
+  emptyText="Create a capture policy to sample and export prompts or responses to a telemetry sink."
+  {emptyAction}
   columns={[
     'Scope',
     'Sink',
@@ -221,11 +235,27 @@
     <td>
       {#if canMutate(policy.project_id)}
         <div class="page-actions">
-          <Button small variant="quiet" disabled={rowsBusy} onclick={() => openEditor(policy)}>Edit</Button>
-          <Button small variant="quiet" disabled={rowsBusy} onclick={() => togglePolicy(policy)}>
+          <Button small variant="quiet" disabled={rowsBusy} busy={false} onclick={() => openEditor(policy)}>
+            Edit
+          </Button>
+          <Button
+            small
+            variant="quiet"
+            disabled={rowsBusy}
+            busy={rowAction.key === `toggle:${policy.id}`}
+            onclick={() => togglePolicy(policy)}
+          >
             {policy.enabled ? 'Disable' : 'Enable'}
           </Button>
-          <Button small variant="quiet" disabled={rowsBusy} onclick={() => removePolicy(policy)}>Delete</Button>
+          <Button
+            small
+            variant="quiet"
+            disabled={rowsBusy}
+            busy={rowAction.key === `delete:${policy.id}`}
+            onclick={() => removePolicy(policy)}
+          >
+            Delete
+          </Button>
         </div>
       {/if}
     </td>

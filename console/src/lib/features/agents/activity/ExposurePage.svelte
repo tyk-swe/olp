@@ -44,6 +44,7 @@
   label={SECTIONS.pendingAgentSpend}
   loading={SECTION_COPY.pendingAgentSpend.loading}
   emptyTitle={SECTION_COPY.pendingAgentSpend.emptyTitle}
+  emptyText="Provisional and observed execution debits appear here once agent tool or model runs execute."
   columns={[
     'Dispatch / API key',
     'State',

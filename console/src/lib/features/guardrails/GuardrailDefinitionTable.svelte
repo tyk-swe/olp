@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
   import ConfirmAction from '#lib/components/ConfirmAction.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
@@ -7,18 +8,26 @@
 
   let {
     query,
+    canCreate = false,
     canRetire,
     onEdit,
     onRetire,
     onRetired
   }: {
     query: CreateQueryResult<Definition[]>;
+    canCreate?: boolean;
     canRetire: boolean;
     onEdit: (value: Definition | null) => void;
     onRetire: (value: Definition, requestId: string) => Promise<unknown>;
     onRetired: (value: Definition) => Promise<void>;
   } = $props();
 </script>
+
+{#snippet emptyAction()}
+  {#if canCreate}
+    <Button variant="primary" onclick={() => onEdit(null)}>New check</Button>
+  {/if}
+{/snippet}
 
 <QueryTable
   {query}
@@ -29,6 +38,8 @@
   errorTitle="Guardrails didn’t load"
   keepOnRefreshError
   emptyTitle="No checks yet"
+  emptyText="Create a guardrail check to inspect or redact prompts and responses."
+  {emptyAction}
   columns={['Name', 'Type', 'Revision', { label: 'Actions', hidden: true }]}
 >
   {#snippet row(value)}

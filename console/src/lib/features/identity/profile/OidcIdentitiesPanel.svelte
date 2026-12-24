@@ -48,6 +48,7 @@
             </div>
             <Button
               small
+              busy={busy === identity.id}
               onclick={() => onUnlink(identity.id, identity.issuer)}
               disabled={!identity.can_unlink || Boolean(busy)}
               title={identity.can_unlink
@@ -66,17 +67,22 @@
       <p class="section-help">
         Your fresh identity verification is ready. Confirm to continue to your identity provider.
       </p>
-      <Button variant="primary" onclick={onCompletePending} disabled={Boolean(busy)}>
+      <Button variant="primary" busy={busy === 'link'} onclick={onCompletePending} disabled={Boolean(busy)}>
         {busy === 'link' ? 'Redirecting…' : 'Confirm OIDC identity link'}
       </Button>
     {/if}
     {#if pendingAction?.purpose === 'oidc_unlink'}
       <p class="section-help">Your fresh identity verification is ready. Confirm the selected OIDC identity unlink.</p>
-      <Button variant="danger" onclick={onCompletePending} disabled={Boolean(busy)}>
+      <Button
+        variant="danger"
+        busy={busy === pendingAction.resourceId}
+        onclick={onCompletePending}
+        disabled={Boolean(busy)}
+      >
         {busy === pendingAction.resourceId ? 'Unlinking…' : 'Confirm OIDC identity unlink'}
       </Button>
     {/if}
-    {#if identities?.linking_available}<Button onclick={onLink} disabled={Boolean(busy)}>
+    {#if identities?.linking_available}<Button busy={busy === 'link'} onclick={onLink} disabled={Boolean(busy)}>
         {busy === 'link' ? 'Redirecting…' : 'Link an OIDC identity'}
       </Button>{/if}
   {/if}

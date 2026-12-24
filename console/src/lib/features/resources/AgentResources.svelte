@@ -65,7 +65,7 @@
       nextPage = response.nextPageToken ?? '';
     };
     const feedback = {
-      key: action,
+      key: action === 'list' && pageToken ? 'list-next' : action,
       failure: (cause: unknown) => {
         if (owner.signal.aborted) return '';
         if (cause instanceof ResourceRequestError && cause.resourceId) id = cause.resourceId;
@@ -139,8 +139,17 @@
     disabled={mutation.busy}
   />
   <div class="form-actions">
-    <Button variant="primary" onclick={() => run('create')} disabled={mutation.busy || !canCreate}>Create agent</Button>
-    <Button onclick={() => run('list')} disabled={mutation.busy || !apiKey}>List my agents</Button>
+    <Button
+      variant="primary"
+      busy={mutation.key === 'create'}
+      onclick={() => run('create')}
+      disabled={mutation.busy || !canCreate}
+    >
+      Create agent
+    </Button>
+    <Button busy={mutation.key === 'list'} onclick={() => run('list')} disabled={mutation.busy || !apiKey}>
+      List my agents
+    </Button>
   </div>
   <InputField
     label="Agent resource ID"
@@ -150,9 +159,24 @@
     placeholder="agent_resource_…"
   />
   <div class="form-actions">
-    <Button onclick={() => run('get')} disabled={mutation.busy || !id || !apiKey}>Inspect agent</Button>
-    <Button variant="danger" onclick={confirmDelete} disabled={mutation.busy || !id || !apiKey}>Delete agent</Button>
-    {#if nextPage}<Button onclick={() => run('list', nextPage)} disabled={mutation.busy}>Next page</Button>{/if}
+    <Button busy={mutation.key === 'get'} onclick={() => run('get')} disabled={mutation.busy || !id || !apiKey}>
+      Inspect agent
+    </Button>
+    <Button
+      variant="danger"
+      busy={mutation.key === 'delete'}
+      onclick={confirmDelete}
+      disabled={mutation.busy || !id || !apiKey}
+    >
+      Delete agent
+    </Button>
+    {#if nextPage}<Button
+        busy={mutation.key === 'list-next'}
+        onclick={() => run('list', nextPage)}
+        disabled={mutation.busy}
+      >
+        Next page
+      </Button>{/if}
     {#if mutation.busy}<Button variant="quiet" onclick={() => controller?.abort()}>Stop waiting</Button>{/if}
   </div>
   {#if mutation.busy}<p class="inline-status" role="status">Waiting for the resource operation…</p>{/if}

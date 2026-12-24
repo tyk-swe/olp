@@ -61,7 +61,7 @@
         notify(approve ? 'Account attached. Republish existing routes to use it.' : 'Share withdrawn.');
         await client.invalidateQueries({ queryKey: codeKeys.root }, { throwOnError: true });
       },
-      { key: share.id, acceptPrefix: 'Share updated, but refreshing failed.' }
+      { key: `${kind}:${share.id}`, acceptPrefix: 'Share updated, but refreshing failed.' }
     );
   }
 </script>
@@ -97,17 +97,30 @@
         {/if}
         {#snippet actions()}
           {#if canApprove && !share.approved_at}
-            <Button variant="primary" disabled={action.busy} onclick={() => decide(share, 'approve')}>
+            <Button
+              variant="primary"
+              disabled={action.busy}
+              busy={action.key === `approve:${share.id}`}
+              onclick={() => decide(share, 'approve')}
+            >
               Approve share
             </Button>
           {/if}
           {#if canApprove || share.offered_by === access.user?.id}
-            <Button disabled={action.busy} onclick={() => decide(share, 'revoke')}>Withdraw share</Button>
+            <Button
+              disabled={action.busy}
+              busy={action.key === `revoke:${share.id}`}
+              onclick={() => decide(share, 'revoke')}
+            >
+              Withdraw share
+            </Button>
           {/if}
         {/snippet}
       </ResourceCard>
     {:else}
-      <EmptyState title="No pending or approved shares" />
+      <EmptyState title="No pending or approved shares">
+        Paired account offers awaiting approval or attached to shared pools will appear here.
+      </EmptyState>
     {/each}
   </QueryView>
 </div>

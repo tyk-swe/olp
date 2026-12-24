@@ -206,7 +206,7 @@
   {#if conflict || saveMutation.error || invalidSections}<Callout tone="warning">
       Your input is preserved. Reload to use the latest saved policy.
       {#snippet actions()}
-        <Button small disabled={busy} onclick={reload}>Reload policy</Button>
+        <Button small busy={policy.isFetching} disabled={busy} onclick={reload}>Reload policy</Button>
       {/snippet}
     </Callout>{/if}
   {#if staged}<Callout tone="success">Routing policy staged. Activate the route to apply it.</Callout>{/if}

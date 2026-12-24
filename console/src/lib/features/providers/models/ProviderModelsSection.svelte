@@ -14,12 +14,15 @@
   <div class="heading">
     <h2>Models</h2>
     {#if editor.canManage}
-      <Button disabled={busy} onclick={editor.discoverModels}>Refresh models</Button>
+      <Button busy={editor.view.busy === 'detail-discover'} disabled={busy} onclick={editor.discoverModels}>
+        Refresh models
+      </Button>
     {/if}
   </div>
   <ProviderModelList
     items={editor.snapshot.data?.items ?? []}
     {busy}
+    busyAction={editor.view.busy}
     canManage={editor.canManage}
     toggle={editor.toggleModel}
     bind:manualNames

@@ -145,7 +145,22 @@
     emptyWhen={!items.length}
   >
     {#snippet empty()}
-      <EmptyState title="No budget groups yet" />
+      <EmptyState title="No budget groups yet">
+        Group API keys under shared daily, weekly, or monthly spend limits.
+        {#snippet action()}
+          {#if canManage}
+            <Button
+              variant="primary"
+              onclick={() => {
+                create.dismiss();
+                creating = true;
+              }}
+            >
+              New group
+            </Button>
+          {/if}
+        {/snippet}
+      </EmptyState>
     {/snippet}
     <ScrollTable label="Budget groups">
       <table class="data-table" bind:this={table}>

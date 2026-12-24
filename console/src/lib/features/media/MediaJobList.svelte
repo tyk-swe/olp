@@ -110,6 +110,7 @@
       ]}
       caption="Asynchronous media jobs"
       emptyTitle="No matching media jobs"
+      emptyText="Adjust your filters or submit a media generation request to see jobs here."
       emptyWhen={empty}
       failure={errorMessage(query.error, 'Media jobs are unavailable.')}
       busy={query.isPlaceholderData}

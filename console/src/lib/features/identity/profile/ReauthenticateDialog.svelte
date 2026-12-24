@@ -24,6 +24,11 @@
 
   let password = $state('');
   let localError = $state('');
+  let activeAction = $state<'password' | 'oidc' | ''>('');
+
+  $effect(() => {
+    if (!busy) activeAction = '';
+  });
 
   onDestroy(() => {
     password = '';
@@ -36,8 +41,18 @@
       return;
     }
     localError = '';
-    await onConfirm(password);
-    password = '';
+    activeAction = 'password';
+    try {
+      await onConfirm(password);
+    } finally {
+      password = '';
+    }
+  }
+
+  async function verifyWithOidc() {
+    if (!onOidc) return;
+    activeAction = 'oidc';
+    await onOidc();
   }
 
   function cancel() {
@@ -60,13 +75,19 @@
       {#if error}<p class="inline-problem" role="alert">{error}</p>{/if}
       <div class="form-actions">
         {#if onOidc}
-          <Button variant="quiet" class="single-sign-on" disabled={busy} onclick={onOidc}>
+          <Button
+            variant="quiet"
+            class="single-sign-on"
+            busy={busy && activeAction === 'oidc'}
+            disabled={busy}
+            onclick={verifyWithOidc}
+          >
             Verify with single sign-on
           </Button>
         {/if}
         <Button onclick={close} disabled={busy}>Cancel</Button>
-        <Button variant="primary" {busy} type="submit">
-          {busy ? 'Verifying…' : 'Confirm'}
+        <Button variant="primary" busy={busy && activeAction !== 'oidc'} disabled={busy} type="submit">
+          {busy && activeAction !== 'oidc' ? 'Verifying…' : 'Confirm'}
         </Button>
       </div>
     </form>

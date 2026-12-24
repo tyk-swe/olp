@@ -124,7 +124,7 @@
   />
   <div class="page-actions">
     {@render children?.()}
-    <Button onclick={refreshUsage} disabled={usage.isFetching || Boolean(urlProblem)}>Refresh</Button>
+    <Button onclick={refreshUsage} busy={usage.isFetching} disabled={Boolean(urlProblem)}>Refresh</Button>
     <Button onclick={exportCsv} busy={exporting} disabled={Boolean(urlProblem)}>
       {exporting ? 'Exporting…' : 'Download CSV'}
     </Button>

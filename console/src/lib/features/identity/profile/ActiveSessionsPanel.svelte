@@ -32,7 +32,7 @@
 <section class="section" aria-labelledby="sessions-title">
   <div class="section-heading">
     <h2 id="sessions-title">Active sessions</h2>
-    <Button small onclick={() => sessions.refetch()} disabled={sessions.isFetching}>Refresh</Button>
+    <Button small onclick={() => sessions.refetch()} busy={sessions.isFetching}>Refresh</Button>
   </div>
 
   <FormErrorSummary message={ending.error} />
@@ -61,7 +61,12 @@
               {session.browser_hint || 'Unknown browser'} · Created {formatDate(session.created_at)}
             </small>
           </div>
-          <Button small onclick={() => ending.end(session)} disabled={ending.busy || sessions.isPlaceholderData}>
+          <Button
+            small
+            busy={ending.key === session.id}
+            onclick={() => ending.end(session)}
+            disabled={ending.busy || sessions.isPlaceholderData}
+          >
             {ending.key === session.id ? 'Revoking…' : session.current ? 'Sign out' : 'Revoke'}
           </Button>
         </li>

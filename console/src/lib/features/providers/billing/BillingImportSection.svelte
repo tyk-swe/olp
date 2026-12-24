@@ -217,6 +217,7 @@
           savedEnabled={detail?.enabled ?? false}
           {scopeLabel}
           {busy}
+          busyAction={saveMutation.busy ? 'save' : runMutation.busy ? 'run' : removal.busy ? 'remove' : ''}
           onSubmit={(event) => {
             event.preventDefault();
             save();

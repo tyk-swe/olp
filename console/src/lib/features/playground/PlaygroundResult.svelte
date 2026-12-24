@@ -102,7 +102,9 @@
       </div>
     {/if}
     {#if !hasResultContent}
-      <EmptyState title="No content returned" />
+      <EmptyState title="No content returned">
+        The route completed successfully without returning text, tool calls, or structured output.
+      </EmptyState>
     {/if}
     {#if response.response !== undefined}
       <OperationResult
@@ -269,7 +271,9 @@
       ])}
     {/if}
   {:else}
-    <EmptyState title="Ready to test" />
+    <EmptyState title="Ready to test">
+      Select a route and send a request on the left to inspect its response, latency, and token usage.
+    </EmptyState>
   {/if}
 </section>
 

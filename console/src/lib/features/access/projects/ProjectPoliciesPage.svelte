@@ -163,6 +163,7 @@
 >
   {#snippet empty()}
     <EmptyState title="Project not found">
+      This project may have been deleted or you may no longer have access to it.
       {#snippet action()}<a class="button button-secondary" href={resolve('projects')}> All projects </a>{/snippet}
     </EmptyState>
   {/snippet}
