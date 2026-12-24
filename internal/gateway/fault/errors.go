@@ -159,8 +159,7 @@ func StagingError(failure *staging.Error) *Error {
 }
 
 func Request(err error) *Error {
-	var guard guardrails.Failure
-	if errors.As(err, &guard) {
+	if guard, ok := errors.AsType[guardrails.Failure](err); ok {
 		return Guardrail(guard)
 	}
 	if gatewayError, ok := errors.AsType[*Error](err); ok {

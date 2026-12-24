@@ -121,8 +121,7 @@ func (i *Ingester) ingest(r *http.Request, contentType string) (int, string) {
 	}
 	leases, err := i.store.reserve(r.Context(), authority)
 	if err != nil {
-		var exceeded *limits.ExceededError
-		if errors.As(err, &exceeded) {
+		if _, ok := errors.AsType[*limits.ExceededError](err); ok {
 			return http.StatusTooManyRequests, "Trace ingestion rate limit exceeded."
 		}
 		return http.StatusServiceUnavailable, "Trace ingestion limits are unavailable."

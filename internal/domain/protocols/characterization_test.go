@@ -47,23 +47,19 @@ func classify(err error) *failure {
 	if err == nil {
 		return nil
 	}
-	var request *wire.RequestError
-	if errors.As(err, &request) {
+	if request, ok := errors.AsType[*wire.RequestError](err); ok {
 		if request.Param == "" {
 			return &failure{Type: "request", Code: request.Code, Detail: request.Message}
 		}
 		return &failure{Type: "request", Code: request.Code, Param: request.Param}
 	}
-	var protocol *wire.ProtocolError
-	if errors.As(err, &protocol) {
+	if protocol, ok := errors.AsType[*wire.ProtocolError](err); ok {
 		return &failure{Type: "protocol", Detail: protocol.Detail, Truncated: protocol.Truncated}
 	}
-	var upstream *wire.UpstreamError
-	if errors.As(err, &upstream) {
+	if upstream, ok := errors.AsType[*wire.UpstreamError](err); ok {
 		return &failure{Type: "upstream", Code: upstream.Code, Detail: upstream.Type}
 	}
-	var incompatible *oif.Incompatibility
-	if errors.As(err, &incompatible) {
+	if incompatible, ok := errors.AsType[*oif.Incompatibility](err); ok {
 		return &failure{Type: "incompatibility", Code: incompatible.Code, Param: incompatible.Field}
 	}
 	if kind := fmt.Sprintf("%T", err); kind != "*errors.errorString" {
