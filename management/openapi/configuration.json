@@ -101,6 +101,62 @@
         "description": " Workload issuer definitions require installation-wide access in addition to configure; this also applies to unchanged apply and replay. Identity endpoints are fetched only when newly enabled or changed, through identity egress."
       }
     },
+    "/api/v1/configuration/import/litellm": {
+      "post": {
+        "operationId": "import_litellm_configuration",
+        "x-olp-read-only": true,
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LiteLLMImportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiteLLMImportResponse"
+                }
+              }
+            },
+            "description": "Secret-free native configuration document translated from LiteLLM config.yaml, required credential slots, and warnings for unsupported directives"
+          },
+          "400": {
+            "$ref": "./shared.json#/components/responses/BadRequest"
+          },
+          "403": {
+            "$ref": "./shared.json#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
+          }
+        },
+        "security": [
+          {
+            "csrfToken": [],
+            "sessionCookie": [
+              "configure",
+              "installation"
+            ]
+          },
+          {
+            "managementToken": [
+              "configure",
+              "installation"
+            ]
+          }
+        ],
+        "tags": [
+          "configuration"
+        ],
+        "description": "Translates a LiteLLM config.yaml document into a secret-free OpenLLMProxy configuration document validated against destination egress rules. Raw secrets are stripped and returned only as named credential slots."
+      }
+    },
     "/api/v1/configuration/plan": {
       "post": {
         "operationId": "plan_configuration",
@@ -2655,6 +2711,95 @@
         "required": [
           "owner",
           "markup"
+        ],
+        "type": "object"
+      },
+      "LiteLLMImportRequest": {
+        "description": "LiteLLM config.yaml payload to translate into a native OpenLLMProxy configuration document.",
+        "properties": {
+          "yaml": {
+            "description": "Raw LiteLLM config.yaml content.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "yaml"
+        ],
+        "type": "object"
+      },
+      "LiteLLMCredentialSlot": {
+        "description": "Named credential slot required by a translated provider. Never carries raw secret material.",
+        "properties": {
+          "credential_ref": {
+            "description": "Logical credential binding reference (e.g. openai/primary).",
+            "type": "string"
+          },
+          "provider": {
+            "description": "Translated provider name owning this slot.",
+            "type": "string"
+          },
+          "source_env": {
+            "description": "Environment variable name referenced via os.environ/..., if any.",
+            "type": "string"
+          },
+          "inline_secret_stripped": {
+            "description": "True when an inline secret value was stripped during translation.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "credential_ref",
+          "provider",
+          "inline_secret_stripped"
+        ],
+        "type": "object"
+      },
+      "LiteLLMImportWarning": {
+        "description": "Structured warning for an unsupported LiteLLM directive or translation adjustment.",
+        "properties": {
+          "path": {
+            "description": "YAML path of the affected directive (e.g. general_settings.master_key).",
+            "type": "string"
+          },
+          "code": {
+            "description": "Machine-readable warning category.",
+            "type": "string"
+          },
+          "message": {
+            "description": "Human-readable explanation without echoing secret values.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "code",
+          "message"
+        ],
+        "type": "object"
+      },
+      "LiteLLMImportResponse": {
+        "description": "Translated secret-free native configuration document, required credential slots, and warnings.",
+        "properties": {
+          "document": {
+            "$ref": "#/components/schemas/ConfigurationDocument"
+          },
+          "required_credentials": {
+            "items": {
+              "$ref": "#/components/schemas/LiteLLMCredentialSlot"
+            },
+            "type": "array"
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/LiteLLMImportWarning"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "document",
+          "required_credentials",
+          "warnings"
         ],
         "type": "object"
       }

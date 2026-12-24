@@ -29,9 +29,11 @@ import (
 	"github.com/tyk-swe/olp/internal/promotion"
 	"github.com/tyk-swe/olp/internal/promotion/agents"
 	"github.com/tyk-swe/olp/internal/promotion/identity"
+	"github.com/tyk-swe/olp/internal/promotion/litellm"
 	"github.com/tyk-swe/olp/internal/promotion/mcp"
 	"github.com/tyk-swe/olp/internal/promotion/project"
 	"github.com/tyk-swe/olp/internal/promotion/provider"
+	"github.com/tyk-swe/olp/internal/promotion/route"
 	"github.com/tyk-swe/olp/internal/providers"
 	"github.com/tyk-swe/olp/internal/usage/pricebook"
 )
@@ -94,6 +96,7 @@ func NewAPI(deps Deps) *API {
 
 func (s *API) Register(mux *http.ServeMux) {
 	s.access.Route(mux, "GET /api/v1/configuration/export", s.export)
+	s.access.Route(mux, "POST /api/v1/configuration/import/litellm", s.importLiteLLM, access.MaxBody(maxDocument))
 	s.access.Route(mux, "POST /api/v1/configuration/plan", s.plan, access.MaxBody(maxDocument))
 	s.access.Route(mux, "POST /api/v1/configuration/apply", s.apply, access.MaxBody(maxDocument), access.Deadline(60*time.Second))
 }
@@ -116,6 +119,41 @@ func (s *API) export(r *http.Request, p authz.Principal) (httpkit.Reply, error) 
 		return httpkit.Reply{}, err
 	}
 	return httpkit.OK(contract.ConfigurationExportResponse{Digest: digest, Document: document}), nil
+}
+
+func (s *API) importLiteLLM(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
+	var request contract.LiteLLMImportRequest
+	if err := httpkit.DecodeUnique(r, &request); err != nil {
+		return httpkit.Reply{}, err
+	}
+	result, err := litellm.Translate(request.Yaml)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	names := promotion.NamesOf(result.Document)
+	parsedProviders, err := provider.ParseAll(result.Document.Providers, names, s.providers)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	parsedRoutes, err := route.Parse(result.Document)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	renderedProviders, err := provider.Render(parsedProviders)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	renderedRoutes, err := route.Render(parsedRoutes.Configuration)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	result.Document.Providers = renderedProviders
+	result.Document.Routes = renderedRoutes
+	return httpkit.OK(contract.LiteLLMImportResponse{
+		Document:            result.Document,
+		RequiredCredentials: result.RequiredCredentials,
+		Warnings:            result.Warnings,
+	}), nil
 }
 
 func (s *API) plan(r *http.Request, p authz.Principal) (httpkit.Reply, error) {

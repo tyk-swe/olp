@@ -1,9 +1,11 @@
 <script lang="ts">
   import PlanPreview from './PlanPreview.svelte';
   import Button from '#lib/components/Button.svelte';
+  import Callout from '#lib/components/Callout.svelte';
   import CopyButton from '#lib/components/CopyButton.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import JsonField from '#lib/components/JsonField.svelte';
+  import StatusBadge from '#lib/components/StatusBadge.svelte';
   import TextareaField from '#lib/components/TextareaField.svelte';
   import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
   import { useAction, useMutation } from '#lib/editing/action.svelte.js';
@@ -16,44 +18,56 @@
     applyConfiguration,
     exportConfiguration,
     grantEnrollments,
+    importLiteLLMConfiguration,
     missingSecretBindings,
     pinningProviders,
     planConfiguration,
     type ConfigurationDocument,
     type ConfigurationPlan,
-    type ConfigurationPlanItem
+    type ConfigurationPlanItem,
+    type LiteLLMImportResponse,
+    type LiteLLMImportWarning
   } from '#lib/features/settings/configuration/api.js';
   import { parseBindingInputs } from './bindings.js';
 
+  type ImportFormat = 'json' | 'litellm';
+
   const exportAction = useAction();
+  const translateAction = useAction();
   const planAction = useAction();
   let exportDigest = $state('');
   let exportedJSON = $state('');
+  let importFormat = $state<ImportFormat>('json');
+  let uploadedFileName = $state('');
   let artifact = $state('');
   let artifactDocument = $state.raw<ConfigurationDocument | null>(null);
+  let translation = $state.raw<LiteLLMImportResponse | null>(null);
   let plan = $state<ConfigurationPlan | null>(null);
   let secrets = $state<Record<string, string>>({});
   let externalBindingsJSON = $state('');
   let codeBindingsJSON = $state('');
   let applyResult = $state<'staged' | ''>('');
   const applyMutation = useMutation();
-  const busy = $derived(applyMutation.busy || planAction.busy);
-  const error = $derived(applyMutation.error || planAction.error || exportAction.error);
+  const busy = $derived(applyMutation.busy || planAction.busy || translateAction.busy);
+  const error = $derived(applyMutation.error || planAction.error || translateAction.error || exportAction.error);
   let artifactRevision = 0;
   const captureOwner = usePrincipalLifetime(() => {
     retireArtifact();
     artifact = '';
+    uploadedFileName = '';
     exportedJSON = exportDigest = '';
     applyResult = '';
   });
 
   function clearErrors() {
     exportAction.dismiss();
+    translateAction.dismiss();
     planAction.dismiss();
     applyMutation.dismiss();
   }
 
   async function loadExport() {
+    translateAction.dismiss();
     planAction.dismiss();
     applyMutation.dismiss();
     await exportAction.run(
@@ -76,6 +90,7 @@
     clearErrors();
     applyResult = '';
     plan = null;
+    translation = null;
     // Secret bindings answer the artifact they were entered for. OLP refuses
     // one this artifact doesn't take, such as for a slot a grant now backs.
     applyMutation.reset();
@@ -85,8 +100,18 @@
     artifactDocument = null;
   }
 
+  function selectFormat(next: ImportFormat) {
+    if (busy || importFormat === next) return;
+    importFormat = next;
+    retireArtifact();
+    if (next === 'json' && artifact.trim()) {
+      parseArtifact();
+    }
+  }
+
   function parseArtifact() {
     retireArtifact();
+    if (importFormat === 'litellm') return;
     const parsed = captureResult(() => parseNativeJSON(artifact) as ConfigurationDocument);
     if (parsed.ok) artifactDocument = parsed.value;
     else {
@@ -96,28 +121,74 @@
     }
   }
 
+  async function translateLiteLLM(yaml: string): Promise<ConfigurationDocument | null> {
+    const isCurrent = captureOwner();
+    const revision = artifactRevision;
+    exportAction.dismiss();
+    planAction.dismiss();
+    applyMutation.dismiss();
+    applyResult = '';
+    let translatedDoc: ConfigurationDocument | null = null;
+    const ok = await translateAction.run(
+      () => importLiteLLMConfiguration(yaml),
+      (value) => {
+        if (!isCurrent() || artifactRevision !== revision) return;
+        translation = value;
+        artifactDocument = value.document;
+        translatedDoc = value.document;
+      },
+      { failure: (cause) => (isCurrent() && artifactRevision === revision ? errorMessage(cause) : '') }
+    );
+    if (!ok && isCurrent() && artifactRevision === revision) {
+      translation = null;
+      artifactDocument = null;
+      plan = null;
+    }
+    return translatedDoc;
+  }
+
   async function upload(event: Event) {
-    const file = (event.currentTarget as HTMLInputElement).files?.[0];
+    const input = event.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
     if (!file) return;
     const isCurrent = captureOwner();
+    const lowerName = file.name.toLowerCase();
+    if (lowerName.endsWith('.yaml') || lowerName.endsWith('.yml')) {
+      importFormat = 'litellm';
+    } else if (lowerName.endsWith('.json')) {
+      importFormat = 'json';
+    }
     retireArtifact();
     artifact = '';
+    uploadedFileName = file.name;
     const revision = artifactRevision;
     const result = await readResult(() => file.text());
+    input.value = '';
     if (!isCurrent() || artifactRevision !== revision) return;
     if (!result.ok) {
       planAction.check(formProblem(errorMessage(result.error)));
       return;
     }
     artifact = result.value;
-    parseArtifact();
+    if (importFormat === 'litellm') {
+      await translateLiteLLM(artifact);
+    } else {
+      parseArtifact();
+    }
   }
 
   async function runPlan() {
-    if (busy || !artifactDocument) return;
+    if (busy) return;
+    let planned = artifactDocument;
+    if (importFormat === 'litellm' && !planned) {
+      if (!artifact.trim()) return;
+      planned = await translateLiteLLM(artifact);
+      if (!planned) return;
+    }
+    if (!planned) return;
     // A plan answers the document it reviewed; one that arrives after the
     // artifact changed must not enable Apply for the new document.
-    const planned = artifactDocument;
+    const currentDoc = planned;
     exportAction.dismiss();
     applyMutation.dismiss();
     applyResult = '';
@@ -126,19 +197,19 @@
     const succeeded = await planAction.run(
       () =>
         planConfiguration(
-          planned,
+          currentDoc,
           checked.value.secretBindings,
           undefined,
           checked.value.externalBindings,
           checked.value.codeBindings
         ),
       (value) => {
-        if (artifactDocument !== planned) return;
+        if (artifactDocument !== currentDoc) return;
         plan = value;
       },
-      { failure: (cause) => (artifactDocument === planned ? errorMessage(cause) : '') }
+      { failure: (cause) => (artifactDocument === currentDoc ? errorMessage(cause) : '') }
     );
-    if (!succeeded && artifactDocument === planned) plan = null;
+    if (!succeeded && artifactDocument === currentDoc) plan = null;
   }
 
   async function apply() {
@@ -192,6 +263,34 @@
   const requiredSecrets = $derived(plan ? missingSecretBindings(plan) : []);
   const enrollments = $derived(plan ? grantEnrollments(plan) : []);
   const actions = $derived(plan?.actions.filter((item) => item.action !== 'enroll') ?? []);
+  const canPlan = $derived(Boolean(artifactDocument) || (importFormat === 'litellm' && artifact.trim().length > 0));
+
+  const translationSummary = $derived.by(() => {
+    if (!translation) return '';
+    const providers = translation.document.providers.length;
+    const routes = translation.document.routes.length;
+    const warnings = translation.warnings.length;
+    const parts = [
+      `${providers} ${providers === 1 ? 'provider' : 'providers'}`,
+      `${routes} ${routes === 1 ? 'route' : 'routes'} mapped`
+    ];
+    if (warnings > 0) {
+      const skipped = translation.warnings.every((w) => w.code === 'unsupported_key');
+      parts.push(
+        skipped
+          ? `${warnings} ${warnings === 1 ? 'unsupported key skipped' : 'unsupported keys skipped'}`
+          : `${warnings} ${warnings === 1 ? 'warning' : 'warnings'}`
+      );
+    }
+    return `Translation summary · ${parts[0]}, ${parts.slice(1).join(' · ')}`;
+  });
+
+  function warningDetail(warning: LiteLLMImportWarning): string {
+    if (warning.message.startsWith(warning.path)) {
+      return warning.message.slice(warning.path.length).trimStart();
+    }
+    return warning.message;
+  }
 
   function pinnedBy(digest: string): string {
     return artifactDocument ? pinningProviders(artifactDocument, digest).join(', ') : '';
@@ -222,18 +321,84 @@
   </div>
 
   <div class="card stack-card">
-    <h3>Import</h3>
+    <div class="import-header">
+      <h3>Import</h3>
+      <div class="format-toggle" role="group" aria-label="Import format">
+        <button
+          type="button"
+          class={['format-option', { active: importFormat === 'json' }]}
+          aria-pressed={importFormat === 'json'}
+          disabled={busy}
+          onclick={() => selectFormat('json')}
+        >
+          Native JSON
+        </button>
+        <button
+          type="button"
+          class={['format-option', { active: importFormat === 'litellm' }]}
+          aria-pressed={importFormat === 'litellm'}
+          disabled={busy}
+          onclick={() => selectFormat('litellm')}
+        >
+          LiteLLM config.yaml
+        </button>
+      </div>
+    </div>
+
     <TextareaField
       label="Artifact"
       class="mono"
       rows={8}
-      placeholder="Paste an exported artifact, or choose a file"
+      placeholder={importFormat === 'litellm'
+        ? 'Paste a LiteLLM config.yaml, or choose a file'
+        : 'Paste an exported artifact, or choose a file'}
       spellcheck="false"
       readonly={busy}
       oninput={parseArtifact}
       bind:value={artifact}
     />
-    <input aria-label="Upload artifact" type="file" accept="application/json,.json" disabled={busy} onchange={upload} />
+
+    <div class="file-row">
+      <div class="file-meta">
+        {#if uploadedFileName}
+          <span class="mono">{uploadedFileName}</span>
+          <StatusBadge label="Uploaded" />
+        {:else}
+          <span class="muted">Upload a configuration file (.yaml, .yml, .json)</span>
+        {/if}
+      </div>
+      <label class="file-trigger">
+        <span>{uploadedFileName ? 'Replace file (.yaml, .yml, .json)' : 'Choose file'}</span>
+        <input
+          aria-label="Upload artifact"
+          class="sr-only"
+          type="file"
+          accept=".yaml,.yml,.json,application/json,application/x-yaml,text/yaml"
+          disabled={busy}
+          onchange={upload}
+        />
+      </label>
+    </div>
+
+    {#if translation}
+      <div data-testid="litellm-translation-summary">
+        <Callout tone={translation.warnings.length > 0 ? 'warning' : 'info'} title={translationSummary}>
+          {#if translation.warnings.length > 0}
+            <ul class="translation-warnings" data-testid="litellm-warnings">
+              {#each translation.warnings as warning, index (`${warning.path}:${index}`)}
+                <li>
+                  <code class="mono">{warning.path}</code>
+                  {warningDetail(warning)}
+                </li>
+              {/each}
+            </ul>
+          {:else}
+            <p>All directives mapped without warnings.</p>
+          {/if}
+        </Callout>
+      </div>
+    {/if}
+
     {#if artifactDocument}
       <JsonField
         label="External credential bindings"
@@ -265,12 +430,15 @@
           bind:value={codeBindingsJSON}
         />
       {/if}
+    {/if}
+
+    {#if canPlan}
       <div class="form-actions">
         <Button
           variant={plan ? 'secondary' : 'primary'}
           onclick={runPlan}
-          busy={planAction.busy}
-          disabled={busy && !planAction.busy}
+          busy={planAction.busy || translateAction.busy}
+          disabled={busy && !planAction.busy && !translateAction.busy}
         >
           Plan
         </Button>
@@ -298,5 +466,92 @@
 <style>
   .promotion {
     margin-top: 1.5rem;
+  }
+
+  .import-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+  }
+
+  .import-header h3 {
+    margin: 0;
+  }
+
+  .format-toggle {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-card);
+    background: var(--surface-subtle);
+  }
+
+  .format-option {
+    min-height: var(--control-height-sm);
+    padding: 0.25rem 0.75rem;
+    border: 1px solid transparent;
+    border-radius: var(--radius-item);
+    background: transparent;
+    color: var(--foreground-muted);
+    font-size: var(--text-control-sm);
+    font-weight: 500;
+    cursor: pointer;
+  }
+
+  .format-option:hover:not(:disabled) {
+    color: var(--foreground);
+  }
+
+  .format-option.active {
+    border-color: var(--border);
+    background: var(--surface-selected);
+    color: var(--foreground);
+  }
+
+  .format-option:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
+
+  .file-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.625rem 0.875rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-item);
+    background: var(--surface-subtle);
+    font-size: var(--text-body-sm);
+  }
+
+  .file-meta {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  .file-trigger {
+    color: var(--foreground-muted);
+    font-weight: 500;
+    cursor: pointer;
+  }
+
+  .file-trigger:hover {
+    color: var(--foreground);
+  }
+
+  .translation-warnings {
+    display: grid;
+    gap: 0.25rem;
+    margin: 0.25rem 0 0;
+    padding-left: 1.25rem;
+    overflow-wrap: anywhere;
   }
 </style>

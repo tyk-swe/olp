@@ -8,6 +8,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"os"
 	"strings"
 
 	"github.com/tyk-swe/olp/internal/access/contract"
@@ -40,7 +42,7 @@ func (runner Runner) configuration(ctx context.Context, args []string) error {
 	if len(positional) != 0 {
 		return errors.New("configuration commands take named file options")
 	}
-	if err = checkOptions(opts, "url", "token", "file", "plan-file", "bindings-file", "external-bindings-file", "code-bindings-file", "output", "idempotency-key"); err != nil {
+	if err = checkOptions(opts, "url", "token", "file", "format", "plan-file", "bindings-file", "external-bindings-file", "code-bindings-file", "output", "idempotency-key"); err != nil {
 		return err
 	}
 	client, err := runner.client(opts)
@@ -67,6 +69,9 @@ func (runner Runner) configuration(ctx context.Context, args []string) error {
 			return err
 		}
 		return runner.output(opts.one("output"), append(result.Body, '\n'))
+	}
+	if args[0] == "import-litellm" {
+		return runner.importLiteLLM(opts, call)
 	}
 	bindings := map[string]string{}
 	if path := opts.one("bindings-file"); path != "" {
@@ -166,18 +171,9 @@ func (runner Runner) loadSavedPlan(command string, opts options, call func(strin
 		if opts.one("file") == "" {
 			return SavedPlan{}, errors.New("config plan requires --file DOCUMENT")
 		}
-		data, err := readJSON(opts.one("file"))
+		data, err := runner.loadPlanDocument(opts, call)
 		if err != nil {
 			return SavedPlan{}, err
-		}
-		var envelope struct {
-			Document json.RawMessage `json:"document"`
-		}
-		if err = json.Unmarshal(data, &envelope); err != nil {
-			return SavedPlan{}, errors.New("configuration must be an object")
-		}
-		if len(envelope.Document) != 0 {
-			data = envelope.Document
 		}
 		exported, err := call("export_configuration", nil)
 		if err != nil {
@@ -210,9 +206,98 @@ func (runner Runner) loadSavedPlan(command string, opts options, call func(strin
 			return SavedPlan{}, errors.New("saved plan has conflicts or blockers")
 		}
 	default:
-		return SavedPlan{}, errors.New("unknown config command; use export, plan or apply")
+		return SavedPlan{}, errors.New("unknown config command; use export, import-litellm, plan or apply")
 	}
 	return saved, nil
+}
+
+type translatedLiteLLM struct {
+	Document            json.RawMessage                  `json:"document"`
+	RequiredCredentials []contract.LiteLLMCredentialSlot `json:"required_credentials"`
+	Warnings            []contract.LiteLLMImportWarning  `json:"warnings"`
+}
+
+func (runner Runner) translateLiteLLMFile(path string, call func(string, any) (management.Response, error)) (translatedLiteLLM, error) {
+	raw, err := readBoundedBytes(path, maxJSONInputBytes, errLargeYAMLInput)
+	if err != nil {
+		return translatedLiteLLM{}, err
+	}
+	result, err := call("import_litellm_configuration", contract.LiteLLMImportRequest{Yaml: string(raw)})
+	if err != nil {
+		return translatedLiteLLM{}, err
+	}
+	var translated translatedLiteLLM
+	if err := json.Unmarshal(result.Body, &translated); err != nil || len(translated.Document) == 0 {
+		return translatedLiteLLM{}, errors.New("invalid LiteLLM translation response")
+	}
+	if runner.Err != nil {
+		for _, w := range translated.Warnings {
+			_, _ = fmt.Fprintf(runner.Err, "warning [%s]: %s\n", w.Path, w.Message)
+		}
+	}
+	return translated, nil
+}
+
+func (runner Runner) loadPlanDocument(opts options, call func(string, any) (management.Response, error)) (json.RawMessage, error) {
+	switch format := strings.ToLower(strings.TrimSpace(opts.one("format"))); format {
+	case "", "native", "json":
+		data, err := readJSON(opts.one("file"))
+		if err != nil {
+			return nil, err
+		}
+		var envelope struct {
+			Document json.RawMessage `json:"document"`
+		}
+		if err = json.Unmarshal(data, &envelope); err != nil {
+			return nil, errors.New("configuration must be an object")
+		}
+		if len(envelope.Document) != 0 {
+			return envelope.Document, nil
+		}
+		return data, nil
+	case "litellm":
+		translated, err := runner.translateLiteLLMFile(opts.one("file"), call)
+		if err != nil {
+			return nil, err
+		}
+		return translated.Document, nil
+	default:
+		return nil, errors.New("--format must be native or litellm")
+	}
+}
+
+func (runner Runner) importLiteLLM(opts options, call func(string, any) (management.Response, error)) error {
+	if opts.one("file") == "" {
+		return errors.New("config import-litellm requires --file CONFIG.YAML")
+	}
+	translated, err := runner.translateLiteLLMFile(opts.one("file"), call)
+	if err != nil {
+		return err
+	}
+	var formatted bytes.Buffer
+	if err := json.Indent(&formatted, translated.Document, "", "  "); err != nil {
+		return err
+	}
+	formatted.WriteByte('\n')
+	return runner.output(opts.one("output"), formatted.Bytes())
+}
+
+var errLargeYAMLInput = errors.New("YAML input exceeds 4 MiB or cannot be read")
+
+func readBoundedBytes(path string, limit int, sizeError error) ([]byte, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, errors.New("cannot open input file")
+	}
+	defer func() { _ = file.Close() }()
+	data, err := io.ReadAll(io.LimitReader(file, int64(limit)+1))
+	if err != nil {
+		return nil, sizeError
+	}
+	if len(data) > limit {
+		return nil, sizeError
+	}
+	return data, nil
 }
 func (runner Runner) sendConfiguration(command string, opts options, saved SavedPlan, request map[string]any, call func(string, any) (management.Response, error)) error {
 	if command == "apply" {
