@@ -75,10 +75,10 @@ it('ignores a deferred plan result after the artifact changed', async () => {
   };
   setArtifact('first');
   click('Plan');
-  await eventually(() => expect(button('Plan')?.disabled).toBe(true));
+  await eventually(() => expect(button('Plan')?.getAttribute('aria-disabled')).toBe('true'));
   setArtifact('second');
   pending.resolve(json({ digest: 'plan-digest', actions: [], blockers: [], conflicts: [] }));
-  await eventually(() => expect(button('Plan')?.disabled).toBe(false));
+  await eventually(() => expect(button('Plan')?.getAttribute('aria-disabled')).toBeNull());
   expect(target.querySelector('[data-testid="promotion-plan"]')).toBeNull();
   expect(button('Apply')).toBeUndefined();
 });
@@ -115,11 +115,11 @@ it('keeps Apply and Plan disabled until a conflict refresh finishes', async () =
   await eventually(() => expect(button('Apply')?.disabled).toBe(false));
   button('Apply')?.click();
   await eventually(() => expect(plans).toHaveBeenCalledTimes(2));
-  expect(button('Apply')?.disabled).toBe(true);
+  expect(button('Apply')?.getAttribute('aria-disabled')).toBe('true');
   expect(button('Plan')?.disabled).toBe(true);
   expect(applies).toHaveBeenCalledOnce();
   refresh.resolve(planResponse('refreshed'));
-  await eventually(() => expect(button('Apply')?.disabled).toBe(false));
+  await eventually(() => expect(button('Apply')?.getAttribute('aria-disabled')).toBeNull());
   expect(target.textContent).toContain('Digest refreshed');
   expect(target.querySelector('[role="alert"]')?.textContent).toBe('Conflict');
 });

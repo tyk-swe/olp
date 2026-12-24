@@ -138,7 +138,7 @@ func checkTransformedCallerHeaders(call *Run) *fault.Error {
 	snapshot := call.Snapshot()
 	targets := make([]connectors.Config, 0, len(call.Plan.Leg.Route.Targets))
 	for _, target := range call.Plan.Leg.Route.Targets {
-		provider, _ := snapshot.FindProvider(target.ProviderID)
+		provider, _ := snapshot.LookupProvider(target.ProviderID)
 		targets = append(targets, provider.Connector())
 	}
 	param, message := connectors.CheckTransformedCallerHeaders(call.model.generation.parsed.Family, call.Input.semantics.semanticHeaders, targets)

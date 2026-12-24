@@ -46,12 +46,7 @@ func (d connectionDialer) DialContext(ctx context.Context, network, address stri
 		return nil, errors.New("provider connection address is invalid")
 	}
 	dialer := &net.Dialer{KeepAlive: 30 * time.Second}
-	if d.proxy != nil && d.proxy.Scheme != "socks5" {
-		if d.targetPolicy.Strict {
-			if _, err := d.targetPolicy.Resolve(ctx, host); err != nil {
-				return nil, err
-			}
-		}
+	if !d.targetPolicy.Strict && d.proxy != nil && d.proxy.Scheme != "socks5" {
 		return d.tunnel(ctx, dialer, address)
 	}
 	addresses, err := d.targetPolicy.Resolve(ctx, host)
@@ -118,6 +113,18 @@ func (d connectionDialer) DialTLSContext(ctx context.Context, network, address s
 }
 
 func (d connectionDialer) tunnel(ctx context.Context, dialer *net.Dialer, target string) (net.Conn, error) {
+	if d.targetPolicy.Strict {
+		if d.proxy.Scheme == "socks5h" {
+			return nil, errStrictSocks5hUnsupported
+		}
+		targetHost, _, err := net.SplitHostPort(target)
+		if err != nil {
+			return nil, errors.New("strict egress proxy target must be an IP address and port")
+		}
+		if _, err := netip.ParseAddr(targetHost); err != nil {
+			return nil, errors.New("strict egress proxy target must be a resolved IP literal")
+		}
+	}
 	addresses, err := d.policy.Resolve(ctx, d.proxy.Hostname())
 	if err != nil {
 		return nil, err

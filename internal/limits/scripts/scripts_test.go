@@ -2,6 +2,8 @@ package scripts
 
 import (
 	"context"
+	"crypto/sha1"
+	"encoding/hex"
 	"errors"
 	"slices"
 	"strings"
@@ -236,5 +238,114 @@ func TestSnapshotsInstallOnTheirOwnBasis(t *testing.T) {
 	}
 	if !strings.Contains(joined, ":charge:day") || strings.Contains(joined, ":cost:day") {
 		t.Fatalf("the snapshot installed on %q, want the charge counters", joined)
+	}
+}
+
+func TestScriptComposition(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name            string
+		composed        script
+		rawBody         string
+		wantSafeInt     bool
+		wantCurrentTime bool
+		wantCostPending bool
+	}{
+		{name: "reserve_limits", composed: reserveLimits, rawBody: reserveLimitsSource, wantSafeInt: true},
+		{name: "reconcile_limits", composed: reconcileLimits, rawBody: reconcileLimitsSource, wantSafeInt: true},
+		{name: "refund_limits", composed: refundLimits, rawBody: refundLimitsSource, wantSafeInt: true},
+		{name: "release_concurrency", composed: releaseConcurrency, rawBody: releaseConcurrencySource},
+		{name: "reserve_cost", composed: reserveCost, rawBody: reserveCostSource, wantSafeInt: true, wantCurrentTime: true, wantCostPending: true},
+		{name: "reconcile_cost", composed: reconcileCost, rawBody: reconcileCostSource, wantSafeInt: true, wantCurrentTime: true, wantCostPending: true},
+		{name: "settle_cost", composed: settleCost, rawBody: settleCostSource, wantSafeInt: true, wantCurrentTime: true, wantCostPending: true},
+		{name: "provider_usage", composed: providerUsage, rawBody: providerUsageSource, wantSafeInt: true},
+		{name: "provider_cooldown", composed: providerCooldown, rawBody: providerCooldownSource},
+		{name: "sync_membership", composed: syncMembership, rawBody: syncMembershipSource, wantSafeInt: true},
+	}
+
+	wantCount := func(included bool) int {
+		if included {
+			return 1
+		}
+		return 0
+	}
+
+	staleMarkers := []string{"BEGIN cost_pending", "END cost_pending", "a Go test enforces it"}
+	for _, marker := range staleMarkers {
+		if strings.Contains(costPendingFragment, marker) {
+			t.Fatalf("cost_pending.lua still contains stale comment marker %q", marker)
+		}
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			sum := sha1.Sum([]byte(tc.composed.source))
+			wantDigest := hex.EncodeToString(sum[:])
+			if tc.composed.digest != wantDigest {
+				t.Fatalf("digest = %q, want %q", tc.composed.digest, wantDigest)
+			}
+
+			var parts []string
+			if tc.wantSafeInt {
+				parts = append(parts, safeUnsignedIntegerFragment)
+			}
+			if tc.wantCurrentTime {
+				parts = append(parts, currentTimeFragment)
+			}
+			if tc.wantCostPending {
+				parts = append(parts, costPendingFragment)
+			}
+			parts = append(parts, tc.rawBody)
+			rebuilt := newScript(parts...)
+			if rebuilt != tc.composed {
+				t.Fatalf("rebuilt script differs from package-level script: digest %q vs %q", rebuilt.digest, tc.composed.digest)
+			}
+
+			if !tc.wantSafeInt && !tc.wantCurrentTime && !tc.wantCostPending && tc.composed.source != tc.rawBody {
+				t.Fatalf("minimal script %s includes unexpected extra content", tc.name)
+			}
+
+			for _, fragment := range []struct {
+				name    string
+				content string
+				want    int
+			}{
+				{"safe_unsigned_integer", safeUnsignedIntegerFragment, wantCount(tc.wantSafeInt)},
+				{"current_time", currentTimeFragment, wantCount(tc.wantCurrentTime)},
+				{"cost_pending", costPendingFragment, wantCount(tc.wantCostPending)},
+			} {
+				if got := strings.Count(tc.composed.source, fragment.content); got != fragment.want {
+					t.Fatalf("fragment %s appears %d times in composed %s, want %d", fragment.name, got, tc.name, fragment.want)
+				}
+			}
+
+			for _, helper := range []struct {
+				signature string
+				want      int
+			}{
+				{"local MAX_SAFE_INTEGER_TEXT =", wantCount(tc.wantSafeInt)},
+				{"local function is_safe_unsigned_integer(", wantCount(tc.wantSafeInt)},
+				{"local function parse_safe_unsigned_integer(", wantCount(tc.wantSafeInt)},
+				{"local function unsigned(", 0},
+				{"local function current_time(", wantCount(tc.wantCurrentTime)},
+				{"local function pending_total(", wantCount(tc.wantCostPending)},
+			} {
+				if got := strings.Count(tc.composed.source, helper.signature); got != helper.want {
+					t.Fatalf("helper %q appears %d times in composed %s, want %d", helper.signature, got, tc.name, helper.want)
+				}
+				if got := strings.Count(tc.rawBody, helper.signature); got != 0 {
+					t.Fatalf("raw %s.lua defines %q inline (%d times); must come from shared fragment", tc.name, helper.signature, got)
+				}
+			}
+
+			for _, marker := range staleMarkers {
+				if strings.Contains(tc.composed.source, marker) {
+					t.Fatalf("composed %s still contains stale comment marker %q", tc.name, marker)
+				}
+			}
+		})
 	}
 }

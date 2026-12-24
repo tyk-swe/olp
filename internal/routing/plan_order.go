@@ -145,7 +145,7 @@ func slotDecision(base Decision, slotID *string, ordinal, budget int) Decision {
 		return decision
 	}
 	decision.Eligible = false
-	decision.Reason = strptr("attempt_budget_exhausted")
+	decision.Reason = new("attempt_budget_exhausted")
 	return decision
 }
 

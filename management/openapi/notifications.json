@@ -1338,6 +1338,25 @@
               "rotation",
               null
             ]
+          },
+          "dedup_key": {
+            "description": "Deduplication key for the notification delivery, when applicable.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "evidence": {
+            "additionalProperties": true,
+            "description": "Event-specific evidence payload recorded with the delivery.",
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "resolved": {
+            "description": "Whether this delivery reports recovery from a previously active condition.",
+            "type": "boolean"
           }
         },
         "required": [

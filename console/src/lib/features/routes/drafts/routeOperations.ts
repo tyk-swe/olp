@@ -1,8 +1,3 @@
-import { CATALOG_SDKS } from '#lib/management/enums.js';
-import type { components } from '#lib/management/schema.js';
-
-type Surface = components['schemas']['Surface'];
-
 export const operationOptions = [
   ['generation', 'Text generation'],
   ['decision', 'Decisions'],
@@ -39,14 +34,3 @@ export const operationOptions = [
   ['bedrock_invoke', 'Bedrock InvokeModel'],
   ['passthrough', 'Governed pass-through (uncertified)']
 ] as const;
-
-export function surfacesFor(operation: string): Surface[] {
-  if (operation === 'passthrough') return ['native'];
-  if (operation === 'agent_resource') return ['gemini'];
-  if (operation === 'bedrock_invoke') return ['bedrock'];
-  if (operation === 'decision') return ['openai', 'gemini'];
-  if (operation === 'generation') return [...CATALOG_SDKS, 'bedrock'];
-  if (operation === 'token_count') return [...CATALOG_SDKS];
-  if (operation === 'realtime') return ['openai', 'native', 'gemini'];
-  return ['openai'];
-}
