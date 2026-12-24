@@ -59,12 +59,16 @@ func (e *boundExchange) trace(request *http.Request) *http.Request {
 
 func (e *boundExchange) authenticate(ctx context.Context, request *http.Request, body []byte) error {
 	credential, err := e.target.Credential(ctx)
+	e.call.mu.Lock()
 	e.call.Plan.Leg.grantGeneration = credential.Generation
+	e.call.mu.Unlock()
 	if err != nil {
 		return err
 	}
 	applied, err := e.auth.Apply(ctx, request, e.config, credential.Secret, body)
+	e.call.mu.Lock()
 	e.call.Accounting.sensitive.Include(applied)
+	e.call.mu.Unlock()
 	return err
 }
 

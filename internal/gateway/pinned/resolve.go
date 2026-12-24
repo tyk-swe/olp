@@ -124,12 +124,34 @@ func (s *Service) ResolvePinsBatch(ctx context.Context, requests []resources.Res
 	return resolved, nil
 }
 
+type BatchResolution struct {
+	Resolution *Resolution
+	Err        *fault.Error
+}
+
 func (s *Service) Resolve(ctx context.Context, req Access, res *resources.Resource, operation string, use RetainedUse) (*Resolution, *fault.Error) {
 	if s.resolver == nil || s.store == nil {
 		return nil, fault.ServerError(http.StatusServiceUnavailable, "provider_state_unavailable", "Provider state is not configured on this installation.")
 	}
 	resolved, err := s.resolver.ResolveCurrent(ctx, res, operation)
 	return s.ResolveWithPin(ctx, req, res, resources.ResolveResult{Pin: resolved, Err: err}, operation, use)
+}
+
+func (s *Service) ResolveBatch(ctx context.Context, req Access, items []*resources.Resource, operation string, use RetainedUse) ([]BatchResolution, *fault.Error) {
+	requests := make([]resources.ResolveRequest, len(items))
+	for i, res := range items {
+		requests[i] = resources.ResolveRequest{Resource: res, Operation: operation}
+	}
+	resolved, err := s.ResolvePinsBatch(ctx, requests)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]BatchResolution, len(items))
+	for i, res := range items {
+		r, resolveErr := s.ResolveWithPin(ctx, req, res, resolved[i], operation, use)
+		out[i] = BatchResolution{Resolution: r, Err: resolveErr}
+	}
+	return out, nil
 }
 
 func (s *Service) ResolveWithPin(ctx context.Context, req Access, res *resources.Resource, result resources.ResolveResult, operation string, use RetainedUse) (*Resolution, *fault.Error) {

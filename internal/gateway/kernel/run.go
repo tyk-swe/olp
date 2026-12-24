@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/tyk-swe/olp/internal/connectors"
@@ -31,6 +32,7 @@ import (
 )
 
 type Run struct {
+	mu         sync.Mutex
 	Identity   Identity
 	Caller     Principal
 	Input      Input

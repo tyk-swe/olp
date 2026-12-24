@@ -8,6 +8,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/quota"
 	"github.com/tyk-swe/olp/internal/gateway/refs"
 	"github.com/tyk-swe/olp/internal/identity/authority"
+	"github.com/tyk-swe/olp/internal/limits/admission"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/resources"
 	"github.com/tyk-swe/olp/internal/routing"
@@ -62,12 +63,34 @@ func (s *Retained) ResolvePinsBatch(ctx context.Context, requests []resources.Re
 	return s.Pins.ResolvePinsBatch(ctx, requests)
 }
 
+type ResolvedResource struct {
+	Pin   *Pin
+	Route *routing.Route
+	Err   *fault.Error
+}
+
 func (s *Retained) ResolveResource(ctx context.Context, x *Run, authority authority.Authority, res *resources.Resource, operation string, use pinned.RetainedUse) (*Pin, *routing.Route, *fault.Error) {
 	return resolvedPin(s.Pins.Resolve(ctx, s.pinAccess(x, &authority), res, operation, use))
 }
 
 func (s *Retained) ResolveResourceWithPin(ctx context.Context, x *Run, authority authority.Authority, res *resources.Resource, result resources.ResolveResult, operation string, use pinned.RetainedUse) (*Pin, *routing.Route, *fault.Error) {
 	return resolvedPin(s.Pins.ResolveWithPin(ctx, s.pinAccess(x, &authority), res, result, operation, use))
+}
+
+func (s *Retained) ResolveResources(ctx context.Context, x *Run, authority authority.Authority, items []*resources.Resource, operation string, use pinned.RetainedUse) ([]ResolvedResource, *fault.Error) {
+	if len(items) == 0 {
+		return nil, nil
+	}
+	batch, err := s.Pins.ResolveBatch(ctx, s.pinAccess(x, &authority), items, operation, use)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]ResolvedResource, len(batch))
+	for i, item := range batch {
+		pin, route, resolveErr := resolvedPin(item.Resolution, item.Err)
+		out[i] = ResolvedResource{Pin: pin, Route: route, Err: resolveErr}
+	}
+	return out, nil
 }
 
 func (s *Retained) AdmitStoredResponse(ctx context.Context, x *Run, authority authority.Authority, res *resources.Resource, contract *refs.StoredResponseContract, use pinned.RetainedUse) (*Pin, *routing.Route, *fault.Error) {
@@ -97,6 +120,10 @@ func (s *Services) UnboundedPinLimits(authority authority.Authority, p *Pin, rou
 }
 
 func (s *Retained) GateRetainedSlot(ctx context.Context, x *Run, p *Pin, route *routing.Route) *fault.Error {
+	return s.gateRetainedSlot(ctx, x, p, route, x.Bindings.freeRetainedControl())
+}
+
+func (s *Retained) gateRetainedSlot(ctx context.Context, x *Run, p *Pin, route *routing.Route, freeControl bool) *fault.Error {
 	if p.Hold != nil {
 		return nil
 	}
@@ -105,11 +132,8 @@ func (s *Retained) GateRetainedSlot(ctx context.Context, x *Run, p *Pin, route *
 	// provider, or credential-slot spend caps pinned on the attempt.
 	// Spend caps are evaluated against the attempt's route, which some
 	// collection handlers carry only as this argument.
-	if x.Plan.Leg.Route == nil {
-		x.Plan.Leg.Route = route
-	}
-	provider, slot := p.Supply(x.Bindings.freeRetainedControl())
-	gate := s.core.executor.gateAttempt(ctx, x, p.Attempt, provider, slot, quota.CombinedDemand(max(quota.ResourceEstimate, x.Input.estimate)), s.Now().Add(time.Duration(route.OverallTimeout)*time.Millisecond))
+	provider, slot := p.Supply(freeControl)
+	gate := s.core.executor.gateAttemptForRoute(ctx, x, p.Attempt, route, provider, slot, quota.CombinedDemand(max(quota.ResourceEstimate, x.Input.estimate)), s.Now().Add(time.Duration(route.OverallTimeout)*time.Millisecond), freeControl)
 	if gate.verdict != gateAdmitted {
 		return gateError(gate)
 	}
@@ -149,19 +173,23 @@ func (s *Retained) ReserveRetainedPage(ctx context.Context, x *Run, key authorit
 
 func (g *RetainedPage) Admit(ctx context.Context, entry RetainedListEntry, overall time.Duration) (quota.Bounds, *fault.Error) {
 	s, x, p, route := g.server, g.call, entry.Pin, entry.Route
-	x.Bindings.bindRetainedAdmission(p, entry.Admission)
-	x.Plan.Leg.Route = route
-	if err := g.AdmitRoute(ctx, route.Slug, entry.Admission, x.CallerCostExempt(), overall, x.Accounting.JoinLease); err != nil {
+	p.Attempt = entry.Admission.Attempt
+	joinLease := func(lease *admission.Lease) {
+		x.mu.Lock()
+		x.Accounting.JoinLease(lease)
+		x.mu.Unlock()
+	}
+	if err := g.AdmitRoute(ctx, route.Slug, entry.Admission, x.CallerCostExempt(), overall, joinLease); err != nil {
 		return quota.Bounds{}, err
 	}
-	bounds, err := s.reserveRetainedCost(ctx, x, p, route)
+	bounds, err := s.reserveRetainedCostForEntry(ctx, x, p, route, entry.Admission)
 	if err != nil {
 		return quota.Bounds{}, err
 	}
 	if err := g.Grow(ctx, route, bounds); err != nil {
 		return quota.Bounds{}, err
 	}
-	if err := s.GateRetainedSlot(ctx, x, p, route); err != nil {
+	if err := s.gateRetainedSlot(ctx, x, p, route, entry.Admission.Free); err != nil {
 		return quota.Bounds{}, err
 	}
 	return bounds, nil

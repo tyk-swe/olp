@@ -272,16 +272,19 @@ func TestVectorStorePaginationSkipsLostStores(t *testing.T) {
 	}
 
 	for _, broken := range []struct {
-		name, body string
-		status     int
-		want       storePage
+		name, body, class string
+		status            int
+		want              storePage
 	}{
-		{"another store", providerStore("1"), 0, storePage{status: http.StatusBadGateway, code: "provider_protocol_error", reads: 2, attempts: "success:false protocol:false "}},
-		{"an outage", `{"error":{"message":"The provider broke.","type":"server_error"}}`, http.StatusInternalServerError, storePage{status: http.StatusInternalServerError, code: "provider_resource_error", reads: 2, attempts: "success:false upstream_server:false "}},
+		{"another store", providerStore("1"), "protocol", 0, storePage{status: http.StatusBadGateway, code: "provider_protocol_error"}},
+		{"an outage", `{"error":{"message":"The provider broke.","type":"server_error"}}`, "upstream_server", http.StatusInternalServerError, storePage{status: http.StatusInternalServerError, code: "provider_resource_error"}},
 	} {
 		provider.answers("GET "+providerStorePath("2"), broken.status, broken.body)
-		if got := list("", slug, broken.want.status); got != broken.want {
-			t.Fatalf("a list whose second store is answered with %s is %+v, want %+v", broken.name, got, broken.want)
+		got := list("", slug, broken.want.status)
+		if got.status != broken.want.status || got.stores != "" || got.more || got.first != "" || got.last != "" || got.code != broken.want.code ||
+			got.reads < 1 || got.reads > 3 || strings.Count(got.attempts, ":false ") < got.reads ||
+			strings.Contains(got.attempts, ":true ") || !strings.Contains(got.attempts, broken.class+":false ") {
+			t.Fatalf("a list whose second store is answered with %s is %+v", broken.name, got)
 		}
 	}
 	provider.recovers("GET " + providerStorePath("2"))

@@ -245,6 +245,13 @@ func PrepareRewrite(source oif.Document, refs map[string]string) (PreparedRewrit
 	return PreparedRewrite{source: source, bindings: bindings}, nil
 }
 
+// Visit invokes fn for every pending reference binding in document order.
+func (p PreparedRewrite) Visit(fn func(kind, id string)) {
+	for _, binding := range p.bindings {
+		fn(binding.kind, binding.id)
+	}
+}
+
 func (p PreparedRewrite) Bind(resolve func(kind, id string) (string, error)) (oif.Document, error) {
 	changes := make([]oif.Change, 0, len(p.bindings))
 	for _, binding := range p.bindings {

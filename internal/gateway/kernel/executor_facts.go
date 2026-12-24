@@ -86,6 +86,10 @@ func (st *attemptState) interrupted(err error) error {
 
 // newFact opens the record of one attempt against one credential slot.
 func (s *Settlement) newFact(x *Run, a routing.Attempt, slot routing.Slot, ordinal int, pinned ...*routing.Provider) events.AttemptFact {
+	return s.newFactForRoute(x, a, slot, x.Plan.Leg.Route, ordinal, pinned...)
+}
+
+func (s *Settlement) newFactForRoute(x *Run, a routing.Attempt, slot routing.Slot, route *routing.Route, ordinal int, pinned ...*routing.Provider) events.AttemptFact {
 	inputs := x.Pricing.routingInputs
 	if !x.Pricing.cardPinned && s.Runtime != nil {
 		// A retry can outlive the inputs used to plan the request. Resolve
@@ -94,13 +98,19 @@ func (s *Settlement) newFact(x *Run, a routing.Attempt, slot routing.Slot, ordin
 		x.Pricing.routingInputs = inputs
 	}
 	startedAt := s.Now()
-	fact := s.buildFact(x, a, slot, ordinal, startedAt, inputs, pinned...)
+	fact := s.buildFactForRoute(x, a, slot, route, ordinal, startedAt, inputs, pinned...)
 	x.Pricing.commitmentsAt = startedAt
-	x.Accounting.attemptCount, x.Accounting.attemptVendor = ordinal, a.VendorID
+	if ordinal > 0 {
+		x.Accounting.attemptCount, x.Accounting.attemptVendor = ordinal, a.VendorID
+	}
 	return fact
 }
 
 func (s *Settlement) buildFact(x *Run, a routing.Attempt, slot routing.Slot, ordinal int, startedAt time.Time, inputs *signals.Inputs, pinned ...*routing.Provider) events.AttemptFact {
+	return s.buildFactForRoute(x, a, slot, x.Plan.Leg.Route, ordinal, startedAt, inputs, pinned...)
+}
+
+func (s *Settlement) buildFactForRoute(x *Run, a routing.Attempt, slot routing.Slot, route *routing.Route, ordinal int, startedAt time.Time, inputs *signals.Inputs, pinned ...*routing.Provider) events.AttemptFact {
 	fact := events.AttemptFact{
 		Prompt:   x.model.prompt,
 		Strategy: a.Strategy, PolicyDigest: a.PolicyDigest, VendorID: a.VendorID, Price: a.Price,
@@ -119,7 +129,7 @@ func (s *Settlement) buildFact(x *Run, a routing.Attempt, slot routing.Slot, ord
 	}
 	fact.Execution = x.Accounting.sessionDebit.Reference()
 	pricing := Pricing{cardPinned: x.Pricing.cardPinned, cardRev: x.Pricing.cardRev, routingInputs: inputs}
-	fact.CardRev, fact.CardPinned = pricing.resolveCardRevision(x.Caller.authority.ProjectID, x.Snapshot(), a.ProviderID, x.Plan.Leg.Route, startedAt)
+	fact.CardRev, fact.CardPinned = pricing.resolveCardRevision(x.Caller.authority.ProjectID, x.Snapshot(), a.ProviderID, route, startedAt)
 	provider, known := x.Snapshot().LookupProvider(a.ProviderID)
 	source := provider.CredentialSource()
 	if len(pinned) != 0 && pinned[0] != nil {
@@ -152,12 +162,12 @@ func (s *Settlement) buildFact(x *Run, a routing.Attempt, slot routing.Slot, ord
 	evidence := x.preparation().attemptEvidence(a)
 	fact.GuardrailDecisions = evidence.guardrails
 	if x.Plan.Strict() {
-		fact.Interaction = strictInteractionEvidence(x, a, evidence.planClass)
+		fact.Interaction = strictInteractionEvidenceForRoute(x, route, a, evidence.planClass)
 	}
 	return fact
 }
 
-func strictInteractionEvidence(x *Run, a routing.Attempt, planClass string) *usage.InteractionEvidence {
+func strictInteractionEvidenceForRoute(x *Run, route *routing.Route, a routing.Attempt, planClass string) *usage.InteractionEvidence {
 	native := func() *usage.InteractionEvidence {
 		return &usage.InteractionEvidence{Fidelity: routing.FidelityStrict, PlanClass: "native_identity", UpstreamState: upstream.NotSent, ClientState: usage.ClientUnobserved}
 	}
@@ -165,13 +175,17 @@ func strictInteractionEvidence(x *Run, a routing.Attempt, planClass string) *usa
 	case wire.GeminiInteractions, wire.GeminiLive:
 		return native()
 	case wire.Realtime:
-		if _, ok := x.Snapshot().RealtimeTemplate(x.Plan.Leg.Route.Slug, a.TargetID); ok {
-			return native()
+		if route != nil {
+			if _, ok := x.Snapshot().RealtimeTemplate(route.Slug, a.TargetID); ok {
+				return native()
+			}
 		}
 		return nil
 	case wire.Batch, wire.File, wire.AnthropicFile, wire.AnthropicBatch, wire.GeminiFile, wire.GeminiBatch, wire.CloudBatch:
-		if _, ok := x.Snapshot().DurableTemplate(x.Plan.Leg.Route.Slug, a.TargetID); ok {
-			return native()
+		if route != nil {
+			if _, ok := x.Snapshot().DurableTemplate(route.Slug, a.TargetID); ok {
+				return native()
+			}
 		}
 		return nil
 	}
