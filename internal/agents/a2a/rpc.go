@@ -104,11 +104,11 @@ func (s *Server) rpc(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	call := agents.Call{
-		Authority:   authority,
-		Publication: revision,
-		Revisions:   snapshot.Snapshot().AgentPublications(),
-		ReleaseID:   releaseAffinity(snapshot),
-		Version:     version,
+		Authority:      authority,
+		Publication:    revision,
+		LookupRevision: snapshot.Snapshot().FindAgentPublicationRevision,
+		ReleaseID:      releaseAffinity(snapshot),
+		Version:        version,
 		Revalidate: func(ctx context.Context, pinned agent.Revision) bool {
 			return s.streamAuthorized(r.WithContext(ctx), authority, pinned)
 		},
