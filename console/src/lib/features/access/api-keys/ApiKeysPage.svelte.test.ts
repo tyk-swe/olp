@@ -4,6 +4,7 @@ import { confirmAction } from '#lib/components/confirm.js';
 import { emptyCursorHistory } from '#lib/listing/pagination.js';
 import { json, problem, routes, serve, validationProblem } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
+import { accessibleName, labelContentNameMismatches, visibleLabel } from '#test/a11y.js';
 import { clickButton, findButton, findControl, mountWithState, setFieldValue, submitForm } from '#test/mount.js';
 import type { UpdateApiKeyInput } from './api';
 import ApiKeyEditorPage from './ApiKeyEditorPage.svelte';
@@ -328,6 +329,29 @@ describe('ApiKeysPage inventory', () => {
     expect(findControl(target, 'Project', HTMLSelectElement)).toBeDefined();
     expect(target.querySelector('input[type="checkbox"]')).toBeNull();
     expect(target.querySelector('[aria-label="Selected API keys"]')).toBeNull();
+  });
+
+  it('starts the lookup ID link accessible name with lookup_id and retains key name context', async () => {
+    serve(
+      routes({
+        '/api/v1/auth/capabilities': capabilities,
+        'GET /api/v1/project-memberships': { items: [] },
+        'GET /api/v1/users': { items: [] },
+        'GET /api/v1/api-keys': { items: [baseKey] }
+      }),
+      ['read', 'keys']
+    );
+
+    const { target } = mountWithState(ApiKeysPage, { listState: emptyCursorHistory() }, { attach: true });
+    await eventually(() => expect(target.textContent).toContain(baseKey.lookup_id));
+
+    const lookupLink = target.querySelector<HTMLAnchorElement>(`a[href*="usage?api_key_id=${baseKey.id}"]`);
+    expect(lookupLink).not.toBeNull();
+    expect(visibleLabel(lookupLink!)).toBe(baseKey.lookup_id);
+    expect(accessibleName(lookupLink!)).toBe(`${baseKey.lookup_id}, usage for ${baseKey.name}`);
+    expect(accessibleName(lookupLink!).startsWith(baseKey.lookup_id)).toBe(true);
+    expect(accessibleName(lookupLink!).toLowerCase()).toContain(`usage for ${baseKey.name}`.toLowerCase());
+    expect(labelContentNameMismatches(target)).toEqual([]);
   });
 });
 
