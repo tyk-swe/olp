@@ -1,5 +1,6 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
+  import FieldError from '#lib/components/FieldError.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import type { Destination } from '#lib/features/notifications/api.js';
@@ -76,6 +77,7 @@
       <div class="alert-rows">
         {#each rows as row, index (row.key)}
           {@const err = rowErrors[row.key]}
+          {@const errorId = `${id}-error-${row.key}`}
           <div class="alert-row" data-alert-row={index}>
             <div class="alert-field alert-period">
               <label for={`${id}-period-${row.key}`}>Period</label>
@@ -103,6 +105,7 @@
                     placeholder="80"
                     disabled={busy}
                     aria-invalid={err?.threshold_percent || err?.duplicate ? 'true' : undefined}
+                    aria-describedby={err?.threshold_percent || err?.duplicate ? errorId : undefined}
                     bind:value={row.threshold_percent}
                   />
                   <span class="percent-suffix" aria-hidden="true">%</span>
@@ -125,6 +128,7 @@
                     { value: '', label: 'Choose a destination', disabled: true },
                     ...destinations.map((destination) => ({ value: destination.id, label: destination.name }))
                   ]}
+                  aria-describedby={err?.destination_id || err?.duplicate ? errorId : undefined}
                   bind:value={row.destination_id}
                 />
               {:else}
@@ -146,11 +150,11 @@
               </div>
             {/if}
 
-            {#if err?.threshold_percent || err?.destination_id || err?.duplicate}
-              <p class="field-error alert-row-error">
-                {err.threshold_percent ?? err.destination_id ?? err.duplicate}
-              </p>
-            {/if}
+            <FieldError
+              id={errorId}
+              class="alert-row-error"
+              message={err?.threshold_percent ?? err?.destination_id ?? err?.duplicate}
+            />
           </div>
         {/each}
       </div>
@@ -258,7 +262,7 @@
     border-color: var(--border);
   }
 
-  .alert-row-error {
+  .alert-row :global(.alert-row-error) {
     grid-column: 1 / -1;
     margin: 0;
   }

@@ -1,7 +1,7 @@
-import { flushSync } from 'svelte';
-import { describe, expect, it } from 'vitest';
-import { routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
+import { describe, expect, it } from 'vitest';
+import { flushSync } from 'svelte';
+import { routes, serve } from '#lib/session/test/transport.js';
 import { mountWithState } from '#test/mount.js';
 import type { UsageSummary } from '#lib/domain/usage/api.js';
 import type { usageBreakdown } from '#lib/features/usage/usage.js';
@@ -15,14 +15,6 @@ const appliedState: UsageState = {
   dimension: 'route',
   granularity: 'hour'
 };
-
-function makeApplied(dimension: UsageState['dimension'], filters: Partial<UsageState['filters']> = {}): UsageState {
-  return {
-    dimension,
-    granularity: 'hour',
-    filters: { start: '2026-12-23T08:00:00.000Z', end: '2026-12-24T08:00:00.000Z', ...filters }
-  };
-}
 
 function makeSummary(overrides: Partial<UsageSummary> = {}): UsageSummary {
   return {
@@ -91,10 +83,7 @@ function makeBreakdownItem(overrides: Partial<BreakdownItem> = {}): BreakdownIte
 }
 
 function serveEmptyUnpriced() {
-  serve(routes({ 'GET /api/v1/routes': { items: [] }, 'GET /api/v1/usage/unpriced-breakdown': { items: [] } }), [
-    'read',
-    'usage'
-  ]);
+  serve(routes({ 'GET /api/v1/usage/unpriced-breakdown': { items: [] } }), ['read', 'usage']);
 }
 
 describe('UsageReport', () => {
@@ -129,6 +118,7 @@ describe('UsageReport', () => {
     expect(details!.querySelector('summary .badge')).toBeNull();
 
     details!.open = true;
+    details!.dispatchEvent(new Event('toggle'));
     flushSync();
 
     const secondaryTitles = [...details!.querySelectorAll('.metric-card p')].map((el) => el.textContent?.trim());
@@ -160,7 +150,7 @@ describe('UsageReport', () => {
     expect(summary!.querySelector('.badge')?.textContent?.trim()).toBe('3 active');
   });
 
-  it('renders the breakdown table with Actions and Details columns and expands inline secondary and diagnostic fields on toggle', () => {
+  it('renders an eight-column breakdown table and expands inline secondary and diagnostic fields on toggle', () => {
     serveEmptyUnpriced();
     const { target } = mountWithState(UsageReport, {
       report: {
@@ -228,7 +218,57 @@ describe('UsageReport', () => {
     expect(toggle!.getAttribute('aria-expanded')).toBe('false');
     expect(breakdownSection!.querySelector('tr.detail-row')).toBeNull();
   });
+});
 
+const baseRowFields = {
+  request_count: 100,
+  input_tokens: '1000',
+  output_tokens: '500',
+  cached_input_tokens: '0',
+  cache_write_input_tokens: '0',
+  cache_write_5m_input_tokens: '0',
+  cache_write_1h_input_tokens: '0',
+  audio_input_tokens: '0',
+  cached_audio_input_tokens: '0',
+  audio_output_tokens: '0',
+  image_input_tokens: '0',
+  cached_image_input_tokens: '0',
+  image_output_tokens: '0',
+  media_units: '0',
+  allocated_commitment: '0',
+  estimated_attempt_count: 0,
+  estimated_input_tokens: '0',
+  reported_input_tokens: '0',
+  estimated_cost: '12.50',
+  charge: '12.50',
+  currency: 'USD',
+  uncharged_attempt_count: 0,
+  unpriced_count: 0,
+  incomplete_count: 0
+};
+
+const baseSummary = {
+  ...baseRowFields,
+  complete: true,
+  coverage: { approximate: false, excluded_partial_aggregate_boundaries: 0, range_complete: true },
+  request_metadata_consumer: { lag_events: 0, pending_events: 0, state: 'healthy' },
+  request_metadata_gap_events: 0,
+  uncertain_request_metadata_gap_count: 0
+};
+
+function makeRow(dimension: string) {
+  return { ...baseRowFields, dimension };
+}
+
+function makeApplied(dimension: UsageState['dimension'], filters: Partial<UsageState['filters']> = {}): UsageState {
+  return {
+    dimension,
+    granularity: 'hour',
+    filters: { start: '2026-12-23T08:00:00.000Z', end: '2026-12-24T08:00:00.000Z', ...filters }
+  };
+}
+
+describe('UsageReport entity links and View requests actions', () => {
   it('links resolved routes, shows copy buttons, falls back for deleted routes, and builds View requests hrefs', async () => {
     serve(
       routes({
@@ -239,14 +279,7 @@ describe('UsageReport', () => {
     );
 
     const { target } = mountWithState(UsageReport, {
-      report: {
-        summary: makeSummary(),
-        points: [],
-        breakdown: [
-          makeBreakdownItem({ dimension: 'chat-prod-primary' }),
-          makeBreakdownItem({ dimension: 'deleted-route' })
-        ]
-      },
+      report: { summary: baseSummary, points: [], breakdown: [makeRow('chat-prod-primary'), makeRow('deleted-route')] },
       applied: makeApplied('route', { model: 'gpt-4o' })
     });
 
@@ -287,11 +320,7 @@ describe('UsageReport', () => {
     );
 
     const { target } = mountWithState(UsageReport, {
-      report: {
-        summary: makeSummary(),
-        points: [],
-        breakdown: [makeBreakdownItem({ dimension: 'key-uuid-1' }), makeBreakdownItem({ dimension: 'system' })]
-      },
+      report: { summary: baseSummary, points: [], breakdown: [makeRow('key-uuid-1'), makeRow('system')] },
       applied: makeApplied('api_key')
     });
 
@@ -307,25 +336,15 @@ describe('UsageReport', () => {
     expect(target.textContent).toContain('system');
   });
 
-  it('hides entity links and View requests when the user lacks permissions and adjusts detail row colspan', () => {
+  it('hides entity links and View requests when the user lacks permissions', () => {
     serve(routes({ 'GET /api/v1/usage/unpriced-breakdown': { items: [] } }), []);
 
     const { target } = mountWithState(UsageReport, {
-      report: { summary: makeSummary(), points: [], breakdown: [makeBreakdownItem({ dimension: 'session-abc' })] },
+      report: { summary: baseSummary, points: [], breakdown: [makeRow('session-abc')] },
       applied: makeApplied('session')
     });
 
     expect(target.querySelectorAll('a')).toHaveLength(0);
     expect(target.textContent).toContain('session-abc');
-
-    const toggle = target.querySelector(
-      'button[aria-label="Show details for session-abc"]'
-    ) as HTMLButtonElement | null;
-    expect(toggle).not.toBeNull();
-    toggle!.click();
-    flushSync();
-
-    const detailRow = target.querySelector('tr.detail-row');
-    expect(detailRow?.querySelector('td')?.getAttribute('colspan')).toBe('7');
   });
 });

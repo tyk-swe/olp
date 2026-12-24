@@ -7,6 +7,7 @@ const tokensCss = readFileSync(new URL('./tokens.css', import.meta.url), 'utf8')
 const baseCss = readFileSync(new URL('./base.css', import.meta.url), 'utf8');
 const controlsCss = readFileSync(new URL('./controls.css', import.meta.url), 'utf8');
 const segmentedSvelte = readFileSync(new URL('../lib/components/SegmentedRadioGroup.svelte', import.meta.url), 'utf8');
+const switchSvelte = readFileSync(new URL('../lib/components/Switch.svelte', import.meta.url), 'utf8');
 const pricingSourcesSvelte = readFileSync(
   new URL('../lib/features/usage/pricing/PricingSourcesPanel.svelte', import.meta.url),
   'utf8'
@@ -143,14 +144,12 @@ describe('semantic border token contrast', () => {
     expect(pricingSourcesSvelte).toMatch(
       /\.sync-field :global\(\.sync-select\)\s*\{[^}]*border:\s*1px solid var\(--border-field\)/
     );
-    expect(pricingSourcesSvelte).toMatch(
+    expect(switchSvelte).toMatch(
       /\.switch-track\s*\{[^}]*border:\s*1px solid var\(--border-field\)[^}]*background:\s*var\(--surface-subtle\)/
     );
-    expect(pricingSourcesSvelte).toMatch(/\.switch-knob\s*\{[^}]*background:\s*var\(--foreground-muted\)/);
-    expect(pricingSourcesSvelte).toMatch(/\.switch-track\.checked\s*\{[^}]*background:\s*var\(--foreground\)/);
-    expect(pricingSourcesSvelte).toMatch(
-      /\.switch-track\.checked \.switch-knob\s*\{[^}]*background:\s*var\(--surface\)/
-    );
+    expect(switchSvelte).toMatch(/\.switch-knob\s*\{[^}]*background:\s*var\(--foreground-muted\)/);
+    expect(switchSvelte).toMatch(/\.switch-track\.checked\s*\{[^}]*background:\s*var\(--foreground\)/);
+    expect(switchSvelte).toMatch(/\.switch-track\.checked \.switch-knob\s*\{[^}]*background:\s*var\(--surface\)/);
     expect(configurationPanelSvelte).toMatch(/<SegmentedRadioGroup[\s\S]*label="Import format"/);
     expect(configurationPanelSvelte).not.toMatch(/\.format-toggle\b/);
     expect(modelTagInputSvelte).toMatch(/\.suggestion\s*\{[^}]*border:\s*1px solid var\(--border-field\)/);
@@ -161,7 +160,7 @@ describe('semantic border token contrast', () => {
     expect(controlsCss).toMatch(/@media \(forced-colors: active\)\s*\{[\s\S]*border-color:\s*ButtonText;/);
     expect(segmentedSvelte).toMatch(/input:focus-visible \+ \.segment\s*\{[^}]*outline:\s*2px solid var\(--focus\)/);
     expect(segmentedSvelte).toMatch(/@media \(forced-colors: active\)\s*\{[\s\S]*border:\s*2px solid Highlight;/);
-    expect(pricingSourcesSvelte).toMatch(
+    expect(switchSvelte).toMatch(
       /@media \(forced-colors: active\)\s*\{[\s\S]*\.switch-track\.checked\s*\{[^}]*border-color:\s*Highlight;/
     );
   });
@@ -186,10 +185,7 @@ describe('minimum target size token and hit-area utilities', () => {
     new URL('../lib/features/guardrails/GuardrailDefinitionDialog.svelte', import.meta.url),
     'utf8'
   );
-  const pricingSourcesSvelte = readFileSync(
-    new URL('../lib/features/usage/pricing/PricingSourcesPanel.svelte', import.meta.url),
-    'utf8'
-  );
+  const switchSvelte = readFileSync(new URL('../lib/components/Switch.svelte', import.meta.url), 'utf8');
   const appShellSvelte = readFileSync(new URL('../lib/shell/AppShell.svelte', import.meta.url), 'utf8');
   const toasterSvelte = readFileSync(new URL('../lib/components/Toaster.svelte', import.meta.url), 'utf8');
 
@@ -221,7 +217,7 @@ describe('minimum target size token and hit-area utilities', () => {
     expect(entityPickerSvelte).toMatch(
       /\.picker-link\s*\{[^}]*min-width:\s*var\(--target-min\);[^}]*min-height:\s*var\(--target-min\);/
     );
-    expect(pricingSourcesSvelte).toMatch(/\.switch-track\s*\{[^}]*height:\s*var\(--target-min\);/);
+    expect(switchSvelte).toMatch(/\.switch-track\s*\{[^}]*height:\s*var\(--target-min\);/);
     expect(appShellSvelte).toMatch(
       /\.crumbs a\s*\{[^}]*min-width:\s*var\(--target-min\);[^}]*min-height:\s*var\(--target-min\);/
     );

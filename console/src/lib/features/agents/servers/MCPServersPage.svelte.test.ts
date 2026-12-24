@@ -286,6 +286,45 @@ it('offers projects that loaded before the new server form opened', async () => 
   );
 });
 
+it('opens the edit drawer immediately with loading and retryable error states when detail fails', async () => {
+  const firstLoad = Promise.withResolvers<Response>();
+  let attempts = 0;
+  serve(
+    routes({
+      ...managerMembership,
+      'GET /api/v1/mcp-servers': { items: [server] },
+      'GET /api/v1/mcp-servers/server': () => {
+        attempts += 1;
+        return attempts === 1 ? firstLoad.promise : json(server);
+      }
+    }),
+    ['read', 'configure']
+  );
+  const { target } = mountWithState(MCPServersPage, undefined, { attach: true });
+
+  await eventually(() => expect(findButton(target, 'Edit')).toBeDefined());
+  findButton(target, 'Edit')?.click();
+  flushSync();
+
+  const dialog = target.querySelector<HTMLDialogElement>('dialog');
+  expect(dialog?.open).toBe(true);
+  expect(dialog?.textContent).toContain('Loading server…');
+  expect(dialog?.textContent).toContain(server.name);
+
+  firstLoad.resolve(problem(503, 'Server detail unavailable'));
+  await eventually(() =>
+    expect(dialog?.querySelector('[role="alert"]')?.textContent).toContain('Server detail unavailable')
+  );
+
+  const retry = findButton(dialog!, 'Retry');
+  expect(retry).toBeDefined();
+  retry?.click();
+  flushSync();
+
+  await eventually(() => expect(findControl(dialog!, 'Name').value).toBe('Original'));
+  expect(dialog?.querySelector('[role="alert"]')).toBeNull();
+});
+
 it('blocks Close and Escape on the side drawer while MCPServerEditor save is in flight', async () => {
   const pendingSave = Promise.withResolvers<Response>();
   serve(
@@ -324,43 +363,4 @@ it('blocks Close and Escape on the side drawer while MCPServerEditor save is in 
   // Resolving save closes the drawer cleanly
   pendingSave.resolve(json({ ...server, name: 'Updated server', etag: 'after' }));
   await eventually(() => expect(target.querySelector('dialog')).toBeNull());
-});
-
-it('opens the edit drawer immediately with loading and retryable error states when detail fails', async () => {
-  const firstLoad = Promise.withResolvers<Response>();
-  let attempts = 0;
-  serve(
-    routes({
-      ...managerMembership,
-      'GET /api/v1/mcp-servers': { items: [server] },
-      'GET /api/v1/mcp-servers/server': () => {
-        attempts += 1;
-        return attempts === 1 ? firstLoad.promise : json(server);
-      }
-    }),
-    ['read', 'configure']
-  );
-  const { target } = mountWithState(MCPServersPage, undefined, { attach: true });
-
-  await eventually(() => expect(findButton(target, 'Edit')).toBeDefined());
-  findButton(target, 'Edit')?.click();
-  flushSync();
-
-  const dialog = target.querySelector<HTMLDialogElement>('dialog');
-  expect(dialog?.open).toBe(true);
-  expect(dialog?.textContent).toContain('Loading server…');
-  expect(dialog?.textContent).toContain(server.name);
-
-  firstLoad.resolve(problem(503, 'Server detail unavailable'));
-  await eventually(() =>
-    expect(dialog?.querySelector('[role="alert"]')?.textContent).toContain('Server detail unavailable')
-  );
-
-  const retry = findButton(dialog!, 'Retry');
-  expect(retry).toBeDefined();
-  retry?.click();
-  flushSync();
-
-  await eventually(() => expect(findControl(dialog!, 'Name').value).toBe('Original'));
-  expect(dialog?.querySelector('[role="alert"]')).toBeNull();
 });

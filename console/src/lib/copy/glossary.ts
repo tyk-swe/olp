@@ -54,7 +54,6 @@ export const SECTION_COPY = {
     exportHeading: 'Export',
     importHeading: 'Import',
     filePlaceholderLiteLLM: 'Paste a LiteLLM config.yaml, or choose a file',
-    uploadAriaLabel: 'Upload configuration file',
     invalidJsonError: 'The configuration file is not valid JSON.',
     credentialSetupHeading: 'Credentials to connect after apply',
     credentialSetupNotice:

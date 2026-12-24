@@ -1,10 +1,10 @@
 <script lang="ts">
   import { SvelteSet } from 'svelte/reactivity';
-  import { createQuery } from '@tanstack/svelte-query';
   import Advanced from '#lib/components/Advanced.svelte';
   import Button from '#lib/components/Button.svelte';
-  import EntityLink from '#lib/components/EntityLink.svelte';
   import NavIcon from '#lib/components/NavIcon.svelte';
+  import { createQuery } from '@tanstack/svelte-query';
+  import EntityLink from '#lib/components/EntityLink.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
   import { apiKeyQueries } from '#lib/domain/api-keys/api.js';
@@ -399,27 +399,6 @@
     color: var(--foreground-muted);
     font-size: var(--text-caption);
   }
-  .dimension-cell {
-    white-space: nowrap;
-  }
-  .dimension-cell :global(.entity-ref) {
-    flex-wrap: nowrap;
-  }
-  .requests-link {
-    font-size: var(--text-control-sm);
-    font-weight: 500;
-    color: var(--foreground-muted);
-    text-decoration: underline;
-    text-decoration-color: var(--border-strong);
-    text-underline-offset: 3px;
-    white-space: nowrap;
-  }
-  @media (hover: hover) {
-    .requests-link:hover {
-      color: var(--foreground);
-      text-decoration-color: currentColor;
-    }
-  }
 
   .details-col {
     width: 2.75rem;
@@ -483,5 +462,26 @@
     color: var(--foreground);
     font-weight: 500;
     font-variant-numeric: tabular-nums;
+  }
+  .dimension-cell {
+    white-space: nowrap;
+  }
+  .dimension-cell :global(.entity-ref) {
+    flex-wrap: nowrap;
+  }
+  .requests-link {
+    font-size: var(--text-control-sm);
+    font-weight: 500;
+    color: var(--foreground-muted);
+    text-decoration: underline;
+    text-decoration-color: var(--border-strong);
+    text-underline-offset: 3px;
+    white-space: nowrap;
+  }
+  @media (hover: hover) {
+    .requests-link:hover {
+      color: var(--foreground);
+      text-decoration-color: currentColor;
+    }
   }
 </style>

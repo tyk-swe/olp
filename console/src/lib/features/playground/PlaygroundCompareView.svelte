@@ -12,9 +12,8 @@
   import type { PlaygroundState } from './playgroundState.svelte';
 
   let { playground }: { playground: PlaygroundState } = $props();
-  const id = $props.id();
-  const validationErrorId = `${id}-validation-error`;
 
+  const id = $props.id();
   const compare = $derived(playground.compare);
   const routes = $derived(playground.routes.data ?? []);
   const laneCount = $derived(compare.lanes.length);
@@ -227,9 +226,13 @@
       {/each}
     </div>
 
-    <FieldError id={validationErrorId} message={compare.validationError || undefined} />
+    <FieldError id={`${id}-error`} message={compare.validationError} />
 
-    <form class="card followup-bar" onsubmit={compare.submit}>
+    <form
+      class="card followup-bar"
+      aria-describedby={compare.validationError ? `${id}-error` : undefined}
+      onsubmit={compare.submit}
+    >
       <input
         class="followup-input"
         type="text"
@@ -299,7 +302,8 @@
 
   .lanes-grid {
     display: grid;
-    grid-template-columns: repeat(var(--lane-count, 2), minmax(0, 1fr));
+    --lane-count: 2;
+    grid-template-columns: repeat(var(--lane-count), minmax(0, 1fr));
     gap: var(--space);
     min-width: 0;
   }

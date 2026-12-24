@@ -58,7 +58,6 @@
     }
     return null;
   });
-
   const lifecycleStatus = $derived.by(() => {
     if (playground.hasStream) {
       if (playground.streamProblem) return '';

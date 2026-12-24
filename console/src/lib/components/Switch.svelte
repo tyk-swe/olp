@@ -32,17 +32,19 @@
     position: relative;
     display: inline-flex;
     flex-shrink: 0;
-    width: 2.25rem;
-    height: 1.25rem;
-    padding: 0.125rem;
-    border: 0;
+    align-items: center;
+    width: 2.5rem;
+    height: var(--target-min);
+    padding: 0.1875rem;
+    border: 1px solid var(--border-field);
     border-radius: var(--radius-pill);
-    background: var(--border);
+    background: var(--surface-subtle);
     cursor: pointer;
     transition: background-color var(--duration-press) var(--ease-out);
   }
 
   .switch-track.checked {
+    border-color: var(--foreground);
     background: var(--foreground);
   }
 
@@ -55,12 +57,13 @@
     width: 1rem;
     height: 1rem;
     border-radius: var(--radius-pill);
-    background: var(--surface);
+    background: var(--foreground-muted);
     transform: translateX(0);
     transition: transform var(--duration-press) var(--ease-out);
   }
 
   .switch-track.checked .switch-knob {
+    background: var(--surface);
     transform: translateX(1rem);
   }
 
@@ -77,11 +80,16 @@
     }
 
     .switch-track.checked {
+      border-color: Highlight;
       background: Highlight;
     }
 
     .switch-knob {
       background: ButtonText;
+    }
+
+    .switch-track.checked .switch-knob {
+      background: HighlightText;
     }
   }
 </style>

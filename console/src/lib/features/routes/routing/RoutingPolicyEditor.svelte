@@ -298,7 +298,7 @@
             </div>
           {/if}
         </fieldset>
-        <Advanced label="Advanced policy and permitted strategies" open={policyInvalid}>
+        <Advanced defer={false} label="Advanced policy and permitted strategies" open={policyInvalid}>
           <JsonField
             label="Policy configuration"
             rootType="object"
