@@ -94,7 +94,7 @@ test('sticky first table column does not obscure focused controls in narrow view
         };
       });
 
-    await shell.locator('tbody tr:first-child td:nth-child(2) a').focus();
+    await shell.locator('tbody tr:first-child td:not(:first-child) a').first().focus();
 
     let checked = 0;
     for (let step = 0; step < 4; step++) {
