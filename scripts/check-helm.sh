@@ -13,9 +13,47 @@ kubeconform() {
     -strict -summary -kubernetes-version "$1" -skip ServiceMonitor,PrometheusRule
 }
 
+boundary_edge_args=(
+  --set config.databaseMaxConnections=10000
+  --set config.httpConnectionMaxAgeSeconds=0
+  --set config.httpConnectionDrainTimeoutSeconds=1
+  --set config.shutdownTimeout=1500ms
+  --set config.httpMaxJsonBodyBytes=134217728
+  --set config.httpMaxInlineMediaItems=256
+  --set config.httpMaxInlineMediaItemBytes=134217728
+  --set config.httpMaxInlineMediaTotalBytes=134217728
+  --set config.httpMaxMediaBodyBytes=8388608
+  --set mediaSpool.capacityBytes=16777216
+  --set pluginRuntime.enabled=true
+  --set pluginRuntime.idleTimeout=0s
+)
+
+boundary_upper_args=(
+  --set config.shutdownTimeout=10m
+  --set terminationGracePeriodSeconds=620
+  --set pluginRuntime.enabled=true
+  --set-string pluginRuntime.idleTimeout=0
+)
+
+expect_helm_fail() {
+  if helm template olp deploy/helm "$@" >/dev/null 2>&1; then
+    echo "expected helm template to fail for: $*" >&2
+    exit 1
+  fi
+}
+
 helm lint deploy/helm
 helm lint deploy/helm -f deploy/helm/values.production.yaml
+helm lint deploy/helm "${boundary_edge_args[@]}"
+helm lint deploy/helm "${boundary_upper_args[@]}"
 for version in 1.27.0 1.38.0; do
   helm template olp deploy/helm --kube-version "$version" | kubeconform "$version"
   helm template olp deploy/helm --kube-version "$version" -f deploy/helm/values.production.yaml | kubeconform "$version"
+  helm template olp deploy/helm --kube-version "$version" "${boundary_edge_args[@]}" | kubeconform "$version"
+  helm template olp deploy/helm --kube-version "$version" "${boundary_upper_args[@]}" | kubeconform "$version"
 done
+
+expect_helm_fail --set config.databaseMaxConnections=10001
+expect_helm_fail --set config.shutdownTimeout=600001ms --set terminationGracePeriodSeconds=700
+expect_helm_fail --set config.httpConnectionDrainTimeoutSeconds=2 --set config.shutdownTimeout=1500ms
+expect_helm_fail --set config.shutdownTimeout=10000ms --set preStopDelaySeconds=0 --set terminationGracePeriodSeconds=10
