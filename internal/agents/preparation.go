@@ -10,11 +10,18 @@ import (
 )
 
 func (s *Executor) pinnedRevision(ctx context.Context, authority keyauthority.Authority, publication agent.Revision, task tasks.Task, call Call, version string) (agent.Revision, bool) {
-	if len(call.Revisions) == 0 {
-		return agent.Revision{}, false
+	matches := func(revision agent.Revision) bool {
+		return revision.ID == task.RevisionID && revision.PublicationID == publication.PublicationID && revision.ProjectID == publication.ProjectID && revision.Definition.Agent != nil && revision.Definition.Agent.Protocol == version && s.taskBindingMatches(authority, revision, task.Binding) && call.authorized(ctx, revision)
+	}
+	if call.LookupRevision != nil {
+		revision, ok := call.LookupRevision(task.RevisionID)
+		if !ok || !matches(revision) {
+			return agent.Revision{}, false
+		}
+		return revision, true
 	}
 	for _, revision := range call.Revisions {
-		if revision.ID == task.RevisionID && revision.PublicationID == publication.PublicationID && revision.ProjectID == publication.ProjectID && revision.Definition.Agent != nil && revision.Definition.Agent.Protocol == version && s.taskBindingMatches(authority, revision, task.Binding) && call.authorized(ctx, revision) {
+		if matches(revision) {
 			return revision, true
 		}
 	}

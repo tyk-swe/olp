@@ -7,10 +7,8 @@ import (
 	"io"
 	"mime"
 	"net/http"
-	"slices"
 	"strings"
 
-	"github.com/tyk-swe/olp/internal/domain/agent"
 	"github.com/tyk-swe/olp/internal/domain/oif"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/mcp/messages"
@@ -407,11 +405,7 @@ func (s *Server) pinnedToolset(current sessions.Record) (resolvedToolset, *relea
 	if failure != nil {
 		return resolvedToolset{}, nil, nil, failure
 	}
-	pinned := slices.ContainsFunc(snapshot.AgentPublications(), func(revision agent.Revision) bool {
-		return revision.ID == current.ToolsetRevisionID && revision.PublicationID == current.ToolsetID &&
-			revision.ProjectID == current.Binding.ProjectID() && revision.Kind == "toolset"
-	})
-	if !pinned {
+	if !snapshot.HasAgentPublicationRevision(current.Binding.ProjectID(), "toolset", current.ToolsetID, current.ToolsetRevisionID) {
 		return resolvedToolset{}, nil, nil, errToolsetNotFound
 	}
 	resolution, ok := snapshot.MCPToolset(current.ToolsetRevisionID)

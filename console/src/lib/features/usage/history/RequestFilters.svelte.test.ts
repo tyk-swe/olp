@@ -327,10 +327,18 @@ describe('RequestFilters', () => {
       { attach: true }
     );
 
-    mountWithState(ToolCallsPage, {}, { attach: true });
-
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(requested.filter((url) => pickerPaths.has(url.pathname))).toEqual([]);
+
+    // ToolCallsPage mounts projectLookup() and apiKeyLookup() (limit=200) for table row labels,
+    // while its EntityPickers stay idle with zero picker (limit=25) requests.
+    requested.length = 0;
+    mountWithState(ToolCallsPage, {}, { attach: true });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const toolCallsPickerRequests = requested.filter(
+      (url) => url.pathname === '/api/v1/api-keys' && url.searchParams.get('limit') === '25'
+    );
+    expect(toolCallsPickerRequests).toEqual([]);
 
     // ProviderResourcesPage mounts AgentResources (which queries routes with limit=200),
     // while its 3 EntityPickers (route, API key, provider) stay idle with zero picker requests.

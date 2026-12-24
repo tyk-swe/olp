@@ -154,7 +154,7 @@
   />
 {/snippet}
 
-<FormErrorSummary message={write.error} />
+<FormErrorSummary message={editing ? undefined : write.error} />
 
 <QueryTable
   emptyText="Invite a member to grant access to this workspace."
@@ -242,7 +242,14 @@
     <td class="row-actions">
       <Menu label={`Actions for ${user.display_name}`}>
         {#if canManage && user.id !== viewer?.id}
-          {#if user.active}<button type="button" disabled={locked} onclick={() => (editing = user)}>
+          {#if user.active}<button
+              type="button"
+              disabled={locked}
+              onclick={() => {
+                write.reset();
+                editing = user;
+              }}
+            >
               Change access
             </button>{/if}
           <button type="button" disabled={locked} class:danger={user.active} onclick={() => changeActive(user)}>
@@ -258,7 +265,15 @@
 
 {#if editing}
   {@const user = editing}
-  <MemberAccessDialog {user} onSave={(patch) => saveAccess(user, patch)} onClose={() => (editing = null)} />
+  <MemberAccessDialog
+    {user}
+    error={write.error}
+    onSave={(patch) => saveAccess(user, patch)}
+    onClose={() => {
+      write.reset();
+      editing = null;
+    }}
+  />
 {/if}
 
 <style>

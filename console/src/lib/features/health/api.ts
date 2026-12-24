@@ -15,7 +15,7 @@ export type GatewayEpoch = components['schemas']['RequestMetadataGatewayEpochRes
 export type ProviderHealth = components['schemas']['ProviderHealthItem'];
 export type Readiness = components['schemas']['HealthResponse'];
 
-const refetchInterval = 15_000;
+export const HEALTH_POLL_INTERVAL = 15_000;
 
 async function listEpochs(cursor: string | undefined, signal: AbortSignal): Promise<CursorPage<GatewayEpoch>> {
   return unwrapPage(
@@ -58,20 +58,22 @@ async function listGenerations(cursor: string | undefined, signal: AbortSignal) 
 }
 
 export const healthQueries = {
-  readiness: () =>
+  readiness: (refetchInterval: number | false = HEALTH_POLL_INTERVAL) =>
     queryOptions({
       queryKey: ['health', 'readiness'],
       queryFn: async ({ signal }) => unwrap(await apiClient.GET('/api/v1/health/ready', { signal })),
-      refetchInterval
+      refetchInterval,
+      refetchIntervalInBackground: false
     }),
-  providers: (windowMinutes: number) =>
+  providers: (windowMinutes: number, refetchInterval: number | false = HEALTH_POLL_INTERVAL) =>
     queryOptions({
       queryKey: ['health', 'providers', windowMinutes],
       queryFn: ({ signal }) => listProviderHealth(windowMinutes, signal),
       placeholderData: keepPreviousData,
-      refetchInterval
+      refetchInterval,
+      refetchIntervalInBackground: false
     }),
-  persistence: (enabled: boolean) =>
+  persistence: (enabled: boolean, refetchInterval: number | false = HEALTH_POLL_INTERVAL) =>
     queryOptions({
       queryKey: ['health', 'persistence'],
       queryFn: ({ signal }) => {
@@ -80,22 +82,25 @@ export const healthQueries = {
         return usageCompleteness({ start: start.toISOString(), end: end.toISOString() }, signal);
       },
       enabled,
-      refetchInterval
+      refetchInterval,
+      refetchIntervalInBackground: false
     }),
-  generations: (cursor: string | undefined, enabled: boolean) =>
+  generations: (cursor: string | undefined, enabled: boolean, refetchInterval: number | false = HEALTH_POLL_INTERVAL) =>
     queryOptions({
       queryKey: ['health', 'generations', cursor ?? 'first'],
       queryFn: ({ signal }) => listGenerations(cursor, signal),
       placeholderData: keepPreviousData,
       enabled,
-      refetchInterval
+      refetchInterval,
+      refetchIntervalInBackground: false
     }),
-  epochs: (cursor: string | undefined, enabled: boolean) =>
+  epochs: (cursor: string | undefined, enabled: boolean, refetchInterval: number | false = HEALTH_POLL_INTERVAL) =>
     queryOptions({
       queryKey: ['health', 'epochs', cursor ?? 'first'],
       queryFn: ({ signal }) => listEpochs(cursor, signal),
       placeholderData: keepPreviousData,
       enabled,
-      refetchInterval
+      refetchInterval,
+      refetchIntervalInBackground: false
     })
 };

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import { SvelteMap } from 'svelte/reactivity';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import type { EntityOption, EntitySource } from './entityOptions.js';
@@ -48,6 +49,8 @@
   let activeIndex = $state(-1);
   let container: HTMLDivElement | undefined = $state();
   let inputEl: HTMLInputElement | undefined = $state();
+  let manualEl: HTMLInputElement | HTMLTextAreaElement | undefined = $state();
+  let suppressFocusOpen = false;
   const knownOptions = new SvelteMap<string, EntityOption>();
 
   // svelte-ignore state_referenced_locally (an entity picker never changes source after mount)
@@ -224,9 +227,53 @@
     activeIndex = -1;
   }
 
+  function focusInputWithoutOpening() {
+    if (!inputEl) return;
+    suppressFocusOpen = true;
+    inputEl.focus();
+    suppressFocusOpen = false;
+  }
+
+  async function enterManualMode() {
+    manual = true;
+    closeDropdown();
+    await tick();
+    manualEl?.focus();
+  }
+
+  async function exitManualMode() {
+    manual = false;
+    open = false;
+    await tick();
+    focusInputWithoutOpening();
+  }
+
+  function scrollActiveOptionIntoView() {
+    if (activeIndex < 0) return;
+    const optionEl = document.getElementById(optionId(activeIndex));
+    if (optionEl) {
+      optionEl.scrollIntoView?.({ block: 'nearest' });
+      return;
+    }
+    void tick().then(() => {
+      if (open && activeIndex >= 0) {
+        document.getElementById(optionId(activeIndex))?.scrollIntoView?.({ block: 'nearest' });
+      }
+    });
+  }
+
   function handleFocus() {
+    if (suppressFocusOpen) return;
     if (!disabled && !readonly && !showManual) {
       openDropdown();
+    }
+  }
+
+  function handleContainerKeyDown(event: KeyboardEvent) {
+    if (event.key === 'Escape' && open) {
+      event.preventDefault();
+      closeDropdown();
+      focusInputWithoutOpening();
     }
   }
 
@@ -288,6 +335,7 @@
       } else if (filteredOptions.length > 0) {
         activeIndex = (activeIndex + 1) % filteredOptions.length;
       }
+      scrollActiveOptionIntoView();
     } else if (event.key === 'ArrowUp') {
       event.preventDefault();
       if (!open) {
@@ -296,6 +344,7 @@
       } else if (filteredOptions.length > 0) {
         activeIndex = activeIndex <= 0 ? filteredOptions.length - 1 : activeIndex - 1;
       }
+      scrollActiveOptionIntoView();
     } else if (event.key === 'Enter') {
       if (open && activeIndex >= 0 && activeIndex < filteredOptions.length) {
         event.preventDefault();
@@ -306,16 +355,9 @@
           selectSingle(chosen.value);
         }
       }
-    } else if (event.key === 'Escape') {
-      if (open) {
-        event.preventDefault();
-        closeDropdown();
-      }
     } else if (event.key === 'Backspace' && multiple && search === '' && selectedValues.length > 0) {
       event.preventDefault();
       emitMultiple(selectedValues.slice(0, -1));
-    } else if (event.key === 'Tab') {
-      closeDropdown();
     }
   }
 
@@ -333,11 +375,13 @@
   const manualValue = $derived(multiple && values !== undefined ? formatDelimited(values) : value);
 </script>
 
-<div class="entity-picker" bind:this={container} onfocusout={handleFocusOut}>
+<!-- svelte-ignore a11y_no_static_element_interactions (Focusable controls inside the picker own keyboard interactions; Escape closes the open popover from any nested control.) -->
+<div class="entity-picker" bind:this={container} onfocusout={handleFocusOut} onkeydown={handleContainerKeyDown}>
   {#if showManual}
     <div class="manual-control">
       {#if multiple && delimiter === '\n'}
         <textarea
+          bind:this={manualEl}
           {id}
           {name}
           class="mono"
@@ -355,6 +399,7 @@
           onchange={handleManualInput}></textarea>
       {:else}
         <input
+          bind:this={manualEl}
           {id}
           {name}
           class="mono"
@@ -376,8 +421,7 @@
           type="button"
           class="picker-link"
           onclick={() => {
-            manual = false;
-            open = false;
+            void exitManualMode();
           }}
         >
           Choose from list
@@ -392,10 +436,10 @@
   {:else}
     <div class="combobox-shell" class:is-open={open} class:is-multiple={multiple} class:is-disabled={disabled}>
       {#if multiple && selectedValues.length > 0}
-        <div class="chip-list" aria-label="Selected items">
+        <div class="chip-list" role="list" aria-label="Selected items">
           {#each selectedValues as item (item)}
             {@const option = optionMap.get(item)}
-            <span class="chip">
+            <span class="chip" role="listitem">
               <span class="chip-label" class:mono={!option}>{option ? option.label : item}</span>
               {#if !disabled && !readonly}
                 <button
@@ -436,7 +480,7 @@
           spellcheck="false"
           aria-autocomplete="list"
           aria-expanded={open}
-          aria-controls={listboxId}
+          aria-controls={open ? listboxId : undefined}
           aria-activedescendant={open && activeIndex >= 0 && activeIndex < filteredOptions.length
             ? optionId(activeIndex)
             : undefined}
@@ -456,7 +500,10 @@
             class="picker-clear"
             aria-label="Clear selection"
             onmousedown={(event) => event.preventDefault()}
-            onclick={() => selectSingle('')}
+            onclick={() => {
+              selectSingle('');
+              focusInputWithoutOpening();
+            }}
           >
             ×
           </button>
@@ -495,6 +542,8 @@
           id={listboxId}
           class="picker-listbox"
           role="listbox"
+          tabindex="-1"
+          aria-label={emptyLabel || 'Options'}
           aria-multiselectable={multiple || undefined}
           onscroll={handleListboxScroll}
         >
@@ -558,8 +607,7 @@
             class="picker-link"
             onmousedown={(event) => event.preventDefault()}
             onclick={() => {
-              manual = true;
-              closeDropdown();
+              void enterManualMode();
             }}
           >
             Paste an ID instead
@@ -749,6 +797,7 @@
     margin: 0;
     padding: 0.25rem 0;
     overflow-y: auto;
+    scroll-padding-block: 0.25rem;
     list-style: none;
   }
 
@@ -829,5 +878,13 @@
 
   .picker-error {
     margin-top: 0.375rem;
+  }
+
+  @media (forced-colors: active) {
+    .combobox-shell.is-multiple:focus-within,
+    .picker-option.is-active {
+      outline: 2px solid Highlight;
+      outline-offset: -2px;
+    }
   }
 </style>

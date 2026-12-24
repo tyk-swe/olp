@@ -8,6 +8,7 @@
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
+  import Menu from '#lib/components/Menu.svelte';
 
   import { confirmAction } from '#lib/components/confirm.js';
   import { useMutation } from '#lib/editing/action.svelte.js';
@@ -221,13 +222,12 @@
   label="Routes"
   loading="Loading published routes…"
   columns={[
-    'Public slug',
+    { label: 'Public slug', class: 'route-slug-col' },
     'Status',
     'Latest revision',
     'Operations',
     'Targets',
     'Activated',
-    'Created by',
     { label: 'Actions', hidden: true }
   ]}
   emptyTitle={filtering ? 'No matching routes' : 'No published routes'}
@@ -246,11 +246,12 @@
   {/snippet}
   {#snippet row(item)}
     {@const retiringCount = retiringTargets(item.latest_revision.targets)}
-    <td>
+    {@const isActive = item.state === 'active'}
+    <td class="route-slug-col">
       <strong><code>{item.slug}</code></strong><br />
       <small>{item.project_name ?? 'Installation-wide'}</small>
     </td>
-    <td><StatusBadge tone={item.state === 'active' ? 'success' : 'neutral'} label={stateTitle(item.state)} /></td>
+    <td><StatusBadge tone={isActive ? 'success' : 'neutral'} label={stateTitle(item.state)} /></td>
     <td>
       Revision {item.latest_revision.revision}<br />
       <small>{item.revision_count} total</small>
@@ -262,38 +263,42 @@
           label={`${retiringCount} retiring`}
         />{/if}
     </td>
-    <td>{formatDate(item.latest_revision.activated_at)}</td>
-    <td>{item.created_by_email ?? 'A removed account'}</td>
+    <td>
+      {formatDate(item.latest_revision.activated_at)}<br />
+      <small>{item.created_by_email ?? 'A removed account'}</small>
+    </td>
     <td>
       <div class="row-actions">
-        {#if canTestPlayground && item.state === 'active'}
+        {#if isActive && canManage}
+          <a class="button button-secondary button-sm" href={resolve(`routes/${item.id}`)}>Edit</a>
+          <Menu label={`Actions for ${item.slug}`}>
+            {#if canTestPlayground}
+              <a href={`${resolve('playground')}?route=${encodeURIComponent(item.slug)}`}>Test in Playground</a>
+            {/if}
+            <a href={resolve(`routes/new?clone=${encodeURIComponent(item.id)}`)}>Clone</a>
+            <a href={resolve(`routes/${item.id}/revisions`)}>History</a>
+            <hr />
+            <button
+              type="button"
+              class="danger"
+              disabled={retiring !== null || activeRoutes.isPlaceholderData}
+              onclick={() => retire(item)}
+            >
+              {retiring === item.id ? 'Retiring…' : 'Retire'}
+            </button>
+          </Menu>
+        {:else if isActive && canTestPlayground}
           <a
             class="button button-secondary button-sm"
             href={`${resolve('playground')}?route=${encodeURIComponent(item.slug)}`}
           >
             Test in Playground
           </a>
-        {/if}
-        {#if canManage && item.state === 'active'}
-          <a class="button button-secondary button-sm" href={resolve(`routes/${item.id}`)}>Edit</a>
-          <a
-            class="button button-secondary button-sm"
-            href={resolve(`routes/new?clone=${encodeURIComponent(item.id)}`)}
-          >
-            Clone
-          </a>
-        {/if}
-        <a class="button button-secondary button-sm" href={resolve(`routes/${item.id}/revisions`)}> History </a>
-        {#if canManage && item.state === 'active'}
-          <Button
-            variant="danger"
-            small
-            busy={retiring === item.id}
-            disabled={retiring !== null || activeRoutes.isPlaceholderData}
-            onclick={() => retire(item)}
-          >
-            {retiring === item.id ? 'Retiring…' : 'Retire'}
-          </Button>
+          <Menu label={`Actions for ${item.slug}`}>
+            <a href={resolve(`routes/${item.id}/revisions`)}>History</a>
+          </Menu>
+        {:else}
+          <a class="button button-secondary button-sm" href={resolve(`routes/${item.id}/revisions`)}>History</a>
         {/if}
       </div>
     </td>
@@ -352,10 +357,28 @@
     max-width: 24rem;
   }
 
+  .route-slug-col,
+  :global(.data-table th.route-slug-col) {
+    min-width: 15rem;
+  }
+
+  .route-slug-col code {
+    overflow-wrap: break-word;
+    word-break: normal;
+  }
+
   .row-actions {
     display: flex;
     flex-wrap: nowrap;
+    align-items: center;
     justify-content: flex-end;
     gap: 0.375rem;
+  }
+
+  @media (max-width: 40rem) {
+    .route-slug-col,
+    :global(.data-table th.route-slug-col) {
+      min-width: 0;
+    }
   }
 </style>

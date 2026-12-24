@@ -6,8 +6,16 @@
     open = false,
     defer = true,
     opened = $bindable(untrack(() => open)),
+    badge,
     children
-  }: { label?: string; open?: boolean; defer?: boolean; opened?: boolean; children: Snippet } = $props();
+  }: {
+    label?: string;
+    open?: boolean;
+    defer?: boolean;
+    opened?: boolean;
+    badge?: Snippet;
+    children: Snippet;
+  } = $props();
 
   $effect(() => {
     if (open) opened = true;
@@ -21,7 +29,9 @@
     if (event.currentTarget.open) opened = true;
   }}
 >
-  <summary>{label}</summary>
+  <summary>
+    {label}{#if badge}{@render badge()}{/if}
+  </summary>
   {#if !defer || open || opened}<div class="content">{@render children()}</div>{/if}
 </details>
 

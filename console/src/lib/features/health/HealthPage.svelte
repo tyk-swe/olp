@@ -1,16 +1,16 @@
 <script lang="ts">
-  import Button from '#lib/components/Button.svelte';
+  import LiveRefreshControl from '#lib/components/LiveRefreshControl.svelte';
   import QueryError from '#lib/components/QueryError.svelte';
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
-  import { healthQueries } from '#lib/features/health/api.js';
+  import { HEALTH_POLL_INTERVAL, healthQueries } from '#lib/features/health/api.js';
   import { createQuery } from '@tanstack/svelte-query';
   import { emptyCursorHistory } from '#lib/listing/pagination.js';
   import { errorMessage } from '#lib/management/http.js';
-  import { formatDate, formatTime } from '#lib/format.js';
+  import { formatDate } from '#lib/format.js';
   import GatewayEpochsPanel from '#lib/features/health/GatewayEpochsPanel.svelte';
   import ProviderHealthPanel from '#lib/features/health/ProviderHealthPanel.svelte';
   import ReadinessPanels from '#lib/features/health/ReadinessPanels.svelte';
@@ -24,12 +24,16 @@
   const generationPagination = $state(emptyCursorHistory());
   const epochPagination = $state(emptyCursorHistory());
   let windowMinutes = $state(15);
+  let paused = $state(false);
+  const pollInterval = $derived<number | false>(paused ? false : HEALTH_POLL_INTERVAL);
 
-  const readiness = createQuery(healthQueries.readiness);
-  const providers = createQuery(() => healthQueries.providers(windowMinutes));
-  const persistence = createQuery(() => healthQueries.persistence(persistenceAllowed));
-  const generations = createQuery(() => healthQueries.generations(generationPagination.cursor, access.globalScope));
-  const epochs = createQuery(() => healthQueries.epochs(epochPagination.cursor, epochsAllowed));
+  const readiness = createQuery(() => healthQueries.readiness(pollInterval));
+  const providers = createQuery(() => healthQueries.providers(windowMinutes, pollInterval));
+  const persistence = createQuery(() => healthQueries.persistence(persistenceAllowed, pollInterval));
+  const generations = createQuery(() =>
+    healthQueries.generations(generationPagination.cursor, access.globalScope, pollInterval)
+  );
+  const epochs = createQuery(() => healthQueries.epochs(epochPagination.cursor, epochsAllowed, pollInterval));
 
   const panels = $derived([
     readiness,
@@ -45,7 +49,7 @@
   });
 
   function refresh() {
-    for (const panel of panels) void panel.refetch();
+    return Promise.all(panels.map((panel) => panel.refetch()));
   }
 </script>
 
@@ -53,14 +57,15 @@
 
 <PageHeader title="Health">
   {#snippet actions()}
-    <Button onclick={refresh} busy={fetching}>Refresh</Button>
+    <LiveRefreshControl
+      bind:paused
+      intervalMs={HEALTH_POLL_INTERVAL}
+      refreshing={fetching}
+      lastUpdatedAt={checkedAt}
+      onRefresh={refresh}
+    />
   {/snippet}
 </PageHeader>
-<p class="inline-status" aria-live="polite">
-  Refreshes every 15 seconds.{checkedAt ? ` Last checked ${formatTime(checkedAt)}.` : ''}{fetching
-    ? ' Checking now…'
-    : ''}
-</p>
 
 {#if readiness.isError}
   <div class="health-problem">

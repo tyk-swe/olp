@@ -64,11 +64,6 @@ func (p *Peers) ValidateCard(ctx context.Context, definition agent.Definition) e
 	return err
 }
 
-func ValidateCard(ctx context.Context, policy *egress.Policy, definition agent.Definition, credential []byte) error {
-	_, err := loadCard(ctx, policy, definition, credential)
-	return err
-}
-
 func (p *Peers) Open(ctx context.Context, definition agent.Definition, oauth []byte, validateCard bool) (agents.Peer, error) {
 	if !supportedProtocol(definition.Protocol) || p.egress == nil {
 		return nil, agents.ErrInternal

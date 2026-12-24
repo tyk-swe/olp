@@ -2,9 +2,12 @@ package probes
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/tyk-swe/olp/internal/domain/protocols"
@@ -23,6 +26,8 @@ const (
 	probeTick = 15 * time.Second
 	// probeDeadline bounds one probe, below any route deadline.
 	probeDeadline = 30 * time.Second
+	// defaultProbeConcurrency caps concurrent probe workers when Concurrency is unset.
+	defaultProbeConcurrency = 8
 )
 
 // probeTarget is one provider model a route serves through a connection that
@@ -50,11 +55,28 @@ var probeRequests = map[string]struct {
 }
 
 type Prober struct {
-	Generate  func(context.Context, *release.Release, routing.Route, *wire.Request) kernel.ProbeAttempt
-	Now       func() time.Time
-	Log       *slog.Logger
-	Runtime   kernel.Runtime
-	Admission *quota.Admission
+	Generate    func(context.Context, *release.Release, routing.Route, *wire.Request) kernel.ProbeAttempt
+	Now         func() time.Time
+	Log         *slog.Logger
+	Runtime     kernel.Runtime
+	Admission   *quota.Admission
+	Concurrency int
+
+	deadline time.Duration
+}
+
+func (p Prober) concurrency() int {
+	if p.Concurrency > 0 {
+		return p.Concurrency
+	}
+	return defaultProbeConcurrency
+}
+
+func (p Prober) probeTimeout() time.Duration {
+	if p.deadline > 0 {
+		return p.deadline
+	}
+	return probeDeadline
 }
 
 // Run probes every target whose connection enables probing, each
@@ -87,28 +109,58 @@ func (p Prober) probeDue(ctx context.Context) (int, error) {
 	if release == nil || release.Snapshot() == nil {
 		return 0, nil
 	}
-	limiter := p.Admission.Fleet()
-	probed := 0
-	for _, target := range probeTargets(release.Snapshot()) {
-		call, cancel := context.WithTimeout(ctx, quota.ReserveTimeout)
-		claimed, err := limiter.ClaimProbe(call, target.key(), target.interval)
-		cancel()
-		if err != nil {
-			return probed, err
-		}
-		if !claimed {
-			continue
-		}
-		result, ok := p.probe(ctx, release, target)
-		if !ok {
-			continue
-		}
-		probed++
-		if err := p.shareProbe(ctx, limiter, target, result); err != nil {
-			return probed, err
-		}
+	targets := probeTargets(release.Snapshot())
+	if len(targets) == 0 {
+		return 0, nil
 	}
-	return probed, nil
+	limiter := p.Admission.Fleet()
+	workers := min(p.concurrency(), len(targets))
+	var (
+		next   atomic.Int64
+		probed atomic.Int64
+		errMu  sync.Mutex
+		errs   []error
+		wg     sync.WaitGroup
+	)
+	recordErr := func(err error) {
+		errMu.Lock()
+		errs = append(errs, err)
+		errMu.Unlock()
+	}
+	for range workers {
+		wg.Go(func() {
+			for {
+				if ctx.Err() != nil {
+					return
+				}
+				idx := int(next.Add(1) - 1)
+				if idx >= len(targets) {
+					return
+				}
+				target := targets[idx]
+				call, cancel := context.WithTimeout(ctx, quota.ReserveTimeout)
+				claimed, err := limiter.ClaimProbe(call, target.key(), target.interval)
+				cancel()
+				if err != nil {
+					recordErr(err)
+					continue
+				}
+				if !claimed {
+					continue
+				}
+				result, ok := p.probe(ctx, release, target)
+				if !ok || ctx.Err() != nil {
+					continue
+				}
+				probed.Add(1)
+				if err := p.shareProbe(ctx, limiter, target, result); err != nil {
+					recordErr(err)
+				}
+			}
+		})
+	}
+	wg.Wait()
+	return int(probed.Load()), errors.Join(errs...)
 }
 
 // probeTargets lists the probe-enabled provider models in route order. A
@@ -167,7 +219,9 @@ func (s Prober) probe(ctx context.Context, release *release.Release, target prob
 	route.MaxAttempts = 1
 	route.OverallTimeout = min(route.OverallTimeout, probeDeadline.Milliseconds())
 	route.Behavior = routing.Behavior{Budget: route.Budget}
-	attempt := s.Generate(ctx, release, route, parsed)
+	probeCtx, cancel := context.WithTimeout(ctx, s.probeTimeout())
+	defer cancel()
+	attempt := s.Generate(probeCtx, release, route, parsed)
 	if e := attempt.Unplanned; e != nil {
 		s.Log.Info("health probe not planned", "provider_id", target.provider, "route", route.Slug, "code", e.Code)
 	}
