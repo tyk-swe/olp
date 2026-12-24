@@ -21,7 +21,6 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
-	"github.com/tyk-swe/olp/internal/gateway/ingress"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/limits/admission"
@@ -323,80 +322,112 @@ func (s *Service) Store(c *State, operation string, facts []events.AttemptFact, 
 // Semantic matching varies only the final user text; everything else, including
 // a multi-turn prefix, tools, and output controls, remains in the exact bucket.
 func semanticInput(doc oif.Document, multiturn bool) ([]byte, string, bool) {
-	var root map[string]json.RawMessage
-	if json.Unmarshal(doc.Bytes(), &root) != nil {
+	if !doc.Valid() {
+		return nil, "", false
+	}
+	root := doc.Root()
+	if root.Kind() != oif.Object {
 		return nil, "", false
 	}
 	if !multiturn {
-		if _, ok := root["tools"]; ok {
+		if _, ok := root.Lookup("tools"); ok {
 			return nil, "", false
 		}
-		if _, ok := root["functions"]; ok {
+		if _, ok := root.Lookup("functions"); ok {
 			return nil, "", false
 		}
 	}
 	field := "messages"
-	if _, ok := root[field]; !ok {
+	val, ok := root.Lookup(field)
+	if !ok {
 		field = "input"
-		if _, ok := root[field]; !ok {
+		val, ok = root.Lookup(field)
+		if !ok {
 			field = "contents"
-		}
-	}
-	var scalar string
-	if field == "input" && json.Unmarshal(root[field], &scalar) == nil && scalar != "" {
-		root[field] = json.RawMessage(`""`)
-		raw, _ := json.Marshal(root)
-		d, err := ingress.ParseJSON(raw, doc.Limits())
-		if err != nil {
-			return nil, "", false
-		}
-		return canonical.Encode(d.Root()), scalar, true
-	}
-
-	var messages []map[string]json.RawMessage
-	if json.Unmarshal(root[field], &messages) != nil || len(messages) == 0 {
-		return nil, "", false
-	}
-	if !multiturn {
-		for _, message := range messages[:len(messages)-1] {
-			if role := string(message["role"]); role != `"system"` && role != `"developer"` {
+			val, ok = root.Lookup(field)
+			if !ok {
 				return nil, "", false
 			}
 		}
 	}
-	last := messages[len(messages)-1]
-	if string(last["role"]) != `"user"` {
+	if field == "input" && val.Kind() == oif.String {
+		scalar, ok := val.Text()
+		if !ok || scalar == "" {
+			return nil, "", false
+		}
+		return canonical.EncodeReplacing(root, val, ""), scalar, true
+	}
+
+	if val.Kind() != oif.Array || val.Len() == 0 {
 		return nil, "", false
 	}
-	var text string
+	n := val.Len()
+	for i := range n - 1 {
+		msg := val.Elem(i)
+		if msg.Kind() != oif.Object {
+			return nil, "", false
+		}
+		if !multiturn {
+			roleVal, ok := msg.Lookup("role")
+			if !ok {
+				return nil, "", false
+			}
+			role, ok := roleVal.Chars()
+			if !ok || (role != "system" && role != "developer") {
+				return nil, "", false
+			}
+		}
+	}
+	last := val.Elem(n - 1)
+	if last.Kind() != oif.Object {
+		return nil, "", false
+	}
+	roleVal, ok := last.Lookup("role")
+	if !ok {
+		return nil, "", false
+	}
+	if role, ok := roleVal.Chars(); !ok || role != "user" {
+		return nil, "", false
+	}
 	contentField := "content"
 	if field == "contents" {
 		contentField = "parts"
 	}
-	if json.Unmarshal(last[contentField], &text) != nil {
-		var blocks []map[string]json.RawMessage
-		if json.Unmarshal(last[contentField], &blocks) != nil || len(blocks) != 1 {
-			return nil, "", false
-		}
-		kind := string(blocks[0]["type"])
-		if kind != "" && kind != `"text"` && kind != `"input_text"` || json.Unmarshal(blocks[0]["text"], &text) != nil {
-			return nil, "", false
-		}
-		blocks[0]["text"] = json.RawMessage(`""`)
-		last[contentField], _ = json.Marshal(blocks)
-	} else {
-		last[contentField] = json.RawMessage(`""`)
-	}
-	if text == "" {
+	content, ok := last.Lookup(contentField)
+	if !ok {
 		return nil, "", false
 	}
-	root[field], _ = json.Marshal(messages)
-	raw, _ := json.Marshal(root)
-	context, err := ingress.ParseJSON(raw, doc.Limits())
-	if err != nil {
+	var target oif.Value
+	switch content.Kind() {
+	case oif.String:
+		target = content
+	case oif.Array:
+		if content.Len() != 1 {
+			return nil, "", false
+		}
+		block := content.Elem(0)
+		if block.Kind() != oif.Object {
+			return nil, "", false
+		}
+		if kindVal, hasType := block.Lookup("type"); hasType {
+			kind, ok := kindVal.Chars()
+			if !ok || (kind != "text" && kind != "input_text") {
+				return nil, "", false
+			}
+		}
+		textVal, ok := block.Lookup("text")
+		if !ok || textVal.Kind() != oif.String {
+			return nil, "", false
+		}
+		target = textVal
+	default:
 		return nil, "", false
 	}
-	return canonical.Encode(context.Root()), text, true
+	text, ok := target.Text()
+	if !ok || text == "" {
+		return nil, "", false
+	}
+	return canonical.EncodeReplacing(root, target, ""), text, true
 }
 
 func PromptKey(route *routing.Route, project, key string, attribution map[string]string) string {

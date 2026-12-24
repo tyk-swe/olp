@@ -409,14 +409,6 @@ func jsonSchemaFormat(v json.RawMessage) (Object, error) {
 	}
 }
 
-func StructuredOutputRequested(r *wire.Request) bool {
-	if r == nil {
-		return false
-	}
-	format, err := object(r.Field("response_format"))
-	return err == nil && str(format["type"]) == "json_schema"
-}
-
 func mergeDefaultsTracked(fields, defaults Object, applied *[]oif.Provenance) {
 	record := func(path string) {
 		if applied != nil {

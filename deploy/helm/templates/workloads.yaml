@@ -12,19 +12,25 @@
 {{- fail "config.httpConnectionDrainTimeoutSeconds must be less than terminationGracePeriodSeconds minus preStopDelaySeconds" -}}
 {{- end -}}
 {{- $shutdownRaw := trim $root.Values.config.shutdownTimeout -}}
-{{- $shutdownSeconds := 0 -}}
-{{- if hasSuffix "m" $shutdownRaw -}}
-{{- $shutdownSeconds = mul (int (trimSuffix "m" $shutdownRaw)) 60 -}}
+{{- $shutdownMillis := int64 0 -}}
+{{- if hasSuffix "ms" $shutdownRaw -}}
+{{- $shutdownMillis = int64 (trimSuffix "ms" $shutdownRaw) -}}
+{{- else if hasSuffix "m" $shutdownRaw -}}
+{{- $shutdownMillis = mul (int64 (trimSuffix "m" $shutdownRaw)) 60000 -}}
+{{- else if hasSuffix "s" $shutdownRaw -}}
+{{- $shutdownMillis = mul (int64 (trimSuffix "s" $shutdownRaw)) 1000 -}}
 {{- else -}}
-{{- $shutdownSeconds = int (trimSuffix "s" $shutdownRaw) -}}
+{{- fail "config.shutdownTimeout must use ms, s, or m units" -}}
 {{- end -}}
-{{- if or (lt $shutdownSeconds 1) (gt $shutdownSeconds 600) -}}
-{{- fail "config.shutdownTimeout must be between 1s and 10m" -}}
+{{- if or (lt $shutdownMillis 1) (gt $shutdownMillis 600000) -}}
+{{- fail "config.shutdownTimeout must be between 1ms and 10m" -}}
 {{- end -}}
-{{- if lt $shutdownSeconds (int $root.Values.config.httpConnectionDrainTimeoutSeconds) -}}
+{{- $drainMillis := mul (int64 $root.Values.config.httpConnectionDrainTimeoutSeconds) 1000 -}}
+{{- if lt $shutdownMillis $drainMillis -}}
 {{- fail "config.shutdownTimeout must be at least config.httpConnectionDrainTimeoutSeconds" -}}
 {{- end -}}
-{{- if ge $shutdownSeconds (sub (int $root.Values.terminationGracePeriodSeconds) (int $root.Values.preStopDelaySeconds)) -}}
+{{- $remainingGraceMillis := mul (sub (int64 $root.Values.terminationGracePeriodSeconds) (int64 $root.Values.preStopDelaySeconds)) 1000 -}}
+{{- if ge $shutdownMillis $remainingGraceMillis -}}
 {{- fail "config.shutdownTimeout must be less than terminationGracePeriodSeconds minus preStopDelaySeconds" -}}
 {{- end -}}
 {{- if gt (int64 $root.Values.config.httpMaxMediaBodyBytes) (div (int64 $root.Values.mediaSpool.capacityBytes) 2) -}}
