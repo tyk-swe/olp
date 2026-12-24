@@ -1,5 +1,6 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
+  import Callout from '#lib/components/Callout.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
@@ -20,9 +21,14 @@
     type PricingSourceRefresh,
     type PricingSourceSnapshot
   } from './pricingSources.js';
-  import { pricingKeys } from './pricing.js';
-  import { formatDate } from '#lib/format.js';
-  import { sourceAddress, sourceFormatLabel } from './pricingSourcePresentation.js';
+  import { listPricing, pricingKeys } from './pricing.js';
+  import {
+    activeRevisionBanner,
+    formatSyncTiming,
+    sourceAddress,
+    sourceFormatLabel,
+    syncScheduleOptions
+  } from './pricingSourcePresentation.js';
 
   import { useAction, useMutation } from '#lib/editing/action.svelte.js';
   import { holdsIncompleteDateTime } from '#lib/editing/dateInput.js';
@@ -35,12 +41,14 @@
   const create = useMutation();
   const publish = useMutation<PublicationField>();
   const editAction = useAction();
+  const scheduleAction = useAction();
   const toggleAction = useAction();
   const refreshAction = useAction();
 
   const queryClient = useQueryClient();
   const access = useRole();
   const canEdit = $derived(access.allows('POST /api/v1/pricing/sources'));
+  const canViewRevisions = $derived(access.allows('GET /api/v1/pricing/revisions'));
 
   const sources = createQuery(() => ({
     queryKey: pricingKeys.sources(),
@@ -51,15 +59,46 @@
     queryFn: ({ signal }) => getReferenceCatalog(signal),
     staleTime: Infinity
   }));
+  const latestRevisions = createQuery(() => ({
+    queryKey: pricingKeys.page(undefined),
+    enabled: canViewRevisions,
+    queryFn: ({ signal }) => listPricing(undefined, signal)
+  }));
+
+  const latestRevision = $derived(latestRevisions.data?.items[0]);
 
   let createName = $state('');
-  let createFormat = $state<PricingSourceFormat>('prices');
+  let createFormat = $state<PricingSourceFormat>('catalog');
   let createUrl = $state('');
 
   let editing = $state.raw<PricingSource | null>(null);
   let editName = $state('');
   let editUrl = $state('');
   let editEnabled = $state(true);
+
+  type ScheduleDraft = { etag: string; interval: string; autoPublish: boolean };
+  let scheduleDrafts = $state<Record<string, ScheduleDraft>>({});
+
+  function scheduleFor(source: PricingSource): ScheduleDraft {
+    const existing = scheduleDrafts[source.id];
+    if (existing && existing.etag === source.etag) return existing;
+    return {
+      etag: source.etag,
+      interval: source.sync_interval_seconds != null ? String(source.sync_interval_seconds) : '',
+      autoPublish: Boolean(source.auto_publish)
+    };
+  }
+
+  function setScheduleInterval(source: PricingSource, interval: string) {
+    const current = scheduleFor(source);
+    scheduleDrafts = { ...scheduleDrafts, [source.id]: { ...current, interval } };
+  }
+
+  function toggleAutoPublish(source: PricingSource) {
+    const current = scheduleFor(source);
+    scheduleDrafts = { ...scheduleDrafts, [source.id]: { ...current, autoPublish: !current.autoPublish } };
+  }
+
   // A price list needs a URL; a catalog source without one reads the
   // catalog bundled with this release.
   const createReady = $derived(Boolean(createName.trim()) && (createFormat === 'catalog' || Boolean(createUrl.trim())));
@@ -71,13 +110,21 @@
   let publishOverrides = $state('');
   let panel = $state<HTMLElement>();
 
-  const busy = $derived(editAction.key || toggleAction.key || refreshAction.key || publish.key || '');
+  const busy = $derived(
+    editAction.key || scheduleAction.key || toggleAction.key || refreshAction.key || publish.key || ''
+  );
   const error = $derived(
-    create.error || editAction.error || toggleAction.error || refreshAction.error || publish.error
+    create.error ||
+      editAction.error ||
+      scheduleAction.error ||
+      toggleAction.error ||
+      refreshAction.error ||
+      publish.error
   );
   function clearErrors() {
     create.dismiss();
     editAction.reset();
+    scheduleAction.reset();
     toggleAction.reset();
     refreshAction.reset();
     publish.dismiss();
@@ -99,7 +146,7 @@
       (input, requestId) => createPricingSource(input, requestId),
       async () => {
         createName = createUrl = '';
-        createFormat = 'prices';
+        createFormat = 'catalog';
         notify('Pricing source created.');
         await queryClient.invalidateQueries({ queryKey: pricingKeys.sources() }, { throwOnError: true });
       },
@@ -137,6 +184,23 @@
     await queryClient.invalidateQueries({ queryKey: pricingKeys.sources() });
   }
 
+  async function saveSchedule(source: PricingSource) {
+    if (!canEdit || busy) return;
+    const draft = scheduleFor(source);
+    const intervalSeconds = draft.interval === '' ? null : Number(draft.interval);
+    await scheduleAction.run(
+      () => updatePricingSource(source, { sync_interval_seconds: intervalSeconds, auto_publish: draft.autoPublish }),
+      () => {
+        const next = { ...scheduleDrafts };
+        delete next[source.id];
+        scheduleDrafts = next;
+        notify('Sync schedule saved.');
+      },
+      { key: source.id, failure: (cause) => updateError(cause) }
+    );
+    await queryClient.invalidateQueries({ queryKey: pricingKeys.sources() });
+  }
+
   async function toggle(source: PricingSource) {
     if (!canEdit || busy) return;
     await toggleAction.run(() => updatePricingSource(source, { enabled: !source.enabled }), undefined, {
@@ -159,6 +223,7 @@
             ? `${summary} ${result.skipped.length} catalog prices name a vendor or operation this release does not know and were skipped.`
             : summary
         );
+        await queryClient.invalidateQueries({ queryKey: pricingKeys.sources() });
       },
       { key: source.id, failure: (cause) => errorMessage(cause, 'The pricing source could not be fetched.') }
     );
@@ -198,21 +263,9 @@
   }
 </script>
 
-<section aria-labelledby="pricing-sources-title" bind:this={panel}>
+<section class="sources-panel" aria-labelledby="pricing-sources-title" bind:this={panel}>
   <h2 class="sr-only" id="pricing-sources-title">Pricing sources</h2>
   <FormErrorSummary message={error} />
-
-  {#if canEdit}
-    <PricingSourceCreateForm
-      bind:name={createName}
-      bind:format={createFormat}
-      bind:url={createUrl}
-      ready={createReady}
-      busy={create.busy}
-      catalog={referenceCatalog.data}
-      onSubmit={submitCreate}
-    />
-  {/if}
 
   <QueryView
     query={sources}
@@ -226,6 +279,9 @@
     <div class="source-list">
       {#each sources.data ?? [] as source (source.id)}
         {@const fetched = refreshed[source.id]}
+        {@const draft = scheduleFor(source)}
+        {@const activeBanner = activeRevisionBanner(source, latestRevision, referenceCatalog.data)}
+        {@const scheduleChoices = syncScheduleOptions(source.sync_interval_seconds)}
         <article class="card source-row">
           {#if editing?.id === source.id}
             <PricingSourceEditForm
@@ -240,22 +296,24 @@
           {:else}
             <div class="source-head">
               <div>
-                <strong>{source.name}</strong>
-                <small>{sourceFormatLabel(source)}</small>
+                <div class="source-title-row">
+                  <strong>{source.name}</strong>
+                  <span class="format-pill">{sourceFormatLabel(source)}</span>
+                  {#if !source.enabled}
+                    <span class="format-pill muted-pill">Disabled</span>
+                  {/if}
+                </div>
                 <small class="mono">{sourceAddress(source)}</small>
-                <small>
-                  {source.enabled ? 'Enabled' : 'Disabled'} · updated {formatDate(source.updated_at)}
-                </small>
               </div>
               {#if canEdit}
                 <div class="row-actions">
                   <Button
                     small
-                    busy={busy === source.id}
-                    disabled={Boolean(busy) && busy !== source.id}
+                    busy={refreshAction.key === source.id}
+                    disabled={Boolean(busy) && refreshAction.key !== source.id}
                     onclick={() => refresh(source)}
                   >
-                    {busy === source.id ? 'Fetching…' : 'Refresh'}
+                    {refreshAction.key === source.id ? 'Fetching…' : 'Refresh'}
                   </Button>
                   <Button variant="quiet" small disabled={Boolean(busy)} onclick={() => startEdit(source)}>Edit</Button>
                   <Button variant="quiet" small disabled={Boolean(busy)} onclick={() => toggle(source)}>
@@ -264,6 +322,80 @@
                 </div>
               {/if}
             </div>
+
+            {#if activeBanner}
+              <div class="status-banner" role="status">
+                {activeBanner}
+              </div>
+            {/if}
+
+            {#if source.last_sync_status === 'error' && source.last_sync_error}
+              <Callout tone="danger" title="Last sync failed">
+                {source.last_sync_error}
+              </Callout>
+            {/if}
+
+            <div class="sync-bar">
+              <div class="sync-controls">
+                <div class="sync-field">
+                  <label class="sync-label" for={`sync-schedule-${source.id}`}>Sync schedule</label>
+                  <select
+                    id={`sync-schedule-${source.id}`}
+                    class="sync-select"
+                    value={draft.interval}
+                    disabled={!canEdit || scheduleAction.key === source.id}
+                    onchange={(e) => setScheduleInterval(source, (e.currentTarget as HTMLSelectElement).value)}
+                  >
+                    {#each Object.entries(scheduleChoices) as [value, label] (value)}
+                      <option {value}>{label}</option>
+                    {/each}
+                  </select>
+                </div>
+
+                <div class="auto-publish-control">
+                  <button
+                    type="button"
+                    role="switch"
+                    class="switch-track"
+                    class:checked={draft.autoPublish}
+                    aria-checked={draft.autoPublish}
+                    aria-label={source.format === 'catalog'
+                      ? `Auto-publish verified updates for ${source.name}`
+                      : `Auto-publish updates for ${source.name}`}
+                    disabled={!canEdit || scheduleAction.key === source.id}
+                    onclick={() => toggleAutoPublish(source)}
+                  >
+                    <span class="switch-knob" aria-hidden="true"></span>
+                  </button>
+                  <div class="auto-publish-copy">
+                    <span class="sync-label">
+                      {source.format === 'catalog' ? 'Auto-publish verified updates' : 'Auto-publish updates'}
+                    </span>
+                    <small>
+                      {source.format === 'catalog'
+                        ? 'Publishes automatically when signature and publish date advance'
+                        : 'Unsigned external price list — enable only if you trust this URL'}
+                    </small>
+                  </div>
+                </div>
+              </div>
+
+              <div class="sync-meta-actions">
+                <span class="mono sync-timing">{formatSyncTiming(source)}</span>
+                {#if canEdit}
+                  <Button
+                    variant="primary"
+                    small
+                    busy={scheduleAction.key === source.id}
+                    disabled={Boolean(busy) && scheduleAction.key !== source.id}
+                    onclick={() => saveSchedule(source)}
+                  >
+                    {scheduleAction.key === source.id ? 'Saving…' : 'Save schedule'}
+                  </Button>
+                {/if}
+              </div>
+            </div>
+
             <PricingSourceSnapshots
               {fetched}
               snapshots={snapshots[source.id] ?? []}
@@ -282,17 +414,32 @@
       {/each}
     </div>
   </QueryView>
+
+  {#if canEdit}
+    <PricingSourceCreateForm
+      bind:name={createName}
+      bind:format={createFormat}
+      bind:url={createUrl}
+      ready={createReady}
+      busy={create.busy}
+      catalog={referenceCatalog.data}
+      onSubmit={submitCreate}
+    />
+  {/if}
 </section>
 
 <style>
+  .sources-panel {
+    display: grid;
+    gap: 1.5rem;
+  }
   .source-list {
     display: grid;
-    gap: 0.75rem;
-    margin-top: 1.5rem;
+    gap: 1rem;
   }
   .source-row {
     display: grid;
-    gap: 0.75rem;
+    gap: 1rem;
     padding: var(--pad-card);
   }
   .source-head {
@@ -305,8 +452,29 @@
   .source-head > div:first-child {
     display: grid;
     min-width: 0;
-    gap: 0.2rem;
+    gap: 0.35rem;
     overflow-wrap: anywhere;
+  }
+  .source-title-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+  }
+  .format-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.125rem 0.5rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm, 0.25rem);
+    background: var(--surface-subtle);
+    color: var(--foreground-muted);
+    font-size: var(--text-caption);
+    font-weight: 500;
+    line-height: 1.4;
+  }
+  .muted-pill {
+    opacity: 0.8;
   }
   .source-head small {
     color: var(--foreground-muted);
@@ -316,5 +484,107 @@
     display: flex;
     flex-wrap: wrap;
     gap: var(--space-tight);
+  }
+  .status-banner {
+    padding: 0.625rem 0.875rem;
+    border: 1px solid color-mix(in srgb, var(--success) 30%, transparent);
+    border-radius: var(--radius-card);
+    background: var(--success-soft);
+    color: var(--success);
+    font-size: var(--text-body-sm);
+    font-weight: 500;
+  }
+  .sync-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding-top: 1rem;
+    border-top: 1px solid var(--border-hairline);
+  }
+  .sync-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 1.25rem;
+  }
+  .sync-field {
+    display: grid;
+    gap: 0.25rem;
+  }
+  .sync-label {
+    display: block;
+    color: var(--foreground);
+    font-size: var(--text-caption);
+    font-weight: 500;
+  }
+  .sync-select {
+    min-width: 10.5rem;
+    padding: 0.375rem 0.625rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-control, 0.5rem);
+    background: var(--surface);
+    color: var(--foreground);
+    font-size: var(--text-body-sm);
+  }
+  .auto-publish-control {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.625rem;
+    max-width: 22rem;
+    padding-top: 0.125rem;
+  }
+  .auto-publish-copy {
+    display: grid;
+    gap: 0.125rem;
+  }
+  .auto-publish-copy small {
+    color: var(--foreground-muted);
+    font-size: var(--text-caption);
+    line-height: 1.35;
+  }
+  .switch-track {
+    position: relative;
+    display: inline-flex;
+    flex-shrink: 0;
+    width: 2.25rem;
+    height: 1.25rem;
+    margin-top: 0.125rem;
+    padding: 0.125rem;
+    border: 0;
+    border-radius: 9999px;
+    background: var(--border);
+    cursor: pointer;
+    transition: background-color 150ms ease;
+  }
+  .switch-track.checked {
+    background: var(--foreground);
+  }
+  .switch-track:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+  .switch-knob {
+    width: 1rem;
+    height: 1rem;
+    border-radius: 9999px;
+    background: var(--surface);
+    transform: translateX(0);
+    transition: transform 150ms ease;
+  }
+  .switch-track.checked .switch-knob {
+    transform: translateX(1rem);
+  }
+  .sync-meta-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem;
+    margin-left: auto;
+  }
+  .sync-timing {
+    color: var(--foreground-muted);
+    font-size: var(--text-caption);
   }
 </style>

@@ -29,8 +29,9 @@
 </script>
 
 <form class="card stack-card" onsubmit={onSubmit}>
+  <h3>Add pricing source</h3>
   <fieldset class="form-grid" disabled={busy}>
-    <InputField label="Source name" required bind:value={name} />
+    <InputField label="Source name" placeholder="e.g. Production mirror" required bind:value={name} />
     <SelectField label="Format" options={formatLabels} bind:value={format} />
     <InputField
       label={`Document URL${format === 'catalog' ? ' (optional)' : ''}`}
@@ -50,3 +51,11 @@
     {busy ? 'Creating…' : 'Create pricing source'}
   </Button>
 </form>
+
+<style>
+  h3 {
+    margin: 0;
+    font-size: var(--text-title, 0.9375rem);
+    font-weight: 600;
+  }
+</style>

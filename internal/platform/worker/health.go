@@ -38,6 +38,7 @@ const (
 	TaskBillingImport           Task = "billing_import"
 	TaskFocusExport             Task = "focus_export"
 	TaskCodeAllowanceRead       Task = "code_allowance_read"
+	TaskPricingSync             Task = "pricing_sync"
 )
 
 var Tasks = [...]Task{
@@ -57,6 +58,7 @@ var Tasks = [...]Task{
 	TaskBillingImport,
 	TaskFocusExport,
 	TaskCodeAllowanceRead,
+	TaskPricingSync,
 }
 
 func Parse(name string) (Task, bool) {

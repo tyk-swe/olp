@@ -16,7 +16,14 @@ export const listPricingSources = (signal?: AbortSignal): Promise<PricingSource[
   collectAll((query) => apiClient.GET('/api/v1/pricing/sources', { params: { query }, signal }));
 
 export async function createPricingSource(
-  input: { name: string; format?: PricingSourceFormat; url?: string | null; enabled?: boolean },
+  input: {
+    name: string;
+    format?: PricingSourceFormat;
+    url?: string | null;
+    enabled?: boolean;
+    sync_interval_seconds?: number | null;
+    auto_publish?: boolean;
+  },
   requestId: string
 ): Promise<PricingSource> {
   return unwrap(
@@ -26,7 +33,13 @@ export async function createPricingSource(
 
 export async function updatePricingSource(
   source: PricingSource,
-  input: { name?: string; url?: string | null; enabled?: boolean }
+  input: {
+    name?: string;
+    url?: string | null;
+    enabled?: boolean;
+    sync_interval_seconds?: number | null;
+    auto_publish?: boolean;
+  }
 ): Promise<PricingSource> {
   return unwrap(
     await apiClient.PATCH('/api/v1/pricing/sources/{pricing_source_id}', {
