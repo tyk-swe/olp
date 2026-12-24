@@ -70,10 +70,6 @@ func managedGeminiFilePath(res *resources.Resource) (string, error) {
 	return "files/" + url.PathEscape(id), nil
 }
 
-func (s surface) geminiManagedBatchObject(ctx context.Context, resource *resources.Resource) ([]byte, error) {
-	return s.geminiManagedBatchObjectWithPrefetch(ctx, resource, nil)
-}
-
 func (s surface) geminiManagedBatchObjectWithPrefetch(ctx context.Context, resource *resources.Resource, prefetched map[upstreamFileKey]*resources.Resource) ([]byte, error) {
 	record, err := managedbatch.DecodeGeminiRecord(resource.Metadata)
 	if err != nil || len(record.ProviderBatch) == 0 {

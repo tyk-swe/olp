@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"strconv"
 	"strings"
 	"time"
@@ -387,9 +388,7 @@ func (s *ContractStore) readSealedContracts(ctx context.Context, kind, owner str
 	if err != nil {
 		return nil, err
 	}
-	for localID, sc := range fetched {
-		out[localID] = sc
-	}
+	maps.Copy(out, fetched)
 	return out, nil
 }
 
