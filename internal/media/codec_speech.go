@@ -152,7 +152,7 @@ func encodeElevenLabsSpeech(r *Request, p Speech, _ connectors.Config, model str
 		Body: JSONBody(body), Response: AudioReply{CharacterHeader: "Character-Cost"}, Ambiguous: true}, nil
 }
 
-func vendorTranscriptFormat(_ *Request, p Transcription, vendor string, formats ...string) (string, *Error) {
+func vendorTranscriptFormat(p Transcription, vendor string, formats ...string) (string, *Error) {
 	format := ptr.Or(p.Format, "json")
 	switch last := len(formats) - 1; {
 	case !slices.Contains(formats, format):
@@ -176,8 +176,8 @@ func vendorTranscript(format, text string, language *string, duration *float64, 
 	return result, nil
 }
 
-func encodeElevenLabsTranscription(r *Request, p Transcription, _ connectors.Config, model string) (*UpstreamCall, *Error) {
-	format, failure := vendorTranscriptFormat(r, p, "ElevenLabs", "json", "verbose_json")
+func encodeElevenLabsTranscription(_ *Request, p Transcription, _ connectors.Config, model string) (*UpstreamCall, *Error) {
+	format, failure := vendorTranscriptFormat(p, "ElevenLabs", "json", "verbose_json")
 	if failure != nil {
 		return nil, failure
 	}
@@ -242,8 +242,8 @@ func encodeDeepgramSpeech(r *Request, p Speech, _ connectors.Config, model strin
 		Response: AudioReply{CharacterHeader: "Dg-Char-Count"}, Ambiguous: true}, nil
 }
 
-func encodeDeepgramTranscription(r *Request, p Transcription, _ connectors.Config, model string) (*UpstreamCall, *Error) {
-	format, failure := vendorTranscriptFormat(r, p, "Deepgram", "json", "verbose_json")
+func encodeDeepgramTranscription(_ *Request, p Transcription, _ connectors.Config, model string) (*UpstreamCall, *Error) {
+	format, failure := vendorTranscriptFormat(p, "Deepgram", "json", "verbose_json")
 	if failure != nil {
 		return nil, failure
 	}
@@ -311,8 +311,8 @@ func encodePollySpeech(r *Request, p Speech, cfg connectors.Config, model string
 
 const assemblyAIPoll = time.Second
 
-func encodeAssemblyAI(r *Request, p Transcription, cfg connectors.Config, model string) (*UpstreamCall, *Error) {
-	format, failure := vendorTranscriptFormat(r, p, "AssemblyAI", "json", "verbose_json", "text")
+func encodeAssemblyAI(_ *Request, p Transcription, cfg connectors.Config, model string) (*UpstreamCall, *Error) {
+	format, failure := vendorTranscriptFormat(p, "AssemblyAI", "json", "verbose_json", "text")
 	if failure != nil {
 		return nil, failure
 	}
