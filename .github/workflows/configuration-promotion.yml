@@ -100,13 +100,42 @@ jobs:
           fi
           "$RUNNER_TEMP/olp" "${arguments[@]}"
       - name: Prepare review
+        id: prepare_review
         if: always() && (steps.plan.outcome == 'success' || steps.plan.outcome == 'failure')
-        run: node olp-source/scripts/promotion-comment.mjs "$RUNNER_TEMP/olp-plan.json" "$RUNNER_TEMP/olp-comment.json" "$RUNNER_TEMP/olp-plan-review.json"
+        env:
+          INSTALLATION_URL: ${{ inputs.installation_url }}
+          ARTIFACT_PATH: ${{ inputs.artifact_path }}
+        run: |
+          node olp-source/scripts/promotion-comment.mjs "$RUNNER_TEMP/olp-plan.json" "$RUNNER_TEMP/olp-comment.json" "$RUNNER_TEMP/olp-plan-review.json"
+          artifact_name="$(node -e '
+            const crypto = require("node:crypto");
+            const url = process.env.INSTALLATION_URL || "";
+            const artifactPath = process.env.ARTIFACT_PATH || "";
+            let host = "";
+            try {
+              host = new URL(url).host;
+            } catch {}
+            const slug = host
+              .toLowerCase()
+              .replace(/[^a-z0-9]+/g, "-")
+              .replace(/^-+|-+$/g, "")
+              .slice(0, 40)
+              .replace(/-+$/g, "") || "target";
+            const hash = crypto
+              .createHash("sha256")
+              .update(url)
+              .update("\0")
+              .update(artifactPath)
+              .digest("hex")
+              .slice(0, 12);
+            process.stdout.write(`olp-plan-review-${slug}-${hash}`);
+          ')"
+          printf 'artifact_name=%s\n' "$artifact_name" >> "$GITHUB_OUTPUT"
       - name: Upload complete review
         if: always() && (steps.plan.outcome == 'success' || steps.plan.outcome == 'failure')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: olp-plan-review
+          name: ${{ steps.prepare_review.outputs.artifact_name }}
           path: ${{ runner.temp }}/olp-plan-review.json
           retention-days: 7
       - name: Comment actions, conflicts and blockers
