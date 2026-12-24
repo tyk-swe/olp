@@ -14,10 +14,14 @@
     type InstallationBookmark
   } from './installations';
 
-  let { name }: { name: string } = $props();
+  let {
+    name,
+    navigate = (url: string) => window.location.assign(url)
+  }: { name: string; navigate?: (url: string) => void } = $props();
   const id = $props.id();
   let bookmarks = $state<InstallationBookmark[]>([]);
   let origin = $state('');
+  let selectedOrigin = $state('');
   let bookmarkName = $state('');
   let bookmarkURL = $state('');
   let error = $state('');
@@ -34,6 +38,7 @@
   function readBookmarks() {
     error = '';
     origin = window.location.origin;
+    selectedOrigin = origin;
     const stored = storedBookmarks(() => window.localStorage);
     if (!stored.ok) {
       error = 'Installation bookmarks are unavailable in this browser.';
@@ -61,6 +66,7 @@
       return;
     }
     bookmarks = result.value;
+    if (selectedOrigin === target) selectedOrigin = origin;
     error = '';
   }
 
@@ -77,6 +83,11 @@
     panel.style.top = `${anchor.bottom + 4}px`;
   }
 
+  function submitSwitch(event: SubmitEvent) {
+    event.preventDefault();
+    switchTo(selectedOrigin);
+  }
+
   function switchTo(target: string) {
     if (target === origin) return;
     const next = installationOrigin(target);
@@ -84,7 +95,7 @@
       error = next.formError ?? 'This installation bookmark is invalid.';
       return;
     }
-    window.location.assign(next.value + OVERVIEW.href);
+    navigate(next.value + OVERVIEW.href);
   }
 </script>
 
@@ -102,13 +113,16 @@
     <NavIcon name="chevron" size={14} />
   </Button>
   <div bind:this={panel} id="{id}-installations" class="switcher-menu popover-surface" popover="auto" ontoggle={place}>
-    {#if open}<SelectField
-        label="Installation"
-        aria-label="Switch installation"
-        value={origin}
-        options={choices}
-        onchange={(event) => switchTo(event.currentTarget.value)}
-      />
+    {#if open}
+      <form onsubmit={submitSwitch}>
+        <SelectField
+          label="Installation"
+          aria-label="Switch installation"
+          bind:value={selectedOrigin}
+          options={choices}
+        />
+        <Button type="submit" disabled={selectedOrigin === origin || choices.length <= 1}>Switch</Button>
+      </form>
       <form onsubmit={add}>
         <InputField label="Bookmark name" bind:value={bookmarkName} maxlength={100} required />
         <InputField
