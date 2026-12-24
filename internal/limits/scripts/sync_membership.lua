@@ -1,20 +1,3 @@
-local MAX_SAFE_INTEGER_TEXT = "9007199254740991"
-
-local function parse_safe_unsigned_integer(raw)
-  if type(raw) ~= "string" or string.match(raw, "^%d+$") == nil then
-    return nil
-  end
-  local normalized = string.gsub(raw, "^0+", "")
-  if normalized == "" then
-    normalized = "0"
-  end
-  if #normalized > #MAX_SAFE_INTEGER_TEXT
-      or (#normalized == #MAX_SAFE_INTEGER_TEXT and normalized > MAX_SAFE_INTEGER_TEXT) then
-    return nil
-  end
-  return tonumber(normalized)
-end
-
 if #KEYS ~= 1 or #ARGV < 2 then
   return redis.error_reply("invalid membership arguments")
 end

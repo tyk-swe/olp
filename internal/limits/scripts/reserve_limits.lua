@@ -29,35 +29,10 @@
 -- windows in the same atomic step.
 
 local RESPONSE_VERSION = 2
-local MAX_SAFE_INTEGER_TEXT = "9007199254740991"
 local MINUTE_MS = 60000
 
 local function failure(reason, window_id)
   return {RESPONSE_VERSION, -1, reason, 0, window_id or 0, 0}
-end
-
-local function is_safe_unsigned_integer(raw)
-  if type(raw) ~= "string" or string.match(raw, "^%d+$") == nil then
-    return false
-  end
-  local normalized = string.gsub(raw, "^0+", "")
-  if normalized == "" then
-    normalized = "0"
-  end
-  if #normalized > #MAX_SAFE_INTEGER_TEXT then
-    return false
-  end
-  if #normalized == #MAX_SAFE_INTEGER_TEXT and normalized > MAX_SAFE_INTEGER_TEXT then
-    return false
-  end
-  return true
-end
-
-local function parse_safe_unsigned_integer(raw)
-  if not is_safe_unsigned_integer(raw) then
-    return nil
-  end
-  return tonumber(raw)
 end
 
 local member = nil
