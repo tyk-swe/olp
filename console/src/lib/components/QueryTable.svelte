@@ -37,6 +37,7 @@
     busy,
     updating,
     compact,
+    resultStatus,
     table = $bindable<HTMLTableElement | undefined>(),
     tableClass,
     wrapperClass,
@@ -83,6 +84,7 @@
     busy?: boolean;
     updating?: boolean;
     compact?: boolean;
+    resultStatus?: string;
     table?: HTMLTableElement;
     tableClass?: string;
     wrapperClass?: string;
@@ -99,6 +101,12 @@
     const value = typeof rowClass === 'function' ? rowClass(item, index) : rowClass;
     return value || undefined;
   }
+
+  const suppressResultStatus = $derived(
+    Boolean(
+      query && (query.isPending || query.isError || query.isPlaceholderData || (updating ?? busy ?? query.isFetching))
+    )
+  );
 </script>
 
 {#snippet text()}{emptyText}{/snippet}
@@ -144,6 +152,10 @@
   {/if}
   {#if after}{@render after()}{/if}
 {/snippet}
+
+{#if resultStatus !== undefined}
+  <p class="sr-only" role="status" aria-atomic="true">{suppressResultStatus ? '' : resultStatus}</p>
+{/if}
 
 {#if query}
   <QueryView

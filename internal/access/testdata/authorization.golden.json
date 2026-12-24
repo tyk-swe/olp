@@ -412,6 +412,7 @@
     "POST /api/v1/route-drafts": "YYYY----YYYY--",
     "POST /api/v1/route-drafts/{draft_id}/activate": "YYYY----YYYY--",
     "POST /api/v1/routes": "YYYY----YYYY--",
+    "POST /api/v1/routes/batch": "YYYY----YYYY--",
     "POST /api/v1/routes/{route_id}/retire": "YYYY----YYYY--",
     "POST /api/v1/routes/{route_id}/revisions/{revision_id}/restore-as-draft": "YYYY----YYYY--",
     "POST /api/v1/routing/simulate": "YYYYYYYYYYYY--",

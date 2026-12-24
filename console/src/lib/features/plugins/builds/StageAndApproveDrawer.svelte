@@ -3,7 +3,7 @@
   import { createQuery } from '@tanstack/svelte-query';
   import Button from '#lib/components/Button.svelte';
   import CodeBlock from '#lib/components/CodeBlock.svelte';
-  import Dialog from '#lib/components/Dialog.svelte';
+  import FormDialog from '#lib/components/FormDialog.svelte';
   import Advanced from '#lib/components/Advanced.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import FormActions from '#lib/components/FormActions.svelte';
@@ -34,9 +34,10 @@
     onClose,
     onApproved
   }: { input: StageSource; maxBytes: number; onClose: () => void; onApproved: (build: Build) => void } = $props();
+  const initialDraft = untrack(() => ({ source: input.kind === 'source' ? input.source : '', pi: input.pi ?? false }));
   const draft = $state<{ source: string; pi: boolean; file?: File }>({
-    source: untrack(() => (input.kind === 'source' ? input.source : '')),
-    pi: untrack(() => input.pi ?? false)
+    source: initialDraft.source,
+    pi: initialDraft.pi
   });
   const action = useMutation<StageField>();
   let approving = $state(false);
@@ -51,6 +52,13 @@
   const previous = $derived(builds.data?.find((build) => build.manifest.name === job?.manifest?.name));
   const polling = $derived(!!id && !query.isError && !query.isPaused && (query.isPending || isStaging(job)));
   const busy = $derived(action.busy || approving || polling);
+  const dirty = $derived(
+    !id &&
+      input.kind !== 'community' &&
+      (input.kind === 'source'
+        ? draft.source !== initialDraft.source || draft.pi !== initialDraft.pi
+        : Boolean(draft.file) || draft.pi !== initialDraft.pi)
+  );
 
   function started(result: { id: string }) {
     id = result.id;
@@ -85,9 +93,10 @@
   }
 </script>
 
-<Dialog
+<FormDialog
   title={input.kind === 'community' ? `Install ${input.name}` : 'Install provider plugin'}
   {busy}
+  {dirty}
   canClose={() => !busy}
   {onClose}
 >
@@ -180,7 +189,7 @@
       </QueryView>
     {/if}
   {/snippet}
-</Dialog>
+</FormDialog>
 
 <style>
   code {

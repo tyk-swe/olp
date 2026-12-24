@@ -22,6 +22,7 @@ type CostBoundary struct {
 	Lookup    string
 	Budget    *limits.CostBudget
 	Aggregate *AggregateAccount
+	Soft      bool
 }
 
 type CostBoundaries struct {
@@ -110,7 +111,11 @@ func (l *ApplicableLimits) aggregateBoundary(b aggregateLimit) CostBoundary {
 		id = limits.AggregateBudgetID(account.Level, account.Key)
 	}
 	owner := limits.Owner{ID: id, Kind: limits.OwnerAggregate, Basis: p.Basis()}
-	return CostBoundary{Owner: owner, Lookup: limits.AggregateBudgetLookup(id), Aggregate: &account, Budget: limits.Budget(owner, p.DailyCostLimit, p.WeeklyCostLimit, p.MonthlyCostLimit, l.increases[id])}
+	budget := limits.Budget(owner, p.DailyCostLimit, p.WeeklyCostLimit, p.MonthlyCostLimit, l.increases[id])
+	if budget != nil {
+		budget.Soft = p.IsSoft()
+	}
+	return CostBoundary{Owner: owner, Lookup: limits.AggregateBudgetLookup(id), Aggregate: &account, Budget: budget, Soft: p.IsSoft()}
 }
 
 func (l *ApplicableLimits) Aggregates(yield func(CostBoundary) bool) {

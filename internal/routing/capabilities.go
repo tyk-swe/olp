@@ -1,8 +1,10 @@
 package routing
 
 import (
+	"maps"
 	"slices"
 
+	"github.com/tyk-swe/olp/internal/domain/ptr"
 	"github.com/tyk-swe/olp/internal/limits"
 )
 
@@ -32,6 +34,36 @@ type RouteCapabilities struct {
 	MaxOutputTokens     *int64            `json:"max_output_tokens"`
 	SupportedParameters *[]string         `json:"supported_parameters"`
 	Unknown             []string          `json:"unknown"`
+}
+
+func (c RouteCapabilities) clone() RouteCapabilities {
+	var supportedParameters *[]string
+	if c.SupportedParameters != nil {
+		copied := slices.Clone(*c.SupportedParameters)
+		supportedParameters = &copied
+	}
+	return RouteCapabilities{
+		Operations:          slices.Clone(c.Operations),
+		OperationSupport:    maps.Clone(c.OperationSupport),
+		InputModalities:     slices.Clone(c.InputModalities),
+		OutputModalities:    slices.Clone(c.OutputModalities),
+		ContextLength:       ptr.Clone(c.ContextLength),
+		MaxOutputTokens:     ptr.Clone(c.MaxOutputTokens),
+		SupportedParameters: supportedParameters,
+		Unknown:             slices.Clone(c.Unknown),
+	}
+}
+
+func (s *Snapshot) compileRouteArtifacts() {
+	slugs := make([]string, 0, len(s.Routes))
+	caps := make(map[string]RouteCapabilities, len(s.Routes))
+	for slug, route := range s.Routes {
+		slugs = append(slugs, slug)
+		caps[slug] = EffectiveCapabilities(s, route)
+	}
+	slices.Sort(slugs)
+	s.artifacts.routeSlugs = slugs
+	s.artifacts.routeCapabilities = caps
 }
 
 func EffectiveCapabilities(snapshot selectionSource, route Route) RouteCapabilities {
@@ -86,16 +118,26 @@ func collectRouteTargetCapabilities(snapshot selectionSource, route Route) ([]ma
 			continue
 		}
 		certified := map[string]bool{}
-		for _, c := range provider.Capabilities {
-			if c.Model == target.ProviderModel && slices.Contains(route.Operations, c.Operation) {
-				certified[c.Operation] = true
+		if provider.modelOps != nil {
+			if ops := provider.modelOps[target.ProviderModel]; len(ops) > 0 {
+				for _, op := range route.Operations {
+					if _, exists := ops[op]; exists {
+						certified[op] = true
+					}
+				}
+			}
+		} else {
+			for _, c := range provider.Capabilities {
+				if c.Model == target.ProviderModel && slices.Contains(route.Operations, c.Operation) {
+					certified[c.Operation] = true
+				}
 			}
 		}
 		enabled = append(enabled, certified)
 		if len(certified) == 0 {
 			continue
 		}
-		metadata, _ := provider.Metadata(target.ProviderModel)
+		metadata, _ := provider.lookupMetadata(target.ProviderModel)
 		considered = append(considered, metadata)
 	}
 	return enabled, considered
@@ -143,27 +185,49 @@ func minimumMetadataInt(considered []ModelMetadata, name string, unknown *[]stri
 	if len(considered) == 0 {
 		*unknown = append(*unknown, name)
 	}
-	return result
+	return ptr.Clone(result)
 }
 
 func intersectMetadataStrings(considered []ModelMetadata, fact func(ModelMetadata) ([]string, bool)) ([]string, bool) {
-	var common []string
-	for i, metadata := range considered {
-		values, known := fact(metadata)
-		if !known {
-			return nil, false
-		}
-		sorted := slices.Clone(values)
-		slices.Sort(sorted)
-		sorted = slices.Compact(sorted)
-		if i == 0 {
-			common = sorted
-			continue
-		}
-		common = slices.DeleteFunc(common, func(value string) bool { return !slices.Contains(sorted, value) })
-	}
 	if len(considered) == 0 {
 		return nil, false
 	}
-	return common, true
+	first, known := fact(considered[0])
+	if !known {
+		return nil, false
+	}
+	if len(considered) == 1 {
+		common := slices.Clone(first)
+		if common == nil {
+			common = []string{}
+		}
+		slices.Sort(common)
+		return slices.Compact(common), true
+	}
+	common := make(map[string]struct{}, len(first))
+	for _, v := range first {
+		common[v] = struct{}{}
+	}
+	for _, metadata := range considered[1:] {
+		values, ok := fact(metadata)
+		if !ok {
+			return nil, false
+		}
+		if len(common) == 0 {
+			continue
+		}
+		next := make(map[string]struct{}, min(len(common), len(values)))
+		for _, v := range values {
+			if _, exists := common[v]; exists {
+				next[v] = struct{}{}
+			}
+		}
+		common = next
+	}
+	result := make([]string, 0, len(common))
+	for v := range common {
+		result = append(result, v)
+	}
+	slices.Sort(result)
+	return result, true
 }

@@ -96,6 +96,9 @@
 
 <section class="section" aria-labelledby="usage-comparison-title">
   <h2 id="usage-comparison-title">Compare estimated cost by route</h2>
+  <p class="section-help">
+    Comparison dates select closed UTC calendar days (end date excluded), unlike the local-time Usage filters.
+  </p>
   <form class="filter-bar" onsubmit={compare}>
     <SelectField
       label="Project"

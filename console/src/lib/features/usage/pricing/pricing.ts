@@ -31,5 +31,6 @@ export const pricingKeys = {
   pages,
   page: (cursor?: string) => [...pages(), cursor ?? 'first'] as const,
   sources: () => [...root, 'sources'] as const,
+  sourceSnapshots: (sourceId: string) => [...root, 'source-snapshots', sourceId] as const,
   referenceCatalog: () => [...root, 'reference-catalog'] as const
 };

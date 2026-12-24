@@ -41,8 +41,12 @@ type capabilities struct {
 }
 
 func (h *Handler) capabilities(ctx context.Context, rel *release.Release, authority keyauthority.Authority, route routing.Route, surface string) capabilities {
+	caps, ok := rel.Snapshot().RouteCapabilities(route.Slug)
+	if !ok {
+		caps = routing.EffectiveCapabilities(rel.Snapshot(), route)
+	}
 	return capabilities{
-		RouteCapabilities: routing.EffectiveCapabilities(rel.Snapshot(), route),
+		RouteCapabilities: caps,
 		GatewayExecution:  h.workflow(ctx, rel, authority, route, surface),
 	}
 }
@@ -104,12 +108,15 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := h.now()
+	snapshot := rel.Snapshot()
 	data := []openAIModel{}
-	for _, slug := range rel.Snapshot().RouteSlugs() {
-		if authority.Allows("models_read", slug, rel.Snapshot().Route(slug).ProjectID, now) {
-			route := rel.Snapshot().Route(slug)
-			data = append(data, h.object(r.Context(), rel, authority, &route))
+	for _, slug := range snapshot.RouteSlugs() {
+		rv, ok := snapshot.LookupRoute(slug)
+		if !ok || !authority.Allows("models_read", slug, rv.ProjectID(), now) {
+			continue
 		}
+		route := rv.Clone()
+		data = append(data, h.object(r.Context(), rel, authority, &route))
 	}
 	fault.WriteJSON(w, openAIModelList{Object: "list", Data: data})
 }
@@ -246,12 +253,15 @@ func (h *Handler) Native(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := h.now()
+	snapshot := rel.Snapshot()
 	if surface == "anthropic" {
 		rows := []anthropicModel{}
-		for _, slug := range rel.Snapshot().RouteSlugs() {
-			if authority.Allows("models_read", slug, rel.Snapshot().Route(slug).ProjectID, now) {
-				rows = append(rows, h.anthropic(r.Context(), rel, authority, rel.Snapshot().Route(slug)))
+		for _, slug := range snapshot.RouteSlugs() {
+			rv, ok := snapshot.LookupRoute(slug)
+			if !ok || !authority.Allows("models_read", slug, rv.ProjectID(), now) {
+				continue
 			}
+			rows = append(rows, h.anthropic(r.Context(), rel, authority, rv.Clone()))
 		}
 		var first, last *string
 		if len(rows) > 0 {
@@ -262,10 +272,12 @@ func (h *Handler) Native(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rows := []geminiModel{}
-	for _, slug := range rel.Snapshot().RouteSlugs() {
-		if authority.Allows("models_read", slug, rel.Snapshot().Route(slug).ProjectID, now) {
-			rows = append(rows, h.gemini(r.Context(), rel, authority, rel.Snapshot().Route(slug), surface))
+	for _, slug := range snapshot.RouteSlugs() {
+		rv, ok := snapshot.LookupRoute(slug)
+		if !ok || !authority.Allows("models_read", slug, rv.ProjectID(), now) {
+			continue
 		}
+		rows = append(rows, h.gemini(r.Context(), rel, authority, rv.Clone(), surface))
 	}
 	fault.WriteJSON(w, geminiModelList{Models: rows})
 }

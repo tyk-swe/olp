@@ -2,6 +2,7 @@
   import { resolve } from '$app/paths';
   import { createQuery } from '@tanstack/svelte-query';
   import CopyButton from '#lib/components/CopyButton.svelte';
+  import EntityLink from '#lib/components/EntityLink.svelte';
   import { apiKeyKeys, getApiKey } from '#lib/domain/api-keys/api.js';
   import { lookupRoute, routeKeys } from '#lib/domain/routes/api.js';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
@@ -218,7 +219,13 @@
       <ul>
         {#each data.guardrail_decisions as decision (`${decision.guardrail_id}-${decision.revision}-${decision.phase}-${decision.outcome}`)}
           <li>
-            <code>{decision.guardrail_id}</code> · {stateTitle(decision.phase)} ·
+            <EntityLink
+              kind="guardrail"
+              id={decision.guardrail_id}
+              mono
+              copy
+              copyAriaLabel={`Copy guardrail ID ${decision.guardrail_id}`}
+            /> · {stateTitle(decision.phase)} ·
             {stateTitle(decision.action)} · {stateTitle(decision.outcome)} ·
             {decision.latency_ms} ms
             {#if decision.categories?.length}<small>

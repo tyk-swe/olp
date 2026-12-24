@@ -115,14 +115,20 @@ func TestViewAndPreparePreserveCompiledCaches(t *testing.T) {
 				if p.capabilitySet == nil {
 					t.Fatalf("%s cleared capabilitySet cache", label)
 				}
+				if p.modelOps == nil {
+					t.Fatalf("%s cleared modelOps cache", label)
+				}
 			}
 			found, ok := view.FindProvider(providerID)
-			if !ok || found.metadata == nil || found.capabilitySet == nil {
-				t.Fatalf("FindProvider did not preserve compiled caches: ok=%v metadata=%v capabilitySet=%v", ok, found.metadata != nil, found.capabilitySet != nil)
+			if !ok || found.metadata == nil || found.capabilitySet == nil || found.modelOps == nil {
+				t.Fatalf("FindProvider did not preserve compiled caches: ok=%v metadata=%v capabilitySet=%v modelOps=%v", ok, found.metadata != nil, found.capabilitySet != nil, found.modelOps != nil)
 			}
 			paid, ok := view.FindCodePaidConnection(paidID)
-			if !ok || paid.metadata == nil || paid.capabilitySet == nil {
-				t.Fatalf("FindCodePaidConnection did not preserve compiled caches: ok=%v metadata=%v capabilitySet=%v", ok, paid.metadata != nil, paid.capabilitySet != nil)
+			if !ok || paid.metadata == nil || paid.capabilitySet == nil || paid.modelOps == nil {
+				t.Fatalf("FindCodePaidConnection did not preserve compiled caches: ok=%v metadata=%v capabilitySet=%v modelOps=%v", ok, paid.metadata != nil, paid.capabilitySet != nil, paid.modelOps != nil)
+			}
+			if view.snapshot.artifacts.routeSlugs == nil || view.snapshot.artifacts.routeCapabilities == nil {
+				t.Fatalf("view did not preserve compiled route artifacts: slugs=%v caps=%v", view.snapshot.artifacts.routeSlugs != nil, view.snapshot.artifacts.routeCapabilities != nil)
 			}
 
 			var preparedProvider Provider
@@ -154,13 +160,16 @@ func TestSnapshotCloneClearsCompiledCaches(t *testing.T) {
 		t.Fatal(err)
 	}
 	cloned := snapshot.Clone()
+	if cloned.artifacts.routeSlugs != nil || cloned.artifacts.routeCapabilities != nil {
+		t.Fatalf("Snapshot.Clone retained compiled route artifacts: slugs=%v caps=%v", cloned.artifacts.routeSlugs != nil, cloned.artifacts.routeCapabilities != nil)
+	}
 	p := cloned.Providers[providerID]
-	if p.metadata != nil || p.capabilitySet != nil {
-		t.Fatalf("Snapshot.Clone retained compiled caches on Providers: metadata=%v capabilitySet=%v", p.metadata != nil, p.capabilitySet != nil)
+	if p.metadata != nil || p.capabilitySet != nil || p.modelOps != nil {
+		t.Fatalf("Snapshot.Clone retained compiled caches on Providers: metadata=%v capabilitySet=%v modelOps=%v", p.metadata != nil, p.capabilitySet != nil, p.modelOps != nil)
 	}
 	paid := cloned.CodePaidConnections[paidID]
-	if paid.metadata != nil || paid.capabilitySet != nil {
-		t.Fatalf("Snapshot.Clone retained compiled caches on CodePaidConnections: metadata=%v capabilitySet=%v", paid.metadata != nil, paid.capabilitySet != nil)
+	if paid.metadata != nil || paid.capabilitySet != nil || paid.modelOps != nil {
+		t.Fatalf("Snapshot.Clone retained compiled caches on CodePaidConnections: metadata=%v capabilitySet=%v modelOps=%v", paid.metadata != nil, paid.capabilitySet != nil, paid.modelOps != nil)
 	}
 
 	// Mutating Capabilities (including ToolCalls) and Models on the cloned snapshot must take effect immediately.
@@ -303,5 +312,161 @@ func TestViewDerivedProviderUsesCompiledCachesWithoutFallback(t *testing.T) {
 	meta, valid := p.Metadata(model)
 	if !valid || meta.ContextLength == nil || *meta.ContextLength != 64000 {
 		t.Fatalf("Provider.Metadata fell back to json.Unmarshal on view-derived provider: valid=%v meta=%+v", valid, meta)
+	}
+}
+
+func TestViewRouteArtifactsPrecomputedAndIsolated(t *testing.T) {
+	t.Parallel()
+	snapshot, providerID, _, model := cacheTestSnapshot(t)
+	secondRouteID := uuid.NewString()
+	secondTargetID := uuid.NewString()
+	snapshot.Routes["alpha-model"] = Route{
+		ID:             secondRouteID,
+		Slug:           "alpha-model",
+		RoutingID:      secondRouteID,
+		OverallTimeout: 3000,
+		MaxAttempts:    1,
+		Operations:     []string{"embeddings"},
+		Fidelity:       RouteFidelity{Mode: FidelityTransformed},
+		Targets: []Target{{
+			ID:            secondTargetID,
+			RoutingID:     secondTargetID,
+			ProviderID:    providerID,
+			ProviderModel: model,
+			Weight:        1,
+			Timeout:       1000,
+		}},
+	}
+	if err := snapshot.Compile(); err != nil {
+		t.Fatal(err)
+	}
+
+	compiledView, err := snapshot.CompiledView()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, view := range map[string]*View{
+		"ReadOnly":     snapshot.ReadOnly(),
+		"CompiledView": compiledView,
+	} {
+		t.Run(name, func(t *testing.T) {
+			slugs := view.RouteSlugs()
+			if !reflect.DeepEqual(slugs, []string{"alpha-model", "team-model"}) {
+				t.Fatalf("RouteSlugs = %v, want [alpha-model team-model]", slugs)
+			}
+			slugs[0] = "mutated"
+			if fresh := view.RouteSlugs(); !reflect.DeepEqual(fresh, []string{"alpha-model", "team-model"}) {
+				t.Fatalf("mutating RouteSlugs leaked into snapshot: %v", fresh)
+			}
+
+			caps, ok := view.RouteCapabilities("team-model")
+			if !ok {
+				t.Fatal("RouteCapabilities(team-model) returned ok=false")
+			}
+			want := EffectiveCapabilities(view, view.Route("team-model"))
+			if !reflect.DeepEqual(caps, want) {
+				t.Fatalf("RouteCapabilities mismatch: got %+v want %+v", caps, want)
+			}
+			if _, ok := view.RouteCapabilities("missing"); ok {
+				t.Fatal("RouteCapabilities(missing) returned ok=true")
+			}
+
+			// Mutate every mutable field of the returned RouteCapabilities and verify isolation.
+			caps.Operations[0] = "mutated"
+			caps.OperationSupport["generation"] = "mutated"
+			caps.InputModalities[0] = "mutated"
+			caps.OutputModalities[0] = "mutated"
+			*caps.ContextLength = 1
+			*caps.MaxOutputTokens = 1
+			(*caps.SupportedParameters)[0] = "mutated"
+			caps.Unknown = append(caps.Unknown, "mutated")
+
+			fresh, ok := view.RouteCapabilities("team-model")
+			if !ok || !reflect.DeepEqual(fresh, want) {
+				t.Fatalf("mutating RouteCapabilities leaked into compiled cache: got %+v want %+v", fresh, want)
+			}
+
+			// Regression guard: corrupt raw provider data on the internal snapshot.
+			// RouteCapabilities must read precomputed artifacts without recomputing.
+			corrupted := snapshot.ReadOnly()
+			p := corrupted.snapshot.Providers[providerID]
+			p.Capabilities = nil
+			p.modelOps = nil
+			p.metadata = nil
+			p.Models[model] = json.RawMessage(`{invalid`)
+			corrupted.snapshot.Providers[providerID] = p
+			precomputed, ok := corrupted.RouteCapabilities("team-model")
+			if !ok || !reflect.DeepEqual(precomputed, want) {
+				t.Fatalf("RouteCapabilities recomputed instead of reading precomputed artifacts: got %+v want %+v", precomputed, want)
+			}
+
+			// WithRoute must not return stale slugs or capabilities and must not mutate the base view.
+			custom := view.Route("team-model")
+			custom.Slug = "custom-route"
+			custom.Operations = []string{"embeddings"}
+			derived := view.WithRoute(custom)
+			if got := derived.RouteSlugs(); !reflect.DeepEqual(got, []string{"custom-route"}) {
+				t.Fatalf("WithRoute returned stale slugs: %v", got)
+			}
+			if _, ok := derived.RouteCapabilities("team-model"); ok {
+				t.Fatal("WithRoute returned stale capabilities for removed slug")
+			}
+			derivedCaps, ok := derived.RouteCapabilities("custom-route")
+			if !ok || !reflect.DeepEqual(derivedCaps.Operations, []string{"embeddings"}) {
+				t.Fatalf("WithRoute capabilities = (%+v, %v), want embeddings", derivedCaps, ok)
+			}
+			if got := view.RouteSlugs(); !reflect.DeepEqual(got, []string{"alpha-model", "team-model"}) {
+				t.Fatalf("WithRoute mutated base view slugs: %v", got)
+			}
+
+			// Historical must compute fresh slugs and capabilities for the historical provider and route.
+			histProvider := view.Provider(providerID)
+			histProvider.Models[model] = json.RawMessage(`{"context_length":1024,"max_output_tokens":256,"input_modalities":["text"],"output_modalities":["text"],"supported_parameters":["seed"]}`)
+			histRoute := view.Route("team-model")
+			histRoute.Slug = "historical-model"
+			historical, err := view.Historical(histProvider, histRoute)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := historical.RouteSlugs(); !reflect.DeepEqual(got, []string{"historical-model"}) {
+				t.Fatalf("Historical slugs = %v, want [historical-model]", got)
+			}
+			histCaps, ok := historical.RouteCapabilities("historical-model")
+			if !ok || histCaps.ContextLength == nil || *histCaps.ContextLength != 1024 || histCaps.SupportedParameters == nil || !reflect.DeepEqual(*histCaps.SupportedParameters, []string{"seed"}) {
+				t.Fatalf("Historical capabilities = (%+v, %v), want context_length=1024 and seed", histCaps, ok)
+			}
+		})
+	}
+}
+
+func TestIntersectMetadataStringsEdgeCases(t *testing.T) {
+	t.Parallel()
+	get := func(m ModelMetadata) ([]string, bool) {
+		if m.SupportedParameters == nil {
+			return nil, false
+		}
+		return *m.SupportedParameters, true
+	}
+	if vals, ok := intersectMetadataStrings(nil, get); ok || vals != nil {
+		t.Fatalf("empty considered: got (%v, %v), want (nil, false)", vals, ok)
+	}
+	empty := []string{}
+	single := []ModelMetadata{{SupportedParameters: &empty}}
+	if vals, ok := intersectMetadataStrings(single, get); !ok || vals == nil || len(vals) != 0 {
+		t.Fatalf("single empty known: got (%#v, %v), want ([]string{}, true)", vals, ok)
+	}
+	a := []string{"b", "a", "b", "c"}
+	b := []string{"c", "a", "d"}
+	multi := []ModelMetadata{{SupportedParameters: &a}, {SupportedParameters: &b}}
+	if vals, ok := intersectMetadataStrings(multi, get); !ok || !reflect.DeepEqual(vals, []string{"a", "c"}) {
+		t.Fatalf("multi intersection: got (%v, %v), want ([a c], true)", vals, ok)
+	}
+	disjoint := []ModelMetadata{{SupportedParameters: &a}, {SupportedParameters: &[]string{"z"}}}
+	if vals, ok := intersectMetadataStrings(disjoint, get); !ok || vals == nil || len(vals) != 0 {
+		t.Fatalf("disjoint intersection: got (%#v, %v), want ([]string{}, true)", vals, ok)
+	}
+	withUnknown := []ModelMetadata{{SupportedParameters: &empty}, {SupportedParameters: nil}}
+	if vals, ok := intersectMetadataStrings(withUnknown, get); ok || vals != nil {
+		t.Fatalf("known empty followed by unknown: got (%v, %v), want (nil, false)", vals, ok)
 	}
 }

@@ -35,6 +35,7 @@
   let { listState = $bindable() }: { listState: RouteListState } = $props();
   const access = useRole();
   const canManage = $derived(access.allows('POST /api/v1/routes'));
+  const canImportLiteLLM = $derived(access.allows('POST /api/v1/configuration/import/litellm'));
   const canCreateKey = $derived(access.allows('POST /api/v1/api-keys'));
   const canTestPlayground = $derived(access.allows('POST /api/v1/playground'));
   const queryClient = useQueryClient();
@@ -143,6 +144,24 @@
   const tableRows = $derived(activeRoutes.data?.items);
   const tableBusy = $derived(activeRoutes.isPlaceholderData);
 
+  const filterResultStatus = $derived.by(() => {
+    if (
+      listState.search.trim() !== debouncedSearch ||
+      !filtering ||
+      activeRoutes.isPending ||
+      activeRoutes.isError ||
+      activeRoutes.isFetching ||
+      activeRoutes.isPlaceholderData
+    ) {
+      return '';
+    }
+    const count = tableRows?.length ?? 0;
+    if (count === 0) return 'No matching routes';
+    if (activeRoutes.data?.nextCursor || listState.route.cursor)
+      return count === 1 ? '1 matching route on this page' : `${count} matching routes on this page`;
+    return count === 1 ? '1 matching route' : `${count} matching routes`;
+  });
+
   async function retire(item: ActiveRoute) {
     if (retiring !== null) return;
     if (
@@ -236,12 +255,18 @@
     : 'Create and publish a route to expose an OpenAI-compatible model endpoint.'}
   busy={tableBusy}
   compact
+  resultStatus={filterResultStatus}
   emptyWhen={!activeRoutes.data?.items.length}
   pages={{ state: listState.route, next: activeRoutes.data?.nextCursor, label: 'Published route pages' }}
 >
   {#snippet emptyAction()}
     {#if canManage}
       <a class="button button-primary" href={resolve('routes/new')}>New route</a>
+    {/if}
+    {#if !filtering && canImportLiteLLM}
+      <a class="button button-secondary" href={`${resolve('settings/configuration')}?format=litellm`}>
+        Import LiteLLM config
+      </a>
     {/if}
   {/snippet}
   {#snippet row(item)}

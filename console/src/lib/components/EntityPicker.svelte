@@ -18,6 +18,9 @@
     disabled = false,
     readonly = false,
     required = false,
+    allowCustom = false,
+    manualLabel,
+    manualPlaceholder: customManualPlaceholder,
     onchange,
     onvalueschange,
     'aria-invalid': invalid,
@@ -35,6 +38,9 @@
     disabled?: boolean;
     readonly?: boolean;
     required?: boolean;
+    allowCustom?: boolean;
+    manualLabel?: string;
+    manualPlaceholder?: string;
     onchange?: (value: string) => void;
     onvalueschange?: (values: string[]) => void;
     'aria-invalid'?: 'true';
@@ -151,7 +157,8 @@
 
   const effectivePlaceholder = $derived(isLoading ? 'Loading…' : (placeholder ?? emptyLabel));
   const manualPlaceholder = $derived(
-    multiple ? (delimiter === '\n' ? 'Paste one ID per line' : 'Paste IDs separated by commas') : 'Paste an ID'
+    customManualPlaceholder ??
+      (multiple ? (delimiter === '\n' ? 'Paste one ID per line' : 'Paste IDs separated by commas') : 'Paste an ID')
   );
 
   const combinedDescribedBy = $derived(
@@ -289,6 +296,10 @@
         selectSingle(exact.value);
         return;
       }
+      if (allowCustom) {
+        selectSingle(search.trim());
+        return;
+      }
     }
     closeDropdown();
   }
@@ -306,7 +317,7 @@
       }
       open = true;
       activeIndex = filteredOptions.length > 0 ? 0 : -1;
-      if (next !== '' && filteredOptions.length === 0) {
+      if (next !== '' && (allowCustom || filteredOptions.length === 0)) {
         value = next;
         if (!isLoading && !isSearching) {
           onchange?.(next);
@@ -444,7 +455,7 @@
               {#if !disabled && !readonly}
                 <button
                   type="button"
-                  class="chip-remove"
+                  class="chip-remove target-hit-area"
                   aria-label={`Remove ${option ? option.label : item}`}
                   onclick={() => removeChip(item)}
                 >
@@ -542,9 +553,9 @@
           id={listboxId}
           class="picker-listbox"
           role="listbox"
+          aria-multiselectable={multiple || undefined}
           tabindex="-1"
           aria-label={emptyLabel || 'Options'}
-          aria-multiselectable={multiple || undefined}
           onscroll={handleListboxScroll}
         >
           {#if isLoading || (isSearching && filteredOptions.length === 0)}
@@ -610,7 +621,7 @@
               void enterManualMode();
             }}
           >
-            Paste an ID instead
+            {manualLabel ?? 'Paste an ID instead'}
           </button>
         </div>
       </div>
@@ -860,7 +871,12 @@
   }
 
   .picker-link {
+    display: inline-flex;
+    align-items: center;
+    min-width: var(--target-min);
+    min-height: var(--target-min);
     justify-self: start;
+    margin-block: -0.1875rem;
     padding: 0;
     border: 0;
     background: transparent;

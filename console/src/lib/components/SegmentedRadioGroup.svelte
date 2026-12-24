@@ -9,6 +9,7 @@
     items,
     iconsOnly = false,
     hideLabel = false,
+    disabled = false,
     onChange
   }: {
     label: string;
@@ -17,21 +18,23 @@
     items: readonly Item[];
     iconsOnly?: boolean;
     hideLabel?: boolean;
+    disabled?: boolean;
     onChange: (value: string) => void;
   } = $props();
 </script>
 
-<fieldset>
+<fieldset {disabled}>
   <legend class:sr-only={iconsOnly || hideLabel}>{label}</legend>
   <div class="segmented-root">
     {#each items as item (item.value)}
-      <label class="segmented-item" title={iconsOnly ? item.label : undefined}>
+      <label class="segmented-item" class:disabled title={iconsOnly ? item.label : undefined}>
         <input
           type="radio"
           {name}
           value={item.value}
           checked={value === item.value}
-          onchange={() => onChange(item.value)}
+          {disabled}
+          onchange={() => !disabled && onChange(item.value)}
         />
         <span class={['segment', { 'icon-only': iconsOnly && item.icon }]}>
           {#if item.icon}<NavIcon name={item.icon} size={16} />{/if}
@@ -62,6 +65,9 @@
     position: relative;
     cursor: pointer;
   }
+  .segmented-item.disabled {
+    cursor: not-allowed;
+  }
   input {
     position: absolute;
     width: 1px;
@@ -87,7 +93,7 @@
     padding-inline: 0.375rem;
   }
   @media (hover: hover) {
-    .segmented-item:hover .segment {
+    .segmented-item:not(.disabled):hover .segment {
       color: var(--foreground);
     }
   }
@@ -99,6 +105,9 @@
     border-color: var(--border-selected);
     background: var(--surface-selected);
     color: var(--foreground);
+  }
+  input:disabled + .segment {
+    opacity: 0.6;
   }
   @media (pointer: coarse) {
     .segment {

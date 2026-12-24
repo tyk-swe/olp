@@ -6,6 +6,7 @@
   import SelectField from '#lib/components/SelectField.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import CapabilityEditor from './CapabilityEditor.svelte';
+  import BulkPublishModelsDrawer from './BulkPublishModelsDrawer.svelte';
   import ModelInventoryTable from './ModelInventoryTable.svelte';
   import { overviewKeys } from '#lib/features/overview/api.js';
   import { providerKeys } from '#lib/domain/providers/api.js';
@@ -28,8 +29,12 @@
   import type { components } from '#lib/management/schema.js';
 
   let editing = $state.raw<ProviderModelInventory>();
+  let bulkOpen = $state(false);
+  let selectedById = $state.raw<Record<string, ProviderModelInventory>>({});
   const capture = usePrincipalLifetime(() => {
     editing = undefined;
+    bulkOpen = false;
+    selectedById = {};
   });
   const activation = useMutationIntent();
   const surfaceLabels = {
@@ -43,6 +48,9 @@
   type EligibilityFilter = keyof typeof eligibilityLabels;
   const access = useRole();
   const canManage = $derived(access.allows('POST /api/v1/providers'));
+  const canPublish = $derived(access.allows('POST /api/v1/routes'));
+  const selectedEntries = $derived(Object.values(selectedById));
+  const selectedIds = $derived(new Set(Object.keys(selectedById)));
   const queryClient = useQueryClient();
   const pagination = $state(emptyCursorHistory());
   let search = $state('');
@@ -93,6 +101,37 @@
     return errorMessage(error, 'The model inventory could not be loaded.');
   }
 
+  function isEligibleForBulkPublish(entry: ProviderModelInventory) {
+    return entry.model.enabled && entry.available && entry.model.capabilities.length > 0;
+  }
+
+  function selectModel(entry: ProviderModelInventory, selected: boolean) {
+    if (selected) {
+      if (!isEligibleForBulkPublish(entry)) return;
+      selectedById = { ...selectedById, [entry.model.id]: entry };
+    } else if (entry.model.id in selectedById) {
+      const next = { ...selectedById };
+      delete next[entry.model.id];
+      selectedById = next;
+    }
+  }
+
+  function selectPageModels(entries: ProviderModelInventory[], selected: boolean) {
+    const next = { ...selectedById };
+    for (const entry of entries) {
+      if (selected) {
+        if (isEligibleForBulkPublish(entry)) next[entry.model.id] = entry;
+      } else {
+        delete next[entry.model.id];
+      }
+    }
+    selectedById = next;
+  }
+
+  function clearSelection() {
+    selectedById = {};
+  }
+
   async function toggle(entry: ProviderModelInventory, enabled: boolean) {
     if (!canManage) return;
     const current = capture();
@@ -104,6 +143,9 @@
       },
       async (receipt) => {
         if (!receipt) return;
+        if (!enabled && entry.model.id in selectedById) {
+          selectModel(entry, false);
+        }
         await Promise.all([
           queryClient.invalidateQueries({ queryKey: providerKeys.summaries }),
           queryClient.invalidateQueries({ queryKey: providerKeys.modelCatalog }),
@@ -149,6 +191,22 @@
   {/if}
 </div>
 
+{#if canPublish && selectedEntries.length > 0}
+  <div class="bulk-action-bar" role="region" aria-label="Bulk route actions">
+    <span class="bulk-count">
+      {`${selectedEntries.length} ${selectedEntries.length === 1 ? 'model' : 'models'} selected`}
+    </span>
+    <div class="bulk-actions">
+      <Button variant="quiet" small onclick={clearSelection} busy={false} disabled={toggleAction.busy}>
+        Clear selection
+      </Button>
+      <Button variant="primary" small onclick={() => (bulkOpen = true)} busy={false} disabled={toggleAction.busy}>
+        Publish routes
+      </Button>
+    </div>
+  </div>
+{/if}
+
 <QueryView
   query={models}
   loading="Loading models…"
@@ -173,11 +231,15 @@
     <ModelInventoryTable
       {inventory}
       {canManage}
+      {canPublish}
+      {selectedIds}
       busy={toggleAction.busy}
       updating={models.isPlaceholderData}
       {eligibilityVersion}
       onToggle={toggle}
       onEdit={(entry) => (editing = entry)}
+      onSelect={selectModel}
+      onSelectAll={selectPageModels}
     />
   </fieldset>
 </QueryView>
@@ -191,6 +253,10 @@
   <CapabilityEditor entry={editing} onClose={() => (editing = undefined)} />
 {/if}
 
+{#if bulkOpen && selectedEntries.length > 0}
+  <BulkPublishModelsDrawer entries={selectedEntries} onClose={() => (bulkOpen = false)} onPublished={clearSelection} />
+{/if}
+
 <style>
   .search {
     flex: 1 1 16rem;
@@ -198,5 +264,27 @@
   }
   .filter-bar > .button {
     margin-left: auto;
+  }
+  .bulk-action-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    margin-bottom: 0.75rem;
+    padding: 0.625rem 0.875rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-card);
+    background: var(--surface-subtle);
+  }
+  .bulk-count {
+    font-size: var(--text-body-sm);
+    font-weight: 500;
+  }
+  .bulk-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
   }
 </style>

@@ -4,12 +4,19 @@
   let {
     translation = $bindable(),
     codexCLIIdentity = $bindable(),
-    hasCodex
-  }: { translation: boolean; codexCLIIdentity: boolean; hasCodex: boolean } = $props();
+    hasCodex,
+    translationErrorId
+  }: { translation: boolean; codexCLIIdentity: boolean; hasCodex: boolean; translationErrorId?: string } = $props();
 </script>
 
 <div class="form-field">
-  <CheckField id="code-translation" label="Translate between client protocols" bind:checked={translation} />
+  <CheckField
+    id="code-translation"
+    label="Translate between client protocols"
+    bind:checked={translation}
+    aria-invalid={translationErrorId ? 'true' : undefined}
+    aria-describedby={translationErrorId}
+  />
   <small>Translates requests over HTTP when the subscription uses another protocol.</small>
 </div>
 

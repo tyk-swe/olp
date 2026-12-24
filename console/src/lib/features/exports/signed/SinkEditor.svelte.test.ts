@@ -168,7 +168,7 @@ it('asks before Cancel discards an edited draft', async () => {
   await eventually(() => expect(target.querySelector('form')).toBeNull());
 });
 
-async function closeDuringSave() {
+it('blocks Close and Escape while a signed export save is in flight and closes once it settles', async () => {
   const update = Promise.withResolvers<Response>();
   const listed = vi.fn(() => ({ items: [sink] }));
   serve(
@@ -184,30 +184,34 @@ async function closeDuringSave() {
   setFieldValue(findControl(target, 'Name'), 'Renamed facts');
   submitForm(target);
   await eventually(() => expect(findButton(target, 'Save export')?.getAttribute('aria-disabled')).toBe('true'));
-  const dialog = target.querySelector('dialog')!;
-  const exit = Promise.withResolvers<void>();
-  dialog.getAnimations = () => [{ finished: exit.promise } as never];
-  target.querySelector<HTMLButtonElement>('dialog [aria-label="Close"]')?.click();
-  flushSync();
-  clickButton(target, 'Discard changes');
-  flushSync();
-  expect(dialog.open).toBe(false);
-  return { target, update, listed, exit };
-}
 
-it('keeps a signed export save that lands after its editor closes', async () => {
-  const { target, update, listed, exit } = await closeDuringSave();
-  exit.resolve();
-  await eventually(() => expect(target.querySelector('form')).toBeNull());
+  const dialog = target.querySelector('dialog')!;
+  expect(dialog.getAttribute('aria-busy')).toBe('true');
+
+  const closeButton = dialog.querySelector<HTMLButtonElement>('[aria-label="Close"]')!;
+  expect(closeButton.disabled).toBe(true);
+  closeButton.click();
+  flushSync();
+  expect(target.querySelectorAll('dialog')).toHaveLength(1);
+  expect(dialog.open).toBe(true);
+
+  const cancelEvent = new Event('cancel', { cancelable: true });
+  dialog.dispatchEvent(cancelEvent);
+  flushSync();
+  expect(cancelEvent.defaultPrevented).toBe(true);
+  expect(dialog.open).toBe(true);
+
   expect(['New export', 'Edit', 'Retire export'].map((name) => findButton(target, name)?.disabled)).toEqual([
     true,
     true,
     true
   ]);
+
   const renamed = { ...sink, name: 'Renamed facts' };
   listed.mockReturnValue({ items: [renamed] });
   update.resolve(json(renamed));
 
+  await eventually(() => expect(target.querySelector('form')).toBeNull());
   await eventually(() => expect(toasts.items.map(({ message }) => message)).toEqual(['Saved Renamed facts']));
   expect(target.querySelector('tbody strong')?.textContent).toBe('Renamed facts');
   expect(findButton(target, 'Edit')?.disabled).toBe(false);

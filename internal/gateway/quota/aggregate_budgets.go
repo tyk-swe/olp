@@ -39,6 +39,7 @@ func buildAggregateBoundaries(l *keyauthority.ApplicableLimits, ttl time.Duratio
 			failure.Param = &param
 			return failure
 		})
+		boundary.softCost = b.Soft
 		boundary.missingOwner = b.Owner.ID == ""
 		if account.Level == "attribution" {
 			boundary.missingOwner = l.ProjectID() == nil

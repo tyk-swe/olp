@@ -2,6 +2,7 @@ package routes
 
 import (
 	"net/http"
+	"strconv"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/tyk-swe/olp/internal/access"
@@ -12,10 +13,195 @@ import (
 	"github.com/tyk-swe/olp/internal/release"
 )
 
+const (
+	maxBatchRoutes             = 100
+	conflictPolicyFail         = "fail"
+	conflictPolicySkipExisting = "skip_existing"
+)
+
+// BatchCreateInput is the request body for POST /api/v1/routes/batch.
+type BatchCreateInput struct {
+	Routes         []DraftInput `json:"routes"`
+	ConflictPolicy string       `json:"conflict_policy,omitempty"`
+}
+
+// BatchSkippedRoute describes a route slug skipped during batch publication.
+type BatchSkippedRoute struct {
+	Slug   string `json:"slug"`
+	Reason string `json:"reason"`
+}
+
+type batchCreateRoutesReply struct {
+	Created           []routeView         `json:"created"`
+	Skipped           []BatchSkippedRoute `json:"skipped"`
+	RuntimeGeneration *release.Published  `json:"runtime_generation"`
+}
+
 // Published writes use the same draft validation and promotion as the console,
 // inside one conditional transaction. Independent console drafts are untouched.
 func (s *Server) createRoute(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
 	return s.writePublished(r, "")
+}
+
+func (s *Server) createRoutesBatch(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {
+	var input BatchCreateInput
+	if err := httpkit.DecodeUnique(r, &input); err != nil {
+		return httpkit.Reply{}, err
+	}
+	policy, err := validateBatchInput(input)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	a := s.Access
+	return access.Mutate(a, r, batchPublishedPlan(input.Routes), input, func(tx pgx.Tx, p authz.Principal) (struct{}, error) {
+		checkedGlobal := false
+		checkedProjects := make(map[string]struct{}, len(input.Routes))
+		for _, route := range input.Routes {
+			if route.ProjectID == nil {
+				if checkedGlobal {
+					continue
+				}
+				checkedGlobal = true
+			} else {
+				if _, ok := checkedProjects[*route.ProjectID]; ok {
+					continue
+				}
+				checkedProjects[*route.ProjectID] = struct{}{}
+			}
+			if err := a.RequireProject(r.Context(), tx, p, route.ProjectID); err != nil {
+				return struct{}{}, err
+			}
+		}
+		return struct{}{}, nil
+	}, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
+		slugs := make([]string, len(input.Routes))
+		for i, route := range input.Routes {
+			slugs[i] = route.Slug
+		}
+		existing := make(map[string]bool)
+		rows, err := tx.Query(r.Context(), "SELECT slug FROM olp.routes WHERE slug = ANY($1::text[])", slugs)
+		if err != nil {
+			return httpkit.Reply{}, access.Event{}, err
+		}
+		for rows.Next() {
+			var slug string
+			if err := rows.Scan(&slug); err != nil {
+				rows.Close()
+				return httpkit.Reply{}, access.Event{}, err
+			}
+			existing[slug] = true
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return httpkit.Reply{}, access.Event{}, err
+		}
+		rows.Close()
+
+		type preparedItem struct {
+			input   DraftInput
+			content DraftContent
+		}
+		prepared := make([]preparedItem, 0, len(input.Routes))
+		skipped := make([]BatchSkippedRoute, 0)
+		for _, route := range input.Routes {
+			if existing[route.Slug] {
+				if policy == conflictPolicySkipExisting {
+					skipped = append(skipped, BatchSkippedRoute{Slug: route.Slug, Reason: "route_exists"})
+					continue
+				}
+				return httpkit.Reply{}, access.Event{}, problem.Fail(409, "route_exists", "Route slug "+route.Slug+" already exists. Import the existing route or choose skip_existing.")
+			}
+			content, err := PrepareDraft(r.Context(), tx, route, route.ProjectID, nil, nil)
+			if err != nil {
+				return httpkit.Reply{}, access.Event{}, err
+			}
+			prepared = append(prepared, preparedItem{input: route, content: content})
+		}
+
+		promotedIDs := make([]string, 0, len(prepared))
+		for _, item := range prepared {
+			draftID, draftETag := ids.New(), ids.New()
+			if err := StageDraft(r.Context(), tx, NewDraft{ID: draftID, CreatedBy: p.UserID(), ProjectID: item.input.ProjectID}, draftETag, item.content); err != nil {
+				return httpkit.Reply{}, access.Event{}, err
+			}
+			current, err := loadDraft(r.Context(), tx, draftID, false)
+			if err != nil {
+				return httpkit.Reply{}, access.Event{}, err
+			}
+			promoted, err := s.promote(r.Context(), tx, current, p.UserID())
+			if err != nil {
+				return httpkit.Reply{}, access.Event{}, err
+			}
+			if err := access.AuditForProject(r.Context(), tx, r, p.Actor(), "route.create", "route", promoted.routeID, "success", item.input.ProjectID); err != nil {
+				return httpkit.Reply{}, access.Event{}, err
+			}
+			promotedIDs = append(promotedIDs, promoted.routeID)
+		}
+
+		var generation *release.Published
+		if len(promotedIDs) > 0 {
+			published, err := release.Publish(r.Context(), tx, p.UserID())
+			if err != nil {
+				return httpkit.Reply{}, access.Event{}, err
+			}
+			generation = &published
+		}
+
+		created := make([]routeView, 0, len(promotedIDs))
+		for _, routeID := range promotedIDs {
+			row, err := scanRoute(tx.QueryRow(r.Context(), "SELECT "+routeColumns+routeFrom+" WHERE r.id=$1", routeID))
+			if err != nil {
+				return httpkit.Reply{}, access.Event{}, err
+			}
+			body, err := s.routeJSON(r.Context(), tx, row)
+			if err != nil {
+				return httpkit.Reply{}, access.Event{}, err
+			}
+			created = append(created, body)
+		}
+
+		reply := httpkit.Reply{
+			Status: http.StatusCreated,
+			Body: batchCreateRoutesReply{
+				Created:           created,
+				Skipped:           skipped,
+				RuntimeGeneration: generation,
+			},
+		}
+		return reply, access.Event{}, nil
+	})
+}
+
+func validateBatchInput(input BatchCreateInput) (string, error) {
+	if len(input.Routes) == 0 {
+		return "", problem.Invalid("routes", "Provide at least 1 route to publish.")
+	}
+	if len(input.Routes) > maxBatchRoutes {
+		return "", problem.Invalid("routes", "Provide at most "+strconv.Itoa(maxBatchRoutes)+" routes per batch request.")
+	}
+	policy := input.ConflictPolicy
+	if policy == "" {
+		policy = conflictPolicyFail
+	}
+	if policy != conflictPolicyFail && policy != conflictPolicySkipExisting {
+		return "", problem.Invalid("conflict_policy", "Use fail or skip_existing.")
+	}
+	seen := make(map[string]struct{}, len(input.Routes))
+	for i, route := range input.Routes {
+		if _, dup := seen[route.Slug]; dup {
+			return "", problem.Invalid("routes."+strconv.Itoa(i)+".slug", "Each route in a batch must have a unique slug.")
+		}
+		seen[route.Slug] = struct{}{}
+	}
+	return policy, nil
+}
+
+func batchPublishedPlan(inputs []DraftInput) access.WritePlan {
+	var plan access.WritePlan
+	for _, input := range inputs {
+		plan = plan.And(access.Create("routes", nil, input.Slug).InProject(input.ProjectID))
+	}
+	return plan.Publish()
 }
 
 func (s *Server) updateRoute(r *http.Request, _ authz.Principal) (httpkit.Reply, error) {

@@ -2,6 +2,7 @@
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import Callout from '#lib/components/Callout.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
+  import FieldError from '#lib/components/FieldError.svelte';
   import FormActions from '#lib/components/FormActions.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
@@ -120,7 +121,7 @@
               </label>
             {/each}
           </fieldset>
-          {#if action.fieldErrors.models}<p class="field-error" id={errorId}>{action.fieldErrors.models}</p>{/if}
+          <FieldError id={errorId} message={action.fieldErrors.models} />
           <Callout tone="warning">{disclosure}</Callout>
         {/if}
       </fieldset>

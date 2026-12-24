@@ -2,6 +2,7 @@
   import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import CheckField from '#lib/components/CheckField.svelte';
+  import FieldError from '#lib/components/FieldError.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import NavIcon from '#lib/components/NavIcon.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
@@ -12,6 +13,7 @@
 
   let { playground }: { playground: PlaygroundState } = $props();
 
+  const id = $props.id();
   const compare = $derived(playground.compare);
   const routes = $derived(playground.routes.data ?? []);
   const laneCount = $derived(compare.lanes.length);
@@ -224,11 +226,13 @@
       {/each}
     </div>
 
-    {#if compare.validationError}
-      <p class="field-error" role="alert">{compare.validationError}</p>
-    {/if}
+    <FieldError id={`${id}-error`} message={compare.validationError} />
 
-    <form class="card followup-bar" onsubmit={compare.submit}>
+    <form
+      class="card followup-bar"
+      aria-describedby={compare.validationError ? `${id}-error` : undefined}
+      onsubmit={compare.submit}
+    >
       <input
         class="followup-input"
         type="text"
@@ -298,7 +302,8 @@
 
   .lanes-grid {
     display: grid;
-    grid-template-columns: repeat(var(--lane-count, 2), minmax(0, 1fr));
+    --lane-count: 2;
+    grid-template-columns: repeat(var(--lane-count), minmax(0, 1fr));
     gap: var(--space);
     min-width: 0;
   }

@@ -1,6 +1,6 @@
 <script lang="ts">
   import SelectField from '#lib/components/SelectField.svelte';
-  import { formatUTCDate } from '#lib/format.js';
+  import { formatDate } from '#lib/format.js';
 
   const {
     current,
@@ -33,7 +33,7 @@
   label="Capture expiry"
   placeholder={current === undefined ? 'Never expires' : 'Keep current expiry'}
   {options}
-  hint={expiry ? `Stops at ${formatUTCDate(expiry)}` : undefined}
+  hint={expiry ? `Stops at ${formatDate(expiry)}` : undefined}
   bind:value={choice}
   onchange={select}
 >

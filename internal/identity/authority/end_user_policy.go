@@ -22,6 +22,13 @@ type AdmissionLimits struct {
 	// CostBasis is "cost" (the provider-billed amount, the default) or
 	// "charge" (what the consumer owes under its rate card).
 	CostBasis string `json:"cost_basis,omitempty"`
+	// EnforcementMode is "hard" (the default, rejects with HTTP 429) or
+	// "soft" (alert-only, accrues spend without blocking).
+	EnforcementMode string `json:"enforcement_mode,omitempty"`
+}
+
+func (p AdmissionLimits) IsSoft() bool {
+	return p.EnforcementMode == "soft"
 }
 
 func (p AdmissionLimits) Limited() bool {
@@ -112,6 +119,9 @@ func (policy AdmissionLimits) Normalized() (AdmissionLimits, error) {
 	if policy.CostBasis != "" && policy.CostBasis != "cost" && policy.CostBasis != "charge" {
 		return AdmissionLimits{}, invalid("cost_basis", `The cost basis must be "cost" or "charge".`)
 	}
+	if policy.EnforcementMode != "" && policy.EnforcementMode != "hard" && policy.EnforcementMode != "soft" {
+		return AdmissionLimits{}, invalid("enforcement_mode", `The enforcement mode must be "hard" or "soft".`)
+	}
 	daily, err := normalizeCostLimit("daily_cost_limit", policy.DailyCostLimit)
 	if err != nil {
 		return AdmissionLimits{}, err
@@ -132,6 +142,7 @@ func (policy AdmissionLimits) Normalized() (AdmissionLimits, error) {
 		MonthlyCostLimit:  monthly,
 		WeeklyCostLimit:   weekly,
 		CostBasis:         policy.CostBasis,
+		EnforcementMode:   policy.EnforcementMode,
 	}, nil
 }
 

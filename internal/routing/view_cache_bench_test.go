@@ -84,6 +84,30 @@ func benchmarkCompiledView(b *testing.B, capCount int) (*View, string, string) {
 	return view, providerID, targetModel
 }
 
+func BenchmarkViewRouteSlugs(b *testing.B) {
+	view, _, _ := benchmarkCompiledView(b, 200)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for b.Loop() {
+		slugs := view.RouteSlugs()
+		if len(slugs) != 1 || slugs[0] != "bench-route" {
+			b.Fatalf("unexpected slugs: %v", slugs)
+		}
+	}
+}
+
+func BenchmarkViewRouteCapabilities(b *testing.B) {
+	view, _, _ := benchmarkCompiledView(b, 200)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for b.Loop() {
+		caps, ok := view.RouteCapabilities("bench-route")
+		if !ok || caps.ContextLength == nil {
+			b.Fatalf("unexpected capabilities: %+v %v", caps, ok)
+		}
+	}
+}
+
 func BenchmarkViewLookupProvider(b *testing.B) {
 	view, providerID, _ := benchmarkCompiledView(b, 200)
 	b.ReportAllocs()

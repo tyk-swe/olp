@@ -4,6 +4,7 @@
   import QueryError from '#lib/components/QueryError.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import CheckField from '#lib/components/CheckField.svelte';
+  import DateTimeField from '#lib/components/DateTimeField.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import type { FieldErrors } from '#lib/editing/validation.js';
   import InputField from '#lib/components/InputField.svelte';
@@ -136,9 +137,8 @@
       <h2 id="identity-heading">Basics</h2>
       <div class="form-grid">
         <InputField label="Key name" bind:value={form.name} disabled={!canManage} error={errors.name} />
-        <InputField
+        <DateTimeField
           label="Expires at (optional)"
-          type="datetime-local"
           bind:value={form.expiresAt}
           disabled={!canManage}
           error={errors.expiresAt}

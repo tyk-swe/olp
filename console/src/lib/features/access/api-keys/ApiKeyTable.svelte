@@ -17,6 +17,7 @@
     busyKey,
     refreshing = false,
     selected = $bindable<string[]>([]),
+    selectAllCheckbox = $bindable<HTMLInputElement | null>(null),
     onRotate,
     onPause,
     onResume,
@@ -29,6 +30,7 @@
     busyKey: string;
     refreshing?: boolean;
     selected?: string[];
+    selectAllCheckbox?: HTMLInputElement | null;
     onRotate: (key: ApiKey) => void;
     onPause: (key: ApiKey) => void;
     onResume: (key: ApiKey) => void;
@@ -53,14 +55,17 @@
 
 <div class="key-table">
   {#snippet selectionHeader()}
-    <input
-      type="checkbox"
-      aria-label="Select all API keys on this page"
-      disabled={busy || items.length === 0}
-      checked={allSelected}
-      indeterminate={someSelected}
-      onchange={(event) => toggleAll(event.currentTarget.checked)}
-    />
+    <label class="check-target">
+      <input
+        type="checkbox"
+        bind:this={selectAllCheckbox}
+        aria-label="Select all API keys on this page"
+        disabled={busy || items.length === 0}
+        checked={allSelected}
+        indeterminate={someSelected}
+        onchange={(event) => toggleAll(event.currentTarget.checked)}
+      />
+    </label>
   {/snippet}
   <QueryTable
     label="API keys"
@@ -86,18 +91,20 @@
       {@const usable = isApiKeyUsable(key)}
 
       {#if canManage}<td class="check">
-          <input
-            type="checkbox"
-            aria-label={`Select ${key.name}`}
-            value={key.id}
-            bind:group={selected}
-            disabled={busy}
-          />
+          <label class="check-target">
+            <input
+              type="checkbox"
+              aria-label={`Select ${key.name}`}
+              value={key.id}
+              bind:group={selected}
+              disabled={busy}
+            />
+          </label>
         </td>{/if}
       <td>
         <strong>{key.name}</strong><br /><a
           href={resolve(`usage?api_key_id=${key.id}`)}
-          aria-label={`Usage for ${key.name}`}
+          aria-label={`${key.lookup_id}, usage for ${key.name}`}
           title="View usage"
         >
           <code>{key.lookup_id}</code>

@@ -381,7 +381,7 @@
     {/if}
   </section>
 
-  <Advanced label="Edit as JSON" defer={false} open={invalidJson || Boolean(error)}>
+  <Advanced defer={false} label="Edit as JSON" open={invalidJson || Boolean(error)}>
     <JsonField
       label={FIELDS.claimMappings.label}
       rootType="array"

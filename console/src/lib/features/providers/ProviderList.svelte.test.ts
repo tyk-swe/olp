@@ -33,3 +33,21 @@ it('renders native table semantics and contextual action links for providers', a
   const actionLabels = [...target.querySelectorAll('tbody td.manage a')].map((link) => link.getAttribute('aria-label'));
   expect(actionLabels).toEqual(['View OpenAI Primary', 'View Anthropic Prod']);
 });
+
+it('shows a permission-gated Import LiteLLM config action in the empty state', async () => {
+  serve(routes({ 'GET /api/v1/providers': { items: [], next_cursor: null } }), ['read', 'configure']);
+  const permittedState = $state(providerList.empty());
+  const permitted = mountWithState(ProviderList, { listState: permittedState });
+  await eventually(() =>
+    expect(
+      permitted.target.querySelector('a[href$="/settings/configuration?format=litellm"]')?.textContent?.trim()
+    ).toBe('Import LiteLLM config')
+  );
+  expect(permitted.target.querySelector('a[href$="/providers/new"]')?.textContent?.trim()).toBe('Add provider');
+
+  serve(routes({ 'GET /api/v1/providers': { items: [], next_cursor: null } }), ['read']);
+  const viewerState = $state(providerList.empty());
+  const viewer = mountWithState(ProviderList, { listState: viewerState });
+  await eventually(() => expect(viewer.target.textContent).toContain('No providers configured'));
+  expect(viewer.target.querySelector('a[href*="format=litellm"]')).toBeNull();
+});

@@ -213,101 +213,6 @@ it('falls back silently to manual ID input when the role lacks list permission',
   expect(target.querySelector('[role="alert"]')).toBeNull();
 });
 
-it('stays idle on mount while closed, displays pre-selected value, and loads one bounded page on focus', async () => {
-  const requests: URL[] = [];
-  const { target } = render(
-    ['read'],
-    { source: routeSlugOptions, value: 'support-chat', emptyLabel: 'All routes' },
-    (request) => {
-      const url = new URL(request.url);
-      requests.push(url);
-      return json({
-        items: [
-          { id: 'r1', slug: 'support-chat', project_name: 'Support', latest_revision: { id: 'rev-1', revision: 1 } }
-        ]
-      });
-    }
-  );
-
-  const input = target.querySelector<HTMLInputElement>('input#probe[role="combobox"]')!;
-  expect(input).not.toBeNull();
-  expect(input.value).toBe('support-chat');
-  expect(input.getAttribute('aria-busy')).toBeNull();
-  expect(requests).toHaveLength(0);
-
-  input.dispatchEvent(new FocusEvent('focus', { bubbles: true }));
-  flushSync();
-
-  await eventually(() => {
-    expect(target.querySelector('[role="option"]')?.textContent).toContain('support-chat');
-  });
-  expect(requests).toHaveLength(1);
-  expect(requests[0].pathname).toBe('/api/v1/routes');
-  expect(requests[0].searchParams.get('limit')).toBe('25');
-});
-
-it('debounces server search queries and paginates with Load more button and scroll', async () => {
-  const requests: URL[] = [];
-  const { target, picked } = render(['read'], { source: apiKeyOptions, emptyLabel: 'All API keys' }, (request) => {
-    const url = new URL(request.url);
-    requests.push(url);
-    const q = url.searchParams.get('q');
-    const cursor = url.searchParams.get('cursor');
-    if (q === 'billing') {
-      return json({ items: [{ id: 'k-billing', name: 'billing-worker', project_name: 'Billing' }] });
-    }
-    if (cursor === 'c-page-2') {
-      return json({ items: [{ id: 'k-2', name: 'second-key', project_name: 'Core' }], next_cursor: 'c-page-3' });
-    }
-    if (cursor === 'c-page-3') {
-      return json({ items: [{ id: 'k-3', name: 'third-key', project_name: 'Core' }] });
-    }
-    return json({ items: [{ id: 'k-1', name: 'first-key', project_name: 'Core' }], next_cursor: 'c-page-2' });
-  });
-
-  expect(requests).toHaveLength(0);
-  const input = target.querySelector<HTMLInputElement>('input#probe[role="combobox"]')!;
-  input.dispatchEvent(new FocusEvent('focus', { bubbles: true }));
-  flushSync();
-
-  await eventually(() => {
-    expect(target.querySelectorAll('[role="option"]')).toHaveLength(1);
-    expect(findButton(target, 'Load more')).toBeDefined();
-  });
-
-  // Click Load more to fetch page 2
-  clickButton(target, 'Load more');
-  await eventually(() => {
-    expect(target.querySelectorAll('[role="option"]')).toHaveLength(2);
-    expect(target.textContent).toContain('second-key');
-  });
-
-  // Scroll listbox to bottom to fetch page 3
-  const listbox = target.querySelector<HTMLUListElement>('ul[role="listbox"]')!;
-  Object.defineProperty(listbox, 'scrollHeight', { value: 300, configurable: true });
-  Object.defineProperty(listbox, 'clientHeight', { value: 200, configurable: true });
-  listbox.scrollTop = 100;
-  listbox.dispatchEvent(new Event('scroll'));
-  flushSync();
-
-  await eventually(() => {
-    expect(target.querySelectorAll('[role="option"]')).toHaveLength(3);
-    expect(target.textContent).toContain('third-key');
-    expect(findButton(target, 'Load more')).toBeUndefined();
-  });
-
-  // Typing sends a debounced server search query
-  setFieldValue(input, 'billing');
-  await eventually(() => {
-    expect(requests.some((url) => url.searchParams.get('q') === 'billing')).toBe(true);
-    expect(target.querySelector('[role="option"]')?.textContent).toContain('billing-worker');
-  });
-
-  key(input, 'Enter');
-  expect(picked).toHaveBeenCalledWith('k-billing');
-  expect(input.value).toBe('billing-worker');
-});
-
 it('keeps the popover open on Tab so keyboard users can reach Clear and Paste an ID instead, then closes on focusout outside', async () => {
   const { target } = render(['access_read'], { value: dana.id });
   const outsideButton = document.createElement('button');
@@ -484,4 +389,99 @@ it('defines forced-colors highlight outlines and listbox scroll padding', () => 
   expect(entityPickerSource).toMatch(
     /@media\s*\(forced-colors:\s*active\)\s*\{[^}]*\.combobox-shell\.is-multiple:focus-within[^}]*\.picker-option\.is-active[^}]*outline:\s*2px solid Highlight;\s*outline-offset:\s*-2px;/s
   );
+});
+
+it('stays idle on mount while closed, displays pre-selected value, and loads one bounded page on focus', async () => {
+  const requests: URL[] = [];
+  const { target } = render(
+    ['read'],
+    { source: routeSlugOptions, value: 'support-chat', emptyLabel: 'All routes' },
+    (request) => {
+      const url = new URL(request.url);
+      requests.push(url);
+      return json({
+        items: [
+          { id: 'r1', slug: 'support-chat', project_name: 'Support', latest_revision: { id: 'rev-1', revision: 1 } }
+        ]
+      });
+    }
+  );
+
+  const input = target.querySelector<HTMLInputElement>('input#probe[role="combobox"]')!;
+  expect(input).not.toBeNull();
+  expect(input.value).toBe('support-chat');
+  expect(input.getAttribute('aria-busy')).toBeNull();
+  expect(requests).toHaveLength(0);
+
+  input.dispatchEvent(new FocusEvent('focus', { bubbles: true }));
+  flushSync();
+
+  await eventually(() => {
+    expect(target.querySelector('[role="option"]')?.textContent).toContain('support-chat');
+  });
+  expect(requests).toHaveLength(1);
+  expect(requests[0].pathname).toBe('/api/v1/routes');
+  expect(requests[0].searchParams.get('limit')).toBe('25');
+});
+
+it('debounces server search queries and paginates with Load more button and scroll', async () => {
+  const requests: URL[] = [];
+  const { target, picked } = render(['read'], { source: apiKeyOptions, emptyLabel: 'All API keys' }, (request) => {
+    const url = new URL(request.url);
+    requests.push(url);
+    const q = url.searchParams.get('q');
+    const cursor = url.searchParams.get('cursor');
+    if (q === 'billing') {
+      return json({ items: [{ id: 'k-billing', name: 'billing-worker', project_name: 'Billing' }] });
+    }
+    if (cursor === 'c-page-2') {
+      return json({ items: [{ id: 'k-2', name: 'second-key', project_name: 'Core' }], next_cursor: 'c-page-3' });
+    }
+    if (cursor === 'c-page-3') {
+      return json({ items: [{ id: 'k-3', name: 'third-key', project_name: 'Core' }] });
+    }
+    return json({ items: [{ id: 'k-1', name: 'first-key', project_name: 'Core' }], next_cursor: 'c-page-2' });
+  });
+
+  expect(requests).toHaveLength(0);
+  const input = target.querySelector<HTMLInputElement>('input#probe[role="combobox"]')!;
+  input.dispatchEvent(new FocusEvent('focus', { bubbles: true }));
+  flushSync();
+
+  await eventually(() => {
+    expect(target.querySelectorAll('[role="option"]')).toHaveLength(1);
+    expect(findButton(target, 'Load more')).toBeDefined();
+  });
+
+  // Click Load more to fetch page 2
+  clickButton(target, 'Load more');
+  await eventually(() => {
+    expect(target.querySelectorAll('[role="option"]')).toHaveLength(2);
+    expect(target.textContent).toContain('second-key');
+  });
+
+  // Scroll listbox to bottom to fetch page 3
+  const listbox = target.querySelector<HTMLUListElement>('ul[role="listbox"]')!;
+  Object.defineProperty(listbox, 'scrollHeight', { value: 300, configurable: true });
+  Object.defineProperty(listbox, 'clientHeight', { value: 200, configurable: true });
+  listbox.scrollTop = 100;
+  listbox.dispatchEvent(new Event('scroll'));
+  flushSync();
+
+  await eventually(() => {
+    expect(target.querySelectorAll('[role="option"]')).toHaveLength(3);
+    expect(target.textContent).toContain('third-key');
+    expect(findButton(target, 'Load more')).toBeUndefined();
+  });
+
+  // Typing sends a debounced server search query
+  setFieldValue(input, 'billing');
+  await eventually(() => {
+    expect(requests.some((url) => url.searchParams.get('q') === 'billing')).toBe(true);
+    expect(target.querySelector('[role="option"]')?.textContent).toContain('billing-worker');
+  });
+
+  key(input, 'Enter');
+  expect(picked).toHaveBeenCalledWith('k-billing');
+  expect(input.value).toBe('billing-worker');
 });

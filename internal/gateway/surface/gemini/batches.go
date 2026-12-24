@@ -81,8 +81,25 @@ func (s stateSurface) resourceObject(ctx context.Context, resource *resources.Re
 }
 
 func (s stateSurface) projectResource(ctx context.Context, resource *resources.Resource, object batchObject) ([]byte, error) {
+	return s.projectResourceWithPrefetch(ctx, resource, object, nil)
+}
+
+type geminiFileKey struct {
+	batchID    string
+	upstreamID string
+}
+
+func (s stateSurface) projectResourceWithPrefetch(ctx context.Context, resource *resources.Resource, object batchObject, prefetched map[geminiFileKey]*resources.Resource) ([]byte, error) {
 	outputs := make(map[string]string, len(object.outputs))
 	for _, file := range object.outputs {
+		upstreamID, err := gemini.FileID(file)
+		if err != nil {
+			return nil, managedbatch.ErrGeminiBatchFidelity
+		}
+		if mapped := prefetched[geminiFileKey{batchID: resource.ID, upstreamID: upstreamID}]; mapped != nil {
+			outputs[file] = "files/" + mapped.ID
+			continue
+		}
 		mapped, err := s.mapUpstreamFile(ctx, resource, file)
 		if err != nil {
 			return nil, err
@@ -92,16 +109,63 @@ func (s stateSurface) projectResource(ctx context.Context, resource *resources.R
 	return object.project(resource.ID, resource.RouteSlug, outputs)
 }
 
+func (s stateSurface) projectBatchPage(ctx context.Context, rows []*resources.Resource) ([]json.RawMessage, *fault.Error) {
+	prepared := make([]batchObject, len(rows))
+	var lookups []resources.UpstreamLookup
+	var keys []geminiFileKey
+	for i, row := range rows {
+		names, err := readInputNames(row)
+		if err != nil {
+			return nil, projectionError(managedbatch.ErrGeminiBatchFidelity)
+		}
+		batch, err := upstream.DecodeGeminiBatch(row.Metadata)
+		if err != nil {
+			return nil, projectionError(managedbatch.ErrGeminiBatchFidelity)
+		}
+		object, err := prepareBatch(row.Metadata, batch, names)
+		if err != nil {
+			return nil, projectionError(err)
+		}
+		prepared[i] = object
+		for _, file := range object.outputs {
+			upstreamID, err := gemini.FileID(file)
+			if err != nil {
+				return nil, projectionError(managedbatch.ErrGeminiBatchFidelity)
+			}
+			identity := row.NativeIdentity()
+			identity.Kind, identity.UpstreamID = resources.KindGeminiFile, upstreamID
+			lookups = append(lookups, resources.UpstreamLookup{Identity: identity})
+			keys = append(keys, geminiFileKey{batchID: row.ID, upstreamID: upstreamID})
+		}
+	}
+	var prefetched map[geminiFileKey]*resources.Resource
+	if len(lookups) > 0 {
+		found, err := s.store.GetUpstreamBatch(ctx, lookups)
+		if err != nil {
+			return nil, projectionError(err)
+		}
+		prefetched = make(map[geminiFileKey]*resources.Resource, len(keys))
+		for i, res := range found {
+			if res != nil {
+				prefetched[keys[i]] = res
+			}
+		}
+	}
+	items := make([]json.RawMessage, 0, len(rows))
+	for i, row := range rows {
+		operation, err := s.projectResourceWithPrefetch(ctx, row, prepared[i], prefetched)
+		if err != nil {
+			return nil, projectionError(err)
+		}
+		items = append(items, operation)
+	}
+	return items, nil
+}
+
 func (s stateSurface) listBatches(w http.ResponseWriter, r *http.Request) {
 	s.listStateResources(w, r, geminiStateList{
 		family: wire.GeminiBatch, kind: resources.KindGeminiBatch, noun: "batch", responseKey: "operations", cursor: batchPageCursor,
-		project: func(ctx context.Context, row *resources.Resource) ([]byte, *fault.Error) {
-			operation, err := s.resourceObject(ctx, row, row.Metadata)
-			if err != nil {
-				return nil, projectionError(err)
-			}
-			return operation, nil
-		},
+		projectPage: s.projectBatchPage,
 	})
 }
 

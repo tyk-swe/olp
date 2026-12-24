@@ -1,5 +1,6 @@
 <script lang="ts">
   import CheckField from '#lib/components/CheckField.svelte';
+  import FieldError from '#lib/components/FieldError.svelte';
   import TextareaField from '#lib/components/TextareaField.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import { FIELDS } from '#lib/copy/glossary.js';
@@ -48,9 +49,7 @@
         />
         {alg}
       </label>{/each}
-    {#if errors.algorithms}<p class="field-error" id="{id}-algorithms">
-        {errors.algorithms}
-      </p>{/if}
+    <FieldError id={`${id}-algorithms`} message={errors.algorithms} />
   </fieldset>
   <InputField
     label="Maximum token lifetime (seconds)"
@@ -81,7 +80,7 @@
     font-weight: 500;
   }
 
-  .algorithms .field-error {
+  .algorithms :global(.field-error) {
     flex-basis: 100%;
   }
 </style>

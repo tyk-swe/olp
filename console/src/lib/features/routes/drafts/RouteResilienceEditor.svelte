@@ -6,6 +6,7 @@
   import InputField from '#lib/components/InputField.svelte';
   import JsonField from '#lib/components/JsonField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
+  import { focusAfterRemoval } from '#lib/a11y/focusHandoff.js';
   import { routeQueries, selectActiveRoutes } from '#lib/domain/routes/api.js';
   import type { RouteDraftEditorState } from './routeDraftEditor.svelte.js';
   import { fallbackConditions, retryClasses, type FallbackCondition, type RetryClass } from './routeBehavior.js';
@@ -37,6 +38,9 @@
     { value: 'false', label: 'Excluded' }
   ] as const;
 
+  let fallbacksFieldsetEl = $state<HTMLFieldSetElement>();
+  let selectorsFieldsetEl = $state<HTMLFieldSetElement>();
+
   function updateSelectorRows(next: EditableSelectorRow[]) {
     editor.selectorsText = serializeSelectorRows(next);
     editor.touch();
@@ -52,18 +56,30 @@
     updateSelectorRows(selectorRows.map((row, idx) => (idx === index ? { ...row, ...patch } : row)));
   }
 
-  function removeSelector(index: number) {
+  function removeSelector(index: number, origin?: Element | null) {
     if (!selectorRows) return;
     updateSelectorRows(selectorRows.filter((_, idx) => idx !== index));
+    void focusAfterRemoval({
+      index,
+      origin,
+      getItems: () => selectorsFieldsetEl?.querySelectorAll<HTMLButtonElement>('[data-selector-remove]'),
+      fallback: () => selectorsFieldsetEl?.querySelector<HTMLButtonElement>('[data-add-selector]')
+    });
   }
 
   function addFallback() {
     editor.behavior.fallbacks.push({ route: '', on: ['exhausted'] });
     editor.touch();
   }
-  function removeFallback(index: number) {
+  function removeFallback(index: number, origin?: Element | null) {
     editor.behavior.fallbacks.splice(index, 1);
     editor.touch();
+    void focusAfterRemoval({
+      index,
+      origin,
+      getItems: () => fallbacksFieldsetEl?.querySelectorAll<HTMLButtonElement>('[data-fallback-remove]'),
+      fallback: () => fallbacksFieldsetEl?.querySelector<HTMLButtonElement>('[data-add-fallback]')
+    });
   }
   function toggleCondition(index: number, condition: FallbackCondition) {
     const on = editor.behavior.fallbacks[index].on;
@@ -142,7 +158,7 @@
 <section class="card stack-card" aria-labelledby="resilience-heading">
   <h2 id="resilience-heading">Fallbacks, selectors and retries</h2>
 
-  <fieldset>
+  <fieldset bind:this={fallbacksFieldsetEl}>
     <legend>Fallback routes</legend>
     {#each editor.behavior.fallbacks as fallback, index (index)}
       <div class="fallback">
@@ -167,15 +183,21 @@
         <Button
           variant="quiet"
           small
+          data-fallback-remove
           aria-label={`Remove fallback ${index + 1}`}
-          onclick={() => removeFallback(index)}
+          onclick={(event) => removeFallback(index, event.currentTarget)}
           disabled={locked}
         >
           Remove
         </Button>
       </div>
     {/each}
-    <Button class="self-start" onclick={addFallback} disabled={locked || editor.behavior.fallbacks.length >= 4}>
+    <Button
+      class="self-start"
+      data-add-fallback
+      onclick={addFallback}
+      disabled={locked || editor.behavior.fallbacks.length >= 4}
+    >
       Add fallback
     </Button>
     <datalist id="fallback-route-suggestions">
@@ -271,7 +293,7 @@
     />
   </div>
 
-  <fieldset class="selectors">
+  <fieldset class="selectors" bind:this={selectorsFieldsetEl}>
     <legend>Request selectors</legend>
     {#if selectorsJsonInvalid}
       <p class="selector-hint">Fix the JSON in Edit as JSON to resume editing selectors here.</p>
@@ -349,8 +371,9 @@
             <Button
               variant="quiet"
               small
+              data-selector-remove
               aria-label={`Remove selector ${index + 1}`}
-              onclick={() => removeSelector(index)}
+              onclick={(event) => removeSelector(index, event.currentTarget)}
               disabled={locked}
             >
               Remove selector
@@ -362,7 +385,7 @@
       <p class="selector-hint">Route matching requests to tagged targets or another route.</p>
     {/if}
     {#if !selectorsJsonInvalid}
-      <Button class="self-start" onclick={addSelector} disabled={locked}>Add selector</Button>
+      <Button class="self-start" data-add-selector onclick={addSelector} disabled={locked}>Add selector</Button>
     {/if}
     <Advanced label="Edit as JSON" open={Boolean(selectorProblem) || selectorsJsonInvalid}>
       <JsonField

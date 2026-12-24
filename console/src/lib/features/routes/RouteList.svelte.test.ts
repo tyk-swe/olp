@@ -213,7 +213,13 @@ it('filters routes server-side by q, status, and project_id with cursor paginati
   expect(target.querySelector('a[href$="/routes/new?clone=r1"]')?.textContent?.trim()).toBe('Clone');
   expect(findButton(target, 'Next')).toBeDefined();
 
-  // Filter by status = retired queries the server with status=retired and keeps cursor pagination.
+  // Persistent sr-only status region is mounted before filters change and silent while unfiltered.
+  const statusRegion = target.querySelector('p.sr-only[role="status"]');
+  expect(statusRegion).not.toBeNull();
+  expect(statusRegion?.getAttribute('aria-atomic')).toBe('true');
+  expect(statusRegion?.textContent).toBe('');
+
+  // Filter by status = retired keeps pagination.
   const statusSelect = target.querySelector<HTMLSelectElement>('select[aria-label="Status"]')!;
   setFieldValue(statusSelect, 'retired');
   await eventually(() => expect(target.textContent).toContain('gpt-35-legacy'));
@@ -234,10 +240,19 @@ it('filters routes server-side by q, status, and project_id with cursor paginati
   // Filter by search substring sends q=llama.
   setFieldValue(statusSelect, 'all');
   const searchInput = target.querySelector<HTMLInputElement>('input[type="search"]')!;
+  setFieldValue(searchInput, 'gpt');
+  await eventually(() => expect(statusRegion?.textContent).toBe('1 matching route on this page'));
+
   setFieldValue(searchInput, 'llama');
   await eventually(() => expect(target.textContent).toContain('llama-3-internal'));
   expect(seenRequests.some((url) => url.searchParams.get('q') === 'llama')).toBe(true);
   expect(target.textContent).not.toContain('gpt-4o-prod');
+  expect(target.textContent).not.toContain('gpt-35-legacy');
+  await eventually(() => expect(statusRegion?.textContent).toBe('1 matching route'));
+
+  // Zero-match filter announces empty result state.
+  setFieldValue(searchInput, 'nonexistent-route');
+  await eventually(() => expect(statusRegion?.textContent).toBe('No matching routes'));
 
   // Filter by project = Customer Support sends project_id=p1.
   setFieldValue(searchInput, '');
@@ -248,15 +263,41 @@ it('filters routes server-side by q, status, and project_id with cursor paginati
     expect(target.textContent).toContain('gpt-4o-prod');
   });
   expect(target.textContent).not.toContain('llama-3-internal');
+  await eventually(() => expect(statusRegion?.textContent).toBe('1 matching route'));
 
   // Filter by Installation-wide sends project_id=installation.
   setFieldValue(projectSelect, '__global__');
   await eventually(() => expect(target.textContent).toContain('llama-3-internal'));
   expect(seenRequests.some((url) => url.searchParams.get('project_id') === 'installation')).toBe(true);
   expect(target.textContent).not.toContain('gpt-4o-prod');
+  expect(statusRegion?.textContent).toBe('1 matching route');
 
   // Never runs collectAll (limit=200).
   expect(seenRequests.every((url) => url.searchParams.get('limit') !== '200')).toBe(true);
+  // Clearing all filters restores cursor pagination and clears filter status.
+  setFieldValue(projectSelect, 'all');
+  await eventually(() => expect(findButton(target, 'Next')).toBeDefined());
+  expect(statusRegion?.textContent).toBe('');
+});
+
+it('shows a permission-gated Import LiteLLM config action in the empty state', async () => {
+  serve(routes({ 'GET /api/v1/routes': { items: [] }, 'GET /api/v1/route-drafts': { items: [] } }), [
+    'read',
+    'configure'
+  ]);
+  const permittedState = $state(routeList.empty());
+  const permitted = mountWithState(RouteList, { listState: permittedState });
+  await eventually(() =>
+    expect(
+      permitted.target.querySelector('a[href$="/settings/configuration?format=litellm"]')?.textContent?.trim()
+    ).toBe('Import LiteLLM config')
+  );
+
+  serve(routes({ 'GET /api/v1/routes': { items: [] }, 'GET /api/v1/route-drafts': { items: [] } }), ['read']);
+  const viewerState = $state(routeList.empty());
+  const viewer = mountWithState(RouteList, { listState: viewerState });
+  await eventually(() => expect(viewer.target.textContent).toContain('No published routes'));
+  expect(viewer.target.querySelector('a[href*="format=litellm"]')).toBeNull();
 });
 
 it('consolidates secondary actions into the row overflow menu and stacks Activated with creator email', async () => {

@@ -212,3 +212,44 @@ func TestSpendSpikeRuleRequiresProject(t *testing.T) {
 		t.Fatalf("project spike rule rejected: %v", err)
 	}
 }
+
+func TestBudgetThresholdAcceptsAggregateSubjects(t *testing.T) {
+	t.Parallel()
+	day := contract.BudgetWindowKindDay
+	subjectID := "7f0b6d0e-4b2a-4c55-9d43-0c3c8d6c1a10"
+	percent := 80
+	for _, kind := range []contract.BudgetSubjectKind{
+		contract.BudgetSubjectKindInstallation,
+		contract.BudgetSubjectKindOrganization,
+		contract.BudgetSubjectKindProject,
+		contract.BudgetSubjectKindBudgetGroup,
+		contract.BudgetSubjectKindApiKey,
+	} {
+		t.Run(string(kind), func(t *testing.T) {
+			t.Parallel()
+			input := ruleInput{
+				Name:             "budget alert",
+				Event:            contract.NotificationEventBudgetThreshold,
+				DestinationID:    "0d2f5f4e-2b8a-4a51-8f3c-5c7a3e9b1d20",
+				SubjectKind:      &kind,
+				SubjectID:        &subjectID,
+				WindowKind:       &day,
+				ThresholdPercent: &percent,
+			}
+			var projectID *string
+			if kind == contract.BudgetSubjectKindProject {
+				projectID = &subjectID
+			}
+			target, err := parseRule(input, projectID)
+			if err != nil {
+				t.Fatalf("parseRule(%s) failed: %v", kind, err)
+			}
+			if target.subject.kind != kind {
+				t.Fatalf("subject.kind = %v, want %s", target.subject.kind, kind)
+			}
+			if target.subject.percent != percent {
+				t.Fatalf("subject.percent = %v, want %d", target.subject.percent, percent)
+			}
+		})
+	}
+}

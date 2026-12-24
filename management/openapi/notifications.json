@@ -953,7 +953,10 @@
         "description": "Whose spend a budget.threshold rule watches.",
         "enum": [
           "api_key",
-          "budget_group"
+          "budget_group",
+          "installation",
+          "organization",
+          "project"
         ],
         "type": "string"
       },

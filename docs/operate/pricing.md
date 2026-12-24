@@ -13,10 +13,17 @@ An entry is scoped by `provider_kind`, optional `vendor_id`, optional
 rules, consumer rate cards and the difference between provider cost and consumer
 charge.
 
-Revisions are created through `POST /api/v1/pricing/revisions`, published from
+Revisions are created automatically at startup as Revision 1 from the bundled
+signed reference catalog when pricing is empty and
+`OLP_PRICING_AUTO_SEED_CATALOG` is `true` (the default), created through
+`POST /api/v1/pricing/revisions`, published manually or automatically via
+scheduled `auto_publish` refreshes (`sync_interval_seconds`) from
 [pricing sources](operations.md#accounting-delivery-and-shutdown), or applied as
-part of a configuration document. A revision never changes after creation, so a
-stored cost stays explicable in the terms it was charged under.
+part of a configuration document. System-seeded sources record `created_by` as
+`null`, and scheduled sources expose read-only `last_sync_at`,
+`last_sync_status`, `last_sync_error`, and `next_sync_at` fields. A revision
+never changes after creation, so a stored cost stays explicable in the terms it
+was charged under.
 
 ## Price components
 

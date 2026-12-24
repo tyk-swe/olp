@@ -248,6 +248,119 @@ func (s *Store) GetBatchFileByUpstream(ctx context.Context, identity NativeIdent
 	return getByUpstream(ctx, s.pool, identity, batchUpstream(batchID))
 }
 
+type UpstreamLookup struct {
+	Identity NativeIdentity
+	BatchID  *uuid.UUID
+}
+
+func (s *Store) GetUpstreamBatch(ctx context.Context, lookups []UpstreamLookup) ([]*Resource, error) {
+	if len(lookups) == 0 {
+		return nil, nil
+	}
+	n := len(lookups)
+	ords := make([]int32, n)
+	kinds := make([]string, n)
+	apiKeyIDs := make([]string, n)
+	providerIDs := make([]string, n)
+	providerRevIDs := make([]string, n)
+	routeSlugs := make([]string, n)
+	routeRevIDs := make([]string, n)
+	targetIDs := make([]string, n)
+	slotIDs := make([]string, n)
+	credIDs := make([]*string, n)
+	upstreamIDs := make([]string, n)
+	parentIDs := make([]*uuid.UUID, n)
+	matchParents := make([]bool, n)
+	batchIDs := make([]*uuid.UUID, n)
+
+	retainedKinds := retained.Kinds()
+	for i, l := range lookups {
+		if l.Identity.TargetID == "" {
+			return nil, ErrContract
+		}
+		ords[i] = int32(i)
+		kinds[i] = l.Identity.Kind
+		apiKeyIDs[i] = l.Identity.APIKeyID
+		providerIDs[i] = l.Identity.ProviderID
+		providerRevIDs[i] = l.Identity.ProviderRevisionID
+		routeSlugs[i] = l.Identity.RouteSlug
+		routeRevIDs[i] = l.Identity.RouteRevisionID
+		targetIDs[i] = l.Identity.TargetID
+		slotIDs[i] = l.Identity.SlotID
+		credIDs[i] = l.Identity.CredentialID
+		upstreamIDs[i] = l.Identity.UpstreamID
+		parentIDs[i] = l.Identity.ParentID
+		matchParents[i] = slices.Contains(retainedKinds, l.Identity.Kind)
+		batchIDs[i] = l.BatchID
+	}
+
+	rows, err := s.pool.Query(ctx, `WITH req AS (
+		SELECT * FROM unnest(
+			$1::int[], $2::text[], $3::uuid[], $4::uuid[], $5::uuid[],
+			$6::text[], $7::uuid[], $8::uuid[], $9::uuid[], $10::uuid[],
+			$11::text[], $12::uuid[], $13::boolean[], $14::uuid[]
+		) AS t(ord, kind, api_key_id, provider_id, provider_revision_id,
+		       route_slug, route_revision_id, target_id, slot_id, credential_id,
+		       upstream_id, parent_id, match_parent, batch_id)
+	)
+	SELECT DISTINCT ON (req.ord) req.ord, r.id, r.kind, r.api_key_id, r.route_slug,
+	       r.provider_id, r.provider_revision_id, r.route_revision_id, r.slot_id,
+	       r.credential_id, r.upstream_id, r.state, r.metadata, r.expires_at,
+	       r.created_at, r.updated_at, r.contract_version, r.parent_id,
+	       r.submission_id, r.target_id, r.mutation_version
+	FROM req
+	JOIN olp.provider_resources r
+	  ON r.kind = req.kind
+	 AND r.api_key_id = req.api_key_id
+	 AND r.provider_id = req.provider_id
+	 AND r.provider_revision_id = req.provider_revision_id
+	 AND r.route_slug = req.route_slug
+	 AND r.route_revision_id = req.route_revision_id
+	 AND r.target_id = req.target_id
+	 AND r.slot_id = req.slot_id
+	 AND r.credential_id IS NOT DISTINCT FROM req.credential_id
+	 AND r.upstream_id = req.upstream_id
+	 AND (NOT req.match_parent OR r.parent_id IS NOT DISTINCT FROM req.parent_id)
+	 AND (req.batch_id IS NULL OR r.parent_id = req.batch_id OR (r.state <> $15 AND (r.expires_at IS NULL OR r.expires_at > now())))
+	ORDER BY req.ord,
+	         (req.batch_id IS NOT NULL AND r.parent_id IS NOT DISTINCT FROM req.batch_id) DESC,
+	         (r.state = $15) ASC,
+	         r.updated_at DESC,
+	         r.id DESC`,
+		ords, kinds, apiKeyIDs, providerIDs, providerRevIDs,
+		routeSlugs, routeRevIDs, targetIDs, slotIDs, credIDs,
+		upstreamIDs, parentIDs, matchParents, batchIDs, StateDeleted)
+	if err != nil {
+		return nil, fmt.Errorf("provider resource get by upstream batch: %w", err)
+	}
+	defer rows.Close()
+
+	out := make([]*Resource, n)
+	for rows.Next() {
+		var ord int32
+		var r Resource
+		var metadata []byte
+		var targetID *string
+		if err := rows.Scan(&ord, &r.UUID, &r.Kind, &r.APIKeyID, &r.RouteSlug, &r.ProviderID,
+			&r.ProviderRevisionID, &r.RouteRevisionID, &r.SlotID, &r.CredentialID, &r.UpstreamID,
+			&r.State, &metadata, &r.ExpiresAt, &r.CreatedAt, &r.UpdatedAt, &r.ContractVersion, &r.ParentID, &r.SubmissionID, &targetID, &r.MutationVersion); err != nil {
+			return nil, fmt.Errorf("provider resource get by upstream batch scan: %w", err)
+		}
+		r.ID = LocalID(r.Kind, r.UUID)
+		r.Metadata = metadata
+		if targetID != nil {
+			r.TargetID = *targetID
+		}
+		if ord >= 0 && int(ord) < n {
+			out[ord] = &r
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("provider resource get by upstream batch: %w", err)
+	}
+	return out, nil
+}
+
 func (s *Store) GetByUpstreamAsOf(ctx context.Context, identity NativeIdentity, at time.Time) (*Resource, error) {
 	return getByUpstream(ctx, s.pool, identity, upstreamAsOf(at, nil))
 }

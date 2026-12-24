@@ -44,16 +44,22 @@ export type PaletteEntry = {
   readonly icon: IconName;
 };
 
-const createAction = (label: string, path: Path, icon: IconName, route: ManagementRoute) => ({
-  ...tab(label, path, route),
-  group: 'Create',
-  icon
-});
+const createAction = (label: string, path: Path, icon: IconName, route: ManagementRoute, query?: string) => {
+  const leaf = tab(label, path, route);
+  return { ...leaf, href: query ? `${leaf.href}?${query}` : leaf.href, group: 'Create', icon };
+};
 
 const CREATE_ACTIONS: readonly (PaletteEntry & NavigationLeaf)[] = [
   createAction('Add a provider', 'providers/new', 'provider', 'POST /api/v1/providers'),
   createAction('Create a route', 'routes/new', 'route', 'POST /api/v1/route-drafts'),
   createAction('Create an API key', 'keys/new', 'key', 'POST /api/v1/api-keys'),
+  createAction(
+    'Import LiteLLM config',
+    'settings/configuration',
+    'export',
+    'POST /api/v1/configuration/import/litellm',
+    'format=litellm'
+  ),
   createAction('Invite a member', 'members/invitations', 'access', 'POST /api/v1/invitations'),
   createAction('Start an investigation', 'investigations/new', 'search', 'POST /api/v1/investigations')
 ];

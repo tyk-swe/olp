@@ -54,6 +54,7 @@ type geminiStateList struct {
 	responseKey string
 	cursor      func(url.Values) (int, string, *fault.Error)
 	project     func(context.Context, *resources.Resource) ([]byte, *fault.Error)
+	projectPage func(context.Context, []*resources.Resource) ([]json.RawMessage, *fault.Error)
 }
 
 func (s stateSurface) listStateResources(w http.ResponseWriter, r *http.Request, descriptor geminiStateList) {
@@ -77,21 +78,31 @@ func (s stateSurface) listStateResources(w http.ResponseWriter, r *http.Request,
 			return nil, fault.ServerError(http.StatusInternalServerError, "internal_error", "The Gemini "+descriptor.noun+" list could not be read.")
 		}
 		return listed, nil
-	}, func(row *resources.Resource) *fault.Error {
-		return s.pinned.AuthorizeListedResource(r.Context(), authority, row)
+	}, func(rows []*resources.Resource) ([]*fault.Error, *fault.Error) {
+		return s.pinned.AuthorizeListedResources(r.Context(), authority, rows)
 	})
 	if listErr != nil {
 		s.kernel.Entry.Refuse(x, w, listErr)
 		return
 	}
-	items := make([]json.RawMessage, 0, len(rows))
-	for _, row := range rows {
-		item, projectErr := descriptor.project(r.Context(), row)
+	var items []json.RawMessage
+	if descriptor.projectPage != nil {
+		var projectErr *fault.Error
+		items, projectErr = descriptor.projectPage(r.Context(), rows)
 		if projectErr != nil {
 			s.kernel.Entry.Refuse(x, w, projectErr)
 			return
 		}
-		items = append(items, item)
+	} else {
+		items = make([]json.RawMessage, 0, len(rows))
+		for _, row := range rows {
+			item, projectErr := descriptor.project(r.Context(), row)
+			if projectErr != nil {
+				s.kernel.Entry.Refuse(x, w, projectErr)
+				return
+			}
+			items = append(items, item)
+		}
 	}
 	response := map[string]any{descriptor.responseKey: items}
 	if continuation != "" {

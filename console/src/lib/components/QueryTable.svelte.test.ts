@@ -63,3 +63,31 @@ it('uses an explicit caption when provided', () => {
 
   expect(target.querySelector('table > caption.sr-only')?.textContent).toBe('Configured things');
 });
+
+it('omits the sr-only result status live region when resultStatus is not provided', () => {
+  const target = table({ rows: [{ id: 'a', name: 'Alpha' }] });
+
+  expect(target.querySelector('p.sr-only[role="status"]')).toBeNull();
+});
+
+it('renders a persistent sr-only status region for resultStatus and suppresses it while pending or updating', () => {
+  const pendingTarget = table({
+    query: query({ isPending: true }),
+    rows: undefined,
+    resultStatus: '2 matching things'
+  });
+  const pendingStatus = pendingTarget.querySelector('p.sr-only[role="status"]');
+  expect(pendingStatus).not.toBeNull();
+  expect(pendingStatus?.getAttribute('aria-atomic')).toBe('true');
+  expect(pendingStatus?.textContent).toBe('');
+
+  const placeholderTarget = table({
+    query: query({ isPlaceholderData: true }),
+    rows: [{ id: 'a', name: 'Alpha' }],
+    resultStatus: '1 matching thing'
+  });
+  expect(placeholderTarget.querySelector('p.sr-only[role="status"]')?.textContent).toBe('');
+
+  const settledTarget = table({ query: query(), rows: [{ id: 'a', name: 'Alpha' }], resultStatus: '1 matching thing' });
+  expect(settledTarget.querySelector('p.sr-only[role="status"]')?.textContent).toBe('1 matching thing');
+});

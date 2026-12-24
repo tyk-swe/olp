@@ -55,8 +55,8 @@
     onChange={() => onChange?.()}
   />
   <Advanced
-    label="Edit as JSON"
     defer={false}
+    label="Edit as JSON"
     open={mappingsJsonInvalid || Boolean(errors.emailMappings || errors.groupMappings)}
   >
     <JsonField

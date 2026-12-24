@@ -3,14 +3,21 @@
 The reference catalog is a signed document containing model facts and list
 prices transcribed from vendor documentation. Every release embeds it in the
 `olp` binary and publishes it beside the release. The catalog serves as advisory
-input to three workflows. Pricing reads it only through a
-[catalog pricing source](../operate/operations.md#accounting-delivery-and-shutdown),
-whose snapshots an operator reviews and publishes because accounting prices only
-against published revisions. Discovery offers its facts beside discovered
-models, and accepting them stores operator model facts tagged `catalog@<sha256>`
-while still requiring certification. Route editing warns about targets whose
-model the vendor has deprecated or is retiring. Nothing in the catalog certifies
-a model or prices an attempt on its own.
+input to three workflows. Accounting prices only against published revisions,
+and pricing reads the catalog through a
+[catalog pricing source](../operate/operations.md#accounting-delivery-and-shutdown).
+When pricing is empty and `OLP_PRICING_AUTO_SEED_CATALOG` is `true` (the
+default), startup in `all`, `control`, or `worker` mode automatically seeds the
+bundled signed reference catalog as a system-attributed (`created_by: null`)
+pricing source, snapshot, and Revision 1 with daily scheduled refresh and
+`auto_publish` enabled. Operators can also review and publish snapshots
+manually, configure scheduled refreshes (`sync_interval_seconds`) with optional
+`auto_publish`, and monitor read-only `last_sync_at`, `last_sync_status`,
+`last_sync_error`, and `next_sync_at` fields. Discovery offers its facts beside
+discovered models, and accepting them stores operator model facts tagged
+`catalog@<sha256>` while still requiring certification. Route editing warns
+about targets whose model the vendor has deprecated or is retiring. Nothing in
+the catalog certifies a model or prices an attempt without a published revision.
 
 ## Format
 

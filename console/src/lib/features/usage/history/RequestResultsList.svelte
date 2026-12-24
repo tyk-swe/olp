@@ -219,7 +219,7 @@
           <a
             class="button button-secondary"
             href={resolve(`requests/${request.id}${page.url.search}`)}
-            aria-label={`View request ${request.id}`}
+            aria-label={`View timeline for request ${request.id}`}
           >
             View timeline
           </a>

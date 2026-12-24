@@ -2,6 +2,7 @@
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
   import Button from '#lib/components/Button.svelte';
+  import DateTimeField from '#lib/components/DateTimeField.svelte';
   import EntityPicker from '#lib/components/EntityPicker.svelte';
   import FormField from '#lib/components/FormField.svelte';
   import InlineQueryError from '#lib/components/InlineQueryError.svelte';
@@ -123,11 +124,10 @@
         disabled={!canEdit}
         bind:value={draft.multiplier}
       />
-      <InputField
+      <DateTimeField
         label="Effective at"
         error={create.fieldErrors.effectiveAt}
         hint="Blank applies immediately."
-        type="datetime-local"
         disabled={!canEdit}
         bind:value={draft.effectiveAt}
       />

@@ -51,10 +51,7 @@
   async function run(action: AgentAction, pageToken?: string) {
     if (mutation.busy || (action === 'create' && !canCreate)) return;
     const fingerprint = action === 'create' ? agentSubmissionFingerprint(route, definition) : null;
-    if (fingerprint && !mutation.check(fingerprint)) {
-      if (section) await focusFormError(section);
-      return;
-    }
+    if (fingerprint && !mutation.check(fingerprint)) return focusFormError(section);
     const prepared = prepareAgentRequest({ action, apiKey, route, id, body: definition, pageToken });
     if (!mutation.check(prepared)) return;
     const owner = new AbortController();

@@ -17,6 +17,7 @@
   let { listState = $bindable() }: { listState: ProviderListState } = $props();
   const access = useRole();
   const canManage = $derived(access.allows('POST /api/v1/providers'));
+  const canImportLiteLLM = $derived(access.allows('POST /api/v1/configuration/import/litellm'));
   function applySearch() {
     if (listState.search === listState.applied) return;
     listState.applied = listState.search;
@@ -82,8 +83,15 @@
       : undefined}
   >
     {#snippet emptyAction()}
-      {#if canManage && !listState.applied}
-        <a class="button button-primary" href={resolve('providers/new')}>Add provider</a>
+      {#if !listState.applied}
+        {#if canManage}
+          <a class="button button-primary" href={resolve('providers/new')}>Add provider</a>
+        {/if}
+        {#if canImportLiteLLM}
+          <a class="button button-secondary" href={`${resolve('settings/configuration')}?format=litellm`}>
+            Import LiteLLM config
+          </a>
+        {/if}
       {/if}
     {/snippet}
     {#snippet row(item)}

@@ -44,6 +44,6 @@ it('reports a refused token at the controls that hold it', async () => {
 
   await eventually(() => expect(reportedError(read)).toBe('Select a delegable scope.'));
   expect(reportedError(name)).toBeUndefined();
-  expect(document.body.querySelector('[role="alert"]')).toBeNull();
+  expect(document.body.querySelector('[role="alert"]:not(.field-error)')).toBeNull();
   expect(created).toHaveBeenCalledOnce();
 });

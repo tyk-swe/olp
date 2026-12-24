@@ -26,7 +26,7 @@
   const editor = untrack(() => new RouteDraftEditorState(routeId, draft, modelId, cloneId));
 </script>
 
-<PageTitle title="Routes" />
+<PageTitle title={editor.isNew ? 'New route' : (editor.resource.data?.slug ?? 'Route')} />
 
 <PageHeader
   title={editor.isNew ? 'New route' : (editor.resource.data?.slug ?? 'Route')}
@@ -93,7 +93,7 @@
       event.preventDefault();
       const root = event.currentTarget.closest('main');
       await editor.save();
-      if (root) await focusFormError(root);
+      await focusFormError(root);
     }}
   >
     <fieldset class="stack" disabled={Boolean(editor.busy) || !editor.canManage}>
