@@ -23,7 +23,7 @@ func ValidateHeaders(data []byte) error {
 			return invalid
 		}
 		seen[name] = true
-		if (name == ":message-type" || name == ":event-type" || name == ":exception-type" || name == ":content-type") && kind != 7 {
+		if (name == ":message-type" || name == ":event-type" || name == ":exception-type" || name == ":content-type" || name == ":error-code" || name == ":error-message") && kind != 7 {
 			return invalid
 		}
 		width := 0

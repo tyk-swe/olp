@@ -260,15 +260,23 @@ type BedrockObservation struct {
 
 func ObserveBedrockEvent(message *eventstream.Message, limit int) (BedrockObservation, error) {
 	observation := BedrockObservation{Kind: bedrockHeader(*message, ":event-type")}
+	if bedrockHeader(*message, ":message-type") != "event" {
+		observation.Failed = true
+		if len(message.Payload) == 0 {
+			return observation, nil
+		}
+		source, err := oif.ParseJSON(message.Payload, oif.Limits{MaxBytes: limit, AllowDuplicateKeys: true})
+		if err != nil || source.Root().Kind() != oif.Object {
+			return observation, protocolError("invalid native Bedrock event")
+		}
+		observation.Source = source
+		return observation, nil
+	}
 	source, err := oif.ParseJSON(message.Payload, oif.Limits{MaxBytes: limit, AllowDuplicateKeys: true})
 	if err != nil || source.Root().Kind() != oif.Object {
 		return observation, protocolError("invalid native Bedrock event")
 	}
 	observation.Source = source
-	if bedrockHeader(*message, ":message-type") != "event" {
-		observation.Failed = true
-		return observation, nil
-	}
 	switch observation.Kind {
 	case "messageStop":
 		reason, ok := source.Root().Lookup("stopReason")
