@@ -2,12 +2,62 @@ package guardrails
 
 import (
 	"encoding/json"
+	"maps"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/tyk-swe/olp/internal/access/contract"
 	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"github.com/tyk-swe/olp/management"
 )
+
+func TestBuiltinSecretCategoriesMatchDocs(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "docs", "use", "guardrails.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var secretRow string
+	for line := range strings.SplitSeq(string(raw), "\n") {
+		if strings.HasPrefix(line, "| `builtin.secrets` |") {
+			secretRow = line
+			break
+		}
+	}
+	if secretRow == "" {
+		t.Fatal("docs/use/guardrails.md is missing the builtin.secrets row")
+	}
+	start := strings.Index(secretRow, "`categories` (")
+	if start < 0 {
+		t.Fatalf("builtin.secrets row does not list categories: %s", secretRow)
+	}
+	rest := secretRow[start+len("`categories` ("):]
+	end := strings.IndexByte(rest, ')')
+	if end < 0 {
+		t.Fatalf("builtin.secrets categories list is unterminated: %s", secretRow)
+	}
+	codeRe := regexp.MustCompile("`([^`]+)`")
+	matches := codeRe.FindAllStringSubmatch(rest[:end], -1)
+	documented := make([]string, 0, len(matches))
+	for _, m := range matches {
+		documented = append(documented, m[1])
+	}
+	slices.Sort(documented)
+	want := slices.Sorted(maps.Keys(secretPatterns))
+	if !slices.Equal(documented, want) {
+		t.Fatalf("docs/use/guardrails.md builtin.secrets categories = %v, want %v", documented, want)
+	}
+	cfg, err := json.Marshal(entityConfig{Categories: documented})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := compileEntities(secretPatterns)(cfg); err != nil {
+		t.Fatalf("compileEntities(secretPatterns) rejected documented categories: %v", err)
+	}
+}
 
 func TestVocabularyMatchesManagementContract(t *testing.T) {
 	checkVocabulary(t, publishedEnum(t, "GuardrailPolicyEntry", "phase"), map[guardrail.Phase]contract.GuardrailPolicyEntryPhase{
