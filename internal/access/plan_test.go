@@ -69,14 +69,18 @@ type fakePlanTx struct {
 	queries  []recordedQuery
 	execs    []recordedQuery
 	rowCalls int
-	onQuery  func(sql string, args []any) (pgx.Rows, error)
+	onQuery  func(sql string, args []any) ([][]any, error)
 	onExec   func(sql string, args []any) (pgconn.CommandTag, error)
 }
 
 func (f *fakePlanTx) Query(_ context.Context, sql string, args ...any) (pgx.Rows, error) {
 	f.queries = append(f.queries, recordedQuery{sql: sql, args: args})
 	if f.onQuery != nil {
-		return f.onQuery(sql, args)
+		data, err := f.onQuery(sql, args)
+		if err != nil {
+			return nil, err
+		}
+		return &fakeRows{data: data}, nil
 	}
 	return &fakeRows{}, nil
 }
@@ -116,17 +120,17 @@ func TestWritePlanResolveBatchesByTable(t *testing.T) {
 		And(Row("users", u1))
 
 	db := &fakePlanTx{
-		onQuery: func(sql string, _ []any) (pgx.Rows, error) {
+		onQuery: func(sql string, _ []any) ([][]any, error) {
 			switch {
 			case strings.Contains(sql, `"olp"."api_keys"`):
-				return &fakeRows{data: [][]any{
+				return [][]any{
 					{k1, projA},
 					{k2, nil},
-				}}, nil
+				}, nil
 			case strings.Contains(sql, `"olp"."routes"`):
-				return &fakeRows{data: [][]any{
+				return [][]any{
 					{r1, projB},
-				}}, nil
+				}, nil
 			default:
 				t.Fatalf("unexpected resolve query: %s", sql)
 				return nil, nil
@@ -213,15 +217,15 @@ func TestWritePlanAcquireBatchesAndDetectsProjectConflict(t *testing.T) {
 		}
 
 		tx := &fakePlanTx{
-			onQuery: func(sql string, _ []any) (pgx.Rows, error) {
+			onQuery: func(sql string, _ []any) ([][]any, error) {
 				if strings.Contains(sql, `"olp"."api_keys"`) {
 					// sortedKeys[2] is missing; sortedKeys[0] and [1] match resolved projects.
-					return &fakeRows{data: [][]any{
+					return [][]any{
 						{sortedKeys[0], projA},
 						{sortedKeys[1], nil},
-					}}, nil
+					}, nil
 				}
-				return &fakeRows{data: [][]any{{u1, nil}}}, nil
+				return [][]any{{u1, nil}}, nil
 			},
 		}
 
@@ -266,8 +270,8 @@ func TestWritePlanAcquireBatchesAndDetectsProjectConflict(t *testing.T) {
 				plan := ProjectRow("api_keys", k1)
 				owners := []owner{{target: row{table: "api_keys", id: k1, projectOwned: true}, project: tc.resolved}}
 				tx := &fakePlanTx{
-					onQuery: func(_ string, _ []any) (pgx.Rows, error) {
-						return &fakeRows{data: [][]any{{k1, tc.current}}}, nil
+					onQuery: func(_ string, _ []any) ([][]any, error) {
+						return [][]any{{k1, tc.current}}, nil
 					},
 				}
 				err := plan.acquire(t.Context(), tx, owners)
@@ -286,11 +290,11 @@ func TestWritePlanAcquireBatchesAndDetectsProjectConflict(t *testing.T) {
 			{target: row{table: "api_keys", id: sortedKeys[1], projectOwned: true}, project: &projA},
 		}
 		tx := &fakePlanTx{
-			onQuery: func(_ string, _ []any) (pgx.Rows, error) {
-				return &fakeRows{data: [][]any{
+			onQuery: func(_ string, _ []any) ([][]any, error) {
+				return [][]any{
 					{sortedKeys[0], projB},
 					{sortedKeys[1], projA},
-				}}, nil
+				}, nil
 			},
 		}
 		if err := plan.acquire(t.Context(), tx, owners); err != nil {
