@@ -3,6 +3,7 @@ package guardrails
 import (
 	"cmp"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 
@@ -104,8 +105,6 @@ func (r *Registry) Clone() *Registry {
 	}
 	out.Attachments = slices.Clone(r.Attachments)
 	out.ProjectOrganizations = make(map[string]string, len(r.ProjectOrganizations))
-	for p, o := range r.ProjectOrganizations {
-		out.ProjectOrganizations[p] = o
-	}
+	maps.Copy(out.ProjectOrganizations, r.ProjectOrganizations)
 	return &out
 }

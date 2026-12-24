@@ -118,15 +118,9 @@ func (p *codexPacer) EscalateCooldown(accountID string, c codeadapter.Classifica
 	if entry.streak < 2 {
 		return c
 	}
-	base := c.RetryAt.Sub(now)
-	if base < codexCooldownMinBase {
-		base = codexCooldownMinBase
-	}
+	base := max(c.RetryAt.Sub(now), codexCooldownMinBase)
 	shift := min(entry.streak-1, 4)
-	scaled := base << shift
-	if scaled > codexCooldownMaxEscalated {
-		scaled = codexCooldownMaxEscalated
-	}
+	scaled := min(base<<shift, codexCooldownMaxEscalated)
 	escalated := now.Add(scaled)
 	if escalated.After(c.RetryAt) {
 		c.RetryAt = escalated

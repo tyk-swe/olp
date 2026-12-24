@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"hash"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -337,9 +338,7 @@ func restoredItems(family wire.Format, turn ReplayTurn, first oif.Value) []json.
 	case wire.Chat:
 		message, _ := object(first.Bytes())
 		state, _ := object(turn.Items[0])
-		for k, v := range state {
-			message[k] = v
-		}
+		maps.Copy(message, state)
 		return []json.RawMessage{raw(message)}
 	default:
 		return []json.RawMessage{raw(Object{"role": raw("assistant"), "content": raw(turn.Items)})}

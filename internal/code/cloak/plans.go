@@ -158,7 +158,7 @@ func (e *Engine) filterHeaderBetas(h http.Header, upstreamKey string) {
 	}
 	var tokens []string
 	for _, v := range values {
-		for _, part := range strings.Split(v, ",") {
+		for part := range strings.SplitSeq(v, ",") {
 			if tok := strings.TrimSpace(part); tok != "" {
 				tokens = append(tokens, tok)
 			}

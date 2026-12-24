@@ -21,7 +21,7 @@ type uniqueDocument struct {
 	Options map[string]string              `json:"options,omitempty"`
 	Zone    nullable.Nullable[string]      `json:"zone,omitempty"`
 	Inner   nullable.Nullable[uniqueInner] `json:"inner,omitempty"`
-	At      time.Time                      `json:"at,omitempty"`
+	At      time.Time                      `json:"at"`
 	ID      uuid.UUID                      `json:"id,omitempty"`
 }
 

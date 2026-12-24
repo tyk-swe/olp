@@ -123,7 +123,7 @@ func mergeBetaTokens(lists ...string) string {
 	seen := map[string]bool{}
 	var out []string
 	for _, raw := range lists {
-		for _, token := range strings.Split(raw, ",") {
+		for token := range strings.SplitSeq(raw, ",") {
 			token = strings.TrimSpace(token)
 			if token == "" || seen[token] {
 				continue

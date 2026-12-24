@@ -82,7 +82,7 @@ func normalizeEncoding(encoding string) string {
 		return trimmed
 	}
 	var active string
-	for _, part := range strings.Split(trimmed, ",") {
+	for part := range strings.SplitSeq(trimmed, ",") {
 		token := strings.TrimSpace(part)
 		if token == "" || token == "identity" {
 			continue
@@ -96,10 +96,7 @@ func normalizeEncoding(encoding string) string {
 }
 
 func zstdDecoderMemory(maxBytes int64) uint64 {
-	limit := max(maxBytes, minZstdDecoderMemory)
-	if limit > maxZstdDecoderMemory {
-		limit = maxZstdDecoderMemory
-	}
+	limit := min(max(maxBytes, minZstdDecoderMemory), maxZstdDecoderMemory)
 	return uint64(limit)
 }
 

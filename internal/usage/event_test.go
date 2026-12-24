@@ -3,6 +3,7 @@ package usage
 import (
 	"encoding/json"
 	"errors"
+	"maps"
 	"strings"
 	"testing"
 	"time"
@@ -240,9 +241,7 @@ func TestDecodeRejectsMalformedFields(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			candidate := make(map[string]json.RawMessage, len(envelope))
-			for key, value := range envelope {
-				candidate[key] = value
-			}
+			maps.Copy(candidate, envelope)
 			tc.mutate(candidate)
 			event, err := Decode(marshalForTest(t, candidate))
 			if err == nil {

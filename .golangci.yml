@@ -8,31 +8,8 @@ linters:
   settings:
     modernize:
       disable:
-        - any
-        - atomictypes
         - embedlit
-        - forvar
-        - importcomment
-        - mapsloop
-        - minmax
         - newexpr
-        - omitzero
-        - plusbuild
-        - rangeint
-        - reflecttypeassert
-        - reflecttypefor
-        - slicesbackward
-        - slicesclip
-        - slicescontains
-        - slicessort
-        - stditerators
-        - stringsbuilder
-        - stringscut
-        - stringscutprefix
-        - stringsseq
-        - testingcontext
-        - unsafefuncs
-        - waitgroupgo
     rowserrcheck:
       packages: [github.com/jackc/pgx/v5]
     staticcheck:
@@ -65,6 +42,10 @@ linters:
       - path: ^internal/platform/egress/fingerprint_utls\.go$
         text: "^SA1019:"
         linters: [staticcheck]
+      # plugin/abi/abi.go is compiled into the signed WASM plugins in internal/plugins/index/index.json; changing its struct tags alters plugin digests.
+      - path: ^plugin/abi/abi\.go$
+        text: "^omitzero:"
+        linters: [modernize]
 issues:
   max-issues-per-linter: 0
   max-same-issues: 0

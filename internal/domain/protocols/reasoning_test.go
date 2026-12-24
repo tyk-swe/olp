@@ -312,9 +312,9 @@ func TestReasoningControlMatrix(t *testing.T) {
 				t.Run(string(target.family), func(t *testing.T) {
 					encoded, _, err := EncodeTarget(request, target.family, target.provider, target.vendor, "native-model", nil)
 					want := row.cells[i]
-					if strings.HasPrefix(want, "!") {
-						if err == nil || !strings.Contains(err.Error(), strings.TrimPrefix(want, "!")) {
-							t.Fatalf("error = %v, want text %s", err, strings.TrimPrefix(want, "!"))
+					if after, ok := strings.CutPrefix(want, "!"); ok {
+						if err == nil || !strings.Contains(err.Error(), after) {
+							t.Fatalf("error = %v, want text %s", err, after)
 						}
 						return
 					}

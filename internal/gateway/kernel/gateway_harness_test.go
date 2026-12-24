@@ -197,7 +197,7 @@ func (m *mock) set(provider string, h http.HandlerFunc) {
 func (m *mock) count(provider string) int { m.mu.Lock(); defer m.mu.Unlock(); return m.calls[provider] }
 
 func (m *mock) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	provider := strings.SplitN(strings.TrimPrefix(r.URL.Path, "/"), "/", 2)[0]
+	provider, _, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")
 	m.mu.Lock()
 	h := m.handlers[provider]
 	m.calls[provider]++
