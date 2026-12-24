@@ -517,13 +517,17 @@ promotion). See
 [saved-plan semantics](#configuration-promotion).
 
 Planning failures fail the job after a review comment is prepared. The comment
-contains only actions, conflicts and blockers. The complete review artifact
-includes the destination origin, destination digest, external-reference digest,
-plan digest and actions, and is retained for seven days. Download
-`olp-plan-review.json`, commit it to the configuration pull request, and review
-that file together with the desired configuration. Set `reviewed_plan_path` to
-its path, because apply refuses a missing review. Neither the desired document
-nor credential bindings enter comments or review artifacts.
+contains only actions, conflicts and blockers. Each promotion target uploads a
+distinct `olp-plan-review-<slug>-<hash>` artifact (derived from
+`installation_url` and `artifact_path`) containing `olp-plan-review.json`, so
+parallel or matrix jobs do not collide. The complete review artifact includes
+the destination origin, destination digest, external-reference digest, plan
+digest and actions, and is retained for seven days. Download
+`olp-plan-review.json` from that artifact, commit it to the configuration pull
+request, and review that file together with the desired configuration. Set
+`reviewed_plan_path` to its path, because apply refuses a missing review.
+Neither the desired document nor credential bindings enter comments or review
+artifacts.
 
 Applies run only when `apply` is true and the event is a push to the caller's
 default branch. The push plan must exactly match the committed review,
