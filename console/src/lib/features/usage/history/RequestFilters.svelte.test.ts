@@ -14,15 +14,7 @@ describe('RequestFilters', () => {
     const stateRef = $state(requestUrl.state(new URLSearchParams()));
 
     const { target, value: component } = mountState(({ target }) => {
-      return mount(RequestFilters, {
-        target,
-        props: {
-          listState: stateRef,
-          onApply,
-          onReset,
-          onStatusClassChange
-        }
-      });
+      return mount(RequestFilters, { target, props: { listState: stateRef, onApply, onReset, onStatusClassChange } });
     });
     onTestFinished(() => unmount(component));
 
