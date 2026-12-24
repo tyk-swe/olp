@@ -58,15 +58,15 @@ func (r *recordingRows) Scan(dest ...any) error {
 
 type recordingTx struct {
 	pgx.Tx
-	queries   []string
-	queryFn   func(sql string, args ...any) (pgx.Rows, error)
-	queryRowF func(sql string, args ...any) pgx.Row
-	execFn    func(sql string, args ...any) (pgconn.CommandTag, error)
+	queries    []string
+	budgetRows [][]any
+	queryRowF  func(sql string, args ...any) pgx.Row
+	execFn     func(sql string, args ...any) (pgconn.CommandTag, error)
 }
 
 func (tx *recordingTx) Query(_ context.Context, sql string, args ...any) (pgx.Rows, error) {
 	tx.queries = append(tx.queries, sql)
-	return tx.queryFn(sql, args...)
+	return &recordingRows{rows: tx.budgetRows}, nil
 }
 
 func (tx *recordingTx) QueryRow(_ context.Context, sql string, args ...any) pgx.Row {
@@ -95,9 +95,7 @@ func TestReserveCodeTokensConstantStatements(t *testing.T) {
 	}
 
 	tx := &recordingTx{
-		queryFn: func(sql string, _ ...any) (pgx.Rows, error) {
-			return &recordingRows{rows: budgetRows}, nil
-		},
+		budgetRows: budgetRows,
 		queryRowF: func(sql string, _ ...any) pgx.Row {
 			return recordingRow{scanFn: func(dest ...any) error {
 				if strings.Contains(sql, "WITH attempts AS MATERIALIZED") {

@@ -621,6 +621,9 @@ func BenchmarkCodeTokenBudgetsReserveAndSettle(b *testing.B) {
 			budgets = append(budgets, br)
 		}
 		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
 		for _, br := range budgets {
 			for _, w := range []struct {
 				p string
@@ -679,6 +682,9 @@ func BenchmarkCodeTokenBudgetsReserveAndSettle(b *testing.B) {
 			charges = append(charges, c)
 		}
 		resRows.Close()
+		if err := resRows.Err(); err != nil {
+			return err
+		}
 		for _, c := range charges {
 			if _, err := stx.Exec(ctx, `UPDATE olp.code_token_windows SET reserved=reserved-$4,measured=measured+$5 WHERE budget_id=$1 AND period=$2 AND starts_at=$3 AND reserved >= $4`, c.b, c.p, c.s, c.tok, int64(50)); err != nil {
 				return err
