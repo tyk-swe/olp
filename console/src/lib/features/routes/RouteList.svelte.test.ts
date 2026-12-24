@@ -199,6 +199,12 @@ it('filters routes client-side by search, status, and project and links Test and
   expect(target.querySelector('a[href$="/routes/new?clone=r1"]')?.textContent?.trim()).toBe('Clone');
   expect(findButton(target, 'Next')).toBeDefined();
 
+  // Persistent sr-only status region is mounted before filters change and silent while unfiltered.
+  const statusRegion = target.querySelector('p.sr-only[role="status"]');
+  expect(statusRegion).not.toBeNull();
+  expect(statusRegion?.getAttribute('aria-atomic')).toBe('true');
+  expect(statusRegion?.textContent).toBe('');
+
   // Filter by status = retired loads full list and hides pagination.
   const statusSelect = target.querySelector<HTMLSelectElement>('select[aria-label="Status"]')!;
   setFieldValue(statusSelect, 'retired');
@@ -207,14 +213,23 @@ it('filters routes client-side by search, status, and project and links Test and
   expect(target.querySelector('a[href$="/playground?route=gpt-35-legacy"]')).toBeNull();
   expect(target.querySelector('a[href$="/routes/new?clone=r3"]')).toBeNull();
   expect(findButton(target, 'Next')).toBeUndefined();
+  expect(statusRegion?.textContent).toBe('1 matching route');
 
   // Filter by search substring.
   setFieldValue(statusSelect, 'all');
   const searchInput = target.querySelector<HTMLInputElement>('input[type="search"]')!;
+  setFieldValue(searchInput, 'gpt');
+  await eventually(() => expect(statusRegion?.textContent).toBe('2 matching routes'));
+
   setFieldValue(searchInput, 'llama');
   await eventually(() => expect(target.textContent).toContain('llama-3-internal'));
   expect(target.textContent).not.toContain('gpt-4o-prod');
   expect(target.textContent).not.toContain('gpt-35-legacy');
+  await eventually(() => expect(statusRegion?.textContent).toBe('1 matching route'));
+
+  // Zero-match filter announces empty result state.
+  setFieldValue(searchInput, 'nonexistent-route');
+  await eventually(() => expect(statusRegion?.textContent).toBe('No matching routes'));
 
   // Filter by project = Customer Support.
   setFieldValue(searchInput, '');
@@ -222,15 +237,18 @@ it('filters routes client-side by search, status, and project and links Test and
   setFieldValue(projectSelect, 'p1');
   await eventually(() => expect(target.textContent).toContain('gpt-4o-prod'));
   expect(target.textContent).not.toContain('llama-3-internal');
+  await eventually(() => expect(statusRegion?.textContent).toBe('1 matching route'));
 
   // Filter by Installation-wide.
   setFieldValue(projectSelect, '__global__');
   await eventually(() => expect(target.textContent).toContain('llama-3-internal'));
   expect(target.textContent).not.toContain('gpt-4o-prod');
+  expect(statusRegion?.textContent).toBe('1 matching route');
 
-  // Clearing all filters restores cursor pagination.
+  // Clearing all filters restores cursor pagination and clears filter status.
   setFieldValue(projectSelect, 'all');
   await eventually(() => expect(findButton(target, 'Next')).toBeDefined());
+  expect(statusRegion?.textContent).toBe('');
 });
 
 it('shows a permission-gated Import LiteLLM config action in the empty state', async () => {

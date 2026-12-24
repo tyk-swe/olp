@@ -174,6 +174,32 @@
     placeholderData: keepPreviousData
   }));
 
+  let initialFilterKey = '';
+  let filterKeyInitialized = false;
+  let filterChanged = $state(false);
+
+  $effect(() => {
+    const current = filterKey;
+    if (!filterKeyInitialized) {
+      initialFilterKey = current;
+      filterKeyInitialized = true;
+      return;
+    }
+    if (current !== initialFilterKey) {
+      filterChanged = true;
+    }
+  });
+
+  const filterResultStatus = $derived.by(() => {
+    if ((!hasFilters && !filterChanged) || keys.isPending || keys.isPlaceholderData || keys.isError || !keys.data) {
+      return '';
+    }
+    const count = keys.data.items.length;
+    if (count === 0) return hasFilters ? 'No matching API keys' : 'No API keys';
+    if (hasFilters) return count === 1 ? '1 matching API key' : `${count} matching API keys`;
+    return count === 1 ? '1 API key' : `${count} API keys`;
+  });
+
   async function updateFilters(patch: Partial<Record<'q' | 'status' | 'project_id' | 'created_by', string>>) {
     const url = new URL(page.url.href);
     for (const [param, raw] of Object.entries(patch)) {
@@ -407,6 +433,8 @@
     <Button variant="quiet" disabled={!hasFilters} onclick={() => void resetAllFilters()}>Reset</Button>
   </div>
 </section>
+
+<p class="sr-only" role="status" aria-atomic="true">{filterResultStatus}</p>
 
 {#if canManage && selected.length > 0}
   <div class="bulk-bar-wrapper" role="region" aria-label="Selected API keys">

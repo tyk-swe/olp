@@ -4,17 +4,32 @@
   let {
     tone = 'info',
     title,
+    live,
     children,
     actions
   }: {
     tone?: 'info' | 'warning' | 'danger' | 'success';
     title?: string;
+    live?: 'polite' | 'assertive';
     children: Snippet;
     actions?: Snippet;
   } = $props();
+
+  const role = $derived(
+    live === 'assertive'
+      ? 'alert'
+      : live === 'polite'
+        ? 'status'
+        : tone === 'danger'
+          ? 'alert'
+          : tone === 'success'
+            ? 'status'
+            : 'note'
+  );
+  const ariaLive = $derived(live === 'polite' ? 'polite' : undefined);
 </script>
 
-<div class="callout {tone}" role={tone === 'danger' ? 'alert' : tone === 'success' ? 'status' : 'note'}>
+<div class="callout {tone}" {role} aria-live={ariaLive}>
   <div class="body">
     {#if title}<strong>{title}</strong>{/if}
     <div class="text">{@render children()}</div>
