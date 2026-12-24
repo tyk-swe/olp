@@ -57,3 +57,7 @@ These CI checks in [`.github/workflows/ci.yml`](.github/workflows/ci.yml) run ou
 | `zizmor` (`zizmorcore/zizmor-action`) | `workflows` (`.github/**`) | Static security analysis for GitHub Actions workflows |
 
 The `code` filter matches `**` excluding `**/*.md`, `docs/**`, `LICENSE`, `NOTICE`, `skills-lock.json`, `.agents/**`, `.claude/**`, `.devin/**`, `.github/CODEOWNERS`, `.github/ISSUE_TEMPLATE/**`, and `.github/dependabot.yml`, and gates `check-go`, `check-console`, `test-unit-go`, `test-unit-console`, `test-integration`, `test-e2e-api`, `test-e2e-browser`, `contracts`, and `build`. Markdown-only PRs outside `.github/` skip `code` jobs in CI, so verify links, commands, and paths directly.
+
+## Local Git hooks and verification
+
+`make setup` runs `make hooks` to set `git config core.hooksPath .githooks`. On each commit, `.githooks/pre-commit` inspects staged files and runs `gofmt -l` (for `GOFMT_PATHS`), console Prettier and ESLint (for staged `console/` files), and `./scripts/check-contracts.sh` (when contract sources or generated outputs are staged). Run `make hooks` to configure hooks without running full setup, `make fmt` to format Go and console files, `make api` to regenerate contracts, and `make check` (or focused `make check-go`, `make check-console`, `make check-contracts`) before pushing.

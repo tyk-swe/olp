@@ -1,0 +1,106 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+repo_root="$(git rev-parse --show-toplevel)"
+cd "$repo_root"
+
+is_gofmt_path() {
+  local file="$1"
+  case "$file" in
+    cmd/*.go|guardrails/*.go|inference/*.go|internal/*.go|management/*.go|plugin/*.go|\
+    tests/e2e/*.go|tests/fidelity/*.go|tests/fixtures/fidelity/*.go|\
+    tests/harness/*.go|tests/integration/*.go|tests/qualification/*.go)
+      return 0
+      ;;
+    tests/fixtures/*.go)
+      [[ "$file" != tests/fixtures/*/*.go ]]
+      return
+      ;;
+    *)
+      return 1
+      ;;
+  esac
+}
+
+is_contract_file() {
+  local file="$1"
+  case "$file" in
+    management/openapi/*|\
+    scripts/api.sh|\
+    scripts/check-contracts.sh|\
+    scripts/generate-management-index.mjs|\
+    scripts/filter-contract-openapi.mjs|\
+    internal/access/oapi-codegen.yaml|\
+    guardrails/guardrails.json|\
+    inference/inference.json|\
+    management/management.json|\
+    internal/access/contract/types.gen.go|\
+    guardrails/client.gen.go|\
+    guardrails/schema.d.ts|\
+    inference/client.gen.go)
+      return 0
+      ;;
+    *)
+      return 1
+      ;;
+  esac
+}
+
+go_files=()
+console_prettier_files=()
+console_eslint_files=()
+check_contracts=0
+
+while IFS= read -r -d '' file; do
+  if is_gofmt_path "$file"; then
+    go_files+=("$file")
+  fi
+
+  if [[ "$file" == console/* ]]; then
+    rel_console="${file#console/}"
+    console_prettier_files+=("$rel_console")
+    case "$rel_console" in
+      *.js|*.ts|*.svelte|*.mjs|*.cjs)
+        console_eslint_files+=("$rel_console")
+        ;;
+    esac
+  fi
+
+  if is_contract_file "$file"; then
+    check_contracts=1
+  fi
+done < <(git diff --cached --name-only --diff-filter=ACMR -z)
+
+status=0
+
+if (( ${#go_files[@]} > 0 )); then
+  if ! unformatted="$(gofmt -l -- "${go_files[@]}")"; then
+    printf 'gofmt failed on staged Go files. Fix syntax errors and run `make fmt`.\n' >&2
+    status=1
+  elif [[ -n "$unformatted" ]]; then
+    printf 'Go files need formatting:\n%s\nRun `make fmt` to fix.\n' "$unformatted" >&2
+    status=1
+  fi
+fi
+
+if (( ${#console_prettier_files[@]} > 0 )); then
+  if ! pnpm --dir console exec prettier --check --ignore-unknown -- "${console_prettier_files[@]}"; then
+    printf 'Console files need formatting. Run `make fmt` to fix.\n' >&2
+    status=1
+  fi
+fi
+
+if (( ${#console_eslint_files[@]} > 0 )); then
+  if ! pnpm --dir console exec eslint --no-warn-ignored -- "${console_eslint_files[@]}"; then
+    printf 'Console ESLint check failed. Fix the reported issues or run `make check-console`.\n' >&2
+    status=1
+  fi
+fi
+
+if (( check_contracts == 1 )); then
+  if ! ./scripts/check-contracts.sh; then
+    status=1
+  fi
+fi
+
+exit "$status"
