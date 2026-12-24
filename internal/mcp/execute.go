@@ -61,23 +61,22 @@ func (s *Executor) reserveToolRate(ctx context.Context, in CallRequest) ([]*admi
 		return nil, refusal("limits_unavailable", "Tool call limits are unavailable, so the call was not dispatched."), 0
 	}
 	requests := toolRateRequests(in)
-	leases := make([]*admission.Lease, 0, len(requests))
+	active := make([]admission.Request, 0, len(requests))
 	for _, request := range requests {
-		if !request.Rate.Limited() {
-			continue
+		if request.Rate.Limited() {
+			active = append(active, request)
 		}
-		lease, err := limiter.Reserve(ctx, request)
-		if err != nil {
-			s.finishLeases(ctx, leases, false)
-			var exceeded *limits.ExceededError
-			if errors.As(err, &exceeded) {
-				return nil, refusal("tool_rate_limited", "The call exceeds a tool rate or concurrency limit, so it was not dispatched."), exceeded.RetryAfter
-			}
-			return nil, refusal("limits_unavailable", "Tool call limits are unavailable, so the call was not dispatched."), 0
+	}
+	if len(active) == 0 {
+		return nil, nil, 0
+	}
+	leases, _, err := limiter.ReserveAll(ctx, active)
+	if err != nil {
+		var exceeded *limits.ExceededError
+		if errors.As(err, &exceeded) {
+			return nil, refusal("tool_rate_limited", "The call exceeds a tool rate or concurrency limit, so it was not dispatched."), exceeded.RetryAfter
 		}
-		if lease != nil {
-			leases = append(leases, lease)
-		}
+		return nil, refusal("limits_unavailable", "Tool call limits are unavailable, so the call was not dispatched."), 0
 	}
 	return leases, nil, 0
 }

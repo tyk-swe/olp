@@ -33,6 +33,7 @@ const (
 
 type RateLimiter interface {
 	Reserve(ctx context.Context, request admission.Request) (*admission.Lease, error)
+	ReserveAll(ctx context.Context, requests []admission.Request) ([]*admission.Lease, int, error)
 }
 
 type Runtime interface {
