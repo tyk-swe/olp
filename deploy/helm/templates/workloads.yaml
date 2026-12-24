@@ -12,19 +12,21 @@
 {{- fail "config.httpConnectionDrainTimeoutSeconds must be less than terminationGracePeriodSeconds minus preStopDelaySeconds" -}}
 {{- end -}}
 {{- $shutdownRaw := trim $root.Values.config.shutdownTimeout -}}
-{{- $shutdownSeconds := 0 -}}
-{{- if hasSuffix "m" $shutdownRaw -}}
-{{- $shutdownSeconds = mul (int (trimSuffix "m" $shutdownRaw)) 60 -}}
-{{- else -}}
-{{- $shutdownSeconds = int (trimSuffix "s" $shutdownRaw) -}}
+{{- $shutdownMs := int64 0 -}}
+{{- if hasSuffix "ms" $shutdownRaw -}}
+{{- $shutdownMs = int64 (trimSuffix "ms" $shutdownRaw) -}}
+{{- else if hasSuffix "m" $shutdownRaw -}}
+{{- $shutdownMs = mul (int64 (trimSuffix "m" $shutdownRaw)) 60000 -}}
+{{- else if hasSuffix "s" $shutdownRaw -}}
+{{- $shutdownMs = mul (int64 (trimSuffix "s" $shutdownRaw)) 1000 -}}
 {{- end -}}
-{{- if or (lt $shutdownSeconds 1) (gt $shutdownSeconds 600) -}}
-{{- fail "config.shutdownTimeout must be between 1s and 10m" -}}
+{{- if or (lt $shutdownMs (int64 1)) (gt $shutdownMs (int64 600000)) -}}
+{{- fail "config.shutdownTimeout must be between 1ms and 10m" -}}
 {{- end -}}
-{{- if lt $shutdownSeconds (int $root.Values.config.httpConnectionDrainTimeoutSeconds) -}}
+{{- if lt $shutdownMs (mul (int64 $root.Values.config.httpConnectionDrainTimeoutSeconds) 1000) -}}
 {{- fail "config.shutdownTimeout must be at least config.httpConnectionDrainTimeoutSeconds" -}}
 {{- end -}}
-{{- if ge $shutdownSeconds (sub (int $root.Values.terminationGracePeriodSeconds) (int $root.Values.preStopDelaySeconds)) -}}
+{{- if ge $shutdownMs (mul (sub (int64 $root.Values.terminationGracePeriodSeconds) (int64 $root.Values.preStopDelaySeconds)) 1000) -}}
 {{- fail "config.shutdownTimeout must be less than terminationGracePeriodSeconds minus preStopDelaySeconds" -}}
 {{- end -}}
 {{- if gt (int64 $root.Values.config.httpMaxMediaBodyBytes) (div (int64 $root.Values.mediaSpool.capacityBytes) 2) -}}

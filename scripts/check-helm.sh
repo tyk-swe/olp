@@ -13,9 +13,27 @@ kubeconform() {
     -strict -summary -kubernetes-version "$1" -skip ServiceMonitor,PrometheusRule
 }
 
+boundary_args=(
+  --set config.databaseMaxConnections=10000
+  --set config.httpConnectionMaxAgeSeconds=0
+  --set config.httpConnectionDrainTimeoutSeconds=1
+  --set-string config.shutdownTimeout=1500ms
+  --set config.httpMaxJsonBodyBytes=134217728
+  --set config.httpMaxMediaBodyBytes=8388608
+  --set config.httpMaxInlineMediaItems=256
+  --set config.httpMaxInlineMediaItemBytes=134217728
+  --set config.httpMaxInlineMediaTotalBytes=134217728
+  --set mediaSpool.capacityBytes=16777216
+  --set pluginRuntime.enabled=true
+  --set-string pluginRuntime.idleTimeout=0s
+)
+
 helm lint deploy/helm
 helm lint deploy/helm -f deploy/helm/values.production.yaml
+helm lint deploy/helm "${boundary_args[@]}"
+helm lint deploy/helm --set pluginRuntime.enabled=true --set-string pluginRuntime.idleTimeout=0
 for version in 1.27.0 1.38.0; do
   helm template olp deploy/helm --kube-version "$version" | kubeconform "$version"
   helm template olp deploy/helm --kube-version "$version" -f deploy/helm/values.production.yaml | kubeconform "$version"
+  helm template olp deploy/helm --kube-version "$version" "${boundary_args[@]}" | kubeconform "$version"
 done
