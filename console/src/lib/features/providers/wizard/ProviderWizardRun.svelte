@@ -216,7 +216,7 @@
                 event.preventDefault();
                 const root = (event.currentTarget as HTMLFormElement).closest('main');
                 await connection.submit();
-                if (root) await focusFormError(root);
+                await focusFormError(root);
               }}
             />
             {#if connection.grant.enrollment}<GrantEnrollmentPanel

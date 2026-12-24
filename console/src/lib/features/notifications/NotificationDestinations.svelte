@@ -77,7 +77,7 @@
     const current = editDestination;
     if (!current || current.id !== destination.id) return;
     const checked = validateDestinationChange(editDraft, editDestSecret, editDestClear);
-    if (!edit.check(checked)) return focusTable();
+    if (!edit.check(checked)) return focusFormError(table);
     const saved = await edit.run(
       () => updateDestination(current, checked.value),
       async () => {
@@ -92,11 +92,7 @@
         serverFields: destinationRowServerFields
       }
     );
-    if (!saved) await focusTable();
-  }
-
-  async function focusTable() {
-    if (table) await focusFormError(table);
+    if (!saved) await focusFormError(table);
   }
 
   async function toggleDestination(destination: Destination) {

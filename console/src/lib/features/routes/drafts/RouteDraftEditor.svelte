@@ -93,7 +93,7 @@
       event.preventDefault();
       const root = event.currentTarget.closest('main');
       await editor.save();
-      if (root) await focusFormError(root);
+      await focusFormError(root);
     }}
   >
     <fieldset class="stack" disabled={Boolean(editor.busy) || !editor.canManage}>

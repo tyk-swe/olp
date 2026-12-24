@@ -2,6 +2,7 @@
   import QueryTable from '#lib/components/QueryTable.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import Button from '#lib/components/Button.svelte';
+  import FieldError from '#lib/components/FieldError.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
@@ -151,10 +152,7 @@
     editAlertErrors = {};
     editAlertError = '';
     const checked = validateBudgetGroupChange($state.snapshot(editDraft));
-    if (!edit.check(checked)) {
-      if (table) await focusFormError(table);
-      return;
-    }
+    if (!edit.check(checked)) return focusFormError(table);
 
     const shouldSyncAlerts =
       canEditGroupAlerts && canReadNotifications && inlineAlertsChanged(editingMatchedRules, editAlertRows);
@@ -163,8 +161,7 @@
       if (!alertCheck.ok) {
         editAlertErrors = alertCheck.rowErrors;
         editAlertError = alertCheck.summary;
-        if (table) await focusFormError(table);
-        return;
+        return focusFormError(table);
       }
     }
 
@@ -202,7 +199,7 @@
         serverFields: budgetGroupRowServerFields
       }
     );
-    if (!saved && table) await focusFormError(table);
+    if (!saved) await focusFormError(table);
   }
 </script>
 
@@ -218,7 +215,7 @@
     aria-invalid={error ? 'true' : undefined}
     aria-describedby={error ? errorId : undefined}
   />
-  {#if error}<p class="field-error" id={errorId}>{error}</p>{/if}
+  <FieldError id={errorId} message={error} />
 {/snippet}
 
 <section aria-labelledby="budget-groups-heading">

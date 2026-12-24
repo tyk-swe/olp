@@ -40,10 +40,6 @@
     controlAction.reset();
   }
 
-  async function focusProblem() {
-    if (section) await focusFormError(section);
-  }
-
   async function reconcile() {
     if (busy || !canReconcile) return;
     const selectedId = resource.id;
@@ -61,14 +57,14 @@
         serverFields: reconciliationServerFields
       }
     );
-    if (!scheduled) await focusProblem();
+    if (!scheduled) await focusFormError(section);
   }
 
   async function submitEvidence(event: SubmitEvent) {
     event.preventDefault();
     if (busy || !canEvidence) return;
     const checked = parseRetainedEvidence(evidence);
-    if (!controlAction.check(checked)) return focusProblem();
+    if (!controlAction.check(checked)) return focusFormError(section);
     const selectedId = resource.id;
     const recorded = await controlAction.run(
       () => submitRetainedEvidence(selectedId, checked.value),
@@ -84,7 +80,7 @@
         serverFields: evidenceServerFields
       }
     );
-    if (!recorded) await focusProblem();
+    if (!recorded) await focusFormError(section);
   }
 </script>
 

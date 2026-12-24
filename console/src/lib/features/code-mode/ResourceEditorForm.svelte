@@ -80,7 +80,7 @@
   function resolveInput(mode: 'primary' | 'secondary'): Input | undefined {
     const checked = validate(mode);
     if (mutation.check(checked)) return checked.value;
-    if (formElement) void focusFormError(formElement);
+    void focusFormError(formElement);
     return undefined;
   }
 
@@ -107,7 +107,7 @@
         }
       }
     );
-    if (!ok && formElement) void focusFormError(formElement);
+    if (!ok) void focusFormError(formElement);
   }
 
   function save(event: SubmitEvent) {
