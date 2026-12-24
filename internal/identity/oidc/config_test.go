@@ -13,10 +13,6 @@ import (
 	"github.com/tyk-swe/olp/internal/identity"
 )
 
-func strPtr(v string) *string { return &v }
-
-func boolPtr(v bool) *bool { return &v }
-
 func TestOIDCExplicitEndpointsWithoutDiscovery(t *testing.T) {
 	var input oidcConfigInput
 	if err := json.Unmarshal([]byte(`{"issuer":"https://offline.invalid","client_id":"client","authorization_endpoint":"https://offline.invalid/auth","token_endpoint":"https://offline.invalid/token","jwks_uri":"https://offline.invalid/keys"}`), &input); err != nil {
@@ -53,8 +49,8 @@ func TestNormalizeOIDCConfigInput(t *testing.T) {
 
 	disabled, err := normalizeOIDCConfigInput(oidcConfigInput{
 		ClientID:     "client-1",
-		Enabled:      boolPtr(false),
-		ClientSecret: strPtr(strings.Repeat("s", 4096)),
+		Enabled:      new(false),
+		ClientSecret: new(strings.Repeat("s", 4096)),
 	})
 	if err != nil || disabled.Enabled {
 		t.Fatalf("explicit disabled + max secret rejected: enabled=%v err=%v", disabled.Enabled, err)
@@ -88,7 +84,7 @@ func TestNormalizeOIDCConfigInput(t *testing.T) {
 		},
 		"invalid default_role": {
 			ClientID:    "client-1",
-			DefaultRole: strPtr("superadmin"),
+			DefaultRole: new("superadmin"),
 		},
 		"duplicate email mapping ignoring case": {
 			ClientID: "client-1",
@@ -99,7 +95,7 @@ func TestNormalizeOIDCConfigInput(t *testing.T) {
 		},
 		"client secret over 4096 bytes": {
 			ClientID:     "client-1",
-			ClientSecret: strPtr(strings.Repeat("s", 4097)),
+			ClientSecret: new(strings.Repeat("s", 4097)),
 		},
 	}
 	for name, tc := range invalidCases {

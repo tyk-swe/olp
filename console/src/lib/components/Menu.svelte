@@ -21,20 +21,30 @@
   }
 
   function closeOnChoice(event: MouseEvent) {
-    if (event.target instanceof Element && event.target.closest('a, button')) panel.hidePopover();
+    if (!(event.target instanceof Element) || !event.target.closest('a, button')) return;
+    const hadFocus = panel.contains(panel.ownerDocument.activeElement);
+    panel.hidePopover();
+    if (hadFocus && !panel.contains(panel.ownerDocument.activeElement)) {
+      const active = panel.ownerDocument.activeElement;
+      if (!active || active === panel.ownerDocument.body) {
+        panel.ownerDocument.getElementById(`${id}-trigger`)?.focus();
+      }
+    }
   }
 </script>
 
 <Button id="{id}-trigger" class="trigger muted" variant="quiet" icon popovertarget="{id}-menu" aria-label={label}>
   <NavIcon name="more" size={18} />
 </Button>
-<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions (Clicks bubble from the menu's own buttons and links, which handle keyboard activation.) -->
+<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions (Clicks bubble from the menu's own buttons and links, which handle keyboard activation.) -->
 <div
   bind:this={panel}
   id="{id}-menu"
   class="menu popover-surface"
   popover="auto"
+  role="group"
   aria-label={label}
+  data-return-focus-id="{id}-trigger"
   ontoggle={place}
   onclick={closeOnChoice}
 >

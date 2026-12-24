@@ -99,8 +99,11 @@ func workflowServingRouteAllowed(authority keyauthority.Authority, route routing
 
 func workflowTargetSupports(snapshot *routing.View, route routing.Route, surface, mode string, tags []string) bool {
 	return slices.ContainsFunc(route.Targets, func(target routing.Target) bool {
-		provider, ok := snapshot.FindProvider(target.ProviderID)
-		return workflowTargetMatches(target, tags) && ok && provider.Enabled && provider.SupportsToolCalls(target.ProviderModel, surface, mode) && provider.Connector().Supports("generation", surface, mode)
+		if !workflowTargetMatches(target, tags) {
+			return false
+		}
+		provider, ok := snapshot.LookupProvider(target.ProviderID)
+		return ok && provider.Enabled() && provider.SupportsToolCalls(target.ProviderModel, surface, mode) && provider.Connector().Supports("generation", surface, mode)
 	})
 }
 
@@ -110,8 +113,11 @@ func workflowTargetMatches(target routing.Target, tags []string) bool {
 
 func workflowTargetCanExceedContext(snapshot *routing.View, route routing.Route, surface, mode string, tags []string) bool {
 	return slices.ContainsFunc(route.Targets, func(target routing.Target) bool {
-		provider, ok := snapshot.FindProvider(target.ProviderID)
-		if !workflowTargetMatches(target, tags) || !ok || !provider.Enabled || !provider.Supports(target.ProviderModel, "generation", surface, mode) {
+		if !workflowTargetMatches(target, tags) {
+			return false
+		}
+		provider, ok := snapshot.LookupProvider(target.ProviderID)
+		if !ok || !provider.Enabled() || !provider.Supports(target.ProviderModel, "generation", surface, mode) {
 			return false
 		}
 		metadata, valid := provider.Metadata(target.ProviderModel)

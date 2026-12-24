@@ -64,21 +64,8 @@ func catalogDocument(c *catalog.Catalog, normalizer pricebook.Normalizer) (sourc
 					doc.Prices = append(doc.Prices, rates.Price{
 						TrainingPerMillion: catalogRate(listed.TrainingPerMillion), StoragePerGiBDay: catalogRate(listed.StoragePerGiBDay), CacheStoragePerMillionTokenHour: catalogRate(listed.CacheStoragePerMillionTokenHour), ContainerPerSession: catalogToolCalls(listed.ContainerPerSession),
 						VendorID: &vendor.ID, ProviderKind: kind, Model: name, Operation: listed.Operation, Currency: c.Currency,
-						TokenRates: rates.TokenRates{
-							InputPerMillion:             catalogRate(listed.InputPerMillion),
-							CachedInputPerMillion:       catalogRate(listed.CachedInputPerMillion),
-							CacheWriteInputPerMillion:   catalogRate(listed.CacheWriteInputPerMillion),
-							CacheWrite5MInputPerMillion: catalogRate(listed.CacheWrite5MInputPerMillion),
-							CacheWrite1HInputPerMillion: catalogRate(listed.CacheWrite1HInputPerMillion),
-							OutputPerMillion:            catalogRate(listed.OutputPerMillion),
-							AudioInputPerMillion:        catalogRate(listed.AudioInputPerMillion),
-							CachedAudioInputPerMillion:  catalogRate(listed.CachedAudioInputPerMillion),
-							AudioOutputPerMillion:       catalogRate(listed.AudioOutputPerMillion),
-							ImageInputPerMillion:        catalogRate(listed.ImageInputPerMillion),
-							CachedImageInputPerMillion:  catalogRate(listed.CachedImageInputPerMillion),
-							ImageOutputPerMillion:       catalogRate(listed.ImageOutputPerMillion),
-						},
-						UnitPrice: catalogRate(listed.UnitPrice), PerRequest: catalogRate(listed.PerRequest), BatchMultiplier: catalogRate(listed.BatchMultiplier),
+						TokenRates: catalogTokenRates(listed.TokenRates),
+						UnitPrice:  catalogRate(listed.UnitPrice), PerRequest: catalogRate(listed.PerRequest), BatchMultiplier: catalogRate(listed.BatchMultiplier),
 						ToolCalls: catalogToolCalls(listed.ToolCalls), Tiers: catalogTiers(listed.Tiers), Windows: catalogWindows(listed.Windows),
 					})
 				}
@@ -89,6 +76,23 @@ func catalogDocument(c *catalog.Catalog, normalizer pricebook.Normalizer) (sourc
 		return strings.Compare(a.VendorID+"\x00"+a.Model+"\x00"+a.Operation+"\x00"+a.Component, b.VendorID+"\x00"+b.Model+"\x00"+b.Operation+"\x00"+b.Component)
 	})
 	return doc, skipped
+}
+
+func catalogTokenRates(r catalog.TokenRates) rates.TokenRates {
+	return rates.TokenRates{
+		InputPerMillion:             catalogRate(r.InputPerMillion),
+		CachedInputPerMillion:       catalogRate(r.CachedInputPerMillion),
+		CacheWriteInputPerMillion:   catalogRate(r.CacheWriteInputPerMillion),
+		CacheWrite5MInputPerMillion: catalogRate(r.CacheWrite5MInputPerMillion),
+		CacheWrite1HInputPerMillion: catalogRate(r.CacheWrite1HInputPerMillion),
+		OutputPerMillion:            catalogRate(r.OutputPerMillion),
+		AudioInputPerMillion:        catalogRate(r.AudioInputPerMillion),
+		CachedAudioInputPerMillion:  catalogRate(r.CachedAudioInputPerMillion),
+		AudioOutputPerMillion:       catalogRate(r.AudioOutputPerMillion),
+		ImageInputPerMillion:        catalogRate(r.ImageInputPerMillion),
+		CachedImageInputPerMillion:  catalogRate(r.CachedImageInputPerMillion),
+		ImageOutputPerMillion:       catalogRate(r.ImageOutputPerMillion),
+	}
 }
 
 func catalogRate(d *catalog.Decimal) *string {
@@ -118,20 +122,7 @@ func catalogTiers(tiers []catalog.Tier) []rates.PriceTier {
 	for i, tier := range tiers {
 		out[i] = rates.PriceTier{
 			AboveInputTokens: tier.AboveInputTokens,
-			TokenRates: rates.TokenRates{
-				InputPerMillion:             catalogRate(tier.InputPerMillion),
-				CachedInputPerMillion:       catalogRate(tier.CachedInputPerMillion),
-				CacheWriteInputPerMillion:   catalogRate(tier.CacheWriteInputPerMillion),
-				CacheWrite5MInputPerMillion: catalogRate(tier.CacheWrite5MInputPerMillion),
-				CacheWrite1HInputPerMillion: catalogRate(tier.CacheWrite1HInputPerMillion),
-				OutputPerMillion:            catalogRate(tier.OutputPerMillion),
-				AudioInputPerMillion:        catalogRate(tier.AudioInputPerMillion),
-				CachedAudioInputPerMillion:  catalogRate(tier.CachedAudioInputPerMillion),
-				AudioOutputPerMillion:       catalogRate(tier.AudioOutputPerMillion),
-				ImageInputPerMillion:        catalogRate(tier.ImageInputPerMillion),
-				CachedImageInputPerMillion:  catalogRate(tier.CachedImageInputPerMillion),
-				ImageOutputPerMillion:       catalogRate(tier.ImageOutputPerMillion),
-			},
+			TokenRates:       catalogTokenRates(tier.TokenRates),
 		}
 	}
 	return out

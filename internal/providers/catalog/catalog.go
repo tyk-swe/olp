@@ -77,30 +77,23 @@ type Price struct {
 	CacheStoragePerMillionTokenHour *Decimal           `json:"cache_storage_per_million_token_hour,omitempty"`
 	ContainerPerSession             map[string]Decimal `json:"container_per_session,omitempty"`
 	Operation                       string             `json:"operation"`
-	InputPerMillion                 *Decimal           `json:"input_per_million,omitempty"`
-	CachedInputPerMillion           *Decimal           `json:"cached_input_per_million,omitempty"`
-	CacheWriteInputPerMillion       *Decimal           `json:"cache_write_input_per_million,omitempty"`
-	CacheWrite5MInputPerMillion     *Decimal           `json:"cache_write_5m_input_per_million,omitempty"`
-	CacheWrite1HInputPerMillion     *Decimal           `json:"cache_write_1h_input_per_million,omitempty"`
-	OutputPerMillion                *Decimal           `json:"output_per_million,omitempty"`
-	AudioInputPerMillion            *Decimal           `json:"audio_input_per_million,omitempty"`
-	CachedAudioInputPerMillion      *Decimal           `json:"cached_audio_input_per_million,omitempty"`
-	AudioOutputPerMillion           *Decimal           `json:"audio_output_per_million,omitempty"`
-	ImageInputPerMillion            *Decimal           `json:"image_input_per_million,omitempty"`
-	CachedImageInputPerMillion      *Decimal           `json:"cached_image_input_per_million,omitempty"`
-	ImageOutputPerMillion           *Decimal           `json:"image_output_per_million,omitempty"`
-	UnitPrice                       *Decimal           `json:"unit_price,omitempty"`
-	PerRequest                      *Decimal           `json:"per_request,omitempty"`
-	ToolCalls                       map[string]Decimal `json:"tool_calls,omitempty"`
-	Tiers                           []Tier             `json:"tiers,omitempty"`
-	Windows                         *Windows           `json:"windows,omitempty"`
-	BatchMultiplier                 *Decimal           `json:"batch_multiplier,omitempty"`
-	Unrepresentable                 []Unrepresentable  `json:"unrepresentable"`
-	Provenance                      Provenance         `json:"provenance"`
+	TokenRates
+	UnitPrice       *Decimal           `json:"unit_price,omitempty"`
+	PerRequest      *Decimal           `json:"per_request,omitempty"`
+	ToolCalls       map[string]Decimal `json:"tool_calls,omitempty"`
+	Tiers           []Tier             `json:"tiers,omitempty"`
+	Windows         *Windows           `json:"windows,omitempty"`
+	BatchMultiplier *Decimal           `json:"batch_multiplier,omitempty"`
+	Unrepresentable []Unrepresentable  `json:"unrepresentable"`
+	Provenance      Provenance         `json:"provenance"`
 }
 
 type Tier struct {
-	AboveInputTokens            int64    `json:"above_input_tokens"`
+	AboveInputTokens int64 `json:"above_input_tokens"`
+	TokenRates
+}
+
+type TokenRates struct {
 	InputPerMillion             *Decimal `json:"input_per_million,omitempty"`
 	CachedInputPerMillion       *Decimal `json:"cached_input_per_million,omitempty"`
 	CacheWriteInputPerMillion   *Decimal `json:"cache_write_input_per_million,omitempty"`
@@ -243,18 +236,11 @@ func (c *Catalog) validateModel(m *Model, names map[string]bool) error {
 	return c.validateProvenance(m.Provenance)
 }
 
-func priceRates(p *Price) []*Decimal {
-	return []*Decimal{p.InputPerMillion, p.CachedInputPerMillion, p.CacheWriteInputPerMillion,
-		p.CacheWrite5MInputPerMillion, p.CacheWrite1HInputPerMillion, p.OutputPerMillion,
-		p.AudioInputPerMillion, p.CachedAudioInputPerMillion, p.AudioOutputPerMillion,
-		p.ImageInputPerMillion, p.CachedImageInputPerMillion, p.ImageOutputPerMillion}
-}
-
-func tierRates(t *Tier) []*Decimal {
-	return []*Decimal{t.InputPerMillion, t.CachedInputPerMillion, t.CacheWriteInputPerMillion,
-		t.CacheWrite5MInputPerMillion, t.CacheWrite1HInputPerMillion, t.OutputPerMillion,
-		t.AudioInputPerMillion, t.CachedAudioInputPerMillion, t.AudioOutputPerMillion,
-		t.ImageInputPerMillion, t.CachedImageInputPerMillion, t.ImageOutputPerMillion}
+func (r *TokenRates) rates() []*Decimal {
+	return []*Decimal{r.InputPerMillion, r.CachedInputPerMillion, r.CacheWriteInputPerMillion,
+		r.CacheWrite5MInputPerMillion, r.CacheWrite1HInputPerMillion, r.OutputPerMillion,
+		r.AudioInputPerMillion, r.CachedAudioInputPerMillion, r.AudioOutputPerMillion,
+		r.ImageInputPerMillion, r.CachedImageInputPerMillion, r.ImageOutputPerMillion}
 }
 
 var unrepresentableComponents = map[string]bool{
@@ -268,7 +254,7 @@ var unrepresentableComponents = map[string]bool{
 
 func (c *Catalog) validatePrice(p Price) error {
 	priced := false
-	for _, rate := range append(priceRates(&p), p.UnitPrice, p.PerRequest, p.BatchMultiplier, p.TrainingPerMillion, p.StoragePerGiBDay, p.CacheStoragePerMillionTokenHour) {
+	for _, rate := range append(p.rates(), p.UnitPrice, p.PerRequest, p.BatchMultiplier, p.TrainingPerMillion, p.StoragePerGiBDay, p.CacheStoragePerMillionTokenHour) {
 		if rate != nil {
 			if !rate.Valid() {
 				return fmt.Errorf("rate %q is not a decimal", *rate)
@@ -335,14 +321,14 @@ func validateTiers(p *Price) error {
 	if len(p.Tiers) > pricing.MaxTiers {
 		return fmt.Errorf("tiers take at most %d thresholds", pricing.MaxTiers)
 	}
-	entry := priceRates(p)
+	entry := p.rates()
 	previous := int64(0)
 	for index, tier := range p.Tiers {
 		if tier.AboveInputTokens <= 0 || tier.AboveInputTokens <= previous && index > 0 {
 			return errors.New("tier thresholds must be positive and strictly increasing")
 		}
 		previous = tier.AboveInputTokens
-		rates := tierRates(&p.Tiers[index])
+		rates := p.Tiers[index].rates()
 		for i := range entry {
 			if (entry[i] == nil) != (rates[i] == nil) {
 				return errors.New("a tier names the same per-million rates as its entry")

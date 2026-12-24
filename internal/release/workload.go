@@ -216,10 +216,71 @@ func (m *Manager) authenticateWorkload(raw string) (*authority.Authority, error)
 	return &base, nil
 }
 
+const workloadRegistrationTimeout = 8 * time.Second
+
+func (m *Manager) cachedWorkloadPrincipal(authorityID, digest string) (authority.Authority, bool) {
+	cur := m.currentAuthority()
+	if cur.id != authorityID {
+		return authority.Authority{}, false
+	}
+	principal, known := cur.workloadPrincipals[digest]
+	return principal, known
+}
+
 // First sight of a verified subject registers only its digest and stable owner.
 func (m *Manager) registerWorkload(ctx context.Context, state *authorityState, issuer workloadIssuer, mapping workload.Mapping, digest string) (authority.Authority, error) {
-	m.workloadRegistration.Lock()
-	defer m.workloadRegistration.Unlock()
+	if principal, known := m.cachedWorkloadPrincipal(state.id, digest); known {
+		return principal, nil
+	}
+	if ctx.Err() != nil {
+		return authority.Authority{}, ErrStaleAuthority
+	}
+	key := state.id + "\x00" + digest
+	ch := m.workloadRegistration.DoChan(key, func() (any, error) {
+		if principal, known := m.cachedWorkloadPrincipal(state.id, digest); known {
+			return principal, nil
+		}
+		regCtx, cancel := context.WithTimeout(context.Background(), workloadRegistrationTimeout)
+		defer cancel()
+		persist := m.registerWorkloadTx
+		if persist == nil {
+			persist = m.persistWorkloadRegistration
+		}
+		a, err := persist(regCtx, state, issuer, mapping, digest)
+		if err != nil {
+			return nil, ErrStaleAuthority
+		}
+		// This cache entry carries revocation metadata only; permissions always come
+		// from the current issuer mapping. It is discarded at authority refresh.
+		m.authorityMu.Lock()
+		if cur := m.currentAuthority(); cur.id == state.id {
+			updated := *cur
+			updated.workloadPrincipals = maps.Clone(cur.workloadPrincipals)
+			if updated.workloadPrincipals == nil {
+				updated.workloadPrincipals = map[string]authority.Authority{}
+			}
+			updated.workloadPrincipals[digest] = a
+			m.authority.Store(&updated)
+		}
+		m.authorityMu.Unlock()
+		return a, nil
+	})
+	select {
+	case <-ctx.Done():
+		return authority.Authority{}, ErrStaleAuthority
+	case res := <-ch:
+		if res.Err != nil {
+			return authority.Authority{}, res.Err
+		}
+		principal, ok := res.Val.(authority.Authority)
+		if !ok {
+			return authority.Authority{}, ErrStaleAuthority
+		}
+		return principal, nil
+	}
+}
+
+func (m *Manager) persistWorkloadRegistration(ctx context.Context, state *authorityState, issuer workloadIssuer, mapping workload.Mapping, digest string) (authority.Authority, error) {
 	tx, e := m.pool.Begin(ctx)
 	if e != nil {
 		return authority.Authority{}, ErrStaleAuthority
@@ -243,19 +304,6 @@ func (m *Manager) registerWorkload(ctx context.Context, state *authorityState, i
 	if e = tx.Commit(ctx); e != nil {
 		return authority.Authority{}, ErrStaleAuthority
 	}
-	// This cache entry carries revocation metadata only; permissions always come
-	// from the current issuer mapping. It is discarded at authority refresh.
-	m.authorityMu.Lock()
-	if cur := m.currentAuthority(); cur.id == state.id {
-		updated := *cur
-		updated.workloadPrincipals = maps.Clone(cur.workloadPrincipals)
-		if updated.workloadPrincipals == nil {
-			updated.workloadPrincipals = map[string]authority.Authority{}
-		}
-		updated.workloadPrincipals[digest] = a
-		m.authority.Store(&updated)
-	}
-	m.authorityMu.Unlock()
 	return a, nil
 }
 

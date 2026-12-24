@@ -14,22 +14,25 @@ import (
 // spanning them. Successful strict frames are emitted byte-for-byte. The
 // adapter supplies text deltas from its native inspection contract.
 type Stream struct {
-	engine       *Engine
-	request      Evaluation
-	window       int
-	lookbehind   int
-	bytes        int
-	texts        map[string][]byte
-	ids          []string
-	evalSegments []Segment
-	frames       []heldFrame
-	decisions    []guardrail.Evidence
-	rewrite      func([]byte, map[string]string) ([]byte, error)
-	masks        *Masking
-	active       map[string]string
-	paused       map[string]bool
-	sent         map[string]int
-	pendingWords map[string]bool
+	engine        *Engine
+	streamEntries []compiledEntry
+	evalDecisions []guardrail.Evidence
+	deadlineCtx   syncDeadlineContext
+	request       Evaluation
+	window        int
+	lookbehind    int
+	bytes         int
+	texts         map[string][]byte
+	ids           []string
+	evalSegments  []Segment
+	frames        []heldFrame
+	decisions     guardrail.EvidenceAccumulator
+	rewrite       func([]byte, map[string]string) ([]byte, error)
+	masks         *Masking
+	active        map[string]string
+	paused        map[string]bool
+	sent          map[string]int
+	pendingWords  map[string]bool
 }
 type heldFrame struct {
 	frame       []byte
@@ -50,9 +53,11 @@ func NewStream(engine *Engine, request Evaluation, window int) (*Stream, error) 
 		return nil, err
 	}
 	width := 0
+	var streamEntries []compiledEntry
 	if engine != nil {
 		for r := range engine.all {
 			if r.entry.Phase == guardrail.OutputStream {
+				streamEntries = append(streamEntries, r)
 				width = max(width, r.detector.width()+utf8.UTFMax)
 			}
 		}
@@ -61,7 +66,19 @@ func NewStream(engine *Engine, request Evaluation, window int) (*Stream, error) 
 	request.Partial = true
 	request.completeSegments = map[string]bool{}
 	request.startsMidWord = map[string]bool{}
-	return &Stream{engine: engine, request: request, window: window, lookbehind: width, texts: map[string][]byte{}}, nil
+	var evalDecisions []guardrail.Evidence
+	if len(streamEntries) > 0 {
+		evalDecisions = make([]guardrail.Evidence, 0, len(streamEntries))
+	}
+	return &Stream{
+		engine:        engine,
+		streamEntries: streamEntries,
+		evalDecisions: evalDecisions,
+		request:       request,
+		window:        window,
+		lookbehind:    width,
+		texts:         map[string][]byte{},
+	}, nil
 }
 
 // Delta is new assistant text for one streamed field.
@@ -112,7 +129,7 @@ func (s *Stream) PushSegments(ctx context.Context, frame []byte, segments []Delt
 	if err := validateDeltas(segments); err != nil {
 		return nil, err
 	}
-	if (s.engine == nil || !s.engine.HasPhase(guardrail.OutputStream)) && s.masks == nil {
+	if len(s.streamEntries) == 0 && s.masks == nil {
 		return [][]byte{frame}, nil
 	}
 	// Inspect across the retained suffix before releasing any part of a new
@@ -245,9 +262,12 @@ func (s *Stream) inspect(ctx context.Context) error {
 	}
 	request.Segments = s.evalSegments
 	request.validated = s.masks == nil && total <= MaxContentBytes
-	result, err := s.engine.Evaluate(ctx, request, nil)
+	result, err := s.engine.evaluateEntries(ctx, s.streamEntries, request, nil, s.evalDecisions, &s.deadlineCtx)
+	s.deadlineCtx = syncDeadlineContext{}
 	s.pendingWords = result.pendingWords
-	s.decisions = guardrail.MergeEvidence(s.decisions, result.Decisions)
+	s.decisions.AddAll(result.Decisions)
+	clear(result.Decisions)
+	s.evalDecisions = result.Decisions[:0]
 	var changed map[string]string
 	for _, segment := range result.Segments {
 		current := bytesViewString(s.texts[segment.ID])
@@ -329,4 +349,4 @@ func (s *Stream) Finish(ctx context.Context) ([][]byte, error) {
 	s.bytes = 0
 	return out, nil
 }
-func (s *Stream) Decisions() []guardrail.Evidence { return slices.Clone(s.decisions) }
+func (s *Stream) Decisions() []guardrail.Evidence { return s.decisions.Decisions() }

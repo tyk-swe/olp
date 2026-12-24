@@ -273,4 +273,15 @@
       min-height: var(--control-height-touch);
     }
   }
+  @media (max-height: 32rem) {
+    .sidebar {
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      scrollbar-width: thin;
+    }
+    nav {
+      flex: 0 0 auto;
+      overflow-y: visible;
+    }
+  }
 </style>
