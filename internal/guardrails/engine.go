@@ -262,6 +262,24 @@ func (r compiledEntry) streamConflict(window int) bool {
 	return width == 0 || width+utf8.UTFMax > window
 }
 
+type syncDeadlineContext struct {
+	parent   context.Context
+	deadline time.Time
+}
+
+func (c *syncDeadlineContext) Deadline() (time.Time, bool) { return c.deadline, true }
+func (c *syncDeadlineContext) Done() <-chan struct{}       { return c.parent.Done() }
+func (c *syncDeadlineContext) Value(key any) any           { return c.parent.Value(key) }
+func (c *syncDeadlineContext) Err() error {
+	if err := c.parent.Err(); err != nil {
+		return err
+	}
+	if !time.Now().Before(c.deadline) {
+		return context.DeadlineExceeded
+	}
+	return nil
+}
+
 func (e *Engine) Evaluate(ctx context.Context, request Evaluation, masks *Masking) (Result, error) {
 	result := Result{Segments: request.Segments}
 	if e == nil {
@@ -278,12 +296,13 @@ func (e *Engine) Evaluate(ctx context.Context, request Evaluation, masks *Maskin
 			return result, err
 		}
 	}
+	var deadlineCtx syncDeadlineContext
 	for r := range e.all {
 		if r.entry.Phase != request.Phase {
 			continue
 		}
 		var ev guardrail.Evidence
-		result, ev = e.evaluateEntry(ctx, r, request, result, masks)
+		result, ev = e.evaluateEntry(ctx, r, request, result, masks, &deadlineCtx)
 		if blocks(ev.Outcome) {
 			return result, ErrBlocked
 		}
@@ -291,7 +310,33 @@ func (e *Engine) Evaluate(ctx context.Context, request Evaluation, masks *Maskin
 	return result, nil
 }
 
-func (e *Engine) evaluateEntry(ctx context.Context, r compiledEntry, request Evaluation, current Result, masks *Masking) (Result, guardrail.Evidence) {
+func (e *Engine) evaluateEntries(ctx context.Context, entries []compiledEntry, request Evaluation, masks *Masking, decisions []guardrail.Evidence, deadlineCtx *syncDeadlineContext) (Result, error) {
+	result := Result{
+		Segments:  request.Segments,
+		Decisions: decisions[:0],
+	}
+	if e == nil || len(entries) == 0 {
+		return result, nil
+	}
+	if !request.Phase.Valid() {
+		return result, ErrSurface
+	}
+	if !request.validated {
+		if err := ValidateSegments(request.Segments); err != nil {
+			return result, err
+		}
+	}
+	for _, r := range entries {
+		var ev guardrail.Evidence
+		result, ev = e.evaluateEntry(ctx, r, request, result, masks, deadlineCtx)
+		if blocks(ev.Outcome) {
+			return result, ErrBlocked
+		}
+	}
+	return result, nil
+}
+
+func (e *Engine) evaluateEntry(ctx context.Context, r compiledEntry, request Evaluation, current Result, masks *Masking, deadlineCtx *syncDeadlineContext) (Result, guardrail.Evidence) {
 	next := current
 	ev := guardrail.Evidence{
 		GuardrailID: r.definition.GuardrailID,
@@ -315,8 +360,24 @@ func (e *Engine) evaluateEntry(ctx context.Context, r compiledEntry, request Eva
 		}
 	}
 	started := time.Now()
-	bounded, cancel := context.WithTimeout(ctx, time.Duration(r.definition.TimeoutMS)*time.Millisecond)
-	defer cancel()
+	timeout := time.Duration(r.definition.TimeoutMS) * time.Millisecond
+	var bounded context.Context
+	if _, external := r.detector.(externalDetector); external {
+		var cancel context.CancelFunc
+		bounded, cancel = context.WithTimeout(ctx, timeout)
+		defer cancel()
+	} else {
+		deadline := started.Add(timeout)
+		if parentDeadline, ok := ctx.Deadline(); ok && parentDeadline.Before(deadline) {
+			deadline = parentDeadline
+		}
+		if deadlineCtx != nil {
+			*deadlineCtx = syncDeadlineContext{parent: ctx, deadline: deadline}
+			bounded = deadlineCtx
+		} else {
+			bounded = &syncDeadlineContext{parent: ctx, deadline: deadline}
+		}
+	}
 	evaluation := request
 	evaluation.Segments = segments
 	var finish func(guardrail.Evidence, int64)

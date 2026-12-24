@@ -232,6 +232,7 @@ summary,
     --border-hairline: ButtonBorder;
     --border-strong: ButtonText;
     --border-field: ButtonBorder;
+    --border-selected: Highlight;
     --primary: ButtonFace;
     --primary-hover: ButtonFace;
     --primary-foreground: ButtonText;

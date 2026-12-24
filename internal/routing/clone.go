@@ -129,12 +129,21 @@ func cloneSlot(s Slot) Slot {
 	return s
 }
 func cloneProvider(provider Provider) Provider {
+	p := cloneProviderFields(provider)
+	p.metadata = nil
+	p.capabilitySet = nil
+	return p
+}
+
+func cloneServingProvider(provider Provider) Provider {
+	return cloneProviderFields(provider)
+}
+
+func cloneProviderFields(provider Provider) Provider {
 	p := provider
 	p.Options = p.Options.Clone()
 	p.BatchStorage = ptr.Clone(p.BatchStorage)
 	p.Plugin = ptr.Clone(p.Plugin)
-	p.metadata = nil
-	p.capabilitySet = nil
 	p.ActiveCredential = ptr.Clone(p.ActiveCredential)
 	p.Capabilities = slices.Clone(p.Capabilities)
 	p.ProjectID = ptr.Clone(p.ProjectID)

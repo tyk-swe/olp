@@ -9,8 +9,6 @@ import (
 
 var allowanceObserved = time.Date(2026, 11, 5, 10, 0, 0, 0, time.UTC)
 
-func floatPtr(value float64) *float64 { return &value }
-
 func TestMergePreservesUnitEvidenceAndValues(t *testing.T) {
 	later := allowanceObserved.Add(time.Hour)
 	current := code.Allowance{
@@ -20,7 +18,7 @@ func TestMergePreservesUnitEvidenceAndValues(t *testing.T) {
 	incoming := code.Allowance{
 		Windows: []code.AllowanceWindow{
 			{LimitID: "codex", Window: "primary", Unit: "percent", Evidence: "active", UsedPercent: 30, RemainingPercent: 70, ObservedAt: later},
-			{LimitID: "plan", Window: "monthly", Unit: "cents", Evidence: "active", UsedValue: floatPtr(120), RemainingValue: floatPtr(880), ObservedAt: later},
+			{LimitID: "plan", Window: "monthly", Unit: "cents", Evidence: "active", UsedValue: new(float64(120)), RemainingValue: new(float64(880)), ObservedAt: later},
 		},
 		ObservedAt: later,
 	}

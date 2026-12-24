@@ -115,9 +115,7 @@
     canEdit={canEditPricing}
     busy={create.busy}
     limitsEnforced={services.limitsEnforced}
-    kindsPending={providerKinds.isPending}
-    kindsError={providerKinds.isError}
-    kinds={providerKinds.data ?? []}
+    kindsQuery={providerKinds}
     vendors={providerVendors.data ?? []}
     onSubmit={addPricing}
   />
