@@ -2,18 +2,26 @@ package store
 
 import (
 	"cmp"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
+	cloudauth "cloud.google.com/go/auth"
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
+	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 )
 
@@ -168,5 +176,332 @@ func TestAzureRejectsNonVaultHosts(t *testing.T) {
 		if err := key.Validate(); err == nil {
 			t.Errorf("WrappedKey.Validate(%q) succeeded, want error", key.KeyID)
 		}
+	}
+}
+
+type staticGoogleToken string
+
+func (t staticGoogleToken) Token(context.Context) (*cloudauth.Token, error) {
+	return &cloudauth.Token{Value: string(t)}, nil
+}
+
+type staticAzureCredential string
+
+func (c staticAzureCredential) GetToken(context.Context, policy.TokenRequestOptions) (azcore.AccessToken, error) {
+	return azcore.AccessToken{Token: string(c), ExpiresOn: time.Now().Add(time.Hour)}, nil
+}
+
+func TestAWSConfigDoesNotBlockOtherProvidersOrRegions(t *testing.T) {
+	t.Parallel()
+	r := New(egress.Policy{Strict: true}, func(string) string { return "" })
+
+	// Pre-populate GCP and Azure credential state so token lookups only acquire r.mu and return.
+	r.google = make(chan credentialResult, 1)
+	r.google <- credentialResult{credential: cloudauth.NewCredentials(&cloudauth.CredentialsOptions{
+		TokenProvider: staticGoogleToken("gcp-token"),
+	})}
+	r.azure = staticAzureCredential("azure-token")
+
+	blockedStarted := make(chan struct{})
+	releaseBlocked := make(chan struct{})
+	var calls atomic.Int32
+	r.loadAWS = func(_ context.Context, region string) (aws.Config, error) {
+		calls.Add(1)
+		if region == "eu-west-1" {
+			close(blockedStarted)
+			<-releaseBlocked
+		}
+		return aws.Config{Region: region}, nil
+	}
+
+	// Prime cache with us-east-1.
+	cfg, err := r.awsConfig(t.Context(), "us-east-1")
+	if err != nil || cfg.Region != "us-east-1" {
+		t.Fatalf("priming us-east-1: got (%q, %v)", cfg.Region, err)
+	}
+
+	// Start an in-flight load for eu-west-1.
+	blockedDone := make(chan error, 1)
+	go func() {
+		loaded, loadErr := r.awsConfig(t.Context(), "eu-west-1")
+		if loadErr != nil {
+			blockedDone <- loadErr
+			return
+		}
+		if loaded.Region != "eu-west-1" {
+			blockedDone <- fmt.Errorf("got region %q, want eu-west-1", loaded.Region)
+			return
+		}
+		blockedDone <- nil
+	}()
+	<-blockedStarted
+
+	// Cached AWS hit must not block and must not invoke loadAWS again.
+	callsBeforeHit := calls.Load()
+	if hit, err := r.awsConfig(t.Context(), "us-east-1"); err != nil || hit.Region != "us-east-1" {
+		t.Fatalf("cached awsConfig hit while blocked: got (%q, %v)", hit.Region, err)
+	}
+	if calls.Load() != callsBeforeHit {
+		t.Fatalf("cached hit invoked loadAWS: got %d calls, want %d", calls.Load(), callsBeforeHit)
+	}
+
+	// Uncached lookup for a different AWS region must not block.
+	if other, err := r.awsConfig(t.Context(), "ap-southeast-1"); err != nil || other.Region != "ap-southeast-1" {
+		t.Fatalf("other region awsConfig while blocked: got (%q, %v)", other.Region, err)
+	}
+
+	// GCP and Azure paths (which acquire r.mu) must not block.
+	if tok, err := r.googleToken(t.Context()); err != nil || tok != "gcp-token" {
+		t.Fatalf("googleToken while AWS load blocked: got (%q, %v)", tok, err)
+	}
+	if tok, err := r.azureToken(t.Context(), "my-vault.vault.azure.net"); err != nil || tok != "azure-token" {
+		t.Fatalf("azureToken while AWS load blocked: got (%q, %v)", tok, err)
+	}
+
+	close(releaseBlocked)
+	if err := <-blockedDone; err != nil {
+		t.Fatalf("blocked eu-west-1 load failed: %v", err)
+	}
+}
+
+func TestAWSConfigSingleflightDeduplicatesSameRegion(t *testing.T) {
+	t.Parallel()
+	r := New(egress.Policy{Strict: true}, func(string) string { return "" })
+
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var calls atomic.Int32
+	r.loadAWS = func(_ context.Context, region string) (aws.Config, error) {
+		if calls.Add(1) == 1 {
+			close(started)
+		}
+		<-release
+		return aws.Config{Region: region}, nil
+	}
+
+	const waiters = 8
+	errs := make(chan error, waiters)
+	var wg sync.WaitGroup
+	for range waiters {
+		wg.Go(func() {
+			cfg, err := r.awsConfig(t.Context(), "us-west-2")
+			if err != nil {
+				errs <- err
+				return
+			}
+			if cfg.Region != "us-west-2" {
+				errs <- fmt.Errorf("got region %q, want us-west-2", cfg.Region)
+			}
+		})
+	}
+
+	<-started
+	time.Sleep(20 * time.Millisecond)
+	close(release)
+	wg.Wait()
+	close(errs)
+
+	for err := range errs {
+		t.Errorf("concurrent awsConfig failed: %v", err)
+	}
+	if got := calls.Load(); got != 1 {
+		t.Fatalf("loadAWS called %d times for %d concurrent waiters, want 1", got, waiters)
+	}
+}
+
+func TestAWSConfigCallerCancellationIsIsolated(t *testing.T) {
+	t.Parallel()
+	r := New(egress.Policy{Strict: true}, func(string) string { return "" })
+
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var loadCtxErr atomic.Pointer[error]
+	var calls atomic.Int32
+	r.loadAWS = func(loadCtx context.Context, region string) (aws.Config, error) {
+		if calls.Add(1) == 1 {
+			close(started)
+		}
+		<-release
+		if err := loadCtx.Err(); err != nil {
+			loadCtxErr.Store(&err)
+			return aws.Config{}, err
+		}
+		return aws.Config{Region: region}, nil
+	}
+
+	ctx1, cancel1 := context.WithCancel(t.Context())
+	defer cancel1()
+
+	errCh1 := make(chan error, 1)
+	go func() {
+		_, err := r.awsConfig(ctx1, "ca-central-1")
+		errCh1 <- err
+	}()
+	<-started
+
+	errCh2 := make(chan error, 1)
+	go func() {
+		cfg, err := r.awsConfig(t.Context(), "ca-central-1")
+		if err != nil {
+			errCh2 <- err
+			return
+		}
+		if cfg.Region != "ca-central-1" {
+			errCh2 <- fmt.Errorf("got region %q, want ca-central-1", cfg.Region)
+			return
+		}
+		errCh2 <- nil
+	}()
+	time.Sleep(10 * time.Millisecond)
+
+	// Cancel caller 1 while load is still in flight.
+	cancel1()
+	if err := <-errCh1; !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("cancelled caller got %v, want %v", err, ErrUnavailable)
+	}
+
+	// Release load and verify caller 2 succeeds and the detached context was not cancelled.
+	close(release)
+	if err := <-errCh2; err != nil {
+		t.Fatalf("sibling waiter failed after caller 1 cancelled: %v", err)
+	}
+	if ptr := loadCtxErr.Load(); ptr != nil {
+		t.Fatalf("detached load context was cancelled: %v", *ptr)
+	}
+	if got := calls.Load(); got != 1 {
+		t.Fatalf("loadAWS called %d times, want 1", got)
+	}
+}
+
+func TestAWSConfigDoesNotCacheErrors(t *testing.T) {
+	t.Parallel()
+	r := New(egress.Policy{Strict: true}, func(string) string { return "" })
+
+	var calls atomic.Int32
+	r.loadAWS = func(_ context.Context, region string) (aws.Config, error) {
+		if calls.Add(1) == 1 {
+			return aws.Config{}, errors.New("transient IMDS failure")
+		}
+		return aws.Config{Region: region}, nil
+	}
+
+	if _, err := r.awsConfig(t.Context(), "sa-east-1"); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("first call got %v, want %v", err, ErrUnavailable)
+	}
+	if cfg, err := r.awsConfig(t.Context(), "sa-east-1"); err != nil || cfg.Region != "sa-east-1" {
+		t.Fatalf("retry call got (%q, %v), want (sa-east-1, nil)", cfg.Region, err)
+	}
+	if cfg, err := r.awsConfig(t.Context(), "sa-east-1"); err != nil || cfg.Region != "sa-east-1" {
+		t.Fatalf("cached call got (%q, %v), want (sa-east-1, nil)", cfg.Region, err)
+	}
+	if got := calls.Load(); got != 2 {
+		t.Fatalf("loadAWS called %d times, want 2", got)
+	}
+}
+
+func TestAWSConfigLRUEviction(t *testing.T) {
+	t.Parallel()
+	r := New(egress.Policy{Strict: true}, func(string) string { return "" })
+
+	var calls atomic.Int32
+	r.loadAWS = func(_ context.Context, region string) (aws.Config, error) {
+		calls.Add(1)
+		return aws.Config{Region: region}, nil
+	}
+
+	// Fill cache to capacity (16 regions: region-00 .. region-15).
+	for i := range maxAWSConfigs {
+		region := fmt.Sprintf("region-%02d", i)
+		if _, err := r.awsConfig(t.Context(), region); err != nil {
+			t.Fatalf("load %s: %v", region, err)
+		}
+	}
+	if got := calls.Load(); got != maxAWSConfigs {
+		t.Fatalf("after filling cache: got %d calls, want %d", got, maxAWSConfigs)
+	}
+
+	// Touch region-00 so region-01 becomes least-recently-used.
+	if _, err := r.awsConfig(t.Context(), "region-00"); err != nil {
+		t.Fatalf("touch region-00: %v", err)
+	}
+	if got := calls.Load(); got != maxAWSConfigs {
+		t.Fatalf("touching cached region-00 triggered load: got %d calls, want %d", got, maxAWSConfigs)
+	}
+
+	// Insert 17th region; only region-01 should be evicted.
+	if _, err := r.awsConfig(t.Context(), "region-16"); err != nil {
+		t.Fatalf("load region-16: %v", err)
+	}
+	if got := calls.Load(); got != maxAWSConfigs+1 {
+		t.Fatalf("after 17th region: got %d calls, want %d", got, maxAWSConfigs+1)
+	}
+
+	// All other regions (region-00 and region-02..region-16) must remain cached.
+	for i := range maxAWSConfigs + 1 {
+		if i == 1 {
+			continue
+		}
+		region := fmt.Sprintf("region-%02d", i)
+		if _, err := r.awsConfig(t.Context(), region); err != nil {
+			t.Fatalf("cached lookup %s: %v", region, err)
+		}
+	}
+	if got := calls.Load(); got != maxAWSConfigs+1 {
+		t.Fatalf("expected only single-entry eviction, but cached lookups triggered loads: got %d calls, want %d", got, maxAWSConfigs+1)
+	}
+
+	// Requesting evicted region-01 must trigger a fresh load.
+	if _, err := r.awsConfig(t.Context(), "region-01"); err != nil {
+		t.Fatalf("reload region-01: %v", err)
+	}
+	if got := calls.Load(); got != maxAWSConfigs+2 {
+		t.Fatalf("reloading evicted region-01: got %d calls, want %d", got, maxAWSConfigs+2)
+	}
+}
+
+func BenchmarkResolverAWSConfigParallel8(b *testing.B) {
+	const parallelism = 8
+	r := New(egress.Policy{Strict: true}, func(string) string { return "" })
+	r.loadAWS = func(_ context.Context, region string) (aws.Config, error) {
+		if strings.HasPrefix(region, "miss-") {
+			time.Sleep(500 * time.Microsecond)
+		}
+		return aws.Config{Region: region}, nil
+	}
+
+	cachedRegions := []string{"us-east-1", "us-west-2", "eu-west-1", "ap-southeast-1"}
+	for _, region := range cachedRegions {
+		if _, err := r.awsConfig(b.Context(), region); err != nil {
+			b.Fatal(err)
+		}
+	}
+
+	b.ResetTimer()
+	var ops atomic.Int64
+	var missSeq atomic.Int64
+	errCh := make(chan error, parallelism)
+	var wg sync.WaitGroup
+	for worker := range parallelism {
+		wg.Go(func() {
+			for {
+				n := ops.Add(1)
+				if n > int64(b.N) {
+					return
+				}
+				region := cachedRegions[int(n)%len(cachedRegions)]
+				if worker == 0 && n%512 == 0 {
+					region = fmt.Sprintf("miss-%d", missSeq.Add(1))
+				}
+				if _, err := r.awsConfig(b.Context(), region); err != nil {
+					errCh <- err
+					return
+				}
+			}
+		})
+	}
+	wg.Wait()
+	close(errCh)
+	for err := range errCh {
+		b.Fatal(err)
 	}
 }
