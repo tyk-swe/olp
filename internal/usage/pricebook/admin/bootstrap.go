@@ -2,8 +2,6 @@ package admin
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -81,8 +79,7 @@ func bootstrapCatalogTx(ctx context.Context, tx pgx.Tx, signed *catalog.Signed, 
 	}
 	doc.Prices = normalized
 	encoded := encodeSourceDocument(doc)
-	digest := sha256.Sum256(encoded)
-	sum := hex.EncodeToString(digest[:])
+	sum := hashSourceDocument(encoded)
 
 	defaultInterval := DefaultCatalogSyncIntervalSeconds
 	nextSync := nextSyncTime(now, true, &defaultInterval)
@@ -107,25 +104,20 @@ func bootstrapCatalogTx(ctx context.Context, tx pgx.Tx, signed *catalog.Signed, 
 	} else if err != nil {
 		return false, pricebook.Revision{}, fmt.Errorf("lookup bundled catalog pricing source: %w", err)
 	} else {
-		if _, err = tx.Exec(ctx,
-			`UPDATE olp.pricing_sources
-			 SET catalog_published_at=$2, last_sync_at=$3, last_sync_status=$4, last_sync_error=NULL, next_sync_at=$5
-			 WHERE id=$1`,
-			sourceID, signed.Catalog.PublishedAt, now, SyncStatusPublished, nextSync,
-		); err != nil {
+		publishedAt := signed.Catalog.PublishedAt
+		if err = updateSourceSyncStatus(ctx, tx, syncStatusUpdate{
+			SourceID:           sourceID,
+			SyncedAt:           now,
+			Status:             SyncStatusPublished,
+			NextSyncAt:         nextSync,
+			CatalogPublishedAt: &publishedAt,
+		}); err != nil {
 			return false, pricebook.Revision{}, fmt.Errorf("update bundled catalog pricing source: %w", err)
 		}
 	}
 
-	var snapshotID string
-	if err = tx.QueryRow(ctx,
-		`INSERT INTO olp.pricing_source_snapshots
-		 (id, source_id, sha256, document, catalog_sha256, catalog_published_at, catalog_key_id)
-		 VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7)
-		 ON CONFLICT (source_id, sha256) DO UPDATE SET source_id = EXCLUDED.source_id
-		 RETURNING id::text`,
-		ids.New(), sourceID, sum, string(encoded), signed.SHA256, signed.Catalog.PublishedAt, signed.KeyID,
-	).Scan(&snapshotID); err != nil {
+	snapshotID, err := upsertSourceSnapshotID(ctx, tx, sourceID, sum, encoded, signed)
+	if err != nil {
 		return false, pricebook.Revision{}, fmt.Errorf("store bundled catalog snapshot: %w", err)
 	}
 
@@ -133,10 +125,7 @@ func bootstrapCatalogTx(ctx context.Context, tx pgx.Tx, signed *catalog.Signed, 
 	if err != nil {
 		return false, pricebook.Revision{}, fmt.Errorf("publish bundled catalog revision: %w", err)
 	}
-	if _, err = tx.Exec(ctx,
-		"UPDATE olp.pricing_revisions SET source_snapshot_id=$1 WHERE id=$2",
-		snapshotID, revision.ID,
-	); err != nil {
+	if err = linkRevisionSnapshot(ctx, tx, snapshotID, revision.ID); err != nil {
 		return false, pricebook.Revision{}, fmt.Errorf("link bundled catalog snapshot to revision: %w", err)
 	}
 	revision.SourceSnapshotID = &snapshotID

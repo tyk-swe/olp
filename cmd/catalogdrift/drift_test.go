@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bytes"
+	"context"
 	"slices"
 	"strings"
 	"testing"
@@ -51,5 +53,118 @@ func TestListingAvailability(t *testing.T) {
 		empty.Empty() || !match.Empty() ||
 		!strings.Contains(match.Markdown(c, now), "matches every vendor compared: local") {
 		t.Fatal(unavailable, empty, match)
+	}
+}
+
+func TestRunNoKeysFailsFast(t *testing.T) {
+	t.Parallel()
+	var stdout, stderr bytes.Buffer
+	fetchCalled := false
+	err := runWithFetcher(
+		context.Background(),
+		nil,
+		func(string) string { return "   " },
+		func(context.Context, listing, string) ([]string, error) {
+			fetchCalled = true
+			return nil, nil
+		},
+		&stdout,
+		&stderr,
+	)
+	if err == nil {
+		t.Fatal("expected error when zero vendor API keys are set")
+	}
+	if !strings.Contains(err.Error(), "no vendor listing credentials provided") {
+		t.Fatalf("error %q does not mention missing vendor listing credentials", err)
+	}
+	if !strings.Contains(err.Error(), "-allow-no-keys") {
+		t.Fatalf("error %q does not mention -allow-no-keys opt-in flag", err)
+	}
+	if stdout.Len() != 0 {
+		t.Fatalf("expected empty stdout on failure, got %q", stdout.String())
+	}
+	if fetchCalled {
+		t.Fatal("expected fetcher not to be called when no keys are configured")
+	}
+}
+
+func TestRunAllowNoKeysPrintsOfflineReport(t *testing.T) {
+	t.Parallel()
+	var stdout, stderr bytes.Buffer
+	fetchCalled := false
+	err := runWithFetcher(
+		context.Background(),
+		[]string{"-allow-no-keys"},
+		func(string) string { return "" },
+		func(context.Context, listing, string) ([]string, error) {
+			fetchCalled = true
+			return nil, nil
+		},
+		&stdout,
+		&stderr,
+	)
+	if err != nil {
+		t.Fatalf("unexpected error with -allow-no-keys: %v", err)
+	}
+	out := stdout.String()
+	if !strings.Contains(out, "Reference catalog published ") || !strings.Contains(out, "No vendor listing was compared.") {
+		t.Fatalf("unexpected offline report:\n%s", out)
+	}
+	if fetchCalled {
+		t.Fatal("expected fetcher not to be called when no keys are configured")
+	}
+}
+
+func TestRunWithConfiguredKeyComparesVendor(t *testing.T) {
+	t.Parallel()
+	var stdout, stderr bytes.Buffer
+	var fetched []string
+	err := runWithFetcher(
+		context.Background(),
+		nil,
+		func(name string) string {
+			if name == "OPENAI_API_KEY" {
+				return "test-key"
+			}
+			return ""
+		},
+		func(_ context.Context, l listing, key string) ([]string, error) {
+			if key != "test-key" {
+				t.Errorf("unexpected key %q for %s", key, l.vendor)
+			}
+			fetched = append(fetched, l.vendor)
+			return []string{"gpt-4o"}, nil
+		},
+		&stdout,
+		&stderr,
+	)
+	if err != nil {
+		t.Fatalf("unexpected error with configured key: %v", err)
+	}
+	if !slices.Equal(fetched, []string{"openai"}) {
+		t.Fatalf("expected only openai to be fetched, got %v", fetched)
+	}
+	out := stdout.String()
+	if !strings.Contains(out, "Reference catalog published ") || strings.Contains(out, "No vendor listing was compared.") {
+		t.Fatalf("unexpected report:\n%s", out)
+	}
+}
+
+func TestRunRejectsUnexpectedArguments(t *testing.T) {
+	t.Parallel()
+	var stdout, stderr bytes.Buffer
+	err := runWithFetcher(
+		context.Background(),
+		[]string{"extra"},
+		func(string) string { return "" },
+		func(context.Context, listing, string) ([]string, error) { return nil, nil },
+		&stdout,
+		&stderr,
+	)
+	if err == nil {
+		t.Fatal("expected error for unexpected positional argument")
+	}
+	if stdout.Len() != 0 {
+		t.Fatalf("expected empty stdout on argument error, got %q", stdout.String())
 	}
 }

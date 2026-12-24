@@ -177,6 +177,29 @@ or updates a `catalog-drift` issue for human review, and corrections land as
 reviewed pull requests that re-sign the catalog. See
 [`cmd/catalogdrift/drift.go`](../../cmd/catalogdrift/drift.go).
 
+The workflow targets the `catalog-drift` GitHub Actions environment. Maintainers
+must provision this environment in repository settings with:
+
+- **Deployment branches**: Selected branches restricted to `main` only.
+- **Required reviewers**: None (`0`), so unattended Monday cron runs execute
+  without manual approval.
+- **Environment secrets**: `OLP_LIVE_OPENAI_API_KEY`,
+  `OLP_LIVE_ANTHROPIC_API_KEY`, `OLP_LIVE_GEMINI_API_KEY`,
+  `OLP_LIVE_MISTRAL_API_KEY`, `OLP_LIVE_GROQ_API_KEY`, `OLP_LIVE_XAI_API_KEY`,
+  `OLP_LIVE_DEEPSEEK_API_KEY`, `OLP_LIVE_CEREBRAS_API_KEY` and
+  `OLP_LIVE_MOONSHOT_API_KEY`.
+
+By default, `go run ./cmd/catalogdrift` fails fast with exit status `1` and an
+error on `stderr` (writing nothing to `stdout`) when none of the vendor API key
+environment variables are set. In CI, this halts the job before the
+`Update the catalog-drift issue` step runs so missing or revoked credentials do
+not overwrite the open drift issue. To run an offline retirement and 90-day
+staleness check locally without live vendor API keys, pass `-allow-no-keys`:
+
+```sh
+go run ./cmd/catalogdrift -allow-no-keys
+```
+
 ## Calibration
 
 No measured Anthropic or Gemini factor ships. Unmeasured families retain factor

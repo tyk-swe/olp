@@ -128,27 +128,22 @@ func (s surface) geminiManagedFileContent(ctx context.Context, w http.ResponseWr
 		return fault.ServerError(http.StatusBadGateway, "upstream_error", "The Gemini download address could not be resolved.")
 	}
 	x.Bindings.PinnedBinary = true
-	response, failure := s.kernel.Retained.PinnedDo(ctx, x, p, http.MethodGet, endpoint, nil, "")
-	if failure != nil {
-		return kernel.UpstreamError(failure)
-	}
-	defer func() { _ = response.Body.Close() }()
 	limit := min(s.kernel.Entry.Config.MaxResponseBytes, batches.MaxBatchBytes)
-	return s.pinned.DeliverStagedResponse(ctx, w, x, response, resourcehttp.StagedDownload{
+	return s.pinned.FetchAndDeliverStaged(ctx, w, x, p, endpoint, resourcehttp.StagedDownload{
 		Spool:              s.spool,
 		Filename:           "gemini-managed-results",
 		DefaultContentType: "application/jsonl",
 		MaxBytes:           limit,
 		Label:              "Gemini file",
-		Transform:          s.geminiManagedTransform(resource.RouteSlug, record.Role, limit, response.Exchange),
+		Transform:          s.geminiManagedTransform(resource.RouteSlug, record.Role, limit),
 	})
 }
 
-func (s surface) geminiManagedTransform(routeSlug, role string, limit int64, exchange *kernel.PinnedExchange) func(context.Context, *staging.Artifact) (*staging.Artifact, *fault.Error) {
+func (s surface) geminiManagedTransform(routeSlug, role string, limit int64) func(context.Context, *staging.Artifact, *kernel.PinnedExchange) (*staging.Artifact, *fault.Error) {
 	if role == "input" {
 		return nil
 	}
-	return func(ctx context.Context, raw *staging.Artifact) (*staging.Artifact, *fault.Error) {
+	return func(ctx context.Context, raw *staging.Artifact, exchange *kernel.PinnedExchange) (*staging.Artifact, *fault.Error) {
 		staged := &staging.Part{
 			Handle: raw.Handle, Filename: "gemini-managed-results",
 			ContentType: raw.ContentType, Size: raw.ContentLength, Limit: limit,
