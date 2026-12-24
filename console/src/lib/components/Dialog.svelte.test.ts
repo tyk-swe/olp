@@ -1,8 +1,9 @@
-import { createRawSnippet } from 'svelte';
+import { createRawSnippet, flushSync } from 'svelte';
 import { describe, expect, it, vi } from 'vitest';
 import { mountWithState } from '#test/mount.js';
 import { eventually } from '#test/eventually.js';
 import Dialog from './Dialog.svelte';
+import Menu from './Menu.svelte';
 import SecretDialog from './SecretDialog.svelte';
 
 const contentWithCloseAction = createRawSnippet<[() => void]>((getClose) => ({
@@ -33,6 +34,49 @@ describe('Dialog', () => {
 
     exit.resolve();
     await eventually(() => expect(onClose).toHaveBeenCalledOnce());
+  });
+
+  it('restores focus to the visible Menu trigger button when opened from a Menu item', async () => {
+    let dialogMount: ReturnType<typeof mountWithState> | undefined;
+    const menuItems = createRawSnippet(() => ({
+      render: () => '<button type="button" data-open-dialog>Change access</button>',
+      setup: (node) => {
+        const openDialog = () => {
+          dialogMount = mountWithState(
+            Dialog,
+            {
+              title: 'Change access',
+              children: contentWithCloseAction,
+              onClose: () => {
+                void dialogMount?.unmount();
+              }
+            },
+            { attach: true }
+          );
+        };
+        node.addEventListener('click', openDialog);
+        return () => node.removeEventListener('click', openDialog);
+      }
+    }));
+
+    const { target } = mountWithState(Menu, { label: 'Actions for Ada', children: menuItems }, { attach: true });
+    const trigger = target.querySelector<HTMLButtonElement>('button[popovertarget]')!;
+    const popover = target.querySelector<HTMLDivElement>('[popover="auto"]')!;
+    const item = target.querySelector<HTMLButtonElement>('[data-open-dialog]')!;
+
+    expect(popover.getAttribute('role')).toBe('group');
+    expect(popover.getAttribute('aria-label')).toBe('Actions for Ada');
+
+    popover.showPopover();
+    item.focus();
+    expect(document.activeElement).toBe(item);
+
+    item.click();
+    flushSync();
+
+    expect(dialogMount).toBeDefined();
+    dialogMount!.target.querySelector<HTMLButtonElement>('[data-done]')!.click();
+    await eventually(() => expect(document.activeElement).toBe(trigger));
   });
 });
 

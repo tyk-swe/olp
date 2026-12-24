@@ -28,15 +28,25 @@
   const id = $props.id();
   let dialog: HTMLDialogElement;
 
+  function resolveReturnFocus(opener: Element | null): HTMLElement | null {
+    if (!(opener instanceof HTMLElement)) return null;
+    const returnFocusId = opener.closest<HTMLElement>('[data-return-focus-id]')?.dataset.returnFocusId;
+    if (returnFocusId) {
+      const target = opener.ownerDocument.getElementById(returnFocusId);
+      if (target instanceof HTMLElement) return target;
+    }
+    return opener;
+  }
+
   onMount(() => {
-    const opener = document.activeElement;
+    const opener = resolveReturnFocus(document.activeElement);
     document.documentElement.classList.add('dialog-open');
     dialog.showModal();
     dialog.querySelector<HTMLElement>('[data-autofocus]')?.focus();
     return () => {
       if (!Array.from(document.querySelectorAll('dialog.dialog[open]')).some((other) => other !== dialog))
         document.documentElement.classList.remove('dialog-open');
-      if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
+      if (opener?.isConnected) opener.focus();
     };
   });
 
