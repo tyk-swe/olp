@@ -88,6 +88,7 @@
   busy={members.isPlaceholderData}
   emptyWhen={membersEmpty}
   emptyTitle="No members yet"
+  emptyText="Add team members below to grant viewer or manager access to this project."
   columns={['Name', 'Email', 'Role', { label: 'Actions', hidden: true }]}
   pages={membersEmpty ? undefined : { state: pagination, next: members.data?.nextCursor, label: 'Member pages' }}
 >
@@ -107,7 +108,13 @@
       </select>
     </td>
     <td class="row-actions">
-      <Button variant="danger" small disabled={locked} onclick={() => remove(member)}>
+      <Button
+        variant="danger"
+        small
+        disabled={locked}
+        busy={action.key === `remove:${member.user_id}`}
+        onclick={() => remove(member)}
+      >
         {action.key === `remove:${member.user_id}` ? 'Removing…' : 'Remove'}
       </Button>
     </td>
@@ -133,7 +140,7 @@
       .toReversed()
       .map(([value, label]) => ({ value, label }))}
   />
-  <Button type="submit" disabled={action.busy || !addUserId}>
+  <Button type="submit" disabled={action.busy || !addUserId} busy={action.key === 'add'}>
     {action.key === 'add' ? 'Adding…' : 'Add member'}
   </Button>
 </form>

@@ -15,6 +15,7 @@
     pageState,
     servers,
     working,
+    busy = false,
     setField,
     loadServer,
     saveConfiguration,
@@ -23,6 +24,7 @@
     pageState: PageState;
     servers: Awaited<ReturnType<typeof listServers>>;
     working: boolean;
+    busy?: boolean;
     setField: (field: keyof Fields, value: string) => void;
     loadServer: (requested: string) => Promise<void>;
     saveConfiguration: () => Promise<void>;
@@ -158,6 +160,7 @@
         <Button
           type="submit"
           disabled={working || !pageState.server.oauth || Boolean(pageState.server.oauth.entra_obo)}
+          {busy}
         >
           Start key enrollment
         </Button>

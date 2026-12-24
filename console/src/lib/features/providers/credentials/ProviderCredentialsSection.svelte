@@ -58,7 +58,12 @@
   {#if refreshPending}
     <Callout tone="warning">
       The credential change succeeded. The view may be out of date.
-      {#snippet actions()}<Button small disabled={Boolean(busy)} onclick={editor.retryRefresh}>
+      {#snippet actions()}<Button
+          small
+          busy={busy === 'refresh'}
+          disabled={Boolean(busy)}
+          onclick={editor.retryRefresh}
+        >
           Retry refresh
         </Button>{/snippet}
     </Callout>
@@ -143,6 +148,7 @@
                 Re-enroll grant
               </a>{/if}{#if canManage && !credential.active && !credential.draft_selected && !credential.revoked_at}<Button
                 small
+                busy={busy === `revoke-${credential.id}`}
                 onclick={() => revoke(credential)}
                 disabled={Boolean(busy)}
               >

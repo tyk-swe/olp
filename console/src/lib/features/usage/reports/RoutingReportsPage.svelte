@@ -87,7 +87,9 @@
       emptyWhen={!savings.isPlaceholderData && !savings.data?.items.length}
     >
       {#snippet empty()}
-        <EmptyState title="No selector comparisons in this interval" />
+        <EmptyState title="No selector comparisons in this interval">
+          Selector savings will appear once routing policies compare candidate targets during this interval.
+        </EmptyState>
       {/snippet}
       <p class="section-help">
         Currency {savings.data?.currency ?? 'Unavailable'}
@@ -141,7 +143,9 @@
       emptyWhen={!shadows.isPlaceholderData && !shadows.data?.items.length}
     >
       {#snippet empty()}
-        <EmptyState title="No shadow comparisons in this interval" />
+        <EmptyState title="No shadow comparisons in this interval">
+          Shadow comparisons will appear once mirrored traffic runs during this interval.
+        </EmptyState>
       {/snippet}
       <p class="section-help">
         Currency {shadows.data?.currency ?? 'Unavailable'}

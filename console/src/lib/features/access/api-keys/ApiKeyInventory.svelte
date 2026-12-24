@@ -459,6 +459,9 @@
 >
   {#snippet empty()}
     <EmptyState title={hasFilters ? 'No matching API keys' : 'No API keys'}>
+      {hasFilters
+        ? 'Clear the filters to view all API keys.'
+        : 'API keys authenticate inference requests and enforce route and budget limits.'}
       {#snippet action()}
         {#if hasFilters}<Button onclick={() => void resetAllFilters()}>Reset filters</Button>{/if}
         {#if canManage && !hasFilters}<a class="button button-primary" href={resolve('keys/new')}> Create first key </a>

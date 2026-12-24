@@ -160,7 +160,12 @@
     {#if mcpAction.error}<Callout tone="danger">{mcpAction.error}</Callout>{/if}
     {#if refreshAction.error}<Callout tone="danger">
         Status refresh failed. {refreshAction.error}
-        {#snippet actions()}<Button small disabled={busy} onclick={() => review && refreshReview(review.name)}>
+        {#snippet actions()}<Button
+            small
+            disabled={busy}
+            busy={refreshAction.busy}
+            onclick={() => review && refreshReview(review.name)}
+          >
             Retry status refresh
           </Button>{/snippet}
       </Callout>{/if}
@@ -171,7 +176,9 @@
       emptyWhen={files.data?.enabled === true && !files.data.items.length}
     >
       {#snippet empty()}
-        <EmptyState title="No executables" />
+        <EmptyState title="No executables">
+          Install trusted native MCP executables in the configured gateway directory to review and permit them here.
+        </EmptyState>
       {/snippet}
       {#if files.data && !files.data.enabled}
         <p class="section-help">
@@ -193,7 +200,9 @@
                   <td><code>{file.name}</code></td><td>
                     <code title={file.digest}>{shortDigest(file.digest)}</code>
                   </td><td>{formatBytes(file.size_bytes)}</td><td>
-                    <Button small disabled={busy} onclick={() => inspect(file.name)}>Review MCP executable</Button>
+                    <Button small disabled={busy} busy={mcpAction.key === 'inspect'} onclick={() => inspect(file.name)}>
+                      Review MCP executable
+                    </Button>
                   </td>
                 </tr>{/each}
             </tbody>
@@ -207,7 +216,9 @@
         <p><code>{review.digest}</code></p>
         {#if review.permitted}<p role="status">This digest is permitted for MCP execution</p>
           <div class="form-actions">
-            <Button variant="danger" disabled={busy} onclick={revoke}>Revoke MCP permission</Button>
+            <Button variant="danger" disabled={busy} busy={mcpAction.key === 'revoke'} onclick={revoke}>
+              Revoke MCP permission
+            </Button>
           </div>
         {:else}
           <label class="check-field">
@@ -219,7 +230,14 @@
           </label>
           <p class="section-help">Requires recent authentication.</p>
           <div class="form-actions">
-            <Button variant="primary" disabled={busy || !acknowledged} onclick={permit}>Permit MCP executable</Button>
+            <Button
+              variant="primary"
+              disabled={busy || !acknowledged}
+              busy={mcpAction.key === 'permit' || mcpAction.key === 'identity'}
+              onclick={permit}
+            >
+              Permit MCP executable
+            </Button>
           </div>
         {/if}
       </section>

@@ -74,12 +74,17 @@
   <FormErrorSummary message={action.error} />
   <FormActions
     submit={pending ? (pending.prompt?.type === 'confirm' ? 'Confirm sign-in' : 'Continue') : 'Sign in'}
-    disabled={pending
-      ? !pending.prompt || !pending.step || Boolean(pending.url && !approvalURL(pending.url))
-      : !methods.length}
-    busy={action.busy}
+    disabled={action.busy ||
+      (pending
+        ? !pending.prompt || !pending.step || Boolean(pending.url && !approvalURL(pending.url))
+        : !methods.length)}
+    busy={action.busy && action.key !== 'cancel'}
   >
-    <Button disabled={action.busy} onclick={() => send({ kind: 'cancel', step: pending?.step })}>
+    <Button
+      disabled={action.busy}
+      busy={action.key === 'cancel'}
+      onclick={() => send({ kind: 'cancel', step: pending?.step })}
+    >
       {pending ? 'Cancel sign-in' : 'Clear pending sign-in'}
     </Button>
   </FormActions>

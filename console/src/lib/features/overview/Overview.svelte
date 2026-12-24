@@ -75,7 +75,7 @@
       <span class="updated">Updated {formatTime(updated)}</span>
     {/if}
     {#if panels.length}
-      <Button small onclick={refresh} disabled={refreshing}>
+      <Button small onclick={refresh} busy={refreshing}>
         <NavIcon name="refresh" size={15} /> Refresh
       </Button>
     {/if}

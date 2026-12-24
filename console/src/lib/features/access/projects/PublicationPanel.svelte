@@ -78,7 +78,7 @@
         <CheckField bind:checked={pricesPublic} label="Include current declared prices in the public catalog" />
       </fieldset>
       <FormActions submit="Save publication" busy={action.busy} disabled={!etag || !allowed}>
-        <Button variant="quiet" disabled={action.busy || publication.isFetching} onclick={reload}>
+        <Button variant="quiet" disabled={action.busy} busy={publication.isFetching} onclick={reload}>
           Reload publication
         </Button>
       </FormActions>

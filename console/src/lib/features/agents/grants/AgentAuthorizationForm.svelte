@@ -9,6 +9,7 @@
     pageState,
     agents,
     working,
+    busy = false,
     patch,
     enrollment,
     startAgentEnrollment
@@ -16,6 +17,7 @@
     pageState: PageState;
     agents: CreateQueryResult<PublicationSummary[]>;
     working: boolean;
+    busy?: boolean;
     patch: (values: Partial<PageState>) => void;
     enrollment: PersonalGrantEnrollment;
     startAgentEnrollment: () => Promise<void>;
@@ -54,6 +56,6 @@
     />
   </label>
   <div class="page-actions">
-    <Button type="submit" disabled={working || !pageState.agentID}>Start agent key enrollment</Button>
+    <Button type="submit" disabled={working || !pageState.agentID} {busy}>Start agent key enrollment</Button>
   </div>
 </form>

@@ -159,6 +159,19 @@
     {/snippet}
   </Dialog>
 {/if}
+{#snippet emptyAction()}
+  {#if canCreate}
+    <Button
+      variant="primary"
+      onclick={() => {
+        increases.dismiss();
+        creating = true;
+      }}
+    >
+      New increase
+    </Button>
+  {/if}
+{/snippet}
 <QueryTable
   {query}
   rows={query.data?.items}
@@ -167,6 +180,8 @@
   loading="Loading increases…"
   columns={['Applies to', 'Amount', 'Reason', 'Status', 'Granted', { label: 'Actions', hidden: true }]}
   emptyTitle="No budget increases"
+  emptyText="Grant a temporary budget increase to raise a daily, weekly, or monthly spend cap."
+  {emptyAction}
   emptyWhen={empty}
   errorTitle="Increases could not be loaded"
   busy={query.isPlaceholderData}

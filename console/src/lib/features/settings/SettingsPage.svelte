@@ -163,7 +163,11 @@
   retryLabel="Try again"
   emptyWhen={shown.length === 0}
 >
-  {#snippet empty()}<EmptyState title="No settings here yet" />{/snippet}
+  {#snippet empty()}
+    <EmptyState title="No settings here yet">
+      No configurable installation settings are available in this view.
+    </EmptyState>
+  {/snippet}
   <div class="settings card">
     {#each shown as setting (setting.key)}
       {@const id = `setting-${setting.key}`}

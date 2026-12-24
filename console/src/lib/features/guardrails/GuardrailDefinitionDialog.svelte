@@ -286,7 +286,7 @@
                     }
                   }}
                 />
-                <Button small disabled={busy || !newWord.trim()} onclick={addWord}>Add</Button>
+                <Button small busy={false} disabled={busy || !newWord.trim()} onclick={addWord}>Add</Button>
               </div>
             </div>
             <CheckField
@@ -348,6 +348,7 @@
                       )}
                   />
                   <Button
+                    busy={false}
                     small
                     variant="quiet"
                     aria-label={`Remove rule ${index + 1}`}
@@ -360,7 +361,7 @@
               {/each}
             </div>
             <div>
-              <Button small disabled={busy} onclick={addRegexRule}>Add rule</Button>
+              <Button small busy={false} disabled={busy} onclick={addRegexRule}>Add rule</Button>
             </div>
           {/if}
         {:else if draft.type === 'builtin.pii' || draft.type === 'builtin.secrets'}

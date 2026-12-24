@@ -48,6 +48,7 @@
       keepOnRefreshError
       compact
       emptyTitle="No requests yet"
+      emptyText="Send a request to the gateway endpoint above to see recent traffic here."
       columns={['Route', 'Operation', 'Status', { label: 'Latency', num: true }, 'Started']}
     >
       {#snippet row(request)}

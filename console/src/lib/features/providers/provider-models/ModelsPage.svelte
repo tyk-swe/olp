@@ -159,10 +159,12 @@
   {#snippet empty()}
     {#if !filtering}
       <EmptyState title="No models discovered">
+        Connect a provider or refresh models on an existing provider to populate the model inventory.
         {#snippet action()}<a class="button button-secondary" href={resolve('providers')}> Open providers </a>{/snippet}
       </EmptyState>
     {:else}
       <EmptyState title="No matching models">
+        No models match the active search or filter criteria.
         {#snippet action()}<Button onclick={clearFilters}>Clear filters</Button>{/snippet}
       </EmptyState>
     {/if}

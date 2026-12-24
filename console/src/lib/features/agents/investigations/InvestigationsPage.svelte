@@ -33,6 +33,12 @@
     resetCursor(pagination);
   }}
 />
+{#snippet emptyAction()}
+  {#if access.allows('POST /api/v1/investigations') && !pagination.cursor}
+    <a class="button button-primary" href={resolve('investigations/new')}> New investigation </a>
+  {/if}
+{/snippet}
+
 <QueryTable
   query={investigations}
   rows={investigations.data?.items}
@@ -40,6 +46,8 @@
   label="Investigations"
   loading="Loading investigations…"
   emptyTitle="No investigations in this view"
+  emptyText="Save an investigation to capture filtered runs, tasks, and evidence references."
+  {emptyAction}
   columns={['Summary', 'Project', 'Saved']}
   pages={{ state: pagination, next: investigations.data?.nextCursor, label: 'Investigation pages', refresh: true }}
 >

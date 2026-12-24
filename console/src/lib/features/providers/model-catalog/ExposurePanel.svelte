@@ -85,7 +85,7 @@
       busy={action.busy}
       disabled={!etag || !access.allows('PUT /api/v1/routes/{route_id}/catalog')}
     >
-      <Button disabled={action.busy || exposure.isFetching} onclick={reload}>Reload disclosure</Button>
+      <Button busy={exposure.isFetching} disabled={action.busy} onclick={reload}>Reload disclosure</Button>
     </FormActions>
   </form>
 </section>

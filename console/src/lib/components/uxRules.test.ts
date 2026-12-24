@@ -1,0 +1,72 @@
+import { ESLint } from 'eslint';
+import svelte from 'eslint-plugin-svelte';
+import { describe, expect, it } from 'vitest';
+import { consoleUxPlugin } from '../../../scripts/eslint-ux-rules.mjs';
+
+const linter = new ESLint({
+  overrideConfigFile: true,
+  overrideConfig: [
+    ...svelte.configs['flat/base'],
+    {
+      files: ['**/*.svelte'],
+      plugins: { 'console-ux': consoleUxPlugin },
+      rules: {
+        'console-ux/no-bare-empty-state': 'error',
+        'console-ux/no-raw-loading-text': 'error',
+        'console-ux/require-button-busy': 'error'
+      }
+    }
+  ]
+});
+
+async function lintSvelte(code: string, filePath = 'src/lib/features/example/Example.svelte') {
+  const [result] = await linter.lintText(code, { filePath });
+  return result.messages.map((message) => message.ruleId);
+}
+
+describe('console-ux ESLint rules', () => {
+  it('flags bare QueryTable and EmptyState without explanatory body copy', async () => {
+    expect(await lintSvelte(`<QueryTable {query} emptyTitle="No items" />`)).toContain(
+      'console-ux/no-bare-empty-state'
+    );
+    expect(await lintSvelte(`<EmptyState title="Nothing here" />`)).toContain('console-ux/no-bare-empty-state');
+    expect(
+      await lintSvelte(
+        `<EmptyState title="Nothing here">{#snippet action()}<Button>Add</Button>{/snippet}</EmptyState>`
+      )
+    ).toContain('console-ux/no-bare-empty-state');
+
+    expect(
+      await lintSvelte(`<QueryTable {query} emptyTitle="No items" emptyText="Create an item to get started." />`)
+    ).toEqual([]);
+    expect(await lintSvelte(`<EmptyState title="Nothing here">Create an item to get started.</EmptyState>`)).toEqual(
+      []
+    );
+  });
+
+  it('flags raw Loading… status text while allowing Skeleton and sr-only labels', async () => {
+    expect(await lintSvelte(`<p role="status">Loading projects…</p>`)).toContain('console-ux/no-raw-loading-text');
+    expect(await lintSvelte(`<div class="muted">Loading models...</div>`)).toContain('console-ux/no-raw-loading-text');
+
+    expect(await lintSvelte(`<Skeleton inline label="Loading projects…" />`)).toEqual([]);
+    expect(await lintSvelte(`<span class="sr-only">Loading projects…</span>`)).toEqual([]);
+    expect(await lintSvelte(`<select><option>Loading projects…</option></select>`)).toEqual([]);
+  });
+
+  it('flags non-cancel Buttons disabled on busy flags without busy prop', async () => {
+    expect(await lintSvelte(`<Button disabled={saving} onclick={save}>Save</Button>`)).toContain(
+      'console-ux/require-button-busy'
+    );
+    expect(await lintSvelte(`<Button disabled={write.busy} onclick={remove}>Delete</Button>`)).toContain(
+      'console-ux/require-button-busy'
+    );
+
+    expect(await lintSvelte(`<Button busy={saving} onclick={save}>Save</Button>`)).toEqual([]);
+    expect(
+      await lintSvelte(`<Button busy={activeKey === 'delete'} disabled={write.busy} onclick={remove}>Delete</Button>`)
+    ).toEqual([]);
+    expect(await lintSvelte(`<Button disabled={saving} onclick={close}>Cancel</Button>`)).toEqual([]);
+    expect(await lintSvelte(`<Button disabled={saving} onclick={close}>Close</Button>`)).toEqual([]);
+    expect(await lintSvelte(`<Button disabled={saving} onclick={back}>Back</Button>`)).toEqual([]);
+  });
+});

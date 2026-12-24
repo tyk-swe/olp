@@ -64,7 +64,9 @@
     <section class="section" aria-labelledby="evidence-heading">
       <h2 id="evidence-heading">Evidence references</h2>
       {#if !item.evidence.length}
-        <EmptyState title="No references saved" />
+        <EmptyState title="No references saved">
+          Runs, tasks, or delegations linked to this investigation will appear here.
+        </EmptyState>
       {:else}
         <ul>
           {#each item.evidence as reference, index (index)}

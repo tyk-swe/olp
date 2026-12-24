@@ -78,7 +78,12 @@
   {#if editorView.refreshError}
     <Callout tone="danger">
       The provider change succeeded, but refreshing failed. {editorView.refreshError}
-      {#snippet actions()}<Button small disabled={Boolean(busy)} onclick={editor.retryRefresh}>
+      {#snippet actions()}<Button
+          small
+          busy={busy === 'refresh'}
+          disabled={Boolean(busy)}
+          onclick={editor.retryRefresh}
+        >
           Retry refresh
         </Button>{/snippet}
     </Callout>

@@ -185,6 +185,11 @@
       {/snippet}
     </Dialog>
   {/if}
+  {#snippet emptyAction()}
+    {#if canRequest}
+      <Button variant={canCreate ? 'secondary' : 'primary'} onclick={() => (creating = true)}>Request increase</Button>
+    {/if}
+  {/snippet}
   <QueryTable
     {query}
     rows={query.data?.items}
@@ -193,6 +198,8 @@
     loading="Loading requests…"
     columns={['Project', 'Amount', 'Reason', 'Status', 'Requested', { label: 'Actions', hidden: true }]}
     emptyTitle="No budget increase requests"
+    emptyText="Pending and reviewed requests for temporary budget increases will appear here."
+    {emptyAction}
     emptyWhen={empty}
     errorTitle="Requests could not be loaded"
     busy={query.isPlaceholderData}

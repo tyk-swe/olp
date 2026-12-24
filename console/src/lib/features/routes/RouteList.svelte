@@ -206,6 +206,9 @@
     { label: 'Actions', hidden: true }
   ]}
   emptyTitle={filtering ? 'No matching routes' : 'No published routes'}
+  emptyText={filtering
+    ? 'Adjust the filters to find a route.'
+    : 'Create and publish a route to expose an OpenAI-compatible model endpoint.'}
   busy={tableBusy}
   compact
   emptyWhen={filtering ? !allRoutes.isPending && !filteredRoutes.length : !activeRoutes.data?.items.length}
@@ -213,6 +216,11 @@
     ? undefined
     : { state: listState.route, next: activeRoutes.data?.nextCursor, label: 'Published route pages' }}
 >
+  {#snippet emptyAction()}
+    {#if canManage}
+      <a class="button button-primary" href={resolve('routes/new')}>New route</a>
+    {/if}
+  {/snippet}
   {#snippet row(item)}
     {@const retiringCount = retiringTargets(item.latest_revision.targets)}
     <td>
@@ -279,6 +287,7 @@
       loading="Loading route drafts…"
       columns={['Model slug', 'Updated', { label: 'Actions', hidden: true }]}
       emptyTitle="No unpublished drafts"
+      emptyText="Draft routes waiting for activation will appear here."
       busy={drafts.isPlaceholderData}
       compact
       pages={{ state: listState.draft, next: drafts.data?.nextCursor, label: 'Route draft pages' }}

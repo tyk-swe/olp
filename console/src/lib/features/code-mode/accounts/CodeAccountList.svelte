@@ -23,6 +23,7 @@
     allowed,
     busy,
     canViewActivity,
+    onCreate,
     onEdit,
     onInspect
   }: {
@@ -32,10 +33,17 @@
     allowed: boolean;
     busy: boolean;
     canViewActivity: boolean;
+    onCreate?: () => void;
     onEdit: (account: CodeAccount) => void;
     onInspect: (account: CodeAccount) => void;
   } = $props();
 </script>
+
+{#snippet emptyAction()}
+  {#if allowed && onCreate && !paging.cursor}
+    <Button variant="primary" onclick={onCreate}>Create account</Button>
+  {/if}
+{/snippet}
 
 <QueryTable
   {query}
@@ -45,6 +53,8 @@
   loading="Loading accounts…"
   columns={['Account', 'Status', 'Health & allowance', 'Models', { label: 'Actions', hidden: true }]}
   emptyTitle="No accounts in this project"
+  emptyText="Connect a subscription account or plugin runner to supply models for Code Mode pools."
+  {emptyAction}
   {busy}
   updating={query.isPlaceholderData}
   pages={paging.cursor || query.data?.nextCursor
@@ -95,7 +105,7 @@
         {/if}
         {#if allowed}
           {#if !isRunnerAccount(account)}
-            <Button small disabled={busy} onclick={() => onEdit(account)}>Edit</Button>
+            <Button small disabled={busy} busy={false} onclick={() => onEdit(account)}>Edit</Button>
           {/if}
           {#if account.runner?.placement !== 'paired' || account.runner.owned}
             <AccountDrainControl {account} disabled={busy} />

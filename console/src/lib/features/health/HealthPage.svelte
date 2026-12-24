@@ -52,7 +52,7 @@
 
 <PageHeader title="Health">
   {#snippet actions()}
-    <Button onclick={refresh} disabled={fetching}>Refresh</Button>
+    <Button onclick={refresh} busy={fetching}>Refresh</Button>
   {/snippet}
 </PageHeader>
 <p class="inline-status" aria-live="polite">
@@ -97,6 +97,7 @@
       columns={['Generation', 'Digest', 'Activated by', 'Created', 'Gateway state']}
       caption="Recently published immutable runtime generations"
       emptyTitle="No runtime generations"
+      emptyText="Published immutable runtime generations will appear here after configuration changes."
       emptyWhen={false}
       failure={errorMessage(generations.error, 'Runtime generations are unavailable.')}
       compact

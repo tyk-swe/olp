@@ -160,20 +160,37 @@
     );
   }
 
+  let activeAction = $state('');
+
   async function startEnrollment() {
     if (!pageState.server || working) return;
     clearProblems();
-    await enrollment.begin({ kind: 'server', id: pageState.server.id, keyId: pageState.fields.keyID });
+    activeAction = 'server-enroll';
+    try {
+      await enrollment.begin({ kind: 'server', id: pageState.server.id, keyId: pageState.fields.keyID });
+    } finally {
+      activeAction = '';
+    }
   }
   async function startAgentEnrollment() {
     if (working) return;
     clearProblems();
-    await enrollment.begin({ kind: 'agent', id: pageState.agentID, keyId: pageState.agentKeyID });
+    activeAction = 'agent-enroll';
+    try {
+      await enrollment.begin({ kind: 'agent', id: pageState.agentID, keyId: pageState.agentKeyID });
+    } finally {
+      activeAction = '';
+    }
   }
 
-  async function runEnrollment(action: () => Promise<void>) {
+  async function runEnrollment(key: string, action: () => Promise<void>) {
     clearProblems();
-    await action();
+    activeAction = key;
+    try {
+      await action();
+    } finally {
+      activeAction = '';
+    }
   }
 
   async function revoke(grantID: string) {
@@ -213,7 +230,12 @@
     <h2>Claim enrollment</h2>
     <p class="section-help">This one-use link binds enrollment to your signed-in account</p>
     <div class="page-actions">
-      <Button variant="primary" disabled={working} onclick={() => runEnrollment(enrollment.claim)}>
+      <Button
+        variant="primary"
+        disabled={working}
+        busy={activeAction === 'claim'}
+        onclick={() => runEnrollment('claim', enrollment.claim)}
+      >
         Claim enrollment
       </Button>
     </div>
@@ -224,7 +246,12 @@
     <h2>Authorize personal access</h2>
     {#if grantView.callbackCode}
       <div class="page-actions">
-        <Button variant="primary" disabled={working} onclick={() => runEnrollment(enrollment.completeCallback)}>
+        <Button
+          variant="primary"
+          disabled={working}
+          busy={activeAction === 'callback'}
+          onclick={() => runEnrollment('callback', enrollment.completeCallback)}
+        >
           Complete authorization
         </Button>
       </div>
@@ -239,7 +266,12 @@
         Check again after {grantView.authorization.device.interval} seconds
       </p>
       <div class="page-actions">
-        <Button variant="primary" disabled={working} onclick={() => runEnrollment(enrollment.poll)}>
+        <Button
+          variant="primary"
+          disabled={working}
+          busy={activeAction === 'poll'}
+          onclick={() => runEnrollment('poll', enrollment.poll)}
+        >
           Check device approval
         </Button>
       </div>
@@ -252,14 +284,16 @@
         <Button
           variant="primary"
           disabled={working}
-          onclick={() => runEnrollment(() => enrollment.authorize('authorization_code'))}
+          busy={activeAction === 'authorization_code'}
+          onclick={() => runEnrollment('authorization_code', () => enrollment.authorize('authorization_code'))}
         >
           Authorize in browser
         </Button>
         <Button
           variant="secondary"
           disabled={working}
-          onclick={() => runEnrollment(() => enrollment.authorize('device_code'))}
+          busy={activeAction === 'device_code'}
+          onclick={() => runEnrollment('device_code', () => enrollment.authorize('device_code'))}
         >
           Use device authorization
         </Button>
@@ -273,6 +307,7 @@
     {pageState}
     servers={servers.data ?? []}
     {working}
+    busy={activeAction === 'server-enroll'}
     {setField}
     {loadServer}
     {saveConfiguration}
@@ -282,7 +317,15 @@
 {#if canManageAgents}
   <section class="section">
     <h2>Agent authorization</h2>
-    <AgentAuthorizationForm {pageState} {agents} {working} {patch} {enrollment} {startAgentEnrollment} />
+    <AgentAuthorizationForm
+      {pageState}
+      {agents}
+      {working}
+      busy={activeAction === 'agent-enroll'}
+      {patch}
+      {enrollment}
+      {startAgentEnrollment}
+    />
   </section>
 {/if}
 {#if grantView.enrollmentURL}<div class="page-actions continue">
@@ -297,7 +340,7 @@
       Continue personal enrollment
     </a>
   </div>{/if}
-<GrantStanding {grants} {working} onRevoke={revoke} />
+<GrantStanding {grants} {working} revokingId={revokeAction.key} onRevoke={revoke} />
 
 <style>
   .continue {

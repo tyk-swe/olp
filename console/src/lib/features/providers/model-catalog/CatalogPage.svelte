@@ -43,7 +43,11 @@
   emptyWhen={models.length === 0}
 >
   {#snippet empty()}
-    <EmptyState title={search.trim() ? 'No matching routes' : 'No published routes'} />
+    <EmptyState title={search.trim() ? 'No matching routes' : 'No published routes'}>
+      {search.trim()
+        ? 'Try a different route name or clear the search input.'
+        : 'Publish a route to make it visible in the model catalog.'}
+    </EmptyState>
   {/snippet}
   <div class="catalog-grid">
     {#each models as model (model.id)}

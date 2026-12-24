@@ -23,8 +23,14 @@
   let {
     grants,
     working,
+    revokingId = '',
     onRevoke
-  }: { grants: CreateQueryResult<Grant[]>; working: boolean; onRevoke: (grantID: string) => void } = $props();
+  }: {
+    grants: CreateQueryResult<Grant[]>;
+    working: boolean;
+    revokingId?: string;
+    onRevoke: (grantID: string) => void;
+  } = $props();
 </script>
 
 <section class="section">
@@ -36,6 +42,7 @@
     label="Personal grants"
     loading="Loading grants"
     emptyTitle="No personal grants or enrollments"
+    emptyText="Active personal tool grants and pending enrollments will appear here once authorized."
     columns={['Resource', 'Individual', 'Audience and scopes', 'Standing', 'Expires', 'Action']}
   >
     {#snippet row(grant)}
@@ -46,7 +53,12 @@
       <td>{formatDate(grant.expires_at)}</td>
       <td>
         {#if grant.grant_id && grant.state !== 'revoked'}
-          <Button small disabled={working || grants.isFetching} onclick={() => onRevoke(grant.grant_id!)}>
+          <Button
+            small
+            disabled={working || grants.isFetching}
+            busy={revokingId === grant.grant_id}
+            onclick={() => onRevoke(grant.grant_id!)}
+          >
             Revoke
           </Button>
         {/if}

@@ -83,7 +83,10 @@
       async () => {
         await queryClient.invalidateQueries({ queryKey: observabilityKeys.root });
       },
-      { key: sink.export_sink_id, failure: (cause) => errorMessage(cause, 'The sink could not be updated.') }
+      {
+        key: `toggle:${sink.export_sink_id}`,
+        failure: (cause) => errorMessage(cause, 'The sink could not be updated.')
+      }
     );
   }
 
@@ -105,7 +108,10 @@
         notify('Sink deleted.');
         await queryClient.invalidateQueries({ queryKey: observabilityKeys.root });
       },
-      { key: sink.export_sink_id, failure: (cause) => errorMessage(cause, 'The sink could not be deleted.') }
+      {
+        key: `delete:${sink.export_sink_id}`,
+        failure: (cause) => errorMessage(cause, 'The sink could not be deleted.')
+      }
     );
   }
 
@@ -148,7 +154,14 @@
   emptyWhen={!sinks.data?.length}
 >
   {#snippet empty()}
-    <EmptyState title={SECTION_COPY.telemetryExports.emptyTitle} />
+    <EmptyState title={SECTION_COPY.telemetryExports.emptyTitle}>
+      Configure an export sink to stream usage, audit, or capture telemetry to an external destination.
+      {#snippet action()}
+        {#if canManageInstallation || canManageProjects}
+          <Button variant="primary" onclick={() => openEditor(null)}>New sink</Button>
+        {/if}
+      {/snippet}
+    </EmptyState>
   {/snippet}
   <ScrollTable label={SECTIONS.telemetryExports} busy={sinks.isFetching}>
     <table class="data-table">
@@ -226,11 +239,27 @@
                   </Button>
                 {/if}
                 {#if canMutate(sink.project_id)}
-                  <Button small variant="quiet" disabled={rowsBusy} onclick={() => openEditor(sink)}>Edit</Button>
-                  <Button small variant="quiet" disabled={rowsBusy} onclick={() => toggleSink(sink)}>
+                  <Button small variant="quiet" disabled={rowsBusy} busy={false} onclick={() => openEditor(sink)}>
+                    Edit
+                  </Button>
+                  <Button
+                    small
+                    variant="quiet"
+                    disabled={rowsBusy}
+                    busy={rowAction.key === `toggle:${sink.export_sink_id}`}
+                    onclick={() => toggleSink(sink)}
+                  >
                     {sink.enabled ? 'Disable' : 'Enable'}
                   </Button>
-                  <Button small variant="quiet" disabled={rowsBusy} onclick={() => removeSink(sink)}>Delete</Button>
+                  <Button
+                    small
+                    variant="quiet"
+                    disabled={rowsBusy}
+                    busy={rowAction.key === `delete:${sink.export_sink_id}`}
+                    onclick={() => removeSink(sink)}
+                  >
+                    Delete
+                  </Button>
                 {/if}
               </div>
             </td>

@@ -54,7 +54,10 @@
         response = { discovery: runner.discovered_at, result: value };
         if (!value.prompt && !value.message) notify(body.kind === 'cancel' ? 'Sign-in cancelled' : 'Runner updated');
       },
-      { key: body.kind, serverFields: body.kind === 'start' ? { method: 'method' } : { answer: 'answer' } }
+      {
+        key: body.kind === 'action' ? `action:${body.action_id}` : body.kind,
+        serverFields: body.kind === 'start' ? { method: 'method' } : { answer: 'answer' }
+      }
     );
     if (!accepted && action.error) void refresh();
     return accepted;
@@ -96,11 +99,25 @@
       Refresh discovery
     </Button>
     {#if status && runner.signed_in}
-      {#if status.renews}<Button disabled={action.busy} onclick={() => send({ kind: 'renew' })}>
+      {#if status.renews}<Button
+          disabled={action.busy}
+          busy={action.key === 'renew'}
+          onclick={() => send({ kind: 'renew' })}
+        >
           Renew sign-in
         </Button>{/if}
-      {#if status.usage}<Button disabled={action.busy} onclick={() => send({ kind: 'usage' })}>Load usage</Button>{/if}
-      {#if status.checkin}<Button disabled={action.busy} onclick={() => send({ kind: 'checkin' })}>
+      {#if status.usage}<Button
+          disabled={action.busy}
+          busy={action.key === 'usage'}
+          onclick={() => send({ kind: 'usage' })}
+        >
+          Load usage
+        </Button>{/if}
+      {#if status.checkin}<Button
+          disabled={action.busy}
+          busy={action.key === 'checkin'}
+          onclick={() => send({ kind: 'checkin' })}
+        >
           Check in
         </Button>{/if}
     {/if}
@@ -147,7 +164,13 @@
       {#if status.actions && quota.actions?.length}
         <div class="page-actions">
           {#each quota.actions as item (item.id)}
-            <Button disabled={action.busy} onclick={() => runUsageAction(item)}>{item.label}</Button>
+            <Button
+              disabled={action.busy}
+              busy={action.key === `action:${item.id}`}
+              onclick={() => runUsageAction(item)}
+            >
+              {item.label}
+            </Button>
           {/each}
         </div>
       {/if}

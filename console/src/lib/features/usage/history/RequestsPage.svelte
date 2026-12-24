@@ -112,7 +112,9 @@
     </Callout>
   </div>
 {:else if !services.limitsEnforced}<div class="service-state">
-    <EmptyState title="Request history is not retained" />
+    <EmptyState title="Request history is not retained">
+      Enable limits and accounting enforcement on this installation to record and inspect request timelines.
+    </EmptyState>
   </div>
 {:else if requestId}
   <RequestTimeline {detail} />

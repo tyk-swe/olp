@@ -189,6 +189,7 @@
     busy={tokens.isPlaceholderData}
     emptyWhen={tokensEmpty}
     emptyTitle="No management tokens yet"
+    emptyText="Create a management token for CI pipelines, Terraform, or automated administration."
     columns={[
       'Name / created by',
       'Scopes',
@@ -201,6 +202,17 @@
       ? undefined
       : { state: pagination, next: tokens.data?.nextCursor, label: 'Management token pages' }}
   >
+    {#snippet emptyAction()}
+      <Button
+        variant="primary"
+        onclick={() => {
+          createMutation.reset();
+          creating = true;
+        }}
+      >
+        New token
+      </Button>
+    {/snippet}
     {#snippet row(token)}
       <td>
         <strong>{token.name}</strong><br /><small>Created by {token.created_by_email}</small>
@@ -224,6 +236,7 @@
         {#if status(token) === 'active'}<Button
             variant="danger"
             small
+            busy={revokeMutation.key === `revoke-${token.id}`}
             onclick={() => revoke(token)}
             disabled={busy || tokens.isPlaceholderData}
           >

@@ -97,7 +97,9 @@
   emptyWhen={!groups.data?.length}
 >
   {#snippet empty()}
-    <EmptyState title="No SCIM groups provisioned" />
+    <EmptyState title="No SCIM groups provisioned">
+      Provisioned directory groups will appear here after your identity provider syncs via SCIM.
+    </EmptyState>
   {/snippet}
   <section class="section" aria-labelledby="scim-groups">
     <h2 id="scim-groups">Provisioned groups</h2>
@@ -112,7 +114,7 @@
               {(group.mapping.projects?.length ?? 0) === 1 ? 'project' : 'projects'}
             </p>
           </div>
-          <Button small type="submit" disabled={write.busy} onclick={() => edit(group)}>
+          <Button small type="submit" busy={false} disabled={write.busy} onclick={() => edit(group)}>
             {editable ? 'Edit' : 'View'}
             {group.display_name}
           </Button>

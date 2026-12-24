@@ -34,7 +34,9 @@
   <h2 id="unpriced-breakdown-title">Unpriced attempts</h2>
   <QueryView query={report} loading="Loading unpriced attempts…" emptyWhen={!report.data?.items.length} compact>
     {#snippet empty()}
-      <EmptyState title="No unpriced attempts" />
+      <EmptyState title="No unpriced attempts">
+        All recorded attempts in this range matched an active pricing rule.
+      </EmptyState>
     {/snippet}
     <ScrollTable label="Unpriced attempts by provider, model, operation and cause">
       <table class="data-table">

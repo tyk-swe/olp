@@ -106,7 +106,7 @@
     await toggle.run(
       () => updateDestination(destination, { enabled: !destination.enabled }),
       () => queryClient.invalidateQueries({ queryKey: notificationQueries.root }),
-      { failure: (cause) => errorMessage(cause, 'The destination could not be updated.') }
+      { key: destination.id, failure: (cause) => errorMessage(cause, 'The destination could not be updated.') }
     );
   }
 </script>
@@ -145,7 +145,22 @@
   emptyWhen={!(destinations.data ?? []).length}
 >
   {#snippet empty()}
-    <EmptyState title="No destinations yet" />
+    <EmptyState title="No destinations yet">
+      Create a webhook, email, or chat destination to receive alert notifications.
+      {#snippet action()}
+        {#if canManage}
+          <Button
+            variant="primary"
+            onclick={() => {
+              create.dismiss();
+              creating = true;
+            }}
+          >
+            New destination
+          </Button>
+        {/if}
+      {/snippet}
+    </EmptyState>
   {/snippet}
   <ScrollTable label="Notification destinations" busy={destinations.isFetching}>
     <table class="data-table" bind:this={table}>
@@ -240,13 +255,7 @@
                   </div>{/if}
               </td><td>{destination.enabled ? 'Yes' : 'No'}</td><td>
                 <div class="row-actions">
-                  <Button
-                    variant="primary"
-                    small
-                    disabled={edit.busy}
-                    aria-busy={edit.busy}
-                    onclick={() => saveDestination(destination)}
-                  >
+                  <Button variant="primary" small busy={edit.busy} onclick={() => saveDestination(destination)}>
                     {edit.busy ? 'Saving…' : 'Save'}
                   </Button><Button
                     variant="quiet"
@@ -274,11 +283,18 @@
                 {destination.enabled ? 'Yes' : 'No'}
               </td>{#if canManage || installationWide}<td>
                   {#if canChange(destination)}<div class="row-actions">
-                      <Button variant="quiet" small disabled={edit.busy} onclick={() => startDestEdit(destination)}>
+                      <Button
+                        variant="quiet"
+                        small
+                        busy={false}
+                        disabled={edit.busy}
+                        onclick={() => startDestEdit(destination)}
+                      >
                         Edit
                       </Button><Button
                         variant="quiet"
                         small
+                        busy={toggle.key === destination.id}
                         disabled={toggle.busy}
                         onclick={() => toggleDestination(destination)}
                       >

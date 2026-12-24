@@ -54,7 +54,7 @@
         if (!current()) return;
         notify('SAML identity unlinked. Previous sessions were revoked.');
       },
-      { fallback: 'The SAML identity operation could not be completed.' }
+      { key: id ? `unlink-${id}` : 'link', fallback: 'The SAML identity operation could not be completed.' }
     );
   }
 </script>
@@ -81,11 +81,22 @@
           <small>{identity.issuer}</small>
           <small>Subject: {identity.subject}</small>
         </div>
-        <Button small type="submit" disabled={saml.busy} onclick={() => act('saml_unlink', identity.id)}>
+        <Button
+          small
+          type="submit"
+          busy={saml.key === `unlink-${identity.id}`}
+          disabled={saml.busy}
+          onclick={() => act('saml_unlink', identity.id)}
+        >
           Unlink SAML identity
         </Button>
       </div>{:else}<p class="section-help">No SAML identities linked.</p>{/each}
-    {#if identities.data?.linking_available}<Button type="submit" disabled={saml.busy} onclick={() => act('saml_link')}>
+    {#if identities.data?.linking_available}<Button
+        type="submit"
+        busy={saml.key === 'link'}
+        disabled={saml.busy}
+        onclick={() => act('saml_link')}
+      >
         Link SAML identity
       </Button>{/if}
   </QueryView>

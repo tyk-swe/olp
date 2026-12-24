@@ -5,6 +5,7 @@
   import CheckField from '#lib/components/CheckField.svelte';
   import FormField from '#lib/components/FormField.svelte';
   import InputField from '#lib/components/InputField.svelte';
+  import Skeleton from '#lib/components/Skeleton.svelte';
   import type { CodeAccount, CodePool, CodeRoute } from '#lib/features/code-mode/api.js';
   import type { ResourceEditorProps } from '#lib/features/code-mode/drafts.js';
   import ModelTagInput from '#lib/features/code-mode/ModelTagInput.svelte';
@@ -94,7 +95,7 @@
     </FormField>
 
     {#if editor.loading}
-      <p role="status">Loading pool accounts…</p>
+      <Skeleton label="Loading pool accounts…" rows={2} />
     {/if}
 
     {#if editor.paired}

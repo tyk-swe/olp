@@ -354,9 +354,16 @@
       {/if}
       <FormErrorSummary message={action.error} />
       <div class="page-actions">
-        <Button variant="primary" disabled={action.busy || !ready} onclick={confirm}>Confirm agent access</Button>
+        <Button variant="primary" disabled={action.busy || !ready} busy={action.key === 'confirm'} onclick={confirm}>
+          Confirm agent access
+        </Button>
         {#if !identityVerified}
-          <Button variant="quiet" disabled={action.busy || !selectedKey} onclick={verifyIdentity}>
+          <Button
+            variant="quiet"
+            disabled={action.busy || !selectedKey}
+            busy={action.key === 'verify'}
+            onclick={verifyIdentity}
+          >
             Verify with linked identity
           </Button>
         {/if}
