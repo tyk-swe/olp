@@ -34,6 +34,6 @@ it('reports an unusable secret at the JSON field before writing it', async () =>
   setFieldValue(secret, '{');
   submitForm(target);
   await eventually(() => expect(reportedError(secret)).toBeTruthy());
-  expect(target.querySelector('[role="alert"]')).toBeNull();
+  expect(target.querySelector('[role="alert"]:not(.field-error)')).toBeNull();
   expect(writes).not.toHaveBeenCalled();
 });

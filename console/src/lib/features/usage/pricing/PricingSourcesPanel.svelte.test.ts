@@ -83,7 +83,7 @@ it('reports a refused publication at the input that holds it', async () => {
   await eventually(() => expect(reportedError(effective)).toBe('Choose an effective time now or in the future.'));
   expect(effective.matches(':disabled')).toBe(false);
   expect(reportedError(input('Overrides JSON'))).toBeUndefined();
-  expect(target.querySelector('[role="alert"]')).toBeNull();
+  expect(target.querySelector('[role="alert"]:not(.field-error)')).toBeNull();
   expect(published).toHaveBeenCalledExactlyOnceWith({ effective_at: null, overrides: [] });
 
   const scheduled = '2099-01-01T12:00';

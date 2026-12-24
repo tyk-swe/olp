@@ -50,6 +50,6 @@ it('reports a membership without its own project at that row', async () => {
   submitForm(target);
   await eventually(() => expect(document.activeElement).toBe(projects[1]));
   expect(projects.map(reportedError)).toEqual([undefined, 'Choose each project at most once.', 'Choose a project.']);
-  expect(target.querySelector('[role="alert"]')).toBeNull();
+  expect(target.querySelector('[role="alert"]:not(.field-error)')).toBeNull();
   expect(saves).not.toHaveBeenCalled();
 });

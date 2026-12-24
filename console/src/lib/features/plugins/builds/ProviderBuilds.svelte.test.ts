@@ -1,9 +1,11 @@
 import { expect, it, onTestFinished, vi } from 'vitest';
 import { flushSync } from 'svelte';
+import { ApiProblem } from '#lib/management/http.js';
 import { routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
 import { clickButton, findButton, findControl, mountWithState, setFieldValue } from '#test/mount.js';
 import type { Build } from '#lib/domain/plugins/api.js';
+import NetworkAccess from './NetworkAccess.svelte';
 import PluginBrowser from '../PluginBrowser.svelte';
 
 vi.mock('#lib/components/confirm.js', () => ({ confirmAction: vi.fn() }));
@@ -133,4 +135,42 @@ it.each(['allowlist', 'public_https'])('polls the community stage and approves r
   expect(findControl(target, 'Search catalog').value).toBe(item.providers[0]);
   expect(findButton(target, 'Install')).toBeUndefined();
   expect(target.querySelector('a')?.getAttribute('href')).toContain('code-mode/accounts?panel=runners&build=second');
+});
+
+it('announces NetworkAccess mode errors as alerts linked to the mode controls', async () => {
+  const { target } = mountWithState(
+    NetworkAccess,
+    {
+      submit: 'Save permissions',
+      send: async () => {
+        throw new ApiProblem({
+          title: 'Validation failed',
+          status: 422,
+          errors: { egress_mode: [{ code: 'invalid', message: 'Choose a supported egress mode.' }] }
+        });
+      },
+      onSaved: vi.fn(),
+      refresh: async () => {},
+      onCancel: vi.fn(),
+      busy: false
+    },
+    { attach: true }
+  );
+
+  clickButton(target, 'Save permissions');
+
+  await eventually(() => {
+    const error = target.querySelector<HTMLElement>('.field-error[role="alert"]');
+    expect(error?.textContent).toBe('Choose a supported egress mode.');
+    expect(error?.id).toBeTruthy();
+
+    const fieldset = target.querySelector<HTMLFieldSetElement>('fieldset');
+    expect(fieldset?.getAttribute('aria-describedby')).toBe(error?.id);
+
+    const radios = Array.from(target.querySelectorAll<HTMLInputElement>('input[type="radio"][name="mode"]'));
+    expect(radios).toHaveLength(2);
+    for (const radio of radios) {
+      expect(radio.getAttribute('aria-describedby')).toBe(error?.id);
+    }
+  });
 });

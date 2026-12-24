@@ -6,6 +6,7 @@
   import Callout from '#lib/components/Callout.svelte';
   import { ownedPairedQuery } from './runners/api.js';
   import { hasPairedRunnerAccount } from './inventory';
+  import FieldError from '#lib/components/FieldError.svelte';
   import FormField from '#lib/components/FormField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import InputField from '#lib/components/InputField.svelte';
@@ -30,6 +31,10 @@
   }: ResourceEditorProps<CodePool> & { accounts: CodeAccount[] } = $props();
 
   const access = useRole();
+  const fieldId = $props.id();
+  const accountsErrorId = `${fieldId}-accounts-error`;
+  const pairedAccountsErrorId = `${fieldId}-paired-accounts-error`;
+  const keysErrorId = `${fieldId}-keys-error`;
   const initial = untrack(() => current);
   let name = $state(initial?.name ?? '');
   let kind = $state<CodePool['kind']>(initial?.kind ?? 'personal');
@@ -134,15 +139,26 @@
       </SelectField>
     {/if}
 
-    <fieldset>
+    <fieldset
+      aria-describedby={[
+        fieldErrors.accountIds && accountsErrorId,
+        paired && owned.error && !current && pairedAccountsErrorId
+      ]
+        .filter(Boolean)
+        .join(' ') || undefined}
+    >
       <legend>Assigned accounts</legend>
-      {#if fieldErrors.accountIds}
-        <p class="field-error">{fieldErrors.accountIds}</p>
-      {/if}
+      <FieldError id={accountsErrorId} message={fieldErrors.accountIds} />
       {#each eligibleAccounts as account (account.id)}
         {@const status = accountStatusBadge(account)}
         <label class="check-field account-option">
-          <input type="checkbox" bind:group={selectedIds} value={account.id} />
+          <input
+            type="checkbox"
+            bind:group={selectedIds}
+            value={account.id}
+            aria-invalid={fieldErrors.accountIds ? 'true' : undefined}
+            aria-describedby={fieldErrors.accountIds ? accountsErrorId : undefined}
+          />
           <span class="option-name">
             {account.name}
             {#if account.runner}<small>{runnerSummary(account.runner)}</small>{/if}
@@ -153,7 +169,13 @@
       {/each}
       {#each selectedUnavailableAccounts as id (id)}
         <label class="check-field">
-          <input type="checkbox" bind:group={selectedIds} value={id} />
+          <input
+            type="checkbox"
+            bind:group={selectedIds}
+            value={id}
+            aria-invalid={fieldErrors.accountIds ? 'true' : undefined}
+            aria-describedby={fieldErrors.accountIds ? accountsErrorId : undefined}
+          />
           {id} · unavailable
         </label>
       {/each}
@@ -161,7 +183,10 @@
         <p class="section-help">
           Add paired accounts to new personal pools here. For shared pools, use Sharing for both approvals.
         </p>
-        {#if owned.error && !current}<p class="field-error">Could not load your paired accounts.</p>{/if}
+        <FieldError
+          id={pairedAccountsErrorId}
+          message={owned.error && !current ? 'Could not load your paired accounts.' : undefined}
+        />
       {/if}
       {#if !accounts.length}
         <p class="section-help">No accounts in this project yet. Add one under Accounts first.</p>
@@ -197,14 +222,18 @@
       </Advanced>
     {/if}
 
-    <fieldset>
+    <fieldset aria-describedby={fieldErrors.keyIds ? keysErrorId : undefined}>
       <legend>Authorized API keys</legend>
-      {#if fieldErrors.keyIds}
-        <p class="field-error">{fieldErrors.keyIds}</p>
-      {/if}
+      <FieldError id={keysErrorId} message={fieldErrors.keyIds} />
       {#each eligibleKeys as key (key.id)}
         <label class="check-field account-option">
-          <input type="checkbox" bind:group={keyIds} value={key.id} />
+          <input
+            type="checkbox"
+            bind:group={keyIds}
+            value={key.id}
+            aria-invalid={fieldErrors.keyIds ? 'true' : undefined}
+            aria-describedby={fieldErrors.keyIds ? keysErrorId : undefined}
+          />
           <span class="option-name">{key.name}</span>
           <small class="muted">{key.created_by_email}</small>
           {#if key.revoked_at}
@@ -214,7 +243,13 @@
       {/each}
       {#each selectedUnavailableKeys as id (id)}
         <label class="check-field">
-          <input type="checkbox" bind:group={keyIds} value={id} />
+          <input
+            type="checkbox"
+            bind:group={keyIds}
+            value={id}
+            aria-invalid={fieldErrors.keyIds ? 'true' : undefined}
+            aria-describedby={fieldErrors.keyIds ? keysErrorId : undefined}
+          />
           {id} · unavailable or owned by another user; uncheck before saving
         </label>
       {/each}

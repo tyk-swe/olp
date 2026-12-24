@@ -2,7 +2,8 @@
   import EntityPicker from '#lib/components/EntityPicker.svelte';
   import FormActions from '#lib/components/FormActions.svelte';
   import FormField from '#lib/components/FormField.svelte';
-  import InlineQueryError from '#lib/components/InlineQueryError.svelte';
+  import Button from '#lib/components/Button.svelte';
+  import { errorMessage } from '#lib/management/http.js';
   import InputField from '#lib/components/InputField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import { providerOptions, type ProviderKind, type ProviderVendor } from '#lib/domain/providers/api.js';
@@ -41,7 +42,11 @@
 
 <form novalidate class="card stack-card" onsubmit={onSubmit}>
   <div class="form-grid">
-    <FormField label="Provider kind">
+    <FormField
+      label="Provider kind"
+      hint={kindsQuery.isPending ? 'Loading provider capabilities…' : undefined}
+      error={kindsQuery.isError ? errorMessage(kindsQuery.error) : undefined}
+    >
       {#snippet control(attributes)}
         <select
           {...attributes}
@@ -55,9 +60,8 @@
               {option.label}
             </option>{/each}
         </select>
-        {#if kindsQuery.isPending}<small>Loading provider capabilities…</small>
-        {:else if kindsQuery.isError}
-          <InlineQueryError query={kindsQuery} />
+        {#if kindsQuery.isError}
+          <Button small disabled={Boolean(kindsQuery.isFetching)} onclick={() => kindsQuery.refetch()}>Retry</Button>
         {/if}
       {/snippet}
     </FormField>
@@ -102,9 +106,3 @@
     disabled={!canEdit || !limitsEnforced || !form.providerKind || kindsQuery.isError}
   />
 </form>
-
-<style>
-  small {
-    font-size: var(--text-caption);
-  }
-</style>

@@ -26,6 +26,6 @@ it('reports a missing credential at the input that holds it', async () => {
   await eventually(() => expect(document.activeElement).toBe(password));
   expect(reportedError(email)).toBeUndefined();
   expect(reportedError(password)).toBe('Enter your password.');
-  expect(target.querySelector('[role="alert"]')).toBeNull();
+  expect(target.querySelector('[role="alert"]:not(.field-error)')).toBeNull();
   expect(logins).not.toHaveBeenCalledWith('POST');
 });

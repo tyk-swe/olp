@@ -1,25 +1,35 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
   import NavIcon from '#lib/components/NavIcon.svelte';
-  import { toasts } from '#lib/components/toasts.svelte.js';
+  import { isAlertTone, toasts, type Toast } from '#lib/components/toasts.svelte.js';
+
+  const alertToasts = $derived(toasts.items.filter((toast) => isAlertTone(toast.tone)));
+  const statusToasts = $derived(toasts.items.filter((toast) => !isAlertTone(toast.tone)));
 </script>
 
-<div class="toaster" aria-live="polite" role="status">
-  {#each toasts.items as toast (toast.id)}
-    <div
-      class="toast {toast.tone}"
-      role="group"
-      onpointerenter={() => toasts.hold(toast.id, 'pointer')}
-      onpointerleave={() => toasts.release(toast.id, 'pointer')}
-      onfocusin={() => toasts.hold(toast.id, 'focus')}
-      onfocusout={() => toasts.release(toast.id, 'focus')}
-    >
-      <p>{toast.message}</p>
-      <Button variant="quiet" icon small aria-label="Dismiss" onclick={() => toasts.dismiss(toast.id)}>
-        <NavIcon name="close" size={14} />
-      </Button>
-    </div>
-  {/each}
+{#snippet toastItem(toast: Toast)}
+  <div
+    class="toast {toast.tone}"
+    role="group"
+    onpointerenter={() => toasts.hold(toast.id, 'pointer')}
+    onpointerleave={() => toasts.release(toast.id, 'pointer')}
+    onfocusin={() => toasts.hold(toast.id, 'focus')}
+    onfocusout={() => toasts.release(toast.id, 'focus')}
+  >
+    <p>{toast.message}</p>
+    <Button variant="quiet" icon small aria-label="Dismiss" onclick={() => toasts.dismiss(toast.id)}>
+      <NavIcon name="close" size={14} />
+    </Button>
+  </div>
+{/snippet}
+
+<div class="toaster">
+  <div class="toast-region" role="alert" aria-atomic="false">
+    {#each alertToasts as toast (toast.id)}{@render toastItem(toast)}{/each}
+  </div>
+  <div class="toast-region" aria-live="polite" aria-atomic="false">
+    {#each statusToasts as toast (toast.id)}{@render toastItem(toast)}{/each}
+  </div>
 </div>
 
 <style>
@@ -28,10 +38,19 @@
     z-index: 60;
     right: 1rem;
     bottom: 1rem;
-    display: grid;
+    display: flex;
+    flex-direction: column;
     width: min(calc(100% - 2rem), 24rem);
-    gap: 0.5rem;
     pointer-events: none;
+  }
+
+  .toast-region {
+    display: grid;
+    gap: 0.5rem;
+  }
+
+  .toast-region:not(:empty) + .toast-region:not(:empty) {
+    margin-top: 0.5rem;
   }
 
   .toast {

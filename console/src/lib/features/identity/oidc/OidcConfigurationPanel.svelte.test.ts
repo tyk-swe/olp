@@ -59,5 +59,5 @@ it('reports each refused setting at the input that holds it', async () => {
   await eventually(() => expect(reportedError(discovery)).toBe('Invalid OIDC discovery document.'));
   expect(saves).toHaveBeenCalledWith(expect.objectContaining({ scopes: ['openid', 'read,write'] }));
   expect(reportedError(mappings)).toBeUndefined();
-  expect(target.querySelector('[role="alert"]')).toBeNull();
+  expect(target.querySelector('[role="alert"]:not(.field-error)')).toBeNull();
 });
