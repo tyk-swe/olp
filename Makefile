@@ -11,7 +11,7 @@ GOFMT_PATHS = \
 	tests/e2e tests/fidelity tests/fixtures/*.go tests/fixtures/fidelity tests/harness tests/integration tests/qualification
 
 .PHONY: \
-	help setup hooks dev dev-stop dev-reset check check-go check-console check-contracts lint fmt-check vet \
+	help setup hooks dev dev-stop dev-reset check check-go check-console check-contracts check-scripts lint fmt-check vet \
 	test test-unit test-unit-go test-unit-console test-integration test-e2e test-e2e-api test-e2e-browser \
 	test-fuzz qualify-code \
 	api build build-go build-runner catalog catalog-sign fmt trim-go-cache
@@ -36,10 +36,11 @@ setup: ## Install dependencies, local watcher, and Git hooks, then generate cont
 dev: ## Start services, automatically reloaded Go, and Vite
 	./scripts/dev.sh
 
-check: ## Check contracts, Go, console, and unit tests without rewriting source
+check: ## Check contracts, Go, console, scripts, and unit tests without rewriting source
 	$(MAKE) check-contracts
 	$(MAKE) check-go
 	$(MAKE) check-console
+	$(MAKE) check-scripts
 	$(MAKE) test-unit
 
 api: ## Regenerate tracked contracts and ignored console types
@@ -67,6 +68,10 @@ check-console: ## Prepare console types and check formatting, types, and lint
 
 check-contracts: ## Check all tracked generated contracts without rewriting them
 	./scripts/check-contracts.sh
+
+check-scripts: ## Check shell scripts under scripts/ with shellcheck
+	@command -v shellcheck >/dev/null || { printf 'Install shellcheck, then rerun make check-scripts\n' >&2; exit 1; }
+	find scripts -type f -name '*.sh' -exec shellcheck -x -- {} +
 
 fmt-check: ## Check Go formatting without modifying files
 	@bad="$$(gofmt -l $(GOFMT_PATHS))"; test -z "$$bad" || { printf '%s\n' "$$bad"; exit 1; }

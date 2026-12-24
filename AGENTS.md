@@ -10,10 +10,11 @@ Run all commands from the repository root. See [`CONTRIBUTING.md`](CONTRIBUTING.
 
 | Command | Purpose |
 | --- | --- |
-| `make check` | Baseline static and unit gate (`check-contracts`, `check-go`, `check-console`, `test-unit`) without rewriting tracked files |
+| `make check` | Baseline static and unit gate (`check-contracts`, `check-go`, `check-console`, `check-scripts`, `test-unit`) without rewriting tracked files |
 | `make check-go` | Check indexed plugin digests, Go formatting, `go vet`, and `golangci-lint` |
 | `make check-console` | Generate ignored console types, then check Prettier formatting, TypeScript/Svelte types, and ESLint |
 | `make check-contracts` | Verify all tracked generated contracts match fresh outputs |
+| `make check-scripts` | Run `shellcheck -x` across all `.sh` files under `scripts/` (requires `shellcheck` on `PATH`; path-gated in CI by `scripts`: `scripts/**`, `Makefile`, `.github/workflows/ci.yml`) |
 | `make fmt` | Format Go and console source |
 | `make api` | Regenerate tracked contracts and ignored console types |
 | `make build` | Build `.local/bin/olp`, `.local/bin/olp-runner`, and static `console/build` assets from prepared contracts |
@@ -55,8 +56,9 @@ These CI checks in [`.github/workflows/ci.yml`](.github/workflows/ci.yml) run ou
 | `./scripts/check-helm.sh` | `helm` (`LICENSE`, `deploy/helm/**`, `scripts/check-helm.sh`, `.github/workflows/ci.yml`) | Helm `LICENSE` parity, `helm lint`, and `kubeconform` schema validation |
 | `./scripts/check-dependencies.sh` | `deps` (`go.mod`, `go.sum`, `**/*.go`, `**/package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `scripts/check-dependencies.sh`, `.github/workflows/ci.yml`) | Go vulnerability and license checks plus production JS dependency checks |
 | `zizmor` (`zizmorcore/zizmor-action`) | `workflows` (`.github/**`) | Static security analysis for GitHub Actions workflows |
+| `actionlint` (`raven-actions/actionlint`) | `workflows` (`.github/**`) | Static syntax, expression, and inline `shellcheck` validation for GitHub Actions workflows (run `actionlint` locally with `shellcheck` on `PATH`; config in `.github/actionlint.yaml`) |
 
-The `code` filter matches `**` excluding `**/*.md`, `docs/**`, `LICENSE`, `NOTICE`, `skills-lock.json`, `.agents/**`, `.claude/**`, `.devin/**`, `.github/CODEOWNERS`, `.github/ISSUE_TEMPLATE/**`, and `.github/dependabot.yml`, and gates `check-go`, `check-console`, `test-unit-go`, `test-unit-console`, `test-integration`, `test-e2e-api`, `test-e2e-browser`, `contracts`, and `build`. Markdown-only PRs outside `.github/` skip `code` jobs in CI, so verify links, commands, and paths directly.
+The `code` filter matches `**` excluding `**/*.md`, `docs/**`, `LICENSE`, `NOTICE`, `skills-lock.json`, `.agents/**`, `.claude/**`, `.devin/**`, `.github/CODEOWNERS`, `.github/ISSUE_TEMPLATE/**`, and `.github/dependabot.yml`, and gates `check-go`, `check-console`, `test-unit-go`, `test-unit-console`, `test-integration`, `test-e2e-api`, `test-e2e-browser`, `contracts`, and `build`. Markdown changes outside `.github/` generally skip these jobs. The `contracts_docs` filter runs `contracts` for `docs/operate/deployment.md` and `console_docs` runs `check-console` for `console/**/*.md`. The `metrics_docs` filter runs `test-unit-go` for `docs/operate/observability.md` and `deploy/helm/templates/monitoring.yaml`. Verify links, commands, and paths directly.
 
 ## Local Git hooks and verification
 

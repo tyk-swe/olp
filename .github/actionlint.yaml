@@ -1,0 +1,19 @@
+self-hosted-runner:
+  # GitHub-hosted Ubuntu 26.04 labels not yet listed in actionlint v1.7.12
+  # (rhysd/actionlint#743).
+  labels:
+    - ubuntu-26.04
+    - ubuntu-26.04-arm
+
+paths:
+  .github/workflows/**/*.{yml,yaml}:
+    ignore:
+      # Same-repository $/ references are required by zizmor and not yet
+      # parsed by actionlint v1.7.12 (rhysd/actionlint#780).
+      - 'specifying action "\$/\.github/[^"]+" in invalid format because ref is missing'
+      - 'reusable workflow call "\$/\.github/[^"]+" at "uses" is not following the format'
+  .github/workflows/release.yml:
+    ignore:
+      # Concurrency queue setting not yet recognized by actionlint v1.7.12
+      # (rhysd/actionlint#654).
+      - 'unexpected key "queue" for "concurrency" section'
