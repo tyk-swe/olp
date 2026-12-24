@@ -240,6 +240,7 @@ jobs:
           persist-credentials: false
       - uses: $/.github/actions/setup
       - run: make check-contracts
+      - run: make test-unit-scripts
       - run: node scripts/check-release-version.mjs
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
