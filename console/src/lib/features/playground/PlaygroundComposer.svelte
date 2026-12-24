@@ -1,4 +1,5 @@
 <script lang="ts">
+  import StatusBadge from '#lib/components/StatusBadge.svelte';
   import RoutingPreferencesForm from '#lib/features/routes/routing/RoutingPreferencesForm.svelte';
   import Button from '#lib/components/Button.svelte';
   import CheckField from '#lib/components/CheckField.svelte';
@@ -85,14 +86,13 @@
   {#if playground.composer === 'advanced'}
     <div class="route-grid">
       <div class="form-field">
-        <label for="playground-operation">Operation</label><select
+        <label for="playground-operation">Operation</label><SelectField
+          inline
+          label="Operation"
           id="playground-operation"
           bind:value={playground.operation}
-        >
-          {#each operations as option (option.value)}<option value={option.value}>
-              {option.label}
-            </option>{/each}
-        </select>
+          options={operations}
+        />
         {#if !playground.operationKnown}<small class="field-error" role="alert">
             The selected route does not offer this operation.
           </small>{/if}
@@ -120,7 +120,7 @@
     <div class="form-field">
       <div class="label-row">
         <label for="playground-model">Route slug</label>
-        {#if playground.strictSelected}<span class="badge strict-badge">Strict</span>{/if}
+        {#if playground.strictSelected}<StatusBadge label="Strict" class="strict-badge" />{/if}
       </div>
       <input
         id="playground-model"
@@ -341,7 +341,7 @@
     justify-content: space-between;
     gap: 0.5rem;
   }
-  .strict-badge {
+  .label-row :global(.strict-badge) {
     font-family: var(--font-mono);
     font-size: var(--text-caption);
   }

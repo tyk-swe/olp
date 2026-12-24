@@ -1,5 +1,6 @@
 <script lang="ts">
   import Advanced from '#lib/components/Advanced.svelte';
+  import StatusBadge from '#lib/components/StatusBadge.svelte';
   import ProviderProfileEditor from './ProviderProfileEditor.svelte';
   import ProviderConnectionFields from './ProviderConnectionFields.svelte';
   import PluginProfileField from './PluginProfileField.svelte';
@@ -22,9 +23,7 @@
 <section class="card editor" aria-labelledby="configuration-heading">
   <div class="heading">
     <h2 id="configuration-heading">Configuration</h2>
-    <span class="badge {providerStatusTone(current)}">
-      {providerStatus(current)}
-    </span>
+    <StatusBadge tone={providerStatusTone(current)} label={providerStatus(current)} />
   </div>
   <fieldset class="stack" disabled={Boolean(busy) || !canManage}>
     <div class="form-grid">

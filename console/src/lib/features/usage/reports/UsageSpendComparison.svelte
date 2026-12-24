@@ -5,7 +5,8 @@
   import Button from '#lib/components/Button.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
-  import ScrollTable from '#lib/components/ScrollTable.svelte';
+  import QueryTable from '#lib/components/QueryTable.svelte';
+  import StatusBadge from '#lib/components/StatusBadge.svelte';
   import { formatBudget, formatCost } from '#lib/format.js';
   import { errorMessage } from '#lib/management/http.js';
   import { presentUsageCompleteness } from './completenessPresentation.js';
@@ -152,9 +153,9 @@
                   {period.start.slice(0, 10)} to {period.end.slice(0, 10)} UTC (end excluded)
                 </p>
                 {#if evidence.kind === 'complete'}
-                  <span class="badge success">Accounting complete</span>
+                  <StatusBadge tone="success" label="Accounting complete" />
                 {:else}
-                  <p class="badge warning">{evidence.title}</p>
+                  <StatusBadge tone="warning" label={evidence.title} />
                   <p>{evidence.detail}</p>
                 {/if}
                 <h4>Observed estimated cost</h4>
@@ -175,37 +176,34 @@
 
           {#if report.status === 'available' && report.currency}
             <h3>Largest route spend changes ({report.currency})</h3>
-            <ScrollTable label="Route spend changes">
-              <table class="data-table">
-                <caption class="sr-only"> Up to 25 routes ranked by absolute estimated cost change </caption>
-                <thead>
-                  <tr>
-                    <th scope="col">Route</th>
-                    <th scope="col" class="num">Previous cost</th>
-                    <th scope="col" class="num">Current cost</th>
-                    <th scope="col" class="num">Change</th>
-                    <th scope="col" class="num">Percent change</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {#each report.items as row (row.route)}
-                    <tr>
-                      <th scope="row">{row.route}</th>
-                      <td class="num">
-                        {amount(row.previous_cost, report.currency)}
-                      </td>
-                      <td class="num">
-                        {amount(row.current_cost, report.currency)}
-                      </td>
-                      <td class="num">
-                        {signedAmount(row.change, report.currency)}
-                      </td>
-                      <td class="num">{signedPercent(row.percent_change)}</td>
-                    </tr>
-                  {/each}
-                </tbody>
-              </table>
-            </ScrollTable>
+            <QueryTable
+              emptyText="Compare periods with recorded usage to see changes by route."
+              rows={report.items}
+              key={(item) => item.route}
+              label="Route spend changes"
+              caption="Up to 25 routes ranked by absolute estimated cost change"
+              columns={[
+                'Route',
+                { label: 'Previous cost', num: true },
+                { label: 'Current cost', num: true },
+                { label: 'Change', num: true },
+                { label: 'Percent change', num: true }
+              ]}
+            >
+              {#snippet row(item)}
+                <th scope="row">{item.route}</th>
+                <td class="num">
+                  {amount(item.previous_cost, report.currency)}
+                </td>
+                <td class="num">
+                  {amount(item.current_cost, report.currency)}
+                </td>
+                <td class="num">
+                  {signedAmount(item.change, report.currency)}
+                </td>
+                <td class="num">{signedPercent(item.percent_change)}</td>
+              {/snippet}
+            </QueryTable>
           {:else}
             <p role="status">
               <strong>Comparison unavailable.</strong>

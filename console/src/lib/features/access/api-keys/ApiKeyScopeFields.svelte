@@ -6,6 +6,7 @@
   import SelectField from '#lib/components/SelectField.svelte';
   import { FIELDS } from '#lib/copy/glossary.js';
   import { agentPublicationOptions, toolsetOptions } from '#lib/domain/options.js';
+  import TextareaField from '#lib/components/TextareaField.svelte';
   import NamedLimitFields from '#lib/features/budgets/NamedLimitFields.svelte';
   import AttributionFields from '../attribution/AttributionFields.svelte';
   import PolicyFields from '../end-users/PolicyFields.svelte';
@@ -106,22 +107,16 @@
   />
 </fieldset>
 <PolicyFields bind:form={form.endUserPolicy} prefix="key-end-user" disabled={!canManage} />
-<div class="form-field full">
-  <label for="key-allowed-cidrs">Allowed client networks</label>
-  <textarea
-    id="key-allowed-cidrs"
-    rows="3"
-    bind:value={form.allowedCIDRs}
-    disabled={!canManage}
-    aria-invalid={!!errors.allowedCIDRs}
-    aria-describedby={errors.allowedCIDRs ? 'key-allowed-cidrs-help key-allowed-cidrs-error' : 'key-allowed-cidrs-help'}
-    placeholder="192.0.2.0/24
-2001:db8::/32"></textarea>
-  <small id="key-allowed-cidrs-help">One IPv4/IPv6 CIDR per line. Blank allows all.</small>
-  {#if errors.allowedCIDRs}<p id="key-allowed-cidrs-error" class="field-error" role="alert">
-      {errors.allowedCIDRs}
-    </p>{/if}
-</div>
+<TextareaField
+  label="Allowed client networks"
+  full
+  rows={3}
+  bind:value={form.allowedCIDRs}
+  disabled={!canManage}
+  error={errors.allowedCIDRs}
+  hint="One IPv4/IPv6 CIDR per line. Blank allows all."
+  placeholder="192.0.2.0/24&#10;2001:db8::/32"
+/>
 <InputField
   label="Rotation reminder interval (days)"
   full

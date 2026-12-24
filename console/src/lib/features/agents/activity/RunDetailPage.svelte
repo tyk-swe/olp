@@ -1,11 +1,9 @@
 <script lang="ts">
-  import EmptyState from '#lib/components/EmptyState.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
   import { formatDate, stateLabel, stateTitle } from '#lib/format.js';
-  import ScrollTable from '#lib/components/ScrollTable.svelte';
   import { emptyCursorHistory } from '#lib/listing/pagination.js';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
@@ -101,100 +99,81 @@
     <section class="section" aria-labelledby="steps">
       <h2 id="steps">Steps and attempts</h2>
       <p class="section-help">Unresolved exposure is reserved, not charged.</p>
-      {#if !run.data.steps.length}
-        <EmptyState title="No steps recorded">
-          Tool invocations and model attempts for this run will appear here as they execute.
-        </EmptyState>
-      {:else}
-        <ScrollTable label="Run steps and attempts">
-          <table class="data-table">
-            <caption class="sr-only">Run steps and attempts</caption>
-            <thead>
-              <tr>
-                <th scope="col">Step / tool</th><th scope="col">Attempt</th><th scope="col"> State / outcome </th><th
-                  scope="col"
-                >
-                  Observed cost / charge
-                </th><th scope="col"> Unresolved cost / charge </th><th scope="col">Started</th>
-              </tr>
-            </thead>
-            <tbody>
-              {#each run.data.steps as step (step.id)}
-                <tr id={`step-${step.id}`} class:selected-evidence={step.id === selectedStepID}>
-                  <td>
-                    {#if step.id === selectedStepID}<strong> Selected evidence </strong><br /><code>{step.id}</code><br
-                      />{/if}{step.ordinal + 1}. {stateTitle(step.kind)}{#if step.tool_alias}<br /><code>
-                        {step.tool_alias}
-                      </code>{/if}
-                  </td>
-                  <td><code>{step.dispatch_id}</code></td>
+      <QueryTable
+        emptyText="Run the agent to see its steps and attempts."
+        rows={run.data.steps}
+        key={(step) => step.id}
+        label="Run steps and attempts"
+        emptyTitle="No steps recorded"
+        rowId={(step) => `step-${step.id}`}
+        rowClass={(step) => (step.id === selectedStepID ? 'selected-evidence' : undefined)}
+        columns={[
+          'Step / tool',
+          'Attempt',
+          'State / outcome',
+          'Observed cost / charge',
+          'Unresolved cost / charge',
+          'Started'
+        ]}
+      >
+        {#snippet row(step)}
+          <td>
+            {#if step.id === selectedStepID}<strong> Selected evidence </strong><br /><code>{step.id}</code><br
+              />{/if}{step.ordinal + 1}. {stateTitle(step.kind)}{#if step.tool_alias}<br /><code>
+                {step.tool_alias}
+              </code>{/if}
+          </td>
+          <td><code>{step.dispatch_id}</code></td>
 
-                  <td>
-                    {stateTitle(step.state)}{#if step.tool_status}
-                      <br />
-                      Tool: {stateLabel(step.tool_status)}{step.tool_is_error ? ' (tool error)' : ''}
-                    {/if}{#if step.bound_violation}
-                      <br />Bound exceeded
-                    {/if}
-                  </td>
+          <td>
+            {stateTitle(step.state)}{#if step.tool_status}
+              <br />
+              Tool: {stateLabel(step.tool_status)}{step.tool_is_error ? ' (tool error)' : ''}
+            {/if}{#if step.bound_violation}
+              <br />Bound exceeded
+            {/if}
+          </td>
 
-                  <td>
-                    {#if step.pricing_state === 'unpriced'}
-                      Unknown (unpriced)
-                    {:else}
-                      {step.observed_cost} / {step.observed_charge}
-                      {step.currency}
-                      {#if step.pricing_state === 'free'}<br />Free{/if}
-                    {/if}
-                  </td>
-                  <td>
-                    {#if step.pricing_state === 'unpriced'}
-                      Unknown (unpriced)
-                    {:else}
-                      {step.remaining_cost} / {step.remaining_charge}
-                      {step.currency}
-                    {/if}
-                  </td>
-                  <td>{formatDate(step.created_at)}</td>
-                </tr>
-              {/each}
-            </tbody>
-          </table>
-        </ScrollTable>
-      {/if}
+          <td>
+            {#if step.pricing_state === 'unpriced'}
+              Unknown (unpriced)
+            {:else}
+              {step.observed_cost} / {step.observed_charge}
+              {step.currency}
+              {#if step.pricing_state === 'free'}<br />Free{/if}
+            {/if}
+          </td>
+          <td>
+            {#if step.pricing_state === 'unpriced'}
+              Unknown (unpriced)
+            {:else}
+              {step.remaining_cost} / {step.remaining_charge}
+              {step.currency}
+            {/if}
+          </td>
+          <td>{formatDate(step.created_at)}</td>
+        {/snippet}
+      </QueryTable>
     </section>
     <section class="section" aria-labelledby="approvals">
       <h2 id="approvals">Approvals</h2>
-      {#if !run.data.approvals.length}
-        <EmptyState title="No approvals recorded">
-          Approval requests and consumed grants for this run will appear here when required.
-        </EmptyState>
-      {:else}
-        <ScrollTable label="Run approvals">
-          <table class="data-table">
-            <caption class="sr-only">Run approvals</caption>
-            <thead>
-              <tr>
-                <th scope="col">Approval</th><th scope="col">Expires</th><th scope="col"> Consumed </th><th scope="col">
-                  Attempt
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {#each run.data.approvals as approval (approval.id)}
-                <tr>
-                  <td><code>{approval.id}</code></td>
-                  <td>{formatDate(approval.expires_at)}</td>
-                  <td>
-                    {approval.consumed_at ? formatDate(approval.consumed_at) : 'Not consumed'}
-                  </td>
-                  <td><code>{approval.dispatch_id ?? 'None'}</code></td>
-                </tr>
-              {/each}
-            </tbody>
-          </table>
-        </ScrollTable>
-      {/if}
+      <QueryTable
+        emptyText="Requests for approval appear here when the run requires them."
+        rows={run.data.approvals}
+        key={(approval) => approval.id}
+        label="Run approvals"
+        emptyTitle="No approvals recorded"
+        columns={['Approval', 'Expires', 'Consumed', 'Attempt']}
+      >
+        {#snippet row(approval)}
+          <td><code>{approval.id}</code></td>
+          <td>{formatDate(approval.expires_at)}</td>
+          <td>
+            {approval.consumed_at ? formatDate(approval.consumed_at) : 'Not consumed'}
+          </td>
+          <td><code>{approval.dispatch_id ?? 'None'}</code></td>
+        {/snippet}
+      </QueryTable>
     </section>
     <section class="section" aria-labelledby="spans">
       <h2 id="spans">Linked spans</h2>
@@ -226,7 +205,7 @@
 </QueryView>
 
 <style>
-  .selected-evidence {
+  :global(.selected-evidence) {
     background: var(--surface-hover);
   }
 </style>

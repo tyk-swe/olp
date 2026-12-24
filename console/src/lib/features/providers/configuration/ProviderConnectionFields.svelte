@@ -104,14 +104,21 @@
   <FormField label="Authentication mode" error={errors.authMode}>
     {#snippet control(attributes)}
       {#if values.profileId || !disabled}
-        <select {...attributes} bind:value={values.authMode} onchange={onChange} disabled={fieldsDisabled}>
+        <SelectField
+          inline
+          {...attributes}
+          label="Authentication mode"
+          bind:value={values.authMode}
+          onchange={onChange}
+          disabled={fieldsDisabled}
+        >
           {#if !authOptions.some(([mode]) => mode === values.authMode)}<option value={values.authMode} disabled>
               Current authentication is incompatible
             </option>{/if}
           {#each authOptions as option (option[0])}
             <option value={option[0]}>{option[1]}</option>
           {/each}
-        </select>
+        </SelectField>
       {:else}
         <input {...attributes} value={values.authMode} disabled />
       {/if}

@@ -45,18 +45,17 @@
   <div class="form-grid">
     <FormField label="Provider kind" error={kindsQuery.isError ? errorMessage(kindsQuery.error) : undefined}>
       {#snippet control(attributes)}
-        <select
+        <SelectField
+          inline
           {...attributes}
+          label="Provider kind"
           bind:value={form.providerKind}
           onchange={() => {
             form.vendorId = '';
           }}
           disabled={!canEdit || kindsQuery.isPending || kindsQuery.isError}
-        >
-          {#each kindsQuery.data ?? [] as option (option.kind)}<option value={option.kind}>
-              {option.label}
-            </option>{/each}
-        </select>
+          options={(kindsQuery.data ?? []).map((option) => ({ value: option.kind, label: option.label }))}
+        />
         {#if kindsQuery.isPending}<Skeleton inline label="Loading provider capabilities…" />
         {:else if kindsQuery.isError}
           <Button

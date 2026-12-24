@@ -5,8 +5,9 @@
   import { resolve } from '$app/paths';
   import Callout from '#lib/components/Callout.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
+  import QueryTable from '#lib/components/QueryTable.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
-  import ScrollTable from '#lib/components/ScrollTable.svelte';
+  import StatusBadge from '#lib/components/StatusBadge.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { createQuery } from '@tanstack/svelte-query';
   import { useAction } from '#lib/editing/action.svelte.js';
@@ -155,7 +156,7 @@
   <section class="card stack-card" aria-labelledby="mcp-executables-heading">
     <header>
       <h2 id="mcp-executables-heading">Native MCP executables</h2>
-      <span class="badge warning">Experimental</span>
+      <StatusBadge label="Experimental" tone="warning" />
     </header>
     {#if mcpAction.error}<Callout tone="danger">{mcpAction.error}</Callout>{/if}
     {#if refreshAction.error}<Callout tone="danger">
@@ -186,28 +187,23 @@
         </p>
       {:else if files.data}
         <p class="section-help">Runs with gateway OS privileges. Permit only trusted builds.</p>
-        <ScrollTable label="MCP executables">
-          <table class="data-table">
-            <caption class="sr-only">MCP executables</caption>
-            <thead>
-              <tr>
-                <th scope="col">Executable</th><th scope="col">SHA-256</th><th scope="col">Size</th><th scope="col">
-                  Action
-                </th>
-              </tr>
-            </thead><tbody>
-              {#each files.data.items as file (file.name)}<tr>
-                  <td><code>{file.name}</code></td><td>
-                    <code title={file.digest}>{shortDigest(file.digest)}</code>
-                  </td><td>{formatBytes(file.size_bytes)}</td><td>
-                    <Button small disabled={busy} busy={mcpAction.key === 'inspect'} onclick={() => inspect(file.name)}>
-                      Review MCP executable
-                    </Button>
-                  </td>
-                </tr>{/each}
-            </tbody>
-          </table>
-        </ScrollTable>
+        <QueryTable
+          emptyText="Register an executable to make its tools available."
+          rows={files.data.items}
+          key={(file) => file.name}
+          label="MCP executables"
+          columns={['Executable', 'SHA-256', 'Size', 'Action']}
+        >
+          {#snippet row(file)}
+            <td><code>{file.name}</code></td><td>
+              <code title={file.digest}>{shortDigest(file.digest)}</code>
+            </td><td>{formatBytes(file.size_bytes)}</td><td>
+              <Button busy={mcpAction.key === 'inspect'} small disabled={busy} onclick={() => inspect(file.name)}>
+                Review MCP executable
+              </Button>
+            </td>
+          {/snippet}
+        </QueryTable>
       {/if}
     </QueryView>
     {#if review}

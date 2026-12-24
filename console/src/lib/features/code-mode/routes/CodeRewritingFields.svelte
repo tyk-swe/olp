@@ -252,7 +252,7 @@
               {/if}
             {/each}
             {#if row.targets.length < models.length}
-              <button type="button" class="text-button" onclick={() => addFallback(row)}> + Add fallback model </button>
+              <Button variant="quiet" small onclick={() => addFallback(row)}>+ Add fallback model</Button>
             {/if}
           </div>
         </div>

@@ -163,7 +163,7 @@
             {account.name}
             {#if account.runner}<small>{runnerSummary(account.runner)}</small>{/if}
           </span>
-          <span class="badge">{adapterLabel(account.adapter)}</span>
+          <StatusBadge label={adapterLabel(account.adapter)} />
           <StatusBadge label={status.label} tone={status.tone} />
         </label>
       {/each}

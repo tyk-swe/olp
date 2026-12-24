@@ -1,5 +1,6 @@
 <script lang="ts">
   import JsonField from '#lib/components/JsonField.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
   import Button from '#lib/components/Button.svelte';
   import { createQuery } from '@tanstack/svelte-query';
   import Advanced from '#lib/components/Advanced.svelte';
@@ -75,30 +76,24 @@
 </script>
 
 <div class="profile-editor stack">
-  {#if !plugin && compatible.length > 1}<div class="form-field">
-      <label for={`${idPrefix}-profile`}>API profile</label>
-      <select
-        id={`${idPrefix}-profile`}
-        value={values.profileId ? `${values.profileId}@${values.profileRevision}` : ''}
-        onchange={(event) => chooseProfile(event.currentTarget.value)}
-        disabled={editDisabled || profiles.isPending || profiles.isError}
-        aria-invalid={Boolean(error)}
-        aria-describedby={error ? `${idPrefix}-profile-error` : undefined}
-      >
-        <option value="" disabled>Select an API profile</option>
-        {#if values.profileId && !selected}<option value={`${values.profileId}@${values.profileRevision}`}>
-            {values.profileId} · revision {values.profileRevision}
-          </option>{/if}
-        {#each compatible as profile (`${profile.id}@${profile.revision}`)}<option
-            value={`${profile.id}@${profile.revision}`}
-          >
-            {profile.label} · revision {profile.revision}
-          </option>{/each}
-      </select>
-      {#if error}<p id={`${idPrefix}-profile-error`} class="inline-problem" role="alert">
-          {error}
-        </p>{/if}
-    </div>{:else if error && !plugin}<p class="inline-problem" role="alert">{error}</p>{/if}
+  {#if !plugin && compatible.length > 1}<SelectField
+      id={`${idPrefix}-profile`}
+      label="API profile"
+      value={values.profileId ? `${values.profileId}@${values.profileRevision}` : ''}
+      onchange={(event) => chooseProfile(event.currentTarget.value)}
+      disabled={editDisabled || profiles.isPending || profiles.isError}
+      {error}
+    >
+      <option value="" disabled>Select an API profile</option>
+      {#if values.profileId && !selected}<option value={`${values.profileId}@${values.profileRevision}`}>
+          {values.profileId} · revision {values.profileRevision}
+        </option>{/if}
+      {#each compatible as profile (`${profile.id}@${profile.revision}`)}<option
+          value={`${profile.id}@${profile.revision}`}
+        >
+          {profile.label} · revision {profile.revision}
+        </option>{/each}
+    </SelectField>{:else if error && !plugin}<p class="inline-problem" role="alert">{error}</p>{/if}
   {#if profiles.isError || schemas.isError}
     <Callout tone="danger">
       Configuration metadata is unavailable. Existing JSON is retained.

@@ -1,5 +1,6 @@
 <script lang="ts">
   import CheckField from '#lib/components/CheckField.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
   import type { CodeAccount, CodeResearchService } from '#lib/features/code-mode/api.js';
 
   let {
@@ -24,15 +25,18 @@
 {#if research}
   <div class="form-field">
     <label for="code-research-account">Research account</label>
-    <select id="code-research-account" bind:value={researchAccount}>
-      <option value="">Choose a Z.ai account</option>
-      {#each researchAccounts as account (account.id)}
-        <option value={account.id}>{account.name}</option>
-      {/each}
+    <SelectField
+      inline
+      id="code-research-account"
+      label="Research account"
+      placeholder="Choose a Z.ai account"
+      bind:value={researchAccount}
+      options={researchAccounts.map((account) => ({ value: account.id, label: account.name }))}
+    >
       {#if researchAccount && !researchAccounts.some((account) => account.id === researchAccount)}
         <option value={researchAccount}>Current account · unavailable</option>
       {/if}
-    </select>
+    </SelectField>
     <small> Uses an enrolled Z.ai global account in this pool independently of the route’s coding models. </small>
     {#if !researchAccounts.length}
       <small> Add an eligible Z.ai global account to this pool to enable research. </small>

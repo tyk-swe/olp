@@ -1,8 +1,8 @@
 <script lang="ts">
-  import ScrollTable from '#lib/components/ScrollTable.svelte';
+  import QueryTable from '#lib/components/QueryTable.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
   import Button from '#lib/components/Button.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
-  import EmptyState from '#lib/components/EmptyState.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import ConfirmAction from '#lib/components/ConfirmAction.svelte';
   import { currentBudgetLimit } from '../budgetLimit.js';
@@ -23,7 +23,6 @@
     validateBudgetGroupChange,
     type BudgetGroupField
   } from './budgetGroupDraft';
-  import QueryView from '#lib/components/QueryView.svelte';
 
   const create = useMutation<BudgetGroupField>();
   const edit = useAction<BudgetGroupField>();
@@ -138,146 +137,143 @@
     <BudgetGroupCreateDialog action={create} onClose={() => (creating = false)} onSubmit={submitCreate} />
   {/if}
 
-  <QueryView
+  <QueryTable
+    emptyText="Create a budget group to share limits across API keys."
     query={groups}
+    rows={items}
+    key={(group) => group.id}
+    label="Budget groups"
     loading="Loading budget groups…"
     failure="Budget groups are unavailable."
     emptyWhen={!items.length}
+    emptyTitle="No budget groups yet"
+    bind:table
+    columns={[
+      'Name',
+      'Project',
+      'Daily',
+      'Weekly',
+      'Monthly',
+      'Basis',
+      'Unpriced',
+      ...(canManage ? [{ label: 'Actions', hidden: true }] : [])
+    ]}
   >
-    {#snippet empty()}
-      <EmptyState title="No budget groups yet">
-        Group API keys under shared daily, weekly, or monthly spend limits.
-        {#snippet action()}
-          {#if canManage}
+    {#snippet emptyAction()}
+      {#if canManage}
+        <Button
+          variant="primary"
+          onclick={() => {
+            create.dismiss();
+            creating = true;
+          }}
+        >
+          New group
+        </Button>
+      {/if}
+    {/snippet}
+    {#snippet row(group)}
+      {#if editingId === group.id}
+        <td>{@render rowField('name', 'Group name')}</td><td>
+          {group.project_name ?? 'Installation-wide'}
+        </td><td>
+          {@render rowField('daily_cost_limit', 'Daily cost limit')}
+        </td><td>
+          {@render rowField('weekly_cost_limit', 'Weekly cost limit')}
+        </td><td>
+          {@render rowField('monthly_cost_limit', 'Monthly cost limit')}
+        </td><td>
+          <SelectField
+            inline
+            label="Budget basis"
+            bind:value={editDraft.cost_basis}
+            disabled={edit.busy}
+            options={costBasisLabels}
+          />
+        </td><td>
+          {formatInteger(group.budget.unpriced_attempts)}
+        </td><td>
+          <div class="page-actions">
+            <Button busy={edit.busy} small variant="secondary" disabled={edit.busy} onclick={() => submitEdit(group)}>
+              {edit.busy ? 'Saving…' : 'Save'}
+            </Button>
             <Button
-              variant="primary"
+              small
+              variant="quiet"
+              disabled={edit.busy}
               onclick={() => {
-                create.dismiss();
-                creating = true;
+                editingId = '';
+                editingGroup = null;
               }}
             >
-              New group
+              Cancel
             </Button>
-          {/if}
-        {/snippet}
-      </EmptyState>
-    {/snippet}
-    <ScrollTable label="Budget groups">
-      <table class="data-table" bind:this={table}>
-        <caption class="sr-only">Budget groups</caption>
-        <thead>
-          <tr>
-            <th scope="col">Name</th><th scope="col">Project</th><th scope="col"> Daily </th><th scope="col">
-              Weekly
-            </th><th scope="col">Monthly</th><th scope="col"> Basis </th><th scope="col">Unpriced</th>{#if canManage}<th
-                scope="col"
-              >
-                <span class="sr-only">Actions</span>
-              </th>{/if}
-          </tr>
-        </thead>
-        <tbody>
-          {#each items as group (group.id)}
-            {#if editingId === group.id}
-              <tr>
-                <td>{@render rowField('name', 'Group name')}</td><td>
-                  {group.project_name ?? 'Installation-wide'}
-                </td><td>
-                  {@render rowField('daily_cost_limit', 'Daily cost limit')}
-                </td><td>
-                  {@render rowField('weekly_cost_limit', 'Weekly cost limit')}
-                </td><td>
-                  {@render rowField('monthly_cost_limit', 'Monthly cost limit')}
-                </td><td>
-                  <select aria-label="Budget basis" bind:value={editDraft.cost_basis} disabled={edit.busy}>
-                    {#each Object.entries(costBasisLabels) as [value, label] (value)}
-                      <option {value}>{label}</option>
-                    {/each}
-                  </select>
-                </td><td>
-                  {formatInteger(group.budget.unpriced_attempts)}
-                </td><td>
-                  <button class="text-button" type="button" disabled={edit.busy} onclick={() => submitEdit(group)}>
-                    {edit.busy ? 'Saving…' : 'Save'}
-                  </button>
-                  <button
-                    class="text-button"
-                    type="button"
-                    disabled={edit.busy}
-                    onclick={() => {
+          </div>
+        </td>
+      {:else}
+        <td>
+          <strong>{group.name}</strong>{#if group.limit_template}<br /><small>
+              Template: {group.limit_template}
+            </small>{/if}{#each rateFields as { key, label } (key)}{#if group.effective_limits?.[key] != null}<br
+              /><small>
+                {label}: {group.effective_limits?.[key]}
+              </small>{/if}{/each}
+        </td><td>{group.project_name ?? 'Installation-wide'}</td><td>
+          {formatBudget(group.budget.daily.accrued)} / {currentBudgetLimit(group.budget.daily) === null
+            ? 'No limit'
+            : formatBudget(currentBudgetLimit(group.budget.daily))}<br /><small>
+            resets {formatDate(group.budget.daily.reset_at)}
+          </small>
+        </td><td>
+          {#if group.budget.weekly}{formatBudget(group.budget.weekly.accrued)} / {currentBudgetLimit(
+              group.budget.weekly
+            ) === null
+              ? 'No limit'
+              : formatBudget(currentBudgetLimit(group.budget.weekly))}<br /><small>
+              resets {formatDate(group.budget.weekly.reset_at)}
+            </small>{:else}—{/if}
+        </td><td>
+          {formatBudget(group.budget.monthly.accrued)} / {currentBudgetLimit(group.budget.monthly) === null
+            ? 'No limit'
+            : formatBudget(currentBudgetLimit(group.budget.monthly))}<br /><small>
+            resets {formatDate(group.budget.monthly.reset_at)}
+          </small>
+        </td><td>
+          {group.budget.cost_basis === 'charge' ? 'Charge' : 'Cost'}
+        </td><td>
+          {formatInteger(group.budget.unpriced_attempts)}
+        </td>{#if canManage}<td>
+            <div class="page-actions">
+              <Button busy={false} small variant="secondary" disabled={edit.busy} onclick={() => startEdit(group)}>
+                Edit
+              </Button>
+              {#if access.allows('DELETE /api/v1/budget-groups/{budget_group_id}')}<ConfirmAction
+                  small
+                  danger
+                  label="Retire budget group"
+                  description={`Retire ${group.name}. Existing dependencies and history are checked before retirement`}
+                  identity={`${group.id}:${group.etag}`}
+                  run={(requestId) => retireBudgetGroup(group, requestId)}
+                  done={async () => {
+                    if (editingId === group.id) {
                       editingId = '';
                       editingGroup = null;
-                    }}
-                  >
-                    Cancel
-                  </button>
-                </td>
-              </tr>
-            {:else}
-              <tr>
-                <td>
-                  <strong>{group.name}</strong>{#if group.limit_template}<br /><small>
-                      Template: {group.limit_template}
-                    </small>{/if}{#each rateFields as { key, label } (key)}{#if group.effective_limits?.[key] != null}<br
-                      /><small>
-                        {label}: {group.effective_limits?.[key]}
-                      </small>{/if}{/each}
-                </td><td>{group.project_name ?? 'Installation-wide'}</td><td>
-                  {formatBudget(group.budget.daily.accrued)} / {currentBudgetLimit(group.budget.daily) === null
-                    ? 'No limit'
-                    : formatBudget(currentBudgetLimit(group.budget.daily))}<br /><small>
-                    resets {formatDate(group.budget.daily.reset_at)}
-                  </small>
-                </td><td>
-                  {#if group.budget.weekly}{formatBudget(group.budget.weekly.accrued)} / {currentBudgetLimit(
-                      group.budget.weekly
-                    ) === null
-                      ? 'No limit'
-                      : formatBudget(currentBudgetLimit(group.budget.weekly))}<br /><small>
-                      resets {formatDate(group.budget.weekly.reset_at)}
-                    </small>{:else}—{/if}
-                </td><td>
-                  {formatBudget(group.budget.monthly.accrued)} / {currentBudgetLimit(group.budget.monthly) === null
-                    ? 'No limit'
-                    : formatBudget(currentBudgetLimit(group.budget.monthly))}<br /><small>
-                    resets {formatDate(group.budget.monthly.reset_at)}
-                  </small>
-                </td><td>
-                  {group.budget.cost_basis === 'charge' ? 'Charge' : 'Cost'}
-                </td><td>
-                  {formatInteger(group.budget.unpriced_attempts)}
-                </td>{#if canManage}<td>
-                    <button class="text-button" type="button" disabled={edit.busy} onclick={() => startEdit(group)}>
-                      Edit
-                    </button>
-                    {#if access.allows('DELETE /api/v1/budget-groups/{budget_group_id}')}<ConfirmAction
-                        small
-                        danger
-                        label="Retire budget group"
-                        description={`Retire ${group.name}. Existing dependencies and history are checked before retirement`}
-                        identity={`${group.id}:${group.etag}`}
-                        run={(requestId) => retireBudgetGroup(group, requestId)}
-                        done={async () => {
-                          if (editingId === group.id) {
-                            editingId = '';
-                            editingGroup = null;
-                          }
-                          await queryClient.invalidateQueries({ queryKey: budgetGroupKeys.root });
-                        }}
-                      />{/if}
-                  </td>{/if}
-              </tr>
-            {/if}
-          {/each}
-        </tbody>
-      </table>
-    </ScrollTable>
-    {#if items.some((group) => !group.budget.enforcement_active)}
-      <p class="section-help enforcement-note">
-        Limits are saved but not enforced on this installation, so accrued amounts are not live.
-      </p>
-    {/if}
-  </QueryView>
+                    }
+                    await queryClient.invalidateQueries({ queryKey: budgetGroupKeys.root });
+                  }}
+                />{/if}
+            </div>
+          </td>{/if}
+      {/if}
+    {/snippet}
+    {#snippet after()}
+      {#if items.some((group) => !group.budget.enforcement_active)}
+        <p class="section-help enforcement-note">
+          Limits are saved but not enforced on this installation, so accrued amounts are not live.
+        </p>
+      {/if}
+    {/snippet}
+  </QueryTable>
 </section>
 
 <style>

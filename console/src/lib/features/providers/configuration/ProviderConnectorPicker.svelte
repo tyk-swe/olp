@@ -1,5 +1,5 @@
 <script lang="ts">
-  import FormField from '#lib/components/FormField.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
   import type { ProviderDraft } from '../providerEditor';
   import { choiceDraft, groups, selectedChoice, type ProviderChoice } from './providerChoices';
 
@@ -15,24 +15,20 @@
   }
 </script>
 
-<FormField label="Provider">
-  {#snippet control(attributes)}
-    <select
-      {...attributes}
-      disabled={lockKind}
-      value={selected?.id}
-      onchange={(event) => choose(event.currentTarget.value)}
-    >
-      {#each groups as label (label)}
-        {@const options = choices.filter((choice) => choice.group === label)}
-        {#if options.length}
-          <optgroup {label}>
-            {#each options as option (option.id)}
-              <option value={option.id}>{option.label}</option>
-            {/each}
-          </optgroup>
-        {/if}
-      {/each}
-    </select>
-  {/snippet}
-</FormField>
+<SelectField
+  label="Provider"
+  disabled={lockKind}
+  value={selected?.id}
+  onchange={(event) => choose(event.currentTarget.value)}
+>
+  {#each groups as label (label)}
+    {@const options = choices.filter((choice) => choice.group === label)}
+    {#if options.length}
+      <optgroup {label}>
+        {#each options as option (option.id)}
+          <option value={option.id}>{option.label}</option>
+        {/each}
+      </optgroup>
+    {/if}
+  {/each}
+</SelectField>

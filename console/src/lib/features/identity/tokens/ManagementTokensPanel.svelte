@@ -1,6 +1,7 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
+  import StatusBadge from '#lib/components/StatusBadge.svelte';
   import { confirmAction } from '#lib/components/confirm.js';
   import Callout from '#lib/components/Callout.svelte';
   import CopyButton from '#lib/components/CopyButton.svelte';
@@ -220,14 +221,16 @@
       <td><code>{token.scopes.join(', ')}</code></td>
       <td>{projectScopeLabel(token)}</td>
       <td>
-        <span
-          class:success={status(token) === 'active'}
-          class:warning={status(token) === 'expired'}
-          class:danger={status(token) === 'revoked'}
-          class="badge"
-        >
-          {stateTitle(status(token))}
-        </span>{#if token.revoked_at}<br /><small>Revoked {formatDate(token.revoked_at)}</small>{/if}
+        <StatusBadge
+          label={stateTitle(status(token))}
+          tone={status(token) === 'active'
+            ? 'success'
+            : status(token) === 'expired'
+              ? 'warning'
+              : status(token) === 'revoked'
+                ? 'danger'
+                : 'neutral'}
+        />{#if token.revoked_at}<br /><small>Revoked {formatDate(token.revoked_at)}</small>{/if}
       </td>
       <td>
         {formatDate(token.expires_at)}<br /><small>Created {formatDate(token.created_at)}</small>

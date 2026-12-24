@@ -1,7 +1,6 @@
 <script lang="ts">
-  import EmptyState from '#lib/components/EmptyState.svelte';
-  import QueryView from '#lib/components/QueryView.svelte';
-  import ScrollTable from '#lib/components/ScrollTable.svelte';
+  import QueryTable from '#lib/components/QueryTable.svelte';
+  import StatusBadge from '#lib/components/StatusBadge.svelte';
   import { createQuery } from '@tanstack/svelte-query';
   import { SvelteMap } from 'svelte/reactivity';
   import { formatCost, stateTitle } from '#lib/format.js';
@@ -15,6 +14,10 @@
   type ReconciliationReport = components['schemas']['ReconciliationReport'];
   type ReconciliationItem = ReconciliationReport['items'][number];
   type ReconciliationTotals = ReconciliationReport['totals'][number];
+  type ReconciliationRow =
+    | { kind: 'provider'; id: string; name: string }
+    | { kind: 'item'; id: string; item: ReconciliationItem }
+    | { kind: 'totals'; id: string; totals: ReconciliationTotals };
 
   /** Invoiced-vs-attributed report over [start, end) UTC days; ≤ 93 days. */
   async function getReconciliation(start: string, end: string, signal?: AbortSignal): Promise<ReconciliationReport> {
@@ -61,7 +64,8 @@
     return (id: string) => names.get(id) ?? id;
   });
 
-  const byProvider = $derived.by(() => {
+  const rows = $derived.by((): ReconciliationRow[] => {
+    if (!(report.data?.items ?? []).length) return [];
     const groups = new SvelteMap<string, { items: ReconciliationItem[]; totals: ReconciliationTotals | undefined }>();
     for (const item of report.data?.items ?? []) {
       const group = groups.get(item.provider_id) ?? { items: [], totals: undefined };
@@ -73,7 +77,17 @@
       group.totals = totals;
       groups.set(totals.provider_id, group);
     }
-    return groups;
+    const flat: ReconciliationRow[] = [];
+    for (const [providerId, group] of groups) {
+      flat.push({ kind: 'provider', id: `provider:${providerId}`, name: providerName(providerId) });
+      for (const item of group.items) {
+        flat.push({ kind: 'item', id: `item:${providerId}:${item.day}`, item });
+      }
+      if (group.totals) {
+        flat.push({ kind: 'totals', id: `totals:${providerId}`, totals: group.totals });
+      }
+    }
+    return flat;
   });
 
   function percent(ratio: string | null | undefined): string {
@@ -115,76 +129,66 @@
       {/if}
     </p>
 
-    <QueryView
+    <QueryTable
       query={report}
+      {rows}
+      key={(entry) => entry.id}
+      label="Billing reconciliation"
       loading="Loading reconciliation…"
       failure="The reconciliation report is unavailable."
-      emptyWhen={!(report.data?.items ?? []).length}
+      emptyTitle="No billing data"
+      emptyText="Configure a billing import on a provider connection."
       compact
+      columns={['Day', 'Attributed', 'Invoiced', 'Capture', 'Unpriced share', 'Notes']}
+      rowClass={(entry) =>
+        entry.kind === 'provider' ? 'recon-provider' : entry.kind === 'totals' ? 'recon-totals' : undefined}
     >
-      {#snippet empty()}
-        <EmptyState title="No billing data">Configure a billing import on a provider connection.</EmptyState>
+      {#snippet row(entry)}
+        {#if entry.kind === 'provider'}
+          <th scope="rowgroup" colspan="6">{entry.name}</th>
+        {:else if entry.kind === 'item'}
+          {@const item = entry.item}
+          <td>{item.day}</td>
+          <td>{formatCost(item.attributed_cost, report.data?.currency)}</td>
+          <td>{invoice(item, report.data?.currency)}</td>
+          <td>
+            {item.capture_rate != null ? percent(item.capture_rate) : reasonText(item.capture_rate_unavailable_reason)}
+          </td>
+          <td>{percent(item.unpriced_share)}</td>
+          <td>
+            {#if item.provisional}<StatusBadge
+                tone="warning"
+                label="Provisional"
+              />{/if}{#if item.import?.last_error_code}
+              <small>
+                Import error: {stateTitle(item.import.last_error_code)}
+              </small>
+            {/if}
+          </td>
+        {:else}
+          <td><strong>Totals</strong> (covered days)</td>
+          <td>{formatCost(entry.totals.attributed_cost_covered, report.data?.currency)}</td>
+          <td>
+            {entry.totals.capture_rate_unavailable_reason === 'currency_mismatch'
+              ? 'Currency differs'
+              : entry.totals.invoiced_cost == null
+                ? '—'
+                : formatCost(entry.totals.invoiced_cost, report.data?.currency)}
+          </td>
+          <td>{percent(entry.totals.capture_rate)}</td>
+          <td>{percent(entry.totals.unpriced_share)}</td>
+          <td></td>
+        {/if}
       {/snippet}
-      <ScrollTable label="Billing reconciliation">
-        <table class="data-table">
-          <caption class="sr-only">Billing reconciliation</caption>
-          <thead>
-            <tr>
-              <th scope="col">Day</th><th scope="col">Attributed</th><th scope="col"> Invoiced </th><th scope="col">
-                Capture
-              </th><th scope="col"> Unpriced share </th><th scope="col">Notes</th>
-            </tr>
-          </thead>
-          {#each [...byProvider] as [providerId, group] (providerId)}
-            <tbody>
-              <tr class="recon-provider">
-                <th scope="rowgroup" colspan="6">{providerName(providerId)}</th>
-              </tr>
-              {#each group.items as item (item.day)}
-                <tr>
-                  <td>{item.day}</td><td>
-                    {formatCost(item.attributed_cost, report.data?.currency)}
-                  </td><td>{invoice(item, report.data?.currency)}</td><td>
-                    {item.capture_rate != null
-                      ? percent(item.capture_rate)
-                      : reasonText(item.capture_rate_unavailable_reason)}
-                  </td><td>{percent(item.unpriced_share)}</td><td>
-                    {#if item.provisional}<span class="badge warning">
-                        Provisional
-                      </span>{/if}{#if item.import?.last_error_code}<small>
-                        Import error: {stateTitle(item.import.last_error_code)}
-                      </small>{/if}
-                  </td>
-                </tr>
-              {/each}
-              {#if group.totals}
-                <tr class="recon-totals">
-                  <td><strong>Totals</strong> (covered days)</td><td>
-                    {formatCost(group.totals.attributed_cost_covered, report.data?.currency)}
-                  </td><td>
-                    {group.totals.capture_rate_unavailable_reason === 'currency_mismatch'
-                      ? 'Currency differs'
-                      : group.totals.invoiced_cost == null
-                        ? '—'
-                        : formatCost(group.totals.invoiced_cost, report.data?.currency)}
-                  </td><td>{percent(group.totals.capture_rate)}</td><td>
-                    {percent(group.totals.unpriced_share)}
-                  </td><td></td>
-                </tr>
-              {/if}
-            </tbody>
-          {/each}
-        </table>
-      </ScrollTable>
-    </QueryView>
+    </QueryTable>
   </section>
 {/if}
 
 <style>
-  .recon-provider th {
+  :global(.recon-provider th) {
     background: var(--surface-subtle);
   }
-  .recon-totals td {
+  :global(.recon-totals td) {
     font-weight: 500;
   }
   small {

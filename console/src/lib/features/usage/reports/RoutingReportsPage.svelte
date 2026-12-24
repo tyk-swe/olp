@@ -6,8 +6,8 @@
   import { projectOptions, routeSlugOptions } from '#lib/domain/options.js';
   import { createQuery, keepPreviousData } from '@tanstack/svelte-query';
   import EmptyState from '#lib/components/EmptyState.svelte';
+  import QueryTable from '#lib/components/QueryTable.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
-  import ScrollTable from '#lib/components/ScrollTable.svelte';
   import { dateTimeLocalValue, formatInteger } from '#lib/format.js';
   import { preservedTime, timeOrder } from '#lib/listing/filters.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
@@ -79,57 +79,42 @@
 {#if canReadSavings}
   <section class="section" aria-labelledby="selector-savings">
     <h2 id="selector-savings">Selector savings</h2>
-    <QueryView
+    <QueryTable
+      emptyText="Try a wider interval or change the route filter."
       query={savings}
+      rows={savings.data?.items}
+      key={(value) => `${value.route}:${value.selector}`}
       loading="Loading selector savings…"
       updating={savings.isPlaceholderData}
+      busy={savings.isPlaceholderData}
       keepOnRefreshError
-      emptyWhen={!savings.isPlaceholderData && !savings.data?.items.length}
+      emptyTitle="No selector comparisons in this interval"
+      label="Selector savings"
+      caption="Selector savings by route"
+      columns={['Route', 'Selector', 'Compared / attempts', 'Estimated cost', 'Baseline cost', 'Savings']}
     >
-      {#snippet empty()}
-        <EmptyState title="No selector comparisons in this interval">
-          Selector savings will appear once routing policies compare candidate targets during this interval.
-        </EmptyState>
+      {#snippet before()}
+        <p class="section-help">
+          Currency {savings.data?.currency ?? 'Unavailable'}
+        </p>
       {/snippet}
-      <p class="section-help">
-        Currency {savings.data?.currency ?? 'Unavailable'}
-      </p>
-      <ScrollTable label="Selector savings" busy={savings.isPlaceholderData}>
-        <table class="data-table">
-          <caption class="sr-only">Selector savings by route</caption>
-          <thead>
-            <tr>
-              <th scope="col">Route</th>
-              <th scope="col">Selector</th>
-              <th scope="col">Compared / attempts</th>
-              <th scope="col">Estimated cost</th>
-              <th scope="col">Baseline cost</th>
-              <th scope="col">Savings</th>
-            </tr>
-          </thead>
-          <tbody>
-            {#each savings.data?.items ?? [] as value (`${value.route}:${value.selector}`)}
-              <tr>
-                <td>{value.route}</td>
-                <td>{value.selector}</td>
-                <td>
-                  {formatInteger(value.compared_attempts)} / {formatInteger(value.attempts)}
-                </td>
-                <td>
-                  {value.compared_attempts ? value.estimated_cost : 'Unavailable'}
-                </td>
-                <td>
-                  {value.compared_attempts ? value.baseline_cost : 'Unavailable'}
-                </td>
-                <td>
-                  {value.compared_attempts ? value.savings : 'Unavailable'}
-                </td>
-              </tr>
-            {/each}
-          </tbody>
-        </table>
-      </ScrollTable>
-    </QueryView>
+      {#snippet row(value)}
+        <td>{value.route}</td>
+        <td>{value.selector}</td>
+        <td>
+          {formatInteger(value.compared_attempts)} / {formatInteger(value.attempts)}
+        </td>
+        <td>
+          {value.compared_attempts ? value.estimated_cost : 'Unavailable'}
+        </td>
+        <td>
+          {value.compared_attempts ? value.baseline_cost : 'Unavailable'}
+        </td>
+        <td>
+          {value.compared_attempts ? value.savings : 'Unavailable'}
+        </td>
+      {/snippet}
+    </QueryTable>
   </section>
 {/if}
 {#if canReadShadows}
@@ -156,29 +141,21 @@
           <p class="section-help">
             {formatInteger(value.pairs)} mirrored pairs · {value.provider_id}
           </p>
-          <ScrollTable label={`Shadow comparison for ${value.route}`} busy={shadows.isPlaceholderData}>
-            <table class="data-table">
-              <caption class="sr-only">
-                Primary and shadow measurements for {value.route}
-              </caption>
-              <thead>
-                <tr>
-                  <th scope="col">Measurement</th>
-                  <th scope="col">Primary</th>
-                  <th scope="col">Shadow</th>
-                </tr>
-              </thead>
-              <tbody>
-                {#each measurements as [label, key] (key)}
-                  <tr>
-                    <th scope="row">{label}</th>
-                    <td>{value.primary[key] ?? 'Unavailable'}</td>
-                    <td>{value.shadow[key] ?? 'Unavailable'}</td>
-                  </tr>
-                {/each}
-              </tbody>
-            </table>
-          </ScrollTable>
+          <QueryTable
+            emptyText="Shadow results appear once this route has comparison data."
+            rows={measurements}
+            key={([, key]) => key}
+            busy={shadows.isPlaceholderData}
+            label={`Shadow comparison for ${value.route}`}
+            caption={`Primary and shadow measurements for ${value.route}`}
+            columns={['Measurement', 'Primary', 'Shadow']}
+          >
+            {#snippet row([label, key])}
+              <th scope="row">{label}</th>
+              <td>{value.primary[key] ?? 'Unavailable'}</td>
+              <td>{value.shadow[key] ?? 'Unavailable'}</td>
+            {/snippet}
+          </QueryTable>
         </article>
       {/each}
     </QueryView>

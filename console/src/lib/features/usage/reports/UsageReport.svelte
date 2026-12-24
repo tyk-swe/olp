@@ -1,6 +1,6 @@
 <script lang="ts">
-  import ScrollTable from '#lib/components/ScrollTable.svelte';
-  import EmptyState from '#lib/components/EmptyState.svelte';
+  import QueryTable from '#lib/components/QueryTable.svelte';
+  import StatusBadge from '#lib/components/StatusBadge.svelte';
   import UsageChart from './UsageChart.svelte';
   import UnpricedBreakdown from './UnpricedBreakdown.svelte';
   import { presentEstimate } from './estimatePresentation.js';
@@ -71,9 +71,10 @@
     <strong class:unpriced={report.summary.charge == null}>
       {formatCost(report.summary.charge, report.summary.currency)}
     </strong>
-    {#if report.summary.uncharged_attempt_count > 0}<span class="badge warning">
-        {report.summary.uncharged_attempt_count} uncharged
-      </span>{/if}
+    {#if report.summary.uncharged_attempt_count > 0}<StatusBadge
+        tone="warning"
+        label={`${report.summary.uncharged_attempt_count} uncharged`}
+      />{/if}
   </article>
   <article class="card metric-card">
     <p>Estimated cost</p>
@@ -107,86 +108,70 @@
         ? ` (${applied.filters.attribution_key ?? ''})`
         : ''}
     </h2>
-    <span class="badge">Top {report.breakdown.length}</span>
+    <StatusBadge label={`Top ${report.breakdown.length}`} />
   </div>
-  {#if report.breakdown.length === 0}
-    <EmptyState title="No usage in this time range">
-      Send traffic through a route or widen the date range to see a usage breakdown.
-    </EmptyState>
-  {:else}
-    <ScrollTable label="Usage breakdown">
-      <table class="data-table">
-        <caption class="sr-only">
-          Usage breakdown by {dimensionLabel}
-        </caption>
-        <thead>
-          <tr>
-            <th scope="col">{dimensionLabel}</th>
-            <th scope="col" class="num">Requests</th>
-            <th scope="col" class="num">Input tokens</th>
-            <th scope="col" class="num">Cached input</th>
-            <th scope="col" class="num">Cache write</th>
-            <th scope="col" class="num">Output tokens</th>
-            <th scope="col" class="num">Audio tokens</th>
-            <th scope="col" class="num">Image tokens</th>
-            <th scope="col" class="num">Allocated commitment</th>
-            <th scope="col" class="num">Estimated / reported input</th>
-            <th scope="col" class="num">Estimate error</th>
-            <th scope="col" class="num">Estimated cost</th>
-            <th scope="col" class="num">Charge</th>
-            <th scope="col">Completeness</th>
-          </tr>
-        </thead>
-        <tbody>
-          {#each report.breakdown as row (row.dimension)}
-            {@const rowEstimate = presentEstimate(row)}
-            <tr>
-              <td><strong>{row.dimension}</strong></td>
-              <td class="num">{formatCompact(row.request_count)}</td>
-              <td class="num">{formatCompact(row.input_tokens)}</td>
-              <td class="num">{formatCompact(row.cached_input_tokens)}</td>
-              <td class="num">{formatCompact(row.cache_write_input_tokens)}</td>
-              <td class="num">{formatCompact(row.output_tokens)}</td>
-              <td class="num">
-                {formatCompact(row.audio_input_tokens)} / {formatCompact(row.audio_output_tokens)}
-              </td>
-              <td class="num">
-                {formatCompact(row.image_input_tokens)} / {formatCompact(row.image_output_tokens)}
-              </td>
-              <td class="num">
-                {formatCost(row.allocated_commitment, row.currency)}
-              </td>
-              <td class="num">{rowEstimate.comparison}</td>
-              <td class="num">{rowEstimate.error}</td>
-              <td class="num">
-                {formatCost(row.estimated_cost, row.currency)}
-              </td>
-              <td class="num">
-                {formatCost(row.charge, row.currency)}{#if row.uncharged_attempt_count > 0}
-                  <span class="badge warning">
-                    {row.uncharged_attempt_count}
-                  </span>
-                {/if}
-              </td>
-              <td>
-                {#if row.incomplete_count > 0}
-                  <span class="badge danger">
-                    {row.incomplete_count} incomplete
-                  </span>
-                {:else if row.unpriced_count > 0}
-                  <span class="badge warning">
-                    {row.unpriced_count} unpriced
-                  </span>
-                {:else}
-                  <span class="badge success">Complete</span>
-                {/if}
-              </td>
-            </tr>
-          {/each}
-        </tbody>
-      </table>
-    </ScrollTable>
-  {/if}
+  <QueryTable
+    emptyText="Choose a wider time range or remove filters."
+    rows={report.breakdown}
+    key={(item) => item.dimension}
+    emptyTitle="No usage in this time range"
+    label="Usage breakdown"
+    caption={`Usage breakdown by ${dimensionLabel}`}
+    columns={[
+      dimensionLabel,
+      { label: 'Requests', num: true },
+      { label: 'Input tokens', num: true },
+      { label: 'Cached input', num: true },
+      { label: 'Cache write', num: true },
+      { label: 'Output tokens', num: true },
+      { label: 'Audio tokens', num: true },
+      { label: 'Image tokens', num: true },
+      { label: 'Allocated commitment', num: true },
+      { label: 'Estimated / reported input', num: true },
+      { label: 'Estimate error', num: true },
+      { label: 'Estimated cost', num: true },
+      { label: 'Charge', num: true },
+      'Completeness'
+    ]}
+  >
+    {#snippet row(item)}
+      {@const rowEstimate = presentEstimate(item)}
+      <td><strong>{item.dimension}</strong></td>
+      <td class="num">{formatCompact(item.request_count)}</td>
+      <td class="num">{formatCompact(item.input_tokens)}</td>
+      <td class="num">{formatCompact(item.cached_input_tokens)}</td>
+      <td class="num">{formatCompact(item.cache_write_input_tokens)}</td>
+      <td class="num">{formatCompact(item.output_tokens)}</td>
+      <td class="num">
+        {formatCompact(item.audio_input_tokens)} / {formatCompact(item.audio_output_tokens)}
+      </td>
+      <td class="num">
+        {formatCompact(item.image_input_tokens)} / {formatCompact(item.image_output_tokens)}
+      </td>
+      <td class="num">
+        {formatCost(item.allocated_commitment, item.currency)}
+      </td>
+      <td class="num">{rowEstimate.comparison}</td>
+      <td class="num">{rowEstimate.error}</td>
+      <td class="num">
+        {formatCost(item.estimated_cost, item.currency)}
+      </td>
+      <td class="num">
+        {formatCost(item.charge, item.currency)}{#if item.uncharged_attempt_count > 0}
+          <StatusBadge tone="warning" label={String(item.uncharged_attempt_count)} />
+        {/if}
+      </td>
+      <td>
+        {#if item.incomplete_count > 0}
+          <StatusBadge tone="danger" label={`${item.incomplete_count} incomplete`} />
+        {:else if item.unpriced_count > 0}
+          <StatusBadge tone="warning" label={`${item.unpriced_count} unpriced`} />
+        {:else}
+          <StatusBadge tone="success" label="Complete" />
+        {/if}
+      </td>
+    {/snippet}
+  </QueryTable>
 </section>
 
 <style>

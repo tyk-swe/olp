@@ -6,6 +6,7 @@
   import { page } from '$app/state';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import QueryError from '#lib/components/QueryError.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import { projectQueries } from '#lib/domain/projects/api.js';
   import { confirmDiscardChanges, guardUnsavedChanges } from '#lib/editing/unsavedChanges.js';
@@ -111,11 +112,14 @@
       {#if projects.data.length > 1}
         <div class="project-bar">
           <label for="code-project">Project</label>
-          <select id="code-project" value={projectId} onchange={changeProject}>
-            {#each projects.data as project (project.id)}
-              <option value={project.id}>{project.name}</option>
-            {/each}
-          </select>
+          <SelectField
+            inline
+            id="code-project"
+            label="Project"
+            value={projectId}
+            onchange={changeProject}
+            options={projects.data.map((project) => ({ value: project.id, label: project.name }))}
+          />
         </div>
       {/if}
       {#if projectId}
@@ -146,7 +150,7 @@
     font-weight: 500;
   }
 
-  .project-bar select {
+  .project-bar :global(select) {
     width: auto;
     min-width: 14rem;
   }

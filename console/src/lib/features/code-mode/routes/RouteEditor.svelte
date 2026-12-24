@@ -3,9 +3,9 @@
   import Advanced from '#lib/components/Advanced.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import CheckField from '#lib/components/CheckField.svelte';
-  import FormField from '#lib/components/FormField.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
   import type { CodeAccount, CodePool, CodeRoute } from '#lib/features/code-mode/api.js';
   import type { ResourceEditorProps } from '#lib/features/code-mode/drafts.js';
   import ModelTagInput from '#lib/features/code-mode/ModelTagInput.svelte';
@@ -73,26 +73,22 @@
       placeholder="team-coding"
     />
 
-    <FormField label="Account pool" error={fieldErrors.poolId} full>
-      {#snippet control(attributes)}
-        <select
-          {...attributes}
-          value={editor.draft.poolId}
-          onchange={(event) => {
-            editor.selectPool(event.currentTarget.value);
-            markDirty();
-          }}
-        >
-          <option value="">Choose a pool</option>
-          {#each pools as pool (pool.id)}
-            <option value={pool.id}>{editor.poolOptionLabel(pool)}</option>
-          {/each}
-          {#if editor.draft.poolId && !pools.some((pool) => pool.id === editor.draft.poolId)}
-            <option value={editor.draft.poolId}>{editor.draft.poolId} · current selection</option>
-          {/if}
-        </select>
-      {/snippet}
-    </FormField>
+    <SelectField
+      label="Account pool"
+      error={fieldErrors.poolId}
+      full
+      placeholder="Choose a pool"
+      value={editor.draft.poolId}
+      options={pools.map((pool) => ({ value: pool.id, label: editor.poolOptionLabel(pool) }))}
+      onchange={(event) => {
+        editor.selectPool(event.currentTarget.value);
+        markDirty();
+      }}
+    >
+      {#if editor.draft.poolId && !pools.some((pool) => pool.id === editor.draft.poolId)}
+        <option value={editor.draft.poolId}>{editor.draft.poolId} · current selection</option>
+      {/if}
+    </SelectField>
 
     {#if editor.loading}
       <Skeleton label="Loading pool accounts…" rows={2} />

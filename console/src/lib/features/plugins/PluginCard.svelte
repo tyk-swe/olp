@@ -1,6 +1,6 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
-  import ScrollTable from '#lib/components/ScrollTable.svelte';
+  import QueryTable from '#lib/components/QueryTable.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
   import { formatBytes, formatDate, shortDigest } from '#lib/format.js';
   import { indexEntryForDigest, pluginTitle } from './pluginIndex.js';
@@ -90,29 +90,21 @@
     <section aria-labelledby={`${headingId}-profiles`}>
       <h3 id={`${headingId}-profiles`}>Profiles</h3>
       {#if plugin.manifest.profiles?.length}
-        <ScrollTable label="Plugin profiles">
-          <table class="data-table">
-            <caption class="sr-only">Plugin profiles</caption>
-            <thead>
-              <tr>
-                <th scope="col">Profile</th><th scope="col">Label</th><th scope="col">Dialect</th><th scope="col">
-                  Authentication
-                </th><th scope="col">Address</th>
-              </tr>
-            </thead>
-            <tbody>
-              {#each plugin.manifest.profiles as profile (profile.id)}
-                <tr>
-                  <td><code>{profile.id}</code></td>
-                  <td>{profile.label}</td>
-                  <td><code>{profile.dialect}</code></td>
-                  <td>{profile.grant ? 'Grant, enrolled by the plugin' : 'Static credential'}</td>
-                  <td><code class="address">{profile.hosting.address}</code></td>
-                </tr>
-              {/each}
-            </tbody>
-          </table>
-        </ScrollTable>
+        <QueryTable
+          emptyText="Configure a profile to use this plugin."
+          rows={plugin.manifest.profiles}
+          key={(profile) => profile.id}
+          label="Plugin profiles"
+          columns={['Profile', 'Label', 'Dialect', 'Authentication', 'Address']}
+        >
+          {#snippet row(profile)}
+            <td><code>{profile.id}</code></td>
+            <td>{profile.label}</td>
+            <td><code>{profile.dialect}</code></td>
+            <td>{profile.grant ? 'Grant, enrolled by the plugin' : 'Static credential'}</td>
+            <td><code class="address">{profile.hosting.address}</code></td>
+          {/snippet}
+        </QueryTable>
       {:else}
         <p class="muted">None</p>
       {/if}

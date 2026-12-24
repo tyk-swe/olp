@@ -3,6 +3,7 @@
   import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
+  import StatusBadge from '#lib/components/StatusBadge.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import ConfirmAction from '#lib/components/ConfirmAction.svelte';
@@ -90,9 +91,9 @@
       <strong>{value.name}</strong><br /><code>{value.destination}</code>
     </td>
     <td>
-      {#if value.retired_at}<span class="badge">Retired</span>
-      {:else if value.enabled}<span class="badge success">Enabled</span>
-      {:else}<span class="badge">Disabled</span>{/if}
+      {#if value.retired_at}<StatusBadge label="Retired" />
+      {:else if value.enabled}<StatusBadge tone="success" label="Enabled" />
+      {:else}<StatusBadge label="Disabled" />{/if}
     </td>
     <td class="num">{formatInteger(value.delivery.delivered)}</td>
     <td class="num">{formatInteger(value.delivery.failed)}</td>

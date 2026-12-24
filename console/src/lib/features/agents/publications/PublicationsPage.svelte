@@ -238,12 +238,11 @@
             credential: '',
             entraClientSecret: '',
             removeCredential: false,
-            confirmRetire: false,
             form: next.form,
             revisionID: next.revisionID
           };
         } else {
-          draft = { ...draft, credential: '', entraClientSecret: '', removeCredential: false, confirmRetire: false };
+          draft = { ...draft, credential: '', entraClientSecret: '', removeCredential: false };
           editor = false;
         }
         notify(receipt.notice);

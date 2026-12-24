@@ -80,16 +80,15 @@
     <fieldset class="form-grid" disabled={create.busy}>
       <FormField label="Provider kind" error={create.fieldErrors.providerKind}>
         {#snippet control(attributes)}
-          <select
+          <SelectField
+            inline
             {...attributes}
+            label="Provider kind"
             disabled={!canEdit || providerKinds.isPending || providerKinds.isError}
+            options={(providerKinds.data ?? []).map((option) => ({ value: option.kind, label: option.label }))}
             bind:value={draft.providerKind}
             onchange={() => (draft.vendorId = '')}
-          >
-            {#each providerKinds.data ?? [] as option (option.kind)}
-              <option value={option.kind}>{option.label}</option>
-            {/each}
-          </select>
+          />
           <InlineQueryError query={providerKinds} />
         {/snippet}
       </FormField>

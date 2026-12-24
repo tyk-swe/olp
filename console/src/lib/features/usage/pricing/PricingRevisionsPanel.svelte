@@ -1,5 +1,6 @@
 <script lang="ts">
-  import ScrollTable from '#lib/components/ScrollTable.svelte';
+  import QueryTable from '#lib/components/QueryTable.svelte';
+  import StatusBadge from '#lib/components/StatusBadge.svelte';
   import Button from '#lib/components/Button.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import Callout from '#lib/components/Callout.svelte';
@@ -162,55 +163,52 @@
                     Published from
                     <span class="mono">{revision.source_name}</span>
                   </small>{/if}
-              </span><span class="badge">
-                {revision.prices.length} entries
-              </span>
+              </span><StatusBadge label={`${revision.prices.length} entries`} />
             </summary>
-            <ScrollTable label={`Prices in revision ${revision.revision}`}>
-              <table class="data-table">
-                <caption class="sr-only">
-                  Prices in revision {revision.revision}
-                </caption>
-                <thead>
-                  <tr>
-                    <th scope="col">Provider / model</th><th scope="col"> Operation </th><th scope="col">
-                      Input / million
-                    </th><th scope="col"> Cached input / million </th><th scope="col">Cache write / million</th><th
-                      scope="col"
-                    >
-                      Write 5m / million
-                    </th><th scope="col">Write 1h / million</th><th scope="col"> Output / million </th><th scope="col">
-                      Unit
-                    </th><th scope="col"> Components </th><th scope="col">Currency</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {#each revision.prices as price, priceIndex (`${price.provider_kind}:${price.model}:${price.operation}:${priceIndex}`)}<tr>
-                      <td>
-                        <strong>
-                          {price.vendor_id ?? price.provider_kind}
-                        </strong>{#if price.provider_id}<small>
-                            {price.provider_id}
-                          </small>{/if}<small>{price.model}</small>
-                      </td><td>{stateTitle(price.operation)}</td><td>
-                        {price.input_per_million ?? '—'}
-                      </td><td>
-                        {price.cached_input_per_million ?? 'Billed as input'}
-                      </td><td>
-                        {price.cache_write_input_per_million ?? 'Billed as input'}
-                      </td><td>
-                        {price.cache_write_5m_input_per_million ?? '—'}
-                      </td><td>
-                        {price.cache_write_1h_input_per_million ?? '—'}
-                      </td><td>{price.output_per_million ?? '—'}</td><td>
-                        {price.unit_price ?? '—'}
-                      </td><td>{extraComponents(price) || '—'}</td><td>
-                        {price.currency}
-                      </td>
-                    </tr>{/each}
-                </tbody>
-              </table>
-            </ScrollTable>
+            <QueryTable
+              emptyText="Add prices to this revision to calculate usage costs."
+              rows={revision.prices}
+              key={(price, priceIndex) => `${price.provider_kind}:${price.model}:${price.operation}:${priceIndex}`}
+              label={`Prices in revision ${revision.revision}`}
+              caption={`Prices in revision ${revision.revision}`}
+              columns={[
+                'Provider / model',
+                'Operation',
+                'Input / million',
+                'Cached input / million',
+                'Cache write / million',
+                'Write 5m / million',
+                'Write 1h / million',
+                'Output / million',
+                'Unit',
+                'Components',
+                'Currency'
+              ]}
+            >
+              {#snippet row(price)}
+                <td>
+                  <strong>
+                    {price.vendor_id ?? price.provider_kind}
+                  </strong>{#if price.provider_id}<small>
+                      {price.provider_id}
+                    </small>{/if}<small>{price.model}</small>
+                </td><td>{stateTitle(price.operation)}</td><td>
+                  {price.input_per_million ?? '—'}
+                </td><td>
+                  {price.cached_input_per_million ?? 'Billed as input'}
+                </td><td>
+                  {price.cache_write_input_per_million ?? 'Billed as input'}
+                </td><td>
+                  {price.cache_write_5m_input_per_million ?? '—'}
+                </td><td>
+                  {price.cache_write_1h_input_per_million ?? '—'}
+                </td><td>{price.output_per_million ?? '—'}</td><td>
+                  {price.unit_price ?? '—'}
+                </td><td>{extraComponents(price) || '—'}</td><td>
+                  {price.currency}
+                </td>
+              {/snippet}
+            </QueryTable>
           </details>
         {/each}
       </div>

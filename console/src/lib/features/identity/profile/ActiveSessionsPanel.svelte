@@ -1,6 +1,7 @@
 <script lang="ts">
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import Button from '#lib/components/Button.svelte';
+  import StatusBadge from '#lib/components/StatusBadge.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import QueryView from '#lib/components/QueryView.svelte';
   import { errorMessage } from '#lib/management/http.js';
@@ -51,7 +52,7 @@
               <strong>
                 {session.current ? 'Current session' : 'Browser session'}
               </strong>
-              {#if session.current}<span class="badge success"> This device </span>{/if}
+              {#if session.current}<StatusBadge tone="success" label="This device" />{/if}
             </div>
             <p>
               Last verified {formatDate(session.last_seen_at)} · Expires

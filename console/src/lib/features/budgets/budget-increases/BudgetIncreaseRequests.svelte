@@ -107,7 +107,8 @@
       async () => {
         notify(decision === 'approve' ? 'Budget increase approved' : 'Budget increase request declined');
         await refresh();
-      }
+      },
+      { key: `${decision}:${item.id}` }
     );
   }
   const statusTone = (status: BudgetIncreaseRequest['status']) =>
@@ -223,22 +224,24 @@
       </td>
       <td>
         {#if canReview && item.status === 'pending'}
-          {#if item.requested_by !== access.user?.id}<button
-              type="button"
-              class="text-button"
+          {#if item.requested_by !== access.user?.id}<Button
+              busy={decide.key === `approve:${item.id}`}
+              variant="quiet"
+              small
               disabled={decide.busy || query.isPlaceholderData}
               onclick={() => decideRequest(item, 'approve')}
             >
               Approve
-            </button>{:else}<span class="muted"> Another reviewer must approve this </span>{/if}
-          <button
-            type="button"
-            class="text-button danger"
+            </Button>{:else}<span class="muted"> Another reviewer must approve this </span>{/if}
+          <Button
+            busy={decide.key === `decline:${item.id}`}
+            variant="danger"
+            small
             disabled={decide.busy || query.isPlaceholderData}
             onclick={() => decideRequest(item, 'decline')}
           >
             Decline
-          </button>
+          </Button>
         {/if}
       </td>
     {/snippet}

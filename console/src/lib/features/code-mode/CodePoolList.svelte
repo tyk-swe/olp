@@ -54,7 +54,7 @@
     {@const ownerEmail = pool.owner_user_id ? directory.members.get(pool.owner_user_id) : undefined}
     <td><strong>{pool.name}</strong></td>
     <td>
-      <span class="badge">{poolKindLabels[pool.kind]}</span>
+      <StatusBadge label={poolKindLabels[pool.kind]} />
       {#if pool.owner_user_id}
         <small>{ownerEmail ?? shortId(pool.owner_user_id)}</small>
       {/if}

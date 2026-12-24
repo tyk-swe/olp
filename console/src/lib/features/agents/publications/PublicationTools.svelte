@@ -50,7 +50,7 @@
   }
 </script>
 
-<a class="text-button" href={resolve('mcp-servers')}> Register or manage MCP servers </a>
+<a class="button button-quiet button-sm" href={resolve('mcp-servers')}> Register or manage MCP servers </a>
 
 <SelectField
   label="Certified MCP server"

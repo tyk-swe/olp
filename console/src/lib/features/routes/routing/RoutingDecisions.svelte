@@ -1,4 +1,5 @@
 <script lang="ts">
+  import StatusBadge from '#lib/components/StatusBadge.svelte';
   import { formatDate, formatInteger, formatTime, stateTitle } from '#lib/format.js';
   import { inputBreakdownRows, orderedRows, type ExplanationRow } from './routingExplanation.js';
   import InteractionInspector from './InteractionInspector.svelte';
@@ -28,9 +29,7 @@
         <h3>
           {row.attempt !== null ? `Attempt ${row.attempt}` : 'Excluded'} · {row.title}
         </h3>
-        {#if row.vendorId || row.strategy}<span class="badge">
-            {row.vendorId ?? 'Custom'}
-          </span>{/if}
+        {#if row.vendorId || row.strategy}<StatusBadge label={row.vendorId ?? 'Custom'} />{/if}
       </div>
       <p>
         {row.reason
