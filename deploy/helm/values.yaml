@@ -225,13 +225,16 @@ config:
   # API. Empty allows all. Uses trustedProxyCidrs to resolve forwarded clients.
   managementAllowedCidrs: ""
   # Comma-separated browser origins allowed to call the inference gateway
-  # cross-origin. Empty disables CORS; wildcards are refused.
+  # cross-origin. Accepts exact HTTP(S) origins, single-wildcard subdomains
+  # such as https://*.example.com, and *. Empty disables CORS.
   gatewayCorsAllowedOrigins: ""
-  # Comma-separated CIDRs exempt from the non-public provider egress denylist
-  # and hostnames/IP literals whose provider endpoints may use plain HTTP.
-  # Empty keeps the public-only HTTPS policy.
   # Optional mounted connectors, supplied through extraVolumes/extraVolumeMounts.
   connectorConfigFile: ""
+  # The binary permits HTTP and private destinations by default. To enable
+  # strict public-only HTTPS egress, set OLP_EGRESS_STRICT: "true" in extraEnv.
+  # Both allowlists apply only in strict mode: comma-separated CIDRs exempt from
+  # the non-public provider egress denylist, and hostnames/IP literals whose
+  # provider endpoints may use plain HTTP.
   providerEgressAllowCidrs: ""
   providerEgressAllowHttpHosts: ""
   publicOrigin: https://olp.example.com
