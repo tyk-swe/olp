@@ -33,22 +33,29 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-it('mounts separate polite and assertive live regions with no outer status role', () => {
+it('mounts persistent sr-only polite and assertive live regions outside the popover host', () => {
   const { target } = mountWithState(Toaster);
 
   const toaster = target.querySelector<HTMLElement>('.toaster');
   expect(toaster?.getAttribute('role')).toBeNull();
   expect(toaster?.getAttribute('aria-live')).toBeNull();
 
-  const assertiveRegion = target.querySelector<HTMLElement>('.toast-region[role="alert"]');
-  const politeRegion = target.querySelector<HTMLElement>('.toast-region[aria-live="polite"]');
+  for (const region of target.querySelectorAll<HTMLElement>('.toast-region')) {
+    expect(region.getAttribute('role')).toBeNull();
+    expect(region.getAttribute('aria-live')).toBeNull();
+    expect(region.getAttribute('aria-atomic')).toBeNull();
+  }
+
+  const assertiveRegion = target.querySelector<HTMLElement>('.sr-only[role="alert"]');
+  const politeRegion = target.querySelector<HTMLElement>('.sr-only[role="status"][aria-live="polite"]');
   expect(assertiveRegion).not.toBeNull();
+  expect(toaster?.contains(assertiveRegion)).toBe(false);
   expect(assertiveRegion?.getAttribute('aria-atomic')).toBe('false');
   expect(politeRegion).not.toBeNull();
-  expect(politeRegion?.getAttribute('role')).toBeNull();
+  expect(toaster?.contains(politeRegion)).toBe(false);
   expect(politeRegion?.getAttribute('aria-atomic')).toBe('false');
 
-  notify('Saved settings', 'success');
+  notify('Saved settings', 'success', { label: 'Review', href: '/settings' });
   notify('Copied key', 'info');
   notify('Rate limit near', 'warning');
   notify('Request failed', 'danger');
@@ -58,11 +65,13 @@ it('mounts separate polite and assertive live regions with no outer status role'
   expect(politeRegion?.textContent).toContain('Copied key');
   expect(politeRegion?.textContent).not.toContain('Rate limit near');
   expect(politeRegion?.textContent).not.toContain('Request failed');
+  expect(politeRegion?.querySelector('a, button')).toBeNull();
 
   expect(assertiveRegion?.textContent).toContain('Rate limit near');
   expect(assertiveRegion?.textContent).toContain('Request failed');
   expect(assertiveRegion?.textContent).not.toContain('Saved settings');
   expect(assertiveRegion?.textContent).not.toContain('Copied key');
+  expect(assertiveRegion?.querySelector('a, button')).toBeNull();
 });
 
 it('keeps warning and danger toasts open until explicitly dismissed', () => {
@@ -196,6 +205,85 @@ it('promotes the toaster into the top layer, re-promotes above newly opened dial
   flushSync();
   expect(events).toEqual(['hide']);
   expect(toaster.dataset.popoverOpen).toBeUndefined();
+});
+
+it('keeps the popover open without toggling when additional toasts arrive', () => {
+  const { target } = mountWithState(Toaster, undefined, { attach: true });
+  const toaster = target.querySelector<HTMLDivElement>('.toaster')!;
+
+  const events: string[] = [];
+  const originalShow = toaster.showPopover.bind(toaster);
+  const originalHide = toaster.hidePopover.bind(toaster);
+  vi.spyOn(toaster, 'showPopover').mockImplementation(() => {
+    events.push('show');
+    originalShow();
+  });
+  vi.spyOn(toaster, 'hidePopover').mockImplementation(() => {
+    events.push('hide');
+    originalHide();
+  });
+
+  notify('First notice', 'success', { label: 'Inspect', href: '/inspect' });
+  flushSync();
+  expect(events).toEqual(['show']);
+
+  const actionLink = target.querySelector<HTMLAnchorElement>('a.toast-action')!;
+  actionLink.focus();
+  expect(document.activeElement).toBe(actionLink);
+
+  events.length = 0;
+  notify('Second notice', 'info');
+  flushSync();
+  expect(events).toEqual([]);
+  expect(document.activeElement).toBe(actionLink);
+  expect(toaster.dataset.popoverOpen).toBe('');
+});
+
+it('defers layer promotion while focus is inside the toaster and promotes once focus leaves', () => {
+  const { target } = mountWithState(Toaster, undefined, { attach: true });
+  const toaster = target.querySelector<HTMLDivElement>('.toaster')!;
+  const outside = document.createElement('button');
+  outside.type = 'button';
+  outside.textContent = 'Outside';
+  target.append(outside);
+
+  const events: string[] = [];
+  const originalShow = toaster.showPopover.bind(toaster);
+  const originalHide = toaster.hidePopover.bind(toaster);
+  vi.spyOn(toaster, 'showPopover').mockImplementation(() => {
+    events.push('show');
+    originalShow();
+  });
+  vi.spyOn(toaster, 'hidePopover').mockImplementation(() => {
+    events.push('hide');
+    originalHide();
+  });
+
+  notify('Route published', 'success', { label: 'Open route', href: '/routes/1' });
+  flushSync();
+  expect(events).toEqual(['show']);
+
+  const actionLink = target.querySelector<HTMLAnchorElement>('a.toast-action')!;
+  const dismissButton = target.querySelector<HTMLButtonElement>('button[aria-label="Dismiss"]')!;
+  actionLink.focus();
+  expect(document.activeElement).toBe(actionLink);
+
+  events.length = 0;
+  toasts.promote();
+  flushSync();
+  expect(events).toEqual([]);
+  expect(document.activeElement).toBe(actionLink);
+
+  dismissButton.focus();
+  flushSync();
+  expect(events).toEqual([]);
+  expect(document.activeElement).toBe(dismissButton);
+
+  outside.focus();
+  flushSync();
+  expect(events).toEqual(['hide', 'show']);
+  expect(document.activeElement).toBe(outside);
+  expect(toaster.dataset.popoverOpen).toBe('');
 });
 
 it('falls back without throwing when the Popover API is unavailable', () => {
