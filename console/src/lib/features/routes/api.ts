@@ -18,6 +18,10 @@ export type CreateRouteDraftInput = Schemas['CreateRouteDraftRequest'];
 export type ReplaceRouteDraftInput = Schemas['ReplaceRouteDraftRequest'];
 export type RouteActivation = Schemas['RouteActivationResponse'];
 export type RouteRetire = Schemas['RouteRetireResponse'];
+export type BatchRouteConflictPolicy = Schemas['BatchRouteConflictPolicy'];
+export type BatchCreateRoutesInput = Schemas['BatchCreateRoutesRequest'];
+export type BatchCreateRoutesResponse = Schemas['BatchCreateRoutesResponse'];
+export type BatchSkippedRoute = Schemas['BatchSkippedRoute'];
 
 export async function listRouteDraftPage(cursor?: string, signal?: AbortSignal): Promise<CursorPage<RouteDraft>> {
   const page = unwrapPage(
@@ -34,6 +38,15 @@ export async function getRouteDraft(id: string, signal?: AbortSignal): Promise<R
 
 export async function createRoute(input: CreateRouteDraftInput, requestId: string) {
   return unwrap(await apiClient.POST('/api/v1/routes', { params: { header: createHeaders(requestId) }, body: input }));
+}
+
+export async function createRoutesBatch(
+  input: BatchCreateRoutesInput,
+  requestId: string
+): Promise<BatchCreateRoutesResponse> {
+  return unwrap(
+    await apiClient.POST('/api/v1/routes/batch', { params: { header: createHeaders(requestId) }, body: input })
+  );
 }
 
 export async function updateRoute(

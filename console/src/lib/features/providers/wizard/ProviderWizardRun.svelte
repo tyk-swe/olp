@@ -17,6 +17,15 @@
   import ProviderConnectorForm from '#lib/features/providers/configuration/ProviderConnectorForm.svelte';
   import GrantEnrollmentPanel from '#lib/features/providers/credentials/GrantEnrollmentPanel.svelte';
   import ProviderValidationIssues from '#lib/features/providers/ProviderValidationIssues.svelte';
+  import BulkRoutePublishPanel from '#lib/features/routes/BulkRoutePublishPanel.svelte';
+  import type { BatchRouteConflictPolicy } from '#lib/features/routes/api.js';
+  import {
+    defaultSlugForModel,
+    formatBulkPublishSummary,
+    validateBulkSlugs,
+    type BulkPublishCandidate,
+    type SlugFormat
+  } from '#lib/features/routes/bulkPublish.js';
   import { useProviderWizard } from './wizard.svelte.js';
 
   let { copyFrom, onAddAnother }: { copyFrom: string | null; onAddAnother: () => void } = $props();
@@ -24,20 +33,25 @@
   const access = useRole();
   const wizard = useProviderWizard(untrack(() => copyFrom));
   const { operation, saved, form, connection, models, activation } = wizard;
+  const selectedModels = $derived(saved.items.filter((model) => models.selection.has(model.id)));
+  const single = $derived(wizard.canPublish && selectedModels.length === 1 ? selectedModels[0] : undefined);
+  const bulk = $derived(wizard.canPublish && selectedModels.length >= 2);
+  const hasPublishedRoutes = $derived(Boolean(activation.published || activation.publishedBatch));
+  const primaryPublishedSlug = $derived(activation.published || activation.publishedBatch?.created[0] || null);
   const overview = createQuery(() => ({
     queryKey: overviewKeys.summary(),
     queryFn: ({ signal }) => getOverview(signal),
-    enabled: wizard.complete && Boolean(activation.published) && access.allows('GET /api/v1/overview')
+    enabled: wizard.complete && hasPublishedRoutes && access.allows('GET /api/v1/overview')
   }));
   const canCreateKey = $derived(access.allows('POST /api/v1/api-keys'));
   const canTestPlayground = $derived(access.allows('POST /api/v1/playground'));
   const publishedHandoff = $derived.by(() => {
-    if (!activation.published) return null;
+    if (!hasPublishedRoutes) return null;
     if (overview.data?.usable_api_key) {
-      return canTestPlayground
+      return canTestPlayground && primaryPublishedSlug
         ? {
             label: 'Test in Playground',
-            href: `${resolve('playground')}?route=${encodeURIComponent(activation.published)}`
+            href: `${resolve('playground')}?route=${encodeURIComponent(primaryPublishedSlug)}`
           }
         : null;
     }
@@ -46,13 +60,52 @@
     }
     return null;
   });
-  const single = $derived(
-    wizard.canPublish && models.selection.size === 1
-      ? saved.items.find((model) => models.selection.has(model.id))
-      : undefined
-  );
   const suggested = $derived(single?.upstream_model);
   let slug = $derived(suggested && validRouteSlug(suggested) ? suggested : '');
+  let slugFormat = $state<SlugFormat>('provider_prefix');
+  let conflictPolicy = $state<BatchRouteConflictPolicy>('skip_existing');
+  let customSlugs = $state<Record<string, string>>({});
+
+  const bulkCandidates = $derived<BulkPublishCandidate[]>(
+    selectedModels.map((model) => ({
+      id: model.id,
+      providerId: saved.provider?.id ?? '',
+      providerName: saved.provider?.name ?? '',
+      providerKind: saved.provider?.configuration.kind,
+      upstreamModel: model.upstream_model,
+      displayName: model.display_name,
+      operations: [...new Set(model.capabilities.map((capability) => capability.operation))],
+      projectId: saved.provider?.project_id ?? null
+    }))
+  );
+
+  const bulkSlugs = $derived(
+    Object.fromEntries(
+      bulkCandidates.map((candidate) => [
+        candidate.id,
+        candidate.id in customSlugs
+          ? customSlugs[candidate.id]
+          : defaultSlugForModel(candidate.upstreamModel, slugFormat, candidate.providerName, candidate.providerKind)
+      ])
+    )
+  );
+
+  const bulkEntries = $derived(
+    bulkCandidates.map((candidate) => ({ id: candidate.id, slug: bulkSlugs[candidate.id] ?? '' }))
+  );
+
+  const bulkErrors = $derived(validateBulkSlugs(bulkEntries));
+  const bulkValid = $derived(bulkEntries.length >= 2 && Object.keys(bulkErrors).length === 0);
+
+  function changeSlugFormat(next: SlugFormat) {
+    slugFormat = next;
+    customSlugs = {};
+  }
+
+  function editBulkSlug(id: string, value: string) {
+    customSlugs = { ...customSlugs, [id]: value };
+  }
+
   let activatingWithSlug = $state(false);
   $effect(() => {
     if (!wizard.busy) activatingWithSlug = false;
@@ -63,11 +116,20 @@
 {#if wizard.complete}
   <section class="card completion stack">
     <h1>Provider activated</h1>
-    {#if activation.published}
+    {#if activation.publishedBatch}
+      <p>{formatBulkPublishSummary(activation.publishedBatch)}</p>
+      {#if activation.publishedBatch.skipped.length > 0}
+        <p class="muted">
+          Skipped existing slugs:
+          {#each activation.publishedBatch.skipped as item, index (item.slug)}{#if index > 0},
+            {/if}<code>{item.slug}</code>{/each}.
+        </p>
+      {/if}
+    {:else if activation.published}
       <p>Route <code>{activation.published}</code> is published. Use this model name with an authorized key.</p>
     {:else}<p>{saved.provider?.name} is ready to use.</p>{/if}
     <div class="form-actions">
-      {#if activation.published}
+      {#if hasPublishedRoutes}
         {#if publishedHandoff}
           <a class="button button-primary" href={publishedHandoff.href}>{publishedHandoff.label}</a>
         {/if}
@@ -169,7 +231,7 @@
           {/if}
         </QueryView>
       {:else if wizard.step === 2 && saved.provider}
-        <section class="card completion stack">
+        <section class="card completion stack" class:bulk-card={bulk && !models.needsRefresh}>
           {#if models.needsRefresh}
             <Callout tone="danger">
               The discovered models could not be loaded.
@@ -181,6 +243,35 @@
                   Retry
                 </Button>{/snippet}
             </Callout>
+          {:else if bulk}
+            <div class="bulk-workspace">
+              <div class="bulk-column stack">
+                <h2>Discovered models</h2>
+                <ProviderModelList
+                  items={saved.items}
+                  busy={Boolean(wizard.busy || activation.pending)}
+                  busyAction={wizard.busy}
+                  selection={models.selection}
+                  select={models.select}
+                  bind:manualNames={models.manualNames}
+                  error={operation.fieldErrors.manualModelNames}
+                  hint={models.hint}
+                  declare={models.declare}
+                />
+              </div>
+              <div class="bulk-column">
+                <BulkRoutePublishPanel
+                  candidates={bulkCandidates}
+                  slugs={bulkSlugs}
+                  {slugFormat}
+                  bind:conflictPolicy
+                  errors={bulkErrors}
+                  busy={Boolean(wizard.busy)}
+                  onFormatChange={changeSlugFormat}
+                  onSlugChange={editBulkSlug}
+                />
+              </div>
+            </div>
           {:else}
             <ProviderModelList
               items={saved.items}
@@ -215,7 +306,7 @@
               Back
             </Button>
             <Button
-              variant={single ? 'secondary' : 'primary'}
+              variant={single || bulk ? 'secondary' : 'primary'}
               onclick={() => {
                 activatingWithSlug = false;
                 void activation.activate();
@@ -237,6 +328,18 @@
               >
                 {activation.activated ? 'Retry publication' : 'Activate & publish'}
               </Button>
+            {:else if bulk && !models.needsRefresh}
+              <Button
+                variant="primary"
+                busy={wizard.busy === 'activate' && activatingWithSlug}
+                onclick={() => {
+                  activatingWithSlug = true;
+                  void activation.activate({ entries: bulkEntries, conflictPolicy });
+                }}
+                disabled={Boolean(wizard.busy || !bulkValid)}
+              >
+                {activation.activated ? 'Retry publication' : `Activate & publish ${bulkCandidates.length} routes`}
+              </Button>
             {/if}
           </div>
         </section>
@@ -248,6 +351,29 @@
 <style>
   .completion {
     padding: var(--pad-card);
+  }
+  .bulk-workspace {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1.5rem;
+  }
+  .bulk-column {
+    min-width: 0;
+  }
+  .bulk-column:last-child {
+    padding-left: 1.5rem;
+    border-left: 1px solid var(--border-hairline);
+  }
+  @media (max-width: 56rem) {
+    .bulk-workspace {
+      grid-template-columns: 1fr;
+    }
+    .bulk-column:last-child {
+      padding-top: 1.25rem;
+      padding-left: 0;
+      border-top: 1px solid var(--border-hairline);
+      border-left: 0;
+    }
   }
   .step-progress {
     display: none;
