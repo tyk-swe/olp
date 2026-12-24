@@ -42,5 +42,5 @@ it('reports each refused value at the input that holds it', async () => {
   await eventually(() => expect(document.activeElement).toBe(metadata));
   expect(reportedError(metadata)).toBe('Import one SAML 2.0 IdP descriptor.');
   expect(reportedError(mappings)).toBeUndefined();
-  expect(target.querySelector('[role="alert"]')).toBeNull();
+  expect(target.querySelector('[role="alert"]:not(.field-error)')).toBeNull();
 });

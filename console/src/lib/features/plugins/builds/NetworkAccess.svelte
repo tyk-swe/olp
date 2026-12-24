@@ -3,6 +3,7 @@
   import Button from '#lib/components/Button.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import Callout from '#lib/components/Callout.svelte';
+  import FieldError from '#lib/components/FieldError.svelte';
   import FormActions from '#lib/components/FormActions.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import { useMutation } from '#lib/editing/action.svelte.js';
@@ -32,6 +33,8 @@
     busy: boolean;
     disabled?: boolean;
   } = $props();
+  const id = $props.id();
+  const modeErrorId = `${id}-mode-error`;
   const action = useMutation<NetworkField>(() => refresh());
   const draft = $state(
     untrack(() => ({
@@ -53,15 +56,27 @@
 </script>
 
 <form class="stack" novalidate onsubmit={save}>
-  <fieldset class="stack" disabled={action.busy}>
+  <fieldset class="stack" disabled={action.busy} aria-describedby={action.fieldErrors.mode ? modeErrorId : undefined}>
     <legend>Network access</legend>
     <label class="check-field">
-      <input type="radio" name="mode" bind:group={draft.mode} value="allowlist" />Strict origin allowlist
+      <input
+        type="radio"
+        name="mode"
+        bind:group={draft.mode}
+        value="allowlist"
+        aria-describedby={action.fieldErrors.mode ? modeErrorId : undefined}
+      />Strict origin allowlist
     </label>
     <label class="check-field">
-      <input type="radio" name="mode" bind:group={draft.mode} value="public_https" />Allow public HTTPS
+      <input
+        type="radio"
+        name="mode"
+        bind:group={draft.mode}
+        value="public_https"
+        aria-describedby={action.fieldErrors.mode ? modeErrorId : undefined}
+      />Allow public HTTPS
     </label>
-    {#if action.fieldErrors.mode}<p class="field-error">{action.fieldErrors.mode}</p>{/if}
+    <FieldError id={modeErrorId} message={action.fieldErrors.mode} />
     {#if draft.mode === 'public_https'}
       <Callout tone="warning">
         This plugin can send data to any public HTTPS site. OLP still blocks private, loopback and metadata IP

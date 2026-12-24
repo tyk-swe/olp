@@ -48,7 +48,7 @@ it('reports each refused budget limit at the input that holds it', async () => {
   await eventually(() => expect(document.activeElement).toBe(monthly));
   expect(reportedError(monthly)).toBe('This cap is too low.');
   expect(reportedError(daily)).toBeUndefined();
-  expect(target.querySelector('[role="alert"]')).toBeNull();
+  expect(target.querySelector('[role="alert"]:not(.field-error)')).toBeNull();
   expect(writes).toHaveBeenCalledExactlyOnceWith({
     policy: { daily_cost_limit: '10', weekly_cost_limit: null, monthly_cost_limit: '20', cost_basis: 'cost' }
   });

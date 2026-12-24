@@ -5,7 +5,7 @@ import { eventually } from '#test/eventually.js';
 import { clickButton, findButton, findControl, mountWithState, setFieldValue } from '#test/mount.js';
 import PricingRevisionsPanel from './PricingRevisionsPanel.svelte';
 
-function mountPanel(operations: ManagementOperation[], pending?: Promise<void>) {
+function mountPanel(operations: ManagementOperation[], pending?: Promise<void>, failKinds = false) {
   const created = vi.fn<(body: unknown) => void>();
   serve(async (request) => {
     const path = new URL(request.url).pathname;
@@ -16,7 +16,10 @@ function mountPanel(operations: ManagementOperation[], pending?: Promise<void>) 
     }
     if (path === '/api/v1/auth/capabilities')
       return json({ local_login_enabled: true, oidc_login_enabled: false, limits_enforced: true });
-    if (path === '/api/v1/provider-kinds') return json({ items: [{ kind: 'openai', label: 'OpenAI' }] });
+    if (path === '/api/v1/provider-kinds')
+      return failKinds
+        ? problem(503, 'Capabilities unavailable')
+        : json({ items: [{ kind: 'openai', label: 'OpenAI' }] });
     if (path === '/api/v1/provider-vendors') return json([]);
     return json({ items: [], next_cursor: null });
   }, operations);
@@ -80,4 +83,17 @@ it('retries provider kinds inline when capability loading fails', async () => {
     expect(select.textContent).toContain('OpenAI');
   });
   expect(target.querySelector('[role="alert"]')).toBeNull();
+});
+
+it('announces provider capability errors as alerts linked to the provider kind select', async () => {
+  const { target } = mountPanel(['usage', 'settings'], undefined, true);
+
+  await eventually(() => {
+    const select = findControl(target, 'Provider kind', HTMLSelectElement);
+    const error = target.querySelector<HTMLElement>('.field-error[role="alert"]');
+    expect(error?.textContent).toContain('Capabilities unavailable');
+    expect(error?.id).toBeTruthy();
+    expect(select.getAttribute('aria-invalid')).toBe('true');
+    expect(select.getAttribute('aria-describedby')).toBe(error?.id);
+  });
 });

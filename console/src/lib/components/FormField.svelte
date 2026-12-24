@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
+  import FieldError from '#lib/components/FieldError.svelte';
 
   type ControlAttributes = { id: string; 'aria-invalid': 'true' | undefined; 'aria-describedby': string | undefined };
 
@@ -24,5 +25,5 @@
     'aria-describedby': [error && errorId, hint && hintId].filter(Boolean).join(' ') || undefined
   })}
   {#if hint}<small id={hintId}>{hint}</small>{/if}
-  {#if error}<p class="field-error" id={errorId}>{error}</p>{/if}
+  <FieldError id={errorId} message={error} />
 </div>
