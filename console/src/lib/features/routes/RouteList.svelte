@@ -17,12 +17,15 @@
   import { createQuery, keepPreviousData, useQueryClient } from '@tanstack/svelte-query';
   import { errorMessage } from '#lib/management/http.js';
   import { listRouteDraftPage, retireRoute } from '#lib/features/routes/api.js';
-  import { listRoutePage, routeKeys, type ActiveRoute } from '#lib/domain/routes/api.js';
+  import { listRoutePage, routeKeys, routeQueries, type ActiveRoute } from '#lib/domain/routes/api.js';
+  import { projectOptions } from '#lib/domain/projects/api.js';
   import { getOverview, overviewKeys } from '#lib/features/overview/api.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { formatDate, stateTitle } from '#lib/format.js';
   import type { RouteListState } from '#lib/features/routes/routeListState.js';
   import { routePublishHandoff } from '#lib/features/routes/routePublishHandoff.svelte.js';
+
+  const GLOBAL_PROJECT = '__global__';
 
   let { listState = $bindable() }: { listState: RouteListState } = $props();
   const access = useRole();
@@ -56,6 +59,9 @@
     }
     return { label: '', href: '', description: `Route ${published.slug} (revision ${published.revision}) is live.` };
   });
+  const filtering = $derived(
+    Boolean(listState.search.trim()) || listState.status !== 'all' || listState.project !== 'all'
+  );
 
   const drafts = createQuery(() => {
     const cursor = listState.draft.cursor;
@@ -73,6 +79,43 @@
       placeholderData: keepPreviousData
     };
   });
+  const allRoutes = createQuery(() => ({ ...routeQueries.all(), enabled: filtering }));
+  const memberships = projectOptions();
+
+  const projectFilterOptions = $derived.by(() => {
+    const byKey: Record<string, string> = {};
+    for (const project of memberships.data ?? []) {
+      byKey[project.value] = project.label;
+    }
+    for (const item of allRoutes.data ?? activeRoutes.data?.items ?? []) {
+      const key = item.project_id ?? item.project_name;
+      if (key && !(key in byKey)) {
+        byKey[key] = item.project_name ?? key;
+      }
+    }
+    return Object.entries(byKey)
+      .sort((a, b) => a[1].localeCompare(b[1]))
+      .map(([value, label]) => ({ value, label }));
+  });
+
+  const filteredRoutes = $derived.by(() => {
+    const items = allRoutes.data ?? [];
+    const query = listState.search.trim().toLowerCase();
+    return items.filter((item) => {
+      if (query && !item.slug.toLowerCase().includes(query)) return false;
+      if (listState.status !== 'all' && item.state !== listState.status) return false;
+      if (listState.project === GLOBAL_PROJECT) {
+        if (item.project_id || item.project_name) return false;
+      } else if (listState.project !== 'all') {
+        if (item.project_id !== listState.project && item.project_name !== listState.project) return false;
+      }
+      return true;
+    });
+  });
+
+  const tableQuery = $derived(filtering ? allRoutes : activeRoutes);
+  const tableRows = $derived(filtering ? filteredRoutes : activeRoutes.data?.items);
+  const tableBusy = $derived(filtering ? allRoutes.isFetching : activeRoutes.isPlaceholderData);
 
   async function retire(item: ActiveRoute) {
     if (retiring !== null) return;
@@ -122,9 +165,33 @@
   </div>
 {/if}
 {#if retireMutation.error}<div class="retire-error"><FormErrorSummary message={retireMutation.error} /></div>{/if}
+<div class="filter-bar route-filters" role="search">
+  <label class="form-field route-search">
+    <span class="sr-only">Search routes</span>
+    <input type="search" bind:value={listState.search} placeholder="Search routes…" />
+  </label>
+  <label class="form-field">
+    <span class="sr-only">Status</span>
+    <select aria-label="Status" bind:value={listState.status}>
+      <option value="all">All statuses</option>
+      <option value="active">Active</option>
+      <option value="retired">Retired</option>
+    </select>
+  </label>
+  <label class="form-field">
+    <span class="sr-only">Project</span>
+    <select aria-label="Project" bind:value={listState.project}>
+      <option value="all">All projects</option>
+      <option value={GLOBAL_PROJECT}>Installation-wide</option>
+      {#each projectFilterOptions as project (project.value)}
+        <option value={project.value}>{project.label}</option>
+      {/each}
+    </select>
+  </label>
+</div>
 <QueryTable
-  query={activeRoutes}
-  rows={activeRoutes.data?.items}
+  query={tableQuery}
+  rows={tableRows}
   key={(item) => item.id}
   label="Routes"
   loading="Loading published routes…"
@@ -138,11 +205,13 @@
     'Created by',
     { label: 'Actions', hidden: true }
   ]}
-  emptyTitle="No published routes"
-  busy={activeRoutes.isPlaceholderData}
+  emptyTitle={filtering ? 'No matching routes' : 'No published routes'}
+  busy={tableBusy}
   compact
-  emptyWhen={!activeRoutes.data?.items.length}
-  pages={{ state: listState.route, next: activeRoutes.data?.nextCursor, label: 'Published route pages' }}
+  emptyWhen={filtering ? !allRoutes.isPending && !filteredRoutes.length : !activeRoutes.data?.items.length}
+  pages={filtering
+    ? undefined
+    : { state: listState.route, next: activeRoutes.data?.nextCursor, label: 'Published route pages' }}
 >
   {#snippet row(item)}
     {@const retiringCount = retiringTargets(item.latest_revision.targets)}
@@ -175,6 +244,12 @@
         {/if}
         {#if canManage && item.state === 'active'}
           <a class="button button-secondary button-sm" href={resolve(`routes/${item.id}`)}>Edit</a>
+          <a
+            class="button button-secondary button-sm"
+            href={resolve(`routes/new?clone=${encodeURIComponent(item.id)}`)}
+          >
+            Clone
+          </a>
         {/if}
         <a class="button button-secondary button-sm" href={resolve(`routes/${item.id}/revisions`)}> History </a>
         {#if canManage && item.state === 'active'}
@@ -182,7 +257,7 @@
             variant="danger"
             small
             busy={retiring === item.id}
-            disabled={retiring !== null || activeRoutes.isPlaceholderData}
+            disabled={retiring !== null || (!filtering && activeRoutes.isPlaceholderData)}
             onclick={() => retire(item)}
           >
             {retiring === item.id ? 'Retiring…' : 'Retire'}
@@ -233,8 +308,21 @@
     margin-bottom: 0.75rem;
   }
 
+  .route-filters {
+    margin-top: 0;
+    margin-bottom: 1rem;
+    gap: 0.5rem;
+  }
+
+  .route-search {
+    flex: 1 1 15rem;
+    max-width: 24rem;
+  }
+
   .row-actions {
     display: flex;
-    gap: 0.5rem;
+    flex-wrap: nowrap;
+    justify-content: flex-end;
+    gap: 0.375rem;
   }
 </style>

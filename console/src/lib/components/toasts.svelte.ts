@@ -1,6 +1,13 @@
 export type ToastTone = 'success' | 'info' | 'warning' | 'danger';
 
-export type Toast = { readonly id: number; readonly message: string; readonly tone: ToastTone };
+export type ToastAction = { readonly label: string; readonly href: string };
+
+export type Toast = {
+  readonly id: number;
+  readonly message: string;
+  readonly tone: ToastTone;
+  readonly action?: ToastAction;
+};
 
 export type ToastHold = 'pointer' | 'focus';
 
@@ -47,10 +54,10 @@ class ToastQueue {
     if (this.items.length) this.layer += 1;
   }
 
-  push(message: string, tone: ToastTone = 'success') {
+  push(message: string, tone: ToastTone = 'success', action?: ToastAction) {
     this.#next += 1;
     const id = this.#next;
-    this.items = [...this.items, { id, message, tone }];
+    this.items = [...this.items, { id, message, tone, ...(action ? { action } : {}) }];
     if (!isAlertTone(tone) && !this.dismissOnly) {
       this.#countdowns.set(id, this.#start(id, DEFAULT_DURATION_MS));
     }
@@ -125,4 +132,5 @@ export function createToastQueue(storage?: () => ToastStorage | undefined) {
 
 export const toasts = createToastQueue();
 
-export const notify = (message: string, tone: ToastTone = 'success') => toasts.push(message, tone);
+export const notify = (message: string, tone: ToastTone = 'success', action?: ToastAction) =>
+  toasts.push(message, tone, action);

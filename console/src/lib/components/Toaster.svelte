@@ -52,6 +52,11 @@
     onfocusout={() => toasts.release(toast.id, 'focus')}
   >
     <p>{toast.message}</p>
+    {#if toast.action}
+      <a class="toast-action" href={toast.action.href} onclick={() => toasts.dismiss(toast.id)}>
+        {toast.action.label}
+      </a>
+    {/if}
     <Button variant="quiet" icon small aria-label="Dismiss" onclick={() => toasts.dismiss(toast.id)}>
       <NavIcon name="close" size={14} />
     </Button>
@@ -72,7 +77,7 @@
     position: fixed;
     z-index: 60;
     inset: auto 1rem 1rem auto;
-    width: min(calc(100% - 2rem), 24rem);
+    width: min(calc(100% - 2rem), 28rem);
     margin: 0;
     padding: 0;
     border: 0;
@@ -152,6 +157,22 @@
     min-width: 0;
     flex: 1;
     overflow-wrap: anywhere;
+  }
+
+  .toast-action {
+    flex: none;
+    color: var(--foreground);
+    font-size: var(--text-control-sm);
+    font-weight: 500;
+    text-decoration: underline;
+    text-underline-offset: 0.25rem;
+    white-space: nowrap;
+  }
+
+  @media (hover: hover) {
+    .toast-action:hover {
+      color: var(--foreground-muted);
+    }
   }
 
   @media (forced-colors: active) {
