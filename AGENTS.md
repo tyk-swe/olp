@@ -11,7 +11,7 @@ Run all commands from the repository root. See [`CONTRIBUTING.md`](CONTRIBUTING.
 | Command | Purpose |
 | --- | --- |
 | `make check` | Baseline static and unit gate (`check-contracts`, `check-go`, `check-console`, `check-scripts`, `test-unit`) without rewriting tracked files |
-| `make check-go` | Check indexed plugin digests, Go formatting, `go vet`, and `golangci-lint` |
+| `make check-go` | Check indexed plugin digests, Go formatting, `go vet`, and `golangci-lint` (including `modernize` per `.golangci.yml`, with `embedlit` and `newexpr` disabled and `omitzero` excluded on `plugin/abi/abi.go`) |
 | `make check-console` | Generate ignored console types, then check Prettier formatting, TypeScript/Svelte types, and ESLint (fails on warnings) |
 | `make check-contracts` | Verify all tracked generated contracts match fresh outputs |
 | `make check-scripts` | Run `shellcheck -x` across all `.sh` files under `scripts/` and all hooks under `.githooks/` (requires `shellcheck` on `PATH`; path-gated in CI by `scripts`: `scripts/**`, `.githooks/**`, `Makefile`, `.github/workflows/ci.yml`) |
@@ -59,7 +59,7 @@ These CI checks in [`.github/workflows/ci.yml`](.github/workflows/ci.yml) run ou
 | `zizmor` (`zizmorcore/zizmor-action`) | `workflows` (`.github/**`) | Static security analysis for GitHub Actions workflows |
 | `actionlint` (`raven-actions/actionlint`) | `workflows` (`.github/**`) | Static syntax, expression, and inline `shellcheck` validation for GitHub Actions workflows (run `actionlint` locally with `shellcheck` on `PATH`; config in `.github/actionlint.yaml`) |
 
-The `code` filter matches `**` excluding `**/*.md`, `docs/**`, `LICENSE`, `NOTICE`, `skills-lock.json`, `.agents/**`, `.claude/**`, `.devin/**`, `.github/CODEOWNERS`, `.github/ISSUE_TEMPLATE/**`, and `.github/dependabot.yml`, and gates `check-go`, `check-console`, `test-unit-go`, `test-unit-console`, `test-integration`, `test-e2e-api`, `test-e2e-browser`, `contracts`, and `build`. Markdown changes outside `.github/` generally skip these jobs. The `contracts_docs` filter runs `contracts` for `docs/operate/deployment.md` and `console_docs` runs `check-console` for `console/**/*.md`. The `metrics_docs` filter runs `test-unit-go` for `docs/operate/observability.md` and `deploy/helm/templates/monitoring.yaml`, and `guardrails_docs` runs `test-unit-go` for `docs/use/guardrails.md`. Verify links, commands, and paths directly.
+The `code` filter matches `**` excluding `**/*.md`, `docs/**`, `LICENSE`, `NOTICE`, `skills-lock.json`, `.agents/**`, `.claude/**`, `.devin/**`, `.github/CODEOWNERS`, `.github/ISSUE_TEMPLATE/**`, and `.github/dependabot.yml`, and gates `check-go`, `check-console`, `test-unit-go`, `test-unit-console`, `test-integration`, `test-e2e-api`, `test-e2e-browser`, `contracts`, and `build`. Markdown changes outside `.github/` generally skip these jobs. The `scripts` filter (`scripts/**`, `.githooks/**`, `Makefile`, `.github/workflows/ci.yml`) gates `check-scripts`. The `contracts_docs` filter runs `contracts` for `docs/operate/deployment.md` and `console_docs` runs `check-console` for `console/**/*.md`. The `metrics_docs` filter runs `test-unit-go` for `docs/operate/observability.md` and `deploy/helm/templates/monitoring.yaml`, and `guardrails_docs` runs `test-unit-go` for `docs/use/guardrails.md`. Verify links, commands, and paths directly.
 
 ## Local Git hooks and verification
 
