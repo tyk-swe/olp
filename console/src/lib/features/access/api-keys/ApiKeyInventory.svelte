@@ -606,7 +606,7 @@
     border: 1px solid var(--border-strong);
     border-radius: var(--radius-card);
     background: var(--surface-raised);
-    box-shadow: var(--shadow-sm, 0 1px 2px rgb(0 0 0 / 0.06));
+    box-shadow: var(--shadow-popover);
   }
 
   .bulk-actions-primary {

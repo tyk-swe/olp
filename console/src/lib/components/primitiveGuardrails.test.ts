@@ -1,7 +1,37 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { join, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { ESLint } from 'eslint';
 import { describe, expect, it } from 'vitest';
 
 const eslint = new ESLint({ cwd: process.cwd() });
+const srcRoot = fileURLToPath(new URL('../..', import.meta.url));
+const tokensPath = fileURLToPath(new URL('../../styles/tokens.css', import.meta.url));
+
+// Runtime-injected or parent-scoped custom properties that are intentionally
+// not declared in tokens.css.
+const runtimeOrScopedCustomProperties = new Set([
+  '--brand-fill',
+  '--brand-fill-hover',
+  '--brand-foreground',
+  '--brand-on-dark',
+  '--indicator-x',
+  '--indicator-w',
+  '--sidebar-identity-inset'
+]);
+
+function collectStyleSources(dir: string): string[] {
+  const results: string[] = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const fullPath = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      results.push(...collectStyleSources(fullPath));
+    } else if (entry.name.endsWith('.css') || entry.name.endsWith('.svelte')) {
+      results.push(fullPath);
+    }
+  }
+  return results;
+}
 
 async function ruleIds(source: string, filePath: string): Promise<string[]> {
   const [result] = await eslint.lintText(source, { filePath });
@@ -9,7 +39,7 @@ async function ruleIds(source: string, filePath: string): Promise<string[]> {
 }
 
 describe('CRUD primitive ESLint guardrails', () => {
-  it('rejects raw tables, badges, text-buttons, textareas, and selects in feature components', async () => {
+  it('rejects raw tables, badges, text-buttons, textareas, selects, and switches in feature components', async () => {
     const filePath = 'src/lib/features/example/Sample.svelte';
 
     expect(await ruleIds('<table class="data-table"><tbody><tr><td>x</td></tr></tbody></table>', filePath)).toContain(
@@ -29,6 +59,9 @@ describe('CRUD primitive ESLint guardrails', () => {
     expect(await ruleIds('<select><option value="a">A</option></select>', filePath)).toContain(
       'primitives/no-raw-select'
     );
+    expect(await ruleIds('<button type="button" role="switch" aria-checked="false"></button>', filePath)).toContain(
+      'primitives/no-raw-switch'
+    );
   });
 
   it('allows raw HTML primitives inside shared components', async () => {
@@ -39,8 +72,34 @@ describe('CRUD primitive ESLint guardrails', () => {
       <button type="button" class="text-button">Edit</button>
       <textarea rows="3"></textarea>
       <select><option value="a">A</option></select>
+      <button type="button" role="switch" aria-checked="false"></button>
     `;
     const ids = await ruleIds(source, filePath);
     expect(ids.filter((id) => id.startsWith('primitives/'))).toEqual([]);
+  });
+});
+
+describe('design token guardrails', () => {
+  it('verifies every var(--...) reference resolves to a token declared in tokens.css', () => {
+    const tokensCss = readFileSync(tokensPath, 'utf8');
+    const declaredTokens = new Set([...tokensCss.matchAll(/(--[a-zA-Z0-9-]+)\s*:/g)].map((match) => match[1]));
+
+    const undeclared: string[] = [];
+    for (const filePath of collectStyleSources(srcRoot)) {
+      const content = readFileSync(filePath, 'utf8');
+      const localDeclarations = new Set([...content.matchAll(/(--[a-zA-Z0-9-]+)\s*:/g)].map((match) => match[1]));
+      for (const match of content.matchAll(/var\(\s*(--[a-zA-Z0-9-]+)/g)) {
+        const token = match[1];
+        if (
+          !declaredTokens.has(token) &&
+          !localDeclarations.has(token) &&
+          !runtimeOrScopedCustomProperties.has(token)
+        ) {
+          undeclared.push(`${relative(srcRoot, filePath)}: ${token}`);
+        }
+      }
+    }
+
+    expect(undeclared).toEqual([]);
   });
 });
