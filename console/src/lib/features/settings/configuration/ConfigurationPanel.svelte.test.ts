@@ -239,6 +239,68 @@ it('shows server YAML syntax error with line context instead of invalid JSON in 
   expect(target.querySelector('[role="alert"]')?.textContent).not.toContain('not valid JSON');
 });
 
+it('keeps the file picker keyboard-focusable when enabled, unfocusable while busy, and working for uploads', async () => {
+  const pending = Promise.withResolvers<Response>();
+  serve(
+    (request) => {
+      const path = new URL(request.url).pathname;
+      if (path === '/api/v1/configuration/plan') return pending.promise;
+      return json({});
+    },
+    ['read', 'configure']
+  );
+
+  const { target } = mountWithState(ConfigurationPanel, {}, { attach: true });
+  const trigger = target.querySelector('label.file-trigger');
+  const uploadInput = trigger?.querySelector('input[type="file"]') as HTMLInputElement | null;
+  expect(trigger).not.toBeNull();
+  expect(uploadInput).not.toBeNull();
+  expect(uploadInput!.disabled).toBe(false);
+
+  uploadInput!.focus();
+  expect(document.activeElement).toBe(uploadInput);
+  expect(trigger!.contains(document.activeElement)).toBe(true);
+
+  const artifact = findControl(target, 'Artifact', HTMLTextAreaElement);
+  setFieldValue(
+    artifact,
+    JSON.stringify({
+      api_version: 'openllmproxy.dev/config/v2',
+      projects: [],
+      providers: [],
+      routes: [],
+      pricing: null
+    })
+  );
+  clickButton(target, 'Plan');
+  await eventually(() => expect(uploadInput!.disabled).toBe(true));
+
+  uploadInput!.blur();
+  uploadInput!.focus();
+  expect(document.activeElement).not.toBe(uploadInput);
+
+  pending.resolve(json({ digest: 'plan-digest', actions: [], blockers: [], conflicts: [] }));
+  await eventually(() => expect(uploadInput!.disabled).toBe(false));
+
+  uploadInput!.focus();
+  expect(document.activeElement).toBe(uploadInput);
+
+  const uploadedJSON = JSON.stringify({
+    api_version: 'openllmproxy.dev/config/v2',
+    projects: [{ id: 'uploaded-project' }],
+    providers: [],
+    routes: [],
+    pricing: null
+  });
+  const file = new File([uploadedJSON], 'config.json', { type: 'application/json' });
+  Object.defineProperty(uploadInput!, 'files', { value: [file], configurable: true });
+  uploadInput!.dispatchEvent(new Event('change', { bubbles: true }));
+
+  await eventually(() => expect(target.textContent).toContain('config.json'));
+  expect(target.textContent).toContain('Replace file (.yaml, .yml, .json)');
+  expect(artifact.value).toBe(uploadedJSON);
+});
+
 it('resolves the configuration file input accessible name from its wrapping label without aria-label override', async () => {
   serve(() => json({}), ['read', 'configure']);
 
