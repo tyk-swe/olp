@@ -2,6 +2,7 @@
   import EntityPicker from '#lib/components/EntityPicker.svelte';
   import FormActions from '#lib/components/FormActions.svelte';
   import FormField from '#lib/components/FormField.svelte';
+  import InlineQueryError from '#lib/components/InlineQueryError.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import { providerOptions, type ProviderKind, type ProviderVendor } from '#lib/domain/providers/api.js';
@@ -15,9 +16,7 @@
     canEdit,
     busy,
     limitsEnforced,
-    kindsPending,
-    kindsError,
-    kinds,
+    kindsQuery,
     vendors,
     onSubmit
   }: {
@@ -25,9 +24,14 @@
     canEdit: boolean;
     busy: boolean;
     limitsEnforced: boolean;
-    kindsPending: boolean;
-    kindsError: boolean;
-    kinds: { kind: ProviderKind; label: string }[];
+    kindsQuery: {
+      isPending: boolean;
+      isError: boolean;
+      isFetching?: boolean;
+      error: unknown;
+      data?: { kind: ProviderKind; label: string }[];
+      refetch: () => Promise<unknown>;
+    };
     vendors: ProviderVendor[];
     onSubmit: (event: SubmitEvent) => void;
   } = $props();
@@ -45,14 +49,16 @@
           onchange={() => {
             form.vendorId = '';
           }}
-          disabled={!canEdit || kindsPending || kindsError}
+          disabled={!canEdit || kindsQuery.isPending || kindsQuery.isError}
         >
-          {#each kinds as option (option.kind)}<option value={option.kind}>{option.label}</option>{/each}
+          {#each kindsQuery.data ?? [] as option (option.kind)}<option value={option.kind}>
+              {option.label}
+            </option>{/each}
         </select>
-        {#if kindsPending}<small>Loading provider capabilities…</small>
-        {:else if kindsError}<small class="inline-problem">
-            Provider capabilities are unavailable; pricing changes are disabled.
-          </small>{/if}
+        {#if kindsQuery.isPending}<small>Loading provider capabilities…</small>
+        {:else if kindsQuery.isError}
+          <InlineQueryError query={kindsQuery} />
+        {/if}
       {/snippet}
     </FormField>
     <SelectField
@@ -93,7 +99,7 @@
     submit="Create pricing revision"
     busyLabel="Creating…"
     {busy}
-    disabled={!canEdit || !limitsEnforced || !form.providerKind || kindsError}
+    disabled={!canEdit || !limitsEnforced || !form.providerKind || kindsQuery.isError}
   />
 </form>
 

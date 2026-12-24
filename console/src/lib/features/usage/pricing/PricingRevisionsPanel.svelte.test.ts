@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { json, serve } from '#lib/session/test/transport.js';
+import { json, problem, serve } from '#lib/session/test/transport.js';
 import type { ManagementOperation } from '#lib/management/requirements.js';
 import { eventually } from '#test/eventually.js';
 import { clickButton, findButton, findControl, mountWithState, setFieldValue } from '#test/mount.js';
@@ -45,4 +45,39 @@ it('keeps a tool fee edited after the submitted revision was sent', async () => 
   response.resolve();
   await eventually(() => expect(findButton(target, submit)?.disabled).toBe(false));
   expect(fee().value).toBe('0.02');
+});
+
+it('retries provider kinds inline when capability loading fails', async () => {
+  let attempts = 0;
+  serve(
+    (request) => {
+      const path = new URL(request.url).pathname;
+      if (path === '/api/v1/auth/capabilities')
+        return json({ local_login_enabled: true, oidc_login_enabled: false, limits_enforced: true });
+      if (path === '/api/v1/provider-kinds') {
+        attempts += 1;
+        if (attempts === 1) return problem(500, 'Capabilities service down');
+        return json({ items: [{ kind: 'openai', label: 'OpenAI' }] });
+      }
+      if (path === '/api/v1/provider-vendors') return json([]);
+      return json({ items: [], next_cursor: null });
+    },
+    ['usage', 'settings']
+  );
+
+  const { target } = mountWithState(PricingRevisionsPanel, {}, { attach: true });
+  const select = findControl(target, 'Provider kind', HTMLSelectElement);
+
+  await eventually(() => {
+    expect(target.querySelector('[role="alert"]')?.textContent).toContain('Capabilities service down');
+  });
+  expect(select.disabled).toBe(true);
+
+  clickButton(target, 'Retry');
+
+  await eventually(() => {
+    expect(select.disabled).toBe(false);
+    expect(select.textContent).toContain('OpenAI');
+  });
+  expect(target.querySelector('[role="alert"]')).toBeNull();
 });
