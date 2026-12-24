@@ -9,7 +9,8 @@ are unqualified.
 
 Run commands from the repository root. The development stack uses Docker
 Compose and Python 3. Dependency, end-to-end and image scripts use `jq` and
-`curl`. [Backup and restore](docs/operate/operations.md#backup-and-restore)
+`curl`, and `make check` / `make check-scripts` require `shellcheck` on `PATH`.
+[Backup and restore](docs/operate/operations.md#backup-and-restore)
 use PostgreSQL 19 clients for the bundled database. Code-mode fixture
 qualification also needs [the sandbox and pinned clients](docs/develop/qualification.md#code-mode-qualification).
 
@@ -24,7 +25,7 @@ qualification also needs [the sandbox and pinned clients](docs/develop/qualifica
 | `make check-contracts` | Compare all tracked contracts with temporary generated outputs |
 | `make check-scripts` | Run `shellcheck -x` on `.sh` files under `scripts/` and hooks under `.githooks/` |
 | `make test` | Every test tier with the cheapest first, in [tests/README.md](tests/README.md) |
-| `make test-unit` | Go and console unit tests, which need no services, in [tests/README.md](tests/README.md#unit-tier) |
+| `make test-unit` | Go, console, and script unit tests, which need no services, in [tests/README.md](tests/README.md#unit-tier) |
 | `make test-integration` | Tests against PostgreSQL and Valkey in disposable Docker containers, in [tests/README.md](tests/README.md#integration-tier) |
 | `make test-e2e` | API journeys against the real binary and browser journeys against the built console, in [tests/README.md](tests/README.md#end-to-end-tier) |
 | `make test-fuzz` | Generate inputs for each [Go fuzz target](tests/README.md#go-fuzzing) for 10 seconds by default |
@@ -144,7 +145,10 @@ contract, script, and unit test verification.
 
 `make lint` checks the whole tree for unchecked error returns, unclosed HTTP
 response bodies, discarded database rows, unchecked row iteration errors, error
-wrapping, staticcheck rules and, outside test code, unchecked type assertions.
+wrapping, staticcheck rules, `modernize` checks (configured in `.golangci.yml`
+with `embedlit` and `newexpr` disabled, and `omitzero` excluded on
+`plugin/abi/abi.go` so signed WASM plugin digests stay stable), and, outside
+test code, unchecked type assertions.
 
 Place Go unit tests beside their feature as `*_test.go`, console unit tests
 as Vitest `*.test.ts` in the `unit` project, and reactive Svelte tests as
@@ -229,15 +233,20 @@ separately in the nonroot distroless image.
 
 Platform digests form separate candidate indexes for OLP and its provider
 runner. [Packaged image qualification](scripts/qualify-image.sh) uses the
-candidate OLP digest and the matching runner image. A manual workflow dispatch
-qualifies the candidates without publishing a release. After all gates pass,
-a `v0.*` tag push promotes both images as `:<version>` without rebuilding.
-The newest release in each minor series also gets the `:<major>.<minor>` alias.
+candidate OLP digest and the matching runner image, running Trivy vulnerability
+and SPDX inventory scans across both the server and runner images. A manual
+workflow dispatch qualifies the candidates without publishing a release. After
+all gates pass, a `v0.*` tag push attests and promotes both images as
+`:<version>` without rebuilding, and publishes the Helm chart,
+`management.json`, signed catalog and plugin assets, and `SHA256SUMS` release
+checksums with build provenance attestations. The newest release in each minor
+series also gets the `:<major>.<minor>` alias.
 
 Provider, protocol and media reviews must cover native conformance, refused or
 lossy semantics, body, time and admission limits, pricing and missing usage,
 cancellation, privacy, SDK pins and recovery or credential-reference effects.
 Publish the generated management OpenAPI contract and record deliberate 0.x
-breaking changes in the [changelog](CHANGELOG.md). Weekly scans retain
-digest-specific released-image reports, and findings are triaged through the
+breaking changes in the [changelog](CHANGELOG.md). Weekly scans run Trivy and
+SPDX checks across both the released server and runner images, retain
+digest-specific reports, and findings are triaged through the
 [security policy](SECURITY.md).
