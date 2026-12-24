@@ -263,8 +263,11 @@ With `OLP_EGRESS_STRICT=true`, the policy requires HTTPS for hosts outside
 `OLP_PROVIDER_EGRESS_ALLOW_HTTP_HOSTS` and blocks non-public addresses outside
 `OLP_PROVIDER_EGRESS_ALLOW_CIDRS`. The resolver filters out disallowed
 addresses and fails if none remain. Standard clients ignore environment proxies
-in this mode and revalidate redirect destinations. Processes log a warning
-when strict mode has exceptions.
+in this mode and revalidate redirect destinations. Explicit provider proxies
+reject `socks5h://` URLs and pin HTTP CONNECT and SOCKS5 tunnel targets to
+locally resolved IP literals to prevent remote DNS bypass, while TLS still
+verifies the original hostname via SNI. Processes log a warning when strict
+mode has exceptions.
 The shared HTTP client stops at the tenth redirect. Raw provider connections
 return the redirect response to their caller.
 

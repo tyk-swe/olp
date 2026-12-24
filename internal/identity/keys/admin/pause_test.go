@@ -29,3 +29,22 @@ func TestPauseAndResumeDecisions(t *testing.T) {
 		})
 	}
 }
+
+func TestPauseChangeEvents(t *testing.T) {
+	t.Parallel()
+	if pauseKey.event != auditActionPause {
+		t.Errorf("pauseKey.event = %q, want %q", pauseKey.event, auditActionPause)
+	}
+	if pauseKey.event != "api_key.pause" {
+		t.Errorf("pauseKey.event = %q, want %q", pauseKey.event, "api_key.pause")
+	}
+	if resumeKey.event != auditActionResume {
+		t.Errorf("resumeKey.event = %q, want %q", resumeKey.event, auditActionResume)
+	}
+	if resumeKey.event != "api_key.resume" {
+		t.Errorf("resumeKey.event = %q, want %q", resumeKey.event, "api_key.resume")
+	}
+	if auditActionRevoke != "api_key.revoke" {
+		t.Errorf("auditActionRevoke = %q, want %q", auditActionRevoke, "api_key.revoke")
+	}
+}

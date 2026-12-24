@@ -1,6 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { json, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
+import { accessibleName, labelContentNameMismatches, visibleLabel } from '#test/a11y.js';
 import { clickButton, findButton, findControl, mountWithState, setFieldValue } from '#test/mount.js';
 import ConfigurationPanel from './ConfigurationPanel.svelte';
 
@@ -254,7 +255,6 @@ it('keeps the file picker keyboard-focusable when enabled, unfocusable while bus
   const uploadInput = trigger?.querySelector('input[type="file"]') as HTMLInputElement | null;
   expect(trigger).not.toBeNull();
   expect(uploadInput).not.toBeNull();
-  expect(uploadInput!.getAttribute('aria-label')).toBe('Upload artifact');
   expect(uploadInput!.disabled).toBe(false);
 
   uploadInput!.focus();
@@ -299,4 +299,32 @@ it('keeps the file picker keyboard-focusable when enabled, unfocusable while bus
   await eventually(() => expect(target.textContent).toContain('config.json'));
   expect(target.textContent).toContain('Replace file (.yaml, .yml, .json)');
   expect(artifact.value).toBe(uploadedJSON);
+});
+
+it('resolves the configuration file input accessible name from its wrapping label without aria-label override', async () => {
+  serve(() => json({}), ['read', 'configure']);
+
+  const { target } = mountWithState(ConfigurationPanel, {}, { attach: true });
+  const uploadInput = target.querySelector<HTMLInputElement>('input[type="file"]');
+  expect(uploadInput).not.toBeNull();
+  expect(uploadInput!.getAttribute('aria-label')).toBeNull();
+  expect(visibleLabel(uploadInput!)).toBe('Choose file');
+  expect(accessibleName(uploadInput!)).toBe('Choose file');
+  expect(labelContentNameMismatches(target)).toEqual([]);
+
+  const validJson = JSON.stringify({
+    api_version: 'openllmproxy.dev/config/v2',
+    projects: [],
+    providers: [],
+    routes: [],
+    pricing: null
+  });
+  const file = new File([validJson], 'config.json', { type: 'application/json' });
+  Object.defineProperty(uploadInput!, 'files', { value: [file], configurable: true });
+  uploadInput!.dispatchEvent(new Event('change', { bubbles: true }));
+
+  await eventually(() => expect(visibleLabel(uploadInput!)).toBe('Replace file (.yaml, .yml, .json)'));
+  expect(uploadInput!.getAttribute('aria-label')).toBeNull();
+  expect(accessibleName(uploadInput!)).toBe('Replace file (.yaml, .yml, .json)');
+  expect(labelContentNameMismatches(target)).toEqual([]);
 });

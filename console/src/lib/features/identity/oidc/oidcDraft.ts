@@ -1,23 +1,6 @@
-import { formProblem, validated, type Validation } from '#lib/editing/validation.js';
-import { isFixedRole, type FixedRole } from '#lib/session/authorization.js';
+import { validated, type Validation } from '#lib/editing/validation.js';
+import { parseRoleMappingJson } from '../roleMappings';
 import type { OidcConfiguration, OidcConfigurationInput } from './api';
-
-type RoleMapping = { claim_value: string; role: FixedRole };
-
-function parseRoleMappings(value: string): Validation<RoleMapping[], never> {
-  const mappings: RoleMapping[] = [];
-  for (const raw of value.split('\n')) {
-    const line = raw.trim();
-    if (!line) continue;
-    const separator = line.lastIndexOf('=');
-    if (separator < 1) return formProblem(`Mapping “${line}” must use claim-value=role.`);
-    const claim_value = line.slice(0, separator).trim();
-    const role = line.slice(separator + 1).trim();
-    if (!isFixedRole(role)) return formProblem(`Mapping “${line}” has an invalid fixed role.`);
-    mappings.push({ claim_value, role });
-  }
-  return { ok: true, value: mappings };
-}
 
 export type OidcDraft = {
   discoveryUrl: string;
@@ -47,10 +30,6 @@ export const oidcServerFields: Readonly<Record<string, OidcField>> = {
   group_role_mappings: 'groupMappings'
 };
 
-function mappingLines(mappings: OidcConfiguration['email_role_mappings']) {
-  return mappings.map((mapping) => `${mapping.claim_value}=${mapping.role}`).join('\n');
-}
-
 export function oidcDraft(saved?: OidcConfiguration | null): OidcDraft {
   return {
     discoveryUrl: saved?.discovery_url ?? '',
@@ -62,8 +41,8 @@ export function oidcDraft(saved?: OidcConfiguration | null): OidcDraft {
     emailClaim: saved?.email_claim ?? 'email',
     groupsClaim: saved?.groups_claim ?? 'groups',
     defaultRole: saved ? (saved.default_role ?? '') : 'viewer',
-    emailMappings: mappingLines(saved?.email_role_mappings ?? []),
-    groupMappings: mappingLines(saved?.group_role_mappings ?? [])
+    emailMappings: JSON.stringify(saved?.email_role_mappings ?? [], null, 2),
+    groupMappings: JSON.stringify(saved?.group_role_mappings ?? [], null, 2)
   };
 }
 
@@ -71,14 +50,14 @@ export function validateOidc(draft: OidcDraft): Validation<OidcConfigurationInpu
   const issuer = draft.issuer.trim();
   const discoveryUrl = draft.discoveryUrl.trim();
   const clientId = draft.clientId.trim();
-  const email = parseRoleMappings(draft.emailMappings);
-  const groups = parseRoleMappings(draft.groupMappings);
+  const email = parseRoleMappingJson(draft.emailMappings);
+  const groups = parseRoleMappingJson(draft.groupMappings);
   const fieldErrors = {
     issuer: !draft.enabled || URL.canParse(issuer) ? undefined : 'Enter the issuer URL.',
     discoveryUrl: !draft.enabled || URL.canParse(discoveryUrl) ? undefined : 'Enter the discovery URL.',
     clientId: !draft.enabled || clientId ? undefined : 'Enter the client ID.',
-    emailMappings: email.ok ? undefined : email.formError,
-    groupMappings: groups.ok ? undefined : groups.formError
+    emailMappings: email.ok ? undefined : email.error,
+    groupMappings: groups.ok ? undefined : groups.error
   };
   if (!email.ok || !groups.ok) return { ok: false, fieldErrors };
   return validated<OidcConfigurationInput, OidcField>(fieldErrors, () => ({

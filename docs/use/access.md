@@ -90,6 +90,25 @@ Pausing also applies to workload agents and delegated access. Pausing either a d
 
 Rotation while paused follows the normal overlap rules and keeps the key paused, with overlap deadlines still running. Resume clears only the pause and admits secrets that are still valid under the usual expiry and revocation checks. Resuming an expired or revoked key is refused, and revocation wins over pause and resume. Pause is meant for stopping an integration temporarily, so rotate or revoke a key whose secret may be compromised instead.
 
+## Listing and filtering API keys
+
+`GET /api/v1/api-keys` (`list_api_keys`) supports server-side filters that execute in SQL alongside cursor pagination (`cursor`, `limit`) and the caller's project visibility rules.
+
+| Parameter | Behavior |
+| --- | --- |
+| `q` | Up to 200 characters. Case-insensitive substring match against key `name` or `lookup_id`. |
+| `status` | Filters by effective lifecycle status: `active`, `paused`, `expired`, or `revoked`. |
+| `project_id` | Filters by project UUID, or `installation` for installation-wide keys. |
+| `created_by` | Filters by the creator's user UUID. |
+
+## Bulk API-key lifecycle actions
+
+`POST /api/v1/api-keys/bulk` (`bulk_api_keys`) pauses, resumes, or revokes up to 50 API keys in one transaction. Calls require the `keys` scope, a browser `X-CSRF-Token` for session requests, and a required `Idempotency-Key` header (1 to 200 characters). The JSON body specifies `action` (`pause`, `resume`, or `revoke`) and `items`, a list of 1 to 50 unique key targets each carrying `id` and `etag` UUIDs.
+
+The endpoint uses a partial-success HTTP 200 contract returning `action`, `succeeded`, `failed`, and `runtime_generation`. All eligible keys are updated in a single transaction with one authority advance (`runtime_generation`) and one per-key audit event (`api_key.pause`, `api_key.resume`, or `api_key.revoke`). When zero items succeed, no authority advance occurs and `runtime_generation` is `null`. Each entry in `succeeded` returns `id`, its new `etag`, and `paused_at` or `revoked_at` where applicable.
+
+Each entry in `failed` returns `id`, `status`, `code`, and `detail` without rolling back eligible keys in the same request. Per-item failures cover missing keys (`404 not_found`), permission denial on keys outside the caller's project write authority, stale preconditions (`412 etag_mismatch`), and invalid state transitions (`409 api_key_revoked`, `409 api_key_paused`, `409 api_key_expired`, or `409 api_key_not_paused`). Identical retries with the same `Idempotency-Key` replay the sealed response.
+
 ## End-user identity
 
 Keys select `end_user_source` as `"header"`, `"native"` or `null`. Header mode requires one `X-OLP-End-User` header. Native mode reads OpenAI `safety_identifier` (falling back to `user` only when `safety_identifier` is absent) or Anthropic `metadata.user_id`. Native mode requires JSON, so use the header for uploads, reads, realtime and other dialects. Model discovery is exempt.

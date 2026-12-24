@@ -1,8 +1,10 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
+  import EntityName from '#lib/components/EntityName.svelte';
   import EntityPicker from '#lib/components/EntityPicker.svelte';
   import FormField from '#lib/components/FormField.svelte';
   import InputField from '#lib/components/InputField.svelte';
+  import { providerLookup } from '#lib/domain/entityLookup.svelte.js';
   import { projectOptions, routeSlugOptions } from '#lib/domain/options.js';
   import { createQuery, keepPreviousData } from '@tanstack/svelte-query';
   import EmptyState from '#lib/components/EmptyState.svelte';
@@ -33,6 +35,7 @@
   let applied = $state<RoutingReportFilters>({ start: initial.start, end: initial.end });
   const canReadSavings = $derived(access.allows('GET /api/v1/usage/selector-savings'));
   const canReadShadows = $derived(access.allows('GET /api/v1/usage/shadow-experiments'));
+  const providers = providerLookup(() => canReadShadows);
   const savings = createQuery(() => ({
     queryKey: usageKeys.routing('savings', applied),
     queryFn: ({ signal }) => selectorSavings(applied, signal),
@@ -139,7 +142,11 @@
         <article class="comparison">
           <h3>{value.route} · {value.upstream_model}</h3>
           <p class="section-help">
-            {formatInteger(value.pairs)} mirrored pairs · {value.provider_id}
+            {formatInteger(value.pairs)} mirrored pairs · <EntityName
+              id={value.provider_id}
+              lookup={providers}
+              inline
+            />
           </p>
           <QueryTable
             emptyText="Shadow results appear once this route has comparison data."

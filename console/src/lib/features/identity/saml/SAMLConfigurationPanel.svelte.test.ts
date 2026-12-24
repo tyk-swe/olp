@@ -45,7 +45,7 @@ it('reports each refused value at the input that holds it', async () => {
   expect(target.querySelector('[role="alert"]:not(.field-error)')).toBeNull();
 });
 
-it('syncs structured claim-value=role lines with Edit as JSON and preserves unknown keys', async () => {
+it('syncs structured role mapping rows with Edit as JSON and preserves unknown keys', async () => {
   const saves = vi.fn();
   serve(
     async (request) => {
@@ -55,7 +55,7 @@ it('syncs structured claim-value=role lines with Edit as JSON and preserves unkn
           metadata_xml: '<EntityDescriptor />',
           default_role: 'viewer',
           email_role_mappings: [{ claim_value: 'alice@example.com', role: 'operator', source: 'idp' }],
-          group_role_mappings: [],
+          group_role_mappings: [{ claim_value: 'old-group', role: 'viewer' }],
           service_provider_id: 'https://console.example.test',
           signing_certificate: '-----BEGIN CERTIFICATE-----\ntest\n-----END CERTIFICATE-----'
         });
@@ -73,15 +73,43 @@ it('syncs structured claim-value=role lines with Edit as JSON and preserves unkn
   const { target } = mountWithState(SAMLConfigurationPanel, {}, { attach: true });
   await eventually(() => expect(findButton(target, 'Save SAML configuration')).toBeDefined());
 
-  const emailLines = findControl(target, 'Email mappings', HTMLTextAreaElement);
+  const emailClaim = findControl(target, 'Email claim value 1', HTMLInputElement);
+  const emailRole = target.querySelector<HTMLSelectElement>('select[aria-label="Role for alice@example.com"]')!;
   const emailJson = findControl(target, 'Email role mappings (JSON)', HTMLTextAreaElement);
-  expect(emailLines.value).toBe('alice@example.com=operator');
+  expect(emailClaim.value).toBe('alice@example.com');
+  expect(emailRole.value).toBe('operator');
 
-  setFieldValue(emailLines, 'alice@example.com=owner\nbob@example.com=viewer');
+  setFieldValue(emailRole, 'owner');
+  const addButtons = [...target.querySelectorAll<HTMLButtonElement>('button')].filter((button) =>
+    button.textContent?.includes('Add mapping')
+  );
+  addButtons[0].click();
+  const secondEmailClaim = await eventually(() => findControl(target, 'Email claim value 2', HTMLInputElement));
+  setFieldValue(secondEmailClaim, 'bob@example.com');
+
   expect(JSON.parse(emailJson.value)).toEqual([
     { claim_value: 'alice@example.com', role: 'owner', source: 'idp' },
     { claim_value: 'bob@example.com', role: 'viewer' }
   ]);
+
+  const removeOldGroup = target.querySelector<HTMLButtonElement>('button[aria-label="Remove old-group"]')!;
+  removeOldGroup.click();
+
+  setFieldValue(emailJson, '[');
+  await eventually(() =>
+    expect(target.textContent).toContain('Fix the JSON in Edit as JSON to resume editing fields here.')
+  );
+
+  setFieldValue(
+    emailJson,
+    JSON.stringify([
+      { claim_value: 'alice@example.com', role: 'owner', source: 'idp' },
+      { claim_value: 'bob@example.com', role: 'viewer' }
+    ])
+  );
+  await eventually(() =>
+    expect(findControl(target, 'Email claim value 2', HTMLInputElement).value).toBe('bob@example.com')
+  );
 
   submitForm(target);
   await eventually(() =>
@@ -90,7 +118,8 @@ it('syncs structured claim-value=role lines with Edit as JSON and preserves unkn
         email_role_mappings: [
           { claim_value: 'alice@example.com', role: 'owner', source: 'idp' },
           { claim_value: 'bob@example.com', role: 'viewer' }
-        ]
+        ],
+        group_role_mappings: []
       })
     )
   );

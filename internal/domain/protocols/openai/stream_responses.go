@@ -32,12 +32,11 @@ func (s *responsesStream) frame(f sse.Frame, source oif.Document) error {
 		return &wire.ProtocolError{Detail: "event has an invalid type"}
 	}
 	if kind == "error" {
-		errVal, _ := root.Lookup("error")
-		upstream := errorObjectValue(errVal)
+		upstream := responsesErrorEventValue(root)
 		if upstream == nil {
 			upstream = &wire.UpstreamError{Message: "upstream reported an error"}
 		}
-		s.terminalErr, s.done = upstream, true
+		return upstream
 	}
 	observed, err := s.usage.observeValue(root, kind)
 	if err != nil {

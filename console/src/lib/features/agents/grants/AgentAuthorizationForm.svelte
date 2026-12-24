@@ -1,6 +1,9 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
+  import EntityPicker from '#lib/components/EntityPicker.svelte';
+  import FormField from '#lib/components/FormField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
+  import { apiKeyOptions } from '#lib/domain/options.js';
   import type { PublicationSummary } from '#lib/domain/publications/api.js';
   import type { PageState } from './grantsState.js';
   import type { PersonalGrantEnrollment } from './grantEnrollment.svelte.js';
@@ -46,14 +49,19 @@
       patch({ agentID: event.currentTarget.value });
     }}
   />
-  <label class="form-field">
-    Agent API key UUID <input
-      value={pageState.agentKeyID}
-      disabled={working}
-      oninput={(event) => patch({ agentKeyID: event.currentTarget.value })}
-      required
-    />
-  </label>
+  <FormField label="Agent API key">
+    {#snippet control(attributes)}
+      <EntityPicker
+        {...attributes}
+        source={apiKeyOptions}
+        emptyLabel="Choose an API key"
+        disabled={working}
+        required
+        value={pageState.agentKeyID}
+        onchange={(next) => patch({ agentKeyID: next })}
+      />
+    {/snippet}
+  </FormField>
   <div class="page-actions">
     <Button type="submit" disabled={working || !pageState.agentID} {busy}>Start agent key enrollment</Button>
   </div>

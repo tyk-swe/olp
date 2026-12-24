@@ -76,13 +76,3 @@ func (s *Server) BlockedOrigins(ctx context.Context, id string) []protocol.Block
 	}
 	return events
 }
-
-func (s *Server) ClearBlockedOrigins(ctx context.Context, id string) {
-	b := &s.blocked
-	b.mu.Lock()
-	delete(b.history, id)
-	b.mu.Unlock()
-	if b.shared != nil {
-		_, _ = b.shared.Do(ctx, "DEL", b.prefix+id)
-	}
-}

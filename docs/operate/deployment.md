@@ -53,9 +53,9 @@ The chart defaults to one worker for a small footprint. Production deployments s
 
 ## Release artifacts
 
-The [release workflow](../../.github/workflows/release.yml) publishes multi-architecture images to `ghcr.io/tyk-swe/olp` and `ghcr.io/tyk-swe/olp-runner`, and the Helm chart to `oci://ghcr.io/tyk-swe/charts/openllmproxy`. Select a published 0.x version and pin its image digest for production. When testing this source tree before publication, build `deploy/Dockerfile` and package `deploy/helm` locally. For [managed plugin runners](configuration.md#managed-plugin-runners), also build `deploy/Dockerfile.runner` and configure `pluginRuntime.runnerImage`.
+The [release workflow](../../.github/workflows/release.yml) publishes multi-architecture images to `ghcr.io/tyk-swe/olp` and `ghcr.io/tyk-swe/olp-runner`, the Helm chart to `oci://ghcr.io/tyk-swe/charts/openllmproxy`, and GitHub Release assets including the chart archive, `management.json`, signed catalog and plugin index assets (`catalog.json`, `catalog.json.sig`, `catalog.schema.json`, `plugin-index.json`, `plugin-index.json.sig`, indexed WASM plugins, and `olp-runner-linux-{amd64,arm64}` binaries), and `SHA256SUMS`. Select a published 0.x version and pin its image digest for production. When testing this source tree before publication, build `deploy/Dockerfile` and package `deploy/helm` locally. For [managed plugin runners](configuration.md#managed-plugin-runners), also build `deploy/Dockerfile.runner` and configure `pluginRuntime.runnerImage`.
 
-Publication requires CI, code-mode fixture qualification and packaged image qualification on native amd64 and arm64 runners. The workflow promotes the tested index without rebuilding it. Verify the image digest and chart attestations before deployment.
+Publication requires CI, code-mode fixture qualification and packaged image qualification on native amd64 and arm64 runners. The workflow promotes the tested indexes without rebuilding them, generates build provenance attestations for `ghcr.io/tyk-swe/olp`, `ghcr.io/tyk-swe/olp-runner`, the Helm chart archive, `management.json`, the signed catalog/plugin assets, and `SHA256SUMS`, and verifies both image attestations before promotion. Verify the image digests, chart archive, and downloaded release assets before deployment.
 
 ## Edge routing
 
@@ -184,13 +184,19 @@ Tracing values do not widen NetworkPolicy egress. When restricted egress does no
 
 ## Install and verify
 
-Pull the release chart, verify that the release workflow built it, and render the exact configuration before applying it. `production-values.yaml` should pin `image.digest` as described in the [production example](#production-example-and-connection-budget).
+Pull the release chart (and any GitHub Release assets you consume, such as `management.json` and `SHA256SUMS`), verify that the release workflow built them, and render the exact configuration before applying it. `production-values.yaml` should pin `image.digest` as described in the [production example](#production-example-and-connection-budget).
 
 ```console
 VERSION=0.2.0
 helm pull oci://ghcr.io/tyk-swe/charts/openllmproxy --version "$VERSION"
+gh release download "v$VERSION" --repo tyk-swe/olp -p management.json -p SHA256SUMS
 gh attestation verify "openllmproxy-$VERSION.tgz" --repo tyk-swe/olp \
   --signer-workflow tyk-swe/olp/.github/workflows/release.yml
+gh attestation verify management.json --repo tyk-swe/olp \
+  --signer-workflow tyk-swe/olp/.github/workflows/release.yml
+gh attestation verify SHA256SUMS --repo tyk-swe/olp \
+  --signer-workflow tyk-swe/olp/.github/workflows/release.yml
+sha256sum -c SHA256SUMS --ignore-missing
 helm lint --strict "openllmproxy-$VERSION.tgz" --values production-values.yaml
 helm template olp "openllmproxy-$VERSION.tgz" --namespace olp \
   --values production-values.yaml
@@ -252,10 +258,12 @@ Wait for replicas to catch up before serving from them. Complete the [readiness 
 
 ## Production example and connection budget
 
-Start from `deploy/helm/values.production.yaml`, configure a real public origin, TLS Secret, trusted proxy ranges, and network-policy namespace selectors, and pass `--set-string image.digest="$QUALIFIED_IMAGE_DIGEST"`. That variable must hold the qualified `sha256:...` digest rather than an example hash. Verify the image attestation and render the chart from the checkout.
+Start from `deploy/helm/values.production.yaml`, configure a real public origin, TLS Secret, trusted proxy ranges, and network-policy namespace selectors, and pass `--set-string image.digest="$QUALIFIED_IMAGE_DIGEST"`. That variable must hold the qualified `sha256:...` digest rather than an example hash. Verify the server image attestation (and the `olp-runner` image attestation when deploying managed plugin runners) and render the chart from the checkout.
 
 ```sh
 gh attestation verify "oci://ghcr.io/tyk-swe/olp@$QUALIFIED_IMAGE_DIGEST" \
+  --repo tyk-swe/olp --signer-workflow tyk-swe/olp/.github/workflows/release.yml
+gh attestation verify "oci://ghcr.io/tyk-swe/olp-runner@$QUALIFIED_RUNNER_DIGEST" \
   --repo tyk-swe/olp --signer-workflow tyk-swe/olp/.github/workflows/release.yml
 helm template olp deploy/helm --namespace olp -f deploy/helm/values.production.yaml \
   --set-string image.digest="$QUALIFIED_IMAGE_DIGEST"
@@ -277,7 +285,7 @@ The first start generates the database password and application secrets into nam
 
 For a Valkey endpoint using private TLS trust roots, bind-mount the PEM file read-only on the `olp` service with a Compose override. Set `OLP_VALKEY_TLS_CA_FILE` for coordination or `OLP_CACHE_VALKEY_TLS_CA_FILE` for the response cache to the mounted path inside the container. The corresponding URL must use `rediss://` or `valkeys://`.
 
-The container image attaches SPDX attestations for the runtime plus Go and console build stages. Inspect them with `docker buildx imagetools inspect IMAGE@DIGEST --format '{{json .SBOM}}'`. Candidate qualification and the weekly release scan evaluate both the image and those inventories, treating missing inventory as a failure. Check downloaded chart archives with `gh attestation verify CHART.tgz --repo tyk-swe/olp` before installing.
+Both container images attach SPDX attestations (`ghcr.io/tyk-swe/olp` for the runtime plus Go and console build stages, and `ghcr.io/tyk-swe/olp-runner` for the runtime plus Go build stage). Inspect them with `docker buildx imagetools inspect IMAGE@DIGEST --format '{{json .SBOM}}'`. Candidate qualification (`scripts/qualify-image.sh`) and the weekly released-image scan (`.github/workflows/released-image-scan.yml`) run Trivy vulnerability and SPDX inventory checks on both the server and runner images, treating missing inventory as a failure. Check downloaded chart archives, `management.json`, `SHA256SUMS`, and catalog assets with `gh attestation verify <asset> --repo tyk-swe/olp --signer-workflow tyk-swe/olp/.github/workflows/release.yml` before installing or consuming them.
 
 ## Regional fleets
 

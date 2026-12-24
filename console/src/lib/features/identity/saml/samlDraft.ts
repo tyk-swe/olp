@@ -1,7 +1,7 @@
 import { isJsonObject, parseJson } from '#lib/editing/json.js';
 import { formProblem, type Validation } from '#lib/editing/validation.js';
-import { errorMessage } from '#lib/management/http.js';
 import { isFixedRole, type FixedRole } from '#lib/session/authorization.js';
+import { parseRoleMappingJson } from '../roleMappings';
 import type { getSAML, SAMLWrite } from './api';
 
 export type SamlRoleMapping = { claim_value: string; role: FixedRole };
@@ -103,19 +103,9 @@ export function samlDraft(saved?: NonNullable<Awaited<ReturnType<typeof getSAML>
   };
 }
 
-function parseMappings(
-  text: string
-): { ok: true; value: SAMLWrite['email_role_mappings'] } | { ok: false; error: string } {
-  if (!text.trim()) return { ok: true, value: [] as SAMLWrite['email_role_mappings'] };
-  const parsed = parseJson(text);
-  if (!parsed.ok) return { ok: false, error: errorMessage(parsed.error, 'Enter valid JSON.') };
-  if (!Array.isArray(parsed.value)) return { ok: false, error: 'Role mappings must be a JSON array.' };
-  return { ok: true, value: parsed.value as SAMLWrite['email_role_mappings'] };
-}
-
 export function validateSaml(draft: SamlDraft): Validation<SAMLWrite, SamlField> {
-  const email = parseMappings(draft.emailMappings);
-  const groups = parseMappings(draft.groupMappings);
+  const email = parseRoleMappingJson(draft.emailMappings);
+  const groups = parseRoleMappingJson(draft.groupMappings);
   if (!email.ok || !groups.ok)
     return {
       ok: false,
@@ -133,8 +123,8 @@ export function validateSaml(draft: SamlDraft): Validation<SAMLWrite, SamlField>
       groups_attribute: draft.groups.trim(),
       name_attribute: draft.display.trim(),
       default_role: (draft.defaultRole || null) as SAMLWrite['default_role'],
-      email_role_mappings: email.value,
-      group_role_mappings: groups.value,
+      email_role_mappings: email.value as SAMLWrite['email_role_mappings'],
+      group_role_mappings: groups.value as SAMLWrite['group_role_mappings'],
       rotate_signing_key: draft.rotate
     }
   };
