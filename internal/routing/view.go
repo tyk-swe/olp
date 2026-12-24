@@ -33,13 +33,39 @@ func (v *View) Clone() *Snapshot       { return v.snapshot.Clone() }
 func (v *View) Generation() Generation { return v.snapshot.Generation }
 func (v *View) ProviderCount() int     { return len(v.snapshot.Providers) }
 func (v *View) RouteCount() int        { return len(v.snapshot.Routes) }
-func (v *View) RouteSlugs() []string   { return slices.Sorted(maps.Keys(v.snapshot.Routes)) }
-func (v *View) HasBodyLimits() bool    { return v != nil && v.snapshot.HasBodyLimits() }
+func (v *View) RouteSlugs() []string {
+	if v == nil || v.snapshot == nil {
+		return nil
+	}
+	if v.snapshot.artifacts.routeSlugs != nil {
+		return slices.Clone(v.snapshot.artifacts.routeSlugs)
+	}
+	return slices.Sorted(maps.Keys(v.snapshot.Routes))
+}
+func (v *View) RouteCapabilities(slug string) (RouteCapabilities, bool) {
+	if v == nil || v.snapshot == nil {
+		return RouteCapabilities{}, false
+	}
+	if v.snapshot.artifacts.routeCapabilities != nil {
+		caps, ok := v.snapshot.artifacts.routeCapabilities[slug]
+		if !ok {
+			return RouteCapabilities{}, false
+		}
+		return caps.clone(), true
+	}
+	route, ok := v.snapshot.Routes[slug]
+	if !ok {
+		return RouteCapabilities{}, false
+	}
+	return EffectiveCapabilities(v.snapshot, route), true
+}
+func (v *View) HasBodyLimits() bool { return v != nil && v.snapshot.HasBodyLimits() }
 
 type RouteView struct{ route Route }
 
-func (r RouteView) Clone() Route { return cloneRoute(r.route) }
-func (r RouteView) Strict() bool { return r.route.Fidelity.Strict() }
+func (r RouteView) Clone() Route       { return cloneRoute(r.route) }
+func (r RouteView) ProjectID() *string { return ptr.Clone(r.route.ProjectID) }
+func (r RouteView) Strict() bool       { return r.route.Fidelity.Strict() }
 func (r RouteView) ExceedsBodyLimit(size int64) bool {
 	return r.route.MaxBodyBytes != nil && size > *r.route.MaxBodyBytes
 }
@@ -48,6 +74,7 @@ func (r RouteView) CallerCostExempt() bool { return r.route.CallerCostExempt }
 type ProviderView struct{ provider Provider }
 
 func (p ProviderView) Clone() Provider               { return cloneServingProvider(p.provider) }
+func (p ProviderView) ID() string                    { return p.provider.ID }
 func (p ProviderView) Enabled() bool                 { return p.provider.Enabled }
 func (p ProviderView) Kind() connectors.Kind         { return p.provider.Kind }
 func (p ProviderView) CredentialSource() string      { return p.provider.CredentialSource }
@@ -260,6 +287,8 @@ func (v *View) WithRoute(route Route) *View {
 	snapshot := *v.snapshot
 	snapshot.Routes = map[string]Route{route.Slug: cloneRoute(route)}
 	snapshot.policies = nil
+	snapshot.artifacts.routeSlugs = nil
+	snapshot.artifacts.routeCapabilities = nil
 	return &View{snapshot: &snapshot}
 }
 

@@ -138,11 +138,19 @@ func compileProvidersFast(providers map[string]Provider) map[string]Provider {
 	}
 	for id, provider := range providers {
 		caps := make(map[capabilityKey]bool, len(provider.Capabilities))
+		modelOps := make(map[string]map[string]struct{})
 		for _, c := range provider.Capabilities {
 			key := capabilityKey{model: c.Model, operation: c.Operation, surface: c.Surface, mode: c.Mode}
 			caps[key] = caps[key] || c.ToolCalls
+			ops := modelOps[c.Model]
+			if ops == nil {
+				ops = make(map[string]struct{})
+				modelOps[c.Model] = ops
+			}
+			ops[c.Operation] = struct{}{}
 		}
 		provider.capabilitySet = caps
+		provider.modelOps = modelOps
 		if len(provider.Slots) > 0 {
 			slots := make([]Slot, len(provider.Slots))
 			copy(slots, provider.Slots)
@@ -186,6 +194,7 @@ func (s *Snapshot) attachCompiled(src *Snapshot) {
 		orig := src.Providers[id]
 		provider.metadata = orig.metadata
 		provider.capabilitySet = orig.capabilitySet
+		provider.modelOps = orig.modelOps
 		for i := range provider.Slots {
 			if i < len(orig.Slots) && provider.Slots[i].ID == orig.Slots[i].ID {
 				provider.Slots[i].idUUID = orig.Slots[i].idUUID
@@ -197,6 +206,7 @@ func (s *Snapshot) attachCompiled(src *Snapshot) {
 		orig := src.CodePaidConnections[id]
 		provider.metadata = orig.metadata
 		provider.capabilitySet = orig.capabilitySet
+		provider.modelOps = orig.modelOps
 		for i := range provider.Slots {
 			if i < len(orig.Slots) && provider.Slots[i].ID == orig.Slots[i].ID {
 				provider.Slots[i].idUUID = orig.Slots[i].idUUID
