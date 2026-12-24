@@ -7,6 +7,9 @@ import { NAVIGATION_SECTIONS, SETTINGS } from '#lib/shell/navigationTree.js';
 
 const FEATURES_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '../features');
 
+const CONSOLE_README_PATH = fileURLToPath(new URL('../../../README.md', import.meta.url));
+const CONSOLE_DOCS_PATH = fileURLToPath(new URL('../../../../docs/use/console.md', import.meta.url));
+
 function collectStrings(value: unknown, prefix = ''): Array<{ path: string; text: string }> {
   if (typeof value === 'string') return [{ path: prefix, text: value }];
   if (value && typeof value === 'object') {
@@ -200,5 +203,19 @@ describe('copy glossary', () => {
       dirtySnippets.some((snippet) => bannedTermPattern(banned).test(snippet))
     );
     expect(matched).toEqual(expect.arrayContaining(['gateway epochs', 'upload artifact', 'configuration promotion']));
+  });
+
+  it('keeps console/README.md free of banned copy terms', () => {
+    const readme = readFileSync(CONSOLE_README_PATH, 'utf8').toLowerCase();
+    for (const banned of BANNED_COPY_TERMS) {
+      expect(readme, `console/README.md should not contain banned term "${banned}"`).not.toContain(banned);
+    }
+  });
+
+  it('keeps docs/use/console.md synced with every sidebar section label', () => {
+    const consoleDocs = readFileSync(CONSOLE_DOCS_PATH, 'utf8');
+    for (const section of NAVIGATION_SECTIONS) {
+      expect(consoleDocs, `docs/use/console.md should document section "${section.label}"`).toContain(section.label);
+    }
   });
 });

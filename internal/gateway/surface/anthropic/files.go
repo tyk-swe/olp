@@ -187,12 +187,7 @@ func (s surface) fileContent(w http.ResponseWriter, r *http.Request) {
 			return fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider address could not be resolved.")
 		}
 		x.Bindings.PinnedBinary = true
-		resp, failure := s.kernel.Retained.PinnedDo(ctx, x, p, http.MethodGet, endpoint, nil, "")
-		if failure != nil {
-			return kernel.UpstreamError(failure)
-		}
-		defer func() { _ = resp.Body.Close() }()
-		return s.pinned.DeliverStagedResponse(ctx, w, x, resp, resourcehttp.StagedDownload{
+		return s.pinned.FetchAndDeliverStaged(ctx, w, x, p, endpoint, resourcehttp.StagedDownload{
 			Spool:              s.spool,
 			Filename:           "file-content",
 			DefaultContentType: "application/octet-stream",

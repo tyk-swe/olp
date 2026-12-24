@@ -1,6 +1,7 @@
 package fault
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -27,11 +28,12 @@ type StreamWriter struct {
 	// Headers adds the streamed request's own headers, once as the stream is
 	// committed and once as it finishes. A writer that only reports an error
 	// has none.
-	Headers          *StreamHeaders
-	Committed        bool
-	SSEErrorDeadline time.Time
-	rc               *http.ResponseController
-	deadlineUpdated  time.Time
+	Headers           *StreamHeaders
+	Committed         bool
+	SSEErrorDeadline  time.Time
+	rc                *http.ResponseController
+	deadlineUpdated   time.Time
+	terminalDelivered bool
 }
 
 type StreamHeaders struct {
@@ -97,7 +99,19 @@ func (sw *StreamWriter) EmitBefore(frame []byte, deadline time.Time) error {
 	if err := rc.Flush(); err != nil {
 		return fmt.Errorf("%w: %v", ErrClientWrite, err)
 	}
+	if sw.Family == wire.Responses && isSSEEvent(frame, "response.failed") {
+		sw.terminalDelivered = true
+	}
 	return nil
+}
+
+func isSSEEvent(frame []byte, name string) bool {
+	head := frame
+	if i := bytes.Index(frame, []byte("\ndata: ")); i >= 0 {
+		head = frame[:i+1]
+	}
+	line := "event: " + name + "\n"
+	return bytes.HasPrefix(head, []byte(line)) || bytes.Contains(head, []byte("\n"+line))
 }
 
 // Finish completes the client response and returns the status it carried.
@@ -117,6 +131,9 @@ func (sw *StreamWriter) Finish(failure *Error, cancelled bool) int {
 		}
 		return failure.Status
 	}
+	if sw.terminalDelivered {
+		return http.StatusOK
+	}
 	// The response is committed: signal the failure in-band the way the
 	// official SDKs detect it, then end the stream without a completion
 	// marker so the client cannot mistake it for success.
@@ -134,7 +151,7 @@ func (sw *StreamWriter) Finish(failure *Error, cancelled bool) int {
 	if !sw.SSEErrorDeadline.IsZero() && time.Until(sw.SSEErrorDeadline) <= 0 {
 		return http.StatusOK
 	}
-	frame := "data: " + string(failure.SurfaceBody(sw.Family.Surface())) + "\n\n"
+	frame := "data: " + string(failure.StreamBody(sw.Family)) + "\n\n"
 	if sw.Family == wire.Responses || sw.Family.Surface() == "anthropic" {
 		frame = "event: error\n" + frame
 	}

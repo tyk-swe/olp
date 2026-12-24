@@ -83,12 +83,12 @@ it, so a feature can own several top-level routes. The folders under
 | Feature         | Routes                                                                                                                                                                                 | Owns                                                                                                                                                                                             |
 | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `access`        | `/organizations`, `/projects`, `/keys`, `/audit`                                                                                                                                       | Organizations, projects with their members and policies (limit templates, attribution budgets, catalog publication), API keys, attribution, end users, route groups and the audit log.           |
-| `agents`        | `/agents` (`/toolsets`, `/definitions`, `/prompts`, `/grants`), `/mcp-servers`, `/activity` (`/runs`, `/tool-calls`, `/tasks`, `/delegations`), `/investigations`, `/budgets/exposure` | Agent publications, grants and delegations, MCP servers, native MCP executable reviews, runs, tasks, tool calls, investigations and provisional exposure.                                        |
+| `agents`        | `/agents` (`/toolsets`, `/definitions`, `/prompts`, `/grants`), `/mcp-servers`, `/activity` (`/runs`, `/tool-calls`, `/tasks`, `/delegations`), `/investigations`, `/budgets/exposure` | Agent publications, grants and delegations, MCP servers, native MCP executable reviews, runs, tasks, tool calls, investigations and pending agent spend.                                         |
 | `budgets`       | `/budgets`, `/budgets/limit`, `/budgets/groups`, `/budgets/increases`                                                                                                                  | The installation budget, budget groups, budget increases, aggregate budgets and the limit fields other features embed.                                                                           |
 | `code-mode`     | `/code-mode`, `/code-mode/accounts`, `/code-mode/pools`, `/code-mode/budgets`, `/code-mode/activity`                                                                                   | Code mode accounts, pools, routes, bindings, budgets and diagnostics.                                                                                                                            |
-| `exports`       | `/exports`, `/exports/telemetry`, `/exports/capture`, `/exports/signed`                                                                                                                | Capture and telemetry export settings at the root and signed export sinks in `signed/`.                                                                                                          |
+| `exports`       | `/exports`, `/exports/telemetry`, `/exports/capture`, `/exports/signed`                                                                                                                | Capture and telemetry export settings at the root and signed usage records in `signed/`.                                                                                                         |
 | `guardrails`    | `/guardrails`, `/guardrails/checks`, `/guardrails/policies`, `/guardrails/attachments`, `/guardrails/credentials`, `/guardrails/preview`, `/guardrails/try`                            | Guardrail definitions, policies, credentials, attachments, pre-dispatch preview and the Try it evaluator.                                                                                        |
-| `health`        | `/health`                                                                                                                                                                              | Readiness, provider health, gateway epochs and runtime generations.                                                                                                                              |
+| `health`        | `/health`                                                                                                                                                                              | Readiness, provider health, unclean gateway restarts and runtime generations.                                                                                                                    |
 | `identity`      | `/login`, `/setup`, `/invitations/accept`, `/members` (`/people`, `/invitations`, `/sessions`), `/identity` (`/sso`, `/scim`, `/workload`, `/tokens`), `/settings/profile`             | Sign-in, setup, MFA, OIDC, SAML, single sign-on, SCIM, sessions, tokens, workload issuers, users, invitations and the signed-in profile.                                                         |
 | `media`         | `/media-jobs`                                                                                                                                                                          | Media job metadata.                                                                                                                                                                              |
 | `notifications` | `/notifications`, `/notifications/destinations`, `/notifications/rules`, `/notifications/deliveries`                                                                                   | Notification rules, destinations and deliveries.                                                                                                                                                 |
@@ -144,10 +144,23 @@ only the branding write.
 
 Follow these structural conventions across `console/src`. ESLint covers standard
 JavaScript, TypeScript, and Svelte checks (`svelte/prefer-const` and
-`svelte/no-navigation-without-resolve` with `ignoreLinks: true`).
+`svelte/no-navigation-without-resolve` with `ignoreLinks: true`), plus custom
+error-level rules in `eslint.config.mjs`:
+
+- Across Svelte files (`src/**/*.svelte`, `tests/**/*.svelte`), `console-ux`
+  enforces `console-ux/no-bare-empty-state` (require `emptyText` on `QueryTable`
+  and body copy on `EmptyState`), `console-ux/no-raw-loading-text` (use
+  `<Skeleton label="..." />` instead of raw `Loading…` text), and
+  `console-ux/require-button-busy` (pass `busy` or `aria-busy` on non-cancel
+  `Button` elements disabled on a busy flag).
+- Across feature Svelte files (`src/lib/features/**/*.svelte`), `primitives`
+  enforces `primitives/no-raw-table` (`QueryTable`), `primitives/no-raw-badge`
+  (`StatusBadge`), `primitives/no-raw-text-button` (`Button`),
+  `primitives/no-raw-textarea` (`TextareaField`), and `primitives/no-raw-select`
+  (`SelectField`).
 
 - The shared layers (`src/lib/*.ts`, `management/`, `session/`, `editing/`,
-  `listing/`, `components/`, `domain/` and `shell/`) never import from
+  `listing/`, `components/`, `copy/`, `domain/` and `shell/`) never import from
   `src/lib/features/`. "Feature ownership" above says where code that two
   features need goes.
 - Nothing under `src/lib` imports from `src/routes`.
@@ -183,6 +196,8 @@ The shared layers are the folders under `src/lib` outside `features/`.
 - `listing/` is the list filter and page state.
 - `components/` is the generic UI that knows nothing about the application
   frame.
+- `copy/` (`src/lib/copy/`) holds the canonical UI glossary (section labels,
+  field copy, secret hints) and banned-term doc-sync guardrails.
 - `domain/` holds the reads and pickers that features share, one folder per
   entity. See "Domain layer" below.
 - `shell/` is the application frame, which is the sidebar, navigation and

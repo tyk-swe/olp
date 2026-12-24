@@ -2,8 +2,6 @@ package admin
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -11,7 +9,6 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/platform/signing"
@@ -147,8 +144,7 @@ func (w *SyncWorker) syncSource(ctx context.Context, conn *pgxpool.Conn, source 
 	if err != nil {
 		return recordSyncError(ctx, conn, source, now, err)
 	}
-	digest := sha256.Sum256(fetched.Encoded)
-	sum := hex.EncodeToString(digest[:])
+	sum := hashSourceDocument(fetched.Encoded)
 
 	tx, err := conn.Begin(ctx)
 	if err != nil {
@@ -170,39 +166,13 @@ func (w *SyncWorker) syncSource(ctx context.Context, conn *pgxpool.Conn, source 
 		}
 	}
 
-	var catalogSHA256, catalogKeyID *string
-	var catalogPublishedAt *time.Time
-	if signed := fetched.Catalog; signed != nil {
-		catalogSHA256, catalogKeyID, catalogPublishedAt = &signed.SHA256, &signed.KeyID, &signed.Catalog.PublishedAt
-	}
-
-	var existingSnapshotID string
-	snapshotExisted, stillCurrentForSource := false, false
-	err = tx.QueryRow(ctx,
-		`SELECT s.id::text, COALESCE((
-            SELECT r.source_snapshot_id = s.id
-            FROM olp.pricing_revisions r
-            JOIN olp.pricing_source_snapshots prior ON prior.id = r.source_snapshot_id
-            WHERE prior.source_id = s.source_id
-            ORDER BY r.revision DESC LIMIT 1
-        ), false) FROM olp.pricing_source_snapshots s WHERE source_id=$1 AND sha256=$2`,
-		current.ID, sum,
-	).Scan(&existingSnapshotID, &stillCurrentForSource)
-	if err == nil {
-		snapshotExisted = true
-	} else if !errors.Is(err, pgx.ErrNoRows) {
+	snapshotID, snapshotExisted, stillCurrentForSource, err := lookupSourceSnapshot(ctx, tx, current.ID, sum)
+	if err != nil {
 		return err
 	}
-
-	snapshotID := existingSnapshotID
 	if !snapshotExisted {
-		snapshotID = ids.New()
-		if _, err = tx.Exec(ctx,
-			`INSERT INTO olp.pricing_source_snapshots
-			 (id, source_id, sha256, document, catalog_sha256, catalog_published_at, catalog_key_id)
-			 VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7)`,
-			snapshotID, current.ID, sum, string(fetched.Encoded), catalogSHA256, catalogPublishedAt, catalogKeyID,
-		); err != nil {
+		snapshotID, err = upsertSourceSnapshotID(ctx, tx, current.ID, sum, fetched.Encoded, fetched.Catalog)
+		if err != nil {
 			return fmt.Errorf("store synced snapshot: %w", err)
 		}
 	}
@@ -224,10 +194,7 @@ func (w *SyncWorker) syncSource(ctx context.Context, conn *pgxpool.Conn, source 
 			_ = tx.Rollback(ctx)
 			return recordSyncError(ctx, conn, current, now, err)
 		}
-		if _, err = tx.Exec(ctx,
-			"UPDATE olp.pricing_revisions SET source_snapshot_id=$1 WHERE id=$2",
-			snapshotID, revision.ID,
-		); err != nil {
+		if err = linkRevisionSnapshot(ctx, tx, snapshotID, revision.ID); err != nil {
 			return fmt.Errorf("link synced snapshot to revision: %w", err)
 		}
 		status = SyncStatusPublished
@@ -246,12 +213,12 @@ func (w *SyncWorker) syncSource(ctx context.Context, conn *pgxpool.Conn, source 
 	}
 
 	nextSync := nextSyncTime(now, current.Enabled, current.SyncIntervalSeconds)
-	if _, err = tx.Exec(ctx,
-		`UPDATE olp.pricing_sources
-		 SET last_sync_at=$2, last_sync_status=$3, last_sync_error=NULL, next_sync_at=$4
-		 WHERE id=$1`,
-		current.ID, now, status, nextSync,
-	); err != nil {
+	if err = updateSourceSyncStatus(ctx, tx, syncStatusUpdate{
+		SourceID:   current.ID,
+		SyncedAt:   now,
+		Status:     status,
+		NextSyncAt: nextSync,
+	}); err != nil {
 		return fmt.Errorf("record pricing sync status: %w", err)
 	}
 	return tx.Commit(ctx)
@@ -260,12 +227,13 @@ func (w *SyncWorker) syncSource(ctx context.Context, conn *pgxpool.Conn, source 
 func recordSyncError(ctx context.Context, conn *pgxpool.Conn, source Source, now time.Time, syncErr error) error {
 	message := syncErrorMessage(syncErr)
 	nextSync := nextSyncTime(now, source.Enabled, source.SyncIntervalSeconds)
-	if _, err := conn.Exec(ctx,
-		`UPDATE olp.pricing_sources
-		 SET last_sync_at=$2, last_sync_status=$3, last_sync_error=$4, next_sync_at=$5
-		 WHERE id=$1`,
-		source.ID, now, SyncStatusError, message, nextSync,
-	); err != nil {
+	if err := updateSourceSyncStatus(ctx, conn, syncStatusUpdate{
+		SourceID:   source.ID,
+		SyncedAt:   now,
+		Status:     SyncStatusError,
+		Error:      &message,
+		NextSyncAt: nextSync,
+	}); err != nil {
 		return fmt.Errorf("record pricing sync error (%v): %w", syncErr, err)
 	}
 	return syncErr
