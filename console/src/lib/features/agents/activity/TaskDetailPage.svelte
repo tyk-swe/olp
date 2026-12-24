@@ -4,6 +4,7 @@
   import QueryView from '#lib/components/QueryView.svelte';
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
+  import { SECTION_COPY } from '#lib/copy/glossary.js';
   import { formatDate, stateTitle } from '#lib/format.js';
   import ScrollTable from '#lib/components/ScrollTable.svelte';
   import { resolve } from '$app/paths';
@@ -26,8 +27,12 @@
   const task = createQuery(() => agentQueries.task(taskID));
 </script>
 
-<PageTitle title="A2A task" />
-<PageHeader title="Task" description={taskID} back={{ href: resolve('activity/tasks'), label: 'All A2A tasks' }}>
+<PageTitle title={SECTION_COPY.agentToAgentTasks.singular} />
+<PageHeader
+  title="Task"
+  description={taskID}
+  back={{ href: resolve('activity/tasks'), label: SECTION_COPY.agentToAgentTasks.backLabel }}
+>
   {#snippet actions()}
     {#if task.data && !task.isError}
       <Button disabled={task.isFetching} aria-busy={task.isFetching} onclick={() => task.refetch()}>Refresh</Button>

@@ -2,6 +2,7 @@
   import Button from '#lib/components/Button.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
+  import { SECTION_COPY, SECTIONS } from '#lib/copy/glossary.js';
   import { emptyCursorHistory, resetCursor } from '#lib/listing/pagination.js';
   import { createQuery, keepPreviousData } from '@tanstack/svelte-query';
   import { stateTitle } from '#lib/format.js';
@@ -34,18 +35,23 @@
   query={exposure}
   rows={exposure.data?.items}
   key={(value) => value.id}
-  label="Provisional exposure"
-  loading="Loading exposure…"
-  emptyTitle="No execution debit records"
+  label={SECTIONS.pendingAgentSpend}
+  loading={SECTION_COPY.pendingAgentSpend.loading}
+  emptyTitle={SECTION_COPY.pendingAgentSpend.emptyTitle}
   columns={[
     'Dispatch / API key',
     'State',
     'Currency',
     'Provisional cost / charge',
     'Observed cost / charge',
-    'Bound violation'
+    SECTION_COPY.pendingAgentSpend.limitExceededColumn
   ]}
-  pages={{ state: pagination, next: exposure.data?.nextCursor, label: 'Provisional exposure pages', refresh: true }}
+  pages={{
+    state: pagination,
+    next: exposure.data?.nextCursor,
+    label: SECTION_COPY.pendingAgentSpend.pagesLabel,
+    refresh: true
+  }}
 >
   {#snippet row(value)}
     <td>
