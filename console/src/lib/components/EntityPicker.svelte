@@ -335,7 +335,7 @@
               {#if !disabled && !readonly}
                 <button
                   type="button"
-                  class="chip-remove"
+                  class="chip-remove target-hit-area"
                   aria-label={`Remove ${option ? option.label : item}`}
                   onclick={() => removeChip(item)}
                 >
@@ -722,7 +722,12 @@
   }
 
   .picker-link {
+    display: inline-flex;
+    align-items: center;
+    min-width: var(--target-min);
+    min-height: var(--target-min);
     justify-self: start;
+    margin-block: -0.1875rem;
     padding: 0;
     border: 0;
     background: transparent;

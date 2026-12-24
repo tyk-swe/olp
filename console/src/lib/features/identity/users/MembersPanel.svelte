@@ -141,17 +141,19 @@
 </script>
 
 {#snippet selectAllHeader()}
-  <input
-    type="checkbox"
-    aria-label="Select everyone on this page"
-    disabled={locked}
-    checked={Boolean((users.data?.items ?? []).filter((user) => user.id !== viewer?.id).length) &&
-      (users.data?.items ?? []).filter((user) => user.id !== viewer?.id).every((user) => selected.includes(user.id))}
-    onchange={(event) =>
-      (selected = event.currentTarget.checked
-        ? (users.data?.items ?? []).filter((user) => user.id !== viewer?.id).map((user) => user.id)
-        : [])}
-  />
+  <label class="check-target">
+    <input
+      type="checkbox"
+      aria-label="Select everyone on this page"
+      disabled={locked}
+      checked={Boolean((users.data?.items ?? []).filter((user) => user.id !== viewer?.id).length) &&
+        (users.data?.items ?? []).filter((user) => user.id !== viewer?.id).every((user) => selected.includes(user.id))}
+      onchange={(event) =>
+        (selected = event.currentTarget.checked
+          ? (users.data?.items ?? []).filter((user) => user.id !== viewer?.id).map((user) => user.id)
+          : [])}
+    />
+  </label>
 {/snippet}
 
 <FormErrorSummary message={write.error} />
@@ -215,13 +217,15 @@
   {/snippet}
   {#snippet row(user)}
     {#if canManage}<td class="check">
-        <input
-          type="checkbox"
-          aria-label={`Select ${user.display_name}`}
-          value={user.id}
-          bind:group={selected}
-          disabled={user.id === viewer?.id || locked}
-        />
+        <label class="check-target">
+          <input
+            type="checkbox"
+            aria-label={`Select ${user.display_name}`}
+            value={user.id}
+            bind:group={selected}
+            disabled={user.id === viewer?.id || locked}
+          />
+        </label>
       </td>{/if}
     <td>
       <strong>

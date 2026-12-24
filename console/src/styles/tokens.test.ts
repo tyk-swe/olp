@@ -123,3 +123,67 @@ describe('semantic border token contrast', () => {
     expect(segmentedSvelte).toMatch(/@media \(forced-colors: active\)\s*\{[\s\S]*border:\s*2px solid Highlight;/);
   });
 });
+
+describe('minimum target size token and hit-area utilities', () => {
+  const tokens = parseRootTokens(tokensCss);
+  const apiKeyTableSvelte = readFileSync(
+    new URL('../lib/features/access/api-keys/ApiKeyTable.svelte', import.meta.url),
+    'utf8'
+  );
+  const membersPanelSvelte = readFileSync(
+    new URL('../lib/features/identity/users/MembersPanel.svelte', import.meta.url),
+    'utf8'
+  );
+  const entityPickerSvelte = readFileSync(new URL('../lib/components/EntityPicker.svelte', import.meta.url), 'utf8');
+  const modelTagInputSvelte = readFileSync(
+    new URL('../lib/features/code-mode/ModelTagInput.svelte', import.meta.url),
+    'utf8'
+  );
+  const guardrailDialogSvelte = readFileSync(
+    new URL('../lib/features/guardrails/GuardrailDefinitionDialog.svelte', import.meta.url),
+    'utf8'
+  );
+  const pricingSourcesSvelte = readFileSync(
+    new URL('../lib/features/usage/pricing/PricingSourcesPanel.svelte', import.meta.url),
+    'utf8'
+  );
+  const appShellSvelte = readFileSync(new URL('../lib/shell/AppShell.svelte', import.meta.url), 'utf8');
+  const toasterSvelte = readFileSync(new URL('../lib/components/Toaster.svelte', import.meta.url), 'utf8');
+
+  it('defines --target-min as 1.5rem (24px) in :root', () => {
+    expect(tokens.get('--target-min')).toBe('1.5rem');
+  });
+
+  it('provides reusable target-min, target-hit-area, and check-target utilities and 24px search cancel buttons', () => {
+    expect(controlsCss).toMatch(
+      /\.target-min\s*\{[^}]*min-width:\s*var\(--target-min\);[^}]*min-height:\s*var\(--target-min\);/
+    );
+    expect(controlsCss).toMatch(
+      /\.target-hit-area::after\s*\{[^}]*width:\s*max\(100%,\s*var\(--target-min\)\);[^}]*height:\s*max\(100%,\s*var\(--target-min\)\);/
+    );
+    expect(controlsCss).toMatch(
+      /\.check-target\s*\{[^}]*min-width:\s*var\(--target-min\);[^}]*min-height:\s*var\(--target-min\);/
+    );
+    expect(controlsCss).toMatch(
+      /input\[type='search'\]::-webkit-search-cancel-button\s*\{[^}]*width:\s*var\(--target-min\);[^}]*height:\s*var\(--target-min\);[^}]*center \/ 1rem 1rem no-repeat;/
+    );
+  });
+
+  it('applies 24px target sizing across table checkboxes, chips, switches, breadcrumbs, and toast actions', () => {
+    expect(apiKeyTableSvelte.match(/class="check-target"/g)).toHaveLength(2);
+    expect(membersPanelSvelte.match(/class="check-target"/g)).toHaveLength(2);
+    expect(entityPickerSvelte).toContain('class="chip-remove target-hit-area"');
+    expect(modelTagInputSvelte).toContain('class="chip-remove target-hit-area"');
+    expect(guardrailDialogSvelte).toContain('class="chip-remove target-hit-area"');
+    expect(entityPickerSvelte).toMatch(
+      /\.picker-link\s*\{[^}]*min-width:\s*var\(--target-min\);[^}]*min-height:\s*var\(--target-min\);/
+    );
+    expect(pricingSourcesSvelte).toMatch(/\.switch-track\s*\{[^}]*height:\s*var\(--target-min\);/);
+    expect(appShellSvelte).toMatch(
+      /\.crumbs a\s*\{[^}]*min-width:\s*var\(--target-min\);[^}]*min-height:\s*var\(--target-min\);/
+    );
+    expect(toasterSvelte).toMatch(
+      /\.toast-action\s*\{[^}]*min-width:\s*var\(--target-min\);[^}]*min-height:\s*var\(--target-min\);/
+    );
+  });
+});

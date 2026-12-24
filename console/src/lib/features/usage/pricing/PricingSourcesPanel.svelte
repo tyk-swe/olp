@@ -557,11 +557,12 @@
   .switch-track {
     position: relative;
     display: inline-flex;
+    align-items: center;
     flex-shrink: 0;
-    width: 2.25rem;
-    height: 1.25rem;
-    margin-top: 0.125rem;
-    padding: 0.125rem;
+    width: 2.5rem;
+    height: var(--target-min);
+    margin-top: 0;
+    padding: 0.25rem;
     border: 0;
     border-radius: 9999px;
     background: var(--border);
