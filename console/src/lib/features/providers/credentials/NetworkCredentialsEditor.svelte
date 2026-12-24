@@ -1,7 +1,7 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
   import Advanced from '#lib/components/Advanced.svelte';
-  import TextareaField from '#lib/components/TextareaField.svelte';
+  import JsonField from '#lib/components/JsonField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import { confirmAction } from '#lib/components/confirm.js';
@@ -84,14 +84,14 @@
       Network credentials could not be loaded. <Button onclick={() => credentials.refetch()}>Retry</Button>
     </p>{/if}
   <Advanced label="Add or revoke network credentials">
-    <TextareaField
+    <JsonField
       label="Network credential JSON (write only)"
+      rootType="object"
       hint="Write-only; supports multiline PEM."
-      class="mono"
+      template={'{\n  "proxy_auth": "",\n  "client_cert_pem": "",\n  "client_key_pem": ""\n}'}
       rows={6}
       bind:value={secret}
       autocomplete="off"
-      spellcheck="false"
       {disabled}
     />
     <Button class="self-start" onclick={create} disabled={disabled || !secret}>

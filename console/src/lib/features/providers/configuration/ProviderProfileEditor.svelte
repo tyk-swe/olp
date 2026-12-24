@@ -1,5 +1,5 @@
 <script lang="ts">
-  import TextareaField from '#lib/components/TextareaField.svelte';
+  import JsonField from '#lib/components/JsonField.svelte';
   import Button from '#lib/components/Button.svelte';
   import { createQuery } from '@tanstack/svelte-query';
   import Advanced from '#lib/components/Advanced.svelte';
@@ -188,16 +188,16 @@
       </Button>{/if}
   </Advanced>
   <Advanced label="Advanced configuration JSON">
-    <TextareaField
+    <JsonField
       label="Native configuration JSON"
-      class="mono"
+      rootType="object"
+      template={'{\n  "options": {}\n}'}
       value={draft.source}
-      oninput={(event) => {
-        draft.source = event.currentTarget.value;
+      onValueChange={(next) => {
+        draft.source = next;
         onChange();
       }}
       rows={18}
-      spellcheck="false"
       {disabled}
       error={draft.issue ? `${draft.issue} Correct the draft before saving.` : undefined}
     />

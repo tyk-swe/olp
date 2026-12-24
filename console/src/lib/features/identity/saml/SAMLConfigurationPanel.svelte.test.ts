@@ -44,3 +44,54 @@ it('reports each refused value at the input that holds it', async () => {
   expect(reportedError(mappings)).toBeUndefined();
   expect(target.querySelector('[role="alert"]:not(.field-error)')).toBeNull();
 });
+
+it('syncs structured claim-value=role lines with Edit as JSON and preserves unknown keys', async () => {
+  const saves = vi.fn();
+  serve(
+    async (request) => {
+      if (request.method === 'GET') {
+        return json({
+          enabled: true,
+          metadata_xml: '<EntityDescriptor />',
+          default_role: 'viewer',
+          email_role_mappings: [{ claim_value: 'alice@example.com', role: 'operator', source: 'idp' }],
+          group_role_mappings: [],
+          service_provider_id: 'https://console.example.test',
+          signing_certificate: '-----BEGIN CERTIFICATE-----\ntest\n-----END CERTIFICATE-----'
+        });
+      }
+      const body = await request.json();
+      saves(body);
+      return json({
+        ...body,
+        service_provider_id: 'https://console.example.test',
+        signing_certificate: '-----BEGIN CERTIFICATE-----\ntest\n-----END CERTIFICATE-----'
+      });
+    },
+    ['access', 'access_read']
+  );
+  const { target } = mountWithState(SAMLConfigurationPanel, {}, { attach: true });
+  await eventually(() => expect(findButton(target, 'Save SAML configuration')).toBeDefined());
+
+  const emailLines = findControl(target, 'Email mappings', HTMLTextAreaElement);
+  const emailJson = findControl(target, 'Email role mappings (JSON)', HTMLTextAreaElement);
+  expect(emailLines.value).toBe('alice@example.com=operator');
+
+  setFieldValue(emailLines, 'alice@example.com=owner\nbob@example.com=viewer');
+  expect(JSON.parse(emailJson.value)).toEqual([
+    { claim_value: 'alice@example.com', role: 'owner', source: 'idp' },
+    { claim_value: 'bob@example.com', role: 'viewer' }
+  ]);
+
+  submitForm(target);
+  await eventually(() =>
+    expect(saves).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        email_role_mappings: [
+          { claim_value: 'alice@example.com', role: 'owner', source: 'idp' },
+          { claim_value: 'bob@example.com', role: 'viewer' }
+        ]
+      })
+    )
+  );
+});

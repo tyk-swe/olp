@@ -2,8 +2,8 @@
   import Advanced from '#lib/components/Advanced.svelte';
   import CheckField from '#lib/components/CheckField.svelte';
   import InputField from '#lib/components/InputField.svelte';
+  import JsonField from '#lib/components/JsonField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
-  import TextareaField from '#lib/components/TextareaField.svelte';
   import { parseJsonObject } from '#lib/editing/json.js';
   import { parseManualModelNames } from '#lib/features/providers/models/modelNames.js';
   import type { components } from '#lib/management/schema.js';
@@ -149,13 +149,13 @@
     </div>
   {/if}
   <Advanced label="Edit as JSON">
-    <TextareaField
+    <JsonField
       label="Preferences JSON"
-      class="mono"
+      rootType="object"
+      template={'{\n  "strategy": "latency",\n  "allow_fallbacks": true\n}'}
       bind:value
-      oninput={() => onChange(value)}
+      onValueChange={(next) => onChange(next)}
       rows={8}
-      spellcheck="false"
     />
   </Advanced>
 {/snippet}

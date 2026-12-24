@@ -1,10 +1,11 @@
 <script lang="ts">
   import CheckField from '#lib/components/CheckField.svelte';
+  import JsonField from '#lib/components/JsonField.svelte';
   import TextareaField from '#lib/components/TextareaField.svelte';
-  import FormField from '#lib/components/FormField.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import type { FieldErrors } from '#lib/editing/validation.js';
   import { SIGNATURE_ALGORITHMS } from '#lib/management/enums.js';
+  import { defaultIssuerMappings } from './api';
   import type { IssuerDraft, IssuerField } from './issuerDraft';
 
   let {
@@ -60,13 +61,16 @@
     required
   />
   <TextareaField label="Disabled signing key IDs (one per line)" bind:value={draft.disabledKeys} rows={2} />
-  <FormField label="Claim mappings (JSON)" error={errors.mappings}>
-    {#snippet control(attributes)}
-      <textarea {...attributes} bind:value={draft.mappings} rows={17} spellcheck="false"></textarea><small>
-        Ordered exact matches at JSON pointers; first match wins.
-      </small>
-    {/snippet}
-  </FormField>
+  <JsonField
+    label="Claim mappings (JSON)"
+    rootType="array"
+    required
+    rows={17}
+    hint="Ordered exact matches at JSON pointers; first match wins."
+    template={() => JSON.stringify(defaultIssuerMappings, null, 2)}
+    error={errors.mappings}
+    bind:value={draft.mappings}
+  />
 </fieldset>
 
 <style>

@@ -2,8 +2,8 @@
   import { createQuery } from '@tanstack/svelte-query';
   import Button from '#lib/components/Button.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
+  import JsonField from '#lib/components/JsonField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
-  import TextareaField from '#lib/components/TextareaField.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import { confirmAction } from '#lib/components/confirm.js';
@@ -128,14 +128,14 @@
       />
     </QueryView>
   </div>
-  <TextareaField
+  <JsonField
     label="Agent definition (JSON)"
+    rootType="object"
     error={mutation.fieldErrors.definition}
-    class="mono"
+    template={'{\n  "description": "My agent",\n  "system_instruction": "Give concise answers."\n}'}
     rows={7}
     bind:value={definition}
     disabled={mutation.busy}
-    spellcheck="false"
   />
   <div class="form-actions">
     <Button variant="primary" onclick={() => run('create')} disabled={mutation.busy || !canCreate}>Create agent</Button>

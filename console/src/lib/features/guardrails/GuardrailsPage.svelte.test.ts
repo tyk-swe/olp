@@ -51,7 +51,7 @@ it('reports malformed configuration and saves after it is corrected', async () =
 
   submitForm(target);
 
-  expect(target.querySelector('[role="alert"]')?.textContent).toContain('Enter valid JSON');
+  expect(target.querySelector('[role="alert"]:not(.field-error)')?.textContent).toContain('Enter valid JSON');
   expect(writes).not.toHaveBeenCalled();
   setFieldValue(field, '{"words":["restricted"]}');
   submitForm(target);
@@ -309,4 +309,47 @@ it('recovers the check list when a failed load is retried', async () => {
   await eventually(() => expect(target.querySelector('[role=alert]')?.textContent).toContain('Inventory unavailable'));
   clickButton(target, 'Retry');
   await eventually(() => expect(findButton(target, 'Original')).toBeDefined());
+});
+
+it('syncs structured keyword settings with Edit as JSON and preserves unknown properties', async () => {
+  const writes = vi.fn();
+  const customCheck = {
+    ...original,
+    configuration: { words: ['secret'], substrings: false, custom_meta: { keep: true } }
+  };
+  serve(
+    routes({
+      ...managerMembership,
+      'GET /api/v1/guardrails': () => ({ items: [customCheck] }),
+      'PUT /api/v1/guardrails/original': async (request) => {
+        writes(await request.json());
+        return customCheck;
+      }
+    }),
+    ['read', 'configure']
+  );
+  const { target } = mountWithState(GuardrailsPage, { tab: 'checks' });
+  await eventually(() => expect(findButton(target, 'Original')).toBeDefined());
+  clickButton(target, 'Original');
+
+  const addInput = target.querySelector<HTMLInputElement>('input[placeholder="Add a word and press Enter"]');
+  expect(addInput).not.toBeNull();
+  setFieldValue(addInput!, 'confidential');
+  clickButton(target, 'Add');
+
+  const jsonTextarea = target.querySelector<HTMLTextAreaElement>('textarea')!;
+  expect(JSON.parse(jsonTextarea.value)).toEqual({
+    words: ['secret', 'confidential'],
+    substrings: false,
+    custom_meta: { keep: true }
+  });
+
+  submitForm(target);
+  await eventually(() =>
+    expect(writes).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        configuration: { words: ['secret', 'confidential'], substrings: false, custom_meta: { keep: true } }
+      })
+    )
+  );
 });
