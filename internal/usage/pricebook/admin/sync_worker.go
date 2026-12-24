@@ -177,11 +177,17 @@ func (w *SyncWorker) syncSource(ctx context.Context, conn *pgxpool.Conn, source 
 	}
 
 	var existingSnapshotID string
-	snapshotExisted := false
+	snapshotExisted, stillCurrentForSource := false, false
 	err = tx.QueryRow(ctx,
-		"SELECT id::text FROM olp.pricing_source_snapshots WHERE source_id=$1 AND sha256=$2",
+		`SELECT s.id::text, COALESCE((
+            SELECT r.source_snapshot_id = s.id
+            FROM olp.pricing_revisions r
+            JOIN olp.pricing_source_snapshots prior ON prior.id = r.source_snapshot_id
+            WHERE prior.source_id = s.source_id
+            ORDER BY r.revision DESC LIMIT 1
+        ), false) FROM olp.pricing_source_snapshots s WHERE source_id=$1 AND sha256=$2`,
 		current.ID, sum,
-	).Scan(&existingSnapshotID)
+	).Scan(&existingSnapshotID, &stillCurrentForSource)
 	if err == nil {
 		snapshotExisted = true
 	} else if !errors.Is(err, pgx.ErrNoRows) {
@@ -207,9 +213,10 @@ func (w *SyncWorker) syncSource(ctx context.Context, conn *pgxpool.Conn, source 
 	}
 	changed := diff.AddedCount > 0 || diff.RemovedCount > 0 || diff.ChangedCount > 0
 
-	status := SyncStatusUnchanged
+	var status string
 	switch {
-	case !changed:
+	case !changed || stillCurrentForSource:
+		// Replaying an unchanged catalog would overwrite later manual revisions.
 		status = SyncStatusUnchanged
 	case current.AutoPublish:
 		revision, err := pricebook.CreateRevision(ctx, tx, "", now, fetched.Document.Prices, w.Normalizer)
@@ -268,9 +275,8 @@ func syncErrorMessage(err error) string {
 	if err == nil {
 		return ""
 	}
-	var p *problem.Problem
 	msg := err.Error()
-	if errors.As(err, &p) && p.Detail != "" {
+	if p, ok := errors.AsType[*problem.Problem](err); ok && p.Detail != "" {
 		msg = p.Detail
 	}
 	if len(msg) > maxSyncErrorLen {
