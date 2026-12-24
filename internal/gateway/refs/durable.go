@@ -70,3 +70,36 @@ func (s *Service) ReadDurable(ctx context.Context, kind, owner, id string) (*res
 	}
 	return r, &doc, nil
 }
+
+type DurableRead struct {
+	Resource *resources.Resource
+	Document *DurableDocument
+	Err      error
+}
+
+func (s *Service) ReadDurableBatch(ctx context.Context, kind, owner string, ids []string) (map[string]DurableRead, error) {
+	out := make(map[string]DurableRead, len(ids))
+	if len(ids) == 0 {
+		return out, nil
+	}
+	if kind != resources.KindStrictBatch && kind != resources.KindStrictFile {
+		return nil, resources.ErrContract
+	}
+	sealed, err := s.contracts.ReadDurableContracts(ctx, kind, owner, ids)
+	if err != nil {
+		return nil, err
+	}
+	for id, item := range sealed {
+		if item.Err != nil {
+			out[id] = DurableRead{Err: item.Err}
+			continue
+		}
+		var doc DurableDocument
+		if json.Unmarshal(item.Payload, &doc) != nil || !validDurableDocument(doc, item.Resource) {
+			out[id] = DurableRead{Err: resources.ErrContract}
+			continue
+		}
+		out[id] = DurableRead{Resource: item.Resource, Document: &doc}
+	}
+	return out, nil
+}

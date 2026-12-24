@@ -110,11 +110,30 @@ func (req Access) retainedContentGate(resource *resources.Resource, route *routi
 	return nil
 }
 
+func (s *Service) ResolvePinsBatch(ctx context.Context, requests []resources.ResolveRequest) ([]resources.ResolveResult, *fault.Error) {
+	if len(requests) == 0 {
+		return nil, nil
+	}
+	if s.resolver == nil || s.store == nil {
+		return nil, fault.ServerError(http.StatusServiceUnavailable, "provider_state_unavailable", "Provider state is not configured on this installation.")
+	}
+	resolved, err := s.resolver.ResolveBatch(ctx, requests)
+	if err != nil {
+		return nil, fault.ServerError(http.StatusInternalServerError, "internal_error", "The stored target could not be rebuilt.")
+	}
+	return resolved, nil
+}
+
 func (s *Service) Resolve(ctx context.Context, req Access, res *resources.Resource, operation string, use RetainedUse) (*Resolution, *fault.Error) {
 	if s.resolver == nil || s.store == nil {
 		return nil, fault.ServerError(http.StatusServiceUnavailable, "provider_state_unavailable", "Provider state is not configured on this installation.")
 	}
 	resolved, err := s.resolver.ResolveCurrent(ctx, res, operation)
+	return s.ResolveWithPin(ctx, req, res, resources.ResolveResult{Pin: resolved, Err: err}, operation, use)
+}
+
+func (s *Service) ResolveWithPin(ctx context.Context, req Access, res *resources.Resource, result resources.ResolveResult, operation string, use RetainedUse) (*Resolution, *fault.Error) {
+	resolved, err := result.Pin, result.Err
 	if errors.Is(err, resources.ErrUnavailable) || errors.Is(err, resources.ErrNoRows) {
 		return nil, PinUnavailable()
 	}
@@ -192,6 +211,18 @@ func (s *Service) Durable(ctx context.Context, req Access, res *resources.Resour
 		return nil, fault.NotFoundError("not_found", "The stored provider resource is unavailable to this key.")
 	}
 	resolved, err := s.Resolve(ctx, req, res, operation, use)
+	return finishDurable(ctx, req, res, doc, resolved, err)
+}
+
+func (s *Service) DurableWithPin(ctx context.Context, req Access, res *resources.Resource, doc *refs.DurableDocument, result resources.ResolveResult, operation string, use RetainedUse) (*Resolution, *fault.Error) {
+	if doc != nil && !s.permitted(req.Authority, req.Snapshot, res.RouteSlug) {
+		return nil, fault.NotFoundError("not_found", "The stored provider resource is unavailable to this key.")
+	}
+	resolved, err := s.ResolveWithPin(ctx, req, res, result, operation, use)
+	return finishDurable(ctx, req, res, doc, resolved, err)
+}
+
+func finishDurable(ctx context.Context, req Access, res *resources.Resource, doc *refs.DurableDocument, resolved *Resolution, err *fault.Error) (*Resolution, *fault.Error) {
 	if err != nil || doc == nil {
 		return resolved, err
 	}

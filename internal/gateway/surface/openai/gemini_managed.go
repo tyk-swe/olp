@@ -71,6 +71,10 @@ func managedGeminiFilePath(res *resources.Resource) (string, error) {
 }
 
 func (s surface) geminiManagedBatchObject(ctx context.Context, resource *resources.Resource) ([]byte, error) {
+	return s.geminiManagedBatchObjectWithPrefetch(ctx, resource, nil)
+}
+
+func (s surface) geminiManagedBatchObjectWithPrefetch(ctx context.Context, resource *resources.Resource, prefetched map[upstreamFileKey]*resources.Resource) ([]byte, error) {
 	record, err := managedbatch.DecodeGeminiRecord(resource.Metadata)
 	if err != nil || len(record.ProviderBatch) == 0 {
 		return nil, managedbatch.ErrGeminiBatchFidelity
@@ -100,9 +104,13 @@ func (s surface) geminiManagedBatchObject(ctx context.Context, resource *resourc
 			return nil, managedbatch.ErrGeminiBatchFidelity
 		}
 		if batch.OutputFile != "" {
-			outputFile, errorFile, err := s.mapGeminiManagedResultFiles(ctx, resource, batch.OutputFile)
-			if err != nil {
-				return nil, err
+			outputFile := prefetched[upstreamFileKey{batchUUID: resource.UUID, kind: resources.KindFile, upstreamID: batch.OutputFile + "#output"}]
+			errorFile := prefetched[upstreamFileKey{batchUUID: resource.UUID, kind: resources.KindFile, upstreamID: batch.OutputFile + "#error"}]
+			if outputFile == nil || errorFile == nil {
+				outputFile, errorFile, err = s.mapGeminiManagedResultFiles(ctx, resource, batch.OutputFile)
+				if err != nil {
+					return nil, err
+				}
 			}
 			object["output_file_id"], object["error_file_id"] = outputFile.ID, errorFile.ID
 		}

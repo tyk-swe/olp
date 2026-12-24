@@ -35,6 +35,12 @@ type sealedContract struct {
 	payload  []byte
 }
 
+type SealedContract struct {
+	Resource *Resource
+	Payload  []byte
+	Err      error
+}
+
 type ContractStore struct {
 	pool         *pgxpool.Pool
 	installation string
@@ -290,6 +296,101 @@ func (s *ContractStore) readSealedContract(ctx context.Context, kind, owner, loc
 		return nil, nil, err
 	}
 	return sealed.resource, sealed.payload, nil
+}
+
+func (s *ContractStore) readSealedContracts(ctx context.Context, kind, owner string, localIDs []string, maxBytes int, valid func(*Resource) bool) (map[string]SealedContract, error) {
+	if !s.Encrypted() {
+		return nil, ErrContract
+	}
+	out := make(map[string]SealedContract, len(localIDs))
+	if len(localIDs) == 0 {
+		return out, nil
+	}
+	idsByLocal := make(map[string]uuid.UUID, len(localIDs))
+	uuids := make([]uuid.UUID, 0, len(localIDs))
+	seen := make(map[uuid.UUID]struct{}, len(localIDs))
+	for _, localID := range localIDs {
+		if _, exists := out[localID]; exists {
+			continue
+		}
+		if _, exists := idsByLocal[localID]; exists {
+			continue
+		}
+		parsedKind, id, err := ParseLocalID(localID)
+		if err != nil || parsedKind != kind {
+			out[localID] = SealedContract{Err: ErrNotFound}
+			continue
+		}
+		idsByLocal[localID] = id
+		if _, ok := seen[id]; !ok {
+			seen[id] = struct{}{}
+			uuids = append(uuids, id)
+		}
+	}
+	if len(uuids) == 0 {
+		return out, nil
+	}
+	fetched, err := database.WithReadTxValue(ctx, s.pool, func(tx pgx.Tx) (map[string]SealedContract, error) {
+		if err := authorizeOwner(ctx, tx, owner); err != nil {
+			return nil, err
+		}
+		rows, err := tx.Query(ctx, `SELECT `+columns+` FROM olp.provider_resources WHERE id=ANY($1::uuid[]) AND kind=$2 AND api_key_id=$3 AND state<>$4 AND expires_at>now() FOR SHARE`, uuids, kind, owner, StateDeleted)
+		if err != nil {
+			return nil, err
+		}
+		resourcesList, err := scanResourceRows(rows, "contract batch")
+		if err != nil {
+			return nil, err
+		}
+		byUUID := make(map[uuid.UUID]*Resource, len(resourcesList))
+		for _, r := range resourcesList {
+			byUUID[r.UUID] = r
+		}
+		result := make(map[string]SealedContract, len(idsByLocal))
+		secretIDs := make([]string, 0, len(byUUID))
+		validLocals := make([]string, 0, len(idsByLocal))
+		for localID, id := range idsByLocal {
+			r, ok := byUUID[id]
+			if !ok {
+				result[localID] = SealedContract{Err: ErrNotFound}
+				continue
+			}
+			if valid != nil && !valid(r) {
+				result[localID] = SealedContract{Err: ErrContract}
+				continue
+			}
+			secretIDs = append(secretIDs, id.String())
+			validLocals = append(validLocals, localID)
+		}
+		if len(secretIDs) == 0 {
+			return result, nil
+		}
+		payloads, err := s.keys.ReadBatch(ctx, tx, s.installation, secretIDs, secrets.ProviderContinuation)
+		if err != nil {
+			for _, localID := range validLocals {
+				result[localID] = SealedContract{Err: ErrContract}
+			}
+			return result, nil
+		}
+		for _, localID := range validLocals {
+			id := idsByLocal[localID]
+			r := byUUID[id]
+			payload := payloads[id.String()]
+			if len(payload) == 0 || len(payload) > maxBytes {
+				result[localID] = SealedContract{Err: ErrContract}
+				continue
+			}
+			result[localID] = SealedContract{Resource: r, Payload: payload}
+		}
+		return result, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	for localID, sc := range fetched {
+		out[localID] = sc
+	}
+	return out, nil
 }
 
 func (s *ContractStore) FindSubmission(ctx context.Context, owner, submission string) (*Resource, []byte, error) {

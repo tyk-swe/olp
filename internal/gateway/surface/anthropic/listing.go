@@ -50,8 +50,8 @@ func (s surface) listResources(w http.ResponseWriter, r *http.Request, kind stri
 		}
 		return batch, nil
 	}
-	authorize := func(row *resources.Resource) *fault.Error {
-		return s.pinned.AuthorizeListedResource(ctx, authority, row)
+	authorize := func(rows []*resources.Resource) ([]*fault.Error, *fault.Error) {
+		return s.pinned.AuthorizeListedResources(ctx, authority, rows)
 	}
 	var rows []*resources.Resource
 	var continuation string
