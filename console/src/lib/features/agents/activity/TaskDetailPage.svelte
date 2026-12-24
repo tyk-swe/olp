@@ -1,11 +1,13 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
   import CodeBlock from '#lib/components/CodeBlock.svelte';
+  import EntityName from '#lib/components/EntityName.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
   import { SECTION_COPY } from '#lib/copy/glossary.js';
+  import { apiKeyLookup, projectLookup } from '#lib/domain/entityLookup.svelte.js';
   import { formatDate, stateTitle } from '#lib/format.js';
   import { resolve } from '$app/paths';
   import { createQuery } from '@tanstack/svelte-query';
@@ -24,6 +26,8 @@
     observedAt = formatDate(new Date().toISOString());
   };
   let { taskID }: { taskID: string } = $props();
+  const projects = projectLookup();
+  const apiKeys = apiKeyLookup();
   const task = createQuery(() => agentQueries.task(taskID));
 </script>
 
@@ -47,9 +51,9 @@
       <dt>Callbacks admitted</dt>
       <dd>{task.data.callback_attempts}</dd>
       <dt>Project</dt>
-      <dd><code>{task.data.project_id}</code></dd>
+      <dd><EntityName id={task.data.project_id} lookup={projects} /></dd>
       <dt>API key</dt>
-      <dd><code>{task.data.api_key_id}</code></dd>
+      <dd><EntityName id={task.data.api_key_id} lookup={apiKeys} /></dd>
       <dt>Agent publication</dt>
       <dd><code>{task.data.publication_id}</code></dd>
       <dt>Revision</dt>
