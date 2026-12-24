@@ -27,24 +27,24 @@ import (
 	"github.com/tyk-swe/olp/tests/harness"
 )
 
-type queryCounter struct {
+type listQueryCounter struct {
 	count atomic.Int64
 }
 
-func (q *queryCounter) TraceQueryStart(ctx context.Context, _ *pgx.Conn, _ pgx.TraceQueryStartData) context.Context {
+func (q *listQueryCounter) TraceQueryStart(ctx context.Context, _ *pgx.Conn, _ pgx.TraceQueryStartData) context.Context {
 	q.count.Add(1)
 	return ctx
 }
 
-func (q *queryCounter) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
+func (q *listQueryCounter) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
 
-func (q *queryCounter) reset() { q.count.Store(0) }
+func (q *listQueryCounter) reset() { q.count.Store(0) }
 
-func (q *queryCounter) total() int64 { return q.count.Load() }
+func (q *listQueryCounter) total() int64 { return q.count.Load() }
 
-func newTracedPool(tb testing.TB, base *pgxpool.Pool) (*pgxpool.Pool, *queryCounter) {
+func newTracedPool(tb testing.TB, base *pgxpool.Pool) (*pgxpool.Pool, *listQueryCounter) {
 	tb.Helper()
-	counter := &queryCounter{}
+	counter := &listQueryCounter{}
 	cfg := base.Config().Copy()
 	cfg.ConnConfig.Tracer = counter
 	pool, err := pgxpool.NewWithConfig(tb.Context(), cfg)
