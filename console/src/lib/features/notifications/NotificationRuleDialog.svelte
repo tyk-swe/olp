@@ -8,13 +8,13 @@
   import InputField from '#lib/components/InputField.svelte';
   import type { FieldErrors } from '#lib/editing/validation.js';
   import { hasChanges } from '#lib/editing/unsavedChanges.js';
-  import type { ApiKey } from '#lib/domain/api-keys/api.js';
   import ProjectScopeField from '#lib/domain/projects/ProjectScopeField.svelte';
   import { ruleEvents, newRuleDraft } from './ruleDraft';
   import type { RuleDraft, RuleField } from './ruleDraft';
-  import type { BudgetGroup } from '#lib/domain/budget-groups/api.js';
   import type { Destination } from './api';
   import { ruleSubjectLabels, ruleWindowLabels } from './presentation';
+
+  type SubjectOption = { id: string; name: string };
 
   let {
     draft = $bindable(),
@@ -32,7 +32,7 @@
     error: string;
     errors: FieldErrors<RuleField>;
     installationWide: boolean;
-    subjectOptions: (ApiKey | BudgetGroup)[];
+    subjectOptions: readonly SubjectOption[];
     destinationOptions: Destination[];
     onClose: () => void;
     onSubmit: (event: SubmitEvent & { currentTarget: HTMLFormElement }) => void;
@@ -44,7 +44,17 @@
   const watchesBudget = $derived(ruleEvent === 'budget.threshold');
   const watchesKey = $derived(ruleEvent === 'key.expiring');
   const genericRule = $derived(!watchesBudget && ruleEvent !== 'provider.grant.lapsed');
-  const ruleProjectScoped = $derived(ruleEvents[ruleEvent].scope === 'project');
+  const installationBudgetSubject = $derived(
+    draft.event === 'budget.threshold' && (draft.subjectKind === 'installation' || draft.subjectKind === 'organization')
+  );
+  const ruleProjectScoped = $derived(ruleEvents[ruleEvent].scope === 'project' && !installationBudgetSubject);
+  const subjectKindOptions = $derived(
+    Object.entries(ruleSubjectLabels).map(([value, label]) => ({
+      value,
+      label,
+      disabled: !installationWide && (value === 'installation' || value === 'organization')
+    }))
+  );
   const eventHelp = $derived(
     watchesBudget
       ? "Sends when a subject's accrued spend crosses the threshold within the window."
@@ -96,12 +106,12 @@
             {@const watched = draft}
             <SelectField
               label="Subject"
-              options={ruleSubjectLabels}
+              options={watchesKey ? { api_key: ruleSubjectLabels.api_key } : subjectKindOptions}
               disabled={watchesKey}
               bind:value={draft.subjectKind}
             />
             <SelectField
-              label={draft.subjectKind === 'api_key' ? 'API key' : 'Budget group'}
+              label={ruleSubjectLabels[draft.subjectKind]}
               error={errors.subjectId}
               options={[
                 { value: '', label: 'Choose a subject', disabled: true },

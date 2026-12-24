@@ -16,3 +16,23 @@ func TestValidationReturnsInvalidProblem(t *testing.T) {
 		t.Fatalf("Normalized err = %#v, want 422 validation_failed for daily_cost_limit", err)
 	}
 }
+
+func TestEnforcementModeNormalizationAndDefaults(t *testing.T) {
+	t.Parallel()
+	cap10 := "10.00"
+	if (&BudgetPolicy{DailyCostLimit: &cap10}).IsSoft() {
+		t.Fatal("unset enforcement_mode must default to hard")
+	}
+	if (&BudgetPolicy{DailyCostLimit: &cap10, EnforcementMode: "hard"}).IsSoft() {
+		t.Fatal("hard enforcement_mode must not be soft")
+	}
+	soft, err := (&BudgetPolicy{DailyCostLimit: &cap10, EnforcementMode: "soft"}).Normalized()
+	if err != nil || !soft.IsSoft() || soft.EnforcementMode != "soft" {
+		t.Fatalf("soft Normalized = (%#v, %v), want soft", soft, err)
+	}
+	_, err = (&BudgetPolicy{DailyCostLimit: &cap10, EnforcementMode: "warn"}).Normalized()
+	got, ok := errors.AsType[*problem.Problem](err)
+	if !ok || got.Status != 422 || got.Field != "enforcement_mode" {
+		t.Fatalf("invalid enforcement_mode err = %#v, want 422 for enforcement_mode", err)
+	}
+}

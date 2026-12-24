@@ -156,15 +156,22 @@ function subjectErrors(draft: RuleDraft): FieldErrors<RuleField> {
 
 function ruleInput(draft: RuleDraft): CreateRuleInput {
   const base = { name: draft.name.trim(), event: draft.event, destination_id: draft.destinationId };
-  if (draft.event === 'budget.threshold')
+  if (draft.event === 'budget.threshold') {
+    const projectId =
+      draft.subjectKind === 'installation' || draft.subjectKind === 'organization'
+        ? null
+        : draft.subjectKind === 'project'
+          ? draft.subjectId || draft.projectId || null
+          : draft.projectId || null;
     return {
       ...base,
-      project_id: draft.projectId || null,
+      project_id: projectId,
       subject_kind: draft.subjectKind,
       subject_id: draft.subjectId,
       window_kind: draft.window,
       threshold_percent: Number(draft.threshold)
     };
+  }
   const values = configurationValues(draft);
   const configuration = Object.keys(values).length ? { configuration: values } : {};
   if (draft.event === 'key.expiring')

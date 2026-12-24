@@ -11,15 +11,20 @@ export const limitFields = [
   { key: 'monthly_cost_limit', label: 'Monthly budget (USD)', numeric: false }
 ] as const;
 export type LimitKey = (typeof limitFields)[number]['key'];
-export type LimitForm = Record<LimitKey | 'cost_basis', string>;
+export type LimitForm = Record<LimitKey | 'cost_basis' | 'enforcement_mode', string>;
 export const costBasisLabels: Record<NonNullable<AdmissionLimits['cost_basis']>, string> = {
   cost: 'Provider cost',
   charge: 'Consumer charge'
 };
+export const enforcementModeLabels: Record<NonNullable<AdmissionLimits['enforcement_mode']>, string> = {
+  hard: 'Hard cap (HTTP 429)',
+  soft: 'Soft cap (alert only)'
+};
 export function limitForm(limits?: AdmissionLimits, defaultBasis: 'cost' | '' = 'cost'): LimitForm {
   return {
     ...Object.fromEntries(limitFields.map(({ key }) => [key, limits?.[key]?.toString() ?? ''])),
-    cost_basis: limits?.cost_basis ?? defaultBasis
+    cost_basis: limits?.cost_basis ?? defaultBasis,
+    enforcement_mode: limits?.enforcement_mode ?? 'hard'
   } as LimitForm;
 }
 
@@ -31,7 +36,10 @@ export function limitsInput(form: LimitForm): AdmissionLimits {
         return [key, value ? (numeric ? Number(value) : value) : null];
       })
     ),
-    ...(form.cost_basis === 'cost' || form.cost_basis === 'charge' ? { cost_basis: form.cost_basis } : {})
+    ...(form.cost_basis === 'cost' || form.cost_basis === 'charge' ? { cost_basis: form.cost_basis } : {}),
+    ...(form.enforcement_mode === 'hard' || form.enforcement_mode === 'soft'
+      ? { enforcement_mode: form.enforcement_mode }
+      : {})
   };
 }
 

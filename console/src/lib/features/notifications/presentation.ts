@@ -18,7 +18,10 @@ export const destinationTypes = (Object.keys(destinationLabels) as DestinationTy
 }));
 export const ruleSubjectLabels: Record<components['schemas']['BudgetSubjectKind'], string> = {
   api_key: 'API key',
-  budget_group: 'Budget group'
+  budget_group: 'Budget group',
+  project: 'Project budget',
+  organization: 'Organization budget',
+  installation: 'Installation budget'
 };
 // Budget windows follow the installation's budget time zone, which may
 // change, so the labels name no zone.
@@ -42,7 +45,8 @@ const configurationValues: Readonly<Record<string, string>> = { ttft: 'time to f
 export function subjectLabel(rule: Rule): string {
   if (rule.event === 'provider.grant.lapsed') return 'Every provider';
   if (rule.subject_id == null) return '—';
-  return `${rule.subject_kind === 'api_key' ? 'API key' : 'Budget group'} · ${rule.subject_name ?? rule.subject_id}`;
+  const kind = rule.subject_kind ? (ruleSubjectLabels[rule.subject_kind] ?? rule.subject_kind) : 'Budget';
+  return `${kind} · ${rule.subject_name ?? rule.subject_id}`;
 }
 
 export function budgetThresholdLabel(rule: Rule): string | undefined {

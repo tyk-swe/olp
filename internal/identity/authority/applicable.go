@@ -30,7 +30,7 @@ func (d Dimensions) apply(p AdmissionLimits) AdmissionLimits {
 	if d == 0 {
 		return p
 	}
-	selected := AdmissionLimits{CostBasis: p.CostBasis}
+	selected := AdmissionLimits{CostBasis: p.CostBasis, EnforcementMode: p.EnforcementMode}
 	if d&Requests == 0 {
 		selected.RequestsPerMinute = p.RequestsPerMinute
 	}
@@ -174,5 +174,9 @@ func (l *ApplicableLimits) Rate(s Scope) (lookup string, requests, concurrency *
 func (l ApplicableLimits) Boundary(s Scope) CostBoundary {
 	p := l.policies[s]
 	owner, lookup := l.identity(s)
-	return CostBoundary{Owner: owner, Lookup: lookup, Budget: limits.Budget(owner, p.DailyCostLimit, p.WeeklyCostLimit, p.MonthlyCostLimit, l.increases[owner.ID])}
+	budget := limits.Budget(owner, p.DailyCostLimit, p.WeeklyCostLimit, p.MonthlyCostLimit, l.increases[owner.ID])
+	if budget != nil {
+		budget.Soft = p.IsSoft()
+	}
+	return CostBoundary{Owner: owner, Lookup: lookup, Budget: budget, Soft: p.IsSoft()}
 }

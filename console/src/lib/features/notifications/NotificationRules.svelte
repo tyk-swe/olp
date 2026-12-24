@@ -28,6 +28,9 @@
   } from './ruleDraft';
   import { apiKeyQueries } from '#lib/domain/api-keys/api.js';
   import { budgetGroupQueries } from '#lib/domain/budget-groups/api.js';
+  import { projectQueries } from '#lib/domain/projects/api.js';
+  import { organizationQueries } from '#lib/domain/organizations/api.js';
+  import { aggregateBudgetKeys, getBudget } from '#lib/features/budgets/api.js';
   const queryClient = useQueryClient();
   let {
     canManage,
@@ -45,24 +48,72 @@
   const rules = createQuery(notificationQueries.rules);
   const apiKeys = createQuery(apiKeyQueries.all);
   const groups = createQuery(budgetGroupQueries.all);
+  const projects = createQuery(() => ({
+    ...projectQueries.memberships(),
+    enabled: creating && draft.event === 'budget.threshold' && draft.subjectKind === 'project'
+  }));
+  const organizations = createQuery(() => ({
+    ...organizationQueries.all(),
+    enabled: creating && installationWide && draft.event === 'budget.threshold' && draft.subjectKind === 'organization'
+  }));
+  const installationBudget = createQuery(() => ({
+    queryKey: aggregateBudgetKeys.detail('installation'),
+    queryFn: ({ signal }) => getBudget(undefined, signal),
+    enabled: creating && installationWide && draft.event === 'budget.threshold' && draft.subjectKind === 'installation'
+  }));
 
   let draft = $state<RuleDraft>(newRuleDraft('budget.threshold'));
   const ruleEvent = $derived(draft.event);
-  const ruleProjectScoped = $derived(ruleEvents[ruleEvent].scope === 'project');
+  const ruleProjectScoped = $derived(
+    ruleEvents[ruleEvent].scope === 'project' &&
+      !(
+        draft.event === 'budget.threshold' &&
+        (draft.subjectKind === 'installation' || draft.subjectKind === 'organization')
+      )
+  );
 
-  const subjectOptions = $derived(
-    !(draft.event === 'budget.threshold' && draft.subjectKind === 'budget_group')
-      ? (apiKeys.data ?? []).filter((key) => (key.project_id ?? null) === (draft.projectId || null))
-      : (groups.data ?? []).filter((group) => (group.project_id ?? null) === (draft.projectId || null))
+  const subjectOptions = $derived.by((): readonly { id: string; name: string }[] => {
+    if (draft.event === 'budget.threshold') {
+      if (draft.subjectKind === 'budget_group') {
+        return (groups.data ?? []).filter((group) => (group.project_id ?? null) === (draft.projectId || null));
+      }
+      if (draft.subjectKind === 'project') {
+        const list = (projects.data ?? []).map((item) => ({ id: item.id, name: item.name }));
+        return draft.projectId ? list.filter((item) => item.id === draft.projectId) : list;
+      }
+      if (draft.subjectKind === 'organization') {
+        return (organizations.data ?? []).map((org) => ({ id: org.id, name: org.name }));
+      }
+      if (draft.subjectKind === 'installation') {
+        return installationBudget.data?.subject_id
+          ? [{ id: installationBudget.data.subject_id, name: 'Installation' }]
+          : [];
+      }
+    }
+    return (apiKeys.data ?? []).filter((key) => (key.project_id ?? null) === (draft.projectId || null));
+  });
+  const destinationScopeProjectId = $derived(
+    draft.event === 'budget.threshold' && draft.subjectKind === 'project'
+      ? draft.subjectId || draft.projectId || null
+      : ruleProjectScoped
+        ? draft.projectId || null
+        : null
   );
   const destinationOptions = $derived(
-    (destinations.data ?? []).filter(
-      (destination) => (destination.project_id ?? null) === (ruleProjectScoped ? draft.projectId || null : null)
-    )
+    (destinations.data ?? []).filter((destination) => (destination.project_id ?? null) === destinationScopeProjectId)
   );
 
   $effect(() => {
     const current = draft;
+    if (
+      current.event === 'budget.threshold' &&
+      current.subjectKind === 'installation' &&
+      !current.subjectId &&
+      subjectOptions.length === 1
+    ) {
+      draft = { ...current, subjectId: subjectOptions[0].id };
+      return;
+    }
     if (
       'subjectId' in current &&
       current.subjectId &&

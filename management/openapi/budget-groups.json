@@ -981,6 +981,14 @@
               "charge"
             ],
             "description": "Which amount the budget enforces: provider cost (default) or consumer charge."
+          },
+          "enforcement_mode": {
+            "type": "string",
+            "enum": [
+              "hard",
+              "soft"
+            ],
+            "description": "How cost limits are enforced: hard (default, rejects with HTTP 429) or soft (tracks spend and alerts without blocking)."
           }
         },
         "required": [
@@ -1102,6 +1110,14 @@
               "charge"
             ],
             "description": "Which amount the budget enforces: provider cost (default) or consumer charge."
+          },
+          "enforcement_mode": {
+            "type": "string",
+            "enum": [
+              "hard",
+              "soft"
+            ],
+            "description": "How cost limits are enforced: hard (default, rejects with HTTP 429) or soft (tracks spend and alerts without blocking)."
           }
         },
         "required": [
@@ -1190,6 +1206,14 @@
               "charge"
             ],
             "description": "Which amount the budget enforces: provider cost (default) or consumer charge."
+          },
+          "enforcement_mode": {
+            "type": "string",
+            "enum": [
+              "hard",
+              "soft"
+            ],
+            "description": "How cost limits are enforced: hard (default, rejects with HTTP 429) or soft (tracks spend and alerts without blocking)."
           }
         },
         "type": "object"

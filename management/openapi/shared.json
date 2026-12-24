@@ -250,6 +250,11 @@
           },
           "usage": {
             "$ref": "#/components/schemas/AggregateBudgetUsage"
+          },
+          "subject_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The identifier of the installation, organization, or project this budget belongs to."
           }
         }
       },
@@ -488,6 +493,14 @@
               "charge"
             ],
             "description": "Which amount the budget enforces: provider cost (default) or consumer charge."
+          },
+          "enforcement_mode": {
+            "type": "string",
+            "enum": [
+              "hard",
+              "soft"
+            ],
+            "description": "How cost limits are enforced: hard (default, rejects with HTTP 429) or soft (tracks spend and alerts without blocking)."
           }
         }
       },
@@ -871,6 +884,14 @@
               "charge"
             ],
             "description": "Which amount the budget enforces: provider cost (default) or consumer charge."
+          },
+          "enforcement_mode": {
+            "type": "string",
+            "enum": [
+              "hard",
+              "soft"
+            ],
+            "description": "How cost limits are enforced: hard (default, rejects with HTTP 429) or soft (tracks spend and alerts without blocking)."
           }
         }
       },

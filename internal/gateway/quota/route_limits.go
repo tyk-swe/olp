@@ -36,6 +36,7 @@ func (req KeyRequest) routeBoundary(l *keyauthority.ApplicableLimits) (callerBou
 		failure.Message = "The API key limit for this route was exhausted."
 		return failure
 	})
+	boundary.softCost = policy.IsSoft()
 	boundary.tokenFirst = true
 	return boundary, true
 }

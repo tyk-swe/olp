@@ -1,0 +1,279 @@
+<script lang="ts">
+  import Button from '#lib/components/Button.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
+  import Skeleton from '#lib/components/Skeleton.svelte';
+  import type { Destination } from '#lib/features/notifications/api.js';
+  import { alertPeriodLabels, type InlineAlertRow, type InlineAlertRowError } from './inlineAlerts';
+
+  let {
+    rows = $bindable<InlineAlertRow[]>(),
+    destinations,
+    editable = true,
+    busy = false,
+    loading = false,
+    unavailable = false,
+    rowErrors = {}
+  }: {
+    rows: InlineAlertRow[];
+    destinations: readonly Destination[];
+    editable?: boolean;
+    busy?: boolean;
+    loading?: boolean;
+    unavailable?: boolean;
+    rowErrors?: Readonly<Record<string, InlineAlertRowError>>;
+  } = $props();
+
+  const id = $props.id();
+  let nextKey = 0;
+
+  const destinationName = (destinationId: string) =>
+    destinations.find((destination) => destination.id === destinationId)?.name ?? 'Unknown destination';
+
+  function addAlert() {
+    if (!editable || busy) return;
+    nextKey += 1;
+    const defaultDestination = destinations[0]?.id ?? '';
+    rows = [
+      ...rows,
+      { key: `new-${id}-${nextKey}`, window_kind: 'month', threshold_percent: '80', destination_id: defaultDestination }
+    ];
+  }
+
+  function removeAlert(key: string) {
+    if (!editable || busy) return;
+    rows = rows.filter((row) => row.key !== key);
+  }
+</script>
+
+<div class="inline-alerts" aria-labelledby={`${id}-heading`}>
+  <div class="inline-alerts-header">
+    <div>
+      <h3 id={`${id}-heading`}>Threshold alerts</h3>
+      <p class="section-help">Notify a configured destination when accrued spend reaches a percentage of the cap.</p>
+    </div>
+    {#if editable && !loading && !unavailable}
+      <Button small busy={false} disabled={busy || destinations.length === 0} onclick={addAlert}>+ Add alert</Button>
+    {/if}
+  </div>
+
+  {#if loading}
+    <Skeleton label="Loading threshold alerts…" rows={2} />
+  {:else if unavailable}
+    <p class="section-help">Threshold alerts are currently unavailable.</p>
+  {:else}
+    {#if !editable}
+      <p class="section-help">Read-only: you do not have permission to modify notification rules for this scope.</p>
+    {:else if destinations.length === 0}
+      <p class="section-help">
+        No notification destinations are configured for this scope. Create one under Notifications to add threshold
+        alerts.
+      </p>
+    {/if}
+
+    {#if rows.length === 0}
+      <p class="section-help empty-alerts">No threshold alerts configured.</p>
+    {:else}
+      <div class="alert-rows">
+        {#each rows as row, index (row.key)}
+          {@const err = rowErrors[row.key]}
+          <div class="alert-row" data-alert-row={index}>
+            <div class="alert-field alert-period">
+              <label for={`${id}-period-${row.key}`}>Period</label>
+              {#if editable}
+                <SelectField
+                  inline
+                  id={`${id}-period-${row.key}`}
+                  label="Period"
+                  disabled={busy}
+                  options={alertPeriodLabels}
+                  bind:value={row.window_kind}
+                />
+              {:else}
+                <span class="readonly-value">{alertPeriodLabels[row.window_kind]}</span>
+              {/if}
+            </div>
+
+            <div class="alert-field alert-threshold">
+              <label for={`${id}-threshold-${row.key}`}>Threshold</label>
+              {#if editable}
+                <div class="percent-input">
+                  <input
+                    id={`${id}-threshold-${row.key}`}
+                    inputmode="numeric"
+                    placeholder="80"
+                    disabled={busy}
+                    aria-invalid={err?.threshold_percent || err?.duplicate ? 'true' : undefined}
+                    bind:value={row.threshold_percent}
+                  />
+                  <span class="percent-suffix" aria-hidden="true">%</span>
+                </div>
+              {:else}
+                <span class="readonly-value">{row.threshold_percent}%</span>
+              {/if}
+            </div>
+
+            <div class="alert-field alert-destination">
+              <label for={`${id}-destination-${row.key}`}>Destination</label>
+              {#if editable}
+                <SelectField
+                  inline
+                  id={`${id}-destination-${row.key}`}
+                  label="Destination"
+                  disabled={busy}
+                  aria-invalid={err?.destination_id || err?.duplicate ? 'true' : undefined}
+                  options={[
+                    { value: '', label: 'Choose a destination', disabled: true },
+                    ...destinations.map((destination) => ({ value: destination.id, label: destination.name }))
+                  ]}
+                  bind:value={row.destination_id}
+                />
+              {:else}
+                <span class="readonly-value">{destinationName(row.destination_id)}</span>
+              {/if}
+            </div>
+
+            {#if editable}
+              <div class="alert-remove">
+                <button
+                  type="button"
+                  class="remove-button"
+                  aria-label={`Remove alert ${index + 1}`}
+                  disabled={busy}
+                  onclick={() => removeAlert(row.key)}
+                >
+                  ×
+                </button>
+              </div>
+            {/if}
+
+            {#if err?.threshold_percent || err?.destination_id || err?.duplicate}
+              <p class="field-error alert-row-error">
+                {err.threshold_percent ?? err.destination_id ?? err.duplicate}
+              </p>
+            {/if}
+          </div>
+        {/each}
+      </div>
+    {/if}
+  {/if}
+</div>
+
+<style>
+  .inline-alerts {
+    border-top: 1px solid var(--border);
+    padding-top: 1.25rem;
+    margin-top: 0.25rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+  }
+
+  .inline-alerts-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 1rem;
+    flex-wrap: wrap;
+  }
+
+  .inline-alerts-header h3 {
+    margin: 0;
+    font-size: 0.95rem;
+    font-weight: 600;
+  }
+
+  .alert-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 0.65rem;
+  }
+
+  .alert-row {
+    display: grid;
+    grid-template-columns: minmax(7rem, 1fr) minmax(6.5rem, 0.85fr) minmax(11rem, 2fr) auto;
+    gap: 0.75rem;
+    align-items: end;
+    padding: 0.65rem 0.75rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm, 0.375rem);
+    background: var(--surface-subtle, var(--surface));
+  }
+
+  .alert-field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    min-width: 0;
+  }
+
+  .alert-field label {
+    font-size: 0.78rem;
+    font-weight: 500;
+    color: var(--muted);
+  }
+
+  .percent-input {
+    display: flex;
+    align-items: center;
+    position: relative;
+  }
+
+  .percent-input input {
+    width: 100%;
+    padding-right: 1.75rem;
+  }
+
+  .percent-suffix {
+    position: absolute;
+    right: 0.6rem;
+    color: var(--muted);
+    font-size: 0.85rem;
+    pointer-events: none;
+  }
+
+  .readonly-value {
+    padding: 0.4rem 0;
+    font-size: 0.9rem;
+  }
+
+  .alert-remove {
+    display: flex;
+    align-items: center;
+    padding-bottom: 0.15rem;
+  }
+
+  .remove-button {
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm, 0.375rem);
+    color: var(--muted);
+    font-size: 1.15rem;
+    line-height: 1;
+    padding: 0.35rem 0.5rem;
+    cursor: pointer;
+  }
+
+  .remove-button:hover:not(:disabled) {
+    color: var(--danger, #c43b3b);
+    border-color: var(--border);
+  }
+
+  .alert-row-error {
+    grid-column: 1 / -1;
+    margin: 0;
+  }
+
+  .empty-alerts {
+    margin: 0;
+  }
+
+  @media (max-width: 640px) {
+    .alert-row {
+      grid-template-columns: 1fr 1fr;
+    }
+
+    .alert-destination {
+      grid-column: 1 / -1;
+    }
+  }
+</style>

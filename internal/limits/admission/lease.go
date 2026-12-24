@@ -103,6 +103,10 @@ func (le *Lease) GrowCost(ctx context.Context, cost, charge, requestID string, t
 	}
 	reservation, err := le.limiter.reserveCost(ctx, grown, ttl, le.cost.reservation != nil)
 	if err != nil {
+		if exceeded, ok := errors.AsType[*limits.ExceededError](err); ok && grown.Soft &&
+			(exceeded.Dimension == limits.DimensionDailyCost || exceeded.Dimension == limits.DimensionWeeklyCost || exceeded.Dimension == limits.DimensionMonthlyCost) {
+			return nil
+		}
 		return err
 	}
 	le.cost.reservation = reservation

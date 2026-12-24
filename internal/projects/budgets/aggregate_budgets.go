@@ -75,7 +75,7 @@ func (a *API) readAggregateBudget(r *http.Request, p authz.Principal, project bo
 	var policy, usage json.RawMessage
 	var etag string
 	err = a.server.Pool.QueryRow(r.Context(), "SELECT COALESCE(budget_policy,'null'::jsonb),"+column+"::text,"+aggregateReportSQL(level)+" FROM "+table+" p WHERE id=$1", id).Scan(&policy, &etag, &usage)
-	return httpkit.Detail(map[string]any{"policy": policy, "etag": etag, "usage": usage}, etag), err
+	return httpkit.Detail(map[string]any{"policy": policy, "etag": etag, "usage": usage, "subject_id": id}, etag), err
 }
 
 func (a *API) writeAggregateBudget(r *http.Request, _ authz.Principal, project bool) (httpkit.Reply, error) {
@@ -139,7 +139,7 @@ func (a *API) writeAggregateBudget(r *http.Request, _ authz.Principal, project b
 		if err = tx.QueryRow(r.Context(), "SELECT "+aggregateReportSQL(target.level)+" FROM "+target.table+" p WHERE id=$1", target.id).Scan(&usage); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		return httpkit.Detail(map[string]any{"policy": stored, "etag": etag, "usage": usage}, etag), access.Event{Action: target.level + ".budget.update", Resource: target.level, ID: target.id}, nil
+		return httpkit.Detail(map[string]any{"policy": stored, "etag": etag, "usage": usage, "subject_id": target.id}, etag), access.Event{Action: target.level + ".budget.update", Resource: target.level, ID: target.id}, nil
 	})
 }
 

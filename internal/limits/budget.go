@@ -9,6 +9,7 @@ type CostBudget struct {
 	Monthly   *string
 	Increases string
 	Estimate  *Estimate
+	Soft      bool
 }
 
 type Estimate struct {
@@ -69,5 +70,6 @@ func (b *CostBudget) Holding(amount, requestID string) *CostBudget {
 	return &CostBudget{
 		Owner: b.Owner, Daily: b.Daily, Weekly: b.Weekly, Monthly: b.Monthly, Increases: b.Increases,
 		Estimate: &Estimate{Amount: amount, RequestID: requestID},
+		Soft:     b.Soft,
 	}
 }

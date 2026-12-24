@@ -31405,6 +31405,11 @@
           },
           "usage": {
             "$ref": "#/components/schemas/AggregateBudgetUsage"
+          },
+          "subject_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The identifier of the installation, organization, or project this budget belongs to."
           }
         }
       },
@@ -31930,6 +31935,14 @@
               "charge"
             ],
             "description": "Which amount the budget enforces: provider cost (default) or consumer charge."
+          },
+          "enforcement_mode": {
+            "type": "string",
+            "enum": [
+              "hard",
+              "soft"
+            ],
+            "description": "How cost limits are enforced: hard (default, rejects with HTTP 429) or soft (tracks spend and alerts without blocking)."
           },
           "forbid_response_cache": {
             "type": "boolean",
@@ -33362,6 +33375,14 @@
               "charge"
             ],
             "description": "Which amount the budget enforces: provider cost (default) or consumer charge."
+          },
+          "enforcement_mode": {
+            "type": "string",
+            "enum": [
+              "hard",
+              "soft"
+            ],
+            "description": "How cost limits are enforced: hard (default, rejects with HTTP 429) or soft (tracks spend and alerts without blocking)."
           }
         },
         "required": [
@@ -33763,6 +33784,14 @@
               "charge"
             ],
             "description": "Which amount the budget enforces: provider cost (default) or consumer charge."
+          },
+          "enforcement_mode": {
+            "type": "string",
+            "enum": [
+              "hard",
+              "soft"
+            ],
+            "description": "How cost limits are enforced: hard (default, rejects with HTTP 429) or soft (tracks spend and alerts without blocking)."
           }
         }
       },
@@ -33770,7 +33799,10 @@
         "description": "Whose spend a budget.threshold rule watches.",
         "enum": [
           "api_key",
-          "budget_group"
+          "budget_group",
+          "installation",
+          "organization",
+          "project"
         ],
         "type": "string"
       },
@@ -41609,6 +41641,14 @@
             ],
             "description": "Which amount the budget enforces: provider cost (default) or consumer charge."
           },
+          "enforcement_mode": {
+            "type": "string",
+            "enum": [
+              "hard",
+              "soft"
+            ],
+            "description": "How cost limits are enforced: hard (default, rejects with HTTP 429) or soft (tracks spend and alerts without blocking)."
+          },
           "forbid_response_cache": {
             "type": "boolean",
             "description": "Forbid response cache lookup and storage for this key."
@@ -41741,6 +41781,14 @@
               "charge"
             ],
             "description": "Which amount the budget enforces: provider cost (default) or consumer charge."
+          },
+          "enforcement_mode": {
+            "type": "string",
+            "enum": [
+              "hard",
+              "soft"
+            ],
+            "description": "How cost limits are enforced: hard (default, rejects with HTTP 429) or soft (tracks spend and alerts without blocking)."
           }
         },
         "required": [
@@ -43575,6 +43623,14 @@
               "charge"
             ],
             "description": "Which amount the budget enforces: provider cost (default) or consumer charge."
+          },
+          "enforcement_mode": {
+            "type": "string",
+            "enum": [
+              "hard",
+              "soft"
+            ],
+            "description": "How cost limits are enforced: hard (default, rejects with HTTP 429) or soft (tracks spend and alerts without blocking)."
           }
         }
       },
@@ -57748,6 +57804,14 @@
               "charge"
             ],
             "description": "Which amount the budget enforces: provider cost (default) or consumer charge."
+          },
+          "enforcement_mode": {
+            "type": "string",
+            "enum": [
+              "hard",
+              "soft"
+            ],
+            "description": "How cost limits are enforced: hard (default, rejects with HTTP 429) or soft (tracks spend and alerts without blocking)."
           }
         },
         "type": "object"
@@ -62099,6 +62163,14 @@
             ],
             "description": "Which amount the budget enforces: provider cost (default) or consumer charge."
           },
+          "enforcement_mode": {
+            "type": "string",
+            "enum": [
+              "hard",
+              "soft"
+            ],
+            "description": "How cost limits are enforced: hard (default, rejects with HTTP 429) or soft (tracks spend and alerts without blocking)."
+          },
           "forbid_response_cache": {
             "type": "boolean",
             "description": "Forbid response cache lookup and storage for this key."
@@ -62196,6 +62268,14 @@
               "charge"
             ],
             "description": "Which amount the budget enforces: provider cost (default) or consumer charge."
+          },
+          "enforcement_mode": {
+            "type": "string",
+            "enum": [
+              "hard",
+              "soft"
+            ],
+            "description": "How cost limits are enforced: hard (default, rejects with HTTP 429) or soft (tracks spend and alerts without blocking)."
           }
         },
         "type": "object"

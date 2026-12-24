@@ -13,18 +13,27 @@ import (
 const dueAlertSQL = `WITH current_windows(window_kind,window_id) AS (
  SELECT v.* FROM olp.budget_windows($2) b,LATERAL (VALUES('day',b.daily_id),('week',b.weekly_id),('month',b.monthly_id)) v
 ) SELECT r.id::text,r.subject_kind,r.subject_id::text,r.window_kind,r.threshold_percent,cw.window_id,
- CASE WHEN COALESCE(k.effective_limits,g.effective_limits)->>'cost_basis'='charge' THEN COALESCE(kw.charged,gw.charged)
- ELSE COALESCE(kw.accrued,gw.accrued) END::text AS accrued,
- ((COALESCE(k.effective_limits,g.effective_limits)->>(CASE r.window_kind WHEN 'day' THEN 'daily' WHEN 'week' THEN 'weekly' ELSE 'monthly' END||'_cost_limit'))::numeric
- +olp.active_budget_increase(r.subject_id,r.window_kind,cw.window_id,$2))::text AS limit
+ CASE WHEN COALESCE(k.effective_limits,g.effective_limits,inst.budget_policy,org.budget_policy,proj.budget_policy)->>'cost_basis'='charge'
+  THEN COALESCE(kw.charged,gw.charged,aw.charged)
+  ELSE COALESCE(kw.accrued,gw.accrued,aw.accrued) END::text AS accrued,
+ ((COALESCE(k.effective_limits,g.effective_limits,inst.budget_policy,org.budget_policy,proj.budget_policy)->>(CASE r.window_kind WHEN 'day' THEN 'daily' WHEN 'week' THEN 'weekly' ELSE 'monthly' END||'_cost_limit'))::numeric
+ +olp.active_budget_increase(COALESCE(a.id,r.subject_id),r.window_kind,cw.window_id,$2))::text AS limit
 FROM olp.notification_rules r
 JOIN olp.notification_destinations d ON d.id=r.destination_id
 JOIN current_windows cw ON cw.window_kind=r.window_kind
 LEFT JOIN olp.api_keys_with_limits k ON r.subject_kind='api_key' AND k.id=r.subject_id
 LEFT JOIN olp.budget_groups_with_limits g ON r.subject_kind='budget_group' AND g.id=r.subject_id
+LEFT JOIN olp.installation inst ON r.subject_kind='installation' AND inst.id=r.subject_id
+LEFT JOIN olp.organizations org ON r.subject_kind='organization' AND org.id=r.subject_id
+LEFT JOIN olp.projects proj ON r.subject_kind='project' AND proj.id=r.subject_id
+LEFT JOIN olp.aggregate_budget_accounts a ON
+ (r.subject_kind='installation' AND a.installation_id=r.subject_id)
+ OR (r.subject_kind='organization' AND a.organization_id=r.subject_id)
+ OR (r.subject_kind='project' AND a.project_id=r.subject_id AND a.attribution_key IS NULL)
 LEFT JOIN olp.api_key_cost_windows kw ON kw.api_key_id=k.id AND kw.window_kind=cw.window_kind AND kw.window_id=cw.window_id
 LEFT JOIN olp.budget_group_cost_windows gw ON gw.budget_group_id=g.id AND gw.window_kind=cw.window_kind AND gw.window_id=cw.window_id
-WHERE r.event=$1 AND r.enabled AND d.enabled AND (kw.window_id IS NOT NULL OR gw.window_id IS NOT NULL)`
+LEFT JOIN olp.aggregate_cost_windows aw ON aw.account_id=a.id AND aw.window_kind=cw.window_kind AND aw.window_id=cw.window_id
+WHERE r.event=$1 AND r.enabled AND d.enabled AND (kw.window_id IS NOT NULL OR gw.window_id IS NOT NULL OR aw.window_id IS NOT NULL)`
 
 const insertBudgetDeliverySQL = `INSERT INTO olp.notification_deliveries (id, rule_id, window_id, threshold_percent, accrued, limit_amount, currency, status, budget_subject_kind, budget_subject_id, budget_window_kind)
  VALUES ($1, $2, $3, $4, $5::numeric, $6::numeric, $7, 'pending', $8, $9, $10) ON CONFLICT DO NOTHING`

@@ -11,7 +11,8 @@ export const budgetGroupRowServerFields: Readonly<Record<string, BudgetGroupFiel
   name: 'name',
   daily_cost_limit: 'daily_cost_limit',
   weekly_cost_limit: 'weekly_cost_limit',
-  monthly_cost_limit: 'monthly_cost_limit'
+  monthly_cost_limit: 'monthly_cost_limit',
+  enforcement_mode: 'enforcement_mode'
 };
 
 export const budgetGroupServerFields: Readonly<Record<string, BudgetGroupField>> = {

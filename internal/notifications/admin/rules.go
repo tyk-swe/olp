@@ -37,7 +37,7 @@ type ruleInput struct {
 
 var rulePatchFields = map[string]string{
 	"name":              "Use a non-empty rule name.",
-	"subject_kind":      "Use api_key or budget_group.",
+	"subject_kind":      "Use api_key, budget_group, installation, organization or project.",
 	"subject_id":        "Use a valid subject identifier.",
 	"window_kind":       "Use day, week or month.",
 	"threshold_percent": "Use a threshold from 1 to 100.",
@@ -146,7 +146,7 @@ func parseSubject(shape notifications.SubjectShape, input ruleInput) (ruleSubjec
 
 func parseBudgetWatch(input ruleInput) (ruleSubject, error) {
 	if input.SubjectKind == nil || !input.SubjectKind.Valid() {
-		return ruleSubject{}, problem.Invalid("subject_kind", "Use api_key or budget_group.")
+		return ruleSubject{}, problem.Invalid("subject_kind", "Use api_key, budget_group, installation, organization or project.")
 	}
 	if input.WindowKind == nil || !input.WindowKind.Valid() {
 		return ruleSubject{}, problem.Invalid("window_kind", "Use day, week or month.")
@@ -328,12 +328,12 @@ const ruleListSQL = `SELECT r.configuration,to_json(r.created_at)#>>'{}',r.creat
 	p.name,CASE WHEN r.silence_starts_at IS NOT NULL THEN jsonb_build_object(
 	 'starts_at',to_char(r.silence_starts_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
 	 'ends_at',to_char(r.silence_ends_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"')) END,r.subject_id::text,
-	r.subject_kind,COALESCE(k.name,g.name),r.threshold_percent,
+	r.subject_kind,COALESCE(k.name,g.name,so.name,sp.name,CASE WHEN si.id IS NOT NULL THEN 'Installation' END),r.threshold_percent,
 	to_json(r.updated_at)#>>'{}',r.window_kind` + ruleFrom + ` WHERE r.id<$1 AND ($2 OR r.project_id=ANY($3::uuid[])) ORDER BY r.id DESC LIMIT $4`
 
 const ruleDocumentsSQL = `SELECT r.id,r.project_id,r.etag,jsonb_build_object(
 	'id',r.id,'name',r.name,'project_id',r.project_id,'project_name',p.name,'event',r.event,'configuration',r.configuration,
-	'subject_kind',r.subject_kind,'subject_id',r.subject_id,'subject_name',COALESCE(k.name,g.name),
+	'subject_kind',r.subject_kind,'subject_id',r.subject_id,'subject_name',COALESCE(k.name,g.name,so.name,sp.name,CASE WHEN si.id IS NOT NULL THEN 'Installation' END),
 	'window_kind',r.window_kind,'threshold_percent',r.threshold_percent,'destination_id',r.destination_id,'destination_name',d.name,
 	'silence',CASE WHEN r.silence_starts_at IS NOT NULL THEN jsonb_build_object(
 	 'starts_at',to_char(r.silence_starts_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
@@ -346,6 +346,9 @@ const ruleFrom = ` FROM olp.notification_rules r
  LEFT JOIN olp.projects p ON p.id=r.project_id
  LEFT JOIN olp.api_keys k ON r.subject_kind='api_key' AND k.id=r.subject_id
  LEFT JOIN olp.budget_groups g ON r.subject_kind='budget_group' AND g.id=r.subject_id
+ LEFT JOIN olp.installation si ON r.subject_kind='installation' AND si.id=r.subject_id
+ LEFT JOIN olp.organizations so ON r.subject_kind='organization' AND so.id=r.subject_id
+ LEFT JOIN olp.projects sp ON r.subject_kind='project' AND sp.id=r.subject_id
  JOIN olp.notification_destinations d ON d.id=r.destination_id`
 
 const lockRuleSQL = `SELECT etag::text,project_id::text FROM olp.notification_rules WHERE id=$1 FOR UPDATE`
@@ -369,6 +372,12 @@ var subjectReferenceSQL = map[contract.BudgetSubjectKind]string{
  SELECT 1 FROM olp.api_keys WHERE id=$1 AND project_id IS NOT DISTINCT FROM $2::uuid)`,
 	contract.BudgetSubjectKindBudgetGroup: `SELECT EXISTS (
  SELECT 1 FROM olp.budget_groups WHERE id=$1 AND project_id IS NOT DISTINCT FROM $2::uuid AND retired_at IS NULL)`,
+	contract.BudgetSubjectKindInstallation: `SELECT EXISTS (
+ SELECT 1 FROM olp.installation WHERE id=$1 AND $2::uuid IS NULL)`,
+	contract.BudgetSubjectKindOrganization: `SELECT EXISTS (
+ SELECT 1 FROM olp.organizations WHERE id=$1 AND $2::uuid IS NULL)`,
+	contract.BudgetSubjectKindProject: `SELECT EXISTS (
+ SELECT 1 FROM olp.projects WHERE id=$1 AND ($2::uuid IS NULL OR id=$2::uuid))`,
 }
 
 func rulePlan(in ruleInput) access.WritePlan {

@@ -11,6 +11,8 @@ type BudgetPolicy struct {
 	WeeklyCostLimit  *string `json:"weekly_cost_limit"`
 	// CostBasis is "cost" (the default) or "charge".
 	CostBasis string `json:"cost_basis,omitempty"`
+	// EnforcementMode is "hard" (the default) or "soft" (alert-only).
+	EnforcementMode string `json:"enforcement_mode,omitempty"`
 }
 
 func (p *BudgetPolicy) Basis() limits.Basis {
@@ -18,6 +20,10 @@ func (p *BudgetPolicy) Basis() limits.Basis {
 		return limits.BasisCharge
 	}
 	return limits.BasisCost
+}
+
+func (p *BudgetPolicy) IsSoft() bool {
+	return p != nil && p.EnforcementMode == "soft"
 }
 
 func (p *BudgetPolicy) Limited() bool {
@@ -33,6 +39,7 @@ func (p *BudgetPolicy) Normalized() (*BudgetPolicy, error) {
 		MonthlyCostLimit: p.MonthlyCostLimit,
 		WeeklyCostLimit:  p.WeeklyCostLimit,
 		CostBasis:        p.CostBasis,
+		EnforcementMode:  p.EnforcementMode,
 	}).Normalized()
 	if err != nil {
 		return nil, err
@@ -42,5 +49,6 @@ func (p *BudgetPolicy) Normalized() (*BudgetPolicy, error) {
 		MonthlyCostLimit: normalized.MonthlyCostLimit,
 		WeeklyCostLimit:  normalized.WeeklyCostLimit,
 		CostBasis:        p.CostBasis,
+		EnforcementMode:  normalized.EnforcementMode,
 	}, nil
 }
