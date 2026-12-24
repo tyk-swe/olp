@@ -309,6 +309,8 @@ func TestRetainedListParallelErrorCancelsAndSettlesHolds(t *testing.T) {
 		EffectiveAt: fixture.observedAt,
 	})
 
+	sink := &terminals{}
+	startedNext := make(chan struct{})
 	var failMode atomic.Bool
 	failMode.Store(true)
 	var cancelledCount atomic.Int64
@@ -319,18 +321,31 @@ func TestRetainedListParallelErrorCancelsAndSettlesHolds(t *testing.T) {
 			id := strings.TrimPrefix(path, "/vector_stores/")
 			w.Header().Set("Content-Type", "application/json")
 			if failMode.Load() {
-				if id == "vs_err_18" {
+				// Hold the first result until a worker completes another request
+				// and starts item 13, beyond the initial 12-worker wave.
+				if id == "vs_err_20" {
+					select {
+					case <-startedNext:
+					case <-r.Context().Done():
+						return
+					}
+
 					w.WriteHeader(http.StatusInternalServerError)
 					_, _ = w.Write([]byte(`{"error":{"message":"upstream failure","type":"server_error"}}`))
 					return
 				}
-				timer := time.NewTimer(250 * time.Millisecond)
-				defer timer.Stop()
-				select {
-				case <-r.Context().Done():
-					cancelledCount.Add(1)
-					return
-				case <-timer.C:
+				if id == "vs_err_8" {
+					close(startedNext)
+				}
+				if id != "vs_err_19" {
+					timer := time.NewTimer(250 * time.Millisecond)
+					defer timer.Stop()
+					select {
+					case <-r.Context().Done():
+						cancelledCount.Add(1)
+						return
+					case <-timer.C:
+					}
 				}
 			}
 			_, _ = fmt.Fprintf(w, `{"id":%q,"object":"vector_store","name":"notes","status":"completed","created_at":1,"file_counts":{"total":0}}`, id)
@@ -339,12 +354,44 @@ func TestRetainedListParallelErrorCancelsAndSettlesHolds(t *testing.T) {
 
 	g := newStoredGateway(t, fixture, storedPlan{
 		slug: slug, model: model, kind: "azure_openai", operations: []string{"generation", "batch", "vector_store"},
-		prices: []rates.RoutingPrice{*price}, upstream: upstream,
+		prices: []rates.RoutingPrice{*price}, upstream: upstream, sink: sink,
 	})
 	keyID := g.key(t, "owner")
 	seedProviderResources(t, g, keyID, "vector_store", 20, "vs_err_")
 
 	g.send(t, "GET", "/v1/vector_stores?limit=20", map[string]string{"Authorization": "Bearer owner"}, "", http.StatusInternalServerError)
+
+	records := sink.all()
+	if len(records) != 1 {
+		t.Fatalf("got %d terminal records for failed page", len(records))
+	}
+	attempts := records[0].Attempts
+	if len(attempts) == 0 || int64(len(attempts)) < upstream.total.Load() || attempts[0].Class != "upstream_server" {
+		t.Fatalf("failed page recorded %d attempts, want the first error and every dispatched sibling", len(attempts))
+	}
+	observed := 0
+	for _, attempt := range attempts {
+		if attempt.Committed {
+			t.Fatal("failed page committed a partial response")
+		}
+		if attempt.Class == "success" {
+			observed++
+			if !attempt.UsageObserved || !attempt.TokenlessUsage || attempt.BillingUncertain {
+				t.Fatal("successful sibling lacked completed request usage")
+			}
+		}
+	}
+	if observed == 0 {
+		t.Fatal("successful sibling missing from failed page accounting")
+	}
+
+	var persisted int
+	if err := pool.QueryRow(t.Context(), "SELECT count(*) FROM olp.provider_resources WHERE api_key_id=$1 AND kind='vector_store' AND metadata->>'native_status'='completed'", keyID).Scan(&persisted); err != nil {
+		t.Fatal(err)
+	}
+	if persisted != observed {
+		t.Fatalf("persisted %d resource observations for %d successful reads on failed page", persisted, observed)
+	}
 
 	// Recover upstream and confirm a subsequent list succeeds cleanly (no leaked holds/quota locks).
 	failMode.Store(false)

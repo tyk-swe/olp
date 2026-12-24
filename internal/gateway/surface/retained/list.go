@@ -349,35 +349,32 @@ func (l retainedListing) collect(ctx context.Context, ledger *kernel.RetainedPag
 		if errIdx == -1 {
 			errIdx = firstCancelIdx
 		}
-		if errIdx >= 0 {
-			for i := 0; i <= errIdx; i++ {
-				if i < errIdx && results[i].cancelled {
-					continue
-				}
-				results[i].exchange.Attach()
-			}
-			return page, results[errIdx].err
-		}
-
-		for i := range results {
-			results[i].exchange.Attach()
-		}
-
+		// A failed page delivers no items, but successful sibling requests
+		// still count toward route spend and every attempt needs a record.
 		live := make([]retainedFetchResult, 0, len(batch))
-		for i := range results {
-			res := results[i]
-			if res.gone {
-				if err := l.forget(ctx, res.entry.Resource); err != nil {
-					return page, err
-				}
-				continue
-			}
-			if res.exchange == nil {
+		for _, res := range results {
+			res.exchange.Attach()
+			if res.exchange == nil || res.err != nil || res.gone {
 				continue
 			}
 			ledger.Answered(res.entry.Route.Slug, res.exchange.Fact)
 			ledger.Spent(res.entry.Route.Slug, res.cost)
 			live = append(live, res)
+		}
+		if errIdx >= 0 {
+			// Persist verified usage from completed reads even when another
+			// provider failed and the page cannot be delivered.
+			if refusal := l.commitBatch(ctx, live); refusal != nil {
+				return page, refusal
+			}
+			return page, results[errIdx].err
+		}
+		for _, res := range results {
+			if res.gone {
+				if err := l.forget(ctx, res.entry.Resource); err != nil {
+					return page, err
+				}
+			}
 		}
 		if len(live) == 0 {
 			continue
@@ -391,8 +388,7 @@ func (l retainedListing) collect(ctx context.Context, ledger *kernel.RetainedPag
 		if projectErr != nil {
 			return page, projectionError(live[failedIdx].exchange, projectErr)
 		}
-		for i, item := range live {
-			_ = pinned.ObserveRetainedUsage(item.exchange, item.source, false)
+		for i := range live {
 			size += len(projected[i]) + 1
 			if size > pinned.RetainedBodyLimit {
 				return page, fault.ServerError(502, "provider_protocol_error", "The resource page exceeds the supported response size; request a smaller page.")
@@ -435,6 +431,7 @@ func (l retainedListing) fetchItem(waveCtx, parentCtx context.Context, ledger *k
 		}
 		return retainedFetchResult{entry: entry, exchange: exchange, err: refusal}
 	}
+	_ = pinned.ObserveRetainedUsage(exchange, source, false)
 	exchange.Complete(kernel.ClassSuccess)
 	return retainedFetchResult{
 		entry:       entry,

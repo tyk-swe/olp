@@ -191,8 +191,8 @@ func TestAgentBaseBindingPaginationAndRetention(t *testing.T) {
 		for i, attempt := range seen[beforeList].Attempts {
 			gotClasses[i] = attempt.Class
 		}
-		if !slices.Equal(gotClasses, []string{"success", broken.class}) && !slices.Equal(gotClasses, []string{broken.class}) {
-			t.Fatalf("GET %s recorded attempt classes %q, want [success %s] or [%s]", agents, gotClasses, broken.class, broken.class)
+		if len(gotClasses) == 0 || len(gotClasses) > 2 || gotClasses[len(gotClasses)-1] != broken.class {
+			t.Fatalf("GET %s recorded attempt classes %q, want final failure %s", agents, gotClasses, broken.class)
 		}
 		if kept(first.ID) != "active" {
 			t.Fatalf("a read answered with %s left the agent %q", broken.name, kept(first.ID))

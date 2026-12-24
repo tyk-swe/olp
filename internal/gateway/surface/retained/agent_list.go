@@ -231,18 +231,11 @@ func (l agentListing) read(ctx context.Context, ready []agentListed) ([]json.Raw
 	if errIdx == -1 {
 		errIdx = firstCancelIdx
 	}
-	if errIdx >= 0 {
-		for i := 0; i <= errIdx; i++ {
-			if i < errIdx && results[i].cancelled {
-				continue
-			}
-			results[i].exchange.Attach()
-		}
-		return nil, nil, results[errIdx].err
-	}
-
 	for i := range results {
 		results[i].exchange.Attach()
+	}
+	if errIdx >= 0 {
+		return nil, nil, results[errIdx].err
 	}
 
 	live := make([]agentFetchResult, 0, len(ready))

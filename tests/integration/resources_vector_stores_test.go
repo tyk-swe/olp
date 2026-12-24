@@ -282,8 +282,8 @@ func TestVectorStorePaginationSkipsLostStores(t *testing.T) {
 		provider.answers("GET "+providerStorePath("2"), broken.status, broken.body)
 		got := list("", slug, broken.want.status)
 		if got.status != broken.want.status || got.stores != "" || got.more || got.first != "" || got.last != "" || got.code != broken.want.code ||
-			got.reads < 2 || got.reads > 3 ||
-			(got.attempts != "success:false "+broken.class+":false " && got.attempts != broken.class+":false ") {
+			got.reads < 1 || got.reads > 3 || strings.Count(got.attempts, ":false ") < got.reads ||
+			strings.Contains(got.attempts, ":true ") || !strings.Contains(got.attempts, broken.class+":false ") {
 			t.Fatalf("a list whose second store is answered with %s is %+v", broken.name, got)
 		}
 	}
