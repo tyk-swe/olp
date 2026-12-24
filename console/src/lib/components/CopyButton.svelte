@@ -9,6 +9,7 @@
     copiedLabel = 'Copied',
     ariaLabel,
     autofocus = false,
+    iconOnly = false,
     class: className = 'button button-secondary button-sm'
   }: {
     value: string;
@@ -16,6 +17,7 @@
     copiedLabel?: string;
     ariaLabel?: string;
     autofocus?: boolean;
+    iconOnly?: boolean;
     class?: ClassValue;
   } = $props();
 
@@ -40,9 +42,16 @@
   onDestroy(() => clearTimeout(reset));
 </script>
 
-<button class={className} type="button" aria-label={ariaLabel} data-autofocus={autofocus || undefined} onclick={copy}>
-  <NavIcon name={current?.copied ? 'check' : 'copy'} size={16} />
-  {current?.copied ? copiedLabel : label}
+<button
+  class={className}
+  type="button"
+  aria-label={ariaLabel ?? (iconOnly ? label : undefined)}
+  title={iconOnly ? (current?.copied ? copiedLabel : (ariaLabel ?? label)) : undefined}
+  data-autofocus={autofocus || undefined}
+  onclick={copy}
+>
+  <NavIcon name={current?.copied ? 'check' : 'copy'} size={iconOnly ? 14 : 16} />
+  {#if !iconOnly}{current?.copied ? copiedLabel : label}{/if}
 </button>
 <span class={current?.copied === false ? 'inline-status' : 'sr-only'} role="status">
   {#if current}{current.copied ? copiedLabel : 'Copy failed. Select the text and copy it.'}{/if}

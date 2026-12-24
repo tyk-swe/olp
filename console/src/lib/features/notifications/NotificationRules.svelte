@@ -1,5 +1,6 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
+  import EntityLink from '#lib/components/EntityLink.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
@@ -241,13 +242,30 @@
     {:else}
       <td>
         <strong>{rule.name}</strong><small>
-          {rule.project_name ?? 'Installation-wide'}
+          {#if rule.project_id}
+            <EntityLink kind="project" id={rule.project_id} label={rule.project_name ?? rule.project_id} />
+          {:else}
+            Installation-wide
+          {/if}
         </small>
       </td><td>{ruleEvents[rule.event].label}</td><td>
-        {subjectLabel(rule)}
+        {#if rule.event === 'provider.grant.lapsed'}
+          Every provider
+        {:else if rule.subject_id}
+          {rule.subject_kind === 'api_key' ? 'API key' : 'Budget group'} ·
+          <EntityLink
+            kind={rule.subject_kind === 'api_key' ? 'api_key' : 'budget_group'}
+            id={rule.subject_id}
+            label={rule.subject_name ?? rule.subject_id}
+          />
+        {:else}
+          {subjectLabel(rule)}
+        {/if}
       </td><td>{windowLabel(rule.window_kind)}</td><td>
         {configurationLabel(rule)}
-      </td><td>{rule.destination_name}</td><td>
+      </td><td>
+        <EntityLink kind="notification_destination" id={rule.destination_id} label={rule.destination_name} />
+      </td><td>
         {rule.enabled ? 'Yes' : 'No'}
       </td>{#if canManage || installationWide}<td>
           {#if canChange(rule)}<div class="row-actions">

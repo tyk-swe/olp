@@ -279,3 +279,79 @@ describe.each([
     }
   });
 });
+
+describe('notification entity links', () => {
+  it('links project, subject, and destination in NotificationRules when authorized', async () => {
+    const linkedRule = makeRule({
+      id: 'rule-linked',
+      name: 'Budget alert',
+      event: 'budget.threshold',
+      project_id: 'proj-1',
+      project_name: 'Payments',
+      subject_kind: 'api_key',
+      subject_id: 'key-1',
+      subject_name: 'Checkout key',
+      destination_id: 'dest-1',
+      destination_name: 'Ops Slack',
+      window_kind: 'day',
+      threshold_percent: 80
+    });
+    serve(
+      routes({
+        'GET /api/v1/notifications/rules': { items: [linkedRule] },
+        'GET /api/v1/notifications/destinations': { items: [destination] },
+        'GET /api/v1/api-keys': { items: [] },
+        'GET /api/v1/budget-groups': { items: [] }
+      }),
+      ['read', 'keys', 'settings']
+    );
+    const { target } = mountWithState(NotificationRules, { canManage: true, installationWide: true, canDelete: false });
+    await eventually(() => expect(target.textContent).toContain('Budget alert'));
+
+    const linkFor = (label: string) =>
+      [...target.querySelectorAll('a')].find((anchor) => anchor.textContent?.trim() === label);
+    expect(linkFor('Payments')?.getAttribute('href')).toBe('/projects/proj-1');
+    expect(linkFor('Checkout key')?.getAttribute('href')).toBe('/keys/key-1');
+    expect(linkFor('Ops Slack')?.getAttribute('href')).toBe('/notifications/destinations');
+  });
+
+  it('links rule, API key, and provider in NotificationDeliveries and gates by role', async () => {
+    const keyDelivery = makeDelivery({
+      id: 'del-key',
+      rule_id: 'rule-1',
+      rule_name: 'Key expiry monitor',
+      event: 'key.expiring',
+      api_key_id: 'key-42',
+      api_key_name: 'Billing key',
+      reason: 'expiry'
+    });
+    const providerDelivery = makeDelivery({
+      id: 'del-prov',
+      rule_id: 'rule-2',
+      rule_name: 'Grant monitor',
+      event: 'provider.grant.lapsed',
+      provider_id: 'prov-7',
+      provider_name: 'Anthropic Prod',
+      credential_version: 3
+    });
+    serve(routes({ 'GET /api/v1/notifications/deliveries': { items: [keyDelivery, providerDelivery] } }), [
+      'read',
+      'keys',
+      'settings'
+    ]);
+    const { target } = renderDeliveries();
+    await eventually(() => expect(target.textContent).toContain('Key expiry monitor'));
+
+    const linkFor = (label: string) =>
+      [...target.querySelectorAll('a')].find((anchor) => anchor.textContent?.trim() === label);
+    expect(linkFor('Key expiry monitor')?.getAttribute('href')).toBe('/notifications/rules');
+    expect(linkFor('Billing key')?.getAttribute('href')).toBe('/keys/key-42');
+    expect(linkFor('Anthropic Prod')?.getAttribute('href')).toBe('/providers/prov-7');
+
+    // Restricted user without read/keys/settings sees plain text
+    serve(routes({ 'GET /api/v1/notifications/deliveries': { items: [keyDelivery] } }), []);
+    const { target: restricted } = renderDeliveries();
+    await eventually(() => expect(restricted.textContent).toContain('Key expiry monitor'));
+    expect(restricted.querySelectorAll('a')).toHaveLength(0);
+  });
+});
