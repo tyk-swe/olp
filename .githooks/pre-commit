@@ -108,7 +108,7 @@ if (( ${#console_prettier_files[@]} > 0 )); then
 fi
 
 if (( ${#console_eslint_files[@]} > 0 )); then
-  if ! pnpm --dir console exec eslint --no-warn-ignored -- "${console_eslint_files[@]}"; then
+  if ! pnpm --dir console exec eslint --no-warn-ignored --max-warnings=0 -- "${console_eslint_files[@]}"; then
     printf 'Console ESLint check failed. Fix the reported issues or run make check-console.\n' >&2
     status=1
   fi
