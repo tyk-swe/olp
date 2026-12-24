@@ -31,6 +31,8 @@ func TestValidateHeadersAcceptsAllStandardKindsAndRejectsMalformedOrAmbiguousFra
 	valid.Write(encodeStringHeader(":message-type", "event"))
 	valid.Write(encodeStringHeader(":event-type", "chunk"))
 	valid.Write(encodeStringHeader(":content-type", "application/json"))
+	valid.Write(encodeStringHeader(":error-code", "InternalFailure"))
+	valid.Write(encodeStringHeader(":error-message", "internal error"))
 	valid.Write(encodeHeader("flag-true", 0, nil))
 	valid.Write(encodeHeader("flag-false", 1, nil))
 	valid.Write(encodeHeader("byte-val", 2, []byte{0x7f}))
@@ -57,6 +59,8 @@ func TestValidateHeadersAcceptsAllStandardKindsAndRejectsMalformedOrAmbiguousFra
 		"non-string :event-type":             encodeHeader(":event-type", 6, []byte{0, 1, 'x'}),
 		"non-string :exception-type":         encodeHeader(":exception-type", 0, nil),
 		"non-string :content-type":           encodeHeader(":content-type", 2, []byte{1}),
+		"non-string :error-code":             encodeHeader(":error-code", 4, []byte{0, 0, 0, 1}),
+		"non-string :error-message":          encodeHeader(":error-message", 6, []byte{0, 1, 'x'}),
 		"unknown header value kind":          encodeHeader("custom", 10, nil),
 		"truncated variable-width length":    encodeHeader("custom", 7, []byte{0x00}),
 		"truncated variable-width payload":   encodeHeader("custom", 7, []byte{0x00, 0x05, 'a', 'b'}),
