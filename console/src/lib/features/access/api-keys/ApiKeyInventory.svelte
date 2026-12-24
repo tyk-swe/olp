@@ -210,6 +210,9 @@
 >
   {#snippet empty()}
     <EmptyState title={createdBy ? 'No API keys created by this person' : 'No API keys'}>
+      {createdBy
+        ? 'Clear the creator filter to view keys created by other team members.'
+        : 'API keys authenticate inference requests and enforce route and budget limits.'}
       {#snippet action()}
         {#if createdBy}<Button onclick={() => filterIssuer('')}>Show all keys</Button>{/if}
         {#if canManage && !createdBy}<a class="button button-primary" href={resolve('keys/new')}> Create first key </a>

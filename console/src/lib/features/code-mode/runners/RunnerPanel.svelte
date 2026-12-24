@@ -52,7 +52,7 @@
       {#if paired || container}
         <Button
           variant="primary"
-          disabled={managed && runtime.isPending}
+          busy={managed && runtime.isPending}
           onclick={() => {
             expanded = true;
             pairing = { buildId: '', local: false };
@@ -72,7 +72,22 @@
       {#each owned as runner (runner.id)}
         <RunnerCard {runner} {refresh} canActivate={runner.placement === 'paired' ? paired : canConfigure} />
       {:else}
-        <EmptyState title="No runners paired in this project yet." />
+        <EmptyState title="No runners paired in this project yet.">
+          Pair a local runner or launch a managed plugin runner to connect community provider accounts.
+          {#snippet action()}
+            {#if paired || container}
+              <Button
+                variant="primary"
+                busy={managed && runtime.isPending}
+                onclick={() => {
+                  pairing = { buildId: '', local: false };
+                }}
+              >
+                Add plugin account
+              </Button>
+            {/if}
+          {/snippet}
+        </EmptyState>
       {/each}
     </QueryView>
     {#if pairing !== undefined && (paired || container) && (!managed || !runtime.isPending)}

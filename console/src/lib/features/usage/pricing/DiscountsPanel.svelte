@@ -147,6 +147,7 @@
     columns={['Scope', 'Multiplier', 'Effective at', 'Created']}
     caption="Discounts, newest first"
     emptyTitle="No discounts yet"
+    emptyText="Publish a pricing discount above to apply a negotiated multiplier to provider costs."
     emptyWhen={empty}
     retryLabel="Try again"
     busy={discounts.isPlaceholderData}

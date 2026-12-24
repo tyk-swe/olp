@@ -97,7 +97,7 @@
   </fieldset>
   <div class="form-actions">
     <Button disabled={busy} onclick={onCancel}>Cancel</Button>
-    {#if submitted}<Button disabled={busy} onclick={onReset}>Start another request</Button>{/if}
+    {#if submitted}<Button disabled={busy} busy={false} onclick={onReset}>Start another request</Button>{/if}
     <Button variant="primary" {busy} type="submit">
       {submitted ? 'Retry increase' : 'Create increase'}
     </Button>

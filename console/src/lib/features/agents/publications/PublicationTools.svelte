@@ -15,6 +15,7 @@
     pricing = $bindable(),
     servers,
     busy,
+    busyKey = '',
     canPrice,
     onChooseServer,
     onSavePricing,
@@ -26,6 +27,7 @@
     pricing: ServerPricingForm | null;
     servers: Awaited<ReturnType<typeof listServers>>;
     busy: boolean;
+    busyKey?: string;
     canPrice: boolean;
     onChooseServer: () => void;
     onSavePricing: () => void;
@@ -119,7 +121,9 @@
     </div>
     <p class="section-help">Saving recertifies the server; republish toolsets to adopt changes.</p>
     <div class="page-actions">
-      <Button disabled={busy || !canPrice} onclick={() => void onSavePricing()}>Save pricing</Button>
+      <Button disabled={busy || !canPrice} busy={busyKey === 'pricing'} onclick={() => void onSavePricing()}>
+        Save pricing
+      </Button>
     </div>
   </fieldset>
 {/if}

@@ -131,11 +131,20 @@
           {mutation.error}
         </p>
       {/if}
-      <Button type="submit" variant="primary" busy={mutation.busy} disabled={blocked || !allowed}>
+      <Button
+        type="submit"
+        variant="primary"
+        busy={mutation.busy && mutation.key !== 'secondary'}
+        disabled={mutation.busy || blocked || !allowed}
+      >
         {mutation.busy ? submittingLabel : submitLabel}
       </Button>
       {#if secondarySubmitLabel && persistSecondary}
-        <Button disabled={mutation.busy || blocked || !allowed} onclick={() => void runSave('secondary')}>
+        <Button
+          disabled={mutation.busy || blocked || !allowed}
+          busy={mutation.busy && mutation.key === 'secondary'}
+          onclick={() => void runSave('secondary')}
+        >
           {secondarySubmitLabel}
         </Button>
       {/if}

@@ -142,7 +142,9 @@
     keepOnRefreshError
   >
     {#snippet empty()}
-      <EmptyState title="No active routes" />
+      <EmptyState title="No active routes">
+        Publish an active route first to preview which guardrail policies apply at dispatch time.
+      </EmptyState>
     {/snippet}
     <form
       class="card form-card"
@@ -236,6 +238,9 @@
       emptyTitle={preview.data?.partial_visibility
         ? 'No visible guardrails for this selection'
         : 'No guardrails apply to this selection'}
+      emptyText={preview.data?.partial_visibility
+        ? 'Some guardrails may still apply outside your visibility scope.'
+        : 'Attach a guardrail policy to this route, project, or installation to inspect its serving order.'}
       columns={['Order', 'Policy and revision', 'Check and revision', 'Scope', 'Phase', 'Mode', 'Compatibility notes']}
     >
       {#snippet row(row)}

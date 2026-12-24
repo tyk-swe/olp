@@ -34,7 +34,12 @@
   {#snippet actions()}
     {#if editor.canManage && editor.isDraft && editor.draft.data}
       {@const draft = editor.draft.data}
-      <Button variant="danger" onclick={() => editor.remove(draft)} disabled={Boolean(editor.busy)}>
+      <Button
+        variant="danger"
+        busy={editor.busy === 'delete'}
+        onclick={() => editor.remove(draft)}
+        disabled={Boolean(editor.busy)}
+      >
         Delete draft
       </Button>
     {/if}

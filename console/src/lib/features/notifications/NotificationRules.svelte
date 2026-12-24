@@ -154,7 +154,7 @@
     await toggle.run(
       () => updateRule(rule, { enabled: !rule.enabled }),
       () => queryClient.invalidateQueries({ queryKey: notificationQueries.root }),
-      { failure: (cause) => errorMessage(cause, 'The rule could not be updated.') }
+      { key: rule.id, failure: (cause) => errorMessage(cause, 'The rule could not be updated.') }
     );
   }
 </script>
@@ -197,7 +197,22 @@
   emptyWhen={!(rules.data ?? []).length}
 >
   {#snippet empty()}
-    <EmptyState title="No alert rules yet" />
+    <EmptyState title="No alert rules yet">
+      Create an alert rule to notify destinations when budgets, keys, or credentials cross thresholds.
+      {#snippet action()}
+        {#if canManage}
+          <Button
+            variant="primary"
+            onclick={() => {
+              create.dismiss();
+              creating = true;
+            }}
+          >
+            New rule
+          </Button>
+        {/if}
+      {/snippet}
+    </EmptyState>
   {/snippet}
   <ScrollTable label="Notification rules" busy={rules.isFetching}>
     <table class="data-table" bind:this={table}>
@@ -246,9 +261,21 @@
                 {rule.enabled ? 'Yes' : 'No'}
               </td>{#if canManage || installationWide}<td>
                   {#if canChange(rule)}<div class="row-actions">
-                      <Button variant="quiet" small disabled={edit.busy} onclick={() => startRuleEdit(rule)}>
+                      <Button
+                        variant="quiet"
+                        small
+                        busy={false}
+                        disabled={edit.busy}
+                        onclick={() => startRuleEdit(rule)}
+                      >
                         Edit
-                      </Button><Button variant="quiet" small disabled={toggle.busy} onclick={() => toggleRule(rule)}>
+                      </Button><Button
+                        variant="quiet"
+                        small
+                        busy={toggle.key === rule.id}
+                        disabled={toggle.busy}
+                        onclick={() => toggleRule(rule)}
+                      >
                         {rule.enabled ? 'Disable' : 'Enable'}
                       </Button>
                       {#if canDelete}<ConfirmAction

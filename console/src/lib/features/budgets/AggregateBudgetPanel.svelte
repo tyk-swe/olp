@@ -130,7 +130,7 @@
       <FormErrorSummary message={action.error} />
 
       <FormActions submit={editable ? `Save ${title.toLowerCase()}` : undefined} busy={action.busy}>
-        <Button disabled={action.busy} onclick={reload}>Reload budget</Button>
+        <Button disabled={action.busy} busy={query.isFetching} onclick={reload}>Reload budget</Button>
       </FormActions>
     </form>
   </QueryView>

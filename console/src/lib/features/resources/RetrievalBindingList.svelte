@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
   import type { CreateQueryResult } from '@tanstack/svelte-query';
   import type { RetrievalBinding } from './api';
@@ -7,8 +8,14 @@
   const {
     bindings,
     busy,
+    canManage = false,
     edit
-  }: { bindings: CreateQueryResult<RetrievalBinding[]>; busy: boolean; edit: (id?: string) => void } = $props();
+  }: {
+    bindings: CreateQueryResult<RetrievalBinding[]>;
+    busy: boolean;
+    canManage?: boolean;
+    edit: (id?: string) => void;
+  } = $props();
 </script>
 
 <QueryTable
@@ -20,8 +27,14 @@
   columns={['Name', 'Backend', 'Route', 'Access', 'Actions']}
   caption="Cloud retrieval bindings"
   emptyTitle="No retrieval bindings"
+  emptyText="Create a retrieval binding to connect a cloud knowledge base or vector store to a route."
   busy={false}
 >
+  {#snippet emptyAction()}
+    {#if canManage}
+      <Button variant="primary" busy={false} disabled={busy} onclick={() => edit()}>Add binding</Button>
+    {/if}
+  {/snippet}
   {#snippet row(item)}
     <td>{item.name}<small class="mono">{item.id}</small></td>
     <td>

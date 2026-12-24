@@ -146,6 +146,7 @@
   busy={invitations.isPlaceholderData}
   emptyWhen={invitationsEmpty}
   emptyTitle="No invitations yet"
+  emptyText="Send an invitation above to add a teammate to the console."
   columns={['Email / invited by', 'Role', 'Status', 'Expires / created', { label: 'Actions', hidden: true }]}
   pages={invitationsEmpty
     ? undefined
@@ -179,6 +180,7 @@
       {#if canManage && invitation.status === 'pending'}<Button
           variant="danger"
           small
+          busy={write.key === `invitation-${invitation.id}`}
           onclick={() => removeInvitation(invitation.id, invitation.email)}
           disabled={write.busy || invitations.isPlaceholderData}
         >

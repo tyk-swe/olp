@@ -179,14 +179,15 @@
         onCancel={() => grant.cancel()}
       />
       {#if error}
-        <Button small disabled={!!grant.busy || !allowed} onclick={() => grant.poll()}>
+        <Button small disabled={!allowed} busy={!!grant.busy} onclick={() => grant.poll()}>
           Check authorization again
         </Button>
       {/if}
     {:else}
       <div class="primary-enroll">
         <Button
-          disabled={!enrollmentAllowed || !supported || !!grant.busy || importAction.busy}
+          disabled={!enrollmentAllowed || !supported || importAction.busy}
+          busy={!!grant.busy}
           onclick={() => {
             if (provider.data) void grant.start(provider.data);
           }}

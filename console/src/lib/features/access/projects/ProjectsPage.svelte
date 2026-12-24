@@ -63,6 +63,7 @@
   retryLabel="Try again"
   busy={false}
   emptyTitle="No projects yet"
+  emptyText="Create a project to organize routes, API keys, and team permissions."
   {emptyAction}
   columns={['Name', 'Your role']}
 >

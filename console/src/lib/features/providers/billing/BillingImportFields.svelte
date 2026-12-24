@@ -16,6 +16,7 @@
     savedEnabled,
     scopeLabel,
     busy,
+    busyAction = '',
     onSubmit,
     onRunNow,
     onRemove
@@ -28,6 +29,7 @@
     savedEnabled: boolean;
     scopeLabel: string;
     busy: boolean;
+    busyAction?: 'save' | 'run' | 'remove' | '';
     onSubmit: (event: SubmitEvent) => void;
     onRunNow: () => void;
     onRemove: () => void;
@@ -174,10 +176,12 @@
       <CheckField label="Enabled" bind:checked={form.enabled} />
     </div>
     <div class="form-actions">
-      <Button type="submit" {busy}>{busy ? 'Saving…' : editing ? 'Save import' : 'Create import'}</Button>
+      <Button type="submit" busy={busyAction ? busyAction === 'save' : busy} disabled={busy}>
+        {(busyAction ? busyAction === 'save' : busy) ? 'Saving…' : editing ? 'Save import' : 'Create import'}
+      </Button>
       {#if editing}
-        <Button disabled={busy || !savedEnabled} onclick={onRunNow}>Run now</Button>
-        <Button variant="quiet" disabled={busy} onclick={onRemove}>Remove</Button>
+        <Button busy={busyAction === 'run'} disabled={busy || !savedEnabled} onclick={onRunNow}>Run now</Button>
+        <Button variant="quiet" busy={busyAction === 'remove'} disabled={busy} onclick={onRemove}>Remove</Button>
       {/if}
     </div>
     {#if editing && !savedEnabled}

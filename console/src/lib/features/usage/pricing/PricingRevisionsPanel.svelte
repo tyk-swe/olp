@@ -140,7 +140,9 @@
         pricingPagination.history.length === 0}
     >
       {#snippet empty()}
-        <EmptyState title="No pricing revisions" />
+        <EmptyState title="No pricing revisions">
+          Publish a pricing revision above or from a pricing source snapshot to track model rates.
+        </EmptyState>
       {/snippet}
       <div class="revision-list" aria-busy={pricing.isPlaceholderData}>
         {#each pricing.data?.items ?? [] as revision (revision.id)}

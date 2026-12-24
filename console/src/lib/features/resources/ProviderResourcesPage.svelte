@@ -110,6 +110,7 @@
   columns={['ID', 'Kind', 'Route', 'Provider', 'API key', 'State', 'Expires', 'Updated']}
   caption="Provider resource mappings"
   emptyTitle="No provider resources found"
+  emptyText="Adjust the filters above or create provider resources through a supported route to see them here."
   emptyWhen={empty}
   failure={errorMessage(resources.error, 'Provider resources are unavailable.')}
   busy={resources.isPlaceholderData}

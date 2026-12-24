@@ -249,7 +249,9 @@
     emptyWhen={providers.data?.items.length === 0}
   >
     {#snippet empty()}
-      <EmptyState title="No providers yet" />
+      <EmptyState title="No providers yet">
+        Provider health outcomes will appear here once at least one upstream provider is configured.
+      </EmptyState>
     {/snippet}
     <div class="provider-grid stack" aria-busy={providers.isPlaceholderData || undefined}>
       {#each providers.data?.items ?? [] as provider (provider.provider_id)}

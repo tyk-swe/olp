@@ -82,7 +82,12 @@
   <div class="notice">
     <Callout tone="warning">
       <p role="status">The provider change succeeded. The view may be out of date.</p>
-      {#snippet actions()}<Button small disabled={Boolean(busy)} onclick={editor.retryRefresh}>
+      {#snippet actions()}<Button
+          small
+          busy={busy === 'refresh'}
+          disabled={Boolean(busy)}
+          onclick={editor.retryRefresh}
+        >
           Retry refresh
         </Button>{/snippet}
     </Callout>

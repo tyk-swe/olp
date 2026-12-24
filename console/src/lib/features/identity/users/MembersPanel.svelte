@@ -154,7 +154,9 @@
   updating={users.isPlaceholderData}
 >
   {#snippet empty()}
-    <EmptyState title="No one here yet" />
+    <EmptyState title="No one here yet">
+      Console members will appear here once accounts are provisioned or invitations are accepted.
+    </EmptyState>
   {/snippet}
   {#if canManage && selected.length}<div class="bulk-actions" role="region" aria-label="Selected people">
       <strong>{selected.length} selected</strong>
@@ -167,7 +169,7 @@
             </option>{/each}
         </select>
       </label>
-      <Button variant="primary" disabled={write.busy} onclick={applyBulk}>
+      <Button variant="primary" busy={write.key === 'bulk'} disabled={write.busy} onclick={applyBulk}>
         {write.key === 'bulk' ? 'Applying…' : 'Apply'}
       </Button>
       <Button variant="quiet" disabled={write.busy} onclick={() => (selected = [])}>Clear</Button>

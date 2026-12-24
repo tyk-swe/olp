@@ -49,6 +49,7 @@
   label="Delegations"
   loading="Loading delegations…"
   emptyTitle="No delegations in this view"
+  emptyText="Active and historical agent delegations matching your filters will appear here."
   columns={[
     'Delegation',
     'Project',

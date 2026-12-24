@@ -15,7 +15,9 @@
     </span>
   </div>
   {#if data.attempts.length === 0}
-    <EmptyState title="No attempts recorded" />
+    <EmptyState title="No attempts recorded">
+      Upstream provider attempts were not recorded for this request or have expired under retention.
+    </EmptyState>
   {:else}
     {#if data.attempts.length < data.attempt_count}
       <p class="partial-attempts" role="status">

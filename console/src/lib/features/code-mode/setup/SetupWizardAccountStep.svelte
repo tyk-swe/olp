@@ -10,6 +10,7 @@
   import SegmentedRadioGroup from '#lib/components/SegmentedRadioGroup.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import InputField from '#lib/components/InputField.svelte';
+  import Skeleton from '#lib/components/Skeleton.svelte';
   import type { ProviderCredential } from '#lib/domain/providers/api.js';
   import type { CodeAccount, CodeClient } from '../api.js';
   import AccountEnrollment from '../accounts/AccountEnrollment.svelte';
@@ -92,7 +93,7 @@
     />
   </fieldset>
   {#if waiting}
-    <p role="status">Loading activated account…</p>
+    <Skeleton label="Loading activated account…" rows={2} />
     <Button onclick={retryAccounts}>Reload accounts</Button>
   {:else if plugin && canManage && runtime.data?.enabled && onActivated}
     <Button class="self-start" disabled={busy} onclick={() => (plugin = false)}>Back to subscriptions</Button>
@@ -100,7 +101,7 @@
   {:else}
     {#if onActivated && runtime.isError}<QueryError query={runtime} title="Could not load the plugin runtime" />{/if}
     {#if canManage && runtime.data?.enabled && onActivated}
-      <Button class="self-start" disabled={busy} onclick={() => (plugin = true)}>
+      <Button class="self-start" disabled={busy} busy={false} onclick={() => (plugin = true)}>
         Connect a Magpie / community provider
       </Button>
     {/if}
@@ -202,6 +203,7 @@
       <Button
         variant="primary"
         disabled={busy || loading || (accountMode === 'new' && !credentialId)}
+        busy={creating}
         onclick={onContinue}
       >
         Continue

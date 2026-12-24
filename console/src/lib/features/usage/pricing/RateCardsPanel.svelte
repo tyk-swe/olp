@@ -173,7 +173,9 @@
     emptyWhen={!cards.isPlaceholderData && !cards.data?.items.length && pagination.history.length === 0}
   >
     {#snippet empty()}
-      <EmptyState title="No rate cards yet" />
+      <EmptyState title="No rate cards yet">
+        Create a rate card above to configure markup multipliers and custom prices by owner.
+      </EmptyState>
     {/snippet}
     <ScrollTable label="Rate cards" busy={cards.isPlaceholderData}>
       <table class="data-table">
@@ -200,6 +202,7 @@
               <td>
                 <Button
                   small
+                  busy={false}
                   disabled={!canEdit || publish.busy || cards.isPlaceholderData}
                   onclick={() => startPublish(card)}
                 >

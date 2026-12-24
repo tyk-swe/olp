@@ -27,6 +27,10 @@
   );
   const suggested = $derived(single?.upstream_model);
   let slug = $derived(suggested && validRouteSlug(suggested) ? suggested : '');
+  let activatingWithSlug = $state(false);
+  $effect(() => {
+    if (!wizard.busy) activatingWithSlug = false;
+  });
   const stepLabels = ['Connect', 'Select models & activate'] as const;
 </script>
 
@@ -138,7 +142,11 @@
           {#if models.needsRefresh}
             <Callout tone="danger">
               The discovered models could not be loaded.
-              {#snippet actions()}<Button disabled={Boolean(wizard.busy)} onclick={models.retry}>
+              {#snippet actions()}<Button
+                  busy={wizard.busy === 'refresh'}
+                  disabled={Boolean(wizard.busy)}
+                  onclick={models.retry}
+                >
                   Retry
                 </Button>{/snippet}
             </Callout>
@@ -146,6 +154,7 @@
             <ProviderModelList
               items={saved.items}
               busy={Boolean(wizard.busy || activation.pending)}
+              busyAction={wizard.busy}
               selection={models.selection}
               select={models.select}
               bind:manualNames={models.manualNames}
@@ -176,8 +185,11 @@
             </Button>
             <Button
               variant={single ? 'secondary' : 'primary'}
-              onclick={() => activation.activate()}
-              busy={wizard.busy === 'activate'}
+              onclick={() => {
+                activatingWithSlug = false;
+                void activation.activate();
+              }}
+              busy={wizard.busy === 'activate' && !activatingWithSlug}
               disabled={Boolean(wizard.busy || models.needsRefresh || !models.selection.size)}
             >
               {activation.activated ? 'Finish without route' : 'Activate provider'}
@@ -185,7 +197,11 @@
             {#if single && !models.needsRefresh}
               <Button
                 variant="primary"
-                onclick={() => activation.activate(slug.trim())}
+                busy={wizard.busy === 'activate' && activatingWithSlug}
+                onclick={() => {
+                  activatingWithSlug = true;
+                  void activation.activate(slug.trim());
+                }}
                 disabled={Boolean(wizard.busy || !validRouteSlug(slug))}
               >
                 {activation.activated ? 'Retry publication' : 'Activate & publish'}

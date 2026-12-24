@@ -189,7 +189,9 @@
     emptyWhen={!contracts.data?.length}
   >
     {#snippet empty()}
-      <EmptyState title="No resource actions" />
+      <EmptyState title="No resource actions">
+        Connect a provider that supports native resource operations to run actions here.
+      </EmptyState>
     {/snippet}
     <form class="stack" onsubmit={run}>
       <fieldset class="stack" disabled={action.busy}>

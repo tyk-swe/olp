@@ -155,10 +155,10 @@
       </fieldset>
       <p class="section-help" id="branding-color-help">Needs 4.5:1 contrast with white.</p>
       <FormActions submit={canUpdateBranding ? 'Save identity' : undefined} busyLabel="Saving…" {busy} disabled={!etag}>
-        <Button variant="quiet" onclick={() => (logo = '')} disabled={!logo || !canUpdateBranding || busy}>
+        <Button variant="quiet" busy={false} onclick={() => (logo = '')} disabled={!logo || !canUpdateBranding || busy}>
           Use default logo
         </Button>
-        <Button variant="quiet" onclick={reload} disabled={busy}>Reload identity</Button>
+        <Button variant="quiet" busy={identity.isFetching} onclick={reload} disabled={busy}>Reload identity</Button>
       </FormActions>
     </form>
   {/if}

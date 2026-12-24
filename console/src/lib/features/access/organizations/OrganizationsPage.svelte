@@ -80,7 +80,7 @@
     void projectId;
     renameProject = '';
   });
-  async function removeMember(email: string, scope: string, action: () => Promise<unknown>) {
+  async function removeMember(email: string, scope: string, key: string, action: () => Promise<unknown>) {
     if (
       !(await confirmAction({
         title: `Remove ${email}?`,
@@ -90,9 +90,9 @@
       }))
     )
       return;
-    await run(action);
+    await run(action, undefined, key);
   }
-  function run<T>(send: () => Promise<T>, after?: (value: T) => void | Promise<void>) {
+  function run<T>(send: () => Promise<T>, after?: (value: T) => void | Promise<void>, key?: string) {
     return write.run(
       send,
       async (value) => {
@@ -100,7 +100,7 @@
         notify('Saved.');
         await client.invalidateQueries({ queryKey: projectKeys.root }, { throwOnError: true });
       },
-      { acceptPrefix: 'Saved, but refreshing failed.' }
+      { key, acceptPrefix: 'Saved, but refreshing failed.' }
     );
   }
 </script>
@@ -123,12 +123,15 @@
             o
           ]);
           selected = o.id;
-        }
+        },
+        'create-org'
       );
     }}
   >
     <InputField label="New organization name" required maxlength={100} bind:value={newName} disabled={write.busy} />
-    <Button variant="primary" type="submit" disabled={write.busy}>Create organization</Button>
+    <Button variant="primary" type="submit" disabled={write.busy} busy={write.key === 'create-org'}>
+      Create organization
+    </Button>
   </form>
 {/if}
 <QueryView
@@ -138,7 +141,11 @@
   emptyWhen={!organization}
 >
   {#snippet empty()}
-    <EmptyState title="No organizations yet" />
+    <EmptyState title="No organizations yet">
+      {canCreate
+        ? 'Create your first organization above to group projects, shared budgets, and team memberships.'
+        : 'Organizations group projects, shared budgets, and team memberships once an administrator creates one.'}
+    </EmptyState>
   {/snippet}
   {#if organization}
     <div class="filter-bar">
@@ -159,7 +166,8 @@
             () => api.renameOrganization(selected, name.trim(), organization.etag),
             () => {
               name = '';
-            }
+            },
+            'rename-org'
           );
         }}
       >
@@ -170,7 +178,7 @@
           placeholder={organization.name}
           bind:value={name}
           disabled={write.busy}
-        /><Button type="submit" disabled={write.busy}>Save name</Button>
+        /><Button type="submit" disabled={write.busy} busy={write.key === 'rename-org'}>Save name</Button>
       </form>{/if}
     {#key selected}
       <AggregateBudgetPanel organizationId={selected} {editable} />
@@ -181,18 +189,23 @@
           rows={memberRows}
           {editable}
           busy={write.busy}
+          busyKey={write.key.startsWith('org:') ? write.key.slice(4) : ''}
           loadingLabel="Loading members…"
           emptyText="No organization members yet."
           removeLabel={(member) => `Remove ${member.email}`}
           submitLabel="Add to organization"
           onRemove={(member) => {
             const { id, etag } = organization;
-            return removeMember(member.email, 'organization', () =>
+            return removeMember(member.email, 'organization', `org:remove:${member.user_id}`, () =>
               api.removeOrganizationMember(id, member.user_id, etag)
             );
           }}
           onAdd={(memberId, memberRole) =>
-            run(() => api.putOrganizationMember(organization.id, memberId, memberRole, organization.etag))}
+            run(
+              () => api.putOrganizationMember(organization.id, memberId, memberRole, organization.etag),
+              undefined,
+              'org:add'
+            )}
         />
       </section>
     {/key}
@@ -218,7 +231,8 @@
                   (current = []) => [...current.filter((item) => item.id !== p.id), p]
                 );
                 if (selected === target) projectId = p.id;
-              }
+              },
+              'create-project'
             );
           }}
         >
@@ -228,7 +242,9 @@
             maxlength={100}
             bind:value={projectName}
             disabled={write.busy}
-          /><Button type="submit" disabled={write.busy}>Create organization project</Button>
+          /><Button type="submit" disabled={write.busy} busy={write.key === 'create-project'}>
+            Create organization project
+          </Button>
         </form>{/if}
       {#if projects.isPending}<Skeleton label="Loading projects…" rows={2} />
       {:else if project}<div class="filter-bar">
@@ -246,7 +262,8 @@
                 () => api.renameProject(selected, projectId, renameProject.trim(), project.etag),
                 () => {
                   renameProject = '';
-                }
+                },
+                'rename-project'
               );
             }}
           >
@@ -257,7 +274,9 @@
               placeholder={project.name}
               bind:value={renameProject}
               disabled={write.busy}
-            /><Button type="submit" disabled={write.busy}>Save project name</Button>
+            /><Button type="submit" disabled={write.busy} busy={write.key === 'rename-project'}>
+              Save project name
+            </Button>
           </form>{/if}
         {#key project.id}
           <h3>Direct project members</h3>
@@ -266,6 +285,7 @@
             rows={directMemberRows}
             {editable}
             busy={write.busy}
+            busyKey={write.key.startsWith('project:') ? write.key.slice(8) : ''}
             loadingLabel="Loading project members…"
             emptyText="No direct project members yet."
             removeLabel={(member) => `Remove project member ${member.email}`}
@@ -273,12 +293,16 @@
             onRemove={(member) => {
               const organizationId = organization.id;
               const { id, etag } = project;
-              return removeMember(member.email, 'project', () =>
+              return removeMember(member.email, 'project', `project:remove:${member.user_id}`, () =>
                 api.removeProjectMember(organizationId, id, member.user_id, etag)
               );
             }}
             onAdd={(memberId, memberRole) =>
-              run(() => api.putProjectMember(organization.id, project.id, memberId, memberRole, project.etag))}
+              run(
+                () => api.putProjectMember(organization.id, project.id, memberId, memberRole, project.etag),
+                undefined,
+                'project:add'
+              )}
           />
         {/key}
       {:else if !projects.isError}<p class="section-help">No projects in this organization.</p>{/if}

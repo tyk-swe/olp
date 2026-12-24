@@ -105,7 +105,7 @@
     />
     <InputField label="From (UTC)" type="date" required bind:value={draft.start} />
     <InputField label="To (UTC, exclusive)" type="date" max={today()} required bind:value={draft.end} />
-    <Button type="submit" variant="primary" disabled={comparison.isFetching || projects.isPending}>Compare</Button>
+    <Button type="submit" variant="primary" busy={comparison.isFetching} disabled={projects.isPending}>Compare</Button>
   </form>
   {#if projects.isError}
     <p class="inline-problem" role="alert">

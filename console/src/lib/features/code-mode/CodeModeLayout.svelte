@@ -92,7 +92,9 @@
 <SectionLayout>
   <div class="code-mode">
     {#if !readable}
-      <EmptyState title="Nothing here for your role" />
+      <EmptyState title="Nothing here for your role">
+        Your current role does not include permission to view Code Mode resources.
+      </EmptyState>
     {:else if projects.isPending}
       <Skeleton label="Loading projects…" rows={3} />
     {:else if projects.isLoadingError}

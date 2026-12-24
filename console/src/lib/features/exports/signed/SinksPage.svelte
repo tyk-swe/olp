@@ -60,11 +60,16 @@
   <div class="page-actions">
     <Button busy={sinks.isFetching} onclick={refresh}>Refresh delivery counts</Button>
     {#if access.allows('POST /api/v1/sinks')}
-      <Button variant="primary" disabled={saveAction.busy} onclick={() => select('')}>New export</Button>
+      <Button variant="primary" disabled={saveAction.busy} busy={false} onclick={() => select('')}>New export</Button>
     {/if}
   </div>
 </div>
 {#if saveError && !editorOpen}<Callout tone="danger">{saveError}</Callout>{/if}
+{#snippet emptyAction()}
+  {#if access.allows('POST /api/v1/sinks')}
+    <Button variant="primary" disabled={saveAction.busy} busy={false} onclick={() => select('')}>New export</Button>
+  {/if}
+{/snippet}
 <QueryTable
   query={sinks}
   rows={sinks.data}
@@ -73,6 +78,8 @@
   loading="Loading exports…"
   caption="Signed fact exports and delivery counts"
   emptyTitle="No signed exports yet"
+  emptyText="Configure a signed export sink to deliver cryptographically verifiable fact records."
+  {emptyAction}
   columns={[
     'Export',
     'State',
@@ -99,7 +106,7 @@
     <td>
       <div class="page-actions">
         {#if !value.retired_at && access.allows('PUT /api/v1/sinks/{sink_id}')}
-          <Button small disabled={saveAction.busy} onclick={() => select(value.id)}>Edit</Button>
+          <Button small disabled={saveAction.busy} busy={false} onclick={() => select(value.id)}>Edit</Button>
         {/if}
         {#if !value.retired_at && access.allows('DELETE /api/v1/sinks/{sink_id}')}
           <ConfirmAction

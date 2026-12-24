@@ -33,6 +33,9 @@
   failure="Deliveries are unavailable."
   busy={deliveries.isPlaceholderData}
   emptyTitle={pagination.history.length ? 'No deliveries on this page' : 'No deliveries recorded yet'}
+  emptyText={pagination.history.length
+    ? 'Go back to the previous page to view earlier deliveries.'
+    : 'Delivery attempts will appear here when notification rules fire.'}
   columns={[
     'Rule',
     'Event',

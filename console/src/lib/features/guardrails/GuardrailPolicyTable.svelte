@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
   import ConfirmAction from '#lib/components/ConfirmAction.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
   import type { CreateQueryResult } from '@tanstack/svelte-query';
@@ -21,6 +22,12 @@
   } = $props();
 </script>
 
+{#snippet emptyAction()}
+  {#if canEdit}
+    <Button variant="primary" onclick={() => onEdit(null)}>New policy</Button>
+  {/if}
+{/snippet}
+
 <QueryTable
   {query}
   rows={query.data?.items}
@@ -30,6 +37,8 @@
   errorTitle="Guardrails didn’t load"
   keepOnRefreshError
   emptyTitle="No policies yet"
+  emptyText="Combine guardrail checks into a policy that can be attached to routes or projects."
+  {emptyAction}
   columns={['Name', 'Revision', { label: 'Actions', hidden: true }]}
 >
   {#snippet row(value)}

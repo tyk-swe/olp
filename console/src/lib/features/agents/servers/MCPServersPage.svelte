@@ -60,6 +60,12 @@
 </PageHeader>
 <QueryError query={projects} />
 
+{#snippet emptyAction()}
+  {#if access.allows('POST /api/v1/mcp-servers')}
+    <Button variant="primary" disabled={!projects.data} onclick={() => select('')}>New server</Button>
+  {/if}
+{/snippet}
+
 <QueryTable
   query={servers}
   rows={servers.data}
@@ -68,6 +74,8 @@
   loading="Loading servers…"
   caption="Registered MCP servers"
   emptyTitle="No MCP servers yet"
+  emptyText="Register an MCP server to certify and expose tools to agent toolsets."
+  {emptyAction}
   columns={['Server', 'Transport', 'State', 'Certified revision', { label: 'Actions', hidden: true }]}
 >
   {#snippet row(server)}

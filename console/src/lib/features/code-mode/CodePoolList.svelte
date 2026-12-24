@@ -15,6 +15,7 @@
     directory,
     allowed,
     busy,
+    onCreate,
     onEdit
   }: {
     query: CreateQueryResult<CursorPage<CodePool>>;
@@ -22,9 +23,16 @@
     directory: CodeDirectory;
     allowed: boolean;
     busy: boolean;
+    onCreate?: () => void;
     onEdit: (pool: CodePool) => void;
   } = $props();
 </script>
+
+{#snippet emptyAction()}
+  {#if allowed && onCreate && !paging.cursor}
+    <Button variant="primary" onclick={onCreate}>Create pool</Button>
+  {/if}
+{/snippet}
 
 <QueryTable
   {query}
@@ -34,6 +42,8 @@
   loading="Loading pools…"
   columns={['Pool', 'Access', 'Accounts', 'Authorized keys', { label: 'Actions', hidden: true }]}
   emptyTitle="No pools in this project"
+  emptyText="Group subscription accounts and authorized API keys into pools for Code Mode routes."
+  {emptyAction}
   {busy}
   updating={query.isPlaceholderData}
   pages={paging.cursor || query.data?.nextCursor
@@ -82,7 +92,9 @@
     </td>
     <td>
       {#if allowed}
-        <div class="row-actions"><Button small disabled={busy} onclick={() => onEdit(pool)}>Edit</Button></div>
+        <div class="row-actions">
+          <Button small disabled={busy} busy={false} onclick={() => onEdit(pool)}>Edit</Button>
+        </div>
       {/if}
     </td>
   {/snippet}

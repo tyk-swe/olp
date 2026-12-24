@@ -70,7 +70,9 @@
       <h2 id="remote-fees">Remote message fees</h2>
       <p class="section-help">Unresolved exposure is reserved, not charged.</p>
       {#if !task.data.remote_fees.length}
-        <EmptyState title="No remote message fees recorded" />
+        <EmptyState title="No remote message fees recorded">
+          Fees reported for remote agent messages on this task will appear here.
+        </EmptyState>
       {:else}
         <ScrollTable label="Remote message fees">
           <table class="data-table">
@@ -113,7 +115,9 @@
     <section class="section" aria-labelledby="callback-models">
       <h2 id="callback-models">Callback model usage</h2>
       {#if !task.data.callback_models.length}
-        <EmptyState title="No model callback accounting recorded" />
+        <EmptyState title="No model callback accounting recorded">
+          Model requests billed back to this task will appear here once recorded.
+        </EmptyState>
       {:else}
         <ScrollTable label="Callback model usage">
           <table class="data-table">
@@ -151,7 +155,9 @@
     <section class="section" aria-labelledby="callback-tools">
       <h2 id="callback-tools">Callback tool usage</h2>
       {#if !task.data.callback_tools.length}
-        <EmptyState title="No tool callback accounting recorded" />
+        <EmptyState title="No tool callback accounting recorded">
+          Tool executions billed back to this task will appear here once recorded.
+        </EmptyState>
       {:else}
         <ScrollTable label="Callback tool usage">
           <table class="data-table">
@@ -198,7 +204,11 @@
   <section class="card stack-card" aria-labelledby="remote-task">
     <h2 id="remote-task">Remote task</h2>
     <div class="page-actions">
-      <Button disabled={action.busy} onclick={() => action.run(() => getRemoteTask(taskID), acceptRemote)}>
+      <Button
+        disabled={action.busy}
+        busy={action.key === 'fetch-remote'}
+        onclick={() => action.run(() => getRemoteTask(taskID), acceptRemote, { key: 'fetch-remote' })}
+      >
         Fetch remote status
       </Button>
       <ConfirmAction

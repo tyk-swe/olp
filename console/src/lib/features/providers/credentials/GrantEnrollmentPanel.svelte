@@ -87,7 +87,7 @@
       Waiting for upstream approval until {formatDate(enrollment.expires_at)}.
     </p>
     <div class="form-actions">
-      <Button disabled={Boolean(busy)} onclick={() => onCancel()}>Cancel sign-in</Button>
+      <Button busy={false} disabled={Boolean(busy)} onclick={() => onCancel()}>Cancel sign-in</Button>
     </div>
   {:else}
     <ol class="stack">
@@ -147,7 +147,7 @@
             <Button variant="primary" type="submit" busy={busy === 'grant'} disabled={Boolean(busy)}>
               {busy === 'grant' ? (secret ? 'Enrolling the key…' : 'Enrolling the grant…') : 'Continue'}
             </Button>
-            <Button disabled={Boolean(busy)} onclick={() => onCancel()}>
+            <Button busy={false} disabled={Boolean(busy)} onclick={() => onCancel()}>
               {secret ? 'Cancel enrollment' : 'Cancel sign-in'}
             </Button>
           </div>

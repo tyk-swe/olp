@@ -1,5 +1,6 @@
 <script lang="ts">
   import { createQuery } from '@tanstack/svelte-query';
+  import Skeleton from '#lib/components/Skeleton.svelte';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { projectQueries } from './api.js';
 
@@ -27,9 +28,10 @@
 
 <div class="form-field project-scope">
   <label for={id}>Project</label>
-  {#if memberships.isPending}<span class="inline-status" role="status">
-      Loading projects…
-    </span>{:else if memberships.isLoadingError}<span class="field-error" role="alert">
+  {#if memberships.isPending}<Skeleton inline label="Loading projects…" />{:else if memberships.isLoadingError}<span
+      class="field-error"
+      role="alert"
+    >
       Projects are unavailable.
       <button class="text-button" type="button" onclick={() => memberships.refetch()}> Retry </button>
     </span>{:else}<select {id} bind:value {disabled} required={!offerUnassigned} aria-label="Project">

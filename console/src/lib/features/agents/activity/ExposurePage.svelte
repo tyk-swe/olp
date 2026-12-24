@@ -37,6 +37,7 @@
   label="Provisional exposure"
   loading="Loading exposure…"
   emptyTitle="No execution debit records"
+  emptyText="Provisional and observed execution debits appear here once agent tool or model runs execute."
   columns={[
     'Dispatch / API key',
     'State',

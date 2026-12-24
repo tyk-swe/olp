@@ -106,7 +106,9 @@
         <FormErrorSummary message={action.error} />
 
         <FormActions sticky submit={editable ? `Save ${name}` : undefined} busyLabel="Saving…" busy={action.busy}>
-          <Button variant="quiet" disabled={action.busy} onclick={reload}>Reload saved policy</Button>
+          <Button variant="quiet" disabled={action.busy} busy={policy.isFetching} onclick={reload}>
+            Reload saved policy
+          </Button>
         </FormActions>
       </form>
     {/if}

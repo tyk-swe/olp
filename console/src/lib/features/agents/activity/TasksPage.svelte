@@ -28,6 +28,7 @@
   label="A2A tasks"
   loading="Loading tasks…"
   emptyTitle="No tasks in this view"
+  emptyText="Agent-to-agent tasks will appear here once workloads start delegating work."
   columns={['Task', 'Project', 'State', 'Callbacks', 'Started']}
   pages={{ state: pagination, next: tasks.data?.nextCursor, label: 'Task pages', refresh: true }}
 >

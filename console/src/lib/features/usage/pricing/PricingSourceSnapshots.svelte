@@ -116,7 +116,9 @@
               </div>
             </fieldset>
           {:else}
-            <Button small disabled={Boolean(busy)} onclick={() => onStartPublish(snapshot)}>Publish…</Button>
+            <Button small busy={false} disabled={Boolean(busy)} onclick={() => onStartPublish(snapshot)}>
+              Publish…
+            </Button>
           {/if}
         {/if}
       </div>

@@ -110,7 +110,9 @@
     <span class="badge">Top {report.breakdown.length}</span>
   </div>
   {#if report.breakdown.length === 0}
-    <EmptyState title="No usage in this time range" />
+    <EmptyState title="No usage in this time range">
+      Send traffic through a route or widen the date range to see a usage breakdown.
+    </EmptyState>
   {:else}
     <ScrollTable label="Usage breakdown">
       <table class="data-table">

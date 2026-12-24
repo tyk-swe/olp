@@ -56,7 +56,7 @@
         load();
         notify('SAML configuration saved. Pending sign-ins were invalidated.');
       },
-      { fallback, serverFields: samlServerFields }
+      { key: 'save', fallback, serverFields: samlServerFields }
     );
     if (!saved) await focusProblem();
   }
@@ -68,7 +68,7 @@
         draft.metadata = data.metadata_xml;
         notify('Metadata imported. Save to publish trust.');
       },
-      { fallback, serverFields: samlImportServerFields }
+      { key: 'import', fallback, serverFields: samlImportServerFields }
     );
     if (!imported) await focusProblem();
   }
@@ -76,7 +76,7 @@
     void saml.run(
       () => query.refetch(),
       () => load(),
-      { fallback }
+      { key: 'reload', fallback }
     );
   }
 </script>
@@ -98,7 +98,9 @@
             <small>Review the imported XML before saving.</small>
           {/snippet}
         </FormField>
-        <Button disabled={!url.trim()} onclick={importMetadata}>Import metadata</Button>
+        <Button busy={saml.key === 'import'} disabled={!url.trim() || saml.busy} onclick={importMetadata}>
+          Import metadata
+        </Button>
         <TextareaField
           label="Identity provider metadata XML"
           error={saml.fieldErrors.metadata}
@@ -152,8 +154,13 @@
         {#if query.data}<CheckField bind:checked={draft.rotate} label="Replace service-provider signing key" />
           <p class="section-help">Update your IdP with the new certificate. Pending sign-ins will fail.</p>{/if}
       </fieldset>
-      <FormActions sticky submit={editable ? 'Save SAML configuration' : undefined} busy={saml.busy}>
-        <Button disabled={saml.busy} onclick={reload}>Reload saved configuration</Button>
+      <FormActions
+        sticky
+        submit={editable ? 'Save SAML configuration' : undefined}
+        busy={saml.key === 'save'}
+        disabled={saml.busy}
+      >
+        <Button busy={saml.key === 'reload'} disabled={saml.busy} onclick={reload}>Reload saved configuration</Button>
       </FormActions>
     </form>
     {#if query.data}<h3>Service provider</h3>

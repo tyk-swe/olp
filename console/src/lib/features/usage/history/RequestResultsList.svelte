@@ -46,7 +46,7 @@
     </p>
     <div class="page-actions">
       <Button small onclick={onExport} busy={exporting}>{exporting ? 'Exporting…' : 'Export CSV'}</Button>
-      <Button small onclick={() => requests.refetch()} disabled={requests.isFetching}>Refresh</Button>
+      <Button small onclick={() => requests.refetch()} busy={requests.isFetching}>Refresh</Button>
     </div>
   </div>
   {#if exportError}<div class="export-problem">
@@ -72,6 +72,7 @@
       ]}
       caption="Request metadata, newest first"
       emptyTitle="No matching requests"
+      emptyText="Adjust the filters above or send traffic through a gateway route to inspect request history."
       emptyWhen={empty}
       failure={errorMessage(requests.error, 'Request metadata is unavailable.')}
       retryLabel="Try again"

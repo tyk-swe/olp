@@ -79,7 +79,7 @@
                 </span>{/each}
             </div>
             {#if canManage}
-              <Button small variant="quiet" disabled={busy || updating} onclick={() => onEdit(entry)}>
+              <Button small variant="quiet" busy={false} disabled={busy || updating} onclick={() => onEdit(entry)}>
                 Edit capabilities
               </Button>
             {/if}

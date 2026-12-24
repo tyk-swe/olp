@@ -102,7 +102,9 @@
       <h2 id="steps">Steps and attempts</h2>
       <p class="section-help">Unresolved exposure is reserved, not charged.</p>
       {#if !run.data.steps.length}
-        <EmptyState title="No steps recorded" />
+        <EmptyState title="No steps recorded">
+          Tool invocations and model attempts for this run will appear here as they execute.
+        </EmptyState>
       {:else}
         <ScrollTable label="Run steps and attempts">
           <table class="data-table">
@@ -164,7 +166,9 @@
     <section class="section" aria-labelledby="approvals">
       <h2 id="approvals">Approvals</h2>
       {#if !run.data.approvals.length}
-        <EmptyState title="No approvals recorded" />
+        <EmptyState title="No approvals recorded">
+          Approval requests and consumed grants for this run will appear here when required.
+        </EmptyState>
       {:else}
         <ScrollTable label="Run approvals">
           <table class="data-table">
@@ -202,6 +206,7 @@
         loading="Loading spans…"
         compact
         emptyTitle="No linked spans recorded"
+        emptyText="Trace spans associated with this run will appear here once telemetry is ingested."
         columns={['Trace / span', 'Attempt', 'Category / status', 'Started', 'Ended']}
         pages={{ state: pagination, next: spans.data?.nextCursor, label: 'Span pages', refresh: true }}
       >

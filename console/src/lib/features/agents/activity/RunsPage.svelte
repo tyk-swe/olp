@@ -28,6 +28,7 @@
   label="Agent runs"
   loading="Loading runs…"
   emptyTitle="No runs in this view"
+  emptyText="Agent runs appear here as workloads execute against published routes and toolsets."
   columns={['Run', 'Project', 'API key', 'Started']}
   pages={{ state: pagination, next: runs.data?.nextCursor, label: 'Run pages', refresh: true }}
 >

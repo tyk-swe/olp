@@ -144,7 +144,9 @@
           </Button>
         {/each}
         <Button small onclick={() => (drawer = 'logs')}>Logs & Egress</Button>
-        {#if !onActivated}<Button small disabled={busy} onclick={() => (drawer = 'upgrade')}>Upgrade</Button>{/if}
+        {#if !onActivated}<Button small disabled={busy} busy={false} onclick={() => (drawer = 'upgrade')}>
+            Upgrade
+          </Button>{/if}
       </div>
       <FormErrorSummary message={action.error} />
       {#if drawer === 'logs'}<RunnerLogsDrawer {runner} onClose={() => (drawer = undefined)} />

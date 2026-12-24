@@ -33,7 +33,9 @@
     emptyWhen={!gapQuery.data?.length}
   >
     {#snippet empty()}
-      <EmptyState title="No export gaps recorded" />
+      <EmptyState title="No export gaps recorded">
+        Delivery gaps appear here if telemetry records are dropped or delayed during export.
+      </EmptyState>
     {/snippet}
     <ul>
       {#each gapQuery.data ?? [] as gap (gap.id)}<li>
@@ -56,6 +58,7 @@
     compact
     emptyWhen={!focusDatasets.isPlaceholderData && !focusDatasets.data?.items.length}
     emptyTitle="No datasets delivered yet"
+    emptyText="Delivered FOCUS billing datasets for this sink will appear here once generated."
     columns={['Charge date', 'Revision', 'Delivered', 'Rows', 'Billed cost', 'Commitments', 'Status']}
   >
     {#snippet row(dataset)}
@@ -83,7 +86,7 @@
     {#if datasetCursors.length > 0}
       <Button
         small
-        disabled={focusDatasets.isFetching}
+        busy={focusDatasets.isFetching}
         onclick={() => {
           datasetCursors = datasetCursors.slice(0, -1);
         }}
@@ -94,7 +97,8 @@
     {#if focusDatasets.data?.nextCursor}
       <Button
         small
-        disabled={focusDatasets.isFetching || focusDatasets.isPlaceholderData}
+        busy={focusDatasets.isFetching}
+        disabled={focusDatasets.isPlaceholderData}
         onclick={() => {
           const cursor = focusDatasets.data?.nextCursor;
           if (cursor) datasetCursors = [...datasetCursors, cursor];

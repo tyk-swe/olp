@@ -8,6 +8,7 @@
   let {
     items,
     busy,
+    busyAction = '',
     canManage = true,
     selection,
     select,
@@ -19,6 +20,7 @@
   }: {
     items: ProviderModel[];
     busy: boolean;
+    busyAction?: string;
     canManage?: boolean;
     selection?: ReadonlySet<string>;
     select?: (ids: string[], enabled: boolean) => void;
@@ -29,6 +31,10 @@
     declare: () => Promise<void>;
   } = $props();
   let search = $state('');
+  let togglingId = $state('');
+  $effect(() => {
+    if (!busy) togglingId = '';
+  });
   const query = $derived(search.trim().toLowerCase());
   const visible = $derived(
     items.filter((item) =>
@@ -88,7 +94,15 @@
           {/if}
           {#if item.display_name !== item.upstream_model}<small class="muted">{item.display_name}</small>{/if}
           {#if toggle}
-            <Button small disabled={!canManage || busy} onclick={() => toggle?.(item.id, !item.enabled)}>
+            <Button
+              small
+              busy={busy && togglingId === item.id}
+              disabled={!canManage || busy}
+              onclick={() => {
+                togglingId = item.id;
+                toggle?.(item.id, !item.enabled);
+              }}
+            >
               {item.enabled ? 'Disable' : 'Enable'}
             </Button>
           {/if}
@@ -111,7 +125,15 @@
           hint="One model ID per line"
           {error}
         />
-        <div><Button type="submit" disabled={busy}>Add models</Button></div>
+        <div>
+          <Button
+            type="submit"
+            busy={busyAction ? busyAction === 'declare-models' : busy && !togglingId}
+            disabled={busy}
+          >
+            Add models
+          </Button>
+        </div>
       </form>
     </Advanced>
   {/if}
