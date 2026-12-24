@@ -311,6 +311,38 @@
           },
           {
             "$ref": "./shared.json#/components/parameters/PageLimit"
+          },
+          {
+            "description": "Case-insensitive substring match against route slug.",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "maxLength": 200,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter by route lifecycle status.",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "enum": [
+                "active",
+                "retired"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter by project UUID, or \"installation\" for installation-wide routes.",
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {

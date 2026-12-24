@@ -209,7 +209,7 @@
                 {:else}
                   <p class="overrides-hint">Optional. Add price overrides or expand Edit as JSON.</p>
                 {/if}
-                <Advanced label="Edit as JSON" open={Boolean(errors.overrides) || overridesInvalid}>
+                <Advanced label="Edit as JSON" open={Boolean(errors.overrides) || overridesInvalid} defer={false}>
                   <JsonField
                     label="Overrides JSON"
                     rootType="array"

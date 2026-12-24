@@ -122,7 +122,7 @@
         {formatDate(attempt.created_at)} / {attempt.finished_at ? formatDate(attempt.finished_at) : 'In progress'}
       </dd>
     </dl>
-    <Advanced label="Technical details">
+    <Advanced label="Technical details" defer={false}>
       <dl class="detail-list">
         <dt>Account decision</dt>
         <dd>

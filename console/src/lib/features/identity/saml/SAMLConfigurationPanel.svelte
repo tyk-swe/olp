@@ -221,7 +221,7 @@
           value={groupLines}
           oninput={(event) => onGroupLinesInput(event.currentTarget.value)}
         />
-        <Advanced label="Edit as JSON">
+        <Advanced label="Edit as JSON" defer={false}>
           <JsonField
             label="Email role mappings (JSON)"
             rootType="array"

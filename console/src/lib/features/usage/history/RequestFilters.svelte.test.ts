@@ -1,6 +1,13 @@
 import { flushSync, mount, unmount } from 'svelte';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { requestQueries } from '#lib/domain/requests/api.js';
+import ToolCallsPage from '#lib/features/agents/activity/ToolCallsPage.svelte';
+import MediaJobList from '#lib/features/media/MediaJobList.svelte';
+import { mediaJobFilters, type MediaJobListState } from '#lib/features/media/mediaJobListState.js';
+import { emptyCursorHistory } from '#lib/listing/pagination.js';
+import ProviderResourcesPage from '#lib/features/resources/ProviderResourcesPage.svelte';
+import UsageFilterForm from '#lib/features/usage/reports/UsageFilterForm.svelte';
+import type { UsageDraft } from '#lib/features/usage/reports/usageState.js';
 import { OPERATION_KINDS } from '#lib/management/enums.js';
 import { json, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
@@ -15,9 +22,11 @@ const keyId = '00000000-0000-4000-8000-000000000202';
 const providerId = '00000000-0000-4000-8000-000000000303';
 const projectId = '00000000-0000-4000-8000-000000000404';
 
-function serveInventories(operations: Parameters<typeof serve>[1]) {
+function serveInventories(operations: Parameters<typeof serve>[1], requested: URL[] = []) {
   serve((request) => {
-    const path = new URL(request.url).pathname;
+    const url = new URL(request.url);
+    requested.push(url);
+    const path = url.pathname;
     if (path === '/api/v1/routes') {
       return json({
         items: [
@@ -27,10 +36,13 @@ function serveInventories(operations: Parameters<typeof serve>[1]) {
             project_id: projectId,
             project_name: 'Customer Support',
             state: 'active',
-            latest_revision: { id: 'rev-1', revision: 1 }
+            latest_revision: { id: 'rev-1', revision: 1, operations: [] }
           }
         ]
       });
+    }
+    if (path === `/api/v1/api-keys/${keyId}`) {
+      return json({ id: keyId, name: 'billing-worker-prod', project_id: projectId, project_name: 'Customer Support' });
     }
     if (path === '/api/v1/api-keys') {
       return json({
@@ -122,7 +134,8 @@ describe('RequestFilters', () => {
       attempts: []
     } as unknown as RequestDetail;
 
-    serveInventories(['read']);
+    const requested: URL[] = [];
+    serveInventories(['read'], requested);
     const { target } = mountWithState(RequestFacts, { data: detail }, { attach: true });
 
     await eventually(() => {
@@ -131,6 +144,12 @@ describe('RequestFilters', () => {
       expect(routeLink?.getAttribute('href')).toContain(`routes/${routeId}`);
       expect(keyLink?.getAttribute('href')).toContain(`keys/${keyId}`);
     });
+    expect(requested.some((url) => url.pathname === `/api/v1/api-keys/${keyId}`)).toBe(true);
+    expect(requested.some((url) => url.pathname === '/api/v1/api-keys')).toBe(false);
+    expect(
+      requested.some((url) => url.pathname === '/api/v1/routes' && url.searchParams.get('q') === 'support-chat')
+    ).toBe(true);
+    expect(requested.every((url) => url.searchParams.get('limit') !== '200')).toBe(true);
 
     // Fallback without list permissions
     serveInventories([]);
@@ -157,6 +176,12 @@ describe('RequestFilters', () => {
     expect(opSelect).not.toBeNull();
     const opValues = [...(opSelect?.options ?? [])].map((option) => option.value).filter(Boolean);
     expect(opValues).toEqual([...OPERATION_KINDS]);
+
+    // Open deferred "More filters" disclosure before inspecting error class input
+    const details = target.querySelector<HTMLDetailsElement>('details')!;
+    details.open = true;
+    details.dispatchEvent(new Event('toggle'));
+    flushSync();
 
     // Error class input has datalist suggestions
     const errorInput = target.querySelector<HTMLInputElement>('input[name="error"]');
@@ -221,5 +246,103 @@ describe('RequestFilters', () => {
 
     const disabled = requestQueries.page({ limit: 50 }, undefined, false);
     expect(disabled.refetchInterval).toBe(false);
+  });
+
+  it('issues zero picker list requests on mount across filter forms while pickers stay closed', async () => {
+    const pickerPaths = new Set([
+      '/api/v1/routes',
+      '/api/v1/api-keys',
+      '/api/v1/providers',
+      '/api/v1/project-memberships'
+    ]);
+    const requested: URL[] = [];
+    serveInventories(['read', 'usage', 'configure', 'keys'], requested);
+
+    const reqState = $state(requestUrl.state(new URLSearchParams()));
+    mountWithState(
+      RequestFilters,
+      {
+        listState: reqState,
+        onApply: (e: SubmitEvent) => e.preventDefault(),
+        onReset: () => {},
+        onStatusClassChange: () => {}
+      },
+      { attach: true }
+    );
+
+    const usageDraft = $state<UsageDraft>({
+      start: '',
+      end: '',
+      dimension: 'route',
+      granularity: 'hour',
+      route: '',
+      model: '',
+      provider_id: '',
+      api_key_id: '',
+      project_id: '',
+      session_id: '',
+      operation: '',
+      attribution_key: '',
+      attribution_value: ''
+    });
+    mountWithState(
+      UsageFilterForm,
+      { draft: usageDraft, hasNarrowingFilters: false, onApply: () => {}, onReset: () => {} },
+      { attach: true }
+    );
+
+    const mediaForm = {
+      route: '',
+      jobState: '',
+      lifecycle: '',
+      apiKeyId: '',
+      providerId: '',
+      createdAfter: '',
+      createdBefore: ''
+    };
+    const mediaState = $state<MediaJobListState>({
+      ...emptyCursorHistory(),
+      ...mediaForm,
+      applied: mediaJobFilters(mediaForm)
+    });
+    mountWithState(
+      MediaJobList,
+      {
+        listState: mediaState,
+        problem: null,
+        blocked: true,
+        query: {
+          data: undefined,
+          isPending: false,
+          isError: false,
+          isSuccess: true,
+          isFetching: false,
+          isPlaceholderData: false,
+          error: null,
+          refetch: async () => undefined
+        } as unknown as Parameters<typeof MediaJobList>[1]['query'],
+        onApply: (e: SubmitEvent) => e.preventDefault(),
+        onClear: () => {}
+      },
+      { attach: true }
+    );
+
+    mountWithState(ToolCallsPage, {}, { attach: true });
+
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(requested.filter((url) => pickerPaths.has(url.pathname))).toEqual([]);
+
+    // ProviderResourcesPage mounts AgentResources (which queries routes with limit=200),
+    // while its 3 EntityPickers (route, API key, provider) stay idle with zero picker requests.
+    requested.length = 0;
+    mountWithState(ProviderResourcesPage, {}, { attach: true });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const providerPagePickerRequests = requested.filter(
+      (url) =>
+        url.pathname === '/api/v1/api-keys' ||
+        url.pathname === '/api/v1/providers' ||
+        (url.pathname === '/api/v1/routes' && url.searchParams.get('limit') === '25')
+    );
+    expect(providerPagePickerRequests).toEqual([]);
   });
 });

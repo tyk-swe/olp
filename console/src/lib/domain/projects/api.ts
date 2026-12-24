@@ -2,6 +2,7 @@ import { unwrap, unwrapPage, type CursorPage } from '#lib/management/http.js';
 import { collectAll } from '#lib/management/pagination.js';
 import type { components } from '#lib/management/schema.js';
 import { apiClient } from '#lib/session/client.js';
+import type { EntitySourceParams } from '#lib/components/entityOptions.js';
 import { namedOptions } from '#lib/domain/entityQuery.js';
 import { queryOptions } from '@tanstack/svelte-query';
 
@@ -90,4 +91,5 @@ export const projectQueries = {
     })
 };
 
-export const projectOptions = () => namedOptions(projectQueries.memberships, 'GET /api/v1/project-memberships');
+export const projectOptions = (params?: EntitySourceParams) =>
+  namedOptions(projectQueries.memberships, 'GET /api/v1/project-memberships', params);

@@ -1,5 +1,7 @@
 import type { components } from '#lib/management/schema.js';
 import { apiClient } from '#lib/session/client.js';
+import { unwrapPage, type CursorPage } from '#lib/management/http.js';
+import { PICKER_PAGE_SIZE } from '#lib/management/pageSizes.js';
 import { collectAll } from '#lib/management/pagination.js';
 import { queryOptions } from '@tanstack/svelte-query';
 
@@ -14,6 +16,17 @@ export const publicationCollections = {
 
 export const listPublications = (kind: PublicationKind, signal?: AbortSignal) =>
   collectAll((query) => apiClient.GET(publicationCollections[kind], { params: { query }, signal }));
+
+export async function listPublicationPage(
+  kind: PublicationKind,
+  cursor?: string,
+  signal?: AbortSignal,
+  limit = PICKER_PAGE_SIZE
+): Promise<CursorPage<PublicationSummary>> {
+  return unwrapPage(
+    await apiClient.GET(publicationCollections[kind], { params: { query: { limit, cursor } }, signal })
+  );
+}
 
 const root = ['agent-publications'] as const;
 

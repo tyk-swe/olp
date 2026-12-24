@@ -143,7 +143,7 @@
                 {isStaging(job) ? 'Installing…' : stateTitle(job.status)}
               </p>
             {/if}
-            {#if job.logs && job.status !== 'ready'}<Advanced label="Stage logs (redacted)">
+            {#if job.logs && job.status !== 'ready'}<Advanced label="Stage logs (redacted)" defer={false}>
                 <CodeBlock label="Stage logs" maxHeight="16rem">{job.logs}</CodeBlock>
               </Advanced>{/if}
             {#if job.status === 'failed' || job.status === 'expired'}
@@ -153,7 +153,7 @@
             {:else if job.status === 'ready' && job.manifest}
               <h3>{job.manifest.name} {job.manifest.version}</h3>
               <QueryView query={builds} loading="Checking existing builds…" keepOnRefreshError>
-                <Advanced label="Build details">
+                <Advanced label="Build details" defer={false}>
                   {#if job.bundle_digest}<p>Bundle SHA-256 <code>{job.bundle_digest}</code></p>{/if}
                   <ManifestTable manifest={job.manifest} previous={previous?.manifest} staged />
                   {#if job.logs}<CodeBlock label="Build logs" maxHeight="16rem">{job.logs}</CodeBlock>{/if}

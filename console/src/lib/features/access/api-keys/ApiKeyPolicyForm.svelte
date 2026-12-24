@@ -229,7 +229,7 @@
         <ApiKeySpendingFields {budget} />
       {/if}
     </section>
-    <Advanced label="Advanced access & limits">
+    <Advanced label="Advanced access & limits" defer={false}>
       <FormErrorSummary message={errors.advanced} />
       <ApiKeyScopeFields bind:form {errors} {canManage} {toggle} {touch} />
       <ApiKeyRateFields bind:form {errors} {canManage} {groups} {matchingGroups} />

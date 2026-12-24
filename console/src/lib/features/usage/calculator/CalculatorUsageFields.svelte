@@ -54,7 +54,7 @@
       bind:value={form.projectId}
     />
   </div>
-  <Advanced label="More usage">
+  <Advanced label="More usage" defer={false}>
     <div class="form-grid">
       {#each additionalTokenFields as [key, label] (key)}
         <InputField {label} inputmode="numeric" bind:value={form.tokens[key]} />

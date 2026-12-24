@@ -4,7 +4,7 @@
   let {
     label = 'Advanced',
     open = false,
-    defer = false,
+    defer = true,
     opened = $bindable(untrack(() => open)),
     children
   }: { label?: string; open?: boolean; defer?: boolean; opened?: boolean; children: Snippet } = $props();

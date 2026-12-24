@@ -12,14 +12,15 @@
   import { confirmAction } from '#lib/components/confirm.js';
   import { useMutation } from '#lib/editing/action.svelte.js';
 
-  import { cursorPaginationProps } from '#lib/listing/pagination.js';
+  import { cursorPaginationProps, resetCursor } from '#lib/listing/pagination.js';
   import { retiringTargets } from '#lib/features/routes/drafts/routeTargetModel.js';
 
   import { resolve } from '$app/paths';
+  import { untrack } from 'svelte';
   import { createQuery, keepPreviousData, useQueryClient } from '@tanstack/svelte-query';
   import { errorMessage } from '#lib/management/http.js';
   import { listRouteDraftPage, retireRoute } from '#lib/features/routes/api.js';
-  import { listRoutePage, routeKeys, routeQueries, type ActiveRoute } from '#lib/domain/routes/api.js';
+  import { listRoutePage, routeKeys, type ActiveRoute, type RouteListFilters } from '#lib/domain/routes/api.js';
   import { projectOptions } from '#lib/domain/projects/api.js';
   import { getOverview, overviewKeys } from '#lib/features/overview/api.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
@@ -28,6 +29,7 @@
   import { routePublishHandoff } from '#lib/features/routes/routePublishHandoff.svelte.js';
 
   const GLOBAL_PROJECT = '__global__';
+  const INSTALLATION_PROJECT = 'installation';
 
   let { listState = $bindable() }: { listState: RouteListState } = $props();
   const access = useRole();
@@ -61,9 +63,46 @@
     }
     return { label: '', href: '', description: `Route ${published.slug} (revision ${published.revision}) is live.` };
   });
+  let debouncedSearch = $state(untrack(() => listState.search.trim()));
+
+  $effect(() => {
+    const trimmed = listState.search.trim();
+    if (!trimmed) {
+      debouncedSearch = '';
+      return;
+    }
+    const timer = setTimeout(() => {
+      debouncedSearch = trimmed;
+    }, 150);
+    return () => clearTimeout(timer);
+  });
+
+  const activeFilters = $derived<RouteListFilters>({
+    q: debouncedSearch || undefined,
+    status: listState.status === 'all' ? undefined : listState.status,
+    projectId:
+      listState.project === 'all'
+        ? undefined
+        : listState.project === GLOBAL_PROJECT
+          ? INSTALLATION_PROJECT
+          : listState.project
+  });
+
   const filtering = $derived(
-    Boolean(listState.search.trim()) || listState.status !== 'all' || listState.project !== 'all'
+    Boolean(activeFilters.q) || Boolean(activeFilters.status) || Boolean(activeFilters.projectId)
   );
+
+  const filterKey = $derived(
+    JSON.stringify([activeFilters.q ?? '', activeFilters.status ?? '', activeFilters.projectId ?? ''])
+  );
+  let lastFilterKey = untrack(() => filterKey);
+
+  $effect(() => {
+    if (filterKey !== lastFilterKey) {
+      lastFilterKey = filterKey;
+      resetCursor(listState.route);
+    }
+  });
 
   const drafts = createQuery(() => {
     const cursor = listState.draft.cursor;
@@ -75,13 +114,13 @@
   });
   const activeRoutes = createQuery(() => {
     const cursor = listState.route.cursor;
+    const filters = activeFilters;
     return {
-      queryKey: routeKeys.page(cursor),
-      queryFn: ({ signal }) => listRoutePage(cursor, signal),
+      queryKey: routeKeys.page(cursor, filters),
+      queryFn: ({ signal }) => listRoutePage(cursor, signal, filters),
       placeholderData: keepPreviousData
     };
   });
-  const allRoutes = createQuery(() => ({ ...routeQueries.all(), enabled: filtering }));
   const memberships = projectOptions();
 
   const projectFilterOptions = $derived.by(() => {
@@ -89,7 +128,7 @@
     for (const project of memberships.data ?? []) {
       byKey[project.value] = project.label;
     }
-    for (const item of allRoutes.data ?? activeRoutes.data?.items ?? []) {
+    for (const item of activeRoutes.data?.items ?? []) {
       const key = item.project_id ?? item.project_name;
       if (key && !(key in byKey)) {
         byKey[key] = item.project_name ?? key;
@@ -100,24 +139,8 @@
       .map(([value, label]) => ({ value, label }));
   });
 
-  const filteredRoutes = $derived.by(() => {
-    const items = allRoutes.data ?? [];
-    const query = listState.search.trim().toLowerCase();
-    return items.filter((item) => {
-      if (query && !item.slug.toLowerCase().includes(query)) return false;
-      if (listState.status !== 'all' && item.state !== listState.status) return false;
-      if (listState.project === GLOBAL_PROJECT) {
-        if (item.project_id || item.project_name) return false;
-      } else if (listState.project !== 'all') {
-        if (item.project_id !== listState.project && item.project_name !== listState.project) return false;
-      }
-      return true;
-    });
-  });
-
-  const tableQuery = $derived(filtering ? allRoutes : activeRoutes);
-  const tableRows = $derived(filtering ? filteredRoutes : activeRoutes.data?.items);
-  const tableBusy = $derived(filtering ? allRoutes.isFetching : activeRoutes.isPlaceholderData);
+  const tableRows = $derived(activeRoutes.data?.items);
+  const tableBusy = $derived(activeRoutes.isPlaceholderData);
 
   async function retire(item: ActiveRoute) {
     if (retiring !== null) return;
@@ -192,7 +215,7 @@
   </label>
 </div>
 <QueryTable
-  query={tableQuery}
+  query={activeRoutes}
   rows={tableRows}
   key={(item) => item.id}
   label="Routes"
@@ -213,10 +236,8 @@
     : 'Create and publish a route to expose an OpenAI-compatible model endpoint.'}
   busy={tableBusy}
   compact
-  emptyWhen={filtering ? !allRoutes.isPending && !filteredRoutes.length : !activeRoutes.data?.items.length}
-  pages={filtering
-    ? undefined
-    : { state: listState.route, next: activeRoutes.data?.nextCursor, label: 'Published route pages' }}
+  emptyWhen={!activeRoutes.data?.items.length}
+  pages={{ state: listState.route, next: activeRoutes.data?.nextCursor, label: 'Published route pages' }}
 >
   {#snippet emptyAction()}
     {#if canManage}
@@ -268,7 +289,7 @@
             variant="danger"
             small
             busy={retiring === item.id}
-            disabled={retiring !== null || (!filtering && activeRoutes.isPlaceholderData)}
+            disabled={retiring !== null || activeRoutes.isPlaceholderData}
             onclick={() => retire(item)}
           >
             {retiring === item.id ? 'Retiring…' : 'Retire'}
