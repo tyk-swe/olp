@@ -335,16 +335,56 @@ func Audit(ctx context.Context, tx pgx.Tx, r *http.Request, actor authz.Actor, a
 	return AuditForProject(ctx, tx, r, actor, action, resource, id, outcome, nil)
 }
 
-func AuditForProject(ctx context.Context, tx pgx.Tx, r *http.Request, actor authz.Actor, action, resource, id, outcome string, projectID *string) error {
-	source := auditSource(r)
-	family := "other"
+func auditUserAgentFamily(r *http.Request) string {
 	agent := r.UserAgent()
 	for _, known := range []string{"Firefox", "Chrome", "Safari", "curl"} {
 		if strings.Contains(agent, known) {
-			family = known
-			break
+			return known
 		}
 	}
+	return "other"
+}
+
+// AuditItem describes one verified resource event to record in a batch.
+// ProjectID is recorded as supplied (including nil for installation-scoped
+// resources) without querying olp tables for a fallback project.
+type AuditItem struct {
+	Action    string
+	Resource  string
+	ID        string
+	Outcome   string
+	ProjectID *string
+}
+
+// AuditBatch records verified metadata-only audit events in a single batch
+// insert inside the mutation's transaction, without re-querying project_id.
+func AuditBatch(ctx context.Context, tx pgx.Tx, r *http.Request, actor authz.Actor, items []AuditItem) error {
+	if len(items) == 0 {
+		return nil
+	}
+	source := auditSource(r)
+	family := auditUserAgentFamily(r)
+	userID, tokenID := actor.Subject()
+	entries := make([]audit.Entry, len(items))
+	for i, item := range items {
+		entries[i] = audit.Entry{
+			UserID:          userID,
+			TokenID:         tokenID,
+			Action:          item.Action,
+			ResourceType:    item.Resource,
+			ResourceID:      item.ID,
+			Outcome:         item.Outcome,
+			SourceIP:        source,
+			UserAgentFamily: family,
+			ProjectID:       item.ProjectID,
+		}
+	}
+	return audit.InsertBatch(ctx, tx, entries)
+}
+
+func AuditForProject(ctx context.Context, tx pgx.Tx, r *http.Request, actor authz.Actor, action, resource, id, outcome string, projectID *string) error {
+	source := auditSource(r)
+	family := auditUserAgentFamily(r)
 	var resourceProjectID *string
 	if projectID == nil && ids.Valid(id) {
 		if err := tx.QueryRow(ctx, auditResourceProjectSQL, resource, id).Scan(&resourceProjectID); err != nil {

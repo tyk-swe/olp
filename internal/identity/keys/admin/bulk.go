@@ -2,7 +2,7 @@ package admin
 
 import (
 	"cmp"
-	"errors"
+	"context"
 	"net/http"
 	"slices"
 	"strings"
@@ -144,109 +144,182 @@ func (a *API) bulkAPIKeys(r *http.Request, _ authz.Principal) (httpkit.Reply, er
 	plan = plan.Authority()
 
 	return access.Mutate(a.server, r, plan, req, access.Unlocked, func(tx pgx.Tx, p authz.Principal, _ struct{}) (httpkit.Reply, access.Event, error) {
-		now := time.Now()
-		type eligibleKey struct {
-			target bulkAPIKeyTarget
-			key    storedKey
-		}
-
-		failuresByID := make(map[string]bulkAPIKeyFailed)
-		eligible := make([]eligibleKey, 0, len(sortedTargets))
-
-		for _, target := range sortedTargets {
-			var key storedKey
-			key.id = target.ID
-			err := tx.QueryRow(r.Context(), `SELECT etag::text,name,revoked_at,project_id::text,paused_at,expires_at
- FROM olp.api_keys WHERE id=$1 FOR UPDATE`, target.ID).Scan(&key.etag, &key.name, &key.revoked, &key.project, &key.paused, &key.expires)
-			if err != nil {
-				if errors.Is(err, pgx.ErrNoRows) {
-					failuresByID[target.ID] = bulkAPIKeyFailed{
-						ID:     target.ID,
-						Status: http.StatusNotFound,
-						Code:   "not_found",
-						Detail: "The API key was not found.",
-					}
-					continue
-				}
-				return httpkit.Reply{}, access.Event{}, err
-			}
-			if err := p.Project(key.project, authz.Change); err != nil {
-				failuresByID[target.ID] = bulkFailureFor(target.ID, err)
-				continue
-			}
-			if key.etag != target.ETag {
-				failuresByID[target.ID] = bulkAPIKeyFailed{
-					ID:     target.ID,
-					Status: http.StatusPreconditionFailed,
-					Code:   "etag_mismatch",
-					Detail: "This record changed. Reload it before saving.",
-				}
-				continue
-			}
-			if err := bulkTransitionDecision(req.Action, key, now); err != nil {
-				failuresByID[target.ID] = bulkFailureFor(target.ID, err)
-				continue
-			}
-			eligible = append(eligible, eligibleKey{target: target, key: key})
-		}
-
-		succeededByID := make(map[string]bulkAPIKeySucceeded, len(eligible))
-		var generationPtr *release.AuthorityGeneration
-
-		if len(eligible) > 0 {
-			generation, err := release.AdvanceAuthority(r.Context(), tx)
-			if err != nil {
-				return httpkit.Reply{}, access.Event{}, err
-			}
-			generationPtr = &generation
-			auditAction := bulkAuditAction(req.Action)
-
-			for _, entry := range eligible {
-				etag := ids.New()
-				result := bulkAPIKeySucceeded{ID: entry.key.id, ETag: etag}
-
-				switch req.Action {
-				case "pause":
-					pausedAt, err := pauseKeyRow(r.Context(), tx, entry.key.id, etag, generation.Sequence)
-					if err != nil {
-						return httpkit.Reply{}, access.Event{}, err
-					}
-					result.PausedAt = pausedAt
-				case "resume":
-					if err := resumeKeyRow(r.Context(), tx, entry.key.id, etag); err != nil {
-						return httpkit.Reply{}, access.Event{}, err
-					}
-				case "revoke":
-					revokedAt, err := revokeKeyRow(r.Context(), tx, entry.key.id, etag)
-					if err != nil {
-						return httpkit.Reply{}, access.Event{}, err
-					}
-					result.RevokedAt = revokedAt
-				}
-
-				if err := access.AuditForProject(r.Context(), tx, r, p.Actor(), auditAction, "api_key", entry.key.id, "success", entry.key.project); err != nil {
-					return httpkit.Reply{}, access.Event{}, err
-				}
-				succeededByID[entry.key.id] = result
-			}
-		}
-
-		succeeded := make([]bulkAPIKeySucceeded, 0, len(succeededByID))
-		failed := make([]bulkAPIKeyFailed, 0, len(failuresByID))
-		for _, item := range req.Items {
-			if ok, exists := succeededByID[item.ID]; exists {
-				succeeded = append(succeeded, ok)
-			} else if fail, exists := failuresByID[item.ID]; exists {
-				failed = append(failed, fail)
-			}
-		}
-
-		reply := bulkAPIKeysResponse{
-			Action:            req.Action,
-			Succeeded:         succeeded,
-			Failed:            failed,
-			RuntimeGeneration: generationPtr,
-		}
-		return httpkit.OK(reply), access.Event{}, nil
+		reply, err := applyBulkAPIKeys(r.Context(), tx, r, p, req, sortedTargets)
+		return reply, access.Event{}, err
 	})
+}
+
+func applyBulkAPIKeys(ctx context.Context, tx pgx.Tx, r *http.Request, p authz.Principal, req bulkAPIKeysRequest, sortedTargets []bulkAPIKeyTarget) (httpkit.Reply, error) {
+	now := time.Now()
+	type eligibleKey struct {
+		target bulkAPIKeyTarget
+		key    storedKey
+	}
+
+	targetIDs := make([]string, len(sortedTargets))
+	for i, target := range sortedTargets {
+		targetIDs[i] = target.ID
+	}
+
+	rows, err := tx.Query(ctx, `SELECT id::text,etag::text,name,revoked_at,project_id::text,paused_at,expires_at
+ FROM olp.api_keys WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE`, targetIDs)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	defer rows.Close()
+	keysByID := make(map[string]storedKey, len(sortedTargets))
+	for rows.Next() {
+		var key storedKey
+		if err := rows.Scan(&key.id, &key.etag, &key.name, &key.revoked, &key.project, &key.paused, &key.expires); err != nil {
+			return httpkit.Reply{}, err
+		}
+		keysByID[key.id] = key
+	}
+	if err := rows.Err(); err != nil {
+		return httpkit.Reply{}, err
+	}
+	rows.Close()
+
+	failuresByID := make(map[string]bulkAPIKeyFailed)
+	eligible := make([]eligibleKey, 0, len(sortedTargets))
+
+	for _, target := range sortedTargets {
+		key, exists := keysByID[target.ID]
+		if !exists {
+			failuresByID[target.ID] = bulkAPIKeyFailed{
+				ID:     target.ID,
+				Status: http.StatusNotFound,
+				Code:   "not_found",
+				Detail: "The API key was not found.",
+			}
+			continue
+		}
+		if err := p.Project(key.project, authz.Change); err != nil {
+			failuresByID[target.ID] = bulkFailureFor(target.ID, err)
+			continue
+		}
+		if key.etag != target.ETag {
+			failuresByID[target.ID] = bulkAPIKeyFailed{
+				ID:     target.ID,
+				Status: http.StatusPreconditionFailed,
+				Code:   "etag_mismatch",
+				Detail: "This record changed. Reload it before saving.",
+			}
+			continue
+		}
+		if err := bulkTransitionDecision(req.Action, key, now); err != nil {
+			failuresByID[target.ID] = bulkFailureFor(target.ID, err)
+			continue
+		}
+		eligible = append(eligible, eligibleKey{target: target, key: key})
+	}
+
+	succeededByID := make(map[string]bulkAPIKeySucceeded, len(eligible))
+	var generationPtr *release.AuthorityGeneration
+
+	if len(eligible) > 0 {
+		generation, err := release.AdvanceAuthority(ctx, tx)
+		if err != nil {
+			return httpkit.Reply{}, err
+		}
+		generationPtr = &generation
+		auditAction := bulkAuditAction(req.Action)
+
+		eligibleIDs := make([]string, len(eligible))
+		eligibleETags := make([]string, len(eligible))
+		auditItems := make([]access.AuditItem, len(eligible))
+		for i, entry := range eligible {
+			etag := ids.New()
+			eligibleIDs[i] = entry.key.id
+			eligibleETags[i] = etag
+			succeededByID[entry.key.id] = bulkAPIKeySucceeded{ID: entry.key.id, ETag: etag}
+			auditItems[i] = access.AuditItem{
+				Action:    auditAction,
+				Resource:  "api_key",
+				ID:        entry.key.id,
+				Outcome:   "success",
+				ProjectID: entry.key.project,
+			}
+		}
+
+		switch req.Action {
+		case "pause":
+			updateRows, err := tx.Query(ctx, `UPDATE olp.api_keys AS k
+ SET paused_at=now(),paused_authority_sequence=$1,etag=u.etag
+ FROM unnest($2::uuid[],$3::uuid[]) AS u(id,etag)
+ WHERE k.id=u.id
+ RETURNING k.id::text,k.paused_at`, generation.Sequence, eligibleIDs, eligibleETags)
+			if err != nil {
+				return httpkit.Reply{}, err
+			}
+			defer updateRows.Close()
+			for updateRows.Next() {
+				var id string
+				var pausedAt *time.Time
+				if err := updateRows.Scan(&id, &pausedAt); err != nil {
+					return httpkit.Reply{}, err
+				}
+				result := succeededByID[id]
+				result.PausedAt = pausedAt
+				succeededByID[id] = result
+			}
+			if err := updateRows.Err(); err != nil {
+				return httpkit.Reply{}, err
+			}
+			updateRows.Close()
+		case "resume":
+			if _, err := tx.Exec(ctx, `UPDATE olp.api_keys AS k
+ SET paused_at=NULL,paused_authority_sequence=NULL,etag=u.etag
+ FROM unnest($1::uuid[],$2::uuid[]) AS u(id,etag)
+ WHERE k.id=u.id`, eligibleIDs, eligibleETags); err != nil {
+				return httpkit.Reply{}, err
+			}
+		case "revoke":
+			updateRows, err := tx.Query(ctx, `UPDATE olp.api_keys AS k
+ SET revoked_at=now(),etag=u.etag
+ FROM unnest($1::uuid[],$2::uuid[]) AS u(id,etag)
+ WHERE k.id=u.id
+ RETURNING k.id::text,k.revoked_at`, eligibleIDs, eligibleETags)
+			if err != nil {
+				return httpkit.Reply{}, err
+			}
+			defer updateRows.Close()
+			for updateRows.Next() {
+				var id string
+				var revokedAt *time.Time
+				if err := updateRows.Scan(&id, &revokedAt); err != nil {
+					return httpkit.Reply{}, err
+				}
+				result := succeededByID[id]
+				result.RevokedAt = revokedAt
+				succeededByID[id] = result
+			}
+			if err := updateRows.Err(); err != nil {
+				return httpkit.Reply{}, err
+			}
+			updateRows.Close()
+		}
+
+		if err := access.AuditBatch(ctx, tx, r, p.Actor(), auditItems); err != nil {
+			return httpkit.Reply{}, err
+		}
+	}
+
+	succeeded := make([]bulkAPIKeySucceeded, 0, len(succeededByID))
+	failed := make([]bulkAPIKeyFailed, 0, len(failuresByID))
+	for _, item := range req.Items {
+		if ok, exists := succeededByID[item.ID]; exists {
+			succeeded = append(succeeded, ok)
+		} else if fail, exists := failuresByID[item.ID]; exists {
+			failed = append(failed, fail)
+		}
+	}
+
+	reply := bulkAPIKeysResponse{
+		Action:            req.Action,
+		Succeeded:         succeeded,
+		Failed:            failed,
+		RuntimeGeneration: generationPtr,
+	}
+	return httpkit.OK(reply), nil
 }
