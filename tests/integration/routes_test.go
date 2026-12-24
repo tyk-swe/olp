@@ -421,3 +421,119 @@ func TestRouteTargetResolutionEdgeCases(t *testing.T) {
 		}
 	}
 }
+
+func TestRouteBatchPublication(t *testing.T) {
+	t.Parallel()
+	pool, _ := harness.Database(t)
+	f := newUsageFixture(t, pool)
+	client := managementHTTPAs(t, pool, f.ownerID, func(mux *http.ServeMux, server *access.Server, _ managementSecurity) {
+		(&routes.Server{Access: server}).Register(mux)
+	})
+
+	modelIDs := make([]string, 7)
+	revModels := make([]routing.RevisionModel, 7)
+	for i := range modelIDs {
+		modelID := uuid.NewString()
+		upstream := "model-" + string(rune('a'+i))
+		model := routing.RevisionModel{
+			ID: modelID, UpstreamModel: upstream, DisplayName: "Model " + upstream,
+			Capabilities: []routing.RevisionCapability{{Operation: "generation", Surface: "openai", Mode: "unary", Source: "certified"}},
+		}
+		mustExec(t, pool, `INSERT INTO olp.provider_models(id,provider_id,upstream_model,display_name,enabled,capabilities)
+			VALUES($1,$2,$3,$4,true,$5)`, modelID, f.providerID, model.UpstreamModel, model.DisplayName, encoded(t, model.Capabilities))
+		modelIDs[i] = modelID
+		revModels[i] = model
+	}
+	revisionID := uuid.NewString()
+	mustExec(t, pool, `INSERT INTO olp.provider_revisions(id,provider_id,revision,name,configuration,models,slots,source_etag,activated_by)
+		SELECT $2,id,1,name,$4,$3,'[]',etag,created_by FROM olp.providers WHERE id=$1`, f.providerID, revisionID, encoded(t, revModels), providerEndpoint)
+	mustExec(t, pool, `UPDATE olp.providers SET state='active',active_revision=1,active_revision_id=$2 WHERE id=$1`, f.providerID, revisionID)
+
+	readSequence := func() int64 {
+		var seq int64
+		if err := pool.QueryRow(t.Context(), "SELECT sequence FROM olp.runtime_publication").Scan(&seq); err != nil {
+			t.Fatal(err)
+		}
+		return seq
+	}
+
+	type batchResponse struct {
+		Created []struct {
+			ID    string `json:"id"`
+			Slug  string `json:"slug"`
+			State string `json:"state"`
+		} `json:"created"`
+		Skipped           []routes.BatchSkippedRoute `json:"skipped"`
+		RuntimeGeneration *struct {
+			Sequence int64 `json:"sequence"`
+		} `json:"runtime_generation"`
+	}
+
+	// 1. Publishing 5 valid models creates 5 active routes and advances runtime generation by 1.
+	seqBefore := readSequence()
+	fiveInputs := make([]routes.DraftInput, 5)
+	for i := range 5 {
+		id := modelIDs[i]
+		fiveInputs[i] = routes.DraftInput{
+			Slug:      "openai/model-" + string(rune('a'+i)),
+			ProjectID: &f.projectID,
+			Targets:   []routes.TargetInput{{ProviderModelID: &id}},
+		}
+	}
+	batchKey := uuid.NewString()
+	fiveBody := string(encoded(t, routes.BatchCreateInput{Routes: fiveInputs, ConflictPolicy: "fail"}))
+	created := expectStatus(t, "batch create 5 routes", client.call(t, "POST", "/api/v1/routes/batch", "", fiveBody, batchKey), http.StatusCreated)
+	var first batchResponse
+	if err := json.Unmarshal(created.body, &first); err != nil {
+		t.Fatalf("unmarshal batch response: %v (%s)", err, created.body)
+	}
+	if len(first.Created) != 5 || len(first.Skipped) != 0 || first.RuntimeGeneration == nil || first.RuntimeGeneration.Sequence != seqBefore+1 {
+		t.Fatalf("unexpected 5-route batch response: %s", created.body)
+	}
+	if got := readSequence(); got != seqBefore+1 {
+		t.Fatalf("runtime generation sequence = %d, want %d", got, seqBefore+1)
+	}
+
+	// Idempotency replay returns stored response without advancing generation.
+	replayed := expectStatus(t, "replay batch create", client.call(t, "POST", "/api/v1/routes/batch", "", fiveBody, batchKey), http.StatusCreated)
+	if string(replayed.body) != string(created.body) || readSequence() != seqBefore+1 {
+		t.Fatalf("replay diverged: %s", replayed.body)
+	}
+
+	// 2. Duplicate slug with conflict_policy=fail returns 409 and creates zero routes.
+	seqBeforeFail := readSequence()
+	conflictBody := string(encoded(t, routes.BatchCreateInput{
+		ConflictPolicy: "fail",
+		Routes: []routes.DraftInput{
+			{Slug: "openai/model-a", ProjectID: &f.projectID, Targets: []routes.TargetInput{{ProviderModelID: &modelIDs[0]}}},
+			{Slug: "openai/model-f", ProjectID: &f.projectID, Targets: []routes.TargetInput{{ProviderModelID: &modelIDs[5]}}},
+		},
+	}))
+	expectStatus(t, "batch fail on conflict", client.call(t, "POST", "/api/v1/routes/batch", "", conflictBody), http.StatusConflict)
+	var existsF bool
+	if err := pool.QueryRow(t.Context(), "SELECT EXISTS(SELECT 1 FROM olp.routes WHERE slug='openai/model-f')").Scan(&existsF); err != nil {
+		t.Fatal(err)
+	}
+	if existsF || readSequence() != seqBeforeFail {
+		t.Fatalf("fail conflict policy leaked route or generation: existsF=%v seq=%d", existsF, readSequence())
+	}
+
+	// 3. Duplicate slug with conflict_policy=skip_existing creates remaining routes and reports skipped slug.
+	skipBody := string(encoded(t, routes.BatchCreateInput{
+		ConflictPolicy: "skip_existing",
+		Routes: []routes.DraftInput{
+			{Slug: "openai/model-a", ProjectID: &f.projectID, Targets: []routes.TargetInput{{ProviderModelID: &modelIDs[0]}}},
+			{Slug: "openai/model-f", ProjectID: &f.projectID, Targets: []routes.TargetInput{{ProviderModelID: &modelIDs[5]}}},
+			{Slug: "openai/model-g", ProjectID: &f.projectID, Targets: []routes.TargetInput{{ProviderModelID: &modelIDs[6]}}},
+		},
+	}))
+	skippedRes := expectStatus(t, "batch skip existing", client.call(t, "POST", "/api/v1/routes/batch", "", skipBody), http.StatusCreated)
+	var second batchResponse
+	if err := json.Unmarshal(skippedRes.body, &second); err != nil {
+		t.Fatalf("unmarshal skip_existing response: %v (%s)", err, skippedRes.body)
+	}
+	if len(second.Created) != 2 || len(second.Skipped) != 1 || second.Skipped[0].Slug != "openai/model-a" ||
+		second.RuntimeGeneration == nil || second.RuntimeGeneration.Sequence != seqBeforeFail+1 {
+		t.Fatalf("unexpected skip_existing response: %s", skippedRes.body)
+	}
+}

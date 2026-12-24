@@ -1,5 +1,6 @@
 <script lang="ts">
   import CheckField from '#lib/components/CheckField.svelte';
+  import FieldError from '#lib/components/FieldError.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import type { CodeAccount, CodeResearchService } from '#lib/features/code-mode/api.js';
 
@@ -18,10 +19,18 @@
     services: readonly { id: string; label: string }[];
     error?: string;
   } = $props();
+  const id = $props.id();
+  const errorId = `${id}-research-error`;
 </script>
 
-<CheckField id="code-research-enabled" label="Enable Z.ai research MCP tools" bind:checked={research} />
-{#if error}<p class="field-error">{error}</p>{/if}
+<CheckField
+  id="code-research-enabled"
+  label="Enable Z.ai research MCP tools"
+  bind:checked={research}
+  aria-invalid={error ? 'true' : undefined}
+  aria-describedby={error ? errorId : undefined}
+/>
+<FieldError id={errorId} message={error} />
 {#if research}
   <div class="form-field">
     <label for="code-research-account">Research account</label>
@@ -31,6 +40,8 @@
       label="Research account"
       placeholder="Choose a Z.ai account"
       bind:value={researchAccount}
+      aria-invalid={error ? 'true' : undefined}
+      aria-describedby={error ? errorId : undefined}
       options={researchAccounts.map((account) => ({ value: account.id, label: account.name }))}
     >
       {#if researchAccount && !researchAccounts.some((account) => account.id === researchAccount)}

@@ -1,6 +1,7 @@
 <script lang="ts" generics="Input, Field extends string = never">
   import { onDestroy, type Snippet } from 'svelte';
   import Button from '#lib/components/Button.svelte';
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import { useMutation } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
   import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
@@ -80,7 +81,7 @@
   function resolveInput(mode: 'primary' | 'secondary'): Input | undefined {
     const checked = validate(mode);
     if (mutation.check(checked)) return checked.value;
-    if (formElement) void focusFormError(formElement);
+    void focusFormError(formElement);
     return undefined;
   }
 
@@ -107,7 +108,7 @@
         }
       }
     );
-    if (!ok && formElement) void focusFormError(formElement);
+    if (!ok) void focusFormError(formElement);
   }
 
   function save(event: SubmitEvent) {
@@ -127,11 +128,7 @@
       {@render children({ fieldErrors: mutation.fieldErrors, busy: mutation.busy, markDirty })}
     </fieldset>
     <div class="form-actions is-sticky">
-      {#if mutation.error}
-        <p role="alert" class="field-error" tabindex="-1" data-error-summary>
-          {mutation.error}
-        </p>
-      {/if}
+      <FormErrorSummary flush message={mutation.error} />
       <Button
         type="submit"
         variant="primary"
@@ -160,7 +157,7 @@
     font-weight: 600;
   }
 
-  .field-error {
+  .form-actions :global([data-error-summary]) {
     flex-basis: 100%;
   }
 </style>

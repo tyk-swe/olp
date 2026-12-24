@@ -109,7 +109,7 @@
               <code>{model}</code>
               <button
                 type="button"
-                class="chip-remove"
+                class="chip-remove target-hit-area"
                 aria-label={`Remove ${model}`}
                 {disabled}
                 onclick={() => void remove(model, true)}
@@ -238,7 +238,7 @@
     align-items: center;
     gap: 0.25rem;
     padding: 0.2rem 0.625rem;
-    border: 1px solid var(--border);
+    border: 1px solid var(--border-field);
     border-radius: var(--radius-pill);
     background: var(--surface);
     color: var(--foreground);

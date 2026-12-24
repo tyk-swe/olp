@@ -60,6 +60,22 @@ function hasClassName(node, target) {
   return false;
 }
 
+function hasAttributeValue(node, attrName, target) {
+  for (const attr of node.startTag?.attributes ?? []) {
+    if (attr.type === 'SvelteAttribute' && attr.key?.name === attrName) {
+      for (const part of attr.value ?? []) {
+        if (part.type === 'SvelteLiteral' && part.value.trim() === target) {
+          return true;
+        }
+        if (part.type === 'SvelteMustacheTag' && expressionHasClass(part.expression, target)) {
+          return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
 const consolePrimitivesPlugin = {
   rules: {
     'no-raw-table': {
@@ -136,6 +152,37 @@ const consolePrimitivesPlugin = {
           }
         };
       }
+    },
+    'no-raw-switch': {
+      meta: { type: 'problem', schema: [] },
+      create(context) {
+        return {
+          SvelteElement(node) {
+            if (node.kind === 'html' && hasAttributeValue(node, 'role', 'switch')) {
+              context.report({
+                node,
+                message: 'Use Switch (#lib/components/Switch.svelte) instead of raw role="switch" controls.'
+              });
+            }
+          }
+        };
+      }
+    },
+    'no-raw-field-error': {
+      meta: { type: 'problem', schema: [] },
+      create(context) {
+        return {
+          SvelteElement(node) {
+            if (node.kind === 'html' && hasClassName(node, 'field-error')) {
+              context.report({
+                node,
+                message:
+                  'Use FieldError (#lib/components/FieldError.svelte) or FormField instead of raw .field-error elements.'
+              });
+            }
+          }
+        };
+      }
     }
   }
 };
@@ -191,7 +238,9 @@ export default [
       'primitives/no-raw-badge': 'error',
       'primitives/no-raw-text-button': 'error',
       'primitives/no-raw-textarea': 'error',
-      'primitives/no-raw-select': 'error'
+      'primitives/no-raw-select': 'error',
+      'primitives/no-raw-switch': 'error',
+      'primitives/no-raw-field-error': 'error'
     }
   }
 ];

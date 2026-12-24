@@ -1,4 +1,5 @@
 import type { beforeNavigate } from '$app/navigation';
+import { tick } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { confirmAction } from '#lib/components/confirm.js';
 import { emptyCursorHistory } from '#lib/listing/pagination.js';
@@ -352,6 +353,57 @@ describe('ApiKeysPage inventory', () => {
     expect(accessibleName(lookupLink!).startsWith(baseKey.lookup_id)).toBe(true);
     expect(accessibleName(lookupLink!).toLowerCase()).toContain(`usage for ${baseKey.name}`.toLowerCase());
     expect(labelContentNameMismatches(target)).toEqual([]);
+  });
+
+  it('moves focus to the select-all checkbox when clearing or completing bulk actions', async () => {
+    vi.mocked(confirmAction).mockResolvedValue(true);
+    serve(
+      routes({
+        '/api/v1/auth/capabilities': capabilities,
+        'GET /api/v1/project-memberships': { items: [] },
+        'GET /api/v1/users': { items: [] },
+        'GET /api/v1/api-keys': { items: [baseKey] },
+        'GET /api/v1/api-keys/key-1/pause-rollout': {
+          paused: true,
+          paused_at: '2026-01-01T00:00:00Z',
+          paused_authority_sequence: 2,
+          enforced: true,
+          replicas: []
+        },
+        'POST /api/v1/api-keys/bulk': () => ({
+          action: 'pause',
+          succeeded: [{ id: baseKey.id, etag: 'etag-1-next', paused_at: '2026-01-01T00:00:00Z' }],
+          failed: [],
+          runtime_generation: runtimeGeneration
+        })
+      }),
+      ['read', 'keys']
+    );
+
+    const { target } = mountWithState(ApiKeysPage, { listState: emptyCursorHistory() }, { attach: true });
+    await eventually(() => expect(target.textContent).toContain('browser-key'));
+
+    const selectAll = target.querySelector<HTMLInputElement>('input[aria-label="Select all API keys on this page"]')!;
+    selectAll.click();
+    await eventually(() => expect(target.querySelector('[aria-label="Selected API keys"]')).not.toBeNull());
+
+    const clearButton = findButton(target.querySelector('[aria-label="Selected API keys"]')!, 'Clear')!;
+    clearButton.focus();
+    clearButton.click();
+    await tick();
+
+    expect(target.querySelector('[aria-label="Selected API keys"]')).toBeNull();
+    expect(document.activeElement).toBe(selectAll);
+
+    selectAll.click();
+    await eventually(() => expect(target.querySelector('[aria-label="Selected API keys"]')).not.toBeNull());
+
+    const pauseButton = findButton(target.querySelector('[aria-label="Selected API keys"]')!, 'Pause')!;
+    pauseButton.focus();
+    pauseButton.click();
+
+    await eventually(() => expect(target.querySelector('[aria-label="Selected API keys"]')).toBeNull());
+    await eventually(() => expect(document.activeElement).toBe(selectAll));
   });
 });
 

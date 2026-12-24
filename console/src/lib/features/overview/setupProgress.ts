@@ -59,6 +59,7 @@ export function setupProgress(data: Overview, grant: Grant | null, options: Setu
   return {
     completeCount: completed.filter(Boolean).length,
     complete: currentIndex === -1,
+    canImportLiteLLM: allows(grant, 'POST /api/v1/configuration/import/litellm'),
     steps,
     nextStep: steps.find((step) => !step.complete && step.allowed)
   };

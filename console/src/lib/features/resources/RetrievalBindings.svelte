@@ -79,16 +79,12 @@
     );
   }
 
-  async function focusProblem() {
-    if (panel) await focusFormError(panel);
-  }
-
   async function save(event: SubmitEvent) {
     event.preventDefault();
     if (busy || !canManage || conflict) return;
     readAction.reset();
     const checked = buildRetrievalBindingInput(draft);
-    if (!writeAction.check(checked)) return focusProblem();
+    if (!writeAction.check(checked)) return focusFormError(panel);
     const observed = current;
     const accepted = await writeAction.submit(
       { action: 'save' as const, observed, input: checked.value },
@@ -100,7 +96,7 @@
       },
       { key: 'save', serverFields: retrievalBindingServerFields }
     );
-    if (!accepted) await focusProblem();
+    if (!accepted) await focusFormError(panel);
   }
 
   async function retire() {

@@ -18,14 +18,14 @@
   let key = $state('');
   let applied = $state.raw({ project: '', key: '' });
   const pagination = $state(emptyCursorHistory());
-  const projects = projectLookup();
-  const apiKeys = apiKeyLookup();
   const calls = createQuery(() => ({
     queryKey: agentKeys.toolCalls(applied.project, applied.key, pagination.cursor),
     queryFn: ({ signal }) => listToolCalls(applied.project, applied.key, pagination.cursor, signal),
     placeholderData: keepPreviousData
   }));
 
+  const projects = projectLookup(() => Boolean(calls.data?.items.some((call) => call.project_id)));
+  const apiKeys = apiKeyLookup(() => Boolean(calls.data?.items.some((call) => call.api_key_id)));
   const zeroAmount = /^0(?:\.0+)?$/;
   function observedAmounts(call: ToolCall) {
     if (

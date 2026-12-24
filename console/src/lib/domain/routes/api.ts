@@ -3,10 +3,13 @@ import { apiClient } from '#lib/session/client.js';
 import { unwrap, unwrapPage, type CursorPage } from '#lib/management/http.js';
 import { ROUTE_PAGE_SIZE } from '#lib/management/pageSizes.js';
 import { collectAll } from '#lib/management/pagination.js';
+import { UUID } from '#lib/listing/filters.js';
 import { queryOptions } from '@tanstack/svelte-query';
 
 export type ActiveRoute = components['schemas']['RouteDetailResponse'];
 export type Catalog = components['schemas']['ModelCatalogResponse'];
+export type RouteStatus = 'active' | 'retired';
+export type RouteListFilters = { q?: string; status?: RouteStatus; projectId?: string };
 
 export async function listCatalog(signal?: AbortSignal): Promise<Catalog> {
   return unwrap(await apiClient.GET('/api/v1/catalog', { signal }));
@@ -24,9 +27,29 @@ export const listRoutes = (signal?: AbortSignal): Promise<ActiveRoute[]> =>
 export async function listRoutePage(
   cursor?: string,
   signal?: AbortSignal,
+  filters?: RouteListFilters,
   limit = ROUTE_PAGE_SIZE
 ): Promise<CursorPage<ActiveRoute>> {
-  return unwrapPage(await apiClient.GET('/api/v1/routes', { params: { query: { limit, cursor } }, signal }));
+  return unwrapPage(
+    await apiClient.GET('/api/v1/routes', {
+      params: { query: { limit, cursor, q: filters?.q, status: filters?.status, project_id: filters?.projectId } },
+      signal
+    })
+  );
+}
+
+export async function getRouteById(routeId: string, signal?: AbortSignal): Promise<ActiveRoute> {
+  return unwrap(await apiClient.GET('/api/v1/routes/{route_id}', { params: { path: { route_id: routeId } }, signal }));
+}
+
+export async function lookupRoute(route: string, signal?: AbortSignal): Promise<ActiveRoute | null> {
+  const trimmed = route.trim();
+  if (!trimmed) return null;
+  if (UUID.test(trimmed)) {
+    return getRouteById(trimmed, signal);
+  }
+  const page = await listRoutePage(undefined, signal, { q: trimmed }, 25);
+  return page.items.find((item) => item.slug === trimmed || item.id === trimmed) ?? null;
 }
 
 export const listOperationDialects = async (signal?: AbortSignal) =>
@@ -40,7 +63,16 @@ export const routeKeys = {
   dialects: () => ['operation-dialects'] as const,
   lists,
   all: () => [...lists, 'all'] as const,
-  page: (cursor?: string) => [...lists, 'page', cursor ?? 'first'] as const,
+  page: (cursor?: string, filters?: RouteListFilters) =>
+    [
+      ...lists,
+      'page',
+      filters?.q ?? '',
+      filters?.status ?? 'all',
+      filters?.projectId ?? 'all',
+      cursor ?? 'first'
+    ] as const,
+  lookup: (route: string) => [...lists, 'lookup', route] as const,
   draftPage: (cursor?: string) => [...lists, 'drafts', cursor ?? 'first'] as const,
   details,
   detail: (id: string) => [...details, id] as const,

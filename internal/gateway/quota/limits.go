@@ -73,6 +73,15 @@ func (a *Admission) RecordRejection(dimension limits.Dimension) {
 	}
 }
 
+func isCostDimension(dimension limits.Dimension) bool {
+	return dimension == limits.DimensionDailyCost || dimension == limits.DimensionWeeklyCost || dimension == limits.DimensionMonthlyCost
+}
+
+func (a *Admission) recordSoftExhaustion(dimension limits.Dimension, owner string) {
+	a.RecordRejection(dimension)
+	a.Logger().Warn("soft budget exhausted; allowing request", "dimension", string(dimension), "owner", owner)
+}
+
 const (
 	ReserveTimeout          = time.Second
 	maxConcurrencyRetryHint = 5 * time.Second

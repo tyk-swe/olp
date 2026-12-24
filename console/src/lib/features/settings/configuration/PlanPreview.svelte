@@ -2,6 +2,9 @@
   import { resolve } from '$app/paths';
   import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
+  import { SECTION_COPY } from '#lib/copy/glossary.js';
+  import InputField from '#lib/components/InputField.svelte';
+  import { useRole } from '#lib/session/useRole.svelte.js';
   import type { ConfigurationPlan, ConfigurationPlanItem } from './api.js';
 
   let {
@@ -31,7 +34,57 @@
     itemLabel: (item: ConfigurationPlanItem) => string;
     pinnedBy: (digest: string) => string;
   } = $props();
+
+  const access = useRole();
+  const canViewRoutes = $derived(access.allows('GET /api/v1/routes'));
+  const canViewProviders = $derived(access.allows('GET /api/v1/providers'));
+  const canCreateKey = $derived(access.allows('POST /api/v1/api-keys'));
+  const canTestPlayground = $derived(access.allows('POST /api/v1/playground'));
+  const hasHandoffActions = $derived(canViewRoutes || canViewProviders || canCreateKey || canTestPlayground);
+  const stagedProviders = $derived(
+    plan.actions.filter((item) => item.kind === 'provider' && item.action !== 'noop' && item.action !== 'delete').length
+  );
+  const stagedRoutes = $derived(
+    plan.actions.filter((item) => item.kind === 'route' && item.action !== 'noop' && item.action !== 'delete').length
+  );
+  const applySummary = $derived.by(() => {
+    const providerText = `${stagedProviders} ${stagedProviders === 1 ? 'provider' : 'providers'} configured`;
+    const routeText = `${stagedRoutes} ${stagedRoutes === 1 ? 'route' : 'routes'} saved as unpublished drafts`;
+    if (stagedProviders > 0 && stagedRoutes > 0) {
+      return hasCode
+        ? `${providerText} and ${routeText}. Published coding routes are live; review and publish your route drafts to start serving traffic.`
+        : `${providerText} and ${routeText}. Review and publish your route drafts to start serving traffic.`;
+    }
+    if (stagedRoutes > 0) {
+      return hasCode
+        ? `${routeText}. Published coding routes are live; review and publish your route drafts to start serving traffic.`
+        : `${routeText}. Review and publish your route drafts to start serving traffic.`;
+    }
+    if (stagedProviders > 0) {
+      return hasCode
+        ? `${providerText}. Published coding routes are live.`
+        : `${providerText}. Staged routes remain unpublished drafts until reviewed and published.`;
+    }
+    return hasCode
+      ? 'Configuration applied. Published coding routes are live.'
+      : 'Configuration staged. Staged routes remain unpublished drafts until reviewed and published.';
+  });
 </script>
+
+{#snippet handoffActions()}
+  {#if canViewRoutes}
+    <a class="button button-primary button-sm" href={resolve('routes')}>Review route drafts</a>
+  {/if}
+  {#if canViewProviders}
+    <a class="button button-secondary button-sm" href={resolve('providers')}>View providers</a>
+  {/if}
+  {#if canCreateKey}
+    <a class="button button-secondary button-sm" href={resolve('keys/new')}>Create API key</a>
+  {/if}
+  {#if canTestPlayground}
+    <a class="button button-secondary button-sm" href={resolve('playground')}>Open Playground</a>
+  {/if}
+{/snippet}
 
 {#snippet unavailablePlugin(item: ConfigurationPlanItem)}
   {@const approval = item.detail === 'plugin_not_approved'}
@@ -52,11 +105,8 @@
     </ul>
   {/if}
   {#if enrollments.length}
-    <h3>Grant enrollment</h3>
-    <p>
-      Exports never carry grants. After applying, enroll a grant for each of these credential slots. Their providers
-      activate only once the slots they serve with hold one.
-    </p>
+    <h3>{SECTION_COPY.configurationImportExport.credentialSetupHeading}</h3>
+    <p>{SECTION_COPY.configurationImportExport.credentialSetupNotice}</p>
     <ul data-testid="plan-grant-enrollments">
       {#each enrollments as ref (ref)}<li class="mono">{ref}</li>{/each}
     </ul>
@@ -78,12 +128,13 @@
     </ul>
   {/if}
   {#each requiredSecrets as ref (ref)}
-    <div class="form-field">
-      <label for={`secret-${ref}`}>
-        Credential <span class="mono">{ref}</span>
-      </label>
-      <input id={`secret-${ref}`} type="password" autocomplete="off" bind:value={secrets[ref]} />
-    </div>
+    <InputField
+      id={`secret-${ref}`}
+      label={`Credential ${ref}`}
+      type="password"
+      autocomplete="off"
+      bind:value={secrets[ref]}
+    />
   {/each}
   {#if plan.blockers.length === 0 && plan.conflicts.length === 0}
     <div class="form-actions">
@@ -92,11 +143,17 @@
       </Button>
     </div>
   {/if}
-  {#if applyResult === 'staged'}<Callout tone="success">
-      <p data-testid="apply-result">
-        {hasCode ? 'Configuration applied.' : 'Configuration staged.'}
-      </p>
-    </Callout>{/if}
+  {#if applyResult === 'staged'}
+    <div data-testid="apply-handoff">
+      <Callout
+        tone="success"
+        title={hasCode ? 'Configuration applied' : 'Configuration staged'}
+        actions={hasHandoffActions ? handoffActions : undefined}
+      >
+        <p data-testid="apply-result">{applySummary}</p>
+      </Callout>
+    </div>
+  {/if}
 </div>
 
 <style>

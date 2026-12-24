@@ -1,7 +1,8 @@
+import { tick } from 'svelte';
 import { afterEach, describe, expect, it } from 'vitest';
 import { routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
-import { clickButton, findButton, mountWithState } from '#test/mount.js';
+import { findButton, mountWithState } from '#test/mount.js';
 import Overview from './Overview.svelte';
 import { markFirstRequestVerified, resetFirstRequestVerification } from './setupVerification.svelte.js';
 
@@ -66,14 +67,22 @@ describe('Overview setup checklist', () => {
     const { target } = mountWithState(Overview, {}, { attach: true });
 
     await eventually(() => expect(target.textContent).toContain('3 of 4 complete'));
-    expect(findButton(target, 'Hide checklist')).toBeDefined();
+    const hideButton = findButton(target, 'Hide checklist')!;
+    expect(hideButton).toBeDefined();
 
-    clickButton(target, 'Hide checklist');
+    hideButton.focus();
+    hideButton.click();
     await eventually(() => expect(findButton(target, 'Show checklist')).toBeDefined());
+    await tick();
     expect(target.textContent).not.toContain('3 of 4 complete');
+    expect(document.activeElement).toBe(findButton(target, 'Show checklist'));
 
-    clickButton(target, 'Show checklist');
+    const showButton = findButton(target, 'Show checklist')!;
+    showButton.focus();
+    showButton.click();
     await eventually(() => expect(target.textContent).toContain('3 of 4 complete'));
+    await tick();
+    expect(document.activeElement).toBe(findButton(target, 'Hide checklist'));
   });
 
   it('completes step 4 from the persisted client verification flag even when request history is disabled', async () => {
@@ -95,5 +104,42 @@ describe('Overview setup checklist', () => {
     await eventually(() => expect(target.textContent).toContain('Active routes'));
     expect(target.textContent).not.toContain('Set up your gateway');
     expect(target.textContent).not.toContain('Send a test request');
+  });
+
+  it('shows a permission-gated Import LiteLLM config link on step 1 only while step 1 is incomplete', async () => {
+    serve(
+      routes({
+        'GET /api/v1/auth/capabilities': {
+          local_login_enabled: true,
+          oidc_login_enabled: false,
+          limits_enforced: false
+        },
+        'GET /api/v1/overview': { active_providers: 0, enabled_models: 0, active_routes: 0, usable_api_key: false }
+      }),
+      ['read', 'configure']
+    );
+
+    const operator = mountWithState(Overview, {}, { attach: true });
+    await eventually(() =>
+      expect(
+        operator.target.querySelector('a[href$="/settings/configuration?format=litellm"]')?.textContent?.trim()
+      ).toBe('Import LiteLLM config')
+    );
+
+    serve(
+      routes({
+        'GET /api/v1/auth/capabilities': {
+          local_login_enabled: true,
+          oidc_login_enabled: false,
+          limits_enforced: false
+        },
+        'GET /api/v1/overview': { active_providers: 0, enabled_models: 0, active_routes: 0, usable_api_key: false }
+      }),
+      ['read']
+    );
+
+    const viewer = mountWithState(Overview, {}, { attach: true });
+    await eventually(() => expect(viewer.target.textContent).toContain('0 of 4 complete'));
+    expect(viewer.target.querySelector('a[href*="format=litellm"]')).toBeNull();
   });
 });

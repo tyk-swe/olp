@@ -1,4 +1,5 @@
 <script lang="ts">
+  import EntityLink from '#lib/components/EntityLink.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
   import CursorPagination from '#lib/components/CursorPagination.svelte';
   import StatusBadge, { type StatusTone } from '#lib/components/StatusBadge.svelte';
@@ -50,14 +51,16 @@
   ]}
 >
   {#snippet row(delivery)}
-    <td>{delivery.rule_name}</td>
+    <td><EntityLink kind="notification_rule" id={delivery.rule_id} label={delivery.rule_name} /></td>
     <td>
       {ruleEvents[delivery.event].label}{#if delivery.event === 'key.expiring'}<small>
-          {delivery.api_key_name} · {delivery.reason ? stateTitle(delivery.reason) : ''}
+          <EntityLink kind="api_key" id={delivery.api_key_id} label={delivery.api_key_name ?? delivery.api_key_id} /> · {delivery.reason
+            ? stateTitle(delivery.reason)
+            : ''}
           {delivery.due_at ? formatDate(delivery.due_at) : ''}
         </small>{/if}
       {#if delivery.provider_name}<small>
-          {delivery.provider_name} · credential v{delivery.credential_version}
+          <EntityLink kind="provider" id={delivery.provider_id} label={delivery.provider_name} /> · credential v{delivery.credential_version}
         </small>{/if}
     </td>
     <td><span class="mono">{delivery.window_id ?? '—'}</span></td>

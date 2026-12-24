@@ -74,3 +74,65 @@ it.each([
   expect(link?.getAttribute('href')).toBe(href);
   if (link) expect(link.relList.contains('noreferrer')).toBe(true);
 });
+
+it('links guardrail and pricing identifiers with copy buttons when authorized', async () => {
+  serve(
+    () =>
+      json({
+        id: 'request-id',
+        route: 'chat-prod',
+        operation: 'chat.completions',
+        surface: 'openai',
+        runtime_generation_id: 'gen-1',
+        started_at: '2026-12-24T00:00:00Z',
+        guardrail_decisions: [
+          {
+            guardrail_id: 'grd-pii-1',
+            revision: '1',
+            phase: 'input',
+            action: 'block',
+            outcome: 'blocked',
+            latency_ms: 4
+          }
+        ],
+        attempts: [
+          {
+            ordinal: 1,
+            provider_id: 'prov-1',
+            provider_name: 'OpenAI Primary',
+            upstream_model: 'gpt-4o',
+            started_at: '2026-12-24T00:00:00Z',
+            committed: true,
+            charge_status: 'billable',
+            pricing_revision_id: 'rev-101',
+            rate_card_revision_id: 'rcr-202',
+            discount_id: 'disc-303'
+          }
+        ]
+      }),
+    ['read', 'usage']
+  );
+
+  const { target, value: component } = mountState(({ target }) => {
+    const detail = createQuery(() => ({
+      queryKey: ['request', 'policy-links'],
+      queryFn: () => getRequest('request-id')
+    }));
+    return mount(RequestTimeline, { target, props: { detail }, context: getAllContexts() });
+  });
+  onTestFinished(() => unmount(component));
+
+  await eventually(() => expect(target.textContent).toContain('grd-pii-1'));
+
+  const linkFor = (text: string) =>
+    [...target.querySelectorAll('a')].find((anchor) => anchor.textContent?.trim() === text);
+  expect(linkFor('grd-pii-1')?.getAttribute('href')).toBe('/guardrails/policies');
+  expect(linkFor('rev-101')?.getAttribute('href')).toBe('/pricing/revisions');
+  expect(linkFor('rcr-202')?.getAttribute('href')).toBe('/pricing/rate-cards');
+  expect(linkFor('disc-303')?.getAttribute('href')).toBe('/pricing/discounts');
+
+  expect(target.querySelector('button[aria-label="Copy guardrail ID grd-pii-1"]')).not.toBeNull();
+  expect(target.querySelector('button[aria-label="Copy pricing revision ID rev-101"]')).not.toBeNull();
+  expect(target.querySelector('button[aria-label="Copy rate card revision ID rcr-202"]')).not.toBeNull();
+  expect(target.querySelector('button[aria-label="Copy discount ID disc-303"]')).not.toBeNull();
+});

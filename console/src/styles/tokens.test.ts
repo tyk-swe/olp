@@ -7,6 +7,19 @@ const tokensCss = readFileSync(new URL('./tokens.css', import.meta.url), 'utf8')
 const baseCss = readFileSync(new URL('./base.css', import.meta.url), 'utf8');
 const controlsCss = readFileSync(new URL('./controls.css', import.meta.url), 'utf8');
 const segmentedSvelte = readFileSync(new URL('../lib/components/SegmentedRadioGroup.svelte', import.meta.url), 'utf8');
+const switchSvelte = readFileSync(new URL('../lib/components/Switch.svelte', import.meta.url), 'utf8');
+const pricingSourcesSvelte = readFileSync(
+  new URL('../lib/features/usage/pricing/PricingSourcesPanel.svelte', import.meta.url),
+  'utf8'
+);
+const configurationPanelSvelte = readFileSync(
+  new URL('../lib/features/settings/configuration/ConfigurationPanel.svelte', import.meta.url),
+  'utf8'
+);
+const modelTagInputSvelte = readFileSync(
+  new URL('../lib/features/code-mode/ModelTagInput.svelte', import.meta.url),
+  'utf8'
+);
 
 function parseRootTokens(css: string): Map<string, string> {
   const rootMatch = css.match(/:root\s*\{([\s\S]*?)\}/);
@@ -99,6 +112,20 @@ describe('semantic border token contrast', () => {
       expect(contrastRatio(borderSelected, surfaceSelected)).toBeGreaterThanOrEqual(3);
     });
 
+    it(`meets WCAG 2.2 SC 1.4.11 contrast for toggle switch track and knob in ${theme} mode`, () => {
+      const borderField = color('--border-field');
+      const surface = color('--surface');
+      const surfaceSubtle = color('--surface-subtle');
+      const foreground = color('--foreground');
+      const foregroundMuted = color('--foreground-muted');
+
+      expect(contrastRatio(borderField, surface)).toBeGreaterThanOrEqual(3);
+      expect(contrastRatio(borderField, surfaceSubtle)).toBeGreaterThanOrEqual(3);
+      expect(contrastRatio(foregroundMuted, surfaceSubtle)).toBeGreaterThanOrEqual(3);
+      expect(contrastRatio(foregroundMuted, surface)).toBeGreaterThanOrEqual(3);
+      expect(contrastRatio(foreground, surface)).toBeGreaterThanOrEqual(3);
+    });
+
     it(`keeps focus indicator contrast at or above 3:1 in ${theme} mode`, () => {
       const focus = color('--focus');
       for (const surfaceToken of ['--canvas', '--surface', '--surface-subtle', '--surface-selected']) {
@@ -114,6 +141,18 @@ describe('semantic border token contrast', () => {
     );
     expect(segmentedSvelte).toMatch(/\.segmented-root\s*\{[^}]*border:\s*1px solid var\(--border-field\)/);
     expect(segmentedSvelte).toMatch(/input:checked \+ \.segment\s*\{[^}]*border-color:\s*var\(--border-selected\)/);
+    expect(pricingSourcesSvelte).toMatch(
+      /\.sync-field :global\(\.sync-select\)\s*\{[^}]*border:\s*1px solid var\(--border-field\)/
+    );
+    expect(switchSvelte).toMatch(
+      /\.switch-track\s*\{[^}]*border:\s*1px solid var\(--border-field\)[^}]*background:\s*var\(--surface-subtle\)/
+    );
+    expect(switchSvelte).toMatch(/\.switch-knob\s*\{[^}]*background:\s*var\(--foreground-muted\)/);
+    expect(switchSvelte).toMatch(/\.switch-track\.checked\s*\{[^}]*background:\s*var\(--foreground\)/);
+    expect(switchSvelte).toMatch(/\.switch-track\.checked \.switch-knob\s*\{[^}]*background:\s*var\(--surface\)/);
+    expect(configurationPanelSvelte).toMatch(/<SegmentedRadioGroup[\s\S]*label="Import format"/);
+    expect(configurationPanelSvelte).not.toMatch(/\.format-toggle\b/);
+    expect(modelTagInputSvelte).toMatch(/\.suggestion\s*\{[^}]*border:\s*1px solid var\(--border-field\)/);
   });
 
   it('preserves forced-colors and focus-visible overrides', () => {
@@ -121,5 +160,69 @@ describe('semantic border token contrast', () => {
     expect(controlsCss).toMatch(/@media \(forced-colors: active\)\s*\{[\s\S]*border-color:\s*ButtonText;/);
     expect(segmentedSvelte).toMatch(/input:focus-visible \+ \.segment\s*\{[^}]*outline:\s*2px solid var\(--focus\)/);
     expect(segmentedSvelte).toMatch(/@media \(forced-colors: active\)\s*\{[\s\S]*border:\s*2px solid Highlight;/);
+    expect(switchSvelte).toMatch(
+      /@media \(forced-colors: active\)\s*\{[\s\S]*\.switch-track\.checked\s*\{[^}]*border-color:\s*Highlight;/
+    );
+  });
+});
+
+describe('minimum target size token and hit-area utilities', () => {
+  const tokens = parseRootTokens(tokensCss);
+  const apiKeyTableSvelte = readFileSync(
+    new URL('../lib/features/access/api-keys/ApiKeyTable.svelte', import.meta.url),
+    'utf8'
+  );
+  const membersPanelSvelte = readFileSync(
+    new URL('../lib/features/identity/users/MembersPanel.svelte', import.meta.url),
+    'utf8'
+  );
+  const entityPickerSvelte = readFileSync(new URL('../lib/components/EntityPicker.svelte', import.meta.url), 'utf8');
+  const modelTagInputSvelte = readFileSync(
+    new URL('../lib/features/code-mode/ModelTagInput.svelte', import.meta.url),
+    'utf8'
+  );
+  const guardrailDialogSvelte = readFileSync(
+    new URL('../lib/features/guardrails/GuardrailDefinitionDialog.svelte', import.meta.url),
+    'utf8'
+  );
+  const switchSvelte = readFileSync(new URL('../lib/components/Switch.svelte', import.meta.url), 'utf8');
+  const appShellSvelte = readFileSync(new URL('../lib/shell/AppShell.svelte', import.meta.url), 'utf8');
+  const toasterSvelte = readFileSync(new URL('../lib/components/Toaster.svelte', import.meta.url), 'utf8');
+
+  it('defines --target-min as 1.5rem (24px) in :root', () => {
+    expect(tokens.get('--target-min')).toBe('1.5rem');
+  });
+
+  it('provides reusable target-min, target-hit-area, and check-target utilities and 24px search cancel buttons', () => {
+    expect(controlsCss).toMatch(
+      /\.target-min\s*\{[^}]*min-width:\s*var\(--target-min\);[^}]*min-height:\s*var\(--target-min\);/
+    );
+    expect(controlsCss).toMatch(
+      /\.target-hit-area::after\s*\{[^}]*width:\s*max\(100%,\s*var\(--target-min\)\);[^}]*height:\s*max\(100%,\s*var\(--target-min\)\);/
+    );
+    expect(controlsCss).toMatch(
+      /\.check-target\s*\{[^}]*min-width:\s*var\(--target-min\);[^}]*min-height:\s*var\(--target-min\);/
+    );
+    expect(controlsCss).toMatch(
+      /input\[type='search'\]::-webkit-search-cancel-button\s*\{[^}]*width:\s*var\(--target-min\);[^}]*height:\s*var\(--target-min\);[^}]*center \/ 1rem 1rem no-repeat;/
+    );
+  });
+
+  it('applies 24px target sizing across table checkboxes, chips, switches, breadcrumbs, and toast actions', () => {
+    expect(apiKeyTableSvelte.match(/class="check-target"/g)).toHaveLength(2);
+    expect(membersPanelSvelte.match(/class="check-target"/g)).toHaveLength(2);
+    expect(entityPickerSvelte).toContain('class="chip-remove target-hit-area"');
+    expect(modelTagInputSvelte).toContain('class="chip-remove target-hit-area"');
+    expect(guardrailDialogSvelte).toContain('class="chip-remove target-hit-area"');
+    expect(entityPickerSvelte).toMatch(
+      /\.picker-link\s*\{[^}]*min-width:\s*var\(--target-min\);[^}]*min-height:\s*var\(--target-min\);/
+    );
+    expect(switchSvelte).toMatch(/\.switch-track\s*\{[^}]*height:\s*var\(--target-min\);/);
+    expect(appShellSvelte).toMatch(
+      /\.crumbs a\s*\{[^}]*min-width:\s*var\(--target-min\);[^}]*min-height:\s*var\(--target-min\);/
+    );
+    expect(toasterSvelte).toMatch(
+      /\.toast-action\s*\{[^}]*min-width:\s*var\(--target-min\);[^}]*min-height:\s*var\(--target-min\);/
+    );
   });
 });

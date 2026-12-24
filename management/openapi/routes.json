@@ -311,6 +311,38 @@
           },
           {
             "$ref": "./shared.json#/components/parameters/PageLimit"
+          },
+          {
+            "description": "Case-insensitive substring match against route slug.",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "maxLength": 200,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter by route lifecycle status.",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "enum": [
+                "active",
+                "retired"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter by project UUID, or \"installation\" for installation-wide routes.",
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -406,6 +438,65 @@
           },
           "422": {
             "description": "Target or policy validation failed"
+          }
+        }
+      }
+    },
+    "/api/v1/routes/batch": {
+      "post": {
+        "operationId": "create_routes_batch",
+        "tags": [
+          "routes"
+        ],
+        "summary": "Create and publish multiple routes atomically",
+        "description": "Validates every route, promotes all valid routes in one transaction, and emits at most one runtime generation.",
+        "security": [
+          {
+            "csrfToken": [],
+            "sessionCookie": [
+              "configure"
+            ]
+          },
+          {
+            "managementToken": [
+              "configure"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "./shared.json#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BatchCreateRoutesRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Batch routes published atomically",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchCreateRoutesResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "./shared.json#/components/responses/BadRequest"
+          },
+          "409": {
+            "$ref": "./shared.json#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
           }
         }
       }
@@ -1491,6 +1582,81 @@
           "revision_id",
           "revision",
           "draft_etag",
+          "runtime_generation"
+        ],
+        "type": "object"
+      },
+      "BatchRouteConflictPolicy": {
+        "description": "How the batch endpoint handles slugs that already exist.",
+        "enum": [
+          "fail",
+          "skip_existing"
+        ],
+        "type": "string"
+      },
+      "BatchCreateRoutesRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "conflict_policy": {
+            "$ref": "#/components/schemas/BatchRouteConflictPolicy"
+          },
+          "routes": {
+            "items": {
+              "$ref": "#/components/schemas/CreateRouteDraftRequest"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "routes"
+        ],
+        "type": "object"
+      },
+      "BatchSkippedRoute": {
+        "properties": {
+          "reason": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "BatchCreateRoutesResponse": {
+        "properties": {
+          "created": {
+            "items": {
+              "$ref": "#/components/schemas/RouteDetailResponse"
+            },
+            "type": "array"
+          },
+          "runtime_generation": {
+            "oneOf": [
+              {
+                "$ref": "./shared.json#/components/schemas/RuntimeGenerationResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "skipped": {
+            "items": {
+              "$ref": "#/components/schemas/BatchSkippedRoute"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "created",
+          "skipped",
           "runtime_generation"
         ],
         "type": "object"

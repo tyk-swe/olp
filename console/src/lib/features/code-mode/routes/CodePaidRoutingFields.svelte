@@ -1,6 +1,7 @@
 <script lang="ts">
   import Callout from '#lib/components/Callout.svelte';
   import CheckField from '#lib/components/CheckField.svelte';
+  import FieldError from '#lib/components/FieldError.svelte';
   import PaidTargetSelectors from './PaidTargetSelectors.svelte';
   import type { CodeAccount } from '#lib/features/code-mode/api.js';
   import type { PaidTargetOption } from '#lib/features/code-mode/presentation.js';
@@ -27,13 +28,21 @@
     error?: string;
   } = $props();
 
+  const id = $props.id();
+  const errorId = `${id}-paid-targets-error`;
   const hasFallbackSelected = $derived(models.some((model) => !!paidFallbackTargets[model]?.provider_id));
 </script>
 
 <div class="form-field">
-  <CheckField id="code-paid-participation" label="Permit paid API targets" bind:checked={paidParticipation} />
+  <CheckField
+    id="code-paid-participation"
+    label="Permit paid API targets"
+    bind:checked={paidParticipation}
+    aria-invalid={error ? 'true' : undefined}
+    aria-describedby={error ? errorId : undefined}
+  />
 </div>
-{#if error}<p class="field-error">{error}</p>{/if}
+<FieldError id={errorId} message={error} />
 {#if paidParticipation}
   {#each runners as runner (runner.id)}
     <small>{runner.name} · {runner.models.join(', ')}</small>

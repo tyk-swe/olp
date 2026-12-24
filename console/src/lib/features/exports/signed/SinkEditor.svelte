@@ -1,5 +1,6 @@
 <script lang="ts">
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
+  import FieldError from '#lib/components/FieldError.svelte';
   import { untrack } from 'svelte';
   import type { useMutation } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
@@ -9,6 +10,7 @@
   import InputField from '#lib/components/InputField.svelte';
   import CheckField from '#lib/components/CheckField.svelte';
   import FormActions from '#lib/components/FormActions.svelte';
+  import { FIELDS } from '#lib/copy/glossary.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { stateLabel } from '#lib/format.js';
   import { SIGNED_SINK_STREAMS } from '#lib/management/enums.js';
@@ -79,7 +81,7 @@
       bind:value={draft.destination}
     />
     <fieldset class="form-field full">
-      <legend>Streams, maximum four</legend>
+      <legend>{FIELDS.signedRecordStreams.label}</legend>
       {#each SIGNED_SINK_STREAMS as stream (stream)}<label class="check-field">
           <input
             type="checkbox"
@@ -90,9 +92,7 @@
             aria-describedby={action.fieldErrors.streams ? streamsErrorId : undefined}
           />{stateLabel(stream)}
         </label>{/each}
-      {#if action.fieldErrors.streams}<p class="field-error" id={streamsErrorId}>
-          {action.fieldErrors.streams}
-        </p>{/if}
+      <FieldError id={streamsErrorId} message={action.fieldErrors.streams} />
     </fieldset>
     <InputField
       label="Replacement signing credential"

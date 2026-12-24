@@ -344,6 +344,139 @@ describe('provider wizard', () => {
     expect(second).toBe(first);
   });
 
+  it('publishes multiple selected models in one atomic batch with editable slugs and skipped summary', async () => {
+    const saved = () =>
+      activatable({
+        name: 'OpenAI',
+        project_id: 'project',
+        pending_activation: false,
+        enabled_model_count: 3,
+        model_count: 3
+      });
+    const activate = vi.fn(() => json({ runtime_generation: { sequence: 50 } }));
+    const publishBatch = vi.fn<(request: Request) => Response>(() =>
+      json(
+        {
+          created: [
+            { id: 'r1', slug: 'openai/gpt-4o-custom', state: 'active' },
+            { id: 'r2', slug: 'openai/o3-mini', state: 'active' }
+          ],
+          skipped: [{ slug: 'openai/gpt-4o-mini', reason: 'route_exists' }],
+          runtime_generation: { sequence: 51 }
+        },
+        201
+      )
+    );
+    const cap = [{ operation: 'generation', surface: 'openai', mode: 'unary', source: 'declared' }];
+    serveWizard({
+      saved,
+      endpoints: {
+        [`GET /api/v1/providers/${savedProvider.id}/models`]: () => ({
+          items: [
+            providerModel({
+              id: 'm1',
+              upstream_model: 'gpt-4o',
+              display_name: 'GPT-4o',
+              enabled: true,
+              capabilities: cap
+            }),
+            providerModel({
+              id: 'm2',
+              upstream_model: 'gpt-4o-mini',
+              display_name: 'GPT-4o Mini',
+              enabled: true,
+              capabilities: cap
+            }),
+            providerModel({
+              id: 'm3',
+              upstream_model: 'o3-mini',
+              display_name: 'o3-mini',
+              enabled: true,
+              capabilities: cap
+            })
+          ],
+          provider: saved()
+        }),
+        [`POST /api/v1/providers/${savedProvider.id}/activate`]: activate,
+        'POST /api/v1/routes/batch': publishBatch
+      }
+    });
+
+    const wizard = await openWizard();
+    await wizard.save();
+    await wizard.shows('Bulk route publication');
+    await wizard.shows('Activate & publish 3 routes');
+
+    const slugInput = wizard.target.querySelector<HTMLInputElement>('input[aria-label="Route slug for gpt-4o"]');
+    expect(slugInput?.value).toBe('openai/gpt-4o');
+    setFieldValue(slugInput!, 'openai/gpt-4o-custom');
+    flushSync();
+
+    await wizard.press('Activate & publish 3 routes');
+    await wizard.shows('Provider activated');
+    await wizard.shows('2 routes published (1 existing slug skipped).');
+    await wizard.shows('openai/gpt-4o-mini');
+    expect(wizard.target.querySelector('a[href="/routes"]')?.textContent).toContain('View routes');
+
+    expect(activate).toHaveBeenCalledTimes(1);
+    expect(publishBatch).toHaveBeenCalledTimes(1);
+    expect(await publishBatch.mock.calls[0][0].json()).toMatchObject({
+      conflict_policy: 'skip_existing',
+      routes: [
+        { slug: 'openai/gpt-4o-custom', project_id: 'project', targets: [{ provider_model: 'gpt-4o' }] },
+        { slug: 'openai/gpt-4o-mini', project_id: 'project', targets: [{ provider_model: 'gpt-4o-mini' }] },
+        { slug: 'openai/o3-mini', project_id: 'project', targets: [{ provider_model: 'o3-mini' }] }
+      ]
+    });
+  });
+
+  it('blocks bulk publish when slugs are invalid or duplicated', async () => {
+    const saved = () =>
+      activatable({
+        name: 'OpenAI',
+        project_id: 'project',
+        pending_activation: false,
+        enabled_model_count: 2,
+        model_count: 2
+      });
+    const cap = [{ operation: 'generation', surface: 'openai', mode: 'unary', source: 'declared' }];
+    serveWizard({
+      saved,
+      endpoints: {
+        [`GET /api/v1/providers/${savedProvider.id}/models`]: () => ({
+          items: [
+            providerModel({
+              id: 'm1',
+              upstream_model: 'gpt-4o',
+              display_name: 'GPT-4o',
+              enabled: true,
+              capabilities: cap
+            }),
+            providerModel({
+              id: 'm2',
+              upstream_model: 'o3-mini',
+              display_name: 'o3-mini',
+              enabled: true,
+              capabilities: cap
+            })
+          ],
+          provider: saved()
+        })
+      }
+    });
+
+    const wizard = await openWizard();
+    await wizard.save();
+    await wizard.shows('Activate & publish 2 routes');
+
+    const firstSlug = wizard.target.querySelector<HTMLInputElement>('input[aria-label="Route slug for gpt-4o"]')!;
+    setFieldValue(firstSlug, 'openai/o3-mini');
+    flushSync();
+
+    await wizard.shows('Duplicate slug in this batch.');
+    expect(findButton(wizard.target, 'Activate & publish 2 routes')?.disabled).toBe(true);
+  });
+
   it.each([
     { usableKey: false, expectedLabel: 'Create an API key', expectedHref: '/keys/new' },
     { usableKey: true, expectedLabel: 'Test in Playground', expectedHref: '/playground?route=chat' }

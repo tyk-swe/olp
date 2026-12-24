@@ -5,7 +5,7 @@
   import { pluginQueries } from '#lib/domain/plugins/api.js';
   import { useMutation } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
-  import Dialog from '#lib/components/Dialog.svelte';
+  import FormDialog from '#lib/components/FormDialog.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import JsonField from '#lib/components/JsonField.svelte';
@@ -19,6 +19,7 @@
   const action = useMutation<'buildId' | 'options'>();
   const draft = $state({ buildId: '', options: '' });
   let affectedRoutes = $state<UpgradeResult['affected_routes']>();
+  const dirty = $derived(!affectedRoutes && (draft.buildId !== '' || draft.options !== ''));
   async function submit(event: SubmitEvent & { currentTarget: HTMLFormElement }) {
     event.preventDefault();
     const form = event.currentTarget;
@@ -29,6 +30,8 @@
         checked.value,
         (body, key) => upgradeRunner(runner.id, body, key),
         (result) => {
+          draft.buildId = '';
+          draft.options = '';
           void refresh();
           if (result.republish_required) affectedRoutes = result.affected_routes;
           else onClose();
@@ -40,7 +43,14 @@
   }
 </script>
 
-<Dialog title={`Upgrade ${runner.name}`} placement="side" busy={action.busy} canClose={() => !action.busy} {onClose}>
+<FormDialog
+  title={`Upgrade ${runner.name}`}
+  placement="side"
+  busy={action.busy}
+  {dirty}
+  canClose={() => !action.busy}
+  {onClose}
+>
   {#snippet children(close)}
     {#if affectedRoutes}
       <Callout tone="warning" title="Runner upgraded">
@@ -80,4 +90,4 @@
       </QueryView>
     {/if}
   {/snippet}
-</Dialog>
+</FormDialog>

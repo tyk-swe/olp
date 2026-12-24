@@ -72,7 +72,7 @@
       {#if !onAddAccount}<Button small onclick={() => (editing = build)}>Permissions</Button>{/if}
       {#if !onAddAccount || build.bundle_digest}<AddAccount {build} {onAddAccount} />{/if}
     </header>
-    <Advanced label="Build details">
+    <Advanced label="Build details" defer={false}>
       {#if onAddAccount}<Button small class="self-start" onclick={() => (editing = build)}>Permissions</Button>{/if}
       <p>Approved {formatDate(build.approved_at)}</p>
       <p>Build SHA-256 <code>{build.digest}</code></p>

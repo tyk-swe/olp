@@ -146,3 +146,35 @@ it('reports each refused limit at the input that holds it', async () => {
   button('Create group').click();
   await eventually(() => expect(reportedError(inDialog('Group name'))).toBe('Refused name.'));
 });
+
+it.each(['create', 'edit'] as const)('saves the selected enforcement mode on %s', async (mode) => {
+  const saved = vi.fn<(request: Request) => void>();
+  const group = budgetGroup();
+  serve(
+    (request) => {
+      if (request.method === 'POST' || request.method === 'PATCH') {
+        saved(request);
+        return json({ id: 'group', etag: 'saved' });
+      }
+      if (new URL(request.url).pathname === '/api/v1/budget-groups') return json({ items: [group] });
+      return json({ items: [] });
+    },
+    ['read', 'keys', 'configure']
+  );
+  mountWithState(BudgetGroupsPanel, undefined, { attach: true });
+  const button = (label: string) => findButton(document, label)!;
+  await eventually(() => expect(button('Edit')).toBeDefined());
+  button(mode === 'create' ? 'New group' : 'Edit').click();
+  flushSync();
+  if (mode === 'create') {
+    setFieldValue(findControl(document, 'Group name'), 'Soft group');
+    setFieldValue(findControl(document, 'Daily cost limit'), '10');
+  }
+  const select = [...document.querySelectorAll('select')].find((control) =>
+    control.querySelector('option[value="soft"]')
+  )!;
+  setFieldValue(select, 'soft', 'change');
+  button(mode === 'create' ? 'Create group' : 'Save').click();
+  await eventually(() => expect(saved).toHaveBeenCalledOnce());
+  expect(await saved.mock.calls[0][0].json()).toHaveProperty('enforcement_mode', 'soft');
+});

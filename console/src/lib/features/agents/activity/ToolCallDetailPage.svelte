@@ -1,6 +1,10 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
+  import CheckField from '#lib/components/CheckField.svelte';
   import CodeBlock from '#lib/components/CodeBlock.svelte';
+  import FieldError from '#lib/components/FieldError.svelte';
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
+  import InputField from '#lib/components/InputField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
@@ -11,15 +15,21 @@
   import { resolve } from '$app/paths';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { useMutation } from '#lib/editing/action.svelte.js';
-  import { formProblem, normalizeDecimal } from '#lib/editing/validation.js';
+  import { focusFormError } from '#lib/editing/focusError.js';
+  import { normalizeDecimal, validated } from '#lib/editing/validation.js';
   import { stateTitle } from '#lib/format.js';
   import type { components } from '#lib/management/schema.js';
   import { getToolCall, resolveToolCall } from './activityApi.js';
   import { agentKeys } from '#lib/features/agents/queries.js';
+
+  type ResolveField = 'evidence' | 'cost' | 'charge' | 'reviewed';
+
   let { callID }: { callID: string } = $props();
+  const id = $props.id();
+  const reviewedErrorId = `${id}-reviewed-error`;
   const access = useRole();
   const client = useQueryClient();
-  const action = useMutation();
+  const action = useMutation<ResolveField>();
   const call = createQuery(() => ({
     queryKey: agentKeys.call(callID),
     queryFn: ({ signal }) => getToolCall(callID, signal),
@@ -34,30 +44,39 @@
   let reviewed = $state(false);
   const sha256Pattern = /^[a-f0-9]{64}$/;
   const amountPattern = /^[0-9]+(\.[0-9]+)?$/;
-  async function submit(event: SubmitEvent) {
+
+  async function submit(event: SubmitEvent & { currentTarget: HTMLFormElement }) {
     event.preventDefault();
+    const form = event.currentTarget;
     const digest = evidence.trim().toLowerCase();
     const observedCost = normalizeDecimal(cost);
     const observedCharge = normalizeDecimal(charge);
+    const fieldErrors: Partial<Record<ResolveField, string>> = {};
     if (!sha256Pattern.test(digest)) {
-      action.check(formProblem('Enter a 64-character hex SHA-256 evidence digest.'));
-      return;
+      fieldErrors.evidence = 'Enter a 64-character hex SHA-256 evidence digest.';
     }
-    if (outcome === 'settled' && (!amountPattern.test(observedCost) || !amountPattern.test(observedCharge))) {
-      action.check(formProblem('Observed cost and charge must be non-negative decimal numbers.'));
-      return;
+    if (outcome === 'settled') {
+      if (!amountPattern.test(observedCost)) {
+        fieldErrors.cost = 'Observed cost must be a non-negative decimal number.';
+      }
+      if (!amountPattern.test(observedCharge)) {
+        fieldErrors.charge = 'Observed charge must be a non-negative decimal number.';
+      }
     }
     if (!reviewed) {
-      action.check(formProblem('Confirm that you reviewed the evidence and amounts.'));
-      return;
+      fieldErrors.reviewed = 'Confirm that you reviewed the evidence and amounts.';
     }
-    const body = {
+    const checked = validated(fieldErrors, () => ({
       outcome,
       evidence_digest: digest,
       ...(outcome === 'settled' ? { observed_cost: observedCost, observed_charge: observedCharge } : {})
-    };
-    await action.submit(
-      { id: callID, body },
+    }));
+    if (!action.check(checked)) {
+      await focusFormError(form);
+      return;
+    }
+    const accepted = await action.submit(
+      { id: callID, body: checked.value },
       (input, requestId) => resolveToolCall(input.id, input.body, requestId),
       async () => {
         notify('Resolution recorded');
@@ -66,6 +85,7 @@
         await client.invalidateQueries({ queryKey: agentKeys.allExposures });
       }
     );
+    if (!accepted) await focusFormError(form);
   }
 </script>
 
@@ -82,21 +102,28 @@
         <h2>Resolve reserved amounts</h2>
         <fieldset disabled={action.busy}>
           <SelectField label="Outcome" bind:value={outcome} options={outcomeLabels} />
-          <label class="form-field">
-            Evidence SHA256 digest<input required bind:value={evidence} />
-          </label>
+          <InputField
+            label="Evidence SHA256 digest"
+            required
+            bind:value={evidence}
+            error={action.fieldErrors.evidence}
+          />
           {#if outcome === 'settled'}
-            <label class="form-field">
-              Observed cost<input required bind:value={cost} />
-            </label>
-            <label class="form-field">
-              Observed charge<input required bind:value={charge} />
-            </label>
+            <InputField label="Observed cost" required bind:value={cost} error={action.fieldErrors.cost} />
+            <InputField label="Observed charge" required bind:value={charge} error={action.fieldErrors.charge} />
           {/if}
-          <label class="check-field">
-            <input type="checkbox" required bind:checked={reviewed} />I reviewed the evidence and amounts
-          </label>
+          <div class="form-field">
+            <CheckField
+              label="I reviewed the evidence and amounts"
+              required
+              bind:checked={reviewed}
+              aria-invalid={action.fieldErrors.reviewed ? 'true' : undefined}
+              aria-describedby={action.fieldErrors.reviewed ? reviewedErrorId : undefined}
+            />
+            <FieldError id={reviewedErrorId} message={action.fieldErrors.reviewed} />
+          </div>
         </fieldset>
+        <FormErrorSummary message={action.error} />
         <div class="page-actions">
           <Button variant="primary" type="submit" busy={action.busy}>Resolve call</Button>
         </div>
@@ -104,4 +131,3 @@
     {/if}
   {/if}
 </QueryView>
-{#if action.error}<p class="inline-problem" role="alert">{action.error}</p>{/if}

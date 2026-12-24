@@ -5,9 +5,11 @@
   import Callout from '#lib/components/Callout.svelte';
   import FieldError from '#lib/components/FieldError.svelte';
   import FormActions from '#lib/components/FormActions.svelte';
+  import { registerFormDialogGuard } from '#lib/components/FormDialog.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import { useMutation } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
+  import { hasChanges } from '#lib/editing/unsavedChanges.js';
   import { serverFields, validatePermissions, type NetworkField } from './permissions.js';
   import type { Permissions, StageJob } from './api.js';
   import type { Build } from '#lib/domain/plugins/api.js';
@@ -30,19 +32,25 @@
     onSaved: (build: Build) => void;
     refresh: () => Promise<unknown>;
     onCancel: () => void;
-    busy: boolean;
+    busy?: boolean;
     disabled?: boolean;
   } = $props();
   const id = $props.id();
   const modeErrorId = `${id}-mode-error`;
   const action = useMutation<NetworkField>(() => refresh());
-  const draft = $state(
-    untrack(() => ({
-      mode: initial?.egress_mode ?? 'allowlist',
-      selected: suggestions.filter((item) => item.confidence === 'high').map((item) => item.origin),
-      custom: initial?.allowed_origins.slice() ?? []
-    }))
-  );
+  const initialDraft = untrack(() => ({
+    mode: initial?.egress_mode ?? 'allowlist',
+    selected: suggestions.filter((item) => item.confidence === 'high').map((item) => item.origin),
+    custom: initial?.allowed_origins.slice() ?? []
+  }));
+  let baseline = $state.raw(initialDraft);
+  const draft = $state({
+    mode: initialDraft.mode,
+    selected: [...initialDraft.selected],
+    custom: [...initialDraft.custom]
+  });
+  const dirty = $derived(hasChanges(baseline, $state.snapshot(draft)));
+  registerFormDialogGuard({ dirty: () => dirty, busy: () => action.busy });
   $effect(() => {
     busy = action.busy;
   });
@@ -51,7 +59,18 @@
     const form = event.currentTarget;
     const checked = validatePermissions(draft.mode, [...draft.selected, ...draft.custom]);
     if (!action.check(checked)) return focusFormError(form);
-    if (!(await action.submit(checked.value, send, onSaved, { serverFields }))) await focusFormError(form);
+    if (
+      !(await action.submit(
+        checked.value,
+        send,
+        (saved) => {
+          baseline = $state.snapshot(draft);
+          onSaved(saved);
+        },
+        { serverFields }
+      ))
+    )
+      await focusFormError(form);
   }
 </script>
 

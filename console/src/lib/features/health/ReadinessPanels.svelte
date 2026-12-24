@@ -6,6 +6,7 @@
   import type { Readiness } from '#lib/features/health/api.js';
   import { errorMessage } from '#lib/management/http.js';
   import type { UsageCompleteness } from '#lib/features/usage/usage.js';
+  import { SECTION_COPY } from '#lib/copy/glossary.js';
   import { formatBytes, formatDate, formatInteger, stateTitle } from '#lib/format.js';
   import { healthTone } from '#lib/features/health/presentation.js';
   import { ageStatus, oldestPendingStatus, reportedAgeStatus } from '#lib/features/health/staleness.js';
@@ -172,7 +173,7 @@
             formatInteger(persistence.data.request_metadata_gap_events)
           )}
           {@render fact(
-            'Uncertain metadata epochs',
+            SECTION_COPY.gatewayRestarts.uncertainRestartsLabel,
             formatInteger(persistence.data.uncertain_request_metadata_gap_count)
           )}
           {@render fact('Incomplete requests', formatInteger(persistence.data.incomplete_count))}
@@ -220,9 +221,12 @@
     {@render fact('Reclaimed events', count(readiness.request_metadata_reclaimed_events_total))}
     {@render fact('Recovered events', count(readiness.request_metadata_recovered_events_total))}
     {@render fact('Duplicate persistence', count(readiness.request_metadata_duplicate_persistence_total))}
-    {@render fact('Open gateway epochs', count(readiness.request_metadata_gateway_open_epochs))}
     {@render fact(
-      'Unresolved gateway epochs',
+      SECTION_COPY.gatewayRestarts.activeInstancesLabel,
+      count(readiness.request_metadata_gateway_open_epochs)
+    )}
+    {@render fact(
+      SECTION_COPY.gatewayRestarts.unreviewedRestartsLabel,
       count(readiness.request_metadata_gateway_unresolved_epochs),
       (readiness.request_metadata_gateway_unresolved_epochs ?? 0) > 0
     )}

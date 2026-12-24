@@ -4,6 +4,7 @@
   import Advanced from '#lib/components/Advanced.svelte';
   import Button from '#lib/components/Button.svelte';
   import CheckField from '#lib/components/CheckField.svelte';
+  import FieldError from '#lib/components/FieldError.svelte';
   import FormActions from '#lib/components/FormActions.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import NavIcon from '#lib/components/NavIcon.svelte';
@@ -18,9 +19,15 @@
   import { playgroundTemplates } from '#lib/requestTemplates.js';
   import { errorMessage } from '#lib/management/http.js';
   import { isApplePlatform } from '#lib/platform.js';
-  import type { PlaygroundState } from './playgroundState.svelte';
+  import type { PlaygroundState, PlaygroundValidationField } from './playgroundState.svelte';
 
   let { playground }: { playground: PlaygroundState } = $props();
+  const id = $props.id();
+  const validationErrorId = `${id}-validation-error`;
+
+  function errorIdFor(field: PlaygroundValidationField): string | undefined {
+    return playground.validationError && playground.validationField === field ? validationErrorId : undefined;
+  }
 
   const surfaceLocked = $derived(
     (playground.composer === 'advanced' &&
@@ -87,18 +94,14 @@
   />
   {#if playground.composer === 'advanced'}
     <div class="route-grid">
-      <div class="form-field">
-        <label for="playground-operation">Operation</label><SelectField
-          inline
-          label="Operation"
-          id="playground-operation"
-          bind:value={playground.operation}
-          options={operations}
-        />
-        {#if !playground.operationKnown}<small class="field-error" role="alert">
-            The selected route does not offer this operation.
-          </small>{/if}
-      </div>
+      <SelectField
+        label="Operation"
+        id="playground-operation"
+        bind:value={playground.operation}
+        options={operations}
+        error={!playground.operationKnown ? 'The selected route does not offer this operation.' : undefined}
+        externalErrorId={errorIdFor('operation')}
+      />
       <SelectField
         label="Template"
         value={playground.templateKey}
@@ -130,7 +133,8 @@
         list="playground-routes"
         autocomplete="off"
         placeholder="support-chat"
-        aria-describedby="route-status"
+        aria-invalid={errorIdFor('model') ? 'true' : undefined}
+        aria-describedby={errorIdFor('model') ? `route-status ${validationErrorId}` : 'route-status'}
       />
       <datalist id="playground-routes">
         {#each playground.routes.data ?? [] as route (route.id)}
@@ -170,6 +174,7 @@
       {#if playground.plan.kind === 'native'}
         <SelectField
           label="Registered native dialect"
+          externalErrorId={errorIdFor('nativeDialect')}
           bind:value={
             () => (playground.plan.kind === 'native' ? playground.plan.dialect : playground.nativeDialect),
             (value: string) => {
@@ -184,6 +189,7 @@
           ? 'Inference API key with provider-state permission'
           : 'Inference API key'}
         help="Held only in this tab."
+        externalErrorId={errorIdFor('publicApiKey')}
         bind:value={playground.publicApiKey}
       />
       <small class="gateway-warning" role="status">
@@ -207,7 +213,14 @@
   {#if playground.plan.kind === 'audio'}
     <div class="form-field">
       <label for="translation-file">Audio file</label>
-      <input id="translation-file" type="file" accept="audio/*,.mp4,.webm" bind:files={playground.audioFiles} />
+      <input
+        id="translation-file"
+        type="file"
+        accept="audio/*,.mp4,.webm"
+        bind:files={playground.audioFiles}
+        aria-invalid={errorIdFor('audioFile') ? 'true' : undefined}
+        aria-describedby={errorIdFor('audioFile')}
+      />
     </div>
     <TextareaField
       label="English prompt (optional)"
@@ -247,6 +260,7 @@
         autocomplete="off"
         placeholder="Provider default"
         hint="0–2"
+        externalErrorId={errorIdFor('temperature')}
       />
       <InputField
         label="Top P"
@@ -255,6 +269,7 @@
         autocomplete="off"
         placeholder="Provider default"
         hint="0–1"
+        externalErrorId={errorIdFor('topP')}
       />
       <InputField
         label="Max output tokens"
@@ -263,6 +278,7 @@
         autocomplete="off"
         placeholder="Provider default"
         hint="1–1048576"
+        externalErrorId={errorIdFor('maxOutputTokens')}
       />
     </div>
     {#if playground.messages.length > 0}
@@ -325,6 +341,7 @@
       rows={playground.messages.length > 0 ? 4 : 9}
       onkeydown={submitShortcut}
       placeholder={playground.messages.length > 0 ? 'Send a follow-up turn…' : 'Ask the model something…'}
+      externalErrorId={errorIdFor('input')}
     />
     {#if playground.mode === 'tools'}<TextareaField
         label="Tools JSON"
@@ -333,6 +350,7 @@
         class="mono"
         onkeydown={submitShortcut}
         spellcheck="false"
+        externalErrorId={errorIdFor('toolsJson')}
       />{/if}
     {#if playground.mode === 'structured'}<TextareaField
         label="JSON Schema"
@@ -341,6 +359,7 @@
         class="mono"
         onkeydown={submitShortcut}
         spellcheck="false"
+        externalErrorId={errorIdFor('schemaJson')}
       />{/if}
   {:else}
     <TextareaField
@@ -350,6 +369,7 @@
       class="mono"
       onkeydown={submitShortcut}
       spellcheck="false"
+      externalErrorId={errorIdFor('rawJson')}
       hint={playground.plan.kind === 'composer'
         ? 'Route slug overrides model on standard runs.'
         : 'Route slug binds the request target.'}
@@ -361,6 +381,8 @@
         label="Stream the response"
         bind:checked={() => playground.streamEnabled, (checked) => playground.toggleStream(checked)}
         disabled={playground.streaming}
+        aria-invalid={errorIdFor('stream') ? 'true' : undefined}
+        aria-describedby={errorIdFor('stream')}
       />
       {#if playground.streamEnabled && playground.streamCheck === 'checking'}<small class="inline-status" role="status">
           Checking streaming eligibility…
@@ -372,9 +394,7 @@
         </small>{/if}
     </div>
   {/if}
-  {#if playground.validationError}<p class="field-error" role="alert">
-      {playground.validationError}
-    </p>{/if}
+  <FieldError id={validationErrorId} message={playground.validationError} />
   <RoutingPreferencesForm bind:value={playground.routing} id="playground-routing" disabled={running} />
   <PlaygroundDryRun {playground} />
 

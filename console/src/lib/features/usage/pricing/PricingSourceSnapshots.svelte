@@ -2,6 +2,7 @@
   import { createQuery } from '@tanstack/svelte-query';
   import Advanced from '#lib/components/Advanced.svelte';
   import Button from '#lib/components/Button.svelte';
+  import DateTimeField from '#lib/components/DateTimeField.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import JsonField from '#lib/components/JsonField.svelte';
   import NavIcon from '#lib/components/NavIcon.svelte';
@@ -191,12 +192,7 @@
               {#if canEdit}
                 {#if publishId === snapshot.id}
                   <fieldset class="publish-form" disabled={busy === snapshot.id}>
-                    <InputField
-                      label="Effective at"
-                      error={errors.effective_at}
-                      type="datetime-local"
-                      bind:value={publishEffectiveAt}
-                    />
+                    <DateTimeField label="Effective at" error={errors.effective_at} bind:value={publishEffectiveAt} />
                     <div class="overrides-section">
                       <div class="overrides-header">
                         <strong>Price overrides</strong>
@@ -272,7 +268,7 @@
                       {:else}
                         <p class="overrides-hint">Optional. Add price overrides or expand Edit as JSON.</p>
                       {/if}
-                      <Advanced label="Edit as JSON" open={Boolean(errors.overrides) || overridesInvalid}>
+                      <Advanced defer={false} label="Edit as JSON" open={Boolean(errors.overrides) || overridesInvalid}>
                         <JsonField
                           label="Overrides JSON"
                           rootType="array"
@@ -404,7 +400,7 @@
     align-items: center;
     padding: 0.125rem 0.5rem;
     border: 1px solid var(--border);
-    border-radius: var(--radius-sm, 0.25rem);
+    border-radius: var(--radius-item);
     background: var(--surface);
     color: var(--foreground-muted);
     font-size: var(--text-caption);

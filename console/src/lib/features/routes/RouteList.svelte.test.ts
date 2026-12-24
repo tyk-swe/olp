@@ -162,12 +162,14 @@ it.each([
   }
 );
 
-it('filters routes client-side by search, status, and project and links Test and Clone actions', async () => {
+it('filters routes server-side by q, status, and project_id with cursor pagination and links Test and Clone actions', async () => {
   const allItems = [
     routeItem({ id: 'r1', slug: 'gpt-4o-prod', state: 'active', project_id: 'p1', project_name: 'Customer Support' }),
     routeItem({ id: 'r2', slug: 'llama-3-internal', state: 'active', project_id: null, project_name: null }),
-    routeItem({ id: 'r3', slug: 'gpt-35-legacy', state: 'retired', project_id: 'p2', project_name: 'Internal Tools' })
+    routeItem({ id: 'r3', slug: 'gpt-35-legacy', state: 'retired', project_id: 'p2', project_name: 'Internal Tools' }),
+    routeItem({ id: 'r4', slug: 'gpt-35-archive', state: 'retired', project_id: 'p2', project_name: 'Internal Tools' })
   ];
+  const seenRequests: URL[] = [];
   serve(
     routes({
       'GET /api/v1/route-drafts': { items: [] },
@@ -178,11 +180,23 @@ it('filters routes client-side by search, status, and project and links Test and
         ]
       },
       'GET /api/v1/routes': (request) => {
-        const params = new URL(request.url).searchParams;
+        const url = new URL(request.url);
+        seenRequests.push(url);
+        const params = url.searchParams;
+        const q = params.get('q')?.toLowerCase() ?? '';
+        const status = params.get('status') ?? '';
+        const projectId = params.get('project_id') ?? '';
+        const matches = allItems.filter((item) => {
+          if (q && !String(item.slug).toLowerCase().includes(q)) return false;
+          if (status && item.state !== status) return false;
+          if (projectId === 'installation' && item.project_id !== null) return false;
+          if (projectId && projectId !== 'installation' && item.project_id !== projectId) return false;
+          return true;
+        });
         if (params.get('cursor') === 'page-2') {
-          return { items: allItems.slice(2) };
+          return { items: matches.slice(1) };
         }
-        return { items: allItems.slice(0, 2), next_cursor: 'page-2' };
+        return { items: matches.slice(0, 1), next_cursor: matches.length > 1 ? 'page-2' : undefined };
       }
     }),
     ['read', 'configure', 'playground']
@@ -199,38 +213,91 @@ it('filters routes client-side by search, status, and project and links Test and
   expect(target.querySelector('a[href$="/routes/new?clone=r1"]')?.textContent?.trim()).toBe('Clone');
   expect(findButton(target, 'Next')).toBeDefined();
 
-  // Filter by status = retired loads full list and hides pagination.
+  // Persistent sr-only status region is mounted before filters change and silent while unfiltered.
+  const statusRegion = target.querySelector('p.sr-only[role="status"]');
+  expect(statusRegion).not.toBeNull();
+  expect(statusRegion?.getAttribute('aria-atomic')).toBe('true');
+  expect(statusRegion?.textContent).toBe('');
+
+  // Filter by status = retired keeps pagination.
   const statusSelect = target.querySelector<HTMLSelectElement>('select[aria-label="Status"]')!;
   setFieldValue(statusSelect, 'retired');
   await eventually(() => expect(target.textContent).toContain('gpt-35-legacy'));
   expect(target.textContent).not.toContain('gpt-4o-prod');
   expect(target.querySelector('a[href$="/playground?route=gpt-35-legacy"]')).toBeNull();
   expect(target.querySelector('a[href$="/routes/new?clone=r3"]')).toBeNull();
-  expect(findButton(target, 'Next')).toBeUndefined();
+  expect(findButton(target, 'Next')).toBeDefined();
 
-  // Filter by search substring.
+  // Paginating filtered results fetches page 2 with status=retired preserved.
+  clickButton(target, 'Next');
+  await eventually(() => expect(target.textContent).toContain('gpt-35-archive'));
+  expect(
+    seenRequests.some(
+      (url) => url.searchParams.get('status') === 'retired' && url.searchParams.get('cursor') === 'page-2'
+    )
+  ).toBe(true);
+
+  // Filter by search substring sends q=llama.
   setFieldValue(statusSelect, 'all');
   const searchInput = target.querySelector<HTMLInputElement>('input[type="search"]')!;
+  setFieldValue(searchInput, 'gpt');
+  await eventually(() => expect(statusRegion?.textContent).toBe('1 matching route on this page'));
+
   setFieldValue(searchInput, 'llama');
   await eventually(() => expect(target.textContent).toContain('llama-3-internal'));
+  expect(seenRequests.some((url) => url.searchParams.get('q') === 'llama')).toBe(true);
   expect(target.textContent).not.toContain('gpt-4o-prod');
   expect(target.textContent).not.toContain('gpt-35-legacy');
+  await eventually(() => expect(statusRegion?.textContent).toBe('1 matching route'));
 
-  // Filter by project = Customer Support.
+  // Zero-match filter announces empty result state.
+  setFieldValue(searchInput, 'nonexistent-route');
+  await eventually(() => expect(statusRegion?.textContent).toBe('No matching routes'));
+
+  // Filter by project = Customer Support sends project_id=p1.
   setFieldValue(searchInput, '');
   const projectSelect = target.querySelector<HTMLSelectElement>('select[aria-label="Project"]')!;
   setFieldValue(projectSelect, 'p1');
-  await eventually(() => expect(target.textContent).toContain('gpt-4o-prod'));
+  await eventually(() => {
+    expect(seenRequests.some((url) => url.searchParams.get('project_id') === 'p1')).toBe(true);
+    expect(target.textContent).toContain('gpt-4o-prod');
+  });
   expect(target.textContent).not.toContain('llama-3-internal');
+  await eventually(() => expect(statusRegion?.textContent).toBe('1 matching route'));
 
-  // Filter by Installation-wide.
+  // Filter by Installation-wide sends project_id=installation.
   setFieldValue(projectSelect, '__global__');
   await eventually(() => expect(target.textContent).toContain('llama-3-internal'));
+  expect(seenRequests.some((url) => url.searchParams.get('project_id') === 'installation')).toBe(true);
   expect(target.textContent).not.toContain('gpt-4o-prod');
+  expect(statusRegion?.textContent).toBe('1 matching route');
 
-  // Clearing all filters restores cursor pagination.
+  // Never runs collectAll (limit=200).
+  expect(seenRequests.every((url) => url.searchParams.get('limit') !== '200')).toBe(true);
+  // Clearing all filters restores cursor pagination and clears filter status.
   setFieldValue(projectSelect, 'all');
   await eventually(() => expect(findButton(target, 'Next')).toBeDefined());
+  expect(statusRegion?.textContent).toBe('');
+});
+
+it('shows a permission-gated Import LiteLLM config action in the empty state', async () => {
+  serve(routes({ 'GET /api/v1/routes': { items: [] }, 'GET /api/v1/route-drafts': { items: [] } }), [
+    'read',
+    'configure'
+  ]);
+  const permittedState = $state(routeList.empty());
+  const permitted = mountWithState(RouteList, { listState: permittedState });
+  await eventually(() =>
+    expect(
+      permitted.target.querySelector('a[href$="/settings/configuration?format=litellm"]')?.textContent?.trim()
+    ).toBe('Import LiteLLM config')
+  );
+
+  serve(routes({ 'GET /api/v1/routes': { items: [] }, 'GET /api/v1/route-drafts': { items: [] } }), ['read']);
+  const viewerState = $state(routeList.empty());
+  const viewer = mountWithState(RouteList, { listState: viewerState });
+  await eventually(() => expect(viewer.target.textContent).toContain('No published routes'));
+  expect(viewer.target.querySelector('a[href*="format=litellm"]')).toBeNull();
 });
 
 it('consolidates secondary actions into the row overflow menu and stacks Activated with creator email', async () => {

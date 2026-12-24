@@ -1,3 +1,4 @@
+import { tick } from 'svelte';
 import { expect, it, onTestFinished, vi } from 'vitest';
 import { json, managerMembership, problem, routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
@@ -352,4 +353,66 @@ it('syncs structured keyword settings with Edit as JSON and preserves unknown pr
       })
     )
   );
+});
+
+it('moves focus across blocked-word chips and to the word input when removing words', async () => {
+  const keywordCheck = { ...original, configuration: { words: ['alpha', 'beta', 'gamma'] } };
+  serve(routes({ ...managerMembership, 'GET /api/v1/guardrails': () => ({ items: [keywordCheck] }) }), [
+    'read',
+    'configure'
+  ]);
+  const { target } = mountWithState(GuardrailsPage, { tab: 'checks' }, { attach: true });
+  await eventually(() => expect(findButton(target, 'Original')).toBeDefined());
+  clickButton(target, 'Original');
+
+  const wordInput = target.querySelector<HTMLInputElement>('input[placeholder="Add a word and press Enter"]')!;
+  const removeAlpha = target.querySelector<HTMLButtonElement>('button[aria-label="Remove alpha"]')!;
+  removeAlpha.focus();
+  removeAlpha.click();
+  await tick();
+  expect(document.activeElement).toBe(target.querySelector('button[aria-label="Remove beta"]'));
+
+  const removeGamma = target.querySelector<HTMLButtonElement>('button[aria-label="Remove gamma"]')!;
+  removeGamma.focus();
+  removeGamma.click();
+  await tick();
+  expect(document.activeElement).toBe(target.querySelector('button[aria-label="Remove beta"]'));
+
+  const removeBeta = target.querySelector<HTMLButtonElement>('button[aria-label="Remove beta"]')!;
+  removeBeta.focus();
+  removeBeta.click();
+  await tick();
+  expect(document.activeElement).toBe(wordInput);
+});
+
+it('moves focus across regex rule remove buttons and to Add rule when empty', async () => {
+  const regexCheck = {
+    ...original,
+    type: 'builtin.regex',
+    configuration: {
+      rules: [
+        { id: 'rule_1', pattern: 'foo' },
+        { id: 'rule_2', pattern: 'bar' }
+      ]
+    }
+  };
+  serve(routes({ ...managerMembership, 'GET /api/v1/guardrails': () => ({ items: [regexCheck] }) }), [
+    'read',
+    'configure'
+  ]);
+  const { target } = mountWithState(GuardrailsPage, { tab: 'checks' }, { attach: true });
+  await eventually(() => expect(findButton(target, 'Original')).toBeDefined());
+  clickButton(target, 'Original');
+
+  const removeSecond = target.querySelector<HTMLButtonElement>('button[aria-label="Remove rule 2"]')!;
+  removeSecond.focus();
+  removeSecond.click();
+  await tick();
+  expect(document.activeElement).toBe(target.querySelector('button[aria-label="Remove rule 1"]'));
+
+  const removeFirst = target.querySelector<HTMLButtonElement>('button[aria-label="Remove rule 1"]')!;
+  removeFirst.focus();
+  removeFirst.click();
+  await tick();
+  expect(document.activeElement).toBe(findButton(target, 'Add rule'));
 });

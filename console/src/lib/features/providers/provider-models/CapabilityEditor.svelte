@@ -3,7 +3,7 @@
   import { useQueryClient } from '@tanstack/svelte-query';
   import Button from '#lib/components/Button.svelte';
   import CheckField from '#lib/components/CheckField.svelte';
-  import Dialog from '#lib/components/Dialog.svelte';
+  import FormDialog from '#lib/components/FormDialog.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import type { Provider, ProviderModelInventory } from '#lib/domain/providers/api.js';
@@ -25,7 +25,12 @@
   const intent = useMutationIntent();
   const capture = usePrincipalLifetime(() => onClose());
   let snapshot = $state.raw<{ provider: Provider; model: ProviderModel; options: Capability[] }>();
+  let baseline = $state.raw<string[]>([]);
   let selected = $state<string[]>([]);
+  const dirty = $derived(
+    Boolean(snapshot) &&
+      (selected.length !== baseline.length || [...selected].sort().some((id, index) => id !== baseline[index]))
+  );
   function key(c: Capability) {
     return [c.operation, c.surface, c.mode].join('/');
   }
@@ -48,7 +53,9 @@
       },
       (result) => {
         snapshot = result;
-        selected = result.model.capabilities.map(key);
+        const keys = result.model.capabilities.map(key);
+        baseline = [...keys].sort();
+        selected = keys;
       },
       { key: 'load' }
     );
@@ -66,6 +73,7 @@
         if (!receipt) return;
         const refreshed = await refreshProviderChange(client, receipt.change);
         if (!current()) return;
+        baseline = [...selected].sort();
         notify(refreshed.kind === 'refreshed' ? receipt.notice : refreshed.message);
         onClose();
       },
@@ -74,10 +82,11 @@
   }
 </script>
 
-<Dialog
+<FormDialog
   title="Edit capabilities"
   description={entry.model.upstream_model}
   busy={action.busy}
+  {dirty}
   canClose={() => !action.busy}
   {onClose}
 >
@@ -120,4 +129,4 @@
       </Button>
     </div>
   </div>
-</Dialog>
+</FormDialog>

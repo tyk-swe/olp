@@ -6,6 +6,8 @@
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
+  import StatusBadge from '#lib/components/StatusBadge.svelte';
+  import Switch from '#lib/components/Switch.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import { errorMessage, isEtagMismatch } from '#lib/management/http.js';
@@ -34,6 +36,7 @@
   import { useAction, useMutation } from '#lib/editing/action.svelte.js';
   import { holdsIncompleteDateTime } from '#lib/editing/dateInput.js';
   import { focusFormError } from '#lib/editing/focusError.js';
+  import { confirmDiscardChanges, guardUnsavedChanges } from '#lib/editing/unsavedChanges.js';
   import { publicationServerFields, validatePublication, type PublicationField } from './publicationDraft.js';
   import PricingSourceCreateForm from './PricingSourceCreateForm.svelte';
   import PricingSourceEditForm from './PricingSourceEditForm.svelte';
@@ -119,7 +122,6 @@
   // A price list needs a URL; a catalog source without one reads the
   // catalog bundled with this release.
   const createReady = $derived(Boolean(createName.trim()) && (createFormat === 'catalog' || Boolean(createUrl.trim())));
-  const createDirty = $derived(Boolean(createName.trim() || createUrl.trim() || createFormat !== 'catalog'));
 
   let refreshed = $state<Record<string, PricingSourceRefresh>>({});
   let expandedSnapshots = $state<Record<string, boolean>>({});
@@ -127,6 +129,23 @@
   let publishEffectiveAt = $state('');
   let publishOverrides = $state('');
   let panel = $state<HTMLElement>();
+
+  const createDirty = $derived(createName !== '' || createUrl !== '' || createFormat !== 'catalog');
+  const editDirty = $derived(
+    editing !== null &&
+      (editName !== editing.name || editUrl !== (editing.url ?? '') || editEnabled !== editing.enabled)
+  );
+  const scheduleDirty = $derived(
+    (sources.data ?? []).some((source) => {
+      const draft = scheduleDrafts[source.id];
+      if (!draft || draft.etag !== source.etag) return false;
+      const savedInterval = source.sync_interval_seconds != null ? String(source.sync_interval_seconds) : '';
+      return draft.interval !== savedInterval || draft.autoPublish !== Boolean(source.auto_publish);
+    })
+  );
+  const publishDirty = $derived(publishId !== '' && (publishEffectiveAt !== '' || publishOverrides !== ''));
+  const dirty = $derived(createDirty || editDirty || scheduleDirty || publishDirty);
+  guardUnsavedChanges(() => dirty);
 
   const busy = $derived(
     editAction.key || scheduleAction.key || toggleAction.key || refreshAction.key || publish.key || ''
@@ -168,7 +187,8 @@
     expandedSnapshots = { ...expandedSnapshots, [sourceId]: !expandedSnapshots[sourceId] };
   }
 
-  function startEdit(source: PricingSource) {
+  async function startEdit(source: PricingSource) {
+    if (editing && editing.id !== source.id && !(await confirmDiscardChanges(editDirty))) return;
     editing = source;
     editName = source.name;
     editUrl = source.url ?? '';
@@ -278,19 +298,17 @@
     clearErrors();
   }
 
-  async function focusProblem() {
-    if (panel) await focusFormError(panel);
-  }
-
   async function submitPublish(snapshot: PricingSourceSnapshot) {
     if (!canEdit || busy || !panel) return;
     const checked = validatePublication(publishEffectiveAt, publishOverrides, holdsIncompleteDateTime(panel));
-    if (!publish.check(checked)) return focusProblem();
+    if (!publish.check(checked)) return focusFormError(panel);
     const accepted = await publish.submit(
       { snapshot: { id: snapshot.id }, input: checked.value },
       (submission, requestId) => publishPricingSnapshot(submission.snapshot, submission.input, requestId),
       async (revision) => {
         publishId = '';
+        publishEffectiveAt = '';
+        publishOverrides = '';
         notify(`Published pricing revision ${revision.revision} from ${snapshot.sha256.slice(0, 12)}….`);
         await queryClient.invalidateQueries({ queryKey: pricingKeys.root }, { throwOnError: true });
       },
@@ -301,7 +319,7 @@
         fallback: 'The snapshot could not be published.'
       }
     );
-    if (!accepted) await focusProblem();
+    if (!accepted) await focusFormError(panel);
   }
 </script>
 
@@ -350,9 +368,9 @@
               <div>
                 <div class="source-title-row">
                   <strong>{source.name}</strong>
-                  <span class="format-pill">{sourceFormatLabel(source)}</span>
+                  <StatusBadge label={sourceFormatLabel(source)} />
                   {#if !source.enabled}
-                    <span class="format-pill muted-pill">Disabled</span>
+                    <StatusBadge label="Disabled" />
                   {/if}
                 </div>
                 <small class="mono">{sourceAddress(source)}</small>
@@ -384,9 +402,9 @@
             </div>
 
             {#if activeBanner}
-              <div class="status-banner" role="status">
+              <Callout tone="success">
                 {activeBanner}
-              </div>
+              </Callout>
             {/if}
 
             {#if source.last_sync_status === 'error' && source.last_sync_error}
@@ -412,25 +430,21 @@
                 </div>
 
                 <div class="auto-publish-control">
-                  <button
-                    type="button"
-                    role="switch"
-                    class="switch-track"
-                    class:checked={draft.autoPublish}
-                    aria-checked={draft.autoPublish}
+                  <Switch
+                    class="auto-publish-switch"
+                    checked={draft.autoPublish}
                     aria-label={source.format === 'catalog'
                       ? `Auto-publish verified updates for ${source.name}`
                       : `Auto-publish updates for ${source.name}`}
+                    aria-describedby={`auto-publish-note-${source.id}`}
                     disabled={!canEdit || scheduleAction.key === source.id}
-                    onclick={() => toggleAutoPublish(source)}
-                  >
-                    <span class="switch-knob" aria-hidden="true"></span>
-                  </button>
+                    onChange={() => toggleAutoPublish(source)}
+                  />
                   <div class="auto-publish-copy">
                     <span class="sync-label">
                       {source.format === 'catalog' ? 'Auto-publish verified updates' : 'Auto-publish updates'}
                     </span>
-                    <small>
+                    <small id={`auto-publish-note-${source.id}`}>
                       {source.format === 'catalog'
                         ? 'Publishes automatically when signature and publish date advance'
                         : 'Unsigned external price list — enable only if you trust this URL'}
@@ -483,7 +497,11 @@
               onToggle={() => toggleSnapshots(source.id)}
               onStartPublish={startPublish}
               onSubmitPublish={submitPublish}
-              onCancelPublish={() => (publishId = '')}
+              onCancelPublish={() => {
+                publishId = '';
+                publishEffectiveAt = '';
+                publishOverrides = '';
+              }}
             />
           {/if}
         </article>
@@ -553,21 +571,6 @@
     align-items: center;
     gap: 0.5rem;
   }
-  .format-pill {
-    display: inline-flex;
-    align-items: center;
-    padding: 0.125rem 0.5rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm, 0.25rem);
-    background: var(--surface-subtle);
-    color: var(--foreground-muted);
-    font-size: var(--text-caption);
-    font-weight: 500;
-    line-height: 1.4;
-  }
-  .muted-pill {
-    opacity: 0.8;
-  }
   .source-head small {
     color: var(--foreground-muted);
     font-size: var(--text-caption);
@@ -576,15 +579,6 @@
     display: flex;
     flex-wrap: wrap;
     gap: var(--space-tight);
-  }
-  .status-banner {
-    padding: 0.625rem 0.875rem;
-    border: 1px solid color-mix(in srgb, var(--success) 30%, transparent);
-    border-radius: var(--radius-card);
-    background: var(--success-soft);
-    color: var(--success);
-    font-size: var(--text-body-sm);
-    font-weight: 500;
   }
   .sync-bar {
     display: flex;
@@ -613,11 +607,7 @@
   }
   .sync-field :global(.sync-select) {
     min-width: 10.5rem;
-    padding: 0.375rem 0.625rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-control, 0.5rem);
-    background: var(--surface);
-    color: var(--foreground);
+    border: 1px solid var(--border-field);
     font-size: var(--text-body-sm);
   }
   .auto-publish-control {
@@ -627,6 +617,9 @@
     max-width: 22rem;
     padding-top: 0.125rem;
   }
+  .auto-publish-control :global(.auto-publish-switch) {
+    margin-top: 0.125rem;
+  }
   .auto-publish-copy {
     display: grid;
     gap: 0.125rem;
@@ -635,38 +628,6 @@
     color: var(--foreground-muted);
     font-size: var(--text-caption);
     line-height: 1.35;
-  }
-  .switch-track {
-    position: relative;
-    display: inline-flex;
-    flex-shrink: 0;
-    width: 2.25rem;
-    height: 1.25rem;
-    margin-top: 0.125rem;
-    padding: 0.125rem;
-    border: 0;
-    border-radius: 9999px;
-    background: var(--border);
-    cursor: pointer;
-    transition: background-color 150ms ease;
-  }
-  .switch-track.checked {
-    background: var(--foreground);
-  }
-  .switch-track:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
-  }
-  .switch-knob {
-    width: 1rem;
-    height: 1rem;
-    border-radius: 9999px;
-    background: var(--surface);
-    transform: translateX(0);
-    transition: transform 150ms ease;
-  }
-  .switch-track.checked .switch-knob {
-    transform: translateX(1rem);
   }
   .sync-meta-actions {
     display: grid;

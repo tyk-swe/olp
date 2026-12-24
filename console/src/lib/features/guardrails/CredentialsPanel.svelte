@@ -85,7 +85,7 @@
     updating={false}
     compact
     emptyTitle="No guardrail credentials yet"
-    emptyText="Create a sealed guardrail credential below to authenticate external guardrail services."
+    emptyText="Create an encrypted guardrail credential below to authenticate external guardrail services."
     columns={['Credential', 'Project', { label: 'Actions', hidden: true }]}
   >
     {#snippet row(value)}

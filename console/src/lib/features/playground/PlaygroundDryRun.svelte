@@ -1,10 +1,12 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
+  import FieldError from '#lib/components/FieldError.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import type { PlaygroundState } from './playgroundState.svelte';
 
   let { playground }: { playground: PlaygroundState } = $props();
+  const id = $props.id();
 
   function handleSeedKeydown(event: KeyboardEvent) {
     if (event.key !== 'Enter' || event.isComposing) return;
@@ -50,9 +52,7 @@
       onkeydown={handleSeedKeydown}
     />
   </div>
-  {#if playground.simulationError}<p class="field-error" role="alert">
-      {playground.simulationError}
-    </p>{/if}
+  <FieldError id={`${id}-simulation-error`} message={playground.simulationError} />
   <Button busy={playground.simulation.isPending} onclick={playground.explain}>
     {playground.simulation.isPending ? 'Inspecting…' : 'Inspect plan'}
   </Button>

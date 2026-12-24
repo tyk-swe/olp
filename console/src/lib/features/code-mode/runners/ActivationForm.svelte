@@ -3,6 +3,7 @@
   import { untrack } from 'svelte';
   import InputField from '#lib/components/InputField.svelte';
   import Button from '#lib/components/Button.svelte';
+  import FieldError from '#lib/components/FieldError.svelte';
   import FormActions from '#lib/components/FormActions.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
@@ -137,7 +138,7 @@
           </label>
         {/each}
       </fieldset>
-      {#if action.fieldErrors.models}<p class="field-error" id={errorId}>{action.fieldErrors.models}</p>{/if}
+      <FieldError id={errorId} message={action.fieldErrors.models} />
     {/if}
     {#if onActivated}<p>Billing · Included in my plan. Only select models covered by your subscription.</p>{:else}
       <SelectField

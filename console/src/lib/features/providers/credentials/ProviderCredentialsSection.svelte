@@ -89,7 +89,11 @@
             placeholder="New API key"
           />
         {/if}
-        <Advanced label="External secret reference" open={Boolean(editorView.fieldErrors.externalCredentialReference)}>
+        <Advanced
+          label="External secret reference"
+          open={Boolean(editorView.fieldErrors.externalCredentialReference)}
+          defer={false}
+        >
           <CheckField label="Use an external secret store" bind:checked={useExternal} />
           {#if useExternal}<ExternalReferenceEditor
               bind:value={externalValue}

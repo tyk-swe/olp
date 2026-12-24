@@ -54,7 +54,11 @@
     bind:value={groupMappings}
     onChange={() => onChange?.()}
   />
-  <Advanced label="Edit as JSON" open={mappingsJsonInvalid || Boolean(errors.emailMappings || errors.groupMappings)}>
+  <Advanced
+    defer={false}
+    label="Edit as JSON"
+    open={mappingsJsonInvalid || Boolean(errors.emailMappings || errors.groupMappings)}
+  >
     <JsonField
       label="Email role mappings (JSON)"
       rootType="array"

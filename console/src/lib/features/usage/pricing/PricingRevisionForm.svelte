@@ -1,4 +1,5 @@
 <script lang="ts">
+  import DateTimeField from '#lib/components/DateTimeField.svelte';
   import EntityPicker from '#lib/components/EntityPicker.svelte';
   import FormActions from '#lib/components/FormActions.svelte';
   import FormField from '#lib/components/FormField.svelte';
@@ -93,14 +94,7 @@
     <SelectField label="Operation" options={operationOptions} disabled={!canEdit} bind:value={form.operation} />
     <PriceFields {canEdit} bind:values={form} />
     <InputField label="Currency" required disabled={!canEdit} full bind:value={form.currency} />
-    <InputField
-      label="Effective at"
-      type="datetime-local"
-      required
-      disabled={!canEdit}
-      full
-      bind:value={form.effectiveAt}
-    />
+    <DateTimeField label="Effective at" required disabled={!canEdit} full bind:value={form.effectiveAt} />
   </div>
   <FormActions
     sticky

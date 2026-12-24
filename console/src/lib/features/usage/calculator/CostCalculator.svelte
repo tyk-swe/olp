@@ -1,6 +1,7 @@
 <script lang="ts">
   import { createQuery } from '@tanstack/svelte-query';
   import QueryTable from '#lib/components/QueryTable.svelte';
+  import FieldError from '#lib/components/FieldError.svelte';
   import FormActions from '#lib/components/FormActions.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
@@ -18,6 +19,7 @@
   import { quoteUsage, type PricingQuote } from './quote.js';
   import { providerQueries } from '#lib/domain/providers/api.js';
 
+  const id = $props.id();
   const modes = [
     { value: 'route', label: 'Route' },
     { value: 'usage', label: 'Usage' }
@@ -118,9 +120,7 @@
       </div>
       <FormActions submit="Simulate" busyLabel="Simulating…" busy={routeAction.busy} />
     </form>
-    {#if routeAction.error}<p class="field-error" role="alert">
-        {routeAction.error}
-      </p>{/if}
+    <FieldError id={`${id}-route-error`} message={routeAction.error} />
     {#if routeResult}
       <QueryTable
         emptyText="Select a route and enter usage to compare target costs."
@@ -152,9 +152,7 @@
       busy={quoteAction.busy}
       onSubmit={runQuote}
     />
-    {#if quoteAction.error}<p class="field-error" role="alert">
-        {quoteAction.error}
-      </p>{/if}
+    <FieldError id={`${id}-quote-error`} message={quoteAction.error} />
     {#if quoteResult}
       <dl class="detail-list" aria-label="Quote">
         <dt>Cost</dt>

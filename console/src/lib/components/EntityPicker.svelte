@@ -1,5 +1,6 @@
 <script lang="ts">
   import { tick } from 'svelte';
+  import { SvelteMap } from 'svelte/reactivity';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import type { EntityOption, EntitySource } from './entityOptions.js';
   import InlineQueryError from './InlineQueryError.svelte';
@@ -17,6 +18,9 @@
     disabled = false,
     readonly = false,
     required = false,
+    allowCustom = false,
+    manualLabel,
+    manualPlaceholder: customManualPlaceholder,
     onchange,
     onvalueschange,
     'aria-invalid': invalid,
@@ -34,23 +38,41 @@
     disabled?: boolean;
     readonly?: boolean;
     required?: boolean;
+    allowCustom?: boolean;
+    manualLabel?: string;
+    manualPlaceholder?: string;
     onchange?: (value: string) => void;
     onvalueschange?: (values: string[]) => void;
     'aria-invalid'?: 'true';
     'aria-describedby'?: string;
   } = $props();
 
-  // svelte-ignore state_referenced_locally (an entity picker never changes source after mount)
-  const options = source();
-
+  let activated = $state(false);
   let open = $state(false);
   let manual = $state(false);
   let search = $state('');
+  let debouncedSearch = $state('');
   let activeIndex = $state(-1);
   let container: HTMLDivElement | undefined = $state();
   let inputEl: HTMLInputElement | undefined = $state();
   let manualEl: HTMLInputElement | HTMLTextAreaElement | undefined = $state();
   let suppressFocusOpen = false;
+  const knownOptions = new SvelteMap<string, EntityOption>();
+
+  // svelte-ignore state_referenced_locally (an entity picker never changes source after mount)
+  const options = source({ enabled: () => activated, search: () => debouncedSearch });
+
+  $effect(() => {
+    const trimmed = search.trim();
+    if (!trimmed) {
+      debouncedSearch = '';
+      return;
+    }
+    const timer = setTimeout(() => {
+      debouncedSearch = trimmed;
+    }, 200);
+    return () => clearTimeout(timer);
+  });
 
   const listboxId = $derived(`${id}-listbox`);
   const errorId = $derived(`${id}-picker-error`);
@@ -71,11 +93,31 @@
   }
 
   const allOptions = $derived<EntityOption[]>(options.data ?? []);
-  const optionMap = $derived(new Map(allOptions.map((option) => [option.value, option])));
+  const optionMap = $derived.by(() => {
+    const map = new SvelteMap(knownOptions);
+    for (const option of allOptions) {
+      map.set(option.value, option);
+    }
+    return map;
+  });
 
-  const permissionFallback = $derived(!options.isEnabled && !options.data);
+  const permissionFallback = $derived(
+    options.isAllowed !== undefined ? !options.isAllowed && !options.data : !options.isEnabled && !options.data
+  );
   const errorFallback = $derived(options.isError);
   const showManual = $derived(manual || permissionFallback || errorFallback);
+
+  const isLoading = $derived(
+    activated &&
+      (options.isAllowed ?? true) &&
+      (!options.isEnabled || options.isPending || (Boolean(options.isFetching) && allOptions.length === 0))
+  );
+  const isSearching = $derived(
+    activated &&
+      options.isEnabled &&
+      Boolean(options.serverFiltered) &&
+      (search.trim() !== debouncedSearch || Boolean(options.isFetching))
+  );
 
   const selectedValues = $derived<string[]>(
     multiple ? (values !== undefined ? values : parseDelimited(value)) : value ? [value] : []
@@ -86,6 +128,9 @@
   const filteredOptions = $derived.by(() => {
     const query = search.trim().toLowerCase();
     if (!query) return allOptions;
+    if (options.serverFiltered && search.trim() === debouncedSearch) {
+      return allOptions;
+    }
     return allOptions.filter(
       (option) =>
         option.label.toLowerCase().includes(query) ||
@@ -94,15 +139,26 @@
     );
   });
 
+  $effect(() => {
+    if (!open) return;
+    if (filteredOptions.length === 0) {
+      activeIndex = -1;
+    } else if (activeIndex < 0 || activeIndex >= filteredOptions.length) {
+      const currentIdx = !multiple && value ? filteredOptions.findIndex((o) => o.value === value) : -1;
+      activeIndex = currentIdx >= 0 ? currentIdx : 0;
+    }
+  });
+
   const displayValue = $derived.by(() => {
     if (multiple) return search;
     if (open) return search;
     return selectedOption ? selectedOption.label : value;
   });
 
-  const effectivePlaceholder = $derived(options.isPending ? 'Loading…' : (placeholder ?? emptyLabel));
+  const effectivePlaceholder = $derived(isLoading ? 'Loading…' : (placeholder ?? emptyLabel));
   const manualPlaceholder = $derived(
-    multiple ? (delimiter === '\n' ? 'Paste one ID per line' : 'Paste IDs separated by commas') : 'Paste an ID'
+    customManualPlaceholder ??
+      (multiple ? (delimiter === '\n' ? 'Paste one ID per line' : 'Paste IDs separated by commas') : 'Paste an ID')
   );
 
   const combinedDescribedBy = $derived(
@@ -124,9 +180,17 @@
     }
   }
 
+  function rememberOption(optionValue: string) {
+    const found = optionMap.get(optionValue);
+    if (!found || knownOptions.get(optionValue) === found) return;
+    knownOptions.set(optionValue, found);
+  }
+
   function selectSingle(nextValue: string) {
+    if (nextValue) rememberOption(nextValue);
     value = nextValue;
     search = '';
+    debouncedSearch = '';
     open = false;
     activeIndex = -1;
     onchange?.(nextValue);
@@ -136,9 +200,11 @@
     if (selectedValues.includes(optionValue)) {
       emitMultiple(selectedValues.filter((item) => item !== optionValue));
     } else {
+      rememberOption(optionValue);
       emitMultiple([...selectedValues, optionValue]);
     }
     search = '';
+    debouncedSearch = '';
     activeIndex = filteredOptions.length > 0 ? 0 : -1;
     inputEl?.focus();
   }
@@ -151,17 +217,20 @@
 
   function openDropdown() {
     if (disabled || readonly || showManual) return;
+    activated = true;
     if (!open) {
       open = true;
       search = '';
-      const currentIdx = !multiple && value ? allOptions.findIndex((o) => o.value === value) : -1;
-      activeIndex = currentIdx >= 0 ? currentIdx : allOptions.length > 0 ? 0 : -1;
+      debouncedSearch = '';
+      const currentIdx = !multiple && value ? filteredOptions.findIndex((o) => o.value === value) : -1;
+      activeIndex = currentIdx >= 0 ? currentIdx : filteredOptions.length > 0 ? 0 : -1;
     }
   }
 
   function closeDropdown() {
     open = false;
     search = '';
+    debouncedSearch = '';
     activeIndex = -1;
   }
 
@@ -202,7 +271,7 @@
 
   function handleFocus() {
     if (suppressFocusOpen) return;
-    if (!disabled && !readonly && !showManual && allOptions.length > 0) {
+    if (!disabled && !readonly && !showManual) {
       openDropdown();
     }
   }
@@ -227,6 +296,10 @@
         selectSingle(exact.value);
         return;
       }
+      if (allowCustom) {
+        selectSingle(search.trim());
+        return;
+      }
     }
     closeDropdown();
   }
@@ -234,30 +307,33 @@
   function handleComboboxInput(event: Event & { currentTarget: HTMLInputElement }) {
     if (readonly) return;
     const next = event.currentTarget.value;
+    activated = true;
     search = next;
 
     if (!multiple) {
       if (next === '') {
         value = '';
         onchange?.('');
-      } else if (options.isPending || allOptions.length === 0) {
-        value = next;
-        onchange?.(next);
-        return;
       }
       open = true;
       activeIndex = filteredOptions.length > 0 ? 0 : -1;
-      if (filteredOptions.length === 0) {
+      if (next !== '' && (allowCustom || filteredOptions.length === 0)) {
         value = next;
-        onchange?.(next);
+        if (!isLoading && !isSearching) {
+          onchange?.(next);
+        }
       }
     } else {
-      if (options.isPending || allOptions.length === 0) {
-        emitMultiple(parseDelimited(next));
-        return;
-      }
       open = true;
       activeIndex = filteredOptions.length > 0 ? 0 : -1;
+    }
+  }
+
+  function handleListboxScroll(event: Event & { currentTarget: HTMLUListElement }) {
+    if (!options.hasNextPage || options.isFetchingNextPage || !options.fetchNextPage) return;
+    const el = event.currentTarget;
+    if (el.scrollTop + el.clientHeight >= el.scrollHeight - 24) {
+      void options.fetchNextPage();
     }
   }
 
@@ -379,7 +455,7 @@
               {#if !disabled && !readonly}
                 <button
                   type="button"
-                  class="chip-remove"
+                  class="chip-remove target-hit-area"
                   aria-label={`Remove ${option ? option.label : item}`}
                   onclick={() => removeChip(item)}
                 >
@@ -419,12 +495,12 @@
           aria-activedescendant={open && activeIndex >= 0 && activeIndex < filteredOptions.length
             ? optionId(activeIndex)
             : undefined}
-          aria-busy={options.isPending || undefined}
+          aria-busy={isLoading || isSearching || undefined}
           aria-invalid={invalid}
           aria-describedby={combinedDescribedBy}
           onfocus={handleFocus}
           onclick={() => {
-            if (!open && allOptions.length > 0) openDropdown();
+            if (!open) openDropdown();
           }}
           oninput={handleComboboxInput}
           onkeydown={handleKeyDown}
@@ -477,11 +553,12 @@
           id={listboxId}
           class="picker-listbox"
           role="listbox"
+          aria-multiselectable={multiple || undefined}
           tabindex="-1"
           aria-label={emptyLabel || 'Options'}
-          aria-multiselectable={multiple || undefined}
+          onscroll={handleListboxScroll}
         >
-          {#if options.isPending}
+          {#if isLoading || (isSearching && filteredOptions.length === 0)}
             <li class="picker-empty" role="presentation"><Skeleton inline label="Loading options…" /></li>
           {:else if filteredOptions.length === 0}
             <li class="picker-empty" role="presentation">No matching options</li>
@@ -520,6 +597,19 @@
                 {/if}
               </li>
             {/each}
+            {#if options.hasNextPage && options.fetchNextPage}
+              <li class="picker-load-more" role="presentation">
+                <button
+                  type="button"
+                  class="picker-link"
+                  disabled={options.isFetchingNextPage}
+                  onmousedown={(event) => event.preventDefault()}
+                  onclick={() => options.fetchNextPage?.()}
+                >
+                  {options.isFetchingNextPage ? 'Loading more…' : 'Load more'}
+                </button>
+              </li>
+            {/if}
           {/if}
         </ul>
         <div class="picker-footer">
@@ -531,7 +621,7 @@
               void enterManualMode();
             }}
           >
-            Paste an ID instead
+            {manualLabel ?? 'Paste an ID instead'}
           </button>
         </div>
       </div>
@@ -769,6 +859,11 @@
     font-size: var(--text-control-sm);
   }
 
+  .picker-load-more {
+    padding: 0.375rem 0.75rem;
+    border-top: 1px solid var(--border-hairline);
+  }
+
   .picker-footer {
     padding: 0.4375rem 0.75rem;
     border-top: 1px solid var(--border-hairline);
@@ -776,7 +871,12 @@
   }
 
   .picker-link {
+    display: inline-flex;
+    align-items: center;
+    min-width: var(--target-min);
+    min-height: var(--target-min);
     justify-self: start;
+    margin-block: -0.1875rem;
     padding: 0;
     border: 0;
     background: transparent;

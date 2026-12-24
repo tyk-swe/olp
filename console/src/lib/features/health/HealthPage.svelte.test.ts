@@ -55,7 +55,7 @@ it.each([
   expect(value('Last progress')).toBe(progress);
   expect(value('Queues')).toBe('Unknown');
   expect(value('Worker checkpoint')).toBe('Unknown');
-  expect(value('Unresolved gateway epochs')).toBe('Unknown');
+  expect(value('Unreviewed gateway restarts')).toBe('Unknown');
   expect(value('Pending acknowledgements')).toBe('Unknown');
   expect(value('Pending')).toBe('0');
 });

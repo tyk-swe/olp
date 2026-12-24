@@ -74,6 +74,10 @@ it('renders attempt titles as h3 headings without skipping heading levels', () =
   expect(headings.map((heading) => heading.tagName)).toEqual(['H3', 'H4', 'H5', 'H4']);
   expect(headings[0]?.textContent?.trim()).toContain('Attempt 1');
 
+  const inspection = target.querySelector('section.inspection[aria-label="Effective interaction plan"]');
+  expect(inspection).not.toBeNull();
+  expect(target.querySelector('div.inspection')).toBeNull();
+
   const table = target.querySelector('table');
   expect(table?.querySelector('caption.sr-only')?.textContent).toBe('Effective native fields');
   expect([...(table?.querySelectorAll('thead th') ?? [])].every((th) => th.getAttribute('scope') === 'col')).toBe(true);

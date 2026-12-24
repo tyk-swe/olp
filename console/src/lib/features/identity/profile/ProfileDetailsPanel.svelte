@@ -1,6 +1,7 @@
 <script lang="ts">
   import InputField from '#lib/components/InputField.svelte';
   import Button from '#lib/components/Button.svelte';
+  import FieldError from '#lib/components/FieldError.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
   import { stateTitle } from '#lib/format.js';
   import type { UserProfile } from '#lib/domain/profile/api.js';
@@ -34,9 +35,7 @@
     <dt>Role</dt>
     <dd><StatusBadge label={stateTitle(profile.role)} /></dd>
   </dl>
-  {#if profileError}<p id="profile-error" class="field-error" role="alert">
-      {profileError}
-    </p>{/if}
+  <FieldError id="profile-error" message={profileError} />
   <Button variant="primary" busy={saving} type="submit">
     {saving ? 'Saving…' : 'Save profile'}
   </Button>

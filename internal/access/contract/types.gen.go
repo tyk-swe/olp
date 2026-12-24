@@ -114,10 +114,31 @@ func (e BudgetPolicyCostBasis) Valid() bool {
 	}
 }
 
+// Defines values for BudgetPolicyEnforcementMode.
+const (
+	BudgetPolicyEnforcementModeHard BudgetPolicyEnforcementMode = "hard"
+	BudgetPolicyEnforcementModeSoft BudgetPolicyEnforcementMode = "soft"
+)
+
+// Valid indicates whether the value is a known member of the BudgetPolicyEnforcementMode enum.
+func (e BudgetPolicyEnforcementMode) Valid() bool {
+	switch e {
+	case BudgetPolicyEnforcementModeHard:
+		return true
+	case BudgetPolicyEnforcementModeSoft:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for BudgetSubjectKind.
 const (
-	BudgetSubjectKindApiKey      BudgetSubjectKind = "api_key"
-	BudgetSubjectKindBudgetGroup BudgetSubjectKind = "budget_group"
+	BudgetSubjectKindApiKey       BudgetSubjectKind = "api_key"
+	BudgetSubjectKindBudgetGroup  BudgetSubjectKind = "budget_group"
+	BudgetSubjectKindInstallation BudgetSubjectKind = "installation"
+	BudgetSubjectKindOrganization BudgetSubjectKind = "organization"
+	BudgetSubjectKindProject      BudgetSubjectKind = "project"
 )
 
 // Valid indicates whether the value is a known member of the BudgetSubjectKind enum.
@@ -126,6 +147,12 @@ func (e BudgetSubjectKind) Valid() bool {
 	case BudgetSubjectKindApiKey:
 		return true
 	case BudgetSubjectKindBudgetGroup:
+		return true
+	case BudgetSubjectKindInstallation:
+		return true
+	case BudgetSubjectKindOrganization:
+		return true
+	case BudgetSubjectKindProject:
 		return true
 	default:
 		return false
@@ -951,6 +978,24 @@ func (e EndUserLimitsCostBasis) Valid() bool {
 	case EndUserLimitsCostBasisCharge:
 		return true
 	case EndUserLimitsCostBasisCost:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for EndUserLimitsEnforcementMode.
+const (
+	EndUserLimitsEnforcementModeHard EndUserLimitsEnforcementMode = "hard"
+	EndUserLimitsEnforcementModeSoft EndUserLimitsEnforcementMode = "soft"
+)
+
+// Valid indicates whether the value is a known member of the EndUserLimitsEnforcementMode enum.
+func (e EndUserLimitsEnforcementMode) Valid() bool {
+	switch e {
+	case EndUserLimitsEnforcementModeHard:
+		return true
+	case EndUserLimitsEnforcementModeSoft:
 		return true
 	default:
 		return false
@@ -2709,9 +2754,12 @@ type BillingScope struct {
 // BudgetPolicy Aggregate inference cost caps. Each configured boundary applies independently. Omitted or null dimensions are unlimited.
 type BudgetPolicy struct {
 	// CostBasis Which amount the budget enforces: provider cost (default) or consumer charge.
-	CostBasis        *BudgetPolicyCostBasis    `json:"cost_basis,omitempty"`
-	DailyCostLimit   nullable.Nullable[string] `json:"daily_cost_limit,omitempty"`
-	MonthlyCostLimit nullable.Nullable[string] `json:"monthly_cost_limit,omitempty"`
+	CostBasis      *BudgetPolicyCostBasis    `json:"cost_basis,omitempty"`
+	DailyCostLimit nullable.Nullable[string] `json:"daily_cost_limit,omitempty"`
+
+	// EnforcementMode How cost limits are enforced: hard (default, rejects with HTTP 429) or soft (tracks spend and alerts without blocking).
+	EnforcementMode  *BudgetPolicyEnforcementMode `json:"enforcement_mode,omitempty"`
+	MonthlyCostLimit nullable.Nullable[string]    `json:"monthly_cost_limit,omitempty"`
 
 	// WeeklyCostLimit Optional ISO-Monday weekly cost ceiling. Independent of daily and monthly ceilings; unknown accrued spend fails closed.
 	WeeklyCostLimit nullable.Nullable[string] `json:"weekly_cost_limit,omitempty"`
@@ -2719,6 +2767,9 @@ type BudgetPolicy struct {
 
 // BudgetPolicyCostBasis Which amount the budget enforces: provider cost (default) or consumer charge.
 type BudgetPolicyCostBasis string
+
+// BudgetPolicyEnforcementMode How cost limits are enforced: hard (default, rejects with HTTP 429) or soft (tracks spend and alerts without blocking).
+type BudgetPolicyEnforcementMode string
 
 // BudgetSubjectKind Whose spend a budget.threshold rule watches.
 type BudgetSubjectKind string
@@ -3659,12 +3710,15 @@ type CreateGuardrailRequestOnError string
 // EndUserLimits A complete limit set. Null or omitted dimensions are unlimited.
 type EndUserLimits struct {
 	// CostBasis Which amount the budget enforces: provider cost (default) or consumer charge.
-	CostBasis         *EndUserLimitsCostBasis   `json:"cost_basis,omitempty"`
-	DailyCostLimit    nullable.Nullable[string] `json:"daily_cost_limit,omitempty"`
-	MaxConcurrency    nullable.Nullable[int32]  `json:"max_concurrency,omitempty"`
-	MonthlyCostLimit  nullable.Nullable[string] `json:"monthly_cost_limit,omitempty"`
-	RequestsPerMinute nullable.Nullable[int32]  `json:"requests_per_minute,omitempty"`
-	TokensPerMinute   nullable.Nullable[int64]  `json:"tokens_per_minute,omitempty"`
+	CostBasis      *EndUserLimitsCostBasis   `json:"cost_basis,omitempty"`
+	DailyCostLimit nullable.Nullable[string] `json:"daily_cost_limit,omitempty"`
+
+	// EnforcementMode How cost limits are enforced: hard (default, rejects with HTTP 429) or soft (tracks spend and alerts without blocking).
+	EnforcementMode   *EndUserLimitsEnforcementMode `json:"enforcement_mode,omitempty"`
+	MaxConcurrency    nullable.Nullable[int32]      `json:"max_concurrency,omitempty"`
+	MonthlyCostLimit  nullable.Nullable[string]     `json:"monthly_cost_limit,omitempty"`
+	RequestsPerMinute nullable.Nullable[int32]      `json:"requests_per_minute,omitempty"`
+	TokensPerMinute   nullable.Nullable[int64]      `json:"tokens_per_minute,omitempty"`
 
 	// WeeklyCostLimit Optional ISO-Monday weekly cost ceiling. Independent of daily and monthly ceilings; unknown accrued spend fails closed.
 	WeeklyCostLimit nullable.Nullable[string] `json:"weekly_cost_limit,omitempty"`
@@ -3672,6 +3726,9 @@ type EndUserLimits struct {
 
 // EndUserLimitsCostBasis Which amount the budget enforces: provider cost (default) or consumer charge.
 type EndUserLimitsCostBasis string
+
+// EndUserLimitsEnforcementMode How cost limits are enforced: hard (default, rejects with HTTP 429) or soft (tracks spend and alerts without blocking).
+type EndUserLimitsEnforcementMode string
 
 // ExternalCredentialReference Use a version ID to pin the secret. The aliases latest and AWSCURRENT resolve to the current version when the secret is fetched. Authentication uses process workload identity. References contain no credential values.
 type ExternalCredentialReference struct {

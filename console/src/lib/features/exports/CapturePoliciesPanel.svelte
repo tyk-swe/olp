@@ -6,7 +6,7 @@
   import { confirmAction } from '#lib/components/confirm.js';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
-  import { formatUTCDate, stateTitle } from '#lib/format.js';
+  import { formatDate, stateTitle } from '#lib/format.js';
   import { errorMessage } from '#lib/management/http.js';
   import { useAction, useMutation } from '#lib/editing/action.svelte.js';
   import { guardrailQueries } from '#lib/domain/guardrails/api.js';
@@ -229,7 +229,7 @@
     </td>
     <td>{policy.enabled ? 'Yes' : 'No'}</td>
     <td>
-      {#if policy.expires_at}<time datetime={policy.expires_at}>{formatUTCDate(policy.expires_at)}</time>
+      {#if policy.expires_at}<time datetime={policy.expires_at}>{formatDate(policy.expires_at)}</time>
       {:else}Never{/if}
     </td>
     <td>

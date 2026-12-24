@@ -31,6 +31,7 @@ type KeyPolicy struct {
 	WeeklyCostLimit         *string                `json:"weekly_cost_limit"`
 	ExpiresAt               *time.Time             `json:"expires_at"`
 	CostBasis               string                 `json:"cost_basis,omitempty"`
+	EnforcementMode         string                 `json:"enforcement_mode,omitempty"`
 	AllowProviderState      bool                   `json:"allow_provider_state"`
 	ResponseMetadata        bool                   `json:"response_metadata"`
 	EndUserSource           *string                `json:"end_user_source"`

@@ -192,7 +192,7 @@
     {/if}
   </fieldset>
 
-  <Advanced label="Edit as JSON" open={Boolean(error)}>
+  <Advanced label="Edit as JSON" open={Boolean(error)} defer={false}>
     <JsonField
       label={jsonLabel ?? `${label} (JSON)`}
       rootType="object"
