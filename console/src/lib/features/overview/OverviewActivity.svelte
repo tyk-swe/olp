@@ -20,7 +20,7 @@
   } = $props();
 </script>
 
-<section class="section recent-table stacked-table" aria-labelledby="activity-title">
+<section class="section recent-table" aria-labelledby="activity-title">
   <div class="section-heading">
     <h2 id="activity-title">Recent requests</h2>
     {#if services.limitsEnforced}
@@ -114,28 +114,6 @@
   @media (max-width: 48rem) {
     .recent-table {
       margin-top: 1.25rem;
-    }
-    .recent-table :global(tbody tr) {
-      grid-template-columns: minmax(0, 1fr) fit-content(45%);
-      grid-template-areas: 'route status' 'operation latency' 'started started';
-      gap: 0.125rem 0.75rem;
-    }
-    .route {
-      grid-area: route;
-    }
-    .operation {
-      grid-area: operation;
-    }
-    .status {
-      grid-area: status;
-      justify-self: end;
-    }
-    .latency {
-      grid-area: latency;
-    }
-    .started {
-      grid-area: started;
-      white-space: normal;
     }
   }
 </style>

@@ -12,6 +12,7 @@
     <p class="muted">Observations can lag or be incomplete.</p>
     <ScrollTable label="Overlapping secrets">
       <table class="data-table">
+        <caption class="sr-only">Overlapping secrets</caption>
         <thead>
           <tr>
             <th scope="col">Previous lookup ID</th>

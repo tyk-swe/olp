@@ -92,9 +92,12 @@
       {#if plugin.manifest.profiles?.length}
         <ScrollTable label="Plugin profiles">
           <table class="data-table">
+            <caption class="sr-only">Plugin profiles</caption>
             <thead>
               <tr>
-                <th>Profile</th><th>Label</th><th>Dialect</th><th>Authentication</th><th>Address</th>
+                <th scope="col">Profile</th><th scope="col">Label</th><th scope="col">Dialect</th><th scope="col">
+                  Authentication
+                </th><th scope="col">Address</th>
               </tr>
             </thead>
             <tbody>

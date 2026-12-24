@@ -50,8 +50,16 @@ it('lists each row under the column headings', () => {
     { id: 'b', name: 'Beta' }
   ]);
 
+  expect(target.querySelector('table > caption.sr-only')?.textContent).toBe('Things');
   expect([...target.querySelectorAll('th')].map((cell) => cell.textContent)).toEqual(['Name', 'Count', 'Actions']);
+  expect([...target.querySelectorAll('th')].every((cell) => cell.getAttribute('scope') === 'col')).toBe(true);
   expect(target.querySelector('th:nth-child(2)')?.classList.contains('num')).toBe(true);
   expect(target.querySelector('th:last-child > .sr-only')?.textContent).toBe('Actions');
   expect([...target.querySelectorAll('tbody td')].map((cell) => cell.textContent)).toEqual(['Alpha', 'Beta']);
+});
+
+it('uses an explicit caption when provided', () => {
+  const target = table({ rows: [{ id: 'a', name: 'Alpha' }], caption: 'Configured things' });
+
+  expect(target.querySelector('table > caption.sr-only')?.textContent).toBe('Configured things');
 });

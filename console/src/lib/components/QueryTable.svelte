@@ -88,7 +88,7 @@
     />{/snippet}
   <ScrollTable {label} busy={busy ?? query.isFetching}>
     <table class="data-table">
-      {#if caption}<caption class="sr-only">{caption}</caption>{/if}
+      <caption class="sr-only">{caption ?? label}</caption>
       <thead>
         <tr>
           {#each columns as column, index (index)}

@@ -106,6 +106,7 @@
       {:else}
         <ScrollTable label="Run steps and attempts">
           <table class="data-table">
+            <caption class="sr-only">Run steps and attempts</caption>
             <thead>
               <tr>
                 <th scope="col">Step / tool</th><th scope="col">Attempt</th><th scope="col"> State / outcome </th><th
@@ -167,6 +168,7 @@
       {:else}
         <ScrollTable label="Run approvals">
           <table class="data-table">
+            <caption class="sr-only">Run approvals</caption>
             <thead>
               <tr>
                 <th scope="col">Approval</th><th scope="col">Expires</th><th scope="col"> Consumed </th><th scope="col">

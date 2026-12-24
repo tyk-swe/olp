@@ -149,6 +149,7 @@
   {/snippet}
   <ScrollTable label="Export sinks" busy={sinks.isFetching}>
     <table class="data-table">
+      <caption class="sr-only">Export sinks</caption>
       <thead>
         <tr>
           <th scope="col">Name</th><th scope="col">Type</th><th scope="col">Project</th><th scope="col">Streams</th><th

@@ -157,6 +157,7 @@
   {/snippet}
   <ScrollTable label="Notification destinations" busy={destinations.isFetching}>
     <table class="data-table" bind:this={table}>
+      <caption class="sr-only">Notification destinations</caption>
       <thead>
         <tr>
           <th scope="col">Name</th><th scope="col">Type</th><th scope="col"> URL </th><th scope="col">Project</th><th
