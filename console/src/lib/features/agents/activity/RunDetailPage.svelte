@@ -1,8 +1,10 @@
 <script lang="ts">
+  import EntityName from '#lib/components/EntityName.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
+  import { apiKeyLookup, projectLookup } from '#lib/domain/entityLookup.svelte.js';
   import { formatDate, stateLabel, stateTitle } from '#lib/format.js';
   import { emptyCursorHistory } from '#lib/listing/pagination.js';
   import { resolve } from '$app/paths';
@@ -16,6 +18,8 @@
   const selectedSpanID = $derived(page.url.searchParams.get('span_id'));
   const pagination = $state(emptyCursorHistory());
   const access = useRole();
+  const projects = projectLookup();
+  const apiKeys = apiKeyLookup();
   const run = createQuery(() => agentQueries.run(runID));
   const spans = createQuery(() => agentQueries.runSpans(runID, pagination.cursor));
   const selectedSpan = createQuery(() => ({
@@ -45,9 +49,9 @@
   {#if run.data}
     <dl class="detail-list">
       <dt>Project</dt>
-      <dd><code>{run.data.project_id}</code></dd>
+      <dd><EntityName id={run.data.project_id} lookup={projects} /></dd>
       <dt>API key</dt>
-      <dd><code>{run.data.api_key_id}</code></dd>
+      <dd><EntityName id={run.data.api_key_id} lookup={apiKeys} /></dd>
       <dt>Route revision</dt>
       <dd><code>{run.data.route_revision_id ?? 'None'}</code></dd>
       <dt>Publication revision</dt>

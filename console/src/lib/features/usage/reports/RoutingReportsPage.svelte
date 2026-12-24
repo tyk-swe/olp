@@ -1,14 +1,17 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
+  import EntityName from '#lib/components/EntityName.svelte';
+  import DateTimeField from '#lib/components/DateTimeField.svelte';
   import EntityPicker from '#lib/components/EntityPicker.svelte';
   import FormField from '#lib/components/FormField.svelte';
-  import InputField from '#lib/components/InputField.svelte';
+  import { providerLookup } from '#lib/domain/entityLookup.svelte.js';
   import { projectOptions, routeSlugOptions } from '#lib/domain/options.js';
   import { createQuery, keepPreviousData } from '@tanstack/svelte-query';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
-  import { dateTimeLocalValue, formatInteger } from '#lib/format.js';
+  import { SECTION_COPY, SECTIONS } from '#lib/copy/glossary.js';
+  import { dateTimeLocalValue, formatCost, formatInteger, stateTitle } from '#lib/format.js';
   import { preservedTime, timeOrder } from '#lib/listing/filters.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { defaultUsageState } from './usageState.js';
@@ -33,6 +36,7 @@
   let applied = $state<RoutingReportFilters>({ start: initial.start, end: initial.end });
   const canReadSavings = $derived(access.allows('GET /api/v1/usage/selector-savings'));
   const canReadShadows = $derived(access.allows('GET /api/v1/usage/shadow-experiments'));
+  const providers = providerLookup(() => canReadShadows);
   const savings = createQuery(() => ({
     queryKey: usageKeys.routing('savings', applied),
     queryFn: ({ signal }) => selectorSavings(applied, signal),
@@ -56,11 +60,21 @@
     error = '';
     applied = { start: first, end: last, route: route || undefined, project_id: project || undefined };
   }
+
+  function formatMeasurement(
+    key: (typeof measurements)[number][1],
+    raw: number | string | null | undefined,
+    currency: string | null | undefined
+  ): string {
+    if (raw == null) return 'Unavailable';
+    if (key === 'estimated_cost') return formatCost(String(raw), currency);
+    return formatInteger(raw);
+  }
 </script>
 
 <form class="card form-card" onsubmit={apply}>
-  <InputField label="Start" required type="datetime-local" bind:value={start} />
-  <InputField label="End" required type="datetime-local" bind:value={end} />
+  <DateTimeField label="Start" required bind:value={start} />
+  <DateTimeField label="End" required bind:value={end} />
   <FormField label="Route">
     {#snippet control(attributes)}
       <EntityPicker {...attributes} source={routeSlugOptions} emptyLabel="All routes" bind:value={route} />
@@ -78,20 +92,27 @@
 {#if error}<p class="inline-problem" role="alert">{error}</p>{/if}
 {#if canReadSavings}
   <section class="section" aria-labelledby="selector-savings">
-    <h2 id="selector-savings">Selector savings</h2>
+    <h2 id="selector-savings">{SECTIONS.routingSavings}</h2>
     <QueryTable
-      emptyText="Try a wider interval or change the route filter."
+      emptyText={SECTION_COPY.routingSavings.emptyText}
       query={savings}
       rows={savings.data?.items}
       key={(value) => `${value.route}:${value.selector}`}
-      loading="Loading selector savings…"
+      loading={SECTION_COPY.routingSavings.loading}
       updating={savings.isPlaceholderData}
       busy={savings.isPlaceholderData}
       keepOnRefreshError
-      emptyTitle="No selector comparisons in this interval"
-      label="Selector savings"
-      caption="Selector savings by route"
-      columns={['Route', 'Selector', 'Compared / attempts', 'Estimated cost', 'Baseline cost', 'Savings']}
+      emptyTitle={SECTION_COPY.routingSavings.emptyTitle}
+      label={SECTIONS.routingSavings}
+      caption={SECTION_COPY.routingSavings.caption}
+      columns={[
+        'Route',
+        SECTION_COPY.routingSavings.strategyColumn,
+        'Compared / attempts',
+        'Estimated cost',
+        'Baseline cost',
+        'Savings'
+      ]}
     >
       {#snippet before()}
         <p class="section-help">
@@ -100,18 +121,18 @@
       {/snippet}
       {#snippet row(value)}
         <td>{value.route}</td>
-        <td>{value.selector}</td>
+        <td>{stateTitle(value.selector)}</td>
         <td>
           {formatInteger(value.compared_attempts)} / {formatInteger(value.attempts)}
         </td>
         <td>
-          {value.compared_attempts ? value.estimated_cost : 'Unavailable'}
+          {value.compared_attempts ? formatCost(value.estimated_cost, savings.data?.currency) : 'Unavailable'}
         </td>
         <td>
-          {value.compared_attempts ? value.baseline_cost : 'Unavailable'}
+          {value.compared_attempts ? formatCost(value.baseline_cost, savings.data?.currency) : 'Unavailable'}
         </td>
         <td>
-          {value.compared_attempts ? value.savings : 'Unavailable'}
+          {value.compared_attempts ? formatCost(value.savings, savings.data?.currency) : 'Unavailable'}
         </td>
       {/snippet}
     </QueryTable>
@@ -119,17 +140,17 @@
 {/if}
 {#if canReadShadows}
   <section class="section" aria-labelledby="shadow-comparisons">
-    <h2 id="shadow-comparisons">Shadow comparisons</h2>
+    <h2 id="shadow-comparisons">{SECTION_COPY.routingSavings.shadowHeading}</h2>
     <QueryView
       query={shadows}
-      loading="Loading shadow comparisons…"
+      loading={SECTION_COPY.routingSavings.shadowLoading}
       updating={shadows.isPlaceholderData}
       keepOnRefreshError
       emptyWhen={!shadows.isPlaceholderData && !shadows.data?.items.length}
     >
       {#snippet empty()}
-        <EmptyState title="No shadow comparisons in this interval">
-          Shadow comparisons will appear once mirrored traffic runs during this interval.
+        <EmptyState title={SECTION_COPY.routingSavings.shadowEmptyTitle}>
+          {SECTION_COPY.routingSavings.shadowEmptyText}
         </EmptyState>
       {/snippet}
       <p class="section-help">
@@ -139,7 +160,11 @@
         <article class="comparison">
           <h3>{value.route} · {value.upstream_model}</h3>
           <p class="section-help">
-            {formatInteger(value.pairs)} mirrored pairs · {value.provider_id}
+            {formatInteger(value.pairs)} mirrored pairs · <EntityName
+              id={value.provider_id}
+              lookup={providers}
+              inline
+            />
           </p>
           <QueryTable
             emptyText="Shadow results appear once this route has comparison data."
@@ -152,8 +177,8 @@
           >
             {#snippet row([label, key])}
               <th scope="row">{label}</th>
-              <td>{value.primary[key] ?? 'Unavailable'}</td>
-              <td>{value.shadow[key] ?? 'Unavailable'}</td>
+              <td>{formatMeasurement(key, value.primary[key], shadows.data?.currency)}</td>
+              <td>{formatMeasurement(key, value.shadow[key], shadows.data?.currency)}</td>
             {/snippet}
           </QueryTable>
         </article>

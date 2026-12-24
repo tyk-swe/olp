@@ -1,9 +1,11 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
+  import EntityName from '#lib/components/EntityName.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import QueryError from '#lib/components/QueryError.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
+  import { apiKeyLookup, lookupFrom } from '#lib/domain/entityLookup.svelte.js';
   import { emptyCursorHistory, resetCursor } from '#lib/listing/pagination.js';
   import { formatDate } from '#lib/format.js';
   import { createQuery } from '@tanstack/svelte-query';
@@ -18,6 +20,8 @@
   let applied = $state.raw({ project: initialProject, delegationID: initialDelegationID });
   const pagination = $state(emptyCursorHistory());
   const projects = createQuery(projectQueries.memberships);
+  const projectNames = lookupFrom(projects);
+  const apiKeys = apiKeyLookup();
   const delegations = createQuery(() =>
     agentQueries.delegations(applied.project, pagination.cursor, applied.delegationID)
   );
@@ -63,10 +67,10 @@
 >
   {#snippet row(delegation)}
     <td><code>{delegation.id}</code></td>
-    <td>{projects.data?.find((project) => project.id === delegation.project_id)?.name ?? delegation.project_id}</td>
+    <td><EntityName id={delegation.project_id} lookup={projectNames} /></td>
     <td>
       {#if delegation.member_id}Member <code>{delegation.member_id}</code><br />{/if}API key
-      <code>{delegation.api_key_id}</code>
+      <EntityName id={delegation.api_key_id} lookup={apiKeys} />
     </td>
     <td><code>{delegation.agent_id}</code></td>
     <td>

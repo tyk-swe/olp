@@ -1035,6 +1035,14 @@
             ],
             "description": "Which amount the budget enforces: provider cost (default) or consumer charge."
           },
+          "enforcement_mode": {
+            "type": "string",
+            "enum": [
+              "hard",
+              "soft"
+            ],
+            "description": "How cost limits are enforced: hard (default, rejects with HTTP 429) or soft (tracks spend and alerts without blocking)."
+          },
           "forbid_response_cache": {
             "type": "boolean",
             "description": "Forbid response cache lookup and storage for this key."
@@ -1465,6 +1473,14 @@
             ],
             "description": "Which amount the budget enforces: provider cost (default) or consumer charge."
           },
+          "enforcement_mode": {
+            "type": "string",
+            "enum": [
+              "hard",
+              "soft"
+            ],
+            "description": "How cost limits are enforced: hard (default, rejects with HTTP 429) or soft (tracks spend and alerts without blocking)."
+          },
           "forbid_response_cache": {
             "type": "boolean",
             "description": "Forbid response cache lookup and storage for this key."
@@ -1569,6 +1585,14 @@
               "charge"
             ],
             "description": "Which amount the budget enforces: provider cost (default) or consumer charge."
+          },
+          "enforcement_mode": {
+            "type": "string",
+            "enum": [
+              "hard",
+              "soft"
+            ],
+            "description": "How cost limits are enforced: hard (default, rejects with HTTP 429) or soft (tracks spend and alerts without blocking)."
           }
         },
         "type": "object"
@@ -1855,6 +1879,14 @@
               "charge"
             ],
             "description": "Which amount the budget enforces: provider cost (default) or consumer charge."
+          },
+          "enforcement_mode": {
+            "type": "string",
+            "enum": [
+              "hard",
+              "soft"
+            ],
+            "description": "How cost limits are enforced: hard (default, rejects with HTTP 429) or soft (tracks spend and alerts without blocking)."
           },
           "forbid_response_cache": {
             "type": "boolean",

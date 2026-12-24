@@ -109,7 +109,7 @@
               <code>{model}</code>
               <button
                 type="button"
-                class="chip-remove"
+                class="chip-remove target-hit-area"
                 aria-label={`Remove ${model}`}
                 {disabled}
                 onclick={() => void remove(model, true)}

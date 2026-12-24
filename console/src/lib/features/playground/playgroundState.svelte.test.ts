@@ -3,6 +3,7 @@ import { flushSync, getAllContexts, mount, unmount, type Component } from 'svelt
 import { json, route, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
 import { findControl, mountState, setFieldValue } from '#test/mount.js';
+import { clickButton, mountWithState } from '#test/mount.js';
 import { listRoutes } from '#lib/domain/routes/api.js';
 import { simulateRouting } from '#lib/domain/routes/simulation.js';
 import { continuationVersion } from './browserContinuation';
@@ -10,7 +11,9 @@ import {
   isFirstRequestVerified,
   resetFirstRequestVerification
 } from '#lib/features/overview/setupVerification.svelte.js';
+import PlaygroundComposer from './PlaygroundComposer.svelte';
 import PlaygroundPage from './PlaygroundPage.svelte';
+import RealtimeTrace from './RealtimeTrace.svelte';
 import { PlaygroundState } from './playgroundState.svelte';
 import { playgroundResponse } from './test/fixtures';
 
@@ -330,6 +333,111 @@ describe('playground composer', () => {
     expect(state.audioResult).toEqual({ route: 'whisper-route', format: 'json', text: '{"text":"Hello world"}' });
   });
 
+  it('keeps multi-turn history and sends system, messages, and top_p on follow-up turns', async () => {
+    const requests: Array<Record<string, unknown>> = [];
+    serve(async (request: Request) => {
+      route(request, 'POST', '/api/v1/playground');
+      const body = (await request.json()) as Record<string, unknown>;
+      requests.push(body);
+      const reply = requests.length === 1 ? 'First reply' : 'Second reply';
+      return json(
+        playgroundResponse(reply, { ttft_ms: 140, latency_ms: 620, estimated_cost: '0.0004', currency: 'USD' })
+      );
+    });
+
+    const state = playground();
+    state.model = 'support-chat';
+    state.systemPrompt = 'You are concise.';
+    state.topP = '0.85';
+    state.input = 'First turn';
+
+    await state.submit(submitEvent());
+    expect(state.messages).toEqual([
+      { role: 'user', content: 'First turn' },
+      { role: 'assistant', content: 'First reply' }
+    ]);
+    expect(state.input).toBe('');
+
+    state.input = 'Follow-up turn';
+    await state.submit(submitEvent());
+
+    expect(requests).toHaveLength(2);
+    expect(requests[1]).toMatchObject({
+      model: 'support-chat',
+      system: 'You are concise.',
+      top_p: 0.85,
+      messages: [
+        { role: 'user', content: 'First turn' },
+        { role: 'assistant', content: 'First reply' },
+        { role: 'user', content: 'Follow-up turn' }
+      ]
+    });
+    expect(requests[1]).not.toHaveProperty('input');
+    expect(state.messages).toHaveLength(4);
+  });
+
+  it('executes up to 3 routes concurrently in Compare mode and isolates lane errors', async () => {
+    serve(async (request: Request) => {
+      route(request, 'POST', '/api/v1/playground');
+      const body = (await request.json()) as { model: string; messages: Array<{ role: string; content: string }> };
+      if (body.model === 'broken-route') {
+        return json({ title: 'Upstream timeout', status: 502 }, 502);
+      }
+      if (body.model === 'unpriced-route') {
+        return json(
+          playgroundResponse(`Reply from ${body.model}`, {
+            ttft_ms: 115,
+            latency_ms: 680,
+            provider_model: 'claude-3-5-haiku',
+            estimated_cost: null,
+            usage: { input_tokens: 100, output_tokens: 80, total_tokens: 180 }
+          })
+        );
+      }
+      return json(
+        playgroundResponse(`Reply from ${body.model}`, {
+          ttft_ms: 180,
+          latency_ms: 1120,
+          provider_model: 'gpt-4.1-mini',
+          estimated_cost: '0.0004',
+          currency: 'USD',
+          usage: { input_tokens: 120, output_tokens: 90, total_tokens: 210 }
+        })
+      );
+    });
+
+    const state = playground();
+    state.setViewMode('compare');
+    state.systemPrompt = 'Be concise.';
+    state.topP = '0.9';
+    state.compare.streamEnabled = false;
+    state.compare.lanes[0]!.model = 'support-chat';
+    state.compare.lanes[1]!.model = 'unpriced-route';
+    state.compare.addLane('broken-route');
+    expect(state.compare.lanes).toHaveLength(3);
+    expect(state.compare.canAddLane).toBe(false);
+
+    state.compare.followUpInput = 'Diagnose HTTP 429';
+    await state.compare.submit(submitEvent());
+
+    expect(state.compare.lanes[0]!.messages).toEqual([
+      { role: 'user', content: 'Diagnose HTTP 429' },
+      { role: 'assistant', content: 'Reply from support-chat' }
+    ]);
+    expect(state.compare.lanes[0]!.estimatedCost).toBe('0.0004');
+    expect(state.compare.lanes[0]!.ttftMs).toBe(180);
+
+    expect(state.compare.lanes[1]!.messages).toEqual([
+      { role: 'user', content: 'Diagnose HTTP 429' },
+      { role: 'assistant', content: 'Reply from unpriced-route' }
+    ]);
+    expect(state.compare.lanes[1]!.estimatedCost).toBeNull();
+    expect(state.compare.bestTtft).toBe(115);
+
+    expect(state.compare.lanes[2]!.error).toBeTruthy();
+    expect(state.compare.lanes[2]!.messages).toEqual([{ role: 'user', content: 'Diagnose HTTP 429' }]);
+  });
+
   it('prefills the route slug from initialRoute for both known and unknown routes', () => {
     serve(() => json({}));
     const known = mountState(() => new PlaygroundState(' gpt-4o-prod ')).value;
@@ -350,5 +458,81 @@ describe('playground composer', () => {
     flushSync();
     const input = findControl(mounted.target, 'Route slug', HTMLInputElement);
     expect(input.value).toBe('claude-sonnet-support');
+  });
+
+  it('links operation mismatch and validation errors to failing controls in PlaygroundComposer', async () => {
+    vi.mocked(listRoutes).mockResolvedValue([
+      {
+        id: 'route-1',
+        slug: 'chat-only',
+        state: 'active',
+        latest_revision: { operations: ['generation'], fidelity: { mode: 'standard' } }
+      } as never
+    ]);
+    serve(() => json({}));
+
+    let state!: PlaygroundState;
+    const mounted = mountState(({ target }) => {
+      state = new PlaygroundState('chat-only');
+      const context = getAllContexts();
+      return mount(PlaygroundComposer, { target, context, props: { playground: state } });
+    });
+    onTestFinished(() => unmount(mounted.value));
+
+    await eventually(() => expect(state.selectedRoute?.slug).toBe('chat-only'));
+    state.composer = 'advanced';
+    state.operation = 'embeddings';
+    flushSync();
+
+    const operationSelect = findControl(mounted.target, 'Operation', HTMLSelectElement);
+    expect(operationSelect.getAttribute('aria-invalid')).toBe('true');
+    const opErrorId = operationSelect.getAttribute('aria-describedby')?.split(' ').find(Boolean);
+    expect(opErrorId).toBeTruthy();
+    const opAlert = opErrorId ? mounted.target.querySelector<HTMLElement>(`#${CSS.escape(opErrorId)}`) : null;
+    expect(opAlert?.getAttribute('role')).toBe('alert');
+    expect(opAlert?.textContent).toContain('does not offer this operation');
+
+    state.composer = 'basic';
+    state.model = '';
+    flushSync();
+    await state.submit(submitEvent());
+    flushSync();
+
+    const modelInput = findControl(mounted.target, 'Route slug', HTMLInputElement);
+    expect(modelInput.getAttribute('aria-invalid')).toBe('true');
+    const modelErrorIds = modelInput.getAttribute('aria-describedby')?.split(' ').filter(Boolean) ?? [];
+    const modelAlert = modelErrorIds
+      .map((id) => mounted.target.querySelector<HTMLElement>(`#${CSS.escape(id)}`))
+      .find((el) => el?.getAttribute('role') === 'alert');
+    expect(modelAlert?.textContent).toContain('Enter an active route slug.');
+
+    state.model = 'chat-only';
+    state.input = '';
+    flushSync();
+    await state.submit(submitEvent());
+    flushSync();
+
+    const promptField = findControl(mounted.target, 'Prompt', HTMLTextAreaElement);
+    expect(promptField.getAttribute('aria-invalid')).toBe('true');
+    const promptErrorIds = promptField.getAttribute('aria-describedby')?.split(' ').filter(Boolean) ?? [];
+    const promptAlert = promptErrorIds
+      .map((id) => mounted.target.querySelector<HTMLElement>(`#${CSS.escape(id)}`))
+      .find((el) => el?.getAttribute('role') === 'alert');
+    expect(promptAlert?.textContent).toContain('Enter a prompt.');
+  });
+
+  it('links RealtimeTrace parse errors directly to the Native event JSON textarea without duplicate alerts', () => {
+    const { target } = mountWithState(RealtimeTrace);
+    const textarea = findControl(target, 'Native event JSON', HTMLTextAreaElement);
+    setFieldValue(textarea, '{not json');
+    clickButton(target, 'Inspect event order locally');
+
+    expect(textarea.getAttribute('aria-invalid')).toBe('true');
+    const errorId = textarea.getAttribute('aria-describedby')?.split(' ').find(Boolean);
+    expect(errorId).toBeTruthy();
+    const alert = errorId ? target.querySelector<HTMLElement>(`#${CSS.escape(errorId)}`) : null;
+    expect(alert?.getAttribute('role')).toBe('alert');
+    expect(alert?.textContent?.trim()).toBeTruthy();
+    expect(target.querySelectorAll('[role="alert"]')).toHaveLength(1);
   });
 });

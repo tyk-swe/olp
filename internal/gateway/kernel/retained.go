@@ -58,8 +58,16 @@ func resolvedPin(resolved *pinned.Resolution, err *fault.Error) (*Pin, *routing.
 	return &Pin{Binding: resolved.Binding}, resolved.Route, nil
 }
 
+func (s *Retained) ResolvePinsBatch(ctx context.Context, requests []resources.ResolveRequest) ([]resources.ResolveResult, *fault.Error) {
+	return s.Pins.ResolvePinsBatch(ctx, requests)
+}
+
 func (s *Retained) ResolveResource(ctx context.Context, x *Run, authority authority.Authority, res *resources.Resource, operation string, use pinned.RetainedUse) (*Pin, *routing.Route, *fault.Error) {
 	return resolvedPin(s.Pins.Resolve(ctx, s.pinAccess(x, &authority), res, operation, use))
+}
+
+func (s *Retained) ResolveResourceWithPin(ctx context.Context, x *Run, authority authority.Authority, res *resources.Resource, result resources.ResolveResult, operation string, use pinned.RetainedUse) (*Pin, *routing.Route, *fault.Error) {
+	return resolvedPin(s.Pins.ResolveWithPin(ctx, s.pinAccess(x, &authority), res, result, operation, use))
 }
 
 func (s *Retained) AdmitStoredResponse(ctx context.Context, x *Run, authority authority.Authority, res *resources.Resource, contract *refs.StoredResponseContract, use pinned.RetainedUse) (*Pin, *routing.Route, *fault.Error) {
@@ -68,6 +76,10 @@ func (s *Retained) AdmitStoredResponse(ctx context.Context, x *Run, authority au
 
 func (s *Retained) AdmitDurable(ctx context.Context, x *Run, authority authority.Authority, r *resources.Resource, doc *refs.DurableDocument, operation string, use pinned.RetainedUse) (*Pin, *routing.Route, *fault.Error) {
 	return resolvedPin(s.Pins.Durable(ctx, s.pinAccess(x, &authority), r, doc, operation, use))
+}
+
+func (s *Retained) AdmitDurableWithPin(ctx context.Context, x *Run, authority authority.Authority, r *resources.Resource, doc *refs.DurableDocument, result resources.ResolveResult, operation string, use pinned.RetainedUse) (*Pin, *routing.Route, *fault.Error) {
+	return resolvedPin(s.Pins.DurableWithPin(ctx, s.pinAccess(x, &authority), r, doc, result, operation, use))
 }
 
 func (s *Services) currentView() *routing.View {

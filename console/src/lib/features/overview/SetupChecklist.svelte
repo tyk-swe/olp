@@ -31,7 +31,7 @@
       <p class="muted">{current.permissionNote}</p>
     {/if}
     {#if onExpand}
-      <Button variant="quiet" small onclick={onExpand}>Show checklist</Button>
+      <Button variant="quiet" small data-checklist-toggle="expand" onclick={onExpand}>Show checklist</Button>
     {/if}
   </div>
 {:else}
@@ -41,7 +41,7 @@
       <div class="heading-meta">
         <span class="completion">{progress.completeCount} of {progress.steps.length} complete</span>
         {#if canCollapse && onCollapse}
-          <Button variant="quiet" small onclick={onCollapse}>Hide checklist</Button>
+          <Button variant="quiet" small data-checklist-toggle="collapse" onclick={onCollapse}>Hide checklist</Button>
         {/if}
       </div>
     </div>
@@ -56,15 +56,25 @@
             {/if}
           </span>
           <div>
-            <a
-              href={resolve(step.href)}
-              aria-current={step.current ? 'step' : undefined}
-              class={step === progress.nextStep ? 'button button-primary button-sm' : undefined}
-            >
-              {#if step.complete}<span class="sr-only">Completed, </span>{/if}
-              {step.label}
-              {#if step === progress.nextStep}<NavIcon name="arrow" size={14} />{/if}
-            </a>
+            <div class="step-actions">
+              <a
+                href={resolve(step.href)}
+                aria-current={step.current ? 'step' : undefined}
+                class={step === progress.nextStep ? 'button button-primary button-sm' : undefined}
+              >
+                {#if step.complete}<span class="sr-only">Completed, </span>{/if}
+                {step.label}
+                {#if step === progress.nextStep}<NavIcon name="arrow" size={14} />{/if}
+              </a>
+              {#if index === 0 && !step.complete && progress.canImportLiteLLM}
+                <a
+                  class="button button-secondary button-sm"
+                  href={`${resolve('settings/configuration')}?format=litellm`}
+                >
+                  Import LiteLLM config
+                </a>
+              {/if}
+            </div>
             {#if step.current && step.permissionNote}
               <p>{step.permissionNote}</p>
             {:else if step.current && step.description}
@@ -142,6 +152,12 @@
     border-color: var(--success-soft);
     background: var(--success-soft);
     color: var(--success);
+  }
+  .step-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
   }
   a:not(.button) {
     display: inline-flex;

@@ -1,10 +1,13 @@
 <script lang="ts">
   import StatusBadge from '#lib/components/StatusBadge.svelte';
   import RoutingPreferencesForm from '#lib/features/routes/routing/RoutingPreferencesForm.svelte';
+  import Advanced from '#lib/components/Advanced.svelte';
   import Button from '#lib/components/Button.svelte';
   import CheckField from '#lib/components/CheckField.svelte';
+  import FieldError from '#lib/components/FieldError.svelte';
   import FormActions from '#lib/components/FormActions.svelte';
   import InputField from '#lib/components/InputField.svelte';
+  import NavIcon from '#lib/components/NavIcon.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import TextareaField from '#lib/components/TextareaField.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
@@ -16,9 +19,15 @@
   import { playgroundTemplates } from '#lib/requestTemplates.js';
   import { errorMessage } from '#lib/management/http.js';
   import { isApplePlatform } from '#lib/platform.js';
-  import type { PlaygroundState } from './playgroundState.svelte';
+  import type { PlaygroundState, PlaygroundValidationField } from './playgroundState.svelte';
 
   let { playground }: { playground: PlaygroundState } = $props();
+  const id = $props.id();
+  const validationErrorId = `${id}-validation-error`;
+
+  function errorIdFor(field: PlaygroundValidationField): string | undefined {
+    return playground.validationError && playground.validationField === field ? validationErrorId : undefined;
+  }
 
   const surfaceLocked = $derived(
     (playground.composer === 'advanced' &&
@@ -85,18 +94,14 @@
   />
   {#if playground.composer === 'advanced'}
     <div class="route-grid">
-      <div class="form-field">
-        <label for="playground-operation">Operation</label><SelectField
-          inline
-          label="Operation"
-          id="playground-operation"
-          bind:value={playground.operation}
-          options={operations}
-        />
-        {#if !playground.operationKnown}<small class="field-error" role="alert">
-            The selected route does not offer this operation.
-          </small>{/if}
-      </div>
+      <SelectField
+        label="Operation"
+        id="playground-operation"
+        bind:value={playground.operation}
+        options={operations}
+        error={!playground.operationKnown ? 'The selected route does not offer this operation.' : undefined}
+        externalErrorId={errorIdFor('operation')}
+      />
       <SelectField
         label="Template"
         value={playground.templateKey}
@@ -128,7 +133,8 @@
         list="playground-routes"
         autocomplete="off"
         placeholder="support-chat"
-        aria-describedby="route-status"
+        aria-invalid={errorIdFor('model') ? 'true' : undefined}
+        aria-describedby={errorIdFor('model') ? `route-status ${validationErrorId}` : 'route-status'}
       />
       <datalist id="playground-routes">
         {#each playground.routes.data ?? [] as route (route.id)}
@@ -163,12 +169,12 @@
       {#if clientSurface === 'native'}<option value="native">Native</option>{/if}
     </SelectField>
   </div>
-
   {#if needsPublicKey}
     <div class="public-gateway-panel stack">
       {#if playground.plan.kind === 'native'}
         <SelectField
           label="Registered native dialect"
+          externalErrorId={errorIdFor('nativeDialect')}
           bind:value={
             () => (playground.plan.kind === 'native' ? playground.plan.dialect : playground.nativeDialect),
             (value: string) => {
@@ -183,6 +189,7 @@
           ? 'Inference API key with provider-state permission'
           : 'Inference API key'}
         help="Held only in this tab."
+        externalErrorId={errorIdFor('publicApiKey')}
         bind:value={playground.publicApiKey}
       />
       <small class="gateway-warning" role="status">
@@ -206,7 +213,14 @@
   {#if playground.plan.kind === 'audio'}
     <div class="form-field">
       <label for="translation-file">Audio file</label>
-      <input id="translation-file" type="file" accept="audio/*,.mp4,.webm" bind:files={playground.audioFiles} />
+      <input
+        id="translation-file"
+        type="file"
+        accept="audio/*,.mp4,.webm"
+        bind:files={playground.audioFiles}
+        aria-invalid={errorIdFor('audioFile') ? 'true' : undefined}
+        aria-describedby={errorIdFor('audioFile')}
+      />
     </div>
     <TextareaField
       label="English prompt (optional)"
@@ -230,7 +244,15 @@
       />
     </div>
   {:else if playground.composer === 'basic'}
-    <div class="route-grid">
+    <Advanced label="System prompt" open={Boolean(playground.systemPrompt.trim())}>
+      <TextareaField
+        label="System instructions"
+        bind:value={playground.systemPrompt}
+        rows={3}
+        placeholder="Optional system prompt sent before the conversation…"
+      />
+    </Advanced>
+    <div class="params-grid">
       <InputField
         label="Temperature"
         bind:value={playground.temperature}
@@ -238,6 +260,16 @@
         autocomplete="off"
         placeholder="Provider default"
         hint="0–2"
+        externalErrorId={errorIdFor('temperature')}
+      />
+      <InputField
+        label="Top P"
+        bind:value={playground.topP}
+        inputmode="decimal"
+        autocomplete="off"
+        placeholder="Provider default"
+        hint="0–1"
+        externalErrorId={errorIdFor('topP')}
       />
       <InputField
         label="Max output tokens"
@@ -246,14 +278,70 @@
         autocomplete="off"
         placeholder="Provider default"
         hint="1–1048576"
+        externalErrorId={errorIdFor('maxOutputTokens')}
       />
     </div>
+    {#if playground.messages.length > 0}
+      <div class="thread-section">
+        <div class="thread-head">
+          <span class="thread-title">Conversation thread ({playground.messages.length})</span>
+          <div class="thread-actions">
+            <Button small onclick={() => playground.appendMessage('user', '')}>
+              <NavIcon name="plus" size={13} />
+              Add turn
+            </Button>
+            <Button small variant="quiet" onclick={playground.clearThread}>Clear thread</Button>
+          </div>
+        </div>
+        <div class="thread-list">
+          {#each playground.messages as msg, index (index)}
+            <div class="thread-item" data-testid={`thread-turn-${index}`}>
+              <div class="thread-item-head">
+                <SelectField
+                  inline
+                  label={`Turn ${index + 1} role`}
+                  value={msg.role}
+                  options={[
+                    { value: 'user', label: 'User' },
+                    { value: 'assistant', label: 'Assistant' }
+                  ]}
+                  onchange={(event) => {
+                    const role = event.currentTarget.value;
+                    if (role === 'user' || role === 'assistant' || role === 'system') {
+                      playground.updateMessage(index, { role });
+                    }
+                  }}
+                />
+                <Button
+                  variant="quiet"
+                  icon
+                  small
+                  aria-label={`Remove turn ${index + 1}`}
+                  onclick={() => playground.removeMessage(index)}
+                >
+                  <NavIcon name="close" size={14} />
+                </Button>
+              </div>
+              <TextareaField
+                inline
+                label={`Turn ${index + 1} content`}
+                rows={2}
+                value={msg.content}
+                oninput={(event) => playground.updateMessage(index, { content: event.currentTarget.value })}
+                placeholder="Turn message content…"
+              />
+            </div>
+          {/each}
+        </div>
+      </div>
+    {/if}
     <TextareaField
-      label="Prompt"
+      label={playground.messages.length > 0 ? 'Follow-up prompt' : 'Prompt'}
       bind:value={playground.input}
-      rows={9}
+      rows={playground.messages.length > 0 ? 4 : 9}
       onkeydown={submitShortcut}
-      placeholder="Ask the model something…"
+      placeholder={playground.messages.length > 0 ? 'Send a follow-up turn…' : 'Ask the model something…'}
+      externalErrorId={errorIdFor('input')}
     />
     {#if playground.mode === 'tools'}<TextareaField
         label="Tools JSON"
@@ -262,6 +350,7 @@
         class="mono"
         onkeydown={submitShortcut}
         spellcheck="false"
+        externalErrorId={errorIdFor('toolsJson')}
       />{/if}
     {#if playground.mode === 'structured'}<TextareaField
         label="JSON Schema"
@@ -270,6 +359,7 @@
         class="mono"
         onkeydown={submitShortcut}
         spellcheck="false"
+        externalErrorId={errorIdFor('schemaJson')}
       />{/if}
   {:else}
     <TextareaField
@@ -279,6 +369,7 @@
       class="mono"
       onkeydown={submitShortcut}
       spellcheck="false"
+      externalErrorId={errorIdFor('rawJson')}
       hint={playground.plan.kind === 'composer'
         ? 'Route slug overrides model on standard runs.'
         : 'Route slug binds the request target.'}
@@ -290,6 +381,8 @@
         label="Stream the response"
         bind:checked={() => playground.streamEnabled, (checked) => playground.toggleStream(checked)}
         disabled={playground.streaming}
+        aria-invalid={errorIdFor('stream') ? 'true' : undefined}
+        aria-describedby={errorIdFor('stream')}
       />
       {#if playground.streamEnabled && playground.streamCheck === 'checking'}<small class="inline-status" role="status">
           Checking streaming eligibility…
@@ -301,9 +394,7 @@
         </small>{/if}
     </div>
   {/if}
-  {#if playground.validationError}<p class="field-error" role="alert">
-      {playground.validationError}
-    </p>{/if}
+  <FieldError id={validationErrorId} message={playground.validationError} />
   <RoutingPreferencesForm bind:value={playground.routing} id="playground-routing" disabled={running} />
   <PlaygroundDryRun {playground} />
 
@@ -335,11 +426,64 @@
     gap: var(--space);
     align-items: start;
   }
+  .params-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.75rem;
+    align-items: start;
+  }
+  .thread-section {
+    display: grid;
+    gap: 0.5rem;
+    padding: 0.75rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-field);
+    background: var(--surface-subtle);
+  }
+  .thread-head,
   .label-row {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 0.5rem;
+  }
+  .thread-title {
+    font-size: var(--text-control-sm);
+    font-weight: 600;
+  }
+  .thread-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+  }
+  .thread-list {
+    display: grid;
+    gap: 0.5rem;
+    max-height: 16rem;
+    overflow-y: auto;
+  }
+  .thread-item {
+    display: grid;
+    gap: 0.375rem;
+    padding: 0.5rem;
+    border: 1px solid var(--border-hairline);
+    border-radius: var(--radius-field);
+    background: var(--surface);
+  }
+  .thread-item-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+  .thread-item-head :global(select) {
+    padding: 0.125rem 0.375rem;
+    font-size: var(--text-caption);
+  }
+  .thread-item :global(textarea) {
+    width: 100%;
+    font-size: var(--text-body-sm);
+    resize: vertical;
   }
   .label-row :global(.strict-badge) {
     font-family: var(--font-mono);
@@ -372,7 +516,8 @@
     color: var(--warning);
   }
   @media (max-width: 40rem) {
-    .route-grid {
+    .route-grid,
+    .params-grid {
       grid-template-columns: minmax(0, 1fr);
     }
   }

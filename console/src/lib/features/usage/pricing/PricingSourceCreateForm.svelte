@@ -12,7 +12,8 @@
     ready,
     busy,
     catalog,
-    onSubmit
+    onSubmit,
+    onCancel
   }: {
     name: string;
     format: PricingSourceFormat;
@@ -21,6 +22,7 @@
     busy: boolean;
     catalog: ReferenceCatalog | undefined;
     onSubmit: (event: SubmitEvent) => void;
+    onCancel?: () => void;
   } = $props();
   const formatLabels: Record<PricingSourceFormat, string> = {
     prices: 'Price list (JSON)',
@@ -28,10 +30,9 @@
   };
 </script>
 
-<form class="card stack-card" onsubmit={onSubmit}>
-  <h3>Add pricing source</h3>
+<form class="stack" onsubmit={onSubmit}>
   <fieldset class="form-grid" disabled={busy}>
-    <InputField label="Source name" placeholder="e.g. Production mirror" required bind:value={name} />
+    <InputField label="Source name" placeholder="e.g. Production mirror" required data-autofocus bind:value={name} />
     <SelectField label="Format" options={formatLabels} bind:value={format} />
     <InputField
       label={`Document URL${format === 'catalog' ? ' (optional)' : ''}`}
@@ -47,15 +48,12 @@
       bind:value={url}
     />
   </fieldset>
-  <Button type="submit" variant="primary" disabled={!ready} {busy}>
-    {busy ? 'Creating…' : 'Create pricing source'}
-  </Button>
+  <div class="form-actions">
+    {#if onCancel}
+      <Button disabled={busy} onclick={onCancel}>Cancel</Button>
+    {/if}
+    <Button type="submit" variant="primary" disabled={!ready} {busy}>
+      {busy ? 'Creating…' : 'Create pricing source'}
+    </Button>
+  </div>
 </form>
-
-<style>
-  h3 {
-    margin: 0;
-    font-size: var(--text-title, 0.9375rem);
-    font-weight: 600;
-  }
-</style>

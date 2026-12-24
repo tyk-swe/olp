@@ -135,6 +135,7 @@ func (p *HealthProbe) Interval() time.Duration {
 type Provider struct {
 	metadata      map[string]decodedMetadata
 	capabilitySet map[capabilityKey]bool
+	modelOps      map[string]map[string]struct{}
 	config.Identity[string]
 	config.Options[string]
 	Plugin            *connectors.PluginProfile `json:"plugin,omitempty"`
@@ -210,12 +211,15 @@ type Snapshot struct {
 }
 
 type compiledArtifacts struct {
+	agentPublications    *agentPublicationIndex
 	guardrailIndex       *guardrails.Index
 	mcpTools             map[string]MCPToolsetResolution
 	guardrailEngines     map[string]guardrails.Engines
 	toolGuardrailEngines map[string]guardrails.Engines
 	hasBodyLimits        bool
 	codeRevisions        map[string]codeRevision
+	routeSlugs           []string
+	routeCapabilities    map[string]RouteCapabilities
 }
 
 // Digest returns the SHA-256 of the canonical JSON encoding of the serving
@@ -343,12 +347,14 @@ func (s *Snapshot) compile(retained bool) error {
 	next.compileRoutingCache()
 	next.Guardrails = s.Guardrails.Clone()
 	next.artifacts = compiledArtifacts{}
+	next.compileRouteArtifacts()
 	if err := next.compileGuardrails(); err != nil {
 		return err
 	}
 	if err := next.compileCodeMode(); err != nil {
 		return err
 	}
+	next.compileAgentPublications()
 	next.compileMCP()
 	for _, route := range next.Routes {
 		if route.MaxBodyBytes != nil {

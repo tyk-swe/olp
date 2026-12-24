@@ -26,18 +26,15 @@ import (
 func (s surface) listFiles(w http.ResponseWriter, r *http.Request) {
 	s.listResources(w, r, resourceListSpec{
 		family: wire.File, baseKind: resources.KindFile, strictKind: resources.KindStrictFile,
-		noun: "file", project: s.fileObject,
-		preCheck: func(ctx context.Context, x *kernel.Run, authority keyauthority.Authority, row *resources.Resource) *fault.Error {
+		noun: "file",
+		preCheckOp: func(row *resources.Resource) string {
 			operation := pinned.RetainedFileOperation(row)
 			if operation == "batch" {
-				return nil
+				return ""
 			}
-			if !authority.Policy.AllowProviderState {
-				return refs.ProviderStateForbidden()
-			}
-			_, _, err := s.kernel.Retained.ResolveResource(ctx, x, authority, row, operation, pinned.RetainedHousekeeping)
-			return err
+			return operation
 		},
+		projectPage: s.projectFilePage,
 	})
 }
 
@@ -113,19 +110,14 @@ func (s surface) fileContent(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider address could not be resolved.")
 		}
-		resp, failure := s.kernel.Retained.PinnedDo(ctx, x, p, http.MethodGet, endpoint, nil, "")
-		if failure != nil {
-			if failure.Status == http.StatusNotFound {
-				return fault.NotFoundError("not_found", "No file with this identifier exists for this key.")
-			}
-			return kernel.UpstreamError(failure)
-		}
-		defer func() { _ = resp.Body.Close() }()
-		return s.pinned.DeliverStagedResponse(ctx, w, x, resp, resourcehttp.StagedDownload{
+		return s.pinned.FetchAndDeliverStaged(ctx, w, x, p, endpoint, resourcehttp.StagedDownload{
 			Spool:              s.spool,
 			Filename:           "file-content",
 			DefaultContentType: "application/octet-stream",
 			Label:              "file",
+			NotFound: func() *fault.Error {
+				return fault.NotFoundError("not_found", "No file with this identifier exists for this key.")
+			},
 			ExtraHeaders: func(h http.Header, artifact *staging.Artifact) {
 				if res.Kind == resources.KindStrictFile {
 					h.Set("X-OLP-Content-SHA256", artifact.Digest)

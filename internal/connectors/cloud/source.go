@@ -1,6 +1,8 @@
 package cloud
 
 import (
+	"container/list"
+	"context"
 	"errors"
 	"net/http"
 	"sync"
@@ -12,6 +14,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/platform/egress"
+	"golang.org/x/sync/singleflight"
 )
 
 var ErrUnavailable = connectors.ErrAuthentication
@@ -43,18 +46,25 @@ type Dependencies struct {
 }
 
 type Source struct {
-	getenv           func(string) string
-	metadata         *http.Client
-	public           *http.Client
-	iamEndpoint      string
-	azureCredential  func(Credential) (azcore.TokenCredential, error)
-	applicationOnce  sync.Once
-	application      chan detected
-	googleTokens     cache[*cloudauth.Token]
-	azureCredentials cache[azcore.TokenCredential]
-	azureTokens      cache[azcore.AccessToken]
-	awsProviders     cache[aws.CredentialsProvider]
-	ibmTokens        cache[ibmToken]
+	getenv            func(string) string
+	metadata          *http.Client
+	public            *http.Client
+	iamEndpoint       string
+	azureCredential   func(Credential) (azcore.TokenCredential, error)
+	applicationOnce   sync.Once
+	application       chan detected
+	googleCreds       cache[*cloudauth.Credentials]
+	googleTokens      cache[*cloudauth.Token]
+	azureCredentials  cache[azcore.TokenCredential]
+	azureTokens       cache[azcore.AccessToken]
+	awsProviders      cache[aws.CredentialsProvider]
+	ibmTokens         cache[ibmToken]
+	googleCredFlight  singleflight.Group
+	googleTokenFlight singleflight.Group
+	azureCredFlight   singleflight.Group
+	azureTokenFlight  singleflight.Group
+	awsProviderFlight singleflight.Group
+	ibmTokenFlight    singleflight.Group
 }
 
 func NewSource(d Dependencies) *Source {
@@ -72,25 +82,91 @@ func client(transport http.RoundTripper) *http.Client {
 	}
 }
 
+func doFlight[T any](ctx context.Context, group *singleflight.Group, key Key, fn func(context.Context) (T, error)) (T, error) {
+	if err := ctx.Err(); err != nil {
+		var zero T
+		return zero, ErrUnavailable
+	}
+	ch := group.DoChan(string(key[:]), func() (any, error) {
+		flightCtx, cancel := context.WithTimeout(context.Background(), Timeout)
+		defer cancel()
+		return fn(flightCtx)
+	})
+	select {
+	case res := <-ch:
+		if res.Err != nil {
+			var zero T
+			return zero, res.Err
+		}
+		value, ok := res.Val.(T)
+		if !ok {
+			var zero T
+			return zero, ErrUnavailable
+		}
+		return value, nil
+	case <-ctx.Done():
+		var zero T
+		return zero, ErrUnavailable
+	}
+}
+
+type cacheEntry[V any] struct {
+	key   Key
+	value V
+}
+
 type cache[V any] struct {
 	mu      sync.Mutex
-	entries map[Key]V
+	order   *list.List
+	entries map[Key]*list.Element
 }
 
 func (c *cache[V]) get(key Key) (V, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	value, ok := c.entries[key]
-	return value, ok
+	if c.entries == nil {
+		var zero V
+		return zero, false
+	}
+	elem, ok := c.entries[key]
+	if !ok {
+		var zero V
+		return zero, false
+	}
+	c.order.MoveToFront(elem)
+	entry, ok := elem.Value.(*cacheEntry[V])
+	if !ok {
+		var zero V
+		return zero, false
+	}
+	return entry.value, true
 }
 
 func (c *cache[V]) put(key Key, value V) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.entries == nil || len(c.entries) >= cacheLimit {
-		c.entries = map[Key]V{}
+	if c.entries == nil {
+		c.order = list.New()
+		c.entries = make(map[Key]*list.Element, cacheLimit)
 	}
-	c.entries[key] = value
+	if elem, ok := c.entries[key]; ok {
+		if entry, ok := elem.Value.(*cacheEntry[V]); ok {
+			entry.value = value
+		}
+		c.order.MoveToFront(elem)
+		return
+	}
+	for len(c.entries) >= cacheLimit {
+		oldest := c.order.Back()
+		if oldest == nil {
+			break
+		}
+		c.order.Remove(oldest)
+		if entry, ok := oldest.Value.(*cacheEntry[V]); ok {
+			delete(c.entries, entry.key)
+		}
+	}
+	c.entries[key] = c.order.PushFront(&cacheEntry[V]{key: key, value: value})
 }
 
 func exchangeFailure(err error) error {

@@ -8,18 +8,20 @@
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
+  import Menu from '#lib/components/Menu.svelte';
 
   import { confirmAction } from '#lib/components/confirm.js';
   import { useMutation } from '#lib/editing/action.svelte.js';
 
-  import { cursorPaginationProps } from '#lib/listing/pagination.js';
+  import { cursorPaginationProps, resetCursor } from '#lib/listing/pagination.js';
   import { retiringTargets } from '#lib/features/routes/drafts/routeTargetModel.js';
 
   import { resolve } from '$app/paths';
+  import { untrack } from 'svelte';
   import { createQuery, keepPreviousData, useQueryClient } from '@tanstack/svelte-query';
   import { errorMessage } from '#lib/management/http.js';
   import { listRouteDraftPage, retireRoute } from '#lib/features/routes/api.js';
-  import { listRoutePage, routeKeys, routeQueries, type ActiveRoute } from '#lib/domain/routes/api.js';
+  import { listRoutePage, routeKeys, type ActiveRoute, type RouteListFilters } from '#lib/domain/routes/api.js';
   import { projectOptions } from '#lib/domain/projects/api.js';
   import { getOverview, overviewKeys } from '#lib/features/overview/api.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
@@ -28,10 +30,12 @@
   import { routePublishHandoff } from '#lib/features/routes/routePublishHandoff.svelte.js';
 
   const GLOBAL_PROJECT = '__global__';
+  const INSTALLATION_PROJECT = 'installation';
 
   let { listState = $bindable() }: { listState: RouteListState } = $props();
   const access = useRole();
   const canManage = $derived(access.allows('POST /api/v1/routes'));
+  const canImportLiteLLM = $derived(access.allows('POST /api/v1/configuration/import/litellm'));
   const canCreateKey = $derived(access.allows('POST /api/v1/api-keys'));
   const canTestPlayground = $derived(access.allows('POST /api/v1/playground'));
   const queryClient = useQueryClient();
@@ -61,9 +65,46 @@
     }
     return { label: '', href: '', description: `Route ${published.slug} (revision ${published.revision}) is live.` };
   });
+  let debouncedSearch = $state(untrack(() => listState.search.trim()));
+
+  $effect(() => {
+    const trimmed = listState.search.trim();
+    if (!trimmed) {
+      debouncedSearch = '';
+      return;
+    }
+    const timer = setTimeout(() => {
+      debouncedSearch = trimmed;
+    }, 150);
+    return () => clearTimeout(timer);
+  });
+
+  const activeFilters = $derived<RouteListFilters>({
+    q: debouncedSearch || undefined,
+    status: listState.status === 'all' ? undefined : listState.status,
+    projectId:
+      listState.project === 'all'
+        ? undefined
+        : listState.project === GLOBAL_PROJECT
+          ? INSTALLATION_PROJECT
+          : listState.project
+  });
+
   const filtering = $derived(
-    Boolean(listState.search.trim()) || listState.status !== 'all' || listState.project !== 'all'
+    Boolean(activeFilters.q) || Boolean(activeFilters.status) || Boolean(activeFilters.projectId)
   );
+
+  const filterKey = $derived(
+    JSON.stringify([activeFilters.q ?? '', activeFilters.status ?? '', activeFilters.projectId ?? ''])
+  );
+  let lastFilterKey = untrack(() => filterKey);
+
+  $effect(() => {
+    if (filterKey !== lastFilterKey) {
+      lastFilterKey = filterKey;
+      resetCursor(listState.route);
+    }
+  });
 
   const drafts = createQuery(() => {
     const cursor = listState.draft.cursor;
@@ -75,13 +116,13 @@
   });
   const activeRoutes = createQuery(() => {
     const cursor = listState.route.cursor;
+    const filters = activeFilters;
     return {
-      queryKey: routeKeys.page(cursor),
-      queryFn: ({ signal }) => listRoutePage(cursor, signal),
+      queryKey: routeKeys.page(cursor, filters),
+      queryFn: ({ signal }) => listRoutePage(cursor, signal, filters),
       placeholderData: keepPreviousData
     };
   });
-  const allRoutes = createQuery(() => ({ ...routeQueries.all(), enabled: filtering }));
   const memberships = projectOptions();
 
   const projectFilterOptions = $derived.by(() => {
@@ -89,7 +130,7 @@
     for (const project of memberships.data ?? []) {
       byKey[project.value] = project.label;
     }
-    for (const item of allRoutes.data ?? activeRoutes.data?.items ?? []) {
+    for (const item of activeRoutes.data?.items ?? []) {
       const key = item.project_id ?? item.project_name;
       if (key && !(key in byKey)) {
         byKey[key] = item.project_name ?? key;
@@ -100,24 +141,26 @@
       .map(([value, label]) => ({ value, label }));
   });
 
-  const filteredRoutes = $derived.by(() => {
-    const items = allRoutes.data ?? [];
-    const query = listState.search.trim().toLowerCase();
-    return items.filter((item) => {
-      if (query && !item.slug.toLowerCase().includes(query)) return false;
-      if (listState.status !== 'all' && item.state !== listState.status) return false;
-      if (listState.project === GLOBAL_PROJECT) {
-        if (item.project_id || item.project_name) return false;
-      } else if (listState.project !== 'all') {
-        if (item.project_id !== listState.project && item.project_name !== listState.project) return false;
-      }
-      return true;
-    });
-  });
+  const tableRows = $derived(activeRoutes.data?.items);
+  const tableBusy = $derived(activeRoutes.isPlaceholderData);
 
-  const tableQuery = $derived(filtering ? allRoutes : activeRoutes);
-  const tableRows = $derived(filtering ? filteredRoutes : activeRoutes.data?.items);
-  const tableBusy = $derived(filtering ? allRoutes.isFetching : activeRoutes.isPlaceholderData);
+  const filterResultStatus = $derived.by(() => {
+    if (
+      listState.search.trim() !== debouncedSearch ||
+      !filtering ||
+      activeRoutes.isPending ||
+      activeRoutes.isError ||
+      activeRoutes.isFetching ||
+      activeRoutes.isPlaceholderData
+    ) {
+      return '';
+    }
+    const count = tableRows?.length ?? 0;
+    if (count === 0) return 'No matching routes';
+    if (activeRoutes.data?.nextCursor || listState.route.cursor)
+      return count === 1 ? '1 matching route on this page' : `${count} matching routes on this page`;
+    return count === 1 ? '1 matching route' : `${count} matching routes`;
+  });
 
   async function retire(item: ActiveRoute) {
     if (retiring !== null) return;
@@ -192,19 +235,18 @@
   </label>
 </div>
 <QueryTable
-  query={tableQuery}
+  query={activeRoutes}
   rows={tableRows}
   key={(item) => item.id}
   label="Routes"
   loading="Loading published routes…"
   columns={[
-    'Public slug',
+    { label: 'Public slug', class: 'route-slug-col' },
     'Status',
     'Latest revision',
     'Operations',
     'Targets',
     'Activated',
-    'Created by',
     { label: 'Actions', hidden: true }
   ]}
   emptyTitle={filtering ? 'No matching routes' : 'No published routes'}
@@ -213,23 +255,28 @@
     : 'Create and publish a route to expose an OpenAI-compatible model endpoint.'}
   busy={tableBusy}
   compact
-  emptyWhen={filtering ? !allRoutes.isPending && !filteredRoutes.length : !activeRoutes.data?.items.length}
-  pages={filtering
-    ? undefined
-    : { state: listState.route, next: activeRoutes.data?.nextCursor, label: 'Published route pages' }}
+  resultStatus={filterResultStatus}
+  emptyWhen={!activeRoutes.data?.items.length}
+  pages={{ state: listState.route, next: activeRoutes.data?.nextCursor, label: 'Published route pages' }}
 >
   {#snippet emptyAction()}
     {#if canManage}
       <a class="button button-primary" href={resolve('routes/new')}>New route</a>
     {/if}
+    {#if !filtering && canImportLiteLLM}
+      <a class="button button-secondary" href={`${resolve('settings/configuration')}?format=litellm`}>
+        Import LiteLLM config
+      </a>
+    {/if}
   {/snippet}
   {#snippet row(item)}
     {@const retiringCount = retiringTargets(item.latest_revision.targets)}
-    <td>
+    {@const isActive = item.state === 'active'}
+    <td class="route-slug-col">
       <strong><code>{item.slug}</code></strong><br />
       <small>{item.project_name ?? 'Installation-wide'}</small>
     </td>
-    <td><StatusBadge tone={item.state === 'active' ? 'success' : 'neutral'} label={stateTitle(item.state)} /></td>
+    <td><StatusBadge tone={isActive ? 'success' : 'neutral'} label={stateTitle(item.state)} /></td>
     <td>
       Revision {item.latest_revision.revision}<br />
       <small>{item.revision_count} total</small>
@@ -241,38 +288,42 @@
           label={`${retiringCount} retiring`}
         />{/if}
     </td>
-    <td>{formatDate(item.latest_revision.activated_at)}</td>
-    <td>{item.created_by_email ?? 'A removed account'}</td>
+    <td>
+      {formatDate(item.latest_revision.activated_at)}<br />
+      <small>{item.created_by_email ?? 'A removed account'}</small>
+    </td>
     <td>
       <div class="row-actions">
-        {#if canTestPlayground && item.state === 'active'}
+        {#if isActive && canManage}
+          <a class="button button-secondary button-sm" href={resolve(`routes/${item.id}`)}>Edit</a>
+          <Menu label={`Actions for ${item.slug}`}>
+            {#if canTestPlayground}
+              <a href={`${resolve('playground')}?route=${encodeURIComponent(item.slug)}`}>Test in Playground</a>
+            {/if}
+            <a href={resolve(`routes/new?clone=${encodeURIComponent(item.id)}`)}>Clone</a>
+            <a href={resolve(`routes/${item.id}/revisions`)}>History</a>
+            <hr />
+            <button
+              type="button"
+              class="danger"
+              disabled={retiring !== null || activeRoutes.isPlaceholderData}
+              onclick={() => retire(item)}
+            >
+              {retiring === item.id ? 'Retiring…' : 'Retire'}
+            </button>
+          </Menu>
+        {:else if isActive && canTestPlayground}
           <a
             class="button button-secondary button-sm"
             href={`${resolve('playground')}?route=${encodeURIComponent(item.slug)}`}
           >
             Test in Playground
           </a>
-        {/if}
-        {#if canManage && item.state === 'active'}
-          <a class="button button-secondary button-sm" href={resolve(`routes/${item.id}`)}>Edit</a>
-          <a
-            class="button button-secondary button-sm"
-            href={resolve(`routes/new?clone=${encodeURIComponent(item.id)}`)}
-          >
-            Clone
-          </a>
-        {/if}
-        <a class="button button-secondary button-sm" href={resolve(`routes/${item.id}/revisions`)}> History </a>
-        {#if canManage && item.state === 'active'}
-          <Button
-            variant="danger"
-            small
-            busy={retiring === item.id}
-            disabled={retiring !== null || (!filtering && activeRoutes.isPlaceholderData)}
-            onclick={() => retire(item)}
-          >
-            {retiring === item.id ? 'Retiring…' : 'Retire'}
-          </Button>
+          <Menu label={`Actions for ${item.slug}`}>
+            <a href={resolve(`routes/${item.id}/revisions`)}>History</a>
+          </Menu>
+        {:else}
+          <a class="button button-secondary button-sm" href={resolve(`routes/${item.id}/revisions`)}>History</a>
         {/if}
       </div>
     </td>
@@ -331,10 +382,28 @@
     max-width: 24rem;
   }
 
+  .route-slug-col,
+  :global(.data-table th.route-slug-col) {
+    min-width: 15rem;
+  }
+
+  .route-slug-col code {
+    overflow-wrap: break-word;
+    word-break: normal;
+  }
+
   .row-actions {
     display: flex;
     flex-wrap: nowrap;
+    align-items: center;
     justify-content: flex-end;
     gap: 0.375rem;
+  }
+
+  @media (max-width: 40rem) {
+    .route-slug-col,
+    :global(.data-table th.route-slug-col) {
+      min-width: 0;
+    }
   }
 </style>

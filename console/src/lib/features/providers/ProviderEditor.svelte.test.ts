@@ -80,7 +80,7 @@ it.each([false, true])('toggles eligibility with pending activation set to %s', 
     ['read', 'configure']
   );
   const { target } = mountWithState(ModelsPage, {}, { attach: true });
-  const checkbox = () => target.querySelector<HTMLInputElement>('tbody input[type="checkbox"]');
+  const checkbox = () => target.querySelector<HTMLInputElement>('tbody label.check-field input[type="checkbox"]');
   await eventually(() => expect(checkbox()?.disabled).toBe(false));
   const link = () => target.querySelector('a[href="/routes/new?model=model"]');
   expect(link()).toBeNull();

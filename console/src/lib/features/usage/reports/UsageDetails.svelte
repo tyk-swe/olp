@@ -1,5 +1,6 @@
 <script lang="ts">
   import Advanced from '#lib/components/Advanced.svelte';
+  import { SECTION_COPY } from '#lib/copy/glossary.js';
   import { formatBudget, formatCompact, formatDate, formatInteger, stateTitle } from '#lib/format.js';
   import { budgetStateNote, budgetWindowState } from '#lib/features/access/api-keys/budgetPresentation.js';
   import { currentBudgetLimit } from '#lib/features/budgets/budgetLimit.js';
@@ -112,11 +113,11 @@
       </span>
     </article>
     <article class="card metric-card">
-      <p>Gateway epoch uncertainty</p>
+      <p>{SECTION_COPY.gatewayRestarts.uncertainRestartsLabel}</p>
       <strong class:danger-text={completeness.uncertain_request_metadata_gap_count > 0}>
         {formatCompact(completeness.uncertain_request_metadata_gap_count)}
       </strong>
-      <span>Unclean process epochs with an unknown exact loss count</span>
+      <span>{SECTION_COPY.gatewayRestarts.uncertainRestartsDescription}</span>
     </article>
   </section>
 </Advanced>

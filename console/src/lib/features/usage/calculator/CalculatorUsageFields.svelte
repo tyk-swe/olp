@@ -2,6 +2,7 @@
   import Advanced from '#lib/components/Advanced.svelte';
   import Button from '#lib/components/Button.svelte';
   import CheckField from '#lib/components/CheckField.svelte';
+  import DateTimeField from '#lib/components/DateTimeField.svelte';
   import FormActions from '#lib/components/FormActions.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
@@ -46,7 +47,7 @@
       <InputField {label} inputmode="numeric" bind:value={form.tokens[key]} />
     {/each}
     <InputField label="Media units" inputmode="decimal" bind:value={form.mediaUnits} />
-    <InputField label="Started at" type="datetime-local" bind:value={form.startedAt} />
+    <DateTimeField label="Started at" bind:value={form.startedAt} />
     <SelectField
       label="Consumer project"
       placeholder="Installation card"
@@ -54,7 +55,7 @@
       bind:value={form.projectId}
     />
   </div>
-  <Advanced label="More usage">
+  <Advanced label="More usage" defer={false}>
     <div class="form-grid">
       {#each additionalTokenFields as [key, label] (key)}
         <InputField {label} inputmode="numeric" bind:value={form.tokens[key]} />

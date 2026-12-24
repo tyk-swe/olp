@@ -28,6 +28,9 @@ func (a *Admission) reserveCallerBatch(ctx context.Context, keyID string, bounda
 		return joinBoundaryLeases(boundaries, leases), nil, true
 	}
 	if exceeded, ok := errors.AsType[*limits.ExceededError](err); ok {
+		if boundaries[failIdx].softCost && isCostDimension(exceeded.Dimension) {
+			return nil, nil, false
+		}
 		a.RecordRejection(exceeded.Dimension)
 		return nil, boundaries[failIdx].onExceeded(exceeded), true
 	}
@@ -97,6 +100,24 @@ func (a *Admission) reserveCallerBoundary(ctx context.Context, keyID string, bou
 		return lease, nil
 	}
 	if exceeded, ok := errors.AsType[*limits.ExceededError](err); ok {
+		if boundary.softCost && isCostDimension(exceeded.Dimension) {
+			a.recordSoftExhaustion(exceeded.Dimension, boundary.costOwner)
+			rate := boundary.request.Rate
+			if rate.RequestsPerMinute == nil && rate.TokensPerMinute == nil && rate.MaxConcurrency == nil {
+				return nil, nil
+			}
+			rateOnly := boundary.request
+			rateOnly.Cost = nil
+			rateLease, rateErr := a.limiter.Reserve(decision, rateOnly)
+			if rateErr == nil {
+				return rateLease, nil
+			}
+			if rateExceeded, ok := errors.AsType[*limits.ExceededError](rateErr); ok {
+				a.RecordRejection(rateExceeded.Dimension)
+				return nil, boundary.onExceeded(rateExceeded)
+			}
+			return nil, a.Outage(cmp.Or(boundary.outageKeyID, keyID), false, rateErr)
+		}
 		a.RecordRejection(exceeded.Dimension)
 		return nil, boundary.onExceeded(exceeded)
 	}

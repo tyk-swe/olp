@@ -9,6 +9,8 @@ import {
   formatDay,
   formatInteger,
   formatTime,
+  formatUTCDate,
+  localTimeZoneName,
   shortDigest,
   stateLabel,
   stateTitle,
@@ -35,6 +37,17 @@ describe('date and time presentation', () => {
     expect(new Date(local).valueOf()).toBe(instant.valueOf());
     expect(dateTimeLocalValue(instant.toISOString())).toBe(local);
     expect(dateTimeLocalValue('invalid')).toBe('');
+  });
+
+  it('includes explicit timezone names on formatted timestamps', () => {
+    const instant = '2025-02-10T12:34:00Z';
+    const tz = localTimeZoneName(new Date(instant));
+
+    expect(tz).toBeTruthy();
+    expect(formatDate(instant)).toContain(tz);
+    expect(formatTime(instant)).toContain(tz);
+    expect(formatUTCDate(instant)).toMatch(/UTC$/);
+    expect(formatUTCDate('invalid')).toBe('—');
   });
 });
 

@@ -165,13 +165,47 @@ func TestInvokeStream(t *testing.T) {
 func TestInvokeResponse(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		status int
-		body   string
+		name      string
+		status    int
+		headers   http.Header
+		body      string
+		wantCode  string
+		wantMsg   string
+		forbidSub string
 	}{
-		{200, `{"usage":{"inputTokens":2,"outputTokens":5},"value":"ok"}`},
-		{400, `{"__type":"ns#Invalid","message":"invalid provider-secret"}`},
+		{
+			name:   "OK",
+			status: 200,
+			body:   `{"usage":{"inputTokens":2,"outputTokens":5},"value":"ok"}`,
+		},
+		{
+			name:      "body __type fallback",
+			status:    400,
+			body:      `{"__type":"ns#Invalid","message":"invalid provider-secret"}`,
+			wantCode:  "Invalid",
+			wantMsg:   "invalid [REDACTED]",
+			forbidSub: "ns#",
+		},
+		{
+			name:      "X-Amzn-Errortype coral suffix without __type",
+			status:    400,
+			headers:   http.Header{"X-Amzn-Errortype": {"ValidationException:http://internal.amazon.com/coral/com.amazon.bedrock/"}},
+			body:      `{"message":"Malformed input for provider-secret"}`,
+			wantCode:  "ValidationException",
+			wantMsg:   "Malformed input for [REDACTED]",
+			forbidSub: "internal.amazon.com",
+		},
+		{
+			name:      "X-Amzn-Errortype namespace prefix with capitalized Message",
+			status:    429,
+			headers:   http.Header{"X-Amzn-Errortype": {"com.amazonaws.bedrock#ThrottlingException"}},
+			body:      `{"Message":"Rate exceeded for provider-secret"}`,
+			wantCode:  "ThrottlingException",
+			wantMsg:   "Rate exceeded for [REDACTED]",
+			forbidSub: "com.amazonaws.bedrock#",
+		},
 	} {
-		t.Run(http.StatusText(tc.status), func(t *testing.T) {
+		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			k, pin := localProvider(t, func(w http.ResponseWriter, r *http.Request) {
 				data, err := io.ReadAll(r.Body)
@@ -179,6 +213,11 @@ func TestInvokeResponse(t *testing.T) {
 					t.Errorf("request %s %v", data, err)
 				}
 				w.Header().Set("Content-Type", "application/json")
+				for name, values := range tc.headers {
+					for _, value := range values {
+						w.Header().Add(name, value)
+					}
+				}
 				w.WriteHeader(tc.status)
 				_, _ = io.WriteString(w, tc.body)
 			})
@@ -194,8 +233,13 @@ func TestInvokeResponse(t *testing.T) {
 				if w.Body.String() != tc.body || fact == nil || fact.Usage == nil || fact.Usage.TotalTokens != 7 {
 					t.Fatalf("result %s attempt %+v", w.Body, fact)
 				}
-			} else if !strings.Contains(w.Body.String(), "Invalid") || strings.Contains(w.Body.String(), "ns#") {
-				t.Fatalf("error %s", w.Body)
+				return
+			}
+			if !strings.Contains(w.Body.String(), tc.wantCode) || !strings.Contains(w.Body.String(), tc.wantMsg) || strings.Contains(w.Body.String(), tc.forbidSub) {
+				t.Fatalf("error %s (want code %q, msg %q, forbid %q)", w.Body, tc.wantCode, tc.wantMsg, tc.forbidSub)
+			}
+			if gotHeader := w.Header().Get("X-Amzn-Errortype"); gotHeader != tc.wantCode {
+				t.Fatalf("X-Amzn-Errortype = %q, want %q", gotHeader, tc.wantCode)
 			}
 		})
 	}

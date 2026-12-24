@@ -2,6 +2,7 @@
   import QueryError from '#lib/components/QueryError.svelte';
   import CheckField from '#lib/components/CheckField.svelte';
   import Button from '#lib/components/Button.svelte';
+  import FieldError from '#lib/components/FieldError.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import InputField from '#lib/components/InputField.svelte';
@@ -89,9 +90,7 @@
 </script>
 
 {#snippet problemAt(field: 'scopes' | 'projectIds')}
-  {#if errors[field]}<p class="field-error" id="{id}-{field}">
-      {errors[field]}
-    </p>{/if}
+  <FieldError id={`${id}-${field}`} message={errors[field]} />
 {/snippet}
 
 <form class="token-form stack" onsubmit={create} novalidate>

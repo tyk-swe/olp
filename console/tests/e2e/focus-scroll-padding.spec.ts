@@ -55,11 +55,11 @@ test('sticky dialog actions do not obscure focused controls during keyboard navi
   await page.setViewportSize({ width: 1280, height: 520 });
 
   await page.goto('/guardrails/checks');
-  await page.getByRole('button', { name: 'New check' }).click();
+  await page.locator('.toolbar .page-actions').getByRole('button', { name: 'New check' }).click();
   await expectDialogFocusUnobscured(page, page.getByRole('dialog', { name: 'New check' }));
 
   await page.goto('/guardrails/policies');
-  await page.getByRole('button', { name: 'New policy' }).click();
+  await page.locator('.toolbar .page-actions').getByRole('button', { name: 'New policy' }).click();
   const policyDialog = page.getByRole('dialog', { name: 'New policy' });
   const addGuardrail = policyDialog.getByRole('button', { name: 'Add guardrail' });
   await addGuardrail.click();
@@ -94,7 +94,7 @@ test('sticky first table column does not obscure focused controls in narrow view
         };
       });
 
-    await shell.locator('tbody tr:first-child td:nth-child(2) a').focus();
+    await shell.locator('tbody tr:first-child td:not(:first-child) a').first().focus();
 
     let checked = 0;
     for (let step = 0; step < 4; step++) {

@@ -17,6 +17,7 @@
   import { confirmAction } from '#lib/components/confirm.js';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { useAction } from '#lib/editing/action.svelte.js';
+  import { restoreFocusAfterUnmount } from '#lib/a11y/focusHandoff.js';
   import { formProblem } from '#lib/editing/validation.js';
   import { formatDay } from '#lib/format.js';
   import MemberAccessDialog from './MemberAccessDialog.svelte';
@@ -45,6 +46,14 @@
   const write = useAction();
   let selected = $state<string[]>([]);
   let bulkAction = $state('deactivate');
+  let selectAllEl = $state<HTMLInputElement>();
+  let bulkBarEl = $state<HTMLDivElement>();
+
+  function clearSelection() {
+    const origin = bulkBarEl;
+    selected = [];
+    void restoreFocusAfterUnmount(() => selectAllEl, { origin, preventScroll: true });
+  }
   $effect(() => {
     void pagination.cursor;
     selected = [];
@@ -106,11 +115,14 @@
       ));
     if (!confirmed) return;
     const patch = role ? { role } : { active: bulkAction === 'reactivate' };
+    const origin = bulkBarEl;
+    let clearedSelection = false;
     await write.run(
       () => updateMembers(members, patch),
       async (result) => {
         result.updated.forEach(updateCachedUser);
         selected = result.failed.map(({ user }) => user.id);
+        clearedSelection = selected.length === 0;
         await refreshUserViews();
         if (result.updated.length) notify(`Updated ${result.updated.length} of ${members.length}`);
         if (result.failed.length)
@@ -120,6 +132,9 @@
       },
       { key: 'bulk' }
     );
+    if (clearedSelection && selected.length === 0) {
+      await restoreFocusAfterUnmount(() => selectAllEl, { origin, preventScroll: true });
+    }
   }
 
   async function changeActive(user: User) {
@@ -141,20 +156,23 @@
 </script>
 
 {#snippet selectAllHeader()}
-  <input
-    type="checkbox"
-    aria-label="Select everyone on this page"
-    disabled={locked}
-    checked={Boolean((users.data?.items ?? []).filter((user) => user.id !== viewer?.id).length) &&
-      (users.data?.items ?? []).filter((user) => user.id !== viewer?.id).every((user) => selected.includes(user.id))}
-    onchange={(event) =>
-      (selected = event.currentTarget.checked
-        ? (users.data?.items ?? []).filter((user) => user.id !== viewer?.id).map((user) => user.id)
-        : [])}
-  />
+  <label class="check-target">
+    <input
+      type="checkbox"
+      bind:this={selectAllEl}
+      aria-label="Select everyone on this page"
+      disabled={locked}
+      checked={Boolean((users.data?.items ?? []).filter((user) => user.id !== viewer?.id).length) &&
+        (users.data?.items ?? []).filter((user) => user.id !== viewer?.id).every((user) => selected.includes(user.id))}
+      onchange={(event) =>
+        (selected = event.currentTarget.checked
+          ? (users.data?.items ?? []).filter((user) => user.id !== viewer?.id).map((user) => user.id)
+          : [])}
+    />
+  </label>
 {/snippet}
 
-<FormErrorSummary message={write.error} />
+<FormErrorSummary message={editing ? undefined : write.error} />
 
 <QueryTable
   emptyText="Invite a member to grant access to this workspace."
@@ -190,7 +208,7 @@
 >
   {#snippet before()}
     {#if canManage && selected.length}
-      <div class="bulk-actions" role="region" aria-label="Selected people">
+      <div class="bulk-actions" role="region" aria-label="Selected people" bind:this={bulkBarEl}>
         <strong>{selected.length} selected</strong>
         <SelectField
           inline
@@ -209,19 +227,21 @@
         <Button busy={write.key === 'bulk'} variant="primary" disabled={write.busy} onclick={applyBulk}>
           {write.key === 'bulk' ? 'Applying…' : 'Apply'}
         </Button>
-        <Button variant="quiet" disabled={write.busy} onclick={() => (selected = [])}>Clear</Button>
+        <Button variant="quiet" disabled={write.busy} onclick={clearSelection}>Clear</Button>
       </div>
     {/if}
   {/snippet}
   {#snippet row(user)}
     {#if canManage}<td class="check">
-        <input
-          type="checkbox"
-          aria-label={`Select ${user.display_name}`}
-          value={user.id}
-          bind:group={selected}
-          disabled={user.id === viewer?.id || locked}
-        />
+        <label class="check-target">
+          <input
+            type="checkbox"
+            aria-label={`Select ${user.display_name}`}
+            value={user.id}
+            bind:group={selected}
+            disabled={user.id === viewer?.id || locked}
+          />
+        </label>
       </td>{/if}
     <td>
       <strong>
@@ -242,7 +262,14 @@
     <td class="row-actions">
       <Menu label={`Actions for ${user.display_name}`}>
         {#if canManage && user.id !== viewer?.id}
-          {#if user.active}<button type="button" disabled={locked} onclick={() => (editing = user)}>
+          {#if user.active}<button
+              type="button"
+              disabled={locked}
+              onclick={() => {
+                write.reset();
+                editing = user;
+              }}
+            >
               Change access
             </button>{/if}
           <button type="button" disabled={locked} class:danger={user.active} onclick={() => changeActive(user)}>
@@ -258,7 +285,15 @@
 
 {#if editing}
   {@const user = editing}
-  <MemberAccessDialog {user} onSave={(patch) => saveAccess(user, patch)} onClose={() => (editing = null)} />
+  <MemberAccessDialog
+    {user}
+    error={write.error}
+    onSave={(patch) => saveAccess(user, patch)}
+    onClose={() => {
+      write.reset();
+      editing = null;
+    }}
+  />
 {/if}
 
 <style>

@@ -1,8 +1,8 @@
 <script lang="ts">
-  import { resolve } from '$app/paths';
   import { formatCost, formatDate, formatInteger, statusLabel, statusTone } from '#lib/format.js';
   import type { RequestAttempt } from '#lib/features/usage/history/api.js';
   import CopyButton from '#lib/components/CopyButton.svelte';
+  import EntityLink from '#lib/components/EntityLink.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
   import AttemptRouting from './AttemptRouting.svelte';
 
@@ -37,9 +37,7 @@
   <div class="attempt-heading">
     <div>
       <strong>
-        <a class="provider-link" href={resolve(`providers/${attempt.provider_id}`)}>
-          {attempt.provider_name}
-        </a>
+        <EntityLink kind="provider" id={attempt.provider_id} label={attempt.provider_name} />
       </strong>
       <span class="mono">{attempt.upstream_model}</span>
     </div>
@@ -211,8 +209,17 @@
       <div>
         <dt>Pricing revision</dt>
         <dd class="mono">
-          {attempt.pricing_revision_id ??
-            (attempt.charge_status === 'not_billable' ? 'Not applicable' : 'Not recorded')}
+          {#if attempt.pricing_revision_id}
+            <EntityLink
+              kind="pricing_revision"
+              id={attempt.pricing_revision_id}
+              mono
+              copy
+              copyAriaLabel={`Copy pricing revision ID ${attempt.pricing_revision_id}`}
+            />
+          {:else}
+            {attempt.charge_status === 'not_billable' ? 'Not applicable' : 'Not recorded'}
+          {/if}
         </dd>
       </div>
       <div>
@@ -228,13 +235,34 @@
       <div>
         <dt>Rate card revision</dt>
         <dd class="mono">
-          {attempt.rate_card_revision_id ??
-            (attempt.charge != null && attempt.rate_card_revision_id == null ? 'No card' : 'Not recorded')}
+          {#if attempt.rate_card_revision_id}
+            <EntityLink
+              kind="rate_card_revision"
+              id={attempt.rate_card_revision_id}
+              mono
+              copy
+              copyAriaLabel={`Copy rate card revision ID ${attempt.rate_card_revision_id}`}
+            />
+          {:else}
+            {attempt.charge != null ? 'No card' : 'Not recorded'}
+          {/if}
         </dd>
       </div>
       <div>
         <dt>Discount</dt>
-        <dd class="mono">{attempt.discount_id ?? 'None'}</dd>
+        <dd class="mono">
+          {#if attempt.discount_id}
+            <EntityLink
+              kind="discount"
+              id={attempt.discount_id}
+              mono
+              copy
+              copyAriaLabel={`Copy discount ID ${attempt.discount_id}`}
+            />
+          {:else}
+            None
+          {/if}
+        </dd>
       </div>
     </dl>
   {/if}
@@ -276,16 +304,6 @@
     margin-top: 0.15rem;
     color: var(--foreground-muted);
     font-size: var(--text-caption);
-  }
-  .provider-link {
-    text-decoration: underline;
-    text-decoration-color: var(--border-strong);
-    text-underline-offset: 4px;
-  }
-  @media (hover: hover) {
-    .provider-link:hover {
-      text-decoration-color: currentColor;
-    }
   }
   li > p {
     margin-top: var(--space);

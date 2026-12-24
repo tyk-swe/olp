@@ -1,14 +1,21 @@
 package admin
 
 import (
+	"cmp"
+	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/tyk-swe/olp/internal/access/authz"
 )
 
 func TestEscapeLikePattern(t *testing.T) {
@@ -162,6 +169,244 @@ func TestBulkTransitionDecision(t *testing.T) {
 			err := bulkTransitionDecision(tc.action, tc.key, now)
 			if (err != nil) != tc.wantErr {
 				t.Fatalf("bulkTransitionDecision(%q) error = %v, wantErr %v", tc.action, err, tc.wantErr)
+			}
+		})
+	}
+}
+
+func TestBulkAuditAction(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		action string
+		want   string
+	}{
+		{"pause", pauseKey.event},
+		{"resume", resumeKey.event},
+		{"revoke", auditActionRevoke},
+	}
+	for _, tc := range cases {
+		if got := bulkAuditAction(tc.action); got != tc.want {
+			t.Errorf("bulkAuditAction(%q) = %q, want %q", tc.action, got, tc.want)
+		}
+	}
+}
+
+type bulkFakeRows struct {
+	pgx.Rows
+	data  [][]any
+	index int
+}
+
+func (r *bulkFakeRows) Close()                                       {}
+func (r *bulkFakeRows) Err() error                                   { return nil }
+func (r *bulkFakeRows) CommandTag() pgconn.CommandTag                { return pgconn.CommandTag{} }
+func (r *bulkFakeRows) FieldDescriptions() []pgconn.FieldDescription { return nil }
+func (r *bulkFakeRows) RawValues() [][]byte                          { return nil }
+func (r *bulkFakeRows) Conn() *pgx.Conn                              { return nil }
+func (r *bulkFakeRows) Values() ([]any, error)                       { return r.data[r.index-1], nil }
+func (r *bulkFakeRows) Next() bool {
+	if r.index >= len(r.data) {
+		return false
+	}
+	r.index++
+	return true
+}
+func (r *bulkFakeRows) Scan(dest ...any) error {
+	row := r.data[r.index-1]
+	for i, d := range dest {
+		switch target := d.(type) {
+		case *string:
+			*target = row[i].(string)
+		case **string:
+			if row[i] == nil {
+				*target = nil
+			} else {
+				v := row[i].(string)
+				*target = &v
+			}
+		case **time.Time:
+			if row[i] == nil {
+				*target = nil
+			} else {
+				v := row[i].(time.Time)
+				*target = &v
+			}
+		default:
+			return errors.New("unsupported scan target")
+		}
+	}
+	return nil
+}
+
+type bulkFakeRow struct {
+	values []any
+}
+
+func (r bulkFakeRow) Scan(dest ...any) error {
+	for i, d := range dest {
+		switch target := d.(type) {
+		case *string:
+			*target = r.values[i].(string)
+		case *int64:
+			*target = r.values[i].(int64)
+		default:
+			return errors.New("unsupported scan target")
+		}
+	}
+	return nil
+}
+
+type bulkFakeTx struct {
+	pgx.Tx
+	keys        map[string]storedKey
+	now         time.Time
+	sqls        []string
+	auditInsert int
+	auditArgs   []any
+}
+
+func (f *bulkFakeTx) Query(_ context.Context, sql string, args ...any) (pgx.Rows, error) {
+	f.sqls = append(f.sqls, sql)
+	switch {
+	case strings.Contains(sql, "FROM olp.api_keys WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE"):
+		ids := args[0].([]string)
+		rows := make([][]any, 0, len(ids))
+		for _, id := range ids {
+			k, ok := f.keys[id]
+			if !ok {
+				continue
+			}
+			var rev, paused, exp any
+			if k.revoked != nil {
+				rev = *k.revoked
+			}
+			if k.paused != nil {
+				paused = *k.paused
+			}
+			if k.expires != nil {
+				exp = *k.expires
+			}
+			var proj any
+			if k.project != nil {
+				proj = *k.project
+			}
+			rows = append(rows, []any{k.id, k.etag, k.name, rev, proj, paused, exp})
+		}
+		return &bulkFakeRows{data: rows}, nil
+	case strings.Contains(sql, "UPDATE olp.api_keys AS k") && strings.Contains(sql, "RETURNING k.id::text,k.paused_at"):
+		ids := args[1].([]string)
+		rows := make([][]any, len(ids))
+		for i, id := range ids {
+			rows[i] = []any{id, f.now}
+		}
+		return &bulkFakeRows{data: rows}, nil
+	case strings.Contains(sql, "UPDATE olp.api_keys AS k") && strings.Contains(sql, "RETURNING k.id::text,k.revoked_at"):
+		ids := args[0].([]string)
+		rows := make([][]any, len(ids))
+		for i, id := range ids {
+			rows[i] = []any{id, f.now}
+		}
+		return &bulkFakeRows{data: rows}, nil
+	default:
+		return nil, fmt.Errorf("unexpected Query: %s", sql)
+	}
+}
+
+func (f *bulkFakeTx) QueryRow(_ context.Context, sql string, _ ...any) pgx.Row {
+	f.sqls = append(f.sqls, sql)
+	if strings.Contains(sql, "UPDATE olp.runtime_authority") {
+		return bulkFakeRow{values: []any{uuid.NewString(), int64(42)}}
+	}
+	return bulkFakeRow{}
+}
+
+func (f *bulkFakeTx) Exec(_ context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
+	f.sqls = append(f.sqls, sql)
+	if strings.Contains(sql, "INSERT INTO olp.audit") {
+		f.auditInsert++
+		f.auditArgs = args
+	}
+	return pgconn.CommandTag{}, nil
+}
+
+func TestApplyBulkAPIKeysQueryCountConstant(t *testing.T) {
+	t.Parallel()
+	now := time.Now().UTC().Truncate(time.Second)
+	projA := uuid.NewString()
+	principal := authz.Principal{
+		User:        authz.User{ID: uuid.NewString(), Role: "owner", Active: true},
+		Kind:        "user",
+		AllProjects: true,
+	}
+
+	runBatch := func(t *testing.T, action string, count int) (int, bulkAPIKeysResponse, *bulkFakeTx) {
+		t.Helper()
+		keys := make(map[string]storedKey, count)
+		items := make([]bulkAPIKeyTarget, count)
+		for i := range count {
+			id := uuid.NewString()
+			etag := uuid.NewString()
+			var proj *string
+			if i%2 == 0 {
+				p := projA
+				proj = &p
+			}
+			var paused *time.Time
+			if action == "resume" {
+				ts := now.Add(-time.Minute)
+				paused = &ts
+			}
+			keys[id] = storedKey{id: id, etag: etag, name: fmt.Sprintf("key-%d", i), project: proj, paused: paused}
+			items[i] = bulkAPIKeyTarget{ID: id, ETag: etag}
+		}
+		req := bulkAPIKeysRequest{Action: action, Items: items}
+		sorted := slices.Clone(items)
+		slices.SortFunc(sorted, func(a, b bulkAPIKeyTarget) int { return cmp.Compare(a.ID, b.ID) })
+
+		httpReq := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/v1/api-keys/bulk", nil)
+		tx := &bulkFakeTx{keys: keys, now: now}
+		reply, err := applyBulkAPIKeys(t.Context(), tx, httpReq, principal, req, sorted)
+		if err != nil {
+			t.Fatalf("applyBulkAPIKeys(%s, %d) error: %v", action, count, err)
+		}
+		resp := reply.Body.(bulkAPIKeysResponse)
+		return len(tx.sqls), resp, tx
+	}
+
+	for _, action := range []string{"pause", "resume", "revoke"} {
+		t.Run(action, func(t *testing.T) {
+			oneCount, oneResp, _ := runBatch(t, action, 1)
+			fiftyCount, fiftyResp, fiftyTx := runBatch(t, action, maxBulkAPIKeys)
+
+			if oneCount != fiftyCount {
+				t.Fatalf("%s query count grew from %d (1 key) to %d (%d keys)", action, oneCount, fiftyCount, maxBulkAPIKeys)
+			}
+			if len(oneResp.Succeeded) != 1 || len(fiftyResp.Succeeded) != maxBulkAPIKeys {
+				t.Fatalf("unexpected succeeded counts: 1->%d, 50->%d", len(oneResp.Succeeded), len(fiftyResp.Succeeded))
+			}
+			if fiftyTx.auditInsert != 1 {
+				t.Fatalf("expected 1 batched audit insert, got %d", fiftyTx.auditInsert)
+			}
+			for _, sql := range fiftyTx.sqls {
+				if strings.Contains(sql, "CASE $1::text") {
+					t.Fatalf("unexpected auditResourceProjectSQL fallback query: %s", sql)
+				}
+			}
+			// Verify installation-scoped (nil project_id) and project-scoped entries are both preserved.
+			projectIDs := fiftyTx.auditArgs[9].([]*string)
+			if len(projectIDs) != maxBulkAPIKeys {
+				t.Fatalf("expected %d audit project IDs, got %d", maxBulkAPIKeys, len(projectIDs))
+			}
+			hasNil, hasProj := false, false
+			for _, p := range projectIDs {
+				if p == nil {
+					hasNil = true
+				} else if *p == projA {
+					hasProj = true
+				}
+			}
+			if !hasNil || !hasProj {
+				t.Fatalf("expected both nil (installation-scoped) and project-scoped audit project_ids, got hasNil=%t hasProj=%t", hasNil, hasProj)
 			}
 		})
 	}

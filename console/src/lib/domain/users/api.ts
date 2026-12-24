@@ -1,8 +1,10 @@
 import type { components } from '#lib/management/schema.js';
 import { apiClient } from '#lib/session/client.js';
 import { ifMatch, unwrap, unwrapPage, type CursorPage } from '#lib/management/http.js';
+import { PICKER_PAGE_SIZE } from '#lib/management/pageSizes.js';
 import { collectAll } from '#lib/management/pagination.js';
-import { entityOptions } from '#lib/domain/entityQuery.js';
+import type { EntitySourceParams } from '#lib/components/entityOptions.js';
+import { paginatedEntityOptions } from '#lib/domain/entityQuery.js';
 import { queryOptions } from '@tanstack/svelte-query';
 
 export type User = components['schemas']['UserDetailResponse'];
@@ -41,9 +43,17 @@ export const userQueries = {
     queryOptions({ queryKey: userKeys.page(cursor), queryFn: ({ signal }) => listUserPage(cursor, signal) })
 };
 
-export const personOptions = () =>
-  entityOptions(userQueries.all, 'GET /api/v1/users', (user: User) => ({
-    value: user.id,
-    label: user.display_name || user.email,
-    detail: user.active ? user.email : `${user.email}, deactivated`
-  }));
+export const personOptions = (params?: EntitySourceParams) =>
+  paginatedEntityOptions(
+    {
+      queryKey: () => [...root, 'picker'] as const,
+      queryFn: ({ cursor, signal }) => listUserPage(cursor, signal, PICKER_PAGE_SIZE),
+      route: 'GET /api/v1/users',
+      format: (user: User) => ({
+        value: user.id,
+        label: user.display_name || user.email,
+        detail: user.active ? user.email : `${user.email}, deactivated`
+      })
+    },
+    params
+  );

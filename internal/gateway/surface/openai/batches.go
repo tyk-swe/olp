@@ -23,12 +23,12 @@ import (
 )
 
 type resourceListSpec struct {
-	family     wire.Format
-	baseKind   string
-	strictKind string
-	noun       string
-	preCheck   func(context.Context, *kernel.Run, keyauthority.Authority, *resources.Resource) *fault.Error
-	project    func(context.Context, *resources.Resource) ([]byte, error)
+	family      wire.Format
+	baseKind    string
+	strictKind  string
+	noun        string
+	preCheckOp  func(*resources.Resource) string
+	projectPage func(context.Context, []*resources.Resource, map[string]*refs.DurableDocument) ([]json.RawMessage, error)
 }
 
 func (s surface) listResources(w http.ResponseWriter, r *http.Request, spec resourceListSpec) {
@@ -57,29 +57,81 @@ func (s surface) listResources(w http.ResponseWriter, r *http.Request, spec reso
 	if hasMore {
 		rows = rows[:limit]
 	}
-	items := make([]json.RawMessage, 0, len(rows))
-	ids := make([]string, 0, len(rows))
-	for _, row := range rows {
-		if spec.preCheck != nil {
-			if e := spec.preCheck(r.Context(), x, authority, row); e != nil {
-				s.kernel.Entry.Refuse(x, w, e)
-				return
+
+	var strictIDs []string
+	var pinRequests []resources.ResolveRequest
+	preCheckPinIdx := make(map[int]int)
+	strictPinIdx := make(map[int]int)
+	for i, row := range rows {
+		if spec.preCheckOp != nil {
+			if op := spec.preCheckOp(row); op != "" && authority.Policy.AllowProviderState {
+				preCheckPinIdx[i] = len(pinRequests)
+				pinRequests = append(pinRequests, resources.ResolveRequest{Resource: row, Operation: op})
 			}
 		}
 		if row.Kind == spec.strictKind {
-			_, contract, readErr := s.kernel.Refs.ReadDurable(r.Context(), row.Kind, authority.ID, row.ID)
-			if readErr != nil || s.authorizeDurable(r.Context(), x, authority, row, contract, "batch", pinned.RetainedHousekeeping) != nil {
-				s.kernel.Entry.Refuse(x, w, fault.ServerError(http.StatusServiceUnavailable, "provider_resource_unavailable", "A "+spec.noun+" in this list is unavailable."))
-				return
+			strictIDs = append(strictIDs, row.ID)
+			strictPinIdx[i] = len(pinRequests)
+			pinRequests = append(pinRequests, resources.ResolveRequest{Resource: row, Operation: "batch"})
+		}
+	}
+
+	var durableReads map[string]refs.DurableRead
+	var durableBatchErr error
+	if len(strictIDs) > 0 {
+		durableReads, durableBatchErr = s.kernel.Refs.ReadDurableBatch(r.Context(), spec.strictKind, authority.ID, strictIDs)
+	}
+	var resolvedPins []resources.ResolveResult
+	var pinBatchErr *fault.Error
+	if len(pinRequests) > 0 {
+		resolvedPins, pinBatchErr = s.kernel.Retained.ResolvePinsBatch(r.Context(), pinRequests)
+	}
+
+	contracts := make(map[string]*refs.DurableDocument, len(strictIDs))
+	ids := make([]string, 0, len(rows))
+	for i, row := range rows {
+		if spec.preCheckOp != nil {
+			if op := spec.preCheckOp(row); op != "" {
+				if !authority.Policy.AllowProviderState {
+					s.kernel.Entry.Refuse(x, w, refs.ProviderStateForbidden())
+					return
+				}
+				if pinBatchErr != nil {
+					s.kernel.Entry.Refuse(x, w, pinBatchErr)
+					return
+				}
+				if _, _, err := s.kernel.Retained.ResolveResourceWithPin(r.Context(), x, authority, row, resolvedPins[preCheckPinIdx[i]], op, pinned.RetainedHousekeeping); err != nil {
+					s.kernel.Entry.Refuse(x, w, err)
+					return
+				}
 			}
 		}
-		obj, err := spec.project(r.Context(), row)
-		if err != nil {
-			s.kernel.Entry.Refuse(x, w, fault.ServerError(http.StatusServiceUnavailable, "provider_resource_unavailable", "A "+spec.noun+" in this list could not be projected."))
-			return
+		if row.Kind == spec.strictKind {
+			unavailable := fault.ServerError(http.StatusServiceUnavailable, "provider_resource_unavailable", "A "+spec.noun+" in this list is unavailable.")
+			if durableBatchErr != nil || pinBatchErr != nil {
+				s.kernel.Entry.Refuse(x, w, unavailable)
+				return
+			}
+			read := durableReads[row.ID]
+			if read.Err != nil {
+				s.kernel.Entry.Refuse(x, w, unavailable)
+				return
+			}
+			if read.Document != nil {
+				if _, _, err := s.kernel.Retained.AdmitDurableWithPin(r.Context(), x, authority, row, read.Document, resolvedPins[strictPinIdx[i]], "batch", pinned.RetainedHousekeeping); err != nil {
+					s.kernel.Entry.Refuse(x, w, unavailable)
+					return
+				}
+			}
+			contracts[row.ID] = read.Document
 		}
-		items = append(items, obj)
 		ids = append(ids, row.ID)
+	}
+
+	items, err := spec.projectPage(r.Context(), rows, contracts)
+	if err != nil {
+		s.kernel.Entry.Refuse(x, w, fault.ServerError(http.StatusServiceUnavailable, "provider_resource_unavailable", "A "+spec.noun+" in this list could not be projected."))
+		return
 	}
 	s.kernel.Settle.WriteStateJSON(w, x, listBody(items, ids, hasMore))
 }
@@ -116,7 +168,7 @@ func (s surface) batchCall(w http.ResponseWriter, r *http.Request, use pinned.Re
 func (s surface) listBatches(w http.ResponseWriter, r *http.Request) {
 	s.listResources(w, r, resourceListSpec{
 		family: wire.Batch, baseKind: resources.KindBatch, strictKind: resources.KindStrictBatch,
-		noun: "batch", project: s.batchObject,
+		noun: "batch", projectPage: s.projectBatchPage,
 	})
 }
 

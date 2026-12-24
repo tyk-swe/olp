@@ -1,6 +1,6 @@
 const LOCALE = 'en-US';
 
-const dateTimeFormat = new Intl.DateTimeFormat(LOCALE, { dateStyle: 'medium', timeStyle: 'medium' });
+const dateTimeFormat = new Intl.DateTimeFormat(LOCALE, { dateStyle: 'medium', timeStyle: 'long' });
 // Daily buckets are UTC midnights; formatting locally shifts western time zones back a day.
 const dayFormat = new Intl.DateTimeFormat(LOCALE, { dateStyle: 'medium', timeZone: 'UTC' });
 const utcDateTimeFormat = new Intl.DateTimeFormat(LOCALE, {
@@ -8,7 +8,8 @@ const utcDateTimeFormat = new Intl.DateTimeFormat(LOCALE, {
   timeStyle: 'medium',
   timeZone: 'UTC'
 });
-const timeFormat = new Intl.DateTimeFormat(LOCALE, { timeStyle: 'medium' });
+const timeFormat = new Intl.DateTimeFormat(LOCALE, { timeStyle: 'long' });
+const timeZoneNameFormat = new Intl.DateTimeFormat(LOCALE, { timeZoneName: 'short' });
 const compactFormat = new Intl.NumberFormat(LOCALE, { notation: 'compact', maximumFractionDigits: 1 });
 const integerFormat = new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 0 });
 const signedPercentFormat = new Intl.NumberFormat(LOCALE, {
@@ -53,6 +54,13 @@ export function dateTimeLocalValue(value: Date | string): string {
   if (Number.isNaN(date.valueOf())) return '';
   const local = new Date(date.valueOf() - date.getTimezoneOffset() * 60_000);
   return local.toISOString().slice(0, 16);
+}
+
+export function localTimeZoneName(date: Date = new Date()): string {
+  return (
+    timeZoneNameFormat.formatToParts(date).find((part) => part.type === 'timeZoneName')?.value ??
+    Intl.DateTimeFormat().resolvedOptions().timeZone
+  );
 }
 
 export function formatCompact(value: number | string | null | undefined): string {

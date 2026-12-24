@@ -7,7 +7,7 @@
   import Skeleton from '#lib/components/Skeleton.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
   import TextareaField from '#lib/components/TextareaField.svelte';
-  import { formatInteger, stateLabel, stateTitle } from '#lib/format.js';
+  import { formatCost, formatInteger, stateLabel, stateTitle } from '#lib/format.js';
   import { errorMessage } from '#lib/management/http.js';
   import OperationResult from './OperationResult.svelte';
   import type { PlaygroundState } from './playgroundState.svelte';
@@ -15,6 +15,7 @@
   type Fact = { term: string; value: string; code?: boolean };
 
   let { playground }: { playground: PlaygroundState } = $props();
+  let showRawFrames = $state(false);
 
   const response = $derived(playground.mutation.data);
   const hasResultContent = $derived(
@@ -34,6 +35,58 @@
         : null
   );
   const usageFacts = (term: string, count: number | null | undefined): Fact => ({ term, value: formatInteger(count) });
+  const formatMs = (value: number | null | undefined): string =>
+    value === null || value === undefined ? '—' : `${formatInteger(value)} ms`;
+
+  const metrics = $derived.by(() => {
+    if (playground.streamDone) {
+      const done = playground.streamDone;
+      return {
+        ttftMs: done.ttft_ms ?? null,
+        latencyMs: done.latency_ms ?? null,
+        totalTokens: done.usage?.total_tokens ?? null,
+        cost: formatCost(done.estimated_cost, done.currency ?? 'USD')
+      };
+    }
+    if (response && !playground.mutation.isPending) {
+      return {
+        ttftMs: response.ttft_ms ?? null,
+        latencyMs: response.latency_ms,
+        totalTokens: response.usage?.total_tokens ?? null,
+        cost: formatCost(response.estimated_cost, response.currency ?? 'USD')
+      };
+    }
+    return null;
+  });
+  const lifecycleStatus = $derived.by(() => {
+    if (playground.hasStream) {
+      if (playground.streamProblem) return '';
+      if (playground.streaming) return 'Streaming response…';
+      if (playground.streamDone) return 'Streaming response complete.';
+      return '';
+    }
+    if (playground.mutation.isPending || playground.mutation.isError) return '';
+    if (response) {
+      return hasResultContent ? 'Response complete.' : 'Response complete. No content returned.';
+    }
+    if (
+      playground.publicMode === 'native' &&
+      !playground.publicBusy &&
+      !playground.publicError &&
+      playground.nativeResult
+    ) {
+      return 'Native operation complete.';
+    }
+    if (
+      playground.publicMode === 'audio' &&
+      !playground.publicBusy &&
+      !playground.publicError &&
+      playground.audioResult
+    ) {
+      return 'Audio translation complete.';
+    }
+    return '';
+  });
 </script>
 
 {#snippet block(title: string, value: string, testId?: string)}
@@ -57,33 +110,67 @@
   </dl>
 {/snippet}
 
-<section class="card result stack" aria-labelledby="result-title" aria-live="polite">
+<section class="card result stack" aria-labelledby="result-title">
+  <p class="sr-only" role="status" aria-atomic="true">{lifecycleStatus}</p>
   <div class="result-heading">
     <h2 id="result-title">Result</h2>
-    {#if latencyMs !== null}<StatusBadge tone="success" label={`${latencyMs} ms`} />{/if}
+    <div class="result-heading-controls">
+      {#if playground.hasStream}
+        <label class="raw-toggle">
+          <input type="checkbox" bind:checked={showRawFrames} />
+          <span>Raw frames</span>
+        </label>
+      {/if}
+      {#if (metrics?.latencyMs ?? latencyMs) !== null}
+        <StatusBadge tone="success" label={`${formatInteger(metrics?.latencyMs ?? latencyMs)} ms`} />
+      {/if}
+    </div>
   </div>
+
+  {#if metrics}
+    <div class="metrics-bar mono" data-testid="result-metrics-bar">
+      <span>TTFT {formatMs(metrics.ttftMs)}</span>
+      <span>Latency {formatMs(metrics.latencyMs)}</span>
+      <span>Tokens {formatInteger(metrics.totalTokens)}</span>
+      <span>{metrics.cost}</span>
+    </div>
+  {/if}
+
   {#if playground.hasStream}
     {#if playground.streamProblem}
       <Callout tone="danger">{playground.streamProblem}</Callout>
     {/if}
-    {#if playground.streamText}
+    {#if showRawFrames}
+      {#if playground.streamText}
+        {@render block('Frames', playground.streamText, 'stream-frames')}
+      {/if}
+    {:else if playground.streamAssistantText}
+      {@render block('Text', playground.streamAssistantText, 'stream-text')}
+    {:else if playground.streamText && !playground.streaming}
       {@render block('Frames', playground.streamText, 'stream-frames')}
     {/if}
     {#if playground.streaming}
-      {#if playground.streamText}
-        <p class="inline-status" role="status">Streaming response…</p>
+      {#if playground.streamAssistantText || playground.streamText}
+        <p class="inline-status">Streaming response…</p>
       {:else}
-        <Skeleton label="Streaming response…" />
+        <div aria-hidden="true">
+          <Skeleton label="Streaming response…" />
+        </div>
       {/if}
     {/if}
     {#if playground.streamDone}
-      {@const { id, model, usage } = playground.streamDone}
+      {@const done = playground.streamDone}
       {@render facts([
-        { term: 'Response ID', value: id ?? 'Not reported', code: true },
-        { term: 'Route', value: model ?? 'Not reported' },
-        usageFacts('Input tokens', usage?.input_tokens),
-        usageFacts('Output tokens', usage?.output_tokens),
-        usageFacts('Total tokens', usage?.total_tokens)
+        { term: 'Response ID', value: done.id ?? 'Not reported', code: true },
+        { term: 'Route', value: done.model ?? 'Not reported' },
+        { term: 'Provider model', value: done.provider_model ?? 'Not reported' },
+        { term: 'Finish reason', value: done.finish_reason ? stateTitle(done.finish_reason) : 'Not reported' },
+        { term: 'TTFT', value: formatMs(done.ttft_ms) },
+        { term: 'Latency', value: formatMs(done.latency_ms) },
+        { term: 'Estimated cost', value: formatCost(done.estimated_cost, done.currency ?? 'USD') },
+        usageFacts('Input tokens', done.usage?.input_tokens),
+        usageFacts('Output tokens', done.usage?.output_tokens),
+        usageFacts('Total tokens', done.usage?.total_tokens)
       ])}
     {/if}
   {:else if playground.mutation.isPending}
@@ -94,11 +181,9 @@
     </Callout>
   {:else if response}
     {#if response.refusal}
-      <div role="alert">
-        <Callout tone="warning" title="The model refused this request">
-          <p>{response.refusal}</p>
-        </Callout>
-      </div>
+      <Callout tone="warning" title="The model refused this request" live="assertive">
+        <p>{response.refusal}</p>
+      </Callout>
     {/if}
     {#if !hasResultContent}
       <EmptyState title="No content returned">
@@ -127,6 +212,8 @@
       { term: 'Route', value: response.model },
       { term: 'Provider model', value: response.provider_model ?? 'Not reported' },
       { term: 'Finish reason', value: response.finish_reason ? stateTitle(response.finish_reason) : 'Not reported' },
+      { term: 'TTFT', value: formatMs(response.ttft_ms) },
+      { term: 'Estimated cost', value: formatCost(response.estimated_cost, response.currency ?? 'USD') },
       usageFacts('Input tokens', response.usage?.input_tokens),
       usageFacts('Cached input tokens', response.usage?.cached_input_tokens),
       usageFacts('Output tokens', response.usage?.output_tokens),
@@ -168,23 +255,21 @@
       <Callout tone="danger">{playground.publicError}</Callout>
     {/if}
     {#if playground.strictPending && !playground.publicBusy}
-      <div role="status">
-        <Callout tone="warning">
-          The request may have reached the provider. Recover the same submission to check for a committed delivery.
-          Starting a new one would be new inference.
-          {#snippet actions()}
-            <Button small onclick={playground.recoverStrict} disabled={!playground.publicApiKey.trim()}>
-              Recover committed delivery
-            </Button>
-          {/snippet}
-        </Callout>
-      </div>
+      <Callout tone="warning" live="polite">
+        The request may have reached the provider. Recover the same submission to check for a committed delivery.
+        Starting a new one would be new inference.
+        {#snippet actions()}
+          <Button small onclick={playground.recoverStrict} disabled={!playground.publicApiKey.trim()}>
+            Recover committed delivery
+          </Button>
+        {/snippet}
+      </Callout>
     {/if}
     {#if playground.publicBusy === 'strict-first' || (playground.publicBusy === 'strict-recover' && !playground.strictActiveTurn)}
       <Skeleton label="Waiting for ready continuation…" />
     {/if}
     {#if playground.strictTurns.length > 1}
-      <div class="branches" aria-label="Ready continuation branches">
+      <div class="branches" role="group" aria-label="Ready continuation branches">
         {#each playground.strictTurns as turn, index (turn.submission)}
           <Button
             small
@@ -287,6 +372,34 @@
     align-items: center;
     justify-content: space-between;
     gap: 0.75rem;
+  }
+  .result-heading-controls {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+  }
+  .raw-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    color: var(--foreground-muted);
+    font-size: var(--text-caption);
+    cursor: pointer;
+    user-select: none;
+  }
+  .metrics-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem 1rem;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--border-hairline);
+    border-radius: var(--radius-field);
+    background: var(--surface-subtle);
+    color: var(--foreground-muted);
+    font-size: var(--text-caption);
+    font-variant-numeric: tabular-nums;
   }
   h2 {
     font-size: var(--text-body);

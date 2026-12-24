@@ -1,13 +1,13 @@
 <script lang="ts">
   import CheckField from '#lib/components/CheckField.svelte';
-  import JsonField from '#lib/components/JsonField.svelte';
+  import FieldError from '#lib/components/FieldError.svelte';
   import TextareaField from '#lib/components/TextareaField.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import { FIELDS } from '#lib/copy/glossary.js';
   import type { FieldErrors } from '#lib/editing/validation.js';
   import { SIGNATURE_ALGORITHMS } from '#lib/management/enums.js';
-  import { defaultIssuerMappings } from './api';
   import type { IssuerDraft, IssuerField } from './issuerDraft';
+  import WorkloadMappingEditor from './WorkloadMappingEditor.svelte';
 
   let {
     draft = $bindable(),
@@ -49,9 +49,7 @@
         />
         {alg}
       </label>{/each}
-    {#if errors.algorithms}<p class="field-error" id="{id}-algorithms">
-        {errors.algorithms}
-      </p>{/if}
+    <FieldError id={`${id}-algorithms`} message={errors.algorithms} />
   </fieldset>
   <InputField
     label="Maximum token lifetime (seconds)"
@@ -62,16 +60,7 @@
     required
   />
   <TextareaField label="Disabled signing key IDs (one per line)" bind:value={draft.disabledKeys} rows={2} />
-  <JsonField
-    label={FIELDS.claimMappings.label}
-    rootType="array"
-    required
-    rows={17}
-    hint={FIELDS.claimMappings.hint}
-    template={() => JSON.stringify(defaultIssuerMappings, null, 2)}
-    error={errors.mappings}
-    bind:value={draft.mappings}
-  />
+  <WorkloadMappingEditor bind:value={draft.mappings} {disabled} error={errors.mappings} />
 </fieldset>
 
 <style>
@@ -91,7 +80,7 @@
     font-weight: 500;
   }
 
-  .algorithms .field-error {
+  .algorithms :global(.field-error) {
     flex-basis: 100%;
   }
 </style>

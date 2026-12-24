@@ -45,7 +45,7 @@ export const SETTINGS: NavigationItem = item('Settings', 'settings', 'settings',
     tab('Sign-in & security', 'settings/security', 'GET /api/v1/settings'),
     tab('Data retention', 'settings/retention', 'GET /api/v1/settings'),
     tab('Default routing', 'settings/routing', 'GET /api/v1/settings'),
-    tab('Import & export', 'settings/configuration', 'GET /api/v1/configuration/export')
+    tab(SECTIONS.configurationImportExport, 'settings/configuration', 'GET /api/v1/configuration/export')
   ]
 });
 
@@ -97,7 +97,7 @@ export const NAVIGATION_SECTIONS: readonly NavigationSection[] = [
         tabs: [
           tab(SECTIONS.telemetryExports, 'exports/telemetry', 'GET /api/v1/observability/sinks'),
           tab('Prompt capture', 'exports/capture', 'GET /api/v1/observability/capture-policies'),
-          tab('Signed usage records', 'exports/signed', 'GET /api/v1/sinks')
+          tab(SECTIONS.signedUsageRecords, 'exports/signed', 'GET /api/v1/sinks')
         ]
       }),
       item('Media jobs', 'media-jobs', 'media', { route: 'GET /api/v1/media-jobs' }),
@@ -112,7 +112,7 @@ export const NAVIGATION_SECTIONS: readonly NavigationSection[] = [
       item('Usage', 'usage', 'usage', {
         tabs: [
           tab('Summary', 'usage', 'GET /api/v1/usage/summary'),
-          tab('Routing savings', 'usage/routing', 'GET /api/v1/usage/selector-savings'),
+          tab(SECTIONS.routingSavings, 'usage/routing', 'GET /api/v1/usage/selector-savings'),
           tab('Reconciliation', 'usage/reconciliation', 'GET /api/v1/usage/reconciliation'),
           tab('Cost calculator', 'usage/calculator', 'POST /api/v1/pricing/quote')
         ]

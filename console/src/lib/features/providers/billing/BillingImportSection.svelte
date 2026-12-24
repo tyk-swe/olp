@@ -76,14 +76,10 @@
     if (baseline === undefined && billing.data !== undefined) hydrate(billing.data);
   });
 
-  async function focusProblem() {
-    if (section) await focusFormError(section);
-  }
-
   async function save() {
     if (!canManage || busy) return;
     const checked = validateBillingImport(form, kind, editing);
-    if (!saveMutation.check(checked)) return focusProblem();
+    if (!saveMutation.check(checked)) return focusFormError(section);
     const accepted = await saveMutation.submit(
       { etag: baseline?.etag ?? provider.etag, body: checked.value },
       ({ etag, body }, requestId) => putBillingImport(provider.id, etag, body, requestId),
@@ -98,7 +94,7 @@
         serverFields: billingImportServerFields(form, kind)
       }
     );
-    if (!accepted) await focusProblem();
+    if (!accepted) await focusFormError(section);
   }
 
   async function reload() {

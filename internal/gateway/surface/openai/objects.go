@@ -9,21 +9,50 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/google/uuid"
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/domain/oif"
+	"github.com/tyk-swe/olp/internal/domain/protocols/gemini"
+	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/batch"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/gateway/refs"
 	"github.com/tyk-swe/olp/internal/resources"
+	"github.com/tyk-swe/olp/internal/resources/batches/upstream"
 )
 
-func (s surface) fileObject(ctx context.Context, res *resources.Resource) ([]byte, error) {
-	if res.Kind == resources.KindStrictFile {
-		_, contract, err := s.kernel.Refs.ReadDurable(ctx, res.Kind, res.APIKeyID, res.ID)
+type upstreamFileKey struct {
+	batchUUID  uuid.UUID
+	kind       string
+	upstreamID string
+}
+
+func (s surface) projectFilePage(ctx context.Context, rows []*resources.Resource, contracts map[string]*refs.DurableDocument) ([]json.RawMessage, error) {
+	items := make([]json.RawMessage, 0, len(rows))
+	for _, row := range rows {
+		obj, err := s.fileObjectWithContract(ctx, row, contracts[row.ID])
 		if err != nil {
 			return nil, err
+		}
+		items = append(items, obj)
+	}
+	return items, nil
+}
+
+func (s surface) fileObject(ctx context.Context, res *resources.Resource) ([]byte, error) {
+	return s.fileObjectWithContract(ctx, res, nil)
+}
+
+func (s surface) fileObjectWithContract(ctx context.Context, res *resources.Resource, contract *refs.DurableDocument) ([]byte, error) {
+	if res.Kind == resources.KindStrictFile {
+		if contract == nil {
+			var err error
+			_, contract, err = s.kernel.Refs.ReadDurable(ctx, res.Kind, res.APIKeyID, res.ID)
+			if err != nil {
+				return nil, err
+			}
 		}
 		if len(contract.Result) != 0 {
 			return durableProjection(contract.Result, res.ID, nil)
@@ -73,10 +102,135 @@ func (s surface) fileObject(ctx context.Context, res *resources.Resource) ([]byt
 	return json.Marshal(obj)
 }
 
+func (s surface) projectBatchPage(ctx context.Context, rows []*resources.Resource, contracts map[string]*refs.DurableDocument) ([]json.RawMessage, error) {
+	prefetched, err := s.prefetchBatchUpstreamFiles(ctx, rows, contracts)
+	if err != nil {
+		return nil, err
+	}
+	items := make([]json.RawMessage, 0, len(rows))
+	for _, row := range rows {
+		obj, err := s.batchObjectWithState(ctx, row, contracts[row.ID], prefetched)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, obj)
+	}
+	return items, nil
+}
+
+func (s surface) prefetchBatchUpstreamFiles(ctx context.Context, rows []*resources.Resource, contracts map[string]*refs.DurableDocument) (map[upstreamFileKey]*resources.Resource, error) {
+	var lookups []resources.UpstreamLookup
+	var keys []upstreamFileKey
+	seen := make(map[upstreamFileKey]struct{})
+	addLookup := func(owner *resources.Resource, kind, upstreamID string, batchID *uuid.UUID, parentID *uuid.UUID) {
+		key := upstreamFileKey{batchUUID: owner.UUID, kind: kind, upstreamID: upstreamID}
+		if _, exists := seen[key]; exists {
+			return
+		}
+		seen[key] = struct{}{}
+		identity := owner.NativeIdentity()
+		identity.Kind, identity.UpstreamID = kind, upstreamID
+		if parentID != nil {
+			identity.ParentID = parentID
+		}
+		lookups = append(lookups, resources.UpstreamLookup{Identity: identity, BatchID: batchID})
+		keys = append(keys, key)
+	}
+
+	for _, row := range rows {
+		if row.Kind == resources.KindStrictBatch {
+			contract := contracts[row.ID]
+			if contract == nil || len(contract.Result) == 0 {
+				continue
+			}
+			doc, _, err := strictBatchResult(contract.Result, row.UpstreamID)
+			if err != nil || !strictBatchInputMatches(doc, contract.Effective) {
+				continue
+			}
+			for _, name := range batchFileFields() {
+				if name == "input_file_id" {
+					continue
+				}
+				field, present := doc.Root().Lookup(name)
+				if !present || field.Kind() == oif.Null {
+					continue
+				}
+				up, valid := field.Text()
+				if !valid || up == "" {
+					continue
+				}
+				addLookup(row, resources.KindStrictFile, up, new(row.UUID), nil)
+			}
+			continue
+		}
+		adapter, err := batch.ResourceAdapter(row)
+		if err != nil {
+			continue
+		}
+		if adapter == connectors.BatchGeminiManaged {
+			record, err := batch.DecodeGeminiRecord(row.Metadata)
+			if err != nil || len(record.ProviderBatch) == 0 || record.Status == "" {
+				continue
+			}
+			if wire.BatchStageOf(record.Status) != wire.BatchTerminal {
+				continue
+			}
+			gb, err := upstream.DecodeGeminiBatch(record.ProviderBatch)
+			if err != nil || gb.OutputFile == "" {
+				continue
+			}
+			if _, err := gemini.FileID(gb.OutputFile); err != nil {
+				continue
+			}
+			addLookup(row, resources.KindFile, gb.OutputFile+"#output", nil, new(row.UUID))
+			addLookup(row, resources.KindFile, gb.OutputFile+"#error", nil, new(row.UUID))
+			continue
+		}
+		record, err := decodeBatchRecord(row)
+		if err != nil {
+			continue
+		}
+		if record.OutputFileID != nil && *record.OutputFileID != "" {
+			addLookup(row, resources.KindFile, *record.OutputFileID, new(row.UUID), nil)
+		}
+		if record.ErrorFileID != nil && *record.ErrorFileID != "" {
+			addLookup(row, resources.KindFile, *record.ErrorFileID, new(row.UUID), nil)
+		}
+		if record.LocalInputFileID == "" && record.InputFileID != nil && *record.InputFileID != "" {
+			addLookup(row, resources.KindFile, *record.InputFileID, new(row.UUID), nil)
+		}
+	}
+
+	if len(lookups) == 0 {
+		return nil, nil
+	}
+	found, err := s.store.GetUpstreamBatch(ctx, lookups)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[upstreamFileKey]*resources.Resource, len(keys))
+	for i, res := range found {
+		if res != nil {
+			out[keys[i]] = res
+		}
+	}
+	return out, nil
+}
+
 func (s surface) batchObject(ctx context.Context, res *resources.Resource) ([]byte, error) {
+	return s.batchObjectWithState(ctx, res, nil, nil)
+}
+
+func (s surface) batchObjectWithState(ctx context.Context, res *resources.Resource, contract *refs.DurableDocument, prefetched map[upstreamFileKey]*resources.Resource) ([]byte, error) {
 	if res.Kind == resources.KindStrictBatch {
-		_, contract, err := s.kernel.Refs.ReadDurable(ctx, res.Kind, res.APIKeyID, res.ID)
-		if err != nil || len(contract.Result) == 0 {
+		if contract == nil {
+			var err error
+			_, contract, err = s.kernel.Refs.ReadDurable(ctx, res.Kind, res.APIKeyID, res.ID)
+			if err != nil {
+				return nil, resources.ErrContract
+			}
+		}
+		if len(contract.Result) == 0 {
 			return nil, resources.ErrContract
 		}
 		doc, _, err := strictBatchResult(contract.Result, res.UpstreamID)
@@ -106,7 +260,7 @@ func (s surface) batchObject(ctx context.Context, res *resources.Resource) ([]by
 				files[name] = source.InputFileID
 				continue
 			}
-			mapped, err := s.mapUpstreamFile(ctx, res, upstream, strings.TrimSuffix(name, "_file_id"))
+			mapped, err := s.mapUpstreamFileWithState(ctx, res, contract, upstream, strings.TrimSuffix(name, "_file_id"), prefetched)
 			if err != nil {
 				return nil, err
 			}
@@ -119,7 +273,7 @@ func (s surface) batchObject(ctx context.Context, res *resources.Resource) ([]by
 		return nil, err
 	}
 	if adapter == connectors.BatchGeminiManaged {
-		return s.geminiManagedBatchObject(ctx, res)
+		return s.geminiManagedBatchObjectWithPrefetch(ctx, res, prefetched)
 	}
 	record, err := decodeBatchRecord(res)
 	if err != nil {
@@ -129,7 +283,7 @@ func (s surface) batchObject(ctx context.Context, res *resources.Resource) ([]by
 	if err := json.Unmarshal(res.Metadata, &stored); err != nil {
 		return nil, err
 	}
-	files, err := s.batchFileProjection(ctx, res, record)
+	files, err := s.batchFileProjection(ctx, res, record, prefetched)
 	if err != nil {
 		return nil, err
 	}
@@ -160,7 +314,7 @@ func decodeBatchRecord(res *resources.Resource) (batchRecord, error) {
 	return record, err
 }
 
-func (s surface) batchFileProjection(ctx context.Context, res *resources.Resource, record batchRecord) (map[string]json.RawMessage, error) {
+func (s surface) batchFileProjection(ctx context.Context, res *resources.Resource, record batchRecord, prefetched map[upstreamFileKey]*resources.Resource) (map[string]json.RawMessage, error) {
 	upstreamFiles := map[string]*string{"output_file_id": record.OutputFileID, "error_file_id": record.ErrorFileID}
 	projected := map[string]json.RawMessage{}
 	if record.LocalInputFileID != "" {
@@ -172,7 +326,7 @@ func (s surface) batchFileProjection(ctx context.Context, res *resources.Resourc
 		if upstreamID == nil || *upstreamID == "" {
 			continue
 		}
-		mapped, err := s.mapUpstreamFile(ctx, res, *upstreamID, strings.TrimSuffix(name, "_file_id"))
+		mapped, err := s.mapUpstreamFileWithState(ctx, res, nil, *upstreamID, strings.TrimSuffix(name, "_file_id"), prefetched)
 		if err != nil {
 			return nil, err
 		}
@@ -188,8 +342,11 @@ func resultFileKind(owner *resources.Resource) string {
 	return resources.KindFile
 }
 
-func (s surface) mapUpstreamFile(ctx context.Context, owner *resources.Resource, upstreamID, role string) (*resources.Resource, error) {
+func (s surface) mapUpstreamFileWithState(ctx context.Context, owner *resources.Resource, contract *refs.DurableDocument, upstreamID, role string, prefetched map[upstreamFileKey]*resources.Resource) (*resources.Resource, error) {
 	kind := resultFileKind(owner)
+	if existing := prefetched[upstreamFileKey{batchUUID: owner.UUID, kind: kind, upstreamID: upstreamID}]; existing != nil {
+		return existing, nil
+	}
 	identity := owner.NativeIdentity()
 	identity.Kind, identity.UpstreamID = kind, upstreamID
 	if existing, err := s.store.GetBatchFileByUpstream(ctx, identity, owner.UUID); err == nil {
@@ -217,15 +374,19 @@ func (s surface) mapUpstreamFile(ctx context.Context, owner *resources.Resource,
 		Metadata:           metadata,
 	}
 	if kind == resources.KindStrictFile {
-		_, batch, err := s.kernel.Refs.ReadDurable(ctx, owner.Kind, owner.APIKeyID, owner.ID)
-		if err != nil {
-			return nil, err
+		batchContract := contract
+		if batchContract == nil {
+			var err error
+			_, batchContract, err = s.kernel.Refs.ReadDurable(ctx, owner.Kind, owner.APIKeyID, owner.ID)
+			if err != nil {
+				return nil, err
+			}
 		}
 		version := resources.DurableContractVersion
 		resource.ContractVersion = &version
 		resource.ExpiresAt = owner.ExpiresAt
 		source := kernel.MustJSON(map[string]string{"batch_id": owner.ID, "upstream_file_id": upstreamID})
-		payload := kernel.MustJSON(refs.DurableDocument{Version: version, Source: source, Binding: refs.ResourceModel(owner), Serving: batch.Serving})
+		payload := kernel.MustJSON(refs.DurableDocument{Version: version, Source: source, Binding: refs.ResourceModel(owner), Serving: batchContract.Serving})
 		created, err := s.contracts.PutDurableContract(ctx, resource, payload)
 		if err == nil {
 			return created, nil

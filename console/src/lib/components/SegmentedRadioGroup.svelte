@@ -27,14 +27,14 @@
   <legend class:sr-only={iconsOnly || hideLabel}>{label}</legend>
   <div class="segmented-root">
     {#each items as item (item.value)}
-      <label class="segmented-item" title={iconsOnly ? item.label : undefined}>
+      <label class="segmented-item" class:disabled title={iconsOnly ? item.label : undefined}>
         <input
           type="radio"
           {name}
           value={item.value}
           checked={value === item.value}
           {disabled}
-          onchange={() => onChange(item.value)}
+          onchange={() => !disabled && onChange(item.value)}
         />
         <span class={['segment', { 'icon-only': iconsOnly && item.icon }]}>
           {#if item.icon}<NavIcon name={item.icon} size={16} />{/if}
@@ -65,7 +65,7 @@
     position: relative;
     cursor: pointer;
   }
-  fieldset:disabled .segmented-item {
+  .segmented-item.disabled {
     cursor: not-allowed;
   }
   input {
@@ -93,7 +93,7 @@
     padding-inline: 0.375rem;
   }
   @media (hover: hover) {
-    .segmented-item:hover input:not(:disabled) + .segment {
+    .segmented-item:not(.disabled):hover .segment {
       color: var(--foreground);
     }
   }

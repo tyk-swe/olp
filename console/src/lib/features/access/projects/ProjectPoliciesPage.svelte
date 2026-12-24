@@ -8,7 +8,7 @@
   import Callout from '#lib/components/Callout.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
-  import Skeleton from '#lib/components/Skeleton.svelte';
+  import QueryError from '#lib/components/QueryError.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
   import Tabs from '#lib/components/Tabs.svelte';
   import PublicationPanel from './PublicationPanel.svelte';
@@ -125,7 +125,7 @@
   ] as const;
   type ProjectTabKey = (typeof ALL_TABS)[number]['key'];
 
-  const hasMembersTab = $derived(canManage && (detail.isPending || Boolean(detail.data)));
+  const hasMembersTab = $derived(canManage);
   const visibleTabs = $derived(hasMembersTab ? ALL_TABS : ALL_TABS.filter((item) => item.key !== 'members'));
   const defaultTab = $derived<ProjectTabKey>(hasMembersTab ? 'members' : 'models');
   const requestedTab = $derived(page.url.searchParams.get('tab'));
@@ -199,15 +199,27 @@
     {#if (rename.error || removal.error) && !renaming}<Callout tone="danger">
         {rename.error || removal.error}
       </Callout>{/if}
+    {#if canManage && activeTab !== 'members' && detail.isError}
+      <QueryError
+        query={detail}
+        title="Project details didn’t load"
+        message={`Project actions are unavailable until project details load. ${errorMessage(detail.error)}`}
+      />
+    {/if}
     {#key selected.id}
       {#if activeTab === 'members'}
         <section class="group" aria-labelledby="project-members">
           <h2 id="project-members" class="sr-only">Members</h2>
-          {#if detail.data}
-            <ProjectMembers project={detail.data} />
-          {:else}
-            <Skeleton label="Loading members…" rows={4} />
-          {/if}
+          <QueryView
+            query={detail}
+            loading="Loading members…"
+            errorTitle="Project details didn’t load"
+            keepOnRefreshError
+          >
+            {#if detail.data}
+              <ProjectMembers project={detail.data} />
+            {/if}
+          </QueryView>
         </section>
       {:else if activeTab === 'models'}
         <section class="group" aria-labelledby="project-access">

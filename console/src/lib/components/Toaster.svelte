@@ -8,25 +8,53 @@
 
   let host: HTMLDivElement | undefined;
   let open = false;
+  let promotedLayer = 0;
+
+  function supportsPopover(element: HTMLDivElement | undefined): element is HTMLDivElement {
+    return Boolean(element && typeof element.showPopover === 'function' && typeof element.hidePopover === 'function');
+  }
+
+  function repromote(element: HTMLDivElement, layer: number) {
+    try {
+      element.hidePopover();
+    } catch {
+      // Ignore InvalidStateError if already closed or detached.
+    }
+    try {
+      element.showPopover();
+      open = true;
+      promotedLayer = layer;
+    } catch {
+      open = false;
+    }
+  }
+
+  function handleFocusOut(event: FocusEvent) {
+    if (!supportsPopover(host) || !open || toasts.items.length === 0) return;
+    if (promotedLayer === toasts.layer) return;
+    if (event.relatedTarget instanceof Node && host.contains(event.relatedTarget)) return;
+    repromote(host, toasts.layer);
+  }
 
   $effect(() => {
     const hasItems = toasts.items.length > 0;
-    void toasts.layer;
-    if (!host || typeof host.showPopover !== 'function' || typeof host.hidePopover !== 'function') return;
+    const layer = toasts.layer;
+    if (!supportsPopover(host)) return;
 
     if (hasItems) {
-      if (open) {
+      if (!open) {
         try {
-          host.hidePopover();
+          host.showPopover();
+          open = true;
+          promotedLayer = layer;
         } catch {
-          // Ignore InvalidStateError if already closed or detached.
+          open = false;
         }
+        return;
       }
-      try {
-        host.showPopover();
-        open = true;
-      } catch {
-        open = false;
+
+      if (layer !== promotedLayer && !host.contains(document.activeElement)) {
+        repromote(host, layer);
       }
       return;
     }
@@ -39,6 +67,7 @@
       }
       open = false;
     }
+    promotedLayer = layer;
   });
 </script>
 
@@ -63,11 +92,18 @@
   </div>
 {/snippet}
 
-<div bind:this={host} class="toaster" popover="manual">
-  <div class="toast-region" role="alert" aria-atomic="false">
+<div class="sr-only" role="alert" aria-atomic="false">
+  {#each alertToasts as toast (toast.id)}<p>{toast.message}</p>{/each}
+</div>
+<div class="sr-only" role="status" aria-live="polite" aria-atomic="false">
+  {#each statusToasts as toast (toast.id)}<p>{toast.message}</p>{/each}
+</div>
+
+<div bind:this={host} class="toaster" popover="manual" onfocusout={handleFocusOut}>
+  <div class="toast-region">
     {#each alertToasts as toast (toast.id)}{@render toastItem(toast)}{/each}
   </div>
-  <div class="toast-region" aria-live="polite" aria-atomic="false">
+  <div class="toast-region">
     {#each statusToasts as toast (toast.id)}{@render toastItem(toast)}{/each}
   </div>
 </div>
@@ -160,6 +196,11 @@
   }
 
   .toast-action {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: var(--target-min);
+    min-height: var(--target-min);
     flex: none;
     color: var(--foreground);
     font-size: var(--text-control-sm);

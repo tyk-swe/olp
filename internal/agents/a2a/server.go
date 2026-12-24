@@ -180,19 +180,17 @@ func (s *Server) resolve(r *http.Request) (keyauthority.Authority, agent.Revisio
 	if current == nil || current.Snapshot() == nil {
 		return keyauthority.Authority{}, agent.Revision{}, nil, http.StatusServiceUnavailable
 	}
-	for _, revision := range current.Snapshot().AgentPublications() {
-		if revision.PublicationID != r.PathValue("agent") || revision.Kind != "agent" || revision.ProjectID != *authority.ProjectID || !revision.Current || revision.Definition.Agent == nil || !supportedProtocol(revision.Definition.Agent.Protocol) {
-			continue
-		}
-		if err := s.runtime.AuthorizeAgentResource(authority, "agents", revision.PublicationID, revision.ID, revision.ProjectID); err != nil {
-			if errors.Is(err, release.ErrStaleAuthority) {
-				return keyauthority.Authority{}, agent.Revision{}, nil, http.StatusServiceUnavailable
-			}
-			return keyauthority.Authority{}, agent.Revision{}, nil, http.StatusNotFound
-		}
-		return authority, revision, current, 0
+	revision, ok := current.Snapshot().FindCurrentAgentPublication(*authority.ProjectID, "agent", r.PathValue("agent"))
+	if !ok || revision.Definition.Agent == nil || !supportedProtocol(revision.Definition.Agent.Protocol) {
+		return keyauthority.Authority{}, agent.Revision{}, nil, http.StatusNotFound
 	}
-	return keyauthority.Authority{}, agent.Revision{}, nil, http.StatusNotFound
+	if err := s.runtime.AuthorizeAgentResource(authority, "agents", revision.PublicationID, revision.ID, revision.ProjectID); err != nil {
+		if errors.Is(err, release.ErrStaleAuthority) {
+			return keyauthority.Authority{}, agent.Revision{}, nil, http.StatusServiceUnavailable
+		}
+		return keyauthority.Authority{}, agent.Revision{}, nil, http.StatusNotFound
+	}
+	return authority, revision, current, 0
 }
 
 func (s *Server) getCard(w http.ResponseWriter, r *http.Request) {

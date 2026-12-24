@@ -6,6 +6,9 @@ import { eventually } from '#test/eventually.js';
 import { clickButton, findButton, findControl, mountState, mountWithState, setFieldValue } from '#test/mount.js';
 import CodeManagement from './CodeManagement.svelte';
 import CodeDiagnostics from '#lib/features/code-mode/diagnostics/CodeDiagnostics.svelte';
+import CodePaidRoutingFields from '#lib/features/code-mode/routes/CodePaidRoutingFields.svelte';
+import CodePublicationOptIns from '#lib/features/code-mode/routes/CodePublicationOptIns.svelte';
+import CodeResearchFields from '#lib/features/code-mode/routes/CodeResearchFields.svelte';
 import CodeRewritingFields from '#lib/features/code-mode/routes/CodeRewritingFields.svelte';
 import PoolEditor from './PoolEditor.svelte';
 import CodeSetupWizard from '#lib/features/code-mode/setup/CodeSetupWizard.svelte';
@@ -241,4 +244,50 @@ it('announces CodeRewritingFields errors as alerts linked to controls', () => {
   expect(publicSelect?.getAttribute('aria-describedby')).toBe(poolAlert?.id);
   expect(fallbackSelect?.getAttribute('aria-invalid')).toBe('true');
   expect(fallbackSelect?.getAttribute('aria-describedby')).toBe(poolAlert?.id);
+});
+
+it('announces CodePaidRoutingFields, CodeResearchFields, and CodePublicationOptIns errors as linked alerts', () => {
+  const { target: paidTarget } = mountWithState(CodePaidRoutingFields, {
+    paidParticipation: false,
+    paidTargets: {},
+    paidFallbackTargets: {},
+    models: ['gpt-5'],
+    providers: [],
+    runners: [],
+    error: 'Choose a paid target.'
+  });
+  const paidCheckbox = paidTarget.querySelector<HTMLInputElement>('#code-paid-participation');
+  const paidAlert = paidTarget.querySelector<HTMLElement>('.field-error[role="alert"]');
+  expect(paidAlert?.id).toBeTruthy();
+  expect(paidAlert?.textContent).toBe('Choose a paid target.');
+  expect(paidCheckbox?.getAttribute('aria-invalid')).toBe('true');
+  expect(paidCheckbox?.getAttribute('aria-describedby')).toBe(paidAlert?.id);
+
+  const { target: researchTarget } = mountWithState(CodeResearchFields, {
+    research: true,
+    researchAccount: '',
+    researchServices: [],
+    researchAccounts: [],
+    services: [],
+    error: 'Choose an enrolled Z.ai account.'
+  });
+  const researchCheckbox = researchTarget.querySelector<HTMLInputElement>('#code-research-enabled');
+  const researchSelect = researchTarget.querySelector<HTMLSelectElement>('#code-research-account');
+  const researchAlert = researchTarget.querySelector<HTMLElement>('.field-error[role="alert"]');
+  expect(researchAlert?.id).toBeTruthy();
+  expect(researchAlert?.textContent).toBe('Choose an enrolled Z.ai account.');
+  expect(researchCheckbox?.getAttribute('aria-invalid')).toBe('true');
+  expect(researchCheckbox?.getAttribute('aria-describedby')).toBe(researchAlert?.id);
+  expect(researchSelect?.getAttribute('aria-invalid')).toBe('true');
+  expect(researchSelect?.getAttribute('aria-describedby')).toBe(researchAlert?.id);
+
+  const { target: optInsTarget } = mountWithState(CodePublicationOptIns, {
+    translation: false,
+    codexCLIIdentity: false,
+    hasCodex: false,
+    translationErrorId: 'route-translation-error'
+  });
+  const translationCheckbox = optInsTarget.querySelector<HTMLInputElement>('#code-translation');
+  expect(translationCheckbox?.getAttribute('aria-invalid')).toBe('true');
+  expect(translationCheckbox?.getAttribute('aria-describedby')).toBe('route-translation-error');
 });

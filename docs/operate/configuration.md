@@ -45,6 +45,7 @@ The tables show binary defaults. Compose and Helm override several of them. For 
 | `OLP_HTTP_CONNECTION_DRAIN_TIMEOUT_SECONDS` | `30` | Grace period in seconds from 1 to 600 for draining connections. |
 | `OLP_PUBLIC_ORIGIN` | `http://127.0.0.1:8080` | Trusted browser origin for OIDC redirects, SAML, WebAuthn, and generated links. |
 | `OLP_LOCAL_LOGIN_ENABLED` | `true` | Keeps local password sign-in available after first-owner setup. |
+| `OLP_PRICING_AUTO_SEED_CATALOG` | `true` | Automatically seeds the bundled signed reference catalog as a system-attributed pricing source, snapshot, and Revision 1 at startup in `all`, `control`, or `worker` mode when pricing is empty. Set to `false` to disable automatic Revision 1 catalog seeding. |
 | `OLP_TRUSTED_PROXY_CIDRS` | empty | Comma-separated proxy addresses or CIDRs permitted to supply `X-Forwarded-For`. |
 | `OLP_MANAGEMENT_ALLOWED_CIDRS` | empty | Comma-separated client addresses or CIDRs allowed to reach management endpoints and the console, resolved through trusted proxies. Empty allows all clients. See [Management network restrictions](../use/access.md#management-network-restrictions). |
 | `OLP_GATEWAY_CORS_ALLOWED_ORIGINS` | empty | Comma-separated HTTP(S) origins allowed to call inference cross-origin. Accepts exact origins, subdomain patterns such as `https://*.example.com`, or `*` for all origins. The management API stays same-origin. |
@@ -255,7 +256,7 @@ OLP validates the JSON, media, and inline-media caps together at startup. An inl
 
 The default `OLP_EGRESS_STRICT=false` permits private addresses and plain HTTP. The shared [egress policy](../../internal/platform/egress/egress.go) accepts absolute HTTP(S) endpoints without embedded credentials or fragments. Individual integrations can impose additional restrictions.
 
-For production, set `OLP_EGRESS_STRICT=true` consistently across processes to require public HTTPS destinations by default. With this setting, OLP checks literal addresses, filters DNS answers to permitted addresses, and refuses a connection if no permitted address remains. The standard egress client checks redirect destinations in strict mode and uses environment proxy settings only when strict mode is disabled.
+For production, set `OLP_EGRESS_STRICT=true` consistently across processes to require public HTTPS destinations by default. With this setting, OLP checks literal addresses, filters DNS answers to permitted addresses, and refuses a connection if no permitted address remains. The standard egress client checks redirect destinations in strict mode and uses environment proxy settings only when strict mode is disabled. Explicit provider proxies (`options.network.proxy_url`) reject `socks5h://` in strict mode (use `socks5://` instead), resolve targets locally, and pass resolved IP literals to HTTP CONNECT and SOCKS5 tunnels (while TLS still verifies the original hostname via SNI). Because tunnels receive IP literals rather than hostnames, proxies with hostname-based ACLs may reject strict-mode requests unless they allow the resolved IPs or match on TLS SNI.
 
 Use narrow exceptions for trusted private services in strict mode.
 

@@ -19,8 +19,21 @@ type StagedDownload struct {
 	DefaultContentType string
 	MaxBytes           int64
 	Label              string
-	Transform          func(context.Context, *staging.Artifact) (*staging.Artifact, *fault.Error)
+	NotFound           func() *fault.Error
+	Transform          func(context.Context, *staging.Artifact, *kernel.PinnedExchange) (*staging.Artifact, *fault.Error)
 	ExtraHeaders       func(http.Header, *staging.Artifact)
+}
+
+func (s *Service) FetchAndDeliverStaged(ctx context.Context, w http.ResponseWriter, x *kernel.Run, p *kernel.Pin, endpoint string, opts StagedDownload) *fault.Error {
+	resp, failure := s.kernel.Retained.PinnedDo(ctx, x, p, http.MethodGet, endpoint, nil, "")
+	if failure != nil {
+		if failure.Status == http.StatusNotFound && opts.NotFound != nil {
+			return opts.NotFound()
+		}
+		return kernel.UpstreamError(failure)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	return s.DeliverStagedResponse(ctx, w, x, resp, opts)
 }
 
 func (s *Service) ReadResourceBody(w http.ResponseWriter, r *http.Request) ([]byte, *fault.Error) {
@@ -52,7 +65,7 @@ func (s *Service) DeliverStagedResponse(ctx context.Context, w http.ResponseWrit
 	if opts.Transform == nil {
 		return s.deliverStagedArtifact(ctx, w, x, resp.Exchange, opts.Spool, raw, contentType, label, opts.ExtraHeaders)
 	}
-	transformed, faultErr := opts.Transform(ctx, raw)
+	transformed, faultErr := opts.Transform(ctx, raw, resp.Exchange)
 	if faultErr != nil {
 		return faultErr
 	}

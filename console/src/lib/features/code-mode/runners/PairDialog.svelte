@@ -1,7 +1,7 @@
 <script lang="ts">
   import CommandSnippet from '#lib/components/CommandSnippet.svelte';
   import { untrack } from 'svelte';
-  import Dialog from '#lib/components/Dialog.svelte';
+  import FormDialog from '#lib/components/FormDialog.svelte';
   import FormActions from '#lib/components/FormActions.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import InputField from '#lib/components/InputField.svelte';
@@ -39,6 +39,7 @@
   let launching = $state(false);
   const busy = $derived(action.busy || launching);
   const draft = $state<PairDraft>({ name: '', pairing: '', placement: 'paired' });
+  const dirty = $derived(!token && (draft.name !== '' || draft.pairing !== ''));
   function finish() {
     void refresh();
     onClose();
@@ -52,6 +53,8 @@
       checked.value,
       pairRunner,
       () => {
+        draft.name = '';
+        draft.pairing = '';
         notify('Runner paired. Connect it to continue.');
         finish();
       },
@@ -61,7 +64,7 @@
   }
 </script>
 
-<Dialog title="Add plugin account" placement="side" {busy} canClose={() => !busy} {onClose}>
+<FormDialog title="Add plugin account" placement="side" {busy} {dirty} canClose={() => !busy} {onClose}>
   {#snippet children(close)}
     <div class="stack">
       {#if token}
@@ -141,4 +144,4 @@
       {/if}
     </div>
   {/snippet}
-</Dialog>
+</FormDialog>

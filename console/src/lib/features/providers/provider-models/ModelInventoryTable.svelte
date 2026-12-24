@@ -11,21 +11,48 @@
   let {
     inventory,
     canManage,
+    canPublish = false,
+    selectedIds = new Set<string>(),
     busy,
     updating,
     eligibilityVersion,
     onEdit,
-    onToggle
+    onToggle,
+    onSelect,
+    onSelectAll
   }: {
     inventory: ProviderModelInventory[];
     canManage: boolean;
+    canPublish?: boolean;
+    selectedIds?: ReadonlySet<string>;
     busy: boolean;
     updating: boolean;
     eligibilityVersion: number;
     onEdit: (entry: ProviderModelInventory) => void;
     onToggle: (entry: ProviderModelInventory, enabled: boolean) => void;
+    onSelect?: (entry: ProviderModelInventory, selected: boolean) => void;
+    onSelectAll?: (entries: ProviderModelInventory[], selected: boolean) => void;
   } = $props();
+
+  const isEligible = (entry: ProviderModelInventory) =>
+    entry.model.enabled && entry.available && entry.model.capabilities.length > 0;
+
+  const eligibleEntries = $derived(inventory.filter(isEligible));
+  const selectedEligibleCount = $derived(eligibleEntries.filter((entry) => selectedIds.has(entry.model.id)).length);
+  const allEligibleSelected = $derived(eligibleEntries.length > 0 && selectedEligibleCount === eligibleEntries.length);
+  const someEligibleSelected = $derived(selectedEligibleCount > 0 && selectedEligibleCount < eligibleEntries.length);
 </script>
+
+{#snippet selectionHeader()}
+  <input
+    type="checkbox"
+    aria-label="Select all eligible models on this page"
+    checked={allEligibleSelected}
+    indeterminate={someEligibleSelected}
+    disabled={busy || updating || eligibleEntries.length === 0}
+    onchange={(event) => onSelectAll?.(eligibleEntries, event.currentTarget.checked)}
+  />
+{/snippet}
 
 <QueryTable
   emptyText="Sync the provider to discover its available models."
@@ -33,11 +60,32 @@
   key={(entry) => `${entry.provider_id}-${entry.model.id}`}
   label="Provider models"
   busy={updating}
-  columns={['Model', 'Provider', 'Context', 'Max output', 'Capabilities and source', 'Route eligibility', 'Route']}
+  columns={[
+    ...(canPublish ? [{ label: 'Select', class: 'select-col', header: selectionHeader }] : []),
+    'Model',
+    'Provider',
+    'Context',
+    'Max output',
+    'Capabilities and source',
+    'Route eligibility',
+    'Route'
+  ]}
 >
   {#snippet row(entry)}
     {@const facts = metadataFacts(entry.metadata)}
     {@const lifecycle = lifecycleNotice(entry.lifecycle)}
+    {@const eligible = isEligible(entry)}
+    {#if canPublish}
+      <td class="select-col">
+        <input
+          type="checkbox"
+          aria-label={`Select ${entry.model.upstream_model} for bulk route publishing`}
+          checked={eligible && selectedIds.has(entry.model.id)}
+          disabled={busy || updating || !eligible}
+          onchange={(event) => onSelect?.(entry, event.currentTarget.checked)}
+        />
+      </td>
+    {/if}
     <td>
       <strong>{entry.model.display_name}</strong><br /><code>
         {entry.model.upstream_model}
@@ -88,6 +136,7 @@
             onchange={(event) => onToggle(entry, event.currentTarget.checked)}
           />{/key}<span>
           {entry.model.enabled ? 'Enabled' : 'Disabled'}
+          <span class="sr-only">for {entry.model.display_name}</span>
         </span>
       </label>
     </td>
@@ -102,6 +151,10 @@
 </QueryTable>
 
 <style>
+  .select-col {
+    width: 2.25rem;
+    text-align: center;
+  }
   code {
     font-size: var(--text-caption);
   }

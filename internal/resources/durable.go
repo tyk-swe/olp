@@ -200,6 +200,15 @@ func (s *ContractStore) ReadDurableContract(ctx context.Context, kind, owner, lo
 	})
 }
 
+func (s *ContractStore) ReadDurableContracts(ctx context.Context, kind, owner string, localIDs []string) (map[string]SealedContract, error) {
+	if !durableKind(kind) {
+		return nil, ErrContract
+	}
+	return s.readSealedContracts(ctx, kind, owner, localIDs, MaxContinuationBytes, func(r *Resource) bool {
+		return r.ContractVersion != nil && *r.ContractVersion == DurableContractVersion
+	})
+}
+
 func batchUpdateRegresses(kind, current, next string) bool {
 	if kind != KindStrictBatch && kind != KindBatch {
 		return false

@@ -9,6 +9,7 @@
   import SelectField from '#lib/components/SelectField.svelte';
   import CheckField from '#lib/components/CheckField.svelte';
   import FormActions from '#lib/components/FormActions.svelte';
+  import { registerFormDialogGuard } from '#lib/components/FormDialog.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import { createServer, saveServer, type MCPServer } from './serverApi.js';
   import { agentKeys } from '#lib/features/agents/queries.js';
@@ -52,6 +53,7 @@
   export function isDirty() {
     return hasChanges(serverDraft(baseline), $state.snapshot(draft));
   }
+  registerFormDialogGuard({ dirty: isDirty, busy: () => action.busy });
   guardUnsavedChanges(isDirty);
 </script>
 

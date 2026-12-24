@@ -1,5 +1,6 @@
 <script lang="ts">
   import Advanced from '#lib/components/Advanced.svelte';
+  import DateTimeField from '#lib/components/DateTimeField.svelte';
   import EntityPicker from '#lib/components/EntityPicker.svelte';
   import FormActions from '#lib/components/FormActions.svelte';
   import FormField from '#lib/components/FormField.svelte';
@@ -155,13 +156,13 @@
       options={OPERATION_OPTIONS}
       bind:value={listState.operation}
     />
-    <InputField
+    <DateTimeField
       label="From"
       name="after"
       type={timeInputType(listState.startedAfter)}
       bind:value={listState.startedAfter}
     />
-    <InputField
+    <DateTimeField
       label="To"
       name="before"
       type={timeInputType(listState.startedBefore)}

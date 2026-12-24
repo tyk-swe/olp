@@ -1,6 +1,7 @@
 <script lang="ts">
   import Advanced from '#lib/components/Advanced.svelte';
   import Button from '#lib/components/Button.svelte';
+  import DateTimeField from '#lib/components/DateTimeField.svelte';
   import EntityPicker from '#lib/components/EntityPicker.svelte';
   import FormActions from '#lib/components/FormActions.svelte';
   import FormField from '#lib/components/FormField.svelte';
@@ -52,8 +53,8 @@
     {/each}
   </div>
   <div class="form-grid">
-    <InputField label="From" type="datetime-local" required bind:value={draft.start} />
-    <InputField label="To" type="datetime-local" required bind:value={draft.end} />
+    <DateTimeField label="From" required bind:value={draft.start} />
+    <DateTimeField label="To" required bind:value={draft.end} />
     <SelectField label="Break down by" options={dimensionLabels} bind:value={draft.dimension} />
     <SelectField label="Time buckets" options={{ hour: 'Hourly', day: 'Daily' }} bind:value={draft.granularity} />
   </div>

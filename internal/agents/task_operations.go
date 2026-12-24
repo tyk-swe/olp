@@ -89,36 +89,51 @@ func (e *Executor) task(parent context.Context, call Call, params protocol.GetTa
 }
 
 func performTask(ctx context.Context, store TaskStates, peer Peer, task tasks.Task, history *int, action taskAction) (*protocol.Task, error) {
-	if action != fetchTask {
+	if action == monitorCancelTask {
 		if err := store.RecordState(ctx, task.ID, tasks.Unknown); err != nil && !errors.Is(err, tasks.ErrNotFound) {
 			return nil, err
 		}
 	}
-	remote, err := action.request(ctx, peer, protocol.TaskID(task.UpstreamID), history)
+	remote, notCancelable, err := action.request(ctx, peer, protocol.TaskID(task.UpstreamID), history)
+	if notCancelable {
+		if err == nil && remote != nil && string(remote.ID) == task.UpstreamID {
+			_ = recordTaskState(ctx, store, task.ID, taskState(remote.Status.State))
+		}
+		return nil, ErrTaskNotCancelable
+	}
 	if err != nil || remote == nil || string(remote.ID) != task.UpstreamID {
+		if action == cancelTask {
+			_ = recordTaskState(ctx, store, task.ID, tasks.Unknown)
+		}
 		return nil, ErrInternal
 	}
 	state := taskState(remote.Status.State)
 	if action == monitorCancelTask && state != tasks.Completed && state != tasks.Failed && state != tasks.Canceled {
 		return nil, ErrInternal
 	}
-	bounded, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-	defer cancel()
-	if err := store.RecordState(bounded, task.ID, state); err != nil {
+	if err := recordTaskState(ctx, store, task.ID, state); err != nil {
 		return nil, err
 	}
 	return publicTask(remote, task.ID), nil
 }
 
-func (action taskAction) request(ctx context.Context, peer Peer, id protocol.TaskID, history *int) (*protocol.Task, error) {
+func recordTaskState(ctx context.Context, store TaskStates, taskID string, state tasks.State) error {
+	bounded, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	return store.RecordState(bounded, taskID, state)
+}
+
+func (action taskAction) request(ctx context.Context, peer Peer, id protocol.TaskID, history *int) (*protocol.Task, bool, error) {
 	if action == fetchTask {
-		return peer.Get(ctx, &protocol.GetTaskRequest{ID: id, HistoryLength: history})
+		remote, err := peer.Get(ctx, &protocol.GetTaskRequest{ID: id, HistoryLength: history})
+		return remote, false, err
 	}
 	canceled, err := peer.Cancel(ctx, &protocol.CancelTaskRequest{ID: id})
-	if action == monitorCancelTask && errors.Is(err, protocol.ErrTaskNotCancelable) {
-		return peer.Get(ctx, &protocol.GetTaskRequest{ID: id, HistoryLength: new(0)})
+	if errors.Is(err, protocol.ErrTaskNotCancelable) {
+		remote, getErr := peer.Get(ctx, &protocol.GetTaskRequest{ID: id, HistoryLength: new(0)})
+		return remote, action == cancelTask, getErr
 	}
-	return canceled, err
+	return canceled, false, err
 }
 
 func (e *Executor) Subscribe(parent context.Context, call Call, params protocol.SubscribeToTaskRequest) iter.Seq2[protocol.Event, error] {

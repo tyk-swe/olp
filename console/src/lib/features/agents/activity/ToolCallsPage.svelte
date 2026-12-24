@@ -1,9 +1,11 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
   import CodeBlock from '#lib/components/CodeBlock.svelte';
+  import EntityName from '#lib/components/EntityName.svelte';
   import EntityPicker from '#lib/components/EntityPicker.svelte';
   import FormField from '#lib/components/FormField.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
+  import { apiKeyLookup, projectLookup } from '#lib/domain/entityLookup.svelte.js';
   import { apiKeyOptions, projectOptions } from '#lib/domain/options.js';
   import { emptyCursorHistory, resetCursor } from '#lib/listing/pagination.js';
   import { formatDate, stateTitle } from '#lib/format.js';
@@ -22,6 +24,8 @@
     placeholderData: keepPreviousData
   }));
 
+  const projects = projectLookup(() => Boolean(calls.data?.items.some((call) => call.project_id)));
+  const apiKeys = apiKeyLookup(() => Boolean(calls.data?.items.some((call) => call.api_key_id)));
   const zeroAmount = /^0(?:\.0+)?$/;
   function observedAmounts(call: ToolCall) {
     if (
@@ -86,9 +90,9 @@
           <dt>Dispatch</dt>
           <dd><code>{value.dispatch_id}</code></dd>
           <dt>Project</dt>
-          <dd><code>{value.project_id}</code></dd>
+          <dd><EntityName id={value.project_id} lookup={projects} /></dd>
           <dt>API key</dt>
-          <dd><code>{value.api_key_id}</code></dd>
+          <dd><EntityName id={value.api_key_id} lookup={apiKeys} /></dd>
           <dt>Toolset revision</dt>
           <dd><code>{value.toolset_revision_id}</code></dd>
           <dt>Server revision</dt>

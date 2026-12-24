@@ -1,0 +1,192 @@
+import { flushSync } from 'svelte';
+import { describe, expect, it, vi } from 'vitest';
+import { mountWithState } from '#test/mount.js';
+import PlaygroundResult from './PlaygroundResult.svelte';
+import type { PlaygroundState } from './playgroundState.svelte';
+
+function makePlayground(overrides: Record<string, unknown> = {}) {
+  const state = $state({
+    hasStream: false,
+    streaming: false,
+    streamText: '',
+    streamAssistantText: '',
+    streamDone: null as { id?: string; model?: string; usage?: Record<string, number> } | null,
+    streamProblem: null as string | null,
+    mutation: {
+      isPending: false,
+      isError: false,
+      error: null as unknown,
+      data: undefined as Record<string, unknown> | undefined
+    },
+    completedRequest: null,
+    publicMode: null as 'native' | 'audio' | 'strict' | null,
+    publicBusy: null as string | null,
+    publicError: null as string | null,
+    publicLatencyMs: null as number | null,
+    nativeResult: null,
+    audioResult: null,
+    strictPending: null as Record<string, unknown> | null,
+    strictTurns: [],
+    strictActiveIndex: 0,
+    strictActiveTurn: null,
+    strictToolCalls: [],
+    strictToolResults: [],
+    strictRoute: '',
+    publicApiKey: '',
+    running: false,
+    recoverStrict: vi.fn(),
+    selectStrictTurn: vi.fn(),
+    continueStrict: vi.fn(),
+    ...overrides
+  });
+  return state;
+}
+
+describe('PlaygroundResult live regions', () => {
+  it('omits aria-live on the outer section and announces stream lifecycle once without re-announcing chunks', () => {
+    const playground = makePlayground();
+    const { target } = mountWithState(PlaygroundResult, { playground: playground as unknown as PlaygroundState });
+
+    const section = target.querySelector('section.result')!;
+    expect(section.getAttribute('aria-live')).toBeNull();
+
+    const statusNode = section.querySelector(':scope > p.sr-only[role="status"]')!;
+    expect(statusNode).not.toBeNull();
+    expect(statusNode.getAttribute('aria-atomic')).toBe('true');
+    expect(statusNode.textContent).toBe('');
+
+    // Streaming starts: lifecycle node announces once, skeleton is hidden from AT.
+    playground.hasStream = true;
+    playground.streaming = true;
+    flushSync();
+    expect(statusNode.textContent).toBe('Streaming response…');
+    const visibleStatusNodes = [...section.querySelectorAll('[role="status"]')].filter(
+      (node) => !node.closest('[aria-hidden="true"]')
+    );
+    expect(visibleStatusNodes).toEqual([statusNode]);
+
+    // Streaming chunks arrive: CodeBlock is outside any live region and status text stays unchanged.
+    playground.streamAssistantText = 'chunk-1';
+    flushSync();
+    const codeBlock = target.querySelector('[data-testid="stream-text"]')!;
+    expect(codeBlock).not.toBeNull();
+    expect(codeBlock.closest('[aria-live], [role="status"], [role="alert"]')).toBeNull();
+    expect(target.querySelector('.inline-status')?.getAttribute('role')).toBeNull();
+    expect(statusNode.textContent).toBe('Streaming response…');
+
+    playground.streamAssistantText = 'chunk-1chunk-2';
+    flushSync();
+    expect(statusNode.textContent).toBe('Streaming response…');
+
+    // Stream completes: lifecycle node transitions once to completion.
+    playground.streaming = false;
+    playground.streamDone = { id: 'resp-1', model: 'gpt-4o', usage: { total_tokens: 10 } };
+    flushSync();
+    expect(statusNode.textContent).toBe('Streaming response complete.');
+
+    // Stream error: lifecycle node clears and Callout alert announces the error.
+    playground.streamDone = null;
+    playground.streamProblem = 'Upstream timeout';
+    flushSync();
+    expect(statusNode.textContent).toBe('');
+    expect(section.querySelector('.callout.danger[role="alert"]')?.textContent).toContain('Upstream timeout');
+  });
+
+  it('announces non-streaming completion, empty responses, and refusal Callout with live="assertive"', () => {
+    const playground = makePlayground();
+    const { target } = mountWithState(PlaygroundResult, { playground: playground as unknown as PlaygroundState });
+    const statusNode = target.querySelector('section.result > p.sr-only[role="status"]')!;
+
+    // Normal completion
+    playground.mutation.data = { id: 'resp-1', model: 'gpt-4o', output_text: 'Hello', latency_ms: 42 };
+    flushSync();
+    expect(statusNode.textContent).toBe('Response complete.');
+
+    // Empty response completion
+    playground.mutation.data = { id: 'resp-2', model: 'gpt-4o', latency_ms: 15 };
+    flushSync();
+    expect(statusNode.textContent).toBe('Response complete. No content returned.');
+
+    // Refusal renders warning Callout directly with role="alert" (no wrapper div[role="alert"])
+    playground.mutation.data = {
+      id: 'resp-3',
+      model: 'gpt-4o',
+      refusal: 'Cannot comply with request.',
+      latency_ms: 20
+    };
+    flushSync();
+    const refusalCallout = target.querySelector('.callout.warning[role="alert"]');
+    expect(refusalCallout).not.toBeNull();
+    expect(refusalCallout?.parentElement?.getAttribute('role')).toBeNull();
+    expect(refusalCallout?.textContent).toContain('Cannot comply with request.');
+  });
+
+  it('renders strict pending recovery warning Callout with live="polite" without a wrapper div', () => {
+    const playground = makePlayground({
+      publicMode: 'strict',
+      strictPending: { submission: 'sub-1', request: {}, route: 'strict-route' }
+    });
+    const { target } = mountWithState(PlaygroundResult, { playground: playground as unknown as PlaygroundState });
+
+    const recoveryCallout = target.querySelector('.callout.warning[role="status"]');
+    expect(recoveryCallout).not.toBeNull();
+    expect(recoveryCallout?.getAttribute('aria-live')).toBe('polite');
+    expect(recoveryCallout?.parentElement?.getAttribute('role')).toBeNull();
+    expect(recoveryCallout?.textContent).toContain('Recover the same submission');
+  });
+});
+
+it('exposes Ready continuation branches as a labeled group', () => {
+  const selectStrictTurn = vi.fn();
+  const turns = [
+    {
+      submission: 'sub-1',
+      observations: [],
+      assistant: {
+        content: 'First turn',
+        tool_calls: [{ id: 'call-1', type: 'function', function: { name: 'lookup', arguments: '{}' } }]
+      },
+      nativeUsageRaw: ''
+    },
+    {
+      submission: 'sub-2',
+      observations: [],
+      assistant: { content: 'Final answer', tool_calls: [] },
+      nativeUsageRaw: ''
+    }
+  ];
+
+  const playground = {
+    mutation: { data: undefined, isPending: false, isError: false, error: null },
+    publicMode: 'strict',
+    publicBusy: null,
+    publicError: '',
+    publicLatencyMs: null,
+    publicApiKey: 'test-key',
+    strictPending: false,
+    strictTurns: turns,
+    strictActiveIndex: 0,
+    strictActiveTurn: turns[0],
+    strictToolCalls: [],
+    strictToolResults: {},
+    selectStrictTurn,
+    recoverStrict: vi.fn(),
+    submitStrictToolResults: vi.fn(),
+    canContinueStrict: false,
+    canReplay: false,
+    replayBusy: false,
+    explanation: null
+  } as unknown as PlaygroundState;
+
+  const { target } = mountWithState(PlaygroundResult, { playground });
+
+  const branches = target.querySelector<HTMLElement>('.branches');
+  expect(branches).not.toBeNull();
+  expect(branches?.getAttribute('role')).toBe('group');
+  expect(branches?.getAttribute('aria-label')).toBe('Ready continuation branches');
+
+  const buttons = [...(branches?.querySelectorAll('button') ?? [])];
+  expect(buttons).toHaveLength(2);
+  buttons[1].click();
+  expect(selectStrictTurn).toHaveBeenCalledExactlyOnceWith(1);
+});

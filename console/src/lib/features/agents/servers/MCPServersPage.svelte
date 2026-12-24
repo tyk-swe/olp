@@ -1,12 +1,13 @@
 <script lang="ts">
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import CodeBlock from '#lib/components/CodeBlock.svelte';
-  import Dialog from '#lib/components/Dialog.svelte';
+  import FormDialog from '#lib/components/FormDialog.svelte';
   import Button from '#lib/components/Button.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import PageHeader from '#lib/components/PageHeader.svelte';
   import QueryError from '#lib/components/QueryError.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
+  import QueryView from '#lib/components/QueryView.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import ConfirmAction from '#lib/components/ConfirmAction.svelte';
@@ -35,6 +36,7 @@
     enabled: Boolean(selected)
   }));
   const current = $derived(detail.data ?? null);
+  const selectedSummary = $derived(servers.data?.find((server) => server.id === selected) ?? null);
   const canEdit = $derived(access.allows('PUT /api/v1/mcp-servers/{server_id}'));
 
   async function select(id: string) {
@@ -114,38 +116,54 @@
   {/snippet}
 </QueryTable>
 
-{#if editorOpen && (!selected || current)}
-  <Dialog
-    title={current ? current.name : 'New MCP server'}
+{#if editorOpen}
+  <FormDialog
+    title={current?.name ?? selectedSummary?.name ?? (selected ? 'MCP server' : 'New MCP server')}
     placement="side"
     size="wide"
+    busy={false}
     dirty={editor?.isDirty() ?? false}
-    dismissOnBackdrop={false}
     onClose={() => {
       editorOpen = false;
       selected = '';
     }}
   >
-    {#if current}
-      <details class="stack-card">
-        <summary>Certified tool catalog</summary>
-        <CodeBlock label="Certified tool catalog">{JSON.stringify(current.catalog, null, 2)}</CodeBlock>
-      </details>
-    {/if}
-    {#if current && !current.retired_at && current.transport !== 'stdio' && access.allows('POST /api/v1/mcp-servers/{server_id}/catalog-preview')}
-      {#key current.id}
-        <MCPCatalogReview
-          {current}
-          canApprove={() => confirmDiscardChanges(editor?.isDirty() ?? false)}
-          onsaved={saved}
-        />
-      {/key}
-    {/if}
-    {#if !current?.retired_at && access.allows(current ? 'PUT /api/v1/mcp-servers/{server_id}' : 'POST /api/v1/mcp-servers')}
-      {#key `${current?.id ?? 'new'}:${editorVersion}`}
+    {#if selected}
+      <QueryView query={detail} loading="Loading server…" errorTitle="Server didn’t load" keepOnRefreshError>
+        {#if current}
+          <details class="stack-card">
+            <summary>Certified tool catalog</summary>
+            <CodeBlock label="Certified tool catalog">{JSON.stringify(current.catalog, null, 2)}</CodeBlock>
+          </details>
+          {#if !current.retired_at && current.transport !== 'stdio' && access.allows('POST /api/v1/mcp-servers/{server_id}/catalog-preview')}
+            {#key current.id}
+              <MCPCatalogReview
+                {current}
+                canApprove={() => confirmDiscardChanges(editor?.isDirty() ?? false)}
+                onsaved={saved}
+              />
+            {/key}
+          {/if}
+          {#if !current.retired_at && access.allows('PUT /api/v1/mcp-servers/{server_id}')}
+            {#key `${current.id}:${editorVersion}`}
+              <MCPServerEditor
+                bind:this={editor}
+                {current}
+                reload={() => {
+                  editorVersion += 1;
+                }}
+                projects={projects.data ?? []}
+                onsaved={saved}
+              />
+            {/key}
+          {/if}
+        {/if}
+      </QueryView>
+    {:else if access.allows('POST /api/v1/mcp-servers')}
+      {#key `new:${editorVersion}`}
         <MCPServerEditor
           bind:this={editor}
-          {current}
+          current={null}
           reload={() => {
             editorVersion += 1;
           }}
@@ -154,7 +172,7 @@
         />
       {/key}
     {/if}
-  </Dialog>
+  </FormDialog>
 {/if}
 
 <MCPExecutables />

@@ -22540,6 +22540,38 @@
           },
           {
             "$ref": "#/components/parameters/PageLimit"
+          },
+          {
+            "description": "Case-insensitive substring match against route slug.",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "maxLength": 200,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter by route lifecycle status.",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "enum": [
+                "active",
+                "retired"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter by project UUID, or \"installation\" for installation-wide routes.",
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -22635,6 +22667,65 @@
           },
           "422": {
             "description": "Target or policy validation failed"
+          }
+        }
+      }
+    },
+    "/api/v1/routes/batch": {
+      "post": {
+        "operationId": "create_routes_batch",
+        "tags": [
+          "routes"
+        ],
+        "summary": "Create and publish multiple routes atomically",
+        "description": "Validates every route, promotes all valid routes in one transaction, and emits at most one runtime generation.",
+        "security": [
+          {
+            "csrfToken": [],
+            "sessionCookie": [
+              "configure"
+            ]
+          },
+          {
+            "managementToken": [
+              "configure"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BatchCreateRoutesRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Batch routes published atomically",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchCreateRoutesResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
           }
         }
       }
@@ -31405,6 +31496,11 @@
           },
           "usage": {
             "$ref": "#/components/schemas/AggregateBudgetUsage"
+          },
+          "subject_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The identifier of the installation, organization, or project this budget belongs to."
           }
         }
       },
@@ -31930,6 +32026,14 @@
               "charge"
             ],
             "description": "Which amount the budget enforces: provider cost (default) or consumer charge."
+          },
+          "enforcement_mode": {
+            "type": "string",
+            "enum": [
+              "hard",
+              "soft"
+            ],
+            "description": "How cost limits are enforced: hard (default, rejects with HTTP 429) or soft (tracks spend and alerts without blocking)."
           },
           "forbid_response_cache": {
             "type": "boolean",
@@ -33047,6 +33151,81 @@
         },
         "type": "object"
       },
+      "BatchCreateRoutesRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "conflict_policy": {
+            "$ref": "#/components/schemas/BatchRouteConflictPolicy"
+          },
+          "routes": {
+            "items": {
+              "$ref": "#/components/schemas/CreateRouteDraftRequest"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "routes"
+        ],
+        "type": "object"
+      },
+      "BatchCreateRoutesResponse": {
+        "properties": {
+          "created": {
+            "items": {
+              "$ref": "#/components/schemas/RouteDetailResponse"
+            },
+            "type": "array"
+          },
+          "runtime_generation": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RuntimeGenerationResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "skipped": {
+            "items": {
+              "$ref": "#/components/schemas/BatchSkippedRoute"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "created",
+          "skipped",
+          "runtime_generation"
+        ],
+        "type": "object"
+      },
+      "BatchRouteConflictPolicy": {
+        "description": "How the batch endpoint handles slugs that already exist.",
+        "enum": [
+          "fail",
+          "skip_existing"
+        ],
+        "type": "string"
+      },
+      "BatchSkippedRoute": {
+        "properties": {
+          "reason": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug",
+          "reason"
+        ],
+        "type": "object"
+      },
       "BillingImport": {
         "type": "object",
         "properties": {
@@ -33362,6 +33541,14 @@
               "charge"
             ],
             "description": "Which amount the budget enforces: provider cost (default) or consumer charge."
+          },
+          "enforcement_mode": {
+            "type": "string",
+            "enum": [
+              "hard",
+              "soft"
+            ],
+            "description": "How cost limits are enforced: hard (default, rejects with HTTP 429) or soft (tracks spend and alerts without blocking)."
           }
         },
         "required": [
@@ -33763,6 +33950,14 @@
               "charge"
             ],
             "description": "Which amount the budget enforces: provider cost (default) or consumer charge."
+          },
+          "enforcement_mode": {
+            "type": "string",
+            "enum": [
+              "hard",
+              "soft"
+            ],
+            "description": "How cost limits are enforced: hard (default, rejects with HTTP 429) or soft (tracks spend and alerts without blocking)."
           }
         }
       },
@@ -33770,7 +33965,10 @@
         "description": "Whose spend a budget.threshold rule watches.",
         "enum": [
           "api_key",
-          "budget_group"
+          "budget_group",
+          "installation",
+          "organization",
+          "project"
         ],
         "type": "string"
       },
@@ -41609,6 +41807,14 @@
             ],
             "description": "Which amount the budget enforces: provider cost (default) or consumer charge."
           },
+          "enforcement_mode": {
+            "type": "string",
+            "enum": [
+              "hard",
+              "soft"
+            ],
+            "description": "How cost limits are enforced: hard (default, rejects with HTTP 429) or soft (tracks spend and alerts without blocking)."
+          },
           "forbid_response_cache": {
             "type": "boolean",
             "description": "Forbid response cache lookup and storage for this key."
@@ -41741,6 +41947,14 @@
               "charge"
             ],
             "description": "Which amount the budget enforces: provider cost (default) or consumer charge."
+          },
+          "enforcement_mode": {
+            "type": "string",
+            "enum": [
+              "hard",
+              "soft"
+            ],
+            "description": "How cost limits are enforced: hard (default, rejects with HTTP 429) or soft (tracks spend and alerts without blocking)."
           }
         },
         "required": [
@@ -43575,6 +43789,14 @@
               "charge"
             ],
             "description": "Which amount the budget enforces: provider cost (default) or consumer charge."
+          },
+          "enforcement_mode": {
+            "type": "string",
+            "enum": [
+              "hard",
+              "soft"
+            ],
+            "description": "How cost limits are enforced: hard (default, rejects with HTTP 429) or soft (tracks spend and alerts without blocking)."
           }
         }
       },
@@ -50478,6 +50700,26 @@
         ],
         "type": "object"
       },
+      "PlaygroundMessage": {
+        "properties": {
+          "content": {
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "system",
+              "user",
+              "assistant"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "role",
+          "content"
+        ],
+        "type": "object"
+      },
       "PlaygroundRequest": {
         "properties": {
           "input": {
@@ -50490,6 +50732,12 @@
               "integer",
               "null"
             ]
+          },
+          "messages": {
+            "items": {
+              "$ref": "#/components/schemas/PlaygroundMessage"
+            },
+            "type": "array"
           },
           "model": {
             "type": "string"
@@ -50506,7 +50754,7 @@
           },
           "request": {
             "additionalProperties": true,
-            "description": "Optional raw public request body; its model is replaced by the top-level route model and it cannot be combined with input, tools, response_format, temperature or max_output_tokens.",
+            "description": "Optional raw public request body; its model is replaced by the top-level route model and it cannot be combined with input, messages, system, top_p, tools, response_format, temperature or max_output_tokens.",
             "type": "object"
           },
           "stream": {
@@ -50531,6 +50779,12 @@
           "surface": {
             "type": "string"
           },
+          "system": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "temperature": {
             "format": "float",
             "type": [
@@ -50543,6 +50797,15 @@
               "$ref": "#/components/schemas/PlaygroundToolRequest"
             },
             "type": "array"
+          },
+          "top_p": {
+            "format": "float",
+            "maximum": 1,
+            "minimum": 0,
+            "type": [
+              "number",
+              "null"
+            ]
           }
         },
         "required": [
@@ -50552,6 +50815,19 @@
       },
       "PlaygroundResponse": {
         "properties": {
+          "currency": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "estimated_cost": {
+            "description": "Server-computed request cost as a decimal string when pricing is configured, or null when unpriced.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "finish_reason": {
             "type": [
               "string",
@@ -50604,6 +50880,15 @@
               "$ref": "#/components/schemas/PlaygroundToolCall"
             },
             "type": "array"
+          },
+          "ttft_ms": {
+            "description": "Time to first output token (or first chunk fallback) in milliseconds, or null when not observed.",
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "usage": {
             "oneOf": [
@@ -57685,6 +57970,14 @@
               "charge"
             ],
             "description": "Which amount the budget enforces: provider cost (default) or consumer charge."
+          },
+          "enforcement_mode": {
+            "type": "string",
+            "enum": [
+              "hard",
+              "soft"
+            ],
+            "description": "How cost limits are enforced: hard (default, rejects with HTTP 429) or soft (tracks spend and alerts without blocking)."
           }
         },
         "type": "object"
@@ -62036,6 +62329,14 @@
             ],
             "description": "Which amount the budget enforces: provider cost (default) or consumer charge."
           },
+          "enforcement_mode": {
+            "type": "string",
+            "enum": [
+              "hard",
+              "soft"
+            ],
+            "description": "How cost limits are enforced: hard (default, rejects with HTTP 429) or soft (tracks spend and alerts without blocking)."
+          },
           "forbid_response_cache": {
             "type": "boolean",
             "description": "Forbid response cache lookup and storage for this key."
@@ -62133,6 +62434,14 @@
               "charge"
             ],
             "description": "Which amount the budget enforces: provider cost (default) or consumer charge."
+          },
+          "enforcement_mode": {
+            "type": "string",
+            "enum": [
+              "hard",
+              "soft"
+            ],
+            "description": "How cost limits are enforced: hard (default, rejects with HTTP 429) or soft (tracks spend and alerts without blocking)."
           }
         },
         "type": "object"

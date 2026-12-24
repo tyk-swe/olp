@@ -3,14 +3,21 @@
 The reference catalog is a signed document containing model facts and list
 prices transcribed from vendor documentation. Every release embeds it in the
 `olp` binary and publishes it beside the release. The catalog serves as advisory
-input to three workflows. Pricing reads it only through a
-[catalog pricing source](../operate/operations.md#accounting-delivery-and-shutdown),
-whose snapshots an operator reviews and publishes because accounting prices only
-against published revisions. Discovery offers its facts beside discovered
-models, and accepting them stores operator model facts tagged `catalog@<sha256>`
-while still requiring certification. Route editing warns about targets whose
-model the vendor has deprecated or is retiring. Nothing in the catalog certifies
-a model or prices an attempt on its own.
+input to three workflows. Accounting prices only against published revisions,
+and pricing reads the catalog through a
+[catalog pricing source](../operate/operations.md#accounting-delivery-and-shutdown).
+When pricing is empty and `OLP_PRICING_AUTO_SEED_CATALOG` is `true` (the
+default), startup in `all`, `control`, or `worker` mode automatically seeds the
+bundled signed reference catalog as a system-attributed (`created_by: null`)
+pricing source, snapshot, and Revision 1 with daily scheduled refresh and
+`auto_publish` enabled. Operators can also review and publish snapshots
+manually, configure scheduled refreshes (`sync_interval_seconds`) with optional
+`auto_publish`, and monitor read-only `last_sync_at`, `last_sync_status`,
+`last_sync_error`, and `next_sync_at` fields. Discovery offers its facts beside
+discovered models, and accepting them stores operator model facts tagged
+`catalog@<sha256>` while still requiring certification. Route editing warns
+about targets whose model the vendor has deprecated or is retiring. Nothing in
+the catalog certifies a model or prices an attempt without a published revision.
 
 ## Format
 
@@ -176,6 +183,29 @@ unchecked because no listing credentials are wired for them. The workflow opens
 or updates a `catalog-drift` issue for human review, and corrections land as
 reviewed pull requests that re-sign the catalog. See
 [`cmd/catalogdrift/drift.go`](../../cmd/catalogdrift/drift.go).
+
+The workflow targets the `catalog-drift` GitHub Actions environment. Maintainers
+must provision this environment in repository settings with:
+
+- **Deployment branches**: Selected branches restricted to `main` only.
+- **Required reviewers**: None (`0`), so unattended Monday cron runs execute
+  without manual approval.
+- **Environment secrets**: `OLP_LIVE_OPENAI_API_KEY`,
+  `OLP_LIVE_ANTHROPIC_API_KEY`, `OLP_LIVE_GEMINI_API_KEY`,
+  `OLP_LIVE_MISTRAL_API_KEY`, `OLP_LIVE_GROQ_API_KEY`, `OLP_LIVE_XAI_API_KEY`,
+  `OLP_LIVE_DEEPSEEK_API_KEY`, `OLP_LIVE_CEREBRAS_API_KEY` and
+  `OLP_LIVE_MOONSHOT_API_KEY`.
+
+By default, `go run ./cmd/catalogdrift` fails fast with exit status `1` and an
+error on `stderr` (writing nothing to `stdout`) when none of the vendor API key
+environment variables are set. In CI, this halts the job before the
+`Update the catalog-drift issue` step runs so missing or revoked credentials do
+not overwrite the open drift issue. To run an offline retirement and 90-day
+staleness check locally without live vendor API keys, pass `-allow-no-keys`:
+
+```sh
+go run ./cmd/catalogdrift -allow-no-keys
+```
 
 ## Calibration
 

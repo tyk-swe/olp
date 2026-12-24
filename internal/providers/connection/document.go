@@ -62,7 +62,7 @@ func (o Options) normalized(kind connectors.Kind) Options {
 	normalized.CredentialHeaders = normalizeHeaders(o.CredentialHeaders)
 	normalized.Models = ptr.NonNilMap(o.Models)
 	normalized.PluginOptions = setOptions(o.PluginOptions)
-	normalized.VendorID = defaultVendor(kind, o.VendorID)
+	normalized.VendorID = DefaultVendor(kind, o.VendorID)
 	return normalized
 }
 
@@ -93,7 +93,7 @@ func setOptions(options map[string]string) map[string]string {
 	})
 }
 
-func defaultVendor(kind connectors.Kind, vendorID *string) *string {
+func DefaultVendor(kind connectors.Kind, vendorID *string) *string {
 	switch {
 	case !vendorMissing(vendorID):
 		return vendorID

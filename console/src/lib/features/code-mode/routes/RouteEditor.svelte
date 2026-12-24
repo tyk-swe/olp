@@ -3,6 +3,7 @@
   import Advanced from '#lib/components/Advanced.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import CheckField from '#lib/components/CheckField.svelte';
+  import FieldError from '#lib/components/FieldError.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
@@ -37,6 +38,8 @@
     accounts: CodeAccount[];
   } = $props();
 
+  const id = $props.id();
+  const translationErrorId = `${id}-translation-error`;
   const editor = new RouteEditorState(
     untrack(() => ({ current, paid })),
     () => ({ projectId, pools, providers, accounts, allowed })
@@ -121,13 +124,12 @@
       label="Protocol translation & compatibility"
       open={editor.draft.translation || editor.draft.codexCLIIdentity || editor.requiresTranslation}
     >
-      {#if editor.requiresTranslation}
-        <p class="field-error">{translationError}</p>
-      {/if}
+      <FieldError id={translationErrorId} message={editor.requiresTranslation ? translationError : undefined} />
       <CodePublicationOptIns
         bind:translation={editor.draft.translation}
         bind:codexCLIIdentity={editor.draft.codexCLIIdentity}
         hasCodex={editor.hasCodex}
+        translationErrorId={editor.requiresTranslation ? translationErrorId : undefined}
       />
     </Advanced>
 

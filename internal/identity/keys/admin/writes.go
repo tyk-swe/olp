@@ -22,9 +22,9 @@ import (
 	"github.com/tyk-swe/olp/internal/release"
 )
 
-var keyPatchFields = []string{"run_limits", "allowed_toolsets", "allowed_agents", "regional_limits", "route_limits", "limit_template", "name", "scopes", "rotation_interval_days", "allowed_routes", "allowed_route_groups", "allow_all_routes", "allowed_cidrs", "allowed_attribution_keys", "required_attribution_keys", "attribution_defaults", "requests_per_minute", "tokens_per_minute", "max_concurrency", "daily_cost_limit", "monthly_cost_limit", "weekly_cost_limit", "cost_basis", "expires_at", "budget_group_id", "allow_provider_state", "response_metadata", "forbid_response_cache", "end_user_source", "end_user_policy", "priority", "max_priority"}
+var keyPatchFields = []string{"run_limits", "allowed_toolsets", "allowed_agents", "regional_limits", "route_limits", "limit_template", "name", "scopes", "rotation_interval_days", "allowed_routes", "allowed_route_groups", "allow_all_routes", "allowed_cidrs", "allowed_attribution_keys", "required_attribution_keys", "attribution_defaults", "requests_per_minute", "tokens_per_minute", "max_concurrency", "daily_cost_limit", "monthly_cost_limit", "weekly_cost_limit", "cost_basis", "enforcement_mode", "expires_at", "budget_group_id", "allow_provider_state", "response_metadata", "forbid_response_cache", "end_user_source", "end_user_policy", "priority", "max_priority"}
 
-var keyRotationFields = []string{"cost_basis", "daily_cost_limit", "monthly_cost_limit", "weekly_cost_limit", "budget_group_id", "overlap_seconds"}
+var keyRotationFields = []string{"cost_basis", "enforcement_mode", "daily_cost_limit", "monthly_cost_limit", "weekly_cost_limit", "budget_group_id", "overlap_seconds"}
 
 type storedKey struct {
 	id, etag, name   string
@@ -267,11 +267,11 @@ func (a *API) revokeAPIKey(r *http.Request, _ authz.Principal) (httpkit.Reply, e
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		etag := ids.New()
-		if _, err := tx.Exec(r.Context(), "UPDATE olp.api_keys SET revoked_at=now(),etag=$1 WHERE id=$2", etag, id); err != nil {
+		if _, err := revokeKeyRow(r.Context(), tx, id, etag); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		generation, err := release.AdvanceKeyAuthority(r.Context(), tx, id)
-		return httpkit.Detail(generation, etag), keyEvent("api_key.revoke", id), err
+		return httpkit.Detail(generation, etag), keyEvent(auditActionRevoke, id), err
 	})
 }
 

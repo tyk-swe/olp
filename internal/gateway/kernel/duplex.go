@@ -96,7 +96,7 @@ func (s *Sessions) openCustomDuplex(ctx context.Context, x *Run, p *Pin, open Du
 	return peer, err
 }
 
-func (s *Sessions) RealtimeDial(ctx context.Context, x *Run, p *Pin, endpoint string) (*websocket.Conn, *fault.Error) {
+func (s *Sessions) RealtimeDial(ctx context.Context, x *Run, p *Pin, endpoint string, subprotocols ...string) (*websocket.Conn, *fault.Error) {
 	fact := s.core.settle.newFact(x, p.Attempt, p.Slot, len(x.Accounting.facts)+1, &p.Provider)
 	fact.Mode = "realtime"
 	state := attemptState{parent: ctx, classifier: upstream.Classifier{Declared: p.Provider.Connector().Classification()}}
@@ -116,7 +116,11 @@ func (s *Sessions) RealtimeDial(ctx context.Context, x *Run, p *Pin, endpoint st
 	if setupErr != nil {
 		return nil, finish(setupClass, setupErr)
 	}
-	conn, resp, err := websocket.Dial(ctx, prep.url, &websocket.DialOptions{HTTPClient: prep.client, HTTPHeader: prep.headers})
+	opts := &websocket.DialOptions{HTTPClient: prep.client, HTTPHeader: prep.headers}
+	if len(subprotocols) > 0 {
+		opts.Subprotocols = subprotocols
+	}
+	conn, resp, err := websocket.Dial(ctx, prep.url, opts)
 	if resp != nil {
 		state.dispatched.Store(true)
 	}
