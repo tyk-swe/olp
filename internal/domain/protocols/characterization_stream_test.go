@@ -91,12 +91,25 @@ func TestStreamTranslationMatrix(t *testing.T) {
 	golden.Check(t, "testdata/stream_matrix.golden.json", cases)
 }
 
+func aggregateResponses(target wire.Format, body []byte) (*wire.Completion, error) {
+	native, err := requestOf(wire.Responses, []byte("{}"))
+	if err != nil {
+		return nil, err
+	}
+	caller, err := requestOf(target, []byte("{}"))
+	if err != nil {
+		return nil, err
+	}
+	caller.IncludeUsage = true
+	return protocols.PrepareResponse(native, caller, routeModel, "").Aggregate(bytes.NewReader(body), eventLimit, nil)
+}
+
 func TestStreamAggregatesTranslatedResponses(t *testing.T) {
 	t.Parallel()
 	var cases []golden.Case
 	for _, scenario := range []streamScenario{{"tool call", responsesToolStream}, {"refusal", responsesRefusalStream}} {
 		rows := newMatrix(preferred("", streamTargets), func(target wire.Format) (any, bool) {
-			completion, err := protocols.AggregateTranslatedResponses(target, bytes.NewReader(scenario.body), eventLimit, routeModel, nil)
+			completion, err := aggregateResponses(target, scenario.body)
 			return unaryOutcome(completion, err), err == nil
 		})
 		for _, target := range rows.stored {
