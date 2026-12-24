@@ -4,9 +4,11 @@ import type { Grant } from '#lib/session/authorization.js';
 import { MANAGEMENT_RULES, type Requirement } from '#lib/management/requirements.js';
 import {
   breadcrumbs,
+  hiddenOptionalSections,
   NAVIGATION_SECTIONS,
   owningItem,
   paletteEntries,
+  sectionForPath,
   visibleSections
 } from '#lib/shell/navigation.js';
 import { PROFILE, SETTINGS } from '#lib/shell/navigationTree.js';
@@ -90,5 +92,84 @@ describe('navigation', () => {
 
     expect(labels(fullGrant)).toContain('Create an API key');
     expect(labels({ operations: ['read'], access_scope: 'global' })).toEqual([]);
+  });
+
+  it('regroups navigation into four core sections and one optional Agents & Code mode section', () => {
+    expect(NAVIGATION_SECTIONS.map(({ label }) => label)).toEqual([
+      'Gateway',
+      'Observe',
+      'Spend',
+      'Access',
+      'Agents & Code mode'
+    ]);
+
+    const itemsIn = (label: string) =>
+      NAVIGATION_SECTIONS.find((section) => section.label === label)?.items.map((item) => item.label);
+
+    expect(itemsIn('Gateway')).toEqual(['Providers', 'Models', 'Routes', 'Guardrails', 'Plugins']);
+    expect(itemsIn('Observe')).toEqual([
+      'Requests',
+      'Health',
+      'Audit log',
+      'Notifications',
+      'Exports',
+      'Media jobs',
+      'Provider resources'
+    ]);
+    expect(itemsIn('Agents & Code mode')).toEqual([
+      'Agents and tools',
+      'MCP servers',
+      'Activity',
+      'Investigations',
+      'My connections',
+      'Code mode'
+    ]);
+  });
+
+  it('uses consolidated section names in breadcrumbs', () => {
+    expect(breadcrumbs('/providers', fullGrant).map(({ label }) => label)).toEqual(['Gateway', 'Providers']);
+    expect(breadcrumbs('/code-mode/accounts', fullGrant).map(({ label }) => label)).toEqual([
+      'Agents & Code mode',
+      'Code mode',
+      'Accounts'
+    ]);
+    expect(breadcrumbs('/identity/sso', fullGrant).map(({ label }) => label)).toEqual([
+      'Access',
+      'Identity',
+      'Single sign-on'
+    ]);
+  });
+
+  it('resolves the owning section for collapsed and optional routes to drive auto-expansion', () => {
+    expect(sectionForPath('/identity/sso')?.id).toBe('access');
+    expect(sectionForPath('/code-mode')?.id).toBe('agents-code');
+    expect(sectionForPath('/code-mode')?.optional).toBe(true);
+    expect(sectionForPath('/')).toBeUndefined();
+  });
+
+  it('hides optional Agents & Code mode by default until active or explicitly included', () => {
+    const defaultLabels = visibleSections(fullGrant).map(({ label }) => label);
+    expect(defaultLabels).toEqual(['Gateway', 'Observe', 'Spend', 'Access']);
+    expect(hiddenOptionalSections(fullGrant).map(({ label }) => label)).toEqual(['Agents & Code mode']);
+
+    expect(visibleSections(fullGrant, { agentsActive: true }).map(({ label }) => label)).toContain(
+      'Agents & Code mode'
+    );
+    expect(visibleSections(fullGrant, { codeModeActive: true }).map(({ label }) => label)).toContain(
+      'Agents & Code mode'
+    );
+    expect(hiddenOptionalSections(fullGrant, { codeModeActive: true })).toEqual([]);
+    expect(visibleSections(fullGrant, { includeOptional: true }).map(({ label }) => label)).toContain(
+      'Agents & Code mode'
+    );
+  });
+
+  it('indexes collapsed and hidden optional module pages in the command palette when authorized', () => {
+    const entries = paletteEntries(fullGrant);
+    expect(entries).toContainEqual(expect.objectContaining({ label: 'Identity › Single sign-on', group: 'Access' }));
+    expect(entries).toContainEqual(expect.objectContaining({ label: 'Code mode', group: 'Agents & Code mode' }));
+    expect(entries).toContainEqual(
+      expect.objectContaining({ label: 'Agents and tools › Toolsets', group: 'Agents & Code mode' })
+    );
   });
 });

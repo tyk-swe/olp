@@ -248,6 +248,14 @@
           "response_cache_configured": {
             "type": "boolean",
             "description": "Whether this process is configured with a dedicated response cache. Does not report connection health."
+          },
+          "agents_active": {
+            "type": "boolean",
+            "description": "Whether this installation has configured agent publications, MCP servers, investigations, or agent runs."
+          },
+          "code_mode_active": {
+            "type": "boolean",
+            "description": "Whether this installation has configured code mode routes, accounts, or pools."
           }
         },
         "required": [
