@@ -22,7 +22,7 @@
 </script>
 
 {#if inspection || incompatibility}
-  <div class="inspection" aria-label="Effective interaction plan">
+  <section class="inspection" aria-label="Effective interaction plan">
     <p class="plan-status">
       <strong>{label(status)}</strong>
       · {label(inspection?.fidelity)} route
@@ -179,7 +179,7 @@
     <p class="scope-note">
       Evidence: {evidence.length ? evidence.map(label).join(' · ') : 'Unknown'}
     </p>
-  </div>
+  </section>
 {/if}
 
 <style>

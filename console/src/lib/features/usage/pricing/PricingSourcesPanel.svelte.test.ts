@@ -196,6 +196,10 @@ it('gates schedule saving on dirty state, supports reset, and saves sync schedul
   setFieldValue(scheduleSelect, '43200');
   const toggle = target.querySelector('[role="switch"]') as HTMLButtonElement;
   expect(toggle.getAttribute('aria-checked')).toBe('true');
+  expect(toggle.getAttribute('aria-describedby')).toBe('auto-publish-note-source-catalog');
+  expect(target.querySelector('#auto-publish-note-source-catalog')?.textContent?.trim()).toBe(
+    'Publishes automatically when signature and publish date advance'
+  );
   toggle.click();
   await eventually(() => expect(toggle.getAttribute('aria-checked')).toBe('false'));
 
@@ -340,4 +344,27 @@ it('opens Add pricing source in a centered dialog with unsaved-change protection
   );
   await eventually(() => expect(target.querySelector('dialog')).toBeNull());
   await eventually(() => expect(target.textContent).toContain('Production mirror'));
+});
+
+it('links the auto-publish switch to its unsigned-source warning via aria-describedby', async () => {
+  serve(
+    async (request) => {
+      const path = new URL(request.url).pathname;
+      if (path === '/api/v1/pricing/revisions') return json({ items: [], next_cursor: null });
+      if (path === '/api/v1/reference-catalog')
+        return json({ model_count: 184, vendor_count: 11, published_at: '2026-01-01T00:00:00Z' });
+      return json({ items: [source], next_cursor: null });
+    },
+    ['usage', 'settings']
+  );
+
+  const { target } = mountWithState(PricingSourcesPanel, {}, { attach: true });
+  await eventually(() => expect(target.querySelector('[role="switch"]')).not.toBeNull());
+
+  const toggle = target.querySelector<HTMLButtonElement>('[role="switch"]')!;
+  const noteId = toggle.getAttribute('aria-describedby');
+  expect(noteId).toBe('auto-publish-note-source-1');
+  const note = target.querySelector(`#${noteId}`);
+  expect(note?.tagName).toBe('SMALL');
+  expect(note?.textContent?.trim()).toBe('Unsigned external price list — enable only if you trust this URL');
 });

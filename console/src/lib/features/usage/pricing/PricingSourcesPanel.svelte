@@ -416,6 +416,7 @@
                     aria-label={source.format === 'catalog'
                       ? `Auto-publish verified updates for ${source.name}`
                       : `Auto-publish updates for ${source.name}`}
+                    aria-describedby={`auto-publish-note-${source.id}`}
                     disabled={!canEdit || scheduleAction.key === source.id}
                     onChange={() => toggleAutoPublish(source)}
                   />
@@ -423,7 +424,7 @@
                     <span class="sync-label">
                       {source.format === 'catalog' ? 'Auto-publish verified updates' : 'Auto-publish updates'}
                     </span>
-                    <small>
+                    <small id={`auto-publish-note-${source.id}`}>
                       {source.format === 'catalog'
                         ? 'Publishes automatically when signature and publish date advance'
                         : 'Unsigned external price list — enable only if you trust this URL'}
