@@ -1,9 +1,11 @@
 <script lang="ts">
+  import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import CopyButton from '#lib/components/CopyButton.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
-  import { formatInteger, stateTitle } from '#lib/format.js';
+  import TextareaField from '#lib/components/TextareaField.svelte';
+  import { formatInteger, stateLabel, stateTitle } from '#lib/format.js';
   import { errorMessage } from '#lib/management/http.js';
   import OperationResult from './OperationResult.svelte';
   import type { PlaygroundState } from './playgroundState.svelte';
@@ -21,6 +23,13 @@
       response?.response !== undefined ||
       (response?.structured_output !== undefined && response?.structured_output !== null)
     )
+  );
+  const latencyMs = $derived(
+    response && !playground.mutation.isPending
+      ? response.latency_ms
+      : playground.publicLatencyMs !== null && !playground.publicBusy
+        ? playground.publicLatencyMs
+        : null
   );
   const usageFacts = (term: string, count: number | null | undefined): Fact => ({ term, value: formatInteger(count) });
 </script>
@@ -49,8 +58,8 @@
 <section class="card result stack" aria-labelledby="result-title" aria-live="polite">
   <div class="result-heading">
     <h2 id="result-title">Result</h2>
-    {#if response && !playground.mutation.isPending}<span class="badge success">
-        {response.latency_ms} ms
+    {#if latencyMs !== null}<span class="badge success">
+        {latencyMs} ms
       </span>{/if}
   </div>
   {#if playground.hasStream}
@@ -122,6 +131,142 @@
       usageFacts('Reasoning tokens', response.usage?.reasoning_tokens),
       usageFacts('Total tokens', response.usage?.total_tokens)
     ])}
+  {:else if playground.publicMode === 'native'}
+    {#if playground.publicBusy === 'native'}
+      <Skeleton label="Running public native operation…" />
+    {:else if playground.publicError}
+      <Callout tone="danger">{playground.publicError}</Callout>
+    {:else if playground.nativeResult}
+      <OperationResult
+        operation={playground.nativeResult.operation}
+        response={playground.nativeResult.result.response}
+        responseRaw={playground.nativeResult.result.raw}
+        request={playground.nativeResult.result.request}
+      />
+      {@render facts([
+        { term: 'Route', value: playground.nativeResult.route, code: true },
+        { term: 'Operation', value: stateLabel(playground.nativeResult.operation) },
+        { term: 'Dialect', value: playground.nativeResult.dialect, code: true }
+      ])}
+    {/if}
+  {:else if playground.publicMode === 'audio'}
+    {#if playground.publicBusy === 'audio'}
+      <Skeleton label="Translating audio…" />
+    {:else if playground.publicError}
+      <Callout tone="danger">{playground.publicError}</Callout>
+    {:else if playground.audioResult}
+      {@render block('Translation', playground.audioResult.text, 'audio-translation-result')}
+      {@render facts([
+        { term: 'Route', value: playground.audioResult.route, code: true },
+        { term: 'Response format', value: playground.audioResult.format, code: true }
+      ])}
+    {/if}
+  {:else if playground.publicMode === 'strict'}
+    {#if playground.publicError}
+      <Callout tone="danger">{playground.publicError}</Callout>
+    {/if}
+    {#if playground.strictPending && !playground.publicBusy}
+      <div role="status">
+        <Callout tone="warning">
+          The request may have reached the provider. Recover the same submission to check for a committed delivery.
+          Starting a new one would be new inference.
+          {#snippet actions()}
+            <Button small onclick={playground.recoverStrict} disabled={!playground.publicApiKey.trim()}>
+              Recover committed delivery
+            </Button>
+          {/snippet}
+        </Callout>
+      </div>
+    {/if}
+    {#if playground.publicBusy === 'strict-first' || (playground.publicBusy === 'strict-recover' && !playground.strictActiveTurn)}
+      <Skeleton label="Waiting for ready continuation…" />
+    {/if}
+    {#if playground.strictTurns.length > 1}
+      <div class="branches" aria-label="Ready continuation branches">
+        {#each playground.strictTurns as turn, index (turn.submission)}
+          <Button
+            small
+            aria-pressed={playground.strictActiveIndex === index}
+            onclick={() => playground.selectStrictTurn(index)}
+          >
+            Turn {index + 1}{turn.assistant.tool_calls?.length ? ' · tools' : ' · final'}
+          </Button>
+        {/each}
+      </div>
+    {/if}
+    {#if playground.strictActiveTurn}
+      {@const active = playground.strictActiveTurn}
+      {@const calls = playground.strictToolCalls}
+      <Callout tone="success" title="Recoverable continuation ready">
+        Tool actions became available after the encrypted state commit.
+      </Callout>
+      {#if active.observations.length}
+        <div class="strict-group">
+          <h3>Ordered client observations</h3>
+          <ol class="observations">
+            {#each active.observations as observation, index (index)}
+              <li>
+                <strong>{stateTitle(observation.type)} · {observation.phase}</strong>
+                {#if observation.type === 'thinking' || observation.type === 'redacted_thinking'}
+                  <span>Opaque reasoning dependency retained, content hidden.</span>
+                {:else if observation.type === 'text' && observation.text}
+                  <span>{observation.text}</span>
+                {:else if observation.type === 'tool_use' && observation.name}
+                  <span class="mono">{observation.name}</span>
+                {/if}
+              </li>
+            {/each}
+          </ol>
+        </div>
+      {/if}
+      {#if active.assistant.content || !calls.length}
+        {@render block('Assistant text', active.assistant.content || 'No ordinary text')}
+      {/if}
+      {#if active.nativeUsageRaw}
+        <details>
+          <summary>Native provider usage categories</summary>
+          <pre class="code-block">{active.nativeUsageRaw}</pre>
+        </details>
+      {/if}
+      {#if calls.length}
+        <div class="strict-group">
+          <h3>Ready tool calls</h3>
+          {#each calls as call, index (call.id)}
+            <div class="tool-call">
+              <div class="output-head">
+                <strong>Call {index + 1} · <span class="mono">{call.function.name}</span></strong>
+              </div>
+              <details>
+                <summary>Arguments</summary>
+                <pre class="code-block">{call.function.arguments}</pre>
+              </details>
+              <TextareaField
+                label={`Result for call ${index + 1}`}
+                bind:value={playground.strictToolResults[index]}
+                rows={3}
+                class="mono"
+                spellcheck="false"
+              />
+            </div>
+          {/each}
+          <Button
+            variant="primary"
+            onclick={playground.continueStrict}
+            busy={playground.publicBusy === 'strict-next'}
+            disabled={playground.running ||
+              !playground.publicApiKey.trim() ||
+              playground.strictToolResults.some((value) => !value?.trim())}
+          >
+            {playground.publicBusy === 'strict-next' ? 'Submitting tool results…' : 'Submit ordered tool results'}
+          </Button>
+        </div>
+      {/if}
+      {@render facts([
+        { term: 'Submission ID', value: active.submission, code: true },
+        { term: 'Route', value: playground.strictRoute, code: true },
+        { term: 'Finish reason', value: stateTitle(active.finish) }
+      ])}
+    {/if}
   {:else}
     <EmptyState title="Ready to test" />
   {/if}
@@ -151,6 +296,45 @@
   }
   pre {
     max-height: 28rem;
+  }
+  .branches {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+  .branches :global(.button[aria-pressed='true']) {
+    border-color: var(--foreground);
+    background: var(--surface-selected);
+  }
+  .strict-group {
+    display: grid;
+    min-width: 0;
+    gap: 0.5rem;
+  }
+  .observations {
+    border: 1px solid var(--border);
+    border-radius: var(--radius-card);
+    padding: 0;
+    margin: 0;
+    list-style: none;
+  }
+  .observations li {
+    padding: 0.5rem 0.75rem;
+  }
+  .observations li + li {
+    border-top: 1px solid var(--border-hairline);
+  }
+  .observations li span {
+    display: block;
+    color: var(--foreground-muted);
+    white-space: pre-wrap;
+    font-size: var(--text-control-sm);
+  }
+  .tool-call {
+    display: grid;
+    gap: 0.5rem;
+    padding-top: 0.75rem;
+    border-top: 1px solid var(--border-hairline);
   }
   dl {
     display: grid;
