@@ -3,6 +3,7 @@ package protocols
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -207,9 +208,7 @@ func mergeReasoningObject(out Object, key string, additions Object) error {
 		}
 		merged = existing
 	}
-	for key, value := range additions {
-		merged[key] = value
-	}
+	maps.Copy(merged, additions)
 	out[key] = raw(merged)
 	return nil
 }

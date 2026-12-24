@@ -14,6 +14,7 @@
   import PlaygroundExportDialog from './PlaygroundExportDialog.svelte';
   import PlaygroundResult from './PlaygroundResult.svelte';
   import RealtimeTrace from './RealtimeTrace.svelte';
+  import { untrack } from 'svelte';
   import { PlaygroundState } from './playgroundState.svelte';
 
   const VIEWS = [
@@ -21,7 +22,8 @@
     { key: 'realtime', label: 'Realtime trace' }
   ] as const;
 
-  const playground = new PlaygroundState();
+  let { initialRoute = '' }: { initialRoute?: string } = $props();
+  const playground = untrack(() => new PlaygroundState(initialRoute));
   const viewModes = [
     { value: 'single', label: 'Single' },
     { value: 'compare', label: 'Compare' }

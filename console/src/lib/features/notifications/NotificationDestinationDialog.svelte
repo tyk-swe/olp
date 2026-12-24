@@ -5,6 +5,7 @@
   import InputField from '#lib/components/InputField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import TextareaField from '#lib/components/TextareaField.svelte';
+  import { SECRETS } from '#lib/copy/glossary.js';
   import ProjectScopeField from '#lib/domain/projects/ProjectScopeField.svelte';
   import { destinationTypes, isChat } from './presentation';
   import { newDestinationDraft, type DestinationDraft } from './destinationDraft';
@@ -86,8 +87,8 @@
               label="Channel webhook URL"
               autocomplete="off"
               required
-              placeholder="Full tokenized webhook URL, sealed"
-              hint="Stored sealed; must match URL origin."
+              placeholder={SECRETS.channelWebhookPlaceholder}
+              hint={SECRETS.channelWebhookHint}
               bind:value={draft.webhookUrl}
             />
           {:else if draft.type === 'pagerduty'}
@@ -95,7 +96,8 @@
               label="Routing key"
               autocomplete="off"
               required
-              placeholder="PagerDuty Events API routing key, sealed"
+              placeholder={SECRETS.routingKeyPlaceholder}
+              hint={SECRETS.writeOnlyHint}
               bind:value={draft.routingKey}
             />
           {:else if draft.type === 'email'}
@@ -119,7 +121,8 @@
               label="SMTP password"
               type="password"
               autocomplete="new-password"
-              placeholder="Optional, sealed"
+              placeholder={SECRETS.smtpPasswordPlaceholder}
+              hint={SECRETS.writeOnlyHint}
               bind:value={draft.password}
             />
           {:else if draft.type === 'webhook'}

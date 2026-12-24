@@ -3,6 +3,7 @@
   import Button from '#lib/components/Button.svelte';
   import CopyButton from '#lib/components/CopyButton.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
+  import JsonField from '#lib/components/JsonField.svelte';
   import TextareaField from '#lib/components/TextareaField.svelte';
   import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
   import { useAction, useMutation } from '#lib/editing/action.svelte.js';
@@ -234,30 +235,30 @@
     />
     <input aria-label="Upload artifact" type="file" accept="application/json,.json" disabled={busy} onchange={upload} />
     {#if artifactDocument}
-      <TextareaField
+      <JsonField
         label="External credential bindings"
+        rootType="object"
         hint="External secret references only."
-        class="mono"
         rows={4}
-        spellcheck="false"
         placeholder={'{"provider/primary":{"store":"gcp","secret_id":"projects/project/secrets/provider","version":"1"}}'}
+        template={'{\n  "provider/primary": {\n    "store": "gcp",\n    "secret_id": "projects/project/secrets/provider",\n    "version": "1"\n  }\n}'}
         readonly={busy}
-        oninput={() => {
+        onValueChange={() => {
           plan = null;
           applyResult = '';
         }}
         bind:value={externalBindingsJSON}
       />
       {#if artifactDocument.code}
-        <TextareaField
+        <JsonField
           label="Code destination bindings"
+          rootType="object"
           hint="Bind credential, owner, and API key IDs to destination IDs. Published coding routes go live on Apply."
-          class="mono"
           rows={4}
-          spellcheck="false"
           placeholder={'{"credentials":{"account-ref":"destination-credential-id"},"users":{},"api_keys":{}}'}
+          template={'{\n  "credentials": {\n    "account-ref": "destination-credential-id"\n  },\n  "users": {},\n  "api_keys": {}\n}'}
           readonly={busy}
-          oninput={() => {
+          onValueChange={() => {
             plan = null;
             applyResult = '';
           }}

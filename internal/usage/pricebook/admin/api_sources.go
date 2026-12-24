@@ -19,6 +19,7 @@ import (
 	"github.com/tyk-swe/olp/internal/access/httpkit"
 	"github.com/tyk-swe/olp/internal/domain/ids"
 	"github.com/tyk-swe/olp/internal/domain/problem"
+	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/usage/pricebook"
 	"github.com/tyk-swe/olp/internal/usage/rates"
 )
@@ -67,12 +68,26 @@ func (s *API) createPricingSource(r *http.Request, _ authz.Principal) (httpkit.R
 		if input.Enabled != nil {
 			enabled = *input.Enabled
 		}
+		autoPublish := false
+		if input.AutoPublish != nil {
+			autoPublish = *input.AutoPublish
+		}
+		var syncInterval *int
+		if input.SyncIntervalSeconds.Set {
+			syncInterval = input.SyncIntervalSeconds.Value
+		} else if input.Format == FormatCatalog && input.URL != nil {
+			defaultInterval := DefaultCatalogSyncIntervalSeconds
+			syncInterval = &defaultInterval
+		}
+		nextSync := nextSyncTime(time.Now().UTC(), enabled, syncInterval)
 		id, etag := ids.New(), ids.New()
 		source, err := scanSource(tx.QueryRow(r.Context(),
-			`INSERT INTO olp.pricing_sources (id, name, format, url, enabled, etag, created_by)
-			 VALUES ($1, $2, $3, $4, $5, $6, $7)
+			`INSERT INTO olp.pricing_sources
+			 (id, name, format, url, enabled, etag, created_by, sync_interval_seconds, auto_publish, next_sync_at)
+			 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 			 RETURNING `+sourceReturning,
-			id, strings.TrimSpace(input.Name), input.Format, input.URL, enabled, etag, principal.UserID()))
+			id, strings.TrimSpace(input.Name), input.Format, input.URL, enabled, etag, principal.UserID(),
+			syncInterval, autoPublish, nextSync))
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
@@ -91,6 +106,9 @@ func (s *API) validateSourceInput(input *sourceInput) error {
 	}
 	if input.Format != FormatPrices && input.Format != FormatCatalog {
 		return problem.Invalid("format", "Use prices or catalog.")
+	}
+	if err := validateSyncInterval(input.SyncIntervalSeconds.Value); err != nil {
+		return err
 	}
 	if input.URL == nil {
 		if input.Format == FormatPrices {
@@ -141,7 +159,7 @@ func (s *API) updatePricingSource(r *http.Request, _ authz.Principal) (httpkit.R
 		if field == "format" {
 			return httpkit.Reply{}, problem.Invalid(field, "A source keeps its format; create another source instead.")
 		}
-		if field != "name" && field != "url" && field != "enabled" {
+		if field != "name" && field != "url" && field != "enabled" && field != "sync_interval_seconds" && field != "auto_publish" {
 			return httpkit.Reply{}, problem.Invalid(field, "Unknown pricing source field.")
 		}
 	}
@@ -160,6 +178,8 @@ func (s *API) updatePricingSource(r *http.Request, _ authz.Principal) (httpkit.R
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		name, rawURL, enabled := cmp.Or(nextName, source.Name), source.URL, source.Enabled
+		syncInterval, autoPublish := source.SyncIntervalSeconds, source.AutoPublish
+		scheduleChanged := false
 		if raw, ok := patch["url"]; ok {
 			if err := json.Unmarshal(raw, &rawURL); err != nil {
 				return httpkit.Reply{}, access.Event{}, problem.Invalid("url", "Use a valid source URL.")
@@ -180,12 +200,36 @@ func (s *API) updatePricingSource(r *http.Request, _ authz.Principal) (httpkit.R
 			if err := json.Unmarshal(raw, &enabled); err != nil {
 				return httpkit.Reply{}, access.Event{}, problem.Invalid("enabled", "Use true or false.")
 			}
+			if enabled != source.Enabled {
+				scheduleChanged = true
+			}
+		}
+		if raw, ok := patch["sync_interval_seconds"]; ok {
+			var parsed optionalInt
+			if err := json.Unmarshal(raw, &parsed); err != nil {
+				return httpkit.Reply{}, access.Event{}, problem.Invalid("sync_interval_seconds", "Use an integer number of seconds or null.")
+			}
+			if err := validateSyncInterval(parsed.Value); err != nil {
+				return httpkit.Reply{}, access.Event{}, err
+			}
+			syncInterval = parsed.Value
+			scheduleChanged = true
+		}
+		if raw, ok := patch["auto_publish"]; ok {
+			if err := json.Unmarshal(raw, &autoPublish); err != nil {
+				return httpkit.Reply{}, access.Event{}, problem.Invalid("auto_publish", "Use true or false.")
+			}
+		}
+		nextSync := source.NextSyncAt
+		if scheduleChanged {
+			nextSync = nextSyncTime(time.Now().UTC(), enabled, syncInterval)
 		}
 		updated, err := scanSource(tx.QueryRow(r.Context(),
-			`UPDATE olp.pricing_sources SET name=$2, url=$3, enabled=$4, etag=$5, updated_at=now()
+			`UPDATE olp.pricing_sources
+			 SET name=$2, url=$3, enabled=$4, sync_interval_seconds=$5, auto_publish=$6, next_sync_at=$7, etag=$8, updated_at=now()
 			 WHERE id=$1
 			 RETURNING `+sourceReturning,
-			id, name, rawURL, enabled, ids.New()))
+			id, name, rawURL, enabled, syncInterval, autoPublish, nextSync, ids.New()))
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
@@ -239,13 +283,31 @@ func (s *API) refreshPricingSource(r *http.Request, _ authz.Principal) (httpkit.
 		if err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
-		refresh := SourceRefresh{Source: source, Snapshot: snapshot, Diff: diff, Skipped: fetched.Skipped}
+		now := time.Now().UTC()
+		status := SyncStatusOK
+		if diff.AddedCount == 0 && diff.RemovedCount == 0 && diff.ChangedCount == 0 {
+			status = SyncStatusUnchanged
+		}
+		updatedSource, err := scanSource(tx.QueryRow(r.Context(),
+			`UPDATE olp.pricing_sources
+			 SET last_sync_at=$2, last_sync_status=$3, last_sync_error=NULL, next_sync_at=$4
+			 WHERE id=$1
+			 RETURNING `+sourceReturning,
+			source.ID, now, status, nextSyncTime(now, current.Enabled, current.SyncIntervalSeconds)))
+		if err != nil {
+			return httpkit.Reply{}, access.Event{}, err
+		}
+		refresh := SourceRefresh{Source: updatedSource, Snapshot: snapshot, Diff: diff, Skipped: fetched.Skipped}
 		return httpkit.OK(refresh), access.Event{Action: "pricing_source.refresh", Resource: "pricing_source", ID: source.ID}, nil
 	})
 }
 
 func (s *API) diffLatest(ctx context.Context, candidate []rates.Price) (SourceDiff, error) {
-	revisions, _, err := pricebook.ListRevisions(ctx, s.Access.Pool, nil, 1)
+	return diffLatestPrices(ctx, s.Access.Pool, candidate)
+}
+
+func diffLatestPrices(ctx context.Context, q database.Queryer, candidate []rates.Price) (SourceDiff, error) {
+	revisions, _, err := pricebook.ListRevisions(ctx, q, nil, 1)
 	if err != nil {
 		return SourceDiff{}, err
 	}

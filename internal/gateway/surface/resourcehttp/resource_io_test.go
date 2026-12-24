@@ -179,7 +179,7 @@ func TestMultipartRoundTripAndCleanup(t *testing.T) {
 					t.Error(err)
 					return
 				}
-				for _, name := range strings.Fields(tc.order) {
+				for name := range strings.FieldsSeq(tc.order) {
 					part, err := reader.NextPart()
 					if err != nil {
 						t.Error(err)

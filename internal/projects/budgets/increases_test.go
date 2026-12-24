@@ -36,7 +36,7 @@ func TestBudgetTargetFields(t *testing.T) {
 		t.Run(kind, func(t *testing.T) {
 			t.Parallel()
 
-			for mask := 0; mask < 32; mask++ {
+			for mask := range 32 {
 				target := BudgetTarget{Kind: kind}
 				if mask&resource != 0 {
 					target.ID = strings.ToUpper(id)

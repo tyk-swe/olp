@@ -7,6 +7,15 @@
   let canScrollLeft = $state(false);
   let canScrollRight = $state(false);
 
+  function revealFocus(event: FocusEvent) {
+    const target = event.target;
+    if (!shell || !shell.scrollLeft || !(target instanceof HTMLElement)) return;
+    const first = target.closest('tr')?.firstElementChild;
+    if (!first || first.contains(target) || getComputedStyle(first).position !== 'sticky') return;
+    const covered = first.getBoundingClientRect().right - target.getBoundingClientRect().left;
+    if (covered > 0) shell.scrollLeft -= Math.ceil(covered) + 4;
+  }
+
   function measure() {
     if (!shell) return;
     canScrollLeft = shell.scrollLeft > 1;
@@ -35,6 +44,7 @@
     aria-label={label}
     aria-busy={busy}
     onscroll={measure}
+    onfocusin={revealFocus}
   >
     {@render children()}
   </div>

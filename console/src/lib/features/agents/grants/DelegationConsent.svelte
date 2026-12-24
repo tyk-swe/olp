@@ -7,6 +7,7 @@
   import QueryError from '#lib/components/QueryError.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
+  import { FIELDS } from '#lib/copy/glossary.js';
   import { useAction } from '#lib/editing/action.svelte.js';
   import { formatDate } from '#lib/format.js';
   import { onMount } from 'svelte';
@@ -254,10 +255,12 @@
           bind:value={toolsetInput}
         />
         <InputField
-          label="Allowed A2A agents"
+          label={FIELDS.allowedRemoteAgents.label}
           full
-          placeholder="agent UUIDs separated by commas"
-          hint={selectedAgent ? `Available A2A agents ${selectedAgent.eligibleAgents.join(', ') || 'None'}` : undefined}
+          placeholder={FIELDS.allowedRemoteAgents.placeholder}
+          hint={selectedAgent
+            ? `Available remote agents: ${selectedAgent.eligibleAgents.join(', ') || 'None'}`
+            : FIELDS.allowedRemoteAgents.hint}
           disabled={action.busy}
           bind:value={remoteAgentInput}
         />
@@ -276,7 +279,7 @@
           <p class="inline-problem" role="alert">Choose only toolsets listed above.</p>
         {/if}
         {#if remoteAgents.length > 0 && !remoteAgentsAllowed}
-          <p class="inline-problem" role="alert">Choose only A2A agents listed above</p>
+          <p class="inline-problem" role="alert">Choose only remote agents listed above.</p>
         {/if}
       {/if}
       {#if ready}
@@ -288,7 +291,7 @@
           {#if routes.length}<p>Inference routes {routes.join(', ')}</p>{/if}
           {#if toolsets.length}<p>Toolsets {toolsets.join(', ')}</p>{/if}
           {#if remoteAgents.length}
-            <p>A2A agents {remoteAgents.join(', ')}</p>
+            <p>Remote agents {remoteAgents.join(', ')}</p>
             <p>OLP cannot count or stop hidden remote iterations</p>
           {/if}
           <p>The key pays for the request. The consent expires after five minutes and can be used once</p>
@@ -323,7 +326,13 @@
           )}.
         </Callout>
         <InputField label="Consent code" readonly value={consent.consent} />
-        <InputField label="Pair budget ID" readonly size={64} value={consent.delegation_pair_digest} />
+        <InputField
+          label={FIELDS.pairBudgetId.label}
+          hint={FIELDS.pairBudgetId.hint}
+          readonly
+          size={64}
+          value={consent.delegation_pair_digest}
+        />
       {/if}
     {/if}
   </section>

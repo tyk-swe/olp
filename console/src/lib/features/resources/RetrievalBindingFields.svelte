@@ -1,5 +1,6 @@
 <script lang="ts">
   import CheckField from '#lib/components/CheckField.svelte';
+  import JsonField from '#lib/components/JsonField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import TextareaField from '#lib/components/TextareaField.svelte';
   import InputField from '#lib/components/InputField.svelte';
@@ -30,13 +31,13 @@
   <InputField label="Backend resource" error={errors.resource} class="mono" bind:value={draft.resource} required />
 </div>
 <p class="section-help">Native Knowledge Base ID, RAG corpus name, or search index.</p>
-<TextareaField
+<JsonField
   label="Field mappings (JSON)"
+  rootType="object"
   error={errors.fields}
-  class="mono"
+  template={'{\n  "text": "content",\n  "id": "id",\n  "metadata": {}\n}'}
   bind:value={draft.fields}
   rows={5}
-  spellcheck="false"
 />
 <p class="section-help">Map filter keys under metadata. Azure requires text and id.</p>
 <TextareaField

@@ -183,7 +183,7 @@ type Route struct {
 	RoutingID      string        `json:"routing_id"`
 	RevisionID     string        `json:"revision_id,omitempty"`
 	Revision       int           `json:"revision,omitempty"`
-	PublishedAt    time.Time     `json:"published_at,omitempty"`
+	PublishedAt    time.Time     `json:"published_at"`
 	Policy         *Policy       `json:"policy,omitempty"`
 	ProjectID      *string       `json:"project_id,omitempty"`
 	Fidelity       RouteFidelity `json:"fidelity"`

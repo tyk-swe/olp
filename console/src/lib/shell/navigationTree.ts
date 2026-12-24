@@ -2,6 +2,7 @@ import { resolve } from '$app/paths';
 import type { Path } from '$app/types';
 import type { IconName } from '#lib/components/icons.js';
 import type { TabLink } from '#lib/components/tabLinks.js';
+import { SECTIONS } from '#lib/copy/glossary.js';
 import type { ManagementRoute } from '#lib/management/requirements.js';
 
 export type NavigationLeaf = TabLink & { readonly route?: ManagementRoute };
@@ -93,7 +94,7 @@ export const NAVIGATION_SECTIONS: readonly NavigationSection[] = [
         tabs: [
           tab('Runs', 'activity/runs', 'GET /api/v1/agent-runs'),
           tab('Tool calls', 'activity/tool-calls', 'GET /api/v1/mcp-tool-calls'),
-          tab('Agent-to-agent tasks', 'activity/tasks', 'GET /api/v1/a2a-tasks'),
+          tab(SECTIONS.agentToAgentTasks, 'activity/tasks', 'GET /api/v1/a2a-tasks'),
           tab('Delegations', 'activity/delegations', 'GET /api/v1/agent-delegations')
         ]
       }),
@@ -140,7 +141,7 @@ export const NAVIGATION_SECTIONS: readonly NavigationSection[] = [
           tab('Installation limit', 'budgets/limit', 'GET /api/v1/budgets/installation'),
           tab('Budget groups', 'budgets/groups', 'GET /api/v1/budget-groups'),
           tab('Increase requests', 'budgets/increases', 'GET /api/v1/budget-increases'),
-          tab('Pending agent spend', 'budgets/exposure', 'GET /api/v1/execution-debits')
+          tab(SECTIONS.pendingAgentSpend, 'budgets/exposure', 'GET /api/v1/execution-debits')
         ]
       }),
       item('Pricing', 'pricing', 'tag', {
@@ -168,7 +169,7 @@ export const NAVIGATION_SECTIONS: readonly NavigationSection[] = [
       }),
       item('Exports', 'exports', 'export', {
         tabs: [
-          tab('Telemetry', 'exports/telemetry', 'GET /api/v1/observability/sinks'),
+          tab(SECTIONS.telemetryExports, 'exports/telemetry', 'GET /api/v1/observability/sinks'),
           tab('Prompt capture', 'exports/capture', 'GET /api/v1/observability/capture-policies'),
           tab('Signed usage records', 'exports/signed', 'GET /api/v1/sinks')
         ]

@@ -11,7 +11,7 @@
   import ManagedLaunch from './ManagedLaunch.svelte';
   import LaunchForm from './LaunchForm.svelte';
   import { formatDate } from '#lib/format.js';
-  import TextareaField from '#lib/components/TextareaField.svelte';
+  import JsonField from '#lib/components/JsonField.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { useMutation } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
@@ -119,13 +119,14 @@
                   bind:value={draft.name}
                   error={action.fieldErrors.name}
                 />
-                <TextareaField
+                <JsonField
                   label="Public pairing JSON"
+                  rootType="object"
                   required
                   rows={6}
-                  spellcheck={false}
                   autocomplete="off"
                   hint="Paste the pair output. Keep credentials and account files on the host."
+                  template={'{\n  "build_digest": "",\n  "provider": "",\n  "placement": "paired",\n  "fingerprint": "",\n  "settings_digest": ""\n}'}
                   bind:value={draft.pairing}
                   error={action.fieldErrors.pairing}
                 />

@@ -97,3 +97,36 @@ it('announces provider capability errors as alerts linked to the provider kind s
     expect(select.getAttribute('aria-describedby')).toBe(error?.id);
   });
 });
+
+it('displays clear system provenance for system-attributed revisions', async () => {
+  serve(
+    async (request) => {
+      const path = new URL(request.url).pathname;
+      if (path === '/api/v1/auth/capabilities')
+        return json({ local_login_enabled: true, oidc_login_enabled: false, limits_enforced: true });
+      if (path === '/api/v1/provider-kinds') return json({ items: [{ kind: 'openai', label: 'OpenAI' }] });
+      if (path === '/api/v1/provider-vendors') return json([]);
+      return json({
+        items: [
+          {
+            id: 'revision-1',
+            revision: 1,
+            effective_at: '2026-01-01T00:00:00Z',
+            created_by: null,
+            created_at: '2026-01-01T00:00:00Z',
+            source_snapshot_id: 'snapshot-1',
+            source_name: 'Bundled reference catalog',
+            prices: []
+          }
+        ],
+        next_cursor: null
+      });
+    },
+    ['usage']
+  );
+  const { target } = mountWithState(PricingRevisionsPanel, {}, { attach: true });
+  await eventually(() => expect(target.textContent).toContain('Revision 1'));
+  expect(target.textContent).toContain('System (automatic)');
+  expect(target.textContent).toContain('Bundled reference catalog');
+  expect(target.textContent).not.toContain('by null');
+});

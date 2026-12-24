@@ -2,6 +2,8 @@
   import Button from '#lib/components/Button.svelte';
   import CheckField from '#lib/components/CheckField.svelte';
   import FieldError from '#lib/components/FieldError.svelte';
+  import InputField from '#lib/components/InputField.svelte';
+  import NavIcon from '#lib/components/NavIcon.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import type { AliasRow, ModelPoolRow } from './routeDraft.js';
 
@@ -34,6 +36,8 @@
   const publicNames = $derived(
     Array.from(new Set([...models, ...aliases.map((row) => row.alias.trim()).filter(Boolean)]))
   );
+  const modelOptions = $derived(models.map((model) => ({ value: model, label: model })));
+  const publicModelOptions = $derived(publicNames.map((name) => ({ value: name, label: name })));
 
   function primaryFor(publicName: string): string {
     if (models.includes(publicName)) return publicName;
@@ -169,28 +173,23 @@
       <FieldError id={aliasErrorId} message={aliasError} />
       {#each aliases as row (row.id)}
         <div class="alias-row">
-          <input
+          <InputField
+            compact
             type="text"
-            aria-label="Alias name"
-            aria-invalid={aliasError ? 'true' : undefined}
-            aria-describedby={aliasError ? aliasErrorId : undefined}
+            label="Alias name"
+            externalErrorId={aliasError ? aliasErrorId : undefined}
             placeholder="team-code"
-            value={row.alias}
-            oninput={(event) => updateAlias(row.id, { alias: event.currentTarget.value })}
+            bind:value={() => row.alias, (alias) => updateAlias(row.id, { alias })}
           />
-          <span class="arrow">-></span>
-          <select
-            aria-label="Target native model"
-            aria-invalid={aliasError ? 'true' : undefined}
-            aria-describedby={aliasError ? aliasErrorId : undefined}
-            value={row.target}
-            onchange={(event) => updateAlias(row.id, { target: event.currentTarget.value })}
-          >
-            <option value="">Choose native model</option>
-            {#each models as model (model)}
-              <option value={model}>{model}</option>
-            {/each}
-          </select>
+          <span class="arrow" aria-hidden="true">-></span>
+          <SelectField
+            compact
+            label="Target native model"
+            externalErrorId={aliasError ? aliasErrorId : undefined}
+            placeholder="Choose native model"
+            options={modelOptions}
+            bind:value={() => row.target, (target) => updateAlias(row.id, { target })}
+          />
           <Button variant="quiet" small aria-label="Remove alias" onclick={() => removeAlias(row.id)}>Remove</Button>
         </div>
       {:else}
@@ -212,45 +211,45 @@
       {#each modelPools as row (row.id)}
         <div class="pool-card">
           <div class="pool-head">
-            <select
-              aria-label="Public model"
-              aria-invalid={poolError ? 'true' : undefined}
-              aria-describedby={poolError ? poolErrorId : undefined}
-              value={row.publicModel}
-              onchange={(event) => setPoolPublic(row, event.currentTarget.value)}
-            >
-              {#each publicNames as name (name)}
-                <option value={name}>{name}</option>
-              {/each}
-            </select>
+            <SelectField
+              compact
+              label="Public model"
+              externalErrorId={poolError ? poolErrorId : undefined}
+              options={publicModelOptions}
+              bind:value={() => row.publicModel, (nextPublic) => setPoolPublic(row, nextPublic)}
+            />
             <Button variant="quiet" small onclick={() => removeModelPool(row.id)}>Remove</Button>
           </div>
           <div class="targets">
             {#each row.targets as target, index (index)}
-              <div class="target-row">
-                <span class="step-tag">
-                  {index === 0 ? 'Primary' : `Fallback ${index}`}
-                </span>
-                {#if index === 0}
+              {#if index === 0}
+                <div class="target-row primary-row">
+                  <span class="step-tag">Primary</span>
                   <code>{target}</code>
-                {:else}
-                  <select
-                    aria-label={`Fallback ${index} model`}
-                    aria-invalid={poolError ? 'true' : undefined}
-                    aria-describedby={poolError ? poolErrorId : undefined}
-                    value={target}
-                    onchange={(event) => updateFallback(row, index, event.currentTarget.value)}
-                  >
-                    <option value="">Choose fallback model</option>
-                    {#each models as model (model)}
-                      <option value={model}>{model}</option>
-                    {/each}
-                  </select>
+                </div>
+              {:else}
+                <div class="target-row">
+                  <SelectField
+                    compact
+                    label={`Fallback ${index} model`}
+                    externalErrorId={poolError ? poolErrorId : undefined}
+                    placeholder="Choose fallback model"
+                    options={modelOptions}
+                    bind:value={() => target, (value) => updateFallback(row, index, value)}
+                  />
                   {#if row.targets.length > 2}
-                    <Button variant="quiet" small onclick={() => removeFallback(row, index)}>×</Button>
+                    <Button
+                      variant="quiet"
+                      small
+                      icon
+                      aria-label={`Remove fallback ${index} model`}
+                      onclick={() => removeFallback(row, index)}
+                    >
+                      <NavIcon name="close" size={16} />
+                    </Button>
                   {/if}
-                {/if}
-              </div>
+                </div>
+              {/if}
             {/each}
             {#if row.targets.length < models.length}
               <button type="button" class="text-button" onclick={() => addFallback(row)}> + Add fallback model </button>
@@ -278,7 +277,6 @@
   }
 
   .subhead,
-  .pool-head,
   .clear-row {
     display: flex;
     flex-wrap: wrap;
@@ -287,22 +285,39 @@
     gap: 0.5rem;
   }
 
+  .pool-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+
   .alias-row,
   .target-row {
     display: flex;
     flex-wrap: wrap;
-    align-items: center;
+    align-items: end;
     gap: 0.5rem;
   }
 
-  .alias-row input,
-  .alias-row select,
-  .target-row select {
+  .primary-row {
+    align-items: center;
+  }
+
+  .alias-row > :global(.form-field),
+  .pool-head > :global(.form-field),
+  .target-row > :global(.form-field) {
     flex: 1 1 9rem;
     min-width: 0;
   }
 
-  .arrow,
+  .arrow {
+    color: var(--foreground-muted);
+    font-size: var(--text-caption);
+    line-height: var(--control-height);
+  }
+
   .step-tag {
     color: var(--foreground-muted);
     font-size: var(--text-caption);

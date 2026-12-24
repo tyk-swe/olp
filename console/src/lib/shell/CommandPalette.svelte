@@ -2,6 +2,7 @@
   import { goto } from '$app/navigation';
   import { onMount } from 'svelte';
   import NavIcon from '#lib/components/NavIcon.svelte';
+  import { toasts } from '#lib/components/toasts.svelte.js';
   import type { PaletteEntry } from '#lib/shell/navigation.js';
 
   let { entries, onClose }: { entries: readonly PaletteEntry[]; onClose: () => void } = $props();
@@ -29,6 +30,7 @@
   onMount(() => {
     const opener = document.activeElement;
     dialog.showModal();
+    toasts.promote();
     return () => {
       if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
     };

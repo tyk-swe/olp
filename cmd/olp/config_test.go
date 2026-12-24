@@ -92,3 +92,35 @@ func TestPluginRuntimeConfiguration(t *testing.T) {
 		}
 	}
 }
+
+func TestPricingAutoSeedCatalogConfig(t *testing.T) {
+	t.Parallel()
+	baseEnv := map[string]string{"OLP_DATABASE_URL": "postgres://localhost/test"}
+	cfg, err := Parse([]string{"all"}, func(name string) string { return baseEnv[name] }, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.PricingAutoSeedCatalog {
+		t.Fatal("PricingAutoSeedCatalog = false by default, want true")
+	}
+
+	optOutEnv := map[string]string{
+		"OLP_DATABASE_URL":              "postgres://localhost/test",
+		"OLP_PRICING_AUTO_SEED_CATALOG": "false",
+	}
+	cfg, err = Parse([]string{"all"}, func(name string) string { return optOutEnv[name] }, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.PricingAutoSeedCatalog {
+		t.Fatal("PricingAutoSeedCatalog = true with OLP_PRICING_AUTO_SEED_CATALOG=false, want false")
+	}
+
+	cfg, err = Parse([]string{"all", "--pricing-auto-seed-catalog=false"}, func(name string) string { return baseEnv[name] }, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.PricingAutoSeedCatalog {
+		t.Fatal("PricingAutoSeedCatalog = true with --pricing-auto-seed-catalog=false, want false")
+	}
+}

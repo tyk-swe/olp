@@ -30,6 +30,7 @@ func (c *Config) registerFlags(f *flag.FlagSet) *configFlagValues {
 	f.StringVar(&c.Region, "region", "", "deployment region for regional limits and local provider preference")
 	f.StringVar(&c.MCPExecutableDir, "mcp-executable-dir", "", "absolute directory of native MCP stdio executables")
 	f.BoolVar(&c.LocalLoginEnabled, "local-login-enabled", true, "allow password sign-in")
+	f.BoolVar(&c.PricingAutoSeedCatalog, "pricing-auto-seed-catalog", true, "automatically seed the bundled signed reference catalog as Revision 1 when pricing is empty")
 	c.PluginRuntime.registerFlags(f)
 	c.Admission.registerFlags(f)
 	c.Media.registerFlags(f)

@@ -29,7 +29,11 @@ runs:
         SAVE: ${{ !inputs.go-cache-from && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) }}
       run: |
         {
-          echo "key=go-$ImageOS-$ImageVersion-$RUNNER_ARCH-$GO_VERSION-$OWNER-$DEPS$LINT"
+          echo "key=go-$ImageOS-$RUNNER_ARCH-$GO_VERSION-$OWNER-$DEPS-$ImageVersion${LINT:+-$LINT}"
+          echo 'restore-keys<<EOF'
+          echo "go-$ImageOS-$RUNNER_ARCH-$GO_VERSION-$OWNER-$DEPS-"
+          echo "go-$ImageOS-$RUNNER_ARCH-$GO_VERSION-$OWNER-"
+          echo EOF
           echo "save=$SAVE"
           echo 'path<<EOF'
           go env GOMODCACHE GOCACHE
@@ -43,11 +47,13 @@ runs:
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         key: ${{ steps.cache.outputs.key }}
+        restore-keys: ${{ steps.cache.outputs.restore-keys }}
         path: ${{ steps.cache.outputs.path }}
     - if: steps.cache.outputs.save == 'false'
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         key: ${{ steps.cache.outputs.key }}
+        restore-keys: ${{ steps.cache.outputs.restore-keys }}
         path: ${{ steps.cache.outputs.path }}
     - if: inputs.node-modules == 'true'
       uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1

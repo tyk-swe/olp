@@ -1,8 +1,19 @@
 <script lang="ts">
+  import Advanced from '#lib/components/Advanced.svelte';
   import Button from '#lib/components/Button.svelte';
   import InputField from '#lib/components/InputField.svelte';
+  import JsonField from '#lib/components/JsonField.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
   import type { FieldErrors } from '#lib/editing/validation.js';
-  import { formatDate } from '#lib/format.js';
+  import { formatDate, stateTitle } from '#lib/format.js';
+  import { OPERATION_KINDS } from '#lib/management/enums.js';
+  import {
+    emptyPricingOverrideRow,
+    PRICING_OVERRIDES_TEMPLATE,
+    readPricingOverrides,
+    serializePricingOverrides,
+    type PricingOverrideRow
+  } from './pricingOverrides.js';
   import type { PublicationField } from './publicationDraft.js';
   import { catalogProvenanceLabel } from './pricingSourcePresentation.js';
   import type { PricingSourceRefresh, PricingSourceSnapshot } from './pricingSources.js';
@@ -32,6 +43,29 @@
     onSubmitPublish: (snapshot: PricingSourceSnapshot) => void;
     onCancelPublish: () => void;
   } = $props();
+
+  const operationOptions = OPERATION_KINDS.map((value) => ({ value, label: stateTitle(value) }));
+  const overrideRows = $derived(readPricingOverrides(publishOverrides));
+  const overridesInvalid = $derived(Boolean(publishOverrides.trim()) && overrideRows === null);
+
+  function updateOverrides(next: PricingOverrideRow[]) {
+    publishOverrides = serializePricingOverrides(next);
+  }
+
+  function addOverride() {
+    const current = overrideRows ?? [];
+    updateOverrides([...current, emptyPricingOverrideRow()]);
+  }
+
+  function updateOverrideRow(index: number, patch: Partial<PricingOverrideRow>) {
+    if (!overrideRows) return;
+    updateOverrides(overrideRows.map((row, idx) => (idx === index ? { ...row, ...patch } : row)));
+  }
+
+  function removeOverride(index: number) {
+    if (!overrideRows) return;
+    updateOverrides(overrideRows.filter((_, idx) => idx !== index));
+  }
 
   function diffKeys(entries: Record<string, string>[]) {
     return entries.map((entry) => Object.values(entry).join('·')).join(', ');
@@ -101,13 +135,92 @@
                 type="datetime-local"
                 bind:value={publishEffectiveAt}
               />
-              <InputField
-                label="Overrides JSON"
-                error={errors.overrides}
-                class="mono"
-                placeholder="Optional overrides JSON array"
-                bind:value={publishOverrides}
-              />
+              <div class="overrides-section">
+                <div class="overrides-header">
+                  <strong>Price overrides</strong>
+                  {#if !overridesInvalid}
+                    <Button small onclick={addOverride}>Add override</Button>
+                  {/if}
+                </div>
+                {#if overridesInvalid}
+                  <p class="overrides-hint">Fix the JSON in Edit as JSON to resume editing overrides here.</p>
+                {:else if overrideRows && overrideRows.length > 0}
+                  <div class="override-list">
+                    {#each overrideRows as row, index (index)}
+                      <div class="override-row">
+                        <InputField
+                          label="Provider kind"
+                          placeholder="openai"
+                          value={row.provider_kind}
+                          oninput={(event) => updateOverrideRow(index, { provider_kind: event.currentTarget.value })}
+                        />
+                        <InputField
+                          label="Model"
+                          placeholder="gpt-4o"
+                          value={row.model}
+                          oninput={(event) => updateOverrideRow(index, { model: event.currentTarget.value })}
+                        />
+                        <SelectField
+                          label="Operation"
+                          options={operationOptions}
+                          value={row.operation}
+                          onchange={(event) => updateOverrideRow(index, { operation: event.currentTarget.value })}
+                        />
+                        <InputField
+                          label="Currency"
+                          placeholder="USD"
+                          value={row.currency}
+                          oninput={(event) => updateOverrideRow(index, { currency: event.currentTarget.value })}
+                        />
+                        <InputField
+                          label="Input / 1M"
+                          inputmode="decimal"
+                          placeholder="2.50"
+                          value={row.input_per_million}
+                          oninput={(event) =>
+                            updateOverrideRow(index, { input_per_million: event.currentTarget.value })}
+                        />
+                        <InputField
+                          label="Output / 1M"
+                          inputmode="decimal"
+                          placeholder="10.00"
+                          value={row.output_per_million}
+                          oninput={(event) =>
+                            updateOverrideRow(index, { output_per_million: event.currentTarget.value })}
+                        />
+                        <InputField
+                          label="Unit price"
+                          inputmode="decimal"
+                          placeholder="0.04"
+                          value={row.unit_price}
+                          oninput={(event) => updateOverrideRow(index, { unit_price: event.currentTarget.value })}
+                        />
+                        <Button
+                          small
+                          variant="quiet"
+                          aria-label={`Remove override ${index + 1}`}
+                          onclick={() => removeOverride(index)}
+                        >
+                          Remove
+                        </Button>
+                      </div>
+                    {/each}
+                  </div>
+                {:else}
+                  <p class="overrides-hint">Optional. Add price overrides or expand Edit as JSON.</p>
+                {/if}
+                <Advanced label="Edit as JSON" open={Boolean(errors.overrides) || overridesInvalid}>
+                  <JsonField
+                    label="Overrides JSON"
+                    rootType="array"
+                    error={errors.overrides}
+                    template={PRICING_OVERRIDES_TEMPLATE}
+                    rows={5}
+                    placeholder="Optional overrides JSON array"
+                    bind:value={publishOverrides}
+                  />
+                </Advanced>
+              </div>
               <div class="form-actions">
                 <Button variant="primary" small busy={busy === snapshot.id} onclick={() => onSubmitPublish(snapshot)}>
                   {busy === snapshot.id ? 'Publishing…' : 'Publish'}
@@ -162,5 +275,40 @@
   }
   .publish-form .form-actions {
     grid-column: 1 / -1;
+  }
+  .overrides-section {
+    grid-column: 1 / -1;
+    display: grid;
+    gap: 0.625rem;
+    padding: 0.75rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-card);
+    background: var(--surface);
+  }
+  .overrides-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+  .overrides-hint {
+    margin: 0;
+    color: var(--foreground-muted);
+    font-size: var(--text-caption);
+  }
+  .override-list {
+    display: grid;
+    gap: 0.625rem;
+  }
+  .override-row {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+    align-items: end;
+    gap: 0.5rem;
+    padding: 0.625rem;
+    border: 1px solid var(--border-hairline);
+    border-radius: var(--radius-item);
+    background: var(--surface-subtle);
   }
 </style>

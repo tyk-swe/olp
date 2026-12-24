@@ -5,6 +5,41 @@
 
   const alertToasts = $derived(toasts.items.filter((toast) => isAlertTone(toast.tone)));
   const statusToasts = $derived(toasts.items.filter((toast) => !isAlertTone(toast.tone)));
+
+  let host: HTMLDivElement | undefined;
+  let open = false;
+
+  $effect(() => {
+    const hasItems = toasts.items.length > 0;
+    void toasts.layer;
+    if (!host || typeof host.showPopover !== 'function' || typeof host.hidePopover !== 'function') return;
+
+    if (hasItems) {
+      if (open) {
+        try {
+          host.hidePopover();
+        } catch {
+          // Ignore InvalidStateError if already closed or detached.
+        }
+      }
+      try {
+        host.showPopover();
+        open = true;
+      } catch {
+        open = false;
+      }
+      return;
+    }
+
+    if (open) {
+      try {
+        host.hidePopover();
+      } catch {
+        // Ignore InvalidStateError if already closed or detached.
+      }
+      open = false;
+    }
+  });
 </script>
 
 {#snippet toastItem(toast: Toast)}
@@ -17,13 +52,18 @@
     onfocusout={() => toasts.release(toast.id, 'focus')}
   >
     <p>{toast.message}</p>
+    {#if toast.action}
+      <a class="toast-action" href={toast.action.href} onclick={() => toasts.dismiss(toast.id)}>
+        {toast.action.label}
+      </a>
+    {/if}
     <Button variant="quiet" icon small aria-label="Dismiss" onclick={() => toasts.dismiss(toast.id)}>
       <NavIcon name="close" size={14} />
     </Button>
   </div>
 {/snippet}
 
-<div class="toaster">
+<div bind:this={host} class="toaster" popover="manual">
   <div class="toast-region" role="alert" aria-atomic="false">
     {#each alertToasts as toast (toast.id)}{@render toastItem(toast)}{/each}
   </div>
@@ -36,12 +76,27 @@
   .toaster {
     position: fixed;
     z-index: 60;
-    right: 1rem;
-    bottom: 1rem;
+    inset: auto 1rem 1rem auto;
+    width: min(calc(100% - 2rem), 28rem);
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    overflow: visible;
+    pointer-events: none;
+  }
+
+  .toaster:popover-open {
     display: flex;
     flex-direction: column;
-    width: min(calc(100% - 2rem), 24rem);
-    pointer-events: none;
+  }
+
+  @supports not selector(:popover-open) {
+    .toaster {
+      display: flex;
+      flex-direction: column;
+    }
   }
 
   .toast-region {
@@ -102,6 +157,22 @@
     min-width: 0;
     flex: 1;
     overflow-wrap: anywhere;
+  }
+
+  .toast-action {
+    flex: none;
+    color: var(--foreground);
+    font-size: var(--text-control-sm);
+    font-weight: 500;
+    text-decoration: underline;
+    text-underline-offset: 0.25rem;
+    white-space: nowrap;
+  }
+
+  @media (hover: hover) {
+    .toast-action:hover {
+      color: var(--foreground-muted);
+    }
   }
 
   @media (forced-colors: active) {

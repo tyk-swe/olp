@@ -220,8 +220,8 @@ func s3EndpointRegion(endpoint *url.URL) string {
 		}
 		service := "." + strings.TrimSuffix(host, suffix)
 		for _, marker := range []string{".s3.", ".s3-fips.", ".s3-"} {
-			if i := strings.LastIndex(service, marker); i >= 0 {
-				region := strings.TrimPrefix(service[i+len(marker):], "dualstack.")
+			if _, after, ok := strings.CutLast(service, marker); ok {
+				region := strings.TrimPrefix(after, "dualstack.")
 				if region != "accelerate" && region != "fips" && !strings.Contains(region, ".") {
 					return region
 				}

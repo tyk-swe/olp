@@ -21,8 +21,9 @@
   import ProjectScopeField from '#lib/domain/projects/ProjectScopeField.svelte';
   import Advanced from '#lib/components/Advanced.svelte';
   import { untrack } from 'svelte';
-  let { routeId, draft, modelId }: { routeId?: string; draft?: boolean; modelId?: string } = $props();
-  const editor = untrack(() => new RouteDraftEditorState(routeId, draft, modelId));
+  let { routeId, draft, modelId, cloneId }: { routeId?: string; draft?: boolean; modelId?: string; cloneId?: string } =
+    $props();
+  const editor = untrack(() => new RouteDraftEditorState(routeId, draft, modelId, cloneId));
 </script>
 
 <PageTitle title="Routes" />
@@ -32,6 +33,14 @@
   back={{ href: resolve('routes'), label: 'All routes' }}
 >
   {#snippet actions()}
+    {#if !editor.isNew && !editor.isDraft && editor.published.data?.state === 'active'}
+      <a
+        class="button button-secondary"
+        href={resolve(`playground?route=${encodeURIComponent(editor.published.data.slug)}`)}
+      >
+        Test in Playground
+      </a>
+    {/if}
     {#if editor.canManage && editor.isDraft && editor.draft.data}
       {@const draft = editor.draft.data}
       <Button variant="danger" onclick={() => editor.remove(draft)} disabled={Boolean(editor.busy)}>
@@ -65,8 +74,11 @@
 {#if !editor.isNew && editor.resource.isError}
   <QueryError query={editor.resource} />
 {/if}
-{#if !editor.isNew && editor.resource.isPending}
-  <Skeleton label="Loading route editor…" rows={8} />
+{#if editor.isCloning && editor.cloneSource.isError}
+  <QueryError query={editor.cloneSource} title="Could not load route to clone" />
+{/if}
+{#if (!editor.isNew && editor.resource.isPending) || (editor.isCloning && editor.cloneSource.isPending)}
+  <Skeleton label={editor.isCloning ? 'Loading route to clone…' : 'Loading route editor…'} rows={8} />
 {:else if editor.isNew || editor.resource.data}
   <form
     novalidate

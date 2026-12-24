@@ -2,6 +2,7 @@
   import CheckField from '#lib/components/CheckField.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
+  import { FIELDS } from '#lib/copy/glossary.js';
   import NamedLimitFields from '#lib/features/budgets/NamedLimitFields.svelte';
   import AttributionFields from '../attribution/AttributionFields.svelte';
   import PolicyFields from '../end-users/PolicyFields.svelte';
@@ -80,13 +81,13 @@
 <fieldset class="checks">
   <legend>End-user identity</legend>
   <SelectField
-    label="Identifier source"
+    label={FIELDS.endUserIdentifierSource.label}
     full
     bind:value={form.endUserSource}
     disabled={!canManage}
     placeholder="Not required"
     options={Object.entries(endUserSourceLabels).map(([value, label]) => ({ value, label }))}
-    hint="Machine token (max 128 chars). Only a digest is retained."
+    hint={FIELDS.endUserIdentifierSource.hint}
   />
 </fieldset>
 <PolicyFields bind:form={form.endUserPolicy} prefix="key-end-user" disabled={!canManage} />
@@ -128,8 +129,8 @@
 <NamedLimitFields kind="route" bind:form={form.routeLimits} disabled={!canManage} />
 <AttributionFields bind:form={form.attributionPolicy} disabled={!canManage} />
 <fieldset class="checks">
-  <legend>Allowed attribution keys</legend>
-  <p>Caller labels in X-OLP-Attribution. Blank rejects all.</p>
+  <legend>{FIELDS.allowedAttributionKeys.label}</legend>
+  <p>{FIELDS.allowedAttributionKeys.hint}</p>
   <label for="allowed-attribution-keys"> Attribution keys (comma separated) </label>
   <input
     id="allowed-attribution-keys"

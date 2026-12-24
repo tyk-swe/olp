@@ -21200,7 +21200,7 @@
     },
     "/api/v1/reference-catalog": {
       "get": {
-        "description": "Describes the signed reference catalog this release ships. Its prices reach pricing only through a catalog pricing source an operator refreshes and publishes.",
+        "description": "Describes the signed reference catalog this release ships. On fresh installations with automatic catalog seeding enabled, this catalog is seeded as a system-attributed pricing source and published as Revision 1 at startup; operators can also reference it or signed remote mirrors via catalog pricing sources.",
         "operationId": "get_reference_catalog",
         "responses": {
           "200": {
@@ -42170,6 +42170,10 @@
       },
       "CreatePricingSourceRequest": {
         "properties": {
+          "auto_publish": {
+            "description": "When true, scheduled syncs automatically publish a new revision when prices change. Defaults to false; external unsigned price lists require explicit operator opt-in.",
+            "type": "boolean"
+          },
           "enabled": {
             "description": "Defaults to true.",
             "type": "boolean"
@@ -42180,6 +42184,16 @@
           },
           "name": {
             "type": "string"
+          },
+          "sync_interval_seconds": {
+            "description": "Scheduled background sync interval in seconds (60 to 2592000), or null to disable scheduled sync. Defaults to 86400 (24 hours) for remote catalog sources and null otherwise.",
+            "format": "int32",
+            "maximum": 2592000,
+            "minimum": 60,
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "url": {
             "description": "Document URL validated by the installation egress policy. Required for prices; omit for a catalog source to read the catalog this release ships. A fetched catalog is verified with its detached signature at the same URL plus .sig.",
@@ -51978,8 +51992,12 @@
             "type": "string"
           },
           "created_by": {
+            "description": "User who created this revision, or null when created automatically by the system.",
             "format": "uuid",
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "effective_at": {
             "format": "date-time",
@@ -52050,13 +52068,21 @@
       },
       "PricingSource": {
         "properties": {
+          "auto_publish": {
+            "description": "Whether scheduled syncs automatically publish a new revision when prices change.",
+            "type": "boolean"
+          },
           "created_at": {
             "format": "date-time",
             "type": "string"
           },
           "created_by": {
+            "description": "User who created this source, or null when seeded automatically by the system.",
             "format": "uuid",
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "enabled": {
             "type": "boolean"
@@ -52072,8 +52098,53 @@
             "format": "uuid",
             "type": "string"
           },
+          "last_sync_at": {
+            "description": "Time the source was last checked by a manual refresh or scheduled sync.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_sync_error": {
+            "description": "Error message from the last failed sync attempt, if any.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_sync_status": {
+            "description": "Outcome of the most recent sync attempt.",
+            "enum": [
+              "ok",
+              "unchanged",
+              "published",
+              "error",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "name": {
             "type": "string"
+          },
+          "next_sync_at": {
+            "description": "Next scheduled background sync time, or null when scheduled sync is disabled.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sync_interval_seconds": {
+            "description": "Scheduled background sync interval in seconds, or null for manual-only refresh.",
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "updated_at": {
             "format": "date-time",
@@ -52096,7 +52167,13 @@
           "created_by",
           "created_at",
           "updated_at",
-          "format"
+          "format",
+          "sync_interval_seconds",
+          "auto_publish",
+          "last_sync_at",
+          "last_sync_status",
+          "last_sync_error",
+          "next_sync_at"
         ],
         "type": "object"
       },
@@ -62129,11 +62206,25 @@
       },
       "UpdatePricingSourceRequest": {
         "properties": {
+          "auto_publish": {
+            "description": "When true, scheduled syncs automatically publish a new revision when prices change.",
+            "type": "boolean"
+          },
           "enabled": {
             "type": "boolean"
           },
           "name": {
             "type": "string"
+          },
+          "sync_interval_seconds": {
+            "description": "Scheduled background sync interval in seconds (60 to 2592000), or null to disable scheduled sync.",
+            "format": "int32",
+            "maximum": 2592000,
+            "minimum": 60,
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "url": {
             "description": "Null only for a catalog source, which then reads the catalog this release ships. A source keeps its format.",
