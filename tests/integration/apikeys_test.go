@@ -3,13 +3,17 @@
 package integration_test
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strings"
+	"sync"
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/contract"
@@ -333,5 +337,196 @@ func TestAPIKeyBulkLifecycle(t *testing.T) {
 	}
 	if len(bulkReply.Succeeded) != 2 || len(bulkReply.Failed) != 0 {
 		t.Fatalf("expected 2 revoked and 0 failed, got %+v", bulkReply)
+	}
+}
+
+type queryCounter struct {
+	mu      sync.Mutex
+	enabled bool
+	sqls    []string
+}
+
+func (c *queryCounter) start() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.sqls = nil
+	c.enabled = true
+}
+
+func (c *queryCounter) stop() []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.enabled = false
+	out := make([]string, len(c.sqls))
+	copy(out, c.sqls)
+	return out
+}
+
+func (c *queryCounter) TraceQueryStart(ctx context.Context, _ *pgx.Conn, data pgx.TraceQueryStartData) context.Context {
+	c.mu.Lock()
+	if c.enabled {
+		c.sqls = append(c.sqls, data.SQL)
+	}
+	c.mu.Unlock()
+	return ctx
+}
+
+func (c *queryCounter) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
+
+func TestBulkAPIKeysConstantQueryCountAndInstallationScopedAudit(t *testing.T) {
+	t.Parallel()
+	pool, dsn := harness.Database(t)
+	ownerID, projectA := keyOwner(t, pool)
+
+	cfg, err := pgxpool.ParseConfig(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tracer := &queryCounter{}
+	cfg.ConnConfig.Tracer = tracer
+	tracedPool, err := pgxpool.NewWithConfig(t.Context(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(tracedPool.Close)
+
+	register := func(mux *http.ServeMux, server *access.Server, security managementSecurity) {
+		keysadmin.NewAPI(server, keys.NewOverlapRecorder(tracedPool, slog.New(slog.DiscardHandler)), security.auth).Register(mux)
+	}
+	ownerClient := managementHTTPAs(t, tracedPool, ownerID, register)
+
+	createKey := func(name string, projectID *string) (string, string) {
+		t.Helper()
+		payload := fmt.Sprintf(`{"name":%q,"allow_all_routes":true}`, name)
+		if projectID != nil {
+			payload = fmt.Sprintf(`{"name":%q,"project_id":%q,"allow_all_routes":true}`, name, *projectID)
+		}
+		reply := expectStatus(t, "create "+name, ownerClient.call(t, http.MethodPost, "/api/v1/api-keys", "", payload), http.StatusCreated)
+		var out struct{ ID string }
+		if err := json.Unmarshal(reply.body, &out); err != nil {
+			t.Fatal(err)
+		}
+		return out.ID, reply.etag
+	}
+
+	// Create 1 key for the 1-key baseline and 50 keys (mix of project-scoped and installation-scoped) for the 50-key batch.
+	oneID, oneETag := createKey("bulk-one", nil)
+
+	type keyRef struct {
+		id        string
+		etag      string
+		projectID *string
+	}
+	fifty := make([]keyRef, 50)
+	for i := range fifty {
+		var proj *string
+		if i%2 == 0 {
+			p := projectA
+			proj = &p
+		}
+		id, etag := createKey(fmt.Sprintf("bulk-fifty-%02d", i), proj)
+		fifty[i] = keyRef{id: id, etag: etag, projectID: proj}
+	}
+
+	buildBody := func(action string, items []keyRef) string {
+		parts := make([]string, len(items))
+		for i, item := range items {
+			parts[i] = fmt.Sprintf(`{"id":%q,"etag":%q}`, item.id, item.etag)
+		}
+		return fmt.Sprintf(`{"action":%q,"items":[%s]}`, action, strings.Join(parts, ","))
+	}
+
+	countBulkSQL := func(sqls []string) (total int, core int, hasProjectFallback bool) {
+		for _, sql := range sqls {
+			total++
+			if strings.Contains(sql, "CASE $1::text") {
+				hasProjectFallback = true
+			}
+			if strings.Contains(sql, "olp.api_keys") ||
+				strings.Contains(sql, `"olp"."api_keys"`) ||
+				strings.Contains(sql, "olp.runtime_authority") ||
+				strings.Contains(sql, "INSERT INTO olp.audit") {
+				core++
+			}
+		}
+		return total, core, hasProjectFallback
+	}
+
+	type bulkResp struct {
+		Succeeded []struct {
+			ID        string  `json:"id"`
+			ETag      string  `json:"etag"`
+			PausedAt  *string `json:"paused_at"`
+			RevokedAt *string `json:"revoked_at"`
+		} `json:"succeeded"`
+		Failed []struct {
+			ID string `json:"id"`
+		} `json:"failed"`
+	}
+
+	oneList := []keyRef{{id: oneID, etag: oneETag}}
+
+	for _, action := range []string{"pause", "resume", "revoke"} {
+		tracer.start()
+		res1 := expectStatus(t, "1-key "+action, ownerClient.call(t, http.MethodPost, "/api/v1/api-keys/bulk", "", buildBody(action, oneList), "qcount-1-"+action), http.StatusOK)
+		sqls1 := tracer.stop()
+
+		var parsed1 bulkResp
+		if err := json.Unmarshal(res1.body, &parsed1); err != nil {
+			t.Fatal(err)
+		}
+		if len(parsed1.Succeeded) != 1 || len(parsed1.Failed) != 0 {
+			t.Fatalf("1-key %s unexpected result: %+v", action, parsed1)
+		}
+		oneList[0].etag = parsed1.Succeeded[0].ETag
+
+		tracer.start()
+		res50 := expectStatus(t, "50-key "+action, ownerClient.call(t, http.MethodPost, "/api/v1/api-keys/bulk", "", buildBody(action, fifty), "qcount-50-"+action), http.StatusOK)
+		sqls50 := tracer.stop()
+
+		var parsed50 bulkResp
+		if err := json.Unmarshal(res50.body, &parsed50); err != nil {
+			t.Fatal(err)
+		}
+		if len(parsed50.Succeeded) != 50 || len(parsed50.Failed) != 0 {
+			t.Fatalf("50-key %s unexpected result: succeeded=%d failed=%d", action, len(parsed50.Succeeded), len(parsed50.Failed))
+		}
+		for i, s := range parsed50.Succeeded {
+			if s.ID != fifty[i].id {
+				t.Fatalf("50-key %s did not preserve order at index %d: got %s want %s", action, i, s.ID, fifty[i].id)
+			}
+			fifty[i].etag = s.ETag
+		}
+
+		total1, core1, fallback1 := countBulkSQL(sqls1)
+		total50, core50, fallback50 := countBulkSQL(sqls50)
+		if fallback1 || fallback50 {
+			t.Fatalf("%s triggered auditResourceProjectSQL fallback (1-key=%t, 50-key=%t)", action, fallback1, fallback50)
+		}
+		if total1 != total50 {
+			t.Fatalf("%s total query count grew from %d (1 key) to %d (50 keys)", action, total1, total50)
+		}
+		if core1 != core50 || core50 > 6 {
+			t.Fatalf("%s core bulk query count = %d (1 key) vs %d (50 keys), want constant <= 6", action, core1, core50)
+		}
+	}
+
+	// Verify all 50 keys (25 project-scoped + 25 installation-scoped) have valid audit rows with expected project_id.
+	var projectAuditCount, unscopedAuditCount int
+	if err := pool.QueryRow(t.Context(), `SELECT
+		count(*) FILTER (WHERE project_id = $1::uuid),
+		count(*) FILTER (WHERE project_id IS NULL)
+		FROM olp.audit WHERE action = 'api_key.pause' AND resource_id = ANY($2::text[])`,
+		projectA, func() []string {
+			ids := make([]string, len(fifty))
+			for i, k := range fifty {
+				ids[i] = k.id
+			}
+			return ids
+		}()).Scan(&projectAuditCount, &unscopedAuditCount); err != nil {
+		t.Fatal(err)
+	}
+	if projectAuditCount != 25 || unscopedAuditCount != 25 {
+		t.Fatalf("expected 25 project-scoped and 25 installation-scoped pause audit rows, got project=%d unscoped=%d", projectAuditCount, unscopedAuditCount)
 	}
 }

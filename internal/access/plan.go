@@ -3,7 +3,6 @@ package access
 import (
 	"cmp"
 	"context"
-	"errors"
 	"net/http"
 	"slices"
 	"strings"
@@ -134,11 +133,32 @@ func (p WritePlan) resolve(ctx context.Context, q database.Queryer) ([]owner, er
 		if !ids.ValidOrNil(target.id) {
 			return nil, problem.Invalid("id", "Use a valid UUID.")
 		}
-		project, err := target.project(ctx, q, false)
-		if err != nil {
-			return nil, err
+		owners[i] = owner{target: target}
+	}
+	for i := 0; i < len(owners); {
+		table := owners[i].target.table
+		j := i + 1
+		for j < len(owners) && owners[j].target.table == table {
+			j++
 		}
-		owners[i] = owner{target: target, project: project}
+		var projectIDs []string
+		for k := i; k < j; k++ {
+			if owners[k].target.projectOwned {
+				projectIDs = append(projectIDs, owners[k].target.id)
+			}
+		}
+		if len(projectIDs) > 0 {
+			found, err := loadTableProjects(ctx, q, table, projectIDs, true, false)
+			if err != nil {
+				return nil, err
+			}
+			for k := i; k < j; k++ {
+				if owners[k].target.projectOwned {
+					owners[k].project = found[owners[k].target.id]
+				}
+			}
+		}
+		i = j
 	}
 	return owners, nil
 }
@@ -150,24 +170,33 @@ func strength(target row) int {
 	return 0
 }
 
-func (r row) project(ctx context.Context, q database.Queryer, lock bool) (*string, error) {
-	if !lock && !r.projectOwned {
-		return nil, nil
-	}
+func loadTableProjects(ctx context.Context, q database.Queryer, table database.Resource, rowIDs []string, projectOwned, lock bool) (map[string]*string, error) {
 	column := "NULL::text"
-	if r.projectOwned {
+	if projectOwned {
 		column = "project_id::text"
 	}
-	query := "SELECT " + column + " FROM " + pgx.Identifier{"olp", string(r.table)}.Sanitize() + " WHERE id=$1"
+	query := "SELECT id::text," + column + " FROM " + pgx.Identifier{"olp", string(table)}.Sanitize() + " WHERE id = ANY($1::uuid[])"
 	if lock {
-		query += " FOR UPDATE"
+		query += " ORDER BY id FOR UPDATE"
 	}
-	var project *string
-	err := q.QueryRow(ctx, query, r.id).Scan(&project)
-	if !lock && errors.Is(err, pgx.ErrNoRows) {
-		return nil, nil
+	rows, err := q.Query(ctx, query, rowIDs)
+	if err != nil {
+		return nil, err
 	}
-	return project, err
+	defer rows.Close()
+	found := make(map[string]*string, len(rowIDs))
+	for rows.Next() {
+		var id string
+		var project *string
+		if err := rows.Scan(&id, &project); err != nil {
+			return nil, err
+		}
+		found[id] = project
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return found, nil
 }
 
 func (p WritePlan) acquire(ctx context.Context, tx pgx.Tx, owners []owner) error {
@@ -183,19 +212,39 @@ func (p WritePlan) acquire(ctx context.Context, tx pgx.Tx, owners []owner) error
 	if err := database.Acquire(ctx, tx, slices.Concat(p.scopes, projects)...); err != nil {
 		return err
 	}
-	for _, root := range owners {
-		start := time.Now()
-		current, err := root.target.project(ctx, tx, true)
-		if errors.Is(err, pgx.ErrNoRows) {
-			continue
+	for i := 0; i < len(owners); {
+		table := owners[i].target.table
+		j := i + 1
+		for j < len(owners) && owners[j].target.table == table {
+			j++
 		}
-		database.ObserveRowWait(start, err)
+		rowIDs := make([]string, j-i)
+		hasProjectOwned := false
+		for k := i; k < j; k++ {
+			rowIDs[k-i] = owners[k].target.id
+			if owners[k].target.projectOwned {
+				hasProjectOwned = true
+			}
+		}
+		start := time.Now()
+		found, err := loadTableProjects(ctx, tx, table, rowIDs, hasProjectOwned, true)
 		if err != nil {
+			database.ObserveRowWait(start, err)
 			return err
 		}
-		if ptr.Value(current) != ptr.Value(root.project) {
-			return writeBusy()
+		if len(found) > 0 {
+			database.ObserveRowWait(start, nil)
 		}
+		for k := i; k < j; k++ {
+			current, exists := found[owners[k].target.id]
+			if !exists {
+				continue
+			}
+			if owners[k].target.projectOwned && ptr.Value(current) != ptr.Value(owners[k].project) {
+				return writeBusy()
+			}
+		}
+		i = j
 	}
 	return nil
 }
