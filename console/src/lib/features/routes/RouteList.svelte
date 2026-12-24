@@ -33,6 +33,7 @@
   let { listState = $bindable() }: { listState: RouteListState } = $props();
   const access = useRole();
   const canManage = $derived(access.allows('POST /api/v1/routes'));
+  const canImportLiteLLM = $derived(access.allows('POST /api/v1/configuration/import/litellm'));
   const canCreateKey = $derived(access.allows('POST /api/v1/api-keys'));
   const canTestPlayground = $derived(access.allows('POST /api/v1/playground'));
   const queryClient = useQueryClient();
@@ -221,6 +222,11 @@
   {#snippet emptyAction()}
     {#if canManage}
       <a class="button button-primary" href={resolve('routes/new')}>New route</a>
+    {/if}
+    {#if !filtering && canImportLiteLLM}
+      <a class="button button-secondary" href={`${resolve('settings/configuration')}?format=litellm`}>
+        Import LiteLLM config
+      </a>
     {/if}
   {/snippet}
   {#snippet row(item)}
