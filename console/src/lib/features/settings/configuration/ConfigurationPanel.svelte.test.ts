@@ -185,10 +185,14 @@ it('translates an uploaded LiteLLM config.yaml, shows warnings, and flows into P
     ['read', 'configure']
   );
 
-  const { target } = mountWithState(ConfigurationPanel);
+  const { target } = mountWithState(ConfigurationPanel, undefined, { attach: true });
   const uploadInput = target.querySelector('input[type="file"]') as HTMLInputElement;
   expect(uploadInput.accept).toContain('.yaml');
   expect(uploadInput.accept).toContain('.yml');
+
+  const artifactField = findControl(target, 'Artifact', HTMLTextAreaElement);
+  artifactField.focus();
+  expect(document.activeElement).toBe(artifactField);
 
   const yamlText = 'model_list:\n  - model_name: gpt-4o\n    litellm_params:\n      model: openai/gpt-4o\n';
   const file = new File([yamlText], 'config.yaml', { type: 'application/x-yaml' });
@@ -200,6 +204,10 @@ it('translates an uploaded LiteLLM config.yaml, shows warnings, and flows into P
       'Translation summary · 2 providers, 2 routes mapped · 1 unsupported key skipped'
     )
   );
+  const summaryCallout = target.querySelector('[data-testid="litellm-translation-summary"] .callout');
+  expect(summaryCallout?.getAttribute('role')).toBe('status');
+  expect(summaryCallout?.getAttribute('aria-live')).toBe('polite');
+  expect(document.activeElement).toBe(artifactField);
   expect(receivedYAML).toBe(yamlText);
   expect(target.querySelector('[data-testid="litellm-warnings"]')?.textContent).toContain(
     'general_settings.master_key'

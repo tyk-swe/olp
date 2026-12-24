@@ -119,6 +119,37 @@
   const tableRows = $derived(filtering ? filteredRoutes : activeRoutes.data?.items);
   const tableBusy = $derived(filtering ? allRoutes.isFetching : activeRoutes.isPlaceholderData);
 
+  const rawFilterResultStatus = $derived.by(() => {
+    if (!filtering || allRoutes.isPending || allRoutes.isError || allRoutes.isFetching || allRoutes.isPlaceholderData) {
+      return '';
+    }
+    const count = filteredRoutes.length;
+    if (count === 0) return 'No matching routes';
+    return count === 1 ? '1 matching route' : `${count} matching routes`;
+  });
+
+  let filterResultStatus = $state('');
+  let lastSearch = '';
+
+  $effect(() => {
+    const next = rawFilterResultStatus;
+    const search = listState.search;
+    if (!next) {
+      filterResultStatus = '';
+      lastSearch = search;
+      return;
+    }
+    if (search === lastSearch) {
+      filterResultStatus = next;
+      return;
+    }
+    const timer = setTimeout(() => {
+      lastSearch = search;
+      filterResultStatus = next;
+    }, 200);
+    return () => clearTimeout(timer);
+  });
+
   async function retire(item: ActiveRoute) {
     if (retiring !== null) return;
     if (
@@ -213,6 +244,7 @@
     : 'Create and publish a route to expose an OpenAI-compatible model endpoint.'}
   busy={tableBusy}
   compact
+  resultStatus={filterResultStatus}
   emptyWhen={filtering ? !allRoutes.isPending && !filteredRoutes.length : !activeRoutes.data?.items.length}
   pages={filtering
     ? undefined

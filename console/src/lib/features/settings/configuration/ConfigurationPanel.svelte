@@ -382,7 +382,7 @@
 
     {#if translation}
       <div data-testid="litellm-translation-summary">
-        <Callout tone={translation.warnings.length > 0 ? 'warning' : 'info'} title={translationSummary}>
+        <Callout tone={translation.warnings.length > 0 ? 'warning' : 'info'} title={translationSummary} live="polite">
           {#if translation.warnings.length > 0}
             <ul class="translation-warnings" data-testid="litellm-warnings">
               {#each translation.warnings as warning, index (`${warning.path}:${index}`)}

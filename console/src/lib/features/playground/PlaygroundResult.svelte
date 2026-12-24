@@ -34,6 +34,35 @@
         : null
   );
   const usageFacts = (term: string, count: number | null | undefined): Fact => ({ term, value: formatInteger(count) });
+  const lifecycleStatus = $derived.by(() => {
+    if (playground.hasStream) {
+      if (playground.streamProblem) return '';
+      if (playground.streaming) return 'Streaming response…';
+      if (playground.streamDone) return 'Streaming response complete.';
+      return '';
+    }
+    if (playground.mutation.isPending || playground.mutation.isError) return '';
+    if (response) {
+      return hasResultContent ? 'Response complete.' : 'Response complete. No content returned.';
+    }
+    if (
+      playground.publicMode === 'native' &&
+      !playground.publicBusy &&
+      !playground.publicError &&
+      playground.nativeResult
+    ) {
+      return 'Native operation complete.';
+    }
+    if (
+      playground.publicMode === 'audio' &&
+      !playground.publicBusy &&
+      !playground.publicError &&
+      playground.audioResult
+    ) {
+      return 'Audio translation complete.';
+    }
+    return '';
+  });
 </script>
 
 {#snippet block(title: string, value: string, testId?: string)}
@@ -57,7 +86,8 @@
   </dl>
 {/snippet}
 
-<section class="card result stack" aria-labelledby="result-title" aria-live="polite">
+<section class="card result stack" aria-labelledby="result-title">
+  <p class="sr-only" role="status" aria-atomic="true">{lifecycleStatus}</p>
   <div class="result-heading">
     <h2 id="result-title">Result</h2>
     {#if latencyMs !== null}<StatusBadge tone="success" label={`${latencyMs} ms`} />{/if}
@@ -71,9 +101,11 @@
     {/if}
     {#if playground.streaming}
       {#if playground.streamText}
-        <p class="inline-status" role="status">Streaming response…</p>
+        <p class="inline-status">Streaming response…</p>
       {:else}
-        <Skeleton label="Streaming response…" />
+        <div aria-hidden="true">
+          <Skeleton label="Streaming response…" />
+        </div>
       {/if}
     {/if}
     {#if playground.streamDone}
@@ -94,11 +126,9 @@
     </Callout>
   {:else if response}
     {#if response.refusal}
-      <div role="alert">
-        <Callout tone="warning" title="The model refused this request">
-          <p>{response.refusal}</p>
-        </Callout>
-      </div>
+      <Callout tone="warning" title="The model refused this request" live="assertive">
+        <p>{response.refusal}</p>
+      </Callout>
     {/if}
     {#if !hasResultContent}
       <EmptyState title="No content returned">
@@ -168,17 +198,15 @@
       <Callout tone="danger">{playground.publicError}</Callout>
     {/if}
     {#if playground.strictPending && !playground.publicBusy}
-      <div role="status">
-        <Callout tone="warning">
-          The request may have reached the provider. Recover the same submission to check for a committed delivery.
-          Starting a new one would be new inference.
-          {#snippet actions()}
-            <Button small onclick={playground.recoverStrict} disabled={!playground.publicApiKey.trim()}>
-              Recover committed delivery
-            </Button>
-          {/snippet}
-        </Callout>
-      </div>
+      <Callout tone="warning" live="polite">
+        The request may have reached the provider. Recover the same submission to check for a committed delivery.
+        Starting a new one would be new inference.
+        {#snippet actions()}
+          <Button small onclick={playground.recoverStrict} disabled={!playground.publicApiKey.trim()}>
+            Recover committed delivery
+          </Button>
+        {/snippet}
+      </Callout>
     {/if}
     {#if playground.publicBusy === 'strict-first' || (playground.publicBusy === 'strict-recover' && !playground.strictActiveTurn)}
       <Skeleton label="Waiting for ready continuation…" />
