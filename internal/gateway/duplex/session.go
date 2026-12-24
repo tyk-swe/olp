@@ -49,6 +49,7 @@ type SessionHandshake struct {
 	OriginForbidden string
 	UpgradeRequired string
 	UpgradeFailed   string
+	Subprotocols    []string
 }
 
 type sessionGate interface {
@@ -75,7 +76,11 @@ func (h SessionHandshake) ServeSession(r *http.Request, gate sessionGate, origin
 }
 
 func (h SessionHandshake) WithClient(w http.ResponseWriter, r *http.Request, refuse func(*fault.Error), run func(*websocket.Conn)) {
-	client, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
+	opts := &websocket.AcceptOptions{InsecureSkipVerify: true}
+	if len(h.Subprotocols) > 0 {
+		opts.Subprotocols = h.Subprotocols
+	}
+	client, err := websocket.Accept(w, r, opts)
 	if err != nil {
 		refuse(fault.ServerError(http.StatusBadRequest, "websocket_upgrade_failed", h.UpgradeFailed))
 		return

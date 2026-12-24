@@ -65,3 +65,117 @@ it('reports a refused issuer inside the editor', async () => {
     expect.objectContaining({ audiences: ['urn:service,alerts', 'other'], disabled_key_ids: ['old signing,key'] })
   );
 });
+
+it('authors workload claim mappings with structured cards while preserving extra JSON keys', async () => {
+  const saved = vi.fn();
+  const existingIssuer = {
+    id: 'issuer-1',
+    name: 'GitHub Actions',
+    issuer: 'https://token.actions.githubusercontent.com',
+    jwks_url: 'https://token.actions.githubusercontent.com/.well-known/jwks',
+    enabled: true,
+    audiences: ['https://olp.example.test'],
+    algorithms: ['RS256'],
+    max_lifetime_seconds: 3600,
+    disabled_key_ids: [],
+    etag: 'etag-1',
+    mappings: [
+      {
+        name: 'ci-runner',
+        match: { '/repository': 'acme/app' },
+        project_id: '11111111-1111-1111-1111-111111111111',
+        limit_template: 'worker',
+        route_groups: ['generation'],
+        scopes: ['inference'],
+        allow_provider_state: false,
+        end_user_claim: '/actor',
+        allowed_toolsets: ['search'],
+        allowed_agents: ['agent-1'],
+        agent_principal: true
+      }
+    ]
+  };
+  serve(
+    routes({
+      'GET /api/v1/workload-issuers': { items: [existingIssuer], next_cursor: null },
+      'PUT /api/v1/workload-issuers/issuer-1': async (request) => {
+        const body = await request.json();
+        saved(body);
+        return { ...existingIssuer, ...body, etag: 'etag-2' };
+      }
+    }),
+    ['access']
+  );
+
+  const { target } = mountWithState(WorkloadIssuersPage, {}, { attach: true });
+  const editButton = await eventually(() => {
+    const button = target.querySelector<HTMLButtonElement>('button[aria-label="Edit GitHub Actions"]');
+    expect(button).not.toBeNull();
+    return button!;
+  });
+  editButton.click();
+
+  const ruleName = await eventually(() => findControl(document.body, 'Rule name', HTMLInputElement));
+  expect(ruleName.value).toBe('ci-runner');
+  setFieldValue(ruleName, 'ci-deploy');
+
+  const routeGroups = findControl(document.body, 'Route groups', HTMLInputElement);
+  setFieldValue(routeGroups, 'generation, embeddings');
+
+  const toolsScope = findControl(document.body, 'Tools', HTMLInputElement);
+  toolsScope.click();
+
+  const addMatch = findButton(document.body, 'Add claim match')!;
+  addMatch.click();
+  const pointer2 = await eventually(() => findControl(document.body, 'Rule 1 claim pointer 2', HTMLInputElement));
+  const value2 = findControl(document.body, 'Rule 1 expected value 2', HTMLInputElement);
+  setFieldValue(pointer2, '/ref');
+  setFieldValue(value2, 'refs/heads/main');
+
+  const addMapping = [...document.body.querySelectorAll<HTMLButtonElement>('button')].find((button) =>
+    button.textContent?.includes('Add mapping')
+  )!;
+  addMapping.click();
+
+  const moveRule2Up = await eventually(() => {
+    const button = document.body.querySelector<HTMLButtonElement>('button[aria-label="Move rule 2 up"]');
+    expect(button).not.toBeNull();
+    return button!;
+  });
+  moveRule2Up.click();
+
+  const jsonTextarea = document.body.querySelector<HTMLTextAreaElement>('textarea[rows="17"]')!;
+  const syncedAfterReorder = await eventually(() => {
+    const parsed = JSON.parse(jsonTextarea.value);
+    expect(parsed).toHaveLength(2);
+    expect(parsed[0].name).toBe('rule-2');
+    return parsed;
+  });
+  expect(syncedAfterReorder[1]).toEqual(
+    expect.objectContaining({
+      name: 'ci-deploy',
+      match: { '/repository': 'acme/app', '/ref': 'refs/heads/main' },
+      route_groups: ['generation', 'embeddings'],
+      scopes: ['inference', 'tools'],
+      end_user_claim: '/actor',
+      allowed_toolsets: ['search'],
+      allowed_agents: ['agent-1'],
+      agent_principal: true
+    })
+  );
+
+  // Invalid JSON pauses structured cards with a recovery hint
+  setFieldValue(jsonTextarea, '{broken');
+  await eventually(() =>
+    expect(document.body.textContent).toContain('Fix the JSON in Edit as JSON to resume editing fields here.')
+  );
+
+  // Restoring valid JSON resumes structured editing and allows saving
+  setFieldValue(jsonTextarea, JSON.stringify(syncedAfterReorder, null, 2));
+  await eventually(() => expect(document.body.querySelectorAll('article.rule-card')).toHaveLength(2));
+
+  submitForm(document.body);
+  await eventually(() =>
+    expect(saved).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ mappings: syncedAfterReorder }))
+  );
+});

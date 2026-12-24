@@ -1,14 +1,17 @@
 <script lang="ts">
   import EmptyState from '#lib/components/EmptyState.svelte';
+  import EntityName from '#lib/components/EntityName.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
+  import { projectLookup } from '#lib/domain/entityLookup.svelte.js';
   import { formatDate, stateTitle } from '#lib/format.js';
   import { resolve } from '$app/paths';
   import { createQuery } from '@tanstack/svelte-query';
   import { agentQueries } from '#lib/features/agents/queries.js';
 
   let { investigationID }: { investigationID: string } = $props();
+  const projects = projectLookup();
   const investigation = createQuery(() => agentQueries.investigation(investigationID));
 </script>
 
@@ -19,7 +22,7 @@
     {@const item = investigation.data}
     <dl class="detail-list">
       <dt>Project</dt>
-      <dd><code>{item.project_id}</code></dd>
+      <dd><EntityName id={item.project_id} lookup={projects} /></dd>
       <dt>Saved</dt>
       <dd>{formatDate(item.created_at)}</dd>
       <dt>Summary</dt>

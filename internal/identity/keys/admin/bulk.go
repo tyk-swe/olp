@@ -108,11 +108,11 @@ func bulkTransitionDecision(action string, key storedKey, now time.Time) error {
 func bulkAuditAction(action string) string {
 	switch action {
 	case "pause":
-		return "api_key.pause"
+		return auditActionPause
 	case "resume":
-		return "api_key.resume"
+		return auditActionResume
 	default:
-		return "api_key.revoke"
+		return auditActionRevoke
 	}
 }
 
@@ -207,21 +207,18 @@ func (a *API) bulkAPIKeys(r *http.Request, _ authz.Principal) (httpkit.Reply, er
 
 				switch req.Action {
 				case "pause":
-					var pausedAt *time.Time
-					if err := tx.QueryRow(r.Context(), `UPDATE olp.api_keys SET paused_at=now(),paused_authority_sequence=$1,etag=$2 WHERE id=$3 RETURNING paused_at`,
-						generation.Sequence, etag, entry.key.id).Scan(&pausedAt); err != nil {
+					pausedAt, err := pauseKeyRow(r.Context(), tx, entry.key.id, etag, generation.Sequence)
+					if err != nil {
 						return httpkit.Reply{}, access.Event{}, err
 					}
 					result.PausedAt = pausedAt
 				case "resume":
-					if _, err := tx.Exec(r.Context(), `UPDATE olp.api_keys SET paused_at=NULL,paused_authority_sequence=NULL,etag=$1 WHERE id=$2`,
-						etag, entry.key.id); err != nil {
+					if err := resumeKeyRow(r.Context(), tx, entry.key.id, etag); err != nil {
 						return httpkit.Reply{}, access.Event{}, err
 					}
 				case "revoke":
-					var revokedAt *time.Time
-					if err := tx.QueryRow(r.Context(), `UPDATE olp.api_keys SET revoked_at=now(),etag=$1 WHERE id=$2 RETURNING revoked_at`,
-						etag, entry.key.id).Scan(&revokedAt); err != nil {
+					revokedAt, err := revokeKeyRow(r.Context(), tx, entry.key.id, etag)
+					if err != nil {
 						return httpkit.Reply{}, access.Event{}, err
 					}
 					result.RevokedAt = revokedAt

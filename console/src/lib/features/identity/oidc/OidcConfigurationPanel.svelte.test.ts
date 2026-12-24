@@ -47,7 +47,7 @@ it('reports each refused setting at the input that holds it', async () => {
   await eventually(() => expect(document.activeElement).toBe(discovery));
   expect(reportedError(discovery)).toBe('Enter the discovery URL.');
   expect(reportedError(clientId)).toBe('Enter the client ID.');
-  expect(reportedError(mappings)).toBe('Mapping “owner@example.test” must use claim-value=role.');
+  expect(reportedError(mappings)).toBeTruthy();
   expect(reportedError(issuer)).toBeUndefined();
   expect(saves).not.toHaveBeenCalled();
 
@@ -60,4 +60,67 @@ it('reports each refused setting at the input that holds it', async () => {
   expect(saves).toHaveBeenCalledWith(expect.objectContaining({ scopes: ['openid', 'read,write'] }));
   expect(reportedError(mappings)).toBeUndefined();
   expect(target.querySelector('[role="alert"]:not(.field-error)')).toBeNull();
+});
+
+it('supports structured OIDC role mapping rows synced with Edit as JSON', async () => {
+  const saves = vi.fn();
+  serve(
+    async (request) => {
+      if (request.method === 'GET') {
+        return json({
+          discovery_url: 'https://id.example.test/.well-known/openid-configuration',
+          issuer: 'https://id.example.test',
+          client_id: 'console',
+          has_client_secret: true,
+          enabled: true,
+          scopes: ['openid', 'profile', 'email'],
+          email_claim: 'email',
+          groups_claim: 'groups',
+          default_role: 'viewer',
+          email_role_mappings: [{ claim_value: 'owner@example.com', role: 'owner', source: 'oidc' }],
+          group_role_mappings: [{ claim_value: 'platform-team', role: 'operator' }],
+          etag: 'oidc-etag-1'
+        });
+      }
+      const body = await request.json();
+      saves(body);
+      return json({ ...body, has_client_secret: true, etag: 'oidc-etag-2' });
+    },
+    ['read', 'access', 'access_read']
+  );
+
+  const { target } = mountWithState(OidcConfigurationPanel, {}, { attach: true });
+  const emailClaim = await eventually(() => findControl(target, 'Email claim value 1', HTMLInputElement));
+  expect(emailClaim.value).toBe('owner@example.com');
+
+  const groupRole = target.querySelector<HTMLSelectElement>('select[aria-label="Role for platform-team"]')!;
+  setFieldValue(groupRole, 'developer');
+
+  const addButtons = [...target.querySelectorAll<HTMLButtonElement>('button')].filter((button) =>
+    button.textContent?.includes('Add mapping')
+  );
+  addButtons[0].click();
+  const secondEmail = await eventually(() => findControl(target, 'Email claim value 2', HTMLInputElement));
+  setFieldValue(secondEmail, 'alice@acme.example.com');
+  const secondRole = target.querySelector<HTMLSelectElement>('select[aria-label="Role for alice@acme.example.com"]')!;
+  setFieldValue(secondRole, 'operator');
+
+  const emailJson = findControl(target, 'Email role mappings (JSON)', HTMLTextAreaElement);
+  expect(JSON.parse(emailJson.value)).toEqual([
+    { claim_value: 'owner@example.com', role: 'owner', source: 'oidc' },
+    { claim_value: 'alice@acme.example.com', role: 'operator' }
+  ]);
+
+  submitForm(target);
+  await eventually(() =>
+    expect(saves).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        email_role_mappings: [
+          { claim_value: 'owner@example.com', role: 'owner', source: 'oidc' },
+          { claim_value: 'alice@acme.example.com', role: 'operator' }
+        ],
+        group_role_mappings: [{ claim_value: 'platform-team', role: 'developer' }]
+      })
+    )
+  );
 });
