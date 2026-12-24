@@ -199,11 +199,15 @@ func (a *Admission) Outage(keyID string, costBudget bool, cause error) *fault.Er
 }
 
 func SettleKey(ctx context.Context, lease *admission.Lease, dispatched bool, actual *int64, log *slog.Logger) {
+	SettleKeys(ctx, dispatched, actual, log, lease)
+}
+
+func SettleKeys(ctx context.Context, dispatched bool, actual *int64, log *slog.Logger, leases ...*admission.Lease) {
 	var usage *admission.TokenUsage
 	if actual != nil {
 		usage = &admission.TokenUsage{Total: *actual}
 	}
-	SettleLease(ctx, lease, dispatched, usage, log)
+	settleLeases(ctx, dispatched, usage, log, leases...)
 }
 
 func SettleLease(ctx context.Context, lease *admission.Lease, dispatched bool, usage *admission.TokenUsage, log *slog.Logger) {

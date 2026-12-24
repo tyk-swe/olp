@@ -31,6 +31,7 @@ type Response struct {
 	upstreamID, localID string
 	deferred            *events.Deferred
 	streamUsage         openai.ResponseStreamUsage
+	bindFn              func(context.Context, string, string, oif.Value, *events.AttemptFact) error
 }
 
 func (s *Service) Response(request *wire.Request, spec ResponseSpec) *Response {
@@ -66,51 +67,59 @@ func (r *Response) projection() ResponseProjection {
 	return projection
 }
 
-func (r *Response) Store(ctx context.Context, body []byte, fact *events.AttemptFact) ([]byte, *fault.Error) {
+func (r *Response) Store(ctx context.Context, body []byte, doc oif.Document, fact *events.AttemptFact) ([]byte, oif.Document, *fault.Error) {
 	if r == nil {
-		return body, nil
+		return body, doc, nil
 	}
-	doc, err := oif.ParseJSON(body, oif.Limits{AllowDuplicateKeys: true, MaxBytes: int(r.service.maxResponseBytes)})
-	if err != nil {
-		return nil, malformedResponse()
+	if !doc.Valid() {
+		var err error
+		doc, err = oif.ParseJSON(body, oif.Limits{AllowDuplicateKeys: true, MaxBytes: int(r.service.maxResponseBytes)})
+		if err != nil {
+			return nil, oif.Document{}, malformedResponse()
+		}
+	} else if r.service.maxResponseBytes > 0 && int64(doc.Len()) > r.service.maxResponseBytes {
+		return nil, oif.Document{}, malformedResponse()
 	}
 	upstream, valid := responseID(doc.Root())
 	if !valid {
-		return nil, malformedResponse()
+		return nil, oif.Document{}, malformedResponse()
 	}
 	state, _ := wire.FieldString(doc.Root(), "status")
 	commitCtx, stop := CommitContext(ctx)
 	defer stop()
-	if err := r.bind(commitCtx, upstream, state, doc.Root(), fact); err != nil {
+	bind := r.bind
+	if r.bindFn != nil {
+		bind = r.bindFn
+	}
+	if err := bind(commitCtx, upstream, state, doc.Root(), fact); err != nil {
 		if r.strict() {
-			return nil, fault.ServerError(http.StatusInternalServerError, "continuation_unavailable", "The strict response contract could not be committed.")
+			return nil, oif.Document{}, fault.ServerError(http.StatusInternalServerError, "continuation_unavailable", "The strict response contract could not be committed.")
 		}
-		return nil, fault.ServerError(http.StatusInternalServerError, "internal_error", "The stored response mapping could not be recorded.")
+		return nil, oif.Document{}, fault.ServerError(http.StatusInternalServerError, "internal_error", "The stored response mapping could not be recorded.")
 	}
 	if r.deferred != nil {
 		observation, err := openai.ObserveResponseDocumentUsage(doc)
 		if err != nil {
-			return nil, fault.ServerError(http.StatusBadGateway, "fidelity_protocol_violation", "The provider returned malformed response usage.")
+			return nil, oif.Document{}, fault.ServerError(http.StatusBadGateway, "fidelity_protocol_violation", "The provider returned malformed response usage.")
 		}
 		if err := r.service.ObserveStoredResponseUsage(commitCtx, r.localID, observation.Status, observation.Usage, observation.Complete); err != nil {
-			return nil, err
+			return nil, oif.Document{}, err
 		}
 	}
 	if r.strict() {
 		mapped, err := r.projection().Project(doc, "")
 		if err != nil {
-			return nil, fault.ServerError(http.StatusBadGateway, "fidelity_protocol_violation", "The provider returned an unbound response identity.")
+			return nil, oif.Document{}, fault.ServerError(http.StatusBadGateway, "fidelity_protocol_violation", "The provider returned an unbound response identity.")
 		}
-		return mapped.Bytes(), nil
+		return mapped.Bytes(), mapped, nil
 	}
-	out, err := RewriteID(body, "id", r.localID)
-	if err == nil {
-		out, err = r.service.MapPreviousResponse(commitCtx, out, r.spec.Identity, r.spec.Previous)
-	}
+	mapped, err := r.projection().projectNonStrict(doc, doc.Root(), "", func(upstream string) string {
+		return r.service.PreviousResponseLocal(commitCtx, r.spec.Identity, r.spec.Previous, upstream)
+	})
 	if err != nil {
-		return nil, malformedResponse()
+		return nil, oif.Document{}, malformedResponse()
 	}
-	return out, nil
+	return mapped.Bytes(), mapped, nil
 }
 
 func malformedResponse() *fault.Error {

@@ -3,6 +3,7 @@ package kernel
 import (
 	"context"
 	"encoding/json"
+	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/gateway/refs"
@@ -149,16 +150,16 @@ func (x *Accounting) bindResponseUsage(response *refs.Response, fact *events.Att
 	}
 }
 
-func (s *Settlement) mapStoredResponse(ctx context.Context, x *Run, body []byte) ([]byte, *fault.Error) {
+func (s *Settlement) mapStoredResponse(ctx context.Context, x *Run, body []byte, doc oif.Document) ([]byte, oif.Document, *fault.Error) {
 	fact := x.Accounting.LastAttemptFact()
 	if fact == nil {
-		return body, nil
+		return body, doc, nil
 	}
 	response := s.responseBinding(x, fact)
-	mapped, failure := response.Store(ctx, body, fact)
+	mapped, mappedDoc, failure := response.Store(ctx, body, doc, fact)
 	x.Accounting.bindResponseUsage(response, fact)
 	if fact.GenerationUsageDeferred {
 		fact.RecordEvidence(false)
 	}
-	return mapped, failure
+	return mapped, mappedDoc, failure
 }

@@ -20,6 +20,9 @@ type PlaygroundPlanInput = {
   inspectDialect: string;
   stream: boolean;
   operationKnown: boolean;
+  route?: string;
+  apiKey?: string;
+  hasAudioFile?: boolean;
 };
 
 type PlaygroundClient =
@@ -27,8 +30,7 @@ type PlaygroundClient =
   | { kind: 'native'; operation: NativeOperation; dialect: string }
   | { kind: 'strict' }
   | { kind: 'audio' }
-  | { kind: 'realtime' }
-  | { kind: 'unavailable' };
+  | { kind: 'realtime' };
 
 export type PlaygroundPlan = PlaygroundClient & {
   activeOperation: PlaygroundOperation;
@@ -91,6 +93,8 @@ function resolveInspectionMode(
   return stream ? 'streaming' : 'unary';
 }
 
+const nativeOnlyOperations: ReadonlySet<string> = new Set([...publicNativeOperations, 'classification', 'scoring']);
+
 function resolveClient(
   input: PlaygroundPlanInput,
   operation: PlaygroundOperation,
@@ -100,15 +104,15 @@ function resolveClient(
   if (operation === 'realtime') return { kind: 'realtime' };
   if (operation === 'translation') return { kind: 'audio' };
   const advanced = input.composer === 'advanced';
-  if (!input.strict && !publicNativeOperations.has(operation)) return { kind: 'composer', advanced };
-  if (advanced && operation === 'generation' && input.surface === 'openai') {
-    if (input.template === 'legacy-completions')
+  if (!input.strict && !nativeOnlyOperations.has(operation)) return { kind: 'composer', advanced };
+  if (operation === 'generation') {
+    if (advanced && input.surface === 'openai' && input.template === 'legacy-completions')
       return { kind: 'native', operation: 'completions', dialect: 'openai-completions' };
     return { kind: 'strict' };
   }
   const nativeOp = nativeOperationFor(operation);
-  if (advanced && hasNativeDialects && nativeOp) return { kind: 'native', operation: nativeOp, dialect: nativeDialect };
-  return { kind: 'unavailable' };
+  if (hasNativeDialects && nativeOp) return { kind: 'native', operation: nativeOp, dialect: nativeDialect };
+  return { kind: 'composer', advanced };
 }
 
 function resolveSubmissionError(
@@ -118,13 +122,14 @@ function resolveSubmissionError(
 ): string | null {
   if (input.composer === 'advanced' && !input.operationKnown)
     return `The route does not offer the ${operation} operation.`;
-  if (input.strict && operation !== 'realtime') return 'Use the qualified public client below for this strict route.';
-  if (client.kind === 'audio') return 'Use the audio upload form below.';
   if (client.kind === 'realtime') {
-    return 'Use the local realtime event viewer below; it does not open a provider session.';
+    return 'Use the Realtime trace tab to inspect captured events locally.';
   }
-  if (client.kind !== 'composer' || operation === 'classification' || operation === 'scoring')
-    return 'Use the public native client below with a route certified for this operation.';
+  if (client.kind === 'composer') return null;
+  if (input.route !== undefined && !input.route.trim()) return 'Enter an active route slug.';
+  if (client.kind === 'native' && !client.dialect) return 'Choose a registered native dialect for this operation.';
+  if (!input.apiKey?.trim()) return 'Enter an inference API key for this route.';
+  if (client.kind === 'audio' && !input.hasAudioFile) return 'Choose an audio file to translate.';
   return null;
 }
 
@@ -133,7 +138,7 @@ export function resolvePlaygroundPlan(input: PlaygroundPlanInput): PlaygroundPla
   const operation = advanced ? input.operation : 'generation';
   const options = nativeDialects(operation);
   const nativeDialect = options.includes(input.nativeDialect) ? input.nativeDialect : (options[0] ?? '');
-  const registeredNative = advanced && (input.strict || publicNativeOperations.has(operation)) && options.length > 0;
+  const registeredNative = advanced && (input.strict || nativeOnlyOperations.has(operation)) && options.length > 0;
   const inspectOptions = inspectionDialects(operation, input.surface);
   const selectedDialect = registeredNative
     ? nativeDialect

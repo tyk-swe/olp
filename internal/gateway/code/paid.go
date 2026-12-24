@@ -230,28 +230,38 @@ func (f *Forwarder) reservePaidSupply(ctx context.Context, provider routing.Prov
 }
 
 func (f *Forwarder) reservePaidCaps(ctx context.Context, owners []quota.CappedOwner, hold quota.CostReservation) ([]*admission.Lease, error) {
-	var leases []*admission.Lease
+	active := make([]quota.CappedOwner, 0, len(owners))
 	for _, owner := range owners {
-		if owner.Limits == nil {
-			continue
+		if owner.Limits != nil {
+			active = append(active, owner)
 		}
-		if failure := f.admission.CheckCostAccounting(ctx); failure != nil {
-			return leases, code.Refuse(failure.Status, "code_"+failure.Code)
-		}
-		if failure := f.admission.CheckPendingCostAccounting(ctx, owner.ID); failure != nil {
-			return leases, code.Refuse(failure.Status, "code_"+failure.Code)
-		}
-		if !f.admission.Ready() {
-			return leases, code.Refuse(503, "code_limits_unavailable")
-		}
-		lease, err := f.admission.Reserve(ctx, hold.On(quota.CapRequest(owner, codeGenerationTimeout+time.Minute)))
-		if _, ok := errors.AsType[*limits.ExceededError](err); ok {
-			return leases, code.Refuse(429, "code_budget_exhausted")
-		}
-		if err != nil {
-			return leases, code.Refuse(503, "code_limits_unavailable")
-		}
-		leases = append(leases, lease)
+	}
+	if len(active) == 0 {
+		return nil, nil
+	}
+	if failure := f.admission.CheckCostAccounting(ctx); failure != nil {
+		return nil, code.Refuse(failure.Status, "code_"+failure.Code)
+	}
+	ownerIDs := make([]string, len(active))
+	for i, owner := range active {
+		ownerIDs[i] = owner.ID
+	}
+	if failure := f.admission.CheckPendingCostOwners(ctx, ownerIDs); failure != nil {
+		return nil, code.Refuse(failure.Status, "code_"+failure.Code)
+	}
+	if !f.admission.Ready() {
+		return nil, code.Refuse(503, "code_limits_unavailable")
+	}
+	requests := make([]admission.Request, len(active))
+	for i, owner := range active {
+		requests[i] = hold.On(quota.CapRequest(owner, codeGenerationTimeout+time.Minute))
+	}
+	leases, _, err := f.admission.ReserveAll(ctx, requests)
+	if _, ok := errors.AsType[*limits.ExceededError](err); ok {
+		return nil, code.Refuse(429, "code_budget_exhausted")
+	}
+	if err != nil {
+		return nil, code.Refuse(503, "code_limits_unavailable")
 	}
 	return leases, nil
 }
@@ -432,7 +442,6 @@ func (a *paidAttempt) finish(ctx context.Context) {
 	defer cancel()
 	a.forwarder.settleCodeAttempt(ctx, a.attemptID, a.end)
 	a.settlePaidUsage(ctx)
-	quota.SettleKey(ctx, a.lease, a.end.dispatched, a.end.usage.Total, a.forwarder.log)
 }
 
 func (a *paidAttempt) settlePaidUsage(ctx context.Context) {
@@ -471,9 +480,10 @@ func (a *paidAttempt) settlePaidUsage(ctx context.Context) {
 	}
 	fact := events.AttemptFact{VendorID: a.provider.VendorID, Class: outcome, TargetID: a.slot.ID, ProviderID: a.provider.ID, ProviderRevisionID: a.provider.RevisionID, UpstreamModel: a.model, SlotID: a.slot.ID, CredentialID: *a.slot.CredentialID, CredentialVersion: *a.slot.CredentialVersion, Price: a.price, PricingPinned: true, Discount: a.discount, CardPinned: true, CardRev: a.card, Budgets: []string{a.route.ID, a.provider.ID, a.slot.ID}, Ordinal: 1, Mode: mode, StartedAt: a.started, Duration: a.forwarder.clock().Sub(a.started), Status: a.end.status, Usage: measured, UsageObserved: measured != nil, UsageComplete: observed, BillingUncertain: a.end.dispatched && !observed}
 	a.targetLease.Settle(ctx, a.end.dispatched, quota.SettledAttemptUsage(&fact, a.demand))
-	for _, lease := range a.supplyLeases {
-		quota.SettleKey(ctx, lease, a.end.dispatched, a.end.usage.Total, a.forwarder.log)
-	}
+	leases := make([]*admission.Lease, 0, len(a.supplyLeases)+1)
+	leases = append(leases, a.supplyLeases...)
+	leases = append(leases, a.lease)
+	quota.SettleKeys(ctx, a.end.dispatched, a.end.usage.Total, a.forwarder.log, leases...)
 	if !a.end.dispatched {
 		return
 	}

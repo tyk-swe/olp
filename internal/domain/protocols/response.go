@@ -34,7 +34,7 @@ func decode(encodedWire, target wire.Format, body []byte, route, encoding string
 	if c != nil {
 		c.Native = result
 		if encodedWire == wire.Bedrock && target == encodedWire {
-			c.Body = result.Source().Bytes()
+			c.SetDocument(result.Source())
 		}
 	}
 	return c, err
@@ -53,8 +53,8 @@ func decodeTransformed(encodedWire, target wire.Format, doc oif.Document, body [
 
 func projectDecodedCompletion(encodedWire, target wire.Format, doc oif.Document, body []byte, route string, c *wire.Completion, caller *wire.Request, show bool, replay ReasoningReplay) (*wire.Completion, error) {
 	if encodedWire == wire.Chat && target == wire.Completions {
-		var err error
-		c.Body, err = projectChatCompletion(c.Body, false)
+		body, err := projectChatCompletion(c.Body, false)
+		c.SetBody(body)
 		return c, err
 	}
 	if encodedWire != target && target.Operation() == "generation" {
@@ -67,7 +67,7 @@ func projectDecodedCompletion(encodedWire, target wire.Format, doc oif.Document,
 				return c, e
 			}
 			if translated != nil {
-				c.Body = translated
+				c.SetBody(translated)
 				return c, nil
 			}
 		}
@@ -77,7 +77,7 @@ func projectDecodedCompletion(encodedWire, target wire.Format, doc oif.Document,
 			root = wire.Field(root, candidateField(encodedWire)).Elem(0)
 		}
 		projectTurn(c, encodedWire, target, root, replay, show)
-		c.Body = renderCompletion(c, target, route, show, caller)
+		c.SetBody(renderCompletion(c, target, route, show, caller))
 	}
 	return c, nil
 }

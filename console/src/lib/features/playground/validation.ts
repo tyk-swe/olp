@@ -192,6 +192,53 @@ export function buildInspectionInput(input: InspectionRequestInput): Outcome<Ins
   return { ok: true, value: { ...base, request: request.value, dialect } };
 }
 
+export function buildStrictBasicRequest(
+  input: Pick<
+    SubmitRequestInput,
+    'model' | 'input' | 'mode' | 'temperature' | 'maxOutputTokens' | 'toolsJson' | 'schemaJson'
+  >
+): Outcome<NativeObject> {
+  const model = input.model.trim();
+  if (!input.input.trim()) return fail('Enter a prompt.');
+  const controls = parseRequestControls(input);
+  if (!controls.ok) return controls;
+  const responseFormat =
+    controls.value.response_format?.type === 'json_schema'
+      ? {
+          type: 'json_schema',
+          json_schema: {
+            name: controls.value.response_format.name,
+            strict: true,
+            schema: controls.value.response_format.schema
+          }
+        }
+      : undefined;
+  const payload = {
+    model,
+    messages: [{ role: 'user', content: input.input }],
+    ...(controls.value.temperature === undefined ? {} : { temperature: controls.value.temperature }),
+    ...(controls.value.max_output_tokens === undefined ? {} : { max_tokens: controls.value.max_output_tokens }),
+    ...(controls.value.tools?.length
+      ? {
+          tools: controls.value.tools.map((tool) => ({
+            type: 'function',
+            function: {
+              name: tool.name,
+              ...(tool.description === undefined ? {} : { description: tool.description }),
+              parameters: tool.input_schema
+            }
+          }))
+        }
+      : {}),
+    ...(responseFormat ? { response_format: responseFormat } : {})
+  };
+  const parsed = parseNativeValue(JSON.stringify(payload), 'The Chat request must be valid JSON.');
+  if (!parsed.ok) return parsed;
+  return nativeObject(parsed.value)
+    ? { ok: true, value: parsed.value }
+    : fail('The Chat request must be a JSON object.');
+}
+
 export function buildPlaygroundRequest(input: SubmitRequestInput): Outcome<PlaygroundRequest> {
   const routing = parseRoutingPreferences(input.routing);
   if (!routing.ok) return routing;

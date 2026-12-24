@@ -69,7 +69,7 @@ func (run attemptRun) readContract(plan attemptPlan, native *wire.Completion) (*
 	}
 	source := native.Native.Source()
 	if _, present := source.Lookup("/model"); !present {
-		native.Body = source.Bytes()
+		native.SetDocument(source)
 		return native, nil
 	}
 	model, _ := json.Marshal(x.Plan.named().Slug)
@@ -77,7 +77,7 @@ func (run attemptRun) readContract(plan attemptPlan, native *wire.Completion) (*
 	if err != nil {
 		return native, &refs.LocalRefusal{Cause: err}
 	}
-	native.Body = published.Bytes()
+	native.SetDocument(published)
 	return native, nil
 }
 
@@ -93,7 +93,7 @@ func (run attemptRun) continued(plan attemptPlan, native *wire.Completion) (*wir
 	if err := x.model.generation.continuation.Commit(run.ctx, state, delivery); err != nil {
 		return nil, err
 	}
-	native.Body = delivery.Body
+	native.SetBody(delivery.Body)
 	return native, nil
 }
 
@@ -107,7 +107,10 @@ func (run attemptRun) inspect(sent attemptSent, reply attemptReply, received err
 		return reply, err
 	}
 	if err == nil && !x.model.generation.parsed.Stream && x.Accounting.guard.Engine != nil {
-		reply.completion.Body, err = x.inspection().InspectOutput(reply.completion.Body)
+		var body []byte
+		var doc oif.Document
+		body, doc, err = x.inspection().InspectOutput(reply.completion.Body, reply.completion.Document)
+		reply.completion.SetBodyDocument(body, doc)
 	}
 	fact, tooLarge := run.recordCompletion(sent.plan, reply)
 	recorded := attemptReply{fact: fact, completion: reply.completion, committed: reply.committed}

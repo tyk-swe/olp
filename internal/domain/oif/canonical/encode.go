@@ -12,12 +12,30 @@ import (
 // Encode uses the validated source index, never float64 decoding. Numeric
 // spelling is preserved, so distinct exact numbers cannot collide.
 func Encode(v oif.Value) []byte {
+	return encode(v, oif.Value{}, "", false)
+}
+
+// EncodeReplacing encodes v canonically while emitting replacement as a JSON
+// string in place of the exact node target.
+func EncodeReplacing(v, target oif.Value, replacement string) []byte {
+	return encode(v, target, replacement, target.Kind() != oif.Absent)
+}
+
+func encode(v, target oif.Value, replacement string, hasTarget bool) []byte {
 	var out bytes.Buffer
 	start, end := v.Bounds()
-	if end > start {
-		out.Grow(end - start)
+	size := end - start
+	if hasTarget {
+		tStart, tEnd := target.Bounds()
+		if tEnd > tStart {
+			size -= tEnd - tStart
+		}
+		size += len(replacement) + 2
 	}
-	writeCanonical(&out, v)
+	if size > 0 {
+		out.Grow(size)
+	}
+	writeCanonical(&out, v, target, replacement, hasTarget)
 	return out.Bytes()
 }
 
@@ -35,7 +53,11 @@ func writeCanonicalString(out *bytes.Buffer, s string) {
 	out.WriteByte('"')
 }
 
-func writeCanonical(out *bytes.Buffer, v oif.Value) {
+func writeCanonical(out *bytes.Buffer, v, target oif.Value, replacement string, hasTarget bool) {
+	if hasTarget && v == target {
+		writeCanonicalString(out, replacement)
+		return
+	}
 	switch v.Kind() {
 	case oif.Object:
 		n := v.Len()
@@ -44,7 +66,7 @@ func writeCanonical(out *bytes.Buffer, v oif.Value) {
 			m := v.MemberAt(0)
 			writeCanonicalString(out, m.Name)
 			out.WriteByte(':')
-			writeCanonical(out, m.Value)
+			writeCanonical(out, m.Value, target, replacement, hasTarget)
 		} else if n > 1 {
 			var stack [16]oif.Member
 			members := stack[:0]
@@ -70,7 +92,7 @@ func writeCanonical(out *bytes.Buffer, v oif.Value) {
 				}
 				writeCanonicalString(out, m.Name)
 				out.WriteByte(':')
-				writeCanonical(out, m.Value)
+				writeCanonical(out, m.Value, target, replacement, hasTarget)
 			}
 		}
 		out.WriteByte('}')
@@ -80,7 +102,7 @@ func writeCanonical(out *bytes.Buffer, v oif.Value) {
 			if i > 0 {
 				out.WriteByte(',')
 			}
-			writeCanonical(out, v.Elem(i))
+			writeCanonical(out, v.Elem(i), target, replacement, hasTarget)
 		}
 		out.WriteByte(']')
 	case oif.String:

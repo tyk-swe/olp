@@ -14,11 +14,15 @@ func (projection ResponseProjection) ProjectEvent(doc oif.Document, response oif
 	if strict {
 		return projection.Project(doc, "/response")
 	}
+	return projection.projectNonStrict(doc, response, "/response", previous)
+}
+
+func (projection ResponseProjection) projectNonStrict(doc oif.Document, response oif.Value, prefix string, previous func(string) string) (oif.Document, error) {
 	local, err := json.Marshal(projection.LocalID)
 	if err != nil {
 		return oif.Document{}, err
 	}
-	changes := []oif.Change{{Pointer: "/response/id", Value: string(local), Origin: oif.ResourceBinding, Reason: "owner-scoped retained response"}}
+	changes := []oif.Change{{Pointer: prefix + "/id", Value: string(local), Origin: oif.ResourceBinding, Reason: "owner-scoped retained response"}}
 	if prior, present := response.Lookup("previous_response_id"); present {
 		if upstream, valid := prior.Text(); valid && upstream != "" {
 			value := "null"
@@ -27,7 +31,7 @@ func (projection ResponseProjection) ProjectEvent(doc oif.Document, response oif
 					value = QuotedResponseID(mappedID)
 				}
 			}
-			changes = append(changes, oif.Change{Pointer: "/response/previous_response_id", Value: value, Origin: oif.ResourceBinding, Reason: "owner-scoped prior response"})
+			changes = append(changes, oif.Change{Pointer: prefix + "/previous_response_id", Value: value, Origin: oif.ResourceBinding, Reason: "owner-scoped prior response"})
 		}
 	}
 	return oif.Apply(doc, changes)

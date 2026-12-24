@@ -85,18 +85,19 @@ func (s *Executor) available() bool {
 	return s != nil && s.authority != nil && s.ledger != nil && s.auth != nil && s.connect != nil
 }
 func (s *Executor) finishLeases(ctx context.Context, leases []*admission.Lease, dispatched bool) {
-	for _, lease := range leases {
-		finish := lease.Refund
-		action := "refund"
-		if dispatched {
-			finish = func(ctx context.Context) error { return lease.Settle(ctx, nil) }
-			action = "settle"
-		}
-		if err := finish(ctx); err != nil {
-			s.log.Warn("tool rate lease "+action+" failed, retrying once", "error", err)
-			if retryErr := finish(ctx); retryErr != nil {
-				s.log.Warn("tool rate lease "+action+" failed after retry", "error", retryErr)
-			}
+	if len(leases) == 0 {
+		return
+	}
+	finish := func(ctx context.Context) error { return admission.RefundAll(ctx, leases...) }
+	action := "refund"
+	if dispatched {
+		finish = func(ctx context.Context) error { return admission.SettleUsageAll(ctx, nil, leases...) }
+		action = "settle"
+	}
+	if err := finish(ctx); err != nil {
+		s.log.Warn("tool rate lease "+action+" failed, retrying once", "error", err)
+		if retryErr := finish(ctx); retryErr != nil {
+			s.log.Warn("tool rate lease "+action+" failed after retry", "error", retryErr)
 		}
 	}
 }

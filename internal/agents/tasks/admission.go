@@ -51,16 +51,9 @@ func (l *Store) admitRate(ctx context.Context, authority keyauthority.Authority)
 		return nil, debits.ErrAuthority
 	}
 	requests := rateRequests(authority)
-	leases := make([]*admission.Lease, 0, len(requests))
-	for _, request := range requests {
-		lease, err := l.limiter.Reserve(ctx, request)
-		if err != nil {
-			finishRate(ctx, leases, false)
-			return nil, err
-		}
-		if lease != nil {
-			leases = append(leases, lease)
-		}
+	leases, _, err := l.limiter.ReserveAll(ctx, requests)
+	if err != nil {
+		return nil, err
 	}
 	return leases, nil
 }
@@ -73,12 +66,13 @@ func lowerLimit(a, b *int64) *int64 {
 }
 
 func finishRate(ctx context.Context, leases []*admission.Lease, dispatched bool) {
-	for _, lease := range leases {
-		if dispatched {
-			_ = lease.Settle(ctx, nil)
-		} else {
-			_ = lease.Refund(ctx)
-		}
+	if len(leases) == 0 {
+		return
+	}
+	if dispatched {
+		_ = admission.SettleUsageAll(ctx, nil, leases...)
+	} else {
+		_ = admission.RefundAll(ctx, leases...)
 	}
 }
 

@@ -39,7 +39,8 @@ type ToolCall struct {
 type Completion struct {
 	// Native retains the immutable upstream result before projection. Streams
 	// use incremental OIF events instead of accumulating a result document.
-	Native         oif.Result `json:"-"`
+	Native         oif.Result   `json:"-"`
+	Document       oif.Document `json:"-"`
 	Body           []byte
 	UpstreamID     string
 	ProviderModel  string
@@ -57,6 +58,36 @@ type Completion struct {
 	UsageComplete bool           `json:"-"`
 	Terminal      bool           `json:"-"`
 	Failure       *UpstreamError `json:"-"`
+}
+
+// SetBody replaces the active unary response bytes and clears any carried
+// parsed document so downstream stages re-parse the new bytes.
+func (c *Completion) SetBody(body []byte) {
+	if c == nil {
+		return
+	}
+	c.Body = body
+	c.Document = oif.Document{}
+}
+
+// SetDocument updates both the carried parsed document and the active unary
+// response bytes from doc.
+func (c *Completion) SetDocument(doc oif.Document) {
+	if c == nil {
+		return
+	}
+	c.Document = doc
+	c.Body = doc.Bytes()
+}
+
+// SetBodyDocument updates the active unary response bytes together with a
+// matching parsed document (or clears the carried document when doc is invalid).
+func (c *Completion) SetBodyDocument(body []byte, doc oif.Document) {
+	if c == nil {
+		return
+	}
+	c.Body = body
+	c.Document = doc
 }
 
 // NativeResponseOutcome reports a validated terminal Responses event,

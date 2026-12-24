@@ -160,13 +160,18 @@ func (g Inspection) OperationOutput(texts []operations.Text) error {
 	return err
 }
 
-func (g Inspection) InspectOutput(body []byte) ([]byte, error) {
+func (g Inspection) InspectOutput(body []byte, doc oif.Document) ([]byte, oif.Document, error) {
 	if !g.Engine.HasPhase(guardrail.Output) && !g.Engine.HasAction(guardrail.Input, guardrail.Mask) {
-		return body, nil
+		return body, doc, nil
 	}
-	doc, err := oif.ParseJSON(body, oif.Limits{AllowDuplicateKeys: true, MaxBytes: guardrails.MaxContentBytes})
-	if err != nil {
-		return body, guardrails.ErrSurface
+	if !doc.Valid() {
+		var err error
+		doc, err = oif.ParseJSON(body, oif.Limits{AllowDuplicateKeys: true, MaxBytes: guardrails.MaxContentBytes})
+		if err != nil {
+			return body, oif.Document{}, guardrails.ErrSurface
+		}
+	} else if doc.Len() > guardrails.MaxContentBytes {
+		return body, doc, guardrails.ErrSurface
 	}
 	if g.Family == wire.Completions {
 		choices, _ := doc.Root().Lookup("choices")
@@ -175,10 +180,10 @@ func (g Inspection) InspectOutput(body []byte) ([]byte, error) {
 				result, err := g.Engine.Unavailable(guardrail.Output)
 				g.Record(result.Decisions)
 				if err != nil {
-					return body, err
+					return body, doc, err
 				}
 				if g.Engine.HasAction(guardrail.Input, guardrail.Mask) {
-					return body, guardrails.ErrSurface
+					return body, doc, guardrails.ErrSurface
 				}
 			}
 		}
@@ -187,7 +192,7 @@ func (g Inspection) InspectOutput(body []byte) ([]byte, error) {
 	if err != nil {
 		result, e := g.Engine.Unavailable(guardrail.Output)
 		g.Record(result.Decisions)
-		return body, e
+		return body, doc, e
 	}
 	changed := false
 	segments := slices.Clone(surface.Segments)
@@ -201,14 +206,14 @@ func (g Inspection) InspectOutput(body []byte) ([]byte, error) {
 	result, err := g.Engine.Evaluate(g.Context, guardrails.Evaluation{RequestID: g.RequestID, Route: g.Route, Phase: guardrail.Output, Segments: slices.Concat(segments, guardrails.InputProvenance(g.Input)), InternalModel: g.InternalModel}, g.masks)
 	g.Record(result.Decisions)
 	if err != nil {
-		return body, err
+		return body, doc, err
 	}
 	if result.Changed || changed {
 		out, err := surface.Apply(result.Segments[:len(surface.Segments)])
 		if err != nil {
-			return body, err
+			return body, doc, err
 		}
-		return out.Bytes(), nil
+		return out.Bytes(), out, nil
 	}
-	return body, nil
+	return body, doc, nil
 }

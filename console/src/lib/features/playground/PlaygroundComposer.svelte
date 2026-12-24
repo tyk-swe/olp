@@ -11,7 +11,9 @@
   import QueryView from '#lib/components/QueryView.svelte';
   import SegmentedRadioGroup from '#lib/components/SegmentedRadioGroup.svelte';
   import PlaygroundDryRun from './PlaygroundDryRun.svelte';
-  import { publicNativeOperations } from './nativeOperation';
+  import PublicKeyField from './PublicKeyField.svelte';
+  import { translationFormats } from './audioTranslation';
+  import { nativeDialects } from './nativeOperation';
   import { playgroundTemplates } from '#lib/requestTemplates.js';
   import { errorMessage } from '#lib/management/http.js';
   import { isApplePlatform } from '#lib/platform.js';
@@ -20,13 +22,18 @@
   let { playground }: { playground: PlaygroundState } = $props();
 
   const surfaceLocked = $derived(
-    playground.composer === 'advanced' &&
+    (playground.composer === 'advanced' &&
       playground.operation !== 'generation' &&
-      playground.operation !== 'token_count'
+      playground.operation !== 'token_count') ||
+      (playground.strictSelected && playground.activeOperation === 'generation')
   );
   const inspectionSurface = $derived(playground.plan.inspection.surface);
-  const clientSurface = $derived(
-    publicNativeOperations.has(playground.activeOperation) ? inspectionSurface : playground.surface
+  const clientSurface = $derived(playground.plan.kind === 'native' ? inspectionSurface : playground.surface);
+  const needsPublicKey = $derived(
+    playground.plan.kind === 'strict' || playground.plan.kind === 'native' || playground.plan.kind === 'audio'
+  );
+  const nativeDialectOptions = $derived(
+    playground.plan.kind === 'native' ? nativeDialects(playground.plan.operation) : []
   );
   const operations = [
     { value: 'generation', label: 'Generation' },
@@ -39,8 +46,7 @@
     { value: 'rerank', label: 'Rerank' },
     { value: 'classification', label: 'Classification' },
     { value: 'scoring', label: 'Scoring' },
-    { value: 'translation', label: 'Audio translation' },
-    { value: 'realtime', label: 'Realtime event trace' }
+    { value: 'translation', label: 'Audio translation' }
   ];
   const surfaceLabels: Partial<Record<PlaygroundState['plan']['inspection']['surface'], string>> = {
     openai: 'OpenAI',
@@ -58,7 +64,7 @@
   ];
   const isMac = isApplePlatform();
 
-  const running = $derived(playground.mutation.isPending || playground.streaming);
+  const running = $derived(playground.running);
 
   function submitShortcut(event: KeyboardEvent) {
     if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey)) return;
@@ -93,15 +99,13 @@
             The selected route does not offer this operation.
           </small>{/if}
       </div>
-      {#if playground.operation !== 'realtime'}
-        <SelectField
-          label="Template"
-          value={playground.templateKey}
-          hint="Loads template; tools are not executed."
-          options={playgroundTemplates.map((template) => ({ value: template.key, label: template.label }))}
-          onchange={(event) => playground.applyTemplate(event.currentTarget.value)}
-        />
-      {/if}
+      <SelectField
+        label="Template"
+        value={playground.templateKey}
+        hint="Loads template; tools are not executed."
+        options={playgroundTemplates.map((template) => ({ value: template.key, label: template.label }))}
+        onchange={(event) => playground.applyTemplate(event.currentTarget.value)}
+      />
     </div>
   {:else}
     <SegmentedRadioGroup
@@ -116,7 +120,11 @@
   {/if}
   <div class="route-grid">
     <div class="form-field">
-      <label for="playground-model">Route slug</label><input
+      <div class="label-row">
+        <label for="playground-model">Route slug</label>
+        {#if playground.strictSelected}<span class="badge strict-badge">Strict</span>{/if}
+      </div>
+      <input
         id="playground-model"
         bind:value={playground.model}
         list="playground-routes"
@@ -157,7 +165,72 @@
       {#if clientSurface === 'native'}<option value="native">Native</option>{/if}
     </SelectField>
   </div>
-  {#if playground.composer === 'basic'}
+  {#if needsPublicKey}
+    <div class="public-gateway-panel stack">
+      {#if playground.plan.kind === 'native'}
+        <SelectField
+          label="Registered native dialect"
+          bind:value={
+            () => (playground.plan.kind === 'native' ? playground.plan.dialect : playground.nativeDialect),
+            (value: string) => {
+              playground.nativeDialect = value;
+            }
+          }
+          options={nativeDialectOptions.map((option) => ({ value: option, label: option }))}
+        />
+      {/if}
+      <PublicKeyField
+        label={playground.plan.kind === 'strict'
+          ? 'Inference API key with provider-state permission'
+          : 'Inference API key'}
+        help="Held only in this tab."
+        bind:value={playground.publicApiKey}
+      />
+      <small class="gateway-warning" role="status">
+        {#if playground.plan.kind === 'strict' && playground.composer === 'advanced'}
+          Billed when run on the public gateway. Model in request JSON must be empty or match
+          <code>{playground.model.trim() || 'the selected route'}</code>.
+        {:else if playground.plan.kind === 'strict'}
+          Billed when run on the public gateway.
+        {:else if playground.plan.kind === 'native' && playground.plan.operation === 'embeddings'}
+          Billed when run on the public native gateway. Keeps native vector bytes with
+          <code>raw-vector-storage/1</code>.
+        {:else if playground.plan.kind === 'native'}
+          Billed when run on the public native gateway.
+        {:else}
+          Billed when run on the public gateway. Blank fields use provider defaults.
+        {/if}
+      </small>
+    </div>
+  {/if}
+
+  {#if playground.plan.kind === 'audio'}
+    <div class="form-field">
+      <label for="translation-file">Audio file</label>
+      <input id="translation-file" type="file" accept="audio/*,.mp4,.webm" bind:files={playground.audioFiles} />
+    </div>
+    <TextareaField
+      label="English prompt (optional)"
+      bind:value={playground.audioPrompt}
+      rows={3}
+      onkeydown={submitShortcut}
+    />
+    <div class="route-grid">
+      <InputField
+        label="Temperature (optional)"
+        type="text"
+        inputmode="decimal"
+        bind:value={playground.audioTemperature}
+        placeholder="Provider default"
+        hint="0–1"
+      />
+      <SelectField
+        label="Response format"
+        bind:value={playground.audioFormat}
+        options={translationFormats.map((item) => ({ value: item, label: item }))}
+      />
+    </div>
+  {:else if playground.composer === 'basic'}
     <Advanced label="System prompt" open={Boolean(playground.systemPrompt.trim())}>
       <TextareaField
         label="System instructions"
@@ -265,7 +338,7 @@
         onkeydown={submitShortcut}
         spellcheck="false"
       />{/if}
-  {:else if playground.operation !== 'realtime' && playground.operation !== 'translation'}
+  {:else}
     <TextareaField
       label="Request JSON"
       bind:value={playground.rawJson}
@@ -273,10 +346,12 @@
       class="mono"
       onkeydown={submitShortcut}
       spellcheck="false"
-      hint="Route slug overrides model on standard runs."
+      hint={playground.plan.kind === 'composer'
+        ? 'Route slug overrides model on standard runs.'
+        : 'Route slug binds the request target.'}
     />
   {/if}
-  {#if playground.activeOperation === 'generation'}
+  {#if playground.plan.kind === 'composer' && playground.activeOperation === 'generation'}
     <div class="form-field">
       <CheckField
         label="Stream the response"
@@ -296,9 +371,6 @@
   {#if playground.validationError}<p class="field-error" role="alert">
       {playground.validationError}
     </p>{/if}
-  {#if playground.strictSelected && playground.activeOperation !== 'realtime'}<p class="policy-note" role="status">
-      Use the strict client below with an authorized inference key.
-    </p>{/if}
   <RoutingPreferencesForm bind:value={playground.routing} id="playground-routing" disabled={running} />
   <PlaygroundDryRun {playground} />
 
@@ -309,7 +381,7 @@
     busy={running}
     disabled={Boolean(playground.plan.submissionError)}
   >
-    {#if playground.streaming}<Button onclick={playground.cancelStream}>Cancel</Button>{/if}
+    {#if playground.canCancel}<Button onclick={playground.cancel}>Cancel</Button>{/if}
     {#if playground.hasOutput}
       <Button onclick={playground.clearResult}>Clear</Button>
     {/if}
@@ -344,7 +416,8 @@
     border-radius: var(--radius-field);
     background: var(--surface-subtle);
   }
-  .thread-head {
+  .thread-head,
+  .label-row {
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -387,6 +460,19 @@
     width: 100%;
     font-size: var(--text-body-sm);
     resize: vertical;
+  }
+  .strict-badge {
+    font-family: var(--font-mono);
+    font-size: var(--text-caption);
+  }
+  .public-gateway-panel {
+    padding: 0.875rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-card);
+    background: var(--surface-subtle);
+  }
+  .gateway-warning {
+    color: var(--warning);
   }
   .shortcut-hint {
     display: inline-flex;

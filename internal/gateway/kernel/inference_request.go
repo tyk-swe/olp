@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tyk-swe/olp/internal/domain/oif"
 	"github.com/tyk-swe/olp/internal/domain/operations/registry"
 	"github.com/tyk-swe/olp/internal/domain/protocols"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
@@ -437,8 +438,8 @@ func (q inferenceRequest) deliver() {
 		q.fail(fault.ServerError(http.StatusInternalServerError, "internal_error", "The response could not be written."))
 		return
 	}
-	body, e := q.project(q.end.out.Completion.Body)
-	q.end.out.Completion.Body = body
+	body, doc, e := q.project(q.end.out.Completion.Body, q.end.out.Completion.Document)
+	q.end.out.Completion.SetBodyDocument(body, doc)
 	if e != nil {
 		q.fail(e)
 		return
@@ -447,36 +448,36 @@ func (q inferenceRequest) deliver() {
 	q.x.deliverJSON(q.w, q.control, body, q.end.out, q.server.Now)
 }
 
-func (q inferenceRequest) project(body []byte) ([]byte, *fault.Error) {
-	stored, e := q.stored(body)
+func (q inferenceRequest) project(body []byte, doc oif.Document) ([]byte, oif.Document, *fault.Error) {
+	stored, storedDoc, e := q.stored(body, doc)
 	if e != nil {
-		return body, e
+		return body, doc, e
 	}
-	referenced, e := q.referenced(stored)
+	referenced, referencedDoc, e := q.referenced(stored, storedDoc)
 	if e != nil {
-		return stored, e
+		return stored, storedDoc, e
 	}
-	return referenced, nil
+	return referenced, referencedDoc, nil
 }
 
-func (q inferenceRequest) stored(body []byte) ([]byte, *fault.Error) {
+func (q inferenceRequest) stored(body []byte, doc oif.Document) ([]byte, oif.Document, *fault.Error) {
 	if q.family != wire.Responses || !q.x.Bindings.providerState {
-		return body, nil
+		return body, doc, nil
 	}
-	return q.server.core.settle.mapStoredResponse(q.r.Context(), q.x, body)
+	return q.server.core.settle.mapStoredResponse(q.r.Context(), q.x, body, doc)
 }
 
-func (q inferenceRequest) referenced(body []byte) ([]byte, *fault.Error) {
+func (q inferenceRequest) referenced(body []byte, doc oif.Document) ([]byte, oif.Document, *fault.Error) {
 	x := q.x
 	if q.family != wire.Responses || len(x.Accounting.facts) == 0 {
-		return body, nil
+		return body, doc, nil
 	}
 	identity := x.responseIdentity(x.Accounting.LastAttemptFact())
-	mapped, err := q.server.Refs.MapResult(q.r.Context(), x.model.generation.resources, identity, body, x.Caller.authority.Policy.AllowProviderState)
+	mapped, mappedDoc, err := q.server.Refs.MapResult(q.r.Context(), x.model.generation.resources, identity, body, doc, x.Caller.authority.Policy.AllowProviderState)
 	if err != nil {
-		return nil, fault.ServerError(http.StatusBadGateway, "resource_affinity", "The provider returned an unowned result reference.")
+		return nil, oif.Document{}, fault.ServerError(http.StatusBadGateway, "resource_affinity", "The provider returned an unowned result reference.")
 	}
-	return mapped, nil
+	return mapped, mappedDoc, nil
 }
 
 func (x *Run) deliverJSON(w http.ResponseWriter, control *http.ResponseController, body []byte, out *Outcome, now func() time.Time) {

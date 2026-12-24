@@ -23,16 +23,59 @@ import (
 
 func TestDecodeToolResultAcceptsTextAndMedia(t *testing.T) {
 	data := base64.StdEncoding.EncodeToString([]byte("bytes"))
-	raw := json.RawMessage(`{"content":[{"type":"text","text":"hello"},{"type":"image","data":"` + data + `","mimeType":"image/png"}],"structuredContent":{"ok":true}}`)
-	result, err := decodeToolResult(raw)
-	if err != nil {
-		t.Fatalf("decodeToolResult: %v", err)
+	cases := []struct {
+		name string
+		raw  string
+	}{
+		{
+			name: "text_and_media",
+			raw:  `{"content":[{"type":"text","text":"hello"},{"type":"image","data":"` + data + `","mimeType":"image/png"}],"structuredContent":{"ok":true}}`,
+		},
+		{
+			name: "meta_and_annotations",
+			raw: `{
+				"content": [
+					{
+						"type": "text",
+						"text": "hello",
+						"annotations": { "audience": ["user"], "priority": 0.5 },
+						"_meta": { "source": "upstream" }
+					},
+					{
+						"type": "image",
+						"data": "` + data + `",
+						"mimeType": "image/png",
+						"annotations": null,
+						"_meta": { "trace": "abc" }
+					}
+				],
+				"structuredContent": { "ok": true },
+				"_meta": {
+					"olp.attempt_id": "att_1",
+					"olp.dispatch_id": "disp_1",
+					"olp.toolset_id": "ts_1",
+					"olp.toolset_revision_id": "tsr_1"
+				}
+			}`,
+		},
+		{
+			name: "null_top_level_meta_and_content_meta",
+			raw:  `{"content":[{"type":"text","text":"hello","_meta":null},{"type":"image","data":"` + data + `","mimeType":"image/png"}],"structuredContent":null,"_meta":null}`,
+		},
 	}
-	if len(result.Content) != 2 || result.Content[0].Text != "hello" || result.Content[1].Data != data || result.Content[1].MimeType != "image/png" {
-		t.Fatalf("result = %+v", result)
-	}
-	if result.IsError {
-		t.Fatal("result marked as error")
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			result, err := decodeToolResult(json.RawMessage(tc.raw))
+			if err != nil {
+				t.Fatalf("decodeToolResult: %v", err)
+			}
+			if len(result.Content) != 2 || result.Content[0].Text != "hello" || result.Content[1].Data != data || result.Content[1].MimeType != "image/png" {
+				t.Fatalf("result = %+v", result)
+			}
+			if result.IsError {
+				t.Fatal("result marked as error")
+			}
+		})
 	}
 }
 
@@ -47,6 +90,15 @@ func TestDecodeToolResultRejections(t *testing.T) {
 		`{"content":[{"type":"resource","text":"x"}]}`,
 		`{"content":[],"structuredContent":[1,2]}`,
 		`{"content":[],"unknown":true}`,
+		`{"content":[],"_meta":[]}`,
+		`{"content":[],"_meta":"bad"}`,
+		`{"content":[],"_meta":123}`,
+		`{"content":[],"_meta":true}`,
+		`{"content":[{"type":"text","text":"x","annotations":[]}]}`,
+		`{"content":[{"type":"text","text":"x","annotations":"bad"}]}`,
+		`{"content":[{"type":"text","text":"x","_meta":[]}]}`,
+		`{"content":[{"type":"text","text":"x","_meta":false}]}`,
+		`{"content":[{"type":"text","text":"x","unknown":true}]}`,
 	}
 	for _, raw := range cases {
 		if _, err := decodeToolResult(json.RawMessage(raw)); !errors.Is(err, ErrTransport) {
