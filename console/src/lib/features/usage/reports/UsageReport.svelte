@@ -1,16 +1,24 @@
 <script lang="ts">
   import { SvelteSet } from 'svelte/reactivity';
+  import { createQuery } from '@tanstack/svelte-query';
   import Advanced from '#lib/components/Advanced.svelte';
   import Button from '#lib/components/Button.svelte';
+  import EntityLink from '#lib/components/EntityLink.svelte';
   import NavIcon from '#lib/components/NavIcon.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
+  import { apiKeyQueries } from '#lib/domain/api-keys/api.js';
+  import { projectQueries } from '#lib/domain/projects/api.js';
+  import { providerQueries } from '#lib/domain/providers/api.js';
+  import { routeQueries } from '#lib/domain/routes/api.js';
   import UsageChart from './UsageChart.svelte';
   import UnpricedBreakdown from './UnpricedBreakdown.svelte';
   import { presentEstimate } from './estimatePresentation.js';
+  import { isUsageDimensionSentinel, usageRowRequestsHref } from './usageLinks.js';
   import { formatCompact, formatCost } from '#lib/format.js';
   import type { UsagePoint, UsageSummary } from '#lib/domain/usage/api.js';
   import type { usageBreakdown } from '#lib/features/usage/usage.js';
+  import { useRole } from '#lib/session/useRole.svelte.js';
   import { dimensionLabels, type UsageState } from './usageState.js';
 
   type Report = {
@@ -20,6 +28,93 @@
   };
 
   let { report, applied }: { report: Pick<Report, 'summary' | 'points' | 'breakdown'>; applied: UsageState } = $props();
+
+  const role = useRole();
+  const canViewRequests = $derived(role.allows('GET /api/v1/requests'));
+
+  const routes = createQuery(() => ({
+    ...routeQueries.all(),
+    enabled: applied.dimension === 'route' && role.allows('GET /api/v1/routes')
+  }));
+  const providers = createQuery(() => ({
+    ...providerQueries.all(),
+    enabled: applied.dimension === 'provider' && role.allows('GET /api/v1/providers')
+  }));
+  const apiKeys = createQuery(() => ({
+    ...apiKeyQueries.all(),
+    enabled: applied.dimension === 'api_key' && role.allows('GET /api/v1/api-keys')
+  }));
+  const projects = createQuery(() => ({
+    ...projectQueries.memberships(),
+    enabled: applied.dimension === 'project' && role.allows('GET /api/v1/project-memberships')
+  }));
+
+  const routeBySlug = $derived(new Map((routes.data ?? []).map((route) => [route.slug, route])));
+  const routeById = $derived(new Map((routes.data ?? []).map((route) => [route.id, route])));
+  const providerById = $derived(new Map((providers.data ?? []).map((provider) => [provider.id, provider])));
+  const apiKeyById = $derived(new Map((apiKeys.data ?? []).map((key) => [key.id, key])));
+  const projectById = $derived(new Map((projects.data ?? []).map((project) => [project.id, project])));
+
+  function dimensionTarget(value: string) {
+    if (isUsageDimensionSentinel(applied.dimension, value)) {
+      return { kind: null, id: null, label: value, copyValue: null, copyAriaLabel: undefined };
+    }
+    switch (applied.dimension) {
+      case 'route': {
+        const route = routeBySlug.get(value) ?? routeById.get(value);
+        if (route) {
+          return {
+            kind: 'route' as const,
+            id: route.id,
+            label: route.slug,
+            copyValue: route.id,
+            copyAriaLabel: `Copy route ID ${route.id}`
+          };
+        }
+        return { kind: null, id: null, label: value, copyValue: value, copyAriaLabel: `Copy route ${value}` };
+      }
+      case 'provider': {
+        const provider = providerById.get(value);
+        return {
+          kind: provider ? ('provider' as const) : null,
+          id: provider ? provider.id : null,
+          label: provider ? provider.name : value,
+          copyValue: value,
+          copyAriaLabel: `Copy provider ID ${value}`
+        };
+      }
+      case 'api_key': {
+        const key = apiKeyById.get(value);
+        return {
+          kind: key ? ('api_key' as const) : null,
+          id: key ? key.id : null,
+          label: key ? key.name : value,
+          copyValue: value,
+          copyAriaLabel: `Copy API key ID ${value}`
+        };
+      }
+      case 'project': {
+        const project = projectById.get(value);
+        return {
+          kind: project ? ('project' as const) : null,
+          id: project ? project.id : null,
+          label: project ? project.name : value,
+          copyValue: value,
+          copyAriaLabel: `Copy project ID ${value}`
+        };
+      }
+      case 'session':
+        return {
+          kind: 'session' as const,
+          id: value,
+          label: value,
+          copyValue: value,
+          copyAriaLabel: `Copy session ID ${value}`
+        };
+      default:
+        return { kind: null, id: null, label: value, copyValue: null, copyAriaLabel: undefined };
+    }
+  }
 
   const estimate = $derived(presentEstimate(report.summary));
   const dimensionLabel = $derived(dimensionLabels[applied.dimension]);
@@ -177,13 +272,25 @@
       { label: 'Estimated cost', num: true },
       { label: 'Charge', num: true },
       'Completeness',
+      ...(canViewRequests ? [{ label: 'Actions', num: true }] : []),
       { label: 'Details', hidden: true, class: 'details-col' }
     ]}
   >
     {#snippet row(item, index)}
       {@const expanded = isRowExpanded(item.dimension)}
       {@const detailId = `usage-breakdown-detail-${index}`}
-      <td><strong>{item.dimension}</strong></td>
+      {@const target = dimensionTarget(item.dimension)}
+      <td class="dimension-cell">
+        <EntityLink
+          kind={target.kind}
+          id={target.id}
+          label={target.label}
+          strong
+          copy={Boolean(target.copyValue)}
+          copyValue={target.copyValue}
+          copyAriaLabel={target.copyAriaLabel}
+        />
+      </td>
       <td class="num">{formatCompact(item.request_count)}</td>
       <td class="num">
         {formatCompact(item.input_tokens)} / {formatCompact(item.output_tokens)}
@@ -205,6 +312,13 @@
           <StatusBadge tone="success" label="Complete" />
         {/if}
       </td>
+      {#if canViewRequests}
+        <td class="num">
+          <a class="requests-link" href={usageRowRequestsHref(applied.dimension, item.dimension, applied)}>
+            View requests
+          </a>
+        </td>
+      {/if}
       <td class="details-col">
         <Button
           variant="quiet"
@@ -226,7 +340,7 @@
       {#if isRowExpanded(item.dimension)}
         {@const rowEstimate = presentEstimate(item)}
         <tr id={`usage-breakdown-detail-${index}`} class="detail-row">
-          <td colspan="7">
+          <td colspan={canViewRequests ? 8 : 7}>
             <dl class="breakdown-details">
               <div>
                 <dt>Cached input</dt>
@@ -284,6 +398,27 @@
     margin-top: 0.5rem;
     color: var(--foreground-muted);
     font-size: var(--text-caption);
+  }
+  .dimension-cell {
+    white-space: nowrap;
+  }
+  .dimension-cell :global(.entity-ref) {
+    flex-wrap: nowrap;
+  }
+  .requests-link {
+    font-size: var(--text-control-sm);
+    font-weight: 500;
+    color: var(--foreground-muted);
+    text-decoration: underline;
+    text-decoration-color: var(--border-strong);
+    text-underline-offset: 3px;
+    white-space: nowrap;
+  }
+  @media (hover: hover) {
+    .requests-link:hover {
+      color: var(--foreground);
+      text-decoration-color: currentColor;
+    }
   }
 
   .details-col {

@@ -5,14 +5,18 @@
   import FormField from '#lib/components/FormField.svelte';
   import FieldError from '#lib/components/FieldError.svelte';
   import Button from '#lib/components/Button.svelte';
+  import EntityLink from '#lib/components/EntityLink.svelte';
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import EntityPicker from '#lib/components/EntityPicker.svelte';
+  import { staticOptions } from '#lib/components/entityOptions.js';
   import { personOptions } from '#lib/domain/users/api.js';
   import Advanced from '#lib/components/Advanced.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
   import { auditKeys } from '#lib/features/access/audit/api.js';
+  import { auditActionOptions, auditResourceTypeOptions } from '#lib/features/access/audit/auditTaxonomy.js';
+  import { normalizeAuditResourceKind } from '#lib/navigation/entityLinks.js';
 
   import { createQuery } from '@tanstack/svelte-query';
   import { page } from '$app/state';
@@ -53,6 +57,13 @@
 
   const hasMoreFilters = $derived(Boolean(listState.resourceType || listState.resourceId || listState.actorUserId));
 
+  const actionOptions = staticOptions(() =>
+    auditActionOptions([listState.action, ...(audit.data?.items.map((event) => event.action) ?? [])])
+  );
+  const resourceTypeOptions = staticOptions(() =>
+    auditResourceTypeOptions([listState.resourceType, ...(audit.data?.items.map((event) => event.resource_type) ?? [])])
+  );
+
   function applyFilters(event: SubmitEvent) {
     event.preventDefault();
     validation = auditProblem(listState, false, listState.applied);
@@ -74,7 +85,19 @@
   {/snippet}
 </PageHeader>
 <form class="filter-bar filters" aria-label="Audit filters" onsubmit={applyFilters}>
-  <InputField label="Action" bind:value={listState.action} placeholder="All actions" />
+  <FormField label="Action">
+    {#snippet control(attributes)}
+      <EntityPicker
+        {...attributes}
+        source={actionOptions}
+        bind:value={listState.action}
+        emptyLabel="All actions"
+        allowCustom
+        manualLabel="Enter custom action"
+        manualPlaceholder="Enter action name"
+      />
+    {/snippet}
+  </FormField>
   <SelectField label="Outcome" bind:value={listState.outcome}>
     <option value="">
       All outcomes
@@ -99,7 +122,19 @@
   <div class="wide">
     <Advanced label="More filters" defer open={hasMoreFilters}>
       <div class="more-grid">
-        <InputField label="Resource type" bind:value={listState.resourceType} placeholder="All resource types" />
+        <FormField label="Resource type">
+          {#snippet control(attributes)}
+            <EntityPicker
+              {...attributes}
+              source={resourceTypeOptions}
+              bind:value={listState.resourceType}
+              emptyLabel="All resource types"
+              allowCustom
+              manualLabel="Enter custom resource type"
+              manualPlaceholder="Enter resource type"
+            />
+          {/snippet}
+        </FormField>
         <InputField label="Resource ID" bind:value={listState.resourceId} class="mono" placeholder="All resources" />
         <FormField label="Done by">
           {#snippet control(attributes)}
@@ -138,13 +173,23 @@
     pages={auditEmpty ? undefined : { state: listState, next: audit.data?.nextCursor, label: 'Audit pages' }}
   >
     {#snippet row(event)}
+      {@const resourceKind = normalizeAuditResourceKind(event.resource_type)}
       <td>{formatDate(event.occurred_at)}</td>
       <td>{auditActorLabel(event)}</td>
       <td><code>{event.action}</code></td>
       <td>
-        <strong>{event.resource_type}</strong>{#if event.resource_id}<small class="mono">
-            {event.resource_id}
-          </small>{/if}
+        <strong>{event.resource_type}</strong>
+        {#if event.resource_id}
+          <div class="resource-id">
+            <EntityLink
+              kind={resourceKind}
+              id={event.resource_id}
+              mono
+              copy
+              copyAriaLabel={`Copy ${event.resource_type} ID ${event.resource_id}`}
+            />
+          </div>
+        {/if}
       </td>
       <td>
         <StatusBadge label={stateTitle(event.outcome)} tone={event.outcome === 'success' ? 'success' : 'danger'} />
@@ -174,13 +219,13 @@
     font-size: var(--text-caption);
   }
 
-  td strong,
-  td small {
+  td strong {
     display: block;
   }
 
-  td small {
+  .resource-id {
     margin-top: 0.15rem;
     color: var(--foreground-muted);
+    font-size: var(--text-caption);
   }
 </style>

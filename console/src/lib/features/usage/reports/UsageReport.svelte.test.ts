@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
 import { flushSync } from 'svelte';
+import { describe, expect, it } from 'vitest';
 import { routes, serve } from '#lib/session/test/transport.js';
+import { eventually } from '#test/eventually.js';
 import { mountWithState } from '#test/mount.js';
 import type { UsageSummary } from '#lib/domain/usage/api.js';
 import type { usageBreakdown } from '#lib/features/usage/usage.js';
@@ -14,6 +15,14 @@ const appliedState: UsageState = {
   dimension: 'route',
   granularity: 'hour'
 };
+
+function makeApplied(dimension: UsageState['dimension'], filters: Partial<UsageState['filters']> = {}): UsageState {
+  return {
+    dimension,
+    granularity: 'hour',
+    filters: { start: '2026-12-23T08:00:00.000Z', end: '2026-12-24T08:00:00.000Z', ...filters }
+  };
+}
 
 function makeSummary(overrides: Partial<UsageSummary> = {}): UsageSummary {
   return {
@@ -82,7 +91,10 @@ function makeBreakdownItem(overrides: Partial<BreakdownItem> = {}): BreakdownIte
 }
 
 function serveEmptyUnpriced() {
-  serve(routes({ 'GET /api/v1/usage/unpriced-breakdown': { items: [] } }), ['read', 'usage']);
+  serve(routes({ 'GET /api/v1/routes': { items: [] }, 'GET /api/v1/usage/unpriced-breakdown': { items: [] } }), [
+    'read',
+    'usage'
+  ]);
 }
 
 describe('UsageReport', () => {
@@ -148,7 +160,7 @@ describe('UsageReport', () => {
     expect(summary!.querySelector('.badge')?.textContent?.trim()).toBe('3 active');
   });
 
-  it('renders a seven-column breakdown table and expands inline secondary and diagnostic fields on toggle', () => {
+  it('renders the breakdown table with Actions and Details columns and expands inline secondary and diagnostic fields on toggle', () => {
     serveEmptyUnpriced();
     const { target } = mountWithState(UsageReport, {
       report: {
@@ -170,6 +182,7 @@ describe('UsageReport', () => {
       'Estimated cost',
       'Charge',
       'Completeness',
+      'Actions',
       'Details'
     ]);
 
@@ -188,7 +201,7 @@ describe('UsageReport', () => {
 
     const detailRow = breakdownSection!.querySelector('tr.detail-row');
     expect(detailRow).not.toBeNull();
-    expect(detailRow!.querySelector('td')?.getAttribute('colspan')).toBe('7');
+    expect(detailRow!.querySelector('td')?.getAttribute('colspan')).toBe('8');
 
     const labels = [...detailRow!.querySelectorAll('dt')].map((dt) => dt.textContent?.trim());
     expect(labels).toEqual([
@@ -214,5 +227,105 @@ describe('UsageReport', () => {
     flushSync();
     expect(toggle!.getAttribute('aria-expanded')).toBe('false');
     expect(breakdownSection!.querySelector('tr.detail-row')).toBeNull();
+  });
+
+  it('links resolved routes, shows copy buttons, falls back for deleted routes, and builds View requests hrefs', async () => {
+    serve(
+      routes({
+        'GET /api/v1/routes': { items: [{ id: 'route-uuid-1', slug: 'chat-prod-primary', state: 'active' }] },
+        'GET /api/v1/usage/unpriced-breakdown': { items: [] }
+      }),
+      ['read', 'usage']
+    );
+
+    const { target } = mountWithState(UsageReport, {
+      report: {
+        summary: makeSummary(),
+        points: [],
+        breakdown: [
+          makeBreakdownItem({ dimension: 'chat-prod-primary' }),
+          makeBreakdownItem({ dimension: 'deleted-route' })
+        ]
+      },
+      applied: makeApplied('route', { model: 'gpt-4o' })
+    });
+
+    await eventually(() => {
+      const routeLink = [...target.querySelectorAll('a')].find(
+        (anchor) => anchor.textContent?.trim() === 'chat-prod-primary'
+      );
+      expect(routeLink?.getAttribute('href')).toBe('/routes/route-uuid-1');
+    });
+
+    expect(target.querySelector('button[aria-label="Copy route ID route-uuid-1"]')).not.toBeNull();
+    // Deleted route falls back to plain text + copy button
+    const deletedLink = [...target.querySelectorAll('a')].find(
+      (anchor) => anchor.textContent?.trim() === 'deleted-route'
+    );
+    expect(deletedLink).toBeUndefined();
+    expect(target.querySelector('button[aria-label="Copy route deleted-route"]')).not.toBeNull();
+
+    const viewRequestsLinks = [...target.querySelectorAll('a')].filter(
+      (anchor) => anchor.textContent?.trim() === 'View requests'
+    );
+    expect(viewRequestsLinks).toHaveLength(2);
+    const href = viewRequestsLinks[0].getAttribute('href') ?? '';
+    expect(href).toContain('/requests?');
+    expect(href).toContain('route=chat-prod-primary');
+    expect(href).toContain('model=gpt-4o');
+    expect(href).toContain('started_after=2026-12-23T08%3A00%3A00.000Z');
+    expect(href).toContain('started_before=2026-12-24T08%3A00%3A00.000Z');
+  });
+
+  it('links API keys and projects while keeping system/unassigned sentinels as plain text', async () => {
+    serve(
+      routes({
+        'GET /api/v1/api-keys': { items: [{ id: 'key-uuid-1', name: 'Production backend' }] },
+        'GET /api/v1/usage/unpriced-breakdown': { items: [] }
+      }),
+      ['read', 'usage', 'keys']
+    );
+
+    const { target } = mountWithState(UsageReport, {
+      report: {
+        summary: makeSummary(),
+        points: [],
+        breakdown: [makeBreakdownItem({ dimension: 'key-uuid-1' }), makeBreakdownItem({ dimension: 'system' })]
+      },
+      applied: makeApplied('api_key')
+    });
+
+    await eventually(() => {
+      const keyLink = [...target.querySelectorAll('a')].find(
+        (anchor) => anchor.textContent?.trim() === 'Production backend'
+      );
+      expect(keyLink?.getAttribute('href')).toBe('/keys/key-uuid-1');
+    });
+
+    const systemLink = [...target.querySelectorAll('a')].find((anchor) => anchor.textContent?.trim() === 'system');
+    expect(systemLink).toBeUndefined();
+    expect(target.textContent).toContain('system');
+  });
+
+  it('hides entity links and View requests when the user lacks permissions and adjusts detail row colspan', () => {
+    serve(routes({ 'GET /api/v1/usage/unpriced-breakdown': { items: [] } }), []);
+
+    const { target } = mountWithState(UsageReport, {
+      report: { summary: makeSummary(), points: [], breakdown: [makeBreakdownItem({ dimension: 'session-abc' })] },
+      applied: makeApplied('session')
+    });
+
+    expect(target.querySelectorAll('a')).toHaveLength(0);
+    expect(target.textContent).toContain('session-abc');
+
+    const toggle = target.querySelector(
+      'button[aria-label="Show details for session-abc"]'
+    ) as HTMLButtonElement | null;
+    expect(toggle).not.toBeNull();
+    toggle!.click();
+    flushSync();
+
+    const detailRow = target.querySelector('tr.detail-row');
+    expect(detailRow?.querySelector('td')?.getAttribute('colspan')).toBe('7');
   });
 });

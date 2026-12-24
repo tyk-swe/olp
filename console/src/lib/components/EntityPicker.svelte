@@ -17,6 +17,9 @@
     disabled = false,
     readonly = false,
     required = false,
+    allowCustom = false,
+    manualLabel,
+    manualPlaceholder: customManualPlaceholder,
     onchange,
     onvalueschange,
     'aria-invalid': invalid,
@@ -34,6 +37,9 @@
     disabled?: boolean;
     readonly?: boolean;
     required?: boolean;
+    allowCustom?: boolean;
+    manualLabel?: string;
+    manualPlaceholder?: string;
     onchange?: (value: string) => void;
     onvalueschange?: (values: string[]) => void;
     'aria-invalid'?: 'true';
@@ -102,7 +108,8 @@
 
   const effectivePlaceholder = $derived(options.isPending ? 'Loading…' : (placeholder ?? emptyLabel));
   const manualPlaceholder = $derived(
-    multiple ? (delimiter === '\n' ? 'Paste one ID per line' : 'Paste IDs separated by commas') : 'Paste an ID'
+    customManualPlaceholder ??
+      (multiple ? (delimiter === '\n' ? 'Paste one ID per line' : 'Paste IDs separated by commas') : 'Paste an ID')
   );
 
   const combinedDescribedBy = $derived(
@@ -227,6 +234,10 @@
         selectSingle(exact.value);
         return;
       }
+      if (allowCustom) {
+        selectSingle(search.trim());
+        return;
+      }
     }
     closeDropdown();
   }
@@ -247,7 +258,7 @@
       }
       open = true;
       activeIndex = filteredOptions.length > 0 ? 0 : -1;
-      if (filteredOptions.length === 0) {
+      if (allowCustom || filteredOptions.length === 0) {
         value = next;
         onchange?.(next);
       }
@@ -531,7 +542,7 @@
               void enterManualMode();
             }}
           >
-            Paste an ID instead
+            {manualLabel ?? 'Paste an ID instead'}
           </button>
         </div>
       </div>

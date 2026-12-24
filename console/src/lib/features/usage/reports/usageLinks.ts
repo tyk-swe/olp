@@ -1,0 +1,78 @@
+import { resolve } from '$app/paths';
+import { requestUrl } from '#lib/features/usage/history/requestListState.js';
+import type { UsageDimension } from '#lib/features/usage/usage.js';
+import type { UsageState } from './usageState.js';
+
+const DIMENSION_SENTINELS: Partial<Record<UsageDimension, string>> = {
+  api_key: 'system',
+  project: 'unassigned',
+  session: 'unidentified'
+};
+
+export function isUsageDimensionSentinel(dimension: UsageDimension, value: string): boolean {
+  const sentinel = DIMENSION_SENTINELS[dimension];
+  return sentinel !== undefined && value === sentinel;
+}
+
+/**
+ * Builds a `/requests` URL pre-filtered to the active usage time window,
+ * active compatible usage filters, and the selected breakdown row dimension.
+ */
+export function usageRowRequestsHref(dimension: UsageDimension, value: string, applied: UsageState): string {
+  const params = new URLSearchParams();
+  const { filters } = applied;
+
+  if (filters.start) params.set('started_after', filters.start);
+  if (filters.end) params.set('started_before', filters.end);
+  if (filters.route) params.set('route', filters.route);
+  if (filters.provider_id) params.set('provider_id', filters.provider_id);
+  if (filters.model) params.set('model', filters.model);
+  if (filters.api_key_id) params.set('api_key_id', filters.api_key_id);
+  if (filters.project_id) params.set('project_id', filters.project_id);
+  if (filters.session_id) params.set('session_id', filters.session_id);
+  if (filters.operation) params.set('operation', filters.operation);
+  if (filters.attribution_key) params.set('attribution_key', filters.attribution_key);
+  if (filters.attribution_value) params.set('attribution_value', filters.attribution_value);
+
+  const trimmed = value.trim();
+  if (trimmed && !isUsageDimensionSentinel(dimension, trimmed)) {
+    switch (dimension) {
+      case 'route':
+        params.set('route', trimmed);
+        break;
+      case 'provider':
+        params.set('provider_id', trimmed);
+        break;
+      case 'api_key':
+        params.set('api_key_id', trimmed);
+        break;
+      case 'project':
+        params.set('project_id', trimmed);
+        break;
+      case 'session':
+        params.set('session_id', trimmed);
+        // session_id cannot be combined with attribution filters on /requests
+        params.delete('attribution_key');
+        params.delete('attribution_value');
+        break;
+      case 'model':
+        params.set('model', trimmed);
+        break;
+      case 'operation':
+        params.set('operation', trimmed);
+        break;
+      case 'attribution':
+        if (filters.attribution_key) {
+          params.set('attribution_key', filters.attribution_key);
+          params.set('attribution_value', trimmed);
+          params.delete('session_id');
+        }
+        break;
+      default:
+        break;
+    }
+  }
+
+  const search = requestUrl.search(params);
+  return resolve(search ? `${requestUrl.path}?${search}` : requestUrl.path);
+}
