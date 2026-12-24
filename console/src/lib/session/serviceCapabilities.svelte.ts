@@ -19,6 +19,12 @@ export function useServiceCapabilities() {
     get limitsEnforced() {
       return capabilities.data !== undefined && capabilities.data.limits_enforced !== false;
     },
+    get agentsActive() {
+      return capabilities.data?.agents_active === true;
+    },
+    get codeModeActive() {
+      return capabilities.data?.code_mode_active === true;
+    },
     get pending() {
       return capabilities.isPending;
     },
