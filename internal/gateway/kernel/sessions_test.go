@@ -455,3 +455,267 @@ func TestNativeDuplexUsageAccounting(t *testing.T) {
 		})
 	}
 }
+
+func TestOpenAIRealtimeSubprotocolNegotiation(t *testing.T) {
+	t.Parallel()
+
+	for _, strict := range []bool{false, true} {
+		mode := "non-strict"
+		if strict {
+			mode = "strict"
+		}
+
+		t.Run(mode+" negotiates and echoes subprotocol", func(t *testing.T) {
+			t.Parallel()
+			surface := sessionSurfaces()[0]
+			surface.strict = strict
+			h := newSurfaceHarness(t, false)
+			surface.publish(t, h)
+			h.price(t, true)
+
+			var upstreamHeader string
+			var mu sync.Mutex
+			h.mock.set(surface.mock, func(w http.ResponseWriter, r *http.Request) {
+				mu.Lock()
+				upstreamHeader = r.Header.Get("Sec-WebSocket-Protocol")
+				mu.Unlock()
+				conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{
+					Subprotocols: []string{"realtime"},
+				})
+				if err != nil {
+					return
+				}
+				defer func() { _ = conn.Close(websocket.StatusNormalClosure, "") }()
+				_ = conn.Write(r.Context(), websocket.MessageText, []byte(surface.upstream[0].write))
+				_, _, _ = conn.Read(r.Context())
+			})
+
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			conn, resp, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(h.server.URL, "http")+surface.path, &websocket.DialOptions{
+				HTTPHeader:   http.Header{"Authorization": {"Bearer " + fullKey}},
+				Subprotocols: []string{"openai-beta.realtime-v1", "realtime"},
+			})
+			if err != nil {
+				t.Fatalf("websocket.Dial() error = %v", err)
+			}
+			defer func() { _ = conn.CloseNow() }()
+
+			if resp.StatusCode != http.StatusSwitchingProtocols {
+				t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusSwitchingProtocols)
+			}
+			if got := resp.Header.Get("Sec-WebSocket-Protocol"); got != "realtime" {
+				t.Fatalf("response Sec-WebSocket-Protocol = %q, want %q", got, "realtime")
+			}
+			if got := conn.Subprotocol(); got != "realtime" {
+				t.Fatalf("conn.Subprotocol() = %q, want %q", got, "realtime")
+			}
+
+			_, frame, err := conn.Read(ctx)
+			if err != nil {
+				t.Fatalf("conn.Read() error = %v", err)
+			}
+			if !strings.Contains(string(frame), "response.done") {
+				t.Fatalf("frame = %s, want response.done", frame)
+			}
+			_ = conn.Close(websocket.StatusNormalClosure, "")
+			select {
+			case <-h.returned:
+			case <-ctx.Done():
+				t.Fatal("session handler did not return")
+			}
+
+			mu.Lock()
+			gotUpstream := upstreamHeader
+			mu.Unlock()
+			if gotUpstream != "openai-beta.realtime-v1,realtime" {
+				t.Fatalf("upstream Sec-WebSocket-Protocol = %q, want %q", gotUpstream, "openai-beta.realtime-v1,realtime")
+			}
+		})
+
+		t.Run(mode+" connects without subprotocol", func(t *testing.T) {
+			t.Parallel()
+			surface := sessionSurfaces()[0]
+			surface.strict = strict
+			h := newSurfaceHarness(t, false)
+			surface.publish(t, h)
+			h.price(t, true)
+
+			var upstreamHeader string
+			var mu sync.Mutex
+			h.mock.set(surface.mock, func(w http.ResponseWriter, r *http.Request) {
+				mu.Lock()
+				upstreamHeader = r.Header.Get("Sec-WebSocket-Protocol")
+				mu.Unlock()
+				conn, err := websocket.Accept(w, r, nil)
+				if err != nil {
+					return
+				}
+				defer func() { _ = conn.Close(websocket.StatusNormalClosure, "") }()
+				_ = conn.Write(r.Context(), websocket.MessageText, []byte(surface.upstream[0].write))
+				_, _, _ = conn.Read(r.Context())
+			})
+
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			conn, resp, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(h.server.URL, "http")+surface.path, &websocket.DialOptions{
+				HTTPHeader: http.Header{"Authorization": {"Bearer " + fullKey}},
+			})
+			if err != nil {
+				t.Fatalf("websocket.Dial() error = %v", err)
+			}
+			defer func() { _ = conn.CloseNow() }()
+
+			if got := resp.Header.Get("Sec-WebSocket-Protocol"); got != "" {
+				t.Fatalf("response Sec-WebSocket-Protocol = %q, want empty", got)
+			}
+			_, _, err = conn.Read(ctx)
+			if err != nil {
+				t.Fatalf("conn.Read() error = %v", err)
+			}
+			_ = conn.Close(websocket.StatusNormalClosure, "")
+			select {
+			case <-h.returned:
+			case <-ctx.Done():
+				t.Fatal("session handler did not return")
+			}
+
+			mu.Lock()
+			gotUpstream := upstreamHeader
+			mu.Unlock()
+			if gotUpstream != "" {
+				t.Fatalf("upstream Sec-WebSocket-Protocol = %q, want empty", gotUpstream)
+			}
+		})
+
+		t.Run(mode+" rejects credential-bearing subprotocol before dialing upstream", func(t *testing.T) {
+			t.Parallel()
+			surface := sessionSurfaces()[0]
+			surface.strict = strict
+			h := newSurfaceHarness(t, false)
+			surface.publish(t, h)
+			h.price(t, true)
+
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			_, resp, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(h.server.URL, "http")+surface.path, &websocket.DialOptions{
+				HTTPHeader:   http.Header{"Authorization": {"Bearer " + fullKey}},
+				Subprotocols: []string{"realtime", "openai-insecure-api-key.sk-secret"},
+			})
+			if err == nil {
+				t.Fatal("websocket.Dial() succeeded, want HTTP 400 error")
+			}
+			if resp == nil || resp.StatusCode != http.StatusBadRequest {
+				t.Fatalf("response status = %v, want %d", resp, http.StatusBadRequest)
+			}
+			select {
+			case <-h.returned:
+			case <-ctx.Done():
+				t.Fatal("session handler did not return")
+			}
+			if dials := h.mock.count(surface.mock); dials != 0 {
+				t.Fatalf("upstream dials = %d, want 0", dials)
+			}
+		})
+
+		t.Run(mode+" upstream dial failure returns HTTP error before 101 and settles with error status", func(t *testing.T) {
+			t.Parallel()
+			surface := sessionSurfaces()[0]
+			surface.strict = strict
+			h := newSurfaceHarness(t, false)
+			surface.publish(t, h)
+			h.price(t, true)
+
+			h.mock.set(surface.mock, func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = io.WriteString(w, `{"error":{"type":"invalid_request_error","code":"unsupported_subprotocol","message":"unsupported subprotocol"}}`)
+			})
+
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			_, resp, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(h.server.URL, "http")+surface.path, &websocket.DialOptions{
+				HTTPHeader:   http.Header{"Authorization": {"Bearer " + fullKey}},
+				Subprotocols: []string{"unsupported"},
+			})
+			if err == nil {
+				t.Fatal("websocket.Dial() succeeded, want HTTP error before 101")
+			}
+			if resp == nil || resp.StatusCode == http.StatusSwitchingProtocols || resp.StatusCode < 400 {
+				t.Fatalf("response status = %v, want HTTP 4xx/5xx error before 101", resp)
+			}
+			select {
+			case <-h.returned:
+			case <-ctx.Done():
+				t.Fatal("session handler did not return")
+			}
+			if dials := h.mock.count(surface.mock); dials != 1 {
+				t.Fatalf("upstream dials = %d, want 1", dials)
+			}
+			envelopes := h.envelopes()
+			if len(envelopes) != 1 {
+				t.Fatalf("envelopes = %+v, want 1", envelopes)
+			}
+			if envelopes[0].Status != resp.StatusCode {
+				t.Fatalf("settled status = %d, want %d (must not be 101)", envelopes[0].Status, resp.StatusCode)
+			}
+			if envelopes[0].Outcome != "failure" {
+				t.Fatalf("settled outcome = %q, want failure", envelopes[0].Outcome)
+			}
+		})
+	}
+
+	t.Run("closes upstream connection if client upgrade fails", func(t *testing.T) {
+		t.Parallel()
+		surface := sessionSurfaces()[0]
+		h := newSurfaceHarness(t, false)
+		surface.publish(t, h)
+		h.price(t, true)
+
+		upstreamClosed := make(chan struct{}, 1)
+		h.mock.set(surface.mock, func(w http.ResponseWriter, r *http.Request) {
+			conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{"realtime"}})
+			if err != nil {
+				return
+			}
+			defer func() { _ = conn.CloseNow() }()
+			_, _, _ = conn.Read(r.Context())
+			upstreamClosed <- struct{}{}
+		})
+
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://gateway.local"+surface.path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer "+fullKey)
+		req.Header.Set("Connection", "Upgrade")
+		req.Header.Set("Upgrade", "websocket")
+		req.Header.Set("Sec-WebSocket-Version", "13")
+		req.Header.Set("Sec-WebSocket-Key", "dGhlIHNhbXBsZSBub25jZQ==")
+		req.Header.Set("Sec-WebSocket-Protocol", "realtime")
+
+		// httptest.ResponseRecorder does not implement http.Hijacker, so
+		// websocket.Accept fails after the upstream dial succeeds.
+		rec := newNonHijackRecorder()
+		h.server.Config.Handler.ServeHTTP(rec, req)
+
+		select {
+		case <-upstreamClosed:
+		case <-time.After(3 * time.Second):
+			t.Fatal("upstream connection was not closed after client upgrade failed")
+		}
+	})
+}
+
+type nonHijackRecorder struct {
+	header http.Header
+	status int
+}
+
+func newNonHijackRecorder() *nonHijackRecorder {
+	return &nonHijackRecorder{header: make(http.Header)}
+}
+
+func (r *nonHijackRecorder) Header() http.Header         { return r.header }
+func (r *nonHijackRecorder) WriteHeader(statusCode int)  { r.status = statusCode }
+func (r *nonHijackRecorder) Write(p []byte) (int, error) { return len(p), nil }

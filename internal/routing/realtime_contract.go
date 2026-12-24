@@ -1,6 +1,7 @@
 package routing
 
 import (
+	"errors"
 	"net/http"
 	"net/url"
 	"slices"
@@ -109,6 +110,10 @@ func (t *RealtimeTemplate) AdmitHandshake(rawQuery string, headers http.Header, 
 			return operations.Error("realtime_control_unavailable", "/headers/"+name, "single_header", "Realtime does not admit repeated handshake headers.")
 		}
 		switch strings.ToLower(name) {
+		case "sec-websocket-protocol":
+			if _, err := ParseRealtimeSubprotocols(values); err != nil {
+				return operations.Error("realtime_control_unavailable", "/headers/"+name, "valid_websocket_subprotocol", err.Error())
+			}
 		case "authorization", "connection", "upgrade", "sec-websocket-key", "sec-websocket-version",
 			"sec-websocket-extensions", "origin", "user-agent", "accept-encoding", "x-olp-attribution", "x-olp-end-user", "x-olp-provider-credential", "x-olp-agent-identity",
 			"forwarded", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "via",
@@ -121,4 +126,61 @@ func (t *RealtimeTemplate) AdmitHandshake(rawQuery string, headers http.Header, 
 		return operations.Error("realtime_control_unavailable", "/headers/Authorization", "one_authorization", "Strict realtime requires one Authorization header.")
 	}
 	return nil
+}
+
+// ParseRealtimeSubprotocols parses and validates RFC 6455 Sec-WebSocket-Protocol
+// header values, rejecting empty, malformed, duplicate, or credential-bearing tokens.
+func ParseRealtimeSubprotocols(values []string) ([]string, error) {
+	if len(values) == 0 {
+		return nil, nil
+	}
+	var protocols []string
+	seen := make(map[string]struct{})
+	for _, value := range values {
+		for part := range strings.SplitSeq(value, ",") {
+			token := strings.Trim(part, " \t")
+			if !isValidWebSocketSubprotocolToken(token) {
+				return nil, errors.New("Sec-WebSocket-Protocol must contain non-empty RFC 6455 subprotocol tokens.")
+			}
+			if isCredentialWebSocketSubprotocol(token) {
+				return nil, errors.New("Credential-bearing Sec-WebSocket-Protocol tokens are not permitted; use the Authorization header.")
+			}
+			if _, dup := seen[token]; dup {
+				return nil, errors.New("Sec-WebSocket-Protocol must not contain duplicate subprotocol tokens.")
+			}
+			seen[token] = struct{}{}
+			protocols = append(protocols, token)
+		}
+	}
+	return protocols, nil
+}
+
+func isValidWebSocketSubprotocolToken(token string) bool {
+	if token == "" {
+		return false
+	}
+	for i := range len(token) {
+		c := token[i]
+		if c <= 0x20 || c >= 0x7f {
+			return false
+		}
+		switch c {
+		case '(', ')', '<', '>', '@', ',', ';', ':', '\\', '"', '/', '[', ']', '?', '=', '{', '}':
+			return false
+		}
+	}
+	return true
+}
+
+func isCredentialWebSocketSubprotocol(token string) bool {
+	lower := strings.ToLower(token)
+	if lower == "openai-insecure-api-key" || strings.HasPrefix(lower, "openai-insecure-api-key.") {
+		return true
+	}
+	for _, prefix := range []string{"bearer.", "authorization.", "api-key."} {
+		if strings.HasPrefix(lower, prefix) {
+			return true
+		}
+	}
+	return false
 }
