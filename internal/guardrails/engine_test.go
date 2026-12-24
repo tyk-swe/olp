@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"github.com/tyk-swe/olp/internal/domain/oif"
@@ -372,5 +373,265 @@ func BenchmarkGuardrailStreaming(b *testing.B) {
 		if _, err = stream.Finish(b.Context()); err != nil {
 			b.Fatal(err)
 		}
+	}
+}
+
+type funcDetector struct {
+	w  int
+	fn func(context.Context, Evaluation) (Verdict, error)
+}
+
+func (d funcDetector) width() int { return d.w }
+func (d funcDetector) detect(ctx context.Context, e Evaluation) (Verdict, error) {
+	return d.fn(ctx, e)
+}
+
+func TestSyncDetectorRespectsParentCancelAndTimeoutWithoutTimer(t *testing.T) {
+	t.Run("parent cancellation", func(t *testing.T) {
+		for _, tc := range []struct {
+			onError guardrail.OnError
+			wantErr error
+			outcome guardrail.Outcome
+		}{
+			{guardrail.FailClosed, ErrBlocked, guardrail.FailedClosed},
+			{guardrail.FailOpen, nil, guardrail.FailedOpen},
+		} {
+			var seenErr error
+			var seenDone <-chan struct{}
+			engine := &Engine{entries: []compiledEntry{{
+				entry:      Entry{GuardrailID: "sync", RevisionID: "rev", Phase: guardrail.OutputStream, Action: guardrail.Block},
+				definition: Revision{ID: "rev", GuardrailID: "sync", TimeoutMS: 5000, OnError: tc.onError},
+				detector: funcDetector{w: 8, fn: func(ctx context.Context, _ Evaluation) (Verdict, error) {
+					seenDone = ctx.Done()
+					seenErr = ctx.Err()
+					return Verdict{}, seenErr
+				}},
+			}}}
+			parent, cancel := context.WithCancel(t.Context())
+			cancel()
+			res, err := engine.Evaluate(parent, Evaluation{Phase: guardrail.OutputStream, Segments: []Segment{{ID: "s", Text: "hello"}}}, nil)
+			if !errors.Is(err, tc.wantErr) {
+				t.Fatalf("onError=%s: err=%v, want %v", tc.onError, err, tc.wantErr)
+			}
+			if !errors.Is(seenErr, context.Canceled) {
+				t.Fatalf("detector saw err=%v, want context.Canceled", seenErr)
+			}
+			if seenDone != parent.Done() {
+				t.Fatal("sync detector did not reuse parent Done channel")
+			}
+			if len(res.Decisions) != 1 || res.Decisions[0].Outcome != tc.outcome {
+				t.Fatalf("decisions=%+v, want outcome %s", res.Decisions, tc.outcome)
+			}
+		}
+	})
+
+	t.Run("timeout expiry without timer allocation", func(t *testing.T) {
+		for _, tc := range []struct {
+			onError guardrail.OnError
+			wantErr error
+			outcome guardrail.Outcome
+		}{
+			{guardrail.FailClosed, ErrBlocked, guardrail.FailedClosed},
+			{guardrail.FailOpen, nil, guardrail.FailedOpen},
+		} {
+			var seenErr error
+			var seenDone <-chan struct{}
+			var hasDeadline bool
+			engine := &Engine{entries: []compiledEntry{{
+				entry:      Entry{GuardrailID: "sync", RevisionID: "rev", Phase: guardrail.OutputStream, Action: guardrail.Block},
+				definition: Revision{ID: "rev", GuardrailID: "sync", TimeoutMS: 10, OnError: tc.onError},
+				detector: funcDetector{w: 8, fn: func(ctx context.Context, _ Evaluation) (Verdict, error) {
+					seenDone = ctx.Done()
+					_, hasDeadline = ctx.Deadline()
+					limit := time.Now().Add(200 * time.Millisecond)
+					for time.Now().Before(limit) {
+						if err := ctx.Err(); err != nil {
+							seenErr = err
+							return Verdict{}, err
+						}
+						time.Sleep(time.Millisecond)
+					}
+					return Verdict{}, nil
+				}},
+			}}}
+			res, err := engine.Evaluate(context.Background(), Evaluation{Phase: guardrail.OutputStream, Segments: []Segment{{ID: "s", Text: "hello"}}}, nil)
+			if !errors.Is(err, tc.wantErr) {
+				t.Fatalf("onError=%s: err=%v, want %v", tc.onError, err, tc.wantErr)
+			}
+			if !hasDeadline {
+				t.Fatal("sync deadline context did not report a deadline")
+			}
+			if seenDone != nil {
+				t.Fatal("sync detector allocated a Done channel when parent had none")
+			}
+			if !errors.Is(seenErr, context.DeadlineExceeded) {
+				t.Fatalf("detector saw err=%v, want context.DeadlineExceeded", seenErr)
+			}
+			if len(res.Decisions) != 1 || res.Decisions[0].Outcome != tc.outcome {
+				t.Fatalf("decisions=%+v, want outcome %s", res.Decisions, tc.outcome)
+			}
+		}
+	})
+
+	t.Run("earlier parent deadline wins", func(t *testing.T) {
+		parent, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+		defer cancel()
+		parentDeadline, _ := parent.Deadline()
+		var gotDeadline time.Time
+		engine := &Engine{entries: []compiledEntry{{
+			entry:      Entry{GuardrailID: "sync", RevisionID: "rev", Phase: guardrail.OutputStream, Action: guardrail.Block},
+			definition: Revision{ID: "rev", GuardrailID: "sync", TimeoutMS: 5000, OnError: guardrail.FailClosed},
+			detector: funcDetector{w: 8, fn: func(ctx context.Context, _ Evaluation) (Verdict, error) {
+				gotDeadline, _ = ctx.Deadline()
+				return Verdict{}, nil
+			}},
+		}}}
+		if _, err := engine.Evaluate(parent, Evaluation{Phase: guardrail.OutputStream, Segments: []Segment{{ID: "s", Text: "hello"}}}, nil); err != nil {
+			t.Fatal(err)
+		}
+		if !gotDeadline.Equal(parentDeadline) {
+			t.Fatalf("deadline=%v, want earlier parent deadline %v", gotDeadline, parentDeadline)
+		}
+	})
+}
+
+func TestExternalDetectorUsesRealTimeoutContext(t *testing.T) {
+	var doneClosed bool
+	evaluator := EvaluatorFunc(func(ctx context.Context, _ Revision, _ Spec, _ Evaluation) (Verdict, error) {
+		if ctx.Done() == nil {
+			t.Error("external detector received nil Done channel")
+			return Verdict{}, ErrEvaluation
+		}
+		select {
+		case <-ctx.Done():
+			doneClosed = true
+			return Verdict{}, ctx.Err()
+		case <-time.After(250 * time.Millisecond):
+			return Verdict{}, nil
+		}
+	})
+	d := Revision{
+		ID: "ext-rev", GuardrailID: "ext", ProjectID: "project", Type: "webhook",
+		Configuration: json.RawMessage(`{"endpoint":"https://guardrail.example/scan","credential_ref":"credential","content_egress":true}`),
+		TimeoutMS:     10, OnError: guardrail.FailClosed,
+	}
+	engine, err := compileBound([]Entry{{GuardrailID: d.GuardrailID, RevisionID: d.ID, Phase: guardrail.Input, Action: guardrail.Block}}, map[string]Revision{d.ID: d}, evaluator)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := engine.Evaluate(context.Background(), Evaluation{Phase: guardrail.Input, Segments: []Segment{{ID: "s", Text: "hello"}}}, nil)
+	if !errors.Is(err, ErrBlocked) || !doneClosed || len(res.Decisions) != 1 || res.Decisions[0].Outcome != guardrail.FailedClosed {
+		t.Fatalf("external timeout did not cancel via Done(): doneClosed=%v err=%v res=%+v", doneClosed, err, res)
+	}
+}
+
+func multiKeywordStreamEngine(tb testing.TB, count int) *Engine {
+	tb.Helper()
+	entries := make([]Entry, count)
+	defs := make(map[string]Revision, count)
+	for i := range count {
+		id := fmt.Sprintf("guard%d", i)
+		revID := fmt.Sprintf("rev%d", i)
+		cfg := fmt.Sprintf(`{"words":["forbidden%d"]}`, i)
+		defs[revID] = Revision{
+			ID: revID, GuardrailID: id, ProjectID: "project",
+			Type: "builtin.keywords", Configuration: json.RawMessage(cfg),
+			TimeoutMS: 1000, OnError: guardrail.FailClosed,
+		}
+		entries[i] = Entry{GuardrailID: id, RevisionID: revID, Phase: guardrail.OutputStream, Action: guardrail.Block}
+	}
+	engine, err := Compile(entries, defs)
+	if err != nil {
+		tb.Fatal(err)
+	}
+	return engine
+}
+
+func TestStreamMultiGuardrailLinearScalingAndDefensiveDecisions(t *testing.T) {
+	frame := []byte(strings.Repeat("ordinary safe text ", 64))
+	text := string(frame)
+	deltas := []Delta{{ID: "stream", Text: text}}
+
+	measure := func(count int) (float64, []guardrail.Evidence) {
+		engine := multiKeywordStreamEngine(t, count)
+		var lastDecisions []guardrail.Evidence
+		allocs := testing.AllocsPerRun(5, func() {
+			stream, err := NewStream(engine, Evaluation{}, DefaultWindowBytes)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for range 50 {
+				if _, err := stream.PushSegments(context.Background(), frame, deltas); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := stream.Finish(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			lastDecisions = stream.Decisions()
+		})
+		return allocs, lastDecisions
+	}
+
+	allocs1, dec1 := measure(1)
+	allocs8, dec8 := measure(8)
+	allocs32, dec32 := measure(32)
+
+	if len(dec1) != 1 || len(dec8) != 8 || len(dec32) != 32 {
+		t.Fatalf("unexpected folded decision counts: %d, %d, %d", len(dec1), len(dec8), len(dec32))
+	}
+	if err := guardrail.ValidateEvidence(dec32); err != nil {
+		t.Fatalf("multi-guardrail decisions violated evidence bounds: %v", err)
+	}
+	// Per-guardrail marginal allocations must remain bounded linearly, not O(D^2).
+	// Compare marginal allocs per guardrail between D=8 and D=32.
+	marginal8 := (allocs8 - allocs1) / 7
+	marginal32 := (allocs32 - allocs1) / 31
+	if marginal32 > marginal8*2+5 {
+		t.Fatalf("allocations scaled superlinearly with guardrail count: D=1 %.1f, D=8 %.1f (%.1f/g), D=32 %.1f (%.1f/g)",
+			allocs1, allocs8, marginal8, allocs32, marginal32)
+	}
+
+	// Verify Stream.Decisions() returns an independent defensive copy.
+	engine := multiKeywordStreamEngine(t, 2)
+	stream, err := NewStream(engine, Evaluation{}, DefaultWindowBytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := stream.PushSegments(context.Background(), frame, deltas); err != nil {
+		t.Fatal(err)
+	}
+	first := stream.Decisions()
+	first[0].GuardrailID = "mutated"
+	second := stream.Decisions()
+	if second[0].GuardrailID == "mutated" {
+		t.Fatal("Stream.Decisions() returned aliased slice")
+	}
+}
+
+func BenchmarkGuardrailStreamingMultiGuardrail(b *testing.B) {
+	frame := []byte(strings.Repeat("ordinary safe text ", 256))
+	text := string(frame)
+	deltas := []Delta{{ID: "stream", Text: text}}
+	for _, count := range []int{1, 8, 32} {
+		b.Run(fmt.Sprintf("guardrails=%d", count), func(b *testing.B) {
+			engine := multiKeywordStreamEngine(b, count)
+			b.ReportAllocs()
+			b.SetBytes(int64(len(frame) * 100))
+			for b.Loop() {
+				stream, err := NewStream(engine, Evaluation{}, DefaultWindowBytes)
+				if err != nil {
+					b.Fatal(err)
+				}
+				for range 100 {
+					if _, err = stream.PushSegments(b.Context(), frame, deltas); err != nil {
+						b.Fatal(err)
+					}
+				}
+				if _, err = stream.Finish(b.Context()); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
 	}
 }
