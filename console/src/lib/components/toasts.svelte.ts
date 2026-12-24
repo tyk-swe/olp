@@ -33,6 +33,7 @@ function readDismissOnly(storage: () => ToastStorage | undefined): boolean {
 class ToastQueue {
   items = $state<readonly Toast[]>([]);
   dismissOnly = $state(false);
+  layer = $state(0);
   #next = 0;
   #countdowns = new Map<number, Countdown>();
   #storage: () => ToastStorage | undefined;
@@ -40,6 +41,10 @@ class ToastQueue {
   constructor(storage: () => ToastStorage | undefined = () => globalThis.localStorage) {
     this.#storage = storage;
     this.dismissOnly = readDismissOnly(storage);
+  }
+
+  promote() {
+    if (this.items.length) this.layer += 1;
   }
 
   push(message: string, tone: ToastTone = 'success') {

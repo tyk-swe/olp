@@ -5,6 +5,41 @@
 
   const alertToasts = $derived(toasts.items.filter((toast) => isAlertTone(toast.tone)));
   const statusToasts = $derived(toasts.items.filter((toast) => !isAlertTone(toast.tone)));
+
+  let host: HTMLDivElement | undefined;
+  let open = false;
+
+  $effect(() => {
+    const hasItems = toasts.items.length > 0;
+    void toasts.layer;
+    if (!host || typeof host.showPopover !== 'function' || typeof host.hidePopover !== 'function') return;
+
+    if (hasItems) {
+      if (open) {
+        try {
+          host.hidePopover();
+        } catch {
+          // Ignore InvalidStateError if already closed or detached.
+        }
+      }
+      try {
+        host.showPopover();
+        open = true;
+      } catch {
+        open = false;
+      }
+      return;
+    }
+
+    if (open) {
+      try {
+        host.hidePopover();
+      } catch {
+        // Ignore InvalidStateError if already closed or detached.
+      }
+      open = false;
+    }
+  });
 </script>
 
 {#snippet toastItem(toast: Toast)}
@@ -23,7 +58,7 @@
   </div>
 {/snippet}
 
-<div class="toaster">
+<div bind:this={host} class="toaster" popover="manual">
   <div class="toast-region" role="alert" aria-atomic="false">
     {#each alertToasts as toast (toast.id)}{@render toastItem(toast)}{/each}
   </div>
@@ -36,12 +71,27 @@
   .toaster {
     position: fixed;
     z-index: 60;
-    right: 1rem;
-    bottom: 1rem;
+    inset: auto 1rem 1rem auto;
+    width: min(calc(100% - 2rem), 24rem);
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    overflow: visible;
+    pointer-events: none;
+  }
+
+  .toaster:popover-open {
     display: flex;
     flex-direction: column;
-    width: min(calc(100% - 2rem), 24rem);
-    pointer-events: none;
+  }
+
+  @supports not selector(:popover-open) {
+    .toaster {
+      display: flex;
+      flex-direction: column;
+    }
   }
 
   .toast-region {

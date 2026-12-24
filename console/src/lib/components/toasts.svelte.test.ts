@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { flushSync } from 'svelte';
+import { createRawSnippet, flushSync } from 'svelte';
 import { mountWithState } from '#test/mount.js';
+import Dialog from './Dialog.svelte';
 import Toaster from './Toaster.svelte';
 import {
   createToastQueue,
@@ -22,6 +23,8 @@ function memoryStorage(initial: Record<string, string> = {}): ToastStorage {
     }
   };
 }
+
+const emptyBody = createRawSnippet<[() => void]>(() => ({ render: () => '<p>Body</p>' }));
 
 afterEach(() => {
   toasts.clear();
@@ -158,4 +161,70 @@ it('dismisses a toast when its close button is clicked', () => {
   target.querySelector<HTMLButtonElement>('button[aria-label="Dismiss"]')?.click();
   flushSync();
   expect(toasts.items).toHaveLength(0);
+});
+
+it('promotes the toaster into the top layer, re-promotes above newly opened dialogs, and hides when cleared', () => {
+  const { target } = mountWithState(Toaster, undefined, { attach: true });
+  const toaster = target.querySelector<HTMLDivElement>('.toaster')!;
+  expect(toaster.getAttribute('popover')).toBe('manual');
+
+  const events: string[] = [];
+  const originalShow = toaster.showPopover.bind(toaster);
+  const originalHide = toaster.hidePopover.bind(toaster);
+  vi.spyOn(toaster, 'showPopover').mockImplementation(() => {
+    events.push('show');
+    originalShow();
+  });
+  vi.spyOn(toaster, 'hidePopover').mockImplementation(() => {
+    events.push('hide');
+    originalHide();
+  });
+
+  notify('Policy draft saved');
+  flushSync();
+  expect(events).toEqual(['show']);
+  expect(toaster.dataset.popoverOpen).toBe('');
+
+  events.length = 0;
+  mountWithState(Dialog, { title: 'Policy', placement: 'side', children: emptyBody }, { attach: true });
+  flushSync();
+  expect(events).toEqual(['hide', 'show']);
+  expect(toaster.dataset.popoverOpen).toBe('');
+
+  events.length = 0;
+  toasts.clear();
+  flushSync();
+  expect(events).toEqual(['hide']);
+  expect(toaster.dataset.popoverOpen).toBeUndefined();
+});
+
+it('falls back without throwing when the Popover API is unavailable', () => {
+  const originalShow = HTMLElement.prototype.showPopover;
+  const originalHide = HTMLElement.prototype.hidePopover;
+  Object.defineProperty(HTMLElement.prototype, 'showPopover', { value: undefined, configurable: true, writable: true });
+  Object.defineProperty(HTMLElement.prototype, 'hidePopover', { value: undefined, configurable: true, writable: true });
+
+  try {
+    const { target } = mountWithState(Toaster);
+    expect(() => {
+      notify('Saved without popover');
+      flushSync();
+      toasts.promote();
+      flushSync();
+      toasts.clear();
+      flushSync();
+    }).not.toThrow();
+    expect(target.querySelector('.toaster')).not.toBeNull();
+  } finally {
+    Object.defineProperty(HTMLElement.prototype, 'showPopover', {
+      value: originalShow,
+      configurable: true,
+      writable: true
+    });
+    Object.defineProperty(HTMLElement.prototype, 'hidePopover', {
+      value: originalHide,
+      configurable: true,
+      writable: true
+    });
+  }
 });
