@@ -67,8 +67,6 @@ function mountSinks(operations: ManagementOperation[], listed: Sink = sink) {
 }
 
 it('keeps an edited draft when the operator declines to discard it', async () => {
-  const decline = vi.fn(() => false);
-  vi.stubGlobal('confirm', decline);
   const { target, button } = mountSinks(['read', 'settings']);
   await eventually(() => expect(button('Edit')).toBeDefined());
   clickButton(target, 'Edit');
@@ -78,15 +76,14 @@ it('keeps an edited draft when the operator declines to discard it', async () =>
   target.querySelector<HTMLButtonElement>('dialog [aria-label="Close"]')?.click();
   flushSync();
 
-  expect(decline).toHaveBeenCalledOnce();
+  expect(target.textContent).toContain('Discard unsaved changes?');
+  const confirmDialog = target.querySelectorAll('dialog')[1];
+  clickButton(confirmDialog, 'Cancel');
+  flushSync();
   expect(name().value).toBe('My draft');
 });
 
 it('clears a new draft when the operator accepts discarding it', async () => {
-  vi.stubGlobal(
-    'confirm',
-    vi.fn(() => true)
-  );
   const { target, button } = mountSinks(['read', 'settings']);
   await eventually(() => expect(button('New export')).toBeDefined());
   clickButton(target, 'New export');
@@ -94,6 +91,8 @@ it('clears a new draft when the operator accepts discarding it', async () => {
   setFieldValue(name(), 'Abandoned draft');
 
   target.querySelector<HTMLButtonElement>('dialog [aria-label="Close"]')?.click();
+  flushSync();
+  clickButton(target, 'Discard changes');
   flushSync();
   expect(target.querySelector('form')).toBeNull();
   clickButton(target, 'New export');
@@ -149,8 +148,6 @@ it('lets the operator remove audit events from a project export', async () => {
 });
 
 it('asks before Cancel discards an edited draft', async () => {
-  const ask = vi.fn(() => false);
-  vi.stubGlobal('confirm', ask);
   const { target, button } = mountSinks(['read', 'settings']);
   await eventually(() => expect(button('Edit')).toBeDefined());
   clickButton(target, 'Edit');
@@ -158,11 +155,16 @@ it('asks before Cancel discards an edited draft', async () => {
   setFieldValue(name(), 'My draft');
 
   clickButton(target, 'Cancel');
-  expect(ask).toHaveBeenCalledOnce();
+  flushSync();
+  expect(target.textContent).toContain('Discard unsaved changes?');
+  const confirmDialog = target.querySelectorAll('dialog')[1];
+  clickButton(confirmDialog, 'Cancel');
+  flushSync();
   expect(name().value).toBe('My draft');
 
-  ask.mockReturnValue(true);
   clickButton(target, 'Cancel');
+  flushSync();
+  clickButton(target, 'Discard changes');
   await eventually(() => expect(target.querySelector('form')).toBeNull());
 });
 
@@ -182,14 +184,13 @@ async function closeDuringSave() {
   setFieldValue(findControl(target, 'Name'), 'Renamed facts');
   submitForm(target);
   await eventually(() => expect(findButton(target, 'Save export')?.getAttribute('aria-disabled')).toBe('true'));
-  vi.stubGlobal(
-    'confirm',
-    vi.fn(() => true)
-  );
   const dialog = target.querySelector('dialog')!;
   const exit = Promise.withResolvers<void>();
   dialog.getAnimations = () => [{ finished: exit.promise } as never];
   target.querySelector<HTMLButtonElement>('dialog [aria-label="Close"]')?.click();
+  flushSync();
+  clickButton(target, 'Discard changes');
+  flushSync();
   expect(dialog.open).toBe(false);
   return { target, update, listed, exit };
 }

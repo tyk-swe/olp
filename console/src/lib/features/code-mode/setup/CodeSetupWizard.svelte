@@ -5,7 +5,6 @@
   import Callout from '#lib/components/Callout.svelte';
   import Dialog from '#lib/components/Dialog.svelte';
   import { resolve } from '$app/paths';
-  import { confirmDiscardChanges } from '#lib/editing/unsavedChanges.js';
   import { projectQueries } from '#lib/domain/projects/api.js';
   import RouteKey from './RouteKey.svelte';
   import { apiKeyQueries } from '#lib/domain/api-keys/api.js';
@@ -257,14 +256,7 @@
   }
 </script>
 
-<Dialog
-  title="Set up a client"
-  placement="side"
-  size="wide"
-  {busy}
-  canClose={() => !busy && confirmDiscardChanges(dirty)}
-  {onClose}
->
+<Dialog title="Set up a client" placement="side" size="wide" {busy} {dirty} dismissOnBackdrop={false} {onClose}>
   {#snippet children(close)}
     <ol class="steps" aria-label="Setup steps">
       <li class:active={step === 1} class:done={step > 1}>

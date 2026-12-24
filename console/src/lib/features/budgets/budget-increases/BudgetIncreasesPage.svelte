@@ -1,13 +1,12 @@
 <script lang="ts">
   import type { EntitySource } from '#lib/components/entityOptions.js';
-  import { budgetGroupOptions } from '#lib/domain/budget-groups/api.js';
-  import { organizationOptions } from '#lib/domain/organizations/api.js';
-  import { projectOptions } from '#lib/domain/projects/api.js';
+  import { apiKeyOptions, budgetGroupOptions, organizationOptions, projectOptions } from '#lib/domain/options.js';
   import { createQuery, keepPreviousData, useQueryClient } from '@tanstack/svelte-query';
   import { formatDate, stateTitle } from '#lib/format.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { createIncrease, listIncreases, revokeIncrease, type BudgetIncrease, type IncreaseInput } from './api';
   import { focusFormError } from '#lib/editing/focusError.js';
+  import { hasChanges } from '#lib/editing/unsavedChanges.js';
   import { holdsIncompleteDateTime } from '#lib/editing/dateInput.js';
   import { increaseDraft, increaseServerFields, validateIncrease, type IncreaseField } from './increaseDraft';
   import { useAction, useMutation } from '#lib/editing/action.svelte.js';
@@ -37,6 +36,8 @@
   // The server also requires the caller to manage the named organization.
   const canOrganize = $derived(access.allows('PATCH /api/v1/organizations/{organization_id}'));
   let draft = $state(increaseDraft());
+  let baseline = $state.raw(increaseDraft());
+  const dirty = $derived(hasChanges(baseline, $state.snapshot(draft)));
   const targetPicker = $derived<{ source: EntitySource; label: string } | null>(
     draft.kind === 'budget_group'
       ? { source: budgetGroupOptions, label: 'Budget group' }
@@ -44,7 +45,9 @@
         ? { source: organizationOptions, label: 'Organization' }
         : draft.kind === 'project' || draft.kind === 'project_end_user' || draft.kind === 'attribution'
           ? { source: projectOptions, label: 'Project' }
-          : null
+          : draft.kind === 'api_key' || draft.kind === 'key_route' || draft.kind === 'key_end_user'
+            ? { source: apiKeyOptions, label: 'API key ID' }
+            : null
   );
   let creating = $state(false);
   let submitted = $state<IncreaseInput | null>(null);
@@ -117,6 +120,7 @@
         variant="primary"
         onclick={() => {
           increases.dismiss();
+          baseline = $state.snapshot(draft);
           creating = true;
         }}
       >
@@ -127,7 +131,14 @@
 {/if}
 {#if problem && !creating}<FormErrorSummary message={problem} />{/if}
 {#if canCreate && creating}
-  <Dialog title="New budget increase" placement="side" onClose={() => (creating = false)}>
+  <Dialog
+    title="New budget increase"
+    placement="side"
+    {dirty}
+    {busy}
+    dismissOnBackdrop={false}
+    onClose={() => (creating = false)}
+  >
     {#snippet children(close)}
       <div class="dialog-body stack">
         <FormErrorSummary message={problem} />

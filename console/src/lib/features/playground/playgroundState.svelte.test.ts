@@ -329,4 +329,26 @@ describe('playground composer', () => {
     expect(state.publicMode).toBe('audio');
     expect(state.audioResult).toEqual({ route: 'whisper-route', format: 'json', text: '{"text":"Hello world"}' });
   });
+
+  it('prefills the route slug from initialRoute for both known and unknown routes', () => {
+    serve(() => json({}));
+    const known = mountState(() => new PlaygroundState(' gpt-4o-prod ')).value;
+    expect(known.model).toBe('gpt-4o-prod');
+
+    const unknown = mountState(() => new PlaygroundState('missing-route')).value;
+    expect(unknown.model).toBe('missing-route');
+    expect(unknown.selectedRoute).toBeUndefined();
+
+    const mounted = mountState(
+      ({ target }) => {
+        const context = getAllContexts();
+        return mount(PlaygroundPage, { target, context, props: { initialRoute: 'claude-sonnet-support' } });
+      },
+      { attach: true }
+    );
+    onTestFinished(() => unmount(mounted.value));
+    flushSync();
+    const input = findControl(mounted.target, 'Route slug', HTMLInputElement);
+    expect(input.value).toBe('claude-sonnet-support');
+  });
 });

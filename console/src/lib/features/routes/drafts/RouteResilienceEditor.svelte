@@ -1,10 +1,12 @@
 <script lang="ts">
+  import { createQuery } from '@tanstack/svelte-query';
   import Advanced from '#lib/components/Advanced.svelte';
   import Button from '#lib/components/Button.svelte';
   import CheckField from '#lib/components/CheckField.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import JsonField from '#lib/components/JsonField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
+  import { routeQueries, selectActiveRoutes } from '#lib/domain/routes/api.js';
   import type { RouteDraftEditorState } from './routeDraftEditor.svelte.js';
   import { fallbackConditions, retryClasses, type FallbackCondition, type RetryClass } from './routeBehavior.js';
   import {
@@ -23,6 +25,10 @@
   let { editor }: { editor: RouteDraftEditorState } = $props();
   const locked = $derived(!editor.canManage || Boolean(editor.busy));
   const selectorProblem = $derived(typeof editor.selectors === 'string' ? editor.selectors : '');
+  const activeRoutes = createQuery(() => ({ ...routeQueries.all(), select: selectActiveRoutes }));
+  const fallbackSuggestions = $derived([
+    ...new Set((activeRoutes.data ?? []).map((route) => route.slug).filter((slug) => slug !== editor.slug.trim()))
+  ]);
   const selectorRows = $derived(readSelectorRows(editor.selectorsText));
   const selectorsJsonInvalid = $derived(Boolean(editor.selectorsText.trim()) && selectorRows === null);
   const triStateOptions = [
@@ -140,7 +146,14 @@
     <legend>Fallback routes</legend>
     {#each editor.behavior.fallbacks as fallback, index (index)}
       <div class="fallback">
-        <InputField label="Route slug" bind:value={fallback.route} oninput={editor.touch} disabled={locked} />
+        <InputField
+          label="Route slug"
+          list="fallback-route-suggestions"
+          autocomplete="off"
+          bind:value={fallback.route}
+          oninput={editor.touch}
+          disabled={locked}
+        />
         <div class="conditions" role="group" aria-label={`Conditions for fallback ${index + 1}`}>
           {#each fallbackConditions as [condition, label] (condition)}
             <CheckField
@@ -165,6 +178,11 @@
     <Button class="self-start" onclick={addFallback} disabled={locked || editor.behavior.fallbacks.length >= 4}>
       Add fallback
     </Button>
+    <datalist id="fallback-route-suggestions">
+      {#each fallbackSuggestions as slug (slug)}
+        <option value={slug}></option>
+      {/each}
+    </datalist>
   </fieldset>
 
   <fieldset>

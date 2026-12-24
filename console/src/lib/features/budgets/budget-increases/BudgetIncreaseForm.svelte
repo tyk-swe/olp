@@ -4,7 +4,9 @@
   import FormField from '#lib/components/FormField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import InputField from '#lib/components/InputField.svelte';
+  import { FIELDS } from '#lib/copy/glossary.js';
   import type { EntitySource } from '#lib/components/entityOptions.js';
+  import { routeSlugOptions } from '#lib/domain/options.js';
   import type { FieldErrors } from '#lib/editing/validation.js';
   import type { IncreaseInput } from './api';
   import { budgetWindowLabels, type IncreaseDraft, type IncreaseField } from './increaseDraft';
@@ -63,16 +65,21 @@
           bind:value={draft.resourceId}
           required
         />{/if}
-      {#if draft.kind === 'key_route'}<InputField
-          label="Route slug"
-          error={errors.route}
-          bind:value={draft.route}
-          required
-        />{/if}
+      {#if draft.kind === 'key_route'}<FormField label="Route slug" error={errors.route}>
+          {#snippet control(attributes)}
+            <EntityPicker
+              {...attributes}
+              source={routeSlugOptions}
+              bind:value={draft.route}
+              emptyLabel="Choose a route"
+              required
+            />
+          {/snippet}
+        </FormField>{/if}
       {#if draft.kind === 'key_end_user' || draft.kind === 'project_end_user'}<InputField
-          label="End-user digest"
+          label={FIELDS.endUserHash.label}
           error={errors.digest}
-          hint="Use digest from end-user lookup."
+          hint={FIELDS.endUserHash.hint}
           required
           bind:value={draft.digest}
         />{/if}

@@ -3,6 +3,7 @@
   import JsonField from '#lib/components/JsonField.svelte';
   import TextareaField from '#lib/components/TextareaField.svelte';
   import InputField from '#lib/components/InputField.svelte';
+  import { FIELDS } from '#lib/copy/glossary.js';
   import type { FieldErrors } from '#lib/editing/validation.js';
   import { SIGNATURE_ALGORITHMS } from '#lib/management/enums.js';
   import { defaultIssuerMappings } from './api';
@@ -28,7 +29,7 @@
     readonly={existing}
     hint="Must match token issuer. Cannot be renamed."
   />
-  <InputField label="JWKS URL" type="url" bind:value={draft.jwks} required hint="Fetched via identity egress policy." />
+  <InputField label={FIELDS.jwksUrl.label} type="url" bind:value={draft.jwks} required hint={FIELDS.jwksUrl.hint} />
   <CheckField bind:checked={draft.enabled} label="Enabled" />
   <TextareaField
     label="Accepted audiences"
@@ -62,11 +63,11 @@
   />
   <TextareaField label="Disabled signing key IDs (one per line)" bind:value={draft.disabledKeys} rows={2} />
   <JsonField
-    label="Claim mappings (JSON)"
+    label={FIELDS.claimMappings.label}
     rootType="array"
     required
     rows={17}
-    hint="Ordered exact matches at JSON pointers; first match wins."
+    hint={FIELDS.claimMappings.hint}
     template={() => JSON.stringify(defaultIssuerMappings, null, 2)}
     error={errors.mappings}
     bind:value={draft.mappings}

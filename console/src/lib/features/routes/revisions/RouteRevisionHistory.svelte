@@ -4,6 +4,7 @@
   import { formProblem } from '#lib/editing/validation.js';
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import Button from '#lib/components/Button.svelte';
+  import CodeBlock from '#lib/components/CodeBlock.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
@@ -151,7 +152,9 @@
               </small>
               <details>
                 <summary>Routing policy</summary>
-                <pre class="code-block">{JSON.stringify(revision.routing_policy, null, 2)}</pre>
+                <CodeBlock label={`Routing policy for revision ${revision.revision}`}>
+                  {JSON.stringify(revision.routing_policy, null, 2)}
+                </CodeBlock>
               </details>
             </td><td>
               {formatDate(revision.activated_at)}<br /><small>
@@ -180,7 +183,7 @@
 </QueryView>
 
 <style>
-  pre {
+  .revision-table :global(.code-block) {
     max-width: 40rem;
   }
   code {

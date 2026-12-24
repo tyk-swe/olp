@@ -1,7 +1,11 @@
 <script lang="ts">
   import CheckField from '#lib/components/CheckField.svelte';
+  import EntityPicker from '#lib/components/EntityPicker.svelte';
+  import FormField from '#lib/components/FormField.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
+  import { FIELDS } from '#lib/copy/glossary.js';
+  import { agentPublicationOptions, toolsetOptions } from '#lib/domain/options.js';
   import NamedLimitFields from '#lib/features/budgets/NamedLimitFields.svelte';
   import AttributionFields from '../attribution/AttributionFields.svelte';
   import PolicyFields from '../end-users/PolicyFields.svelte';
@@ -47,20 +51,32 @@
     />{/each}
 </fieldset>
 <div class="form-grid">
-  <InputField
-    label="Allowed published toolset UUIDs"
-    bind:value={form.allowedToolsets}
-    error={errors.allowedToolsets}
-    disabled={!canManage}
-    hint="Comma-separated; blank denies all."
-  />
-  <InputField
-    label="Allowed published agent UUIDs"
-    bind:value={form.allowedAgents}
-    error={errors.allowedAgents}
-    disabled={!canManage}
-    hint="Comma-separated; blank denies all."
-  />
+  <FormField label="Allowed published toolset UUIDs" error={errors.allowedToolsets} hint="Blank denies all.">
+    {#snippet control(attributes)}
+      <EntityPicker
+        {...attributes}
+        multiple
+        source={toolsetOptions}
+        emptyLabel="Choose published toolsets"
+        disabled={!canManage}
+        bind:value={form.allowedToolsets}
+        onchange={() => touch()}
+      />
+    {/snippet}
+  </FormField>
+  <FormField label="Allowed published agent UUIDs" error={errors.allowedAgents} hint="Blank denies all.">
+    {#snippet control(attributes)}
+      <EntityPicker
+        {...attributes}
+        multiple
+        source={agentPublicationOptions}
+        emptyLabel="Choose published agents"
+        disabled={!canManage}
+        bind:value={form.allowedAgents}
+        onchange={() => touch()}
+      />
+    {/snippet}
+  </FormField>
 </div>
 <fieldset class="checks">
   <legend>Provider state</legend>
@@ -80,13 +96,13 @@
 <fieldset class="checks">
   <legend>End-user identity</legend>
   <SelectField
-    label="Identifier source"
+    label={FIELDS.endUserIdentifierSource.label}
     full
     bind:value={form.endUserSource}
     disabled={!canManage}
     placeholder="Not required"
     options={Object.entries(endUserSourceLabels).map(([value, label]) => ({ value, label }))}
-    hint="Machine token (max 128 chars). Only a digest is retained."
+    hint={FIELDS.endUserIdentifierSource.hint}
   />
 </fieldset>
 <PolicyFields bind:form={form.endUserPolicy} prefix="key-end-user" disabled={!canManage} />
@@ -128,8 +144,8 @@
 <NamedLimitFields kind="route" bind:form={form.routeLimits} disabled={!canManage} />
 <AttributionFields bind:form={form.attributionPolicy} disabled={!canManage} />
 <fieldset class="checks">
-  <legend>Allowed attribution keys</legend>
-  <p>Caller labels in X-OLP-Attribution. Blank rejects all.</p>
+  <legend>{FIELDS.allowedAttributionKeys.label}</legend>
+  <p>{FIELDS.allowedAttributionKeys.hint}</p>
   <label for="allowed-attribution-keys"> Attribution keys (comma separated) </label>
   <input
     id="allowed-attribution-keys"

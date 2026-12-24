@@ -2,7 +2,7 @@ import { projectKeys } from '#lib/domain/projects/api.js';
 import { apiClient } from '#lib/session/client.js';
 import { collectAll } from '#lib/management/pagination.js';
 import type { components } from '#lib/management/schema.js';
-import { namedOptions } from '#lib/domain/options.js';
+import { namedOptions } from '#lib/domain/entityQuery.js';
 import { queryOptions } from '@tanstack/svelte-query';
 
 export type Organization = components['schemas']['Organization'];

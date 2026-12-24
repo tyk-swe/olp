@@ -1,68 +1,744 @@
 <script lang="ts">
-  import type { EntitySource } from './entityOptions.js';
+  import type { EntityOption, EntitySource } from './entityOptions.js';
   import InlineQueryError from './InlineQueryError.svelte';
+  import Skeleton from './Skeleton.svelte';
 
   let {
     id,
     source,
     value = $bindable(''),
+    values = $bindable(),
+    multiple = false,
+    delimiter = ',',
     emptyLabel,
+    placeholder,
+    name,
     disabled = false,
+    readonly = false,
     required = false,
     onchange,
+    onvalueschange,
     'aria-invalid': invalid,
     'aria-describedby': describedBy
   }: {
     id: string;
     source: EntitySource;
     value?: string;
+    values?: string[];
+    multiple?: boolean;
+    delimiter?: string;
     emptyLabel: string;
+    placeholder?: string;
+    name?: string;
     disabled?: boolean;
+    readonly?: boolean;
     required?: boolean;
     onchange?: (value: string) => void;
+    onvalueschange?: (values: string[]) => void;
     'aria-invalid'?: 'true';
     'aria-describedby'?: string;
   } = $props();
 
   // svelte-ignore state_referenced_locally (an entity picker never changes source after mount)
   const options = source();
-  const known = $derived(options.data?.some((option) => option.value === value) ?? false);
+
+  let open = $state(false);
+  let manual = $state(false);
+  let search = $state('');
+  let activeIndex = $state(-1);
+  let container: HTMLDivElement | undefined = $state();
+  let inputEl: HTMLInputElement | undefined = $state();
+
+  const listboxId = $derived(`${id}-listbox`);
+  const errorId = $derived(`${id}-picker-error`);
+
+  function parseDelimited(raw: string): string[] {
+    const result: string[] = [];
+    for (const part of raw.split(/[\r\n,]+/)) {
+      const trimmed = part.trim();
+      if (trimmed && !result.includes(trimmed)) {
+        result.push(trimmed);
+      }
+    }
+    return result;
+  }
+
+  function formatDelimited(items: string[]): string {
+    return items.join(delimiter === '\n' || delimiter === 'newline' ? '\n' : ', ');
+  }
+
+  const allOptions = $derived<EntityOption[]>(options.data ?? []);
+  const optionMap = $derived(new Map(allOptions.map((option) => [option.value, option])));
+
+  const permissionFallback = $derived(!options.isEnabled && !options.data);
+  const errorFallback = $derived(options.isError);
+  const showManual = $derived(manual || permissionFallback || errorFallback);
+
+  const selectedValues = $derived<string[]>(
+    multiple ? (values !== undefined ? values : parseDelimited(value)) : value ? [value] : []
+  );
+
+  const selectedOption = $derived(!multiple && value ? optionMap.get(value) : undefined);
+
+  const filteredOptions = $derived.by(() => {
+    const query = search.trim().toLowerCase();
+    if (!query) return allOptions;
+    return allOptions.filter(
+      (option) =>
+        option.label.toLowerCase().includes(query) ||
+        (option.detail?.toLowerCase().includes(query) ?? false) ||
+        option.value.toLowerCase().includes(query)
+    );
+  });
+
+  const displayValue = $derived.by(() => {
+    if (multiple) return search;
+    if (open) return search;
+    return selectedOption ? selectedOption.label : value;
+  });
+
+  const effectivePlaceholder = $derived(options.isPending ? 'Loading…' : (placeholder ?? emptyLabel));
+  const manualPlaceholder = $derived(
+    multiple ? (delimiter === '\n' ? 'Paste one ID per line' : 'Paste IDs separated by commas') : 'Paste an ID'
+  );
+
+  const combinedDescribedBy = $derived(
+    [describedBy, errorFallback ? errorId : undefined].filter(Boolean).join(' ') || undefined
+  );
+
+  const optionId = (index: number) => `${id}-opt-${index}`;
+
+  function emitMultiple(next: string[]) {
+    const unique = [...new Set(next.map((item) => item.trim()).filter(Boolean))];
+    if (values !== undefined) {
+      values = unique;
+      onvalueschange?.(unique);
+    } else {
+      const formatted = formatDelimited(unique);
+      value = formatted;
+      onchange?.(formatted);
+      onvalueschange?.(unique);
+    }
+  }
+
+  function selectSingle(nextValue: string) {
+    value = nextValue;
+    search = '';
+    open = false;
+    activeIndex = -1;
+    onchange?.(nextValue);
+  }
+
+  function toggleMulti(optionValue: string) {
+    if (selectedValues.includes(optionValue)) {
+      emitMultiple(selectedValues.filter((item) => item !== optionValue));
+    } else {
+      emitMultiple([...selectedValues, optionValue]);
+    }
+    search = '';
+    activeIndex = filteredOptions.length > 0 ? 0 : -1;
+    inputEl?.focus();
+  }
+
+  function removeChip(optionValue: string) {
+    if (disabled || readonly) return;
+    emitMultiple(selectedValues.filter((item) => item !== optionValue));
+    inputEl?.focus();
+  }
+
+  function openDropdown() {
+    if (disabled || readonly || showManual) return;
+    if (!open) {
+      open = true;
+      search = '';
+      const currentIdx = !multiple && value ? allOptions.findIndex((o) => o.value === value) : -1;
+      activeIndex = currentIdx >= 0 ? currentIdx : allOptions.length > 0 ? 0 : -1;
+    }
+  }
+
+  function closeDropdown() {
+    open = false;
+    search = '';
+    activeIndex = -1;
+  }
+
+  function handleFocus() {
+    if (!disabled && !readonly && !showManual && allOptions.length > 0) {
+      openDropdown();
+    }
+  }
+
+  function handleFocusOut(event: FocusEvent) {
+    const related = event.relatedTarget as Node | null;
+    if (related && container?.contains(related)) return;
+    if (open && !multiple && search.trim()) {
+      const query = search.trim().toLowerCase();
+      const exact = allOptions.find(
+        (option) => option.value.toLowerCase() === query || option.label.toLowerCase() === query
+      );
+      if (exact) {
+        selectSingle(exact.value);
+        return;
+      }
+    }
+    closeDropdown();
+  }
+
+  function handleComboboxInput(event: Event & { currentTarget: HTMLInputElement }) {
+    if (readonly) return;
+    const next = event.currentTarget.value;
+    search = next;
+
+    if (!multiple) {
+      if (next === '') {
+        value = '';
+        onchange?.('');
+      } else if (options.isPending || allOptions.length === 0) {
+        value = next;
+        onchange?.(next);
+        return;
+      }
+      open = true;
+      activeIndex = filteredOptions.length > 0 ? 0 : -1;
+      if (filteredOptions.length === 0) {
+        value = next;
+        onchange?.(next);
+      }
+    } else {
+      if (options.isPending || allOptions.length === 0) {
+        emitMultiple(parseDelimited(next));
+        return;
+      }
+      open = true;
+      activeIndex = filteredOptions.length > 0 ? 0 : -1;
+    }
+  }
+
+  function handleKeyDown(event: KeyboardEvent) {
+    if (readonly || disabled) return;
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      if (!open) {
+        openDropdown();
+      } else if (filteredOptions.length > 0) {
+        activeIndex = (activeIndex + 1) % filteredOptions.length;
+      }
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      if (!open) {
+        openDropdown();
+        activeIndex = filteredOptions.length - 1;
+      } else if (filteredOptions.length > 0) {
+        activeIndex = activeIndex <= 0 ? filteredOptions.length - 1 : activeIndex - 1;
+      }
+    } else if (event.key === 'Enter') {
+      if (open && activeIndex >= 0 && activeIndex < filteredOptions.length) {
+        event.preventDefault();
+        const chosen = filteredOptions[activeIndex];
+        if (multiple) {
+          toggleMulti(chosen.value);
+        } else {
+          selectSingle(chosen.value);
+        }
+      }
+    } else if (event.key === 'Escape') {
+      if (open) {
+        event.preventDefault();
+        closeDropdown();
+      }
+    } else if (event.key === 'Backspace' && multiple && search === '' && selectedValues.length > 0) {
+      event.preventDefault();
+      emitMultiple(selectedValues.slice(0, -1));
+    } else if (event.key === 'Tab') {
+      closeDropdown();
+    }
+  }
+
+  function handleManualInput(event: Event & { currentTarget: HTMLInputElement | HTMLTextAreaElement }) {
+    const next = event.currentTarget.value;
+    if (multiple && values !== undefined) {
+      emitMultiple(parseDelimited(next));
+    } else {
+      value = next;
+      onchange?.(next);
+      if (multiple) onvalueschange?.(parseDelimited(next));
+    }
+  }
+
+  const manualValue = $derived(multiple && values !== undefined ? formatDelimited(values) : value);
 </script>
 
-{#if options.isError || (!options.isEnabled && !options.data)}
-  <input
-    {id}
-    class="mono"
-    bind:value
-    {disabled}
-    {required}
-    aria-invalid={invalid}
-    aria-describedby={describedBy}
-    placeholder="Paste an ID"
-    autocomplete="off"
-    spellcheck="false"
-    onchange={(event) => onchange?.(event.currentTarget.value)}
-  />
-  {#if options.isError}
-    <InlineQueryError query={options} />
+<div class="entity-picker" bind:this={container} onfocusout={handleFocusOut}>
+  {#if showManual}
+    <div class="manual-control">
+      {#if multiple && delimiter === '\n'}
+        <textarea
+          {id}
+          {name}
+          class="mono"
+          rows="3"
+          value={manualValue}
+          {disabled}
+          {readonly}
+          {required}
+          aria-invalid={invalid}
+          aria-describedby={combinedDescribedBy}
+          placeholder={manualPlaceholder}
+          autocomplete="off"
+          spellcheck="false"
+          oninput={handleManualInput}
+          onchange={handleManualInput}></textarea>
+      {:else}
+        <input
+          {id}
+          {name}
+          class="mono"
+          value={manualValue}
+          {disabled}
+          {readonly}
+          {required}
+          aria-invalid={invalid}
+          aria-describedby={combinedDescribedBy}
+          placeholder={manualPlaceholder}
+          autocomplete="off"
+          spellcheck="false"
+          oninput={handleManualInput}
+          onchange={handleManualInput}
+        />
+      {/if}
+      {#if manual && !permissionFallback && !errorFallback && !disabled && !readonly}
+        <button
+          type="button"
+          class="picker-link"
+          onclick={() => {
+            manual = false;
+            open = false;
+          }}
+        >
+          Choose from list
+        </button>
+      {/if}
+    </div>
+    {#if errorFallback}
+      <div class="picker-error" id={errorId}>
+        <InlineQueryError query={options} />
+      </div>
+    {/if}
+  {:else}
+    <div class="combobox-shell" class:is-open={open} class:is-multiple={multiple} class:is-disabled={disabled}>
+      {#if multiple && selectedValues.length > 0}
+        <div class="chip-list" aria-label="Selected items">
+          {#each selectedValues as item (item)}
+            {@const option = optionMap.get(item)}
+            <span class="chip">
+              <span class="chip-label" class:mono={!option}>{option ? option.label : item}</span>
+              {#if !disabled && !readonly}
+                <button
+                  type="button"
+                  class="chip-remove"
+                  aria-label={`Remove ${option ? option.label : item}`}
+                  onclick={() => removeChip(item)}
+                >
+                  ×
+                </button>
+              {/if}
+            </span>
+          {/each}
+        </div>
+      {/if}
+      <div class="input-row">
+        {#if open}
+          <svg class="picker-icon picker-icon-left" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="11" cy="11" r="7" />
+            <path d="m20 20-3.5-3.5" />
+          </svg>
+        {/if}
+        <input
+          bind:this={inputEl}
+          {id}
+          {name}
+          type="text"
+          role="combobox"
+          class="combobox-input"
+          class:has-left-icon={open}
+          class:has-clear={!multiple && !!value && !required && !disabled && !readonly}
+          value={displayValue}
+          placeholder={multiple && selectedValues.length > 0 ? 'Add another…' : effectivePlaceholder}
+          {disabled}
+          {readonly}
+          required={required && selectedValues.length === 0}
+          autocomplete="off"
+          spellcheck="false"
+          aria-autocomplete="list"
+          aria-expanded={open}
+          aria-controls={listboxId}
+          aria-activedescendant={open && activeIndex >= 0 && activeIndex < filteredOptions.length
+            ? optionId(activeIndex)
+            : undefined}
+          aria-busy={options.isPending || undefined}
+          aria-invalid={invalid}
+          aria-describedby={combinedDescribedBy}
+          onfocus={handleFocus}
+          onclick={() => {
+            if (!open && allOptions.length > 0) openDropdown();
+          }}
+          oninput={handleComboboxInput}
+          onkeydown={handleKeyDown}
+        />
+        {#if !multiple && value && !required && !disabled && !readonly}
+          <button
+            type="button"
+            class="picker-clear"
+            aria-label="Clear selection"
+            onmousedown={(event) => event.preventDefault()}
+            onclick={() => selectSingle('')}
+          >
+            ×
+          </button>
+        {/if}
+        <button
+          type="button"
+          class="picker-toggle"
+          tabindex="-1"
+          aria-label={open ? 'Close options' : 'Show options'}
+          disabled={disabled || readonly}
+          onmousedown={(event) => event.preventDefault()}
+          onclick={() => {
+            if (open) {
+              closeDropdown();
+            } else {
+              openDropdown();
+              inputEl?.focus();
+            }
+          }}
+        >
+          <svg class="picker-icon" viewBox="0 0 24 24" aria-hidden="true">
+            {#if open}
+              <path d="m18 15-6-6-6 6" />
+            {:else}
+              <path d="m7 15 5 5 5-5" />
+              <path d="m7 9 5-5 5 5" />
+            {/if}
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    {#if open}
+      <div class="picker-popover">
+        <ul id={listboxId} class="picker-listbox" role="listbox" aria-multiselectable={multiple || undefined}>
+          {#if options.isPending}
+            <li class="picker-empty" role="presentation"><Skeleton inline label="Loading options…" /></li>
+          {:else if filteredOptions.length === 0}
+            <li class="picker-empty" role="presentation">No matching options</li>
+          {:else}
+            {#each filteredOptions as option, index (option.value)}
+              {@const selected = selectedValues.includes(option.value)}
+              <!-- svelte-ignore a11y_click_events_have_key_events -->
+              <li
+                id={optionId(index)}
+                class="picker-option"
+                class:is-active={index === activeIndex}
+                class:is-selected={selected}
+                role="option"
+                aria-selected={selected}
+                onmousedown={(event) => event.preventDefault()}
+                onmouseenter={() => {
+                  activeIndex = index;
+                }}
+                onclick={() => {
+                  if (multiple) {
+                    toggleMulti(option.value);
+                  } else {
+                    selectSingle(option.value);
+                  }
+                }}
+              >
+                <span class="option-text">
+                  <span class="option-label">{option.label}</span>{#if option.detail}<span class="option-detail">
+                      · {option.detail}
+                    </span>{/if}
+                </span>
+                {#if selected}
+                  <svg class="picker-check" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M20 6 9 17l-5-5" />
+                  </svg>
+                {/if}
+              </li>
+            {/each}
+          {/if}
+        </ul>
+        <div class="picker-footer">
+          <button
+            type="button"
+            class="picker-link"
+            onmousedown={(event) => event.preventDefault()}
+            onclick={() => {
+              manual = true;
+              closeDropdown();
+            }}
+          >
+            Paste an ID instead
+          </button>
+        </div>
+      </div>
+    {/if}
   {/if}
-{:else}
-  <select
-    {id}
-    bind:value
-    disabled={disabled || options.isPending}
-    {required}
-    aria-invalid={invalid}
-    aria-describedby={describedBy}
-    aria-busy={options.isPending}
-    onchange={(event) => onchange?.(event.currentTarget.value)}
-  >
-    <option value="">{options.isPending ? 'Loading…' : emptyLabel}</option>
-    {#if value && !known}<option {value}>{value}</option>{/if}
-    {#each options.data ?? [] as option (option.value)}
-      <option value={option.value}>
-        {option.detail ? `${option.label} · ${option.detail}` : option.label}
-      </option>
-    {/each}
-  </select>
-{/if}
+</div>
+
+<style>
+  .entity-picker {
+    position: relative;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .manual-control {
+    display: grid;
+    gap: 0.375rem;
+  }
+
+  .combobox-shell {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    min-width: 0;
+  }
+
+  .combobox-shell.is-multiple {
+    padding: 0.25rem 0.375rem;
+    border: 1px solid var(--border-field);
+    border-radius: var(--radius-field);
+    background-color: var(--field);
+  }
+
+  .combobox-shell.is-multiple:focus-within {
+    border-color: var(--focus);
+    outline: 2px solid var(--focus);
+    outline-offset: -1px;
+  }
+
+  .combobox-shell.is-multiple .combobox-input {
+    min-height: 1.625rem;
+    padding-block: 0.125rem;
+    border: 0;
+    background: transparent;
+    outline: none;
+  }
+
+  .combobox-shell.is-multiple .combobox-input:focus-visible {
+    outline: none;
+  }
+
+  .chip-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+  }
+
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    max-width: 100%;
+    padding: 0.125rem 0.375rem 0.125rem 0.5rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-pill);
+    background: var(--surface-subtle);
+    color: var(--foreground);
+    font-size: var(--text-caption);
+    line-height: 1.4;
+  }
+
+  .chip-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .chip-remove {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.125rem;
+    height: 1.125rem;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--foreground-muted);
+    font-size: 0.875rem;
+    line-height: 1;
+    cursor: pointer;
+  }
+
+  .chip-remove:hover {
+    background: var(--surface-hover);
+    color: var(--foreground);
+  }
+
+  .input-row {
+    position: relative;
+    display: flex;
+    align-items: center;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .combobox-input {
+    width: 100%;
+    min-width: 0;
+    padding-right: 2rem;
+  }
+
+  .combobox-input.has-left-icon {
+    padding-left: 2rem;
+  }
+
+  .combobox-input.has-clear {
+    padding-right: 3.25rem;
+  }
+
+  .picker-icon {
+    width: 1rem;
+    height: 1rem;
+    fill: none;
+    stroke: var(--foreground-muted);
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    pointer-events: none;
+  }
+
+  .picker-icon-left {
+    position: absolute;
+    left: 0.625rem;
+  }
+
+  .picker-clear,
+  .picker-toggle {
+    position: absolute;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.5rem;
+    height: 1.5rem;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-item);
+    background: transparent;
+    color: var(--foreground-muted);
+    cursor: pointer;
+  }
+
+  .picker-toggle {
+    right: 0.375rem;
+  }
+
+  .picker-clear {
+    right: 1.875rem;
+    font-size: 1rem;
+    line-height: 1;
+  }
+
+  .picker-clear:hover,
+  .picker-toggle:hover:not(:disabled) {
+    background: var(--surface-hover);
+    color: var(--foreground);
+  }
+
+  .picker-popover {
+    position: absolute;
+    z-index: 30;
+    top: calc(100% + 4px);
+    right: 0;
+    left: 0;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-field);
+    background: var(--surface-raised);
+    box-shadow: var(--shadow-popover);
+  }
+
+  .picker-listbox {
+    max-height: 15rem;
+    margin: 0;
+    padding: 0.25rem 0;
+    overflow-y: auto;
+    list-style: none;
+  }
+
+  .picker-option {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0.4375rem 0.75rem;
+    color: var(--foreground);
+    font-size: var(--text-control-sm);
+    cursor: pointer;
+  }
+
+  .picker-option.is-active,
+  .picker-option:hover {
+    background: var(--surface-hover);
+  }
+
+  .option-text {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .option-label {
+    font-weight: 500;
+  }
+
+  .option-detail {
+    margin-left: 0.25rem;
+    color: var(--foreground-muted);
+  }
+
+  .picker-check {
+    width: 1rem;
+    height: 1rem;
+    flex: none;
+    fill: none;
+    stroke: var(--foreground);
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .picker-empty {
+    padding: 0.5rem 0.75rem;
+    color: var(--foreground-muted);
+    font-size: var(--text-control-sm);
+  }
+
+  .picker-footer {
+    padding: 0.4375rem 0.75rem;
+    border-top: 1px solid var(--border-hairline);
+    background: var(--surface-subtle);
+  }
+
+  .picker-link {
+    justify-self: start;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--foreground-muted);
+    font-size: var(--text-caption);
+    font-weight: 500;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    cursor: pointer;
+  }
+
+  .picker-link:hover {
+    color: var(--foreground);
+  }
+
+  .picker-error {
+    margin-top: 0.375rem;
+  }
+</style>

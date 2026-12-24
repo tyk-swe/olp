@@ -1,5 +1,6 @@
 <script lang="ts">
   import { useAction } from '#lib/editing/action.svelte.js';
+  import { guardUnsavedChanges } from '#lib/editing/unsavedChanges.js';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import BrandingPanel from './BrandingPanel.svelte';
   import Button from '#lib/components/Button.svelte';
@@ -55,6 +56,12 @@
     access.allows('PUT /api/v1/settings/{key}') &&
     (!SIGN_IN_KEYS.includes(setting.key) || access.allows('PATCH /api/v1/users/{user_id}'));
   const valueOf = (setting: Setting) => drafts[setting.key]?.value ?? setting.value;
+  const hasUnsavedSettings = $derived(
+    (settings.data ?? []).some(
+      (setting) => drafts[setting.key] !== undefined && drafts[setting.key].value !== setting.value
+    )
+  );
+  guardUnsavedChanges(() => hasUnsavedSettings);
 
   const label = settingLabel;
   const help = (key: string) => settingHelp(key, services);

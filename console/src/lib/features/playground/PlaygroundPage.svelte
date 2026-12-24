@@ -9,6 +9,7 @@
   import PlaygroundComposer from './PlaygroundComposer.svelte';
   import PlaygroundResult from './PlaygroundResult.svelte';
   import RealtimeTrace from './RealtimeTrace.svelte';
+  import { untrack } from 'svelte';
   import { PlaygroundState } from './playgroundState.svelte';
 
   const VIEWS = [
@@ -16,7 +17,8 @@
     { key: 'realtime', label: 'Realtime trace' }
   ] as const;
 
-  const playground = new PlaygroundState();
+  let { initialRoute = '' }: { initialRoute?: string } = $props();
+  const playground = untrack(() => new PlaygroundState(initialRoute));
   const view = $derived(VIEWS.find((item) => item.key === page.url.searchParams.get('view'))?.key ?? 'live');
   const tabs = [
     { label: 'Live playground', href: resolve('playground') },

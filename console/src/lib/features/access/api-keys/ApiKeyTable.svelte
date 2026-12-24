@@ -16,6 +16,7 @@
     busy,
     busyKey,
     refreshing = false,
+    selected = $bindable<string[]>([]),
     onRotate,
     onPause,
     onResume,
@@ -27,11 +28,20 @@
     busy: boolean;
     busyKey: string;
     refreshing?: boolean;
+    selected?: string[];
     onRotate: (key: ApiKey) => void;
     onPause: (key: ApiKey) => void;
     onResume: (key: ApiKey) => void;
     onRevoke: (key: ApiKey) => void;
   } = $props();
+
+  const selectedCountOnPage = $derived(items.filter((item) => selected.includes(item.id)).length);
+  const allSelected = $derived(items.length > 0 && selectedCountOnPage === items.length);
+  const someSelected = $derived(selectedCountOnPage > 0 && selectedCountOnPage < items.length);
+
+  function toggleAll(checked: boolean) {
+    selected = checked ? items.map((item) => item.id) : [];
+  }
 
   function status(key: ApiKey): { label: string; tone: StatusTone } {
     if (key.revoked_at) return { label: 'Revoked', tone: 'danger' };
@@ -47,6 +57,16 @@
       <caption class="sr-only">API keys</caption>
       <thead>
         <tr>
+          {#if canManage}<th scope="col" class="check">
+              <input
+                type="checkbox"
+                aria-label="Select all API keys on this page"
+                disabled={busy || items.length === 0}
+                checked={allSelected}
+                indeterminate={someSelected}
+                onchange={(event) => toggleAll(event.currentTarget.checked)}
+              />
+            </th>{/if}
           <th scope="col">Name / lookup ID</th><th scope="col">Status</th><th scope="col">Scope</th><th scope="col">
             Limits
           </th><th scope="col">Budget</th><th scope="col"> Creator / created </th><th scope="col">
@@ -60,6 +80,15 @@
           {@const rates = key.effective_limits ?? key}
           {@const usable = isApiKeyUsable(key)}
           <tr>
+            {#if canManage}<td class="check">
+                <input
+                  type="checkbox"
+                  aria-label={`Select ${key.name}`}
+                  value={key.id}
+                  bind:group={selected}
+                  disabled={busy}
+                />
+              </td>{/if}
             <td>
               <strong>{key.name}</strong><br /><a
                 href={resolve(`usage?api_key_id=${key.id}`)}
@@ -181,6 +210,10 @@
 
   .key-table :global(.scroll-table) {
     margin-top: 0;
+  }
+
+  .check {
+    width: 2.5rem;
   }
 
   code {

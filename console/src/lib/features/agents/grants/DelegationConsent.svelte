@@ -1,12 +1,17 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
+  import EntityPicker from '#lib/components/EntityPicker.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
+  import FormField from '#lib/components/FormField.svelte';
   import InlineQueryError from '#lib/components/InlineQueryError.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import QueryError from '#lib/components/QueryError.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
+  import { FIELDS } from '#lib/copy/glossary.js';
+  import { staticOptions } from '#lib/components/entityOptions.js';
+  import { agentPublicationOptions, toolsetOptions } from '#lib/domain/options.js';
   import { useAction } from '#lib/editing/action.svelte.js';
   import { formatDate } from '#lib/format.js';
   import { onMount } from 'svelte';
@@ -98,6 +103,23 @@
     })
   );
   const selectedAgent = $derived(agents.find((agent) => agent.id === agentID));
+  const toolsetLookup = toolsetOptions();
+  const agentPublicationLookup = agentPublicationOptions();
+  const eligibleRouteSource = staticOptions(() =>
+    (selectedAgent?.eligibleRoutes ?? []).map((route) => ({ value: route, label: route }))
+  );
+  const eligibleToolsetSource = staticOptions(() =>
+    (selectedAgent?.eligibleToolsets ?? []).map((id) => {
+      const match = toolsetLookup.data?.find((item) => item.value === id);
+      return { value: id, label: match?.label ?? id, detail: match ? id.slice(0, 8) : undefined };
+    })
+  );
+  const eligibleAgentSource = staticOptions(() =>
+    (selectedAgent?.eligibleAgents ?? []).map((id) => {
+      const match = agentPublicationLookup.data?.find((item) => item.value === id);
+      return { value: id, label: match?.label ?? id, detail: match ? id.slice(0, 8) : undefined };
+    })
+  );
   const routes = $derived(
     routeInput
       .split(',')
@@ -237,30 +259,54 @@
           disabled={action.busy || !selectedKey || options.isPending}
           bind:value={agentID}
         />
-        <InputField
-          label="Allowed inference routes"
-          full
-          placeholder="route-one, route-two"
-          hint={selectedAgent ? `Available routes ${selectedAgent.eligibleRoutes.join(', ') || 'None'}` : undefined}
-          disabled={action.busy}
-          bind:value={routeInput}
-        />
-        <InputField
-          label="Allowed toolsets"
-          full
-          placeholder="toolset UUIDs separated by commas"
-          hint={selectedAgent ? `Available toolsets ${selectedAgent.eligibleToolsets.join(', ') || 'None'}` : undefined}
-          disabled={action.busy}
-          bind:value={toolsetInput}
-        />
-        <InputField
-          label="Allowed A2A agents"
-          full
-          placeholder="agent UUIDs separated by commas"
-          hint={selectedAgent ? `Available A2A agents ${selectedAgent.eligibleAgents.join(', ') || 'None'}` : undefined}
-          disabled={action.busy}
-          bind:value={remoteAgentInput}
-        />
+        <FormField label="Allowed inference routes" full>
+          {#snippet control(attributes)}
+            <EntityPicker
+              {...attributes}
+              multiple
+              source={eligibleRouteSource}
+              emptyLabel={selectedAgent
+                ? selectedAgent.eligibleRoutes.length
+                  ? 'Choose inference routes'
+                  : 'No eligible routes'
+                : 'Choose a workload first'}
+              disabled={action.busy || !selectedAgent}
+              bind:value={routeInput}
+            />
+          {/snippet}
+        </FormField>
+        <FormField label="Allowed toolsets" full>
+          {#snippet control(attributes)}
+            <EntityPicker
+              {...attributes}
+              multiple
+              source={eligibleToolsetSource}
+              emptyLabel={selectedAgent
+                ? selectedAgent.eligibleToolsets.length
+                  ? 'Choose toolsets'
+                  : 'No eligible toolsets'
+                : 'Choose a workload first'}
+              disabled={action.busy || !selectedAgent}
+              bind:value={toolsetInput}
+            />
+          {/snippet}
+        </FormField>
+        <FormField label={FIELDS.allowedRemoteAgents.label} hint={FIELDS.allowedRemoteAgents.hint} full>
+          {#snippet control(attributes)}
+            <EntityPicker
+              {...attributes}
+              multiple
+              source={eligibleAgentSource}
+              emptyLabel={selectedAgent
+                ? selectedAgent.eligibleAgents.length
+                  ? 'Choose A2A agents'
+                  : 'No eligible A2A agents'
+                : 'Choose a workload first'}
+              disabled={action.busy || !selectedAgent}
+              bind:value={remoteAgentInput}
+            />
+          {/snippet}
+        </FormField>
       </div>
       {#if selectedKey && options.isError}
         <InlineQueryError query={options} />
@@ -268,15 +314,14 @@
         <p class="inline-status">No eligible agents have access to a route, toolset or agent for this key</p>
       {/if}
       {#if selectedAgent}
-        <p class="section-help">Comma-separated route names, toolset UUIDs, or agent UUIDs.</p>
         {#if routes.length > 0 && !routesAllowed}
-          <p class="inline-problem" role="alert">Choose only routes listed above.</p>
+          <p class="inline-problem" role="alert">Choose only eligible routes.</p>
         {/if}
         {#if toolsets.length > 0 && !toolsetsAllowed}
-          <p class="inline-problem" role="alert">Choose only toolsets listed above.</p>
+          <p class="inline-problem" role="alert">Choose only eligible toolsets.</p>
         {/if}
         {#if remoteAgents.length > 0 && !remoteAgentsAllowed}
-          <p class="inline-problem" role="alert">Choose only A2A agents listed above</p>
+          <p class="inline-problem" role="alert">Choose only remote agents listed above.</p>
         {/if}
       {/if}
       {#if ready}
@@ -288,7 +333,7 @@
           {#if routes.length}<p>Inference routes {routes.join(', ')}</p>{/if}
           {#if toolsets.length}<p>Toolsets {toolsets.join(', ')}</p>{/if}
           {#if remoteAgents.length}
-            <p>A2A agents {remoteAgents.join(', ')}</p>
+            <p>Remote agents {remoteAgents.join(', ')}</p>
             <p>OLP cannot count or stop hidden remote iterations</p>
           {/if}
           <p>The key pays for the request. The consent expires after five minutes and can be used once</p>
@@ -330,7 +375,13 @@
           )}.
         </Callout>
         <InputField label="Consent code" readonly value={consent.consent} />
-        <InputField label="Pair budget ID" readonly size={64} value={consent.delegation_pair_digest} />
+        <InputField
+          label={FIELDS.pairBudgetId.label}
+          hint={FIELDS.pairBudgetId.hint}
+          readonly
+          size={64}
+          value={consent.delegation_pair_digest}
+        />
       {/if}
     {/if}
   </section>

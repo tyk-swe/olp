@@ -2,14 +2,19 @@
   import Button from '#lib/components/Button.svelte';
   import CheckField from '#lib/components/CheckField.svelte';
   import Dialog from '#lib/components/Dialog.svelte';
+  import EntityPicker from '#lib/components/EntityPicker.svelte';
   import FormActions from '#lib/components/FormActions.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
+  import FormField from '#lib/components/FormField.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
+  import { FIELDS } from '#lib/copy/glossary.js';
+  import { apiKeyOptions, routeSlugOptions } from '#lib/domain/options.js';
   import { untrack } from 'svelte';
   import { useQueryClient } from '@tanstack/svelte-query';
   import type { useMutation } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
+  import { hasChanges } from '#lib/editing/unsavedChanges.js';
   import { CAPTURE_PARTS, CAPTURE_REDACTOR_TYPES } from '#lib/management/enums.js';
   import type { components } from '#lib/management/schema.js';
   import ProjectScopeField from '#lib/domain/projects/ProjectScopeField.svelte';
@@ -44,7 +49,9 @@
   const id = $props.id();
   const includeErrorId = `${id}-include-error`;
   const client = useQueryClient();
+  const initial = capturePolicyDraft(untrack(() => editingPolicy));
   const draft = $state(capturePolicyDraft(untrack(() => editingPolicy)));
+  const dirty = $derived(hasChanges(initial, $state.snapshot(draft)));
   const eligibleRedactors = $derived(
     redactors.filter(
       (detector) =>
@@ -105,9 +112,9 @@
     if (!accepted) await focusFormError(form);
   }
 
-  function closeRequested() {
+  function handleClose() {
     if (!action.busy) action.reset();
-    return true;
+    onClose();
   }
 </script>
 
@@ -118,8 +125,10 @@
 <Dialog
   title={editingPolicy ? 'Edit capture policy' : 'New capture policy'}
   placement="side"
-  canClose={closeRequested}
-  {onClose}
+  {dirty}
+  busy={action.busy}
+  dismissOnBackdrop={false}
+  onClose={handleClose}
 >
   {#snippet children(close)}
     <form novalidate onsubmit={submit}>
@@ -131,13 +140,17 @@
             unassigned={canManageInstallation}
             disabled={!!editingPolicy}
           />
-          <InputField
-            label="Route"
-            error={action.fieldErrors.route}
-            placeholder="Optional route slug"
-            disabled={!!editingPolicy}
-            bind:value={draft.route}
-          />
+          <FormField label="Route" error={action.fieldErrors.route}>
+            {#snippet control(attributes)}
+              <EntityPicker
+                {...attributes}
+                source={routeSlugOptions}
+                emptyLabel="All routes"
+                disabled={!!editingPolicy}
+                bind:value={draft.route}
+              />
+            {/snippet}
+          </FormField>
           <SelectField
             label="Sink"
             error={action.fieldErrors.sink}
@@ -226,10 +239,21 @@
               </ul>
             {/if}
           </fieldset>
-          <InputField label="Key IDs" placeholder="Optional comma-separated UUIDs" bind:value={draft.keyIds} />
+          <FormField label="Key IDs">
+            {#snippet control(attributes)}
+              <EntityPicker
+                {...attributes}
+                multiple
+                source={apiKeyOptions}
+                emptyLabel="All API keys"
+                bind:value={draft.keyIds}
+              />
+            {/snippet}
+          </FormField>
           <InputField
-            label="End-user digests"
-            placeholder="Optional comma-separated digests"
+            label={FIELDS.endUserHashes.label}
+            placeholder={FIELDS.endUserHashes.placeholder}
+            hint={FIELDS.endUserHashes.hint}
             bind:value={draft.endUsers}
           />
           <InputField

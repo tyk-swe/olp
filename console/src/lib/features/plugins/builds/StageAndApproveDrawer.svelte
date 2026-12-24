@@ -2,6 +2,7 @@
   import { onMount, untrack } from 'svelte';
   import { createQuery } from '@tanstack/svelte-query';
   import Button from '#lib/components/Button.svelte';
+  import CodeBlock from '#lib/components/CodeBlock.svelte';
   import Dialog from '#lib/components/Dialog.svelte';
   import Advanced from '#lib/components/Advanced.svelte';
   import Callout from '#lib/components/Callout.svelte';
@@ -143,7 +144,7 @@
               </p>
             {/if}
             {#if job.logs && job.status !== 'ready'}<Advanced label="Stage logs (redacted)">
-                <pre class="pre-wrap">{job.logs}</pre>
+                <CodeBlock label="Stage logs" maxHeight="16rem">{job.logs}</CodeBlock>
               </Advanced>{/if}
             {#if job.status === 'failed' || job.status === 'expired'}
               <Callout tone="danger">{job.error_detail || 'Start a new staging job to try again.'}</Callout>
@@ -155,7 +156,7 @@
                 <Advanced label="Build details">
                   {#if job.bundle_digest}<p>Bundle SHA-256 <code>{job.bundle_digest}</code></p>{/if}
                   <ManifestTable manifest={job.manifest} previous={previous?.manifest} staged />
-                  {#if job.logs}<pre class="pre-wrap">{job.logs}</pre>{/if}
+                  {#if job.logs}<CodeBlock label="Build logs" maxHeight="16rem">{job.logs}</CodeBlock>{/if}
                 </Advanced>
                 {#if previous}<p>
                     Current access · {previous.egress_mode === 'public_https'
@@ -182,12 +183,7 @@
 </Dialog>
 
 <style>
-  code,
-  pre {
+  code {
     overflow-wrap: anywhere;
-  }
-  pre {
-    max-height: 16rem;
-    overflow: auto;
   }
 </style>

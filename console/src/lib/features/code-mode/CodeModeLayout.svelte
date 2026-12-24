@@ -46,18 +46,19 @@
     access.allows('POST /api/v1/code/accounts') && (access.globalScope || currentProject?.role === 'manager') === true
   );
 
-  function changeProject(event: Event) {
+  async function changeProject(event: Event) {
     const select = event.currentTarget as HTMLSelectElement;
-    if (select.value === projectId) return;
-    if (confirmDiscardChanges(draftDirty)) {
-      draftDirty = false;
-      if (requestedProject) {
-        void goto(resolve(`code-mode/activity?project_id=${select.value}`), { replace: true });
-      } else {
-        projectId = select.value;
-      }
-    } else {
+    const nextProjectId = select.value;
+    if (nextProjectId === projectId) return;
+    if (draftDirty) {
       select.value = projectId;
+      if (!(await confirmDiscardChanges(true))) return;
+    }
+    draftDirty = false;
+    if (requestedProject) {
+      void goto(resolve(`code-mode/activity?project_id=${nextProjectId}`), { replace: true });
+    } else {
+      projectId = nextProjectId;
     }
   }
 

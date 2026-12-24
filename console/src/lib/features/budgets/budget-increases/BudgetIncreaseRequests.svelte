@@ -9,6 +9,7 @@
   import { normalizeDecimal, validated, type Validation } from '#lib/editing/validation.js';
   import { useMutation } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
+  import { hasChanges } from '#lib/editing/unsavedChanges.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import {
     approveIncreaseRequest,
@@ -68,6 +69,8 @@
   const canReview = $derived(access.allows('POST /api/v1/budget-increase-requests/{request_id}/approve'));
   let creating = $state(false);
   const draft = $state(increaseRequestDraft());
+  let baseline = $state.raw(increaseRequestDraft());
+  const dirty = $derived(hasChanges(baseline, $state.snapshot(draft)));
   const refresh = async () => {
     await client.invalidateQueries({ queryKey: budgetIncreaseKeys.requestsRoot });
     await client.invalidateQueries({ queryKey: budgetIncreaseKeys.root });
@@ -115,14 +118,27 @@
   <div class="section-heading">
     <h2>Increase requests</h2>
     {#if canRequest}<div class="page-actions">
-        <Button variant={canCreate ? 'secondary' : 'primary'} onclick={() => (creating = true)}>
+        <Button
+          variant={canCreate ? 'secondary' : 'primary'}
+          onclick={() => {
+            baseline = $state.snapshot(draft);
+            creating = true;
+          }}
+        >
           Request increase
         </Button>
       </div>{/if}
   </div>
   {#if !creating}<FormErrorSummary message={decide.error} />{/if}
   {#if canRequest && creating}
-    <Dialog title="Request a budget increase" placement="side" onClose={() => (creating = false)}>
+    <Dialog
+      title="Request a budget increase"
+      placement="side"
+      {dirty}
+      busy={create.busy}
+      dismissOnBackdrop={false}
+      onClose={() => (creating = false)}
+    >
       {#snippet children(close)}
         <form class="stack" novalidate onsubmit={submit}>
           <FormErrorSummary message={create.error} />

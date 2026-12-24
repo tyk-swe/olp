@@ -3,6 +3,7 @@ import { flushSync, onDestroy } from 'svelte';
 import { SvelteURL } from 'svelte/reactivity';
 import { afterEach, expect, it, vi } from 'vitest';
 import { json, problem, routes, serve } from '#lib/session/test/transport.js';
+import { unsavedChangesPrompt } from '#lib/editing/unsavedChangesPrompt.svelte.js';
 import { eventually } from '#test/eventually.js';
 import { clickButton, findControl, mountWithState, setFieldValue } from '#test/mount.js';
 import ProjectPoliciesPage from './ProjectPoliciesPage.svelte';
@@ -38,6 +39,7 @@ vi.mock('$app/navigation', () => ({
 vi.mock('$app/paths', () => ({ resolve: (path: string) => (path.startsWith('/') ? path : `/${path}`) }));
 
 afterEach(() => {
+  unsavedChangesPrompt.current?.finish(false);
   nav.guards.clear();
   projectUrl.href = baseUrl;
 });
@@ -230,43 +232,48 @@ it('prompts before switching tabs when PublicationPanel, ProjectPolicyEditor, or
   publishCheckbox.click();
   flushSync();
 
-  const confirmDecline = vi.fn(() => false);
-  vi.stubGlobal('confirm', confirmDecline);
   expect(navigateTo(`/projects/${projectId}?tab=limits`)).toBe(false);
-  expect(confirmDecline).toHaveBeenCalledOnce();
+  expect(unsavedChangesPrompt.current?.title).toBe('Discard unsaved changes?');
+  unsavedChangesPrompt.current!.finish(false);
+  await Promise.resolve();
+  expect(unsavedChangesPrompt.current).toBeNull();
   expect(projectUrl.searchParams.get('tab')).toBe('models');
 
   // Dirty route groups ProjectPolicyEditor too; should still prompt only once
   setFieldValue(routeGroupsField, 'beta');
-  confirmDecline.mockClear();
   expect(navigateTo(`/projects/${projectId}?tab=end-users`)).toBe(false);
-  expect(confirmDecline).toHaveBeenCalledOnce();
+  expect(unsavedChangesPrompt.current?.title).toBe('Discard unsaved changes?');
+  unsavedChangesPrompt.current!.finish(false);
+  await Promise.resolve();
+  expect(unsavedChangesPrompt.current).toBeNull();
 
   // Revert PublicationPanel so only ProjectPolicyEditor is dirty; should still prompt
   publishCheckbox.click();
   flushSync();
-  confirmDecline.mockClear();
   expect(navigateTo(`/projects/${projectId}?tab=end-users`)).toBe(false);
-  expect(confirmDecline).toHaveBeenCalledOnce();
+  expect(unsavedChangesPrompt.current?.title).toBe('Discard unsaved changes?');
+  unsavedChangesPrompt.current!.finish(false);
+  await Promise.resolve();
+  expect(unsavedChangesPrompt.current).toBeNull();
 
   // Clicking the active tab again should not prompt
-  confirmDecline.mockClear();
   expect(navigateTo(`/projects/${projectId}?tab=models`)).toBe(true);
-  expect(confirmDecline).not.toHaveBeenCalled();
+  expect(unsavedChangesPrompt.current).toBeNull();
 
   // Confirm discarding edits to switch to Spending limits
-  const confirmAccept = vi.fn(() => true);
-  vi.stubGlobal('confirm', confirmAccept);
-  expect(navigateTo(`/projects/${projectId}?tab=limits`)).toBe(true);
-  expect(confirmAccept).toHaveBeenCalledOnce();
-  expect(projectUrl.searchParams.get('tab')).toBe('limits');
+  expect(navigateTo(`/projects/${projectId}?tab=limits`)).toBe(false);
+  expect(unsavedChangesPrompt.current?.title).toBe('Discard unsaved changes?');
+  unsavedChangesPrompt.current!.finish(true);
+  await eventually(() => expect(projectUrl.searchParams.get('tab')).toBe('limits'));
+  expect(unsavedChangesPrompt.current).toBeNull();
 
   // Dirty AggregateBudgetPanel and verify tab switch prompts and cancels
   const dailyBudget = await eventually(() => findControl(target, 'Daily cost limit (USD)', HTMLInputElement));
   setFieldValue(dailyBudget, '25');
-  confirmDecline.mockClear();
-  vi.stubGlobal('confirm', confirmDecline);
   expect(navigateTo(`/projects/${projectId}`)).toBe(false);
-  expect(confirmDecline).toHaveBeenCalledOnce();
+  expect(unsavedChangesPrompt.current?.title).toBe('Discard unsaved changes?');
+  unsavedChangesPrompt.current!.finish(false);
+  await Promise.resolve();
+  expect(unsavedChangesPrompt.current).toBeNull();
   expect(projectUrl.searchParams.get('tab')).toBe('limits');
 });

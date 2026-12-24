@@ -1,7 +1,10 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
-  import InputField from '#lib/components/InputField.svelte';
+  import EntityPicker from '#lib/components/EntityPicker.svelte';
+  import FormField from '#lib/components/FormField.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
+  import { SECTION_COPY, SECTIONS } from '#lib/copy/glossary.js';
+  import { apiKeyOptions } from '#lib/domain/options.js';
   import { emptyCursorHistory, resetCursor } from '#lib/listing/pagination.js';
   import { createQuery, keepPreviousData } from '@tanstack/svelte-query';
   import { stateTitle } from '#lib/format.js';
@@ -27,26 +30,35 @@
     resetCursor(pagination);
   }}
 >
-  <InputField label="API key UUID (optional)" bind:value={key} />
+  <FormField label="API key UUID (optional)">
+    {#snippet control(attributes)}
+      <EntityPicker {...attributes} source={apiKeyOptions} emptyLabel="All API keys" bind:value={key} />
+    {/snippet}
+  </FormField>
   <Button type="submit">Filter</Button>
 </form>
 <QueryTable
   query={exposure}
   rows={exposure.data?.items}
   key={(value) => value.id}
-  label="Provisional exposure"
-  loading="Loading exposure…"
-  emptyTitle="No execution debit records"
-  emptyText="Provisional and observed execution debits appear here once agent tool or model runs execute."
+  label={SECTIONS.pendingAgentSpend}
+  loading={SECTION_COPY.pendingAgentSpend.loading}
+  emptyTitle={SECTION_COPY.pendingAgentSpend.emptyTitle}
+  emptyText="Pending and observed agent spend appears here once agent tool or model runs execute."
   columns={[
     'Dispatch / API key',
     'State',
     'Currency',
     'Provisional cost / charge',
     'Observed cost / charge',
-    'Bound violation'
+    SECTION_COPY.pendingAgentSpend.limitExceededColumn
   ]}
-  pages={{ state: pagination, next: exposure.data?.nextCursor, label: 'Provisional exposure pages', refresh: true }}
+  pages={{
+    state: pagination,
+    next: exposure.data?.nextCursor,
+    label: SECTION_COPY.pendingAgentSpend.pagesLabel,
+    refresh: true
+  }}
 >
   {#snippet row(value)}
     <td>

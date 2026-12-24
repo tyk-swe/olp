@@ -2,13 +2,20 @@ import { resolve } from '$app/paths';
 import type { Path } from '$app/types';
 import type { IconName } from '#lib/components/icons.js';
 import type { TabLink } from '#lib/components/tabLinks.js';
+import { SECTIONS } from '#lib/copy/glossary.js';
 import type { ManagementRoute } from '#lib/management/requirements.js';
 
 export type NavigationLeaf = TabLink & { readonly route?: ManagementRoute };
 
 export type NavigationItem = NavigationLeaf & { readonly icon: IconName; readonly tabs?: readonly NavigationLeaf[] };
 
-export type NavigationSection = { readonly label: string; readonly items: readonly NavigationItem[] };
+export type NavigationSection = {
+  readonly id: string;
+  readonly label: string;
+  readonly defaultExpanded?: boolean;
+  readonly optional?: boolean;
+  readonly items: readonly NavigationItem[];
+};
 
 type ItemOptions = { readonly route?: ManagementRoute; readonly tabs?: readonly NavigationLeaf[] };
 
@@ -46,7 +53,9 @@ export const PROFILE: NavigationItem = item('Your profile', 'settings/profile', 
 
 export const NAVIGATION_SECTIONS: readonly NavigationSection[] = [
   {
-    label: 'Build',
+    id: 'gateway',
+    label: 'Gateway',
+    defaultExpanded: true,
     items: [
       item('Providers', 'providers', 'provider', { route: 'GET /api/v1/providers' }),
       item('Models', 'models', 'model', {
@@ -66,43 +75,70 @@ export const NAVIGATION_SECTIONS: readonly NavigationSection[] = [
           tab('Try it', 'guardrails/try', 'POST /api/v1/guardrails/evaluate')
         ]
       }),
-      item('Code mode', 'code-mode', 'code', {
-        tabs: [
-          tab('Routes', 'code-mode', 'GET /api/v1/code/routes'),
-          tab('Accounts', 'code-mode/accounts', 'GET /api/v1/code/accounts'),
-          tab('Pools', 'code-mode/pools', 'GET /api/v1/code/pools'),
-          tab('Budgets', 'code-mode/budgets', 'GET /api/v1/code/budgets'),
-          tab('Activity', 'code-mode/activity', 'GET /api/v1/code/attempts')
-        ]
-      }),
       item('Plugins', 'plugins', 'plugin', { route: 'GET /api/v1/plugins' })
     ]
   },
   {
-    label: 'Agents',
+    id: 'observe',
+    label: 'Observe',
+    defaultExpanded: true,
     items: [
-      item('Agents and tools', 'agents', 'agent', {
+      item('Requests', 'requests', 'request', { route: 'GET /api/v1/requests' }),
+      item('Health', 'health', 'health', { route: 'GET /api/v1/health/ready' }),
+      item('Audit log', 'audit', 'audit', { route: 'GET /api/v1/audit' }),
+      item('Notifications', 'notifications', 'bell', {
         tabs: [
-          tab('Toolsets', 'agents/toolsets', 'GET /api/v1/toolsets'),
-          tab('Agents', 'agents/definitions', 'GET /api/v1/agents'),
-          tab('Prompts', 'agents/prompts', 'GET /api/v1/prompts')
+          tab('Destinations', 'notifications/destinations', 'GET /api/v1/notifications/destinations'),
+          tab('Rules', 'notifications/rules', 'GET /api/v1/notifications/rules'),
+          tab('Delivery log', 'notifications/deliveries', 'GET /api/v1/notifications/deliveries')
         ]
       }),
-      item('MCP servers', 'mcp-servers', 'server', { route: 'GET /api/v1/mcp-servers' }),
-      item('Activity', 'activity', 'activity', {
+      item('Exports', 'exports', 'export', {
         tabs: [
-          tab('Runs', 'activity/runs', 'GET /api/v1/agent-runs'),
-          tab('Tool calls', 'activity/tool-calls', 'GET /api/v1/mcp-tool-calls'),
-          tab('Agent-to-agent tasks', 'activity/tasks', 'GET /api/v1/a2a-tasks'),
-          tab('Delegations', 'activity/delegations', 'GET /api/v1/agent-delegations')
+          tab(SECTIONS.telemetryExports, 'exports/telemetry', 'GET /api/v1/observability/sinks'),
+          tab('Prompt capture', 'exports/capture', 'GET /api/v1/observability/capture-policies'),
+          tab('Signed usage records', 'exports/signed', 'GET /api/v1/sinks')
         ]
       }),
-      item('Investigations', 'investigations', 'search', { route: 'GET /api/v1/investigations' }),
-      item('My connections', 'agents/grants', 'link', { route: 'GET /api/v1/mcp-user-grants' })
+      item('Media jobs', 'media-jobs', 'media', { route: 'GET /api/v1/media-jobs' }),
+      item('Provider resources', 'provider-resources', 'box', { route: 'GET /api/v1/provider-resources' })
     ]
   },
   {
+    id: 'spend',
+    label: 'Spend',
+    defaultExpanded: true,
+    items: [
+      item('Usage', 'usage', 'usage', {
+        tabs: [
+          tab('Summary', 'usage', 'GET /api/v1/usage/summary'),
+          tab('Routing savings', 'usage/routing', 'GET /api/v1/usage/selector-savings'),
+          tab('Reconciliation', 'usage/reconciliation', 'GET /api/v1/usage/reconciliation'),
+          tab('Cost calculator', 'usage/calculator', 'POST /api/v1/pricing/quote')
+        ]
+      }),
+      item('Budgets', 'budgets', 'wallet', {
+        tabs: [
+          tab('Installation limit', 'budgets/limit', 'GET /api/v1/budgets/installation'),
+          tab('Budget groups', 'budgets/groups', 'GET /api/v1/budget-groups'),
+          tab('Increase requests', 'budgets/increases', 'GET /api/v1/budget-increases'),
+          tab(SECTIONS.pendingAgentSpend, 'budgets/exposure', 'GET /api/v1/execution-debits')
+        ]
+      }),
+      item('Pricing', 'pricing', 'tag', {
+        tabs: [
+          tab('Price lists', 'pricing/sources', 'GET /api/v1/pricing/sources'),
+          tab('Discounts', 'pricing/discounts', 'GET /api/v1/pricing/discounts'),
+          tab('Rate cards', 'pricing/rate-cards', 'GET /api/v1/rate-cards'),
+          tab('Price changes', 'pricing/revisions', 'GET /api/v1/pricing/revisions')
+        ]
+      })
+    ]
+  },
+  {
+    id: 'access',
     label: 'Access',
+    defaultExpanded: false,
     items: [
       item('API keys', 'keys', 'key', { route: 'GET /api/v1/api-keys' }),
       item('Projects', 'projects', 'folder', { route: 'GET /api/v1/project-memberships' }),
@@ -125,56 +161,38 @@ export const NAVIGATION_SECTIONS: readonly NavigationSection[] = [
     ]
   },
   {
-    label: 'Spend',
+    id: 'agents-code',
+    label: 'Agents & Code mode',
+    defaultExpanded: true,
+    optional: true,
     items: [
-      item('Usage', 'usage', 'usage', {
+      item('Agents and tools', 'agents', 'agent', {
         tabs: [
-          tab('Summary', 'usage', 'GET /api/v1/usage/summary'),
-          tab('Routing savings', 'usage/routing', 'GET /api/v1/usage/selector-savings'),
-          tab('Reconciliation', 'usage/reconciliation', 'GET /api/v1/usage/reconciliation'),
-          tab('Cost calculator', 'usage/calculator', 'POST /api/v1/pricing/quote')
+          tab('Toolsets', 'agents/toolsets', 'GET /api/v1/toolsets'),
+          tab('Agents', 'agents/definitions', 'GET /api/v1/agents'),
+          tab('Prompts', 'agents/prompts', 'GET /api/v1/prompts')
         ]
       }),
-      item('Budgets', 'budgets', 'wallet', {
+      item('MCP servers', 'mcp-servers', 'server', { route: 'GET /api/v1/mcp-servers' }),
+      item('Activity', 'activity', 'activity', {
         tabs: [
-          tab('Installation limit', 'budgets/limit', 'GET /api/v1/budgets/installation'),
-          tab('Budget groups', 'budgets/groups', 'GET /api/v1/budget-groups'),
-          tab('Increase requests', 'budgets/increases', 'GET /api/v1/budget-increases'),
-          tab('Pending agent spend', 'budgets/exposure', 'GET /api/v1/execution-debits')
+          tab('Runs', 'activity/runs', 'GET /api/v1/agent-runs'),
+          tab('Tool calls', 'activity/tool-calls', 'GET /api/v1/mcp-tool-calls'),
+          tab(SECTIONS.agentToAgentTasks, 'activity/tasks', 'GET /api/v1/a2a-tasks'),
+          tab('Delegations', 'activity/delegations', 'GET /api/v1/agent-delegations')
         ]
       }),
-      item('Pricing', 'pricing', 'tag', {
+      item('Investigations', 'investigations', 'search', { route: 'GET /api/v1/investigations' }),
+      item('My connections', 'agents/grants', 'link', { route: 'GET /api/v1/mcp-user-grants' }),
+      item('Code mode', 'code-mode', 'code', {
         tabs: [
-          tab('Price lists', 'pricing/sources', 'GET /api/v1/pricing/sources'),
-          tab('Discounts', 'pricing/discounts', 'GET /api/v1/pricing/discounts'),
-          tab('Rate cards', 'pricing/rate-cards', 'GET /api/v1/rate-cards'),
-          tab('Price changes', 'pricing/revisions', 'GET /api/v1/pricing/revisions')
+          tab('Routes', 'code-mode', 'GET /api/v1/code/routes'),
+          tab('Accounts', 'code-mode/accounts', 'GET /api/v1/code/accounts'),
+          tab('Pools', 'code-mode/pools', 'GET /api/v1/code/pools'),
+          tab('Budgets', 'code-mode/budgets', 'GET /api/v1/code/budgets'),
+          tab('Activity', 'code-mode/activity', 'GET /api/v1/code/attempts')
         ]
       })
-    ]
-  },
-  {
-    label: 'Observe',
-    items: [
-      item('Requests', 'requests', 'request', { route: 'GET /api/v1/requests' }),
-      item('Media jobs', 'media-jobs', 'media', { route: 'GET /api/v1/media-jobs' }),
-      item('Provider resources', 'provider-resources', 'box', { route: 'GET /api/v1/provider-resources' }),
-      item('Notifications', 'notifications', 'bell', {
-        tabs: [
-          tab('Destinations', 'notifications/destinations', 'GET /api/v1/notifications/destinations'),
-          tab('Rules', 'notifications/rules', 'GET /api/v1/notifications/rules'),
-          tab('Delivery log', 'notifications/deliveries', 'GET /api/v1/notifications/deliveries')
-        ]
-      }),
-      item('Exports', 'exports', 'export', {
-        tabs: [
-          tab('Telemetry', 'exports/telemetry', 'GET /api/v1/observability/sinks'),
-          tab('Prompt capture', 'exports/capture', 'GET /api/v1/observability/capture-policies'),
-          tab('Signed usage records', 'exports/signed', 'GET /api/v1/sinks')
-        ]
-      }),
-      item('Health', 'health', 'health', { route: 'GET /api/v1/health/ready' }),
-      item('Audit log', 'audit', 'audit', { route: 'GET /api/v1/audit' })
     ]
   }
 ];

@@ -6,6 +6,7 @@
   import QueryError from '#lib/components/QueryError.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import { useAction } from '#lib/editing/action.svelte.js';
+  import { guardUnsavedChanges } from '#lib/editing/unsavedChanges.js';
   import { formProblem } from '#lib/editing/validation.js';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { useQueryClient } from '@tanstack/svelte-query';
@@ -22,18 +23,23 @@
   let logo = $state('');
   let accent = $state('');
   let etag = $state('');
+  let saved = $state.raw<{ name: string; logo: string; accent: string } | null>(null);
   const saveAction = useAction();
   const readAction = useAction();
   const busy = $derived(saveAction.busy || readAction.busy);
   const error = $derived(saveAction.error || readAction.error);
   const canUpdateBranding = $derived(access.allows('PUT /api/v1/branding'));
   const editable = $derived(canUpdateBranding && !busy && !!etag);
+  const dirty = $derived(saved !== null && (name !== saved.name || logo !== saved.logo || accent !== saved.accent));
+
+  guardUnsavedChanges(() => dirty);
 
   function load(branding: Branding) {
     name = branding.name;
     logo = branding.logo;
     accent = branding.accent;
     etag = branding.etag;
+    saved = { name: branding.name, logo: branding.logo, accent: branding.accent };
   }
 
   $effect(() => {

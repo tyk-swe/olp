@@ -1,5 +1,6 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
+  import CodeBlock from '#lib/components/CodeBlock.svelte';
   import ConfirmAction from '#lib/components/ConfirmAction.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
@@ -55,7 +56,7 @@
     />
   {/if}
 </div>
-{#if inspected}<pre class="code-block">{JSON.stringify(inspected, null, 2)}</pre>{/if}
+{#if inspected}<CodeBlock label="Pinned policy revision">{JSON.stringify(inspected, null, 2)}</CodeBlock>{/if}
 {#if access.allows('PUT /api/v1/guardrail-attachments/{attachment_id}')}
   <div class="filter-bar">
     <SelectField

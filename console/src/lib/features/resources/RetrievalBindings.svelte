@@ -1,5 +1,6 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
+  import CodeBlock from '#lib/components/CodeBlock.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import ConflictNotice from '#lib/components/ConflictNotice.svelte';
   import InputField from '#lib/components/InputField.svelte';
@@ -193,8 +194,7 @@
   {#if busy}<p class="inline-status" role="status">Waiting for the binding operation…</p>{/if}
   <FormErrorSummary message={error} />
   {#if inspected}
-    <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard focus enables scrolling the complete revision.) -->
-    <pre class="code-block" aria-label="Retrieval binding revision" tabindex="0">{inspected}</pre>
+    <CodeBlock label="Retrieval binding revision">{inspected}</CodeBlock>
   {/if}
 </section>
 

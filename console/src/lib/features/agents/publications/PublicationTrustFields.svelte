@@ -1,8 +1,11 @@
 <script lang="ts">
   import CheckField from '#lib/components/CheckField.svelte';
+  import EntityPicker from '#lib/components/EntityPicker.svelte';
+  import FormField from '#lib/components/FormField.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
-  import TextareaField from '#lib/components/TextareaField.svelte';
+  import { FIELDS } from '#lib/copy/glossary.js';
+  import { pricingRevisionOptions, routeRevisionOptions, toolsetRevisionOptions } from '#lib/domain/options.js';
   import type { PublicationForm } from './form.js';
 
   let {
@@ -25,8 +28,25 @@
 <div class="form-grid">
   <SelectField label="Protocol contract" options={protocolLabels} bind:value={form.protocol} />
   <InputField label="Approved endpoint" type="url" required disabled={!canTrust} bind:value={form.endpoint} />
-  <InputField label="Reviewed agent-card SHA-256" full required disabled={!canTrust} bind:value={form.cardDigest} />
-  <InputField label="Pricing revision UUID" required bind:value={form.pricingRevision} />
+  <InputField
+    label={FIELDS.agentCardHash.label}
+    hint={FIELDS.agentCardHash.hint}
+    full
+    required
+    disabled={!canTrust}
+    bind:value={form.cardDigest}
+  />
+  <FormField label={FIELDS.pricingRevisionId.label} hint={FIELDS.pricingRevisionId.hint}>
+    {#snippet control(attributes)}
+      <EntityPicker
+        {...attributes}
+        source={pricingRevisionOptions}
+        emptyLabel="Choose a pricing revision"
+        required
+        bind:value={form.pricingRevision}
+      />
+    {/snippet}
+  </FormField>
   <InputField label="Finite maximum cost" required bind:value={form.maxCost} />
   <InputField
     label="Price per message"
@@ -54,8 +74,30 @@
     hint="Max 3600s."
     bind:value={form.taskDeadlineSeconds}
   />
-  <TextareaField label="Pinned toolset revision UUIDs" full bind:value={form.toolsetRevisions} />
-  <TextareaField label="Pinned route revision UUIDs" full bind:value={form.routeRevisions} />
+  <FormField label="Pinned toolset revision UUIDs" full>
+    {#snippet control(attributes)}
+      <EntityPicker
+        {...attributes}
+        multiple
+        delimiter="newline"
+        source={toolsetRevisionOptions}
+        emptyLabel="Choose published toolset revisions"
+        bind:value={form.toolsetRevisions}
+      />
+    {/snippet}
+  </FormField>
+  <FormField label="Pinned route revision UUIDs" full>
+    {#snippet control(attributes)}
+      <EntityPicker
+        {...attributes}
+        multiple
+        delimiter="newline"
+        source={routeRevisionOptions}
+        emptyLabel="Choose route revisions"
+        bind:value={form.routeRevisions}
+      />
+    {/snippet}
+  </FormField>
   <InputField
     label="Replacement bearer credential"
     full

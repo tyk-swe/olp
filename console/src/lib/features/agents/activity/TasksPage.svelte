@@ -1,5 +1,6 @@
 <script lang="ts">
   import QueryTable from '#lib/components/QueryTable.svelte';
+  import { SECTION_COPY, SECTIONS } from '#lib/copy/glossary.js';
   import { emptyCursorHistory, resetCursor } from '#lib/listing/pagination.js';
   import { formatDate, stateTitle } from '#lib/format.js';
   import { resolve } from '$app/paths';
@@ -25,12 +26,17 @@
   query={tasks}
   rows={tasks.data?.items}
   key={(task) => task.id}
-  label="A2A tasks"
-  loading="Loading tasks…"
-  emptyTitle="No tasks in this view"
+  label={SECTIONS.agentToAgentTasks}
+  loading={SECTION_COPY.agentToAgentTasks.loading}
+  emptyTitle={SECTION_COPY.agentToAgentTasks.emptyTitle}
   emptyText="Agent-to-agent tasks will appear here once workloads start delegating work."
   columns={['Task', 'Project', 'State', 'Callbacks', 'Started']}
-  pages={{ state: pagination, next: tasks.data?.nextCursor, label: 'Task pages', refresh: true }}
+  pages={{
+    state: pagination,
+    next: tasks.data?.nextCursor,
+    label: SECTION_COPY.agentToAgentTasks.pagesLabel,
+    refresh: true
+  }}
 >
   {#snippet row(task)}
     <td><a class="table-link" href={resolve(`activity/tasks/${task.id}`)}><code>{task.id}</code></a></td>

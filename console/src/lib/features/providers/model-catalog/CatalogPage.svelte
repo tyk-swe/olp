@@ -6,6 +6,7 @@
   import { routeQueries } from '#lib/domain/routes/api.js';
   import { ApiProblem } from '#lib/management/http.js';
   import { formatInteger, stateLabel, stateTitle } from '#lib/format.js';
+  import CodeBlock from '#lib/components/CodeBlock.svelte';
   import CopyButton from '#lib/components/CopyButton.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
@@ -122,12 +123,7 @@
             <div class="copy">
               <CopyButton value={sample.code} label="Copy {sample.sdk} example" />
             </div>
-            <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard focus enables scrolling the complete example.) -->
-            <pre
-              class="code-block"
-              role="region"
-              aria-label={`${model.id}: ${sample.sdk} ${sample.operation} SDK example`}
-              tabindex="0"><code>{sample.code}</code></pre>
+            <CodeBlock label={`${model.id}: ${sample.sdk} ${sample.operation} SDK example`} code={sample.code} />
           </details>
         {/each}
       </article>
@@ -193,7 +189,7 @@
     gap: var(--space-tight);
     margin-block: 0.75rem;
   }
-  pre {
+  .sample :global(.code-block) {
     max-width: 100%;
   }
   @media (max-width: 40rem) {

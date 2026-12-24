@@ -1,5 +1,6 @@
 <script lang="ts">
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
+  import CodeBlock from '#lib/components/CodeBlock.svelte';
   import Dialog from '#lib/components/Dialog.svelte';
   import Button from '#lib/components/Button.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
@@ -35,8 +36,8 @@
   const current = $derived(detail.data ?? null);
   const canEdit = $derived(access.allows('PUT /api/v1/mcp-servers/{server_id}'));
 
-  function select(id: string) {
-    if (!confirmDiscardChanges(editor?.isDirty() ?? false)) return;
+  async function select(id: string) {
+    if (editor?.isDirty() && !(await confirmDiscardChanges(true))) return;
     selected = id;
     editorVersion += 1;
     editorOpen = true;
@@ -117,7 +118,8 @@
     title={current ? current.name : 'New MCP server'}
     placement="side"
     size="wide"
-    canClose={() => confirmDiscardChanges(editor?.isDirty() ?? false)}
+    dirty={editor?.isDirty() ?? false}
+    dismissOnBackdrop={false}
     onClose={() => {
       editorOpen = false;
       selected = '';
@@ -126,7 +128,7 @@
     {#if current}
       <details class="stack-card">
         <summary>Certified tool catalog</summary>
-        <pre class="code-block">{JSON.stringify(current.catalog, null, 2)}</pre>
+        <CodeBlock label="Certified tool catalog">{JSON.stringify(current.catalog, null, 2)}</CodeBlock>
       </details>
     {/if}
     {#if current && !current.retired_at && current.transport !== 'stdio' && access.allows('POST /api/v1/mcp-servers/{server_id}/catalog-preview')}

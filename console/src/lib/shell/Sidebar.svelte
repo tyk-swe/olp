@@ -1,6 +1,8 @@
 <script lang="ts">
   import { page } from '$app/state';
+  import { tick } from 'svelte';
   import type { SessionUser } from '#lib/session/api.js';
+  import { useServiceCapabilities } from '#lib/session/serviceCapabilities.svelte.js';
   import InstallationSwitcher from '#lib/shell/installations/InstallationSwitcher.svelte';
   import Button from '#lib/components/Button.svelte';
   import Menu from '#lib/components/Menu.svelte';
@@ -11,35 +13,63 @@
   import { stateTitle } from '#lib/format.js';
   import { isApplePlatform } from '#lib/platform.js';
   import ThemeToggle from '#lib/shell/theme/ThemeToggle.svelte';
-  import { owningItem, visibleItem, visibleSections, type VisibleItem } from '#lib/shell/navigation.js';
+  import {
+    hiddenOptionalSections,
+    owningItem,
+    sectionForItem,
+    visibleItem,
+    visibleSections,
+    type VisibleItem,
+    type VisibleSection
+  } from '#lib/shell/navigation.js';
   import { OVERVIEW, PLAYGROUND, PROFILE, SETTINGS } from '#lib/shell/navigationTree.js';
+  import { useSidebarState } from '#lib/shell/sidebarState.svelte.js';
 
   let {
     user,
     signingOut,
     onSignOut,
     onSearch,
-    onNavigate = () => {}
+    onNavigate = () => {},
+    sidebarState = useSidebarState()
   }: {
     user: SessionUser;
     signingOut: boolean;
     onSignOut: () => void;
     onSearch: () => void;
     onNavigate?: () => void;
+    sidebarState?: ReturnType<typeof useSidebarState>;
   } = $props();
 
+  const id = $props.id();
   const branding = useBranding();
-  const sections = $derived(visibleSections(user));
+  const services = useServiceCapabilities();
+
+  const capabilityVisibility = $derived({
+    agentsActive: services.agentsActive,
+    codeModeActive: services.codeModeActive
+  });
+  const sections = $derived(visibleSections(user, capabilityVisibility));
+  const optionalSections = $derived(hiddenOptionalSections(user, capabilityVisibility));
   const pinned = $derived(
     [OVERVIEW, PLAYGROUND].map((item) => visibleItem(item, user)).filter((item): item is VisibleItem => item !== null)
   );
   const settings = $derived(visibleItem(SETTINGS, user));
   const current = $derived(owningItem(page.url.pathname));
+  const currentSection = $derived(sectionForItem(current));
   let navigation = $state<HTMLElement>();
 
   $effect(() => {
+    if (!currentSection) return;
+    if (currentSection.optional) sidebarState.revealOptional();
+    sidebarState.expand(currentSection.id);
+  });
+
+  $effect(() => {
     if (!current) return;
-    navigation?.querySelector('[aria-current="page"]')?.scrollIntoView?.({ block: 'nearest' });
+    void tick().then(() => {
+      navigation?.querySelector('[aria-current="page"]')?.scrollIntoView?.({ block: 'nearest' });
+    });
   });
   const isMac = isApplePlatform();
 </script>
@@ -52,10 +82,33 @@
       aria-current={current === entry.item ? 'page' : undefined}
       onclick={onNavigate}
     >
-      <NavIcon name={entry.item.icon} size={16} />
+      <NavIcon name={entry.item.icon} size={15} />
       <span>{entry.item.label}</span>
     </a>
   </li>
+{/snippet}
+
+{#snippet sectionGroup(section: VisibleSection)}
+  {@const expanded = sidebarState.isExpanded(section)}
+  {@const listId = `${id}-section-${section.id}`}
+  <div class="nav-section">
+    <h2>
+      <button
+        type="button"
+        class="section-toggle"
+        class:collapsed={!expanded}
+        aria-expanded={expanded}
+        aria-controls={listId}
+        onclick={() => sidebarState.toggle(section)}
+      >
+        <span>{section.label}</span>
+        <NavIcon name="chevron" size={14} />
+      </button>
+    </h2>
+    <ul id={listId} hidden={!expanded}>
+      {#each section.items as entry (entry.item.href)}{@render link(entry)}{/each}
+    </ul>
+  </div>
 {/snippet}
 
 <div class="sidebar">
@@ -71,15 +124,36 @@
   </Button>
 
   <nav aria-label="Primary" bind:this={navigation}>
-    <ul>
+    <ul class="pinned">
       {#each pinned as entry (entry.item.href)}{@render link(entry)}{/each}
     </ul>
-    {#each sections as section (section.label)}
-      <h2>{section.label}</h2>
-      <ul>
-        {#each section.items as entry (entry.item.href)}{@render link(entry)}{/each}
-      </ul>
+    {#each sections as section (section.id)}
+      {@render sectionGroup(section)}
     {/each}
+    {#if optionalSections.length}
+      {@const optionalId = `${id}-optional-modules`}
+      <div class="more-modules">
+        <button
+          type="button"
+          class="more-toggle"
+          class:open={sidebarState.moreModulesOpen}
+          aria-expanded={sidebarState.moreModulesOpen}
+          aria-controls={optionalId}
+          onclick={() => sidebarState.toggleMoreModules()}
+        >
+          <NavIcon name="plus" size={14} />
+          <span class="more-copy">
+            <strong>More modules</strong>
+            <small>Agents, Code mode</small>
+          </span>
+        </button>
+        <div id={optionalId} hidden={!sidebarState.moreModulesOpen}>
+          {#each optionalSections as section (section.id)}
+            {@render sectionGroup(section)}
+          {/each}
+        </div>
+      </div>
+    {/if}
   </nav>
 
   <div class="footer">
@@ -128,8 +202,8 @@
     display: flex;
     height: 100%;
     flex-direction: column;
-    gap: 0.875rem;
-    padding: 0.875rem 0.75rem 0.75rem;
+    gap: 0.5rem;
+    padding: 0.75rem;
   }
   .identity {
     display: flex;
@@ -162,27 +236,94 @@
     min-height: 0;
     flex: 1;
     margin: 0 -0.75rem;
-    padding: 0.125rem 0.75rem 0.75rem;
+    padding: 0.125rem 0.75rem 0.5rem;
     overflow-y: auto;
     scrollbar-width: thin;
   }
+  .nav-section {
+    margin-top: 0.4375rem;
+  }
   h2 {
-    margin: 1.25rem 0 0.375rem;
-    padding: 0 0.625rem;
+    margin: 0;
+  }
+  .section-toggle {
+    display: flex;
+    width: 100%;
+    min-height: 1.5rem;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.375rem;
+    padding: 0.125rem 0.625rem;
+    border-radius: var(--radius-item);
     color: var(--foreground-subtle);
+    font-size: 0.6875rem;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+  }
+  .section-toggle :global(.icon) {
+    flex: none;
+    transition: transform var(--duration-press) var(--ease-out);
+  }
+  .section-toggle.collapsed :global(.icon) {
+    transform: rotate(-90deg);
+  }
+  .more-modules {
+    margin-top: 0.625rem;
+    padding-top: 0.5rem;
+    border-top: 1px solid var(--border-hairline);
+  }
+  .more-toggle {
+    display: flex;
+    width: 100%;
+    align-items: flex-start;
+    gap: 0.5rem;
+    padding: 0.25rem 0.625rem;
+    border-radius: var(--radius-item);
+    color: var(--foreground-muted);
+    text-align: left;
+  }
+  .more-toggle :global(.icon) {
+    flex: none;
+    margin-top: 0.1875rem;
+    color: var(--foreground-subtle);
+    transition: transform var(--duration-press) var(--ease-out);
+  }
+  .more-toggle.open :global(.icon) {
+    transform: rotate(45deg);
+  }
+  .more-copy {
+    display: grid;
+    min-width: 0;
+    line-height: 1.3;
+  }
+  .more-copy strong {
+    color: var(--foreground);
     font-size: var(--text-caption);
-    font-weight: 550;
+    font-weight: 500;
+  }
+  .more-copy small {
+    color: var(--foreground-subtle);
+    font-size: 0.6875rem;
+    font-weight: 400;
   }
   ul {
     display: grid;
     gap: 1px;
   }
+  ul[hidden],
+  [hidden] {
+    display: none;
+  }
+  .pinned li a {
+    min-height: 1.75rem;
+  }
   li a,
   .person {
     display: flex;
-    min-height: 1.875rem;
+    min-height: 1.5625rem;
     align-items: center;
-    gap: 0.625rem;
+    gap: 0.5rem;
     padding: 0 0.625rem;
     border-radius: var(--radius-item);
     color: var(--foreground);
@@ -195,7 +336,9 @@
   }
   @media (hover: hover) {
     li a:hover,
-    .person:hover {
+    .person:hover,
+    .section-toggle:hover,
+    .more-toggle:hover {
       background: color-mix(in srgb, var(--foreground) 4%, transparent);
       color: var(--foreground);
     }
@@ -212,8 +355,8 @@
   }
   .footer {
     display: grid;
-    gap: 0.5rem;
-    padding-top: 0.625rem;
+    gap: 0.375rem;
+    padding-top: 0.5rem;
     border-top: 1px solid var(--border);
   }
   .account {
@@ -223,7 +366,7 @@
   }
   .person {
     min-width: 0;
-    min-height: 2.75rem;
+    min-height: 2.5rem;
     flex: 1;
   }
   .avatar {
@@ -267,6 +410,7 @@
     gap: 0.375rem;
   }
   .utilities li a {
+    min-height: 1.75rem;
     padding: 0 0.375rem;
     gap: 0.375rem;
   }
@@ -282,6 +426,8 @@
   }
   @media (pointer: coarse) {
     li a,
+    .section-toggle,
+    .more-toggle,
     .sidebar :global(.search) {
       min-height: var(--control-height-touch);
     }

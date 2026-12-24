@@ -8,6 +8,8 @@ import type { RouteActivation, RouteDraft } from '#lib/features/routes/api.js';
 import { routeKeys } from '#lib/domain/routes/api.js';
 import { toasts } from '#lib/components/toasts.svelte.js';
 import { emptyBehavior } from './routeBehavior.js';
+import RouteDraftEditor from './RouteDraftEditor.svelte';
+import RouteResilienceEditor from './RouteResilienceEditor.svelte';
 import { RouteDraftEditorState } from './routeDraftEditor.svelte.js';
 
 vi.mock('$app/navigation', () => ({ beforeNavigate: vi.fn(), goto: vi.fn() }));
@@ -167,6 +169,136 @@ describe('route draft editor', () => {
     expect(activate).toHaveBeenCalledOnce();
     expect(activate.mock.calls[0][0].body).toBeNull();
     expect(lastToast()).toContain('revision 3');
+    expect(toasts.items.at(-1)?.action).toEqual({ label: 'Test in Playground', href: '/playground?route=example' });
+  });
+
+  it('clones an active route with a -copy slug suffix and hydrated settings', async () => {
+    const source = {
+      id: 'source-route',
+      etag: 'etag-source',
+      slug: 'gpt-4o-prod',
+      state: 'active',
+      project_id: 'proj-1',
+      project_name: 'Customer Support',
+      revision_count: 2,
+      created_at: '2026-01-01T00:00:00Z',
+      retired_at: null,
+      retired_by: null,
+      latest_revision: {
+        ...draft,
+        id: 'rev-2',
+        revision: 2,
+        activated_at: '2026-01-02T00:00:00Z',
+        overall_timeout_ms: 45000,
+        max_attempts: 4
+      }
+    };
+    serve(routes({ 'GET /api/v1/routes/source-route': source, 'GET /api/v1/provider-models': { items: [] } }), [
+      'read',
+      'configure'
+    ]);
+
+    const { value: state } = mountState(() => new RouteDraftEditorState('', false, '', 'source-route'));
+    await eventually(() => expect(state.slug).toBe('gpt-4o-prod-copy'));
+    expect(state.isNew).toBe(true);
+    expect(state.projectId).toBe('proj-1');
+    expect(state.overallTimeoutMs).toBe(45000);
+    expect(state.maxAttempts).toBe(4);
+    expect(state.targets).toMatchObject([{ providerModelId: 'model-id' }]);
+    expect(state.sync.dirty).toBe(false);
+  });
+
+  it.each(['missing', 'retired'] as const)(
+    'shows QueryError without crashing the new route form when clone points to a %s route',
+    async (kind) => {
+      serve(
+        routes({
+          'GET /api/v1/routes/bad-clone':
+            kind === 'missing'
+              ? () => problem(404, 'Route not found')
+              : {
+                  id: 'bad-clone',
+                  etag: 'etag-retired',
+                  slug: 'legacy',
+                  state: 'retired',
+                  project_id: null,
+                  project_name: null,
+                  revision_count: 1,
+                  created_at: '2026-01-01T00:00:00Z',
+                  retired_at: '2026-01-02T00:00:00Z',
+                  retired_by: 'owner',
+                  latest_revision: { ...draft, id: 'rev-1', revision: 1, activated_at: '2026-01-01T00:00:00Z' }
+                },
+          'GET /api/v1/provider-models': { items: [] },
+          'GET /api/v1/project-memberships': { items: [] }
+        }),
+        ['read', 'configure']
+      );
+
+      const { target } = mountWithState(RouteDraftEditor, { cloneId: 'bad-clone' });
+      await eventually(() => expect(target.textContent).toContain('Could not load route to clone'));
+      expect(target.querySelector('form')).not.toBeNull();
+    }
+  );
+
+  it('shows Test in Playground header link for active published routes', async () => {
+    serve(
+      routes({
+        'GET /api/v1/routes/active-route': {
+          id: 'active-route',
+          etag: 'etag-1',
+          slug: 'gpt-4o-prod',
+          state: 'active',
+          project_id: null,
+          project_name: null,
+          revision_count: 1,
+          created_at: '2026-01-01T00:00:00Z',
+          retired_at: null,
+          retired_by: null,
+          latest_revision: { ...draft, id: 'rev-1', revision: 1, activated_at: '2026-01-01T00:00:00Z' }
+        },
+        'GET /api/v1/provider-models': { items: [] }
+      }),
+      ['read', 'configure']
+    );
+
+    const { target } = mountWithState(RouteDraftEditor, { routeId: 'active-route' });
+    await eventually(() =>
+      expect(target.querySelector('a[href$="/playground?route=gpt-4o-prod"]')?.textContent?.trim()).toBe(
+        'Test in Playground'
+      )
+    );
+  });
+
+  it('suggests active routes in the fallback datalist excluding the current route slug', async () => {
+    serve(
+      routes({
+        'GET /api/v1/routes': {
+          items: [
+            { id: 'r1', slug: 'current-slug', state: 'active' },
+            { id: 'r2', slug: 'backup-primary', state: 'active' },
+            { id: 'r3', slug: 'retired-backup', state: 'retired' },
+            { id: 'r4', slug: 'backup-secondary', state: 'active' }
+          ]
+        },
+        'GET /api/v1/provider-models': { items: [] }
+      }),
+      ['read', 'configure']
+    );
+
+    const { value: state } = mountState(() => new RouteDraftEditorState());
+    state.slug = 'current-slug';
+    state.behavior.fallbacks.push({ route: '', on: ['exhausted'] });
+    const { target } = mountWithState(RouteResilienceEditor, { editor: state });
+
+    await eventually(() => {
+      const options = [...target.querySelectorAll<HTMLOptionElement>('#fallback-route-suggestions option')].map(
+        (opt) => opt.value
+      );
+      expect(options).toEqual(['backup-primary', 'backup-secondary']);
+    });
+    const fallbackInput = target.querySelector<HTMLInputElement>('input[list="fallback-route-suggestions"]');
+    expect(fallbackInput).not.toBeNull();
   });
 });
 

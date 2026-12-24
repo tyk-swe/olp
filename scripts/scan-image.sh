@@ -68,4 +68,4 @@ if (( status != 0 )); then
   done
 fi
 printf 'Scanned %s and %s build inventories.\n' "$image" "$count"
-exit "$status"
+(( status == 0 )) || exit "$status"

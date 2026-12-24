@@ -7,6 +7,7 @@
   import InputField from '#lib/components/InputField.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import { focusFormError } from '#lib/editing/focusError.js';
+  import { hasChanges } from '#lib/editing/unsavedChanges.js';
   import type { FieldErrors } from '#lib/editing/validation.js';
   import type { ManagementTokenScope } from '#lib/features/identity/tokens/api.js';
   import type { Project } from '#lib/domain/projects/api.js';
@@ -17,7 +18,8 @@
     error,
     errors,
     projects,
-    onSubmit
+    onSubmit,
+    onDirtyChange
   }: {
     submitting: boolean;
     error: string;
@@ -30,6 +32,7 @@
       refetch: () => Promise<unknown>;
     };
     onSubmit: (draft: TokenDraft) => Promise<boolean>;
+    onDirtyChange?: (dirty: boolean) => void;
   } = $props();
 
   const expiryChoices = [
@@ -56,7 +59,10 @@
   const scopes = Object.keys(scopeLabels) as ManagementTokenScope[];
 
   const id = $props.id();
+  const initial = newTokenDraft();
   let draft = $state(newTokenDraft());
+  const dirty = $derived(hasChanges(initial, $state.snapshot(draft)));
+  $effect(() => onDirtyChange?.(dirty));
 
   function reported(field: 'scopes' | 'projectIds') {
     return errors[field] ? { 'aria-invalid': 'true' as const, 'aria-describedby': `${id}-${field}` } : {};

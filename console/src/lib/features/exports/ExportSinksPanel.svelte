@@ -4,6 +4,7 @@
   import EmptyState from '#lib/components/EmptyState.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import ScrollTable from '#lib/components/ScrollTable.svelte';
+  import { SECTION_COPY, SECTIONS } from '#lib/copy/glossary.js';
   import { confirmAction } from '#lib/components/confirm.js';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
@@ -138,29 +139,33 @@
 
 {#if canManageInstallation || canManageProjects}
   <div class="toolbar">
-    <div class="page-actions"><Button variant="primary" onclick={() => openEditor(null)}>New sink</Button></div>
+    <div class="page-actions">
+      <Button variant="primary" onclick={() => openEditor(null)}>{SECTION_COPY.telemetryExports.createButton}</Button>
+    </div>
   </div>
 {/if}
 
 <QueryView
   query={sinks}
-  loading="Loading sinks…"
+  loading={SECTION_COPY.telemetryExports.loading}
   updating={sinks.isFetching}
-  errorTitle="Sinks are unavailable."
+  errorTitle={SECTION_COPY.telemetryExports.errorTitle}
   keepOnRefreshError
   emptyWhen={!sinks.data?.length}
 >
   {#snippet empty()}
-    <EmptyState title="No telemetry sinks yet">
-      Configure an export sink to stream usage, audit, or capture telemetry to an external destination.
+    <EmptyState title={SECTION_COPY.telemetryExports.emptyTitle}>
+      Configure a telemetry export to stream usage, audit, or capture records to an external destination.
       {#snippet action()}
         {#if canManageInstallation || canManageProjects}
-          <Button variant="primary" onclick={() => openEditor(null)}>New sink</Button>
+          <Button variant="primary" onclick={() => openEditor(null)}>
+            {SECTION_COPY.telemetryExports.createButton}
+          </Button>
         {/if}
       {/snippet}
     </EmptyState>
   {/snippet}
-  <ScrollTable label="Export sinks" busy={sinks.isFetching}>
+  <ScrollTable label={SECTIONS.telemetryExports} busy={sinks.isFetching}>
     <table class="data-table">
       <caption class="sr-only">Export sinks</caption>
       <thead>

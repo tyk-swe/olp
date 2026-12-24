@@ -1,5 +1,6 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
+  import CodeBlock from '#lib/components/CodeBlock.svelte';
   import ScrollTable from '#lib/components/ScrollTable.svelte';
   import { stringifyNativeJSON } from '#lib/nativeJson.js';
   import { downloadBlob } from '#lib/download.js';
@@ -84,7 +85,7 @@
   {/if}
   <details>
     <summary>Native result JSON</summary>
-    <pre class="code-block" data-testid="native-operation-result">{raw}</pre>
+    <CodeBlock label="Native result JSON" class="native-json" data-testid="native-operation-result">{raw}</CodeBlock>
     <Button small onclick={download}>Download native result JSON</Button>
   </details>
 </div>
@@ -101,13 +102,13 @@
   details {
     min-width: 0;
   }
-  details > * + * {
+  details > :global(* + *) {
     margin-top: 0.75rem;
   }
   .data-table {
     table-layout: fixed;
   }
-  pre {
+  .operation-result :global(.native-json) {
     white-space: pre;
   }
 </style>

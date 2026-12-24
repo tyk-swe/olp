@@ -6,6 +6,7 @@
   import { retryQuery } from '#lib/management/http.js';
   import '../app.css';
   import Toaster from '#lib/components/Toaster.svelte';
+  import UnsavedChangesHost from '#lib/editing/UnsavedChangesHost.svelte';
   import MFAConfirmationHost from '#lib/features/identity/mfa/MFAConfirmationHost.svelte';
   import { pageTransition } from '#lib/shell/pageTransition.js';
 
@@ -42,5 +43,6 @@
 <QueryClientProvider client={queryClient}>
   {@render children()}
   <MFAConfirmationHost />
+  <UnsavedChangesHost />
   <Toaster />
 </QueryClientProvider>

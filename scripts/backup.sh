@@ -10,13 +10,13 @@ output=${1:-backups}
 mkdir -p "$output"
 partial=$(mktemp -d "$output/.olp-backup-XXXXXX")
 backup="$partial/olp-$(date -u +%Y%m%dT%H%M%SZ).dump"
-snapshot_pid=
+coproc_pid=
 cleanup() {
   local status=$?
   trap - EXIT INT TERM
-  if [[ -n $snapshot_pid ]]; then
-    kill "$snapshot_pid" 2>/dev/null || true
-    wait "$snapshot_pid" 2>/dev/null || true
+  if [[ -n $coproc_pid ]]; then
+    kill "$coproc_pid" 2>/dev/null || true
+    wait "$coproc_pid" 2>/dev/null || true
   fi
   rm -rf -- "$partial"
   exit "$status"
@@ -26,7 +26,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 coproc SNAPSHOT { PGOPTIONS="${PGOPTIONS:-} -c statement_timeout=${deadline}s -c idle_in_transaction_session_timeout=${deadline}s" exec psql "$OLP_DATABASE_URL" -X -qAt -F '|' -v ON_ERROR_STOP=1; }
-snapshot_pid=$SNAPSHOT_PID
+coproc_pid=$SNAPSHOT_PID
 read_fd=${SNAPSHOT[0]}
 write_fd=${SNAPSHOT[1]}
 printf '%s\n' \
@@ -48,8 +48,8 @@ timeout --kill-after=5s "${deadline}s" pg_dump "$OLP_DATABASE_URL" --format=cust
   --no-owner --no-privileges --snapshot="$snapshot" --file="$backup"
 printf '%s\n' 'COMMIT;' >&"$write_fd"
 exec {write_fd}>&-
-wait "$snapshot_pid"
-snapshot_pid=
+wait "$coproc_pid"
+coproc_pid=
 checksum=$(sha256sum < "$backup")
 checksum=${checksum%% *}
 jq -n --arg checksum "$checksum" --arg server "$server" --arg installation "$installation" \

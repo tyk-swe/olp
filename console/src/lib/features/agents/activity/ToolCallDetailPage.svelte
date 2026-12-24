@@ -1,5 +1,6 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
+  import CodeBlock from '#lib/components/CodeBlock.svelte';
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
@@ -73,7 +74,7 @@
     <p class="section">
       Outcome <span class="badge">{stateTitle(call.data.status)}</span>
     </p>
-    <pre class="code-block">{JSON.stringify(call.data, null, 2)}</pre>
+    <CodeBlock label="Tool call details">{JSON.stringify(call.data, null, 2)}</CodeBlock>
     {#if call.data.status === 'outcome_unknown' && access.allows('POST /api/v1/mcp-tool-calls/{call_id}/resolve')}
       <form novalidate class="card form-card" onsubmit={submit}>
         <h2>Resolve reserved amounts</h2>

@@ -41,6 +41,7 @@
       [item.display_name, item.upstream_model].some((value) => value.toLowerCase().includes(query))
     )
   );
+  const readOnly = $derived(!selection && !toggle);
   async function add(event: SubmitEvent) {
     event.preventDefault();
     const form = event.currentTarget;
@@ -77,7 +78,12 @@
         <span class="muted">{selection.size} selected</span>
       {/if}
     </div>
-    <ul>
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard focus enables scrolling the read-only model list.) -->
+    <ul
+      tabindex={readOnly ? 0 : undefined}
+      role={readOnly ? 'region' : undefined}
+      aria-label={readOnly ? 'Provider models' : undefined}
+    >
       {#each visible as item (item.id)}
         <li>
           {#if selection}
@@ -143,6 +149,10 @@
   ul {
     max-height: 45vh;
     overflow: auto;
+  }
+  ul:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
   }
   li {
     display: flex;

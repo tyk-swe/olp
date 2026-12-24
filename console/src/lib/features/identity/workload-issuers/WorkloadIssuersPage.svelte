@@ -6,6 +6,7 @@
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { useMutation } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
+  import { hasChanges } from '#lib/editing/unsavedChanges.js';
   import QueryTable from '#lib/components/QueryTable.svelte';
   import { listIssuers, saveIssuer, issuerInput, type Issuer, type IssuerWrite } from './api';
   import { issuerDraft, validateIssuer, type IssuerField } from './issuerDraft';
@@ -28,7 +29,9 @@
   let editing = $state<Issuer>();
   let opened = $state(false);
   let draft = $state(issuerDraft());
+  let baseline = $state.raw(issuerDraft());
   let pending = $state<IssuerWrite>();
+  const dirty = $derived(hasChanges(baseline, $state.snapshot(draft)));
   const saveWrite = useMutation<IssuerField>();
   const disableWrite = useMutation();
   const busy = $derived(saveWrite.busy || disableWrite.busy);
@@ -36,6 +39,7 @@
   function open(value?: Issuer) {
     editing = value;
     draft = issuerDraft(value);
+    baseline = issuerDraft(value);
     pending = undefined;
     saveWrite.reset();
     disableWrite.dismiss();
@@ -157,39 +161,36 @@
     title={editing ? `Edit ${editing.name}` : 'New workload issuer'}
     placement="side"
     size="wide"
+    {dirty}
+    {busy}
+    dismissOnBackdrop={false}
     onClose={() => {
       opened = false;
       pending = undefined;
     }}
   >
-    <form novalidate onsubmit={submit}>
-      <IssuerFields
-        bind:draft
-        existing={Boolean(editing)}
-        disabled={!editable || busy || Boolean(pending)}
-        errors={saveWrite.fieldErrors}
-      />
-      {#if pending}<Callout>
-          The submitted configuration is locked for a safe retry. Reopen the issuer to change it.
-        </Callout>{/if}
-      <FormErrorSummary message={saveWrite.error} />
-      <FormActions
-        submit={pending ? 'Retry save' : 'Save workload issuer'}
-        busyLabel="Saving…"
-        busy={saveWrite.busy}
-        disabled={disableWrite.busy || !editable}
-      >
-        <Button
-          disabled={busy}
-          onclick={() => {
-            opened = false;
-            pending = undefined;
-          }}
+    {#snippet children(close)}
+      <form novalidate onsubmit={submit}>
+        <IssuerFields
+          bind:draft
+          existing={Boolean(editing)}
+          disabled={!editable || busy || Boolean(pending)}
+          errors={saveWrite.fieldErrors}
+        />
+        {#if pending}<Callout>
+            The submitted configuration is locked for a safe retry. Reopen the issuer to change it.
+          </Callout>{/if}
+        <FormErrorSummary message={saveWrite.error} />
+        <FormActions
+          submit={pending ? 'Retry save' : 'Save workload issuer'}
+          busyLabel="Saving…"
+          busy={saveWrite.busy}
+          disabled={disableWrite.busy || !editable}
         >
-          Close editor
-        </Button>
-      </FormActions>
-    </form>
+          <Button disabled={busy} onclick={close}>Close editor</Button>
+        </FormActions>
+      </form>
+    {/snippet}
   </Dialog>
 {/if}
 

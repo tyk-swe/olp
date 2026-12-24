@@ -1,10 +1,13 @@
 <script lang="ts">
   import { createQuery, keepPreviousData } from '@tanstack/svelte-query';
   import Button from '#lib/components/Button.svelte';
+  import EntityPicker from '#lib/components/EntityPicker.svelte';
+  import FormField from '#lib/components/FormField.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
+  import { apiKeyOptions, providerOptions, routeSlugOptions } from '#lib/domain/options.js';
   import { formatDate, stateLabel, stateTitle } from '#lib/format.js';
   import { emptyCursorHistory, resetCursor } from '#lib/listing/pagination.js';
   import { PROVIDER_RESOURCE_KINDS } from '#lib/management/enums.js';
@@ -84,10 +87,22 @@
     options={PROVIDER_RESOURCE_KINDS.map((value) => ({ value, label: stateTitle(value) }))}
     bind:value={kind}
   />
-  <InputField label="Route" placeholder="All routes" bind:value={route} />
+  <FormField label="Route">
+    {#snippet control(attributes)}
+      <EntityPicker {...attributes} source={routeSlugOptions} emptyLabel="All routes" bind:value={route} />
+    {/snippet}
+  </FormField>
   <InputField label="State" placeholder="All states" bind:value={resourceState} />
-  <InputField label="API key ID" class="mono" placeholder="All keys" bind:value={apiKeyId} />
-  <InputField label="Provider ID" class="mono" placeholder="All providers" bind:value={providerId} />
+  <FormField label="API key">
+    {#snippet control(attributes)}
+      <EntityPicker {...attributes} source={apiKeyOptions} emptyLabel="All keys" bind:value={apiKeyId} />
+    {/snippet}
+  </FormField>
+  <FormField label="Provider">
+    {#snippet control(attributes)}
+      <EntityPicker {...attributes} source={providerOptions} emptyLabel="All providers" bind:value={providerId} />
+    {/snippet}
+  </FormField>
   <div class="form-actions">
     <Button type="submit">Apply filters</Button><Button variant="quiet" onclick={clear}>Clear</Button>
   </div>

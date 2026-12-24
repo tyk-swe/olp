@@ -8,12 +8,15 @@
   import InputField from '#lib/components/InputField.svelte';
   import KeyValueField from '#lib/components/KeyValueField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
+  import { FIELDS, SECRETS, SECTION_COPY } from '#lib/copy/glossary.js';
   import { untrack } from 'svelte';
   import { useQueryClient } from '@tanstack/svelte-query';
   import type { useMutation } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
+  import { hasChanges } from '#lib/editing/unsavedChanges.js';
   import ProjectScopeField from '#lib/domain/projects/ProjectScopeField.svelte';
-  import { type ProjectMembership, projectOptions } from '#lib/domain/projects/api.js';
+  import { type ProjectMembership } from '#lib/domain/projects/api.js';
+  import { projectOptions, routeSlugOptions } from '#lib/domain/options.js';
   import { createExportSink, updateExportSink, type ExportSink } from './api';
   import { exportSinkDraft, validateExportSink, type ExportSinkField } from './exportSinkDraft';
   import { observabilityKeys } from './api';
@@ -49,7 +52,9 @@
   const id = $props.id();
   const streamsErrorId = `${id}-streams-error`;
   const client = useQueryClient();
+  const initial = exportSinkDraft(untrack(() => editingSink));
   const draft = $state(exportSinkDraft(untrack(() => editingSink)));
+  const dirty = $derived(hasChanges(initial, $state.snapshot(draft)));
   const typeOptions = (Object.keys(sinkTypeFormats) as ExportSink['type'][]).map((value) => ({
     value,
     label: sinkTypeLabels[value] ?? value
@@ -104,13 +109,20 @@
     if (!accepted) await focusFormError(form);
   }
 
-  function closeRequested() {
+  function handleClose() {
     if (!action.busy) action.reset();
-    return true;
+    onClose();
   }
 </script>
 
-<Dialog title={editingSink ? 'Edit sink' : 'New telemetry sink'} placement="side" canClose={closeRequested} {onClose}>
+<Dialog
+  title={editingSink ? SECTION_COPY.telemetryExports.editDialogTitle : SECTION_COPY.telemetryExports.createDialogTitle}
+  placement="side"
+  {dirty}
+  busy={action.busy}
+  dismissOnBackdrop={false}
+  onClose={handleClose}
+>
   {#snippet children(close)}
     <form novalidate onsubmit={submit}>
       <fieldset disabled={action.busy}>
@@ -182,7 +194,16 @@
               />
             {/snippet}
           </FormField>
-          <InputField label="Route filter" placeholder="Optional route slug" bind:value={draft.filterRoute} />
+          <FormField label="Route filter">
+            {#snippet control(attributes)}
+              <EntityPicker
+                {...attributes}
+                source={routeSlugOptions}
+                bind:value={draft.filterRoute}
+                emptyLabel="All routes"
+              />
+            {/snippet}
+          </FormField>
           {#if outcomeVisible}
             <SelectField
               label="Outcome filter"
@@ -207,14 +228,14 @@
               label="Credential fields"
               jsonLabel="Credential JSON"
               hint={editingSink
-                ? 'Optional replacement; leave blank to keep the current credential.'
-                : 'Optional sealed credential fields.'}
+                ? `${SECRETS.credentialJsonReplacePlaceholder}. ${SECRETS.writeOnlyHint}`
+                : SECRETS.writeOnlyHint}
               keyPlaceholder="token"
               valuePlaceholder="Enter secret value"
               template={'{\n  "token": ""\n}'}
               jsonPlaceholder={editingSink
-                ? 'Optional replacement, blank keeps the current one'
-                : 'Optional sealed credential object'}
+                ? SECRETS.credentialJsonReplacePlaceholder
+                : SECRETS.credentialJsonPlaceholder}
               error={action.fieldErrors.credential}
               bind:value={draft.credential}
             />
@@ -224,22 +245,23 @@
           {/if}
           {#if draft.delivery.format === 'csv_gzip'}
             <SelectField
-              label="FOCUS cost basis"
+              label={FIELDS.focusCostBasis.label}
               options={costBasisOptions}
               disabled={!!editingSink}
-              hint={editingSink ? 'Cost basis cannot change after creation.' : undefined}
+              hint={editingSink ? FIELDS.focusCostBasis.lockedHint : FIELDS.focusCostBasis.hint}
               bind:value={draft.delivery.focusCostBasis}
             />
             <InputField
-              label="FOCUS start date"
+              label={FIELDS.focusStartDate.label}
               type="date"
-              hint="Optional; must be within retained window."
+              hint={FIELDS.focusStartDate.hint}
               bind:value={draft.delivery.focusStartDate}
             />
           {:else if draft.delivery.format === 'cloudevents'}
             <InputField
-              label="CloudEvents source"
-              placeholder="https://example.com/olp"
+              label={FIELDS.cloudEventsSource.label}
+              placeholder={FIELDS.cloudEventsSource.placeholder}
+              hint={FIELDS.cloudEventsSource.hint}
               bind:value={draft.delivery.ceSource}
             />
           {:else if draft.delivery.format === 'stripe'}
