@@ -3,6 +3,7 @@
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import Button from '#lib/components/Button.svelte';
   import { useAction } from '#lib/editing/action.svelte.js';
+  import { guardUnsavedChanges } from '#lib/editing/unsavedChanges.js';
   import { projectKeys } from '#lib/domain/projects/api.js';
   import { formProblem, type Validation } from '#lib/editing/validation.js';
   import { untrack, type Component, type Snippet } from 'svelte';
@@ -43,6 +44,8 @@
   let etag = $state('');
   let loaded = $state('');
   const action = useAction();
+  const dirty = $derived(Boolean(etag) && editable && JSON.stringify(toInput(form)) !== loaded);
+  guardUnsavedChanges(() => dirty, { includeSearch: true });
 
   function load(value: Doc) {
     form = toForm(value);
