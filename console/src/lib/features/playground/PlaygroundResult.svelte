@@ -1,6 +1,7 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
+  import CodeBlock from '#lib/components/CodeBlock.svelte';
   import CopyButton from '#lib/components/CopyButton.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
@@ -40,7 +41,7 @@
       <h3>{title}</h3>
       <CopyButton {value} ariaLabel={`Copy ${title.toLowerCase()}`} class="button button-quiet button-sm" />
     </div>
-    <pre class="code-block" data-testid={testId}>{value}</pre>
+    <CodeBlock label={title} maxHeight="28rem" data-testid={testId}>{value}</CodeBlock>
   </div>
 {/snippet}
 
@@ -225,7 +226,7 @@
       {#if active.nativeUsageRaw}
         <details>
           <summary>Native provider usage categories</summary>
-          <pre class="code-block">{active.nativeUsageRaw}</pre>
+          <CodeBlock label="Native usage" maxHeight="28rem">{active.nativeUsageRaw}</CodeBlock>
         </details>
       {/if}
       {#if calls.length}
@@ -238,7 +239,7 @@
               </div>
               <details>
                 <summary>Arguments</summary>
-                <pre class="code-block">{call.function.arguments}</pre>
+                <CodeBlock label="Tool call arguments" maxHeight="28rem">{call.function.arguments}</CodeBlock>
               </details>
               <TextareaField
                 label={`Result for call ${index + 1}`}
@@ -293,9 +294,6 @@
   }
   .output-head {
     margin-bottom: 0.5rem;
-  }
-  pre {
-    max-height: 28rem;
   }
   .branches {
     display: flex;

@@ -2,6 +2,7 @@
   import type { Snippet } from 'svelte';
   import Button from '#lib/components/Button.svelte';
   import CheckField from '#lib/components/CheckField.svelte';
+  import CodeBlock from '#lib/components/CodeBlock.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import PublicationPromptFields from './PublicationPromptFields.svelte';
@@ -147,7 +148,7 @@
         <p class="section-help">
           Digest: <code>{inspected.digest}</code>, labels: {inspected.labels.join(', ') || 'none'}
         </p>
-        <pre class="code-block">{JSON.stringify(inspected.definition, null, 2)}</pre>
+        <CodeBlock label="Inspected revision definition">{JSON.stringify(inspected.definition, null, 2)}</CodeBlock>
       {/if}
     </div>
     <div class="stack">

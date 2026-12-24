@@ -1,5 +1,6 @@
 <script lang="ts">
   import { createQuery } from '@tanstack/svelte-query';
+  import CodeBlock from '#lib/components/CodeBlock.svelte';
   import Dialog from '#lib/components/Dialog.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import Button from '#lib/components/Button.svelte';
@@ -23,18 +24,10 @@
         <BlockedOrigins {runner} events={logs.data.blocked_origins} />
         {#if logs.data.truncated}<p>Showing the most recent output.</p>{/if}
         <h3>Standard output</h3>
-        <pre class="pre-wrap">{logs.data.stdout || 'No output'}</pre>
+        <CodeBlock label="Standard output" maxHeight="24rem">{logs.data.stdout || 'No output'}</CodeBlock>
         <h3>Standard error</h3>
-        <pre class="pre-wrap">{logs.data.stderr || 'No errors'}</pre>
+        <CodeBlock label="Standard error" maxHeight="24rem">{logs.data.stderr || 'No errors'}</CodeBlock>
       {/if}
     </QueryView>
   </div>
 </Dialog>
-
-<style>
-  pre {
-    overflow: auto;
-    overflow-wrap: anywhere;
-    max-height: 24rem;
-  }
-</style>

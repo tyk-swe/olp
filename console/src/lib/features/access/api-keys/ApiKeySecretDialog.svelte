@@ -17,6 +17,7 @@
   import { readResult } from '#lib/editing/result.js';
   import type { ApiKeySecret } from '#lib/features/access/api-keys/api.js';
   import Callout from '#lib/components/Callout.svelte';
+  import CodeBlock from '#lib/components/CodeBlock.svelte';
   import CopyButton from '#lib/components/CopyButton.svelte';
   import SecretDialog from '#lib/components/SecretDialog.svelte';
   import SegmentedRadioGroup from '#lib/components/SegmentedRadioGroup.svelte';
@@ -156,8 +157,7 @@
             onChange={selectSdk}
           />
         {/if}
-        <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard focus enables scrolling the complete snippet.) -->
-        <pre class="code-block" tabindex="0" aria-label="{SDK_TABS[sdk.sdk]} example"><code>{snippet}</code></pre>
+        <CodeBlock label={`${SDK_TABS[sdk.sdk]} example`} code={snippet} />
         {#if testMessage && testedExample === currentExample}
           <Callout tone={testState === 'failed' ? 'danger' : 'success'}>
             {testMessage}
@@ -233,10 +233,6 @@
   h3 {
     font-size: var(--text-body);
     font-weight: 600;
-  }
-
-  pre {
-    margin: 0;
   }
 
   .form-actions {

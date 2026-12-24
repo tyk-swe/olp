@@ -5,6 +5,7 @@
   import Advanced from '#lib/components/Advanced.svelte';
   import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
+  import CodeBlock from '#lib/components/CodeBlock.svelte';
   import CopyButton from '#lib/components/CopyButton.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import SegmentedRadioGroup from '#lib/components/SegmentedRadioGroup.svelte';
@@ -184,21 +185,20 @@
           <span>Quick apply with OLP CLI</span>
           <CopyButton value={codexCliCommand} label="Copy command" copiedLabel="Copied" />
         </div>
-        <pre><code>{codexCliCommand}</code></pre>
+        <CodeBlock label="Quick apply with OLP CLI" maxHeight="24rem" code={codexCliCommand} />
       </div>
     {/if}
 
     {#snippet manual()}
+      {@const manualLabel = config.file
+        ? `${config.file} (${config.format.toUpperCase()})`
+        : `Shell environment (${config.format.toUpperCase()})`}
       <div class="code-panel">
         <div class="code-header">
-          <span>
-            {config.file
-              ? `${config.file} (${config.format.toUpperCase()})`
-              : `Shell environment (${config.format.toUpperCase()})`}
-          </span>
+          <span>{manualLabel}</span>
           <CopyButton value={config.configuration} label="Copy" copiedLabel="Copied" />
         </div>
-        <pre><code>{config.configuration}</code></pre>
+        <CodeBlock label={manualLabel} maxHeight="24rem" code={config.configuration} />
       </div>
     {/snippet}
     {#if config.instructions}
@@ -211,12 +211,13 @@
     {/if}
 
     {#each config.additional_files ?? [] as file (file.file)}
+      {@const fileLabel = `${file.file} (${file.format.toUpperCase()})`}
       <div class="code-panel">
         <div class="code-header">
-          <span>{file.file} ({file.format.toUpperCase()})</span>
+          <span>{fileLabel}</span>
           <CopyButton value={file.configuration} label={`Copy ${file.file}`} copiedLabel="Copied" />
         </div>
-        <pre><code>{file.configuration}</code></pre>
+        <CodeBlock label={fileLabel} maxHeight="24rem" code={file.configuration} />
       </div>
     {/each}
 
@@ -297,7 +298,6 @@
   }
 
   .code-panel {
-    overflow: hidden;
     border: 1px solid var(--border);
     border-radius: var(--radius-card);
     background: var(--code-bg);
@@ -310,19 +310,19 @@
     gap: 0.75rem;
     padding: 0.5rem 0.75rem;
     border-bottom: 1px solid var(--border-hairline);
+    border-radius: var(--radius-card) var(--radius-card) 0 0;
     background: var(--surface);
     font-size: var(--text-caption);
     font-weight: 500;
   }
 
-  pre {
+  .code-panel :global(.code-block) {
     margin: 0;
     padding: 0.875rem;
-    max-height: 24rem;
-    overflow: auto;
-    font-family: var(--font-mono);
-    font-size: var(--text-control-sm);
+    border: 0;
+    border-radius: 0 0 var(--radius-card) var(--radius-card);
     line-height: 1.5;
+    white-space: pre;
   }
 
   .notes-list {

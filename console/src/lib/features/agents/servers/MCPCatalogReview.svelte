@@ -1,5 +1,6 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
+  import CodeBlock from '#lib/components/CodeBlock.svelte';
   import { useQueryClient } from '@tanstack/svelte-query';
   import { useAction, useMutation } from '#lib/editing/action.svelte.js';
   import { stateLabel } from '#lib/format.js';
@@ -77,7 +78,7 @@
         <details>
           <summary><code>{tool.name}</code></summary>
           <p>{tool.description}</p>
-          <pre class="code-block">{schema(tool.input_schema)}</pre>
+          <CodeBlock label={`Input schema for added tool ${tool.name}`}>{schema(tool.input_schema)}</CodeBlock>
         </details>
       {/each}
     {/if}
@@ -87,7 +88,7 @@
         <details>
           <summary><code>{tool.name}</code></summary>
           <p>{tool.description}</p>
-          <pre class="code-block">{schema(tool.input_schema)}</pre>
+          <CodeBlock label={`Input schema for removed tool ${tool.name}`}>{schema(tool.input_schema)}</CodeBlock>
         </details>
       {/each}
     {/if}
@@ -102,9 +103,9 @@
           <p>Certified description: {tool.saved_description}</p>
           <p>Live description: {tool.discovered_description}</p>
           <p>Certified input schema</p>
-          <pre class="code-block">{schema(tool.saved_input_schema)}</pre>
+          <CodeBlock label={`Certified input schema for ${tool.name}`}>{schema(tool.saved_input_schema)}</CodeBlock>
           <p>Live input schema</p>
-          <pre class="code-block">{schema(tool.discovered_input_schema)}</pre>
+          <CodeBlock label={`Live input schema for ${tool.name}`}>{schema(tool.discovered_input_schema)}</CodeBlock>
         </details>
       {/each}
     {/if}
