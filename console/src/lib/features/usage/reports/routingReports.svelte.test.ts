@@ -68,6 +68,80 @@ it('keeps the shown routing rows while changed filters are loading', async () =>
   expect(row()).toContain('0 / 5');
 });
 
+it('formats routing savings headings, selector labels, currency amounts, and shadow measurements', async () => {
+  serve(
+    (request) => {
+      const path = new URL(request.url).pathname;
+      if (path.endsWith('selector-savings')) {
+        return json({
+          currency: 'USD',
+          items: [
+            {
+              route: 'chat-default',
+              selector: 'lowest_cost',
+              attempts: 1200,
+              compared_attempts: 1000,
+              estimated_cost: '12.34',
+              baseline_cost: '20.5',
+              savings: '8.16'
+            }
+          ]
+        });
+      }
+      if (path.endsWith('shadow-experiments')) {
+        return json({
+          currency: 'USD',
+          items: [
+            {
+              route: 'chat-default',
+              provider_id: 'prov-1',
+              upstream_model: 'gpt-4o',
+              pairs: 1500,
+              primary: {
+                successes: 1490,
+                mean_latency_ms: 1234.6,
+                mean_first_byte_ms: 250.2,
+                input_tokens: '125000',
+                output_tokens: '42000',
+                estimated_cost: '18.5',
+                unpriced_requests: 0
+              },
+              shadow: {
+                successes: 1480,
+                mean_latency_ms: null,
+                mean_first_byte_ms: 300,
+                input_tokens: '125000',
+                output_tokens: '41500',
+                estimated_cost: '9.25',
+                unpriced_requests: 12
+              }
+            }
+          ]
+        });
+      }
+      return json({ items: [] });
+    },
+    ['read', 'usage']
+  );
+
+  const { target } = mountWithState(RoutingReportsPage);
+  await eventually(() => expect(target.textContent).toContain('$12.34'));
+
+  expect(target.querySelector('#selector-savings')?.textContent?.trim()).toBe('Routing savings');
+  const savingsCells = [...target.querySelectorAll('table')[0].querySelectorAll('tbody td')].map((cell) =>
+    cell.textContent?.trim()
+  );
+  expect(savingsCells).toEqual(['chat-default', 'Lowest cost', '1,000 / 1,200', '$12.34', '$20.50', '$8.16']);
+
+  const shadowText = target.querySelectorAll('table')[1].textContent ?? '';
+  expect(shadowText).toContain('1,490');
+  expect(shadowText).toContain('1,235');
+  expect(shadowText).toContain('125,000');
+  expect(shadowText).toContain('$18.50');
+  expect(shadowText).toContain('$9.25');
+  expect(shadowText).toContain('Unavailable');
+});
+
 it.each([
   ['Input tokens', '12.5'],
   ['Output tokens', '-1'],

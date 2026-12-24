@@ -9,6 +9,7 @@
   import InputField from '#lib/components/InputField.svelte';
   import CheckField from '#lib/components/CheckField.svelte';
   import FormActions from '#lib/components/FormActions.svelte';
+  import { FIELDS } from '#lib/copy/glossary.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import { stateLabel } from '#lib/format.js';
   import { SIGNED_SINK_STREAMS } from '#lib/management/enums.js';
@@ -79,7 +80,7 @@
       bind:value={draft.destination}
     />
     <fieldset class="form-field full">
-      <legend>Streams, maximum four</legend>
+      <legend>{FIELDS.signedRecordStreams.label}</legend>
       {#each SIGNED_SINK_STREAMS as stream (stream)}<label class="check-field">
           <input
             type="checkbox"

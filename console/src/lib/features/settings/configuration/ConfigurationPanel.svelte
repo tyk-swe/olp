@@ -7,6 +7,7 @@
   import JsonField from '#lib/components/JsonField.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
   import TextareaField from '#lib/components/TextareaField.svelte';
+  import { FIELDS, SECTION_COPY, SECTIONS } from '#lib/copy/glossary.js';
   import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
   import { useAction, useMutation } from '#lib/editing/action.svelte.js';
   import { formProblem } from '#lib/editing/validation.js';
@@ -117,7 +118,7 @@
     else {
       artifactDocument = null;
       plan = null;
-      planAction.check(formProblem('The artifact is not valid JSON.'));
+      planAction.check(formProblem(SECTION_COPY.configurationImportExport.invalidJsonError));
     }
   }
 
@@ -302,10 +303,10 @@
 </script>
 
 <section class="promotion" aria-labelledby="promotion-title">
-  <h2 id="promotion-title">Configuration promotion</h2>
+  <h2 id="promotion-title">{SECTIONS.configurationImportExport}</h2>
 
   <div class="card stack-card">
-    <h3>Export</h3>
+    <h3>{SECTION_COPY.configurationImportExport.exportHeading}</h3>
     <div class="page-actions">
       <Button onclick={loadExport} busy={exportAction.busy}>
         {exportAction.busy ? 'Exporting…' : 'Export configuration'}
@@ -322,7 +323,7 @@
 
   <div class="card stack-card">
     <div class="import-header">
-      <h3>Import</h3>
+      <h3>{SECTION_COPY.configurationImportExport.importHeading}</h3>
       <div class="format-toggle" role="group" aria-label="Import format">
         <button
           type="button"
@@ -346,12 +347,12 @@
     </div>
 
     <TextareaField
-      label="Artifact"
+      label={FIELDS.configurationFile.label}
       class="mono"
       rows={8}
       placeholder={importFormat === 'litellm'
-        ? 'Paste a LiteLLM config.yaml, or choose a file'
-        : 'Paste an exported artifact, or choose a file'}
+        ? SECTION_COPY.configurationImportExport.filePlaceholderLiteLLM
+        : FIELDS.configurationFile.placeholder}
       spellcheck="false"
       readonly={busy}
       oninput={parseArtifact}
@@ -370,7 +371,7 @@
       <label class="file-trigger">
         <span>{uploadedFileName ? 'Replace file (.yaml, .yml, .json)' : 'Choose file'}</span>
         <input
-          aria-label="Upload artifact"
+          aria-label={SECTION_COPY.configurationImportExport.uploadAriaLabel}
           class="sr-only"
           type="file"
           accept=".yaml,.yml,.json,application/json,application/x-yaml,text/yaml"

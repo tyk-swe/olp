@@ -20,7 +20,7 @@ it('retires the ready plan when external credential bindings change', async () =
   const { target } = mountWithState(ConfigurationPanel);
   const button = (name: string) => findButton(target, name);
   const click = (name: string) => clickButton(target, name);
-  const artifact = findControl(target, 'Artifact', HTMLTextAreaElement);
+  const artifact = findControl(target, 'Configuration file', HTMLTextAreaElement);
   setFieldValue(
     artifact,
     JSON.stringify({
@@ -61,7 +61,7 @@ it('ignores a deferred plan result after the artifact changed', async () => {
   const button = (name: string) => findButton(target, name);
   const click = (name: string) => clickButton(target, name);
   const setArtifact = (id: string) => {
-    const field = findControl(target, 'Artifact', HTMLTextAreaElement);
+    const field = findControl(target, 'Configuration file', HTMLTextAreaElement);
     setFieldValue(
       field,
       JSON.stringify({
@@ -100,7 +100,7 @@ it('keeps Apply and Plan disabled until a conflict refresh finishes', async () =
   const { target } = mountWithState(ConfigurationPanel);
   const button = (name: string) =>
     [...target.querySelectorAll('button')].find((item) => item.textContent?.trim().startsWith(name));
-  const artifact = findControl(target, 'Artifact', HTMLTextAreaElement);
+  const artifact = findControl(target, 'Configuration file', HTMLTextAreaElement);
   setFieldValue(
     artifact,
     JSON.stringify({
@@ -229,11 +229,49 @@ it('shows server YAML syntax error with line context instead of invalid JSON in 
 
   const { target } = mountWithState(ConfigurationPanel);
   clickButton(target, 'LiteLLM config.yaml');
-  const artifact = findControl(target, 'Artifact', HTMLTextAreaElement);
+  const artifact = findControl(target, 'Configuration file', HTMLTextAreaElement);
   setFieldValue(artifact, 'model_list:\n  - model_name: [\n');
   expect(target.querySelector('[role="alert"]')).toBeNull();
 
   clickButton(target, 'Plan');
   await eventually(() => expect(target.querySelector('[role="alert"]')?.textContent).toContain('yaml: line 3:'));
   expect(target.querySelector('[role="alert"]')?.textContent).not.toContain('not valid JSON');
+});
+
+it('renders plain-language Import & export heading and post-import credential setup instructions', async () => {
+  serve(
+    (request) => {
+      const path = new URL(request.url).pathname;
+      if (path === '/api/v1/configuration/plan') {
+        return json({
+          digest: 'digest-123',
+          actions: [{ kind: 'credential', key: 'provider/openai', action: 'enroll', detail: '' }],
+          blockers: [],
+          conflicts: []
+        });
+      }
+      return json({});
+    },
+    ['read', 'configure']
+  );
+
+  const { target } = mountWithState(ConfigurationPanel);
+  expect(target.querySelector('h2')?.textContent?.trim()).toBe('Import & export');
+  expect(target.querySelector('input[type="file"]')?.getAttribute('aria-label')).toBe('Upload configuration file');
+
+  const field = findControl(target, 'Configuration file', HTMLTextAreaElement);
+  setFieldValue(
+    field,
+    JSON.stringify({
+      api_version: 'openllmproxy.dev/config/v2',
+      projects: [],
+      providers: [],
+      routes: [],
+      pricing: null
+    })
+  );
+  clickButton(target, 'Plan');
+  await eventually(() => expect(target.querySelector('[data-testid="plan-grant-enrollments"]')).not.toBeNull());
+  expect(target.textContent).toContain('Credentials to connect after apply');
+  expect(target.textContent).toContain('Digest digest-123');
 });

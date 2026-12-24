@@ -2,6 +2,7 @@
   import { resolve } from '$app/paths';
   import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
+  import { SECTION_COPY } from '#lib/copy/glossary.js';
   import type { ConfigurationPlan, ConfigurationPlanItem } from './api.js';
 
   let {
@@ -52,11 +53,8 @@
     </ul>
   {/if}
   {#if enrollments.length}
-    <h3>Grant enrollment</h3>
-    <p>
-      Exports never carry grants. After applying, enroll a grant for each of these credential slots. Their providers
-      activate only once the slots they serve with hold one.
-    </p>
+    <h3>{SECTION_COPY.configurationImportExport.credentialSetupHeading}</h3>
+    <p>{SECTION_COPY.configurationImportExport.credentialSetupNotice}</p>
     <ul data-testid="plan-grant-enrollments">
       {#each enrollments as ref (ref)}<li class="mono">{ref}</li>{/each}
     </ul>

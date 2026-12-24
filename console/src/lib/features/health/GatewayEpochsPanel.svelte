@@ -10,6 +10,7 @@
   import { errorMessage } from '#lib/management/http.js';
   import type { CursorHistory } from '#lib/listing/pagination.js';
   import { type CursorPage } from '#lib/management/http.js';
+  import { SECTION_COPY } from '#lib/copy/glossary.js';
   import { formatDate } from '#lib/format.js';
 
   let {
@@ -30,45 +31,45 @@
     await epochAction.run(
       () => acknowledgeGatewayEpoch(processEpoch),
       async () => {
-        notify(`Epoch ${processEpoch} acknowledged. Historical completeness evidence remains retained.`);
+        notify(`Restart ${processEpoch} marked reviewed. Historical completeness evidence remains retained.`);
         await Promise.all([epochs.refetch(), readiness.refetch()]);
       },
-      { key: processEpoch, failure: (error) => errorMessage(error, 'The epoch could not be acknowledged.') }
+      { key: processEpoch, failure: (error) => errorMessage(error, SECTION_COPY.gatewayRestarts.acknowledgeFailure) }
     );
   }
 </script>
 
 <section class="section" aria-labelledby="epochs-title">
   <div class="section-heading">
-    <h2 id="epochs-title">Unresolved gateway epochs</h2>
+    <h2 id="epochs-title">{SECTION_COPY.gatewayRestarts.heading}</h2>
   </div>
   {#if epochAction.error}<div class="epoch-problem"><FormErrorSummary message={epochAction.error} /></div>{/if}
   <QueryTable
     query={epochs}
     rows={epochs.data?.items}
     key={(epoch) => epoch.process_epoch}
-    label="Unresolved request metadata gateway epochs"
-    loading="Loading gateway epochs…"
+    label={SECTION_COPY.gatewayRestarts.tableLabel}
+    loading={SECTION_COPY.gatewayRestarts.loading}
     columns={[
       'Gateway',
       'Lifecycle',
-      'Writer',
+      SECTION_COPY.gatewayRestarts.writerColumn,
       'Accepted / persisted',
       'Dropped / abandoned',
       'Uncertain lower bound',
-      'Acknowledged',
+      'Reviewed',
       { label: 'Action', hidden: true }
     ]}
-    caption="Unclean request metadata gateway process epochs awaiting operator acknowledgement"
-    emptyTitle="No unclean gateway epochs"
-    emptyText="All gateway metadata writer epochs shut down cleanly or have been acknowledged."
+    caption={SECTION_COPY.gatewayRestarts.caption}
+    emptyTitle={SECTION_COPY.gatewayRestarts.emptyTitle}
+    emptyText={SECTION_COPY.gatewayRestarts.emptyText}
     emptyWhen={empty}
-    failure={errorMessage(epochs.error, 'Gateway epochs are unavailable.')}
+    failure={errorMessage(epochs.error, SECTION_COPY.gatewayRestarts.failure)}
     compact
     busy={epochs.isPlaceholderData}
     pages={empty
       ? undefined
-      : { state: pagination, next: epochs.data?.nextCursor, label: 'Unresolved gateway epoch pages' }}
+      : { state: pagination, next: epochs.data?.nextCursor, label: SECTION_COPY.gatewayRestarts.pagesLabel }}
   >
     {#snippet row(epoch)}
       <td>
@@ -88,16 +89,16 @@
           label={epoch.retrying ? 'Retrying' : 'Not retrying'}
           tone={epoch.retrying ? 'warning' : 'neutral'}
         /><small>
-          {epoch.writer_closed ? 'Writer closed' : 'Writer open'}
+          {epoch.writer_closed ? SECTION_COPY.gatewayRestarts.writerClosed : SECTION_COPY.gatewayRestarts.writerOpen}
         </small>
       </td>
       <td>{epoch.accepted} / {epoch.persisted}</td>
       <td>{epoch.dropped} / {epoch.abandoned}</td>
       <td>{epoch.uncertain_event_lower_bound}</td>
       <td>
-        {epoch.acknowledged_at
-          ? formatDate(epoch.acknowledged_at)
-          : 'Not acknowledged'}{#if epoch.acknowledged_by}<small class="mono">
+        {epoch.acknowledged_at ? formatDate(epoch.acknowledged_at) : 'Not reviewed'}{#if epoch.acknowledged_by}<small
+            class="mono"
+          >
             {epoch.acknowledged_by}
           </small>{/if}
       </td>
@@ -108,7 +109,9 @@
           busy={busyEpoch === epoch.process_epoch}
           disabled={(Boolean(busyEpoch) && busyEpoch !== epoch.process_epoch) || epochs.isPlaceholderData}
         >
-          {busyEpoch === epoch.process_epoch ? 'Acknowledging…' : 'Acknowledge epoch'}
+          {busyEpoch === epoch.process_epoch
+            ? SECTION_COPY.gatewayRestarts.acknowledgingButton
+            : SECTION_COPY.gatewayRestarts.acknowledgeButton}
         </Button>
       </td>
     {/snippet}
