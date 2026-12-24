@@ -11,6 +11,9 @@ export type ApiKeyMutation = Schemas['ApiKeyMutationResponse'];
 export type ApiKeySecret = Schemas['CreateApiKeyResponse'] | Schemas['RotateApiKeyResponse'];
 export type ApiKeyPause = Schemas['ApiKeyPauseResponse'];
 export type ApiKeyPauseRollout = Schemas['ApiKeyPauseRolloutResponse'];
+export type BulkApiKeysAction = Schemas['BulkApiKeysAction'];
+export type BulkApiKeyTarget = Schemas['BulkApiKeyTarget'];
+export type BulkApiKeysResponse = Schemas['BulkApiKeysResponse'];
 
 export async function createApiKey(input: CreateApiKeyInput, requestId: string): Promise<ApiKeySecret> {
   return unwrap(
@@ -66,4 +69,17 @@ export async function revokeApiKey(key: Pick<ApiKey, 'id' | 'etag'>, requestId: 
     params: { path: { api_key_id: key.id }, header: mutationHeaders(key.etag, requestId) }
   });
   unwrap(response);
+}
+
+export async function bulkApiKeys(
+  action: BulkApiKeysAction,
+  items: BulkApiKeyTarget[],
+  requestId: string
+): Promise<BulkApiKeysResponse> {
+  return unwrap(
+    await apiClient.POST('/api/v1/api-keys/bulk', {
+      params: { header: { 'Idempotency-Key': requestId } },
+      body: { action, items }
+    })
+  );
 }

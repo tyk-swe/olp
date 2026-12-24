@@ -1023,6 +1023,40 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "description": "Case-insensitive substring match against key name or lookup ID.",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "maxLength": 200,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter by effective lifecycle status.",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "enum": [
+                "active",
+                "paused",
+                "expired",
+                "revoked"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter by project UUID, or \"installation\" for installation-wide keys.",
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -1088,6 +1122,77 @@
                 "$ref": "#/components/headers/Location"
               }
             }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "csrfToken": [],
+            "sessionCookie": [
+              "keys"
+            ]
+          },
+          {
+            "managementToken": [
+              "keys"
+            ]
+          }
+        ],
+        "tags": [
+          "api-keys"
+        ]
+      }
+    },
+    "/api/v1/api-keys/bulk": {
+      "post": {
+        "operationId": "bulk_api_keys",
+        "parameters": [
+          {
+            "description": "Unique mutation key",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkApiKeysRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BulkApiKeysResponse"
+                }
+              }
+            },
+            "description": "Bulk lifecycle action processed in one transaction; an identical retry replays this response"
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
@@ -33741,6 +33846,144 @@
           "month"
         ],
         "type": "string"
+      },
+      "BulkApiKeyFailed": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "status": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "code",
+          "detail"
+        ],
+        "type": "object"
+      },
+      "BulkApiKeySucceeded": {
+        "properties": {
+          "etag": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "paused_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "revoked_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "etag"
+        ],
+        "type": "object"
+      },
+      "BulkApiKeyTarget": {
+        "additionalProperties": false,
+        "properties": {
+          "etag": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "etag"
+        ],
+        "type": "object"
+      },
+      "BulkApiKeysAction": {
+        "enum": [
+          "pause",
+          "resume",
+          "revoke"
+        ],
+        "type": "string"
+      },
+      "BulkApiKeysRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/BulkApiKeysAction"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/BulkApiKeyTarget"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "action",
+          "items"
+        ],
+        "type": "object"
+      },
+      "BulkApiKeysResponse": {
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/BulkApiKeysAction"
+          },
+          "failed": {
+            "items": {
+              "$ref": "#/components/schemas/BulkApiKeyFailed"
+            },
+            "type": "array"
+          },
+          "runtime_generation": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RuntimeGenerationResponse"
+              }
+            ]
+          },
+          "succeeded": {
+            "items": {
+              "$ref": "#/components/schemas/BulkApiKeySucceeded"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "action",
+          "succeeded",
+          "failed",
+          "runtime_generation"
+        ],
+        "type": "object"
       },
       "CachePurgeRequest": {
         "type": "object",
