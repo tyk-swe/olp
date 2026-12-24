@@ -41,4 +41,9 @@ it.each([
   await eventually(() => expect(target.textContent).toContain('Projects are unavailable.'));
   expect(select.options).toHaveLength(2);
   expect(select.value).toBe('project');
+
+  const retry = [...target.querySelectorAll('button')].find((button) => button.textContent?.trim() === 'Retry');
+  expect(retry).not.toBeUndefined();
+  retry!.click();
+  await eventually(() => expect(target.querySelector('[role="alert"]')).toBeNull());
 });

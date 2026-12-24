@@ -1,14 +1,13 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
-  import Callout from '#lib/components/Callout.svelte';
   import InputField from '#lib/components/InputField.svelte';
+  import QueryError from '#lib/components/QueryError.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import { emptyCursorHistory, resetCursor } from '#lib/listing/pagination.js';
   import { formatDate, stateTitle } from '#lib/format.js';
   import { resolve } from '$app/paths';
   import { createQuery, keepPreviousData } from '@tanstack/svelte-query';
-  import { errorMessage } from '#lib/management/http.js';
   import { projectQueries } from '#lib/domain/projects/api.js';
   import { agentKeys } from '#lib/features/agents/queries.js';
   import { listToolCalls, type ToolCall } from './activityApi.js';
@@ -57,9 +56,7 @@
   <InputField label="API key UUID (optional)" bind:value={key} />
   <Button type="submit">Filter</Button>
 </form>
-{#if projects.error}
-  <Callout tone="danger">{errorMessage(projects.error)}</Callout>
-{/if}
+<QueryError query={projects} />
 <QueryTable
   query={calls}
   rows={calls.data?.items}

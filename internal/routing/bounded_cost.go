@@ -45,11 +45,11 @@ func boundedCostRow(row rankedCandidate, tier costTierCounts, operation string) 
 	ranked := row
 	switch {
 	case operation != "generation":
-		ranked.decision.BoundedCostFallbackReason = strptr("operation_not_generation")
+		ranked.decision.BoundedCostFallbackReason = new("operation_not_generation")
 	case tier.bounded < 2:
-		ranked.decision.BoundedCostFallbackReason = strptr("insufficient_cost_bounds")
+		ranked.decision.BoundedCostFallbackReason = new("insufficient_cost_bounds")
 	case row.attempt.CostBound == nil:
-		ranked.decision.BoundedCostFallbackReason = strptr("cost_bound_unknown")
+		ranked.decision.BoundedCostFallbackReason = new("cost_bound_unknown")
 	default:
 		ranked.costRanked = true
 	}

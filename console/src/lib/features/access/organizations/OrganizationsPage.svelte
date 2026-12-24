@@ -5,7 +5,7 @@
   import Button from '#lib/components/Button.svelte';
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
-  import Callout from '#lib/components/Callout.svelte';
+  import QueryError from '#lib/components/QueryError.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import EmptyState from '#lib/components/EmptyState.svelte';
@@ -198,9 +198,7 @@
     {/key}
     <section class="card stack-card" aria-labelledby="organization-projects">
       <h2 id="organization-projects">Projects</h2>
-      {#if projects.isError}<Callout tone="danger">
-          {errorMessage(projects.error)}
-        </Callout>{/if}
+      <QueryError query={projects} />
       {#if editable}<form
           class="filter-bar"
           onsubmit={(e) => {

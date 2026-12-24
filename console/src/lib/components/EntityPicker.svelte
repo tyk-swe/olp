@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { EntitySource } from './entityOptions.js';
+  import InlineQueryError from './InlineQueryError.svelte';
 
   let {
     id,
@@ -42,6 +43,9 @@
     spellcheck="false"
     onchange={(event) => onchange?.(event.currentTarget.value)}
   />
+  {#if options.isError}
+    <InlineQueryError query={options} />
+  {/if}
 {:else}
   <select
     {id}

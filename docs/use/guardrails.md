@@ -77,15 +77,15 @@ Redaction and masking require `transformed` routes. Masking runs only in the syn
 
 Streaming returns `422 guardrail_surface_unavailable` when a rule needs unbounded lookbehind, full-document schema validation or complete-message external inspection. Other incompatible combinations include opaque media, provider references with enforcing input rules, pre-tokenized completion prompts or embeddings, and `logprobs` or stored or background Responses with output rules or masking. A policy block returns `400 guardrail_blocked` before commitment or a native in-band error afterward.
 
-Shared limits: at most 128 effective entries, 2,048 text segments, 8 MiB of text, 4,096 findings, 256 KiB of evidence, 1 MiB external HTTP response body, 4,096-byte UTF-8 verdict redaction replacement text (configured `replacement` strings are capped at 512 bytes for `builtin.pii`, `builtin.secrets`, and `builtin.keywords`, and 128 runes per rule for `builtin.regex` and custom `patterns`), and timeouts from 1 to 300,000 ms (capped by remaining route deadline). `on_error` (`fail_open` or `fail_closed`) governs timeouts, service errors, and invalid verdicts; missing inspection capability always returns 422 regardless of `fail_open`. Each external definition revision has an independent circuit breaker (5 consecutive failures open for 30s, then 1 probe).
+Shared limits: at most 128 effective entries, 2,048 text segments, 8 MiB of text, 4,096 findings, 256 KiB of evidence, 1 MiB external HTTP response body, 4,096-byte UTF-8 verdict redaction replacement text (configured top-level `replacement` strings on `builtin.pii`, `builtin.secrets`, and `builtin.keywords` are capped at 512 bytes; per-rule `replacement` strings in `builtin.regex` `rules` and custom `patterns` are capped at 128 runes), and timeouts from 1 to 300,000 ms (capped by remaining route deadline). `on_error` (`fail_open` or `fail_closed`) governs timeouts, service errors, and invalid verdicts; missing inspection capability always returns 422 regardless of `fail_open`. Each external definition revision has an independent circuit breaker (5 consecutive failures open for 30s, then 1 probe).
 
 ## Built-in evaluators
 
 | Type | Configuration |
 | --- | --- |
-| `builtin.regex` | Up to 64 bounded RE2 `rules` (16 KiB patterns total) with `id`, `pattern`, and optional literal `replacement` (up to 128 runes per rule). |
-| `builtin.pii` | Optional `categories` (`pii.email`, `pii.phone`, `pii.payment_card` [Luhn], `pii.iban` [mod-97], `pii.us_ssn`, `pii.ip_address`, `pii.custom`), `patterns` (per-rule `replacement` up to 128 runes), and `replacement` (up to 512 bytes). |
-| `builtin.secrets` | Optional `categories` (`secret.private_key`, `secret.jwt`, `secret.aws_access_key`, `secret.google_cloud`, `secret.azure`, `secret.github`, `secret.gitlab`, `secret.slack`, `secret.stripe`, `secret.openai`, `secret.anthropic`), `patterns` (per-rule `replacement` up to 128 runes), and `replacement` (up to 512 bytes). |
+| `builtin.regex` | Up to 64 bounded RE2 `rules` (16 KiB patterns total) with `id`, `pattern`, and optional literal `replacement` (up to 128 runes). |
+| `builtin.pii` | Optional `categories` (`pii.email`, `pii.phone`, `pii.payment_card` [Luhn], `pii.iban` [mod-97], `pii.us_ssn`, `pii.ip_address`, `pii.custom`), `patterns` (per-rule `replacement` up to 128 runes), and top-level `replacement` (up to 512 bytes). |
+| `builtin.secrets` | Optional `categories` (`secret.private_key`, `secret.jwt`, `secret.aws_access_key`, `secret.google_cloud`, `secret.azure`, `secret.github`, `secret.gitlab`, `secret.slack`, `secret.stripe`, `secret.openai`, `secret.anthropic`), `patterns` (per-rule `replacement` up to 128 runes), and top-level `replacement` (up to 512 bytes). |
 | `builtin.keywords` | `words`, optional `substrings`, and `replacement` (up to 512 bytes) using Unicode case folding. |
 | `builtin.schema` | JSON Schema validation with remote-reference loading disabled. |
 | `builtin.code_execution` | Optional `blocked_languages`, `confidence_threshold` (default 0.5), and `detect_execution_intent` (default true). |
@@ -125,7 +125,7 @@ These adapters use top-level `configuration` fields and append their operation p
 
 ### Native HTTP vendor adapters
 
-For the named adapters below, `endpoint` is the complete operation URL including path (except `onyx`, which takes a base URL), credentials use `{"api_key":"SECRET"}` unless noted, and adapter options belong in `configuration.parameters` (**bold** keys are required), except `hiddenlayer`'s top-level `configuration.auth_endpoint`. Unless noted, adapters accept all four phases.
+For the named adapters below, `endpoint` is the complete operation URL including path (except `onyx`, which takes a base URL), credentials use `{"api_key":"SECRET"}` unless noted, and adapter options belong in `configuration.parameters` (**bold** keys are required; for `hiddenlayer`, `auth_endpoint` is a top-level `configuration.auth_endpoint` field alongside `parameters`). Unless noted, adapters accept all four phases.
 
 | Type | Native operation path | Auth | Parameters | Verdict / replacement |
 | --- | --- | --- | --- | --- |
