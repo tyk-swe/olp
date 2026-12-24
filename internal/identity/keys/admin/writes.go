@@ -267,11 +267,11 @@ func (a *API) revokeAPIKey(r *http.Request, _ authz.Principal) (httpkit.Reply, e
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		etag := ids.New()
-		if _, err := tx.Exec(r.Context(), "UPDATE olp.api_keys SET revoked_at=now(),etag=$1 WHERE id=$2", etag, id); err != nil {
+		if _, err := revokeKeyRow(r.Context(), tx, id, etag); err != nil {
 			return httpkit.Reply{}, access.Event{}, err
 		}
 		generation, err := release.AdvanceKeyAuthority(r.Context(), tx, id)
-		return httpkit.Detail(generation, etag), keyEvent("api_key.revoke", id), err
+		return httpkit.Detail(generation, etag), keyEvent(auditActionRevoke, id), err
 	})
 }
 
