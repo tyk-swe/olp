@@ -147,8 +147,8 @@ OLP deliberately preserves each backend's native score without normalizing acros
 | HTTP status | Error code | Meaning |
 | --- | --- | --- |
 | 400 | `invalid_parameter` | Query string parameters were sent on `/v1/retrieval/{binding_id}/query`. |
-| 400 | `invalid_request` | Request body is not a single unambiguous JSON object. |
-| 400 | `unsupported_retrieval_control` | Query length, `max_num_results`, filter syntax, unmapped metadata key, or vector threshold violates the backend contract. |
+| 400 | `invalid_request` | Request body is malformed JSON or not a JSON object. |
+| 400 | `unsupported_retrieval_control` | Request body contains duplicate JSON keys, or query length, `max_num_results`, filter syntax, unmapped metadata key, or vector threshold violates the backend contract. |
 | 403 | `provider_state_forbidden` | Calling API key does not have the `allow_provider_state` policy enabled. |
 | 403 | `route_forbidden` | Calling API key is not authorized for `inference` on the binding's route. |
 | 404 | `not_found` | Binding ID does not exist, is retired or disabled, belongs to another project, or does not grant access to this key. |
