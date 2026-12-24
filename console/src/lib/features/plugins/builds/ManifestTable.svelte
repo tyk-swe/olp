@@ -32,6 +32,7 @@
 
 <ScrollTable label="Provider build details">
   <table class="data-table">
+    <caption class="sr-only">Provider build details</caption>
     <thead>
       <tr>
         <th scope="col">Manifest</th>

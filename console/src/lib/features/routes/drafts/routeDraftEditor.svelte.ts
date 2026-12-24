@@ -24,6 +24,7 @@ import { ApiProblem, errorMessage, isEtagMismatch } from '#lib/management/http.j
 import { validRouteSlug } from '#lib/routeIdentity.js';
 import { useRole } from '#lib/session/useRole.svelte.js';
 import { activateRoute, createRoute, deleteRouteDraft, getRouteDraft, updateRoute, type RouteDraft } from '../api.js';
+import { routePublishHandoff } from '../routePublishHandoff.svelte.js';
 import { getRoute } from '../revisions/revisionApi.js';
 import { discoveredOperations } from '../routing/inspectionDialects.js';
 import { emptyBehavior, parseSelectors, type RouteBehavior } from './routeBehavior.js';
@@ -224,18 +225,19 @@ export class RouteDraftEditorState {
     }
   } as const;
 
-  private finish = async (routeId: string, revision: number) => {
+  private finish = async (routeId: string, revision: number, slug: string) => {
     this.sync = initialConcurrentEdit();
     for (const queryKey of [routeKeys.lists, routeKeys.revisions(routeId), catalogKeys.root, overviewKeys.root]) {
       void this.queryClient.invalidateQueries({ queryKey });
     }
+    routePublishHandoff.set({ slug, revision });
     notify(`Route published as revision ${revision}.`);
     await goto(resolve('routes'));
   };
 
   private publishedRoute = (route: ActiveRoute) => {
     this.queryClient.setQueryData(routeKeys.detail(route.id), route);
-    return this.finish(route.id, route.latest_revision.revision);
+    return this.finish(route.id, route.latest_revision.revision, route.slug);
   };
 
   get canOverwrite() {
@@ -267,7 +269,7 @@ export class RouteDraftEditorState {
       activateRoute,
       (activation) => {
         void this.queryClient.invalidateQueries({ queryKey: routeKeys.draft(id) });
-        return this.finish(activation.route_id, activation.revision);
+        return this.finish(activation.route_id, activation.revision, resource.slug);
       },
       this.feedback
     );

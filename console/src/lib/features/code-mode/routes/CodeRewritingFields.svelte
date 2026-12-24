@@ -1,6 +1,7 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
   import CheckField from '#lib/components/CheckField.svelte';
+  import FieldError from '#lib/components/FieldError.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import type { AliasRow, ModelPoolRow } from './routeDraft.js';
 
@@ -24,6 +25,11 @@
     onchange?: () => void;
   } = $props();
 
+  const fieldId = $props.id();
+  const aliasHeadingId = `${fieldId}-aliases-heading`;
+  const aliasErrorId = `${fieldId}-alias-error`;
+  const poolHeadingId = `${fieldId}-pools-heading`;
+  const poolErrorId = `${fieldId}-pool-error`;
   let nextId = $state(1);
   const publicNames = $derived(
     Array.from(new Set([...models, ...aliases.map((row) => row.alias.trim()).filter(Boolean)]))
@@ -123,11 +129,15 @@
     id="code-model-rewriting"
     label="Enable model aliases & fallback model pools"
     bind:checked={modelRewriting}
+    aria-invalid={!modelRewriting && (aliasError || poolError) ? 'true' : undefined}
+    aria-describedby={!modelRewriting
+      ? [aliasError && aliasErrorId, poolError && poolErrorId].filter(Boolean).join(' ') || undefined
+      : undefined}
   />
 
   {#if !modelRewriting && (aliasError || poolError || aliases.length || modelPools.length)}
-    {#if aliasError}<p class="field-error">{aliasError}</p>{/if}
-    {#if poolError}<p class="field-error">{poolError}</p>{/if}
+    <FieldError id={aliasErrorId} message={aliasError} />
+    <FieldError id={poolErrorId} message={poolError} />
     {#if aliases.length || modelPools.length}
       <div class="clear-row">
         <small class="muted">Save mappings to enable rewriting. Clear them to disable it.</small>
@@ -146,17 +156,24 @@
   {/if}
 
   {#if modelRewriting}
-    <div class="subblock">
+    <div
+      class="subblock"
+      role="group"
+      aria-labelledby={aliasHeadingId}
+      aria-describedby={aliasError ? aliasErrorId : undefined}
+    >
       <div class="subhead">
-        <strong>Exact model aliases</strong>
+        <strong id={aliasHeadingId}>Exact model aliases</strong>
         <Button small disabled={!models.length} onclick={addAlias}>Add alias</Button>
       </div>
-      {#if aliasError}<p class="field-error">{aliasError}</p>{/if}
+      <FieldError id={aliasErrorId} message={aliasError} />
       {#each aliases as row (row.id)}
         <div class="alias-row">
           <input
             type="text"
             aria-label="Alias name"
+            aria-invalid={aliasError ? 'true' : undefined}
+            aria-describedby={aliasError ? aliasErrorId : undefined}
             placeholder="team-code"
             value={row.alias}
             oninput={(event) => updateAlias(row.id, { alias: event.currentTarget.value })}
@@ -164,6 +181,8 @@
           <span class="arrow">-></span>
           <select
             aria-label="Target native model"
+            aria-invalid={aliasError ? 'true' : undefined}
+            aria-describedby={aliasError ? aliasErrorId : undefined}
             value={row.target}
             onchange={(event) => updateAlias(row.id, { target: event.currentTarget.value })}
           >
@@ -179,17 +198,24 @@
       {/each}
     </div>
 
-    <div class="subblock">
+    <div
+      class="subblock"
+      role="group"
+      aria-labelledby={poolHeadingId}
+      aria-describedby={poolError ? poolErrorId : undefined}
+    >
       <div class="subhead">
-        <strong>Model recovery pools</strong>
+        <strong id={poolHeadingId}>Model recovery pools</strong>
         <Button small disabled={models.length < 2} onclick={addModelPool}>Add recovery pool</Button>
       </div>
-      {#if poolError}<p class="field-error">{poolError}</p>{/if}
+      <FieldError id={poolErrorId} message={poolError} />
       {#each modelPools as row (row.id)}
         <div class="pool-card">
           <div class="pool-head">
             <select
               aria-label="Public model"
+              aria-invalid={poolError ? 'true' : undefined}
+              aria-describedby={poolError ? poolErrorId : undefined}
               value={row.publicModel}
               onchange={(event) => setPoolPublic(row, event.currentTarget.value)}
             >
@@ -210,6 +236,8 @@
                 {:else}
                   <select
                     aria-label={`Fallback ${index} model`}
+                    aria-invalid={poolError ? 'true' : undefined}
+                    aria-describedby={poolError ? poolErrorId : undefined}
                     value={target}
                     onchange={(event) => updateFallback(row, index, event.currentTarget.value)}
                   >

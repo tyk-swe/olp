@@ -95,3 +95,60 @@ func TestRequestFiltersApplyAttribution(t *testing.T) {
 		t.Fatalf("args = %v", q.args)
 	}
 }
+
+func TestRequestFiltersStatusClassAndIDs(t *testing.T) {
+	statusCode := 502
+	errorsClass := "errors"
+	badClass := "3xx"
+	if p := usageProblem(t, RequestFilters{StatusClass: &badClass}.Validate()); p.Status != 400 || p.Code != "invalid_filter" {
+		t.Fatalf("bad status_class gave %d %s, want 400 invalid_filter", p.Status, p.Code)
+	}
+	if p := usageProblem(t, RequestFilters{StatusClass: &errorsClass, StatusCode: &statusCode}.Validate()); p.Status != 400 || p.Code != "invalid_filter" {
+		t.Fatalf("conflicting status filters gave %d %s, want 400 invalid_filter", p.Status, p.Code)
+	}
+	if p := usageProblem(t, RequestFilters{TraceID: []byte{1, 2, 3}}.Validate()); p.Status != 400 || p.Code != "invalid_filter" {
+		t.Fatalf("short trace_id gave %d %s, want 400 invalid_filter", p.Status, p.Code)
+	}
+
+	reqID := "123e4567-e89b-12d3-a456-426614174000"
+	traceBytes := make([]byte, 16)
+	traceBytes[0] = 0xab
+	traceBytes[15] = 0xcd
+	projectID := "aaaaaaaa-bbbb-7ccc-8ddd-eeeeeeeeeeee"
+
+	for class, wantClause := range map[string]string{
+		"2xx":    " AND r.status_code >= 200 AND r.status_code < 300",
+		"4xx":    " AND r.status_code >= 400 AND r.status_code < 500",
+		"5xx":    " AND r.status_code >= 500 AND r.status_code < 600",
+		"errors": " AND (r.status_code >= 400 OR r.error_class IS NOT NULL)",
+	} {
+		c := class
+		filters := RequestFilters{
+			StatusClass: &c,
+			TraceID:     traceBytes,
+			RequestID:   &reqID,
+			Projects:    OnlyProjects(projectID),
+		}
+		if err := filters.Validate(); err != nil {
+			t.Fatalf("class %q validation failed: %v", class, err)
+		}
+		var q filterQuery
+		filters.push(&q)
+		sql := q.sql()
+		if !strings.Contains(sql, "r.api_key_id IN (SELECT id FROM olp.api_keys WHERE project_id = ANY($1::uuid[]))") {
+			t.Fatalf("missing project scope in sql: %s", sql)
+		}
+		if !strings.Contains(sql, " AND r.id = $2::uuid") {
+			t.Fatalf("missing request_id clause in sql: %s", sql)
+		}
+		if !strings.Contains(sql, " AND r.trace_id = $3") {
+			t.Fatalf("missing trace_id clause in sql: %s", sql)
+		}
+		if !strings.Contains(sql, wantClause) {
+			t.Fatalf("class %q sql = %q, want substring %q", class, sql, wantClause)
+		}
+		if len(q.args) != 3 {
+			t.Fatalf("args len = %d, want 3", len(q.args))
+		}
+	}
+}

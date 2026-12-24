@@ -74,6 +74,7 @@
       {:else}
         <ScrollTable label="Remote message fees">
           <table class="data-table">
+            <caption class="sr-only">Remote message fees</caption>
             <thead>
               <tr>
                 <th scope="col">Run</th>
@@ -116,6 +117,7 @@
       {:else}
         <ScrollTable label="Callback model usage">
           <table class="data-table">
+            <caption class="sr-only">Callback model usage</caption>
             <thead>
               <tr>
                 <th scope="col">Request</th><th scope="col">Pricing</th><th scope="col"> Observed cost / charge </th><th
@@ -153,6 +155,7 @@
       {:else}
         <ScrollTable label="Callback tool usage">
           <table class="data-table">
+            <caption class="sr-only">Callback tool usage</caption>
             <thead>
               <tr>
                 <th scope="col">Run</th>

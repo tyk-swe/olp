@@ -31,27 +31,23 @@ type agentRequest struct {
 }
 
 func (s surface) retainedLifecycle(w http.ResponseWriter, r *http.Request, e retained.Endpoint) {
-	x, authority, admitted := s.kernel.Entry.EnterRetained(w, r, wire.GeminiFile, true, e.Operation, pinned.Operation{})
-	if !admitted {
+	x, authority, reply, cleanup, ok := s.enterRetained(w, r, retainedAdmission{
+		family:               wire.GeminiFile,
+		requireProviderState: true,
+		operation:            e.Operation,
+		action:               e.Action,
+		surface:              e.Surface,
+	}, s.kernel.Settle.ResourceSettle)
+	if !ok {
 		return
 	}
-	defer s.kernel.Entry.Gate.Release(r.Context())
-	end := &retainedEnd{status: http.StatusInternalServerError}
-	defer func() {
-		s.kernel.Settle.Finish(x, nil, end.status)
-		s.kernel.Settle.ResourceSettle(r.Context(), x, end.pin)
-	}()
-	reply := retainedReply{w: w, x: x, action: e.Action, surface: e.Surface, end: end}
-	if !authority.Policy.AllowProviderState {
-		reply.fail(refs.ProviderStateForbidden())
-		return
-	}
+	defer cleanup()
 	if err := agentQuery(r.URL.Query(), e.Action == "list"); err != nil {
 		reply.fail(err)
 		return
 	}
 	if e.Action == "list" {
-		end.status = s.listRetainedLifecycle(w, r, x, authority, e, reply.fail)
+		reply.end.status = s.listRetainedLifecycle(w, r, x, authority, e, reply.fail)
 		return
 	}
 	body, source, err := s.readAgent(r, e.Method)
@@ -116,18 +112,7 @@ func (q agentRequest) create() {
 		q.reply.fail(err)
 		return
 	}
-	pin, err := s.kernel.Retained.SelectBoundPinSurface(q.r.Context(), q.x, kernel.PinQuery{
-		Route:     route,
-		Operation: e.Operation,
-		Surface:   e.Surface,
-		Mode:      "unary",
-		Demand:    kernel.ResourceDemand(q.x),
-		Bound:     base,
-		Qualified: func(provider *routing.Provider, model string) bool {
-			return provider.CredentialSource != "caller" && provider.Connector().Supports(e.Operation, e.Surface, "unary") && provider.Supports(model, e.Operation, e.Surface, "unary")
-		},
-	})
-	end.pin = pin
+	pin, err := s.selectCreationPin(q.r.Context(), q.x, end, route, e, base, nil)
 	if err != nil {
 		q.reply.fail(err)
 		return

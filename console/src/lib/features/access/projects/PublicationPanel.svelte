@@ -4,6 +4,7 @@
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import Button from '#lib/components/Button.svelte';
   import { useAction } from '#lib/editing/action.svelte.js';
+  import { guardUnsavedChanges } from '#lib/editing/unsavedChanges.js';
   import Callout from '#lib/components/Callout.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
@@ -22,13 +23,19 @@
   let enabled = $state(false);
   let pricesPublic = $state(false);
   let etag = $state('');
+  let saved = $state<{ enabled: boolean; pricesPublic: boolean } | null>(null);
   const action = useAction();
   const allowed = $derived(access.allows('PUT /api/v1/projects/{project_id}/catalog'));
+  const dirty = $derived(
+    Boolean(etag && saved) && allowed && (enabled !== saved!.enabled || pricesPublic !== saved!.pricesPublic)
+  );
+  guardUnsavedChanges(() => dirty, { includeSearch: true });
   $effect(() => {
     if (publication.data && !etag) {
       enabled = publication.data.enabled;
       pricesPublic = publication.data.prices_public;
       etag = publication.data.etag;
+      saved = { enabled: publication.data.enabled, pricesPublic: publication.data.prices_public };
     }
   });
   async function reload() {
@@ -37,6 +44,7 @@
     enabled = result.data.enabled;
     pricesPublic = result.data.prices_public;
     etag = result.data.etag;
+    saved = { enabled: result.data.enabled, pricesPublic: result.data.prices_public };
     action.reset();
   }
   async function save(event: SubmitEvent) {
@@ -45,7 +53,10 @@
       () => putPublication(projectId, { enabled, prices_public: pricesPublic, etag }),
       async (result) => {
         client.setQueryData(projectKeys.publication(projectId), result);
+        enabled = result.enabled;
+        pricesPublic = result.prices_public;
         etag = result.etag;
+        saved = { enabled: result.enabled, pricesPublic: result.prices_public };
         notify('Catalog publication saved.');
       }
     );

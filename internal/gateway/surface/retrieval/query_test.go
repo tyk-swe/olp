@@ -134,6 +134,8 @@ func TestQueryRestrictedToCertifiedTarget(t *testing.T) {
 		{"oversize", strings.Repeat("a", 129), []routing.Target{target}, "request_too_large"},
 		{"ambiguous", `{"query":"one","query":"two"}`, []routing.Target{target}, "unsupported_retrieval_control"},
 		{"unsupported", `{"query":"hi","vector_distance_threshold":0.5}`, []routing.Target{target}, "unsupported_retrieval_control"},
+		{"unknown field", `{"query":"hi","extra":true}`, []routing.Target{target}, "unsupported_retrieval_control"},
+		{"unknown filter field", `{"query":"hi","filters":{"type":"eq","key":"k","value":"v","extra":1}}`, []routing.Target{target}, "unsupported_retrieval_control"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -172,12 +174,18 @@ func TestRetrievalProjection(t *testing.T) {
 		name, reply string
 		status      int
 		code        string
+		wantScore   string
 	}{
-		{"result", `{"value":[{"content":"answer","id":"doc","@search.score":0.75,"private":"ignored"}]}`, 200, ""},
-		{"wrong envelope", `{"data":[]}`, 200, "provider_protocol_error"},
-		{"bad result", `{"value":[null]}`, 200, "provider_protocol_error"},
-		{"oversize", strings.Repeat("x", 4097), 200, "provider_protocol_error"},
-		{"upstream refusal", `{"error":{"message":"private database","code":"internal"}}`, 429, "provider_resource_error"},
+		{"result", `{"value":[{"content":"answer","id":"doc","@search.score":0.75,"private":"ignored"}]}`, 200, "", "0.75"},
+		{"zero score", `{"value":[{"content":"answer","id":"doc","@search.score":0,"private":"ignored"}]}`, 200, "", "0"},
+		{"missing text", `{"value":[{"id":"doc","@search.score":0.75}]}`, 200, "provider_protocol_error", ""},
+		{"empty text", `{"value":[{"content":"   ","id":"doc","@search.score":0.75}]}`, 200, "provider_protocol_error", ""},
+		{"missing score", `{"value":[{"content":"answer","id":"doc"}]}`, 200, "provider_protocol_error", ""},
+		{"string score", `{"value":[{"content":"answer","id":"doc","@search.score":"0.75"}]}`, 200, "provider_protocol_error", ""},
+		{"wrong envelope", `{"data":[]}`, 200, "provider_protocol_error", ""},
+		{"bad result", `{"value":[null]}`, 200, "provider_protocol_error", ""},
+		{"oversize", strings.Repeat("x", 4097), 200, "provider_protocol_error", ""},
+		{"upstream refusal", `{"error":{"message":"private database","code":"internal"}}`, 429, "provider_resource_error", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -242,7 +250,7 @@ func TestRetrievalProjection(t *testing.T) {
 			if w.Code != 200 || json.Unmarshal(body, &got) != nil || got.Object != "list" || got.ID != binding.ID || got.Revision != binding.RevisionID {
 				t.Fatalf("projection %d %s", w.Code, body)
 			}
-			if len(got.Data) != 1 || got.Data[0].Text != "answer" || got.Data[0].Score != "0.75" || strings.Contains(string(body), "ignored") {
+			if len(got.Data) != 1 || got.Data[0].Text != "answer" || got.Data[0].Score.String() != tc.wantScore || strings.Contains(string(body), "ignored") {
 				t.Fatalf("projection %d %s", w.Code, body)
 			}
 		})

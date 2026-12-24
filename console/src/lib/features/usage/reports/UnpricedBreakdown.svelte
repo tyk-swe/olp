@@ -38,6 +38,7 @@
     {/snippet}
     <ScrollTable label="Unpriced attempts by provider, model, operation and cause">
       <table class="data-table">
+        <caption class="sr-only">Unpriced attempts by provider, model, operation and cause</caption>
         <thead>
           <tr>
             <th scope="col">Provider</th>

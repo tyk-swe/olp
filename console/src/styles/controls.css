@@ -381,7 +381,7 @@ dialog .form-actions.is-sticky {
   input,
   select,
   textarea {
-    font-size: 16px !important;
+    font-size: max(1rem, 16px);
   }
 }
 

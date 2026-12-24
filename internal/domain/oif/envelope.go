@@ -118,12 +118,6 @@ type Prepared struct {
 	identity    bool
 }
 
-// PrepareIdentity permits only changes whose meaning is defined by the
-// identity contract. Defaults/mappings/transforms require separate admission.
-func PrepareIdentity(request Request, destination Descriptor, changes []Change) (Prepared, error) {
-	return prepareIdentity(request, destination, changes, nil)
-}
-
 // IdentityRule is declared by a trusted dialect binding, never by a request.
 // Exact pointers prevent an origin label from blessing arbitrary semantic edits.
 // A '*' segment matches one canonical array index, never an object field.

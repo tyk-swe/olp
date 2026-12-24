@@ -57,7 +57,7 @@ func validateOpenAICount(root oif.Value) (string, error) {
 			return "", resourceError("/" + name)
 		}
 	}
-	if err := resourceBlocks(input, "/input"); err != nil {
+	if err := resourceBlocks(input, "/input", "openai-input-tokens"); err != nil {
 		return "", err
 	}
 	return "responses-input", nil
@@ -70,7 +70,7 @@ func validateAnthropicCount(root oif.Value) (string, error) {
 	if err := messages(operations.Member(root, "messages"), "messages", false); err != nil {
 		return "", err
 	}
-	if err := resourceBlocks(operations.Member(root, "messages"), "/messages"); err != nil {
+	if err := resourceBlocks(operations.Member(root, "messages"), "/messages", "anthropic-count-tokens"); err != nil {
 		return "", err
 	}
 	return "messages-system-tools", nil
@@ -88,7 +88,7 @@ func validateGeminiCount(root oif.Value) (string, error) {
 		}
 		scope = "generate-content-request"
 		contents = operations.Member(full, "contents")
-		if err := resourceBlocks(operations.Member(full, "systemInstruction"), "/generateContentRequest/systemInstruction"); err != nil {
+		if err := resourceBlocks(operations.Member(full, "systemInstruction"), "/generateContentRequest/systemInstruction", "gemini-count-tokens"); err != nil {
 			return "", err
 		}
 		if model, present := full.Lookup("model"); present && !nullableString(model) {
@@ -103,7 +103,7 @@ func validateGeminiCount(root oif.Value) (string, error) {
 			return "", err
 		}
 	}
-	if err := resourceBlocks(contents, "/contents"); err != nil {
+	if err := resourceBlocks(contents, "/contents", "gemini-count-tokens"); err != nil {
 		return "", err
 	}
 	return scope, nil
@@ -121,7 +121,7 @@ func validateBedrockCount(root oif.Value) (string, error) {
 		if err := messages(operations.Member(converse, "messages"), "input.converse.messages", true); err != nil {
 			return "", err
 		}
-		if err := resourceBlocks(converse, "/input/converse"); err != nil {
+		if err := resourceBlocks(converse, "/input/converse", "bedrock-count-tokens"); err != nil {
 			return "", err
 		}
 		return "converse", nil
@@ -183,10 +183,10 @@ func resourceError(path string) error {
 
 // Only dialect-defined resource carriers are classified; schema property names
 // and arbitrary user JSON do not become resources because of their spelling.
-func resourceBlocks(value oif.Value, path string) error {
+func resourceBlocks(value oif.Value, path, dialect string) error {
 	if value.Kind() == oif.Array {
 		for i, item := range value.Elements() {
-			if err := resourceBlocks(item, path+"/"+strconv.Itoa(i)); err != nil {
+			if err := resourceBlocks(item, path+"/"+strconv.Itoa(i), dialect); err != nil {
 				return err
 			}
 		}
@@ -207,14 +207,16 @@ func resourceBlocks(value oif.Value, path string) error {
 	if source, present := value.Lookup("source"); present && source.Kind() == oif.Object && operations.String(operations.Member(source, "type")) == "file" {
 		return resourceError(path + "/source")
 	}
-	for _, name := range []string{"fileData", "file_data"} {
-		if v, present := value.Lookup(name); present && !operations.Optional(v) {
-			return resourceError(operations.Pointer(path, name))
+	if dialect == "gemini-count-tokens" {
+		for _, name := range []string{"fileData", "file_data"} {
+			if v, present := value.Lookup(name); present && !operations.Optional(v) {
+				return resourceError(operations.Pointer(path, name))
+			}
 		}
 	}
 	for _, name := range []string{"messages", "content", "parts", "source", "image", "document"} {
 		if nested, present := value.Lookup(name); present {
-			if err := resourceBlocks(nested, operations.Pointer(path, name)); err != nil {
+			if err := resourceBlocks(nested, operations.Pointer(path, name), dialect); err != nil {
 				return err
 			}
 		}

@@ -7,6 +7,7 @@
   import InstallationMark from '#lib/shell/branding/InstallationMark.svelte';
   import { productName, useBranding } from '#lib/shell/branding/api.js';
   import NavIcon from '#lib/components/NavIcon.svelte';
+  import { toasts } from '#lib/components/toasts.svelte.js';
   import { stateTitle } from '#lib/format.js';
   import { isApplePlatform } from '#lib/platform.js';
   import ThemeToggle from '#lib/shell/theme/ThemeToggle.svelte';
@@ -104,6 +105,15 @@
       </a>
       <Menu label="Account">
         <a href={PROFILE.href} onclick={onNavigate}>Your profile</a>
+        <button
+          type="button"
+          class="menu-toggle"
+          aria-pressed={toasts.dismissOnly}
+          onclick={() => toasts.setDismissOnly(!toasts.dismissOnly)}
+        >
+          <span>Keep notifications open</span>
+          {#if toasts.dismissOnly}<NavIcon name="check" size={14} />{/if}
+        </button>
         <hr />
         <button type="button" onclick={onSignOut} disabled={signingOut} aria-busy={signingOut}>
           {signingOut ? 'Signing out…' : 'Sign out'}
@@ -259,6 +269,9 @@
   .utilities li a {
     padding: 0 0.375rem;
     gap: 0.375rem;
+  }
+  .menu-toggle {
+    justify-content: space-between;
   }
   @media (forced-colors: active) {
     li a.active,

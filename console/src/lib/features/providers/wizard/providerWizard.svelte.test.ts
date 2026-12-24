@@ -67,12 +67,14 @@ function serveWizard({
   kind = spec,
   probe = vi.fn(() => probeResponse(true)),
   saved = () => savedProvider,
-  endpoints = {}
+  endpoints = {},
+  operations = ['read', 'configure']
 }: {
   kind?: typeof spec;
   probe?: () => Response;
   saved?: () => Provider;
   endpoints?: Parameters<typeof routes>[0];
+  operations?: Parameters<typeof serve>[1];
 } = {}) {
   const create = vi.fn<(request: Request) => Promise<Response>>(async () => {
     return json({ id: savedProvider.id });
@@ -96,7 +98,7 @@ function serveWizard({
     'GET /api/v1/provider-kinds/openai_compatible/capabilities': { provider_kind: kind.kind, capabilities: [] },
     ...endpoints
   });
-  serve(table, ['read', 'configure']);
+  serve(table, operations);
   return { create, probe };
 }
 
@@ -341,4 +343,51 @@ describe('provider wizard', () => {
     expect(first).toBeTruthy();
     expect(second).toBe(first);
   });
+
+  it.each([
+    { usableKey: false, expectedLabel: 'Create an API key', expectedHref: '/keys/new' },
+    { usableKey: true, expectedLabel: 'Test in Playground', expectedHref: '/playground?route=chat' }
+  ])(
+    'offers $expectedLabel as the primary action after auto-publishing when usable_api_key is $usableKey',
+    async ({ usableKey, expectedLabel, expectedHref }) => {
+      const saved = () => activatable({ project_id: 'project', pending_activation: false });
+      serveWizard({
+        saved,
+        operations: ['read', 'configure', 'keys', 'playground'],
+        endpoints: {
+          [`GET /api/v1/providers/${savedProvider.id}/models`]: () => ({
+            items: [
+              providerModel({
+                enabled: true,
+                capabilities: [{ operation: 'generation', surface: 'openai', mode: 'unary', source: 'declared' }]
+              })
+            ],
+            provider: saved()
+          }),
+          [`POST /api/v1/providers/${savedProvider.id}/activate`]: () => json({ runtime_generation: { sequence: 1 } }),
+          'POST /api/v1/routes': () => json({ slug: 'chat' }),
+          'GET /api/v1/overview': {
+            active_providers: 1,
+            enabled_models: 1,
+            active_routes: 1,
+            usable_api_key: usableKey
+          }
+        }
+      });
+      const wizard = await openWizard();
+      await wizard.save();
+      wizard.type('Model slug', 'chat');
+      await wizard.press('Activate & publish');
+      await wizard.shows('Route chat is published');
+
+      await eventually(() => {
+        const primary = wizard.target.querySelector<HTMLAnchorElement>('.form-actions a.button-primary');
+        expect(primary?.textContent?.trim()).toBe(expectedLabel);
+        expect(primary?.getAttribute('href')).toMatch(new RegExp(`${expectedHref.replace(/[?]/g, '\\?')}$`));
+      });
+      expect(wizard.target.querySelector('a.button-secondary[href$="/routes"]')?.textContent?.trim()).toBe(
+        'View routes'
+      );
+    }
+  );
 });

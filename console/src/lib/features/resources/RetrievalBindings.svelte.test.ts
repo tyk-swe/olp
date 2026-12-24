@@ -44,5 +44,5 @@ it('reports a refused value at the input the server names', async () => {
   submitForm(target);
 
   await eventually(() => expect(reportedError(fieldByLabel('Target ID'))).toBe('Choose one route target.'));
-  expect(target.querySelector('[role="alert"]')).toBeNull();
+  expect(target.querySelector('[role="alert"]:not(.field-error)')).toBeNull();
 });

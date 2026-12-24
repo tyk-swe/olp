@@ -11,7 +11,7 @@ GOFMT_PATHS = \
 	tests/e2e tests/fidelity tests/fixtures/*.go tests/fixtures/fidelity tests/harness tests/integration tests/qualification
 
 .PHONY: \
-	help setup dev dev-stop dev-reset check check-go check-console check-contracts lint fmt-check vet \
+	help setup hooks dev dev-stop dev-reset check check-go check-console check-contracts lint fmt-check vet \
 	test test-unit test-unit-go test-unit-console test-integration test-e2e test-e2e-api test-e2e-browser \
 	test-fuzz qualify-code \
 	api build build-go build-runner catalog catalog-sign fmt trim-go-cache
@@ -24,12 +24,13 @@ help:
 	@awk 'BEGIN {FS = ":.*## "} /^##@ / {printf "\n%s\n", substr($$0, 5)} /^[a-z0-9-]+:.*## / {printf "  %-18s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
 ##@ Everyday commands
-setup: ## Install dependencies and the local watcher, then generate contracts
+setup: ## Install dependencies, local watcher, and Git hooks, then generate contracts
 	@for tool in go node pnpm; do command -v "$$tool" >/dev/null || { printf 'Install %s, then rerun make setup\n' "$$tool" >&2; exit 1; }; done
 	go mod download
 	pnpm install --frozen-lockfile
 	GOBIN="$(CURDIR)/.local/bin" go install github.com/air-verse/air@$(AIR_VERSION)
 	pnpm --dir console exec playwright install chromium
+	$(MAKE) hooks
 	$(MAKE) api
 
 dev: ## Start services, automatically reloaded Go, and Vite
@@ -110,6 +111,9 @@ qualify-code: ## Run the code mode fixture qualification lanes in disposable con
 	./scripts/qualification.sh
 
 ##@ Services and maintenance
+hooks: ## Configure Git to use the repository's versioned hooks
+	@if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then git config core.hooksPath .githooks; fi
+
 trim-go-cache: ## Trim old local Go build outputs toward 20 GiB at most once an hour
 	@./scripts/trim-go-cache.sh "$$(go env GOCACHE)" 20GiB || echo 'Warning, could not trim the Go build cache' >&2
 

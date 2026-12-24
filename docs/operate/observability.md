@@ -259,6 +259,100 @@ Managed export, notification, and pending FOCUS dataset metrics report shared da
 | `olp_db_pool_acquire_duration_seconds_total` | Counter | `pool` | Total seconds spent acquiring connections |
 | `olp_build_info` | Gauge | `version`, `mode`, `region`, `go_version` | Constant 1 identifying the running build and process |
 
+#### Readiness and runtime metrics
+
+| Metric | Type | Labels | Purpose |
+| --- | --- | --- | --- |
+| `olp_ready` | Gauge | None | `1` when the process satisfies the HTTP `/health/ready` contract, `0` when unready |
+| `olp_observability_readiness_snapshot_age_seconds` | Gauge | None | Age in seconds of the last successful readiness snapshot |
+| `olp_observability_readiness_snapshot_fresh` | Gauge | None | `1` when the readiness snapshot is within its freshness window, `0` otherwise |
+| `olp_observability_metrics_snapshot_age_seconds` | Gauge | None | Age in seconds of the last successful metrics snapshot |
+| `olp_observability_metrics_snapshot_fresh` | Gauge | None | `1` when the metrics snapshot is within its freshness window, `0` otherwise |
+| `olp_runtime_generation` | Gauge | None | Current immutable runtime generation installed on this replica (`0` if none is loaded) |
+| `olp_runtime_desired_generation` | Gauge | None | Latest observed desired runtime generation from PostgreSQL |
+| `olp_api_key_authority_age_seconds` | Gauge | None | Seconds since the current API-key authority read began (`+Inf` before the first successful read; admissions fail closed at 60 seconds) |
+| `olp_provider_transports_ready` | Gauge | None | `1` when a runtime generation is loaded and all pinned providers have valid transports, `0` when any pinned provider transport is unusable (degraded while `/health/ready` stays HTTP 200) |
+| `olp_provider_metrics_complete` | Gauge | None | `1` when provider health metric collection completed without truncation or query failure, `0` otherwise |
+| `olp_provider_metrics_emitted` | Gauge | None | Number of providers emitted in the current metrics snapshot |
+
+#### HTTP admission and limits metrics
+
+| Metric | Type | Labels | Purpose |
+| --- | --- | --- | --- |
+| `olp_http_admission_capacity` | Gauge | `surface` | Configured process-local HTTP request admission capacity per surface (`inference` or `management`) |
+| `olp_http_admitted_requests` | Gauge | `surface` | Current process-local admitted HTTP requests whose responses have not completed, per surface (`inference` or `management`) |
+| `olp_http_admission_rejections_total` | Counter | `surface` | HTTP requests rejected because the process-local admission pool was full, per surface (`inference` or `management`) |
+| `olp_distributed_limiter_available` | Gauge | None | `1` when a healthy Valkey distributed limiter connection is installed, `0` otherwise |
+| `olp_limits_fail_open_total` | Counter | None | Rate- or concurrency-limited requests admitted without a lease under the fail-open outage policy |
+| `olp_key_budget_rejections_total` | Counter | `window` | API-key requests rejected because a cost budget (`daily`, `weekly`, or `monthly`) was exhausted or could not hold the request's estimated cost |
+| `olp_open_target_circuits` | Gauge | None | Number of upstream target circuits currently open or half-open |
+
+#### Media spool and reconciliation metrics
+
+| Metric | Type | Labels | Purpose |
+| --- | --- | --- | --- |
+| `olp_media_reconciliation_pending` | Gauge | None | Metadata-only media jobs awaiting reconciliation |
+| `olp_media_reconciliation_stale` | Gauge | None | Media reconciliation jobs past their grace period |
+| `olp_media_reconciliation_failed` | Gauge | None | Media jobs whose latest autonomous reconciliation attempt failed |
+| `olp_media_reconciliation_gaps_total` | Counter | None | Upstream media side effects that could not be durably recorded |
+| `olp_media_spool_capacity_bytes` | Gauge | None | Configured capacity in bytes of the private local media spool (omitted when no spool is configured) |
+| `olp_media_spool_used_bytes` | Gauge | None | Bytes currently reserved in the private local media spool (omitted when no spool is configured) |
+
+#### Async worker plane metrics
+
+| Metric | Type | Labels | Purpose |
+| --- | --- | --- | --- |
+| `olp_async_worker_observability_available` | Gauge | None | `1` when all PostgreSQL-backed asynchronous worker summaries were available, `0` otherwise |
+| `olp_async_plane_current` | Gauge | None | `1` when every replicated worker responsibility has a current successful checkpoint, `0` otherwise |
+| `olp_async_plane_drained` | Gauge | None | `1` when request-metadata backlogs are drained, `0` otherwise |
+| `olp_async_plane_healthy` | Gauge | None | `1` when the asynchronous plane is both current and drained, `0` otherwise |
+| `olp_async_plane_last_progress_timestamp_seconds` | Gauge | None | Unix timestamp in seconds of the latest durable worker progress across tasks |
+| `olp_worker_task_healthy` | Gauge | `task` | `1` when a fixed worker responsibility has a current successful checkpoint, `0` otherwise |
+| `olp_worker_task_heartbeat_age_seconds` | Gauge | `task` | Age in seconds of the latest checkpoint for a fixed worker responsibility (`+Inf` if never recorded) |
+| `olp_worker_task_last_success_age_seconds` | Gauge | `task` | Age in seconds of the latest successful checkpoint for a fixed worker responsibility (`+Inf` if never succeeded) |
+| `olp_worker_task_runs_total` | Counter | `task`, `outcome` | Durable checkpoint outcomes (`success`, `failure`, or `skipped`) across all worker replicas per task |
+
+#### Request metadata pipeline metrics
+
+| Metric | Type | Labels | Purpose |
+| --- | --- | --- | --- |
+| `olp_request_metadata_events_dropped_total` | Counter | None | Metadata events dropped from the process-local bounded buffer |
+| `olp_request_metadata_events_abandoned_total` | Counter | None | Accepted metadata events abandoned during shutdown or writer failure |
+| `olp_request_metadata_events_pending` | Gauge | None | Accepted metadata events not yet written to the Valkey stream |
+| `olp_request_metadata_stream_retrying` | Gauge | None | `1` when the local metadata writer is retrying Valkey, `0` otherwise |
+| `olp_request_metadata_persistence_available` | Gauge | None | `1` when a request metadata sink is active, `0` otherwise |
+| `olp_request_metadata_consumer_pending_events` | Gauge | None | Delivered request metadata stream events awaiting consumer acknowledgement |
+| `olp_request_metadata_consumer_lag_events` | Gauge | None | Request metadata stream events not yet delivered to the persistence consumer |
+| `olp_request_metadata_consumer_heartbeat_age_seconds` | Gauge | None | Age in seconds of the last durable metadata consumer checkpoint (`+Inf` if unavailable) |
+| `olp_request_metadata_consumer_healthy` | Gauge | None | `1` when the durable metadata consumer is current and fully drained, `0` otherwise |
+| `olp_request_metadata_consumer_stale` | Gauge | None | `1` when the durable metadata consumer missed its heartbeat threshold, `0` otherwise |
+| `olp_request_metadata_consumer_oldest_pending_age_seconds` | Gauge | None | Age in seconds of the oldest delivered metadata entry awaiting acknowledgement |
+| `olp_request_metadata_gateway_open_epochs` | Gauge | None | Gateway process epochs still emitting metadata checkpoints |
+| `olp_request_metadata_gateway_unresolved_epochs` | Gauge | None | Unclean gateway epochs awaiting operator acknowledgement |
+| `olp_request_metadata_historical_uncertain_gaps` | Gauge | None | Retained exactness gaps across raw and hourly metadata evidence |
+| `olp_request_metadata_gateway_unresolved_event_lower_bound` | Gauge | None | Last durable in-flight event lower bound across unresolved gateway epochs |
+| `olp_request_metadata_loss_reported_total` | Counter | `kind` | Local buffer loss durably reported by gateway checkpoints (`events`, `dropped`, or `abandoned`) |
+| `olp_request_metadata_events_reclaimed_total` | Counter | None | Metadata stream entries transferred from stale consumer ownership |
+| `olp_request_metadata_events_recovered_total` | Counter | None | Pending metadata entries durably resolved by a recovery pass |
+| `olp_request_metadata_persistence_duplicates_total` | Counter | None | Duplicate metadata persistence outcomes accepted idempotently |
+| `olp_request_metadata_events_processed_total` | Counter | None | Stream metadata entries durably resolved by the replicated consumer group |
+
+#### Operational rollups
+
+| Metric | Type | Labels | Purpose |
+| --- | --- | --- | --- |
+| `olp_operational_metrics_available` | Gauge | None | `1` when the PostgreSQL operational rollup query succeeded, `0` otherwise |
+| `olp_requests_5m` | Gauge | None | Metadata requests observed during the trailing five minutes |
+| `olp_request_success_ratio_5m` | Gauge | None | Successful request ratio during the trailing five minutes (`1.0` when idle) |
+| `olp_request_latency_seconds` | Gauge | `quantile` | Request latency quantiles (`0.95`, `0.99`) during the trailing five minutes |
+| `olp_upstream_cancellations_5m` | Gauge | None | Cancelled upstream attempts during the trailing five minutes |
+| `olp_provider_health` | Gauge | `provider_id`, `provider_name`, `provider_kind`, `status` | Constant `1` classifying each provider's health over the trailing fifteen minutes |
+| `olp_provider_attempts_15m` | Gauge | `provider_id`, `provider_kind` | Number of sampled provider attempts in the trailing fifteen minutes |
+| `olp_provider_success_ratio_15m` | Gauge | `provider_id`, `provider_kind` | Provider attempt success ratio over the trailing fifteen minutes (emitted when attempts > 0) |
+| `olp_provider_latency_seconds_15m` | Gauge | `provider_id`, `provider_kind` | Provider average attempt latency in seconds over the trailing fifteen minutes (emitted when attempts > 0) |
+| `olp_billing_imports_total` | Counter | `provider`, `outcome` | Process-local provider billing imports by provider ID and outcome (`success` or error code) |
+| `olp_billing_capture_rate` | Gauge | `provider` | Attributed-to-invoiced spend ratio per provider ID over the last 7 closed covered days |
+
 The bundled [Grafana dashboard](../../deploy/monitoring/grafana-dashboard.json) covers availability, worker health, metadata completeness, and export lag and gaps. It also shows gateway overhead and attempt latency, guardrails and cache results, trace export and ingestion, capture drops by reason, admission queues and shadow traffic, managed export and notification backlogs, pending FOCUS datasets, and database pool usage.
 
 The Helm PrometheusRule warns on trace export drops, capture redaction failures (`redaction_unavailable` or `redaction_failed`), and database pools that stay at least 90% acquired for five minutes. Gateway rules also warn on admission queue rejections. Worker rules check delivery failures and pending exports per managed sink, and the age of the oldest retryable notification for enabled rules and destinations. Under `monitoring.rules`, `traceExportDroppedThreshold` defaults to zero spans in ten minutes and `notificationPendingAgeSecondsThreshold` defaults to 600 seconds. See [Metric aggregation and incidents](operations.md#metric-aggregation-and-incidents) for multi-replica aggregation rules.

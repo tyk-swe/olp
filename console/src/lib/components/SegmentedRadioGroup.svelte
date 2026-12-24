@@ -8,6 +8,7 @@
     value,
     items,
     iconsOnly = false,
+    hideLabel = false,
     onChange
   }: {
     label: string;
@@ -15,12 +16,13 @@
     value: string;
     items: readonly Item[];
     iconsOnly?: boolean;
+    hideLabel?: boolean;
     onChange: (value: string) => void;
   } = $props();
 </script>
 
 <fieldset>
-  <legend class:sr-only={iconsOnly}>{label}</legend>
+  <legend class:sr-only={iconsOnly || hideLabel}>{label}</legend>
   <div class="segmented-root">
     {#each items as item (item.value)}
       <label class="segmented-item" title={iconsOnly ? item.label : undefined}>

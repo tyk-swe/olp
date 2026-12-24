@@ -4,6 +4,7 @@
   import Button from '#lib/components/Button.svelte';
   import BrandLink from '#lib/shell/BrandLink.svelte';
   import BrandingHead from '#lib/shell/branding/BrandingHead.svelte';
+  import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import ThemeToggle from '#lib/shell/theme/ThemeToggle.svelte';
 
   function sanitizeMessage(raw: string | undefined): string {
@@ -81,6 +82,7 @@
 </script>
 
 <BrandingHead />
+<PageTitle title={presentation.statusLabel} />
 <div class="error-shell">
   <main>
     <BrandLink />

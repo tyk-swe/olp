@@ -33,3 +33,14 @@ test('a signed-out theme choice survives a reload', async ({ page }) => {
   await expect(page.getByRole('radio', { name: 'Dark' })).toBeChecked();
   await expect(canvas).not.toHaveCSS('background-color', lightCanvas);
 });
+
+test('form inputs scale with 200% root text zoom on narrow viewports while keeping a 16px floor', async ({ page }) => {
+  await page.setViewportSize({ width: 640, height: 800 });
+  await page.goto('/login');
+
+  const email = page.getByLabel('Email');
+  await expect(email).toHaveCSS('font-size', '16px');
+
+  await page.addStyleTag({ content: 'html { font-size: 200%; }' });
+  await expect(email).toHaveCSS('font-size', '32px');
+});

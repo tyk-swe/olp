@@ -17,13 +17,16 @@ import (
 // provider and model filters match a request through its attempts, so a request
 // that failed over is found by either provider it touched.
 type RequestFilters struct {
-	Route      *string
-	ProviderID *string
-	Model      *string
-	APIKey     *string
-	Operation  *string
-	StatusCode *int
-	ErrorClass *string
+	Route       *string
+	ProviderID  *string
+	Model       *string
+	APIKey      *string
+	Operation   *string
+	StatusCode  *int
+	StatusClass *string
+	TraceID     []byte
+	RequestID   *string
+	ErrorClass  *string
 	// AttributionKey keeps requests carrying that attribution key;
 	// AttributionValue, which requires the key, also matches its value.
 	AttributionKey   *string
@@ -274,8 +277,26 @@ func (f RequestFilters) push(q *filterQuery) {
 	if f.Operation != nil {
 		q.pushBind(" AND r.operation = ", *f.Operation)
 	}
+	if f.RequestID != nil {
+		q.push(" AND r.id = " + q.bind(*f.RequestID) + "::uuid")
+	}
+	if len(f.TraceID) > 0 {
+		q.pushBind(" AND r.trace_id = ", f.TraceID)
+	}
 	if f.StatusCode != nil {
 		q.pushBind(" AND r.status_code = ", int32(*f.StatusCode))
+	}
+	if f.StatusClass != nil {
+		switch *f.StatusClass {
+		case "2xx":
+			q.push(" AND r.status_code >= 200 AND r.status_code < 300")
+		case "4xx":
+			q.push(" AND r.status_code >= 400 AND r.status_code < 500")
+		case "5xx":
+			q.push(" AND r.status_code >= 500 AND r.status_code < 600")
+		case "errors":
+			q.push(" AND (r.status_code >= 400 OR r.error_class IS NOT NULL)")
+		}
 	}
 	if f.ErrorClass != nil {
 		q.pushBind(" AND r.error_class = ", *f.ErrorClass)
@@ -412,6 +433,19 @@ func (f RequestFilters) Validate() error {
 	}
 	if f.Operation != nil && !usage.ValidOperation(*f.Operation) {
 		return problem.Fail(http.StatusBadRequest, "invalid_operation", "The operation filter is invalid.")
+	}
+	if f.StatusClass != nil {
+		switch *f.StatusClass {
+		case "errors", "2xx", "4xx", "5xx":
+		default:
+			return problem.Fail(http.StatusBadRequest, "invalid_filter", "Use a status_class of errors, 2xx, 4xx, or 5xx.")
+		}
+		if f.StatusCode != nil {
+			return problem.Fail(http.StatusBadRequest, "invalid_filter", "Use either status_code or status_class, not both.")
+		}
+	}
+	if len(f.TraceID) > 0 && len(f.TraceID) != 16 {
+		return problem.Fail(http.StatusBadRequest, "invalid_filter", "Use a 32-character hexadecimal trace_id.")
 	}
 	return validateAttributionFilter(f.AttributionKey, f.AttributionValue)
 }

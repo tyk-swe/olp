@@ -320,6 +320,90 @@ func TestTranslateUserMedia(t *testing.T) {
 	}
 }
 
+func TestMediaEncoderAllowlists(t *testing.T) {
+	t.Parallel()
+	const geminiPath = "/contents/0/parts/1"
+	geminiRequest := func(t *testing.T, mimeType string) *wire.Request {
+		t.Helper()
+		body := fmt.Sprintf(`{"generationConfig":{"maxOutputTokens":16},"contents":[{"role":"user","parts":[{"text":"describe"},{"inlineData":{"mimeType":%q,"data":"eA=="}}]}]}`, mimeType)
+		req, err := Parse(wire.Gemini, []byte(body), "route")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return req
+	}
+
+	t.Run("refuses unsupported formats", func(t *testing.T) {
+		for _, tc := range []struct {
+			name   string
+			target wire.Format
+			mime   string
+			kind   string
+		}{
+			{"bedrock json document", wire.Bedrock, "application/json", "document"},
+			{"bedrock xml document", wire.Bedrock, "application/xml", "document"},
+			{"bedrock rtf document", wire.Bedrock, "application/rtf", "document"},
+			{"chat ogg audio", wire.Chat, "audio/ogg", "audio"},
+			{"chat flac audio", wire.Chat, "audio/flac", "audio"},
+			{"bedrock aiff audio", wire.Bedrock, "audio/aiff", "audio"},
+			{"bedrock avi video", wire.Bedrock, "video/x-msvideo", "video"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				req := geminiRequest(t, tc.mime)
+				_, _, err := PrepareTarget(req, tc.target, "", "", "model", nil, false)
+				requireMediaRefusal(t, err, geminiPath, tc.kind)
+			})
+		}
+	})
+
+	t.Run("accepts documented bedrock audio and video formats", func(t *testing.T) {
+		for _, tc := range []struct {
+			mime, block, format string
+		}{
+			{"audio/mpeg", "audio", "mpeg"},
+			{"audio/mp3", "audio", "mp3"},
+			{"audio/mp4", "audio", "mp4"},
+			{"audio/aac", "audio", "aac"},
+			{"audio/ogg", "audio", "ogg"},
+			{"audio/opus", "audio", "opus"},
+			{"audio/webm", "audio", "webm"},
+			{"audio/flac", "audio", "flac"},
+			{"video/mp4", "video", "mp4"},
+			{"video/mpeg", "video", "mpeg"},
+			{"video/webm", "video", "webm"},
+		} {
+			t.Run(tc.mime, func(t *testing.T) {
+				req := geminiRequest(t, tc.mime)
+				prepared, _, err := PrepareTarget(req, wire.Bedrock, "", "", "model", nil, false)
+				if err != nil {
+					t.Fatalf("unexpected refusal for %s: %v", tc.mime, err)
+				}
+				got, ok := prepared.Document().Lookup("/messages/0/content/1")
+				if !ok {
+					t.Fatalf("missing part in %s", prepared.Document().Raw())
+				}
+				want := fmt.Sprintf(`{%q:{"format":%q,"source":{"bytes":"eA=="}}}`, tc.block, tc.format)
+				requireMediaPart(t, got.Bytes(), want)
+			})
+		}
+	})
+
+	t.Run("rejects audio and video kind mismatch", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			part Part
+		}{
+			{"audio part with video mime", Part{Kind: PartAudio, MIME: "video/mp4", Data: "eA==", Path: "/messages/0/content/1"}},
+			{"video part with audio mime", Part{Kind: PartVideo, MIME: "audio/mp3", Data: "eA==", Path: "/messages/0/content/1"}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := encodePart(tc.part, "user", wire.Bedrock, 0, 1)
+				requireMediaRefusal(t, err, tc.part.Path, string(tc.part.Kind))
+			})
+		}
+	})
+}
+
 func requireMediaPart(t *testing.T, part []byte, want string) {
 	t.Helper()
 	var gotPart, wantPart any
@@ -606,5 +690,174 @@ func TestTranslatedToolHistoryKeepsBlockOrder(t *testing.T) {
 				break
 			}
 		}
+	}
+}
+
+func TestAnthropicToolChoiceEncoding(t *testing.T) {
+	t.Parallel()
+	const toolDef = `{"type":"function","function":{"name":"clock","parameters":{"type":"object"}}}`
+	buildBody := func(withTools bool, extra string) []byte {
+		var b strings.Builder
+		b.WriteString(`{"model":"route","messages":[{"role":"user","content":"hello"}]`)
+		if withTools {
+			b.WriteString(`,"tools":[`)
+			b.WriteString(toolDef)
+			b.WriteString(`]`)
+		}
+		if extra != "" {
+			b.WriteString(`,`)
+			b.WriteString(extra)
+		}
+		b.WriteString(`}`)
+		return []byte(b.String())
+	}
+
+	for _, tc := range []struct {
+		name      string
+		withTools bool
+		extra     string
+		want      string // empty means tool_choice must be absent
+		wantParam string // non-empty expects unsupported_parameter error for this param
+	}{
+		// With tools: tool_choice "none" omits disable_parallel_tool_use while still validating parallel_tool_calls.
+		{
+			name:      "none with parallel_tool_calls false omits disable_parallel_tool_use",
+			withTools: true,
+			extra:     `"tool_choice":"none","parallel_tool_calls":false`,
+			want:      `{"type":"none"}`,
+		},
+		{
+			name:      "none with parallel_tool_calls true omits disable_parallel_tool_use",
+			withTools: true,
+			extra:     `"tool_choice":"none","parallel_tool_calls":true`,
+			want:      `{"type":"none"}`,
+		},
+		{
+			name:      "none with non-boolean parallel_tool_calls is rejected",
+			withTools: true,
+			extra:     `"tool_choice":"none","parallel_tool_calls":"no"`,
+			wantParam: "parallel_tool_calls",
+		},
+		// With tools: valid auto, required, named function, and synthesized auto combinations.
+		{
+			name:      "auto with parallel_tool_calls false",
+			withTools: true,
+			extra:     `"tool_choice":"auto","parallel_tool_calls":false`,
+			want:      `{"type":"auto","disable_parallel_tool_use":true}`,
+		},
+		{
+			name:      "auto with parallel_tool_calls true",
+			withTools: true,
+			extra:     `"tool_choice":"auto","parallel_tool_calls":true`,
+			want:      `{"type":"auto","disable_parallel_tool_use":false}`,
+		},
+		{
+			name:      "required with parallel_tool_calls false",
+			withTools: true,
+			extra:     `"tool_choice":"required","parallel_tool_calls":false`,
+			want:      `{"type":"any","disable_parallel_tool_use":true}`,
+		},
+		{
+			name:      "required with parallel_tool_calls true",
+			withTools: true,
+			extra:     `"tool_choice":"required","parallel_tool_calls":true`,
+			want:      `{"type":"any","disable_parallel_tool_use":false}`,
+		},
+		{
+			name:      "named function with parallel_tool_calls false",
+			withTools: true,
+			extra:     `"tool_choice":{"type":"function","function":{"name":"clock"}},"parallel_tool_calls":false`,
+			want:      `{"type":"tool","name":"clock","disable_parallel_tool_use":true}`,
+		},
+		{
+			name:      "named function with parallel_tool_calls true",
+			withTools: true,
+			extra:     `"tool_choice":{"type":"function","function":{"name":"clock"}},"parallel_tool_calls":true`,
+			want:      `{"type":"tool","name":"clock","disable_parallel_tool_use":false}`,
+		},
+		{
+			name:      "omitted tool_choice with parallel_tool_calls false synthesizes auto",
+			withTools: true,
+			extra:     `"parallel_tool_calls":false`,
+			want:      `{"type":"auto","disable_parallel_tool_use":true}`,
+		},
+		{
+			name:      "omitted tool_choice with parallel_tool_calls true synthesizes auto",
+			withTools: true,
+			extra:     `"parallel_tool_calls":true`,
+			want:      `{"type":"auto","disable_parallel_tool_use":false}`,
+		},
+		// Without tools: never emit tool_choice, validate parallel_tool_calls, and reject incompatible tool_choice.
+		{
+			name:      "no tools with parallel_tool_calls false omits tool_choice",
+			withTools: false,
+			extra:     `"parallel_tool_calls":false`,
+		},
+		{
+			name:      "no tools with parallel_tool_calls true omits tool_choice",
+			withTools: false,
+			extra:     `"parallel_tool_calls":true`,
+		},
+		{
+			name:      "no tools with tool_choice auto omits tool_choice",
+			withTools: false,
+			extra:     `"tool_choice":"auto"`,
+		},
+		{
+			name:      "no tools with tool_choice none and parallel_tool_calls false omits tool_choice",
+			withTools: false,
+			extra:     `"tool_choice":"none","parallel_tool_calls":false`,
+		},
+		{
+			name:      "no tools with non-boolean parallel_tool_calls is rejected",
+			withTools: false,
+			extra:     `"parallel_tool_calls":"no"`,
+			wantParam: "parallel_tool_calls",
+		},
+		{
+			name:      "no tools with tool_choice required is rejected",
+			withTools: false,
+			extra:     `"tool_choice":"required"`,
+			wantParam: "tool choice without tools",
+		},
+		{
+			name:      "no tools with named function tool_choice is rejected",
+			withTools: false,
+			extra:     `"tool_choice":{"type":"function","function":{"name":"clock"}}`,
+			wantParam: "tool choice without tools",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req, err := Parse(wire.Chat, buildBody(tc.withTools, tc.extra), "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			encoded, _, err := EncodeTarget(req, wire.Anthropic, "anthropic", "anthropic", "served", nil)
+			if tc.wantParam != "" {
+				var refusal *wire.RequestError
+				if !errors.As(err, &refusal) || refusal.Code != "unsupported_parameter" || refusal.Param != tc.wantParam {
+					t.Fatalf("want unsupported_parameter for %q, got %#v", tc.wantParam, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			doc, err := oif.ParseJSON(encoded, oif.Limits{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, ok := doc.Lookup("/tool_choice")
+			if tc.want == "" {
+				if ok {
+					t.Fatalf("expected tool_choice to be omitted, got %s in %s", got.Raw(), encoded)
+				}
+				return
+			}
+			if !ok {
+				t.Fatalf("expected tool_choice %s, got absent in %s", tc.want, encoded)
+			}
+			requireMediaPart(t, got.Bytes(), tc.want)
+		})
 	}
 }

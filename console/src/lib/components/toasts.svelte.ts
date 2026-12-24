@@ -4,23 +4,70 @@ export type Toast = { readonly id: number; readonly message: string; readonly to
 
 export type ToastHold = 'pointer' | 'focus';
 
+export type ToastStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
+
 type Countdown =
   | { readonly state: 'running'; readonly timer: ReturnType<typeof setTimeout>; readonly deadline: number }
   | { readonly state: 'held'; readonly remaining: number; readonly holds: ReadonlySet<ToastHold> };
 
 const DEFAULT_DURATION_MS = 5000;
 const MIN_RESUME_MS = 600;
+export const TOAST_DISMISS_ONLY_STORAGE_KEY = 'olp-toast-dismiss-only';
+
+export function isAlertTone(tone: ToastTone): boolean {
+  return tone === 'warning' || tone === 'danger';
+}
+
+function whenStorageAllows<T>(operation: () => T): T | null {
+  try {
+    return operation();
+  } catch {
+    return null;
+  }
+}
+
+function readDismissOnly(storage: () => ToastStorage | undefined): boolean {
+  return whenStorageAllows(() => storage()?.getItem(TOAST_DISMISS_ONLY_STORAGE_KEY)) === 'true';
+}
 
 class ToastQueue {
   items = $state<readonly Toast[]>([]);
+  dismissOnly = $state(false);
   #next = 0;
   #countdowns = new Map<number, Countdown>();
+  #storage: () => ToastStorage | undefined;
+
+  constructor(storage: () => ToastStorage | undefined = () => globalThis.localStorage) {
+    this.#storage = storage;
+    this.dismissOnly = readDismissOnly(storage);
+  }
 
   push(message: string, tone: ToastTone = 'success') {
     this.#next += 1;
     const id = this.#next;
     this.items = [...this.items, { id, message, tone }];
-    this.#countdowns.set(id, this.#start(id, DEFAULT_DURATION_MS));
+    if (!isAlertTone(tone) && !this.dismissOnly) {
+      this.#countdowns.set(id, this.#start(id, DEFAULT_DURATION_MS));
+    }
+  }
+
+  setDismissOnly(next: boolean) {
+    this.dismissOnly = next;
+    whenStorageAllows(() =>
+      next
+        ? this.#storage()?.setItem(TOAST_DISMISS_ONLY_STORAGE_KEY, 'true')
+        : this.#storage()?.removeItem(TOAST_DISMISS_ONLY_STORAGE_KEY)
+    );
+    if (next) {
+      for (const id of this.#countdowns.keys()) this.#stop(id);
+      this.#countdowns.clear();
+      return;
+    }
+    for (const toast of this.items) {
+      if (!isAlertTone(toast.tone) && !this.#countdowns.has(toast.id)) {
+        this.#countdowns.set(toast.id, this.#start(toast.id, DEFAULT_DURATION_MS));
+      }
+    }
   }
 
   hold(id: number, reason: ToastHold) {
@@ -67,6 +114,10 @@ class ToastQueue {
   }
 }
 
-export const toasts = new ToastQueue();
+export function createToastQueue(storage?: () => ToastStorage | undefined) {
+  return new ToastQueue(storage);
+}
+
+export const toasts = createToastQueue();
 
 export const notify = (message: string, tone: ToastTone = 'success') => toasts.push(message, tone);

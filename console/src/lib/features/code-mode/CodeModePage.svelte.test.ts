@@ -6,6 +6,8 @@ import { eventually } from '#test/eventually.js';
 import { clickButton, findButton, findControl, mountState, mountWithState, setFieldValue } from '#test/mount.js';
 import CodeManagement from './CodeManagement.svelte';
 import CodeDiagnostics from '#lib/features/code-mode/diagnostics/CodeDiagnostics.svelte';
+import CodeRewritingFields from '#lib/features/code-mode/routes/CodeRewritingFields.svelte';
+import PoolEditor from './PoolEditor.svelte';
 import CodeSetupWizard from '#lib/features/code-mode/setup/CodeSetupWizard.svelte';
 import SetupWizardAccountStep from '#lib/features/code-mode/setup/SetupWizardAccountStep.svelte';
 import { codeAccount, codePool, codeRoute } from './test/fixtures';
@@ -140,4 +142,103 @@ it('disables account-mode switching while enrollment is active', () => {
   );
   expect(findControl(target, 'Subscription account', HTMLSelectElement).disabled).toBe(true);
   expect(findControl(target, 'Choose later').matches(':disabled')).toBe(true);
+});
+
+it('announces PoolEditor fieldset errors as alerts linked via aria-describedby', async () => {
+  const manyAccountIds = Array.from({ length: 101 }, (_, index) => `acc-${index + 1}`);
+  const manyKeyIds = Array.from({ length: 101 }, (_, index) => `key-${index + 1}`);
+  serve(routes({ 'GET /api/v1/api-keys': { items: [] } }), ['read', 'configure']);
+
+  const { target } = mountWithState(
+    PoolEditor,
+    {
+      current: codePool({
+        name: 'Oversized pool',
+        kind: 'shared',
+        owner_user_id: null,
+        account_ids: manyAccountIds,
+        api_key_ids: manyKeyIds
+      }),
+      projectId: 'atlas',
+      accounts: [codeAccount({ id: 'acc-1', name: 'Codex One' })],
+      allowed: true,
+      onDraftChange: vi.fn(),
+      onSaved: vi.fn(),
+      onCancel: vi.fn()
+    },
+    { attach: true }
+  );
+
+  clickButton(target, 'Save');
+
+  await eventually(() => {
+    const accountsFieldset = Array.from(target.querySelectorAll('fieldset')).find((el) =>
+      el.querySelector(':scope > legend')?.textContent?.includes('Assigned accounts')
+    );
+    const keysFieldset = Array.from(target.querySelectorAll('fieldset')).find((el) =>
+      el.querySelector(':scope > legend')?.textContent?.includes('Authorized API keys')
+    );
+    const accountsError = accountsFieldset?.querySelector<HTMLElement>('.field-error[role="alert"]');
+    const keysError = keysFieldset?.querySelector<HTMLElement>('.field-error[role="alert"]');
+
+    expect(accountsError?.textContent).toBe('A pool accepts at most 100 accounts.');
+    expect(accountsError?.id).toBeTruthy();
+    expect(accountsFieldset?.getAttribute('aria-describedby')).toContain(accountsError?.id ?? '');
+    const accountCheckbox = accountsFieldset?.querySelector<HTMLInputElement>('input[type="checkbox"]');
+    expect(accountCheckbox?.getAttribute('aria-invalid')).toBe('true');
+    expect(accountCheckbox?.getAttribute('aria-describedby')).toBe(accountsError?.id);
+
+    expect(keysError?.textContent).toBe('A pool accepts at most 100 explicit keys.');
+    expect(keysError?.id).toBeTruthy();
+    expect(keysFieldset?.getAttribute('aria-describedby')).toContain(keysError?.id ?? '');
+    const keyCheckbox = keysFieldset?.querySelector<HTMLInputElement>('input[type="checkbox"]');
+    expect(keyCheckbox?.getAttribute('aria-invalid')).toBe('true');
+    expect(keyCheckbox?.getAttribute('aria-describedby')).toBe(keysError?.id);
+  });
+});
+
+it('announces CodeRewritingFields errors as alerts linked to controls', () => {
+  const { target: disabledTarget } = mountWithState(CodeRewritingFields, {
+    modelRewriting: false,
+    aliases: [{ id: 'a1', alias: 'team-code', target: 'gpt-5' }],
+    modelPools: [],
+    recoveryAttempts: 0,
+    models: ['gpt-5', 'gpt-5-mini'],
+    aliasError: 'Clear aliases before disabling rewriting.',
+    poolError: 'Clear pools before disabling rewriting.'
+  });
+
+  const toggle = disabledTarget.querySelector<HTMLInputElement>('#code-model-rewriting');
+  const disabledAlerts = Array.from(disabledTarget.querySelectorAll<HTMLElement>('.field-error[role="alert"]'));
+  expect(disabledAlerts).toHaveLength(2);
+  expect(toggle?.getAttribute('aria-invalid')).toBe('true');
+  expect(toggle?.getAttribute('aria-describedby')?.split(' ')).toEqual(disabledAlerts.map((el) => el.id));
+
+  const { target: enabledTarget } = mountWithState(CodeRewritingFields, {
+    modelRewriting: true,
+    aliases: [{ id: 'a1', alias: '', target: '' }],
+    modelPools: [{ id: 'p1', publicModel: 'gpt-5', targets: ['gpt-5', ''] }],
+    recoveryAttempts: 1,
+    models: ['gpt-5', 'gpt-5-mini'],
+    aliasError: 'Enter an alias name.',
+    poolError: 'Choose a fallback model.'
+  });
+
+  const [aliasAlert, poolAlert] = Array.from(enabledTarget.querySelectorAll<HTMLElement>('.field-error[role="alert"]'));
+  expect(aliasAlert?.textContent).toBe('Enter an alias name.');
+  expect(poolAlert?.textContent).toBe('Choose a fallback model.');
+
+  const aliasInput = enabledTarget.querySelector<HTMLInputElement>('input[aria-label="Alias name"]');
+  const aliasSelect = enabledTarget.querySelector<HTMLSelectElement>('select[aria-label="Target native model"]');
+  expect(aliasInput?.getAttribute('aria-invalid')).toBe('true');
+  expect(aliasInput?.getAttribute('aria-describedby')).toBe(aliasAlert?.id);
+  expect(aliasSelect?.getAttribute('aria-invalid')).toBe('true');
+  expect(aliasSelect?.getAttribute('aria-describedby')).toBe(aliasAlert?.id);
+
+  const publicSelect = enabledTarget.querySelector<HTMLSelectElement>('select[aria-label="Public model"]');
+  const fallbackSelect = enabledTarget.querySelector<HTMLSelectElement>('select[aria-label="Fallback 1 model"]');
+  expect(publicSelect?.getAttribute('aria-invalid')).toBe('true');
+  expect(publicSelect?.getAttribute('aria-describedby')).toBe(poolAlert?.id);
+  expect(fallbackSelect?.getAttribute('aria-invalid')).toBe('true');
+  expect(fallbackSelect?.getAttribute('aria-describedby')).toBe(poolAlert?.id);
 });

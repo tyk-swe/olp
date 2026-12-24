@@ -48,3 +48,37 @@ it('asks before leaving a dirty draft for another page', () => {
   expect(confirm).toHaveBeenCalledOnce();
   expect(cancel).toHaveBeenCalledOnce();
 });
+
+it('asks before switching query-backed tabs when includeSearch is enabled', () => {
+  const confirm = vi.fn(() => false);
+  vi.stubGlobal('confirm', confirm);
+  guardUnsavedChanges(() => true, { includeSearch: true });
+
+  const cancel = navigate('/projects/p1?tab=models', '/projects/p1?tab=limits');
+
+  expect(confirm).toHaveBeenCalledOnce();
+  expect(cancel).toHaveBeenCalledOnce();
+});
+
+it('skips prompting when query string is unchanged even with includeSearch', () => {
+  const confirm = vi.fn(() => false);
+  vi.stubGlobal('confirm', confirm);
+  guardUnsavedChanges(() => true, { includeSearch: true });
+
+  const cancel = navigate('/projects/p1?tab=models', '/projects/p1?tab=models');
+
+  expect(confirm).not.toHaveBeenCalled();
+  expect(cancel).not.toHaveBeenCalled();
+});
+
+it('prompts only once when multiple guards are dirty on a tab switch', () => {
+  const confirm = vi.fn(() => false);
+  vi.stubGlobal('confirm', confirm);
+  guardUnsavedChanges(() => true, { includeSearch: true });
+  guardUnsavedChanges(() => true, { includeSearch: true });
+
+  const cancel = navigate('/projects/p1?tab=models', '/projects/p1?tab=end-users');
+
+  expect(confirm).toHaveBeenCalledOnce();
+  expect(cancel).toHaveBeenCalledTimes(2);
+});

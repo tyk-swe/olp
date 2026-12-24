@@ -128,54 +128,53 @@
     </div>
   </section>
   {#if revisionDiff}<RevisionDiff diff={revisionDiff} />{/if}
-  <div class="revision-table-shell">
-    <ScrollTable label="Route revisions">
-      <table class="data-table revision-table">
-        <thead>
-          <tr>
-            <th>Revision</th><th>Activated</th><th>Fidelity</th><th> Operations </th><th>Deadline / attempts</th><th>
-              Targets
-            </th><th>
-              <span class="sr-only">Actions</span>
-            </th>
-          </tr>
-        </thead><tbody>
-          {#each revisions.data ?? [] as revision (revision.id)}<tr id={`revision-${revision.id}`}>
-              <td data-label="Revision">
-                <strong>Revision {revision.revision}</strong><br /><code>
-                  {revision.id}
-                </code><br /><small>
-                  From draft <code>{revision.source_draft_id}</code>
-                </small>
-                <details>
-                  <summary>Routing policy</summary>
-                  <pre class="code-block">{JSON.stringify(revision.routing_policy, null, 2)}</pre>
-                </details>
-              </td><td data-label="Activated">
-                {formatDate(revision.activated_at)}<br /><small>
-                  By {revision.activated_by}
-                </small>
-              </td><td data-label="Fidelity">
-                {fidelityLabel(revision.fidelity, revision.passthrough)}
-              </td><td data-label="Operations">
-                {revision.operations.map(stateTitle).join(', ')}
-              </td><td data-label="Deadline / attempts">
-                {formatInteger(revision.overall_timeout_ms)} ms / {revision.max_attempts}
-              </td><td data-label="Targets">{revision.targets.length}</td><td class="revision-action">
-                {#if canManage}<Button
-                    small
-                    busy={busy === `restore-${revision.id}`}
-                    onclick={() => restore(revision)}
-                    disabled={Boolean(busy)}
-                  >
-                    {busy === `restore-${revision.id}` ? 'Restoring…' : 'Restore as draft'}
-                  </Button>{/if}
-              </td>
-            </tr>{/each}
-        </tbody>
-      </table>
-    </ScrollTable>
-  </div>
+  <ScrollTable label="Route revisions">
+    <table class="data-table revision-table">
+      <caption class="sr-only">Route revision history</caption>
+      <thead>
+        <tr>
+          <th scope="col">Revision</th><th scope="col">Activated</th><th scope="col">Fidelity</th><th scope="col">
+            Operations
+          </th><th scope="col">Deadline / attempts</th><th scope="col"> Targets </th><th scope="col">
+            <span class="sr-only">Actions</span>
+          </th>
+        </tr>
+      </thead><tbody>
+        {#each revisions.data ?? [] as revision (revision.id)}<tr id={`revision-${revision.id}`}>
+            <td>
+              <strong>Revision {revision.revision}</strong><br /><code>
+                {revision.id}
+              </code><br /><small>
+                From draft <code>{revision.source_draft_id}</code>
+              </small>
+              <details>
+                <summary>Routing policy</summary>
+                <pre class="code-block">{JSON.stringify(revision.routing_policy, null, 2)}</pre>
+              </details>
+            </td><td>
+              {formatDate(revision.activated_at)}<br /><small>
+                By {revision.activated_by}
+              </small>
+            </td><td>
+              {fidelityLabel(revision.fidelity, revision.passthrough)}
+            </td><td>
+              {revision.operations.map(stateTitle).join(', ')}
+            </td><td>
+              {formatInteger(revision.overall_timeout_ms)} ms / {revision.max_attempts}
+            </td><td>{revision.targets.length}</td><td class="revision-action">
+              {#if canManage}<Button
+                  small
+                  busy={busy === `restore-${revision.id}`}
+                  onclick={() => restore(revision)}
+                  disabled={Boolean(busy)}
+                >
+                  {busy === `restore-${revision.id}` ? 'Restoring…' : 'Restore as draft'}
+                </Button>{/if}
+            </td>
+          </tr>{/each}
+      </tbody>
+    </table>
+  </ScrollTable>
 </QueryView>
 
 <style>
@@ -202,57 +201,6 @@
   @media (max-width: 40rem) {
     .compare-fields :global(.form-field) {
       max-width: none;
-    }
-    .revision-table-shell :global(.table-shell) {
-      overflow: visible;
-      border: 0;
-      background: transparent;
-    }
-    .revision-table,
-    .revision-table tbody {
-      display: grid;
-      gap: 0.75rem;
-    }
-    .revision-table thead {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip: rect(0, 0, 0, 0);
-      white-space: nowrap;
-    }
-    .revision-table tbody tr {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-      gap: 0.75rem;
-      padding: var(--pad-card);
-      border: 1px solid var(--border-hairline);
-      border-radius: var(--radius-card);
-    }
-    .revision-table tbody td {
-      display: block;
-      min-width: 0;
-      min-height: 0;
-      padding: 0;
-      border: 0;
-      overflow-wrap: anywhere;
-    }
-    .revision-table tbody td::before {
-      display: block;
-      margin-bottom: 0.2rem;
-      content: attr(data-label);
-      color: var(--foreground-muted);
-      font-size: var(--text-caption);
-    }
-    .revision-table tbody td:first-child,
-    .revision-table tbody .revision-action {
-      grid-column: 1 / -1;
-    }
-    .revision-table tbody .revision-action::before {
-      display: none;
-    }
-    .revision-table tbody .revision-action :global(.button) {
-      width: 100%;
     }
   }
 </style>

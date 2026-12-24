@@ -28,9 +28,14 @@
   {#if operation === 'embeddings'}
     <ScrollTable label="Vector shapes">
       <table class="data-table">
+        <caption class="sr-only">Vector shapes</caption>
         <thead>
           <tr>
-            <th>Result</th><th>Input index</th><th>Layout / dtype</th><th> Logical shape </th><th>Storage shape</th>
+            <th scope="col">Result</th><th scope="col">Input index</th><th scope="col">Layout / dtype</th><th
+              scope="col"
+            >
+              Logical shape
+            </th><th scope="col">Storage shape</th>
           </tr>
         </thead>
         <tbody>
@@ -49,9 +54,12 @@
   {:else if operation === 'rerank'}
     <ScrollTable label="Native ranked results">
       <table class="data-table">
+        <caption class="sr-only">Native ranked results</caption>
         <thead>
           <tr>
-            <th>Rank</th><th>Input index</th><th>Input ID</th><th> Native score </th>
+            <th scope="col">Rank</th><th scope="col">Input index</th><th scope="col">Input ID</th><th scope="col">
+              Native score
+            </th>
           </tr>
         </thead>
         <tbody>

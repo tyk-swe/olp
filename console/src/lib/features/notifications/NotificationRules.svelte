@@ -201,6 +201,7 @@
   {/snippet}
   <ScrollTable label="Notification rules" busy={rules.isFetching}>
     <table class="data-table" bind:this={table}>
+      <caption class="sr-only">Notification rules</caption>
       <thead>
         <tr>
           <th scope="col">Name</th><th scope="col">Event</th><th scope="col"> Subject </th><th scope="col">

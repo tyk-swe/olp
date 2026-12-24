@@ -2,7 +2,22 @@
 set -euo pipefail
 image=${1:?set an immutable image reference}
 reports=${2:?set a report directory}
+profile=${3:-server}
 [[ $image == *@sha256:* ]] || { echo 'Image scan requires a digest.' >&2; exit 2; }
+case "$profile" in
+  server)
+    ecosystems=(golang npm)
+    required_docs=(LICENSE NOTICE TIKTOKEN-LICENSE native-link.txt)
+    ;;
+  runner)
+    ecosystems=(golang)
+    required_docs=(LICENSE NOTICE)
+    ;;
+  *)
+    echo "Unsupported scan profile: $profile (expected server or runner)." >&2
+    exit 2
+    ;;
+esac
 mkdir -p "$reports"
 reports=$(cd "$reports" && pwd)
 scanner=aquasec/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
@@ -24,7 +39,7 @@ docker run "${args[@]}" "$scanner" image --scanners vuln --format json \
   --cache-dir /reports/cache --output /reports/runtime-vulnerabilities.json \
   --severity HIGH,CRITICAL --exit-code 1 "$image" || status=$?
 docker buildx imagetools inspect "$image" --format '{{json .SBOM}}' > "$reports/sboms.json"
-for ecosystem in golang npm; do
+for ecosystem in "${ecosystems[@]}"; do
   jq -e --arg prefix "pkg:$ecosystem/" \
     '[.. | objects | .referenceLocator? // empty | select(startswith($prefix))] | length > 0' \
     "$reports/sboms.json" >/dev/null || { echo "The inventory is missing $ecosystem packages." >&2; exit 1; }
@@ -34,10 +49,9 @@ mkdir -p "$reports/native-inventory"
 docker cp "$container:/usr/share/doc/openllmproxy/." "$reports/native-inventory"
 docker rm "$container" >/dev/null
 container=
-test -s "$reports/native-inventory/LICENSE"
-test -s "$reports/native-inventory/NOTICE"
-test -s "$reports/native-inventory/TIKTOKEN-LICENSE"
-test -s "$reports/native-inventory/native-link.txt"
+for doc in "${required_docs[@]}"; do
+  test -s "$reports/native-inventory/$doc"
+done
 count=0
 while IFS= read -r document; do
   count=$((count + 1))

@@ -263,13 +263,15 @@ func encodeAnthropicGeneration(c *Generation, model string, count bool) (Object,
 			tools[i] = anthToolDef{Strict: t.Strict, Description: t.Description, InputSchema: schema, Name: t.Name}
 		}
 		f["tools"] = raw(tools)
-	}
-	choice, err := encodeAnthropicToolChoice(c.Parameters)
-	if err != nil {
+		choice, err := encodeAnthropicToolChoice(c.Parameters)
+		if err != nil {
+			return nil, err
+		}
+		if choice != nil {
+			f["tool_choice"] = raw(choice)
+		}
+	} else if err := validateAnthropicToolChoiceWithoutTools(c.Parameters); err != nil {
 		return nil, err
-	}
-	if choice != nil {
-		f["tool_choice"] = raw(choice)
 	}
 	return f, nil
 }
@@ -308,6 +310,19 @@ func encodeAnthropicMessages(input []Message) ([]anthMsg, []any, error) {
 	return messages, system, nil
 }
 
+func validateAnthropicToolChoiceWithoutTools(params Object) error {
+	if v := params["parallel_tool_calls"]; present(v) {
+		var parallel bool
+		if json.Unmarshal(v, &parallel) != nil {
+			return unsupported("parallel_tool_calls")
+		}
+	}
+	if v := params["tool_choice"]; present(v) && str(v) != "none" && str(v) != "auto" {
+		return unsupported("tool choice without tools")
+	}
+	return nil
+}
+
 func encodeAnthropicToolChoice(params Object) (Object, error) {
 	if v := params["tool_choice"]; present(v) {
 		choice := Object{}
@@ -333,7 +348,9 @@ func encodeAnthropicToolChoice(params Object) (Object, error) {
 			if json.Unmarshal(v, &parallel) != nil {
 				return nil, unsupported("parallel_tool_calls")
 			}
-			choice["disable_parallel_tool_use"] = raw(!parallel)
+			if str(choice["type"]) != "none" {
+				choice["disable_parallel_tool_use"] = raw(!parallel)
+			}
 		}
 		return choice, nil
 	}

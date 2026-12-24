@@ -266,7 +266,7 @@ it.each([
 
   await eventually(() => expect(document.activeElement).toBe(findControl(target, label)));
   expect(reportedError(findControl(target, label))).toBe('Not allowed.');
-  expect(target.querySelector('[role=alert]')).toBeNull();
+  expect(target.querySelector('[role="alert"]:not(.field-error)')).toBeNull();
 });
 
 it('offers projects that loaded before the new server form opened', async () => {

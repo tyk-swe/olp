@@ -127,6 +127,7 @@
       {/snippet}
       <ScrollTable label="Billing reconciliation">
         <table class="data-table">
+          <caption class="sr-only">Billing reconciliation</caption>
           <thead>
             <tr>
               <th scope="col">Day</th><th scope="col">Attributed</th><th scope="col"> Invoiced </th><th scope="col">

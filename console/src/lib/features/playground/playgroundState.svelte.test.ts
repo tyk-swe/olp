@@ -6,6 +6,10 @@ import { findControl, mountState, setFieldValue } from '#test/mount.js';
 import { listRoutes } from '#lib/domain/routes/api.js';
 import { simulateRouting } from '#lib/domain/routes/simulation.js';
 import { continuationVersion } from './browserContinuation';
+import {
+  isFirstRequestVerified,
+  resetFirstRequestVerification
+} from '#lib/features/overview/setupVerification.svelte.js';
 import PlaygroundPage from './PlaygroundPage.svelte';
 import { PlaygroundState } from './playgroundState.svelte';
 import { playgroundResponse } from './test/fixtures';
@@ -48,6 +52,7 @@ vi.mock(import('#lib/domain/api-keys/api.js'), async (importOriginal) => {
 afterEach(() => {
   vi.mocked(listRoutes).mockResolvedValue([]);
   vi.mocked(simulateRouting).mockResolvedValue([]);
+  resetFirstRequestVerification();
 });
 
 function playground(): PlaygroundState {
@@ -191,6 +196,13 @@ describe('playground composer', () => {
     expect(handler).toHaveBeenCalledOnce();
     expect(state.completedRequest?.model).toBe('route-a');
     await eventually(() => expect(state.mutation.data?.output_text).toBe('Hello back'));
+    expect(isFirstRequestVerified()).toBe(true);
+  });
+
+  it('preselects the model slug when initialized with a route parameter', () => {
+    serve(() => json({}));
+    const state = mountState(() => new PlaygroundState('support-chat')).value;
+    expect(state.model).toBe('support-chat');
   });
 
   it('runs a strict route in Basic mode and renders continuation results in the unified result pane', async () => {

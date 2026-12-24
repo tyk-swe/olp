@@ -177,9 +177,10 @@
   {#if users.data}
     <ScrollTable label="Members" busy={users.isPlaceholderData}>
       <table class="data-table">
+        <caption class="sr-only">Members</caption>
         <thead>
           <tr>
-            {#if canManage}<th class="check">
+            {#if canManage}<th scope="col" class="check">
                 <input
                   type="checkbox"
                   aria-label="Select everyone on this page"
@@ -195,11 +196,11 @@
                 />
               </th>
             {/if}
-            <th>Name</th>
-            <th>Role</th>
-            <th>Status</th>
-            <th>Joined</th>
-            <th><span class="sr-only">Actions</span></th>
+            <th scope="col">Name</th>
+            <th scope="col">Role</th>
+            <th scope="col">Status</th>
+            <th scope="col">Joined</th>
+            <th scope="col"><span class="sr-only">Actions</span></th>
           </tr>
         </thead>
         <tbody>

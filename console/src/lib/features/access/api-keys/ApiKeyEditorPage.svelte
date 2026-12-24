@@ -1,7 +1,9 @@
 <script lang="ts">
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import { apiKeyKeys } from '#lib/domain/api-keys/api.js';
-  import { overviewKeys } from '#lib/features/overview/api.js';
+  import { getOverview, overviewKeys } from '#lib/features/overview/api.js';
+  import { setupProgress } from '#lib/features/overview/setupProgress.js';
+  import { isFirstRequestVerified } from '#lib/features/overview/setupVerification.svelte.js';
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
@@ -15,7 +17,9 @@
   import QueryError from '#lib/components/QueryError.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
-  import ApiKeySecretDialog from '#lib/features/access/api-keys/ApiKeySecretDialog.svelte';
+  import ApiKeySecretDialog, {
+    type SecretDialogDestination
+  } from '#lib/features/access/api-keys/ApiKeySecretDialog.svelte';
   import {
     serverFields,
     type ApiKeyPolicyResult,
@@ -56,6 +60,17 @@
   let policyDirty = $state(false);
   let policyBusy = $state(false);
   let issued = $state.raw<{ secret: ApiKeySecret; policy: ConnectionPolicy } | null>(null);
+  const overview = createQuery(() => ({
+    queryKey: overviewKeys.summary(),
+    queryFn: ({ signal }) => getOverview(signal),
+    enabled: Boolean(issued) && access.allows('GET /api/v1/overview')
+  }));
+  const setupInProgress = $derived(
+    Boolean(
+      overview.data &&
+      !setupProgress(overview.data, access.user, { verifiedRequest: isFirstRequestVerified() }).complete
+    )
+  );
   const loaded = createQuery(() => ({
     queryKey: apiKeyKeys.detail(keyId ?? ''),
     enabled: Boolean(keyId),
@@ -121,8 +136,16 @@
     );
   }
 
-  function dismissSecret() {
+  function dismissSecret(destination: SecretDialogDestination = 'keys', routeSlug?: string) {
     issued = null;
+    if (destination === 'overview') {
+      void goto(resolve(''));
+      return;
+    }
+    if (destination === 'playground') {
+      void goto(resolve(routeSlug ? `playground?route=${encodeURIComponent(routeSlug)}` : 'playground'));
+      return;
+    }
     void goto(resolve('keys'));
   }
 </script>
@@ -130,7 +153,7 @@
 <PageTitle title="API keys" />
 
 {#if issued}
-  <ApiKeySecretDialog {...issued} context="created" onClose={dismissSecret} />
+  <ApiKeySecretDialog {...issued} context="created" {setupInProgress} onClose={dismissSecret} />
 {/if}
 
 {#if keyId && !editing && loaded.isError && !loaded.data}

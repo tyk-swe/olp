@@ -225,8 +225,7 @@ func requestJSON[T any](ctx context.Context, client *http.Client, method, endpoi
 	}
 	response, err := client.Do(request)
 	if err != nil {
-		var network *net.OpError
-		if errors.As(err, &network) {
+		if network, ok := errors.AsType[*net.OpError](err); ok {
 			return fmt.Errorf("%w: %s %s: %w", ErrUnavailable, method, request.URL.Host, network)
 		}
 		if ctx.Err() != nil {

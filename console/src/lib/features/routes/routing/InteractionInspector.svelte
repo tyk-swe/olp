@@ -104,9 +104,12 @@
           <h4>Effective native fields</h4>
           <ScrollTable label="Effective native fields">
             <table class="data-table">
+              <caption class="sr-only">Effective native fields</caption>
               <thead>
                 <tr>
-                  <th>Field</th><th>Presence</th><th>Origin</th><th> Safe value </th>
+                  <th scope="col">Field</th><th scope="col">Presence</th><th scope="col">Origin</th><th scope="col">
+                    Safe value
+                  </th>
                 </tr>
               </thead>
               <tbody>

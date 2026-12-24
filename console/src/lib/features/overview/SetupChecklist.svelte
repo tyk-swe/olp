@@ -1,9 +1,22 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
+  import Button from '#lib/components/Button.svelte';
   import NavIcon from '#lib/components/NavIcon.svelte';
   import type { SetupProgress } from './setupProgress.js';
 
-  const { progress, compact = false }: { progress: SetupProgress; compact?: boolean } = $props();
+  const {
+    progress,
+    compact = false,
+    canCollapse = false,
+    onCollapse,
+    onExpand
+  }: {
+    progress: SetupProgress;
+    compact?: boolean;
+    canCollapse?: boolean;
+    onCollapse?: () => void;
+    onExpand?: () => void;
+  } = $props();
   const current = $derived(progress.steps.find((step) => step.current));
 </script>
 
@@ -17,12 +30,20 @@
     {:else if current}
       <p class="muted">{current.permissionNote}</p>
     {/if}
+    {#if onExpand}
+      <Button variant="quiet" small onclick={onExpand}>Show checklist</Button>
+    {/if}
   </div>
 {:else}
   <section class="checklist" aria-labelledby="setup-checklist-title">
     <div class="overview-heading">
       <h2 id="setup-checklist-title">Set up your gateway</h2>
-      <span class="completion">{progress.completeCount} of {progress.steps.length} complete</span>
+      <div class="heading-meta">
+        <span class="completion">{progress.completeCount} of {progress.steps.length} complete</span>
+        {#if canCollapse && onCollapse}
+          <Button variant="quiet" small onclick={onCollapse}>Hide checklist</Button>
+        {/if}
+      </div>
     </div>
     <ol>
       {#each progress.steps as step, index (step.label)}
@@ -44,7 +65,11 @@
               {step.label}
               {#if step === progress.nextStep}<NavIcon name="arrow" size={14} />{/if}
             </a>
-            {#if step.current && step.permissionNote}<p>{step.permissionNote}</p>{/if}
+            {#if step.current && step.permissionNote}
+              <p>{step.permissionNote}</p>
+            {:else if step.current && step.description}
+              <p>{step.description}</p>
+            {/if}
           </div>
         </li>
       {/each}
@@ -57,7 +82,17 @@
     min-width: 0;
     padding: var(--pad-card);
   }
+  .heading-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+  }
   .remaining {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
     margin-top: 0.75rem;
     font-size: var(--text-control-sm);
   }
@@ -99,7 +134,8 @@
   }
   .current .marker {
     border-color: var(--foreground);
-    color: var(--foreground);
+    background: var(--foreground);
+    color: var(--canvas);
     font-weight: 600;
   }
   .complete .marker {

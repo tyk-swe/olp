@@ -2,6 +2,7 @@ import { createMutation, type QueryClient } from '@tanstack/svelte-query';
 import { readResult } from '#lib/editing/result.js';
 import { abortError, errorMessage } from '#lib/management/http.js';
 import type { NativeObject } from '#lib/nativeJson.js';
+import { markFirstRequestVerified } from '#lib/features/overview/setupVerification.svelte.js';
 import {
   runPlayground,
   streamPlayground,
@@ -180,6 +181,7 @@ export class PlaygroundExecution {
       return { ok: false, assistantText: '' };
     }
     this.lastResponse = res.value;
+    markFirstRequestVerified();
     return { ok: true, assistantText: res.value.output_text ?? '', response: res.value };
   }
 
@@ -328,6 +330,7 @@ export class PlaygroundExecution {
             if (!isCurrent()) return;
             terminal = true;
             this.streamDone = meta;
+            markFirstRequestVerified();
           },
           error: (problem) => {
             if (!isCurrent()) return;

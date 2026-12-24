@@ -28,11 +28,14 @@
 
 <ScrollTable label="Provider models" busy={updating}>
   <table class="data-table">
+    <caption class="sr-only">Provider models</caption>
     <thead>
       <tr>
-        <th>Model</th><th>Provider</th><th>Context</th><th>Max output</th><th> Capabilities and source </th><th>
-          Route eligibility
-        </th><th>Route</th>
+        <th scope="col">Model</th><th scope="col">Provider</th><th scope="col">Context</th><th scope="col">
+          Max output
+        </th><th scope="col">Capabilities and source</th><th scope="col"> Route eligibility </th><th scope="col">
+          Route
+        </th>
       </tr>
     </thead><tbody>
       {#each inventory as entry (`${entry.provider_id}-${entry.model.id}`)}

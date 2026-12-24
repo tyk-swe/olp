@@ -36,7 +36,7 @@ it('reports a refused invitation at the input that holds it', async () => {
   setFieldValue(email, ' owner@example.test ');
   submitForm(target);
   await eventually(() => expect(reportedError(email)).toBe('Use a work address.'));
-  expect(target.querySelector('[role="alert"]')).toBeNull();
+  expect(target.querySelector('[role="alert"]:not(.field-error)')).toBeNull();
   expect(invited).toHaveBeenCalledExactlyOnceWith({
     email: 'owner@example.test',
     role: 'developer',

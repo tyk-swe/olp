@@ -211,7 +211,7 @@
   </Button>
 {/snippet}
 
-<div class="section management stack stacked-table">
+<div class="section management stack">
   {#if kind === 'accounts'}
     <RunnerPanel {projectId} canConfigure={allowed} {actions} {initialRunner} />
     {#if sharingOpen && access.allows('GET /api/v1/code/plugin-shares')}
@@ -325,15 +325,5 @@
 
   .management :global(td summary) {
     cursor: pointer;
-  }
-
-  @media (max-width: 48rem) {
-    .management > :global(.scroll-table .data-table tbody tr) {
-      row-gap: 0.5rem;
-      padding-block: 1rem;
-    }
-    .management > :global(.scroll-table .row-actions) {
-      justify-content: flex-start;
-    }
   }
 </style>
