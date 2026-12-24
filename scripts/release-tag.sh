@@ -7,7 +7,16 @@ release_tags() {
 
 case ${1:-} in
   latest)
-    tag=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)
+    # GraphQL variables are supplied by gh, not the shell.
+    # shellcheck disable=SC2016
+    tag=$(gh api graphql \
+      -f query='query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { latestRelease { tagName } } }' \
+      -f owner="${GITHUB_REPOSITORY%%/*}" \
+      -f name="${GITHUB_REPOSITORY#*/}" \
+      --jq '.data.repository.latestRelease.tagName // empty')
+    if [[ -z $tag ]]; then
+      exit 0
+    fi
     [[ $tag =~ ^v0\.[0-9]+\.[0-9]+$ ]] || { printf 'Unexpected published release tag: %s\n' "$tag" >&2; exit 1; }
     printf '%s\n' "$tag"
     ;;
