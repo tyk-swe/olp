@@ -2,6 +2,7 @@ package pinned
 
 import (
 	"context"
+	"sync"
 	"time"
 
 	"github.com/tyk-swe/olp/internal/gateway/events"
@@ -13,6 +14,7 @@ import (
 )
 
 type Page struct {
+	mu                       sync.Mutex
 	admission                *quota.Admission
 	key                      authority.Authority
 	surface, requestID       string
@@ -32,6 +34,8 @@ func NewPage(admission *quota.Admission, key authority.Authority, surface, reque
 }
 
 func (p *Page) Reserve(ctx context.Context, paid bool, estimate int64, ttl time.Duration) (*admission.Lease, *fault.Error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	p.callerCosts = paid
 	req := quota.KeyRequest{Surface: p.surface, Tokens: max(quota.ResourceEstimate, estimate), TTL: ttl}
 	if !paid {
@@ -41,6 +45,8 @@ func (p *Page) Reserve(ctx context.Context, paid bool, estimate int64, ttl time.
 }
 
 func (p *Page) AdmitRoute(ctx context.Context, slug string, plan AdmissionPlan, exempt bool, ttl time.Duration, join func(*admission.Lease)) *fault.Error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	if !plan.Free && !p.callerCosts {
 		lease, err := p.admission.ReserveKey(ctx, p.key.LimitsFor(""), quota.KeyRequest{Exclude: authority.Requests | authority.Concurrency | authority.Tokens, Surface: p.surface, Tokens: quota.ResourceEstimate, TTL: ttl})
 		if err != nil {
@@ -81,6 +87,8 @@ func (p *Page) route(slug string) *routeAccount {
 }
 
 func (p *Page) Grow(ctx context.Context, route *routing.Route, bounds quota.Bounds) *fault.Error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	account := p.route(route.Slug)
 	if account.lease == nil || bounds.Cost.IsZero() && bounds.Charge.IsZero() {
 		return nil
@@ -93,14 +101,22 @@ func (p *Page) Grow(ctx context.Context, route *routing.Route, bounds quota.Boun
 	return nil
 }
 
-func (p *Page) Answered(slug string, read func() *events.AttemptFact) { p.route(slug).lastRead = read }
+func (p *Page) Answered(slug string, read func() *events.AttemptFact) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.route(slug).lastRead = read
+}
 
 func (p *Page) Spent(slug string, cost quota.Bounds) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	account := p.route(slug)
 	account.actual = account.actual.Add(cost)
 }
 
 func (p *Page) Settle(ctx context.Context) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	zero := int64(0)
 	for _, account := range p.routes {
 		if account.lease == nil {

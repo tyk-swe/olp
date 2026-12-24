@@ -25,6 +25,14 @@ type agentListing struct {
 	x         *kernel.Run
 	authority authority.Authority
 	endpoint  retained.Endpoint
+	workers   int
+}
+
+func (l agentListing) workerLimit() int {
+	if l.workers > 0 {
+		return l.workers
+	}
+	return retainedListWorkers
 }
 
 type agentListed struct {
@@ -33,10 +41,13 @@ type agentListed struct {
 	route    *routing.Route
 }
 
-type agentItem struct {
-	body     []byte
-	exchange *kernel.PinnedExchange
-	lost     bool
+type agentFetchResult struct {
+	resource  *resources.Resource
+	rewrite   retained.PreparedRewrite
+	exchange  *kernel.PinnedExchange
+	lost      bool
+	cancelled bool
+	err       *fault.Error
 }
 
 func (s surface) listRetainedLifecycle(w http.ResponseWriter, r *http.Request, x *kernel.Run, a authority.Authority, e retained.Endpoint, fail func(*fault.Error)) int {
@@ -106,43 +117,50 @@ func (l agentListing) rows() ([]*resources.Resource, bool, *fault.Error) {
 }
 
 func (l agentListing) ready(rows []*resources.Resource) ([]agentListed, time.Duration, *fault.Error) {
-	ready := make([]agentListed, 0, len(rows))
-	var overall time.Duration
-	for _, resource := range rows {
-		entry, readable, err := l.resolve(resource)
-		if err != nil {
-			return nil, 0, err
-		}
-		if !readable {
+	eligibleIdx := make([]int, 0, len(rows))
+	eligible := make([]*resources.Resource, 0, len(rows))
+	for i, resource := range rows {
+		if refs.RetainedUnsettled(resource.State) || resource.ContractVersion == nil || *resource.ContractVersion != retained.Revision {
 			continue
 		}
-		ready = append(ready, entry)
-		timeout := time.Duration(entry.route.OverallTimeout) * time.Millisecond
+		eligibleIdx = append(eligibleIdx, i)
+		eligible = append(eligible, resource)
+	}
+	resolved, batchErr := l.server.kernel.Retained.ResolveResources(l.r.Context(), l.x, l.authority, eligible, l.endpoint.Operation, pinned.RetainedRetrieval)
+	if batchErr != nil {
+		return nil, 0, batchErr
+	}
+	resolvedByPos := make([]*kernel.ResolvedResource, len(rows))
+	for i, pos := range eligibleIdx {
+		resolvedByPos[pos] = &resolved[i]
+	}
+	ready := make([]agentListed, 0, len(eligible))
+	var overall time.Duration
+	for pos, resource := range rows {
+		res := resolvedByPos[pos]
+		if res == nil {
+			continue
+		}
+		if res.Err != nil {
+			if res.Err.Status != http.StatusNotFound && res.Err.Status != http.StatusConflict {
+				return nil, 0, res.Err
+			}
+			continue
+		}
+		pin, route := res.Pin, res.Route
+		if err := l.x.GuardrailSurfaceGate(route); err != nil {
+			return nil, 0, err
+		}
+		if err := l.server.kernel.Retained.RetainedControlPolicy(l.x, pin, route); err != nil {
+			return nil, 0, err
+		}
+		ready = append(ready, agentListed{resource: resource, pin: pin, route: route})
+		timeout := time.Duration(route.OverallTimeout) * time.Millisecond
 		if len(ready) == 1 || timeout < overall {
 			overall = timeout
 		}
 	}
 	return ready, overall, nil
-}
-
-func (l agentListing) resolve(resource *resources.Resource) (agentListed, bool, *fault.Error) {
-	if refs.RetainedUnsettled(resource.State) || resource.ContractVersion == nil || *resource.ContractVersion != retained.Revision {
-		return agentListed{}, false, nil
-	}
-	pin, route, err := l.server.kernel.Retained.ResolveResource(l.r.Context(), l.x, l.authority, resource, l.endpoint.Operation, pinned.RetainedRetrieval)
-	if err != nil {
-		if err.Status != http.StatusNotFound && err.Status != http.StatusConflict {
-			return agentListed{}, false, err
-		}
-		return agentListed{}, false, nil
-	}
-	if err := l.x.GuardrailSurfaceGate(route); err != nil {
-		return agentListed{}, false, err
-	}
-	if err := l.server.kernel.Retained.RetainedControlPolicy(l.x, pin, route); err != nil {
-		return agentListed{}, false, err
-	}
-	return agentListed{resource: resource, pin: pin, route: route}, true, nil
 }
 
 // One deadline covers the page and every lease held for its reads.
@@ -183,76 +201,135 @@ func (l agentListing) reserve(ctx context.Context, ready []agentListed, overall 
 func (l agentListing) read(ctx context.Context, ready []agentListed) ([]json.RawMessage, []*kernel.PinnedExchange, *fault.Error) {
 	items := make([]json.RawMessage, 0, len(ready))
 	var delivered []*kernel.PinnedExchange
-	size := 256
-	for _, entry := range ready {
-		item, err := l.item(ctx, entry)
-		if err != nil {
-			return nil, nil, err
+	if len(ready) == 0 {
+		return items, delivered, nil
+	}
+	results := make([]agentFetchResult, len(ready))
+	poolCtx, cancelPool := context.WithCancel(ctx)
+	boundedPool(poolCtx, len(ready), l.workerLimit(), func(wctx context.Context, i int) {
+		res := l.fetchItem(wctx, ctx, ready[i])
+		results[i] = res
+		if res.err != nil {
+			cancelPool()
 		}
-		if item.lost {
+	})
+	cancelPool()
+
+	firstErrIdx, firstCancelIdx := -1, -1
+	for i := range results {
+		if results[i].err != nil {
+			if results[i].cancelled {
+				if firstCancelIdx == -1 {
+					firstCancelIdx = i
+				}
+			} else if firstErrIdx == -1 {
+				firstErrIdx = i
+			}
+		}
+	}
+	errIdx := firstErrIdx
+	if errIdx == -1 {
+		errIdx = firstCancelIdx
+	}
+	if errIdx >= 0 {
+		for i := 0; i <= errIdx; i++ {
+			if i < errIdx && results[i].cancelled {
+				continue
+			}
+			results[i].exchange.Attach()
+		}
+		return nil, nil, results[errIdx].err
+	}
+
+	for i := range results {
+		results[i].exchange.Attach()
+	}
+
+	live := make([]agentFetchResult, 0, len(ready))
+	for i := range results {
+		res := results[i]
+		if res.lost {
+			if err := l.server.pinned.ReconcileNotFound(ctx, res.resource.ID, nil, fault.ServerError(503, "provider_state_unavailable", "The deleted resource could not be reconciled.")); err != nil {
+				return nil, nil, err
+			}
 			continue
 		}
-		size += len(item.body) + 1
+		if res.exchange == nil {
+			continue
+		}
+		live = append(live, res)
+	}
+	if len(live) == 0 {
+		return items, delivered, nil
+	}
+
+	projInputs := make([]agentProjectionInput, len(live))
+	for i, item := range live {
+		projInputs[i] = agentProjectionInput{resource: item.resource, rewrite: item.rewrite}
+	}
+	projected, failedIdx, projectErr := l.server.projectRetainedAgents(ctx, projInputs)
+	if projectErr != nil {
+		return nil, nil, projectionError(live[failedIdx].exchange, projectErr)
+	}
+	size := 256
+	for i, item := range live {
+		size += len(projected[i]) + 1
 		if size > pinned.RetainedBodyLimit {
 			return nil, nil, fault.ServerError(502, "provider_protocol_error", "The resource page exceeds the supported response size; request a smaller page.")
 		}
-		items = append(items, item.body)
+		items = append(items, projected[i])
 		delivered = append(delivered, item.exchange)
 	}
 	return items, delivered, nil
 }
 
-func (l agentListing) item(ctx context.Context, entry agentListed) (agentItem, *fault.Error) {
+func (l agentListing) fetchItem(poolCtx, parentCtx context.Context, entry agentListed) agentFetchResult {
 	s, pin := l.server, entry.pin
-	if err := s.kernel.Retained.GateRetainedSlot(ctx, l.x, pin, entry.route); err != nil {
-		return agentItem{}, err
+	if err := s.kernel.Retained.GateRetainedSlot(poolCtx, l.x, pin, entry.route); err != nil {
+		return agentFetchResult{resource: entry.resource, cancelled: parentCtx.Err() == nil && poolCtx.Err() != nil, err: err}
 	}
+	defer s.kernel.Settle.SettlePinnedHold(context.WithoutCancel(parentCtx), pin.Hold)
+
 	endpoint, urlErr := pin.Provider.Connector().ResourceURL(pin.Model, "agents/"+url.PathEscape(entry.resource.UpstreamID), nil)
 	if urlErr != nil {
-		s.kernel.Settle.SettlePinnedHold(ctx, pin.Hold)
-		return agentItem{}, pinned.PinUnavailable()
+		return agentFetchResult{resource: entry.resource, err: pinned.PinUnavailable()}
 	}
-	native, failure := s.kernel.Retained.PinnedDo(ctx, l.x, pin, http.MethodGet, endpoint, nil, "")
+	native, exchange, failure := s.kernel.Retained.PinnedDoDetached(poolCtx, l.x, pin, entry.route, nil, http.MethodGet, endpoint, nil, "")
 	if failure != nil {
-		s.kernel.Settle.SettlePinnedHold(ctx, pin.Hold)
-		return l.unread(ctx, entry.resource, failure)
+		if failure.Status == http.StatusNotFound {
+			return agentFetchResult{resource: entry.resource, exchange: exchange, lost: true}
+		}
+		return agentFetchResult{
+			resource:  entry.resource,
+			exchange:  exchange,
+			cancelled: parentCtx.Err() == nil && poolCtx.Err() != nil,
+			err:       pinned.RetainedPublicError(kernel.UpstreamError(failure), failure.Status),
+		}
 	}
-	body, err := l.accept(ctx, entry.resource, native)
-	s.kernel.Settle.SettlePinnedHold(ctx, pin.Hold)
+	rewrite, err := l.prepare(entry.resource, native)
 	if err != nil {
-		return agentItem{}, err
+		if err.Status == http.StatusBadGateway {
+			exchange.InvalidNative()
+		}
+		return agentFetchResult{resource: entry.resource, exchange: exchange, err: err}
 	}
-	return agentItem{body: body, exchange: native.Exchange}, nil
+	exchange.CompleteRetainedControl()
+	return agentFetchResult{resource: entry.resource, rewrite: rewrite, exchange: exchange}
 }
 
-func (l agentListing) unread(ctx context.Context, resource *resources.Resource, failure *kernel.AttemptFailure) (agentItem, *fault.Error) {
-	if failure.Status != http.StatusNotFound {
-		return agentItem{}, pinned.RetainedPublicError(kernel.UpstreamError(failure), failure.Status)
-	}
-	if err := l.server.pinned.ReconcileNotFound(ctx, resource.ID, nil, fault.ServerError(503, "provider_state_unavailable", "The deleted resource could not be reconciled.")); err != nil {
-		return agentItem{}, err
-	}
-	return agentItem{lost: true}, nil
-}
-
-func (l agentListing) accept(ctx context.Context, resource *resources.Resource, native *kernel.PinnedResponse) ([]byte, *fault.Error) {
+func (l agentListing) prepare(resource *resources.Resource, native *kernel.PinnedResponse) (retained.PreparedRewrite, *fault.Error) {
 	invalid := fault.ServerError(502, "provider_protocol_error", "The provider returned an invalid resource.")
 	body, readErr := native.ReadBody(l.server.pinned.RetainedResponseLimit())
 	_ = native.Body.Close()
 	if readErr != nil {
-		return nil, invalid
+		return retained.PreparedRewrite{}, invalid
 	}
 	if id, valid := refs.NativeResourceID(body, pinned.RetainedBodyLimit); !valid || id != resource.UpstreamID {
-		return nil, invalid
+		return retained.PreparedRewrite{}, invalid
 	}
 	rewrite, referenceErr := prepareRetainedAgent(body)
 	if referenceErr != nil {
-		return nil, invalid
+		return retained.PreparedRewrite{}, invalid
 	}
-	projected, projectErr := l.server.projectRetainedAgent(ctx, resource, rewrite)
-	if projectErr != nil {
-		return nil, projectionError(native.Exchange, projectErr)
-	}
-	native.Exchange.CompleteRetainedControl()
-	return projected, nil
+	return rewrite, nil
 }

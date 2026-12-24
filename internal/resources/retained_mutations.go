@@ -75,6 +75,43 @@ func (s *RetainedStore) SaveRetainedResult(ctx context.Context, r *Resource) err
 	return s.saveRetainedResult(ctx, r, false)
 }
 
+// SaveRetainedResults pipelines non-mutation retained resource metadata updates
+// in a single PostgreSQL batch round trip.
+func (s *RetainedStore) SaveRetainedResults(ctx context.Context, items []*Resource) error {
+	if len(items) == 0 {
+		return nil
+	}
+	if len(items) == 1 {
+		return s.SaveRetainedResult(ctx, items[0])
+	}
+	for _, r := range items {
+		if r == nil || len(r.Metadata) > metadataLimit {
+			return ErrContract
+		}
+	}
+	var batch pgx.Batch
+	for _, r := range items {
+		batch.Queue(
+			`UPDATE olp.provider_resources SET metadata=metadata||$2::jsonb,expires_at=$3,state=$5,updated_at=clock_timestamp() WHERE id=$1 AND mutation_version=$6 AND ($7 OR updated_at=$4) AND state<>'deleted' RETURNING updated_at`,
+			r.UUID, r.Metadata, r.ExpiresAt, r.UpdatedAt, r.State, r.MutationVersion, false,
+		)
+	}
+	br := s.pool.SendBatch(ctx, &batch)
+	defer func() { _ = br.Close() }()
+	for _, r := range items {
+		var updated time.Time
+		err := br.QueryRow().Scan(&updated)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrSubmissionConflict
+		}
+		if err != nil {
+			return err
+		}
+		r.UpdatedAt = updated
+	}
+	return br.Close()
+}
+
 func (s *RetainedStore) SaveRetainedMutationResult(ctx context.Context, r *Resource) error {
 	if r == nil || r.MutationVersion == 0 {
 		return ErrContract

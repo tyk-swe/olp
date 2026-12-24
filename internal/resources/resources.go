@@ -244,6 +244,48 @@ func (s *Store) GetByUpstreamIncludingDeleted(ctx context.Context, identity Nati
 	return getByUpstream(ctx, s.pool, identity, newestUpstream())
 }
 
+// GetByUpstreamsIncludingDeleted pipelines multiple upstream reference lookups
+// in a single PostgreSQL batch round trip. Missing items have a nil entry and
+// ErrNotFound in the returned parallel slice.
+func (s *Store) GetByUpstreamsIncludingDeleted(ctx context.Context, identities []NativeIdentity) ([]*Resource, []error, error) {
+	if len(identities) == 0 {
+		return nil, nil, nil
+	}
+	if len(identities) == 1 {
+		r, err := s.GetByUpstreamIncludingDeleted(ctx, identities[0])
+		return []*Resource{r}, []error{err}, nil
+	}
+	choice := newestUpstream()
+	var batch pgx.Batch
+	for _, identity := range identities {
+		if identity.TargetID == "" {
+			return nil, nil, ErrContract
+		}
+		statement, args := upstreamQuery(identity, choice)
+		batch.Queue(statement, args...)
+	}
+	br := s.pool.SendBatch(ctx, &batch)
+	defer func() { _ = br.Close() }()
+	out := make([]*Resource, len(identities))
+	errs := make([]error, len(identities))
+	for i := range identities {
+		r, err := scan(br.QueryRow())
+		if errors.Is(err, pgx.ErrNoRows) {
+			errs[i] = ErrNotFound
+			continue
+		}
+		if err != nil {
+			errs[i] = fmt.Errorf("provider resource get by upstream: %w", err)
+			continue
+		}
+		out[i] = r
+	}
+	if err := br.Close(); err != nil {
+		return nil, nil, err
+	}
+	return out, errs, nil
+}
+
 func (s *Store) GetBatchFileByUpstream(ctx context.Context, identity NativeIdentity, batchID uuid.UUID) (*Resource, error) {
 	return getByUpstream(ctx, s.pool, identity, batchUpstream(batchID))
 }
@@ -393,10 +435,50 @@ func upstreamAsOf(at time.Time, owner *uuid.UUID) upstreamChoice {
  (state='deleted') ASC,updated_at DESC,id DESC LIMIT 1`, []any{at, owner}}
 }
 
-func getByUpstream(ctx context.Context, query resourceRowQuerier, identity NativeIdentity, choice upstreamChoice) (*Resource, error) {
-	if identity.TargetID == "" {
-		return nil, ErrContract
+type ReferenceQuery struct {
+	Owner    *Resource
+	Identity NativeIdentity
+}
+
+func (s *Store) GetReferencesOf(ctx context.Context, queries []ReferenceQuery) ([]*Resource, []error, error) {
+	if len(queries) == 0 {
+		return nil, nil, nil
 	}
+	if len(queries) == 1 {
+		r, err := s.GetReferenceOf(ctx, queries[0].Owner, queries[0].Identity)
+		return []*Resource{r}, []error{err}, nil
+	}
+	var batch pgx.Batch
+	for _, q := range queries {
+		if q.Identity.TargetID == "" || q.Owner == nil {
+			return nil, nil, ErrContract
+		}
+		statement, args := upstreamQuery(q.Identity, upstreamAsOf(q.Owner.CreatedAt, &q.Owner.UUID))
+		batch.Queue(statement, args...)
+	}
+	br := s.pool.SendBatch(ctx, &batch)
+	defer func() { _ = br.Close() }()
+	out := make([]*Resource, len(queries))
+	errs := make([]error, len(queries))
+	for i := range queries {
+		r, err := scan(br.QueryRow())
+		if errors.Is(err, pgx.ErrNoRows) {
+			errs[i] = ErrNotFound
+			continue
+		}
+		if err != nil {
+			errs[i] = fmt.Errorf("provider resource get by upstream: %w", err)
+			continue
+		}
+		out[i] = r
+	}
+	if err := br.Close(); err != nil {
+		return nil, nil, err
+	}
+	return out, errs, nil
+}
+
+func upstreamQuery(identity NativeIdentity, choice upstreamChoice) (string, []any) {
 	statement := `SELECT ` + columns + ` FROM olp.provider_resources
 		WHERE kind=$1 AND api_key_id=$2 AND provider_id=$3 AND provider_revision_id=$4
 		AND route_slug=$5 AND route_revision_id=$6 AND target_id=$7 AND slot_id=$8
@@ -404,6 +486,14 @@ func getByUpstream(ctx context.Context, query resourceRowQuerier, identity Nativ
 		AND (NOT $12::boolean OR parent_id IS NOT DISTINCT FROM $11::uuid)` + choice.clause
 	args := slices.Concat([]any{identity.Kind, identity.APIKeyID, identity.ProviderID, identity.ProviderRevisionID,
 		identity.RouteSlug, identity.RouteRevisionID, identity.TargetID, identity.SlotID, identity.CredentialID, identity.UpstreamID, identity.ParentID, slices.Contains(retained.Kinds(), identity.Kind)}, choice.args)
+	return statement, args
+}
+
+func getByUpstream(ctx context.Context, query resourceRowQuerier, identity NativeIdentity, choice upstreamChoice) (*Resource, error) {
+	if identity.TargetID == "" {
+		return nil, ErrContract
+	}
+	statement, args := upstreamQuery(identity, choice)
 	r, err := scan(query.QueryRow(ctx, statement, args...))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound

@@ -168,7 +168,32 @@ func TestAgentBaseBindingPaginationAndRetention(t *testing.T) {
 	} {
 		provider.answers("GET "+providerAgentPath("1"), broken.status, broken.body)
 		ask("owner", "GET", agents+"/"+first.ID, "", "", broken.want, broken.reason, broken.class)
-		ask("owner", "GET", agents, "", "", broken.want, broken.reason, "success", broken.class)
+		beforeList := len(sink.all())
+		_, rawList := g.send(t, "GET", agents, map[string]string{"x-goog-api-key": "owner"}, "", broken.want)
+		var listReply struct {
+			Error struct{ Details []struct{ Reason string } }
+		}
+		if err := json.Unmarshal(rawList, &listReply); err != nil {
+			t.Fatalf("GET %s answered %s: %v", agents, rawList, err)
+		}
+		gotReason := ""
+		if len(listReply.Error.Details) > 0 {
+			gotReason = listReply.Error.Details[0].Reason
+		}
+		if gotReason != broken.reason {
+			t.Fatalf("GET %s answered %s, want reason %q", agents, rawList, broken.reason)
+		}
+		seen := sink.all()
+		if len(seen) != beforeList+1 {
+			t.Fatalf("GET %s produced %d terminal records, want one", agents, len(seen)-beforeList)
+		}
+		gotClasses := make([]string, len(seen[beforeList].Attempts))
+		for i, attempt := range seen[beforeList].Attempts {
+			gotClasses[i] = attempt.Class
+		}
+		if !slices.Equal(gotClasses, []string{"success", broken.class}) && !slices.Equal(gotClasses, []string{broken.class}) {
+			t.Fatalf("GET %s recorded attempt classes %q, want [success %s] or [%s]", agents, gotClasses, broken.class, broken.class)
+		}
 		if kept(first.ID) != "active" {
 			t.Fatalf("a read answered with %s left the agent %q", broken.name, kept(first.ID))
 		}

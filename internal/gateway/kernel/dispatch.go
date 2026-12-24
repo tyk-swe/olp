@@ -67,10 +67,14 @@ type dispatchHold struct {
 // gateAttempt adds request spend caps to the shared slot admission boundary.
 // Its hold carries the owners that accounting and settlement must charge.
 func (s *Executor) gateAttempt(ctx context.Context, x *Run, attempt routing.Attempt, provider *routing.Provider, slot *routing.Slot, demand quota.TokenDemand, deadline time.Time) gateResult {
+	return s.gateAttemptForRoute(ctx, x, attempt, x.Plan.Leg.Route, provider, slot, demand, deadline, x.Bindings.freeRetainedControl())
+}
+
+func (s *Executor) gateAttemptForRoute(ctx context.Context, x *Run, attempt routing.Attempt, route *routing.Route, provider *routing.Provider, slot *routing.Slot, demand quota.TokenDemand, deadline time.Time, freeControl bool) gateResult {
 	if x.model.workflow != nil {
 		gate := s.gateSlot(ctx, provider, slot, demand, deadline, x.lineage.priority, attempt.UpstreamModel, generationOrdinal(x))
 		if gate.hold != nil && !(x.CallerCostExempt() && provider.CredentialSource == "caller") {
-			for _, owner := range quota.AttemptCaps(x.Plan.Leg.Route, provider, slot) {
+			for _, owner := range quota.AttemptCaps(route, provider, slot) {
 				if owner.Limits != nil {
 					gate.hold.budgets = append(gate.hold.budgets, owner.ID)
 				}
@@ -78,11 +82,13 @@ func (s *Executor) gateAttempt(ctx context.Context, x *Run, attempt routing.Atte
 		}
 		return gate
 	}
+	x.mu.Lock()
 	x.Pricing.commitmentsAt = s.Now()
 	var caps quota.CapResult
-	if !x.Bindings.freeRetainedControl() && !(x.CallerCostExempt() && provider.CredentialSource == "caller") {
-		caps = x.Accounting.holds.Reserve(ctx, s.Admission, quota.AttemptCaps(x.Plan.Leg.Route, provider, slot), x.Identity.accountingID(), deadline, func() rates.Cost { return x.attemptBounds(attempt).Cost })
+	if !freeControl && !(x.CallerCostExempt() && provider.CredentialSource == "caller") {
+		caps = x.Accounting.holds.Reserve(ctx, s.Admission, quota.AttemptCaps(route, provider, slot), x.Identity.accountingID(), deadline, func() rates.Cost { return x.attemptBoundsForRoute(attempt, route).Cost })
 	}
+	x.mu.Unlock()
 	if caps.Refusal != nil {
 		return gateResult{verdict: gateRejected, rejection: &AttemptFailure{class: classBudget, quota: caps.Quota, retryAfter: caps.Refusal.RetryAfter}}
 	}

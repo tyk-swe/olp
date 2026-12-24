@@ -270,6 +270,23 @@ type genericProjection struct {
 	endpoint    retained.Endpoint
 	nativeItems map[string]oif.Value
 	resultFiles map[string]bool
+	preloaded   map[genericRefKey]preloadedRef
+}
+
+type genericRefKey struct {
+	ownerID  uuid.UUID
+	identity nativeIdentityKey
+}
+
+type preloadedRef struct {
+	resource *resources.Resource
+	err      error
+}
+
+type genericProjectionInput struct {
+	resource *resources.Resource
+	source   oif.Document
+	rewrite  retained.PreparedRewrite
 }
 
 func (s surface) projectGeneric(ctx context.Context, resource *resources.Resource, e retained.Endpoint, source oif.Document, rewrite retained.PreparedRewrite) ([]byte, error) {
@@ -287,6 +304,71 @@ func (s surface) projectGeneric(ctx context.Context, resource *resources.Resourc
 		return nil, err
 	}
 	return projected.Bytes(), nil
+}
+
+// projectGenerics pre-fetches all non-self reference lookups across a wave of
+// generic retained items in a single batched PostgreSQL round trip before
+// binding each item in deterministic order.
+func (s surface) projectGenerics(ctx context.Context, e retained.Endpoint, items []genericProjectionInput) ([][]byte, int, error) {
+	if len(items) == 0 {
+		return nil, -1, nil
+	}
+	var queries []resources.ReferenceQuery
+	var queryKeys []genericRefKey
+	seen := make(map[genericRefKey]struct{})
+	if e.Operation != "retrieval" && s.store != nil {
+		for _, item := range items {
+			if item.resource == nil {
+				continue
+			}
+			p := genericProjection{surface: s, resource: item.resource, endpoint: e}
+			item.rewrite.Visit(func(kind, id string) {
+				if kind == item.resource.Kind && id == item.resource.UpstreamID {
+					return
+				}
+				identity, isAncestor := p.resolveParentIdentity(kind, id)
+				if isAncestor {
+					return
+				}
+				key := genericRefKey{ownerID: item.resource.UUID, identity: makeNativeIdentityKey(identity)}
+				if _, ok := seen[key]; !ok {
+					seen[key] = struct{}{}
+					queryKeys = append(queryKeys, key)
+					queries = append(queries, resources.ReferenceQuery{Owner: item.resource, Identity: identity})
+				}
+			})
+		}
+	}
+	var preloaded map[genericRefKey]preloadedRef
+	if len(queries) > 0 {
+		found, errs, batchErr := s.store.GetReferencesOf(ctx, queries)
+		if batchErr != nil {
+			return nil, 0, bindingStoreError(batchErr)
+		}
+		preloaded = make(map[genericRefKey]preloadedRef, len(queries))
+		for i, key := range queryKeys {
+			preloaded[key] = preloadedRef{resource: found[i], err: errs[i]}
+		}
+	}
+	out := make([][]byte, len(items))
+	for i, item := range items {
+		p := genericProjection{
+			surface:     s,
+			resource:    item.resource,
+			endpoint:    e,
+			nativeItems: indexNativeItems(e, item.source),
+			resultFiles: indexResultFiles(e, item.source),
+			preloaded:   preloaded,
+		}
+		projected, err := item.rewrite.Bind(func(kind, id string) (string, error) {
+			return p.bindReference(ctx, kind, id)
+		})
+		if err != nil {
+			return nil, i, err
+		}
+		out[i] = projected.Bytes()
+	}
+	return out, -1, nil
 }
 
 func indexNativeItems(e retained.Endpoint, source oif.Document) map[string]oif.Value {
@@ -375,7 +457,18 @@ func (p genericProjection) resolveAncestor(ctx context.Context, kind, id string)
 }
 
 func (p genericProjection) lookupReference(ctx context.Context, identity resources.NativeIdentity) (*resources.Resource, error) {
-	bound, err := p.surface.resultReference(ctx, p.endpoint, p.resource, identity)
+	var bound *resources.Resource
+	var err error
+	if p.preloaded != nil && p.resource != nil {
+		key := genericRefKey{ownerID: p.resource.UUID, identity: makeNativeIdentityKey(identity)}
+		if cached, ok := p.preloaded[key]; ok {
+			bound, err = cached.resource, cached.err
+		} else {
+			bound, err = p.surface.resultReference(ctx, p.endpoint, p.resource, identity)
+		}
+	} else {
+		bound, err = p.surface.resultReference(ctx, p.endpoint, p.resource, identity)
+	}
 	if errors.Is(err, resources.ErrNotFound) && identity.Kind == resources.KindFile {
 		strictIdentity := identity
 		strictIdentity.Kind = resources.KindStrictFile

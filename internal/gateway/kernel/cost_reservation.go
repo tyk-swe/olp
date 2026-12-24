@@ -121,10 +121,14 @@ func (x *Run) attemptPricing(provider *routing.Provider, attempt routing.Attempt
 }
 
 func (x *Run) attemptBounds(attempt routing.Attempt) quota.Bounds {
+	return x.attemptBoundsForRoute(attempt, x.Plan.Leg.Route)
+}
+
+func (x *Run) attemptBoundsForRoute(attempt routing.Attempt, route *routing.Route) quota.Bounds {
 	if x.CallerCostExempt() {
 		return quota.Bounds{}
 	}
-	card := x.attemptCardRevision(attempt.ProviderID, x.Identity.startedAt)
+	card := x.AttemptCardRevisionForRoute(attempt.ProviderID, route, x.Identity.startedAt)
 	if attempt.Price == nil && card == nil {
 		return quota.Bounds{}
 	}

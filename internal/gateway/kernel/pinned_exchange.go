@@ -14,10 +14,12 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/protocols/openai"
 	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/events"
+	"github.com/tyk-swe/olp/internal/gateway/pinned"
 	"github.com/tyk-swe/olp/internal/gateway/quota"
 	"github.com/tyk-swe/olp/internal/limits/admission"
 	"github.com/tyk-swe/olp/internal/platform/staging"
 	"github.com/tyk-swe/olp/internal/platform/upstream"
+	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/internal/usage"
 )
 
@@ -25,6 +27,8 @@ type PinnedExchange struct {
 	request  *Run
 	state    attemptState
 	index    int
+	detached *events.AttemptFact
+	route    *routing.Route
 	hold     *dispatchHold
 	billable bool
 	bound    *boundExchange
@@ -38,7 +42,28 @@ type PinnedResponse struct {
 }
 
 func (e *PinnedExchange) Fact() *events.AttemptFact {
+	if e.detached != nil {
+		return e.detached
+	}
 	return &e.request.Accounting.facts[e.index]
+}
+
+// Attach merges a detached concurrent exchange into its parent Run in
+// deterministic order after the worker pool completes.
+func (e *PinnedExchange) Attach() {
+	if e == nil || e.detached == nil {
+		return
+	}
+	x := e.request
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	fact := *e.detached
+	fact.Ordinal = len(x.Accounting.facts) + 1
+	e.index = len(x.Accounting.facts)
+	x.Accounting.facts = append(x.Accounting.facts, fact)
+	x.Accounting.attemptCount, x.Accounting.attemptVendor = fact.Ordinal, fact.VendorID
+	x.Bindings.pinned = append(x.Bindings.pinned, e)
+	e.detached = nil
 }
 
 func (e *PinnedExchange) Call() *Run {
@@ -251,6 +276,37 @@ func (e *PinnedExchange) fail(class string, failure *AttemptFailure) *AttemptFai
 	return failure
 }
 
+func (s *Retained) beginPinnedDetached(ctx context.Context, x *Run, p *Pin, route *routing.Route, admission *pinned.AdmissionPlan, method string) *PinnedExchange {
+	x.mu.Lock()
+	fact := s.core.settle.newFactForRoute(x, p.Attempt, p.Slot, route, 0, &p.Provider)
+	x.mu.Unlock()
+	fact.Mode = x.Input.mode
+	if admission != nil {
+		fact.PricingPinned = true
+	}
+	if p.Hold != nil {
+		fact.Budgets = p.Hold.budgets
+	}
+	retainedBillable := x.Bindings.retained.Metered || admission != nil && (fact.Price != nil || fact.CardRev != nil)
+	nativeBillable := (x.Identity.family == wire.GeminiInteractions || x.Identity.family == wire.Bedrock || x.Identity.family == wire.BedrockInvoke) && x.Caller.actor != "api_key_resource"
+	detached := new(events.AttemptFact)
+	*detached = fact
+	exchange := &PinnedExchange{
+		state:    attemptState{parent: ctx, classifier: upstream.Classifier{AtMostOnce: method == http.MethodPost, Declared: p.Provider.Connector().Classification()}},
+		request:  x,
+		detached: detached,
+		route:    route,
+		hold:     p.Hold,
+		billable: retainedBillable || nativeBillable,
+		now:      s.Now,
+	}
+	exchange.bound = s.core.services.bindExchange(x, &p.Provider, p.Slot, p.Model, p.Provider.Connector(), &exchange.state)
+	if exchange.hold != nil {
+		exchange.hold.pinned = append(exchange.hold.pinned, exchange)
+	}
+	return exchange
+}
+
 func (s *Retained) doPinnedRequest(ctx context.Context, p *Pin, exchange *PinnedExchange, req *http.Request, decodeError func(http.Header, []byte) *wire.UpstreamError) (*PinnedResponse, *AttemptFailure) {
 	client, err := exchange.bound.client(ctx)
 	if err != nil {
@@ -260,10 +316,16 @@ func (s *Retained) doPinnedRequest(ctx context.Context, p *Pin, exchange *Pinned
 	x := exchange.request
 	dispatched := exchange.state.dispatched.Load() || resp != nil
 	exchange.state.dispatched.Store(dispatched)
+	x.mu.Lock()
 	x.Accounting.dispatched = x.Accounting.dispatched || dispatched
 	if dispatched && exchange.hold != nil {
-		x.Accounting.holds.Spend(exchange.hold.budgets, x.attemptBounds(p.Attempt))
+		route := exchange.route
+		if route == nil {
+			route = x.Plan.Leg.Route
+		}
+		x.Accounting.holds.Spend(exchange.hold.budgets, x.attemptBoundsForRoute(p.Attempt, route))
 	}
+	x.mu.Unlock()
 	if err != nil {
 		exchange.Fact().LocalRefusal = errors.Is(err, errPinnedUploadRead)
 		return nil, exchange.fail(exchange.state.classify(err, false), nil)
@@ -284,7 +346,10 @@ func (s *Retained) doPinnedRequest(ctx context.Context, p *Pin, exchange *Pinned
 	if decodeError != nil {
 		stated = decodeError(resp.Header, raw)
 	}
-	failure := &AttemptFailure{Status: resp.StatusCode, upstream: x.Accounting.redacted(stated)}
+	x.mu.Lock()
+	redacted := x.Accounting.redacted(stated)
+	x.mu.Unlock()
+	failure := &AttemptFailure{Status: resp.StatusCode, upstream: redacted}
 	class := exchange.state.rejected(resp.StatusCode, failure.upstream)
 	if class == classRateLimit {
 		failure.retryAfter = upstream.RetryAfter(resp.Header.Get("Retry-After"), s.Now())
@@ -513,6 +578,24 @@ func PinnedUploadReadError(err error) error {
 }
 
 func (s *Retained) PinnedDo(ctx context.Context, x *Run, p *Pin, method, endpoint string, body []byte, contentType string) (*PinnedResponse, *AttemptFailure) {
+	return s.sendPinned(ctx, x, p, pinnedDoSpec(x, method, endpoint, body, contentType))
+}
+
+// PinnedDoDetached executes a pinned upstream request using a detached
+// PinnedExchange so concurrent workers never race on x.Accounting.facts.
+// Callers must invoke exchange.Attach() in deterministic order once workers finish.
+func (s *Retained) PinnedDoDetached(ctx context.Context, x *Run, p *Pin, route *routing.Route, admission *pinned.AdmissionPlan, method, endpoint string, body []byte, contentType string) (*PinnedResponse, *PinnedExchange, *AttemptFailure) {
+	spec := pinnedDoSpec(x, method, endpoint, body, contentType)
+	exchange := s.beginPinnedDetached(ctx, x, p, route, admission, spec.method)
+	req, failure := s.preparePinnedRequest(ctx, exchange, spec)
+	if failure != nil {
+		return nil, exchange, failure
+	}
+	resp, failure := s.doPinnedRequest(ctx, p, exchange, req, spec.decodeError)
+	return resp, exchange, failure
+}
+
+func pinnedDoSpec(x *Run, method, endpoint string, body []byte, contentType string) pinnedRequestSpec {
 	var reader io.Reader
 	if body != nil {
 		reader = bytes.NewReader(body)
@@ -525,7 +608,7 @@ func (s *Retained) PinnedDo(ctx context.Context, x *Run, p *Pin, method, endpoin
 	// versions, latest_version_id). The dated beta header would opt
 	// into legacy response shapes with incompatible identities, so
 	// it is deliberately not sent.
-	return s.sendPinned(ctx, x, p, pinnedRequestSpec{
+	return pinnedRequestSpec{
 		method:             method,
 		endpoint:           endpoint,
 		validateEndpoint:   validateBoundEndpoint,
@@ -535,5 +618,5 @@ func (s *Retained) PinnedDo(ctx context.Context, x *Run, p *Pin, method, endpoin
 		postAuthCopy:       x.Bindings.PinnedHeaders,
 		cancelOnAuthCtxErr: true,
 		decodeError:        parseOpenAIErrorBody,
-	})
+	}
 }

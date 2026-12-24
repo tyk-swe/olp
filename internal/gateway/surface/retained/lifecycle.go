@@ -82,6 +82,90 @@ func (s surface) projectRetainedAgent(ctx context.Context, resource *resources.R
 	return projected.Bytes(), nil
 }
 
+type agentProjectionInput struct {
+	resource *resources.Resource
+	rewrite  retained.PreparedRewrite
+}
+
+type nativeIdentityKey struct {
+	kind, apiKeyID, routeSlug, providerID, providerRevisionID, routeRevisionID, targetID, slotID, upstreamID string
+	hasCred                                                                                                  bool
+	credID                                                                                                   string
+	hasParent                                                                                                bool
+	parentID                                                                                                 [16]byte
+}
+
+func makeNativeIdentityKey(identity resources.NativeIdentity) nativeIdentityKey {
+	key := nativeIdentityKey{
+		kind: identity.Kind, apiKeyID: identity.APIKeyID, routeSlug: identity.RouteSlug,
+		providerID: identity.ProviderID, providerRevisionID: identity.ProviderRevisionID,
+		routeRevisionID: identity.RouteRevisionID, targetID: identity.TargetID,
+		slotID: identity.SlotID, upstreamID: identity.UpstreamID,
+	}
+	if identity.CredentialID != nil {
+		key.hasCred, key.credID = true, *identity.CredentialID
+	}
+	if identity.ParentID != nil {
+		key.hasParent, key.parentID = true, *identity.ParentID
+	}
+	return key
+}
+
+// projectRetainedAgents pre-fetches all unique base_agent references across a
+// page in a single batched PostgreSQL round trip before binding each agent.
+func (s surface) projectRetainedAgents(ctx context.Context, items []agentProjectionInput) ([][]byte, int, error) {
+	if len(items) == 0 {
+		return nil, -1, nil
+	}
+	seen := make(map[nativeIdentityKey]int)
+	var identities []resources.NativeIdentity
+	for _, item := range items {
+		item.rewrite.Visit(func(kind, id string) {
+			if id == item.resource.UpstreamID {
+				return
+			}
+			identity := item.resource.NativeIdentity()
+			identity.Kind = kind
+			identity.UpstreamID = id
+			key := makeNativeIdentityKey(identity)
+			if _, ok := seen[key]; !ok {
+				seen[key] = len(identities)
+				identities = append(identities, identity)
+			}
+		})
+	}
+	var resolved []*resources.Resource
+	var resolveErrs []error
+	if len(identities) > 0 {
+		var batchErr error
+		resolved, resolveErrs, batchErr = s.store.GetByUpstreamsIncludingDeleted(ctx, identities)
+		if batchErr != nil {
+			return nil, 0, bindingStoreError(batchErr)
+		}
+	}
+	projected := make([][]byte, len(items))
+	for i, item := range items {
+		doc, err := item.rewrite.Bind(func(kind, id string) (string, error) {
+			if id == item.resource.UpstreamID {
+				return item.resource.ID, nil
+			}
+			identity := item.resource.NativeIdentity()
+			identity.Kind = kind
+			identity.UpstreamID = id
+			idx := seen[makeNativeIdentityKey(identity)]
+			if resolveErrs[idx] != nil {
+				return "", bindingStoreError(resolveErrs[idx])
+			}
+			return resolved[idx].ID, nil
+		})
+		if err != nil {
+			return nil, i, err
+		}
+		projected[i] = doc.Bytes()
+	}
+	return projected, -1, nil
+}
+
 func encodeRetainedPage(response map[string]any) ([]byte, *fault.Error) {
 	body, err := json.Marshal(response)
 	if err != nil {
