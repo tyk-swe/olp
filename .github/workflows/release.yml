@@ -318,7 +318,6 @@ jobs:
           gh attestation verify "oci://$IMAGE@$DIGEST" --repo "$GITHUB_REPOSITORY" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml"
           version=${RELEASE_TAG#v}
           minor_alias=$(bash scripts/release-tag.sh minor-alias "$RELEASE_TAG")
-          gh release create "$RELEASE_TAG" --draft --verify-tag --generate-notes /tmp/chart/*.tgz /tmp/contracts/management.json /tmp/catalog/*
           docker buildx imagetools create --tag "$IMAGE-runner:$version" "$IMAGE-runner@$RUNNER_DIGEST"
           docker buildx imagetools create --tag "$IMAGE:$version" "$IMAGE@$DIGEST"
           published=$(docker buildx imagetools inspect "$IMAGE:$version" --format '{{json .Manifest}}' | jq -r .digest)
@@ -329,4 +328,10 @@ jobs:
             docker buildx imagetools create --tag "$IMAGE-runner:$minor_alias" "$IMAGE-runner@$RUNNER_DIGEST"
             docker buildx imagetools create --tag "$IMAGE:$minor_alias" "$IMAGE@$DIGEST"
           fi
+          draft_ids=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" | jq -r --arg tag "$RELEASE_TAG" '.[] | select(.draft == true and .tag_name == $tag) | .id')
+          while IFS= read -r draft_id; do
+            [[ -n $draft_id ]] || continue
+            gh api --method DELETE "repos/$GITHUB_REPOSITORY/releases/$draft_id"
+          done <<<"$draft_ids"
+          gh release create "$RELEASE_TAG" --draft --verify-tag --generate-notes /tmp/chart/*.tgz /tmp/contracts/management.json /tmp/catalog/*
           gh release edit "$RELEASE_TAG" --draft=false
