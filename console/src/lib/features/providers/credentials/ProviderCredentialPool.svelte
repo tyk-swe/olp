@@ -98,15 +98,12 @@
     routes = slot?.allowed_routes?.join(', ') ?? '';
     keys = slot?.allowed_api_keys?.join(', ') ?? '';
   }
-  async function focusProblem() {
-    if (section) await focusFormError(section);
-  }
   async function save(event: SubmitEvent) {
     event.preventDefault();
     if (!canManage || busy || !editing || !editingEtag) return;
     grantAction.dismiss();
     const reference = validateSlotReference(useExternal, externalValue);
-    if (!saveMutation.check(reference)) return focusProblem();
+    if (!saveMutation.check(reference)) return focusFormError(section);
     const input = [
       provider.id,
       editingEtag,
@@ -141,7 +138,7 @@
         serverFields: slotServerFields(grant, useExternal)
       }
     );
-    if (!accepted) await focusProblem();
+    if (!accepted) await focusFormError(section);
   }
   async function enroll(slot: Slot) {
     if (!canManage || busy || slot.id == null) return;

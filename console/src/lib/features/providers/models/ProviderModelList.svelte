@@ -42,11 +42,11 @@
     )
   );
   const readOnly = $derived(!selection && !toggle);
-  async function add(event: SubmitEvent) {
+  async function add(event: SubmitEvent & { currentTarget: HTMLFormElement }) {
     event.preventDefault();
     const form = event.currentTarget;
     await declare();
-    if (form instanceof HTMLFormElement) await focusFormError(form);
+    await focusFormError(form);
   }
 </script>
 

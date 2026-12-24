@@ -102,17 +102,14 @@
   $effect(() => {
     if (query.isSuccess && !loaded) load();
   });
-  async function focusProblem() {
-    if (form) await focusFormError(form);
-  }
   async function save(event: SubmitEvent) {
     event.preventDefault();
     if (emailLineError || groupLineError) {
       saml.check({ ok: false, fieldErrors: { emailMappings: emailLineError, groupMappings: groupLineError } });
-      return focusProblem();
+      return focusFormError(form);
     }
     const checked = validateSaml(draft);
-    if (!saml.check(checked)) return focusProblem();
+    if (!saml.check(checked)) return focusFormError(form);
     const saved = await saml.run(
       () => saveSAML(checked.value, etag || undefined),
       (data) => {
@@ -122,7 +119,7 @@
       },
       { key: 'save', fallback, serverFields: samlServerFields }
     );
-    if (!saved) await focusProblem();
+    if (!saved) await focusFormError(form);
   }
   async function importMetadata() {
     const trimmedUrl = url.trim();
@@ -134,7 +131,7 @@
       },
       { key: 'import', fallback, serverFields: samlImportServerFields }
     );
-    if (!imported) await focusProblem();
+    if (!imported) await focusFormError(form);
   }
   function reload() {
     void saml.run(

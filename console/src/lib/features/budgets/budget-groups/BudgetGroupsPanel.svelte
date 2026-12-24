@@ -75,10 +75,7 @@
     const current = editingGroup;
     if (!current || current.id !== group.id) return;
     const checked = validateBudgetGroupChange($state.snapshot(editDraft));
-    if (!edit.check(checked)) {
-      if (table) await focusFormError(table);
-      return;
-    }
+    if (!edit.check(checked)) return focusFormError(table);
     const saved = await edit.run(
       () => updateBudgetGroup(current, checked.value),
       async () => {
@@ -93,7 +90,7 @@
         serverFields: budgetGroupRowServerFields
       }
     );
-    if (!saved && table) await focusFormError(table);
+    if (!saved) await focusFormError(table);
   }
 </script>
 

@@ -127,7 +127,7 @@
     const current = editingRule;
     if (!current || current.id !== rule.id) return;
     const checked = validateRuleChange(editRuleName, editRuleDestinationId, editConfiguration);
-    if (!edit.check(checked)) return focusTable();
+    if (!edit.check(checked)) return focusFormError(table);
     const saved = await edit.run(
       () => updateRule(current, checked.value),
       async () => {
@@ -141,11 +141,7 @@
         serverFields: ruleRowServerFields
       }
     );
-    if (!saved) await focusTable();
-  }
-
-  async function focusTable() {
-    if (table) await focusFormError(table);
+    if (!saved) await focusFormError(table);
   }
 
   async function toggleRule(rule: Rule) {

@@ -237,14 +237,10 @@
     clearErrors();
   }
 
-  async function focusProblem() {
-    if (panel) await focusFormError(panel);
-  }
-
   async function submitPublish(snapshot: PricingSourceSnapshot) {
     if (!canEdit || busy || !panel) return;
     const checked = validatePublication(publishEffectiveAt, publishOverrides, holdsIncompleteDateTime(panel));
-    if (!publish.check(checked)) return focusProblem();
+    if (!publish.check(checked)) return focusFormError(panel);
     const accepted = await publish.submit(
       { snapshot: { id: snapshot.id }, input: checked.value },
       (submission, requestId) => publishPricingSnapshot(submission.snapshot, submission.input, requestId),
@@ -260,7 +256,7 @@
         fallback: 'The snapshot could not be published.'
       }
     );
-    if (!accepted) await focusProblem();
+    if (!accepted) await focusFormError(panel);
   }
 </script>
 

@@ -1,6 +1,7 @@
 import { tick } from 'svelte';
 
-export async function focusFormError(root: HTMLElement) {
+export async function focusFormError(root: HTMLElement | null | undefined) {
+  if (!root) return;
   await tick();
   if (!root.isConnected) return;
   const invalid = root.querySelector<HTMLElement>('[aria-invalid="true"]:not(:disabled)');
