@@ -12,7 +12,7 @@ GOFMT_PATHS = \
 
 .PHONY: \
 	help setup hooks dev dev-stop dev-reset check check-go check-console check-contracts check-scripts lint fmt-check vet \
-	test test-unit test-unit-go test-unit-console test-integration test-e2e test-e2e-api test-e2e-browser \
+	test test-unit test-unit-go test-unit-console test-unit-scripts test-integration test-e2e test-e2e-api test-e2e-browser \
 	test-fuzz qualify-code \
 	api build build-go build-runner catalog catalog-sign fmt trim-go-cache
 
@@ -69,9 +69,9 @@ check-console: ## Prepare console types and check formatting, types, and lint
 check-contracts: ## Check all tracked generated contracts without rewriting them
 	./scripts/check-contracts.sh
 
-check-scripts: ## Check shell scripts under scripts/ with shellcheck
+check-scripts: ## Check shell scripts under scripts/ and .githooks/ with shellcheck
 	@command -v shellcheck >/dev/null || { printf 'Install shellcheck, then rerun make check-scripts\n' >&2; exit 1; }
-	find scripts -type f -name '*.sh' -exec shellcheck -x -- {} +
+	find scripts .githooks -type f \( -path 'scripts/*.sh' -o -path '.githooks/*' \) -exec shellcheck -x -- {} +
 
 fmt-check: ## Check Go formatting without modifying files
 	@bad="$$(gofmt -l $(GOFMT_PATHS))"; test -z "$$bad" || { printf '%s\n' "$$bad"; exit 1; }
@@ -87,8 +87,8 @@ test: ## Run every tier, cheapest first
 	$(MAKE) test-unit
 	./scripts/test-all.sh
 
-test-unit: ## Run both unit suites at once
-	$(MAKE) -j2 --output-sync=target test-unit-go test-unit-console
+test-unit: ## Run all unit suites at once
+	$(MAKE) -j3 --output-sync=target test-unit-go test-unit-console test-unit-scripts
 
 test-unit-go: ## Run Go tests in the default build
 	go test -mod=readonly -count=1 -shuffle=on -vet=off -timeout=10m ./...
@@ -96,6 +96,9 @@ test-unit-go: ## Run Go tests in the default build
 test-unit-console: ## Run the console unit tests
 	pnpm --dir console api:generate
 	pnpm --dir console test --project unit --project svelte
+
+test-unit-scripts: ## Run Node.js unit tests for repository scripts
+	node --test scripts/check-release-version.test.mjs
 
 test-integration: ## Run Go code against real PostgreSQL and Valkey
 	./scripts/test-integration.sh
