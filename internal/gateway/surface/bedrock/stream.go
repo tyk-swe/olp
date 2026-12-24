@@ -277,14 +277,17 @@ func redactBedrockFailure(x *kernel.Run, message *eventstream.Message, observati
 				return err
 			}
 		}
-	} else {
+		message.Payload = source.Bytes()
+	} else if source.Valid() {
 		var err error
 		source, err = fault.RedactNativeFailureDocument(source, sensitive)
 		if err != nil {
 			return err
 		}
+		message.Payload = source.Bytes()
+	} else {
+		message.Payload = nil
 	}
-	message.Payload = source.Bytes()
 	for index, header := range message.Headers {
 		if sensitive.Contains(header.Name) {
 			return errors.New("native error has a credential-bearing header name")

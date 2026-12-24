@@ -231,6 +231,49 @@ func TestInvokeUsageAndImageValidation(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestInvokeStreamErrorFrame(t *testing.T) {
+	t.Parallel()
+	var errFrame bytes.Buffer
+	msg := eventstream.Message{}
+	msg.Headers.Set(":message-type", eventstream.StringValue("error"))
+	msg.Headers.Set(":error-code", eventstream.StringValue("InternalFailure"))
+	msg.Headers.Set(":error-message", eventstream.StringValue("rejected provider-secret"))
+	if err := eventstream.NewEncoder().Encode(&errFrame, msg); err != nil {
+		t.Fatal(err)
+	}
+	stop := chunk(t, `{"type":"message_stop"}`)
+
+	k, pin := localProvider(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/vnd.amazon.eventstream")
+		_, _ = w.Write(bytes.Join([][]byte{errFrame.Bytes(), stop}, nil))
+	})
+	w := deadlineRecorder{httptest.NewRecorder()}
+	x := k.Entry.SessionCall(w, httptest.NewRequest("POST", "/bedrock/model/local/invoke-with-response-stream", nil), wire.BedrockInvoke, "streaming")
+	tr := turn{surface: surface{kernel: Dependencies{Entry: k.Entry, Retained: k.Retained, Settle: k.Settle, Egress: k.Services.Egress}}, w: w, x: x, mode: "streaming", upstream: "invoke-with-response-stream"}
+	tr.answer(t.Context(), pin, []byte("{}"))
+
+	fact := x.Accounting.LastAttemptFact()
+	if w.Code != 200 || !w.Flushed || fact == nil || fact.Class != kernel.ClassUpstreamServer || fact.UsageComplete {
+		t.Fatalf("status %d attempt %+v body %q", w.Code, fact, w.Body)
+	}
+	got, err := awsframe.ReadEvent(w.Body, 4096)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Payload) != 0 {
+		t.Fatalf("expected empty payload, got %q", got.Payload)
+	}
+	if got.Headers.Get(":message-type") != eventstream.StringValue("error") ||
+		got.Headers.Get(":error-code") != eventstream.StringValue("InternalFailure") ||
+		got.Headers.Get(":error-message") != eventstream.StringValue("rejected [REDACTED]") {
+		t.Fatalf("unexpected forwarded headers: %+v", got.Headers)
+	}
+	if w.Body.Len() != 0 {
+		t.Fatalf("unexpected trailing bytes: %d", w.Body.Len())
+	}
+}
+
 func TestBedrockExceptionRedaction(t *testing.T) {
 	t.Parallel()
 	x := &kernel.Run{}
@@ -254,6 +297,23 @@ func TestBedrockExceptionRedaction(t *testing.T) {
 		if err != nil || json.Unmarshal(msg.Payload, &payload) != nil || payload.Request != "keep" || payload.Message != "failed [REDACTED]" || msg.Headers.Get(name) != eventstream.StringValue("trace [REDACTED]") {
 			t.Fatalf("exception %s %v error %v", msg.Payload, msg.Headers, err)
 		}
+	}
+
+	emptyErr := eventstream.Message{}
+	emptyErr.Headers.Set(":message-type", eventstream.StringValue("error"))
+	emptyErr.Headers.Set(":error-code", eventstream.StringValue("code provider-secret"))
+	emptyErr.Headers.Set(":error-message", eventstream.StringValue("failed provider-secret"))
+	observed, err := protocols.ObserveBedrockEvent(&emptyErr, 4096)
+	if err != nil || !observed.Failed || observed.Source.Valid() {
+		t.Fatalf("empty error observation %+v err %v", observed, err)
+	}
+	if err := redactBedrockFailure(x, &emptyErr, observed); err != nil {
+		t.Fatalf("redactBedrockFailure failed on empty error payload: %v", err)
+	}
+	if len(emptyErr.Payload) != 0 ||
+		emptyErr.Headers.Get(":error-code") != eventstream.StringValue("code [REDACTED]") ||
+		emptyErr.Headers.Get(":error-message") != eventstream.StringValue("failed [REDACTED]") {
+		t.Fatalf("empty error redaction payload=%q headers=%+v", emptyErr.Payload, emptyErr.Headers)
 	}
 }
 
