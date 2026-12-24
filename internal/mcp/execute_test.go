@@ -9,7 +9,9 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/tyk-swe/olp/internal/domain/guardrail"
 	"github.com/tyk-swe/olp/internal/guardrails"
@@ -17,6 +19,7 @@ import (
 	"github.com/tyk-swe/olp/internal/identity/workload"
 	"github.com/tyk-swe/olp/internal/limits"
 	"github.com/tyk-swe/olp/internal/limits/admission"
+	"github.com/tyk-swe/olp/internal/limits/scripts"
 	"github.com/tyk-swe/olp/internal/mcp/accounting"
 	"github.com/tyk-swe/olp/internal/mcp/messages"
 	"github.com/tyk-swe/olp/internal/mcp/sessions"
@@ -327,6 +330,15 @@ func (l executionLimiter) Reserve(_ context.Context, req admission.Request) (*ad
 	return nil, nil
 }
 
+func (l executionLimiter) ReserveAll(_ context.Context, reqs []admission.Request) ([]*admission.Lease, int, error) {
+	for _, req := range reqs {
+		if l.record != nil {
+			l.record(req)
+		}
+	}
+	return nil, -1, nil
+}
+
 type executionAuthority struct {
 	denySecond bool
 	checks     chan struct{}
@@ -466,4 +478,228 @@ func TestWorkflowToolsReuseCallerRates(t *testing.T) {
 	if len(workflow) != 2 || !slices.Equal(direct, append(workflow, "stable", limits.BudgetGroupLookup("group"), "agent")) {
 		t.Fatal("workflow and direct tool counters", workflow, direct)
 	}
+}
+
+type rateCommander struct {
+	mu            sync.Mutex
+	doCalls       int
+	pipelineCalls int
+	pipelineSizes []int
+	denyLookup    string
+	failLookup    string
+	held          map[string]int
+}
+
+func (c *rateCommander) Do(_ context.Context, args ...string) (any, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.doCalls++
+	return c.execLocked(args)
+}
+
+func (c *rateCommander) Pipeline(_ context.Context, cmds ...[]string) ([]any, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.pipelineCalls++
+	c.pipelineSizes = append(c.pipelineSizes, len(cmds))
+	replies := make([]any, len(cmds))
+	for i, cmd := range cmds {
+		val, err := c.execLocked(cmd)
+		if err != nil {
+			replies[i] = err
+		} else {
+			replies[i] = val
+		}
+	}
+	return replies, nil
+}
+
+func (c *rateCommander) execLocked(args []string) (any, error) {
+	if len(args) < 4 {
+		return nil, errors.New("unexpected command")
+	}
+	key := args[3]
+	switch {
+	case strings.HasSuffix(key, ":concurrency"):
+		if c.held != nil {
+			c.held[strings.TrimSuffix(key, ":concurrency")+":rate"]--
+		}
+		return int64(1), nil
+	case strings.HasSuffix(key, ":rate") && len(args) >= 12:
+		if c.failLookup != "" && strings.Contains(key, c.failLookup) {
+			return nil, errors.New("valkey unavailable")
+		}
+		if c.denyLookup != "" && strings.Contains(key, c.denyLookup) {
+			return []any{int64(2), int64(0), "rpm", int64(3000), int64(1), int64(0)}, nil
+		}
+		if c.held != nil {
+			c.held[key]++
+		}
+		var expiry int64
+		if args[8] != "0" {
+			expiry = 1
+		}
+		return []any{int64(2), int64(1), "ok", int64(0), int64(5), expiry}, nil
+	case strings.HasSuffix(key, ":rate"):
+		if c.held != nil {
+			c.held[key]--
+		}
+		return int64(1), nil
+	default:
+		return int64(1), nil
+	}
+}
+
+func (c *rateCommander) roundTrips() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.doCalls + c.pipelineCalls
+}
+
+func (c *rateCommander) resetCounts() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.doCalls = 0
+	c.pipelineCalls = 0
+	c.pipelineSizes = nil
+}
+
+func newTestRateLimiter(tb testing.TB, cmd scripts.Commander) *admission.Limiter {
+	tb.Helper()
+	runner, err := scripts.NewRunner(cmd, "olp:test")
+	if err != nil {
+		tb.Fatal(err)
+	}
+	return admission.NewDurable(runner, nil)
+}
+
+func BenchmarkMCPToolRateAdmissionAndFinish(b *testing.B) {
+	cmd := &rateCommander{}
+	executor := Executor{
+		limiter: newTestRateLimiter(b, cmd),
+		log:     slog.New(slog.DiscardHandler),
+	}
+	policy := authority.AdmissionLimits{RequestsPerMinute: new(int64(60)), MaxConcurrency: new(int64(5))}
+	req := CallRequest{
+		Authority: authority.Authority{
+			ID:                    "principal",
+			LimitLookupID:         "keylookup1",
+			Policy:                authority.KeyPolicy{RequestsPerMinute: new(int64(60)), MaxConcurrency: new(int64(5))},
+			BudgetGroup:           authority.BudgetGroupPolicy{ID: new("group1"), Limits: policy},
+			DelegationAgentLimits: &authority.DelegationAgentLimits{LookupID: "agentlookup1", Limits: policy},
+		},
+		Tool: routing.MCPToolsetTool{
+			ServerID:             "server-1234",
+			CallsPerMinute:       60,
+			MaxConcurrency:       5,
+			PerKeyCallsPerMinute: 30,
+			PerKeyMaxConcurrency: 3,
+		},
+	}
+	ctx := b.Context()
+	cmd.resetCounts()
+	b.ResetTimer()
+	for b.Loop() {
+		leases, failure, _ := executor.reserveToolRate(ctx, req)
+		if failure != nil {
+			b.Fatal(failure)
+		}
+		executor.finishLeases(ctx, leases, true)
+	}
+	b.StopTimer()
+	b.ReportMetric(float64(cmd.roundTrips())/float64(b.N), "valkey-roundtrips/op")
+}
+
+func fullMCPToolRateRequest() CallRequest {
+	policy := authority.AdmissionLimits{RequestsPerMinute: new(int64(60)), MaxConcurrency: new(int64(5))}
+	return CallRequest{
+		Authority: authority.Authority{
+			ID:                    "principal",
+			LimitLookupID:         "keylookup1",
+			Policy:                authority.KeyPolicy{RequestsPerMinute: new(int64(60)), MaxConcurrency: new(int64(5))},
+			BudgetGroup:           authority.BudgetGroupPolicy{ID: new("group1"), Limits: policy},
+			DelegationAgentLimits: &authority.DelegationAgentLimits{LookupID: "agentlookup1", Limits: policy},
+		},
+		Tool: routing.MCPToolsetTool{
+			ServerID:             "server-1234",
+			CallsPerMinute:       60,
+			MaxConcurrency:       5,
+			PerKeyCallsPerMinute: 30,
+			PerKeyMaxConcurrency: 3,
+		},
+	}
+}
+
+func TestReserveToolRateBatchesAndFinishesInSinglePipelines(t *testing.T) {
+	t.Parallel()
+
+	for _, dispatched := range []bool{true, false} {
+		t.Run(fmt.Sprintf("dispatched=%t", dispatched), func(t *testing.T) {
+			t.Parallel()
+			cmd := &rateCommander{held: map[string]int{}}
+			executor := Executor{limiter: newTestRateLimiter(t, cmd), log: slog.New(slog.DiscardHandler)}
+			leases, failure, retryAfter := executor.reserveToolRate(t.Context(), fullMCPToolRateRequest())
+			if failure != nil || retryAfter != 0 || len(leases) != 5 {
+				t.Fatalf("reserveToolRate() = (%d leases, %+v, %v), want 5 leases and no failure", len(leases), failure, retryAfter)
+			}
+			if cmd.doCalls != 0 || cmd.pipelineCalls != 1 || !slices.Equal(cmd.pipelineSizes, []int{5}) {
+				t.Fatalf("admission Valkey calls = do:%d pipeline:%d sizes:%v, want do:0 pipeline:1 sizes:[5]", cmd.doCalls, cmd.pipelineCalls, cmd.pipelineSizes)
+			}
+			executor.finishLeases(t.Context(), leases, dispatched)
+			if cmd.doCalls != 0 || cmd.pipelineCalls != 2 || !slices.Equal(cmd.pipelineSizes, []int{5, 5}) {
+				t.Fatalf("after finishLeases Valkey calls = do:%d pipeline:%d sizes:%v, want do:0 pipeline:2 sizes:[5 5]", cmd.doCalls, cmd.pipelineCalls, cmd.pipelineSizes)
+			}
+			for key, count := range cmd.held {
+				if count != 0 {
+					t.Errorf("unreleased rate hold for %s: %d", key, count)
+				}
+			}
+		})
+	}
+}
+
+func TestReserveToolRateErrorMappingAndPartialRefund(t *testing.T) {
+	t.Parallel()
+
+	t.Run("nil limiter", func(t *testing.T) {
+		t.Parallel()
+		executor := Executor{log: slog.New(slog.DiscardHandler)}
+		leases, failure, retryAfter := executor.reserveToolRate(t.Context(), fullMCPToolRateRequest())
+		if leases != nil || failure == nil || failure.Code != "limits_unavailable" || retryAfter != 0 {
+			t.Fatalf("got (%v, %+v, %v), want limits_unavailable", leases, failure, retryAfter)
+		}
+	})
+
+	t.Run("exceeded maps retry_after and refunds partial holds", func(t *testing.T) {
+		t.Parallel()
+		cmd := &rateCommander{denyLookup: "agentlookup1", held: map[string]int{}}
+		executor := Executor{limiter: newTestRateLimiter(t, cmd), log: slog.New(slog.DiscardHandler)}
+		leases, failure, retryAfter := executor.reserveToolRate(t.Context(), fullMCPToolRateRequest())
+		if leases != nil || failure == nil || failure.Code != "tool_rate_limited" || retryAfter != 3*time.Second {
+			t.Fatalf("got (%v, %+v, %v), want tool_rate_limited with 3s retry", leases, failure, retryAfter)
+		}
+		if cmd.doCalls != 0 || cmd.pipelineCalls != 2 || !slices.Equal(cmd.pipelineSizes, []int{5, 4}) {
+			t.Fatalf("Valkey calls = do:%d pipeline:%d sizes:%v, want do:0 pipeline:2 sizes:[5 4]", cmd.doCalls, cmd.pipelineCalls, cmd.pipelineSizes)
+		}
+		for key, count := range cmd.held {
+			if count != 0 {
+				t.Errorf("partial hold not refunded for %s: %d", key, count)
+			}
+		}
+	})
+
+	t.Run("backend error maps limits_unavailable and refunds partial holds", func(t *testing.T) {
+		t.Parallel()
+		cmd := &rateCommander{failLookup: "agentlookup1", held: map[string]int{}}
+		executor := Executor{limiter: newTestRateLimiter(t, cmd), log: slog.New(slog.DiscardHandler)}
+		leases, failure, retryAfter := executor.reserveToolRate(t.Context(), fullMCPToolRateRequest())
+		if leases != nil || failure == nil || failure.Code != "limits_unavailable" || retryAfter != 0 {
+			t.Fatalf("got (%v, %+v, %v), want limits_unavailable", leases, failure, retryAfter)
+		}
+		for key, count := range cmd.held {
+			if count != 0 {
+				t.Errorf("partial hold not refunded for %s: %d", key, count)
+			}
+		}
+	})
 }
