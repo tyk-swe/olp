@@ -2,18 +2,59 @@
   import Advanced from '#lib/components/Advanced.svelte';
   import FormActions from '#lib/components/FormActions.svelte';
   import InputField from '#lib/components/InputField.svelte';
-  import { timeInputType } from '#lib/listing/filters.js';
+  import SegmentedRadioGroup from '#lib/components/SegmentedRadioGroup.svelte';
+  import SelectField from '#lib/components/SelectField.svelte';
+  import { stateTitle } from '#lib/format.js';
+  import { timeInputType, UUID } from '#lib/listing/filters.js';
+  import { OPERATION_KINDS } from '#lib/management/enums.js';
   import type { RequestListState } from '#lib/features/usage/history/requestListState.js';
+
+  const STATUS_PRESETS = [
+    { value: '', label: 'All' },
+    { value: 'errors', label: 'Errors' },
+    { value: '4xx', label: '4xx' },
+    { value: '5xx', label: '5xx' },
+    { value: '2xx', label: '2xx' }
+  ] as const;
+
+  const OPERATION_OPTIONS = OPERATION_KINDS.map((kind) => ({ value: kind, label: stateTitle(kind) }));
+
+  const COMMON_ERROR_CLASSES = [
+    'upstream_error',
+    'upstream_unavailable',
+    'upstream_rate_limit',
+    'rate_limit_exceeded',
+    'gateway_timeout',
+    'request_timeout',
+    'invalid_request',
+    'invalid_api_key',
+    'permission_denied',
+    'route_not_found',
+    'route_forbidden',
+    'budget_exhausted',
+    'cost_limit_exceeded',
+    'guardrail_blocked',
+    'content_filter',
+    'client_cancelled'
+  ] as const;
 
   let {
     listState = $bindable(),
     onApply,
-    onReset
-  }: { listState: RequestListState; onApply: (event: SubmitEvent) => void; onReset: () => void } = $props();
+    onReset,
+    onStatusClassChange
+  }: {
+    listState: RequestListState;
+    onApply: (event: SubmitEvent) => void;
+    onReset: () => void;
+    onStatusClassChange: () => void;
+  } = $props();
+
+  const idLookupValue = $derived(listState.requestId || listState.traceId);
+  const statusPresetValue = $derived(listState.statusCode.trim() ? '__exact__' : listState.statusClass);
 
   const hasMoreFilters = $derived(
     Boolean(
-      listState.operation ||
       listState.errorClass ||
       listState.providerId ||
       listState.apiKeyId ||
@@ -23,18 +64,82 @@
       listState.attributionValue
     )
   );
+
+  function handleStatusPresetChange(value: string) {
+    listState.statusClass = value;
+    listState.statusCode = '';
+    onStatusClassChange();
+  }
+
+  function handleStatusCodeInput() {
+    if (listState.statusCode.trim()) {
+      listState.statusClass = '';
+    }
+  }
+
+  function handleIdLookupInput(event: Event) {
+    const raw = (event.currentTarget as HTMLInputElement).value;
+    const trimmed = raw.trim();
+    if (!trimmed) {
+      listState.requestId = '';
+      listState.traceId = '';
+      return;
+    }
+    if (UUID.test(trimmed)) {
+      listState.requestId = trimmed;
+      listState.traceId = '';
+    } else {
+      listState.requestId = '';
+      listState.traceId = raw;
+    }
+  }
 </script>
 
 <form novalidate class="card report-filters" aria-label="Request filters" onsubmit={onApply}>
+  <div class="status-strip">
+    <div class="status-presets">
+      <SegmentedRadioGroup
+        label="Status"
+        name="status_class"
+        value={statusPresetValue}
+        items={STATUS_PRESETS}
+        onChange={handleStatusPresetChange}
+      />
+    </div>
+    <div class="status-strip-inputs">
+      <div class="status-code-field">
+        <InputField
+          label="Status code"
+          name="status"
+          class="mono"
+          inputmode="numeric"
+          placeholder="429"
+          bind:value={listState.statusCode}
+          oninput={handleStatusCodeInput}
+        />
+      </div>
+      <div class="id-lookup-field">
+        <InputField
+          label="Request / Trace ID"
+          name="id_lookup"
+          class="mono"
+          placeholder="Paste request UUID or trace ID"
+          value={idLookupValue}
+          oninput={handleIdLookupInput}
+        />
+      </div>
+    </div>
+  </div>
+
   <div class="form-grid request-fields">
     <InputField label="Route" name="route" placeholder="support-chat" bind:value={listState.route} />
-    <InputField label="Model" name="model" bind:value={listState.model} />
-    <InputField
-      label="Status code"
-      name="status"
-      inputmode="numeric"
-      placeholder="429"
-      bind:value={listState.statusCode}
+    <InputField label="Model" name="model" placeholder="Any model" bind:value={listState.model} />
+    <SelectField
+      label="Operation"
+      name="operation"
+      placeholder="Any operation"
+      options={OPERATION_OPTIONS}
+      bind:value={listState.operation}
     />
     <InputField
       label="From"
@@ -49,10 +154,23 @@
       bind:value={listState.startedBefore}
     />
   </div>
+
   <Advanced label="More filters" open={hasMoreFilters}>
     <div class="form-grid">
-      <InputField label="Operation" name="operation" placeholder="generation" bind:value={listState.operation} />
-      <InputField label="Error class" name="error" bind:value={listState.errorClass} />
+      <InputField
+        label="Error class"
+        name="error"
+        class="mono"
+        placeholder="e.g. upstream_error"
+        list="request-error-classes"
+        autocomplete="off"
+        bind:value={listState.errorClass}
+      />
+      <datalist id="request-error-classes">
+        {#each COMMON_ERROR_CLASSES as errorClass (errorClass)}
+          <option value={errorClass}></option>
+        {/each}
+      </datalist>
       <InputField label="Provider ID" name="provider" class="mono" bind:value={listState.providerId} />
       <InputField label="API key ID" name="key" class="mono" bind:value={listState.apiKeyId} />
       <InputField label="Project ID" name="project" class="mono" bind:value={listState.projectId} />
@@ -65,9 +183,34 @@
 </form>
 
 <style>
+  .status-strip {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 0.75rem 1rem;
+    padding-bottom: 0.875rem;
+    border-bottom: 1px solid var(--border);
+  }
+  .status-strip-inputs {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 0.75rem;
+    flex: 1 1 20rem;
+    justify-content: flex-end;
+  }
+  .status-code-field {
+    width: 7rem;
+    flex: 0 0 auto;
+  }
+  .id-lookup-field {
+    flex: 1 1 16rem;
+    max-width: 24rem;
+  }
   @container (min-width: 52rem) {
     .report-filters .request-fields {
-      grid-template-columns: repeat(2, minmax(0, 1fr)) 7rem repeat(2, minmax(13rem, 1.25fr));
+      grid-template-columns: repeat(3, minmax(0, 1fr)) repeat(2, minmax(12rem, 1.15fr));
     }
   }
 </style>

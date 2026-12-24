@@ -3,6 +3,7 @@
   import Callout from '#lib/components/Callout.svelte';
   import CursorPagination from '#lib/components/CursorPagination.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
+  import SegmentedRadioGroup from '#lib/components/SegmentedRadioGroup.svelte';
   import SessionTimeline from './SessionTimeline.svelte';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
@@ -11,7 +12,13 @@
   import { formatCost, formatDate, formatInteger, stateTitle, statusLabel, statusTone } from '#lib/format.js';
   import type { RequestListState } from '#lib/features/usage/history/requestListState.js';
   import type { CreateQueryResult } from '@tanstack/svelte-query';
-  import type { RequestSummary } from '#lib/domain/requests/api.js';
+  import type { RequestPollInterval, RequestSummary } from '#lib/domain/requests/api.js';
+
+  const POLL_OPTIONS = [
+    { value: 'off', label: 'Off' },
+    { value: '10000', label: 'Live: 10s' },
+    { value: '30000', label: 'Live: 30s' }
+  ] as const;
 
   let {
     requests,
@@ -19,6 +26,8 @@
     queryProblem,
     exporting,
     exportError,
+    pollInterval,
+    onPollChange,
     onExport
   }: {
     requests: CreateQueryResult<CursorPage<RequestSummary>>;
@@ -26,11 +35,21 @@
     queryProblem: string | null;
     exporting: boolean;
     exportError: string;
+    pollInterval: RequestPollInterval;
+    onPollChange: (interval: RequestPollInterval) => void;
     onExport: () => void;
   } = $props();
 
   const empty = $derived(requests.data?.items.length === 0 && listState.history.length === 0);
   const resultsShown = $derived(!requests.isPending && !requests.isError && !empty);
+  const pollValue = $derived(pollInterval === false ? 'off' : String(pollInterval));
+  const pollPaused = $derived(pollInterval !== false && Boolean(listState.cursor));
+
+  function handlePollChange(value: string) {
+    if (value === '10000') onPollChange(10_000);
+    else if (value === '30000') onPollChange(30_000);
+    else onPollChange(false);
+  }
 </script>
 
 {#if !queryProblem && listState.applied.session_id && requests.data && !requests.isPending && !requests.isError && !requests.isPlaceholderData}
@@ -45,6 +64,17 @@
       {/if}
     </p>
     <div class="page-actions">
+      {#if pollPaused}
+        <span class="poll-paused muted" role="status">Live paused on older page</span>
+      {/if}
+      <SegmentedRadioGroup
+        label="Live refresh"
+        name="request_poll_interval"
+        hideLabel
+        value={pollValue}
+        items={POLL_OPTIONS}
+        onChange={handlePollChange}
+      />
       <Button small onclick={onExport} busy={exporting}>{exporting ? 'Exporting…' : 'Export CSV'}</Button>
       <Button small onclick={() => requests.refetch()} disabled={requests.isFetching}>Refresh</Button>
     </div>
@@ -202,6 +232,9 @@
 <style>
   .export-problem {
     margin-bottom: 0.75rem;
+  }
+  .poll-paused {
+    font-size: var(--text-caption);
   }
   .capture-note {
     color: var(--warning);

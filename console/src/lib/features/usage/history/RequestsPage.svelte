@@ -6,12 +6,14 @@
   import PageHeader from '#lib/components/PageHeader.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import SavedFilters from '../SavedFilters.svelte';
-  import { requestQueries, requestKeys } from '#lib/domain/requests/api.js';
+  import { requestQueries, requestKeys, type RequestPollInterval } from '#lib/domain/requests/api.js';
 
   import RequestTimeline from '#lib/features/usage/history/RequestTimeline.svelte';
   import RequestResults from '#lib/features/usage/history/RequestResults.svelte';
+  import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
+  import { UUID } from '#lib/listing/filters.js';
   import { applyListSearch } from '#lib/listing/urlSync.svelte.js';
   import { createQuery } from '@tanstack/svelte-query';
   import { getRequest } from '#lib/features/usage/history/api.js';
@@ -30,6 +32,7 @@
 
   const services = useServiceCapabilities();
   let validation = $state<string | null>(null);
+  let pollInterval = $state<RequestPollInterval>(false);
   const urlForm = $derived(readRequestForm(page.url.searchParams));
   const urlFilters = $derived(requestFilters(urlForm));
   const urlProblem = $derived(requestProblem(urlForm, true));
@@ -42,7 +45,7 @@
     const applied = urlFilters;
     const cursor = requestSearch(applied) === requestSearch(listState.applied) ? listState.cursor : undefined;
     return {
-      ...requestQueries.page(applied, cursor),
+      ...requestQueries.page(applied, cursor, pollInterval),
       placeholderData: (previous) => previous,
       enabled: !requestId && !urlProblem && services.limitsEnforced
     };
@@ -56,6 +59,19 @@
 
   function applyFilters(event: SubmitEvent) {
     event.preventDefault();
+    validation = requestProblem(listState, false, listState.applied);
+    if (validation) return;
+    const lookupId = listState.requestId.trim();
+    if (lookupId && UUID.test(lookupId)) {
+      const otherFilters = requestFilters({ ...listState, requestId: '' }, listState.applied);
+      const search = requestSearch(otherFilters);
+      void goto(resolve(`requests/${lookupId}${search ? `?${search}` : ''}`), { reset: false });
+      return;
+    }
+    applyListSearch(listState, requestUrl, requestSearch(requestFilters(listState, listState.applied)));
+  }
+
+  function applyStatusClass() {
     validation = requestProblem(listState, false, listState.applied);
     if (validation) return;
     applyListSearch(listState, requestUrl, requestSearch(requestFilters(listState, listState.applied)));
@@ -106,6 +122,9 @@
     bind:listState
     {applyFilters}
     {resetFilters}
+    onStatusClassChange={applyStatusClass}
+    {pollInterval}
+    onPollChange={(interval) => (pollInterval = interval)}
     problem={validation ?? urlProblem}
     queryProblem={urlProblem}
   />{/if}

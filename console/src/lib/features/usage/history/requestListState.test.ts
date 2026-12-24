@@ -79,4 +79,31 @@ describe('request history filters', () => {
     expect(requestProblem({ ...blank, statusCode: '65535' })).toBeNull();
     expect(requestFilters({ ...blank, statusCode: '65535' }).status_code).toBe(65535);
   });
+
+  it('round trips status_class, trace_id, and request_id in URL search parameters', () => {
+    const traceId = '0123456789abcdef0123456789abcdef';
+    const source = new URLSearchParams({ status_class: 'errors', trace_id: traceId.toUpperCase(), request_id: id });
+    const state = requestUrl.state(source);
+
+    expect(state.applied).toMatchObject({ status_class: 'errors', trace_id: traceId, request_id: id });
+    expect(requestProblem(state, true)).toBeNull();
+    const serialized = requestSearch(state.applied);
+    expect(serialized).toContain('status_class=errors');
+    expect(serialized).toContain(`trace_id=${traceId}`);
+    expect(serialized).toContain(`request_id=${id}`);
+    expect(requestUrl.state(new URLSearchParams(serialized)).applied).toEqual(state.applied);
+  });
+
+  it.each([
+    [{ statusClass: '3xx' }, 'Unknown status class: 3xx'],
+    [{ statusClass: 'errors', statusCode: '502' }, 'Use either a status preset or an exact status code, not both.'],
+    [{ traceId: 'not-hex' }, 'Trace ID must be a 32-character hexadecimal string: not-hex'],
+    [
+      { traceId: '0123456789abcdef0123456789abcdeg' },
+      'Trace ID must be a 32-character hexadecimal string: 0123456789abcdef0123456789abcdeg'
+    ],
+    [{ requestId: 'not-a-uuid' }, 'Request ID must be a valid UUID: not-a-uuid']
+  ] satisfies [Partial<RequestForm>, string][])('rejects invalid status class or ID filter %o', (fields, error) => {
+    expect(requestProblem({ ...blank, ...fields })).toBe(error);
+  });
 });
