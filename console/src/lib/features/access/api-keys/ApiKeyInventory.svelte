@@ -6,7 +6,9 @@
   import EmptyState from '#lib/components/EmptyState.svelte';
   import EntityPicker from '#lib/components/EntityPicker.svelte';
   import { personOptions } from '#lib/domain/users/api.js';
+  import { projectQueries } from '#lib/domain/projects/api.js';
   import { confirmAction } from '#lib/components/confirm.js';
+  import { notify } from '#lib/components/toasts.svelte.js';
   import PageHeader from '#lib/components/PageHeader.svelte';
   import { useMutation } from '#lib/editing/action.svelte.js';
   import SelectField from '#lib/components/SelectField.svelte';
@@ -14,8 +16,14 @@
   import QueryView from '#lib/components/QueryView.svelte';
   import ApiKeyTable from './ApiKeyTable.svelte';
   import { useServiceCapabilities } from '#lib/session/serviceCapabilities.svelte.js';
-  const services = useServiceCapabilities();
-  import { apiKeyKeys, listApiKeyPage, type ApiKey } from '#lib/domain/api-keys/api.js';
+  import { useRole } from '#lib/session/useRole.svelte.js';
+  import {
+    apiKeyKeys,
+    listApiKeyPage,
+    type ApiKey,
+    type ApiKeyListFilters,
+    type ApiKeyStatusFilter
+  } from '#lib/domain/api-keys/api.js';
   import { overviewKeys } from '#lib/features/overview/api.js';
 
   import { goto } from '$app/navigation';
@@ -26,16 +34,31 @@
   import { cursorPaginationProps, resetCursor } from '#lib/listing/pagination.js';
 
   import {
+    bulkApiKeys,
     getApiKeyPauseRollout,
     pauseApiKey,
     resumeApiKey,
     revokeApiKey,
     rotateApiKey,
-    type ApiKeySecret
+    type ApiKeySecret,
+    type BulkApiKeysAction
   } from '#lib/features/access/api-keys/api.js';
   import SecretDialog from '#lib/components/SecretDialog.svelte';
   import CursorPagination from '#lib/components/CursorPagination.svelte';
   import type { ApiKeyListState } from '#lib/features/access/api-keys/apiKeyListState.js';
+
+  const services = useServiceCapabilities();
+  const access = useRole();
+
+  const statusOptions = [
+    { value: '', label: 'All statuses' },
+    { value: 'active', label: 'Active' },
+    { value: 'paused', label: 'Paused' },
+    { value: 'expired', label: 'Expired' },
+    { value: 'revoked', label: 'Revoked' }
+  ] as const;
+
+  const validStatuses = new Set<ApiKeyStatusFilter>(['active', 'paused', 'expired', 'revoked']);
 
   const rotateMutation = useMutation<'overlap'>();
   const overlapOptions = [
@@ -45,9 +68,9 @@
     { value: 'custom', label: 'Custom' }
   ] as const;
   const keyMutation = useMutation();
-  const busy = $derived(rotateMutation.busy || keyMutation.busy);
-  const busyKey = $derived(rotateMutation.key || keyMutation.key);
-  const tableError = $derived(keyMutation.error);
+  const bulkMutation = useMutation();
+  const busy = $derived(rotateMutation.busy || keyMutation.busy || bulkMutation.busy);
+  const busyKey = $derived(rotateMutation.key || keyMutation.key || bulkMutation.key);
 
   let {
     listState = $bindable(),
@@ -64,33 +87,100 @@
   let preset = $state<(typeof overlapOptions)[number]['value']>('0');
   let overlapSeconds = $state('');
   let pauseSavedFor = $state('');
+  let selected = $state<string[]>([]);
+  let bulkFailureSummary = $state('');
+  let searchTimer: ReturnType<typeof setTimeout> | undefined;
+
+  const tableError = $derived(bulkFailureSummary || bulkMutation.error || keyMutation.error);
+
   const pauseRollout = createQuery(() => ({
     queryKey: apiKeyKeys.pauseRollout(pauseSavedFor),
     queryFn: ({ signal }) => getApiKeyPauseRollout(pauseSavedFor, signal),
     enabled: Boolean(pauseSavedFor),
     refetchInterval: (query) => (query.state.status === 'error' || query.state.data?.enforced ? false : 5000)
   }));
+
+  const memberships = createQuery(() => ({
+    ...projectQueries.memberships(),
+    enabled: access.allows('GET /api/v1/project-memberships')
+  }));
+
+  const searchQuery = $derived(page.url.searchParams.get('q')?.trim() || undefined);
+  const statusFilter = $derived.by((): ApiKeyStatusFilter | undefined => {
+    const raw = page.url.searchParams.get('status')?.trim().toLowerCase() ?? '';
+    return validStatuses.has(raw as ApiKeyStatusFilter) ? (raw as ApiKeyStatusFilter) : undefined;
+  });
+  const projectFilter = $derived(page.url.searchParams.get('project_id')?.trim().toLowerCase() || undefined);
   const createdBy = $derived(page.url.searchParams.get('created_by')?.trim().toLowerCase() || undefined);
+
+  const activeFilters = $derived<ApiKeyListFilters>({
+    q: searchQuery,
+    status: statusFilter,
+    projectId: projectFilter,
+    createdBy
+  });
+  const hasFilters = $derived(Boolean(searchQuery || statusFilter || projectFilter || createdBy));
+  const filterKey = $derived(
+    JSON.stringify([searchQuery ?? '', statusFilter ?? '', projectFilter ?? '', createdBy ?? ''])
+  );
+
+  let searchInput = $state('');
+  let statusInput = $state('');
+  let projectInput = $state('');
   let issuer = $state('');
-  const cursor = $derived(listState.createdBy === createdBy ? listState.cursor : undefined);
+
+  const cursor = $derived(listState.filterKey === filterKey ? listState.cursor : undefined);
+
   $effect(() => {
+    searchInput = searchQuery ?? '';
+    statusInput = statusFilter ?? '';
+    projectInput = projectFilter ?? '';
     issuer = createdBy ?? '';
-    if (listState.createdBy !== createdBy) {
+    if (listState.filterKey !== filterKey) {
       resetCursor(listState);
-      listState.createdBy = createdBy;
+      listState.filterKey = filterKey;
+      selected = [];
+      bulkFailureSummary = '';
     }
   });
+
+  $effect(() => {
+    void listState.cursor;
+    selected = [];
+  });
+
+  $effect(() => {
+    return () => {
+      if (searchTimer) clearTimeout(searchTimer);
+    };
+  });
+
+  const projectChoices = $derived.by(() => {
+    const items = memberships.data ?? [];
+    const options: { value: string; label: string }[] = [
+      { value: '', label: 'All projects' },
+      { value: 'installation', label: 'Installation-wide' },
+      ...items.map((project) => ({ value: project.id, label: project.name }))
+    ];
+    if (projectInput && !options.some((option) => option.value === projectInput)) {
+      options.push({ value: projectInput, label: projectInput });
+    }
+    return options;
+  });
+
   const keys = createQuery(() => ({
-    queryKey: apiKeyKeys.page(cursor, createdBy),
-    queryFn: ({ signal }) => listApiKeyPage(cursor, signal, createdBy),
+    queryKey: apiKeyKeys.page(cursor, activeFilters),
+    queryFn: ({ signal }) => listApiKeyPage(cursor, signal, activeFilters),
     placeholderData: keepPreviousData
   }));
 
-  async function filterIssuer(value: string) {
+  async function updateFilters(patch: Partial<Record<'q' | 'status' | 'project_id' | 'created_by', string>>) {
     const url = new URL(page.url.href);
-    const id = value.trim().toLowerCase();
-    if (id) url.searchParams.set('created_by', id);
-    else url.searchParams.delete('created_by');
+    for (const [param, raw] of Object.entries(patch)) {
+      const value = param === 'q' ? raw.trim() : raw.trim().toLowerCase();
+      if (value) url.searchParams.set(param, value);
+      else url.searchParams.delete(param);
+    }
     const target = url.search
       ? resolve(`keys?${url.searchParams}${url.hash}`)
       : url.hash
@@ -98,6 +188,29 @@
         : resolve('keys');
 
     await goto(target, { reset: false });
+  }
+
+  function scheduleSearch(value: string) {
+    if (searchTimer) clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => {
+      void updateFilters({ q: value });
+    }, 250);
+  }
+
+  function commitSearch(value: string) {
+    if (searchTimer) clearTimeout(searchTimer);
+    void updateFilters({ q: value });
+  }
+
+  async function resetAllFilters() {
+    if (searchTimer) clearTimeout(searchTimer);
+    searchInput = '';
+    statusInput = '';
+    projectInput = '';
+    issuer = '';
+    selected = [];
+    bulkFailureSummary = '';
+    await updateFilters({ q: '', status: '', project_id: '', created_by: '' });
   }
 
   function openRotation(key: ApiKey) {
@@ -130,6 +243,7 @@
     onDone?: () => void
   ) {
     if (busy) return;
+    bulkFailureSummary = '';
     await keyMutation.submit(
       { id: key.id, etag: key.etag },
       send,
@@ -167,6 +281,63 @@
       return;
     await runKeyAction(key, 'revoke', revokeApiKey);
   }
+
+  async function runBulk(action: BulkApiKeysAction) {
+    if (busy || !canManage) return;
+    const itemsOnPage = keys.data?.items ?? [];
+    const targets = itemsOnPage.filter((item) => selected.includes(item.id));
+    if (!targets.length) return;
+
+    const countLabel = `${targets.length} API ${targets.length === 1 ? 'key' : 'keys'}`;
+    if (action === 'pause') {
+      const confirmed = await confirmAction({
+        title: `Pause ${countLabel}?`,
+        body: 'Paused keys stop authenticating requests once replicas pick up the authority update. You can resume them later.',
+        confirmLabel: `Pause ${targets.length === 1 ? 'key' : 'keys'}`
+      });
+      if (!confirmed) return;
+    } else if (action === 'revoke') {
+      const confirmed = await confirmAction({
+        title: `Revoke ${countLabel}?`,
+        body: 'Requests using these keys will fail immediately. Revocation cannot be undone.',
+        confirmLabel: `Revoke ${targets.length === 1 ? 'key' : 'keys'}`,
+        danger: true
+      });
+      if (!confirmed) return;
+    }
+
+    bulkFailureSummary = '';
+    const nameById = new Map(targets.map((item) => [item.id, item.name]));
+    const payload = targets.map((item) => ({ id: item.id, etag: item.etag }));
+
+    await bulkMutation.submit(
+      { action, items: payload },
+      (input, requestId) => bulkApiKeys(input.action, input.items, requestId),
+      async (result) => {
+        if (action === 'pause' && result.succeeded.length > 0) {
+          pauseSavedFor = result.succeeded[0].id;
+        } else if (action === 'resume' && result.succeeded.some((item) => item.id === pauseSavedFor)) {
+          pauseSavedFor = '';
+        }
+
+        selected = result.failed.map((item) => item.id);
+
+        if (result.succeeded.length > 0) {
+          const verb = action === 'pause' ? 'Paused' : action === 'resume' ? 'Resumed' : 'Revoked';
+          notify(`${verb} ${result.succeeded.length} of ${targets.length} API keys.`);
+        }
+        if (result.failed.length > 0) {
+          bulkFailureSummary = result.failed
+            .map((failure) => `${nameById.get(failure.id) ?? failure.id}: ${failure.detail}`)
+            .join(' ');
+        }
+
+        await queryClient.invalidateQueries({ queryKey: apiKeyKeys.root });
+        await queryClient.invalidateQueries({ queryKey: overviewKeys.root });
+      },
+      { key: `bulk-${action}` }
+    );
+  }
 </script>
 
 <PageHeader title="API keys">
@@ -187,19 +358,97 @@
       : 'Pause saved. Enforcement across replicas is not yet confirmed.'}
   </p>{/if}
 
-<div class="filter-bar issuer-filter">
-  <FormField label="Created by">
-    {#snippet control(attributes)}
-      <EntityPicker
-        {...attributes}
-        source={personOptions}
-        bind:value={issuer}
-        emptyLabel="Anyone"
-        onchange={filterIssuer}
-      />
-    {/snippet}
-  </FormField>
-</div>
+<section class="filter-bar key-filters" aria-label="Filter API keys">
+  <div class="filter-search">
+    <InputField
+      label="Search"
+      type="search"
+      placeholder="Name or lookup ID"
+      bind:value={searchInput}
+      oninput={(event) => scheduleSearch(event.currentTarget.value)}
+      onkeydown={(event) => {
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          commitSearch(event.currentTarget.value);
+        }
+      }}
+    />
+  </div>
+  <div class="filter-status">
+    <SelectField
+      label="Status"
+      bind:value={statusInput}
+      options={statusOptions}
+      onchange={(event) => void updateFilters({ status: event.currentTarget.value })}
+    />
+  </div>
+  <div class="filter-project">
+    <SelectField
+      label="Project"
+      bind:value={projectInput}
+      options={projectChoices}
+      onchange={(event) => void updateFilters({ project_id: event.currentTarget.value })}
+    />
+  </div>
+  <div class="filter-creator">
+    <FormField label="Created by">
+      {#snippet control(attributes)}
+        <EntityPicker
+          {...attributes}
+          source={personOptions}
+          bind:value={issuer}
+          emptyLabel="Anyone"
+          onchange={(value) => void updateFilters({ created_by: value })}
+        />
+      {/snippet}
+    </FormField>
+  </div>
+  <div class="filter-reset">
+    <Button variant="quiet" disabled={!hasFilters} onclick={() => void resetAllFilters()}>Reset</Button>
+  </div>
+</section>
+
+{#if canManage && selected.length > 0}
+  <div class="bulk-bar-wrapper" role="region" aria-label="Selected API keys">
+    <div class="bulk-actions">
+      <div class="bulk-actions-primary">
+        <strong>{selected.length} selected</strong>
+        <span class="bulk-divider" aria-hidden="true"></span>
+        <div class="bulk-buttons">
+          <Button
+            variant="secondary"
+            small
+            disabled={busy}
+            busy={busyKey === 'bulk-pause'}
+            onclick={() => void runBulk('pause')}
+          >
+            Pause
+          </Button>
+          <Button
+            variant="secondary"
+            small
+            disabled={busy}
+            busy={busyKey === 'bulk-resume'}
+            onclick={() => void runBulk('resume')}
+          >
+            Resume
+          </Button>
+          <Button
+            variant="danger"
+            small
+            disabled={busy}
+            busy={busyKey === 'bulk-revoke'}
+            onclick={() => void runBulk('revoke')}
+          >
+            Revoke
+          </Button>
+        </div>
+      </div>
+      <Button variant="quiet" small disabled={busy} onclick={() => (selected = [])}>Clear</Button>
+    </div>
+    <p class="bulk-note muted">Bulk changes apply in one authority update.</p>
+  </div>
+{/if}
 
 <QueryView
   query={keys}
@@ -209,10 +458,10 @@
   updating={keys.isPlaceholderData}
 >
   {#snippet empty()}
-    <EmptyState title={createdBy ? 'No API keys created by this person' : 'No API keys'}>
+    <EmptyState title={hasFilters ? 'No matching API keys' : 'No API keys'}>
       {#snippet action()}
-        {#if createdBy}<Button onclick={() => filterIssuer('')}>Show all keys</Button>{/if}
-        {#if canManage && !createdBy}<a class="button button-primary" href={resolve('keys/new')}> Create first key </a>
+        {#if hasFilters}<Button onclick={() => void resetAllFilters()}>Reset filters</Button>{/if}
+        {#if canManage && !hasFilters}<a class="button button-primary" href={resolve('keys/new')}> Create first key </a>
         {/if}
       {/snippet}
     </EmptyState>
@@ -224,6 +473,7 @@
     busy={busy || keys.isPlaceholderData}
     refreshing={keys.isPlaceholderData}
     {busyKey}
+    bind:selected
     onRotate={openRotation}
     onPause={pause}
     onResume={resume}
@@ -295,8 +545,91 @@
     margin-top: 1rem;
   }
 
-  .issuer-filter :global(.form-field) {
-    width: min(18rem, 100%);
+  .key-filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 0.75rem;
+    margin-top: 1.25rem;
+  }
+
+  .filter-search {
+    flex: 1 1 14rem;
+    min-width: 12rem;
+  }
+
+  .filter-status {
+    flex: 0 1 10.5rem;
+    min-width: 9.5rem;
+  }
+
+  .filter-project {
+    flex: 0 1 12.5rem;
+    min-width: 11rem;
+  }
+
+  .filter-creator {
+    flex: 0 1 12.5rem;
+    min-width: 11rem;
+  }
+
+  .filter-reset {
+    display: flex;
+    align-items: flex-end;
+  }
+
+  .key-filters :global(.form-field) {
+    width: 100%;
+    margin: 0;
+  }
+
+  .bulk-bar-wrapper {
+    position: sticky;
+    z-index: 5;
+    top: 4rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.375rem;
+    margin-top: 1rem;
+  }
+
+  .bulk-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.5rem 1rem;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-card);
+    background: var(--surface-raised);
+    box-shadow: var(--shadow-sm, 0 1px 2px rgb(0 0 0 / 0.06));
+  }
+
+  .bulk-actions-primary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem;
+  }
+
+  .bulk-divider {
+    width: 1px;
+    height: 1rem;
+    background: var(--border);
+  }
+
+  .bulk-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  .bulk-note {
+    margin: 0;
+    padding-inline: 0.25rem;
+    font-size: var(--text-caption);
   }
 
   .rotation .form-actions {
