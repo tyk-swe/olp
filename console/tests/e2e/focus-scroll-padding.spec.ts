@@ -55,11 +55,11 @@ test('sticky dialog actions do not obscure focused controls during keyboard navi
   await page.setViewportSize({ width: 1280, height: 520 });
 
   await page.goto('/guardrails/checks');
-  await page.getByRole('button', { name: 'New check' }).first().click();
+  await page.locator('.toolbar .page-actions').getByRole('button', { name: 'New check' }).click();
   await expectDialogFocusUnobscured(page, page.getByRole('dialog', { name: 'New check' }));
 
   await page.goto('/guardrails/policies');
-  await page.getByRole('button', { name: 'New policy' }).first().click();
+  await page.locator('.toolbar .page-actions').getByRole('button', { name: 'New policy' }).click();
   const policyDialog = page.getByRole('dialog', { name: 'New policy' });
   const addGuardrail = policyDialog.getByRole('button', { name: 'Add guardrail' });
   await addGuardrail.click();
