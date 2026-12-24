@@ -255,7 +255,7 @@ jobs:
           persist-credentials: false
       - uses: $/.github/actions/setup
         with:
-          go-cache: false
+          go-cache-from: test-unit-go
       - run: ./scripts/check-dependencies.sh
   build:
     needs: changes
