@@ -14,6 +14,7 @@
   import type { AuthenticationSnapshot } from '#lib/session/state.js';
   import AppShell from '#lib/shell/AppShell.svelte';
   import BrandingHead from '#lib/shell/branding/BrandingHead.svelte';
+  import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import BrandMark from '#lib/shell/BrandMark.svelte';
   import Button from '#lib/components/Button.svelte';
 
@@ -99,16 +100,19 @@
 </script>
 
 {#if authentication.phase === 'checking' || authentication.phase === 'transitioning'}
+  <PageTitle title="Verifying session" />
   <main class="session-gate" aria-busy="true">
     <p role="status"><BrandMark size={36} />Verifying your session…</p>
   </main>
 {:else if authentication.phase !== 'authenticated' || !authentication.user}
   <main class="session-gate" aria-busy={authentication.phase === 'anonymous'}>
     {#if authentication.phase === 'anonymous'}
+      <PageTitle title="Verifying session" />
       <p role="status">
         <BrandMark size={36} />Verifying your session…
       </p>
     {:else if authentication.phase === 'unavailable'}
+      <PageTitle title="Session unavailable" />
       <div class="problem-banner" role="alert">
         <div>
           <strong>Session verification unavailable</strong>
