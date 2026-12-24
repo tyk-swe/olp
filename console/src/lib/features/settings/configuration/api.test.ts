@@ -3,6 +3,7 @@ import { json, route, serve } from '#lib/session/test/transport.js';
 import {
   applyConfiguration,
   exportConfiguration,
+  importLiteLLMConfiguration,
   isCodeBindings,
   missingSecretBindings,
   pinningProviders,
@@ -10,7 +11,8 @@ import {
   type CodeBindings,
   type ConfigurationDocument,
   type ConfigurationPlan,
-  type ExternalCredentialReference
+  type ExternalCredentialReference,
+  type LiteLLMImportResponse
 } from './api';
 import type { ProblemDetails } from '#lib/management/http.js';
 
@@ -101,8 +103,27 @@ const plan: ConfigurationPlan = {
   conflicts: [{ kind: 'route', key: 'occupied-route', action: 'conflict', detail: 'project_mismatch' }]
 };
 const requestId = '10000000-0000-4000-8000-000000000006';
+const litellmResponse: LiteLLMImportResponse = {
+  document,
+  required_credentials: [
+    {
+      credential_ref: 'Metered/default',
+      provider: 'Metered',
+      source_env: 'OPENAI_API_KEY',
+      inline_secret_stripped: false
+    }
+  ],
+  warnings: [
+    {
+      path: 'general_settings.master_key',
+      code: 'unsupported_key',
+      message: 'general_settings.master_key is not imported; configure API keys in OpenLLMProxy.'
+    }
+  ]
+};
 const operations = [
   { name: 'export', execute: (signal?: AbortSignal) => exportConfiguration(signal) },
+  { name: 'import litellm', execute: (signal?: AbortSignal) => importLiteLLMConfiguration('model_list: []', signal) },
   {
     name: 'plan',
     execute: (signal?: AbortSignal) =>
@@ -116,6 +137,14 @@ const operations = [
 ] as const;
 
 describe('configuration API', () => {
+  it('translates LiteLLM config.yaml via the import endpoint', async () => {
+    serve(async (request) => {
+      route(request, 'POST', '/api/v1/configuration/import/litellm');
+      expect(await request.json()).toEqual({ yaml: 'model_list:\n  - model_name: gpt-4o\n' });
+      return json(litellmResponse);
+    });
+    expect(await importLiteLLMConfiguration('model_list:\n  - model_name: gpt-4o\n')).toEqual(litellmResponse);
+  });
   it('applies the reviewed bindings with the caller idempotency key', async () => {
     serve(async (request) => {
       route(request, 'POST', '/api/v1/configuration/apply');

@@ -3900,6 +3900,47 @@ type InvoicedCostListResponse struct {
 // LimitTemplates Project-scoped policy ceilings; each referencing boundary keeps separate counters. Empty limits add no ceilings. Referenced templates cannot be removed.
 type LimitTemplates map[string]EndUserLimits
 
+// LiteLLMCredentialSlot Named credential slot required by a translated provider. Never carries raw secret material.
+type LiteLLMCredentialSlot struct {
+	// CredentialRef Logical credential binding reference (e.g. openai/primary).
+	CredentialRef string `json:"credential_ref"`
+
+	// InlineSecretStripped True when an inline secret value was stripped during translation.
+	InlineSecretStripped bool `json:"inline_secret_stripped"`
+
+	// Provider Translated provider name owning this slot.
+	Provider string `json:"provider"`
+
+	// SourceEnv Environment variable name referenced via os.environ/..., if any.
+	SourceEnv *string `json:"source_env,omitempty"`
+}
+
+// LiteLLMImportRequest LiteLLM config.yaml payload to translate into a native OpenLLMProxy configuration document.
+type LiteLLMImportRequest struct {
+	// Yaml Raw LiteLLM config.yaml content.
+	Yaml string `json:"yaml"`
+}
+
+// LiteLLMImportResponse Translated secret-free native configuration document, required credential slots, and warnings.
+type LiteLLMImportResponse struct {
+	// Document Secret-free desired-state artifact using natural destination identities. Code UUIDs are artifact-local references, never requested destination IDs.
+	Document            ConfigurationDocument   `json:"document"`
+	RequiredCredentials []LiteLLMCredentialSlot `json:"required_credentials"`
+	Warnings            []LiteLLMImportWarning  `json:"warnings"`
+}
+
+// LiteLLMImportWarning Structured warning for an unsupported LiteLLM directive or translation adjustment.
+type LiteLLMImportWarning struct {
+	// Code Machine-readable warning category.
+	Code string `json:"code"`
+
+	// Message Human-readable explanation without echoing secret values.
+	Message string `json:"message"`
+
+	// Path YAML path of the affected directive (e.g. general_settings.master_key).
+	Path string `json:"path"`
+}
+
 // MCPCatalogModifiedTool defines model for MCPCatalogModifiedTool.
 type MCPCatalogModifiedTool struct {
 	ChangedFields         []MCPCatalogModifiedToolChangedFields `json:"changed_fields"`
