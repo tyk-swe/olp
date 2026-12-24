@@ -198,6 +198,9 @@ jobs:
           docker buildx imagetools create --metadata-file "$RUNNER_TEMP/runner-metadata.json" \
             --tag "$IMAGE-runner:candidate-$GITHUB_SHA" "${runner_sources[@]}"
           runner_digest=$(jq -er '.["containerimage.descriptor"].digest' "$RUNNER_TEMP/runner-metadata.json")
+          [[ $runner_digest =~ ^sha256:[0-9a-f]{64}$ ]]
+          docker buildx imagetools inspect "$IMAGE-runner@$runner_digest" --raw | jq -e \
+            '[.manifests[] | select(.platform.os == "linux") | .platform.architecture] | sort == ["amd64", "arm64"]'
           echo "runner_digest=$runner_digest" >> "$GITHUB_OUTPUT"
   packaged:
     needs: candidate
@@ -234,8 +237,10 @@ jobs:
         with:
           name: packaged-${{ matrix.runner }}
           path: |
-            ${{ runner.temp }}/olp-candidate-scan/*.json
-            ${{ runner.temp }}/olp-candidate-scan/native-inventory
+            ${{ runner.temp }}/olp-candidate-scan/server/*.json
+            ${{ runner.temp }}/olp-candidate-scan/server/native-inventory
+            ${{ runner.temp }}/olp-candidate-scan/runner/*.json
+            ${{ runner.temp }}/olp-candidate-scan/runner/native-inventory
           if-no-files-found: warn
   promote:
     if: ${{ !cancelled() && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v0.') && needs.candidate.result == 'success' && needs.packaged.result == 'success' && needs.qualify-code.result == 'success' }}
@@ -269,6 +274,11 @@ jobs:
           subject-name: ghcr.io/${{ github.repository }}
           subject-digest: ${{ needs.candidate.outputs.digest }}
           push-to-registry: true
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ghcr.io/${{ github.repository }}-runner
+          subject-digest: ${{ needs.candidate.outputs.runner_digest }}
+          push-to-registry: true
       - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
       - run: helm package deploy/helm --destination /tmp/chart
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
@@ -278,6 +288,9 @@ jobs:
         with:
           name: management-contract
           path: /tmp/contracts
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: /tmp/contracts/management.json
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: signed-documents
@@ -306,6 +319,19 @@ jobs:
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: /tmp/catalog/*
+      - name: Generate release checksums
+        run: |
+          mkdir -p /tmp/release-checksums
+          (
+            for file in /tmp/chart/*.tgz /tmp/contracts/management.json /tmp/catalog/*; do
+              [[ -f $file ]] || { echo "Missing release asset: $file" >&2; exit 1; }
+              printf '%s  %s\n' "$(sha256sum "$file" | awk '{print $1}')" "$(basename "$file")"
+            done
+          ) | LC_ALL=C sort -k2,2 > /tmp/release-checksums/SHA256SUMS
+          test -s /tmp/release-checksums/SHA256SUMS
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: /tmp/release-checksums/SHA256SUMS
       - name: Publish qualified artifacts
         env:
           IMAGE: ghcr.io/${{ github.repository }}
@@ -316,10 +342,14 @@ jobs:
         run: |
           bash scripts/release-tag.sh require-unpublished "$RELEASE_TAG"
           gh attestation verify "oci://$IMAGE@$DIGEST" --repo "$GITHUB_REPOSITORY" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml"
+          gh attestation verify "oci://$IMAGE-runner@$RUNNER_DIGEST" --repo "$GITHUB_REPOSITORY" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml"
           version=${RELEASE_TAG#v}
           minor_alias=$(bash scripts/release-tag.sh minor-alias "$RELEASE_TAG")
-          gh release create "$RELEASE_TAG" --draft --verify-tag --generate-notes /tmp/chart/*.tgz /tmp/contracts/management.json /tmp/catalog/*
+          gh release create "$RELEASE_TAG" --draft --verify-tag --generate-notes \
+            /tmp/chart/*.tgz /tmp/contracts/management.json /tmp/catalog/* /tmp/release-checksums/SHA256SUMS
           docker buildx imagetools create --tag "$IMAGE-runner:$version" "$IMAGE-runner@$RUNNER_DIGEST"
+          published_runner=$(docker buildx imagetools inspect "$IMAGE-runner:$version" --format '{{json .Manifest}}' | jq -r .digest)
+          test "$published_runner" = "$RUNNER_DIGEST"
           docker buildx imagetools create --tag "$IMAGE:$version" "$IMAGE@$DIGEST"
           published=$(docker buildx imagetools inspect "$IMAGE:$version" --format '{{json .Manifest}}' | jq -r .digest)
           test "$published" = "$DIGEST"
