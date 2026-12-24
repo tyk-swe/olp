@@ -230,6 +230,10 @@
     padding: 0.75rem 1.5rem 1.5rem;
   }
 
+  .content:has(:global(.form-actions.is-sticky)) {
+    scroll-padding-bottom: var(--scroll-padding-sticky-actions);
+  }
+
   header :global(.close) {
     margin: -0.25rem -0.5rem 0 0;
   }
