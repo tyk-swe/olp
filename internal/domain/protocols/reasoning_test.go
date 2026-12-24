@@ -75,11 +75,11 @@ func reasoningControlMatrix() []reasoningMatrixRow {
 	rows = append(rows,
 		reasoningMatrixRow{"chat off", wire.Chat, effortControls(wire.Chat, "none"), levelCells(wire.Chat, "none", false)},
 		reasoningMatrixRow{"responses off", wire.Responses, effortControls(wire.Responses, "none"), levelCells(wire.Responses, "none", false)},
-		reasoningMatrixRow{"responses summary alone", wire.Responses, `"reasoning":{"summary":"concise"}`, [5]string{"-", "native", "-", `{"thinkingConfig":{"includeThoughts":true}}`, "-"}},
+		reasoningMatrixRow{"responses summary alone", wire.Responses, `"reasoning":{"summary":"concise"}`, [5]string{"-", "native", "-", `{"thinkingConfig":{"includeThoughts":true}}`, "!reasoning"}},
 		reasoningMatrixRow{"responses summary with effort", wire.Responses, `"reasoning":{"effort":"high","summary":"detailed"}`, levelCells(wire.Responses, "high", true)},
 		reasoningMatrixRow{"anthropic adaptive", wire.Anthropic, `"thinking":{"type":"adaptive"}`, [5]string{"-", `{"reasoning":{"summary":"auto"}}`, "native", `{"thinkingConfig":{"includeThoughts":true}}`, "-"}},
 		reasoningMatrixRow{"anthropic disabled", wire.Anthropic, `"thinking":{"type":"disabled"}`, levelCells(wire.Anthropic, "none", false)},
-		reasoningMatrixRow{"anthropic display alone", wire.Anthropic, `"thinking":{"type":"adaptive","display":"summarized"}`, [5]string{"-", `{"reasoning":{"summary":"auto"}}`, "native", `{"thinkingConfig":{"includeThoughts":true}}`, "-"}},
+		reasoningMatrixRow{"anthropic display alone", wire.Anthropic, `"thinking":{"type":"adaptive","display":"summarized"}`, [5]string{"-", `{"reasoning":{"summary":"auto"}}`, "native", `{"thinkingConfig":{"includeThoughts":true}}`, "!reasoning"}},
 		reasoningMatrixRow{"anthropic displayed effort", wire.Anthropic, `"output_config":{"effort":"high"},"thinking":{"type":"adaptive","display":"summarized"}`, levelCells(wire.Anthropic, "high", true)},
 		reasoningMatrixRow{"anthropic budget", wire.Anthropic, `"thinking":{"type":"enabled","budget_tokens":2048}`, nativeBudgetCells(wire.Anthropic, 2048, true)},
 		reasoningMatrixRow{"anthropic displayed budget", wire.Anthropic, `"thinking":{"type":"enabled","budget_tokens":2048,"display":"summarized"}`, nativeBudgetCells(wire.Anthropic, 2048, true)},
@@ -90,7 +90,7 @@ func reasoningControlMatrix() []reasoningMatrixRow {
 		reasoningMatrixRow{"gemini hidden effort", wire.Gemini, `"thinkingConfig":{"thinkingLevel":"high","includeThoughts":false}`, levelCells(wire.Gemini, "high", false)},
 		reasoningMatrixRow{"gemini visible effort", wire.Gemini, `"thinkingConfig":{"thinkingLevel":"high","includeThoughts":true}`, levelCells(wire.Gemini, "high", true)},
 		reasoningMatrixRow{"gemini budget", wire.Gemini, `"thinkingConfig":{"thinkingBudget":2048}`, nativeBudgetCells(wire.Gemini, 2048, true)},
-		reasoningMatrixRow{"gemini small exact budget", wire.Gemini, `"thinkingConfig":{"thinkingBudget":128}`, [5]string{"-", `{"reasoning":{"summary":"auto"}}`, `!1024`, "native", "-"}},
+		reasoningMatrixRow{"gemini small exact budget", wire.Gemini, `"thinkingConfig":{"thinkingBudget":128}`, [5]string{"-", `{"reasoning":{"summary":"auto"}}`, `!1024`, "native", "!reasoning"}},
 		reasoningMatrixRow{"gemini visible budget", wire.Gemini, `"thinkingConfig":{"thinkingBudget":2048,"includeThoughts":true}`, nativeBudgetCells(wire.Gemini, 2048, true)},
 		reasoningMatrixRow{"gemini dynamic visible", wire.Gemini, `"thinkingConfig":{"thinkingBudget":-1,"includeThoughts":true}`, visibleCells(true)},
 		reasoningMatrixRow{"gemini off suppresses visible", wire.Gemini, `"thinkingConfig":{"thinkingBudget":0,"includeThoughts":true}`, levelCells(wire.Gemini, "none", false)},
@@ -119,7 +119,7 @@ func levelCells(source wire.Format, level string, visible bool) [5]string {
 		levelCell(wire.Responses, source, level, visible),
 		levelCell(wire.Anthropic, source, level, visible),
 		levelCell(wire.Gemini, source, level, visible),
-		"-",
+		levelCell(wire.Bedrock, source, level, visible),
 	}
 }
 
@@ -155,6 +155,11 @@ func levelCell(target, source wire.Format, level string, visible bool) string {
 			return `{"thinkingConfig":{"thinkingLevel":"` + strings.ToUpper(level) + `","includeThoughts":true}}`
 		}
 		return `{"thinkingConfig":{"thinkingLevel":"` + strings.ToUpper(level) + `"}}`
+	case wire.Bedrock:
+		if level == "none" {
+			return "-"
+		}
+		panic("unsupported bedrock level")
 	default:
 		panic("unsupported level target")
 	}
@@ -171,7 +176,7 @@ func budgetCells(budget int64, visible bool) [5]string {
 	if visible {
 		responses = `{"reasoning":{"summary":"auto"}}`
 	}
-	return [5]string{"-", responses, `{"thinking":` + thinking + `}}`, `{"thinkingConfig":` + config + `}}`, "-"}
+	return [5]string{"-", responses, `{"thinking":` + thinking + `}}`, `{"thinkingConfig":` + config + `}}`, "!reasoning"}
 }
 
 func noControlCells(source wire.Format) [5]string {
@@ -200,7 +205,7 @@ func visibleCells(native bool) [5]string {
 		`{"reasoning":{"summary":"auto"}}`,
 		"-",
 		`{"thinkingConfig":{"includeThoughts":true}}`,
-		"-",
+		"!reasoning",
 	}
 	if native {
 		cells[3] = "native"
@@ -523,8 +528,26 @@ func TestReasoningCountsAndOperationAliases(t *testing.T) {
 	if len(jsonPath(t, geminiCount, "generationConfig")) != 0 {
 		t.Fatalf("Gemini count gained generationConfig %s", geminiCount)
 	}
-	if _, err := encodeReasoningBody(t, wire.AnthropicCount, anthropicCount, wire.BedrockCount); err != nil {
-		t.Fatalf("Bedrock count dropped reasoning cleanly failed: %v", err)
+	if _, err := encodeReasoningBody(t, wire.AnthropicCount, anthropicCount, wire.BedrockCount); err == nil || !strings.Contains(err.Error(), `"high"`) {
+		t.Fatalf("Bedrock count error = %v, want reasoning level refusal", err)
+	}
+	anthropicDisabledCount := `{"model":"route","messages":[{"role":"user","content":"x"}],"thinking":{"type":"disabled"}}`
+	if _, err := encodeReasoningBody(t, wire.AnthropicCount, anthropicDisabledCount, wire.BedrockCount); err != nil {
+		t.Fatalf("Bedrock count explicit off failed: %v", err)
+	}
+	anthropicBudgetCount := `{"model":"route","messages":[{"role":"user","content":"x"}],"thinking":{"type":"enabled","budget_tokens":2048}}`
+	if _, err := encodeReasoningBody(t, wire.AnthropicCount, anthropicBudgetCount, wire.BedrockCount); err == nil || !strings.Contains(err.Error(), "reasoning") {
+		t.Fatalf("Bedrock count budget error = %v, want reasoning refusal", err)
+	}
+	anthropicDisabledWithEffort := `{"model":"route","messages":[{"role":"user","content":"x"}],"max_tokens":4096,"output_config":{"effort":"high"},"thinking":{"type":"disabled"}}`
+	for _, target := range []wire.Format{wire.Bedrock, wire.BedrockCount} {
+		source := wire.Anthropic
+		if target == wire.BedrockCount {
+			source = wire.AnthropicCount
+		}
+		if _, err := encodeReasoningBody(t, source, anthropicDisabledWithEffort, target); err == nil || !strings.Contains(err.Error(), "cannot be combined") {
+			t.Fatalf("%s disabled-with-effort error = %v, want cannot be combined refusal", target, err)
+		}
 	}
 
 	chat := mustEncodeReasoning(t, wire.GeminiStream, `{"contents":[{"role":"user","parts":[{"text":"x"}]}],"generationConfig":{"thinkingConfig":{"thinkingLevel":"high"}}}`, wire.Chat)

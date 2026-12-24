@@ -101,3 +101,21 @@ func TestCatalogCapabilitiesAndShapes(t *testing.T) {
 		t.Fatal("unknown connector lost passthrough behavior")
 	}
 }
+
+func TestBedrockExcludesReasoningParameters(t *testing.T) {
+	t.Parallel()
+	bedrock, ok := Lookup("amazon-bedrock")
+	if !ok {
+		t.Fatal("Lookup(amazon-bedrock) failed")
+	}
+	for _, excluded := range []string{"reasoning", "reasoning_effort"} {
+		if slices.Contains(bedrock.Parameters, excluded) {
+			t.Errorf("amazon-bedrock parameters unexpectedly include %q", excluded)
+		}
+	}
+	for _, kept := range []string{"temperature", "tools", "response_format"} {
+		if !slices.Contains(bedrock.Parameters, kept) {
+			t.Errorf("amazon-bedrock parameters missing %q", kept)
+		}
+	}
+}
