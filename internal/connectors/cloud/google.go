@@ -27,32 +27,47 @@ func (s *Source) GoogleToken(ctx context.Context, key Key, credential Credential
 	if cached, ok := s.googleTokens.get(key); ok && cached.Value != "" && cached.Expiry.After(time.Now().Add(earlyRefresh)) {
 		return cached.Value, nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, Timeout)
-	defer cancel()
-	credentials, err := s.googleCredentials(ctx, credential)
+	credentials, err := s.googleCredentials(ctx, key, credential)
 	if err != nil {
 		return "", err
 	}
-	token, err := credentials.Token(ctx)
-	if err != nil {
-		return "", exchangeFailure(err)
-	}
-	s.googleTokens.put(key, token)
-	return token.Value, nil
+	return doFlight(ctx, &s.googleTokenFlight, key, func(flightCtx context.Context) (string, error) {
+		if cached, ok := s.googleTokens.get(key); ok && cached.Value != "" && cached.Expiry.After(time.Now().Add(earlyRefresh)) {
+			return cached.Value, nil
+		}
+		token, err := credentials.Token(flightCtx)
+		if err != nil {
+			return "", exchangeFailure(err)
+		}
+		s.googleTokens.put(key, token)
+		return token.Value, nil
+	})
 }
 
-func (s *Source) googleCredentials(ctx context.Context, credential Credential) (*cloudauth.Credentials, error) {
+func (s *Source) googleCredentials(ctx context.Context, key Key, credential Credential) (*cloudauth.Credentials, error) {
 	// The discarded logger keeps environment-enabled SDK debug logs from exposing token exchanges.
 	options := &googlecredentials.DetectOptions{
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Scopes: []string{googleScope},
 		Client: s.public, DisableAsyncRefresh: true, EarlyTokenRefresh: earlyRefresh,
 	}
 	if credential.stored {
-		credentials, err := googlecredentials.NewCredentialsFromJSON(googlecredentials.ServiceAccount, credential.secret, options)
-		if err != nil {
+		if cached, ok := s.googleCreds.get(key); ok {
+			return cached, nil
+		}
+		if len(credential.secret) == 0 || !json.Valid(credential.secret) {
 			return nil, ErrRejected
 		}
-		return credentials, nil
+		return doFlight(ctx, &s.googleCredFlight, key, func(context.Context) (*cloudauth.Credentials, error) {
+			if cached, ok := s.googleCreds.get(key); ok {
+				return cached, nil
+			}
+			credentials, err := googlecredentials.NewCredentialsFromJSON(googlecredentials.ServiceAccount, credential.secret, options)
+			if err != nil {
+				return nil, ErrRejected
+			}
+			s.googleCreds.put(key, credentials)
+			return credentials, nil
+		})
 	}
 	// Detection probes the environment without taking a context, so it runs
 	// once and a cancelled request stops waiting instead of starting another.
