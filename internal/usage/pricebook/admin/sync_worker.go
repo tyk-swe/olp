@@ -137,19 +137,20 @@ func (w *SyncWorker) syncWithLock(ctx context.Context, source Source) (bool, err
 		)
 	}()
 
-	return true, w.syncSource(ctx, source)
+	// Reuse the locked connection so a one-connection pool can still sync.
+	return true, w.syncSource(ctx, conn, source)
 }
 
-func (w *SyncWorker) syncSource(ctx context.Context, source Source) error {
+func (w *SyncWorker) syncSource(ctx context.Context, conn *pgxpool.Conn, source Source) error {
 	now := w.now()
 	fetched, err := w.fetcher().fetchSource(ctx, source)
 	if err != nil {
-		return w.recordSyncError(ctx, source, now, err)
+		return recordSyncError(ctx, conn, source, now, err)
 	}
 	digest := sha256.Sum256(fetched.Encoded)
 	sum := hex.EncodeToString(digest[:])
 
-	tx, err := w.Pool.Begin(ctx)
+	tx, err := conn.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("begin pricing sync transaction: %w", err)
 	}
@@ -165,7 +166,7 @@ func (w *SyncWorker) syncSource(ctx context.Context, source Source) error {
 	if signed := fetched.Catalog; signed != nil {
 		if err := advanceCatalog(ctx, tx, current.ID, signed.Catalog.PublishedAt); err != nil {
 			_ = tx.Rollback(ctx)
-			return w.recordSyncError(ctx, current, now, err)
+			return recordSyncError(ctx, conn, current, now, err)
 		}
 	}
 
@@ -214,7 +215,7 @@ func (w *SyncWorker) syncSource(ctx context.Context, source Source) error {
 		revision, err := pricebook.CreateRevision(ctx, tx, "", now, fetched.Document.Prices, w.Normalizer)
 		if err != nil {
 			_ = tx.Rollback(ctx)
-			return w.recordSyncError(ctx, current, now, err)
+			return recordSyncError(ctx, conn, current, now, err)
 		}
 		if _, err = tx.Exec(ctx,
 			"UPDATE olp.pricing_revisions SET source_snapshot_id=$1 WHERE id=$2",
@@ -249,10 +250,10 @@ func (w *SyncWorker) syncSource(ctx context.Context, source Source) error {
 	return tx.Commit(ctx)
 }
 
-func (w *SyncWorker) recordSyncError(ctx context.Context, source Source, now time.Time, syncErr error) error {
+func recordSyncError(ctx context.Context, conn *pgxpool.Conn, source Source, now time.Time, syncErr error) error {
 	message := syncErrorMessage(syncErr)
 	nextSync := nextSyncTime(now, source.Enabled, source.SyncIntervalSeconds)
-	if _, err := w.Pool.Exec(ctx,
+	if _, err := conn.Exec(ctx,
 		`UPDATE olp.pricing_sources
 		 SET last_sync_at=$2, last_sync_status=$3, last_sync_error=$4, next_sync_at=$5
 		 WHERE id=$1`,
