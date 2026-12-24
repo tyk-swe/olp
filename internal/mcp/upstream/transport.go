@@ -212,24 +212,35 @@ func decodeResult[T any](raw []byte, id int, out *T) error {
 	return nil
 }
 
+func isOptionalJSONObject(raw json.RawMessage) bool {
+	trimmed := bytes.TrimSpace(raw)
+	return len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) || trimmed[0] == '{'
+}
+
 func decodeToolResult(raw json.RawMessage) (ToolResult, error) {
 	var result struct {
 		Content []struct {
-			Type     string  `json:"type"`
-			Text     *string `json:"text,omitempty"`
-			Data     *string `json:"data,omitempty"`
-			MimeType *string `json:"mimeType,omitempty"`
+			Type        string          `json:"type"`
+			Text        *string         `json:"text,omitempty"`
+			Data        *string         `json:"data,omitempty"`
+			MimeType    *string         `json:"mimeType,omitempty"`
+			Annotations json.RawMessage `json:"annotations,omitempty"`
+			Meta        json.RawMessage `json:"_meta,omitempty"`
 		} `json:"content"`
 		StructuredContent json.RawMessage `json:"structuredContent,omitempty"`
 		IsError           bool            `json:"isError,omitempty"`
+		Meta              json.RawMessage `json:"_meta,omitempty"`
 	}
 	if oif.DecodeStrict(raw, &result) != nil || result.Content == nil {
 		return ToolResult{}, ErrTransport
 	}
-	if len(result.StructuredContent) > 0 && !bytes.Equal(result.StructuredContent, []byte("null")) && result.StructuredContent[0] != '{' {
+	if !isOptionalJSONObject(result.StructuredContent) || !isOptionalJSONObject(result.Meta) {
 		return ToolResult{}, ErrTransport
 	}
 	for _, part := range result.Content {
+		if !isOptionalJSONObject(part.Annotations) || !isOptionalJSONObject(part.Meta) {
+			return ToolResult{}, ErrTransport
+		}
 		switch part.Type {
 		case "text":
 			if part.Text == nil || part.Data != nil || part.MimeType != nil {
