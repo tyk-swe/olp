@@ -69,9 +69,9 @@ check-console: ## Prepare console types and check formatting, types, and lint
 check-contracts: ## Check all tracked generated contracts without rewriting them
 	./scripts/check-contracts.sh
 
-check-scripts: ## Check shell scripts under scripts/ with shellcheck
+check-scripts: ## Check shell scripts under scripts/ and .githooks/ with shellcheck
 	@command -v shellcheck >/dev/null || { printf 'Install shellcheck, then rerun make check-scripts\n' >&2; exit 1; }
-	find scripts -type f -name '*.sh' -exec shellcheck -x -- {} +
+	find scripts .githooks -type f \( -path 'scripts/*.sh' -o -path '.githooks/*' \) -exec shellcheck -x -- {} +
 
 fmt-check: ## Check Go formatting without modifying files
 	@bad="$$(gofmt -l $(GOFMT_PATHS))"; test -z "$$bad" || { printf '%s\n' "$$bad"; exit 1; }

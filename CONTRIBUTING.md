@@ -18,10 +18,11 @@ qualification also needs [the sandbox and pinned clients](docs/develop/qualifica
 | `make setup` | Install modules, the pnpm workspace, the Playwright browser, a local Air watcher and Git hooks, then generate contracts |
 | `make hooks` | Configure Git (`core.hooksPath`) to run the versioned hooks in `.githooks/` |
 | `make dev` | Start this checkout's services, automatically reloaded Go and Vite |
-| `make check` | Check contract freshness, Go, console, and the unit tier without rewriting tracked files |
+| `make check` | Check contract freshness, Go, console, scripts, and the unit tier without rewriting tracked files |
 | `make check-go` | Check indexed plugin digests, Go formatting, vet, and static analysis |
 | `make check-console` | Generate ignored console types, then check formatting, types, and ESLint |
 | `make check-contracts` | Compare all tracked contracts with temporary generated outputs |
+| `make check-scripts` | Run `shellcheck -x` on `.sh` files under `scripts/` and hooks under `.githooks/` |
 | `make test` | Every test tier with the cheapest first, in [tests/README.md](tests/README.md) |
 | `make test-unit` | Go and console unit tests, which need no services, in [tests/README.md](tests/README.md#unit-tier) |
 | `make test-integration` | Tests against PostgreSQL and Valkey in disposable Docker containers, in [tests/README.md](tests/README.md#integration-tier) |
@@ -57,7 +58,7 @@ budget. This protects two hours of recent use because Go updates those times
 at most once an hour. Cleanup skips CI and caches managed by `GOCACHEPROG`.
 It leaves downloaded modules and fuzz data alone.
 
-CI runs `check-go`, `check-console`, `test-unit-go`,
+CI runs `check-go`, `check-console`, `check-scripts`, `test-unit-go`,
 `test-unit-console`, `test-integration`, `test-e2e-api`, `test-e2e-browser`,
 `contracts`, `helm`, `workflows`, `dependencies`, and `build`,
 each gated on the paths a pull request touches. Pushes to `main` also run
@@ -134,11 +135,12 @@ spaces, single quotes, no trailing commas, `camelCase` helpers and
 
 Once configured by `make setup` (or `make hooks`), `.githooks/pre-commit` runs
 fast checks on staged files before each commit: `gofmt -l` on staged Go files in
-`GOFMT_PATHS`, Prettier and ESLint on staged `console/` files, and
+`GOFMT_PATHS`, Prettier and ESLint on staged `console/` files, `shellcheck -x`
+on staged `scripts/**/*.sh` and `.githooks/**` files, and
 `./scripts/check-contracts.sh` when staged files touch contract sources or
-tracked generated outputs. Fix reported issues with `make fmt` or `make api`,
-and run `make check` before pushing for full Go, console, contract, and unit
-test verification.
+tracked generated outputs. Fix reported issues with `make fmt`, `make api`, or
+`make check-scripts`, and run `make check` before pushing for full Go, console,
+contract, script, and unit test verification.
 
 `make lint` checks the whole tree for unchecked error returns, unclosed HTTP
 response bodies, discarded database rows, unchecked row iteration errors, error

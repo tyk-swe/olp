@@ -14,7 +14,7 @@ Run all commands from the repository root. See [`CONTRIBUTING.md`](CONTRIBUTING.
 | `make check-go` | Check indexed plugin digests, Go formatting, `go vet`, and `golangci-lint` |
 | `make check-console` | Generate ignored console types, then check Prettier formatting, TypeScript/Svelte types, and ESLint |
 | `make check-contracts` | Verify all tracked generated contracts match fresh outputs |
-| `make check-scripts` | Run `shellcheck -x` across all `.sh` files under `scripts/` (requires `shellcheck` on `PATH`; path-gated in CI by `scripts`: `scripts/**`, `Makefile`, `.github/workflows/ci.yml`) |
+| `make check-scripts` | Run `shellcheck -x` across all `.sh` files under `scripts/` and all hooks under `.githooks/` (requires `shellcheck` on `PATH`; path-gated in CI by `scripts`: `scripts/**`, `.githooks/**`, `Makefile`, `.github/workflows/ci.yml`) |
 | `make fmt` | Format Go and console source |
 | `make api` | Regenerate tracked contracts and ignored console types |
 | `make build` | Build `.local/bin/olp`, `.local/bin/olp-runner`, and static `console/build` assets from prepared contracts |
@@ -62,4 +62,4 @@ The `code` filter matches `**` excluding `**/*.md`, `docs/**`, `LICENSE`, `NOTIC
 
 ## Local Git hooks and verification
 
-`make setup` runs `make hooks` to set `git config core.hooksPath .githooks`. On each commit, `.githooks/pre-commit` inspects staged files and runs `gofmt -l` (for `GOFMT_PATHS`), console Prettier and ESLint (for staged `console/` files), and `./scripts/check-contracts.sh` (when contract sources or generated outputs are staged). Run `make hooks` to configure hooks without running full setup, `make fmt` to format Go and console files, `make api` to regenerate contracts, and `make check` (or focused `make check-go`, `make check-console`, `make check-contracts`) before pushing.
+`make setup` runs `make hooks` to set `git config core.hooksPath .githooks`. On each commit, `.githooks/pre-commit` inspects staged files and runs `gofmt -l` (for `GOFMT_PATHS`), console Prettier and ESLint (for staged `console/` files), `shellcheck -x` (for staged `scripts/**/*.sh` and `.githooks/**` files), and `./scripts/check-contracts.sh` (when contract sources or generated outputs are staged). Run `make hooks` to configure hooks without running full setup, `make fmt` to format Go and console files, `make api` to regenerate contracts, and `make check` (or focused `make check-go`, `make check-console`, `make check-contracts`, `make check-scripts`) before pushing.
