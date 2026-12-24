@@ -259,14 +259,7 @@ func (t *translator) parseRouterSettings(node *yaml.Node) (routerConfig, error) 
 				return cfg, problem.Invalid(path, "router_settings.retry_after must be a non-negative number of seconds.")
 			}
 			if secs > 0 {
-				ms := int64(math.Round(secs * 1000))
-				if ms < 1 {
-					ms = 1
-				}
-				if ms > maxBackoffMS {
-					ms = maxBackoffMS
-				}
-				cfg.retryAfterMS = ms
+				cfg.retryAfterMS = int64(min(max(math.Round(secs*1000), 1), maxBackoffMS))
 				cfg.hasRetryAfter = true
 			}
 		case "fallbacks":
@@ -759,10 +752,7 @@ func (t *translator) ensureRoute(entryPath, modelName, operation string, router 
 		if router.hasRetryAfter {
 			baseBackoff = router.retryAfterMS
 		}
-		maxBackoff := max(int64(defaultMaxBackoffMS), baseBackoff)
-		if maxBackoff > maxBackoffMS {
-			maxBackoff = maxBackoffMS
-		}
+		maxBackoff := min(max(int64(defaultMaxBackoffMS), baseBackoff), maxBackoffMS)
 		rule := contract.RetryRule{
 			BaseBackoffMs:     baseBackoff,
 			MaxBackoffMs:      maxBackoff,
@@ -1016,14 +1006,7 @@ func parseInt(node *yaml.Node) (int, bool) {
 }
 
 func clampTimeoutMS(seconds float64) int32 {
-	ms := int64(math.Round(seconds * 1000))
-	if ms < minTimeoutMS {
-		ms = minTimeoutMS
-	}
-	if ms > maxTimeoutMS {
-		ms = maxTimeoutMS
-	}
-	return int32(ms)
+	return int32(min(max(math.Round(seconds*1000), minTimeoutMS), maxTimeoutMS))
 }
 
 func sanitizeName(raw string) string {
