@@ -52,7 +52,7 @@
     flex-wrap: wrap;
     gap: 2px;
     padding: 2px;
-    border: 1px solid var(--border);
+    border: 1px solid var(--border-field);
     border-radius: var(--radius-card);
     background: var(--surface-subtle);
   }
@@ -94,7 +94,7 @@
     outline-offset: 1px;
   }
   input:checked + .segment {
-    border-color: var(--border);
+    border-color: var(--border-selected);
     background: var(--surface-selected);
     color: var(--foreground);
   }
