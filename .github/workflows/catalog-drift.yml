@@ -8,7 +8,9 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
-  issues: write
+concurrency:
+  group: catalog-drift
+  cancel-in-progress: false
 defaults:
   run:
     shell: bash
@@ -16,7 +18,10 @@ jobs:
   report:
     runs-on: ubuntu-26.04
     timeout-minutes: 60
-    environment: live-providers
+    environment: catalog-drift
+    permissions:
+      contents: read
+      issues: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
