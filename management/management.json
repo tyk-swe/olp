@@ -21373,6 +21373,38 @@
           },
           {
             "in": "query",
+            "name": "status_class",
+            "required": false,
+            "schema": {
+              "enum": [
+                "errors",
+                "2xx",
+                "4xx",
+                "5xx"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "trace_id",
+            "required": false,
+            "schema": {
+              "pattern": "^[0-9a-fA-F]{32}$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "request_id",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
             "name": "error_class",
             "required": false,
             "schema": {
@@ -21492,6 +21524,38 @@
               "format": "int32",
               "minimum": 0,
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status_class",
+            "required": false,
+            "schema": {
+              "enum": [
+                "errors",
+                "2xx",
+                "4xx",
+                "5xx"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "trace_id",
+            "required": false,
+            "schema": {
+              "pattern": "^[0-9a-fA-F]{32}$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "request_id",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
             }
           },
           {

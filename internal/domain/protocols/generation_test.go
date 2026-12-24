@@ -320,6 +320,90 @@ func TestTranslateUserMedia(t *testing.T) {
 	}
 }
 
+func TestMediaEncoderAllowlists(t *testing.T) {
+	t.Parallel()
+	const geminiPath = "/contents/0/parts/1"
+	geminiRequest := func(t *testing.T, mimeType string) *wire.Request {
+		t.Helper()
+		body := fmt.Sprintf(`{"generationConfig":{"maxOutputTokens":16},"contents":[{"role":"user","parts":[{"text":"describe"},{"inlineData":{"mimeType":%q,"data":"eA=="}}]}]}`, mimeType)
+		req, err := Parse(wire.Gemini, []byte(body), "route")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return req
+	}
+
+	t.Run("refuses unsupported formats", func(t *testing.T) {
+		for _, tc := range []struct {
+			name   string
+			target wire.Format
+			mime   string
+			kind   string
+		}{
+			{"bedrock json document", wire.Bedrock, "application/json", "document"},
+			{"bedrock xml document", wire.Bedrock, "application/xml", "document"},
+			{"bedrock rtf document", wire.Bedrock, "application/rtf", "document"},
+			{"chat ogg audio", wire.Chat, "audio/ogg", "audio"},
+			{"chat flac audio", wire.Chat, "audio/flac", "audio"},
+			{"bedrock aiff audio", wire.Bedrock, "audio/aiff", "audio"},
+			{"bedrock avi video", wire.Bedrock, "video/x-msvideo", "video"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				req := geminiRequest(t, tc.mime)
+				_, _, err := PrepareTarget(req, tc.target, "", "", "model", nil, false)
+				requireMediaRefusal(t, err, geminiPath, tc.kind)
+			})
+		}
+	})
+
+	t.Run("accepts documented bedrock audio and video formats", func(t *testing.T) {
+		for _, tc := range []struct {
+			mime, block, format string
+		}{
+			{"audio/mpeg", "audio", "mpeg"},
+			{"audio/mp3", "audio", "mp3"},
+			{"audio/mp4", "audio", "mp4"},
+			{"audio/aac", "audio", "aac"},
+			{"audio/ogg", "audio", "ogg"},
+			{"audio/opus", "audio", "opus"},
+			{"audio/webm", "audio", "webm"},
+			{"audio/flac", "audio", "flac"},
+			{"video/mp4", "video", "mp4"},
+			{"video/mpeg", "video", "mpeg"},
+			{"video/webm", "video", "webm"},
+		} {
+			t.Run(tc.mime, func(t *testing.T) {
+				req := geminiRequest(t, tc.mime)
+				prepared, _, err := PrepareTarget(req, wire.Bedrock, "", "", "model", nil, false)
+				if err != nil {
+					t.Fatalf("unexpected refusal for %s: %v", tc.mime, err)
+				}
+				got, ok := prepared.Document().Lookup("/messages/0/content/1")
+				if !ok {
+					t.Fatalf("missing part in %s", prepared.Document().Raw())
+				}
+				want := fmt.Sprintf(`{%q:{"format":%q,"source":{"bytes":"eA=="}}}`, tc.block, tc.format)
+				requireMediaPart(t, got.Bytes(), want)
+			})
+		}
+	})
+
+	t.Run("rejects audio and video kind mismatch", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			part Part
+		}{
+			{"audio part with video mime", Part{Kind: PartAudio, MIME: "video/mp4", Data: "eA==", Path: "/messages/0/content/1"}},
+			{"video part with audio mime", Part{Kind: PartVideo, MIME: "audio/mp3", Data: "eA==", Path: "/messages/0/content/1"}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := encodePart(tc.part, "user", wire.Bedrock, 0, 1)
+				requireMediaRefusal(t, err, tc.part.Path, string(tc.part.Kind))
+			})
+		}
+	})
+}
+
 func requireMediaPart(t *testing.T, part []byte, want string) {
 	t.Helper()
 	var gotPart, wantPart any

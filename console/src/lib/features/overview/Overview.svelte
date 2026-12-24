@@ -14,6 +14,7 @@
   import { getOverview, getTraffic } from './api.js';
   import { overviewKeys } from './api.js';
   import { setupProgress } from './setupProgress.js';
+  import { isFirstRequestVerified } from './setupVerification.svelte.js';
   import OverviewActivity from './OverviewActivity.svelte';
   import OverviewStatusGrid from './OverviewStatusGrid.svelte';
   import OverviewTraffic from './OverviewTraffic.svelte';
@@ -30,11 +31,18 @@
     enabled: canRead
   }));
   const recentRequests = createQuery(() => ({ ...requestQueries.overview(), enabled: history }));
-  const progress = $derived(overview.data && setupProgress(overview.data, access.user));
-  const onboarding = $derived(
-    canRead && overview.data?.active_routes === 0 && (!history || !recentRequests.data?.items.length)
+  const verifiedRequest = $derived(
+    (history && (recentRequests.data?.items.length ?? 0) > 0) || isFirstRequestVerified()
   );
-  const showRequests = $derived(canInspect && (!onboarding || !history || recentRequests.isError));
+  const progress = $derived(overview.data && setupProgress(overview.data, access.user, { verifiedRequest }));
+  const canDismissChecklist = $derived(
+    Boolean(overview.data && overview.data.active_routes > 0 && overview.data.usable_api_key)
+  );
+  let checklistCollapsed = $state(false);
+  const onboarding = $derived(
+    Boolean(canRead && progress && !progress.complete && !(canDismissChecklist && checklistCollapsed))
+  );
+  const showRequests = $derived(canInspect);
   const showTraffic = $derived(
     !onboarding &&
       services.limitsEnforced &&
@@ -77,7 +85,13 @@
 <div class="card summary">
   <div class="panels" class:split={canRead && (onboarding || showTraffic)}>
     {#if onboarding && progress}
-      <SetupChecklist {progress} />
+      <SetupChecklist
+        {progress}
+        canCollapse={canDismissChecklist}
+        onCollapse={() => {
+          checklistCollapsed = true;
+        }}
+      />
     {:else if showTraffic}
       <section class="traffic" aria-label="Request traffic">
         <QueryView
@@ -105,7 +119,13 @@
           {#if overview.data}
             <OverviewStatusGrid data={overview.data} />
             {#if !onboarding && progress && !progress.complete}
-              <SetupChecklist {progress} compact />
+              <SetupChecklist
+                {progress}
+                compact
+                onExpand={() => {
+                  checklistCollapsed = false;
+                }}
+              />
             {/if}
           {/if}
         </QueryView>

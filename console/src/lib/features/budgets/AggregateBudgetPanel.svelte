@@ -8,7 +8,7 @@
   import { useAction } from '#lib/editing/action.svelte.js';
   import { projectKeys } from '#lib/domain/projects/api.js';
   import { focusFormError } from '#lib/editing/focusError.js';
-  import { hasChanges } from '#lib/editing/unsavedChanges.js';
+  import { guardUnsavedChanges, hasChanges } from '#lib/editing/unsavedChanges.js';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import { getBudget, putBudget, type AggregateBudget, type BudgetPolicy } from './api';
@@ -38,6 +38,8 @@
   let etag = $state('');
   let saved = $state.raw<BudgetPolicy | null>(null);
   const action = useAction<AggregateBudgetField>();
+  const dirty = $derived(Boolean(etag) && editable && hasChanges(saved, aggregateBudgetPolicy(draft)));
+  guardUnsavedChanges(() => dirty, { includeSearch: true });
   function load(value: AggregateBudget) {
     draft = aggregateBudgetDraft(value.policy);
     etag = value.etag;

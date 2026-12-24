@@ -14,6 +14,7 @@ import (
 	"github.com/tyk-swe/olp/internal/gateway/refs"
 	keyauthority "github.com/tyk-swe/olp/internal/identity/authority"
 	"github.com/tyk-swe/olp/internal/resources"
+	"github.com/tyk-swe/olp/internal/routing"
 )
 
 // retainedEnd is the only state a request writes as it proceeds. The deferred
@@ -61,25 +62,60 @@ type retainedRequest struct {
 	ancestors map[string]string
 }
 
+type retainedAdmission struct {
+	family               wire.Format
+	requireProviderState bool
+	operation            string
+	use                  pinned.Operation
+	action               string
+	surface              string
+}
+
+func (s surface) enterRetained(w http.ResponseWriter, r *http.Request, spec retainedAdmission, settle func(context.Context, *kernel.Run, *kernel.Pin)) (*kernel.Run, keyauthority.Authority, retainedReply, func(), bool) {
+	x, authority, admitted := s.kernel.Entry.EnterRetained(w, r, spec.family, spec.requireProviderState, spec.operation, spec.use)
+	if !admitted {
+		return nil, keyauthority.Authority{}, retainedReply{}, nil, false
+	}
+	end := &retainedEnd{status: http.StatusInternalServerError}
+	cleanup := func() {
+		defer s.kernel.Entry.Gate.Release(r.Context())
+		s.kernel.Settle.Finish(x, nil, end.status)
+		settle(r.Context(), x, end.pin)
+	}
+	reply := retainedReply{w: w, x: x, action: spec.action, surface: spec.surface, end: end}
+	if !authority.Policy.AllowProviderState {
+		defer cleanup()
+		reply.fail(refs.ProviderStateForbidden())
+		return nil, keyauthority.Authority{}, retainedReply{}, nil, false
+	}
+	return x, authority, reply, cleanup, true
+}
+
+func (s surface) admitStateDeadline(parent context.Context, x *kernel.Run, authority keyauthority.Authority, pin *kernel.Pin, route *routing.Route, deferred bool) (context.Context, context.CancelFunc, *fault.Error) {
+	ctx, cancel := s.kernel.Retained.StateDeadline(parent, route)
+	if err := s.kernel.Retained.AdmitRetainedRequest(ctx, x, authority, pin, route, deferred); err != nil {
+		cancel()
+		return nil, nil, err
+	}
+	return ctx, cancel, nil
+}
+
 func (s surface) retainedGeneric(w http.ResponseWriter, r *http.Request, e retained.Endpoint) {
 	family := retainedSurfaceFormat(e.Surface)
-	x, authority, admitted := s.kernel.Entry.EnterRetained(w, r, family, family != wire.File, e.Operation, pinned.OperationForAction(e.Action))
-	if !admitted {
+	x, authority, reply, cleanup, ok := s.enterRetained(w, r, retainedAdmission{
+		family:               family,
+		requireProviderState: family != wire.File,
+		operation:            e.Operation,
+		use:                  pinned.OperationForAction(e.Action),
+		action:               e.Action,
+		surface:              e.Surface,
+	}, s.kernel.Settle.SettlePinnedAdmission)
+	if !ok {
 		return
 	}
-	defer s.kernel.Entry.Gate.Release(r.Context())
-	end := &retainedEnd{status: http.StatusInternalServerError}
-	defer func() {
-		s.kernel.Settle.Finish(x, nil, end.status)
-		s.kernel.Settle.SettlePinnedAdmission(r.Context(), x, end.pin)
-	}()
-	reply := retainedReply{w: w, x: x, action: e.Action, surface: e.Surface, end: end}
-	if !authority.Policy.AllowProviderState {
-		reply.fail(refs.ProviderStateForbidden())
-		return
-	}
+	defer cleanup()
 	if e.Action == "list" && len(e.Ancestors) == 0 {
-		end.status = s.listRetainedGeneric(w, r, x, authority, e, reply.fail)
+		reply.end.status = s.listRetainedGeneric(w, r, x, authority, e, reply.fail)
 		return
 	}
 	q, err := s.readRetainedRequest(r, x, authority, e, reply)
@@ -179,6 +215,19 @@ func addressesBatchFile(e retained.Endpoint) bool {
 func (q retainedRequest) metersWork() bool {
 	e := q.endpoint
 	return e.Metered && (e.Action == "create" || e.Action == "update" || e.Action == "patch")
+}
+
+func (q retainedRequest) admitAndResolveURL(pin *kernel.Pin, route *routing.Route, ids map[string]string) (context.Context, context.CancelFunc, string, *fault.Error) {
+	ctx, cancel, err := q.server.admitStateDeadline(q.r.Context(), q.x, q.authority, pin, route, q.metersWork())
+	if err != nil {
+		return nil, nil, "", err
+	}
+	endpoint, err := q.upstreamURL(ctx, pin, ids)
+	if err != nil {
+		cancel()
+		return nil, nil, "", err
+	}
+	return ctx, cancel, endpoint, nil
 }
 
 func (q retainedRequest) upstreamURL(ctx context.Context, pin *kernel.Pin, ids map[string]string) (string, *fault.Error) {

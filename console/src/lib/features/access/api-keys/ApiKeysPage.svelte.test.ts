@@ -8,6 +8,10 @@ import type { UpdateApiKeyInput } from './api';
 import ApiKeyEditorPage from './ApiKeyEditorPage.svelte';
 import ApiKeysPage from './ApiKeysPage.svelte';
 import RoutingPolicyEditor from '#lib/features/routes/routing/RoutingPolicyEditor.svelte';
+import {
+  isFirstRequestVerified,
+  resetFirstRequestVerification
+} from '#lib/features/overview/setupVerification.svelte.js';
 import { apiKey, runtimeGeneration } from './test/fixtures';
 
 type BeforeNavigate = Parameters<Parameters<typeof beforeNavigate>[0]>[0];
@@ -55,6 +59,7 @@ afterEach(() => {
   navigation.guards.length = 0;
   navigation.navigated.length = 0;
   navigation.currentPath = `/keys/${baseKey.id}`;
+  resetFirstRequestVerification();
 });
 
 function renderEditor(
@@ -186,5 +191,104 @@ describe('ApiKeysPage inventory', () => {
     }
     clickButton(target, 'Rotate key');
     await eventually(() => expect(rotations).toHaveBeenCalledExactlyOnceWith({ overlap_seconds: seconds }));
+  });
+});
+
+describe('ApiKeyEditorPage onboarding handoffs', () => {
+  function serveCreateKey({ usableApiKey = true }: { usableApiKey?: boolean } = {}) {
+    serve(
+      routes({
+        '/api/v1/auth/capabilities': capabilities,
+        'GET /api/v1/routes': {
+          items: [
+            {
+              id: 'route-1',
+              slug: 'chat-route',
+              etag: 'etag-1',
+              state: 'active',
+              project_id: null,
+              revision_count: 1,
+              latest_revision: {
+                revision: 1,
+                operations: ['generation'],
+                targets: [],
+                activated_at: '2026-01-01T00:00:00Z'
+              }
+            }
+          ]
+        },
+        'GET /api/v1/catalog': {
+          items: [
+            {
+              id: 'chat-route',
+              samples: [
+                {
+                  sdk: 'openai',
+                  operation: 'generation',
+                  code: 'response = client.chat.completions.create(model="chat-route", messages=[])'
+                }
+              ]
+            }
+          ]
+        },
+        'GET /api/v1/overview': {
+          active_providers: 1,
+          enabled_models: 1,
+          active_routes: 1,
+          usable_api_key: usableApiKey
+        },
+        'POST /api/v1/api-keys': () => ({
+          id: 'new-key',
+          lookup_id: 'lookup-new',
+          secret: 'olp_test_secret_123',
+          runtime_generation: runtimeGeneration
+        }),
+        'POST /v1/chat/completions': () => ({
+          id: 'chatcmpl-1',
+          choices: [{ message: { role: 'assistant', content: 'pong' } }]
+        })
+      }),
+      ['read', 'keys', 'playground']
+    );
+  }
+
+  async function createKeyWithDialog() {
+    navigation.currentPath = '/keys/new';
+    const { target } = mountWithState(ApiKeyEditorPage, { RoutingPolicyEditor }, { attach: true });
+    await eventually(() => expect(findControl(target, 'chat-route')).toBeDefined());
+    setFieldValue(findControl(target, 'Key name'), 'onboarding-key');
+    const routeCheckbox = findControl(target, 'chat-route');
+    if (routeCheckbox instanceof HTMLInputElement && !routeCheckbox.checked) routeCheckbox.click();
+    submitForm(target);
+    await eventually(() => expect(target.textContent).toContain('olp_test_secret_123'));
+    return target;
+  }
+
+  it('marks step 4 complete on connection test success and lets the operator return to Overview', async () => {
+    serveCreateKey();
+    const target = await createKeyWithDialog();
+
+    await eventually(() => expect(findButton(target, 'Run connection test')).toBeDefined());
+    clickButton(target, 'Run connection test');
+    await eventually(() => expect(target.textContent).toContain('request succeeded through route chat-route'));
+    expect(isFirstRequestVerified()).toBe(true);
+
+    clickButton(target, 'Return to Overview');
+    await eventually(() => expect(navigation.navigated.at(-1)).toBe('/'));
+  });
+
+  it('offers Open Playground with the tested route and preserves /keys fallback on I have saved the key', async () => {
+    serveCreateKey();
+    const target = await createKeyWithDialog();
+    await eventually(() => expect(findButton(target, 'Open Playground')).toBeDefined());
+
+    clickButton(target, 'Open Playground');
+    await eventually(() => expect(navigation.navigated.at(-1)).toBe('/playground?route=chat-route'));
+
+    navigation.navigated.length = 0;
+    const second = await createKeyWithDialog();
+    await eventually(() => expect(findButton(second, 'I have saved the key')).toBeDefined());
+    clickButton(second, 'I have saved the key');
+    await eventually(() => expect(navigation.navigated.at(-1)).toBe('/keys'));
   });
 });

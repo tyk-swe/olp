@@ -245,6 +245,13 @@ func (r reasoningControls) writeTo(out Object, family wire.Format) error {
 		return r.writeAnthropic(out, family == wire.AnthropicCount)
 	case wire.Gemini:
 		return r.writeGemini(out)
+	case wire.Bedrock, wire.BedrockCount:
+		if r.off() {
+			return nil
+		}
+		if r.budget > 0 || r.visible {
+			return unsupported("reasoning")
+		}
 	}
 	return nil
 }

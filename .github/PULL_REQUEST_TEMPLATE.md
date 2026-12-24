@@ -8,6 +8,8 @@
 
 ## Validation
 
+<!-- `make setup` (or `make hooks`) installs `.githooks/pre-commit` for fast staged-file formatting, lint, and contract freshness checks; run `make check` and `make test` for full local verification. -->
+
 - [ ] `make check` passes
 - [ ] New or changed tests assert behavior only, pin no outside fact without a cited source and date, and bug fixes carry a regression test in the existing mapped test file
 - [ ] `make test` passes, tests stay fast, and each new test sits in the cheapest tier that can catch the failure

@@ -1,3 +1,4 @@
+import { page } from '$app/state';
 import { createQuery } from '@tanstack/svelte-query';
 import { onDestroy } from 'svelte';
 import { selectActiveRoutes, routeQueries } from '#lib/domain/routes/api.js';
@@ -346,7 +347,12 @@ export class PlaygroundState {
     await this.execution.run(built.value, this.streamEnabled);
   };
 
-  constructor() {
+  constructor(initialRoute?: string) {
+    const requestedRoute = (initialRoute ?? page.url?.searchParams?.get('route') ?? '').trim();
+    if (requestedRoute) {
+      this.model = requestedRoute;
+    }
+
     $effect(() => {
       void this.model;
       void this.surface;

@@ -54,18 +54,19 @@ it('reports a refused publication at the input that holds it', async () => {
       return found!;
     });
   const input = (label: string) => findControl(target, label);
+  const overridesField = () => findControl(target, 'Overrides JSON', HTMLTextAreaElement);
 
   (await button('Refresh')).click();
   (await button('Publish…')).click();
   const publish = await button('Publish');
-  setFieldValue(input('Overrides JSON'), '{"model":"example"}');
+  setFieldValue(overridesField(), '{"model":"example"}');
   publish.click();
 
-  await eventually(() => expect(document.activeElement).toBe(input('Overrides JSON')));
-  expect(reportedError(input('Overrides JSON'))).toBe('Overrides must be a JSON array of price entries.');
+  await eventually(() => expect(document.activeElement).toBe(overridesField()));
+  expect(reportedError(overridesField())).toBe('Overrides must be a JSON array of price entries.');
   expect(published).not.toHaveBeenCalled();
 
-  setFieldValue(input('Overrides JSON'), '[]');
+  setFieldValue(overridesField(), '[]');
   const effective = input('Effective at');
   Object.defineProperty(effective, 'validity', { configurable: true, value: { badInput: true } });
   publish.click();
@@ -82,7 +83,7 @@ it('reports a refused publication at the input that holds it', async () => {
   reply.resolve();
   await eventually(() => expect(reportedError(effective)).toBe('Choose an effective time now or in the future.'));
   expect(effective.matches(':disabled')).toBe(false);
-  expect(reportedError(input('Overrides JSON'))).toBeUndefined();
+  expect(reportedError(overridesField())).toBeUndefined();
   expect(target.querySelector('[role="alert"]:not(.field-error)')).toBeNull();
   expect(published).toHaveBeenCalledExactlyOnceWith({ effective_at: null, overrides: [] });
 

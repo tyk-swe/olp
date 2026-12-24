@@ -6,8 +6,8 @@
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import FormField from '#lib/components/FormField.svelte';
   import InputField from '#lib/components/InputField.svelte';
+  import KeyValueField from '#lib/components/KeyValueField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
-  import TextareaField from '#lib/components/TextareaField.svelte';
   import { FIELDS, SECRETS, SECTION_COPY } from '#lib/copy/glossary.js';
   import { untrack } from 'svelte';
   import { useQueryClient } from '@tanstack/svelte-query';
@@ -207,12 +207,21 @@
               bind:value={draft.stripeKey}
             />
           {:else}
-            <TextareaField
-              label="Credential JSON"
+            <KeyValueField
+              full
+              secret
+              label="Credential fields"
+              jsonLabel="Credential JSON"
+              hint={editingSink
+                ? `${SECRETS.credentialJsonReplacePlaceholder}. ${SECRETS.writeOnlyHint}`
+                : SECRETS.writeOnlyHint}
+              keyPlaceholder="token"
+              valuePlaceholder="Enter secret value"
+              template={'{\n  "token": ""\n}'}
+              jsonPlaceholder={editingSink
+                ? SECRETS.credentialJsonReplacePlaceholder
+                : SECRETS.credentialJsonPlaceholder}
               error={action.fieldErrors.credential}
-              rows={2}
-              placeholder={editingSink ? SECRETS.credentialJsonReplacePlaceholder : SECRETS.credentialJsonPlaceholder}
-              hint={SECRETS.writeOnlyHint}
               bind:value={draft.credential}
             />
             {#if editingSink}

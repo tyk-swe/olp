@@ -4,8 +4,12 @@ import { wholeNumber } from '#lib/editing/validation.js';
 import { OPERATION_KINDS } from '#lib/management/enums.js';
 import { REQUEST_PAGE_SIZE } from '#lib/management/pageSizes.js';
 import { filteredUrlList } from '#lib/listing/filteredUrlList.js';
-import { buildFilterQuery, timeRangeProblem } from '#lib/listing/filters.js';
+import { buildFilterQuery, timeRangeProblem, UUID } from '#lib/listing/filters.js';
 import type { FilteredListState } from '#lib/listing/pagination.js';
+
+export const STATUS_CLASSES = ['errors', '4xx', '5xx', '2xx'] as const;
+export type StatusClass = (typeof STATUS_CLASSES)[number];
+export const TRACE_ID = /^[0-9a-f]{32}$/i;
 
 export type RequestForm = {
   route: string;
@@ -18,6 +22,9 @@ export type RequestForm = {
   attributionValue: string;
   operation: string;
   statusCode: string;
+  statusClass: string;
+  traceId: string;
+  requestId: string;
   errorClass: string;
   startedAfter: string;
   startedBefore: string;
@@ -37,6 +44,9 @@ const params = {
   attributionValue: 'attribution_value',
   operation: 'operation',
   statusCode: 'status_code',
+  statusClass: 'status_class',
+  traceId: 'trace_id',
+  requestId: 'request_id',
   errorClass: 'error_class',
   startedAfter: 'started_after',
   startedBefore: 'started_before'
@@ -50,6 +60,12 @@ export function requestFilters(state: RequestForm, applied?: RequestQuery): Requ
   });
   const code = state.statusCode.trim();
   query.status_code = code ? Number(code) : undefined;
+  const statusClass = state.statusClass.trim().toLowerCase();
+  query.status_class = (STATUS_CLASSES as readonly string[]).includes(statusClass)
+    ? (statusClass as StatusClass)
+    : undefined;
+  const traceId = state.traceId.trim().toLowerCase();
+  query.trace_id = traceId || undefined;
   return query;
 }
 
@@ -64,10 +80,18 @@ export function requestProblem(form: RequestForm, fromUrl = false, applied?: Req
   if (operation && !(OPERATION_KINDS as readonly string[]).includes(operation))
     return `Unknown operation: ${form.operation}`;
   const statusCode = form.statusCode.trim();
+  const statusClass = form.statusClass.trim().toLowerCase();
+  if (statusClass && !(STATUS_CLASSES as readonly string[]).includes(statusClass))
+    return `Unknown status class: ${form.statusClass}`;
+  if (statusClass && statusCode) return 'Use either a status preset or an exact status code, not both.';
   const statusError = statusCode
     ? wholeNumber(statusCode, { max: 65535 }, `Status code must be an integer from 0 to 65535: ${statusCode}`)
     : undefined;
   if (statusError) return statusError;
+  const traceId = form.traceId.trim();
+  if (traceId && !TRACE_ID.test(traceId)) return `Trace ID must be a 32-character hexadecimal string: ${traceId}`;
+  const requestId = form.requestId.trim();
+  if (requestId && !UUID.test(requestId)) return `Request ID must be a valid UUID: ${requestId}`;
   return timeRangeProblem(
     form.startedAfter,
     form.startedBefore,

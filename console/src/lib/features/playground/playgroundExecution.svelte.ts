@@ -2,6 +2,7 @@ import { createMutation } from '@tanstack/svelte-query';
 import { readResult } from '#lib/editing/result.js';
 import { abortError, errorMessage } from '#lib/management/http.js';
 import type { NativeObject } from '#lib/nativeJson.js';
+import { markFirstRequestVerified } from '#lib/features/overview/setupVerification.svelte.js';
 import { runPlayground, streamPlayground, type PlaygroundRequest, type PlaygroundStreamDone } from './api';
 import { translateAudio, type TranslationFormat } from './audioTranslation';
 import {
@@ -145,8 +146,9 @@ export class PlaygroundExecution {
       return;
     }
     const isCurrent = this.capturePrincipal();
-    await readResult(() => this.mutation.mutateAsync(request));
+    const result = await readResult(() => this.mutation.mutateAsync(request));
     if (!isCurrent()) return;
+    if (result.ok) markFirstRequestVerified();
   }
 
   async runNative(operation: NativeOperation, dialect: string, route: string, key: string, requestText: string) {
@@ -291,6 +293,7 @@ export class PlaygroundExecution {
             if (!isCurrent()) return;
             terminal = true;
             this.streamDone = meta;
+            markFirstRequestVerified();
           },
           error: (problem) => {
             if (!isCurrent()) return;

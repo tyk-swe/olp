@@ -1,12 +1,13 @@
 <script lang="ts">
+  import Advanced from '#lib/components/Advanced.svelte';
   import Button from '#lib/components/Button.svelte';
   import CheckField from '#lib/components/CheckField.svelte';
   import Dialog from '#lib/components/Dialog.svelte';
   import FormActions from '#lib/components/FormActions.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import InputField from '#lib/components/InputField.svelte';
+  import JsonField from '#lib/components/JsonField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
-  import TextareaField from '#lib/components/TextareaField.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { useMutation } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
@@ -17,10 +18,18 @@
   import { activateDefinition, saveDefinition as saveDefinitionAPI, type Credential } from './api';
   import {
     definitionServerFields,
+    definitionTemplate,
     externalDefinition,
+    mergeGuardrailConfig,
+    PII_CATEGORIES,
+    readGuardrailConfig,
+    readRegexRules,
+    readStringList,
+    SECRET_CATEGORIES,
     validateDefinition,
     type DefinitionDraft,
-    type DefinitionField
+    type DefinitionField,
+    type RegexRule
   } from './definitionDraft';
 
   let {
@@ -58,6 +67,77 @@
     { value: 'fail_closed', label: 'Block the request' },
     { value: 'fail_open', label: 'Continue and record the failure' }
   ] as const;
+
+  let newWord = $state('');
+  let previousType = $state<Definition['type'] | null>(null);
+
+  const config = $derived(readGuardrailConfig(draft.configuration));
+  const configInvalid = $derived(Boolean(draft.configuration.trim()) && config === null);
+  const words = $derived(readStringList(config, 'words'));
+  const regexRules = $derived(readRegexRules(config));
+  const categories = $derived(readStringList(config, 'categories'));
+  const template = $derived(definitionTemplate(draft.type));
+  const hasStructuredForm = $derived(
+    draft.type === 'builtin.keywords' ||
+      draft.type === 'builtin.regex' ||
+      draft.type === 'builtin.pii' ||
+      draft.type === 'builtin.secrets' ||
+      draft.type === 'builtin.tools' ||
+      external
+  );
+
+  function updateConfig(patch: Record<string, unknown>) {
+    draft.configuration = mergeGuardrailConfig(draft.configuration, patch);
+  }
+
+  function handleTypeChange(nextType: Definition['type']) {
+    if (!selected) {
+      const prev = previousType ?? draft.type;
+      if (!draft.configuration.trim() || draft.configuration.trim() === definitionTemplate(prev).trim()) {
+        draft.configuration = definitionTemplate(nextType);
+      }
+    }
+    previousType = nextType;
+    draft.type = nextType;
+  }
+
+  function addWord() {
+    const word = newWord.trim();
+    if (!word) return;
+    if (!words.includes(word)) updateConfig({ words: [...words, word] });
+    newWord = '';
+  }
+
+  function removeWord(word: string) {
+    updateConfig({ words: words.filter((item) => item !== word) });
+  }
+
+  function updateRegexRules(nextRules: RegexRule[]) {
+    updateConfig({
+      rules: nextRules.map((rule) => ({
+        id: rule.id,
+        pattern: rule.pattern,
+        ...(rule.replacement ? { replacement: rule.replacement } : {})
+      }))
+    });
+  }
+
+  function addRegexRule() {
+    updateRegexRules([...regexRules, { id: `rule_${regexRules.length + 1}`, pattern: '' }]);
+  }
+
+  function toggleCategory(category: string, checked: boolean) {
+    const next = checked ? [...new Set([...categories, category])] : categories.filter((item) => item !== category);
+    updateConfig({ categories: next.length ? next : undefined });
+  }
+
+  function parseCsv(text: string): string[] | undefined {
+    const items = text
+      .split(',')
+      .map((item) => item.trim())
+      .filter(Boolean);
+    return items.length ? items : undefined;
+  }
 
   async function saveDefinition(event: SubmitEvent & { currentTarget: HTMLFormElement }) {
     event.preventDefault();
@@ -142,16 +222,229 @@
       options={projects.map((value) => ({ value: value.id, label: value.name }))}
       bind:value={draft.project}
     />
-    <SelectField label="Type" options={typeOptions} disabled={!!selected} bind:value={draft.type} />
-    <TextareaField
-      full
-      label="Configuration (JSON)"
-      class="mono"
-      required
-      rows={8}
-      spellcheck="false"
-      bind:value={draft.configuration}
+    <SelectField
+      label="Type"
+      options={typeOptions}
+      disabled={!!selected}
+      value={draft.type}
+      onchange={(event) => handleTypeChange(event.currentTarget.value as Definition['type'])}
     />
+
+    {#if hasStructuredForm}
+      <section class="settings-card full" aria-labelledby="{id}-settings-heading">
+        {#if draft.type === 'builtin.keywords'}
+          <h3 id="{id}-settings-heading">Keyword check settings</h3>
+          {#if configInvalid}
+            <p class="settings-hint">Fix the JSON in Edit as JSON to resume editing fields here.</p>
+          {:else}
+            <div class="field-group">
+              <label for="{id}-word-input">Blocked words</label>
+              {#if words.length}
+                <div class="chip-list">
+                  {#each words as word (word)}
+                    <span class="chip">
+                      <span>{word}</span>
+                      <button
+                        type="button"
+                        class="chip-remove"
+                        aria-label={`Remove ${word}`}
+                        disabled={busy}
+                        onclick={() => removeWord(word)}
+                      >
+                        ×
+                      </button>
+                    </span>
+                  {/each}
+                </div>
+              {/if}
+              <div class="chip-add">
+                <input
+                  id="{id}-word-input"
+                  type="text"
+                  placeholder="Add a word and press Enter"
+                  disabled={busy}
+                  bind:value={newWord}
+                  onkeydown={(event) => {
+                    if (event.key === 'Enter') {
+                      event.preventDefault();
+                      addWord();
+                    }
+                  }}
+                />
+                <Button small disabled={busy || !newWord.trim()} onclick={addWord}>Add</Button>
+              </div>
+            </div>
+            <CheckField
+              label="Match inside words (substrings)"
+              checked={config?.substrings === true}
+              disabled={busy}
+              onchange={(event) => updateConfig({ substrings: event.currentTarget.checked || undefined })}
+            />
+            <InputField
+              label="Redaction replacement"
+              placeholder="[REDACTED]"
+              value={typeof config?.replacement === 'string' ? config.replacement : ''}
+              disabled={busy}
+              oninput={(event) => updateConfig({ replacement: event.currentTarget.value || undefined })}
+            />
+          {/if}
+        {:else if draft.type === 'builtin.regex'}
+          <h3 id="{id}-settings-heading">Regex check settings</h3>
+          {#if configInvalid}
+            <p class="settings-hint">Fix the JSON in Edit as JSON to resume editing fields here.</p>
+          {:else}
+            <div class="rule-list">
+              {#each regexRules as rule, index (index)}
+                <div class="rule-row">
+                  <InputField
+                    label="Rule ID"
+                    class="mono"
+                    value={rule.id}
+                    disabled={busy}
+                    oninput={(event) =>
+                      updateRegexRules(
+                        regexRules.map((item, idx) =>
+                          idx === index ? { ...item, id: event.currentTarget.value } : item
+                        )
+                      )}
+                  />
+                  <InputField
+                    label="Pattern"
+                    class="mono"
+                    value={rule.pattern}
+                    disabled={busy}
+                    oninput={(event) =>
+                      updateRegexRules(
+                        regexRules.map((item, idx) =>
+                          idx === index ? { ...item, pattern: event.currentTarget.value } : item
+                        )
+                      )}
+                  />
+                  <InputField
+                    label="Replacement"
+                    placeholder="[REDACTED]"
+                    value={rule.replacement ?? ''}
+                    disabled={busy}
+                    oninput={(event) =>
+                      updateRegexRules(
+                        regexRules.map((item, idx) =>
+                          idx === index ? { ...item, replacement: event.currentTarget.value || undefined } : item
+                        )
+                      )}
+                  />
+                  <Button
+                    small
+                    variant="quiet"
+                    aria-label={`Remove rule ${index + 1}`}
+                    disabled={busy}
+                    onclick={() => updateRegexRules(regexRules.filter((_, idx) => idx !== index))}
+                  >
+                    Remove
+                  </Button>
+                </div>
+              {/each}
+            </div>
+            <div>
+              <Button small disabled={busy} onclick={addRegexRule}>Add rule</Button>
+            </div>
+          {/if}
+        {:else if draft.type === 'builtin.pii' || draft.type === 'builtin.secrets'}
+          <h3 id="{id}-settings-heading">
+            {draft.type === 'builtin.pii' ? 'PII check settings' : 'Secrets check settings'}
+          </h3>
+          {#if configInvalid}
+            <p class="settings-hint">Fix the JSON in Edit as JSON to resume editing fields here.</p>
+          {:else}
+            <fieldset class="category-grid" disabled={busy}>
+              <legend>Categories (leave all unchecked for all built-in categories)</legend>
+              {#each draft.type === 'builtin.pii' ? PII_CATEGORIES : SECRET_CATEGORIES as category (category)}
+                <CheckField
+                  label={category}
+                  checked={categories.includes(category)}
+                  onchange={(event) => toggleCategory(category, event.currentTarget.checked)}
+                />
+              {/each}
+            </fieldset>
+            <InputField
+              label="Redaction replacement"
+              placeholder="[REDACTED]"
+              value={typeof config?.replacement === 'string' ? config.replacement : ''}
+              disabled={busy}
+              oninput={(event) => updateConfig({ replacement: event.currentTarget.value || undefined })}
+            />
+          {/if}
+        {:else if draft.type === 'builtin.tools'}
+          <h3 id="{id}-settings-heading">Tool check settings</h3>
+          {#if configInvalid}
+            <p class="settings-hint">Fix the JSON in Edit as JSON to resume editing fields here.</p>
+          {:else}
+            <div class="tool-fields">
+              <InputField
+                label="Allowed tools"
+                placeholder="search, fetch_doc"
+                value={readStringList(config, 'allow').join(', ')}
+                disabled={busy}
+                oninput={(event) => updateConfig({ allow: parseCsv(event.currentTarget.value) })}
+              />
+              <InputField
+                label="Denied tools"
+                placeholder="delete_resource, drop_table"
+                value={readStringList(config, 'deny').join(', ')}
+                disabled={busy}
+                oninput={(event) => updateConfig({ deny: parseCsv(event.currentTarget.value) })}
+              />
+              <InputField
+                label="Privileged tools"
+                placeholder="run_migration"
+                value={readStringList(config, 'privileged').join(', ')}
+                disabled={busy}
+                oninput={(event) => updateConfig({ privileged: parseCsv(event.currentTarget.value) })}
+              />
+              <InputField
+                label="Untrusted tools"
+                placeholder="web_browse"
+                value={readStringList(config, 'untrusted').join(', ')}
+                disabled={busy}
+                oninput={(event) => updateConfig({ untrusted: parseCsv(event.currentTarget.value) })}
+              />
+            </div>
+          {/if}
+        {:else if external}
+          <h3 id="{id}-settings-heading">External endpoint settings</h3>
+          {#if configInvalid}
+            <p class="settings-hint">Fix the JSON in Edit as JSON to resume editing fields here.</p>
+          {:else}
+            <InputField
+              label="Endpoint URL"
+              type="url"
+              placeholder="https://guardrail.example.com/evaluate"
+              value={typeof config?.endpoint === 'string' ? config.endpoint : ''}
+              disabled={busy}
+              oninput={(event) => updateConfig({ endpoint: event.currentTarget.value.trim() || undefined })}
+            />
+          {/if}
+        {/if}
+      </section>
+    {/if}
+
+    <div class="full">
+      <Advanced label="Edit as JSON" open={!hasStructuredForm || configInvalid}>
+        {#if hasStructuredForm}
+          <p class="settings-hint">Optional advanced JSON view synced with the fields above.</p>
+        {/if}
+        <JsonField
+          full
+          label="Configuration (JSON)"
+          rootType="object"
+          required
+          rows={8}
+          {template}
+          disabled={busy}
+          bind:value={draft.configuration}
+        />
+      </Advanced>
+    </div>
+
     {#if external}
       <SelectField
         full
@@ -220,6 +513,110 @@
 
   .replacement {
     justify-self: start;
+  }
+
+  .settings-card {
+    display: grid;
+    gap: 0.875rem;
+    padding: 1rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-card);
+    background: var(--surface);
+  }
+
+  .settings-card h3 {
+    margin: 0;
+    font-size: var(--text-body);
+    font-weight: 600;
+  }
+
+  .settings-hint {
+    margin: 0;
+    color: var(--foreground-muted);
+    font-size: var(--text-caption);
+  }
+
+  .field-group {
+    display: grid;
+    gap: 0.5rem;
+  }
+
+  .field-group label {
+    font-size: var(--text-body-sm);
+    font-weight: 500;
+  }
+
+  .chip-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    padding: 0.25rem 0.5rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-field);
+    background: var(--surface-subtle);
+    font-size: var(--text-control-sm);
+    font-weight: 500;
+  }
+
+  .chip-remove {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0 0.125rem;
+    color: var(--foreground-muted);
+    font-size: 1rem;
+    line-height: 1;
+  }
+
+  .chip-remove:hover {
+    color: var(--foreground);
+  }
+
+  .chip-add {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  .chip-add input {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .rule-list {
+    display: grid;
+    gap: 0.75rem;
+  }
+
+  .rule-row {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
+    align-items: end;
+    gap: 0.5rem;
+  }
+
+  .category-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+    gap: 0.5rem;
+  }
+
+  .category-grid legend {
+    margin-bottom: 0.5rem;
+    font-size: var(--text-body-sm);
+    font-weight: 500;
+  }
+
+  .tool-fields {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+    gap: 0.75rem;
   }
 
   form > :global(.form-actions) {

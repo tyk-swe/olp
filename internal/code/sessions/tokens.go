@@ -11,7 +11,10 @@ import (
 )
 
 func reserveCodeTokens(ctx context.Context, tx pgx.Tx, attempt code.Attempt, bound *code.TokenBound) error {
-	rows, err := tx.Query(ctx, `SELECT id::text,daily_tokens,monthly_tokens,route_id::text,api_key_id::text FROM olp.code_token_budgets
+	rows, err := tx.Query(ctx, `SELECT id::text,daily_tokens,monthly_tokens,route_id::text,api_key_id::text,
+		date_trunc('day',now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC',
+		date_trunc('month',now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'
+		FROM olp.code_token_budgets
 		WHERE enabled AND project_id=$1 AND (route_id IS NULL OR route_id=$2) AND (api_key_id IS NULL OR api_key_id=$3)
 		ORDER BY id FOR UPDATE`, attempt.ProjectID, attempt.RouteID, attempt.APIKeyID)
 	if err != nil {
@@ -23,9 +26,10 @@ func reserveCodeTokens(ctx context.Context, tx pgx.Tx, attempt code.Attempt, bou
 		route, key *string
 	}
 	var budgets []budget
+	var dayStart, monthStart time.Time
 	for rows.Next() {
 		var b budget
-		if err = rows.Scan(&b.id, &b.day, &b.month, &b.route, &b.key); err != nil {
+		if err = rows.Scan(&b.id, &b.day, &b.month, &b.route, &b.key, &dayStart, &monthStart); err != nil {
 			rows.Close()
 			return err
 		}
@@ -41,45 +45,111 @@ func reserveCodeTokens(ctx context.Context, tx pgx.Tx, attempt code.Attempt, bou
 	if err = bound.Validate(); err != nil {
 		return err
 	}
+
+	budgetIDs := make([]string, 0, len(budgets)*2)
+	periods := make([]string, 0, len(budgets)*2)
+	starts := make([]time.Time, 0, len(budgets)*2)
+	maximums := make([]int64, 0, len(budgets)*2)
+	routes := make([]*string, 0, len(budgets)*2)
+	keys := make([]*string, 0, len(budgets)*2)
+	earliestStart := dayStart
+
 	for _, b := range budgets {
-		for _, window := range []struct {
-			period  string
-			maximum *int64
-		}{{"day", b.day}, {"month", b.month}} {
-			if window.maximum == nil {
-				continue
-			}
-			var start time.Time
-			if err = tx.QueryRow(ctx, `SELECT date_trunc($1,now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'`, window.period).Scan(&start); err != nil {
-				return err
-			}
-			var available bool
-			err = tx.QueryRow(ctx, `SELECT COALESCE(sum(CASE WHEN state IN ('prepared','uncertain') THEN reserved_tokens ELSE COALESCE(reported_tokens,0) END),0)<=$6::bigint-$7::bigint
-				AND NOT COALESCE(bool_or(state IN ('prepared','uncertain') AND reserved_tokens=0),false)
-				AND NOT COALESCE(bool_or(state='bound_violation'),false)
-				FROM olp.code_attempts WHERE project_id=$1 AND ($2::uuid IS NULL OR route_id=$2) AND ($3::uuid IS NULL OR api_key_id=$3)
-				AND created_at >= $4 AND id<>$5`, attempt.ProjectID, b.route, b.key, start, attempt.ID, *window.maximum, bound.Tokens).Scan(&available)
-			if err != nil {
-				return err
-			}
-			if !available {
-				return code.Refuse(429, "code_token_budget_exhausted")
-			}
-			if _, err = tx.Exec(ctx, `INSERT INTO olp.code_token_windows(budget_id,period,starts_at) VALUES($1,$2,$3) ON CONFLICT DO NOTHING`, b.id, window.period, start); err != nil {
-				return err
-			}
-			result, err := tx.Exec(ctx, `UPDATE olp.code_token_windows SET reserved=reserved+$4
-				WHERE budget_id=$1 AND period=$2 AND starts_at=$3 AND measured+reserved <= $5::bigint-$4::bigint`, b.id, window.period, start, bound.Tokens, *window.maximum)
-			if err != nil {
-				return err
-			}
-			if result.RowsAffected() != 1 {
-				return code.Refuse(429, "code_token_budget_exhausted")
-			}
-			if _, err = tx.Exec(ctx, `INSERT INTO olp.code_token_reservations(attempt_id,budget_id,period,starts_at,tokens) VALUES($1,$2,$3,$4,$5)`, attempt.ID, b.id, window.period, start, bound.Tokens); err != nil {
-				return err
+		if b.day != nil {
+			budgetIDs = append(budgetIDs, b.id)
+			periods = append(periods, "day")
+			starts = append(starts, dayStart)
+			maximums = append(maximums, *b.day)
+			routes = append(routes, b.route)
+			keys = append(keys, b.key)
+		}
+		if b.month != nil {
+			budgetIDs = append(budgetIDs, b.id)
+			periods = append(periods, "month")
+			starts = append(starts, monthStart)
+			maximums = append(maximums, *b.month)
+			routes = append(routes, b.route)
+			keys = append(keys, b.key)
+			if monthStart.Before(earliestStart) {
+				earliestStart = monthStart
 			}
 		}
+	}
+	if len(budgetIDs) == 0 {
+		return nil
+	}
+
+	var available bool
+	err = tx.QueryRow(ctx, `WITH attempts AS MATERIALIZED (
+			SELECT route_id,api_key_id,state,reserved_tokens,reported_tokens,created_at
+			FROM olp.code_attempts
+			WHERE project_id=$1 AND created_at >= $2 AND id<>$3
+		),
+		windows AS (
+			SELECT *
+			FROM unnest($4::uuid[],$5::text[],$6::timestamptz[],$7::bigint[],$8::uuid[],$9::uuid[])
+				AS w(budget_id,period,starts_at,maximum,route_id,api_key_id)
+		)
+		SELECT COALESCE(bool_and(avail),true)
+		FROM (
+			SELECT COALESCE(sum(CASE WHEN a.state IN ('prepared','uncertain') THEN a.reserved_tokens ELSE COALESCE(a.reported_tokens,0) END),0) <= w.maximum - $10::bigint
+				AND NOT COALESCE(bool_or(a.state IN ('prepared','uncertain') AND a.reserved_tokens=0),false)
+				AND NOT COALESCE(bool_or(a.state='bound_violation'),false) AS avail
+			FROM windows w
+			LEFT JOIN attempts a
+				ON (w.route_id IS NULL OR a.route_id=w.route_id)
+				AND (w.api_key_id IS NULL OR a.api_key_id=w.api_key_id)
+				AND a.created_at >= w.starts_at
+			GROUP BY w.budget_id,w.period,w.maximum
+		) s`,
+		attempt.ProjectID, earliestStart, attempt.ID,
+		budgetIDs, periods, starts, maximums, routes, keys, bound.Tokens,
+	).Scan(&available)
+	if err != nil {
+		return err
+	}
+	if !available {
+		return code.Refuse(429, "code_token_budget_exhausted")
+	}
+
+	var reservedCount int
+	err = tx.QueryRow(ctx, `WITH target AS (
+			SELECT budget_id,period,starts_at,maximum
+			FROM unnest($2::uuid[],$3::text[],$4::timestamptz[],$5::bigint[])
+				AS w(budget_id,period,starts_at,maximum)
+			ORDER BY budget_id,period,starts_at
+		),
+		reserved_windows AS (
+			INSERT INTO olp.code_token_windows(budget_id,period,starts_at,reserved)
+			SELECT budget_id,period,starts_at,$6::bigint
+			FROM target
+			WHERE $6::bigint <= maximum
+			ORDER BY budget_id,period,starts_at
+			ON CONFLICT (budget_id,period,starts_at) DO UPDATE
+				SET reserved = olp.code_token_windows.reserved + EXCLUDED.reserved
+				WHERE olp.code_token_windows.measured + olp.code_token_windows.reserved <= (
+					SELECT t.maximum
+					FROM target t
+					WHERE t.budget_id = olp.code_token_windows.budget_id
+						AND t.period = olp.code_token_windows.period
+						AND t.starts_at = olp.code_token_windows.starts_at
+				) - EXCLUDED.reserved
+			RETURNING budget_id,period,starts_at
+		),
+		inserted_reservations AS (
+			INSERT INTO olp.code_token_reservations(attempt_id,budget_id,period,starts_at,tokens)
+			SELECT $1::uuid,budget_id,period,starts_at,$6::bigint
+			FROM reserved_windows
+			RETURNING 1
+		)
+		SELECT count(*) FROM inserted_reservations`,
+		attempt.ID, budgetIDs, periods, starts, maximums, bound.Tokens,
+	).Scan(&reservedCount)
+	if err != nil {
+		return err
+	}
+	if reservedCount != len(budgetIDs) {
+		return code.Refuse(429, "code_token_budget_exhausted")
 	}
 	return nil
 }
@@ -112,36 +182,39 @@ func settleCodeTokens(ctx context.Context, tx pgx.Tx, id string, usage code.Usag
 	if usage.Total != nil {
 		actual = *usage.Total
 	}
-	rows, err := tx.Query(ctx, `SELECT budget_id::text,period,starts_at,tokens FROM olp.code_token_reservations WHERE attempt_id=$1 ORDER BY budget_id,period`, id)
+	var reservationCount, updatedCount int
+	err = tx.QueryRow(ctx, `WITH reservations AS (
+			SELECT budget_id,period,starts_at,tokens
+			FROM olp.code_token_reservations
+			WHERE attempt_id=$1
+			ORDER BY budget_id,period,starts_at
+		),
+		locked_windows AS (
+			SELECT w.budget_id,w.period,w.starts_at,r.tokens
+			FROM olp.code_token_windows w
+			JOIN reservations r
+				ON w.budget_id=r.budget_id
+				AND w.period=r.period
+				AND w.starts_at=r.starts_at
+			ORDER BY w.budget_id,w.period,w.starts_at
+			FOR UPDATE OF w
+		),
+		updated AS (
+			UPDATE olp.code_token_windows w
+			SET reserved=w.reserved-l.tokens,measured=w.measured+$2
+			FROM locked_windows l
+			WHERE w.budget_id=l.budget_id
+				AND w.period=l.period
+				AND w.starts_at=l.starts_at
+				AND w.reserved >= l.tokens
+			RETURNING 1
+		)
+		SELECT (SELECT count(*) FROM reservations),(SELECT count(*) FROM updated)`, id, actual).Scan(&reservationCount, &updatedCount)
 	if err != nil {
 		return err
 	}
-	type charge struct {
-		budget, period string
-		start          time.Time
-		tokens         int64
-	}
-	var charges []charge
-	for rows.Next() {
-		var c charge
-		if err = rows.Scan(&c.budget, &c.period, &c.start, &c.tokens); err != nil {
-			rows.Close()
-			return err
-		}
-		charges = append(charges, c)
-	}
-	rows.Close()
-	if err = rows.Err(); err != nil {
-		return err
-	}
-	for _, c := range charges {
-		result, err := tx.Exec(ctx, `UPDATE olp.code_token_windows SET reserved=reserved-$4,measured=measured+$5 WHERE budget_id=$1 AND period=$2 AND starts_at=$3 AND reserved >= $4`, c.budget, c.period, c.start, c.tokens, actual)
-		if err != nil {
-			return err
-		}
-		if result.RowsAffected() != 1 {
-			return errors.New("code token reservation missing")
-		}
+	if updatedCount != reservationCount {
+		return errors.New("code token reservation missing")
 	}
 	state = "settled"
 	if abort {

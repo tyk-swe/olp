@@ -5,7 +5,7 @@
   import FormActions from '#lib/components/FormActions.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
-  import TextareaField from '#lib/components/TextareaField.svelte';
+  import JsonField from '#lib/components/JsonField.svelte';
   import { useMutation } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
   import { resolve } from '$app/paths';
@@ -63,12 +63,13 @@
         <ManifestTable manifest={staged} previous={previous?.manifest} staged />
       {:else}
         <fieldset disabled={approval.busy}>
-          <TextareaField
+          <JsonField
             label="Staged manifest JSON"
+            rootType="object"
             rows={5}
             required
-            spellcheck={false}
             hint="Paste JSON from olp-runner stage."
+            template={'{\n  "name": "example-plugin",\n  "version": "1.0.0",\n  "providers": []\n}'}
             bind:value={draft}
             error={approval.fieldErrors.manifest}
           />

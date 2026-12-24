@@ -1,11 +1,12 @@
 <script lang="ts">
   import CheckField from '#lib/components/CheckField.svelte';
+  import JsonField from '#lib/components/JsonField.svelte';
   import TextareaField from '#lib/components/TextareaField.svelte';
-  import FormField from '#lib/components/FormField.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import { FIELDS } from '#lib/copy/glossary.js';
   import type { FieldErrors } from '#lib/editing/validation.js';
   import { SIGNATURE_ALGORITHMS } from '#lib/management/enums.js';
+  import { defaultIssuerMappings } from './api';
   import type { IssuerDraft, IssuerField } from './issuerDraft';
 
   let {
@@ -61,13 +62,16 @@
     required
   />
   <TextareaField label="Disabled signing key IDs (one per line)" bind:value={draft.disabledKeys} rows={2} />
-  <FormField label={FIELDS.claimMappings.label} error={errors.mappings}>
-    {#snippet control(attributes)}
-      <textarea {...attributes} bind:value={draft.mappings} rows={17} spellcheck="false"></textarea><small>
-        {FIELDS.claimMappings.hint}
-      </small>
-    {/snippet}
-  </FormField>
+  <JsonField
+    label={FIELDS.claimMappings.label}
+    rootType="array"
+    required
+    rows={17}
+    hint={FIELDS.claimMappings.hint}
+    template={() => JSON.stringify(defaultIssuerMappings, null, 2)}
+    error={errors.mappings}
+    bind:value={draft.mappings}
+  />
 </fieldset>
 
 <style>
