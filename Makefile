@@ -12,7 +12,7 @@ GOFMT_PATHS = \
 
 .PHONY: \
 	help setup hooks dev dev-stop dev-reset check check-go check-console check-contracts check-scripts lint fmt-check vet \
-	test test-unit test-unit-go test-unit-console test-integration test-e2e test-e2e-api test-e2e-browser \
+	test test-unit test-unit-go test-unit-console test-unit-scripts test-integration test-e2e test-e2e-api test-e2e-browser \
 	test-fuzz qualify-code \
 	api build build-go build-runner catalog catalog-sign fmt trim-go-cache
 
@@ -87,8 +87,8 @@ test: ## Run every tier, cheapest first
 	$(MAKE) test-unit
 	./scripts/test-all.sh
 
-test-unit: ## Run both unit suites at once
-	$(MAKE) -j2 --output-sync=target test-unit-go test-unit-console
+test-unit: ## Run all unit suites at once
+	$(MAKE) -j3 --output-sync=target test-unit-go test-unit-console test-unit-scripts
 
 test-unit-go: ## Run Go tests in the default build
 	go test -mod=readonly -count=1 -shuffle=on -vet=off -timeout=10m ./...
@@ -96,6 +96,9 @@ test-unit-go: ## Run Go tests in the default build
 test-unit-console: ## Run the console unit tests
 	pnpm --dir console api:generate
 	pnpm --dir console test --project unit --project svelte
+
+test-unit-scripts: ## Run Node.js unit tests for repository scripts
+	node --test scripts/check-release-version.test.mjs
 
 test-integration: ## Run Go code against real PostgreSQL and Valkey
 	./scripts/test-integration.sh
