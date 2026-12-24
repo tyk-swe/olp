@@ -204,8 +204,8 @@ func TestTranslateRejectsInvalidYAMLWithLineContext(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected error for invalid YAML")
 	}
-	var prob *problem.Problem
-	if !errors.As(err, &prob) {
+	prob, ok := errors.AsType[*problem.Problem](err)
+	if !ok {
 		t.Fatalf("expected *problem.Problem, got %T: %v", err, err)
 	}
 	if prob.Status != 422 || prob.Field != "yaml" || !strings.Contains(prob.Detail, "line") {
