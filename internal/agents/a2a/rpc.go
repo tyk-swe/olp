@@ -104,11 +104,11 @@ func (s *Server) rpc(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	call := agents.Call{
-		Authority:   authority,
-		Publication: revision,
-		Revisions:   snapshot.Snapshot().AgentPublications(),
-		ReleaseID:   releaseAffinity(snapshot),
-		Version:     version,
+		Authority:      authority,
+		Publication:    revision,
+		LookupRevision: snapshot.Snapshot().FindAgentPublicationRevision,
+		ReleaseID:      releaseAffinity(snapshot),
+		Version:        version,
 		Revalidate: func(ctx context.Context, pinned agent.Revision) bool {
 			return s.streamAuthorized(r.WithContext(ctx), authority, pinned)
 		},
@@ -189,12 +189,16 @@ func rpcFailure(err error) *rpcError {
 		return &rpcError{-32602, err.Error()}
 	case errors.Is(err, agents.ErrTaskNotFound):
 		return &rpcError{-32001, err.Error()}
-	case errors.Is(err, agents.ErrUnboundedWork):
+	case errors.Is(err, agents.ErrTaskNotCancelable):
 		return &rpcError{-32002, err.Error()}
+	case errors.Is(err, agents.ErrStreaming):
+		return &rpcError{-32004, err.Error()}
+	case errors.Is(err, agents.ErrUnboundedWork):
+		return &rpcError{-32000, err.Error()}
 	case errors.Is(err, tasks.ErrTaskLimit):
-		return &rpcError{-32002, "Agent task limit reached"}
+		return &rpcError{-32000, "Agent task limit reached"}
 	case errors.Is(err, tasks.ErrRateLimit):
-		return &rpcError{-32002, "Agent send rate exceeded"}
+		return &rpcError{-32000, "Agent send rate exceeded"}
 	}
 	if failure, ok := errors.AsType[agents.Failure](err); ok {
 		return &rpcError{-32603, failure.Error()}

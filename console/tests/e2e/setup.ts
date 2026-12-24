@@ -27,7 +27,7 @@ test('an operator sets up the installation and brings a route online', async ({ 
     await expect(page.getByRole('heading', { name: 'Provider activated' })).toBeVisible();
     await page.getByRole('link', { name: 'View routes', exact: true }).click();
     await expect(page).toHaveURL(/\/routes$/);
-    await expect(page.getByRole('cell', { name: route })).toBeVisible();
+    await expect(page.getByRole('cell').filter({ has: page.getByText(route, { exact: true }) })).toBeVisible();
   });
 
   await test.step('review and save the model capabilities', async () => {
@@ -52,7 +52,7 @@ test('an operator sets up the installation and brings a route online', async ({ 
     await expect(page.getByRole('combobox', { name: 'Fidelity mode' })).toHaveValue('transformed');
     await page.getByRole('button', { name: 'Save & publish' }).click();
     await expect(page).toHaveURL(/\/routes$/);
-    await expect(page.getByRole('cell', { name: 'second-route' })).toBeVisible();
+    await expect(page.getByRole('cell').filter({ has: page.getByText('second-route', { exact: true }) })).toBeVisible();
   });
 
   await test.step('wait until the gateway serves it', async () => {

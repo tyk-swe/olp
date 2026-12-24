@@ -1,6 +1,8 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import Advanced from './Advanced.svelte';
   import Button from './Button.svelte';
+  import FormField from './FormField.svelte';
   import JsonField from './JsonField.svelte';
   import { parseJsonObject } from '#lib/editing/json.js';
 
@@ -38,9 +40,11 @@
     onChange?: (value: string) => void;
   } = $props();
 
+  const uid = $props.id();
   let nextId = 1;
   let rows = $state<Row[]>([]);
   let lastSyncedJson = '';
+  let cardEl: HTMLFieldSetElement | undefined;
 
   const parsedObject = $derived(parseJsonObject(value));
   const hasNonStringValues = $derived(
@@ -95,14 +99,27 @@
     if (patch.key !== undefined || patch.value !== undefined) writeJson(rows);
   }
 
-  function removeRow(id: number) {
+  async function removeRow(id: number) {
+    const removedIndex = rows.findIndex((row) => row.id === id);
     rows = rows.filter((row) => row.id !== id);
     writeJson(rows);
+    await tick();
+    if (invalidJson) return;
+    const nextRow = rows[removedIndex] ?? rows[removedIndex - 1] ?? rows[rows.length - 1];
+    if (nextRow) {
+      const targetId = `${uid}-key-${nextRow.id}`;
+      const target =
+        cardEl?.ownerDocument.getElementById(targetId) ??
+        [...(cardEl?.querySelectorAll<HTMLInputElement>('input') ?? [])].find((input) => input.id === targetId);
+      target?.focus();
+    } else {
+      cardEl?.querySelector<HTMLButtonElement>('.kv-actions button')?.focus();
+    }
   }
 </script>
 
 <div class="kv-field" class:full>
-  <fieldset class="kv-card" {disabled}>
+  <fieldset class="kv-card" {disabled} bind:this={cardEl}>
     <legend class="kv-heading">{label}</legend>
     {#if hint}<p class="kv-hint">{hint}</p>{/if}
     {#if invalidJson}
@@ -112,44 +129,48 @@
         <div class="kv-rows">
           {#each rows as row, index (row.id)}
             <div class="kv-row">
-              <div class="kv-input">
-                <label class="sr-only" for={`kv-key-${row.id}`}>Field {index + 1} key</label>
-                <input
-                  id={`kv-key-${row.id}`}
-                  class="mono"
-                  type="text"
-                  placeholder={keyPlaceholder}
-                  autocomplete="off"
-                  spellcheck="false"
-                  value={row.key}
-                  oninput={(event) => updateRow(row.id, { key: event.currentTarget.value })}
-                />
-              </div>
-              <div class="kv-input kv-value">
-                <label class="sr-only" for={`kv-val-${row.id}`}>Field {index + 1} value</label>
-                <input
-                  id={`kv-val-${row.id}`}
-                  class="mono"
-                  type={secret && !row.revealed ? 'password' : 'text'}
-                  placeholder={valuePlaceholder}
-                  autocomplete="off"
-                  spellcheck="false"
-                  value={row.value}
-                  oninput={(event) => updateRow(row.id, { value: event.currentTarget.value })}
-                />
-                {#if secret}
-                  <Button
-                    small
-                    variant="quiet"
-                    aria-label={row.revealed
-                      ? `Hide value for ${row.key || `field ${index + 1}`}`
-                      : `Show value for ${row.key || `field ${index + 1}`}`}
-                    onclick={() => updateRow(row.id, { revealed: !row.revealed })}
-                  >
-                    {row.revealed ? 'Hide' : 'Show'}
-                  </Button>
-                {/if}
-              </div>
+              <FormField compact id={`${uid}-key-${row.id}`} label={`Field ${index + 1} key`}>
+                {#snippet control(attributes)}
+                  <input
+                    {...attributes}
+                    class="mono"
+                    type="text"
+                    placeholder={keyPlaceholder}
+                    autocomplete="off"
+                    spellcheck="false"
+                    value={row.key}
+                    oninput={(event) => updateRow(row.id, { key: event.currentTarget.value })}
+                  />
+                {/snippet}
+              </FormField>
+              <FormField compact id={`${uid}-val-${row.id}`} label={`Field ${index + 1} value`}>
+                {#snippet control(attributes)}
+                  <div class="kv-value">
+                    <input
+                      {...attributes}
+                      class="mono"
+                      type={secret && !row.revealed ? 'password' : 'text'}
+                      placeholder={valuePlaceholder}
+                      autocomplete="off"
+                      spellcheck="false"
+                      value={row.value}
+                      oninput={(event) => updateRow(row.id, { value: event.currentTarget.value })}
+                    />
+                    {#if secret}
+                      <Button
+                        small
+                        variant="quiet"
+                        aria-label={row.revealed
+                          ? `Hide value for ${row.key || `field ${index + 1}`}`
+                          : `Show value for ${row.key || `field ${index + 1}`}`}
+                        onclick={() => updateRow(row.id, { revealed: !row.revealed })}
+                      >
+                        {row.revealed ? 'Hide' : 'Show'}
+                      </Button>
+                    {/if}
+                  </div>
+                {/snippet}
+              </FormField>
               <Button
                 small
                 variant="quiet"
@@ -202,6 +223,7 @@
 
   .kv-card {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 0.75rem;
     padding: 0.875rem 1rem;
     border: 1px solid var(--border);
@@ -230,19 +252,19 @@
   .kv-row {
     display: grid;
     grid-template-columns: minmax(8rem, 1fr) minmax(10rem, 1.4fr) auto;
-    align-items: center;
+    align-items: end;
     gap: 0.5rem;
   }
 
-  .kv-input {
+  .kv-value {
     display: flex;
     align-items: center;
     gap: 0.375rem;
     min-width: 0;
   }
 
-  .kv-input input {
-    width: 100%;
+  .kv-value input {
+    flex: 1 1 auto;
     min-width: 0;
   }
 

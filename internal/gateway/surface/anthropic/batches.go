@@ -262,12 +262,7 @@ func (s surface) batchResults(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return fault.ServerError(http.StatusBadGateway, "upstream_error", "The provider address could not be resolved.")
 		}
-		resp, failure := s.kernel.Retained.PinnedDo(ctx, x, p, http.MethodGet, endpoint, nil, "")
-		if failure != nil {
-			return kernel.UpstreamError(failure)
-		}
-		defer func() { _ = resp.Body.Close() }()
-		return s.pinned.DeliverStagedResponse(ctx, w, x, resp, resourcehttp.StagedDownload{
+		return s.pinned.FetchAndDeliverStaged(ctx, w, x, p, endpoint, resourcehttp.StagedDownload{
 			Spool:              s.spool,
 			Filename:           "batch-results",
 			DefaultContentType: "application/jsonl",

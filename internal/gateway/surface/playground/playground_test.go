@@ -3,14 +3,17 @@ package playground
 import (
 	"encoding/json"
 	"errors"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/tyk-swe/olp/internal/domain/problem"
+	"github.com/tyk-swe/olp/internal/domain/protocols/wire"
 	"github.com/tyk-swe/olp/internal/gateway/events"
 	"github.com/tyk-swe/olp/internal/gateway/kernel"
 	"github.com/tyk-swe/olp/internal/routing"
+	"github.com/tyk-swe/olp/internal/usage/rates"
 )
 
 func TestPlaygroundValidation(t *testing.T) {
@@ -20,11 +23,21 @@ func TestPlaygroundValidation(t *testing.T) {
 		stream       bool
 		field        string
 	}{
-		{"limits", `"input":"ok","temperature":2,"max_output_tokens":1048576`, false, ""},
+		{"limits", `"input":"ok","temperature":2,"top_p":0.9,"max_output_tokens":1048576`, false, ""},
+		{"multi-turn with system", `"system":"Be brief","messages":[{"role":"user","content":"hi"},{"role":"assistant","content":"hello"},{"role":"user","content":"more"}],"top_p":1`, false, ""},
 		{"temperature", `"input":"ok","temperature":-0.1`, false, "temperature"},
+		{"top_p floor", `"input":"ok","top_p":-0.1`, false, "top_p"},
+		{"top_p ceiling", `"input":"ok","top_p":1.1`, false, "top_p"},
 		{"token floor", `"input":"ok","max_output_tokens":0`, false, "max_output_tokens"},
 		{"token ceiling", `"input":"ok","max_output_tokens":1048577`, false, "max_output_tokens"},
 		{"raw with options", `"request":{},"temperature":0`, false, "request"},
+		{"raw with messages", `"request":{},"messages":[{"role":"user","content":"hi"}]`, false, "request"},
+		{"raw with system", `"request":{},"system":"Be brief"`, false, "request"},
+		{"raw with top_p", `"request":{},"top_p":0.5`, false, "request"},
+		{"input and messages", `"input":"hi","messages":[{"role":"user","content":"hi"}]`, false, "messages"},
+		{"invalid message role", `"messages":[{"role":"tool","content":"hi"}]`, false, "messages"},
+		{"empty message content", `"messages":[{"role":"user","content":""}]`, false, "messages"},
+		{"missing input and messages", `"temperature":0.5`, false, "input"},
 		{"tool schema", `"input":"ok","tools":[{"name":"search"}]`, false, "tools"},
 		{"format name", `"input":"ok","response_format":{"type":"json_schema","schema":{}}`, false, "response_format"},
 		{"unsupported operation", `"operation":"images","request":{}`, false, "operation"},
@@ -93,4 +106,166 @@ func TestRoutingEvidenceMatchesAttemptAndSlot(t *testing.T) {
 	if rows[0].Slot != "second" || !rows[0].Observed.Equal(observed) || rows[0].Priority != 3 || rows[0].Attempt != 2 || rows[0].Reason != kernel.ClassSuccess {
 		t.Fatalf("evidence %s", raw)
 	}
+}
+
+func TestPlaygroundMultiTurnSurfaceEncoding(t *testing.T) {
+	t.Parallel()
+	sys := "You are concise."
+	topP := 0.85
+	for _, surface := range []string{"openai", "anthropic", "gemini"} {
+		t.Run(surface, func(t *testing.T) {
+			t.Parallel()
+			surf := surface
+			in := request{
+				Model:   "support-chat",
+				Surface: &surf,
+				System:  &sys,
+				TopP:    &topP,
+				Messages: []message{
+					{Role: "user", Content: "First question"},
+					{Role: "assistant", Content: "First answer"},
+					{Role: "user", Content: "Follow-up"},
+				},
+			}
+			parsed, err := in.parse("generation", "unary", nil)
+			if err != nil {
+				t.Fatalf("parse(%s): %v", surface, err)
+			}
+			raw, err := json.Marshal(parsed.Request.Document())
+			if err != nil {
+				t.Fatal(err)
+			}
+			doc := string(raw)
+			if !strings.Contains(doc, "You are concise.") || !strings.Contains(doc, "First question") || !strings.Contains(doc, "First answer") || !strings.Contains(doc, "Follow-up") {
+				t.Fatalf("%s encoded document missing system or turns: %s", surface, doc)
+			}
+			if !strings.Contains(doc, "0.85") {
+				t.Fatalf("%s encoded document missing top_p: %s", surface, doc)
+			}
+		})
+	}
+}
+
+func TestPlaygroundResponseAndStreamMetadata(t *testing.T) {
+	t.Parallel()
+	price := rates.NewRoutingPrice(rates.RoutingPrice{
+		Price: rates.Price{
+			ProviderKind: "openai",
+			Model:        "gpt-4.1-mini",
+			Operation:    "generation",
+			Currency:     "USD",
+			TokenRates: rates.TokenRates{
+				InputPerMillion:  new("1"),
+				OutputPerMillion: new("4"),
+			},
+		},
+	})
+	discount, err := rates.NewRoutingDiscount(rates.RoutingDiscount{Multiplier: "0.5"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	firstOut := 180 * time.Millisecond
+	firstChunk := 95 * time.Millisecond
+	usage := &wire.Usage{InputTokens: 1000, OutputTokens: 500, TotalTokens: 1500}
+	completion := &wire.Completion{
+		OutputText:    "Check Retry-After first.",
+		ProviderModel: "gpt-4.1-mini",
+		FinishReason:  "stop",
+		Usage:         usage,
+	}
+
+	t.Run("priced unary and stream with FirstOutput and discount", func(t *testing.T) {
+		t.Parallel()
+		trail := kernel.MemberTrail{
+			ID:      "req-1",
+			Route:   "support-chat",
+			Elapsed: 1120 * time.Millisecond,
+			Facts: []events.AttemptFact{{
+				Class:       kernel.ClassSuccess,
+				Status:      200,
+				FirstOutput: &firstOut,
+				FirstChunk:  &firstChunk,
+				Price:       price,
+				Discount:    discount,
+				StartedAt:   time.Unix(1000, 0).UTC(),
+			}},
+		}
+		// Base cost: (1000 * 1 + 500 * 4) / 1e6 = 0.003; with 0.5 discount = 0.0015
+		body := response(trail, completion, request{Model: "support-chat", Input: "hi"})
+		raw, err := json.Marshal(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got struct {
+			LatencyMS     int64   `json:"latency_ms"`
+			TTFTMS        *int64  `json:"ttft_ms"`
+			ProviderModel *string `json:"provider_model"`
+			FinishReason  *string `json:"finish_reason"`
+			EstimatedCost *string `json:"estimated_cost"`
+			Currency      *string `json:"currency"`
+		}
+		if err := json.Unmarshal(raw, &got); err != nil {
+			t.Fatal(err)
+		}
+		if got.LatencyMS != 1120 || got.TTFTMS == nil || *got.TTFTMS != 180 {
+			t.Fatalf("unexpected unary timing: %s", raw)
+		}
+		if got.ProviderModel == nil || *got.ProviderModel != "gpt-4.1-mini" || got.FinishReason == nil || *got.FinishReason != "stop" {
+			t.Fatalf("unexpected unary model/finish: %s", raw)
+		}
+		if got.EstimatedCost == nil || *got.EstimatedCost != "0.0015" || got.Currency == nil || *got.Currency != "USD" {
+			t.Fatalf("unexpected unary cost: %s", raw)
+		}
+
+		rec := httptest.NewRecorder()
+		sw := &streamWriter{w: rec, maxTotal: 1 << 20}
+		sw.finish(trail, &kernel.Outcome{Completion: completion})
+		sse := rec.Body.String()
+		if !strings.Contains(sse, "event: done\n") {
+			t.Fatalf("missing done event: %s", sse)
+		}
+		dataLine := strings.TrimPrefix(strings.Split(strings.TrimSpace(sse), "\n")[1], "data: ")
+		var streamGot struct {
+			LatencyMS     int64   `json:"latency_ms"`
+			TTFTMS        *int64  `json:"ttft_ms"`
+			ProviderModel *string `json:"provider_model"`
+			FinishReason  *string `json:"finish_reason"`
+			EstimatedCost *string `json:"estimated_cost"`
+			Currency      *string `json:"currency"`
+		}
+		if err := json.Unmarshal([]byte(dataLine), &streamGot); err != nil {
+			t.Fatal(err)
+		}
+		if streamGot.LatencyMS != 1120 || streamGot.TTFTMS == nil || *streamGot.TTFTMS != 180 {
+			t.Fatalf("unexpected stream timing: %s", dataLine)
+		}
+		if streamGot.ProviderModel == nil || *streamGot.ProviderModel != "gpt-4.1-mini" || streamGot.FinishReason == nil || *streamGot.FinishReason != "stop" {
+			t.Fatalf("unexpected stream model/finish: %s", dataLine)
+		}
+		if streamGot.EstimatedCost == nil || *streamGot.EstimatedCost != "0.0015" || streamGot.Currency == nil || *streamGot.Currency != "USD" {
+			t.Fatalf("unexpected stream cost: %s", dataLine)
+		}
+	})
+
+	t.Run("unpriced falls back to FirstChunk and emits null estimated_cost", func(t *testing.T) {
+		t.Parallel()
+		trail := kernel.MemberTrail{
+			ID:      "req-2",
+			Route:   "unpriced-route",
+			Elapsed: 420 * time.Millisecond,
+			Facts: []events.AttemptFact{{
+				Class:      kernel.ClassSuccess,
+				Status:     200,
+				FirstChunk: &firstChunk,
+			}},
+		}
+		body := response(trail, completion, request{Model: "unpriced-route", Input: "hi"})
+		raw, err := json.Marshal(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(raw), `"estimated_cost":null`) || !strings.Contains(string(raw), `"ttft_ms":95`) {
+			t.Fatalf("expected null estimated_cost and FirstChunk ttft_ms=95, got %s", raw)
+		}
+	})
 }
