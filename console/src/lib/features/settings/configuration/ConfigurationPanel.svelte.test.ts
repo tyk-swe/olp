@@ -1,3 +1,4 @@
+import { flushSync } from 'svelte';
 import { expect, it, vi } from 'vitest';
 import { json, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
@@ -76,9 +77,13 @@ it('ignores a deferred plan result after the artifact changed', async () => {
   setArtifact('first');
   click('Plan');
   await eventually(() => expect(button('Plan')?.getAttribute('aria-disabled')).toBe('true'));
+  expect(findControl(target, 'Native JSON').disabled).toBe(true);
+  expect(findControl(target, 'LiteLLM config.yaml').disabled).toBe(true);
   setArtifact('second');
   pending.resolve(json({ digest: 'plan-digest', actions: [], blockers: [], conflicts: [] }));
   await eventually(() => expect(button('Plan')?.getAttribute('aria-disabled')).toBeNull());
+  expect(findControl(target, 'Native JSON').disabled).toBe(false);
+  expect(findControl(target, 'LiteLLM config.yaml').disabled).toBe(false);
   expect(target.querySelector('[data-testid="promotion-plan"]')).toBeNull();
   expect(button('Apply')).toBeUndefined();
 });
@@ -227,8 +232,11 @@ it('shows server YAML syntax error with line context instead of invalid JSON in 
     ['read', 'configure']
   );
 
-  const { target } = mountWithState(ConfigurationPanel);
-  clickButton(target, 'LiteLLM config.yaml');
+  const { target } = mountWithState(ConfigurationPanel, {}, { attach: true });
+  const litellmRadio = findControl(target, 'LiteLLM config.yaml');
+  litellmRadio.click();
+  flushSync();
+  expect(litellmRadio.checked).toBe(true);
   const artifact = findControl(target, 'Artifact', HTMLTextAreaElement);
   setFieldValue(artifact, 'model_list:\n  - model_name: [\n');
   expect(target.querySelector('[role="alert"]')).toBeNull();

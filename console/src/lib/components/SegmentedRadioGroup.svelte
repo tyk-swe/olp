@@ -9,6 +9,7 @@
     items,
     iconsOnly = false,
     hideLabel = false,
+    disabled = false,
     onChange
   }: {
     label: string;
@@ -17,11 +18,12 @@
     items: readonly Item[];
     iconsOnly?: boolean;
     hideLabel?: boolean;
+    disabled?: boolean;
     onChange: (value: string) => void;
   } = $props();
 </script>
 
-<fieldset>
+<fieldset {disabled}>
   <legend class:sr-only={iconsOnly || hideLabel}>{label}</legend>
   <div class="segmented-root">
     {#each items as item (item.value)}
@@ -31,6 +33,7 @@
           {name}
           value={item.value}
           checked={value === item.value}
+          {disabled}
           onchange={() => onChange(item.value)}
         />
         <span class={['segment', { 'icon-only': iconsOnly && item.icon }]}>
@@ -62,6 +65,9 @@
     position: relative;
     cursor: pointer;
   }
+  fieldset:disabled .segmented-item {
+    cursor: not-allowed;
+  }
   input {
     position: absolute;
     width: 1px;
@@ -87,7 +93,7 @@
     padding-inline: 0.375rem;
   }
   @media (hover: hover) {
-    .segmented-item:hover .segment {
+    .segmented-item:hover input:not(:disabled) + .segment {
       color: var(--foreground);
     }
   }
@@ -99,6 +105,9 @@
     border-color: var(--border-selected);
     background: var(--surface-selected);
     color: var(--foreground);
+  }
+  input:disabled + .segment {
+    opacity: 0.6;
   }
   @media (pointer: coarse) {
     .segment {

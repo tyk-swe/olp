@@ -5,6 +5,7 @@
   import CopyButton from '#lib/components/CopyButton.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import JsonField from '#lib/components/JsonField.svelte';
+  import SegmentedRadioGroup from '#lib/components/SegmentedRadioGroup.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
   import TextareaField from '#lib/components/TextareaField.svelte';
   import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
@@ -323,26 +324,18 @@
   <div class="card stack-card">
     <div class="import-header">
       <h3>Import</h3>
-      <div class="format-toggle" role="group" aria-label="Import format">
-        <button
-          type="button"
-          class={['format-option', { active: importFormat === 'json' }]}
-          aria-pressed={importFormat === 'json'}
-          disabled={busy}
-          onclick={() => selectFormat('json')}
-        >
-          Native JSON
-        </button>
-        <button
-          type="button"
-          class={['format-option', { active: importFormat === 'litellm' }]}
-          aria-pressed={importFormat === 'litellm'}
-          disabled={busy}
-          onclick={() => selectFormat('litellm')}
-        >
-          LiteLLM config.yaml
-        </button>
-      </div>
+      <SegmentedRadioGroup
+        label="Import format"
+        name="import-format"
+        hideLabel
+        value={importFormat}
+        disabled={busy}
+        items={[
+          { value: 'json', label: 'Native JSON' },
+          { value: 'litellm', label: 'LiteLLM config.yaml' }
+        ]}
+        onChange={(value) => selectFormat(value as ImportFormat)}
+      />
     </div>
 
     <TextareaField
@@ -478,43 +471,6 @@
 
   .import-header h3 {
     margin: 0;
-  }
-
-  .format-toggle {
-    display: inline-flex;
-    flex-wrap: wrap;
-    gap: 2px;
-    padding: 2px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-card);
-    background: var(--surface-subtle);
-  }
-
-  .format-option {
-    min-height: var(--control-height-sm);
-    padding: 0.25rem 0.75rem;
-    border: 1px solid transparent;
-    border-radius: var(--radius-item);
-    background: transparent;
-    color: var(--foreground-muted);
-    font-size: var(--text-control-sm);
-    font-weight: 500;
-    cursor: pointer;
-  }
-
-  .format-option:hover:not(:disabled) {
-    color: var(--foreground);
-  }
-
-  .format-option.active {
-    border-color: var(--border);
-    background: var(--surface-selected);
-    color: var(--foreground);
-  }
-
-  .format-option:disabled {
-    opacity: 0.6;
-    cursor: not-allowed;
   }
 
   .file-row {

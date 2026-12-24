@@ -7,6 +7,18 @@ const tokensCss = readFileSync(new URL('./tokens.css', import.meta.url), 'utf8')
 const baseCss = readFileSync(new URL('./base.css', import.meta.url), 'utf8');
 const controlsCss = readFileSync(new URL('./controls.css', import.meta.url), 'utf8');
 const segmentedSvelte = readFileSync(new URL('../lib/components/SegmentedRadioGroup.svelte', import.meta.url), 'utf8');
+const pricingSourcesSvelte = readFileSync(
+  new URL('../lib/features/usage/pricing/PricingSourcesPanel.svelte', import.meta.url),
+  'utf8'
+);
+const configurationPanelSvelte = readFileSync(
+  new URL('../lib/features/settings/configuration/ConfigurationPanel.svelte', import.meta.url),
+  'utf8'
+);
+const modelTagInputSvelte = readFileSync(
+  new URL('../lib/features/code-mode/ModelTagInput.svelte', import.meta.url),
+  'utf8'
+);
 
 function parseRootTokens(css: string): Map<string, string> {
   const rootMatch = css.match(/:root\s*\{([\s\S]*?)\}/);
@@ -99,6 +111,20 @@ describe('semantic border token contrast', () => {
       expect(contrastRatio(borderSelected, surfaceSelected)).toBeGreaterThanOrEqual(3);
     });
 
+    it(`meets WCAG 2.2 SC 1.4.11 contrast for toggle switch track and knob in ${theme} mode`, () => {
+      const borderField = color('--border-field');
+      const surface = color('--surface');
+      const surfaceSubtle = color('--surface-subtle');
+      const foreground = color('--foreground');
+      const foregroundMuted = color('--foreground-muted');
+
+      expect(contrastRatio(borderField, surface)).toBeGreaterThanOrEqual(3);
+      expect(contrastRatio(borderField, surfaceSubtle)).toBeGreaterThanOrEqual(3);
+      expect(contrastRatio(foregroundMuted, surfaceSubtle)).toBeGreaterThanOrEqual(3);
+      expect(contrastRatio(foregroundMuted, surface)).toBeGreaterThanOrEqual(3);
+      expect(contrastRatio(foreground, surface)).toBeGreaterThanOrEqual(3);
+    });
+
     it(`keeps focus indicator contrast at or above 3:1 in ${theme} mode`, () => {
       const focus = color('--focus');
       for (const surfaceToken of ['--canvas', '--surface', '--surface-subtle', '--surface-selected']) {
@@ -114,6 +140,20 @@ describe('semantic border token contrast', () => {
     );
     expect(segmentedSvelte).toMatch(/\.segmented-root\s*\{[^}]*border:\s*1px solid var\(--border-field\)/);
     expect(segmentedSvelte).toMatch(/input:checked \+ \.segment\s*\{[^}]*border-color:\s*var\(--border-selected\)/);
+    expect(pricingSourcesSvelte).toMatch(
+      /\.sync-field :global\(\.sync-select\)\s*\{[^}]*border:\s*1px solid var\(--border-field\)/
+    );
+    expect(pricingSourcesSvelte).toMatch(
+      /\.switch-track\s*\{[^}]*border:\s*1px solid var\(--border-field\)[^}]*background:\s*var\(--surface-subtle\)/
+    );
+    expect(pricingSourcesSvelte).toMatch(/\.switch-knob\s*\{[^}]*background:\s*var\(--foreground-muted\)/);
+    expect(pricingSourcesSvelte).toMatch(/\.switch-track\.checked\s*\{[^}]*background:\s*var\(--foreground\)/);
+    expect(pricingSourcesSvelte).toMatch(
+      /\.switch-track\.checked \.switch-knob\s*\{[^}]*background:\s*var\(--surface\)/
+    );
+    expect(configurationPanelSvelte).toMatch(/<SegmentedRadioGroup[\s\S]*label="Import format"/);
+    expect(configurationPanelSvelte).not.toMatch(/\.format-toggle\b/);
+    expect(modelTagInputSvelte).toMatch(/\.suggestion\s*\{[^}]*border:\s*1px solid var\(--border-field\)/);
   });
 
   it('preserves forced-colors and focus-visible overrides', () => {
@@ -121,5 +161,8 @@ describe('semantic border token contrast', () => {
     expect(controlsCss).toMatch(/@media \(forced-colors: active\)\s*\{[\s\S]*border-color:\s*ButtonText;/);
     expect(segmentedSvelte).toMatch(/input:focus-visible \+ \.segment\s*\{[^}]*outline:\s*2px solid var\(--focus\)/);
     expect(segmentedSvelte).toMatch(/@media \(forced-colors: active\)\s*\{[\s\S]*border:\s*2px solid Highlight;/);
+    expect(pricingSourcesSvelte).toMatch(
+      /@media \(forced-colors: active\)\s*\{[\s\S]*\.switch-track\.checked\s*\{[^}]*border-color:\s*Highlight;/
+    );
   });
 });

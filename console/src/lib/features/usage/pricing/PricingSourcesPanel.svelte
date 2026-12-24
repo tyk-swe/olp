@@ -531,11 +531,7 @@
   }
   .sync-field :global(.sync-select) {
     min-width: 10.5rem;
-    padding: 0.375rem 0.625rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-control, 0.5rem);
-    background: var(--surface);
-    color: var(--foreground);
+    border: 1px solid var(--border-field);
     font-size: var(--text-body-sm);
   }
   .auto-publish-control {
@@ -558,17 +554,21 @@
     position: relative;
     display: inline-flex;
     flex-shrink: 0;
+    align-items: center;
     width: 2.25rem;
     height: 1.25rem;
     margin-top: 0.125rem;
     padding: 0.125rem;
-    border: 0;
+    border: 1px solid var(--border-field);
     border-radius: 9999px;
-    background: var(--border);
+    background: var(--surface-subtle);
     cursor: pointer;
-    transition: background-color 150ms ease;
+    transition:
+      background-color 150ms ease,
+      border-color 150ms ease;
   }
   .switch-track.checked {
+    border-color: var(--foreground);
     background: var(--foreground);
   }
   .switch-track:disabled {
@@ -576,15 +576,33 @@
     cursor: not-allowed;
   }
   .switch-knob {
-    width: 1rem;
-    height: 1rem;
+    width: 0.875rem;
+    height: 0.875rem;
     border-radius: 9999px;
-    background: var(--surface);
+    background: var(--foreground-muted);
     transform: translateX(0);
-    transition: transform 150ms ease;
+    transition:
+      transform 150ms ease,
+      background-color 150ms ease;
   }
   .switch-track.checked .switch-knob {
+    background: var(--surface);
     transform: translateX(1rem);
+  }
+  @media (forced-colors: active) {
+    .switch-track {
+      border-color: ButtonText;
+    }
+    .switch-knob {
+      background: ButtonText;
+    }
+    .switch-track.checked {
+      border-color: Highlight;
+      background: Highlight;
+    }
+    .switch-track.checked .switch-knob {
+      background: HighlightText;
+    }
   }
   .sync-meta-actions {
     display: flex;
