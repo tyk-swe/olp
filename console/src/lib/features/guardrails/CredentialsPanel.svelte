@@ -5,6 +5,7 @@
   import InputField from '#lib/components/InputField.svelte';
   import KeyValueField from '#lib/components/KeyValueField.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
+  import { SECRETS } from '#lib/copy/glossary.js';
   import SelectField from '#lib/components/SelectField.svelte';
   import { untrack } from 'svelte';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
@@ -96,7 +97,7 @@
               small
               danger
               label="Delete unused credential"
-              description={`Delete ${value.name} and its sealed secret. Credentials referenced by retained revisions cannot be deleted.`}
+              description={`Delete ${value.name} and its ${SECRETS.encryptedSecretNoun}. Credentials referenced by retained revisions cannot be deleted.`}
               identity={value.id}
               run={(requestId) => deleteCredential(value, requestId)}
               done={async () => {

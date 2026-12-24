@@ -8,6 +8,7 @@
   import InputField from '#lib/components/InputField.svelte';
   import KeyValueField from '#lib/components/KeyValueField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
+  import { FIELDS, SECRETS, SECTION_COPY } from '#lib/copy/glossary.js';
   import { untrack } from 'svelte';
   import { useQueryClient } from '@tanstack/svelte-query';
   import type { useMutation } from '#lib/editing/action.svelte.js';
@@ -110,7 +111,12 @@
   }
 </script>
 
-<Dialog title={editingSink ? 'Edit sink' : 'New telemetry sink'} placement="side" canClose={closeRequested} {onClose}>
+<Dialog
+  title={editingSink ? SECTION_COPY.telemetryExports.editDialogTitle : SECTION_COPY.telemetryExports.createDialogTitle}
+  placement="side"
+  canClose={closeRequested}
+  {onClose}
+>
   {#snippet children(close)}
     <form novalidate onsubmit={submit}>
       <fieldset disabled={action.busy}>
@@ -207,14 +213,14 @@
               label="Credential fields"
               jsonLabel="Credential JSON"
               hint={editingSink
-                ? 'Optional replacement; leave blank to keep the current credential.'
-                : 'Optional sealed credential fields.'}
+                ? `${SECRETS.credentialJsonReplacePlaceholder}. ${SECRETS.writeOnlyHint}`
+                : SECRETS.writeOnlyHint}
               keyPlaceholder="token"
               valuePlaceholder="Enter secret value"
               template={'{\n  "token": ""\n}'}
               jsonPlaceholder={editingSink
-                ? 'Optional replacement, blank keeps the current one'
-                : 'Optional sealed credential object'}
+                ? SECRETS.credentialJsonReplacePlaceholder
+                : SECRETS.credentialJsonPlaceholder}
               error={action.fieldErrors.credential}
               bind:value={draft.credential}
             />
@@ -224,22 +230,23 @@
           {/if}
           {#if draft.delivery.format === 'csv_gzip'}
             <SelectField
-              label="FOCUS cost basis"
+              label={FIELDS.focusCostBasis.label}
               options={costBasisOptions}
               disabled={!!editingSink}
-              hint={editingSink ? 'Cost basis cannot change after creation.' : undefined}
+              hint={editingSink ? FIELDS.focusCostBasis.lockedHint : FIELDS.focusCostBasis.hint}
               bind:value={draft.delivery.focusCostBasis}
             />
             <InputField
-              label="FOCUS start date"
+              label={FIELDS.focusStartDate.label}
               type="date"
-              hint="Optional; must be within retained window."
+              hint={FIELDS.focusStartDate.hint}
               bind:value={draft.delivery.focusStartDate}
             />
           {:else if draft.delivery.format === 'cloudevents'}
             <InputField
-              label="CloudEvents source"
-              placeholder="https://example.com/olp"
+              label={FIELDS.cloudEventsSource.label}
+              placeholder={FIELDS.cloudEventsSource.placeholder}
+              hint={FIELDS.cloudEventsSource.hint}
               bind:value={draft.delivery.ceSource}
             />
           {:else if draft.delivery.format === 'stripe'}

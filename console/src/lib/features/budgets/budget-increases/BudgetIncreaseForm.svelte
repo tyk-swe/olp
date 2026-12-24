@@ -4,6 +4,7 @@
   import FormField from '#lib/components/FormField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import InputField from '#lib/components/InputField.svelte';
+  import { FIELDS } from '#lib/copy/glossary.js';
   import type { EntitySource } from '#lib/components/entityOptions.js';
   import type { FieldErrors } from '#lib/editing/validation.js';
   import type { IncreaseInput } from './api';
@@ -70,9 +71,9 @@
           required
         />{/if}
       {#if draft.kind === 'key_end_user' || draft.kind === 'project_end_user'}<InputField
-          label="End-user digest"
+          label={FIELDS.endUserHash.label}
           error={errors.digest}
-          hint="Use digest from end-user lookup."
+          hint={FIELDS.endUserHash.hint}
           required
           bind:value={draft.digest}
         />{/if}

@@ -6,6 +6,7 @@
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
+  import { FIELDS } from '#lib/copy/glossary.js';
   import { untrack } from 'svelte';
   import { useQueryClient } from '@tanstack/svelte-query';
   import type { useMutation } from '#lib/editing/action.svelte.js';
@@ -228,8 +229,9 @@
           </fieldset>
           <InputField label="Key IDs" placeholder="Optional comma-separated UUIDs" bind:value={draft.keyIds} />
           <InputField
-            label="End-user digests"
-            placeholder="Optional comma-separated digests"
+            label={FIELDS.endUserHashes.label}
+            placeholder={FIELDS.endUserHashes.placeholder}
+            hint={FIELDS.endUserHashes.hint}
             bind:value={draft.endUsers}
           />
           <InputField
