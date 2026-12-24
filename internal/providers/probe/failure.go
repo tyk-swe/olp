@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/tyk-swe/olp/internal/domain/protocols/openai"
 	"github.com/tyk-swe/olp/internal/platform/egress"
 	"github.com/tyk-swe/olp/internal/platform/upstream"
 )
@@ -66,8 +65,8 @@ func Classify(err error) *Failure {
 
 func statusError(t Target, status int, body []byte) *Failure {
 	transport := t.Connection.Transport()
-	status, body = transport.Rejection(status, body)
-	evidence := upstream.Evidence{Status: status, Error: openai.ParseErrorBody(body)}
+	status, stated := transport.Rejection(status, nil, body)
+	evidence := upstream.Evidence{Status: status, Error: stated}
 	class := upstream.Classifier{Declared: transport.Classification()}.Classify(evidence).Class
 	switch {
 	case class == upstream.Credential && status == http.StatusForbidden:
