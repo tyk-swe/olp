@@ -258,14 +258,89 @@
   },
   "components": {
     "schemas": {
+      "AppliedRoutingCommitment": {
+        "description": "Provisioned capacity agreement pinned on the attempt's routing policy.",
+        "properties": {
+          "amount": {
+            "description": "The commitment amount, a positive decimal string.",
+            "pattern": "^[0-9]+(\\.[0-9]+)?$",
+            "type": "string"
+          },
+          "effective_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ends_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "period": {
+            "description": "The UTC calendar period the amount covers.",
+            "enum": [
+              "hour",
+              "day",
+              "month"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "amount",
+          "period"
+        ],
+        "type": "object"
+      },
       "AppliedRoutingPolicy": {
         "properties": {
+          "commitment": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/AppliedRoutingCommitment"
+              }
+            ]
+          },
+          "commitment_pinned": {
+            "type": "boolean"
+          },
           "digest": {
             "description": "SHA-256 of the effective policy inputs; request preferences are never persisted.",
             "type": "string"
           },
+          "discount_id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "discount_pinned": {
+            "type": "boolean"
+          },
           "pricing_pinned": {
             "type": "boolean"
+          },
+          "rate_card_pinned": {
+            "type": "boolean"
+          },
+          "rate_card_revision_id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "strategy": {
             "$ref": "./shared.json#/components/schemas/RoutingStrategy"
@@ -621,6 +696,13 @@
             ],
             "format": "int64",
             "description": "Verified generation/grader invocation count for deferred per-model usage."
+          },
+          "guardrail_decisions": {
+            "type": "array",
+            "items": {
+              "$ref": "./shared.json#/components/schemas/GuardrailEvidence"
+            },
+            "maxItems": 512
           }
         },
         "required": [
@@ -746,10 +828,36 @@
           },
           "prompt": {
             "$ref": "#/components/schemas/PromptAttemptReference"
+          },
+          "baseline": {
+            "$ref": "#/components/schemas/AttemptRoutingBaseline"
           }
         },
         "required": [
           "provider_revision_id"
+        ],
+        "type": "object"
+      },
+      "AttemptRoutingBaseline": {
+        "description": "Baseline provider target recorded alongside a comparison or shadow attempt.",
+        "properties": {
+          "provider_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "upstream_model": {
+            "type": "string"
+          },
+          "vendor_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "provider_id",
+          "upstream_model"
         ],
         "type": "object"
       },
