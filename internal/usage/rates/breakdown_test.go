@@ -16,7 +16,7 @@ func TestApplyMarkupKeepsFullQuotedCharge(t *testing.T) {
 
 func TestEvaluatePriceForValidMediaUnits(t *testing.T) {
 	t.Parallel()
-	price := Price{UnitPrice: rate("2")}
+	price := Price{UnitPrice: new("2")}
 	discount, err := NewRoutingDiscount(RoutingDiscount{Multiplier: "0.75"})
 	if err != nil {
 		t.Fatal(err)
@@ -36,7 +36,7 @@ func TestEvaluatePriceForValidMediaUnits(t *testing.T) {
 			if _, err := usage.ValidateUsage(&u, 0); err != nil {
 				t.Fatal(err)
 			}
-			got := EvaluatePrice(&price, u, settledAt, true, rate("0.75"))
+			got := EvaluatePrice(&price, u, settledAt, true, new("0.75"))
 			if !got.Complete || got.ListCost.String() != tc.list || got.Cost.String() != tc.contracted {
 				t.Errorf("quote = %s list, %s contracted, complete = %v, want %s list and %s contracted",
 					got.ListCost, got.Cost, got.Complete, tc.list, tc.contracted)

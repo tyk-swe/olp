@@ -17,11 +17,9 @@ import (
 	"github.com/tyk-swe/olp/internal/platform/metric"
 )
 
-func strPtr(s string) *string { return &s }
-
 func validSettings() Settings {
 	return Settings{
-		ProjectID:   strPtr(ids.New()),
+		ProjectID:   new(ids.New()),
 		SampleRatio: "0.25",
 		Include:     []Include{Input, Output},
 		Redact:      []string{"pii_email"},
@@ -40,7 +38,7 @@ func TestSettingsValidateBoundaries(t *testing.T) {
 
 	routeOnly := validSettings()
 	routeOnly.ProjectID = nil
-	routeOnly.Route = strPtr("team-chat")
+	routeOnly.Route = new("team-chat")
 	if err := routeOnly.Validate(); err != nil {
 		t.Fatalf("route-scoped settings rejected: %v", err)
 	}
@@ -90,8 +88,8 @@ func TestSettingsValidateBoundaries(t *testing.T) {
 func TestSettingsMatchesSelectors(t *testing.T) {
 	t.Parallel()
 	s := Settings{
-		ProjectID: strPtr("proj-a"),
-		Route:     strPtr("route-a"),
+		ProjectID: new("proj-a"),
+		Route:     new("route-a"),
 		KeyIDs:    []string{"key-1", "key-2"},
 		EndUsers:  []string{"user-1"},
 	}
@@ -110,7 +108,7 @@ func TestSettingsMatchesSelectors(t *testing.T) {
 	if s.matches("proj-a", "route-a", "key-1", "user-2") {
 		t.Error("unlisted end user accepted")
 	}
-	wildcard := Settings{ProjectID: strPtr("proj-a")}
+	wildcard := Settings{ProjectID: new("proj-a")}
 	if !wildcard.matches("proj-a", "any-route", "any-key", "any-user") {
 		t.Error("unrestricted selectors did not match")
 	}
