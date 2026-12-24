@@ -166,3 +166,20 @@ func TestBulkTransitionDecision(t *testing.T) {
 		})
 	}
 }
+
+func TestBulkAuditAction(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		action string
+		want   string
+	}{
+		{"pause", pauseKey.event},
+		{"resume", resumeKey.event},
+		{"revoke", auditActionRevoke},
+	}
+	for _, tc := range cases {
+		if got := bulkAuditAction(tc.action); got != tc.want {
+			t.Errorf("bulkAuditAction(%q) = %q, want %q", tc.action, got, tc.want)
+		}
+	}
+}

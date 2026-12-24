@@ -286,12 +286,7 @@ func (s *Server) snapshot() (*release.Release, *routing.View, *apiError) {
 }
 
 func currentToolsetRevision(snapshot *routing.View, toolsetID, project string) (string, bool) {
-	for _, revision := range snapshot.AgentPublications() {
-		if revision.PublicationID == toolsetID && revision.Kind == "toolset" && revision.ProjectID == project && revision.Current {
-			return revision.ID, true
-		}
-	}
-	return "", false
+	return snapshot.CurrentAgentPublicationID(project, "toolset", toolsetID)
 }
 
 func (s *Server) resolveToolset(authority keyauthority.Authority, snapshot *routing.View, toolsetID string) (resolvedToolset, *apiError) {

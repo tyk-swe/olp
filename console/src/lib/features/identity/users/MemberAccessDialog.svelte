@@ -1,5 +1,6 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
+  import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import { untrack } from 'svelte';
   import Dialog from '#lib/components/Dialog.svelte';
   import { useAction } from '#lib/editing/action.svelte.js';
@@ -9,10 +10,15 @@
 
   let {
     user,
+    error,
     onSave,
     onClose
-  }: { user: User; onSave: (patch: Pick<User, 'role' | 'access_scope'>) => Promise<boolean>; onClose: () => void } =
-    $props();
+  }: {
+    user: User;
+    error?: string;
+    onSave: (patch: Pick<User, 'role' | 'access_scope'>) => Promise<boolean>;
+    onClose: () => void;
+  } = $props();
   const accessScopes = Object.keys(SCOPE_DETAILS) as User['access_scope'][];
 
   let role = $state(untrack(() => user.role));
@@ -67,6 +73,7 @@
           </label>
         {/each}
       </fieldset>
+      <FormErrorSummary message={error || saveAction.error} flush />
       <div class="form-actions">
         <Button onclick={close}>Cancel</Button>
         <Button variant="primary" type="submit" disabled={!dirty || saveAction.busy} aria-busy={saveAction.busy}>

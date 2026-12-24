@@ -1,4 +1,4 @@
-import { flushSync } from 'svelte';
+import { flushSync, tick } from 'svelte';
 import { expect, it, vi } from 'vitest';
 import { personOptions } from '#lib/domain/users/api.js';
 import { json, serve } from '#lib/session/test/transport.js';
@@ -6,6 +6,7 @@ import { eventually } from '#test/eventually.js';
 import { clickButton, mountWithState, setFieldValue } from '#test/mount.js';
 import { staticOptions } from './entityOptions.js';
 import EntityPicker from './EntityPicker.svelte';
+import entityPickerSource from './EntityPicker.svelte?raw';
 
 const dana = {
   id: '00000000-0000-4000-8000-000000000002',
@@ -205,4 +206,182 @@ it('falls back silently to manual ID input when the role lacks list permission',
   await eventually(() => expect(target.querySelector('input#probe.mono')).not.toBeNull());
   expect(target.querySelector('[role="combobox"]')).toBeNull();
   expect(target.querySelector('[role="alert"]')).toBeNull();
+});
+
+it('keeps the popover open on Tab so keyboard users can reach Clear and Paste an ID instead, then closes on focusout outside', async () => {
+  const { target } = render(['access_read'], { value: dana.id });
+  const outsideButton = document.createElement('button');
+  outsideButton.textContent = 'Outside';
+  document.body.append(outsideButton);
+
+  try {
+    const input = await eventually(() => {
+      const found = target.querySelector<HTMLInputElement>('input#probe[role="combobox"]');
+      expect(found).not.toBeNull();
+      expect(found?.getAttribute('aria-busy')).toBeNull();
+      return found!;
+    });
+
+    input.focus();
+    flushSync();
+    expect(input.getAttribute('aria-expanded')).toBe('true');
+
+    const clearButton = target.querySelector<HTMLButtonElement>('button[aria-label="Clear selection"]')!;
+    const manualButton = [...target.querySelectorAll<HTMLButtonElement>('button')].find(
+      (btn) => btn.textContent?.trim() === 'Paste an ID instead'
+    )!;
+    expect(clearButton).not.toBeNull();
+    expect(manualButton).not.toBeNull();
+
+    // Pressing Tab does not synchronously close the dropdown
+    key(input, 'Tab');
+    expect(input.getAttribute('aria-expanded')).toBe('true');
+
+    // Moving focus to Clear button and then Paste an ID instead keeps popover open
+    input.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: clearButton }));
+    clearButton.focus();
+    flushSync();
+    expect(input.getAttribute('aria-expanded')).toBe('true');
+
+    clearButton.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: manualButton }));
+    manualButton.focus();
+    flushSync();
+    expect(input.getAttribute('aria-expanded')).toBe('true');
+
+    // Moving focus outside .entity-picker closes the popover
+    manualButton.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: outsideButton }));
+    outsideButton.focus();
+    flushSync();
+    expect(input.getAttribute('aria-expanded')).toBe('false');
+    expect(target.querySelector('[role="listbox"]')).toBeNull();
+  } finally {
+    outsideButton.remove();
+  }
+});
+
+it('restores focus when toggling manual ID mode (input and textarea) and when pressing Escape from inside the picker', async () => {
+  const { target } = render(['access_read']);
+
+  const input = await eventually(() => {
+    const found = target.querySelector<HTMLInputElement>('input#probe[role="combobox"]');
+    expect(found).not.toBeNull();
+    expect(found?.getAttribute('aria-busy')).toBeNull();
+    return found!;
+  });
+
+  // Escape from Paste an ID instead closes the popover and returns focus to combobox input without reopening
+  key(input, 'ArrowDown');
+  const manualButton = [...target.querySelectorAll<HTMLButtonElement>('button')].find(
+    (btn) => btn.textContent?.trim() === 'Paste an ID instead'
+  )!;
+  manualButton.focus();
+  key(manualButton, 'Escape');
+  expect(input.getAttribute('aria-expanded')).toBe('false');
+  expect(document.activeElement).toBe(input);
+
+  // Activating Paste an ID instead focuses the manual input
+  key(input, 'ArrowDown');
+  clickButton(target, 'Paste an ID instead');
+  await tick();
+  const manualInput = target.querySelector<HTMLInputElement>('input#probe.mono');
+  expect(manualInput).not.toBeNull();
+  expect(document.activeElement).toBe(manualInput);
+
+  // Activating Choose from list returns focus to the combobox input without reopening
+  clickButton(target, 'Choose from list');
+  await tick();
+  const restoredInput = target.querySelector<HTMLInputElement>('input#probe[role="combobox"]');
+  expect(restoredInput).not.toBeNull();
+  expect(document.activeElement).toBe(restoredInput);
+  expect(restoredInput?.getAttribute('aria-expanded')).toBe('false');
+
+  // Multi-select newline delimiter focuses the manual textarea
+  const multiSource = staticOptions(() => [{ value: 'route-a', label: 'support-chat' }]);
+  const { target: multiTarget } = render([], {
+    id: 'multi-probe',
+    source: multiSource,
+    multiple: true,
+    delimiter: '\n',
+    emptyLabel: 'Choose routes'
+  });
+  const multiInput = multiTarget.querySelector<HTMLInputElement>('input#multi-probe[role="combobox"]')!;
+  key(multiInput, 'ArrowDown');
+  clickButton(multiTarget, 'Paste an ID instead');
+  await tick();
+  const manualTextarea = multiTarget.querySelector<HTMLTextAreaElement>('textarea#multi-probe.mono');
+  expect(manualTextarea).not.toBeNull();
+  expect(document.activeElement).toBe(manualTextarea);
+});
+
+it('guards aria-controls, names the listbox, and exposes list semantics on selected chips', async () => {
+  const source = staticOptions(() => [
+    { value: 'route-a', label: 'support-chat', detail: 'Support' },
+    { value: 'route-b', label: 'billing-ops', detail: 'Billing' }
+  ]);
+  const { target } = render([], { source, multiple: true, emptyLabel: 'Choose routes' });
+
+  const input = target.querySelector<HTMLInputElement>('input#probe[role="combobox"]')!;
+  expect(input.getAttribute('aria-expanded')).toBe('false');
+  expect(input.getAttribute('aria-controls')).toBeNull();
+
+  key(input, 'ArrowDown');
+  const listbox = target.querySelector<HTMLUListElement>('ul[role="listbox"]');
+  expect(listbox).not.toBeNull();
+  expect(listbox?.getAttribute('tabindex')).toBe('-1');
+  expect(input.getAttribute('aria-controls')).toBe('probe-listbox');
+  expect(listbox?.getAttribute('aria-label')).toBe('Choose routes');
+
+  key(input, 'Enter');
+  const chipList = target.querySelector('.chip-list');
+  expect(chipList?.getAttribute('role')).toBe('list');
+  expect(chipList?.getAttribute('aria-label')).toBe('Selected items');
+  const chips = [...target.querySelectorAll('.chip')];
+  expect(chips).toHaveLength(1);
+  expect(chips[0].getAttribute('role')).toBe('listitem');
+
+  // Empty emptyLabel falls back to 'Options'
+  const { target: fallbackTarget } = render([], { id: 'fallback-probe', source, emptyLabel: '' });
+  const fallbackInput = fallbackTarget.querySelector<HTMLInputElement>('input#fallback-probe[role="combobox"]')!;
+  key(fallbackInput, 'ArrowDown');
+  expect(fallbackTarget.querySelector('ul[role="listbox"]')?.getAttribute('aria-label')).toBe('Options');
+});
+
+it('scrolls the active option into view on ArrowDown and ArrowUp', async () => {
+  const scrollIntoView = vi.fn();
+  const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
+  HTMLElement.prototype.scrollIntoView = scrollIntoView;
+
+  try {
+    const source = staticOptions(() => [
+      { value: 'opt-1', label: 'Option 1' },
+      { value: 'opt-2', label: 'Option 2' },
+      { value: 'opt-3', label: 'Option 3' }
+    ]);
+    const { target } = render([], { source, emptyLabel: 'Choose option' });
+    const input = target.querySelector<HTMLInputElement>('input#probe[role="combobox"]')!;
+
+    key(input, 'ArrowDown');
+    await tick();
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' });
+    expect(scrollIntoView.mock.contexts.at(-1)).toBe(target.querySelector('#probe-opt-0'));
+
+    scrollIntoView.mockClear();
+    key(input, 'ArrowDown');
+    expect(scrollIntoView).toHaveBeenCalledExactlyOnceWith({ block: 'nearest' });
+    expect(scrollIntoView.mock.contexts[0]).toBe(target.querySelector('#probe-opt-1'));
+
+    scrollIntoView.mockClear();
+    key(input, 'ArrowUp');
+    expect(scrollIntoView).toHaveBeenCalledExactlyOnceWith({ block: 'nearest' });
+    expect(scrollIntoView.mock.contexts[0]).toBe(target.querySelector('#probe-opt-0'));
+  } finally {
+    HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
+  }
+});
+
+it('defines forced-colors highlight outlines and listbox scroll padding', () => {
+  expect(entityPickerSource).toMatch(/\.picker-listbox\s*\{[^}]*scroll-padding-block:/s);
+  expect(entityPickerSource).toMatch(
+    /@media\s*\(forced-colors:\s*active\)\s*\{[^}]*\.combobox-shell\.is-multiple:focus-within[^}]*\.picker-option\.is-active[^}]*outline:\s*2px solid Highlight;\s*outline-offset:\s*-2px;/s
+  );
 });

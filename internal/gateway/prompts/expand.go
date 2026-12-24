@@ -89,16 +89,10 @@ func (scope Scope) route(doc oif.Document, family wire.Format, pathModel string,
 }
 
 func (scope Scope) revision(route routing.Route, publication string, chosen selection) (agent.Revision, bool) {
-	for _, revision := range scope.Snapshot.AgentPublications() {
-		if revision.Kind != "prompt" || revision.PublicationID != publication || route.ProjectID == nil || revision.ProjectID != *route.ProjectID || revision.Definition.Prompt == nil {
-			continue
-		}
-		if chosen.RevisionID != "" && revision.ID != chosen.RevisionID || chosen.Label != "" && !slices.Contains(revision.Labels, chosen.Label) {
-			continue
-		}
-		return revision, true
+	if route.ProjectID == nil {
+		return agent.Revision{}, false
 	}
-	return agent.Revision{}, false
+	return scope.Snapshot.FindPromptPublication(*route.ProjectID, publication, chosen.RevisionID, chosen.Label)
 }
 
 func (ref reference) replace(doc oif.Document, family wire.Format, rendered []prompts.Message, parameters *prompts.Parameters) (oif.Document, error) {

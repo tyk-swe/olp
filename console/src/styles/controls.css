@@ -100,10 +100,6 @@
   transition: transform var(--duration-press) var(--ease-out);
 }
 
-.text-button.danger {
-  color: var(--danger);
-}
-
 .action-link {
   display: inline-flex;
   min-height: 1.625rem;
@@ -138,10 +134,6 @@
 
   .button-danger:hover:not(:disabled, [aria-disabled='true']) {
     background: color-mix(in srgb, var(--danger) 18%, var(--surface));
-  }
-
-  .text-button.danger:hover:not(:disabled) {
-    background: var(--danger-soft);
   }
 
   .button-quiet:hover:not(:disabled, [aria-disabled='true']) {

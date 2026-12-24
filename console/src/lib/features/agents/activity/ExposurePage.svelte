@@ -1,9 +1,11 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
+  import EntityName from '#lib/components/EntityName.svelte';
   import EntityPicker from '#lib/components/EntityPicker.svelte';
   import FormField from '#lib/components/FormField.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
   import { SECTION_COPY, SECTIONS } from '#lib/copy/glossary.js';
+  import { apiKeyLookup } from '#lib/domain/entityLookup.svelte.js';
   import { apiKeyOptions } from '#lib/domain/options.js';
   import { emptyCursorHistory, resetCursor } from '#lib/listing/pagination.js';
   import { createQuery, keepPreviousData } from '@tanstack/svelte-query';
@@ -14,6 +16,7 @@
   let key = $state('');
   let filter = $state('');
   const pagination = $state(emptyCursorHistory());
+  const apiKeys = apiKeyLookup();
   const exposure = createQuery(() => ({
     queryKey: agentKeys.exposures(filter, pagination.cursor),
     queryFn: ({ signal }) => listExposures(filter, pagination.cursor, signal),
@@ -62,7 +65,7 @@
 >
   {#snippet row(value)}
     <td>
-      <code>{value.id}</code><br /><code>{value.api_key_id}</code>
+      <code>{value.id}</code><br /><EntityName id={value.api_key_id} lookup={apiKeys} />
     </td>
     <td>{stateTitle(value.state)}</td>
     <td>{value.currency}</td>

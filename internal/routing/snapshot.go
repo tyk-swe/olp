@@ -210,6 +210,7 @@ type Snapshot struct {
 }
 
 type compiledArtifacts struct {
+	agentPublications    *agentPublicationIndex
 	guardrailIndex       *guardrails.Index
 	mcpTools             map[string]MCPToolsetResolution
 	guardrailEngines     map[string]guardrails.Engines
@@ -349,6 +350,7 @@ func (s *Snapshot) compile(retained bool) error {
 	if err := next.compileCodeMode(); err != nil {
 		return err
 	}
+	next.compileAgentPublications()
 	next.compileMCP()
 	for _, route := range next.Routes {
 		if route.MaxBodyBytes != nil {

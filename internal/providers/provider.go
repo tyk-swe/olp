@@ -1,7 +1,9 @@
 package providers
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"maps"
 	"net/http"
 	"strings"
@@ -11,6 +13,9 @@ import (
 	"github.com/tyk-swe/olp/internal/access"
 	"github.com/tyk-swe/olp/internal/access/authz"
 	"github.com/tyk-swe/olp/internal/access/httpkit"
+	"github.com/tyk-swe/olp/internal/connectors"
+	"github.com/tyk-swe/olp/internal/connectors/transport"
+	"github.com/tyk-swe/olp/internal/domain/network"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/platform/database"
 	"github.com/tyk-swe/olp/internal/platform/secrets"
@@ -116,6 +121,96 @@ func (s *Drafts) detailReply(ctx context.Context, q database.Queryer, id string)
 	return httpkit.Detail(d, d.ETag), nil
 }
 
+const listSummaryQuery = "WITH page AS (" +
+	"SELECT p.id,p.name,p.kind,p.state,p.etag,p.draft_dirty,p.active_revision," +
+	"p.last_probe_at,p.last_probe_status,p.created_by,p.created_at,p.updated_at,p.project_id," +
+	"p.configuration->'options'->>'vendor_id' AS vendor_id," +
+	"COALESCE(p.configuration->>'auth_mode','') AS auth_mode," +
+	"COALESCE(p.configuration->>'endpoint','') AS endpoint," +
+	"COALESCE(p.configuration->>'profile_id','') AS profile_id," +
+	"COALESCE(p.configuration->>'cloud_region','') AS cloud_region," +
+	"COALESCE(p.configuration->>'cloud_project','') AS cloud_project," +
+	"p.configuration->'options'->'network' AS network" +
+	" FROM olp.providers p" +
+	" WHERE p.id<$1 AND ($2='' OR p.name ILIKE '%'||$2||'%') AND ($3 OR p.project_id=ANY($4::uuid[]))" +
+	" ORDER BY p.id DESC LIMIT $5" +
+	") SELECT p.id::text,p.name,p.kind,p.state,p.etag::text,p.draft_dirty,p.active_revision," +
+	"p.last_probe_at,p.last_probe_status,p.created_at,p.updated_at,p.project_id::text," +
+	"pr.name,u.email," +
+	"COALESCE(pm.model_count,0),COALESCE(pm.enabled_model_count,0),COALESCE(pm.capability_count,0),COALESCE(pm.certified_capability_count,0)," +
+	"EXISTS(SELECT 1 FROM olp.provider_slots available JOIN olp.provider_credentials secret ON secret.id=available.credential_id WHERE available.provider_id=p.id AND available.enabled AND secret.revoked_at IS NULL)," +
+	"p.vendor_id,p.auth_mode,p.endpoint,p.profile_id,p.cloud_region,p.cloud_project,p.network" +
+	" FROM page p JOIN olp.users u ON u.id=p.created_by LEFT JOIN olp.projects pr ON pr.id=p.project_id" +
+	" LEFT JOIN LATERAL (SELECT count(*) AS model_count,count(*) FILTER (WHERE m.enabled) AS enabled_model_count," +
+	"COALESCE(sum(jsonb_array_length(m.capabilities)),0)::bigint AS capability_count," +
+	"COALESCE(sum((SELECT count(*) FROM jsonb_array_elements(m.capabilities) c WHERE c->>'source'='certified')),0)::bigint AS certified_capability_count" +
+	" FROM olp.provider_models m WHERE m.provider_id=p.id) pm ON true" +
+	" ORDER BY p.id DESC"
+
+// ListSummaryQuery returns the SQL query executed by GET /api/v1/providers.
+func ListSummaryQuery() string {
+	return listSummaryQuery
+}
+
+func (s *Drafts) scanSummary(row pgx.Row) (providerSummary, error) {
+	var summary providerSummary
+	var usableCredential bool
+	var vendorID *string
+	var authMode, endpoint, profileID, cloudRegion, cloudProject string
+	var networkRaw []byte
+	err := row.Scan(
+		&summary.ID, &summary.Name, &summary.Kind, &summary.State, &summary.ETag, &summary.PendingActivation, &summary.ActiveRevision,
+		&summary.LastProbeAt, &summary.LastProbeStatus, &summary.CreatedAt, &summary.UpdatedAt, &summary.ProjectID,
+		&summary.ProjectName, &summary.CreatedByEmail,
+		&summary.ModelCount, &summary.EnabledModelCount, &summary.CapabilityCount, &summary.CertifiedCapabilityCount,
+		&usableCredential, &vendorID, &authMode, &endpoint, &profileID, &cloudRegion, &cloudProject, &networkRaw,
+	)
+	if err != nil {
+		return providerSummary{}, err
+	}
+	kind := connectors.Kind(summary.Kind)
+	summary.VendorID = connection.DefaultVendor(kind, vendorID)
+	summary.CreatedAt, summary.UpdatedAt = summary.CreatedAt.UTC(), summary.UpdatedAt.UTC()
+	ready, err := s.summaryConnectorReady(kind, connectors.AuthMode(authMode), endpoint, profileID, cloudRegion, cloudProject, networkRaw, usableCredential)
+	if err != nil {
+		return providerSummary{}, err
+	}
+	summary.ConnectorReady = ready
+	return summary, nil
+}
+
+func (s *Drafts) summaryConnectorReady(kind connectors.Kind, authMode connectors.AuthMode, endpoint, profileID, cloudRegion, cloudProject string, networkRaw []byte, usableCredential bool) (bool, error) {
+	var netOpts *network.Options
+	if trimmed := bytes.TrimSpace(networkRaw); len(trimmed) > 0 && !bytes.Equal(trimmed, []byte("null")) {
+		var decoded network.Options
+		if err := json.Unmarshal(trimmed, &decoded); err != nil {
+			return false, err
+		}
+		netOpts = &decoded
+	}
+	if connectors.SecretRequired(authMode) && !usableCredential {
+		return false, nil
+	}
+	if err := s.egress.ValidateConnection(netOpts); err != nil {
+		return false, nil
+	}
+	if endpoint == "" {
+		resolvedProfile, _ := connectors.ProfileDefaults(kind, profileID, "")
+		endpoint = transport.Endpoints().DefaultProfileEndpoint(kind, resolvedProfile, cloudRegion, cloudProject)
+	}
+	u, err := s.egress.ValidateEndpoint(endpoint)
+	if err != nil {
+		return false, nil
+	}
+	if kind == connectors.KindVertexAI {
+		cfg := connectors.Config{Kind: kind, ProfileID: profileID, Endpoint: endpoint, CloudRegion: cloudRegion, CloudProject: cloudProject}
+		if !cfg.VertexDestination(u) {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
 func (s *Drafts) providers(r *http.Request, principal authz.Principal) (httpkit.Reply, error) {
 	page, err := httpkit.Page(r)
 	if err != nil {
@@ -125,18 +220,18 @@ func (s *Drafts) providers(r *http.Request, principal authz.Principal) (httpkit.
 	if len(search) > 100 {
 		return httpkit.Reply{}, problem.Invalid("search", "Use at most 100 characters.")
 	}
-	rows, err := s.access.Pool.Query(r.Context(), detailQuery+" WHERE p.id<$1 AND ($2='' OR p.name ILIKE '%'||$2||'%') AND ($3 OR p.project_id=ANY($4::uuid[])) ORDER BY p.id DESC LIMIT $5", page.Before, search, principal.AllProjects, principal.ProjectIDs(), page.Limit+1)
+	rows, err := s.access.Pool.Query(r.Context(), listSummaryQuery, page.Before, search, principal.AllProjects, principal.ProjectIDs(), page.Limit+1)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
 	defer rows.Close()
 	var items []providerSummary
 	for rows.Next() {
-		d, err := s.scanDetail(rows)
+		summary, err := s.scanSummary(rows)
 		if err != nil {
 			return httpkit.Reply{}, err
 		}
-		items = append(items, d.providerSummary)
+		items = append(items, summary)
 	}
 	if err = rows.Err(); err != nil {
 		return httpkit.Reply{}, err
