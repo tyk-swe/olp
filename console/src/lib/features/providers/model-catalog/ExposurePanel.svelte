@@ -3,14 +3,14 @@
   import CheckField from '#lib/components/CheckField.svelte';
   import FormActions from '#lib/components/FormActions.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
-  import Callout from '#lib/components/Callout.svelte';
+  import QueryError from '#lib/components/QueryError.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import { useAction } from '#lib/editing/action.svelte.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
   import type { components } from '#lib/management/schema.js';
   import { apiClient } from '#lib/session/client.js';
-  import { errorMessage, ifMatch, unwrap } from '#lib/management/http.js';
+  import { ifMatch, unwrap } from '#lib/management/http.js';
   import { catalogKeys } from '#lib/domain/routes/api.js';
 
   type Exposure = components['schemas']['RouteCatalogExposureResponse'];
@@ -71,9 +71,7 @@
 
 <section class="card stack-card" aria-label="Catalog disclosure">
   <h2>Catalog disclosure</h2>
-  {#if exposure.isError}<Callout tone="danger">
-      {errorMessage(exposure.error)}
-    </Callout>{/if}
+  <QueryError query={exposure} onRetry={reload} />
   <FormErrorSummary message={action.error} />
 
   <form class="stack" onsubmit={save}>

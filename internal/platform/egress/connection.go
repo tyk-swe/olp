@@ -171,6 +171,8 @@ func (p Policy) ValidateConnection(options *ConnectionOptions) error {
 	return nil
 }
 
+var errStrictSocks5hUnsupported = errors.New("proxy_url scheme socks5h is unsupported in strict egress mode because remote proxy DNS is disabled; use socks5:// instead")
+
 func (p Policy) connectionProxy(raw string) (*url.URL, error) {
 	proxy, err := url.Parse(raw)
 	if err != nil {
@@ -178,6 +180,9 @@ func (p Policy) connectionProxy(raw string) (*url.URL, error) {
 	}
 	if proxy.Scheme != "http" && proxy.Scheme != "https" && proxy.Scheme != "socks5" && proxy.Scheme != "socks5h" {
 		return nil, errors.New("proxy_url must use http, https, socks5 or socks5h")
+	}
+	if proxy.Scheme == "socks5h" && p.Strict {
+		return nil, errStrictSocks5hUnsupported
 	}
 	if proxy.Path != "" && proxy.Path != "/" || proxy.Opaque != "" {
 		return nil, errors.New("proxy_url must not contain a path")
