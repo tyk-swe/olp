@@ -153,6 +153,15 @@ func (s *API) requestFilters(r *http.Request, p authz.Principal) (reports.Reques
 	if filters.StatusCode, err = param.Status(query); err != nil {
 		return filters, err
 	}
+	if filters.StatusClass, err = param.StatusClass(query); err != nil {
+		return filters, err
+	}
+	if filters.TraceID, err = param.TraceID(query); err != nil {
+		return filters, err
+	}
+	if filters.RequestID, err = param.UUID(query, "request_id"); err != nil {
+		return filters, err
+	}
 	if filters.StartedAfter, err = param.Time(query, "started_after"); err != nil {
 		return filters, err
 	}

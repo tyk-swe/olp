@@ -1,6 +1,7 @@
 package param
 
 import (
+	"encoding/hex"
 	"net/url"
 	"strconv"
 	"strings"
@@ -76,6 +77,37 @@ func Status(query url.Values) (*int, error) {
 		return nil, problem.Fail(400, "invalid_filter", "Use an HTTP status code from 100 to 599.")
 	}
 	return &status, nil
+}
+
+// StatusClass validates the preset status filter used by the request explorer.
+func StatusClass(query url.Values) (*string, error) {
+	raw := Text(query, "status_class")
+	if raw == nil {
+		return nil, nil
+	}
+	normalized := strings.ToLower(*raw)
+	switch normalized {
+	case "errors", "2xx", "4xx", "5xx":
+		return &normalized, nil
+	default:
+		return nil, problem.Fail(400, "invalid_filter", "Use a status_class of errors, 2xx, 4xx, or 5xx.")
+	}
+}
+
+// TraceID decodes a 32-character hexadecimal W3C trace ID into its 16-byte form.
+func TraceID(query url.Values) ([]byte, error) {
+	raw := Text(query, "trace_id")
+	if raw == nil {
+		return nil, nil
+	}
+	if len(*raw) != 32 {
+		return nil, problem.Fail(400, "invalid_filter", "Use a 32-character hexadecimal trace_id.")
+	}
+	decoded, err := hex.DecodeString(*raw)
+	if err != nil || len(decoded) != 16 {
+		return nil, problem.Fail(400, "invalid_filter", "Use a 32-character hexadecimal trace_id.")
+	}
+	return decoded, nil
 }
 
 func Limit(query url.Values) (int, error) {

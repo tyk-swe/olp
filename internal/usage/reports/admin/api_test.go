@@ -99,3 +99,36 @@ func usageProblem(t *testing.T, err error) *problem.Problem {
 	}
 	return mapped
 }
+
+func TestRequestFiltersParseStatusClassTraceAndRequestID(t *testing.T) {
+	api := &API{}
+	traceHex := "0123456789abcdef0123456789abcdef"
+	reqID := "123e4567-e89b-12d3-a456-426614174000"
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/requests?status_class=5xx&trace_id="+traceHex+"&request_id="+reqID, nil)
+	filters, err := api.requestFilters(req, authz.Principal{AllProjects: true})
+	if err != nil {
+		t.Fatalf("requestFilters: %v", err)
+	}
+	if filters.StatusClass == nil || *filters.StatusClass != "5xx" {
+		t.Fatalf("status_class = %v, want 5xx", filters.StatusClass)
+	}
+	if len(filters.TraceID) != 16 || filters.TraceID[0] != 0x01 || filters.TraceID[15] != 0xef {
+		t.Fatalf("trace_id = %x, want 16 decoded bytes", filters.TraceID)
+	}
+	if filters.RequestID == nil || *filters.RequestID != reqID {
+		t.Fatalf("request_id = %v, want %s", filters.RequestID, reqID)
+	}
+
+	for _, badQuery := range []string{
+		"status_class=errors&status_code=500",
+		"status_class=unknown",
+		"trace_id=not-hex",
+		"request_id=not-a-uuid",
+	} {
+		badReq := httptest.NewRequest(http.MethodGet, "/api/v1/requests?"+badQuery, nil)
+		_, err := api.requestFilters(badReq, authz.Principal{AllProjects: true})
+		if p := usageProblem(t, err); p.Status != 400 || p.Code != "invalid_filter" {
+			t.Fatalf("query %q gave %d %s, want 400 invalid_filter", badQuery, p.Status, p.Code)
+		}
+	}
+}
