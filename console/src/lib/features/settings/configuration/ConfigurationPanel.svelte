@@ -1,5 +1,6 @@
 <script lang="ts">
   import PlanPreview from './PlanPreview.svelte';
+  import { useQueryClient } from '@tanstack/svelte-query';
   import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import CopyButton from '#lib/components/CopyButton.svelte';
@@ -9,6 +10,7 @@
   import TextareaField from '#lib/components/TextareaField.svelte';
   import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
   import { useAction, useMutation } from '#lib/editing/action.svelte.js';
+  import { guardUnsavedChanges } from '#lib/editing/unsavedChanges.js';
   import { formProblem } from '#lib/editing/validation.js';
   import { captureResult, readResult } from '#lib/editing/result.js';
   import { parseNativeJSON, stringifyNativeJSON } from '#lib/nativeJson.js';
@@ -29,9 +31,11 @@
     type LiteLLMImportWarning
   } from '#lib/features/settings/configuration/api.js';
   import { parseBindingInputs } from './bindings.js';
+  import { invalidatePostApplyQueries } from './cacheInvalidation.js';
 
   type ImportFormat = 'json' | 'litellm';
 
+  const queryClient = useQueryClient();
   const exportAction = useAction();
   const translateAction = useAction();
   const planAction = useAction();
@@ -50,6 +54,17 @@
   const applyMutation = useMutation();
   const busy = $derived(applyMutation.busy || planAction.busy || translateAction.busy);
   const error = $derived(applyMutation.error || planAction.error || translateAction.error || exportAction.error);
+  const hasSecretBindings = $derived(Object.values(secrets).some((value) => value.trim().length > 0));
+  const hasUnsavedWork = $derived(
+    applyResult !== 'staged' &&
+      (artifact.trim().length > 0 ||
+        Boolean(artifactDocument) ||
+        Boolean(plan) ||
+        hasSecretBindings ||
+        externalBindingsJSON.trim().length > 0 ||
+        codeBindingsJSON.trim().length > 0)
+  );
+  guardUnsavedChanges(() => hasUnsavedWork);
   let artifactRevision = 0;
   const captureOwner = usePrincipalLifetime(() => {
     retireArtifact();
@@ -251,10 +266,11 @@
           }
           return Promise.reject(problem);
         }),
-      (result, current) => {
+      async (result, current) => {
         if (!current() || artifactDocument !== applied) return;
         plan = result;
         applyResult = 'staged';
+        await invalidatePostApplyQueries(queryClient);
       },
       { key: 'apply', failure: (cause) => (isCurrent() && artifactDocument === applied ? errorMessage(cause) : '') }
     );

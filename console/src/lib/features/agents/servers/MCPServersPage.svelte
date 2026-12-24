@@ -1,7 +1,7 @@
 <script lang="ts">
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import CodeBlock from '#lib/components/CodeBlock.svelte';
-  import Dialog from '#lib/components/Dialog.svelte';
+  import FormDialog from '#lib/components/FormDialog.svelte';
   import Button from '#lib/components/Button.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import PageHeader from '#lib/components/PageHeader.svelte';
@@ -115,12 +115,12 @@
 </QueryTable>
 
 {#if editorOpen && (!selected || current)}
-  <Dialog
+  <FormDialog
     title={current ? current.name : 'New MCP server'}
     placement="side"
     size="wide"
+    busy={false}
     dirty={editor?.isDirty() ?? false}
-    dismissOnBackdrop={false}
     onClose={() => {
       editorOpen = false;
       selected = '';
@@ -154,7 +154,7 @@
         />
       {/key}
     {/if}
-  </Dialog>
+  </FormDialog>
 {/if}
 
 <MCPExecutables />

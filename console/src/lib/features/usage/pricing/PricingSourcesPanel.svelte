@@ -34,6 +34,7 @@
   import { useAction, useMutation } from '#lib/editing/action.svelte.js';
   import { holdsIncompleteDateTime } from '#lib/editing/dateInput.js';
   import { focusFormError } from '#lib/editing/focusError.js';
+  import { confirmDiscardChanges, guardUnsavedChanges } from '#lib/editing/unsavedChanges.js';
   import { publicationServerFields, validatePublication, type PublicationField } from './publicationDraft.js';
   import PricingSourceCreateForm from './PricingSourceCreateForm.svelte';
   import PricingSourceEditForm from './PricingSourceEditForm.svelte';
@@ -111,6 +112,23 @@
   let publishOverrides = $state('');
   let panel = $state<HTMLElement>();
 
+  const createDirty = $derived(createName !== '' || createUrl !== '' || createFormat !== 'catalog');
+  const editDirty = $derived(
+    editing !== null &&
+      (editName !== editing.name || editUrl !== (editing.url ?? '') || editEnabled !== editing.enabled)
+  );
+  const scheduleDirty = $derived(
+    (sources.data ?? []).some((source) => {
+      const draft = scheduleDrafts[source.id];
+      if (!draft || draft.etag !== source.etag) return false;
+      const savedInterval = source.sync_interval_seconds != null ? String(source.sync_interval_seconds) : '';
+      return draft.interval !== savedInterval || draft.autoPublish !== Boolean(source.auto_publish);
+    })
+  );
+  const publishDirty = $derived(publishId !== '' && (publishEffectiveAt !== '' || publishOverrides !== ''));
+  const dirty = $derived(createDirty || editDirty || scheduleDirty || publishDirty);
+  guardUnsavedChanges(() => dirty);
+
   const busy = $derived(
     editAction.key || scheduleAction.key || toggleAction.key || refreshAction.key || publish.key || ''
   );
@@ -131,7 +149,8 @@
     publish.dismiss();
   }
 
-  function startEdit(source: PricingSource) {
+  async function startEdit(source: PricingSource) {
+    if (editing && editing.id !== source.id && !(await confirmDiscardChanges(editDirty))) return;
     editing = source;
     editName = source.name;
     editUrl = source.url ?? '';
@@ -250,6 +269,8 @@
       (submission, requestId) => publishPricingSnapshot(submission.snapshot, submission.input, requestId),
       async (revision) => {
         publishId = '';
+        publishEffectiveAt = '';
+        publishOverrides = '';
         notify(`Published pricing revision ${revision.revision} from ${snapshot.sha256.slice(0, 12)}….`);
         await queryClient.invalidateQueries({ queryKey: pricingKeys.root }, { throwOnError: true });
       },
@@ -417,7 +438,11 @@
               errors={publish.fieldErrors}
               onStartPublish={startPublish}
               onSubmitPublish={submitPublish}
-              onCancelPublish={() => (publishId = '')}
+              onCancelPublish={() => {
+                publishId = '';
+                publishEffectiveAt = '';
+                publishOverrides = '';
+              }}
             />
           {/if}
         </article>

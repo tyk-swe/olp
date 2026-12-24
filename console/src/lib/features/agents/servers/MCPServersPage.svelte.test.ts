@@ -285,3 +285,43 @@ it('offers projects that loaded before the new server form opened', async () => 
     expect([...target.querySelectorAll('option')].map((option) => option.textContent?.trim())).toContain('Project')
   );
 });
+
+it('blocks Close and Escape on the side drawer while MCPServerEditor save is in flight', async () => {
+  const pendingSave = Promise.withResolvers<Response>();
+  serve(
+    routes({
+      ...managerMembership,
+      'GET /api/v1/mcp-servers': () => ({ items: [server] }),
+      'GET /api/v1/mcp-servers/server': () => server,
+      'PUT /api/v1/mcp-servers/server': () => pendingSave.promise
+    }),
+    ['read', 'configure']
+  );
+
+  const { target } = mountWithState(MCPServersPage, {}, { attach: true });
+  await eventually(() => expect(findButton(target, 'Edit')).toBeDefined());
+  findButton(target, 'Edit')!.click();
+  flushSync();
+
+  const name = await eventually(() => findControl(target, 'Name'));
+  setFieldValue(name, 'Updated server');
+  submitForm(target);
+
+  const dialog = target.querySelector('dialog')!;
+  await eventually(() => expect(dialog.getAttribute('aria-busy')).toBe('true'));
+
+  // Escape is prevented while save is in flight
+  const cancelEvent = new Event('cancel', { cancelable: true });
+  dialog.dispatchEvent(cancelEvent);
+  flushSync();
+  expect(cancelEvent.defaultPrevented).toBe(true);
+  expect(dialog.open).toBe(true);
+
+  // Close button is disabled while save is in flight
+  const closeButton = dialog.querySelector<HTMLButtonElement>('button[aria-label="Close"]')!;
+  expect(closeButton.disabled).toBe(true);
+
+  // Resolving save closes the drawer cleanly
+  pendingSave.resolve(json({ ...server, name: 'Updated server', etag: 'after' }));
+  await eventually(() => expect(target.querySelector('dialog')).toBeNull());
+});

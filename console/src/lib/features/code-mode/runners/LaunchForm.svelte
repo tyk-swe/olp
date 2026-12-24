@@ -10,6 +10,7 @@
   import SelectField from '#lib/components/SelectField.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import FormActions from '#lib/components/FormActions.svelte';
+  import { registerFormDialogGuard } from '#lib/components/FormDialog.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import { connectToken, launchRunner, type ConnectToken } from './api.js';
   import { availableBuilds, buildOptions, launchFields, validateLaunch, type LaunchDraft } from './drafts.js';
@@ -25,7 +26,7 @@
     projectId: string;
     managed: boolean;
     initialBuild?: string;
-    busy: boolean;
+    busy?: boolean;
     onLaunch: (id: string) => void;
     onToken?: (token: ConnectToken) => void;
   } = $props();
@@ -38,12 +39,24 @@
     enabled: canList && choices.some((build) => build.community_package),
     select: registryByPackage
   }));
-  let buildId = $derived(initialBuild || (choices.length === 1 ? choices[0].id : ''));
+  const defaultBuildId = $derived(initialBuild || (choices.length === 1 ? choices[0].id : ''));
+  let buildId = $derived(defaultBuildId);
   const providers = $derived(choices.find((build) => build.id === buildId)?.manifest.providers ?? []);
-  let provider = $derived(providers.length === 1 ? providers[0] : '');
-  let name = $derived(provider.slice(0, 100));
+  const defaultProvider = $derived(providers.length === 1 ? providers[0] : '');
+  let provider = $derived(defaultProvider);
+  const defaultName = $derived(provider.slice(0, 100));
+  let name = $derived(defaultName);
   let options = $state('');
+  let submitted = $state(false);
   const action = useMutation<keyof LaunchDraft>();
+  const dirty = $derived(
+    !submitted &&
+      (buildId !== defaultBuildId ||
+        provider !== defaultProvider ||
+        name !== defaultName ||
+        (managed && options !== ''))
+  );
+  registerFormDialogGuard({ dirty: () => dirty, busy: () => action.busy });
   $effect(() => {
     busy = action.busy;
   });
@@ -58,8 +71,24 @@
     if (!action.check(checked)) return focusFormError(form);
     const feedback = { serverFields: launchFields };
     const accepted = managed
-      ? await action.submit(checked.value, launchRunner, ({ id }) => onLaunch(id), feedback)
-      : await action.submit(checked.value, connectToken, onToken, feedback);
+      ? await action.submit(
+          checked.value,
+          launchRunner,
+          ({ id }) => {
+            submitted = true;
+            onLaunch(id);
+          },
+          feedback
+        )
+      : await action.submit(
+          checked.value,
+          connectToken,
+          (value) => {
+            submitted = true;
+            onToken?.(value);
+          },
+          feedback
+        );
     if (!accepted) await focusFormError(form);
   }
 </script>

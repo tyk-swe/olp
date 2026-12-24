@@ -1,8 +1,38 @@
-import { expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
+import type { beforeNavigate } from '$app/navigation';
+import { providerKeys } from '#lib/domain/providers/api.js';
+import { routeKeys } from '#lib/domain/routes/api.js';
+import { unsavedChangesPrompt } from '#lib/editing/unsavedChangesPrompt.svelte.js';
 import { json, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
 import { clickButton, findButton, findControl, mountWithState, setFieldValue } from '#test/mount.js';
-import ConfigurationPanel from './ConfigurationPanel.svelte';
+
+type BeforeNavigate = Parameters<Parameters<typeof beforeNavigate>[0]>[0];
+const navGuards = vi.hoisted(() => [] as ((event: BeforeNavigate) => void)[]);
+vi.mock('$app/navigation', () => ({
+  beforeNavigate: (guard: (event: BeforeNavigate) => void) => navGuards.push(guard),
+  goto: vi.fn(() => Promise.resolve())
+}));
+
+const { default: ConfigurationPanel } = await import('./ConfigurationPanel.svelte');
+
+afterEach(() => {
+  unsavedChangesPrompt.current?.finish(false);
+  navGuards.length = 0;
+});
+
+function attemptNavigation(to: string) {
+  const cancel = vi.fn();
+  const event = {
+    type: 'link',
+    shallow: false,
+    from: { url: new URL('/settings', 'http://console.test') },
+    to: { url: new URL(to, 'http://console.test') },
+    cancel
+  } as unknown as BeforeNavigate;
+  navGuards.forEach((guard) => guard(event));
+  return cancel;
+}
 
 it('retires the ready plan when external credential bindings change', async () => {
   const plans = vi.fn<(request: Request) => void>();
@@ -236,4 +266,78 @@ it('shows server YAML syntax error with line context instead of invalid JSON in 
   clickButton(target, 'Plan');
   await eventually(() => expect(target.querySelector('[role="alert"]')?.textContent).toContain('yaml: line 3:'));
   expect(target.querySelector('[role="alert"]')?.textContent).not.toContain('not valid JSON');
+});
+
+it('invalidates cached provider and route queries after applyConfiguration succeeds while skipping static metadata', async () => {
+  serve(
+    (request) => {
+      const path = new URL(request.url).pathname;
+      if (path === '/api/v1/configuration/plan') {
+        return json({ digest: 'plan-digest', actions: [], blockers: [], conflicts: [] });
+      }
+      if (path === '/api/v1/configuration/apply') {
+        return json({ digest: 'applied-digest', actions: [], blockers: [], conflicts: [] });
+      }
+      return json({});
+    },
+    ['read', 'configure']
+  );
+
+  const { target, client } = mountWithState(ConfigurationPanel);
+  client.setQueryData(providerKeys.all(), [{ id: 'stale-provider' }]);
+  client.setQueryData(routeKeys.all(), [{ id: 'stale-route' }]);
+  client.setQueryData(providerKeys.kinds(), [{ kind: 'openai' }]);
+  client.setQueryData(routeKeys.dialects(), [{ id: 'openai' }]);
+
+  const artifact = findControl(target, 'Artifact', HTMLTextAreaElement);
+  setFieldValue(
+    artifact,
+    JSON.stringify({
+      api_version: 'openllmproxy.dev/config/v2',
+      projects: [],
+      providers: [],
+      routes: [],
+      pricing: null
+    })
+  );
+
+  clickButton(target, 'Plan');
+  await eventually(() => expect(findButton(target, 'Apply')).toBeDefined());
+  clickButton(target, 'Apply');
+  await eventually(() => expect(target.querySelector('[data-testid="apply-result"]')).not.toBeNull());
+
+  expect(client.getQueryState(providerKeys.all())?.isInvalidated).toBe(true);
+  expect(client.getQueryState(routeKeys.all())?.isInvalidated).toBe(true);
+  expect(client.getQueryState(providerKeys.kinds())?.isInvalidated).toBe(false);
+  expect(client.getQueryState(routeKeys.dialects())?.isInvalidated).toBe(false);
+
+  // Dirty state resets after applyConfiguration succeeds so navigation is no longer blocked
+  const afterApplyCancel = attemptNavigation('/providers');
+  expect(afterApplyCancel).not.toHaveBeenCalled();
+  expect(unsavedChangesPrompt.current).toBeNull();
+});
+
+it('guards navigation when an unapplied artifact or binding is present', () => {
+  serve(() => json({}), ['read', 'configure']);
+  const { target } = mountWithState(ConfigurationPanel);
+
+  // Clean initially
+  expect(attemptNavigation('/providers')).not.toHaveBeenCalled();
+
+  const artifact = findControl(target, 'Artifact', HTMLTextAreaElement);
+  setFieldValue(
+    artifact,
+    JSON.stringify({
+      api_version: 'openllmproxy.dev/config/v2',
+      projects: [],
+      providers: [],
+      routes: [],
+      pricing: null
+    })
+  );
+
+  const cancel = attemptNavigation('/providers');
+  expect(cancel).toHaveBeenCalledOnce();
+  expect(unsavedChangesPrompt.current?.title).toBe('Discard unsaved changes?');
+  unsavedChangesPrompt.current!.finish(false);
 });

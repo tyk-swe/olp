@@ -1,5 +1,5 @@
 <script lang="ts">
-  import Dialog from '#lib/components/Dialog.svelte';
+  import FormDialog from '#lib/components/FormDialog.svelte';
   import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
@@ -122,12 +122,12 @@
 </QueryTable>
 
 {#if editorOpen && (!selected || current) && !current?.retired_at && access.allows(current ? 'PUT /api/v1/sinks/{sink_id}' : 'POST /api/v1/sinks')}
-  <Dialog
+  <FormDialog
     title={current ? `Edit ${current.name}` : 'New signed export'}
     placement="side"
     size="wide"
+    busy={saveAction.busy}
     dirty={editor?.isDirty() ?? false}
-    dismissOnBackdrop={false}
     onClose={() => {
       if (!saveAction.busy) saveAction.reset();
       editorOpen = false;
@@ -150,5 +150,5 @@
         />
       {/key}
     {/snippet}
-  </Dialog>
+  </FormDialog>
 {/if}
