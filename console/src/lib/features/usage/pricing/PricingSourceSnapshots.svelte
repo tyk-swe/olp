@@ -1,6 +1,7 @@
 <script lang="ts">
   import Advanced from '#lib/components/Advanced.svelte';
   import Button from '#lib/components/Button.svelte';
+  import DateTimeField from '#lib/components/DateTimeField.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import JsonField from '#lib/components/JsonField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
@@ -129,12 +130,7 @@
         {#if canEdit}
           {#if publishId === snapshot.id}
             <fieldset class="publish-form" disabled={busy === snapshot.id}>
-              <InputField
-                label="Effective at"
-                error={errors.effective_at}
-                type="datetime-local"
-                bind:value={publishEffectiveAt}
-              />
+              <DateTimeField label="Effective at" error={errors.effective_at} bind:value={publishEffectiveAt} />
               <div class="overrides-section">
                 <div class="overrides-header">
                   <strong>Price overrides</strong>

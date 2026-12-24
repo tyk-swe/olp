@@ -3,7 +3,7 @@
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
   import Button from '#lib/components/Button.svelte';
-  import InputField from '#lib/components/InputField.svelte';
+  import DateTimeField from '#lib/components/DateTimeField.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import ReconciliationPanel from './ReconciliationPanel.svelte';
   import {
@@ -28,8 +28,8 @@
 </script>
 
 <form class="filter-bar" aria-label="Time range" onsubmit={apply}>
-  <InputField label="From" name="start" value={shown.start} type="datetime-local" required />
-  <InputField label="To" name="end" value={shown.end} type="datetime-local" required />
+  <DateTimeField label="From" name="start" value={shown.start} required />
+  <DateTimeField label="To" name="end" value={shown.end} required />
   <Button type="submit">Apply</Button>
 </form>
 

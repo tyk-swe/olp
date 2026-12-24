@@ -1,5 +1,6 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
+  import DateTimeField from '#lib/components/DateTimeField.svelte';
   import EntityPicker from '#lib/components/EntityPicker.svelte';
   import FormField from '#lib/components/FormField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
@@ -92,11 +93,10 @@
         <InputField label="Attribution value" error={errors.value} required bind:value={draft.value} />{/if}
       <SelectField label="Budget window" error={errors.window} options={budgetWindowLabels} bind:value={draft.window} />
       <InputField label="Additional USD" error={errors.amount} bind:value={draft.amount} inputmode="decimal" required />
-      <InputField
+      <DateTimeField
         label="Earlier expiry (optional)"
         error={errors.expires}
-        hint="Local time. Blank = window end."
-        type="datetime-local"
+        hint="Blank = window end."
         bind:value={draft.expires}
       />
       <InputField label="Reason" error={errors.reason} bind:value={draft.reason} required />

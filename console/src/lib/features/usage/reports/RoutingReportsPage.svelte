@@ -1,8 +1,8 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
+  import DateTimeField from '#lib/components/DateTimeField.svelte';
   import EntityPicker from '#lib/components/EntityPicker.svelte';
   import FormField from '#lib/components/FormField.svelte';
-  import InputField from '#lib/components/InputField.svelte';
   import { projectOptions, routeSlugOptions } from '#lib/domain/options.js';
   import { createQuery, keepPreviousData } from '@tanstack/svelte-query';
   import EmptyState from '#lib/components/EmptyState.svelte';
@@ -59,8 +59,8 @@
 </script>
 
 <form class="card form-card" onsubmit={apply}>
-  <InputField label="Start" required type="datetime-local" bind:value={start} />
-  <InputField label="End" required type="datetime-local" bind:value={end} />
+  <DateTimeField label="Start" required bind:value={start} />
+  <DateTimeField label="End" required bind:value={end} />
   <FormField label="Route">
     {#snippet control(attributes)}
       <EntityPicker {...attributes} source={routeSlugOptions} emptyLabel="All routes" bind:value={route} />

@@ -1,5 +1,6 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
+  import DateTimeField from '#lib/components/DateTimeField.svelte';
   import FormActions from '#lib/components/FormActions.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import InputField from '#lib/components/InputField.svelte';
@@ -115,14 +116,8 @@
   <fieldset>
     <legend>Filters</legend>
     <div class="form-grid">
-      <InputField
-        label="From"
-        error={saveAction.fieldErrors.from}
-        type="datetime-local"
-        value={undefined}
-        name="from"
-      />
-      <InputField label="To" error={saveAction.fieldErrors.to} type="datetime-local" value={undefined} name="to" />
+      <DateTimeField label="From" error={saveAction.fieldErrors.from} value={undefined} name="from" />
+      <DateTimeField label="To" error={saveAction.fieldErrors.to} value={undefined} name="to" />
       <InputField label="Run ID" name="run_id" value={initialRun} />
       <InputField label="Tool" name="tool" value={undefined} maxlength={256} />
       <InputField
