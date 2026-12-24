@@ -121,7 +121,7 @@ func TestCatalogTiersAgreeWithPriceRevisions(t *testing.T) {
 	document, _, _, _ := signedCatalog(t, time.Date(2025, 1, 15, 0, 0, 0, 0, time.UTC))
 	rate := catalog.Decimal("2")
 	tier := func(threshold int64) catalog.Tier {
-		return catalog.Tier{AboveInputTokens: threshold, InputPerMillion: &rate, OutputPerMillion: &rate}
+		return catalog.Tier{AboveInputTokens: threshold, TokenRates: catalog.TokenRates{InputPerMillion: &rate, OutputPerMillion: &rate}}
 	}
 	tiers := func(count int) []catalog.Tier {
 		return slices.Collect(func(yield func(catalog.Tier) bool) {
@@ -143,7 +143,7 @@ func TestCatalogTiersAgreeWithPriceRevisions(t *testing.T) {
 		{"too many tiers", tiers(9), false},
 		{"zero threshold", []catalog.Tier{tier(0)}, false},
 		{"unordered", []catalog.Tier{tier(2), tier(1)}, false},
-		{"missing rate", []catalog.Tier{{AboveInputTokens: 1, InputPerMillion: &rate}}, false},
+		{"missing rate", []catalog.Tier{{AboveInputTokens: 1, TokenRates: catalog.TokenRates{InputPerMillion: &rate}}}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fixture, err := catalog.Decode(document)
@@ -180,7 +180,7 @@ func signedCatalog(t *testing.T, published time.Time) ([]byte, []byte, signing.K
 	three := catalog.Decimal("3")
 	document, err := catalog.Encode(&catalog.Catalog{APIVersion: catalog.APIVersion, PublishedAt: published, Currency: "USD", Vendors: []catalog.Vendor{{ID: "anthropic", Name: "Anthropic", Models: []catalog.Model{{
 		ID: "claude-test", InputModalities: []string{"text"}, OutputModalities: []string{"text"}, Provenance: provenance,
-		Prices: []catalog.Price{{Operation: "generation", InputPerMillion: &three, OutputPerMillion: &three, Unrepresentable: []catalog.Unrepresentable{}, Provenance: provenance}},
+		Prices: []catalog.Price{{Operation: "generation", TokenRates: catalog.TokenRates{InputPerMillion: &three, OutputPerMillion: &three}, Unrepresentable: []catalog.Unrepresentable{}, Provenance: provenance}},
 	}}}}})
 	if err != nil {
 		t.Fatal(err)
