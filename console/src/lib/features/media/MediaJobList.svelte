@@ -72,58 +72,60 @@
   </div>{/if}
 {#if !blocked}
   <div class="job-results">
-    <div class="job-table-shell">
-      <QueryTable
-        {query}
-        rows={items}
-        key={(job) => job.id}
-        label="Media job results"
-        loading="Loading media jobs…"
-        columns={[
-          'Route / operation',
-          'Provider',
-          'State',
-          'Lifecycle',
-          'Progress',
-          'Created',
-          'Updated',
-          { label: 'Actions', hidden: true }
-        ]}
-        caption="Asynchronous media jobs"
-        emptyTitle="No matching media jobs"
-        emptyWhen={empty}
-        failure={errorMessage(query.error, 'Media jobs are unavailable.')}
-        busy={query.isPlaceholderData}
-        pages={empty ? undefined : { state: listState, next: query.data?.nextCursor, label: 'Media job pages' }}
-      >
-        {#snippet row(job)}
-          <td data-label="Route / operation">
-            <strong>{job.route}</strong><small>
-              {stateTitle(job.operation)}
-            </small>
-          </td>
-          <td data-label="Provider">
-            {job.provider_name}<small>{job.provider_model}</small><small class="mono">
-              {job.provider_id}
-            </small>
-          </td>
-          <td data-label="State">
-            <StatusBadge label={stateTitle(job.state)} tone={mediaJobTone(job.state)} />
-          </td>
-          <td data-label="Lifecycle">{stateTitle(job.lifecycle)}</td>
-          <td data-label="Progress">
-            {job.progress_percent == null ? '—' : `${job.progress_percent}%`}
-          </td>
-          <td data-label="Created">{formatDate(job.created_at)}</td>
-          <td data-label="Updated">{formatDate(job.updated_at)}</td>
-          <td class="job-action">
-            <a class="button button-secondary button-sm" href={resolve(`media-jobs/${job.id}${page.url.search}`)}>
-              View
-            </a>
-          </td>
-        {/snippet}
-      </QueryTable>
-    </div>
+    <QueryTable
+      {query}
+      rows={items}
+      key={(job) => job.id}
+      label="Media job results"
+      loading="Loading media jobs…"
+      columns={[
+        'Route / operation',
+        'Provider',
+        'State',
+        'Lifecycle',
+        'Progress',
+        'Created',
+        'Updated',
+        { label: 'Actions', hidden: true }
+      ]}
+      caption="Asynchronous media jobs"
+      emptyTitle="No matching media jobs"
+      emptyWhen={empty}
+      failure={errorMessage(query.error, 'Media jobs are unavailable.')}
+      busy={query.isPlaceholderData}
+      pages={empty ? undefined : { state: listState, next: query.data?.nextCursor, label: 'Media job pages' }}
+    >
+      {#snippet row(job)}
+        <td>
+          <strong>{job.route}</strong><small>
+            {stateTitle(job.operation)}
+          </small>
+        </td>
+        <td>
+          {job.provider_name}<small>{job.provider_model}</small><small class="mono">
+            {job.provider_id}
+          </small>
+        </td>
+        <td>
+          <StatusBadge label={stateTitle(job.state)} tone={mediaJobTone(job.state)} />
+        </td>
+        <td>{stateTitle(job.lifecycle)}</td>
+        <td>
+          {job.progress_percent == null ? '—' : `${job.progress_percent}%`}
+        </td>
+        <td>{formatDate(job.created_at)}</td>
+        <td>{formatDate(job.updated_at)}</td>
+        <td class="job-action">
+          <a
+            class="button button-secondary button-sm"
+            href={resolve(`media-jobs/${job.id}${page.url.search}`)}
+            aria-label={`View media job ${job.route} (${job.id})`}
+          >
+            View
+          </a>
+        </td>
+      {/snippet}
+    </QueryTable>
   </div>
 {/if}
 
@@ -146,63 +148,5 @@
   td strong,
   td small {
     display: block;
-  }
-  @media (max-width: 40rem) {
-    .job-table-shell :global(.table-shell) {
-      overflow: visible;
-      border: 0;
-      background: transparent;
-    }
-    .job-table-shell :global(.data-table),
-    .job-table-shell :global(.data-table tbody) {
-      display: grid;
-      gap: 0.75rem;
-    }
-    .job-table-shell :global(.data-table thead) {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip: rect(0, 0, 0, 0);
-      white-space: nowrap;
-    }
-    .job-table-shell :global(.data-table tbody tr) {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-      gap: 0.75rem;
-      padding: 1rem;
-      border: 1px solid var(--border);
-      border-radius: var(--radius-card);
-      background: var(--surface);
-    }
-    .job-table-shell :global(.data-table tbody td) {
-      display: block;
-      min-width: 0;
-      min-height: 0;
-      padding: 0;
-      border: 0;
-      overflow-wrap: anywhere;
-    }
-    .job-table-shell :global(.data-table tbody td::before) {
-      display: block;
-      margin-bottom: 0.25rem;
-      color: var(--foreground-muted);
-      content: attr(data-label);
-      font-size: var(--text-caption);
-    }
-    .job-table-shell :global(.table-shell .data-table tbody td:first-child) {
-      position: static;
-      max-width: none;
-    }
-    .job-table-shell :global(.data-table tbody td:first-child),
-    .job-table-shell :global(.data-table tbody td.job-action) {
-      grid-column: 1 / -1;
-    }
-    .job-table-shell :global(.data-table tbody td.job-action::before) {
-      display: none;
-    }
-    .job-table-shell :global(.data-table tbody td.job-action .button) {
-      width: 100%;
-    }
   }
 </style>

@@ -124,6 +124,7 @@
     {#if routeResult}
       <ScrollTable label="Simulated target costs">
         <table class="data-table">
+          <caption class="sr-only">Simulated target costs</caption>
           <thead>
             <tr>
               <th scope="col">Target</th><th scope="col">Eligible</th><th class="num" scope="col"> Minimum </th><th

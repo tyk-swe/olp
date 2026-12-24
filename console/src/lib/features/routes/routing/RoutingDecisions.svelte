@@ -25,9 +25,10 @@
   {#each ordered as row (row.key)}
     <article class:excluded={!row.eligible || row.attempt === null}>
       <div class="decision-heading">
-        <strong>
+        <h3>
           {row.attempt !== null ? `Attempt ${row.attempt}` : 'Excluded'} · {row.title}
-        </strong>{#if row.vendorId || row.strategy}<span class="badge">
+        </h3>
+        {#if row.vendorId || row.strategy}<span class="badge">
             {row.vendorId ?? 'Custom'}
           </span>{/if}
       </div>
@@ -140,6 +141,11 @@
     align-items: center;
     justify-content: space-between;
   }
+  .decision-heading h3 {
+    margin: 0;
+    font-size: inherit;
+    font-weight: 600;
+  }
   p {
     margin-top: 0.25rem;
     color: var(--foreground-muted);
@@ -149,7 +155,7 @@
     margin-top: 0.75rem;
     font-size: var(--text-body-sm);
   }
-  .excluded strong {
+  .excluded .decision-heading h3 {
     color: var(--foreground-muted);
   }
   .context-window {

@@ -181,9 +181,12 @@
         <p class="section-help">Runs with gateway OS privileges. Permit only trusted builds.</p>
         <ScrollTable label="MCP executables">
           <table class="data-table">
+            <caption class="sr-only">MCP executables</caption>
             <thead>
               <tr>
-                <th>Executable</th><th>SHA-256</th><th>Size</th><th>Action</th>
+                <th scope="col">Executable</th><th scope="col">SHA-256</th><th scope="col">Size</th><th scope="col">
+                  Action
+                </th>
               </tr>
             </thead><tbody>
               {#each files.data.items as file (file.name)}<tr>

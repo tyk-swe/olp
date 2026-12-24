@@ -149,6 +149,7 @@
     {/snippet}
     <ScrollTable label="Budget groups">
       <table class="data-table" bind:this={table}>
+        <caption class="sr-only">Budget groups</caption>
         <thead>
           <tr>
             <th scope="col">Name</th><th scope="col">Project</th><th scope="col"> Daily </th><th scope="col">

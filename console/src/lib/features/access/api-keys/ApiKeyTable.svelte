@@ -44,11 +44,12 @@
 <div class="key-table">
   <ScrollTable label="API keys" busy={refreshing}>
     <table class="data-table">
+      <caption class="sr-only">API keys</caption>
       <thead>
         <tr>
-          <th>Name / lookup ID</th><th>Status</th><th>Scope</th><th> Limits </th><th>Budget</th><th>
-            Creator / created
-          </th><th>
+          <th scope="col">Name / lookup ID</th><th scope="col">Status</th><th scope="col">Scope</th><th scope="col">
+            Limits
+          </th><th scope="col">Budget</th><th scope="col"> Creator / created </th><th scope="col">
             <span class="sr-only">Actions</span>
           </th>
         </tr>
