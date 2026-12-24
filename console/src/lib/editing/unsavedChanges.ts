@@ -13,10 +13,16 @@ export function confirmDiscardChanges(isDirty: boolean): boolean {
   return !isDirty || confirm('Discard unsaved changes?');
 }
 
-export function guardUnsavedChanges(isDirty: () => boolean) {
+export function guardUnsavedChanges(isDirty: () => boolean, options?: { readonly includeSearch?: boolean }) {
   beforeNavigate((navigation) => {
     if (navigation.shallow && navigation.type === 'goto') return;
-    if (navigation.type !== 'leave' && navigation.from?.url.pathname === navigation.to?.url.pathname) return;
+    if (
+      navigation.type !== 'leave' &&
+      navigation.from?.url.pathname === navigation.to?.url.pathname &&
+      (!options?.includeSearch || navigation.from?.url.search === navigation.to?.url.search)
+    ) {
+      return;
+    }
     if (!isDirty()) return;
     if (decision?.navigation !== navigation) {
       decision = { navigation, discard: confirmDiscardChanges(true) };
