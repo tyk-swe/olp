@@ -47,13 +47,26 @@ func (r RouteView) CallerCostExempt() bool { return r.route.CallerCostExempt }
 
 type ProviderView struct{ provider Provider }
 
-func (p ProviderView) Clone() Provider               { return cloneProvider(p.provider) }
+func (p ProviderView) Clone() Provider               { return cloneServingProvider(p.provider) }
+func (p ProviderView) Enabled() bool                 { return p.provider.Enabled }
 func (p ProviderView) Kind() connectors.Kind         { return p.provider.Kind }
 func (p ProviderView) CredentialSource() string      { return p.provider.CredentialSource }
 func (p ProviderView) VendorID() string              { return p.provider.VendorID }
 func (p ProviderView) RevisionID() string            { return p.provider.RevisionID }
 func (p ProviderView) ProjectID() *string            { return ptr.Clone(p.provider.ProjectID) }
 func (p ProviderView) CommittedAt(at time.Time) bool { return p.provider.CommitmentAt(at) != nil }
+func (p ProviderView) Supports(model, operation, surface, mode string) bool {
+	return p.provider.Supports(model, operation, surface, mode)
+}
+func (p ProviderView) SupportsToolCalls(model, surface, mode string) bool {
+	return p.provider.SupportsToolCalls(model, surface, mode)
+}
+func (p ProviderView) Metadata(model string) (ModelMetadata, bool) {
+	return p.provider.Metadata(model)
+}
+func (p ProviderView) Connector() connectors.Config {
+	return p.provider.Connector().Clone()
+}
 
 func (v *View) LookupRoute(slug string) (RouteView, bool) {
 	route, ok := v.lookupRoute(slug)
@@ -128,7 +141,7 @@ func (v *View) CodeRoutes() iter.Seq2[string, code.Route] {
 }
 func (v *View) FindCodePaidConnection(id string) (Provider, bool) {
 	provider, ok := v.snapshot.CodePaidConnections[id]
-	return cloneProvider(provider), ok
+	return cloneServingProvider(provider), ok
 }
 func (v *View) CodeConnection(route code.Route, providerID string) (Configuration, bool) {
 	configuration, ok := v.snapshot.CodeConnection(route, providerID)

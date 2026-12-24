@@ -1,9 +1,9 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
-  import Callout from '#lib/components/Callout.svelte';
   import FormActions from '#lib/components/FormActions.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import InputField from '#lib/components/InputField.svelte';
+  import QueryError from '#lib/components/QueryError.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import { useAction } from '#lib/editing/action.svelte.js';
   import { formProblem } from '#lib/editing/validation.js';
@@ -111,9 +111,7 @@
 
 <section class="card stack-card" aria-labelledby="branding-title">
   <h2 id="branding-title">Installation identity</h2>
-  {#if identity.isError}<Callout tone="danger">
-      {errorMessage(identity.error)}
-    </Callout>{/if}
+  <QueryError query={identity} onRetry={reload} />
   <FormErrorSummary message={error} />
 
   {#if identity.isPending}

@@ -15,6 +15,7 @@ import (
 	"github.com/tyk-swe/olp/internal/identity/workload"
 	"github.com/tyk-swe/olp/internal/limits/ledger"
 	"github.com/tyk-swe/olp/internal/routing"
+	"golang.org/x/sync/singleflight"
 )
 
 type authorityCache struct {
@@ -22,7 +23,8 @@ type authorityCache struct {
 	authorityMu          sync.Mutex
 	authorityRefresh     sync.Mutex
 	workloadKeys         *workload.Cache
-	workloadRegistration sync.Mutex
+	workloadRegistration singleflight.Group
+	registerWorkloadTx   func(context.Context, *authorityState, workloadIssuer, workload.Mapping, string) (authority.Authority, error)
 }
 
 type keyRecord struct {

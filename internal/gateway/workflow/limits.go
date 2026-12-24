@@ -33,7 +33,7 @@ func (run *Run) ModelCostLimit(attempt routing.Attempt, evidence quota.Evidence,
 	if run.unknownCost || evidence.Snapshot == nil {
 		return unboundedCost()
 	}
-	provider, ok := evidence.Snapshot.FindProvider(attempt.ProviderID)
+	provider, ok := evidence.Snapshot.LookupProvider(attempt.ProviderID)
 	if !ok {
 		return unboundedCost()
 	}

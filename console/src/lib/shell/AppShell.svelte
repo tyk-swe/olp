@@ -299,6 +299,17 @@
       padding: 1rem 1rem 3rem;
     }
   }
+  @media (max-height: 32rem) {
+    .drawer {
+      overflow-y: auto;
+      scrollbar-width: thin;
+    }
+    .drawer :global(.sidebar) {
+      height: auto;
+      min-height: 100%;
+      overflow-y: visible;
+    }
+  }
   @media (forced-colors: active) {
     .drawer::backdrop {
       background: Canvas;

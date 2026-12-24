@@ -8,8 +8,6 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/problem"
 )
 
-func strPtr(v string) *string { return &v }
-
 func TestValidateAndResolveRoleMappings(t *testing.T) {
 	if err := ValidateRoleMappings(
 		[]RoleMapping{{ClaimValue: "ada@example.com", Role: "owner"}},
@@ -63,7 +61,7 @@ func TestValidateAndResolveRoleMappings(t *testing.T) {
 	}
 
 	policy := RoleMappingPolicy{
-		DefaultRole: strPtr("viewer"),
+		DefaultRole: new("viewer"),
 		EmailMappings: []RoleMapping{
 			{ClaimValue: "Ada@Example.com", Role: "developer"},
 		},

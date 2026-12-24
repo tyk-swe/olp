@@ -137,9 +137,10 @@ func compileProvidersFast(providers map[string]Provider) map[string]Provider {
 		return nil
 	}
 	for id, provider := range providers {
-		caps := make(map[capabilityKey]struct{}, len(provider.Capabilities))
+		caps := make(map[capabilityKey]bool, len(provider.Capabilities))
 		for _, c := range provider.Capabilities {
-			caps[capabilityKey{model: c.Model, operation: c.Operation, surface: c.Surface, mode: c.Mode}] = struct{}{}
+			key := capabilityKey{model: c.Model, operation: c.Operation, surface: c.Surface, mode: c.Mode}
+			caps[key] = caps[key] || c.ToolCalls
 		}
 		provider.capabilitySet = caps
 		if len(provider.Slots) > 0 {
@@ -191,6 +192,17 @@ func (s *Snapshot) attachCompiled(src *Snapshot) {
 			}
 		}
 		s.Providers[id] = provider
+	}
+	for id, provider := range s.CodePaidConnections {
+		orig := src.CodePaidConnections[id]
+		provider.metadata = orig.metadata
+		provider.capabilitySet = orig.capabilitySet
+		for i := range provider.Slots {
+			if i < len(orig.Slots) && provider.Slots[i].ID == orig.Slots[i].ID {
+				provider.Slots[i].idUUID = orig.Slots[i].idUUID
+			}
+		}
+		s.CodePaidConnections[id] = provider
 	}
 	for slug, route := range s.Routes {
 		orig := src.Routes[slug]

@@ -20,6 +20,7 @@
   --border: light-dark(#dedede, #353535);
   --border-strong: light-dark(#c8c8c8, #494949);
   --border-field: light-dark(#858585, #6e6e6e);
+  --border-selected: light-dark(#767676, #8a8a8a);
 
   --primary: var(--brand-fill, light-dark(#0a0a0a, #ededed));
   --primary-hover: var(--brand-fill-hover, light-dark(#2e2e2e, #d4d4d4));

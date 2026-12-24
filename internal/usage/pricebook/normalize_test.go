@@ -25,11 +25,9 @@ func priceRefused(t *testing.T, p rates.Price) {
 	}
 }
 
-func rate(text string) *string { return &text }
-
 func basePrice() rates.Price {
 	return rates.Price{ProviderKind: "openai", Model: "m", Operation: "generation",
-		TokenRates: rates.TokenRates{InputPerMillion: rate("1"), OutputPerMillion: rate("2")}, Currency: "USD"}
+		TokenRates: rates.TokenRates{InputPerMillion: new("1"), OutputPerMillion: new("2")}, Currency: "USD"}
 }
 
 func TestPriceValidationComponents(t *testing.T) {
@@ -47,18 +45,18 @@ func TestPriceValidationComponents(t *testing.T) {
 		{"per-request alone satisfies the rate requirement", func() rates.Price {
 			p := basePrice()
 			p.InputPerMillion, p.OutputPerMillion = nil, nil
-			p.PerRequest = rate("0.05")
+			p.PerRequest = new("0.05")
 			return p
 		}},
 		{"audio rates need no text rates", func() rates.Price {
 			p := basePrice()
 			p.InputPerMillion, p.OutputPerMillion = nil, nil
-			p.AudioInputPerMillion, p.AudioOutputPerMillion = rate("4"), rate("8")
+			p.AudioInputPerMillion, p.AudioOutputPerMillion = new("4"), new("8")
 			return p
 		}},
 		{"tiers carry the entry's per-million set", func() rates.Price {
 			p := basePrice()
-			p.Tiers = []rates.PriceTier{{AboveInputTokens: 1000, TokenRates: rates.TokenRates{InputPerMillion: rate("2"), OutputPerMillion: rate("4")}}}
+			p.Tiers = []rates.PriceTier{{AboveInputTokens: 1000, TokenRates: rates.TokenRates{InputPerMillion: new("2"), OutputPerMillion: new("4")}}}
 			return p
 		}},
 		{"windows normalize and sort the week", func() rates.Price {
@@ -98,15 +96,15 @@ func TestPriceValidationComponents(t *testing.T) {
 		}},
 		{"a tier missing an entry rate", func() rates.Price {
 			p := basePrice()
-			p.Tiers = []rates.PriceTier{{AboveInputTokens: 1000, TokenRates: rates.TokenRates{InputPerMillion: rate("2")}}}
+			p.Tiers = []rates.PriceTier{{AboveInputTokens: 1000, TokenRates: rates.TokenRates{InputPerMillion: new("2")}}}
 			return p
 		}},
 		{"a tier adding a rate the entry lacks", func() rates.Price {
 			p := basePrice()
 			p.Tiers = []rates.PriceTier{{AboveInputTokens: 1000, TokenRates: rates.TokenRates{
-				InputPerMillion:      rate("2"),
-				OutputPerMillion:     rate("4"),
-				AudioInputPerMillion: rate("9"),
+				InputPerMillion:      new("2"),
+				OutputPerMillion:     new("4"),
+				AudioInputPerMillion: new("9"),
 			},
 			}}
 			return p
@@ -114,20 +112,20 @@ func TestPriceValidationComponents(t *testing.T) {
 		{"unordered tiers", func() rates.Price {
 			p := basePrice()
 			p.Tiers = []rates.PriceTier{
-				{AboveInputTokens: 2000, TokenRates: rates.TokenRates{InputPerMillion: rate("2"), OutputPerMillion: rate("4")}},
-				{AboveInputTokens: 1000, TokenRates: rates.TokenRates{InputPerMillion: rate("3"), OutputPerMillion: rate("5")}}}
+				{AboveInputTokens: 2000, TokenRates: rates.TokenRates{InputPerMillion: new("2"), OutputPerMillion: new("4")}},
+				{AboveInputTokens: 1000, TokenRates: rates.TokenRates{InputPerMillion: new("3"), OutputPerMillion: new("5")}}}
 			return p
 		}},
 		{"a non-positive threshold", func() rates.Price {
 			p := basePrice()
-			p.Tiers = []rates.PriceTier{{AboveInputTokens: 0, TokenRates: rates.TokenRates{InputPerMillion: rate("2"), OutputPerMillion: rate("4")}}}
+			p.Tiers = []rates.PriceTier{{AboveInputTokens: 0, TokenRates: rates.TokenRates{InputPerMillion: new("2"), OutputPerMillion: new("4")}}}
 			return p
 		}},
 		{"too many tiers", func() rates.Price {
 			p := basePrice()
 			for index := range pricing.MaxTiers + 1 {
 				p.Tiers = append(p.Tiers, rates.PriceTier{AboveInputTokens: int64(index + 1),
-					TokenRates: rates.TokenRates{InputPerMillion: rate("2"), OutputPerMillion: rate("4")}})
+					TokenRates: rates.TokenRates{InputPerMillion: new("2"), OutputPerMillion: new("4")}})
 			}
 			return p
 		}},
