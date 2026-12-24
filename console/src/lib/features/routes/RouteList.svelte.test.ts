@@ -228,3 +228,23 @@ it('filters routes client-side by search, status, and project and links Test and
   setFieldValue(projectSelect, 'all');
   await eventually(() => expect(findButton(target, 'Next')).toBeDefined());
 });
+
+it('shows a permission-gated Import LiteLLM config action in the empty state', async () => {
+  serve(routes({ 'GET /api/v1/routes': { items: [] }, 'GET /api/v1/route-drafts': { items: [] } }), [
+    'read',
+    'configure'
+  ]);
+  const permittedState = $state(routeList.empty());
+  const permitted = mountWithState(RouteList, { listState: permittedState });
+  await eventually(() =>
+    expect(
+      permitted.target.querySelector('a[href$="/settings/configuration?format=litellm"]')?.textContent?.trim()
+    ).toBe('Import LiteLLM config')
+  );
+
+  serve(routes({ 'GET /api/v1/routes': { items: [] }, 'GET /api/v1/route-drafts': { items: [] } }), ['read']);
+  const viewerState = $state(routeList.empty());
+  const viewer = mountWithState(RouteList, { listState: viewerState });
+  await eventually(() => expect(viewer.target.textContent).toContain('No published routes'));
+  expect(viewer.target.querySelector('a[href*="format=litellm"]')).toBeNull();
+});

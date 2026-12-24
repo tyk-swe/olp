@@ -96,4 +96,41 @@ describe('Overview setup checklist', () => {
     expect(target.textContent).not.toContain('Set up your gateway');
     expect(target.textContent).not.toContain('Send a test request');
   });
+
+  it('shows a permission-gated Import LiteLLM config link on step 1 only while step 1 is incomplete', async () => {
+    serve(
+      routes({
+        'GET /api/v1/auth/capabilities': {
+          local_login_enabled: true,
+          oidc_login_enabled: false,
+          limits_enforced: false
+        },
+        'GET /api/v1/overview': { active_providers: 0, enabled_models: 0, active_routes: 0, usable_api_key: false }
+      }),
+      ['read', 'configure']
+    );
+
+    const operator = mountWithState(Overview, {}, { attach: true });
+    await eventually(() =>
+      expect(
+        operator.target.querySelector('a[href$="/settings/configuration?format=litellm"]')?.textContent?.trim()
+      ).toBe('Import LiteLLM config')
+    );
+
+    serve(
+      routes({
+        'GET /api/v1/auth/capabilities': {
+          local_login_enabled: true,
+          oidc_login_enabled: false,
+          limits_enforced: false
+        },
+        'GET /api/v1/overview': { active_providers: 0, enabled_models: 0, active_routes: 0, usable_api_key: false }
+      }),
+      ['read']
+    );
+
+    const viewer = mountWithState(Overview, {}, { attach: true });
+    await eventually(() => expect(viewer.target.textContent).toContain('0 of 4 complete'));
+    expect(viewer.target.querySelector('a[href*="format=litellm"]')).toBeNull();
+  });
 });

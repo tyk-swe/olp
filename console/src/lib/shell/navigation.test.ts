@@ -91,6 +91,14 @@ describe('navigation', () => {
         .map(({ label }) => label);
 
     expect(labels(fullGrant)).toContain('Create an API key');
+    expect(labels(fullGrant)).toContain('Import LiteLLM config');
+    expect(paletteEntries(fullGrant)).toContainEqual(
+      expect.objectContaining({
+        label: 'Import LiteLLM config',
+        href: '/settings/configuration?format=litellm',
+        group: 'Create'
+      })
+    );
     expect(labels({ operations: ['read'], access_scope: 'global' })).toEqual([]);
   });
 

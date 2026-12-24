@@ -74,5 +74,12 @@ describe('setupProgress', () => {
       current: true,
       permissionNote: 'Ask an owner or operator to finish setup.'
     });
+    expect(progress.canImportLiteLLM).toBe(false);
+  });
+
+  it('enables LiteLLM import entry point only when the grant allows configuration import', () => {
+    const emptyOverview = { active_providers: 0, enabled_models: 0, active_routes: 0, usable_api_key: false };
+    expect(setupProgress(emptyOverview, operatorGrant).canImportLiteLLM).toBe(true);
+    expect(setupProgress(emptyOverview, viewerGrant).canImportLiteLLM).toBe(false);
   });
 });

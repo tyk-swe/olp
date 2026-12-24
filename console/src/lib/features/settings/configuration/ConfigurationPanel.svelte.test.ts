@@ -1,8 +1,15 @@
-import { expect, it, vi } from 'vitest';
+import { beforeEach, expect, it, vi } from 'vitest';
 import { json, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
 import { clickButton, findButton, findControl, mountWithState, setFieldValue } from '#test/mount.js';
 import ConfigurationPanel from './ConfigurationPanel.svelte';
+
+const mockPage = vi.hoisted(() => ({ url: new URL('http://localhost/settings/configuration') }));
+vi.mock('$app/state', () => ({ page: mockPage }));
+
+beforeEach(() => {
+  mockPage.url = new URL('http://localhost/settings/configuration');
+});
 
 it('retires the ready plan when external credential bindings change', async () => {
   const plans = vi.fn<(request: Request) => void>();
@@ -236,4 +243,157 @@ it('shows server YAML syntax error with line context instead of invalid JSON in 
   clickButton(target, 'Plan');
   await eventually(() => expect(target.querySelector('[role="alert"]')?.textContent).toContain('yaml: line 3:'));
   expect(target.querySelector('[role="alert"]')?.textContent).not.toContain('not valid JSON');
+});
+
+it('pre-selects LiteLLM format when loaded with ?format=litellm', () => {
+  mockPage.url = new URL('http://localhost/settings/configuration?format=litellm');
+  serve(() => json({}), ['read', 'configure']);
+  const { target } = mountWithState(ConfigurationPanel);
+  expect(findButton(target, 'LiteLLM config.yaml')?.getAttribute('aria-pressed')).toBe('true');
+  expect(findButton(target, 'Native JSON')?.getAttribute('aria-pressed')).toBe('false');
+});
+
+it('renders guided required_credentials inputs before Plan, keeps advanced bindings collapsed by default, and renders role-gated post-apply handoff links', async () => {
+  const translatedDocument = {
+    api_version: 'openllmproxy.dev/config/v2',
+    projects: [],
+    providers: [{ name: 'openai' }, { name: 'anthropic' }],
+    routes: [{ slug: 'gpt-4o' }, { slug: 'claude-3-5-sonnet' }, { slug: 'fallback' }],
+    pricing: null
+  };
+  let plannedBody: unknown = null;
+  const appliedPlan = {
+    digest: 'staged-digest',
+    actions: [
+      { kind: 'provider', key: 'openai', action: 'create', detail: 'draft' },
+      { kind: 'provider', key: 'anthropic', action: 'create', detail: 'draft' },
+      { kind: 'route', key: 'gpt-4o', action: 'stage', detail: '' },
+      { kind: 'route', key: 'claude-3-5-sonnet', action: 'stage', detail: '' },
+      { kind: 'route', key: 'fallback', action: 'stage', detail: '' }
+    ],
+    blockers: [],
+    conflicts: []
+  };
+  serve(
+    async (request) => {
+      const path = new URL(request.url).pathname;
+      if (path === '/api/v1/configuration/import/litellm') {
+        return json({
+          document: translatedDocument,
+          required_credentials: [
+            {
+              credential_ref: 'openai/primary',
+              provider: 'openai',
+              source_env: 'OPENAI_API_KEY',
+              inline_secret_stripped: false
+            },
+            { credential_ref: 'anthropic/primary', provider: 'anthropic', inline_secret_stripped: true }
+          ],
+          warnings: []
+        });
+      }
+      if (path === '/api/v1/configuration/plan') {
+        plannedBody = await request.json();
+        return json(appliedPlan);
+      }
+      if (path === '/api/v1/configuration/apply') {
+        return json(appliedPlan);
+      }
+      return json({});
+    },
+    ['read', 'configure', 'keys', 'playground']
+  );
+
+  const { target } = mountWithState(ConfigurationPanel);
+  const uploadInput = target.querySelector('input[type="file"]') as HTMLInputElement;
+  const file = new File(['model_list: []\n'], 'config.yaml', { type: 'application/x-yaml' });
+  Object.defineProperty(uploadInput, 'files', { value: [file], configurable: true });
+  uploadInput.dispatchEvent(new Event('change', { bubbles: true }));
+
+  await eventually(() => expect(target.querySelector('[data-testid="litellm-required-credentials"]')).not.toBeNull());
+  const credentialsSection = target.querySelector('[data-testid="litellm-required-credentials"]')!;
+  expect(credentialsSection.textContent).toContain('openai/primary');
+  expect(credentialsSection.textContent).toContain('openai');
+  expect(credentialsSection.textContent).toContain('From OPENAI_API_KEY');
+  expect(credentialsSection.textContent).toContain('anthropic/primary');
+  expect(credentialsSection.textContent).toContain('Inline secret stripped during translation');
+
+  const details = target.querySelector('details.advanced') as HTMLDetailsElement;
+  expect(details).not.toBeNull();
+  expect(details.open).toBe(false);
+
+  const openaiSecret = target.querySelector('#secret-openai\\/primary') as HTMLInputElement;
+  const anthropicSecret = target.querySelector('#secret-anthropic\\/primary') as HTMLInputElement;
+  setFieldValue(openaiSecret, 'sk-openai-test');
+  setFieldValue(anthropicSecret, 'sk-anthropic-test');
+
+  // Entering an invalid external binding expands the advanced disclosure automatically.
+  const external = findControl(target, 'External credential bindings', HTMLTextAreaElement);
+  setFieldValue(external, '{not-json');
+  await eventually(() => expect(details.open).toBe(true));
+  setFieldValue(external, '');
+
+  clickButton(target, 'Plan');
+  await eventually(() => expect(findButton(target, 'Apply')).toBeDefined());
+  expect(plannedBody).toMatchObject({
+    document: translatedDocument,
+    secret_bindings: { 'openai/primary': 'sk-openai-test', 'anthropic/primary': 'sk-anthropic-test' }
+  });
+
+  clickButton(target, 'Apply');
+  await eventually(() => expect(target.querySelector('[data-testid="apply-handoff"]')).not.toBeNull());
+  const handoff = target.querySelector('[data-testid="apply-handoff"]')!;
+  expect(handoff.textContent).toContain('Configuration staged');
+  expect(handoff.textContent).toContain(
+    '2 providers configured and 3 routes saved as unpublished drafts. Review and publish your route drafts to start serving traffic.'
+  );
+  expect(handoff.querySelector('a[href$="/routes"]')?.textContent?.trim()).toBe('Review route drafts');
+  expect(handoff.querySelector('a[href$="/providers"]')?.textContent?.trim()).toBe('View providers');
+  expect(handoff.querySelector('a[href$="/keys/new"]')?.textContent?.trim()).toBe('Create API key');
+  expect(handoff.querySelector('a[href$="/playground"]')?.textContent?.trim()).toBe('Open Playground');
+});
+
+it('omits Create API key and Open Playground from the apply handoff when the user lacks those permissions', async () => {
+  const planResponse = {
+    digest: 'staged-digest',
+    actions: [
+      { kind: 'provider', key: 'openai', action: 'create', detail: 'draft' },
+      { kind: 'route', key: 'gpt-4o', action: 'stage', detail: '' }
+    ],
+    blockers: [],
+    conflicts: []
+  };
+  serve(
+    (request) => {
+      const path = new URL(request.url).pathname;
+      if (path === '/api/v1/configuration/plan' || path === '/api/v1/configuration/apply') {
+        return json(planResponse);
+      }
+      return json({});
+    },
+    ['read', 'configure']
+  );
+
+  const { target } = mountWithState(ConfigurationPanel);
+  const artifact = findControl(target, 'Artifact', HTMLTextAreaElement);
+  setFieldValue(
+    artifact,
+    JSON.stringify({
+      api_version: 'openllmproxy.dev/config/v2',
+      projects: [],
+      providers: [],
+      routes: [],
+      pricing: null
+    })
+  );
+  clickButton(target, 'Plan');
+  await eventually(() => expect(findButton(target, 'Apply')).toBeDefined());
+  clickButton(target, 'Apply');
+  await eventually(() => expect(target.querySelector('[data-testid="apply-handoff"]')).not.toBeNull());
+
+  const handoff = target.querySelector('[data-testid="apply-handoff"]')!;
+  expect(handoff.querySelector('a[href$="/routes"]')).not.toBeNull();
+  expect(handoff.querySelector('a[href$="/providers"]')).not.toBeNull();
+  expect(handoff.querySelector('a[href$="/keys/new"]')).toBeNull();
+  expect(handoff.querySelector('a[href$="/playground"]')).toBeNull();
 });
