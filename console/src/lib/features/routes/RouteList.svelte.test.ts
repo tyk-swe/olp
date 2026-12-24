@@ -1,7 +1,7 @@
 import { afterEach, expect, it } from 'vitest';
 import { routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
-import { clickButton, findButton, mountWithState } from '#test/mount.js';
+import { clickButton, findButton, mountWithState, setFieldValue } from '#test/mount.js';
 import RouteList from './RouteList.svelte';
 import { routeList } from './routeListState';
 import { routePublishHandoff } from './routePublishHandoff.svelte.js';
@@ -9,6 +9,20 @@ import { routePublishHandoff } from './routePublishHandoff.svelte.js';
 afterEach(() => {
   routePublishHandoff.clear();
 });
+
+function routeItem(overrides: Partial<Record<string, unknown>> = {}) {
+  return {
+    id: 'route',
+    slug: 'support',
+    etag: 'etag',
+    state: 'active',
+    project_id: null,
+    project_name: null,
+    revision_count: 1,
+    latest_revision: { revision: 1, operations: ['generation'], targets: [], activated_at: '2026-01-01T00:00:00Z' },
+    ...overrides
+  };
+}
 
 it('keeps previous routes read only while the next page loads', async () => {
   serve(
@@ -143,3 +157,74 @@ it.each([
     await eventually(() => expect(target.querySelector('.publish-handoff')).toBeNull());
   }
 );
+
+it('filters routes client-side by search, status, and project and links Test and Clone actions', async () => {
+  const allItems = [
+    routeItem({ id: 'r1', slug: 'gpt-4o-prod', state: 'active', project_id: 'p1', project_name: 'Customer Support' }),
+    routeItem({ id: 'r2', slug: 'llama-3-internal', state: 'active', project_id: null, project_name: null }),
+    routeItem({ id: 'r3', slug: 'gpt-35-legacy', state: 'retired', project_id: 'p2', project_name: 'Internal Tools' })
+  ];
+  serve(
+    routes({
+      'GET /api/v1/route-drafts': { items: [] },
+      'GET /api/v1/project-memberships': {
+        items: [
+          { id: 'p1', name: 'Customer Support', role: 'manager' },
+          { id: 'p2', name: 'Internal Tools', role: 'manager' }
+        ]
+      },
+      'GET /api/v1/routes': (request) => {
+        const params = new URL(request.url).searchParams;
+        if (params.get('cursor') === 'page-2') {
+          return { items: allItems.slice(2) };
+        }
+        return { items: allItems.slice(0, 2), next_cursor: 'page-2' };
+      }
+    }),
+    ['read', 'configure', 'playground']
+  );
+
+  const listState = $state(routeList.empty());
+  const { target } = mountWithState(RouteList, { listState }, { attach: true });
+  await eventually(() => expect(target.textContent).toContain('gpt-4o-prod'));
+
+  // Active routes show Test and Clone links; pagination is present while unfiltered.
+  expect(target.querySelector('a[href$="/playground?route=gpt-4o-prod"]')?.textContent?.trim()).toBe(
+    'Test in Playground'
+  );
+  expect(target.querySelector('a[href$="/routes/new?clone=r1"]')?.textContent?.trim()).toBe('Clone');
+  expect(findButton(target, 'Next')).toBeDefined();
+
+  // Filter by status = retired loads full list and hides pagination.
+  const statusSelect = target.querySelector<HTMLSelectElement>('select[aria-label="Status"]')!;
+  setFieldValue(statusSelect, 'retired');
+  await eventually(() => expect(target.textContent).toContain('gpt-35-legacy'));
+  expect(target.textContent).not.toContain('gpt-4o-prod');
+  expect(target.querySelector('a[href$="/playground?route=gpt-35-legacy"]')).toBeNull();
+  expect(target.querySelector('a[href$="/routes/new?clone=r3"]')).toBeNull();
+  expect(findButton(target, 'Next')).toBeUndefined();
+
+  // Filter by search substring.
+  setFieldValue(statusSelect, 'all');
+  const searchInput = target.querySelector<HTMLInputElement>('input[type="search"]')!;
+  setFieldValue(searchInput, 'llama');
+  await eventually(() => expect(target.textContent).toContain('llama-3-internal'));
+  expect(target.textContent).not.toContain('gpt-4o-prod');
+  expect(target.textContent).not.toContain('gpt-35-legacy');
+
+  // Filter by project = Customer Support.
+  setFieldValue(searchInput, '');
+  const projectSelect = target.querySelector<HTMLSelectElement>('select[aria-label="Project"]')!;
+  setFieldValue(projectSelect, 'p1');
+  await eventually(() => expect(target.textContent).toContain('gpt-4o-prod'));
+  expect(target.textContent).not.toContain('llama-3-internal');
+
+  // Filter by Installation-wide.
+  setFieldValue(projectSelect, '__global__');
+  await eventually(() => expect(target.textContent).toContain('llama-3-internal'));
+  expect(target.textContent).not.toContain('gpt-4o-prod');
+
+  // Clearing all filters restores cursor pagination.
+  setFieldValue(projectSelect, 'all');
+  await eventually(() => expect(findButton(target, 'Next')).toBeDefined());
+});

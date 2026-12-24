@@ -44,7 +44,9 @@ export class RouteDraftEditorState {
   private readonly access = useRole();
   readonly published;
   readonly draft;
+  readonly cloneSource;
   readonly isNew;
+  readonly isCloning;
   private readonly draftRequested;
   get isDraft() {
     return (
@@ -132,8 +134,9 @@ export class RouteDraftEditorState {
     selectorsError: typeof this.selectors === 'string' ? this.selectors : null
   });
 
-  constructor(routeId = '', draft = false, modelId = '') {
+  constructor(routeId = '', draft = false, modelId = '', cloneId = '') {
     this.isNew = !routeId;
+    this.isCloning = this.isNew && Boolean(cloneId);
     this.published = createQuery(() => ({
       queryKey: routeKeys.detail(routeId),
       queryFn: ({ signal }) => getRoute(routeId, signal),
@@ -146,13 +149,35 @@ export class RouteDraftEditorState {
       queryFn: ({ signal }) => getRouteDraft(routeId, signal),
       enabled: this.isDraft
     }));
+    this.cloneSource = createQuery(() => ({
+      queryKey: [...routeKeys.detail(cloneId), 'clone'] as const,
+      queryFn: async ({ signal }) => {
+        const source = await getRoute(cloneId, signal);
+        if (source.state !== 'active') {
+          throw new Error('Retired routes cannot be cloned.');
+        }
+        return source;
+      },
+      enabled: this.isCloning,
+      retry: false
+    }));
     guardUnsavedChanges(() => this.sync.dirty);
     if (this.isNew) {
       this.targets = [newTarget(modelId)];
-      $effect(() => {
-        const suggestion = this.modelOptions.find((model) => model.id === modelId)?.upstreamModel;
-        if (suggestion && validRouteSlug(suggestion) && !this.slug && !this.sync.dirty) this.slug = suggestion;
-      });
+      if (this.isCloning) {
+        let hydrated = false;
+        $effect(() => {
+          const source = this.cloneSource.data;
+          if (!source || hydrated || this.sync.dirty) return;
+          hydrated = true;
+          this.hydrateFrom(`${source.slug}-copy`, source.project_id, source.latest_revision);
+        });
+      } else {
+        $effect(() => {
+          const suggestion = this.modelOptions.find((model) => model.id === modelId)?.upstreamModel;
+          if (suggestion && validRouteSlug(suggestion) && !this.slug && !this.sync.dirty) this.slug = suggestion;
+        });
+      }
       return;
     }
     $effect(() => {
@@ -162,16 +187,24 @@ export class RouteDraftEditorState {
       const next = reconcile(this.sync, resource.etag);
       if (next.state !== this.sync) this.sync = next.state;
       if (!next.hydrate) return;
-      this.slug = resource.slug;
-      this.projectId = resource.project_id ?? '';
-      this.operations = [...current.operations];
-      this.overallTimeoutMs = current.overall_timeout_ms;
-      this.maxAttempts = current.max_attempts;
-      this.fidelity = current.fidelity;
-      this.behavior = hydrateRouteBehavior(current);
-      this.selectorsText = JSON.stringify(current.selectors, null, 2);
-      this.targets = hydrateRouteTargets(current);
+      this.hydrateFrom(resource.slug, resource.project_id, current);
     });
+  }
+
+  private hydrateFrom(
+    slug: string,
+    projectId: string | null | undefined,
+    current: NonNullable<RouteDraftEditorState['configuration']>
+  ) {
+    this.slug = slug;
+    this.projectId = projectId ?? '';
+    this.operations = [...current.operations];
+    this.overallTimeoutMs = current.overall_timeout_ms;
+    this.maxAttempts = current.max_attempts;
+    this.fidelity = current.fidelity;
+    this.behavior = hydrateRouteBehavior(current);
+    this.selectorsText = JSON.stringify(current.selectors, null, 2);
+    this.targets = hydrateRouteTargets(current);
   }
 
   touch = () => {
@@ -231,7 +264,10 @@ export class RouteDraftEditorState {
       void this.queryClient.invalidateQueries({ queryKey });
     }
     routePublishHandoff.set({ slug, revision });
-    notify(`Route published as revision ${revision}.`);
+    notify(`Route published as revision ${revision}.`, 'success', {
+      label: 'Test in Playground',
+      href: resolve(`playground?route=${encodeURIComponent(slug)}`)
+    });
     await goto(resolve('routes'));
   };
 
@@ -269,7 +305,7 @@ export class RouteDraftEditorState {
       activateRoute,
       (activation) => {
         void this.queryClient.invalidateQueries({ queryKey: routeKeys.draft(id) });
-        return this.finish(activation.route_id, activation.revision, resource.slug);
+        return this.finish(activation.route_id, activation.revision, this.slug.trim() || resource.slug);
       },
       this.feedback
     );

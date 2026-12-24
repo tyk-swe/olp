@@ -228,3 +228,22 @@ it('falls back without throwing when the Popover API is unavailable', () => {
     });
   }
 });
+
+it('renders an optional action link and dismisses the toast when clicked', () => {
+  const { target } = mountWithState(Toaster);
+
+  notify('Route published as revision 4.', 'success', {
+    label: 'Test in Playground',
+    href: '/playground?route=gpt-4o-prod'
+  });
+  flushSync();
+
+  const link = target.querySelector<HTMLAnchorElement>('a.toast-action');
+  expect(link?.textContent?.trim()).toBe('Test in Playground');
+  expect(link?.getAttribute('href')).toBe('/playground?route=gpt-4o-prod');
+
+  link?.addEventListener('click', (event) => event.preventDefault());
+  link?.click();
+  flushSync();
+  expect(toasts.items).toHaveLength(0);
+});
