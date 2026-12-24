@@ -105,10 +105,10 @@ func limiterOn(t *testing.T, client scripts.Commander) *Limiter {
 }
 
 func costRequest(basis limits.Basis, rate bool) Request {
-	budget := limits.Budget(limits.Owner{ID: owner, Kind: limits.OwnerKey, Basis: basis}, pointer("10"), nil, nil, "")
+	budget := limits.Budget(limits.Owner{ID: owner, Kind: limits.OwnerKey, Basis: basis}, new("10"), nil, nil, "")
 	r := Request{Lookup: "lookup_one_abc", LeaseTTL: 5 * time.Second, Cost: budget.Holding("0.25", requestID)}
 	if rate {
-		r.Rate.RequestsPerMinute = pointer(int64(10))
+		r.Rate.RequestsPerMinute = new(int64(10))
 	}
 	return r
 }
@@ -140,8 +140,8 @@ func TestChargeBasisSettlesItsOwnReservation(t *testing.T) {
 }
 
 func tokenCostRequest() Request {
-	budget := limits.Budget(limits.Owner{ID: owner, Kind: limits.OwnerKey, Basis: limits.BasisCost}, pointer("10"), nil, nil, "")
-	return Request{Lookup: "lookup_one_abc", LeaseTTL: 5 * time.Second, Rate: RateLimits{TokensPerMinute: pointer(int64(1000)), Tokens: 40}, Cost: budget.Holding("0.25", requestID)}
+	budget := limits.Budget(limits.Owner{ID: owner, Kind: limits.OwnerKey, Basis: limits.BasisCost}, new("10"), nil, nil, "")
+	return Request{Lookup: "lookup_one_abc", LeaseTTL: 5 * time.Second, Rate: RateLimits{TokensPerMinute: new(int64(1000)), Tokens: 40}, Cost: budget.Holding("0.25", requestID)}
 }
 
 func TestSettleChargesTokensAboveTheEstimate(t *testing.T) {
@@ -151,7 +151,7 @@ func TestSettleChargesTokensAboveTheEstimate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Reserve: %v", err)
 	}
-	if err := lease.Settle(t.Context(), pointer(int64(70))); err != nil {
+	if err := lease.Settle(t.Context(), new(int64(70))); err != nil {
 		t.Fatalf("Settle: %v", err)
 	}
 	reconciled := inner.sent("reconcile_rate")
@@ -168,8 +168,8 @@ func TestReserveRejectsBypassableLimits(t *testing.T) {
 	base := func() Request {
 		return Request{
 			Lookup: "lookup_one_abc", LeaseTTL: 5 * time.Second,
-			Rate: RateLimits{RequestsPerMinute: pointer(int64(10)), TokensPerMinute: pointer(int64(1000)), MaxConcurrency: pointer(int64(10)), Tokens: 5},
-			Cost: limits.Budget(limits.Owner{ID: owner, Kind: limits.OwnerKey}, pointer("10"), nil, pointer("100"), ""),
+			Rate: RateLimits{RequestsPerMinute: new(int64(10)), TokensPerMinute: new(int64(1000)), MaxConcurrency: new(int64(10)), Tokens: 5},
+			Cost: limits.Budget(limits.Owner{ID: owner, Kind: limits.OwnerKey}, new("10"), nil, new("100"), ""),
 		}
 	}
 	reserve := func(r Request) error {
@@ -179,7 +179,7 @@ func TestReserveRejectsBypassableLimits(t *testing.T) {
 	accepted := append([]Request{base()}, func() []Request {
 		connection, slot, split := base(), base(), base()
 		connection.Lookup, slot.Lookup = limits.ConnectionLookup(owner), limits.SlotLookup(owner)
-		split.Rate.InputTokensPerMinute, split.Rate.OutputTokensPerMinute = pointer(int64(600)), pointer(int64(400))
+		split.Rate.InputTokensPerMinute, split.Rate.OutputTokensPerMinute = new(int64(600)), new(int64(400))
 		split.Rate.InputTokens, split.Rate.OutputTokens = 3, 2
 		return []Request{connection, slot, split}
 	}()...)
@@ -192,24 +192,24 @@ func TestReserveRejectsBypassableLimits(t *testing.T) {
 		name   string
 		mutate func(*Request)
 	}{
-		{"zero requests per minute", func(r *Request) { r.Rate.RequestsPerMinute = pointer(int64(0)) }},
-		{"negative tokens per minute", func(r *Request) { r.Rate.TokensPerMinute = pointer(int64(-1)) }},
+		{"zero requests per minute", func(r *Request) { r.Rate.RequestsPerMinute = new(int64(0)) }},
+		{"negative tokens per minute", func(r *Request) { r.Rate.TokensPerMinute = new(int64(-1)) }},
 		{"negative input tokens per minute", func(r *Request) {
-			r.Rate.InputTokensPerMinute, r.Rate.InputTokens = pointer(int64(-1)), 5
+			r.Rate.InputTokensPerMinute, r.Rate.InputTokens = new(int64(-1)), 5
 		}},
 		{"negative output tokens per minute", func(r *Request) {
-			r.Rate.OutputTokensPerMinute, r.Rate.InputTokens, r.Rate.OutputTokens = pointer(int64(-1)), 0, 5
+			r.Rate.OutputTokensPerMinute, r.Rate.InputTokens, r.Rate.OutputTokens = new(int64(-1)), 0, 5
 		}},
 		{"split input above the request", func(r *Request) {
-			r.Rate.InputTokensPerMinute, r.Rate.InputTokens = pointer(int64(100)), 6
+			r.Rate.InputTokensPerMinute, r.Rate.InputTokens = new(int64(100)), 6
 		}},
 		{"split output above the request", func(r *Request) {
-			r.Rate.OutputTokensPerMinute, r.Rate.OutputTokens = pointer(int64(100)), 6
+			r.Rate.OutputTokensPerMinute, r.Rate.OutputTokens = new(int64(100)), 6
 		}},
 		{"negative requested input tokens", func(r *Request) { r.Rate.InputTokens = -1 }},
 		{"negative requested tokens", func(r *Request) { r.Rate.Tokens = -1 }},
 		{"no tokens requested under a token limit", func(r *Request) { r.Rate.Tokens = 0 }},
-		{"concurrency beyond the Lua range", func(r *Request) { r.Rate.MaxConcurrency = pointer(limits.MaxCounter + 1) }},
+		{"concurrency beyond the Lua range", func(r *Request) { r.Rate.MaxConcurrency = new(limits.MaxCounter + 1) }},
 		{"requested tokens beyond the Lua range", func(r *Request) { r.Rate.Tokens = limits.MaxCounter + 1 }},
 		{"zero lease TTL", func(r *Request) { r.LeaseTTL = 0 }},
 		{"sub-millisecond lease TTL", func(r *Request) { r.LeaseTTL = 999 * time.Microsecond }},
@@ -218,9 +218,9 @@ func TestReserveRejectsBypassableLimits(t *testing.T) {
 		{"lookup too long", func(r *Request) { r.Lookup = strings.Repeat("a", 41) }},
 		{"lookup with a dash", func(r *Request) { r.Lookup = "lookup-one-abc" }},
 		{"cost owner that is not a UUID", func(r *Request) { r.Cost.Owner.ID = "not-a-uuid" }},
-		{"zero daily cost limit", func(r *Request) { r.Cost.Daily = pointer("0.000") }},
-		{"negative monthly cost limit", func(r *Request) { r.Cost.Monthly = pointer("-1") }},
-		{"cost limit in scientific notation", func(r *Request) { r.Cost.Daily = pointer("1e3") }},
+		{"zero daily cost limit", func(r *Request) { r.Cost.Daily = new("0.000") }},
+		{"negative monthly cost limit", func(r *Request) { r.Cost.Monthly = new("-1") }},
+		{"cost limit in scientific notation", func(r *Request) { r.Cost.Daily = new("1e3") }},
 		{"an estimate without the request it is accounted under", func(r *Request) { r.Cost.Estimate = &limits.Estimate{Amount: "1"} }},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -234,8 +234,6 @@ func TestReserveRejectsBypassableLimits(t *testing.T) {
 	}
 }
 
-func pointer[T any](value T) *T { return &value }
-
 func TestSettleSkipsZeroDeltaAdjustTokens(t *testing.T) {
 	t.Parallel()
 	inner := &server{answers: map[string]answer{
@@ -247,13 +245,13 @@ func TestSettleSkipsZeroDeltaAdjustTokens(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Reserve: %v", err)
 	}
-	if err := lease.Settle(t.Context(), pointer(int64(25))); err != nil {
+	if err := lease.Settle(t.Context(), new(int64(25))); err != nil {
 		t.Fatalf("Settle below estimate: %v", err)
 	}
 	if got := len(inner.sent("reconcile_rate")); got != 0 {
 		t.Fatalf("sent %d reconcile_rate calls for zero-delta settle, want 0", got)
 	}
-	if err := lease.Settle(t.Context(), pointer(int64(-1))); err == nil {
+	if err := lease.Settle(t.Context(), new(int64(-1))); err == nil {
 		t.Fatal("negative actual tokens accepted")
 	}
 }
@@ -270,11 +268,11 @@ func TestJoinedLeasesPipelineSettleAndRefund(t *testing.T) {
 		"refund_rate":         {value: costSettled},
 	}
 	makeReq := func(lookup string) Request {
-		budget := limits.Budget(limits.Owner{ID: owner, Kind: limits.OwnerKey}, pointer("10"), nil, nil, "")
+		budget := limits.Budget(limits.Owner{ID: owner, Kind: limits.OwnerKey}, new("10"), nil, nil, "")
 		return Request{
 			Lookup:   lookup,
 			LeaseTTL: 5 * time.Second,
-			Rate:     RateLimits{TokensPerMinute: pointer(int64(1000)), MaxConcurrency: pointer(int64(5)), Tokens: 40},
+			Rate:     RateLimits{TokensPerMinute: new(int64(1000)), MaxConcurrency: new(int64(5)), Tokens: 40},
 			Cost:     budget.Holding("0.25", requestID),
 		}
 	}
@@ -293,7 +291,7 @@ func TestJoinedLeasesPipelineSettleAndRefund(t *testing.T) {
 		}
 		l1.Join(l2)
 		l1.SetActualCost("0.15", "0.15")
-		if err := l1.Settle(t.Context(), pointer(int64(70))); err != nil {
+		if err := l1.Settle(t.Context(), new(int64(70))); err != nil {
 			t.Fatalf("Settle: %v", err)
 		}
 		if got := inner.pipelines(); !slices.Equal(got, []int{6}) {
