@@ -2,15 +2,38 @@
   import { createQuery } from '@tanstack/svelte-query';
   import CodeBlock from '#lib/components/CodeBlock.svelte';
   import Dialog from '#lib/components/Dialog.svelte';
+  import LiveRefreshControl from '#lib/components/LiveRefreshControl.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
-  import Button from '#lib/components/Button.svelte';
   import BlockedOrigins from './BlockedOrigins.svelte';
   import { logsQuery, type Runner } from './api.js';
+
+  const LOGS_POLL_INTERVAL = 3_000;
+
   let { runner, onClose }: { runner: Runner; onClose: () => void } = $props();
-  const logs = createQuery(() => ({ ...logsQuery(runner.id), refetchInterval: 3000 }));
+  let paused = $state(false);
+  let previousRunnerId: string | undefined;
+
+  $effect(() => {
+    const currentId = runner.id;
+    if (previousRunnerId !== undefined && previousRunnerId !== currentId) {
+      paused = false;
+    }
+    previousRunnerId = currentId;
+  });
+
+  const logs = createQuery(() => ({
+    ...logsQuery(runner.id),
+    refetchInterval: paused ? false : LOGS_POLL_INTERVAL,
+    refetchIntervalInBackground: false
+  }));
+
+  function handleClose() {
+    paused = false;
+    onClose();
+  }
 </script>
 
-<Dialog title="Logs & Egress" placement="side" {onClose}>
+<Dialog title="Logs & Egress" placement="side" onClose={handleClose}>
   <div class="stack">
     <h3>{runner.name}</h3>
     <p>
@@ -18,7 +41,16 @@
         ? 'Public HTTPS'
         : `Allowlist · ${runner.allowed_origins.join(', ') || 'No origins'}`}
     </p>
-    <Button class="self-start" busy={logs.isFetching} onclick={() => logs.refetch()}>Refresh logs</Button>
+    {#key runner.id}
+      <LiveRefreshControl
+        bind:paused
+        intervalMs={LOGS_POLL_INTERVAL}
+        refreshing={logs.isFetching}
+        lastUpdatedAt={logs.dataUpdatedAt}
+        refreshLabel="Refresh logs"
+        onRefresh={() => logs.refetch()}
+      />
+    {/key}
     <QueryView query={logs} loading="Loading logs…" keepOnRefreshError>
       {#if logs.data}
         <BlockedOrigins {runner} events={logs.data.blocked_origins} />
