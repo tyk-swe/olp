@@ -3,23 +3,37 @@
   import { createQuery } from '@tanstack/svelte-query';
   import CopyButton from '#lib/components/CopyButton.svelte';
   import EntityLink from '#lib/components/EntityLink.svelte';
-  import { apiKeyQueries } from '#lib/domain/api-keys/api.js';
-  import { routeQueries } from '#lib/domain/routes/api.js';
+  import { apiKeyKeys, getApiKey } from '#lib/domain/api-keys/api.js';
+  import { lookupRoute, routeKeys } from '#lib/domain/routes/api.js';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
   import { formatCost, formatDate, formatInteger, stateTitle, statusLabel, statusTone } from '#lib/format.js';
+  import { UUID } from '#lib/listing/filters.js';
   import type { RequestDetail } from '#lib/features/usage/history/api.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
 
   let { data }: { data: RequestDetail } = $props();
 
   const role = useRole();
-  const routes = createQuery(() => ({ ...routeQueries.all(), enabled: role.allows('GET /api/v1/routes') }));
-  const keys = createQuery(() => ({ ...apiKeyQueries.all(), enabled: role.allows('GET /api/v1/api-keys') }));
+  const routeLookup = createQuery(() => {
+    const route = data.route?.trim() ?? '';
+    const canRead = UUID.test(route) ? role.allows('GET /api/v1/routes/{route_id}') : role.allows('GET /api/v1/routes');
+    return {
+      queryKey: routeKeys.lookup(route),
+      queryFn: ({ signal }) => lookupRoute(route, signal),
+      enabled: Boolean(route) && canRead
+    };
+  });
+  const keyLookup = createQuery(() => {
+    const keyId = data.api_key_id?.trim() ?? '';
+    return {
+      queryKey: apiKeyKeys.detail(keyId),
+      queryFn: ({ signal }) => getApiKey(keyId, signal),
+      enabled: Boolean(keyId) && role.allows('GET /api/v1/api-keys/{api_key_id}')
+    };
+  });
 
-  const resolvedRoute = $derived(
-    routes.data?.find((item) => item.slug === data.route || item.id === data.route) ?? null
-  );
-  const resolvedKey = $derived(keys.data?.find((item) => item.id === data.api_key_id) ?? null);
+  const resolvedRoute = $derived(routeLookup.data ?? null);
+  const resolvedKey = $derived(keyLookup.data ?? null);
 </script>
 
 <section class="metric-grid" aria-label="Request summary">

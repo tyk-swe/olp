@@ -2,9 +2,10 @@ import type { components, operations } from '#lib/management/schema.js';
 import { requestNative } from '#lib/management/transport.js';
 import { apiClient } from '#lib/session/client.js';
 import { unwrap, unwrapPage, type CursorPage } from '#lib/management/http.js';
-import { PROVIDER_CREDENTIAL_PAGE_SIZE, PROVIDER_PAGE_SIZE } from '#lib/management/pageSizes.js';
+import { PICKER_PAGE_SIZE, PROVIDER_CREDENTIAL_PAGE_SIZE, PROVIDER_PAGE_SIZE } from '#lib/management/pageSizes.js';
 import { collectAll, collectCursorPages } from '#lib/management/pagination.js';
-import { namedOptions } from '#lib/domain/entityQuery.js';
+import { named, type EntitySourceParams } from '#lib/components/entityOptions.js';
+import { paginatedEntityOptions } from '#lib/domain/entityQuery.js';
 import { queryOptions } from '@tanstack/svelte-query';
 
 type Schemas = components['schemas'];
@@ -173,4 +174,14 @@ export const providerQueries = {
     })
 };
 
-export const providerOptions = () => namedOptions(providerQueries.all, 'GET /api/v1/providers');
+export const providerOptions = (params?: EntitySourceParams) =>
+  paginatedEntityOptions(
+    {
+      queryKey: (search) => [...summaries, 'picker', search] as const,
+      queryFn: ({ cursor, search, signal }) => listProviderPage(cursor, signal, search || undefined, PICKER_PAGE_SIZE),
+      route: 'GET /api/v1/providers',
+      format: named,
+      serverFiltered: true
+    },
+    params
+  );

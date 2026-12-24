@@ -174,6 +174,7 @@
         />
         <Advanced
           label="Edit as JSON"
+          defer={false}
           open={mappingsJsonInvalid || Boolean(saml.fieldErrors.emailMappings || saml.fieldErrors.groupMappings)}
         >
           <JsonField

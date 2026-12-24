@@ -4,7 +4,7 @@
   let {
     label = 'Advanced',
     open = false,
-    defer = false,
+    defer = true,
     opened = $bindable(untrack(() => open)),
     badge,
     children

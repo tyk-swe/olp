@@ -470,7 +470,7 @@
     {/if}
 
     <div class="full">
-      <Advanced label="Edit as JSON" open={!hasStructuredForm || configInvalid}>
+      <Advanced label="Edit as JSON" open={!hasStructuredForm || configInvalid} defer={false}>
         {#if hasStructuredForm}
           <p class="settings-hint">Optional advanced JSON view synced with the fields above.</p>
         {/if}

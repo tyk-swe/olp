@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -187,12 +188,71 @@ func scanRoute(row pgx.Row) (*routeRow, error) {
 	return &r, nil
 }
 
+const (
+	maxRouteSearchLength      = 200
+	routeInstallationSentinel = "installation"
+)
+
+type routeListFilter struct {
+	searchPattern    any
+	status           string
+	projectFilter    any
+	installationOnly bool
+}
+
+var routeLikeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+
+func escapeLikePattern(raw string) string {
+	return "%" + routeLikeEscaper.Replace(raw) + "%"
+}
+
+func parseRouteListFilter(r *http.Request) (routeListFilter, error) {
+	query := r.URL.Query()
+	var filter routeListFilter
+	if raw := strings.TrimSpace(query.Get("q")); raw != "" {
+		if len(raw) > maxRouteSearchLength {
+			return routeListFilter{}, problem.Invalid("q", "Use a search query of at most 200 characters.")
+		}
+		filter.searchPattern = escapeLikePattern(raw)
+	}
+	if raw := strings.TrimSpace(query.Get("status")); raw != "" {
+		switch raw {
+		case "active", "retired":
+			filter.status = raw
+		default:
+			return routeListFilter{}, problem.Invalid("status", "Use active or retired.")
+		}
+	}
+	if raw := strings.TrimSpace(query.Get("project_id")); raw != "" {
+		if strings.EqualFold(raw, routeInstallationSentinel) {
+			filter.installationOnly = true
+		} else {
+			projectID, err := ids.Parse(raw)
+			if err != nil {
+				return routeListFilter{}, problem.Invalid("project_id", "Use a project UUID or installation.")
+			}
+			filter.projectFilter = projectID
+		}
+	}
+	return filter, nil
+}
+
 func (s *Server) routes(r *http.Request, p authz.Principal) (httpkit.Reply, error) {
 	page, err := httpkit.Page(r)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	rows, err := s.Access.Pool.Query(r.Context(), "SELECT "+routeColumns+routeFrom+" WHERE r.id<$1 AND ($2 OR r.project_id=ANY($3::uuid[])) ORDER BY r.id DESC LIMIT $4", page.Before, p.AllProjects, p.ProjectIDs(), page.Limit+1)
+	filter, err := parseRouteListFilter(r)
+	if err != nil {
+		return httpkit.Reply{}, err
+	}
+	const whereClause = ` WHERE r.id<$1
+ AND ($2 OR r.project_id=ANY($3::uuid[]))
+ AND ($4::text IS NULL OR r.slug ILIKE $4 ESCAPE '\')
+ AND ($5::text = '' OR r.state=$5)
+ AND ((NOT $6 AND $7::uuid IS NULL) OR ($6 AND r.project_id IS NULL) OR ($7::uuid IS NOT NULL AND r.project_id=$7))
+ ORDER BY r.id DESC LIMIT $8`
+	rows, err := s.Access.Pool.Query(r.Context(), "SELECT "+routeColumns+routeFrom+whereClause, page.Before, p.AllProjects, p.ProjectIDs(), filter.searchPattern, filter.status, filter.installationOnly, filter.projectFilter, page.Limit+1)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}

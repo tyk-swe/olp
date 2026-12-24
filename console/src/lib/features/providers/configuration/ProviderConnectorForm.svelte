@@ -110,6 +110,7 @@
     <Advanced
       label="Advanced settings"
       bind:opened={advancedOpened}
+      defer={false}
       open={Boolean(
         errors.authMode ||
         errors.externalCredentialReference ||
