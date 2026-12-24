@@ -309,8 +309,8 @@ func findUndocumentedMonitoringMetrics(alerted []string, documented map[string]s
 
 func normalizeSeriesName(name string) string {
 	for _, suffix := range []string{"_bucket", "_sum", "_count"} {
-		if strings.HasSuffix(name, suffix) {
-			return strings.TrimSuffix(name, suffix)
+		if base, ok := strings.CutSuffix(name, suffix); ok {
+			return base
 		}
 	}
 	return name
