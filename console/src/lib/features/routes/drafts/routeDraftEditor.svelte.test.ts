@@ -1,6 +1,6 @@
 import RouteRevisionHistory from '#lib/features/routes/revisions/RouteRevisionHistory.svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { flushSync } from 'svelte';
+import { flushSync, tick } from 'svelte';
 import { json, problem, routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
 import { findButton, mountState, mountWithState } from '#test/mount.js';
@@ -10,6 +10,7 @@ import { toasts } from '#lib/components/toasts.svelte.js';
 import { emptyBehavior } from './routeBehavior.js';
 import RouteDraftEditor from './RouteDraftEditor.svelte';
 import RouteResilienceEditor from './RouteResilienceEditor.svelte';
+import RouteTargets from './RouteTargets.svelte';
 import { RouteDraftEditorState } from './routeDraftEditor.svelte.js';
 
 vi.mock('$app/navigation', () => ({ beforeNavigate: vi.fn(), goto: vi.fn() }));
@@ -352,4 +353,82 @@ it('keeps a selected model available while paging a large inventory', async () =
   flushSync();
   await eventually(() => expect(state.modelOptions.map((model) => model.id).sort()).toEqual(['other', 'picked']));
   expect(state.targets[0].providerModelId).toBe('picked');
+});
+
+it('moves focus when removing fallbacks and selectors in RouteResilienceEditor', async () => {
+  serve(routes({ 'GET /api/v1/routes': { items: [] }, 'GET /api/v1/provider-models': { items: [] } }), [
+    'read',
+    'configure'
+  ]);
+
+  const { value: state } = mountState(() => new RouteDraftEditorState(), { attach: true });
+  state.behavior.fallbacks.push({ route: 'backup-a', on: ['exhausted'] }, { route: 'backup-b', on: ['exhausted'] });
+  state.selectorsText = JSON.stringify([
+    { id: 'sel_1', target: { route: 'backup-a' } },
+    { id: 'sel_2', target: { route: 'backup-b' } }
+  ]);
+  const { target } = mountWithState(RouteResilienceEditor, { editor: state }, { attach: true });
+
+  const removeFallback2 = target.querySelector<HTMLButtonElement>('button[aria-label="Remove fallback 2"]')!;
+  removeFallback2.focus();
+  removeFallback2.click();
+  await tick();
+  expect(document.activeElement).toBe(target.querySelector('button[aria-label="Remove fallback 1"]'));
+
+  const removeFallback1 = target.querySelector<HTMLButtonElement>('button[aria-label="Remove fallback 1"]')!;
+  removeFallback1.focus();
+  removeFallback1.click();
+  await tick();
+  expect(document.activeElement).toBe(findButton(target, 'Add fallback'));
+
+  const removeSelector2 = target.querySelector<HTMLButtonElement>('button[aria-label="Remove selector 2"]')!;
+  removeSelector2.focus();
+  removeSelector2.click();
+  await tick();
+  expect(document.activeElement).toBe(target.querySelector('button[aria-label="Remove selector 1"]'));
+
+  const removeSelector1 = target.querySelector<HTMLButtonElement>('button[aria-label="Remove selector 1"]')!;
+  removeSelector1.focus();
+  removeSelector1.click();
+  await tick();
+  expect(document.activeElement).toBe(findButton(target, 'Add selector'));
+});
+
+it('moves focus to an adjacent remove button and then to the remaining model select in RouteTargets', async () => {
+  serve(
+    routes({
+      'GET /api/v1/provider-models': {
+        items: [
+          {
+            provider_id: 'conn-1',
+            provider_name: 'OpenAI',
+            available: true,
+            model: { id: 'm1', display_name: 'GPT-4.1', upstream_model: 'gpt-4.1', capabilities: [] }
+          }
+        ]
+      }
+    }),
+    ['read', 'configure']
+  );
+
+  const { value: state } = mountState(() => new RouteDraftEditorState(), { attach: true });
+  await eventually(() => expect(state.providerModels.isSuccess).toBe(true));
+  state.addTarget();
+  state.addTarget();
+  flushSync();
+
+  const { target } = mountWithState(RouteTargets, { editor: state }, { attach: true });
+
+  const removeTarget3 = target.querySelector<HTMLButtonElement>('button[aria-label="Remove target 3"]')!;
+  removeTarget3.focus();
+  removeTarget3.click();
+  await tick();
+  expect(document.activeElement).toBe(target.querySelector('button[aria-label="Remove target 2"]'));
+
+  const removeTarget2 = target.querySelector<HTMLButtonElement>('button[aria-label="Remove target 2"]')!;
+  removeTarget2.focus();
+  removeTarget2.click();
+  await tick();
+  expect(target.querySelector('.remove-target')).toBeNull();
+  expect(document.activeElement).toBe(target.querySelector('ol.targets select'));
 });
