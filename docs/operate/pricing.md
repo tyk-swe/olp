@@ -376,7 +376,25 @@ multipliers are excluded from both figures.
 `POST /api/v1/pricing/quote` prices one attempt's usage document exactly as
 accounting records it. It uses the same price selection, discount, commitment
 and rate-card charge in a read-only transaction that writes and audits nothing.
-It takes `provider_id`, `model`, `operation`, the usage dimensions, and
-optionally `started_at` (default now), `successful` (default true) and
-`project_id` naming the consumer whose card prices the charge. When `project_id`
-is absent, the installation's card applies.
+It takes top-level `provider_id`, `model`, `operation`, and a required `usage`
+object containing the attempt usage dimensions (such as `input_tokens`,
+`output_tokens`, modality shares, `media_units`, `tool_calls`, and `batch`).
+Optional top-level fields—kept outside `usage`—are `started_at` (default now),
+`successful` (default true), and `project_id` naming the consumer whose card
+prices the charge. When `project_id` is absent, the installation's card applies.
+
+```json
+{
+  "provider_id": "0195f1a2-7b3c-7d4e-8f90-123456789abc",
+  "model": "gpt-4o",
+  "operation": "generation",
+  "usage": {
+    "input_tokens": 1200,
+    "output_tokens": 350,
+    "cached_input_tokens": 200
+  },
+  "started_at": "2026-10-12T03:00:00Z",
+  "successful": true,
+  "project_id": "0195f1a2-7b3c-7d4e-8f90-abcdef012345"
+}
+```

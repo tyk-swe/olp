@@ -31,6 +31,7 @@ The record payload is one JSON object per attempt:
 | `api_key_id`, `route`, `provider_id`, `upstream_model`, `operation`, `surface` | Scope and workload. |
 | `input_tokens`, `output_tokens`, `cached_input_tokens`, `cache_write_input_tokens`, `cache_write_5m_input_tokens`, `cache_write_1h_input_tokens` | Text and cache usage. |
 | `audio_input_tokens`, `cached_audio_input_tokens`, `audio_output_tokens`, `image_input_tokens`, `cached_image_input_tokens`, `image_output_tokens`, `media_units` | Modality usage. |
+| `invocation_count`, `training_tokens`, `storage_byte_seconds`, `cache_token_seconds`, `container_sessions` | Deferred and retained usage: invocation and training token counts, exact decimal strings for `storage_byte_seconds` and `cache_token_seconds`, and `container_sessions` mapping memory tiers to counts. |
 | `tool_calls`, `batch` | Tool-call counts and the batch marker. |
 | `cost`, `charge`, `list_cost`, `currency` | Priced amounts and list price. |
 | `pricing_revision_id`, `rate_card_revision_id`, `discount_id` | Pricing provenance. |
