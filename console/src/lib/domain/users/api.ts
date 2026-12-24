@@ -2,7 +2,7 @@ import type { components } from '#lib/management/schema.js';
 import { apiClient } from '#lib/session/client.js';
 import { ifMatch, unwrap, unwrapPage, type CursorPage } from '#lib/management/http.js';
 import { collectAll } from '#lib/management/pagination.js';
-import { entityOptions } from '#lib/domain/options.js';
+import { entityOptions } from '#lib/domain/entityQuery.js';
 import { queryOptions } from '@tanstack/svelte-query';
 
 export type User = components['schemas']['UserDetailResponse'];

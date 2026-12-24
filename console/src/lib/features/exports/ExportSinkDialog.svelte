@@ -15,7 +15,8 @@
   import { focusFormError } from '#lib/editing/focusError.js';
   import { hasChanges } from '#lib/editing/unsavedChanges.js';
   import ProjectScopeField from '#lib/domain/projects/ProjectScopeField.svelte';
-  import { type ProjectMembership, projectOptions } from '#lib/domain/projects/api.js';
+  import { type ProjectMembership } from '#lib/domain/projects/api.js';
+  import { projectOptions, routeSlugOptions } from '#lib/domain/options.js';
   import { createExportSink, updateExportSink, type ExportSink } from './api';
   import { exportSinkDraft, validateExportSink, type ExportSinkField } from './exportSinkDraft';
   import { observabilityKeys } from './api';
@@ -193,7 +194,16 @@
               />
             {/snippet}
           </FormField>
-          <InputField label="Route filter" placeholder="Optional route slug" bind:value={draft.filterRoute} />
+          <FormField label="Route filter">
+            {#snippet control(attributes)}
+              <EntityPicker
+                {...attributes}
+                source={routeSlugOptions}
+                bind:value={draft.filterRoute}
+                emptyLabel="All routes"
+              />
+            {/snippet}
+          </FormField>
           {#if outcomeVisible}
             <SelectField
               label="Outcome filter"

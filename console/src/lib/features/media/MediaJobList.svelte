@@ -3,11 +3,14 @@
   import { resolve } from '$app/paths';
   import type { CreateQueryResult } from '@tanstack/svelte-query';
   import Callout from '#lib/components/Callout.svelte';
+  import EntityPicker from '#lib/components/EntityPicker.svelte';
   import FormActions from '#lib/components/FormActions.svelte';
+  import FormField from '#lib/components/FormField.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
+  import { apiKeyOptions, providerOptions, routeSlugOptions } from '#lib/domain/options.js';
   import { formatDate, stateTitle } from '#lib/format.js';
   import { timeInputType } from '#lib/listing/filters.js';
   import { errorMessage, type CursorPage } from '#lib/management/http.js';
@@ -49,7 +52,11 @@
 </script>
 
 <form class="card filter-bar filters" aria-label="Media job filters" onsubmit={onApply}>
-  <InputField label="Route" placeholder="All routes" bind:value={listState.route} />
+  <FormField label="Route">
+    {#snippet control(attributes)}
+      <EntityPicker {...attributes} source={routeSlugOptions} emptyLabel="All routes" bind:value={listState.route} />
+    {/snippet}
+  </FormField>
   <SelectField label="State" placeholder="All states" options={stateOptions} bind:value={listState.jobState} />
   <SelectField
     label="Lifecycle"
@@ -57,8 +64,21 @@
     options={lifecycleOptions}
     bind:value={listState.lifecycle}
   />
-  <InputField label="API key ID" class="mono" placeholder="All keys" bind:value={listState.apiKeyId} />
-  <InputField label="Provider ID" class="mono" placeholder="All providers" bind:value={listState.providerId} />
+  <FormField label="API key">
+    {#snippet control(attributes)}
+      <EntityPicker {...attributes} source={apiKeyOptions} emptyLabel="All keys" bind:value={listState.apiKeyId} />
+    {/snippet}
+  </FormField>
+  <FormField label="Provider">
+    {#snippet control(attributes)}
+      <EntityPicker
+        {...attributes}
+        source={providerOptions}
+        emptyLabel="All providers"
+        bind:value={listState.providerId}
+      />
+    {/snippet}
+  </FormField>
   <InputField label="Created after" type={timeInputType(listState.createdAfter)} bind:value={listState.createdAfter} />
   <InputField
     label="Created before"

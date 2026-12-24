@@ -1,9 +1,23 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
+  import { createQuery } from '@tanstack/svelte-query';
+  import CopyButton from '#lib/components/CopyButton.svelte';
+  import { apiKeyQueries } from '#lib/domain/api-keys/api.js';
+  import { routeQueries } from '#lib/domain/routes/api.js';
   import { formatCost, formatDate, formatInteger, stateTitle, statusLabel, statusTone } from '#lib/format.js';
   import type { RequestDetail } from '#lib/features/usage/history/api.js';
+  import { useRole } from '#lib/session/useRole.svelte.js';
 
   let { data }: { data: RequestDetail } = $props();
+
+  const role = useRole();
+  const routes = createQuery(() => ({ ...routeQueries.all(), enabled: role.allows('GET /api/v1/routes') }));
+  const keys = createQuery(() => ({ ...apiKeyQueries.all(), enabled: role.allows('GET /api/v1/api-keys') }));
+
+  const resolvedRoute = $derived(
+    routes.data?.find((item) => item.slug === data.route || item.id === data.route) ?? null
+  );
+  const resolvedKey = $derived(keys.data?.find((item) => item.id === data.api_key_id) ?? null);
 </script>
 
 <section class="metric-grid" aria-label="Request summary">
@@ -77,7 +91,17 @@
     {/if}
     <div>
       <dt>Route</dt>
-      <dd>{data.route}</dd>
+      <dd>
+        {#if resolvedRoute}
+          <a href={resolve(`routes/${resolvedRoute.id}`)}>{resolvedRoute.slug}</a>
+          <small class="id-meta">
+            <span class="mono">{resolvedRoute.id}</span>
+            <CopyButton value={resolvedRoute.id} label="Copy ID" ariaLabel={`Copy route ID ${resolvedRoute.id}`} />
+          </small>
+        {:else}
+          {data.route}
+        {/if}
+      </dd>
     </div>
     <div>
       <dt>Operation</dt>
@@ -92,8 +116,23 @@
       <dd class="mono">{data.runtime_generation_id}</dd>
     </div>
     <div>
-      <dt>API key ID</dt>
-      <dd class="mono">{data.api_key_id}</dd>
+      <dt>API key</dt>
+      <dd>
+        {#if resolvedKey}
+          <a href={resolve(`keys/${resolvedKey.id}`)}>{resolvedKey.name}</a>
+          <small class="id-meta">
+            <span class="mono">{resolvedKey.id}</span>
+            <CopyButton value={resolvedKey.id} label="Copy ID" ariaLabel={`Copy API key ID ${resolvedKey.id}`} />
+          </small>
+        {:else if data.api_key_id}
+          <span class="id-meta">
+            <span class="mono">{data.api_key_id}</span>
+            <CopyButton value={data.api_key_id} label="Copy ID" ariaLabel={`Copy API key ID ${data.api_key_id}`} />
+          </span>
+        {:else}
+          —
+        {/if}
+      </dd>
     </div>
     <div>
       <dt>Input tokens</dt>
@@ -223,6 +262,14 @@
   dd small {
     display: block;
     color: var(--foreground-muted);
+  }
+  .id-meta {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.375rem;
+    margin-top: 0.2rem;
+    font-size: var(--text-caption);
   }
   @media (max-width: 64rem) {
     dl {

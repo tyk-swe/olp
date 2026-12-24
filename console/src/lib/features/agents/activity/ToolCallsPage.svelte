@@ -1,15 +1,14 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
   import CodeBlock from '#lib/components/CodeBlock.svelte';
-  import InputField from '#lib/components/InputField.svelte';
-  import QueryError from '#lib/components/QueryError.svelte';
+  import EntityPicker from '#lib/components/EntityPicker.svelte';
+  import FormField from '#lib/components/FormField.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
-  import SelectField from '#lib/components/SelectField.svelte';
+  import { apiKeyOptions, projectOptions } from '#lib/domain/options.js';
   import { emptyCursorHistory, resetCursor } from '#lib/listing/pagination.js';
   import { formatDate, stateTitle } from '#lib/format.js';
   import { resolve } from '$app/paths';
   import { createQuery, keepPreviousData } from '@tanstack/svelte-query';
-  import { projectQueries } from '#lib/domain/projects/api.js';
   import { agentKeys } from '#lib/features/agents/queries.js';
   import { listToolCalls, type ToolCall } from './activityApi.js';
 
@@ -17,7 +16,6 @@
   let key = $state('');
   let applied = $state.raw({ project: '', key: '' });
   const pagination = $state(emptyCursorHistory());
-  const projects = createQuery(projectQueries.memberships);
   const calls = createQuery(() => ({
     queryKey: agentKeys.toolCalls(applied.project, applied.key, pagination.cursor),
     queryFn: ({ signal }) => listToolCalls(applied.project, applied.key, pagination.cursor, signal),
@@ -48,16 +46,18 @@
     resetCursor(pagination);
   }}
 >
-  <SelectField
-    label="Project"
-    placeholder="All authorized projects"
-    options={(projects.data ?? []).map((value) => ({ value: value.id, label: value.name }))}
-    bind:value={project}
-  />
-  <InputField label="API key UUID (optional)" bind:value={key} />
+  <FormField label="Project">
+    {#snippet control(attributes)}
+      <EntityPicker {...attributes} source={projectOptions} emptyLabel="All authorized projects" bind:value={project} />
+    {/snippet}
+  </FormField>
+  <FormField label="API key UUID (optional)">
+    {#snippet control(attributes)}
+      <EntityPicker {...attributes} source={apiKeyOptions} emptyLabel="All API keys" bind:value={key} />
+    {/snippet}
+  </FormField>
   <Button type="submit">Filter</Button>
 </form>
-<QueryError query={projects} />
 <QueryTable
   query={calls}
   rows={calls.data?.items}

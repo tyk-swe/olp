@@ -64,7 +64,7 @@ test('a new API key serves the published route and its usage is reported', async
   const [from, to] = range;
   await page.getByLabel('From', { exact: true }).fill(from.local);
   await page.getByLabel('To', { exact: true }).fill(to.local);
-  await page.getByRole('textbox', { name: 'Route', exact: true }).press('Enter');
+  await page.getByRole('form', { name: 'Usage filters' }).getByRole('button', { name: 'Apply' }).click();
   await expect(page).toHaveURL(
     (url) => url.searchParams.get('start') === from.iso && url.searchParams.get('end') === to.iso
   );
@@ -82,8 +82,10 @@ test('a new API key serves the published route and its usage is reported', async
   const filters = page.getByRole('form', { name: 'Request filters' });
   await filters.getByLabel('Status code').fill('200');
   await filters.getByText('More filters', { exact: true }).click();
-  const keyFilter = filters.getByRole('textbox', { name: 'API key ID' });
-  await keyFilter.fill(keyID);
+  const keyFilter = filters.getByRole('combobox', { name: 'API key', exact: true });
+  await expect(keyFilter).not.toHaveAttribute('aria-busy', 'true');
+  await keyFilter.fill(name);
+  await filters.getByRole('option', { name: new RegExp(name) }).click();
   await filters.getByRole('button', { name: 'Apply' }).click();
   const filtered = (url: URL) =>
     url.searchParams.get('api_key_id') === keyID && url.searchParams.get('status_code') === '200';
@@ -99,7 +101,7 @@ test('a new API key serves the published route and its usage is reported', async
   await expect(decision).toContainText(new RegExp(`Output tokens\\s*${vendor.outputTokens}(?!\\d)`));
   await page.getByRole('link', { name: 'All requests' }).click();
   await expect(page).toHaveURL(filtered);
-  await expect(keyFilter).toHaveValue(keyID);
+  await expect(keyFilter).toHaveValue(name);
   await expect(request).toHaveCount(1);
 
   await page.goto(`/keys/${keyID}`);
