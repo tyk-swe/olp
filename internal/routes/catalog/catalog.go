@@ -2,7 +2,6 @@
 package catalog
 
 import (
-	"encoding/json"
 	"fmt"
 	"slices"
 	"strconv"
@@ -59,15 +58,18 @@ type Model struct {
 // Describe exposes only the route identity by default. Prices are consumer
 // ranges, rather than provider records; upstream names require a separate opt-in.
 func Describe(snapshot *routing.View, route routing.Route, inputs *signals.Inputs, origin string, prices, upstream bool, now time.Time) Model {
-	model := Model{ID: route.Slug, Capabilities: routing.EffectiveCapabilities(snapshot, route), Samples: certifiedSamples(snapshot, route, origin)}
-	metadata := []routing.ModelMetadata{}
+	caps, ok := snapshot.RouteCapabilities(route.Slug)
+	if !ok {
+		caps = routing.EffectiveCapabilities(snapshot, route)
+	}
+	model := Model{ID: route.Slug, Capabilities: caps, Samples: certifiedSamples(snapshot, route, origin)}
+	metadata := make([]routing.ModelMetadata, 0, len(route.Targets))
 	for _, target := range route.Targets {
-		provider, ok := snapshot.FindProvider(target.ProviderID)
-		if !ok || !provider.Enabled {
+		provider, ok := snapshot.LookupProvider(target.ProviderID)
+		if !ok || !provider.Enabled() {
 			continue
 		}
-		var facts routing.ModelMetadata
-		_ = json.Unmarshal(provider.Models[target.ProviderModel], &facts)
+		facts, _ := provider.Metadata(target.ProviderModel)
 		metadata = append(metadata, facts)
 		if upstream {
 			model.UpstreamModels = append(model.UpstreamModels, target.ProviderModel)
@@ -157,11 +159,11 @@ func priceRanges(snapshot *routing.View, route routing.Route, inputs *signals.In
 			if target.Shadow != nil {
 				continue
 			}
-			provider, ok := snapshot.FindProvider(target.ProviderID)
-			if !ok || !provider.Enabled {
+			provider, ok := snapshot.LookupProvider(target.ProviderID)
+			if !ok || !provider.Enabled() {
 				continue
 			}
-			price := inputs.Price(string(provider.Kind), provider.ID, provider.VendorID, target.ProviderModel, operation, now)
+			price := inputs.Price(string(provider.Kind()), provider.ID(), provider.VendorID(), target.ProviderModel, operation, now)
 			if price == nil {
 				missing = true
 				continue
@@ -207,8 +209,11 @@ func certifiedSamples(snapshot *routing.View, route routing.Route, origin string
 			continue
 		}
 		for _, target := range route.Targets {
-			provider, ok := snapshot.FindProvider(target.ProviderID)
-			if !ok || !provider.Enabled || target.Shadow != nil || !provider.Supports(target.ProviderModel, candidate.Operation, surface, "unary") {
+			if target.Shadow != nil {
+				continue
+			}
+			provider, ok := snapshot.LookupProvider(target.ProviderID)
+			if !ok || !provider.Enabled() || !provider.Supports(target.ProviderModel, candidate.Operation, surface, "unary") {
 				continue
 			}
 			sample := candidate

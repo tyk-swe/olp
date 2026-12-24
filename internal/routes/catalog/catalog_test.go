@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+	"github.com/tyk-swe/olp/internal/connectors/config"
 	"github.com/tyk-swe/olp/internal/routing"
 	"github.com/tyk-swe/olp/internal/usage/rates"
 	"github.com/tyk-swe/olp/internal/usage/signals"
@@ -108,5 +110,79 @@ func TestCatalogPriceRanges(t *testing.T) {
 	if got := describe(true); len(got) != 2 || got[0].Currency != "EUR" || got[1].Currency != "USD" ||
 		got[0].Complete || got[1].Complete {
 		t.Errorf("mixed currencies %+v", got)
+	}
+}
+
+func TestDescribeCompiledViewMatchesEffectiveCapabilities(t *testing.T) {
+	t.Parallel()
+	now := time.Unix(1700000000, 0)
+	providerID := uuid.NewString()
+	routeID := uuid.NewString()
+	targetID := uuid.NewString()
+	credID := uuid.NewString()
+	version := 1
+	rawMeta := json.RawMessage(`{"context_length":128000,"max_output_tokens":8192,"input_modalities":["text","image"],"output_modalities":["text"],"supported_parameters":["temperature","tools"],"data_collection":false,"zero_data_retention":true,"region":"eu-west"}`)
+
+	snapshot := routing.Snapshot{
+		Generation: routing.Generation{ID: uuid.NewString(), Ordinal: 1, ActivatedAt: now},
+		Providers: map[string]routing.Provider{
+			providerID: {
+				ID:               providerID,
+				Name:             "primary",
+				Enabled:          true,
+				RevisionID:       uuid.NewString(),
+				ActiveCredential: &credID,
+				Identity:         config.Identity[string]{Kind: "openai", ProfileID: "openai-chat", ProfileRevision: "1"},
+				Options:          config.Options[string]{VendorID: "openai", Models: map[string]json.RawMessage{"gpt-test": rawMeta}},
+				Capabilities: []routing.Capability{
+					{Model: "gpt-test", Operation: "generation", Surface: "openai", Mode: "unary", ToolCalls: true},
+				},
+				Slots: []routing.Slot{{ID: uuid.NewString(), Name: "default", Enabled: true, Weight: 1, CredentialID: &credID, CredentialVersion: &version}},
+			},
+		},
+		Routes: map[string]routing.Route{
+			"public-chat": {
+				ID: routeID, Slug: "public-chat", RoutingID: routeID, RevisionID: uuid.NewString(), Revision: 1,
+				PublishedAt: now, Operations: []string{"generation"}, OverallTimeout: 5000, MaxAttempts: 1,
+				Fidelity: routing.RouteFidelity{Mode: routing.FidelityTransformed},
+				Targets:  []routing.Target{{ID: targetID, RoutingID: targetID, ProviderID: providerID, ProviderModel: "gpt-test", Weight: 1, Timeout: 2000}},
+			},
+		},
+	}
+	view, err := snapshot.CompiledView()
+	if err != nil {
+		t.Fatal(err)
+	}
+	price := rates.NewRoutingPrice(rates.RoutingPrice{
+		Price: rates.Price{
+			ProviderID:   &providerID,
+			ProviderKind: "openai",
+			VendorID:     new("openai"),
+			Model:        "gpt-test",
+			Operation:    "generation",
+			Currency:     "USD",
+			TokenRates:   rates.TokenRates{InputPerMillion: new("3.00"), OutputPerMillion: new("9.00")},
+		},
+		EffectiveAt: now.Add(-time.Hour),
+	})
+	inputs := signals.New(signals.Data{RefreshedAt: now, Prices: []rates.RoutingPrice{*price}})
+	route := view.Route("public-chat")
+	got := Describe(view, route, inputs, "https://gateway.example.test", true, true, now)
+
+	wantCaps := routing.EffectiveCapabilities(view, route)
+	if !reflect.DeepEqual(got.Capabilities, wantCaps) {
+		t.Fatalf("capabilities mismatch: got %+v want %+v", got.Capabilities, wantCaps)
+	}
+	if !reflect.DeepEqual(got.Privacy, Privacy{new(false), new(true), []string{"eu-west"}, []string{}}) {
+		t.Fatalf("privacy mismatch: %+v", got.Privacy)
+	}
+	if !slices.Equal(got.UpstreamModels, []string{"gpt-test"}) {
+		t.Fatalf("upstream models = %v", got.UpstreamModels)
+	}
+	if len(got.Prices) != 1 || !got.Prices[0].Complete || got.Prices[0].InputPerMillion == nil || got.Prices[0].InputPerMillion.Minimum != "3" {
+		t.Fatalf("prices = %+v", got.Prices)
+	}
+	if len(got.Samples) != 1 || got.Samples[0].SDK != "openai" || got.Samples[0].Operation != "generation" {
+		t.Fatalf("samples = %+v", got.Samples)
 	}
 }
