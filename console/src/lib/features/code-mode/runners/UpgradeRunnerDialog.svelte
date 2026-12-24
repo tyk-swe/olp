@@ -8,7 +8,7 @@
   import Dialog from '#lib/components/Dialog.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
-  import TextareaField from '#lib/components/TextareaField.svelte';
+  import JsonField from '#lib/components/JsonField.svelte';
   import FormActions from '#lib/components/FormActions.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import { upgradeRunner, type Runner, type UpgradeResult } from './api.js';
@@ -64,10 +64,12 @@
               bind:value={draft.buildId}
               error={action.fieldErrors.buildId}
             />
-            <TextareaField
+            <JsonField
               label="Options JSON"
+              rootType="object"
               rows={4}
               hint="Leave blank to keep current options. Enter an empty object to clear them."
+              template={'{\n  "timeout_ms": 30000\n}'}
               bind:value={draft.options}
               error={action.fieldErrors.options}
             />

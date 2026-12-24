@@ -153,7 +153,11 @@
                   Effective {formatDate(revision.effective_at)}
                 </small><small>
                   Created {formatDate(revision.created_at)} by
-                  <span class="mono">{revision.created_by}</span>
+                  {#if revision.created_by}
+                    <span class="mono">{revision.created_by}</span>
+                  {:else}
+                    <span>System (automatic)</span>
+                  {/if}
                 </small>{#if revision.source_name}<small>
                     Published from
                     <span class="mono">{revision.source_name}</span>

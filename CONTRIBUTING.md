@@ -15,7 +15,8 @@ qualification also needs [the sandbox and pinned clients](docs/develop/qualifica
 
 | Command | Purpose |
 | --- | --- |
-| `make setup` | Install modules, the pnpm workspace, the Playwright browser and a local Air watcher, then generate contracts |
+| `make setup` | Install modules, the pnpm workspace, the Playwright browser, a local Air watcher and Git hooks, then generate contracts |
+| `make hooks` | Configure Git (`core.hooksPath`) to run the versioned hooks in `.githooks/` |
 | `make dev` | Start this checkout's services, automatically reloaded Go and Vite |
 | `make check` | Check contract freshness, Go, console, and the unit tier without rewriting tracked files |
 | `make check-go` | Check indexed plugin digests, Go formatting, vet, and static analysis |
@@ -40,7 +41,9 @@ qualification also needs [the sandbox and pinned clients](docs/develop/qualifica
 
 `make help` groups targets into four sections, covering Everyday commands,
 Focused checks, Tests, and Services and maintenance. Run `make setup` after
-cloning or changing dependencies or the watcher version. `make dev` and
+cloning or changing dependencies or the watcher version. `make setup` also runs
+`make hooks` to point `git config core.hooksPath` at `.githooks`, enabling the
+versioned `.githooks/pre-commit` hook automatically. `make dev` and
 `make build` consume prepared contracts without reinstalling dependencies or
 regenerating tracked files. After editing an API schema or generator, run
 `make api` explicitly.
@@ -128,6 +131,14 @@ Use `gofmt`, `go vet`, and `make lint` for Go. Console source uses Prettier, two
 spaces, single quotes, no trailing commas, `camelCase` helpers and
 `PascalCase.svelte` components. Keep Svelte route components thin and use the
 [console design system](console/README.md#design-system).
+
+Once configured by `make setup` (or `make hooks`), `.githooks/pre-commit` runs
+fast checks on staged files before each commit: `gofmt -l` on staged Go files in
+`GOFMT_PATHS`, Prettier and ESLint on staged `console/` files, and
+`./scripts/check-contracts.sh` when staged files touch contract sources or
+tracked generated outputs. Fix reported issues with `make fmt` or `make api`,
+and run `make check` before pushing for full Go, console, contract, and unit
+test verification.
 
 `make lint` checks the whole tree for unchecked error returns, unclosed HTTP
 response bodies, discarded database rows, unchecked row iteration errors, error

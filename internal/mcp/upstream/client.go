@@ -2,13 +2,14 @@ package upstream
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"regexp"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 
@@ -44,7 +45,7 @@ func CertifyCatalog(ctx context.Context, upstream Upstream, credential []byte) (
 	seen := map[string]bool{}
 	cursors := map[string]bool{}
 	cursor := ""
-	for page := 0; page < 16; page++ {
+	for range 16 {
 		listing, listErr := upstream.ListTools(ctx, cursor)
 		if listErr != nil || listing.Tools == nil {
 			return nil, ErrCertification
@@ -70,7 +71,7 @@ func CertifyCatalog(ctx context.Context, upstream Upstream, credential []byte) (
 			result.Tools = append(result.Tools, routing.MCPTool{Name: t.Name, Description: t.Description, InputSchema: input})
 		}
 		if listing.NextCursor == "" {
-			sort.Slice(result.Tools, func(i, j int) bool { return result.Tools[i].Name < result.Tools[j].Name })
+			slices.SortFunc(result.Tools, func(a, b routing.MCPTool) int { return cmp.Compare(a.Name, b.Name) })
 			encoded, _ := json.Marshal(result.Tools)
 			if len(encoded) > 1<<20 {
 				return nil, ErrCertification

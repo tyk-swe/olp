@@ -36,17 +36,12 @@ func (q retainedRequest) change() {
 		q.reply.fail(err)
 		return
 	}
-	ctx, cancel := s.kernel.Retained.StateDeadline(q.r.Context(), route)
-	defer cancel()
-	if err := s.kernel.Retained.AdmitRetainedRequest(ctx, q.x, q.authority, pin, route, q.metersWork()); err != nil {
-		q.reply.fail(err)
-		return
-	}
-	endpoint, err := q.upstreamURL(ctx, pin, addressing(q.ancestors, resource.UpstreamID))
+	ctx, cancel, endpoint, err := q.admitAndResolveURL(pin, route, addressing(q.ancestors, resource.UpstreamID))
 	if err != nil {
 		q.reply.fail(err)
 		return
 	}
+	defer cancel()
 	mutation, err := s.fenceRetainedMutation(ctx, q.r, q.endpoint, resource, body)
 	if err != nil {
 		q.reply.fail(err)

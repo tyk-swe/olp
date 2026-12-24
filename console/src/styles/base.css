@@ -83,7 +83,7 @@ html {
 }
 
 html:has(.form-actions.is-sticky) {
-  scroll-padding-bottom: 5.5rem;
+  scroll-padding-bottom: var(--scroll-padding-sticky-actions);
 }
 
 body {

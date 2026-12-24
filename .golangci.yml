@@ -4,8 +4,12 @@ run:
   build-tags: [integration, e2e, qualification]
 linters:
   default: none
-  enable: [bodyclose, errcheck, errorlint, forcetypeassert, ineffassign, rowserrcheck, sqlclosecheck, staticcheck, unconvert, unused, wastedassign]
+  enable: [bodyclose, errcheck, errorlint, forcetypeassert, ineffassign, modernize, rowserrcheck, sqlclosecheck, staticcheck, unconvert, unused, wastedassign]
   settings:
+    modernize:
+      disable:
+        - embedlit
+        - newexpr
     rowserrcheck:
       packages: [github.com/jackc/pgx/v5]
     staticcheck:
@@ -38,6 +42,10 @@ linters:
       - path: ^internal/platform/egress/fingerprint_utls\.go$
         text: "^SA1019:"
         linters: [staticcheck]
+      # plugin/abi/abi.go is compiled into the signed WASM plugins in internal/plugins/index/index.json; changing its struct tags alters plugin digests.
+      - path: ^plugin/abi/abi\.go$
+        text: "^omitzero:"
+        linters: [modernize]
 issues:
   max-issues-per-linter: 0
   max-same-issues: 0

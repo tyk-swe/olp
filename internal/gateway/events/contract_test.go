@@ -77,8 +77,7 @@ func serializedJSONFields(typ reflect.Type) []string {
 		for current.Kind() == reflect.Pointer {
 			current = current.Elem()
 		}
-		for i := range current.NumField() {
-			field := current.Field(i)
+		for field := range current.Fields() {
 			tag := field.Tag.Get("json")
 			if tag == "-" {
 				continue

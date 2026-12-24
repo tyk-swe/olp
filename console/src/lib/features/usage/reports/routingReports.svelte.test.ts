@@ -82,8 +82,8 @@ it.each([
   if (field === 'Tool calls') {
     target.querySelector('summary')!.click();
     clickButton(target, 'Add tool call');
-    setFieldValue(target.querySelector<HTMLInputElement>('input[aria-label="Tool name"]')!, 'search');
-    setFieldValue(target.querySelector<HTMLInputElement>('input[aria-label="Calls"]')!, value);
+    setFieldValue(findControl(target, 'Tool name'), 'search');
+    setFieldValue(findControl(target, 'Calls'), value);
   } else {
     setFieldValue(findControl(target, field), value);
   }
@@ -105,10 +105,15 @@ it('quotes the total calls across rows with the same tool name', async () => {
     [' search ', '3'],
     ['embed', '']
   ];
+  const labeledInputs = (label: string) =>
+    [...target.querySelectorAll('label')]
+      .filter((item) => item.textContent?.trim() === label)
+      .map((item) => item.control)
+      .filter((control): control is HTMLInputElement => control instanceof HTMLInputElement);
   for (const [index, [name, count]] of rows.entries()) {
     clickButton(target, 'Add tool call');
-    setFieldValue(target.querySelectorAll<HTMLInputElement>('input[aria-label="Tool name"]')[index], name);
-    setFieldValue(target.querySelectorAll<HTMLInputElement>('input[aria-label="Calls"]')[index], count);
+    setFieldValue(labeledInputs('Tool name')[index], name);
+    setFieldValue(labeledInputs('Calls')[index], count);
   }
   submitForm(target);
   await eventually(() =>

@@ -21,12 +21,10 @@ type reason string
 func (r reason) Error() string { return string(r) }
 
 func StageReason(err error) string {
-	var r reason
-	if errors.As(err, &r) {
+	if r, ok := errors.AsType[reason](err); ok {
 		return string(r)
 	}
-	var pathErr *os.PathError
-	if errors.As(err, &pathErr) {
+	if pathErr, ok := errors.AsType[*os.PathError](err); ok {
 		return pathErr.Error()
 	}
 	return "check package source and destination"

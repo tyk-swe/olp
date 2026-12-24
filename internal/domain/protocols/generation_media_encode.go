@@ -259,7 +259,7 @@ func encodeDocumentPart(p Part, target wire.Format, name string) (any, error) {
 		if p.URL != "" {
 			return nil, p.refusal("Bedrock requires inline document bytes")
 		}
-		format := documentExtension(p.MIME)
+		format := bedrockDocumentFormat(p.MIME)
 		if format == "" {
 			return nil, p.refusal("Bedrock cannot represent format " + p.MIME)
 		}
@@ -400,10 +400,29 @@ var bedrockMediaFormats = map[string]string{
 	"audio/wave":       "wav",
 	"audio/x-wav":      "wav",
 	"audio/vnd.wave":   "wav",
+	"audio/mp3":        "mp3",
+	"audio/mpeg":       "mpeg",
+	"audio/mp4":        "mp4",
+	"audio/m4a":        "m4a",
 	"audio/x-m4a":      "m4a",
-	"audio/x-matroska": "mka",
+	"audio/aac":        "aac",
+	"audio/x-aac":      "x-aac",
+	"audio/ogg":        "ogg",
+	"audio/opus":       "opus",
+	"audio/webm":       "webm",
+	"audio/flac":       "flac",
 	"audio/x-flac":     "flac",
+	"audio/x-matroska": "mka",
+	"audio/mka":        "mka",
+	"audio/mkv":        "mkv",
+	"audio/mpga":       "mpga",
+	"audio/pcm":        "pcm",
+	"video/mp4":        "mp4",
+	"video/mpeg":       "mpeg",
+	"video/mpg":        "mpg",
+	"video/webm":       "webm",
 	"video/x-matroska": "mkv",
+	"video/mkv":        "mkv",
 	"video/quicktime":  "mov",
 	"video/x-flv":      "flv",
 	"video/x-ms-wmv":   "wmv",
@@ -411,15 +430,9 @@ var bedrockMediaFormats = map[string]string{
 }
 
 func chatAudioFormat(mimeType string) string {
-	if format, ok := chatAudioFormats[mimeType]; ok {
-		return format
-	}
-	return mediaSubtype(mimeType)
+	return chatAudioFormats[mimeType]
 }
 
 func bedrockMediaFormat(mimeType string) string {
-	if format, ok := bedrockMediaFormats[mimeType]; ok {
-		return format
-	}
-	return mediaSubtype(mimeType)
+	return bedrockMediaFormats[mimeType]
 }

@@ -6,6 +6,7 @@ import { queryOptions } from '@tanstack/svelte-query';
 
 export type RequestSummary = components['schemas']['RequestSummary'];
 export type RequestFilters = NonNullable<paths['/api/v1/requests']['get']['parameters']['query']>;
+export type RequestPollInterval = false | 10_000 | 30_000;
 
 export async function listRequests(filters: RequestFilters, signal?: AbortSignal): Promise<CursorPage<RequestSummary>> {
   return unwrapPage(await apiClient.GET('/api/v1/requests', { params: { query: compactQuery(filters) }, signal }));
@@ -21,9 +22,11 @@ export const requestKeys = {
 export const requestQueries = {
   overview: () =>
     queryOptions({ queryKey: requestKeys.overview(), queryFn: ({ signal }) => listRequests({ limit: 5 }, signal) }),
-  page: (applied: Omit<RequestFilters, 'cursor'>, cursor?: string) =>
+  page: (applied: Omit<RequestFilters, 'cursor'>, cursor?: string, refetchInterval: RequestPollInterval = false) =>
     queryOptions({
       queryKey: requestKeys.page(applied, cursor),
-      queryFn: ({ signal }) => listRequests({ ...applied, cursor }, signal)
+      queryFn: ({ signal }) => listRequests({ ...applied, cursor }, signal),
+      refetchInterval: cursor ? false : refetchInterval,
+      refetchIntervalInBackground: false
     })
 };

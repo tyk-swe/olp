@@ -11,6 +11,9 @@
   import { resolve } from '$app/paths';
   import ConflictNotice from '#lib/components/ConflictNotice.svelte';
   import { untrack } from 'svelte';
+  import { createQuery } from '@tanstack/svelte-query';
+  import { getOverview, overviewKeys } from '#lib/features/overview/api.js';
+  import { useRole } from '#lib/session/useRole.svelte.js';
   import ProviderConnectorForm from '#lib/features/providers/configuration/ProviderConnectorForm.svelte';
   import GrantEnrollmentPanel from '#lib/features/providers/credentials/GrantEnrollmentPanel.svelte';
   import ProviderValidationIssues from '#lib/features/providers/ProviderValidationIssues.svelte';
@@ -18,8 +21,31 @@
 
   let { copyFrom, onAddAnother }: { copyFrom: string | null; onAddAnother: () => void } = $props();
 
+  const access = useRole();
   const wizard = useProviderWizard(untrack(() => copyFrom));
   const { operation, saved, form, connection, models, activation } = wizard;
+  const overview = createQuery(() => ({
+    queryKey: overviewKeys.summary(),
+    queryFn: ({ signal }) => getOverview(signal),
+    enabled: wizard.complete && Boolean(activation.published) && access.allows('GET /api/v1/overview')
+  }));
+  const canCreateKey = $derived(access.allows('POST /api/v1/api-keys'));
+  const canTestPlayground = $derived(access.allows('POST /api/v1/playground'));
+  const publishedHandoff = $derived.by(() => {
+    if (!activation.published) return null;
+    if (overview.data?.usable_api_key) {
+      return canTestPlayground
+        ? {
+            label: 'Test in Playground',
+            href: `${resolve('playground')}?route=${encodeURIComponent(activation.published)}`
+          }
+        : null;
+    }
+    if (canCreateKey) {
+      return { label: 'Create an API key', href: resolve('keys/new') };
+    }
+    return null;
+  });
   const single = $derived(
     wizard.canPublish && models.selection.size === 1
       ? saved.items.find((model) => models.selection.has(model.id))
@@ -42,7 +68,12 @@
     {:else}<p>{saved.provider?.name} is ready to use.</p>{/if}
     <div class="form-actions">
       {#if activation.published}
-        <a class="button button-primary" href={resolve('routes')}>View routes</a>
+        {#if publishedHandoff}
+          <a class="button button-primary" href={publishedHandoff.href}>{publishedHandoff.label}</a>
+        {/if}
+        <a class="button {publishedHandoff ? 'button-secondary' : 'button-primary'}" href={resolve('routes')}>
+          View routes
+        </a>
       {:else if wizard.canPublish}
         <a class="button button-primary" href={resolve('routes/new')}>Create a route</a>
       {/if}

@@ -64,6 +64,7 @@
   --control-height: 2.125rem;
   --control-height-sm: 1.875rem;
   --control-height-touch: 2.75rem;
+  --scroll-padding-sticky-actions: 5.5rem;
 
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);

@@ -3,9 +3,9 @@
   import ConfirmAction from '#lib/components/ConfirmAction.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import InputField from '#lib/components/InputField.svelte';
+  import KeyValueField from '#lib/components/KeyValueField.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
-  import TextareaField from '#lib/components/TextareaField.svelte';
   import { untrack } from 'svelte';
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
   import { useMutation } from '#lib/editing/action.svelte.js';
@@ -120,14 +120,16 @@
         bind:value={draft.project}
       />
       <InputField label="New credential name" required bind:value={draft.name} />
-      <TextareaField
-        label="Secret fields as JSON"
-        error={action.fieldErrors.secret}
+      <KeyValueField
+        label="Secret fields"
+        jsonLabel="Secret fields as JSON"
+        secret
         full
-        class="mono"
         required
-        autocomplete="off"
-        spellcheck="false"
+        keyPlaceholder="api_key"
+        valuePlaceholder="Enter secret value"
+        template={'{\n  "api_key": ""\n}'}
+        error={action.fieldErrors.secret}
         bind:value={draft.secret}
       />
       <div class="page-actions">

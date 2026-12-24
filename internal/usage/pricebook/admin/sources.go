@@ -21,18 +21,35 @@ import (
 const (
 	FormatPrices  = "prices"
 	FormatCatalog = "catalog"
+
+	BundledCatalogSourceName = "Bundled reference catalog"
+
+	MinSyncIntervalSeconds            = 60
+	MaxSyncIntervalSeconds            = 2592000
+	DefaultCatalogSyncIntervalSeconds = 86400
+
+	SyncStatusOK        = "ok"
+	SyncStatusUnchanged = "unchanged"
+	SyncStatusPublished = "published"
+	SyncStatusError     = "error"
 )
 
 type Source struct {
-	ID        string    `json:"id"`
-	Name      string    `json:"name"`
-	Format    string    `json:"format"`
-	URL       *string   `json:"url"`
-	Enabled   bool      `json:"enabled"`
-	ETag      string    `json:"etag"`
-	CreatedBy string    `json:"created_by"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+	ID                  string     `json:"id"`
+	Name                string     `json:"name"`
+	Format              string     `json:"format"`
+	URL                 *string    `json:"url"`
+	Enabled             bool       `json:"enabled"`
+	ETag                string     `json:"etag"`
+	CreatedBy           *string    `json:"created_by"`
+	CreatedAt           time.Time  `json:"created_at"`
+	UpdatedAt           time.Time  `json:"updated_at"`
+	SyncIntervalSeconds *int       `json:"sync_interval_seconds"`
+	AutoPublish         bool       `json:"auto_publish"`
+	LastSyncAt          *time.Time `json:"last_sync_at"`
+	LastSyncStatus      *string    `json:"last_sync_status"`
+	LastSyncError       *string    `json:"last_sync_error"`
+	NextSyncAt          *time.Time `json:"next_sync_at"`
 }
 
 type SourceSnapshot struct {
@@ -74,7 +91,8 @@ type sourceDocument struct {
 }
 
 const sourceReturning = `id::text, name, format, url, enabled, etag::text, created_by::text,
-        created_at, updated_at`
+        created_at, updated_at, sync_interval_seconds, auto_publish,
+        last_sync_at, last_sync_status, last_sync_error, next_sync_at`
 
 const sourceColumns = `SELECT ` + sourceReturning + ` FROM olp.pricing_sources`
 
@@ -86,9 +104,19 @@ const snapshotColumns = `SELECT ` + snapshotReturning + ` FROM olp.pricing_sourc
 func scanSource(row pgx.Row) (Source, error) {
 	var source Source
 	err := row.Scan(&source.ID, &source.Name, &source.Format, &source.URL, &source.Enabled,
-		&source.ETag, &source.CreatedBy, &source.CreatedAt, &source.UpdatedAt)
+		&source.ETag, &source.CreatedBy, &source.CreatedAt, &source.UpdatedAt,
+		&source.SyncIntervalSeconds, &source.AutoPublish,
+		&source.LastSyncAt, &source.LastSyncStatus, &source.LastSyncError, &source.NextSyncAt)
 	source.CreatedAt = source.CreatedAt.UTC()
 	source.UpdatedAt = source.UpdatedAt.UTC()
+	if source.LastSyncAt != nil {
+		t := source.LastSyncAt.UTC()
+		source.LastSyncAt = &t
+	}
+	if source.NextSyncAt != nil {
+		t := source.NextSyncAt.UTC()
+		source.NextSyncAt = &t
+	}
 	return source, err
 }
 
@@ -120,11 +148,52 @@ func loadSource(ctx context.Context, q database.Queryer, id string) (Source, err
 	return scanSource(q.QueryRow(ctx, sourceColumns+" WHERE id=$1", id))
 }
 
+// optionalInt distinguishes an omitted JSON field from an explicit null or integer value.
+type optionalInt struct {
+	Set   bool
+	Value *int
+}
+
+func (o *optionalInt) UnmarshalJSON(data []byte) error {
+	o.Set = true
+	if string(data) == "null" {
+		o.Value = nil
+		return nil
+	}
+	var v int
+	if err := json.Unmarshal(data, &v); err != nil {
+		return err
+	}
+	o.Value = &v
+	return nil
+}
+
 type sourceInput struct {
-	Name    string  `json:"name"`
-	Format  string  `json:"format"`
-	URL     *string `json:"url"`
-	Enabled *bool   `json:"enabled"`
+	Name                string      `json:"name"`
+	Format              string      `json:"format"`
+	URL                 *string     `json:"url"`
+	Enabled             *bool       `json:"enabled"`
+	SyncIntervalSeconds optionalInt `json:"sync_interval_seconds"`
+	AutoPublish         *bool       `json:"auto_publish"`
+}
+
+func validateSyncInterval(seconds *int) error {
+	if seconds == nil {
+		return nil
+	}
+	if *seconds < MinSyncIntervalSeconds || *seconds > MaxSyncIntervalSeconds {
+		return problem.Invalid("sync_interval_seconds",
+			"Choose a sync interval between 60 seconds and 30 days, or null to disable scheduled sync.")
+	}
+	return nil
+}
+
+func nextSyncTime(now time.Time, enabled bool, intervalSeconds *int) *time.Time {
+	if !enabled || intervalSeconds == nil {
+		return nil
+	}
+	t := now.UTC().Add(time.Duration(*intervalSeconds) * time.Second)
+	return &t
 }
 
 type fetchedSource struct {

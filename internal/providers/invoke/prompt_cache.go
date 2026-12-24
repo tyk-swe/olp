@@ -110,13 +110,13 @@ func markLastUserBreakpoint(root map[string]json.RawMessage, control json.RawMes
 	if json.Unmarshal(root["messages"], &messages) != nil {
 		return false
 	}
-	for i := len(messages) - 1; i >= 0; i-- {
-		if string(messages[i]["role"]) != `"user"` {
+	for _, message := range slices.Backward(messages) {
+		if string(message["role"]) != `"user"` {
 			continue
 		}
-		blocks := promptBlocks(messages[i]["content"], true)
+		blocks := promptBlocks(message["content"], true)
 		if markLast(blocks, control) {
-			messages[i]["content"], _ = json.Marshal(blocks)
+			message["content"], _ = json.Marshal(blocks)
 			root["messages"], _ = json.Marshal(messages)
 			return true
 		}

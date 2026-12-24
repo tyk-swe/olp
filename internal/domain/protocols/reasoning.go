@@ -3,6 +3,7 @@ package protocols
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -207,9 +208,7 @@ func mergeReasoningObject(out Object, key string, additions Object) error {
 		}
 		merged = existing
 	}
-	for key, value := range additions {
-		merged[key] = value
-	}
+	maps.Copy(merged, additions)
 	out[key] = raw(merged)
 	return nil
 }
@@ -245,6 +244,13 @@ func (r reasoningControls) writeTo(out Object, family wire.Format) error {
 		return r.writeAnthropic(out, family == wire.AnthropicCount)
 	case wire.Gemini:
 		return r.writeGemini(out)
+	case wire.Bedrock, wire.BedrockCount:
+		if r.off() {
+			return nil
+		}
+		if r.budget > 0 || r.visible {
+			return unsupported("reasoning")
+		}
 	}
 	return nil
 }

@@ -32,12 +32,13 @@
     <legend>Stripe customers</legend>
     {#each delivery.customers as row, i (i)}
       <div class="customer-row">
-        <select aria-label="Project" bind:value={row.project}>
-          {#each memberships as membership (membership.id)}
-            <option value={membership.id}>{membership.name ?? membership.id}</option>
-          {/each}
-        </select>
-        <input aria-label="Stripe customer" class="mono" bind:value={row.customer} placeholder="cus_…" />
+        <SelectField
+          compact
+          label="Project"
+          options={memberships.map((membership) => ({ value: membership.id, label: membership.name ?? membership.id }))}
+          bind:value={row.project}
+        />
+        <InputField compact label="Stripe customer" class="mono" placeholder="cus_…" bind:value={row.customer} />
         <Button
           small
           icon
@@ -69,13 +70,9 @@
 
 <style>
   .customer-row {
-    display: flex;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
     gap: 0.5rem;
-    align-items: center;
-  }
-
-  .form-field .customer-row > :is(select, input) {
-    flex: 1;
-    min-width: 0;
+    align-items: end;
   }
 </style>

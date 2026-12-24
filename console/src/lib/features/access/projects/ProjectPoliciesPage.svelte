@@ -4,10 +4,13 @@
   import Button from '#lib/components/Button.svelte';
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
   import { resolve } from '$app/paths';
+  import { page } from '$app/state';
   import Callout from '#lib/components/Callout.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
+  import Skeleton from '#lib/components/Skeleton.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
+  import Tabs from '#lib/components/Tabs.svelte';
   import PublicationPanel from './PublicationPanel.svelte';
   import AggregateBudgetPanel from '#lib/features/budgets/AggregateBudgetPanel.svelte';
   import NamedLimitFields from '#lib/features/budgets/NamedLimitFields.svelte';
@@ -111,6 +114,34 @@
     access.allows('PUT /api/v1/projects/{project_id}/end-user-policy') &&
       (access.globalScope || selected?.role === 'manager')
   );
+
+  const ALL_TABS = [
+    { key: 'members', label: 'Members' },
+    { key: 'models', label: 'Models and routes' },
+    { key: 'end-users', label: 'End users' },
+    { key: 'limits', label: 'Spending limits' }
+  ] as const;
+  type ProjectTabKey = (typeof ALL_TABS)[number]['key'];
+
+  const hasMembersTab = $derived(canManage && (detail.isPending || Boolean(detail.data)));
+  const visibleTabs = $derived(hasMembersTab ? ALL_TABS : ALL_TABS.filter((item) => item.key !== 'members'));
+  const defaultTab = $derived<ProjectTabKey>(hasMembersTab ? 'members' : 'models');
+  const requestedTab = $derived(page.url.searchParams.get('tab'));
+  const activeTab = $derived.by((): ProjectTabKey => {
+    if (!requestedTab) return defaultTab;
+    return visibleTabs.find((item) => item.key === requestedTab)?.key ?? 'models';
+  });
+  const tabs = $derived(
+    visibleTabs.map((item) => ({
+      key: item.key,
+      label: item.label,
+      href:
+        item.key === defaultTab
+          ? resolve(`projects/${projectId}`)
+          : `${resolve(`projects/${projectId}`)}?tab=${item.key}`
+    }))
+  );
+  const activeTabHref = $derived(tabs.find((item) => item.key === activeTab)?.href);
 </script>
 
 <PageTitle title={selected?.name ?? 'Project'} />
@@ -161,114 +192,122 @@
           tone="neutral"
         />{/snippet}
     </PageHeader>
+    <Tabs label="Project sections" {tabs} active={activeTabHref} />
     {#if (rename.error || removal.error) && !renaming}<Callout tone="danger">
         {rename.error || removal.error}
       </Callout>{/if}
     {#key selected.id}
-      {#if detail.data}
+      {#if activeTab === 'members'}
         <section class="group" aria-labelledby="project-members">
-          <h2 id="project-members">Members</h2>
-          <ProjectMembers project={detail.data} />
+          <h2 id="project-members" class="sr-only">Members</h2>
+          {#if detail.data}
+            <ProjectMembers project={detail.data} />
+          {:else}
+            <Skeleton label="Loading members…" rows={4} />
+          {/if}
+        </section>
+      {:else if activeTab === 'models'}
+        <section class="group" aria-labelledby="project-access">
+          <h2 id="project-access" class="sr-only">Models and routes</h2>
+          <PublicationPanel projectId={selected.id} />
+          <ProjectPolicyEditor
+            name="route groups"
+            savedMessage="Route groups saved."
+            queryKey={projectKeys.routeGroups(selected.id)}
+            fetch={(signal) => getProjectRouteGroups(selected.id, signal)}
+            save={(etag, input) =>
+              putProjectResource<ProjectRouteGroups>('/api/v1/projects/{project_id}/route-groups', selected.id, etag, {
+                groups: input
+              })}
+            toForm={(doc?: ProjectRouteGroups) => groupForm(doc?.groups)}
+            toInput={groupInput}
+            validate={groupError}
+            fields={GroupFields}
+            {editable}
+          />
+        </section>
+      {:else if activeTab === 'end-users'}
+        <section class="group" aria-labelledby="project-end-users">
+          <h2 id="project-end-users" class="sr-only">End users</h2>
+          <ProjectPolicyEditor
+            name="end-user policy"
+            savedMessage="End-user policy saved."
+            queryKey={projectKeys.endUserPolicy(selected.id)}
+            fetch={(signal) =>
+              getProjectResource<ProjectEndUserPolicy>(
+                '/api/v1/projects/{project_id}/end-user-policy',
+                selected.id,
+                signal
+              )}
+            save={(etag, input) =>
+              putProjectResource<ProjectEndUserPolicy>(
+                '/api/v1/projects/{project_id}/end-user-policy',
+                selected.id,
+                etag,
+                { policy: input }
+              )}
+            toForm={(doc?: ProjectEndUserPolicy) => policyForm(doc?.policy)}
+            toInput={policyInput}
+            validate={policyError}
+            fields={EndUserPolicyFields}
+            prefix={`project-${selected.id}-end-user`}
+            {editable}
+          />
+          <ProjectPolicyEditor
+            name="attribution policy"
+            savedMessage="Attribution policy saved."
+            queryKey={projectKeys.attributionPolicy(selected.id)}
+            fetch={(signal) =>
+              getProjectResource<ProjectAttributionPolicy>(
+                '/api/v1/projects/{project_id}/attribution-policy',
+                selected.id,
+                signal
+              )}
+            save={(etag, input) =>
+              putProjectResource<ProjectAttributionPolicy>(
+                '/api/v1/projects/{project_id}/attribution-policy',
+                selected.id,
+                etag,
+                { policy: input }
+              )}
+            toForm={(doc?: ProjectAttributionPolicy) => attributionForm(doc?.policy)}
+            toInput={attributionInput}
+            validate={attributionError}
+            fields={AttributionFields}
+            {editable}
+          />
+        </section>
+      {:else if activeTab === 'limits'}
+        <section class="group" aria-labelledby="project-limits">
+          <h2 id="project-limits" class="sr-only">Spending limits</h2>
+          <AggregateBudgetPanel projectId={selected.id} {editable} />
+          <ProjectPolicyEditor
+            name="limit templates"
+            savedMessage="Limit templates saved."
+            queryKey={projectKeys.limitTemplates(selected.id)}
+            fetch={(signal) =>
+              getProjectResource<ProjectLimitTemplates>(
+                '/api/v1/projects/{project_id}/limit-templates',
+                selected.id,
+                signal
+              )}
+            save={(etag, input) =>
+              putProjectResource<ProjectLimitTemplates>(
+                '/api/v1/projects/{project_id}/limit-templates',
+                selected.id,
+                etag,
+                { templates: input }
+              )}
+            toForm={(doc?: ProjectLimitTemplates) => namedLimitForm(doc?.templates)}
+            toInput={namedLimitsInput}
+            validate={(form) => namedLimitsError(form, 'template')}
+            fields={NamedLimitFields}
+            prefix={`project-${selected.id}-templates`}
+            {editable}
+          />
+          <ProjectAttributionBudgetsPanel projectId={selected.id} {editable} />
         </section>
       {/if}
-      <section class="group" aria-labelledby="project-access">
-        <h2 id="project-access">Models and routes</h2>
-        <PublicationPanel projectId={selected.id} />
-        <ProjectPolicyEditor
-          name="route groups"
-          savedMessage="Route groups saved."
-          queryKey={projectKeys.routeGroups(selected.id)}
-          fetch={(signal) => getProjectRouteGroups(selected.id, signal)}
-          save={(etag, input) =>
-            putProjectResource<ProjectRouteGroups>('/api/v1/projects/{project_id}/route-groups', selected.id, etag, {
-              groups: input
-            })}
-          toForm={(doc?: ProjectRouteGroups) => groupForm(doc?.groups)}
-          toInput={groupInput}
-          validate={groupError}
-          fields={GroupFields}
-          {editable}
-        />
-      </section>
-      <section class="group" aria-labelledby="project-end-users">
-        <h2 id="project-end-users">End users</h2>
-        <ProjectPolicyEditor
-          name="end-user policy"
-          savedMessage="End-user policy saved."
-          queryKey={projectKeys.endUserPolicy(selected.id)}
-          fetch={(signal) =>
-            getProjectResource<ProjectEndUserPolicy>(
-              '/api/v1/projects/{project_id}/end-user-policy',
-              selected.id,
-              signal
-            )}
-          save={(etag, input) =>
-            putProjectResource<ProjectEndUserPolicy>(
-              '/api/v1/projects/{project_id}/end-user-policy',
-              selected.id,
-              etag,
-              { policy: input }
-            )}
-          toForm={(doc?: ProjectEndUserPolicy) => policyForm(doc?.policy)}
-          toInput={policyInput}
-          validate={policyError}
-          fields={EndUserPolicyFields}
-          prefix={`project-${selected.id}-end-user`}
-          {editable}
-        />
-        <ProjectPolicyEditor
-          name="attribution policy"
-          savedMessage="Attribution policy saved."
-          queryKey={projectKeys.attributionPolicy(selected.id)}
-          fetch={(signal) =>
-            getProjectResource<ProjectAttributionPolicy>(
-              '/api/v1/projects/{project_id}/attribution-policy',
-              selected.id,
-              signal
-            )}
-          save={(etag, input) =>
-            putProjectResource<ProjectAttributionPolicy>(
-              '/api/v1/projects/{project_id}/attribution-policy',
-              selected.id,
-              etag,
-              { policy: input }
-            )}
-          toForm={(doc?: ProjectAttributionPolicy) => attributionForm(doc?.policy)}
-          toInput={attributionInput}
-          validate={attributionError}
-          fields={AttributionFields}
-          {editable}
-        />
-      </section>
-      <section class="group" aria-labelledby="project-limits">
-        <h2 id="project-limits">Spending limits</h2>
-        <AggregateBudgetPanel projectId={selected.id} {editable} />
-        <ProjectPolicyEditor
-          name="limit templates"
-          savedMessage="Limit templates saved."
-          queryKey={projectKeys.limitTemplates(selected.id)}
-          fetch={(signal) =>
-            getProjectResource<ProjectLimitTemplates>(
-              '/api/v1/projects/{project_id}/limit-templates',
-              selected.id,
-              signal
-            )}
-          save={(etag, input) =>
-            putProjectResource<ProjectLimitTemplates>(
-              '/api/v1/projects/{project_id}/limit-templates',
-              selected.id,
-              etag,
-              { templates: input }
-            )}
-          toForm={(doc?: ProjectLimitTemplates) => namedLimitForm(doc?.templates)}
-          toInput={namedLimitsInput}
-          validate={(form) => namedLimitsError(form, 'template')}
-          fields={NamedLimitFields}
-          prefix={`project-${selected.id}-templates`}
-          {editable}
-        />
-        <ProjectAttributionBudgetsPanel projectId={selected.id} {editable} />
-      </section>
     {/key}
   {/if}
 </QueryView>
@@ -301,16 +340,15 @@
   .group {
     display: grid;
     gap: var(--space);
-    margin-top: var(--space-section);
-  }
-
-  .group > h2 {
-    font-size: var(--text-heading);
-    font-weight: 600;
   }
 
   .group > :global(.card) {
     margin-top: 0;
+  }
+
+  .group > :global(.section:first-of-type) {
+    border-top: 0;
+    padding-top: 0;
   }
 
   .dialog-form .form-actions {

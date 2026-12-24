@@ -67,21 +67,16 @@ func (s surface) retainedCompact(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s surface) retainedProxy(w http.ResponseWriter, r *http.Request, work retainedWork) {
-	x, authority, admitted := s.kernel.Entry.EnterRetained(w, r, wire.File, false, work.operation, pinned.Operation{Use: pinned.RetainedNewWork, Metered: true})
-	if !admitted {
+	x, authority, reply, cleanup, ok := s.enterRetained(w, r, retainedAdmission{
+		family:    wire.File,
+		operation: work.operation,
+		use:       pinned.Operation{Use: pinned.RetainedNewWork, Metered: true},
+		surface:   "openai",
+	}, s.kernel.Settle.SettlePinnedAdmission)
+	if !ok {
 		return
 	}
-	defer s.kernel.Entry.Gate.Release(r.Context())
-	end := &retainedEnd{status: http.StatusInternalServerError}
-	defer func() {
-		s.kernel.Settle.Finish(x, nil, end.status)
-		s.kernel.Settle.SettlePinnedAdmission(r.Context(), x, end.pin)
-	}()
-	reply := retainedReply{w: w, x: x, surface: "openai", end: end}
-	if !authority.Policy.AllowProviderState {
-		reply.fail(refs.ProviderStateForbidden())
-		return
-	}
+	defer cleanup()
 	q, err := s.readRetainedWork(r, x, authority, work, reply)
 	if err != nil {
 		reply.fail(err)
@@ -103,12 +98,12 @@ func (s surface) retainedProxy(w http.ResponseWriter, r *http.Request, work reta
 		return
 	}
 	x.Input.EstimateRetainedBody(len(body))
-	ctx, cancel := s.kernel.Retained.StateDeadline(r.Context(), target.route)
-	defer cancel()
-	if err := s.kernel.Retained.AdmitRetainedRequest(ctx, x, authority, target.pin, target.route, false); err != nil {
+	ctx, cancel, err := s.admitStateDeadline(r.Context(), x, authority, target.pin, target.route, false)
+	if err != nil {
 		reply.fail(err)
 		return
 	}
+	defer cancel()
 	if err := q.perform(ctx, target, body); err != nil {
 		reply.fail(err)
 	}

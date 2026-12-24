@@ -27,7 +27,7 @@ type Revision struct {
 	ID          string    `json:"id"`
 	Revision    int       `json:"revision"`
 	EffectiveAt time.Time `json:"effective_at"`
-	CreatedBy   string    `json:"created_by"`
+	CreatedBy   *string   `json:"created_by"`
 	CreatedAt   time.Time `json:"created_at"`
 
 	SourceSnapshotID *string       `json:"source_snapshot_id"`
@@ -53,17 +53,21 @@ func CreateRevision(ctx context.Context, tx pgx.Tx, actor string, effectiveAt ti
 		"SELECT COALESCE(MAX(revision), 0) + 1 FROM olp.pricing_revisions").Scan(&number); err != nil {
 		return Revision{}, fmt.Errorf("number pricing revision: %w", err)
 	}
+	var createdBy *string
+	if actor != "" {
+		createdBy = &actor
+	}
 	revision := Revision{
 		ID:          ids.New(),
 		Revision:    number,
 		EffectiveAt: effectiveAt.UTC(),
-		CreatedBy:   actor,
+		CreatedBy:   createdBy,
 		CreatedAt:   time.Now().UTC(),
 		Prices:      normalized,
 	}
 	if _, err = tx.Exec(ctx, `INSERT INTO olp.pricing_revisions
             (id, revision, effective_at, created_by, created_at) VALUES ($1, $2, $3, $4, $5)`,
-		revision.ID, revision.Revision, revision.EffectiveAt, actor, revision.CreatedAt); err != nil {
+		revision.ID, revision.Revision, revision.EffectiveAt, createdBy, revision.CreatedAt); err != nil {
 		return Revision{}, fmt.Errorf("store pricing revision: %w", err)
 	}
 	for _, price := range normalized {

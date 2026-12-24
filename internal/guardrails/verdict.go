@@ -1,9 +1,9 @@
 package guardrails
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
-	"sort"
 	"unicode/utf8"
 
 	"github.com/tyk-swe/olp/internal/domain/guardrail"
@@ -30,11 +30,11 @@ func validateRedactionSpans(raw []Redaction, segments []Segment) error {
 		texts[s.ID] = s.Text
 	}
 	redactions := slices.Clone(raw)
-	sort.SliceStable(redactions, func(i, j int) bool {
-		if redactions[i].Segment == redactions[j].Segment {
-			return redactions[i].Start < redactions[j].Start
+	slices.SortStableFunc(redactions, func(a, b Redaction) int {
+		if c := cmp.Compare(a.Segment, b.Segment); c != 0 {
+			return c
 		}
-		return redactions[i].Segment < redactions[j].Segment
+		return cmp.Compare(a.Start, b.Start)
 	})
 	last := map[string]int{}
 	for _, r := range redactions {
@@ -52,7 +52,7 @@ func validateRedactionSpans(raw []Redaction, segments []Segment) error {
 
 func applyRedactions(segments []Segment, edits []Redaction, action guardrail.Action, masks *Masking) ([]Segment, error) {
 	sorted := slices.Clone(edits)
-	sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].Start > sorted[j].Start })
+	slices.SortStableFunc(sorted, func(a, b Redaction) int { return cmp.Compare(b.Start, a.Start) })
 	out := make([]Segment, len(segments))
 	for i, segment := range segments {
 		updated, err := applySegmentRedactions(segment, sorted, action, masks)

@@ -126,7 +126,8 @@ func list[T any](s *access.Server, r *http.Request, p authz.Principal, id func(T
 	if err != nil {
 		return httpkit.Reply{}, err
 	}
-	where := ` WHERE x.id<$1 AND ($2 OR x.project_id=ANY($3::uuid[])) AND ($4='' OR x.project_id::text=$4)`
+	var where strings.Builder
+	where.WriteString(` WHERE x.id<$1 AND ($2 OR x.project_id=ANY($3::uuid[])) AND ($4='' OR x.project_id::text=$4)`)
 	args := []any{page.Before, p.AllProjects, p.ProjectIDs(), project, page.Limit + 1}
 	query := selectSQL
 	for _, param := range parameters {
@@ -140,7 +141,7 @@ func list[T any](s *access.Server, r *http.Request, p authz.Principal, id func(T
 			return httpkit.Reply{}, problem.Invalid("end_user_digest", "Use an end-user digest or unidentified.")
 		}
 		args = append(args, digest)
-		where += fmt.Sprintf(" AND x.end_user_digest=$%d", len(args))
+		fmt.Fprintf(&where, " AND x.end_user_digest=$%d", len(args))
 	}
 	fields := []string{"route_id", "api_key_id", "account_id", "binding_id"}
 	extra := slices.Collect(func(yield func(string) bool) {
@@ -162,10 +163,11 @@ func list[T any](s *access.Server, r *http.Request, p authz.Principal, id func(T
 			if i >= 0 {
 				condition = fmt.Sprintf(matches[i].SQL, len(args))
 			}
-			where += " AND " + condition
+			where.WriteString(" AND ")
+			where.WriteString(condition)
 		}
 	}
-	items, err := database.QueryRows[T](r.Context(), s.Pool, query+where+` ORDER BY x.id DESC LIMIT $5`, args...)
+	items, err := database.QueryRows[T](r.Context(), s.Pool, query+where.String()+` ORDER BY x.id DESC LIMIT $5`, args...)
 	if err != nil {
 		return httpkit.Reply{}, err
 	}

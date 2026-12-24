@@ -24,6 +24,7 @@ jobs:
       code: ${{ github.event_name != 'pull_request' || steps.filter.outputs.code == 'true' }}
       contracts_docs: ${{ github.event_name != 'pull_request' || steps.filter.outputs.contracts_docs == 'true' }}
       console_docs: ${{ github.event_name != 'pull_request' || steps.filter.outputs.console_docs == 'true' }}
+      metrics_docs: ${{ github.event_name != 'pull_request' || steps.filter.outputs.metrics_docs == 'true' }}
       helm: ${{ github.event_name != 'pull_request' || steps.filter.outputs.helm == 'true' }}
       deps: ${{ github.event_name != 'pull_request' || steps.filter.outputs.deps == 'true' }}
       workflows: ${{ github.event_name != 'pull_request' || steps.filter.outputs.workflows == 'true' }}
@@ -51,6 +52,9 @@ jobs:
               - 'docs/operate/deployment.md'
             console_docs:
               - 'console/**/*.md'
+            metrics_docs:
+              - 'docs/operate/observability.md'
+              - 'deploy/helm/templates/monitoring.yaml'
             helm:
               - 'LICENSE'
               - 'deploy/helm/**'
@@ -98,7 +102,7 @@ jobs:
       - run: make check-console
   test-unit-go:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.code == 'true' || needs.changes.outputs.metrics_docs == 'true'
     runs-on: ubuntu-26.04
     timeout-minutes: 60
     steps:
@@ -251,7 +255,7 @@ jobs:
           persist-credentials: false
       - uses: $/.github/actions/setup
         with:
-          go-cache: false
+          go-cache-from: test-unit-go
       - run: ./scripts/check-dependencies.sh
   build:
     needs: changes

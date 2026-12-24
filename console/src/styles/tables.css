@@ -97,6 +97,10 @@
 }
 
 @media (max-width: 40rem) {
+  .table-shell {
+    scroll-padding-inline-start: 45vw;
+  }
+
   .table-shell .data-table :is(th, td):first-child:not(:only-child) {
     position: sticky;
     z-index: 1;

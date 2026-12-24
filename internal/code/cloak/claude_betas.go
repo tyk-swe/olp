@@ -160,7 +160,7 @@ func parseRequestedBetas(values []string) (map[string]bool, []string) {
 	req := make(map[string]bool)
 	var passthrough []string
 	for _, raw := range values {
-		for _, part := range strings.Split(raw, ",") {
+		for part := range strings.SplitSeq(raw, ",") {
 			token := strings.TrimSpace(part)
 			if token == "" {
 				continue

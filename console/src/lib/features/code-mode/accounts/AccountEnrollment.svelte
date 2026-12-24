@@ -6,7 +6,7 @@
   import Callout from '#lib/components/Callout.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
-  import TextareaField from '#lib/components/TextareaField.svelte';
+  import JsonField from '#lib/components/JsonField.svelte';
   import { providerKeys, providerQueries } from '#lib/domain/providers/api.js';
   import { useAction } from '#lib/editing/action.svelte.js';
   import { formProblem } from '#lib/editing/validation.js';
@@ -214,14 +214,15 @@
                 Usually at <code>{importProfile.pathHint}</code>
               </small>
             </div>
-            <TextareaField
+            <JsonField
               label={`${importProfile.file} contents`}
               aria-label={`${importProfile.name} ${importProfile.file}`}
+              rootType="object"
               hint="One-time import; stop using the local file afterward."
               autocomplete="off"
-              spellcheck="false"
               rows={4}
               placeholder={`Paste ${importProfile.file} JSON here, or load the file above`}
+              template={'{\n  "access_token": ""\n}'}
               bind:value={importInput}
               disabled={!enrollmentAllowed || !!grant.busy || importAction.busy}
             />

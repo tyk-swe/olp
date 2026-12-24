@@ -170,7 +170,7 @@ func failedCompletion(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (m *surfaceMock) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	provider := strings.SplitN(strings.TrimPrefix(r.URL.Path, "/"), "/", 2)[0]
+	provider, _, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")
 	m.mu.Lock()
 	h := m.handlers[provider]
 	m.calls[provider]++

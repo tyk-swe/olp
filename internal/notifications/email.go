@@ -177,8 +177,7 @@ func openEmail(policy *egress.Policy, d Destination, fields map[string]json.RawM
 }
 
 func smtpError(err error) error {
-	var reply *textproto.Error
-	if errors.As(err, &reply) {
+	if reply, ok := errors.AsType[*textproto.Error](err); ok {
 		if reply.Code >= 500 {
 			return &sendError{smtp5xxCode, err}
 		}

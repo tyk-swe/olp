@@ -18,6 +18,7 @@ import (
 	"github.com/tyk-swe/olp/internal/domain/operations/registry"
 	"github.com/tyk-swe/olp/internal/domain/problem"
 	"github.com/tyk-swe/olp/internal/domain/surface"
+	"github.com/tyk-swe/olp/internal/domain/vendors"
 	"github.com/tyk-swe/olp/internal/gateway/fault"
 	"github.com/tyk-swe/olp/internal/observability"
 	"github.com/tyk-swe/olp/internal/platform/concurrency"
@@ -29,6 +30,8 @@ import (
 	"github.com/tyk-swe/olp/internal/platform/secrets/store"
 	"github.com/tyk-swe/olp/internal/platform/telemetry"
 	"github.com/tyk-swe/olp/internal/usage/completeness"
+	"github.com/tyk-swe/olp/internal/usage/pricebook"
+	pricebookadmin "github.com/tyk-swe/olp/internal/usage/pricebook/admin"
 )
 
 // Version is the build identity recorded on exported traces.
@@ -101,6 +104,11 @@ func Run(ctx context.Context, c Config, log *slog.Logger) error {
 		life.addResource("management plugin runtime", mgmt.PluginRuntime.Close)
 		mgmt.Register(public)
 	}
+	if c.PricingAutoSeedCatalog && documents.catalog != nil && stores.pool != nil && (c.Mode.Management() || c.Mode == Worker) {
+		if _, err := pricebookadmin.BootstrapCatalog(startup, stores.pool, documents.catalog, pricebook.NewNormalizer(vendors.Kind), log); err != nil {
+			return fmt.Errorf("pricing catalog bootstrap: %w", err)
+		}
+	}
 	if err := startup.Err(); err != nil {
 		return err
 	}
@@ -112,7 +120,8 @@ func Run(ctx context.Context, c Config, log *slog.Logger) error {
 		life.addResource("worker Valkey reader", feed.close)
 	}
 	run := &running{
-		foundation: base, lifecycle: life, serving: serving, feed: feed, reference: documents.catalog,
+		foundation: base, lifecycle: life, serving: serving, feed: feed,
+		reference: documents.catalog, catalogKeys: documents.catalogKeys,
 	}
 	defer run.shutdown()
 	if err := run.start(startup); err != nil {

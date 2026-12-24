@@ -46,19 +46,7 @@ func (q retainedRequest) create() {
 		q.reply.fail(err)
 		return
 	}
-	pin, err := s.kernel.Retained.SelectBoundPinSurface(q.r.Context(), q.x, kernel.PinQuery{
-		Route:     route,
-		Operation: e.Operation,
-		Surface:   e.Surface,
-		Mode:      "unary",
-		Demand:    kernel.ResourceDemand(q.x),
-		Bound:     bound,
-		Qualified: func(provider *routing.Provider, model string) bool {
-			return provider.CredentialSource != "caller" && provider.Connector().Supports(e.Operation, e.Surface, "unary") && provider.Supports(model, e.Operation, e.Surface, "unary")
-		},
-		SlotQualifiers: qualifiers,
-	})
-	end.pin = pin
+	pin, err := s.selectCreationPin(q.r.Context(), q.x, end, route, e, bound, qualifiers)
 	if err != nil {
 		q.reply.fail(err)
 		return
@@ -68,17 +56,12 @@ func (q retainedRequest) create() {
 		q.reply.fail(err)
 		return
 	}
-	ctx, cancel := s.kernel.Retained.StateDeadline(q.r.Context(), route)
-	defer cancel()
-	if err := s.kernel.Retained.AdmitRetainedRequest(ctx, q.x, q.authority, pin, route, q.metersWork()); err != nil {
-		q.reply.fail(err)
-		return
-	}
-	endpoint, err := q.upstreamURL(ctx, pin, q.ancestors)
+	ctx, cancel, endpoint, err := q.admitAndResolveURL(pin, route, q.ancestors)
 	if err != nil {
 		q.reply.fail(err)
 		return
 	}
+	defer cancel()
 	lifecycle, body, err := q.beginCreation(ctx, pin, route, submission, rewritten)
 	if err != nil {
 		q.reply.fail(err)
@@ -88,6 +71,23 @@ func (q retainedRequest) create() {
 	end.status = s.dispatch(q.reply.w, q.r.WithContext(ctx), resourcehttp.RetainedDispatchRequest{
 		Call: q.x, Pin: pin, Endpoint: e, Resource: lifecycle.Resource(), Parent: q.parent, URL: endpoint, Body: body, ContentType: contentType, Lifecycle: lifecycle, Fail: q.reply.fail,
 	})
+}
+
+func (s surface) selectCreationPin(ctx context.Context, x *kernel.Run, end *retainedEnd, route *routing.Route, e retained.Endpoint, bound *resources.Resource, qualifiers []kernel.RetainedSlotQualifier) (*kernel.Pin, *fault.Error) {
+	pin, err := s.kernel.Retained.SelectBoundPinSurface(ctx, x, kernel.PinQuery{
+		Route:     route,
+		Operation: e.Operation,
+		Surface:   e.Surface,
+		Mode:      "unary",
+		Demand:    kernel.ResourceDemand(x),
+		Bound:     bound,
+		Qualified: func(provider *routing.Provider, model string) bool {
+			return provider.CredentialSource != "caller" && provider.Connector().Supports(e.Operation, e.Surface, "unary") && provider.Supports(model, e.Operation, e.Surface, "unary")
+		},
+		SlotQualifiers: qualifiers,
+	})
+	end.pin = pin
+	return pin, err
 }
 
 func (s surface) checkSubmission(r *http.Request, reply retainedReply, operation, forcedSlug string, digestFn func(slug string) ([]byte, *fault.Error)) (retainedSubmission, *fault.Error) {

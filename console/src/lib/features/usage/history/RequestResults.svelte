@@ -10,12 +10,15 @@
   import { readResult } from '#lib/editing/result.js';
   import { exportRequestsCsv } from '#lib/features/usage/history/api.js';
   import type { CreateQueryResult } from '@tanstack/svelte-query';
-  import type { RequestSummary } from '#lib/domain/requests/api.js';
+  import type { RequestPollInterval, RequestSummary } from '#lib/domain/requests/api.js';
   let {
     requests,
     listState = $bindable(),
     applyFilters,
     resetFilters,
+    onStatusClassChange,
+    pollInterval,
+    onPollChange,
     problem,
     queryProblem
   }: {
@@ -23,6 +26,9 @@
     listState: RequestListState;
     applyFilters: (event: SubmitEvent) => void;
     resetFilters: () => void;
+    onStatusClassChange: () => void;
+    pollInterval: RequestPollInterval;
+    onPollChange: (interval: RequestPollInterval) => void;
     problem: string | null;
     queryProblem: string | null;
   } = $props();
@@ -44,7 +50,16 @@
   }
 </script>
 
-<RequestFilters bind:listState onApply={applyFilters} onReset={resetFilters} />
+<RequestFilters bind:listState onApply={applyFilters} onReset={resetFilters} {onStatusClassChange} />
 
 {#if problem}<Callout tone="danger">{problem}</Callout>{/if}
-<RequestResultsList {requests} {listState} {queryProblem} {exporting} {exportError} onExport={exportCsv} />
+<RequestResultsList
+  {requests}
+  {listState}
+  {queryProblem}
+  {exporting}
+  {exportError}
+  {pollInterval}
+  {onPollChange}
+  onExport={exportCsv}
+/>

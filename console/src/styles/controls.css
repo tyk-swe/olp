@@ -279,6 +279,20 @@ input[type='file']::file-selector-button {
   grid-column: 1 / -1;
 }
 
+.form-field.compact {
+  gap: 0.25rem;
+}
+
+.form-field.compact > label {
+  color: var(--foreground-muted);
+  font-size: var(--text-caption);
+  line-height: 1.25;
+}
+
+.form-field.compact textarea {
+  min-height: 3.5rem;
+}
+
 .form-field label,
 label.form-field {
   font-weight: 500;

@@ -7,8 +7,10 @@
   type Props = Omit<HTMLSelectAttributes, 'id' | 'value' | 'aria-invalid' | 'aria-describedby' | 'bind:value'> & {
     label: string;
     error?: string;
+    externalErrorId?: string;
     hint?: string;
     full?: boolean;
+    compact?: boolean;
     value: Value;
     placeholder?: string;
     options?: readonly Option[] | Readonly<Record<Extract<Value, string>, string>>;
@@ -18,8 +20,10 @@
   let {
     label,
     error,
+    externalErrorId,
     hint,
     full = false,
+    compact = false,
     value = $bindable(),
     placeholder,
     options = [],
@@ -34,7 +38,7 @@
   );
 </script>
 
-<FormField {label} {error} {hint} {full}>
+<FormField {label} {error} {externalErrorId} {hint} {full} {compact}>
   {#snippet control(attributes)}
     <select {...attributes} {...input} bind:value>
       {#if placeholder !== undefined}<option value="">{placeholder}</option>{/if}

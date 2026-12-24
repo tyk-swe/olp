@@ -1,6 +1,8 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
+  import InputField from '#lib/components/InputField.svelte';
   import ScrollTable from '#lib/components/ScrollTable.svelte';
+  import TextareaField from '#lib/components/TextareaField.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import NotificationDestinationTest from './NotificationDestinationTest.svelte';
@@ -62,10 +64,6 @@
   let editDestSecret = $state('');
   let editDestClear = $state(false);
   let table = $state<HTMLTableElement>();
-  const id = $props.id();
-  function reported(field: DestinationField) {
-    return edit.fieldErrors[field] ? { 'aria-invalid': 'true' as const, 'aria-describedby': `${id}-${field}` } : {};
-  }
 
   function startDestEdit(destination: Destination) {
     if (edit.busy || !canChange(destination)) return;
@@ -112,12 +110,6 @@
     );
   }
 </script>
-
-{#snippet problemAt(field: DestinationField)}
-  {#if edit.fieldErrors[field]}<p class="field-error" id="{id}-{field}">
-      {edit.fieldErrors[field]}
-    </p>{/if}
-{/snippet}
 
 {#if problem && !creating}<Callout tone="danger">{problem}</Callout>{/if}
 
@@ -189,30 +181,33 @@
           {#if editDestination?.id === destination.id}
             <tr>
               <td>
-                <input
-                  {...reported('name')}
-                  aria-label="Destination name"
+                <InputField
+                  compact
+                  label="Destination name"
+                  error={edit.fieldErrors.name}
                   bind:value={editDraft.name}
                   disabled={edit.busy}
                   required
-                />{@render problemAt('name')}
+                />
               </td><td>
                 {destinationLabels[destination.type ?? 'webhook']}
               </td><td>
-                <input
-                  {...reported('url')}
-                  aria-label="Destination URL"
+                <InputField
+                  compact
+                  label="Destination URL"
                   type="url"
+                  error={edit.fieldErrors.url}
                   bind:value={editDraft.url}
                   disabled={edit.busy}
                   required
-                />{@render problemAt('url')}
+                />
               </td><td>
                 {destination.project_name ?? 'Installation-wide'}
               </td><td>
-                <input
-                  {...reported('secret')}
-                  aria-label="Replacement secret"
+                <InputField
+                  compact
+                  label="Replacement secret"
+                  error={edit.fieldErrors.secret}
                   bind:value={editDestSecret}
                   disabled={edit.busy}
                   placeholder={isChat(destination.type ?? 'webhook')
@@ -222,31 +217,37 @@
                       : destination.type === 'email'
                         ? '{"username":"…","password":"…"}'
                         : 'Keep current'}
-                />{@render problemAt(
-                  'secret'
-                )}{#if !secretRequired(destination.type ?? 'webhook') || !destination.enabled}<label
-                    class="check-field"
+                />{#if !secretRequired(destination.type ?? 'webhook') || !destination.enabled}<label
+                    class="check-field clear-credential"
                   >
                     <input type="checkbox" bind:checked={editDestClear} disabled={edit.busy} />Clear credential
                   </label>{/if}
-                {#if editDraft.type === 'email'}<div class="form-grid">
-                    <input
-                      aria-label="From address"
+                {#if editDraft.type === 'email'}<div class="form-grid email-fields">
+                    <InputField
+                      compact
+                      label="From address"
                       bind:value={editDraft.from}
                       disabled={edit.busy}
-                      placeholder="From"
-                    /><textarea
-                      aria-label="To addresses (one per line)"
+                      placeholder="alerts@example.com"
+                    />
+                    <TextareaField
+                      compact
+                      label="To addresses (one per line)"
                       bind:value={editDraft.to}
                       disabled={edit.busy}
-                      rows="2"
-                      placeholder="One address per line"></textarea><input
-                      aria-label="Subject prefix"
+                      rows={2}
+                      placeholder="One address per line"
+                    />
+                    <InputField
+                      compact
+                      label="Subject prefix"
                       bind:value={editDraft.subjectPrefix}
                       disabled={edit.busy}
                       placeholder="Subject prefix"
-                    /><input
-                      aria-label="CA certificate"
+                    />
+                    <InputField
+                      compact
+                      label="CA certificate"
                       bind:value={editDraft.caCertificate}
                       disabled={edit.busy}
                       placeholder="CA certificate (PEM)"
@@ -322,3 +323,15 @@
     </table>
   </ScrollTable>
 </QueryView>
+
+<style>
+  .clear-credential {
+    margin-top: var(--space-tight);
+  }
+
+  .email-fields {
+    margin-top: var(--space-tight);
+    gap: var(--space-tight);
+    min-width: 18rem;
+  }
+</style>

@@ -4,8 +4,8 @@
   import CheckField from '#lib/components/CheckField.svelte';
   import FormActions from '#lib/components/FormActions.svelte';
   import FormField from '#lib/components/FormField.svelte';
+  import JsonField from '#lib/components/JsonField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
-  import TextareaField from '#lib/components/TextareaField.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import { stateTitle } from '#lib/format.js';
   import type { ActiveRoute } from '#lib/domain/routes/api.js';
@@ -96,13 +96,13 @@
       />{/if}
   </div>
 {/if}
-<TextareaField
+<JsonField
   label="Query parameters (JSON string values)"
+  rootType="object"
   hint="Use native pagination and gateway cursors. Cache TTL updates accept updateMask."
-  class="mono"
+  template={'{\n  "limit": "20"\n}'}
   bind:value={query}
   rows={3}
-  spellcheck="false"
   placeholder={'{"limit":"20","after":"gateway cursor"}'}
 />
 {#if writesBody}
@@ -110,13 +110,13 @@
       label="Upload a file instead of referencing an existing file"
       bind:checked={upload}
     />{/if}
-  <TextareaField
+  <JsonField
     label={multipart ? 'Multipart text fields (JSON string values)' : 'Request body (native JSON)'}
+    rootType="object"
     hint="Use native provider fields and gateway resource IDs."
-    class="mono"
+    template={endpoint.kind === 'container_file' && !multipart ? '{\n  "file_id": ""\n}' : '{}'}
     bind:value={body}
     rows={7}
-    spellcheck="false"
     placeholder={endpoint.kind === 'container_file' && !multipart ? '{"file_id":"gateway file ID"}' : '{}'}
   />
   {#if multipart}

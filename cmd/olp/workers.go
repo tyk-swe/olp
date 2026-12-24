@@ -13,6 +13,7 @@ import (
 	"github.com/tyk-swe/olp/internal/code/sessions/allowance"
 	"github.com/tyk-swe/olp/internal/connectors/transport"
 	"github.com/tyk-swe/olp/internal/domain/ids"
+	"github.com/tyk-swe/olp/internal/domain/vendors"
 	"github.com/tyk-swe/olp/internal/export/sinks"
 	"github.com/tyk-swe/olp/internal/gateway/traces"
 	"github.com/tyk-swe/olp/internal/identity/keys"
@@ -30,6 +31,8 @@ import (
 	retainedworker "github.com/tyk-swe/olp/internal/resources/worker"
 	"github.com/tyk-swe/olp/internal/usage/completeness"
 	"github.com/tyk-swe/olp/internal/usage/ingest"
+	"github.com/tyk-swe/olp/internal/usage/pricebook"
+	pricebookadmin "github.com/tyk-swe/olp/internal/usage/pricebook/admin"
 	"github.com/tyk-swe/olp/internal/usage/retention"
 )
 
@@ -50,11 +53,20 @@ func (r *running) accountingWorkers() []func(context.Context) {
 	store, syncer := r.stores.debitStore, r.stores.limitState().Syncer
 	toolLedger := accounting.NewDurableLedger(pool, store, syncer, nil)
 	managedExporter := &sinks.Worker{Pool: pool, Keys: core.keys, Installation: r.stores.installation, Egress: core.policy}
+	pricingSync := &pricebookadmin.SyncWorker{
+		Pool:        pool,
+		Egress:      core.policy,
+		Catalog:     r.reference,
+		CatalogKeys: r.catalogKeys,
+		Normalizer:  pricebook.NewNormalizer(vendors.Kind),
+		Log:         r.log,
+	}
 	return slices.Concat([]func(context.Context){
 		func(ctx context.Context) { managedExporter.Run(ctx, r.log) },
 		core.exporter.Run,
 		core.focusWorker.Run,
 		core.importer.Run,
+		pricingSync.Run,
 		func(ctx context.Context) {
 			store.RunReconciliation(ctx, syncer, toolLedger, accounting.OrphanDispatchAge, r.log)
 		},

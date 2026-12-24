@@ -216,9 +216,6 @@ func encodeGeneration(c *Generation, family wire.Format, model, operation string
 	if err != nil {
 		return nil, err
 	}
-	if family == wire.Bedrock || family == wire.BedrockCount {
-		return fields, nil
-	}
 	if err := c.reasoning.writeTo(fields, family); err != nil {
 		return nil, err
 	}
