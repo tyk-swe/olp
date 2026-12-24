@@ -1,5 +1,5 @@
 <script lang="ts">
-  import Dialog from '#lib/components/Dialog.svelte';
+  import FormDialog from '#lib/components/FormDialog.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import type { Build } from '#lib/domain/plugins/api.js';
   import { updatePermissions } from './api.js';
@@ -7,17 +7,15 @@
   import ManifestTable from './ManifestTable.svelte';
 
   let { build, onClose, refresh }: { build: Build; onClose: () => void; refresh: () => Promise<unknown> } = $props();
-  let busy = $state(false);
 </script>
 
-<Dialog title="Plugin permissions" placement="side" {busy} canClose={() => !busy} {onClose}>
+<FormDialog title="Plugin permissions" placement="side" busy={false} dirty={false} {onClose}>
   {#snippet children(close)}
     <h3>{build.manifest.name} {build.manifest.version}</h3>
     {#if build.bundle_digest}
       <NetworkAccess
         initial={build}
         submit="Save permissions"
-        bind:busy
         {refresh}
         onCancel={close}
         send={(body, key) => updatePermissions(build, body, key)}
@@ -32,4 +30,4 @@
       <ManifestTable manifest={build.manifest} />
     {/if}
   {/snippet}
-</Dialog>
+</FormDialog>

@@ -1,8 +1,36 @@
-import { expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
+import type { beforeNavigate } from '$app/navigation';
+import { unsavedChangesPrompt } from '#lib/editing/unsavedChangesPrompt.svelte.js';
 import { json, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
 import { findButton, findControl, mountWithState, reportedError, setFieldValue } from '#test/mount.js';
-import PricingSourcesPanel from './PricingSourcesPanel.svelte';
+
+type BeforeNavigate = Parameters<Parameters<typeof beforeNavigate>[0]>[0];
+const navGuards = vi.hoisted(() => [] as ((event: BeforeNavigate) => void)[]);
+vi.mock('$app/navigation', () => ({
+  beforeNavigate: (guard: (event: BeforeNavigate) => void) => navGuards.push(guard),
+  goto: vi.fn(() => Promise.resolve())
+}));
+
+const { default: PricingSourcesPanel } = await import('./PricingSourcesPanel.svelte');
+
+afterEach(() => {
+  unsavedChangesPrompt.current?.finish(false);
+  navGuards.length = 0;
+});
+
+function attemptNavigation(to: string) {
+  const cancel = vi.fn();
+  const event = {
+    type: 'link',
+    shallow: false,
+    from: { url: new URL('/pricing', 'http://console.test') },
+    to: { url: new URL(to, 'http://console.test') },
+    cancel
+  } as unknown as BeforeNavigate;
+  navGuards.forEach((guard) => guard(event));
+  return cancel;
+}
 
 const source = {
   id: 'source-1',
@@ -367,4 +395,74 @@ it('links the auto-publish switch to its unsigned-source warning via aria-descri
   const note = target.querySelector(`#${noteId}`);
   expect(note?.tagName).toBe('SMALL');
   expect(note?.textContent?.trim()).toBe('Unsigned external price list — enable only if you trust this URL');
+});
+
+it('asks before replacing an active dirty edit target with another pricing source', async () => {
+  const secondSource = { ...source, id: 'source-2', name: 'Secondary price list', etag: 'etag-2' };
+  serve(
+    (request) => {
+      const path = new URL(request.url).pathname;
+      if (path === '/api/v1/pricing/revisions') return json({ items: [], next_cursor: null });
+      if (path === '/api/v1/reference-catalog')
+        return json({ model_count: 184, vendor_count: 11, published_at: '2026-01-01T00:00:00Z' });
+      return json({ items: [source, secondSource], next_cursor: null });
+    },
+    ['usage', 'settings']
+  );
+
+  const { target } = mountWithState(PricingSourcesPanel, {}, { attach: true });
+  await eventually(() => expect(target.textContent).toContain('Secondary price list'));
+
+  const editButtons = () =>
+    Array.from(target.querySelectorAll('button')).filter((btn) => btn.textContent?.trim() === 'Edit');
+  editButtons()[0]!.click();
+  const nameInput = await eventually(() => findControl(target, 'Name'));
+  expect(nameInput.value).toBe('Example price list');
+  setFieldValue(nameInput, 'Modified price list');
+
+  // Clicking Edit on the second source triggers discard confirmation
+  editButtons()[0]!.click();
+  expect(unsavedChangesPrompt.current?.title).toBe('Discard unsaved changes?');
+
+  // Cancelling preserves the current edit target and draft
+  unsavedChangesPrompt.current!.finish(false);
+  await Promise.resolve();
+  expect(findControl(target, 'Name').value).toBe('Modified price list');
+
+  // Confirming switches to the second source
+  editButtons()[0]!.click();
+  expect(unsavedChangesPrompt.current?.title).toBe('Discard unsaved changes?');
+  unsavedChangesPrompt.current!.finish(true);
+  await eventually(() => expect(findControl(target, 'Name').value).toBe('Secondary price list'));
+});
+
+it('guards navigation when schedule drafts or create inputs have unsaved changes', async () => {
+  serve(
+    (request) => {
+      const path = new URL(request.url).pathname;
+      if (path === '/api/v1/pricing/revisions') return json({ items: [], next_cursor: null });
+      if (path === '/api/v1/reference-catalog')
+        return json({ model_count: 184, vendor_count: 11, published_at: '2026-01-01T00:00:00Z' });
+      return json({ items: [source], next_cursor: null });
+    },
+    ['usage', 'settings']
+  );
+
+  const { target } = mountWithState(PricingSourcesPanel, {}, { attach: true });
+  await eventually(() => expect(target.textContent).toContain('Example price list'));
+
+  // Clean initially
+  expect(attemptNavigation('/providers')).not.toHaveBeenCalled();
+
+  // Editing schedule draft triggers guardUnsavedChanges
+  const scheduleSelect = findControl(target, 'Sync schedule', HTMLSelectElement);
+  setFieldValue(scheduleSelect, '43200');
+  const cancel = attemptNavigation('/providers');
+  expect(cancel).toHaveBeenCalledOnce();
+  expect(unsavedChangesPrompt.current?.title).toBe('Discard unsaved changes?');
+  unsavedChangesPrompt.current!.finish(false);
+
+  // Reverting schedule draft back to saved value clears dirty state
+  setFieldValue(scheduleSelect, '');
+  expect(attemptNavigation('/providers')).not.toHaveBeenCalled();
 });
