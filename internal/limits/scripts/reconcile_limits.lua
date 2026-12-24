@@ -5,24 +5,7 @@
 -- ARGV: reservation window_id, combined, input and output token adjustments,
 --       lease_id, and the share class the lease was counted in, if any.
 
-local MAX_SAFE_INTEGER_TEXT = "9007199254740991"
 local MAX_SAFE_INTEGER = tonumber(MAX_SAFE_INTEGER_TEXT)
-
-local function parse_safe_unsigned_integer(raw)
-  if type(raw) ~= "string" or string.match(raw, "^%d+$") == nil then
-    return nil
-  end
-  local normalized = string.gsub(raw, "^0+", "")
-  if normalized == "" then
-    normalized = "0"
-  end
-  if #normalized > #MAX_SAFE_INTEGER_TEXT
-      or (#normalized == #MAX_SAFE_INTEGER_TEXT and normalized > MAX_SAFE_INTEGER_TEXT) then
-    return nil
-  end
-  return tonumber(normalized)
-end
-
 
 local function parse_safe_signed_integer(raw)
   if type(raw) ~= "string" or string.match(raw, "^-?%d+$") == nil then

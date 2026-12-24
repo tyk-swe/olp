@@ -310,6 +310,4 @@ func baseline(rows []rankedCandidate, operation string) *Baseline {
 	return &Baseline{ProviderID: most.attempt.ProviderID, UpstreamModel: most.attempt.UpstreamModel, VendorID: most.attempt.VendorID}
 }
 
-func strptr(s string) *string { return &s }
-
 func unsupportedBudget() error { return &SelectionError{Code: "attempt_budget_increase_forbidden"} }

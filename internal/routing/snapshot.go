@@ -134,7 +134,7 @@ func (p *HealthProbe) Interval() time.Duration {
 
 type Provider struct {
 	metadata      map[string]decodedMetadata
-	capabilitySet map[capabilityKey]struct{}
+	capabilitySet map[capabilityKey]bool
 	config.Identity[string]
 	config.Options[string]
 	Plugin            *connectors.PluginProfile `json:"plugin,omitempty"`
@@ -243,6 +243,9 @@ func (s *Snapshot) Digest() (string, error) {
 }
 
 func (p *Provider) SupportsToolCalls(model, surface, mode string) bool {
+	if p.capabilitySet != nil {
+		return p.capabilitySet[capabilityKey{model: model, operation: "generation", surface: surface, mode: mode}]
+	}
 	return slices.ContainsFunc(p.Capabilities, func(c Capability) bool {
 		return c.Model == model && c.Operation == "generation" && c.Surface == surface && c.Mode == mode && c.ToolCalls
 	})

@@ -7,6 +7,7 @@
   import Callout from '#lib/components/Callout.svelte';
   import FormField from '#lib/components/FormField.svelte';
   import InputField from '#lib/components/InputField.svelte';
+  import QueryError from '#lib/components/QueryError.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import { providerKeys, providerQueries, type ProviderProfile } from '#lib/domain/providers/api.js';
   import { useMutation } from '#lib/editing/action.svelte.js';
@@ -190,7 +191,7 @@
       {#if profiles.isPending}
         <Skeleton label="Loading installed subscription plugins…" rows={2} />
       {:else if profiles.isError}
-        <Callout tone="danger">Could not load installed subscription plugins.</Callout>
+        <QueryError query={profiles} />
       {:else if !subscriptionProfiles.length}
         <Callout tone="warning" title="No subscription services installed">
           Install and approve the plugin for your subscription in Plugins.

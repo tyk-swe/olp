@@ -323,7 +323,7 @@ func prepareRankedCandidates(rows []rankedCandidate, policy EffectivePolicy, ope
 }
 
 func (e candidateEvaluator) applyPrepared(row *rankedCandidate) string {
-	prepared, err := e.options.Prepare(cloneProvider(row.provider), cloneTarget(row.target))
+	prepared, err := e.options.Prepare(cloneServingProvider(row.provider), cloneTarget(row.target))
 	if err != nil {
 		var detail incompatibilityError
 		if errors.As(err, &detail) {

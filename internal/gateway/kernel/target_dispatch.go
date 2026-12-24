@@ -129,8 +129,8 @@ type BoundTarget struct {
 
 func (s *Executor) SelectBoundTarget(ctx context.Context, x *Run, operation, surface, mode string) (BoundTarget, *fault.Error) {
 	target := x.Plan.Leg.Route.Targets[0]
-	provider, ok := x.Snapshot().FindProvider(target.ProviderID)
-	if !ok || !provider.Enabled {
+	provider, ok := x.Snapshot().LookupProvider(target.ProviderID)
+	if !ok || !provider.Enabled() {
 		return BoundTarget{}, fault.ServerError(http.StatusServiceUnavailable, "upstream_unavailable", "The bound connection is unavailable.")
 	}
 	options := s.core.plan.selectionOptions(ctx, x)
@@ -143,7 +143,7 @@ func (s *Executor) SelectBoundTarget(ctx context.Context, x *Run, operation, sur
 	if i < 0 {
 		return BoundTarget{}, selectionError(&routing.SelectionError{Code: routing.NoEligibleTargets}, x.Plan.Leg.Route.Slug)
 	}
-	return BoundTarget{server: s, call: x, Target: target, Provider: provider, attempt: plan.Attempts[i]}, nil
+	return BoundTarget{server: s, call: x, Target: target, Provider: provider.Clone(), attempt: plan.Attempts[i]}, nil
 }
 
 func (b BoundTarget) Admit(ctx context.Context, demand quota.TokenDemand, deadline time.Time) (*BoundAttempt, *fault.Error) {

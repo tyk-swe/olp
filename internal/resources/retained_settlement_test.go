@@ -8,9 +8,6 @@ import (
 	"github.com/tyk-swe/olp/internal/usage"
 )
 
-func int64Ptr(v int64) *int64    { return &v }
-func stringPtr(v string) *string { return &v }
-
 func TestRetainedObservationDigestDeterminism(t *testing.T) {
 	t.Parallel()
 
@@ -25,14 +22,14 @@ func TestRetainedObservationDigestDeterminism(t *testing.T) {
 			Model:     "model:v1",
 			Start:     t0,
 			End:       t1,
-			Usage:     usage.AttemptUsage{UsageQuantities: usage.UsageQuantities{StorageByteSeconds: stringPtr("0010.50")}},
+			Usage:     usage.AttemptUsage{UsageQuantities: usage.UsageQuantities{StorageByteSeconds: new("0010.50")}},
 		}
 		lineLong := RetainedEvidenceLine{
 			Component: "storage",
 			Model:     "model:v1",
 			Start:     t0,
 			End:       t2,
-			Usage:     usage.AttemptUsage{UsageQuantities: usage.UsageQuantities{StorageByteSeconds: stringPtr("20")}},
+			Usage:     usage.AttemptUsage{UsageQuantities: usage.UsageQuantities{StorageByteSeconds: new("20")}},
 		}
 		d1, err := retainedObservationDigest(RetainedObservation{
 			Lines:      []RetainedEvidenceLine{lineShort, lineLong},
@@ -67,7 +64,7 @@ func TestRetainedObservationDigestDeterminism(t *testing.T) {
 		d1, err := retainedObservationDigest(RetainedObservation{
 			Lines: []RetainedEvidenceLine{{
 				Component: "storage", Model: "m", Start: t0, End: t1,
-				Usage: usage.AttemptUsage{UsageQuantities: usage.UsageQuantities{StorageByteSeconds: stringPtr("001.2500")}},
+				Usage: usage.AttemptUsage{UsageQuantities: usage.UsageQuantities{StorageByteSeconds: new("001.2500")}},
 			}},
 		})
 		if err != nil {
@@ -76,7 +73,7 @@ func TestRetainedObservationDigestDeterminism(t *testing.T) {
 		d2, err := retainedObservationDigest(RetainedObservation{
 			Lines: []RetainedEvidenceLine{{
 				Component: "storage", Model: "m", Start: t0, End: t1,
-				Usage: usage.AttemptUsage{UsageQuantities: usage.UsageQuantities{StorageByteSeconds: stringPtr("1.25")}},
+				Usage: usage.AttemptUsage{UsageQuantities: usage.UsageQuantities{StorageByteSeconds: new("1.25")}},
 			}},
 		})
 		if err != nil {
@@ -97,10 +94,10 @@ func TestNormalizeRetainedEvidenceMatrix(t *testing.T) {
 
 	validGeneration := usage.AttemptUsage{
 		UsageQuantities: usage.UsageQuantities{
-			InputTokens:       int64Ptr(100),
-			OutputTokens:      int64Ptr(25),
-			CachedInputTokens: int64Ptr(10),
-			InvocationCount:   int64Ptr(2),
+			InputTokens:       new(int64(100)),
+			OutputTokens:      new(int64(25)),
+			CachedInputTokens: new(int64(10)),
+			InvocationCount:   new(int64(2)),
 		},
 	}
 
@@ -113,21 +110,21 @@ func TestNormalizeRetainedEvidenceMatrix(t *testing.T) {
 			name: "valid training",
 			line: RetainedEvidenceLine{
 				Component: "training", Model: "m", Start: start, End: end,
-				Usage: usage.AttemptUsage{UsageQuantities: usage.UsageQuantities{TrainingTokens: int64Ptr(500)}},
+				Usage: usage.AttemptUsage{UsageQuantities: usage.UsageQuantities{TrainingTokens: new(int64(500))}},
 			},
 		},
 		{
 			name: "valid storage",
 			line: RetainedEvidenceLine{
 				Component: "storage", Model: "m", Start: start, End: end,
-				Usage: usage.AttemptUsage{UsageQuantities: usage.UsageQuantities{StorageByteSeconds: stringPtr("42.5")}},
+				Usage: usage.AttemptUsage{UsageQuantities: usage.UsageQuantities{StorageByteSeconds: new("42.5")}},
 			},
 		},
 		{
 			name: "valid cache_storage",
 			line: RetainedEvidenceLine{
 				Component: "cache_storage", Model: "m", Start: start, End: end,
-				Usage: usage.AttemptUsage{UsageQuantities: usage.UsageQuantities{CacheTokenSeconds: stringPtr("0")}},
+				Usage: usage.AttemptUsage{UsageQuantities: usage.UsageQuantities{CacheTokenSeconds: new("0")}},
 			},
 		},
 		{
@@ -148,7 +145,7 @@ func TestNormalizeRetainedEvidenceMatrix(t *testing.T) {
 			name: "rejects non-UTC timestamp",
 			line: RetainedEvidenceLine{
 				Component: "training", Model: "m", Start: start.In(nonUTC), End: end.In(nonUTC),
-				Usage: usage.AttemptUsage{UsageQuantities: usage.UsageQuantities{TrainingTokens: int64Ptr(10)}},
+				Usage: usage.AttemptUsage{UsageQuantities: usage.UsageQuantities{TrainingTokens: new(int64(10))}},
 			},
 			wantErr: true,
 		},
@@ -158,7 +155,7 @@ func TestNormalizeRetainedEvidenceMatrix(t *testing.T) {
 				Component: "training", Model: "m",
 				Start: time.Date(2026, 5, 1, 10, 0, 0, 100, time.UTC),
 				End:   time.Date(2026, 5, 1, 10, 0, 0, 900, time.UTC),
-				Usage: usage.AttemptUsage{UsageQuantities: usage.UsageQuantities{TrainingTokens: int64Ptr(10)}},
+				Usage: usage.AttemptUsage{UsageQuantities: usage.UsageQuantities{TrainingTokens: new(int64(10))}},
 			},
 			wantErr: true,
 		},
@@ -167,8 +164,8 @@ func TestNormalizeRetainedEvidenceMatrix(t *testing.T) {
 			line: RetainedEvidenceLine{
 				Component: "training", Model: "m", Start: start, End: end,
 				Usage: usage.AttemptUsage{UsageQuantities: usage.UsageQuantities{
-					TrainingTokens:     int64Ptr(10),
-					StorageByteSeconds: stringPtr("5"),
+					TrainingTokens:     new(int64(10)),
+					StorageByteSeconds: new("5"),
 				}},
 			},
 			wantErr: true,
@@ -177,7 +174,7 @@ func TestNormalizeRetainedEvidenceMatrix(t *testing.T) {
 			name: "rejects negative training tokens",
 			line: RetainedEvidenceLine{
 				Component: "training", Model: "m", Start: start, End: end,
-				Usage: usage.AttemptUsage{UsageQuantities: usage.UsageQuantities{TrainingTokens: int64Ptr(-1)}},
+				Usage: usage.AttemptUsage{UsageQuantities: usage.UsageQuantities{TrainingTokens: new(int64(-1))}},
 			},
 			wantErr: true,
 		},
@@ -185,7 +182,7 @@ func TestNormalizeRetainedEvidenceMatrix(t *testing.T) {
 			name: "rejects scientific notation quantity",
 			line: RetainedEvidenceLine{
 				Component: "storage", Model: "m", Start: start, End: end,
-				Usage: usage.AttemptUsage{UsageQuantities: usage.UsageQuantities{StorageByteSeconds: stringPtr("1e5")}},
+				Usage: usage.AttemptUsage{UsageQuantities: usage.UsageQuantities{StorageByteSeconds: new("1e5")}},
 			},
 			wantErr: true,
 		},
@@ -193,7 +190,7 @@ func TestNormalizeRetainedEvidenceMatrix(t *testing.T) {
 			name: "rejects memory tier on non-container component",
 			line: RetainedEvidenceLine{
 				Component: "storage", Model: "m", MemoryTier: "1g", Start: start, End: end,
-				Usage: usage.AttemptUsage{UsageQuantities: usage.UsageQuantities{StorageByteSeconds: stringPtr("1")}},
+				Usage: usage.AttemptUsage{UsageQuantities: usage.UsageQuantities{StorageByteSeconds: new("1")}},
 			},
 			wantErr: true,
 		},
@@ -210,7 +207,7 @@ func TestNormalizeRetainedEvidenceMatrix(t *testing.T) {
 			line: RetainedEvidenceLine{
 				Component: "generation", Model: "m", Start: start, End: end,
 				Usage: usage.AttemptUsage{UsageQuantities: usage.UsageQuantities{
-					InputTokens: int64Ptr(10), OutputTokens: int64Ptr(5), CachedInputTokens: int64Ptr(0), InvocationCount: int64Ptr(1), Batch: true,
+					InputTokens: new(int64(10)), OutputTokens: new(int64(5)), CachedInputTokens: new(int64(0)), InvocationCount: new(int64(1)), Batch: true,
 				}},
 			},
 			wantErr: true,
@@ -220,7 +217,7 @@ func TestNormalizeRetainedEvidenceMatrix(t *testing.T) {
 			line: RetainedEvidenceLine{
 				Component: "generation", Model: "m", Start: start, End: end,
 				Usage: usage.AttemptUsage{UsageQuantities: usage.UsageQuantities{
-					InputTokens: int64Ptr(10), OutputTokens: int64Ptr(5), CachedInputTokens: int64Ptr(11), InvocationCount: int64Ptr(1),
+					InputTokens: new(int64(10)), OutputTokens: new(int64(5)), CachedInputTokens: new(int64(11)), InvocationCount: new(int64(1)),
 				}},
 			},
 			wantErr: true,
@@ -229,7 +226,7 @@ func TestNormalizeRetainedEvidenceMatrix(t *testing.T) {
 			name: "rejects unknown component",
 			line: RetainedEvidenceLine{
 				Component: "unknown", Model: "m", Start: start, End: end,
-				Usage: usage.AttemptUsage{UsageQuantities: usage.UsageQuantities{TrainingTokens: int64Ptr(1)}},
+				Usage: usage.AttemptUsage{UsageQuantities: usage.UsageQuantities{TrainingTokens: new(int64(1))}},
 			},
 			wantErr: true,
 		},

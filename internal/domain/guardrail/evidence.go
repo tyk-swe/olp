@@ -98,6 +98,90 @@ func evidenceSize(value Evidence) int {
 	return size
 }
 
+type evidenceKey struct {
+	guardrailID string
+	revision    string
+	phase       Phase
+	action      Action
+	outcome     Outcome
+}
+
+// EvidenceAccumulator incrementally folds guardrail decisions by
+// (GuardrailID, Revision, Phase, Action, Outcome) while enforcing the same
+// entry count, category count, and serialized JSON byte limits as
+// MergeEvidence. The zero value is ready for use.
+type EvidenceAccumulator struct {
+	decisions []Evidence
+	sizes     []int
+	index     map[evidenceKey]int
+	bytes     int
+}
+
+func (a *EvidenceAccumulator) Add(v Evidence) {
+	key := evidenceKey{
+		guardrailID: v.GuardrailID,
+		revision:    v.Revision,
+		phase:       v.Phase,
+		action:      v.Action,
+		outcome:     v.Outcome,
+	}
+	if i, ok := a.index[key]; ok {
+		prev := a.decisions[i]
+		next := prev
+		next.LatencyMS += v.LatencyMS
+		var nextSize int
+		if len(v.Categories) > 0 {
+			next.Categories = slices.Compact(slices.Sorted(slices.Values(slices.Concat(prev.Categories, v.Categories))))
+			nextSize = evidenceSize(next)
+		} else {
+			nextSize = a.sizes[i] + int64DecimalLen(next.LatencyMS) - int64DecimalLen(prev.LatencyMS)
+		}
+		grown := nextSize - a.sizes[i]
+		if len(next.Categories) <= maxCategories && 2+a.bytes+grown <= maxEvidenceBytes {
+			a.decisions[i] = next
+			a.sizes[i] = nextSize
+			a.bytes += grown
+		}
+		return
+	}
+	if len(a.decisions) >= MaxEntries*4 {
+		return
+	}
+	itemSize := evidenceSize(v)
+	if 2+a.bytes+itemSize > maxEvidenceBytes {
+		return
+	}
+	if a.index == nil {
+		a.index = make(map[evidenceKey]int)
+	}
+	if len(v.Categories) > 0 {
+		v.Categories = slices.Clone(v.Categories)
+	}
+	a.index[key] = len(a.decisions)
+	a.decisions = append(a.decisions, v)
+	a.sizes = append(a.sizes, itemSize)
+	a.bytes += itemSize
+}
+
+func (a *EvidenceAccumulator) AddAll(values []Evidence) {
+	for _, v := range values {
+		a.Add(v)
+	}
+}
+
+func (a *EvidenceAccumulator) Decisions() []Evidence {
+	if len(a.decisions) == 0 {
+		return nil
+	}
+	out := slices.Clone(a.decisions)
+	for i := range out {
+		if len(out[i].Categories) > 0 {
+			out[i].Categories = slices.Clone(out[i].Categories)
+		}
+	}
+	return out
+}
+
 func MergeEvidence(decisions, values []Evidence) []Evidence {
 	merged := slices.Clone(decisions)
 	size := 2

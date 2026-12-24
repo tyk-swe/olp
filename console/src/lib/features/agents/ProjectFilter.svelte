@@ -1,14 +1,19 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
-  import Callout from '#lib/components/Callout.svelte';
+  import QueryError from '#lib/components/QueryError.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
-  import { errorMessage } from '#lib/management/http.js';
 
   let {
     projects,
     onFilter
   }: {
-    projects: { data?: ReadonlyArray<{ id: string; name: string }>; error: unknown };
+    projects: {
+      data?: ReadonlyArray<{ id: string; name: string }>;
+      isError: boolean;
+      isFetching?: boolean;
+      error: unknown;
+      refetch: () => Promise<unknown>;
+    };
     onFilter: (project: string) => void;
   } = $props();
 
@@ -30,6 +35,4 @@
   />
   <Button type="submit">Filter</Button>
 </form>
-{#if projects.error}
-  <Callout tone="danger">{errorMessage(projects.error)}</Callout>
-{/if}
+<QueryError query={projects} />
