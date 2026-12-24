@@ -1,6 +1,7 @@
 <script lang="ts">
   import { createQuery } from '@tanstack/svelte-query';
   import Button from '#lib/components/Button.svelte';
+  import CodeBlock from '#lib/components/CodeBlock.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import JsonField from '#lib/components/JsonField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
@@ -157,8 +158,7 @@
   {#if mutation.busy}<p class="inline-status" role="status">Waiting for the resource operation…</p>{/if}
   <FormErrorSummary message={mutation.error} />
   {#if result}
-    <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard focus enables scrolling the complete result.) -->
-    <pre class="code-block" aria-label="Agent resource result" tabindex="0">{result}</pre>
+    <CodeBlock label="Agent resource result">{result}</CodeBlock>
   {/if}
 </section>
 

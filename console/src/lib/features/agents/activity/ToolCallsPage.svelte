@@ -1,5 +1,6 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
+  import CodeBlock from '#lib/components/CodeBlock.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import QueryError from '#lib/components/QueryError.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
@@ -106,7 +107,7 @@
         {/if}
         {#if value.guardrail_decisions.length}
           <h3>Guardrail decisions</h3>
-          <pre class="code-block">{JSON.stringify(value.guardrail_decisions, null, 2)}</pre>
+          <CodeBlock label="Guardrail decisions">{JSON.stringify(value.guardrail_decisions, null, 2)}</CodeBlock>
         {/if}
       </details>
     </td>

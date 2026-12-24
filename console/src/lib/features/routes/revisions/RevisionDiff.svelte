@@ -1,4 +1,5 @@
 <script lang="ts">
+  import CodeBlock from '#lib/components/CodeBlock.svelte';
   import { fidelityLabel } from '#lib/features/routes/drafts/routeFidelity.js';
   import { stateTitle } from '#lib/format.js';
   import type { RouteRevisionDiff } from './revisionApi.js';
@@ -76,11 +77,15 @@
       <h3>{stateTitle(field)} changes</h3>
       <details open>
         <summary>Before (revision {revisionDiff.from_revision})</summary>
-        <pre class="code-block">{JSON.stringify(revisionDiff[`${field}_before`], null, 2)}</pre>
+        <CodeBlock label={`${stateTitle(field)} before (revision ${revisionDiff.from_revision})`}>
+          {JSON.stringify(revisionDiff[`${field}_before`], null, 2)}
+        </CodeBlock>
       </details>
       <details open>
         <summary>After (revision {revisionDiff.to_revision})</summary>
-        <pre class="code-block">{JSON.stringify(revisionDiff[`${field}_after`], null, 2)}</pre>
+        <CodeBlock label={`${stateTitle(field)} after (revision ${revisionDiff.to_revision})`}>
+          {JSON.stringify(revisionDiff[`${field}_after`], null, 2)}
+        </CodeBlock>
       </details>
     </article>
   {/each}

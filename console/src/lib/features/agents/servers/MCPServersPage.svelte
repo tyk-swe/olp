@@ -1,5 +1,6 @@
 <script lang="ts">
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
+  import CodeBlock from '#lib/components/CodeBlock.svelte';
   import Dialog from '#lib/components/Dialog.svelte';
   import Button from '#lib/components/Button.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
@@ -118,7 +119,7 @@
     {#if current}
       <details class="stack-card">
         <summary>Certified tool catalog</summary>
-        <pre class="code-block">{JSON.stringify(current.catalog, null, 2)}</pre>
+        <CodeBlock label="Certified tool catalog">{JSON.stringify(current.catalog, null, 2)}</CodeBlock>
       </details>
     {/if}
     {#if current && !current.retired_at && current.transport !== 'stdio' && access.allows('POST /api/v1/mcp-servers/{server_id}/catalog-preview')}

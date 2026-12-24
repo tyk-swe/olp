@@ -1,5 +1,6 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
+  import CodeBlock from '#lib/components/CodeBlock.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
   import PageTitle from '#lib/shell/branding/PageTitle.svelte';
@@ -222,6 +223,6 @@
     {#if remote}<p>
         Remote state {remote.status.state}, retrieved {observedAt}
       </p>
-      <pre class="code-block">{JSON.stringify(remote, null, 2)}</pre>{/if}
+      <CodeBlock label="Remote task status">{JSON.stringify(remote, null, 2)}</CodeBlock>{/if}
   </section>
 {/if}
