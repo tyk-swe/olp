@@ -167,10 +167,6 @@ func (s *Settlement) buildFactForRoute(x *Run, a routing.Attempt, slot routing.S
 	return fact
 }
 
-func strictInteractionEvidence(x *Run, a routing.Attempt, planClass string) *usage.InteractionEvidence {
-	return strictInteractionEvidenceForRoute(x, x.Plan.Leg.Route, a, planClass)
-}
-
 func strictInteractionEvidenceForRoute(x *Run, route *routing.Route, a routing.Attempt, planClass string) *usage.InteractionEvidence {
 	native := func() *usage.InteractionEvidence {
 		return &usage.InteractionEvidence{Fidelity: routing.FidelityStrict, PlanClass: "native_identity", UpstreamState: upstream.NotSent, ClientState: usage.ClientUnobserved}

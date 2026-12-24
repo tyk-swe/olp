@@ -75,11 +75,14 @@ func seedProviderResources(t *testing.T, g *storedGateway, keyID, kind string, c
 			g.slotID, g.credentialID, upstreamID, metadata, g.targetID, retained.Revision, createdAt)
 	}
 	br := g.fixture.pool.SendBatch(ctx, batch)
-	defer br.Close()
+	defer func() { _ = br.Close() }()
 	for i := range count {
 		if _, err := br.Exec(); err != nil {
 			t.Fatalf("seed %s[%d]: %v", kind, i, err)
 		}
+	}
+	if err := br.Close(); err != nil {
+		t.Fatalf("close seed %s batch: %v", kind, err)
 	}
 	// Return newest-first order matching default DESC listing.
 	slices.Reverse(ids)
@@ -412,11 +415,14 @@ func TestRetainedListParallelScaleAndTiming(t *testing.T) {
 			LastID  string                `json:"last_id"`
 		}
 		if err := json.NewDecoder(resp.Body).Decode(&page); err != nil {
-			resp.Body.Close()
+			_ = resp.Body.Close()
 			cancel()
 			t.Fatalf("limit=%d decode failed: %v", limit, err)
 		}
-		resp.Body.Close()
+		if err := resp.Body.Close(); err != nil {
+			cancel()
+			t.Fatalf("limit=%d close body failed: %v", limit, err)
+		}
 		cancel()
 		elapsed := time.Since(start)
 
