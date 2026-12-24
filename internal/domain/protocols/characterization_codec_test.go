@@ -68,13 +68,12 @@ func parseFixture(format wire.Format, body string) (*wire.Request, error) {
 }
 
 type parsedRequest struct {
-	Error            *failure           `json:"error,omitempty"`
-	Family           wire.Format        `json:"family,omitempty"`
-	Route            string             `json:"route,omitempty"`
-	Parameters       []string           `json:"parameters,omitempty"`
-	Features         protocols.Features `json:"features"`
-	Text             string             `json:"text,omitempty"`
-	StructuredOutput bool               `json:"structured_output,omitempty"`
+	Error      *failure           `json:"error,omitempty"`
+	Family     wire.Format        `json:"family,omitempty"`
+	Route      string             `json:"route,omitempty"`
+	Parameters []string           `json:"parameters,omitempty"`
+	Features   protocols.Features `json:"features"`
+	Text       string             `json:"text,omitempty"`
 }
 
 type encoded struct {
@@ -122,7 +121,7 @@ func TestRequestCodecMatrix(t *testing.T) {
 			if err != nil {
 				return parsedRequest{Error: classify(err)}
 			}
-			return parsedRequest{Family: request.Family, Route: request.Route, Parameters: slices.Sorted(slices.Values(protocols.ParameterNames(request))), Features: protocols.RequestFeatures(request), Text: protocols.RequestText(request, 1024), StructuredOutput: protocols.StructuredOutputRequested(request)}
+			return parsedRequest{Family: request.Family, Route: request.Route, Parameters: slices.Sorted(slices.Values(protocols.ParameterNames(request))), Features: protocols.RequestFeatures(request), Text: protocols.RequestText(request, 1024)}
 		}})
 		rows := newMatrix(preferred(fixture.format, sameOperation(fixture.format, fixture.reachable(t))), fixture.outcome)
 		for _, target := range rows.stored {

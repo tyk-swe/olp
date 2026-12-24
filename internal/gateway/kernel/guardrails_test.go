@@ -23,7 +23,7 @@ import (
 	"github.com/tyk-swe/olp/plugin/abi"
 )
 
-func installTestGuardrail(t *testing.T, h *harness, phase guardrail.Phase, action guardrail.Action, kind guardrails.Kind, configuration string) {
+func installTestGuardrail(t testing.TB, h *harness, phase guardrail.Phase, action guardrail.Action, kind guardrails.Kind, configuration string) {
 	t.Helper()
 	current := h.rt.release
 	snapshot := current.Snapshot().Clone()

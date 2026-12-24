@@ -51,7 +51,7 @@ it('rebases a draft edited during a save onto the returned etag', async () => {
   await pending.promise;
   edit('60');
   release.resolve();
-  await eventually(() => expect(saveButton()?.disabled).toBe(false));
+  await eventually(() => expect(saveButton()?.getAttribute('aria-busy')).toBeNull());
   expect(input().value).toBe('60');
   save();
   await eventually(() => expect(writes).toHaveBeenCalledTimes(2));

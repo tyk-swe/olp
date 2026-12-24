@@ -12,7 +12,7 @@
   import { getApiKey, type ApiKey } from '#lib/domain/api-keys/api.js';
   import ApiKeyPolicyForm from '#lib/features/access/api-keys/ApiKeyPolicyForm.svelte';
   import Advanced from '#lib/components/Advanced.svelte';
-  import Callout from '#lib/components/Callout.svelte';
+  import QueryError from '#lib/components/QueryError.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import { notify } from '#lib/components/toasts.svelte.js';
   import ApiKeySecretDialog from '#lib/features/access/api-keys/ApiKeySecretDialog.svelte';
@@ -134,10 +134,11 @@
 {/if}
 
 {#if keyId && !editing && loaded.isError && !loaded.data}
-  <Callout tone="danger" title="API key didn’t load">
-    {errorMessage(loaded.error)}
-    {#snippet actions()}<a class="button button-secondary" href={resolve('keys')}> All API keys </a>{/snippet}
-  </Callout>
+  <QueryError query={loaded} title="API key didn’t load">
+    {#snippet secondaryActions()}
+      <a class="button button-secondary button-sm" href={resolve('keys')}> All API keys </a>
+    {/snippet}
+  </QueryError>
 {:else if keyId && !editing}
   <Skeleton label="Loading API key…" />
 {:else}

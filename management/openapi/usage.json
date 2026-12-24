@@ -691,8 +691,8 @@
           "400": {
             "$ref": "./shared.json#/components/responses/BadRequest"
           },
-          "404": {
-            "$ref": "./shared.json#/components/responses/NotFound"
+          "422": {
+            "$ref": "./shared.json#/components/responses/UnprocessableEntity"
           }
         },
         "security": [
@@ -1866,6 +1866,33 @@
             "type": "object",
             "description": "Attempt usage dimensions, the same members accounting records.",
             "properties": {
+              "invocation_count": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0,
+                "description": "Verified generation/grader invocation count for deferred per-model usage."
+              },
+              "training_tokens": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              },
+              "storage_byte_seconds": {
+                "type": "string",
+                "description": "Exact byte-seconds, without monetary rounding."
+              },
+              "cache_token_seconds": {
+                "type": "string",
+                "description": "Exact cached token-seconds."
+              },
+              "container_sessions": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0
+                }
+              },
               "input_tokens": {
                 "type": "integer",
                 "format": "int64",

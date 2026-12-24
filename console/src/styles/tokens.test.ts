@@ -1,0 +1,125 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+
+type Theme = 'light' | 'dark';
+
+const tokensCss = readFileSync(new URL('./tokens.css', import.meta.url), 'utf8');
+const baseCss = readFileSync(new URL('./base.css', import.meta.url), 'utf8');
+const controlsCss = readFileSync(new URL('./controls.css', import.meta.url), 'utf8');
+const segmentedSvelte = readFileSync(new URL('../lib/components/SegmentedRadioGroup.svelte', import.meta.url), 'utf8');
+
+function parseRootTokens(css: string): Map<string, string> {
+  const rootMatch = css.match(/:root\s*\{([\s\S]*?)\}/);
+  if (!rootMatch) throw new Error('Expected :root block in tokens.css');
+  const tokens = new Map<string, string>();
+  for (const match of rootMatch[1].matchAll(/(--[a-z0-9-]+)\s*:\s*([^;]+);/g)) {
+    tokens.set(match[1], match[2].trim());
+  }
+  return tokens;
+}
+
+function splitTopLevelArgs(input: string): string[] {
+  const args: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < input.length; i += 1) {
+    const ch = input[i];
+    if (ch === '(') depth += 1;
+    else if (ch === ')') depth -= 1;
+    else if (ch === ',' && depth === 0) {
+      args.push(input.slice(start, i).trim());
+      start = i + 1;
+    }
+  }
+  args.push(input.slice(start).trim());
+  return args;
+}
+
+function resolveColorValue(expr: string, tokens: Map<string, string>, theme: Theme): string {
+  const value = expr.trim();
+  if (/^#[0-9a-f]{6}$/i.test(value)) return value.toLowerCase();
+
+  if (value.startsWith('light-dark(') && value.endsWith(')')) {
+    const [lightExpr, darkExpr] = splitTopLevelArgs(value.slice('light-dark('.length, -1));
+    return resolveColorValue(theme === 'light' ? lightExpr : darkExpr, tokens, theme);
+  }
+
+  if (value.startsWith('var(') && value.endsWith(')')) {
+    const [name, fallback] = splitTopLevelArgs(value.slice('var('.length, -1));
+    const resolved = tokens.get(name);
+    if (resolved) return resolveColorValue(resolved, tokens, theme);
+    if (fallback) return resolveColorValue(fallback, tokens, theme);
+  }
+
+  throw new Error(`Unable to resolve color token expression: ${expr}`);
+}
+
+function relativeLuminance(hex: string): number {
+  const value = Number.parseInt(hex.slice(1), 16);
+  const channels = [(value >> 16) & 255, (value >> 8) & 255, value & 255].map((channel) => {
+    const srgb = channel / 255;
+    return srgb <= 0.04045 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+}
+
+function contrastRatio(a: string, b: string): number {
+  const la = relativeLuminance(a);
+  const lb = relativeLuminance(b);
+  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+}
+
+describe('semantic border token contrast', () => {
+  const tokens = parseRootTokens(tokensCss);
+
+  for (const theme of ['light', 'dark'] as const) {
+    const color = (name: string) => {
+      const expr = tokens.get(name);
+      if (!expr) throw new Error(`Missing token ${name}`);
+      return resolveColorValue(expr, tokens, theme);
+    };
+
+    it(`meets WCAG 2.2 SC 1.4.11 contrast for control borders in ${theme} mode`, () => {
+      const borderField = color('--border-field');
+      const surface = color('--surface');
+      const canvas = color('--canvas');
+      const surfaceSubtle = color('--surface-subtle');
+
+      expect(contrastRatio(borderField, surface)).toBeGreaterThanOrEqual(3.5);
+      expect(contrastRatio(borderField, canvas)).toBeGreaterThanOrEqual(3.5);
+      expect(contrastRatio(borderField, surfaceSubtle)).toBeGreaterThanOrEqual(3);
+    });
+
+    it(`meets WCAG 2.2 SC 1.4.11 contrast for selected segment borders in ${theme} mode`, () => {
+      const borderSelected = color('--border-selected');
+      const surfaceSubtle = color('--surface-subtle');
+      const surfaceSelected = color('--surface-selected');
+
+      expect(contrastRatio(borderSelected, surfaceSubtle)).toBeGreaterThanOrEqual(3);
+      expect(contrastRatio(borderSelected, surfaceSelected)).toBeGreaterThanOrEqual(3);
+    });
+
+    it(`keeps focus indicator contrast at or above 3:1 in ${theme} mode`, () => {
+      const focus = color('--focus');
+      for (const surfaceToken of ['--canvas', '--surface', '--surface-subtle', '--surface-selected']) {
+        expect(contrastRatio(focus, color(surfaceToken))).toBeGreaterThanOrEqual(3);
+      }
+    });
+  }
+
+  it('uses semantic control border tokens on secondary buttons, file inputs, and segmented radios', () => {
+    expect(controlsCss).toMatch(/\.button-secondary\s*\{[^}]*border-color:\s*var\(--border-field\)/);
+    expect(controlsCss).toMatch(
+      /input\[type='file'\]::file-selector-button\s*\{[^}]*border:\s*1px solid var\(--border-field\)/
+    );
+    expect(segmentedSvelte).toMatch(/\.segmented-root\s*\{[^}]*border:\s*1px solid var\(--border-field\)/);
+    expect(segmentedSvelte).toMatch(/input:checked \+ \.segment\s*\{[^}]*border-color:\s*var\(--border-selected\)/);
+  });
+
+  it('preserves forced-colors and focus-visible overrides', () => {
+    expect(baseCss).toMatch(/@media \(forced-colors: active\)\s*\{[\s\S]*--border-selected:\s*Highlight;/);
+    expect(controlsCss).toMatch(/@media \(forced-colors: active\)\s*\{[\s\S]*border-color:\s*ButtonText;/);
+    expect(segmentedSvelte).toMatch(/input:focus-visible \+ \.segment\s*\{[^}]*outline:\s*2px solid var\(--focus\)/);
+    expect(segmentedSvelte).toMatch(/@media \(forced-colors: active\)\s*\{[\s\S]*border:\s*2px solid Highlight;/);
+  });
+});

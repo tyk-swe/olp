@@ -2,7 +2,9 @@
   import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
+  import InlineQueryError from '#lib/components/InlineQueryError.svelte';
   import InputField from '#lib/components/InputField.svelte';
+  import QueryError from '#lib/components/QueryError.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import Skeleton from '#lib/components/Skeleton.svelte';
   import { useAction } from '#lib/editing/action.svelte.js';
@@ -208,7 +210,14 @@
     {#if inventory.isPending || profile.isPending}
       <Skeleton label="Loading keys and project access…" rows={3} />
     {:else if inventory.isError || profile.isError}
-      <Callout tone="danger">Keys or project access could not be loaded.</Callout>
+      <QueryError
+        query={inventory.isError ? inventory : profile}
+        onRetry={() =>
+          Promise.all([
+            ...(inventory.isError ? [inventory.refetch()] : []),
+            ...(profile.isError ? [profile.refetch()] : [])
+          ])}
+      />
     {:else}
       <div class="form-grid">
         <SelectField
@@ -254,7 +263,7 @@
         />
       </div>
       {#if selectedKey && options.isError}
-        <p class="inline-problem" role="alert">Eligible agents and resources could not be loaded.</p>
+        <InlineQueryError query={options} />
       {:else if selectedKey && options.isSuccess && agents.length === 0}
         <p class="inline-status">No eligible agents have access to a route, toolset or agent for this key</p>
       {/if}

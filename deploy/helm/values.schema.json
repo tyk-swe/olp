@@ -117,7 +117,7 @@
             "digest": { "$ref": "#/properties/image/properties/digest" }
           }
         },
-        "idleTimeout": { "type": "string", "pattern": "^[1-9][0-9]*(ms|s|m|h)$" },
+        "idleTimeout": { "type": "string", "pattern": "^(0|[0-9]+(ms|s|m|h))$" },
         "wakeTimeout": { "type": "string", "pattern": "^[1-9][0-9]*(ms|s|m|h)$" },
         "maxContainers": { "type": "integer", "minimum": 1 },
         "egressProxyPort": { "type": "integer", "minimum": 1024, "maximum": 65535, "not": { "enum": [8080, 9090] } }
@@ -268,15 +268,15 @@
         "logLevel": { "enum": ["debug", "info", "warn", "error"] },
         "localLoginEnabled": { "type": "boolean" },
         "mcpExecutableDir": { "type": "string", "pattern": "^(/.*)?$" },
-        "databaseMaxConnections": { "type": "integer", "minimum": 1 },
-        "httpConnectionMaxAgeSeconds": { "type": "integer", "minimum": 1, "maximum": 86400 },
+        "databaseMaxConnections": { "type": "integer", "minimum": 1, "maximum": 10000 },
+        "httpConnectionMaxAgeSeconds": { "type": "integer", "minimum": 0, "maximum": 86400 },
         "httpConnectionDrainTimeoutSeconds": { "type": "integer", "minimum": 1, "maximum": 600 },
-        "shutdownTimeout": { "type": "string", "pattern": "^[1-9][0-9]*(s|m)$" },
-        "httpMaxJsonBodyBytes": { "type": "integer", "minimum": 65536, "maximum": 67108864 },
+        "shutdownTimeout": { "type": "string", "pattern": "^[1-9][0-9]*(ms|s|m)$" },
+        "httpMaxJsonBodyBytes": { "type": "integer", "minimum": 65536, "maximum": 134217728 },
         "httpMaxMediaBodyBytes": { "type": "integer", "minimum": 1048576, "maximum": 1073741824 },
-        "httpMaxInlineMediaItems": { "type": "integer", "minimum": 1, "maximum": 64 },
-        "httpMaxInlineMediaItemBytes": { "type": "integer", "minimum": 1024, "maximum": 67108864 },
-        "httpMaxInlineMediaTotalBytes": { "type": "integer", "minimum": 1024, "maximum": 67108864 },
+        "httpMaxInlineMediaItems": { "type": "integer", "minimum": 1, "maximum": 256 },
+        "httpMaxInlineMediaItemBytes": { "type": "integer", "minimum": 1024, "maximum": 134217728 },
+        "httpMaxInlineMediaTotalBytes": { "type": "integer", "minimum": 1024, "maximum": 134217728 },
         "providerMaxResponseBytes": { "type": "integer", "minimum": 1048576, "maximum": 268435456 },
         "providerMaxEventBytes": { "type": "integer", "minimum": 65536, "maximum": 268435456 }
       }
@@ -352,7 +352,7 @@
         "path": { "type": "string", "pattern": "^/", "minLength": 2 },
         "capacityBytes": {
           "type": "integer",
-          "minimum": 268435456,
+          "minimum": 16777216,
           "maximum": 9007199254740991
         },
         "volumeSizeLimit": { "type": "string", "minLength": 2 }

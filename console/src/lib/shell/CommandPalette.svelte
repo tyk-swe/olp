@@ -67,12 +67,14 @@
 >
   <div class="field">
     <NavIcon name="search" size={18} />
+    <label class="sr-only" for="{id}-input">Search pages and actions</label>
     <input
+      id="{id}-input"
       type="text"
       placeholder="Search pages and actions"
       role="combobox"
-      aria-expanded="true"
-      aria-controls="{id}-list"
+      aria-expanded={matches.length > 0}
+      aria-controls={matches.length > 0 ? `${id}-list` : undefined}
       aria-activedescendant={selected ? `${id}-${matches.indexOf(selected)}` : undefined}
       autocomplete="off"
       spellcheck="false"
@@ -81,32 +83,46 @@
       onkeydown={keydown}
     />
   </div>
-  <div class="results" id="{id}-list" role="listbox" aria-label="Results">
-    {#each groups as { group, entries: items } (group)}
-      <div role="group" aria-label={group}>
-        <p class="group">{group}</p>
-        {#each items as entry (entry.href + entry.label)}
-          {@const index = matches.indexOf(entry)}
-          <!-- svelte-ignore a11y_click_events_have_key_events (The combobox input owns keyboard selection through aria-activedescendant.) -->
-          <div
-            id="{id}-{index}"
-            class="option"
-            class:selected={entry === selected}
-            role="option"
-            tabindex="-1"
-            aria-selected={entry === selected}
-            onclick={() => choose(entry)}
-            onpointermove={() => (cursor = index)}
-          >
-            <NavIcon name={entry.group === 'Create' ? 'plus' : entry.icon} size={16} />
-            <span>{entry.label}</span>
-          </div>
-        {/each}
-      </div>
+  {#if matches.length > 0}
+    <div class="results" id="{id}-list" role="listbox" aria-label="Results">
+      {#each groups as { group, entries: items } (group)}
+        <div role="group" aria-label={group}>
+          <p class="group" role="presentation">{group}</p>
+          {#each items as entry (entry.href + entry.label)}
+            {@const index = matches.indexOf(entry)}
+            <!-- svelte-ignore a11y_click_events_have_key_events (The combobox input owns keyboard selection through aria-activedescendant.) -->
+            <div
+              id="{id}-{index}"
+              class="option"
+              class:selected={entry === selected}
+              role="option"
+              tabindex="-1"
+              aria-selected={entry === selected}
+              onclick={() => choose(entry)}
+              onpointermove={() => (cursor = index)}
+            >
+              <NavIcon name={entry.group === 'Create' ? 'plus' : entry.icon} size={16} />
+              <span>{entry.label}</span>
+            </div>
+          {/each}
+        </div>
+      {/each}
+    </div>
+  {/if}
+  <p
+    class:sr-only={matches.length > 0}
+    class:none={matches.length === 0}
+    class:muted={matches.length === 0}
+    role="status"
+    aria-live="polite"
+    aria-atomic="true"
+  >
+    {#if matches.length === 0}
+      Nothing matches “{query}”
     {:else}
-      <p class="none muted">Nothing matches “{query}”</p>
-    {/each}
-  </div>
+      {matches.length} {matches.length === 1 ? 'result' : 'results'}
+    {/if}
+  </p>
   <footer class="hints" aria-hidden="true">
     <span><kbd>↑</kbd><kbd>↓</kbd> Navigate</span>
     <span><kbd>↵</kbd> Open</span>
@@ -142,6 +158,12 @@
     border-bottom: 1px solid var(--border-hairline);
     color: var(--foreground-muted);
   }
+  .field:focus-within {
+    border-bottom-color: var(--focus);
+    border-radius: calc(var(--radius-panel) - 1px) calc(var(--radius-panel) - 1px) 0 0;
+    outline: 2px solid var(--focus);
+    outline-offset: -2px;
+  }
   input {
     min-width: 0;
     min-height: 3.5rem;
@@ -149,6 +171,9 @@
     padding: 0;
     color: var(--foreground);
     font-size: var(--text-body);
+  }
+  input:focus-visible {
+    border-color: transparent;
     outline: none;
   }
   .results {
@@ -214,6 +239,7 @@
     }
   }
   @media (forced-colors: active) {
+    .field:focus-within,
     .option.selected {
       outline: 2px solid Highlight;
       outline-offset: -2px;

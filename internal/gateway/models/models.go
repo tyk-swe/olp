@@ -149,8 +149,8 @@ func geminiSupports(view *routing.View, route routing.Route, operation, mode str
 			if target.Shadow != nil || !target.MatchesTags(tags) {
 				continue
 			}
-			provider := view.Provider(target.ProviderID)
-			if provider.Enabled && provider.Supports(target.ProviderModel, operation, "gemini", mode) {
+			provider, ok := view.LookupProvider(target.ProviderID)
+			if ok && provider.Enabled() && provider.Supports(target.ProviderModel, operation, "gemini", mode) {
 				return true
 			}
 		}
@@ -183,8 +183,11 @@ func geminiEmbeddingSupport(view *routing.View, route routing.Route) (single, ba
 		return false, false
 	}
 	for _, target := range route.Targets {
-		provider := view.Provider(target.ProviderID)
-		if target.Shadow != nil || !provider.Enabled || !provider.Supports(target.ProviderModel, "embeddings", "gemini", "unary") {
+		if target.Shadow != nil {
+			continue
+		}
+		provider, ok := view.LookupProvider(target.ProviderID)
+		if !ok || !provider.Enabled() || !provider.Supports(target.ProviderModel, "embeddings", "gemini", "unary") {
 			continue
 		}
 		if template, ok := view.OperationTemplate(route.Slug, target.ID, "embeddings"); ok {

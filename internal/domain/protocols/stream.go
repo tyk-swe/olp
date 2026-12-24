@@ -108,10 +108,6 @@ func streamWithEventsReasoning(encodedWire, target wire.Format, r io.Reader, max
 	return c, err
 }
 
-func AggregateTranslatedResponses(target wire.Format, r io.Reader, maxEvent int, route string, observe func(oif.Event) error) (*wire.Completion, error) {
-	return streamWithEventsReasoning(wire.Responses, target, r, maxEvent, route, true, func([]byte) error { return nil }, observe, streamProjection{visible: ReasoningVisibility(target, nil), aggregate: true})
-}
-
 func eventFrame(event string, v any) []byte {
 	return wire.SSEFrame(event, string(raw(v)))
 }

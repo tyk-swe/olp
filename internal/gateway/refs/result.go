@@ -83,21 +83,42 @@ func sseJSONPayload(frame []byte) (prefix, payload []byte, ok bool) {
 	return frame[:end], payload, true
 }
 
+func ProjectDocument(doc oif.Document, limits oif.Limits, resolve Resolve, allowProviderState bool) (oif.Document, bool, error) {
+	if !doc.Valid() {
+		return oif.Document{}, false, &oif.SourceError{Code: "missing_document"}
+	}
+	maxBytes := limits.MaxBytes
+	if maxBytes <= 0 {
+		maxBytes = 64 << 20
+	}
+	if doc.Len() > maxBytes {
+		return oif.Document{}, false, &oif.SourceError{Code: "byte_limit"}
+	}
+	changes, err := (projection{resolve, allowProviderState}).result(doc.Root())
+	if err != nil {
+		return oif.Document{}, false, err
+	}
+	if len(changes) == 0 {
+		return doc, false, nil
+	}
+	projected, err := oif.Apply(doc, changes)
+	if err != nil {
+		return oif.Document{}, false, err
+	}
+	return projected, true, nil
+}
+
 func projectJSON(body []byte, limits oif.Limits, resolve Resolve, allowProviderState bool) ([]byte, bool, error) {
 	doc, err := ingress.ParseJSON(body, limits)
 	if err != nil {
 		return nil, false, err
 	}
-	changes, err := (projection{resolve, allowProviderState}).result(doc.Root())
+	projected, changed, err := ProjectDocument(doc, limits, resolve, allowProviderState)
 	if err != nil {
 		return nil, false, err
 	}
-	if len(changes) == 0 {
+	if !changed {
 		return body, false, nil
-	}
-	projected, err := oif.Apply(doc, changes)
-	if err != nil {
-		return nil, false, err
 	}
 	return projected.Bytes(), true, nil
 }
@@ -113,6 +134,16 @@ type projection struct {
 }
 
 func ProjectBody(body []byte, limits oif.Limits, resolve Resolve, allowProviderState bool) ([]byte, error) {
+	maxBytes := limits.MaxBytes
+	if maxBytes <= 0 {
+		maxBytes = 64 << 20
+	}
+	if len(body) > maxBytes {
+		return nil, &oif.SourceError{Code: "byte_limit"}
+	}
+	if !hasResultReferenceCandidate(body) {
+		return body, nil
+	}
 	out, _, err := projectJSON(body, limits, resolve, allowProviderState)
 	return out, err
 }
