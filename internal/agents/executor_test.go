@@ -4,7 +4,10 @@ import (
 	"context"
 	"errors"
 	"iter"
+	"slices"
+	"sync"
 	"testing"
+	"time"
 
 	protocol "github.com/a2aproject/a2a-go/v2/a2a"
 	"github.com/tyk-swe/olp/internal/agents"
@@ -41,6 +44,7 @@ func (d *dispatchFixture) Finish(context.Context)  { d.finished <- struct{}{} }
 type taskFixture struct {
 	dispatch   tasks.Dispatch
 	prepareErr error
+	recordErr  error
 	owned      tasks.Task
 	owner      string
 	intents    chan tasks.SendIntent
@@ -59,7 +63,7 @@ func (s taskFixture) Prepare(_ context.Context, intent tasks.SendIntent) (tasks.
 }
 func (s taskFixture) RecordState(_ context.Context, _ string, state tasks.State) error {
 	s.states <- state
-	return nil
+	return s.recordErr
 }
 
 type peerFixture struct {
@@ -226,5 +230,233 @@ func TestContinuationUsesLookupRevisionCallback(t *testing.T) {
 	}
 	if (<-opened).Endpoint != call.Publication.Definition.Agent.Endpoint {
 		t.Fatal("continuation via LookupRevision lost its pinned endpoint")
+	}
+}
+
+func drainStates(states <-chan tasks.State) []tasks.State {
+	var recorded []tasks.State
+	for {
+		select {
+		case state := <-states:
+			recorded = append(recorded, state)
+		default:
+			return recorded
+		}
+	}
+}
+
+func TestCancelReconcilesAndDefersUnknown(t *testing.T) {
+	call := fixtureCall()
+	owned := tasks.Task{
+		ID:         "public-task",
+		UpstreamID: "remote-task",
+		ContextID:  "remote-context",
+		RevisionID: call.Publication.ID,
+	}
+
+	for _, tc := range []struct {
+		name       string
+		recordErr  error
+		cancel     func(*protocol.CancelTaskRequest) (*protocol.Task, error)
+		get        func(*protocol.GetTaskRequest) (*protocol.Task, error)
+		wantErr    error
+		wantTaskID protocol.TaskID
+		wantStates []tasks.State
+	}{
+		{
+			name: "succeeds without recording unknown",
+			cancel: func(req *protocol.CancelTaskRequest) (*protocol.Task, error) {
+				if req.ID != "remote-task" {
+					t.Errorf("cancel upstream ID = %q, want remote-task", req.ID)
+				}
+				return &protocol.Task{ID: "remote-task", ContextID: "remote-context", Status: protocol.TaskStatus{State: protocol.TaskStateCanceled}}, nil
+			},
+			wantTaskID: "public-task",
+			wantStates: []tasks.State{tasks.Canceled},
+		},
+		{
+			name: "not cancelable reconciles terminal state and returns ErrTaskNotCancelable",
+			cancel: func(*protocol.CancelTaskRequest) (*protocol.Task, error) {
+				return nil, protocol.ErrTaskNotCancelable
+			},
+			get: func(req *protocol.GetTaskRequest) (*protocol.Task, error) {
+				if req.ID != "remote-task" || req.HistoryLength == nil || *req.HistoryLength != 0 {
+					t.Errorf("unexpected reconciliation get request: %+v", req)
+				}
+				return &protocol.Task{ID: "remote-task", ContextID: "remote-context", Status: protocol.TaskStatus{State: protocol.TaskStateCompleted}}, nil
+			},
+			wantErr:    agents.ErrTaskNotCancelable,
+			wantStates: []tasks.State{tasks.Completed},
+		},
+		{
+			name: "not cancelable returns ErrTaskNotCancelable even if reconciliation get fails",
+			cancel: func(*protocol.CancelTaskRequest) (*protocol.Task, error) {
+				return nil, protocol.ErrTaskNotCancelable
+			},
+			get: func(*protocol.GetTaskRequest) (*protocol.Task, error) {
+				return nil, errors.New("upstream unavailable")
+			},
+			wantErr:    agents.ErrTaskNotCancelable,
+			wantStates: nil,
+		},
+		{
+			name:      "not cancelable returns ErrTaskNotCancelable even if state persistence fails",
+			recordErr: errors.New("database unavailable"),
+			cancel: func(*protocol.CancelTaskRequest) (*protocol.Task, error) {
+				return nil, protocol.ErrTaskNotCancelable
+			},
+			get: func(*protocol.GetTaskRequest) (*protocol.Task, error) {
+				return &protocol.Task{ID: "remote-task", ContextID: "remote-context", Status: protocol.TaskStatus{State: protocol.TaskStateFailed}}, nil
+			},
+			wantErr:    agents.ErrTaskNotCancelable,
+			wantStates: []tasks.State{tasks.Failed},
+		},
+		{
+			name: "transport error records unknown and returns ErrInternal",
+			cancel: func(*protocol.CancelTaskRequest) (*protocol.Task, error) {
+				return nil, errors.New("connection reset")
+			},
+			wantErr:    agents.ErrInternal,
+			wantStates: []tasks.State{tasks.Unknown},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store := taskFixture{
+				owner:     call.Authority.ID,
+				owned:     owned,
+				recordErr: tc.recordErr,
+				intents:   make(chan tasks.SendIntent, 4),
+				states:    make(chan tasks.State, 4),
+			}
+			peer := peerFixture{
+				cancel: tc.cancel,
+				get:    tc.get,
+			}
+			executor := agents.New(agents.Options{
+				Tasks: store,
+				Peers: peerFactory{peer: peer, opened: make(chan agent.Definition, 4)},
+			})
+
+			result, err := executor.Cancel(t.Context(), call, protocol.CancelTaskRequest{ID: "public-task"})
+			if !errors.Is(err, tc.wantErr) {
+				t.Fatalf("Cancel error = %v, want %v", err, tc.wantErr)
+			}
+			if tc.wantErr == nil {
+				if result == nil || result.ID != tc.wantTaskID {
+					t.Fatalf("Cancel result = %+v, want ID %q", result, tc.wantTaskID)
+				}
+			} else if result != nil {
+				t.Fatalf("Cancel returned unexpected task %+v on error", result)
+			}
+			if got := drainStates(store.states); !slices.Equal(got, tc.wantStates) {
+				t.Fatalf("recorded states = %v, want %v", got, tc.wantStates)
+			}
+		})
+	}
+}
+
+type monitorTasksFixture struct {
+	mu     sync.Mutex
+	task   tasks.Remote
+	served bool
+}
+
+func (m *monitorTasksFixture) Horizon(context.Context) (string, error) { return m.task.ID, nil }
+
+func (m *monitorTasksFixture) Page(context.Context, string, string) ([]tasks.Remote, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.served {
+		return nil, nil
+	}
+	m.served = true
+	return []tasks.Remote{m.task}, nil
+}
+
+func (m *monitorTasksFixture) Claim(context.Context, string) (bool, error) { return true, nil }
+
+type monitorDeniedAuthority struct{}
+
+func (monitorDeniedAuthority) AuthorizeAgentTask(string, string, string, string, string, *time.Time) error {
+	return errors.New("revoked")
+}
+
+func (monitorDeniedAuthority) AuthorizeDelegatedAgentTask(context.Context, string, string, string, string) error {
+	return errors.New("revoked")
+}
+
+func TestMonitorCancelPreservesPreCallFenceAndTerminalCheck(t *testing.T) {
+	remote := tasks.Remote{
+		ID:         "public-task",
+		UpstreamID: "remote-task",
+		ProjectID:  "project",
+		Deadline:   time.Now().Add(time.Minute),
+		Definition: agent.Draft{
+			ProjectID: "project",
+			Agent:     &agent.Definition{Protocol: "a2a-1.0.0", Endpoint: "https://agent.example"},
+		},
+	}
+
+	for _, tc := range []struct {
+		name        string
+		remoteState protocol.TaskState
+		wantStates  []tasks.State
+	}{
+		{
+			name:        "reconciles terminal state after unknown fence",
+			remoteState: protocol.TaskStateCompleted,
+			wantStates:  []tasks.State{tasks.Unknown, tasks.Completed},
+		},
+		{
+			name:        "keeps unknown when remote state is still active",
+			remoteState: protocol.TaskStateWorking,
+			wantStates:  []tasks.State{tasks.Unknown, tasks.Unknown},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+
+			states := make(chan tasks.State, 4)
+			store := taskFixture{states: states}
+			peer := peerFixture{
+				cancel: func(*protocol.CancelTaskRequest) (*protocol.Task, error) {
+					return nil, protocol.ErrTaskNotCancelable
+				},
+				get: func(*protocol.GetTaskRequest) (*protocol.Task, error) {
+					return &protocol.Task{
+						ID:     "remote-task",
+						Status: protocol.TaskStatus{State: tc.remoteState},
+					}, nil
+				},
+			}
+			ops := agents.NewTaskOperations(store, peerFactory{peer: peer, opened: make(chan agent.Definition, 4)}, nil)
+			monitor := agents.NewMonitor(&monitorTasksFixture{task: remote}, ops, monitorDeniedAuthority{}, nil)
+
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				monitor.Run(ctx)
+			}()
+
+			var got []tasks.State
+			for range len(tc.wantStates) {
+				select {
+				case state := <-states:
+					got = append(got, state)
+				case <-time.After(5 * time.Second):
+					t.Fatalf("timed out waiting for recorded states; got %v, want %v", got, tc.wantStates)
+				}
+			}
+			cancel()
+			<-done
+
+			if extra := drainStates(states); len(extra) > 0 {
+				got = append(got, extra...)
+			}
+			if !slices.Equal(got, tc.wantStates) {
+				t.Fatalf("recorded states = %v, want %v", got, tc.wantStates)
+			}
+		})
 	}
 }
