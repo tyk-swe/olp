@@ -119,3 +119,65 @@ it('keeps the current rows read only while the next page loads', async () => {
   expect(target.textContent).toContain('Lee Later');
   expect(target.textContent).not.toContain(member.display_name);
 });
+
+it('shows access update errors inside the dialog without duplicating them behind the backdrop', async () => {
+  serve(
+    routes({
+      'GET /api/v1/users': { items: [member] },
+      [`PATCH /api/v1/users/${member.id}`]: json(
+        {
+          type: 'https://openllmproxy.dev/problems/etag_mismatch',
+          title: 'Precondition Failed',
+          status: 412,
+          detail: 'Member changed elsewhere.'
+        },
+        412
+      )
+    }),
+    ['access_read', 'access']
+  );
+  const { target } = mountWithState(MembersPanel, undefined, { attach: true });
+
+  await eventually(() => expect(findButton(target, 'Change access')).toBeDefined());
+  clickButton(target, 'Change access');
+
+  const dialog = await eventually(() => {
+    const el = target.querySelector<HTMLDialogElement>('dialog');
+    expect(el?.open).toBe(true);
+    return el!;
+  });
+
+  const operatorRadio = dialog.querySelector<HTMLInputElement>('input[name="role"][value="operator"]');
+  expect(operatorRadio).not.toBeNull();
+  operatorRadio?.click();
+  flushSync();
+
+  clickButton(dialog, 'Save and sign them out');
+
+  await eventually(() =>
+    expect(dialog.querySelector('[role="alert"]')?.textContent?.trim()).toBe('Member changed elsewhere.')
+  );
+  expect(dialog.open).toBe(true);
+  // Only the alert inside the open dialog is rendered; no duplicate behind the backdrop.
+  expect(target.querySelectorAll('[role="alert"]')).toHaveLength(1);
+
+  // Cancelling and confirming discard clears the error so reopening starts clean.
+  clickButton(dialog, 'Cancel');
+  const confirm = await eventually(() => {
+    const dialogs = [...target.querySelectorAll<HTMLDialogElement>('dialog')];
+    const discard = dialogs.find((el) => el !== dialog && el.open);
+    expect(discard).toBeDefined();
+    return discard!;
+  });
+  clickButton(confirm, 'Discard changes');
+  await eventually(() => expect(target.querySelector('dialog')).toBeNull());
+  expect(target.querySelector('[role="alert"]')).toBeNull();
+
+  clickButton(target, 'Change access');
+  const reopened = await eventually(() => {
+    const el = target.querySelector<HTMLDialogElement>('dialog');
+    expect(el?.open).toBe(true);
+    return el!;
+  });
+  expect(reopened.querySelector('[role="alert"]')).toBeNull();
+});

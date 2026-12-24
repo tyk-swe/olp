@@ -277,3 +277,58 @@ it('prompts before switching tabs when PublicationPanel, ProjectPolicyEditor, or
   expect(unsavedChangesPrompt.current).toBeNull();
   expect(projectUrl.searchParams.get('tab')).toBe('limits');
 });
+
+it('keeps Members tab and shows retryable detail error until project detail loads', async () => {
+  let detailAvailable = false;
+  const fixtures = projectFixtures('manager');
+  serve(
+    routes({
+      ...fixtures,
+      [`GET /api/v1/projects/${projectId}`]: () =>
+        detailAvailable
+          ? fixtures[`GET /api/v1/projects/${projectId}`]
+          : json({ title: 'Service Unavailable', status: 503, detail: 'Project metadata unavailable.' }, 503)
+    }),
+    ['read', 'manage_projects', 'configure', 'access']
+  );
+
+  const { target } = mountWithState(ProjectPoliciesPage, { projectId }, { attach: true });
+
+  await eventually(() => {
+    const membersSection = target.querySelector('section[aria-labelledby="project-members"]');
+    expect(membersSection?.querySelector('[role="alert"]')?.textContent).toContain('Project metadata unavailable.');
+  });
+
+  // Members tab stays mounted and active; no silent fallback to Models and routes.
+  const tabLinks = [...target.querySelectorAll<HTMLAnchorElement>('nav[aria-label="Project sections"] a')];
+  expect(tabLinks.map((a) => [a.textContent?.trim(), a.getAttribute('aria-current')])).toEqual([
+    ['Members', 'page'],
+    ['Models and routes', null],
+    ['End users', null],
+    ['Spending limits', null]
+  ]);
+  expect(target.querySelector('section[aria-labelledby="project-access"]')).toBeNull();
+  expect(target.querySelector('button[aria-label="Project actions"]')).toBeNull();
+
+  // Switching to another tab shows a non-blocking banner explaining actions are unavailable.
+  expect(navigateTo(`/projects/${projectId}?tab=models`)).toBe(true);
+  await eventually(() => expect(target.querySelector('section[aria-labelledby="project-access"]')).not.toBeNull());
+  expect(target.querySelector('[role="alert"]')?.textContent).toContain('Project actions are unavailable');
+
+  // Switch back to Members and retry to restore both Members panel and Project actions menu.
+  expect(navigateTo(`/projects/${projectId}`)).toBe(true);
+  await eventually(() => {
+    const membersSection = target.querySelector('section[aria-labelledby="project-members"]');
+    expect(membersSection?.querySelector('[role="alert"]')).not.toBeNull();
+  });
+
+  detailAvailable = true;
+  clickButton(target.querySelector('section[aria-labelledby="project-members"]')!, 'Retry');
+
+  await eventually(() =>
+    expect(
+      target.querySelector('section[aria-labelledby="project-members"] form[aria-label="Add a member"]')
+    ).not.toBeNull()
+  );
+  expect(target.querySelector('button[aria-label="Project actions"]')).not.toBeNull();
+});
