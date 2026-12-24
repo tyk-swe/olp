@@ -155,3 +155,70 @@ it('compares spend only when asked and retries a failed comparison', async () =>
   await eventually(() => expect(target.textContent).toMatch(/Comparing estimated cost for\s+Atlas/));
   expect(target.querySelector('[role="alert"]')).toBeNull();
 });
+
+const shadowComparison = (provider_id: string) => ({
+  route: 'chat-default',
+  provider_id,
+  upstream_model: 'claude-sonnet',
+  pairs: 12,
+  primary: {
+    successes: 12,
+    mean_latency_ms: 420,
+    mean_first_byte_ms: 110,
+    input_tokens: 1200,
+    output_tokens: 600,
+    estimated_cost: '0.12',
+    unpriced_requests: 0
+  },
+  shadow: {
+    successes: 12,
+    mean_latency_ms: 390,
+    mean_first_byte_ms: 95,
+    input_tokens: 1200,
+    output_tokens: 610,
+    estimated_cost: '0.10',
+    unpriced_requests: 0
+  }
+});
+
+it('resolves provider names in shadow comparison headers and falls back cleanly when missing or unauthorized', async () => {
+  const knownProviderID = '44444444-4444-4444-8444-444444444444';
+  const missingProviderID = '55555555-5555-4555-8555-555555555555';
+
+  serve(
+    routes({
+      'GET /api/v1/providers': { items: [{ id: knownProviderID, name: 'Anthropic Shadow' }] },
+      'GET /api/v1/usage/selector-savings': { currency: 'USD', items: [] },
+      'GET /api/v1/usage/shadow-experiments': {
+        currency: 'USD',
+        items: [shadowComparison(knownProviderID), shadowComparison(missingProviderID)]
+      }
+    }),
+    ['read', 'usage']
+  );
+
+  const { target } = mountWithState(RoutingReportsPage);
+  await eventually(() => expect(target.textContent).toContain('Anthropic Shadow'));
+  expect(target.querySelector(`.entity-name.is-inline[title="${knownProviderID}"]`)?.textContent).toContain(
+    'Anthropic Shadow'
+  );
+  expect(target.querySelector('code.entity-name-fallback')?.textContent).toBe(missingProviderID);
+
+  // When the role has usage permission without provider read permission, do not call /api/v1/providers
+  const seenPaths: string[] = [];
+  serve(
+    (request) => {
+      const path = new URL(request.url).pathname;
+      seenPaths.push(path);
+      if (path === '/api/v1/usage/shadow-experiments') {
+        return json({ currency: 'USD', items: [shadowComparison(knownProviderID)] });
+      }
+      return json({ currency: 'USD', items: [] });
+    },
+    ['usage']
+  );
+
+  const unauthorized = mountWithState(RoutingReportsPage);
+  await eventually(() => expect(unauthorized.target.textContent).toContain(knownProviderID));
+  expect(seenPaths).not.toContain('/api/v1/providers');
+});
