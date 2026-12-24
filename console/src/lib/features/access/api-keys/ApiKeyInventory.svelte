@@ -32,6 +32,7 @@
   import { createQuery, keepPreviousData, useQueryClient } from '@tanstack/svelte-query';
   import { errorMessage } from '#lib/management/http.js';
   import { cursorPaginationProps, resetCursor } from '#lib/listing/pagination.js';
+  import { restoreFocusAfterUnmount } from '#lib/a11y/focusHandoff.js';
 
   import {
     bulkApiKeys,
@@ -90,6 +91,22 @@
   let selected = $state<string[]>([]);
   let bulkFailureSummary = $state('');
   let searchTimer: ReturnType<typeof setTimeout> | undefined;
+  let bulkBarEl = $state<HTMLDivElement>();
+  let filtersEl = $state<HTMLElement>();
+  let selectAllCheckbox = $state<HTMLInputElement | null>(null);
+  let newKeyLinkEl = $state<HTMLAnchorElement>();
+
+  const bulkFocusTargets = [
+    () => selectAllCheckbox,
+    () => filtersEl?.querySelector<HTMLElement>('input:not(:disabled), select:not(:disabled), button:not(:disabled)'),
+    () => newKeyLinkEl
+  ] as const;
+
+  function clearSelection() {
+    const origin = bulkBarEl;
+    selected = [];
+    void restoreFocusAfterUnmount(bulkFocusTargets, { origin, preventScroll: true });
+  }
 
   const tableError = $derived(bulkFailureSummary || bulkMutation.error || keyMutation.error);
 
@@ -310,6 +327,9 @@
     const nameById = new Map(targets.map((item) => [item.id, item.name]));
     const payload = targets.map((item) => ({ id: item.id, etag: item.etag }));
 
+    const origin = bulkBarEl;
+    let clearedSelection = false;
+
     await bulkMutation.submit(
       { action, items: payload },
       (input, requestId) => bulkApiKeys(input.action, input.items, requestId),
@@ -321,6 +341,7 @@
         }
 
         selected = result.failed.map((item) => item.id);
+        clearedSelection = selected.length === 0;
 
         if (result.succeeded.length > 0) {
           const verb = action === 'pause' ? 'Paused' : action === 'resume' ? 'Resumed' : 'Revoked';
@@ -337,12 +358,17 @@
       },
       { key: `bulk-${action}` }
     );
+    if (clearedSelection && selected.length === 0) {
+      await restoreFocusAfterUnmount(bulkFocusTargets, { origin, preventScroll: true });
+    }
   }
 </script>
 
 <PageHeader title="API keys">
   {#snippet actions()}
-    {#if canManage}<a class="button button-primary" href={resolve('keys/new')}> New API key </a>
+    {#if canManage}<a class="button button-primary" href={resolve('keys/new')} bind:this={newKeyLinkEl}>
+        New API key
+      </a>
     {/if}
   {/snippet}
 </PageHeader>
@@ -358,7 +384,7 @@
       : 'Pause saved. Enforcement across replicas is not yet confirmed.'}
   </p>{/if}
 
-<section class="filter-bar key-filters" aria-label="Filter API keys">
+<section class="filter-bar key-filters" aria-label="Filter API keys" bind:this={filtersEl}>
   <div class="filter-search">
     <InputField
       label="Search"
@@ -409,7 +435,7 @@
 </section>
 
 {#if canManage && selected.length > 0}
-  <div class="bulk-bar-wrapper" role="region" aria-label="Selected API keys">
+  <div class="bulk-bar-wrapper" role="region" aria-label="Selected API keys" bind:this={bulkBarEl}>
     <div class="bulk-actions">
       <div class="bulk-actions-primary">
         <strong>{selected.length} selected</strong>
@@ -444,7 +470,7 @@
           </Button>
         </div>
       </div>
-      <Button variant="quiet" small disabled={busy} onclick={() => (selected = [])}>Clear</Button>
+      <Button variant="quiet" small disabled={busy} onclick={clearSelection}>Clear</Button>
     </div>
     <p class="bulk-note muted">Bulk changes apply in one authority update.</p>
   </div>
@@ -477,6 +503,7 @@
     refreshing={keys.isPlaceholderData}
     {busyKey}
     bind:selected
+    bind:selectAllCheckbox
     onRotate={openRotation}
     onPause={pause}
     onResume={resume}

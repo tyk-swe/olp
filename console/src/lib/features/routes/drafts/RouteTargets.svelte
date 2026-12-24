@@ -21,14 +21,31 @@
   import { providerModel, storedTargetLabel, targetUnavailable } from './routeTargetModel.js';
   import type { RouteDraftEditorState } from './routeDraftEditor.svelte.js';
   import { lifecycleNotice } from '#lib/features/providers/provider-models/lifecycle.js';
+  import { focusAfterRemoval } from '#lib/a11y/focusHandoff.js';
   let { editor }: { editor: RouteDraftEditorState } = $props();
   const inventoryReady = $derived(editor.providerModels.isSuccess);
+  let sectionEl = $state<HTMLElement>();
+  let targetsListEl = $state<HTMLOListElement>();
+
+  function removeTarget(index: number, origin?: Element | null) {
+    editor.removeTarget(index);
+    void focusAfterRemoval({
+      index,
+      origin,
+      getItems: () => targetsListEl?.querySelectorAll<HTMLButtonElement>('.remove-target'),
+      fallback: [
+        () => targetsListEl?.querySelector<HTMLSelectElement>('select'),
+        () => sectionEl?.querySelector<HTMLButtonElement>('[data-add-target]')
+      ]
+    });
+  }
 </script>
 
-<section class="card stack-card" aria-labelledby="targets-heading">
+<section class="card stack-card" aria-labelledby="targets-heading" bind:this={sectionEl}>
   <div class="section-heading">
     <h2 id="targets-heading">Targets</h2>
     <Button
+      data-add-target
       onclick={editor.addTarget}
       disabled={!editor.canManage || !inventoryReady || !editor.modelOptions.length || editor.targets.length >= 64}
     >
@@ -71,7 +88,7 @@
     </EmptyState>
   {/if}
   {#if editor.fieldErrors.targets}<p class="field-error" role="alert">{editor.fieldErrors.targets}</p>{/if}
-  <ol class="targets">
+  <ol class="targets" bind:this={targetsListEl}>
     {#each editor.targets as target, index (index)}
       {@const unavailable = targetUnavailable(target)}
       {@const model = providerModel(target, editor.modelOptions)}
@@ -171,7 +188,7 @@
             icon
             class="remove-target"
             aria-label={`Remove target ${index + 1}`}
-            onclick={() => editor.removeTarget(index)}
+            onclick={(event) => removeTarget(index, event.currentTarget)}
             disabled={!editor.canManage}
           >
             <NavIcon name="close" size={18} />

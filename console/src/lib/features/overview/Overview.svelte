@@ -11,6 +11,7 @@
   import { formatTime } from '#lib/format.js';
   import { useServiceCapabilities } from '#lib/session/serviceCapabilities.svelte.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
+  import { restoreFocusAfterUnmount } from '#lib/a11y/focusHandoff.js';
   import { getOverview, getTraffic } from './api.js';
   import { overviewKeys } from './api.js';
   import { setupProgress } from './setupProgress.js';
@@ -39,6 +40,25 @@
     Boolean(overview.data && overview.data.active_routes > 0 && overview.data.usable_api_key)
   );
   let checklistCollapsed = $state(false);
+  let panelsEl = $state<HTMLDivElement>();
+
+  function collapseChecklist() {
+    const origin = panelsEl?.querySelector('[data-checklist-toggle="collapse"]');
+    checklistCollapsed = true;
+    void restoreFocusAfterUnmount(
+      () => panelsEl?.querySelector<HTMLButtonElement>('[data-checklist-toggle="expand"]'),
+      { origin, preventScroll: true }
+    );
+  }
+
+  function expandChecklist() {
+    const origin = panelsEl?.querySelector('[data-checklist-toggle="expand"]');
+    checklistCollapsed = false;
+    void restoreFocusAfterUnmount(
+      () => panelsEl?.querySelector<HTMLButtonElement>('[data-checklist-toggle="collapse"]'),
+      { origin, preventScroll: true }
+    );
+  }
   const onboarding = $derived(
     Boolean(canRead && progress && !progress.complete && !(canDismissChecklist && checklistCollapsed))
   );
@@ -83,15 +103,9 @@
 </PageHeader>
 
 <div class="card summary">
-  <div class="panels" class:split={canRead && (onboarding || showTraffic)}>
+  <div class="panels" class:split={canRead && (onboarding || showTraffic)} bind:this={panelsEl}>
     {#if onboarding && progress}
-      <SetupChecklist
-        {progress}
-        canCollapse={canDismissChecklist}
-        onCollapse={() => {
-          checklistCollapsed = true;
-        }}
-      />
+      <SetupChecklist {progress} canCollapse={canDismissChecklist} onCollapse={collapseChecklist} />
     {:else if showTraffic}
       <section class="traffic" aria-label="Request traffic">
         <QueryView
@@ -119,13 +133,7 @@
           {#if overview.data}
             <OverviewStatusGrid data={overview.data} />
             {#if !onboarding && progress && !progress.complete}
-              <SetupChecklist
-                {progress}
-                compact
-                onExpand={() => {
-                  checklistCollapsed = false;
-                }}
-              />
+              <SetupChecklist {progress} compact onExpand={expandChecklist} />
             {/if}
           {/if}
         </QueryView>

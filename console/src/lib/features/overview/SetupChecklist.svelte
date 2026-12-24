@@ -31,7 +31,7 @@
       <p class="muted">{current.permissionNote}</p>
     {/if}
     {#if onExpand}
-      <Button variant="quiet" small onclick={onExpand}>Show checklist</Button>
+      <Button variant="quiet" small data-checklist-toggle="expand" onclick={onExpand}>Show checklist</Button>
     {/if}
   </div>
 {:else}
@@ -41,7 +41,7 @@
       <div class="heading-meta">
         <span class="completion">{progress.completeCount} of {progress.steps.length} complete</span>
         {#if canCollapse && onCollapse}
-          <Button variant="quiet" small onclick={onCollapse}>Hide checklist</Button>
+          <Button variant="quiet" small data-checklist-toggle="collapse" onclick={onCollapse}>Hide checklist</Button>
         {/if}
       </div>
     </div>

@@ -1,7 +1,8 @@
+import { tick } from 'svelte';
 import { afterEach, describe, expect, it } from 'vitest';
 import { routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
-import { clickButton, findButton, mountWithState } from '#test/mount.js';
+import { findButton, mountWithState } from '#test/mount.js';
 import Overview from './Overview.svelte';
 import { markFirstRequestVerified, resetFirstRequestVerification } from './setupVerification.svelte.js';
 
@@ -66,14 +67,22 @@ describe('Overview setup checklist', () => {
     const { target } = mountWithState(Overview, {}, { attach: true });
 
     await eventually(() => expect(target.textContent).toContain('3 of 4 complete'));
-    expect(findButton(target, 'Hide checklist')).toBeDefined();
+    const hideButton = findButton(target, 'Hide checklist')!;
+    expect(hideButton).toBeDefined();
 
-    clickButton(target, 'Hide checklist');
+    hideButton.focus();
+    hideButton.click();
     await eventually(() => expect(findButton(target, 'Show checklist')).toBeDefined());
+    await tick();
     expect(target.textContent).not.toContain('3 of 4 complete');
+    expect(document.activeElement).toBe(findButton(target, 'Show checklist'));
 
-    clickButton(target, 'Show checklist');
+    const showButton = findButton(target, 'Show checklist')!;
+    showButton.focus();
+    showButton.click();
     await eventually(() => expect(target.textContent).toContain('3 of 4 complete'));
+    await tick();
+    expect(document.activeElement).toBe(findButton(target, 'Hide checklist'));
   });
 
   it('completes step 4 from the persisted client verification flag even when request history is disabled', async () => {

@@ -12,6 +12,7 @@
   import { notify } from '#lib/components/toasts.svelte.js';
   import { useMutation } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
+  import { focusAfterRemoval } from '#lib/a11y/focusHandoff.js';
   import { hasChanges } from '#lib/editing/unsavedChanges.js';
   import { errorMessage } from '#lib/management/http.js';
   import { GUARDRAIL_TYPES } from '#lib/management/enums.js';
@@ -81,6 +82,10 @@
 
   let newWord = $state('');
   let previousType = $state<Definition['type'] | null>(null);
+  let wordChipsEl = $state<HTMLDivElement>();
+  let wordInputEl = $state<HTMLInputElement>();
+  let ruleListEl = $state<HTMLDivElement>();
+  let addRuleContainerEl = $state<HTMLDivElement>();
 
   const config = $derived(readGuardrailConfig(draft.configuration));
   const configInvalid = $derived(Boolean(draft.configuration.trim()) && config === null);
@@ -119,8 +124,16 @@
     newWord = '';
   }
 
-  function removeWord(word: string) {
+  function removeWord(word: string, origin?: Element | null) {
+    const index = words.indexOf(word);
+    if (index === -1) return;
     updateConfig({ words: words.filter((item) => item !== word) });
+    void focusAfterRemoval({
+      index,
+      origin,
+      getItems: () => wordChipsEl?.querySelectorAll<HTMLButtonElement>('.chip-remove'),
+      fallback: () => wordInputEl
+    });
   }
 
   function updateRegexRules(nextRules: RegexRule[]) {
@@ -135,6 +148,16 @@
 
   function addRegexRule() {
     updateRegexRules([...regexRules, { id: `rule_${regexRules.length + 1}`, pattern: '' }]);
+  }
+
+  function removeRegexRule(index: number, origin?: Element | null) {
+    updateRegexRules(regexRules.filter((_, idx) => idx !== index));
+    void focusAfterRemoval({
+      index,
+      origin,
+      getItems: () => ruleListEl?.querySelectorAll<HTMLButtonElement>('[data-rule-remove]'),
+      fallback: () => addRuleContainerEl?.querySelector<HTMLButtonElement>('button')
+    });
   }
 
   function toggleCategory(category: string, checked: boolean) {
@@ -255,7 +278,7 @@
             <div class="field-group">
               <label for="{id}-word-input">Blocked words</label>
               {#if words.length}
-                <div class="chip-list">
+                <div class="chip-list" bind:this={wordChipsEl}>
                   {#each words as word (word)}
                     <span class="chip">
                       <span>{word}</span>
@@ -264,7 +287,7 @@
                         class="chip-remove"
                         aria-label={`Remove ${word}`}
                         disabled={busy}
-                        onclick={() => removeWord(word)}
+                        onclick={(event) => removeWord(word, event.currentTarget)}
                       >
                         ×
                       </button>
@@ -275,6 +298,7 @@
               <div class="chip-add">
                 <input
                   id="{id}-word-input"
+                  bind:this={wordInputEl}
                   type="text"
                   placeholder="Add a word and press Enter"
                   disabled={busy}
@@ -308,7 +332,7 @@
           {#if configInvalid}
             <p class="settings-hint">Fix the JSON in Edit as JSON to resume editing fields here.</p>
           {:else}
-            <div class="rule-list">
+            <div class="rule-list" bind:this={ruleListEl}>
               {#each regexRules as rule, index (index)}
                 <div class="rule-row">
                   <InputField
@@ -351,16 +375,17 @@
                     busy={false}
                     small
                     variant="quiet"
+                    data-rule-remove
                     aria-label={`Remove rule ${index + 1}`}
                     disabled={busy}
-                    onclick={() => updateRegexRules(regexRules.filter((_, idx) => idx !== index))}
+                    onclick={(event) => removeRegexRule(index, event.currentTarget)}
                   >
                     Remove
                   </Button>
                 </div>
               {/each}
             </div>
-            <div>
+            <div bind:this={addRuleContainerEl}>
               <Button small busy={false} disabled={busy} onclick={addRegexRule}>Add rule</Button>
             </div>
           {/if}

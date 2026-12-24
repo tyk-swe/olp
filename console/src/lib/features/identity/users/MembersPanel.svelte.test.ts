@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { flushSync } from 'svelte';
+import { flushSync, tick } from 'svelte';
 import { json, routes, serve } from '#lib/session/test/transport.js';
 import { eventually } from '#test/eventually.js';
 import { clickButton, findButton, mountWithState } from '#test/mount.js';
@@ -118,4 +118,49 @@ it('keeps the current rows read only while the next page loads', async () => {
   await eventually(() => expect(findButton(target, 'Deactivate')?.disabled).toBe(false));
   expect(target.textContent).toContain('Lee Later');
   expect(target.textContent).not.toContain(member.display_name);
+});
+
+it('moves focus to the select-all checkbox when clearing or completing bulk member updates', async () => {
+  serve(
+    routes({
+      'GET /api/v1/users': { items: [member] },
+      [`PATCH /api/v1/users/${member.id}`]: { ...member, active: false }
+    }),
+    ['access_read', 'access']
+  );
+  const { target } = mountWithState(MembersPanel, undefined, { attach: true });
+  const selectAll = () => target.querySelector<HTMLInputElement>('input[aria-label="Select everyone on this page"]')!;
+
+  await eventually(() => expect(selectAll().disabled).toBe(false));
+  selectAll().click();
+  flushSync();
+
+  const bulkRegion = () => target.querySelector<HTMLElement>('[aria-label="Selected people"]');
+  expect(bulkRegion()).not.toBeNull();
+
+  const clearButton = findButton(bulkRegion()!, 'Clear')!;
+  clearButton.focus();
+  clearButton.click();
+  flushSync();
+  await tick();
+
+  expect(bulkRegion()).toBeNull();
+  expect(document.activeElement).toBe(selectAll());
+
+  selectAll().click();
+  flushSync();
+  const applyButton = findButton(bulkRegion()!, 'Apply')!;
+  applyButton.focus();
+  applyButton.click();
+  flushSync();
+
+  const confirmation = await eventually(() => {
+    const dialog = document.querySelector('dialog');
+    expect(dialog).not.toBeNull();
+    return dialog!;
+  });
+  clickButton(confirmation, 'Deactivate');
+
+  await eventually(() => expect(bulkRegion()).toBeNull());
+  await eventually(() => expect(document.activeElement).toBe(selectAll()));
 });
