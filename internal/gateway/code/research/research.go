@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"maps"
 	"mime"
 	"net/http"
 	"strings"
@@ -305,9 +306,7 @@ func buildResearchUpstreamRequest(ctx context.Context, r *http.Request, target s
 	if upstreamSession != "" {
 		request.Header.Set("Mcp-Session-Id", upstreamSession)
 	}
-	for name, values := range authHeaders {
-		request.Header[name] = values
-	}
+	maps.Copy(request.Header, authHeaders)
 	return request, nil
 }
 

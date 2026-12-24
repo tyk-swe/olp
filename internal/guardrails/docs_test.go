@@ -50,11 +50,10 @@ func documentedRowCategories(t *testing.T, doc, evaluator string) []string {
 		if !strings.HasPrefix(line, rowPrefix) {
 			continue
 		}
-		start := strings.Index(line, "`categories` (")
-		if start < 0 {
+		_, rest, found := strings.Cut(line, "`categories` (")
+		if !found {
 			t.Fatalf("%s row does not list categories: %s", evaluator, line)
 		}
-		rest := line[start+len("`categories` ("):]
 		end := strings.IndexByte(rest, ')')
 		if end < 0 {
 			t.Fatalf("%s row has unterminated categories list: %s", evaluator, line)

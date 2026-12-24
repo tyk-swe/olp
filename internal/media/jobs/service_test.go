@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -320,12 +321,7 @@ func (db *stubDB) applyClaim(r Record, now time.Time) stubRow {
 }
 
 func containsLifecycle(allowed []Lifecycle, got Lifecycle) bool {
-	for _, item := range allowed {
-		if item == got {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(allowed, got)
 }
 
 func fenceMatches(r Record, claim *string) bool {

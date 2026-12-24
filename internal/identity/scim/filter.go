@@ -81,18 +81,20 @@ func MultiValuedComplexAttribute(name string) bool {
 }
 
 func jsonPath(p filter.AttributePath) (string, error) {
-	path := "$"
+	var path strings.Builder
+	path.WriteString("$")
 	for _, part := range pathParts(p) {
 		encoded, err := json.Marshal(part)
 		if err != nil {
 			return "", err
 		}
-		path += "." + string(encoded)
+		path.WriteByte('.')
+		path.Write(encoded)
 		if MultiValuedComplexAttribute(part) {
-			path += "[*]"
+			path.WriteString("[*]")
 		}
 	}
-	return path, nil
+	return path.String(), nil
 }
 
 type SQLFilter struct {

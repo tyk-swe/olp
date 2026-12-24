@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 
 	"github.com/tyk-swe/olp/internal/connectors"
 	"github.com/tyk-swe/olp/internal/domain/oif"
@@ -241,10 +242,8 @@ func GeminiBatchHasFileReference(request oif.Value) bool {
 				return true
 			}
 		case "contents":
-			for _, item := range field.Value.Elements() {
-				if content(item) {
-					return true
-				}
+			if slices.ContainsFunc(field.Value.Elements(), content) {
+				return true
 			}
 		}
 	}

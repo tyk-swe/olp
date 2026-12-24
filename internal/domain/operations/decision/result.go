@@ -122,7 +122,7 @@ func validSystemOneChoiceOrScore(a oif.Value, q Question, kind string) bool {
 	if ps.Kind() != oif.Object || len(ps.Members()) != n {
 		return false
 	}
-	for j := 0; j < n; j++ {
+	for j := range n {
 		key := strconv.Itoa(j)
 		if kind == "choice" {
 			key = q.Labels[j]

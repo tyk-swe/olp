@@ -9,6 +9,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -202,10 +203,8 @@ func hasItemReference(root oif.Value) bool {
 		if !ok || list.Kind() != oif.Array {
 			continue
 		}
-		for _, item := range list.Elements() {
-			if wire.IsResponsesItemReference(item) {
-				return true
-			}
+		if slices.ContainsFunc(list.Elements(), wire.IsResponsesItemReference) {
+			return true
 		}
 	}
 	return false
