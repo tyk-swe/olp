@@ -279,3 +279,78 @@ describe.each([
     }
   });
 });
+
+it('allows creating budget.threshold rules for installation, organization, and project budgets', async () => {
+  const created = vi.fn();
+  serve(
+    routes({
+      'GET /api/v1/notifications/rules': { items: [] },
+      'GET /api/v1/notifications/destinations': { items: [destination] },
+      'GET /api/v1/api-keys': { items: [] },
+      'GET /api/v1/budget-groups': { items: [] },
+      'GET /api/v1/budgets/installation': {
+        subject_id: 'inst-subject-id',
+        policy: null,
+        etag: 'inst-etag',
+        usage: { daily: { accrued: '0' }, weekly: { accrued: '0' }, monthly: { accrued: '0' }, unpriced_attempts: 0 }
+      },
+      'POST /api/v1/notifications/rules': async (request) => {
+        const body = await request.json();
+        created(body);
+        return json({ ...rule, ...body, id: 'created-rule' }, 201);
+      }
+    }),
+    ['read', 'keys', 'settings']
+  );
+
+  const { target } = mountWithState(
+    NotificationRules,
+    { canManage: true, installationWide: true, canDelete: false },
+    { attach: true }
+  );
+  const newRuleButton = await eventually(() => {
+    const button = findButton(target, 'New rule');
+    expect(button).toBeDefined();
+    return button!;
+  });
+  newRuleButton.click();
+
+  const subjectSelect = await eventually(() => {
+    const select = [...document.querySelectorAll<HTMLSelectElement>('dialog select')].find((el) =>
+      el.querySelector('option[value="installation"]')
+    );
+    expect(select).toBeDefined();
+    return select!;
+  });
+  expect(subjectSelect.querySelector('option[value="organization"]')).not.toBeNull();
+  expect(subjectSelect.querySelector('option[value="project"]')).not.toBeNull();
+
+  setFieldValue(subjectSelect, 'installation', 'change');
+  await eventually(() => {
+    const instSelect = [...document.querySelectorAll<HTMLSelectElement>('dialog select')].find((el) =>
+      el.querySelector('option[value="inst-subject-id"]')
+    );
+    expect(instSelect?.value).toBe('inst-subject-id');
+  });
+
+  const nameInput = document.querySelector<HTMLInputElement>('dialog input[required]')!;
+  setFieldValue(nameInput, 'Installation 80% alert');
+  const destSelect = [...document.querySelectorAll<HTMLSelectElement>('dialog select')].find((el) =>
+    el.querySelector(`option[value="${destination.id}"]`)
+  )!;
+  setFieldValue(destSelect, destination.id, 'change');
+
+  const createButton = findButton(document, 'Create rule')!;
+  await eventually(() => expect(createButton.disabled).toBe(false));
+  createButton.click();
+
+  await eventually(() => expect(created).toHaveBeenCalledOnce());
+  expect(created.mock.calls[0][0]).toMatchObject({
+    name: 'Installation 80% alert',
+    event: 'budget.threshold',
+    project_id: null,
+    subject_kind: 'installation',
+    subject_id: 'inst-subject-id',
+    destination_id: destination.id
+  });
+});

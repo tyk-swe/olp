@@ -12,6 +12,7 @@ type callerBoundary struct {
 	costOwner              string
 	tokenOwner             string
 	costBudgeted           bool
+	softCost               bool
 	isKey                  bool
 	tokenLimitMessage      string
 	onExceeded             func(*limits.ExceededError) *fault.Error
@@ -62,6 +63,7 @@ func (req KeyRequest) callerBoundaries(applicable *keyauthority.ApplicableLimits
 		boundary := newCallerBoundary(request, owner, "This request exceeds the budget group token limit.", func(ex *limits.ExceededError) *fault.Error {
 			return budgetBoundaryError(RateLimitedBasis(ex.Dimension, ex.RetryAfter, ex.Estimate, ex.Basis), "budget group", "budget_group")
 		})
+		boundary.softCost = applicable.Policy(keyauthority.Group).IsSoft()
 		boundary.tokenFirst = true
 		boundaries = append(boundaries, boundary)
 	}
@@ -88,6 +90,7 @@ func (req KeyRequest) keyBoundary(l *keyauthority.ApplicableLimits, scope keyaut
 		failure.Rate = ex.Rate
 		return failure
 	})
+	boundary.softCost = l.Policy(scope).IsSoft()
 	boundary.outageKeyID = owner
 	boundary.tokenFirst = true
 	return boundary

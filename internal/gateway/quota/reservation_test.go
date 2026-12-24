@@ -265,3 +265,79 @@ func TestTokenSettlementAcrossRetriesAndCache(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestSoftBudgetAllowsRequestAndEmitsMetrics(t *testing.T) {
+	t.Parallel()
+	store := &quotaStore{costDenied: true, held: map[string]int{}}
+	adm := testAdmission(t, store)
+	projectID := uuid.NewString()
+	caller := authority.Authority{
+		ID:             uuid.NewString(),
+		LookupID:       "keylookup",
+		InstallationID: uuid.NewString(),
+		ProjectID:      &projectID,
+		ProjectBudget:  &authority.BudgetPolicy{DailyCostLimit: new("10"), EnforcementMode: "soft"},
+	}
+	req := KeyRequest{TTL: time.Minute, Cost: CostReservation{RequestID: uuid.NewString(), Amount: "1", Charge: "1"}}
+	lease, failure := adm.ReserveKey(t.Context(), caller.LimitsFor(""), req)
+	if failure != nil || lease != nil {
+		t.Fatalf("soft budget ReserveKey = (%v, %v), want (nil, nil)", lease, failure)
+	}
+	if got := adm.BudgetRejections(limits.DimensionDailyCost); got != 1 {
+		t.Fatalf("daily budget exhaustion metric = %d, want 1", got)
+	}
+}
+
+func TestHardSiblingStillRejectsWhenAnotherBoundaryIsSoft(t *testing.T) {
+	t.Parallel()
+	store := &quotaStore{costDenied: true, held: map[string]int{}}
+	adm := testAdmission(t, store)
+	projectID := uuid.NewString()
+	caller := authority.Authority{
+		ID:             uuid.NewString(),
+		LookupID:       "keylookup",
+		InstallationID: uuid.NewString(),
+		ProjectID:      &projectID,
+		ProjectBudget:  &authority.BudgetPolicy{DailyCostLimit: new("10"), EnforcementMode: "soft"},
+		Policy:         authority.KeyPolicy{DailyCostLimit: new("5"), EnforcementMode: "hard"},
+	}
+	req := KeyRequest{TTL: time.Minute, Cost: CostReservation{RequestID: uuid.NewString(), Amount: "1", Charge: "1"}}
+	lease, failure := adm.ReserveKey(t.Context(), caller.LimitsFor(""), req)
+	if lease != nil || failure == nil || failure.Status != 429 || failure.Code != "budget_exhausted" {
+		t.Fatalf("mixed soft+hard ReserveKey = (%v, %v), want 429 budget_exhausted", lease, failure)
+	}
+}
+
+func TestSoftCostStillEnforcesHardRateLimitOnSameKey(t *testing.T) {
+	t.Parallel()
+	req := KeyRequest{TTL: time.Minute, Cost: CostReservation{RequestID: uuid.NewString(), Amount: "1", Charge: "1"}}
+	caller := authority.Authority{
+		ID:       uuid.NewString(),
+		LookupID: "keylookup",
+		Policy: authority.KeyPolicy{
+			RequestsPerMinute: new(int64(10)),
+			DailyCostLimit:    new("5"),
+			EnforcementMode:   "soft",
+		},
+	}
+
+	// Cost exceeded, RPM under limit -> succeeds and acquires rate lease.
+	okStore := &quotaStore{costDenied: true, held: map[string]int{}}
+	okAdm := testAdmission(t, okStore)
+	lease, failure := okAdm.ReserveKey(t.Context(), caller.LimitsFor(""), req)
+	if failure != nil || lease == nil {
+		t.Fatalf("soft cost + ok rate = (%v, %v), want lease and nil failure", lease, failure)
+	}
+	if okAdm.BudgetRejections(limits.DimensionDailyCost) != 1 {
+		t.Fatalf("expected soft exhaustion metric to increment")
+	}
+	SettleKey(t.Context(), lease, false, nil, discard)
+
+	// Cost exceeded AND RPM exceeded -> rejects with 429 rate_limit_exceeded.
+	denyStore := &quotaStore{costDenied: true, deny: "keylookup", held: map[string]int{}}
+	denyAdm := testAdmission(t, denyStore)
+	lease, failure = denyAdm.ReserveKey(t.Context(), caller.LimitsFor(""), req)
+	if lease != nil || failure == nil || failure.Status != 429 || failure.Code != "rate_limit_exceeded" {
+		t.Fatalf("soft cost + denied rate = (%v, %v), want 429 rate_limit_exceeded", lease, failure)
+	}
+}

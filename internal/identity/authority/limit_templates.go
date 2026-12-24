@@ -61,6 +61,9 @@ func intersectLimits(a, b AdmissionLimits) AdmissionLimits {
 	if a.CostBasis == "" {
 		a.CostBasis = b.CostBasis
 	}
+	if a.EnforcementMode == "" {
+		a.EnforcementMode = b.EnforcementMode
+	}
 	minimum := func(a, b *int64) *int64 {
 		if a == nil || (b != nil && *b < *a) {
 			return b
@@ -81,11 +84,11 @@ func intersectLimits(a, b AdmissionLimits) AdmissionLimits {
 		}
 		return a
 	}
-	return AdmissionLimits{minimum(a.RequestsPerMinute, b.RequestsPerMinute), minimum(a.TokensPerMinute, b.TokensPerMinute), minimum(a.MaxConcurrency, b.MaxConcurrency), money(a.DailyCostLimit, b.DailyCostLimit), money(a.MonthlyCostLimit, b.MonthlyCostLimit), money(a.WeeklyCostLimit, b.WeeklyCostLimit), a.CostBasis}
+	return AdmissionLimits{minimum(a.RequestsPerMinute, b.RequestsPerMinute), minimum(a.TokensPerMinute, b.TokensPerMinute), minimum(a.MaxConcurrency, b.MaxConcurrency), money(a.DailyCostLimit, b.DailyCostLimit), money(a.MonthlyCostLimit, b.MonthlyCostLimit), money(a.WeeklyCostLimit, b.WeeklyCostLimit), a.CostBasis, a.EnforcementMode}
 }
 
 func (p KeyPolicy) AdmissionLimits() AdmissionLimits {
-	return AdmissionLimits{p.RequestsPerMinute, p.TokensPerMinute, p.MaxConcurrency, p.DailyCostLimit, p.MonthlyCostLimit, p.WeeklyCostLimit, p.CostBasis}
+	return AdmissionLimits{p.RequestsPerMinute, p.TokensPerMinute, p.MaxConcurrency, p.DailyCostLimit, p.MonthlyCostLimit, p.WeeklyCostLimit, p.CostBasis, p.EnforcementMode}
 }
 
 func (t LimitTemplates) EndUser(p *EndUserPolicy) (*EndUserPolicy, error) {

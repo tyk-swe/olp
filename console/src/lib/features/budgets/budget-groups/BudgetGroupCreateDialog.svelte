@@ -8,7 +8,7 @@
   import type { useMutation } from '#lib/editing/action.svelte.js';
   import { focusFormError } from '#lib/editing/focusError.js';
   import { hasChanges } from '#lib/editing/unsavedChanges.js';
-  import { costBasisLabels, limitFields } from '../limitForm.js';
+  import { costBasisLabels, enforcementModeLabels, limitFields } from '../limitForm.js';
   import type { createBudgetGroup } from './api.js';
   import { budgetGroupDraft, validateNewBudgetGroup, type BudgetGroupField } from './budgetGroupDraft';
 
@@ -77,6 +77,12 @@
             error={action.fieldErrors.cost_basis}
             options={costBasisLabels}
             bind:value={draft.cost_basis}
+          />
+          <SelectField
+            label="Enforcement mode"
+            error={action.fieldErrors.enforcement_mode}
+            options={enforcementModeLabels}
+            bind:value={draft.enforcement_mode}
           />
         </div>
         <div class="form-actions">
