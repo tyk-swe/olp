@@ -2,7 +2,7 @@ import { unwrap, unwrapPage, type CursorPage } from '#lib/management/http.js';
 import { collectAll } from '#lib/management/pagination.js';
 import type { components } from '#lib/management/schema.js';
 import { apiClient } from '#lib/session/client.js';
-import { namedOptions } from '#lib/domain/options.js';
+import { namedOptions } from '#lib/domain/entityQuery.js';
 import { queryOptions } from '@tanstack/svelte-query';
 
 type Schemas = components['schemas'];

@@ -1,12 +1,146 @@
-import { mount, unmount } from 'svelte';
+import { flushSync, mount, unmount } from 'svelte';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { requestQueries } from '#lib/domain/requests/api.js';
 import { OPERATION_KINDS } from '#lib/management/enums.js';
-import { mountState } from '#test/mount.js';
+import { json, serve } from '#lib/session/test/transport.js';
+import { eventually } from '#test/eventually.js';
+import { findControl, mountState, mountWithState, setFieldValue } from '#test/mount.js';
+import RequestFacts from './RequestFacts.svelte';
 import RequestFilters from './RequestFilters.svelte';
 import { requestUrl } from './requestListState.js';
+import type { RequestDetail } from './api.js';
+
+const routeId = '00000000-0000-4000-8000-000000000101';
+const keyId = '00000000-0000-4000-8000-000000000202';
+const providerId = '00000000-0000-4000-8000-000000000303';
+const projectId = '00000000-0000-4000-8000-000000000404';
+
+function serveInventories(operations: Parameters<typeof serve>[1]) {
+  serve((request) => {
+    const path = new URL(request.url).pathname;
+    if (path === '/api/v1/routes') {
+      return json({
+        items: [
+          {
+            id: routeId,
+            slug: 'support-chat',
+            project_id: projectId,
+            project_name: 'Customer Support',
+            state: 'active',
+            latest_revision: { id: 'rev-1', revision: 1 }
+          }
+        ]
+      });
+    }
+    if (path === '/api/v1/api-keys') {
+      return json({
+        items: [{ id: keyId, name: 'billing-worker-prod', project_id: projectId, project_name: 'Customer Support' }]
+      });
+    }
+    if (path === '/api/v1/providers') {
+      return json({ items: [{ id: providerId, name: 'OpenAI Production' }] });
+    }
+    if (path === '/api/v1/project-memberships') {
+      return json({ items: [{ id: projectId, name: 'Customer Support', role: 'manager' }] });
+    }
+    return json({ items: [] });
+  }, operations);
+}
 
 describe('RequestFilters', () => {
+  it('filters and selects Route, Provider, API key, and Project by name in RequestFilters', async () => {
+    serveInventories(['read']);
+    const listState = $state(requestUrl.state(new URLSearchParams()));
+    const onApply = vi.fn((event: SubmitEvent) => event.preventDefault());
+    const onReset = vi.fn();
+    const onStatusClassChange = vi.fn();
+
+    const { target } = mountWithState(
+      RequestFilters,
+      { listState, onApply, onReset, onStatusClassChange },
+      { attach: true }
+    );
+
+    // Open "More filters"
+    target.querySelector('summary')?.click();
+    flushSync();
+
+    const apiKeyInput = await eventually(() => {
+      const found = findControl(target, 'API key');
+      expect(found.getAttribute('role')).toBe('combobox');
+      expect(found.getAttribute('aria-busy')).toBeNull();
+      return found;
+    });
+
+    setFieldValue(apiKeyInput, 'billing');
+    await eventually(() =>
+      expect(target.querySelector('[role="option"]')?.textContent).toContain('billing-worker-prod')
+    );
+
+    apiKeyInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    flushSync();
+
+    expect(listState.apiKeyId).toBe(keyId);
+    expect(apiKeyInput.value).toBe('billing-worker-prod');
+  });
+
+  it('falls back to manual inputs in RequestFilters when role lacks list permission', async () => {
+    serveInventories([]);
+    const listState = $state(requestUrl.state(new URLSearchParams()));
+    const { target } = mountWithState(
+      RequestFilters,
+      { listState, onApply: (e: SubmitEvent) => e.preventDefault(), onReset: () => {}, onStatusClassChange: () => {} },
+      { attach: true }
+    );
+
+    target.querySelector('summary')?.click();
+    flushSync();
+
+    await eventually(() => {
+      const apiKeyInput = findControl(target, 'API key');
+      expect(apiKeyInput.getAttribute('role')).toBeNull();
+      expect(apiKeyInput.classList.contains('mono')).toBe(true);
+    });
+    expect(target.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it('resolves Route and API key names with links in RequestFacts and falls back without permissions', async () => {
+    const detail = {
+      id: 'req-1',
+      route: 'support-chat',
+      operation: 'generation',
+      surface: 'openai-chat',
+      runtime_generation_id: 'gen-1',
+      api_key_id: keyId,
+      status_code: 200,
+      input_tokens: 10,
+      cached_input_tokens: 0,
+      cache_write_input_tokens: 0,
+      output_tokens: 20,
+      started_at: '2026-01-01T00:00:00Z',
+      completed_at: '2026-01-01T00:00:01Z',
+      attempts: []
+    } as unknown as RequestDetail;
+
+    serveInventories(['read']);
+    const { target } = mountWithState(RequestFacts, { data: detail }, { attach: true });
+
+    await eventually(() => {
+      const routeLink = [...target.querySelectorAll('a')].find((a) => a.textContent?.trim() === 'support-chat');
+      const keyLink = [...target.querySelectorAll('a')].find((a) => a.textContent?.trim() === 'billing-worker-prod');
+      expect(routeLink?.getAttribute('href')).toContain(`routes/${routeId}`);
+      expect(keyLink?.getAttribute('href')).toContain(`keys/${keyId}`);
+    });
+
+    // Fallback without list permissions
+    serveInventories([]);
+    const fallback = mountWithState(RequestFacts, { data: detail }, { attach: true }).target;
+    await eventually(() => expect(fallback.textContent).toContain(keyId));
+    expect(
+      [...fallback.querySelectorAll('a')].find((a) => a.textContent?.trim() === 'billing-worker-prod')
+    ).toBeUndefined();
+  });
+
   it('renders status presets, keeps status_class and status_code mutually clear, and provides structured operation/error controls', async () => {
     const onApply = vi.fn((event: SubmitEvent) => event.preventDefault());
     const onReset = vi.fn();

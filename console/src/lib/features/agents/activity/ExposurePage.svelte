@@ -1,8 +1,10 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
-  import InputField from '#lib/components/InputField.svelte';
+  import EntityPicker from '#lib/components/EntityPicker.svelte';
+  import FormField from '#lib/components/FormField.svelte';
   import QueryTable from '#lib/components/QueryTable.svelte';
   import { SECTION_COPY, SECTIONS } from '#lib/copy/glossary.js';
+  import { apiKeyOptions } from '#lib/domain/options.js';
   import { emptyCursorHistory, resetCursor } from '#lib/listing/pagination.js';
   import { createQuery, keepPreviousData } from '@tanstack/svelte-query';
   import { stateTitle } from '#lib/format.js';
@@ -28,7 +30,11 @@
     resetCursor(pagination);
   }}
 >
-  <InputField label="API key UUID (optional)" bind:value={key} />
+  <FormField label="API key UUID (optional)">
+    {#snippet control(attributes)}
+      <EntityPicker {...attributes} source={apiKeyOptions} emptyLabel="All API keys" bind:value={key} />
+    {/snippet}
+  </FormField>
   <Button type="submit">Filter</Button>
 </form>
 <QueryTable

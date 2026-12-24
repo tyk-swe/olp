@@ -1,8 +1,6 @@
 <script lang="ts">
   import type { EntitySource } from '#lib/components/entityOptions.js';
-  import { budgetGroupOptions } from '#lib/domain/budget-groups/api.js';
-  import { organizationOptions } from '#lib/domain/organizations/api.js';
-  import { projectOptions } from '#lib/domain/projects/api.js';
+  import { apiKeyOptions, budgetGroupOptions, organizationOptions, projectOptions } from '#lib/domain/options.js';
   import { createQuery, keepPreviousData, useQueryClient } from '@tanstack/svelte-query';
   import { formatDate, stateTitle } from '#lib/format.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
@@ -47,7 +45,9 @@
         ? { source: organizationOptions, label: 'Organization' }
         : draft.kind === 'project' || draft.kind === 'project_end_user' || draft.kind === 'attribution'
           ? { source: projectOptions, label: 'Project' }
-          : null
+          : draft.kind === 'api_key' || draft.kind === 'key_route' || draft.kind === 'key_end_user'
+            ? { source: apiKeyOptions, label: 'API key ID' }
+            : null
   );
   let creating = $state(false);
   let submitted = $state<IncreaseInput | null>(null);

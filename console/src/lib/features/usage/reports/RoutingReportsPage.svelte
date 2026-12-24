@@ -1,6 +1,9 @@
 <script lang="ts">
   import Button from '#lib/components/Button.svelte';
+  import EntityPicker from '#lib/components/EntityPicker.svelte';
+  import FormField from '#lib/components/FormField.svelte';
   import InputField from '#lib/components/InputField.svelte';
+  import { projectOptions, routeSlugOptions } from '#lib/domain/options.js';
   import { createQuery, keepPreviousData } from '@tanstack/svelte-query';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import QueryView from '#lib/components/QueryView.svelte';
@@ -58,8 +61,16 @@
 <form class="card form-card" onsubmit={apply}>
   <InputField label="Start" required type="datetime-local" bind:value={start} />
   <InputField label="End" required type="datetime-local" bind:value={end} />
-  <InputField label="Route" bind:value={route} />
-  <InputField label="Project ID" bind:value={project} />
+  <FormField label="Route">
+    {#snippet control(attributes)}
+      <EntityPicker {...attributes} source={routeSlugOptions} emptyLabel="All routes" bind:value={route} />
+    {/snippet}
+  </FormField>
+  <FormField label="Project">
+    {#snippet control(attributes)}
+      <EntityPicker {...attributes} source={projectOptions} emptyLabel="All projects" bind:value={project} />
+    {/snippet}
+  </FormField>
   <div class="page-actions">
     <Button type="submit" variant="primary">Apply filters</Button>
   </div>

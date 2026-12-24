@@ -1,9 +1,12 @@
 <script lang="ts">
   import Advanced from '#lib/components/Advanced.svelte';
+  import EntityPicker from '#lib/components/EntityPicker.svelte';
   import FormActions from '#lib/components/FormActions.svelte';
+  import FormField from '#lib/components/FormField.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import SegmentedRadioGroup from '#lib/components/SegmentedRadioGroup.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
+  import { apiKeyOptions, projectOptions, providerOptions, routeSlugOptions } from '#lib/domain/options.js';
   import { stateTitle } from '#lib/format.js';
   import { timeInputType, UUID } from '#lib/listing/filters.js';
   import { OPERATION_KINDS } from '#lib/management/enums.js';
@@ -132,7 +135,18 @@
   </div>
 
   <div class="form-grid request-fields">
-    <InputField label="Route" name="route" placeholder="support-chat" bind:value={listState.route} />
+    <FormField label="Route">
+      {#snippet control(attributes)}
+        <EntityPicker
+          {...attributes}
+          name="route"
+          source={routeSlugOptions}
+          emptyLabel="All routes"
+          placeholder="support-chat"
+          bind:value={listState.route}
+        />
+      {/snippet}
+    </FormField>
     <InputField label="Model" name="model" placeholder="Any model" bind:value={listState.model} />
     <SelectField
       label="Operation"
@@ -171,9 +185,39 @@
           <option value={errorClass}></option>
         {/each}
       </datalist>
-      <InputField label="Provider ID" name="provider" class="mono" bind:value={listState.providerId} />
-      <InputField label="API key ID" name="key" class="mono" bind:value={listState.apiKeyId} />
-      <InputField label="Project ID" name="project" class="mono" bind:value={listState.projectId} />
+      <FormField label="Provider">
+        {#snippet control(attributes)}
+          <EntityPicker
+            {...attributes}
+            name="provider"
+            source={providerOptions}
+            emptyLabel="All providers"
+            bind:value={listState.providerId}
+          />
+        {/snippet}
+      </FormField>
+      <FormField label="API key">
+        {#snippet control(attributes)}
+          <EntityPicker
+            {...attributes}
+            name="key"
+            source={apiKeyOptions}
+            emptyLabel="All API keys"
+            bind:value={listState.apiKeyId}
+          />
+        {/snippet}
+      </FormField>
+      <FormField label="Project">
+        {#snippet control(attributes)}
+          <EntityPicker
+            {...attributes}
+            name="project"
+            source={projectOptions}
+            emptyLabel="All projects"
+            bind:value={listState.projectId}
+          />
+        {/snippet}
+      </FormField>
       <InputField label="Session ID" name="session" class="mono" bind:value={listState.sessionId} />
       <InputField label="Attribution key" name="attribution_key" bind:value={listState.attributionKey} />
       <InputField label="Attribution value" name="attribution_value" bind:value={listState.attributionValue} />

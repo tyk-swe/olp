@@ -4,7 +4,7 @@ import { apiClient } from '#lib/session/client.js';
 import { unwrap, unwrapPage, type CursorPage } from '#lib/management/http.js';
 import { PROVIDER_CREDENTIAL_PAGE_SIZE, PROVIDER_PAGE_SIZE } from '#lib/management/pageSizes.js';
 import { collectAll, collectCursorPages } from '#lib/management/pagination.js';
-import { namedOptions } from '#lib/domain/options.js';
+import { namedOptions } from '#lib/domain/entityQuery.js';
 import { queryOptions } from '@tanstack/svelte-query';
 
 type Schemas = components['schemas'];

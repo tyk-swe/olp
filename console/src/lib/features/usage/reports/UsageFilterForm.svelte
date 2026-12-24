@@ -1,9 +1,12 @@
 <script lang="ts">
   import Advanced from '#lib/components/Advanced.svelte';
   import Button from '#lib/components/Button.svelte';
+  import EntityPicker from '#lib/components/EntityPicker.svelte';
   import FormActions from '#lib/components/FormActions.svelte';
+  import FormField from '#lib/components/FormField.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
+  import { apiKeyOptions, projectOptions, providerOptions, routeSlugOptions } from '#lib/domain/options.js';
   import { dateTimeLocalValue } from '#lib/format.js';
   import { dimensionLabels, type UsageDraft } from './usageState.js';
 
@@ -56,12 +59,38 @@
   </div>
   <Advanced label="More filters" open={hasNarrowingFilters}>
     <div class="form-grid">
-      <InputField label="Route" placeholder="All routes" bind:value={draft.route} />
-      <InputField label="Provider ID" class="mono" placeholder="All providers" bind:value={draft.provider_id} />
+      <FormField label="Route">
+        {#snippet control(attributes)}
+          <EntityPicker {...attributes} source={routeSlugOptions} emptyLabel="All routes" bind:value={draft.route} />
+        {/snippet}
+      </FormField>
+      <FormField label="Provider">
+        {#snippet control(attributes)}
+          <EntityPicker
+            {...attributes}
+            source={providerOptions}
+            emptyLabel="All providers"
+            bind:value={draft.provider_id}
+          />
+        {/snippet}
+      </FormField>
       <InputField label="Model" placeholder="All models" bind:value={draft.model} />
-      <InputField label="API key ID" class="mono" placeholder="All keys" bind:value={draft.api_key_id} />
+      <FormField label="API key">
+        {#snippet control(attributes)}
+          <EntityPicker {...attributes} source={apiKeyOptions} emptyLabel="All keys" bind:value={draft.api_key_id} />
+        {/snippet}
+      </FormField>
       <InputField label="Operation" placeholder="All operations" bind:value={draft.operation} />
-      <InputField label="Project ID" class="mono" placeholder="All projects" bind:value={draft.project_id} />
+      <FormField label="Project">
+        {#snippet control(attributes)}
+          <EntityPicker
+            {...attributes}
+            source={projectOptions}
+            emptyLabel="All projects"
+            bind:value={draft.project_id}
+          />
+        {/snippet}
+      </FormField>
       <InputField label="Session ID" class="mono" placeholder="All sessions" bind:value={draft.session_id} />
       <InputField label="Attribution key" placeholder="e.g. team" bind:value={draft.attribution_key} />
       <InputField label="Attribution value" placeholder="Any value" bind:value={draft.attribution_value} />

@@ -2,11 +2,14 @@
   import Button from '#lib/components/Button.svelte';
   import CheckField from '#lib/components/CheckField.svelte';
   import Dialog from '#lib/components/Dialog.svelte';
+  import EntityPicker from '#lib/components/EntityPicker.svelte';
   import FormActions from '#lib/components/FormActions.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
+  import FormField from '#lib/components/FormField.svelte';
   import InputField from '#lib/components/InputField.svelte';
   import SelectField from '#lib/components/SelectField.svelte';
   import { FIELDS } from '#lib/copy/glossary.js';
+  import { apiKeyOptions, routeSlugOptions } from '#lib/domain/options.js';
   import { untrack } from 'svelte';
   import { useQueryClient } from '@tanstack/svelte-query';
   import type { useMutation } from '#lib/editing/action.svelte.js';
@@ -137,13 +140,17 @@
             unassigned={canManageInstallation}
             disabled={!!editingPolicy}
           />
-          <InputField
-            label="Route"
-            error={action.fieldErrors.route}
-            placeholder="Optional route slug"
-            disabled={!!editingPolicy}
-            bind:value={draft.route}
-          />
+          <FormField label="Route" error={action.fieldErrors.route}>
+            {#snippet control(attributes)}
+              <EntityPicker
+                {...attributes}
+                source={routeSlugOptions}
+                emptyLabel="All routes"
+                disabled={!!editingPolicy}
+                bind:value={draft.route}
+              />
+            {/snippet}
+          </FormField>
           <SelectField
             label="Sink"
             error={action.fieldErrors.sink}
@@ -232,7 +239,17 @@
               </ul>
             {/if}
           </fieldset>
-          <InputField label="Key IDs" placeholder="Optional comma-separated UUIDs" bind:value={draft.keyIds} />
+          <FormField label="Key IDs">
+            {#snippet control(attributes)}
+              <EntityPicker
+                {...attributes}
+                multiple
+                source={apiKeyOptions}
+                emptyLabel="All API keys"
+                bind:value={draft.keyIds}
+              />
+            {/snippet}
+          </FormField>
           <InputField
             label={FIELDS.endUserHashes.label}
             placeholder={FIELDS.endUserHashes.placeholder}
