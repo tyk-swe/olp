@@ -1,14 +1,20 @@
 <script lang="ts">
+  import { page } from '$app/state';
   import PlanPreview from './PlanPreview.svelte';
+  import Advanced from '#lib/components/Advanced.svelte';
+  import { useQueryClient } from '@tanstack/svelte-query';
   import Button from '#lib/components/Button.svelte';
   import Callout from '#lib/components/Callout.svelte';
   import CopyButton from '#lib/components/CopyButton.svelte';
   import FormErrorSummary from '#lib/components/FormErrorSummary.svelte';
   import JsonField from '#lib/components/JsonField.svelte';
+  import SegmentedRadioGroup from '#lib/components/SegmentedRadioGroup.svelte';
   import StatusBadge from '#lib/components/StatusBadge.svelte';
   import TextareaField from '#lib/components/TextareaField.svelte';
+  import { FIELDS, SECTION_COPY, SECTIONS } from '#lib/copy/glossary.js';
   import { usePrincipalLifetime } from '#lib/editing/mutationIntent.svelte.js';
   import { useAction, useMutation } from '#lib/editing/action.svelte.js';
+  import { guardUnsavedChanges } from '#lib/editing/unsavedChanges.js';
   import { formProblem } from '#lib/editing/validation.js';
   import { captureResult, readResult } from '#lib/editing/result.js';
   import { parseNativeJSON, stringifyNativeJSON } from '#lib/nativeJson.js';
@@ -28,16 +34,24 @@
     type LiteLLMImportResponse,
     type LiteLLMImportWarning
   } from '#lib/features/settings/configuration/api.js';
-  import { parseBindingInputs } from './bindings.js';
+  import { parseBindingInputs, type BindingField } from './bindings.js';
+  import { invalidatePostApplyQueries } from './cacheInvalidation.js';
 
   type ImportFormat = 'json' | 'litellm';
+  const importFormatItems = [
+    { value: 'json', label: 'Native JSON' },
+    { value: 'litellm', label: 'LiteLLM config.yaml' }
+  ] as const;
+  type ConfigField = 'artifact' | BindingField;
 
+  const queryClient = useQueryClient();
   const exportAction = useAction();
   const translateAction = useAction();
-  const planAction = useAction();
+  const planAction = useAction<ConfigField>();
   let exportDigest = $state('');
   let exportedJSON = $state('');
-  let importFormat = $state<ImportFormat>('json');
+  let importFormat = $state<ImportFormat>(page.url.searchParams.get('format') === 'litellm' ? 'litellm' : 'json');
+  let lastRequestedFormat = page.url.searchParams.get('format');
   let uploadedFileName = $state('');
   let artifact = $state('');
   let artifactDocument = $state.raw<ConfigurationDocument | null>(null);
@@ -47,9 +61,25 @@
   let externalBindingsJSON = $state('');
   let codeBindingsJSON = $state('');
   let applyResult = $state<'staged' | ''>('');
-  const applyMutation = useMutation();
+  const applyMutation = useMutation<ConfigField>();
   const busy = $derived(applyMutation.busy || planAction.busy || translateAction.busy);
   const error = $derived(applyMutation.error || planAction.error || translateAction.error || exportAction.error);
+  const hasSecretBindings = $derived(Object.values(secrets).some((value) => value.trim().length > 0));
+  const hasUnsavedWork = $derived(
+    applyResult !== 'staged' &&
+      (artifact.trim().length > 0 ||
+        Boolean(artifactDocument) ||
+        Boolean(plan) ||
+        hasSecretBindings ||
+        externalBindingsJSON.trim().length > 0 ||
+        codeBindingsJSON.trim().length > 0)
+  );
+  guardUnsavedChanges(() => hasUnsavedWork);
+  const artifactError = $derived(planAction.fieldErrors.artifact);
+  const externalBindingsError = $derived(
+    applyMutation.fieldErrors.externalBindings || planAction.fieldErrors.externalBindings
+  );
+  const codeBindingsError = $derived(applyMutation.fieldErrors.codeBindings || planAction.fieldErrors.codeBindings);
   let artifactRevision = 0;
   const captureOwner = usePrincipalLifetime(() => {
     retireArtifact();
@@ -57,6 +87,16 @@
     uploadedFileName = '';
     exportedJSON = exportDigest = '';
     applyResult = '';
+  });
+
+  $effect(() => {
+    const next = page.url.searchParams.get('format');
+    if (next === lastRequestedFormat) return;
+    lastRequestedFormat = next;
+    if (next === 'litellm' && !busy && importFormat !== 'litellm') {
+      importFormat = 'litellm';
+      retireArtifact();
+    }
   });
 
   function clearErrors() {
@@ -83,6 +123,13 @@
     if (!exportedJSON) return;
     const blob = new Blob([exportedJSON], { type: 'application/json' });
     downloadBlob(blob, 'openllmproxy-configuration.json');
+  }
+
+  function retireBindingPlan() {
+    plan = null;
+    applyResult = '';
+    planAction.dismiss();
+    applyMutation.dismiss();
   }
 
   function retireArtifact() {
@@ -117,7 +164,10 @@
     else {
       artifactDocument = null;
       plan = null;
-      planAction.check(formProblem('The artifact is not valid JSON.'));
+      planAction.check({
+        ok: false,
+        fieldErrors: { artifact: SECTION_COPY.configurationImportExport.invalidJsonError }
+      });
     }
   }
 
@@ -251,19 +301,30 @@
           }
           return Promise.reject(problem);
         }),
-      (result, current) => {
+      async (result, current) => {
         if (!current() || artifactDocument !== applied) return;
         plan = result;
         applyResult = 'staged';
+        await invalidatePostApplyQueries(queryClient);
       },
       { key: 'apply', failure: (cause) => (isCurrent() && artifactDocument === applied ? errorMessage(cause) : '') }
     );
   }
 
-  const requiredSecrets = $derived(plan ? missingSecretBindings(plan) : []);
+  const translatedCredentials = $derived(translation?.required_credentials ?? []);
+  const translatedCredentialRefs = $derived(translatedCredentials.map((slot) => slot.credential_ref));
+  const requiredSecrets = $derived(
+    plan ? missingSecretBindings(plan).filter((ref) => !translatedCredentialRefs.includes(ref)) : []
+  );
   const enrollments = $derived(plan ? grantEnrollments(plan) : []);
   const actions = $derived(plan?.actions.filter((item) => item.action !== 'enroll') ?? []);
   const canPlan = $derived(Boolean(artifactDocument) || (importFormat === 'litellm' && artifact.trim().length > 0));
+  const hasAdvancedBindings = $derived(externalBindingsJSON.trim().length > 0 || codeBindingsJSON.trim().length > 0);
+  const hasInvalidAdvancedBindings = $derived.by(() => {
+    if (!hasAdvancedBindings) return false;
+    return !parseBindingInputs({}, externalBindingsJSON, codeBindingsJSON).ok;
+  });
+  const advancedBindingsOpen = $derived(hasAdvancedBindings || hasInvalidAdvancedBindings);
 
   const translationSummary = $derived.by(() => {
     if (!translation) return '';
@@ -302,10 +363,10 @@
 </script>
 
 <section class="promotion" aria-labelledby="promotion-title">
-  <h2 id="promotion-title">Configuration promotion</h2>
+  <h2 id="promotion-title">{SECTIONS.configurationImportExport}</h2>
 
   <div class="card stack-card">
-    <h3>Export</h3>
+    <h3>{SECTION_COPY.configurationImportExport.exportHeading}</h3>
     <div class="page-actions">
       <Button onclick={loadExport} busy={exportAction.busy}>
         {exportAction.busy ? 'Exporting…' : 'Export configuration'}
@@ -322,36 +383,26 @@
 
   <div class="card stack-card">
     <div class="import-header">
-      <h3>Import</h3>
-      <div class="format-toggle" role="group" aria-label="Import format">
-        <button
-          type="button"
-          class={['format-option', { active: importFormat === 'json' }]}
-          aria-pressed={importFormat === 'json'}
-          disabled={busy}
-          onclick={() => selectFormat('json')}
-        >
-          Native JSON
-        </button>
-        <button
-          type="button"
-          class={['format-option', { active: importFormat === 'litellm' }]}
-          aria-pressed={importFormat === 'litellm'}
-          disabled={busy}
-          onclick={() => selectFormat('litellm')}
-        >
-          LiteLLM config.yaml
-        </button>
-      </div>
+      <h3>{SECTION_COPY.configurationImportExport.importHeading}</h3>
+      <SegmentedRadioGroup
+        label="Import format"
+        name="import-format"
+        value={importFormat}
+        items={importFormatItems}
+        hideLabel
+        disabled={busy}
+        onChange={(next) => selectFormat(next as ImportFormat)}
+      />
     </div>
 
     <TextareaField
-      label="Artifact"
+      label={FIELDS.configurationFile.label}
       class="mono"
       rows={8}
+      error={artifactError}
       placeholder={importFormat === 'litellm'
-        ? 'Paste a LiteLLM config.yaml, or choose a file'
-        : 'Paste an exported artifact, or choose a file'}
+        ? SECTION_COPY.configurationImportExport.filePlaceholderLiteLLM
+        : FIELDS.configurationFile.placeholder}
       spellcheck="false"
       readonly={busy}
       oninput={parseArtifact}
@@ -381,7 +432,7 @@
 
     {#if translation}
       <div data-testid="litellm-translation-summary">
-        <Callout tone={translation.warnings.length > 0 ? 'warning' : 'info'} title={translationSummary}>
+        <Callout tone={translation.warnings.length > 0 ? 'warning' : 'info'} title={translationSummary} live="polite">
           {#if translation.warnings.length > 0}
             <ul class="translation-warnings" data-testid="litellm-warnings">
               {#each translation.warnings as warning, index (`${warning.path}:${index}`)}
@@ -398,37 +449,70 @@
       </div>
     {/if}
 
+    {#if translatedCredentials.length > 0}
+      <div class="required-credentials" data-testid="litellm-required-credentials">
+        <h4>Required credentials</h4>
+        <div class="credential-list">
+          {#each translatedCredentials as slot (slot.credential_ref)}
+            <div class="credential-row">
+              <div class="credential-meta">
+                <label class="credential-label" for={`secret-${slot.credential_ref}`}>
+                  <span class="mono">{slot.credential_ref}</span>
+                  <span class="credential-provider muted">{slot.provider}</span>
+                </label>
+                {#if slot.source_env}
+                  <small class="muted">From {slot.source_env}</small>
+                {/if}
+                {#if slot.inline_secret_stripped}
+                  <small class="muted">Inline secret stripped during translation. Enter the API key here.</small>
+                {/if}
+              </div>
+              <input
+                id={`secret-${slot.credential_ref}`}
+                type="password"
+                autocomplete="off"
+                placeholder="Enter API key"
+                readonly={busy}
+                bind:value={secrets[slot.credential_ref]}
+                oninput={() => {
+                  applyResult = '';
+                }}
+              />
+            </div>
+          {/each}
+        </div>
+      </div>
+    {/if}
+
     {#if artifactDocument}
-      <JsonField
-        label="External credential bindings"
-        rootType="object"
-        hint="External secret references only."
-        rows={4}
-        placeholder={'{"provider/primary":{"store":"gcp","secret_id":"projects/project/secrets/provider","version":"1"}}'}
-        template={'{\n  "provider/primary": {\n    "store": "gcp",\n    "secret_id": "projects/project/secrets/provider",\n    "version": "1"\n  }\n}'}
-        readonly={busy}
-        onValueChange={() => {
-          plan = null;
-          applyResult = '';
-        }}
-        bind:value={externalBindingsJSON}
-      />
-      {#if artifactDocument.code}
+      <Advanced label="Advanced: external secret and code bindings" open={advancedBindingsOpen} defer={false}>
         <JsonField
-          label="Code destination bindings"
+          label="External credential bindings"
           rootType="object"
-          hint="Bind credential, owner, and API key IDs to destination IDs. Published coding routes go live on Apply."
+          hint="External secret references only."
+          error={externalBindingsError}
           rows={4}
-          placeholder={'{"credentials":{"account-ref":"destination-credential-id"},"users":{},"api_keys":{}}'}
-          template={'{\n  "credentials": {\n    "account-ref": "destination-credential-id"\n  },\n  "users": {},\n  "api_keys": {}\n}'}
+          placeholder={'{"provider/primary":{"store":"gcp","secret_id":"projects/project/secrets/provider","version":"1"}}'}
+          template={'{\n  "provider/primary": {\n    "store": "gcp",\n    "secret_id": "projects/project/secrets/provider",\n    "version": "1"\n  }\n}'}
           readonly={busy}
-          onValueChange={() => {
-            plan = null;
-            applyResult = '';
-          }}
-          bind:value={codeBindingsJSON}
+          onValueChange={retireBindingPlan}
+          bind:value={externalBindingsJSON}
         />
-      {/if}
+        {#if artifactDocument.code}
+          <JsonField
+            label="Code destination bindings"
+            rootType="object"
+            hint="Bind credential, owner, and API key IDs to destination IDs. Published coding routes go live on Apply."
+            error={codeBindingsError}
+            rows={4}
+            placeholder={'{"credentials":{"account-ref":"destination-credential-id"},"users":{},"api_keys":{}}'}
+            template={'{\n  "credentials": {\n    "account-ref": "destination-credential-id"\n  },\n  "users": {},\n  "api_keys": {}\n}'}
+            readonly={busy}
+            onValueChange={retireBindingPlan}
+            bind:value={codeBindingsJSON}
+          />
+        {/if}
+      </Advanced>
     {/if}
 
     {#if canPlan}
@@ -477,43 +561,6 @@
 
   .import-header h3 {
     margin: 0;
-  }
-
-  .format-toggle {
-    display: inline-flex;
-    flex-wrap: wrap;
-    gap: 2px;
-    padding: 2px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-card);
-    background: var(--surface-subtle);
-  }
-
-  .format-option {
-    min-height: var(--control-height-sm);
-    padding: 0.25rem 0.75rem;
-    border: 1px solid transparent;
-    border-radius: var(--radius-item);
-    background: transparent;
-    color: var(--foreground-muted);
-    font-size: var(--text-control-sm);
-    font-weight: 500;
-    cursor: pointer;
-  }
-
-  .format-option:hover:not(:disabled) {
-    color: var(--foreground);
-  }
-
-  .format-option.active {
-    border-color: var(--border);
-    background: var(--surface-selected);
-    color: var(--foreground);
-  }
-
-  .format-option:disabled {
-    opacity: 0.6;
-    cursor: not-allowed;
   }
 
   .file-row {
@@ -575,5 +622,59 @@
     margin: 0.25rem 0 0;
     padding-left: 1.25rem;
     overflow-wrap: anywhere;
+  }
+
+  .required-credentials {
+    display: grid;
+    gap: 0.75rem;
+  }
+
+  .required-credentials h4 {
+    margin: 0;
+    font-size: var(--text-body-sm);
+    font-weight: 600;
+  }
+
+  .credential-list {
+    display: grid;
+    gap: 0.75rem;
+  }
+
+  .credential-row {
+    display: grid;
+    grid-template-columns: minmax(12rem, 5fr) minmax(0, 7fr);
+    align-items: center;
+    gap: 0.5rem 1rem;
+  }
+
+  .credential-meta {
+    display: grid;
+    gap: 0.125rem;
+    min-width: 0;
+  }
+
+  .credential-label {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.375rem;
+    font-size: var(--text-body-sm);
+    font-weight: 500;
+  }
+
+  .credential-provider {
+    font-size: var(--text-caption);
+    font-weight: 400;
+  }
+
+  .credential-row input {
+    width: 100%;
+    min-width: 0;
+  }
+
+  @media (max-width: 40rem) {
+    .credential-row {
+      grid-template-columns: minmax(0, 1fr);
+    }
   }
 </style>

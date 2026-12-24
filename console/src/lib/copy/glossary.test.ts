@@ -1,8 +1,11 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
+import { dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { BANNED_COPY_TERMS, FIELDS, SECRETS, SECTION_COPY, SECTIONS } from '#lib/copy/glossary.js';
-import { NAVIGATION_SECTIONS } from '#lib/shell/navigationTree.js';
+import { NAVIGATION_SECTIONS, SETTINGS } from '#lib/shell/navigationTree.js';
+
+const FEATURES_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '../features');
 
 const CONSOLE_README_PATH = fileURLToPath(new URL('../../../README.md', import.meta.url));
 const CONSOLE_DOCS_PATH = fileURLToPath(new URL('../../../../docs/use/console.md', import.meta.url));
@@ -15,10 +18,105 @@ function collectStrings(value: unknown, prefix = ''): Array<{ path: string; text
   return [];
 }
 
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function bannedTermPattern(term: string): RegExp {
+  return new RegExp(`(?<![a-z0-9_])${escapeRegExp(term)}(?![a-z0-9_])`, 'i');
+}
+
+function isTechnicalLiteral(text: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed) return true;
+  return (
+    trimmed.startsWith('/api/') ||
+    trimmed.startsWith('#lib/') ||
+    trimmed.startsWith('$app/') ||
+    trimmed.startsWith('./') ||
+    trimmed.startsWith('../')
+  );
+}
+
+function extractScriptStrings(source: string): string[] {
+  const withoutImports = source.replace(/^\s*(?:import|export)\s+[^;\n]*from\s+['"][^'"]+['"];?/gm, '');
+  const results: string[] = [];
+  const tokenPattern = /\/\*[\s\S]*?\*\/|\/\/[^\n]*|'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`(?:\\.|[^`\\])*`/g;
+
+  for (const match of withoutImports.matchAll(tokenPattern)) {
+    const token = match[0];
+    if (token.startsWith('//') || token.startsWith('/*')) continue;
+    const inner = token.slice(1, -1);
+    if (token.startsWith('`')) {
+      // Only inspect literal text segments of template literals, not ${...} expressions.
+      const literalParts = inner.replace(/\$\{[^}]*\}/g, ' ');
+      if (!isTechnicalLiteral(literalParts)) results.push(literalParts);
+    } else if (!isTechnicalLiteral(inner)) {
+      results.push(inner);
+    }
+  }
+  return results;
+}
+
+export function extractUserVisibleCopy(source: string, isSvelte: boolean): string[] {
+  if (!isSvelte) return extractScriptStrings(source);
+
+  const snippets: string[] = [];
+  const scriptPattern = /<script\b[^>]*>([\s\S]*?)<\/script>/gi;
+  for (const match of source.matchAll(scriptPattern)) {
+    snippets.push(...extractScriptStrings(match[1]));
+  }
+
+  let markup = source
+    .replace(scriptPattern, '')
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, '')
+    .replace(/<!--[\s\S]*?-->/g, '');
+
+  // Extract string literals inside Svelte { ... } expressions without matching identifiers.
+  const expressionStrings = markup.match(/\{[^{}]*\}/g) ?? [];
+  for (const expr of expressionStrings) {
+    snippets.push(...extractScriptStrings(expr));
+  }
+
+  // Extract quoted attribute values for copy-bearing HTML/component attributes.
+  const attrPattern =
+    /\b(?:label|title|caption|emptyTitle|emptyText|loading|placeholder|hint|description|aria-label|errorTitle|failure|submit|confirmLabel|body)="([^"]*)"/g;
+  for (const match of markup.matchAll(attrPattern)) {
+    if (!isTechnicalLiteral(match[1])) snippets.push(match[1]);
+  }
+
+  // Remove tags and Svelte expressions to inspect plain rendered text nodes.
+  markup = markup.replace(/\{[^{}]*\}/g, ' ').replace(/<[^>]+>/g, '\n');
+  for (const line of markup.split('\n')) {
+    const trimmed = line.replace(/\s+/g, ' ').trim();
+    if (trimmed) snippets.push(trimmed);
+  }
+
+  return snippets;
+}
+
+function listFeatureSourceFiles(dir: string): string[] {
+  const files: string[] = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = resolve(dir, entry.name);
+    if (entry.isDirectory()) {
+      if (entry.name === 'test' || entry.name === '__tests__') continue;
+      files.push(...listFeatureSourceFiles(full));
+    } else if (
+      (entry.name.endsWith('.svelte') || entry.name.endsWith('.ts')) &&
+      !entry.name.endsWith('.test.ts') &&
+      !entry.name.endsWith('.d.ts')
+    ) {
+      files.push(full);
+    }
+  }
+  return files;
+}
+
 describe('copy glossary', () => {
   it('aligns canonical section labels with sidebar navigation tabs', () => {
     const tabLabels = new Map(
-      NAVIGATION_SECTIONS.flatMap((section) => section.items)
+      [...NAVIGATION_SECTIONS.flatMap((section) => section.items), SETTINGS]
         .flatMap((item) => item.tabs ?? [])
         .map((leaf) => [leaf.href, leaf.label])
     );
@@ -26,6 +124,9 @@ describe('copy glossary', () => {
     expect(tabLabels.get('/activity/tasks')).toBe(SECTIONS.agentToAgentTasks);
     expect(tabLabels.get('/budgets/exposure')).toBe(SECTIONS.pendingAgentSpend);
     expect(tabLabels.get('/exports/telemetry')).toBe(SECTIONS.telemetryExports);
+    expect(tabLabels.get('/exports/signed')).toBe(SECTIONS.signedUsageRecords);
+    expect(tabLabels.get('/usage/routing')).toBe(SECTIONS.routingSavings);
+    expect(tabLabels.get('/settings/configuration')).toBe(SECTIONS.configurationImportExport);
   });
 
   it('contains no empty strings or banned internal backend terms', () => {
@@ -40,9 +141,8 @@ describe('copy glossary', () => {
 
     for (const { path, text } of entries) {
       expect(text.trim(), `${path} should not be empty`).not.toBe('');
-      const lower = text.toLowerCase();
       for (const banned of BANNED_COPY_TERMS) {
-        expect(lower, `${path} should not contain banned term "${banned}"`).not.toContain(banned);
+        expect(bannedTermPattern(banned).test(text), `${path} should not contain banned term "${banned}"`).toBe(false);
       }
     }
   });
@@ -53,6 +153,56 @@ describe('copy glossary', () => {
       expect(field.hint, `FIELDS.${key}.hint should be a single line`).not.toContain('\n');
       expect(field.hint.endsWith('.'), `FIELDS.${key}.hint should end with a period`).toBe(true);
     }
+  });
+
+  it('keeps banned internal terms out of user-visible copy across console feature views', () => {
+    const files = listFeatureSourceFiles(FEATURES_DIR);
+    expect(files.length).toBeGreaterThan(0);
+
+    const violations: string[] = [];
+    for (const file of files) {
+      const source = readFileSync(file, 'utf8');
+      const snippets = extractUserVisibleCopy(source, file.endsWith('.svelte'));
+      for (const snippet of snippets) {
+        for (const banned of BANNED_COPY_TERMS) {
+          if (bannedTermPattern(banned).test(snippet)) {
+            violations.push(`${relative(FEATURES_DIR, file)}: found "${banned}" in "${snippet}"`);
+          }
+        }
+      }
+    }
+
+    expect(violations).toEqual([]);
+  });
+
+  it('detects banned user-visible copy while ignoring API properties and TypeScript identifiers', () => {
+    const cleanSample = `
+      <script lang="ts">
+        // gateway epochs comment should be ignored
+        const payload = { allow_unsealed_vectors: true, process_epoch: 'ep-1', gateway_epochs: 2 };
+      </script>
+      <code>{payload.process_epoch}</code>
+    `;
+    const cleanSnippets = extractUserVisibleCopy(cleanSample, true);
+    for (const snippet of cleanSnippets) {
+      for (const banned of BANNED_COPY_TERMS) {
+        expect(bannedTermPattern(banned).test(snippet)).toBe(false);
+      }
+    }
+
+    const dirtySample = `
+      <script lang="ts">
+        const title = 'Unclean gateway epochs';
+      </script>
+      <section aria-label="Upload artifact">
+        <h2>Configuration promotion</h2>
+      </section>
+    `;
+    const dirtySnippets = extractUserVisibleCopy(dirtySample, true);
+    const matched = BANNED_COPY_TERMS.filter((banned) =>
+      dirtySnippets.some((snippet) => bannedTermPattern(banned).test(snippet))
+    );
+    expect(matched).toEqual(expect.arrayContaining(['gateway epochs', 'upload artifact', 'configuration promotion']));
   });
 
   it('keeps console/README.md free of banned copy terms', () => {

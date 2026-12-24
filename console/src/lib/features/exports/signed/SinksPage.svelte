@@ -11,6 +11,7 @@
   import { confirmDiscardChanges } from '#lib/editing/unsavedChanges.js';
   import { projectQueries } from '#lib/domain/projects/api.js';
   import { useRole } from '#lib/session/useRole.svelte.js';
+  import { SECTION_COPY, SECTIONS } from '#lib/copy/glossary.js';
   import { formatDate, formatInteger } from '#lib/format.js';
   import SinkEditor from './SinkEditor.svelte';
   import { listSinks, retireSink, type Sink } from './api';
@@ -56,25 +57,29 @@
   <div class="page-actions">
     <Button busy={sinks.isFetching} onclick={refresh}>Refresh delivery counts</Button>
     {#if access.allows('POST /api/v1/sinks')}
-      <Button variant="primary" disabled={saveAction.busy} busy={false} onclick={() => select('')}>New export</Button>
+      <Button variant="primary" disabled={saveAction.busy} busy={false} onclick={() => select('')}>
+        {SECTION_COPY.signedUsageRecords.createButton}
+      </Button>
     {/if}
   </div>
 </div>
 {#if saveError && !editorOpen}<Callout tone="danger">{saveError}</Callout>{/if}
 {#snippet emptyAction()}
   {#if access.allows('POST /api/v1/sinks')}
-    <Button variant="primary" disabled={saveAction.busy} busy={false} onclick={() => select('')}>New export</Button>
+    <Button variant="primary" disabled={saveAction.busy} busy={false} onclick={() => select('')}>
+      {SECTION_COPY.signedUsageRecords.createButton}
+    </Button>
   {/if}
 {/snippet}
 <QueryTable
   query={sinks}
   rows={sinks.data}
   key={(value) => value.id}
-  label="Signed fact exports"
-  loading="Loading exports…"
-  caption="Signed fact exports and delivery counts"
-  emptyTitle="No signed exports yet"
-  emptyText="Configure a signed export sink to deliver cryptographically verifiable fact records."
+  label={SECTIONS.signedUsageRecords}
+  loading={SECTION_COPY.signedUsageRecords.loading}
+  caption={SECTION_COPY.signedUsageRecords.caption}
+  emptyTitle={SECTION_COPY.signedUsageRecords.emptyTitle}
+  emptyText={SECTION_COPY.signedUsageRecords.emptyText}
   {emptyAction}
   columns={[
     'Export',
@@ -123,7 +128,7 @@
 
 {#if editorOpen && (!selected || current) && !current?.retired_at && access.allows(current ? 'PUT /api/v1/sinks/{sink_id}' : 'POST /api/v1/sinks')}
   <Dialog
-    title={current ? `Edit ${current.name}` : 'New signed export'}
+    title={current ? `Edit ${current.name}` : SECTION_COPY.signedUsageRecords.createDialogTitle}
     placement="side"
     size="wide"
     dirty={editor?.isDirty() ?? false}

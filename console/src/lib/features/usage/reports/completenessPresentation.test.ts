@@ -47,7 +47,7 @@ describe('usage completeness presentation', () => {
     },
     {
       input: { ...incomplete, uncertain_request_metadata_gap_count: 1, request_metadata_gap_events: 2 },
-      title: 'Unclean request metadata gateway epochs make usage uncertain',
+      title: 'Unclean gateway restarts make usage totals uncertain',
       danger: true
     },
     {
@@ -83,7 +83,7 @@ describe('usage completeness presentation', () => {
     if (result.kind !== 'warning') return;
     expect(result.detail).toContain(text);
     expect(result.detail).toContain('2 request metadata gap-event lower bound');
-    expect(result.detail).toContain('3 uncertain request metadata gateway epochs');
+    expect(result.detail).toContain('3 unclean gateway restarts');
     expect(result.detail).toContain('4 incomplete requests');
     expect(result.detail).toContain('5 priced and 6 unpriced requests');
   });

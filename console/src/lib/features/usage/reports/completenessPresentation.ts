@@ -1,3 +1,4 @@
+import { SECTION_COPY } from '#lib/copy/glossary.js';
 import type { UsageCompleteness } from '#lib/features/usage/usage.js';
 
 export function completenessFromSummary(summary: Omit<UsageCompleteness, 'priced_count'>): UsageCompleteness {
@@ -39,7 +40,7 @@ export function presentUsageCompleteness(completeness: UsageCompleteness): Usage
   } else if (!completeness.coverage.range_complete) {
     title = 'Retained boundary data was excluded';
   } else if (completeness.uncertain_request_metadata_gap_count > 0) {
-    title = 'Unclean request metadata gateway epochs make usage uncertain';
+    title = SECTION_COPY.gatewayRestarts.completenessWarningTitle;
   } else if (completeness.request_metadata_gap_events > 0) {
     title = 'Request metadata persistence gaps detected';
   } else if (completeness.incomplete_count > 0) {
@@ -55,6 +56,6 @@ export function presentUsageCompleteness(completeness: UsageCompleteness): Usage
       completeness.request_metadata_gap_events > 0 ||
       completeness.uncertain_request_metadata_gap_count > 0,
     title,
-    detail: `${completeness.request_metadata_gap_events} request metadata gap-event lower bound · ${completeness.uncertain_request_metadata_gap_count} uncertain request metadata gateway epochs · ${completeness.incomplete_count} incomplete requests · ${completeness.priced_count} priced and ${completeness.unpriced_count} unpriced requests.${approximateNote(completeness)} Cost totals exclude anything unpriced and never treat uncertainty as zero.`
+    detail: `${completeness.request_metadata_gap_events} request metadata gap-event lower bound · ${completeness.uncertain_request_metadata_gap_count} ${SECTION_COPY.gatewayRestarts.completenessDetailSuffix} · ${completeness.incomplete_count} incomplete requests · ${completeness.priced_count} priced and ${completeness.unpriced_count} unpriced requests.${approximateNote(completeness)} Cost totals exclude anything unpriced and never treat uncertainty as zero.`
   };
 }
